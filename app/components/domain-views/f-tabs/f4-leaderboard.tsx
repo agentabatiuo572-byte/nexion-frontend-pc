@@ -9,9 +9,9 @@ import { Pause, Play, ShieldAlert, SlidersHorizontal, Trophy } from "lucide-reac
 import { BlockState, Button, ConfigList, ConfigRow, Explain, Notice, Panel, Segments, StatusTag } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import type { F4LeadershipPoolOverview } from "@/lib/admin/f1-client";
-import { count, decimalText, minPointsText, periodRange, stamp, usdt, zoneNote } from "./f4-shared";
+import { count, decimalText, minPointsText, periodRange, stamp, usdt, zoneNote, moneyText } from "./f4-shared";
 import type { FViewCtx } from "./types";
-import { f4PeriodPrizes } from "@/lib/admin/f4-money";
+import { F4_PAYOUT_POOL_UNCONFIGURED, f4PeriodPrize, f4PeriodPrizes } from "@/lib/admin/f4-money";
 import { f4Confirmation } from "./f4-confirmations";
 
 type Period = "today" | "week" | "month" | "all";
@@ -32,7 +32,7 @@ export function leaderboardState(data: F4LeadershipPoolOverview) {
 /** 后端榜单金额写成「$123.45」，这里去掉 $ 写成 USDT。 */
 function prizeText(label: string) {
   const amount = /^\$?(-?\d+(?:\.\d+)?)$/.exec(label.trim().replace(/,/g, ""));
-  return amount ? decimalText(amount[1]) : label;
+  return amount ? moneyText(amount[1]) : label;
 }
 
 /** 榜读不出来的原因。和「这一期没有人上榜」分开写。 */
@@ -55,29 +55,28 @@ export function F4Leaderboard({ ctx, data }: { ctx: FViewCtx; data: F4Leadership
   const top5MaxPct = data.configValues["F.pool.top5MaxPct"]?.trim() || "60";
   const periodPrizeRaw = data.configValues["F.pool.periodPrize"] ?? "";
   const periodPrizes = f4PeriodPrizes(periodPrizeRaw);
-  const currentPeriodPrize = (key: Period) => {
-    const configured = periodPrizes?.[key === "all" ? "allTime" : key];
-    if (configured !== undefined) return configured;
-    const liveAmount = board.paused ? undefined : data.leaderboardComputePointPeriods?.[key]?.poolUsdText ?? data.leaderboardComputePointPeriods?.[key]?.poolUsd;
-    return liveAmount === undefined ? "" : String(liveAmount);
-  };
+  const currentPeriodPrize = (key: Period) => periodPrizes?.[key === "all" ? "allTime" : key] ?? "";
   const ppToday = currentPeriodPrize("today");
   const ppWeek = currentPeriodPrize("week");
   const ppMonth = currentPeriodPrize("month");
-  const ppAllTime = currentPeriodPrize("all");
-  const prizeShown = (value: string) => value === "" ? "—" : decimalText(value);
+  const ppAllTime = f4PeriodPrize(periodPrizeRaw, "allTime") ?? "";
+  const prizeShown = (value: string) => value === "" ? "—" : moneyText(value);
   const limit = PERIODS.find((item) => item.value === period)!.limit;
 
-  const openPause = () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "F.leaderboard.paused", overview: data, policy: ctx.f4AmbassadorPolicy, period }));
+  const pauseSnapshot = { action: "F.leaderboard.paused", overview: data, policy: ctx.f4AmbassadorPolicy, period };
+  const openPause = () => ctx.openActionConfirm(f4Confirmation(ctx, pauseSnapshot));
 
-  const openPayout = () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "payout", overview: data, policy: ctx.f4AmbassadorPolicy, period }));
+  const payoutSnapshot = { action: "payout", overview: data, policy: ctx.f4AmbassadorPolicy, period };
+  const openPayout = () => { if (ppAllTime !== "") ctx.openActionConfirm(f4Confirmation(ctx, payoutSnapshot)); };
 
-  const openDisqualify = (row: { memberUserId: number }) => ctx.openActionConfirm(f4Confirmation(ctx, { action: `F.leaderboard.week.user.${row.memberUserId}.status`, overview: data, policy: ctx.f4AmbassadorPolicy, period }));
+  const disqualifySnapshot = (row: { memberUserId: number }) => ({ action: `F.leaderboard.week.user.${row.memberUserId}.status`, overview: data, policy: ctx.f4AmbassadorPolicy, period });
+  const openDisqualify = (row: { memberUserId: number }) => ctx.openActionConfirm(f4Confirmation(ctx, disqualifySnapshot(row)));
 
-  const paramRow = (spec: { name: string; value: string; what: string; when: string; effect: string; note?: string; allowed: boolean; open: () => void }) => (
-    <ConfigRow key={spec.name} name={spec.name} what={spec.what} when={spec.when} effect={spec.effect} note={spec.note} value={spec.value}
-      action={spec.allowed ? <Button size="sm" onClick={spec.open}>调整</Button> : undefined} />
-  );
+  const paramRow = (spec: { name: string; value: string; what: string; when: string; effect: string; note?: string; allowed: boolean; action: string }) => {
+    const snapshot = { action: spec.action, overview: data, policy: ctx.f4AmbassadorPolicy, period };
+    return <ConfigRow key={spec.name} name={spec.name} what={spec.what} when={spec.when} effect={spec.effect} note={spec.note} value={spec.value}
+      action={spec.allowed ? <Button size="sm" disabledReason={ctx.f4ExpiredReason(snapshot)} onClick={() => ctx.openActionConfirm(f4Confirmation(ctx, snapshot))}>调整</Button> : undefined} />;
+  };
 
   return (
     <div className="f4-stack">
@@ -88,12 +87,12 @@ export function F4Leaderboard({ ctx, data }: { ctx: FViewCtx; data: F4Leadership
           <p>参赛人数是参与排名的人数，日榜最多统计 20 人、周榜 50 人、月榜和总榜 100 人，不是全部用户。</p>
         </>}
         actions={<>
-          {canControl && <Button variant={board.paused ? "secondary" : "danger-outline"} icon={board.paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />} onClick={openPause}>{board.paused ? "恢复榜单" : "暂停榜单"}</Button>}
-          {canFund && <Button variant="primary" disabledReason={board.paused ? "排行榜已暂停，总榜奖励暂停发放" : undefined} onClick={openPayout}>发放总榜奖励</Button>}
+          {canControl && <Button variant={board.paused ? "secondary" : "danger-outline"} icon={board.paused ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />} disabledReason={ctx.f4ExpiredReason(pauseSnapshot)} onClick={openPause}>{board.paused ? "恢复榜单" : "暂停榜单"}</Button>}
+          {canFund && <Button variant="primary" disabledReason={board.paused ? "排行榜已暂停，总榜奖励暂停发放" : ppAllTime === "" ? F4_PAYOUT_POOL_UNCONFIGURED : ctx.f4ExpiredReason(payoutSnapshot)} onClick={openPayout}>发放总榜奖励</Button>}
         </>}>
         <div className="f4-board-bar">
           <Segments label="排行榜周期" value={period} onChange={setPeriod} items={PERIODS.map(({ value, label }) => ({ value, label }))} />
-          {board.paused ? <StatusTag tone="warn" icon={Pause}>已暂停</StatusTag> : <StatusTag tone="ok">实时更新</StatusTag>}
+          {board.paused ? <StatusTag tone="warn" icon={Pause}>已暂停</StatusTag> : <StatusTag tone="ok">运行中</StatusTag>}
         </div>
         {board.paused && <Notice tone="warn" title="排行榜已暂停">
           {board.frozen ? `榜单停在 ${stamp(data.leaderboardSnapshotAt)}。` : ""}
@@ -110,7 +109,7 @@ export function F4Leaderboard({ ctx, data }: { ctx: FViewCtx; data: F4Leadership
                   <span className="f4-podium-user" data-mono>{row.userId}</span>
                   <span className="f4-podium-value"><b>{count(row.computePoints)}</b><small>点</small></span>
                   <span className="f4-podium-tip">{operatorCopyText(row.tip)}{dq && <StatusTag tone="done">已取消资格</StatusTag>}</span>
-                  {canControl && period === "week" && row.memberUserId > 0 && !dq && <Button size="sm" variant="danger-outline" aria-label={`取消 ${row.userId} 的榜单资格`} onClick={() => openDisqualify(row)}>取消资格</Button>}
+                  {canControl && period === "week" && row.memberUserId > 0 && !dq && <Button size="sm" variant="danger-outline" aria-label={`取消 ${row.userId} 的榜单资格`} disabledReason={ctx.f4ExpiredReason(disqualifySnapshot(row))} onClick={() => openDisqualify(row)}>取消资格</Button>}
                 </div>
               </li>;
             })}
@@ -128,35 +127,35 @@ export function F4Leaderboard({ ctx, data }: { ctx: FViewCtx; data: F4Leadership
       </Panel>
 
       <Panel title="奖池和上榜规则" icon={SlidersHorizontal} tone="role-4" sub="批准后生效 · 金额 USDT"
-        explain="奖池决定每期发多少钱，上榜门槛决定谁能排名，头部占比限制前几名最多拿多少。这里的头部占比只约束排行榜派奖，不影响团队激励池怎么分。">
+        explain="奖池决定每期发多少钱，上榜门槛决定谁能排名，头部占比超过阈值时记录告警。排行榜奖金按名次权重计算。">
         <ConfigList label="排行榜设置">
           {paramRow({ name: "各榜奖池", value: `日 ${prizeShown(ppToday)} · 周 ${prizeShown(ppWeek)} · 月 ${prizeShown(ppMonth)} · 总 ${prizeShown(ppAllTime)}`, allowed: canFund,
             what: "日、周、月、总榜每期发多少，四个一起提交。",
             when: "批准后，日、周、月榜从下一次还没结算的周期起用新金额，总榜在人工派奖时读；已发的不改。",
             effect: "调高会多发钱，提交前看兑付覆盖率。周榜如果另设了大于 0 的覆盖额，以覆盖额为准。",
-            note: periodPrizes ? undefined : "四榜奖池的设置没读到或读不懂，这里显示的是榜单现在用的金额（周榜是生效后的金额）；读不到的写「—」。",
-            open: () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "F.pool.periodPrize", overview: data, policy: ctx.f4AmbassadorPolicy, period })) })}
+            note: periodPrizes ? undefined : "四榜奖池未配置或格式有误。",
+            action: "F.pool.periodPrize" })}
           {paramRow({ name: "周榜奖池覆盖额", value: data.leaderboardPoolLabel ? `本周实际生效 ${prizeText(data.leaderboardPoolLabel)} USDT` : "—", allowed: canFund,
             what: "只给周榜用的奖池金额，大于 0 时代替四榜奖池里的周榜金额。",
             when: "批准后从还没结算的周起用；已发的不改。暂停期间读暂停时的奖池。",
             effect: "填 0 不是关掉周榜奖池，而是改回用四榜奖池里的周榜金额。",
             note: "看不出有没有另设覆盖额。格式不对提交不了；以前存下的坏值按四榜奖池的周榜金额发。",
-            open: () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "F.leaderboard.poolUsd", overview: data, policy: ctx.f4AmbassadorPolicy, period })) })}
+            action: "F.leaderboard.poolUsd" })}
           {paramRow({ name: "上榜门槛", value: minPointsText(data.configValues["F.leaderboard.minComputePoints"]), allowed: canWrite,
             what: "本期团队订单算力点低于这个数的人不参与排名和派奖，四个榜共用。填 0 不设门槛。",
             when: "批准后从还没结算的周期起用；暂停期间的榜仍按暂停时的门槛。",
             effect: "调高上榜的人变少。",
-            open: () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "F.leaderboard.minComputePoints", overview: data, policy: ctx.f4AmbassadorPolicy, period })) })}
-          {paramRow({ name: "第 1 名最高占比", value: data.configValues["F.pool.top1MaxPct"]?.trim() ? `${top1MaxPct}%` : "未设置（按 25%）", allowed: canFund,
-            what: "排行榜派奖时第 1 名最多拿到奖池的百分比，0–100。只约束排行榜派奖。",
+            action: "F.leaderboard.minComputePoints" })}
+          {paramRow({ name: "第 1 名占比告警阈值", value: data.configValues["F.pool.top1MaxPct"]?.trim() ? `${top1MaxPct}%` : "未设置（按 25%）", allowed: canFund,
+            what: "排行榜派奖时第 1 名占奖池超过这个比例就告警，范围 0–100%。",
             when: "批准后对还没结算的榜生效，已发的不追回。",
-            effect: "超出上限的部分不再分给别人。调高会多发钱给第 1 名。",
-            open: () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "F.pool.top1MaxPct", overview: data, policy: ctx.f4AmbassadorPolicy, period })) })}
-          {paramRow({ name: "前 5 名最高占比", value: data.configValues["F.pool.top5MaxPct"]?.trim() ? `${top5MaxPct}%` : "未设置（按 60%）", allowed: canFund,
-            what: "排行榜派奖时前 5 名合计最多拿到奖池的百分比，0–100。只约束排行榜派奖。",
+            effect: "奖金按名次权重计算。",
+            action: "F.pool.top1MaxPct" })}
+          {paramRow({ name: "前 5 名占比告警阈值", value: data.configValues["F.pool.top5MaxPct"]?.trim() ? `${top5MaxPct}%` : "未设置（按 60%）", allowed: canFund,
+            what: "排行榜派奖时前 5 名合计占奖池超过这个比例就告警，范围 0–100%。",
             when: "批准后对还没结算的榜生效，已发的不追回。",
-            effect: "超出上限的部分不再分给别人。和第 1 名上限各自独立，系统不检查两者的大小关系。",
-            open: () => ctx.openActionConfirm(f4Confirmation(ctx, { action: "F.pool.top5MaxPct", overview: data, policy: ctx.f4AmbassadorPolicy, period })) })}
+            effect: "两项告警独立判断，奖金按名次权重计算。",
+            action: "F.pool.top5MaxPct" })}
         </ConfigList>
       </Panel>
     </div>

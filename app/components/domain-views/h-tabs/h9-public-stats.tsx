@@ -74,7 +74,7 @@ const FIELD_COPY: Record<ScalarKey, { name: string; what: string }> = {
   homeOnlineCurrent: { name: "当前值", what: "App 上在线设备从这个数开始。只有改了它，保存后才从这个数重新开始；没改就接着 App 上已经涨到的数。" },
   homeOnlineStepMin: { name: "每秒最少增加", what: "开启增长时，每秒在最少和最多之间随机加一个整数，所有用户看到同一个数。" },
   homeOnlineStepMax: { name: "每秒最多增加", what: "开启增长时，每秒在最少和最多之间随机加一个整数，所有用户看到同一个数。" },
-  homePaidCurrent: { name: "当前值", what: "App 上累计已发放从这个金额开始，App 上显示为 $。只有改了它，保存后才从这个金额重新开始。这是展示数字，不是真实已完成提现。" },
+  homePaidCurrent: { name: "当前值", what: "App 上累计已发放从这个金额开始。只有改了它，保存后才从这个金额重新开始。这是展示数字，不是真实已完成提现。" },
   homePaidStepMin: { name: "每秒最少增加", what: "开启增长时，每秒在最少和最多之间随机加一个金额（按整数分）。" },
   homePaidStepMax: { name: "每秒最多增加", what: "开启增长时，每秒在最少和最多之间随机加一个金额（按整数分）。" },
   registeredUsersBase: { name: "注册人数基数", what: "网络脉搏注册人数从这个数开始推算。改了它，推算起点重置为保存时刻。" },
@@ -108,7 +108,7 @@ function scalarError(field: H9FieldDef, raw: string): string {
   if ((field.pairedOptional || field.clearable) && !raw.trim()) return "";
   const value = num(raw);
   if (!Number.isFinite(value)) return "请填数字";
-  if (value < field.min || value > field.max) return `要在 ${field.min}–${field.max}${field.unit} 之间`;
+  if (value < field.min || value > field.max) return `要在 ${count(field.min)}–${count(field.max)} ${field.unit} 之间`;
   if (field.integer && !Number.isInteger(value)) return "只能填整数";
   if (MONEY_KEYS.has(field.key) && !h9MoneyPrecisionValid(raw)) return "金额最多两位小数";
   return "";
@@ -127,7 +127,7 @@ function valueText(key: ScalarKey, value: number | null | undefined): string {
 }
 
 
-const APP_PAID_NOTE = "系统记的是金额本身，没有写币种；App 上显示为 $，这里不另加。";
+const APP_PAID_NOTE = "App 上数字前写 $，这里照 App 写；设定值写 USD，是同一个单位。";
 const APP_DISPLAY_REASON: Record<string, string> = {
   HOME_DISPLAY_SNAPSHOT_UNAVAILABLE: "这一刻还没有可用的展示数据",
   HOME_DISPLAY_SANDBOX_UNAVAILABLE: "测试环境不生成首页展示数据",
@@ -137,13 +137,13 @@ const JOBS_REASON: Record<string, string> = {
   H9_ACTIVE_JOBS_BASE_UNPUBLISHED: "基座未发布，App 不显示作业数",
   HOME_DISPLAY_SNAPSHOT_UNAVAILABLE: "这一刻还没有可用的首页展示数据",
 };
-/** 按分算的金额写成两位小数加千分位，不舍入、不补币种（paid 是 JSON 数字，末尾的 0 会丢，所以用 paidCents）。 */
+/** 按分算的金额写成两位小数加千分位，不舍入（paid 是 JSON 数字，末尾的 0 会丢，所以用 paidCents）。这是「App 显示」的写法，照 App 两位小数写，不按后台金额规则改；$ 由调用处照 App 加在前面。 */
 function centsAmount(cents: number) {
   return `${Math.floor(cents / 100).toLocaleString("en-US")}.${String(cents % 100).padStart(2, "0")}`;
 }
 /** App 示意卡下的一行：读到时写取样时间，读不到写原因和上面显示的是什么。 */
 function AppSample({ read, found, fallback }: { read: AppDisplayRead; found: boolean; fallback: "设定值" | "推算" }) {
-  if (read.state === "loading") return <p className="h9-chart-note">正在读取 App 显示的数…</p>;
+  if (read.state === "loading") return <p className="h9-chart-note">正在加载 App 显示的数…</p>;
   if (read.state === "error") return <p className="h9-chart-note">App 显示的数没读到，上面是{fallback}<Explain label="失败原因" content={read.message} /></p>;
   if (found) return <p className="h9-chart-note">App 显示的数 · 取样 {formatBusinessTimeCompact(read.data.capturedAt, "—")}（{businessZone().label}）{read.data.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}</p>;
   const reason = fallback === "设定值" ? APP_DISPLAY_REASON[read.data.reason ?? ""] ?? "原因不明" : "这个数现在算不出";
@@ -492,7 +492,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     if (!original) return;
     const display = original.display;
     ctx.openActionConfirm({ briefKind: "config", action: display.action, title: display.title,
-      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>, confirmLabel: "按原请求重试",
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>, confirmLabel: "按原操作重试",
       statedBrief: { impact: display.impact, check: "核对改动和对 App 的影响，理由写清调整依据。" },
       detail: "主配置整组保存：任何一项不合法，整组都不保存；页面上其他块没保存的草稿不会带上。",
       getPendingReason: () => pendingH9Command("main")?.commandKey === record.commandKey ? original.reason : undefined,
@@ -524,10 +524,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     status: h9Status(pending, outcomes[pending.commandKey], canWrite),
     tech: <TechInfo commandKey={pending.commandKey} receipt={receiptOf(outcomes[pending.commandKey])} />,
     actions: <>
-      <Button size="sm" disabled={loading} onClick={() => { if (pending.original) setModule(pending.original.display.module); void load(pending.original?.display.module); }}>查询原结果</Button>
+      <Button size="sm" disabled={loading} onClick={() => { if (pending.original) setModule(pending.original.display.module); void load(pending.original?.display.module); }}>查询原操作</Button>
       {canInvestigateECommand("growth_h9_read") && eCommandClosureOffer(outcomes[pending.commandKey], isRetryExpired(pending)).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={loading || saving} onClick={() => setClosing(pending)}>核查结案</Button>}
       <Button size="sm" disabledReason={!canRetryH9Command(pending) ? pending.original ? RETRY_EXPIRED_TEXT : formatAdminApiError("H9_ORIGINAL_REQUEST_UNAVAILABLE", "H9_ORIGINAL_REQUEST_UNAVAILABLE") : !canWrite ? formatAdminApiError("ACCESS_DENIED", "ACCESS_DENIED") : undefined}
-        disabled={saving} onClick={() => recover(pending)}>按原请求重试</Button>
+        disabled={saving} onClick={() => recover(pending)}>按原操作重试</Button>
     </>,
   }] : [];
   const recoveryNotice = <><H9RecoveryNotice rows={recoveryRows} explain={RECOVERY_EXPLAIN} />
@@ -550,7 +550,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   /** 排名的结果未知提醒在排名那一块里；切到别的块时，在页面上方给一个入口。 */
   const rankPending = pendingH9Command("rank");
   const unresolved = [pending && (pending.original ? moduleLabel(pending.original.display.module) : "主配置"), rankPending && "设备预估排名"].filter(Boolean).join("、");
-  const rankJump = rankPending && module !== "rank" ? <Button size="sm" onClick={() => setModule("rank")}>去设备预估排名处理</Button> : undefined;
+  const rankJump = rankPending && module !== "rank" ? <Button size="sm" onClick={() => setModule("rank")}>去设备预估排名处理 →</Button> : undefined;
 
   const header = (
     <PageHeader pageId="H9" title="首页与网络展示设置" summary="管 App 首页和网络页给用户看的展示数字。"
@@ -568,12 +568,12 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       {recoveryNotice}
       {rankJump && <Notice tone="warn" title="设备预估排名有一次保存结果未知" action={rankJump}>{rankPending?.original?.display.change ?? "原保存的内容没有存全"} · {businessStamp(rankPending!.createdAt)} 提交（{businessZone().label}）</Notice>}
       {loading
-        ? <Conclusion state="unknown">展示设置读取中…</Conclusion>
+        ? <Conclusion state="unknown">展示设置正在加载…</Conclusion>
         /* 文案拼接走 h9PlaceholderCopy:字典整句自带句号,直接再拼「。」就是双句号(P2-15 回归)。 */
         : <Notice tone="danger" title="主配置读取失败，这页暂时不能改" action={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void load()}>重新读取</Button>}><KeepText text={h9PlaceholderCopy(error)} /></Notice>}
       {cards}
       {module !== "rank" && <div {...ids.panel(module)}>
-        <BlockState state={loading ? "loading" : "error"} title={loading ? "读取中…" : `${moduleLabel(module)}暂时看不到`} detail={loading ? undefined : "主配置读到后才显示这一块；设备预估排名照常可用。"} />
+        <BlockState state={loading ? "loading" : "error"} title={loading ? "正在加载…" : `${moduleLabel(module)}暂时看不到`} detail={loading ? undefined : "主配置读到后才显示这一块；设备预估排名照常可用。"} />
       </div>}
       {rankPanel}
     </div>;
@@ -585,8 +585,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     (_, index) => bands[index]?.tops.trim() !== h9DraftText(values.hashratePercentileTable[index]?.tops) || bands[index]?.cumPct.trim() !== h9DraftText(values.hashratePercentileTable[index]?.cumPct)).filter(Boolean).length;
   const changedKeys = MODULE_KEYS[module].filter((key) => drafts[key].trim() !== h9DraftText(values[key]));
   const badCount = MODULE_KEYS[module].filter((key) => fieldErrors[key]).length + (module === "history" ? rowErrors.filter(Boolean).length + (bandCountError ? 1 : 0) : 0);
-  const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在读取最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
-  const toolbarNote = loading ? "正在读取…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : badCount ? `有 ${badCount} 处要改` : `改了 ${changedKeys.length + changedBands || 1} 项，还没保存`;
+  const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
+  const toolbarNote = loading ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : badCount ? `有 ${badCount} 处要改` : `改了 ${changedKeys.length + changedBands || 1} 项，还没保存`;
 
   const renderField = (key: ScalarKey) => {
     const field = H9_FIELDS.find((item) => item.key === key)!;
@@ -594,7 +594,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     const defaultable = DEFAULTABLE.includes(module);
     const isDefault = defaultable && h9DraftText(values[key]) === h9DraftText(data.defaults[key]) && values[key] !== undefined;
     const unit = MONEY_KEYS.has(key) ? PAID_UNIT : field.unit;
-    const range = MONEY_KEYS.has(key) ? `$${count(field.min)}–$${count(field.max)}` : `${count(field.min)}–${count(field.max)} ${unit}${field.integer ? "，整数" : ""}`;
+    const range = `${count(field.min)}–${count(field.max)} ${unit}${field.integer ? "，整数" : ""}`;
     const defaultText = defaultable && !isDefault ? `默认 ${data.defaults[key] == null ? "不发布" : `${count(data.defaults[key])} ${field.unit}`}` : "";
     return <Field key={key} label={<>{FIELD_COPY[key].name}{isDefault && <StatusTag tone="neutral">默认值</StatusTag>}</>}
       explain={FIELD_COPY[key].what} hint={range}
@@ -634,9 +634,9 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     const [minKey, maxKey] = kind === "online" ? ["homeOnlineStepMin", "homeOnlineStepMax"] as const : ["homePaidStepMin", "homePaidStepMax"] as const;
     const showDraft = homeStepsDirty && homeDraftValid;
     const format = kind === "online" ? (value: number) => `${count(Math.round(value))} 台` : (value: number) => paid(Number(value.toFixed(2)));
-    const perDay = (min: number, max: number) => kind === "online" ? `${count(min * 86_400)}–${count(max * 86_400)} 台` : `${paid(usdProduct(min, 86_400))}–${paid(usdProduct(max, 86_400))}`;
+    const perDay = (min: number, max: number) => kind === "online" ? `${count(min * 86_400)}–${count(max * 86_400)} 台` : `${usd(usdProduct(min, 86_400))}–${usd(usdProduct(max, 86_400))} USD`;
     return <div className="h9-chart">
-      <p className="h9-chart-title">{kind === "online" ? "在线设备" : "累计已发放（$）"} · 开启时 24 小时平均增加</p>
+      <p className="h9-chart-title">{kind === "online" ? "在线设备" : "累计已发放（USD）"} · 开启时 24 小时平均增加</p>
       <TrendLines label={`${kind === "online" ? "在线设备" : "累计已发放"}开启后 24 小时平均增加量`} ticks={HOUR_LABELS} height={120} format={format} axisFormat={axisShort(kind === "online" ? "台" : "")}
         series={[
           { key: "saved", label: "现在的参数", slot: showDraft ? "other" : 2, values: homeSeries(values[minKey], values[maxKey]) },
@@ -654,7 +654,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         <AppNumber label={shown ? "在线设备 · App 显示" : "在线设备 · 设定值"} value={count(shown ? shown.onlineDevices : values.homeOnlineCurrent)} unit="台"
           sub={shown ? `设定值 ${count(values.homeOnlineCurrent)} 台` : undefined} />
         <AppNumber label={<>{shown ? "累计已发放 · App 显示" : "累计已发放 · 设定值"}<Explain label="累计已发放的单位" content={shown ? APP_PAID_NOTE : PAID_UNIT_NOTE} /></>}
-          value={shown ? centsAmount(shown.paidCents) : paid(values.homePaidCurrent)} sub={shown ? `设定值 ${paid(values.homePaidCurrent)}` : undefined} />
+          value={shown ? `$${centsAmount(shown.paidCents)}` : paid(values.homePaidCurrent)} sub={shown ? `设定值 ${paid(values.homePaidCurrent)}` : undefined} />
       </AppPreview>
       <AppSample read={appDisplay} found={!!shown} fallback="设定值" />
       {growthChart("online")}
@@ -662,7 +662,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     </Panel>
     <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={`主配置 v${data.version}`}
       actions={canWrite && <Button size="sm" variant={values.homeDisplayEnabled ? "secondary" : "primary"}
-        disabledReason={pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在读取最新数据" : conflict ? "这块已被别人改过，先刷新这一块" : !allValid ? "首页有填错的项，改好后才能切换" : undefined}
+        disabledReason={pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据" : conflict ? "这块已被别人改过，先刷新这一块" : !allValid ? "首页有填错的项，改好后才能切换" : undefined}
         onClick={() => save(!values.homeDisplayEnabled)}>{values.homeDisplayEnabled ? "暂停增长" : "开启增长"}</Button>}
       explain="开启或暂停会把首页这块填写中的改动一起保存；只保存参数不会改开关。">
       {conflictNotice}
@@ -672,7 +672,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         <div className="h9-pair">{renderField("homeOnlineStepMin")}{renderField("homeOnlineStepMax")}</div>
       </div>
       <div className="h9-group">
-        <h3 className="h9-group-title">累计已发放<Explain label="累计已发放的单位" content={PAID_UNIT_NOTE} /> <span className="h9-group-rule">App 上显示为 $，金额最多两位小数，多了不能保存</span></h3>
+        <h3 className="h9-group-title">累计已发放<Explain label="累计已发放的单位" content={PAID_UNIT_NOTE} /> <span className="h9-group-rule">金额最多两位小数，多了不能保存</span></h3>
         {renderField("homePaidCurrent")}
         <div className="h9-pair">{renderField("homePaidStepMin")}{renderField("homePaidStepMax")}</div>
       </div>
@@ -747,7 +747,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           sub={appJobs != null ? `基座 ${count(display!.activeJobsBase)}${jobsActual == null ? "" : `；${jobsName} ${count(jobsActual)}，仅作参考`}`
             : appJobs === null ? JOBS_REASON[jobsReason ?? ""] ?? "原因不明" : undefined} />
       </AppPreview>
-      {appDisplay.state === "loading" ? <p className="h9-chart-note">正在读取 App 显示的数…</p>
+      {appDisplay.state === "loading" ? <p className="h9-chart-note">正在加载 App 显示的数…</p>
         : appDisplay.state === "error" ? <p className="h9-chart-note">App 显示的数没读到<Explain label="失败原因" content={appDisplay.message} /></p>
           : appJobs === undefined ? <p className="h9-chart-note">App 显示的作业数现在没有</p>
             : <p className="h9-chart-note">{appJobs === null ? "App 显示的数读不到" : "App 显示的数"} · 取样 {formatBusinessTimeCompact(appDisplay.data.capturedAt, "—")}（{businessZone().label}）</p>}
@@ -839,7 +839,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       ? <Conclusion state="warn" action={rankJump}>{unresolved}的保存还没有结论：先处理上方的记录，有结论前不能再保存</Conclusion>
       : savedTick
       ? <Conclusion state="ok">首页数字{values.homeDisplayEnabled ? "增长中" : "已暂停"}，设备预估排名{rank.state === "ready" ? rank.config.enabled ? "已开启" : "已关闭" : rank.state === "failed" ? "读取失败" : "读取中"}；没有要处理的事</Conclusion>
-      : <Conclusion state="warn" action={module !== "network" ? <Button size="sm" onClick={() => setModule("network")}>去看注册人数</Button> : undefined}>网络脉搏注册人数只配了月增长率，App 上有的位置显示「不可用」</Conclusion>)}
+      : <Conclusion state="warn" action={module !== "network" ? <Button size="sm" onClick={() => setModule("network")}>去看注册人数 →</Button> : undefined}>网络脉搏注册人数只配了月增长率，App 上有的位置显示「不可用」</Conclusion>)}
     {cards}
     {homeModule}
     {networkModule}

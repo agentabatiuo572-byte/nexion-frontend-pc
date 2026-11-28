@@ -1,6 +1,6 @@
 "use client";
 import { m1CustomerCode } from "./m1-customer-code";
-import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -10,7 +10,11 @@ import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/ad
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { supportClient, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerDetail, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
+import { supportClient, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
+import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/lib/admin/m-support-enhancements";
+import { useReasonRule } from "@/lib/admin/use-reason-rule";
+import { visibleReasonLength } from "@/lib/admin/a2-client";
+import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { SupportSeatRoleModal } from "./m1-overview";
 import "./m-support-workbench.css";
@@ -25,9 +29,11 @@ import type { SelfAvatarSnapshot } from "@/lib/admin/a1-client";
 import type { MCtx } from "./types";
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { PaymentSecurityBlock } from "@/app/components/payment-security/payment-security-block";
-import { BlockState, Button, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, Modal, Notice, PageTabs, Panel, Pager, Select, StatBand, Stat, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, Modal, Notice, PageTabs, Panel, Pager, Select, StatBand, Stat, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
+import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
+import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
@@ -63,7 +69,7 @@ function formatTime(value: string | null | undefined): string {
   return Number.isNaN(ts) ? "数据未同步" : formatBusinessTimeCompact(value, "数据未同步");
 }
 function errorText(error: unknown): string {
-  if (isIndeterminateSupportError(error)) return "操作结果未知，请稍后查询原结果。";
+  if (isIndeterminateSupportError(error)) return "操作结果未知，请稍后查询原操作。";
   if (error instanceof SupportClientError) {
     if (error.backendMessage && ADMIN_ERROR_MESSAGES[error.backendMessage]) return displayAdminError(error);
     if (error.status === 401) return "登录已失效，请重新登录后重试。";
@@ -88,6 +94,7 @@ function historyLabel(value: string, labels: Record<string, string>): string { r
 function customerName(row: SupportCustomer): string { return operatorNicknameText(row.displayName || "") || m1CustomerCode(row.customerId); }
 export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, primarySummary, navigation, active = true, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onBrowseCustomers?: (filter: SupportCustomerFilter) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
   const router = useRouter();
+  const reach = useReach();
   const session = useAdminAuth((state) => state.session);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const sessionKey = adminShellSessionKey(session, authEpoch);
@@ -115,23 +122,35 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentRefresh, setRecentRefresh] = useState(0);
   const [filter, setFilter] = useState<SupportCustomerFilter>(() => { if (typeof window === "undefined") return "TODO"; const value = new URLSearchParams(window.location.search).get("filter"); return filters.find(x => x.value === value)?.value ?? "TODO"; });
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(() => {
+    if (typeof window === "undefined") return 1;
+    const value = new URLSearchParams(window.location.search).get("page");
+    const number = Number(value);
+    return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(number) ? number : 1;
+  });
   const [keywordDraft, setKeywordDraft] = useState("");
   const [keyword, setKeyword] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<SupportCustomerDetail | null>(null);
+  const [detail, setDetail] = useState<SupportCustomerDetailWithProfile | null>(null);
   const [detailActorKey, setDetailActorKey] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [invitationRetrying, setInvitationRetrying] = useState(false);
+  const [invitationError, setInvitationError] = useState<string | null>(null);
   const [history, setHistory] = useState<SupportMaintenanceHistory | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [maintenanceAction, setMaintenanceAction] = useState<"stop" | "resume" | null>(null);
   const [reason, setReason] = useState("");
+  const reasonRule = useReasonRule(!!maintenanceAction);
   const [saving, setSaving] = useState(false);
+  const [paymentWriteBusy, setPaymentWriteBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [maintenanceNeedsRefresh, setMaintenanceNeedsRefresh] = useState(false);
   const [maintenancePending, setMaintenancePending] = useState<MaintenanceRecord | null>(null);
+  const [submittingMaintenanceKey, setSubmittingMaintenanceKey] = useState<string>();
+  const [maintenanceChecks, setMaintenanceChecks] = useState<Record<string, string>>({});
+  const failedMaintenance = useRef(new Map<string, MaintenanceRecord>());
   // null while unchecked or unreadable: the dialog then gives the real answer. false hides the entry (BUG-040).
   const [transferInScope, setTransferInScope] = useState<boolean | null>(null);
   const detailsGeneration = useRef(0);
@@ -157,8 +176,27 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   }, [authEpoch]);
 
   const personalSearchKey = `nexion-m1-personal-keyword:${adminId}`;
-  useEffect(() => { try { const saved = sessionStorage.getItem(personalSearchKey) ?? ""; setKeyword(saved); setKeywordDraft(saved); } catch { /* Search still works without memory. */ } }, [personalSearchKey]);
-  useEffect(() => { if (!active || view !== "customers") return; const url = new URL(window.location.href); url.searchParams.set("filter", filter); window.history.replaceState(null, "", url); try { sessionStorage.setItem(personalSearchKey, keyword); } catch { /* Search still works without memory. */ } }, [active, view, filter, keyword, personalSearchKey]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const freshTodo = url.searchParams.get("view") === "my-customers" && url.searchParams.get("entry") === "overview";
+    if (freshTodo) {
+      url.searchParams.delete("entry");
+      window.history.replaceState(null, "", url);
+    }
+    try {
+      if (freshTodo) sessionStorage.removeItem(personalSearchKey);
+      const saved = freshTodo ? "" : sessionStorage.getItem(personalSearchKey) ?? "";
+      setKeyword(saved); setKeywordDraft(saved);
+    } catch { /* Search still works without memory. */ }
+  }, [personalSearchKey]);
+  useEffect(() => {
+    if (!active || view !== "customers") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("filter", filter);
+    url.searchParams.set("page", String(page));
+    window.history.replaceState(null, "", url);
+    try { sessionStorage.setItem(personalSearchKey, keyword); } catch { /* Search still works without memory. */ }
+  }, [active, view, filter, page, keyword, personalSearchKey]);
   const conversationSnapshot = ctx.pget("I.session.convos");
   const priorConversationSnapshot = useRef(conversationSnapshot);
   useEffect(() => { if (priorConversationSnapshot.current === conversationSnapshot) return; priorConversationSnapshot.current = conversationSnapshot; setRowsRefresh(n => n + 1); setRecentRefresh(n => n + 1); }, [conversationSnapshot]);
@@ -168,7 +206,15 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     snapshotController.current = controller;
     setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null);
     void supportClient.snapshot({ mode: "PERSONAL", pageNum: view === "dashboard" ? 1 : page, pageSize: view === "dashboard" ? 6 : PAGE_SIZE, keyword: view === "dashboard" ? undefined : keyword || undefined, filter: activeFilter, signal: controller.signal })
-      .then((next) => { if (!controller.signal.aborted) { setSnapshot(next); if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。"); } })
+      .then((next) => {
+        if (controller.signal.aborted) return;
+        if (view === "customers" && next.customers.available) {
+          const lastPage = Math.max(1, Math.ceil(next.customers.total / PAGE_SIZE));
+          if (page > lastPage) { setPage(lastPage); return; }
+        }
+        setSnapshot(next);
+        if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。");
+      })
       .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); } })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
@@ -197,10 +243,11 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     const generation = ++detailsGeneration.current;
     const actorKey = actorStamp();
     const pending = maintenanceCommands.list().find((row) => row.actorId === adminId && row.payload.customerId === customerId) ?? null;
-    setDetailId(customerId); setDetail(null); setHistory(null); setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(pending ? "上次操作结果未知，请先查询原结果。" : null); setReason(""); setMaintenancePending(pending);
+    setInvitationRetrying(false); setInvitationError(null);
+    setDetailId(customerId); setDetail(null); setHistory(null); setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setReason(""); setMaintenancePending(pending);
     setTransferInScope(null); setMaintenanceNeedsRefresh(false);
     try {
-      const next = await supportClient.customerDetail(customerId);
+      const next = await supportEnhancements.customerDetail(customerId);
       if (actorStamp() !== actorKey) return;
       latestDetailSuccess.current.set(customerId, Math.max(generation, latestDetailSuccess.current.get(customerId) ?? 0));
       if (detailsGeneration.current !== generation) return;
@@ -218,6 +265,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     finally { if (detailsGeneration.current === generation) setDetailLoading(false); }
   }, [adminId, permission, invalidateCustomerOnDenied]);
   const closeDetail = useCallback(() => {
+    setInvitationRetrying(false); setInvitationError(null);
     detailsGeneration.current += 1; setDetailId(null); setDetail(null); setHistory(null); setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
   }, []);
   useEffect(() => { closeDetail(); }, [authEpoch, closeDetail]);
@@ -239,7 +287,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     const params = new URLSearchParams(window.location.search);
     const customerId = params.get("customerId");
     if (!customerId || !/^[1-9]\d*$/.test(customerId)) return;
-    setView("customers"); setFilter("ALL"); setKeyword(customerId);
+    setView("customers"); setFilter("ALL"); setKeyword(customerId); setPage(1);
     void openDetail(customerId);
   }, [authEpoch, openDetail, permission]);
   useEffect(() => {
@@ -263,29 +311,49 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     catch (error) { if (detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) setHistoryError(errorText(error)); }
     finally { if (detailsGeneration.current === generation) setHistoryLoading(false); }
   };
+  const retryInvitations = async () => {
+    if (!detailId || !detail || detailLoading || invitationRetrying || saving || paymentWriteBusy) return;
+    const generation = detailsGeneration.current;
+    const actor = actorStamp();
+    const active = () => detailsGeneration.current === generation && actorStamp() === actor;
+    setInvitationRetrying(true);
+    try {
+      const next = await supportEnhancements.customerDetail(detailId);
+      if (active()) {
+        setDetail(next);
+        setDetailActorKey(actor);
+        setInvitationError(null);
+      }
+    } catch (error) {
+      if (active() && !invalidateCustomerOnDenied(detailId, error)) setInvitationError(displayAdminReadError(error));
+    } finally {
+      if (active()) setInvitationRetrying(false);
+    }
+  };
   const reloadMaintenanceDetail = async () => {
-    if (!detailId || saving || detailLoading) return;
+    if (!detailId || saving || detailLoading || invitationRetrying) return;
     const generation = detailsGeneration.current, actor = actorStamp();
     setDetailLoading(true); setSaveError(null);
     try {
-      const current = await supportClient.customerDetail(detailId);
+      const current = await supportEnhancements.customerDetail(detailId);
       if (detailsGeneration.current !== generation || actorStamp() !== actor) return;
       setDetail(current); setDetailActorKey(actor); setMaintenanceNeedsRefresh(false);
     } catch (error) { if (detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) setSaveError(errorText(error)); }
     finally { if (detailsGeneration.current === generation) setDetailLoading(false); }
   };
   const saveMaintenance = async () => {
-    if (!detail || !detail.assignmentId || !maintenanceAction || saving || detailLoading || maintenanceNeedsRefresh || maintenancePending || detail.agentAdminId !== adminId) return;
+    if (!detail || !detail.assignmentId || !maintenanceAction || saving || detailLoading || invitationRetrying || maintenanceNeedsRefresh || maintenancePending || detail.agentAdminId !== adminId) return;
     const actor = actorStamp();
     const generation = detailsGeneration.current;
     const payload: MaintenancePayload = { customerId: detail.customerId, assignmentId: detail.assignmentId, enabled: maintenanceAction === "resume", reason: reason.trim(), expectedVersion: detail.maintenanceVersion };
-    if (payload.reason.length < 8 || payload.reason.length > 200) return;
+    if (!reasonOk) return;
     const fingerprint = `maintenance:${payload.customerId}:${payload.assignmentId}:${payload.expectedVersion}:${payload.enabled}:${payload.reason}`;
     if (maintenanceCommands.list().some(row => row.actorId === adminId && row.payload.customerId === payload.customerId)) return;
     const key = crypto.randomUUID();
     maintenanceCommands.remember(fingerprint, key, { actorId: adminId, payload });
     if (!maintenanceCommands.isDurablyStored(fingerprint, key)) { maintenanceCommands.forget(fingerprint, key); setSaveError("浏览器存不下这次操作，没有提交维护调整；请允许浏览器保存网站数据后重试。"); return; }
-    setMaintenancePending(maintenanceCommands.list().find((row) => row.commandKey === key) ?? null);
+    failedMaintenance.current.delete(payload.customerId);
+    setSubmittingMaintenanceKey(key);
     setSaving(true); setSaveError(null);
     let acknowledged = false;
     try {
@@ -305,14 +373,12 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       if (actor !== actorStamp()) return;
       if (!acknowledged && isExplicitRejection(error)) { maintenanceCommands.forget(fingerprint, key); setMaintenancePending(null); setMaintenanceNeedsRefresh(true); setSaveError(errorText(error)); return; }
       if (acknowledged && invalidateCustomerOnDenied(payload.customerId, error)) return;
-      if (detailsGeneration.current === generation) {
-        setNotice("操作结果未知，原内容和理由已保留，请查询原结果。");
-        closeDetail(); setSnapshot(null); setRowsRefresh(value => value + 1);
-      }
-    } finally { setSaving(false); }
+      // 结果未知只在上方恢复面板说一次（OP-93、DT-12），不另弹提示。
+      if (detailsGeneration.current === generation) { closeDetail(); setSnapshot(null); setRowsRefresh(value => value + 1); }
+    } finally { setSubmittingMaintenanceKey(undefined); setSaving(false); }
   };
-  const checkMaintenance = async (record = maintenancePending) => {
-    if (!record || saving || record.actorId !== adminId) return;
+  const checkMaintenance = async (record: MaintenanceRecord) => {
+    if (saving || record.actorId !== adminId) return;
     const actor = actorStamp();
     let readingCustomer = false;
     setSaving(true);
@@ -327,39 +393,76 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           ? current.maintenanceEnabled === record.payload.enabled && current.maintenanceVersion > record.payload.expectedVersion
           : current.maintenanceEnabled !== record.payload.enabled && current.maintenanceVersion === record.payload.expectedVersion);
         if (!matches) throw new Error("MAINTENANCE_RECOVERY_FACTS_CHANGED");
+        if (result.status === "FAILED") failedMaintenance.current.set(record.payload.customerId, record);
         maintenanceCommands.forget(record.fingerprint, record.commandKey); setMaintenancePending(null); setSaveError(null);
+        setMaintenanceChecks(({ [record.commandKey]: _check, ...remaining }) => remaining);
         window.dispatchEvent(new Event("support-todo-changed"));
         closeDetail(); setRowsRefresh((value) => value + 1); setNotice(result.status === "FAILED" ? "上次操作没有成功，请重新确认。" : "上次操作已确认，请查看最新资料。");
-      } else setNotice("原操作结果仍然未知，请稍后再查询。");
-    } catch (error) { if (actor === actorStamp()) { closeDetail(); if (!readingCustomer || !invalidateCustomerOnDenied(record.payload.customerId, error)) setNotice("结果暂时查不到，原内容和理由已保留；客户名单还是上次读取的。"); } }
+      } else setMaintenanceChecks(current => ({ ...current, [record.commandKey]: "刚查过，还没有结果，稍后再查。" }));
+    } catch (error) {
+      if (actor !== actorStamp()) return;
+      closeDetail();
+      if (!readingCustomer || !invalidateCustomerOnDenied(record.payload.customerId, error)) {
+        setMaintenanceChecks(current => ({ ...current, [record.commandKey]: "查询没有成功，原客户和理由已保留，稍后再查。" }));
+      }
+    }
     finally { setSaving(false); }
   };
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [maintenancePending, saving]);
   const listRecords = rows?.records ?? [];
   const canMaintain = canBulk && Boolean(detail && detail.assignmentId && detail.agentAdminId === adminId);
-  const pendingRecords = maintenanceCommands.list().filter(record => record.actorId === adminId);
+  const pendingRecords = maintenanceCommands.list().filter(record => record.actorId === adminId && record.commandKey !== submittingMaintenanceKey);
+  // 抽屉和确认框只说为什么锁、去哪查；查询入口和结论只在上方恢复面板那一行（OP-126、DT-12）。抽屉盖住那一行右侧的按钮，所以先关资料。
+  const maintenanceBlocked = maintenancePending ? "这位客户有一次维护调整结果未知，暂时不能再调整。关闭资料后，到页面上方查询原操作。" : undefined;
+  const maintenanceLocked = "这位客户有一次维护调整结果未知，先到页面上方查询原操作";
+  const openMaintenance = (customer: SupportCustomerDetailWithProfile) => {
+    const failed = failedMaintenance.current.get(customer.customerId);
+    const original = failed && failed.actorId === adminId ? failed.payload : undefined;
+    const enabled = !customer.maintenanceEnabled;
+    setMaintenanceAction(enabled ? "resume" : "stop");
+    setReason(original && original.assignmentId === customer.assignmentId
+      && original.expectedVersion === customer.maintenanceVersion && original.enabled === enabled ? original.reason : "");
+    setReasonLeft(false); setSaveError(null);
+  };
   const todoTotal = view === "dashboard" && rows ? rows.total : null;
   const accountTone = (row: SupportCustomer): StateTone => row.accountState === "ACTIVE" ? "ok" : "done";
   const maintenanceTone = (row: SupportCustomer): StateTone => row.maintenanceEnabled === false ? "done" : row.maintenanceStatus === "DUE" ? "neutral" : row.maintenanceStatus === "OPEN" ? "progress" : "done";
   const trend = overview?.performance.trend;
   const trendMax = trend?.reduce((max, point) => Math.max(max, point.executionCount, point.successfulCycleCount), 1) ?? 1;
-  const reasonOk = reason.trim().length >= 8 && reason.trim().length <= 200;
+  const reasonOk = reasonRule.ok(reason);
+  const reasonLoading = "正在加载，稍候即可提交。";
+  const reasonError = reasonRule.error || (reasonRule.ready && reasonLeft && !reasonOk ? reasonRule.hint(reason) : undefined);
   const actionFor = (row: SupportCustomer) => row.waitingReply ? "回复" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "联系维护" : "发起会话";
-  const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title={rowsError} onRetry={() => setRowsRefresh(n => n + 1)} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
+  const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={() => setRowsRefresh(n => n + 1)} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
 
+  const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
+  const showInviter = listRecords.some(row => row.inviter !== undefined);
+  const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
+  const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
+  const drawerStats = drawerProfile?.statistics;
+  const drawerRetry = { onRetry: () => { drawerCountsFocus.arm(); void retryInvitations(); }, retrying: invitationRetrying || saving || paymentWriteBusy, rereading: invitationRetrying };
+  const drawerCounts: CountsView | undefined = !detail || drawerStats?.status === "FORBIDDEN" ? undefined
+    : invitationError || drawerStats?.status === "ERROR" ? { kind: "failed", reason: invitationError ?? COUNTS_FAILED_REASON, ...drawerRetry }
+    : supportCountsView(drawerStats?.data?.invitations, drawerRetry);
+  const drawerCountsFocus = useCountsRetryFocus(invitationRetrying, drawerCounts?.kind === "ready");
+  // 本人一栏（头像、姓名、更换本人头像、我的邀请码）：专属客服在首页，主管兼客服在「我的客户」顶部，同一块（01 PG-15：本人设置不放页头）。
+  const identity = <section className="m1-identity" aria-label="本人"><div className="m1-identity-line"><SupportAvatar name={(selfAgent?.name ?? operatorName) || "本人专属客服"} path={selfAvatarSnapshot ? selfAvatarSnapshot.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined : selfAgent?.avatarAssetId && adminId ? advisorAvatarPath(adminId) : undefined} version={selfAvatarSnapshot?.avatarVersion ?? selfAgent?.avatarVersion ?? undefined} />
+      <strong>{(selfAgent?.name ?? operatorName) || "本人账号"}</strong><StatusTag tone="neutral" icon={Headset}>专属客服</StatusTag>
+      <SelfAvatarEditor name={selfAgent?.name ?? (operatorName || "本人账号")} ctx={ctx} onChanged={setSelfAvatarSnapshot} onSnapshot={setSelfAvatarSnapshot} />
+    </div>
+    <Fold title="我的邀请码" summary="生成、重置与分享" explain="注册时使用客服码建立专属客服绑定。重置会作废旧码，已有绑定保留。"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} /></Fold></section>;
   return <section className="m1-personal" data-proof="s5a-workbench">
-    <RecoveryPanel title={recoveryTitle(pendingRecords.length)} explainLabel="结果未知怎么处理" explain="维护调整发出后没收到明确结果，可能已经生效。先查询原结果；查到前这位客户不能再调整维护。" items={pendingRecords.map(record => ({ key: record.commandKey, createdAt: record.createdAt,
+    <RecoveryPanel title={recoveryTitle(pendingRecords.length)} explainLabel="结果未知怎么处理" explain="维护调整发出后没收到明确结果，可能已经生效。先查询原操作；查到前这位客户不能再调整维护。" items={pendingRecords.map(record => ({ key: record.commandKey, createdAt: record.createdAt,
       object: `${record.payload.enabled ? "恢复维护" : "不再维护"} · ${m1CustomerCode(record.payload.customerId)}`, tag: <StatusTag tone="warn">结果未知</StatusTag>,
-      line: "原客户和理由已保留，先查询原结果。",
-      actions: <Button size="sm" icon={<Search size={14} aria-hidden />} disabled={saving} onClick={() => void checkMaintenance(record)}>查询原结果</Button> }))} />
+      line: maintenanceChecks[record.commandKey] ?? "原客户和理由已保留，先查询原操作。",
+      actions: <Button size="sm" icon={<Search size={14} aria-hidden />} disabled={saving} onClick={() => void checkMaintenance(record)}>查询原操作</Button>,
+      // 原命令号放第三层的「技术信息」折叠，可以复制给值班同事（OP-154）。
+      tech: <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span><Button size="sm" variant="ghost" aria-label="复制操作编号" onClick={() => { void navigator.clipboard.writeText(record.commandKey).then(() => ctx.toast("已复制操作编号", "success"), () => ctx.toast("复制失败，请手动选择", "error")); }}>复制</Button></Fact></Facts></Fold> }))} />
     {notice && <Notice tone="warn" action={<Button size="sm" onClick={() => setNotice(null)}>关闭提示</Button>}>{notice}</Notice>}
     {view === "dashboard" && <>
-      <section className="m1-identity" aria-label="本人"><div className="m1-identity-line"><SupportAvatar name={(selfAgent?.name ?? operatorName) || "本人专属客服"} path={selfAvatarSnapshot ? selfAvatarSnapshot.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined : selfAgent?.avatarAssetId && adminId ? advisorAvatarPath(adminId) : undefined} version={selfAvatarSnapshot?.avatarVersion ?? selfAgent?.avatarVersion ?? undefined} />
-        <strong>{(selfAgent?.name ?? operatorName) || "本人账号"}</strong><StatusTag tone="neutral" icon={Headset}>专属客服</StatusTag>
-        <SelfAvatarEditor name={selfAgent?.name ?? (operatorName || "本人账号")} ctx={ctx} onChanged={setSelfAvatarSnapshot} onSnapshot={setSelfAvatarSnapshot} />
-      </div>
-      <Fold title="我的邀请码" summary="生成、重置与分享" explain="注册时使用客服码建立专属客服绑定。重置会作废旧码，已有绑定保留。"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} /></Fold></section>
-      <Conclusion state={pendingRecords.length ? "warn" : todoTotal === null ? "unknown" : "neutral"} icon={!pendingRecords.length && todoTotal ? ListChecks : undefined} hint={pendingRecords.length ? "先查询原结果。" : overview?.counts.waitingReplyCustomers ? "先打开待回复客户，继续处理会话。" : "从下方客户卡开始联系。"} explain="待办客户数按人算，一位客户有几类待办也只算一次；三类待办会重叠，不能相加。">{pendingRecords.length ? "有操作结果未知" : todoTotal === null ? "待办客户暂未读到" : todoTotal ? `有 ${todoTotal} 位待办客户` : "当前没有待办客户"}</Conclusion>
+      {identity}
+      {/* 结果未知只在页面上方的恢复面板说（OP-93 第 1 项写原操作和时间），结论句照常说待办，不再写一遍（DT-12）。 */}
+      <Conclusion state={todoTotal === null ? "unknown" : "neutral"} icon={todoTotal ? ListChecks : undefined} hint={overview?.counts.waitingReplyCustomers ? "先打开待回复客户，继续处理会话。" : "从下方客户卡开始联系。"} explain="待办客户数按人算，一位客户有几类待办也只算一次；三类待办会重叠，不能相加。">{todoTotal === null ? "待办客户暂未读到" : todoTotal ? `有 ${todoTotal} 位待办客户` : "当前没有待办客户"}</Conclusion>
       {overviewError && <BlockState state="error" compact title={overviewError} onRetry={() => setRowsRefresh(n => n + 1)} />}
       <StatBand label="今日服务待办"><Stat label="待办客户" value={todoTotal ?? "—"} unit="位" lead icon={Users} onOpen={() => showCustomers("TODO")} explain="按客户算的待办总数，同一客户只算一次。" />
         {([ ["waitingReplyCustomers", "待专属客服回复", "WAITING_REPLY", MessageSquare], ["firstContactCustomers", "首次待联系", "FIRST_CONTACT", UserRoundPlus], ["dueMaintenanceCustomers", "待维护", "DUE", Clock3] ] as const).map(([key, label, target, icon]) => <Stat key={key} label={label} value={overviewLoading ? "—" : overview?.counts[key] ?? "—"} unit="位" icon={icon} onOpen={() => showCustomers(target)} explain={key === "waitingReplyCustomers" ? "已读不会清除待回复，须由专属客服回复。" : key === "firstContactCustomers" ? "按当前绑定识别首次待联系。" : "需要主动联系的客户；暂停维护的客户不计入。"} />)}
@@ -367,12 +470,12 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       {navigation}
       <Panel title="待办客户" sub={rows ? `展示 ${listRecords.length} / ${rows.total} 位 · 北京时间` : "尚未读取"} explain="按系统给的待办顺序排，待回复的客户在前。" actions={<Button size="sm" onClick={() => showCustomers("TODO")}>查看全部</Button>}>
         {listState ?? <ul className="m1-todo-cards">{listRecords.map(row => <li key={row.customerId}>
-          <div className="m1-todo-identity"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note">{m1CustomerCode(row.customerId)}</span></div><Button size="sm" variant={row.waitingReply ? "primary" : "secondary"} onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></div>
+          <div className="m1-todo-identity"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div><Button size="sm" variant={row.waitingReply ? "primary" : "secondary"} onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></div>
           <div className="m1-todo-status"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag>{row.waitingReply && <StatusTag tone="neutral">待专属客服回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral">首次待联系</StatusTag>}<span className="rd-note">当前归属本人</span></div>
         </li>)}</ul>}
       </Panel>
-      <Fold title="最近会话" summary={recentError ? "读取失败" : recent === null ? "尚未读取" : `${recent.length} 条`} actions={<Button variant="ghost" size="sm" onClick={() => router.push("/service/sessions")}>查看会话</Button>}>
-        {recentError ? <BlockState state="error" title={recentError} onRetry={() => setRecentRefresh(n => n + 1)} /> : recent === null ? <BlockState state="loading" title="正在读取…" /> : !recent.length ? <BlockState state="empty" title="暂无最近会话。可从本人客户列表发起联系。" /> : <ul className="m1-recent-list">{recent.map(item => <li key={item.conversationNo}><Button variant="ghost" onClick={() => router.push(`/service/sessions?conversationNo=${encodeURIComponent(item.conversationNo)}`)}>{operatorNicknameText(item.customerName || "") || m1CustomerCode(item.customerId)}</Button><span data-user-content>{item.lastMessageKind === "IMAGE" ? "[图片]" : item.lastMessage || "暂无消息预览"}</span><span className="rd-note">{formatTime(new Date(item.lastTs).toISOString())}{item.unreadCount > 0 ? ` · ${item.unreadCount} 条未读` : ""}</span></li>)}</ul>}
+      <Fold title="最近会话" summary={recentError ? "读取失败" : recent === null ? "尚未读取" : `${recent.length} 条`} actions={<a className="rd-link" href="/service/sessions" onClick={event => { event.preventDefault(); router.push("/service/sessions"); }}>查看会话</a>}>
+        {recentError ? <BlockState state="error" title="最近会话加载失败" detail={recentError} onRetry={() => setRecentRefresh(n => n + 1)} /> : recent === null ? <BlockState state="loading" title="正在加载…" /> : !recent.length ? <BlockState state="empty" title="暂无最近会话。可从本人客户列表发起联系。" /> : <ul className="m1-recent-list">{recent.map(item => <li key={item.conversationNo}><Button variant="ghost" onClick={() => router.push(`/service/sessions?conversationNo=${encodeURIComponent(item.conversationNo)}`)}>{operatorNicknameText(item.customerName || "") || m1CustomerCode(item.customerId)}</Button><span data-user-content>{item.lastMessageKind === "IMAGE" ? "[图片]" : item.lastMessage || "暂无消息预览"}</span><span className="rd-note">{formatTime(new Date(item.lastTs).toISOString())}{item.unreadCount > 0 ? ` · ${item.unreadCount} 条未读` : ""}</span></li>)}</ul>}
       </Fold>
       <Fold title="本人客户与期间业绩" summary={overview ? `截至 ${formatTime(overview.evaluatedAt)}` : "尚未读取"}>
         <ul className="m1-tiles" aria-label="本人客户">{metricDefs.map(item => { const value = overview?.counts[item.key]; return <li key={item.key}><span>{item.key === "windowActiveCustomers" && overview?.activityWindowDays ? `近 ${overview.activityWindowDays} 天活跃` : item.label}</span><span className={`m1-tile-value${value ? "" : " m1-quiet"}`}><button type="button" className="rd-link" aria-label={`${item.label} ${value ?? "—"} 位，查看名单`} onClick={() => showCustomers(item.filter)}>{value ?? "—"}</button><small>位</small></span></li>; })}</ul>
@@ -389,37 +492,44 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       </Fold>
       {statSource && <M1StatisticDetails key={overview?.snapshotId} source={statSource} onClose={() => setMaintenanceChoice(null)} onInvalid={invalidateStatistic} />}
     </>}
+    {view === "customers" && permission !== "agent" && identity}
     {view === "customers" && <Panel title="我的客户" sub={rows ? `共 ${rows.total} 位 · 北京时间` : "总数待确认"} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
-      {permission !== "agent" && <Fold title="我的邀请码" summary="生成、重置与分享"><SelfInviteCodeBar key={sessionKey} toast={ctx.toast} /></Fold>}
-      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={() => { setFilter("ALL"); setKeyword(""); setKeywordDraft(""); setPage(1); }} canClear={filter !== "ALL" || Boolean(keyword)} action={<Button type="submit">搜索</Button>}>
-        <FilterField label="客户" grow><Input aria-label="搜索客户名称或编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或编码" /></FilterField>
+      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={() => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); }} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
+        <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={filters} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>
-      {listState ?? <Table label="我的客户" className="m1-personal-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th>客户</Th><Th>上次活动</Th><Th>账户状态</Th><Th>维护状态</Th><Th>待办</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} selected={row.customerId === detailId}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note">{m1CustomerCode(row.customerId)}</span></div></div></Td><Td><span className="m1-nowrap" title={formatTime(row.lastEffectiveAt)} tabIndex={0}>{row.lastEffectiveAt ? formatTime(row.lastEffectiveAt) : "—"}</span></Td><Td><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag></Td><Td><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></Td><Td><span>{row.waitingReply ? "待回复" : ""}</span><span className="rd-note">{row.maintenanceEnabled && row.firstContact ? "首次待联系" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "待维护" : row.waitingReply ? "" : "—"}</span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
+      {listState ?? <Table label="我的客户" className="m1-personal-table"><colgroup><col />{showInviter && <col />}<col /><col /><col /><col /></colgroup><thead><Tr><Th>客户</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>}<Th>上次登录</Th><Th>账户 / 维护</Th><Th>待办</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} selected={row.customerId === detailId}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}<Td><span className="m1-nowrap" title={formatTime(row.lastEffectiveAt)} tabIndex={0}>{row.lastEffectiveAt ? formatTime(row.lastEffectiveAt) : "—"}</span></Td><Td><Cell main={<StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag>} sub={<StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag>} /></Td><Td><span>{row.waitingReply ? "待回复" : ""}</span><span className="rd-note">{row.maintenanceEnabled && row.firstContact ? "首次待联系" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "待维护" : row.waitingReply ? "" : "—"}</span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
       {rows && rows.total > 0 && <Pager label="我的客户" total={rows.total} page={page} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} onPage={setPage} onPageSize={() => undefined} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
-    {detailId && <Drawer open title="客户资料" sub={detail ? `${customerName(detail)} · ${m1CustomerCode(detail.customerId)}` : "正在读取"} busy={saving} onClose={closeDetail} footer={detail && <div className="m1-drawer-actions"><Button onClick={() => openChat(detail.customerId)}>联系客户</Button>{canMaintain && <Button disabledReason={maintenancePending ? "原操作结果未知，请先查询原结果。" : undefined} onClick={() => { setMaintenanceAction(detail.maintenanceEnabled ? "stop" : "resume"); setReason(""); setReasonLeft(false); setSaveError(null); }}>{detail.maintenanceEnabled ? "不再维护" : "恢复维护"}</Button>}{permission !== "agent" && detail.assignmentId && transferInScope !== false && <Button onClick={() => onTransfer?.(detail.customerId)}>正式转绑客户</Button>}</div>}>
-      {detailLoading ? <BlockState state="loading" title="正在读取…" /> : detailError ? <BlockState state="error" title={detailError} onRetry={() => void openDetail(detailId)} /> : detail && <>
+    {detailId && <Drawer open title="客户资料" sub={detail ? <>{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></> : "正在加载"} busy={saving} onClose={closeDetail} footer={detail && <div className="m1-drawer-actions">{invitationWriteBlock && (canMaintain && !maintenancePending || permission !== "agent" && detail.assignmentId && transferInScope !== false) && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button onClick={() => openChat(detail.customerId)}>联系客户</Button>{canMaintain && <Button disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : invitationWriteBlock} onClick={() => openMaintenance(detail)}>{detail.maintenanceEnabled ? "不再维护" : "恢复维护"}</Button>}{permission !== "agent" && detail.assignmentId && transferInScope !== false && <Button data-transfer-customer={detail.customerId} disabledReason={invitationWriteBlock} onClick={() => onTransfer?.(detail.customerId)}>正式转绑客户</Button>}</div>}>
+      {detailLoading ? <BlockState state="loading" title="正在加载…" /> : detailError ? <BlockState state="error" title="客户资料加载失败" detail={detailError} onRetry={() => void openDetail(detailId)} /> : detail && <>
         <div className="m1-customer-name"><SupportAvatar name={customerName(detail)} path={detail.customerAvatarRef ?? undefined} /><strong>{customerName(detail)}</strong></div>
-        <Facts><Fact k="当前专属客服">{detail.agentName ?? "资料未知"}</Fact><Fact k="客户编码">{m1CustomerCode(detail.customerId)}</Fact><Fact k="账户状态"><StatusTag tone={accountTone(detail)}>{labelForAccount(detail.accountState)}</StatusTag></Fact><Fact k="维护状态"><StatusTag tone={maintenanceTone(detail)}>{labelForMaintenance(detail)}</StatusTag></Fact><Fact k="上次账户活动">{formatTime(detail.lastEffectiveAt)}</Fact><Fact k="下次维护">{formatTime(detail.nextMaintenanceAt)}</Fact></Facts>
-        {paymentSecurityPort && <PaymentSecurityBlock key={`${sessionKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={customerName(detail)} canRelease={Boolean(session?.authorities.includes("user_c5_payment_password_release"))} retryMissingRelease />}
-        {maintenancePending && <Notice tone="warn" action={<Button disabled={saving} onClick={() => void checkMaintenance()}>查询原结果</Button>}>这位客户有一次维护操作结果未知，暂时不能再调整；原客户和理由已保留。</Notice>}
+        <Facts><Fact k="当前专属客服">{detail.agentName ?? "资料未知"}</Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact>{drawerInviter && <Fact k="邀请人"><InviterValue view={drawerInviter} /></Fact>}<Fact k="账户状态"><StatusTag tone={accountTone(detail)}>{labelForAccount(detail.accountState)}</StatusTag></Fact><Fact k="维护状态"><StatusTag tone={maintenanceTone(detail)}>{labelForMaintenance(detail)}</StatusTag></Fact><Fact k="上次账户活动">{formatTime(detail.lastEffectiveAt)}</Fact><Fact k="下次维护">{formatTime(detail.nextMaintenanceAt)}</Fact></Facts>
+        {/* 四个人数单独一组排在事实下面（DP-16，07a）。 */}
+        {/* 人数这一组：重读读到后焦点落在这里并读出「人数已更新」，仍失败落到「重试」（和用户详情、M3 同一做法）。 */}
+        {drawerCounts && <div className="m1-counts-scope" data-counts-scope="" tabIndex={-1} aria-label="邀请人数"><CountsFacts view={drawerCounts} /><span role="status" className="rd-sr-only">{drawerCountsFocus.status}</span></div>}
+        {paymentSecurityPort && <PaymentSecurityBlock key={`${sessionKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={customerName(detail)} canRelease={Boolean(session?.authorities.includes("user_c5_payment_password_release"))} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease />}
+        {maintenanceBlocked && <Notice tone="warn">{maintenanceBlocked}</Notice>}
         {detail.accountState === "UNKNOWN" && <Notice tone="warn">账户活动数据不完整，无法判断沉睡或活跃。</Notice>}
-        <button type="button" className="rd-link m1-profile-link" onClick={() => router.push(`/service/customers/${detail.customerId}?source=M1&returnTo=/service/overview`)}>查看完整客户档案</button>
+        <button type="button" className="rd-link m1-profile-link" onClick={() => {
+          const { pathname, search } = window.location;
+          const query = new URLSearchParams({ source: "M1", returnTo: pathname + search });
+          router.push(`/service/customers/${detail.customerId}?${query}`);
+        }}>查看完整客户档案</button>
         <Fold title="维护记录" summary={history ? `周期 ${history.totalCycles} · 主动联系 ${history.totalExecutions}` : historyError ? "读取失败" : "尚未读取"} onOpenChange={open => { if (open && !history && !historyLoading) void loadHistory(); }}>
           <Button size="sm" disabled={historyLoading} onClick={() => void loadHistory()}>查看维护记录</Button>{historyError && <Notice tone="danger">{historyError}</Notice>}
           {history && <><Timeline entries={[...history.cycles, ...history.executions].map(item => ({ id: `${item.kind}:${item.id}`, action: historyLabel(item.kind, HISTORY_KINDS), actor: item.agentAdminId ? `客服账号 ${item.agentAdminId}` : "操作人未提供", at: item.occurredAt, detail: item.state ? historyLabel(item.state, HISTORY_STATES) : undefined }))} />{(history.cycles.length < history.totalCycles || history.executions.length < history.totalExecutions) && <Button disabled={historyLoading} onClick={() => void loadHistory(history.pageNum + 1)}>加载更多维护记录</Button>}</>}
         </Fold>
-        <Fold title="技术信息" summary="客户、绑定与维护版本"><Facts><Fact k="客户编号">{detail.customerId}</Fact><Fact k="绑定编号">{detail.assignmentId || "—"}</Fact><Fact k="维护版本">{detail.maintenanceVersion}</Fact></Facts></Fold>
+        <Fold title="技术信息" summary="客户、绑定与维护版本"><Facts><Fact k="系统编号">{detail.customerId}</Fact><Fact k="绑定编号">{detail.assignmentId || "—"}</Fact><Fact k="维护版本">{detail.maintenanceVersion}</Fact></Facts></Fold>
       </>}
     </Drawer>}
-    {maintenanceAction && detail && <Modal title={maintenanceAction === "stop" ? "不再维护" : "恢复维护"} busy={saving} onClose={() => setMaintenanceAction(null)} footer={<><Button disabled={saving} onClick={() => setMaintenanceAction(null)}>取消</Button><Button variant="primary" disabled={saving} disabledReason={maintenancePending ? "先查询原结果" : maintenanceNeedsRefresh ? "请先重新读取客户资料" : detailLoading ? "正在重新读取客户资料" : !canMaintain ? "当前客户不再属于本人" : !reasonOk ? "请填写 8–200 字理由" : undefined} onClick={() => void saveMaintenance()}>{saving ? "提交中…" : maintenanceAction === "stop" ? "确认不再维护" : "确认恢复维护"}</Button></>}>
+    {maintenanceAction && detail && <Modal title={maintenanceAction === "stop" ? "不再维护" : "恢复维护"} busy={saving} onClose={() => setMaintenanceAction(null)} footer={<>{!maintenancePending && !maintenanceNeedsRefresh && !detailLoading && canMaintain && reasonOk && !saving && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button disabled={saving} onClick={() => setMaintenanceAction(null)}>取消</Button><Button variant="primary" disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : maintenanceNeedsRefresh ? "请先重新读取客户资料" : detailLoading ? "正在重新读取客户资料" : !canMaintain ? "当前客户不再属于本人" : !reasonOk ? reasonRule.error || (reasonRule.ready ? reasonRule.hint(reason) : reasonLoading) : saving ? undefined : invitationWriteBlock} onClick={() => void saveMaintenance()}>{saving ? "提交中…" : maintenanceAction === "stop" ? "确认不再维护" : "确认恢复维护"}</Button></>}>
       <div className="m1-command-form">
-      <Facts><Fact k="客户">{customerName(detail)} · {m1CustomerCode(detail.customerId)}</Fact><Fact k="当前专属客服">{detail.agentName || "本人"}</Fact><Fact k="维护状态">{detail.maintenanceEnabled ? "主动维护" : "暂停主动维护"} → {maintenanceAction === "stop" ? "暂停主动维护" : "主动维护"}</Fact></Facts>
+      <Facts><Fact k="客户">{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k="当前专属客服">{detail.agentName || "本人"}</Fact><Fact k="维护状态">{detail.maintenanceEnabled ? "主动维护" : "暂停主动维护"} → {maintenanceAction === "stop" ? "暂停主动维护" : "主动维护"}</Fact></Facts>
       <p>{maintenanceAction === "stop" ? "仅停止主动跟进，客户归属、私聊与求助保持可用。" : "旧周期不恢复，不自动产生执行或成功。"}</p>
-      <Field label="操作理由" required help={reasonLeft && !reasonOk ? undefined : "请填写 8–200 字，将记入操作记录。"} error={reasonLeft && !reasonOk ? "请填写 8–200 字的理由。" : undefined}>{control => <Textarea {...control} value={reason} maxLength={200} disabled={saving || Boolean(maintenancePending)} count={`${reason.trim().length}/200`} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
-      {saveError && <Notice tone="danger">{saveError}</Notice>}{maintenanceNeedsRefresh && <Button disabled={saving || detailLoading} onClick={() => void reloadMaintenanceDetail()}>重新读取客户资料</Button>}{maintenancePending && <Notice tone="warn" action={<Button disabled={saving} onClick={() => void checkMaintenance()}>查询原结果</Button>}>上次操作结果未知，原理由已保留。</Notice>}
+      <Field label="操作理由" required hint={reasonRule.ready ? `至少 ${reasonRule.min} 字` : undefined} help={reasonError ? undefined : reasonRule.ready ? "将记入操作记录。" : reasonLoading} error={reasonError}>{control => <Textarea {...control} value={reason} disabled={saving || Boolean(maintenancePending)} count={reasonRule.ready ? `${visibleReasonLength(reason)}/${reasonRule.max}` : undefined} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
+      {saveError && <Notice tone="danger">{saveError}</Notice>}{maintenanceNeedsRefresh && <Button disabled={saving || detailLoading} disabledReason={saving || detailLoading ? undefined : invitationWriteBlock} onClick={() => void reloadMaintenanceDetail()}>重新读取客户资料</Button>}{maintenanceNeedsRefresh && !saving && !detailLoading && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}{maintenanceBlocked && <Notice tone="warn">{maintenanceBlocked}</Notice>}
       </div>
     </Modal>}
   </section>;

@@ -20,6 +20,7 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { exportB3Cohort, SMALL_SAMPLE_LABEL, useB3Funnel, type B3Dashboard, type B3Filters, type B3Stage } from "@/lib/admin/b3-client";
 import { formatB3RefOption, normalizeB3RefOptions } from "@/lib/admin/b3-ref-display";
 import { businessZone } from "@/lib/admin/business-time";
+import { funnelEventText } from "@/lib/admin/funnel-conversion";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
@@ -117,23 +118,26 @@ function StageTable({ stages }: { stages: readonly B3Stage[] }) {
         </tr>
       </thead>
       <tbody>
-        {stages.map((item) => (
-          <Tr key={item.key}>
-            <Td><Cell main={item.stage} /></Td>
-            <Td><Cell main={item.lifecycleLabel} /></Td>
-            {item.suppressed ? (
-              <Td colSpan={4} align="right"><Cell main={`${SMALL_SAMPLE_LABEL}，不显示`} /></Td>
-            ) : (
-              <>
-                <Td align="right"><Cell num main={item.distinctUsers == null ? "—" : people(item.distinctUsers)} /></Td>
-                <Td align="right"><Cell num main={item.previousUsers == null ? "—" : people(item.previousUsers)} /></Td>
-                <Td align="right"><Cell num main={item.key === "register" ? "—" : pct(item.cvrFromPrev)} /></Td>
-                <Td align="right"><Cell num main={item.momDelta == null ? "—" : pct(item.momDelta)} /></Td>
-              </>
-            )}
-            <Td grow><Cell mono title={item.event} main={item.event} /></Td>
-          </Tr>
-        ))}
+        {stages.map((item) => {
+          const event = funnelEventText(item.event);
+          return (
+            <Tr key={item.key}>
+              <Td><Cell main={item.stage} /></Td>
+              <Td><Cell main={item.lifecycleLabel} /></Td>
+              {item.suppressed ? (
+                <Td colSpan={4} align="right"><Cell main={`${SMALL_SAMPLE_LABEL}，不显示`} /></Td>
+              ) : (
+                <>
+                  <Td align="right"><Cell num main={item.distinctUsers == null ? "—" : people(item.distinctUsers)} /></Td>
+                  <Td align="right"><Cell num main={item.previousUsers == null ? "—" : people(item.previousUsers)} /></Td>
+                  <Td align="right"><Cell num main={item.key === "register" ? "—" : pct(item.cvrFromPrev)} /></Td>
+                  <Td align="right"><Cell num main={item.momDelta == null ? "—" : pct(item.momDelta)} /></Td>
+                </>
+              )}
+              <Td grow><Cell mono title={event} main={event} /></Td>
+            </Tr>
+          );
+        })}
       </tbody>
     </Table>
   );
@@ -352,7 +356,7 @@ export default function FunnelPage() {
   };
   const filtered = !isAll(filters.cohort) || !isAll(filters.phase) || !isAll(filters.ref);
 
-  const exportBlocked = !data ? (error ? "读取失败，重新读取后再导出" : "正在读取，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
+  const exportBlocked = !data ? (error ? "读取失败，重新读取后再导出" : "正在加载，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
   const headerActions = canExport ? (
     <span className="b3-pair" data-pair="">
       <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四个步骤的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
@@ -402,10 +406,10 @@ export default function FunnelPage() {
       <RdPage className="b3-page">
         {header}
         {filterBar}
-        <Conclusion state="unknown">{error ? "用户转化：读取失败，暂时无法判断" : "用户转化：正在读取"}</Conclusion>
+        <Conclusion state="unknown">{error ? "用户转化：读取失败，暂时无法判断" : "用户转化：正在加载"}</Conclusion>
         {error
-          ? <BlockState state="error" title="转化数据读取失败，不显示旧数据" detail={displayAdminReadError(error)} onRetry={() => void reload()} retryLabel="重新读取" />
-          : <BlockState state="loading" title="正在读取这批用户的转化…" />}
+          ? <BlockState state="error" title="转化数据加载失败，不显示旧数据" detail={displayAdminReadError(error)} onRetry={() => void reload()} />
+          : <BlockState state="loading" title="正在加载这批用户的转化…" />}
       </RdPage>
     );
   }

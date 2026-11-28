@@ -3,7 +3,7 @@
  * 现在值弱一档，改后的值用进行中蓝（还没生效），方向和后果用状态色，不靠颜色单独传意思。
  *
  * DiffList 多项修改。只列改了的项，其余收进一个折叠；某一项改了有风险，写在这一行下面（note），不另铺横幅。
- * 只有一行时写成一句「现在 → 改后」，没改就只写现在值。
+ * 只有一行时写成一句「现在 → 改后」，没改就只写现在值；框的标题没写明是哪一项时（增删清单里的一款）传 named，一行也写出名称和后果。
  *
  * <DiffList rows={[
  *   { key: "window", label: "默认预测天数", before: "7 天", after: "30 天" },
@@ -32,7 +32,7 @@ import { Fold } from "./fold";
 
 export interface DiffRow {
   key: string;
-  /** 只有一行时不显示：框的标题已经写明是哪一项，写成一句「现在 → 改后」。 */
+  /** 只有一行且没传 named 时不显示：框的标题已经写明是哪一项，写成一句「现在 → 改后」。 */
   label?: ReactNode;
   /** Omit an undocumented side when the row is evidence rather than a replacement value. */
   before?: string;
@@ -41,10 +41,20 @@ export interface DiffRow {
   note?: ReactNode;
   /** note 的语气：要注意传 warn（默认），真危险才传 danger。 */
   tone?: "warn" | "danger";
+  /** 这一行的补充事实，弱文字、不带图标，跟在 note 下面（比如「改后按默认：…」）。 */
+  sub?: ReactNode;
+  /** 折叠「其余」里显示的值，可以是分段内容；不传用 after。前后是否相同仍按 before、after 判断。 */
+  display?: ReactNode;
 }
 
-export function DiffList({ rows, emptyNote, restTitle = "其余设置" }: { rows: readonly DiffRow[]; emptyNote?: ReactNode; restTitle?: ReactNode }) {
-  if (rows.length === 1 && rows[0].before !== undefined && rows[0].after !== undefined) {
+export function DiffList({ rows, emptyNote, restTitle = "其余设置", named = false }: {
+  rows: readonly DiffRow[];
+  emptyNote?: ReactNode;
+  restTitle?: ReactNode;
+  /** 只有一行也写出名称和后果。 */
+  named?: boolean;
+}) {
+  if (!named && rows.length === 1 && rows[0].before !== undefined && rows[0].after !== undefined) {
     const [{ before, after }] = rows;
     return (
       <p className="rd-diff-one">
@@ -69,6 +79,7 @@ export function DiffList({ rows, emptyNote, restTitle = "其余设置" }: { rows
                 <span className="rd-diff-arrow">{row.before !== undefined && row.after !== undefined && <><ArrowRight size={14} aria-hidden /><span className="rd-sr-only">改为</span></>}</span>
                 <span className="rd-diff-after">{row.after}</span>
                 {row.note && <span className="rd-diff-note" data-tone={row.tone ?? "warn"}><NoteIcon size={14} strokeWidth={1.9} aria-hidden /><span>{row.note}</span></span>}
+                {row.sub && <span className="rd-diff-sub">{row.sub}</span>}
               </li>
             );
           })}
@@ -76,8 +87,8 @@ export function DiffList({ rows, emptyNote, restTitle = "其余设置" }: { rows
       )}
       {same.length > 0 && (
         <Fold inset title={restTitle} summary={`${same.length} 项不变`}>
-          <dl className="rd-diff-rest">
-            {same.map((row) => <div key={row.key}><dt>{row.label}</dt><dd>{row.after}</dd></div>)}
+          <dl className="rd-diff-rest" data-rich={same.some((row) => row.display !== undefined) ? "" : undefined}>
+            {same.map((row) => <div key={row.key}><dt>{row.label}</dt><dd>{row.display ?? row.after}</dd></div>)}
           </dl>
         </Fold>
       )}
@@ -85,9 +96,11 @@ export function DiffList({ rows, emptyNote, restTitle = "其余设置" }: { rows
   );
 }
 
-export function DiffField({ before, unit, beforeLabel = "现在", label = "改后", size = "key", stack, hint, explain, state, note, error, children }: {
+export function DiffField({ before, after, unit, beforeLabel = "现在", label = "改后", size = "key", stack, hint, explain, state, note, error, children }: {
   /** 现在的值。读不到当前值时不传，只剩新值输入。 */
   before?: ReactNode;
+  /** 只读的改后值（比如核对后后端算出的实额）：传了就不放输入框，这一块只写「现在 → 改后」，改后用进行中蓝、500（VS-103）。 */
+  after?: ReactNode;
   /** 现在值的单位，小一档跟在数字后面。 */
   unit?: ReactNode;
   beforeLabel?: ReactNode;
@@ -103,7 +116,7 @@ export function DiffField({ before, unit, beforeLabel = "现在", label = "改�
   /** 改了会怎样，白话，随输入变化。 */
   note?: ReactNode;
   error?: ReactNode;
-  children: ReactNode | ((control: FieldControlProps) => ReactNode);
+  children?: ReactNode | ((control: FieldControlProps) => ReactNode);
 }) {
   const id = useId();
   const described = [error ? `${id}-error` : hint ? `${id}-hint` : "", note ? `${id}-note` : ""].filter(Boolean).join(" ") || undefined;
@@ -116,12 +129,14 @@ export function DiffField({ before, unit, beforeLabel = "现在", label = "改�
         </div>
       )}
       <div className="rd-change-side" data-next="">
-        <label className="rd-change-k" data-fill="" htmlFor={id}>{label}{explain && <Explain label={`${typeof label === "string" ? label : "新值"}的说明`} content={explain} />}</label>
-        <div className="rd-change-entry">
-          {typeof children === "function" ? children({ id, "aria-describedby": described, "aria-invalid": error ? true : undefined }) : children}
-          {state}
-        </div>
-        {error ? <div id={`${id}-error`} className="rd-form-error" role="alert">{error}</div> : hint && <div id={`${id}-hint`} className="rd-change-hint">{hint}</div>}
+        {after !== undefined ? <><span className="rd-change-k">{label}</span><span className="rd-change-after">{after}</span></> : <>
+          <label className="rd-change-k" data-fill="" htmlFor={id}>{label}{explain && <Explain label={`${typeof label === "string" ? label : "新值"}的说明`} content={explain} />}</label>
+          <div className="rd-change-entry">
+            {typeof children === "function" ? children({ id, "aria-describedby": described, "aria-invalid": error ? true : undefined }) : children}
+            {state}
+          </div>
+          {error ? <div id={`${id}-error`} className="rd-form-error" role="alert">{error}</div> : hint && <div id={`${id}-hint`} className="rd-change-hint">{hint}</div>}
+        </>}
       </div>
       {note && <div id={`${id}-note`} className="rd-change-note">{note}</div>}
     </div>

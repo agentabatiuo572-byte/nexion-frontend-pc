@@ -3,39 +3,49 @@
 /** H3 requests, approval routing and recovery use the existing redesigned markup.
  * The legacy H3/H4 component stays intact for its remaining callers. */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { recoveryTitle } from "../recovery-panel";
 import Link from "next/link";
 import {
-  ArrowLeftRight, Archive, CalendarClock, CircleAlert, CircleCheck, CircleSlash, Gift, History, Link2, ListChecks, Pause, Pencil, Play, Plus, RefreshCw,
+  ArrowLeftRight, Archive, CalendarClock, CircleAlert, CircleCheck, CircleHelp, CircleSlash, Gift, History, Link2, ListChecks, Pause, Pencil, Play, Plus, RefreshCw,
   Route, Sparkles, Trash2,
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag,
-  JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Panel, ReleaseModal, Stat, StatBand, StatusTag, Table, Td, Th, Tr, useTabIds, type MoreMenuItem,
+  JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, Table, Td, Th, Tr, useTabIds, type MoreMenuItem,
 } from "@/app/components/rd";
-import { OperationConfirmModal, PaginationExemptionList } from "../design-kit";
+import { OperationConfirmModal, PaginationExemptionList, type BusinessFormSpec } from "../design-kit";
+import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
+import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import {
   fetchH3QuestEvents,
   type H3MissionKind,
   type H3QuestEventBinding,
 } from "@/lib/admin/h-client";
-import { compareH3Decimal, h3Decimal, h3HasConfigValue, h3MissionCreationRefusal, h3MissionEnableRefusal, parseH3Model } from "@/lib/admin/h3-contract";
+import { H3_PRODUCT_DETAIL_ROUTE_PREFIX, H3_PRODUCT_TARGETS_READ_FAILURE, compareH3Decimal, h3Decimal, h3HasConfigValue, h3MissionCreationRefusal, h3MissionEnableRefusal, parseH3Model, type H3ReadQuestEventBinding } from "@/lib/admin/h3-contract";
+import { h3ActionRouteLabels, h3ActionRoutes, h3RouteNeedsProductTargets } from "@/lib/admin/config-help/h3-task";
+import { h3MissionReceiptText } from "@/lib/admin/a2-approval-text";
 import { fetchOperatingLanguages } from "@/lib/admin/platform-experience-client";
 import { useH3Mutations, type H3PendingCommand, type H3Write } from "@/lib/admin/use-h3-mutations";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
+import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
+import { useHConflictDraft, type RejectedH4Draft } from "@/lib/admin/use-h-conflict-draft";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { HApprovalRequired } from "@/lib/admin/h-approval-required";
+import { useAdminAuth } from "@/lib/store/admin-auth";
+import { useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
+import type { H3WeeklyRegionMapping } from "@/lib/admin/h-client";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { ActionConfirmReq, ConfirmReq, HCtx } from "./types";
 import {
   AppPreview, DayOneTimeline, H3RecoveryList, PhaseStrip, TaskCard, TaskStatusTag, WeeklyFormula, taskRetired,
-  H3_BINDING_EVENT_LABELS, H3_BINDING_EVENT_OPTIONS, H3_BINDING_EVENT_PRODUCERS, H3_BINDING_USER_FIELDS, H3_BINDING_USER_FIELD_LABELS,
-  TASK_ACTION_ROUTES, TASK_ACTION_ROUTE_LABELS, TASK_CATEGORY_LABELS, TASK_CATEGORY_OPTIONS,
-  activeUnbound, amountText, bindingEventText, boolValue, casExpected, cleanPhaseKey, contractForTask, decimalOf, legacyAssetText, mulDecimal,
-  acknowledgedTag, expiredTag, numericValue, parseTriReward, pendingTag, producerText, sumDecimal, taskStatusOf, taskTitleText, taskUnbound, text, unknownTag,
+  H3_BINDING_EVENT_LABELS, H3_BINDING_EVENT_OPTIONS, H3_BINDING_USER_FIELDS, H3_BINDING_USER_FIELD_LABELS,
+  TASK_CATEGORY_LABELS, TASK_CATEGORY_OPTIONS,
+  activeUnbound, amountText, bindingEventLabel, bindingEventProducer, bindingEventText, bindingUserFieldText, boolValue, casExpected, cleanPhaseKey, contractForTask, decimalOf, eventTypeText, legacyAssetText, mulDecimal,
+  acknowledgedTag, expiredTag, numericValue, parseTriReward, pendingTag, producerText, sumDecimal, taskCompletionEvents, taskCompletionEventText, taskStatusOf, taskTitleText, taskUnbound, text, unknownTag,
   H3CreationList, H3PendingLine, backendPendingTag, lockedTag, pendingChangeText,
   type FormulaRow, type H3Model, type H3RecoveryRow, type PreviewTask, type QuestTask,
 } from "./h3-quest-parts";
@@ -43,8 +53,14 @@ import { H3RegionPanel, REGION_APPROVER, useH3RegionPolicy } from "./h3-region-p
 import { H3OperatingFold, H3OperatingStat, hasH3OperatingStats } from "./h3-operating-stats";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
 import { H3MissionFormDrawer, type H3MissionForm } from "./h3-mission-form";
+import { amountDisplay } from "@/lib/format";
 
-type H3ActionConfirmReq = ActionConfirmReq & { target?: string; confirmLabelForValue?: (value?: string) => string };
+type H3ActionConfirmReq = ActionConfirmReq & {
+  target?: string;
+  confirmLabelForValue?: (value?: string) => string;
+  missionPresentationForm?: (targets: H3Model["productActionTargets"], labels: Record<string, string>) => BusinessFormSpec;
+  requiresProductActionTargets?: boolean;
+};
 type Tab = "dayOne" | "weekly" | "bindings" | "monthly";
 type ListKey = "dayOne" | "t1" | "t2";
 type Locale = "en" | "zh" | "vi";
@@ -101,6 +117,15 @@ function approverFacts(show: boolean) {
 }
 const immediate = <StatusTag tone="progress" filled>立即生效</StatusTag>;
 
+function recoveryStatusText(record: H3PendingCommand, expired: boolean, rejected?: string) {
+  const status = record.ticketStatus ?? record.ticket?.status;
+  if (status === "approved") return "审批单已批准，请重新读取当前值。";
+  if (status === "pending") return "原申请待审批，点「查询原操作」看状态。";
+  if (record.acknowledged) return "审批单已经建了，点「查询原操作」看状态。";
+  if (rejected) return expired ? `${RETRY_EXPIRED_TEXT} ${RETRY_REJECTED_NEXT}` : RETRY_REJECTED_NEXT;
+  return expired ? RETRY_EXPIRED_TEXT : undefined;
+}
+
 export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const [mc, setMc] = useState<H3ActionConfirmReq | null>(null);
   // 页签自己关框时记下来：框关了才需要轻提示，框开着错误就写在框里。
@@ -108,27 +133,69 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   openMc.current = mc;
   // 保存被「别人先改过」拒绝：页面已重读，这里留住这次要改的内容，让运营和现值对照。
   const [stale, setStale] = useState<{ title: string; before: string; after: string } | null>(null);
-  const [releasing, setReleasing] = useState<H3PendingCommand | null>(null);
   const toast = shellCtx.toast;
+  const release = useVerifiedRelease(toast);
+  const discardRecovery = useRecoveryDraftDiscard();
   const canModuleWrite = shellCtx.can("growth_h3_write");
   const fresh = useRef(false);
+  const productTargetsReadFailed = useRef(false);
+  const recoveryDrafts = useRef(new Map<string, RejectedH4Draft>());
+  const missionDrafts = useTerminalDrafts<{
+    command: H3PendingCommand; type: "DAY_ONE" | "WEEKLY_T1" | "WEEKLY_T2"; form: H3MissionForm;
+  }>();
+  const regionDrafts = useTerminalDrafts<TerminalDraft<H3WeeklyRegionMapping[]> & { revision?: number }>();
+  const operatorId = () => useAdminAuth.getState().session?.adminId;
+  const regionObject = "growth.h3.weekly-region-policy";
+  const recoveryDraftKey = (target: string, action: string) => JSON.stringify([useAdminAuth.getState().session?.adminId, target, action]);
   const confirmation = useRef<{ action: string; title: string; target?: string; editValue?: string; businessValue?: Record<string, string>; commandKey?: string; finish: () => void } | null>(null);
+  const recoveryFor = (record?: H3PendingCommand) => {
+    if (!record) return;
+    const state = mutations.recovery.state(record);
+    const ticketStatus = record.ticketStatus ?? record.ticket?.status;
+    const queryOnly = !!(record.acknowledged || ticketStatus);
+    return { state, expiresAt: state.expiresAt, blockedReason: mutations.retryBlocked(record),
+      queryOnly, queryLabel: ticketStatus === "approved" ? "重新读取" : undefined,
+      statusText: recoveryStatusText(record, state.expired, state.replayRejection),
+      subscribe: mutations.recovery.subscribe, getRevision: mutations.recovery.getRevision,
+      query: async () => {
+        try { await mutations.query(record); }
+        catch (error) {
+          const failure = error as { status?: number; reasonCode?: string; backendMessage?: string } | null;
+          if (isAdminAuthFailure(failure?.status ?? 0, failure?.reasonCode ?? failure?.backendMessage)) {
+            const attempt = confirmation.current;
+            if (attempt?.commandKey === record.commandKey) attempt.finish();
+            resetAdminSession();
+          }
+          throw error;
+        }
+      } };
+  };
+  const originalFor = ({ target, commandKey }: { target?: string; commandKey?: string }) => {
+    const saved = target && commandKey ? mutations.record(target) : undefined;
+    return saved?.commandKey === commandKey ? saved : undefined;
+  };
   const openActionConfirm = (req: H3ActionConfirmReq | null) => {
     if (!req) { setMc(null); return; }
     if (!fresh.current || req.target && mutations.blocked(req.target)) {
-      toast("请先查询原结果并成功刷新用户任务数据，再发起新的修改。");
+      toast("请先查询原操作并成功刷新用户任务数据，再发起新的修改。");
       return;
     }
-    req = conflictDraft.action(req, () => !!(confirmation.current?.target && mutations.record(confirmation.current.target)));
+    const draftKey = req.target ? recoveryDraftKey(req.target, String(req.action)) : undefined;
+    const draft = draftKey ? recoveryDrafts.current.get(draftKey) : undefined;
+    req = conflictDraft.action(req, () => !!(confirmation.current?.target && mutations.record(confirmation.current.target)), draft);
     const attempt = { action: String(req.action), title: String(req.title ?? req.action), target: req.target } as NonNullable<typeof confirmation.current>;
     confirmation.current = attempt;
     const editor = creating;
-    const request: H3ActionConfirmReq = { ...req, getPendingReason: () => attempt.target ? mutations.record(attempt.target)?.change.reason : undefined,
-      getPendingBusinessValue: () => (attempt.target ? mutations.record(attempt.target)?.change.businessValue : undefined) ?? req.getPendingBusinessValue?.(),
+    const request: H3ActionConfirmReq = { ...req, getPendingReason: () => originalFor(attempt)?.change.reason,
+      getPendingRecovery: () => recoveryFor(originalFor(attempt)),
+      getPendingBusinessValue: () => originalFor(attempt)?.change.businessValue ?? req.getPendingBusinessValue?.(),
       run: async (reason, value, businessValue) => {
+        const original = originalFor(attempt);
+        if (original) return mutations.retry(original);
         attempt.editValue = value; attempt.businessValue = businessValue;
         confirmation.current = attempt;
         await req.run(reason, value, businessValue);
+        if (draftKey && draft && recoveryDrafts.current.get(draftKey) === draft) recoveryDrafts.current.delete(draftKey);
       },
     };
     attempt.finish = () => {
@@ -140,19 +207,21 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   };
   const openConfirm = (req: ConfirmReq & { target?: string }) => {
     if (!fresh.current || req.target && mutations.blocked(req.target)) {
-      toast("请先查询原结果并成功刷新用户任务数据，再发起新的修改。");
+      toast("请先查询原操作并成功刷新用户任务数据，再发起新的修改。");
       return;
     }
     req = { ...req, ...conflictDraft.confirm(req, () => !!(confirmation.current?.target && mutations.record(confirmation.current.target))) };
     const attempt = { action: String(req.action), title: String(req.title ?? req.action), target: req.target } as NonNullable<typeof confirmation.current>;
     confirmation.current = attempt;
-    const request: ConfirmReq = { ...req, freezePendingInput: true,
-      getPendingReason: () => attempt.target ? mutations.record(attempt.target)?.change.reason : undefined,
-      getPendingBlockReason: () => {
-        const saved = attempt.target ? mutations.record(attempt.target) : undefined;
-        return saved && !mutations.canRetry(saved) ? isRetryExpired(saved) ? RETRY_EXPIRED_TEXT : "请查询原结果" : undefined;
+    const request: ConfirmReq = { ...req, freezePendingInput: true, replayPendingInput: true,
+      getPendingReason: () => originalFor(attempt)?.change.reason,
+      getPendingRecovery: () => recoveryFor(originalFor(attempt)),
+      run: async (reason) => {
+        const original = originalFor(attempt);
+        if (original) return mutations.retry(original);
+        confirmation.current = attempt;
+        await req.run(reason);
       },
-      run: async (reason) => { confirmation.current = attempt; await req.run(reason); },
     };
     attempt.finish = () => shellCtx.closeConfirm?.(request);
     shellCtx.openConfirm(request);
@@ -162,52 +231,147 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const canAudit = reach("/platform/audit");
   const canPhase = reach("/growth/phase");
   const [model, setModel] = useState<H3Model | null>(null);
+  const productActionTargets = model?.productActionTargets;
+  const routeLabels = useMemo(() => h3ActionRouteLabels(productActionTargets), [productActionTargets]);
   const [loading, setLoading] = useState(true);
+  const taskReadSequence = useRef(0);
+  const refreshInFlight = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const conflictDraft = useHConflictDraft(!loading && !error && fresh.current);
   const [readAt, setReadAt] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>("dayOne");
   const [detail, setDetail] = useState<{ list: ListKey; code: string } | null>(null);
   const [statsOpen, setStatsOpen] = useState(false);
-  const [creating, setCreating] = useState<{ type: "DAY_ONE" | "WEEKLY_T1" | "WEEKLY_T2" } | null>(null);
+  const [creating, setCreating] = useState<{
+    type: "DAY_ONE" | "WEEKLY_T1" | "WEEKLY_T2";
+    resumed?: { key: string; draft: NonNullable<ReturnType<typeof missionDrafts.get>> };
+  } | null>(null);
+  const openMission = (editor: NonNullable<typeof creating>) => setCreating(current => current ?? editor);
+  const missionEditorOpen = creating ? "请先关闭当前任务抽屉" : undefined;
   const tabIds = useTabIds();
 
 
-  const reload = async () => {
+  const reload = async (reportQueryError = false) => {
+    const request = ++taskReadSequence.current;
     fresh.current = false;
     setLoading(true);
     try {
-      setModel(parseH3Model(await fetchH3QuestEvents("tasks")));
+      const latest = parseH3Model(await fetchH3QuestEvents("tasks"));
+      if (request !== taskReadSequence.current) return;
+      productTargetsReadFailed.current = latest.productActionTargets === null;
+      setModel(latest);
       fresh.current = true;
       setError(null);
       setReadAt(Date.now());
+      return latest;
     } catch (err) {
+      if (request !== taskReadSequence.current) return;
       setError(displayAdminReadError(err));
+      if (reportQueryError) throw err;
     } finally {
-      setLoading(false);
+      if (request === taskReadSequence.current) setLoading(false);
     }
   };
 
-  const mutations = useH3Mutations(toast, async (commandKey) => {
-    fresh.current = false;
-    if (commandKey && confirmation.current?.commandKey === commandKey) confirmation.current.finish();
-    await reload();
-    await region.reload();
-  }, () => fresh.current, model);
-  const refresh = async () => {
-    openMc.current = null; setMc(null); shellCtx.closeConfirm?.();
-    await reload();
-    await region.reload();
-    const results = await mutations.refreshTickets();
-    for (const result of results) if (result.status === "rejected") toast(displayAdminError(result.reason));
+  const finishConfirmation = (commandKey: string) => {
+    if (confirmation.current?.commandKey === commandKey) confirmation.current.finish();
   };
-  useEffect(() => { void refresh().catch(cause => toast(displayAdminError(cause))); }, []);
+  const mutations = useH3Mutations(toast, async (commandKey, draft, read = true) => {
+    if (read) fresh.current = false;
+    if (commandKey) finishConfirmation(commandKey);
+    if (draft && (draft.change.editValue !== undefined || draft.change.businessValue)) {
+      const { target, action, editValue, businessValue } = draft.change;
+      recoveryDrafts.current.set(recoveryDraftKey(target, action), { value: editValue, business: businessValue });
+    }
+    if (draft?.request.kind === "approval" && draft.adminId !== undefined) {
+      const { op, params } = draft.request.body.command;
+      if (op === "h3_mission_create") {
+        const value = params.values as Partial<Record<string, unknown>> | undefined;
+        const type = value?.missionType;
+        if (value && (type === "DAY_ONE" || type === "WEEKLY_T1" || type === "WEEKLY_T2")
+          && value.missionCode === draft.change.target && typeof value.missionName === "string"
+          && typeof value.rewardPoints === "number" && typeof value.category === "string" && typeof value.actionRoute === "string") {
+          missionDrafts.remember(draft.adminId, JSON.stringify([draft.commandKey, value.missionCode]), {
+            command: draft, type,
+            form: { missionCode: value.missionCode, missionName: value.missionName, rewardPoints: String(value.rewardPoints),
+              category: value.category, actionRoute: value.actionRoute },
+          });
+        }
+      } else if (op === "h3_weekly_region_policy" && Array.isArray(params.mappings)
+        && params.mappings.every(row => row && typeof row.callingCode === "string" && typeof row.zoneId === "string")) {
+        regionDrafts.remember(draft.adminId, regionObject, { before: draft.change.regionBaseline,
+          desired: params.mappings.map(({ callingCode, zoneId }) => ({ callingCode, zoneId })), revision: typeof params.expectedRevision === "number" ? params.expectedRevision : undefined });
+      }
+    }
+    if (read) {
+      await reload(commandKey === undefined);
+      await region.reload();
+    }
+  }, async (records) => {
+    const tasks = records.some(record => record.store !== "region") ? reload() : undefined;
+    const request = taskReadSequence.current;
+    const rules = records.some(record => record.store === "region") ? region.reload() : undefined;
+    const [latest, policy] = await Promise.all([tasks, rules]);
+    return (record) => {
+      if (record.store === "region") return policy ? "found" : "unreadable";
+      if (request !== taskReadSequence.current) return "superseded";
+      if (!latest) return "unreadable";
+      const target = record.change.target;
+      const weekly = [...latest.weeklyTier1, ...latest.weeklyTier2];
+      const { dayOneTaskCount, weeklyTier1Count, weeklyTier2Count, monthlyMissionCount } = latest.h3Stats;
+      // 一个任务都没有时后端不带计数；有任务时计数要和列表一致，才凭「列表里没有」结案（ST-37）。
+      const noTasks = ![...latest.dayOneTasks, ...weekly, ...latest.monthlyMissions].length
+        && [dayOneTaskCount, weeklyTier1Count, weeklyTier2Count, monthlyMissionCount].every(count => !count);
+      const complete = (count: number | undefined, length: number) => noTasks || count === length;
+      const weeklyComplete = complete(weeklyTier1Count, latest.weeklyTier1.length) && complete(weeklyTier2Count, latest.weeklyTier2.length);
+      if (record.store === "mission") {
+        if ([...latest.dayOneTasks, ...weekly].some(task => codeOf(task) === target)) return "found";
+        return weeklyComplete && complete(dayOneTaskCount, latest.dayOneTasks.length) ? "task-missing" : "unreadable";
+      }
+      if (target === "dayOne.triReward") return h3HasConfigValue(latest.dayOneTriReward) ? "found" : "unreadable";
+      if (target.startsWith("weekly.mult.")) {
+        return latest.weeklyMultipliers.some(row => `weekly.mult.${cleanPhaseKey(row.p)}` === target && h3HasConfigValue(row.mult)) ? "found" : "unreadable";
+      }
+      if (!/^(?:mission|monthly)\..+\.reward$/.test(target)) return "unreadable";
+      const monthly = target.startsWith("monthly.");
+      const list = monthly ? latest.monthlyMissions : weekly;
+      const task = list.find(row => `${monthly ? "monthly" : "mission"}.${codeOf(row)}.reward` === target);
+      if (task) return decimalOf(task.reward) !== null ? "found" : "unreadable";
+      return (monthly ? complete(monthlyMissionCount, list.length) : weeklyComplete) ? "task-missing" : "unreadable";
+    };
+  }, finishConfirmation, record => fresh.current && (record?.store !== "region" || region.isReady()),
+  () => productTargetsReadFailed.current, model, routeLabels, reload);
+  const refresh = async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    fresh.current = false;
+    setRefreshing(true);
+    openMc.current = null; setMc(null); shellCtx.closeConfirm?.();
+    try {
+      // 任务和地区先读，不等审批查询；查到有已批准的再按它们读一次。
+      const tasks = reload();
+      void region.reload();
+      const results = await mutations.refreshTickets();
+      await tasks;
+      // 查到原申请已被拒、撤回或过期：首读时的待批状态作废，任务和地区再读一次。
+      if (results.some(result => result.status === "fulfilled" && result.value && ["rejected", "expired", "withdrawn"].includes(result.value.status))) { void region.reload(); await reload(); }
+      for (const result of results) if (result.status === "rejected") toast(displayAdminError(result.reason));
+    } finally {
+      refreshInFlight.current = false;
+      setRefreshing(false);
+    }
+  };
+  useEffect(() => {
+    void refresh().catch(cause => toast(displayAdminError(cause)));
+    return () => { taskReadSequence.current += 1; };
+  }, []);
 
-  const runWrite = async (write: Omit<H3Write, "change"> & Pick<H3Write["change"], "target" | "before" | "after" | "success" | "rewardCurrency">, reason: string) => {
+  const runWrite = async (write: Omit<H3Write, "change"> & Pick<H3Write["change"], "target" | "before" | "after" | "success" | "rewardCurrency" | "regionBaseline">, reason: string) => {
     const attempt = confirmation.current;
     if (!attempt) throw new Error("请重新打开原操作。");
     const recovering = !!attempt.commandKey;
-    if (!recovering && mutations.blocked(write.target)) throw new Error("这一项有未结束的原操作，请先查询原结果。");
+    if (!recovering && mutations.blocked(write.target)) throw new Error("这一项有未结束的原操作，请先查询原操作。");
     attempt.target = write.target;
     if (recovering) {
       const original = mutations.record(write.target);
@@ -217,7 +381,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     }
     try {
       await mutations.run({ ...write, change: { target: write.target, action: attempt.action, title: attempt.title,
-        before: write.before, after: write.after, success: write.success, editValue: attempt.editValue, businessValue: attempt.businessValue, rewardCurrency: write.rewardCurrency } }, reason, false, commandKey => { attempt.commandKey = commandKey; });
+        before: write.before, after: write.after, success: write.success, editValue: attempt.editValue, businessValue: attempt.businessValue, rewardCurrency: write.rewardCurrency, regionBaseline: write.regionBaseline } }, reason, false, commandKey => { attempt.commandKey = commandKey; });
       setStale(null);
     } catch (error) {
       if (isHGrowthReadConflict(error)) {
@@ -229,10 +393,22 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       attempt.commandKey = mutations.record(write.target)?.commandKey;
     }
   };
-  const region = useH3RegionPolicy(ctx, async (params, reason, before, after) => {
-    await runWrite({ store: "region", path: "", method: "POST", body: {}, target: "growth.h3.weekly-region-policy",
-      before, after, regionParams: params, success: "已提交审批" }, reason);
-  }, () => ({ blocked: mutations.blocked("growth.h3.weekly-region-policy"), pending: mutations.pendingApprovals.some(t => t.obj === "growth.h3.weekly-region-policy" && t.status === "pending") }));
+  const openedRegionDraft = useRef<ReturnType<typeof regionDrafts.get>>(undefined);
+  const region = useH3RegionPolicy(ctx, async (params, reason, before, after, regionBaseline) => {
+    const owner = operatorId();
+    const resumed = openedRegionDraft.current;
+    const consume = () => regionDrafts.consume(owner, regionObject, resumed);
+    try {
+      await runWrite({ store: "region", path: "", method: "POST", body: {}, target: regionObject,
+        before, after, regionParams: params, regionBaseline, success: "已提交审批" }, reason);
+      consume();
+    } catch (error) {
+      const record = mutations.record(regionObject);
+      if (record && record.commandKey === confirmation.current?.commandKey) consume();
+      throw error;
+    }
+  }, () => ({ blocked: mutations.blocked(regionObject), pending: mutations.pendingApprovals.some(t => t.obj === regionObject && t.status === "pending") }),
+  () => (openedRegionDraft.current = regionDrafts.get(operatorId(), regionObject)));
 
   region.submit = conflictDraft.register("weekly-region", region.submit);
 
@@ -334,12 +510,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     } as H3ActionConfirmReq);
   };
 
-  const runCreateMission = (missionType: "DAY_ONE" | "WEEKLY_T1" | "WEEKLY_T2", subject: string, bv: H3MissionForm) => {
+  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number) => {
+    const { type: missionType } = editor;
     const refusal = h3MissionCreationRefusal(missionType, bv.missionCode?.trim() ?? "");
     if (refusal) { toast(displayAdminError(new Error(refusal))); return; }
-    const reward = /^\d+$/.test(bv.rewardPoints?.trim() ?? "") ? bv.rewardPoints.trim() : null;
-    const approval = Number(bv.rewardPoints) > 0;
-    const editor = creating;
+    const approval = reward > 0;
     // 同编号已有新建申请：后端给的事实写清楚；拦截本身仍在提交处（mutations.blocked）。
     const code = String(bv.missionCode ?? "").trim();
     const creation = model?.pendingMissionCreations?.find((item) => item.missionCode === code);
@@ -347,7 +522,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       ? creation.ticketId == null ? "这个编号被审批锁定，读不出申请内容。到「操作记录与审批」核对后再建。"
         : "这个编号已有一张新建申请在等批准，审批结束前不能再建。"
       : pendingOf(code) ? "这个编号已有一张新建申请在等批准，审批结束前不能再建。"
-        : mutations.blocked(code) ? "这个编号有结果未知的原操作，先在页面上方查询原结果。" : undefined;
+        : mutations.blocked(code) ? "这个编号有结果未知的原操作，先在页面上方查询原操作。" : undefined;
     openActionConfirm({ briefKind: "config",
       action: `新建任务 · ${subject}`,
       title: `新建${subject}`,
@@ -358,8 +533,9 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       facts: <Facts>
         <Fact k="任务名称">{String(bv.missionName ?? "").trim()}</Fact>
         <Fact k="任务编号"><span data-mono="">{String(bv.missionCode ?? "").trim()}</span></Fact>
-        <Fact k="奖励">{reward == null ? "—" : `${amountText(reward)} UVT${missionType === "DAY_ONE" ? "（不单发，统一领新手任务奖励）" : ""}`}</Fact>
-        <Fact k="类别和跳转">{`${TASK_CATEGORY_LABELS[bv.category] ?? bv.category} · ${TASK_ACTION_ROUTE_LABELS[bv.actionRoute] ?? bv.actionRoute}`}</Fact>
+        <Fact k="奖励">{`${amountText(String(reward))} UVT${missionType === "DAY_ONE" ? "（不单发，统一领新手任务奖励）" : ""}`}</Fact>
+        <Fact k="任务类别">{TASK_CATEGORY_LABELS[bv.category] ?? bv.category}</Fact>
+        <Fact k="点「去完成」跳到">{routeLabels[bv.actionRoute] ?? bv.actionRoute}</Fact>
         <Fact k="建好后">已停用；绑定完成条件、启用以后用户才看得到</Fact>
         {approval ? <Fact k="什么时候生效" tone="warn">奖励大于 0：提交审批，批准后才建好</Fact> : <Fact k="什么时候生效">奖励是 0：确认后直接建好</Fact>}
         {approverFacts(approval)}
@@ -367,6 +543,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       statedBrief: { impact: "只在目录里加一条已停用的任务；不自动绑定、不启用、不发钱。", check: "核对编号（建好后不能改）、名称和奖励；理由写清依据。" },
       confirmLabel: approval ? "提交审批" : "确认新建",
       blockedReason,
+      requiresProductActionTargets: h3RouteNeedsProductTargets(code, bv.actionRoute.trim()),
       coverageLead: "新建带奖励的任务是放大方向，要另一位超级管理员批准",
       amplifies: true,
       run: async (reason) => {
@@ -374,10 +551,22 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         const missionCode = String(bv.missionCode || "").trim();
         const missionName = String(bv.missionName || "").trim();
         if (!missionCode || !missionName) return;
-        await runWrite({ store: "mission", path: "/quest-events/missions", method: "POST", target: missionCode,
-          body: { missionCode, missionName, missionType, rewardPoints: Number(bv.rewardPoints), category: bv.category.trim(), actionRoute: bv.actionRoute.trim() },
-          before: "任务不存在", after: `${missionName} · ${bv.rewardPoints} UVT · 已停用`,
-          success: `任务「${missionName}」已新建（停用中，绑定完成条件后再启用）` }, reason);
+        const owner = operatorId();
+        const consume = () => {
+          const resumed = editor.resumed;
+          if (resumed?.draft.form.missionCode === missionCode) missionDrafts.consume(owner, resumed.key, resumed.draft);
+        };
+        try {
+          await runWrite({ store: "mission", path: "/quest-events/missions", method: "POST", target: missionCode,
+            body: { missionCode, missionName, missionType, rewardPoints: reward, category: bv.category.trim(), actionRoute: bv.actionRoute.trim() },
+            before: "任务不存在", after: `${missionName} · ${reward} UVT · 已停用`,
+            success: `任务「${missionName}」已新建（停用中，绑定完成条件后再启用）` }, reason);
+          consume();
+        } catch (error) {
+          const record = mutations.record(missionCode);
+          if (record && record.commandKey === confirmation.current?.commandKey) consume();
+          throw error;
+        }
         setCreating(current => current === editor ? null : current);
       },
     } as H3ActionConfirmReq);
@@ -484,37 +673,53 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只改类别和跳转页面；不改奖励和完成条件。", check: "核对跳转页面能完成这个任务；理由写清依据。" },
       confirmLabel: "确认修改",
-      businessForm: {
-        kind: "multi-field",
-        requireAnyChange: true,
-        fields: [
-          {
-            key: "category",
-            label: "任务类别",
-            current: currentCategory,
-            inputKind: "select",
-            options: TASK_CATEGORY_OPTIONS,
-            optionLabels: TASK_CATEGORY_LABELS,
-            required: true,
-            showDiff: true,
+      missionPresentationForm: (targets, labels) => {
+        const routes = h3ActionRoutes(taskCode, targets);
+        const options = routes.includes(currentActionRoute) ? routes : [currentActionRoute, ...routes];
+        return {
+          kind: "multi-field",
+          requireAnyChange: true,
+          // 清空或选了不在候选里的都写在这一项下面；必填检查不再另报字段名（design-kit 去重），同一件事只说一次。
+          feedback: ({ actionRoute }) => {
+            // 商品候选没读到：框里上方已就地说了并给「重试」，这里只说这一项怎么改（同一件事不说两遍）。
+            if (targets === null && actionRoute !== currentActionRoute
+              && h3RouteNeedsProductTargets(taskCode, actionRoute ?? "")) {
+              return { invalid: true, message: "改回原页面，或读到候选后再选商品", field: "actionRoute" };
+            }
+            return options.includes(actionRoute)
+              ? { invalid: false, message: "" }
+              : { invalid: true, message: "请选择去完成页面", field: "actionRoute" };
           },
-          {
-            key: "actionRoute",
-            label: "点「去完成」跳转到",
-            current: currentActionRoute,
-            inputKind: "select",
-            options: TASK_ACTION_ROUTES.includes(currentActionRoute)
-              ? TASK_ACTION_ROUTES : [currentActionRoute, ...TASK_ACTION_ROUTES],
-            optionLabels: TASK_ACTION_ROUTE_LABELS,
-            required: true,
-            showDiff: true,
-          },
-        ],
+          fields: [
+            {
+              key: "category",
+              label: "任务类别",
+              current: currentCategory,
+              inputKind: "select",
+              options: TASK_CATEGORY_OPTIONS,
+              optionLabels: TASK_CATEGORY_LABELS,
+              required: true,
+              showDiff: true,
+            },
+            {
+              key: "actionRoute",
+              label: "点「去完成」跳到",
+              current: currentActionRoute,
+              inputKind: "select",
+              options,
+              optionLabels: labels,
+              placeholder: "选择或输入名称搜索",
+              searchSelect: { empty: "没有匹配的页面或商品" },
+              required: true,
+              showDiff: true,
+            },
+          ],
+        };
       },
       run: async (reason, _value, businessValue) => {
         if (!businessValue) return;
         await runWrite({ store: "mission", path: `/quest-events/tasks/${encodeURIComponent(taskCode)}/presentation`, method: "PATCH", target: taskCode,
-          body: { category: String(businessValue.category).trim(), actionRoute: String(businessValue.actionRoute).trim(), expectedCategory: currentCategory, expectedActionRoute: currentActionRoute },
+          body: { category: String(businessValue.category).trim(), actionRoute: String(businessValue.actionRoute), expectedCategory: currentCategory, expectedActionRoute: currentActionRoute },
           before: `${currentCategory} · ${currentActionRoute}`, after: `${businessValue.category} · ${businessValue.actionRoute}`, success: `任务「${label}」的类别与去完成页面已更新` }, reason);
       },
     } as H3ActionConfirmReq);
@@ -625,12 +830,13 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     return task ? text(model?.contentLocales?.mission?.[code]?.zh?.name, "") || taskTitleText(text(task.task ?? task.cond)) : null;
   };
   /** 本页任务里找不到时，按后端给的目录事实分开说；没给事实的旧数据照旧说不在本页。 */
-  const bindingTargetGap = (binding: H3QuestEventBinding) => binding.targetInTaskCatalog === false ? "任务目录里没有这个任务"
+  const bindingTargetGap = (binding: H3ReadQuestEventBinding) => binding.targetInTaskCatalog === false ? "任务目录里没有这个任务"
     : binding.targetInTaskCatalog !== true ? "不在本页任务里"
       : binding.targetActiveInTaskCatalog === false ? "任务目录里有，但已停用"
         : binding.targetActiveInTaskCatalog === true ? "有效任务，本页没列出" : "不在本页任务里";
 
-  const openBindingStatus = (binding: H3QuestEventBinding) => {
+  const openBindingStatus = (binding: H3ReadQuestEventBinding) => {
+    if (!binding.recognized) return;
     const enabled = Number(binding.status) === 1;
     const nextEnabled = conflictDraft.intent === undefined ? !enabled : conflictDraft.intent === "true";
     if (nextEnabled === enabled) { if (conflictDraft.intent !== undefined) setStale(null); toast(conflictDraft.intent !== undefined ? "别人已经改成这个状态，不用再提交" : "和现在一样，没有改动"); return; }
@@ -666,17 +872,18 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           expectedQuestCode: binding.questCode,
           expectedUserIdField: binding.userIdField,
           expectedEnabled: enabled,
-        }, before: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${H3_BINDING_USER_FIELD_LABELS[binding.userIdField]} · ${Number(binding.status) === 1 ? "已启用" : "已停用"}`, after: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${H3_BINDING_USER_FIELD_LABELS[binding.userIdField]} · ${nextEnabled ? "已启用" : "已停用"}`, success: `完成条件「${binding.bindingCode}」已${!nextEnabled ? "停用" : "启用"}` }, reason);
+        }, before: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${bindingUserFieldText(binding.userIdField)} · ${Number(binding.status) === 1 ? "已启用" : "已停用"}`, after: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${bindingUserFieldText(binding.userIdField)} · ${nextEnabled ? "已启用" : "已停用"}`, success: `完成条件「${binding.bindingCode}」已${!nextEnabled ? "停用" : "启用"}` }, reason);
       },
     });
   };
 
   const bindingFormFields = (binding?: H3QuestEventBinding) => {
     const currentQuestCode = binding?.questCode ?? bindingMissionOptions[0]?.missionCode ?? "";
-    const questCodes = binding && !bindingMissionLabels[currentQuestCode]
+    const keepCurrentQuest = binding && !Object.hasOwn(bindingMissionLabels, currentQuestCode);
+    const questCodes = keepCurrentQuest
       ? [currentQuestCode, ...bindingMissionOptions.map((item) => item.missionCode)]
       : bindingMissionOptions.map((item) => item.missionCode);
-    const questLabels = binding && !bindingMissionLabels[currentQuestCode]
+    const questLabels = keepCurrentQuest
       ? { ...bindingMissionLabels, [currentQuestCode]: `${currentQuestCode} · 当前绑定（这个任务已不能发布）` }
       : bindingMissionLabels;
     return [
@@ -695,7 +902,9 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         current: binding?.eventType ?? H3_BINDING_EVENT_OPTIONS[0],
         inputKind: "select" as const,
         options: H3_BINDING_EVENT_OPTIONS,
-        optionLabels: H3_BINDING_EVENT_LABELS,
+        optionLabels: binding && !bindingEventLabel(binding.eventType)
+          ? { ...H3_BINDING_EVENT_LABELS, [binding.eventType]: bindingEventText(binding) }
+          : H3_BINDING_EVENT_LABELS,
         required: true,
         showDiff: Boolean(binding),
       },
@@ -760,7 +969,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         const eventType = String(form?.eventType ?? "").trim();
         const questCode = String(form?.questCode ?? "").trim();
         const userIdField = String(form?.userIdField ?? "").trim() as H3QuestEventBinding["userIdField"];
-        const producer = H3_BINDING_EVENT_PRODUCERS[eventType];
+        const producer = bindingEventProducer(eventType);
         if (!bindingCode || !producer || !questCode || !userIdField) return;
         await runWrite({ store: "binding", path: `/quest-events/bindings/${encodeURIComponent(bindingCode)}`, method: "POST", target: bindingCode,
           body: {
@@ -769,12 +978,13 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           questCode,
           userIdField,
           enabled: form?.enabled === "true",
-        }, before: "—", after: `${H3_BINDING_EVENT_LABELS[eventType]} · ${bindingTaskName(questCode) ?? questCode} · ${H3_BINDING_USER_FIELD_LABELS[userIdField]} · ${form?.enabled === "true" ? "已启用" : "已停用"}`, success: `完成条件「${bindingCode}」已新增` }, reason);
+        }, before: "—", after: `${eventTypeText(eventType)} · ${bindingTaskName(questCode) ?? questCode} · ${bindingUserFieldText(userIdField)} · ${form?.enabled === "true" ? "已启用" : "已停用"}`, success: `完成条件「${bindingCode}」已新增` }, reason);
       },
     } as H3ActionConfirmReq);
   };
 
-  const openBindingEdit = (binding: H3QuestEventBinding) => {
+  const openBindingEdit = (binding: H3ReadQuestEventBinding) => {
+    if (!binding.recognized) return;
     openActionConfirm({ target: binding.bindingCode, briefKind: "config",
       action: `修改完成条件 · ${binding.bindingCode}`,
       title: "修改完成条件",
@@ -791,7 +1001,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       },
       run: async (reason, _value, form) => {
         const eventType = String(form?.eventType ?? "").trim();
-        const producer = H3_BINDING_EVENT_PRODUCERS[eventType];
+        const producer = bindingEventProducer(eventType);
         const questCode = String(form?.questCode ?? "").trim();
         const userIdField = String(form?.userIdField ?? "").trim() as H3QuestEventBinding["userIdField"];
         if (!producer || !questCode || !userIdField) return;
@@ -808,12 +1018,13 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           expectedQuestCode: binding.questCode,
           expectedUserIdField: binding.userIdField,
           expectedEnabled: Number(binding.status) === 1,
-        }, before: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${H3_BINDING_USER_FIELD_LABELS[binding.userIdField]} · ${Number(binding.status) === 1 ? "已启用" : "已停用"}`, after: `${H3_BINDING_EVENT_LABELS[eventType]} · ${bindingTaskName(questCode) ?? questCode} · ${H3_BINDING_USER_FIELD_LABELS[userIdField]} · ${enabled ? "已启用" : "已停用"}`, success: `完成条件「${binding.bindingCode}」已修改` }, reason);
+        }, before: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${bindingUserFieldText(binding.userIdField)} · ${Number(binding.status) === 1 ? "已启用" : "已停用"}`, after: `${eventTypeText(eventType)} · ${bindingTaskName(questCode) ?? questCode} · ${bindingUserFieldText(userIdField)} · ${enabled ? "已启用" : "已停用"}`, success: `完成条件「${binding.bindingCode}」已修改` }, reason);
       },
     } as H3ActionConfirmReq);
   };
 
-  const openBindingDelete = (binding: H3QuestEventBinding) => {
+  const openBindingDelete = (binding: H3ReadQuestEventBinding) => {
+    if (!binding.recognized) return;
     const enabled = Number(binding.status) === 1;
     openConfirm({ briefKind: "record",
       target: binding.bindingCode,
@@ -842,7 +1053,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           expectedQuestCode: binding.questCode,
           expectedUserIdField: binding.userIdField,
           expectedEnabled: enabled,
-        }, before: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${H3_BINDING_USER_FIELD_LABELS[binding.userIdField]} · ${Number(binding.status) === 1 ? "已启用" : "已停用"}`, after: "deleted", success: `完成条件「${binding.bindingCode}」已删除` }, reason);
+        }, before: `${bindingEventText(binding)} · ${bindingTaskName(binding.questCode) ?? binding.questCode} · ${bindingUserFieldText(binding.userIdField)} · ${Number(binding.status) === 1 ? "已启用" : "已停用"}`, after: "deleted", success: `完成条件「${binding.bindingCode}」已删除` }, reason);
       },
     });
   };
@@ -858,7 +1069,8 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const codeOf = (task: QuestTask) => text(task.taskCode ?? task.missionCode ?? task.id, "");
   // 月度奖励只改金额，币种沿用后端存的（UVT 或 USDT）：现在的奖励、申请改成的金额都带这一行的币种。
   // 后端把金额补到 6 位小数：去掉末尾的 0，最少留 2 位，不舍入。
-  const monthlyAmount = (value: string) => value.replace(/^(\d+)(?:\.(\d+))?/, (_, w: string, f = "") => `${amountText(w)}.${f.replace(/0+$/, "").padEnd(2, "0")}`);
+  // 金额按全站写法（amountDisplay）：去掉末尾 0、整数不写小数点。
+  const monthlyAmount = (value: string) => value.replace(/^\d+(?:\.\d+)?/, (amount) => amountDisplay(amount));
   const monthlyRow = (mission: QuestTask) => {
     const rewardKey = `monthly.${codeOf(mission)}.reward`;
     const reward = legacyAssetText(text(mission.reward));
@@ -869,7 +1081,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const lockReason = (key: string) => {
     const lock = backendLock(key);
     if (lock && lock.ticketId == null) return "审批锁定：读不出申请内容，到「操作记录与审批」核对";
-    return pendingOf(key) ? "已有一张申请在等批准，审批结束前不能再改" : mutations.blocked(key) ? "这一项结果未知，请先查询原结果" : undefined;
+    return pendingOf(key) ? "已有一张申请在等批准，审批结束前不能再改" : mutations.blocked(key) ? "这一项结果未知，请先查询原操作" : undefined;
   };
   const lockTag = (key: string) => {
     const lock = backendLock(key);
@@ -889,20 +1101,17 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     <PageHeader pageId="H3" title="用户任务管理" summary="管 App 的新手任务、每周任务和它们的奖励。"
       meta={readAt ? <span className="rd-toolbar">
         <span>{`${businessClock(readAt)} 读取（${zone}）· 打开时读取`}</span>
-        <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
+        <Button variant="ghost" size="sm" loading={loading || refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
       </span> : undefined}
       readOnly={!canModuleWrite ? "你只能查看；新建、修改、启停任务要有用户任务的修改权限。" : undefined} />
   );
   const openRecovery = (original: H3PendingCommand) => {
     const c = original.change;
+    const saved = () => originalFor({ target: c.target, commandKey: original.commandKey });
     const request: H3ActionConfirmReq = { briefKind: "config", action: c.action, title: c.title, detail: changeOf(c),
-      facts: <Facts><Fact k="改的是">{c.action}</Fact><Fact k="原请求">{changeOf(c)}</Fact></Facts>,
-      initialReason: c.reason, getPendingReason: () => mutations.record(c.target)?.change.reason,
-      inlineApproval: { pending: true, initialRecovery: "retry", expired: isRetryExpired(original), resolve: () => undefined,
-        expiredRequestRecovery: isRetryExpired(original)
-          ? original.request.kind === "direct" ? "reload" : "query" : undefined,
-        disabledReason: mutations.canRetry(original) ? undefined : isRetryExpired(original) ? RETRY_EXPIRED_TEXT : "请查询原结果",
-        recover: async () => { await mutations.query(original); return true; }, retry: () => mutations.retry(original) },
+      facts: <Facts><Fact k="改的是">{c.action}</Fact><Fact k="原改动">{changeOf(c)}</Fact></Facts>,
+      initialReason: c.reason, getPendingReason: () => saved()?.change.reason,
+      getPendingRecovery: () => recoveryFor(saved()),
       run: async () => { await mutations.retry(original); },
     };
     confirmation.current = { action: c.action, title: c.title, target: c.target, commandKey: original.commandKey,
@@ -911,7 +1120,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   };
   // 记录里存的是请求里的原值（状态码、类别码），显示时换成页面上的叫法。
   const shownValue = (value: string) => value === "" ? "—" : value.split(" · ").map(part => ({ active: "已启用", paused: "已停用", archived: "已归档", deleted: "已删除", __MISSING__: "—" })[part]
-    ?? TASK_CATEGORY_LABELS[part] ?? TASK_ACTION_ROUTE_LABELS[part] ?? part).join(" · ");
+    ?? TASK_CATEGORY_LABELS[part] ?? routeLabels[part] ?? part).join(" · ");
   // 月度奖励优先用原记录的展示币种，旧记录从对应任务核对。
   const monthlyUnit = (target: string, rewardCurrency?: string) => {
     const mission = rewardCurrency ? undefined : model?.monthlyMissions?.find((row) => `monthly.${codeOf(row)}.reward` === target);
@@ -925,54 +1134,75 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     return unit ? `${monthlyAmount(value)} ${unit}` : monthlyAmount(value);
   };
   // 旧记录没存币种、任务列表里又找不到这项时，数字照写，币种在后面说一次，不跟在每个数后面。
-  const changeOf = (c: H3PendingCommand["change"]) => <>
-    <Change from={changeValue(c.target, c.before, c.rewardCurrency)} to={changeValue(c.target, c.after, c.rewardCurrency)} />
+  const changeOf = (c: H3PendingCommand["change"], ticket?: H3PendingCommand["ticket"]) => <>
+    <Change from={changeValue(c.target, c.before, c.rewardCurrency)}
+      to={(ticket && h3MissionReceiptText(ticket, routeLabels)) ?? changeValue(c.target, c.after, c.rewardCurrency)} />
     {/^monthly\.[^.]+\.reward$/.test(c.target) && !monthlyUnit(c.target, c.rewardCurrency) && <span className="rd-weak"> · 币种没读到</span>}
   </>;
-  const releasable = (original: H3PendingCommand) => original.request.kind !== "direct" && isRetryExpired(original) && !original.acknowledged && !original.ticket;
+  const releasable = (original: H3PendingCommand) => !!mutations.recovery.state(original).replayRejection;
   const recoveryRows: H3RecoveryRow[] = mutations.records.map(original => {
     const approval = original.request.kind !== "direct";
+    const state = mutations.recovery.state(original);
+    const approved = original.ticketStatus === "approved";
+    const pending = original.ticketStatus === "pending" || original.ticket?.status === "pending";
+    const rejected = !!state.replayRejection && !original.ticket && !original.acknowledged;
     return {
-      key: original.commandKey, name: original.change.action, change: changeOf(original.change),
+      key: original.commandKey, name: original.change.action, change: changeOf(original.change, original.ticket),
+      note: mutations.queryErrors[original.commandKey] ?? recoveryStatusText(original, state.expired, state.replayRejection),
       submittedAt: original.createdAt,
-      tag: original.ticket ? pendingTag(original.store === "region" ? REGION_APPROVER : undefined) : original.acknowledged ? acknowledgedTag()
-        : isRetryExpired(original) ? expiredTag(approval ? "approval" : "direct") : unknownTag(approval ? "approval" : "direct"),
-      actions: <><Button size="sm" onClick={() => void mutations.query(original).catch(cause => toast(displayAdminError(cause)))}>查询原结果</Button>
-        {!original.ticket && !original.acknowledged && !isRetryExpired(original)
-          && <Button size="sm" disabledReason={mutations.canRetry(original) ? undefined : "请查询原结果"} onClick={() => openRecovery(original)}>按原请求重试</Button>}
-        {releasable(original) && <Button size="sm" variant="ghost" onClick={() => setReleasing(original)}>查无此单时解除</Button>}</>,
+      tag: approved ? <StatusTag tone="ok">已批准</StatusTag> : pending ? pendingTag(original.store === "region" ? REGION_APPROVER : undefined) : original.acknowledged ? acknowledgedTag()
+        : rejected ? rejectedTag() : isRetryExpired(original) ? expiredTag() : unknownTag(approval ? "approval" : "direct"),
+      actions: <><Button size="sm" disabled={approved && (refreshing || mutations.approvedReading(original.commandKey))} onClick={() => void mutations.query(original).catch(cause => toast(displayAdminError(cause)))}>{approved ? "重新读取" : "查询原操作"}</Button>
+        {!original.ticket && !original.acknowledged && !isRetryExpired(original) && !releasable(original)
+          && <Button size="sm" disabledReason={mutations.retryBlocked(original)} onClick={() => openRecovery(original)}>按原操作重试</Button>}
+        {rejected && <VerifiedReleaseButton disabled={!!state.busy} onClick={() => release.ask({ operation: original.change.action, target: changeOf(original.change), targetLabel: "改动",
+          getSnapshot: mutations.recovery.releaseSnapshot(original), createdAt: original.createdAt, release: () => mutations.releaseRejected(original) })} />}</>,
     };
   });
+  const terminalMissions = missionDrafts.entries(operatorId());
+  for (const [key, draft] of terminalMissions) {
+    const { command, form, type } = draft;
+    const status = command.ticket?.status;
+    if (status !== "rejected" && status !== "withdrawn" && status !== "expired") continue;
+    recoveryRows.push({
+      key: command.commandKey, name: command.change.action,
+      change: <><span data-mono="">{form.missionCode}</span>{changeOf(command.change, command.ticket)}</>,
+      submittedAt: command.createdAt,
+      tag: <StatusTag tone="done">{{ rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" }[status]}</StatusTag>,
+      actions: <>{canModuleWrite && <Button size="sm" disabledReason={missionEditorOpen ?? (!fresh.current ? "请先成功刷新用户任务数据" : undefined)}
+        onClick={() => openMission({ type, resumed: { key, draft } })}>继续修改</Button>}
+        <Button size="sm" variant="ghost" disabledReason={missionEditorOpen} onClick={() => discardRecovery.ask(() => missionDrafts.forget(operatorId(), key))}>放弃这份草稿</Button></>,
+    });
+  }
   const unknownCount = mutations.records.filter(r => !r.ticket && !r.acknowledged).length;
-  const pendingCount = mutations.records.filter(r => r.ticket).length;
-  const builtCount = mutations.records.filter(r => !r.ticket && r.acknowledged).length;
-  const recoveryTitle = [unknownCount && `${unknownCount} 个修改结果未知`, pendingCount && `${pendingCount} 个修改在等批准`, builtCount && `${builtCount} 个申请没查到进度`].filter(Boolean).join("；");
+  const pendingCount = mutations.records.filter(r => r.ticketStatus === "pending").length;
+  const approvedCount = mutations.records.filter(r => r.ticketStatus === "approved").length;
+  const builtCount = mutations.records.filter(r => !r.ticketStatus && r.acknowledged).length;
+  // 已批准待读当前值、可继续修改的草稿算已有结论；建了单还没查到进度的算审批进度待核对。
+  const recoveryHeading = recoveryTitle(unknownCount, pendingCount, approvedCount + terminalMissions.length, 0, builtCount);
   const recovery = recoveryRows.length > 0 && (
-    <Notice tone="warn" title={<>{recoveryTitle}<Explain label="原操作怎么处理" content={<>
-      <p>结果未知：提交时没收到确定结果，可能已经生效。先「查询原结果」；没过 24 小时可以「按原请求重试」，不会重复执行。过了 24 小时只能查询。</p>
-      <p>待审批、已建单：申请已经建好，点「查询原结果」看审批进度，不会重发。</p>
+    <Notice tone="warn" title={<>{recoveryHeading}<Explain label="原操作怎么处理" content={<>
+      <p>结果未知：提交时没收到确定结果，可能已经生效。审批申请先查询原操作，明确查不到才能重试。直接修改的「按原操作重试」会重新发送一次。过了 24 小时只能查询。</p>
+      <p>重试被拒绝：核实原操作的结果后可以解除，只清这个标签页里的记录。</p>
+      <p>待审批、已建单：申请已经建好，点「查询原操作」看审批进度，不会重发。</p>
       <p>结果确认之前，这页不能再改同一项。</p>
     </>} /></>}>
       <H3RecoveryList rows={recoveryRows} />
     </Notice>
   );
-  const releasingRow = releasing && recoveryRows.find(row => row.key === releasing.commandKey);
-  const releaseModal = releasing && <ReleaseModal label={<>{releasing.change.action}{releasingRow && <> · {releasingRow.change}</>}</>}
-    explain={<><p>原申请已超过 24 小时，不会再重发。</p><p>确认时先按原申请再查一次：明确查不到这张审批单才解除，说明申请没建成；查到了就按它现在的状态显示，不解除。</p></>}
-    onCancel={() => setReleasing(null)} onConfirm={() => {
-      const record = releasing;
-      setReleasing(null);
-      void mutations.releaseExpired(record)
-        .then(() => toast("已解除这条记录，可以重新提交。"))
-        .catch(cause => toast(displayAdminError(cause)));
-    }} />;
+  const releaseModal = <>{release.dialog}{discardRecovery.dialog}</>;
   const staleNotice = stale && <Notice tone="warn" title={`没有保存：「${stale.title}」已被别人改过`}
     action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
     你打开时是 {shownValue(stale.before)}，要改成 {shownValue(stale.after)}。{error || !model ? "最新值没读到；重试读取成功后，会带着你填的内容重新打开。" : "已读到最新值，你填的还在，核对后再提交。"}
   </Notice>;
 
-  const savedForConfirm = confirmation.current?.target ? mutations.record(confirmation.current.target) : undefined;
   // 固定 key：重读失败换成整页失败状态时，开着的确认框不重挂，填的值和理由留着。
+  const confirmBusinessForm = useMemo(
+    () => mc?.missionPresentationForm?.(productActionTargets, routeLabels) ?? mc?.businessForm,
+    [mc, productActionTargets, routeLabels],
+  );
+  const confirmTargetsBlocked = productActionTargets === null
+    && mc?.requiresProductActionTargets && mc.getPendingReason?.() === undefined;
   const confirmModal = mc && (<Fragment key="h3-confirm">
         <OperationConfirmModal key={mc.formKey} briefKind={mc.briefKind}
           action={mc.action}
@@ -980,7 +1210,10 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           detail={mc.detail}
           amplifies={mc.amplifies}
           edit={mc.edit}
-          businessForm={mc.businessForm}
+          businessForm={confirmBusinessForm}
+          businessFormRevision={mc.missionPresentationForm ? readAt : undefined}
+          content={mc.missionPresentationForm && productActionTargets === null ? <Notice tone="warn"
+            action={<Button size="sm" loading={loading} loadingText="重试中…" onClick={() => void reload()}>重试</Button>}>商品候选没读到，读到后可选商品页面。</Notice> : undefined}
           facts={mc.facts}
           effect={mc.effect}
           confirmLabel={mc.confirmLabel}
@@ -990,21 +1223,14 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           coverageLead={mc.coverageLead}
           coverageCheck={mc.coverageCheck}
           reasonPlaceholder={mc.reasonPlaceholder}
-          blockedReason={mc.blockedReason}
+          blockedReason={confirmTargetsBlocked ? H3_PRODUCT_TARGETS_READ_FAILURE : mc.blockedReason}
           reasonPolicyOptional={mc.reasonPolicyOptional}
-          inlineApproval={mc.inlineApproval ?? {
-            pending: !!savedForConfirm, initialRecovery: "retry", resolve: () => undefined,
-            expired: savedForConfirm ? isRetryExpired(savedForConfirm) : false,
-            expiredRequestRecovery: savedForConfirm && isRetryExpired(savedForConfirm)
-              ? savedForConfirm.request.kind === "direct" ? "reload" : "query" : undefined,
-            disabledReason: savedForConfirm && !mutations.canRetry(savedForConfirm) ? isRetryExpired(savedForConfirm) ? RETRY_EXPIRED_TEXT : "请查询原结果" : undefined,
-            recover: async () => { const saved = confirmation.current?.target && mutations.record(confirmation.current.target); if (saved) await mutations.query(saved); return true; },
-            retry: async () => { const saved = confirmation.current?.target && mutations.record(confirmation.current.target); if (saved) await mutations.retry(saved); },
-          }}
+          inlineApproval={mc.inlineApproval}
           reasonMin={mc.reasonMin}
           reasonMax={mc.reasonMax}
           initialReason={mc.initialReason}
           getPendingReason={mc.getPendingReason}
+          getPendingRecovery={mc.getPendingRecovery}
           getPendingBusinessValue={mc.getPendingBusinessValue}
           completionCopy={mc.inlineApproval ? mc.completionCopy : undefined}
           onClose={() => setMc(current => current === mc ? null : current)}
@@ -1017,7 +1243,10 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
               if (error instanceof HApprovalRequired) {
                 const { write, reason: kept } = error.input as { write: H3Write; reason: string };
                 setMc(null);
-                shellCtx.openConfirm(hApprovalReconfirm(error, { hasPending: () => !!mutations.record(write.change.target), onUnknown: () => shellCtx.closeConfirm?.(), action: write.change.action, title: write.change.title, reason: kept,
+                shellCtx.openConfirm(hApprovalReconfirm(error, { hasPending: () => !!mutations.record(write.change.target),
+                  pendingRecovery: () => { const record = mutations.record(write.change.target); return record && recoveryFor(record); },
+                  retryPending: () => { const record = mutations.record(write.change.target); if (!record) throw new Error("请查询原操作"); return mutations.retry(record); },
+                  onUnknown: () => shellCtx.closeConfirm?.(), action: write.change.action, title: write.change.title, reason: kept,
                   change: <Change from={`${shownValue(write.change.before)}${mc.edit?.unit ? ` ${mc.edit.unit}` : ""}`} to={`${shownValue(write.change.after)}${mc.edit?.unit ? ` ${mc.edit.unit}` : ""}`} />, approver: FUND_APPROVER, holds: "这一项" }));
                 return;
               }
@@ -1028,11 +1257,14 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         />
       </Fragment>);
   // 新建任务抽屉同理：旧操作收尾后的重读失败时不卸掉，提示没读到、读到前不能进下一步。
-  const missionDrawer = creating && <H3MissionFormDrawer key="h3-mission-drawer" missionType={creating.type} onClose={() => setCreating(null)}
+  const missionDrawer = creating && <H3MissionFormDrawer key={creating.resumed?.key ?? "h3-mission-drawer"} missionType={creating.type} onClose={() => setCreating(null)}
+    initial={creating.resumed?.draft.form}
+    productActionTargets={productActionTargets} routeLabels={routeLabels}
     readFailed={error ? { retrying: loading, onRetry: () => void refresh().catch(cause => toast(displayAdminError(cause))) } : undefined}
-    onReview={(bv) => runCreateMission(creating.type, creating.type === "DAY_ONE" ? "新手任务" : creating.type === "WEEKLY_T1" ? "每周一档" : "每周二档", bv)} />;
+    targetsRetry={productActionTargets === null ? { retrying: loading, onRetry: () => void reload() } : undefined}
+    onReview={(bv, reward) => runCreateMission(creating, creating.type === "DAY_ONE" ? "新手任务" : creating.type === "WEEKLY_T1" ? "每周一档" : "每周二档", bv, reward)} />;
 
-  if (loading && !model) return <div className="h3-page">{header}{recovery}{confirmModal}{releaseModal}<BlockState state="loading" title="用户任务读取中…" /></div>;
+  if (loading && !model) return <div className="h3-page">{header}{recovery}{confirmModal}{releaseModal}<BlockState state="loading" title="用户任务正在加载…" /></div>;
   if (error || !model) return (
     <div className="h3-page">
       {header}
@@ -1040,7 +1272,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       {staleNotice}
       {confirmModal}
       {releaseModal}
-      <BlockState state="error" title="用户任务读取失败" detail={`${error ?? "没有收到数据"} · 读到之前不能修改。`} retryLabel="重试读取" onRetry={() => void refresh().catch(cause => toast(displayAdminError(cause)))} />
+      <BlockState state="error" title="用户任务加载失败" detail={`${error ?? "没有收到数据"} · 读到之前不能修改。`} onRetry={() => void refresh().catch(cause => toast(displayAdminError(cause)))} />
       {missionDrawer}
     </div>
   );
@@ -1055,6 +1287,27 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const all = [...dayOne, ...t1, ...t2];
   const nameOf = (task: QuestTask) => localizedValue(codeOf(task), "zh") || taskTitleText(text(task.task ?? task.cond));
   const bindingsOf = (task: QuestTask) => bindings.filter((binding) => binding.questCode === codeOf(task));
+  const completionOf = (task: QuestTask, list: ListKey, taskBindings: H3ReadQuestEventBinding[]) => {
+    const enabledBindings = taskBindings.filter(binding => binding.status === 1);
+    const unbound = taskUnbound(task);
+    const events = list === "dayOne" ? taskCompletionEventText(task)
+      : unbound ? "" : enabledBindings.map(bindingEventText).join("、");
+    if (events) return { text: events, hasEvent: true };
+
+    const warn = activeUnbound(task);
+    let issue: string;
+    if (enabledBindings.length > 0) {
+      // B143: only effective events are read back for the fixed day-one tasks.
+      issue = list === "dayOne" && unbound
+        ? `没有有效的完成条件（${enabledBindings.length} 条绑定不符合约定）`
+        : "没有有效的完成条件";
+    } else if (taskBindings.length > 0) {
+      issue = `没有启用的条件（${taskBindings.length} 条已停用）`;
+    } else {
+      issue = warn ? "没绑定完成事件" : "还没有完成条件";
+    }
+    return { text: warn ? `${issue}，用户做不完` : issue, hasEvent: false };
+  };
   const localeGaps = (task: QuestTask) => (["en", "zh", "vi"] as const).filter((locale) => !localizedValue(codeOf(task), locale)).map((locale) => LOCALE_LABEL[locale]);
   const active = all.filter((task) => taskStatusOf(task) === "active");
   const stuck = all.filter(activeUnbound);
@@ -1062,6 +1315,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const missingBindingTarget = (binding: (typeof bindings)[number], inPage: boolean) => binding.liveTargetState != null
     ? binding.liveTargetState === "TARGET_MISSING"
     : !inPage && binding.targetInTaskCatalog !== true;
+  const unrecognizedBindings = bindings.filter((binding) => !binding.recognized);
   const orphans = bindings.filter((binding) => binding.status === 1 && missingBindingTarget(binding, codes.has(binding.questCode)));
   const h1 = model.phaseMultiplierReadonly ?? {};
   const currentPhase = cleanPhaseKey(text(h1.currentPhase, ""));
@@ -1090,7 +1344,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
 
   const stuckIn = (list: QuestTask[]) => list.filter(activeUnbound).length;
   const attention: Array<{ key: string; tone: "warn" | "neutral"; title: string; go?: Tab; href?: string }> = [
-    ...(stuck.length ? [{ key: "stuck", tone: "warn" as const, title: `${stuck.length} 个已启用的任务没绑定完成事件，用户做不完`, go: (stuckIn(dayOne) ? "dayOne" : "weekly") as Tab }] : []),
+    ...(stuck.length ? [{ key: "stuck", tone: "warn" as const, title: `${stuck.length} 个已启用的任务没有有效的完成条件，用户做不完`, go: (stuckIn(dayOne) ? "dayOne" : "weekly") as Tab }] : []),
     ...(orphans.length ? [{ key: "orphan", tone: "warn" as const, title: `${orphans.length} 条启用的完成条件找不到对应的任务，要核查`, go: "bindings" as Tab }] : []),
     ...(regionPending ? [{ key: "region", tone: "neutral" as const, title: "每周区号规则的修改在等批准", go: "weekly" as Tab }] : []),
     ...(region.reviewError ? [{ key: "region-read", tone: "warn" as const, title: "区号规则的审批进度读取失败，暂不能再次提交", go: "weekly" as Tab }] : []),
@@ -1114,7 +1368,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       {active.length === 0
         ? "没有启用的新手任务或每周任务"
         : `新手任务 ${dayOne.filter((task) => taskStatusOf(task) === "active").length} 个、每周任务 ${[...t1, ...t2].filter((task) => taskStatusOf(task) === "active").length} 个在启用`}
-      {unknownCount > 0 && `；${unknownCount} 个修改结果未知，先查询原结果`}
+      {unknownCount > 0 && "；有修改结果未知，先查询原操作"}
       {attention.length > 0 ? `；${attention.length} 件要处理` : mutations.auditKnown ? (unknownCount > 0 ? "" : "，没有要处理的事") : shellCtx.can("platform_a2_read") ? "；审批进度这次没读到，点刷新重试" : ""}
     </Conclusion>
   );
@@ -1128,7 +1382,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         sub={`另有 ${all.filter((task) => taskStatusOf(task) === "paused" && taskUnbound(task)).length} 个停用的还没绑定`}
         explain="已启用、但没有启用的完成条件的任务。停用的任务启用前要先绑定，没绑定时启用会被拒绝。" />
       <Stat tone="role-4" icon={Sparkles} label="任务加成（运营阶段设置）" value={h1Value ?? "—"} unit={h1Value ? "倍" : undefined}
-        sub={currentPhase ? `现在是 ${currentPhase} · 只读` : "当前阶段没读到"} href={canPhase ? "/growth/phase" : undefined} openLabel="去运营阶段设置"
+        sub={currentPhase ? `现在是 ${currentPhase} · 只读` : "当前阶段没读到"} href={canPhase ? "/growth/phase" : undefined} openLabel="去运营阶段设置 →"
         explain="新手任务和每周任务的奖励都乘它，在「运营阶段设置」改。新手任务在用户注册时、每周任务在发布时定下倍数，之后改不影响已发出的。" />
       {hasH3OperatingStats(model.h3Stats) ? <H3OperatingStat stats={model.h3Stats} onOpen={() => {
         setStatsOpen(true);
@@ -1149,8 +1403,8 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         <li key={item.key} data-tone={item.tone}>
           {item.tone === "warn" ? <CircleAlert size={16} aria-hidden /> : <CalendarClock size={16} aria-hidden />}
           <span>{item.title}</span>
-          {item.go ? <Button size="sm" variant="ghost" onClick={() => item.go && setTab(item.go)}>去看</Button>
-            : item.href && <Link className="rd-link" href={item.href} prefetch={false}>去核对</Link>}
+          {item.go ? <Button size="sm" variant="ghost" onClick={() => item.go && setTab(item.go)}>去看 →</Button>
+            : item.href && <Link className="rd-link" href={item.href} prefetch={false}>去核对 →</Link>}
         </li>
       ))}
     </ul>
@@ -1163,7 +1417,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     const result = mulDecimal(base, h1Value, weeklyValue);
     return {
       reward: base == null ? <b data-empty="">—</b> : <><b>{amountText(base)}</b> UVT</>,
-      note: result == null ? undefined : `乘倍率后 ${result} UVT`,
+      note: result == null ? undefined : `乘倍率后 ${amountDisplay(result)} UVT`,
     };
   };
 
@@ -1229,25 +1483,36 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     ? <BlockState state="empty" title="还没有任务" detail={canModuleWrite ? "点右上角新建；建好后先绑定完成条件再启用。" : "有修改权限的同事新建后会显示在这里。"} />
     : <div className="h3-cards">
       {tasks.map((task) => {
+        const taskBindings = bindingsOf(task);
         const reward = rewardOf(task, list);
         const rewardKey = `mission.${codeOf(task)}.reward`;
         const lock = backendLock(rewardKey);
         const proposed = list !== "dayOne" && lock?.proposedValue != null ? `申请改成 ${pendingFormat(rewardKey)(lock.proposedValue)}` : undefined;
-        return <TaskCard key={codeOf(task) || String(task.id)} task={task} name={nameOf(task)} bindings={bindingsOf(task)}
+        return <TaskCard key={codeOf(task) || String(task.id)} task={task} name={nameOf(task)} routeLabel={routeLabels[text(task.href, "")]} completion={completionOf(task, list, taskBindings)}
           reward={reward.reward} rewardNote={proposed ? <>{reward.note && `${reward.note} · `}<span className="h3-card-proposed">{proposed}</span></> : reward.note} localeGaps={localeGaps(task)} pending={lockTag(rewardKey)}
           selected={detail?.code === codeOf(task)} onOpen={() => setDetail({ list, code: codeOf(task) })}
           primary={canModuleWrite ? taskPrimary(task) : undefined} menu={canModuleWrite ? taskMenu(task, list) : undefined} />;
       })}
     </div>;
 
-  const previewTask = (task: QuestTask, withReward: boolean): PreviewTask => ({
-    key: codeOf(task),
-    names: { en: localizedValue(codeOf(task), "en"), zh: localizedValue(codeOf(task), "zh"), vi: localizedValue(codeOf(task), "vi") },
-    source: text(task.task ?? task.cond),
-    category: text(task.category, "").toLowerCase(),
-    route: text(task.href, ""),
-    reward: withReward ? mulDecimal(decimalOf(task.reward), h1Value, weeklyValue) : undefined,
-  });
+  const productRouteAvailability = new Map(productActionTargets?.map(target => [target.actionRoute, target.openable]));
+  const completeProductTargets = productActionTargets != null && model.productActionTargetsComplete === true;
+  const previewTask = (task: QuestTask, withReward: boolean): PreviewTask => {
+    const route = text(task.href, "");
+    const openable = productRouteAvailability.get(route);
+    const targetUnavailable = route.startsWith(H3_PRODUCT_DETAIL_ROUTE_PREFIX)
+      ? openable === undefined ? completeProductTargets || undefined : !openable
+      : false;
+    return {
+      key: codeOf(task),
+      names: { en: localizedValue(codeOf(task), "en"), zh: localizedValue(codeOf(task), "zh"), vi: localizedValue(codeOf(task), "vi") },
+      source: text(task.task ?? task.cond),
+      category: text(task.category, "").toLowerCase(),
+      routeLabel: routeLabels[route] ?? route,
+      targetUnavailable,
+      reward: withReward ? mulDecimal(decimalOf(task.reward), h1Value, weeklyValue) : undefined,
+    };
+  };
   const dayOneActive = dayOne.filter((task) => taskStatusOf(task) === "active");
   const t1Active = t1.filter((task) => taskStatusOf(task) === "active");
   const t2Active = t2.filter((task) => taskStatusOf(task) === "active");
@@ -1312,8 +1577,8 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Panel>
       <Panel title="新手任务" icon={ListChecks} tone="role-2" sub={`${dayOne.length} 个 · 已启用 ${dayOneActive.length} 个`}
           explain="用户注册时拿到的是那一刻已启用、绑定了完成条件的新手任务；做完全部才能领奖。之后改任务不影响已经注册的用户。"
-          actions={canModuleWrite ? <Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => setCreating({ type: "DAY_ONE" })}>新建新手任务</Button> : undefined}>
-          <H3CreationList rows={creationsOf(["DAY_ONE"])} typeLabel={typeLabel} auditHref={auditHref} />
+          actions={canModuleWrite ? <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={missionEditorOpen} onClick={() => openMission({ type: "DAY_ONE" })}>新建新手任务</Button> : undefined}>
+          <H3CreationList rows={creationsOf(["DAY_ONE"])} typeLabel={typeLabel} auditHref={auditHref} routeLabels={routeLabels} />
           <div className="h3-tasks-layout">
           {cards("dayOne", dayOne)}
         <AppPreview kind="dayOne" tasks={dayOneActive.map((task) => previewTask(task, false))}
@@ -1364,7 +1629,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const weeklyTab = (
     <div {...tabIds.panel("weekly")} className="h3-tabpanel">
       <Panel title="每周奖励怎么算" icon={Sparkles} tone="role-4" sub={currentPhase ? `现在是 ${currentPhase}` : "当前阶段没读到"}
-        actions={canPhase ? <Link className="rd-link" href="/growth/phase" prefetch={false}>去运营阶段设置改任务加成</Link> : undefined}
+        actions={canPhase ? <Link className="rd-link" href="/growth/phase" prefetch={false}>去运营阶段设置改任务加成 →</Link> : undefined}
         explain="每周任务发布时，把基础奖励、运营阶段设置的任务加成、这里的每周阶段倍率一起冻结；用户领取时按冻结的乘积到账，向下保留 6 位小数。之后改设置不影响已发布的。">
         <WeeklyFormula rows={formulaRows} h1={h1Value} h1Phase={currentPhase} weekly={weeklyValue} weeklyPhase={currentPhase}
           h1Link={null} />
@@ -1385,8 +1650,8 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Panel>
       <Panel title="每周任务" icon={ListChecks} tone="role-2" sub={`一档 ${t1.length} 个 · 二档 ${t2.length} 个 · 已启用 ${t1Active.length + t2Active.length} 个`}
           explain="每周发布时，把那一刻已启用、绑定了完成条件的任务冻结成这一周的任务。之后改任务只影响之后发布的。"
-          actions={canModuleWrite ? <><Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => setCreating({ type: "WEEKLY_T1" })}>新建一档</Button><Button size="sm" icon={<Plus size={14} aria-hidden />} onClick={() => setCreating({ type: "WEEKLY_T2" })}>新建二档</Button></> : undefined}>
-          <H3CreationList rows={creationsOf(["WEEKLY_T1", "WEEKLY_T2"])} typeLabel={typeLabel} auditHref={auditHref} />
+          actions={canModuleWrite ? <><Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={missionEditorOpen} onClick={() => openMission({ type: "WEEKLY_T1" })}>新建一档</Button><Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={missionEditorOpen} onClick={() => openMission({ type: "WEEKLY_T2" })}>新建二档</Button></> : undefined}>
+          <H3CreationList rows={creationsOf(["WEEKLY_T1", "WEEKLY_T2"])} typeLabel={typeLabel} auditHref={auditHref} routeLabels={routeLabels} />
           <div className="h3-tasks-layout"><div className="h3-tier-groups">
           <div className="h3-sub-head">
             <h3>{`一档 · ${t1.length} 个`}</h3>
@@ -1430,24 +1695,32 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
               {bindings.map((binding) => {
                 const enabled = Number(binding.status) === 1;
                 const task = bindingTaskName(binding.questCode);
+                const event = bindingEventText(binding);
+                const source = producerText(binding.producer);
+                const stateTag = enabled ? <StatusTag tone="ok" icon={CircleCheck}>已启用</StatusTag> : <StatusTag tone="neutral" icon={CircleSlash}>已停用</StatusTag>;
+                // 来源或「算谁完成」不认得的旧绑定：只能看，启停、修改、删除禁用（BUG-798，OP-126）；原因在表下常显一次。
+                const unrecognized = binding.recognized ? undefined : "这条无法识别，只能查看";
                 return <Tr key={binding.bindingCode} mark={enabled && missingBindingTarget(binding, !!task) ? "danger" : undefined}>
-                  <Td grow><Cell main={bindingEventText(binding)} title={`${binding.bindingCode} · ${producerText(binding.producer)} · ${binding.eventType}`} sub={<><span data-mono="">{binding.bindingCode}</span>{` · ${producerText(binding.producer)} · `}<span data-mono="">{binding.eventType}</span></>} /></Td>
+                  <Td grow><Cell main={event} title={`${event} · ${source}`} sub={source} /></Td>
                   <Td>{task
-                    ? <Cell main={task} sub={<span data-mono="">{binding.questCode}</span>} />
-                    : <Cell main={binding.targetActiveInTaskCatalog === true && binding.targetInTaskCatalog === true ? bindingTargetGap(binding) : <span className="h3-card-alert"><CircleAlert size={14} aria-hidden />{bindingTargetGap(binding)}</span>} sub={<span data-mono="">{binding.questCode}</span>} />}</Td>
-                  <Td><Cell main={H3_BINDING_USER_FIELD_LABELS[binding.userIdField] ?? binding.userIdField} sub={<span data-mono="">{binding.userIdField}</span>} /></Td>
-                  <Td>{enabled ? <StatusTag tone="ok" icon={CircleCheck}>已启用</StatusTag> : <StatusTag tone="neutral" icon={CircleSlash}>已停用</StatusTag>}</Td>
+                    ? <Cell main={task} sub={<span aria-hidden="true">&nbsp;</span>} />
+                    : <Cell main={binding.targetActiveInTaskCatalog === true && binding.targetInTaskCatalog === true ? bindingTargetGap(binding) : <span className="h3-card-alert"><CircleAlert size={14} aria-hidden />{bindingTargetGap(binding)}</span>} sub={<span aria-hidden="true">&nbsp;</span>} />}</Td>
+                  <Td><Cell main={bindingUserFieldText(binding.userIdField)} sub={<span aria-hidden="true">&nbsp;</span>} /></Td>
+                  <Td>{unrecognized ? <Cell main={stateTag} sub={<StatusTag tone="warn" icon={CircleHelp}>无法识别</StatusTag>} /> : stateTag}</Td>
                   {canModuleWrite && <Td sticky="end" data-fit=""><span className="rd-row-actions">
-                    <Button size="sm" icon={<Pencil size={14} aria-hidden />} aria-label={`修改 ${binding.bindingCode}`} onClick={conflictDraft.register(JSON.stringify(["openBindingEdit:1", binding.bindingCode]), () => openBindingEdit(binding))}>修改</Button>
+                    <Button size="sm" icon={<Pencil size={14} aria-hidden />} aria-label={`修改 ${binding.bindingCode}`} disabledReason={unrecognized} onClick={conflictDraft.register(JSON.stringify(["openBindingEdit:1", binding.bindingCode]), () => openBindingEdit(binding))}>修改</Button>
                     <MoreMenu label={`${binding.bindingCode} 的更多操作`} items={[
-                      { key: "toggle", label: enabled ? "停用" : "启用", onSelect: conflictDraft.register(JSON.stringify(["openBindingStatus:1", binding.bindingCode]), () => openBindingStatus(binding)) },
-                      { key: "delete", label: "删除", danger: true, onSelect: conflictDraft.register(JSON.stringify(["openBindingDelete:1", binding.bindingCode]), () => openBindingDelete(binding)) },
+                      { key: "toggle", label: enabled ? "停用" : "启用", disabledReason: unrecognized, onSelect: conflictDraft.register(JSON.stringify(["openBindingStatus:1", binding.bindingCode]), () => openBindingStatus(binding)) },
+                      { key: "delete", label: "删除", danger: true, disabledReason: unrecognized, onSelect: conflictDraft.register(JSON.stringify(["openBindingDelete:1", binding.bindingCode]), () => openBindingDelete(binding)) },
                     ]} />
                   </span></Td>}
                 </Tr>;
               })}
             </tbody>
           </Table>}
+        {unrecognizedBindings.length > 0 && <div className="h3-block-gap"><Notice tone="warn" title={`${unrecognizedBindings.length} 条完成条件无法识别`}>
+          <p>来源或「算谁完成」是后台不认得的旧值，这里只能查看，不能启停、修改或删除；请把条件编号发给技术同事核查：{unrecognizedBindings.map((binding, index) => <Fragment key={binding.bindingCode}>{index ? "、" : ""}<span data-mono="">{binding.bindingCode}</span></Fragment>)}。</p>
+        </Notice></div>}
         {orphans.length > 0 && <div className="h3-block-gap"><Notice tone="warn" title={`${orphans.length} 条启用的完成条件找不到对应的任务`}>
           <p>{orphans.every((binding) => binding.targetInTaskCatalog === false) ? "任务目录里没有它指向的任务。" : "这页只列新手任务和每周任务。"}先到后台核查这个任务编号的真实目标，再决定修改或删除；不按它补任务。</p>
         </Notice></div>}
@@ -1555,14 +1828,14 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         {dayOne.length === 0
           ? <p className="h3-empty-line">还没有新手任务。</p>
           : <Table label="新手任务的完成记录口径">
-            <thead><tr><Th>任务</Th><Th>任务编号</Th><Th align="right">{completedBasis ? "过去 24 小时完成" : "过去一天新建的任务记录"}</Th><Th align="right">{completedBasis ? "新建记录的异常占比" : "异常占比"}</Th><Th>转化和留存（默认设置）</Th></tr></thead>
+            <thead><tr><Th>任务</Th><Th>统计依据</Th><Th align="right">{completedBasis ? "过去 24 小时完成" : "过去一天新建的任务记录"}</Th><Th align="right">{completedBasis ? "新建记录的异常占比" : "异常占比"}</Th><Th>转化和留存（默认设置）</Th></tr></thead>
             <tbody>
               {dayOne.map((task, index) => {
                 const contract = contractForTask(task, model.taskContracts);
                 const sample = contract.completed24h === undefined ? contract.sample24h : contract.completed24h;
                 return <Tr key={`${text(task.id, String(index))}-${text(contract.taskKey, String(index))}`}>
-                  <Td><Cell main={nameOf(task)} title={`${nameOf(task)} · ${text(contract.taskKey, "—")}`} /></Td>
-                  <Td><Cell main={<span data-mono="">{text(contract.missionCode ?? contract.serverEvent, "—")}</span>} /></Td>
+                  <Td><Cell main={nameOf(task)} title={nameOf(task)} /></Td>
+                  <Td><Cell main={<span data-mono="">{contract.missionCode || contract.serverEvent ? "任务记录" : "—"}</span>} /></Td>
                   <Td align="right"><Cell num main={sample == null || sample === "" ? "—" : numericValue(sample).toLocaleString("en-US")} /></Td>
                   <Td align="right"><Cell num main={text(contract.anomalyPct, "—")} /></Td>
                   <Td grow><Cell title={`后续业务 ${text(contract.downstream, "—")} · 七天 ${text(contract.day7, "—")} · 报表项 ${text(contract.bi, "—")}`} main={`默认：${boolValue(contract.b3Default === undefined ? contract.b3 : contract.b3Default) ? "计入转化" : "不计入转化"} · ${boolValue(contract.retentionOnlyDefault === undefined ? contract.retentionOnly : contract.retentionOnlyDefault) ? "仅留存" : "不只算留存"}`}
@@ -1585,6 +1858,12 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const detailName = detailTask ? text(detailTask.task ?? detailTask.cond) : "";
   const detailArchived = detailTask ? taskStatusOf(detailTask) === "archived" : false;
   const detailBindings = detailTask ? bindingsOf(detailTask) : [];
+  const detailCompletion = detailTask && detail ? completionOf(detailTask, detail.list, detailBindings) : null;
+  const detailUnknownEvents = detailTask ? [...new Set([
+    ...taskCompletionEvents(detailTask), ...detailBindings.map(binding => binding.eventType),
+  ].filter(event => !bindingEventLabel(event)))] : [];
+  const detailNeedsBinding = detail?.list === "dayOne" ? !detailCompletion?.hasEvent : detailBindings.length === 0;
+  const detailDisabledBindings = detail?.list === "dayOne" ? [] : detailBindings.filter((binding) => Number(binding.status) !== 1);
   const detailReward = detailTask && detail ? rewardOf(detailTask, detail.list) : null;
 
   return (
@@ -1621,11 +1900,10 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           <JudgmentPoints rows={[
             { label: "状态", value: <TaskStatusTag task={detailTask} />, reason: taskRetired(detailTask) ? "质押类每周任务已下线，不能再启用；改名称、奖励和归档照常" : undefined },
             { label: "做了什么算完成", state: activeUnbound(detailTask) ? "warn" : undefined,
-              value: !taskUnbound(detailTask) && detailBindings.some((binding) => Number(binding.status) === 1)
-                ? detailBindings.filter((binding) => Number(binding.status) === 1).map(bindingEventText).join("、")
-                : activeUnbound(detailTask) ? "没绑定完成事件，用户做不完" : "还没有启用的完成条件",
-              reason: detailBindings.length ? `完成条件：${detailBindings.map((binding) => `${binding.bindingCode}（${Number(binding.status) === 1 ? "启用" : "停用"}）`).join("、")}` : "到「完成条件」页签绑定" },
-            { label: "点了跳到", value: TASK_ACTION_ROUTE_LABELS[text(detailTask.href, "")] ?? text(detailTask.href, "—"), reason: <span data-mono="">{text(detailTask.href, "—")}</span> },
+              value: detailCompletion?.text,
+              reason: detailNeedsBinding ? detailBindings.length ? "到「完成条件」页签核查绑定" : "到「完成条件」页签绑定"
+                : detailDisabledBindings.length ? `已停用：${detailDisabledBindings.map(bindingEventText).join("、")}` : undefined },
+            { label: "点「去完成」跳到", value: routeLabels[text(detailTask.href, "")] ?? text(detailTask.href, "—") },
             { label: "奖励", value: detailReward?.reward, reason: backendLock(`mission.${codeOf(detailTask)}.reward`)
               ? <>{detailReward?.note && <span className="h3-detail-note">{detailReward.note}</span>}{pendingLine(`mission.${codeOf(detailTask)}.reward`)}</> : detailReward?.note },
           ]} />
@@ -1660,12 +1938,15 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
               <Fact k="以后的用户">{detail.list === "dayOne" ? "之后注册的用户" : "之后发布的每周任务"}按新设置</Fact>
             </Facts>
           </section>
-          <Fold title="技术信息" tone="role-other" inset summary={codeOf(detailTask) || "—"}>
+          <Fold title="技术信息" tone="role-other" inset summary={`任务编号、类型、内部编号、跳转路径${detailBindings.length ? "、完成条件编号" : ""}${detailUnknownEvents.length ? "、完成事件原码" : ""}`}>
             <Facts>
               <Fact k="任务编号"><span data-mono="">{codeOf(detailTask) || "—"}</span></Fact>
               <Fact k="类型"><span data-mono="">{text(detailTask.taskKind, "—")}</span></Fact>
               <Fact k="类别原值"><span data-mono="">{text(detailTask.category, "—")}</span></Fact>
               <Fact k="内部编号"><span data-mono="">{text(detailTask.id, "—")}</span></Fact>
+              <Fact k="跳转路径"><span data-mono="">{text(detailTask.href, "—")}</span></Fact>
+              {detailBindings.length > 0 && <Fact k="完成条件编号"><span data-mono="">{detailBindings.map((binding) => `${binding.bindingCode}（${Number(binding.status) === 1 ? "启用" : "停用"}）`).join("、")}</span></Fact>}
+              {detailUnknownEvents.map(event => <Fact key={event} k="完成事件原码"><span data-mono="">{event}</span></Fact>)}
             </Facts>
           </Fold>
         </>}

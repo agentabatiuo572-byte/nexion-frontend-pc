@@ -208,6 +208,8 @@
 .h8-settle-foot { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rd-line); }
 .h8-target { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
 .h8-target .rd-form-field { width: 220px; }
+/* 点「重试」后结论行接住焦点，整行不画焦点框。 */
+.h8-target-check:focus { outline: none; }
 .h8-target-check { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .h8-settle-foot > p { margin: 0; }
 .h8-latest { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
@@ -238,6 +240,8 @@
 .h8-rec-name { font-weight: var(--rd-weight-medium); color: var(--rd-text); white-space: nowrap; }
 .h8-rec-change { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-variant-numeric: tabular-nums; color: var(--rd-text); }
 .h8-rec-kind { color: var(--rd-text-2); white-space: nowrap; }
+/* 解除框的原操作一行：行上靠 .h8-rec-change 的间距隔开「申请」，框里没有这层，补同样的 4px。 */
+.h8-rel-change .h8-rec-kind { margin-inline-end: 4px; }
 .h8-rec-time { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .h8-rec-state { display: inline-flex; align-items: center; gap: 8px; }
 .h8-rec-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
@@ -281,14 +285,14 @@
 .h1-catalog-note { display: flex; align-items: center; gap: 6px; margin-top: 24px; color: var(--rd-text-3); }
 .h1-access-note { color: var(--rd-text-3); }
 .h1-matrix { table-layout: fixed; width: 100%; min-width: 0; }
-.h1-col-month { width: 10%; }
-.h1-col-newUserBonusMultiplier, .h1-col-inviteRewardMultiplier, .h1-col-questBonusMultiplier { width: 11.5%; }
-.h1-col-reinvestMultiplier, .h1-col-withdrawCooldownDays { width: 14%; }
-.h1-col-binaryDailyCap { width: 190px; }
+.h1-col-month { width: 9%; }
+.h1-col-newUserBonusMultiplier, .h1-col-inviteRewardMultiplier, .h1-col-questBonusMultiplier { width: 10.5%; }
+.h1-col-reinvestMultiplier, .h1-col-withdrawCooldownDays, .h1-col-complianceReviewThresholdUsdt { width: 12%; }
+.h1-col-binaryDailyCap { width: 13.5%; }
 .h1-matrix th, .h1-matrix td { padding-left: 10px; padding-right: 10px; }
 .h1-matrix th { vertical-align: top; }
 .h1-matrix th .rd-th-inner { white-space: normal; }
-.h1-matrix th .rd-th-inner > span { white-space: nowrap; }
+.h1-matrix th .rd-th-inner > span { white-space: normal; }
 .h1-matrix th small { display: block; margin-top: 4px; color: var(--rd-text-3); font: inherit; font-weight: 400; }
 .h1-month-cell { display: flex; flex-direction: column; gap: 4px; white-space: nowrap; }
 .h1-month-cell b { font-weight: 500; }
@@ -327,12 +331,6 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
   .h1-arrangement { gap: 20px; }
   .h1-progress { padding-left: 20px; }
   .h1-matrix th, .h1-matrix td { padding-left: 6px; padding-right: 6px; }
-  .h1-col-month { width: 11.2%; }
-  .h1-col-newUserBonusMultiplier { width: 10.7%; }
-  .h1-col-inviteRewardMultiplier, .h1-col-questBonusMultiplier { width: 9.6%; }
-  .h1-col-reinvestMultiplier, .h1-col-withdrawCooldownDays { width: 12.8%; }
-  .h1-col-binaryDailyCap { width: 19.4%; }
-  .h1-col-complianceHoldEnabled { width: 13.9%; }
   .h1-attribution-item { padding: 16px; }
 }
 
@@ -385,6 +383,16 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
 .h7-rec-ticket { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 .h7-rec-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--rd-space-2); }
 .h7-rec-zone { margin: var(--rd-space-2) 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.h7-rec-reason { grid-column: 1 / -1; display: flex; gap: var(--rd-space-1); min-width: 0; color: var(--rd-text); overflow-wrap: anywhere; }
+.h7-rec-reason > span { flex: none; color: var(--rd-text-3); }
+.h7-rec-tech { grid-column: 1 / -1; min-width: 0; }
+/* 抽屉里的恢复条在窄的填写栏里：名称和状态一行，对象和改动一行，时间和按钮一行，不按页顶的五列排 */
+.h7-form .h7-rec { grid-template-columns: minmax(0, 1fr) max-content; }
+.h7-form .h7-rec-name { grid-column: 1; grid-row: 1; }
+.h7-form .h7-rec-state { grid-column: 2; grid-row: 1; justify-content: flex-end; }
+.h7-form .h7-rec-object { grid-column: 1 / -1; grid-row: 2; }
+.h7-form .h7-rec-time { grid-column: 1; grid-row: 3; }
+.h7-form .h7-rec-actions { grid-column: 2; grid-row: 3; }
 @container hdom (max-width: 900px) {
   .h7-rec { grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content; }
   .h7-rec-state { justify-content: flex-end; }
@@ -585,9 +593,18 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
 .h3-phone-list { display: grid; gap: var(--rd-space-1); margin: 0; padding: 0; list-style: none; }
 .h3-phone-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--rd-space-2); padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
 .h3-phone-cat { justify-self: start; padding: 0 var(--rd-space-1); border-radius: var(--rd-radius-tag); background: var(--rd-role-2-bg); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
-.h3-phone-name { overflow: hidden; font-size: var(--rd-text-aux); color: var(--rd-text); text-overflow: ellipsis; white-space: nowrap; }
+.h3-phone-name { font-size: var(--rd-text-aux); color: var(--rd-text); overflow-wrap: anywhere; }
 .h3-phone-reward { font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .h3-phone-go { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.h3-phone-list .h3-phone-target { grid-column: 1 / -1; }  /* 列表行窄，跳转目标占满一整行，长商品名、原路由不挤在名称列里 */
+/* 跳转目标是后台给运营核对的说明，不是 App 上的字：弱文字加转折箭头，长商品名、原路由换行不截断。 */
+.h3-phone-target { display: flex; align-items: flex-start; gap: var(--rd-space-1); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.h3-phone-target svg { flex: none; margin-top: 3px; }
+.h3-phone-target > span { min-width: 0; overflow-wrap: anywhere; }
+/* 目标打不开：照 App 的画法，名称和说明用次文字、说明占满一行；后台那一行的「打不开」用橙黄（VS-107）。 */
+.h3-phone-list li[data-off] .h3-phone-name, .h3-phone-go[data-off] { color: var(--rd-text-2); }
+.h3-phone-off { grid-column: 1 / -1; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
+.h3-phone-target-off { color: var(--rd-warn); }
 /* 结果未知逐条（和 G 域、H7 同一排法） */
 /* 整张列表同一套列：时间、状态和按钮上下对齐；窄时时间和按钮放第二行。 */
 .h3-rec { display: grid; grid-template-columns: minmax(112px, max-content) minmax(0, 1fr) max-content max-content auto; gap: var(--rd-space-2) var(--rd-space-4); margin: var(--rd-space-2) 0 0; padding: 0; list-style: none; }
@@ -598,6 +615,7 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
 .h3-rec-zone { margin: var(--rd-space-2) 0 0; }
 .h3-rec-state, .h3-rec-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
 .h3-rec-actions { justify-content: flex-end; }
+.h3-rec-note, .h7-rec-note { grid-column: 1 / -1; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 @container hdom (max-width: 900px) {
   .h3-rec { grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content; }
   .h3-rec-time { grid-column: 1; grid-row: 2; }
@@ -672,3 +690,77 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
 .h3-phone-hero .h3-phone-cat { align-self: flex-start; }
 /* H8 问号里的短列表（生效时间会被哪些保存改掉）。问号气泡不在 .h8-page 里，类名不加前缀。 */
 .h8-list { margin: 4px 0; padding-left: 18px; list-style: disc; }
+/* 免费试用设置 · 可购买设备（画板 01–11） */
+#section-buy .h2-buy-order { margin: 12px 0 8px; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-text-3); }
+.h2-buy-sub { color: var(--rd-text-2); }
+.h2-buy-state .rd-tag[data-tone="neutral"] { color: var(--rd-text-2); }
+.h2-buy-form { display: flex; flex-direction: column; gap: 16px; }
+.h2-buy-checks .rd-check-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.h2-buy-check .rd-form-help { display: flex; flex-direction: column; gap: 2px; }
+.h2-buy-check[data-disabled] label { color: var(--rd-text-3); cursor: not-allowed; }
+.h2-buy-check label { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; min-height: 24px; }  /* 标签高 24：勾不勾行高都一样 */
+.h2-buy-check .h2-buy-reason { font-size: var(--rd-text-aux); color: var(--rd-text-2); }
+.h2-product-meta [data-mono], .rd-pop-rows [data-mono] { font-family: var(--rd-font-mono); }
+.h2-nowrap { white-space: nowrap; }
+.rd-pop:has(.h2-nowrap) { max-width: 480px; }  /* 技术信息里的操作编号整串不断开，气泡放宽到放得下 */
+.h2-buy-form .rd-notice-text, .h2-money-note .rd-notice-text { text-wrap: wrap; }
+.h2-pending-op { display: block; color: var(--rd-text-3); }
+.h2-alert-aux { margin: 4px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: 18px; }
+.h2-target-note { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-warn); }
+.h2-target-note svg { flex: none; margin-top: 2px; }
+
+/* 按设备优惠（h2-trial-pricing.tsx）：表格优惠格、抽屉摘要和编辑区 */
+.h2-price-cell { display: flex; flex-direction: column; color: var(--rd-text); font-variant-numeric: tabular-nums; word-break: keep-all; }  /* 窄时只在空格和逗号处换行，不拆「最高」这类词 */
+.h2-price-cell [data-follow], .h2-price-group[data-follow] { color: var(--rd-text-3); font-weight: 400; }
+.h2-price-cell [data-follow] { font-size: var(--rd-text-aux); line-height: 18px; }
+.h2-price-groups { display: block; min-width: 0; overflow: hidden; }  /* 行首的「·」落在左边界外被裁掉 */
+.h2-price-groups > span { display: flex; flex-wrap: wrap; justify-content: inherit; margin-left: -20px; }
+.h2-price-group { position: relative; padding-left: 20px; white-space: nowrap; font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.h2-price-group::before { content: "·"; position: absolute; left: 7px; color: var(--rd-text-3); font-weight: 400; }
+/* 折叠里的值靠右：分隔点放在每组后面，行尾的点落在右边界外被裁掉 */
+.rd-diff-rest[data-rich] .h2-price-groups > span { justify-content: flex-end; margin-left: 0; margin-right: -20px; }
+.rd-diff-rest[data-rich] .h2-price-group { padding-left: 0; padding-right: 20px; }
+.rd-diff-rest[data-rich] .h2-price-group::before { content: none; }
+.rd-diff-rest[data-rich] .h2-price-group::after { content: "·"; position: absolute; right: 7px; color: var(--rd-text-3); font-weight: 400; }
+.h2-price-sum { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; margin: 8px 0 0 24px; padding: 6px 8px 6px 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); font-size: var(--rd-text-aux); line-height: 18px; }
+.h2-price-sum-k { color: var(--rd-text-3); }
+.h2-price-sum-lock { color: var(--rd-text-2); white-space: nowrap; }
+.h2-price-sum .h2-field-warn { grid-column: 2; }
+.h2-price-editor { display: flex; flex-direction: column; gap: 16px; margin: 8px 0 0 24px; padding: 12px 16px 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
+.h2-price-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--rd-text-2); }
+.h2-price-target { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-text-2); }
+.h2-price-target svg { flex: none; margin-top: 2px; }
+.h2-price-group-edit { display: flex; flex-direction: column; gap: 8px; }
+.h2-price-group-edit > .rd-form-field { gap: 8px; }
+.h2-price-default { margin: 0; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-text-3); }
+.h2-price-fields { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.h2-price-note { display: flex; align-items: flex-start; gap: 6px; margin: 12px 0 0; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-text-2); }
+.h2-price-note svg { flex: none; margin-top: 2px; }
+.h2-buy-seg { white-space: nowrap; }
+.h2-others-note { display: flex; flex-direction: column; gap: 4px; }
+.h2-buy-target { margin-left: 8px; }
+.h2-diff-line { display: block; }
+/* 确认框差异行：前后值各写一行，三列对齐。名称格横跨整行，名称后面是看不见的前后值占位（.h2-diff-room，和值同一套列）：
+   放得下时名称和值同一行；放不下时占位换到下一行，值贴底跟着它，名称独占一行。 */
+.h2-confirm-diff .rd-diff-rows { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 14px minmax(0, max-content); }
+.h2-confirm-diff .rd-diff-row > .rd-diff-name { grid-area: 1 / 1 / 2 / -1; display: flex; flex-wrap: wrap; align-self: start; padding-right: 0; }
+.h2-confirm-diff .rd-diff-row > :is(.rd-diff-before, .rd-diff-arrow, .rd-diff-after) { grid-row: 1; align-self: end; }
+.h2-confirm-diff .rd-diff-row > .rd-diff-before { grid-column: 2; }
+.h2-confirm-diff .rd-diff-row > .rd-diff-arrow { grid-column: 3; height: var(--rd-lh-body); align-items: center; }
+.h2-confirm-diff .rd-diff-row > .rd-diff-after { grid-column: 4; }
+.h2-confirm-diff :is(.rd-diff-before, .rd-diff-after), .h2-diff-room > span { word-break: keep-all; }  /* 值只在空格和标点处换行，不拆「最高」 */
+.h2-diff-room { flex: 1 0 auto; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, max-content) 14px minmax(0, max-content); column-gap: 8px; visibility: hidden; }
+.h2-diff-room > span { font-variant-numeric: tabular-nums; }  /* 和 rd 的前后值同字形，占位才和真值一样宽 */
+.h2-diff-room > [data-side="before"] { grid-area: 1 / 2; }
+.h2-diff-room > [data-side="after"] { grid-area: 1 / 4; font-weight: 500; }
+/* 设备名和组名：一行放不下时组名换行，中间的「·」落在行首被裁掉 */
+.h2-diff-label { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.h2-diff-label > span { display: flex; flex-wrap: wrap; margin-left: calc(-1 * var(--h2-sep)); --h2-sep: 1.166em; }
+.h2-diff-label > span > span { position: relative; min-width: 0; padding-left: var(--h2-sep); }
+.h2-diff-label > span > span::before { content: "·"; position: absolute; left: 0; width: var(--h2-sep); text-align: center; color: var(--rd-text); }
+/* 读取最新后没有剩下的改动：「没有改动」只留在框顶的原因里（读屏能读到），差异区不再重复写 */
+[data-h2-nochange] .rd-diff-empty { display: none; }
+/* 被拒提示：文字长时「返回调整」换到下一行，和正文左对齐，不压正文 */
+.h2-reject .rd-notice { flex-wrap: wrap; }
+.h2-reject .rd-notice-text { flex: 1 1 auto; }
+.h2-reject .rd-notice-action { margin-left: 24px; }

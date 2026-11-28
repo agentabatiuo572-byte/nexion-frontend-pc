@@ -1,11 +1,11 @@
 "use client";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { operatorCopyText } from "@/lib/admin/operator-copy";
+import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY, operatorCopyText } from "@/lib/admin/operator-copy";
 
 
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminError } from "@/lib/admin/error-messages";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 /**
  * G7 锁定计划（改版，RdPage）— 数据来自后端 /api/admin/market/nex/repurchase;空库返回空态。
  * 首屏回答：App 入口不开放、还有多少单没结束、一笔锁定到期和提前解锁各拿回多少、每个参数改哪个方向要另一位超级管理员批准。
@@ -34,9 +34,12 @@ import {
 import type { ActionConfirmReq } from "./types";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { gParamAuthority, useGParamApproval, type GParamRecovery } from "@/lib/admin/use-g-param-approval";
+import { gParamApprovalFeedback, gParamAuthority, useGParamApproval, type GParamRecovery } from "@/lib/admin/use-g-param-approval";
 import { canRetryG7DirectCommand, g7DirectCommandExpired, g7DirectCommandVersion, listG7DirectCommands, subscribeG7DirectCommands, type G7DirectCommand } from "@/lib/admin/g7-direct-command";
-import { expiredTag, GRecoveryNotice, pendingTag, resolvedTag, unknownTag, type GRecoveryRow } from "./g-recovery";
+import { expiredTag, GRecoveryNotice, GRejectedRelease, GReplayRejectionNote, pendingTag, resolvedTag, unknownTag, type GRecoveryRow } from "./g-recovery";
+import { rejectedTag } from "../verified-release";
+import { recoveryTitle, TechInfo } from "../recovery-panel";
+import { amountDisplay } from "@/lib/format";
 
 /** 本页的确认框请求：在共用的 ActionConfirmReq 上只加显示用的字段，提交仍走 run。 */
 type G7ConfirmReq = ActionConfirmReq & {
@@ -142,13 +145,12 @@ function messageOf(error: unknown) {
   return displayAdminError(error);
 }
 
-/** 金额：去掉补的 0，至少两位，带千分位；不舍入。 */
+/** The page owns feedback for this read; the original ticket remains recoverable. */
+class G7OverviewReadError extends Error {}
+
+/** 金额按全站写法（amountDisplay）：去掉末尾 0、整数不写小数点，带千分位；不舍入。数字保留原来的上限 6 位。 */
 function amount(value: number | string) {
-  const text = typeof value === "number" ? value.toFixed(6) : value.trim();
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
-  if (!match) return String(value);
-  const fraction = (match[3] ?? "").replace(/0+$/, "").padEnd(2, "0");
-  return `${match[1]}${BigInt(match[2]).toLocaleString("en-US")}.${fraction}`;
+  return typeof value === "number" ? amountDisplay(value, 6, "fixed") : amountDisplay(value.trim());
 }
 
 /** 百分数、倍率：去掉补的 0，不补位。 */
@@ -197,7 +199,7 @@ function paramValueText(key: string, raw: string | undefined) {
   if (key === "lockDays") return `${value} 天`;
   if (key === "nurture") return `${plain(value)} 倍`;
   if (key === "lottery") return `${value} 张 / 单`;
-  if (key === "presets") return `${value.split(" / ").map((part) => /^\d+(\.\d+)?$/.test(part) ? part.replace(/^\d+/, (whole) => BigInt(whole).toLocaleString("en-US")) : part).join(" / ")} USDT`;
+  if (key === "presets") return `${value.split(" / ").map((part) => /^\d+(\.\d+)?$/.test(part) ? amountDisplay(part) : part).join(" / ")} USDT`;
   return value;
 }
 
@@ -220,10 +222,10 @@ function orderStatus(status: string) {
 
 /** 原申请记录的状态：标签、色调和气泡（G 域五页同一写法）。 */
 function recoveryTag(record: GParamRecovery) {
-  if (record.status === "unknown") return unknownTag("approval");
-  if (record.status === "pending") return pendingTag();
-  if (record.status === "expired") return expiredTag("approval");
-  return resolvedTag(record.status);
+  if (record.replayRejection && !record.ticket) return rejectedTag();
+  // 读到审批单就按审批单：在等批是待审批，批准、驳回、撤回、过期都是已有结论；没有审批单才是结果未知，过了 24 小时只是不能再重试。
+  if (record.ticket) return record.ticket.status === "pending" ? pendingTag() : resolvedTag(record.ticket.status);
+  return record.retryExpired ? expiredTag("approval") : unknownTag("approval", G_PARAM_APPROVAL_RECOVERY);
 }
 
 /** 订单号：放不下时中间省略，留尾段区分。 */
@@ -254,27 +256,55 @@ function G7RepurchasePage() {
   const isSuperAdmin = session?.role === "superadmin" || session?.role === "super";
   const authorities = session?.authorities ?? [];
   const canPropose = authorities.some((a) => a === "platform_a2_proposal_create" || a === "platform_a2_write");
-  const [overview, setOverview] = useState<G7Overview | null>(null);
-  const [orders, setOrders] = useState<G7Order[]>([]);
+  const [overviewSnapshot, setOverviewSnapshot] = useState<{ data: G7Overview; readAt: number } | null>(null);
+  const overview = overviewSnapshot?.data;
+  const [overviewError, setOverviewError] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [readFailed, setReadFailed] = useState(false);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const latest = useRef({ overview, loading, busyKey, readFailed });
+  latest.current = { overview, loading, busyKey, readFailed };
+  const overviewGeneration = useRef(0);
+  const applyOverview = useCallback((data: G7Overview) => {
+    setOverviewSnapshot({ data, readAt: Date.now() });
+    setOverviewError("");
+    setReadFailed(false);
+  }, []);
+  const readOverview = useCallback(async (read = fetchG7RepurchaseOverview) => {
+    const generation = ++overviewGeneration.current;
+    latest.current.readFailed = true;
+    setReadFailed(true);
+    setLoading(true);
+    setError("");
+    try {
+      const current = await read();
+      if (generation !== overviewGeneration.current) throw new G7OverviewReadError();
+      applyOverview(current);
+    } catch (err) {
+      const message = displayAdminReadError(err);
+      if (generation === overviewGeneration.current) setOverviewError(message);
+      throw new G7OverviewReadError(message, { cause: err });
+    } finally {
+      if (generation === overviewGeneration.current) setLoading(false);
+    }
+  }, [applyOverview]);
+  const reloadOverview = useCallback(() => readOverview().catch(() => undefined), [readOverview]);
   useSyncExternalStore(subscribeG7DirectCommands, g7DirectCommandVersion, () => 0);
   const directRecord = (key: string) => session ? listG7DirectCommands(session.adminId).find(record => record.paramKey === key) : undefined;
   const approval = useGParamApproval("G7", toast, setError, async () => {
-    // Terminal proposal results invalidate every confirmation based on the old
-    // overview, including dialogs opened while the receipt lookup was pending.
+    // A terminal result invalidates confirmations based on the older overview.
     openActionConfirm(null);
-    latest.current.readFailed = true;
-    setReadFailed(true);
-    setOverview(await fetchG7RepurchaseOverview());
-    setReadFailed(false);
+    await readOverview();
   });
-  const [busyKey, setBusyKey] = useState<string | null>(null);
   const [recoverBusy, setRecoverBusy] = useState(false);
   /** 只用于显示：这些错误句已经由原操作提醒里的一行承接，不再在「操作提示」里重复。 */
   const coveredErrors = useRef(new Set<string>());
   const [nextCursor, setNextCursor] = useState<number | null>(null);
+  const [orders, setOrders] = useState<G7Order[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+  const [moreError, setMoreError] = useState("");
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   /** 当前读取的待审锁；旧后端缺投影时保留提交被拒后观察到的锁。 */
@@ -294,31 +324,22 @@ function G7RepurchasePage() {
       return next;
     });
   }, [overview, loading, readFailed, authorities]);
-  const requestGeneration = useRef(0);
+  const ordersGeneration = useRef(0);
   const moreInFlight = useRef(false);
-  const latest = useRef({ overview, loading, busyKey, readFailed });
-  latest.current = { overview, loading, busyKey, readFailed };
-  const reload = useCallback(async (silent = false) => {
-    const generation = ++requestGeneration.current;
-    moreInFlight.current = false;
-    setLoadingMore(false);
-    if (!silent) setLoading(true);
-    setReadFailed(true);
-    setError("");
+  const reloadOrders = useCallback(async () => {
+    const generation = ++ordersGeneration.current;
+    setOrdersLoading(true);
+    setOrdersError("");
     try {
-      const [nextOverview, nextOrders] = await Promise.all([
-        fetchG7RepurchaseOverview(), fetchG7RepurchaseOrders(),
-      ]);
-      if (generation !== requestGeneration.current) return;
-      setOverview(nextOverview);
-      setReadFailed(false);
+      const nextOrders = await fetchG7RepurchaseOrders();
+      if (generation !== ordersGeneration.current) return;
       setOrders(nextOrders.orders);
       setNextCursor(nextOrders.nextCursor);
       setHasMore(nextOrders.hasMore);
     } catch (err) {
-      if (generation === requestGeneration.current) setError(messageOf(err));
+      if (generation === ordersGeneration.current) setOrdersError(displayAdminReadError(err));
     } finally {
-      if (generation === requestGeneration.current && !silent) setLoading(false);
+      if (generation === ordersGeneration.current) setOrdersLoading(false);
     }
   }, []);
 
@@ -334,9 +355,7 @@ function G7RepurchasePage() {
       } catch (err) {
         if (original && !approval.record(key)) {
           openActionConfirm(null);
-          latest.current.readFailed = true;
-          setReadFailed(true);
-          await reload(true);
+          await reloadOverview();
         }
         throw err;
       }
@@ -347,16 +366,11 @@ function G7RepurchasePage() {
     // An expired original or a writer whose authority was removed can still
     // read current state. This GET is never a receipt and never clears it.
     openActionConfirm(null);
-    latest.current.readFailed = true;
-    setReadFailed(true);
-    try {
+    await readOverview(async () => {
       const result = await queryG7DirectCommand(direct.adminId, direct.commandKey);
-      setOverview(result.overview);
-      setReadFailed(false);
       setError(result.message);
-    } catch (err) {
-      setError(messageOf(err));
-    }
+      return result.overview;
+    }).catch(() => undefined);
   };
 
   /**
@@ -372,7 +386,7 @@ function G7RepurchasePage() {
         if (retry) await paramApproval.retry(obj);
         else if (!await paramApproval.query(obj)) toast("暂未查到原审批单，原记录继续保留。");
       } catch (err) {
-        toast(displayAdminError(err));
+        if (!(err instanceof G7OverviewReadError)) toast(gParamApprovalFeedback(err) ?? displayAdminError(err));
       } finally {
         setRecoverBusy(false);
       }
@@ -384,14 +398,19 @@ function G7RepurchasePage() {
         const params = record.request.command.params as { value?: unknown; expectedValue?: unknown };
         const to = paramValueText(key, typeof params.value === "string" ? params.value : undefined);
         const from = typeof params.expectedValue === "string" ? paramValueText(key, params.expectedValue) : undefined;
+        const change = from ? <Change from={from} to={to} /> : <>申请改成 {to}</>;
+        const rejected = record.replayRejection && !record.ticket;
         return {
           key: record.commandKey, name, submittedAt: record.createdAt,
           state: record.ticket?.status === "pending" ? "approval-locked" : record.ticket ? "approval-resolved" : "local-frozen",
-          change: from ? <Change from={from} to={to} /> : <>申请改成 {to}</>,
+          change: <>{change}{rejected && <GReplayRejectionNote record={record} />}</>,
+          tech: rejected ? <TechInfo commandKey={record.commandKey} /> : undefined,
           tag: recoveryTag(record), ticket: record.ticket?.id,
           actions: <>
-            <Button size="sm" disabled={recoverBusy} aria-label={`查询${name}的原结果`} onClick={() => void recover(key, false)}>查询原结果</Button>
-            {record.canRetry && <Button size="sm" disabled={recoverBusy} aria-label={`按原请求重试${name}`} onClick={() => void recover(key, true)}>按原请求重试</Button>}
+            <Button size="sm" disabled={recoverBusy} aria-label={`查询${name}的原操作`} onClick={() => void recover(key, false)}>查询原操作</Button>
+            {record.canRetry && <Button size="sm" disabled={recoverBusy} aria-label={`按原操作重试${name}`} onClick={() => void recover(key, true)}>按原操作重试</Button>}
+            {rejected && <GRejectedRelease record={record} name={name} target={change} disabled={recoverBusy} toast={toast}
+              getSnapshot={() => paramApproval.rejectedSnapshot(record)} release={() => paramApproval.releaseRejected(record)} />}
           </>,
         };
       }),
@@ -405,40 +424,50 @@ function G7RepurchasePage() {
           change: <Change from={direct.currentValue === undefined ? "原值未知" : paramValueText(direct.paramKey, direct.currentValue)} to={paramValueText(direct.paramKey, direct.input.value)} />,
           tag: g7DirectCommandExpired(direct) ? expiredTag("direct") : unknownTag("direct"),
           actions: <>
-            <Button size="sm" disabled={recoverBusy || !!busyKey} aria-label={`查询${name}的原结果`} onClick={() => void readDirectCommand(direct)}>查询原结果</Button>
-            {retry && <Button size="sm" disabled={recoverBusy || !!busyKey} aria-label={`按原请求重试${name}`} onClick={retry}>按原请求重试</Button>}
+            <Button size="sm" disabled={recoverBusy || !!busyKey} aria-label={`读取${name}的当前配置`} onClick={() => void readDirectCommand(direct)}>读取当前配置</Button>
+            {retry && <Button size="sm" disabled={recoverBusy || !!busyKey} aria-label={`按原操作重试${name}`} onClick={retry}>按原操作重试</Button>}
           </>,
         };
       }),
     ];
     const waiting = directs.length === 0 && approvals.length > 0 && approvals.every((record) => record.ticket?.status === "pending");
+    // 标题和每行的标签同一个判断（recoveryTag）：读到审批单的按审批单算在等审批或已有结论，没有审批单的才算结果未知。
+    const waitingCount = approvals.filter((record) => record.ticket?.status === "pending").length;
+    const endedCount = approvals.filter((record) => record.ticket && record.ticket.status !== "pending").length;
     return <GRecoveryNotice label="原参数操作" rows={rows}
-      title={`参数修改的原操作 · ${rows.length} 项`}
+      title={recoveryTitle(rows.length - waitingCount - endedCount, waitingCount, endedCount)}
       lead={waiting
         ? "有原申请的参数被审批锁住：批准、驳回或撤回之前，这一项调高调低都改不了；其他参数照常可改。"
-        : "这些参数先只能查询原结果或在 24 小时内按原请求重试，不能改成别的值；其他参数照常可改。"}
+        : "走审批的先查询原操作，查无且符合条件才可重试。直接修改可读取当前配置核对。记录清掉之前不能改成别的值，其他参数照常可改。"}
       explain={<>
-        <p>这里列你在这台电脑上提交过、还没有结论的原操作：走审批的参数申请，和直接生效但没收到结果的修改。原操作只能查询，或在 24 小时内按原内容重试，不能改值。</p>
-        <p>要改成别的值，等原操作有结论后再发起新修改。别人提交的审批单不在这里，要到「操作记录与审批」看。</p>
+        <p>这里列你在这台电脑上提交过、还没处理完的参数修改：结果未知的、在等审批的、已有结论待读回的。{G_PARAM_RECOVERY}现在的配置值证明不了原直接修改是否生效。</p>
+        <p>要改成别的值，等原操作有结论、这条记录清掉后再发起新修改。别人提交的审批单不在这里，要到「操作记录与审批」看。</p>
       </>} />;
   };
 
   useEffect(() => {
-    void reload();
+    void reloadOverview();
     return () => {
-      requestGeneration.current += 1;
+      overviewGeneration.current += 1;
     };
-  }, [reload]);
+  }, [reloadOverview]);
+
+  useEffect(() => {
+    void reloadOrders();
+    return () => {
+      ordersGeneration.current += 1;
+    };
+  }, [reloadOrders]);
 
   const loadMore = async () => {
-    if (loading || moreInFlight.current || !hasMore || nextCursor === null) return;
+    if (ordersLoading || moreInFlight.current || !hasMore || nextCursor === null) return;
     moreInFlight.current = true;
     setLoadingMore(true);
-    setError("");
-    const generation = requestGeneration.current;
+    setMoreError("");
+    const generation = ordersGeneration.current;
     try {
       const page = await fetchG7RepurchaseOrders("", nextCursor);
-      if (generation !== requestGeneration.current) return;
+      if (generation !== ordersGeneration.current) return;
       setOrders((current) => {
         const seen = new Set(current.map((order) => order.orderNo));
         return [...current, ...page.orders.filter((order) => {
@@ -450,9 +479,9 @@ function G7RepurchasePage() {
       setNextCursor(page.nextCursor);
       setHasMore(page.hasMore);
     } catch (err) {
-      if (generation === requestGeneration.current) setError(messageOf(err));
+      if (generation === ordersGeneration.current) setMoreError(displayAdminReadError(err));
     } finally {
-      if (generation === requestGeneration.current) {
+      if (generation === ordersGeneration.current) {
         moreInFlight.current = false;
         setLoadingMore(false);
       }
@@ -470,6 +499,8 @@ function G7RepurchasePage() {
       businessForm={mc.businessForm}
       reasonMax={mc.reasonMax}
       getPendingReason={mc.getPendingReason}
+      getPendingRecovery={() => mc.approvalObject === undefined ? undefined
+        : paramApproval.getPendingRecovery(mc.approvalObject, () => openActionConfirm(null))}
       getPendingBusinessValue={mc.getPendingBusinessValue}
       effect={mc.effect}
       facts={mc.facts}
@@ -544,11 +575,9 @@ function G7RepurchasePage() {
               ? <Fact k="原申请"><Change from={currentText} to={originalValue ? paramValueText(param.key, originalValue) : "—"} /></Fact>
               : directRecovery ? <Fact k="提交时">{currentText}</Fact> : param.key === "presets" && <Fact k="现在">{currentText}</Fact>}
             <Fact k="什么时候生效">{directRecovery
-              ? "提交结果未知，可能已经执行。可以查询原结果，或在 24 小时内按原内容重试，不会重复执行。"
+              ? "提交结果未知，可能已经执行。可以在页面上方读取当前配置核对（现在的值证明不了原操作成没成），或在 24 小时内按原操作重试，不会重复执行。"
               : original
-              ? original.ticket?.status === "pending"
-                ? "审批单在等另一位超级管理员批准；批准前参数不变，这一项被锁住"
-                : "原申请结果还没确认：有效期内按原内容重试，不会重复建单"
+              ? "已查不到原审批单，确认后按保存的原申请重试。"
               : !copy?.loosen
                 ? "确认后立即生效"
                 : loose === true
@@ -569,17 +598,17 @@ function G7RepurchasePage() {
     openActionConfirm({ briefKind: "config",
       confirmLabelForValue: (value) => loosens(value) ? "提交审批" : "确认修改",
       action: `调整锁定计划参数 · ${label}`,
-      title: directRecovery ? `${label} · 按原请求重试` : original ? `${label}的原申请` : `调整${label}`,
+      title: directRecovery ? `${label} · 按原操作重试` : original ? `${label}的原申请` : `调整${label}`,
       directRecovery,
       detail: <>{copy?.what ?? operatorCopyText(param.sub)}。{param.key === "lottery" ? "保存时检查奖池核对编号至少 3 个字，且本月已发张数加新的每单张数不超过创世奖池月容量。" : copy?.note}</>,
       effect: copy?.loosen
-        ? <StatusTag tone="neutral" icon={ArrowLeftRight} explain={directRecovery ? "提交结果未知，可能已经执行。可以查询原结果，或在 24 小时内按原内容重试，不会重复执行。" : <>
+        ? <StatusTag tone="neutral" icon={ArrowLeftRight} explain={directRecovery ? "提交结果未知，可能已经执行。可以在页面上方读取当前配置核对（现在的值证明不了原操作成没成），或在 24 小时内按原操作重试，不会重复执行。" : <>
           <p>{paysMore(param.key) ? `${copy.loosen}会让平台多付钱：` : `${copy.loosen}按规则也要审批（目前只记倍率、不发好友奖励）：`}先提交审批，另一位超级管理员在「操作记录与审批」批准后才生效，你自己不能批。</p>
           <p>{copy.tighten}确认后立即生效。</p>
         </>}>{directRecovery ? "结果未知" : <>{copy.loosen}要批准 · {copy.tighten}立即生效</>}</StatusTag>
         : <StatusTag tone="progress" filled>{directRecovery ? "结果未知" : "立即生效"}</StatusTag>,
       facts,
-      statedBrief: { impact: "改的是之后新开的订单用的规则，已有订单按下单时的规则。", check: directRecovery ? "提交结果未知，可能已经执行。可以查询原结果，或在 24 小时内按原内容重试，不会重复执行。" : "核对新值和方向；理由写清依据或工单号。" },
+      statedBrief: { impact: "改的是之后新开的订单用的规则，已有订单按下单时的规则。", check: directRecovery ? "提交结果未知，可能已经执行。可以在页面上方读取当前配置核对（现在的值证明不了原操作成没成），或在 24 小时内按原操作重试，不会重复执行。" : "核对新值和方向；理由写清依据或工单号。" },
       coverageLead: <span className="g7x-lead"><KeepText text={paysMore(param.key) ? `${copy?.loosen ?? "放宽"}${label}会让平台多付钱，要另一位超级管理员批准` : `${copy?.loosen ?? "调高"}${label}要另一位超级管理员批准；系统目前不发好友奖励，不会马上多付钱`} /></span>,
       coverageCheck: "提交审批时和批准时各检查一次：原值没被别人改过；兑付覆盖率不低于红线（这项改动本身不算新增应付款）。低于红线或算不准都拒绝。",
       edit: param.key === "presets"
@@ -604,6 +633,7 @@ function G7RepurchasePage() {
         fields: [{ key: "g4Ref", label: "创世奖池核对编号", inputKind: "text", placeholder: "例如 POOL-2026-07", required: true, wide: true }],
       } : undefined,
       getPendingReason: () => directRecord(param.key)?.input.reason ?? paramApproval.getPendingReason(param.key),
+      approvalObject: param.key,
       getPendingBusinessValue: () => {
         const saved = directRecord(param.key);
         return saved ? { g4Ref: saved.input.g4Ref } : undefined;
@@ -644,10 +674,11 @@ function G7RepurchasePage() {
           const result = await paramApproval.run({ key: param.key, current: currentParam!.value, value: String(value), reason },
             () => updateG7RepurchaseParam(param.key, String(value), reason, currentAdminOperator(), businessValue?.g4Ref ?? "", currentParam!.value, view.overview!.g4Capacity));
           if ("direct" in result) {
-            setOverview(result.direct);
+            applyOverview(result.direct);
             toast(`${label} 已生效`);
           }
         } catch (err) {
+          if (err instanceof G7OverviewReadError) return;
           const code = (err as { backendMessage?: string } | null)?.backendMessage;
           if (code === "OBJECT_LOCKED_BY_A2" || code === "OBJECT_ALREADY_PENDING") {
             const lock = (err as { pendingApproval?: { pending: true; operationId: string | null } }).pendingApproval;
@@ -656,15 +687,13 @@ function G7RepurchasePage() {
           if (paramApproval.record(param.key) || directRecord(param.key)) coveredErrors.current.add(messageOf(err));
           setError(messageOf(err));
           if (saved && !paramApproval.record(saved.request.obj)) openActionConfirm(null);
-          // 框开着时错误只写在框里；按原请求重试被拒、框随后关掉并重读（下面 finally）时，才用轻提示说一次。
+          // 框开着时错误只写在框里；按原操作重试被拒、框随后关掉并重读（下面 finally）时，才用轻提示说一次。
           if (savedDirect && !paramApproval.record(param.key) && !directRecord(param.key)) toast(`操作失败 · ${messageOf(err)}`);
           throw err;
         } finally {
           if (savedDirect && !directRecord(param.key)) {
             openActionConfirm(null);
-            latest.current.readFailed = true;
-            setReadFailed(true);
-            await reload(true);
+            await reloadOverview();
           }
           setBusyKey(null);
         }
@@ -677,7 +706,8 @@ function G7RepurchasePage() {
       <>
         {header}
         {recoveryNotice()}
-        <BlockState state="loading" title="正在读取锁定计划…" />
+        <BlockState state="loading" title="正在加载锁定计划…" />
+        {renderOrders()}
         {confirmModal}
       </>
     );
@@ -688,9 +718,10 @@ function G7RepurchasePage() {
       <>
         {header}
         {recoveryNotice()}
-        <BlockState state="error" title="锁定计划数据读取失败"
-          detail={<>页面不显示任何旧数据。点「重新加载」；一直失败请联系值班同事。<Explain label="失败原因" content={error || "没有收到数据。"} /></>}
-          retryLabel="重新加载" onRetry={() => void reload()} />
+        <BlockState state="error" title="锁定计划数据加载失败"
+          detail={overviewError || error || "没有收到数据。"}
+          onRetry={() => void reloadOverview()} />
+        {renderOrders()}
         {confirmModal}
       </>
     );
@@ -714,7 +745,7 @@ function G7RepurchasePage() {
     const direct = directRecord(param.key);
     const recovery = record ? records.find((row) => row.commandKey === record.commandKey) : undefined;
     const editable = canEdit(param.key);
-    const disabledReason = busy ? "正在处理上一项，稍候再操作" : readFailed && !record && !direct ? "当前值没读到，重新加载后再改"
+    const disabledReason = busy ? "正在处理上一项，稍候再操作" : readFailed && !record && !direct ? "当前值没读到，重试成功后再改"
       : lockedParams[param.key] && !record && !direct ? lockedParams[param.key].message : undefined;
     return (
       <ConfigRow key={param.key} name={name}
@@ -758,7 +789,16 @@ function G7RepurchasePage() {
   const early = deduction === undefined || deduction > principal ? undefined : principal - deduction;
   const exampleReady = maturity !== undefined && early !== undefined;
 
+  // 和下面原操作提醒的标题同一个分法（recoveryNotice）：读到审批单的按审批单算在等审批或已有结论待读回，其余是结果未知。
   const originalCount = records.length + (session ? listG7DirectCommands(session.adminId).length : 0);
+  const originalWaiting = records.filter((record) => record.ticket?.status === "pending").length;
+  const originalEnded = records.filter((record) => record.ticket && record.ticket.status !== "pending").length;
+  const originalClasses = [
+    { count: originalCount - originalWaiting - originalEnded, name: "结果未知", reason: "提交时没收到确定结果，可能已经生效或已经建了审批单。", todo: "走审批的先查询原操作，直接修改的读取当前配置" },
+    { count: originalWaiting, name: "在等审批", reason: "", todo: "等另一位超级管理员在「操作记录与审批」批准，批准前参数不变" },
+    { count: originalEnded, name: "已有结论待读回", reason: "原审批单已经批准、驳回、撤回或过期，这条记录还没按原号核对完。", todo: "点「查询原操作」读回现在的值，读到后这条记录会清掉" },
+  ].filter((item) => item.count > 0);
+  const originalRule = "处理完之前这几项不能改成别的值，其他参数照常可改。";
   const conclusion = lockedNames.length > 0
       ? <Conclusion state="warn" icon={LockKeyhole}
           hint={lockedNames.length === 1 && lockedIds.length === 1 ? `到「操作记录与审批」找审批单 ${lockedParams[lockedIds[0]].operationId}，有结论后再改。` : "到「操作记录与审批」找这张审批单，有结论后再改。"}
@@ -766,16 +806,16 @@ function G7RepurchasePage() {
           {lockedNames.join("、")}被一张审批单锁住，现在改不了</Conclusion>
       : originalCount > 0
       ? <Conclusion state="warn" icon={Clock3}
-          hint="在下面逐条查询原结果；24 小时内也可以按原请求重试。"
-          explain="提交过的参数修改还没有确定结论：有的在等另一位超级管理员审批，有的没收到结果。有结论之前这几项不能改成别的值，其他参数照常可改。">
-          有 {fmtCount(originalCount)} 项参数修改还没有结论</Conclusion>
+          hint={originalClasses.length === 1 ? `${originalClasses[0].todo}。` : "在下面逐条按状态处理。"}
+          explain={originalClasses.length === 1 ? `${originalClasses[0].reason}${originalRule}`
+            : <>{originalClasses.map((item) => <p key={item.name}>{item.name}：{item.reason}{item.todo}。</p>)}<p>{originalRule}</p></>}>
+          {originalClasses.length === 1 ? `有参数修改${originalClasses[0].name}` : "参数修改还没处理完"}</Conclusion>
       : <Conclusion state="neutral" icon={Lock}
           hint="改规则只影响之后新开的订单。"
           explain="未结束是待锁定、锁仓中、到期未领取三种状态的订单，不限哪天下单。已有订单按下单时的规则到期或提前解锁；用户到期后要自己领取，这页不能代领、不能提前解锁。">
           {openCount > 0 ? `还有 ${fmtCount(openCount)} 单锁定计划没有结束` : "没有未结束的锁定计划订单"}</Conclusion>;
 
   const distRows = distributionRows(overview.amountDistribution);
-  const reinvest = stats.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
   const phaseHref = reach("/growth/phase");
   const phase = phaseMultiplier(overview.phaseGate.value);
 
@@ -783,7 +823,11 @@ function G7RepurchasePage() {
     <>
       {header}
       {confirmModal}
-      {error && !mc && !Object.values(lockedParams).some(lock => lock.message === error) && !coveredErrors.current.has(error) && !/^(提交结果未知|结果未知，可能已经提交)/.test(error) && <Notice tone="warn" title="操作提示">{error}</Notice>}
+      {error && error !== overviewError && !mc && !Object.values(lockedParams).some(lock => lock.message === error) && !coveredErrors.current.has(error) && !/^(提交结果未知|结果未知，可能已经提交)/.test(error) && <Notice tone="warn" title="操作提示">{error}</Notice>}
+      {overviewError && <Notice tone="warn" title="概览读取失败"
+        action={<Button size="sm" disabled={loading || recoverBusy || busy} onClick={() => void reloadOverview()}>重试</Button>}>
+        <p>{overviewError} 下面是 {businessStamp(overviewSnapshot.readAt)}（{businessZone().label}）读到的数据，重新读取成功前暂不能修改。</p>
+      </Notice>}
       {conclusion}
       {recoveryNotice()}
 
@@ -816,10 +860,10 @@ function G7RepurchasePage() {
                   <span className="g7x-path-num">{fromMicros(maturity!)}<small>USDT</small></span>
                 </div>
                 <SegmentBar label="到期领取" legend={false} segments={[
-                  { key: "principal", label: "本金", value: Number(principal), slot: 1, text: "本金 1,000.00 USDT" },
+                  { key: "principal", label: "本金", value: Number(principal), slot: 1, text: "本金 1,000 USDT" },
                   { key: "reward", label: "预计奖励", value: Number(interest!), slot: 2, text: `预计奖励 ${fromMicros(interest!)} USDT` },
                 ]} />
-                <p className="g7x-path-sub"><span className="rd-chart-swatch g7x-key" data-slot="1" aria-hidden />本金 1,000.00 USDT　<span className="rd-chart-swatch g7x-key" data-slot="2" aria-hidden />预计奖励 {fromMicros(interest!)} USDT · 锁 {String(days)} 天</p>
+                <p className="g7x-path-sub"><span className="rd-chart-swatch g7x-key" data-slot="1" aria-hidden />本金 1,000 USDT　<span className="rd-chart-swatch g7x-key" data-slot="2" aria-hidden />预计奖励 {fromMicros(interest!)} USDT · 锁 {String(days)} 天</p>
               </div>
               <div className="g7x-path">
                 <div className="g7x-path-head">
@@ -857,7 +901,7 @@ function G7RepurchasePage() {
                   <span className="g7x-value"><span className="g7x-value-num" data-empty={phase ? undefined : ""}>{phase?.value ?? (operatorCopyText(overview.phaseGate.value) || "—")}</span></span>
                   <span className="g7x-dir">{phase ? phase.month : "跟随运营阶段"}</span>
                 </span>}
-                action={phaseHref ? <Link className="rd-link g7x-nowrap" href="/growth/phase" prefetch={false}>去运营阶段设置</Link> : undefined} />
+                action={phaseHref ? <Link className="rd-link g7x-nowrap" href="/growth/phase" prefetch={false}>去运营阶段设置 →</Link> : undefined} />
           </ConfigList>
         </Panel>
       </div>
@@ -882,48 +926,7 @@ function G7RepurchasePage() {
         {moreRows.length > 0 && <ConfigList label="抽奖券和快捷金额">{moreRows.map(paramRow)}</ConfigList>}
       </Fold>
 
-      <Panel title="锁定计划订单" icon={ListOrdered} tone="role-3"
-        sub={`已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 金额单位 USDT · 时间为${businessZone().label}`}
-        explain={<>
-          <p>全部锁定计划订单，从新到旧，每次读 20 单，点「加载更多」接着读更早的。这页只能查看，不能领取、提前解锁或退款。</p>
-          <p>每单的年奖励率、期限和预计奖励是下单时记下的，改规则不会重算。</p>
-        </>}>
-        <div className="g7x-orders-head">
-          <StatusDistributionBar label="订单状态分布（全部历史，单数和本金）"
-            segments={overview.statusBreakdown.map((row) => ({
-              key: row.status,
-              label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
-              value: row.count,
-              text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
-              tone: DIST_TONE[row.status.toLowerCase()] ?? "role-other",
-            }))}
-            emptyText="还没有锁定计划订单" />
-          <span className="g7x-relock">再次锁定率<Explain label="再次锁定率怎么算" content={stats.reinvestRateAvailable ? "到期后再次参与锁定计划的比例。" : "这项数据现在没有，不代表没人再次锁定。"} /><b data-empty={stats.reinvestRateAvailable ? undefined : ""}>{reinvest}</b></span>
-        </div>
-        <Table label="锁定计划订单" className="g7x-order-table" data-tight="">
-          <thead>
-            <tr><Th>订单号</Th><Th>用户</Th><Th align="right">金额 / 预计奖励</Th><Th>下单时规则</Th><Th>状态</Th><Th>开始 / 到期</Th></tr>
-          </thead>
-          <tbody>
-            {orders.length === 0 && <TableMessage columns={6}>暂无锁定计划订单</TableMessage>}
-            {orders.map((order) => (
-              <tr key={order.orderNo}>
-                <Td><Cell main={<OrderNo value={order.orderNo} />} sub={order.billCorrelationPrefix === order.orderNo
-                  ? "账单流水：单号-*"
-                  : <>账单流水：<span data-mono>{order.billCorrelationPrefix}-*</span></>} /></Td>
-                <Td><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
-                <Td align="right"><Cell num main={amount(order.amountUsdt)} sub={`奖励 ${amount(order.estimatedInterestUsdt)}`} /></Td>
-                <Td><Cell num main={`${plain(order.apyPct)}% / 年`} sub={`锁 ${order.lockDays} 天`} /></Td>
-                <Td>{orderStatus(order.status)}</Td>
-                <Td><Cell num main={timeText(order.lockedAt)} sub={timeText(order.unlockAt)} /></Td>
-              </tr>
-            ))}
-          </tbody>
-        </Table>
-        {hasMore && nextCursor !== null && <div className="g7x-more">
-          <Button size="sm" loading={loadingMore} loadingText="读取中…" disabledReason={loading ? "正在重新读取" : undefined} onClick={() => void loadMore()}>加载更多</Button>
-        </div>}
-      </Panel>
+      {renderOrders()}
 
       <Fold title="未结束订单的金额分布" icon={PieChart} tone="role-other"
         summary={distRows === null ? "见展开" : distRows.length ? `${fmtCount(distRows.length)} 个金额` : "暂无"}
@@ -944,4 +947,58 @@ function G7RepurchasePage() {
       </Fold>
     </>
   );
+  function renderOrders() {
+    const stats = overview?.stats;
+    const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
+    return (
+      <Panel title="锁定计划订单" icon={ListOrdered} tone="role-3"
+        sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 金额单位 USDT · 时间为${businessZone().label}`}
+        explain={<>
+          <p>全部锁定计划订单，从新到旧，每次读 20 单，点「加载更多」接着读更早的。这页只能查看，不能领取、提前解锁或退款。</p>
+          <p>每单的年奖励率、期限和预计奖励是下单时记下的，改规则不会重算。</p>
+        </>}>
+        {overview && <div className="g7x-orders-head">
+          <StatusDistributionBar label="订单状态分布（全部历史，单数和本金）"
+            segments={overview.statusBreakdown.map((row) => ({
+              key: row.status,
+              label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
+              value: row.count,
+              text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
+              tone: DIST_TONE[row.status.toLowerCase()] ?? "role-other",
+            }))}
+            emptyText="还没有锁定计划订单" />
+          <span className="g7x-relock">再次锁定率<Explain label="再次锁定率怎么算" content={overview.stats.reinvestRateAvailable ? "到期后再次参与锁定计划的比例。" : "这项数据现在没有，不代表没人再次锁定。"} /><b data-empty={overview.stats.reinvestRateAvailable ? undefined : ""}>{reinvest}</b></span>
+        </div>}
+        {ordersLoading ? <BlockState state="loading" compact title="正在加载锁定计划订单…" />
+          : ordersError ? <BlockState state="error" compact title="锁定计划订单加载失败"
+              detail={ordersError} onRetry={() => void reloadOrders()} />
+          : <>
+            <Table label="锁定计划订单" className="g7x-order-table" data-tight="">
+              <thead>
+                <tr><Th>订单号</Th><Th>用户</Th><Th align="right">金额 / 预计奖励</Th><Th>下单时规则</Th><Th>状态</Th><Th>开始 / 到期</Th></tr>
+              </thead>
+              <tbody>
+                {orders.length === 0 && <TableMessage columns={6}>暂无锁定计划订单</TableMessage>}
+                {orders.map((order) => (
+                  <tr key={order.orderNo}>
+                    <Td><Cell main={<OrderNo value={order.orderNo} />} sub={order.billCorrelationPrefix === order.orderNo
+                      ? "账单流水：单号-*"
+                      : <>账单流水：<span data-mono>{order.billCorrelationPrefix}-*</span></>} /></Td>
+                    <Td><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
+                    <Td align="right"><Cell num main={amount(order.amountUsdt)} sub={`奖励 ${amount(order.estimatedInterestUsdt)}`} /></Td>
+                    <Td><Cell num main={`${plain(order.apyPct)}% / 年`} sub={`锁 ${order.lockDays} 天`} /></Td>
+                    <Td>{orderStatus(order.status)}</Td>
+                    <Td><Cell num main={timeText(order.lockedAt)} sub={timeText(order.unlockAt)} /></Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+            {hasMore && nextCursor !== null && <div className="g7x-more">
+              {moreError && <Notice tone="warn" title="更早的锁定计划订单加载失败">{moreError}</Notice>}
+              <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>加载更多</Button>
+            </div>}
+          </>}
+      </Panel>
+    );
+  }
 }

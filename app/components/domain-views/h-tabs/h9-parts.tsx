@@ -16,6 +16,7 @@ import { canInvestigateECommand } from "@/lib/admin/e-command-investigation";
 import type { FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { fundRecoveryStatus } from "../fund-command-check";
 import type { H9AppDisplay } from "@/lib/admin/h9-client";
+import { amountDisplay } from "@/lib/format";
 
 /** App 此刻实际显示的数（读 /public-stats/app-display）：读取中、读到、没读到。 */
 export type AppDisplayRead = { state: "loading" } | { state: "ready"; data: H9AppDisplay } | { state: "error"; message: string };
@@ -28,20 +29,20 @@ export function count(value: number | null | undefined): string {
 }
 
 /** 金额：千分位，至少两位小数，原值多出的小数照写，不舍入。单位由调用方写「USD」。 */
+/** 金额按全站写法（amountDisplay）：千分位，去掉末尾 0、整数不写小数点，不舍入。读不到写「—」。 */
 export function usd(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  const [whole, fraction = ""] = String(value).split(".");
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction.padEnd(2, "0")}`;
+  return amountDisplay(value);
 }
 
 /**
- * 首页「累计已发放」的单位照 App 原样写：App（home-display-stats.vue）显示为「$」加两位小数，
- * 后端字段 homePaidCurrent 本身不带币种。页面不换算、不改名。
+ * 首页「累计已发放」的设定值：后端字段 homePaidCurrent 不带币种，App（home-display-stats.vue）在金额前写「$」。
+ * 后台自己的显示按 TX-19 写「数字 + 空格 + USD」（重构说明 H9：金额 USD、USD/秒），不换算（BUG-635）；只有「App 上的样子」里 App 显示的数照 App 写。
  */
-export const PAID_UNIT = "$";
-export const PAID_UNIT_NOTE = "App 上显示为 $（例如 $2,865,400.50），这是展示值的单位，页面照 App 原样写，不换算、不代表真实结算币种。";
+export const PAID_UNIT = "USD";
+export const PAID_UNIT_NOTE = "App 上金额前写 $（例如 $2,865,400.50）；这里按美元写 USD，不换算。这是展示数字，不是真实结算币种。";
 export function paid(value: number | null | undefined): string {
-  return value == null || !Number.isFinite(value) ? "—" : `$${usd(value)}`;
+  return value == null || !Number.isFinite(value) ? "—" : `${usd(value)} USD`;
 }
 
 /** 两个金额相乘：按两边的小数位定精度，避开浮点尾差（28432 × 0.06 = 1,705.92）。 */
@@ -163,7 +164,7 @@ export function h9Status(record: H9Command, outcome: FundInvestigationOutcome | 
 
 /**
  * 结果未知的提醒：逐条写改的是哪一块、从多少到多少、什么时候提交的，按钮在每条的右边。
- * 页面传入「查询原结果」「按原请求重试」，由原请求记录决定可用性；本件不解除记录。
+ * 页面传入「查询原操作」「按原操作重试」，由原请求记录决定可用性；本件不解除记录。
  */
 export function H9RecoveryNotice({ rows, explain }: { rows: readonly H9RecoveryRow[]; explain: ReactNode }) {
   if (rows.length === 0) return null;

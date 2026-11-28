@@ -12,9 +12,10 @@ import {
 import type { StateTone } from "@/app/components/rd";
 import { useB4GrowthFlowHistory } from "@/lib/admin/b-restoration-client";
 import type { B4GrowthFlowHistory } from "@/lib/admin/b-restoration-contract";
+import { amountDisplay } from "@/lib/format";
 
-/** USDT 原金额：千分位、至少两位小数，有几位写几位，不舍入。 */
-const usdt = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 20 });
+/** USDT 原金额按全站写法（amountDisplay）：千分位，有几位写几位，整数不写小数点，不舍入。 */
+const usdt = (value: number) => amountDisplay(value, 20);
 const monthTick = (label: string) => `${Number(label.slice(5))} 月`;
 
 /** 四类预算的名字按这页原来的叫法；后端 label 是拉新、返佣、创世、储备。 */
@@ -115,12 +116,12 @@ export function PhaseMoney() {
     const failed = !history.loading;
     const state = failed ? (
       <BlockState state="error" title="钱的进出和预算没有读到" detail={history.error ?? "没有读到内容"} onRetry={() => void history.reload()} />
-    ) : <BlockState state="loading" title="正在读取…" />;
+    ) : <BlockState state="loading" title="正在加载…" />;
     return (
       <div className="rd-split" data-even="">
         <Panel data-testid="b3-growth-outflow-ratio" title="钱进得多还是出得多" sub="近 8 个业务月 · USDT" icon={ArrowLeftRight} tone="role-2">{state}</Panel>
         <Panel data-testid="b6-monthly-budget-allocation" title="本月运营预算怎么分" sub="四类 · USDT" icon={PieChart} tone="role-1">
-          {failed ? <BlockState state="error" title="预算没有读到" detail="和左边的入金、流出一起读取。" onRetry={() => void history.reload()} /> : <BlockState state="loading" title="正在读取…" />}
+          {failed ? <BlockState state="error" title="预算没有读到" detail="和左边的入金、流出一起读取。" onRetry={() => void history.reload()} /> : <BlockState state="loading" title="正在加载…" />}
         </Panel>
       </div>
     );

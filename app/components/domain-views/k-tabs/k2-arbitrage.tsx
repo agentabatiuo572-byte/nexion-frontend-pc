@@ -23,6 +23,7 @@ import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-ti
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { KCtx } from "./types";
 import { expiredTag, KRecoveryNotice, MidId, pendingTag, submittedTag, unknownTag, type KRecoveryRow } from "./k-recovery";
+import { amountDisplay } from "@/lib/format";
 
 type K2ProposalInput = Parameters<typeof createA2OperationProposal>[0];
 type K2SavedOperation = {
@@ -294,8 +295,8 @@ const viewUi = (view: K2ViewGroup): ViewUi => VIEW_UI[view.key] ?? { name: view.
 const cell = (row: K2Row, index: number) => row.cells[index] ?? "—";
 /** 金额的整数部分加千分位，小数原样保留，不换算、不舍入。 */
 const groupDigits = (text: string) => text.replace(/(^|[\s(])(\d{4,})(?=(\.\d+)?(\s|$))/g, (_, lead: string, digits: string) => lead + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
-/** 原值去掉后端补的末尾 0，最少 2 位小数，不舍入；科学记数原样。 */
-const rawAmountText = (raw: string) => /[eE]/.test(raw) ? raw : (([whole, fraction = ""]) => `${whole}.${fraction.replace(/0+$/, "").padEnd(2, "0")}`)(raw.split("."));
+/** 原值按全站金额写法（amountDisplay）：去掉后端补的末尾 0、整数不写小数点、千分位，不舍入；科学记数写成普通小数。 */
+const rawAmountText = (raw: string) => amountDisplay(raw);
 /** 后端原文换成这页的叫法：账户组、倍、已结算笔数。认不出的原样写。 */
 const plainText = (value: string) => value === "未关联 K1 簇" ? "未关联账户组" : value;
 /** 一格的显示：金额分币种成行并加千分位，倍数写「倍」，已结算笔数只留数字部分。 */
@@ -500,7 +501,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
     if (!commandAttempt.isDurablyStored(scope, commandKey)) {
       if (!retained) commandAttempt.forget(scope, commandKey);
       throw new Error(retained
-        ? "浏览器存不下原操作，这次没有发送，原操作结果仍未知。原记录继续保留，请查询原结果。"
+        ? "浏览器存不下原操作，这次没有发送，原操作结果仍未知。原记录继续保留，请查询原操作。"
         : "浏览器存不下这次操作，没有提交。换一个窗口再试。");
     }
     // A later new submission can itself become unknown; this frame owns its new key too.
@@ -525,7 +526,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
         ctx.toast(`操作失败，没有生效，已填写的内容还在 · ${errorText(error)}`);
         throw error;
       }
-      ctx.toast(operation.proposal ? "结果未知 · 申请可能已经提交，可以在框里按原请求重试" : "结果未知 · 可能已经生效，可以在框里按原请求重试");
+      ctx.toast(operation.proposal ? "结果未知 · 申请可能已经提交，可以在框里按原操作重试" : "结果未知 · 可能已经生效，可以在框里按原操作重试");
       throw operation.proposal ? new A2OutcomeUncertainError(errorText(error), commandKey) : new K1OutcomeUncertainError(errorText(error), commandKey);
     } finally {
       setInFlight(null);
@@ -629,7 +630,8 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       errorHandled: (error) => error instanceof K1OutcomeUncertainError || isExplicitRejection(error),
       action: `标记套利账户 · ${r.cells[0]}`,
       title: "标记套利账户",
-      detail: "标记为套利并附上证据，不冻结、不动钱。之后相关账户不再获得新人礼，以它们为新人或邀请人的邀请奖励也不再发放。",
+      // 执行摘要的「说明」只写影响句和事实区没写的（VS-105）；这几句影响句都写了。
+      detail: "",
       effect: <>{IMMEDIATE}<IrreversibleTag>本页不能撤销</IrreversibleTag></>,
       content: rowFacts(r),
       statedBrief: {
@@ -650,7 +652,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       errorHandled: (error) => error instanceof K1OutcomeUncertainError || isExplicitRejection(error),
       action: `拦截新人礼 · ${r.cells[0]}`,
       title: "拦截新人礼",
-      detail: "之后不再给这组账户发新人礼，以它们为新人或邀请人的邀请奖励也不发，已到账的不动。",
+      detail: "",
       effect: <>{IMMEDIATE}<IrreversibleTag>本页不能撤销</IrreversibleTag></>,
       content: rowFacts(r),
       statedBrief: {
@@ -671,7 +673,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       errorHandled: (error) => error instanceof K1OutcomeUncertainError || isExplicitRejection(error),
       action: `标记刷榜账户 · ${r.cells[0]}`,
       title: "标记刷榜账户",
-      detail: "标记为刷榜，作为排行榜的风险证据；取消排行榜资格要去「奖励池、名额与排行榜」操作。",
+      detail: "",
       effect: <>{IMMEDIATE}<IrreversibleTag>本页不能撤销</IrreversibleTag></>,
       content: rowFacts(r),
       statedBrief: {
@@ -690,9 +692,9 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
     ctx.openActionConfirm({ briefKind: "security",
       ...recovery(attempt),
       action: `冻结关联账户 · ${r.cells[0]}`,
-      title: retained ? "按原请求重试 · 冻结关联账户" : "冻结关联账户",
-      detail: `冻结 ${r.cluster || r.rowId} 这组关联账户，套利证据会一起记入操作记录。`,
-      effect: <StatusTag tone="progress" filled explain="另一位管理员批准后才执行，不能自己批。批准前账户、登录和提现都不变。">批准后生效</StatusTag>,
+      title: retained ? "按原操作重试 · 冻结关联账户" : "冻结关联账户",
+      detail: "套利证据会一起记入操作记录。",
+      effect: <StatusTag tone="progress" filled explain="另一位超级管理员批准后才执行，不能自己批。批准前账户、登录和提现都不变。">批准后生效</StatusTag>,
       confirmLabel: "提交审批",
       facts: (
         <Facts>
@@ -700,7 +702,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
           <Fact k="账户组状态"><Change from={CLUSTER_STATUS_LABELS[r.clusterStatus ?? ""] ?? "—"} to="已冻结" /></Fact>
           {cell(r, 0) !== r.clusterId && <Fact k="命中对象">{cell(r, 0)}</Fact>}
           <Fact k="风险等级" tone={levelInfo(r.level).tone}>{levelInfo(r.level).text}</Fact>
-          <Fact k="谁来批">另一位管理员（需有冻结和审批权限）</Fact>
+          <Fact k="谁来批">另一位超级管理员（需有冻结关联账户权限和审批批准权限）</Fact>
         </Facts>
       ),
       statedBrief: {
@@ -731,8 +733,8 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
     ctx.openActionConfirm({ briefKind: "config",
       ...recovery(attempt),
       action: `调整检测阈值 · ${p.name}`,
-      title: `${retained ? "按原请求重试 · " : ""}调整${help?.label ?? p.name}`,
-      detail: `${p.name} · 当前 ${boardBaselineText(p.value)}。`,
+      title: `${retained ? "按原操作重试 · " : ""}调整${help?.label ?? p.name}`,
+      detail: "",
       effect: IMMEDIATE,
       confirmLabel: "确认修改",
       // 检测阈值不动钱，后端也不查覆盖率，不挂「多付钱」提示（后端事实：三阈值摘要不符）。
@@ -782,8 +784,8 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       formKey: ++formRevision.current,
       initialReason: draft?.reason,
       action: `调整验证码设置 · ${definition.label}`,
-      title: `${retained ? "按原请求重试 · " : ""}${firstConfig ? "首次配置" : "调整"}${definition.label}`,
-      detail: `${definition.label} · 当前 ${param.value} ${definition.unit}。`,
+      title: `${retained ? "按原操作重试 · " : ""}${firstConfig ? "首次配置" : "调整"}${definition.label}`,
+      detail: "",
       effect: firstConfig
         ? <StatusTag tone="progress" filled explain="首次配置要另一位超级管理员批准后才写入，不能自己批。批准前 App 仍按系统默认值处理。">批准后生效</StatusTag>
         : IMMEDIATE,
@@ -833,7 +835,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={reload}>刷新</Button>} />
   );
 
-  // 原操作提醒：结果未知的写操作和本人还在等批准的申请，逐条列出。原请求保存在本标签页，按原请求重试沿用同一次提交。
+  // 原操作提醒：结果未知的写操作和本人还在等批准的申请，逐条列出。原请求保存在本标签页，按原操作重试沿用同一次提交。
   const pendingRecords = pending.filter((record) => record.fingerprint !== inFlight);
   const allRows = views.flatMap((view) => view.rows);
   const recoveryRows: KRecoveryRow[] = pendingRecords.map((record) => {
@@ -860,7 +862,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       : reload;
     const verified = approvalVerified(record);
     const tag = verified
-      ? pendingTag(action === "freeze" ? "另一位管理员" : "另一位超级管理员", action === "freeze" ? "批准前这组账户、登录和提现都不变；这条命中的处置按钮先锁住。" : "批准前 App 仍按系统默认值处理；这一项先锁住。")
+      ? pendingTag("另一位超级管理员", action === "freeze" ? "批准前这组账户、登录和提现都不变；这条命中的处置按钮先锁住。" : "批准前 App 仍按系统默认值处理；这一项先锁住。")
       : record.proposed
         ? submittedTag()
         : expired ? expiredTag(approval ? "approval" : "direct") : unknownTag(approval ? "approval" : "direct");
@@ -872,28 +874,28 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       tag,
       state: verified ? "pending" : expired ? "expired" : "unknown",
       actions: <>
-        <Button size="sm" onClick={query}>查询原结果</Button>
-        {!record.proposed && <Button size="sm" disabledReason={!retry ? "这是旧版本留下的记录，没有保存原请求，只能查询" : expired ? "原请求超过 24 小时，不能再重试，只能查询" : undefined} onClick={retry}>按原请求重试</Button>}
+        <Button size="sm" onClick={query}>查询原操作</Button>
+        {!record.proposed && <Button size="sm" disabledReason={!retry ? "这是旧版本留下的记录，没有保存原请求，只能查询" : expired ? "原请求超过 24 小时，不能再重试，只能查询" : undefined} onClick={retry}>按原操作重试</Button>}
       </>,
     };
   });
   const pendingNotices = (
     <KRecoveryNotice key="k2-recovery" title={`有 ${recoveryRows.length} 项原操作要处理`} rows={recoveryRows}
-      explain={<><p>结果未知有两种：提交时没收到确定结果的，可能已经生效（审批类是申请可能已经提交），先查询原结果，24 小时内也可以按原请求重试，不会重复执行；申请已经提交、但还没查到审批状态的，只能查询原结果。</p><p>待审批：你提交的冻结或首次配置还在等批准，批准或驳回前对应的按钮先锁住。别的管理员提交的冻结不列在这里，表里同样标「待审批」，详情里写谁、什么时候提交。</p><p>已过期：超过 24 小时，只能查询。</p><p>原请求只保存在这个浏览器标签页里。</p></>}
+      explain={<><p>结果未知有两种：提交时没收到确定结果的，可能已经生效（审批类是申请可能已经提交），先查询原操作，24 小时内也可以按原操作重试，不会重复执行；申请已经提交、但还没查到审批状态的，只能查询原操作。</p><p>待审批：你提交的冻结或首次配置还在等批准，批准或驳回前对应的按钮先锁住。别的管理员提交的冻结不列在这里，表里同样标「待审批」，详情里写谁、什么时候提交。</p><p>已过期：超过 24 小时，只能查询。</p><p>原请求只保存在这个浏览器标签页里。</p></>}
       lead={reach("/platform/audit", "platform_a2_read") ? <>也可以<Link className="rd-link" href="/platform/audit">到「操作记录与审批」核对</Link>。</> : undefined} />
   );
   const rereadNotice = rereadPending && overview && !ctx.contentError
     ? <Notice tone="progress" title="原操作已有结果，正在重新读取">读完后命中和参数按最新数据显示；这期间不能发起新的操作。</Notice> : null;
 
   if (ctx.contentLoading && !overview) {
-    return <>{header}{pendingNotices}<BlockState state="loading" title="正在读取并检测命中" /></>;
+    return <>{header}{pendingNotices}<BlockState state="loading" title="正在加载并检测命中" /></>;
   }
 
   if (ctx.contentError) {
     return (
       <>{header}{pendingNotices}
         <div data-module-health-state="error">
-          <BlockState state="error" title="套利与刷量数据加载失败" detail={errorText(ctx.contentError).includes("已隐藏数据") ? errorText(ctx.contentError) : `${errorText(ctx.contentError)} 为避免误操作，已隐藏数据和操作按钮。`} onRetry={reload} retrying={ctx.contentLoading} retryLabel="重新加载" />
+          <BlockState state="error" title="套利与刷量数据加载失败" detail={errorText(ctx.contentError).includes("已隐藏数据") ? errorText(ctx.contentError) : `${errorText(ctx.contentError)} 为避免误操作，已隐藏数据和操作按钮。`} onRetry={reload} retrying={ctx.contentLoading} />
         </div>
       </>
     );
@@ -916,7 +918,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
   const totalRows = summaries.reduce((sum, item) => sum + item.total, 0);
   const totalPending = summaries.reduce((sum, item) => sum + item.pending, 0);
   const totalAwaiting = summaries.reduce((sum, item) => sum + item.awaiting, 0);
-  const awaitingText = totalAwaiting > 0 ? `另有 ${totalAwaiting} 条已提交冻结审批，等另一位管理员批准。` : "";
+  const awaitingText = totalAwaiting > 0 ? `另有 ${totalAwaiting} 条已提交冻结审批，等另一位超级管理员批准。` : "";
   // 先处理哪一类：待处置最多的；一样多时按类别卡的顺序。各类的等级含义不同，不跨类比。
   const urgent = summaries.filter((item) => item.pending > 0).sort((a, b) => b.pending - a.pending)[0];
   const currentKey = views.some((view) => view.key === viewKey) ? viewKey! : urgent?.view.key ?? (views.find((view) => view.key === "trial") ?? views[0])?.key;
@@ -969,7 +971,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
 
   const dispositionCell = (r: K2Row) => {
     if (r.disposition) return <StatusTag tone="done" icon={CheckCircle2}>{K2_DISPOSITION_LABELS[r.disposition] ?? "已处置"}</StatusTag>;
-    if (awaitingApproval(r)) return pendingTag("另一位管理员", "批准前这组账户、登录和提现都不变，这条命中的处置按钮先锁住。");
+    if (awaitingApproval(r)) return pendingTag("另一位超级管理员", "批准前这组账户、登录和提现都不变，这条命中的处置按钮先锁住。");
     const buttons = rowActions(r, "sm");
     return buttons ? <span className="k2-row-actions">{buttons}</span> : <StatusTag tone="neutral">待处置</StatusTag>;
   };
@@ -1087,7 +1089,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
         <Panel plain headingLevel={3} title="相关设置" explain="这两项归别的页面管，这里只读。">
           <ConfigList label="相关设置">
             <ConfigRow name="升级置换首档抵扣" explainLabel="升级置换首档抵扣" what="升级置换第一档的抵扣比例，和置换套利有关。" where="在「设备使用与升级置换」设置，这里只读。"
-              value={ladderReference.status === "loading" ? "读取中…"
+              value={ladderReference.status === "loading" ? "正在加载…"
                 : ladderReference.status === "error" ? <span className="k2-ref-failed" role="alert" title={ladderReference.message}>抵扣比例加载失败 · 请稍后重试<Button size="sm" aria-label="重试加载升级置换首档抵扣" onClick={() => setLadderReferenceAttempt((attempt) => attempt + 1)}>重试</Button></span>
                 : <>{ladderReference.value === null ? "未提供" : `${ladderReference.value}%`}{reach("/devices/trade-in", "device_e3_read") && <> · <Link className="rd-link" href="/devices/trade-in">设备使用与升级置换</Link></>}</>} />
             <ConfigRow name="新人礼金额与发放规则" explainLabel="新人礼金额与发放规则" what="新人礼和邀请奖励发多少、怎么发。" where="在「新人礼与邀请奖励」设置，本页不改金额。"
@@ -1100,7 +1102,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       <Drawer open={Boolean(openRow)} onClose={() => setOpenRowId(null)} title="命中详情" sub={openRow ? cell(openRow, 0) : undefined} icon={ui?.icon} tone="role-3"
         nav={{ hasPrev: openIndex > 0, hasNext: openIndex >= 0 && openIndex < rows.length - 1, onPrev: () => setOpenRowId(rows[openIndex - 1]?.rowId ?? null), onNext: () => setOpenRowId(rows[openIndex + 1]?.rowId ?? null) }}
         footer={openRow && !openRow.disposition && drawerButtons ? <Decision danger={drawerFreeze} primary={drawerOthers?.length ? drawerOthers : undefined}
-          explain="标记套利、拦截新人礼、标记刷榜立即生效，本页不能撤销；冻结关联账户要另一位管理员批准。" /> : undefined}>
+          explain="标记套利、拦截新人礼、标记刷榜立即生效，本页不能撤销；冻结关联账户要另一位超级管理员批准。" /> : undefined}>
         {openRow && ui && (
           <>
             <JudgmentPoints rows={[
@@ -1112,13 +1114,13 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
                 : openRow.clusterId === cell(openRow, 0) ? CLUSTER_STATUS_LABELS[openRow.clusterStatus ?? ""] ?? "状态未知"
                 : `${openRow.clusterId}（${CLUSTER_STATUS_LABELS[openRow.clusterStatus ?? ""] ?? "状态未知"}）` },
               { label: "处置", value: openRow.disposition ? <StatusTag tone="done" icon={CheckCircle2}>{K2_DISPOSITION_LABELS[openRow.disposition] ?? "已处置"}</StatusTag>
-                : awaitingApproval(openRow) ? pendingTag("另一位管理员", "批准前这组账户、登录和提现都不变，这条命中的处置按钮先锁住。") : <StatusTag tone="warn">待处置</StatusTag> },
+                : awaitingApproval(openRow) ? pendingTag("另一位超级管理员", "批准前这组账户、登录和提现都不变，这条命中的处置按钮先锁住。") : <StatusTag tone="warn">待处置</StatusTag> },
               ...(!openRow.disposition && openRow.pendingApproval ? [{ label: "待批申请", value: openRow.pendingApproval.action ?? "申请内容未知",
-                reason: `${openRow.pendingApproval.submittedBy ?? "提交人未知"} · ${openRow.pendingApproval.submittedAt ? `${formatBusinessTimeCompact(openRow.pendingApproval.submittedAt, "时间未知")}（${businessZone().label}）提交` : "提交时间未知"}` }] : !openRow.disposition && approvalVerified(pendingFor(openRow.rowId)) ? [{ label: "待批申请", value: "你提交的冻结关联账户，在等另一位管理员批准" }] : []),
+                reason: `${openRow.pendingApproval.submittedBy ?? "提交人未知"} · ${openRow.pendingApproval.submittedAt ? `${formatBusinessTimeCompact(openRow.pendingApproval.submittedAt, "时间未知")}（${businessZone().label}）提交` : "提交时间未知"}` }] : !openRow.disposition && approvalVerified(pendingFor(openRow.rowId)) ? [{ label: "待批申请", value: "你提交的冻结关联账户，在等另一位超级管理员批准" }] : []),
             ]} />
             {freezeBlocked && (
               <Notice tone="warn" title="冻结前要先标记可疑"
-                action={reach("/risk/multi-account", "risk_k1_read") ? <Link className="rd-link" href="/risk/multi-account">去多账户风险排查</Link> : undefined}>
+                action={reach("/risk/multi-account", "risk_k1_read") ? <Link className="rd-link" href="/risk/multi-account">去多账户风险排查 →</Link> : undefined}>
                 这组账户在「多账户风险排查」标记为可疑后，才能在这里提交冻结。
               </Notice>
             )}

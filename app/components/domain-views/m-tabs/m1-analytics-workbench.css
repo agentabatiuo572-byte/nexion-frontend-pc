@@ -13,14 +13,20 @@
 .sa-number-wrap{display:inline-flex;vertical-align:baseline;max-width:100%}
 .sa-legend{display:none}
 .m1-analytics-table{table-layout:fixed;width:100%}
+/* 资金、设备两张表最后一列「详情」用 fit 收到按钮宽、贴右，多出的宽度按前五列的比例分（PRD §5A 两端对齐，量尺 P2-op）：所以这两张表按内容排，最后一列不给百分比 */
+.m1-finance-table,.m1-device-table{table-layout:auto}
+.m1-analytics-table :is(th,td)[data-fit]{white-space:nowrap}
+.m1-analytics-table td[data-fit] .rd-btn{max-width:none}
+.m1-analytics-table td[data-fit]>.rd-btn .rd-btn-face{overflow:visible}
 .m1-analytics-table :is(th,td){white-space:normal;min-width:0;overflow:hidden}
 .m1-analytics-table .rd-btn{max-width:100%}
 .m1-analytics-table .rd-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .m1-analytics-table td>.rd-btn .rd-btn-face{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .m1-agent-table col:nth-child(1){width:24%}.m1-agent-table col:nth-child(2){width:17%}.m1-agent-table col:nth-child(3){width:12%}.m1-agent-table col:nth-child(4){width:13%}.m1-agent-table col:nth-child(5){width:22%}.m1-agent-table col:nth-child(6){width:12%}
-.m1-customer-table col:nth-child(1){width:28%}.m1-customer-table col:nth-child(2){width:11%}.m1-customer-table col:nth-child(3){width:20%}.m1-customer-table col:nth-child(4){width:14%}.m1-customer-table col:nth-child(5){width:14%}.m1-customer-table col:nth-child(6){width:13%}
-.m1-finance-table col:nth-child(1){width:24%}.m1-finance-table col:nth-child(2){width:12%}.m1-finance-table col:nth-child(3){width:15%}.m1-finance-table col:nth-child(4){width:20%}.m1-finance-table col:nth-child(5){width:13%}.m1-finance-table col:nth-child(6){width:16%}
-.m1-device-table col:nth-child(1){width:26%}.m1-device-table col:nth-child(2){width:12%}.m1-device-table col:nth-child(3){width:14%}.m1-device-table col:nth-child(4){width:17%}.m1-device-table col:nth-child(5){width:13%}.m1-device-table col:nth-child(6){width:18%}
+/* 客户、邀请人、首充、本人净贡献、服务状态 / 最近活动、操作（PRD §4.3，画布 06）。 */
+.m1-customer-table col:nth-child(1){width:24%}.m1-customer-table col:nth-child(2){width:16%}.m1-customer-table col:nth-child(3){width:12%}.m1-customer-table col:nth-child(4){width:13%}.m1-customer-table col:nth-child(5){width:21%}.m1-customer-table col:nth-child(6){width:14%}
+.m1-finance-table col:nth-child(1){width:24%}.m1-finance-table col:nth-child(2){width:12%}.m1-finance-table col:nth-child(3){width:15%}.m1-finance-table col:nth-child(4){width:20%}.m1-finance-table col:nth-child(5){width:13%}
+.m1-device-table col:nth-child(1){width:26%}.m1-device-table col:nth-child(2){width:12%}.m1-device-table col:nth-child(3){width:14%}.m1-device-table col:nth-child(4){width:17%}.m1-device-table col:nth-child(5){width:13%}
 @media(max-width:1100px){.m1-analytics-table :is(th,td){padding-inline:8px}.m1-customer-table .support-avatar,.m1-agent-table .support-avatar{display:none}}
 
 .m1-pool{display:grid;gap:16px}
@@ -42,6 +48,7 @@
 @container(max-width:900px){.m1-live-service .rd-stats:has(>.rd-stat[data-lead])>.rd-stat[data-cp],.m1-personal>.rd-stats:has(>.rd-stat[data-lead])>.rd-stat[data-cp]{flex:1 1 calc(50% - 16px)}}
 
 .sa-workbench .rd-filter-row{align-items:flex-end}
+.sa-workbench .rd-filter-unapplied{display:inline-flex;align-items:center;height:var(--rd-control-h);white-space:nowrap}  /* 这里的筛选行按底边对齐，「条件未应用」和按钮同高才在一条线上（ST-18） */
 
 /* Data tab / my data: one panel, one data line under the title, the group scope in the panel head. */
 .sa-stats{display:grid;gap:16px}
@@ -131,8 +138,9 @@
 .m1-inline-pager{justify-content:flex-start;margin-top:8px}
 /* 1024: list times (2026-11-05 14:30) stay on one line; the name column gives up the width. */
 @media(max-width:1100px){
-.m1-customer-table col:nth-child(1){width:24%}.m1-customer-table col:nth-child(2){width:13%}.m1-customer-table col:nth-child(3){width:16%}.m1-customer-table col:nth-child(4){width:19%}.m1-customer-table col:nth-child(5){width:14%}.m1-customer-table col:nth-child(6){width:14%}
-.m1-finance-table col:nth-child(1){width:19%}.m1-finance-table col:nth-child(2){width:11%}.m1-finance-table col:nth-child(3){width:20%}.m1-finance-table col:nth-child(4){width:18%}.m1-finance-table col:nth-child(5){width:13%}.m1-finance-table col:nth-child(6){width:19%}
+/* 加了邀请人列、服务状态和最近活动合成一格后：首充「历史未同步」一行放下，客户列让出宽度。 */
+.m1-customer-table col:nth-child(1){width:22%}.m1-customer-table col:nth-child(2){width:15%}.m1-customer-table col:nth-child(3){width:13%}.m1-customer-table col:nth-child(4){width:13%}.m1-customer-table col:nth-child(5){width:22%}.m1-customer-table col:nth-child(6){width:15%}
+.m1-finance-table col:nth-child(1){width:19%}.m1-finance-table col:nth-child(2){width:11%}.m1-finance-table col:nth-child(3){width:20%}.m1-finance-table col:nth-child(4){width:18%}.m1-finance-table col:nth-child(5){width:13%}
 .m1-pool-table col:nth-child(2){width:22%}.m1-pool-table col:nth-child(3){width:19%}.m1-pool-table col:nth-child(4){width:20%}.m1-pool-table col:nth-child(5){width:15%}
 }
 .rd-fact-change .s5a-transfer-effect{display:inline-flex;align-items:center;gap:6px;margin:0}
@@ -140,3 +148,102 @@
    (SupportAvatar sets display inline, so the narrow rule needs to win over it). */
 .sa-metrics>div>span:first-child,.sa-inline-metrics>div>span:first-child,.sa-coverage>div>span:first-child,.sa-personal-primary-metrics>div>span:first-child{text-wrap:balance}
 @media(max-width:1100px){.m1-customer-table .support-avatar,.m1-agent-table .support-avatar{display:none!important}.m1-analytics-table .sa-identity{gap:0}}
+
+/* 业绩额（客户入金 − 客户提现）。我的数据最上面的「期间业绩」：统计格后面是入金构成（2）和提现构成（3）两块。 */
+.m1-perf-actions { display: flex; align-items: center; gap: var(--rd-space-2); }
+.m1-perf-break { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--rd-space-6); margin-top: var(--rd-space-4); }
+.m1-perf-break > .rd-panel { min-width: 0; }
+.m1-perf-table :is(th, td):first-child { padding-left: 0; }
+.m1-perf-table :is(th, td):last-child { padding-right: 0; }
+.m1-perf-sub-row { padding-left: var(--rd-space-4); color: var(--rd-text-3); }
+.m1-perf-pop-rows, .m3-perf-rows { display: grid; gap: var(--rd-space-1); margin: var(--rd-space-2) 0 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }
+.m1-perf-pop-rows > div, .m3-perf-rows > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--rd-space-3); }
+.m1-perf-pop-rows dt, .m3-perf-rows dt { color: var(--rd-text-3); white-space: nowrap; }
+.m1-perf-pop-rows dd, .m3-perf-rows dd { margin: 0; }
+.m1-perf-pager { margin-left: auto; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
+.m1-perf-events th:nth-child(1) { width: 20%; }
+.m1-perf-events th:nth-child(2) { width: 12%; }
+.m1-perf-events th:nth-child(4), .m1-perf-events th:nth-child(5) { width: 14%; }
+@container (max-width: 900px) { .m1-perf-break { grid-template-columns: minmax(0, 1fr); } }
+/* 表头两行：名称（带问号）在上，口径和单位在下。 */
+.m1-th-stack { display: inline-flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.m1-th-stack small { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
+.m1-th-title, .m1-field-label { display: inline-flex; align-items: center; gap: var(--rd-space-1); }.m1-bucket-name { display: inline-flex; align-items: center; gap: var(--rd-space-1); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
+/* 组卡和「不在负责组里的业绩」两类按卡数平分一行（canvas 3a）。 */
+.sa-group-comparison > ul { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+/* 客服表 5 列：客服、当前绑定、活跃、当前客户累计业绩额（或持有设备）、操作。 */
+.m1-agent-table col:nth-child(1) { width: 26%; }
+.m1-agent-table col:nth-child(2), .m1-agent-table col:nth-child(3) { width: 14%; }
+.m1-agent-table col:nth-child(4) { width: 28%; }
+.m1-agent-table col:nth-child(5) { width: 18%; }
+
+/* 期间业绩：业绩额的名称行写公式，一行写完；第一格按内容宽。 */
+.m1-perf-panel .rd-stat-label { white-space: nowrap; }
+.m1-perf-break .rd-table-scroll { background: none; }
+/* 客户表没有邀请人列时是 5 列：客户、首充、累计业绩额、服务状态 / 最近活动、操作。 */
+.m1-customer-table-5 col:nth-child(1) { width: 26%; }
+.m1-customer-table-5 col:nth-child(2) { width: 14%; }
+.m1-customer-table-5 col:nth-child(3) { width: 16%; }
+.m1-customer-table-5 col:nth-child(4) { width: 28%; }
+.m1-customer-table-5 col:nth-child(5) { width: 16%; }
+
+/* 业绩额明细抽屉底栏：关闭在左，翻页在右。 */
+.m1-perf-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); width: 100%; }
+.m1-perf-foot .m1-perf-pager { display: inline-flex; align-items: center; gap: var(--rd-space-2); margin-left: 0; }
+.m1-perf-inline { display: inline-flex; align-items: center; gap: var(--rd-space-1); }
+
+.m1-perf-count { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
+.m1-perf-panel .rd-fold { margin-top: var(--rd-space-4); }
+.m1-perf-panel .m1-perf-break { margin-top: 0; }
+
+/* 「查看统计」里期间业绩额没有数时，「—」后面跟一句弱字原因。 */
+.m1-fact-reason { margin-left: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }
+
+/* 总览的筛选条只有负责组、统计规则、月份三个范围控件：三格等宽铺开、各最宽 280，不挤在左边（P2-side；排法同 Ant Design ProComponents QueryFilter）。 */
+.m1-overview-filter .rd-filter-row > [data-cp="filter"] { flex: 1 1 0; min-width: 200px; }  /* 三格等宽铺满这一行（画板 3a），右边不空一大块（BUG-699 P2-side） */
+.m1-overview-filter .rd-filter-row > [data-cp="filter"] .rd-select { width: 100%; }
+
+/* 总览经营概况下面一行只剩当前口径的几格：铺满一行，不留孤格（P01）。 */
+.sa-metrics.sa-metrics-overview { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+
+/* 待跟进名单（原 m1-todo-list.css） */
+/* 客服工作台「待跟进」名单（画板 4-sa、4-sv、4-ix）。只在本页覆盖，不改共用件。 */
+
+/* 更多筛选的展开块在面板里：共用样式的底色和面板同色，看不出是一块，这里换成面板内小块底（VS-72）。 */
+.m1-todo .rd-filter-more { background: var(--rd-panel-inner); }
+.m1-todo-more-note { grid-column: 1 / -1; margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+
+/* 五列：客户、负责客服、待办原因、上次登录、操作；操作列只占按钮宽（data-fit），原因列吃掉剩下的宽度，两组原因在 1440 一行放下。 */
+.m1-todo-table col:nth-child(1) { width: 148px; }
+.m1-todo-table col:nth-child(2) { width: 112px; }
+.m1-todo-table col:nth-child(4) { width: 152px; }
+.m1-todo-th { display: inline-flex; align-items: center; gap: 4px; }
+/* 「条件未应用」排在「查询」右边，和筛选条里其余结果文字同一档（ST-18）；和按钮同高，字和按钮上的字对齐。 */
+.m1-todo-nowrap { white-space: nowrap; }
+
+.m1-todo-customer { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.m1-todo-customer > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.m1-todo-customer .rd-cell { max-width: 96px; }  /* 列宽 148 减格子内边距、头像和间距：长名字在列里省略，不把待办原因挤成两行（ST-04） */
+.m1-todo-customer .m-user-code { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+
+/* 原因格：一种原因一段，段内不折行，放不下时整段换到下一行。 */
+.m1-todo-reasons { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.m1-todo-reason { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--rd-text-2); }
+.m1-todo-reason[data-tone="warn"] { color: var(--rd-warn); }
+.m1-todo-reason > svg { flex: none; }
+
+.m1-todo-actions { display: inline-flex; justify-content: flex-end; gap: 8px; white-space: nowrap; }
+.m1-todo-empty-action { display: block; margin-top: 8px; }
+
+/* 待维护未配置（ST-41）：配置名、标签、一句后果、一个入口，和空态同一个位置。 */
+.m1-todo-unconfigured { display: grid; justify-items: center; gap: 8px; padding: 32px 16px; text-align: center; color: var(--rd-text-2); }
+.m1-todo-unconfigured p { margin: 0; }
+.m1-todo-unconfigured-title { display: inline-flex; align-items: center; gap: 8px; color: var(--rd-text); }
+.m1-todo-unconfigured-title b { font-weight: 600; }
+
+/* 资料抽屉开头的待办要点（OP-149）。 */
+.m1-todo-points { display: grid; gap: 4px; margin-bottom: 20px; }
+.m1-todo-points h4 { margin: 0 0 4px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; color: var(--rd-text); }
+.m1-todo-points-asof { margin: 4px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.m1-todo-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.m1-todo-drawer-actions:not(:first-child) { margin-top: 8px; }

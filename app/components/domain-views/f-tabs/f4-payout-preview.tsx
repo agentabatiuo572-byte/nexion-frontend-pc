@@ -2,113 +2,116 @@
 
 /**
  * F4 派奖、取消资格确认框里的「这一次的实际结果」：只读预览，打开确认框时读一次。
- * 只显示，不改提交内容；读不到写「读不到」，不写 0，也不挡提交。
+ * 读不到时显示读取失败，批准时由系统重新核验。
  */
 import { useEffect, useState } from "react";
-import { Cell, Explain, Fact, Facts, Fold, Notice, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
-import { fetchF4LeaderboardDisqualificationReadiness, fetchF4LeaderboardPayoutPreview, fetchF4LeadershipPoolOverview, type F4LeaderboardDisqualificationReadiness, type F4LeaderboardPayoutPreview } from "@/lib/admin/f1-client";
-import { f4Decimal } from "@/lib/admin/f4-money";
-import { count, decimalText, usdt } from "./f4-shared";
+import { BlockState, Cell, Explain, Fact, Facts, Fold, Notice, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
+import { fetchF4LeaderboardDisqualificationReadiness, fetchF4LeaderboardPayoutPreview, fetchF4LeadershipPoolOverview, fetchF4VoteProjection, type F4LeaderboardDisqualificationReadiness, type F4LeaderboardPayoutPreview } from "@/lib/admin/f1-client";
+import { f4CurrentWeekSettled } from "@/lib/admin/f4-vote-projection";
+import { f4CurrentWeekPool } from "@/lib/admin/f4-money";
+import { count, decimalText, usdt, moneyText } from "./f4-shared";
 
-type Read<T> = { state: "loading" } | { state: "failed" } | { state: "ok"; data: T; at: number };
+type Read<T> = { state: "loading" } | { state: "failed"; error: string } | { state: "ok"; data: T; at: number };
+export type F4PayoutReadState = { state: "loading" | "failed" } | { state: "ok"; settled: boolean; paused?: boolean; configOnHold?: boolean };
 
-function useRead<T>(read: () => Promise<T | null>): Read<T> {
+function useRead<T>(read: () => Promise<T | null>) {
   const [result, setResult] = useState<Read<T>>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     read().then(
-      (data) => { if (alive) setResult(data === null ? { state: "failed" } : { state: "ok", data, at: Date.now() }); },
-      () => { if (alive) setResult({ state: "failed" }); },
+      data => { if (alive) setResult(data === null ? { state: "failed", error: "这次没有读到预览结果。" } : { state: "ok", data, at: Date.now() }); },
+      error => { if (alive) setResult({ state: "failed", error: displayAdminReadError(error) }); },
     );
     return () => { alive = false; };
-    // 打开确认框时读一次。
+    // Each mounted preview reads independently.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  return result;
+  }, [attempt]);
+  return { ...result, retry: () => { setResult({ state: "loading" }); setAttempt(previous => previous + 1); } };
 }
 
-/** 同一处并排比较的几个金额，按最多的小数位对齐（不舍入）。 */
-function alignedAmounts(values: readonly string[]): string[] {
-  const shown = values.map((value) => decimalText(value));
-  const places = Math.max(2, ...shown.map((value) => value.split(".")[1]?.length ?? 0));
-  return shown.map((value) => {
-    const [whole, fraction = ""] = value.split(".");
-    return /^-?[\d,]+$/.test(whole) ? `${whole}.${fraction.padEnd(places, "0")}` : value;
-  });
-}
+const WARNING_LABEL = { top1MaxPct: "第 1 名占比", top5MaxPct: "前 5 名合计占比" } as const;
 
-const CAP_LABEL = { top1MaxPct: "第 1 名上限", top5MaxPct: "前 5 名上限" } as const;
-
+/** 预览说这次不会发时的原因：只写不会发和为什么，批准时以当时的总榜为准（OP-90）。 */
 const NOT_PAYING: Record<string, string> = {
-  F4_LEADERBOARD_POOL_NOT_CONFIGURED: "总榜奖池是 0，这次不会发钱。",
-  F4_LEADERBOARD_PAUSED: "排行榜在暂停中，这次不会发钱。",
-  F4_LEADERBOARD_ALREADY_SETTLED: "总榜已经派过，这次批准不会再发。",
-  F4_LEADERBOARD_NO_CANDIDATES: "现在没有人上榜，这次不会发钱。",
-  F4_LEADERBOARD_NOTHING_PAYABLE: "按头部上限算下来每个人都是 0，这次不会发钱。",
+  F4_LEADERBOARD_PAUSED: "排行榜已暂停",
+  F4_LEADERBOARD_ALREADY_SETTLED: "总榜已经派过",
+  F4_LEADERBOARD_NO_CANDIDATES: "现在没有人上榜",
+  F4_LEADERBOARD_NOTHING_PAYABLE: "按名次算出的金额都是 0",
 };
 
 /** 预览里的百分比是十进制文本，写成「25」「60.5」，不舍入。 */
-const percentText = (value: string) => decimalText(value).replace(/\.?0+$/, "");
-
-const isZero = (value: string) => /^-?0*(\.0*)?$/.test(f4Decimal(value) ?? "x");
+const percentText = (value: string) => value.includes(".") ? value.replace(/0+$/, "").replace(/\.$/, "") : value;
 
 /**
  * 总榜派奖确认框：配置的奖池之后，放这一次的人数、合计和名单。
- * 「操作记录与审批」的批准框不传 pool（奖池取预览读到的数），approving 换掉只对发起人成立的那句，rules 在名单后面接「怎么分」。
+ * 发起框用页面奖池作占位，读到预览后两个框的奖池都取这次读数。rules 在名单后面接「怎么分」。
+ * 能发时写估算和读取时间；不会发时只写不会发和原因，按名次测算的名单收进折叠、标明这次不发。
+ * 金额批准时才算出来，奖池是配置不是这次动的钱：框里不放关键数字（VS-102）。
  */
-export function F4PayoutPreviewFacts({ pool, approving = false, rules = false }: { pool?: string; approving?: boolean; rules?: boolean }) {
+export function F4PayoutPreviewFacts({ pool, rules = false, onReadStateChange }: {
+  pool?: string; rules?: boolean; onReadStateChange?: (read: F4PayoutReadState) => void;
+}) {
   const read = useRead<F4LeaderboardPayoutPreview>(() => fetchF4LeaderboardPayoutPreview("allTime"));
   const preview = read.state === "ok" ? read.data : undefined;
-  const poolShown = pool ?? (preview ? decimalText(preview.prizePoolUsdt) : read.state === "loading" ? "正在加载…" : "读不到");
-  const totals = preview?.payableAmount !== undefined && preview.amountBeforeCaps !== undefined && preview.reducedByCaps !== undefined
-    ? alignedAmounts([preview.payableAmount, preview.amountBeforeCaps, preview.reducedByCaps]) : undefined;
-  const pending = read.state === "loading" ? "正在加载…" : read.state === "failed" ? "读不到" : undefined;
-  const notPaying = preview && !preview.available ? NOT_PAYING[preview.reason] ?? "这次不会发钱。" : undefined;
+  useEffect(() => {
+    onReadStateChange?.(read.state === "ok" ? { state: "ok", settled: read.data.alreadySettled, paused: read.data.paused } : { state: read.state });
+  }, [read, onReadStateChange]);
+  const payable = preview?.available === true;
+  const calculation = payable ? preview.payout : preview?.ranking;
+  const unconfigured = preview?.reason === "F4_LEADERBOARD_POOL_NOT_CONFIGURED";
+  const poolShown = preview ? unconfigured ? "没有可发放的奖池" : moneyText(preview.prizePoolUsdt)
+    : pool ?? (read.state === "loading" ? "正在加载…" : undefined);
+  const notPaying = !preview || payable ? undefined
+    : unconfigured ? "没有可发放的奖池" : NOT_PAYING[preview.reason];
+  const warnings = !!preview?.concentrationWarnings.length && <Notice tone="warn">{preview.concentrationWarnings.map(key => `${WARNING_LABEL[key]}超过 ${percentText(preview[key])}%`).join("；")}。奖金按名次权重计算。</Notice>;
+  const list = calculation && calculation.rows.length > 0 && (
+    <div className="f4-payout-list" data-long={calculation.rows.length > 6 ? "" : undefined}>
+      <Table label={payable ? "这次派奖名单（估算）" : "按名次测算的名单，这次不发"} className="f4-payout-table">
+        <thead><tr><Th>名次</Th><Th>用户</Th><Th align="right">算力点</Th><Th align="right">{payable ? "估算发放（USDT）" : "测算（USDT）"}</Th></tr></thead>
+        <tbody>
+          {calculation.rows.map((row) => (
+            <Tr key={row.userId}>
+              <Td><Cell main={`第 ${row.rank} 名`} /></Td>
+              <Td><Cell mono main={row.userNo} /></Td>
+              <Td align="right"><Cell num main={decimalText(row.computePoints).replace(/\.00$/, "")} /></Td>
+              <Td align="right"><Cell num main={moneyText(row.amount)} /></Td>
+            </Tr>
+          ))}
+        </tbody>
+      </Table>
+    </div>
+  );
   return (
     <div className="f4-payout">
-      <Facts>
-        {/* 批准框里奖池也取自预览：读不到时只留「这次实发」一行，不连写三个「读不到」。 */}
-        {poolShown !== "读不到" && <Fact k="总榜奖池" lead tone="role-1" unit={/\d/.test(poolShown) ? "USDT" : undefined}>{poolShown}</Fact>}
-        <Fact k="这次实发" tone={pending === "读不到" ? "warn" : undefined}>{pending ?? (totals
-          ? <><span className="f4-payout-num">{totals[0]}</span> USDT<span className="f4-payout-sub">{isZero(preview!.reducedByCaps!) ? "头部上限没有削减" : <>算出 <span className="f4-payout-num">{totals[1]}</span>，头部上限削掉 <span className="f4-payout-num">{totals[2]}</span></>}</span></>
-          : "—")}</Fact>
-        {poolShown !== "读不到" && <Fact k="人数">{pending ?? (preview?.paidCount !== undefined && preview.rankedCount !== undefined
-          ? `${count(preview.paidCount)} 人拿到钱，上榜 ${count(preview.rankedCount)} 人` : "—")}</Fact>}
-      </Facts>
-      {notPaying && <Notice tone="warn">{notPaying}</Notice>}
-      {read.state === "failed" && <p className="f4-payout-note">{approving ? "这次的名单和金额读不到，不影响批准；批准时按那一刻的总榜计算。" : "这次的名单和金额读不到，不影响提交；批准时按那时的总榜计算。"}</p>}
-      {preview && preview.rows.length > 0 && (
-        <div className="f4-payout-list" data-long={preview.rows.length > 6 ? "" : undefined}>
-          <Table label="这次派奖名单" className="f4-payout-table">
-            <thead><tr><Th>名次</Th><Th>用户</Th><Th align="right">算力点</Th><Th align="right">实发（USDT）</Th></tr></thead>
-            <tbody>
-              {preview.rows.map((row) => (
-                <Tr key={row.userId}>
-                  <Td><Cell main={`第 ${row.rank} 名`} /></Td>
-                  <Td><Cell mono main={row.userNo} /></Td>
-                  <Td align="right"><Cell num main={decimalText(row.computePoints).replace(/\.00$/, "")} /></Td>
-                  <Td align="right"><Cell num main={decimalText(row.amount)}
-                    sub={row.limitedBy.length ? <span className="f4-payout-cap"><span>算出 {decimalText(row.amountBeforeCaps)}</span><span>{row.limitedBy.map((cap) => CAP_LABEL[cap]).join("、")}</span></span> : undefined} /></Td>
-                </Tr>
-              ))}
-            </tbody>
-          </Table>
-        </div>
-      )}
-      {read.state === "ok" && <p className="f4-payout-note">{businessStamp(read.at)}（{businessZone().label}）读到的预览，不锁定：批准时重新算，金额可能不同，覆盖率也会再查。</p>}
+      {(poolShown !== undefined || payable || read.state === "loading") && <Facts>
+        {poolShown !== undefined && <Fact k="总榜奖池" unit={/\d/.test(poolShown) ? "USDT" : undefined}>{poolShown}</Fact>}
+        {(payable || read.state === "loading") && <Fact k="这次发放（估算）">{calculation
+          ? <><span className="f4-payout-num">{moneyText(calculation.totalAmount)}</span> USDT</> : "正在加载…"}</Fact>}
+        {payable && calculation && <Fact k="人数">{`发放 ${count(calculation.positiveAmountCount)} 人，上榜 ${count(calculation.rankedCount)} 人`}</Fact>}
+      </Facts>}
+      {preview && !payable && <Notice tone="warn">{notPaying ? `不会发钱：${notPaying}。` : "不会发钱。"}</Notice>}
+      {payable && warnings}
+      {read.state === "failed" && <BlockState state="error" title="派奖预览加载失败" detail={read.error} onRetry={read.retry} />}
+      {payable ? list : list && <Fold inset title="按名次测算，这次不发" summary={`上榜 ${count(calculation.rankedCount)} 人，测算合计 ${moneyText(calculation.totalAmount)} USDT`}>
+        <div className="rd-stack">{warnings}{list}</div>
+      </Fold>}
+      {/* 分两段不断开：窄框里只在逗号后换行，不留两三个字的孤行。 */}
+      {read.state === "ok" && <p className="f4-payout-note"><span className="rd-keep">{`${businessClock(read.at)}（${businessZone().label}）${payable ? "读到的估算，" : "读到，"}`}</span><span className="rd-keep">{payable ? "批准时重新算，金额可能不同。" : "批准时以当时的总榜为准。"}</span></p>}
       {rules && preview && <F4PayoutRules top1MaxPct={percentText(preview.top1MaxPct)} top5MaxPct={percentText(preview.top5MaxPct)} />}
     </div>
   );
 }
 
-/** 头部上限、分份方法：规则放在结果后面，收起。 */
+/** 占比告警、分份方法：规则放在结果后面，收起。 */
 export function F4PayoutRules({ top1MaxPct, top5MaxPct }: { top1MaxPct: string; top5MaxPct: string }) {
   return (
-    <Fold inset title="怎么分" summary={`第 1 名最多 ${top1MaxPct}%，前 5 名合计最多 ${top5MaxPct}%`}>
+    <Fold inset title="怎么分" summary={`占比告警：第 1 名 ${top1MaxPct}%，前 5 名合计 ${top5MaxPct}%`}>
       <Facts>
         <Fact k="每个名次发多少">按名次分份数：第 1 名 N 份，往后每名少 1 份，最后一名 1 份；N 是上榜人数</Fact>
-        <Fact k="头部上限"><span className="rd-keep">第 1 名最多 {top1MaxPct}%，</span><span className="rd-keep">前 5 名合计最多 {top5MaxPct}%，</span><span className="rd-keep">超出的不再分给别人</span></Fact>
+        <Fact k="占比告警"><span className="rd-keep">第 1 名超过 {top1MaxPct}%，</span><span className="rd-keep">前 5 名合计超过 {top5MaxPct}%，</span><span className="rd-keep">超过阈值时记录告警</span></Fact>
       </Facts>
     </Fold>
   );
@@ -126,24 +129,44 @@ export function F4DisqualifyEvidenceFact({ memberUserId }: { memberUserId: numbe
   return <Fact k="依据"><StatusTag tone="warn">{k2 ? "本周风险记录" : "关联账户簇"}</StatusTag> <span data-mono className="f4-payout-ref">{row.riskEvidenceRef}</span></Fact>;
 }
 
+/** 本周已结算：F4 发起框和「操作记录与审批」批准框同一句（OP-69）；结算哪一周以批准时为准，跨到下一周再批就按下一周算。 */
+export function F4SettledWeekNotice() {
+  return <Notice tone="warn" title="本周已结算：本周内批准不会再发，也不补差额"><span className="rd-keep">结算哪一周以批准时为准：</span><span className="rd-keep">到下一周才批准的，按下一周结算，</span><span className="rd-keep">并先查兑付覆盖率。</span></Notice>;
+}
+
+export function F4PoolReadTime({ at, estimated }: { at: number; estimated: boolean }) {
+  const time = `${businessClock(at)}（${businessZone().label}）`;
+  return <p className="f4-payout-note">{estimated
+    ? <><span className="rd-keep">{`${time}读到的估算，`}</span><span className="rd-keep">批准时重新算，金额可能不同。</span></>
+    : `${time}读到。`}</p>;
+}
+
 /**
  * 「操作记录与审批」里批准本周结算时的现状：和 F4 结算确认框同一份读数（本周池、有资格分的人），打开时读一次。
- * 读不到写「读不到」，不写 0，也不挡批准。
+ * 概览读取成功后再按结算状态和覆盖率判断能否批准。
+ * 读完前这里写「正在加载…」，确认按钮的原因只在按钮上（ST-30、ST-31）；读失败时错误卡顶替整块读数（ST-34）。读取时间紧跟读数，已结算提示在后，和 F4 发起框同一个顺序。
  */
-export function F4SettleFacts() {
-  const read = useRead(() => fetchF4LeadershipPoolOverview());
+export function F4SettleFacts({ onReadStateChange }: { onReadStateChange?: (read: F4PayoutReadState) => void }) {
+  const read = useRead(fetchF4LeadershipPoolOverview);
+  const projection = useRead(fetchF4VoteProjection);
   const data = read.state === "ok" ? read.data : undefined;
-  const pending = read.state === "loading" ? "正在加载…" : read.state === "failed" ? "读不到" : undefined;
-  const settled = !!data && data.weeklyInjectedUsd > 0;
-  const pool = data ? data.currentWeekPoolAmount ?? data.currentWeekPoolUsd : null;
+  const settled = data && (data.currentWeekSettled ?? f4CurrentWeekSettled(projection.state === "ok" ? projection.data : undefined));
+  const configOnHold = data?.settlementConfigStatus === "HOLD" && settled !== true;
+  const waitingForLegacyProjection = !!data && data.currentWeekSettled === undefined && projection.state === "loading";
+  useEffect(() => {
+    onReadStateChange?.(read.state !== "ok" ? { state: read.state }
+      : waitingForLegacyProjection ? { state: "loading" } : { state: "ok", settled: settled === true, configOnHold });
+  }, [read.state, settled, configOnHold, waitingForLegacyProjection, onReadStateChange]);
+  const { amount: pool, actual, estimated } = data ? f4CurrentWeekPool(data) : { amount: null, actual: false, estimated: false };
   return (
     <div className="f4-payout">
-      <Facts>
-        <Fact k={settled ? "本周已结算（实发）" : "本周池（估算）"} lead tone={pending === "读不到" ? "warn" : "role-1"} unit={data && pool !== null ? "USDT" : undefined}>{pending ?? usdt(pool)}</Fact>
-        <Fact k="有资格分的人">{pending ?? `${count(data!.participantCount)} 人`}</Fact>
-      </Facts>
-      {read.state === "failed" && <p className="f4-payout-note">本周奖池读不到，不影响批准；批准时按那一刻重新计算。</p>}
-      {read.state === "ok" && <p className="f4-payout-note">{businessStamp(read.at)}（{businessZone().label}）读到的估算：批准时按那一刻所在的周重新计算；本周已经结算过的会跳过，不补发差额。</p>}
+      {read.state === "failed" ? <BlockState state="error" title="本周奖池加载失败" detail={read.error} onRetry={read.retry} /> : <Facts>
+        {/* 估算批准时才算出来，已发的数这次不动：都不做关键数字（VS-102）。 */}
+        <Fact k={actual ? "本周已结算（实发）" : estimated ? "本周池（估算）" : "本周池"} unit={pool !== null ? "USDT" : undefined}>{data ? usdt(pool) : "正在加载…"}</Fact>
+        <Fact k="有资格分的人">{data ? `${count(data.participantCount)} 人` : "正在加载…"}</Fact>
+      </Facts>}
+      {read.state === "ok" && <F4PoolReadTime at={read.at} estimated={estimated} />}
+      {settled && <F4SettledWeekNotice />}
     </div>
   );
 }

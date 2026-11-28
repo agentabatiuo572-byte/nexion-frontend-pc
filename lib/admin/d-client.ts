@@ -1,7 +1,7 @@
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { parseBankEligibility, parseBankSettlement, readBankEvidence, type BankBeneficiaryEligibility, type BankSettlementEvidence } from "@/lib/admin/bank-payout-evidence";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
-import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createPendingMutationStore, hasPersistedPendingCommandOwner } from "@/lib/admin/pending-mutation-store";
@@ -10,6 +10,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fundCommandOrigin, type FundCommandRecord } from "./fund-command-investigation";
 import { isExplicitRejection } from "./explicit-rejection";
 import type { PreparationNetwork } from "./cregis-funds-preparation";
+import { cregisTrc20ReplayBlock, needsCregisReplayTarget } from "./trc20-closed";
 
 interface ApiResult<T> {
   code: number;
@@ -31,10 +32,10 @@ export class DRequestError extends Error {
  * **该不该丢号** —— 确定性拒绝要丢(否则运营改完输入重提会撞载荷不符,那笔单子 24h 无法处置),
  * 结果未知不能丢(否则重试铸新号 = 重复出金)。只有一句文案时,组件唯一能做的就是不判断,
  * 于是先前 D2 / D3 的 catch 里一个 forget 都没有,两种情形一视同仁地保号。
- * 原请求编号只留在 commandKey 上，句子里不出现；没有地方按文案判断。
+ * 操作编号只留在 commandKey 上，句子里不出现；没有地方按文案判断。
  */
 export class DOutcomeUnknownError extends Error {
-  constructor(public readonly commandKey: string, message = "结果未知，可能已经生效。不要重复操作，到页面上方查询原结果，或按原请求重试。") {
+  constructor(public readonly commandKey: string, message = "结果未知，可能已经生效。不要重复操作，到页面上方查询原操作，或按原操作重试。") {
     super(message);
     this.name = "DOutcomeUnknownError";
   }
@@ -562,6 +563,7 @@ export interface D4RunningBalance {
 }
 
 export interface D5Params {
+  minUsdt: number;
   version: number;
   dailyLimitCount: number;
   maxBalanceRatio: number;
@@ -579,6 +581,8 @@ export interface D5Params {
   smallAmountThresholdUsd: number;
   /** 正常到账时效(小时)；合规大额窗口到期后仍须人工复核，不能据此认定到账。 */
   payoutSlaHours: number;
+  addressEffectiveDelayHours?: number;
+  addressChangeCooldownDays?: number;
   cooldownDays: number;
   complianceHoldEnabled: boolean;
   /** 服务端合规大额门槛(USDT)，金额严格大于此值才附加窗口；旧接口缺失时待核实。 */
@@ -639,7 +643,7 @@ export const d1CommandReplayable = (path: string) => !path.startsWith("/cregis/"
   || D1_RETAINED_CREGIS_WRITES.some((pattern) => pattern.test(path.split("?")[0]));
 
 export const D1_PENDING_OBJECT_TEXT = "这项上次的操作结果还没确认，先在本页上方核对";
-export const D1_COMMAND_EXPIRED_TEXT = "已超过 24 小时，不能再按原请求重试，请到操作记录与审批核对";
+export const D1_COMMAND_EXPIRED_TEXT = "已超过 24 小时，不能再按原操作重试，请到操作记录与审批核对";
 const D1_IDENTITY_FIELDS = ["network", "cid", "sourceType", "sourceId", "intentNo"] as const;
 
 /**
@@ -655,6 +659,8 @@ export function d1CommandObject(path: string, body = "") {
     if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
   } catch { /* 不是 JSON 的按路径认 */ }
   if (parsed.action === "PAUSE") return `${route}|PAUSE|network=${params.get("network") ?? parsed.network ?? "BEP20"}`;
+  // 入金 CID 在项目内唯一。同一 CID 的未决提案不能因改选网络或旧请求省略网络而另发新命令。
+  if (route === "/cregis/review-cases" && parsed.cid != null) return `${route}|cid=${String(parsed.cid)}`;
   const ids = D1_IDENTITY_FIELDS.flatMap(field => {
     const value = params.get(field) ?? parsed[field];
     return value === undefined || value === null || value === "" ? [] : [`${field}=${String(value)}`];
@@ -698,7 +704,7 @@ export function listD1PendingCommands(): D1PendingCommand[] {
     .sort((left, right) => left.createdAt - right.createdAt);
 }
 
-/** 按原请求重发 USDT 收款和银行卡支付参数的写操作：同命令号、同路径、同内容（OP-94）。 */
+/** 按原操作重发 USDT 收款和银行卡支付参数的写操作：同命令号、同路径、同内容（OP-94）。 */
 export async function retryD1PendingCommand(commandKey: string) {
   const pending = pendingMutations.list().find(value => value.commandKey === commandKey);
   if (!pending || pending.base !== "finance" || pending.method === "GET"
@@ -728,7 +734,7 @@ function currentD1PendingCregisSwitchCommands() {
     && (value.adminId === session.adminId || value.adminId === undefined && hasPersistedPendingCommandOwner(String(session.adminId))));
 }
 
-export function listD1PendingCregisSwitchCommands(): D1PendingTopupCommand[] {
+export function listD1PendingCregisSwitchCommands(): D1PendingCommand[] {
   return currentD1PendingCregisSwitchCommands()
     .sort((left, right) => left.createdAt - right.createdAt);
 }
@@ -798,7 +804,7 @@ type FinanceRequestInit = RequestInit & {
   preparationNetwork?: PreparationNetwork;
 };
 
-async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw", path: string, init?: FinanceRequestInit & { retainOnSuccess?: boolean }) {
+async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw", path: string, init?: FinanceRequestInit & { retainOnSuccess?: boolean; localBankReadAuth?: boolean }) {
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
@@ -821,10 +827,22 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
       pendingMutations.forget(previous.fingerprint, previous.commandKey);
       pendingKeyBeforeRequest = undefined;
     }
-    if (d1Write && init?.idempotencyKey && previous && !d1CommandReplayable(previous.path)) {
-      throw new Error("这项操作再发一次可能会再执行一次，所以不能按原请求重试；先读取现在的值核对。");
+    if (d1Write && init?.idempotencyKey && previous) {
+      if (!d1CommandReplayable(previous.path)) {
+        throw new Error("这项操作再发一次可能会再执行一次，所以不能按原操作重试；先读取现在的值核对。");
+      }
+      const target = needsCregisReplayTarget(previous);
+      const authEpoch = adminAuthLifecycleEpoch();
+      const readScope = { bankManualAuthEpoch: authEpoch };
+      const cases = target.switchCase
+        ? await apiRequest<Parameters<typeof cregisTrc20ReplayBlock>[1]>(base, "/cregis/switch-cases", readScope) : undefined;
+      const policy = target.autoForward
+        ? await apiRequest<Parameters<typeof cregisTrc20ReplayBlock>[2]>(base, "/cregis/auto-forward/status?network=TRC20", readScope) : undefined;
+      if (authEpoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
+      const restriction = cregisTrc20ReplayBlock(previous, Array.isArray(cases) ? cases : undefined, policy);
+      if (restriction) throw new Error(restriction);
     }
-    // 从原入口再交一次（哪怕内容一样）也不发：只能从页面上方的恢复入口按原请求重试。
+    // 从原入口再交一次（哪怕内容一样）也不发：只能从页面上方的恢复入口按原操作重试。
     if (d1Write && !init?.idempotencyKey && !D1_CREGIS_SWITCH_PATH.test(path)) {
       const object = d1CommandObject(path, typeof init?.body === "string" ? init.body : "");
       if (pendingKeyBeforeRequest || pendingMutations.list().some(value => isD1Write(value.base, value.path) && !D1_CREGIS_SWITCH_PATH.test(value.path)
@@ -862,19 +880,24 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     }
   }
   let response: Response;
+  const requestEpoch = adminAuthLifecycleEpoch();
+  const localBankReadAuth = method === "GET" && init?.localBankReadAuth === true;
+  const signal = init?.signal ?? AbortSignal.timeout(30_000);
   try {
-    response = await guardedFetch(`/api/admin/${base}${path}`, {
+    const send = localBankReadAuth ? fetchAdminReadWithLocalAuth : guardedFetch;
+    response = await send(`/api/admin/${base}${path}`, {
       ...init,
       headers,
-      signal: init?.signal ?? AbortSignal.timeout(30_000),
+      signal,
       cache: "no-store",
     });
-  } catch {
+  } catch (error) {
     assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
     const commandKey = headers.get("Idempotency-Key");
     if (commandKey && method !== "GET") {
       throw new DOutcomeUnknownError(commandKey);
     }
+    if (method === "GET" && base === "withdraw" && path === "/limits" && signal.reason?.name !== "TimeoutError") throw error;
     throw new Error("财务服务请求超时，请检查连接后重试");
   }
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
@@ -882,15 +905,16 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   if (!response.ok || !result || result.code !== 0) {
     if (isAdminAuthFailure(response.status, result?.message)) {
-      if (init?.bankManualAuthEpoch !== undefined) {
-        // Do not start an uncoordinated logout whose late Set-Cookie can clear
-        // a later login. Local signOut preserves this owner's uncertain command.
-        useAdminAuth.getState().signOut();
+      if (localBankReadAuth || method !== "GET" && method !== "HEAD" && init?.bankManualAuthEpoch !== undefined) {
+        // Keep the local recovery verdict. If the shell already owns logout,
+        // leave its gate and the journal owner in place while this request settles.
+        const auth = useAdminAuth.getState();
+        if (!auth.logoutPending) auth.signOut();
         const commandKey = headers.get("Idempotency-Key");
         if (commandKey && method !== "GET") throw new DOutcomeUnknownError(commandKey);
         throw new AdminAuthEpochChangedError();
       }
-      resetAdminSession();
+      if (requestEpoch === adminAuthLifecycleEpoch()) resetAdminSession();
     }
     const commandKey = headers.get("Idempotency-Key");
     // 🔴 运营看到的话术必须与命令号去留同口径(2026-08-06 第三轮验收 P1-6)。
@@ -908,7 +932,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     // 🔴 2026-08-06 补:这道保护只覆盖「重试链」——**首次**提交撞上结构化 5xx 时
     //   pendingKeyBeforeRequest 为空,照样弃号。5xx 后端可能已落库,必须保号(统一口径见
     //   outcome-classification.ts)。
-    const refusal = new DRequestError(formatAdminApiError(result?.message, `D_REQUEST_FAILED_${response.status}`), response.status, result?.code, result?.message);
+    const refusal = new DRequestError(formatAdminApiError(result?.message, `D_REQUEST_FAILED_${response.status}`, method === "GET" ? "read" : "write"), response.status, result?.code, result?.message);
     if (preparationWrite && commandKey && !pendingKeyBeforeRequest && !isExplicitRejection(refusal)) {
       throw new DOutcomeUnknownError(commandKey);
     }
@@ -2020,8 +2044,15 @@ function normalizeD4Page(value: unknown): PageResult<D4Bill> {
 /** FEAT-WD01 参数默认值，仅供“恢复默认”形成一次真实后端写入。 */
 /** 值域(规格 §2):小额线 0–500(0=关闭快车道);到账时效 1–168 小时(即 1 小时–7 天)。 */
 export const D5_SMALL_AMOUNT_THRESHOLD_MAX = 500;
+export const D5_MIN_USDT_MAX = 999999999999;
+
+export function isD5MinimumUsdt(value: number) {
+  return Number.isInteger(value) && value >= 0 && value <= D5_MIN_USDT_MAX;
+}
 export const D5_PAYOUT_SLA_HOURS_MIN = 1;
 export const D5_PAYOUT_SLA_HOURS_MAX = 168;
+export const D5_ADDRESS_CHANGE_COOLDOWN_DAYS_MAX = 365;
+export const D5_ADDRESS_EFFECTIVE_DELAY_HOURS_MAX = D5_ADDRESS_CHANGE_COOLDOWN_DAYS_MAX * 24;
 /** FEAT-WD02 三网络确认费默认值，仅用于恢复默认按钮；读取缺失时必须失败关闭。 */
 export const D5_NETWORK_CONFIRM_FEE_DEFAULT = { trc20: 1, bep20: 1, erc20: 5 } as const;
 /** FEAT-WD02 网络确认费值域上限(USD)。uniapp isNetworkFeeConfigUsable pin 同数字系(26→false / 30→invalid 两侧固定靶)。 */
@@ -2029,13 +2060,22 @@ export const D5_NETWORK_CONFIRM_FEE_MAX = 25;
 
 /** @internal 导出仅供契约测试做**行为**验证 —— 源码 regex 断言抓不到「判据写了但没被消费」。 */
 export function normalizeD5Params(value: unknown): D5Params {
+  return parseD5Params(value);
+}
+
+type D5ReceiptSnapshot = Omit<D5Params, "minUsdt"> & { minUsdt: number | undefined };
+
+function parseD5Params(value: unknown): D5Params;
+function parseD5Params(value: unknown, permitLegacyMinimum: boolean): D5ReceiptSnapshot;
+function parseD5Params(value: unknown, permitLegacyMinimum = false): D5ReceiptSnapshot {
   const raw = d5Object(value, "root");
   const source = d5Object(raw.sourceByField, "sourceByField");
+  const legacyMinimum = permitLegacyMinimum && raw.minUsdt === undefined && source.minUsdt === undefined;
   // FEAT-WD02:networkFeeRatio/Min/Max 与 penaltyFeeRate 已随旧费模型删除,不再要求其
   // sourceByField 条目(旧后端多发的条目被无害忽略);networkConfirmFeeUsd 的来源条目
   // 现已由真实后端整组下发，缺失时禁止继续编辑。
   const sourceKeys = [
-    "dailyLimitCount", "balanceMaxRatio",
+    "dailyLimitCount", "balanceMaxRatio", ...(legacyMinimum ? [] : ["minUsdt"]),
     "networkConfirmFeeUsd", "networkEnabled", "nexFeeOffsetRate", "smallAmountThresholdUsd", "payoutSlaHours",
     "cooldownDays", "complianceHoldEnabled",
   ];
@@ -2047,6 +2087,20 @@ export function normalizeD5Params(value: unknown): D5Params {
     }
     sourceByField[key] = item;
   });
+  const addressProtection: Pick<D5Params, "addressEffectiveDelayHours" | "addressChangeCooldownDays"> = {};
+  const addressFields = ["addressEffectiveDelayHours", "addressChangeCooldownDays"] as const;
+  if (addressFields.some((key) => raw[key] !== undefined || source[key] !== undefined)) {
+    for (const key of addressFields) {
+      const value = d5Integer(raw[key], key, 1);
+      const max = key === "addressEffectiveDelayHours"
+        ? D5_ADDRESS_EFFECTIVE_DELAY_HOURS_MAX : D5_ADDRESS_CHANGE_COOLDOWN_DAYS_MAX;
+      if (value > max || source[key] !== "d5") {
+        throw new Error(formatAdminApiError("D5_RESPONSE_INVALID", `D5_RESPONSE_INVALID:${key}`));
+      }
+      addressProtection[key] = value;
+      sourceByField[key] = "d5";
+    }
+  }
   let complianceReviewThresholdUsdt: number | null = null;
   if (raw.complianceReviewThresholdUsdt !== undefined || source.complianceReviewThresholdUsdt !== undefined) {
     complianceReviewThresholdUsdt = d5Number(raw.complianceReviewThresholdUsdt, "complianceReviewThresholdUsdt");
@@ -2091,11 +2145,13 @@ export function normalizeD5Params(value: unknown): D5Params {
         throw new Error("提现网络实际状态加载不完整，请刷新后再试");
     }
   }
-  const result: D5Params = {
+  const result: D5ReceiptSnapshot = {
     networkStatus, effectiveNetworks, networkStatusReliable,
+    ...addressProtection,
     version: d5Integer(raw.version, "version", 0),
     dailyLimitCount: d5Integer(raw.dailyLimitCount, "dailyLimitCount", 1),
     maxBalanceRatio: d5Number(raw.balanceMaxRatio, "balanceMaxRatio"),
+    minUsdt: legacyMinimum ? undefined : d5Number(raw.minUsdt, "minUsdt"),
     networkConfirmFeeUsd: (() => {
           const group = d5Object(raw.networkConfirmFeeUsd, "networkConfirmFeeUsd");
           return {
@@ -2135,6 +2191,7 @@ export function normalizeD5Params(value: unknown): D5Params {
   };
   const confirmFees = result.networkConfirmFeeUsd;
   if (result.dailyLimitCount > 10
+      || result.minUsdt !== undefined && !isD5MinimumUsdt(result.minUsdt)
       || result.maxBalanceRatio < 0.5 || result.maxBalanceRatio > 1
       // FEAT-WD02:三网络确认费值域 [0, 25](与 uniapp isNetworkFeeConfigUsable 同数字系)。
       || [confirmFees.trc20, confirmFees.bep20, confirmFees.erc20]
@@ -2180,8 +2237,9 @@ export async function fetchD1TopupFlows(params: { status?: string; userId?: numb
   return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`));
 }
 
-export async function fetchD1BankOrders(params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number }, bankManualAuthEpoch = adminAuthLifecycleEpoch()) {
-  const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch }));
+/** localReadAuth 只给人工入账的结果核对用：登录失效时就地退出、保留待确认记录。普通列表和计数走统一退出（ST-47）。 */
+export async function fetchD1BankOrders(params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number }, bankManualAuthEpoch = adminAuthLifecycleEpoch(), localReadAuth = false) {
+  const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth }));
   assertD1BankManualAuthEpoch(bankManualAuthEpoch);
   return page;
 }
@@ -2219,7 +2277,7 @@ async function submitD1BankManualCredit(path: string, body: string, commandKey?:
   const retainedKey = pendingMutations.get(fingerprint) ?? commandKey;
   try {
     const intentNo = path.split("/")[3];
-    const latest = await fetchD1BankOrders({ keyword: intentNo, pageNum: 1, pageSize: 20 }, authEpoch);
+    const latest = await fetchD1BankOrders({ keyword: intentNo, pageNum: 1, pageSize: 20 }, authEpoch, true);
     assertD1BankManualAuthEpoch(authEpoch);
     const order = latest.records.find(value => value.intentNo === intentNo);
     if (!order || order.status !== "CREDITED" || order.creditedUsdt <= 0) throw new Error("人工入账结果未知");
@@ -2288,7 +2346,7 @@ export async function writeoffD1Reconciliation(channelCode: string, method: "CON
   }));
 }
 
-export async function fetchD2Withdrawals(params: { status?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string; ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number }) {
+export async function fetchD2Withdrawals(params: { status?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string; ipSegment?: string; sortBy?: string; sortDirection?: string; createdFrom?: string; createdTo?: string; pageNum?: number; pageSize?: number }) {
   return normalizeD2Page(await apiRequest<unknown>("finance", `/withdrawals${buildQuery(params)}`));
 }
 
@@ -2582,6 +2640,7 @@ export async function downloadD3Csv(
   idempotencyKey: string,
 ) {
   const exportPath = kind === "reconciliation" ? "/reconciliation/export" : "/liabilities/export";
+  const requestEpoch = adminAuthLifecycleEpoch();
   const response = await guardedFetch(`/api/admin/treasury${exportPath}`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
@@ -2592,7 +2651,8 @@ export async function downloadD3Csv(
   const contentType = response.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
   if (!response.ok || contentType !== "text/csv" || outcomeUnknown) {
     const result = (await response.json().catch(() => null)) as ApiResult<unknown> | null;
-    if (isAdminAuthFailure(result?.code === 401 ? 401 : response.status, result?.message)) resetAdminSession();
+    if (isAdminAuthFailure(result?.code === 401 ? 401 : response.status, result?.message)
+      && requestEpoch === adminAuthLifecycleEpoch()) resetAdminSession();
     if (outcomeUnknown || isIdempotencyOutcomeOpen(result?.message)
       || outcomeStaysUnknown(response.status, result?.code)) {
       throw new DOutcomeUnknownError(idempotencyKey);
@@ -2742,12 +2802,30 @@ export async function fetchD5WithdrawalParams() {
 // FEAT-WD02:networkConfirmFeeUsd 以**整组对象**为变更单位(三值一次 PUT,任一失败全回滚 ——
 // 沿用旧三件套的原子提交先例);不提供单键补丁,防止三网络费半更新。
 export type D5OwnedChanges = Partial<Pick<D5Params,
-  "dailyLimitCount" | "maxBalanceRatio" | "networkConfirmFeeUsd" | "networkEnabled" | "nexFeeOffsetRate"
-  | "smallAmountThresholdUsd" | "payoutSlaHours">>;
+  "dailyLimitCount" | "maxBalanceRatio" | "minUsdt" | "networkConfirmFeeUsd" | "networkEnabled" | "nexFeeOffsetRate"
+  | "smallAmountThresholdUsd" | "payoutSlaHours" | "addressEffectiveDelayHours" | "addressChangeCooldownDays">>;
 
 export function d5WithdrawalLimitsValues(changes: D5OwnedChanges, expectedVersion: number) {
   const { maxBalanceRatio, ...values } = changes;
   return { ...values, balanceMaxRatio: maxBalanceRatio, expectedVersion };
+}
+
+function verifyD5Replay(data: unknown, changes: D5OwnedChanges, expectedVersion: number) {
+  const snapshot = parseD5Params(data, changes.minUsdt === undefined);
+  const requested = Object.entries(d5WithdrawalLimitsValues(changes, expectedVersion))
+    .filter(([field, value]) => field !== "expectedVersion" && value !== undefined);
+  const returned = { ...snapshot, balanceMaxRatio: snapshot.maxBalanceRatio };
+  const updated = snapshot.updatedFields;
+  if (snapshot.version !== expectedVersion + 1 || updated?.length !== requested.length
+    || !requested.every(([field, value]) => {
+      if (!updated.includes(field)) return false;
+      const actual = returned[field as keyof typeof returned];
+      if (typeof value !== "object" || value === null) return actual === value;
+      return !!actual && typeof actual === "object" && Object.entries(value)
+        .every(([network, changed]) => (actual as Record<string, unknown>)[network] === changed);
+    })) {
+    throw new Error("D5_RESPONSE_INVALID");
+  }
 }
 
 export async function updateD5WithdrawalLimits(
@@ -2757,6 +2835,7 @@ export async function updateD5WithdrawalLimits(
   operator: string,
   /** 页面自己保存的命令号；结果未知后按原操作重试时传同一个（OP-94）。 */
   commandKey?: string,
+  replay = false,
 ) {
   const payload = { ...d5WithdrawalLimitsValues(changes, expectedVersion), reason, operator };
   let data: Record<string, unknown>;
@@ -2773,6 +2852,26 @@ export async function updateD5WithdrawalLimits(
     }
     throw cause;
   }
+  if (commandKey && replay) {
+    readWriteResult(commandKey, () => verifyD5Replay(data, changes, expectedVersion));
+    return;
+  }
+  // An older same-key receipt can succeed with the pre-minimum response shape.
+  if (commandKey && data.minUsdt === undefined && changes.minUsdt === undefined) {
+    try {
+      return await fetchD5WithdrawalParams();
+    } catch {
+      throw new DOutcomeUnknownError(commandKey);
+    }
+  }
   // 写成功了，回来的内容读不懂也算结果未知，不能当失败丢号（OP-91）。
-  return commandKey ? readWriteResult(commandKey, () => normalizeD5Params(data)) : normalizeD5Params(data);
+  const normalize = () => {
+    const result = normalizeD5Params(data);
+    if ((changes.addressEffectiveDelayHours !== undefined && result.addressEffectiveDelayHours === undefined)
+        || (changes.addressChangeCooldownDays !== undefined && result.addressChangeCooldownDays === undefined)) {
+      throw new Error(formatAdminApiError("D5_RESPONSE_INVALID", "D5_RESPONSE_INVALID:addressProtection"));
+    }
+    return result;
+  };
+  return commandKey ? readWriteResult(commandKey, normalize) : normalize();
 }

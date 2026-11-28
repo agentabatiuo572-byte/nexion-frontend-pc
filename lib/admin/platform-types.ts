@@ -1,7 +1,9 @@
 import type { ComputeTaskConfig } from "./e2-compute-config";
+import type { SkuTaglineTranslations } from "./e1-product-copy";
 
 export interface TaskSimulation {
   durationMinutes: number;
+  durationSeconds?: number;
   baseReward: number | string;
   asset: "USDT" | "UVT";
   enabled: boolean;
@@ -51,6 +53,7 @@ export interface OpsSku {
   id: string;
   tier?: string;
   tagline?: string;
+  taglineTranslations?: SkuTaglineTranslations;
   badge?: string;
   gpu?: string;
   specDocumentTitle?: string;
@@ -79,6 +82,9 @@ export interface OpsSku {
   shareYieldMax?: number;
   baseRate?: string;
   sold?: number;
+  displaySoldBase?: number;
+  liveActivityVisible?: boolean;
+  storeSortOrder?: number;
   /** 服务端已有商品属性；编辑表单不开放修改，但全量保存须保留。 */
   rating?: number;
   reviews?: number;

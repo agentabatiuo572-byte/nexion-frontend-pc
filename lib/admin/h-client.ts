@@ -1,15 +1,19 @@
-import { h3QuestConfigWriteRefusal } from "./h3-contract";
+import { H3_PRODUCT_DETAIL_ROUTE_PREFIX, h3QuestConfigWriteRefusal, type H3Model } from "./h3-contract";
+import { SKU_SERIES_CODES } from "./device-monthly-target";
 import { h5RuleWriteRefusal } from "./h5-contract";
 import { parseH4StatisticsJson, readH4Statistics } from "./h4-statistics";
-import { h4CommandRequest, markH4Read } from "./h4-mutations";
+import { h4CommandRequest } from "./h4-mutations";
 import { validEventCopyReadiness, type EventCopyReadiness } from "./event-rule-form";
-import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { isAdminAuthFailure } from "@/lib/admin/auth-session";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { validateH1DialValue } from "@/lib/admin/h1-dial-validation";
+import { fetchDirectCommandReceiptDetails } from "./direct-command-receipt";
 import { depositPolicyUnits } from "@/lib/admin/cregis-deposit-policy";
 import { validateH7VoucherMoneyPrecision } from "./h7-voucher-money";
+import { buyListProductNos, H2_BUY_LIST_PATH, isBuyListReceipt, type BuyListWrite } from "./h2-trial-purchase";
 
 interface ApiResult<T> {
   code: number;
@@ -196,11 +200,11 @@ export async function growthRequest<T>(path: string, init?: RequestInit, idempot
     : (path === "/quest-events/events-overview" || path === "/quest-events/wheel-daily-usage") ? response.text().then(parseH4StatisticsJson) : response.json()).catch(() => null)) as ApiResult<T> | null;
   const unknownOutcome = strictOutcome && response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown";
   if (!response.ok || !result || result.code !== 0 || unknownOutcome) {
-    const error = new Error(formatAdminApiError(result?.message, `GROWTH_REQUEST_FAILED_${response.status}`, "write", result?.data));
+    const error = new Error(formatAdminApiError(result?.message, `GROWTH_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read", result?.data));
     // 带上 HTTP 状态码 + 回执是否读得出:H8 的稳定命令号靠它们区分「后端明确拒绝(4xx)」与
     // 「结果未知(5xx / 回执读不出)」。growth proxy 后端不可达时返回的是**带 JSON body 的 503**,
     // 只认解析异常会把它误判成确定性失败。网络层异常已由 guardedFetch 接管(抛出的 Error 没有 status)。
-    Object.assign(error, { status: response.status, reasonCode: result?.message, apiCode: result?.code, apiMessage: result?.message, bodyUnreadable: result === null, unknownOutcome });
+    Object.assign(error, { status: response.status, reasonCode: result?.message, apiCode: result?.code, apiMessage: result?.message, details: result?.data, bodyUnreadable: result === null, unknownOutcome });
     throw error;
   }
   return result.data as T;
@@ -325,7 +329,7 @@ export async function fetchH2Trials(pageNum = 1, pageSize = 20): Promise<Record<
   return growthRequest<Record<string, any>>(`/trials?pageNum=${pageNum}&pageSize=${pageSize}`);
 }
 
-export function createH2CommandKey(prefix: "h2-param") {
+export function createH2CommandKey(prefix: "h2-param" | "h2-buy-list") {
   return nextIdempotencyKey(prefix);
 }
 
@@ -335,11 +339,44 @@ export function isH2OutcomeUnknown(error: unknown) {
   return typeof status !== "number" || !!bodyUnreadable || isIdempotencyOutcomeOpen(apiMessage) || outcomeStaysUnknown(status, apiCode);
 }
 
-export async function updateH2TrialParam(key: string, value: string, reason: string, commandKey: string) {
+export async function updateH2TrialParam(key: string, value: string, reason: string, commandKey: string, expectedValue?: string) {
   return growthRequest<Record<string, any>>(
     `/trials/params/${encodeURIComponent(key)}`,
-    { method: "PATCH", body: commandBody(key, value, reason), headers: { "Idempotency-Key": commandKey } },
+    { method: "PATCH", body: commandBody(key, value, reason, undefined, expectedValue), headers: { "Idempotency-Key": commandKey } },
   );
+}
+
+export function fetchH2TrialParamReceipt(key: string, commandKey: string, actorId: number) {
+  return fetchDirectCommandReceiptDetails(`GROWTH:H2:TRIAL_PARAM_UPDATE:${key.toUpperCase()}`, commandKey, actorId);
+}
+
+export async function updateH2TrialBuyList(input: BuyListWrite) {
+  try {
+    const receipt = await growthRequest<unknown>(H2_BUY_LIST_PATH, {
+      method: "PUT", body: JSON.stringify(input),
+    }, undefined, true);
+    if (!isBuyListReceipt(receipt, input)) return { kind: "unknown" } as const;
+    return { kind: "saved" } as const;
+  } catch (cause) {
+    const error = cause as Error & { status?: number; apiCode?: number; apiMessage?: string; details?: { productNo?: unknown; reason?: unknown }; unknownOutcome?: boolean };
+    if (error.unknownOutcome || !Number.isInteger(error.apiCode)
+      || [408, 425, 429].some((status) => status === error.status || status === error.apiCode)
+      || error.apiMessage?.startsWith("IDEMPOTENCY_") || isH2OutcomeUnknown(error)) return { kind: "unknown" } as const;
+    if (isAdminAuthFailure(error.status ?? 0, error.apiMessage) || error.apiCode === 401) return { kind: "unauthenticated" } as const;
+    if (error.apiMessage === "TRIAL_OPTIONS_ACTOR_MISMATCH") {
+      return { kind: "accountMismatch", message: displayAdminError(error) } as const;
+    }
+    if (error.status === 403 || error.apiCode === 403) return { kind: "forbidden" } as const;
+    if (error.apiMessage === "TRIAL_OPTIONS_VERSION_CONFLICT") return { kind: "conflict" } as const;
+    // The same number with other content: an operation is recorded under it, so this answer settles nothing here.
+    if (error.apiMessage === "TRIAL_OPTIONS_REQUEST_CHANGED") return { kind: "unknown" } as const;
+    if (error.apiMessage === "TRIAL_OPTIONS_PRODUCT_UNAVAILABLE") {
+      const { productNo, reason } = error.details ?? {};
+      const refused = typeof productNo === "string" && buyListProductNos(input).includes(productNo) ? productNo : undefined;
+      return { kind: "rejected", message: displayAdminError(error), productNo: refused, reason } as const;
+    }
+    return { kind: "rejected", message: displayAdminError(error), productNo: undefined, reason: undefined } as const;
+  }
 }
 
 export async function cancelH2TrialSession(sessionId: string, reason: string) {
@@ -387,13 +424,34 @@ export function validateH4OverviewEvents(events: unknown) {
     }
 }
 
+function readH3ProductActionTargets(value: unknown): Pick<H3Model, "productActionTargets" | "productActionTargetsComplete"> {
+  if (!Array.isArray(value)) throw new Error("H3_RESPONSE_INVALID");
+  const targets = value.flatMap((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const { productNo, name, actionRoute, openable, seriesCode, roiEligible } = item as Record<string, unknown>;
+    if (typeof productNo !== "string" || !/^[A-Za-z0-9._~-]{1,96}$/.test(productNo)
+      || typeof name !== "string" || !name.trim()
+      || actionRoute !== H3_PRODUCT_DETAIL_ROUTE_PREFIX + productNo
+      || typeof openable !== "boolean" || typeof roiEligible !== "boolean"
+      || (seriesCode !== null && (typeof seriesCode !== "string" || !SKU_SERIES_CODES.some(code => code === seriesCode)))) return [];
+    return [{ productNo, name, actionRoute, openable, seriesCode, roiEligible }];
+  });
+  const complete = targets.length === value.length;
+  return {
+    productActionTargets: !complete && targets.length === 0 ? null : targets,
+    productActionTargetsComplete: complete,
+  };
+}
+
 export async function fetchH3QuestEvents(section: "tasks" | "events" = "tasks"): Promise<Record<string, any>> {
-  if (section === "tasks") return growthRequest<Record<string, any>>("/quest-events/tasks");
-  markH4Read("overview", false);
+  if (section === "tasks") {
+    const result = await growthRequest<Record<string, any>>("/quest-events/tasks");
+    if (result?.productActionTargets === undefined) return result;
+    return { ...result, ...readH3ProductActionTargets(result.productActionTargets) };
+  }
   const result = await growthRequest<Record<string, any>>("/quest-events/events-overview");
   validateH4OverviewEvents(result.events);
   Object.assign(result, readH4Statistics(result));
-  markH4Read("overview", true);
   return result;
 }
 
@@ -545,13 +603,25 @@ export async function updateH3QuestConfig(key: string, value: string, reason: st
   );
 }
 
+export type H4EventRewardAmount = { asset: "USDT" | "UVT"; amount: string };
+export function isH4EventRewardAmount(value: unknown): value is H4EventRewardAmount {
+  if (!value || typeof value !== "object") return false;
+  const { asset, amount } = value as Partial<H4EventRewardAmount>;
+  return (asset === "USDT" || asset === "UVT") && typeof amount === "string" && /^\d+(?:\.\d+)?$/.test(amount);
+}
+
 /** Backend owns rule presence, asset comparison, status and the reward window. This endpoint does not mutate. */
-export async function previewH4EventReward(eventId: string, value: string, expectedValue: string, reason: string) {
-  const result = await growthRequest<{ approvalRequired: boolean; current: string; proposed: string }>(
+export async function previewH4EventReward(eventId: string, value: string, expectedValue: string, reason: string, signal?: AbortSignal) {
+  const result = await growthRequest<{
+    approvalRequired: boolean; current: string; proposed: string;
+    currentReward?: H4EventRewardAmount | null; proposedReward?: H4EventRewardAmount;
+  }>(
     `/quest-events/events/${encodeURIComponent(eventId)}/reward/preview`,
-    { method: "POST", body: commandBody("reward", value, reason, currentAdminOperator(), expectedValue) },
+    { method: "POST", body: commandBody("reward", value, reason, currentAdminOperator(), expectedValue), signal },
   );
-  if (!result || typeof result.approvalRequired !== "boolean" || typeof result.current !== "string" || typeof result.proposed !== "string")
+  if (!result || typeof result.approvalRequired !== "boolean" || typeof result.current !== "string" || typeof result.proposed !== "string"
+    || (result.currentReward != null && !isH4EventRewardAmount(result.currentReward))
+    || (result.proposedReward !== undefined && !isH4EventRewardAmount(result.proposedReward)))
     throw new Error("活动奖励预览不完整，本次未提交；请重新读取活动后核对。");
   return result;
 }
@@ -560,8 +630,16 @@ export async function updateH4EventReward(eventId: string, value: string, expect
   return h4EventMutation(eventId, "reward", value, expectedValue, reason);
 }
 
-export async function updateH4EventStatus(eventId: string, value: string, expectedValue: string, reason: string) {
-  return h4EventMutation(eventId, "status", value, expectedValue, reason);
+export async function previewH4EventStatus(eventId: string, value: string, expectedValue: string, reason: string) {
+  const preview = await growthRequest<{ approvalRequired: boolean }>(`/quest-events/events/${encodeURIComponent(eventId)}/status/preview`, {
+    method: "POST", body: commandBody("status", value, reason, currentAdminOperator(), expectedValue),
+  });
+  if (!preview || typeof preview.approvalRequired !== "boolean") throw new Error("H4_RESPONSE_INVALID");
+  return preview.approvalRequired;
+}
+
+export async function updateH4EventStatus(eventId: string, value: string, expectedValue: string, reason: string, approvalRequired: boolean) {
+  return h4EventMutation(eventId, "status", value, expectedValue, reason, approvalRequired);
 }
 
 export async function updateH4EventFeatured(eventId: string, value: boolean, expectedValue: boolean, reason: string) {
@@ -574,11 +652,13 @@ async function h4EventMutation(
   value: string | boolean,
   expectedValue: string | boolean,
   reason: string,
+  approval = false,
 ) {
   return h4CommandRequest(
     `/quest-events/events/${encodeURIComponent(eventId)}/${field}`,
     { method: "PATCH", body: commandBody(field, value, reason, currentAdminOperator(), expectedValue) },
     `活动${field === "reward" ? "奖励" : field === "status" ? "状态" : "主推"} · ${eventId}`,
+    approval,
   );
 }
 
@@ -946,7 +1026,14 @@ function h8IsoInstant(value: unknown, field: string): string {
   return text;
 }
 
-export function parseH8ReferralRewardOverview(value: unknown): H8ReferralRewardOverview {
+export function h8EffectiveAt(value: unknown, field = "effectiveAt") {
+  const instant = h8IsoInstant(value, field);
+  if (Date.parse(instant) === 0) throw new Error("H8_EFFECTIVE_AT_INVALID");
+  return instant;
+}
+
+/** A frozen journal is historical evidence, even when its start date needs correction. */
+export function parseH8RewardSnapshot(value: unknown): H8ReferralRewardOverview {
   const root = h8Record(value, "root");
   const params = h8Record(root.params, "params");
   const effective = h8Record(root.effectiveRewards, "effectiveRewards");
@@ -1023,6 +1110,12 @@ export function parseH8ReferralRewardOverview(value: unknown): H8ReferralRewardO
   };
 }
 
+export function parseH8ReferralRewardOverview(value: unknown): H8ReferralRewardOverview {
+  const overview = parseH8RewardSnapshot(value);
+  h8EffectiveAt(overview.effectiveAt);
+  return overview;
+}
+
 export async function fetchH8ReferralRewards(cursor = ""): Promise<H8ReferralRewardOverview> {
   const query = cursor ? `?cursor=${encodeURIComponent(cursor)}&pageSize=20` : "?pageSize=20";
   return parseH8ReferralRewardOverview(await growthRequest<unknown>(`/referral-rewards${query}`));
@@ -1030,7 +1123,11 @@ export async function fetchH8ReferralRewards(cursor = ""): Promise<H8ReferralRew
 
 /** Eligibility is a point-in-time read, not a promise of release or sufficient coverage. */
 export async function fetchH8SettlementEligibility(invitedUserId: number): Promise<H8SettlementEligibility> {
-  const row = h8Record(await growthRequest<unknown>(`/referral-rewards/settlements/eligibility?invitedUserId=${encodeURIComponent(invitedUserId)}`), "eligibility");
+  return parseH8SettlementEligibility(await growthRequest<unknown>(`/referral-rewards/settlements/eligibility?invitedUserId=${encodeURIComponent(invitedUserId)}`));
+}
+
+export function parseH8SettlementEligibility(value: unknown): H8SettlementEligibility {
+  const row = h8Record(value, "eligibility");
   const boolean = (key: string, nullable = false): boolean | null => {
     if (nullable && row[key] === null) return null;
     if (typeof row[key] !== "boolean") h8Invalid(`eligibility.${key}`);
@@ -1038,7 +1135,7 @@ export async function fetchH8SettlementEligibility(invitedUserId: number): Promi
   };
   return {
     invitedUserId: h8PositiveCount(row.invitedUserId, "eligibility.invitedUserId"),
-    effectiveAt: h8IsoInstant(row.effectiveAt, "eligibility.effectiveAt"),
+    effectiveAt: h8EffectiveAt(row.effectiveAt, "eligibility.effectiveAt"),
     configReady: boolean("configReady")!,
     registeredAt: row.registeredAt === null ? null : h8IsoInstant(row.registeredAt, "eligibility.registeredAt"),
     walletPresent: boolean("walletPresent", true), settled: boolean("settled", true),
@@ -1203,7 +1300,9 @@ export const h3CommandStorage = {
   list: () => Object.entries(h3Stores).flatMap(([store, commands]) => commands.list().map(record => ({ store: store as H3CommandStore, record }))),
   remember: (store: H3CommandStore, record: PendingMutationRecord) => h3Stores[store].remember(record.fingerprint, record.commandKey, record),
   forget: (store: H3CommandStore, record: PendingMutationRecord) => h3Stores[store].forget(record.fingerprint, record.commandKey),
-  durable: (store: H3CommandStore, record: PendingMutationRecord) => h3Stores[store].isDurablyStored(record.fingerprint, record.commandKey),
+  markReplayRejected: (store: H3CommandStore, fingerprint: string, commandKey: string, code: string) =>
+    h3Stores[store].markReplayRejected(fingerprint, commandKey, code),
+  durable: (store: H3CommandStore, record: Pick<PendingMutationRecord, "fingerprint" | "commandKey">) => h3Stores[store].isDurablyStored(record.fingerprint, record.commandKey),
 };
 
 export class H3BindingOutcomeUncertainError extends Error {

@@ -4,15 +4,87 @@
  * H4「既有活动与转盘」页签的展示件：既有活动卡、App 上的样子、转盘概率条、奖档表、护栏卡、确认框里的概率对比。
  * 只排版：数据由页面按后端读模型传进来，不发请求、不判权限、不改请求内容。
  */
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CalendarRange, CircleAlert, Clock3, EyeOff, Flag, Gift, Hourglass, CircleHelp, Languages, Smartphone, Star, Users } from "lucide-react";
-import { Button, Explain, Fact, Facts, MoreMenu, SegmentBar, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
+import { Button, Explain, Fact, Facts, MoreMenu, Notice, SegmentBar, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { EVENT_KIND_LABELS } from "@/lib/admin/event-rule-form";
 import type { H4EventCapabilities } from "@/lib/admin/h-client";
 import { EVENT_CONTENT_LOCALES, type EventCopyReadiness } from "@/lib/admin/event-rule-form";
 import { englishCopyHint, isEnglishCopy } from "@/lib/admin/content-language-rules";
 import { amountText, formatTime } from "./h4-promotion-ui";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+
+const buttonName = (element: Element) => element.getAttribute("aria-label") ?? element.textContent ?? "";
+/** 一张卡、一行是谁：重新读取会换节点，靠不变的编号（活动编码、期编号）认回来，不用会改的名称。 */
+const rowCode = (element: Element) => element.closest<HTMLElement>("[data-code]")?.dataset.code;
+type H4Opener = { node: HTMLElement; row: Element | null; code?: string; name: string };
+const openerOf = (node: Element | null): H4Opener | null => node instanceof HTMLElement && node !== document.body
+  ? { node, row: node.closest("[data-code]"), code: rowCode(node), name: buttonName(node) } : null;
+/**
+ * 抽屉关上后焦点回打开它的按钮（CP-66）：按钮重画过就在同一编号的那张卡、那一行里找同名的，没有就落到这一块的标题，不落到 body。
+ * 抽屉和确认框都收完再看（都收完前不抢焦点）；焦点已被点到别处时不动。
+ * 点了按钮、抽屉要等读完才开的，开之前用返回的 from 记下点的是哪个按钮。
+ */
+export function useH4DrawerFocus(open: boolean, panelId: string) {
+  const opener = useRef<H4Opener | null>(null);
+  const clicked = useRef<H4Opener | null>(null);
+  const wasOpen = useRef(false);
+  const shown = useRef(false);
+  // 打开那一刻按钮还没重画，先记下来。
+  if (open && !wasOpen.current) {
+    opener.current = clicked.current ?? openerOf(document.activeElement);
+    clicked.current = null;
+  }
+  wasOpen.current = open;
+  useEffect(() => {
+    if (open) { shown.current = true; return; }
+    if (!shown.current) return;
+    shown.current = false;
+    const from = opener.current;
+    let timer = 0, waits = 20;
+    const settle = () => {
+      // 抽屉还在收、或确认框比抽屉晚一步关（还在读最新）：等它们收完再看，最多 6 秒。
+      if (document.querySelector(".rd-modal, .rd-drawer[data-state='closed']") && waits-- > 0) { timer = window.setTimeout(settle, 300); return; }
+      // 焦点停在共用弹层给的临时落点（data-retry-landing，原卡重画后找不到原按钮时）也算还没去处，照样放回原卡。
+      if (document.activeElement && document.activeElement !== document.body && !document.activeElement.hasAttribute("data-retry-landing")) return;
+      const usable = (element: HTMLElement) => element.isConnected && element.getClientRects().length > 0 && !(element instanceof HTMLButtonElement && element.disabled);
+      const panel = document.getElementById(panelId);
+      // 提交成功后列表重读，卡片换了节点：按名字和编号找回那一张；列表还没读回来就再等。
+      const rows = panel ? [...panel.querySelectorAll<HTMLElement>("[data-code]")] : [];
+      if (from?.row && !from.row.isConnected && !rows.length && waits-- > 0) { timer = window.setTimeout(settle, 300); return; }
+      const row = from?.row?.isConnected ? from.row : rows.find(item => item.dataset.code === from?.code);
+      const same = row && from ? [...row.querySelectorAll<HTMLElement>("button")].filter(element => usable(element) && buttonName(element) === from.name) : [];
+      const target = from && usable(from.node) ? from.node : same.length === 1 ? same[0] : panel?.querySelector<HTMLElement>(".rd-panel-title");
+      if (target?.matches(".rd-panel-title")) target.tabIndex = -1;
+      target?.focus();
+    };
+    timer = window.setTimeout(settle, 300);
+    return () => window.clearTimeout(timer);
+  }, [open, panelId]);
+  return { from: (node: HTMLElement) => { clicked.current = openerOf(node); } };
+}
+
+export const H4_MISSING_ORIGINAL = "最新列表里已没有这个对象，你填的内容没有提交。";
+export const H4_OLD_RECORD_REJECTED = "原来的修改没有保存，记录太旧无法逐项对比，请按最新配置重新修改。";
+export const h4ReadConflict = (readLatest: () => Promise<boolean | void>) =>
+  new ConfirmReadConflict({ readLatest, renderNotice: action => <H4StaleNote readLatest={action} /> });
+/** title 按动作写：玩法第一次「开启」，既有活动「开放」。 */
+export const h4OpeningReadFailure = (cause: unknown, readLatest: () => Promise<boolean | void>, title = "开启前所需数据加载失败") =>
+  new ConfirmReadConflict({ preserveReason: true, readLatest,
+    renderNotice: retry => <Notice tone="danger" title={title}
+      action={<Button size="sm" onClick={retry}>重试</Button>}>{displayAdminReadError(cause)}</Notice> });
+
+/** 真实冲突（别人先改过）后的提示：拟改值留着、现在值换成最新的、旧理由清空，要重新填理由才能提交。结果未知的原请求恢复用原理由，是另一句提示。 */
+export function H4StaleNote({ readLatest, reading }: { readLatest?: () => void; reading?: boolean }) {
+  return <Notice tone="warn" title="别人先改过，这次没有保存"
+    action={readLatest && <Button size="sm" loading={reading} onClick={readLatest}>读取最新</Button>}>
+    {readLatest ? <>读取最新值后再核对；<span className="rd-keep">你填的还在，理由要重填。</span></>
+      : <>现在值已换成最新的；<span className="rd-keep">你填的内容还在，请重新填写操作理由。</span></>}
+  </Notice>;
+}
 
 // ===== 取值小工具：照旧页面原样 =====
 export function text(value: unknown, fallback = "-") {
@@ -46,6 +118,22 @@ export function legacyName(value: unknown): { text: string; legacy: boolean } {
   const legacy = /\bNEX\b/i.test(raw);
   return { text: nexGridBrandText(raw.replace(/\bNEX\b/gi, "UVT").replace(/\$\s?(?=\d)/g, "")).replace(/\bpoints\b/gi, "积分").replace(/\bdevice coupon\b/gi, "设备代金券"), legacy };
 }
+/**
+ * 既有活动奖励名给运营看时：按名字显示，只把名字里完整的金额词元（数字可带千分位，空格可有可无，币种 USDT、UVT、USD、VND、₫ 且是完整的词、大小写都认，
+ * 后面不紧跟「/币种」）的小数末尾 0 去掉；不舍入、不改正负号、不改大小写、不加千分位，带指数的和认不出的原样写。
+ * 名字原文照旧用于比较、预览和提交（OP-39）。旧回包缺少实额字段时沿用名称。App 显示的文字和奖项名不走这里。
+ */
+const NAME_AMOUNT = /(?<![\w.,])([+-]?(?:\d{1,3}(?:,\d{3})+|\d+))\.(\d+)(?![\d.eE])(?=[ \u00a0]?(?:USDT|UVT|USD|VND|₫)(?![\w])(?!\/[A-Za-z₫]))/gi;
+export function legacyRewardText(value: unknown): string {
+  return legacyName(value).text.replace(NAME_AMOUNT, (_, whole: string, fraction: string) => {
+    const kept = fraction.replace(/0+$/, "");
+    return kept ? `${whole}.${kept}` : whole;
+  });
+}
+export function actualRewardText(amount: unknown, asset: unknown): string {
+  return typeof amount === "string" && /^\d+(?:\.\d+)?$/.test(amount) && (asset === "UVT" || asset === "USDT")
+    ? `${amountText(amount)} ${asset}` : "—";
+}
 export function LegacyNameTag({ where }: { where: string }) {
   return <StatusTag tone="warn" icon={CircleAlert} explain={`系统存的${where}还写着 NEX（产品已改名 UVT），这里按真实类型写成 UVT；App 显示的也是存的名称（只做品牌替换）。改${where}时写成 UVT。`}>旧名称</StatusTag>;
 }
@@ -67,6 +155,8 @@ export type LegacyEvent = H4EventCapabilities & {
   deleteVersion?: string;
   deletable?: boolean;
   reward?: string;
+  rewardType?: "UVT" | "USDT" | null;
+  rewardAmount?: string | null;
   description?: string;
   rewardName?: string;
   featured?: boolean;
@@ -90,24 +180,26 @@ export function lifecycleOf(event: LegacyEvent, requiredLanguages: readonly Loca
 
 export function unknownTag(kind: "approval" | "direct") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "approval"
-    ? "没收到确定结果，审批单可能已经建成。先查询原结果，查不到再按原请求重试，不会建第二张单。"
-    : "没收到确定结果，可能已经生效。24 小时内可以按原请求重试，不会重复执行；现在读到的值证明不了原操作的结果。"}>结果未知</StatusTag>;
+    ? "没收到确定结果，审批单可能已经建成。先查询原操作，查不到再按原操作重试，不会建第二张单。"
+    : "没收到确定结果，可能已经生效。先查询原操作，明确查不到后才能按原操作重试。"}>结果未知</StatusTag>;
 }
 export function pendingTag(object: string) {
   return <StatusTag tone="warn" icon={Clock3} explain={`等另一位超级管理员在「操作记录与审批」批准。批准、驳回或撤回之前，${object}不能再改，调低和关闭也不行。`}>待审批</StatusTag>;
 }
-export function expiredTag(kind: "approval" | "direct") {
-  return <StatusTag tone="neutral" icon={Hourglass} explain={kind === "approval"
-    ? "原请求超过 24 小时，不能再重发，只能查询原审批单；记录继续保留。"
-    : "原请求超过 24 小时，不能再重发。直接保存的修改没有审批单可查，到「操作记录与审批」核对；记录继续保留。"}>已过期</StatusTag>;
+export function expiredTag() {
+  return <StatusTag tone="neutral" icon={Hourglass} explain={RETRY_EXPIRED_TEXT}>已过期</StatusTag>;
 }
 
 /** 走审批的修改在框里常显怎么生效：哪个方向要批、谁来批、批准前什么不变。 */
-/** 一行写清哪个方向要批准、谁来批；放进确认框的 Facts 里。 */
+/** 一行写清哪个方向要批准、谁来批；放进确认框的 Facts 里。行名和别的页一样叫「谁来批」（BUG-682 第 4 条）。 */
 export function ApprovalFact({ amplify, object }: { amplify: string; object: string }) {
-  return <Fact k="要批准的">{amplify}：另一位超级管理员批准前{object}不变</Fact>;
+  return <Fact k="谁来批">{amplify}<span className="rd-keep">要另一位超级管理员批准，</span><span className="rd-keep">批准前{object}不变</span></Fact>;
 }
 export const effectDirect = <StatusTag tone="progress" filled>立即生效</StatusTag>;
+/** 只存草稿：用户侧不变，灰底（VS-106）。 */
+export const effectDraft = <StatusTag tone="neutral" filled>保存草稿，线上不变</StatusTag>;
+/** 原操作结果未知时保存按钮的原因：抽屉主按钮和离开框用同一句。 */
+export const H4_UNKNOWN_SAVE = "原操作结果未知，先在本页顶部查询原操作";
 export const effectByDirection = (amplify = "让平台多付钱的修改") => <><StatusTag tone="progress" filled>调低立即生效</StatusTag><StatusTag tone="neutral" explain={`${amplify}要另一位超级管理员（需有审批批准权限）批准，批准前什么都不变；其余确认后立即生效。提交时由系统判断方向。`}>调高要批准</StatusTag></>;
 export const effectApproval = (note: string) => <StatusTag tone="progress" filled explain={`另一位超级管理员（需有审批批准权限）批准后才执行，批准前${note}不变。`}>批准后生效</StatusTag>;
 
@@ -163,7 +255,10 @@ export function EventCard({ event, zh, en, gaps, softGaps, rewardFromRule, requi
 }) {
   const life = lifecycleOf(event, requiredLanguages);
   const wheel = text(event.kind, "").toLowerCase() === "wheel";
-  const reward = legacyName(event.reward);
+  const hasRewardProjection = event.rewardType !== undefined || event.rewardAmount !== undefined;
+  const legacyReward = !hasRewardProjection && legacyName(event.reward).legacy;
+  // 上一行实际显示的奖励；「App 显示同上」按这一行和 App 原文是否完全一样判断（F04）。
+  const shownReward = hasRewardProjection ? actualRewardText(event.rewardAmount, event.rewardType) : legacyRewardText(event.reward);
   // 卡片先显示中文；中文没填用英文那一份并标出来；名称、说明中英文都没填时显示原文（App 中文也显示它）并标出来；都没有才写「未配置」。
   const originals = { name: text(event.name, ""), description: text(event.description, "") };
   const pick = (field: ContentField) => zh[field] ? { text: zh[field], en: false, original: false } : en[field] ? { text: en[field], en: true, original: false }
@@ -171,6 +266,9 @@ export function EventCard({ event, zh, en, gaps, softGaps, rewardFromRule, requi
   // App 上的奖励文字有后端给的事实（appRewardNames）时原样照它写，不换旧名、不改格式；旧数据没有时照旧按填的奖项名推。
   const appReward = event.appRewardNames ? { text: event.appRewardNames.zh } : null;
   const name = pick("name"), description = pick("description"), rewardName = event.appUsesAuthoredRewardName === false ? null : pick("rewardName");
+  const descriptionText = event.id === "evt-refer-5-get-pro" && zh.description
+    ? zh.description.replace(/正常\s*ACTIVE\s*[、，,]\s*非\s*sandbox\b/gi, "状态正常、非沙盒")
+    : description?.text;
   // 一张卡只标一次，标在第一处用了英文的地方；原文也一样。
   const firstEn = ([["name", name], ["description", description], ["rewardName", rewardName]] as const).find(([, value]) => value?.en)?.[0];
   const enTag = (field: ContentField) => firstEn === field ? <> <StatusTag tone="neutral" icon={Languages} explain={field === "rewardName" && rewardFromRule && !appReward ? "中文没填，这里显示的是英文那一份；App 中文显示玩法规则摘要。" : field === "rewardName" && appReward ? "中文没填，App 中文显示英文那一份。" : "中文没填，这里显示的是英文那一份。"}>英文</StatusTag></> : null;
@@ -181,7 +279,10 @@ export function EventCard({ event, zh, en, gaps, softGaps, rewardFromRule, requi
       <header className="h4-card-head">
         <div className="h4-card-title">
           <h3 data-empty={name ? undefined : ""}>{name?.text ?? "名称未配置"}{enTag("name")}{originalFields[0] === "name" && <> {originalTag}</>}</h3>
-          <span className="h4-card-meta"><span className="h4-card-kind">{KIND_LABEL(event.kind)}</span><span className="h4-mono" title={event.id}>{event.id}</span></span>
+          <span className="h4-card-meta">
+            <span className="h4-card-kind">{KIND_LABEL(event.kind)}</span>
+            <span className="h4-mono" aria-hidden="true">&nbsp;</span>
+          </span>
         </div>
         <span className="h4l-tags">
           {event.featured && <StatusTag tone="progress" icon={Star} explain="App 活动页把它放在主推位。同时只能有一个进行中的主推活动。">主推</StatusTag>}
@@ -189,17 +290,17 @@ export function EventCard({ event, zh, en, gaps, softGaps, rewardFromRule, requi
         </span>
       </header>
       <p className="h4l-desc" data-empty={description ? undefined : ""} data-user-content={description ? "" : undefined} data-clamp={description?.original ? "" : undefined} title={description?.original ? description.text : undefined}>
-        {originalFields[0] === "description" && <>{originalTag} </>}{description?.text ?? "说明未配置"}{enTag("description")}</p>
+        {originalFields[0] === "description" && <>{originalTag} </>}{descriptionText ?? "说明未配置"}{enTag("description")}</p>
       <dl className="h4l-facts">
         <div><dt><Gift size={14} aria-hidden />奖励</dt><dd>
-          {wheel ? <span className="h4-dim">按转盘奖池</span> : <>{reward.text || <span className="h4-dim">—</span>}{reward.legacy && <LegacyNameTag where="奖励文字" />}</>}
-          <small>{appReward ? <>{!wheel && appReward.text === text(event.reward, "") ? "App 显示同上" : `App 显示：${appReward.text || "—"}`}{enTag("rewardName")}</>
-            : rewardFromRule && !rewardName ? "App 显示玩法规则摘要" : rewardName ? <>{rewardName.text !== text(event.reward, "") ? `App 显示：${rewardName.text}` : "App 显示同上"}{enTag("rewardName")}</> : "奖项名未配置"}</small>
+          {wheel ? <span className="h4-dim">按转盘奖池</span> : <>{shownReward && shownReward !== "—" ? shownReward : <span className="h4-dim">—</span>}{legacyReward && <LegacyNameTag where="奖励文字" />}</>}
+          <small>{appReward ? <>{!wheel && appReward.text === shownReward ? "App 显示同上" : `App 显示：${appReward.text || "—"}`}{enTag("rewardName")}</>
+            : rewardFromRule && !rewardName ? "App 显示玩法规则摘要" : rewardName ? <>{rewardName.text !== shownReward ? `App 显示：${rewardName.text}` : "App 显示同上"}{enTag("rewardName")}</> : "奖项名未配置"}</small>
         </dd></div>
         {/* 后端的 condition 就是活动说明的原文（同一列），中文界面不再把原文另列成「参与条件」；说明在上面，原文在「App 上的文字」里。 */}
         <div><dt><Flag size={14} aria-hidden />地区</dt><dd>{event.geo ? <span className="h4l-clip" title={event.geo} data-user-content="">{event.geo}</span> : <span className="h4-dim">未设</span>}</dd></div>
         <div><dt><CalendarRange size={14} aria-hidden />时间</dt><dd>{!rule ? <span className="h4-dim">—</span>
-          : rule.startsAt || rule.endsAt ? <><span className="h4-num">{formatTime(rule.startsAt, "Asia/Shanghai")}</span> → <span className="h4-num">{formatTime(rule.endsAt, "Asia/Shanghai")}</span><small>北京时间 · 玩法{rule.enabled ? "已开启" : rule.ready ? "已关闭，配置已就绪" : "已关闭，配置没就绪"}</small></>
+          : rule.startsAt || rule.endsAt ? <><span className="h4l-range"><span className="h4-num">{formatTime(rule.startsAt, "Asia/Shanghai")}</span> → <span className="h4-num">{formatTime(rule.endsAt, "Asia/Shanghai")}</span></span><small>北京时间 · 玩法{rule.enabled ? "已开启" : rule.ready ? "已关闭，配置已就绪" : "已关闭，配置没就绪"}</small></>
           : <span className="h4-dim">未配置</span>}</dd></div>
         <div><dt><Users size={14} aria-hidden />参与</dt><dd>{event.trackable
           ? <span className="h4l-funnel"><span><b className="h4-num">{numericValue(event.joinCount)}</b> 参与</span><span aria-hidden>→</span><span><b className="h4-num">{numericValue(event.doneCount)}</b> 达标</span><span aria-hidden>→</span><span><b className="h4-num">{numericValue(event.claimCount)}</b> 已领</span></span>
@@ -222,7 +323,7 @@ export function EventPreview({ names, original, onEdit, canEdit, requiresAll, op
   requiredLanguages: readonly LocaleCode[];
   names: Record<LocaleCode, Record<"name" | "description" | "rewardName", string>>;
   original: Record<"name" | "description" | "rewardName", string>;
-  onEdit: (field: "name" | "description" | "rewardName", locale: LocaleCode) => void;
+  onEdit: (field: "name" | "description" | "rewardName", locale: LocaleCode) => () => void;
   canEdit: boolean;
   /** 还没开放，或玩法还能首次开启：必填语言都要填。 */
   requiresAll: boolean;
@@ -283,7 +384,7 @@ export function EventPreview({ names, original, onEdit, canEdit, requiresAll, op
               {hidden && <StatusTag tone="neutral" icon={EyeOff} explain={`App 的奖励一行显示系统按实际发放写的文字${appReward ? `（${LOCALE_NAME[locale]}：${appReward.text || "—"}）` : ""}，这一格填了也不显示，开放和开启玩法都不要求填。`}>App 不显示</StatusTag>}</span>
             {canEdit && (lockedReason
               ? <Button size="sm" variant="ghost" className="h4l-locale-edit" aria-label={`${value ? "编辑" : "填写"} ${LOCALE_NAME[locale]}${FIELD_NAME[field]}`} disabledReason={lockedReason}>{value ? "编辑" : "填写"}</Button>
-              : <button type="button" className="rd-link" aria-label={`${value ? "编辑" : "填写"} ${LOCALE_NAME[locale]}${FIELD_NAME[field]}`} onClick={() => onEdit(field, locale)}>{value ? "编辑" : "填写"}</button>)}
+              : <button type="button" className="rd-link" aria-label={`${value ? "编辑" : "填写"} ${LOCALE_NAME[locale]}${FIELD_NAME[field]}`} onClick={onEdit(field, locale)}>{value ? "编辑" : "填写"}</button>)}
           </li>;
         })}
       </ul>
@@ -324,7 +425,7 @@ export function WheelBar({ tiers, label = "每一档的中奖概率", values, qu
     ...(gap > 0 ? [{ key: "__gap", label: "空缺", value: gap, tone: "warn" as const, text: `还差 ${percentText(gap)}%` }] : []),
   ];
   return <div className="h4l-wheelbar">
-    {total > 100.0001 ? <p className="rd-gfx-note" data-kind="problem">概率合计 {percentText(total)}%，超过 100%，没有画图</p>
+    {total > 100.0001 ? <p className="rd-gfx-note" data-kind="problem">超过 100%，没有画图</p>
       : <SegmentBar label={label} quiet={quiet} segments={segments} legend={false} />}
   </div>;
 }

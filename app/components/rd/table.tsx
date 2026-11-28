@@ -40,6 +40,7 @@
  * - 内容能横向滚时固定列自带影子；行的焦点环画在格子上，固定列也看得全。
  *   上一条下一条切到视口外的行时自动滚过去。默认列按列表占满宽度定，不给抽屉留宽度。
  * - 对齐按 ST-02：文字、状态左对齐，金额、数量、百分比 align="right"；操作列传 sticky="end"，默认右对齐，贴表格右边，窄屏也看得全。空值写「—」。
+ * - 最后一列不是操作列、也要贴右边线时（详情页的记录表），这一列的 Th 和 Td 都传 fit：收到内容宽，空白交给前面的列，左边多留 24px（PRD §5A 两端对齐）。
  * - 加载用 <TableLoading columns={n} />；空和失败用 <TableMessage columns={n}>…</TableMessage> 放表体，
  *   失败不写「暂无数据」（T09）。
  * - 列选择只影响显示，不影响导出列和读取请求（ST-03）。按账号和表格记在 localStorage。
@@ -84,9 +85,9 @@ export function Table({ label, rowFocus, children, className, ...rest }: HTMLAtt
 }
 
 /** control 是勾选这类控件列，不是数据列，不算进默认 6 列。 */
-export function Th({ align, sticky, control, icon: Icon, tone, children, ...rest }: ThHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right"; sticky?: "start" | "end"; control?: boolean; icon?: LucideIcon; tone?: DomainTone }) {
+export function Th({ align, sticky, control, fit, icon: Icon, tone, children, ...rest }: ThHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right"; sticky?: "start" | "end"; control?: boolean; fit?: boolean; icon?: LucideIcon; tone?: DomainTone }) {
   return (
-    <th {...rest} scope={rest.scope ?? "col"} data-cp={control ? undefined : "column"} data-control={control ? "" : undefined} data-align={align ?? (sticky === "end" ? "right" : undefined)} data-sticky={sticky}>
+    <th {...rest} {...(fit ? { "data-fit": "end" } : null)} scope={rest.scope ?? "col"} data-cp={control ? undefined : "column"} data-control={control ? "" : undefined} data-align={align ?? (sticky === "end" ? "right" : undefined)} data-sticky={sticky}>
       <span className="rd-th-inner">
         {Icon && <span className="rd-th-icon" data-tone={tone ?? "system"}><Icon size={13} strokeWidth={1.9} aria-hidden /></span>}
         {children}
@@ -95,9 +96,9 @@ export function Th({ align, sticky, control, icon: Icon, tone, children, ...rest
   );
 }
 
-/** grow：这一列占满剩下的宽度，里面的 Cell 放不下才省略（长文本列，比如理由）。一张表最多一列。 */
-export function Td({ align, sticky, grow, children, ...rest }: TdHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right"; sticky?: "start" | "end"; grow?: boolean }) {
-  return <td {...rest} data-align={align ?? (sticky === "end" ? "right" : undefined)} data-sticky={sticky} data-grow={grow ? "" : undefined}>{children}</td>;
+/** grow：这一列占满剩下的宽度，里面的 Cell 放不下才省略（长文本列，比如理由）。一张表最多一列。fit：见文件头，和这一列的 Th 一起传。 */
+export function Td({ align, sticky, grow, fit, children, ...rest }: TdHTMLAttributes<HTMLTableCellElement> & { align?: "left" | "right"; sticky?: "start" | "end"; grow?: boolean; fit?: boolean }) {
+  return <td {...rest} {...(fit ? { "data-fit": "end" } : null)} data-align={align ?? (sticky === "end" ? "right" : undefined)} data-sticky={sticky} data-grow={grow ? "" : undefined}>{children}</td>;
 }
 
 /** mark 是常亮的行标记，和打开详情的 selected 无关：hit 是带单号进来定位到的行，danger 是对不上要核查的行。 */
@@ -135,17 +136,23 @@ export function Tr({ selected, mark, onOpen, children, onClick, onKeyDown, ...re
   );
 }
 
-/** 一格两行：第一行主值，第二行弱化。长文本单行省略，title 给全文，只是显示截断（ST-04）。单号这类不能截短的传 full（TX-28）。
+/** 一格两行：第一行主值，第二行弱化。长文本单行省略，title 给全文（可以用换行分两行写），只是显示截断（ST-04）；页面把第一行限成两行（line-clamp）时，两行放不下也算截断。单号这类不能截短的传 full（TX-28）。
+ *  主值里只有一段文字省略、后面还跟着图标按钮时，给那段文字加 rd-cell-clip，量它。
  *  mono 只给单号、哈希、地址（等宽字体）；金额、数量、日期传 num（Inter 等宽数字，VS-52）。
  *  传了 title 又真被切掉时，格子能用 Tab 聚焦，聚焦时气泡写全文；鼠标走原生 title。 */
 export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; sub?: ReactNode; mono?: boolean; num?: boolean; title?: string; full?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const [focused, setFocused] = useState(false);
+  /** 格子里自己有按钮或链接时，焦点落在它上面就显示全文，格子不再多一个 Tab 停靠点。 */
+  const [ownControl, setOwnControl] = useState(false);
   useEffect(() => {
     const box = ref.current;
     if (!title || !box) return;
-    const measure = () => setCut([...box.children].some((line) => line.scrollWidth > line.clientWidth + 1));
+    setOwnControl(!!box.querySelector("a[href], button"));
+    // 第一行是省略的按钮时（.rd-cell-link），量按钮本身；只有一段文字省略时（.rd-cell-clip），量那段。
+    const measure = () => setCut([...box.children, ...box.querySelectorAll(".rd-cell-link, .rd-cell-clip")].some((line) => line.scrollWidth > line.clientWidth + 1
+      || getComputedStyle(line).webkitLineClamp !== "none" && line.scrollHeight > line.clientHeight + 1));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(box);
@@ -153,7 +160,7 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
   }, [title, main, sub]);
   const cell = (
     <span ref={ref} className="rd-cell" data-mono={mono ? "" : undefined} data-num={num ? "" : undefined} data-full={full ? "" : undefined} title={title}
-      tabIndex={cut ? 0 : undefined} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+      tabIndex={cut && !ownControl ? 0 : undefined} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
       <span className="rd-cell-main">{main}</span>
       {sub !== undefined && sub !== null && <span className="rd-cell-sub">{sub}</span>}
     </span>
@@ -163,7 +170,7 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
     <Tooltip.Provider>
       <Tooltip.Root open={cut && focused}>
         <Tooltip.Trigger asChild>{cell}</Tooltip.Trigger>
-        <Tooltip.Portal><Tooltip.Content className="rd-tip" sideOffset={6}>{title}</Tooltip.Content></Tooltip.Portal>
+        <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" sideOffset={6}>{title}</Tooltip.Content></Tooltip.Portal>
       </Tooltip.Root>
     </Tooltip.Provider>
   );

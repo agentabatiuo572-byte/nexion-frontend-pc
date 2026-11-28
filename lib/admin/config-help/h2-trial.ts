@@ -10,6 +10,8 @@ export interface TrialParamHelp {
   what: string;
   /** 什么时候生效。 */
   when: string;
+  /** 谁按它算：有按设备优惠时，默认值管哪些设备（写在说明气泡的「备注」一行）。 */
+  who?: string;
   /** 这项改了影响谁，写在修改框的标题行（OP-48）。生效时间已在标签上，不写第二遍。 */
   impact?: string;
   /** 怎么填，放修改框：单位和范围。 */
@@ -65,7 +67,7 @@ export const TRIAL_PARAM_HELP: Record<string, TrialParamHelp> = {
     when: AT_PURCHASE,
     impact: "用户购买时按新比例算，进行中的试用也一样",
     how: "0–100 的百分比，0.5 就是减 0.5%，15 就是减 15%。",
-    howMore: "实际减的钱不超过「购买减价上限」，和试用收益抵扣、提前购买立减叠加。",
+    howMore: "实际减的钱不超过「购买减价上限」，和试用抵扣金、提前购买立减叠加。",
     where: "App 结算页「试用折扣」这一行",
     input: { unit: "%", min: 0, max: 100 },
     whatIf: (value) => (Number(value) === 0 ? "改成 0：用户购买时没有购买减价。" : `改成 ${value}：用户购买时售价减 ${value}%，不超过购买减价上限。`),
@@ -76,13 +78,13 @@ export const TRIAL_PARAM_HELP: Record<string, TrialParamHelp> = {
     when: AT_PURCHASE,
     impact: "用户购买时按新上限算，进行中的试用也一样",
     how: "0–1,000,000 USDT。",
-    howMore: "只管购买减价这一项，不管试用收益抵扣和提前购买立减。",
+    howMore: "只管购买减价这一项，不管试用抵扣金和提前购买立减。",
     where: "App 运行并检查试用状态时，剩余 24 小时内提示「现在购买最高抵」；试用详情也展示折扣上限",
     input: USDT_RANGE,
     whatIf: (value) => `改成 ${value}：购买减价最多减 ${value} USDT。`,
   },
   trialOffsetCapUSD: {
-    label: "试用收益抵购机款上限",
+    label: "试用抵扣金上限",
     what: "试用收益最多能抵多少购机款",
     when: "立即生效，按领取时的设置算",
     impact: "之后领取的试用按新上限，已领取的不变",
@@ -90,16 +92,16 @@ export const TRIAL_PARAM_HELP: Record<string, TrialParamHelp> = {
     howMore: "只管试用收益能抵多少，和购买减价、提前购买立减叠加。",
     where: "App 领取弹窗「最高」金额、我的 › 试用页规则",
     input: USDT_RANGE,
-    whatIf: (value) => (value.trim() === "" ? "不设上限：之后领取的试用，试用收益抵扣不封顶。" : `改成 ${value}：之后领取的试用，试用收益最多抵 ${value} USDT。`),
+    whatIf: (value) => (value.trim() === "" ? "不设上限：之后领取的试用，试用抵扣金不封顶。" : `改成 ${value}：之后领取的试用，试用收益最多抵 ${value} USDT。`),
   },
   graceDays: {
-    what: "试用到期后还能用抵扣金购买的天数",
+    what: "试用到期后还能用试用抵扣金购买的天数",
     when: "立即生效，只影响之后新领取或重新领取的试用",
     impact: "之后新领取或重新领取的试用，宽限期按新天数；已有试用按领取时的天数",
     how: "整数，0–30 天。",
     where: "App 试用详情宽限期的「收益保留」倒计时与到期时间",
     input: { unit: "天", min: 0, max: 30, step: 1 },
-    whatIf: (value) => (Number(value) === 0 ? "改成 0：之后新领取或重新领取的试用，到期后不能再用抵扣金购买。" : `改成 ${value}：之后新领取或重新领取的试用，到期后 ${value} 天内还能用抵扣金购买。`),
+    whatIf: (value) => (Number(value) === 0 ? "改成 0：之后新领取或重新领取的试用，到期后不能再用试用抵扣金购买。" : `改成 ${value}：之后新领取或重新领取的试用，到期后 ${value} 天内还能用试用抵扣金购买。`),
   },
   cooldownDays: {
     what: "试用取消或到期结束后多少天内不能再领",
@@ -114,12 +116,12 @@ export const TRIAL_PARAM_HELP: Record<string, TrialParamHelp> = {
   earlyPurchaseDiscountUSD: {
     what: "试用期内购买再减的固定金额",
     when: AT_PURCHASE,
-    impact: "符合条件时再减这笔，并结算全部试用天数的收益",
-    how: "0–100 USDT，最多两位小数，填 0 表示关闭。",
-    howMore: "试用期内购买才有；领取资料不全、或每日 USDT 或 UVT 收益为 0 的没有。在其他优惠之后再减，不超过还要付的钱。抵扣只用已累计 USDT，其余收益购买后进余额，入账前查覆盖率。",
-    where: "App 试用详情的「额外立减」标题和「专享立减」明细，满足提前购买条件时出现",
+    impact: "符合提前购机条件时减少本单应付金额",
+    how: "0–100 USDT，最多两位小数，填 0 取消购机立减。",
+    howMore: "符合条件的用户在原试用期内购机，按原试用天数结算收益。立减在其他优惠之后扣，应付最低为 0。抵扣只用已累计 USDT，结余购后进钱包。",
+    where: "App 和 H5 Lite 的试用详情与结算页，按本单实际立减显示",
     input: { unit: "USDT", min: 0, max: 100, step: 0.01 },
-    whatIf: (value) => (Number(value) === 0 ? "改成 0：关闭提前购买立减和整期结算，购买时只结算已累计的收益。" : `改成 ${value}：符合提前购买条件时再减 ${value} USDT，并结算全部试用天数的收益；其他按已累计结算。`),
+    whatIf: (value) => (Number(value) === 0 ? "填 0 取消购机立减。符合条件的提前购机仍按整期结算试用收益。" : `符合提前购买条件时，应付再减 ${value} USDT，最多减到 0。`),
   },
   shadowDailyUSD: {
     what: "商品没配日收益时，试用每天按这个算",
@@ -143,6 +145,68 @@ export const TRIAL_PARAM_HELP: Record<string, TrialParamHelp> = {
   chargeFailRate: { what: "系统内部参数，页面不显示真实值", when: "只由系统判定，这里不能修改" },
 };
 
+const LEGACY_TRIAL_PARAM_COPY: Record<string, Partial<TrialParamHelp>> = {
+  discountRate: { howMore: "实际减的钱不超过「购买减价上限」，和试用收益抵扣、提前购买立减叠加。" },
+  discountCapUSD: { howMore: "只管购买减价这一项，不管试用收益抵扣和提前购买立减。" },
+  trialOffsetCapUSD: {
+    whatIf: (value) => (value.trim() === "" ? "不设上限：之后领取的试用，试用收益抵扣不封顶。" : `改成 ${value}：之后领取的试用，试用收益最多抵 ${value} USDT。`),
+  },
+  graceDays: {
+    what: "试用到期后还能用抵扣金购买的天数",
+    whatIf: (value) => (Number(value) === 0 ? "改成 0：之后新领取或重新领取的试用，到期后不能再用抵扣金购买。" : `改成 ${value}：之后新领取或重新领取的试用，到期后 ${value} 天内还能用抵扣金购买。`),
+  },
+};
+
+/**
+ * 读取带「支持按设备优惠」标识时（B125）：三项改作默认值，名字和 App 票据一致（PLAN 三.5、画板 ⑥）。
+ * 没有标识时不用这一层，页面文字和以前一样。
+ */
+const PRICING_TRIAL_PARAM_COPY: Record<string, Partial<TrialParamHelp>> = {
+  discountRate: {
+    label: "试用期折扣比例",
+    what: "试用转购时售价减掉的比例（默认值）",
+    who: "用户本人的试用设备，和折扣跟随默认的设备按它算",
+    when: "立即生效，购买时按新值算，进行中的试用也一样",
+    impact: "按默认算的购买改用新比例，进行中的试用也一样",
+    howMore: "实际减的钱不超过「试用期折扣上限」，和试用抵扣金、专享立减叠加。",
+    where: "App 票据「试用期折扣」",
+    whatIf: (value) => (Number(value) === 0 ? "改成 0：按默认折扣购买时，没有试用期折扣。" : `改成 ${value}：跟随默认的设备购买时售价减 ${value}%，不超过试用期折扣上限。`),
+  },
+  discountCapUSD: {
+    label: "试用期折扣上限",
+    what: "试用期折扣最多减多少钱（默认值）",
+    who: "用户本人的试用设备，和折扣跟随默认的设备按它算",
+    when: "立即生效，购买时按新值算，进行中的试用也一样",
+    impact: "按默认算的购买改用新上限，进行中的试用也一样",
+    howMore: "只管试用期折扣这一项，不管试用抵扣金和专享立减。",
+    where: "App「试用期折扣」里的「最高」；用户本人的试用设备剩 24 小时提示「现在购买最高抵」",
+    whatIf: (value) => `改成 ${value}：跟随默认的设备，试用期折扣最多减 ${value} USDT。`,
+  },
+  earlyPurchaseDiscountUSD: {
+    label: "专享立减",
+    what: "试用期内购买再减的金额（默认值）",
+    who: "用户本人的试用设备，和立减跟随默认的设备按它算",
+    when: "立即生效，购买时按新值算，进行中的试用也一样",
+    impact: "按默认算的提前购买，立减改为新金额",
+    how: "0–100 USDT，最多两位小数。",
+    howMore: "默认值只管用户本人的试用设备和立减跟随默认的设备。符合条件的用户在原试用期内提前购买，按原试用天数结算收益。立减在其他优惠之后扣，应付最低为 0。抵扣只用已累计 USDT，结余购后进钱包。",
+    where: "App 票据「专享立减」",
+    whatIf: (value) => (Number(value) === 0 ? "改成 0：取消按默认计算的专享立减，符合条件的提前购买仍按整期结算。" : `改成 ${value}：跟随默认的设备提前购买时最多再减 ${value} USDT。`),
+  },
+  trialOffsetCapUSD: { howMore: "只管试用收益能抵多少，和试用期折扣、专享立减叠加。" },
+};
+
+export function trialParamHelp(key: string, hasBuyList: boolean, pricing = false) {
+  const help = TRIAL_PARAM_HELP[key];
+  const legacy = LEGACY_TRIAL_PARAM_COPY[key];
+  const priced = PRICING_TRIAL_PARAM_COPY[key];
+  if (pricing && help && priced) return { ...help, ...priced };
+  return !hasBuyList && help && legacy ? { ...help, ...legacy } : help;
+}
+
+/** 有按设备优惠时这三项是默认值：改它们的确认框按所改的那一组数「一起变／不变」（PLAN 三.5）。 */
+export const PRICING_DEFAULT_GROUP: Record<string, "折扣" | "立减"> = { discountRate: "折扣", discountCapUSD: "折扣", earlyPurchaseDiscountUSD: "立减" };
+
 /** 常改参数，一屏约 6 项（DP-15）；其余可写的进高级设置。 */
 export const COMMON_TRIAL_PARAMS = ["trialProductId", "trialDays", "seatsLeftToday", "discountRate", "discountCapUSD", "trialOffsetCapUSD"] as const;
 
@@ -156,7 +220,7 @@ export const ADVANCED_TRIAL_GROUPS = [
 export const TRIAL_STATE_HELP: Record<string, string> = {
   idle: "用户还没开始这次试用。",
   active: "试用进行中，收益在累积，用户可以提前购买或取消。",
-  grace: "试用期已到，设备停止产出；宽限期内用户还能用抵扣金购买。这是正常状态，到期系统自动结束，不扣款，不用处理。",
+  grace: "试用期已到，设备停止产出；宽限期内用户还能用试用抵扣金购买。这是正常状态，到期系统自动结束，不扣款，不用处理。",
   extended: "这条试用延长过，到期时间以这条记录为准，不用处理。",
   cancelled: "已结束，没有转成购买。再次试用要等冷却期过去。",
   redeemed: "已结束，用户买下了设备。",

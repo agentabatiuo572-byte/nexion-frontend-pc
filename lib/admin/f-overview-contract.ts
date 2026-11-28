@@ -19,8 +19,10 @@ export type F4AmbassadorMetricBasis = typeof F4_AMBASSADOR_METRIC_BASIS;
 export const F5_KIND_LABELS: Record<string, string> = {
   direct_purchase: "好友购买奖励", direct_device_earning: "好友设备收益奖励",
   network: "团队购买奖励", binary: "团队平衡奖励", peer: "同级奖励", cultivation: "好友升级奖励", leadership: "团队激励池", genesis: "创世节点收益",
+  vrank_salary: "等级月薪",
 };
 export const F5_KINDS = Object.keys(F5_KIND_LABELS);
+export const F5_LEGACY_KINDS = F5_KINDS.filter((kind) => kind !== "vrank_salary");
 export const F5_STATUSES = ["cooling", "unlocked", "withdrawn", "reversed", "frozen", "rejected", "recovery_pending"];
 
 function invalid(module: string, detail: string): never {
@@ -144,6 +146,106 @@ function uniqueCodes(
     || expected.some((code) => !codes.includes(code))) {
     invalid(module, field);
   }
+  return codes;
+}
+
+/** Both admin searches accept the public U code or its underlying positive system ID. */
+export function teamUserId(value: string): string | null {
+  const match = /^U?(\d+)$/i.exec(value.trim());
+  if (!match) return null;
+  const id = match[1].replace(/^0+/, "");
+  return id && (id.length < 19 || id.length === 19 && id <= "9223372036854775807") ? id : null;
+}
+
+export type F5SalaryFields = {
+  salaryMonth?: string;
+  salaryRank?: string;
+  claimNo?: string;
+  claimedAt?: string;
+};
+
+export function parseF5SalaryFields(event: F5SalaryFields & { kind?: string | null }): F5SalaryFields {
+  if (event.kind !== "vrank_salary") return {};
+  const fields: F5SalaryFields = {};
+  if (event.salaryMonth != null) {
+    const month = text(event.salaryMonth, "F5", "salaryMonth");
+    if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month)) invalid("F5", "salaryMonth");
+    fields.salaryMonth = month;
+  }
+  if (event.salaryRank != null) {
+    const rank = text(event.salaryRank, "F5", "salaryRank");
+    if (!/^V[2-8]$/.test(rank)) invalid("F5", "salaryRank");
+    fields.salaryRank = rank;
+  }
+  if (event.claimNo != null) fields.claimNo = text(event.claimNo, "F5", "claimNo");
+  if (event.claimedAt != null) {
+    const claimedAt = text(event.claimedAt, "F5", "claimedAt");
+    if (!claimedAt.endsWith("Z") || !Number.isFinite(Date.parse(claimedAt))) invalid("F5", "claimedAt");
+    fields.claimedAt = claimedAt;
+  }
+  return fields;
+}
+
+export function rankPurchaseRate(value: unknown): string | undefined {
+  if (typeof value !== "string" || !/^(?:0(?:\.\d{1,4})?|1(?:\.0{1,4})?)$/.test(value)) return undefined;
+  return value;
+}
+
+export type F1SalaryFilters = { user: string; month: string; rank: string };
+export const F1_EMPTY_SALARY_FILTERS: F1SalaryFilters = { user: "", month: "", rank: "" };
+
+export function parseF1SalaryClaims(value: unknown) {
+  const page = record(value, "F1", "salaryClaims");
+  return {
+    nextCursor: page.nextCursor === null ? null : String(positiveInteger(page.nextCursor, "F1", "nextCursor")),
+    items: array(page, "items", "F1").map(value => {
+      const row = record(value, "F1", "salaryClaim");
+      const amount = row.amountUsdt;
+      if (typeof amount !== "string" || !/^\d{1,12}(?:\.\d{1,6})?$/.test(amount)) invalid("F1", "salaryClaim.amountUsdt");
+      const month = text(row.month, "F1", "salaryClaim.month");
+      const rankCode = text(row.rankCode, "F1", "salaryClaim.rankCode");
+      if (!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month) || !/^V[2-8]$/.test(rankCode)) invalid("F1", "salaryClaim.period");
+      const claimedAt = text(row.claimedAt, "F1", "salaryClaim.claimedAt");
+      if (!claimedAt.endsWith("Z") || !Number.isFinite(Date.parse(claimedAt))) invalid("F1", "salaryClaim.claimedAt");
+      return {
+        claimNo: text(row.claimNo, "F1", "salaryClaim.claimNo"),
+        billNo: text(row.billId, "F1", "salaryClaim.billId"),
+        userId: String(positiveInteger(row.userId, "F1", "salaryClaim.userId")),
+        userCode: text(row.userNo, "F1", "salaryClaim.userNo"),
+        nickname: typeof row.nickname === "string" ? row.nickname : "",
+        month, rankCode, amountUsdt: amount, claimedAt,
+      };
+    }),
+  };
+}
+
+export function parseF1V8Review(value: unknown) {
+  const page = record(value, "F1", "v8Review");
+  const nextCursor = page.nextCursor;
+  if (nextCursor !== null && (typeof nextCursor !== "string" || !/^[01]:[1-9]\d*$/.test(nextCursor))) invalid("F1", "nextCursor");
+  return {
+    nextCursor,
+    pendingReviewCount: nonNegativeInteger(page.pendingReviewCount, "F1", "pendingReviewCount"),
+    items: array(page, "items", "F1").map(value => {
+      const row = record(value, "F1", "v8Candidate");
+      if (row.currentRank !== "V7" || typeof row.pendingV8Proposal !== "boolean"
+        || row.pendingV8Proposal !== (typeof row.pendingV8ProposalCreatedAt === "string")) invalid("F1", "v8Candidate.status");
+      return {
+        userId: String(positiveInteger(row.userId, "F1", "v8Candidate.userId")),
+        userCode: text(row.userCode, "F1", "v8Candidate.userCode"),
+        nickname: typeof row.nickname === "string" ? row.nickname : "",
+        currentRank: row.currentRank,
+        selfComputePoints: String(nonNegativeInteger(row.selfComputePoints, "F1", "v8Candidate.selfComputePoints")),
+        teamComputePoints: String(nonNegativeInteger(row.teamComputePoints, "F1", "v8Candidate.teamComputePoints")),
+        directRefs: String(nonNegativeInteger(row.directRefs, "F1", "v8Candidate.directRefs")),
+        qualifiedDownlineCount: String(nonNegativeInteger(row.qualifiedDownlineCount, "F1", "v8Candidate.qualifiedDownlineCount")),
+        inviterCode: typeof row.inviterCode === "string" ? row.inviterCode : "",
+        inviterNickname: typeof row.inviterNickname === "string" ? row.inviterNickname : "",
+        pendingV8Proposal: row.pendingV8Proposal,
+        pendingV8ProposalCreatedAt: typeof row.pendingV8ProposalCreatedAt === "string" ? row.pendingV8ProposalCreatedAt : undefined,
+      };
+    }),
+  };
 }
 
 export function assertF1Overview(value: unknown): asserts value is JsonRecord {
@@ -401,6 +503,9 @@ export function assertF4Overview(value: unknown): asserts value is JsonRecord {
     if (typeof row[field] !== "string") invalid("F4", field);
   }
   if (!["READY", "HOLD"].includes(String(row.settlementConfigStatus))) invalid("F4", "settlementConfigStatus");
+  if (row.currentWeekSettled !== undefined && typeof row.currentWeekSettled !== "boolean") invalid("F4", "currentWeekSettled");
+  if ((row.currentWeekSettled !== undefined || row.weeklyInjectedAmount !== undefined)
+    && (typeof row.weeklyInjectedAmount !== "string" || !/^\d+(?:\.\d+)?$/.test(row.weeklyInjectedAmount))) invalid("F4", "weeklyInjectedAmount");
   if (row.currentWeekPoolUsd !== null) nonNegative(row.currentWeekPoolUsd, "F4", "currentWeekPoolUsd");
   for (const field of ["weeklyInjectedUsd", "weeklyGmvUsd", "monthlyCapUsd", "participantCount", "topN", "topSharePct", "unlockRank", "quotaMonthlyStockTotal", "quotaMonthlyStockUsed", "quotaMonthlyStockRemaining", "ambassadorPendingCount", "leaderboardFraudHitCount"]) nonNegative(row[field], "F4", field);
   for (const field of ["quotaMonthlyStockSold", "quotaMonthlyStockPending"]) {
@@ -477,7 +582,9 @@ export function assertF5Overview(value: unknown): asserts value is JsonRecord {
     const item = record(value, "F5", `pendingCalculations[${index}]`);
     for (const key of ["id", "settlementNo", "sourceRef"]) text(item[key], "F5", key);
     if (typeof item.sourceUserName !== "string") invalid("F5", "sourceUserName");
-    if (item.id !== item.settlementNo || ids.has(String(item.id)) || !["direct_purchase", "direct_device_earning"].includes(String(item.kind)) || item.status !== "waiting_calculation" || item.nexUsdtPrice !== null || finite(item.amountUSDT, "F5", "amountUSDT") !== 0 || finite(item.amountNEX, "F5", "amountNEX") !== 0 || positiveInteger(item.layer, "F5", "layer") !== 1) invalid("F5", `pendingCalculations[${index}].relation`);
+    const layer = positiveInteger(item.layer, "F5", "layer");
+    const validLayer = layer === 1 || (item.kind === "direct_device_earning" && layer === 2);
+    if (item.id !== item.settlementNo || ids.has(String(item.id)) || !["direct_purchase", "direct_device_earning"].includes(String(item.kind)) || item.status !== "waiting_calculation" || item.nexUsdtPrice !== null || finite(item.amountUSDT, "F5", "amountUSDT") !== 0 || finite(item.amountNEX, "F5", "amountNEX") !== 0 || !validLayer) invalid("F5", `pendingCalculations[${index}].relation`);
     nonNegative(item.basisUsdt, "F5", "basisUsdt");
     for (const key of ["ts", "unlockAt"]) {
       if (item[key] !== null && (typeof item[key] !== "number" || !Number.isSafeInteger(item[key]) || item[key] < 0 || !Number.isFinite(new Date(item[key]).getTime()))) invalid("F5", key);
@@ -495,13 +602,18 @@ export function assertF5Overview(value: unknown): asserts value is JsonRecord {
   }
   const frozenCount = nonNegativeInteger(summary.frozenCount, "F5", "summary.frozenCount");
   const kinds = array(row, "commissionKinds", "F5");
-  uniqueCodes(
+  const kindKeys = new Set(uniqueCodes(
     kinds,
     "F5",
     "commissionKinds",
-    F5_KINDS,
+    kinds.length === F5_LEGACY_KINDS.length ? F5_LEGACY_KINDS : F5_KINDS,
     "key",
-  );
+  ));
+  if (row.suspendableKinds !== undefined) {
+    const suspendable = array(row, "suspendableKinds", "F5");
+    if (suspendable.some((kind) => typeof kind !== "string" || !F5_LEGACY_KINDS.includes(kind))
+        || new Set(suspendable).size !== suspendable.length) invalid("F5", "suspendableKinds");
+  }
   const kindCounts: number[] = [];
   kinds.forEach((value, index) => {
     const kind = record(value, "F5", `commissionKinds[${index}]`);
@@ -546,7 +658,7 @@ export function assertF5Overview(value: unknown): asserts value is JsonRecord {
     const kind = text(event.kind, "F5", `commissionEvents[${index}].kind`);
     const currency = text(event.currency, "F5", `commissionEvents[${index}].currency`);
     const status = text(event.status, "F5", `commissionEvents[${index}].status`);
-    if (!F5_KINDS.includes(kind)
+    if (!kindKeys.has(kind)
         || !["USDT", "UVT"].includes(currency)
         || !F5_STATUSES.includes(status)) {
       invalid("F5", `commissionEvents[${index}].enum`);
@@ -611,11 +723,15 @@ export function assertF5Overview(value: unknown): asserts value is JsonRecord {
       const currency = text(comparison.currency, "F5", `${path}.currency`);
       if (!["USDT", "UVT"].includes(currency)) invalid("F5", `${path}.currency`);
       if (comparison.available === false) {
-        if (!["F5_LAYER_RATIO_THEORY_UNAVAILABLE", "F5_LAYER_RATIO_LAYER_UNAVAILABLE", "F5_LAYER_RATIO_SAMPLE_UNAVAILABLE"].includes(text(comparison.reason, "F5", `${path}.reason`))
+        if (!["F5_LAYER_RATIO_THEORY_UNAVAILABLE", "F5_LAYER_RATIO_LAYER_UNAVAILABLE", "F5_LAYER_RATIO_SAMPLE_UNAVAILABLE", "F5_LAYER_RATIO_SNAPSHOT_UNAVAILABLE"].includes(text(comparison.reason, "F5", `${path}.reason`))
           || comparison.layers !== null || comparison.theoreticalPct !== null || comparison.deviation !== null) invalid("F5", path);
       } else if (comparison.available === true) {
-        if (currency !== "USDT" || comparison.reason !== null) invalid("F5", path);
-        array(comparison, "layers", "F5").forEach((value, layerIndex) => {
+        const basis = comparison.basis;
+        const legacyUSDT = currency === "USDT" && (basis === undefined || basis === "CURRENT_ACTIVE_UNILEVEL_USDT_RATE");
+        if ((!legacyUSDT && basis !== "ORDER_SETTLEMENT_SNAPSHOT") || comparison.reason !== null) invalid("F5", path);
+        const layers = array(comparison, "layers", "F5");
+        if (!layers.length) invalid("F5", `${path}.layers`);
+        layers.forEach((value, layerIndex) => {
           const layerPath = `${path}.layers[${layerIndex}]`;
           const layer = record(value, "F5", layerPath);
           positiveInteger(layer.layer, "F5", `${layerPath}.layer`);
@@ -631,7 +747,7 @@ export function assertF5Overview(value: unknown): asserts value is JsonRecord {
   array(row, "activeSuspensions", "F5").forEach((value, index) => {
     const suspension = record(value, "F5", `activeSuspensions[${index}]`);
     positiveInteger(suspension.userId, "F5", `activeSuspensions[${index}].userId`);
-    if (!F5_KINDS.includes(text(suspension.kind, "F5", `activeSuspensions[${index}].kind`))) invalid("F5", "activeSuspensions.kind");
+    if (!F5_LEGACY_KINDS.includes(text(suspension.kind, "F5", `activeSuspensions[${index}].kind`))) invalid("F5", "activeSuspensions.kind");
   });
   if (row.coverage != null) {
     const coverage = object(row, "coverage", "F5");

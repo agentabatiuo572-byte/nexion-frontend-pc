@@ -13,7 +13,6 @@ import { useState, type ReactNode } from "react";
 import { BadgeCheck, CircleHelp, Coins, FileSearch, Landmark, ShieldCheck, Store, Users, type LucideIcon } from "lucide-react";
 import { Button, Explain, Field, IconTile, Input, LocaleTabs, Notice, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { DIRECT_RECOVERY_INTRO } from "../direct-recovery-copy";
 import { APP_FIELD_LIMIT, appBlanking, i4AppFieldIssue, i4HasEnglishFields } from "@/lib/admin/i4-trust-contract";
 export { APP_FIELD_LIMIT, APP_SECTION_ORDER, appBlanking } from "@/lib/admin/i4-trust-contract";
 
@@ -154,7 +153,7 @@ export function SnapshotLine({ state, clearedCount, versionDiff, onRetry }: { st
   const explain = <Explain label="App 实际公开怎么来的" content={<><p>取自 App 此刻对外给出的内容，在换成各语言文字之前；每种语言最终显示的文字以 App 为准。</p><p>打开这页、点刷新、有版块换版时重新取样。</p></>} />;
   if (!view) return <div className="i4-actual" role="status">
     {state.error ? <><StatusTag tone="warn">没读到</StatusTag><span>App 实际公开的内容没读到，卡上先按后台版本推断</span>{explain}<Button size="sm" onClick={onRetry}>重试</Button></>
-      : <><StatusTag tone="neutral">读取中</StatusTag><span>正在读取 App 实际公开的内容…</span></>}
+      : <><StatusTag tone="neutral">读取中</StatusTag><span>正在加载 App 实际公开的内容…</span></>}
   </div>;
   if (!view.available) return <div className="i4-actual" role="status"><StatusTag tone="danger">整页打不开</StatusTag><span>App 实际：信任中心整页打不开，{snapshotReasonText(view.reason)}</span>{sampled}{explain}</div>;
   if (view.sourceEnvironment === "SANDBOX") return <div className="i4-actual" role="status"><StatusTag tone="neutral">测试环境</StatusTag><span>App 给的是演示内容，不是后台的版本</span>{sampled}{explain}</div>;
@@ -218,7 +217,7 @@ export function SectionCard({ card }: { card: SectionCardModel }) {
       </div>
       {(card.draft || card.pending || card.problems.length > 0) && <div className="i4-card-tags">
         {card.problems.length > 0 && <StatusTag tone="danger" explain={`${card.problems.join("；")}。App 信任中心整页打不开。`}>{card.problems[0]}</StatusTag>}
-        {card.pending && <StatusTag tone="warn" explain="有申请等另一位管理员批准，批准或驳回前这一块不能改。批准前用户看到的不变。">等另一位批准</StatusTag>}
+        {card.pending && <StatusTag tone="warn" explain="有申请等另一位超级管理员批准，批准或驳回前这一块不能改。批准前用户看到的不变。">等另一位批准</StatusTag>}
         {card.draft && <StatusTag tone="neutral" explain="草稿只在后台，用户看不到；提交发布并批准后才公开。">草稿 {card.draft} 待发布</StatusTag>}
       </div>}
       <footer className="i4-card-foot">
@@ -402,8 +401,10 @@ export function DraftEditorBody({ editor, published, publishedVersion, onChange,
 /** kind：结果未知、查到结果但还没结案、已建单但状态没查到、已查到在等批准。note：这一行下面的一句说明。 */
 export type RecoveryRow = { key: string; kind: "unknown" | "open" | "submitted" | "pending"; name: string; change: ReactNode; submittedAt?: string; tag: ReactNode; actions: ReactNode; note?: ReactNode };
 export const RECOVERY_PLACEHOLDER: RecoveryRow[] = [];
-export function unknownTag() {
-  return <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经建了审批单。先「查询原结果」；24 小时内也可以「按原请求重试」，系统认得出是同一次提交，不会建第二张。">结果未知</StatusTag>;
+export function unknownTag(kind: "approval" | "document") {
+  return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "approval"
+    ? "提交时没收到确定结果，可能已经建了审批单。先「查询原操作」；明确查不到、没过 24 小时，才能按原操作重试，不会建第二张。"
+    : "提交时没收到确定结果，公开的文件可能已经换了。先「查询原操作」核对。"}>结果未知</StatusTag>;
 }
 export function I4RecoveryNotice({ rows }: { rows: RecoveryRow[] }) {
   // 多条时默认露出三条，其余点开再看，首屏留给版块（提示不盖正事）。
@@ -416,10 +417,10 @@ export function I4RecoveryNotice({ rows }: { rows: RecoveryRow[] }) {
   const title = [open > 0 && `${open} 项操作结果未知`, ended > 0 && `${ended} 项操作还没结案`, submitted > 0 && `${submitted} 张申请已提交，状态未查到`, pending > 0 && `${pending} 张申请等另一位批准`].filter(Boolean).join(" · ");
   return (
     <Notice tone={open + ended + submitted > 0 ? "warn" : "progress"} title={<>{title}<Explain label="这些操作怎么处理" content={<>
-      <p>结果未知：{DIRECT_RECOVERY_INTRO}</p>
-      <p>提交发布、回滚、下架走审批：24 小时内重试不会建第二张审批单。</p>
-      <p>申请过期后，按原请求查不到这张审批单，说明没建成，可以确认解除。</p>
-      <p>PDF 上传这页不能重发，点「查询原结果」核对。</p>
+      <p>提交发布、回滚、下架走审批：先点「查询原操作」；明确查不到、没过 24 小时，才能按原操作重试，不会建第二张审批单。审批单建了以后看审批结果。</p>
+      <p>草稿和公司资料恢复默认：先点「查询原操作」；明确查不到、没过 24 小时，才能按原操作重试。草稿查到记录但没有结论的，由有调查权限的超级管理员核查结案。</p>
+      <p>PDF 上传不能重发，点「查询原操作」核对。</p>
+      <p>过了 24 小时只能查询、不能再重试，请到操作记录与审批核对。重试被明确拒绝的，核实后可以解除。</p>
     </>} /></>}>
       <ul className="i4-recovery" aria-label="结果未知的操作">
         {(all ? rows : rows.slice(0, 3)).map((row) => (

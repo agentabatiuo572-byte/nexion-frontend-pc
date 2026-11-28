@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { FileCheck2, FilePen, FileText, Languages, Plus, Trash2 } from "lucide-react";
 import { BlockState, Button, Cell, Conclusion, Decision, DiffList, Drawer, Fact, Facts, Field, Fold, Input, Modal, MoreMenu, Notice, NumberInput, Panel, RecordList, Segments, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr } from "@/app/components/rd";
 import { businessClock } from "@/lib/admin/business-time";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchPrivacyPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
 import type { TabHead } from "./i5-disclosures";
 import { LeaveDialog, MergeNotice, mergeEdits, useLeaveGuard, withConflict, WRITE_LOCKED, type EditorSwitch, type I5Writes, type MergeReport } from "./i5-writes";
@@ -49,7 +49,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
       setReadAt(businessClock(Date.now()));
     } catch (cause) {
       // 上次读到的 doc 留着给编辑器，页面按 error 不再显示它。清掉会卸载编辑器，丢未保存的输入（OP-97）。
-      setError(displayAdminError(cause));
+      setError(displayAdminReadError(cause));
     } finally {
       setLoading(false);
     }
@@ -58,7 +58,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
   useEffect(() => { onHead("privacy", { readAt, busy: loading, disabled: editing, failed: !doc || !!error, refresh: () => void refresh() }); }, [onHead, readAt, loading, editing, doc, error, refresh]);
 
   const locales = doc ? Object.keys(doc.locales) : [];
-  const writeBlocked = loading ? "正在读取最新数据，读完再操作" : error ? "最新内容没读到，重新读取后再操作" : writes.isLocked("privacy") ? WRITE_LOCKED : undefined;
+  const writeBlocked = loading ? "正在加载最新数据，读完再操作" : error ? "最新内容没读到，重新读取后再操作" : writes.isLocked("privacy") ? WRITE_LOCKED : undefined;
 
   const save = (form: Doc, after?: () => void) => {
     const baseline = doc!;
@@ -89,7 +89,9 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
       reasonPlaceholder: "例如：法务审定稿，工单号",
       run: async (reason) => {
         const { version, status, locales: nextLocales, revision } = form;
-        const result = await writes.send({ target: "privacy", label: `保存隐私政策 · ${version}`, op: { kind: "privacy", document: { version, status, locales: nextLocales, revision }, reason } });
+        const result = await writes.send({ target: "privacy", label: `保存隐私政策 · ${version}`, op: { kind: "privacy", document: { version, status, locales: nextLocales, revision }, reason } })
+          // 被拒就作废要去的地方。
+          .catch((cause: unknown) => { after = undefined; throw cause; });
         setEditing(false);
         if (result === "done") { toast(live ? "隐私政策已更新，请核对公开页" : "草稿已保存，公开版本不变", "success"); after?.(); }
       },
@@ -99,8 +101,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
   if (loading && !doc) return <Conclusion state="unknown">正在加载隐私政策…</Conclusion>;
 
   const conclusion = !doc ? null
-    : writes.isLocked("privacy") ? <Conclusion state="warn" hint="到页面上方处理。">隐私政策：有操作结果未知</Conclusion>
-      : doc.status === "PUBLISHED"
+    : doc.status === "PUBLISHED"
         ? <Conclusion state="ok" icon={FileCheck2} explain="中文、越南语用户看自己语言的版本，没有译文时看英语；其他语言的用户都看英语。">隐私政策：已发布，正文版本 {versionName(doc.version)}</Conclusion>
         : doc.status === "UNPUBLISHED"
           ? <Conclusion state="warn">隐私政策：已撤下公开版本，用户读不到</Conclusion>
@@ -129,8 +130,8 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
           </tbody>
         </Table>
       </Panel>
-      <Fold title="技术信息" icon={FileText} tone="role-other" summary={`修订号 ${doc.revision}`}>
-        <Facts><Fact k="正文版本"><span data-mono="">{doc.version}</span></Fact></Facts>
+      <Fold title="技术信息" icon={FileText} tone="role-other" summary="修订号和正文版本">
+        <Facts><Fact k="修订号">{String(doc.revision)}</Fact><Fact k="正文版本"><span data-mono="">{doc.version}</span></Fact></Facts>
       </Fold>
 
       <Drawer open={!!viewing} onClose={() => setViewing(null)} title="隐私政策" sub={viewing ? `${localeName(viewing)} · ${versionName(doc.version)}` : undefined} icon={FileText} tone="role-3">
@@ -229,7 +230,7 @@ function PrivacyEditor({ initial, canPublish, blockedReason, readFailed, onRetry
   const saveLabel = form.status === "PUBLISHED" ? "保存并发布" : form.status === "UNPUBLISHED" ? "保存并撤下" : "保存草稿";
   const close = guard.askClose;
   return <>
-    <Drawer open wide onClose={close} title="编辑隐私政策" sub={`正文版本 ${versionName(baseline.version) || "—"}`} icon={FilePen} tone="role-1"
+    <Drawer open wide onClose={close} onInteractOutside={guard.keepDraftForLeaveLink} title="编辑隐私政策" sub={`正文版本 ${versionName(baseline.version) || "—"}`} icon={FilePen} tone="role-1"
       footer={<Decision note={form.status === "DRAFT" ? "草稿保留当前公开版本。" : "保存后立即生效，请仅发布已审核正文。"}
         danger={<span className="rd-toolbar"><span className="rd-toolbar-note">保存后状态</span><Select aria-label="保存后状态" value={form.status} options={[
           { value: "DRAFT", label: "草稿" },
@@ -280,7 +281,7 @@ function PrivacyEditor({ initial, canPublish, blockedReason, readFailed, onRetry
         {!localeKeys.length && <Notice tone="warn" title="还没有语言">先在上面新增一种语言。</Notice>}
       </div>
     </Drawer>
-    <LeaveDialog guard={guard} saveLabel={saveLabel} saveBlocked={saveBlocked} onSave={() => onSave(form, guard.saved)} />
+    <LeaveDialog guard={guard} saveLabel={saveLabel} saveName={form.status === "PUBLISHED" || form.status === "UNPUBLISHED" ? "保存并立即生效" : undefined} saveBlocked={saveBlocked} onSave={(saved) => onSave(form, saved)} />
     {removing && <Modal title={`删除${localeName(locale)}`} icon={Trash2} onClose={() => setRemoving(false)} footer={<>
       <Button onClick={() => setRemoving(false)}>取消</Button>
       <Button variant="danger" onClick={removeLocale}>删除这种语言</Button>

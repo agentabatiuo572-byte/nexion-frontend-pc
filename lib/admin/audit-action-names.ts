@@ -1,3 +1,12 @@
+export function auditActionFieldLabel(action: string, field: unknown): string | undefined {
+  if (action !== "F_TEAM_VRANK_THRESHOLD_CHANGED") return undefined;
+  switch (field) {
+    case "purchaseL1Rate": return "调整等级权益 · 好友购买一级比例";
+    case "purchaseL2Rate": return "调整等级权益 · 好友购买二级比例";
+    case "monthlySalaryUsdt": return "调整等级权益 · 月薪";
+  }
+}
+
 /** 后端 fdc9f469 已知审计动作的显示名；原码保留在技术信息，「动作」筛选仍按原码查。 */
 export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   A2_OPERATION_PROPOSED: "提交审批",
@@ -257,6 +266,8 @@ export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   "E2_TASK_DELETED": "删除任务",
   "E2_TASK_POOL_RANDOM_ADDED": "随机添加任务",
   "E2_TASK_POOL_STATUS_CHANGED": "批量启用 / 停用任务",
+  "E2_TASK_POOL_TASK_CREATED": "新增任务",
+  "E2_TASK_POOL_TASK_UPDATED": "修改任务",
   "E2_TASK_PRICE_CHANGED": "调整任务定价",
   "E2_TASK_STATUS_CHANGED": "启用 / 停用手机任务",
   "E2_TASK_UPDATED": "编辑手机任务",
@@ -341,6 +352,8 @@ export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   "H2_TRIAL_EXTENDED": "延长试用",
   "H2_TRIAL_PARAM_CHANGED": "调整试用参数",
   "H2_TRIAL_PRODUCT_CHANGED": "调整试用商品",
+  "H2_TRIAL_PURCHASE_OPTIONS_CHANGED": "调整其他可购买设备",
+  "H2_TRIAL_PURCHASE_OPTIONS_ITEM": "调整其他可购买设备（逐款明细）",
   "H2_TRIAL_REFUND_REWARD_MANUAL_REVIEW": "试用转购奖励追回待人工复核",
   "H2_TRIAL_REFUND_REWARD_PENDING": "试用转购奖励待追回",
   "H2_TRIAL_REFUND_REWARD_REVERSED": "追回试用转购奖励",
@@ -849,6 +862,7 @@ export const AUDIT_RESOURCE_NAMES: Readonly<Record<string, string>> = {
   TREASURY_RESERVE: "资金储备",
   TRIAL_CLAIM: "试用记录",
   TRIAL_PARAM: "试用设置",
+  TRIAL_POLICY: "试用设置",
   USER: "用户",
   USER_PROFILE: "用户资料",
   USER_PROFILE_SEARCH: "查找用户",

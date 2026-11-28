@@ -10,7 +10,7 @@ import { Button, Explain, Notice, StatusTag, type StateTone } from "@/app/compon
 import type { NotificationCampaignRow } from "@/lib/admin/i-client";
 import { businessStamp, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { OPEN_RESULT_LABELS } from "../recovery-panel";
-import { DIRECT_RECOVERY_INTRO } from "../direct-recovery-copy";
+import { RECEIPT_RECOVERY_INTRO } from "../direct-recovery-copy";
 
 export type CampaignRow = Omit<NotificationCampaignRow, "status" | "kind"> & {
   kind: string;
@@ -252,7 +252,7 @@ export type I3RecoveryRow = { key: string; name: string; object: string; change?
 
 /**
  * 结果未知逐条提醒：由页面传入持久化的原操作；未读取到概览时同样显示。
- * 每条写改的是什么、对哪条、从多少到多少、什么时候提交，按钮「查询原结果」「按原请求重试」。
+ * 每条写改的是什么、对哪条、从多少到多少、什么时候提交，按钮「查询原操作」「按原操作重试」。
  */
 export function I3RecoveryNotice({ rows }: { rows: I3RecoveryRow[] }) {
   // 多条时默认露出三条，其余点开再看，首屏留给通知列表（提示不盖正事）。
@@ -263,8 +263,8 @@ export function I3RecoveryNotice({ rows }: { rows: I3RecoveryRow[] }) {
   const title = [rows.length - submitted - open > 0 && `${rows.length - submitted - open} 项操作结果未知`, open > 0 && `${open} 项操作还没结案`, submitted > 0 && `${submitted} 张申请已提交，状态未查到`].filter(Boolean).join(" · ");
   return (
     <Notice tone="warn" title={<>{title}<Explain label="结果未知怎么处理" content={<>
-      <p>{DIRECT_RECOVERY_INTRO}</p>
-      <p>保留上限的申请过期后，按原请求明确查不到这张单，说明没建成，可以确认解除。</p>
+      <p>{RECEIPT_RECOVERY_INTRO}</p>
+      <p>保留上限的申请过期后只能查询；查不到审批单时记录继续保留，这一档不能再改。</p>
     </>} /></>}>
       <ul className="i3-recovery" aria-label="结果未知的操作">
         {(all ? rows : rows.slice(0, 3)).map((row) => (

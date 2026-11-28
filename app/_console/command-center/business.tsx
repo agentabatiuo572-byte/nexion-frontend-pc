@@ -23,7 +23,8 @@ import type { Block } from "./use-block";
 const signed = (value: string) => `${/^-/.test(value) || /^0(?:\.0*)?$/.test(value) ? "" : "+"}${moneyText(value)}`;
 const cardState = (block: Block<unknown>) => (block.data !== null ? "ready" : block.error ? "failed" : "loading");
 /** 一个笔数分项：读不到时就在这一行重试，不当 0。 */
-const countRow = (k: string, block: Block<number>) => ({ k, v: block.error ? <>暂时读不到 · <InlineRetry onRetry={block.reload} /></> : block.data === null ? "…" : `${fmtNum(block.data)} 笔` });
+/** 读不到时原因收进问号（ST-34），这一行只写「暂时读不到」和重试。 */
+const countRow = (k: string, block: Block<number>) => ({ k, v: block.error ? <>暂时读不到<Explain label={`${k}为什么读不到`} content={block.error} /> · <InlineRetry onRetry={block.reload} /></> : block.data === null ? "…" : `${fmtNum(block.data)} 笔` });
 /** 后端这一期没有返回这一块：账号没有这一项的读取权限，不是 0。 */
 const DENIED = <>没有查看权限<Explain label="为什么没有" content="你的账号没有这一项的查看权限。需要看，请管理员在「运营账号与权限」里开通。" /></>;
 const REFUND_UNKNOWN = "这段时间有退款单查不到实际退了多少，所以先不算销售额。到「订单进度」查这些订单。";
@@ -124,7 +125,7 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
     blocks.devices ? 2 : 1,
     blocks.devices && deviceAttention > 0 ? 3 : 1,
   );
-  const meta = !summary ? (clock ? `截至 ${clock} · ${businessZone().label}` : "正在读取…")
+  const meta = !summary ? (clock ? `截至 ${clock} · ${businessZone().label}` : "正在加载…")
     : period === "all" ? `${summary.statisticsStart} 起 · 按天汇总到 ${formatBusinessTimeCompact(summary.asOf)} · ${businessZone().label}`
       : `${formatBusinessTimeCompact(summary.range.from)} 起 · 截至 ${formatBusinessTimeCompact(summary.asOf)} · ${businessZone().label}`;
 
@@ -304,16 +305,16 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
           icon={Gift}
           value={reward.block.data === null ? "—" : fmtNum(reward.block.data)}
           unit={reward.unit}
-          compare={<>{NOW}<span data-noread={rewardEmpty ? "" : undefined}>{rewardState === "loading" ? `${reward.label}读取中…` : reward.label}</span></>}
+          compare={<>{NOW}<span data-noread={rewardEmpty ? "" : undefined}>{rewardState === "loading" ? `${reward.label}正在加载…` : reward.label}</span></>}
           explain={rewardDetail ? "显示现在等着结算新人礼和邀请奖励的新人人数（有没有邀请人都算），和尚未办结的活动奖励项数，不随时段变。"
             : referral ? "显示现在等着结算新人礼和邀请奖励的新人人数，有没有邀请人都算，不随时段变。"
               : "显示现在尚未办结的活动奖励项数，不随时段变。"}
           rows={rewardDetail ? [{
             k: rewardDetail.href
-              ? <Link className="pointer-events-auto" href={rewardDetail.href} prefetch={false}>{rewardDetail.label}</Link>
+              ? <Link className="rd-link pointer-events-auto" href={rewardDetail.href} prefetch={false}>{rewardDetail.label}</Link>
               : rewardDetail.label,
             v: rewardDetail.block.error
-              ? <>暂时读不到 · <InlineRetry onRetry={rewardDetail.block.reload} /></>
+              ? <>暂时读不到<Explain label={`${rewardDetail.label}为什么读不到`} content={rewardDetail.block.error} /> · <InlineRetry onRetry={rewardDetail.block.reload} /></>
               : rewardDetail.block.data === null ? "…" : `${fmtNum(rewardDetail.block.data)} ${rewardDetail.unit}`,
           }] : []}
           href={reward.href}

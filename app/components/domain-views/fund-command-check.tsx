@@ -1,19 +1,19 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronRight, SearchCheck, X } from "lucide-react";
-import { Button, Check, Explain, Fact, Facts, Field, IconButton, Input, IrreversibleTag, Modal, Notice, Segments, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
+import { Button, Check, Explain, Fact, Facts, Field, IconButton, Input, IrreversibleTag, KeepText, Modal, Notice, Segments, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { CLOSURE_ACK, CLOSURE_PLACEHOLDER, CLOSURE_PLACEHOLDER_BY, ROLLBACK_HELP, SETTLED_REJECTED, closureLine, offerNotice, type ClosureOffer, SettledLine, closureConflict, closureTime, fullTitle, receiptCodeTech, receiptExplain, receiptRejected, recoveryTitle, rejectedStatus, useFreshFirst, type ClosureBasis } from "./recovery-panel";
+import { CLOSURE_ACK, CLOSURE_PLACEHOLDER, CLOSURE_PLACEHOLDER_BY, ROLLBACK_HELP, SETTLED_REJECTED, closureLine, offerNotice, type ClosureOffer, SettledLine, closureConflict, closureTime, fullTitle, receiptExplain, receiptRejected, recoveryTitle, rejectedStatus, sentLine, TechInfo, useFreshFirst, type ClosureBasis } from "./recovery-panel";
 import { fundCommandResult, fundInvestigationAccess, type FundCommandBatch, type FundCommandEvidence, type FundCommandInvestigation, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 export { FAILED_EXPIRED_LINE, closureKnown, closureConflict } from "./recovery-panel";
 
 /**
  * 资金类「结果未知」记录的恢复面板：D2、D3、D5、D6、D7、J1、K1、L1、E4 共用一个样子。
- * 一个面板、每条一行（操作 · 状态 · 一句结论 · 固定在右侧的按钮），点开一行才看发出时间、详细说明和技术信息。
- * 查询原结果只读（GET by-command-key）；核查结案是另一个按钮、另一个确认框，只给有调查权限的超级管理员。
+ * 一个面板、每条一行（操作 · 状态 · 提交时间和一句结论 · 固定在右侧的按钮），和共用恢复条同一个样子；点开一行看查询时间、详细说明和技术信息。
+ * 查询原操作只读（GET by-command-key）；核查结案是另一个按钮、另一个确认框，只给有调查权限的超级管理员。
  * 资金操作系统证明不了「确实没执行」，所以没查到、仍未知都不写成没执行。
  */
 
@@ -34,12 +34,12 @@ export type FundRecoveryRow = {
   /** 支持查询的原记录；页面自己判断的记录（直接保存、待审批）不传。 */
   record?: FundCommandRecord;
   outcome?: FundInvestigationOutcome;
-  /** 发出时间；旧记录没有时不写。 */
+  /** 发出时间；旧记录没有时行上写「—」（TX-26）。 */
   createdAt?: number;
   expired: boolean;
-  /** 现在这个账号能不能按原请求重试。 */
+  /** 现在这个账号能不能按原操作重试。 */
   canRetry: boolean;
-  /** 这一行有没有「查询原结果」按钮；不传时按记录本身能不能查判断。 */
+  /** 这一行有没有「查询原操作」按钮；不传时按记录本身能不能查判断。 */
   canQuery?: boolean;
   /** 这个账号能不能核查结案；不传时按记录本身（fundInvestigationAccess）判断。没有资金原记录的页面自己传。 */
   canClose?: boolean;
@@ -48,15 +48,24 @@ export type FundRecoveryRow = {
   actions: ReactNode;
   /** 展开后显示：这条记录特有的事实（金额、改动、页面的读回说明等）。 */
   detail?: ReactNode;
-  tech?: string;
+  tech?: string | readonly { k: string; v: string }[];
   copy?: FundCheckCopy;
 };
 
 type Shown = { tone: StateTone; label: string; line: string; more?: string };
-/** 24 小时内重试原请求：后台对还在执行的返回「处理中」、对结果未知的返回「结果未知」，都不会再执行一次，也拿不到新结果。 */
+/** 24 小时内按原操作重试：后台对还在执行的返回「处理中」、对结果未知的返回「结果未知」，都不会再执行一次，也拿不到新结果。 */
 export const PROCESSING_LINE = "过一会儿再查询；现在重试不会重复执行，也拿不到新结果。";
 export const UNKNOWN_LINE = "系统也没有结果，重试也拿不到新结果；请按证据核查结案。";
-const INTRO = "这些操作发出后没收到明确结果：直接生效的可能已经生效，走审批的可能已经提交了申请。先查询原结果；按原请求重试只会重发原内容，不会多做一次。有结果前，相关对象不能再操作。";
+function lookupStatus(expired: boolean, result: Shown): Shown {
+  if (!expired) return result;
+  return { ...result, label: "已过期", line: `已超过 24 小时，不能再重试。${result.label}。${result.line}` };
+}
+export function unsettledLookupStatus(state: "NOT_FOUND" | "PROCESSING", expired: boolean, where = "操作记录与审批"): Shown {
+  return lookupStatus(expired, state === "NOT_FOUND"
+    ? { tone: "warn", label: "没有查到", line: `查不到不等于没执行，先到${where}核对，不要另做一次。` }
+    : { tone: "progress", label: "还在执行", line: expired ? "稍后再查，执行完才有结论。" : PROCESSING_LINE });
+}
+const INTRO = "这些操作发出后没收到明确结果：直接生效的可能已经生效，走审批的可能已经提交了申请。先查询原操作；按原操作重试只会重发原内容，不会多做一次。有结果前，相关对象不能再操作。";
 
 /** 原请求是提交到「操作记录与审批」的申请：批准前什么都不生效，结果未知时只能说「可能已经提交」。 */
 function isProposal(record?: FundCommandRecord) {
@@ -91,14 +100,14 @@ function shown(row: Pick<FundRecoveryRow, "record" | "outcome" | "expired" | "ca
   const canQuery = row.canQuery ?? !block;
   const maybe = isProposal(row.record) ? "可能已经提交" : "可能已经生效";
   if (!outcome) return row.expired
-    ? { tone: "warn", label: "已过期", line: canQuery ? "超过 24 小时不能再重试，先查询原结果。" : `超过 24 小时不能再重试，到${where}核对。` }
-    : { tone: "warn", label: "结果未知", line: canQuery ? `${maybe}，先查询原结果。` : block ? `${block}。` : `${maybe}，这个账号查不了原结果，到${where}核对。` };
-  if ("error" in outcome) return /只有原操作人或有调查权限/.test(outcome.error)
+    ? { tone: "warn", label: "已过期", line: canQuery ? "超过 24 小时不能再重试，先查询原操作。" : `超过 24 小时不能再重试，到${where}核对。` }
+    : { tone: "warn", label: "结果未知", line: canQuery ? `${maybe}，先查询原操作。` : block ? `${block}。` : `${maybe}，这个账号查不了原结果，到${where}核对。` };
+  if ("error" in outcome) return lookupStatus(row.expired, /只有原操作人或有调查权限/.test(outcome.error)
     ? { tone: "danger", label: "没有查询权限", line: "请原操作人或有调查权限的超级管理员查询。" }
-    : { tone: "danger", label: "查询失败", line: "这不代表没执行，记录保留，稍后再查。" };
+    : { tone: "danger", label: "查询失败", line: "这不代表没执行，记录保留，稍后再查。" });
   const receipt = outcome.receipt;
-  if (!receipt) return { tone: "warn", label: "没有查到", line: `查不到不等于没执行，先到${where}核对，不要另做一次。` };
-  if (receipt.originalStatus === "PROCESSING") return { tone: "progress", label: "还在执行", line: row.expired ? "稍后再查，执行完才有结论。" : PROCESSING_LINE };
+  if (!receipt) return unsettledLookupStatus("NOT_FOUND", row.expired, where);
+  if (receipt.originalStatus === "PROCESSING") return unsettledLookupStatus("PROCESSING", row.expired, where);
   // 过了 24 小时不能重试：有调查权限的给核查结案，没有的写清找谁。
   const canClose = row.canClose ?? !!access?.canSubmit;
   const closure = canClose ? "已过 24 小时，请核查结案。" : "请有调查权限的超级管理员核查结案。";
@@ -108,12 +117,12 @@ function shown(row: Pick<FundRecoveryRow, "record" | "outcome" | "expired" | "ca
   // 过期的记为失败、仍未知：按结案框能选的结论说下一步（closureLine；记为失败过期时总有一句），说不了的沿用原句。
   const step = closureLine(eCommandClosureOffer(outcome, row.expired), receipt, canClose);
   if (receipt.originalStatus === "FAILED") return { tone: "neutral", label: "记为失败", line: row.expired ? step!
-    : row.canRetry ? "系统记录这次失败了；按原请求重试不会做两遍，已做成的直接拿回结果。" : `系统记录这次失败了，到${where}核对后再决定要不要重新发起。` };
+    : row.canRetry ? "系统记录这次失败了；按原操作重试不会做两遍，已做成的直接拿回结果。" : `系统记录这次失败了，到${where}核对后再决定要不要重新发起。` };
   if (receipt.originalStatus === "UNKNOWN") return { tone: "warn", label: "仍未知", line: step ?? (!canClose ? "系统也没有结果，请有调查权限的超级管理员核查结案。"
     : row.expired ? "系统也没有结果；已过 24 小时，请核查结案。" : UNKNOWN_LINE) };
-  // 后端把被业务规则拒绝的请求也记成处理完：这里看不出成没成，只有按原请求重试能拿到当时的结果。
+  // 后端把被业务规则拒绝的请求也记成处理完：这里看不出成没成，只有按原操作重试能拿到当时的结果。
   if (["BUSINESS_RESULT_UNAVAILABLE", "REJECTED", "BATCH_RESULT"].includes(fundCommandResult(receipt)) || receipt.originalStatus === "SUCCEEDED") return { tone: "warn", label: "已处理", more, line: row.expired ? `后台已处理，看不出成没成；${closure}`
-    : row.canRetry ? "后台已处理，看不出成没成；按原请求重试可确认，不会重复执行。" : "后台已处理，看不出成没成；请有操作权限的人按原请求重试确认。" };
+    : row.canRetry ? "后台已处理，看不出成没成；按原操作重试可确认，不会重复执行。" : "后台已处理，看不出成没成；请有操作权限的人按原操作重试确认。" };
   return { tone: "done", label: "已有结论", line: "刷新页面查看现在的结果。" };
 }
 
@@ -122,7 +131,25 @@ export const REJECTED_HELP = "按后台当时的拒绝结案，记录解除。�
 
 const CONCLUSION_TEXT: Partial<Record<FundCommandEvidence["conclusion"], string>> = { SUCCEEDED: "已执行", NOT_EXECUTED: "未执行", STILL_UNKNOWN: "仍未知", REJECTED: "后台拒绝" };
 
-function RecoveryRow({ row }: { row: FundRecoveryRow }) {
+/**
+ * 页面传来的技术原文（「理由 …」「操作人 … ｜ 理由 …」「拟改值：…」）拆成一项一行，进底部的技术信息折叠（DT-08、VS-109）。
+ * 拼接文本只拆理由前的字段；理由之后还有字段的页面直接传分好的行。已经单列的操作编号不重复。
+ */
+function techSegments(tech: FundRecoveryRow["tech"], hasKey: boolean) {
+  if (typeof tech !== "string") return tech ?? [];
+  const reason = /(?:^| ｜ )理由[ ：]([\s\S]*)$/.exec(tech);
+  const prefix = reason ? tech.slice(0, reason.index) : tech;
+  const rows = prefix.split(" ｜ ").filter(Boolean).flatMap(part => {
+    const match = part.match(/^([\u4e00-\u9fff]{1,8})[\s：]+([\s\S]+)$/);
+    const k = match ? match[1] : "说明";
+    return hasKey && k === "操作编号" ? [] : [{ k, v: match ? match[2] : part }];
+  });
+  if (reason) rows.push({ k: "理由", v: reason[1] });
+  return rows;
+}
+
+/** zoned：面板标题旁已经写了时区，展开后的查询时间不再写。 */
+function RecoveryRow({ row, zoned }: { row: FundRecoveryRow; zoned: boolean }) {
   const [open, setOpen] = useState(false);
   const [checkedAt, setCheckedAt] = useState<number>();
   useEffect(() => { if (row.outcome) setCheckedAt(Date.now()); }, [row.outcome]);
@@ -131,7 +158,7 @@ function RecoveryRow({ row }: { row: FundRecoveryRow }) {
   const error = row.outcome && "error" in row.outcome ? row.outcome.error : "";
   const last = receipt?.investigation;
   const origin = row.record?.commandOrigin;
-  const tech = [row.record ? `原请求编号 ${row.record.commandKey}` : "", origin ? `${origin.originalMethod} ${origin.originalPath}` : "", receiptCodeTech(receipt), row.tech ?? ""].filter(Boolean).join(" ｜ ");
+  const techRows = [...(origin ? [{ k: "原请求", v: `${origin.originalMethod} ${origin.originalPath}` }] : []), ...techSegments(row.tech, !!row.record)];
   const id = `fund-row-${row.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   return <li className="fund-row">
     <div className="fund-row-line">
@@ -139,17 +166,18 @@ function RecoveryRow({ row }: { row: FundRecoveryRow }) {
         <ChevronRight className="fund-row-chevron" size={14} aria-hidden /><span className="fund-row-title" ref={fullTitle}>{row.title}</span>
       </button>
       <StatusTag tone={view.tone}>{view.label}</StatusTag>
-      <span className="fund-row-text">{view.line}</span>
+      {/* 提交时间常显在结论句前面（OP-93 第 1 项），写法同共用恢复条；一个分句整段换行，不折出孤字。 */}
+      <span className="fund-row-text"><KeepText text={sentLine(row.createdAt, view.line)} /></span>
       <span className="fund-row-actions">{row.actions}</span>
     </div>
     {open && <div className="fund-row-detail" id={id}>
       <p className="fund-row-full">{row.title}</p>
-      {(row.createdAt !== undefined || checkedAt) && <p>{[row.createdAt !== undefined ? `${formatBusinessTimeCompact(new Date(row.createdAt).toISOString(), "—")} 发出` : "", checkedAt ? `${formatBusinessTimeCompact(new Date(checkedAt).toISOString(), "—")} 查询` : ""].filter(Boolean).join("，")}（{businessZone().label}）。</p>}
+      {checkedAt && <p>{formatBusinessTimeCompact(new Date(checkedAt).toISOString(), "—")} 查询{zoned ? "" : `（${businessZone().label}）`}。</p>}
       {row.detail}
       {view.more && <p>{view.more}</p>}
       {error && <p>{error}</p>}
       {last && <p>上次核查 {formatBusinessTimeCompact(last.investigatedAt, "—")}：结论「{CONCLUSION_TEXT[last.conclusion] ?? "已有结论"}」{last.requestedConclusion !== last.conclusion && `（申请的是「${CONCLUSION_TEXT[last.requestedConclusion as FundCommandEvidence["conclusion"]] ?? last.requestedConclusion}」，证据不够）`}。</p>}
-      {tech && <p className="fund-row-tech"><Explain label="技术信息" content={tech}>技术信息</Explain></p>}
+      <TechInfo commandKey={row.record?.commandKey} receipt={receipt} rows={techRows} />
     </div>}
   </li>;
 }
@@ -192,11 +220,12 @@ export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settl
   const open = labels.filter(label => OPEN_LABELS.includes(label)).length;
   const waiting = labels.filter(label => label === "待审批").length;
   const ended = labels.filter(label => label === "没有建成").length;
+  const timed = rows.some(row => row.createdAt !== undefined);
   return <>
     {settled?.map(item => <SettledLine key={item.key} label={item.label} text={settledText(item)} action={settledAction?.(item)}
       onDismiss={onDismissSettled && (() => onDismissSettled(item.key))} />)}
-    {rows.length > 0 && <div ref={box}><Notice tone="warn" title={<>{heading ?? recoveryTitle(rows.length - open - waiting - ended, waiting, ended, open)}<Explain label="结果未知怎么处理" content={INTRO} /></>}>
-      <ul className="fund-rows" aria-label="结果未知的操作">{visible.map(row => <RecoveryRow key={row.key} row={row} />)}</ul>
+    {rows.length > 0 && <div ref={box}><Notice tone="warn" title={<>{heading ?? recoveryTitle(rows.length - open - waiting - ended, waiting, ended, open)}<Explain label="结果未知怎么处理" content={INTRO} />{timed && <span className="fund-rows-zone">时间为{businessZone().label}</span>}</>}>
+      <ul className="fund-rows" aria-label="结果未知的操作">{visible.map(row => <RecoveryRow key={row.key} row={row} zoned={timed} />)}</ul>
       {(rows.length > 3 || link) && <div className="fund-rows-foot">
         {rows.length > 3 && <Button size="sm" variant="ghost" onClick={() => setAll(value => !value)}>{all ? "只看前 3 条" : `展开全部 ${rows.length} 条`}</Button>}
         {link}
@@ -205,13 +234,15 @@ export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settl
   </>;
 }
 
-/** 每行右侧的查询类按钮：查询原结果（只读）、核查结案（单独确认框）。按原请求重试由页面自己放在后面。 */
-export function FundCheckButtons({ record, outcome, expired, busy, checking, onCheck, onClose, lookupWithoutOrigin }: {
+/** 每行右侧的查询类按钮：查询原操作（只读）、核查结案（单独确认框）。按原操作重试由页面自己放在后面。 */
+export function FundCheckButtons({ record, outcome, expired, busy, checking, onCheck, onClose, lookupWithoutOrigin, canLookupOwnProposal }: {
   record: FundCommandRecord;
   /** 超过 24 小时：查到已处理完或记为失败也给核查结案（不能再重试，这是唯一的出路）。不传时只在仍未知时给。 */
   expired?: boolean;
-  /** 没有原请求出处的旧审批记录：仍给「查询原结果」，页面只调查审批单的读取。 */
+  /** 没有原请求出处的旧审批记录：仍给「查询原操作」，页面只调查审批单的读取。 */
   lookupWithoutOrigin?: boolean;
+  /** 原发起人查票用该票种的原号查询权限。 */
+  canLookupOwnProposal?: boolean;
   outcome?: FundInvestigationOutcome;
   busy?: boolean;
   checking?: boolean;
@@ -221,8 +252,8 @@ export function FundCheckButtons({ record, outcome, expired, busy, checking, onC
   const access = fundInvestigationAccess(record);
   const receipt = outcome && "receipt" in outcome ? outcome.receipt : null;
   return <>
-    {(!access.unavailableReason || access.unavailableReason === "MISSING_ORIGIN" && lookupWithoutOrigin) && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={checking} disabled={busy}
-      disabledReason={access.unavailableReason ? undefined : fundReadBlock(record)} onClick={onCheck}>查询原结果</Button>}
+    {(canLookupOwnProposal || !access.unavailableReason || access.unavailableReason === "MISSING_ORIGIN" && lookupWithoutOrigin) && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={checking} disabled={busy}
+      disabledReason={canLookupOwnProposal || access.unavailableReason ? undefined : fundReadBlock(record)} onClick={onCheck}>查询原操作</Button>}
     {access.canSubmit && eCommandClosureRequests(receipt, !!expired).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={busy} onClick={onClose}>核查结案</Button>}
   </>;
 }
@@ -235,7 +266,7 @@ const CHOICE_LABEL: Record<Closable, string> = { REJECTED: "后台拒绝", SUCCE
  * 核查结案：没有确定结果时只能按证据确认「已执行」，或留下「仍未知」的核查记录；
  * 查到后台拒绝的，可以按「后台拒绝」结案（后端只看原记录自己的回包，不要编号）。后端决定证据够不够。
  */
-export function FundClosureModal({ label, createdAt, facts, known, offer, onClose, onSubmit }: {
+export function FundClosureModal({ label, createdAt, facts, known, offer, blockedReason, onClose, onSubmit }: {
   label: string;
   createdAt: number;
   facts?: ReactNode;
@@ -243,6 +274,7 @@ export function FundClosureModal({ label, createdAt, facts, known, offer, onClos
   known?: boolean | ClosureBasis;
   /** 调用方直接给结论列表时用它，known 不再起作用（见 ClosureOffer）。 */
   offer?: ClosureOffer;
+  blockedReason?: string;
   onClose: () => void;
   onSubmit: (evidence: FundCommandEvidence) => Promise<void>;
 }) {
@@ -264,16 +296,16 @@ export function FundClosureModal({ label, createdAt, facts, known, offer, onClos
   const block = !choices.length ? "这条现在结不了案" : !conclusion ? "请选择核查结论" : !length ? "请写明核查依据" : length > 512 ? "核查依据最多 512 字"
     : needsAudit && !auditId.trim() ? "选「已执行」要填成功记录编号" : needsAudit && !auditValid ? "成功记录编号须为正整数" : !acknowledged ? "请先勾选确认" : undefined;
   const notice = offer ? offerNotice(offer) : !basis ? "系统按你给的依据核对：证据够才记为「已执行」并解除这条记录；不够时记为「仍未知」，继续锁着。这类操作现在不能按「没有执行」结案。"
-    : !choices.length ? "这条现在结不了案：后台没有能对上的结论，记录继续保留。请把原请求编号交给技术同事核对。"
+    : !choices.length ? "这条现在结不了案：后台没有能对上的结论，记录继续保留。请把操作编号交给技术同事核对。"
     : basis.rejected ? choices.length > 1 ? "后台当时拒绝了这次操作，按「后台拒绝」结案即可解除。操作记录里确有这次的成功记录时，才选「已执行」。" : "后台当时拒绝了这次操作，可以按「后台拒绝」结案。"
     : basis.success === "receipt" ? "后台按这次操作自己的处理记录核对：对得上才解除，对不上会退回，记录保留。"
     : "成功记录对得上才解除，对不上会退回，记录保留。操作记录里没有这次成功记录的，现在结不了案。";
   const help = conclusion === "REJECTED" ? REJECTED_HELP : conclusion === "NOT_EXECUTED" ? ROLLBACK_HELP : conclusion === "STILL_UNKNOWN" ? "只留下这次核查记录，继续锁着，之后可以再核查。"
     : conclusion === "SUCCEEDED" && !fixed ? "操作记录里有这次请求的成功记录时选。确认后解除，不会再执行。" : undefined;
   return <Modal title="核查结案" icon={SearchCheck} tone="danger" sub={<IrreversibleTag>确认后不能撤销</IrreversibleTag>} busy={busy} dirty={!fixed && !!conclusion || !!reference || !!auditId} onClose={onClose}
-    footer={<><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="danger" loading={busy} loadingText="提交中…" disabledReason={block} onClick={async () => {
+    footer={<><Button disabled={busy} onClick={onClose}>取消</Button><Button variant="danger" loading={busy} loadingText="提交中…" disabledReason={block ?? blockedReason} onClick={async () => {
       setTouched(true);
-      if (block || !conclusion) return;
+      if (block || blockedReason || !conclusion) return;
       setBusy(true); setError("");
       try {
         await onSubmit({ conclusion, evidenceReference: reference.trim(), ...(needsAudit && auditId.trim() ? { evidenceAuditId: Number(auditId.trim()) } : {}) });
@@ -303,6 +335,7 @@ export function FundClosureModal({ label, createdAt, facts, known, offer, onClos
         <Input aria-label="成功记录编号" className="fund-check-audit" inputMode="numeric" autoComplete="off" placeholder="例如 88123" value={auditId} disabled={busy} onChange={event => setAuditId(event.target.value)} />
       </Field>}
       {choices.length > 0 && <Check label={CLOSURE_ACK} checked={acknowledged} disabled={busy} onChange={event => setAcknowledged(event.target.checked)} />}
+      {blockedReason && <p className="rd-toolbar-note">{blockedReason}</p>}
       {error && <Notice tone="danger">{error}</Notice>}
     </div>
   </Modal>;

@@ -21,7 +21,7 @@ import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { createPendingMutationStore, isRetryExpired, PENDING_MUTATION_TTL_MS, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { roleLabel } from "@/lib/nav/console-nav";
 import { APP_VISIBLE_TEXT_HINT, containsHan } from "@/lib/admin/content-language-rules";
-import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import "./hosting-centers.css";
@@ -52,7 +52,8 @@ const hostingRecords = createPendingMutationStore<HostingReceipt>({
 });
 
 const NAME_MAX = 128;
-const APPROVER = "另一位有审批权限和商品修改权限的管理员";
+const APPROVER = "另一位超级管理员（需有商品修改权限和审批批准权限）";
+const ROLE_GATE = "另一位有审批权限和商品修改权限的管理员";
 
 /** 后台错误码的中文说明；只在这页用到，接逻辑时可以并进 lib/admin/error-messages。 */
 const HOSTING_ERRORS: Record<string, string> = {
@@ -73,7 +74,7 @@ async function readHostingCenters(): Promise<HostingState> {
   const result = await response.json().catch(() => null) as { code?: number; message?: string; data?: { revision?: unknown; centers?: unknown } } | null;
   if (!response.ok || !result || result.code !== 0) {
     const code = Object.keys(HOSTING_ERRORS).find(key => result?.message?.includes(key));
-    throw new Error(code ?? formatAdminApiError(result?.message, `HOSTING_CENTERS_READ_FAILED_${response.status}`));
+    throw new Error(code ?? formatAdminApiError(result?.message, `HOSTING_CENTERS_READ_FAILED_${response.status}`, "read"));
   }
   const { revision, centers } = result.data ?? {};
   const rows = Array.isArray(centers) ? centers as Record<string, unknown>[] : [];
@@ -216,7 +217,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
   const enabled = centers.filter(center => center.enabled);
   const total = enabled.reduce((sum, center) => sum + center.weight, 0);
   const pending = receipts.find(receipt => receipt.status === "pending" || receipt.status === "unknown");
-  const editBlock = !state ? "清单读到之后才能编辑" : pending ? pending.status === "pending" ? "有一份修改在等批准，批准或驳回后才能再改" : "上一次提交结果未知，先查询原结果" : undefined;
+  const editBlock = !state ? "清单读到之后才能编辑" : pending ? pending.status === "pending" ? "有一份修改在等批准，批准或驳回后才能再改" : "上一次提交结果未知，先查询原操作" : undefined;
 
   const draftChanges = draft && baseline ? changesOf(baseline.centers, draft) : [];
   const draftIssues = draft ? draft.map(row => ({ id: row.id, name: nameIssue(row.name), weight: weightIssue(row.weight) })) : [];
@@ -255,12 +256,11 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
       tag,
       line,
       actions: <>
-        {(receipt.status === "unknown" || receipt.status === "pending") && <Button size="sm" loading={receiptBusy} onClick={() => void recover(receipt, false)}>查询原结果</Button>}
-        {receipt.status === "unknown" && <Button size="sm" disabledReason={canWrite ? undefined : "当前账号没有提交权限"} loading={receiptBusy} onClick={() => void recover(receipt, true)}>按原请求重试</Button>}
+        {(receipt.status === "unknown" || receipt.status === "pending") && <Button size="sm" loading={receiptBusy} onClick={() => void recover(receipt, false)}>查询原操作</Button>}
+        {receipt.status === "unknown" && <Button size="sm" disabledReason={canWrite ? undefined : "当前账号没有提交权限"} loading={receiptBusy} onClick={() => void recover(receipt, true)}>按原操作重试</Button>}
         {receipt.status !== "unknown" && receipt.status !== "pending" && <Button size="sm" variant="ghost" onClick={() => dismiss(receipt)}>知道了</Button>}
       </>,
       detail: <Facts>
-        <Fact k="提交时间">{`${businessStamp(receipt.createdAt)}（${businessZone().label}）`}</Fact>
         <Fact k="改了什么"><DiffList rows={receipt.changes} /></Fact>
         {(receipt.why || (receipt === pending && receiptError)) && <Fact k="原因">{receipt.why || receiptError}</Fact>}
       </Facts>,
@@ -278,7 +278,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
       meta={readAt ? `${businessClock(readAt)} 读取（${businessZone().label}）` : undefined}
       readOnly={canRead && !canWrite ? "当前账号只能查看" : undefined}
       actions={canRead ? <>
-        <Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="读取中…" onClick={() => void reload()}>刷新</Button>
+        <Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
         {canWrite && <Button variant="primary" icon={<Pencil size={14} aria-hidden />} disabledReason={editBlock} onClick={() => openEdit()}>编辑清单</Button>}
       </> : undefined} />
   );
@@ -287,7 +287,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
     <RecoveryPanel tone={unknown ? "warn" : "progress"} title={recoveryTitle(unknown, waiting, ended)} label="托管机房清单的修改"
       explain={<>
         <p>整份清单一次只能有一份修改在等批准；批准或驳回之前，这页不能再提交。</p>
-        <p>结果未知：提交时没收到确定结果。先查询原结果；查不到、又没过 24 小时，可以按原请求重试，不会建第二张审批单。</p>
+        <p>结果未知：提交时没收到确定结果。先查询原操作；查不到、又没过 24 小时，可以按原操作重试，不会建第二张审批单。</p>
         <p>批准时会再核对清单有没有被别人改过；改过就不执行，要按现在的清单重新提交。</p>
       </>}
       foot={canOpenAudit ? <Link className="rd-link" href="/platform/audit?domain=E" prefetch={false}>到操作记录与审批核对</Link> : undefined}
@@ -310,10 +310,13 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
     </Notice>
   );
 
+  // 重试读到后焦点落在「机房和分配比例」标题，不落到整页外框（BUG-710）。
+  const centersTitle = { get current() { return document.querySelector(".hc-table")?.closest("section")?.querySelector<HTMLElement>(".rd-panel-title") ?? null; } };
   let body;
   if (!canRead) body = <BlockState state="denied" title="没有查看托管机房的权限" detail="要有商品管理的查看权限。" />;
+  // 读取失败后重试：失败块留在原处写「重试中…」，焦点不掉；读到了再换成表格（BlockState 交接焦点）。
+  else if (error && !state) body = <BlockState state="error" title="托管机房清单加载失败" detail={error} onRetry={() => void reload()} retrying={loading} afterRetryFocus={centersTitle} />;
   else if (loading && !state) body = <Panel title="机房和分配比例" icon={Server} tone="role-2" flush><Table label="托管机房"><tbody><TableLoading columns={4} /></tbody></Table></Panel>;
-  else if (error && !state) body = <BlockState state="error" title="托管机房清单读取失败" detail={error} onRetry={() => void reload()} retrying={loading} />;
   else if (state) {
     const defaults = state.revision === 0;
     body = <>
@@ -325,7 +328,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
         {!enabled.length ? "没有启用的机房，新设备分不到机房" : enabled.length === centers.length ? `${centers.length} 个机房都启用` : `${enabled.length} 个机房启用，${centers.length - enabled.length} 个停用`}
         {defaults && enabled.length > 0 && "；用的是系统默认清单"}
         {waiting > 0 && "；有一份修改在等批准"}
-        {unknown > 0 && "；上一次提交结果未知，先查询原结果"}
+        {unknown > 0 && "；上一次提交结果未知，先查询原操作"}
       </Conclusion>
       <Panel title="机房和分配比例" icon={Server} tone="role-2" flush sub={`${centers.length} 个 · 启用的权重合计 ${total}`}
         explain="「新设备约占」是一台新设备分到这个机房的机会，等于它的权重除以启用机房的权重合计。实际分配是随机的，台数少时会和比例有出入。">
@@ -348,7 +351,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
 
   const confirmFacts = state && draft && <Facts>
     <Fact k="改后">{`${draftEnabled.length} 个启用 · 权重合计 ${draftTotal}`}</Fact>
-    <Fact k="谁来批">另一位管理员，不能是提交人</Fact>
+    <Fact k="谁来批">另一位超级管理员，不能是提交人</Fact>
     <Fact k="需有权限">审批权限和商品修改权限</Fact>
   </Facts>;
   const confirmChanges = state && draft && <div className="rd-impact">
@@ -395,8 +398,8 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
       </Table>
       <Fold title="怎么填" summary={`名称 ${APP_VISIBLE_TEXT_HINT}，最多 ${NAME_MAX} 个字符；权重是 1 起的整数`} inset>
         <ul className="hc-help">
-          <li>名称会写进新交付的设备，App 订单和设备详情里能看到，所以要用英文。</li>
-          <li>权重越大，分到的新设备越多；停用的机房也要留一个权重，重新启用时按它分。</li>
+          <li>名称写进新交付的设备，显示在 App 订单和设备详情里。</li>
+          <li>权重越大，分到的新设备越多；停用的机房也要留着权重，重新启用后按这个权重分配。</li>
           <li>已交付的设备不会因为改名、停用或调权重而换机房。</li>
         </ul>
       </Fold>
@@ -425,7 +428,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
           request: {
             action: "调整托管机房清单", obj: "default", beforeValue: "托管机房当前清单", afterValue: "托管机房拟发布清单",
             operator: session.operator || session.username, operatorRole: roleLabel(session.role),
-            type: "param", amplifies: false, sos: false, roleGate: APPROVER, reason, sourceDomain: "E1",
+            type: "param", amplifies: false, sos: false, roleGate: ROLE_GATE, reason, sourceDomain: "E1",
             command: { domain: "E", op: HOSTING_OPERATION, params: {
               expectedRevision: baseline.revision,
               centers: draft.map(row => ({ ...row, name: row.name.trim(), weight: Number(row.weight) })),

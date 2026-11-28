@@ -202,7 +202,7 @@ async function e2Request<T>(path: string, init?: RequestInit & { idempotencyPref
 
   if (!response.ok || !result || result.code !== 0) {
     throw new Error(await monthlyTargetPoolErrorText(result?.message, result?.data)
-      ?? formatAdminApiError(result?.message, `E2_REQUEST_FAILED_${response.status}`, "write", result?.data));
+      ?? formatAdminApiError(result?.message, `E2_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read", result?.data));
   }
 
   return result.data as T;
@@ -241,7 +241,7 @@ async function e2ConfigRequest<T>(path: string, init?: RequestInit & { idempoten
   const response = await guardedFetch(`/api/admin/config/${path}`, { ...init, headers, cache: "no-store" });
   const result = (await response.text().then(parseE6DecimalJson).catch(() => null)) as ApiResult<T> | null;
   if (!response.ok || !result || result.code !== 0) {
-    throw new Error(formatAdminApiError(result?.message, `E2_CONFIG_REQUEST_FAILED_${response.status}`));
+    throw new Error(formatAdminApiError(result?.message, `E2_CONFIG_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read"));
   }
   return result.data as T;
 }
@@ -308,12 +308,13 @@ export async function fetchE2Tasks(): Promise<OpsTask[]> {
   while (true) {
     const page = await fetchPoolTasks("PHONE", { pageNum, pageSize: 100 });
     records.push(...page.records);
-    if (records.length >= page.total || !page.records.length) break;
+    if (records.length >= page.total) break;
+    if (!page.records.length) throw new Error("手机任务目录未读全，请刷新重试。");
     pageNum += 1;
   }
   return records.map(row => ({ id: row.taskTypeId, n: row.name, taskClass: row.taskClass, price: Number(row.baseReward),
     unit: "/job", req: "手机", sat: null, status: row.enabled ? "active" : "inactive",
-    simulation: { durationMinutes: row.durationMinutes, baseReward: row.baseReward, asset: row.asset, enabled: row.enabled, version: row.version, effectiveAt: row.effectiveAt } }));
+    simulation: { durationMinutes: row.durationMinutes, durationSeconds: row.durationSeconds, baseReward: row.baseReward, asset: row.asset, enabled: row.enabled, version: row.version, effectiveAt: row.effectiveAt } }));
 }
 
 export async function createE2Task(task: OpsTask, reason: string, operator: string) {

@@ -203,8 +203,6 @@ export type EditorSpec = {
   scenes: string[];
   owners?: string[];
   nameHint: string;
-  notifyTemplates: JNotifyTemplateOption[];
-  notifyTemplatesError?: string;
   actionOptions: J4ActionOption[];
   rollbackOptions: J4RollbackOption[];
   current?: { name: string; scene: string; owner: string; sla: string; emergencyTrack: boolean; actionSeq: string; notifyCampaignNo?: string; notifyTemplate?: string; rollback?: string; drillRequired?: boolean };
@@ -272,7 +270,14 @@ function optionLine(item: J4ActionOption, target: string) {
 const TARGET_HINT: Record<string, string> = { J2: "两位国家代码，例如 US", C2: "用户数字编号，例如 123", K1: "账户组编号，例如 cluster-001", I5: "地区:版本，例如 VN:v1.2" };
 const TARGET_PLACEHOLDER: Record<string, string> = { J2: "国家代码，如 US", C2: "用户编号，如 123", K1: "如 cluster-001", I5: "如 VN:v1.2" };
 
-export function PlaybookEditor({ spec, onClose }: { spec: EditorSpec; onClose: () => void }) {
+export function PlaybookEditor({ spec, onClose, blockedReason, notifyTemplates, notifyTemplatesError, notifyTemplatesLoading }: {
+  spec: EditorSpec;
+  onClose: () => void;
+  blockedReason?: string;
+  notifyTemplates: JNotifyTemplateOption[];
+  notifyTemplatesError?: string;
+  notifyTemplatesLoading: boolean;
+}) {
   const [draft, setDraft] = useState<PlaybookDraft>(() => spec.draft ?? initialDraft(spec));
   const [actionSearch, setActionSearch] = useState("");
   const [targets, setTargets] = useState<Record<string, string>>({});
@@ -284,7 +289,7 @@ export function PlaybookEditor({ spec, onClose }: { spec: EditorSpec; onClose: (
   const actionQuery = actionSearch.trim().toLowerCase();
   const shownActions = spec.actionOptions.filter((item) => !actionQuery || (item.searchText ?? `${item.label} ${item.description ?? ""}`).toLowerCase().includes(actionQuery)).slice(0, 8);
   const notifyQuery = draft.notifySearch.trim().toLowerCase();
-  const shownNotify = spec.notifyTemplates.filter((item) => !notifyQuery || (item.searchText ?? `${item.label} ${item.meta ?? ""}`).toLowerCase().includes(notifyQuery)).slice(0, 8);
+  const shownNotify = notifyTemplates.filter((item) => !notifyQuery || (item.searchText ?? `${item.label} ${item.meta ?? ""}`).toLowerCase().includes(notifyQuery)).slice(0, 8);
   const rollbackQuery = draft.rollbackSearch.trim().toLowerCase();
   const shownRollback = spec.rollbackOptions.filter((item) => !rollbackQuery || (item.searchText ?? `${item.label} ${item.scene ?? ""} ${item.riskLevel ?? ""} ${item.plan}`).toLowerCase().includes(rollbackQuery)).slice(0, 8);
   const selectedRollback = spec.rollbackOptions.find((item) => item.plan === draft.rollback || item.value === draft.rollbackTemplate);
@@ -302,7 +307,7 @@ export function PlaybookEditor({ spec, onClose }: { spec: EditorSpec; onClose: (
       sub={<StatusTag tone="neutral" icon={FlaskConical} explain="保存只改预案定义，不动任何线上业务。保存后预案是待演练，演练通过才能正式执行；编辑已有预案也会回到待演练，已有的执行记录不变。">保存后要先演练</StatusTag>}
       footer={<>
         <Button onClick={onClose}>取消</Button>
-        <Button variant="primary" disabledReason={missing.length ? `还缺：${missing.join("；")}` : undefined} onClick={() => spec.onNext(draft)}>下一步：核对并写理由</Button>
+        <Button variant="primary" disabledReason={blockedReason ?? (missing.length ? `还缺：${missing.join("；")}` : undefined)} onClick={() => spec.onNext(draft)}>下一步：核对并写理由</Button>
       </>}>
       <div className="rd-form-grid" data-cols="2" data-dense="">
         <Field label="预案名称" required hint="2–128 字">
@@ -378,18 +383,20 @@ export function PlaybookEditor({ spec, onClose }: { spec: EditorSpec; onClose: (
       </section>
 
       <Field label="通知活动" required={hasNotifyStep} hint="步骤里有「发送通知活动」时必选"
-        help={spec.notifyTemplatesError && draft.notifyCampaignNo ? <>已绑定 <span data-mono="">{draft.notifyCampaignNo}</span>：候选读不到不代表绑定不存在。</> : undefined}
+        help={notifyTemplatesError && draft.notifyCampaignNo ? <>已绑定 <span data-mono="">{draft.notifyCampaignNo}</span>：候选读不到不代表绑定不存在。</> : undefined}
         explain="只能选已排期的通知活动。保存预案不会新建或发送通知；正式执行到这一步时才按活动设定的受众发送。">
-        {(control) => spec.notifyTemplatesError
+        {(control) => notifyTemplatesLoading
+          ? <Notice tone="neutral">正在加载通知活动候选…</Notice>
+          : notifyTemplatesError
           ? <Notice tone="warn">通知活动读不到或没有查看权限，其他步骤不受影响；要发通知请联系管理员。</Notice>
-          : spec.notifyTemplates.length === 0
+          : notifyTemplates.length === 0
             ? <Notice tone="neutral">没有已排期的通知活动。先到「通知活动」安排，或不加发送通知这一步。</Notice>
             : <div data-proof="sop-i3-notify-template-select">
               <SearchSelect {...control} aria-label="通知活动" placeholder="搜索通知名称、编号、优先级或受众" value={draft.notifySearch}
                 onChange={(value) => set({ notifySearch: value, notifyCampaignNo: "", notifyTemplate: "" })}
                 options={shownNotify.map((item) => ({ value: item.value, label: notifyLabelText(item.label), extra: item.campaignNo }))}
                 selected={draft.notifyCampaignNo || undefined} empty="没有匹配的通知活动"
-                onSelect={(value) => { const item = spec.notifyTemplates.find((row) => row.value === value); if (item) set({ notifyCampaignNo: item.value, notifyTemplate: item.label, notifySearch: notifyLabelText(item.label) }); }} />
+                onSelect={(value) => { const item = notifyTemplates.find((row) => row.value === value); if (item) set({ notifyCampaignNo: item.value, notifyTemplate: item.label, notifySearch: notifyLabelText(item.label) }); }} />
             </div>}
       </Field>
 
@@ -438,9 +445,9 @@ export function executeMissing(draft: ExecuteDraft) {
   return missing;
 }
 
-export function ExecutePrepare({ playbook, emergency, draft: initial, onNext, onClose }: {
+export function ExecutePrepare({ playbook, emergency, draft: initial, onNext, onClose, blockedReason }: {
   playbook: Playbook; emergency: boolean; draft: ExecuteDraft;
-  onNext: (draft: ExecuteDraft) => void; onClose: () => void;
+  onNext: (draft: ExecuteDraft) => void; onClose: () => void; blockedReason?: string;
 }) {
   const [draft, setDraft] = useState(initial);
   const [contextLeft, setContextLeft] = useState(false);
@@ -452,12 +459,12 @@ export function ExecutePrepare({ playbook, emergency, draft: initial, onNext, on
   return (
     <Modal title={`发起正式执行 · ${playbook.name}`} wide tone="danger" icon={Siren} className="j4-execute" onClose={onClose}
       sub={<>
-        <StatusTag tone="warn" icon={Clock3} explain="提交后先建一张审批申请，另一位管理员在「操作记录与审批」批准后才执行；批准前任何业务都不变。">批准后才执行</StatusTag>
+        <StatusTag tone="warn" icon={Clock3} explain="提交后先建一张审批申请，另一位超级管理员在「操作记录与审批」批准后才执行；批准前任何业务都不变。">批准后才执行</StatusTag>
         {emergency ? <StatusTag tone="danger" icon={Siren} explain="执行记为「应急执行」。审批人、批准要求和执行顺序都和常规一样，不会加急。">应急通道</StatusTag> : <StatusTag tone="neutral" icon={Workflow}>常规通道</StatusTag>}
       </>}
       footer={<>
         <Button onClick={onClose}>取消</Button>
-        <Button variant="primary" disabledReason={missing.length ? `还缺：${missing.join("；")}` : undefined} onClick={() => onNext(draft)}>下一步：写理由并提交</Button>
+        <Button variant="primary" disabledReason={blockedReason ?? (missing.length ? `还缺：${missing.join("；")}` : undefined)} onClick={() => onNext(draft)}>下一步：写理由并提交</Button>
       </>}>
       <Facts>
         <Fact k="批准前">什么都不会发生，业务照常</Fact>

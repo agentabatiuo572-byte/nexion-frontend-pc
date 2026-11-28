@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { FileCheck2, FilePen, FileText, History, Scale } from "lucide-react";
 import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterField, Fold, Input, IrreversibleTag, MoreMenu, Notice, Panel, RecordList, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type StateTone } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchLegalTermsAdmin, type LegalTermsSection, type LegalTermsVersion } from "@/lib/admin/legal-terms-client";
 import { currentLegalTermsDateTime, normalizeLegalTermsDateTime } from "@/lib/admin/legal-terms-contract";
 import type { TabHead } from "./i5-disclosures";
@@ -80,7 +80,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
       }
       return value;
     } catch (cause) {
-      if (sequence === requestSequence.current) setError(displayAdminError(cause));
+      if (sequence === requestSequence.current) setError(displayAdminReadError(cause));
     } finally {
       if (sequence === requestSequence.current) setBusy(false);
     }
@@ -114,7 +114,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
   const history = rows.filter((row) => row.status !== "PUBLISHED" && row.status !== "DRAFT");
   const shown = viewing === null ? null : rows.find((row) => row.id === viewing) ?? null;
   const scopeText = `${localeName(locale)} · ${jurisdiction}`;
-  const writeBlocked = !scopeReady ? "先填好适用法律地区并读取" : busy ? "正在读取最新数据，读完再操作" : error ? "这个范围的条款没读到，先点「重试」。" : writes.isLocked(target) ? WRITE_LOCKED : undefined;
+  const writeBlocked = !scopeReady ? "先填好适用法律地区并读取" : busy ? "正在加载最新数据，读完再操作" : error ? "这个范围的条款没读到，先点「重试」。" : writes.isLocked(target) ? WRITE_LOCKED : undefined;
 
   /** 节数比现行版本少的草稿不发布：会用少的几节换掉线上全部条款。 */
   const sectionsBlocked = (row: LegalTermsVersion) => published && row.sections.length < published.sections.length
@@ -139,7 +139,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
     try {
       base = await findDraftBase();
     } catch (cause) {
-      toast(`现行条款没读到，这次没有新建：${displayAdminError(cause)}`, "error");
+      toast(`现行条款没读到，这次没有新建：${displayAdminReadError(cause)}`, "error");
       return;
     }
     leaveEditor(() => {
@@ -171,7 +171,9 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
     run: async (reason) => {
       const result = await writes.send({ target, label: `保存法律条款草稿 · ${scopeText} ${form.version}`, op: { kind: "legal-save", body: {
         locale: form.locale, jurisdiction: form.jurisdiction, version: form.version, effectiveAt: form.effectiveAt, title: form.title, summary: form.summary, sections: form.sections, expectedRevision: form.revision, reason,
-      } } });
+      } } })
+        // 被拒就作废要去的地方。
+        .catch((cause: unknown) => { after = undefined; throw cause; });
       setEditing(null);
       if (result === "done") { toast("草稿已保存，用户看到的条款不变", "success"); after?.(); }
     },
@@ -223,7 +225,6 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
   const conclusion = !scopeReady ? null
     : busy ? <Conclusion state="unknown">正在加载条款…</Conclusion>
       : error ? null
-        : writes.isLocked(target) ? <Conclusion state="warn" hint="到页面上方处理。">{scopeText}：有操作结果未知</Conclusion>
         : !rows.length ? <Conclusion state="warn" explain={fallbackHint}>{scopeText}：还没有条款版本</Conclusion>
           : !published ? <Conclusion state="warn" explain={fallbackHint}>{scopeText}：没有已发布版本</Conclusion>
             : drafts.length ? <Conclusion state="neutral" icon={FilePen}>{scopeText}：{published.version} 生效中，有 {drafts.length} 个草稿待发布</Conclusion>
@@ -311,7 +312,8 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
           <p>{shown.summary}</p>
           {shown.sections.map((section, index) => <section key={section.key}><h3>第 {index + 1} 节 · {section.title}</h3><p>{section.body}</p></section>)}
         </div>
-        <Fold inset title="技术信息" summary={`修订号 ${shown.revision}`}>
+        <Fold inset title="技术信息" summary="修订号和各节标识">
+          <Facts><Fact k="修订号">{String(shown.revision)}</Fact></Facts>
           <RecordList label="法律条款章节标识" records={shown.sections.map((section, index) => ({ id: section.key, value: `第 ${index + 1} 节 · ${section.title}`, reference: section.key }))} />
         </Fold>
       </>}
@@ -370,7 +372,7 @@ function LegalEditor({ initial, latest, base, sectionsBlocked, canPublish, block
   const publishBlocked = blockedReason ?? (isNew || dirty ? "先保存草稿，发布只发已保存的内容" : sectionsBlocked(form));
   const close = guard.askClose;
   return <>
-    <Drawer open wide onClose={close} title="法律条款草稿" sub={`${form.version} · ${localeName(form.locale)} · ${form.jurisdiction}`} icon={FilePen} tone="role-1"
+    <Drawer open wide onClose={close} onInteractOutside={guard.keepDraftForLeaveLink} title="法律条款草稿" sub={`${form.version} · ${localeName(form.locale)} · ${form.jurisdiction}`} icon={FilePen} tone="role-1"
       footer={<Decision explain="保存草稿不改变用户看到的条款。发布立即生效，不走审批。" others={<>
         <Button onClick={close}>取消</Button>
         <Button variant={canPublish ? "secondary" : "primary"} disabledReason={saveBlocked} onClick={() => onSave(form)}>保存草稿</Button>
@@ -399,6 +401,6 @@ function LegalEditor({ initial, latest, base, sectionsBlocked, canPublish, block
         ))}
       </div>
     </Drawer>
-    <LeaveDialog guard={guard} saveLabel="保存草稿" saveBlocked={saveBlocked} onSave={() => onSave(form, guard.saved)} />
+    <LeaveDialog guard={guard} saveLabel="保存草稿" saveBlocked={saveBlocked} onSave={(saved) => onSave(form, saved)} />
   </>;
 }

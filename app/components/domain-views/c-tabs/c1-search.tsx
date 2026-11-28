@@ -13,8 +13,10 @@ import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, Modal, Notice, PageHeader,
   Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
-  useTableColumns, type StateTone,
+  useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
+import { InviterCell } from "@/app/components/invitation/invitation-view";
+import { inviterView } from "@/app/components/invitation/wiring";
 import {
   exportUserProfilesCsv,
   fetchC1Overview,
@@ -35,6 +37,8 @@ import { createPendingMutationStore, RETRY_EXPIRED_TEXT, type PendingMutationRec
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { CCtx } from "./types";
+import { TechInfo } from "../recovery-panel";
+import { amountDisplay } from "@/lib/format";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
@@ -81,7 +85,7 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon 
 };
 const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon: CircleHelp };
 const SEARCH_EXPLAIN = "可以搜用户编码、系统编号、昵称、推荐码、脱敏手机号（138****8010）和手机号哈希。为保护隐私，不能按完整手机号查。停止输入后自动查询。";
-const RETRY_EXPLAIN = "按原请求重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
+const RETRY_EXPLAIN = "按原操作重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
 
 const exportStore = createPendingMutationStore<PendingExport>({
   storageKey: "nexion-admin-pending-c1-export-v1",
@@ -128,11 +132,9 @@ function rawAmount(value: unknown): string | null {
   return null;
 }
 
-/** 千分位，小数位补到这一列的位数，不舍入（TX-20）。 */
-function amountText(raw: string, digits: number) {
-  const [whole, fraction = ""] = raw.split(".");
-  const sign = whole.startsWith("-") ? "-" : "";
-  return `${sign}${whole.replace("-", "").replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction.padEnd(digits, "0")}`;
+/** 金额按全站写法（amountDisplay）：千分位，有几位写几位，整数不写小数点，不舍入、不为对齐补零；第二个参数是旧的整列位数，不再使用。 */
+function amountText(raw: string, _digits?: number) {
+  return amountDisplay(raw);
 }
 
 function keywordQuery(value: string): Pick<UserProfileQuery, "keyword" | "userId" | "phoneHash" | "phoneMasked"> {
@@ -350,6 +352,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const [pending, setPending] = useState<PendingExport | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const releaseCheck = useReleaseCheck(dialog?.mode === "release");
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   // 后端说理由不合格时理由框也标出来，改了就收起。
@@ -517,7 +520,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const pendingNeedsRisk = !!pending && (present(pending.query.riskBand) || present(pending.query.riskMin));
   const retryBlocked = !pending ? undefined
     : pendingExpired ? RETRY_EXPIRED_TEXT
-      : pendingNeedsRisk && !canReadRisk ? "原操作按风险条件筛选，你的账号现在没有风险读权，不能按原请求重试，请到操作记录与审批核对" : undefined;
+      : pendingNeedsRisk && !canReadRisk ? "原操作按风险条件筛选，你的账号现在没有风险读权，不能按原操作重试，请到操作记录与审批核对" : undefined;
 
   const closeDialog = () => {
     if (exporting) return;
@@ -616,7 +619,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       }
       syncPending();
       setDialog({ mode: "pending" });
-      setDialogNotice({ tone: "warn", title: "导出结果未知", text: `${exportCause(error)}，不知道名单生成没有。可能已生成文件并记录导出，请先到操作记录与审批核对，或按原请求重试。` });
+      setDialogNotice({ tone: "warn", title: "导出结果未知", text: `${exportCause(error)}，不知道名单生成没有。可能已生成文件并记录导出，请先到操作记录与审批核对，或按原操作重试。` });
     } finally {
       exportCooldownUntil.current = Date.now() + 1_000;
       exportingRef.current = false;
@@ -650,7 +653,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       const verdict = retryVerdict(error);
       setRetryRejected(verdict);
       setDialogNotice(outcomeUnknown(error)
-        ? { tone: "warn", title: "重试结果未知", text: `${exportCause(error)}，不知道这次重试生效没有。原操作继续保留，可以稍后再按原请求重试。` }
+        ? { tone: "warn", title: "重试结果未知", text: `${exportCause(error)}，不知道这次重试生效没有。原操作继续保留，可以稍后再按原操作重试。` }
         : { tone: "warn", title: "重试没有成功", text: `${exportCause(error)}。原操作的结果仍不确定，${verdict ? "核实后可以解除原操作记录，再发起新导出。" : "继续保留，请到操作记录与审批核对。"}` });
     } finally {
       exportCooldownUntil.current = Date.now() + 1_000;
@@ -671,6 +674,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   // ---- 显示 ----
   const rows = shown?.records ?? [];
+  const showInviter = rows.some(row => row.inviter !== undefined);
   const hasConditions = applied.seg !== "all" || applied.keyword !== "" || FILTER_KEYS.some((key) => applied.filters[key] !== "");
   const filtersChanged = riskTouched || FILTER_KEYS.some((key) => draftFilters[key] !== applied.filters[key]);
   const draftChanged = filtersChanged || (problem?.keyword === true && draftKeyword.trim() !== applied.keyword);
@@ -685,15 +689,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showDevice = shape.device;
   const columns = useTableColumns("c1-users", [
     { key: "user", label: "用户", locked: "第一列不能关" },
-    { key: "status", label: "状态", locked: "状态不能关" },
-    { key: "level", label: "等级", locked: "等级不能关" },
+    ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
+    { key: "status", label: "状态 / 用户分层 · 团队等级", locked: "状态和等级不能关" },
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
     ...(showBalance ? [{ key: "balance", label: "USDT 余额", locked: "余额不能关" }] : []),
-    ...(showDevice ? [{ key: "device", label: "设备", extra: true }] : []),
+    // Keep the extra column in the preference schema before the response confirms it is available.
+    { key: "device", label: "设备", extra: true },
     ...(canOpenDetail ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
   const deviceVisible = showDevice && columns.isVisible("device");
-  const columnCount = 3 + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (deviceVisible ? 1 : 0) + (canOpenDetail ? 1 : 0);
+  const columnCount = 2 + Number(showInviter) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (deviceVisible ? 1 : 0) + (canOpenDetail ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
   const hidden = [!canReadRisk && "风险", !showBalance && "USDT 余额", !showDevice && "设备"].filter(Boolean);
   const balances = rows.map((row) => rawAmount(row.walletUsdt));
@@ -733,9 +738,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <KeepText text={`${businessStamp(pending.createdAt)}（${businessZone().label}）发起，可能已生成文件并记录导出，确认前不能发起新导出。`} />
         {!canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
           : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-            : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原请求重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-              : <><span className="rd-keep">点右上角「继续原导出」按原请求重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>}
-        <Explain label="技术信息" content={`原请求编号 ${pending.commandKey} ｜ 操作者 ${pending.operator} ｜ 理由 ${pending.reason}`} />
+            : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原操作重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
+              : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>}
+        <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />
       </Notice>
     )}
 
@@ -773,7 +778,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       more={<>
         <FilterField label={<span>用户分层<Explain label="用户分层的说明" content="L0–L5，只在后台用，用户在 App 里看不到。" /></span>}>
           <Select aria-label="用户分层" value={draftFilters.tier} onChange={(value) => editFilter("tier", value)}
-            options={[{ value: "", label: "全部分层" }, ...TIERS.map((tier) => ({ value: tier, label: tier }))]} />
+            options={[{ value: "", label: "全部用户分层" }, ...TIERS.map((tier) => ({ value: tier, label: tier }))]} />
         </FilterField>
         <FilterField label={<span>团队等级<Explain label="团队等级的说明" content="现行团队等级是 V0–V8，V9–V12 只用来查历史用户。用户在 App 里能看到自己的团队等级。" /></span>}>
           <Select aria-label="团队等级" value={draftFilters.vRank} onChange={(value) => editFilter("vRank", value)}
@@ -841,9 +846,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       actions={showDevice ? <ColumnPicker columns={columns} /> : undefined}>
       <Table label="用户列表" aria-busy={listLoading} data-tight="">
         <thead><tr>
-          <Th sticky="start" icon={Users} tone="users">用户</Th>
-          <Th>状态</Th>
-          <Th>等级</Th>
+          <Th sticky="start" icon={Users} tone="users" className="inv-col-quarter">用户</Th>
+          {showInviter && <Th className="inv-col-quarter">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。列表里不能点开，人数在用户资料里看。" /></Th>}
+          <Th>状态 / 用户分层 · 团队等级</Th>
           {canReadRisk && <Th icon={ShieldAlert} tone="risk"><Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。">风险</Explain></Th>}
           {showBalance && <Th align="right" icon={Coins} tone="money"><Explain label="余额这一列的口径" content="钱包可用余额。">USDT 余额</Explain></Th>}
           {deviceVisible && <Th align="right"><Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Explain></Th>}
@@ -874,8 +879,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                   <Cell title={nickname || userNo || undefined} main={nickname || (userNo ? <span data-mono>{userNo}</span> : "—")}
                     sub={nickname && userNo ? <span data-mono>{userNo}</span> : undefined} />
                 </Td>
-                <Td><StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag></Td>
-                <Td><Cell main={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>
+                {showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}
+                {/* 状态在上，用户分层和团队等级在下：加邀请人后仍是 6 列（PRD §4.1 方案一，ST-03 第 1 步）。 */}
+                <Td><Cell main={<StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag>} sub={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>
                 {canReadRisk && (
                   <Td>
                     {risk || present(row.riskScore)
@@ -920,11 +926,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     {dialog?.mode === "release" ? (
       // 解除在同一个框里换内容（PG-38）：「返回」回到原操作，× 关掉整个框。
-      <Modal title="解除原操作记录" icon={ShieldCheck} onClose={closeDialog} footer={<>
+      <Modal title="解除原操作记录" icon={ShieldCheck} dirty={releaseCheck.verified} onClose={closeDialog} footer={<>
         <Button autoFocus onClick={backToPending}>返回</Button>
-        <Button variant="primary" onClick={releasePending}>确认解除</Button>
+        <Button variant="primary" disabledReason={releaseCheck.reason} onClick={releasePending}>确认解除</Button>
       </>}>
-        <ReleaseBody label="导出用户名单" explain="先到操作记录与审批核对这次导出有没有记下。" />
+        <ReleaseBody label="导出用户名单" explain="先到操作记录与审批核对这次导出有没有记下。">{releaseCheck.check}</ReleaseBody>
       </Modal>
     ) : dialog && (
       <Modal title="导出用户名单" icon={Download} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={exporting}
@@ -936,13 +942,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               onBlockedClick={() => setReasonTouched(true)} onClick={() => void runNewExport()}>确认并导出</Button>} />
         ) : (
           <Decision
-            explain={<><p>按原请求重试：{RETRY_EXPLAIN}</p><p>原操作有结果前不能发起新导出。重试被明确拒绝后，核实原操作的结果，可以解除原操作记录。</p></>}
+            explain={<><p>按原操作重试：{RETRY_EXPLAIN}</p><p>原操作有结果前不能发起新导出。重试被明确拒绝后，核实原操作的结果，可以解除原操作记录。</p></>}
             others={<>
               <Button disabled={exporting} onClick={closeDialog}>稍后处理</Button>
-              {retryRejected && <Button ref={releaseButton} disabled={exporting} onClick={() => setDialog({ mode: "release" })}>解除原操作记录</Button>}
+              {retryRejected && <Button ref={releaseButton} disabled={exporting} onClick={() => setDialog({ mode: "release" })}>核实后解除</Button>}
             </>}
             primary={<Button variant="primary" loading={exporting} loadingText="生成中…" disabledReason={retryBlocked}
-              onClick={() => void retryExport()}>按原请求重试</Button>} />
+              onClick={() => void retryExport()}>按原操作重试</Button>} />
         )}>
         <div className="rd-stack">
           {dialogNotice ? <Notice tone={dialogNotice.tone} title={dialogNotice.title}><KeepText text={dialogNotice.text} /></Notice>

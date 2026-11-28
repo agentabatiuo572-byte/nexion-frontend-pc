@@ -4,13 +4,15 @@
  * H7 代金券的展示件：金额和时间的写法、券面、券卡、使用情况条、结果未知提醒。
  * 只管排版，不发请求、不改数据；按钮调用页面传进来的处理函数。
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CalendarClock, CheckCircle2, CircleHelp, Clock3, Dices, Hourglass, PauseCircle, TriangleAlert } from "lucide-react";
-import { Button, Explain, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
+import { Button, Explain, Fact, Facts, Fold, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 
 import type { H7PendingApproval, H7Voucher } from "@/lib/admin/h-client";
+import { H7_VOUCHER_APPROVER, H7_VOUCHER_APPROVAL_PERMISSIONS } from "@/lib/admin/h7-voucher-approval";
 import { h7DateFacts, h7Stamp, isH7VoucherExpired } from "@/lib/admin/h7-voucher-time";
+import { amountDisplay } from "@/lib/format";
 export type { H7Voucher } from "@/lib/admin/h-client";
 
 export const SURFACE_LABEL: Record<string, string> = { home: "首页", store: "商城", me: "我的", earn: "收益" };
@@ -18,13 +20,10 @@ export const AUDIENCE_LABEL = { new: "新用户", all: "全部用户" } as const
 /** 下单时按 USDT 抵扣（字段名是 USD，这条链路没有换汇）。 */
 export const UNIT = "USDT";
 
-/** 后端原值照写：整数部分加千分位，小数位不舍入，最少两位。读不到写「—」。 */
+/** 后端原值按全站金额写法（amountDisplay）：千分位，去掉末尾 0、整数不写小数点，不舍入。读不到写「—」。 */
 export function amountText(value: number | undefined | null): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  const raw = String(value);
-  if (/e/i.test(raw)) return value.toLocaleString("en-US", { maximumFractionDigits: 20 });
-  const [int, frac = ""] = raw.replace(/^-/, "").split(".");
-  return `${value < 0 ? "-" : ""}${Number(int).toLocaleString("en-US")}.${frac.padEnd(2, "0")}`;
+  return amountDisplay(value);
 }
 
 export const countText = (value: number) => value.toLocaleString("en-US");
@@ -175,12 +174,14 @@ export function VoucherCard({ v, now, skuLabels, selected, onOpen, actions }: { 
 }
 
 /** 原操作的一行：做的是什么、哪张券、改了什么、什么时候提交的、现在怎样、能做什么。 */
-export type H7RecoveryRow = { key: string; name: string; object: ReactNode; change?: ReactNode; submittedAt?: number; tag: ReactNode; ticket?: string; actions: ReactNode };
+export type H7RecoveryRow = { key: string; name: string; object: ReactNode; change?: ReactNode; submittedAt?: number; tag: ReactNode; ticket?: string; actions: ReactNode; note?: ReactNode; original?: { reason: string; commandKey: string } };
+
+export const H7_DIRECT_RETRY_COPY = "按原操作重试会用原编号、原内容、原理由重新发送一次，已成功的不会重复执行。";
 
 export function unknownTag(kind: "direct" | "approval") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "direct"
-    ? "提交时没收到确定结果，可能已经生效。可以查询原结果；24 小时内也可以按原请求重试，不会重复执行。"
-    : "提交时没收到确定结果，可能已经建了审批单。可以查询原结果；24 小时内也可以按原请求重试，不会建第二张。"}>结果未知</StatusTag>;
+    ? "提交时没收到确定结果，可能已经生效。可读取当前配置供核对，24 小时内可按原操作重试。"
+    : "提交时没收到确定结果，可能已经建了审批单。先查询原操作；明确查不到、没过 24 小时才能按原操作重试，不会建第二张。"}>结果未知</StatusTag>;
 }
 
 /** 后端读到的审批锁：读得出单子就写是哪张、谁什么时候提交的；四项都是空的只说明有锁。 */
@@ -197,35 +198,44 @@ export function pendingTag(pending?: H7PendingApproval | null) {
   }
   // 卡片上只写动作：「删除代金券」→ 删除，「作废未使用的代金券」→ 作废；全名在说明里。
   const short = pending?.action?.replace(/未使用的代金券$|代金券$/, "");
-  return <StatusTag tone="warn" icon={Clock3} explain={`${pending?.action ? `${pending.action}：` : ""}等另一位管理员在「操作记录与审批」批准。${facts ? `${facts}。` : ""}批准前券模板和已发出的券都不变，这张券也不能编辑、暂停或投放。`}>{short ? `${short}待审批` : "待审批"}</StatusTag>;
+  return <StatusTag tone="warn" icon={Clock3} explain={`${pending?.action ? `${pending.action}：` : ""}等${H7_VOUCHER_APPROVER}在「操作记录与审批」批准（需要${H7_VOUCHER_APPROVAL_PERMISSIONS}）。${facts ? `${facts}。` : ""}批准前券模板和已发出的券都不变，这张券也不能编辑、暂停或投放。`}>{short ? `${short}待审批` : "待审批"}</StatusTag>;
 }
 
 /** 申请已建单，但这次没查到审批进度：只能查询，不会重发。 */
 export function acknowledgedTag() {
-  return <StatusTag tone="neutral" icon={Clock3} explain="申请已建单，这次没查到审批进度。点「查询原结果」再查；不会重发。">已建单</StatusTag>;
+  return <StatusTag tone="neutral" icon={Clock3} explain="申请已建单，这次没查到审批进度。点「查询原操作」再查；不会重发。">已建单</StatusTag>;
 }
 
-export function expiredTag(kind: "direct" | "approval") {
-  return <StatusTag tone="neutral" icon={Hourglass} explain={kind === "direct"
-    ? "原请求超过 24 小时，不能再重试，只能查询；查询读到的是现在的券，不能据此认定原操作成没成，记录继续保留。"
-    : "原申请超过 24 小时，不能再重试，只能查询原审批单。明确查不到这张单时可以解除。"}>已过期</StatusTag>;
+export function expiredTag() {
+  return <StatusTag tone="neutral" icon={Hourglass}>已过期</StatusTag>;
 }
 
 export function H7RecoveryNotice({ title, explain, rows, link }: { title: ReactNode; explain: ReactNode; rows: H7RecoveryRow[]; link?: ReactNode }) {
+  // 多条时默认露出三条，其余点开再看，首屏留给券（提示不盖正事）。
+  const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   return (
     <Notice tone="warn" title={<>{title}<Explain label="原申请怎么处理" content={explain} /></>}>
       <ul className="h7-rec" aria-label="原申请">
-        {rows.map((row) => (
+        {(all ? rows : rows.slice(0, 3)).map((row) => (
           <li key={row.key}>
             <span className="h7-rec-name">{row.name}</span>
             <span className="h7-rec-object">{row.object}{row.change && <span className="h7-rec-change">{row.change}</span>}</span>
             <span className="h7-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
             <span className="h7-rec-state">{row.tag}{row.ticket && <span className="h7-rec-ticket">审批单 <span data-mono="">{row.ticket}</span></span>}</span>
             <span className="h7-rec-actions">{row.actions}</span>
+            {/* 原理由是要核对的事实，常显；编号只在查证时用，收进技术信息（OP-93、OP-154）。 */}
+            {row.original && <span className="h7-rec-reason"><span>原理由</span>{row.original.reason}</span>}
+            {row.note && <span className="h7-rec-note">{row.note}</span>}
+            {row.original && <div className="h7-rec-tech"><Fold title="技术信息" summary="操作编号" tone="role-4" inset>
+              <Facts>
+                <Fact k="操作编号"><span data-mono="">{row.original.commandKey}</span></Fact>
+              </Facts>
+            </Fold></div>}
           </li>
         ))}
       </ul>
+      {rows.length > 3 && <Button size="sm" variant="ghost" onClick={() => setAll((open) => !open)}>{all ? "只看前 3 条" : `显示全部 ${rows.length} 条`}</Button>}
       <p className="h7-rec-zone">提交时间为{businessZone().label}{link && <> · {link}</>}</p>
     </Notice>
   );

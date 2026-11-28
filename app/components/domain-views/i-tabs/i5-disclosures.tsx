@@ -76,10 +76,10 @@ function disclosureLanguageMissing(editor: Editor, language: Lang) {
 }
 
 const TAB_LABEL: Record<TabKey, string> = { disclosure: "风险披露", legal: "法律条款", privacy: "隐私政策" };
-const READING = "正在读取最新数据，读完再操作";
+const READING = "正在加载最新数据，读完再操作";
 const STALE = "数据没有读到最新，重新读取后再操作";
 const IN_APPROVAL = "这一项有审批中的操作，批准或驳回后再提交";
-const APPROVER = "另一位有审批权限的管理员";
+const APPROVER = "另一位超级管理员（需有审批批准权限）";
 const LANGUAGE_NAME: Record<string, string> = { zh: "中文", vi: "越南语", en: "英语", id: "印尼语", ms: "马来语", fil: "菲律宾语", ru: "俄语", kk: "哈萨克语", uz: "乌兹别克语" };
 const DEFAULT_LANGUAGE_SCOPES = ["zh+vi+en"];
 const ENGLISH_REQUIRED = "英语必填：App 另外六种语言（印尼、马来、菲律宾、俄、哈萨克、乌兹别克语）的用户都看英语。";
@@ -164,7 +164,7 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
   const writes = useI5Writes({
     actions: ctx.actions,
     toast: ctx.toast,
-    canQuery: has("platform_a2_read"),
+    has,
     onSettled: async ({ op }) => {
       if (op.kind === "legal-save" || op.kind === "legal-transition") setLegalNonce((value) => value + 1);
       else if (op.kind === "privacy") setPrivacyNonce((value) => value + 1);
@@ -590,7 +590,9 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
         };
         const result = await writes.send(editing
           ? { target: `jur:${jurisdiction}`, label: `编辑披露草稿 · ${jurisdiction} ${version}`, op: { kind: "content", call: { fn: "updateI5DisclosureVersion", args: [jurisdiction, version, payload, reason] } } }
-          : { target: `jur:${jurisdiction}`, label: `新建披露版本 · ${jurisdiction} ${version}`, op: { kind: "content", call: { fn: "createI5DisclosureVersion", args: [jurisdiction, payload, reason] } } });
+          : { target: `jur:${jurisdiction}`, label: `新建披露版本 · ${jurisdiction} ${version}`, op: { kind: "content", call: { fn: "createI5DisclosureVersion", args: [jurisdiction, payload, reason] } } })
+          // 被拒就作废要去的地方：之后的普通关闭只关这个编辑器。
+          .catch((cause: unknown) => { after = undefined; throw cause; });
         setEditor(null);
         if (result === "done") { toast("草稿已保存，App 内容不变", "success"); after?.(); }
       },
@@ -666,7 +668,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       detail: gate.key === "exchange"
         ? on
           ? <>移出后，风险披露闸门不再阻断 <b>{gate.name}</b>；兑换开关、额度、地区等其他检查照常。</>
-          : <>纳入后，全平台的新兑换和处理排队都会被拒绝，不看用户有没有确认披露。</>
+          : <>纳入后，全平台的新兑换和处理排队都会被拒绝，<span className="rd-keep">不看用户有没有确认披露。</span></>
         : on
           ? <>移出后，没确认当前披露的用户做 <b>{gate.name}</b> 也不会被拦下。这是放松合规拦截，理由写清依据。</>
           : <>纳入后，没确认当前披露的用户做 <b>{gate.name}</b> 会被拦下。</>,
@@ -686,8 +688,8 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   };
 
   // ---------- 读取状态 ----------
-  if (contentLoading && !data) return <BlockState state="loading" title="风险披露数据加载中…" />;
-  if (!data) return <BlockState state="error" title="风险披露读取失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void refresh()} retrying={refreshing} />;
+  if (contentLoading && !data) return <BlockState state="loading" title="正在加载风险披露数据…" />;
+  if (!data) return <BlockState state="error" title="风险披露加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void refresh()} retrying={refreshing} />;
 
   /** 同一个版本全页一个词一个颜色（VS-23）：映射已发布、版本可读、引用没有异常才写生效中，其余写真实状态；封存但没切换的写已发布。 */
   const versionState = (row: DisclosureVersionItemView): { text: string; tone: StateTone } => {
@@ -716,13 +718,11 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   // 审批看不到或没读到时只说能确定的，不把未知当成没有（T09）。
   const queueUnknown = !canQueue || queueFailed || !queueRead;
   const queueLimit = queueUnknown ? (!canQueue ? "这个账号看不到待审批" : queueRead ? "待审批没读到" : "待审批还在读取") : undefined;
-  const unconfirmed = writes.unconfirmed((target) => target === "gate" || target.startsWith("jur:"));
   // 兑换受限是全平台阻断，比版本状态要紧：写进结论，版本状态挪到第二行（VS-23）。
   const exchangeAlso = exchangeRestricted ? "风险披露闸门也在阻断兑换" : undefined;
   const versionNote = unmapped.length ? `${unmapped.length} 个启用的适用范围还没有生效版本：${unmapped.map((item) => item.code).join("、")}` : effectiveCount === 0 ? "还没有适用范围配置生效版本" : undefined;
-  const conclusion = unconfirmed > 0 && !issues.size
-    ? <Conclusion state="warn" action={headActions} hint={exchangeAlso ? `到页面上方处理。${exchangeAlso}。` : "到页面上方处理。"}><b>{unconfirmed}</b> 项操作结果未知</Conclusion>
-    : issues.size
+  // 结果未知只在页面上方的恢复面板说（OP-93 第 1 项），结论句按版本状态写，不再写一遍（DT-12）。
+  const conclusion = issues.size
     ? <Conclusion state="danger" icon={ShieldAlert} action={headActions} hint={[todoHint, exchangeAlso].filter(Boolean).join(" · ") || undefined}><b>{issues.size}</b> 个适用范围的生效版本有问题，App 可能读不到披露</Conclusion>
     : exchangeRestricted
     ? <Conclusion state="warn" icon={ShieldAlert} action={headActions}
@@ -962,8 +962,9 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
             </section>
           ))}
         </div>
-        <Fold inset title="技术信息" summary={`修订号 ${detail.revision ?? "—"}`}>
+        <Fold inset title="技术信息" summary={detail.operator ? "修订号、操作员和内容校验值" : "修订号和内容校验值"}>
           <Facts>
+            <Fact k="修订号">{detail.revision == null ? "—" : String(detail.revision)}</Fact>
             {detail.operator && <Fact k="操作员">{operatorText(detail.operator)}</Fact>}
             <Fact k="内容校验值"><span data-mono="">{detail.contentHash || "—"}</span>{detail.contentHash && <IconButton aria-label="复制内容校验值" onClick={() => void navigator.clipboard.writeText(detail.contentHash!).then(() => toast("已复制内容校验值", "success"), () => toast("复制失败，请手动选择", "error"))}><Copy size={14} aria-hidden /></IconButton>}</Fact>
           </Facts>
@@ -1172,7 +1173,7 @@ function VersionEditor({ initial, requiredLanguages, switcher, regions, language
   const langName = LANGUAGE_NAME[lang];
 
   return <>
-    <Drawer open wide onClose={close} title={initial.mode === "edit" ? "编辑披露草稿" : "新建披露版本"} sub={initial.mode === "edit" ? `${form.jurisdiction} ${form.version}` : undefined} explain={initial.mode === "create" ? "内容已带入这个适用范围当前的已发布版本，切换生效版本后，用户原来的确认失效。" : undefined} icon={FilePen} tone="role-1"
+    <Drawer open wide onClose={close} onInteractOutside={guard.keepDraftForLeaveLink} title={initial.mode === "edit" ? "编辑披露草稿" : "新建披露版本"} sub={initial.mode === "edit" ? `${form.jurisdiction} ${form.version}` : undefined} explain={initial.mode === "create" ? "内容已带入这个适用范围当前的已发布版本，切换生效版本后，用户原来的确认失效。" : undefined} icon={FilePen} tone="role-1"
       footer={<Decision explain="保存草稿不改变 App 内容。" others={<Button onClick={close}>取消</Button>} primary={<Button variant="primary" disabledReason={saveBlocked} onClick={() => onSave(form)}>保存草稿</Button>} />}>
       <div data-business-form="version-authoring" className="rd-form-stack">
         <MergeNotice report={merged} name={fieldName} />
@@ -1207,6 +1208,6 @@ function VersionEditor({ initial, requiredLanguages, switcher, regions, language
         <Button variant="primary" onClick={() => void switchRegion(pendingRegion)}>换适用范围，放弃已填内容</Button>
       </>}><p>换成 {pendingRegion} 后，表单改成这个适用范围当前已发布版本的内容，已填内容不会保留。</p></Modal>
     )}
-    <LeaveDialog guard={guard} saveLabel="保存草稿" saveBlocked={saveBlocked} onSave={() => onSave(form, guard.saved)} />
+    <LeaveDialog guard={guard} saveLabel="保存草稿" saveBlocked={saveBlocked} onSave={(saved) => onSave(form, saved)} />
   </>;
 }

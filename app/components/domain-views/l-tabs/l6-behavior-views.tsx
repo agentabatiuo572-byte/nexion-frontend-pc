@@ -232,11 +232,12 @@ export function HeatTable({ rows, activeKey, onPick, sort, sortDir, onSort, onFl
           <tbody>
             {rows.length ? rows.map((r) => {
               const noView = r.pv === 0;
+              const name = behaviorPageTitle(r);
               return (
                 <Tr key={r.key} selected={r.key === activeKey} onOpen={() => onPick(r.key)}>
                   <Td>
-                    <Cell main={behaviorPageTitle(r)} title={r.key}
-                      sub={<>{levelName(r)}{r.pageCount > 1 ? ` · 一组 ${r.pageCount} 页` : ""} · <span className="l6-route">{r.key.replace(/^\/?pages\//, "")}</span></>} />
+                    <Cell main={name} title={name}
+                      sub={<>{levelName(r)}{r.pageCount > 1 ? ` · 一组 ${r.pageCount} 页` : ""}</>} />
                   </Td>
                   <Td align="right"><HeatCell level={activityLevel(r.pv, maxPv)} zero={r.pv === 0}>{n(r.pv)}</HeatCell></Td>
                   <Td align="right"><HeatCell level={activityLevel(r.uv, maxUv)} zero={r.uv === 0}>{n(r.uv)}</HeatCell></Td>
@@ -277,9 +278,9 @@ export function ClickPanel({ gradId, row, heat, aggregate, loaded, failed, scope
       {row.pageCount > 1 ? `「${name}」这一行合并了 ${row.pageCount} 个有事件的页面。` : `「${name}」这一行代表这一组页面。`}点击位置只按单个页面统计，不同页面叠在一起没有意义。把「页面层级」换成「全部页面」或「三级」，再点具体页面。
     </Notice>
   ) : failed ? (
-    <BlockState state="error" title="这一页的点击位置读取失败" detail="页面热力表照常；不能据此认为这一页没有点击。" onRetry={onRetry} retryLabel="重新加载" />
+    <BlockState state="error" title="这一页的点击位置加载失败" detail="页面热力表照常；不能据此认为这一页没有点击。" onRetry={onRetry} />
   ) : !loaded ? (
-    <BlockState state="loading" title="正在读取这一页的点击位置…" />
+    <BlockState state="loading" title="正在加载这一页的点击位置…" />
   ) : noCoords ? (
     <BlockState state="empty" title={row.clicks ? "这段时间没有记录到点击位置" : "这段时间这一页没有点击"}
       detail={row.clicks ? <>这一页有 {n(row.clicks)} 次点击记录，但没有带位置的点击。{nativeNote}</> : <>只有浏览，没有点击记录。{nativeNote}</>} />
@@ -401,7 +402,7 @@ export function ScopeFold({ data }: { data: L6BehaviorHeatmapData }) {
         <Fact k="这页能做什么">只能查看和导出，不改页面目录、采集设置和任何业务规则；每次导出留一条操作记录</Fact>
       </Facts>
       {excluded.length > 0 && <Fold inset title={`被排除的 ${n(excluded.length)} 个页面`} summary="热力表不列，点开看名字">
-        <ul className="l6-excluded">{excluded.map((page) => <li key={page.route}>{page.titleZh || page.route}{page.titleZh && <span className="l6-excluded-route" data-mono>{page.route}</span>}</li>)}</ul>
+        <ul className="l6-excluded">{excluded.map((page) => <li key={page.route}>{behaviorPageTitle(page)}</li>)}</ul>
       </Fold>}
     </Fold>
   );

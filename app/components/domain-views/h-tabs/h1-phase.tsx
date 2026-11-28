@@ -62,6 +62,7 @@ import {
   type H1RhythmOverview
 } from "@/lib/admin/h-client";
 import { H1_DIAL_LIMITS, h1DialIssue } from "@/lib/admin/h1-dial-validation";
+import { amountDisplay } from "@/lib/format";
 import {
   beginH1,
   executeH1,
@@ -124,7 +125,15 @@ const DIALS = [
     unit: "天",
     ...H1_DIAL_LIMITS.withdrawCooldownDays,
     what: "提现从提交起要等多少天才能放行",
-    effect: "调低是放大，要审批。越南盾提现每笔都等；USDT 在加强合规审查开着，且超过 1,000\u00a0USDT 时才等；风控延迟、冻结的也按它算。"
+    effect: "调低是放大，要审批。越南盾提现每笔都等；USDT 在加强合规审查开启且超过合规大额线时才等；风控延迟、冻结的也按这个天数算。"
+  },
+  {
+    key: "complianceReviewThresholdUsdt",
+    label: "合规大额线",
+    unit: "USDT",
+    ...H1_DIAL_LIMITS.complianceReviewThresholdUsdt,
+    what: "加强合规审查开启后，单笔链上提现本金严格超过这个金额才等待",
+    effect: "调高后需要等待的订单减少，须经另一位超级管理员批准。新提现按提交时的有效金额线判断。"
   },
   {
     key: "binaryDailyCap",
@@ -148,7 +157,7 @@ const DIALS = [
     unit: "",
     ...H1_DIAL_LIMITS.complianceHoldEnabled,
     what: "USDT 提现加强人工审查的开关",
-    effect: "关闭是放大，要审批。开启时 USDT 三个网络的提现每笔人工审查，本金超过 1,000 USDT 的还要等到账审查窗口；关闭后也不保证自动通过。"
+    effect: "关闭是放大，要审批。开启时 USDT 三个网络的提现每笔人工审查，本金超过合规大额线的还要等到账审查窗口。"
   },
 ] as const;
 type Dial = typeof DIALS[number];
@@ -217,9 +226,14 @@ function format(value: unknown,
     ",")}${width ? `.${actual.padEnd(width,
         "0")}` : ""}`;
 }
+/** 表盘值显示：团队平衡奖励每日上限是金额，按全站金额写法（TX-20：去掉末尾的 0，不为对齐补零）；倍率、天数照原来的写法。只管显示。 */
+function dialValue(key: string | undefined, value: unknown, places?: number) {
+  const raw = text(value);
+  return key === "binaryDailyCap" && /^\d+(?:\.\d+)?$/.test(raw) ? amountDisplay(raw) : format(value, places);
+}
 function pendingValue(row: H1Pending, value: string) {
   const dial = DIALS.find((item) => row.scope.startsWith("dial:") && row.scope.endsWith(`:${item.key}`));
-  return dial && dial.unit ? `${format(value, dial.key === "withdrawCooldownDays" ? 0 : undefined)} ${dial.unit}` : value;
+  return dial && dial.unit ? `${dialValue(dial.key, value, dial.key === "withdrawCooldownDays" ? 0 : undefined)} ${dial.unit}` : value;
 }
 function amplifies(key: string,
   before: string,
@@ -271,7 +285,7 @@ export default function H1Phase({ ctx,
       boolean>>({});
   const [deepLink,
     setDeepLink] = useState<{ phase: string; dial: string } | null>(null);
-  /** 上次「查询原结果」查到的每个原请求（按原请求编号），决定这一步给不给「核查结案」。 */
+  /** 上次「查询原操作」查到的每个原请求（按操作编号），决定这一步给不给「核查结案」。 */
   const [receipts,
     setReceipts] = useState<Record<string, ECommandInvestigation | null>>({});
   const [closing,
@@ -380,10 +394,10 @@ export default function H1Phase({ ctx,
   const ratio = number(coverage?.coverageRatio);
   const redline = number(coverage?.redlinePct);
   const fundingBlocked = !coverage?.reliable || coverage.redlineBreached || ratio == null || ratio <= 0 || redline == null || redline <= 0;
-  const freshBlock = loading ? "正在读取最新数据，请稍后操作" : error ? "数据没读到，请先刷新" : undefined;
+  const freshBlock = loading ? "正在加载最新数据，请稍后操作" : error ? "数据没读到，请先刷新" : undefined;
   const scopeBlock = (scope: string) => freshBlock ?? (pending.some((row) => row.scope === scope) ? LOCKED : undefined);
   const precision = useMemo(() => Object.fromEntries(DIALS.map((dial) => [dial.key,
-  dial.key === "withdrawCooldownDays" || dial.key === "complianceHoldEnabled" ? 0 : Math.max(2,
+  dial.key === "withdrawCooldownDays" || dial.key === "complianceReviewThresholdUsdt" || dial.key === "complianceHoldEnabled" ? 0 : Math.max(2,
     ...rows.map((row) => text(row.dials[dial.key],
       "").split(".")[1]?.replace(/0+$/,
         "").length ?? 0))])),
@@ -425,13 +439,13 @@ export default function H1Phase({ ctx,
   const stepLine = (row: H1Pending, receipt: ECommandInvestigation | null) => {
     const expired = isRetryExpired(row);
     const result = eCommandResult(receipt);
-    if (!receipt) return !expired && permitted(row) ? "查不到不等于没执行；按原请求重试不会重复执行。" : displayAdminError(new Error("INVESTIGATION_ORIGINAL_NOT_FOUND_REMAINS_LOCKED"));
+    if (!receipt) return !expired && permitted(row) ? "查不到不等于没执行；按原操作重试不会重复执行。" : displayAdminError(new Error("INVESTIGATION_ORIGINAL_NOT_FOUND_REMAINS_LOCKED"));
     if (result === "PROCESSING") return displayAdminError(new Error("IDEMPOTENCY_REQUEST_IN_PROGRESS"));
     if (receipt.originalStatus === "UNKNOWN") return canClose ? expired ? "系统也没有结果；已过 24 小时，请核查结案。" : UNKNOWN_LINE : "系统也没有结果；请有调查权限的超级管理员核查结案。";
     if (receipt.originalStatus === "FAILED") return expired ? canClose ? FAILED_EXPIRED_LINE : "有这次的成功记录时，请有调查权限的超级管理员核查结案。"
-      : permitted(row) ? "系统记录这次失败了；按原请求重试不会做两遍，已做成的直接拿回结果。" : "系统记录这次失败了；请有修改权限的人按原请求重试。";
+      : permitted(row) ? "系统记录这次失败了；按原操作重试不会做两遍，已做成的直接拿回结果。" : "系统记录这次失败了；请有修改权限的人按原操作重试。";
     if (result === "REJECTED") return rejectedStatus({ expired, canRetry: permitted(row), canClose }).line;
-    if (result === "BUSINESS_RESULT_UNAVAILABLE") return `后台已处理，看不出成没成；${!expired ? permitted(row) ? "按原请求重试可确认，不会重复执行。" : "请有修改权限的人按原请求重试确认。"
+    if (result === "BUSINESS_RESULT_UNAVAILABLE") return `后台已处理，看不出成没成；${!expired ? permitted(row) ? "按原操作重试可确认，不会重复执行。" : "请有修改权限的人按原操作重试确认。"
       : canClose ? "已过 24 小时，请核查结案。" : "请有调查权限的超级管理员核查结案。"}`;
     return receiptExplain(receipt) ?? receiptFact(receipt, "原记录继续保留");
   };
@@ -648,6 +662,7 @@ export default function H1Phase({ ctx,
     dial: Dial) => {
     if (!canWrite) return;
     const before = text(row.dials[dial.key]);
+    const integerDial = dial.key === "withdrawCooldownDays" || dial.key === "complianceReviewThresholdUsdt";
     const scope = `dial:${row.month}:${dial.key}`;
     const label = `调整第 ${row.month} 月 · ${dial.label}`;
     const missingValue = before === "—";
@@ -706,22 +721,22 @@ export default function H1Phase({ ctx,
       edit: {
         kind: dial.key === "complianceHoldEnabled" ? "select" : "number",
         current: before,
-        optionLabels: dial.unit ? { [before]: <span title={`完整值 ${before}`}>{format(before, dial.key === "withdrawCooldownDays" ? 0 : undefined)} <small className="h1-unit">{dial.unit}</small></span> } : undefined,
+        optionLabels: dial.unit ? { [before]: <span title={`完整值 ${before}`}>{dialValue(dial.key, before, integerDial ? 0 : undefined)} <small className="h1-unit">{dial.unit}</small></span> } : undefined,
         unit: dial.unit,
         options: ["否",
           "是"],
         min: dial.min,
         max: dial.max,
-        step: dial.key === "withdrawCooldownDays" ? 1 : 0.000001,
-        maxDecimals: dial.key === "withdrawCooldownDays" ? 0 : 6,
+        step: integerDial ? 1 : 0.000001,
+        maxDecimals: integerDial ? 0 : 6,
         disallowCurrent: true,
         amplifiesWhen: (value) => amplifies(dial.key,
           before,
           value),
         validate: (value) => dial.key === "binaryDailyCap" && h1DialIssue(dial.key, value) ? CAP_RANGE : h1DialIssue(dial.key,
           value),
-        hint: dial.key === "complianceHoldEnabled" ? "选否或是" : dial.key === "binaryDailyCap" ? CAP_RANGE : `${dial.min}–${dial.max.toLocaleString()} ${dial.unit}${dial.key === "withdrawCooldownDays" ? "，整数" : "，最多六位小数"}`,
-        preview: (value) => dial.key === "complianceHoldEnabled" ? value === "是" ? "本次收紧：USDT 三个网络的提现每笔人工审查，本金超过 1,000 USDT 的还要等到账审查窗口。" : "本次放大：不再强制每笔人工审查和等待，也不保证自动通过。" : `${amplifies(dial.key, before, value) ? "本次放大" : "本次收紧"}：${dial.effect.replace(/^(调高是放大，要审批；|调低是放大，要审批。)/, "")}`
+        hint: dial.key === "complianceHoldEnabled" ? "选否或是" : dial.key === "binaryDailyCap" ? CAP_RANGE : `${dial.min}–${dial.max.toLocaleString()} ${dial.unit}${integerDial ? " 的整数" : "，最多六位小数"}`,
+        preview: (value) => dial.key === "complianceHoldEnabled" ? value === "是" ? "本次收紧：USDT 三个网络的提现每笔人工审查，本金超过合规大额线的还要等到账审查窗口。" : "本次放大：提现按小额免审和风险规则审核。" : `${amplifies(dial.key, before, value) ? "本次放大" : "本次收紧"}：${dial.effect.replace(/^(调高是放大，要审批；|调低是放大，要审批。)/, "")}`
       },
       run: async (reason,
         value) => {
@@ -772,7 +787,7 @@ export default function H1Phase({ ctx,
       },
       detail: CONTROL_EFFECT,
       facts: !control.value ? <Facts><Fact k="当前配置">未配置</Fact></Facts> : undefined,
-      completionCopy: "需另一位有审批权限和阶段切换修改权限的管理员批准，不能自己批。",
+      completionCopy: "要另一位超级管理员（需有阶段切换修改权限和审批批准权限）批准，不能自己批。",
       approval: { disabledReason: !canPropose ? "没有发起审批的权限" : undefined },
       effect: <StatusTag tone="progress" filled>提交审批</StatusTag>,
       blockedReason: scopeBlock(scope),
@@ -831,7 +846,7 @@ export default function H1Phase({ ctx,
         <Fact k="用户批次">{row.cohort}</Fact>
         <Fact k="当前状态">未撤销</Fact>
         <Fact k="影响">{row.description || "撤销是为了让这批用户改回按全局规则。"}</Fact>
-        <Fact k="谁能批准">另一位有审批权限和阶段切换修改权限的管理员，不能自己批。</Fact>
+        <Fact k="谁能批准">另一位超级管理员（需有阶段切换修改权限和审批批准权限），不能自己批。</Fact>
       </Facts>,
       approval: { disabledReason: !canPropose ? "没有发起审批的权限" : undefined },
       blockedReason: scopeBlock(scope),
@@ -883,10 +898,10 @@ export default function H1Phase({ ctx,
             const open = result.outcomes.find((outcome) => !eCommandSettled(outcome.receipt));
             const index = open ? current.requests.findIndex((request) => request.commandKey === open.request.commandKey) : -1;
             const unsent = index > 0 && current.requests.slice(0, index).some((request) => !request.acknowledged);
-            // 前面的步骤都确认了、这一步还没发出：24 小时内按原请求重试就是接着发这一步。
+            // 前面的步骤都确认了、这一步还没发出：24 小时内按原操作重试就是接着发这一步。
             const nextUnsent = !unsent && !!open && result.steps.some((step) => step.request.commandKey === open.request.commandKey && step.state === "NOT_SENT");
             setFeedback(`${lead}${steps && open ? `${open.request.label}${unsent || nextUnsent ? "" : "："}` : ""}${unsent ? "还没发出，原记录继续保留；请到操作记录与审批核对。"
-              : nextUnsent ? "还没发出；按原请求重试接着发。" : stepLine(row, open?.receipt ?? null)}`);
+              : nextUnsent ? "还没发出；按原操作重试接着发。" : stepLine(row, open?.receipt ?? null)}`);
           }
         } finally { syncPending(); await reload(); }
         return;
@@ -915,7 +930,7 @@ export default function H1Phase({ ctx,
   /** 每条记录的入口：一条时放在提示下面（带原操作详情）；多条收成一块时原操作详情放进展开的内容里。 */
   const recordActions = (row: H1Pending, withDetail: boolean) => <>
     {withDetail && <Button size="sm" onClick={() => setDetail(row)}>原操作详情</Button>}
-    <Button size="sm" disabledReason={!canQueryOriginal(row) ? row.requests.some((request) => request.kind === "proposal") ? "你没有原操作的权限" : "你没有这页的查看权限，查不了原结果" : undefined} loading={busy} onClick={() => void readOriginal(row)}>查询原结果</Button>
+    <Button size="sm" disabledReason={!canQueryOriginal(row) ? row.requests.some((request) => request.kind === "proposal") ? "你没有原操作的权限" : "你没有这页的查看权限，查不了原结果" : undefined} loading={busy} onClick={() => void readOriginal(row)}>查询原操作</Button>
     {closableSteps(row).map((request) => <Button key={request.commandKey} size="sm" variant="danger-outline" onClick={() => setClosing({ row, request })}>{row.requests.length > 1 ? `核查结案 · ${request.label}` : "核查结案"}</Button>)}
     {row.state !== "approval" && <Button size="sm" disabledReason={!permitted(row) ? "你没有原操作的权限" : isRetryExpired(row) ? RETRY_EXPIRED_TEXT : undefined} loading={busy} onClick={async () => {
       setBusy(true); try {
@@ -925,13 +940,13 @@ export default function H1Phase({ ctx,
         ctx.toast(displayAdminError(failure),
           "warn");
       } finally { setBusy(false); }
-    }}>按原请求重试</Button>}
-    {row.retryRejected && row.state === "rejected" && checked === row.commandKey && <Button size="sm" onClick={() => setRelease(row)}>解除原操作记录</Button>}
+    }}>按原操作重试</Button>}
+    {row.retryRejected && row.state === "rejected" && checked === row.commandKey && <Button size="sm" onClick={() => setRelease(row)}>核实后解除</Button>}
   </>;
 
   return <>
     <PageHeader pageId="H1" title="运营阶段设置" summary={`安排运营月份和每月生效的参数。${!canWrite && !canControl && !canRevoke ? "你只能查看。" : ""}`} meta={readAt ? `${formatBusinessTimeCompact(readAt)} 读取（${businessZone().label}）` : undefined}
-      actions={<>{reach("/overview/rhythm", "overview_b4_read") ? <Link className="rd-link" href="/overview/rhythm" prefetch={false}>去运营阶段状态 →</Link> : <span className="h1-access-note">运营阶段状态 · 无访问权限</span>}<Button icon={<RefreshCw size={14} />} loading={loading} onClick={async () => {
+      actions={<>{reach("/overview/rhythm", "overview_b4_read") ? <Link className="rd-link" href="/overview/rhythm" prefetch={false}>去运营阶段状态 →</Link> : <span className="h1-access-note">运营阶段状态 · 无访问权限</span>}<Button icon={<RefreshCw size={14} />} loading={loading} onClick={async () => {
         if (await reload()) ctx.toast("已刷新",
           "success");
       }}>刷新数据</Button>
@@ -949,20 +964,19 @@ export default function H1Phase({ ctx,
         const answer = feedback && checked === row.commandKey && feedback !== line ? feedback : undefined;
         return { key: row.commandKey, object: row.label, createdAt: row.createdAt,
           tag: <StatusTag tone={row.state === "approval" ? "progress" : "warn"}>{row.state === "approval" ? "待审批" : row.state === "rejected" ? row.retryRejected ? "重试被拒绝" : "提交被拒绝" : "结果未知"}</StatusTag>,
-          line: row.state === "approval" ? `${row.ticket ? `审批单 ${row.ticket.id} ` : ""}在等批准，批准前参数不变。` : row.state === "rejected" ? `拒绝原因：${row.rejectionReason ?? "没有记下，请查询原结果核对。"}`
-            : isRetryExpired(row) ? "超过 24 小时不能再重试，先查询原结果。" : row.requests.some((request) => request.kind === "proposal") ? "可能已经提交，先查询原结果。" : "可能已经生效，先查询原结果。",
+          line: row.state === "approval" ? `${row.ticket ? `审批单 ${row.ticket.id} ` : ""}在等批准，批准前参数不变。` : row.state === "rejected" ? `拒绝原因：${row.rejectionReason ?? "没有记下，请查询原操作核对。"}`
+            : isRetryExpired(row) ? "超过 24 小时不能再重试，先查询原操作。" : row.requests.some((request) => request.kind === "proposal") ? "可能已经提交，先查询原操作。" : "可能已经生效，先查询原操作。",
           result: title && resultLine ? { tag: <StatusTag tone={title === "记为失败" ? "neutral" : title === "还在执行" ? "progress" : "warn"}>{title}</StatusTag>, line: resultLine } : undefined,
           note: answer, actions: recordActions(row, false),
           detail: <>
-            <p>{formatBusinessTimeCompact(new Date(row.createdAt).toISOString(), "—")}（{businessZone().label}）提交。有结论前这项不能再改。</p>
             {row.requests.length > 1 && row.requests.every((item) => item.kind === "patch") && <p>{stepsText(row)}。{!isRetryExpired(row) && !line && "重试从没确认的那一步接着发，已保存的不再发。"}</p>}
-            {row.state === "rejected" && title && <p>拒绝原因：{row.rejectionReason ?? "没有记下拒绝原因，请查询原结果核对。"}</p>}
+            {row.state === "rejected" && title && <p>拒绝原因：{row.rejectionReason ?? "没有记下拒绝原因，请查询原操作核对。"}</p>}
             <p><Button size="sm" variant="ghost" onClick={() => setDetail(row)}>原操作详情</Button></p>
           </> };
       })} />
     : shownPending.map((row) => <Notice key={row.commandKey} tone={row.state === "approval" ? "progress" : "warn"} actionBelow action={recordActions(row, true)}>
-      <b>{rowTitle(row) ?? (row.state === "approval" ? "已提交审批，等待批准" : row.state === "rejected" ? row.retryRejected ? "按原请求重试被拒绝" : "提交被拒绝" : "提交结果未知")}</b> · {row.label}{row.ticket && ` · 审批单 ${row.ticket.id}`}
-      {row.state === "rejected" && <p>拒绝原因：{row.rejectionReason ?? "没有记下拒绝原因，请查询原结果核对。"}</p>}
+      <b>{rowTitle(row) ?? (row.state === "approval" ? "已提交审批，等待批准" : row.state === "rejected" ? row.retryRejected ? "按原操作重试被拒绝" : "提交被拒绝" : "提交结果未知")}</b> · {row.label}{row.ticket && ` · 审批单 ${row.ticket.id}`}
+      {row.state === "rejected" && <p>拒绝原因：{row.rejectionReason ?? "没有记下拒绝原因，请查询原操作核对。"}</p>}
       {row.requests.length > 1 && row.requests.every((item) => item.kind === "patch") && <p>{stepsText(row)}。{!isRetryExpired(row) && !rowLine(row) && !(feedback && checked === row.commandKey) && "重试从没确认的那一步接着发，已保存的不再发。"}</p>}
       {row.state !== "approval" && isRetryExpired(row) && !(feedback && checked === row.commandKey) && !rowLine(row) && <p>{RETRY_EXPIRED_TEXT}；原记录继续保留，这项暂时不能再改。</p>}
       {feedback && checked === row.commandKey ? <p>{feedback}</p> : rowLine(row) && <p>{rowLine(row)}</p>}
@@ -1016,8 +1030,8 @@ export default function H1Phase({ ctx,
           0)} unit={currentRow?.dials.withdrawCooldownDays == null ? undefined : "天"} tone="role-3" explain={DIALS[3].effect} />
       </StatBand>
       <div id={nav.anchor("monthly")} className="h1-section">
-        <Panel title={<span tabIndex={-1} data-section-focus="">每月参数</span>} sub={`${rows.length} 个月 × 7 项`} icon={SlidersHorizontal} tone="role-4" flush explain="收紧直接保存，放大要另一位超级管理员批准。其他月份的值到那个月才生效；圆点表示和上个月不同。">
-          <Table label="每月七项参数" className="h1-matrix">
+        <Panel title={<span tabIndex={-1} data-section-focus="">每月参数</span>} sub={`${rows.length} 个月 × ${DIALS.length} 项`} icon={SlidersHorizontal} tone="role-4" flush explain="收紧直接保存，放大要另一位超级管理员批准。其他月份的值到那个月才生效；圆点表示和上个月不同。">
+          <Table label="每月参数" className="h1-matrix">
             <colgroup>
               <col className="h1-col-month" />{DIALS.map((dial) => <col key={dial.key} className={`h1-col-${dial.key}`} />)}</colgroup>
             <thead>
@@ -1040,11 +1054,11 @@ export default function H1Phase({ ctx,
                     const zero = dial.key === "binaryDailyCap" && capZero(row);
                     return <Td key={dial.key} align="right">
                       <span className="h1-dial-cell">{changed && <span className="h1-dial-change" title="和上个月不同" aria-label="和上个月不同">•</span>}{zero && <StatusTag tone="warn" icon={CircleSlash} explain={CAP_ZERO}>以前存的</StatusTag>}{canWrite ? <Button size="sm" variant="ghost" className="h1-value-button" title={`完整值 ${raw}`} aria-label={`第 ${row.month} 月 ${dial.label}，当前 ${raw}${dial.unit ? ` ${dial.unit}` : ""}，修改`} disabledReason={scopeBlock(`dial:${row.month}:${dial.key}`)} onClick={() => openDial(row,
-                        dial)}>{dial.key === "complianceHoldEnabled" ? raw : format(row.dials[dial.key],
-                          precision[dial.key])}</Button> : <span title={`完整值 ${raw}`}>{dial.key === "complianceHoldEnabled" ? raw : format(row.dials[dial.key],
+                        dial)}>{dial.key === "complianceHoldEnabled" ? raw : dialValue(dial.key, row.dials[dial.key],
+                          precision[dial.key])}</Button> : <span title={`完整值 ${raw}`}>{dial.key === "complianceHoldEnabled" ? raw : dialValue(dial.key, row.dials[dial.key],
                             precision[dial.key])}</span>}</span>
                     </Td>;
-                  })}</Tr>)}{!rows.length && <TableMessage columns={8}>没有读到每月参数，请先核对总体安排。</TableMessage>}
+                  })}</Tr>)}{!rows.length && <TableMessage columns={DIALS.length + 1}>没有读到每月参数，请先核对总体安排。</TableMessage>}
             </tbody>
           </Table>
         </Panel>
@@ -1078,7 +1092,7 @@ export default function H1Phase({ ctx,
                 "到账审查窗口").replaceAll("增强合规审查",
                   "加强合规审查")}</Fact>
               <Fact k="阶段参数">{DIALS.find((dial) => dial.key === row.paramKey)?.label ?? row.paramKey}</Fact>
-              {row.value && row.value !== "未提供效果数据" && <Fact k="参考值">{format(row.value, row.paramKey === "withdrawCooldownDays" ? 0 : undefined)}{number(row.value) != null && DIALS.find((dial) => dial.key === row.paramKey)?.unit ? ` ${DIALS.find((dial) => dial.key === row.paramKey)?.unit}` : ""}</Fact>}
+              {row.value && row.value !== "未提供效果数据" && <Fact k="参考值">{dialValue(row.paramKey, row.value, row.paramKey === "withdrawCooldownDays" ? 0 : undefined)}{number(row.value) != null && DIALS.find((dial) => dial.key === row.paramKey)?.unit ? ` ${DIALS.find((dial) => dial.key === row.paramKey)?.unit}` : ""}</Fact>}
               <Fact k="负责模块">{row.owner}</Fact>
             </Facts>
             <Fold inset title="原始资料" summary="系统里的原文">
@@ -1093,9 +1107,9 @@ export default function H1Phase({ ctx,
       </div>
     </>}
     {confirm && <OperationConfirmModal {...confirm} facts={(value) => <div className="h1-confirm-facts" data-pending={confirmPending?.state}>
-      {confirmPending && <div className="h1-pending-feedback"><Notice tone="warn" title={confirmPending.state === "rejected" ? confirmPending.retryRejected ? "按原请求重试被拒绝" : "提交被拒绝" : "提交结果未知"}>
+      {confirmPending && <div className="h1-pending-feedback"><Notice tone="warn" title={confirmPending.state === "rejected" ? confirmPending.retryRejected ? "按原操作重试被拒绝" : "提交被拒绝" : "提交结果未知"}>
         {confirmPending.requests.some((request) => request.acknowledged && request.kind === "patch") && <p>{confirmPending.requests.filter((request) => request.acknowledged && request.kind === "patch").map((request) => `${request.label}已保存`).join("，")}；{confirmPending.requests.filter((request) => !request.acknowledged).map((request) => `${request.label}${confirmPending.state === "rejected" ? confirmPending.retryRejected ? "重试被拒绝" : "未保存" : "结果未知"}`).join("，")}。</p>}
-        <p>{confirmPending.state === "rejected" ? `拒绝原因：${confirmPending.rejectionReason ?? "没有记下拒绝原因，请查询原结果核对。"}` : confirmPending.requests.some((request) => request.kind === "proposal") ? "可能已经建了审批单，批准前参数不变。请先查询原结果。" : "原内容和理由已保留，可以按原请求重试，不会重复执行。"}</p>
+        <p>{confirmPending.state === "rejected" ? `拒绝原因：${confirmPending.rejectionReason ?? "没有记下拒绝原因，请查询原操作核对。"}` : confirmPending.requests.some((request) => request.kind === "proposal") ? "可能已经建了审批单，批准前参数不变。请先查询原操作。" : "原内容和理由已保留，可以按原操作重试，不会重复执行。"}</p>
       </Notice></div>}
       {confirm.businessForm && rhythm ? <Facts>
         <Fact k="现在">第 {text(rhythm.currentMonth)} 月，本阶段进度 {text(rhythm.phaseProgressPct)}%</Fact>
@@ -1121,7 +1135,7 @@ export default function H1Phase({ ctx,
         facts={<>
           <Fact k="前后值"><Change from={pendingValue(row, row.before)} to={pendingValue(row, row.after)} /></Fact>
           {row.requests.length > 1 && <Fact k="核查这一步">{request.label}（第 {index + 1} 步，共 {row.requests.length} 步）</Fact>}
-          {row.requests.length > 1 && <Fact k="结案以后">{later ? `${later}还没发出，${expired ? "已过 24 小时发不了，记录继续保留" : "结案后按原请求重试接着发"}。`
+          {row.requests.length > 1 && <Fact k="结案以后">{later ? `${later}还没发出，${expired ? "已过 24 小时发不了，记录继续保留" : "结案后按原操作重试接着发"}。`
             : `${others.map((item) => `${item.label}已保存`).join("，")}，只剩这一步。`}</Fact>}
           <Fact k="系统记录">{receiptFact(receipt, "这项还锁着")}</Fact>
         </>}
@@ -1145,9 +1159,9 @@ export default function H1Phase({ ctx,
           <Fact k="发起人">{detail.operator}</Fact>
           <Fact k="提交时间">{formatBusinessTimeCompact(new Date(detail.createdAt).toISOString())}（{businessZone().label}）</Fact>
         </Facts>
-        <Fold inset title="技术信息" summary={`${detail.requests.length} 个原请求`}>
+        <Fold inset title="技术信息" summary={`${detail.requests.length} 个操作编号`}>
           <div className="h1-request-list">{detail.requests.map((request) => <Facts key={request.commandKey}>
-            <Fact k="原请求编号">
+            <Fact k="操作编号">
               <span data-mono>{request.commandKey}</span>
             </Fact>
             <Fact k="请求">{request.method} /api/admin{request.kind === "patch" ? "/growth" : ""}{request.path}</Fact>
@@ -1159,7 +1173,7 @@ export default function H1Phase({ ctx,
         </Fold>
       </>}
     </Drawer>
-    {release && <ReleaseModal onCancel={() => setRelease(null)} label={<div className="h1-release-facts"><b>{release.label}</b><Change from={pendingValue(release, release.before)} to={pendingValue(release, release.after)} /><span className="h1-release-reason">拒绝原因：{release.rejectionReason ?? "没有记下拒绝原因，请先查询原结果。"}</span></div>} explain="只清掉本页这条记录，不撤销后台的操作，也不记操作记录；已保存的步骤不会退回。" onConfirm={() => {
+    {release && <ReleaseModal onCancel={() => setRelease(null)} label={<div className="h1-release-facts"><b>{release.label}</b><Change from={pendingValue(release, release.before)} to={pendingValue(release, release.after)} /><span className="h1-release-reason">拒绝原因：{release.rejectionReason ?? "没有记下拒绝原因，请先查询原操作。"}</span></div>} explain="已保存的步骤不会退回。" onConfirm={() => {
       if (release?.retryRejected && release.state === "rejected" && checked === release.commandKey) {
         h1Pending.forget(release.fingerprint,
           release.commandKey); syncPending(); setRelease(null); setConfirm(null); setFeedback(undefined); setChecked(undefined);

@@ -13,6 +13,7 @@ import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_
 import { LongValue, usdt, zoneLabel } from "./d1-shared";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
+import { amountDisplay } from "@/lib/format";
 
 const EMPTY: ExceptionPage = { records: [], hasMore: false, nextBeforeId: null };
 const ROOT = "/funds-preparation";
@@ -126,7 +127,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       request.assertOwner();
     } catch (failure) {
       if (isDOutcomeUnknownError(failure)) {
-        throw new DOutcomeUnknownError(failure.commandKey, "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原请求重试」。");
+        throw new DOutcomeUnknownError(failure.commandKey, "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。");
       }
       throw failure;
     }
@@ -166,7 +167,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   };
   const balance = preflight?.balance && typeof preflight.balance === "object" ? preflight.balance as ExceptionRecord : null;
   const gasSymbol = balance?.gasSymbol ?? PREPARATION_GAS[network];
-  const block = loading ? "正在读取最新数据" : busy ? "正在提交" : undefined;
+  const block = loading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const records = page.records, index = records.findIndex(row => String(row.planNo) === selected), plan = index >= 0 ? records[index] : null;
   const planActions = (row: ExceptionRecord) => canWrite ? [
     ...(row.state === "DRAFT" && String(row.makerId) !== String(owner) ? [{ key: "review", label: "复核准备", primary: true, run: () => decide(row, "REVIEW") }] : []),
@@ -185,9 +186,9 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       {canWrite && config && <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={block} onClick={() => setCreating(true)}>新建准备单</Button>}
     </>}>
     {error && config && <Notice tone="warn">{error}</Notice>}
-    {loading && !config ? <BlockState state="loading" title="正在读取资金准备记录…" />
+    {loading && !config ? <BlockState state="loading" title="正在加载资金准备记录…" />
       : unconfigured ? <BlockState state="empty" title={configurationTitle(network)} detail={`请联系管理员核对 ${network} 的收款服务项目和钱包地址配置，配好后点「刷新」。`} />
-      : !config ? <BlockState state="error" title="资金准备读取失败" detail={error} onRetry={() => void refresh()} />
+      : !config ? <BlockState state="error" title="资金准备加载失败" detail={error} onRetry={() => void refresh()} />
         : <div className="rd-stack">
           <p className="rd-note">只保存准备单和复核意见，不会转出资金。</p>
           <ConfigList label="准备地址">
@@ -228,7 +229,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         </Field>
         {formError && <BlockState state="error" compact title="这一步没有完成" detail={formError} />}
         {preflight && <JudgmentPoints title="只读检查结果" rows={[
-          { label: "来源 USDT", value: balance ? String(balance.usdt) : "待核实" },
+          { label: "来源 USDT", value: balance ? amountDisplay(String(balance.usdt)) : "待核实" },
           { label: `来源 ${gasSymbol}`, value: balance ? String(balance.nativeBalance) : "待核实", reason: `须在执行前重新核对项目钱包绑定及实际手续费；${gasSymbol} 余额大于零不表示足以支付网络费。` },
           { label: "检查时间", value: Number.isFinite(parseBusinessTime(String(preflight.checkedAt))) ? `${businessStamp(parseBusinessTime(String(preflight.checkedAt)))}（${zoneLabel()}）` : "待核实", reason: "仅供准备核对，仍未授权转账。" },
           ...(preflight.blockers as string[]).map(item => ({ label: "条件", state: "warn" as const, value: PREPARATION_BLOCKER[item] ?? "仍有条件待核实，请联系管理员" })),

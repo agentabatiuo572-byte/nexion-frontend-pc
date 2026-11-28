@@ -13,6 +13,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { coverDaysText, formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
+import { amountDisplay } from "@/lib/format";
 
 /** 90 天不再提供。已有的 90 天草稿还看得到，但不能连别的改动一起保存（PCN-38）。 */
 export const FORECAST_90D_BLOCK = "90 天不再提供，改成 7 天或 30 天才能保存。";
@@ -227,7 +228,7 @@ function MaturityPanel({ maturity, loading, error, onRetry }: { maturity: D3Matu
   if (!maturity) {
     return (
       <Panel title="哪天要付的钱最多" icon={CalendarClock} tone="role-3" data-testid="b2-maturity-chart">
-        {loading ? <BlockState state="loading" title="正在读取到期预测…" /> : <BlockState state="error" title="到期预测读取失败，不显示旧数据" detail={error} onRetry={onRetry} />}
+        {loading ? <BlockState state="loading" title="正在加载到期预测…" /> : <BlockState state="error" title="到期预测加载失败，不显示旧数据" detail={error} onRetry={onRetry} />}
       </Panel>
     );
   }
@@ -462,12 +463,12 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
 
 export function FlowTab({ history }: { history: { data: B2LiquidityHistory | null; loading: boolean; error: string | null; reload: () => void } }) {
   const [detailOpen, setDetailOpen] = useState<"flow" | "months" | null>(null);
-  const wan = (value: number) => `${Number(value.toFixed(2))} 万 USDT`;
+  const wan = (value: number) => `${amountDisplay(value, 2, "fixed")} 万 USDT`;
   const flows = history.data?.flowWindows ?? [];
   const months = history.data?.monthlyNewDeposits ?? [];
   const pending = !history.data && !history.error;
-  const fixed = (value: number) => (value === 0 ? <span className="d3-zero">{value.toFixed(2)}</span> : value.toFixed(2));
-  const signed = (value: number) => `${value > 0 ? "+" : ""}${value.toFixed(2)}`;
+  const fixed = (value: number) => (value === 0 ? <span className="d3-zero">{amountDisplay(value, 2, "fixed")}</span> : amountDisplay(value, 2, "fixed"));
+  const signed = (value: number) => `${value > 0 ? "+" : ""}${amountDisplay(value, 2, "fixed")}`;
   // 图下面给同一份数的表，数值不只靠图和悬停（VS-47）。
   const flowsEmpty = Boolean(history.data) && flows.every((row) => row.inflowWan === 0 && row.outflowWan === 0);
   const monthsEmpty = Boolean(history.data) && months.every((row) => row.amountWan === 0);
@@ -513,7 +514,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
     {history.error && !history.data && <BlockState state="error" title="资金流历史暂不可用" detail={history.error} onRetry={history.reload} />}
     <div className="rd-split" data-even="">
       <Panel title="这几天钱是进多还是出多" sub={flowsEmpty ? `近 ${flows.length} 天` : `近 ${flows.length || 8} 天 · 万 USDT`} explain="按储备账已确认的流入、流出统计。流入包括充值、财务注资和储备返还／冲正；流出包括提现扣储备和拒付退回。非银行提现在放行时扣储备，银行提现在付款成功时结算，不代表全部已实际打款。用余额买设备不算。" icon={ArrowDownUp} tone="role-2" data-testid="b2-fund-flow-history">
-        {pending ? <BlockState state="loading" title="正在读取资金流…" />
+        {pending ? <BlockState state="loading" title="正在加载资金流…" />
           : !history.data ? <p className="rd-note">资金流图暂不可用</p>
           : flowsEmpty ? <BlockState state="empty" title={`近 ${flows.length} 天没有资金进出`} />
           : activeFlows.length === 1 ? <BlockState state="empty" title={`只有 ${activeFlows[0].label} 有资金进出`} detail={`流入 ${wan(activeFlows[0].inflowWan)}，流出 ${wan(activeFlows[0].outflowWan)}`} />
@@ -522,7 +523,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
               data={flows.map((row) => ({ key: row.label, tick: row.label, values: [row.inflowWan, row.outflowWan] }))} />}
       </Panel>
       <Panel title="每个月新增入金有多少" sub={monthsEmpty ? `近 ${months.length} 个月` : `近 ${months.length || 8} 个月 · 万 USDT`} explain="只算用户成功充值，财务注入的储备不算。" icon={Coins} tone="role-2" data-testid="b2-monthly-inflow-history">
-        {pending ? <BlockState state="loading" title="正在读取新增入金…" />
+        {pending ? <BlockState state="loading" title="正在加载新增入金…" />
           : !history.data ? <p className="rd-note">新增入金图暂不可用</p>
           : monthsEmpty ? <BlockState state="empty" title={`近 ${months.length} 个月没有新增入金`} detail="这里只算用户成功充值，财务注入的储备不算。" />
           : activeMonths.length === 1 ? <BlockState state="empty" title={`只有 ${activeMonths[0].label} 有新增入金`} detail={wan(activeMonths[0].amountWan)} />

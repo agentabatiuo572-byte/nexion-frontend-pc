@@ -9,8 +9,8 @@
 /* 确认框标题下的动作名：和标题同一档，一行放不下省略，悬停看全文；生效标签换到下一行。 */
 .dkpage .rd-modal-sub > .a2-confirm-subject { flex-basis: 100%; min-width: 0; overflow: hidden; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); white-space: nowrap; text-overflow: ellipsis; }
 /* 读不到覆盖率时，多付钱这一行橙黄带图标，不是一句白字（必须改 12）。 */
-.dkpage .a2-coverage-unknown { display: inline-flex; align-items: flex-start; gap: var(--rd-space-1); color: var(--rd-warn); font-weight: 500; }
-.dkpage .a2-coverage-unknown > svg { flex: none; margin-top: 2px; }
+/* A2 批准框：低于红线、读不到覆盖率时提示条标题橙黄（必须改 12）。A 域只有 A2 的确认框带覆盖率提示条。 */
+.adom .rd-confirm-funding .rd-notice[data-tone="warn"] .rd-notice-title { color: var(--rd-warn); }
 /* 编号整段不拆，放不下整段换行（必须改 14）。 */
 .dkpage .a2-code { overflow-wrap: normal; word-break: keep-all; white-space: nowrap; }
 .dkpage .a2-amount { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -217,6 +217,10 @@
 .ui-support-contact-picker .ui-bulk-contact-list label:focus-within { outline: 2px solid var(--brand); outline-offset: -2px; }
 
 /* 结果未知的恢复面板：一个 Notice，里面每条一行，列对齐；同 A6 的恢复列表。 */
+/* 放大类改动、覆盖率够得上红线时的一行（共用确认框）：数字强、其余弱，不带警告图标（VS-107、DP-05）。 */
+.rd-funding-calm { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.rd-funding-calm b { font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.fund-rows-zone { display: inline-block; margin-left: var(--rd-space-2); white-space: nowrap; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }  /* 标题旁只放数据：行上提交时间的时区，一个面板写一次（TX-25、VS-65） */
 .fund-rows { list-style: none; margin: var(--rd-space-2) 0 0; padding: 0; display: flex; flex-direction: column; }
 .fund-row + .fund-row { border-top: 1px solid var(--rd-line); }
 .fund-row-line { display: grid; grid-template-columns: minmax(200px, 280px) 104px minmax(0, 1fr) auto; align-items: center; gap: var(--rd-space-3); min-height: 40px; padding: 4px 0; }
@@ -239,3 +243,9 @@
 /* 提示行末尾的去处（如「查看逐笔结果」）：文字链接，不把这一行撑高。 */
 .fund-settled > button.rd-link { flex: none; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .fund-check-audit { width: 200px; max-width: 100%; font-variant-numeric: tabular-nums; }
+
+/* 共用离开框：「放弃改动并返回」靠左，和右边的「继续编辑」、保存主按钮隔开（DP-40、VS-25）。 */
+.rd-modal-foot > .rd-leave-discard { margin-right: auto; }
+
+/* 提现参数放宽单的拟改值：放在 13px 的结论第二行、待批行展开里时，值仍用正文字号，标签比值弱（DP-23、VS-100）。 */
+.d-proposal .rd-facts { margin-top: 4px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }

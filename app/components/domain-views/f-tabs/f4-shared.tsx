@@ -7,13 +7,22 @@
 import { useState, type ReactNode } from "react";
 import { CircleHelp } from "lucide-react";
 import { Button, Explain, Notice, StatusTag } from "@/app/components/rd";
-import { useFreshFirst } from "../recovery-panel";
+import { recoveryTitle, useFreshFirst } from "../recovery-panel";
 import { businessOffsetMinutes, businessStamp, businessZone, formatBusinessTimeCompact, parseBusinessTime, type BusinessZone } from "@/lib/admin/business-time";
 import { f4Decimal } from "@/lib/admin/f4-money";
+import { amountDisplay } from "@/lib/format";
 
-/** 接口给的 USDT 金额：保留接口十进制，千分位、至少两位，不舍入、不缩写。 */
+/** 接口给的 USDT 金额：保留接口十进制，按全站金额写法（moneyText），不舍入、不缩写。 */
 export function usdt(value: number | string | null | undefined) {
-  return value == null ? "—" : decimalText(f4Decimal(value));
+  return value == null ? "—" : moneyText(value);
+}
+
+/** 后端存的金额十进制文本（预算、认可金额、奖池）按全站写法（amountDisplay）：千分位、去掉末尾 0、整数不写小数点，不舍入。读不到写「—」。
+ * 票数、算力点、比例这些不是金额，仍用 decimalText。 */
+export function moneyText(value: number | string | null | undefined) {
+  if (value === null || value === undefined || String(value).trim() === "") return "—";
+  const decimal = f4Decimal(value);
+  return decimal === null ? String(value) : amountDisplay(decimal);
 }
 
 /** 后端存的十进制文本（预算、认可金额）：整数部分加千分位，小数原样保留，至少两位。 */
@@ -130,18 +139,21 @@ export type F4RecoveryRow = {
   tag: ReactNode;
   /** 在等批准（不是结果未知、也没过期）。标题按这个分开说。 */
   pending?: boolean;
+  /** 原申请建过单、批没批准还没查到（「已建单，未查到」）：标题计为审批进度待核对，和 F1、F2、F3 一样。 */
+  received?: boolean;
+  settled?: boolean;
   /** 已过 24 小时：收起时排在前面，不藏进「展开全部」。 */
   expired?: boolean;
   actions?: ReactNode;
-  /** 最近一次查询原结果查到了什么，写在这一行下面。 */
+  /** 最近一次查询原操作查到了什么，写在这一行下面。 */
   line?: { tone: "warn" | "danger"; text: string };
 };
 
 /** 结果未知：提交时没收到确定结果。直接记录的写操作和走审批的申请各一句。 */
 export function unknownTag(kind: "direct" | "approval") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "direct"
-    ? "提交时没收到确定结果，可能已经记录。24 小时内可以按原请求重试，不会记两次。"
-    : "提交时没收到确定结果，可能已经建了审批单。可以查询原结果；按原请求重试不会建第二张。"}>结果未知</StatusTag>;
+    ? "提交时没收到确定结果，可能已经记录。24 小时内可以按原操作重试，不会记两次。"
+    : "提交时没收到确定结果，可能已经建了审批单。可以查询原操作；按原操作重试不会建第二张。"}>结果未知</StatusTag>;
 }
 
 /**
@@ -155,8 +167,8 @@ export function F4RecoveryNotice({ rows }: { rows: F4RecoveryRow[] }) {
   const { ordered, box } = useFreshFirst([...rows].sort((a, b) => rank(a) - rank(b)).map((row) => ({ ...row, createdAt: row.submittedAt })));
   if (!rows.length) return null;
   return (
-    <div ref={box}><Notice tone="warn" title={<>{rows.every((row) => row.pending) ? `${rows.length} 项申请在等批准` : `有 ${rows.length} 项原操作还没有结论`}<Explain label="原操作怎么处理" content="原请求和理由只存在这个浏览器标签页里：关掉标签页就没了，退出或换账号不丢，别人看不到。按原请求重试只用原内容，不能改。有了结论（成功、被拒或审批结束）会清掉；申请过期、按原单号又查不到单时，可以确认后解除。" /></>}>
-      <ul className="f4-recovery" aria-label="还没有结论的原操作">
+    <div ref={box}><Notice tone="warn" title={<>{recoveryTitle(rows.filter((row) => !row.settled && !row.pending && !row.received).length, rows.filter((row) => !row.settled && row.pending).length, rows.filter((row) => row.settled).length, 0, rows.filter((row) => !row.settled && row.received).length)}<Explain label="原操作怎么处理" content="原请求和理由只存在这个浏览器标签页里：关掉标签页就没了，退出或换账号不丢，别人看不到。按原操作重试只用原内容，不能改。有了结论（成功、被拒或审批结束）会清掉；确认没执行的留在这里，标「未执行」。申请过期后仍可查询原操作，查不到审批单时继续保留原记录和对象锁。" /></>}>
+      <ul className="f4-recovery" aria-label="还没处理完的原操作">
         {(all ? ordered : ordered.slice(0, 3)).map((row) => (
           <li key={row.key}>
             <span className="f4-recovery-name">{row.name}</span>

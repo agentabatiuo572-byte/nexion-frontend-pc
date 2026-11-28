@@ -4,23 +4,25 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 /**
  * G4 创世节点销售与收益（改版，RdPage）— 数据来自后端 /api/admin/market/nex/genesis 及 Genesis 业务表。
  * 首屏回答：节点卖了多少、卖到哪一档；今天的分红发了没有；有没有压着的申请。下面按运营的任务分组：
  * 销售与价格、每日分红、市场与转让、空投与释放说明、认购与预售、模拟演练、持有记录。
  * 既有版式和请求合同保留；直接写与原申请恢复按G4命令记录接线。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftRight, Banknote, CalendarClock, CircleHelp, Clock3, Coins, Database, Eye, Gift, Layers, ListOrdered, PauseCircle, Lock, CircleDot, Store, Users,
+  ArrowLeftRight, Banknote, CalendarClock, CircleHelp, Clock3, Coins, Database, Eye, Gift, Layers, ListOrdered, PauseCircle, Lock, CircleDot, Store, Users, RefreshCw,
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, KeepText, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, Notice,
   PageHeader, Pager, Panel, RdPage, ScaleBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr,
 } from "@/app/components/rd";
 import { OperationConfirmModal, PaginationExemption, useToast } from "../design-kit";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import {
   createG4GenesisTier,
   deleteG4GenesisTier,
@@ -41,16 +43,20 @@ import {
   type G4Tier,
 } from "@/lib/admin/g4-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { configApprovalOriginalInput, pendingConfigApproval } from "@/lib/admin/withdrawal-config-approval";
+import { configApprovalOriginalInput, g4FirstDividendRejectionSnapshot, pendingConfigApproval, releaseRejectedG4FirstDividend } from "@/lib/admin/withdrawal-config-approval";
 import G4AdminOperations, { G4_CONFIGS, g4ConfigValueShown, g4Count, type G4ConfirmReq } from "./g4-admin-operations";
 import { G4FirstDividendConfirm } from "./g4-first-dividend-confirm";
 import { G4TierConfirm, hasPendingG4TierApproval, type G4TierChange } from "./g4-tier-confirm";
-import { canRetryG4DirectCommand, g4DirectAuthority, g4DirectCommandExpired, g4DirectObject, listG4DirectCommands, subscribeG4DirectCommands, g4DirectCommandVersion, type G4DirectCommand } from "@/lib/admin/g4-direct-command";
+import { canRetryG4DirectCommand, g4DirectAuthority, g4DirectCommandExpired, g4DirectObject, g4DividendRejectionSnapshot, G4DividendRerunOutcomeUncertainError, G4_DIVIDEND_REPLAY_HINT, isG4DividendRerun, listG4DirectCommands, releaseG4DividendRejection, subscribeG4DirectCommands, g4DirectCommandVersion, type G4DirectCommand } from "@/lib/admin/g4-direct-command";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
-import { canProposeGParam, useGParamApproval } from "@/lib/admin/use-g-param-approval";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { expiredTag, unknownTag } from "./g-recovery";
-import { G4_PARAM_NAME, G4RecoveryNotice, g4Amount, g4ParamValueText, g4Plain, g4RecoveryTag, type G4ExtraRecovery } from "./g4-recovery";
+import { canProposeGParam, gParamApprovalFeedback, useGParamApproval } from "@/lib/admin/use-g-param-approval";
+import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { expiredTag, GRejectedRelease, GReplayRejectionNote, unknownTag } from "./g-recovery";
+import { TechInfo } from "../recovery-panel";
+import { rejectedTag } from "../verified-release";
+import { replayRejectionText, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { G4_FIRST_DIVIDEND_TICKET_STATUS, G4_PARAM_NAME, G4RecoveryNotice, g4Amount, g4ParamValueText, g4Plain, g4RecoveryTag, type G4ExtraRecovery } from "./g4-recovery";
 
 /** 系列当前价的名字：名称列窄时在括号前折行，不把「计价）」单独留在一行。 */
 const PRICE_NAME = <>系列当前价<span>（分红计价）</span></>;
@@ -247,35 +253,36 @@ function G4GenesisPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [readFailed, setReadFailed] = useState(false);
-  const paramApproval = useGParamApproval("G4", toast, setError, async () => { await readCurrentOverview(); }, invalidateOverview);
-  const [refreshError, setRefreshError] = useState("");
+  const paramApproval = useGParamApproval("G4", toast, setError, async (keepPendingConfirm) => { await readCurrentOverview(keepPendingConfirm); }, invalidateOverview);
+  const [refreshError, setRefreshError] = useState<{ message: string; writeConfirmed: boolean } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [nodeDrawer, setNodeDrawer] = useState<string | null>(null);
   const [nodePageNo, setNodePageNo] = useState(1);
   const [nodePageSize, setNodePageSize] = useState(10);
   const [firstDividend, setFirstDividend] = useState<{ epoch: number; expectedRevision: string } | null>(null);
+  const [, syncFirstDividend] = useReducer((revision: number) => revision + 1, 0);
   const [tierConfirm, setTierConfirm] = useState<{ epoch: number; change?: G4TierChange } | null>(null);
   const latest = useRef({ overview, loading, busyKey, refreshError, readFailed });
   latest.current = { overview, loading, busyKey, refreshError, readFailed };
-  function invalidateOverview() {
+  function invalidateOverview(keepConfirm = false) {
     latest.current.readFailed = true;
     setReadFailed(true);
     // Saved originals remain recoverable; confirmations built from the old read do not.
-    openActionConfirm(current => current && (current.getPendingReason?.() !== undefined
+    openActionConfirm(current => current && (keepConfirm || current.getPendingReason?.() !== undefined
       || session && listG4DirectCommands(session.adminId).some(row => g4DirectObject(row) === current.directObject)) ? current : null);
     setTierConfirm(current => session && (hasPendingG4TierApproval(session.adminId)
       || listG4DirectCommands(session.adminId).some(row => g4DirectObject(row) === "tiers")) ? current : null);
     setFirstDividend(current => session && pendingConfigApproval("G4", session.adminId) ? current : null);
   }
-  async function readCurrentOverview() {
-    invalidateOverview();
-    openActionConfirm(null);
+  async function readCurrentOverview(keepConfirm: boolean | "current" = false, writeConfirmed = false) {
+    invalidateOverview(keepConfirm === "current");
+    if (!keepConfirm) openActionConfirm(null);
     try {
       const active = await fetchG4GenesisOverview(nodePageNo, nodePageSize);
-      setOverview(active); setLockedParams({}); setReadFailed(false); setRefreshError("");
+      setOverview(active); setLockedParams({}); setReadFailed(false); setRefreshError(null);
       return active;
     } catch (failure) {
-      setRefreshError(messageOf(failure));
+      setRefreshError({ message: displayAdminReadError(failure), writeConfirmed });
       throw failure;
     }
   }
@@ -301,19 +308,17 @@ function G4GenesisPage() {
       setOverview(next);
       setLockedParams({});
       setReadFailed(false);
-      setRefreshError("");
+      setRefreshError(null);
       setNodePageNo(next.nodePage.page);
       setNodePageSize(next.nodePage.pageSize);
     } catch (err) {
-      if (refreshError) setRefreshError(messageOf(err));
-      else {
-        setOverview(null);
-        setError(messageOf(err));
-      }
+      if (latest.current.overview) {
+        setRefreshError(previous => ({ message: displayAdminReadError(err), writeConfirmed: previous?.writeConfirmed ?? false }));
+      } else setError(messageOf(err));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [nodePageNo, nodePageSize, refreshError]);
+  }, [nodePageNo, nodePageSize]);
 
   useEffect(() => {
     let cancelled = false;
@@ -358,32 +363,40 @@ function G4GenesisPage() {
         setOverview(result.value);
         setLockedParams({});
         setReadFailed(false);
-        setRefreshError("");
+        setRefreshError(null);
         setNodePageNo(result.value.nodePage.page);
         setNodePageSize(result.value.nodePage.pageSize);
       } else {
-        setRefreshError(messageOf(result.reason));
+        setRefreshError({ message: displayAdminReadError(result.reason), writeConfirmed: true });
       }
     } catch (err) {
+      if (err instanceof ConfirmReadConflict) throw err;
       if (key.startsWith("param:") && ["OBJECT_LOCKED_BY_A2", "OBJECT_ALREADY_PENDING"].includes(String((err as { backendMessage?: string })?.backendMessage))) {
         setLockedParams(rows => ({ ...rows, [key.slice(6)]: messageOf(err) }));
       }
       if (!approvalFallback || !(err instanceof G4CatalogApprovalRequiredError)) {
-        const message = messageOf(err);
-        setError(message);
-        toast(isA2OutcomeUncertainError(err) ? message : `操作失败 · ${message}`);
+        const uncertain = isA2OutcomeUncertainError(err);
+        const approvalMessage = !uncertain || paramApproval.record(key.slice(key.indexOf(":") + 1))?.commandKey === err.commandKey
+          ? gParamApprovalFeedback(err) : undefined;
+        const directUncertain = err instanceof G4DividendRerunOutcomeUncertainError;
+        const message = directUncertain ? err.confirmCopy : approvalMessage ?? messageOf(err);
+        // 补发的结果未知写在原框里（outcomeMessage）和恢复行上，页面不再写同一段、也不弹提示条（ST-57）。
+        if (!directUncertain) setError(message);
+        if (!directUncertain) toast(approvalMessage ?? (uncertain ? message : `操作失败 · ${message}`));
       }
       throw err;
     } finally {
       setBusyKey(null);
     }
-  }, [nodePageNo, nodePageSize, toast]);
+  }, [nodePageNo, nodePageSize, paramApproval, toast]);
 
   const selectedNode = useMemo(() => {
     if (!overview || !nodeDrawer) return null;
     return overview.nodes.find((node) => node.id === nodeDrawer) || null;
   }, [overview, nodeDrawer]);
 
+  const pendingDirect = () => mc?.directObject && session
+    ? listG4DirectCommands(session.adminId).find(row => g4DirectObject(row) === mc.directObject) : undefined;
   const confirmModal = mc && (
     <OperationConfirmModal briefKind={mc.briefKind}
       action={mc.action}
@@ -394,9 +407,25 @@ function G4GenesisPage() {
       edit={mc.edit}
       businessForm={mc.businessForm}
       reasonMax={mc.reasonMax}
-      getPendingReason={() => (mc.directObject && session ? listG4DirectCommands(session.adminId).find(row => g4DirectObject(row) === mc.directObject) : undefined)?.body ? JSON.parse(listG4DirectCommands(session!.adminId).find(row => g4DirectObject(row) === mc.directObject)!.body).reason : mc.getPendingReason?.()}
+      getPendingReason={() => {
+        const saved = pendingDirect();
+        return saved ? JSON.parse(saved.body).reason : mc.getPendingReason?.();
+      }}
+      getPendingRecovery={() => {
+        const saved = pendingDirect();
+        if (saved && isG4DividendRerun(saved)) {
+          const retryAllowed = canRetryG4DirectCommand(saved);
+          return { expiresAt: saved.expiresAt, queryOnly: !retryAllowed,
+            // 框顶说发生了什么，理由下方只说下一步，同一句不写两遍（ST-57）。
+            outcomeMessage: saved.replayRejection ? `重试被拒绝：${messageOf(saved.replayRejection)}` : "补发结果未知，可能已经提交。",
+            statusText: saved.replayRejection ? RETRY_REJECTED_NEXT : (g4DirectCommandExpired(saved) ? RETRY_EXPIRED_TEXT
+              : retryAllowed ? G4_DIVIDEND_REPLAY_HINT : "当前没有重试权限，原记录继续保留。") };
+        }
+        return mc.approvalObject === undefined ? undefined
+          : paramApproval.getPendingRecovery(mc.approvalObject, () => openActionConfirm(null));
+      }}
       getPendingBusinessValue={() => {
-        const saved = mc.directObject && session ? listG4DirectCommands(session.adminId).find(row => g4DirectObject(row) === mc.directObject) : undefined;
+        const saved = pendingDirect();
         return saved ? Object.fromEntries(Object.entries(JSON.parse(saved.body)).map(([key, value]) => [key, String(value)])) : mc.getPendingBusinessValue?.();
       }}
       effect={mc.effect}
@@ -410,9 +439,9 @@ function G4GenesisPage() {
       reasonPlaceholder={mc.reasonPlaceholder}
       onClose={() => openActionConfirm(null)}
       onConfirm={async (reason, newValue, businessValue) => {
-        const saved = mc.directObject && session ? listG4DirectCommands(session.adminId).find(row => g4DirectObject(row) === mc.directObject) : undefined;
+        const saved = pendingDirect();
         if (saved) { await recoverDirect(saved, true); return; }
-        if (mc.directObject && !paramApproval.record(mc.directObject.replace(/^params\//, ""))
+        if (mc.directObject && !paramApproval.record(mc.approvalObject ?? mc.directObject.replace(/^params\//, ""))
           && !canStartNew(g4DirectAuthority({ path: `/nex/genesis/${mc.directObject}`, method: "PATCH", body: "" }))) {
           openActionConfirm(null);
           throw new Error("页面要先重新读取成功并核对权限，才能发起新修改。");
@@ -424,7 +453,7 @@ function G4GenesisPage() {
   );
 
   /**
-   * 原操作改成了什么，写人话。行内「按原请求重试」直接执行，没有别处能看到原内容，所以保留对象、方向、数量或金额和单位，
+   * 原操作改成了什么，写人话。行内「按原操作重试」直接执行，没有别处能看到原内容，所以保留对象、方向、数量或金额和单位，
    * 以及决策编号、暂停原因这类执行内容；只省理由、操作人和版本号这类技术字段。
    */
   const directChangeText = (command: G4DirectCommand) => {
@@ -464,37 +493,72 @@ function G4GenesisPage() {
     setBusyKey(`original:${command.commandKey}`);
     // A replay receipt contains the original overview, never the current view.
     invalidateOverview();
-    if (retry) { openActionConfirm(null); setTierConfirm(null); }
-    let verdict = false;
+    const dividendRerun = isG4DividendRerun(command);
+    if (retry && dividendRerun) setError("");
+    if (retry && !dividendRerun) { openActionConfirm(null); setTierConfirm(null); }
     try {
       if (retry) {
-        try { await retryG4DirectCommand(command); verdict = true; toast(`${directName(command)} · 原操作已确认成功`); }
+        try { await retryG4DirectCommand(command); }
         catch (failure) {
-          verdict = !listG4DirectCommands(command.adminId).some(row => row.commandKey === command.commandKey);
+          if (dividendRerun || !listG4DirectCommands(command.adminId).some(row => row.commandKey === command.commandKey)) {
+            await Promise.allSettled([readCurrentOverview(dividendRerun)]);
+            if (!dividendRerun) setOperationsRefresh(value => value + 1);
+          }
           throw failure;
         }
+        toast(`${directName(command)} · 原操作已确认成功`);
       }
-      await readCurrentOverview();
+      await readCurrentOverview(false, retry).catch(failure => { if (!retry) throw failure; });
       if (command.path.includes("/operations/")) { await fetchG4AdminOperations(); setOperationsRefresh(value => value + 1); }
       if (!retry) toast("已读到现在的数据，但不能据此确认原操作的结果；原记录继续保留，可以到「操作记录与审批」核对。");
     } catch (failure) {
-      if (verdict) {
-        // Even an explicit rejection ends the original mode. Re-read before a new edit.
-        await Promise.allSettled([readCurrentOverview()]);
-        setOperationsRefresh(value => value + 1);
-      }
-      toast(messageOf(failure));
+      // 补发重试的结果（未知或被拒）原框里常显，不再弹同一句提示条（ST-57）。
+      if (!(retry && dividendRerun)) toast(failure instanceof G4DividendRerunOutcomeUncertainError ? failure.confirmCopy : messageOf(failure));
       throw failure;
     } finally { setBusyKey(null); }
   }
   const pendingFirstDividend = session && pendingConfigApproval("G4", session.adminId);
+  const firstDividendTicket = pendingFirstDividend?.g4Ticket;
+  const firstDividendRecovery: G4ExtraRecovery[] = [];
+  if (session && pendingFirstDividend) {
+    const name = "每日收益比例";
+    const change = "首次配置的原申请";
+    const { commandKey } = pendingFirstDividend;
+    const getSnapshot = () => g4FirstDividendRejectionSnapshot(session.adminId, commandKey);
+    const rejected = !!getSnapshot();
+    let proposedRate: string | undefined;
+    if (firstDividendTicket) {
+      try { proposedRate = configApprovalOriginalInput("G4", pendingFirstDividend.input)[0].value; }
+      catch { /* 已知的审批单仍可核对，原记录不可读时不猜拟设比例。 */ }
+    }
+    firstDividendRecovery.push({
+      key: commandKey, name, submittedAt: pendingFirstDividend.createdAt, ticket: firstDividendTicket,
+      change: <>{firstDividendTicket ? `拟设比例 ${g4ParamValueText("dividend", proposedRate)}` : change}{rejected && <GReplayRejectionNote record={pendingFirstDividend} />}</>,
+      tech: rejected ? <TechInfo commandKey={commandKey} /> : undefined,
+      tag: firstDividendTicket
+        ? <StatusTag tone={firstDividendTicket.status === "pending" ? "warn" : "done"} explain={`${firstDividendTicket.status === "expired" ? "审批单已过期，没有执行。" : "这是最近一次核对的审批状态。"}点「查询原操作」读取最新结果。`}>{G4_FIRST_DIVIDEND_TICKET_STATUS[firstDividendTicket.status]}</StatusTag>
+        : rejected ? rejectedTag() : <StatusTag tone="warn" icon={Clock3} explain="首次配置每日收益比例要另一位超级管理员批准。提交原申请时尚未配置。点「查询原操作」核对原审批单。">结果未知</StatusTag>,
+      action: <>
+        <Button size="sm" disabled={!!busyKey} aria-label="查询原日分红审批" onClick={() => {
+          const [original] = configApprovalOriginalInput("G4", pendingFirstDividend.input);
+          setFirstDividend({ epoch, expectedRevision: original.expectedRevision });
+        }}>查询原操作</Button>
+        {rejected && <GRejectedRelease record={pendingFirstDividend} name={name} target={change} disabled={!!busyKey} toast={toast}
+          getSnapshot={getSnapshot} release={() => {
+            const released = releaseRejectedG4FirstDividend(session.adminId, commandKey);
+            if (released) syncFirstDividend();
+            return released;
+          }} />}
+      </>,
+    });
+  }
   const tierPending = !!session && hasPendingG4TierApproval(session.adminId);
   const originalDialogs = <>
       {tierConfirm && session && tierConfirm.epoch === epoch && <G4TierConfirm
         session={session} epoch={epoch} requested={tierConfirm.change}
         canStartNew={(version) => canStartNew("finprod_g4_price_write") && latest.current.overview!.tiersVersion === version
           && !listG4DirectCommands(session.adminId).some(row => g4DirectObject(row) === "tiers")}
-        readActive={readCurrentOverview}
+        readActive={() => readCurrentOverview()}
         onRecoveryStart={invalidateOverview}
         onRecoverDirect={command => recoverDirect(command, true)}
         onError={recoverRejectedApproval}
@@ -514,45 +578,50 @@ function G4GenesisPage() {
         onClose={() => setTierConfirm(null)}
         onDone={(active, acknowledgement) => {
           setOverview(active);
-          setLockedParams({}); setReadFailed(false); setRefreshError("");
+          setLockedParams({}); setReadFailed(false); setRefreshError(null);
           setTierConfirm(null);
           toast(acknowledgement);
         }}
       />}
       {firstDividend && session && firstDividend.epoch === epoch && <G4FirstDividendConfirm
         session={session} epoch={epoch} expectedRevision={firstDividend.expectedRevision}
+        readbackRate={overview?.params.find(row => row.key === "dividend")?.value}
         canStartNew={() => canStartNew("finprod_g4_dividend_rate_write")
           && Number(latest.current.overview!.params.find(row => row.key === "dividend")?.value) === 0}
-        readActive={readCurrentOverview}
+        readActive={() => readCurrentOverview(true)}
         onRecoveryStart={invalidateOverview}
-        onError={recoverRejectedApproval}
         onClose={() => setFirstDividend(null)}
         onDone={(active, acknowledgement) => {
           setOverview(active);
-          setLockedParams({}); setReadFailed(false); setRefreshError("");
+          setLockedParams({}); setReadFailed(false); setRefreshError(null);
           setFirstDividend(null);
           toast(acknowledgement);
         }}
       />}
   </>;
   const recoveryNotice = (extra: G4ExtraRecovery[] = []) => <G4RecoveryNotice approval={paramApproval} toast={toast} extra={[
-    ...directRecords.map(command => ({
-      key: command.commandKey, name: directName(command),
-      change: directChangeText(command), submittedAt: command.createdAt,
-      tag: g4DirectCommandExpired(command) ? expiredTag("direct") : unknownTag("direct"),
-      action: <><Button size="sm" disabled={!!busyKey} onClick={() => { void recoverDirect(command, false).catch(() => undefined); }}>查询原结果</Button>{canRetryG4DirectCommand(command) && <Button size="sm" disabled={!!busyKey} onClick={() => { void recoverDirect(command, true).catch(() => undefined); }}>按原请求重试</Button>}</>,
-    })), ...(!overview && tierPending ? [{
+    ...directRecords.map(command => {
+      const name = directName(command);
+      const change = directChangeText(command);
+      const canRetry = canRetryG4DirectCommand(command);
+      return {
+        key: command.commandKey, name, submittedAt: command.createdAt,
+        change: <>{change}{command.replayRejection ? <GReplayRejectionNote record={command} />
+          : isG4DividendRerun(command) && canRetry && <span className="rd-note"> · {G4_DIVIDEND_REPLAY_HINT}</span>}</>,
+        tech: command.replayRejection ? <TechInfo commandKey={command.commandKey} /> : undefined,
+        tag: command.replayRejection ? rejectedTag() : g4DirectCommandExpired(command) ? expiredTag("direct") : unknownTag("direct"),
+        action: <>
+          <Button size="sm" disabled={!!busyKey} onClick={() => { void recoverDirect(command, false).catch(() => undefined); }}>读取当前配置</Button>
+          {canRetry && <Button size="sm" disabled={!!busyKey} onClick={() => { void recoverDirect(command, true).catch(() => undefined); }}>按原操作重试</Button>}
+          {command.replayRejection && <GRejectedRelease record={command} name={name} target={change} disabled={!!busyKey} toast={toast}
+            getSnapshot={() => g4DividendRejectionSnapshot(command)} release={() => releaseG4DividendRejection(command)} />}
+        </>,
+      };
+    }), ...(!overview && tierPending ? [{
       key: "tiers", name: "价格档位", change: "档位修改的原申请（扩容或未售涨价）",
       tag: <StatusTag tone="warn" icon={Clock3}>结果未知</StatusTag>,
-      action: <Button size="sm" disabled={!!busyKey} onClick={() => setTierConfirm({ epoch })}>查询原结果</Button>,
-    }] : []), ...(!overview && pendingFirstDividend ? [{
-      key: "first-dividend", name: "每日收益比例", change: "首次配置的原申请",
-      tag: <StatusTag tone="warn" icon={Clock3}>结果未知</StatusTag>,
-      action: <Button size="sm" disabled={!!busyKey} onClick={() => {
-        const [original] = configApprovalOriginalInput("G4", pendingFirstDividend.input);
-        setFirstDividend({ epoch, expectedRevision: original.expectedRevision });
-      }}>查询原结果</Button>,
-    }] : []), ...extra,
+      action: <Button size="sm" disabled={!!busyKey} onClick={() => setTierConfirm({ epoch })}>查询原操作</Button>,
+    }] : []), ...firstDividendRecovery, ...extra,
   ]} />;
   const anyWrite = ["finprod_g4_write", "finprod_g4_price_write", "finprod_g4_dividend_rate_write", "finprod_g4_royalty_write", "finprod_g4_airdrop_pct_write",
     "finprod_g4_emission_curve_write", "finprod_g4_airdrop_lock_days_write", "finprod_g4_market_toggle"].some(allowed);
@@ -561,11 +630,15 @@ function G4GenesisPage() {
     ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" size="sm" icon={<PauseCircle size={14} aria-hidden />}
       disabledReason={busyKey || refreshError || readFailed || directRecord("market-status") ? "正在处理上一项或页面要重新读取，稍候再操作" : undefined}
       onClick={() => runMarketSwitch()}>紧急暂停</Button>
-    : reach("/emergency/kill-switch") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复</Link>);
+    : reach("/emergency/kill-switch") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复 →</Link>);
   const header = (
     <PageHeader pageId="G4" title="创世节点销售与收益"
       summary="管创世节点的总量、档位价、每日分红和展示开关。"
-      actions={headerAction || undefined}
+      actions={overview ? <>
+        <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />}
+          disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
+        {headerAction}
+      </> : undefined}
       meta={overview ? "不自动刷新" : undefined}
       readOnly={overview && !anyWrite ? "你只能查看，这个账号没有修改权限。" : undefined} />
   );
@@ -575,7 +648,7 @@ function G4GenesisPage() {
       <>
         {header}
         {recoveryNotice()}
-        <BlockState state="loading" title="创世节点数据加载中…" />
+        <BlockState state="loading" title="正在加载创世节点数据…" />
         {confirmModal}
         {originalDialogs}
       </>
@@ -588,8 +661,8 @@ function G4GenesisPage() {
         {header}
         {recoveryNotice()}
         <BlockState state="error" title="创世节点数据加载失败"
-          detail={<>页面不显示任何旧数据。点「重新加载」；一直失败请联系值班同事。<Explain label="失败原因" content={error || "没有收到数据，请重试；一直失败请联系值班同事。"} /></>}
-          retryLabel="重新加载" onRetry={() => void reload()} />
+          detail={error || "没有收到数据，请重试；一直失败请联系值班人员。"}
+          onRetry={() => void reload()} />
         {confirmModal}
         {originalDialogs}
       </>
@@ -616,8 +689,8 @@ function G4GenesisPage() {
   const batchRerun = dividend.batchStatus === "done";
   const nodePage = overview.nodePage;
   const canSetupDividend = authorities.includes("finprod_g4_dividend_rate_write");
-  const firstDividendEntry = !!pendingFirstDividend
-    || (!!dividendParam?.value.trim() && Number(dividendParam.value) === 0);
+  const dividendUnset = !!dividendParam?.value.trim() && Number(dividendParam.value) === 0;
+  const firstDividendEntry = !!pendingFirstDividend || dividendUnset;
 
   const loadNodePage = (page: number, pageSize = nodePage.pageSize) => {
     void reload(false, page, pageSize);
@@ -657,7 +730,8 @@ function G4GenesisPage() {
     }
   };
 
-  const adjustParam = async (param: G4Param) => {
+  const adjustParam = async (param: G4Param, reviewed?: { overview: G4Overview; previousValue: string }) => {
+    const currentOverview = reviewed?.overview ?? overview;
     if (!allowed(paramAuthority(param.key)) && !paramApproval.record(param.key)) return;
     if (param.key === "dividend" && firstDividendEntry && !paramApproval.record(param.key)) {
       void openFirstDividend();
@@ -665,13 +739,13 @@ function G4GenesisPage() {
     }
     // 主人拍板(2026-08-06):阶梯档位在场时一级单价由档位派生、本参数只读,调价走档位卡
     // (OPS-G-07/G-13 仲裁)。入口已不渲染,这里是钱路径双保险。
-    if (param.key === "price" && overview.tierPrice.status !== "legacy") return;
+    if (param.key === "price" && currentOverview.tierPrice.status !== "legacy") return;
     const tighteningDividend = param.key === "dividend" && paramApproval.record(param.key)?.ticket?.status === "pending";
-    if (tighteningDividend && !canStartNew(paramAuthority(param.key))) return;
-    const original = tighteningDividend ? undefined : await paramApproval.open(param.key);
+    if (tighteningDividend && !reviewed && !canStartNew(paramAuthority(param.key))) return;
+    const original = tighteningDividend || reviewed ? undefined : await paramApproval.open(param.key);
     if (original === false) return;
     const numeric = !["divBase", "emissionCurve"].includes(param.key);
-    const bounds = param.key === "supply" ? { min: stats.sold, max: 100000, step: 1 }
+    const bounds = param.key === "supply" ? { min: currentOverview.stats.sold, max: 100000, step: 1 }
       : param.key === "price" ? { min: 0.01, max: 1000000, step: 0.01 }
         : param.key === "royalty" ? { min: 0, max: 20, step: 0.01 }
           : param.key === "airdropPct" ? { min: 0, max: 100, step: 0.01 }
@@ -687,7 +761,28 @@ function G4GenesisPage() {
     const pendingRaiseValue = pendingRaise?.request.command.params.value as string | undefined;
     const originalValue = original?.request.command.params.value as string | undefined;
     const directionTag = copy?.tighten ? `${copy.loosen}要批准 · ${copy.tighten}立即生效` : "改动都要批准";
-    const supplyHint = `${fmtNumber(stats.sold, 0)}–100,000 的整数`;
+    const supplyHint = `${fmtNumber(currentOverview.stats.sold, 0)}–100,000 的整数`;
+    const parameterConflict = () => {
+      latest.current.readFailed = true;
+      setReadFailed(true);
+      return new ConfirmReadConflict({
+        readLatest: async () => {
+          const fresh = await readCurrentOverview("current");
+          const updated = paramByKey(fresh, param.key);
+          if (!updated || param.key === "price" && fresh.tierPrice.status !== "legacy") {
+            throw new ConfirmReadConflict(undefined, "这项参数现在无法调整。请关闭后查看最新设置。", true);
+          }
+          if (param.key === "dividend" && Number(updated.value) === 0) {
+            throw new ConfirmReadConflict(undefined, "每日收益比例现在未配置。请关闭后按首次配置流程提交。", true);
+          }
+          await adjustParam(updated, { overview: fresh, previousValue: currentRaw });
+          return true;
+        },
+        renderNotice: (read) => <Notice tone="warn" action={<Button size="sm" onClick={read}>读取最新</Button>}>
+          这项参数已被修改，请读取最新值后重新核对。
+        </Notice>,
+      });
+    };
     const facts = (value?: string) => {
       const dir = original || tighteningDividend ? undefined : paramDirection(param.key, currentRaw, value);
       const nextText = value ? g4ParamValueText(param.key, value) : undefined;
@@ -695,12 +790,11 @@ function G4GenesisPage() {
         <div data-proof="g4-param-preview">
           <Facts>
             <Fact k="改的是">{name}</Fact>
+            {reviewed && reviewed.previousValue !== currentRaw && <Fact k="其他人改动"><Change from={g4ParamValueText(param.key, reviewed.previousValue)} to={currentText} /></Fact>}
             {original && <Fact k="原申请"><Change from={currentText} to={originalValue === undefined ? "—" : g4ParamValueText(param.key, originalValue)} /></Fact>}
             {pendingRaise && <Fact k="原调高申请" tone="warn"><Change from={currentText} to={pendingRaiseValue === undefined ? "—" : g4ParamValueText("dividend", pendingRaiseValue)} /> 待审批{pendingRaise.ticket ? `（${pendingRaise.ticket.id}）` : ""}</Fact>}
             <Fact k="什么时候生效" tone={dir === "loose" ? "warn" : undefined}>{original
-              ? original.ticket?.status === "pending"
-                ? "审批单在等另一位超级管理员批准；批准前参数不变"
-                : "原申请结果未知：24 小时内可以按原请求重试，不会重复建单"
+              ? "已查不到原审批单，确认后按保存的原申请重试。"
               : tighteningDividend
                 ? "这次只能调低或保持不变，确认后立即生效；原调高申请还在，但比例变了，批准时会被拒绝，不会覆盖这次的值"
                 : dir === "loose"
@@ -718,7 +812,7 @@ function G4GenesisPage() {
             {dir === "loose" && !canPropose(param.key) && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，这个方向会被拦下；请有提案权和这项修改权限的同事发起</Fact>}
             <Fact k="改了会怎样"><KeepText text={copy?.effect ?? operatorCopyText(param.note)} /></Fact>
             <Fact k="付不付钱"><KeepText text={copy?.money ?? "—"} /></Fact>
-            {dir === "loose" && <Fact k="兑付覆盖率（现在）" tone={overview.coverage.redlineBreached ? "danger" : undefined}>{g4Plain(cov)}%，红线 {g4Plain(String(overview.coverage.redlinePct))}%</Fact>}
+            {dir === "loose" && <Fact k="兑付覆盖率（现在）" tone={currentOverview.coverage.redlineBreached ? "danger" : undefined}>{g4Plain(currentOverview.coverage.coverageRatio.toFixed(1))}%，红线 {g4Plain(String(currentOverview.coverage.redlinePct))}%</Fact>}
           </Facts>
         </div>
       );
@@ -761,6 +855,7 @@ function G4GenesisPage() {
         { key: "decisionRef", label: "产品或财务决策编号", current: "", inputKind: "text", required: true, help: "3–128 字，写产品或财务决议的编号" },
       ] } : undefined,
       getPendingReason: tighteningDividend ? undefined : () => paramApproval.getPendingReason(param.key),
+      approvalObject: tighteningDividend ? undefined : param.key,
       getPendingBusinessValue: tighteningDividend ? undefined : () => paramApproval.getPendingBusinessValue(param.key),
       run: async (reason, value, businessValue) => {
         const saved = paramApproval.record(param.key);
@@ -789,12 +884,20 @@ function G4GenesisPage() {
           return;
         }
         const currentParam = latest.current.overview!.params.find(row => row.key === param.key)!;
+        if ((state?.dividend ?? currentParam.value).trim() !== currentRaw.trim()) throw parameterConflict();
         await mutate(`param:${param.key}`, async () => {
-          const direct = () => updateG4GenesisParam(param.key, String(value), reason, OPERATOR(), businessValue?.decisionRef);
+          const direct = async () => {
+            try {
+              return await updateG4GenesisParam(param.key, value, reason, OPERATOR(), businessValue?.decisionRef, currentRaw);
+            } catch (error) {
+              if (["G4_GENESIS_PARAM_STALE", "G4_DIVIDEND_STALE"].includes(explicitRejectionCode(error) ?? "")) throw parameterConflict();
+              throw error;
+            }
+          };
           const result = tighteningDividend
             ? { direct: await paramApproval.tightenDividend(state!.dividend, String(value), direct) }
-            : await paramApproval.run({ key: param.key, current: state?.dividend ?? currentParam.value, value: String(value), reason,
-            decisionRef: businessValue?.decisionRef, expectedRevision: state?.expectedRevision },
+            : await paramApproval.run({ key: param.key, current: currentRaw, value: String(value), reason,
+            decisionRef: businessValue?.decisionRef, expectedRevision: state?.expectedRevision, allowApprovalFallback: false },
             direct);
           if ("direct" in result) {
             toast(`${operatorCopyText(param.name)}已立即生效`);
@@ -953,6 +1056,7 @@ function G4GenesisPage() {
     const original = await paramApproval.open(dividend.batchNo);
     if (original === false) return;
     openActionConfirm({ briefKind: "funds", directObject: `dividend-batches/${encodeURIComponent(dividend.batchNo)}/rerun`,
+      approvalObject: dividend.batchNo,
       action: `重新发放今日收益 ${dividend.batchNo}`,
       title: original ? "补发收益的原申请" : "重新发放今日收益",
       detail: "按这一批的真实待付明细发放：没发成功的（待发、失败）按原用户、原金额补，已发的不重复发；今天还没有批次时按合格持仓新建这一批。",
@@ -1003,7 +1107,7 @@ function G4GenesisPage() {
             decisionRef: businessValue?.decisionRef, expectedRevision: state.expectedRevision,
             approvalRequired: !state.completed && Number(state.amountUsdt) > 0 },
           () => rerunG4GenesisDividendBatch(dividend.batchNo, reason, OPERATOR(), businessValue?.decisionRef));
-          if ("direct" in result) toast("已重新发放，只补了没发成功的");
+          if ("direct" in result) toast("已核对该批次，没有新增付款。");
         }, "");
       },
     });
@@ -1126,35 +1230,32 @@ function G4GenesisPage() {
     ...(tierPending ? [{
       key: "tiers", name: "价格档位",
       change: "档位修改的原申请（扩容或未售涨价）",
-      tag: <StatusTag tone="warn" icon={Clock3} explain="提交过一次档位修改，还没读到结论。点「查询原结果」核对原申请；查到待审批的保留，查到结论后读回当前档位并清掉。">结果未知</StatusTag>,
-      action: <Button size="sm" disabled={!!busyKey} onClick={() => setTierConfirm({ epoch })}>查询原结果</Button>,
-    }] : []),
-    ...(pendingFirstDividend ? [{
-      key: "first-dividend", name: "每日收益比例",
-      change: "首次配置的原申请",
-      tag: <StatusTag tone="warn" icon={Clock3} explain="首次配置每日收益比例要另一位超级管理员批准，批准前仍是 0%。点「查询原结果」核对原审批单。">结果未知</StatusTag>,
-      action: <Button size="sm" disabled={!!busyKey} aria-label="查询原日分红审批" onClick={() => { const [original] = configApprovalOriginalInput("G4", pendingFirstDividend.input); setFirstDividend({ epoch, expectedRevision: original.expectedRevision }); }}>查询原结果</Button>,
+      tag: <StatusTag tone="warn" icon={Clock3} explain="提交过一次档位修改，还没读到结论。点「查询原操作」核对原申请；查到待审批的保留，查到结论后读回当前档位并清掉。">结果未知</StatusTag>,
+      action: <Button size="sm" disabled={!!busyKey} onClick={() => setTierConfirm({ epoch })}>查询原操作</Button>,
     }] : []),
   ];
-  const pendingCount = records.length + extraRecovery.length + directRecords.length;
+  const pendingCount = records.length + extraRecovery.length + firstDividendRecovery.length + directRecords.length;
   const batchRecord = records.find((record) => record.request.command.op === "g4_genesis_rerun_dividend" && record.request.obj === dividend.batchNo);
   const dividendRecord = paramApproval.record("dividend");
   const soldPctText = `${fmtNumber(Math.max(0, stats.soldPct), 2)}%`;
   const tierTicks = tiers && (overview.tierPrice.status === "active" || overview.tierPrice.status === "soldout")
     ? [{ value: 0, text: "0" }, ...tiers.map((tier) => ({ value: tier.to, text: fmtInt(tier.to) }))]
     : stats.totalSlots > 0 ? [{ value: 0, text: "0" }, { value: stats.totalSlots, text: fmtInt(stats.totalSlots) }] : [];
-  const dividendRateText = dividendParam ? g4ParamValueText("dividend", dividendParam.value) : "—";
-  const dividendUnset = !!dividendParam?.value.trim() && Number(dividendParam.value) === 0;
+  const dividendRateText = dividendUnset ? "未配置" : dividendParam ? g4ParamValueText("dividend", dividendParam.value) : "—";
 
   // 今天的分红：先看有没有补发原申请，再看发了没有、收益门开没开。后端没有每天自动发放的任务（已提后端），不写成会自动发。
   const dividendState: { text: string; tone: "ok" | "warn" | "neutral" | "done"; sub: string; icon: typeof Coins } = batchRecord
-    ? { text: batchRecord.status === "pending" ? "补发待审批" : batchRecord.status === "unknown" ? "补发结果未知" : { approved: "补发已批准", rejected: "补发已驳回", withdrawn: "补发已撤回", expired: "补发已过期" }[batchRecord.status], tone: "warn", sub: `批次 ${dividend.batchNo}`, icon: Clock3 }
+    // 和「每日分红」里的标签同一判断：有审批单的写审批单号，审批单已有结论的是结束色；没有审批单的才按本地记录写结果未知或已过期。
+    ? batchRecord.ticket
+      ? { text: { pending: "补发待审批", approved: "补发已批准", rejected: "补发已驳回", withdrawn: "补发已撤回", expired: "补发已过期" }[batchRecord.ticket.status],
+        tone: batchRecord.ticket.status === "pending" ? "warn" : "done", sub: `审批单 ${batchRecord.ticket.id}`, icon: batchRecord.ticket.status === "pending" ? Clock3 : CircleDot }
+      : { text: batchRecord.replayRejection ? "补发重试被拒绝" : batchRecord.retryExpired ? "补发已过期" : "补发结果未知", tone: "warn", sub: `批次 ${dividend.batchNo}`, icon: Clock3 }
     : dividend.paidCount > 0
       ? { text: "已发", tone: "ok", sub: `${fmtNumber(dividend.paidCount, 0)} 个节点 · ${g4Amount(dividend.paidAmountUsdt)} USDT`, icon: Coins }
       : !overview.emissionGate.open
         ? { text: "未开启", tone: "neutral", sub: "「开始发放收益」还没开", icon: PauseCircle }
         : dividendUnset
-          ? { text: "未配置比例", tone: "warn", sub: "每日收益比例是 0%", icon: CircleHelp }
+          ? { text: "未配置比例", tone: "warn", sub: "每日收益比例未配置", icon: CircleHelp }
           : { text: "还没发", tone: "warn", sub: `批次 ${dividend.batchNo || "—"} · 要手动发放`, icon: CalendarClock };
 
   const conclusion = !overview.catalogAvailable
@@ -1222,15 +1323,16 @@ function G4GenesisPage() {
       secondary: state,
       mark: current ? "当前档" : undefined,
       actions: canPriceTiers ? <span className="g4x-tier-actions">
-        <Button size="sm" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次操作结果未知，先查询原结果" : undefined} aria-label={`编辑 ${tier.id}`} onClick={() => editTier(tier, index)}>编辑</Button>
+        <Button size="sm" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} aria-label={`编辑 ${tier.id}`} onClick={() => editTier(tier, index)}>编辑</Button>
         {/* 唯一档不渲染删档入口(禁用态仍暗示「某些条件下可删」,GEN11 同款纪律)。 */}
-        {tiers.length > 1 && <Button size="sm" variant="danger-outline" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次操作结果未知，先查询原结果" : undefined} aria-label={`删除 ${tier.id}`} onClick={() => deleteTier(tier, index)}>删除</Button>}
+        {tiers.length > 1 && <Button size="sm" variant="danger-outline" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} aria-label={`删除 ${tier.id}`} onClick={() => deleteTier(tier, index)}>删除</Button>}
       </span> : undefined,
     };
   }) : [];
 
-  const marketDisabledReason = busy ? busyReason : directRecord("market-open-state") ? "上次操作结果未知，先查询原结果" : marketClosed && !overview.catalogAvailable ? "节点系列和价格档位不完整，补齐后才能恢复开放" : undefined;
-  const rerunDisabledReason = directRecord(`dividend-batches/${encodeURIComponent(dividend.batchNo)}/rerun`) ? "上次操作结果未知，先查询原结果" : busyKey ? "正在处理上一项，稍候再操作"
+  const marketDisabledReason = busy ? busyReason : directRecord("market-open-state") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : marketClosed && !overview.catalogAvailable ? "节点系列和价格档位不完整，补齐后才能恢复开放" : undefined;
+  const directRerun = directRecord(`dividend-batches/${encodeURIComponent(dividend.batchNo)}/rerun`);
+  const rerunDisabledReason = directRerun ? replayRejectionText(directRerun) ?? "上次补发结果未知，请在页面上方核对原操作" : busyKey ? "正在处理上一项，稍候再操作"
     : !paramApproval.record(dividend.batchNo) && refreshError ? "页面要先重新读取成功，才能再发"
       : !paramApproval.record(dividend.batchNo) && !overview.emissionGate.open ? "「运营阶段设置」里的开始发放收益还没开，不能发放"
         : !paramApproval.record(dividend.batchNo) && !dividend.batchNo ? "今天的批次号还没有，暂时不能发放" : undefined;
@@ -1241,9 +1343,9 @@ function G4GenesisPage() {
       {originalDialogs}
       {confirmModal}
       {error && <Notice tone="warn" title="操作提示">{error}</Notice>}
-      {refreshError && <Notice tone="warn" title="操作已成功，页面刷新失败"
-        action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试刷新</Button>}>
-        <p>下面是刷新前的数据，重新读取成功前暂不能修改；不用再次提交原操作。</p>
+      {refreshError && <Notice tone="warn" title={refreshError.writeConfirmed ? "操作已成功，页面刷新失败" : "概览读取失败"}
+        action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试读取概览</Button>}>
+        <p>{refreshError.message} 下面是 {businessStamp(overview.readAt)}（{businessZone().label}）读到的数据，重新读取成功前暂不能修改。</p>
       </Notice>}
       {conclusion}
       {!overview.catalogAvailable && (overview.seriesRecoveryRequired || overview.seriesInitializationAvailable
@@ -1251,11 +1353,11 @@ function G4GenesisPage() {
         <Notice tone="warn" title={overview.seriesRecoveryRequired ? "要先恢复原系列" : overview.seriesInitializationAvailable ? "下一步：发布系列" : "下一步：创建第一档"}
           action={<>
             {overview.seriesInitializationAvailable && allowed("finprod_g4_write") && (
-              <Button size="sm" variant="primary" disabledReason={busy ? busyReason : directRecord("series/initialize") ? "上次操作结果未知，先查询原结果" : undefined} onClick={initializeSeries}>发布系列</Button>
+              <Button size="sm" variant="primary" disabledReason={busy ? busyReason : directRecord("series/initialize") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} onClick={initializeSeries}>发布系列</Button>
             )}
             {overview.seriesSetupRequired && !overview.seriesRecoveryRequired
               && overview.tradeBlockedReason === "GENESIS_TIERS_UNAVAILABLE" && canPriceTiers && tiers && (
-              <Button size="sm" variant="primary" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次操作结果未知，先查询原结果" : undefined} onClick={addTier}>创建第一档</Button>
+              <Button size="sm" variant="primary" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} onClick={addTier}>创建第一档</Button>
             )}
           </>}>
           <p>{overview.seriesRecoveryRequired
@@ -1280,7 +1382,7 @@ function G4GenesisPage() {
           explain="今天这一批（按业务日）真实发出去的节点数和金额，以批次实际入账为准。系统不保证每天会自动发；今天还没发时，在「每日分红」里手动发放。" />
         <Stat label="没处理完的申请" icon={ListOrdered} tone={pendingCount > 0 ? "warn" : "role-3"} value={fmtInt(pendingCount)} unit="项"
           sub={pendingCount > 0 ? "见上面的提醒" : "没有压着的申请"}
-          explain="你在这台电脑上提交、还没处理完的申请。待审批是在等另一位超级管理员批准；结果未知是可能已经生效，先查询原结果。别人发起的在「操作记录与审批」看。" />
+          explain="你在这台电脑上提交、还没处理完的申请。待审批是在等另一位超级管理员批准；结果未知是可能已经生效：走审批的点「查询原操作」查原审批单，直接修改的点「读取当前配置」核对现在的值。别人发起的在「操作记录与审批」看。" />
       </StatBand>
 
       <Panel title="销售进度与价格档位" icon={Layers} tone="role-2"
@@ -1290,8 +1392,8 @@ function G4GenesisPage() {
           <p>扩大已有系列的总量，或让还没卖出的节点涨价，要另一位超级管理员批准；其余档位修改确认后立即生效。只影响以后的销售，已下单的按下单时价格。</p>
         </>}
         actions={tiers && canPriceTiers ? <span className="g4x-tiers-actions">
-          {tierPending && <Button size="sm" disabledReason={busy ? busyReason : undefined} onClick={() => setTierConfirm({ epoch })}>查询原结果</Button>}
-          <Button size="sm" variant="primary" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次操作结果未知，先查询原结果" : undefined} onClick={addTier}>{tiers.length === 0 ? "+ 创建第一档" : "+ 新增档位"}</Button>
+          {tierPending && <Button size="sm" disabledReason={busy ? busyReason : undefined} onClick={() => setTierConfirm({ epoch })}>查询原操作</Button>}
+          <Button size="sm" variant="primary" disabledReason={busy ? busyReason : directRecord("tiers") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} onClick={addTier}>{tiers.length === 0 ? "+ 创建第一档" : "+ 新增档位"}</Button>
         </span> : undefined}>
         <div className="g4x-sales">
           <div className="g4x-progress">
@@ -1368,7 +1470,7 @@ function G4GenesisPage() {
             {dividendParam && (
               <ConfigRow key="dividend" name="每日收益比例"
                 what={PARAM_COPY.dividend.what}
-                when={dividendUnset ? "现在是 0%（未配置，不发分红）。首次配置要另一位超级管理员批准，批准前仍是 0%" : "调高是放宽，提交审批，另一位超级管理员批准后生效；调低是收紧，确认后立即生效"}
+                when={dividendUnset ? "每日收益比例未配置，不发分红。首次配置要另一位超级管理员批准，批准前仍未配置" : "调高是放宽，提交审批，另一位超级管理员批准后生效；调低是收紧，确认后立即生效"}
                 effect={PARAM_COPY.dividend.effect}
                 note={dividendRecord?.ticket?.status === "pending"
                   ? "你提交的调高申请在等批准，期间仍可把比例调低（立即生效）；调低后原调高申请批准时会被拒绝，不会覆盖新值。"
@@ -1377,7 +1479,10 @@ function G4GenesisPage() {
                   <span className="g4x-value">
                     <span className="g4x-value-num">{dividendRateText}</span>
                     {dividendRecord && (() => { const row = records.find((item) => item.commandKey === dividendRecord.commandKey); return row && g4RecoveryTag(row, false, "dividend"); })()}
-                    {pendingFirstDividend && <StatusTag tone="warn" icon={Clock3}>首次配置待确认</StatusTag>}
+                    {pendingFirstDividend && <StatusTag tone={firstDividendTicket && firstDividendTicket.status !== "pending" ? "done" : "warn"} icon={firstDividendTicket && firstDividendTicket.status !== "pending" ? undefined : Clock3}
+                      explain={firstDividendTicket?.status === "expired" ? `审批单 ${firstDividendTicket.id} 已过期，没有执行。` : undefined}>
+                      {firstDividendTicket ? G4_FIRST_DIVIDEND_TICKET_STATUS[firstDividendTicket.status] : "首次配置待确认"}
+                    </StatusTag>}
                   </span>
                   <span className="g4x-dir">基准 0.1%/日</span>
                 </span>}
@@ -1385,7 +1490,7 @@ function G4GenesisPage() {
                   <Button size="sm" aria-describedby={describedBy} disabledReason={paramDisabledReason(dividendParam.key)}
                     aria-label={pendingFirstDividend ? "查询原日分红审批" : firstDividendEntry ? "首次配置每日收益比例" : `调整 ${dividendParam.name}`}
                     onClick={() => adjustParam(dividendParam)}
-                  >{pendingFirstDividend ? "查询原结果" : firstDividendEntry ? "首次配置" : dividendRecord?.ticket?.status === "pending" ? "调低" : dividendRecord ? "查看原申请" : "调整"}</Button>
+                  >{pendingFirstDividend ? "查询原操作" : firstDividendEntry ? "首次配置" : dividendRecord?.ticket?.status === "pending" ? "调低" : dividendRecord ? "查看原申请" : "调整"}</Button>
                 ) : undefined} />
             )}
             {paramRow(divBaseParam, { dir: "只是说明" })}
@@ -1409,7 +1514,7 @@ function G4GenesisPage() {
             <p>两者并存时 App 显示「暂未开放」；市场开放和没有暂停都满足，用户才可能买卖。</p>
             <p>封锁地区在「地区访问限制」修改。节点转让后，之后新建的分红批次发给新持有人。</p>
           </>}
-          actions={reach("/emergency/geo-block", "emergency_j2_read") ? <Link className="rd-link" href="/emergency/geo-block" prefetch={false}>去「地区访问限制」</Link> : undefined}>
+          actions={reach("/emergency/geo-block", "emergency_j2_read") ? <Link className="rd-link" href="/emergency/geo-block" prefetch={false}>去「地区访问限制」 →</Link> : undefined}>
           <ConfigList label="市场开关">
             <ConfigRow key="marketOpen" name="创世市场"
               what="暂未开放时用户能浏览和查看持仓，不能购买和转让"
@@ -1426,7 +1531,7 @@ function G4GenesisPage() {
               when="这页只能暂停（页面右上角）；恢复要去「紧急停用开关」"
               value={<span className="g4x-param"><span className="g4x-value"><span className="g4x-value-num">{marketOn ? "未暂停" : "已暂停"}</span></span>
                 <span className="g4x-dir">{marketOn ? "暂停在页面右上角" : "这页只能暂停"}</span></span>}
-              action={!marketOn && reach("/emergency/kill-switch") ? <Link className="rd-link g4x-nowrap" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复</Link> : undefined} />
+              action={!marketOn && reach("/emergency/kill-switch") ? <Link className="rd-link g4x-nowrap" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复 →</Link> : undefined} />
             {showcaseEnabledParam && (
               <ConfigRow key="showcase" name="App 商城展示"
                 what="App 商城里显示不显示创世节点入口"
@@ -1434,7 +1539,7 @@ function G4GenesisPage() {
                 effect="只管入口显示；不影响已有持仓和收益、市场状态、紧急暂停和购买资格"
                 value={<span className="g4x-param"><span className="g4x-value"><span className="g4x-value-num">{g4ParamValueText("showcaseEnabled", showcaseEnabledParam.value)}</span></span><span className="g4x-dir">立即生效</span></span>}
                 action={allowed(paramAuthority(showcaseEnabledParam.key)) ? (
-                  <Button size="sm" disabledReason={busy ? busyReason : directRecord("params/showcaseEnabled") ? "上次操作结果未知，先查询原结果" : undefined} aria-label={showcaseEnabledParam.value === "true" ? "App 商城展示：改为隐藏" : "App 商城展示：改为展示"} onClick={toggleShowcase}>{showcaseEnabledParam.value === "true" ? "隐藏" : "展示"}</Button>
+                  <Button size="sm" disabledReason={busy ? busyReason : directRecord("params/showcaseEnabled") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} aria-label={showcaseEnabledParam.value === "true" ? "App 商城展示：改为隐藏" : "App 商城展示：改为展示"} onClick={toggleShowcase}>{showcaseEnabledParam.value === "true" ? "隐藏" : "展示"}</Button>
                 ) : undefined} />
             )}
             {paramRow(royaltyParam)}

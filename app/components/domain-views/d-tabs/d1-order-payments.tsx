@@ -3,7 +3,7 @@
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
+import { CircleMinus, Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
 import {
   BlockState, Button, Cell, Decision, DiffList, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, KeyValues,
   Modal, Notice, NumberInput, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
@@ -14,13 +14,47 @@ import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
+import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
 
 const methodText: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "银行卡支付", CREGIS_USDT_BSC: "USDT（BEP20）", CREGIS_USDT_ERC20: "USDT（ERC20）", CREGIS_USDT_TRC20: "USDT（TRC20）" };
 const methodNote: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "按手续费收取，不收网络费，不需要支付密码。", CREGIS_USDT_BSC: "按手续费和网络费收取，不需要支付密码。", CREGIS_USDT_ERC20: "以太坊网络费较高，单独设置，不需要支付密码。", CREGIS_USDT_TRC20: "TRON 网络，按手续费和网络费收取，不需要支付密码。" };
+/** TRC20 外部付款通道暂未开放：手续费不能改、不提交，没配置也不算要处理的事。 */
+const CLOSED_METHOD: PurchasePaymentMethod = TRC20_PAYMENT_METHOD;
+const closedTag = <StatusTag tone="neutral" icon={CircleMinus}>{TRC20_CLOSED}</StatusTag>;
 const stateText: Record<PurchasePaymentState, string> = { CREATING: "正在创建", SUBMIT_UNKNOWN: "创建结果未知", AWAITING_PAYMENT: "等待付款", FUNDS_CONFIRMED: "已收款，待完成", DELIVERED: "已完成", MANUAL_REVIEW: "需人工处理", EXPIRED: "已过期" };
 const stateTone = (state: PurchasePaymentState): StateTone => state === "MANUAL_REVIEW" ? "warn" : state === "DELIVERED" ? "ok" : state === "EXPIRED" ? "done" : "progress";
+const paymentReasonNames: Record<string, string> = {
+  PAYMENT_TIMEOUT: "付款超时",
+  PAYMENT_FAILED: "付款失败",
+  PAYMENT_NOT_SUBMITTED: "未向支付机构提交付款单",
+  PROVIDER_CREATE_OUTCOME_UNKNOWN: "支付机构创建付款单的结果未确认",
+  PAYMENT_AMOUNT_MISMATCH: "付款金额不符",
+  PAYMENT_TIME_UNVERIFIED: "付款时间未确认",
+  PAYMENT_BEFORE_ALLOCATION: "付款早于付款单或收款地址生效",
+  PAYMENT_LATE_REVIEW: "付款有效期或到账确认时间需核对",
+  PAYMENT_MULTIPLE_ARRIVALS: "同一付款单收到多笔款项",
+  PAYMENT_REFUNDED_REVIEW: "退款结果需核对",
+  PAYMENT_AFTER_REFUND_REVIEW: "退款后又收到款项",
+  PAYMENT_REORG_REVIEW: "链上交易发生重组，需核对到账",
+  PAYMENT_REFUNDED: "已退款",
+  PURCHASE_PAYMENT_DELIVERY_BLOCKED: "款项已确认，业务未能完成",
+  PURCHASE_PAYMENT_DELIVERY_CONFLICT: "业务完成状态有冲突",
+  PURCHASE_PAYMENT_ORDER_LINK_CONFLICT: "付款单与订单信息不一致",
+  PURCHASE_PAYMENT_PRICING_CHANGED: "商品价格或优惠已变化",
+  PURCHASE_PAYMENT_RECEIPT_INVALID: "业务确认记录无效",
+  PURCHASE_PAYMENT_RECORD_CONFLICT: "付款记录已变化，需核对",
+  TRIAL_NOT_CONVERTIBLE: "试用记录无法转为购买",
+};
+
+function paymentReasonText(reason: PurchasePaymentRecord["reason"]): string | undefined {
+  const value = reason?.trim();
+  if (!value) return;
+  if (Object.hasOwn(paymentReasonNames, value)) return paymentReasonNames[value];
+  return /^[A-Z0-9_:]+$/.test(value) ? "付款原因待核实" : reason ?? undefined;
+}
+
 const STATE_GROUPS: readonly { label: string; states: readonly PurchasePaymentState[] }[] = [
   { label: "要处理", states: ["MANUAL_REVIEW"] },
   { label: "系统处理中", states: ["CREATING", "SUBMIT_UNKNOWN", "AWAITING_PAYMENT", "FUNDS_CONFIRMED"] },
@@ -51,7 +85,7 @@ function deliveryNote(record: PurchasePaymentRecord) {
 
 /** 重新核对到账为什么不能点，按顺序写第一条（OP-126）。 */
 function revalidateBlock(record: PurchasePaymentRecord | null, pending: boolean) {
-  if (!record) return "正在读取这笔付款";
+  if (!record) return "正在加载这笔付款";
   if (pending) return "这笔有一次操作结果未知";
   if (purchaseWasDelivered(record)) return "已完成";
   if (record.receipt) return "已有业务确认记录，请核对原业务记录";
@@ -127,9 +161,9 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const valid = !!policy?.constraints && changedChannels.length > 0 && changedChannels.every(row => validPurchaseChannel(row, policy.constraints));
   const changed = changedChannels.length > 0;
   const canEdit = allowed("finance_d1_fx_manage");
-  // 旧响应可能少返回 TRC20 渠道：少了的也算未配置，用户付款时同样看不到（test 5e5a5168）。
+  // TRC20 的占位行不计入待配置数，兼容旧响应缺少该行。
   const missingMethods = policy ? purchasePaymentMethods.filter(method => !policy.channels.some(row => row.paymentMethod === method)) : [];
-  const unconfigured = (policy?.channels.filter(row => !row.configured).length ?? 0) + missingMethods.length;
+  const unconfigured = (policy?.channels.filter(row => !row.configured && row.paymentMethod !== CLOSED_METHOD).length ?? 0) + missingMethods.filter(method => method !== CLOSED_METHOD).length;
   useEffect(() => { onUnconfigured(unconfigured); }, [onUnconfigured, unconfigured]);
   const activity = useMemo(() => [
     ...(changed ? [`付款手续费有 ${changedChannels.length} 种付款方式没保存`] : []),
@@ -142,26 +176,29 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const afterPaymentRecovery = () => { syncPending(); void loadRecords(); void loadCount(); };
   const pendingItems: D1PendingItem[] = pending.map((row) => {
     const isPolicy = row.scope === "policy";
+    const restricted = isPolicy && purchasePaymentChangesTrc20(row.body);
     const permitted = allowed(isPolicy ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile");
     return {
       key: row.commandKey,
       record: row.commandOrigin ? row : undefined,
       label: isPolicy ? "修改付款手续费" : `重新核对到账 · ${row.scope}`,
       createdAt: row.createdAt,
-      hint: row.commandOrigin ? "结论以查询原结果为准，现在的值只能参考。按原请求重试不会重复执行。" : "升级前留下的记录，查不了原结果。现在的值只能参考；按原请求重试不会重复执行。",
-      blocked: !canRetryPurchasePayment(row) ? row.commandOrigin ? "已超过 10 分钟，不能再重试，先查询原结果" : RETRY_WINDOW_TEXT : permitted ? undefined : "这个账号没有这项权限",
+      // 原请求里有 TRC20 付款手续费：只能查询和读现值，写明为什么和下一步（OP-93、OP-126）。
+      onlyCheck: restricted ? `原请求改了 USDT（TRC20）的付款手续费，TRC20 ${TRC20_CLOSED}，不能按原操作重试` : undefined,
+      hint: restricted ? null : row.commandOrigin ? "结论以查询原操作为准，现在的值只能参考。按原操作重试不会重复执行。" : "升级前留下的记录，查不了原结果。现在的值只能参考；按原操作重试不会重复执行。",
+      blocked: !canRetryPurchasePayment(row) ? row.commandOrigin ? "已超过 10 分钟，不能再重试，先查询原操作" : RETRY_WINDOW_TEXT : permitted ? undefined : "这个账号没有这项权限",
       auditHref: isPolicy ? "/platform/audit?domain=D" : `/platform/audit?domain=D&object=${encodeURIComponent(row.scope)}`,
       verify: async () => {
         if (isPolicy) {
           const current = await fetchPurchasePaymentPolicy();
           if (owns()) { setPolicy(current); if (!changed) setDraft(current.channels.map(item => ({ ...item }))); }
-          return `读到：手续费现在是第 ${current.version} 版。那次修改是否生效，${row.commandOrigin ? "以查询原结果为准" : "请到操作记录与审批确认"}。记录继续保留。`;
+          return `读到：手续费现在是第 ${current.version} 版。那次修改是否生效，${row.commandOrigin ? "以查询原操作为准" : "请到操作记录与审批确认"}。记录继续保留。`;
         }
         const current = await fetchPurchasePaymentRecord(row.scope);
         if (owns()) setSelected(current.intentNo);
         return `读到：这笔付款现在是「${stateText[current.status]}」。状态可能是别人改的，记录继续保留。`;
       },
-      retry: async () => {
+      retry: restricted ? undefined : async () => {
         if (mutation.current || !owns()) throw new Error("上一项操作还在处理，请稍后再试");
         mutation.current = true; setBusy(true);
         try {
@@ -204,16 +241,17 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   }
 
   const issues = policy ? draft.map(row => Object.fromEntries(FEE_FIELDS.map(field => {
+    if (row.paymentMethod === CLOSED_METHOD) return [field, undefined];
     if (field === "networkConfirmFeeUsdt" && row.paymentMethod === "HDPAY_BANK") return [field, undefined];
     if (field === "minTopupPrincipal" && row.paymentMethod !== "HDPAY_BANK") return [field, undefined];
     const before = policy.channels.find(item => item.paymentMethod === row.paymentMethod)!;
     if (!before.configured && row[field] === null) return [field, undefined];
     return [field, feeIssue(field, row[field], policy)];
   })) as Record<FeeField, string | undefined>) : [];
-  const saveBlock = !canEdit ? "只有超级管理员能改" : policyLoading ? "正在读取最新数据" : busy ? "正在提交" : policyPending ? "上次保存结果未知，先在本页上方核对"
+  const saveBlock = !canEdit ? "只有超级管理员能改" : policyLoading ? "正在加载最新数据" : busy ? "正在提交" : policyPending ? "上次保存结果未知，先在本页上方核对"
     : !policy?.constraints ? "暂时拿不到可填范围，只能查看" : !changed ? "还没有修改" : !valid ? "有填错的项，按框下的提示改" : undefined;
-  const feeSummary = policyLoading ? "正在读取" : policyError ? "读取失败" : policy
-    ? `${policy.channels.length + missingMethods.length} 种付款方式${unconfigured ? `，${unconfigured} 种未配置 · 用户付款时看不到` : "，都已配置"}${changed ? "，有修改没保存" : ""}` : "—";
+  const feeSummary = policyLoading ? "正在加载" : policyError ? "读取失败" : policy
+    ? `${policy.channels.filter(row => row.paymentMethod !== CLOSED_METHOD).length + missingMethods.filter(method => method !== CLOSED_METHOD).length} 种付款方式${unconfigured ? `，${unconfigured} 种未配置 · 用户付款时看不到` : "，都已配置"}，${methodText[CLOSED_METHOD]}${TRC20_CLOSED}${changed ? "，有修改没保存" : ""}` : "—";
   const feeFoldOpen = feeOpen ?? (unconfigured > 0 || changed || !!policyError);
   const doRefreshPolicy = () => { setRefreshAsk(false); void loadPolicy(); };
 
@@ -230,7 +268,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
         金额不对、到账太晚或核对没通过的付款，系统不会自动完成，要人核对后处理。
       </Notice>
     )}
-    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="用户购买设备、试用转购买、升级置换和扩容时的付款。钱包余额付款不在这里。"
+    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="银行卡付款，和试用转购买、升级置换、扩容等的 USDT 付款。普通购买的 USDT 已改用余额付，这里只留历史记录。"
       actions={<>
         <Select aria-label="付款状态" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[{ value: "", label: "全部状态" }]} groups={statusOptions} />
         <Select aria-label="付款方式" value={method} onChange={value => { setMethod(value); setPage(1); }} options={[{ value: "", label: "全部方式" }, ...purchasePaymentMethods.map(value => ({ value, label: methodText[value] }))]} />
@@ -247,14 +285,15 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
         <tbody>
           {recordsLoading ? <TableLoading columns={columns} rows={5} />
             : recordsError ? <TableMessage columns={columns} role="alert">付款记录读取失败。{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
-              : items.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的付款记录。 <Button size="sm" onClick={() => { setStatus(""); setMethod(""); setPage(1); }}>清除筛选</Button></> : "暂无付款记录。用户用银行卡或 USDT 付款后会出现在这里。"}</TableMessage>
+              : items.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的付款记录。 <Button size="sm" onClick={() => { setStatus(""); setMethod(""); setPage(1); }}>清除筛选</Button></> : "暂无付款记录。用户用银行卡付款，或试用转购买、升级置换、扩容时用 USDT 付款，会出现在这里。"}</TableMessage>
                 : items.map(row => {
                   const rowPending = pending.some(item => item.scope === row.intentNo);
+                  const reason = paymentReasonText(row.reason);
                   return <Tr key={row.intentNo} selected={row.intentNo === selected} onOpen={() => setSelected(row.intentNo)}>
                     <Td sticky="start"><Cell mono full main={row.intentNo} sub={time(row.createdAt)} /></Td>
                     <Td><Cell main={row.userId} sub={`${kindText[row.kind] ?? "用途待确认"} · ${methodText[row.paymentMethod]}`} /></Td>
                     <Td align="right"><Cell num main={usdt(row.totalUsdt)} sub={`订单 ${usdt(row.subtotalUsdt)}`} /></Td>
-                    <Td><Cell main={<StatusTag tone={stateTone(row.status)}>{stateText[row.status]}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : row.reason ?? undefined} title={row.reason ?? undefined} /></Td>
+                    <Td><Cell main={<StatusTag tone={stateTone(row.status)}>{stateText[row.status]}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(row.intentNo)}>查看详情</Button></Td>
                   </Tr>;
                 })}
@@ -265,10 +304,10 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
 
     <Fold title="付款手续费" icon={CreditCard} tone="role-4" summary={feeSummary} alert={unconfigured > 0 || changed || !!policyError} alertTone={policyError ? "danger" : "warn"}
       open={feeFoldOpen} onOpenChange={setFeeOpen}
-      explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，用户在付款弹窗里看不到。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
+      explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，用户在付款弹窗里看不到。</p><p>USDT 手续费只用于试用转购买、升级置换、扩容等；普通购买的 USDT 先充值再用余额付，只收充值手续费。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=D">修改历史</Link> : undefined}>
-      {policyLoading && !policy ? <BlockState state="loading" title="正在读取付款手续费…" />
-        : policyError ? <BlockState state="error" title="付款手续费读取失败" detail={policyError} onRetry={() => void loadPolicy()} />
+      {policyLoading && !policy ? <BlockState state="loading" title="正在加载付款手续费…" />
+        : policyError ? <BlockState state="error" title="付款手续费加载失败" detail={policyError} onRetry={() => void loadPolicy()} />
           : policy && <div className="rd-stack">
             {!canEdit && <p className="rd-note">只有超级管理员能改付款手续费。</p>}
             {canEdit && !policy.constraints && <p className="rd-note">暂时拿不到可填范围，只能查看，不能修改。</p>}
@@ -279,8 +318,9 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
               </tr></thead>
               <tbody>{draft.map((row, rowIndex) => {
                 const saved = policy.channels.find(item => item.paymentMethod === row.paymentMethod)!;
+                const closed = row.paymentMethod === CLOSED_METHOD;
                 return <tr key={row.paymentMethod}>
-                  <Td><Cell main={<>{methodText[row.paymentMethod]} <Explain label={`${methodText[row.paymentMethod]}怎么收费`} content={methodNote[row.paymentMethod]} /></>} sub={saved.configured ? undefined : <StatusTag tone="warn">未配置</StatusTag>} /></Td>
+                  <Td><Cell main={<>{methodText[row.paymentMethod]} <Explain label={`${methodText[row.paymentMethod]}怎么收费`} content={methodNote[row.paymentMethod]} /></>} sub={closed ? closedTag : saved.configured ? undefined : <StatusTag tone="warn">未配置</StatusTag>} /></Td>
                   {FEE_FIELDS.map(field => {
                     if (field === "networkConfirmFeeUsdt" && row.paymentMethod === "HDPAY_BANK") return <Td key={field} align={canEdit && policy.constraints ? "left" : "right"}><Cell main="不收" /></Td>;
                     if (field === "minTopupPrincipal" && row.paymentMethod !== "HDPAY_BANK") {
@@ -290,7 +330,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
                     const issue = touched || row[field] !== saved[field] ? issues[rowIndex]?.[field] : undefined;
                     return <Td key={field}>
                       <NumberInput aria-label={`${methodText[row.paymentMethod]}${feeLabel[field]}`} aria-invalid={issue ? true : undefined} unit={feeUnit[field]} inputMode={field === "minTopupPrincipal" ? "numeric" : "decimal"}
-                        placeholder="未配置" step={field === "minTopupPrincipal" ? 1 : 0.01} value={row[field] ?? ""} disabled={busy || policyPending || policyLoading}
+                        placeholder="未配置" step={field === "minTopupPrincipal" ? 1 : 0.01} value={row[field] ?? ""} disabled={closed || busy || policyPending || policyLoading}
                         onChange={event => { const next = event.target.value; setDraft(current => current.map(item => item.paymentMethod === row.paymentMethod ? { ...item, [field]: next === "" && !saved.configured && field !== "minTopupPrincipal" ? null : next } : item)); }} />
                       {issue ? <div className="rd-form-error" role="alert">{issue}</div>
                         : row[field] !== saved[field] && <div className="rd-note">现在 {saved[field] == null ? "未配置" : usdt(saved[field])}</div>}
@@ -299,8 +339,9 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
                 </tr>;
               })}
               {missingMethods.map(method => <tr key={method}>
-                <Td><Cell main={methodText[method]} sub={<StatusTag tone="warn">未配置</StatusTag>} /></Td>
-                <Td colSpan={FEE_FIELDS.length}><Cell full main="读不到这个渠道，不能修改" sub="用户付款时看不到；核对部署后刷新" /></Td>
+                <Td><Cell main={methodText[method]} sub={method === CLOSED_METHOD ? closedTag : <StatusTag tone="warn">未配置</StatusTag>} /></Td>
+                <Td colSpan={FEE_FIELDS.length}>{method === CLOSED_METHOD ? <Cell full main="读不到这个渠道" />
+                  : <Cell full main="读不到这个渠道，不能修改" sub="用户付款时看不到；核对部署后刷新" />}</Td>
               </tr>)}</tbody>
             </Table>
             <div className="rd-col-foot">
@@ -346,7 +387,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   const firstTick = useRef(reloadTick);
   useEffect(() => { if (reloadTick !== firstTick.current) void load(); }, [reloadTick, load]);
   const canReconcile = allowed("finance_d1_bank_reconcile");
-  const block = loading ? "正在读取最新数据" : busy ? "正在提交" : error ? "这笔付款读取失败，刷新后再试" : revalidateBlock(record, pending);
+  const block = loading ? "正在加载最新数据" : busy ? "正在提交" : error ? "这笔付款读取失败，刷新后再试" : revalidateBlock(record, pending);
   function revalidate() {
     if (!record || block || !intentNo || !canReconcile) return;
     const current = record;
@@ -385,11 +426,11 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         {auditReachable && intentNo && <Link className="rd-link" href={`/platform/audit?domain=D&object=${encodeURIComponent(intentNo)}`}>到「操作记录与审批」查看处理过程</Link>}
       </>}
       primary={canReconcile ? <Button variant="primary" disabledReason={block} onClick={revalidate}>重新核对到账</Button> : undefined} />}>
-    {error ? <BlockState state="error" title="付款详情读取失败" detail={error} onRetry={() => void load()} />
+    {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load()} />
       : <JudgmentPoints loading={loading || !r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: `${usdt(r.totalUsdt)} USDT`, reason: `订单 ${usdt(r.subtotalUsdt)} · 手续费 ${usdt(r.channelFeeUsdt)} · 网络费 ${usdt(r.networkConfirmFeeUsdt)}` },
         { label: "用户", icon: User, tone: "users", value: r.userId, reason: `${kindText[r.kind] ?? "用途待确认"} · ${methodText[r.paymentMethod]}` },
-        { label: "状态", state: stateTone(r.status) === "progress" ? undefined : stateTone(r.status), value: stateText[r.status], reason: r.reason ?? undefined },
+        { label: "状态", state: stateTone(r.status) === "progress" ? undefined : stateTone(r.status), value: stateText[r.status], reason: paymentReasonText(r.reason) },
         { label: "是否完成", state: purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: purchaseWasDelivered(r) ? "已完成" : r.receipt ? "业务已确认，待核对" : "还没完成", reason: deliveryNote(r) },
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),
       ] : []} />}

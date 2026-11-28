@@ -4,17 +4,20 @@
  * F1 团队等级晋升几个文件共用的文字和确认框外壳。
  * 只管怎么写给运营看：奖励怎么写、发放状态叫什么、审批人怎么称呼；不发请求、不判断权限。
  */
-import { useRef, useState, type ReactNode } from "react";
+import { fConfirmRecovery } from "./f-recovery-state";
+import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BadgeDollarSign, CircleCheck, Clock3, Coins, Gift, Package, RotateCcw, Ticket, TriangleAlert, Undo2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type OperatorBriefKind } from "../design-kit";
-import { listF1Proposals, f1ProposalAuthority } from "@/lib/admin/f1-approval";
+import { listF1Proposals, f1ProposalRecovery, withF1ProposalLookupCopy } from "@/lib/admin/f1-approval";
+import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { formatF1ExactAmount } from "@/lib/admin/f1-policy-change";
 import type { OpsVRankRewardItem } from "@/lib/admin/platform-types";
 import type { F1RewardPayout } from "@/lib/admin/f1-client";
 import type { StateTone } from "@/app/components/rd";
 import type { FViewCtx } from "./types";
+import { amountDisplay } from "@/lib/format";
 
 /**
  * 自定义奖励是运营手填的文字，可能存着测试工具名（f1engine、reverify）。它们是内部标识，不上屏，
@@ -45,7 +48,7 @@ export const FUND_ICON = Coins;
 /** 模板里的一项奖励写成一句：资金写金额和币种（后端给的精确文本，不用 $、不舍入），券和商品写名字，自定义写奖品名。 */
 export function rewardText(item: OpsVRankRewardItem, ctx: Pick<FViewCtx, "voucherLabels" | "skuLabels">): { main: string; unit?: string; missing?: boolean } {
   if (item.type === "usdt" || item.type === "uvt") {
-    return item.amountText ? { main: formatF1ExactAmount(item.amountText), unit: item.type.toUpperCase() } : { main: "金额暂不可用", missing: true };
+    return item.amountText ? { main: amountDisplay(item.amountText), unit: item.type.toUpperCase() } : { main: "金额暂不可用", missing: true };
   }
   if (item.type === "voucher") {
     const label = ctx.voucherLabels[item.voucherId ?? ""];
@@ -63,15 +66,12 @@ export function rewardLine(item: OpsVRankRewardItem, ctx: Pick<FViewCtx, "vouche
 }
 
 /**
- * 发放记录的金额：后端原文去掉多补的末尾 0，最少两位小数；有真实小数位的一位不丢、不舍入（F1-B04）。
+ * 发放记录的金额按全站写法（amountDisplay）：后端原文去掉末尾 0、整数不写小数点；有真实小数位的一位不丢、不舍入（F1-B04）。
  * 原文在 title 里看得到。
  */
 export function payoutAmount(raw: string) {
   const text = raw.trim();
-  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
-  if (!match) return text || "—";
-  const fraction = (match[3] ?? "").replace(/0+$/, "").padEnd(2, "0");
-  return `${match[1]}${formatF1ExactAmount(match[2])}.${fraction}`;
+  return text ? amountDisplay(text) : "—";
 }
 
 /** 发放记录这一笔是什么奖励：资金写金额和币种，券、商品写编号（发放记录只给编号），自定义写奖品名。 */
@@ -96,9 +96,12 @@ export const PAYOUT_TYPES = [
   { value: "SKU", label: "商品" }, { value: "CUSTOM", label: "自定义奖品" },
 ] as const;
 
-/** 审批人叫法照「全站-审批人叫法」：门槛放宽、增加资金奖励由超级管理员批；其余 F1 审批由另一位管理员批。 */
+/**
+ * 审批人叫法，F1、F2 共用（02 OP-67）：走「操作记录与审批」的申请只有超级管理员能批；
+ * 人工调整等级（含 V8 审核通过）是登记的例外，由有人工调级权限的管理员批。
+ */
 export const SUPER_APPROVER = "另一位超级管理员";
-export const ADMIN_APPROVER = "另一位管理员";
+export const VRANK_APPROVER = "另一位有人工调级权限的管理员";
 
 /**
  * F1 自己开的确认框。请求和旧页面一样走 ctx 上现成的提交函数，确认框只多了标题、标签和事实这些样子。
@@ -108,6 +111,10 @@ export type F1Confirm = {
   /** 记进操作记录的名字，和旧页面一样。 */
   action: string;
   proposalSlot?: string | ((value?: BusinessFormValue) => string);
+  v8Review?: boolean;
+  recoverOriginal?: boolean;
+  draft?: import("@/lib/admin/f2-approval").FDomainAttempt;
+  initial?: BusinessFormValue;
   title: ReactNode;
   briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind);
   detail: ReactNode;
@@ -123,6 +130,8 @@ export type F1Confirm = {
   edit?: EditSpec;
   businessForm?: BusinessFormSpec;
   reasonPlaceholder?: string;
+  /** 框的样式类（比如 F1 修改框的两项一行事实块）。 */
+  dialogClassName?: string;
   /** 提交：调用 ctx 上现成的函数，成功后由外壳关框。 */
   submit: (reason: string, businessValue?: BusinessFormValue, newValue?: string) => Promise<void>;
   /** 成功后的提示；不传就不提示（提交函数自己提示了）。 */
@@ -132,14 +141,13 @@ export type F1Confirm = {
 export function F1ConfirmHost({ confirm, ctx, onClose }: { confirm: F1Confirm; ctx: FViewCtx; onClose: () => void }) {
   const [owner] = useState(() => useAdminAuth.getState().session?.adminId);
   const slot = useRef(typeof confirm.proposalSlot === "string" ? confirm.proposalSlot : "");
-  const submitted = useRef(false);
   const originalValues = useRef<BusinessFormValue | undefined>(undefined);
-  const original = () => owner === undefined ? undefined : listF1Proposals(owner).find(row => row.fingerprint === slot.current);
-  const existing = original();
-  const session = useAdminAuth(state => state.session);
-  const canRetry = !existing || !!existing.spec && !!session && session.adminId === owner
-    && session.authorities.includes(f1ProposalAuthority(existing.spec))
-    && session.authorities.some(a => a === "platform_a2_write" || a === "platform_a2_proposal_create");
+  const slotRecord = () => owner === undefined ? undefined : listF1Proposals(owner).find(row => row.fingerprint === slot.current);
+  const command = useRef(confirm.recoverOriginal ? slotRecord()?.commandKey : undefined);
+  const original = () => { const row = slotRecord(); return row?.commandKey === command.current ? row : undefined; };
+  const existing = slotRecord();
+  const settled = useFReconfirmations("F1").some(row => row.commandKey === command.current);
+  useEffect(() => { if (settled) onClose(); }, [settled, onClose]);
   return (
     <OperationConfirmModal
       briefKind={confirm.briefKind}
@@ -159,35 +167,37 @@ export function F1ConfirmHost({ confirm, ctx, onClose }: { confirm: F1Confirm; c
       reasonPlaceholder={confirm.reasonPlaceholder}
       edit={confirm.edit}
       businessForm={confirm.businessForm}
-      getPendingReason={() => submitted.current ? original()?.request?.reason : undefined}
-      getPendingBusinessValue={() => submitted.current && original() ? originalValues.current : undefined}
-      blockedReason={!submitted.current && existing ? "这项操作有保存的原申请，请先查询原结果。" : undefined}
-      inlineApproval={{
-        resolve: () => undefined,
-        initialRecovery: "retry",
-        expired: !!existing && existing.expiresAt <= Date.now(),
-        expiredRequestRecovery: existing && existing.expiresAt <= Date.now() ? "query" : undefined,
-        disabledReason: submitted.current && !canRetry ? "当前账号没有重发这项原申请的权限，仍可查询原结果。" : undefined,
-        recover: async () => { const resolved = await ctx.recoverF1(slot.current, "query"); if (resolved) onClose(); return resolved; },
-        retry: async () => { await ctx.recoverF1(slot.current, "retry"); onClose(); },
+      getPendingReason={() => original()?.request?.reason}
+      getPendingBusinessValue={() => original() ? originalValues.current ?? confirm.initial : confirm.initial}
+      blockedReason={!command.current && existing ? "这项操作有保存的原申请，请先查询原操作。" : undefined}
+      getPendingRecovery={() => {
+        const record = original();
+        return record && fConfirmRecovery(f1ProposalRecovery, record, async () => {
+          const resolved = await ctx.recoverF1(slot.current, "query");
+          if (!resolved) return;
+          onClose();
+        });
       }}
+      className={confirm.dialogClassName}
       onClose={onClose}
       onConfirm={async (reason, newValue, businessValue) => {
-        const recovering = submitted.current && !!original();
+        const recovering = !!command.current;
         try {
           if (recovering) {
+            if (!original()) throw new Error("PENDING_REPLAY_BLOCKED");
             await ctx.recoverF1(slot.current, "retry");
           } else {
             slot.current = typeof confirm.proposalSlot === "function" ? confirm.proposalSlot(businessValue) : confirm.proposalSlot ?? "";
-            if (original()) throw new Error("这项操作有保存的原申请，请先查询原结果。");
+            if (slotRecord()) throw new Error("这项操作有保存的原申请，请先查询原操作。");
             originalValues.current = businessValue;
-            submitted.current = true;
-            await confirm.submit(reason, businessValue, newValue);
+            try { await ctx.runFContinuation(confirm.draft?.commandKey, () => confirm.submit(reason, businessValue, newValue)); }
+            finally { command.current = slotRecord()?.commandKey; }
           }
           if (!recovering && confirm.done) ctx.toast(confirm.done);
           onClose();
         } catch (error) {
           // 错误交回确认框，由框里显示（没权限时框关掉、外壳提示），不再另弹轻提示，免得同一句同屏两次。
+          if ((confirm.v8Review || original()) && isA2OutcomeUncertainError(error) && !("confirmCopy" in error)) throw withF1ProposalLookupCopy(error);
           throw error;
         }
       }}

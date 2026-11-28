@@ -1,3 +1,5 @@
+import { isSkuTaglineTranslations } from "./e1-product-copy.ts";
+
 type UnknownRecord = Record<string, unknown>;
 
 export interface E1SkuPageContract<T = UnknownRecord> {
@@ -22,6 +24,37 @@ function isNonNegativeNumberLike(value: unknown) {
 
 function isNonNegativeInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export const E1_DISPLAY_SOLD_BASE_MAX = 9_999_999;
+
+export function isE1DisplaySoldBase(value: unknown): value is number {
+  return isNonNegativeInteger(value) && value <= E1_DISPLAY_SOLD_BASE_MAX;
+}
+
+export const E1_STORE_SORT_MIN = -2_147_483_648;
+export const E1_STORE_SORT_MAX = 2_147_483_647;
+
+export function isE1StoreSortOrder(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= E1_STORE_SORT_MIN && value <= E1_STORE_SORT_MAX;
+}
+
+export function e1SkuDisplayControlInvalidFields(value: {
+  displaySoldBase?: unknown;
+  liveActivityVisible?: unknown;
+  storeSortOrder?: unknown;
+}, required: boolean, sortRequired = false): string[] {
+  const invalid: string[] = [];
+  if ((required || value.displaySoldBase !== undefined) && !isE1DisplaySoldBase(value.displaySoldBase)) {
+    invalid.push("displaySoldBase");
+  }
+  if ((required || value.liveActivityVisible !== undefined) && typeof value.liveActivityVisible !== "boolean") {
+    invalid.push("liveActivityVisible");
+  }
+  if ((sortRequired || value.storeSortOrder !== undefined) && !isE1StoreSortOrder(value.storeSortOrder)) {
+    invalid.push("storeSortOrder");
+  }
+  return invalid;
 }
 
 function isOptionalString(value: unknown) {
@@ -110,6 +143,7 @@ export function e1SkuInvalidFields(value: unknown): string[] {
     "imageObjectKey", "imagePreviewUrl", "tag", "status"]) {
     if (!isOptionalString(value[key])) invalid.push(key);
   }
+  if (value.taglineTranslations != null && !isSkuTaglineTranslations(value.taglineTranslations)) invalid.push("taglineTranslations");
   for (const key of ["price", "dailyEarn", "dailyEarnNex", "phoneDailyEarn", "phoneDailyEarnNex", "shareYieldMin", "shareYieldMax", "sold",
     "aiImageGenPerMin", "aiLlmTokensPerSec", "aiVideoMinPerHour", "aiFineTuneMins"]) {
     if (!isOptionalNonNegativeNumberLike(value[key])) invalid.push(key);

@@ -8,6 +8,7 @@
  * 路径用可读英文 slug(/finance/withdrawals),id(A1–L5)仅作展示 + verify 标签。
  * status: flagship=高保真已建 · scaffold=规格就绪待开发 · planned=规格撰写中。
  */
+import { D5_MENU_NAME, D6_MENU_NAME, D7_MENU_NAME } from "./console-nav-labels";
 import type { LucideIcon } from "lucide-react";
 import {
   Settings,
@@ -26,6 +27,7 @@ import {
 } from "lucide-react";
 
 import { B0_BANK_REVIEW_PATH, b0Blocks, b0HasDailyWork } from "@/lib/admin/b0-access";
+import { canReadPerformanceExportApprovals } from "@/lib/admin/support-performance-contract";
 
 export type BuiltinAdminRole =
   | "superadmin"
@@ -40,23 +42,7 @@ export type BuiltinAdminRole =
 /** Custom role codes are database data and must not be coerced to auditor. */
 export type AdminRole = BuiltinAdminRole | (string & {});
 
-export const ROLE_LABEL: Record<BuiltinAdminRole, string> = {
-  superadmin: "超级管理员",
-  config: "配置运营",
-  finance: "财务",
-  risk: "风控",
-  content: "内容运营",
-  growth: "增长运营",
-  support: "客服",
-  auditor: "审计",
-};
-
-/** 后端按岗位给的角色码，不是内置角色，顶栏也要写人话（D2 大额放行按 FINANCE_LEAD 判断）。 */
-const LEAD_ROLE_LABEL: Record<string, string> = { FINANCE_LEAD: "财务主管", RISK_LEAD: "风控主管" };
-
-export function roleLabel(role: AdminRole): string {
-  return ROLE_LABEL[role as BuiltinAdminRole] ?? LEAD_ROLE_LABEL[role] ?? role;
-}
+export { ROLE_LABEL, roleLabel } from "./console-nav-labels";
 
 export const SUPPORT_ADMIN_ROLES: BuiltinAdminRole[] = ["support"];
 
@@ -144,9 +130,9 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "D2", name: "提现审核", path: "/finance/withdrawals", prdAnchor: "D2", batch: "V1", status: "flagship" },
       { id: "D3", name: "资金储备与应付款", path: "/finance/pool", prdAnchor: "D3", batch: "V1", status: "flagship" },
       { id: "D4", name: "账本与账单核对", path: "/finance/ledger", prdAnchor: "D4", batch: "V1", status: "flagship" },
-      { id: "D5", name: "USDT 提现参数", path: "/finance/params", prdAnchor: "D5", batch: "V1", status: "flagship" },
-      { id: "D6", name: "汇率设置", path: "/finance/fx-rate", prdAnchor: "D6", batch: "V1", status: "flagship" },
-      { id: "D7", name: "越南盾提现参数", path: "/finance/payout-vnd", prdAnchor: "D7", batch: "V1", status: "flagship" },
+      { id: "D5", name: D5_MENU_NAME, path: "/finance/params", prdAnchor: "D5", batch: "V1", status: "flagship" },
+      { id: "D6", name: D6_MENU_NAME, path: "/finance/fx-rate", prdAnchor: "D6", batch: "V1", status: "flagship" },
+      { id: "D7", name: D7_MENU_NAME, path: "/finance/payout-vnd", prdAnchor: "D7", batch: "V1", status: "flagship" },
     ],
   },
   {
@@ -458,6 +444,8 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
 
   if (effectiveCodes === undefined) return [];
   const supportScopeUnknown = snapshot.role === "support" && !snapshot.supportReadModes?.length;
+  const canReviewPerformanceExports = snapshot.supportReadModes?.length === 0
+    && canReadPerformanceExportApprovals(snapshot.authorities ?? []);
   // M-48: an advisor who can only read the knowledge base (M4) or service rules (M5) uses that content inside
   // the conversation; the read-only configuration pages only add menu noise. This narrows, never widens, access.
   // M5 also hosts managed agent profiles, whose writes use M1 authority rather than M5 authority.
@@ -468,6 +456,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     return upper.includes(`_${code}_`) && /_(WRITE|MANAGE|PUBLISH|EDIT)(_|$)/.test(upper);
   });
   const readOnlyConfig = new Set(snapshot.role === "support" && !supportScopeUnknown ? ["M4", "M5"].filter((code) => !supportWrites(code)) : []);
+  const canReadB5 = snapshot.authorities?.includes("overview_b5_read");
   const allowed = new Set(effectiveCodes
     .map((code) => code.trim().toUpperCase())
     .filter(Boolean)
@@ -496,7 +485,9 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
   return CONSOLE_NAV.flatMap((domain, domainIndex) => {
     const staticOrder = new Map(domain.l2.map((item, index) => [item.id, index]));
     const l2 = domain.l2
-      .filter((item) => item.id !== "M6" && allowed.has(item.id.toUpperCase()) && !readOnlyConfig.has(item.id) && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id)))
+      .filter((item) => item.id !== "M6" && allowed.has(item.id.toUpperCase()) && !readOnlyConfig.has(item.id)
+        && (item.id !== "B5" || canReadB5)
+        && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReviewPerformanceExports))
       .flatMap((item) => {
         const node = findNode(item.id.toUpperCase(), (candidate) =>
           candidate.routePath === item.path

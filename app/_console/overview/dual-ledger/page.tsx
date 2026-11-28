@@ -1,4 +1,7 @@
 "use client";
+import { nextRecoveryDeadline, rebaseRecoveryFields, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
+import { useRecoveryDraftDiscard } from "@/app/components/domain-views/recovery-draft-discard";
+import { usePendingReplayDeadline } from "@/app/components/domain-views/design-kit";
 
 /**
  * B1 资金与应付款总览。先答「付不付得起」：结论句、可用储备对应付款、覆盖率和红线健康线的距离；
@@ -8,7 +11,7 @@
  */
 import "./dual-ledger.css";
 import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { ArrowDownUp, Download, Gauge, Landmark, ReceiptText, Scale, SearchCheck, ShieldAlert, ShieldCheck, ShieldQuestion, SlidersHorizontal, TrendingUp, Wallet } from "lucide-react";
 import { RecoveryPanel, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import {
@@ -18,12 +21,13 @@ import {
 } from "@/app/components/rd";
 import { useBDomainDashboard, type BLedger } from "@/lib/admin/b-client";
 import { downloadD3Csv, fetchD3NetExposure, type D3NetExposure } from "@/lib/admin/d-client";
-import { pendingThresholdConfigApproval, releaseExpiredB1ThresholdApproval, submitB1ThresholdApproval } from "@/lib/admin/withdrawal-config-approval";
+import { bThresholdRecovery, discardThresholdRecoveryDraft, pendingThresholdConfigApproval, submitB1ThresholdApproval, thresholdRecoveryDrafts } from "@/lib/admin/withdrawal-config-approval";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { b1Commands, executeB1Command, type B1PendingWrite, type B1CommandFacts } from "@/lib/admin/b1-commands";
-import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
+import { b1Commands, b1Recovery, executeB1Command, queryB1InjectionReceipt, type B1PendingWrite, type B1CommandFacts } from "@/lib/admin/b1-commands";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { isBCommandRejection } from "@/lib/admin/b-command-rejection";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { DOutcomeUnknownError } from "@/lib/admin/d-client";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
@@ -41,10 +45,22 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 type Mc = (
   | { kind: "threshold"; idempotencyKey: string; baseline: Pick<BLedger, "redlinePct" | "healthyPct" | "thresholdVersion"> }
   | { kind: "injection" | "ack" | "export"; idempotencyKey: string }
-) & { requestKey?: string; original?: B1PendingWrite; facts?: B1CommandFacts; approvalRecovery?: true; draft?: BusinessFormValue; draftReason?: string };
+) & { requestKey?: string; original?: B1PendingWrite; facts?: B1CommandFacts; approvalRecovery?: true; draft?: BusinessFormValue; draftReason?: string; otherChanges?: string[]; recoveryDraftKey?: string };
 
 function command(kind: Exclude<Mc["kind"], "threshold">): Mc {
   return { kind, idempotencyKey: `b1-${kind}-${crypto.randomUUID()}` };
+}
+
+function rebaseThreshold(before: { redlinePct: number; healthyPct: number },
+  mine: { redlinePct: number; healthyPct: number }, latest: typeof before) {
+  const merged = rebaseRecoveryFields(before, mine, latest);
+  return {
+    draft: { redlinePct: String(merged.redlinePct), healthyPct: String(merged.healthyPct) },
+    otherChanges: [
+      before.redlinePct !== latest.redlinePct && `红线 ${fmtConfigPct(before.redlinePct)} → ${fmtConfigPct(latest.redlinePct)}`,
+      before.healthyPct !== latest.healthyPct && `健康线 ${fmtConfigPct(before.healthyPct)} → ${fmtConfigPct(latest.healthyPct)}`,
+    ].filter((value): value is string => !!value),
+  };
 }
 
 /** 全页时间一种写法：2026-11-13 14:30（北京时间），和资金储备与应付款一致。 */
@@ -70,6 +86,7 @@ const WINDOWS = [{ value: "7d", label: "7 天" }, { value: "30d", label: "30 天
  */
 interface B1PendingCommand {
   commandKey: string;
+  createdAt: number;
   /** 操作和对象，一行写得下。 */
   object: string;
   tag: { tone: StateTone; label: string };
@@ -81,7 +98,11 @@ interface B1PendingCommand {
   note: string;
   onRetry?: () => void;
   queryLabel?: string;
-  onQuery: () => void;
+  onQuery?: () => void;
+  onRestore?: () => void;
+  onDiscard?: () => void;
+  queryHref?: string;
+  queryHrefLabel?: string;
   /** 只有审批提案过期、且刚刚按原请求查询明确没有这张单时才给（决定 R1-提案过期）。 */
   onRelease?: () => void;
 }
@@ -93,17 +114,22 @@ function PendingCommands({ items, auditReachable }: { items: readonly B1PendingC
   const waiting = items.filter((item) => item.tag.label === "待审批").length;
   const recoveryInstruction = items.some(item => item.queryLabel)
     ? "请按各条提示核对。"
-    : "先查询原结果；";
+    : "先查询原操作；";
+  // 只剩旧的储备注入记录时这页只能查询，不写「按原操作重试」（OP-95）。
+  const retryNote = items.some(item => item.onRetry) ? "24 小时内只能按原操作重试，不能改值。" : "";
   return (
     <RecoveryPanel title={recoveryTitle(items.length - waiting, waiting)} tone="warn" explainLabel="结果未知怎么处理"
-      explain={`这些操作发出后没收到明确结果，可能已经生效。${recoveryInstruction}24 小时内只能按原请求重试，不能改值。有结果前，红线、健康线和储备注入不能再提交。`}
+      explain={`这些操作发出后没收到明确结果，可能已经生效。${recoveryInstruction}${retryNote}有结果前，红线和健康线不能再提交。`}
       foot={auditReachable ? <Link className="rd-link" href="/platform/audit" prefetch={false}>到操作记录与审批核对</Link> : undefined}
       items={items.map((item): RecoveryItem => ({
-        key: item.commandKey, object: item.object, tag: <StatusTag tone={item.tag.tone}>{item.tag.label}</StatusTag>, line: item.line,
+        key: item.commandKey, object: item.object, createdAt: item.createdAt, tag: <StatusTag tone={item.tag.tone}>{item.tag.label}</StatusTag>, line: item.line,
         actions: <>
-          <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} onClick={item.onQuery}>{item.queryLabel ?? "查询原结果"}</Button>
-          {!item.expired && item.onRetry && <Button size="sm" onClick={item.onRetry}>按原请求重试</Button>}
-          {item.onRelease && <Button size="sm" onClick={item.onRelease}>解除原操作记录</Button>}
+          {item.onQuery && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} onClick={item.onQuery}>{item.queryLabel ?? "查询原操作"}</Button>}
+          {item.queryHref && <Link className="rd-link" href={item.queryHref} prefetch={false}>{item.queryHrefLabel}</Link>}
+          {item.onRestore && <Button size="sm" onClick={item.onRestore}>重新确认</Button>}
+          {item.onDiscard && <Button size="sm" onClick={item.onDiscard}>放弃这份草稿</Button>}
+          {!item.expired && item.onRetry && <Button size="sm" onClick={item.onRetry}>按原操作重试</Button>}
+          {item.onRelease && <Button size="sm" onClick={item.onRelease}>核实后解除</Button>}
         </>,
         detail: <><p>{item.body}</p><p>{item.note}</p></>,
       }))} />
@@ -114,6 +140,29 @@ function GapTag({ net }: { net: number }) {
   return net > 0 ? <StatusTag tone="ok">有富余</StatusTag> : net === 0 ? <StatusTag tone="warn">刚好够</StatusTag> : <StatusTag tone="danger">不够付</StatusTag>;
 }
 
+/**
+ * 覆盖率走势。健康线的字写在线上方、红线的字写在线下方；覆盖率很高时两条线都贴着图底，红线的字会压到底部刻度（VS-49）。
+ * 这时量一下位置：两条线之间放得下一行字，红线的字改到它自己的线上方；放不下，两行字都写到健康线上方，上下叠开，不盖线也不盖刻度。
+ */
+function CoverageTrend(props: ComponentProps<typeof TrendLines>) {
+  const box = useRef<HTMLDivElement>(null);
+  const [lift, setLift] = useState<{ red: number; healthy: number } | null>(null);
+  useLayoutEffect(() => {
+    const plot = box.current?.querySelector<HTMLElement>(".rd-chart-plot");
+    const healthy = box.current?.querySelector<HTMLElement>('.rd-chart-ref[data-tone="ok"]');
+    const red = box.current?.querySelector<HTMLElement>('.rd-chart-ref[data-tone="danger"]');
+    const label = red?.querySelector("span")?.offsetHeight ?? 0;
+    const next = !plot || !healthy || !red || red.offsetTop + label + 1 <= plot.clientHeight ? null
+      : red.offsetTop - healthy.offsetTop >= label + 4 ? { red: 3, healthy: 3 }
+      : { red: red.offsetTop - healthy.offsetTop + 3, healthy: label + 5 };
+    setLift(current => current?.red === next?.red && current?.healthy === next?.healthy ? current : next);
+  });
+  return <div ref={box} className="b1-trend-chart" data-refs-low={lift ? "" : undefined}
+    style={lift ? { "--b1-red-lift": `${lift.red}px`, "--b1-healthy-lift": `${lift.healthy}px` } as CSSProperties : undefined}>
+    <TrendLines {...props} />
+  </div>;
+}
+
 export default function DualLedgerPage() {
   const bDomain = useBDomainDashboard();
   const { ledger: LEDGER, alerts } = bDomain;
@@ -122,17 +171,21 @@ export default function DualLedgerPage() {
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
   const reach = useReach();
   const canConfigureThresholds = authorities.includes("overview_b1_redline_write");
-  const canInjectReserve = authorities.includes("finance_d3_injection_create");
   const canExport = authorities.includes("finance_d3_export");
   const canAcknowledge = authorities.includes("overview_b1_write");
   const [toastNode, setToast] = useToast();
+  const discardRecovery = useRecoveryDraftDiscard();
+  const [injectionNotes, setInjectionNotes] = useState<Record<string, string>>({});
+  /** 查到没有登记的旧注入：记录已结案，原输入留在这页供核对，关掉才收起。 */
+  const [unregistered, setUnregistered] = useState<{ record: B1PendingWrite; why: string }[]>([]);
   const [mc, setActionConfirm] = useState<Mc | null>(null);
   const [, setPendingRevision] = useState(0);
   const [needsRead, setNeedsRead] = useState(false);
   const [exposureRevision, setExposureRevision] = useState(0);
   // 只管界面：过期审批刚查到「没有这张单」、正在开解除框、这次会话里查到的待审批单。
-  const [releasableApproval, setReleasableApproval] = useState<string | null>(null);
-  const [releasing, setReleasing] = useState(false);
+  const [releasing, setReleasing] = useState<B1PendingWrite | "approval" | null>(null);
+  useSyncExternalStore(bThresholdRecovery.subscribe, bThresholdRecovery.getRevision, () => 0);
+  useSyncExternalStore(b1Recovery.subscribe, b1Recovery.getRevision, () => 0);
   const [verifiedPendingKey, setVerifiedPendingKey] = useState<string | null>(null);
   // 只管界面：写入已确认、随后重读失败时，读取失败页上留着这句结论，下一次读到数据就清掉。
   const [savedWhileUnread, setSavedWhileUnread] = useState<string | null>(null);
@@ -140,13 +193,11 @@ export default function DualLedgerPage() {
   const syncPending = () => setPendingRevision(value => value + 1);
   const pendingWrites = session ? b1Commands.list().filter(record => record.adminId === String(session.adminId)) : [];
   const pendingApproval = session ? pendingThresholdConfigApproval("B1", session.adminId) : undefined;
+  usePendingReplayDeadline(nextRecoveryDeadline(pendingApproval ? [...pendingWrites, pendingApproval] : pendingWrites));
   useEffect(() => { setPendingRevision(value => value + 1); }, [session?.adminId]);
   useEffect(() => {
     if (bDomain.hasData && !bDomain.loading && !bDomain.error) {
       setNeedsRead(false);
-      setActionConfirm(current => current?.kind === "threshold" && !current.original && !current.approvalRecovery
-        && current.baseline.thresholdVersion !== bDomain.ledger.thresholdVersion
-        ? { ...current, baseline: bDomain.ledger, facts: undefined } : current);
     }
   }, [bDomain.data, bDomain.hasData, bDomain.loading, bDomain.error]);
   const [showZero, setShowZero] = useState(false);
@@ -252,10 +303,10 @@ export default function DualLedgerPage() {
   const backcastCount = coverageSeriesPoints?.filter((point) => point.backcast).length;
   const latestLive = coverageSeriesPoints?.at(-1)?.backcast === false;
   const backcastText = backcastCount === undefined ? undefined
-    : `${backcastCount === coverageSeriesPoints!.length ? "每个点都" : `前 ${backcastCount} 个点`}按现在的应付款倒推${latestLive ? "，「现在」是实时值" : ""}`;
+    : `${backcastCount === coverageSeriesPoints!.length ? "每个点都" : `前 ${backcastCount} 个点`}按现在的应付款倒推${latestLive ? "，最后一个点是最近一次快照的值，不是实时值" : ""}`;
   const seriesTicks = coverageSeries.map((_, index) => {
     const back = coverageSeries.length - 1 - index;
-    if (back === 0) return "现在";
+    if (back === 0) return "最新";
     return coverageSeriesIntervalHours ? `${back * coverageSeriesIntervalHours}h 前` : `前 ${back} 段`;
   });
 
@@ -301,16 +352,12 @@ export default function DualLedgerPage() {
   const directPastDeadline = !!mc?.original && mc.original.expiresAt <= Date.now();
   const dialogFacts: B1CommandFacts = mc?.original?.facts ?? mc?.facts ?? { reserveUsd, valuationReliable, redlineBreached: LEDGER.redlineBreached, coverageRatio, redlinePct, healthyPct, thresholdVersion: LEDGER.thresholdVersion, generatedAt };
   const newWriteBlocked = !bDomain.hasData || !!bDomain.error || bDomain.loading || needsRead || !!b1DataError;
-  const writePermission = (kind: B1PendingWrite["kind"]) => kind === "threshold" ? canConfigureThresholds : kind === "injection" ? canInjectReserve : canAcknowledge;
+  const writePermission = (kind: B1PendingWrite["kind"]) => kind === "threshold" ? canConfigureThresholds : kind !== "injection" && canAcknowledge;
   const refreshB1 = async () => {
     setNeedsRead(true);
     setExposureRevision(value => value + 1);
     const next = await bDomain.reload();
-    if (next) {
-      setNeedsRead(false);
-      setActionConfirm(current => current?.kind === "threshold" && !current.original && !current.approvalRecovery
-        ? { ...current, baseline: next.ledger, facts: undefined } : current);
-    }
+    if (next) setNeedsRead(false);
     return next;
   };
   const readActive = async () => {
@@ -318,6 +365,21 @@ export default function DualLedgerPage() {
     if (!next) throw new Error("资金数据读取失败，不显示旧数据");
     return next;
   };
+  const thresholdConflict = (current: Extract<Mc, { kind: "threshold" }>, values: BusinessFormValue) =>
+    new ConfirmReadConflict({
+      readLatest: async () => {
+        const { ledger } = await readActive();
+        const rebased = rebaseThreshold(current.baseline, {
+          redlinePct: round2(Number(values.redlinePct)), healthyPct: round2(Number(values.healthyPct)),
+        }, ledger);
+        setActionConfirm(open => open?.idempotencyKey === current.idempotencyKey ? {
+          kind: "threshold", idempotencyKey: `b1-threshold-${crypto.randomUUID()}`,
+          baseline: ledger, recoveryDraftKey: current.recoveryDraftKey, ...rebased,
+        } : open);
+        return true;
+      },
+      renderNotice: readLatest => <BlockState state="error" title={THRESHOLD_REFRESHED} onRetry={readLatest} retryLabel="读取最新" />,
+    }, THRESHOLD_REFRESHED);
   // 框关掉之后框里的错误行看不到，原因改用提示条写一次；缺权限由外壳统一提示。
   const toastClosedDialogError = (error: unknown) => { if (!isPermissionDenied(error)) setToast(displayAdminError(error)); };
   const submitThresholdApproval = async (reason: string, values: BusinessFormValue, lookupOnly = false) => {
@@ -330,17 +392,20 @@ export default function DualLedgerPage() {
         expectedVersion: thresholdBaseline.thresholdVersion!,
         redlinePct: round2(Number(values.redlinePct)),
         healthyPct: round2(Number(values.healthyPct)),
-      }, original?.reason ?? reason, readActive, lookupOnly ? "query" : original ? "retry" : "new", dialogFacts);
+      }, original?.reason ?? reason, readActive, lookupOnly ? "query" : original ? "retry" : "new", dialogFacts, mc?.recoveryDraftKey);
       if (!result) return false;
       if (result.ticket.status === "pending") setVerifiedPendingKey(pendingThresholdConfigApproval("B1", session.adminId)?.commandKey ?? null);
       setToast(result.acknowledgement);
-      setActionConfirm(null);
+      setActionConfirm(current => current?.idempotencyKey === mc?.idempotencyKey ? null : current);
       return true;
     } catch (error) {
       if (!original && isBCommandRejection(error, false)) {
         if (mc?.kind === "threshold") setActionConfirm({ ...mc, approvalRecovery: undefined, draft: values, draftReason: reason });
+        if (mc?.kind === "threshold" && error instanceof Error && "backendMessage" in error && error.backendMessage === "CONFIG_VERSION_CONFLICT") {
+          throw thresholdConflict(mc, values);
+        }
         await refreshB1();
-      } else if (original && (isExplicitRejection(error) || !pendingThresholdConfigApproval("B1", session.adminId))) {
+      } else if (original && !pendingThresholdConfigApproval("B1", session.adminId)) {
         setActionConfirm(null);
         toastClosedDialogError(error);
         await refreshB1();
@@ -383,10 +448,7 @@ export default function DualLedgerPage() {
           if (!Number.isFinite(redline) || redline < 80 || redline > 150) throw new Error("红线必须在 80%–150%");
           if (!Number.isFinite(healthy) || healthy < 100 || healthy > 200) throw new Error("健康线必须在 100%–200%");
           if (healthy <= redline) throw new Error("健康线必须高于红线");
-          if (current.baseline.thresholdVersion !== LEDGER.thresholdVersion) {
-            setActionConfirm({ ...current, baseline: LEDGER, facts: undefined, draft: form, draftReason: reason });
-            throw new Error(THRESHOLD_REFRESHED);
-          }
+          if (current.baseline.thresholdVersion !== LEDGER.thresholdVersion) throw thresholdConflict(current, form);
           if (redline < current.baseline.redlinePct) {
             if (current.baseline.thresholdVersion === null) throw new Error("暂未取得当前阈值版本，请刷新后重试。");
             await submitThresholdApproval(reason, form);
@@ -399,11 +461,7 @@ export default function DualLedgerPage() {
           if (!Object.keys(changed).length) throw new Error("THRESHOLD_REQUIRED");
           body = JSON.stringify({ ...changed, expectedVersion: current.baseline.thresholdVersion ?? undefined, reason, operator });
         } else if (current.kind === "injection") {
-          const amount = Number(form.amount);
-          if (!Number.isFinite(amount) || amount <= 0) throw new Error("请输入有效的注入金额");
-          if (!["CHAIN", "BANK"].includes(form.voucherType || "")) throw new Error("请选择凭证类型");
-          if (!form.voucher?.trim()) throw new Error("请输入凭证编号或哈希");
-          body = JSON.stringify({ amount: String(amount), voucherNo: `${form.voucherType}:${form.voucher.trim()}`, reason, operator });
+          throw new Error("储备注入请到资金储备与应付款核对。");
         } else body = JSON.stringify({ reason, operator });
         const fingerprint = `${session.adminId}:${current.kind}`;
         const commandKey = current.requestKey ?? current.idempotencyKey;
@@ -417,16 +475,20 @@ export default function DualLedgerPage() {
       }
       setNeedsRead(true);
       try {
-        await executeB1Command(original, !!current.original);
+        const saved = original;
+        await sendRecoveredDraft(() => executeB1Command(saved, !!current.original),
+          () => b1Commands.isDurablyStored(saved.fingerprint, saved.commandKey), current.recoveryDraftKey
+            ? () => discardThresholdRecoveryDraft("B1", session.adminId, current.recoveryDraftKey!) : undefined);
       } catch (error) {
-        if (isBCommandRejection(error, !!current.original)) {
-          setActionConfirm(current.original ? null : { ...current, requestKey: `b1-${current.kind}-${crypto.randomUUID()}`, original: undefined, draft: original.form, draftReason: JSON.parse(original.body).reason });
-          if (current.original) toastClosedDialogError(error);
+        if (!current.original && isBCommandRejection(error, false)) {
+          const conflict = current.kind === "threshold" && error instanceof Error && "reasonCode" in error && error.reasonCode === "CONFIG_VERSION_CONFLICT";
+          setActionConfirm({ ...current, requestKey: `b1-${current.kind}-${crypto.randomUUID()}`, original: undefined, draft: original.form,
+            draftReason: conflict ? undefined : JSON.parse(original.body).reason });
+          if (conflict && current.kind === "threshold") throw thresholdConflict(current, original.form);
           const fresh = await refreshB1();
-          if (fresh && !current.original && error instanceof Error && "reasonCode" in error && error.reasonCode === "CONFIG_VERSION_CONFLICT") throw new Error(THRESHOLD_REFRESHED);
           if (fresh && error instanceof Error && "reasonCode" in error && error.reasonCode === "B1_THRESHOLDS_APPROVAL_REQUIRED") {
             setActionConfirm({ kind: "threshold", idempotencyKey: `b1-threshold-${crypto.randomUUID()}`,
-              baseline: fresh.ledger, draft: original.form, draftReason: JSON.parse(original.body).reason });
+              baseline: fresh.ledger, draft: original.form, draftReason: JSON.parse(original.body).reason, recoveryDraftKey: current.recoveryDraftKey });
             return;
           }
         }
@@ -456,80 +518,125 @@ export default function DualLedgerPage() {
   const readCurrentForWrite = async (record: B1PendingWrite) => {
     if (await refreshB1()) setToast(record.expiresAt <= Date.now()
       ? "已读取现在的值。现在的值说明不了原操作成没成，记录继续保留。"
-      : "已读取现在的值。说明不了原操作成没成，可以按原请求重试，不会重复执行。");
+      : "已读取现在的值。说明不了原操作成没成，可以按原操作重试，不会重复执行。");
   };
   const queryApproval = async () => {
     if (!session || !pendingApproval) return;
     const expired = pendingApproval.expiresAt <= Date.now();
-    setReleasableApproval(null);
     try {
       const result = await submitB1ThresholdApproval(session, pendingApproval.values, pendingApproval.reason, readActive, "query");
-      if (!result && expired) setReleasableApproval(pendingApproval.commandKey);
       setVerifiedPendingKey(result?.ticket.status === "pending" ? pendingApproval.commandKey : null);
-      setToast(result?.acknowledgement ?? (expired ? "没有这张审批单：原申请没有建成。核对后可以解除这条记录。" : "暂未查到原审批单，可以按原请求重试，不会建第二张。"));
-      if (result && result.ticket.status !== "pending") setActionConfirm(null);
+      setToast(result?.acknowledgement ?? (expired ? RETRY_EXPIRED_TEXT : "暂未查到原审批单，可以按原操作重试，不会建第二张。"));
+      if (result && result.ticket.status !== "pending") {
+        setActionConfirm(current => current?.idempotencyKey === pendingApproval.commandKey ? null : current);
+      }
     } catch (error) { setToast(displayAdminReadError(error)); }
     finally { syncPending(); }
   };
-  const releaseApproval = async () => {
-    if (!session || !pendingApproval) return;
-    try {
-      const released = await releaseExpiredB1ThresholdApproval(session.adminId, pendingApproval.commandKey);
-      setReleasing(false);
-      setReleasableApproval(null);
-      if (!released) { setToast(displayAdminReadError(new Error("OPERATION_RESULT_UNKNOWN"))); return; }
-      void refreshB1();
-      setToast("已解除本页的原操作记录");
-    } catch (error) { setToast(displayAdminReadError(error)); }
-    finally { syncPending(); }
+  const releaseOriginal = () => {
+    const released = releasing === "approval" ? !!pendingApproval && bThresholdRecovery.releaseRejectedReplay(pendingApproval)
+      : !!releasing && b1Recovery.releaseRejectedReplay(releasing);
+    if (released) { setReleasing(null); syncPending(); setActionConfirm(null); setToast("已解除本页的原操作记录"); }
   };
   const recoverApproval = () => {
     if (!pendingApproval?.b1Facts) { void queryApproval(); return; }
     setActionConfirm({ kind: "threshold", idempotencyKey: pendingApproval.commandKey, baseline: pendingApproval.b1Facts, facts: pendingApproval.b1Facts, approvalRecovery: true });
   };
+  const queryInjection = async (record: B1PendingWrite) => {
+    const show = (note: string) => setInjectionNotes(current => ({ ...current, [record.commandKey]: note }));
+    show("正在查询原操作…");
+    try {
+      const receipt = await queryB1InjectionReceipt(record), result = receipt.state;
+      if (result === "SUCCEEDED") {
+        setToast("查到原结果：已登记储备注入。");
+        await refreshB1();
+      } else if (result === "REJECTED" || result === "NOT_EXECUTED") {
+        const reason = receipt.state === "REJECTED" && receipt.businessMessage ? displayAdminError(new Error(receipt.businessMessage)) : "";
+        setUnregistered(rows => [...rows, { record, why: receipt.state === "REJECTED" ? `后台拒绝了这次登记。${reason}` : "核查确认没有执行。" }]);
+      } else show(result === "NOT_FOUND" ? "没查到原回执，原记录继续保留。"
+        : result === "PROCESSING" ? "原操作仍在处理，稍后再查。"
+          : "这次查询没有确认已登记，原记录继续保留。");
+    } catch (error) { show(displayAdminReadError(error)); }
+    finally { syncPending(); }
+  };
+  const unregisteredNotices = unregistered.map(({ record, why }) => <Notice key={record.commandKey} tone="warn" title="没有登记储备注入" actionBelow
+    action={<>{reach("/finance/pool") && <Link className="rd-link" href="/finance/pool" prefetch={false}>去资金储备与应付款 →</Link>}
+      <Button size="sm" variant="ghost" onClick={() => setUnregistered(rows => rows.filter(row => row.record.commandKey !== record.commandKey))}>知道了</Button></>}>
+    <p>{why}要登记的，到资金储备与应付款重新登记。</p>
+    <Facts>
+      <Fact k="金额">{money(Number(record.form.amount))}</Fact>
+      <Fact k={record.form.voucherType === "BANK" ? "银行流水号" : "链上交易哈希"}><span data-mono>{record.form.voucher}</span></Fact>
+      <Fact k="理由">{(JSON.parse(record.body) as { reason: string }).reason}</Fact>
+    </Facts>
+  </Notice>);
   const pendingItems: B1PendingCommand[] = pendingWrites.map(record => {
     const expired = record.expiresAt <= Date.now();
+    const recovery = b1Recovery.state(record);
+    const injection = record.kind === "injection";
+    const canReadInjectionReceipt = authorities.includes("finance_d3_read");
+    const injectionPage = injection && reach("/finance/pool");
     return {
       commandKey: record.commandKey,
+      createdAt: record.createdAt,
       object: record.kind === "threshold" ? "调整红线和健康线" : record.kind === "injection" ? "登记储备注入" : "标记覆盖率告警已处理",
       tag: { tone: "warn", label: expired ? "已过期" : "结果未知" },
-      line: expired ? "超过 24 小时不能再重试，请读取当前值核对。" : "可能已经生效，先查询原结果。",
+      line: record.kind === "injection" ? `${expired ? RETRY_EXPIRED_TEXT : ""}${injectionNotes[record.commandKey] ?? (expired ? "" : canReadInjectionReceipt ? "可能已经登记，先查询原操作。" : "这个账号查不了原结果，请有权限的同事核对。")}`
+        : recovery.replayRejection ? "按原操作重试被拒绝" : expired ? RETRY_EXPIRED_TEXT : "可能已经生效，先读取当前值核对。",
       body: `${record.kind === "threshold" ? [["红线", record.facts.redlinePct, Number(record.form.redlinePct)], ["健康线", record.facts.healthyPct, Number(record.form.healthyPct)]]
-        .map(([name, from, to]) => `${name} ${from === to ? `${fmtConfigPct(Number(to))}（不变）` : `${fmtConfigPct(Number(from))} → ${fmtConfigPct(Number(to))}`}`).join(" · ") : record.kind === "injection" ? `${money(Number(record.form.amount))} · ${record.form.voucherType === "BANK" ? "银行流水号" : "链上交易哈希"} ${record.form.voucher}` : "标记覆盖率告警已处理"} · ${timeText(new Date(record.createdAt).toISOString())}提交`,
+        .map(([name, from, to]) => `${name} ${from === to ? `${fmtConfigPct(Number(to))}（不变）` : `${fmtConfigPct(Number(from))} → ${fmtConfigPct(Number(to))}`}`).join(" · ") : record.kind === "injection" ? `${money(Number(record.form.amount))} · ${record.form.voucherType === "BANK" ? "银行流水号" : "链上交易哈希"} ${record.form.voucher}` : "标记覆盖率告警已处理"}`,
       expired,
-      note: expired ? "当前值仅供核对，原操作记录继续保留。" : "24 小时内只能按原请求重试，不能改值。",
-      onRetry: () => recoverWrite(record),
-      queryLabel: expired ? READ_CURRENT_VALUE : undefined,
-      onQuery: () => void readCurrentForWrite(record),
+      note: injection ? injectionPage ? "原操作记录继续保留。" : "储备注入 · 无权限。原操作记录继续保留。"
+        : expired ? "当前值仅供核对，原操作记录继续保留。" : "24 小时内只能按原操作重试，不能改值。",
+      onRetry: !recovery.replayBlock ? () => recoverWrite(record) : undefined,
+      onRelease: record.kind !== "injection" && recovery.replayRejection ? () => setReleasing(record) : undefined,
+      queryLabel: record.kind !== "injection" ? READ_CURRENT_VALUE : undefined,
+      queryHref: injectionPage ? "/finance/pool" : undefined,
+      queryHrefLabel: "去资金储备与应付款 →",
+      onQuery: injection ? canReadInjectionReceipt ? () => void queryInjection(record) : undefined
+        : () => void readCurrentForWrite(record),
     };
   });
   if (pendingApproval) {
-    const expired = pendingApproval.expiresAt <= Date.now();
+    const recovery = bThresholdRecovery.state(pendingApproval);
+    const expired = recovery.expired;
     const verified = verifiedPendingKey === pendingApproval.commandKey;
     pendingItems.push({
       commandKey: pendingApproval.commandKey,
+      createdAt: pendingApproval.createdAt,
       object: "降低红线的审批",
       tag: verified ? { tone: "warn", label: "待审批" } : { tone: "warn", label: expired ? "已过期" : "结果未知" },
-      line: verified ? "等另一位超级管理员批准，批准前红线不变。" : !expired ? "可能已经提交，先查询原结果。" : releasableApproval === pendingApproval.commandKey ? "查不到这张审批单，说明没建成；可以解除。" : "超过 24 小时不能再重试，先查询原审批单。",
-      body: `红线 ${fmtConfigPct(pendingApproval.values.redlinePct)} · 健康线 ${fmtConfigPct(pendingApproval.values.healthyPct)} · ${timeText(new Date(pendingApproval.createdAt).toISOString())}提交`,
+      line: verified ? "等另一位超级管理员批准，批准前红线不变。" : recovery.replayRejection ? "按原操作重试被拒绝" : expired ? RETRY_EXPIRED_TEXT : "可能已经提交，先查询原操作。",
+      body: `红线 ${fmtConfigPct(pendingApproval.values.redlinePct)} · 健康线 ${fmtConfigPct(pendingApproval.values.healthyPct)}`,
       expired,
       note: verified ? "等另一位超级管理员在「操作记录与审批」批准，批准前红线不变。"
-        : !expired ? "24 小时内只能按原请求重试，不会建第二张单。"
-          : releasableApproval === pendingApproval.commandKey ? "已超过 24 小时，查询结果是没有这张审批单，可以解除这条记录。" : "已超过 24 小时，不能重试，只能查询原审批单。",
-      onRetry: verified ? undefined : recoverApproval,
+        : expired ? RETRY_EXPIRED_TEXT : "先查询原审批单；按原操作重试不会建第二张单。",
+      onRetry: verified || recovery.replayBlock ? undefined : recoverApproval,
       onQuery: () => void queryApproval(),
-      onRelease: expired && releasableApproval === pendingApproval.commandKey && !pendingApproval.received && !pendingApproval.b1Ticket ? () => setReleasing(true) : undefined,
+      onRelease: recovery.replayRejection && !pendingApproval.received && !pendingApproval.b1Ticket ? () => setReleasing("approval") : undefined,
     });
   }
-  const openThreshold = () => setActionConfirm({
-    kind: "threshold", idempotencyKey: `b1-threshold-${crypto.randomUUID()}`,
-    baseline: { redlinePct, healthyPct, thresholdVersion: LEDGER.thresholdVersion },
+  const openThreshold = (draft?: ReturnType<typeof thresholdRecoveryDrafts<"B1">>[number]) => {
+    if (mc || !canConfigureThresholds || newWriteBlocked || pendingApproval || pendingWrites.some(record => record.kind === "threshold")) return;
+    const latest = { redlinePct, healthyPct };
+    if (draft && (!draft.b1Facts || !session)) return;
+    setActionConfirm({
+      kind: "threshold", idempotencyKey: `b1-threshold-${crypto.randomUUID()}`,
+      baseline: { ...latest, thresholdVersion: LEDGER.thresholdVersion }, recoveryDraftKey: draft?.commandKey,
+      ...(draft?.b1Facts && rebaseThreshold(draft.b1Facts, draft.values, latest)),
+    });
+  };
+  if (session) for (const draft of thresholdRecoveryDrafts("B1", session.adminId)) pendingItems.push({
+    commandKey: draft.commandKey, object: "降低红线的审批", createdAt: draft.createdAt, tag: { tone: "neutral", label: "未执行" },
+    line: "可重新确认原拟改值。", body: `红线 ${fmtConfigPct(draft.values.redlinePct)} · 健康线 ${fmtConfigPct(draft.values.healthyPct)}`,
+    expired: false, note: "",
+    onRestore: draft.b1Facts && canConfigureThresholds ? () => openThreshold(draft) : undefined,
+    onDiscard: () => discardRecovery.ask(() => { discardThresholdRecoveryDraft("B1", session.adminId, draft.commandKey); syncPending(); }),
   });
 
   // ---------- 结论 ----------
   const alertActive = valuationReliable && zone !== "success";
   const withdrawalsLink = reach("/finance/withdrawals") && !alertAcked && (
-    <Link href="/finance/withdrawals" prefetch={false} className="rd-btn" data-variant={zone === "danger" ? "danger-outline" : "secondary"} data-size="md"><span className="rd-btn-face">去提现审核</span></Link>
+    <Link href="/finance/withdrawals" prefetch={false} className="rd-btn" data-variant={zone === "danger" ? "danger-outline" : "secondary"} data-size="md"><span className="rd-btn-face">去提现审核 →</span></Link>
   );
   const ackButton = alertActive && !alertAcked && canAcknowledge && (
     <Button disabledReason={newWriteBlocked || pendingWrites.some(record => record.kind === "ack") ? "请先重新读取并核对原操作，再发起新修改。" : undefined} onClick={() => setActionConfirm(command("ack"))}>标记已处理</Button>
@@ -570,13 +677,8 @@ export default function DualLedgerPage() {
   );
 
   // ---------- 页头 ----------
-  const headerActions = (canExport || canInjectReserve) ? (
-    <>
-      {canExport && <Button icon={<Download size={14} aria-hidden />} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button>}
-      {canInjectReserve && <Button variant={zone === "success" || !valuationReliable ? "secondary" : "primary"} disabledReason={newWriteBlocked || pendingWrites.some(record => record.kind === "injection") ? "请先重新读取并核对原操作，再发起新修改。" : undefined} onClick={() => setActionConfirm(command("injection"))}>登记储备注入</Button>}
-    </>
-  ) : undefined;
-  const readOnly = !canConfigureThresholds && !canInjectReserve ? "你只能查看；调整红线和登记注入需财务主管或超级管理员。" : undefined;
+  const headerActions = canExport ? <Button icon={<Download size={14} aria-hidden />} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button> : undefined;
+  const readOnly = !canConfigureThresholds ? "你只能查看；调整阈值需对应权限。" : undefined;
 
   // ---------- 三个数 ----------
   const reserveLink = reach("/finance/pool");
@@ -601,7 +703,7 @@ export default function DualLedgerPage() {
   const coveragePanel = (
     <Panel title="兑付覆盖率" icon={Gauge} tone="role-other" sub={`红线 ${fmtConfigPct(effRedline)} · 健康线 ${fmtConfigPct(healthyPct)}`}
       explain="覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒，这是各业务自己的检查。覆盖率低于健康线算警戒。红线可设 80%–150%，健康线 100%–200%。"
-      actions={canConfigureThresholds ? <Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabledReason={pendingApproval && verifiedPendingKey === pendingApproval.commandKey ? displayAdminError("OBJECT_LOCKED_BY_A2") : newWriteBlocked || !!pendingApproval || pendingWrites.some(record => record.kind === "threshold") ? "请先重新读取并核对原操作，再发起新修改。" : undefined} onClick={openThreshold}>调整红线和健康线</Button> : undefined}>
+      actions={canConfigureThresholds ? <Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabledReason={pendingApproval && verifiedPendingKey === pendingApproval.commandKey ? displayAdminError("OBJECT_LOCKED_BY_A2") : newWriteBlocked || !!pendingApproval || pendingWrites.some(record => record.kind === "threshold") ? "请先重新读取并核对原操作，再发起新修改。" : undefined} onClick={() => openThreshold()}>调整红线和健康线</Button> : undefined}>
       {valuationReliable ? (
         <div className="b1-coverage">
           <ThresholdMeter label="覆盖率和红线、健康线"
@@ -612,12 +714,12 @@ export default function DualLedgerPage() {
             ]} />
           <p className="b1-distance" data-tone={coverTone}>{distanceText}</p>
           <div className="b1-trend-head">
-            <h3 className="b1-sub">近 {coverageSeries.length} 个时段<Explain label="覆盖率走势怎么算" content={`每 ${coverageSeriesIntervalHours ?? "—"} 小时一个点。${backcastCount === undefined ? "" : `${backcastCount === coverageSeriesPoints!.length ? "每个点都是" : `前 ${backcastCount} 个点是`}倒推的：`}储备按资金账本倒推当时的值，应付款一律用现在的值（应付款没有历史记录），所以${backcastCount === undefined ? "这条线" : "这些点"}不是当时真实的覆盖率，起伏只来自储备进出${latestLive ? "；「现在」这个点是实时值" : ""}。「按这个速度」只用第一个点和最后一个点的储备变化估，没算应付款的变化，不是系统预测。`} /></h3>
+            <h3 className="b1-sub">近 {coverageSeries.length} 个时段<Explain label="覆盖率走势怎么算" content={`每 ${coverageSeriesIntervalHours ?? "—"} 小时一个点。${backcastCount === undefined ? "" : `${backcastCount === coverageSeriesPoints!.length ? "每个点都是" : `前 ${backcastCount} 个点是`}倒推的：`}储备按资金账本倒推当时的值，应付款一律用现在的值（应付款没有历史记录），所以${backcastCount === undefined ? "这条线" : "这些点"}不是当时真实的覆盖率，起伏只来自储备进出${latestLive ? "；最后一个点是最近一次快照的值，不是实时值" : ""}。「按这个速度」只用第一个点和最后一个点的储备变化估，没算应付款的变化，不是系统预测。`} /></h3>
             <span className="b1-trend-msg" data-tone={windowsToRedline != null || (slope < -0.01 && zone !== "success") ? "warn" : undefined}>{trendMsg}</span>
           </div>
           <p className="b1-caliber">{backcastText ?? "历史点 = 当时的储备 ÷ 现在的应付款，只反映储备变化"}</p>
           {windowsToRedline != null && <p className="b1-caliber">只按储备减少的速度估算，没算应付款的变化</p>}
-          <TrendLines label="近几个时段的覆盖率" ticks={seriesTicks} format={pctText} axisFormat={(v) => `${Number(v.toFixed(1))}%`} height={120}
+          <CoverageTrend label="近几个时段的覆盖率" ticks={seriesTicks} format={pctText} axisFormat={(v) => `${Number(v.toFixed(1))}%`} height={120}
             series={[{ key: "coverage", label: "覆盖率", slot: 2, values: coverageSeries }]}
             // 图上第一条线的字写在线上方、第二条写在线下方：健康线在上、红线在下，两行字不叠。
             marks={[
@@ -661,8 +763,11 @@ export default function DualLedgerPage() {
             value: <span className="b1-kv-value">{linked("/risk/scoring", scoreLink, "提现风险评分均值，去风险评分", `${avgRiskScore} / 100`)}</span>,
           },
         ]} />
+        {reserveLink && (
+          <nav className="rd-links" aria-label="储备注入"><span>储备注入</span><Link className="rd-link" href="/finance/pool" prefetch={false}>去资金储备与应付款 →</Link></nav>
+        )}
         {reach("/emergency/kill-switch") && (
-          <nav className="rd-links" aria-label="紧急处理"><span>紧急处理</span><Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去紧急停用开关</Link></nav>
+          <nav className="rd-links" aria-label="紧急处理"><span>紧急处理</span><Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去紧急停用开关 →</Link></nav>
         )}
       </div>
     </Panel>
@@ -722,12 +827,12 @@ export default function DualLedgerPage() {
       <p className="b1-caliber">历史点 = 当时的储备 − 现在的应付款，只反映储备变化</p>
       <div className="rd-toolbar">
         <Segments label="储备与应付款差额趋势时间范围" value={exposureWindow} onChange={setExposureWindow} items={WINDOWS} />
-        <span className="rd-toolbar-note b1-window-note">{currentExposure && latest ? `截至 ${latest.date} · 共 ${exposureSeries.length} 天${axisWan ? " · 纵轴单位 万 USDT" : ""}` : exposureError ? "没有读到" : currentExposure ? "这段时间没有点" : "正在读取…"}</span>
+        <span className="rd-toolbar-note b1-window-note">{currentExposure && latest ? `截至 ${latest.date} · 共 ${exposureSeries.length} 天${axisWan ? " · 纵轴单位 万 USDT" : ""}` : exposureError ? "没有读到" : currentExposure ? "这段时间没有点" : "正在加载…"}</span>
       </div>
       {exposureError ? (
-        <BlockState state="error" title="差额走势读取失败，已暂停显示" detail={`${exposureError} 切换时间范围或刷新页面会重新读取。`} />
+        <BlockState state="error" title="差额走势加载失败，已暂停显示" detail={`${exposureError} 切换时间范围或刷新页面会重新读取。`} />
       ) : exposureLoading ? (
-        <BlockState state="loading" title="正在读取差额走势…" />
+        <BlockState state="loading" title="正在加载差额走势…" />
       ) : currentExposure?.valuationReliable === false ? (
         <BlockState state="empty" title={`差额${TREASURY_VALUATION_UNAVAILABLE}`} detail="计入的 UVT 应付款缺少有效价格。" />
       ) : exposureSeries.length === 0 || !latest ? (
@@ -831,7 +936,8 @@ export default function DualLedgerPage() {
               : { impact: "所有能看这页的人都会看到告警已处理。不会停业务，也不会放行或冻结提现。", check: "理由写清已经做了什么，比如已暂停大额放行、已上报。" }
       }
       facts={
-        mc.kind === "threshold" ? <Facts>{coverageFact}<Fact k="数据时间">{timeText(dialogFacts.generatedAt)}</Fact></Facts>
+        mc.kind === "threshold" ? <Facts>{coverageFact}<Fact k="数据时间">{timeText(dialogFacts.generatedAt)}</Fact>
+          {!!mc.otherChanges?.length && <Fact k="别人改了什么">{mc.otherChanges.join(" · ")}</Fact>}</Facts>
           : mc.kind === "injection" ? <Facts><Fact k={`${factWhen}的可用储备`} tone="role-1" unit="USDT">{amountText(dialogFacts.reserveUsd)}</Fact>{coverageFact}</Facts>
             : mc.kind === "export" ? (
               <Facts>
@@ -851,6 +957,16 @@ export default function DualLedgerPage() {
       }
       reasonPlaceholder={mc.kind === "injection" ? "例如：到账依据、工单号" : mc.kind === "export" ? "例如：月度对账、工单号" : mc.kind === "ack" ? "例如：已暂停大额放行，已上报财务主管" : "例如：调整依据、工单号"}
       initialReason={mc.draftReason}
+      getPendingRecovery={() => {
+        const original = mc.original;
+        if (original) {
+          const state = b1Recovery.state(original);
+          return { state, expiresAt: state.expiresAt, subscribe: b1Recovery.subscribe, getRevision: b1Recovery.getRevision };
+        }
+        if (!pendingApproval || mc.kind !== "threshold") return;
+        const state = bThresholdRecovery.state(pendingApproval);
+        return { state, expiresAt: state.expiresAt, subscribe: bThresholdRecovery.subscribe, getRevision: bThresholdRecovery.getRevision };
+      }}
       inlineApproval={mc.original ? {
         pending: true, initialRecovery: "retry", expired: directPastDeadline,
         expiredRequestRecovery: directPastDeadline ? "reload" : undefined,
@@ -861,6 +977,8 @@ export default function DualLedgerPage() {
         retry: () => onMcConfirm(""),
       } : thresholdBaseline ? {
         pending: !!pendingApproval,
+        initialRecovery: "retry",
+        retry: () => onMcConfirm(""),
         expired: !!pendingApproval && pendingApproval.expiresAt <= Date.now(),
         expiredRequestRecovery: pendingApproval && pendingApproval.expiresAt <= Date.now() ? "query" : undefined,
         disabledReason: !canConfigureThresholds ? "当前账号缺少设置兑付覆盖率阈值的权限。" : undefined,
@@ -911,10 +1029,9 @@ export default function DualLedgerPage() {
     />
   );
 
-  const releaseDialog = releasing && pendingApproval && (
-    <ReleaseModal onCancel={() => setReleasing(false)} onConfirm={releaseApproval}
-      label={`降低红线的审批 · 红线 ${fmtConfigPct(pendingApproval.values.redlinePct)} · 健康线 ${fmtConfigPct(pendingApproval.values.healthyPct)} · ${timeText(new Date(pendingApproval.createdAt).toISOString())}提交`}
-      explain="原申请已超过 24 小时，按原请求查询明确没有这张审批单，说明申请没有建成，之后也不会再建成。解除后可以重新调整红线。" />
+  const releaseDialog = releasing && (
+    <ReleaseModal onCancel={() => setReleasing(null)} onConfirm={releaseOriginal}
+      label={releasing === "approval" ? "降低红线的审批" : releasing.kind === "threshold" ? "调整红线和健康线" : releasing.kind === "injection" ? "登记储备注入" : "确认覆盖率告警"} />
   );
 
   if ((bDomain.loading && !bDomain.hasData) || bDomain.error || !bDomain.hasData) {
@@ -923,11 +1040,12 @@ export default function DualLedgerPage() {
       <RdPage className="b1-page">
         {header()}
         {savedWhileUnread && !loading && <Notice tone="ok" title={savedWhileUnread}>现在的数据没读到，读到后才能再改。</Notice>}
-        <Conclusion state="unknown" icon={ShieldQuestion}>{loading ? "资金状态：正在读取" : "资金状态：暂时无法判断"}</Conclusion>
+        <Conclusion state="unknown" icon={ShieldQuestion}>{loading ? "资金状态：正在加载" : "资金状态：暂时无法判断"}</Conclusion>
         {loading
-          ? <BlockState state="loading" title="正在读取储备、应付款和覆盖率…" />
-          : <BlockState state="error" title="资金数据读取失败，不显示旧数据" detail={bDomain.error ? displayAdminReadError(bDomain.error) : undefined} onRetry={refreshB1} retryLabel="重新读取" />}
-        <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />
+          ? <BlockState state="loading" title="正在加载储备、应付款和覆盖率…" />
+          : <BlockState state="error" title="资金数据加载失败，不显示旧数据" detail={bDomain.error ? displayAdminReadError(bDomain.error) : undefined} onRetry={refreshB1} />}
+        {discardRecovery.dialog}
+        <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
         {dialog}
         {releaseDialog}
         {toastNode}
@@ -944,8 +1062,9 @@ export default function DualLedgerPage() {
         <BlockState state="error"
           title={b1DataError === "B1_LEDGER_ACCOUNTS_EMPTY" ? "应付款明细是空的，暂时算不出构成" : b1DataError}
           detail={b1DataError === "B1_LEDGER_ACCOUNTS_EMPTY" ? "九类应付款一项都没读到。重读一次；仍是空的请联系值班人员核对账本。" : "覆盖率走势少于 2 个点。重读一次；仍不足请联系值班人员。"}
-          onRetry={refreshB1} retryLabel="重新读取" />
-        <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />
+          onRetry={refreshB1} />
+        {discardRecovery.dialog}
+        <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
         {dialog}
         {releaseDialog}
         {toastNode}
@@ -956,7 +1075,8 @@ export default function DualLedgerPage() {
     <RdPage className="b1-page">
       {header(<>数据时间 {timeText(generatedAt)} · 打开页面和写入后读取<Explain label="数据时间说明" content="上面的储备、应付款、覆盖率和告警是同一次读取。差额走势是另一次读取，时间写在那一块里；写入后两块都会重读。" /></>, headerActions, readOnly)}
       {warningNotice}
-      <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />
+      {discardRecovery.dialog}
+      <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
       {conclusion}
       {stats}
       <div className="rd-split" data-even="">

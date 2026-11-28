@@ -31,6 +31,7 @@ import {
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { d4SubtypeCode, formatD4Remark, formatD4Subtype } from "@/lib/admin/d4-ledger-display";
 import type { DCtx } from "./types";
+import { amountDisplay } from "@/lib/format";
 
 const BILL_TYPES: ReadonlyArray<readonly [D4BillType | "", string]> = [
   ["", "全部"],
@@ -87,11 +88,12 @@ function decimals(value: number) {
   return exponent ? fraction + Number(exponent) : fraction;
 }
 
-/** 同一列按最多的小数位补零，至少 2 位，最多 8 位（TX-20）。 */
+/** 同一列最多几位小数（2–8 位）。旧的对齐位数，金额不再按它补零（PRD §5A），调用方还在传。 */
 const digitsOf = (values: readonly number[]) => Math.min(8, Math.max(2, ...values.map(decimals)));
 
-function amountText(value: number, digits = digitsOf([value])) {
-  return value.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** 金额按全站写法（amountDisplay）：上限 8 位照旧，去掉末尾 0，整数不写小数点；digits 不再使用。 */
+function amountText(value: number, _digits?: number) {
+  return amountDisplay(value, 8);
 }
 
 const diffDigitsOf = (running: D4RunningBalance) => (running.reconciliation ? digitsOf([running.reconciliation.USDT, running.reconciliation.UVT]) : 2);
@@ -141,16 +143,19 @@ function appliedTimeRange({ from, to }: { from: string; to: string }) {
   return to ? `截至 ${timeText(to)}（北京时间）` : "不限时间";
 }
 
-/** Names the conditions the table was really loaded with, so a refused query can say what is still on screen. */
-function appliedConditions(applied: Applied, type: D4BillType | "", bizNo: string) {
+/**
+ * Names the conditions the table was really loaded with, so a refused query can say what is still on screen.
+ * chips=false：筛选条第二行已有用户、时间的条件标签，「已应用：…」不再列这几项；只剩它们时返回空串（VS-105）。
+ */
+function appliedConditions(applied: Applied, type: D4BillType | "", bizNo: string, chips = true) {
   const parts = [
     type && BILL_TYPE_LABELS[type],
-    applied.userId && `用户 ${userCode(applied.userId)}`,
+    chips && applied.userId && `用户 ${userCode(applied.userId)}`,
     applied.status && billStatus(applied.status).label,
-    (applied.from || applied.to) && appliedTimeRange(applied),
+    chips && (applied.from || applied.to) && appliedTimeRange(applied),
     applied.keyword && (bizNo && applied.keyword === bizNo ? `账单号 ${bizNo}` : `关键词「${applied.keyword}」`),
   ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : "全部账单";
+  return parts.length ? parts.join(" · ") : chips || !(applied.userId || applied.from || applied.to) ? "全部账单" : "";
 }
 
 /** 网址参数不合法时回默认值（ST-26），进页读一次（ST-59）。 */
@@ -581,7 +586,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const showGlobalConclusion = !error && !notFound;
   const failedTotal = counts.state === "ok" ? counts.failed + counts.rejected : 0;
   const globalConclusion = counts.state === "loading"
-    ? <Conclusion state="unknown">正在读取…</Conclusion>
+    ? <Conclusion state="unknown">正在加载…</Conclusion>
     : counts.state === "failed"
       ? <Conclusion state="unknown" action={<InlineRetry onRetry={() => setCountsReload((value) => value + 1)} />}>暂时读不到处理中和失败的数量</Conclusion>
       : (
@@ -640,7 +645,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
         </FilterField>
       </>}
       applied={appliedChips}
-      result={draftChanged ? `条件未应用 · 已应用：${appliedConditions(applied, type, bizNo)}` : undefined}
+      result={draftChanged ? ((rest) => rest ? `条件未应用 · 已应用：${rest}` : "条件未应用")(appliedConditions(applied, type, bizNo, false)) : undefined}
       notice={filterProblem && (
         <span data-proof="d4-filter-refused">
           {PROBLEM_TEXT[filterProblem.kind]}没有查询{error ? "。" : "，下面仍是上次的结果。"}
@@ -753,15 +758,17 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
         <Explain label="时间范围的说明" content={TIME_EXPLAIN} />
       </span>
     </FilterBar>
+    {/* 用户账单结果区：加载、失败、读到三种状态都在这一层里，重试时焦点落在这里，不落到整页或带筛选栏的整个页签（BUG-710 F03）。 */}
+    <div className="rd-tab-stack" data-d4-user-result="">
     {!selectedUserId ? <BlockState state="empty" title="还没选用户" detail="输入用户编码或系统编号，点「加载账户」。" />
       : userError?.notFound ? <BlockState state="empty" title={`没有找到用户 ${userCode(selectedUserId)}`} detail="检查用户编码或系统编号，改好后点「加载账户」。" />
       : userError ? (
         <div data-proof="d4-fail-closed">
-          <BlockState state="error" title="用户账单读取失败，不显示旧数据" detail={userError.message} onRetry={() => setUserReload((value) => value + 1)} />
+          <BlockState state="error" title="用户账单加载失败，不显示旧数据" detail={userError.message} onRetry={() => setUserReload((value) => value + 1)} />
         </div>
       )
         : !userData || !running ? <>
-          <Conclusion state="unknown">正在读取…</Conclusion>
+          <Conclusion state="unknown">正在加载…</Conclusion>
           <Panel flush icon={Scale} tone="role-1" title="余额核对">
             <Table label="余额核对" aria-busy><tbody><TableLoading columns={5} rows={5} /></tbody></Table>
           </Panel>
@@ -839,6 +846,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             </> : <p className="rd-note">{userData.ledger.rows.length === 0 ? "这段时间没有账单。" : "八类账单的净合计都是 0。"}</p>}
           </Fold>
         </>}
+    </div>
   </>;
 
   const links = [

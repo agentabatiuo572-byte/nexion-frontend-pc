@@ -1,10 +1,18 @@
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { auditActionFieldLabel } from "./audit-action-names";
+import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
+import { H2_BUY_LIST_ACTION } from "./h2-trial-purchase";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { monthlyTargetPoolErrorText } from "@/lib/admin/monthly-target-pool-error";
+import { E1_CREATE_NUMBER_UNREAD } from "./e1-create-receipt";
 import type { F4AmbassadorMaterialProposal } from "@/lib/admin/f1-client";
 import { ambassadorApprovalBlocker } from "@/lib/admin/f4-ambassador-display";
+import { f4Decimal } from "@/lib/admin/f4-money";
+import { rankPurchaseRate } from "@/lib/admin/f-overview-contract";
+import type { OpsVRankRewardItem } from "@/lib/admin/platform-types";
 import { parsePhoneProposalView, type PhoneProposalView } from "@/lib/admin/phone-calibration-client";
 import { readE4Money } from "./e4-refund-amount";
+import { readWithdrawalProposalChanges, type WithdrawalProposalChanges } from "./withdrawal-proposal-changes";
 import { fetchA7MenusOverview, type A7MenuTreeNode } from "@/lib/admin/a7-client";
 import { fetchA8Permissions, type A8Permission } from "@/lib/admin/a8-client";
 import { permLabel, menuLabel } from "@/lib/admin/rbac-labels";
@@ -19,17 +27,8 @@ import {
   type A2AuditFilter,
 } from "@/lib/admin/a2-policy";
 
+export { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 export type { A2AuditDomain, A2AuditFilter } from "@/lib/admin/a2-policy";
-
-/**
- * Backend 111e00cd returns the persisted command op for tickets and history.
- * Retain action-name fallbacks for old records without a command (and E4 refunds without an order number).
- */
-export const REVIEW_OPERATION_BY_ACTION: Record<string, string> = {
-  提高旧活动奖励: "h4_legacy_event_reward_update", 新增转盘奖项: "h4_wheel_tier_create", 放宽转盘奖项配置: "h4_wheel_tier_update",
-  删除转盘奖项并提高安慰奖: "h4_wheel_tier_delete", 提高转盘奖项概率: "h4_wheel_probabilities_update",
-  首次发布奖励课程: "i7_course_first_publish", 发布奖励课程版本: "i7_course_version_publish", 回滚至有奖励的课程版本: "i7_course_version_rollback",
-};
 
 export type A2OperationType = "fund" | "param" | "acct" | "sos";
 
@@ -40,14 +39,24 @@ interface ApiResult<T> {
 }
 
 export class A2OutcomeUncertainError extends Error {
+  readonly queryMessage: string;
   constructor(message: string, public readonly commandKey: string) {
     // 命令号只留在 commandKey 上，不进句子（全站-标识外露）；机器码细节换成表里的中文，表里没有就不显示；
     // 网络、服务不可用这类说明本身就在说「结果未知／未确认」，不再重复一遍。
     const raw = message.trim();
     const shown = /[一-鿿]/.test(raw) ? raw : ADMIN_ERROR_MESSAGES[raw] ?? "";
     const detail = /结果未知|未确认|是否已生效/.test(shown) ? "" : shown;
-    super(`结果未知，可能已经提交。不要重新填写；查询原结果或按原请求重试，都不会重复提交。${detail ? `（${detail}）` : ""}`);
+    super(`结果未知，可能已经提交。不要重新填写；查询原操作或按原操作重试，都不会重复提交。${detail ? `（${detail}）` : ""}`);
+    this.queryMessage = `结果未知，可能已经提交。不要重新填写，请查询原操作。${detail ? `（${detail}）` : ""}`;
     this.name = "A2OutcomeUncertainError";
+  }
+}
+
+/** 按原号查到的审批单缺字段：调用方按类型认，不比对显示文字。 */
+export class A2ProposalReceiptIncompleteError extends Error {
+  constructor(public readonly ticketId?: string, public readonly createRequestId?: string) {
+    super("提交结果不完整，请稍后再查。");
+    this.name = "A2ProposalReceiptIncompleteError";
   }
 }
 
@@ -77,8 +86,14 @@ type A2FundEffect = "REWARD_SUSPENSION" | "REWARD_RESUMPTION" | "ORDER_REFUND";
 export type A2RuleTaskAction = "CREATE" | "UPDATE" | "ENABLE" | "DISABLE";
 
 interface BackendTicket {
+  createRequestId?: string | null;
+  resultSkuId?: string | null;
+  missionTarget?: unknown;
+  businessResult?: unknown;
+  lastApprovalAttemptResult?: unknown;
   roleGrantsDiff?: unknown;
   disclosureReview?: unknown;
+  v8PromotionSnapshot?: unknown;
   ruleTaskAction?: A2RuleTaskAction | null;
   approveDeniedCode?: number | null;
   approveDeniedMessage?: string | null;
@@ -93,6 +108,7 @@ interface BackendTicket {
   objDisplayName?: string | null;
   beforeValue?: string | null;
   afterValue?: string | null;
+  changes?: unknown;
   phoneCalibrationProposal?: string | null;
   coverageCheckOnApproval?: boolean | null;
   operationCode?: string | null;
@@ -116,6 +132,7 @@ interface BackendTicket {
 interface BackendHistory {
   ruleTaskAction?: A2RuleTaskAction | null;
   operationCode?: string | null;
+  resultSkuId?: string | null;
   id: string;
   action: string;
   st: string;
@@ -139,6 +156,9 @@ interface BackendConfirmCategory {
 }
 
 interface BackendAuditLog {
+  operationCode?: string | null;
+  createRequestId?: string | null;
+  resultSkuId?: string | null;
   id?: number | string | null;
   traceId?: string | null;
   action?: string | null;
@@ -215,11 +235,49 @@ type I5DisclosureReview = { jurisdiction: string; version: string } & (
   | { kind: "MATRIX"; expectedVersion: string; originalCountryCodes?: string[] | null; targetCountryCodes?: string[] | null }
 );
 
+export interface V8PromotionBenefits {
+  purchaseL1Rate?: string;
+  purchaseL2Rate?: string;
+  monthlySalaryUsdt?: string;
+}
+
+export type V8PromotionReward = OpsVRankRewardItem & { voucherName?: string; skuName?: string };
+
+interface V8PromotionSnapshot {
+  originalRank: string;
+  v8Rewards?: V8PromotionReward[];
+  v7?: V8PromotionBenefits;
+  v8?: V8PromotionBenefits;
+}
+
+export type F4ApprovalBusinessResult =
+  | { status: "EXECUTED"; creditedCount: number; amountsByCurrency: Record<string, string>; settlementKey: string }
+  | { status: "NOT_EXECUTED"; reasonCode: string; settlementKey: string };
+
+export type F4ApprovalAttemptResult = {
+  status: "NOT_EXECUTED";
+  reasonCode: "F4_LEADERBOARD_PAUSED" | "COVERAGE_BELOW_REDLINE";
+  attemptedAt: string;
+};
+
+export class F4ApprovalBlockedError extends Error {
+  constructor(message: string, readonly result: F4ApprovalAttemptResult) {
+    super(message);
+  }
+}
+
 export interface A2OperationRow {
+  createRequestId?: string;
+  resultSkuId?: string;
+  missionTarget?: { actionRoute: string; productName: string | null };
+  businessResult?: F4ApprovalBusinessResult;
+  lastApprovalAttemptResult?: F4ApprovalAttemptResult;
+  f4ResultUnreadable?: true;
   /** Persisted backend review only; null is unavailable, four empty arrays are a known empty diff. */
   roleGrantsDiff: A2RoleGrantsDiff | null;
   roleGrantsReview: A2RoleGrantsReview | null;
   disclosureReview?: I5DisclosureReview;
+  v8PromotionSnapshot?: V8PromotionSnapshot;
   ruleTaskAction?: A2RuleTaskAction;
   approveDeniedMessage?: string;
   rejectDeniedMessage?: string;
@@ -244,6 +302,8 @@ export interface A2OperationRow {
   objDisplayName?: string;
   before: string;
   after: string;
+  /** Absent for legacy tickets. Null means a structured snapshot was present but unreadable. */
+  withdrawalChanges?: WithdrawalProposalChanges | null;
   operator: string;
   operatorRole: string;
   type: A2OperationType;
@@ -263,6 +323,7 @@ export interface A2OperationRow {
 export interface A2OperationHistory {
   ruleTaskAction?: A2RuleTaskAction | null;
   operationCode?: string | null;
+  resultSkuId?: string;
   id: string;
   action: string;
   st: string;
@@ -292,6 +353,13 @@ export interface A2AuditLogRow {
   actor: string;
   role: string;
   action: string;
+  actionLabel?: string;
+  approvalAction?: string;
+  operationCode?: string;
+  createRequestId?: string;
+  resultSkuId?: string;
+  beforeValue?: string;
+  afterValue?: string;
   obj: string;
   resourceType?: string;
   resourceId?: string;
@@ -354,6 +422,11 @@ function asAuditValue(value: unknown) {
     : asText(value);
 }
 
+function asTrialPurchaseAuditValue(value: unknown) {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) return asAuditValue(value);
+  return value.length ? value.join("、") : "空清单";
+}
+
 function parseDetail(detailJson: string | null | undefined): Record<string, unknown> {
   if (!detailJson) return {};
   try {
@@ -402,6 +475,58 @@ function readRoleGrantsDiff(value: unknown): A2RoleGrantsDiff | null {
     permissionCodesAdded: row.permissionCodesAdded, permissionCodesRemoved: row.permissionCodesRemoved,
     menuIdsAdded: row.menuIdsAdded, menuIdsRemoved: row.menuIdsRemoved,
   };
+}
+
+function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readH3MissionTarget(value: unknown): A2OperationRow["missionTarget"] {
+  if (!isSnapshotRecord(value)) return undefined;
+  const { actionRoute, productName } = value;
+  if (typeof actionRoute !== "string" || !/^\/pages\/\S+$/.test(actionRoute)
+    || (productName !== null && (typeof productName !== "string" || !productName.trim()))) return undefined;
+  return { actionRoute, productName };
+}
+
+function isSnapshotReward(value: unknown): value is OpsVRankRewardItem & Record<string, unknown> {
+  if (!isSnapshotRecord(value) || typeof value.id !== "string" || !value.id.trim()) return false;
+  switch (value.type) {
+    case "usdt":
+    case "uvt":
+      return typeof value.amountText === "string" && /^\d{1,12}(?:\.\d{1,6})?$/.test(value.amountText)
+        && (value.amount === undefined || (typeof value.amount === "number" && Number.isFinite(value.amount)));
+    case "voucher": return typeof value.voucherId === "string" && !!value.voucherId.trim();
+    case "sku": return typeof value.skuId === "string" && !!value.skuId.trim();
+    case "custom": return typeof value.custom === "string" && !!value.custom.trim();
+    default: return false;
+  }
+}
+
+function readSnapshotBenefits(row: Record<string, unknown>): V8PromotionBenefits | undefined {
+  const rate = (value: unknown) => rankPurchaseRate(typeof value === "number" ? String(value) : value);
+  const purchaseL1Rate = rate(row.purchaseL1Rate);
+  const purchaseL2Rate = rate(row.purchaseL2Rate);
+  const monthlySalaryUsdt = typeof row.monthlySalaryUsdt === "string" && /^\d{1,12}(?:\.\d{1,6})?$/.test(row.monthlySalaryUsdt)
+    ? row.monthlySalaryUsdt : undefined;
+  return purchaseL1Rate || purchaseL2Rate || monthlySalaryUsdt ? { purchaseL1Rate, purchaseL2Rate, monthlySalaryUsdt } : undefined;
+}
+
+function readV8PromotionSnapshot(value: unknown): V8PromotionSnapshot | undefined {
+  if (!isSnapshotRecord(value)) return undefined;
+  const { originalRank, v8Rewards, v7, v8 } = value;
+  if (typeof originalRank !== "string" || !/^V[0-8]$/.test(originalRank)
+    || (v8Rewards != null && !Array.isArray(v8Rewards))
+    || (v7 != null && !isSnapshotRecord(v7)) || (v8 != null && !isSnapshotRecord(v8))) return undefined;
+  const rewardName = (name: unknown) => typeof name === "string" ? name.trim() || undefined : undefined;
+  const rewards = v8Rewards?.every(isSnapshotReward) ? v8Rewards.map(reward => ({
+    ...reward,
+    voucherName: rewardName(reward.voucherName),
+    skuName: rewardName(reward.skuName),
+  })) : undefined;
+  const from = v7 ? readSnapshotBenefits(v7) : undefined;
+  const to = v8 ? readSnapshotBenefits(v8) : undefined;
+  return rewards || from || to ? { originalRank, v8Rewards: rewards, v7: from, v8: to } : undefined;
 }
 
 function isDisclosureLanguageScope(value: unknown): value is string {
@@ -465,10 +590,6 @@ function readI5DisclosureReview(value: unknown, operation: BackendTicket["operat
     draftMatchesFrozenEvidence: typeof draftMatchesFrozenEvidence === "boolean" || draftMatchesFrozenEvidence === null
       ? draftMatchesFrozenEvidence : undefined,
   };
-}
-
-export function isFirstA2DisclosurePublish(review: Extract<I5DisclosureReview, { kind: "PUBLISH" }>): boolean {
-  return !!review.draft && review.previousVersion === null && review.previousVersionSummary === null;
 }
 
 type A2DisclosureSide =
@@ -588,10 +709,51 @@ async function withRoleGrantsNames(rows: A2OperationRow[]): Promise<A2OperationR
     menus.status === "fulfilled" ? menus.value : undefined) } : row);
 }
 
-function fromTicket(ticket: BackendTicket): A2OperationRow {
+const INVALID_F4_BUSINESS_RESULT = "A2_F4_BUSINESS_RESULT_INVALID";
+
+function isF4SettlementOperation(operationCode: BackendTicket["operationCode"]) {
+  return operationCode === "f4_pool_settle" || operationCode === "f4_leaderboard_period_payout";
+}
+
+/** B134 omits results for older tickets. A present result must match the approval or attempt contract. */
+function readF4SettlementResult(value: unknown): F4ApprovalBusinessResult | F4ApprovalAttemptResult | undefined {
+  if (value === undefined) return undefined;
+  const invalid = () => new Error(INVALID_F4_BUSINESS_RESULT);
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw invalid();
+  const { status, creditedCount, amountsByCurrency, settlementKey, reasonCode, attemptedAt } = value as Record<string, unknown>;
+  if (amountsByCurrency === null || typeof amountsByCurrency !== "object" || Array.isArray(amountsByCurrency)) throw invalid();
+  const entries = Object.entries(amountsByCurrency);
+  if (status === "NOT_EXECUTED" && creditedCount === 0 && entries.length === 0) {
+    if (typeof attemptedAt === "string" && attemptedAt.endsWith("Z") && Number.isFinite(Date.parse(attemptedAt)) && settlementKey === undefined
+      && (reasonCode === "F4_LEADERBOARD_PAUSED" || reasonCode === "COVERAGE_BELOW_REDLINE")) return { status, reasonCode, attemptedAt };
+    if (attemptedAt === undefined && typeof settlementKey === "string" && settlementKey.trim()
+      && typeof reasonCode === "string" && /^[A-Z][A-Z0-9_]*$/.test(reasonCode)) return { status, reasonCode, settlementKey };
+  }
+  if (status !== "EXECUTED" || typeof creditedCount !== "number" || !Number.isSafeInteger(creditedCount) || creditedCount <= 0
+    || typeof settlementKey !== "string" || !settlementKey.trim() || !entries.length || attemptedAt !== undefined || reasonCode !== undefined) throw invalid();
+  const amounts = entries.map(([currency, amount]) => {
+    const decimal = typeof amount === "string" ? f4Decimal(amount) : null;
+    if (!/^[A-Z][A-Z0-9]*$/.test(currency) || decimal === null || decimal.startsWith("-") || !/[1-9]/.test(decimal)) throw invalid();
+    return [currency, decimal] as const;
+  });
+  return { status, creditedCount, amountsByCurrency: Object.fromEntries(amounts), settlementKey };
+}
+
+function readF4ApprovalAttempt(value: unknown) {
+  const result = readF4SettlementResult(value);
+  if (result && !("attemptedAt" in result)) throw new Error(INVALID_F4_BUSINESS_RESULT);
+  return result;
+}
+
+function optionalIdentifier(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2OperationRow {
   if (typeof ticket.canApprove !== "boolean" || typeof ticket.canReject !== "boolean") throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
   if (ticket.objDisplayName != null && typeof ticket.objDisplayName !== "string") throw new Error("A2_TICKET_OBJECT_DISPLAY_NAME_INVALID");
-  const ambassadorTicket = !!ticket.ambassadorMaterialProposal || /F\.ambassador\.\d+\.status|(?:批准|驳回)大使申请/.test(`${ticket.obj} ${ticket.action}`);
+  const ambassadorTicket = !!ticket.ambassadorMaterialProposal
+    || !ticket.ruleTaskAction && /F\.ambassador\.\d+\.status|(?:批准|驳回)大使申请/.test(`${ticket.obj} ${ticket.action}`);
   let ambassadorMaterialProposal: F4AmbassadorMaterialProposal | undefined;
   let ambassadorMaterialError: string | undefined;
   if (ambassadorTicket) {
@@ -614,16 +776,32 @@ function fromTicket(ticket: BackendTicket): A2OperationRow {
   }
   let phoneCalibrationProposal: PhoneProposalView | undefined;
   let phoneCalibrationError: string | undefined;
-  if (ticket.obj === "phone-calibration") {
+  if (!ticket.ruleTaskAction && ticket.obj === "phone-calibration") {
     try {
       phoneCalibrationProposal = parsePhoneProposalView(JSON.parse(ticket.phoneCalibrationProposal ?? "null"));
     } catch { phoneCalibrationError = "手机规则申请的详情加载失败，不能执行；可取消后重新提交。"; }
   }
   const roleGrantsDiff = readRoleGrantsDiff(ticket.roleGrantsDiff);
+  const withdrawalSource = ticket.operationCode === "d5_withdrawal_limits" || !ticket.operationCode && ticket.action === "放宽提现参数" ? "D5"
+    : ticket.operationCode === "d7_payout_vnd_config" || !ticket.operationCode && ticket.action === "放宽越南盾提现参数" ? "D7" : undefined;
+  let payoutResults: Pick<A2OperationRow, "businessResult" | "lastApprovalAttemptResult" | "f4ResultUnreadable"> = {};
+  if (isF4SettlementOperation(ticket.operationCode)) {
+    try {
+      const businessResult = readF4SettlementResult(ticket.businessResult);
+      if (businessResult && "attemptedAt" in businessResult) throw new Error(INVALID_F4_BUSINESS_RESULT);
+      payoutResults = { businessResult, lastApprovalAttemptResult: readF4ApprovalAttempt(ticket.lastApprovalAttemptResult) };
+    } catch (error) {
+      if (!tolerateUnreadableResult || !(error instanceof Error) || error.message !== INVALID_F4_BUSINESS_RESULT) throw error;
+      payoutResults = { f4ResultUnreadable: true };
+    }
+  }
   return {
+    ...payoutResults,
+    missionTarget: readH3MissionTarget(ticket.missionTarget),
     roleGrantsDiff,
     roleGrantsReview: roleGrantsDiff ? roleGrantsReview(roleGrantsDiff) : null,
     disclosureReview: readI5DisclosureReview(ticket.disclosureReview, ticket.operationCode),
+    v8PromotionSnapshot: readV8PromotionSnapshot(ticket.v8PromotionSnapshot),
     ruleTaskAction: ticket.ruleTaskAction ?? undefined,
     approveDeniedMessage: ticket.approveDeniedMessage ? formatAdminApiError(ticket.approveDeniedMessage, "这个账号没有批准这张单的权限") : undefined,
     rejectDeniedMessage: ticket.rejectDeniedMessage ? formatAdminApiError(ticket.rejectDeniedMessage, "这个账号没有驳回这张单的权限") : undefined,
@@ -635,6 +813,8 @@ function fromTicket(ticket: BackendTicket): A2OperationRow {
     canReject: ticket.canReject,
     ...(ticket.coverageCheckOnApproval === true ? { coverageCheckOnApproval: true } : {}),
     ...(ticket.operationCode ? { operationCode: ticket.operationCode } : {}),
+    createRequestId: optionalIdentifier(ticket.createRequestId),
+    resultSkuId: normalizeStatus(ticket.status) === "approved" ? optionalIdentifier(ticket.resultSkuId) : undefined,
     ...(ticket.retiredOperation === true ? { retiredOperation: true } : {}),
     fundEffect: ticket.fundEffect ?? undefined,
     refundOrderNo: ticket.refundOrderNo ?? undefined,
@@ -649,6 +829,7 @@ function fromTicket(ticket: BackendTicket): A2OperationRow {
     objDisplayName: ticket.objDisplayName?.trim() || undefined,
     before: ticket.beforeValue?.trim() || "—",
     after: ticket.afterValue?.trim() || "—",
+    ...(withdrawalSource && ticket.changes != null ? { withdrawalChanges: readWithdrawalProposalChanges(withdrawalSource, ticket.changes) } : {}),
     operator: ticket.operator?.trim() || "系统",
     operatorRole: ticket.operatorRole?.trim() || "super",
     type: normalizeType(ticket.type),
@@ -697,7 +878,8 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
   const obj = resolveA2AuditObject(detail.obj, detail.resource, log.resourceType, log.resourceId);
   const beforeVal = detail.before ?? detail.oldValue ?? detail.beforePrice ?? detail.fromStatus ?? detail.from;
   const afterVal = detail.after ?? detail.newValue ?? detail.afterPrice ?? detail.toStatus ?? detail.to;
-  const delta = asText(detail.delta, beforeVal != null || afterVal != null ? `${asAuditValue(beforeVal)} → ${asAuditValue(afterVal)}` : "—");
+  const formatValue = action === H2_BUY_LIST_ACTION ? asTrialPurchaseAuditValue : asAuditValue;
+  const delta = asText(detail.delta, beforeVal != null || afterVal != null ? `${formatValue(beforeVal)} → ${formatValue(afterVal)}` : "—");
   return {
     id: String(log.id ?? `${action}-${log.createdAt ?? Date.now()}`),
     ts: asText(detail.tsLabel, formatTime(log.createdAt)),
@@ -705,6 +887,13 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     actor: asText(detail.actor ?? log.actorUsername, "系统"),
     role: asText(detail.role ?? log.actorType, "ADMIN"),
     action,
+    actionLabel: auditActionFieldLabel(action, detail.field),
+    approvalAction: resourceType === "A2_OPERATION" ? asText(detail.action, "") : undefined,
+    operationCode: optionalIdentifier(log.operationCode ?? detail.operationCode),
+    createRequestId: optionalIdentifier(log.createRequestId ?? detail.createRequestId),
+    resultSkuId: optionalIdentifier(log.resultSkuId ?? detail.resultSkuId),
+    beforeValue: typeof detail.before === "string" ? detail.before : undefined,
+    afterValue: typeof detail.after === "string" ? detail.after : undefined,
     obj,
     resourceType,
     resourceId: asText(log.resourceId, ""),
@@ -733,15 +922,33 @@ async function normalizeOverview(data: BackendOverview | null | undefined): Prom
       weeklyExpired: toNumber(stats.weeklyExpired),
       weeklyWithdrawn: toNumber(stats.weeklyWithdrawn),
     },
-    operationQueue: await withRoleGrantsNames((data?.operationQueue ?? []).map(fromTicket)),
-    operationHistory: (data?.operationHistory ?? []).map((row) => ({ ...row })),
+    operationQueue: await withRoleGrantsNames((data?.operationQueue ?? []).map(ticket => fromTicket(ticket, true))),
+    operationHistory: (data?.operationHistory ?? []).map((row) => ({ ...row,
+      resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
+    })),
     mechanismParams: (data?.mechanismParams ?? []).map((row) => ({ ...row, locked: !!row.locked })),
     confirmCategories: (data?.confirmCategories ?? []).map((row) => ({ ...row })),
     recentLogs: (data?.recentLogs ?? []).map(fromLog),
   };
 }
 
-async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; commandKey?: string; strictOutcome?: boolean | "proposal"; f5Status?: boolean; f4Payout?: boolean }) {
+/** Jackson emits BigDecimal as JSON numbers. Keep the lexemes in B102's flat array of changes and network maps. */
+function preserveWithdrawalChangeNumbers(text: string) {
+  return text.replace(/("changes"\s*:\s*\[(?:[^"\[\]]|"(?:\\.|[^"\\])*")*\])|"(?:\\.|[^"\\])*"/g, (token, changes: string | undefined) => {
+    if (!changes) return token;
+    return changes.replace(/("(?:before|after|trc20|bep20|erc20)"\s*:\s*)(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+      (match, key: string | undefined, number: string | undefined) => key ? `${key}"${number}"` : match);
+  });
+}
+
+/** B134 amounts are JSON numbers. Retain the original decimal digits for the receipt. */
+function preserveF4BusinessResultAmounts(text: string) {
+  return text.replace(/("amountsByCurrency"\s*:\s*\{(?:[^"{}]|"(?:\\.|[^"\\])*")*\})|"(?:\\.|[^"\\])*"/g, (token, amounts: string | undefined) => {
+    return amounts?.replace(/("[A-Z][A-Z0-9]*"\s*:\s*)(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"') ?? token;
+  });
+}
+
+async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; commandKey?: string; strictOutcome?: boolean | "proposal"; f5Status?: boolean; f4Payout?: boolean; createRequestId?: string }) {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -765,7 +972,10 @@ async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPref
     }
     throw error;
   }
-  const result = (await response.text().then(text => JSON.parse(text.replace(/("(?:originalAmountUsdt|refundAmountUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?)(?=\s*[,}])/g, '$1"$2"'))).catch(() => null)) as ApiResult<T> | null;
+  const result = (await response.text().then(text => {
+    const exactMoney = text.replace(/("(?:originalAmountUsdt|refundAmountUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?)(?=\s*[,}])/g, '$1"$2"');
+    return JSON.parse(preserveF4BusinessResultAmounts(preserveWithdrawalChangeNumbers(exactMoney)));
+  }).catch(() => null)) as ApiResult<T> | null;
   // 41a552fa checks coverage before the first F4 payout write. Other 503s remain unknown.
   const f4PayoutCoverageRefusal = init?.f4Payout === true && response.status === 503
     && result?.code === 503 && result.message === "COVERAGE_SNAPSHOT_UNAVAILABLE";
@@ -808,8 +1018,13 @@ async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPref
         init.commandKey,
       );
     }
-    throw Object.assign(new Error(await monthlyTargetPoolErrorText(result?.message, result?.data)
-      ?? formatAdminApiError(result?.message, `A2_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read", result?.data)), {
+    const attempt = init?.f4Payout && (result?.code === 409 && result.message === "F4_LEADERBOARD_PAUSED"
+      || result?.code === 422 && result.message === "COVERAGE_BELOW_REDLINE")
+      ? readF4ApprovalAttempt((result.data as { businessResult?: unknown } | undefined)?.businessResult) : undefined;
+    if (attempt && attempt.reasonCode !== result?.message) throw new Error(INVALID_F4_BUSINESS_RESULT);
+    const message = await monthlyTargetPoolErrorText(result?.message, result?.data, init?.createRequestId)
+      ?? formatAdminApiError(result?.message, `A2_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read", result?.data);
+    throw Object.assign(attempt ? new F4ApprovalBlockedError(message, attempt) : new Error(message), {
       status: response.ok && typeof result?.code === "number" ? result.code : response.status,
       httpStatus: response.status,
       apiCode: result?.code,
@@ -864,21 +1079,44 @@ export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue =
       operationQueueInvalidCount += 1;
       continue;
     }
-    try { operationQueue.push(fromTicket(row)); }
+    try { operationQueue.push(fromTicket(row, true)); }
     catch { operationQueueInvalidCount += 1; }
   }
   return { ...await normalizeOverview({ ...data, operationQueue: [] }), operationQueue: await withRoleGrantsNames(operationQueue), operationQueueInvalidCount };
 }
 
-export async function approveA2Operation(operationId: string, reason: string, commandKey?: string, operationCode?: string) {
-  const row = await a2Request<BackendTicket>(`/operations/${encodeURIComponent(operationId)}/approve`, {
-    method: "POST",
-    body: JSON.stringify({ reason }),
-    f5Status: operationCode === "f_commission_status",
-    f4Payout: operationCode === "f4_pool_settle" || operationCode === "f4_leaderboard_period_payout",
-    ...(commandKey ? { commandKey } : { idempotencyPrefix: "a2-operation-approve" }),
-  });
-  return (await withRoleGrantsNames([fromTicket(row)]))[0];
+/** The proposal audit record contains the server-frozen before/after snapshots. */
+export async function fetchA2ProposalLog(operationId: string, signal?: AbortSignal): Promise<A2AuditLogRow | undefined> {
+  const query = new URLSearchParams({ action: "A2_OPERATION_PROPOSED", resourceType: "A2_OPERATION", resourceId: operationId, limit: "1" });
+  const rows = await a2Request<BackendAuditLog[]>(`/logs?${query}`, { signal });
+  const row = Array.isArray(rows) && rows.find(row => row?.action === "A2_OPERATION_PROPOSED"
+    && row.resourceType === "A2_OPERATION" && row.resourceId === operationId && row.result === "SUCCESS");
+  return row ? fromLog(row) : undefined;
+}
+
+export async function approveA2Operation(operationId: string, reason: string, commandKey?: string, operationCode?: string, createRequestId?: string) {
+  let ticket: A2OperationRow;
+  try {
+    const row = await a2Request<BackendTicket>(`/operations/${encodeURIComponent(operationId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+      f5Status: operationCode === "f_commission_status",
+      f4Payout: isF4SettlementOperation(operationCode),
+      createRequestId,
+      ...(commandKey ? { commandKey } : { idempotencyPrefix: "a2-operation-approve" }),
+    });
+    try { ticket = fromTicket(row); }
+    catch (error) {
+      if (commandKey && operationCode === "e1_sku_create") throw new A2OutcomeUncertainError(E1_CREATE_NUMBER_UNREAD, commandKey);
+      throw error;
+    }
+  } catch (error) {
+    if (commandKey && error instanceof Error && error.message === INVALID_F4_BUSINESS_RESULT) {
+      throw new A2OutcomeUncertainError(error.message, commandKey);
+    }
+    throw error;
+  }
+  return (await withRoleGrantsNames([ticket]))[0];
 }
 
 export async function rejectA2Operation(operationId: string, reason: string, commandKey?: string) {
@@ -965,16 +1203,17 @@ function hasProposalTicketFacts(row: BackendTicket) {
     && ["pending", "approved", "rejected", "withdrawn", "expired"].includes(row.status ?? "");
 }
 
-export async function fetchA2ProposalByKey(commandKey: string, strictNotFound = false, strictTicket: false | "a" | "f" | "metadata" | "h8" = false): Promise<A2OperationRow | null> {
+export async function fetchA2ProposalByKey(commandKey: string, strictNotFound = false, strictTicket: false | "a" | "f" | "metadata" | "h8" | "e1" = false): Promise<A2OperationRow | null> {
   try {
     const row = await a2Request<BackendTicket>(`/operations/proposals/by-idempotency-key?${new URLSearchParams({ idempotencyKey: commandKey })}`);
-    if (!row || typeof row.id !== "string" || !row.id || typeof row.status !== "string") throw new Error("提交结果不完整，请稍后再查。");
+    if (strictTicket === "e1") return readE1ProposalReceipt(row);
+    if (!row || typeof row.id !== "string" || !row.id || typeof row.status !== "string") throw new A2ProposalReceiptIncompleteError();
     // A requires raw action; F does not. B5 additionally requires operation metadata and normalizes status.
     if (strictTicket && strictTicket !== "h8" && (typeof row.obj !== "string" || typeof row.mine !== "boolean"
       || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(strictTicket === "metadata" ? row.status.trim().toLowerCase() : row.status)
       || strictTicket !== "f" && typeof row.action !== "string"
       || strictTicket === "metadata" && typeof row.operationCode !== "string")) {
-      throw new Error("提交结果不完整，请稍后再查。");
+      throw new A2ProposalReceiptIncompleteError();
     }
     if (strictTicket === "h8" && !validH8CommandTicket(row)) throw new Error("H8_PROPOSAL_RECEIPT_INVALID");
     return (await withRoleGrantsNames([fromTicket(row)]))[0];
@@ -983,6 +1222,16 @@ export async function fetchA2ProposalByKey(commandKey: string, strictNotFound = 
         && (!strictNotFound || "backendMessage" in failure && failure.backendMessage === "A2_PROPOSAL_NOT_FOUND")) return null;
     throw failure;
   }
+}
+
+function readE1ProposalReceipt(row: BackendTicket) {
+  const incomplete = () => new A2ProposalReceiptIncompleteError(
+    row?.mine === false || row?.operationCode && row.operationCode !== "e1_sku_create" ? undefined : optionalIdentifier(row?.id),
+    optionalIdentifier(row?.createRequestId),
+  );
+  if (!hasProposalTicketFacts(row) || !optionalIdentifier(row.id)) throw incomplete();
+  try { return fromTicket(row); }
+  catch { throw incomplete(); }
 }
 
 /** H8 consumes command metadata added in backend 111e00cd, before display normalization. */
@@ -1021,9 +1270,11 @@ export async function createA2OperationProposal(input: {
   const row = await a2Request<BackendTicket>("/operations", {
     method: "POST",
     strictOutcome,
+    createRequestId: input.command.op === "e1_sku_create" ? optionalIdentifier(input.command.params.createRequestId) : undefined,
     body: JSON.stringify(input),
     ...(commandKey ? { commandKey } : { idempotencyPrefix: "a2-operation-proposal" }),
   });
+  if (strictTicket && input.command.op === "e1_sku_create") return readE1ProposalReceipt(row);
   if (strictOutcome && (!row || typeof row.id !== "string" || !row.id
       || strictOutcome === "proposal" && (typeof row.obj !== "string" || typeof row.mine !== "boolean"
         || typeof row.operationCode !== "string" || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(row.status ?? "")))) {

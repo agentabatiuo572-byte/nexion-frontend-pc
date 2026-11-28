@@ -20,16 +20,18 @@ import {
 } from "@/lib/admin/h-client";
 import { fetchA2Overview } from "@/lib/admin/a2-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { rebaseTerminalDraft, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
+import { h3WeeklyZoneLabel as zoneLabel } from "@/lib/admin/h3-weekly-zone-labels";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import type { HCtx } from "./types";
 
 const DEFAULT_ZONE = "Asia/Ho_Chi_Minh";
-const ZONE_NAMES: Record<string, string> = { "Asia/Ho_Chi_Minh": "越南时间", "Asia/Shanghai": "中国时间", "Asia/Bangkok": "泰国时间", "Asia/Jakarta": "印尼西部时间", "Asia/Manila": "菲律宾时间", "Asia/Singapore": "新加坡时间", "Asia/Tokyo": "日本时间", "Asia/Seoul": "韩国时间" };
-export const REGION_APPROVER = "另一位管理员";
+export const REGION_APPROVER = "另一位超级管理员";
 
 /** Read policy/A2 authority and preserve the draft baseline until an explicit submission. */
-export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType<typeof h3WeeklyRegionPolicyParams>, reason: string, before: string, after: string) => Promise<void>, commandState: () => { pending: boolean; blocked: boolean }) {
+export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType<typeof h3WeeklyRegionPolicyParams>, reason: string, before: string, after: string, baseline: H3WeeklyRegionMapping[]) => Promise<void>,
+  commandState: () => { pending: boolean; blocked: boolean }, recoveredDraft: () => (TerminalDraft<H3WeeklyRegionMapping[]> & { revision?: number }) | undefined) {
   const canRead = ctx.can("growth_h3_read");
   const canWrite = ctx.can("growth_h3_write");
   const [policy, setPolicy] = useState<H3WeeklyRegionPolicy | null>(null);
@@ -41,8 +43,24 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
   const [pendingReview, setPendingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const generation = useRef(0);
+  const fresh = useRef(false);
+  const rebaseMappings = (beforeRows: H3WeeklyRegionMapping[], desiredRows: H3WeeklyRegionMapping[], currentRows: H3WeeklyRegionMapping[]) => {
+    const byCode = (rows: H3WeeklyRegionMapping[]) => Object.fromEntries(rows.map(row => [row.callingCode, row.zoneId]));
+    const before = byCode(beforeRows), desired = byCode(desiredRows), latest = byCode(currentRows);
+    const codes = new Set([...Object.keys(before), ...Object.keys(desired), ...Object.keys(latest)]);
+    const extend = (values: Record<string, string>) => Object.fromEntries([...codes].map(code => [code, values[code]]));
+    const rebased = rebaseTerminalDraft(extend(before), extend(desired), extend(latest));
+    for (const code of rebased.overlap) rebased.value[code] = latest[code];
+    if (rebased.others.length) {
+      const others = rebased.others.map(code => `${code} ${before[code] ?? "未设置"} → ${latest[code] ?? "未设置"}`);
+      const mine = rebased.mine.map(code => `${code} ${desired[code] ?? "移除"}`);
+      ctx.toast(`别人改过：${others.join("、")}。原拟改：${mine.join("、") || "无"}。${rebased.overlap.length ? `请重新选择 ${rebased.overlap.join("、")} 的规则。` : "请核对合并后的规则。"}`, "warn");
+    }
+    return Object.entries(rebased.value).filter(([, zoneId]) => zoneId).map(([callingCode, zoneId]) => ({ callingCode, zoneId }));
+  };
   const reload = async (rebase = false) => {
     const request = ++generation.current;
+    fresh.current = false;
     setLoading(true);
     try {
       const [rules, audit] = await Promise.allSettled([
@@ -52,7 +70,11 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
       if (request !== generation.current) return;
       if (rules.status === "rejected") throw rules.reason;
       setPolicy(rules.value);
-      if (rebase) setDraftBase(rules.value);
+      if (rebase) {
+        if (draftBase && draft) setDraft(rebaseMappings(draftBase.mappings, draft, rules.value.mappings));
+        setDraftBase(rules.value);
+      }
+      fresh.current = true;
       setError(null);
       if (audit.status === "rejected") {
         setReviewError("审批进度读取失败，请刷新后重试；暂不能再次提交。");
@@ -65,6 +87,7 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
           setPendingReview(false);
         }
       }
+      return rules.value;
     } catch (cause) {
       if (request === generation.current) setError(displayAdminReadError(cause));
     } finally {
@@ -82,6 +105,17 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
     || JSON.stringify(draftBase.nextActivation) !== JSON.stringify(policy.nextActivation));
   const describe = (rows: H3WeeklyRegionMapping[]) => rows.length
     ? rows.map(row => `${row.callingCode} → ${row.zoneId}`).join("；") : "全部区号使用越南时间";
+  const openEditor = () => {
+    if (!policy || commandBlocked || pending) return;
+    setDraftBase(policy);
+    const saved = recoveredDraft();
+    if (!saved?.before) {
+      if (saved && saved.revision !== policy.revision) ctx.toast("原区号规则缺少修改前的内容，已显示最新规则，请重新选择拟改项。", "warn");
+      setDraft((saved?.revision === policy.revision ? saved.desired : policy.mappings).map(row => ({ ...row })));
+      return;
+    }
+    setDraft(rebaseMappings(saved.before, saved.desired, policy.mappings));
+  };
   const submit = () => {
     if (!policy || !draftBase || !draft || invalid || loading || error || reviewError || pending || commandBlocked || staleDraft || !canWrite) return;
     const params = h3WeeklyRegionPolicyParams(draftBase, draft);
@@ -103,11 +137,11 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
       </Facts>,
       statedBrief: { impact: "只改之后每个用户新一周的切换时区；已开始的一周、已发布的每周任务不重写。", check: "核对每个区号对应的时区；理由写清依据或工单号。" },
       confirmLabel: "提交审批",
-      coverageLead: "这项修改要另一位管理员批准",
+      coverageLead: "这项修改要另一位超级管理员批准",
       amplifies: true,
       run: async reason => {
-        if (loading || error || reviewError || staleDraft || commandState().blocked) throw new Error("请先查询原结果并刷新地区规则，再发起新的修改。");
-        await submitProposal(params, reason, describe(draftBase.mappings), describe(params.mappings));
+        if (loading || error || reviewError || staleDraft || commandState().blocked) throw new Error("请先查询原操作并刷新地区规则，再发起新的修改。");
+        await submitProposal(params, reason, describe(draftBase.mappings), describe(params.mappings), draftBase.mappings);
         await reload();
         setDraft(null);
       },
@@ -115,7 +149,7 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
   };
   return {
     canRead, canWrite, canReadA2, policy, draft, setDraft, draftBase, setDraftBase, loading, error, reviewError,
-    invalid, commandBlocked, pending: !!pending, staleDraft: !!staleDraft, reload, submit,
+    invalid, commandBlocked, pending: !!pending, staleDraft: !!staleDraft, reload, submit, openEditor, isReady: () => fresh.current,
   };
 }
 
@@ -153,7 +187,6 @@ function windowText(zone: string, now: number) {
   if (!window) return "—";
   return <Cell main={`${businessStamp(window.start)}（${weekdayText(window.start)}）起`} sub={`到 ${businessStamp(window.end)}（${weekdayText(window.end)}）`} />;
 }
-const zoneLabel = (zone: string) => ZONE_NAMES[zone] ?? "";
 
 // ===== 用户现在实际在的一周（H3-BE-09，后端 5278e138 WeeklyRegionPolicyService.actualAssignments）=====
 // 按分配时记下的区号分组；同一区号可以有几段。和「常规的一周」对不上时标出来，原因只写后端能证明的：时区不同、不是整周、旧规则。
@@ -211,11 +244,11 @@ function ActualSummary({ actual }: { actual: H3ActualWeeklyAssignments }) {
 }
 
 export function H3RegionPanel({ region, canAudit }: { region: H3RegionState; canAudit: boolean }) {
-  const { canRead, canWrite, canReadA2, policy, draft, setDraft, setDraftBase, draftBase, loading, error, reviewError, invalid, pending, commandBlocked, staleDraft, reload, submit } = region;
+  const { canRead, canWrite, canReadA2, policy, draft, setDraft, draftBase, loading, error, reviewError, invalid, pending, commandBlocked, staleDraft, reload, submit, openEditor } = region;
   if (!canRead) return null;
   const now = Date.now();
   const firstUnset = policy?.revision === 0 && !policy.nextActivation;
-  const editBlock = loading ? "正在读取地区规则" : error ? "地区规则读取失败，读到后才能编辑" : reviewError ? reviewError : pending ? "已有一份修改在等批准，批准或驳回前不能再改" : commandBlocked ? "这一项结果未知，请先查询原结果" : firstUnset ? "首次生效时间还没确定，暂时不能提交修改" : undefined;
+  const editBlock = loading ? "正在加载地区规则" : error ? "地区规则读取失败，读到后才能编辑" : reviewError ? reviewError : pending ? "已有一份修改在等批准，批准或驳回前不能再改" : commandBlocked ? "这一项结果未知，请先查询原操作" : firstUnset ? "首次生效时间还没确定，暂时不能提交修改" : undefined;
   const rows = draft ?? policy?.mappings ?? [];
   // 编辑时只看规则本身；实际一列只在查看时出现，旧后端没给就不出现。
   const actual = !draft ? policy?.actualAssignments : undefined;
@@ -227,7 +260,7 @@ export function H3RegionPanel({ region, canAudit }: { region: H3RegionState; can
   const actions = <>
     <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void reload()}>刷新</Button>
     {canWrite && !draft && policy && <Button size="sm" icon={<Pencil size={14} aria-hidden />} disabledReason={editBlock}
-      onClick={() => { setDraftBase(policy); setDraft(policy.mappings.map(row => ({ ...row }))); }}>编辑区号规则</Button>}
+      onClick={openEditor}>编辑区号规则</Button>}
   </>;
   return (
     <Panel title="每周从哪个时区切换" icon={Globe} tone="role-3" sub={sub} actions={actions} data-proof="h3-weekly-region"
@@ -235,8 +268,8 @@ export function H3RegionPanel({ region, canAudit }: { region: H3RegionState; can
         <p>按用户注册手机号的区号决定时区，每周一 00:00（那个时区）开始新的一周。没设置的区号用越南时间。看的是注册时的区号，不是语言或现在的 IP。</p>
         <p>修改要提交审批，{REGION_APPROVER}批准后，每个用户从他自己的下一周开始按新规则；本周已开始的不变。团队和财务的周期不受影响。</p>
       </>}>
-      {loading && !policy && <BlockState state="loading" title="地区规则读取中…" />}
-      {error && <BlockState state="error" title="地区规则读取失败" detail={`${error} · 读到之前不能编辑。`} onRetry={() => void reload()} />}
+      {loading && !policy && <BlockState state="loading" title="地区规则正在加载…" />}
+      {error && <BlockState state="error" title="地区规则加载失败" detail={`${error} · 读到之前不能编辑。`} onRetry={() => void reload()} />}
       {pending && <Notice tone="warn" title="区号规则的修改在等批准">
         <p>{`${REGION_APPROVER}批准前仍按下面的规则；批准后刷新这里核对。`}{canReadA2 ? "" : "你没有查看审批的权限，请让有权限的同事核对结果。"}</p>
         {canReadA2 && canAudit && <p><Link className="rd-link" href="/platform/audit" prefetch={false}>查看审批进度</Link></p>}

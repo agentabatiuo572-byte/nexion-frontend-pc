@@ -6,39 +6,24 @@
  */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Archive, CircleAlert, CircleCheck, CircleHelp, CircleSlash, Clock3, Hourglass, Lock, Smartphone } from "lucide-react";
-import { Explain, MoreMenu, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
+import { Archive, CircleAlert, CircleCheck, CircleHelp, CircleSlash, Clock3, CornerDownRight, Hourglass, Lock, Smartphone } from "lucide-react";
+import { Button, Explain, MoreMenu, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
-import { TASK_ACTION_ROUTE_LABELS, TASK_CATEGORY_LABELS, legacyAssetText } from "@/lib/admin/config-help/h3-task";
+import { TASK_CATEGORY_LABELS, isH3RoiMission, legacyAssetText } from "@/lib/admin/config-help/h3-task";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { H3QuestEventBinding } from "@/lib/admin/h-client";
 import { h3Decimal, h3HasConfigValue, h3MissionEnableRefusal, type H3PendingApproval, type H3PendingMissionCreation, type H3TaskContract } from "@/lib/admin/h3-contract";
+import { amountDisplay } from "@/lib/format";
 
 export type QuestTask = Record<string, any>;
 
 // 叫法表放在 lib/admin/config-help/h3-task.ts，A2 审批单也用；这里照旧导出，H3 各文件的引用不变。
-export { TASK_ACTION_ROUTE_LABELS, TASK_CATEGORY_LABELS, legacyAssetText };
+export { TASK_CATEGORY_LABELS, legacyAssetText };
 
 export type { H3Model } from "@/lib/admin/h3-contract";
 
 // ===== 选项表：照旧页面原样 =====
 export const TASK_CATEGORY_OPTIONS = ["wallet", "explore", "recommend", "identity", "social"];
-export const TASK_ACTION_ROUTES = [
-  "/pages/missions/missions",
-  "/pages/me/profile",
-  "/pages/me/wallet-cards-new",
-  "/pages/me/wallet-topup",
-  "/pages/me/wallet-exchange",
-  "/pages/me/wallet-repurchase",
-  "/pages/me/devices",
-  "/pages/earn/earn",
-  "/pages/store/store",
-  "/pages/store/detail?id=stellarbox-s1",
-  "/pages/team/team",
-  "/pages/team/commissions",
-  "/pages/learn/courses",
-  "/pages/genesis/marketplace",
-];
 
 // 只暴露 Java OpsGrowthController 已接受的规范事件，避免运营手填 JSON 或拼接事件名。
 export const H3_BINDING_EVENT_PRODUCERS: Record<string, H3QuestEventBinding["producer"]> = {
@@ -82,7 +67,13 @@ export const H3_BINDING_USER_FIELD_LABELS: Record<string, string> = {
   inviter_user_id: "邀请人",
 };
 const PRODUCER_LABELS: Record<string, string> = { ORDER: "订单", REFERRAL: "邀请", LEARNING: "学习", DEVICE: "设备", COMMISSION: "团队奖励", SYSTEM: "系统" };
-export const producerText = (producer: string) => PRODUCER_LABELS[producer] ?? producer;
+function bindingLookup<T>(labels: Record<string, T>, value: string): T | undefined {
+  return Object.hasOwn(labels, value) ? labels[value] : undefined;
+}
+export const producerText = (producer: string) => bindingLookup(PRODUCER_LABELS, producer) ?? "来源待核对";
+export const bindingUserFieldText = (field: string) => bindingLookup(H3_BINDING_USER_FIELD_LABELS, field) ?? "归属待核对";
+export const bindingEventProducer = (eventType: string) => bindingLookup(H3_BINDING_EVENT_PRODUCERS, eventType);
+export const bindingEventLabel = (eventType: string) => bindingLookup(H3_BINDING_EVENT_LABELS, eventType);
 
 // ===== 取值小工具：照旧页面原样 =====
 export function text(value: unknown, fallback = "-") {
@@ -166,14 +157,12 @@ export function sumDecimal(values: string[]): string | null {
   return scale ? `${raw.slice(0, raw.length - scale)}.${raw.slice(raw.length - scale)}`.replace(/\.?0+$/, "") : raw;
 }
 
-/** 千分位只给整数部分，编号不走这里。 */
+/** 金额按全站写法（amountDisplay）：千分位、去掉末尾 0、整数不写小数点，不舍入；编号不走这里。 */
 export function amountText(value: string | null) {
   if (value == null) return null;
   if (value.includes(",")) return value;
   const decimal = h3Decimal(value);
-  if (decimal === null) return value;
-  const [whole, frac] = decimal.split(".");
-  return `${BigInt(whole).toLocaleString("en-US")}${frac ? `.${frac}` : ""}`;
+  return decimal === null ? value : amountDisplay(decimal);
 }
 
 /** 首日三档奖励「全额 / 宽限 / 0 UVT」。读不懂时返回 null，页面照原文显示。 */
@@ -208,8 +197,8 @@ export function TaskStatusTag({ task }: { task: QuestTask }) {
 
 export function unknownTag(kind: "direct" | "approval") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "direct"
-    ? "提交时没收到确定结果，可能已经生效。可以查询原结果；24 小时内也可以按原请求重试，不会重复执行。"
-    : "提交时没收到确定结果，可能已经建了审批单。可以查询原结果；24 小时内也可以按原请求重试，不会建第二张。"}>结果未知</StatusTag>;
+    ? "提交时没收到确定结果，可能已经生效。可以查询原操作；24 小时内也可以按原操作重试，不会重复执行。"
+    : "提交时没收到确定结果，可能已经建了审批单。先查询原操作；明确查不到、没过 24 小时才能按原操作重试，不会建第二张。"}>结果未知</StatusTag>;
 }
 
 export function pendingTag(approver = "另一位超级管理员", note = "批准前什么都不变；审批结束前这页不能再改这一项。") {
@@ -254,7 +243,7 @@ export function H3PendingLine({ approval, format, auditHref, label }: { approval
       {label && <span className="h3-pending-label">{label}</span>}
       {lockedTag()}
       <span>读不出申请内容</span>
-      {auditHref && <Link className="rd-link" href={auditHref} prefetch={false}>去核对</Link>}
+      {auditHref && <Link className="rd-link" href={auditHref} prefetch={false}>去核对 →</Link>}
     </span>;
   }
   // 现在的值就在这一项旁边，行里只写申请改成什么；提交时的原值放说明里。
@@ -269,7 +258,12 @@ export function H3PendingLine({ approval, format, auditHref, label }: { approval
 }
 
 /** 申请新建、还没批准的任务：不是正式任务，不做成任务卡；奖励没给就是「—」。 */
-export function H3CreationList({ rows, typeLabel, auditHref }: { rows: H3PendingMissionCreation[]; typeLabel: (type: string | null) => string; auditHref: (code: string | null) => string | undefined }) {
+export function H3CreationList({ rows, typeLabel, auditHref, routeLabels }: {
+  rows: H3PendingMissionCreation[];
+  typeLabel: (type: string | null) => string;
+  auditHref: (code: string | null) => string | undefined;
+  routeLabels: Record<string, string>;
+}) {
   const [open, setOpen] = useState(false);
   if (rows.length === 0) return null;
   const shown = open ? rows : rows.slice(0, 3);
@@ -286,10 +280,11 @@ export function H3CreationList({ rows, typeLabel, auditHref }: { rows: H3Pending
       {shown.map((row, index) => {
         const reward = row.rewardPoints == null ? "—" : `${amountText(String(row.rewardPoints))} UVT`;
         const href = auditHref(row.missionCode);
+        const route = row.actionRoute ? routeLabels[row.actionRoute] ?? row.actionRoute : undefined;
         return <li key={row.ticketId ?? `${row.missionCode}-${index}`}>
           <span className="h3-creating-state">{backendPendingTag(row, <>新建「{row.missionName ?? "—"}」，奖励 {reward}</>)}</span>
           <span className="h3-creating-name"><b>{row.missionName ?? "—"}</b><span data-mono="">{row.missionCode ?? "—"}</span></span>
-          <span className="h3-creating-facts">{`${typeLabel(row.missionType)} · 奖励 ${reward}`}</span>
+          <span className="h3-creating-facts">{`${typeLabel(row.missionType)} · 奖励 ${reward}`}{route && ` · 点「去完成」跳到 ${route}`}</span>
           <span className="h3-pending-who">{submittedText(row.submittedBy, row.submittedAt, false)}</span>
           <span className="h3-creating-go">{href && <Link className="rd-link" href={href} prefetch={false}>看审批单</Link>}</span>
         </li>;
@@ -301,21 +296,19 @@ export function H3CreationList({ rows, typeLabel, auditHref }: { rows: H3Pending
 
 /** 申请已建单，但这次没查到审批进度：只能查询，不会重发。 */
 export function acknowledgedTag() {
-  return <StatusTag tone="neutral" icon={Clock3} explain="申请已建单，这次没查到审批进度。点「查询原结果」再查；不会重发。">已建单</StatusTag>;
+  return <StatusTag tone="neutral" icon={Clock3} explain="申请已建单，这次没查到审批进度。点「查询原操作」再查；不会重发。">已建单</StatusTag>;
 }
 
-export function expiredTag(kind: "direct" | "approval") {
-  return <StatusTag tone="neutral" icon={Hourglass} explain={kind === "direct"
-    ? "原请求超过 24 小时，不能再重试，只能查询；查询读到的是现在的值，不能据此认定原操作成没成，记录继续保留。"
-    : "原申请超过 24 小时，不能再重试，只能查询原审批单。明确查不到这张单时可以解除。"}>已过期</StatusTag>;
+export function expiredTag() {
+  return <StatusTag tone="neutral" icon={Hourglass}>已过期</StatusTag>;
 }
 
 // ===== 任务卡 =====
 export type TaskCardProps = {
   task: QuestTask;
   name: string;
-  /** 这个任务的完成条件：按 questCode 对上的绑定。 */
-  bindings: H3QuestEventBinding[];
+  routeLabel?: string;
+  completion: { text: string; hasEvent: boolean };
   reward: ReactNode;
   rewardNote?: ReactNode;
   localeGaps: string[];
@@ -326,17 +319,26 @@ export type TaskCardProps = {
   menu?: MoreMenuItem[];
 };
 
-export function bindingEventText(binding: H3QuestEventBinding) {
-  return H3_BINDING_EVENT_LABELS[binding.eventType] ?? binding.eventType;
+export function eventTypeText(eventType: string) {
+  return bindingEventLabel(eventType) ?? "无法识别的事件";
 }
 
-export function TaskCard({ task, name, bindings, reward, rewardNote, localeGaps, pending, selected, onOpen, primary, menu }: TaskCardProps) {
+export function bindingEventText(binding: Pick<H3QuestEventBinding, "eventType">) {
+  return eventTypeText(binding.eventType);
+}
+
+export function taskCompletionEvents(task: QuestTask) {
+  return task.completionType === "event" ? text(task.completionEvent, "").split(", ").filter(Boolean) : [];
+}
+
+export function taskCompletionEventText(task: QuestTask) {
+  return taskCompletionEvents(task).map(eventTypeText).join("、");
+}
+
+export function TaskCard({ task, name, routeLabel, completion, reward, rewardNote, localeGaps, pending, selected, onOpen, primary, menu }: TaskCardProps) {
   const status = taskStatusOf(task);
-  const enabled = bindings.filter((binding) => Number(binding.status) === 1);
-  const unbound = taskUnbound(task);
-  const warn = status === "active" && unbound;
+  const warn = activeUnbound(task);
   const route = text(task.href, "");
-  const code = text(task.taskCode ?? task.missionCode ?? task.id, "");
   return (
     <article className="h3-card" data-selected={selected ? "" : undefined} data-warn={warn ? "" : undefined} data-dim={status === "archived" ? "" : undefined} aria-label={name}>
       <header className="h3-card-head">
@@ -348,20 +350,20 @@ export function TaskCard({ task, name, bindings, reward, rewardNote, localeGaps,
         <h3 className="h3-card-title">
           <button type="button" className="h3-card-open" onClick={onOpen} aria-label={`看任务详情：${name}`}>{name}</button>
         </h3>
-        <span className="h3-card-code" data-mono="">{code || "—"}</span>
+        <span className="h3-card-code" data-mono="" aria-hidden="true">&nbsp;</span>
       </header>
       <dl className="h3-card-facts">
         <div data-warn={warn ? "" : undefined}>
           <dt>做了什么算完成</dt>
-          <dd>{!unbound && enabled.length > 0
-            ? enabled.map(bindingEventText).join("、")
+          <dd>{completion.hasEvent
+            ? completion.text
             : warn
-              ? <span className="h3-card-alert"><CircleAlert size={14} aria-hidden />没绑定完成事件，用户做不完</span>
-              : <span className="h3-card-muted">{bindings.length > 0 ? `没有启用的条件（${bindings.length} 条已停用）` : "还没有完成条件"}</span>}</dd>
+              ? <span className="h3-card-alert"><CircleAlert size={14} aria-hidden />{completion.text}</span>
+              : <span className="h3-card-muted">{completion.text}</span>}</dd>
         </div>
         <div>
-          <dt>点了跳到</dt>
-          <dd>{route ? TASK_ACTION_ROUTE_LABELS[route] ?? <span data-mono="">{route}</span> : "—"}</dd>
+          <dt>点「去完成」跳到</dt>
+          <dd>{route ? routeLabel ?? <span data-mono="">{route}</span> : "—"}</dd>
         </div>
         <div>
           <dt>奖励</dt>
@@ -499,12 +501,28 @@ export function PhaseStrip({ items, currentPhase, action, mark }: {
 }
 
 // ===== App 上的样子 =====
-export type PreviewTask = { key: string; names: Record<"en" | "zh" | "vi", string>; source: string; category: string; route: string; reward?: string | null };
+export type PreviewTask = {
+  key: string;
+  names: Record<"en" | "zh" | "vi", string>;
+  source: string;
+  category: string;
+  routeLabel: string;
+  /** Undefined when a product target's availability could not be confirmed. */
+  targetUnavailable?: boolean;
+  reward?: string | null;
+};
 export type PreviewLocale = "zh" | "en" | "vi";
 
 function previewName(task: PreviewTask, locale: PreviewLocale) {
   // 后端回退顺序：请求的语言 → 英文 → 原名（AppGrowthEngagementService.questState）。
   return task.names[locale] || task.names.en || task.source;
+}
+
+/** 预览里给运营核对的跳转目标：App 上只有「去完成 ›」，这一行只在后台显示。没有值写「—」（ST-45）。
+ * 完整目录确认缺失或商品明确未开放时，保留目标并说明打不开（VS-107）。 */
+export function PreviewTarget({ label, unavailable = false, missionCode = "" }: { label: string; unavailable?: boolean; missionCode?: string }) {
+  const unavailableText = isH3RoiMission(missionCode) ? "这个跳转目前打不开" : "这个商品现在打不开，用户做不了";
+  return <span className="h3-phone-target"><CornerDownRight size={12} aria-hidden /><span>{`跳到 ${label || "—"}`}{unavailable && <span className="h3-phone-target-off"> · {unavailableText}</span>}</span></span>;
 }
 
 export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
@@ -524,6 +542,7 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
           <Explain label="这个预览怎么来的" content={<>
             <p>按现在已启用的任务和现在的设置画，示意{kind === "dayOne" ? "之后注册的用户" : "下一次发布的每周任务"}会看到什么；已经发给用户的那一份不变。</p>
             <p>没填某种语言的名称时，App 先用英文，再用原名，不自动翻译。</p>
+            <p>每个任务下的「跳到…」只在后台显示，App 上没有。</p>
             {kind === "weekly" && <p>App 首页只显示排在最前面的一个一档任务；金额在 App 里会取整显示，实际到账按冻结倍率算，最多保留 6 位小数。</p>}
           </>} />
         </span>
@@ -543,18 +562,26 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
                 <span className="h3-phone-cat">{TASK_CATEGORY_LABELS[hero.category] ?? "其他"}</span>
                 <b>{previewName(hero, locale)}</b>
                 <span className="h3-phone-reward">{hero.reward == null ? "—" : `+${hero.reward} UVT`}</span>
-                <span className="h3-phone-go">去完成 ›</span>
+                {/* 和 App 首页一档卡一样：目标打不开时按钮写不可完成、去掉箭头，奖励照常显示（weekly-quest-hero.vue）。 */}
+                {hero.targetUnavailable
+                  ? <span className="h3-phone-go" data-off="">该任务对应业务已暂停，暂不可完成</span>
+                  : <span className="h3-phone-go">去完成 ›</span>}
+                <PreviewTarget label={hero.routeLabel} unavailable={hero.targetUnavailable} missionCode={hero.key} />
               </div>
             )}
             {tasks.length === 0 && kind === "dayOne" && <p className="h3-phone-empty">{empty}</p>}
             {tasks.length > 0 && (
               <ul className="h3-phone-list">
                 {tasks.map((task) => (
-                  <li key={task.key}>
-                    <span className="h3-phone-cat">{TASK_CATEGORY_LABELS[task.category] ?? "其他"}</span>
+                  // 和 App 列表一样：目标打不开时名称变弱、去掉待赚金额和箭头，说明位写「该任务当前未开放」（weekly-quest-list.vue、day-one-quest-card.vue）。
+                  <li key={task.key} data-off={task.targetUnavailable ? "" : undefined}>
+                    {/* App 列表在目标打不开时只写原因，不显示类别；留空位保持网格对齐。 */}
+                    {task.targetUnavailable ? <span aria-hidden="true" /> : <span className="h3-phone-cat">{TASK_CATEGORY_LABELS[task.category] ?? "其他"}</span>}
                     <span className="h3-phone-name">{previewName(task, locale)}</span>
-                    {task.reward !== undefined && <span className="h3-phone-reward">{task.reward == null ? "—" : `+${task.reward}`}</span>}
-                    <span className="h3-phone-go" aria-label={`点了跳到${TASK_ACTION_ROUTE_LABELS[task.route] ?? task.route}`}>›</span>
+                    {!task.targetUnavailable && task.reward !== undefined && <span className="h3-phone-reward">{task.reward == null ? "—" : `+${task.reward}`}</span>}
+                    {!task.targetUnavailable && <span className="h3-phone-go" aria-hidden="true">›</span>}
+                    {task.targetUnavailable && <span className="h3-phone-off">该任务当前未开放</span>}
+                    <PreviewTarget label={task.routeLabel} unavailable={task.targetUnavailable} missionCode={task.key} />
                   </li>
                 ))}
               </ul>
@@ -568,24 +595,28 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
 }
 
 // ===== 原操作逐条提醒：结果未知、待审批、已建单、已过期（和 G 域、H7 同一排法） =====
-export type H3RecoveryRow = { key: string; name: string; change: ReactNode; submittedAt?: number; tag: ReactNode; actions: ReactNode };
+export type H3RecoveryRow = { key: string; name: string; change: ReactNode; submittedAt?: number; tag: ReactNode; actions: ReactNode; note?: ReactNode };
 
 export function H3RecoveryList({ rows }: { rows: H3RecoveryRow[] }) {
+  // 多条时默认露出三条，其余点开再看，首屏留给任务（提示不盖正事）。
+  const [all, setAll] = useState(false);
   if (rows.length === 0) return null;
   const timed = rows.some((row) => row.submittedAt !== undefined);
   return (
     <>
       <ul className="h3-rec" aria-label="原操作">
-        {rows.map((row) => (
+        {(all ? rows : rows.slice(0, 3)).map((row) => (
           <li key={row.key}>
             <span className="h3-rec-name">{row.name}</span>
             <span className="h3-rec-change">{row.change}</span>
             <span className="h3-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
             <span className="h3-rec-state">{row.tag}</span>
             <span className="h3-rec-actions">{row.actions}</span>
+            {row.note && <span className="h3-rec-note">{row.note}</span>}
           </li>
         ))}
       </ul>
+      {rows.length > 3 && <Button size="sm" variant="ghost" onClick={() => setAll((open) => !open)}>{all ? "只看前 3 条" : `显示全部 ${rows.length} 条`}</Button>}
       {timed && <p className="h3-rec-zone">提交时间为{businessZone().label}</p>}
     </>
   );

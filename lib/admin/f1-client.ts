@@ -22,7 +22,15 @@ import {
   assertF5Overview,
   assertF5ActionAvailability,
   F5_KINDS,
+  F5_LEGACY_KINDS,
   F5_STATUSES,
+  parseF1SalaryClaims,
+  parseF5SalaryFields,
+  teamUserId,
+  type F5SalaryFields,
+  parseF1V8Review,
+  rankPurchaseRate,
+  type F1SalaryFilters,
 } from "@/lib/admin/f-overview-contract";
 
 interface ApiResult<T> {
@@ -33,6 +41,9 @@ interface ApiResult<T> {
 
 interface BackendVRankRow {
   policyRevision?: string | null;
+  purchaseL1Rate?: string | null;
+  purchaseL2Rate?: string | null;
+  monthlySalaryUsdt?: string | null;
   v?: string | null;
   label?: string | null;
   selfBuy?: string | number | null;
@@ -310,6 +321,8 @@ interface BackendF4LeadershipPoolOverview {
   settlementConfigUnavailableReason?: string | null;
   metrics?: BackendF4Metric[] | null;
   weeklyInjectedUsd?: number | string | null;
+  currentWeekSettled?: boolean;
+  weeklyInjectedAmount?: string;
   currentWeekPoolUsd?: number | string | null;
   weeklyGmvUsd?: number | string | null;
   poolRatio?: string | null;
@@ -405,7 +418,7 @@ export interface F5ActionAvailability {
   groupStatus?: string;
 }
 
-interface BackendF5CommissionEvent extends F5ActionAvailability {
+interface BackendF5CommissionEvent extends F5ActionAvailability, F5SalaryFields {
   unlockAt?: number | null;
   settlementNo?: string | null;
   sourceRef?: string | null;
@@ -468,6 +481,7 @@ interface BackendF5CommissionAuditOverview {
   pendingCalculationCount: number | string;
   summary: BackendF5Summary;
   commissionKinds: BackendF5CommissionKind[];
+  suspendableKinds?: string[];
   commissionFilters: BackendF5Filter[];
   commissionEvents: BackendF5CommissionEvent[];
   statusDistribution: BackendF5StatusItem[];
@@ -489,6 +503,9 @@ interface BackendF5CommissionAuditOverview {
 
 export interface F1VRankRow {
   policyRevision?: string;
+  purchaseL1Rate?: string;
+  purchaseL2Rate?: string;
+  monthlySalaryUsdt?: string;
   v: string;
   label: string;
   selfBuy?: string;
@@ -523,6 +540,7 @@ export interface F1Leadership {
 }
 
 export interface F1VRankOverview {
+  salaryFieldPresent: boolean;
   rewardValuationUsdtPerUvt: string | null;
   rows: F1VRankRow[];
   monthlyPromotionCount: number | null;
@@ -881,16 +899,20 @@ export interface F4ComputePointPeriod extends Omit<F4LeaderboardPeriod, "podium"
 export type F4ComputePointPeriods = Partial<Record<"today" | "week" | "month" | "all", F4ComputePointPeriod>>;
 
 export type F4PayoutPeriod = "today" | "week" | "month" | "allTime";
-export interface F4LeaderboardPayoutPreview {
-  period: F4PayoutPeriod; periodKey: string; paused: boolean; alreadySettled: boolean;
-  available: boolean; reason: string; rankingMetric: "COMPUTE_POINTS";
-  prizePoolUsdt: string; minComputePoints: string; topN: number; top1MaxPct: string; top5MaxPct: string;
-  // Not returned when the pool is absent; absence must not be turned into zero.
-  candidateCount?: number; rankedCount?: number; paidCount?: number;
-  amountBeforeCaps?: string; payableAmount?: string; reducedByCaps?: string;
-  rows: { rank: number; userId: number; userNo: string; computePoints: string;
-    amountBeforeCaps: string; amount: string; limitedBy: ("top1MaxPct" | "top5MaxPct")[] }[];
+interface F4LeaderboardCalculation {
+  candidateCount: number;
+  rankedCount: number;
+  positiveAmountCount: number;
+  totalAmount: string;
+  rows: { rank: number; userId: number; userNo: string; computePoints: string; amount: string }[];
 }
+export type F4LeaderboardPayoutPreview = {
+  period: F4PayoutPeriod; periodKey: string; paused: boolean; alreadySettled: boolean;
+  reason: string; rankingMetric: "COMPUTE_POINTS";
+  prizePoolUsdt: string; minComputePoints: string; topN: number; top1MaxPct: string; top5MaxPct: string;
+  concentrationWarnings: ("top1MaxPct" | "top5MaxPct")[];
+} & ({ available: true; payout: F4LeaderboardCalculation }
+  | { available: false; ranking?: F4LeaderboardCalculation });
 export interface F4LeaderboardDisqualificationReadiness {
   period: "week"; periodKey: string; rankingMetric: "COMPUTE_POINTS"; minComputePoints: string;
   rows: { rank: number; memberUserId: number; userNo: string; computePoints: string;
@@ -1012,6 +1034,8 @@ export interface F4LeadershipPoolOverview {
   settlementConfigUnavailableReason: string;
   metrics: F4Metric[];
   weeklyInjectedUsd: number;
+  currentWeekSettled?: boolean;
+  weeklyInjectedAmount?: string;
   currentWeekPoolUsd: number | null;
   currentWeekPoolAmount?: string | null;
   weeklyGmvUsd: number;
@@ -1093,7 +1117,7 @@ export interface F5CommissionFilter {
   lbl: string;
 }
 
-export interface F5CommissionEvent extends F5ActionAvailability {
+export interface F5CommissionEvent extends F5ActionAvailability, F5SalaryFields {
   /** Grouped reads project settlement release_at; the shifted network event deadline is not returned. */
   unlockAt?: number;
   settlementNo?: string;
@@ -1169,11 +1193,12 @@ export type F5LayerRatioComparison = {
   currency: string;
   available: true;
   reason: null;
+  basis?: "CURRENT_ACTIVE_UNILEVEL_USDT_RATE" | "ORDER_SETTLEMENT_SNAPSHOT";
   layers: Array<{ layer: number; actualPct: string; theoreticalPct: string; deviation: string }>;
 } | {
   currency: string;
   available: false;
-  reason: "F5_LAYER_RATIO_THEORY_UNAVAILABLE" | "F5_LAYER_RATIO_LAYER_UNAVAILABLE" | "F5_LAYER_RATIO_SAMPLE_UNAVAILABLE";
+  reason: "F5_LAYER_RATIO_THEORY_UNAVAILABLE" | "F5_LAYER_RATIO_LAYER_UNAVAILABLE" | "F5_LAYER_RATIO_SAMPLE_UNAVAILABLE" | "F5_LAYER_RATIO_SNAPSHOT_UNAVAILABLE";
   layers: null;
   theoreticalPct: null;
   deviation: null;
@@ -1224,6 +1249,7 @@ export interface F5CommissionAuditOverview {
   pendingCalculationCount: number;
   summary: F5CommissionSummary;
   commissionKinds: F5CommissionKind[];
+  suspendableKinds: readonly string[];
   commissionFilters: F5CommissionFilter[];
   commissionEvents: F5CommissionEvent[];
   statusDistribution: F5StatusDistribution[];
@@ -1336,6 +1362,10 @@ function normalizeOverview(data: BackendOverview | null | undefined): F1VRankOve
       v,
       policyRevision: typeof row.policyRevision === "string" ? row.policyRevision : undefined,
       label: asText(row.label, v),
+      purchaseL1Rate: rankPurchaseRate(row.purchaseL1Rate),
+      purchaseL2Rate: rankPurchaseRate(row.purchaseL2Rate),
+      monthlySalaryUsdt: typeof row.monthlySalaryUsdt === "string" && /^\d{1,12}(?:\.\d{1,6})?$/.test(row.monthlySalaryUsdt)
+        ? row.monthlySalaryUsdt : undefined,
       selfBuy: row.selfBuy == null ? undefined : String(row.selfBuy),
       directRefs: row.directRefs == null ? undefined : String(row.directRefs),
       teamGv: row.teamGv == null ? undefined : String(row.teamGv),
@@ -1362,6 +1392,7 @@ function normalizeOverview(data: BackendOverview | null | undefined): F1VRankOve
     : undefined;
   return {
     rows,
+    salaryFieldPresent: (data?.vrankRows ?? []).some(row => Object.hasOwn(row, "monthlySalaryUsdt")),
     rewardValuationUsdtPerUvt: typeof data?.rewardValuationUsdtPerUvt === "string" ? data.rewardValuationUsdtPerUvt : null,
     monthlyPromotionCount: typeof monthlyPromotionCount === "number"
       && Number.isSafeInteger(monthlyPromotionCount) && monthlyPromotionCount >= 0 ? monthlyPromotionCount : null,
@@ -1746,6 +1777,8 @@ function normalizeF4Overview(data: BackendF4LeadershipPoolOverview | null | unde
     settlementConfigUnavailableReason: asText(data?.settlementConfigUnavailableReason),
     metrics,
     weeklyInjectedUsd: toNumber(data?.weeklyInjectedUsd),
+    currentWeekSettled: data?.currentWeekSettled,
+    weeklyInjectedAmount: data?.weeklyInjectedAmount,
     currentWeekPoolUsd: finiteDashboardNumber(data?.currentWeekPoolUsd),
     currentWeekPoolAmount: data?.currentWeekPoolUsd == null ? null : f4Decimal(data.currentWeekPoolUsd),
     weeklyGmvUsd: toNumber(data?.weeklyGmvUsd),
@@ -1806,6 +1839,42 @@ function normalizeF4Overview(data: BackendF4LeadershipPoolOverview | null | unde
   };
 }
 
+function parseF5CommissionEvent(item: BackendF5CommissionEvent): F5CommissionEvent {
+  const id = asText(item.commissionId ?? item.id, "CM-UNKNOWN");
+  const userId = toNumber(item.userId);
+  return {
+    id,
+    eventId: toNumber(item.eventId, toNumber(id.replace(/^CM-/, ""))),
+    kind: asText(item.kind, "network"),
+    user: asText(item.user, userId > 0 ? `U${String(userId).padStart(8, "0")}` : "usr_unknown"),
+    userId,
+    amt: f4Decimal(item.amount!)!,
+    cur: asText(item.currency, "USDT"),
+    sourceUserId: item.sourceUserId == null ? undefined : toNumber(item.sourceUserId),
+    layer: item.layer == null ? undefined : toNumber(item.layer),
+    settledAt: asText(item.settledAt, "-"),
+    coolingDaysLeft: toNumber(item.coolingDaysLeft),
+    status: asText(item.status, "cooling"),
+    coolPct: toNumber(item.cooldownPercent),
+    coolLb: asText(item.cooldownLabel, "冷却中"),
+    state: asText(item.state, "计提"),
+    auditKey: asText(item.auditKey, `F.commission.${id}.status`),
+    version: toNumber(item.version),
+    frozenFromStatus: optionalText(item.frozenFromStatus),
+    ledgerBizNo: optionalText(item.ledgerBizNo),
+    ...parseF5SalaryFields(item),
+    unlockAt: item.unlockAt ?? undefined,
+    settlementNo: optionalText(item.settlementNo), sourceRef: optionalText(item.sourceRef), sourceDeviceId: optionalText(item.sourceDeviceId),
+    policyVersion: item.policyVersion == null ? undefined : toNumber(item.policyVersion),
+    basisUsdt: item.basisUsdt == null ? undefined : f4Decimal(item.basisUsdt)!, nexUsdtPrice: item.nexUsdtPrice == null ? undefined : f4Decimal(item.nexUsdtPrice)!,
+    amountUSDT: item.amountUSDT == null ? undefined : f4Decimal(item.amountUSDT)!, amountNEX: item.amountNEX == null ? undefined : f4Decimal(item.amountNEX)!,
+    recoveryPendingUSDT: item.recoveryPendingUSDT == null ? undefined : f4Decimal(item.recoveryPendingUSDT)!, recoveryPendingNEX: item.recoveryPendingNEX == null ? undefined : f4Decimal(item.recoveryPendingNEX)!,
+    reversalRecorded: item.reversalRecorded ?? undefined,
+    canUnlock: item.canUnlock, unlockBlockedReason: item.unlockBlockedReason,
+    canReverse: item.canReverse, reverseBlockedReason: item.reverseBlockedReason, groupStatus: item.groupStatus,
+  };
+}
+
 function normalizeF5Overview(data: BackendF5CommissionAuditOverview | null | undefined): F5CommissionAuditOverview {
   if (!data) throw new Error("F5_OVERVIEW_RESPONSE_INVALID:data");
   const summary = data.summary;
@@ -1822,40 +1891,7 @@ function normalizeF5Overview(data: BackendF5CommissionAuditOverview | null | und
     key: item.key,
     lbl: item.label,
   }));
-  const commissionEvents = data.commissionEvents.map((item) => {
-    const id = asText(item.commissionId ?? item.id, "CM-UNKNOWN");
-    const userId = toNumber(item.userId);
-    return {
-      id,
-      eventId: toNumber(item.eventId, toNumber(id.replace(/^CM-/, ""))),
-      kind: asText(item.kind, "network"),
-      user: asText(item.user, userId > 0 ? `U${String(userId).padStart(8, "0")}` : "usr_unknown"),
-      userId,
-      amt: f4Decimal(item.amount!)!,
-      cur: asText(item.currency, "USDT"),
-      sourceUserId: item.sourceUserId == null ? undefined : toNumber(item.sourceUserId),
-      layer: item.layer == null ? undefined : toNumber(item.layer),
-      settledAt: asText(item.settledAt, "-"),
-      coolingDaysLeft: toNumber(item.coolingDaysLeft),
-      status: asText(item.status, "cooling"),
-      coolPct: toNumber(item.cooldownPercent),
-      coolLb: asText(item.cooldownLabel, "冷却中"),
-      state: asText(item.state, "计提"),
-      auditKey: asText(item.auditKey, `F.commission.${id}.status`),
-      version: toNumber(item.version),
-      frozenFromStatus: optionalText(item.frozenFromStatus),
-      ledgerBizNo: optionalText(item.ledgerBizNo),
-      unlockAt: item.unlockAt ?? undefined,
-      settlementNo: optionalText(item.settlementNo), sourceRef: optionalText(item.sourceRef), sourceDeviceId: optionalText(item.sourceDeviceId),
-      policyVersion: item.policyVersion == null ? undefined : toNumber(item.policyVersion),
-      basisUsdt: item.basisUsdt == null ? undefined : f4Decimal(item.basisUsdt)!, nexUsdtPrice: item.nexUsdtPrice == null ? undefined : f4Decimal(item.nexUsdtPrice)!,
-      amountUSDT: item.amountUSDT == null ? undefined : f4Decimal(item.amountUSDT)!, amountNEX: item.amountNEX == null ? undefined : f4Decimal(item.amountNEX)!,
-      recoveryPendingUSDT: item.recoveryPendingUSDT == null ? undefined : f4Decimal(item.recoveryPendingUSDT)!, recoveryPendingNEX: item.recoveryPendingNEX == null ? undefined : f4Decimal(item.recoveryPendingNEX)!,
-      reversalRecorded: item.reversalRecorded ?? undefined,
-      canUnlock: item.canUnlock, unlockBlockedReason: item.unlockBlockedReason,
-      canReverse: item.canReverse, reverseBlockedReason: item.reverseBlockedReason, groupStatus: item.groupStatus,
-    };
-  });
+  const commissionEvents = data.commissionEvents.map(parseF5CommissionEvent);
   const pagination = data.pagination;
   const coverageRatioText = data.coverage?.coverageRatio == null ? null : f4Decimal(data.coverage.coverageRatio);
   const redlinePctText = data.coverage?.redlinePct == null ? null : f4Decimal(data.coverage.redlinePct);
@@ -1878,6 +1914,7 @@ function normalizeF5Overview(data: BackendF5CommissionAuditOverview | null | und
       frozenCount: toNumber(summary.frozenCount),
     },
     commissionKinds,
+    suspendableKinds: data.suspendableKinds ?? F5_LEGACY_KINDS,
     commissionFilters,
     commissionEvents,
     statusDistribution: data.statusDistribution.map((item) => ({
@@ -1991,7 +2028,15 @@ async function f1Request<T>(
   let result: ApiResult<T> | null = null;
   let bodyUnreadable = false;
   try {
-    if (path.startsWith("/reward-payouts") && !isWrite) {
+    if (path === "/ranks" || path === "/public-v-ranks" || /^\/ranks\/V[0-8]\/(thresholds|rewards)(?:\/|$)/.test(path)) {
+      const raw = await response.text();
+      // Preserve JSON decimal lexemes before parsing the rest of the overview.
+      result = JSON.parse(raw.replace(/("(?:purchaseL1Rate|purchaseL2Rate|monthlySalaryUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
+        (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`)) as ApiResult<T>;
+    } else if (path === "/direct-referral-policy?schemaVersion=2" && !isWrite) {
+      const raw = await response.text();
+      result = JSON.parse(raw.replace(/("level2RatePct"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')) as ApiResult<T>;
+    } else if (path.startsWith("/reward-payouts") && !isWrite) {
       const raw = await response.text();
       // Preserve DECIMAL(18,6) before JSON.parse can round a JSON number.
       result = JSON.parse(raw.replace(/("amount"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')) as ApiResult<T>;
@@ -2021,8 +2066,11 @@ async function f1Request<T>(
     } else if (path.startsWith("/commissions") && !isWrite) {
       const raw = await response.text();
       // Keep each monetary JSON lexeme before binary floating point can round it.
-      result = JSON.parse(raw.replace(/("(?:usdt|nex|amount|basisUsdt|nexUsdtPrice|amountUSDT|amountNEX|recoveryPendingUSDT|recoveryPendingNEX|coverageRatio|redlinePct|actualPct|theoreticalPct|deviation)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
+      result = JSON.parse(raw.replace(/("(?:usdt|nex|amount|basisUsdt|nexUsdtPrice|amountUSDT|amountNEX|recoveryPendingUSDT|recoveryPendingNEX|recoveredAmount|pendingRecoveryAmount|coverageRatio|redlinePct|actualPct|theoreticalPct|deviation)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
         (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`)) as ApiResult<T>;
+    } else if (isWrite && /^\/commissions\/[^/]+\/reverse$/.test(path)) {
+      const raw = await response.text();
+      result = JSON.parse(raw.replace(/("(?:recoveredAmount|pendingRecoveryAmount)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')) as ApiResult<T>;
     } else result = (await response.json()) as ApiResult<T>;
   } catch {
     bodyUnreadable = true;
@@ -2079,8 +2127,8 @@ async function f1Request<T>(
       && (reviewConflict === "MATERIAL_REVISION_STALE" || reviewConflict === "APPLICATION_NOT_PENDING")) {
       throw new F4MaterialReviewNotAppliedError(formatAdminApiError(reviewConflict, "F1_REQUEST_FAILED_409"), reviewConflict);
     }
-    const error = new Error(formatAdminApiError(result?.message, `F1_REQUEST_FAILED_${response.status}`));
-    if (isF3ConfigWrite || /^\/commissions\/CM-\d+$/.test(path) || /^\/leadership-pool\/(?:payout-preview|disqualification-readiness)(?:\?|$)/.test(path) || path === "/leadership-pool/vote-projection" || path.startsWith("/ranks/") || path === "/ambassador-policy" || path === "/commissions/anomaly-config" || /^\/ambassador-applications\/\d+\/materials\/review$/.test(path)) throw Object.assign(error, {
+    const error = new Error(formatAdminApiError(result?.message, `F1_REQUEST_FAILED_${response.status}`, isWrite ? "write" : "read"));
+    if (isF3ConfigWrite || /^\/commissions\/CM-\d+$/.test(path) || /^\/leadership-pool\/(?:payout-preview|disqualification-readiness)(?:\?|$)/.test(path) || path === "/leadership-pool/vote-projection" || path.startsWith("/ranks/") || path.startsWith("/v8-review-candidates") || path === "/ambassador-policy" || path === "/commissions/anomaly-config" || /^\/ambassador-applications\/\d+\/materials\/review$/.test(path)) throw Object.assign(error, {
       status: response.ok && typeof result?.code === "number" ? result.code : response.status, httpStatus: response.status, apiCode: result?.code,
       backendMessage: result?.message, reasonCode: result?.message,
     });
@@ -2094,6 +2142,22 @@ export async function fetchF1VRankOverview() {
   const data = await f1Request<unknown>("/ranks");
   assertF1Overview(data);
   return normalizeOverview(data as BackendOverview);
+}
+
+export async function fetchF1V8Review(cursor?: string) {
+  return parseF1V8Review(await f1Request<unknown>(`/v8-review-candidates${queryString({ cursor })}`));
+}
+
+export async function fetchF1SalaryClaims(filters: F1SalaryFilters, cursor?: string) {
+  const query = queryString({ userId: teamUserId(filters.user) ?? undefined, month: filters.month, rankCode: filters.rank, cursor });
+  return parseF1SalaryClaims(await f1Request<unknown>(`/ranks/salary/claims${query}`));
+}
+
+export async function fetchF2PublicRankRates() {
+  const data = await f1Request<{ ranks?: Array<{ v: number; purchaseL1Rate?: string; purchaseL2Rate?: string }> }>("/public-v-ranks");
+  return Array.isArray(data?.ranks) ? data.ranks.map(row => ({
+    v: `V${row.v}`, purchaseL1Rate: rankPurchaseRate(row.purchaseL1Rate), purchaseL2Rate: rankPurchaseRate(row.purchaseL2Rate),
+  })) : [];
 }
 
 export async function fetchF1PromotionLog(filters: F1PromotionFilters = {}) {
@@ -2176,30 +2240,32 @@ export async function fetchF4LeaderboardPayoutPreview(period: F4PayoutPeriod, pe
   if (row.period !== period || typeof row.periodKey !== "string" || !row.periodKey
     || typeof row.paused !== "boolean" || typeof row.alreadySettled !== "boolean"
     || typeof row.available !== "boolean" || typeof row.reason !== "string"
-    || row.rankingMetric !== "COMPUTE_POINTS" || !Array.isArray(row.rows)) throw new Error("F4_OVERVIEW_RESPONSE_INVALID");
-  const preview: F4LeaderboardPayoutPreview = {
+    || row.rankingMetric !== "COMPUTE_POINTS" || !Array.isArray(row.rows)
+    || !Array.isArray(row.concentrationWarnings)
+    || !row.concentrationWarnings.every(key => key === "top1MaxPct" || key === "top5MaxPct")) throw new Error("F4_OVERVIEW_RESPONSE_INVALID");
+  const preview = {
     period, periodKey: row.periodKey, paused: row.paused, alreadySettled: row.alreadySettled,
-    available: row.available, reason: row.reason, rankingMetric: "COMPUTE_POINTS",
+    reason: row.reason, rankingMetric: row.rankingMetric,
     prizePoolUsdt: f4LeaderboardDecimal(row.prizePoolUsdt), minComputePoints: f4LeaderboardDecimal(row.minComputePoints),
     topN: f4LeaderboardCount(row.topN, 1), top1MaxPct: f4LeaderboardDecimal(row.top1MaxPct), top5MaxPct: f4LeaderboardDecimal(row.top5MaxPct),
+    concentrationWarnings: row.concentrationWarnings,
+  } satisfies Omit<F4LeaderboardPayoutPreview, "available">;
+  // The backend omits the calculation when the configured pool is zero or absent.
+  if (!row.available && row.reason === "F4_LEADERBOARD_POOL_NOT_CONFIGURED") return { ...preview, available: false };
+  const calculation: F4LeaderboardCalculation = {
+    candidateCount: f4LeaderboardCount(row.candidateCount),
+    rankedCount: f4LeaderboardCount(row.rankedCount),
+    positiveAmountCount: f4LeaderboardCount(row.paidCount),
+    totalAmount: f4LeaderboardDecimal(row.payableAmount),
     rows: row.rows.map(value => {
       const entry = f4LeaderboardRecord(value);
-      if (typeof entry.userNo !== "string" || !entry.userNo || !Array.isArray(entry.limitedBy)
-        || !entry.limitedBy.every(cap => cap === "top1MaxPct" || cap === "top5MaxPct")) throw new Error("F4_OVERVIEW_RESPONSE_INVALID");
+      if (typeof entry.userNo !== "string" || !entry.userNo) throw new Error("F4_OVERVIEW_RESPONSE_INVALID");
       return { rank: f4LeaderboardCount(entry.rank, 1), userId: f4LeaderboardCount(entry.userId, 1), userNo: entry.userNo,
-        computePoints: f4LeaderboardDecimal(entry.computePoints), amountBeforeCaps: f4LeaderboardDecimal(entry.amountBeforeCaps),
-        amount: f4LeaderboardDecimal(entry.amount), limitedBy: entry.limitedBy as ("top1MaxPct" | "top5MaxPct")[] };
+        computePoints: f4LeaderboardDecimal(entry.computePoints), amount: f4LeaderboardDecimal(entry.amount) };
     }),
   };
-  if (row.reason !== "F4_LEADERBOARD_POOL_NOT_CONFIGURED") {
-    preview.candidateCount = f4LeaderboardCount(row.candidateCount);
-    preview.rankedCount = f4LeaderboardCount(row.rankedCount);
-    preview.paidCount = f4LeaderboardCount(row.paidCount);
-    preview.amountBeforeCaps = f4LeaderboardDecimal(row.amountBeforeCaps);
-    preview.payableAmount = f4LeaderboardDecimal(row.payableAmount);
-    preview.reducedByCaps = f4LeaderboardDecimal(row.reducedByCaps);
-  }
-  return preview;
+  return row.available ? { ...preview, available: true, payout: calculation }
+    : { ...preview, available: false, ranking: calculation };
 }
 
 export async function fetchF4LeaderboardDisqualificationReadiness(limit = 50): Promise<F4LeaderboardDisqualificationReadiness | null> {
@@ -2220,8 +2286,25 @@ export async function fetchF4LeaderboardDisqualificationReadiness(limit = 50): P
     }) };
 }
 
+type F5RecoveryAmounts = {
+  recoveredAmount?: string;
+  pendingRecoveryAmount?: string;
+};
+
+function readF5RecoveryAmounts(row: Record<string, unknown>): F5RecoveryAmounts {
+  const amounts: F5RecoveryAmounts = { recoveredAmount: undefined, pendingRecoveryAmount: undefined };
+  for (const key of ["recoveredAmount", "pendingRecoveryAmount"] as const) {
+    const value = row[key];
+    if (value == null) continue;
+    const decimal = typeof value === "string" ? f4Decimal(value) : null;
+    if (decimal === null || decimal.startsWith("-")) throw new Error(`F5_OVERVIEW_RESPONSE_INVALID:commission.${key}`);
+    amounts[key] = decimal;
+  }
+  return amounts;
+}
+
 /** Current reward facts for approval review; never a snapshot of the proposal or an execution preview. */
-export type F5CommissionRecord = F5ActionAvailability & {
+export type F5CommissionRecord = F5ActionAvailability & F5RecoveryAmounts & {
   commissionId: string;
   eventId: number;
   userId: number;
@@ -2234,7 +2317,7 @@ export type F5CommissionRecord = F5ActionAvailability & {
   amountUSDT?: string;
   amountNEX?: string;
 };
-export type F5CommissionRead = { status: "found"; record: F5CommissionRecord } | { status: "not-found" };
+export type F5CommissionRead = { status: "found"; record: F5CommissionRecord; event: F5CommissionEvent } | { status: "not-found" };
 
 export async function fetchF5CommissionByBusinessId(commissionId: string): Promise<F5CommissionRead> {
   const id = commissionId.trim().toUpperCase();
@@ -2267,8 +2350,10 @@ export async function fetchF5CommissionByBusinessId(commissionId: string): Promi
     if (decimal === null || decimal.startsWith("-")) throw new Error(`F5_OVERVIEW_RESPONSE_INVALID:commission.${key}`);
     amounts[key] = decimal;
   }
-  return { status: "found", record: { commissionId: row.commissionId, eventId: row.eventId, userId: row.userId,
+  const event = parseF5CommissionEvent({ ...row, ...amounts } as BackendF5CommissionEvent);
+  return { status: "found", event, record: { commissionId: row.commissionId, eventId: row.eventId, userId: row.userId,
     user: row.user as string, kind: row.kind, currency: row.currency, status: row.status, version: row.version, ...amounts,
+    ...readF5RecoveryAmounts(row),
     canUnlock: row.canUnlock as boolean | undefined, unlockBlockedReason: row.unlockBlockedReason as string | null | undefined,
     canReverse: row.canReverse as boolean | undefined, reverseBlockedReason: row.reverseBlockedReason as string | null | undefined,
     groupStatus: row.groupStatus as string | undefined } };
@@ -2371,102 +2456,98 @@ export interface F5ExportReceipt {
  * size, checksum, BOM/header and row count before exposing the artifact to the operator.
  */
 export async function downloadF5RedactedCsv(
-  query: F5CommissionQuery,
+  filters: F5CommissionQuery,
   reason: string,
+  commandKey: string,
 ): Promise<F5ExportReceipt> {
-  const filters = {
-    kind: query.kind?.trim() || undefined,
-    currency: query.currency?.trim() || undefined,
-    // Keep BIGINT identifiers as decimal text; converting through JS Number can silently target
-    // a different user above 2^53. Jackson validates/coerces the exact decimal into Long.
-    userId: query.userId?.trim() || undefined,
-    cohort: query.cohort?.trim() || undefined,
-    status: query.status?.trim() || undefined,
-  };
-  // Export filters define the operation intent. The reason is audit metadata; including it in
-  // the fingerprint would mint a new command after an unknown outcome when wording is edited.
-  const fingerprint = JSON.stringify([filters]);
-  return f1StableWrite("f5-export", fingerprint, async (commandKey) => {
-    let response: Response;
+  let response: Response;
+  try {
+    response = await guardedFetch("/api/admin/teams/commissions/export", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": commandKey },
+      body: JSON.stringify({ ...filters, reason }),
+      cache: "no-store",
+    });
+  } catch {
+    throw new F1OutcomeUncertainError(
+      formatAdminApiError(undefined, "F1_REQUEST_OUTCOME_UNKNOWN"), commandKey,
+    );
+  }
+
+  if (isAdminAuthFailure(response.status)) resetAdminSession();
+  if (!response.ok) {
+    let message: string | undefined;
     try {
-      response = await guardedFetch("/api/admin/teams/commissions/export", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": commandKey },
-        body: JSON.stringify({ ...filters, reason }),
-        cache: "no-store",
-      });
+      message = ((await response.json()) as ApiResult<never>)?.message;
     } catch {
+      // handled as a stable generic error below
+    }
+    if (outcomeStaysUnknown(response.status)) {
       throw new F1OutcomeUncertainError(
-        formatAdminApiError(undefined, "F1_REQUEST_OUTCOME_UNKNOWN"), commandKey,
+        formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`), commandKey,
       );
     }
+    throw Object.assign(new Error(formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`)), {
+      status: response.status, backendMessage: message,
+    });
+  }
 
-    if (isAdminAuthFailure(response.status)) resetAdminSession();
-    if (!response.ok) {
-      let message: string | undefined;
-      try {
-        message = ((await response.json()) as ApiResult<never>)?.message;
-      } catch {
-        // handled as a stable generic error below
-      }
-      if (outcomeStaysUnknown(response.status)) {
-        throw new F1OutcomeUncertainError(
-          formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`), commandKey,
-        );
-      }
-      throw new Error(formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`));
-    }
+  const exportId = response.headers.get("X-Export-Id")?.trim() ?? "";
+  const rowCount = Number(response.headers.get("X-Export-Row-Count"));
+  const byteSize = Number(response.headers.get("X-Export-Byte-Size"));
+  const expectedSha = response.headers.get("X-Export-Sha256")?.trim().toLowerCase() ?? "";
+  const redacted = response.headers.get("X-Export-Redacted") === "true";
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const filenameMatch = disposition.match(/filename\*?=(?:UTF-8''|)(?:"([^"]+)"|([^;]+))/i);
+  const filename = (filenameMatch?.[1] ?? filenameMatch?.[2] ?? "").trim();
+  const content = await response.arrayBuffer();
+  let actualSha: string;
+  try {
+    ({ sha256: actualSha } = await verifyF5CsvArtifact(content, {
+      exportId, rowCount, byteSize, expectedSha, redacted, filename,
+    }));
+  } catch {
+    throw new F1OutcomeUncertainError(
+      formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey,
+    );
+  }
 
-    const exportId = response.headers.get("X-Export-Id")?.trim() ?? "";
-    const rowCount = Number(response.headers.get("X-Export-Row-Count"));
-    const byteSize = Number(response.headers.get("X-Export-Byte-Size"));
-    const expectedSha = response.headers.get("X-Export-Sha256")?.trim().toLowerCase() ?? "";
-    const redacted = response.headers.get("X-Export-Redacted") === "true";
-    const disposition = response.headers.get("Content-Disposition") ?? "";
-    const filenameMatch = disposition.match(/filename\*?=(?:UTF-8''|)(?:"([^"]+)"|([^;]+))/i);
-    const filename = (filenameMatch?.[1] ?? filenameMatch?.[2] ?? "").trim();
-    const content = await response.arrayBuffer();
-    let actualSha: string;
-    try {
-      ({ sha256: actualSha } = await verifyF5CsvArtifact(content, {
-        exportId, rowCount, byteSize, expectedSha, redacted, filename,
-      }));
-    } catch {
-      throw new F1OutcomeUncertainError(
-        formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey,
-      );
-    }
-
-    const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
-    const href = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = href;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(href);
-    return { exportId, rowCount, byteSize, sha256: actualSha, redacted: true, filename };
-  });
+  const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(href);
+  return { exportId, rowCount, byteSize, sha256: actualSha, redacted: true, filename };
 }
+
+export type F5CommissionReverseReceipt = Record<string, unknown> & F5RecoveryAmounts;
 
 export async function reverseF5Commission(
   commissionId: string,
   refundRef: string,
   reason: string,
   operator: string,
-) {
+): Promise<F5CommissionReverseReceipt> {
   // 指纹一律不含 reason:理由是审计元数据,不是意图。运营在「结果未知」后补一句理由再点是极自然的
   // 动作,若理由进指纹就会换新号 → 同一笔动作被执行两次。改理由复用旧号最坏只是审计记的是原措辞。
   return f1StableWrite(`f5-reverse|${commissionId}`, JSON.stringify([refundRef, operator]),
-    (commandKey) => f1Request<Record<string, unknown>>(
-      `/commissions/${encodeURIComponent(commissionId)}/reverse`,
-      {
+    async (commandKey) => {
+      const receipt = await f1Request<Record<string, unknown>>(`/commissions/${encodeURIComponent(commissionId)}/reverse`, {
         method: "POST",
         body: JSON.stringify({ refundRef, reason, operator }),
         stableIdempotencyKey: commandKey,
-      },
-    ));
+      });
+      if (receipt == null) return receipt;
+      try {
+        return { ...receipt, ...readF5RecoveryAmounts(receipt) };
+      } catch {
+        throw new F1OutcomeUncertainError(formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey);
+      }
+    });
 }
 
 export async function reissueF5Commissions(
@@ -2542,7 +2623,7 @@ export async function writeF1VRankPolicy(values: F1PolicyValues, reason: string,
     stableIdempotencyKey: commandKey, expectsData: true,
   });
   try { assertF1Overview(data); }
-  catch { throw new F1OutcomeUncertainError("操作结果不完整，请按原请求重试核对。", commandKey); }
+  catch { throw new F1OutcomeUncertainError("操作结果不完整，请按原操作重试核对。", commandKey); }
   return normalizeOverview(data as BackendOverview);
 }
 

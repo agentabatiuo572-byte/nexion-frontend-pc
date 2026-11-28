@@ -18,9 +18,13 @@ export function isPermissionDenied(error: unknown): boolean {
     : PERMISSION_DENIED_CODES.has(error.message) || PERMISSION_DENIED_MESSAGES.has(error.message);
 }
 
-/** 提示条写「这个账号没有这项权限」，外壳重读权限，页面上的按钮随之收起。框由调用方关。 */
-export function announcePermissionDenied() {
-  window.dispatchEvent(new Event(PERMISSION_DENIED_EVENT));
+/**
+ * 外壳重读权限，页面上的按钮随之收起；框由调用方关。
+ * detail 二选一：读取时整页被拒传当前页路径（页面已写没有权限，外壳不再弹提示）；
+ * 写操作被拒传原因码（如账号不符），外壳按原因提示。都不传时提示「这个账号没有这项权限」。
+ */
+export function announcePermissionDenied(detail?: string) {
+  window.dispatchEvent(new CustomEvent(PERMISSION_DENIED_EVENT, { detail }));
 }
 
 /** 各域「结果未知」错误族(A2/K1/K6/F1/H8…)统一鸭型:name 以 OutcomeUncertainError 结尾 + 携带命令号。 */
@@ -47,7 +51,7 @@ function ownConfirmCopy(error: unknown): string | undefined {
 /** 不带「命令号：…」的同一句话：给轻提示和页面提示用，它们没有「技术信息」可收编号（全站-标识外露）。 */
 export function operationConfirmPlainMessage(error: unknown): string {
   const uncertain = outcomeUncertainDetail(error);
-  if (uncertain?.isA2) return ownConfirmCopy(error) ?? "结果未知，可能已经提交成功。不要关框、不要改内容，按原请求重试，或到「操作记录与审批」核对。";
+  if (uncertain?.isA2) return ownConfirmCopy(error) ?? "结果未知，可能已经提交成功。不要关框、不要改内容，按原操作重试，或到「操作记录与审批」核对。";
   if (uncertain) {
     // 没带 confirmCopy 的照旧指向操作记录与审批。
     // 刻意不承诺「系统会复用同一命令号自动去重」:携带命令号的错误族里,只有走持久 store 的面

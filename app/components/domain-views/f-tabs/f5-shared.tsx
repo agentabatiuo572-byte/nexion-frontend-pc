@@ -4,22 +4,28 @@
  * F5 奖励记录核对的共用小件：状态和类型的名字、金额和时间的写法、确认框外壳、原操作提醒。
  * 只管怎么显示；提交调用 ctx 上和旧页面相同的函数、相同的参数。
  */
+import { fConfirmRecovery } from "./f-recovery-state";
+import { recoveryTitle } from "../recovery-panel";
 import type { ReactNode } from "react";
 import { CircleCheck, CircleHelp, CircleSlash, Clock3, Hourglass, Snowflake, TriangleAlert, Undo2, Wallet, type LucideIcon } from "lucide-react";
-import { Explain, Notice, StatusTag, type StateTone } from "@/app/components/rd";
+import { Button, Explain, Notice, StatusTag, type StateTone } from "@/app/components/rd";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type OperatorBriefKind } from "../design-kit";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { F5_KIND_LABELS } from "@/lib/admin/f-overview-contract";
 import { f4Decimal } from "@/lib/admin/f4-money";
-import { canRetryF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
-import { canRetryF5Anomaly } from "@/lib/admin/f5-anomaly-write";
-import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { f5ProposalRecovery, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
+import { f5AnomalyRecovery } from "@/lib/admin/f5-anomaly-write";
+import { f5ExportRecovery, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import type { F5CommissionEvent } from "@/lib/admin/f1-client";
+import type { F5CommissionEvent, F5CommissionQuery } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
+import { amountDisplay } from "@/lib/format";
 
 export const KIND_LABELS = F5_KIND_LABELS;
+const kindCountFormatter = new Intl.NumberFormat("zh-CN-u-nu-hanidec");
+export const kindCountLabel = (count: number) => `${kindCountFormatter.format(count)}类`;
 
 /** 服务端七个状态标题到状态码的精确对应（协议，不改）。 */
 export const STATUS_BY_LABEL: Record<string, string> = {
@@ -51,8 +57,16 @@ export function StatusBadge({ status, explain = true }: { status: string; explai
   return <StatusTag tone={meta.tone} icon={meta.icon} explain={explain ? meta.text : undefined}>{meta.name}</StatusTag>;
 }
 
+
 export const isFriend = (row: Pick<F5CommissionEvent, "kind">) => row.kind === "direct_purchase" || row.kind === "direct_device_earning";
+export const deviceEarningSource = (layer: number | string | undefined) => Number(layer) === 2 ? "好友的好友" : "好友";
 export const isGrouped = (row: Pick<F5CommissionEvent, "settlementNo" | "kind">) => isFriend(row) || !!row.settlementNo;
+
+export function reissueOutcome(kind: string, coolingDays?: number) {
+  if (kind !== "network" && kind !== "binary") return "批准后立即解锁";
+  if (coolingDays === undefined) return "批准后进入冷却期";
+  return coolingDays > 0 ? `批准后进入冷却期，${coolingDays} 天后可解锁` : "批准后进入冷却期，批准时到期";
+}
 
 /** 用户编码：U 加 8 位数字，和后端给的 user 一个写法。编号不加千分位。 */
 export const userCode = (id: number | string | undefined | null) => {
@@ -71,8 +85,11 @@ const plain = (value: number | string) => f4Decimal(value)!.replace(/(\.\d*?)0+$
 
 export const decimals = (value: number | string) => (plain(value).split(".")[1] ?? "").length;
 
-/** 金额不舍入：原值有几位小数就写几位，不够 digits 位的补零对齐（同一列取这一列最多的位数，最少 2 位）。 */
-export const amountText = (value: number | string, digits = 2) => {
+/** 金额按全站写法（amountDisplay）：原值有几位小数就写几位，去掉末尾 0、整数不写小数点，不舍入、不补零；digits 是旧的对齐位数，不再使用。 */
+export const amountText = (value: number | string, _digits?: number) => amountDisplay(plain(value));
+
+/** 百分比不是金额，写法不变：不舍入，不够 digits 位的补零（最少 2 位）。 */
+export const percentText = (value: number | string, digits = 2) => {
   const [int, frac = ""] = plain(value).split(".");
   const width = Math.max(digits, frac.length);
   return groupDigits(width ? `${int}.${frac.padEnd(width, "0")}` : int);
@@ -88,10 +105,10 @@ export function Money({ value, currency }: { value: number | string; currency: s
   );
 }
 
-/** 后端汇总标签拆成两种币；保留其金额文本与原精度，只加千分位。 */
+/** 后端汇总标签拆成两种币；标签原文不动（合同逐字核对），拆出的金额按全站写法显示，不舍入。 */
 export function splitMoneyLabel(label: string | undefined): { usdt: string; uvt: string } | null {
   const match = /^USDT (\d+(?:\.\d+)?) · UVT (\d+(?:\.\d+)?)$/.exec((label ?? "").trim());
-  return match ? { usdt: groupDigits(match[1]), uvt: groupDigits(match[2]) } : null;
+  return match ? { usdt: amountDisplay(match[1]), uvt: amountDisplay(match[2]) } : null;
 }
 
 /** 时间写到分钟，按业务时区；后端给毫秒数或本地时间字符串都认，0 和空写「—」，不写成 1970 年。时区由区块标一次。 */
@@ -120,8 +137,8 @@ export const OPERATION_LABELS: Record<string, string> = {
 export const operationLabel = (type: string) => OPERATION_LABELS[type] ?? "奖励处理";
 export const kindNames = (value: string) => value.split(",").map((kind) => KIND_LABELS[kind.trim()] ?? "未知奖励类型").join("、");
 
-/** 审批人叫法照「全站-审批人叫法」：F5 七个处置要另一位有审批批准权限和对应处置权限的管理员，不要求超级管理员。 */
-export const APPROVER = "另一位管理员";
+/** 审批人叫法照 02 OP-67：A2 票只有超级管理员有批准权，F5 七个处置由另一位超级管理员批（还要有审批批准权限和对应处置权限）。 */
+export const APPROVER = "另一位超级管理员";
 export const approverText = (permission: string) => `${APPROVER}，需有审批批准权限和${permission}`;
 
 export function approvalTag(note = "批准前这笔奖励不变。") {
@@ -149,6 +166,11 @@ export function knownRejection(row: F5CommissionEvent, action: "release" | "reve
 export type F5Confirm = {
   snapshot?: F5ConfirmationSnapshot;
   recovery?: F5Recovery;
+  exportFilters?: F5CommissionQuery;
+  exportKey?: () => string | undefined;
+  reloadExport?: () => void;
+  initial?: BusinessFormValue;
+  draft?: import("@/lib/admin/pending-mutation-store").PendingMutationRecord;
   /** 记进操作记录的名字，和旧页面一样。 */
   action: string;
   title: ReactNode;
@@ -174,9 +196,14 @@ export type F5Confirm = {
 export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; ctx: FViewCtx; onClose: () => void }) {
   const getOriginal = () => confirm.snapshot ? ctx.getF5Operation(confirm.snapshot) : undefined;
   const original = getOriginal();
+  const exportOriginal = () => {
+    const record = pendingF5Export();
+    return record?.commandKey === confirm.exportKey?.() ? record : undefined;
+  };
+  const exportBlock = confirm.exportFilters && ctx.f5ExportBlocked(confirm.exportFilters);
   const savedValue = (): BusinessFormValue | undefined => {
     const saved = getOriginal();
-    if (!saved) return undefined;
+    if (!saved) return confirm.initial;
     if (saved.kind === "anomaly") return saved.original.f5Request ? {
       sigma: String(saved.original.f5Request.commissionAnomalySigma), ratio: String(saved.original.f5Request.layerRatioAnomalyPct),
     } : undefined;
@@ -187,14 +214,10 @@ export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; c
   };
   const recover = async (mode: "query" | "retry") => {
     const saved = getOriginal();
-    if (!saved) { onClose(); return true; }
-    try {
-      const resolved = await ctx.recoverF5(saved, mode);
-      if (resolved) onClose();
-      return resolved;
-    } finally { if (!getOriginal()) onClose(); }
+    if (!saved) { onClose(); return; }
+    const result = await ctx.recoverF5(saved, mode);
+    if (result) onClose();
   };
-  const retryable = original && (original.kind === "proposal" ? canRetryF5Proposal(original.original) : canRetryF5Anomaly(original.original));
   const canReadCoverage = useAdminAuth(({ session }) => session?.authorities.some(authority => ["overview_b1_read", "finance_d3_read", "bi_l3_read"].includes(authority)) ?? false);
   const needsReliableCoverage = confirm.snapshot?.action === "reissue"
     || confirm.snapshot?.action === "unlock" && !!confirm.snapshot.row && !isGrouped(confirm.snapshot.row);
@@ -207,7 +230,8 @@ export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; c
       detail={confirm.detail}
       effect={confirm.effect}
       facts={confirm.facts}
-      content={confirm.content}
+      content={exportBlock && confirm.exportFilters ? <Notice tone="warn" title={exportBlock}
+        action={<Button size="sm" disabled={ctx.f5Loading} onClick={confirm.reloadExport}>重新读取原筛选</Button>} /> : confirm.content}
       statedBrief={confirm.statedBrief}
       completionCopy={confirm.completionCopy}
       amplifies={!!confirm.amplify}
@@ -218,30 +242,33 @@ export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; c
       coverageCheck={confirm.coverageCheck}
       confirmTone={confirm.confirmTone}
       confirmLabel={confirm.confirmLabel ?? "提交审批"}
-      blockedReason={original ? undefined : confirm.blockedReason}
+      blockedReason={exportBlock ?? (original ? undefined : confirm.blockedReason)}
       reasonPlaceholder={confirm.reasonPlaceholder ?? "例如：工单号、核对依据"}
       businessForm={confirm.businessForm}
       getPendingReason={() => {
+        if (confirm.exportFilters) return exportOriginal()?.f5ExportRequest?.reason;
         const saved = getOriginal();
         return saved?.kind === "proposal" ? saved.original.request?.reason : saved?.original.f5Request?.reason;
       }}
       getPendingBusinessValue={savedValue}
-      inlineApproval={confirm.snapshot ? {
-        resolve: () => undefined,
-        pending: !!original,
-        initialRecovery: original?.kind === "proposal" && (original.original.ticket || original.original.received) ? "lookup" : "retry",
-        expired: original ? isRetryExpired(original.original) : false,
-        expiredRequestRecovery: original && isRetryExpired(original.original) ? "query" : undefined,
-        disabledReason: original && !retryable ? "原操作当前只能查询原结果。" : undefined,
-        recover: () => recover("query"),
-        retry: async () => { await recover("retry"); },
-      } : undefined}
+      getPendingRecovery={() => {
+        if (confirm.exportFilters) {
+          const saved = exportOriginal();
+          return saved && fConfirmRecovery(f5ExportRecovery, saved);
+        }
+        const saved = getOriginal();
+        if (!saved) return undefined;
+        return saved.kind === "proposal" ? fConfirmRecovery(f5ProposalRecovery, saved.original, () => recover("query"))
+          : fConfirmRecovery(f5AnomalyRecovery, saved.original, () => recover("query"));
+      }}
       onClose={onClose}
       onConfirm={async (reason, _newValue, businessValue) => {
         try {
           if (getOriginal()) { await recover("retry"); return; }
-          ctx.prepareF5Confirmation(confirm.snapshot ? { ...confirm.snapshot, name: confirm.action } : undefined);
-          await confirm.submit(reason, businessValue);
+          if (confirm.recovery) throw new Error("PENDING_REPLAY_BLOCKED");
+          ctx.prepareF5Confirmation(confirm.snapshot ? { ...confirm.snapshot, name: confirm.action, continuedFrom: confirm.draft?.commandKey } : undefined);
+          try { await confirm.submit(reason, businessValue); }
+          finally { ctx.prepareF5Confirmation(undefined); }
           onClose();
         } catch (error) {
           // 错误交回确认框，由框里显示（没权限时框关掉、外壳提示），不再另弹轻提示，免得同一句同屏两次。
@@ -260,34 +287,36 @@ export type F5RecoveryRow = {
   change: ReactNode;
   /** 本机保存原请求的时间（毫秒）。 */
   submittedAt?: number;
-  state: "unknown" | "pending" | "expired";
+  state: "unknown" | "pending" | "expired" | "settled";
   /** 直接保存（异常预警标准）：没有审批单，提示不能说审批单。 */
   direct?: boolean;
+  exportOperation?: boolean;
   actions?: ReactNode;
 };
 
-/** 结果未知和待审批的原操作：逐条列出，按钮「查询原结果」「按原请求重试」由页面传。没有记录时不渲染。 */
+/** 结果未知和待审批的原操作：逐条列出，按钮「查询原操作」「按原操作重试」由页面传。没有记录时不渲染。 */
 export function F5RecoveryNotice({ rows }: { rows: readonly F5RecoveryRow[] }) {
   if (!rows.length) return null;
   const timed = rows.some((row) => row.submittedAt !== undefined);
-  const tag = (state: F5RecoveryRow["state"], direct: boolean) => state === "unknown"
-    ? <StatusTag tone="warn" icon={CircleHelp} explain={direct
-      ? "提交时没收到结果，可能已经保存。查询只拿现在的标准作对照；24 小时内也可以按原请求重试，系统认得出是同一次提交。"
-      : "提交时没收到结果，可能已经建了审批单。先查询原结果；24 小时内也可以按原请求重试，系统认得出是同一次提交，不会建第二张。"}>结果未知</StatusTag>
+  const tag = ({ state, direct, exportOperation }: F5RecoveryRow) => state === "unknown"
+    ? <StatusTag tone="warn" icon={CircleHelp} explain={exportOperation
+      ? "提交时没收到下载结果。原请求保存完整时，24 小时内可按原操作重试。"
+      : direct
+      ? "提交时没收到结果。先核对原操作回执；明确查无后，才可以在 24 小时内按原操作重试。"
+      : "提交时没收到结果，可能已经建了审批单。先查询原操作；24 小时内也可以按原操作重试，系统认得出是同一次提交，不会建第二张。"}>结果未知</StatusTag>
+    : state === "settled" ? <StatusTag tone="neutral">未执行</StatusTag>
     : state === "pending"
       ? <StatusTag tone="warn" icon={Clock3} explain={`等${APPROVER}在「操作记录与审批」批准。批准前这笔奖励不变，同一对象不能再提交别的处置。`}>待审批</StatusTag>
-      : <StatusTag tone="neutral" icon={Hourglass} explain={direct
-        ? "原请求超过 24 小时，不能再重试。查询只看现在的标准，证明不了原操作有没有执行。"
-        : "原请求超过 24 小时，不能再重试，只能查询原审批单。查询明确没有这张单时，可以解除原操作记录。"}>已过期</StatusTag>;
+      : <StatusTag tone="neutral" icon={Hourglass} explain={RETRY_EXPIRED_TEXT}>已过期</StatusTag>;
   return (
-    <Notice tone="warn" title={<>{rows.every((row) => row.state === "pending") ? `${rows.length} 个处置在等批准` : `有 ${rows.length} 个处置还没有结论`}<Explain label="原操作怎么处理" content="这些处置提交时没收到确定结果，或还在等批准。有结论前不要换个办法重做同一件事。" /></>}>
-      <ul className="f5-recovery" aria-label="还没有结论的处置">
+    <Notice tone="warn" title={<>{recoveryTitle(rows.filter((row) => row.state === "unknown" || row.state === "expired").length, rows.filter((row) => row.state === "pending").length, rows.filter((row) => row.state === "settled").length)}<Explain label="原操作怎么处理" content="这里列还没处理完的处置：结果未知的、在等审批的、确认没执行的。有结论前不要换个办法重做同一件事。" /></>}>
+      <ul className="f5-recovery" aria-label="还没处理完的处置">
         {rows.map((row) => (
           <li key={row.key} data-recovery-state={row.state}>
             <span className="f5-recovery-name">{row.name}</span>
             <span className="f5-recovery-change">{row.change}</span>
             <span className="f5-recovery-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
-            <span>{tag(row.state, !!row.direct)}</span>
+            <span>{tag(row)}</span>
             <span className="f5-recovery-actions">{row.actions}</span>
           </li>
         ))}

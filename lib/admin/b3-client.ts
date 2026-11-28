@@ -3,7 +3,7 @@
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { useCallback, useEffect, useState } from "react";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
-import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertB3Dashboard } from "@/lib/admin/b34-overview-contract";
 
 interface ApiResult<T> {
@@ -94,7 +94,7 @@ export interface B3Dashboard {
 
 export class B3OutcomeUnknownError extends Error {
   constructor(public readonly commandKey: string) {
-    super("视图保存结果未知，可能已经生效。请先刷新核对；按原请求重试不会重复保存。");
+    super("视图保存结果未知，可能已经生效。请先刷新核对；按原操作重试不会重复保存。");
     this.name = "B3OutcomeUnknownError";
   }
 }
@@ -190,7 +190,7 @@ export function useB3Funnel(filters: B3Filters, stage: string, enabled = true) {
       setData(await fetchB3Dashboard(filters, stage));
     } catch (value) {
       setData(null);
-      setError(displayAdminError(value));
+      setError(displayAdminReadError(value));
     } finally {
       setLoading(false);
     }

@@ -1,4 +1,4 @@
-import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import type { M4FaqCommand } from "./m4-faq-command";
 import { m4FaqCommandOrigin } from "./m4-faq-command";
@@ -7,7 +7,7 @@ import { formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-
 import { compareM3Messages } from "./m3-message-order";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { supportWireId, supportRequest, supportObject, parseSupportCount, supportClient, parseSupportSessionHolder, parseSupportEffectiveLanguage } from "@/lib/admin/m-support-client";
+import { supportWireId, supportRequest, supportObject, parseSupportCount, supportClient, parseSupportSessionHolder, parseSupportEffectiveLanguage, parseSupportApiEnvelope, readSupportResponseText } from "@/lib/admin/m-support-client";
 import type { OpsSku, PurchaseGate } from "@/lib/admin/platform-types";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -16,7 +16,6 @@ import {
   MContentReadError,
   classifySupportAgentFailure,
   loadWithBoundedAbortRetry,
-  parseMContentApiEnvelope,
   parseM1SupportAgentOverview,
   parseTicketAssigneeCandidates,
   type M1SupportAgentOverviewPayload,
@@ -449,7 +448,7 @@ export type MLoadConfig = {
   overflowQueue: string;
 };
 
-export type MAgentState = Record<string, { cap: number; busy: boolean }>;
+export type MAgentState = Record<string, { cap: number | null; busy: boolean }>;
 
 export type MSupportServiceType = "support" | "advisor";
 
@@ -464,7 +463,8 @@ export type MSupportAgent = {
   position: string;
   serviceTypes: MSupportServiceType[];
   tags: string[];
-  maxConcurrent: number;
+  /** null 表示不限（自动分配不看名下客户数）。 */
+  maxConcurrent: number | null;
   enabled: boolean;
   assignmentEligible: boolean;
   transferable: boolean;
@@ -528,14 +528,17 @@ export type MContentData = {
   loadConfigAvailable: boolean;
   ticketsAvailable: boolean;
   conversationsAvailable: boolean;
+  conversationsError?: string;
+  conversationsDenied?: boolean;
   knowledgeAvailable: boolean;
+  knowledgeError?: string;
   sessionTemplatesAvailable: boolean;
   loadWarnings: string[];
 };
 
 export type MLoadConfigWrite = Omit<MLoadConfig, "version"> & {
   expectedVersion: number;
-  agentState: Record<string, { cap: number; busy?: boolean; expectedProfileVersion?: number }>;
+  agentState: Record<string, { cap: number | null; busy?: boolean; expectedProfileVersion?: number }>;
 };
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -581,7 +584,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     const { adminConversationCommand }=await import('./admin-conversation-realtime');
     const pending=adminConversationCommand(match[2]==='read'?'read':match[2]==='replies'?'reply':'create',match[1]?decodeURIComponent(match[1]):undefined,
       typeof init.body==='string'?JSON.parse(init.body):{},headers.get('Idempotency-Key')??undefined,init.signal??undefined);
-    if(pending){const result=await pending;return parseMContentApiEnvelope<T>(result.code===0?200:result.code,JSON.stringify(result),false);}
+    if(pending){const result=await pending;return parseSupportApiEnvelope<T>(result.code===0?200:result.code,JSON.stringify(result),false);}
   }
   const controller = new AbortController();
   const upstreamSignal = init?.signal;
@@ -602,7 +605,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
       cache: "no-store",
       signal: controller.signal,
     });
-    text = await res.text();
+    text = await readSupportResponseText(res);
   } catch (error) {
     if (timedOut) throw new Error("CONTENT_API_TIMEOUT");
     throw error;
@@ -612,7 +615,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const method = (init?.method ?? "GET").toUpperCase();
   try {
-    return parseMContentApiEnvelope<T>(res.status, text, method === "GET");
+    return parseSupportApiEnvelope<T>(res.status, text, method === "GET");
   } catch (error) {
     if (error instanceof MContentReadError) {
       throw new MContentReadError(
@@ -1507,7 +1510,7 @@ function adaptSupportAgent(row: Record<string, unknown>): MSupportAgent {
     position,
     serviceTypes: serviceTypes.length ? serviceTypes : ["support"],
     tags: asStringArray(row.tags),
-    maxConcurrent: num(row.maxConcurrent, 0),
+    maxConcurrent: row.maxConcurrent === null ? null : parseSupportCount(row.maxConcurrent, "maxConcurrent"),
     enabled: bool(row.enabled, true),
     assignmentEligible: row.assignmentEligible,
     transferable: bool(row.transferable, true),
@@ -1551,14 +1554,15 @@ function adaptLoadConfig(raw: Record<string, unknown> | undefined, agents: MSupp
   const agentState: MAgentState = {};
   agents.forEach((agent) => {
     agentState[agent.id] = {
-      cap: agent.maxConcurrent || base.defaultCap,
+      cap: agent.maxConcurrent,
       busy: agent.busy,
     };
   });
   Object.entries(agentRaw).forEach(([id, value]) => {
     const row = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+    const current = agentState[id];
     agentState[id] = {
-      cap: num(row.cap, agentState[id]?.cap ?? base.defaultCap),
+      cap: current?.cap === null || row.cap === null ? null : num(row.cap, current?.cap ?? base.defaultCap),
       // M5 profile is routing authority; a legacy load flag must not override it.
       busy: agents.find((agent) => agent.id === id)?.busy ?? false,
     };
@@ -1717,8 +1721,9 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
   const value = await apiRequest<unknown>(command.request.path, { method: command.request.method, body: command.request.body, headers: { "Idempotency-Key": commandKey } });
   const result = supportObject(value, "m5.receipt"), input = JSON.parse(command.request.body);
   if (command.profile) {
+    const expectedCap = input.maxConcurrentUnlimited === true ? null : input.maxConcurrent;
     if (result.adminId !== command.profile.adminId || result.version !== command.profile.version + 1
-      || result.maxConcurrent !== input.maxConcurrent || result.enabled !== input.enabled || result.transferable !== input.transferable || result.busy !== input.busy
+      || result.maxConcurrent !== expectedCap || result.enabled !== input.enabled || result.transferable !== input.transferable || result.busy !== input.busy
       || JSON.stringify(result.tags) !== JSON.stringify(input.tags)) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
   } else if (command.request.path.includes("/categories/")) {
     if (result.type !== "advisor" || result.enabled !== input.enabled) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
@@ -1735,7 +1740,7 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
 
 export async function readSupportKnowledge() {
   const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview"));
-  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true };
+  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeError: undefined };
 }
 
 export async function readSupportTemplates() {
@@ -1785,9 +1790,9 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     let warning = "会话数据";
     try {
       const page = await fetchAllSupportConversations();
-      publish({ conversations: page.records.map(adaptConversation), conversationsAvailable: true });
-    } catch {
-      publish({ conversations: [], conversationsAvailable: false }, warning);
+      publish({ conversations: page.records.map(adaptConversation), conversationsAvailable: true, conversationsError: undefined, conversationsDenied: false });
+    } catch (error) {
+      publish({ conversations: [], conversationsAvailable: false, conversationsError: displayAdminReadError(error), conversationsDenied: error instanceof MContentReadError && error.status === 403 }, warning);
     }
   })();
 
@@ -1868,8 +1873,8 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     }
     try {
       publish(await readSupportKnowledge());
-    } catch {
-      publish({ faqs: [], sla: [], knowledgeAvailable: false }, "响应时限");
+    } catch (error) {
+      publish({ faqs: [], sla: [], knowledgeAvailable: false, knowledgeError: displayAdminReadError(error) }, "响应时限");
     }
   })();
 
@@ -1949,7 +1954,8 @@ export async function markMConversationRead(no:string,lastSeenMessageId:number,s
  * Authoritative M3 reconnect snapshot. The list is fully paged and checked
  * for a stable conversation set; message detail loads when a row is opened.
  */
-export async function fetchMConversationSnapshot(signal?: AbortSignal): Promise<SessionConvo[]> {
+export async function fetchMConversationSnapshot(signal?: AbortSignal, verifySet = true): Promise<SessionConvo[]> {
+  if (!verifySet) return (await fetchAllSupportConversations(signal)).records.map(adaptConversation);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const page = await fetchAllSupportConversations(signal);
     const verification = await fetchAllSupportConversations(signal);
@@ -2113,7 +2119,10 @@ export function buildMLegacyParams(data: MContentData): Record<string, string> {
     "I.support.loadWarnings": JSON.stringify(data.loadWarnings),
     "I.support.ticketsAvailable": data.ticketsAvailable ? "1" : "0",
     "I.session.conversationsAvailable": data.conversationsAvailable ? "1" : "0",
+    "I.session.conversationsError": data.conversationsError ?? "",
+    "I.session.conversationsDenied": data.conversationsDenied ? "1" : "0",
     "I.support.knowledgeAvailable": data.knowledgeAvailable ? "1" : "0",
+    "I.support.knowledgeError": data.knowledgeError ?? "",
     "I.session.templatesAvailable": data.sessionTemplatesAvailable ? "1" : "0",
     "I.session.advisor.policy.enabled": data.advisorPolicy.enabled,
     "I.session.advisor.policy.delayMs": String(data.advisorPolicy.delayMs),
@@ -2145,15 +2154,13 @@ export function buildMLegacyParams(data: MContentData): Record<string, string> {
   });
   data.supportAgents.forEach((agent) => {
     const state = data.agentState[agent.id] ?? { cap: agent.maxConcurrent, busy: agent.busy };
-    if (state) {
-      params[`I.support.agent.${agent.name}.cap`] = String(state.cap);
-      params[`I.support.agent.${agent.name}.busy`] = agent.busy ? "1" : "0";
-    }
+    if (state.cap !== null) params[`I.support.agent.${agent.name}.cap`] = String(state.cap);
+    params[`I.support.agent.${agent.name}.busy`] = agent.busy ? "1" : "0";
   });
   Object.entries(data.agentState).forEach(([id, state]) => {
     if (data.supportAgents.some((agent) => agent.id === id)) return;
     if (state) {
-      params[`I.support.agent.${id}.cap`] = String(state.cap);
+      if (state.cap !== null) params[`I.support.agent.${id}.cap`] = String(state.cap);
       params[`I.support.agent.${id}.busy`] = state.busy ? "1" : "0";
     }
   });
@@ -2421,6 +2428,7 @@ export const mContentActions = {
     serviceTypes?: MSupportServiceType[];
     tags?: string[];
     maxConcurrent?: number;
+    maxConcurrentUnlimited?: boolean;
     enabled?: boolean;
     transferable?: boolean;
     busy?: boolean;
@@ -2437,6 +2445,7 @@ export const mContentActions = {
     serviceTypes?: MSupportServiceType[];
     tags?: string[];
     maxConcurrent?: number;
+    maxConcurrentUnlimited?: boolean;
     enabled?: boolean;
     transferable?: boolean;
     busy?: boolean;

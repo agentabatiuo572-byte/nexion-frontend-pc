@@ -1,10 +1,26 @@
 "use client";
 
-import { B5OutcomeUnknownError, B5RequestError, fetchB5Inbox, fetchB5Radar, fetchB5Subscription, normalizeB5Radar, normalizeB5Subscription, sendB5StoredWrite, type B5InboxItem, type B5Radar, type B5Subscription } from "./b5-client";
+import { B5OutcomeUnknownError, B5RequestError, fetchB5Inbox, fetchB5Radar, fetchB5Signal, fetchB5Subscription, normalizeB5Radar, normalizeB5Subscription, sendB5StoredWrite, type B5InboxItem, type B5Radar, type B5Subscription } from "./b5-client";
 import { isBCommandRejection } from "./b-command-rejection";
-import { createPendingMutationStore, hasPersistedPendingCommandOwner, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord, type SlotAttemptRecord } from "./pending-mutation-store";
+import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord, type SlotAttemptRecord } from "./pending-mutation-store";
 
-export type B5ThresholdFacts = Pick<B5Radar["bankrun"], "yellowPct" | "redPct" | "version" | "ratio24h" | "light">;
+import { explicitRejectionCode } from "./explicit-rejection";
+import { currentRecoveryActor } from "./abe-recovery-access";
+import { isOffsetDateTime } from "./risk-feed";
+
+type B5PressureReading = Pick<B5Radar["bankrun"], "ratio24h" | "light">;
+export type B5ThresholdFacts = B5PressureReading & Pick<B5Radar["bankrun"], "yellowPct" | "redPct" | "version"> & {
+  radarReadAt?: string;
+  preview?: B5PressureReading & { readAt: string };
+};
+
+export function isB5ThresholdFacts(facts: B5ThresholdFacts) {
+  const validReading = (reading: B5PressureReading) =>
+    (reading.ratio24h === null || Number.isFinite(reading.ratio24h)) && ["red", "yellow", "green", "unavailable"].includes(reading.light);
+  return Number.isSafeInteger(facts.version) && [facts.yellowPct, facts.redPct].every(Number.isFinite)
+    && validReading(facts) && (facts.radarReadAt === undefined || isOffsetDateTime(facts.radarReadAt))
+    && (facts.preview === undefined || !!facts.preview && isOffsetDateTime(facts.preview.readAt) && validReading(facts.preview));
+}
 export type B5Signal = B5Radar["recentAlerts"][number];
 type Original = PendingMutationRecord & { adminId: string; path: string; body: string };
 export type B5PendingWrite = Original & (
@@ -29,13 +45,13 @@ export const b5Commands = createPendingMutationStore<Saved>({
     try {
       const input = record.body ? JSON.parse(record.body) : null;
       const version = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 0;
-      const reason = (value: unknown) => typeof value === "string" && value.trim().length >= 8 && value.trim().length <= 200;
+      const hasReason = typeof input?.reason === "string" && input.reason.trim() !== "";
+      // 理由由提交表单和服务端按可见字数校验。恢复时保留原请求，不用现行政策筛掉旧记录。
       if (record.kind === "threshold") return record.method === "PUT" && record.path === "/api/admin/risk/bankrun-thresholds"
-        && typeof input?.operator === "string" && reason(input.reason) && version(input.expectedVersion)
+        && typeof input?.operator === "string" && hasReason && version(input.expectedVersion)
         && typeof input.yellowPct === "number" && input.yellowPct >= 5 && input.yellowPct <= 50
         && typeof input.redPct === "number" && input.redPct >= 10 && input.redPct <= 80 && input.redPct > input.yellowPct
-        && version(record.facts.version) && input.expectedVersion === record.facts.version && Number.isFinite(record.facts.yellowPct) && Number.isFinite(record.facts.redPct)
-        && (record.facts.ratio24h === null || Number.isFinite(record.facts.ratio24h)) && ["red", "yellow", "green", "unavailable"].includes(record.facts.light);
+        && input.expectedVersion === record.facts.version && isB5ThresholdFacts(record.facts);
       if (record.kind === "subscription") return record.method === "PUT" && record.path === "/api/admin/risk/alert-subscription"
         && typeof input?.operator === "string" && version(input.expectedVersion)
         && [input.inApp, input.email, input.webhook].every(value => typeof value === "boolean") && typeof input.webhookUrl === "string"
@@ -46,7 +62,7 @@ export const b5Commands = createPendingMutationStore<Saved>({
         && [record.facts.webhookUrl, record.facts.emailMode, record.facts.webhookMode, record.facts.sharedWith].every(value => typeof value === "string");
       if (record.kind === "signal") return record.method === "PATCH"
         && typeof record.facts.signalNo === "string" && record.path === `/api/admin/risk/radar/signals/${encodeURIComponent(record.facts.signalNo)}/status`
-        && typeof input?.operator === "string" && reason(input.reason) && version(input.expectedVersion)
+        && typeof input?.operator === "string" && hasReason && version(input.expectedVersion)
         && input.expectedVersion === record.facts.handlingVersion && input.expectedStatus === record.facts.handlingStatus
         && (input.expectedStatus === "open" && input.targetStatus === "handled" || input.expectedStatus === "handled" && input.targetStatus === "resolved")
         && ["P0", "P1", "P2", "P3"].includes(record.facts.level) && Number.isSafeInteger(record.facts.userId) && record.facts.userId > 0
@@ -55,6 +71,18 @@ export const b5Commands = createPendingMutationStore<Saved>({
       return record.kind === "ack" && record.method === "POST" && record.body === "" && version(record.facts.id) && record.facts.id > 0
         && typeof record.facts.signalNo === "string" && record.path === `/api/admin/risk/radar/inbox/${record.facts.id}/acknowledge`;
     } catch { return false; } // Persisted unknown input is parsed once at this boundary.
+  },
+});
+
+export const b5Recovery = createPendingRecovery(b5Commands, {
+  capability: record => isB5Original(record) ? "replay" : "readback",
+  explicitRejectionCode,
+  canReplay: record => {
+    if (!isB5Original(record)) return false;
+    const rights = currentRecoveryActor(record.adminId)?.authorities ?? [];
+    const write = record.kind === "threshold" ? "overview_b5_threshold_write"
+      : record.kind === "subscription" ? "overview_b5_subscribe" : "overview_b5_triage";
+    return rights.includes("overview_b5_read") && rights.includes(write);
   },
 });
 
@@ -77,7 +105,7 @@ export function rememberB5Command(adminId: string, slot: string, prefix: string,
 }
 
 /** Only matching receipts resolve an original write. A replay is never current data. */
-export async function executeB5Command(record: B5PendingWrite, retry = true) {
+async function sendOriginal(record: B5PendingWrite, retry: boolean) {
   if (isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
   if (!b5Commands.isDurablyStored(record.fingerprint, record.commandKey)) {
     throw new Error("浏览器无法保存这次操作的记录，没有提交。请允许浏览器存储后重试。");
@@ -105,9 +133,9 @@ export async function executeB5Command(record: B5PendingWrite, retry = true) {
         : receipt.deliveryId === record.facts.id && receipt.acknowledged === true;
     }
     if (!matches) throw new B5OutcomeUnknownError(record.commandKey);
-    b5Commands.forget(record.fingerprint, record.commandKey);
+    b5Recovery.settleAcknowledged(record);
   } catch (error) {
-    if (isBCommandRejection(error, retry)) b5Commands.forget(record.fingerprint, record.commandKey);
+    if (isBCommandRejection(error, retry)) { if (!retry) b5Commands.forget(record.fingerprint, record.commandKey); }
     else if (error instanceof B5RequestError) throw new B5OutcomeUnknownError(record.commandKey, error.message);
     throw error;
   }
@@ -117,5 +145,13 @@ export async function executeB5Command(record: B5PendingWrite, retry = true) {
 export async function inspectB5Command(record: B5PendingWrite) {
   return record.kind === "subscription" ? { kind: "subscription" as const, data: await fetchB5Subscription() }
     : record.kind === "ack" ? { kind: "ack" as const, data: await fetchB5Inbox() }
-      : { kind: "radar" as const, data: await fetchB5Radar() };
+      : record.kind === "signal" ? { kind: "signal" as const, data: await fetchB5Signal(record.facts.signalNo) }
+        : { kind: "radar" as const, data: await fetchB5Radar() };
+}
+
+export function executeB5Command(record: B5PendingWrite, retry = true) {
+  return retry ? b5Recovery.replay(record, original => {
+    if (!isB5Original(original)) throw new Error("PENDING_REPLAY_BLOCKED");
+    return sendOriginal(original, true);
+  }) : sendOriginal(record, false);
 }

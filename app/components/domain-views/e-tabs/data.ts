@@ -6,9 +6,14 @@
 import { warrantyMonths } from "@/lib/admin/warranty-months";
 import type { OpsSku, PurchaseGate } from "@/lib/admin/platform-types";
 import type { E1GenerationGateData } from "@/lib/admin/e1-client";
+import { isE1DisplaySoldBase, isE1StoreSortOrder } from "@/lib/admin/e1-overview-contract";
 import type { StateTone } from "@/app/components/rd";
 import { SKU_SERIES_CODES, supportsDeviceMonthlyTarget, type SkuSeriesCode } from "@/lib/admin/device-monthly-target";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
+import { containsHan } from "@/lib/admin/content-language-rules";
+import { skuBadgeKind, skuBadgeValue, skuTaglineTranslationUpdate, type SkuBadgeKind } from "@/lib/admin/e1-product-copy";
+import { amountDisplay } from "@/lib/format";
+import { ORDER_STATES, ORDER_STATE_GROUPS } from "@/lib/admin/e4-order-display";
 
 // 全系统统一连续编号 E1-E5(上架节奏门并入 E1、设备生命周期归 E3)。
 // nav id == 视图 key == 组件名 == prdAnchor == PRD §10 章节,FOLD 恒等映射。
@@ -17,18 +22,7 @@ export const FOLD: Record<string, string> = { E1: "E1", E2: "E2", E3: "E3", E4: 
 export const ORDER_FLOW = ["placed", "paid", "provisioning", "activated"];
 // 订单状态的颜色：进行中蓝，已交付绿，失败红，已结束灰（VS-20、VS-24）。
 export const ORDER_STATE_TONE: Record<string, StateTone> = { placed: "progress", paid: "progress", provisioning: "progress", activated: "ok", inventory: "ok", refunded: "done", cancelled: "done", expired: "done", payment_failed: "danger", provisioning_failed: "danger", chargeback: "danger" };
-// 终态中文标签。
-const STATE_LABEL: Record<string, string> = { placed: "已下单", paid: "已支付", provisioning: "开通中", activated: "已激活", inventory: "已入库", cancelled: "已取消", payment_failed: "支付失败", expired: "已过期", refunded: "已退款", provisioning_failed: "开通失败", chargeback: "拒付" };
-export const stateLabel = (s: string): string => STATE_LABEL[s] ?? "状态未知";
-
-// 筛选值是后端订单进度契约，不可改。11 个状态分 4 组（ST-68），分组只管显示和读取，不改枚举。
-export const ORDER_STATE_GROUPS = [
-  { value: "flow", label: "进行中", tone: "progress", allLabel: "全部进行中状态", states: ["placed", "paid", "provisioning"] },
-  { value: "delivered", label: "已交付", tone: "ok", allLabel: "全部已交付状态", states: ["activated", "inventory"] },
-  { value: "failed", label: "失败", tone: "danger", allLabel: "全部失败状态", states: ["payment_failed", "provisioning_failed", "chargeback"] },
-  { value: "closed", label: "已结束", tone: "done", allLabel: "全部已结束状态", states: ["expired", "refunded", "cancelled"] },
-] as const satisfies readonly { value: string; label: string; tone: StateTone; allLabel: string; states: readonly string[] }[];
-export const ORDER_STATES: readonly string[] = ORDER_STATE_GROUPS.flatMap((group) => group.states);
+export { ORDER_STATES, ORDER_STATE_GROUPS, stateLabel } from "@/lib/admin/e4-order-display";
 
 export interface E4Query {
   group: "all" | (typeof ORDER_STATE_GROUPS)[number]["value"];
@@ -51,14 +45,10 @@ function amountParts(value: number | string) {
 }
 export const orderAmountDigits = (value: number | string | null) => value === null ? 0 : amountParts(value).fraction.length;
 /**
- * 订单金额明细写接口的全部小数，至少 digits 位，币种是 USDT（TX-19、TX-20）。列表、抽屉、确认框都用这个。
- * 不用 toLocaleString：它的小数位有上限，位数超了不是舍入成别的数，就是抛错。
+ * 订单金额明细写接口给的全部小数，按全站金额写法（amountDisplay）去掉末尾 0、整数不写小数点，币种是 USDT（TX-19）。
+ * 列表、抽屉、确认框都用这个。接口给的数字按它本身的十进制写（不经过 toLocaleString 的位数上限）；digits 是旧的补零位数，不再使用。
  */
-export const orderAmount = (value: number | string | null, digits = 2) => {
-  if (value === null) return "—";
-  const { whole, fraction } = amountParts(value);
-  return `${String(value).startsWith("-") ? "-" : ""}${whole.replace(/\B(?=(\d{3})+$)/g, ",")}.${fraction.padEnd(digits, "0")}`;
-};
+export const orderAmount = (value: number | string | null, _digits?: number) => value === null ? "—" : amountDisplay(String(value));
 export const orderMoney = (value: number | string | null) => `${orderAmount(value)} USDT`;
 export const E4_DEFAULT_QUERY: E4Query = { group: "all", state: "", keyword: "", page: 1, pageSize: 10 };
 export const e4GroupStates = (group: E4Query["group"]): readonly string[] => ORDER_STATE_GROUPS.find((item) => item.value === group)?.states ?? [];
@@ -112,17 +102,17 @@ export function effCurve(early: number, mid: number, late: number, stage1: numbe
 
 // ── SKU 表单 = 前端 Product 全字段镜像。input 一律 string,提交时 formToSku 转结构化 OpsSku ──
 export const EMPTY_SKU_FORM = {
-  name: "", id: "", tier: "", seriesCode: "", tagline: "", badge: "",
+  name: "", id: "", tier: "", seriesCode: "", tagline: "", taglineZh: "", taglineVi: "", badge: "", badgeKind: "none" as SkuBadgeKind, badgeKindChanged: false,
   gpuCount: "", specDocumentTitle: "", specDocumentUrl: "",
   gpu: "", vram: "", hashRate: "", power: "", datacenter: "", uptime: "", warranty: "", phoneDailyEarn: "", phoneDailyEarnNEX: "",
   allowedPoolCodes: [] as string[],
   price: "", computePoints: "",
   dailyEarn: "", dailyEarnNEX: "", shareYieldMin: "", shareYieldMax: "",
   monthlyTargetUsdt: "", monthlyTargetBandPct: "",
-  inventoryMode: "FINITE", stock: "", trialEligible: "false",
+  inventoryMode: "FINITE", stock: "", displaySoldBase: "0", liveActivityVisible: "true", trialEligible: "false",
   aiImageGenPerMin: "", aiLlmTokensPerSec: "", aiVideoMinPerHour: "", aiFineTuneMins: "", aiUnlocks: "",
   features: "",
-  lifecycle: "", unlock: "", tag: "",
+  lifecycle: "", storeSortOrder: "0", unlock: "", tag: "",
   // ⑦ 购买限制(扁平表单字段 → formToSku 组装为结构化 OpsSku.purchaseGate)。
   // gateType = 条件门形态:none(无门)/ activeDirect(单活跃直推)/ rank(单 V 级)/ combo(组合)。
   // 锁额(quota)与条件门正交,任意门类型下均可设。
@@ -130,6 +120,20 @@ export const EMPTY_SKU_FORM = {
   gateQuotaCap: "", gateQuotaSold: "", gateQuotaPeriod: "lifetime", gateEnforce: "true",
 };
 export type SkuForm = typeof EMPTY_SKU_FORM;
+
+function parseSkuDisplaySoldBase(input: string): number | undefined {
+  const value = Number(input);
+  return /^\d+$/.test(input.trim()) && isE1DisplaySoldBase(value) ? value : undefined;
+}
+
+export function validateSkuDisplaySoldBase(input: string): string | undefined {
+  return parseSkuDisplaySoldBase(input) === undefined ? "展示基础销量须为 0–9,999,999 的整数" : undefined;
+}
+
+export function parseSkuStoreSortOrder(input: string): number | undefined {
+  const value = Number(input);
+  return /^-?\d+$/.test(input.trim()) && isE1StoreSortOrder(value) ? value : undefined;
+}
 
 type SkuSeriesError = "SKU_SERIES_REQUIRED" | "SKU_SERIES_INVALID" | "SKU_SERIES_TYPE_MISMATCH" | "SKU_SERIES_LOCKED";
 
@@ -203,8 +207,11 @@ export function skuToForm(s: OpsSku): SkuForm {
   const str = (v: number | string | undefined): string => (v === undefined || v === null ? "" : String(v));
   const g = s.purchaseGate;
   const gpuParts = splitGpu(s.gpu);
+  const badgeKind = skuBadgeKind(s.badge);
   return {
-    name: s.name ?? "", id: s.id ?? "", tier: s.tier ?? "", seriesCode: s.seriesCode ?? "", tagline: s.tagline ?? "", badge: s.badge ?? "",
+    name: s.name ?? "", id: s.id ?? "", tier: s.tier ?? "", seriesCode: s.seriesCode ?? "", tagline: s.tagline ?? "",
+    taglineZh: s.taglineTranslations?.zh ?? "", taglineVi: s.taglineTranslations?.vi ?? "",
+    badgeKind, badge: badgeKind === "custom" ? s.badge ?? "" : "", badgeKindChanged: false,
     gpuCount: gpuParts.count, specDocumentTitle: s.specDocumentTitle ?? "", specDocumentUrl: s.specDocumentUrl ?? "",
     gpu: gpuParts.model, vram: s.vram ?? "", hashRate: s.hashRate ?? "", power: s.power ?? "", datacenter: s.datacenter ?? "", uptime: s.uptime ?? "", warranty: warrantyMonths(s.warranty) ?? s.warranty ?? "", phoneDailyEarn: str(s.phoneDailyEarn), phoneDailyEarnNEX: str(s.phoneDailyEarnNEX),
     allowedPoolCodes: s.allowedPoolCodes ?? [],
@@ -212,7 +219,11 @@ export function skuToForm(s: OpsSku): SkuForm {
     dailyEarn: s.monthlyTargetUsdt == null ? str(s.dailyEarn) : "", dailyEarnNEX: str(s.dailyEarnNEX ?? undefined),
     shareYieldMin: s.monthlyTargetUsdt == null ? str(s.shareYieldMin) : "", shareYieldMax: s.monthlyTargetUsdt == null ? str(s.shareYieldMax) : "",
     monthlyTargetUsdt: str(s.monthlyTargetUsdt), monthlyTargetBandPct: str(s.monthlyTargetBandPct),
-    inventoryMode: s.inventoryMode === "UNLIMITED" ? "UNLIMITED" : "FINITE", stock: s.inventoryMode === "UNLIMITED" ? "" : str(s.stock), trialEligible: s.trialEligible ? "true" : "false",
+    inventoryMode: s.inventoryMode === "UNLIMITED" ? "UNLIMITED" : "FINITE", stock: s.inventoryMode === "UNLIMITED" ? "" : str(s.stock),
+    storeSortOrder: str(s.storeSortOrder),
+    displaySoldBase: str(s.displaySoldBase),
+    liveActivityVisible: s.liveActivityVisible === undefined ? "" : String(s.liveActivityVisible),
+    trialEligible: s.trialEligible ? "true" : "false",
     aiImageGenPerMin: str(s.aiImageGenPerMin), aiLlmTokensPerSec: str(s.aiLlmTokensPerSec), aiVideoMinPerHour: str(s.aiVideoMinPerHour), aiFineTuneMins: str(s.aiFineTuneMins), aiUnlocks: s.aiUnlocks ?? "",
     features: (s.features ?? []).join("\n"),
     lifecycle: s.lifecycle ?? "", unlock: s.unlock ?? "", tag: s.tag ?? "",
@@ -413,7 +424,7 @@ export function validateGateForm(f: SkuForm): string | null {
 }
 
 // 表单 → OpsSku(提交:string 转结构化双币 + 合成 baseRate 兼容串;上下架 status 沿用既有/新建 pending)。
-export function formToSku(f: SkuForm, existing?: OpsSku): OpsSku {
+export function formToSku(f: SkuForm, existing?: OpsSku, displayControlsSupported = false): OpsSku {
   const monthlyTargetUsdt = skuNumU(f.monthlyTargetUsdt);
   const monthlyTargetBandPct = monthlyTargetUsdt != null ? skuNumU(f.monthlyTargetBandPct) : undefined;
   const dailyEarn = monthlyTargetUsdt != null ? Number((monthlyTargetUsdt / 30).toFixed(6)) : skuNum(f.dailyEarn);
@@ -426,7 +437,7 @@ export function formToSku(f: SkuForm, existing?: OpsSku): OpsSku {
     ? Number((monthlyTargetUsdt * (1 + (monthlyTargetBandPct ?? 0) / 100) * 365 / 30 / price * 100).toFixed(4)) : skuNumU(f.shareYieldMax);
   const derivedBaseRate = isShare
     ? `${shareYieldMin != null && shareYieldMax != null && shareYieldMin > 0 && shareYieldMax >= shareYieldMin ? `参考年化 ${shareYieldMin}–${shareYieldMax}%` : "年化区间暂不可用"} · ${dailyEarnNEX.toLocaleString()} UVT/天`
-    : `$${dailyEarn.toFixed(2)}/d · ${dailyEarnNEX.toLocaleString()} UVT`;
+    : `${amountDisplay(dailyEarn)} USDT/日 · ${amountDisplay(dailyEarnNEX)} UVT`;
   const earningsUnchanged = existing
     && existing.monthlyTargetUsdt == null && monthlyTargetUsdt == null
     && existing.tier === f.tier
@@ -441,8 +452,13 @@ export function formToSku(f: SkuForm, existing?: OpsSku): OpsSku {
   const productType = existing?.productType ?? (isShare ? "SHARE" : "DEVICE");
   const stockTrim = f.stock.trim();
   const sku: OpsSku = {
-    name: f.name.trim(), id: f.id.trim() || existing?.id || f.name.trim(),
-    tier: f.tier, seriesCode: f.seriesCode || undefined, tagline: f.tagline.trim() || undefined, badge: f.badge.trim() || undefined,
+    name: f.name.trim(), id: existing?.id ?? "",
+    tier: f.tier, seriesCode: f.seriesCode || undefined, tagline: f.tagline.trim() || undefined,
+    taglineTranslations: skuTaglineTranslationUpdate(f, existing?.taglineTranslations),
+    // An untouched legacy badge is kept as stored, except a preset written in Chinese (e.g. 升级首选), which the
+    // operator cannot fix by picking the same option again: it is saved as that preset's English value.
+    badge: existing && !f.badgeKindChanged && (f.badgeKind === "custom" ? f.badge === existing.badge : !containsHan(existing.badge ?? ""))
+      ? existing.badge : skuBadgeValue(f.badgeKind, f.badge),
     specDocumentTitle: f.specDocumentTitle.trim() || undefined, specDocumentUrl: f.specDocumentUrl.trim() || undefined,
     gpu: joinGpu(f.gpu, f.gpuCount), vram: f.vram.trim() || undefined, hashRate: f.hashRate.trim() || undefined, power: f.power.trim() || undefined, datacenter: f.datacenter.trim() || undefined, uptime: f.uptime.trim() || undefined, warranty: f.warranty ? `${f.warranty} months` : undefined, phoneDailyEarn: skuNumU(f.phoneDailyEarn), phoneDailyEarnNEX: skuNumU(f.phoneDailyEarnNEX),
     allowedPoolCodes: f.allowedPoolCodes,
@@ -458,6 +474,11 @@ export function formToSku(f: SkuForm, existing?: OpsSku): OpsSku {
     rating: existing?.rating, reviews: existing?.reviews, generation: existing?.generation,
     supersededBy: existing?.supersededBy, tradeinDiscount: existing?.tradeinDiscount,
     stock: inventoryMode === "UNLIMITED" ? undefined : (skuNumU(stockTrim) ?? stockTrim),
+    ...(displayControlsSupported ? {
+      displaySoldBase: parseSkuDisplaySoldBase(f.displaySoldBase),
+      liveActivityVisible: f.liveActivityVisible === "true" ? true : f.liveActivityVisible === "false" ? false : undefined,
+    } : {}),
+    storeSortOrder: parseSkuStoreSortOrder(f.storeSortOrder),
     trialEligible: f.trialEligible === "true",
     aiImageGenPerMin: skuNumU(f.aiImageGenPerMin), aiLlmTokensPerSec: skuNumU(f.aiLlmTokensPerSec), aiVideoMinPerHour: skuNumU(f.aiVideoMinPerHour), aiFineTuneMins: skuNumU(f.aiFineTuneMins), aiUnlocks: f.aiUnlocks.trim() || undefined,
     features: features.length ? features : undefined,

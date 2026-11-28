@@ -3,17 +3,20 @@
 import { useReach } from "@/lib/nav/use-reach";
 import { customerConversations, replyTimeout } from "@/lib/admin/customer-conversations";
 
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type SetStateAction } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
 import { Bell, BellOff, Check as CheckIcon, Clock3, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, RecordList, ReleaseModal, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { subscribeAdminRealtime, getAdminRealtimeSnapshot, watchAdminConversation, sendAdminTyping } from "@/lib/admin/admin-conversation-realtime";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { userNicknameText } from "@/lib/admin/brand-copy";
-import { supportClient, isSupportScopeDenial, supportAssignmentChanged, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
+import { supportClient, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
 import { fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
 import { businessClock, businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -56,12 +59,28 @@ type TimeoutInput = { warnMinutes: number; closeMinutes: number; sessionEndMinut
 type TimeoutCommand = { key: string; input: TimeoutInput; policy: ConversationTimeoutPolicy; operator: string };
 
 const CONVO_KEY = "I.session.convos";
+/** 会话列表重读到之后焦点落在「会话收件箱」标题上，不落到整页外框（BUG-710）。 */
+const INBOX_TITLE = { get current() { return document.querySelector<HTMLElement>(".m3s-inbox-title h2"); } };
 const newKey = () => `m3-${crypto.randomUUID()}`;
 const ticketLinksKey = (adminId: number) => `nexion-m3-converted-tickets-v1:${adminId}`;
 const pendingTimeoutPolicies = createPendingMutationStore<StoredMessage>({ storageKey: "nexion-admin-m3-timeout-pending-v1", retainExpiredRecords: true, isValidRecord: (row) => typeof row.payload === "string" });
 export type SessionEndRecord = PendingMutationRecord & { actorId: number; customerId: string; sessionRef?: string; rejection?: { status: number; backendMessage: string } };
+type SessionEndLookup = { kind: "not-found" } | { kind: "error"; message: string };
 // Keep legacy customer-only records; new commands bind one reception instance and never overwrite older evidence.
 const sessionEndCommands = createPendingMutationStore<SessionEndRecord>({ storageKey: "nexion-admin-m3-session-end-v1", retainExpiredRecords: true, isValidRecord: (row) => Number.isSafeInteger(row.actorId) && typeof row.customerId === "string" && (row.rejection === undefined || isExplicitRejection(row.rejection) && row.rejection.status !== 404) });
+/**
+ * 单行省略的字在能聚焦的控件旁边（会话行整行的点击区、「看全部」）：键盘聚焦这个控件、字确实被省略时，弹出全文气泡（ST-04，同 rd Cell 的做法）。
+ * 鼠标悬停看控件的 title。按 Esc 关掉气泡，焦点留在控件上（同共用问号气泡，I07）。
+ */
+function FocusFullText({ text, clipped, children }: { text?: string; clipped: (trigger: HTMLElement) => Element | null | undefined; children: ReactElement }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return children;
+  return <Tooltip.Provider><Tooltip.Root open={open} onOpenChange={next => { if (!next) setOpen(false); }}>
+    <Tooltip.Trigger asChild onFocus={event => { const target = clipped(event.currentTarget); setOpen(event.currentTarget.matches(":focus-visible") && !!target && target.scrollWidth > target.clientWidth + 1); }} onBlur={() => setOpen(false)}>{children}</Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="rd-tip" side="bottom" align="start" sideOffset={4}>{text}</Tooltip.Content></Tooltip.Portal>
+  </Tooltip.Root></Tooltip.Provider>;
+}
+
 export function readSessionEndRecords(actorId: number, customerId: string | undefined): SessionEndRecord[] {
   return sessionEndCommands.list().filter(row => row.actorId === actorId && row.customerId === customerId);
 }
@@ -71,10 +90,10 @@ const canSendTo = (convo: SessionConvo, adminId: number) => convo.status !== "tr
   && convo.ownerAdminId === adminId;
 const conversationStateLabel = (status: SessionConvo["status"]) => status === "open" ? "进行中" : status === "transferred" ? "已转出 · 只读" : "已结束";
 const lostPermission = (cause: unknown) => cause != null && typeof cause === "object" && "status" in cause && (cause.status === 403 || cause.status === 404);
-/** 消息发送结果未知时的几句：和全站同一套说法（先查询原结果；按原请求重试不会重复发送）。 */
-const MESSAGE_UNKNOWN = "发送结果未知。先查询原结果；确认没发出再按原请求重试，不会重复发送。";
+/** 消息发送结果未知时的几句：和全站同一套说法（先查询原操作；按原操作重试不会重复发送）。 */
+const MESSAGE_UNKNOWN = "发送结果未知。先查询原操作；确认没发出再按原操作重试，不会重复发送。";
 /** 结果未知提示条的标题已经说了「结果未知」，正文只写下一步。 */
-const MESSAGE_UNKNOWN_NEXT = "先查询原结果；确认没发出再按原请求重试，不会重复发送。";
+const MESSAGE_UNKNOWN_NEXT = "先查询原操作；确认没发出再按原操作重试，不会重复发送。";
 const MESSAGE_STILL_UNKNOWN = "刚查过，结果还没出来；这条记录继续保留，稍后再查。";
 const MESSAGE_FAILED = "这条消息没发出，原文已放回输入框，可以改了再发。";
 /** 原槽已有新稿时原文另存一份（failedDraftCopies），提示条换这句。 */
@@ -88,8 +107,6 @@ const rejectedSupportWrite = (cause: unknown) => cause instanceof SupportClientE
   && cause.status !== 404
   && isExplicitRejection(cause)
   && !isIndeterminateSupportError(cause);
-const supportCustomerNotFound = (cause: unknown) => cause instanceof SupportClientError
-  && cause.status === 404 && cause.backendMessage === "SUPPORT_CUSTOMER_NOT_FOUND";
 const conversationPeerChanged = (cause: unknown) => cause instanceof SupportClientError
   && cause.status === 409 && cause.backendMessage === "CONVERSATION_PEER_CHANGED";
 
@@ -137,11 +154,11 @@ function PrivateImage({ id, onRevoked }: { id: string; onRevoked: () => void }) 
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
       setUrl(objectUrl);
-    }).catch((cause: unknown) => { if (!controller.signal.aborted) { if (lostPermission(cause)) onRevokedRef.current(); else setError(displayAdminError(cause)); } });
+    }).catch((cause: unknown) => { if (!controller.signal.aborted && !isSupportSessionExpired(cause)) { if (lostPermission(cause)) onRevokedRef.current(); else setError(displayAdminError(cause)); } });
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [id, retry]);
   if (error) return <span role="alert">图片暂无法查看：{error} <Button size="sm" onClick={() => setRetry((value) => value + 1)}>重试</Button></span>;
-  if (!url) return <span>图片加载中…</span>;
+  if (!url) return <span>正在加载图片…</span>;
   return <>
     <button type="button" className="m3s-image" aria-label="放大查看图片" onClick={() => setZoomed(true)}><img src={url} alt="会话图片" /></button>
     {zoomed && <RdModal wide title="查看图片" icon={ImageIcon} onClose={() => setZoomed(false)}><img className="m3s-image-full" src={url} alt="会话图片" /></RdModal>}
@@ -267,7 +284,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (adminId) void supportClient.overview({ signal: controller.signal }).then(({ scope }) => {
       if (controller.signal.aborted || generation !== reviewGeneration.current || scope.actorId !== adminId) return;
       setReviewScope({ identity: scopeIdentity, mode: scope.mode });
-    }).catch((cause: unknown) => { if (!controller.signal.aborted && generation === reviewGeneration.current) { setReviewScope(null); if (cause instanceof SupportClientError && cause.status === 403) setScopeDenied(true); else setReviewScopeError("暂时读不到你能看的客户范围，请重试。"); } });
+    }).catch((cause: unknown) => { if (!controller.signal.aborted && generation === reviewGeneration.current) { setReviewScope(null); if (cause instanceof SupportClientError && cause.status === 403) setScopeDenied(true); else setReviewScopeError(displayAdminReadError(cause)); } });
     const invalidate = () => { controller.abort(); reviewGeneration.current++; setReviewScope(null); setScopeRetry(value => value + 1); };
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => { controller.abort(); reviewGeneration.current++; window.removeEventListener("support-scope-invalidated", invalidate); };
@@ -361,6 +378,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const [firstRead, setFirstDetail] = useState<(SupportCustomerDetail & { revision: number }) | null>(null);
   const firstDetail = firstRead?.revision === snapshotRevision ? firstRead : null;
   const [detailError, setDetailError] = useState("");
+  /** 客户不在这个账号的范围内（403/404）：按 ST-38 写无权限，不说成加载失败（BUG-657）。只决定显示。 */
+  const [detailDenied, setDetailDenied] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailRetry, setDetailRetry] = useState(0);
   const [profileRead, setProfileDetail] = useState<(SupportCustomerDetail & { revision: number }) | null>(null);
@@ -497,9 +516,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     setRestoredId(current => current === no ? "" : current);
     ctx.invalidateScope(no, customerId, notice ? { text: notice, page: "M3" } : undefined);
   }, [ctx.invalidateScope]);
-  const messagePages = useM3MessagePages(qualificationUnknown || !conversationsAvailable ? null : selectedSummary, pageScope, messageOpening, (no, customerId, status) => {
-    if (status === 401) ctx.invalidateScope(no, customerId);
-    else leaveUnavailableConversation(no, customerId, CONTINUATION_REASSIGNED);
+  const messagePages = useM3MessagePages(qualificationUnknown || !conversationsAvailable ? null : selectedSummary, pageScope, messageOpening, (no, customerId) => {
+    leaveUnavailableConversation(no, customerId, CONTINUATION_REASSIGNED);
   }, ctx.loadConversationDetail);
   const pageConversation = messagePages.page?.conversation.id === selectedSummary?.id ? messagePages.page?.conversation : null;
   const selected = selectedSummary ? { ...selectedSummary, ...(pageConversation ?? {}),
@@ -601,14 +619,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // Then the customer's advisor keeps today's behaviour and supervisors stay read-only.
   const holdCustomer = selected?.customerId ?? (validCustomerId(requestedCustomerId) ? requestedCustomerId : undefined);
   const [holdRead, setHoldRead] = useState<{ customerId: string; hold: SupportSessionHold | null } | null>(null);
-  const [holdRetry, setHoldRetry] = useState(0), [holdEnding, setHoldEnding] = useState(false);
-  const [holdEndCommand, setHoldEndCommand] = useState<SessionEndRecord | null>(null);
+  const [holdRetry, setHoldRetry] = useState(0), [holdReading, setHoldReading] = useState(false);
   const [holdEndCommands, setHoldEndCommands] = useState<SessionEndRecord[]>([]);
-  const [legacyEndChecked, setLegacyEndChecked] = useState<string | null>(null);
-  const holdEndRejected = new Set(holdEndCommands.filter(record => record.rejection).map(record => record.commandKey));
-  const [holdEndRelease, setHoldEndRelease] = useState<SessionEndRecord | null>(null);
-  const holdEndView = useRef({ customerId: holdCustomer, commandKey: holdEndCommand?.commandKey });
-  holdEndView.current = { customerId: holdCustomer, commandKey: holdEndCommand?.commandKey };
+  const [holdEndLookups, setHoldEndLookups] = useState<Partial<Record<string, SessionEndLookup>>>({});
+  const [holdEndTask, setHoldEndTask] = useState<{ stamp: string; customerId: string } | null>(null);
+  const holdEnding = holdEndTask?.stamp === identityRef.current && holdEndTask.customerId === holdCustomer;
+  const holdEndRelease = useVerifiedRelease(ctx.toast);
+  const holdEndView = useRef(holdCustomer);
+  holdEndView.current = holdCustomer;
   const holdRequest = useRef<{ generation: number; controller: AbortController | null }>({ generation: 0, controller: null });
   const hold = holdRead && holdRead.customerId === holdCustomer ? holdRead.hold : undefined;
   const sessionEndRecoveries = holdEndCommands.filter(record => record.actorId === adminId && record.customerId === holdCustomer).map(record => {
@@ -616,28 +634,25 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     return { ...record, instanceState };
   });
   useEffect(() => {
-    const saved = readSessionEndRecords(adminId, holdCustomer);
-    setHoldEndCommands(saved);
-    setHoldEndCommand(previous => saved.find(row => row.sessionRef && row.sessionRef === hold?.sessionRef)
-      ?? saved.find(row => row.commandKey === previous?.commandKey) ?? saved[0] ?? null);
-    setHoldEnding(false);
-    setHoldEndRelease(previous => saved.some(row => row.commandKey === previous?.commandKey) ? previous : null);
-    setLegacyEndChecked(null);
-  }, [adminId, holdCustomer, authEpoch, hold?.sessionRef]);
+    setHoldEndCommands(readSessionEndRecords(adminId, holdCustomer));
+  }, [adminId, holdCustomer, authEpoch]);
   const inboxHolder = selectedSummary?.holder === undefined ? "unknown" : selectedSummary.holder === null ? "none" : `${selectedSummary.holder.adminId}:${selectedSummary.holder.role}`;
   useEffect(() => {
     if (!holdCustomer || qualificationUnknown || !conversationsAvailable) return;
     const controller = new AbortController(), generation = ++holdRequest.current.generation;
     holdRequest.current.controller = controller;
+    setHoldReading(true);
     const current = () => !controller.signal.aborted && generation === holdRequest.current.generation;
     supportClient.sessionHold(holdCustomer, controller.signal)
       .then(next => { if (current()) setHoldRead({ customerId: holdCustomer, hold: next }); })
-      .catch(() => { if (current()) setHoldRead({ customerId: holdCustomer, hold: null }); });
+      .catch(() => { if (current()) setHoldRead({ customerId: holdCustomer, hold: null }); })
+      .finally(() => { if (current()) setHoldReading(false); });
     return () => controller.abort();
   }, [holdCustomer, holdRetry, selected?.lastTs, inboxHolder, authEpoch, adminId, qualificationUnknown, conversationsAvailable]);
   // A send refused with 409 SUPPORT_SESSION_BUSY is the newest fact: earlier reads still in flight must not unlock it.
   const lockFromBusy = (customerId: string, busyHold: SupportSessionHold) => {
     holdRequest.current.generation++; holdRequest.current.controller?.abort();
+    setHoldReading(false);
     setHoldRead({ customerId, hold: busyHold });
   };
   useEffect(() => {
@@ -691,6 +706,9 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     ?? (requestedCustomerId ? firstEntry ?? replyEntry : replyEntry ?? firstEntry);
   const activeKey = activeEntry?.row.commandKey;
   const canRetryActiveSend = !activeEntry?.dock && selected?.writeState?.canReply !== false;
+  // 「按原操作重试」只在查询过、明确查不到原消息后开放（OP-93 第 7 项）；按命令号记，重发时清掉。
+  const [sendQueriedMissing, setSendQueriedMissing] = useState<ReadonlySet<string>>(() => new Set());
+  const sendRetryQueryBlock = activeKey && !sendQueriedMissing.has(activeKey) ? "先查询原操作，确认查不到原消息后才能重试。" : undefined;
   const sendError = sendFeedback?.customer === targetCustomer
     && (sendFeedback.firstContactIdentity
       ? sendFeedback.firstContactIdentity === identityRef.current && (!sendFeedback.conversationId || sendFeedback.conversationId === selectedConversationId)
@@ -897,7 +915,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     }
     if (revokeAll || affected.includes(selectedId) && !requestedCustomerId || customerId && (selected?.customerId === customerId || requestedCustomerId === customerId)) {
       sendAdminTyping(false); watchAdminConversation(null);
-      setFirstDetail(null); setProfileDetail(null); setDetailError(""); setProfileError(""); setRequestedCustomerId(null); setRestoredId("");
+      setFirstDetail(null); setProfileDetail(null); setDetailError(""); setDetailDenied(false); setProfileError(""); setRequestedCustomerId(null); setRestoredId("");
       clearAttachment(pending?.kind !== "IMAGE"); setMetaTarget(""); setScreen("list"); setContentChoice(null); if (revokeAll) setBulkOpen(false); setContactOpen(false); setSelectedClosedIds(new Set()); setIncludeCurrentReply(false); setArchiveIds(new Set());
     }
   }, [all, originalCustomer, selectedId, selected?.customerId, requestedCustomerId, clearAttachment, adminId, authEpoch, pending?.kind, activeKey, qualificationUnknown]);
@@ -1169,8 +1187,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (!validCustomerId(requestedCustomerId) || requestedConvo || !conversationsAvailable || qualificationUnknown) { setFirstDetail(null); return; }
     const controller = new AbortController();
     const requestStamp = identityRef.current;
-    setDetailLoading(true); setDetailError(""); setFirstDetail(null);
-    supportClient.customerDetail(requestedCustomerId, controller.signal).then((result) => {
+    setDetailLoading(true); setDetailError(""); setDetailDenied(false); setFirstDetail(null);
+    supportClient.performanceCustomerDetail(requestedCustomerId, controller.signal).then((result) => {
       if (controller.signal.aborted || requestStamp !== identityRef.current) return;
       if (!canReviewAll && result.agentAdminId !== adminId) {
         revokeCustomer(requestedCustomerId);
@@ -1178,10 +1196,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       }
       setFirstDetail({ ...result, revision: snapshotRevision });
     }).catch((cause: unknown) => {
-      if (controller.signal.aborted || requestStamp !== identityRef.current) return;
+      if (controller.signal.aborted || requestStamp !== identityRef.current || isSupportSessionExpired(cause)) return;
       if (lostPermission(cause)) {
         revokeCustomer(requestedCustomerId, true);
       }
+      setDetailDenied(lostPermission(cause));
       setDetailError(displayAdminError(cause));
     })
       .finally(() => { if (!controller.signal.aborted && requestStamp === identityRef.current) setDetailLoading(false); });
@@ -1193,7 +1212,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const controller = new AbortController();
     const requestStamp = identityRef.current;
     setProfileError("");
-    supportClient.customerDetail(String(selected.customerId), controller.signal).then((detail) => {
+    supportClient.performanceCustomerDetail(String(selected.customerId), controller.signal).then((detail) => {
       if (controller.signal.aborted || requestStamp !== identityRef.current) return;
       if (!canReviewAll && detail.agentAdminId !== adminId) {
         ctx.invalidateScope(selected.id, String(selected.customerId));
@@ -1201,9 +1220,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       }
       setProfileDetail({ ...detail, revision: snapshotRevision });
     }).catch((cause: unknown) => {
-      if (controller.signal.aborted || requestStamp !== identityRef.current) return;
+      if (controller.signal.aborted || requestStamp !== identityRef.current || isSupportSessionExpired(cause)) return;
       if (checkingContinuation.current === selected.id && supportCustomerNotFound(cause)) {
         leaveUnavailableConversation(selected.id, selected.customerId, CONTINUATION_REASSIGNED);
+      } else if (supportCustomerNotFound(cause)) {
+        ctx.invalidateScope(selected.id, String(selected.customerId), { text: "你没有查看这位客户的权限", page: "M3" });
       } else if (lostPermission(cause)) {
         ctx.invalidateScope(selected.id, String(selected.customerId));
       } else setProfileError(displayAdminError(cause));
@@ -1358,7 +1379,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     }
   };
   const send = (kind: Pending["kind"], recovery?: "query" | "retry") => {
-    if (!targetCustomer || Boolean(recovery) !== Boolean(activeEntry) || recovery === "retry" && !canRetryActiveSend) return;
+    if (!targetCustomer || Boolean(recovery) !== Boolean(activeEntry) || recovery === "retry" && (!canRetryActiveSend || sendRetryQueryBlock)) return;
     return runCustomerCommand(targetCustomer, activeKey, flight => sendMessage(kind, recovery, flight));
   };
   const sendMessage = async (kind: Pending["kind"], recovery: "query" | "retry" | undefined, flight: SendFlight) => {
@@ -1373,6 +1394,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     flight.newSubmission = !recovery;
     if (activeEntry && recovery) {
       setSendError("");
+      const forgetQueriedMissing = () => setSendQueriedMissing(current => {
+        if (!current.has(activeEntry.row.commandKey)) return current;
+        const next = new Set(current);
+        next.delete(activeEntry.row.commandKey);
+        return next;
+      });
+      // 每次查询都重新判断：这次没明确查无，重试就不开放。
+      forgetQueriedMissing();
       try {
         const result = await querySavedSend(activeEntry);
         if (identityRef.current !== identity || !mounted.current) return;
@@ -1416,10 +1445,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       } catch (cause) {
         if (identityRef.current !== identity || !mounted.current) return;
         const notFound = cause instanceof SupportClientError && cause.status === 404 && cause.backendMessage === "SUPPORT_COMMAND_NOT_FOUND";
+        if (notFound) setSendQueriedMissing(current => new Set(current).add(activeEntry.row.commandKey));
         if (!notFound || recovery !== "retry" || isRetryExpired(activeEntry.row)) {
           setSendError(notFound
             ? !canRetryActiveSend ? "没查到这条消息，记录继续保留，没有重新发送。"
-              : `没查到这条消息，记录继续保留，没有重新发送；${isRetryExpired(activeEntry.row) ? "已超过 24 小时，到操作记录与审批核对。" : "24 小时内可以按原请求重试，不会重复发送。"}`
+              : `没查到这条消息，记录继续保留，没有重新发送；${isRetryExpired(activeEntry.row) ? "已超过 24 小时，到操作记录与审批核对。" : "24 小时内可以按原操作重试，不会重复发送。"}`
             : `查询没有成功：${displayAdminError(cause)} 记录继续保留，没有重新发送。`);
           return;
         }
@@ -1435,9 +1465,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       }
       const authority = retryAuthority.current;
       if (isRetryExpired(activeEntry.row) || !originalView() || !authority.writeAuthorized || authority.activeKey !== activeEntry.row.commandKey || !verifiedKeys.current?.has(activeEntry.row.commandKey) || authority.assignment !== (retryFirst?.assignmentId ?? retry?.expectedAssignmentId)) {
-        setSendError("没查到原消息；先刷新会话、核对归属，再按原请求重试。");
+        setSendError("没查到原消息；先刷新会话、核对归属，再按原操作重试。");
         return;
       }
+      // 这次就要重发：重发后结果仍未知时要重新查询，才能再重试。
+      forgetQueriedMissing();
     }
     if (!conversationsAvailable || !recovery && recoveryBlocksTarget) return;
     const text = retryFirst?.body ?? retry?.body ?? draft.trim();
@@ -1635,7 +1667,17 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     } finally { if (uploadControllerRef.current === controller) uploadControllerRef.current = null; }
   };
 
-  const serviceStatus = !conversationsAvailable ? "会话服务暂不可用。请检查连接后重试。" : lostAccess ? "当前会话权限已变化，请刷新列表。" : "";
+  const [convRetrying, setConvRetrying] = useState(false), [convError, setConvError] = useState(""), [convDenied, setConvDenied] = useState(false);
+  const retryConversations = async () => {
+    setConvRetrying(true); setConvError(""); setConvDenied(false);
+    try { await ctx.refreshConversations({ manualRetry: true }); }
+    catch (cause) { setConvError(displayAdminReadError(cause)); setConvDenied((cause as { status?: number }).status === 403); }
+    finally { setConvRetrying(false); }
+  };
+  useEffect(() => { if (conversationsAvailable) { setConvError(""); setConvDenied(false); } }, [conversationsAvailable]);
+  // 会话列表自己被拒（读权被收回）也是没有权限，不是加载失败（ST-38、ST-39）。
+  const readDenied = scopeDenied || !conversationsAvailable && (convDenied || ctx.pget("I.session.conversationsDenied") === "1");
+  const serviceStatus = !conversationsAvailable ? "会话服务暂不可用，请检查连接后重试。" : lostAccess ? "当前会话权限已变化，请刷新列表。" : "";
   const title = userNicknameText(selected?.customer || selected?.profile?.nickname || (selected?.customerId ? `客户 ${selected.customerId}` : firstDetail?.displayName || (requestedCustomerIdValid && requestedCustomerId ? `客户 ${requestedCustomerId}` : "会话消息")), selected?.profile?.phone);
   const checkActionReady = async (conversation: SessionConvo) => {
     if (!conversation.customerId || actionChecking) return false;
@@ -1720,77 +1762,146 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     }
   };
 
-  const endPending = Boolean(holdEndCommand && holdEndCommand.customerId === holdCustomer);
-  // The ref contains the UTC started_at (SupportReceptionMapper.receive). Only an expired legacy
-  // intent followed by a demonstrably later reception can coexist with a new, independently bound intent.
-  const laterReception = Boolean(holdEndCommand && !holdEndCommand.sessionRef && isRetryExpired(holdEndCommand)
-    && hold?.state === "MINE" && hold.sessionRef
-    && Date.parse(`${hold.sessionRef.slice(hold.sessionRef.indexOf(":") + 1)}Z`) > holdEndCommand.createdAt);
-  const mayEndLaterReception = Boolean(holdEndCommand?.sessionRef && hold?.sessionRef && holdEndCommand.sessionRef !== hold.sessionRef)
-    || laterReception && legacyEndChecked === holdEndCommand?.commandKey;
-  const endHold = async (queryOriginal = false, original?: SessionEndRecord) => {
-    if (!holdCustomer || holdEnding || hold?.state !== "MINE" && !endPending && !original
-      || original && (original.actorId !== adminId || original.customerId !== holdCustomer)) return;
-    const stamp = identityRef.current;
-    let command = original ?? (endPending && (queryOriginal || !mayEndLaterReception) ? holdEndCommand! : null);
-    command ??= sessionEndCommands.list().find(row => row.actorId === adminId && row.customerId === holdCustomer
-      && !!row.sessionRef && row.sessionRef === hold?.sessionRef) ?? null;
-    const recovering = Boolean(command);
-    if (!command && !hold?.sessionRef) { setActionError("还没读到这次接待的信息，请刷新接待状态后再结束会话。"); setHoldRetry(value => value + 1); return; }
-    const fingerprint = `session-end:${adminId}:${holdCustomer}:${hold?.sessionRef}`;
-    if (!command) {
+  const canEndHold = Boolean(session?.authorities.includes("service_m3_write") && !qualificationUnknown
+    && conversationsAvailable && !actsAsAdvisor && !holdReading
+    && hold?.state === "MINE" && hold.holder?.adminId === adminId && hold.sessionRef);
+  // Only an expired legacy record followed by a demonstrably later reception can coexist with a new command.
+  const isLaterReception = (record: SessionEndRecord) => Boolean(hold?.sessionRef && isRetryExpired(record)
+    && Date.parse(`${hold.sessionRef.slice(hold.sessionRef.indexOf(":") + 1)}Z`) > record.createdAt);
+  const blockingEndRecord = (records: SessionEndRecord[]) =>
+    records.find(record => record.sessionRef === hold?.sessionRef && record.sessionRef)
+      ?? records.find(record => !record.sessionRef
+        && !(isLaterReception(record) && holdEndLookups[record.commandKey]?.kind === "not-found"));
+  const blockedEnd = blockingEndRecord(sessionEndRecoveries);
+  const canRetryEnd = (record: SessionEndRecord) => canEndHold && Boolean(record.sessionRef && record.sessionRef === hold?.sessionRef)
+    && !record.rejection && !isRetryExpired(record) && holdEndLookups[record.commandKey]?.kind === "not-found";
+
+  const runHoldEnd = async (mode: "start" | "query" | "retry", original?: SessionEndRecord) => {
+    if (!holdCustomer || holdEnding) return;
+    const saved = readSessionEndRecords(adminId, holdCustomer);
+    const task = { stamp: identityRef.current, customerId: holdCustomer };
+    let command = saved.find(record => record.commandKey === original?.commandKey);
+    if (mode === "start") {
+      if (!canEndHold || !hold?.sessionRef || blockingEndRecord(saved)) return;
+      const fingerprint = `session-end:${adminId}:${holdCustomer}:${hold.sessionRef}`;
       const commandKey = newKey();
-      sessionEndCommands.remember(fingerprint, commandKey, { actorId: adminId, customerId: holdCustomer, sessionRef: hold!.sessionRef! });
-      if (!sessionEndCommands.isDurablyStored(fingerprint, commandKey)) { sessionEndCommands.forget(fingerprint, commandKey); setActionError("浏览器无法保存这次操作的记录，还没结束会话；请检查浏览器设置后重试。"); return; }
-      command = sessionEndCommands.list().find(row => row.commandKey === commandKey)!;
+      sessionEndCommands.remember(fingerprint, commandKey, { actorId: adminId, customerId: holdCustomer, sessionRef: hold.sessionRef });
+      if (!sessionEndCommands.isDurablyStored(fingerprint, commandKey)) {
+        sessionEndCommands.forget(fingerprint, commandKey);
+        setActionError("浏览器无法保存这次操作的记录，还没结束会话；请检查浏览器设置后重试。");
+        return;
+      }
+      command = readSessionEndRecords(adminId, holdCustomer).find(record => record.commandKey === commandKey);
     }
-    const current = () => stamp === identityRef.current && holdEndView.current.customerId === command.customerId && holdEndView.current.commandKey === command.commandKey;
+    if (!command || mode === "retry" && !canRetryEnd(command)) return;
+    const originalCommand = command;
+    const sameIdentity = () => task.stamp === identityRef.current;
+    const current = () => sameIdentity() && holdEndView.current === task.customerId;
+    const setLookup = (lookup?: SessionEndLookup) => setHoldEndLookups(previous => ({ ...previous, [originalCommand.commandKey]: lookup }));
     const settle = (message = "") => {
-      sessionEndCommands.forget(command.fingerprint, command.commandKey);
-      if (holdEndView.current.customerId === command.customerId) setHoldEndCommands(readSessionEndRecords(command.actorId, command.customerId));
-      const visible = current();
-      setHoldEndCommand(previous => previous?.customerId === command.customerId && previous.commandKey === command.commandKey ? sessionEndCommands.list().find(row => row.actorId === adminId && row.customerId === command.customerId) ?? null : previous);
-      if (visible) { setActionError(message); setActionResult(""); setHoldRetry((value) => value + 1); setHoldEnding(false); }
+      sessionEndCommands.forget(originalCommand.fingerprint, originalCommand.commandKey);
+      if (!current()) return;
+      setHoldEndCommands(readSessionEndRecords(adminId, task.customerId));
+      setActionError(message);
+      setHoldRetry(value => value + 1);
     };
-    holdEndView.current = { customerId: command.customerId, commandKey: command.commandKey };
-    setHoldEndCommand(command); setHoldEndCommands(readSessionEndRecords(adminId, holdCustomer)); setHoldEnding(true); setActionError(""); setActionResult("");
-    let submitted = false;
+    setHoldEndTask(task);
+    setHoldEndCommands(readSessionEndRecords(adminId, task.customerId));
+    setActionError("");
+    setActionResult("");
+    setLookup();
+
     try {
-      // A number already sent is checked first; only a number the system never received goes out again, unchanged.
-      const receipt = recovering ? await supportClient.command(command.commandKey).catch((cause: unknown) => { if (cause instanceof SupportClientError && cause.status === 404 && cause.backendMessage === "SUPPORT_COMMAND_NOT_FOUND") return null; throw cause; }) : null;
-      if (stamp !== identityRef.current) return;
-      if (receipt?.status === "SUCCEEDED") { settle(); return; }
-      if (receipt?.status === "FAILED") { settle("原操作没有结束会话，请确认后再点一次。"); return; }
-      if (receipt) { if (current()) setActionResult("结束会话的结果还没出来，请稍后再查。"); return; }
-      if (recovering && !command.sessionRef) {
-        if (current()) {
-          setLegacyEndChecked(command.commandKey);
-          setActionResult(laterReception ? "原操作查不到结果，原记录继续保留，不会重发。现在是新的一次接待，再点「结束会话」只结束这一次。" : "上次结束请求没记下是哪一次接待，不能重发，也不算到这次接待上；原记录继续保留，请稍后再查。");
+      if (mode === "query") {
+        const receipt = await supportClient.command(originalCommand.commandKey);
+        if (!sameIdentity()) return;
+        if (receipt.status === "SUCCEEDED") {
+          const result = receipt.result;
+          if (!result || typeof result !== "object" || !("customerId" in result) || String(result.customerId) !== originalCommand.customerId) {
+            throw new Error("收到的原操作回执不完整，请重试。");
+          }
+          settle();
+        } else if (receipt.status === "FAILED") {
+          settle("原操作没有结束会话，请确认后再点一次。");
+        } else if (receipt.status === "REJECTED") {
+          throw new Error("收到的原操作回执不完整，请重试。");
+        } else if (current()) {
+          setActionResult("结束会话的结果还没出来，请稍后再查。");
         }
         return;
       }
-      if (queryOriginal) { if (current()) setActionResult(isRetryExpired(command) ? `原操作查不到结果；${RETRY_EXPIRED_TEXT}` : "原操作查不到结果，原记录继续保留，没有重发。"); return; }
-      if (recovering && isRetryExpired(command)) { if (current()) setActionResult(`${RETRY_EXPIRED_TEXT}`); return; }
-      if (command.rejection) {
-        sessionEndCommands.remember(command.fingerprint, command.commandKey, { ...command, rejection: undefined });
-        const commandKey = command.commandKey;
-        const saved = sessionEndCommands.list().find(row => row.commandKey === commandKey);
-        setHoldEndCommand(saved ?? command); setHoldEndCommands(readSessionEndRecords(adminId, holdCustomer));
-        if (!saved || saved.rejection || !sessionEndCommands.isDurablyStored(command.fingerprint, command.commandKey)) { setActionError("浏览器无法保存这次操作的记录，还没结束会话；请检查浏览器设置后重试。"); return; }
-      }
-      submitted = true;
-      await supportClient.endSessionHold(command.customerId, command.commandKey, command.sessionRef!);
-      if (stamp === identityRef.current) settle();
+
+      await supportClient.endSessionHold(originalCommand.customerId, originalCommand.commandKey, originalCommand.sessionRef!);
+      if (sameIdentity()) settle();
     } catch (cause) {
-      if (stamp !== identityRef.current) return;
-      if (submitted && cause instanceof SupportClientError && rejectedSupportWrite(cause)) {
-        sessionEndCommands.remember(command.fingerprint, command.commandKey, { ...command, rejection: { status: cause.status, backendMessage: cause.backendMessage! } });
-        if (current()) { const saved = readSessionEndRecords(adminId, command.customerId); setHoldEndCommands(saved); setHoldEndCommand(saved.find(row => row.commandKey === command.commandKey) ?? command); setActionError(recovering ? `重试被拒绝：${displayAdminError(cause).replace(/[。.]$/, "")}。原来那次可能已经结束了。` : `结束会话被拒绝：${displayAdminError(cause).replace(/[。.]$/, "")}。这次没有结束。`); if (cause.backendMessage === "SUPPORT_SESSION_CHANGED") setHoldRetry(value => value + 1); }
+      if (!sameIdentity()) return;
+      if (mode === "query") {
+        if (!current()) return;
+        const status = cause instanceof SupportClientError ? (cause.status === 200 ? cause.apiCode : cause.status) : undefined;
+        if (status === 404 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_COMMAND_NOT_FOUND") {
+          setLookup({ kind: "not-found" });
+          setActionResult(!originalCommand.sessionRef
+            ? isLaterReception(originalCommand)
+              ? "原操作查不到结果，原记录继续保留，不会重发。现在是新的一次接待，再点「结束会话」只结束这一次。"
+              : "上次结束请求没记下是哪一次接待，不能重发，原记录继续保留。"
+            : isRetryExpired(originalCommand) ? `原操作查不到结果；${RETRY_EXPIRED_TEXT}` : "原操作查不到结果，原记录继续保留，没有重发。");
+        } else {
+          setLookup({ kind: "error", message: displayAdminReadError(cause) });
+          if (status === 403) announcePermissionDenied();
+        }
+        return;
       }
-      else if (current()) setHoldRetry((value) => value + 1);
-    } finally { if (current()) setHoldEnding(false); }
+      if (rejectedSupportWrite(cause) && cause instanceof SupportClientError) {
+        const reason = displayAdminError(cause).replace(/[。.]$/, "");
+        if (mode === "start") {
+          settle(`结束会话被拒绝：${reason}。这次没有结束。`);
+          return;
+        }
+        sessionEndCommands.remember(originalCommand.fingerprint, originalCommand.commandKey, {
+          ...originalCommand, rejection: { status: cause.status, backendMessage: cause.backendMessage! },
+        });
+        if (current()) {
+          setHoldEndCommands(readSessionEndRecords(adminId, task.customerId));
+          setActionError(`重试被拒绝：${reason}。原来那次可能已经结束了。`);
+        }
+      }
+      if (current()) setHoldRetry(value => value + 1);
+    } finally {
+      setHoldEndTask(previous => previous === task ? null : previous);
+    }
   };
-  const querySessionEndRecord = (record: SessionEndRecord) => endHold(true, record);
+
+  const askHoldEndRelease = (record: SessionEndRecord) => {
+    const stamp = identityRef.current;
+    holdEndRelease.ask({
+      operation: "结束会话",
+      target: title,
+      createdAt: record.createdAt,
+      getSnapshot: () => {
+        if (stamp !== identityRef.current || holdEndView.current !== record.customerId) return;
+        const saved = readSessionEndRecords(adminId, record.customerId).find(row => row.commandKey === record.commandKey);
+        return saved?.rejection ? JSON.stringify(saved) : undefined;
+      },
+      release: () => {
+        sessionEndCommands.forget(record.fingerprint, record.commandKey);
+        const saved = readSessionEndRecords(adminId, record.customerId);
+        setHoldEndCommands(saved);
+        setActionError("");
+        setHoldRetry(value => value + 1);
+      },
+    });
+  };
+  const sessionEndActions = (record: SessionEndRecord, retryRead = false) => <>
+    {retryRead ? <Button size="sm" onClick={() => void runHoldEnd("query", record)}>重试</Button>
+      : holdEndLookups[record.commandKey]?.kind !== "error" && <Button size="sm" onClick={() => void runHoldEnd("query", record)}>查询原操作</Button>}
+    {canRetryEnd(record) && <Button size="sm" onClick={() => void runHoldEnd("retry", record)}>按原操作重试</Button>}
+    {record.rejection && <VerifiedReleaseButton onClick={() => askHoldEndRelease(record)} />}
+  </>;
+  const sessionEndReadFailure = (record: SessionEndRecord) => {
+    const lookup = holdEndLookups[record.commandKey];
+    return lookup?.kind === "error" && <BlockState state="error" compact title="原操作回执加载失败"
+      detail={lookup.message} onRetry={() => void runHoldEnd("query", record)} />;
+  };
   const insertText = (text: string) => {
     const start=composerRef.current?.selectionStart??draft.length, end=composerRef.current?.selectionEnd??start;
     setDrafts(old=>({...old,[targetKey]:draft.slice(0,start)+text+draft.slice(end)}));
@@ -1869,7 +1980,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       setTimeoutPolicy(saved?.policy ?? conflictBaseline ?? policy);
       setTimeoutPending(saved);
       const savedRow = saved ? [...pendingTimeoutPolicies.list(), ...pendingMessages.list()].find(row => row.commandKey === saved.key) : undefined;
-      if (saved) { setTimeoutLatest(policy); setTimeoutInput(saved.input); setTimeoutError(savedRow && isRetryExpired(savedRow) ? RETRY_EXPIRED_TEXT : "上次保存结果未知，请先查询原结果。"); }
+      if (saved) { setTimeoutLatest(policy); setTimeoutInput(saved.input); setTimeoutError(savedRow && isRetryExpired(savedRow) ? RETRY_EXPIRED_TEXT : "上次保存结果未知，请先查询原操作。"); }
       else if (timeoutConflict) { setTimeoutLatest(policy); }
     } catch (cause) {
       if (stamp === timeoutIdentityRef.current) {
@@ -1895,7 +2006,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   };
   const saveTimeout = async (input: TimeoutInput) => {
     if (!timeoutPolicy || !canTimeout || !canReadTimeout || timeoutSaving || timeoutConflict || timeoutPending) return false;
-    try { if (readTimeoutCommand()) { setTimeoutError("上次保存结果未知，请先查询原结果。"); return false; } }
+    try { if (readTimeoutCommand()) { setTimeoutError("上次保存结果未知，请先查询原操作。"); return false; } }
     catch { setTimeoutError("上次的修改记录读不到，暂时不能再改。"); return false; }
     const command = { key: newKey(), input, policy: timeoutPolicy, operator: session?.operator || session?.username || "unknown-admin" };
     pendingTimeoutPolicies.remember(timeoutSlot, command.key, { payload: JSON.stringify(command) });
@@ -1913,7 +2024,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       if (stamp !== timeoutIdentityRef.current) return false;
       setTimeoutPolicy(next); setTimeoutInput(undefined); pendingTimeoutPolicies.forget(timeoutSlot); return true;
     } catch (cause) {
-      if (stamp !== timeoutIdentityRef.current) return false;
+      if (stamp !== timeoutIdentityRef.current || isSupportSessionExpired(cause)) return false;
       const status = cause instanceof SupportClientError ? (cause.status >= 200 && cause.status < 300 ? cause.apiCode : cause.status) : undefined;
       if (submitted) {
         setTimeoutPending(null); setTimeoutInput(undefined);
@@ -1924,7 +2035,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         if (status === 403) await revokeTimeoutWrite(stamp);
         else if (status === 409 && cause.backendMessage === "M3_TIMEOUT_POLICY_STALE") { setTimeoutConflict(true); setTimeoutError("设置刚被别人改过，你填写的内容还在；请看最新设置后重新确认。"); await refreshTimeoutLatest(); }
         else setTimeoutError(displayAdminError(cause));
-      } else { setTimeoutPending(command); setTimeoutError("保存结果未知，请查询原结果；不会重复提交。"); }
+      } else { setTimeoutPending(command); setTimeoutError("保存结果未知，请查询原操作；不会重复提交。"); }
       return false;
     } finally { if (stamp === timeoutIdentityRef.current) setTimeoutSaving(false); }
   };
@@ -2005,23 +2116,22 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       const url = new URL(window.location.href); url.searchParams.delete("conversationNo"); url.searchParams.set("customerId", customerId); window.history.replaceState(null, "", url);
     }
   };
-  const sendTech = (key: string) => <Fold inset title="技术信息" summary="原请求编号"><Facts><Fact k="原请求编号"><span data-mono>{key}</span></Fact></Facts></Fold>;
+  const sendTech = (key: string) => <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{key}</span></Fact></Facts></Fold>;
   const isRedacted = (entry: SavedSend) => entry.dock?.readOnlyRecovery || entry.row.fingerprint === recoveryKey(adminId, entry.row.commandKey);
-  const lookupReason = scopeDenied ? "当前账号看不到客户会话。" : qualificationUnknown ? "暂时读不到你能看的客户范围，请重试。" : "读不到会话。";
+  const lookupReason = scopeDenied ? "当前账号看不到客户会话。" : qualificationUnknown ? "当前可见范围没读到，请重试。" : "读不到会话。";
   const pendingHelp = [
     "发出后没收到明确结果的消息，查清前不能再给同一位客户发。",
     recoveries.some(entry => entry.first || entry.reply) && `「只能查询结果」：${lookupReason}`,
     recoveries.some(isRedacted) && "「已不能接待，只能查询结果」：客户被转走或你的权限变了，原文和图片已从本机清除，只能查有没有发出，不能重发。",
-    `时间为${zoneLabel}。`,
   ].filter(Boolean).join("");
   const pendingItems: RecoveryItem[] = [
     ...recoveries.map(entry => ({ key: entry.row.commandKey, createdAt: entry.row.createdAt, object: customerLabel(originalCustomer(entry.locator)), tag: null,
       line: entry.first || entry.reply ? "只能查询结果" : isRedacted(entry) ? "已不能接待，只能查询结果" : "原记录不全，只能查询结果",
-      detail: <p>发出时间：{businessStamp(entry.row.createdAt)}</p>, tech: sendTech(entry.row.commandKey),
-      actions: <Button size="sm" disabled={flights.current.has(`${scopeIdentity}:${originalCustomer(entry.locator) ?? entry.row.commandKey}`)} onClick={() => void queryRecovery(entry)}>查询原结果</Button> })),
+      tech: sendTech(entry.row.commandKey),
+      actions: <Button size="sm" disabled={flights.current.has(`${scopeIdentity}:${originalCustomer(entry.locator) ?? entry.row.commandKey}`)} onClick={() => void queryRecovery(entry)}>查询原操作</Button> })),
     ...otherSends.filter(entry => originalCustomer(entry.locator) !== targetCustomer).map(entry => ({ key: entry.row.commandKey, createdAt: entry.row.createdAt,
       object: customerLabel(originalCustomer(entry.locator)), tag: null, line: entry.first ? "首次联系，打开后查询或重试" : "打开原会话后查询或重试",
-      detail: <p>发出时间：{businessStamp(entry.row.createdAt)}</p>, tech: sendTech(entry.row.commandKey),
+      tech: sendTech(entry.row.commandKey),
       actions: <Button size="sm" disabled={busy} onClick={() => openOtherSend(entry)}>打开会话</Button> })),
   ];
   const lengthHint = composerMode === "write" && !pending && !firstPending ? supportLengthHint(draft) : null;
@@ -2032,10 +2142,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const failedNotice = keptReason ? "" : sendError.startsWith(MESSAGE_FAILED_UNCHECKED) && !failedCopy && !activeEntry && draft.trim()
     ? MESSAGE_FAILED + sendError.slice(MESSAGE_FAILED_UNCHECKED.length) : sendError;
   // 分段一行放两个，其余进「更多」（DP-14）：待回复、待分配这类要处理的排在前面。
+  // 范围或会话没读到时数字写「—」，不写 0（ST-34、ST-31）。
+  const countsRead = conversationsAvailable && !qualificationUnknown;
   const tabItems = [...tabs].sort(([a], [b]) => TAB_ORDER.indexOf(a) - TAB_ORDER.indexOf(b)).map(([value, label]) => {
     const count = customerRows.filter(row => tabMatch(row, value, adminId)).length;
     const overdue = value === "unassigned" ? customerRows.some(row => tabMatch(row, value, adminId) && row.pendingReplySince != null && timeoutNow - row.pendingReplySince >= (ctx.unboundAlertMinutes ?? 5) * 60000) : value === "pending" && customerRows.some(row => tabMatch(row, value, adminId) && Boolean(late(row)));
-    return { value, label: <>{label}{overdue && <span className="sr-only">（有客户已超时待处理）</span>}{!conversationsAvailable && " —"}</>, count: conversationsAvailable ? count : undefined, tone: overdue ? "warn" as const : undefined };
+    return { value, label: <>{label}{overdue && <span className="sr-only">（有客户已超时待处理）</span>}{!countsRead && " —"}</>, count: countsRead ? count : undefined, tone: overdue ? "warn" as const : undefined };
   });
   const frontTabs = tabItems.slice(0, 2), moreTabs = tabItems.slice(2);
   const moreOn = moreTabs.some(item => item.value === listTab);
@@ -2054,7 +2166,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     { key: "archive", label: "批量归档", disabledReason: !canWriteM3 ? "当前账号只能查看会话" : !filtered.some(row => row.ownerAdminId === adminId && !row.archived && !row.pendingReplyCount) ? "这个列表里没有能归档的客户：只能归档本人客户，有待回复的要先回复" : undefined, onSelect: () => setArchiveMode(true) },
   ];
   const alertsOn = alertPrefs.sound || alertPrefs.desktop;
-  const baseBlocked = !canWriteM3 ? "当前账号只能查看会话" : qualificationUnknown ? "正在确认你的专属客服身份" : undefined;
+  const baseBlocked = !canWriteM3 ? "当前账号只能查看会话" : readDenied ? "当前账号看不到客户会话" : qualificationUnknown ? reviewScopeError ? "当前可见范围没读到，重试后再操作" : "正在确认你的专属客服身份" : undefined;
   const noOwnCustomers = hasOwn ? undefined : !myAgent ? "当前账号不是专属客服，没有本人客户" : ownCustomers === 0 ? "你名下还没有客户。客户分配给你之后才能用，分配情况看「客服工作台」" : undefined;
   // 新建要有本人客户；已有批次和待确认的原操作照样能进去查（OP-93）。
   const bulkBlocked = hasBulkPending(adminId) || (bulkBatches ?? 0) > 0 ? undefined : baseBlocked ?? (bulkBatches === 0 ? noOwnCustomers : undefined);
@@ -2071,14 +2183,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   </>;
 
   return <>
-    {holdEndRelease && <ReleaseModal label="结束会话" explain="后台明确拒绝过这次结束，才可以解除；这不代表原来那次没结束。解除后会重新读取这次接待的状态，不进操作记录。" onCancel={() => setHoldEndRelease(null)} onConfirm={() => {
-      const saved = sessionEndCommands.list().find(record => record.commandKey === holdEndRelease.commandKey && record.fingerprint === holdEndRelease.fingerprint && record.actorId === adminId && record.customerId === holdEndRelease.customerId);
-      if (!saved?.rejection) { setHoldEndRelease(null); return; }
-      sessionEndCommands.forget(holdEndRelease.fingerprint, holdEndRelease.commandKey);
-      setHoldEndCommand(previous => previous?.commandKey === holdEndRelease.commandKey ? sessionEndCommands.list().find(row => row.actorId === adminId && row.customerId === holdEndRelease.customerId) ?? null : previous);
-      setHoldEndCommands(readSessionEndRecords(adminId, holdEndRelease.customerId));
-      setHoldEndRelease(null); setActionError(""); setHoldRetry(value => value + 1);
-    }} />}
+    {holdEndRelease.dialog}
     <PageHeader pageId="M3" title="专属会话" back={back}
       summary={<>{summary} <Explain label="时间和更新方式" content={`时间均为${zoneLabel}。${streamReady ? "有新消息时自动更新。" : ""}`} /></>}
       actions={pendingAssignment ? <Button onClick={() => setAssignOpen(true)}>{assignLabel}</Button> : undefined}
@@ -2086,11 +2191,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       guideExtra={<p>{guideRole}</p>} />
     {banner}
     {streamLost && !reconnectExhausted && <Notice tone="warn">连接已断开，正在重连；下面是最近一次的数据</Notice>}
-    {!conversationsAvailable
-      ? ctx.contentLoading ? <Conclusion state="unknown">正在加载会话…</Conclusion> : <Conclusion state="danger" action={<Button size="sm" onClick={() => void ctx.refreshConversations()}>重新连接</Button>}>{serviceStatus}</Conclusion>
-      : scopeDenied ? <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
+    {readDenied ? <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
+      : !conversationsAvailable
+      ? ctx.contentLoading && !convRetrying ? <Conclusion state="unknown">正在加载会话…</Conclusion> : <Panel><BlockState state="error" title="会话加载失败" detail={convError || ctx.pget("I.session.conversationsError") || serviceStatus} onRetry={() => void retryConversations()} retrying={convRetrying} afterRetryFocus={INBOX_TITLE} /></Panel>
       : reviewScopeError
-        ? <Conclusion state="unknown" action={<Button size="sm" onClick={() => setScopeRetry(value => value + 1)}>重新核对范围</Button>}>{reviewScopeError}</Conclusion>
+        ? <Panel><BlockState state="error" title="当前可见范围加载失败" detail={reviewScopeError} onRetry={() => { setReviewScopeError(""); setScopeRetry(value => value + 1); }} /></Panel>
         : qualificationUnknown
           ? <Conclusion state="unknown">正在确认你的专属客服身份，稍后显示可查看的会话。</Conclusion>
           : waitingRows.length
@@ -2124,12 +2229,13 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           </div>
           {archiveMode && <div className="m3s-batch"><span role="status">已选 {archiveIds.size} 位客户</span><Button size="sm" disabled={!archiveIds.size || actionChecking} onClick={() => void archiveBatch()}>归档已选 {archiveIds.size}</Button><Button size="sm" variant="ghost" onClick={() => { setArchiveMode(false); setArchiveIds(new Set()); }}>取消</Button></div>}
         </header>
-        {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
+        {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" verb="发出" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
             explain={pendingHelp} items={pendingItems} /></div>}
         {recoveryError && <div className="m3s-pending"><Notice tone={recoveryError.startsWith("查到了") ? "neutral" : "warn"} action={<Button size="sm" onClick={() => setRecoveryError("")}>知道了</Button>}>{recoveryError}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
-          {!conversationsAvailable && <div className="m3s-empty"><p>读不到会话。</p></div>}
-          {openElsewhere && <p className="m3s-row-note">打开的{title}不符合当前筛选 <button type="button" className="rd-link rd-link-button" onClick={() => { setQuery(""); changeTab(selected?.archived ? "archived" : "all"); }}>{selected?.archived ? "看归档" : "看全部"}</button></p>}
+          {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
+          {/* 一行写完：名字长就在名字里省略，悬停看 title、键盘聚焦「看全部」看气泡（ST-04）；名字是客户填的，标 data-user-content。 */}
+          {openElsewhere && <p className="m3s-row-note" title={`打开的${title}不符合当前筛选`}>打开的<span className="m3s-row-note-name" data-user-content="">{title}</span>不符合当前筛选<FocusFullText text={`打开的${title}不符合当前筛选`} clipped={button => button.parentElement?.querySelector(".m3s-row-note-name")}><button type="button" className="rd-link rd-link-button" onClick={() => { setQuery(""); changeTab(selected?.archived ? "archived" : "all"); }}>{selected?.archived ? "看归档" : "看全部"}</button></FocusFullText></p>}
           {conversationsAvailable && !qualificationUnknown && filtered.length === 0 && <div className="m3s-empty">
             <p>{query ? "没有匹配的客户，请清除搜索。" : listTab === "pending" ? "没有待回复的客户。" : listTab === "unassigned" ? "没有待分配的客户。" : "暂无会话。可从“我的客户”发起首次联系。"}</p>
             {query ? <Button size="sm" onClick={() => setQuery("")}>清除搜索</Button> : listTab === "pending" && customerRows.length > 0 ? <Button size="sm" onClick={() => changeTab("all")}>看全部会话</Button> : null}
@@ -2146,14 +2252,17 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             const name = rowName(convo);
             const holdText = convo.holder ? convo.holder.adminId === adminId ? `你在接待${convo.ownerAdminId !== adminId ? ` · 专属客服 ${ownerLabel(convo.owner)}` : ""}` : convo.holder.role !== "ADVISOR" ? `${convo.holder.role === "ADMIN" ? "超级管理员" : "主管"}接待中 · ${convo.holder.name}` : "" : "";
             const origin = convo.origin ? `${{ user: "客户发起", advisor: "客服主动联系", support: "客服主动联系" }[convo.origin]} · ` : "";
+            // 消息预览是客户发来的原文：单行省略，整行悬停的 title 第一行、键盘聚焦时的气泡都给全文（ST-04）。
+            const fullPreview = kind === "IMAGE" || kind === "SKU" || kind === "LINK" ? undefined : message?.text || convo.lastPreview || undefined;
+            const previewId = `m3s-preview-${convo.id}`;
             return <div key={convo.id} className="m3s-row-wrap">
               {archiveMode && <label className="m3s-row-check" title={`选择会话 ${convo.id}`}><Checkbox aria-label={`选择会话 ${convo.id}`} checked={archiveIds.has(convo.id)} disabled={!canWriteM3 || convo.ownerAdminId !== adminId || convo.archived || Boolean(convo.pendingReplyCount)} onChange={e => setArchiveIds(old => { const next = new Set(old); if (e.target.checked) next.add(convo.id); else next.delete(convo.id); return next; })} /></label>}
               <div className="m3s-row" data-on={active ? "" : undefined}>
-                <button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-current={active ? "true" : undefined} title={`${origin}${replyLabel} · 当前专属客服：${ownerLabel(convo.owner)} · 会话 ${convo.id}`} onClick={() => select(convo.id)} />
+                <FocusFullText text={fullPreview} clipped={button => button.parentElement?.querySelector(".m3s-row-preview")}><button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-describedby={previewId} aria-current={active ? "true" : undefined} title={`${fullPreview ? `${fullPreview}\n` : ""}${origin}${replyLabel} · 当前专属客服：${ownerLabel(convo.owner)} · 会话 ${convo.id}`} onClick={() => select(convo.id)} /></FocusFullText>
                 <SupportAvatar name={userNicknameText(convo.customer || convo.profile?.nickname || "客户", convo.profile?.phone)} path={convo.customerAvatarRef ?? undefined} size={36} />
                 <span className="m3s-row-main">
                   <span className="m3s-row-top"><strong title={name}>{name}</strong><time title={`${messageDay(convo.lastTs)} ${messageTime(convo.lastTs)}（${zoneLabel}）`}>{agoText(convo.lastTs, timeoutNow)}</time></span>
-                  <span className="m3s-row-preview" title={message?.text || convo.lastPreview || undefined}>{kind === "IMAGE" ? "[图片]" : kind === "SKU" ? "[商品推荐]" : kind === "LINK" ? "[页面链接]" : message?.text || convo.lastPreview || (hasMessage === false ? "尚无人工消息" : "消息摘要暂不可用")}</span>
+                  <span id={previewId} className="m3s-row-preview" data-user-content="" title={fullPreview}>{kind === "IMAGE" ? "[图片]" : kind === "SKU" ? "[商品推荐]" : kind === "LINK" ? "[页面链接]" : message?.text || convo.lastPreview || (hasMessage === false ? "尚无人工消息" : "消息摘要暂不可用")}</span>
                   <span className="m3s-row-meta">
                     <StatusTag tone={tagTone} explain={STATE_HELP[timeoutLabel ? "late" : replyLabel]}>{timeoutLabel || replyLabel}</StatusTag>
                     {(holdText || !timeoutLabel) && <span className="m3s-row-owner" data-hold={holdText ? (convo.holder?.adminId === adminId ? "mine" : "other") : undefined} title={holdText || `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · ${ownerLabel(convo.owner)}`}>{holdText || `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · ${ownerLabel(convo.owner)}`}</span>}
@@ -2164,7 +2273,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             </div>;
           })}
         </div>
-        {(query.trim() || listLimit < filtered.length) && <div className="m3s-inbox-foot"><span>{query.trim() ? `搜到 ${filtered.length} 位` : ""}</span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + LIST_CHUNK)}>加载更多</Button>}</div>}
+        {(query.trim() || listLimit < filtered.length) && <div className="m3s-inbox-foot"><span>{query.trim() ? `搜到 ${countsRead ? filtered.length : "—"} 位` : ""}</span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + LIST_CHUNK)}>加载更多</Button>}</div>}
       </div>
 
       <div ref={chatColumnRef} className="m3s-chat">
@@ -2179,25 +2288,37 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             {(selected || profileCustomerId) && <Button size="sm" className="m3s-profile-toggle" onClick={() => setScreen("profile")}>客户资料</Button>}
             {canContinueConversation && selected?.status !== "open" && <Button size="sm" title="重新核对当前专属客服归属，继续当前对话" onClick={continueClosed}>{selected?.writeState?.writableConversationNo ? "打开当前会话" : "发起会话"}</Button>}
             {writable && actsAsAdvisor && selected && <Button size="sm" disabled={actionChecking} disabledReason={currentReplyTarget ? "客户还有消息没回，先回复才能标记已解决" : undefined} icon={<CheckIcon size={14} />} onClick={closeConversation}>标记已解决</Button>}
-            {(hold?.state === "MINE" || endPending) && !actsAsAdvisor && <Button size="sm" loading={holdEnding} loadingText="正在结束…" icon={<Square size={14} />} onClick={() => void endHold()}>结束会话</Button>}
+            {session?.authorities.includes("service_m3_write") && hold?.state === "MINE" && !actsAsAdvisor && <Button size="sm" loading={holdEnding}
+              disabledReason={blockedEnd ? blockedEnd.rejection ? "重试已被拒绝，请核实后解除" : "原操作结果待确认，请先查询原操作" : !canEndHold ? "正在核对当前接待" : undefined}
+              loadingText="正在结束…" icon={<Square size={14} />} onClick={() => void runHoldEnd("start")}>结束会话</Button>}
             {chatMenu.length > 0 && <MoreMenu items={chatMenu} />}
           </div>
         </header>
         {(sessionEndRecoveries.length > 0 && !holdEnding || serviceStatus && conversationsAvailable || actionError || actionResult || !requestedCustomerIdValid || readError || paneMessages && messagePages.error || messagePages.gap) && <div className="m3s-notices">
-          {!holdEnding && sessionEndRecoveries.filter(record => record.instanceState === "current").map(record => <Notice key={record.commandKey} tone="warn" action={<><Button size="sm" onClick={() => void querySessionEndRecord(record)}>查询原结果</Button>{holdEndRejected.has(record.commandKey) && <Button size="sm" onClick={() => setHoldEndRelease(record)}>解除原操作记录</Button>}</>}>{isRetryExpired(record) ? `${RETRY_EXPIRED_TEXT}` : holdEndRejected.has(record.commandKey) ? "这次接待的结束被拒绝了，原记录还在；核对后可以解除原操作记录。" : "这次接待的结束结果未知。点「结束会话」会先查原结果，不会重复结束。"}</Notice>)}
-          {!holdEnding && sessionEndRecoveries.filter(record => record.instanceState === "unconfirmed").map(record => <Notice key={record.commandKey} tone="warn" action={<><Button size="sm" onClick={() => void querySessionEndRecord(record)}>查询原结果</Button>{holdEndRejected.has(record.commandKey) && <Button size="sm" onClick={() => setHoldEndRelease(record)}>解除原操作记录</Button>}</>}>{record.sessionRef ? isRetryExpired(record) ? `还不能确认这条结束记录是哪一次接待的，可以查原结果；${RETRY_EXPIRED_TEXT}` : "还不能确认这条结束记录是哪一次接待的，可以查原结果；点「结束会话」会先按它核对，可能按原请求重试。" : `这条结束记录没记下是哪一次接待，只能查原结果；查清之前，这次接待可能结束不了。${isRetryExpired(record) ? `${RETRY_EXPIRED_TEXT}` : ""}`}</Notice>)}
-          {!holdEnding && <RecoveryPanel tone="neutral" label="之前接待的结束记录" title={`之前的接待留下 ${sessionEndRecoveries.filter(record => record.instanceState === "historical").length} 条结束记录`} explainLabel="这些记录是什么"
-            explain={`之前接待里点过「结束会话」、还没确认结果的记录。只能查原结果，不会重发，也不影响这次接待。时间为${businessZone().label}。`}
+          {!holdEnding && sessionEndRecoveries.filter(record => record.instanceState === "current").map(record => <Notice key={record.commandKey} tone="warn" action={sessionEndActions(record)}>
+            {isRetryExpired(record) ? RETRY_EXPIRED_TEXT : record.rejection ? "这次接待的结束被拒绝了，原记录还在；核对后可以解除原操作记录。" : "这次接待的结束结果未知。请先查询原操作。"}
+            {` 发出时间：${businessStamp(record.createdAt)}（${businessZone().label}）。`}
+            {sessionEndReadFailure(record)}
+          </Notice>)}
+          {!holdEnding && sessionEndRecoveries.filter(record => record.instanceState === "unconfirmed").map(record => <Notice key={record.commandKey} tone="warn" action={sessionEndActions(record)}>
+            {record.rejection ? "结束会话的重试被拒绝，原记录还在；核对后可以解除原操作记录。" : record.sessionRef
+              ? `还不能确认这条结束记录是哪一次接待的，可以查原结果。${isRetryExpired(record) ? RETRY_EXPIRED_TEXT : ""}`
+              : `这条结束记录没记下是哪一次接待，只能查原结果；查清之前，这次接待可能结束不了。${isRetryExpired(record) ? RETRY_EXPIRED_TEXT : ""}`}
+            {` 发出时间：${businessStamp(record.createdAt)}（${businessZone().label}）。`}
+            {sessionEndReadFailure(record)}
+          </Notice>)}
+          {!holdEnding && <RecoveryPanel tone="neutral" label="之前接待的结束记录" verb="发出" title={`之前的接待留下 ${sessionEndRecoveries.filter(record => record.instanceState === "historical").length} 条结束记录`} explainLabel="这些记录是什么"
+            explain={`之前接待里点过「结束会话」、还没确认结果的记录。只能查原结果，不会重发，也不影响这次接待。`}
             items={sessionEndRecoveries.filter(record => record.instanceState === "historical").map(record => {
               const started = record.sessionRef ? Date.parse(`${record.sessionRef.slice(record.sessionRef.indexOf(":") + 1)}Z`) : NaN;
-              const rejected = holdEndRejected.has(record.commandKey);
+              const lookup = holdEndLookups[record.commandKey];
               return { key: record.commandKey, createdAt: record.createdAt,
                 object: Number.isFinite(started) ? `${businessStamp(started)} 开始的接待` : "没记下是哪次接待",
-                tag: rejected ? <StatusTag tone="warn">被拒绝</StatusTag> : isRetryExpired(record) ? <StatusTag tone="done" icon={TimerOff}>已过期</StatusTag> : <StatusTag tone="neutral" icon={Search}>只能查询</StatusTag>,
-                line: rejected ? "结束被拒绝，核实后可以解除这条记录。" : isRetryExpired(record) ? `${RETRY_EXPIRED_TEXT}` : "结果未知，只能查原结果。",
-                detail: <p>发出时间：{businessStamp(record.createdAt)}</p>,
-                tech: <Fold inset title="技术信息" summary="原请求编号"><Facts><Fact k="原请求编号"><span data-mono>{record.commandKey}</span></Fact></Facts></Fold>,
-                actions: <><Button size="sm" onClick={() => void querySessionEndRecord(record)}>查询原结果</Button>{rejected && <Button size="sm" onClick={() => setHoldEndRelease(record)}>解除原操作记录</Button>}</> };
+                tag: record.rejection ? <StatusTag tone="warn">被拒绝</StatusTag> : isRetryExpired(record) ? <StatusTag tone="done" icon={TimerOff}>已过期</StatusTag> : <StatusTag tone="neutral" icon={Search}>只能查询</StatusTag>,
+                line: lookup?.kind === "error" ? `原操作回执加载失败：${lookup.message}`
+                  : record.rejection ? "结束被拒绝，核实后可以解除这条记录。" : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : "结果未知，只能查原结果。",
+                tech: <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact></Facts></Fold>,
+                actions: sessionEndActions(record, lookup?.kind === "error") };
             })} />}
           {serviceStatus && conversationsAvailable && <Notice tone="danger">{serviceStatus}</Notice>}
           {actionResult && <Notice tone="progress" action={<Button size="sm" onClick={() => setActionResult("")}>知道了</Button>}>{actionResult}</Notice>}
@@ -2211,13 +2332,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           {messagePages.hasMore && <Button size="sm" variant="ghost" className="m3s-older" disabled={messagePages.loading} onClick={loadOlderMessages}>向上加载更早10条</Button>}
           {messagePages.loading && paneMessages && <span className="m3s-sync" role="status">{messagePages.failed === "older" ? "正在加载更早的10条消息…" : "正在核对新消息…"}</span>}
           {selected && !paneMessages
-            ? conversationError ? <BlockState state="error" title="会话详情加载失败" detail={conversationError} retryLabel="重新加载详情" onRetry={() => { void messagePages.retry(); }} /> : <BlockState state="loading" title="正在加载会话消息…" />
+            ? conversationError ? <BlockState state="error" title="会话详情加载失败" detail={conversationError} onRetry={() => { void messagePages.retry(); }} /> : <BlockState state="loading" title="正在加载会话消息…" />
             : selected && paneMessages?.length
               ? paneMessages.map((message, index) => { const day = messageDay(message.ts); return <div key={message.id ?? `${message.ts}-${index}`} data-m3-message-id={message.id}>{day && day !== messageDay(paneMessages[index - 1]?.ts ?? 0) && <div className="m3s-day"><span>{day}</span></div>}<SupportMessage message={message} previous={paneMessages[index - 1]} newlyArrived={message.id !== undefined && newMessageIds.has(message.id)} customerId={String(selected.customerId)} customerAvatarRef={selected.customerAvatarRef} customerName={title} onRevoked={() => ctx.invalidateScope(selected.id, String(selected.customerId))} /></div>; })
               : !conversationsAvailable ? <p className="m3s-blank">读不到消息</p> : <BlockState state="empty" title={requestedCustomerId ? "尚无进行中会话。核对归属后即可发送首次联系。" : selected ? historyComplete ? "这段会话尚无消息。" : "历史消息还没加载完，请稍候或点重试。" : "选择会话后查看消息。"} />}
         </div>
         <div className="m3s-composer">
-          {detailError && <Notice tone="danger" action={<><Button size="sm" onClick={() => setDetailRetry((value) => value + 1)}>重试</Button><a className="rd-link" href="/service/overview">返回我的客户</a></>}>客户资料加载失败：{detailError}</Notice>}
+          {detailError && (detailDenied ? <Notice tone="warn" title="你没有查看这位客户的权限" action={<a className="rd-link" href="/service/overview">返回我的客户</a>} />
+            : <Notice tone="danger" action={<><Button size="sm" onClick={() => setDetailRetry((value) => value + 1)}>重试</Button><a className="rd-link" href="/service/overview">返回我的客户</a></>}>客户资料加载失败：{detailError}</Notice>)}
           {requestedCustomerId && !selected && firstDetail && firstDetail.agentAdminId !== adminId && !holdAllowsOther && !heldByOther && <Notice tone="warn">{canReviewAll && canWriteM3 && hold === undefined ? "正在核对接待状态…" : "这位客户由专属客服负责，你只能查看。"}</Notice>}
           {requestedCustomerId && firstDetail && firstDetail.agentAdminId === adminId && !firstDetail.assignmentId && <Notice tone="warn">还没读到这位客户的归属，暂不能发送，请刷新客户资料。</Notice>}
           {selected && !writable && !ownReplyInFlight && !(editable && messagePages.loading) && composerMode === "write" && (currentProfileDetail || profileError || recoveryBlocksTarget || !canWriteM3 || selected.writeState?.canReply !== true || selected.status !== "open") && (
@@ -2279,11 +2401,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           {(failedNotice || !busy && (pending || firstPending)) && <Notice tone={pending || firstPending || sendError.includes("未知") ? "warn" : "danger"}
             actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}
             action={<>{sendError.startsWith("消息已发送") && <Button size="sm" onClick={() => void ctx.refreshConversations().then(() => setSendError("")).catch(() => setSendError("消息已发送，但会话列表刷新失败。请稍后再试。"))}>刷新会话</Button>}
-              {(pending || firstPending) && <Button size="sm" disabled={busy} onClick={() => void send(pending?.kind ?? "TEXT", "query")}>查询原结果</Button>}
-              {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendRetryExpired ? RETRY_EXPIRED_TEXT : undefined} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原请求重试</Button>}
+              {(pending || firstPending) && <Button size="sm" disabled={busy} onClick={() => void send(pending?.kind ?? "TEXT", "query")}>查询原操作</Button>}
+              {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendRetryExpired ? RETRY_EXPIRED_TEXT : sendRetryQueryBlock} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原操作重试</Button>}
             </>}>
             {!busy && (pending || firstPending) && (!sendError || sendError === MESSAGE_UNKNOWN)
-              ? !canRetryActiveSend ? "只能查询结果" : sendRetryExpired ? "超过 24 小时不能再重试，先查询原结果。" : MESSAGE_UNKNOWN_NEXT
+              ? !canRetryActiveSend ? "只能查询结果" : sendRetryExpired ? "超过 24 小时不能再重试，先查询原操作。" : MESSAGE_UNKNOWN_NEXT
               : failedNotice || MESSAGE_UNKNOWN}
             {firstRecoveryText && firstRecoveryText.trim() !== draft.trim() && <div className="m3s-original" tabIndex={0} aria-label="首次联系的原文"><span>首次联系的原文</span><p>{firstRecoveryText}</p></div>}
           </Notice>}

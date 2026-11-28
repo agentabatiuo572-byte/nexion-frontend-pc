@@ -382,7 +382,8 @@
 .a3-page .a3-how-preview { display: grid; gap: var(--rd-space-3); max-height: 640px; overflow: auto; min-width: 0; }
 .a3-page .a3-how-page { font-weight: var(--rd-weight-semibold); }
 .a3-page .a3-how-preview section { display: grid; gap: 4px; }
-.a3-page .a3-how-preview section[data-kind="callout"] { padding: var(--rd-space-2) var(--rd-space-3); border-left: 3px solid var(--rd-progress); background: var(--rd-progress-bg); border-radius: var(--rd-radius-tag); }
+/* 提示块：和提示条同一个样子，状态色浅底加同色 1px 边，不用左色条（VS-94 第 4 条、AD-102） */
+.a3-page .a3-how-preview section[data-kind="callout"] { padding: var(--rd-space-2) var(--rd-space-3); background: var(--rd-progress-bg); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rd-progress) 30%, transparent); border-radius: var(--rd-radius-tag); }
 .a3-page .a3-how-preview section[data-kind="ruleRef"] { padding: var(--rd-space-2) var(--rd-space-3); border: 1px dashed var(--rd-warn); border-radius: var(--rd-radius-tag); }
 .a3-page .a3-how-preview h4 { margin: 0; font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); }
 .a3-page .a3-how-preview p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--rd-text-2); }
@@ -572,6 +573,7 @@
 .adom .a4-kpi-table th:first-child { width: 48px; }
 .adom .a4-kpi-table td:nth-child(2) { white-space: nowrap; }
 /* ============================ A5 平台参数目录 ============================ */
+.a5-page .a5-body { display: flex; flex-direction: column; gap: var(--rd-section-gap); min-width: 0; }  /* 参数区容器：三种状态都在，和 .rd-page 同样的纵向间距（BUG-710） */
 .a5-page .a5-loading { display: grid; gap: var(--rd-section-gap); }
 .a5-page .a5-skel-line { height: 56px; border-radius: var(--rd-radius-panel); }
 .a5-page .a5-skel-bar { height: var(--rd-control-h-lg); border-radius: var(--rd-radius-control); }
@@ -582,19 +584,24 @@
 .a5-page .a5-search-box > .rd-input { width: 100%; padding-left: calc(var(--rd-space-3) + 24px); }
 .a5-page .a5-groups { display: grid; gap: var(--rd-section-gap); }
 .a5-page .a5-table { table-layout: fixed; width: 100%; }
-.a5-page .a5-table th:nth-child(1) { width: 30%; }
-.a5-page .a5-table th:nth-child(2) { width: 22%; }
-.a5-page .a5-table th:nth-child(3) { width: 14%; }
+/* 参数列给足宽度：1440 下最长的参数名和参数键都一行放得下，主值不折行（03 ST-04，BUG-666）。 */
+.a5-page .a5-table th:nth-child(1) { width: 38%; }
+.a5-page .a5-table th:nth-child(2) { width: 17%; }
+.a5-page .a5-table th:nth-child(3) { width: 13%; }
 .a5-page .a5-table th:nth-child(4) { width: 15%; }
-.a5-page .a5-table th:nth-child(5) { width: 19%; }
+.a5-page .a5-table th:nth-child(5) { width: 17%; }
 .a5-page .a5-table th .rd-th-inner { display: flex; flex-wrap: wrap; row-gap: 0; }
 .a5-page .a5-time > span { white-space: nowrap; }
 @media (max-width: 1279px) { .a5-page .a5-time > span { display: block; } }
 .a5-page .a5-table td .rd-cell { max-width: none; }
-.a5-page .a5-table td:nth-child(1) :is(.rd-cell-main, .rd-cell-sub) { white-space: normal; overflow-wrap: anywhere; }  /* 参数键不截断：1024 下折行，保住区分用的后段 */
-.a5-page .a5-table td:is(:nth-child(2), :nth-child(5)) .rd-cell-main { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* 当前值、在哪改：主值一行，放不下末尾省略，悬停和聚焦看全文；第二行是弱化说明（03 ST-04，BUG-666）。值和链接改成行内，省略号才落在字上。 */
+.a5-page .a5-table td:is(:nth-child(2), :nth-child(5)) .rd-cell-main > :is(.a5-value, .a5-owner) { display: inline; }
+.a5-page .a5-table .a5-value > svg { margin-right: var(--rd-space-1); vertical-align: -1px; }
+.a5-page .a5-table .a5-value > .a5-unit { margin-left: var(--rd-space-1); }
 .a5-page .a5-th-zone { width: 100%; color: var(--rd-text-3); font-size: var(--rd-text-aux); }
-.a5-page .a5-name > :last-child { margin-left: var(--rd-space-1); vertical-align: -2px; }
+.a5-page .a5-name { display: flex; align-items: center; min-width: 0; }
+.a5-page .a5-name > .rd-cell-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* 名和键各一行省略，悬停和聚焦看全文（ST-04） */
+.a5-page .a5-name > :last-child { flex: none; margin-left: var(--rd-space-1); vertical-align: -2px; }
 .a5-page .a5-value { display: inline-flex; align-items: baseline; gap: var(--rd-space-1); max-width: 100%; color: var(--rd-text); }
 .a5-page .a5-value > svg { flex: none; align-self: center; color: var(--rd-text-3); }
 .a5-page .a5-value[data-tone="warn"] { color: var(--rd-warn); }
@@ -611,7 +618,6 @@
 .a8-page .a8-table th:nth-child(3) { width: 18%; }
 .a8-page .a8-table th:nth-child(4) { width: 28%; }
 .a8-page .a8-table td .rd-cell { max-width: none; }
-.a8-page .a8-table td:nth-child(1) .rd-cell-link { display: -webkit-box; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .a8-page .a8-muted { color: var(--rd-text-3); }
 .a8-page .a8-roles { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1); }
 .a8-page .a8-table .a8-role { padding: 0 6px; }
@@ -878,6 +884,20 @@
 .a7-page .a7-recovery-zone { color: var(--rd-text-3); font-size: var(--rd-text-aux); }
 
 /* A2 待确认条：查询原决定的结果（A2-BE-17）。状态标签和这一句排一行，放不下时整句换到下一行。 */
+/* 待审批表：第一列（动作 · 对象）占 40%、变更占 30%，各自在自己的宽度里写全；第一列只写名称，最多折成两行，整格不超过两行（ST-04），提交时间和审批单号在悬停和详情里；变更一行，再放不下才省略、悬停看全文；发起人和标记按内容，操作列收到按钮宽贴右边线。
+   空白按比例分在前两列，不集中在一列后面，长名称也不会把表格撑出面板（ST-02、ST-04、BUG-647）。1024 宽仍按 data-tight 收到 200。 */
+@media (min-width: 1280px) {
+  .rd-table.a2-queue th:first-child, .rd-table.a2-queue td:first-child:not([colspan]) { width: 40%; }
+  .rd-table.a2-queue th:nth-child(2), .rd-table.a2-queue td:nth-child(2) { width: 30%; }
+  .rd-table.a2-queue td:is(:first-child, :nth-child(2)):not([colspan]) { max-width: 0; }
+  .rd-table.a2-queue td:is(:first-child, :nth-child(2)):not([colspan]) > .rd-cell { max-width: none; }
+}
+.rd-table.a2-queue td:first-child:not([colspan]) .rd-cell-main { display: -webkit-box; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+/* 第二行写对象时名称只占一行，整格仍不超过两行（ST-04）。 */
+.rd-table.a2-queue td:first-child:not([colspan]) .rd-cell:has(> .rd-cell-sub) .rd-cell-main { -webkit-line-clamp: 1; }
+/* 本人发起的行：按钮下面常显一次为什么不能批（OP-126），和格子第二行同一档字，贴右对齐。 */
+.a2-own-actions { display: inline-grid; justify-items: end; }
+.a2-own-reason { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 .a2-pending-check { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--rd-space-2); }
 
 /* A3 上方结果未知提示条：说明内容读回对不上时，每条一行。 */
@@ -887,11 +907,11 @@
 .a2-f5-now { display: grid; gap: 2px; }
 .a2-f5-sub { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .a2-f5-list { border: 1px solid var(--rd-line); border-radius: var(--rd-radius-control); background: var(--rd-panel); overflow: hidden; }
-.a2-f5-list[data-long] { max-height: 272px; overflow-y: auto; }
-.a2-f5-list[data-long] .rd-table th { position: sticky; top: 0; z-index: 1; }
 .a2-f5-table { width: 100%; }
 /* 长编号（K1 收益记录号 ER- 加 32 位）：整串一起换到下一行，比一行还长时才在号里断开；框不出横向滚动。弹窗挂在页面外，不加 .adom 前缀。 */
 .a2-long-code { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: top; }
+/* 批准框「发起理由」下面一行写谁发起的，和详情判断要点的第二行同一个样子（.rd-point-reason）。弹窗挂在页面外，不加前缀。 */
+.a2-fact-by { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-2); }
 /* 批准确认框里的 I5 版本对照（BUG-503）：展开后跟着框体滚，框里只有一层滚动（DT-17）；标题不被摘要挤成两行，摘要折行时两行均衡，不剩孤字。I5 自己的发布框不受影响。 */
 .a2-change-review [data-business-form="disclosure-publish-review"] .rd-fold-title { flex: none; }
 .a2-change-review [data-business-form="disclosure-publish-review"] .rd-fold-summary { text-wrap: balance; }

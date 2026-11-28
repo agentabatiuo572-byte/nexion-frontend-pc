@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Gift, Hourglass } from "lucide-react";
 import { Explain, Notice, StatusTag } from "@/app/components/rd";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { amountDisplay } from "@/lib/format";
 
 export type { CheckInRule, StreakMilestone, PowerUp, EarnMilestone, H5Model } from "@/lib/admin/h5-contract";
 
@@ -18,17 +19,28 @@ export function countText(value: unknown) {
 }
 
 /**
- * 金额照原值写：整数部分加千分位，去掉后端补的末尾 0，至少两位小数，有真实小数位的一位不丢、不舍入。
+ * 金额按全站写法（amountDisplay）：整数部分加千分位，去掉后端补的末尾 0，整数不写小数点，有真实小数位的一位不丢、不舍入。
  * 用原始字符串拆，不经过浮点运算。
  */
 export function amountText(value: unknown) {
+  if (value === null || value === undefined || value === "") return "—";
+  const raw = String(value).trim();
+  if (/^-?\d+(?:\.\d+)?$/.test(raw)) return amountDisplay(raw);
+  const n = Number(raw);
+  return Number.isFinite(n) ? amountDisplay(n.toFixed(20).replace(/0+$/, "").replace(/\.$/, "")) : raw;
+}
+
+/**
+ * 提交审批时写进前后值的旧写法（至少两位小数），提交内容逐字节不变；页面显示用 amountText。
+ */
+export function proposalAmountText(value: unknown) {
   if (value === null || value === undefined || value === "") return "—";
   const raw = String(value).trim();
   const match = raw.match(/^(-?)(\d+)(?:\.(\d+))?$/);
   if (!match) {
     const n = Number(raw);
     if (!Number.isFinite(n)) return raw;
-    return amountText(n.toFixed(20).replace(/0+$/, "").replace(/\.$/, ""));
+    return proposalAmountText(n.toFixed(20).replace(/0+$/, "").replace(/\.$/, ""));
   }
   const [, sign, int, frac = ""] = match;
   const decimals = frac.replace(/0+$/, "").padEnd(2, "0");
@@ -153,8 +165,8 @@ export type H5RecoveryRow = {
 
 export function unknownTag(kind: "direct" | "approval") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "direct"
-    ? "提交时没收到确定结果，可能已经生效。可以查询原结果；24 小时内也可以按原请求重试，不会重复执行。"
-    : "提交时没收到确定结果，可能已经建了审批单。可以查询原结果；24 小时内也可以按原请求重试，不会建第二张。"}>结果未知</StatusTag>;
+    ? "提交时没收到确定结果，可能已经生效。可读取当前配置核对；仍有修改权限且未超过 24 小时，也可按原操作重试。"
+    : "提交时没收到确定结果，可能已经建了审批单。先查询原操作，明确查无、仍有修改权限且未超过 24 小时才可按原操作重试。"}>结果未知</StatusTag>;
 }
 
 export function pendingTag(approver: string, note = "批准前仍按现在的值；审批结束前这页不能再改这一项。") {
@@ -163,13 +175,13 @@ export function pendingTag(approver: string, note = "批准前仍按现在的值
 
 /** 申请已建单，但这次没查到审批进度：只能查询，不会重发。 */
 export function acknowledgedTag() {
-  return <StatusTag tone="neutral" icon={Clock3} explain="申请已建单，这次没查到审批进度。点「查询原结果」再查；不会重发。">已建单</StatusTag>;
+  return <StatusTag tone="neutral" icon={Clock3} explain="申请已建单，这次没查到审批进度。点「查询原操作」再查；不会重发。">已建单</StatusTag>;
 }
 
 export function expiredTag(kind: "direct" | "approval") {
   return <StatusTag tone="neutral" icon={Hourglass} explain={kind === "direct"
-    ? "原请求超过 24 小时，不能再重试，只能查询。查询读到的是现在的值，不能据此认定原操作成没成。"
-    : "原申请超过 24 小时，不能再重试，只能查询原审批单。明确查不到这张单时可以解除。"}>已过期</StatusTag>;
+    ? "已超过 24 小时，不能再重试。可读取当前配置核对，现值不能证明原操作成没成。"
+    : "原申请超过 24 小时，不能再重试，只能查询原审批单。查不到时保留原申请和同项修改锁，请到操作记录与审批核对。"}>已过期</StatusTag>;
 }
 
 export function H5RecoveryNotice({ title, explain, rows, link }: { title: ReactNode; explain?: ReactNode; rows: H5RecoveryRow[]; link?: ReactNode }) {

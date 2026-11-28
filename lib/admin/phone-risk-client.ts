@@ -75,7 +75,7 @@ export function parsePhoneRiskOverview(value: unknown): PhoneRiskOverview {
 }
 
 /** A save whose response was lost may have been applied: say so instead of reporting a failure. */
-const UNKNOWN_SAVE = "结果未知，可能已经保存。原内容已保留，可以查询原结果，或按原请求重试，不会重复保存。";
+const UNKNOWN_SAVE = "结果未知，可能已经保存。原内容已保留，可以查询原操作，或按原操作重试，不会重复保存。";
 class PhoneRiskOutcomeUnknownError extends Error { constructor() { super(UNKNOWN_SAVE); } }
 async function request(method: "GET" | "PUT", body?: unknown, key?: string, suffix = ""): Promise<unknown> {
   let response: Response;
@@ -91,7 +91,7 @@ async function request(method: "GET" | "PUT", body?: unknown, key?: string, suff
   const envelope = await response.json().catch(() => null);
   if (method === "PUT" && (response.headers.get("X-Nexion-Upstream-Outcome") === "unknown" || !envelope || typeof envelope.code !== "number"
       || (!response.ok || envelope.code !== 0) && outcomeStaysUnknown(response.status, envelope.code))) throw new PhoneRiskOutcomeUnknownError();
-  if (!response.ok || !envelope || envelope.code !== 0) throw Object.assign(new Error(formatAdminApiError(envelope?.message, "机型风控设置读取失败")), { httpStatus: response.status, apiCode: envelope?.code, status: response.ok && typeof envelope?.code === "number" ? envelope.code : response.status, backendMessage: envelope?.message });
+  if (!response.ok || !envelope || envelope.code !== 0) throw Object.assign(new Error(formatAdminApiError(envelope?.message, "机型风控设置读取失败", method === "GET" ? "read" : "write")), { httpStatus: response.status, apiCode: envelope?.code, status: response.ok && typeof envelope?.code === "number" ? envelope.code : response.status, backendMessage: envelope?.message });
   return envelope.data;
 }
 export async function fetchPhoneRisk(): Promise<PhoneRiskOverview> {

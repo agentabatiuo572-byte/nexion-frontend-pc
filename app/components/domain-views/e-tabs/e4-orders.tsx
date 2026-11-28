@@ -16,16 +16,13 @@ import { fmtConfigPct, fmtPct } from "@/lib/format";
 import { e4RefundAmountError } from "@/lib/admin/e4-refund-amount";
 import { useReach } from "@/lib/nav/use-reach";
 import { PromotionRefundImpact } from "../promotion-refund-impact";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EViewCtx } from "./types";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
 
-/** 显示用金额：去掉后端补的末尾 0、至少两位小数，不舍入（全站金额写法）；请求和校验用原值。 */
-const e4Amount = (value: number | string | null) => {
-  const text = orderAmount(value);
-  const [whole, fraction] = text.split(".");
-  return fraction === undefined ? text : `${whole}.${fraction.replace(/0+$/, "").padEnd(2, "0")}`;
-};
+/** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
+const e4Amount = (value: number | string | null) => orderAmount(value);
 const e4Money = (value: number | string | null) => `${e4Amount(value)} USDT`;
 const FLOW_STATES = ["placed", "paid", "provisioning"];
 const FAILED_STATES = ["payment_failed", "provisioning_failed", "chargeback"];
@@ -187,45 +184,48 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
 
     <FundRecoveryPanel
       link={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=E">到操作记录与审批核对</Link> : undefined}
-      rows={[...ctx.e4ReceiptAttempts.map((record): FundRecoveryRow => ({ key: record.commandKey, title: record.orderNo, expired: false, canRetry: false,
+      rows={[...ctx.e4ReceiptAttempts.map((record): FundRecoveryRow => ({ key: record.commandKey, title: record.orderNo, createdAt: record.createdAt, expired: false, canRetry: false,
         status: { tone: "warn", label: "结果未知", line: ctx.canQueryE4 ? "可能已经建了审批单，查到之前不要重复处理。" : "可能已经建了审批单，请有操作记录读取权限的同事核对。" },
-        actions: ctx.canQueryE4 && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={ctx.e4Retrying === record.fingerprint} disabled={!!ctx.e4Retrying} onClick={() => void ctx.checkE4Receipt(record)}>查询原结果</Button>,
-        tech: `原请求编号 ${record.commandKey}` })),
+        actions: ctx.canQueryE4 && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={ctx.e4Retrying === record.fingerprint} disabled={!!ctx.e4Retrying} onClick={() => void ctx.checkE4Receipt(record)}>查询原操作</Button>,
+        tech: `操作编号 ${record.commandKey}` })),
       ...ctx.e4Pending.map((record): FundRecoveryRow => {
-        const expired = record.expiresAt <= Date.now();
+        const recovery = ctx.e4RecoveryState(record);
+        const expired = recovery.expired;
         // 能查原提案就先查，明确查不到才重试；重试要当前还有这项写权（OP-93）。
-        const canRetry = record.spec.command.op === "e4_order_refund" ? ctx.canRefundE4 : ctx.canWriteE4;
+        const writeBlock = ctx.e4OrderWriteBlock(record.spec.command.op);
+        const canRetry = !writeBlock;
         const created = !!record.receivedTicketId || record.creationConfirmed === true;
-        const needQuery = ctx.canQueryE4 && !ctx.e4QueryMissing.includes(record.commandKey);
-        const retryBlock = expired ? undefined : !canRetry ? "这个账号已没有这项权限，请有权限的同事处理" : needQuery ? "先查询原结果，明确查不到才能重试" : undefined;
+        const needQuery = !!recovery.replayBlock;
+        const retryBlock = expired ? undefined : writeBlock ?? (needQuery ? "先查询原操作，明确查不到才能重试" : undefined);
         const waiting = record.proposalStatus === "pending";
         const outcome = ctx.e4InvestigationResults[record.commandKey];
         const access = ctx.e4InvestigationAccess(record);
         const ticket = record.receivedTicketId ? `审批单 ${record.receivedTicketId}` : "审批单";
-        const expiredMissing = expired && ctx.e4ExpiredNotFound.includes(record.commandKey);
-        return { key: record.fingerprint, title: record.label, record: created ? undefined : record, outcome, createdAt: record.createdAt, expired, canRetry: !expired && canRetry,
-          canQuery: ctx.canQueryE4, copy: { missingOrigin: expired ? "这条记录早于执行核查，查询原结果只查审批单。超过 24 小时不能再重试。" : "这条记录早于执行核查，查询原结果只查审批单。" },
+        const replayRejected = !!recovery.replayRejection;
+        return { key: record.fingerprint, title: record.label, record: created ? undefined : record, outcome, createdAt: record.createdAt, expired, canRetry: !recovery.replayBlock && canRetry,
+          canQuery: ctx.canQueryE4, copy: { missingOrigin: expired ? "这条记录早于执行核查，查询原操作只查审批单。超过 24 小时不能再重试。" : "这条记录早于执行核查，查询原操作只查审批单。" },
           status: waiting ? { tone: "warn", label: "待审批", line: `${ticket}已建好，在等另一位超级管理员批准。` }
             : created ? { tone: "warn", label: "进度没读到", line: `${ticket}已建好，审批进度没读到，再查一次，不要重新提交。` }
-              : expiredMissing ? { tone: "neutral", label: "没有建成", line: "查询确认申请没有建成，也没有审批单，可以解除。" } : undefined,
+              : replayRejected ? { tone: "warn", label: "重试被拒绝", line: "核对原操作的结果后可以解除这条记录。" }
+                : expired ? { tone: "neutral", label: "已过期", line: RETRY_EXPIRED_TEXT } : undefined,
           actions: <>
-            {ctx.canQueryE4 && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={ctx.e4Retrying === record.fingerprint && created} disabled={!!ctx.e4Retrying} onClick={() => void ctx.checkE4Pending(record)}>{waiting ? "刷新审批进度" : "查询原结果"}</Button>}
+            {ctx.canQueryE4 && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} loading={ctx.e4Retrying === record.fingerprint && created} disabled={!!ctx.e4Retrying} onClick={() => void ctx.checkE4Pending(record)}>{waiting ? "刷新审批进度" : "查询原操作"}</Button>}
             {!created && access.canSubmit && eCommandClosureOffer(outcome, expired).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={!!ctx.e4Retrying} onClick={() => setClosing(record)}>核查结案</Button>}
-            {!expired && !created && <Button size="sm" loading={ctx.e4Retrying === record.fingerprint} disabled={!!ctx.e4Retrying} disabledReason={retryBlock} onClick={() => void ctx.retryE4Pending(record)}>按原请求重试</Button>}
-            {expiredMissing && !created && <Button size="sm" disabled={!!ctx.e4Retrying} onClick={() => setReleasing(record)}>解除原操作记录</Button>}
+            {!expired && !created && <Button size="sm" loading={ctx.e4Retrying === record.fingerprint} disabled={!!ctx.e4Retrying} disabledReason={retryBlock} onClick={() => void ctx.retryE4Pending(record)}>按原操作重试</Button>}
+            {replayRejected && !created && <Button size="sm" disabled={!!ctx.e4Retrying} onClick={() => setReleasing(record)}>核实后解除</Button>}
           </>,
           detail: <>
-            <p>{waiting ? "批准前这单不能再操作。" : created ? "点「查询原结果」再读一次审批进度。"
-              : expiredMissing ? "已过 24 小时。系统里没有这次申请，或申请失败已整体撤销，也查不到审批单。解除时会再查一次。"
-              : `可能已经提交，有结果前这单不能再操作。${!expired && !canRetry ? "这个账号已没有这项权限，不能重试。" : ""}`}</p>
+            <p>{waiting ? "批准前这单不能再操作。" : created ? "点「查询原操作」再读一次审批进度。"
+              : expired ? RETRY_EXPIRED_TEXT
+              : `可能已经提交，有结果前这单不能再操作。${!expired && writeBlock ? writeBlock : ""}`}</p>
             {ctx.e4PendingNotes[record.fingerprint] && <p><KeepText text={ctx.e4PendingNotes[record.fingerprint]} phrases={["本次没有发送", "结果仍未知", "记录继续保留"]} /></p>}
           </>,
-          tech: `${created ? `原请求编号 ${record.commandKey} ｜ ` : ""}${record.receivedTicketId ? `审批单 ${record.receivedTicketId} ｜ ` : ""}订单 ${record.orderNo} ｜ 理由 ${record.spec.reason}` };
+          tech: `${created ? `操作编号 ${record.commandKey} ｜ ` : ""}${record.receivedTicketId ? `审批单 ${record.receivedTicketId} ｜ ` : ""}订单 ${record.orderNo} ｜ 理由 ${record.spec.reason}` };
       })]} />
 
     {ctx.e4CountsFailed
       ? <Conclusion state="unknown" action={<Button size="sm" onClick={() => void ctx.refreshE4()}>重试</Button>}>订单数量读不到，还不知道有没有要处理的</Conclusion>
-      : waitCount === undefined ? <Conclusion state="unknown">正在读取有没有要处理的订单…</Conclusion>
+      : waitCount === undefined ? <Conclusion state="unknown">正在加载有没有要处理的订单…</Conclusion>
         : waitCount > 0
           ? <Conclusion state="warn" lead hint={waitHint} explain={waitExplain}
               action={<>
@@ -233,7 +233,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                 {refundWait > 0 && <Button size="sm" onClick={() => ctx.updateE4Query({ group: "failed", state: "provisioning_failed" })}>看开通失败的订单</Button>}
               </>}>{waitTitle}</Conclusion>
           : error ? <Conclusion state="unknown" action={<Button size="sm" onClick={() => void ctx.refreshE4()}>重试</Button>}>订单列表没读到，还不能确认有没有要处理的订单</Conclusion>
-          : ctx.e4Pending.length + ctx.e4ReceiptAttempts.length > 0 ? <Conclusion state="warn" hint="有结果前这些单不能再操作。">上方有 {new Set([...ctx.e4Pending, ...ctx.e4ReceiptAttempts].map((record) => record.orderNo)).size} 单的操作结果未知或在等审批，先到上方核对</Conclusion>
+          // 结果未知和待审批只在上方的恢复面板说（OP-93 第 1 项），结论句照常说订单（DT-12）。
           : <Conclusion state="ok" hint={counts?.placed ? `${counts.placed} 单在等用户付款，不用操作。` : undefined} explain={searchNote || undefined}>没有要处理的订单</Conclusion>}
 
     <StatBand label="订单汇总">
@@ -321,7 +321,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
     <E4OrderDrawer ctx={ctx} />
 
     {releasing && <ReleaseModal label={releasing.label} onCancel={() => setReleasing(null)} onConfirm={() => { ctx.releaseE4Pending(releasing); setReleasing(null); }}
-      explain="已超过 24 小时，查询确认这次申请没有建成：系统里没有它，或它失败后已整体撤销，也查不到审批单。确认时会再查一次，结果有变或查到审批单就不解除。解除后这单可以重新处理，系统按这单现在的状态校验。" />}
+      />}
     {closing && <FundClosureModal label={closing.label} createdAt={closing.createdAt} facts={<Fact k="订单">{closing.orderNo}</Fact>}
       offer={eCommandClosureOffer(ctx.e4InvestigationResults[closing.commandKey], closing.expiresAt <= Date.now())}
       onClose={() => setClosing(null)} onSubmit={async evidence => { await ctx.checkE4Investigation(closing, evidence); setClosing(null); }} />}
@@ -377,7 +377,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   const coverageKnown = e4Detail?.coverageCurrent != null && e4Detail.coverageProjected != null && e4Detail.coverageRedline != null;
   // The full-refund projection cannot veto a smaller amount. Execution checks that amount.
   const refundAvailable = o.amt !== null && coverageKnown && e4Detail!.coverageCurrent! >= e4Detail!.coverageRedline!;
-  const refundReady = canRefundE4 && refundableState && refundAvailable && !pendingApproval;
+
   // 覆盖率一位小数，红线是配置值，按原值写（TX-23）。
   const coverageText = coverageKnown
     ? `当前 ${fmtPct(e4Detail.coverageCurrent!)} → 执行后 ${fmtPct(e4Detail.coverageProjected!)} · 红线 ${fmtConfigPct(e4Detail.coverageRedline!)}`
@@ -387,10 +387,11 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   const index = orders.findIndex((order) => order.id === o.id);
   const prev = index > 0 ? orders[index - 1] : undefined;
   const next = index >= 0 ? orders[index + 1] : undefined;
-  const pendingFact = e4DetailError ? { value: "读取失败", state: "danger" as const } : { value: "正在读取…" };
+  const pendingFact = e4DetailError ? { value: "读取失败", state: "danger" as const } : { value: "正在加载…" };
   // 读完详情才能做决定（OP-150）：下一步、退款条件都靠详情里的事实。
   const orderPending = ctx.e4Pending.some((record) => record.orderNo === o.id) || ctx.e4ReceiptAttempts.some((record) => record.orderNo === o.id);
-  const waitReason = pendingApproval ? "这单已有待审批操作，审批结束后才能再次处理" : orderPending ? "这单有结果未知的操作，先到页面上方处理" : e4DetailError ? "订单详情读取失败，重试成功后才能操作" : e4DetailLoading || !e4Detail ? "正在读取订单事实" : ctx.e4ReadBlock;
+  const refundReady = canRefundE4 && refundableState && refundAvailable && !pendingApproval && !orderPending;
+  const waitReason = pendingApproval ? "这单已有待审批操作，审批结束后才能再次处理" : orderPending ? "这单有结果未知的操作，先到页面上方处理" : e4DetailError ? "订单详情读取失败，重试成功后才能操作" : e4DetailLoading || !e4Detail ? "正在加载订单事实" : ctx.e4ReadBlock;
   const approvalTag = <StatusTag tone="progress" filled explain={APPROVAL_NOTE}>批准后生效</StatusTag>;
   // 批准后收不回来的操作：不能撤销，红按钮（VS-25、VS-106）。
   const irreversibleApproval = <>{approvalTag}<IrreversibleTag /></>;
@@ -429,6 +430,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     : !refundableState ? { label: "退款", value: "不能退款", reason: "用户还没付款。只有已支付、开通中、已激活、已入库或已付款的开通失败订单能退款。" }
       : !e4Detail ? { label: "退款", ...pendingFact }
         : pendingApproval ? { label: "退款", value: "等待审批结束" }
+          : orderPending ? { label: "退款", value: "暂不能退款", state: "warn" }
           : refundAvailable ? { label: "退款", value: canRefundE4 ? "可申请退款审批" : "符合退款条件，需有退款权的财务主管或超级管理员发起", reason: coverageReason }
           : { label: "退款", value: refundBlockText, reason: coverageKnown ? coverageReason : "要先读到兑付覆盖率才能退款。过一会儿重新打开这单。", state: coverageKnown ? "danger" : "warn" };
   const rows: JudgmentRow[] = [
@@ -450,7 +452,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   // 常显的只有现在能不能做；按下去会怎样收进按钮旁的提示图标（DP-06）。
   const note = !canWriteE4 && !canRefundE4 ? "你只能查看这单。"
     : !hasAction ? "这单现在没有人工操作。"
-    : waitReason ? `${waitReason}。` : undefined;
+    : waitReason && (!orderPending || pendingApproval) ? `${waitReason}。` : undefined;
   const consequence = (!canWriteE4 && !canRefundE4) || !hasAction ? undefined
     : refundBlocked ? `${coverageKnown ? "退款后平台资金会低于安全线，补足后才能退款。" : "要先读到兑付覆盖率才能退款。"}${terminalOptions.length > 0 ? "「标记失败结果」不会退款。" : ""}`
     : canRefundE4 && refundableState ? `退款不可撤销。批准后钱退回用户钱包；符合条件的购买设备停用${giftClause}。${terminalOptions.includes("chargeback") ? "标记拒付不会退款，标记后也不能再退。" : terminalOptions.length > 0 ? "「标记失败结果」不会退款。" : ""}`
@@ -466,7 +468,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
       nav={{ hasPrev: Boolean(prev), hasNext: Boolean(next), onPrev: () => { if (prev) ctx.openOrder(prev); }, onNext: () => { if (next) ctx.openOrder(next); } }}
       footer={<Decision note={note} explain={consequence}
         danger={canRefundE4 && refundableState && <Button variant="danger-outline" disabledReason={waitReason ?? (refundReady ? undefined : refundBlockText)} onClick={() => {
-          if (!e4Detail || !refundReady || orderPending) return;
+          if (!e4Detail || !refundReady) return;
           const channels = e4Detail.refundChannels.length ? e4Detail.refundChannels : ["WALLET"];
           // 只有一个去向时没得选，写成事实，不给下拉（OP-126）。
           const channel = channels.length === 1 ? channels[0] : undefined;
@@ -554,7 +556,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           detail: `手动推进 ${o.id}：${stateLabel(eff)} → ${stateLabel(nextState)}` })}>推进到下一步</Button>}
       />}>
       {!finalized && <Steps label="订单进度" items={orderFlow.map((state, position) => ({ label: stateLabel(state), state: position < idx ? "done" as const : position === idx ? "current" as const : "todo" as const }))} />}
-      {orderPending && <Notice tone="warn">{ctx.canQueryE4 ? "这单有结果未知的操作，先到页面上方查询原结果，不要重复处理。状态变了也不算确认。" : "这单有结果未知的操作，不要重复处理，状态变了也不算确认。请有操作记录读取权限的同事核对。"}</Notice>}
+      {orderPending && <Notice tone="warn">{ctx.canQueryE4 ? "这单有结果未知的操作，先到页面上方查询原操作，不要重复处理。状态变了也不算确认。" : "这单有结果未知的操作，不要重复处理，状态变了也不算确认。请有操作记录读取权限的同事核对。"}</Notice>}
       {pendingApproval && <Notice tone="warn" title="这单已有待审批操作">批准后才执行原操作。审批结束后才能发起新操作。<E4PendingApprovalDetails approval={pendingApproval} /></Notice>}
       {e4DetailError && <Notice tone="danger" title="详情加载失败" actionBelow action={<Button size="sm" onClick={() => ctx.openOrder(o)}>重试</Button>}>
         {e4DetailError} · 为避免按旧数据操作，已暂停处理。

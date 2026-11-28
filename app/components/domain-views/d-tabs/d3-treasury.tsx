@@ -95,6 +95,8 @@ interface ConfirmRequest {
   blocked?: ReactNode;
   /** 变了就重开确认框，理由清空（OP-97）。 */
   revision?: number;
+  /** 框关掉后焦点回哪；不传时回到打开它的按钮。 */
+  returnFocus?: () => HTMLElement | null;
   run: (reason: string) => Promise<void>;
 }
 
@@ -315,7 +317,7 @@ export function D3Treasury() {
 
   // 配置改了没保存时，离开这页先问（OP-29）。结果未知时设置已锁，草稿等核对完再说，不拦。
   const leaveSwitcher = useRef<EditorSwitch | null>(null);
-  const leave = useLeaveGuard(dirty && !forecastCommand.list().some((record) => record.fingerprint === FORECAST_SLOT), () => { if (baseValues) setDraft(baseValues); }, leaveSwitcher);
+  const leave = useLeaveGuard(dirty && !forecastCommand.list().some((record) => record.fingerprint === FORECAST_SLOT), () => { if (baseValues) setDraft(baseValues); }, leaveSwitcher, undefined, previewLoading || confirm?.action === "调整应付款预测设置");
 
   // 预测保存结果未知时草稿留着，解除待确认后可以接着改了重新提交。
   const reloadAll = () => {
@@ -354,7 +356,7 @@ export function D3Treasury() {
       setUnknownTick((tick) => tick + 1);
       if (rejected || isPermissionDenied(err) || retained && !isDOutcomeUnknownError(err)) throw err;
       onUnknown?.();
-      toast("结果未知，不要重复操作。到页面上方查询原结果，或按原请求重试。", "warn");
+      toast("结果未知，不要重复操作。到页面上方查询原操作，或按原操作重试。", "warn");
       return;
     }
     forget();
@@ -417,7 +419,7 @@ export function D3Treasury() {
     });
   };
 
-  const submitForecast = (values: ForecastValues, version: number, reason: string, operator: string, commandKey: string, inputFingerprint: string, retained: boolean) => sendCommand({
+  const submitForecast = (values: ForecastValues, version: number, reason: string, operator: string, commandKey: string, inputFingerprint: string, retained: boolean, saved?: () => void) => sendCommand({
     retained,
     stored: () => forecastCommand.isDurablyStored(FORECAST_SLOT, inputFingerprint, commandKey),
     forget: () => forecastCommand.forget(FORECAST_SLOT, commandKey),
@@ -425,7 +427,7 @@ export function D3Treasury() {
     done: async () => {
       toast(`已保存，${effectiveText()}`, "success");
       await load();
-      leave.saved();
+      saved?.();
     },
   });
 
@@ -473,7 +475,9 @@ export function D3Treasury() {
     setConfirm(forecastRequest(latest, merged, impact, forecastDiffRows(before, after).filter((row) => row.before !== row.after), revision + 1));
   };
 
-  const forecastRequest = (latest: D3Main, values: ForecastValues, impact: ForecastConfigPreview, others: ReturnType<typeof forecastDiffRows> = [], revision = 0): ConfirmRequest => {
+  const forecastRequest = (latest: D3Main, values: ForecastValues, impact: ForecastConfigPreview, others: ReturnType<typeof forecastDiffRows> = [], revision = 0, saved?: () => void): ConfirmRequest => {
+    // 要去的地方只属于这一次保存，被拒就作废。
+    let after = saved;
     const base = forecastValues(latest.config);
     const version = latest.config.version;
     const dropped = latest.liabilities.breakdown.filter((row) => base.liabilityCategories[row.category] && !values.liabilityCategories[row.category]);
@@ -484,6 +488,8 @@ export function D3Treasury() {
       action: "调整应付款预测设置",
       title: "保存预测设置",
       revision,
+      // 关掉后都回到这块表单的保存按钮：从离开框点「保存预测设置后继续」打开时，打开它的是被拦下的侧栏链接，取消后不能跳到侧栏；别人先改过、在框里重开的那一次也一样（BUG-710 N06）。
+      returnFocus: () => document.querySelector<HTMLElement>(".d3-savebar button[data-variant=\"primary\"]"),
       detail: `预测 ${values.forecastWindow.replace("d", " 天")}，创世节点收益${values.genesisIncluded ? "计入" : "不计入"}。不改历史数据，也不改兑付覆盖率；今日概览的可覆盖天数会跟着变。`,
       facts: (
         <div className="rd-stack">
@@ -505,8 +511,9 @@ export function D3Treasury() {
           commandOrigin: fundCommandOrigin("PUT", "/api/admin/treasury/forecast-config", "finance_d3_read") });
         const commandKey = forecastCommand.resolve(FORECAST_SLOT, fingerprint, () => `b2-forecast-config-${crypto.randomUUID()}`);
         try {
-          await submitForecast(values, version, reason, operator, commandKey, fingerprint, false);
+          await submitForecast(values, version, reason, operator, commandKey, fingerprint, false, after);
         } catch (err) {
+          after = undefined;
           if (err instanceof DRequestError && err.reasonCode === "D3_FORECAST_CONFIG_VERSION_CONFLICT") {
             setConfirm((current) => current && { ...current, blocked: forecastConflict(() => void readLatestForecast(latest, values, revision)) });
           }
@@ -517,7 +524,7 @@ export function D3Treasury() {
   };
 
   /** 保存前先看系统算的影响：失败和改后无法估值都不开确认框，写在按钮旁，再点重试（D3-MD1）。 */
-  const saveConfig = async () => {
+  const saveConfig = async (saved?: () => void) => {
     if (!main || !draft || !canConfig || loading || previewLoading || draft.forecastWindow === "90d") return;
     const generation = ++previewGeneration.current;
     const sent = main;
@@ -548,13 +555,13 @@ export function D3Treasury() {
       setPreview({ key: previewKey, value: impact });
       return;
     }
-    setConfirm(forecastRequest(sent, values, impact));
+    setConfirm(forecastRequest(sent, values, impact, [], 0, saved));
   };
 
   const submitExport = async (kind: ExportKind, reason: string, operator = OPERATOR(), originalKey?: string) => {
     if (!main || loading) throw new Error("资金数据没读到或正在刷新，读完再导出。");
     const scope = exportScope(kind);
-    if (!originalKey && pendingKeys.get(scope)) throw new Error("上次导出结果未知，先到页面上方查询原结果");
+    if (!originalKey && pendingKeys.get(scope)) throw new Error("上次导出结果未知，先到页面上方查询原操作");
     const key = originalKey ?? treasuryCommandKey(scope, { exportKind: kind, reason, operator, ownerAdminId: session?.adminId,
       commandOrigin: fundCommandOrigin("POST", `/api/admin/treasury/${kind === "reconciliation" ? "reconciliation" : "liabilities"}/export`, "finance_d3_read") });
     await sendCommand({
@@ -667,13 +674,13 @@ export function D3Treasury() {
   });
 
   const dataBlocked = !main ? "资金数据没读到，刷新后再试" : loading ? "正在刷新，稍等" : undefined;
-  const exportBlocked = (kind: ExportKind) => (unknownCommands.exports.some((record) => record.exportKind === kind) ? "上次导出结果未知，先到页面上方查询原结果" : dataBlocked);
+  const exportBlocked = (kind: ExportKind) => (unknownCommands.exports.some((record) => record.exportKind === kind) ? "上次导出结果未知，先到页面上方查询原操作" : dataBlocked);
   const mainFailed = canReadMain && !main && !loading;
   // 读取失败只在页签上方写一条，带重新加载（VS-107）。
-  const mainState = loading && !main ? <BlockState state="loading" title="正在读取资金数据…" /> : null;
+  const mainState = loading && !main ? <BlockState state="loading" title="正在加载资金数据…" /> : null;
   const tier = main?.reserve.waterLevel.tier;
   const fundAlarm = tier === "DANGER" || tier === "WARNING";
-  const fundConclusion = main ? <FundConclusion main={main} emergencyLink={crossLink("/emergency/kill-switch", "去紧急停用开关")} withdrawalsLink={crossLink("/finance/withdrawals", "去提现审核")} /> : null;
+  const fundConclusion = main ? <FundConclusion main={main} emergencyLink={crossLink("/emergency/kill-switch", "去紧急停用开关 →")} withdrawalsLink={crossLink("/finance/withdrawals", "去提现审核 →")} /> : null;
 
   const asOf = main?.reserve.asOf;
   const header = (
@@ -721,11 +728,11 @@ export function D3Treasury() {
       record,
       title: "可能已经入账",
       body: <>{money(Number(record.amount))}，凭证号 {record.voucherNo}。</>,
-      hint: "按原请求重试不会重复登记。",
+      hint: "按原操作重试不会重复登记。",
       expiresAt: record.expiresAt,
       allowed: canInject,
       auditHref: `/platform/audit?domain=D&object=${encodeURIComponent(record.voucherNo)}`,
-      retryTitle: "按原请求重试储备注入",
+      retryTitle: "按原操作重试储备注入",
       retryEffect: "立即生效",
       rows: [
         { key: "amount", label: "金额", value: amountText(Number(record.amount)), lead: true, unit: "USDT" },
@@ -742,11 +749,11 @@ export function D3Treasury() {
       commandKey: forecastRecord.commandKey,
       record: forecastRecord,
       title: "可能已经保存",
-      hint: "按原请求重试不会重复保存。",
+      hint: "按原操作重试不会重复保存。",
       expiresAt: forecastRecord.expiresAt,
       allowed: canConfig && originalOwner(savedForecast),
       auditHref: "/platform/audit?domain=D",
-      retryTitle: "按原请求重试保存预测设置",
+      retryTitle: "按原操作重试保存预测设置",
       retryEffect: effectiveText(),
       rows: [
         { key: "version", label: "基于版本", value: `v${savedForecast.expectedVersion}` },
@@ -763,11 +770,11 @@ export function D3Treasury() {
       commandKey: record.commandKey,
       record,
       title: "导出任务可能已经生成",
-      hint: "文件可能没有下载下来；按原请求重试不会多记一次。",
+      hint: "文件可能没有下载下来；按原操作重试不会多记一次。",
       expiresAt: record.expiresAt,
       allowed: (record.exportKind === "liabilities" ? canExportLiabilities : canExportReconciliation) && originalOwner(record),
       auditHref: "/platform/audit?domain=D",
-      retryTitle: "按原请求重试导出",
+      retryTitle: "按原操作重试导出",
       retryEffect: "立即生效",
       rows: [
         { key: "kind", label: "内容", value: EXPORT_LABEL[record.exportKind] },
@@ -798,14 +805,14 @@ export function D3Treasury() {
           return { key: item.commandKey, title: item.label, record: item.investigationRecord, outcome: investigationResults[item.commandKey], createdAt: item.investigationRecord.createdAt, expired, canRetry: !expired && item.allowed,
             actions: <>
               <FundCheckButtons record={item.investigationRecord} outcome={investigationResults[item.commandKey]} expired={expired} onCheck={() => void verifyPending(item)} onClose={() => setClosing(item)} />
-              <Button size="sm" disabledReason={expired ? RETRY_EXPIRED : item.allowed ? (unknownCommands.exports.some((record) => record.commandKey === item.commandKey) ? dataBlocked : undefined) : RETRY_NO_PERMISSION} onClick={() => setRetry(item)}>按原请求重试</Button>
-              {item.allowed && retryRejected.includes(item.commandKey) && <Button size="sm" onClick={() => setReleasing(item)}>解除待确认</Button>}
+              <Button size="sm" disabledReason={expired ? RETRY_EXPIRED : item.allowed ? (unknownCommands.exports.some((record) => record.commandKey === item.commandKey) ? dataBlocked : undefined) : RETRY_NO_PERMISSION} onClick={() => setRetry(item)}>按原操作重试</Button>
+              {item.allowed && retryRejected.includes(item.commandKey) && <Button size="sm" onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <>
               <p>{found === "FAILED" ? "" : `${item.title}。`}{item.body}{expired ? "" : item.hint}</p>
               {pendingNotes[item.commandKey] && <p><KeepText text={pendingNotes[item.commandKey]} /></p>}
-              <Fold inset title="原操作完整内容" summary="原请求编号、完整内容和提交时间">
-                <p className="rd-note d3-raw" data-mono>原请求编号 {item.commandKey}</p>
+              <Fold inset title="原操作完整内容" summary="操作编号、完整内容和提交时间">
+                <p className="rd-note d3-raw" data-mono>操作编号 {item.commandKey}</p>
                 <pre className="rd-note d3-raw">{JSON.stringify(item.record, null, 2)}</pre>
                 <Button variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(JSON.stringify(item.record, null, 2)).then(() => toast("已复制原操作记录", "success"), () => toast("复制失败，请手动选择原操作记录", "error"))}>复制原操作记录</Button>
               </Fold>
@@ -828,7 +835,7 @@ export function D3Treasury() {
         )
         : (
           <>
-            {loading && <Conclusion state="unknown">资金状态：正在读取</Conclusion>}
+            {loading && <Conclusion state="unknown">资金状态：正在加载</Conclusion>}
             {mainState}
           </>
         ))}
@@ -921,6 +928,7 @@ export function D3Treasury() {
           confirmLabel={confirm.confirmLabel}
           confirmTone={confirm.confirmTone}
           blockedReason={confirm.blocked}
+          returnFocus={confirm.returnFocus}
           reasonMin={8}
           reasonMax={confirm.reasonMax ?? 200}
           onClose={() => setConfirm(null)}
@@ -938,7 +946,7 @@ export function D3Treasury() {
           sub={<StatusTag tone="progress" filled>{retry.retryEffect}</StatusTag>}
           busy={retrying}
           onClose={() => setRetry(null)}
-          footer={<><Button disabled={retrying} onClick={() => setRetry(null)}>取消</Button><Button variant="primary" loading={retrying} loadingText="提交中…" onClick={() => void runRetry()}>按原请求重试</Button></>}
+          footer={<><Button disabled={retrying} onClick={() => setRetry(null)}>取消</Button><Button variant="primary" loading={retrying} loadingText="提交中…" onClick={() => void runRetry()}>按原操作重试</Button></>}
         >
           <div className="rd-stack">
             <Facts>{retry.rows.map((row) => <Fact key={row.key} k={row.label} lead={row.lead} tone={row.lead ? "role-1" : undefined} unit={row.unit}>{row.value}</Fact>)}</Facts>
@@ -952,7 +960,7 @@ export function D3Treasury() {
       {closing && <FundClosureModal label={closing.label} createdAt={closing.investigationRecord.createdAt} offer={eCommandClosureOffer(investigationResults[closing.commandKey], isRetryExpired(closing.investigationRecord))} facts={closing.rows.filter(row => row.key !== "reason").map(row => <Fact key={row.key} k={row.label}>{row.value}{row.unit ? ` ${row.unit}` : ""}</Fact>)}
         onClose={() => setClosing(null)} onSubmit={async evidence => { await checkInvestigation(closing, evidence); setClosing(null); }} />}
 
-      <LeaveDialog guard={leave} saveLabel="保存预测设置" saveBlocked={loading ? "正在刷新，稍等" : draft?.forecastWindow === "90d" ? FORECAST_90D_BLOCK : undefined} onSave={() => void saveConfig()} />
+      <LeaveDialog guard={leave} saveLabel="保存预测设置" saveBlocked={loading ? "正在刷新，稍等" : previewLoading ? "正在核对影响，稍等" : draft?.forecastWindow === "90d" ? FORECAST_90D_BLOCK : undefined} onSave={(saved) => void saveConfig(saved)} />
 
       {refreshAsk && (
         <Modal

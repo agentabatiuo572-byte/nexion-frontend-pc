@@ -1,12 +1,16 @@
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import type { OpsSku } from "@/lib/admin/platform-types";
+import { isSkuTaglineTranslations, type SkuTaglineTranslations } from "@/lib/admin/e1-product-copy";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
 import { monthlyTargetPoolErrorText } from "@/lib/admin/monthly-target-pool-error";
 import { fromPurchaseGate, toPurchaseGate, type BackendPurchaseGate } from "@/lib/admin/e1-purchase-gate";
 import { refreshAdminMediaPreviewUrl } from "@/lib/admin/media-client";
 import {
+  e1SkuDisplayControlInvalidFields,
   e1SkuQuotaInvalidFields,
   inspectE1SkuPage,
+  isE1DisplaySoldBase,
+  isE1StoreSortOrder,
   parseE1GenerationGateData,
   parseE1SkuPage,
   type E1InvalidSku,
@@ -37,6 +41,7 @@ interface BackendSku {
   name: string;
   tier?: string | null;
   tagline?: string | null;
+  taglineTranslations?: SkuTaglineTranslations | null;
   badge?: string | null;
   gpu?: string | null;
   vram?: string | null;
@@ -60,6 +65,9 @@ interface BackendSku {
   shareYieldMax?: number | string | null;
   baseRate?: string | null;
   sold?: number | null;
+  displaySoldBase?: unknown;
+  liveActivityVisible?: unknown;
+  storeSortOrder?: unknown;
   rating?: number | string | null;
   reviews?: number | null;
   generation?: number | null;
@@ -129,6 +137,9 @@ export interface E1GenerationRelease {
 export interface E1GenerationGateData {
   domain: "E1";
   skuReviewContractVersion?: number;
+  taskClassPolicySupported?: boolean;
+  storeDisplayControlsSupported?: boolean;
+  storeSortOrderSupported?: boolean;
   phaseOrder: string[];
   phases: E1Phase[];
   platformMonth: number;
@@ -210,7 +221,7 @@ function idempotencyKey(prefix: string) {
   return `${prefix}-${Date.now()}-${requestSeq}`;
 }
 
-async function e1Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string }) {
+async function e1Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; createRequestId?: string }) {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -227,8 +238,8 @@ async function e1Request<T>(path: string, init?: RequestInit & { idempotencyPref
   const result = (await response.json().catch(() => null)) as ApiResult<T> | null;
 
   if (!response.ok || !result || result.code !== 0) {
-    throw new Error(await monthlyTargetPoolErrorText(result?.message, result?.data)
-      ?? formatAdminApiError(result?.message, `E1_REQUEST_FAILED_${response.status}`, "write", result?.data));
+    throw new Error(await monthlyTargetPoolErrorText(result?.message, result?.data, init?.createRequestId)
+      ?? formatAdminApiError(result?.message, `E1_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read", result?.data));
   }
 
   return result.data as T;
@@ -237,7 +248,7 @@ async function e1Request<T>(path: string, init?: RequestInit & { idempotencyPref
 /**
  * 单行 → OpsSku。
  *
- * 目录由 `inspectE1SkuPage` 逐行校验；单条写后读回由 `fromSkuWriteResponse` 校验配额字段。
+ * 目录行先按 `inspectE1SkuPage` 校验，展示设置待能力响应后核对。写回执允许缺少旧版没有的字段。
  */
 function fromSku(sku: BackendSku): OpsSku {
   const inventoryMode = sku.inventoryMode;
@@ -252,6 +263,7 @@ function fromSku(sku: BackendSku): OpsSku {
     seriesCode: sku.seriesCode,
     seriesLocked: sku.seriesLocked,
     tagline: sku.tagline ?? undefined,
+    taglineTranslations: sku.taglineTranslations ?? undefined,
     badge: sku.badge ?? undefined,
     gpu: sku.gpu ?? undefined,
     vram: sku.vram ?? undefined,
@@ -275,6 +287,9 @@ function fromSku(sku: BackendSku): OpsSku {
     shareYieldMax: toOptionalNumber(sku.derivedShareYieldMaxPct ?? sku.shareYieldMax),
     baseRate: sku.baseRate ?? undefined,
     sold: sku.sold ?? undefined,
+    displaySoldBase: isE1DisplaySoldBase(sku.displaySoldBase) ? sku.displaySoldBase : undefined,
+    liveActivityVisible: typeof sku.liveActivityVisible === "boolean" ? sku.liveActivityVisible : undefined,
+    storeSortOrder: isE1StoreSortOrder(sku.storeSortOrder) ? sku.storeSortOrder : undefined,
     rating: toOptionalNumber(sku.rating),
     reviews: sku.reviews ?? undefined,
     generation: sku.generation ?? undefined,
@@ -309,7 +324,7 @@ function fromSku(sku: BackendSku): OpsSku {
   return { ...mapped, baseRate: skuBaseRateText(mapped) };
 }
 
-function toSkuPayload(sku: OpsSku, reason: string, operator: string) {
+function toSkuPayload(sku: OpsSku, reason: string, operator: string, displayControlsSupported: boolean) {
   const hasTarget = sku.monthlyTargetUsdt != null;
   const inventoryMode = sku.inventoryMode === "UNLIMITED" ? "UNLIMITED" : "FINITE";
   const productType = sku.productType ?? (sku.tier === "Share" ? "SHARE" : "DEVICE");
@@ -323,6 +338,7 @@ function toSkuPayload(sku: OpsSku, reason: string, operator: string) {
     tier: sku.tier,
     seriesCode: sku.seriesCode,
     tagline: sku.tagline ?? null,
+    taglineTranslations: sku.taglineTranslations,
     badge: sku.badge ?? null,
     gpu: sku.gpu ?? null,
     vram: sku.vram ?? null,
@@ -350,6 +366,8 @@ function toSkuPayload(sku: OpsSku, reason: string, operator: string) {
     tradeinDiscount: sku.tradeinDiscount ?? null,
     inventoryMode,
     stock: inventoryMode === "UNLIMITED" ? null : String(sku.stock ?? "0"),
+    ...(displayControlsSupported ? { displaySoldBase: sku.displaySoldBase, liveActivityVisible: sku.liveActivityVisible } : {}),
+    storeSortOrder: sku.storeSortOrder,
     trialEligible: sku.trialEligible === true,
     aiImageGenPerMin: sku.aiImageGenPerMin ?? null,
     aiLlmTokensPerSec: sku.aiLlmTokensPerSec ?? null,
@@ -422,6 +440,24 @@ export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" 
   return { skus, invalidSkus: invalid };
 }
 
+/** Recheck the catalog whenever either the SKU data or the capability response changes. */
+export function inspectE1StoreDisplayControls(
+  products: Pick<E1CatalogSnapshot, "skus" | "invalidSkus">,
+  gates: E1GenerationGateData | null,
+): Pick<E1CatalogSnapshot, "skus" | "invalidSkus"> {
+  const displayRequired = gates?.storeDisplayControlsSupported === true;
+  const sortRequired = gates?.storeSortOrderSupported === true;
+  if (!displayRequired && !sortRequired) return products;
+  const invalidSkus = [...products.invalidSkus];
+  const skus = products.skus.filter(sku => {
+    const invalidFields = e1SkuDisplayControlInvalidFields(sku, displayRequired, sortRequired);
+    if (!invalidFields.length) return true;
+    invalidSkus.push({ skuId: sku.id, name: sku.name, invalidFields });
+    return false;
+  });
+  return { skus, invalidSkus };
+}
+
 export async function fetchE6OnboardingSkuCandidates(): Promise<OpsSku[]> {
   const { skus } = await fetchE1Products();
   // E1 does not expose store visibility. The A2 backend rechecks eligibility.
@@ -440,7 +476,7 @@ export async function fetchE1Discount(): Promise<E1BundleDiscount> {
 
 export async function fetchE1Catalog(): Promise<E1CatalogSnapshot> {
   const [products, gates, bundleDiscount] = await Promise.all([fetchE1Products(), fetchE1GenerationGates(), fetchE1Discount()]);
-  return { ...products, gates, bundleDiscount };
+  return { ...inspectE1StoreDisplayControls(products, gates), gates, bundleDiscount };
 }
 
 export function parseE1BundleDiscount(value: unknown): E1BundleDiscount {
@@ -488,25 +524,29 @@ export async function updateE1BundleDiscount(
 }
 
 function fromSkuWriteResponse(sku: BackendSku): OpsSku {
-  const invalidQuotaFields = e1SkuQuotaInvalidFields(sku);
-  if (invalidQuotaFields.length) throw new Error(`E1_SKU_RESPONSE_INVALID:${invalidQuotaFields.join(",")}`);
+  const invalidFields = [...e1SkuQuotaInvalidFields(sku), ...e1SkuDisplayControlInvalidFields(sku, false)];
+  if (sku.taglineTranslations != null && !isSkuTaglineTranslations(sku.taglineTranslations)) invalidFields.push("taglineTranslations");
+  if (invalidFields.length) throw new Error(`E1_SKU_RESPONSE_INVALID:${invalidFields.join(",")}`);
   return fromSku(sku);
 }
 
-export async function saveE1Sku(sku: OpsSku, previousSkuId: string | undefined, reason: string, operator: string) {
-  const body = JSON.stringify(toSkuPayload(sku, reason, operator));
+export async function saveE1Sku(sku: OpsSku, previousSkuId: string | undefined, reason: string, operator: string, displayControlsSupported = false, createRequestId?: string) {
+  const payload = toSkuPayload(sku, reason, operator, displayControlsSupported);
+  if (!previousSkuId && !createRequestId) throw new Error("E1_CREATE_REQUEST_ID_REQUIRED");
   const saved = previousSkuId
     ? await e1Request<BackendSku>(`/skus/${encodeURIComponent(previousSkuId)}`, {
         method: "PUT",
-        body,
+        body: JSON.stringify(payload),
         headers: sku.updatedAt ? { "X-Product-Revision": sku.updatedAt } : undefined,
         idempotencyPrefix: "e1-sku-save",
       })
     : await e1Request<BackendSku>("/skus", {
         method: "POST",
-        body,
+        body: JSON.stringify({ ...payload, skuId: undefined, createRequestId }),
+        createRequestId,
         idempotencyPrefix: "e1-sku-create",
       });
+  if (typeof saved?.skuId !== "string" || !saved.skuId.trim()) throw new Error("E1_SKU_RESPONSE_INVALID:skuId");
   return fromSkuWriteResponse(saved);
 }
 

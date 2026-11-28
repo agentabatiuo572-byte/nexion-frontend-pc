@@ -2,10 +2,11 @@
 .m3-profile-identity{display:flex;align-items:center;gap:11px;margin-bottom:12px}
 .m3-profile-identity>div{min-width:0;flex:1}
 /* 名字和等级是一个标题，编码和专属客服是一段两行说明：头部是一个身份块，不按独立块拉开间距。 */
-.m3-profile-name{display:flex;align-items:center;gap:8px;min-width:0;margin:0}
+.m3-profile-name{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px;min-width:0;margin:0}
 .m3-profile-nick{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m3-profile-meta>span{display:block}
-.m3-profile-level{flex-shrink:0;font-weight:400;font-size:12.5px;padding:1px 6px;border-radius:4px;background:color-mix(in srgb,var(--admin-violet) 14%,transparent);color:var(--admin-violet)}
+/* 名字后弱字写「用户分层 L1 · 团队等级 V0」，和展开视图、后台详情页头同一写法；放不下时整段换到下一行，不挤名字。 */
+.m3-profile-level{flex:none;font-weight:400;font-size:12.5px;color:var(--v5-ink-3);white-space:nowrap}
 .m3-profile-identity p{margin:3px 0 0;overflow-wrap:anywhere}
 .m3-profile-uid{font-size:12.5px;color:var(--v5-ink-3)}
 .m3-profile-owner{font-size:12.5px;color:var(--v5-ink-2)}
@@ -32,10 +33,11 @@
 .m3-profile-funds>button>span,.m3-profile-funds small{font-size:12.5px;color:var(--v5-ink-3)}
 .m3-profile-funds strong{display:flex;align-items:baseline;flex-wrap:wrap;gap:5px;font-size:18px;line-height:1.5;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;max-width:100%}
 .m3-profile-funds strong small{font-weight:400}
-.m3-customer-sidebar .cvp-row{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:12.5px;font-variant-numeric:tabular-nums}
+/* 三处客户资料键值列表同一种排法（CP-41，PRD §4.4）：名称列定宽、按这一组最长的名称一行放下，值紧跟名称、左对齐。 */
+.m3-customer-sidebar .cvp-row{display:grid;grid-template-columns:120px minmax(0,1fr);justify-content:start;column-gap:12px;padding:6px 0;font-size:12.5px;font-variant-numeric:tabular-nums}
 .m3-profile-zone{margin-left:8px;font-size:11.5px;font-weight:400;color:var(--v5-ink-3)}
-.m3-customer-sidebar .cvp-row .k{flex-shrink:0;font-size:12.5px;color:var(--v5-ink-3)}
-.m3-customer-sidebar .cvp-row .v{min-width:0;text-align:right;overflow-wrap:anywhere}
+.m3-customer-sidebar .cvp-row .k{font-size:12.5px;color:var(--v5-ink-3);white-space:nowrap}
+.m3-customer-sidebar .cvp-row .v{min-width:0;text-align:left;overflow-wrap:anywhere}
 .m3-profile-state{margin:7px 0;font-size:12.5px;color:var(--v5-ink-3);overflow-wrap:anywhere}
 .m3-profile-state .m3-profile-link{margin-left:6px}
 .m3-profile-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
@@ -86,7 +88,7 @@
 .m3-profile-body .rd-fold-actions .rd-btn-face > svg { display: none; }
 .rd-page .m3-profile-identity { margin-bottom: var(--rd-space-3); }
 .rd-page .m3-profile-name { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
-.rd-page .m3-profile-level { padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-role-3-bg); color: var(--rd-role-3); font-size: var(--rd-text-aux); }
+.rd-page .m3-profile-level { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .rd-page .m3-profile-identity p, .rd-page .m3-profile-uid, .rd-page .m3-profile-owner { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 /* 块和块靠留白分（VS-73）。 */
 .rd-page .m3-profile-section { margin-bottom: 0; }  /* 块间距由 .m3-profile-body > * + * 给，这里只去掉旧样式的下边距 */
@@ -104,9 +106,9 @@
 .rd-page .m3-profile-risk[data-tone="medium"] > span { color: var(--rd-warn); }
 .rd-page .m3-profile-risk[data-tone="high"] > span { color: var(--rd-danger); }
 .rd-page .m3-profile-funds { display: flex; flex-direction: column; gap: 0; background: none; border-radius: 0; overflow: visible; }
-.rd-page .m3-profile-funds > button { flex-direction: row; align-items: baseline; justify-content: space-between; gap: var(--rd-space-3); padding: var(--rd-space-1) 0; border: 0 !important; color: var(--rd-text); }
-.rd-page .m3-profile-funds > button > span { flex: none; color: var(--rd-text-3); font-size: var(--rd-text-aux); }
-.rd-page .m3-profile-funds strong { justify-content: flex-end; gap: var(--rd-space-1); color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); text-align: right; }
+.rd-page .m3-profile-funds > button { display: grid; grid-template-columns: 120px minmax(0, 1fr); justify-content: start; align-items: baseline; column-gap: var(--rd-space-3); padding: var(--rd-space-1) 0; border: 0 !important; color: var(--rd-text); }  /* 资金概览和下面的键值行同一条名称列，值紧跟名称；名称列按最长的名称「全部团队成员（人）」一行放下定宽，右栏只有 276px，再宽日期和金额就折行 */
+.rd-page .m3-profile-funds > button > span { color: var(--rd-text-3); font-size: var(--rd-text-aux); white-space: nowrap; }
+.rd-page .m3-profile-funds strong { justify-content: flex-start; gap: var(--rd-space-1); color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); text-align: left; }
 .rd-page .m3-profile-funds > button:first-child strong { color: var(--rd-role-1); }
 :root[data-theme="light"] .rd-page .m3-profile-funds > button:first-child strong { color: var(--rd-text); }
 .rd-page .m3-profile-funds strong[data-empty] { color: var(--rd-text-3) !important; font-weight: var(--rd-weight-regular); }
@@ -129,6 +131,29 @@
 .rd-page .m3-service-profile .m3-profile-group { padding: var(--rd-space-3) 0; border-bottom: 1px solid var(--rd-line); }
 .rd-page .m3-service-profile .m3-profile-group > summary { color: var(--rd-text); font-size: var(--rd-text-body); font-weight: var(--rd-weight-medium); }
 .rd-page .m3-service-profile h4 { margin: var(--rd-space-3) 0 var(--rd-space-1); color: var(--rd-text-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); }
-.rd-page .m3-service-profile .cvp-row { display: grid; grid-template-columns: minmax(120px, 184px) minmax(0, 1fr); justify-content: start; gap: var(--rd-space-3); padding: var(--rd-space-1) 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
-.rd-page .m3-service-profile .cvp-row .k { color: var(--rd-text-3); }
+.rd-page .m3-service-profile .cvp-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); justify-content: start; gap: var(--rd-space-3); padding: var(--rd-space-1) 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
+.rd-page .m3-service-profile .cvp-row .k { color: var(--rd-text-3); white-space: nowrap; }
 .rd-page .m3-service-profile .m-admin-muted { color: var(--rd-text-3); font-size: var(--rd-text-aux); }
+.rd-page .m3-service-profile .m3-account-note { color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }  /* 谁能办账户操作：给人读的句子，用正文（VS-51） */
+
+/* 「首充与邀请」这一组的名称列按最长的「团队奖励范围内（人）」连问号一行放下定宽（DESIGN.md 名称列按组定宽，PR2 只放宽这一组）；其余组仍是 120。 */
+.rd-page :is(.m3-service-profile, .m3-customer-sidebar) .m3-invite-group .cvp-row { grid-template-columns: 160px minmax(0, 1fr); }
+.m3-invite-group .cvp-row .k .rd-explain { margin-left: 4px; vertical-align: -2px; }
+.m3-invite-group > .rd-notice { margin: var(--rd-space-2) 0; }
+/* 右栏窄：提示在标点处折行、各行拉平，不把「联系」拆开，最后一行不只剩两三个字。 */
+.m3-invite-group .rd-notice-text { text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+.m3-invite-failed-reason { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--rd-text-2); }
+/* 包了一层后，弹窗和抽屉里的行距跟同一个框里其他组一样（rd 的 .rd-fold-body > :not(:first-child) 只排直接子块）。 */
+:is(.rd-modal-body, .rd-drawer-body) .m3-invite-group > :not(:first-child) { margin-top: var(--rd-space-3); }
+/* 无权限的组：只有标题行，和折叠标题行同高同缩进，没有箭头（ST-39）。 */
+/* 旧数据那一行的「重试」（rd-inline-retry）和问号、文字之间留一点空。 */
+.m3-profile-state .rd-inline-retry { margin-left: 6px; }
+.m3-denied-row > p { display: flex; align-items: center; gap: var(--rd-space-2); min-height: 40px; margin: 0; padding: 8px 0 8px calc(14px + var(--rd-space-2)); }
+
+/* 累计业绩额问号里的三行：名称列不折行，说明紧跟。 */
+.m3-perf-rows { display: grid; gap: var(--rd-space-1); margin: var(--rd-space-2) 0 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }
+.m3-perf-rows > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--rd-space-3); }
+.m3-perf-rows dt { color: var(--rd-text-3); white-space: nowrap; }
+.m3-perf-rows dd { margin: 0; }
+.m3-perf-reason { margin-left: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }  /* 累计业绩额没有数时「—」后面的原因（ST-45） */
+.m3-profile-updated { margin: var(--rd-space-2) 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }  /* 时间是辅助字 13/18（VS-50、VS-51），时区跟在时间后（TX-25） */

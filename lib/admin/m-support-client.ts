@@ -1,7 +1,10 @@
+import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
 import { MContentReadError, parseMContentApiEnvelope } from "./m-support-read-contract.ts";
 import { parseBusinessTime } from "./business-time.ts";
 import { guardedFetch } from "./error-messages.ts";
+import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
 import { isExplicitRejection } from "./explicit-rejection";
+import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
 
 const BASE = "/api/admin/content";
 const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED"] as const;
@@ -36,7 +39,7 @@ export type SupportOverview = {
 export type PerformanceMetric = "EXECUTION" | "SUCCESSFUL_CYCLE";
 export type PerformanceFact = { id: string; customerId: string; agentId: string; assignmentId: string; cycleId: string; sourceId: string | null; eventAt: string };
 export type PerformanceDetails = SupportPage<PerformanceFact> & { visibleCount: number; restrictedCount: number; windowFrom: string; windowTo: string; timeZone: string; queryVersion: string };
-export type SupportWorkbenchSnapshot = { overview: SupportOverview; customers: SupportPage<SupportCustomer>; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
+export type SupportWorkbenchSnapshot = { overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
 export type SupportCustomer = {
   customerId: string;
   assignmentId: string | null;
@@ -45,6 +48,7 @@ export type SupportCustomer = {
   version: number;
   customerNo?: string;
   displayName?: string;
+  inviter?: InvitationInviter;
   agentName?: string;
   advisorAvatar?: {assetId:string;version:number};
   customerAvatarRef: string | null;
@@ -60,8 +64,13 @@ export type SupportCustomer = {
   pendingReplyCount: number;
   pendingConversationNo: string | null;
   pendingThroughMessageId: number | null;
+  /** B116：三种待办原因的起点和这一行的判断时刻（UTC）。 */
+  waitingReplySinceAt: string | null;
+  firstContactSinceAt: string | null;
+  maintenanceDueAt: string | null;
+  evaluatedAt: string;
 };
-export type SupportCustomerDetail = SupportCustomer & { effectiveLanguage: string; agentAdminId: number; maintenanceEnabled: boolean; maintenanceVersion: number };
+export type SupportCustomerDetail = SupportCustomer & { effectiveLanguage: string; agentAdminId: number; maintenanceEnabled: boolean; maintenanceVersion: number; profile?: Record<string, unknown> };
 export type SupportMaintenanceRecord = { id: string; agentAdminId: string | null; kind: string; occurredAt: string; state?: string };
 export type SupportMaintenanceHistory = { customerId: string; cycles: SupportMaintenanceRecord[]; executions: SupportMaintenanceRecord[]; totalCycles: number; totalExecutions: number; pageNum: number; pageSize: number };
 export type SupportBindingPoolItem = {
@@ -97,7 +106,8 @@ export type SupportAgentCandidate = {
   assignmentEligible: boolean;
   busy: boolean;
   assignedUserCount: number;
-  maxConcurrent: number;
+  /** null 表示不限（自动分配不看名下客户数）。 */
+  maxConcurrent: number | null;
   currentActiveSessions?: number;
   avatarAssetId?: string;
   avatarVersion?: number;
@@ -189,11 +199,46 @@ export class SupportClientError extends Error {
     this.data = data;
   }
 }
+
+export function isSupportSessionExpired(error: unknown): boolean {
+  if (!(error instanceof SupportClientError || error instanceof MContentReadError)) return false;
+  return isAdminAuthFailure(error.status, error.backendMessage) || error.apiCode === 401;
+}
+
+export function parseSupportApiEnvelope<T>(status: number, text: string, requireData: boolean): T {
+  try {
+    return parseMContentApiEnvelope<T>(status, text, requireData);
+  } catch (error) {
+    if (error instanceof MContentReadError && isSupportSessionExpired(error)) {
+      resetAdminSession();
+      // Access failure cannot establish the outcome of a saved command.
+      if (error.status !== 401) throw new MContentReadError(401, error.apiCode, error.backendMessage, "CONTENT_API_401", error.data);
+    }
+    throw error;
+  }
+}
+
+export async function readSupportResponseText(response: Response): Promise<string> {
+  try {
+    return await response.text();
+  } catch (error) {
+    // The HTTP status still establishes session expiry if reading its body fails.
+    if (response.status === 401) return "";
+    throw error;
+  }
+}
+
 /** Only use a denial from a read or write directed at the original customer or thread. */
 export function isSupportScopeDenial(error: unknown): boolean {
   if (!(error instanceof SupportClientError || error instanceof MContentReadError)) return false;
   const status = error.status === 200 ? error.apiCode : error.status;
   return status === 403 || status === 404;
+}
+
+export function supportCustomerNotFound(error: unknown): boolean {
+  return error instanceof SupportClientError
+    && (error.status === 404 || error.status === 200 && error.apiCode === 404)
+    && error.backendMessage === "SUPPORT_CUSTOMER_NOT_FOUND";
 }
 
 export function supportAssignmentChanged(error: unknown): boolean {
@@ -216,9 +261,12 @@ export function supportAttachmentUnavailableText(reason: string | null): string 
 }
 
 function malformed(field: string): never { throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`); }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 function object(value: unknown, field: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) malformed(field);
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) malformed(field);
+  return value;
 }
 function nonempty(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) malformed(field);
@@ -279,11 +327,20 @@ function page<T>(value: unknown, parse: (value: unknown) => T): SupportPage<T> {
   if (!Array.isArray(row.records)) malformed("page.records");
   return { total: count(row.total, "page.total"), pageNum: positive(row.pageNum, "page.pageNum"), pageSize: positive(row.pageSize, "page.pageSize"), records: row.records.map(parse) };
 }
-function customer(value: unknown): SupportCustomer {
+function customer(value: unknown, evaluatedAt: string): SupportCustomer {
   const row = object(value, "customer");
   const enabled = bool(row.enabled, "customer.enabled");
   const due = row.due === null ? null : bool(row.due, "customer.due");
   const openCycleId = row.openCycleId === null ? null : id(row.openCycleId, "customer.openCycleId");
+  const waitingReply = bool(row.waitingReply, "customer.waitingReply");
+  const firstContact = bool(row.firstContact, "customer.firstContact");
+  const waitingReplySinceAt = row.waitingReplySinceAt === null ? null : timestamp(row.waitingReplySinceAt, "customer.waitingReplySinceAt");
+  const firstContactSinceAt = row.firstContactSinceAt === null ? null : timestamp(row.firstContactSinceAt, "customer.firstContactSinceAt");
+  const maintenanceDueAt = row.maintenanceDueAt === null ? null : timestamp(row.maintenanceDueAt, "customer.maintenanceDueAt");
+  if (waitingReply !== (waitingReplySinceAt !== null)) malformed("customer.waitingReplySinceAt");
+  if ((enabled && firstContact) !== (firstContactSinceAt !== null)) malformed("customer.firstContactSinceAt");
+  if ((enabled && due === true) !== (maintenanceDueAt !== null)) malformed("customer.maintenanceDueAt");
+  if (row.evaluatedAt !== evaluatedAt) malformed("customer.evaluatedAt");
   return {
     customerId: id(row.customerId, "customer.customerId"),
     assignmentId: row.assignmentId === null ? null : id(row.assignmentId, "customer.assignmentId"),
@@ -292,6 +349,7 @@ function customer(value: unknown): SupportCustomer {
     version: count(row.preferenceVersion, "customer.preferenceVersion"),
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
+    ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),
     customerAvatarRef: row.customerAvatarRef==null?null:row.customerAvatarRef===`/api/admin/content/support-workbench/customers/${id(row.customerId, "customer.customerId")}/avatar`?row.customerAvatarRef:malformed("customer.customerAvatarRef"),
     advisorAvatar: row.advisorAvatar==null?undefined:(()=>{const avatar=object(row.advisorAvatar,"customer.avatar");return {assetId:nonempty(avatar.assetId,"avatar.assetId"),version:count(avatar.version,"avatar.version")};})(),
@@ -301,12 +359,16 @@ function customer(value: unknown): SupportCustomer {
     maintenanceStatus: !enabled ? "STOPPED" : due === null ? "UNCONFIGURED" : due ? "DUE" : openCycleId ? "OPEN" : "CURRENT",
     lastEffectiveAt: row.lastEffectiveAt === null ? null : timestamp(row.lastEffectiveAt, "customer.lastEffectiveAt"),
     nextMaintenanceAt: row.nextDueAt === null ? null : timestamp(row.nextDueAt, "customer.nextDueAt"),
-    waitingReply: bool(row.waitingReply, "customer.waitingReply"),
-    firstContact: bool(row.firstContact, "customer.firstContact"),
+    waitingReply,
+    firstContact,
     due,
     pendingReplyCount: count(row.pendingReplyCount, "customer.pendingReplyCount"),
     pendingConversationNo: nullableString(row.pendingConversationNo, "customer.pendingConversationNo"),
     pendingThroughMessageId: row.pendingThroughMessageId === null ? null : positive(row.pendingThroughMessageId, "customer.pendingThroughMessageId"),
+    waitingReplySinceAt,
+    firstContactSinceAt,
+    maintenanceDueAt,
+    evaluatedAt,
   };
 }
 const EFFECTIVE_SUPPORT_LANGUAGES = new Set(["en-US", "zh-CN", "vi-VN", "id-ID", "ms-MY", "fil-PH", "ru-RU", "kk-KZ", "uz-UZ"]);
@@ -314,12 +376,27 @@ export function parseSupportEffectiveLanguage(value: unknown): string {
   return typeof value === "string" && EFFECTIVE_SUPPORT_LANGUAGES.has(value) ? value : "en-US";
 }
 
+function legacyCustomerProfile(value: unknown): Record<string, unknown> {
+  const profile = object(value, "detail.profile");
+  // The response is freshly parsed JSON. Drop B80 keys before returning the legacy profile.
+  const statistics = isRecord(profile.statistics) ? profile.statistics.data : undefined;
+  if (isRecord(statistics)) {
+    delete statistics.performance;
+    const first = statistics.first;
+    if (isRecord(first)) delete first.channel;
+  }
+  const finance = isRecord(profile.finance) ? profile.finance.data : undefined;
+  if (isRecord(finance)) delete finance.performance;
+  return profile;
+}
+
 function detail(value: unknown): SupportCustomerDetail {
   const row = object(value, "detail");
   const rawCustomer = object(row.customer, "customer");
-  const parsed = customer(rawCustomer);
+  const parsed = customer(rawCustomer, timestamp(row.evaluatedAt, "detail.evaluatedAt"));
   return {
     ...parsed,
+    ...(row.profile === undefined ? {} : { profile: legacyCustomerProfile(row.profile) }),
     effectiveLanguage: parseSupportEffectiveLanguage(rawCustomer.effectiveLanguage),
     agentAdminId: positive(parsed.agentAdminId, "detail.agentAdminId"),
     maintenanceVersion: parsed.version,
@@ -366,8 +443,9 @@ function workbenchSnapshot(value: unknown): SupportWorkbenchSnapshot {
     activityWindowDays: nullablePositive(rules.activityWindowDays, "workbench.rules.activityWindowDays"),
     performance: { executionCount: count(performance.executionCount, "workbench.performance.executionCount"), successfulCycleCount: count(performance.successfulCycleCount, "workbench.performance.successfulCycleCount"), successfulCustomerCount: count(performance.successfulCustomerCount, "workbench.performance.successfulCustomerCount"), from: timestamp(performance.from, "workbench.performance.from"), to: timestamp(performance.to, "workbench.performance.to"), timeZone: nonempty(performance.timeZone, "workbench.performance.timeZone"), scopeVersion: performance.scopeVersion == null ? null : nonempty(performance.scopeVersion, "workbench.performance.scopeVersion"), trend },
   };
-  const customers = { ...page(rawPage, customer), available: bool(rawPage.available, "workbench.customers.available"), filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
-  if (!customers.available && customers.records.length) malformed("workbench.customers.records");
+  const customers = { ...page(rawPage, value => customer(value, overview.evaluatedAt)), evaluatedAt: overview.evaluatedAt, available: bool(rawPage.available, "workbench.customers.available"), filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
+  if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
+  if (!customers.available && ["TODO", "WAITING_REPLY", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {
     unknownCount: count(completeness.unknownCount, "workbench.completeness.unknownCount"),
     unknownWindowCount: count(completeness.unknownWindowCount, "workbench.completeness.unknownWindowCount"),
@@ -414,15 +492,18 @@ async function request<T>(path: string, parse: (value: unknown) => T, init: Requ
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const response = await guardedFetch(`${BASE}${path}`, { ...requestInit, headers, cache: "no-store", credentials: "same-origin" });
-  if (init.preserveUnknownOutcome && response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown") {
-    throw new SupportClientError(503, undefined, "UPSTREAM_OUTCOME_UNKNOWN");
+  const outcomeUnknown = init.preserveUnknownOutcome && response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown";
+  try {
+    const text = await readSupportResponseText(response);
+    const data = parseSupportApiEnvelope<unknown>(response.status, transformResponseText ? transformResponseText(text) : text, true);
+    if (!outcomeUnknown) return parse(data);
+  } catch (error) {
+    if (!outcomeUnknown) {
+      if (error instanceof MContentReadError) throw new SupportClientError(error.status, error.apiCode, error.backendMessage, error.data);
+      throw error;
+    }
   }
-  const text = await response.text();
-  try { return parse(parseMContentApiEnvelope<unknown>(response.status, transformResponseText ? transformResponseText(text) : text, true)); }
-  catch (error) {
-    if (error instanceof MContentReadError) throw new SupportClientError(error.status, error.apiCode, error.backendMessage, error.data);
-    throw error;
-  }
+  throw new SupportClientError(503, undefined, "UPSTREAM_OUTCOME_UNKNOWN");
 }
 function json(method: "POST" | "PUT" | "PATCH", body: object, key: string, signal?: AbortSignal): RequestInit {
   return { method, body: JSON.stringify(body), headers: keyHeader(key), signal };
@@ -483,6 +564,7 @@ export const supportClient = {
     request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: options.filter, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
       const result = workbenchSnapshot(value);
       if (options.mode !== undefined && result.overview.scope.mode !== options.mode) malformed("workbench.scope.modeMismatch");
+      if (result.customers.filter !== (options.filter ?? "ALL")) malformed("workbench.customers.filter");
       return result;
     }, { signal: options.signal }),
   overview: async (options: { from?: string; to?: string; mode?: SupportReadMode; groupId?: number; agentId?: number; signal?: AbortSignal } = {}) =>
@@ -513,6 +595,19 @@ export const supportClient = {
   customers: async (options: { pageNum: number; pageSize: number; keyword?: string; filter?: SupportCustomerFilter; mode?: SupportReadMode; groupId?: number; agentId?: number; signal?: AbortSignal }) =>
     (await supportClient.snapshot(options)).customers,
   customerDetail: (customerId: string, signal?: AbortSignal) => request(customerPath(customerId), detail, { signal }),
+  async performanceCustomerDetail(customerId: string, signal?: AbortSignal): Promise<SupportCustomerDetail & { performance?: ProfilePerformance }> {
+    const path = customerPath(customerId);
+    const legacy = () => request(path, detail, { signal });
+    let response;
+    try {
+      response = await request(`${path}?metricVersion=${PERFORMANCE_VERSION}`, value => value, { signal });
+    } catch (error) {
+      if (!legacyPerformanceSelectorError(error, "SUPPORT_ANALYTICS_QUERY_INVALID", "SUPPORT_METRIC_VERSION_UNSUPPORTED")) throw error;
+      return legacy();
+    }
+    const performance = profilePerformance(response);
+    return performance.generation === "LEGACY" ? legacy() : { ...detail(response), performance };
+  },
   sessionHold: (customerId: string, signal?: AbortSignal) => request(`${customerPath(customerId)}/session-hold`, sessionHold, { signal }),
   endSessionHold: (customerId: string, idempotencyKey: string, sessionRef: string, signal?: AbortSignal) => request(`${customerPath(customerId)}/session-hold/end`, () => undefined, json("POST", { sessionRef }, idempotencyKey, signal)),
   conversationState: (conversationNo: string, signal?: AbortSignal) => request(`/conversations/${encodeURIComponent(nonempty(conversationNo, "conversationNo"))}`, (value) => {
@@ -545,7 +640,7 @@ export const supportClient = {
       const assignmentEligible = bool(row.assignmentEligible, "agent.assignmentEligible");
       const enabled = bool(row.enabled, "agent.enabled");
       if (assignmentEligible && (status !== "enabled" || !enabled)) malformed("agent.assignmentEligible");
-      return { status, assignmentEligible, adminId: positive(row.adminId, "agent.adminId"), name: nonempty(row.name, "agent.name"), seatType: enumValue(row.seatType, ["MANAGER", "DEDICATED", "GENERAL"] as const, "agent.seatType"), serviceTypes: row.serviceTypes.map((type) => enumValue(type, ["support", "advisor"] as const, "agent.serviceTypes")), enabled, busy: bool(row.busy, "agent.busy"), assignedUserCount: count(row.assignedUserCount, "agent.assignedUserCount"), maxConcurrent: count(row.maxConcurrent, "agent.maxConcurrent"), currentActiveSessions: row.currentActiveSessions === undefined ? undefined : count(row.currentActiveSessions, "agent.currentActiveSessions"), avatarAssetId: row.avatarAssetId==null?undefined:nonempty(row.avatarAssetId,"agent.avatar"), avatarVersion: row.avatarVersion==null?undefined:count(row.avatarVersion,"agent.avatarVersion"), version: count(row.version, "agent.version") };
+      return { status, assignmentEligible, adminId: positive(row.adminId, "agent.adminId"), name: nonempty(row.name, "agent.name"), seatType: enumValue(row.seatType, ["MANAGER", "DEDICATED", "GENERAL"] as const, "agent.seatType"), serviceTypes: row.serviceTypes.map((type) => enumValue(type, ["support", "advisor"] as const, "agent.serviceTypes")), enabled, busy: bool(row.busy, "agent.busy"), assignedUserCount: count(row.assignedUserCount, "agent.assignedUserCount"), maxConcurrent: row.maxConcurrent === null ? null : count(row.maxConcurrent, "agent.maxConcurrent"), currentActiveSessions: row.currentActiveSessions === undefined ? undefined : count(row.currentActiveSessions, "agent.currentActiveSessions"), avatarAssetId: row.avatarAssetId==null?undefined:nonempty(row.avatarAssetId,"agent.avatar"), avatarVersion: row.avatarVersion==null?undefined:count(row.avatarVersion,"agent.avatarVersion"), version: count(row.version, "agent.version") };
     }), { signal: options.signal }),
   transfer: (input: { targetAgentAdminId: number; customers: Array<{ id: string; expectedAssignmentId: string | null; expectedVersion: number }>; reason: string }, idempotencyKey: string, signal?: AbortSignal) =>
     request("/support-agents/assignments/transfer", (value): SupportTransferResult => {
@@ -610,13 +705,14 @@ export const supportClient = {
     const headers = new Headers();
     if (range) headers.set("Range", range);
     const response = await guardedFetch(`${BASE}${attachmentPath(attachmentId)}/content`, { headers, credentials: "same-origin", cache: "no-store", signal });
-    if (!response.ok) {
-      const text = await response.text();
-      try { parseMContentApiEnvelope(response.status, text, true); }
-      catch (error) { if (error instanceof MContentReadError) throw new SupportClientError(error.status, error.apiCode, error.backendMessage); throw error; }
-      throw new SupportClientError(response.status, undefined, undefined);
+    if (!response.ok || !["image/jpeg", "image/png"].includes((response.headers.get("Content-Type") || "").split(";")[0].toLowerCase())) {
+      try { parseSupportApiEnvelope(response.status, await readSupportResponseText(response), true); }
+      catch (error) {
+        if (error instanceof MContentReadError) throw new SupportClientError(error.status, error.apiCode, error.backendMessage);
+        throw error;
+      }
+      malformed("attachment.contentType");
     }
-    if (!["image/jpeg", "image/png"].includes((response.headers.get("Content-Type") || "").split(";")[0].toLowerCase())) malformed("attachment.contentType");
     return response.blob();
   },
   cancelAttachment: (attachmentId: string, idempotencyKey: string, signal?: AbortSignal) =>
@@ -757,13 +853,13 @@ export async function readSupportPoolCustomer(customerId: string, groupId?: numb
   return current;
 }
 
-export async function verifySupportTransfer(input: Parameters<typeof supportClient.transfer>[0], status: "SUCCEEDED" | "FAILED", groupId?: number): Promise<void> {
+export async function verifySupportTransfer(input: Parameters<typeof supportClient.transfer>[0], status: "SUCCEEDED" | "FAILED", groupId?: number, signal?: AbortSignal): Promise<void> {
   for (const expected of input.customers) {
     if (status === "FAILED" && expected.expectedAssignmentId === null) {
       const current = await readSupportPoolCustomer(expected.id, groupId);
       if (current.version !== expected.expectedVersion) throw new Error("SUPPORT_RECOVERY_FACTS_CHANGED");
     } else {
-      const current = await supportClient.customerDetail(expected.id);
+      const current = await supportClient.customerDetail(expected.id, signal);
       const matches = status === "SUCCEEDED"
         ? current.customerId === expected.id && current.agentAdminId === input.targetAgentAdminId && current.assignmentId !== null && current.assignmentId !== expected.expectedAssignmentId
         : current.customerId === expected.id && current.assignmentId === expected.expectedAssignmentId && current.assignmentVersion === expected.expectedVersion;

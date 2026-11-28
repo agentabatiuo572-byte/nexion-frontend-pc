@@ -8,7 +8,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Cell, Fact, Fold, InlineRetry, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { fetchF5CommissionByBusinessId, type F5CommissionRecord } from "@/lib/admin/f1-client";
-import { amountText, isFriend, KIND_LABELS, StatusBadge } from "../f-tabs/f5-shared";
+import { amountText, isFriend, KIND_LABELS, reissueOutcome, StatusBadge } from "../f-tabs/f5-shared";
 
 type Unread = "denied" | "unsupported" | "failed";
 export type F5Current = { state: "loading" } | { state: "found"; record: F5CommissionRecord } | { state: "missing" } | { state: Unread };
@@ -66,6 +66,22 @@ const money = (record: F5CommissionRecord) => `${amountText(record.amount)} ${re
 const groupMoney = (record: F5CommissionRecord) => isFriend(record) && record.amountUSDT !== undefined && record.amountNEX !== undefined
   ? `整组 ${amountText(record.amountUSDT)} USDT + ${amountText(record.amountNEX)} UVT` : undefined;
 
+/** 冲正后余额不够时，已扣回和待追回各多少（等级月薪和结算组奖励才有，后端原值，不舍入）。 */
+function recoveryText(record: F5CommissionRecord) {
+  if (record.recoveredAmount === undefined && record.pendingRecoveryAmount === undefined) return undefined;
+  return `已扣回 ${record.recoveredAmount === undefined ? "—" : amountText(record.recoveredAmount)} · 待追回 ${record.pendingRecoveryAmount === undefined ? "—" : amountText(record.pendingRecoveryAmount)} ${record.currency}`;
+}
+
+/** F5 详情抽屉用：打开时按记录号重读这笔现在的已扣回、待追回；读不到时写原因并给重试。 */
+export function F5RecoveryAmounts({ id }: { id: string }) {
+  const [now] = useF5Current([id]);
+  useEffect(() => { readF5Current([id], true); }, [id]);
+  if (now.state === "loading") return <span className="rd-note">正在加载已扣回和待追回…</span>;
+  if (now.state === "missing") return <span>已扣回和待追回读不到：按记录号没有找到这笔</span>;
+  if (isUnread(now)) return <span>已扣回和待追回读不到：{UNREAD_TEXT[now.state]}{now.state === "failed" && <> {retry([id])}</>}</span>;
+  return recoveryText(now.record) ?? "已扣回和待追回：系统没有给出";
+}
+
 /** 一笔奖励现在的样子：金额、类型、用户一行，状态和「现在读到的」一行。 */
 function currentNode(now: F5Current, id: string): ReactNode {
   if (now.state === "loading") return <span className="a2-f5-now"><span className="rd-note">正在加载…</span></span>;
@@ -78,6 +94,7 @@ function currentNode(now: F5Current, id: string): ReactNode {
   return <span className="a2-f5-now">
     <span><span className="a2-amount">{money(record)}</span> · {KIND_LABELS[record.kind] ?? "未知奖励类型"} · 用户 <span data-mono className="a2-code">{record.user}</span></span>
     {group && <span className="a2-f5-sub">{group}</span>}
+    {recoveryText(record) && <span className="a2-f5-sub">{recoveryText(record)}</span>}
     <span className="a2-f5-sub"><StatusBadge status={record.status} explain={false} />{NOW_NOTE}</span>
   </span>;
 }
@@ -94,10 +111,22 @@ export function F5CurrentFact({ id }: { id: string }) {
   return <Fact k="这笔奖励">{currentNode(now, id)}</Fact>;
 }
 
-/** 补发多笔：按申请单上的顺序逐笔列出，每一笔各读各的；收在折叠里，摘要写读到、查无、读不到各几笔。 */
-export function F5ReissueReadings({ ids, open = false }: { ids: readonly string[]; open?: boolean }) {
+export function F5ReissueOutcome({ ids }: { ids: readonly string[] }) {
   const reads = useF5Current(ids);
-  // 有查无的记录时摘要标红，但批准框里默认收起，不把理由框挤到下面；抽屉里默认展开。
+  const kinds = new Set(reads.flatMap((read) => read.state === "found" ? [read.record.kind] : []));
+  const outcomes = [...kinds].map((kind) => `${KIND_LABELS[kind]}：${reissueOutcome(kind)}`);
+  if (!outcomes.length) return "尚未读到奖励类型，无法确认解锁时间";
+  if (reads.some((read) => read.state !== "found")) outcomes.push("其余记录的解锁时间未确认");
+  return outcomes.join("；");
+}
+
+/**
+ * 补发多笔：按申请单上的顺序逐笔列出，每一笔各读各的；摘要写读到、查无、读不到各几笔。
+ * 抽屉里放在折叠里；批准框传 flat，不折叠，每笔金额和异常直接看得到（OP-151）。两处都不在框里再套一层滚动（DT-17）。
+ */
+export function F5ReissueReadings({ ids, open = false, flat = false }: { ids: readonly string[]; open?: boolean; flat?: boolean }) {
+  const reads = useF5Current(ids);
+  // 每笔金额和异常是做决定要看的：抽屉和批准框里都默认展开（OP-151）；有查无的记录时摘要标红。
   const [expanded, setExpanded] = useState(open);
   const count = (test: (now: F5Current) => boolean) => reads.filter(test).length;
   const loading = count((now) => now.state === "loading"), found = count((now) => now.state === "found"), missing = count((now) => now.state === "missing");
@@ -105,13 +134,12 @@ export function F5ReissueReadings({ ids, open = false }: { ids: readonly string[
   const summary = loading ? `正在加载 ${ids.length} 笔` : [found && `读到 ${found} 笔`, missing && `查无 ${missing} 笔`, unreadCount && `读不到 ${unreadCount} 笔`].filter(Boolean).join(" · ");
   // 全部因为同一个原因读不到（没有权限、系统还不支持）时只说一次，下面只列记录号。
   const same = !loading && unreadCount === ids.length && reads.every((now) => now.state === reads[0].state) ? reads[0].state as Unread : undefined;
-  return <Fold inset title={`这次补发的 ${ids.length} 笔`} summary={summary} alert={missing > 0} open={expanded} onOpenChange={setExpanded}>
-    {same ? <>
+  const body = same ? <>
       <p className="rd-note"><StatusTag tone="warn">读不到</StatusTag> {UNREAD_TEXT[same]}；{NO_BLOCK}。{same === "failed" && retry(ids)}</p>
       <p className="rd-note" data-mono>{ids.join("、")}</p>
     </> : <>
       <p className="rd-note">{NOW_NOTE}；{NO_BLOCK}。</p>
-      <div className="a2-f5-list" data-long={ids.length > 6 ? "" : undefined}>
+      <div className="a2-f5-list">
         <Table label={`这次补发的 ${ids.length} 笔`} className="a2-f5-table">
           <thead><tr><Th>奖励记录</Th><Th>奖励类型</Th><Th align="right">金额</Th><Th>状态</Th></tr></thead>
           <tbody>
@@ -134,6 +162,10 @@ export function F5ReissueReadings({ ids, open = false }: { ids: readonly string[
           </tbody>
         </Table>
       </div>
-    </>}
-  </Fold>;
+    </>;
+  if (flat) return <section className="a2-change-review" aria-label={`这次补发的 ${ids.length} 笔`}>
+    <div className="a2-change-title">这次补发的 {ids.length} 笔{summary && ` · ${summary}`}</div>
+    {body}
+  </section>;
+  return <Fold inset title={`这次补发的 ${ids.length} 笔`} summary={summary} alert={missing > 0} open={expanded} onOpenChange={setExpanded}>{body}</Fold>;
 }

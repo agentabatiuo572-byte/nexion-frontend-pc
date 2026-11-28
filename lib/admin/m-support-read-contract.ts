@@ -1,9 +1,15 @@
+import { isAdminAuthFailure } from "./auth-session.ts";
+
 export type MTicketAssigneeCandidate = {
   adminId: number;
   name: string;
 };
 
 export type MSupportAgentFailureKind = "none" | "auth" | "permission" | "malformed" | "unavailable";
+
+export function supportContractMalformed(field: string): never {
+  throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`);
+}
 
 export type M1SupportAgentOverviewPayload = {
   agents: Record<string, unknown>[];
@@ -86,7 +92,7 @@ export function parseM1SupportAgentOverview(value: unknown): M1SupportAgentOverv
       && isNonEmptyString(agentValue.position)
       && isM1ServiceTypes(agentValue.serviceTypes)
       && isStringArray(agentValue.tags, true)
-      && isNonNegativeSafeInteger(agentValue.maxConcurrent)
+      && (agentValue.maxConcurrent === null || isNonNegativeSafeInteger(agentValue.maxConcurrent))
       && typeof agentValue.enabled === "boolean"
       && typeof agentValue.assignmentEligible === "boolean"
       && (!agentValue.assignmentEligible || (agentValue.status === "enabled" && agentValue.enabled))
@@ -162,7 +168,7 @@ export function parseMContentApiEnvelope<T>(status: number, text: string, requir
   }
   const code = Number.isSafeInteger(rawPayload.code) ? Number(rawPayload.code) : undefined;
   const backendMessage = typeof rawPayload.message === "string" ? rawPayload.message : undefined;
-  if (!httpOk || (code !== undefined && code >= 400)) {
+  if (!httpOk || isAdminAuthFailure(status, backendMessage) || (code !== undefined && code >= 400)) {
     throw new MContentReadError(status, code, backendMessage, `CONTENT_API_${status}`, rawPayload.data);
   }
   if (code !== 0 || (requireData && !Object.prototype.hasOwnProperty.call(rawPayload, "data"))) {

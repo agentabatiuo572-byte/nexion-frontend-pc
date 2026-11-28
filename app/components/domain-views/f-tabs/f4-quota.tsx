@@ -7,10 +7,11 @@
 import { useState } from "react";
 import { AlertCircle, Ban, FileText, Package, PauseCircle, Plus, Users } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fold, InlineRetry, KeyValues, Panel, RatioBar, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { TechInfo } from "../recovery-panel";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { ambassadorBucketLabel, ambassadorMaterialStateLabel, formatF4AmbassadorBucketRule, formatF4AmbassadorBucketTitle } from "@/lib/admin/f4-ambassador-display";
 import type { F4AmbassadorApplication, F4LeadershipPoolOverview } from "@/lib/admin/f1-client";
-import { count, decimalText, stamp, zoneNote } from "./f4-shared";
+import { count, decimalText, stamp, zoneNote, moneyText } from "./f4-shared";
 import type { FViewCtx } from "./types";
 import { f4Confirmation } from "./f4-confirmations";
 import { F4QuotaCreate } from "./f4-quota-create";
@@ -85,9 +86,11 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
   const unlockValue = (code: string, label: string) => data.quotaRows.find((row) => row.status === 1 && row.name.toUpperCase().includes(code))?.monthlyQuota === null
     ? <>—<span className="f4-muted"> · 月额度没读到</span></> : monthQuota(label);
 
-  const openQuota = (quota: F4LeadershipPoolOverview["quotaRows"][number]) => ctx.openActionConfirm(f4Confirmation(ctx, { action: `F.quota.tier.${quota.quotaCode || quota.id}.monthlyQuota`, overview: data, policy: ctx.f4AmbassadorPolicy }));
+  const quotaSnapshot = (quota: F4LeadershipPoolOverview["quotaRows"][number]) => ({ action: `F.quota.tier.${quota.quotaCode || quota.id}.monthlyQuota`, overview: data, policy: ctx.f4AmbassadorPolicy });
+  const openQuota = (quota: F4LeadershipPoolOverview["quotaRows"][number]) => ctx.openActionConfirm(f4Confirmation(ctx, quotaSnapshot(quota)));
 
-  const openRecycle = (usage: F4LeadershipPoolOverview["quotaUsages"][number]) => ctx.openActionConfirm(f4Confirmation(ctx, { action: `F.quota.usage.${usage.id}.status`, overview: data, policy: ctx.f4AmbassadorPolicy }));
+  const recycleSnapshot = (usage: F4LeadershipPoolOverview["quotaUsages"][number]) => ({ action: `F.quota.usage.${usage.id}.status`, overview: data, policy: ctx.f4AmbassadorPolicy });
+  const openRecycle = (usage: F4LeadershipPoolOverview["quotaUsages"][number]) => ctx.openActionConfirm(f4Confirmation(ctx, recycleSnapshot(usage)));
 
   return (
     <div className="f4-stack">
@@ -130,7 +133,7 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
             return <li key={quota.id} data-tight={tight ? "" : undefined} data-paused={paused ? "" : undefined}>
             <span className="f4-quota-head">
               <span className="f4-quota-name"><b>{quota.name}</b><span data-mono>{quota.productNo || quota.quotaCode}</span></span>
-              {canWrite && <Button size="sm" disabledReason={quota.monthlyQuota === null ? QUOTA_MISSING : undefined} onClick={() => openQuota(quota)}>调额度</Button>}
+              {canWrite && <Button size="sm" disabledReason={quota.monthlyQuota === null ? QUOTA_MISSING : ctx.f4ExpiredReason(quotaSnapshot(quota))} onClick={() => openQuota(quota)}>调额度</Button>}
             </span>
             <span className="f4-quota-cond">{quotaPrerequisites(quota)}</span>
             <RatioBar label={`${quota.name} 本月已用`} value={quota.current} total={limit ?? 0} tone={paused ? "done" : soldOut ? heldFull ? "warn" : "danger" : tight ? "warn" : "role-2"}
@@ -150,7 +153,7 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
           { key: "rack", label: "Rack 商品月额度", value: unlockValue("RACK", data.rackUnlock), explain: "名字里带 Rack 的第一个在卖商品，取额度和已用里较大的一个。不是购买门槛。" },
         ]} />
         <Fold title="已用记录" summary={data.quotaUsages.length ? `最近 ${data.quotaUsages.length} 条 · 可回收` : "还没有已用记录"}
-          explain={`按发生时间从新到旧，最多 30 条，不含待付款；时间为${zoneNote()}。回收要另一位管理员批准。`}>
+          explain={`按发生时间从新到旧，最多 30 条，不含待付款；时间为${zoneNote()}。回收要另一位超级管理员批准。`}>
           <Table label="购机名额已用记录" className="f4-usage-table">
             <thead><tr><Th>记录</Th><Th>用户</Th><Th>商品</Th><Th align="right">数量</Th><Th>订单号</Th><Th>时间</Th><Th>状态</Th><Th data-fit=""><span className="rd-sr-only">操作</span></Th></tr></thead>
             <tbody>
@@ -162,7 +165,7 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
                 <Td>{usage.orderNo ? <Cell mono main={usage.orderNo} /> : <span className="f4-muted">无订单号</span>}</Td>
                 <Td><Cell num main={stamp(usage.occurredAt)} /></Td>
                 <Td>{usage.status.toUpperCase() === "ACTIVE" ? <StatusTag tone="ok">占用中</StatusTag> : usage.status.toUpperCase() === "RECYCLED" ? <StatusTag tone="done">已回收</StatusTag> : <StatusTag tone="neutral">{usage.status || "状态未知"}</StatusTag>}</Td>
-                <Td data-fit="">{canWrite && <Button size="sm" disabled={usage.status.toUpperCase() !== "ACTIVE"} variant={usage.status.toUpperCase() === "ACTIVE" ? "danger-outline" : "ghost"} onClick={() => openRecycle(usage)}>回收</Button>}</Td>
+                <Td data-fit="">{canWrite && <Button size="sm" disabled={usage.status.toUpperCase() !== "ACTIVE"} disabledReason={usage.status.toUpperCase() === "ACTIVE" ? ctx.f4ExpiredReason(recycleSnapshot(usage)) : undefined} variant={usage.status.toUpperCase() === "ACTIVE" ? "danger-outline" : "ghost"} onClick={() => openRecycle(usage)}>回收</Button>}</Td>
               </Tr>) : <TableMessage columns={8}>还没有已用记录</TableMessage>}
             </tbody>
           </Table>
@@ -172,7 +175,7 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
       <Panel title="大使申请" icon={Users} tone="role-3" sub={`最近 ${data.ambassadorApplications.length} 份 · 待处理 ${count(data.ambassadorPendingCount)} 份`}
         explain={<>
           <p>一份申请的流程：申请人提交材料 → 业务核验和财务核验（先后不限）→ 最终批准。批准只开通申请人所选那一类的额度，不是付款。</p>
-          <p>业务和财务核验在材料详情里直接记录；批准和驳回在材料详情里发起，由另一位管理员批准，核验过这一版材料的人不能做最终批准。</p>
+          <p>业务和财务核验在材料详情里直接记录；批准和驳回在材料详情里发起，由另一位超级管理员批准，核验过这一版材料的人不能做最终批准。</p>
         </>}>
         <ol className="f4-flow" aria-label="大使申请流程">
           {["提交材料", "业务核验", "财务核验", "最终批准"].map((step, index) => <li key={step}><span className="f4-flow-no">{index + 1}</span>{step}{index === 3 && <small>开通所选类别额度</small>}</li>)}
@@ -191,7 +194,7 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
             {shown.length ? shown.map(({ application, stage }) => <Tr key={application.id} onOpen={() => onOpenMaterials(application)}>
               <Td><Cell main={operatorNicknameText(application.applicantName)} sub={<span data-mono>#{application.id}</span>} /></Td>
               <Td><Cell main={`${application.region}${application.city ? ` / ${application.city}` : ""}`} sub={application.currentRank} /></Td>
-              <Td><Cell main={ambassadorBucketLabel(application.bucket)} sub={`${decimalText(application.requestedBudgetUsd)} USDT`} /></Td>
+              <Td><Cell main={ambassadorBucketLabel(application.bucket)} sub={`${moneyText(application.requestedBudgetUsd)} USDT`} /></Td>
               <Td>
                 <span className="f4-stage">
                   <RatioBar compact steps label="申请进度" value={stage.done} total={4} tone={stage.tone === "done" ? "done" : "role-3"} valueText={`第 ${Math.min(stage.done + 1, 4)} 步，共 4 步`} quiet />
@@ -215,26 +218,28 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
       </Panel>
 
       <Panel title="大使申请规则" icon={FileText} tone="role-4"
-        sub={policy ? `版本 ${policy.policyVersion} · 第 ${policy.revision} 次修改` : undefined}
         explain={<>
           <p>这就是 App 上申请时用的规则：默认预算和四类各自的预算范围。保存后 App 下次打开或刷新就用新规则，已提交的申请不变。</p>
           <p>已知的四类在 PC 和 App 上显示内置的中文名称和条件，自定义的名称和条件文字不一定显示给用户。</p>
         </>}
-        actions={policy && ctx.canSubmitTeamApproval("F4") ? <Button onClick={() => ctx.openActionConfirm(f4Confirmation(ctx, { action: "policy", overview: data, policy }))}>调整申请规则</Button> : undefined}>
-        {!policy ? <BlockState state="error" title="申请规则读取失败" detail="这不是没有规则：规则暂时读不到，调整入口也先收起。" onRetry={() => void ctx.refreshF4()} retryLabel="重新读取" />
+        actions={policy && ctx.canSubmitTeamApproval("F4") ? <Button disabledReason={ctx.f4ExpiredReason({ action: "policy", overview: data, policy })} onClick={() => ctx.openActionConfirm(f4Confirmation(ctx, { action: "policy", overview: data, policy }))}>调整申请规则</Button> : undefined}>
+        {!policy ? !ctx.f4PolicyAppliedUnread && <BlockState retryKey="f4-quota-226" state="error" title="申请规则加载失败"
+          detail="这不是没有规则：规则暂时没加载出来，调整入口也先收起。" onRetry={() => void ctx.retryF4AmbassadorPolicy()} retrying={ctx.f4PolicyLoading} />
           : <>
-            <KeyValues rows={[{ key: "default", label: "默认申请预算", value: `${decimalText(policy.defaultBudgetUsdt)} USDT`, explain: "申请人没改金额时用的预算，要落在某一类的范围里。" }]} />
+            <KeyValues rows={[{ key: "default", label: "默认申请预算", value: `${moneyText(policy.defaultBudgetUsdt)} USDT`, explain: "申请人没改金额时用的预算，要落在某一类的范围里。" }]} />
             <ul className="f4-buckets" aria-label="四类申请">
               {policy.buckets.map((bucket) => <li key={bucket.id}>
-                <span className="f4-bucket-head">{formatF4AmbassadorBucketTitle(bucket.id, bucket.title)}<span data-mono>{bucket.id}</span></span>
-                <span className="f4-bucket-range">{decimalText(bucket.minBudgetUsdt)}–{decimalText(bucket.maxBudgetUsdt)}<small>USDT</small></span>
+                <span className="f4-bucket-head">{formatF4AmbassadorBucketTitle(bucket.id, bucket.title)}</span>
+                <span className="f4-bucket-range">{moneyText(bucket.minBudgetUsdt)}–{moneyText(bucket.maxBudgetUsdt)}<small>USDT</small></span>
                 <span className="f4-bucket-rule">{formatF4AmbassadorBucketRule(bucket.id, bucket.rule)}<Explain label={`${formatF4AmbassadorBucketTitle(bucket.id, bucket.title)}的原文`} rows={[
                   { k: "显示的金额范围", v: bucket.range || "—" },
                   { k: "后台保存的名称", v: bucket.title || "—" },
                   { k: "后台保存的条件", v: bucket.rule || "—" },
+                  { k: "分类编码", v: bucket.id },
                 ]} /></span>
               </li>)}
             </ul>
+            <TechInfo rows={[{ k: "规则版本", v: String(policy.policyVersion) }, { k: "修改次数", v: `${policy.revision} 次` }]} />
           </>}
       </Panel>
     </div>

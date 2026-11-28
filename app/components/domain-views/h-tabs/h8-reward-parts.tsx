@@ -8,6 +8,8 @@ import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass } from "lucide-react";
 import { Explain, KeepText, Notice, StatusTag } from "@/app/components/rd";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { recoveryTitle } from "../recovery-panel";
+import { amountDisplay } from "@/lib/format";
 
 /** 后端金额是普通十进制串（最多 6 位小数）。去掉补的末尾 0，至少 2 位，整数带千分位；不经过浮点，不舍入。 */
 export function amountParts(raw: string | number | undefined | null) {
@@ -22,11 +24,11 @@ export function decimalsOf(...values: Array<string | number | undefined | null>)
   return Math.max(2, ...values.map((value) => amountParts(value)?.frac.length ?? 0));
 }
 
-export function amountText(raw: string | number | undefined | null, decimals = decimalsOf(raw)) {
+/** 金额按全站写法（amountDisplay）：千分位、去掉末尾 0、整数不写小数点，不为对齐补零；decimals 是旧的对齐位数，不再使用。 */
+export function amountText(raw: string | number | undefined | null, _decimals?: number) {
   const parts = amountParts(raw);
   if (!parts) return "—";
-  const int = parts.int.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${int}.${parts.frac.padEnd(decimals, "0")}`;
+  return amountDisplay(`${parts.int}${parts.frac ? `.${parts.frac}` : ""}`);
 }
 
 /** 倍率写「×1.5」：去掉补的末尾 0，不补位。 */
@@ -51,7 +53,7 @@ export function Amount({ value, unit, decimals }: { value: string | number | und
  * 一笔奖励的去向：注册 → 风控筛选 → 结算审批 → 进钱包或先冻结。
  * 看它能判断：用户说没收到新人礼时，卡在哪一步、该去哪查。
  */
-export function RewardFlow({ pending, blocked, settled, mode, gateUnset }: { pending: ReactNode; blocked: ReactNode; settled: ReactNode; mode: string; gateUnset?: boolean }) {
+export function RewardFlow({ pending, blocked, settled, mode }: { pending: ReactNode; blocked: ReactNode; settled: ReactNode; mode: string }) {
   return (
     <ol className="h8-flow" aria-label="一笔奖励的去向">
       <li className="h8-flow-step">
@@ -59,11 +61,12 @@ export function RewardFlow({ pending, blocked, settled, mode, gateUnset }: { pen
         <div className="h8-flow-body">
           <span className="h8-flow-title">新人注册
             <Explain label="哪些注册会进入结算" content={<>
-              <p>{gateUnset ? "生效时间还没设过，不按注册时间筛；正式、没结算过、没被风控拦下的账号都会进入结算。改金额、改发放方式或启用奖励后，生效时间改成那一刻，之前注册的不再进入结算。" : "生效时间起（含这一刻）注册的正式账号才会进入结算，之前注册的不再进入结算。"}</p>
+              <p>生效时间起（含这一刻）注册的正式账号按现行金额结；之前在奖励开着且有正额的生效区间里注册、还没结算的，按那个区间的金额结。</p>
+              <p>奖励停用或三项都是 0 时注册的，不进入结算。</p>
               <p>没有邀请人的新人也有新人礼；这时邀请人那一份不发。</p>
             </>} />
           </span>
-          <span className="h8-flow-sub">{gateUnset ? "不按注册时间筛" : "生效时间起注册的"}，有没有邀请人都算</span>
+          <span className="h8-flow-sub">按生效区间结，有没有邀请人都算</span>
         </div>
       </li>
       <li className="h8-flow-step">
@@ -86,8 +89,8 @@ export function RewardFlow({ pending, blocked, settled, mode, gateUnset }: { pen
         <div className="h8-flow-body">
           <span className="h8-flow-title">结算
             <Explain label="结算怎么发生" content={<>
-              <p>不会自动结算。要有结算权限的人在这页提交批量或指定新人的结算审批，另一位管理员在「操作记录与审批」批准后才发。</p>
-              <p>批准时按当时的名单，从最早注册的开始发；奖励配置在这期间变了，要重新提交。</p>
+              <p>不会自动结算。要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后才发。</p>
+              <p>批准时按当时的名单发：先结现行生效区间，再结之前各生效区间，三项都是 0 的区间不结，同一区间按注册先后；奖励配置在这期间变了，要重新提交。</p>
             </>} />
           </span>
           <span className="h8-flow-sub">提交审批，批准后发 · 已结算 <b>{settled}</b></span>
@@ -122,23 +125,27 @@ export type H8RecoveryRow = {
   /** 本机记下这次提交的时间（毫秒）。 */
   submittedAt?: number;
   tag: ReactNode;
+  /** 原操作确认没执行、留作草稿的：标题里算「已有结论」。 */
+  settled?: boolean;
+  /** 审批单在等批准：标题里算「在等审批」。 */
+  waiting?: boolean;
   actions?: ReactNode;
 };
 
 export function unknownTag(kind: "direct" | "approval") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "direct"
-    ? "提交时没收到确定结果，可能已经生效。到「操作记录与审批」核对；24 小时内可以按原请求重试，不会重复执行。"
-    : "提交时没收到确定结果，可能已经建了审批单。可以查询原结果；24 小时内也可以按原请求重试，不会建第二张。"}>结果未知</StatusTag>;
+    ? "提交时没收到确定结果，可能已经生效。到「操作记录与审批」核对；24 小时内可以按原操作重试，不会重复执行。"
+    : "提交时没收到确定结果，可能已经建了审批单。可以查询原操作；24 小时内也可以按原操作重试，不会建第二张。"}>结果未知</StatusTag>;
 }
 
 export function expiredTag(kind: "direct" | "approval") {
   return <StatusTag tone="neutral" icon={Hourglass} explain={kind === "direct"
-    ? "原请求超过 24 小时，不能再重试，只能到「操作记录与审批」核对。"
-    : "原请求超过 24 小时，不能再重试，只能查询原审批单；明确查不到这张单时，可以确认解除。"}>已过期</StatusTag>;
+    ? "已超过 24 小时，不能再重试，只能到「操作记录与审批」核对。"
+    : "过了 24 小时只能查询、不能再重试；重试被明确拒绝的，核实后可以解除。"}>已过期</StatusTag>;
 }
 
-export function pendingTag() {
-  return <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准。批准前奖励配置不变；等批期间这页不能再发起别的放大修改，调低这类收紧照常保存。">待审批</StatusTag>;
+export function pendingTag(note = "批准前奖励配置不变；等批期间这页不能再发起别的放大修改，调低这类收紧照常保存。") {
+  return <StatusTag tone="warn" icon={Clock3} explain={`等另一位超级管理员在「操作记录与审批」批准。${note}`}>待审批</StatusTag>;
 }
 
 /** 原操作提醒：逐条写改的是什么、从多少到多少、什么时候提交的、现在什么状态。概览读取中、读取失败也显示。 */
@@ -146,8 +153,8 @@ export function H8RecoveryNotice({ rows }: { rows: H8RecoveryRow[] }) {
   if (rows.length === 0) return null;
   const timed = rows.some((row) => row.submittedAt !== undefined);
   return (
-    <Notice tone="warn" title={<>还没有结论的原操作 · {rows.length} 项<Explain label="原操作怎么处理" content={<>
-      <p>这里列你在这个浏览器标签页里提交过、还没收到确定结果的修改和结算申请。</p>
+    <Notice tone="warn" title={<>{recoveryTitle(rows.filter(row => !row.settled && !row.waiting).length, rows.filter(row => row.waiting).length, rows.filter(row => row.settled).length)}<Explain label="原操作怎么处理" content={<>
+      <p>这里列你在这个浏览器标签页里提交过、还没处理完的修改和结算申请：结果未知的、在等审批的、确认没执行留作草稿的。</p>
       <p>原操作有结论之前，这一项不能改成别的值。有参数审批在等批时，别的项也只能收紧、不能放大。别人提交的审批单不在这里，到「操作记录与审批」看。</p>
     </>} /></>}>
       <ul className="h8-rec" aria-label="原操作">

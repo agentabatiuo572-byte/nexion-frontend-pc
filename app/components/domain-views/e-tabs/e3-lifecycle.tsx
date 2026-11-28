@@ -1,4 +1,6 @@
 "use client";
+import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
+import { usePendingReplayDeadline } from "../design-kit";
 /**
  * E3 设备使用与升级置换（改版）。配置页：结论、四个数、产能曲线和最近 24 小时，再往下是两套规则和「已停用的设置」（后端还返回旧值时才显示）。
  * 两套规则就是旧页的「任务产能节奏」（产能随月龄下降、参与任务递减的商品）和「升级置换阶梯」（分档界线、各档抵扣比例）。
@@ -11,18 +13,19 @@ import { ArrowLeftRight, BookOpen, CircleSlash, Clock3, Gauge, Hourglass, Info, 
 import { useReach } from "@/lib/nav/use-reach";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { businessZone } from "@/lib/admin/business-time";
 import { e3ConfigAmplifies } from "@/lib/admin/e3-outflow";
 import { BlockState, Button, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, PageHeader, Panel,
-  Modal, ReleaseBody, ScaleBar, SegmentBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines } from "@/app/components/rd";
+  Modal, ReleaseModal, ScaleBar, SegmentBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines } from "@/app/components/rd";
 import type { EViewCtx, McSpec } from "./types";
 import { E3Manual } from "./e3-manual";
-import { MissingProposalReleaseModal, PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, eReadError, recoveryTitle, type RecoveryItem } from "./e-command-check";
+import { PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, eReadError, recoveryTitle, type RecoveryItem } from "./e-command-check";
+import { amountDisplay } from "@/lib/format";
 
 /** 批准资格的真实路径（后端 A2：不同于发起人、有批准权、能访问 E 域；单项另要 E3 读权）。 */
-export const E3_APPROVER_SINGLE = "另一位有批准权限、能查看这页的管理员在「操作记录与审批」批准后生效，发起人不能自批；批准前规则不变。";
-export const E3_APPROVER_BATCH = "另一位有批准权限的管理员在「操作记录与审批」批准后整组一起生效，发起人不能自批；批准前规则不变。";
+export const E3_APPROVER_SINGLE = "另一位超级管理员（需有审批批准权限和这页的查看权限）在「操作记录与审批」批准后生效，发起人不能自批；批准前规则不变。";
+export const E3_APPROVER_BATCH = "另一位超级管理员（需有审批批准权限）在「操作记录与审批」批准后整组一起生效，发起人不能自批；批准前规则不变。";
 /** 覆盖率和任务奖励上限在批准执行时检查，提交时不查。 */
 export const E3_COVERAGE_CHECK = "提交时不查；批准时再查兑付覆盖率，产能类修改还查各商品的任务奖励上限，不通过就不执行。";
 
@@ -109,10 +112,7 @@ const ELIGIBILITY = ["全部用户", "L2+ 持有者", "L3+ 持有者", "L4+ 持�
 const num = (value: string) => Number(value);
 const signed = (value: string) => `${num(value) > 0 ? "+" : ""}${value}%`;
 const countText = (value: number) => value.toLocaleString("zh-CN");
-const usdtText = (value: string) => {
-  const [whole, fraction = ""] = value.split(".");
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction.replace(/0+$/, "").padEnd(2, "0")} USDT`;
-};
+const usdtText = (value: string) => `${amountDisplay(value)} USDT`;
 const capText = (value: number) => `${Number(value.toFixed(2))}%`;
 
 /** 产能（%）：分段连乘再取下限，和后端 E3CapacityCurve 同一个算法。只用来画图和写预览，不参与提交。 */
@@ -125,21 +125,14 @@ function capacityAt(policy: Record<string, string>, month: number) {
     * factor(3) ** Math.max(month - mid, 0));
 }
 const curveOf = (policy: Record<string, string>, months: number) => Array.from({ length: months + 1 }, (_, month) => capacityAt(policy, month));
-/** 第一个超过 100% 的月份；App 目前拒绝显示这种产能（E3-DEC-03）。 */
-function overHundred(policy: Record<string, string>, months: number) {
-  const curve = curveOf(policy, Math.max(months, num(policy["E.device.stageMidEnd"]) + 12));
-  const month = curve.findIndex((value) => value > 100.000001);
-  return month < 0 ? null : { month, value: curve[month] };
-}
-const OVER_HUNDRED = "App 目前不接受超过 100% 的产能";
 
 export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const reach = useReach();
   const [manualOpen, setManualOpen] = useState(false);
   const { pE, e3Loading, e3Error, e3Ready, e3Stats, e3Operations, e3Proposals } = ctx;
+  usePendingReplayDeadline(nextRecoveryDeadline(e3Proposals.records));
   const E3_PROPOSALS = e3Proposals.records.map(p => ({ ...p, original: p, id: p.commandKey, reason: p.input.reason,
-    state: p.state === "unknown" && isRetryExpired(p) ? "expired" as const : p.state,
-    at: businessStamp(p.createdAt) }));
+    state: p.state === "unknown" && isRetryExpired(p) ? "expired" as const : p.state }));
   type Shown = typeof E3_PROPOSALS[number];
   const [releasing, setReleasing] = useState<Shown | null>(null);
   const endText = (status: string) => `审批${PROPOSAL_END[status]?.tag ?? "状态待核实"}：${PROPOSAL_END[status]?.text ?? "请到操作记录与审批核对。"}`;
@@ -153,7 +146,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     lookup: e3Proposals.canQuery ? async (p: Shown) => {
       try {
         const ticket = await e3Proposals.lookup(p.original);
-        if (!ticket) { ctx.toast(isRetryExpired(p.original) ? "按原请求查不到这张审批单，说明没建成；核对后可以确认解除。" : "按原请求查不到这张审批单，现在还没建成；可以按原请求重试，不会重复建单。"); return; }
+        if (!ticket) { ctx.toast(isRetryExpired(p.original) ? RETRY_EXPIRED_TEXT : RECOVERY_LINE.absent); return; }
         ctx.toast(ticket.status === "pending" ? "查到了审批单，还在等批准；批准或驳回后这条自动更新。" : endText(ticket.status));
         await ctx.refreshE3();
       } catch (error) { ctx.toast(lookupError(error, !!p.original.ticketId)); }
@@ -171,47 +164,47 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
       } catch (error) { ctx.toast(lookupError(error, false)); }
     } : undefined,
     release: async (p: Shown) => {
-      let released: boolean;
-      try { released = await e3Proposals.releaseMissing(p.original); }
-      catch (error) { throw new Error(lookupError(error, false)); }
+      const released = e3Proposals.releaseRejected(p.original);
       setReleasing(null);
-      ctx.toast(released ? "已解除这条记录，这几项可以重新提交。" : "这次查到了审批单或没有确认查不到，记录继续保留。", released ? "success" : "warn");
+      if (released) ctx.toast("已解除这条记录，这几项可以重新提交。", "success");
     },
   };
   const zone = businessZone().label;
   const what = (p: Shown) => `修改「${p.label.replace(/ 调整$/, "")}」`;
   const busy = !!e3Proposals.busy;
-  const query = (p: Shown, label = "查询原结果") => E3_RECOVERY.lookup && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={busy} onClick={() => void E3_RECOVERY.lookup!(p)}>{label}</Button>;
-  const changed = (p: Shown) => <p>{changeText(p)} · {p.at} 提交（{zone}）<br /><span className="e3p-sub">理由：{p.reason}</span></p>;
+  const query = (p: Shown, label = "查询原操作") => E3_RECOVERY.lookup && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={busy} onClick={() => void E3_RECOVERY.lookup!(p)}>{label}</Button>;
+  const changed = (p: Shown) => <p>{changeText(p)}<br /><span className="e3p-sub">理由：{p.reason}</span></p>;
   const pendingList = E3_PROPOSALS.filter(p => p.state === "pending");
   const items: RecoveryItem[] = [
     ...E3_PROPOSALS.map(p => {
-      const state = p.state === "pending" ? { tag: "待审批", tone: "warn" as const, line: "等另一位管理员批准，批准前按现在的规则执行。" }
+      const recoveryState = e3Proposals.recoveryState(p.original);
+      const state = p.state === "pending" ? { tag: "待审批", tone: "warn" as const, line: "等另一位超级管理员批准，批准前按现在的规则执行。" }
         : p.state === "unknown" ? { tag: "结果未知", tone: "warn" as const, line: RECOVERY_LINE.unknown }
           : p.state === "submitted" ? { tag: "进度没读到", tone: "warn" as const, line: RECOVERY_LINE.created }
-            : p.state === "expired" ? e3Proposals.missing.includes(p.commandKey) ? { tag: "没有建成", tone: "warn" as const, line: RECOVERY_LINE.missing }
-              : { tag: "结果未知", tone: "warn" as const, line: RECOVERY_LINE.expired }
-              : { tag: "已驳回", tone: "neutral" as const, line: "规则没有变化，要改请重新提交。" };
+            : p.state === "expired" ? { tag: "结果未知", tone: "warn" as const, line: RETRY_EXPIRED_TEXT }
+              : { tag: PROPOSAL_END[p.terminalStatus ?? "rejected"].tag, tone: "neutral" as const, line: "规则没有变化，要改请重新提交。" };
       return { key: p.state === "pending" ? `waiting:${p.id}` : p.id, object: what(p), createdAt: p.createdAt, tag: <StatusTag tone={state.tone}>{state.tag}</StatusTag>, line: state.line,
+        note: e3Proposals.queryErrorsByKey[p.original.commandKey], noteKey: e3Proposals.queryErrorsByKey[p.original.commandKey],
         actions: p.state === "rejected" ? undefined : <>
-          {query(p, p.state === "pending" ? "查询审批结果" : "查询原结果")}
-          {p.state === "unknown" && e3Proposals.allowed(p.input.command.op === "e3_config_batch") && <Button size="sm" disabled={busy} onClick={() => void E3_RECOVERY.retry(p)}>按原请求重试</Button>}
-          {p.state === "expired" && e3Proposals.missing.includes(p.commandKey) && <Button size="sm" disabled={busy} onClick={() => setReleasing(p)}>解除原操作记录</Button>}
+          {query(p, p.state === "pending" ? "查询审批结果" : "查询原操作")}
+          {p.state === "unknown" && e3Proposals.allowed(p.input.command.op === "e3_config_batch") && <Button size="sm" disabled={busy || !!recoveryState.replayBlock} onClick={() => void E3_RECOVERY.retry(p)}>按原操作重试</Button>}
+          {recoveryState.replayRejection && !p.original.ticketId && <Button size="sm" disabled={busy} onClick={() => setReleasing(p)}>核实后解除</Button>}
         </>,
         detail: changed(p) };
     }),
     ...e3Proposals.legacy.map(r => {
       const names = [...new Set(r.fingerprint.split("|")[1].split(",").map(keyName))];
-      return { key: r.commandKey, object: `${names.slice(0, 3).join("、")}${names.length > 3 ? ` 等 ${names.length} 项` : ""}`, tag: <StatusTag tone="warn">缺完整原请求</StatusTag>,
+      return { key: r.commandKey, createdAt: r.createdAt, object: `${names.slice(0, 3).join("、")}${names.length > 3 ? ` 等 ${names.length} 项` : ""}`, tag: <StatusTag tone="warn">缺完整原请求</StatusTag>,
         line: "早期提交缺原请求，只能查询，不能重试。",
-        actions: E3_RECOVERY.legacy && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={e3Loading} onClick={() => void E3_RECOVERY.legacy!(r)}>查询原结果</Button>,
-        detail: <p>{businessStamp(r.createdAt)} 提交（{zone}）</p> };
+        actions: E3_RECOVERY.legacy && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={e3Loading} onClick={() => void E3_RECOVERY.legacy!(r)}>查询原操作</Button>,
+        // 展开后和商品管理、设备管理、算力配置一样：技术信息是底部的折叠，摘要不露编号（OP-154、DT-22）；提交时间已常显在行上。
+        tech: <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{r.commandKey}</span></Fact></Facts></Fold> };
     }),
   ];
   const recovery = <>
     <RecoveryPanel title={recoveryTitle(items.length - E3_PROPOSALS.filter(p => p.state === "pending" || p.state === "rejected").length, E3_PROPOSALS.filter(p => p.state === "pending").length, E3_PROPOSALS.filter(p => p.state === "rejected").length)} tone="warn"
-      explain={`有结论前，这几项不能再改。点行首的箭头看改了什么、提交时间（${zone}）和理由。`} items={items} />
-    {releasing && <MissingProposalReleaseModal label={changeText(releasing)} createdAt={releasing.createdAt} onCancel={() => setReleasing(null)} onConfirm={() => E3_RECOVERY.release(releasing)} />}
+      explain="有结论前，这几项不能再改。点行首的箭头看改了什么和理由。" items={items} />
+    {releasing && <ReleaseModal label={changeText(releasing)} onCancel={() => setReleasing(null)} onConfirm={() => E3_RECOVERY.release(releasing)} />}
   </>;
   const missing = REQUIRED_E3_KEYS.filter((key) => pE(key) === "—");
   const ready = e3Ready && missing.length === 0;
@@ -229,10 +222,10 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     return <div className="e3p">
       {header}
       {recovery}
-      {e3Loading && !e3Ready ? <BlockState state="loading" title="正在读取规则和统计…" />
-        : e3Error ? <BlockState state="error" title="规则和统计没有读到" detail={e3Error} retryLabel="重新读取" retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
-        : e3Ready ? <BlockState state="error" title={`规则没有读全：缺 ${missing.length} 项`} detail={`缺 ${[...new Set(missing.map(keyName))].slice(0, 6).join("、")}${missing.length > 6 ? " 等" : ""}。读全之前不显示规则，也不能修改，请稍后重新读取或联系技术同事核对配置。`} retryLabel="重新读取" retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
-        : <BlockState state="loading" title="正在读取规则和统计…" />}
+      {e3Loading && !e3Ready ? <BlockState state="loading" title="正在加载规则和统计…" />
+        : e3Error ? <BlockState state="error" title="规则和统计没有读到" detail={e3Error} retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
+        : e3Ready ? <BlockState state="error" title={`规则没有读全：缺 ${missing.length} 项`} detail={`缺 ${[...new Set(missing.map(keyName))].slice(0, 6).join("、")}${missing.length > 6 ? " 等" : ""}。读全之前不显示规则，也不能修改，请稍后重新读取或联系技术同事核对配置。`} retrying={e3Loading} onRetry={() => void ctx.refreshE3()} />
+        : <BlockState state="loading" title="正在加载规则和统计…" />}
       {manual}
     </div>;
   }
@@ -254,7 +247,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   };
   const devicesStored = pE("E.tradein.maxDevicesPerOrder");
   const devicesOff = devicesStored !== "—" && num(devicesStored) !== 1;
-  const LEGACY_LOCKED = "这一项有一次早期版本的提交结果未知，先在页面上方查询原结果";
+  const LEGACY_LOCKED = "这一项有一次早期版本的提交结果未知，先在页面上方查询原操作";
 
   const effect = (batch: boolean) => <StatusTag tone="progress" filled explain={batch ? E3_APPROVER_BATCH : E3_APPROVER_SINGLE}>批准后生效</StatusTag>;
   const open = (spec: McSpec) => { if (!e3Loading && !e3Error) ctx.openActionConfirm(spec); };
@@ -271,7 +264,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     title: string; detail: string; impact: string; hint?: string; preview?: (value: string) => ReactNode; coverageLead?: string; facts: ReactNode };
   const single = (s: Single) => open({
     briefKind: "config", name: `${s.label} 调整`, title: s.title, op: "param", paramKey: s.key, amplify: s.amplify ?? false,
-    edit: { kind: s.editKind ?? "number", label: "改后", current: pE(s.key), unit: s.unit, options: s.options, optionLabels: s.optionLabels, disallowCurrent: true,
+    edit: { kind: s.editKind ?? "number", label: "改后", current: pE(s.key), initialValue: e3Proposals.draft([s.key])?.[s.key], unit: s.unit, options: s.options, optionLabels: s.optionLabels, disallowCurrent: true,
       amplifiesWhen: (value) => e3ConfigAmplifies(policy, { [s.key]: value }), hint: s.hint, preview: s.preview, ...(s.editKind === "select" ? {} : numericBounds(s.key)) },
     detail: `批准后生效。${s.detail}`, effect: effect(false), facts: s.facts, coverageLead: s.coverageLead,
     statedBrief: { impact: s.impact, check: "核对改的是哪一项、现在和改后的值，理由写清依据或工单号。" },
@@ -296,25 +289,21 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const pendingTag = (keys: readonly string[]) => {
     const p = pendingFor(keys), u = unsettledFor(keys);
     const pendingDetail = E3_PROPOSALS.filter(p => p.state === "pending" && p.keys.some(k => keys.includes(k))).map(p =>
-      `${changeText(p)}。等另一位管理员批准，批准前按现在的值执行。`).join("\n");
-    if (u) return <StatusTag tone="warn" explain={u.state === "submitted" ? "审批单已建成，现在批没批还没查到，先在页面上方查询原结果。" : "这一项有一次提交结果未知，先在页面上方查询原结果。"}>结果未知</StatusTag>;
+      `${changeText(p)}。等另一位超级管理员批准，批准前按现在的值执行。`).join("\n");
+    if (u) return <StatusTag tone="warn" explain={u.state === "submitted" ? "审批单已建成，现在批没批还没查到，先在页面上方查询原操作。" : "这一项有一次提交结果未知，先在页面上方查询原操作。"}>结果未知</StatusTag>;
     if (p) return <StatusTag tone="warn" icon={Clock3} explain={pendingDetail}>待批准</StatusTag>;
     return e3Proposals.locked(keys) && <StatusTag tone="warn" explain={`${LEGACY_LOCKED}。`}>结果未知</StatusTag>;
   };
   const adjust = (keys: readonly string[], onClick: () => void, batch = false, label = "调整") => ctx.canWriteE3
     ? (describedBy: string | undefined) => <Button size="sm" aria-describedby={describedBy} onClick={onClick}
-        disabledReason={e3Loading || e3Error ? "规则和统计没有读到" : e3Proposals.locked(keys) ? unsettledFor(keys) ? "这一项有一次提交结果未知，先在页面上方查询原结果" : pendingFor(keys) ? "这一项有一张待批准的申请，批准或驳回后才能再改" : LEGACY_LOCKED : !e3Proposals.allowed(batch) ? "没有发起审批的权限，修改要先提交审批" : undefined}>{label}</Button>
+        disabledReason={e3Loading || e3Error ? "规则和统计没有读到" : e3Proposals.locked(keys) ? unsettledFor(keys) ? "这一项有一次提交结果未知，先在页面上方查询原操作" : pendingFor(keys) ? "这一项有一张待批准的申请，批准或驳回后才能再改" : LEGACY_LOCKED : !e3Proposals.allowed(batch) ? "没有发起审批的权限，修改要先提交审批" : undefined}>{label}</Button>
     : undefined;
 
-  // ── 产能的预览：改后第几个月是多少，超过 100% 时写 App 现状 ──
+  // ── 产能的预览：改后第几个月是多少 ──
   const keyMonths = [...new Set([s1, s2, cyc])];
   const capPreview = (key: string) => (value: string) => {
     const next = { ...policy, [key]: value };
-    const over = overHundred(next, cyc);
-    return <>
-      <span>改后第 {keyMonths.join("、")} 月：{keyMonths.map((m) => capText(capacityAt(next, m))).join("、")}（现在 {keyMonths.map((m) => capText(capacityAt(policy, m))).join("、")}）。只对参与下降的 {declining.length} 类商品生效。</span>
-      {over && <span className="e3p-warn" role="status">{OVER_HUNDRED}：按这个值，第 {over.month} 月起超过 100%（{capText(over.value)}）。</span>}
-    </>;
+    return <span>改后第 {keyMonths.join("、")} 月：{keyMonths.map((m) => capText(capacityAt(next, m))).join("、")}（现在 {keyMonths.map((m) => capText(capacityAt(policy, m))).join("、")}）。只对参与下降的 {declining.length} 类商品生效。</span>;
   };
   const capFacts = (key: string, stage: string) => <Facts><Fact k="改的是">{stage}</Fact><Fact k="影响谁">参与逐月下降的 {declining.length} 类商品的设备；免递减的始终 100%</Fact></Facts>;
   const bandSingle = (band: 1 | 2 | 3) => {
@@ -410,7 +399,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
 
     {/* 任务产能节奏：产能随月龄下降（参与任务递减的商品） */}
     <Panel title="产能规则" icon={Gauge} tone="role-4" sub="7 项" data-proof="e3-capacity-rules"
-      explain="产能按月龄分三段，每段每月按设定的比例变化。修改都先提交审批，另一位管理员批准后才生效。">
+      explain="产能按月龄分三段，每段每月按设定的比例变化。修改都先提交审批，另一位超级管理员批准后才生效。">
       <ConfigList label="产能规则">
         {([1, 2, 3] as const).map((band) => {
           const key = `E.device.capacity.band${band}DeltaPct`;
@@ -430,8 +419,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
             coverageLead: "这次改动会让某些月份的产能变高，平台多付任务收益",
             facts: <Facts><Fact k="现在">前期到第 {s1} 月，中期到第 {s2} 月，图上画 {cyc} 个月</Fact><Fact k="影响谁">参与逐月下降的 {declining.length} 类商品的设备</Fact></Facts>,
             fields: [
-              { key: "early", paramKey: "E.device.stageEarlyEnd", label: "前期截止月", inputKind: "number", placeholder: "3", explain: "前期从第 1 月到这个月。",
-                warning: (v) => { const over = overHundred({ ...policy, "E.device.stageEarlyEnd": v.early, "E.device.stageMidEnd": v.mid }, num(v.total)); return over ? `${OVER_HUNDRED}：第 ${over.month} 月起超过 100%。` : undefined; } },
+              { key: "early", paramKey: "E.device.stageEarlyEnd", label: "前期截止月", inputKind: "number", placeholder: "3", explain: "前期从第 1 月到这个月。" },
               { key: "mid", paramKey: "E.device.stageMidEnd", label: "中期截止月", inputKind: "number", placeholder: "8", explain: "中期从前期之后到这个月；后期从下一个月开始。" },
               { key: "total", paramKey: "E.device.cycleMonths", label: "曲线显示月数", inputKind: "number", placeholder: "12", explain: "这页的产能图画多少个月，不影响用户的产能。" },
             ],
@@ -468,7 +456,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
 
     {/* 升级置换阶梯：旧设备按已赚回比例分 5 档抵扣 */}
     <Panel title="升级置换规则" icon={ArrowLeftRight} tone="role-2" sub={tradeinOn ? "开启中" : "已关闭"} data-proof="e3-tradein-rules"
-      explain={<><p>用户用旧设备抵扣新设备货款：按旧设备已赚回占实付价的比例分档，按那档比例抵扣实付价，不进余额，最多抵到新设备价格。</p><p>规则批准后，用户已拿到、没提交的报价金额变了要重新报价；已完成的置换不变。</p></>}>
+      explain={<><p>累计收益除以旧设备同型号的当前售价，得到抵扣档位。旧设备当前售价乘以档位比例就是抵扣额，最多抵到新设备售价，不进余额。</p><p>商品调价或规则生效后，未提交的置换按最新价格重新报价。已完成的置换保持成交金额。</p></>}>
       <ConfigList label="升级置换开关">
         <ConfigRow name="升级置换" value={<StatusTag tone={tradeinOn ? "ok" : "done"}>{tradeinOn ? "开启" : "关闭"}</StatusTag>} sub={pendingTag(["E.tradein.enabled"])}
           what="App 能不能发起升级置换" when="批准后，之后的报价和提交按新开关判断，已完成的不回溯"
@@ -483,12 +471,12 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
 
       <div className="e3p-ladder" data-proof="e3-tradein-ladder">
         <div className="e3p-ladder-head">
-          <h3>各档抵扣比例<Explain label="分档怎么算" content={<><p>已赚回 ÷ 旧设备实付价，小于界线 1 是第 1 档；等于某条界线就算下一档；不小于界线 4 是第 5 档。</p><p>折抵 = 实付价 × 档位比例，最多抵到新设备价格。</p></>} /></h3>
+          <h3>各档抵扣比例<Explain label="分档怎么算" content={<><p>累计收益 ÷ 旧设备当前售价。小于界线 1 是第 1 档，等于界线时进入下一档，不小于界线 4 是第 5 档。</p><p>抵扣额为旧设备当前售价 × 档位比例，最多抵到新设备售价。</p></>} /></h3>
           {pendingTag([...cuts.map((_, i) => `E.tradein.ladder.cut${i + 1}`), ...credits.map((_, i) => `E.tradein.ladder.credit${i + 1}`)])}
           {ctx.canWriteE3 && <span className="e3p-ladder-actions">
             {adjust(cuts.map((_, i) => `E.tradein.ladder.cut${i + 1}`), () => multi({
               name: "分档界线", title: "调整分档界线", ascending: true,
-              hint: "已赚回 ÷ 实付价小于界线 1 是第 1 档，等于界线算下一档，不小于界线 4 是第 5 档。四条要从小到大。",
+              hint: "用累计收益 ÷ 旧设备当前售价分档。小于界线 1 是第 1 档，等于界线时进入下一档，不小于界线 4 是第 5 档。四条界线从小到大。",
               detail: "四条界线一起批准。之后的报价和提交按新界线；没提交的报价金额变了要重新报价，已完成的置换不变。",
               impact: "改旧设备按已赚回比例分到哪一档。界线往后挪，高抵扣档持续更久，平台多让利。",
               coverageLead: "这次改动会让某些旧设备落进抵扣更多的档，平台多让利",
@@ -504,7 +492,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
               name: "各档抵扣比例", title: "调整各档抵扣比例", amplify: true,
               hint: "第 1 档抵扣最多，往后逐档减少；不逐档递减会在批准时被拒绝。",
               detail: "五档一起批准。之后的报价和提交按新比例；没提交的报价金额变了要重新报价，已完成的置换不变。超过 75% 只是提醒。",
-              impact: "改每一档抵扣实付价的百分之几。调高任一档，平台多让利。",
+              impact: "改每一档能抵扣旧设备当前售价的比例。调高任一档，平台多让利。",
               coverageLead: "调高抵扣比例，平台多让利",
               facts: <Facts><Fact k="现在">{credits.map((c) => `${c}%`).join("、")}</Fact><Fact k="分档界线">{cuts.map((c) => `${c}%`).join("、")}（这次不改）</Fact></Facts>,
               fields: [
@@ -523,7 +511,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
           name: i === 0 ? `赚回不到 ${cuts[0]}%` : i === 4 ? `赚回 ${cuts[3]}% 及以上` : `赚回 ${cuts[i - 1]}%–${cuts[i]}%`,
         }))} />
         <div className="e3p-cuts">
-          <span className="e3p-sub">分档界线（已赚回 ÷ 实付价）</span>
+          <span className="e3p-sub">分档界线（累计收益 ÷ 旧设备当前售价）</span>
           <ScaleBar label="分档界线" valueText={`第 1 档低于 ${cuts[0]}%；第 2 档 ${cuts[0]}% 到 ${cuts[1]}%；第 3 档 ${cuts[1]}% 到 ${cuts[2]}%；第 4 档 ${cuts[2]}% 到 ${cuts[3]}%；第 5 档 ${cuts[3]}% 及以上`}
             max={Math.max(100, num(cuts[3])) * 1.25} bands={{ labels: ["第 1 档", "第 2 档", "第 3 档", "第 4 档", "第 5 档"], openEnd: true, marks: cuts.map((c) => ({ value: num(c), text: `${c}%` })) }} />
         </div>
@@ -538,10 +526,10 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
             coverageLead: "降低等级门槛，能换的人更多，平台多让利",
             facts: <Facts><Fact k="改的是">谁能升级置换</Fact></Facts> }))} />
         <ConfigRow name="只能换更贵的新设备" value={<StatusTag tone={pE("E.tradein.requireHigherPrice") === "开" ? "ok" : "done"}>{pE("E.tradein.requireHigherPrice") === "开" ? "开启" : "关闭"}</StatusTag>} sub={pendingTag(["E.tradein.requireHigherPrice"])}
-          what="新设备价格要高于旧设备实付价" when="批准后，之后的报价和提交按新规则" effect="关闭后可以换同价或更便宜的设备，应付可能是 0，算多付钱。"
+          what="新设备当前售价必须高于旧设备同型号的当前售价" when="批准后，之后的报价和提交按新规则" effect="关闭后可以换同价或更便宜的设备，应付可能是 0，算多付钱。"
           action={adjust(["E.tradein.requireHigherPrice"], () => single({ label: "仅限升级更高价设备", key: "E.tradein.requireHigherPrice", unit: "", editKind: "select", options: ["开", "关"], optionLabels: { 开: "开启", 关: "关闭" },
             title: pE("E.tradein.requireHigherPrice") === "开" ? "关闭「只能换更贵的新设备」" : "开启「只能换更贵的新设备」",
-            detail: "开启时新设备价格要高于旧设备实付价；关闭后不比价格，可以换同价或更便宜的设备，折抵最多抵到新设备价格，应付可能是 0。仍要换成不同的商品。只影响之后的置换。",
+            detail: "开启时新设备当前售价必须高于旧设备同型号的当前售价。关闭后可以换同价或更便宜的设备，抵扣最多抵到新设备售价，应付可能是 0。仍须换成不同商品，并且旧设备同型号有有效售价。规则适用于之后的置换。",
             impact: "改升级置换要不要比价格。关闭后应付可能是 0，平台多让利。",
             coverageLead: "关闭后可以换同价或更便宜的设备，应付可能是 0",
             facts: <Facts><Fact k="改的是">只能换更贵的新设备</Fact></Facts> }))} />
@@ -560,7 +548,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     {TASK_LOCK_KEYS.some((key) => pE(key) !== "—") && <Fold title="已停用的设置" icon={CircleSlash} tone="role-other" summary="1 组 · 不能再改"
       explain="这组已经停用，不再提示用户升级，也不能再改。这里只显示以前存的值。">
       <ConfigList label="已停用的设置">
-        <ConfigRow name="提示升级的月损失金额" value={`入门 ${pE("E.device.taskLock.s1")} · Pro ${pE("E.device.taskLock.pro")} · 机柜 ${pE("E.device.taskLock.rack")} USDT`}
+        <ConfigRow name="提示升级的月损失金额" value={`入门 ${amountDisplay(pE("E.device.taskLock.s1"))} · Pro ${amountDisplay(pE("E.device.taskLock.pro"))} · 机柜 ${amountDisplay(pE("E.device.taskLock.rack"))} USDT`}
           sub={<>{pendingTag(TASK_LOCK_KEYS)}<StatusTag tone="neutral" icon={CircleSlash}>已停用</StatusTag></>}
           what="原来设计成设备每月少赚超过这个金额时提示用户升级" when="已停用，不能再改"
           note="不影响派单、任务和收益。" />
