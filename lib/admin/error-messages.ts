@@ -2150,7 +2150,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   H9_SAVE_RECEIPT_INVALID: "保存后返回的版本和原操作对不上，结果未知。请查询现在的设置，或在时限内按原操作重试。",
   H9_REQUEST_INVALID: "保存请求不完整，或理由不符合要求。本次没有保存，请重新打开确认框核对。",
   H9_VALUES_OUT_OF_RANGE: "展示参数超出允许范围。本次没有保存，请检查各项范围后重新提交。",
-  H9_HOME_DISPLAY_INVALID: "首页六项参数不完整、超出范围或金额超过两位小数。本次没有保存，请检查上下限与金额精度。",
+  H9_HOME_DISPLAY_INVALID: "本次没有保存。请检查首页数字增长的参数，间隔须为 1–86,400 的整数秒，最少不得超过最多，金额最多两位小数。",
   H9_PERCENTILE_TABLE_INVALID: "历史分位表无效。本次没有保存，请检查至少两档、算力递增及累计占比不下降且不超过100%。",
   H9_ACTIVE_JOBS_BASE_INVALID: "全球作业基座须留空或填0–100000000的整数。本次没有保存，请修改后再提交。",
   H9_CONFIG_VERSION_CONFLICT: "主配置已被其他人更新。本次没有保存，请刷新这一块，按最新值重新修改。",

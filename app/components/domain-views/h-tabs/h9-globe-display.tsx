@@ -113,7 +113,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, refreshing, blocked, rea
       run: async reason => {
         const recovering = !!command && pendingH9Command("main")?.commandKey === command.commandKey;
         if (!recovering && !ready.current) throw new Error("H9_CURRENT_READ_REQUIRED");
-        command ??= prepareH9PublicStats({ ...current, globeDisplay: next }, data.version, reason, {
+        command ??= prepareH9PublicStats({ ...current, globeDisplay: next }, data, reason, {
           module: "globe", title: "保存全球网络", action: "保存全球网络展示",
           objectLabel: `全球网络${sharesSupported ? "（占比、" : "（"}每小时任务量与延迟）`,
           impact: "保存后 App 全球网络页按新的占比、延迟和吞吐模拟展示；首页数字、注册人数和设备排名不变。", change,

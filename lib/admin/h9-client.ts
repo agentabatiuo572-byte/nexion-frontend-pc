@@ -32,9 +32,11 @@ export interface H9PercentileBand {
 export interface H9PublicStatsValues {
   globeDisplay?: GlobeDisplayConfig;
   homeOnlineCurrent: number;
+  homeOnlineIntervalSec: number;
   homeOnlineStepMin: number;
   homeOnlineStepMax: number;
   homePaidCurrent: number;
+  homePaidIntervalSec: number;
   homePaidStepMin: number;
   homePaidStepMax: number;
   homeDisplayEnabled: boolean;
@@ -61,6 +63,7 @@ export interface H9PublicStatsOverview {
   /** 配置版本,写入时回传做 CAS;并发改动返回 409。 */
   version: number;
   values: H9PublicStatsValues;
+  homeIntervalsSupported: boolean;
   /** 服务端下发的出厂种子,「恢复默认」按钮回填用。 */
   defaults: H9PublicStatsValues;
   /** 历史估算的单台日产(USD/台/日)—— 仅用于内部影响预览。 */
@@ -115,11 +118,13 @@ export interface H9FieldDef {
 
 export const H9_FIELDS: readonly H9FieldDef[] = [
   { key: "homeOnlineCurrent", label: "在线设备当前值", unit: "台", min: 0, max: 9000000000000, step: 1, integer: true, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
-  { key: "homeOnlineStepMin", label: "每秒增加设备下限", unit: "台", min: 0, max: 1000000, step: 1, integer: true, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
-  { key: "homeOnlineStepMax", label: "每秒增加设备上限", unit: "台", min: 0, max: 1000000, step: 1, integer: true, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
+  { key: "homeOnlineIntervalSec", label: "在线设备增长间隔", unit: "秒", min: 1, max: 86_400, step: 1, integer: true, hint: "在线设备每隔多少秒增加一次。" },
+  { key: "homeOnlineStepMin", label: "在线设备每次最少增加", unit: "台", min: 0, max: 1000000, step: 1, integer: true, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
+  { key: "homeOnlineStepMax", label: "在线设备每次最多增加", unit: "台", min: 0, max: 1000000, step: 1, integer: true, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
   { key: "homePaidCurrent", label: "累计已发放当前值", unit: "USD", min: 0, max: 9000000000000, step: 0.01, integer: false, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
-  { key: "homePaidStepMin", label: "每秒增加金额下限", unit: "USD", min: 0, max: 1000000, step: 0.01, integer: false, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
-  { key: "homePaidStepMax", label: "每秒增加金额上限", unit: "USD", min: 0, max: 1000000, step: 0.01, integer: false, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
+  { key: "homePaidIntervalSec", label: "累计已发放增长间隔", unit: "秒", min: 1, max: 86_400, step: 1, integer: true, hint: "累计已发放每隔多少秒增加一次。" },
+  { key: "homePaidStepMin", label: "累计已发放每次最少增加", unit: "USD", min: 0, max: 1000000, step: 0.01, integer: false, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
+  { key: "homePaidStepMax", label: "累计已发放每次最多增加", unit: "USD", min: 0, max: 1000000, step: 0.01, integer: false, hint: "用于首页数字展示；仅开启后按区间累计，不改变资金账单。" },
 
   {
     key: "fleetDevices",
@@ -277,10 +282,12 @@ function values(value: unknown, field: string): H9PublicStatsValues {
   const raw = record(value, field);
   const parsed: H9PublicStatsValues = {
     homeOnlineCurrent: nonNegative(raw.homeOnlineCurrent, `${field}.homeOnlineCurrent`),
+    homeOnlineIntervalSec: raw.homeOnlineIntervalSec === undefined ? 1 : nonNegative(raw.homeOnlineIntervalSec, `${field}.homeOnlineIntervalSec`),
     ...(raw.globeDisplay === undefined ? {} : { globeDisplay: parseGlobeDisplay(raw.globeDisplay) ?? invalid(`${field}.globeDisplay`) }),
     homeOnlineStepMin: nonNegative(raw.homeOnlineStepMin, `${field}.homeOnlineStepMin`),
     homeOnlineStepMax: nonNegative(raw.homeOnlineStepMax, `${field}.homeOnlineStepMax`),
     homePaidCurrent: nonNegative(raw.homePaidCurrent, `${field}.homePaidCurrent`),
+    homePaidIntervalSec: raw.homePaidIntervalSec === undefined ? 1 : nonNegative(raw.homePaidIntervalSec, `${field}.homePaidIntervalSec`),
     homePaidStepMin: nonNegative(raw.homePaidStepMin, `${field}.homePaidStepMin`),
     homePaidStepMax: nonNegative(raw.homePaidStepMax, `${field}.homePaidStepMax`),
     homeDisplayEnabled: typeof raw.homeDisplayEnabled === "boolean" ? raw.homeDisplayEnabled : invalid(`${field}.homeDisplayEnabled`),
@@ -306,7 +313,7 @@ function values(value: unknown, field: string): H9PublicStatsValues {
     if (number == null && (definition.pairedOptional || definition.clearable)) continue;
     if (number === undefined || number === null || number < definition.min || number > definition.max
       || definition.integer && !Number.isSafeInteger(number)
-      || definition.key.startsWith("homePaid") && !h9MoneyPrecisionValid(number)) invalid(`${field}.${definition.key}`);
+      || definition.unit === "USD" && !h9MoneyPrecisionValid(number)) invalid(`${field}.${definition.key}`);
   }
   if (parsed.homeOnlineStepMin > parsed.homeOnlineStepMax || parsed.homePaidStepMin > parsed.homePaidStepMax
     || parsed.registeredUsersTickStepMin !== undefined && parsed.registeredUsersTickStepMin > parsed.registeredUsersTickStepMax!) invalid(field);
@@ -331,11 +338,13 @@ function optionalPair(raw: Record<string, unknown>, field: string): Pick<H9Publi
 /** 服务端读模型解析 —— 缺字段 / 类型不对一律抛错走占位态,绝不给页面兜个 0 冒充真值。 */
 export function parseH9PublicStatsOverview(payload: unknown): H9PublicStatsOverview {
   const root = record(payload, "root");
+  const rawValues = record(root.values, "values");
   const effectiveAt = typeof root.effectiveAt === "string" ? root.effectiveAt.trim() : "";
   if (!effectiveAt || Number.isNaN(Date.parse(effectiveAt))) invalid("effectiveAt");
   return {
     version: nonNegativeInteger(root.version, "version"),
-    values: values(root.values, "values"),
+    values: values(rawValues, "values"),
+    homeIntervalsSupported: rawValues.homeOnlineIntervalSec !== undefined && rawValues.homePaidIntervalSec !== undefined,
     defaults: values(root.defaults, "defaults"),
     publishedDailyUsdPerDevice: finiteNumber(root.publishedDailyUsdPerDevice, "publishedDailyUsdPerDevice"),
     realUserCount: nonNegativeInteger(root.realUserCount, "realUserCount"),
@@ -410,11 +419,12 @@ export async function fetchH9AppDisplay(signal?: AbortSignal): Promise<H9AppDisp
 /** Freeze the complete original request, including the actor, before the first dispatch. */
 export function prepareH9PublicStats(
   next: H9EditableValues,
-  expectedVersion: number,
+  config: Pick<H9PublicStatsOverview, "version" | "homeIntervalsSupported">,
   reason: string,
   display: H9CommandDisplay,
 ): H9Command {
-  return createH9Command("main", JSON.stringify({ ...next, expectedVersion, reason, operator: currentAdminOperator() }), display);
+  const intervals = config.homeIntervalsSupported ? {} : { homeOnlineIntervalSec: undefined, homePaidIntervalSec: undefined };
+  return createH9Command("main", JSON.stringify({ ...next, ...intervals, expectedVersion: config.version, reason, operator: currentAdminOperator() }), display);
 }
 
 export function updateH9PublicStats(command: H9Command, recovering = false): Promise<H9PublicStatsOverview> {

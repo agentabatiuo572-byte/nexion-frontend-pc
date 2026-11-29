@@ -60,14 +60,9 @@ export function usdApprox(value: number): string {
 
 export const TIME_ZONE_NOTE = () => `时间为${businessZone().label}`;
 
-/** 每秒在下限到上限之间取一个整数（金额按整数分），平均每秒 (下限 + 上限) / 2。 */
-export function perSecondAverage(min: number, max: number): number {
-  return (min + max) / 2;
-}
-
-/** 开启增长后 hours 小时里平均增加多少。 */
-export function averageGain(min: number, max: number, hours: number): number {
-  return perSecondAverage(min, max) * 3600 * hours;
+/** 每满一个间隔才增加一次，每次的平均增量是最少和最多的平均值。 */
+export function averageGain(min: number, max: number, intervalSec: number, hours: number): number {
+  return (min + max) / 2 * Math.floor(hours * 3_600 / intervalSec);
 }
 
 export const HOUR_TICKS = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
