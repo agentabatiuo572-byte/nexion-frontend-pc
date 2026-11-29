@@ -59,7 +59,9 @@ import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 type ScalarKey = H9FieldDef["key"];
 type ScalarDrafts = Record<ScalarKey, string>;
 
-const HOME_KEYS: ScalarKey[] = ["homeOnlineCurrent", "homeOnlineStepMin", "homeOnlineStepMax", "homePaidCurrent", "homePaidStepMin", "homePaidStepMax"];
+const ONLINE_GROWTH_KEYS = ["homeOnlineIntervalSec", "homeOnlineStepMin", "homeOnlineStepMax"] as const;
+const PAID_GROWTH_KEYS = ["homePaidIntervalSec", "homePaidStepMin", "homePaidStepMax"] as const;
+const HOME_KEYS: ScalarKey[] = ["homeOnlineCurrent", ...ONLINE_GROWTH_KEYS, "homePaidCurrent", ...PAID_GROWTH_KEYS];
 const NETWORK_KEYS: ScalarKey[] = ["registeredUsersBase", "registeredUsersTickIntervalSec", "registeredUsersTickStepMin", "registeredUsersTickStepMax", "registeredUsersMonthlyGrowthPct"];
 const HISTORY_KEYS: ScalarKey[] = ["fleetDevices", "onlineRatePct", "onlineJitter", "virtualUserCount"];
 const MODULE_KEYS: Record<H9Module, ScalarKey[]> = {
@@ -72,11 +74,13 @@ const DEFAULTABLE: readonly H9Module[] = ["network", "jobs", "history"];
 /** 页面上的字段名和这是什么。说法按后端现行行为写（BF13、BF16、BF30），不用 h9-client 里过时的 hint。 */
 const FIELD_COPY: Record<ScalarKey, { name: string; what: string }> = {
   homeOnlineCurrent: { name: "当前值", what: "App 上在线设备从这个数开始。只有改了它，保存后才从这个数重新开始；没改就接着 App 上已经涨到的数。" },
-  homeOnlineStepMin: { name: "每秒最少增加", what: "开启增长时，每秒在最少和最多之间随机加一个整数，所有用户看到同一个数。" },
-  homeOnlineStepMax: { name: "每秒最多增加", what: "开启增长时，每秒在最少和最多之间随机加一个整数，所有用户看到同一个数。" },
+  homeOnlineIntervalSec: { name: "增长间隔", what: "开启后，每隔这么多秒增加一次在线设备。旧配置沿用 1 秒。例如填 10，最少和最多都填 3，就是每 10 秒增加 3 台。" },
+  homeOnlineStepMin: { name: "每次最少增加", what: "每到增长间隔，在最少和最多之间随机增加整数台。两项填一样就是固定增量。" },
+  homeOnlineStepMax: { name: "每次最多增加", what: "每次增加的设备台数上限，不能小于最少值。" },
   homePaidCurrent: { name: "当前值", what: "App 上累计已发放从这个金额开始。只有改了它，保存后才从这个金额重新开始。这是展示数字，不是真实已完成提现。" },
-  homePaidStepMin: { name: "每秒最少增加", what: "开启增长时，每秒在最少和最多之间随机加一个金额（按整数分）。" },
-  homePaidStepMax: { name: "每秒最多增加", what: "开启增长时，每秒在最少和最多之间随机加一个金额（按整数分）。" },
+  homePaidIntervalSec: { name: "增长间隔", what: "开启后，每隔这么多秒增加一次累计已发放。旧配置沿用 1 秒。例如填 30，最少和最多都填 0.50，就是每 30 秒增加 0.50 USD。" },
+  homePaidStepMin: { name: "每次最少增加", what: "每到增长间隔，在最少和最多之间随机增加一个金额，按分计算。两项填一样就是固定增量。" },
+  homePaidStepMax: { name: "每次最多增加", what: "每次增加的金额上限，不能小于最少值。" },
   registeredUsersBase: { name: "注册人数基数", what: "网络脉搏注册人数从这个数开始推算。改了它，推算起点重置为保存时刻。" },
   registeredUsersTickIntervalSec: { name: "跳动间隔", what: "每隔多少秒加一次人数。三项一起填；改了它，推算起点重置为保存时刻。" },
   registeredUsersTickStepMin: { name: "每次最少增加", what: "每跳一次至少加多少人，可以填 0。" },
@@ -355,7 +359,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     // 完整原请求在确认提交时创建一次；未知后只恢复该记录，不按草稿或理由变化换号。
     const rows: DiffRow[] = H9_FIELDS
       .filter((field) => submitted[field.key] !== data.values[field.key])
-      .map((field) => ({ key: field.key, label: field.key === "homeOnlineCurrent" ? "在线设备" : field.key === "homePaidCurrent" ? "累计已发放" : FIELD_COPY[field.key].name, before: valueText(field.key, data.values[field.key]), after: valueText(field.key, submitted[field.key]) }));
+      .map((field) => ({ key: field.key, label: field.key === "homeOnlineCurrent" ? "在线设备" : field.key === "homePaidCurrent" ? "累计已发放" : HOME_KEYS.includes(field.key) ? field.label : FIELD_COPY[field.key].name, before: valueText(field.key, data.values[field.key]), after: valueText(field.key, submitted[field.key]) }));
     if (!sameBands(submitted.hashratePercentileTable, data.values.hashratePercentileTable)) {
       const before = data.values.hashratePercentileTable, after = submitted.hashratePercentileTable;
       const band = (row?: H9PercentileBand) => row ? `${count(row.tops)} TOPS · ${row.cumPct}%` : "没有";
@@ -368,7 +372,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     const fleetChanged = nextValues.fleetDevices !== data.values.fleetDevices;
     const virtualZero = nextValues.virtualUserCount === 0 && data.values.virtualUserCount !== 0;
     const currentChanged = nextValues.homeOnlineCurrent !== data.values.homeOnlineCurrent || nextValues.homePaidCurrent !== data.values.homePaidCurrent;
-    const stepsChanged = (["homeOnlineStepMin", "homeOnlineStepMax", "homePaidStepMin", "homePaidStepMax"] as const).some((key) => nextValues[key] !== data.values[key]);
+    const onlineGrowthChanged = ONLINE_GROWTH_KEYS.some((key) => nextValues[key] !== data.values[key]);
     const label = moduleLabel(module);
     const title = toggled ? (submitted.homeDisplayEnabled ? "开启首页数字增长" : "暂停首页数字增长") : `保存${label}`;
     // 环境要等 App 显示读到才知道；没读到时按正式 / 测试两种写。
@@ -379,15 +383,16 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     const jobsClause = (enabled: boolean) => data.values.activeJobsBase == null ? "全球作业未发布，App 上仍是「—」"
       : sandbox ? "测试环境的全球作业只显示基座，不增长"
         : enabled ? `全球作业接着 App 上现在的数，${growthNote}` : "全球作业跟着一起停住";
+    const homeCadence = `在线设备每 ${count(submitted.homeOnlineIntervalSec)} 秒增加一次，累计已发放每 ${count(submitted.homePaidIntervalSec)} 秒增加一次`;
     const impactText = toggled
       ? submitted.homeDisplayEnabled
-        ? `开启后 App 的在线设备和累计已发放每秒在区间内随机增加，${currentChanged ? "从你填的新当前值开始" : "接着 App 上现在的数继续"}；${jobsClause(true)}。`
+        ? `开启后 App 的${homeCadence}，${currentChanged ? "从你填的新当前值开始" : "接着 App 上现在的数继续"}；${jobsClause(true)}。`
         : `暂停后 App 的在线设备和累计已发放停住不再增加，${currentChanged ? "停在你填的新当前值" : "已打开的页面最多再涨约一分钟，所有页面停在同一个数"}，再开启从那里接着涨；${jobsClause(false)}。`
-      : module === "home" ? `保存后按新参数生成 App 首页的展示数字，${currentChanged ? "从你填的新当前值开始" : "接着 App 上现在的数继续"}；${jobsClause(data.values.homeDisplayEnabled)}；增长开关不变。`
+      : module === "home" ? `保存后${submitted.homeDisplayEnabled ? "" : "保持暂停。下次开启后，"}${homeCadence}，${currentChanged ? "从你填的新当前值开始" : "接着 App 上现在的数继续"}；${jobsClause(data.values.homeDisplayEnabled)}。`
         : module === "network" ? (memberModels?.resets ? "保存后 App 网络脉搏的注册人数从新基数、在保存时刻重新开始推算。" : "保存后 App 网络脉搏的注册人数按新的月增长率、从原推算起点重算整段。")
           : module === "jobs" ? !jobsBaseChanged ? "全球作业基座没变，App 上的数照常。" : nextValues.activeJobsBase == null ? "保存后 App 首页、赚取页任务中心和全球网络页不显示全球作业数。" : `保存后 App 首页、赚取页任务中心和全球网络页的全球作业从 ${count(nextValues.activeJobsBase)} 重新起算。`
             : "这组参数 App 正式页面不读，保存后只改变这页的历史估算。";
-    const homeCompare = (module === "home" || toggled) && stepsChanged;
+    const homeCompare = (module === "home" || toggled) && onlineGrowthChanged;
     const facts = <ConfirmFacts rows={rows} facts={<>
         <Fact k="改的是">{label}</Fact>
         <Fact k="主配置版本"><Change from={`v${data.version}`} to={`v${data.version + 1}`} /></Fact>
@@ -405,11 +410,11 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       </Notice>}
       {virtualZero && <Notice tone="neutral">虚拟人口填了 0：历史估算分母只按注册账号总数（{count(data.realUserCount)} 人）算。</Notice>}
       {homeCompare && <div className="h9-confirm-chart">
-        <p className="h9-chart-title">开启时接下来 24 小时平均增加的在线设备</p>
+         <p className="h9-chart-title">开启时接下来 24 小时平均增加的在线设备（每 2 小时取点）</p>
         <TrendLines label="新旧参数下 24 小时在线设备平均增加量" ticks={HOUR_LABELS} height={120} format={(value) => `${count(Math.round(value))} 台`} axisFormat={axisShort("台")}
           series={[
-            { key: "before", label: "现在的参数", slot: "other", values: HOUR_TICKS.map((hour) => averageGain(data.values.homeOnlineStepMin, data.values.homeOnlineStepMax, hour)) },
-            { key: "after", label: "改后", slot: 2, values: HOUR_TICKS.map((hour) => averageGain(nextValues.homeOnlineStepMin, nextValues.homeOnlineStepMax, hour)) },
+            { key: "before", label: "现在的参数", slot: "other", values: HOUR_TICKS.map((hour) => averageGain(data.values.homeOnlineStepMin, data.values.homeOnlineStepMax, data.values.homeOnlineIntervalSec, hour)) },
+            { key: "after", label: "改后", slot: 2, values: HOUR_TICKS.map((hour) => averageGain(nextValues.homeOnlineStepMin, nextValues.homeOnlineStepMax, nextValues.homeOnlineIntervalSec, hour)) },
           ]} />
       </div>}
       {module === "network" && jumpNotice}
@@ -443,7 +448,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       run: async (reason) => {
         const recovering = !!command && pendingH9Command("main")?.commandKey === command.commandKey;
         if (!recovering && (!ready.current || data.version !== currentVersion.current)) throw new Error("H9_CURRENT_READ_REQUIRED");
-        command ??= prepareH9PublicStats(submitted, data.version, reason, {
+        command ??= prepareH9PublicStats(submitted, data, reason, {
           module, title, action: `保存${label}`, impact: impactText, change: change || title,
           rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
           extraFacts: [
@@ -590,7 +595,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const renderField = (key: ScalarKey) => {
     const field = H9_FIELDS.find((item) => item.key === key)!;
-    const pending = key === "activeJobsBase" && !jobsBaseSupported;
+    const unsupported = key === "activeJobsBase" && !jobsBaseSupported
+      || (key === "homeOnlineIntervalSec" || key === "homePaidIntervalSec") && !data.homeIntervalsSupported;
     const defaultable = DEFAULTABLE.includes(module);
     const isDefault = defaultable && h9DraftText(values[key]) === h9DraftText(data.defaults[key]) && values[key] !== undefined;
     const unit = MONEY_KEYS.has(key) ? PAID_UNIT : field.unit;
@@ -598,15 +604,15 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     const defaultText = defaultable && !isDefault ? `默认 ${data.defaults[key] == null ? "不发布" : `${count(data.defaults[key])} ${field.unit}`}` : "";
     return <Field key={key} label={<>{FIELD_COPY[key].name}{isDefault && <StatusTag tone="neutral">默认值</StatusTag>}</>}
       explain={FIELD_COPY[key].what} hint={range}
-      help={[field.clearable ? "留空表示不发布" : pending ? "这一项目前还不支持，暂时不能改" : "", defaultText].filter(Boolean).join("；") || undefined}
+      help={[unsupported ? "这一项目前还不支持，暂时不能改" : field.clearable ? "留空表示不发布" : "", defaultText].filter(Boolean).join("；") || undefined}
       error={fieldErrors[key] || undefined}>
       {(control) => <NumberInput {...control}
         aria-label={`${field.label}目标值`}
         unit={unit} min={field.min} max={field.max} step={field.step}
         inputMode={field.integer ? "numeric" : "decimal"}
         value={drafts[key]}
-        placeholder={pending ? "暂不支持" : field.clearable ? "不发布" : undefined}
-        disabled={!canWrite || loading || !!error || saving || !!pendingH9Command("main") || pending}
+        placeholder={unsupported ? "暂不支持" : field.clearable ? "不发布" : undefined}
+        disabled={!canWrite || loading || !!error || saving || !!pendingH9Command("main") || unsupported}
         onChange={(event) => setDraft(key, event.target.value)} />}
     </Field>;
   };
@@ -628,29 +634,32 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const shown = display?.homeDisplay ?? null;
   const appMembers = display?.registeredUsers ?? null;
   const homeDraftValid = HOME_KEYS.every((key) => !fieldErrors[key]);
-  const homeStepsDirty = (["homeOnlineStepMin", "homeOnlineStepMax", "homePaidStepMin", "homePaidStepMax"] as const).some((key) => drafts[key].trim() !== h9DraftText(values[key]));
-  const homeSeries = (min: number, max: number) => HOUR_TICKS.map((hour) => averageGain(min, max, hour));
+  const homeSeries = (min: number, max: number, intervalSec: number) => HOUR_TICKS.map((hour) => averageGain(min, max, intervalSec, hour));
   const growthChart = (kind: "online" | "paid") => {
-    const [minKey, maxKey] = kind === "online" ? ["homeOnlineStepMin", "homeOnlineStepMax"] as const : ["homePaidStepMin", "homePaidStepMax"] as const;
-    const showDraft = homeStepsDirty && homeDraftValid;
+    const keys = kind === "online" ? ONLINE_GROWTH_KEYS : PAID_GROWTH_KEYS;
+    const [intervalKey, minKey, maxKey] = keys;
+    const showDraft = homeDraftValid && keys.some((key) => drafts[key].trim() !== h9DraftText(values[key]));
     const format = kind === "online" ? (value: number) => `${count(Math.round(value))} 台` : (value: number) => paid(Number(value.toFixed(2)));
-    const perDay = (min: number, max: number) => kind === "online" ? `${count(min * 86_400)}–${count(max * 86_400)} 台` : `${usd(usdProduct(min, 86_400))}–${usd(usdProduct(max, 86_400))} USD`;
+    const perDay = (min: number, max: number, intervalSec: number) => {
+      const increments = Math.floor(86_400 / intervalSec);
+      return kind === "online" ? `${count(min * increments)}–${count(max * increments)} 台` : `${usd(usdProduct(min, increments))}–${usd(usdProduct(max, increments))} USD`;
+    };
     return <div className="h9-chart">
-      <p className="h9-chart-title">{kind === "online" ? "在线设备" : "累计已发放（USD）"} · 开启时 24 小时平均增加</p>
+      <p className="h9-chart-title">{kind === "online" ? "在线设备" : "累计已发放（USD）"} · 开启时 24 小时平均增加（每 2 小时取点）</p>
       <TrendLines label={`${kind === "online" ? "在线设备" : "累计已发放"}开启后 24 小时平均增加量`} ticks={HOUR_LABELS} height={120} format={format} axisFormat={axisShort(kind === "online" ? "台" : "")}
         series={[
-          { key: "saved", label: "现在的参数", slot: showDraft ? "other" : 2, values: homeSeries(values[minKey], values[maxKey]) },
-          ...(showDraft ? [{ key: "draft", label: "填写中", slot: 2 as const, values: homeSeries(num(drafts[minKey]), num(drafts[maxKey])) }] : []),
+          { key: "saved", label: "现在的参数", slot: showDraft ? "other" : 2, values: homeSeries(values[minKey], values[maxKey], values[intervalKey]) },
+          ...(showDraft ? [{ key: "draft", label: "填写中", slot: 2 as const, values: homeSeries(num(drafts[minKey]), num(drafts[maxKey]), num(drafts[intervalKey])) }] : []),
         ]} />
-      <p className="h9-chart-note">一天增加 {perDay(values[minKey], values[maxKey])}{showDraft && <>，改后 {perDay(num(drafts[minKey]), num(drafts[maxKey]))}</>}</p>
+      <p className="h9-chart-note">一天增加 {perDay(values[minKey], values[maxKey], values[intervalKey])}{showDraft && <>，改后 {perDay(num(drafts[minKey]), num(drafts[maxKey]), num(drafts[intervalKey]))}</>}</p>
     </div>;
   };
 
   const homeModule = <div className="rd-split h9-module" data-detail="" data-even="" hidden={module !== "home"} {...ids.panel("home")} aria-label="首页数字增长">
-    <Panel title="App 上的样子" icon={Smartphone} tone="role-2" explain="App 介绍页、首页和网络脉搏的在线设备都是这个数；累计已发放在介绍页。数字由系统按秒生成，所有用户看到同一个数。">
+    <Panel title="App 上的样子" icon={Smartphone} tone="role-2" explain="App 介绍页、首页和网络脉搏的在线设备都是这个数；累计已发放在介绍页。所有用户看到同一组展示数字。">
       <AppPreview where="App 介绍页 · 网络脉搏"
-        explain={<><p>增长开着时，两个数每秒在区间里随机增加，所有用户看到同一个数；暂停后停在暂停那一刻，再开启从那里接着涨。保存参数不会改开关。</p><p>App 页面开着时一般 60 秒内读到新参数，退到后台或断网时不保证。</p></>}
-        status={values.homeDisplayEnabled ? <><StatusTag tone="progress">增长中</StatusTag>每秒在区间里随机增加</> : <><StatusTag tone="neutral">已暂停</StatusTag>App 上的数停住不动</>}>
+        explain={<><p>增长开着时，两个数按各自间隔增加，每次在设定范围内取值。暂停后冻结，再开启从冻结值接着涨。保存参数不会改开关。</p><p>App 页面开着时一般 60 秒内读到新参数，退到后台或断网时不保证。</p></>}
+        status={values.homeDisplayEnabled ? <><StatusTag tone="progress">增长中</StatusTag>在线设备每 {count(values.homeOnlineIntervalSec)} 秒增加，累计已发放每 {count(values.homePaidIntervalSec)} 秒增加</> : <><StatusTag tone="neutral">已暂停</StatusTag>App 上的数停住不动</>}>
         <AppNumber label={shown ? "在线设备 · App 显示" : "在线设备 · 设定值"} value={count(shown ? shown.onlineDevices : values.homeOnlineCurrent)} unit="台"
           sub={shown ? `设定值 ${count(values.homeOnlineCurrent)} 台` : undefined} />
         <AppNumber label={<>{shown ? "累计已发放 · App 显示" : "累计已发放 · 设定值"}<Explain label="累计已发放的单位" content={shown ? APP_PAID_NOTE : PAID_UNIT_NOTE} /></>}
@@ -669,11 +678,13 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       <div className="h9-group">
         <h3 className="h9-group-title">在线设备</h3>
         {renderField("homeOnlineCurrent")}
+        {renderField("homeOnlineIntervalSec")}
         <div className="h9-pair">{renderField("homeOnlineStepMin")}{renderField("homeOnlineStepMax")}</div>
       </div>
       <div className="h9-group">
         <h3 className="h9-group-title">累计已发放<Explain label="累计已发放的单位" content={PAID_UNIT_NOTE} /> <span className="h9-group-rule">金额最多两位小数，多了不能保存</span></h3>
         {renderField("homePaidCurrent")}
+        {renderField("homePaidIntervalSec")}
         <div className="h9-pair">{renderField("homePaidStepMin")}{renderField("homePaidStepMax")}</div>
       </div>
       {toolbar()}

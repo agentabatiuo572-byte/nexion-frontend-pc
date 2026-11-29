@@ -124,7 +124,7 @@ const specSource = read(SPEC, "FEAT-HOME02 规格");
 const uniKeys = uniSource ? interfaceKeys(uniSource, "PublicStatsConfig", "前端") : new Set();
 const adminKeys = adminSource ? interfaceKeys(adminSource, "H9PublicStatsValues", "后台") : new Set();
 // Home display settings are consumed by the server batch endpoint, not the legacy publicStats object.
-const HOME_DISPLAY_KEYS = new Set(["homeOnlineCurrent", "homeOnlineStepMin", "homeOnlineStepMax", "homePaidCurrent", "homePaidStepMin", "homePaidStepMax", "homeDisplayEnabled"]);
+const HOME_DISPLAY_KEYS = new Set(["homeOnlineCurrent", "homeOnlineIntervalSec", "homeOnlineStepMin", "homeOnlineStepMax", "homePaidCurrent", "homePaidIntervalSec", "homePaidStepMin", "homePaidStepMax", "homeDisplayEnabled"]);
 for (const key of HOME_DISPLAY_KEYS) {
   if (!adminKeys.has(key)) failures.push(`A 首页展示控制项缺失: ${key}`);
 }

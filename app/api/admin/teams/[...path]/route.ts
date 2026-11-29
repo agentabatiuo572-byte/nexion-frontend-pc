@@ -93,8 +93,9 @@ function backendPath(parts: string[], method: string) {
   }
   if (method === "GET") {
     const read = parts.join("/");
-    if (read === "v8-review-candidates" || read === "ranks/salary/claims") return `/api/admin/teams/${read}`;
-    if (read === "public-v-ranks") return "/api/config/v-ranks";
+    if (read === "v8-review-candidates" || read === "ranks/salary/claims" || read === "public-v-ranks") {
+      return `/api/admin/teams/${read}`;
+    }
   }
   if (parts.length === 1 && parts[0] === "promotion-log") {
     return "/api/admin/teams/promotion-log";

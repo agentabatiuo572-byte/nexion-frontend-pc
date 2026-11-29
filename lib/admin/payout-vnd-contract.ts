@@ -1,8 +1,10 @@
 import { parseStrictFiniteNumber } from "./strict-number.ts";
 
+export const FX_SPREAD_MAX = 50;
+
 /** 8 项的名字、单位和范围，和后端 PayoutVndConfigService.validOperationalValues 一致。金额单位是 USDT，接口键名里的 Usd 不改。 */
 export const PAYOUT_VND_FIELDS = {
-  sellSpreadPct: { label: "卖出点差", unit: "%", min: 0, max: 3, step: 0.01 },
+  sellSpreadPct: { label: "卖出点差", unit: "%", min: 0, max: FX_SPREAD_MAX, step: 0.01 },
   quoteTtlMinWithdraw: { label: "提现报价有效期", unit: "分钟", min: 1, max: 60, step: 1, integer: true },
   requoteTolerancePct: { label: "重报价偏差阈值", unit: "%", min: 0, max: 10, step: 0.1 },
   feeRatePct: { label: "提现费率", unit: "%", min: 0, max: 5, step: 0.1 },
@@ -85,7 +87,7 @@ export function normalizePayoutVndConfig(value: unknown): PayoutVndConfig {
   const defaults = values(source.defaults, "defaults");
   const version = number(source.version, "version", 0, Number.MAX_SAFE_INTEGER, true);
   const baseRateVndPerUsdt = number(source.baseRateVndPerUsdt, "baseRateVndPerUsdt", 20000, 35000);
-  const buySpreadPct = number(source.buySpreadPct, "buySpreadPct", 0, 3);
+  const buySpreadPct = number(source.buySpreadPct, "buySpreadPct", 0, FX_SPREAD_MAX);
   const channelEnabled = boolean(source.channelEnabled, "channelEnabled");
   const providerReady = boolean(source.providerReady, "providerReady");
   const providerStatusAvailable = boolean(source.providerStatusAvailable, "providerStatusAvailable");
