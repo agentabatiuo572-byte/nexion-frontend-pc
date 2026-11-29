@@ -8,7 +8,7 @@ import type { OpsSku, PurchaseGate } from "@/lib/admin/platform-types";
 import type { E1GenerationGateData } from "@/lib/admin/e1-client";
 import { isE1DisplaySoldBase, isE1StoreSortOrder } from "@/lib/admin/e1-overview-contract";
 import type { StateTone } from "@/app/components/rd";
-import { SKU_SERIES_CODES, supportsDeviceMonthlyTarget, type SkuSeriesCode } from "@/lib/admin/device-monthly-target";
+import type { ProductSeries } from "@/lib/admin/product-series";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
 import { containsHan } from "@/lib/admin/content-language-rules";
 import { skuBadgeKind, skuBadgeValue, skuTaglineTranslationUpdate, type SkuBadgeKind } from "@/lib/admin/e1-product-copy";
@@ -102,7 +102,7 @@ export function effCurve(early: number, mid: number, late: number, stage1: numbe
 
 // ── SKU 表单 = 前端 Product 全字段镜像。input 一律 string,提交时 formToSku 转结构化 OpsSku ──
 export const EMPTY_SKU_FORM = {
-  name: "", id: "", tier: "", seriesCode: "", tagline: "", taglineZh: "", taglineVi: "", badge: "", badgeKind: "none" as SkuBadgeKind, badgeKindChanged: false,
+  name: "", id: "", tier: "", seriesCode: "", catalogSeriesCode: "", tagline: "", taglineZh: "", taglineVi: "", badge: "", badgeKind: "none" as SkuBadgeKind, badgeKindChanged: false,
   gpuCount: "", specDocumentTitle: "", specDocumentUrl: "",
   gpu: "", vram: "", hashRate: "", power: "", datacenter: "", uptime: "", warranty: "", phoneDailyEarn: "", phoneDailyEarnNEX: "",
   allowedPoolCodes: [] as string[],
@@ -135,19 +135,23 @@ export function parseSkuStoreSortOrder(input: string): number | undefined {
   return /^-?\d+$/.test(input.trim()) && isE1StoreSortOrder(value) ? value : undefined;
 }
 
-type SkuSeriesError = "SKU_SERIES_REQUIRED" | "SKU_SERIES_INVALID" | "SKU_SERIES_TYPE_MISMATCH" | "SKU_SERIES_LOCKED";
+type SkuSeriesError = "SKU_SERIES_REQUIRED" | "SKU_SERIES_INVALID" | "SKU_SERIES_TYPE_MISMATCH" | "SKU_SERIES_LOCKED" | "SKU_SERIES_DISABLED";
 
-export function skuSeriesChoices(tier: string, existing?: OpsSku): SkuSeriesCode[] {
-  const originalType: string | undefined = existing?.productType;
-  const isShare = existing ? originalType === "SHARE" || originalType === "CLOUD_SHARE" : tier.trim() === "Share";
-  return SKU_SERIES_CODES.filter(code => (code === "CLOUD_SHARE") === isShare);
+export function skuSeriesChoices(tier: string, series: readonly ProductSeries[], existing?: OpsSku): ProductSeries[] {
+  const originalType = existing?.productType;
+  const isShare = existing ? originalType === "SHARE" : tier.trim() === "Share";
+  return series.filter(row => (row.ruleFamily === "CLOUD_SHARE") === isShare);
 }
 
-export function validateSkuSeries(f: Pick<SkuForm, "seriesCode" | "tier">, existing?: OpsSku): SkuSeriesError | null {
-  if (!f.seriesCode.trim()) return "SKU_SERIES_REQUIRED";
-  if (!supportsDeviceMonthlyTarget(f.seriesCode)) return "SKU_SERIES_INVALID";
-  if (!skuSeriesChoices(f.tier, existing).includes(f.seriesCode)) return "SKU_SERIES_TYPE_MISMATCH";
-  if (existing?.seriesLocked === true && f.seriesCode !== existing.seriesCode) return "SKU_SERIES_LOCKED";
+export function validateSkuSeries(f: Pick<SkuForm, "seriesCode" | "catalogSeriesCode" | "tier">, series: readonly ProductSeries[], existing?: OpsSku): SkuSeriesError | null {
+  const code = f.catalogSeriesCode || f.seriesCode;
+  const prior = existing?.catalogSeriesCode ?? existing?.seriesCode;
+  if (!code.trim()) return "SKU_SERIES_REQUIRED";
+  if (existing?.seriesLocked && code !== prior) return "SKU_SERIES_LOCKED";
+  const selected = series.find(row => row.code === code);
+  if (!selected) return "SKU_SERIES_INVALID";
+  if (!skuSeriesChoices(f.tier, series, existing).includes(selected)) return "SKU_SERIES_TYPE_MISMATCH";
+  if (!selected.enabled && code !== prior) return "SKU_SERIES_DISABLED";
   return null;
 }
 
@@ -209,7 +213,7 @@ export function skuToForm(s: OpsSku): SkuForm {
   const gpuParts = splitGpu(s.gpu);
   const badgeKind = skuBadgeKind(s.badge);
   return {
-    name: s.name ?? "", id: s.id ?? "", tier: s.tier ?? "", seriesCode: s.seriesCode ?? "", tagline: s.tagline ?? "",
+    name: s.name ?? "", id: s.id ?? "", tier: s.tier ?? "", seriesCode: s.seriesCode ?? "", catalogSeriesCode: s.catalogSeriesCode ?? "", tagline: s.tagline ?? "",
     taglineZh: s.taglineTranslations?.zh ?? "", taglineVi: s.taglineTranslations?.vi ?? "",
     badgeKind, badge: badgeKind === "custom" ? s.badge ?? "" : "", badgeKindChanged: false,
     gpuCount: gpuParts.count, specDocumentTitle: s.specDocumentTitle ?? "", specDocumentUrl: s.specDocumentUrl ?? "",
@@ -453,7 +457,7 @@ export function formToSku(f: SkuForm, existing?: OpsSku, displayControlsSupporte
   const stockTrim = f.stock.trim();
   const sku: OpsSku = {
     name: f.name.trim(), id: existing?.id ?? "",
-    tier: f.tier, seriesCode: f.seriesCode || undefined, tagline: f.tagline.trim() || undefined,
+    tier: f.tier, seriesCode: f.seriesCode || undefined, catalogSeriesCode: f.catalogSeriesCode || undefined, tagline: f.tagline.trim() || undefined,
     taglineTranslations: skuTaglineTranslationUpdate(f, existing?.taglineTranslations),
     // An untouched legacy badge is kept as stored, except a preset written in Chinese (e.g. 升级首选), which the
     // operator cannot fix by picking the same option again: it is saved as that preset's English value.

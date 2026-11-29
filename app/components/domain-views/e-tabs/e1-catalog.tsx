@@ -111,7 +111,7 @@ const E1_FIELD_LABELS: Record<string, string> = {
 
 /** 所属系列：只显示名称；没有系列写「未设系列」，不按编号推导。锁定时问号里说明为什么不能改。 */
 function E1SeriesValue({ sku }: { sku: OpsSku }) {
-  return <>{skuSeriesText(sku.seriesCode)}{sku.seriesLocked === true && <> · 已锁定<Explain label="所属系列为什么锁定" content="这件商品已有订单或已发出设备，系列不能再改。其他资料可以照常修改。" /></>}</>;
+  return <>{sku.catalogSeriesName ?? skuSeriesText(sku.seriesCode)}{sku.seriesLocked === true && <> · 已锁定<Explain label="所属系列为什么锁定" content="这件商品已有订单或已发出设备，系列不能再改。其他资料可以照常修改。" /></>}</>;
 }
 /** 剩余配额：有上限才有；服务端给了就用服务端的，旧后端按 上限 − 已售 算。 */
 function e1QuotaLeft(sku: OpsSku): number | null {
@@ -447,7 +447,7 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
           <div className="e1-product-media"><SkuMediaThumb sku={s} />{s.badge && <span className="e1-badge" title={nexGridBrandText(skuBadgeReviewText(s.badge) ?? s.badge)}>{skuBadgeKind(s.badge) === "custom" ? nexGridBrandText(s.badge) : SKU_BADGE_OPTIONS.find(option => option.value === skuBadgeKind(s.badge))?.label}</span>}</div>
           <div className="e1-product-title">
             <div className="e1-product-name"><h3>{canWrite ? <E1MiddleText text={s.name} /> : <button className="rd-link e1-detail-link" aria-label={`商品资料 ${s.name}`} onClick={() => openDetail(s.id)}><E1MiddleText text={s.name} /></button>}</h3><StatusTag tone={s.status === "on" && s.publishBlocked === false ? "ok" : s.status === "off" ? "done" : "neutral"} icon={s.status === "on" ? CheckCircle2 : s.status === "off" ? Archive : FileText}>{e1Value(s.status)}</StatusTag></div>
-            <div className="e1-product-id"><span title={s.id}>{s.id}</span><span>{operatorSkuTier(s.tier ?? "")}</span>{hasUnsupportedSeries(s) ? <StatusTag tone="warn" icon={ShieldAlert}>{skuSeriesText(s.seriesCode)}</StatusTag> : <span>{skuSeriesText(s.seriesCode)} 系列</span>}{s.lifecycle === "legacy" && <StatusTag tone="done" icon={Archive}>已停产</StatusTag>}</div>
+            <div className="e1-product-id"><span title={s.id}>{s.id}</span><span>{operatorSkuTier(s.tier ?? "")}</span>{hasUnsupportedSeries(s) ? <StatusTag tone="warn" icon={ShieldAlert}>{skuSeriesText(s.seriesCode)}</StatusTag> : <span>{s.catalogSeriesName ?? skuSeriesText(s.seriesCode)} 系列</span>}{s.lifecycle === "legacy" && <StatusTag tone="done" icon={Archive}>已停产</StatusTag>}</div>
             <div className="e1-product-price"><strong><E1Amount value={s.price} /> <small>USD</small></strong></div>
           </div>
         </div>

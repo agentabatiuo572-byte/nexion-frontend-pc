@@ -1,3 +1,4 @@
+import { fetchProductSeries, type ProductSeriesCatalog } from "./product-series";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import type { OpsSku } from "@/lib/admin/platform-types";
 import { isSkuTaglineTranslations, type SkuTaglineTranslations } from "@/lib/admin/e1-product-copy";
@@ -160,6 +161,7 @@ export interface E1GenerationGateData {
 }
 
 export interface E1CatalogSnapshot {
+  seriesCatalog?: ProductSeriesCatalog;
   skus: OpsSku[];
   gates: E1GenerationGateData;
   bundleDiscount: E1BundleDiscount;
@@ -334,6 +336,7 @@ function toSkuPayload(sku: OpsSku, reason: string, operator: string, displayCont
   return {
     allowedPoolCodes: sku.allowedPoolCodes,
     skuId: sku.id || undefined,
+    catalogSeriesCode: sku.catalogSeriesCode,
     name: sku.name,
     tier: sku.tier,
     seriesCode: sku.seriesCode,
@@ -409,8 +412,10 @@ async function withFreshSkuMediaPreview(sku: OpsSku): Promise<OpsSku> {
   }
 }
 
-export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" | "invalidSkus">> {
-  const rawSkuPage = await e1Request<unknown>("/skus?pageNum=1&pageSize=100");
+export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" | "invalidSkus" | "seriesCatalog">> {
+  const [rawSkuPage, seriesCatalog] = await Promise.all([
+    e1Request<unknown>("/skus?pageNum=1&pageSize=100"), fetchProductSeries().catch(() => undefined),
+  ]);
   const firstSkuPage = parseE1SkuPage<BackendSku>(rawSkuPage);
   if (firstSkuPage.pageNum !== 1) throw new Error("E1_SKU_PAGINATION_CONTRACT_INVALID");
   const skuRows = [...firstSkuPage.records];
@@ -437,7 +442,17 @@ export async function fetchE1Products(): Promise<Pick<E1CatalogSnapshot, "skus" 
   // E1 与 App 读同一张 nx_product;一行历史取值不该把运营后台的商品目录清成 0。
   const { valid, invalid } = inspectE1SkuPage<BackendSku>({ ...firstSkuPage, records: skuRows });
   const skus = await Promise.all(valid.map(fromSku).map(withFreshSkuMediaPreview));
-  return { skus, invalidSkus: invalid };
+  if (seriesCatalog) {
+    const byCode = new Map(seriesCatalog.series.map(series => [series.code, series]));
+    for (const sku of skus) {
+      const code = seriesCatalog.assignments[sku.id] ?? sku.seriesCode;
+      if (code && byCode.has(code)) {
+        sku.catalogSeriesCode = code;
+        sku.catalogSeriesName = byCode.get(code)?.name;
+      }
+    }
+  }
+  return { skus, invalidSkus: invalid, seriesCatalog };
 }
 
 /** Recheck the catalog whenever either the SKU data or the capability response changes. */

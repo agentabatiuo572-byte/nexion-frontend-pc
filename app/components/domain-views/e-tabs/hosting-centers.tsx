@@ -13,6 +13,7 @@ import {
 } from "@/app/components/rd";
 import { OperationConfirmModal } from "../design-kit";
 import { E1Page } from "./e1-page";
+import { ProductSeriesPage } from "./product-series";
 import { RECOVERY_LINE, RecoveryPanel, recoveryTitle, type RecoveryItem } from "./e-command-check";
 import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
@@ -464,22 +465,27 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
   </RdPage>;
 }
 
-type Area = "catalog" | "hosting";
+type Area = "catalog" | "hosting" | "series";
 
 /** E1 路由下的两个视图：商品管理与上架条件（默认）、托管机房（页头按钮进入）。用网址里的 area=hosting 记住当前视图。 */
 export function E1Area() {
   const canRead = useAdminAuth(s => s.session?.authorities.includes("device_e1_read") ?? false);
   const [area, setArea] = useState<Area>("catalog");
   const [focusTo, setFocusTo] = useState<string | null>(null);
-  useEffect(() => { if (new URLSearchParams(window.location.search).get("area") === "hosting") setArea("hosting"); }, []);
+  useEffect(() => {
+    const area = new URLSearchParams(window.location.search).get("area");
+    if (area === "hosting" || area === "series") setArea(area);
+  }, []);
   useEffect(() => { if (focusTo) { document.getElementById(focusTo)?.focus(); setFocusTo(null); } }, [focusTo, area]);
   const change = (next: Area) => {
     setArea(next);
-    setFocusTo(next === "hosting" ? "hc-back" : "e1-hosting-entry");
+    setFocusTo(next === "hosting" ? "hc-back" : next === "series" ? "series-back" : area === "series" ? "e1-series-entry" : "e1-hosting-entry");
     const url = new URL(window.location.href);
-    if (next === "hosting") url.searchParams.set("area", "hosting"); else url.searchParams.delete("area");
+    if (next === "catalog") url.searchParams.delete("area"); else url.searchParams.set("area", next);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   };
   if (!canRead) return <E1Page />;
-  return area === "hosting" ? <HostingCentersPage onBack={() => change("catalog")} /> : <E1Page onOpenHosting={() => change("hosting")} />;
+  if (area === "hosting") return <HostingCentersPage onBack={() => change("catalog")} />;
+  if (area === "series") return <ProductSeriesPage onBack={() => change("catalog")} />;
+  return <E1Page onOpenHosting={() => change("hosting")} onOpenSeries={() => change("series")} />;
 }

@@ -45,6 +45,8 @@ export interface OpsSku {
   purchaseQuotaHeld?: number | null;
   purchaseQuotaRemaining?: number | null;
   seriesCode?: string | null;
+  catalogSeriesCode?: string;
+  catalogSeriesName?: string;
   readonly seriesLocked?: boolean;
   allowedPoolCodes?: string[];
   productTaskPolicyVersion?: number;

@@ -189,7 +189,7 @@ export function e1SkuDiff(before: OpsSku | undefined, after: OpsSku, raw?: SkuFo
       : undefined;
     const typed = typeof input === "string" && input.trim() ? input : undefined;
     const next = key === "monthlyTargetUsdt" && after.monthlyTargetUsdt != null ? `${target(after)} ${unit}` : typed !== undefined ? `${unit && unit !== "%" ? shown ? e1Amount(typed) : e1Decimal(typed) : e1Number(typed)}${unit ? ` ${unit}` : ""}` : value(after);
-    if (key === "seriesCode") return { key, label, before: before ? skuSeriesText(before.seriesCode) : "未创建", after: skuSeriesText(after.seriesCode), note: undefined };
+    if (key === "seriesCode") return { key, label, before: before ? before.catalogSeriesName ?? skuSeriesText(before.seriesCode) : "未创建", after: after.catalogSeriesName ?? skuSeriesText(after.seriesCode), note: undefined };
     const previous = before ? key === "monthlyTargetUsdt" && before.monthlyTargetUsdt != null ? `${target(before)} ${unit}` : value(before) : "未创建";
     const previousNumeric = mode !== "proposal" && before ? e1NumericReviewValue(key, before[key]) : undefined;
     const sameNumber = previousNumeric !== undefined && previousNumeric === e1NumericReviewValue(key, typed ?? after[key]);
