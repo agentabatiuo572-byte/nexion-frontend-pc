@@ -33,7 +33,7 @@ export function PolicyChanges({ before, after }: { before: Policy | null; after:
     <Fact k="下载目标"><Change from={before?.downloadUrl ?? "—"} to={after?.downloadUrl ?? "—"} /></Fact>
   </Facts><details><summary>产物与三语文案对照</summary><Facts>
     <Fact k="产物编号"><Change from={before?.artifactId ?? "—"} to={after?.artifactId ?? "—"} /></Fact>
-    <Fact k="包文件 SHA-256"><Change from={isSigningRelease(before) ? "超级签人工核对" : before?.sha256 || "—"}
+    <Fact k="SHA-256"><Change from={isSigningRelease(before) ? "超级签人工核对" : before?.sha256 || "—"}
       to={isSigningRelease(after) ? "超级签人工核对" : after?.sha256 || "—"} /></Fact>
     {languageOptions.map(({ value, label }) => <Fact key={value} k={`${label} · 更新说明`}>
       <Change from={before?.notes[value] || "—"} to={after?.notes[value] || "—"} /></Fact>)}
@@ -178,7 +178,7 @@ export function AppVersionCommand({ state, action, language, selectedArtifact, o
       {artifact && <Fold inset defaultOpen title="产物资料" summary={artifactName(artifact)}><Facts>
         <Fact k="版本名称">{artifact.versionName}</Fact><Fact k={resource ? "资源构建号" : "安装包构建号"}>{artifact.latestBuild}</Fact>
         <Fact k="更新方式">{artifact.updateType === "package" ? "官方整包" : "已核实资源包"}</Fact>
-        <Fact k="下载目标">{artifact.downloadUrl}</Fact><Fact k="包文件 SHA-256">{isSigningRelease(artifact) ? "超级签人工核对" : artifact.sha256}</Fact>
+        <Fact k="下载目标">{artifact.downloadUrl}</Fact><Fact k="SHA-256">{isSigningRelease(artifact) ? "超级签人工核对" : artifact.sha256}</Fact>
         {artifact.updateType === "resource" && <Fact k="适用基座构建号">{artifact.minNativeBuild} 至 {artifact.maxNativeBuild}</Fact>}
       </Facts></Fold>}
       </>}
