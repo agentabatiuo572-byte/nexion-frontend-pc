@@ -3,7 +3,7 @@
  * 内容来自后端 origin/test 的 PayoutVndConfigService、BankWithdrawalPricing、BankWithdrawalService，
  * App 和 H5 Lite 的 wallet-withdraw-bank.vue；写不准的不写（DP-33）。默认值由页面按接口的 defaults 补上。
  */
-import type { PayoutVndWritableField } from "../payout-vnd-contract";
+import { FX_SPREAD_MAX, type PayoutVndWritableField } from "../payout-vnd-contract";
 
 export interface PayoutVndFieldHelp {
   /** 这是什么，不超过 25 字。 */
@@ -28,7 +28,7 @@ export const PAYOUT_VND_HELP: Record<PayoutVndWritableField, PayoutVndFieldHelp>
   sellSpreadPct: {
     what: "卖出价比基准价低多少",
     when: "之后的新报价；调小要批准",
-    how: "0–3%，最多两位小数",
+    how: `0–${FX_SPREAD_MAX}%，最多两位小数`,
     effect: "改成 2：卖出价按基准价低 2% 算，同样的 USDT 到账更少",
     where: "App 银行卡提现 › 报价「每 USDT 兑换 VND」",
   },

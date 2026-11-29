@@ -2052,7 +2052,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   FX_QUOTE_VERSION_CONFLICT: "这组汇率已被别人改过，这次没有保存；请刷新后按最新值重新修改。",
   FX_QUOTE_NO_CHANGES: "新值和现在一样，这次没有保存，也不记调整历史。",
   FX_BASE_RATE_OUT_OF_RANGE: "VND/USDT 基准价须为 20,000 至 35,000 的整数。",
-  FX_SPREAD_OUT_OF_RANGE: "买入点差须为 0% 至 3%，最多保留两位小数。",
+  FX_SPREAD_OUT_OF_RANGE: "买入点差须为 0% 至 50%，最多保留两位小数。",
   FX_LOCK_WINDOW_OUT_OF_RANGE: "付款单锁价时长须为 5 至 120 分钟的整数。",
   FX_QUOTE_HISTORY_WRITE_FAILED: "调价历史没有写成功，这次修改已撤回；请刷新核对后再试。",
   FX_QUOTE_UNAVAILABLE: "越南盾牌价暂时读不到，不能生成付款单；请到「汇率设置」核对。",

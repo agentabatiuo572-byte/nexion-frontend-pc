@@ -35,6 +35,7 @@ import {
   updateD6FxQuote,
   type D6FxQuote,
 } from "@/lib/admin/d-client";
+import { FX_SPREAD_MAX } from "@/lib/admin/payout-vnd-contract";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
 
@@ -58,13 +59,13 @@ const PARAMS = [
     done: "基准价已更新，新付款单和新的提现报价起生效",
   },
   {
-    key: "buySpreadPct", label: "买入点差", unit: "%", min: 0, max: 3, step: 0.01, maxDecimals: 2,
+    key: "buySpreadPct", label: "买入点差", unit: "%", min: 0, max: FX_SPREAD_MAX, step: 0.01, maxDecimals: 2,
     what: "基准价上加的比例，算出买入价",
     when: "买入价下降，另一位超级管理员批准后生效；其他方向保存即生效，只影响新付款单",
     where: "App 和 H5 充值页「银行卡支付」的「牌价」这一行",
     effect: "买入价跟着变，提现报价不变",
     scope: "只影响之后的新付款单，已下的单不变。",
-    hint: "0–3%，最多两位小数",
+    hint: `0–${FX_SPREAD_MAX}%，最多两位小数`,
     impact: "用户下单的买入价跟着变，提现报价不变",
     check: "核对新值和改后的买入价，理由写清调价依据。",
     placeholder: "例如：工单号、参考的市场价",

@@ -11,6 +11,7 @@ import { fundCommandOrigin, type FundCommandRecord } from "./fund-command-invest
 import { isExplicitRejection } from "./explicit-rejection";
 import type { PreparationNetwork } from "./cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget } from "./trc20-closed";
+import { FX_SPREAD_MAX } from "./payout-vnd-contract";
 
 interface ApiResult<T> {
   code: number;
@@ -1533,7 +1534,7 @@ function normalizeD6FxQuote(raw: unknown): D6FxQuote {
     asOf: d1String(root.asOf, "fxQuote.asOf"),
   };
   if (result.baseRateVndPerUsdt < 20_000 || result.baseRateVndPerUsdt > 35_000
-      || result.buySpreadPct < 0 || result.buySpreadPct > 3
+      || result.buySpreadPct < 0 || result.buySpreadPct > FX_SPREAD_MAX
       || result.lockWindowMinutes < 5 || result.lockWindowMinutes > 120
       || !Number.isInteger(result.baseRateVndPerUsdt)
       || Math.abs(result.buySpreadPct * 100 - Math.round(result.buySpreadPct * 100)) > 1e-8
