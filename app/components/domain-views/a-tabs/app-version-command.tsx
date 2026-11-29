@@ -50,15 +50,16 @@ function artifactName(item: Artifact) {
   return `${item.versionName} · 构建 ${item.latestBuild} · ${item.updateType === "package" ? "官方整包" : "资源包"}`;
 }
 
-export function AppVersionCommand({ state, action, language, onClose, onReload, onSaved }: {
-  state: PlatformUpdates; action: Action; language: Language; onClose: () => void; onReload: () => void; onSaved: (value: PlatformUpdates) => void;
+export function AppVersionCommand({ state, action, language, selectedArtifact, onClose, onReload, onSaved }: {
+  state: PlatformUpdates; action: Action; language: Language; selectedArtifact?: string; onClose: () => void; onReload: () => void; onSaved: (value: PlatformUpdates) => void;
 }) {
   const approvingRelease = action === "approve" && state.autoPublishOnApproval === true;
+  const publishingWithPush = action === "publish" && state.androidPublishPush === true;
   const editing = state.status === "draft" ? state.candidate : null;
   const livePair = livePolicies(state);
   const base = editing?.updateType === "package" ? editing : livePair.package;
   const artifacts = eligibleArtifacts(state);
-  const [artifactId, setArtifactId] = useState(editing?.artifactId ?? "");
+  const [artifactId, setArtifactId] = useState(selectedArtifact ?? editing?.artifactId ?? "");
   const [minimum, setMinimum] = useState(String(base?.minBuild ?? 1));
   const [notes, setNotes] = useState(editing?.notes ?? { zh: "", en: "", vi: "" });
   const [reasons, setReasons] = useState(base?.reasons ?? { zh: "", en: "", vi: "" });
@@ -82,7 +83,7 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
   const targetPair = targetPolicies(state, recovering);
   const saving = action === "save";
   const title = saving ? editing ? "编辑版本草稿" : "创建版本草稿"
-    : action === "restore" ? "申请恢复上一策略" : action === "publish" && state.restoring ? "发布恢复策略" : actionNames[action];
+    : action === "restore" ? "申请恢复上一策略" : publishingWithPush ? "发布并推送" : action === "publish" && state.restoring ? "发布恢复策略" : actionNames[action];
   const close = () => {
     if (busy) return;
     if (!uncertain && !conflict && dirty && !discard) setDiscard(true);
@@ -114,7 +115,7 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
     setBusy(true); setError("");
     try {
       const saved = await requestUpdates(state.platform, { action, body });
-      toast.success(approvingRelease ? "审批通过，iOS TEST 版本已发布" : outcomes[action]); onSaved(saved);
+      toast.success(approvingRelease ? "审批通过，iOS TEST 版本已发布" : publishingWithPush ? "版本已发布，已安排更新通知" : outcomes[action]); onSaved(saved);
     } catch (cause) {
       const known = cause instanceof UpdateError && cause.status >= 400 && cause.status < 500;
       if (known) {
@@ -133,7 +134,7 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
     <Button onClick={() => setDiscard(false)}>继续编辑</Button><Button onClick={onClose}>放弃修改</Button>
   </> : <>
     <Button onClick={close} disabled={busy}>{uncertain || conflict ? "重新读取记录" : "取消"}</Button>
-    {!conflict && <Button variant="primary" loading={busy} onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? "确认发布" : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
+    {!conflict && <Button variant="primary" loading={busy} onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? (publishingWithPush ? "确认发布并推送" : "确认发布") : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
   </>;
   if (saving) return <Modal className="av-editor" title={title} icon={PackageCheck} sub={`${platforms[state.platform]} · 版本草稿`} onClose={close} dirty={dirty} busy={busy} footer={footer}>
     <div className="rd-form-stack" onChange={() => setDirty(true)}>
@@ -161,7 +162,7 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
   return <Modal title={title} icon={ShieldCheck} dirty={dirty} busy={busy} onClose={close} footer={footer}
     sub={<StatusTag tone={action === "publish" || approvingRelease ? "warn" : "progress"}>{action === "publish" || approvingRelease ? "确认后生效" : "线上策略继续生效"}</StatusTag>}>
     <div className="rd-form-stack">
-      <p>{platforms[state.platform]} · {approvingRelease ? "批准后立即发布，向允许系统通知且已上报旧构建号的 TEST iOS 用户发送一次更新通知。" : effects[action]}</p>
+      <p>{platforms[state.platform]} · {approvingRelease ? "批准后立即发布，向允许系统通知且已上报旧构建号的 TEST iOS 用户发送一次更新通知。" : publishingWithPush ? "发布后，向允许通知且已上报较旧构建号的 Android TEST 设备安排一次系统通知。" : effects[action]}</p>
       {recovering ? <ReleaseChanges before={livePair} after={targetPair}/>
         : <PolicyChanges before={target ? livePair[target.updateType] : state.live} after={target} />}
       {state.requestReason && <p>申请理由 · {state.requestReason}</p>}

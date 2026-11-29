@@ -8,7 +8,7 @@ import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { eligibleArtifacts, languages, livePolicies, platforms, requestUpdates, targetPolicies, type Action, type Language, type Platform, type PlatformUpdates, type Snapshot } from "@/lib/admin/app-updates-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { AppVersionCommand, PolicyChanges, ReleaseChanges, actionNames, languageOptions } from "./app-version-command";
-import { AppVersionReleasePreview } from "./app-version-release-preview";
+import { AppVersionApkUpload } from "./app-version-apk-upload";
 
 const stageNames = { idle: "无待办", draft: "草稿", pending: "待独立审批", approved: "已批准待发布" };
 const phoneCopy = {
@@ -86,8 +86,7 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
   const [language, setLanguage] = useState<Language>("zh");
   const [action, setAction] = useState<Action | null>(null);
   const [allRecords, setAllRecords] = useState(false);
-  const [previewRelease, setPreviewRelease] = useState(false);
-  const canWrite = useAdminAuth(s => s.session?.role === "superadmin" || s.session?.authorities.includes("platform_a3_write"));
+  const [selectedArtifact, setSelectedArtifact] = useState<string>();
   const shown = state.status === "idle" ? state.live : state.candidate;
   const step = state.status === "draft" ? 0 : state.status === "pending" ? 1 : 2;
   const allowed = state.allowedActions;
@@ -98,6 +97,15 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
   const submitted = state.status === "pending" || state.status === "approved" ? state.history.find(event => event.action === "submit" || event.action === "restore") : null;
   const approved = state.status === "approved" ? state.history.find(event => event.action === "approve") : null;
   const actions = (["submit", "approve", "publish", "save", "withdraw", "reject"] as const).filter(key => allowed.includes(key));
+  async function registered(artifactId: string) {
+    const updated = await requestUpdates(state.platform);
+    onSaved(updated);
+    if (updated.allowedActions.includes("save") && eligibleArtifacts(updated).some(artifact => artifact.artifactId === artifactId)) {
+      setSelectedArtifact(artifactId);
+      setAction("save");
+    }
+  }
+  const closeAction = () => { setSelectedArtifact(undefined); setAction(null); };
   return <>
     <div className="av-grid"><div className="rd-tab-stack">
       <Panel title={`${platforms[state.platform]} · ${title}`} icon={PackageCheck} tone="role-3"
@@ -117,18 +125,20 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
           {shown && <div className="av-notes"><h3>更新说明</h3><p lang={language}>{shown.notes[language]}</p>
             {shown.reasons[language] && <><h3>必须更新的原因</h3><p lang={language}>{shown.reasons[language]}</p></>}</div>}
           {state.status !== "idle" && <Steps label="发布步骤" items={(state.autoPublishOnApproval
-            ? ["准备草稿", "超管审批后自动发布"] : ["准备草稿", "独立审批", "发布生效"]).map((label, index) =>
+            ? ["准备草稿", "超管审批后发布并推送"] : ["准备草稿", "独立审批", state.androidPublishPush ? "发布并推送" : "发布生效"]).map((label, index) =>
             ({ label, state: index < step ? "done" : index === step ? "current" : "todo" }))} />}
           {submitted && <p className="rd-note">发起人 {maskAuditActor(submitted.actor)}{approved && ` · 审批人 ${maskAuditActor(approved.actor)}`}</p>}
           {state.requestReason && <p className="rd-note">申请理由 · {state.requestReason}</p>}
           {state.status === "pending" && !allowed.includes("approve") && <p className="rd-note">等待未参与本次编辑或提交的{state.autoPublishOnApproval ? "超管" : "有权管理员"}审核。</p>}
-          {allowed.includes("save") && !available && <Notice tone="warn" title="当前没有可用于新版本的已核实产物">请先完成该平台的构建和产物核实，再刷新版本记录。</Notice>}
-          {(actions.length > 0 || canWrite) && <div className="av-actions">{actions.map((key, index) =>
+          {state.iosSigningUrl && <Facts><Fact k="超级签安装地址">{state.iosSigningUrl}</Fact></Facts>}
+          {allowed.includes("save") && state.apkUploadEnabled && <AppVersionApkUpload onRegistered={registered} />}
+          {allowed.includes("save") && !available && !state.apkUploadEnabled && <Notice tone="warn" title="当前没有可用于新版本的已核实产物">请先完成该平台的构建和产物核实，再刷新版本记录。</Notice>}
+          {actions.length > 0 && <div className="av-actions">{actions.map((key, index) =>
             <Button key={key} variant={index === 0 ? "primary" : "secondary"}
               disabledReason={key === "save" && !available ? "没有可用产物" : undefined}
               onClick={() => setAction(key)}>{key === "save" ? (state.status === "draft" ? "编辑草稿" : "创建版本草稿")
-                : key === "publish" && state.restoring ? "发布恢复策略" : actionNames[key]}</Button>)}
-            {canWrite && <Button variant="secondary" onClick={() => setPreviewRelease(true)}>预览发版流程</Button>}</div>}
+                : key === "publish" && state.androidPublishPush ? "发布并推送"
+                  : key === "publish" && state.restoring ? "发布恢复策略" : actionNames[key]}</Button>)}</div>}
         </div>
       </Panel>
       <Panel title="发布记录" icon={History} sub={`${state.history.length} 条`}
@@ -151,9 +161,8 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
         {state.history.length > 2 && <Button size="sm" variant="ghost" onClick={() => setAllRecords(!allRecords)}>{allRecords ? "收起记录" : "查看全部记录"}</Button>}
       </Panel>
     </div><Preview state={state} language={language} /></div>
-    {previewRelease && <AppVersionReleasePreview platform={state.platform} onClose={() => setPreviewRelease(false)} />}
-    {action && <AppVersionCommand state={state} action={action} language={language} onClose={() => setAction(null)}
-      onReload={() => { setAction(null); refresh(); }} onSaved={value => { setAction(null); onSaved(value); }} />}
+    {action && <AppVersionCommand state={state} action={action} language={language} selectedArtifact={selectedArtifact} onClose={closeAction}
+      onReload={() => { closeAction(); refresh(); }} onSaved={value => { closeAction(); onSaved(value); }} />}
   </>;
 }
 
