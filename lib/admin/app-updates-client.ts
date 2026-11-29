@@ -17,14 +17,14 @@ export interface Artifact {
   minNativeBuild?: number;
   maxNativeBuild?: number;
 }
-export interface Draft {
-  artifactId: string;
-  minBuild: number;
-  notes: Translations;
-  reasons: Translations;
-}
-export interface Policy extends Artifact, Draft {
+interface DraftContent { minBuild: number; notes: Translations; reasons: Translations }
+export type Draft = DraftContent & ({ artifactId: string } | { iosSigning: { versionName: string; latestBuild: number } });
+export interface Policy extends Artifact, DraftContent {
   releaseId: string;
+}
+
+export function isSigningRelease(value: Pick<Artifact, "artifactId"> | null | undefined) {
+  return value?.artifactId.startsWith("ios-signing-") === true;
 }
 export interface Snapshot {
   status: Stage;
@@ -46,6 +46,10 @@ export interface PlatformUpdates extends Snapshot {
   artifacts: Artifact[];
   allowedActions: Action[];
   autoPublishOnApproval?: boolean;
+  apkUploadEnabled?: boolean;
+  androidPublishPush?: boolean;
+  iosSigningUrl?: string | null;
+  iosSigningEntry?: boolean;
   history: { action: Action; actor: string; reason: string; createdAt: string; before: Snapshot; after: Snapshot }[];
 }
 export interface ActionBody {
@@ -82,6 +86,19 @@ export function targetPolicies(state: Snapshot, restoring = state.restoring) {
 export function eligibleArtifacts(state: PlatformUpdates) {
   const live = livePolicies(state);
   return state.artifacts.filter(item => item.latestBuild > (live[item.updateType]?.latestBuild ?? 0));
+}
+
+export async function uploadAppUpdateApk(file: File): Promise<string> {
+  const form = new FormData();
+  form.append("apk", file);
+  const response = await guardedFetch("/api/admin/platform/app-updates/android/apk", { method: "POST", body: form });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.code !== 0 || typeof result.data?.artifactId !== "string") {
+    throw new UpdateError(formatAdminApiError(result?.message,
+      response.status === 413 ? "APK 须小于等于 64 MB" : "APK 上传或校验失败，请重试。", "write"),
+    response.ok ? result?.code ?? 502 : response.status);
+  }
+  return result.data.artifactId;
 }
 
 export async function requestUpdates(platform: Platform, command?: { action: Action; body: ActionBody }): Promise<PlatformUpdates> {

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { PackageCheck, ShieldCheck } from "lucide-react";
 import { Button, Change, Fact, Facts, Field, Fold, Input, Modal, Notice, Segments, Select, StatusTag, Textarea } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
-import { eligibleArtifacts, languages, livePolicies, platforms, requestUpdates, targetPolicies, UpdateError, type Action, type ActionBody, type Artifact, type Draft, type Language, type PlatformUpdates, type Policy } from "@/lib/admin/app-updates-client";
+import { eligibleArtifacts, isSigningRelease, languages, livePolicies, platforms, requestUpdates, targetPolicies, UpdateError, type Action, type ActionBody, type Artifact, type Draft, type Language, type PlatformUpdates, type Policy } from "@/lib/admin/app-updates-client";
 import { toast } from "@/lib/store/ui";
 
 export const languageOptions = (Object.keys(languages) as Language[]).map(value => ({ value, label: languages[value] }));
@@ -33,7 +33,8 @@ export function PolicyChanges({ before, after }: { before: Policy | null; after:
     <Fact k="下载目标"><Change from={before?.downloadUrl ?? "—"} to={after?.downloadUrl ?? "—"} /></Fact>
   </Facts><details><summary>产物与三语文案对照</summary><Facts>
     <Fact k="产物编号"><Change from={before?.artifactId ?? "—"} to={after?.artifactId ?? "—"} /></Fact>
-    <Fact k="SHA-256"><Change from={before?.sha256 || "—"} to={after?.sha256 || "—"} /></Fact>
+    <Fact k="SHA-256"><Change from={isSigningRelease(before) ? "超级签人工核对" : before?.sha256 || "—"}
+      to={isSigningRelease(after) ? "超级签人工核对" : after?.sha256 || "—"} /></Fact>
     {languageOptions.map(({ value, label }) => <Fact key={value} k={`${label} · 更新说明`}>
       <Change from={before?.notes[value] || "—"} to={after?.notes[value] || "—"} /></Fact>)}
     {languageOptions.map(({ value, label }) => <Fact key={value} k={`${label} · 强更原因`}>
@@ -47,18 +48,24 @@ export function ReleaseChanges({ before, after }: { before: ReturnType<typeof li
 }
 
 function artifactName(item: Artifact) {
-  return `${item.versionName} · 构建 ${item.latestBuild} · ${item.updateType === "package" ? "官方整包" : "资源包"}`;
+  return `${item.versionName} · 构建 ${item.latestBuild} · ${isSigningRelease(item) ? "超级签" : item.updateType === "package" ? "官方整包" : "资源包"}`;
 }
 
-export function AppVersionCommand({ state, action, language, onClose, onReload, onSaved }: {
-  state: PlatformUpdates; action: Action; language: Language; onClose: () => void; onReload: () => void; onSaved: (value: PlatformUpdates) => void;
+export function AppVersionCommand({ state, action, language, selectedArtifact, onClose, onReload, onSaved }: {
+  state: PlatformUpdates; action: Action; language: Language; selectedArtifact?: string; onClose: () => void; onReload: () => void; onSaved: (value: PlatformUpdates) => void;
 }) {
   const approvingRelease = action === "approve" && state.autoPublishOnApproval === true;
+  const publishingWithPush = action === "publish" && state.androidPublishPush === true;
   const editing = state.status === "draft" ? state.candidate : null;
+  const editingSigning = isSigningRelease(editing) ? editing : null;
   const livePair = livePolicies(state);
   const base = editing?.updateType === "package" ? editing : livePair.package;
   const artifacts = eligibleArtifacts(state);
-  const [artifactId, setArtifactId] = useState(editing?.artifactId ?? "");
+  const canUseSigning = state.iosSigningEntry === true && Boolean(state.iosSigningUrl);
+  const [releaseSource, setReleaseSource] = useState(canUseSigning && (!editing || editingSigning) ? "signing" : "catalog");
+  const [signingVersion, setSigningVersion] = useState(editingSigning?.versionName ?? "");
+  const [signingBuild, setSigningBuild] = useState(editingSigning ? String(editingSigning.latestBuild) : "");
+  const [artifactId, setArtifactId] = useState(selectedArtifact ?? editing?.artifactId ?? "");
   const [minimum, setMinimum] = useState(String(base?.minBuild ?? 1));
   const [notes, setNotes] = useState(editing?.notes ?? { zh: "", en: "", vi: "" });
   const [reasons, setReasons] = useState(base?.reasons ?? { zh: "", en: "", vi: "" });
@@ -74,7 +81,9 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
   const inFlight = useRef(false);
   const locked = busy || uncertain || conflict;
   const artifact = artifacts.find(item => item.artifactId === artifactId);
-  const resource = artifact?.updateType === "resource";
+  const signing = canUseSigning && releaseSource === "signing";
+  const resource = !signing && artifact?.updateType === "resource";
+  const latest = signing ? Number(signingBuild) : artifact?.latestBuild;
   const min = resource ? 1 : Number(minimum);
   const needsReasons = min > 1;
   const target = action === "restore" ? state.previous : state.candidate;
@@ -82,7 +91,7 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
   const targetPair = targetPolicies(state, recovering);
   const saving = action === "save";
   const title = saving ? editing ? "编辑版本草稿" : "创建版本草稿"
-    : action === "restore" ? "申请恢复上一策略" : action === "publish" && state.restoring ? "发布恢复策略" : actionNames[action];
+    : action === "restore" ? "申请恢复上一策略" : publishingWithPush ? "发布并推送" : action === "publish" && state.restoring ? "发布恢复策略" : actionNames[action];
   const close = () => {
     if (busy) return;
     if (!uncertain && !conflict && dirty && !discard) setDiscard(true);
@@ -96,14 +105,23 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
     if (!body) {
       let policy: Draft | undefined;
       if (saving) {
-        if (!artifact) { setError("请选择已核实的构建产物。"); return; }
-        if (!Number.isSafeInteger(min) || min < 1 || min > artifact.latestBuild) { setError(`最低支持构建号须在 1 至 ${artifact.latestBuild} 之间。`); return; }
+        if (signing) {
+          if (!signingVersion.trim() || !/^[1-9]\d{0,9}$/.test(signingBuild.trim()) || latest === undefined || latest > 2147483647) {
+            setError("请填写超级签的新版本号和实际构建号。"); return;
+          }
+          if (latest <= (livePair.package?.latestBuild ?? 0)) { setError("构建号必须高于线上版本。"); return; }
+        } else if (!artifact) { setError("请选择已核实的构建产物。"); return; }
+        if (latest === undefined || !Number.isSafeInteger(min) || min < 1 || min > latest) {
+          setError(`最低支持构建号须在 1 至 ${latest ?? "目标构建号"} 之间。`); return;
+        }
         for (const { value, label } of languageOptions) {
           if (!notes[value]?.trim() || (needsReasons && !reasons[value]?.trim())) {
             setLocale(value); setError(`请补全 ${label} ${notes[value]?.trim() ? "必须更新的原因" : "更新说明"}。`); return;
           }
         }
-        policy = { artifactId, minBuild: min, notes, reasons: resource ? { zh: "", en: "", vi: "" } : reasons };
+        const content = { minBuild: min, notes, reasons: resource ? { zh: "", en: "", vi: "" } : reasons };
+        policy = signing ? { ...content, iosSigning: { versionName: signingVersion.trim(), latestBuild: latest } }
+          : { ...content, artifactId };
       } else if (reason.trim().length < 8 || reason.trim().length > 200) {
         setError("请填写 8 至 200 字的操作理由。"); return;
       }
@@ -114,7 +132,7 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
     setBusy(true); setError("");
     try {
       const saved = await requestUpdates(state.platform, { action, body });
-      toast.success(approvingRelease ? "审批通过，iOS TEST 版本已发布" : outcomes[action]); onSaved(saved);
+      toast.success(approvingRelease ? "审批通过，iOS TEST 版本已发布" : publishingWithPush ? "版本已发布，已安排更新通知" : outcomes[action]); onSaved(saved);
     } catch (cause) {
       const known = cause instanceof UpdateError && cause.status >= 400 && cause.status < 500;
       if (known) {
@@ -133,10 +151,26 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
     <Button onClick={() => setDiscard(false)}>继续编辑</Button><Button onClick={onClose}>放弃修改</Button>
   </> : <>
     <Button onClick={close} disabled={busy}>{uncertain || conflict ? "重新读取记录" : "取消"}</Button>
-    {!conflict && <Button variant="primary" loading={busy} onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? "确认发布" : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
+    {!conflict && <Button variant="primary" loading={busy} onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? (publishingWithPush ? "确认发布并推送" : "确认发布") : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
   </>;
   if (saving) return <Modal className="av-editor" title={title} icon={PackageCheck} sub={`${platforms[state.platform]} · 版本草稿`} onClose={close} dirty={dirty} busy={busy} footer={footer}>
     <div className="rd-form-stack" onChange={() => setDirty(true)}>
+      {canUseSigning && artifacts.length > 0 && <Field label="发布来源">{control =>
+        <Select {...control} aria-label="发布来源" disabled={locked} value={releaseSource}
+          options={[{ value: "signing", label: "超级签版本" }, { value: "catalog", label: "选择已登记产物" }]}
+          onChange={value => { setReleaseSource(value); setDirty(true); }} />}</Field>}
+      {signing ? <>
+        <Facts><Fact k="超级签安装地址">{state.iosSigningUrl}</Fact></Facts>
+        <div className="rd-form-grid" data-cols="2">
+          <Field label="新版本号" required>{control =>
+            <Input {...control} maxLength={48} value={signingVersion} disabled={locked}
+              onChange={e => setSigningVersion(e.target.value)} />}</Field>
+          <Field label="实际构建号" required>{control =>
+            <Input {...control} inputMode="numeric" maxLength={10} value={signingBuild} disabled={locked}
+              onChange={e => setSigningBuild(e.target.value)} />}</Field>
+        </div>
+        <p className="rd-note">请填写已在超级签换好的版本。另一位超管核对安装地址及构建号后，审批通过即发布并推送。</p>
+      </> : <>
       <Field label="已核实的构建产物" required>{control =>
         <Select {...control} aria-label="已核实的构建产物" value={artifactId} placeholder="选择构建产物" disabled={locked}
           options={artifacts.map(item => ({ value: item.artifactId, label: artifactName(item) }))}
@@ -144,11 +178,12 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
       {artifact && <Fold inset defaultOpen title="产物资料" summary={artifactName(artifact)}><Facts>
         <Fact k="版本名称">{artifact.versionName}</Fact><Fact k={resource ? "资源构建号" : "安装包构建号"}>{artifact.latestBuild}</Fact>
         <Fact k="更新方式">{artifact.updateType === "package" ? "官方整包" : "已核实资源包"}</Fact>
-        <Fact k="下载目标">{artifact.downloadUrl}</Fact><Fact k="SHA-256">{artifact.sha256}</Fact>
+        <Fact k="下载目标">{artifact.downloadUrl}</Fact><Fact k="SHA-256">{isSigningRelease(artifact) ? "超级签人工核对" : artifact.sha256}</Fact>
         {artifact.updateType === "resource" && <Fact k="适用基座构建号">{artifact.minNativeBuild} 至 {artifact.maxNativeBuild}</Fact>}
       </Facts></Fold>}
+      </>}
       {!resource && <Field label="最低支持构建号" required>{control =>
-        <Input {...control} type="number" step={1} min={1} max={artifact?.latestBuild} value={minimum} disabled={locked} onChange={e => setMinimum(e.target.value)} />}</Field>}
+        <Input {...control} type="number" step={1} min={1} max={latest || undefined} value={minimum} disabled={locked} onChange={e => setMinimum(e.target.value)} />}</Field>}
       <Segments label="编辑语言" items={languageOptions} value={locale} onChange={setLocale} />
       <Field label={`更新说明 · ${languages[locale]}`} required>{control =>
         <Textarea {...control} rows={4} maxLength={1000} disabled={locked} value={notes[locale] ?? ""} onChange={e => setNotes({ ...notes, [locale]: e.target.value })} />}</Field>
@@ -161,7 +196,10 @@ export function AppVersionCommand({ state, action, language, onClose, onReload, 
   return <Modal title={title} icon={ShieldCheck} dirty={dirty} busy={busy} onClose={close} footer={footer}
     sub={<StatusTag tone={action === "publish" || approvingRelease ? "warn" : "progress"}>{action === "publish" || approvingRelease ? "确认后生效" : "线上策略继续生效"}</StatusTag>}>
     <div className="rd-form-stack">
-      <p>{platforms[state.platform]} · {approvingRelease ? "批准后立即发布，向允许系统通知且已上报旧构建号的 TEST iOS 用户发送一次更新通知。" : effects[action]}</p>
+      <p>{platforms[state.platform]} · {approvingRelease ? "批准后立即发布，向允许系统通知且已上报旧构建号的 TEST iOS 用户发送一次更新通知。" : publishingWithPush ? "发布后，向允许通知且已上报较旧构建号的 Android TEST 设备安排一次系统通知。" : effects[action]}</p>
+      {approvingRelease && isSigningRelease(target) && <Notice tone="warn" title="审批前请核对超级签已交付的版本">
+        请确认安装地址当前交付的包标识为 ai.uvel.app.test，版本号和实际构建号与本次申请一致。
+      </Notice>}
       {recovering ? <ReleaseChanges before={livePair} after={targetPair}/>
         : <PolicyChanges before={target ? livePair[target.updateType] : state.live} after={target} />}
       {state.requestReason && <p>申请理由 · {state.requestReason}</p>}

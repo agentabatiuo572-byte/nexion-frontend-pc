@@ -23,6 +23,7 @@ function isNonEmpty(value: string | undefined) {
 function backendPath(parts: string[]) {
   if (parts[0] === "app-updates") {
     if (parts.length === 1) return "/api/admin/platform/app-updates";
+    if (parts.join("/") === "app-updates/android/apk") return "/api/admin/platform/app-updates/android/apk";
     if (parts.length === 3 && ["android", "ios"].includes(parts[1])
       && ["save", "submit", "withdraw", "reject", "approve", "publish", "restore"].includes(parts[2])) {
       return `/api/admin/platform/app-updates/${parts[1]}/${parts[2]}`;
@@ -241,13 +242,21 @@ async function proxy(request: Request, context: RouteContext) {
     const expectedAdminId = request.headers.get(EXPECTED_ADMIN_ID_HEADER);
     if (expectedAdminId) headers.set(EXPECTED_ADMIN_ID_HEADER, expectedAdminId);
   }
+  const apkUpload = path.join("/") === "app-updates/android/apk";
+  if (apkUpload && (!contentType?.toLowerCase().startsWith("multipart/form-data;") || sourceUrl.search)) {
+    return jsonError(415, "请选择 APK 文件");
+  }
   const avatarUpload = avatarRoute?.upload === true;
   const avatarRead = avatarRoute?.read === true;
   const maxBytes = process.env.NEXION_SUPPORT_ATTACHMENT_PROXY_MAX_BYTES === undefined ? 32 * 1024 * 1024 : Number(process.env.NEXION_SUPPORT_ATTACHMENT_PROXY_MAX_BYTES);
   if ((avatarUpload || avatarRead) && (!Number.isSafeInteger(maxBytes) || maxBytes <= 0)) return jsonError(503, "PLATFORM_AVATAR_LIMIT_UNCONFIGURED");
   let rawBody: string | ArrayBuffer | undefined;
   try {
-    if (avatarUpload) {
+    if (apkUpload) {
+      const body = await boundedUpload(request, 65 * 1024 * 1024);
+      if (body === null) return jsonError(413, "APK 须小于等于 64 MB");
+      rawBody = body;
+    } else if (avatarUpload) {
       const body = await boundedUpload(request, maxBytes);
       if (body === null) return jsonError(413, "PLATFORM_AVATAR_TOO_LARGE");
       rawBody = body;
@@ -276,7 +285,7 @@ async function proxy(request: Request, context: RouteContext) {
       body: rawBody ? rawBody : undefined,
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(apkUpload ? 60_000 : UPSTREAM_TIMEOUT_MS)]),
     });
     if (upstream.status >= 300 && upstream.status < 400) return jsonError(502, "PLATFORM_BACKEND_REDIRECT_BLOCKED");
     if (avatarRead) {
