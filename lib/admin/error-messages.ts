@@ -624,6 +624,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SKU_TAGLINE_TRANSLATIONS_INVALID: "标语译文格式不正确，请刷新商品后核对中文标语和越南语标语。",
   SKU_TAGLINE_TRANSLATION_TOO_LONG: "中文标语、越南语标语每条最多 255 字，请缩短后再提交。",
   SKU_SERIES_REQUIRED: "请选择所属系列。",
+  SKU_SERIES_DISABLED: "所选系列已停用，请选择启用的系列。",
   SKU_SERIES_INVALID: "所选系列不在可选范围内，请重新选择。",
   SKU_SERIES_TYPE_MISMATCH: "共享份额只能选 Cloud Share 系列，实物商品不能选 Cloud Share。",
   SKU_SERIES_LOCKED: "这件商品已有订单或已发出设备，所属系列不能再改；其他资料可以照常修改。",

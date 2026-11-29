@@ -494,7 +494,8 @@ export function e1CreateSnapshot(after: string) {
 export function e1CreateClassification(after: string) {
   const frozen = e1CreateSnapshot(after);
   const tier = typeof frozen?.tier === "string" ? e1Value(frozen.tier) : undefined;
-  const series = frozen?.seriesCode ? skuSeriesText(frozen.seriesCode) : undefined;
+  const series = typeof frozen?.catalogSeriesName === "string" ? frozen.catalogSeriesName
+    : frozen?.seriesCode ? skuSeriesText(frozen.seriesCode) : undefined;
   return [tier, series].filter(Boolean).join(" · ");
 }
 
@@ -530,7 +531,10 @@ export function reviewPair(before: string, after: string, operationCode?: string
       // The server snapshot uses null for a missing command field and {} for an explicit clear.
       delete value.taglineTranslations;
       for (const language of languages) value[`taglineTranslations.${language}`] = translations?.[language] ?? null;
-      if ("seriesCode" in value) value.seriesCode = skuSeriesText(value.seriesCode);
+      if (typeof value.catalogSeriesName === "string") value.seriesCode = value.catalogSeriesName;
+      else if ("seriesCode" in value) value.seriesCode = skuSeriesText(value.seriesCode);
+      delete value.catalogSeriesName;
+      delete value.catalogSeriesCode;
       if (creating && typeof value.liveActivityVisible === "boolean") value.liveActivityVisible = e1Value(value.liveActivityVisible);
       for (const key of ["tier", "status", "lifecycle", "inventoryMode"]) {
         const item = value[key];

@@ -18,7 +18,8 @@ import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
 import { createA2CommandKey } from "@/lib/admin/a2-client";
 import { createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
-import { SKU_SERIES_NAMES, skuSeriesText } from "@/lib/admin/device-monthly-target";
+import { skuSeriesText } from "@/lib/admin/device-monthly-target";
+import type { ProductSeriesCatalog } from "@/lib/admin/product-series";
 import { EMPTY_SKU_FORM, skuToForm, formToSku, skuSeriesChoices, validateSkuSeries, validateSkuSpecs, validateSkuDisplaySoldBase, parseSkuStoreSortOrder, validateGateForm, type SkuForm } from "./data";
 import { currentRecoveryActor, rebaseRecoveryFields } from "@/lib/admin/abe-recovery-access";
 import { e1MediaCommands, e1MediaHasOwner, e1PendingMediaFor, E1_PENDING_MEDIA, E1_LEVELS, E1_SKU_FIELDS, e1Number, e1Precision, e1ShownDiff, e1SkuDiff, type E1MediaPending } from "./e1-state";
@@ -147,8 +148,8 @@ const mediaRecovery = createPendingRecovery(e1MediaCommands, {
   },
 });
 
-export function E1Editor({ request, gates, currentPhaseId, writable, currentSku, onClose, onReview, onRevisionAccepted, busy, toast, onMediaChange, writeBlockedReason }: {
-  request: E1EditRequest | null; gates: E1GenerationGateData | null; currentPhaseId: string; writable: boolean; currentSku?: OpsSku;
+export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writable, currentSku, onClose, onReview, onRevisionAccepted, busy, toast, onMediaChange, writeBlockedReason }: {
+  request: E1EditRequest | null; seriesCatalog?: ProductSeriesCatalog; gates: E1GenerationGateData | null; currentPhaseId: string; writable: boolean; currentSku?: OpsSku;
   onClose: () => void; onReview: (review: E1SkuReview) => void; onRevisionAccepted: () => void;
   busy: boolean; toast: (text: string) => void; onMediaChange: (inFlight?: string) => void; writeBlockedReason?: string;
 }) {
@@ -181,11 +182,15 @@ export function E1Editor({ request, gates, currentPhaseId, writable, currentSku,
   const mediaBlocked = !!pendingMediaForEditor();
   const mediaRecoveryOnly = mediaBlocked && (!mediaPending || mediaPending.commandKey !== request?.mediaCommandKey);
   const seriesLocked = original?.seriesLocked === true;
-  const seriesChoices = skuSeriesChoices(form.tier, original);
+  const series = seriesCatalog?.series ?? [];
+  const selectedSeriesCode = form.catalogSeriesCode || form.seriesCode;
+  const seriesChoices = skuSeriesChoices(form.tier, series, original)
+    .filter(row => row.enabled || row.code === (original?.catalogSeriesCode ?? original?.seriesCode));
   const nav = useSectionNav(SECTIONS, { ready: !!request });
   const displayControlsSupported = gates?.storeDisplayControlsSupported === true;
   const sortSupported = gates?.storeSortOrderSupported === true;
   const draft = skuDraft(form, original, media, displayControlsSupported, sortSupported);
+  draft.catalogSeriesName = series.find(row => row.code === selectedSeriesCode)?.name;
   const dirty = !!request && (JSON.stringify({ ...form, badgeKindChanged: false }) !== initialForm || form.badgeKindChanged && draft.badge !== original?.badge || imageIdentity(media) !== initialMedia);
   const latestChanged = !!original && !!currentSku?.updatedAt && original.updatedAt !== currentSku.updatedAt;
   // Untouched drafts count no change, even when a Chinese legacy preset would be saved in English (d191bf189).
@@ -354,8 +359,9 @@ export function E1Editor({ request, gates, currentPhaseId, writable, currentSku,
     if (!form.tier) e.tier = "请选择档位";
     if (!form.lifecycle) e.lifecycle = "请选择生命周期";
     if (!/^\d+(?:\.\d+)?$/.test(form.price.trim()) || Number(form.price) <= 0) e.price = "售价须为大于 0 的 USD 金额";
-    const seriesError = validateSkuSeries(form, original);
-    if (seriesError) e.seriesCode = ADMIN_ERROR_MESSAGES[seriesError].replace(/。$/, "");
+    const seriesError = validateSkuSeries(form, series, original);
+    if (!seriesCatalog) e.seriesCode = "系列清单暂未读到，请刷新商品目录后重试";
+    else if (seriesError) e.seriesCode = seriesError === "SKU_SERIES_DISABLED" ? "该系列已停用，请选择其他系列" : ADMIN_ERROR_MESSAGES[seriesError].replace(/。$/, "");
     if (form.datacenter.trim().length > 128) e.datacenter = "托管机房最多 128 字";
     if (original?.status === "on") {
       if (!form.allowedPoolCodes.length) e.allowedPoolCodes = "在售商品至少要选择一个任务等级";
@@ -401,6 +407,7 @@ export function E1Editor({ request, gates, currentPhaseId, writable, currentSku,
       }
     }
     const sku = skuDraft(form, original, media, displayControlsSupported, sortSupported);
+    sku.catalogSeriesName = series.find(row => row.code === (form.catalogSeriesCode || form.seriesCode))?.name;
     Object.assign(e, productCopyErrors(form, sku));
     setErrors(e);
     if (Object.keys(e).length) {
@@ -465,8 +472,15 @@ export function E1Editor({ request, gates, currentPhaseId, writable, currentSku,
           <div className="rd-form-grid">{field("name", "型号名称", { required: true, placeholder: "UVELBox Pro v3", explain: APP_VISIBLE_TEXT_HINT })}<Field label="商品编号" explain="系统按档位和系列生成，创建后不能修改。"><Input aria-label="商品编号" value={editId ?? "批准后由系统生成"} readOnly /></Field>
             <Field label="档位" required error={errors.tier} explain="商品分类。共享份额可用不限库存，部分硬件参数收起后原值仍保留。"><Select aria-label="档位" required value={form.tier} onChange={v => setForm(f => ({ ...f, tier: v, inventoryMode: v === "Share" ? f.inventoryMode : "FINITE" }))} placeholder="请选择档位" options={[{ value: "Entry", label: "入门档" }, { value: "Pro", label: "专业档" }, { value: "Flagship", label: "旗舰档" }, { value: "Share", label: "共享份额" }]} /></Field>
             {seriesLocked
-              ? <Field label="所属系列" error={errors.seriesCode} explain={original?.seriesCode ? "这件商品已有订单或已发出设备，系列已锁定，不能再改。其他资料可以照常修改。" : "这件商品已有订单或已发出设备，系列已锁定，这里补不了；请联系技术支持核对。"}><Input aria-label="所属系列" value={skuSeriesText(original?.seriesCode)} readOnly /></Field>
-              : <Field label="所属系列" required error={errors.seriesCode} explain="决定设备的产能、可跑的任务和 App 里的设备分类。有订单或发出设备后就不能再改。"><Select aria-label="所属系列" required value={form.seriesCode} disabled={busy || !original && !form.tier} onChange={v => update("seriesCode", v)} placeholder={!original && !form.tier ? "请先选择档位" : "请选择所属系列"} options={[...seriesChoices.map(code => ({ value: code, label: SKU_SERIES_NAMES[code] })), ...form.seriesCode && !seriesChoices.some(code => code === form.seriesCode) ? [{ value: form.seriesCode, label: `${skuSeriesText(form.seriesCode)}（和商品类型不符）`, disabled: true }] : []]} /></Field>}
+              ? <Field label="所属系列" error={errors.seriesCode} explain={original?.seriesCode ? "这件商品已有订单或已发出设备，系列已锁定，不能再改。其他资料可以照常修改。" : "这件商品已有订单或已发出设备，系列已锁定，这里补不了；请联系技术支持核对。"}><Input aria-label="所属系列" value={original?.catalogSeriesName ?? skuSeriesText(original?.seriesCode)} readOnly /></Field>
+              : <Field label="所属系列" required error={errors.seriesCode} explain="决定设备的产能、可跑的任务和 App 里的设备分类。有订单或发出设备后就不能再改。"><Select aria-label="所属系列" required value={selectedSeriesCode} disabled={busy || !seriesCatalog || !original && !form.tier} onChange={code => {
+                const selected = seriesChoices.find(row => row.code === code);
+                if (selected) { update("catalogSeriesCode", code); update("seriesCode", selected.ruleFamily); }
+              }} placeholder={!original && !form.tier ? "请先选择档位" : "请选择所属系列"}
+                options={[...seriesChoices.map(row => ({ value: row.code, label: row.enabled ? row.name : row.name + "（已停用）" })),
+                  ...selectedSeriesCode && !seriesChoices.some(row => row.code === selectedSeriesCode)
+                    ? [{ value: selectedSeriesCode, label: series.find(row => row.code === selectedSeriesCode)?.name ?? skuSeriesText(form.seriesCode), disabled: true }]
+                    : []]} /></Field>}
             <Field label="生命周期" required error={errors.lifecycle} explain="现行或已停产，与商城上下架状态独立。"><Select aria-label="生命周期" required value={form.lifecycle} onChange={v => update("lifecycle", v)} placeholder="请选择生命周期" options={[{ value: "active", label: "现行" }, { value: "legacy", label: "已停产" }]} /></Field>
             {sortSupported && field("storeSortOrder", "商城排序", { number: true, min: E1_STORE_SORT_MIN, max: E1_STORE_SORT_MAX, step: 1, required: true,
               hint: "填写整数，默认 0", explain: "批准后影响 App / H5 Lite「在售」的展示顺序。同为精选或同为普通商品时，数字越小越靠前。" })}
