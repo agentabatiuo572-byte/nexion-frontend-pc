@@ -170,8 +170,8 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
               <Td>{row.name}</Td><Td>{row.code}</Td><Td>{SKU_SERIES_NAMES[row.ruleFamily]}</Td>
               <Td>{row.showInLadder ? "展示" : "—"}</Td><Td align="right">{row.sortOrder}</Td>
               <Td><StatusTag tone={row.enabled ? "ok" : "neutral"}>{row.enabled ? "已启用" : "已停用"}</StatusTag></Td>
-              <Td>{canWrite ? <><Button size="sm" disabledReason={editBlock} onClick={() => start(row)}>编辑</Button>
-                {row.enabled && <Button size="sm" disabledReason={editBlock} onClick={() => start(row, true)}>停用</Button>}</> : "—"}</Td>
+              <Td>{canWrite ? <span className="rd-row-actions"><Button size="sm" disabledReason={editBlock} onClick={() => start(row)}>编辑</Button>
+                {row.enabled && <Button size="sm" disabledReason={editBlock} onClick={() => start(row, true)}>停用</Button>}</span> : "—"}</Td>
             </Tr>)}</tbody>
           </Table>
         </Panel>}
