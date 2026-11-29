@@ -32,7 +32,7 @@ export function AppVersionApkUpload({ onRegistered }: { onRegistered: (id: strin
   }
 
   return <div className="rd-form-stack">
-    <Field label="选择本地 APK" help="上传后校验 TEST 签名，并自动读取版本号与构建号。">
+    <Field label="选择本地 APK" help="上传后校验正式签名，并自动读取版本号与构建号。">
       {control => <Input {...control} ref={input} type="file" accept=".apk" disabled={busy}
         onChange={event => { setFile(event.target.files?.[0] ?? null); setError(""); }} />}
     </Field>
