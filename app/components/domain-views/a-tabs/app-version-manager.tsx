@@ -5,7 +5,7 @@ import { ArrowLeft, Bot, History, Layers3, PackageCheck, RefreshCw, Smartphone }
 import { BlockState, Button, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
-import { eligibleArtifacts, languages, livePolicies, platforms, requestUpdates, targetPolicies, type Action, type Language, type Platform, type PlatformUpdates, type Snapshot } from "@/lib/admin/app-updates-client";
+import { eligibleArtifacts, isSigningRelease, languages, livePolicies, platforms, requestUpdates, targetPolicies, type Action, type Language, type Platform, type PlatformUpdates, type Snapshot } from "@/lib/admin/app-updates-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { AppVersionCommand, PolicyChanges, ReleaseChanges, actionNames, languageOptions } from "./app-version-command";
 import { AppVersionApkUpload } from "./app-version-apk-upload";
@@ -36,8 +36,10 @@ function Preview({ state, language }: { state: PlatformUpdates; language: Langua
   const validHost = installed.trim() !== "" && Number.isSafeInteger(build) && build > 0;
   const validResource = installedResource === "" || (Number.isSafeInteger(resourceBuild) && resourceBuild > 0);
   const valid = validHost && (!policies.resource || validResource);
-  const registered = (item: typeof policies.package) => item && state.artifacts.some(a =>
-    a.artifactId === item.artifactId && a.sha256 === item.sha256 && a.downloadUrl === item.downloadUrl);
+  const registered = (item: typeof policies.package) => item && (
+    (chosen === "candidate" && item === state.candidate && state.iosSigningEntry && isSigningRelease(item)
+      && item.downloadUrl === state.iosSigningUrl)
+    || state.artifacts.some(a => a.artifactId === item.artifactId && a.sha256 === item.sha256 && a.downloadUrl === item.downloadUrl));
   const pkg = registered(policies.package) ? policies.package : null;
   const resource = registered(policies.resource) ? policies.resource : null;
   const compatible = resource && resource.minNativeBuild != null && resource.maxNativeBuild != null
@@ -91,7 +93,7 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
   const step = state.status === "draft" ? 0 : state.status === "pending" ? 1 : 2;
   const allowed = state.allowedActions;
   const title = state.restoring ? "待恢复策略" : state.status === "idle" ? "线上策略" : "待发布策略";
-  const available = eligibleArtifacts(state).length > 0;
+  const available = state.iosSigningEntry === true || eligibleArtifacts(state).length > 0;
   const live = livePolicies(state);
   const history = allRecords ? state.history : state.history.slice(0, 2);
   const submitted = state.status === "pending" || state.status === "approved" ? state.history.find(event => event.action === "submit" || event.action === "restore") : null;
@@ -115,7 +117,7 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
             <div className="av-metrics">{[["版本名称", shown.versionName], [shown.updateType === "package" ? "安装包构建号" : "资源构建号", shown.latestBuild],
               shown.updateType === "package" ? ["最低支持构建号", shown.minBuild] : ["适用安装包构建号", `${shown.minNativeBuild} 至 ${shown.maxNativeBuild}`]].map(([label, value]) =>
               <div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
-            <div className="av-package"><PackageCheck size={16} aria-hidden />{shown.updateType === "package" ? "官方整包" : "已核实资源包"} · {platforms[state.platform]}</div>
+            <div className="av-package"><PackageCheck size={16} aria-hidden />{isSigningRelease(shown) ? "超级签 · 人工核对" : shown.updateType === "package" ? "官方整包" : "已核实资源包"} · {platforms[state.platform]}</div>
           </> : <Notice tone="neutral" title={state.restoring ? "恢复后停止显示更新提示" : "尚未发布更新策略"} />}
           {state.status === "idle" && live.package && live.resource && <Facts>
             <Fact k="线上整包">{live.package.versionName} · {live.package.latestBuild} · 最低 {live.package.minBuild}</Fact>

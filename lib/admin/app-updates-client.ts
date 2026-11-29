@@ -17,14 +17,14 @@ export interface Artifact {
   minNativeBuild?: number;
   maxNativeBuild?: number;
 }
-export interface Draft {
-  artifactId: string;
-  minBuild: number;
-  notes: Translations;
-  reasons: Translations;
-}
-export interface Policy extends Artifact, Draft {
+interface DraftContent { minBuild: number; notes: Translations; reasons: Translations }
+export type Draft = DraftContent & ({ artifactId: string } | { iosSigning: { versionName: string; latestBuild: number } });
+export interface Policy extends Artifact, DraftContent {
   releaseId: string;
+}
+
+export function isSigningRelease(value: Pick<Artifact, "artifactId"> | null | undefined) {
+  return value?.artifactId.startsWith("ios-signing-") === true;
 }
 export interface Snapshot {
   status: Stage;
@@ -49,6 +49,7 @@ export interface PlatformUpdates extends Snapshot {
   apkUploadEnabled?: boolean;
   androidPublishPush?: boolean;
   iosSigningUrl?: string | null;
+  iosSigningEntry?: boolean;
   history: { action: Action; actor: string; reason: string; createdAt: string; before: Snapshot; after: Snapshot }[];
 }
 export interface ActionBody {
