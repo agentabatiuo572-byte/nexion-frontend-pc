@@ -18,7 +18,7 @@ export function AppVersionReleasePreview({ platform, onClose }: { platform: Plat
   const [version, setVersion] = useState("1.0.1");
   const [build, setBuild] = useState("2026113001");
   const [iosUrl, setIosUrl] = useState("");
-  const [iosSource, setIosSource] = useState<"loading" | "ready" | "missing" | "error">("loading");
+  const [iosSource, setIosSource] = useState<"loading" | "ready" | "paused" | "missing" | "error">("loading");
   const [language, setLanguage] = useState<Language>("vi");
   const [notes, setNotes] = useState({ vi: "", en: "", zh: "" });
   const [confirming, setConfirming] = useState(false);
@@ -31,9 +31,9 @@ export function AppVersionReleasePreview({ platform, onClose }: { platform: Plat
     let active = true;
     void fetchPlatformExperienceConfig().then(config => {
       if (!active) return;
-      const url = config.appDownload.source === "official" ? config.appDownload.iosUrl : "";
+      const { iosUrl: url, source } = config.appDownload;
       setIosUrl(url ?? "");
-      setIosSource(url ? "ready" : "missing");
+      setIosSource(!url ? "missing" : source === "official" ? "ready" : "paused");
     }).catch(() => {
       if (active) setIosSource("error");
     });
@@ -78,7 +78,9 @@ export function AppVersionReleasePreview({ platform, onClose }: { platform: Plat
           <Fact k="构建号 · 从 APK 读取">{example ? exampleApk.build : "—"}</Fact></Facts>
       </> : <>
         <Facts><Fact k="已配置的官方 iOS 安装地址">
-          {iosSource === "ready" ? iosUrl : { loading: "正在读取…", missing: "当前未配置", error: "读取失败" }[iosSource]}
+          {iosSource === "ready" || iosSource === "paused"
+            ? <>{iosUrl}{iosSource === "paused" && <span className="rd-note">（已保存，官方下载暂不提供）</span>}</>
+            : { loading: "正在读取…", missing: "当前未配置", error: "读取失败" }[iosSource]}
         </Fact></Facts>
         <div className="rd-form-grid" data-cols="2">
           <Field label="新版本号" required>{control =>
