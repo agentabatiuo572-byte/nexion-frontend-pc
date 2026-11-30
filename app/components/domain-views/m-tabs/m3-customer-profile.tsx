@@ -178,7 +178,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const [statusQuery, setStatusQuery] = useState("");
   const [flowOpen, setFlowOpen] = useState<ReadonlySet<string>>(() => new Set());
   /** B153 单客户资金概要：右栏资金概览四格和账户资金表的累计、提现中都读它（PLAN §5）。 */
-  const [fundRead, setFundRead] = useState<{ summary?: SupportFundSummary; error?: string } | null>(null);
+  const [fundReadState, setFundRead] = useState<{ scope: string; summary?: SupportFundSummary; error?: string } | null>(null);
   const [fundRetry, setFundRetry] = useState(0);
   const [detailSection, setDetailSection] = useState("");
   const [recordSection, setRecordSection] = useState("");
@@ -390,8 +390,14 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     const controller = new AbortController(), saved = stamp.current; setFundRead(null);
     // TODO(hd-impl): B153 fund-summary 是占位读取（m-support-enhancements fundSummary 原样收回包，不校验）。旧后端 404 RESOURCE_NOT_FOUND、解析失败、单字段 FORBIDDEN 的判定接逻辑时做；现在只分加载中、读到、失败。
     supportEnhancements.fundSummary(customerId, controller.signal)
-      .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead({ summary }); })
-      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setFundRead({ error: displayAdminReadError(e) }); });
+      .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead({ scope: profileAuthorization, summary }); })
+      .catch(e => {
+        if (controller.signal.aborted || saved !== stamp.current) return;
+        // 路由不存在（旧后端 404）不是客户范围被收回：只这一块失败，不清资料（PLAN §5）。只有 SUPPORT_CUSTOMER_NOT_FOUND、403、会话过期才走 denied。
+        const missingRoute = e instanceof SupportClientError && (e.status === 404 || e.status === 200 && e.apiCode === 404) && !supportCustomerNotFound(e);
+        if (!missingRoute && denied(e, true)) return;
+        setFundRead({ scope: profileAuthorization, error: displayAdminReadError(e) });
+      });
     return () => controller.abort();
   }, [customerId, epoch, fundRetry, reload, profileScope]);
   useEffect(() => {
@@ -533,7 +539,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   // 一页放得下就不显示（ST-13）。
   const pager = (page: number, total: unknown, set: (n:number)=>void, pageSize = 10, showTotal = true) => page === 1 && typeof total === "number" && total <= pageSize ? null : <div className="m3-profile-pager"><Button size="sm" disabled={page<=1} onClick={()=>set(page-1)}>上一页</Button><span>第 {page} 页{showTotal && <> · {show(total)} 条</>}</span><Button size="sm" disabled={typeof total !== "number" || page*pageSize>=total} onClick={()=>set(page+1)}>下一页</Button></div>;
   const summaryFinance = currencies.find(row => row.currency === summaryCurrency) ?? currencies[0];
-  const summaryStatuses = summaryFinance?.fieldStatuses as Record<string, SupportFinanceFieldStatus> | undefined;
+  // 只用这位客户、这次授权读到的概要，换客户时不会先露出上一位的数（同 profileRead）。
+  const fundRead = fundReadState?.scope === profileAuthorization ? fundReadState : null;
   const fundCurrencies = fundRead?.summary?.currencies ?? [];
   const fundOf = (code: unknown) => fundCurrencies.find(row => row.currency === code);
   const fundNow = fundOf(summaryFinance?.currency ?? summaryCurrency);
@@ -555,7 +562,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     { key: "withdrawal", label: "累计提现", fields: ["withdrawal.principal", "withdrawal.count"], value: fundKnown(fundNow, "withdrawal.principal", "withdrawal.count") ? fundNow.withdrawal.principal : null },
   ] as { key: string; label: string; fields: string[]; value: string | null; sub?: string }[]).filter(cell => !cell.fields.some(key => fundNow.fieldStatuses[key] === "FORBIDDEN")) : [];
   const fundState = !fundRead ? <p className="m3-profile-state" role="status">正在加载资金…</p>
-    : fundRead.error ? <p className="m3-profile-state" role="alert">资金加载失败 · {fundRead.error}<button type="button" className="m3-profile-link" onClick={() => setFundRetry(n => n + 1)}>重新加载</button></p>
+    : fundRead.error ? <p className="m3-profile-state" role="alert">资金加载失败 · {fundRead.error}<button type="button" className="m3-profile-link" onClick={() => setFundRetry(n => n + 1)}>重试</button></p>
     : !fundNow ? <p className="m3-profile-state">暂无 {fundUnit || summaryCurrency} 资金</p> : null;
   /** 账户资金表里同一行各币种读不准的原因：有一个币种读不准就在名称旁的问号里写（F01）。 */
   const fundTableReason = (...keys: string[]) => currencies.map(row => fundOf(row.currency)).filter(row => row && !fundKnown(row, ...keys)).map(row => fundReasonOf(row, ...keys))[0];
@@ -679,7 +686,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     const money = (value: unknown) => value == null || value === "" ? EMPTY : <>{grouped(value)} <small>{unit}</small></>;
     const bank = r.payoutMethod === "BANK";
     const unfinished = stage && !["SUCCEEDED", "RETURNED", "UNKNOWN"].includes(stage);
-    const settled = stage === "SUCCEEDED" && typeof r.fee === "string" && typeof r.net === "string" && sumEquals(r.fee, r.net, String(r.principal));
+    const settled = stage === "SUCCEEDED" && r.fee != null && r.net != null && r.principal != null && sumEquals(String(r.fee), String(r.net), String(r.principal));
     const arrival: [string, ReactNode][] = !isWithdrawal || !stage ? [["实际到账", money(r.net)]]
       : unfinished ? bank ? [["预计到账", r.paymentAmount ? <>{grouped(r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : EMPTY]] : [["预计到账", money(r.net)]]
       : stage === "SUCCEEDED" ? [["实际到账", settled ? <>{money(r.net)}{bank && r.settledPaymentAmount ? <> · {grouped(r.settledPaymentAmount)} <small>₫ 银行实付</small></> : null}</> : EMPTY]] : [];
@@ -728,7 +735,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         <Tr><Td>可用余额</Td>{currencies.map((row,i)=>{ const f = fundOf(row.currency); return <Td key={String(row.currency??i)} align="right">{f ? fundMoney(f.available, fundKnown(f, "available")) : EMPTY}</Td>; })}</Tr>
       </tbody></Table>}
     </Group>
-    <Fold inset title="资金流水" {...recordFold("资金流水")} alert={Boolean(pageError.flows)} summary={pageError.flows ? "加载失败" : flowGroup?.status === "READY" ? `${show(flowGroup.data?.total)} 条` : "打开后查看"}>
+    <Fold inset title="资金流水" {...recordFold("资金流水")} alert={Boolean(pageError.flows)} summary={pageError.flows ? "加载失败" : flowGroup?.status === "READY" ? `${show(flowGroup.data?.total)} 条` : flowGroup?.status === "FORBIDDEN" ? "· 无权限" : "打开后查看"}>
       <div className="m3-profile-flow-filters">
         <Field label="币种"><Select aria-label="流水币种" value={currency} onChange={value=>{setCurrency(value);setFlowPage(1);}} options={[{value:"",label:"全部币种"},...currencies.map(row=>({value:String(row.currency),label:nexGridBrandText(String(row.currency ?? "币种未同步"))}))]}/></Field>
         <Field label={<>详细状态<Explain label="详细状态是什么" content="按单子的原始状态筛，和行展开后的「详细状态」同名。提现行的「状态」写的是提现走到哪一步。" /></>}>{control=><div className="m3-flow-status" onBlur={e=>{ if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setStatusQuery(flowStatusText); }}>
@@ -736,17 +743,17 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
             onSelect={value=>{setFlowStatus(value);setStatusQuery(value ? flowStatusLabel(value) : "");setFlowPage(1);}} />
         </div>}</Field>
         <Field label={`起始日期（${businessZone().label}）`}>{control=><Input {...control} type="date" value={from} onChange={e=>{setFrom(e.target.value);setFlowPage(1);}}/>}</Field>
-        <Field label="结束日期（不含）">{control=><Input {...control} type="date" value={to} onChange={e=>{setTo(e.target.value);setFlowPage(1);}}/>}</Field>
+        <Field label={`结束日期（${businessZone().label}，不含）`}>{control=><Input {...control} type="date" value={to} onChange={e=>{setTo(e.target.value);setFlowPage(1);}}/>}</Field>
       </div>
       <div className="m3-flow-tools"><Button size="sm" variant="ghost" disabledReason={flowFiltered ? undefined : "没有筛选条件"} onClick={clearFlowFilters}>清除筛选</Button></div>
       {pageError.flows ? <BlockState state="error" compact title="资金流水加载失败" detail={pageError.flows} onRetry={()=>setPageRetry(n=>n+1)} retryLabel="重试" />
-        : flowGroup && flowGroup.status !== "READY" ? <BlockState state={flowGroup.status === "ERROR" ? "error" : "empty"} compact title={flowGroup.status === "FORBIDDEN" ? "无权限查看资金流水" : flowGroup.status === "ERROR" ? "资金流水加载失败" : "资金流水暂时无法确认"} onRetry={flowGroup.status === "FORBIDDEN" ? undefined : ()=>setPageRetry(n=>n+1)} retryLabel="重试" />
+        : flowGroup && flowGroup.status !== "READY" ? <BlockState state={flowGroup.status === "ERROR" ? "error" : "empty"} compact title={flowGroup.status === "FORBIDDEN" ? "· 无权限" : flowGroup.status === "ERROR" ? "资金流水加载失败" : "资金流水暂时无法确认"} onRetry={flowGroup.status === "FORBIDDEN" ? undefined : ()=>setPageRetry(n=>n+1)} retryLabel="重试" />
         : <>
           <Table label="资金流水" className="m3-flow-table">
             <colgroup><col className="m3-flow-col-main" /><col className="m3-flow-col-kind" /><col className="m3-flow-col-status" /><col className="m3-flow-col-amount" /></colgroup>
             <thead><Tr><Th>提交时间 · 单号</Th><Th>类型</Th><Th>状态</Th><Th align="right">{currency ? `金额（${nexGridBrandText(currency)}）` : "金额"}</Th></Tr></thead>
             <tbody>{!flowGroup ? <TableMessage columns={4} role="status">正在加载流水…</TableMessage>
-              : !flows.length ? flowFiltered ? <TableMessage columns={4}>没有符合条件的流水。<Button size="sm" variant="ghost" onClick={clearFlowFilters}>清除筛选</Button></TableMessage> : <TableMessage columns={4}>暂无资金流水。</TableMessage>
+              : !flows.length ? flowFiltered ? <TableMessage columns={4}>没有符合条件的流水。<Button size="sm" variant="ghost" onClick={clearFlowFilters}>清除筛选</Button></TableMessage> : <TableMessage columns={4}>暂无资金流水；客户充值或提现后会显示在这里。</TableMessage>
               : flows.map(flowRow)}</tbody>
           </Table>
           {flowGroup?.status === "READY" && typeof flowGroup.data?.total === "number" && flowGroup.data.total > 0 && <Pager label="资金流水" total={flowGroup.data.total} page={flowPage} pageSize={10} sizes={[10]} onPage={setFlowPage} onPageSize={() => undefined} />}

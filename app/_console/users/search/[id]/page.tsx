@@ -963,17 +963,19 @@ export default function UserDetailPage() {
     return supportScope ? paymentSecurityPorts.support(c3UserId) : paymentSecurityPorts.global(c3UserId);
   }, [detailKey, readKey, hasDetail, c3UserId, supportScope]);
   // 客服范围的累计充值、累计提现、提现中金额改读 B153 单客户资金概要（PLAN §5）；非客服的 C1 不读，照旧。打开和「刷新」读完资料后各读一次。
-  const [fundRead, setFundRead] = useState<{ summary?: SupportFundSummary; error?: string } | null>(null);
+  const [fundReadState, setFundRead] = useState<{ userId: string; summary?: SupportFundSummary; error?: string } | null>(null);
   useEffect(() => {
     if (!supportScope || !c3UserId) return;
     const controller = new AbortController();
     setFundRead(null);
     // TODO(hd-impl): 占位读取（fundSummary 原样收回包，不校验）。旧后端 404 RESOURCE_NOT_FOUND、客户范围拒绝（走 denyRead）、解析失败的判定接逻辑时做；现在只分加载中、读到、失败。
     supportEnhancements.fundSummary(c3UserId, controller.signal)
-      .then(summary => { if (!controller.signal.aborted) setFundRead({ summary }); })
-      .catch(error => { if (!controller.signal.aborted) setFundRead({ error: displayAdminReadError(error) }); });
+      .then(summary => { if (!controller.signal.aborted) setFundRead({ userId: c3UserId, summary }); })
+      .catch(error => { if (!controller.signal.aborted) setFundRead({ userId: c3UserId, error: displayAdminReadError(error) }); });
     return () => controller.abort();
   }, [supportScope, c3UserId, reloadTick]);
+  // 只用这位客户的概要，换客户时不先露出上一位的数。
+  const fundRead = fundReadState?.userId === c3UserId ? fundReadState : null;
   const status = asText(profile?.status ?? summary.status, "UNKNOWN").toUpperCase();
   const riskAuthorityReady = detail?.risk?.sourceStatus === "READY";
   const rawRiskScore = riskAuthorityReady ? detail?.risk?.effectiveScore : null;
