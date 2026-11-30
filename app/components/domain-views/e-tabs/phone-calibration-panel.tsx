@@ -111,13 +111,13 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     setIosRules(saved.iosModelRules);
     setRemovals(saved.androidPresetRemovals ?? NO_REMOVALS);
     setEffective(saved.effectiveAt ? formatBusinessDateTimeInput(saved.effectiveAt) : "");
-    setEffectiveTouched(false);
+    setEffectiveTouched(!!saved.effectiveAt);
     return true;
   });
   const thresholdError = proposal.thresholds.some((v,i)=>!Number.isFinite(v)||v<=0||i>0&&v<=proposal.thresholds[i-1]);
   const axisMax = Math.max(...[snapshot?.policy.current,snapshot?.policy.scheduled].flatMap(p=>p?[p.thresholds[3]]:[]),!thresholdError?proposal.thresholds[3]:1);
   const axisText = (values:number[])=>`T1 < ${values[0]}；T2 [${values[0]}, ${values[1]})；T3 [${values[1]}, ${values[2]})；T4 [${values[2]}, ${values[3]})；T5 ≥ ${values[3]}。平台算力值`;
-  const effectiveError = effectiveBadInput ? "生效时间没填完整" : effectiveTimeError(selectedEffectiveAt);
+  const effectiveError = effectiveBadInput ? "生效时间没填完整，请补全日期和时间。" : effectiveTimeError(selectedEffectiveAt);
   const validation = effectiveError ?? phoneProposalError(proposal);
   const previewCurrent = preview?.key === draftKey;
   useEffect(() => { setPreview(null); }, [draftKey]);
