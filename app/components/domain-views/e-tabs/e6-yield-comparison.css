@@ -1,6 +1,6 @@
 /* E6 新用户引导收益对比：对比位、当前商品、两币日收益、更换选品。颜色只用 --rd-* 令牌。 */
 .e6-yield-table { table-layout: fixed; }
-.e6-yield-table th:nth-child(1) { width: 14%; }
+.e6-yield-table th:nth-child(1) { width: 96px; }  /* 对比位按最长的合法内容（「手机」加第二行「当前引导档」）定宽，宽屏不变宽（ST-75）；多出的宽度给当前商品 */
 .e6-yield-table th:nth-child(3), .e6-yield-table th:nth-child(4) { width: 18%; }
 .e6-yield-table th:nth-child(5) { width: 112px; }
 .e6-yield-product { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; }

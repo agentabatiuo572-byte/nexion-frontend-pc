@@ -46,13 +46,12 @@
 /* 全部排名：搜索在面板标题行右边。 */
 .m6-page .m6-search { display: flex; align-items: center; gap: var(--rd-space-2); }
 .m6-page .m6-search .rd-input { width: 220px; }
+/* 列宽按页面规格：名次 104、操作 120 固定，三列成绩按比例，客服不写宽度、吃剩余。 */
 .m6-page .m6-table { table-layout: fixed; }
-.m6-page .m6-table th:nth-child(1) { width: 14%; }
-.m6-page .m6-table th:nth-child(2) { width: 18%; }
-.m6-page .m6-table th:nth-child(3) { width: 20%; }
-.m6-page .m6-table th:nth-child(4) { width: 15%; }
-.m6-page .m6-table th:nth-child(5) { width: 16%; }
-.m6-page .m6-table th:nth-child(6) { width: auto; }
+.m6-page .m6-table th:nth-child(1) { width: 104px; }
+.m6-page .m6-table th:nth-child(3) { width: 22%; }
+.m6-page .m6-table th:nth-child(4), .m6-page .m6-table th:nth-child(5) { width: 17%; }
+.m6-page .m6-table th:nth-child(6) { width: 120px; }
 /* 公开成绩抽屉开着的那一行：金额格只写「见右侧」，弱文字（ST-74）。 */
 .m6-page .m6-table .m6-in-drawer { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
 .m6-page .m6-th { display: inline-flex; flex-direction: column; align-items: flex-end; }
@@ -70,7 +69,7 @@
 .m6-page .m6-identity-text .sl-person-name { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
 .m6-page .m6-identity-text .rd-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; font-weight: var(--rd-weight-medium); }
-.m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
 .m6-page .m6-empty .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
@@ -92,8 +91,8 @@
 /* 「按所选月份 · USDT」对齐下拉的中线（canvas 1a）。 */
 .m6-page .rd-filter-sort:has(.m6-board-line) { align-self: flex-end; display: flex; align-items: center; min-height: var(--rd-control-h); }
 
-/* 长姓名在名字按钮里省略，不压到头像和「我」标记上。 */
-.m6-page .m6-identity-text .sl-person-name .m6-name { flex: 0 1 auto; overflow: hidden; }
+/* 长姓名在名字按钮里省略，不压到头像和「我」标记上；按钮改成 flex 靠左，名字从头显示、末尾省略（不居中后两头被切）。 */
+.m6-page .m6-identity-text .sl-person-name .m6-name { display: flex; align-items: center; flex: 0 1 auto; overflow: hidden; }
 
 /* 公开成绩的关键数字：名称一行弱字，数字 24/32、600，单位 14 弱字（VS-102）。 */
 .m6-page .m6-lead { display: flex; flex-direction: column; gap: 2px; }
