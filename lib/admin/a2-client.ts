@@ -97,6 +97,8 @@ interface BackendTicket {
   v8PromotionSnapshot?: unknown;
   /** C1 修改邀请人（B166）提交时的快照和执行结果。 */
   sponsorChangeSnapshot?: unknown;
+  sponsorChangeResult?: unknown;
+  staleReasons?: unknown;
   ruleTaskAction?: A2RuleTaskAction | null;
   approveDeniedCode?: number | null;
   approveDeniedMessage?: string | null;
@@ -134,6 +136,8 @@ interface BackendTicket {
 
 interface BackendHistory {
   sponsorChangeSnapshot?: unknown;
+  sponsorChangeResult?: unknown;
+  staleReasons?: unknown;
   ruleTaskAction?: A2RuleTaskAction | null;
   operationCode?: string | null;
   resultSkuId?: string | null;
@@ -755,8 +759,12 @@ function optionalIdentifier(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function readSponsorSnapshot(operation: string | null | undefined, value: unknown, status: string) {
-  if (operation !== SPONSOR_OP) return undefined;
+function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "sponsorChangeSnapshot" | "sponsorChangeResult" | "staleReasons">, status: string) {
+  if (ticket.operationCode !== SPONSOR_OP) return undefined;
+  const snapshot = ticket.sponsorChangeSnapshot;
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return undefined;
+  const value = "preview" in snapshot ? snapshot
+    : { preview: snapshot, result: ticket.sponsorChangeResult, staleReasons: ticket.staleReasons };
   try { return parseSponsorTicketSnapshot(value, status); }
   catch { return undefined; }
 }
@@ -815,7 +823,7 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     disclosureReview: readI5DisclosureReview(ticket.disclosureReview, ticket.operationCode),
     v8PromotionSnapshot: readV8PromotionSnapshot(ticket.v8PromotionSnapshot),
     ...(ticket.operationCode === SPONSOR_OP ? {
-      sponsorChangeSnapshot: readSponsorSnapshot(ticket.operationCode, ticket.sponsorChangeSnapshot, normalizeStatus(ticket.status)),
+      sponsorChangeSnapshot: readSponsorSnapshot(ticket, normalizeStatus(ticket.status)),
     } : {}),
     ruleTaskAction: ticket.ruleTaskAction ?? undefined,
     approveDeniedMessage: ticket.approveDeniedMessage ? formatAdminApiError(ticket.approveDeniedMessage, "这个账号没有批准这张单的权限") : undefined,
@@ -938,10 +946,14 @@ async function normalizeOverview(data: BackendOverview | null | undefined): Prom
       weeklyWithdrawn: toNumber(stats.weeklyWithdrawn),
     },
     operationQueue: await withRoleGrantsNames((data?.operationQueue ?? []).map(ticket => fromTicket(ticket, true))),
-    operationHistory: (data?.operationHistory ?? []).map(({ sponsorChangeSnapshot, ...row }) => ({ ...row,
-      ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row.operationCode, sponsorChangeSnapshot, row.st) } : {}),
-      resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
-    })),
+    operationHistory: (data?.operationHistory ?? []).map(row => {
+      const { sponsorChangeSnapshot, sponsorChangeResult, staleReasons, ...history } = row;
+      return {
+        ...history,
+        ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row, row.st) } : {}),
+        resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
+      };
+    }),
     mechanismParams: (data?.mechanismParams ?? []).map((row) => ({ ...row, locked: !!row.locked })),
     confirmCategories: (data?.confirmCategories ?? []).map((row) => ({ ...row })),
     recentLogs: (data?.recentLogs ?? []).map(fromLog),

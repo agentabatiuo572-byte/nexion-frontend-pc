@@ -48,9 +48,9 @@ import { FAILED_EXPIRED_LINE, FundClosureModal, PROCESSING_LINE, UNKNOWN_LINE, c
 import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
-import { isSupportScopeDenial, supportCustomerNotFound } from "@/lib/admin/m-support-client";
+import { isSupportScopeDenial, SupportClientError, supportCustomerNotFound } from "@/lib/admin/m-support-client";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
-import { canReadC1Funds, canReadC1LoginIp, fetchC1FundSummary, isC1FundsRouteAbsent } from "@/lib/admin/user360-client";
+import { canReadC1Funds, canReadC1LoginIp, fetchC1FundSummary, isC1CustomerOutOfScope, isUsersRouteAbsent, usersErrorStatus } from "@/lib/admin/user360-client";
 import { fundReasonText, type SupportFundCurrencySummary, type SupportFundSummary } from "@/lib/admin/support-funds";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -847,8 +847,8 @@ export default function UserDetailPage() {
   const denialMessage = useCallback((error: unknown) => {
     if (supportScope) return isSupportScopeDenial(error) ? CUSTOMER_READ_DENIED : null;
     if (!(error instanceof UsersRequestError)) return null;
-    if (error.status === 404 && error.code === "SUPPORT_CUSTOMER_NOT_FOUND") return CUSTOMER_READ_DENIED;
-    return error.status === 403 ? displayAdminReadError(error) : null;
+    if (isC1CustomerOutOfScope(error)) return CUSTOMER_READ_DENIED;
+    return usersErrorStatus(error) === 403 ? displayAdminReadError(error) : null;
   }, [supportScope]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -973,7 +973,7 @@ export default function UserDetailPage() {
     return supportScope ? paymentSecurityPorts.support(c3UserId) : paymentSecurityPorts.global(c3UserId);
   }, [detailKey, readKey, hasDetail, c3UserId, supportScope]);
   // P13：资金权限独立于 /360 的旧账单和资金记录权限。
-  const [fundReadState, setFundRead] = useState<{ key: string; summary?: SupportFundSummary; absent?: true; error?: string } | null>(null);
+  const [fundReadState, setFundRead] = useState<{ key: string; summary?: SupportFundSummary; absent?: true; denied?: true; error?: string } | null>(null);
   const canReadFunds = detailKey === readKey && hasDetail && (supportScope
     ? Boolean(c3UserId && detail?.financial)
     : userNo !== "—" && canReadC1Funds(session?.role ?? "", session?.authorities ?? []));
@@ -987,8 +987,15 @@ export default function UserDetailPage() {
       .then(summary => { if (!controller.signal.aborted) setFundRead(summary ? { key: fundKey, summary } : { key: fundKey, absent: true }); })
       .catch(error => {
         if (controller.signal.aborted) return;
-        if (!supportScope && isC1FundsRouteAbsent(error)) { setFundRead({ key: fundKey, absent: true }); return; }
-        if (supportScope && supportCustomerNotFound(error)) { denyRead(CUSTOMER_READ_DENIED); return; }
+        if (!supportScope && isUsersRouteAbsent(error)) { setFundRead({ key: fundKey, absent: true }); return; }
+        if (supportScope ? supportCustomerNotFound(error) : isC1CustomerOutOfScope(error)) {
+          setFundRead(null);
+          denyRead(CUSTOMER_READ_DENIED);
+          return;
+        }
+        const status = error instanceof UsersRequestError ? usersErrorStatus(error)
+          : error instanceof SupportClientError ? error.status === 200 ? error.apiCode : error.status : undefined;
+        if (status === 403) { setFundRead({ key: fundKey, denied: true }); return; }
         setFundRead({ key: fundKey, error: supportContractReadError(error) ?? displayAdminReadError(error) });
       });
     return () => controller.abort();
@@ -1460,7 +1467,7 @@ export default function UserDetailPage() {
   const fundUvt = fundRead?.summary?.currencies.find((row) => row.currency === "UVT");
   const fundKnown = (...keys: string[]) => Boolean(fundUsdt) && keys.every((key) => fundUsdt!.fieldStatuses[key] === "READY" || fundUsdt!.fieldStatuses[key] === "PARTIAL");
   /** 单项无权限写「无权限」（ST-39，VS-11 不带数字的文字档），不写「—」、不另说原因。 */
-  const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
+  const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : fundRead?.denied || keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
   const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
   const supportDeposit = fundMoney(fundUsdt?.deposit.total, "deposit.total", "deposit.count");
   const supportWithdrawal = fundMoney(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count");
@@ -1830,7 +1837,7 @@ export default function UserDetailPage() {
           { label: "手机", value: asText(profile.phoneMasked) },
           { label: "注册时间", value: shortTime(profile.registeredAt) },
           // 最近登录后面跟 IP（只给超级管理员、风控、审计，B164 §4）；回包没有这个键（旧后端或别的角色）时不出 IP。
-          { label: "最近登录", value: canReadC1LoginIp(session?.role) ? <>{shortTime(profile.lastLoginAt)} · {profile.lastLoginIp
+          { label: "最近登录", value: canReadC1LoginIp(session?.role) && Object.hasOwn(profile, "lastLoginIp") ? <>{shortTime(profile.lastLoginAt)} · {profile.lastLoginIp
             ? <span data-mono>{profile.lastLoginIp}</span>
             : <IconTip label="这次登录没有记下能确认的 IP。"><span className="rd-weak" tabIndex={0}>IP —</span></IconTip>}</> : shortTime(profile.lastLoginAt) },
         ]}
@@ -1842,7 +1849,11 @@ export default function UserDetailPage() {
       {recoveryPanel}
       {writeResultNotice}
 
-      {!supportScope && fundRead?.error && <Notice tone="danger" title="资金加载失败" action={<Button size="sm" onClick={() => setFundReload(value => value + 1)}>重试</Button>}>{fundRead.error}</Notice>}
+      {(fundRead?.denied || !supportScope && fundRead?.error) && <Notice tone="danger"
+        title={fundRead.denied ? "无权查看资金" : "资金加载失败"}
+        action={fundRead.denied ? undefined : <Button size="sm" onClick={() => setFundReload(value => value + 1)}>重试</Button>}>
+        {fundRead.denied ? "你的账号看不到用户的资金，需要时联系超级管理员。" : fundRead.error}
+      </Notice>}
       {kpis.length > 0 && <StatBand label="关键数字">
         {kpis.map((kpi, index) => (
           <Stat key={kpi.label} lead={index === 0} icon={kpi.icon} tone={kpi.tone} label={kpi.label} value={kpi.value} unit={kpi.value === "—" || kpi.value === "无权限" ? undefined : kpi.unit}
@@ -1874,7 +1885,7 @@ export default function UserDetailPage() {
           ...(detail.risk?.cases !== undefined ? [[<>风险案件<Explain label="风险案件的口径" content="按最近 20 条案件算。案件读取失败时也显示 0，这个数不能证明没有案件。" /></>, `${numberLabel(detail.risk.openCaseCount)} 个未关闭`] as const] : []),
           ...(detail.financial || showFundSummary ? [
             ["UVT 余额", newFunds && !fundRead?.absent
-              ? fundUvt?.fieldStatuses.available === "FORBIDDEN" ? "无权限" : amountText(fundUvt?.available, "UVT")
+              ? fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN" ? "无权限" : amountText(fundUvt?.available, "UVT")
               : amountText(summary.walletNex ?? profile.walletNex, "UVT")] as const,
             newFunds
               ? [<>提现中金额<Explain label="提现中金额的口径" content={<>{supportUnfinished === "—" && <p>{fundWhy("unfinished.count", "unfinished.principal")}</p>}<p>钱已从余额扣出、还没到账也没退回的提现本金合计。状态暂时无法确认的单不算在里面。</p></>} /></>,

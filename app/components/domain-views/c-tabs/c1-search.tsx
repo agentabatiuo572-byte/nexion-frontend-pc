@@ -20,7 +20,11 @@ import { inviterView } from "@/app/components/invitation/wiring";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, ListTime, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1FundsDrawer } from "./c1-funds-drawer";
 import { SponsorChangeModal, SponsorPendingBar, type SponsorBarPhase } from "./c1-sponsor-change";
-import { canProposeSponsorChange, listSponsorPending, querySponsorProposal, releaseSponsorChange, retrySponsorChange, sponsorAuditHref, submitSponsorChange, type SponsorPendingRecord } from "@/lib/admin/c1-sponsor-change";
+import {
+  canProposeSponsorChange, listKnownSponsorTickets, listSponsorPending, querySponsorProposal, refreshKnownSponsorTickets,
+  releaseSponsorChange, retrySponsorChange, sponsorAuditHref, sponsorReplayRejection, submitSponsorChange,
+  type SponsorLock, type SponsorPendingRecord,
+} from "@/lib/admin/c1-sponsor-change";
 import "./c1-list.css";
 import { gapped, useEvenGaps } from "../even-gaps";
 import {
@@ -369,11 +373,23 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
   // 按当前操作者恢复这个标签页中的原操作，已查到终态的回执继续显示到离开本页。
-  const [sponsorAttempts, setSponsorPending] = useState<{ record: SponsorPendingRecord; phase: SponsorBarPhase; ticketId?: string; querying: boolean; retrying: boolean }[]>([]);
+  const [sponsorAttempts, setSponsorPending] = useState<{
+    record: SponsorPendingRecord; phase: SponsorBarPhase; ticketId?: string; staleReasons?: readonly string[];
+    replayRejection?: ReturnType<typeof sponsorReplayRejection>; querying: boolean; retrying: boolean;
+  }[]>([]);
   const adminId = session?.adminId;
+  const [knownSponsor, setKnownSponsor] = useState<{ adminId?: number; tickets: ReturnType<typeof listKnownSponsorTickets> }>({ tickets: [] });
+  const [sponsorAccessLost, setSponsorAccessLost] = useState<{ adminId?: number; cause: "permission" | "unavailable" } | null>(null);
   const sponsorPending = sponsorAttempts.filter(item => item.record.commandOwnerId === adminId);
   useEffect(() => {
-    setSponsorPending(listSponsorPending().map(record => ({ record, phase: "unknown", querying: false, retrying: false })));
+    setSponsorPending(listSponsorPending().map(record => ({
+      record, phase: "unknown", ticketId: record.ticketSeen,
+      replayRejection: sponsorReplayRejection(record), querying: false, retrying: false,
+    })));
+    setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
+    void refreshKnownSponsorTickets(adminId).then(() => {
+      if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
+    });
     setInviterFor(null);
   }, [adminId]);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -528,8 +544,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const refresh = () => {
     setListReload((value) => value + 1);
     setOverviewReload((value) => value + 1);
+    void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets);
   };
 
+  const profileHref = (userNo: string, returnTo: string) =>
+    `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const openProfile = (profile: User360Profile) => {
     const userNo = textOf(profile.userNo, "");
     if (!userNo) {
@@ -537,10 +556,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       return;
     }
     const returnTo = `${window.location.pathname}${window.location.search}`;
-    router.push(`/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`);
+    router.push(profileHref(userNo, returnTo));
   };
 
   const shown = list?.key === listKey ? list.data : null;
+  const listReturnTo = `/users/search${searchParams.size ? `?${searchParams.toString()}` : ""}`;
   const total = shown?.total ?? 0;
   const exportBlocked = !canRead ? "导出要先能查看用户名单，请管理员开通「查看用户资料」"
     : listLoading && !shown ? "名单还在读取，读完再导出"
@@ -724,7 +744,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showBalance = shape.balance;
   const showDevice = shape.device;
   const showFunds = shape.funds;
-  const showIp = canReadC1LoginIp(session?.role);
+  const showIp = canReadC1LoginIp(session?.role) && rows.some(row => Object.hasOwn(row, "lastLoginIp"));
   // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
   useMemo(() => inheritColumnChoice(session?.adminId, advisorAccount), [session?.adminId, advisorAccount]);
   const columns = useTableColumns(COLUMNS_ID, [
@@ -755,21 +775,44 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const hidden = [
     !advisorAccount && "专属客服", !canReadRisk && "风险",
     ...(!showBalance ? ["可用余额", "提现中", "累计充值 / 提现"] : []),
-    !showIp && "最近登录 IP",
+    !canReadC1LoginIp(session?.role) && "最近登录 IP",
   ].filter(Boolean);
   // 列间隙均分：行、列变了重新量（层级表「通用写法」）。
   useEvenGaps("c1-users-table", [shown, columnCount, listError, listLoading]);
   const fundErrorRows = rows.filter(row => row.funds?.status === "ERROR").length;
-  const canChangeInviter = canProposeSponsorChange(session);
+  const sponsorAccess = sponsorAccessLost && sponsorAccessLost.adminId === adminId ? sponsorAccessLost.cause : undefined;
+  const canChangeInviter = canProposeSponsorChange(session) && sponsorAccess !== "permission";
+  const sponsorUnavailable = sponsorAccess === "unavailable";
+  const knownTickets = knownSponsor.adminId === adminId ? knownSponsor.tickets : [];
+  const syncSponsorTickets = () => {
+    if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
+  };
+  const lockFor = (subjectUserNo: string, newSponsorUserNo: string): SponsorLock | undefined => {
+    const subject = knownTickets.find(ticket => ticket.lockedUserNos.includes(subjectUserNo));
+    if (subject) return { role: "SUBJECT", lockedUserNo: subjectUserNo, operationId: subject.operationId };
+    const sponsor = knownTickets.find(ticket => ticket.lockedUserNos.includes(newSponsorUserNo));
+    if (sponsor) return { role: "NEW_SPONSOR", lockedUserNo: newSponsorUserNo, operationId: sponsor.operationId };
+  };
+  const loseSponsorAccess = (cause: "permission" | "unavailable") => {
+    if (useAdminAuth.getState().session?.adminId !== adminId) return;
+    setSponsorAccessLost({ adminId, cause });
+    setInviterFor(null);
+    if (cause === "permission") announcePermissionDenied();
+  };
   const sponsorTerminal = (phase: SponsorBarPhase) => ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
   const patchSponsor = (key: string, patch: Partial<(typeof sponsorPending)[number]>) =>
     setSponsorPending(list => list.map(item => item.record.commandKey === key ? { ...item, ...patch } : item));
   const recoverSponsor = (item: (typeof sponsorPending)[number], retry: boolean) => {
-    if (item.querying || item.retrying) return;
+    if (item.querying || item.retrying || retry && (!canChangeInviter || sponsorUnavailable)) return;
     const key = item.record.commandKey;
     patchSponsor(key, retry ? { retrying: true } : { querying: true });
-    void (retry ? retrySponsorChange(item.record) : querySponsorProposal(item.record)).then(({ state, ticket }) => {
-      patchSponsor(key, { querying: false, retrying: false, ...(ticket ? { ticketId: ticket.id } : {}), phase: state });
+    void (retry ? retrySponsorChange(item.record) : querySponsorProposal(item.record)).then(({ state, ticket, permissionDenied }) => {
+      if (permissionDenied) loseSponsorAccess("permission");
+      syncSponsorTickets();
+      patchSponsor(key, {
+        querying: false, retrying: false, phase: state, replayRejection: sponsorReplayRejection(item.record),
+        ...(ticket ? { ticketId: ticket.id, staleReasons: ticket.sponsorChangeSnapshot?.staleReasons ?? undefined } : {}),
+      });
     });
   };
 
@@ -814,7 +857,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     {sponsorPending.map(item => (
       <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId}
-        querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter}
+        querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter && !sponsorUnavailable}
+        replayRejection={item.replayRejection} staleReasons={item.staleReasons}
         auditHref={sponsorAuditHref(auditHref, item.record.subject.userNo, item.ticketId, sponsorTerminal(item.phase))}
         onQuery={() => recoverSponsor(item, false)} onRetry={() => recoverSponsor(item, true)}
         onRelease={() => {
@@ -966,7 +1010,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             const risk = riskOf(row.riskBand);
             const funds = row.funds;
             const inviter = row.inviter;
-            const inviterHref = inviter?.state === "PRESENT" && inviter.userNo && canOpenDetail && inviter.navigable === true ? `/users/search/${encodeURIComponent(inviter.userNo)}` : undefined;
+            const inviterHref = inviter?.state === "PRESENT" && inviter.userNo && canOpenDetail && inviter.navigable === true ? profileHref(inviter.userNo, listReturnTo) : undefined;
             const inviterBlocked = !canOpenDetail ? "你的账号不能打开用户详情" : inviter?.navigable === undefined ? "系统升级后才能点开" : INVITER_SCOPE_NOTE;
             const status = row.status?.toUpperCase();
             const deleted = status === "DELETED" || row.isDeleted === true || row.isDeleted === 1;
@@ -1007,7 +1051,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         key: "inviter", label: "修改邀请人",
                         disabledReason: deleted ? "这位用户已删除或已注销，不能修改邀请人。"
                           : status === "DISABLED" ? "已注销的用户不能修改邀请人"
-                            : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
+                            : sponsorUnavailable ? "暂不可用"
+                              : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
+                                : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
                         onSelect: () => setInviterFor(row),
                       }]} />}
                     </span>
@@ -1098,15 +1144,17 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </div>
       </Modal>
     )}
-    {inviterFor && canChangeInviter && (
+    {inviterFor && canChangeInviter && !sponsorUnavailable && (
       <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
         nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
         status: inviterFor.status, vRank: textOf(inviterFor.vRank), inviter: inviterView(inviterFor.inviter) }}
-        auditHref={auditHref} onClose={() => setInviterFor(null)}
-        submit={(preview, text) => submitSponsorChange(preview, text, adminId)}
+        auditHref={auditHref} onClose={() => setInviterFor(null)} onAccessLost={loseSponsorAccess}
+        onBlocked={() => { syncSponsorTickets(); void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets); }}
+        lockFor={lockFor} submit={(preview, text, findInput) => submitSponsorChange(preview, text, findInput, adminId)}
         onDone={(outcome) => {
           if (useAdminAuth.getState().session?.adminId !== adminId) return;
           setInviterFor(null);
+          syncSponsorTickets();
           if (outcome.kind === "ok") ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId.replace(/-/g, "\u2060-\u2060")}。批准后团队等级会稍后更新。`, "success");
           else setSponsorPending((list) => [...list, { record: outcome.record, phase: "unknown", querying: false, retrying: false }]);
         }} />

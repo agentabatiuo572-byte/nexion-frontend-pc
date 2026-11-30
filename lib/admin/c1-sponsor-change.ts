@@ -1,11 +1,12 @@
 import {
-  createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, type A2OperationRow,
+  createA2CommandKey, createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, type A2OperationRow,
 } from "./a2-client";
 import { parseSponsorCandidate, parseSponsorPreview, SPONSOR_OP, type SponsorFindBy, type SponsorPreview } from "./c1-sponsor-contract";
 import { explicitRejectionCode } from "./explicit-rejection";
+import { displayAdminError } from "./error-messages";
 import { findHighOp } from "./high-ops-registry";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, type PendingMutationRecord } from "./pending-mutation-store";
-import { usersRequest } from "./user360-client";
+import { usersErrorStatus, UsersRequestError, usersRequest } from "./user360-client";
 import { canAccessResolvedPath, resolveVisibleDomains, roleLabel } from "@/lib/nav/console-nav";
 import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 
@@ -29,18 +30,24 @@ export async function fetchSponsorPreview(userKey: string, newSponsorUserNo: str
 type Proposal = Parameters<typeof createA2OperationProposal>[0];
 type UserLabel = { userNo: string; nickname: string };
 
+export type SponsorFindInput = { by: SponsorFindBy; value: string; country: string };
+
 export interface SponsorPendingRecord extends PendingMutationRecord {
   subject: UserLabel;
   newSponsor: UserLabel;
   reason: string;
   request: Proposal;
   ticketSeen?: string;
+  findInput?: SponsorFindInput;
 }
+
+export type SponsorLock = { operationId: string; role: "SUBJECT" | "NEW_SPONSOR"; lockedUserNo: string };
+type KnownSponsorTicket = { operationId: string; lockedUserNos: string[] };
 
 export type SponsorSubmitOutcome =
   | { kind: "ok"; ticketId: string }
   | { kind: "stale" }
-  | { kind: "pending"; role: "SUBJECT" | "NEW_SPONSOR"; operationId: string; lockedUserNo: string }
+  | ({ kind: "pending" } & SponsorLock)
   | { kind: "unknown"; record: SponsorPendingRecord };
 
 const AUDIT_PATH = "/platform/audit";
@@ -51,12 +58,53 @@ export function canProposeSponsorChange(session: AdminSession | null): session i
   return session?.role === "superadmin" && session.authorities.includes("platform_a2_proposal_create") && hasAuditRoute(session);
 }
 
+export function isSponsorPermissionDenied(error: unknown) {
+  const status = error instanceof UsersRequestError ? usersErrorStatus(error)
+    : error instanceof Error && "status" in error ? error.status === 200 && "apiCode" in error ? error.apiCode : error.status
+    : undefined;
+  return status === 401 || status === 403 || error instanceof Error && error.message === "ADMIN_PERMISSION_DENIED";
+}
+
 function actor(adminId: number | undefined) {
   const { isAuthenticated, logoutPending, session } = useAdminAuth.getState();
   if (!isAuthenticated || logoutPending || !session || session.adminId !== adminId || !hasAuditRoute(session)) {
     throw new Error("ADMIN_PERMISSION_DENIED");
   }
   return session;
+}
+
+// These are known pending tickets, including conflicts with another maker. A missing
+// queue row does not prove resolution. Keep the lock while navigating within the console.
+const knownSponsorTickets = new Map<number, Map<string, KnownSponsorTicket>>();
+export function listKnownSponsorTickets(adminId: number | undefined) {
+  return [...(adminId === undefined ? [] : knownSponsorTickets.get(adminId)?.values() ?? [])];
+}
+
+function rememberSponsorTicket(adminId: number, operationId: string, ...userNos: string[]) {
+  const tickets = knownSponsorTickets.get(adminId) ?? new Map<string, KnownSponsorTicket>();
+  const lockedUserNos = [...new Set([...(tickets.get(operationId)?.lockedUserNos ?? []), ...userNos])];
+  tickets.set(operationId, { operationId, lockedUserNos });
+  knownSponsorTickets.set(adminId, tickets);
+}
+
+export async function refreshKnownSponsorTickets(adminId: number | undefined) {
+  if (adminId === undefined || !knownSponsorTickets.get(adminId)?.size) return;
+  try {
+    actor(adminId);
+    const overview = await fetchA2Overview({}, true);
+    actor(adminId);
+    const tickets = knownSponsorTickets.get(adminId);
+    for (const item of [...overview.operationQueue, ...overview.operationHistory]) {
+      if (item.operationCode !== SPONSOR_OP || !tickets?.has(item.id)) continue;
+      const status = "status" in item ? item.status : item.st;
+      if (["approved", "rejected", "withdrawn", "expired"].includes(status)) {
+        tickets.delete(item.id);
+      } else if (status === "pending" && item.sponsorChangeSnapshot) {
+        const { subject, newSponsor } = item.sponsorChangeSnapshot.preview;
+        rememberSponsorTicket(adminId, item.id, subject.userNo, newSponsor.userNo);
+      }
+    }
+  } catch { /* Keep the known locks if the overview could not confirm a terminal state. */ }
 }
 
 const sponsorCommands = createPendingMutationStore<SponsorPendingRecord>({
@@ -72,7 +120,9 @@ const sponsorCommands = createPendingMutationStore<SponsorPendingRecord>({
     && record.request.command.domain === "C" && record.request.command.op === SPONSOR_OP
     && record.request.command.params.subjectUserNo === record.subject.userNo
     && record.request.command.params.newSponsorUserNo === record.newSponsor.userNo
-    && typeof record.request.command.params.previewVersion === "string",
+    && typeof record.request.command.params.previewVersion === "string"
+    && (record.findInput === undefined || !!record.findInput && ["REFERRAL_CODE", "USER_NO", "PHONE"].includes(record.findInput.by)
+      && typeof record.findInput.value === "string" && typeof record.findInput.country === "string"),
 });
 export const listSponsorPending = () => sponsorCommands.list();
 const forget = (record: SponsorPendingRecord) => sponsorCommands.forget(record.fingerprint, record.commandKey);
@@ -81,8 +131,14 @@ const recovery = createPendingRecovery(sponsorCommands, {
   capability: () => "receipt",
   canReplay: record => !record.ticketSeen && canProposeSponsorChange(useAdminAuth.getState().session)
     && useAdminAuth.getState().session?.adminId === record.commandOwnerId,
+  hasApproval: record => Boolean(record.ticketSeen),
   explicitRejectionCode,
 });
+
+export function sponsorReplayRejection(record: SponsorPendingRecord) {
+  const code = recovery.state(record).replayRejection;
+  return code ? { code, message: displayAdminError(code) } : undefined;
+}
 
 function sponsorRequest(preview: SponsorPreview, reason: string, session: AdminSession): Proposal {
   const def = findHighOp(SPONSOR_OP);
@@ -112,30 +168,37 @@ function checkTicketIdentity(record: SponsorPendingRecord, ticket: A2OperationRo
     || preview.previewVersion !== record.request.command.params.previewVersion) throw new Error("C1_SPONSOR_RESPONSE_INVALID");
 }
 
-function lockedOutcome(details: unknown, record: SponsorPendingRecord): SponsorSubmitOutcome {
+function lockedOutcome(details: unknown, record: SponsorPendingRecord, adminId: number): SponsorSubmitOutcome {
   if (details && typeof details === "object" && !Array.isArray(details)) {
     const { lockedRole, lockedUserNo, pendingOperationId } = details as Record<string, unknown>;
     if ((lockedRole === "SUBJECT" && lockedUserNo === record.subject.userNo
         || lockedRole === "NEW_SPONSOR" && lockedUserNo === record.newSponsor.userNo)
       && typeof pendingOperationId === "string" && pendingOperationId.trim()) {
-      return { kind: "pending", role: lockedRole, operationId: pendingOperationId, lockedUserNo: lockedUserNo as string };
+      const userNo = lockedRole === "SUBJECT" ? record.subject.userNo : record.newSponsor.userNo;
+      rememberSponsorTicket(adminId, pendingOperationId, userNo);
+      return { kind: "pending", role: lockedRole, operationId: pendingOperationId, lockedUserNo: userNo };
     }
   }
   throw new Error("C1_SPONSOR_RESPONSE_INVALID");
 }
 
-export async function submitSponsorChange(preview: SponsorPreview, reason: string, adminId: number | undefined): Promise<SponsorSubmitOutcome> {
+export async function submitSponsorChange(preview: SponsorPreview, reason: string, findInput: SponsorFindInput, adminId: number | undefined): Promise<SponsorSubmitOutcome> {
   const session = actor(adminId);
   if (!canProposeSponsorChange(session)) throw new Error("ADMIN_PERMISSION_DENIED");
   if (preview.completeness !== "COMPLETE") throw new Error("C1_SPONSOR_RESPONSE_INVALID");
   const { subject, newSponsor } = preview;
+  for (const ticket of listKnownSponsorTickets(adminId)) {
+    const locked = ticket.lockedUserNos;
+    if (locked.includes(subject.userNo)) return { kind: "pending", role: "SUBJECT", operationId: ticket.operationId, lockedUserNo: subject.userNo };
+    if (locked.includes(newSponsor.userNo)) return { kind: "pending", role: "NEW_SPONSOR", operationId: ticket.operationId, lockedUserNo: newSponsor.userNo };
+  }
   if (sponsorCommands.list().some(record => [record.subject.userNo, record.newSponsor.userNo].some(userNo =>
     userNo === subject.userNo || userNo === newSponsor.userNo))) throw new Error("PENDING_REPLAY_BLOCKED");
 
   const fingerprint = subject.userNo;
   const commandKey = createA2CommandKey("c1-sponsor");
   sponsorCommands.remember(fingerprint, commandKey, {
-    reason, request: sponsorRequest(preview, reason, session),
+    reason, request: sponsorRequest(preview, reason, session), findInput,
     subject: { userNo: subject.userNo, nickname: subject.nickname },
     newSponsor: { userNo: newSponsor.userNo, nickname: newSponsor.nickname },
   });
@@ -150,26 +213,27 @@ export async function submitSponsorChange(preview: SponsorPreview, reason: strin
     actor(record.commandOwnerId);
     checkTicketIdentity(record, ticket);
     if (ticket.status !== "pending") return { kind: "unknown", record };
+    rememberSponsorTicket(session.adminId, ticket.id, subject.userNo, newSponsor.userNo);
     forget(record);
     return { kind: "ok", ticketId: ticket.id };
   } catch (error) {
     const failure = error as { status?: number; backendMessage?: string; details?: unknown };
-    if (!explicitRejectionCode(error) && failure.status !== 401 && failure.status !== 403) {
+    if (!explicitRejectionCode(error) && !isSponsorPermissionDenied(error)) {
       return { kind: "unknown", record };
     }
     forget(record);
     if (failure.status === 409 && failure.backendMessage === "SPONSOR_PREVIEW_STALE") return { kind: "stale" };
-    if (failure.status === 409 && failure.backendMessage === "OBJECT_ALREADY_PENDING") return lockedOutcome(failure.details, record);
+    if (failure.status === 409 && failure.backendMessage === "OBJECT_ALREADY_PENDING") return lockedOutcome(failure.details, record, session.adminId);
     throw error;
   }
 }
 
 export type SponsorQueryState = A2OperationRow["status"] | "stale" | "absent" | "error";
-type SponsorLookup = { state: SponsorQueryState; ticket?: A2OperationRow };
+type SponsorLookup = { state: SponsorQueryState; ticket?: A2OperationRow; permissionDenied?: true };
 
 export async function querySponsorProposal(original: SponsorPendingRecord): Promise<SponsorLookup> {
   try {
-    actor(original.commandOwnerId);
+    const session = actor(original.commandOwnerId);
     const observation = await recovery.query(original, async record => {
       const ticket = await fetchA2ProposalByKey(record.commandKey, true, "metadata");
       actor(record.commandOwnerId);
@@ -178,6 +242,12 @@ export async function querySponsorProposal(original: SponsorPendingRecord): Prom
         return { conclusion: "not-found" } as const;
       }
       checkTicketIdentity(record, ticket);
+      if (ticket.status === "approved" && !ticket.sponsorChangeSnapshot?.result) throw new Error("C1_SPONSOR_RESPONSE_INVALID");
+      if (ticket.status === "pending") {
+        rememberSponsorTicket(session.adminId, ticket.id, record.subject.userNo, record.newSponsor.userNo);
+      } else {
+        knownSponsorTickets.get(session.adminId)?.delete(ticket.id);
+      }
       const conclusion = ticket.status === "pending" ? "unknown" : ticket.status === "approved" ? "succeeded" : "not-executed";
       return { conclusion, ticket } as const;
     });
@@ -194,19 +264,22 @@ export async function querySponsorProposal(original: SponsorPendingRecord): Prom
 
 export async function retrySponsorChange(original: SponsorPendingRecord): Promise<SponsorLookup> {
   try {
-    if (!canProposeSponsorChange(actor(original.commandOwnerId))) return { state: "error" };
+    if (!canProposeSponsorChange(actor(original.commandOwnerId))) return { state: "error", permissionDenied: true };
     await recovery.replay(original, async record => {
       const ticket = await createA2OperationProposal(record.request, record.commandKey, "proposal");
       actor(record.commandOwnerId);
       checkTicketIdentity(record, ticket);
     });
     return querySponsorProposal(original);
-  } catch {
-    return { state: "error" };
+  } catch (error) {
+    return isSponsorPermissionDenied(error) ? { state: "error", permissionDenied: true } : { state: "error" };
   }
 }
 
 export function releaseSponsorChange(record: SponsorPendingRecord) {
+  try { actor(record.commandOwnerId); }
+  catch { return false; }
+  if (recovery.releaseRejectedReplay(record)) return true;
   const state = recovery.state(record);
   const current = sponsorCommands.list().find(item => item.commandKey === record.commandKey);
   if (!current || current.ticketSeen || state.busy || state.conclusion !== "not-found" || !isRetryExpired(current)) return false;

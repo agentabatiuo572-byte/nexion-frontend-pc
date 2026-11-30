@@ -1268,6 +1268,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const [enteredFilter, setEnteredFilter] = useState<A2AuditFilter | null>(null);
   const [linkedTicketId, setLinkedTicketId] = useState("");
   const [linkedPendingObject, setLinkedPendingObject] = useState("");
+  const [linkedTicketMiss, setLinkedTicketMiss] = useState<{ ticketId: string; object: string } | null>(null);
   const [rangeError, setRangeError] = useState("");
   const [logPage, setLogPage] = useState(1);
   const [logPageSize, setLogPageSize] = useState(10);
@@ -1400,25 +1401,28 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   useEffect(() => {
     const route = readRoute(window.location.search);
     const id = new URLSearchParams(window.location.search).get("ticket")?.trim();
-    if (id && route.filter.domain === "C") {
-      setLinkedTicketId(id);
-      if (route.tab === "pending") setLinkedPendingObject(route.filter.object ?? "");
+    const sponsorLink = route.filter.domain === "C" && (id || route.tab === "pending" && route.filter.object);
+    const pendingLink = sponsorLink && route.tab === "pending";
+    const recordFilter = pendingLink ? {} : route.filter;
+    if (sponsorLink) {
+      if (id) setLinkedTicketId(id);
+      if (pendingLink) setLinkedPendingObject(route.filter.object ?? "");
     }
     setTab(route.tab);
     setView(route.view);
     setQType(route.type);
     setQOperator(route.role);
-    setFilterDraft(route.filter);
-    setAppliedFilter(route.filter);
-    appliedRef.current = route.filter;
-    setEnteredFilter(route.entered);
+    setFilterDraft(recordFilter);
+    setAppliedFilter(recordFilter);
+    appliedRef.current = recordFilter;
+    setEnteredFilter(pendingLink ? null : route.entered);
     setLogPage(route.page);
     setLogPageSize(route.pageSize);
     setReturnTo(route.returnTo);
     setReady(true);
     syncPending();
     void loadMain().catch(() => undefined);
-    void loadFiltered(route.filter);
+    void loadFiltered(recordFilter);
     void refreshRetentionPreview();
     void refreshRetentionRun();
     // 只在进页时读一次网址。
@@ -1434,15 +1438,21 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (value === fallback || value === "") url.searchParams.delete(name);
       else url.searchParams.set(name, String(value));
     };
-    write("tab", tab, filterEmpty(appliedFilter) ? "pending" : "");
+    const pendingObject = tab === "pending" ? linkedPendingObject : "";
+    write("tab", tab, filterEmpty(appliedFilter) && !pendingObject ? "pending" : "");
     write("list", view === "history" ? "history" : "", "");
     write("type", qType, "all");
     write("operatorRole", qOperator, "all");
     for (const key of FILTER_PARAMS) write(key, appliedFilter[key] ?? "", "");
+    if (pendingObject) {
+      write("domain", "C", "");
+      write("object", pendingObject, "");
+    }
+    write("ticket", linkedTicketId, "");
     write("page", logPage, 1);
     write("pageSize", logPageSize, 10);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [ready, tab, view, qType, qOperator, appliedFilter, logPage, logPageSize]);
+  }, [ready, tab, view, qType, qOperator, appliedFilter, logPage, logPageSize, linkedPendingObject, linkedTicketId]);
 
   /* ────────────────── 派生数据 ────────────────── */
 
@@ -1597,17 +1607,34 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const history = historyId ? historyRows.find((h) => h.id === historyId) ?? null : null;
   useEffect(() => { if (historyId && !recordsLoading && !history) setHistoryId(null); }, [historyId, recordsLoading, history]);
   useEffect(() => {
-    if (!linkedTicketId) return;
+    if (!ready || !linkedTicketId) return;
+    const fallback = (object: string) => {
+      setLinkedTicketMiss({ ticketId: linkedTicketId, object });
+      setLinkedPendingObject(object);
+      setQType("all");
+      setQOperator("all");
+      setQPage(1);
+      setTab("pending");
+    };
     if (tab === "pending" && !mainLoading && main) {
       const found = pendingQueue.find(item => item.id === linkedTicketId && isSponsorTicket(item));
       if (found) setTicketId(found.id);
+      else fallback(linkedPendingObject);
       setLinkedTicketId("");
     } else if (tab === "records" && !recordsLoading && records) {
-      const found = historyRows.find(item => item.id === linkedTicketId);
+      const found = historyRows.find(item => item.id === linkedTicketId && isSponsorTicket(item));
       if (found) setHistoryId(found.id);
+      else {
+        fallback(appliedFilter.object ?? "");
+        setView("logs");
+        setFilterDraft({});
+        setAppliedFilter({});
+        appliedRef.current = {};
+        setEnteredFilter(null);
+      }
       setLinkedTicketId("");
     }
-  }, [linkedTicketId, tab, mainLoading, main, pendingQueue, recordsLoading, records, historyRows]);
+  }, [ready, linkedTicketId, linkedPendingObject, tab, mainLoading, main, pendingQueue, recordsLoading, records, historyRows, appliedFilter.object]);
   // 关抽屉时内容还要跟着滑出去。
   const ticketShown = useRef<A2OperationRow | null>(null);
   if (ticket) ticketShown.current = ticket;
@@ -1617,7 +1644,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   if (history) historyShown.current = history;
 
   const closeDrawers = () => { setTicketId(null); setLogId(null); setHistoryId(null); setConfirmListOpen(false); };
-  const chooseTab = (next: A2Tab) => { closeDrawers(); setRefusals([]); setLinkedPendingObject(""); setLinkedTicketId(""); setTab(next); };
+  const clearLinkedTicket = () => { setLinkedPendingObject(""); setLinkedTicketId(""); setLinkedTicketMiss(null); };
+  const chooseTab = (next: A2Tab) => { closeDrawers(); setRefusals([]); clearLinkedTicket(); setTab(next); };
+  const clearQueueFilters = () => { clearLinkedTicket(); setQType("all"); setQOperator("all"); setQPage(1); };
 
   /* ────────────────── 写操作的共用路 ────────────────── */
 
@@ -1668,6 +1697,10 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
 
   type DecisionTicket = TicketIdentity & Pick<A2OperationRow, "id" | "refundOrderNo" | "refundAmountUsdtText" | "createRequestId"> & { rule?: DecisionRule | null };
+  const sponsorDecisionSnapshot = (overview: A2Overview, id: string, status: "approved" | "rejected") =>
+    overview.operationQueue.find(item => item.id === id && item.status === status && isSponsorTicket(item))?.sponsorChangeSnapshot
+      ?? overview.operationHistory.find(item => item.id === id && item.st === status && isSponsorTicket(item))?.sponsorChangeSnapshot;
+
   const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator) => {
     if (kind === "approve" && oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
     let businessResult: F4ApprovalBusinessResult | undefined;
@@ -1694,9 +1727,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (sponsorApproval && (!receipt || receipt.id === w.id && receipt.status === "rejected")) {
         const latest = await loadMain();
         void loadFiltered(appliedRef.current);
-        const decided = latest.operationQueue.find(item => item.id === w.id && item.status === "rejected" && isSponsorTicket(item));
-        const history = latest.operationHistory.find(item => item.id === w.id && item.st === "rejected" && isSponsorTicket(item));
-        sponsorStale = sponsorStaleText(decided?.sponsorChangeSnapshot ?? history?.sponsorChangeSnapshot);
+        sponsorStale = sponsorStaleText(sponsorDecisionSnapshot(latest, w.id, "rejected"));
         return !!sponsorStale;
       }
       if (!receipt) return false;
@@ -1713,7 +1744,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           : history?.operationCode === "e1_sku_create" ? history.resultSkuId ?? oldSkuId : undefined;
         if (recoveredSkuId !== skuId) return false;
       }
-      if (sponsorApproval && !((decided?.sponsorChangeSnapshot ?? history?.sponsorChangeSnapshot)?.result)) return false;
+      if (sponsorApproval && (!isSponsorTicket(receipt) || !sponsorDecisionSnapshot(next, w.id, "approved")?.result)) return false;
       businessResult = decided?.businessResult;
       receiptBusinessResult = receipt.businessResult;
       return !!decided || !!history;
@@ -1813,6 +1844,19 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         return;
       }
     }
+    const isSponsorApproval = kind === "approve" && isSponsorTicket(record);
+    const sponsorStale = isSponsorApproval && receipt.state === "REJECTED" && receipt.businessMessage === "SPONSOR_CHANGE_STALE";
+    let sponsorRefusal: string | undefined;
+    if (isSponsorApproval && receipt.state === "SUCCEEDED" || sponsorStale) {
+      const latest = await loadMain().catch(() => undefined);
+      if (!hasOriginal()) return;
+      const snapshot = latest && sponsorDecisionSnapshot(latest, record.target, sponsorStale ? "rejected" : "approved");
+      sponsorRefusal = sponsorStaleText(snapshot);
+      if (sponsorStale ? !sponsorRefusal : !snapshot?.result) {
+        notePending(record, DECISION_CHECK.unconfirmed.text!(DECISION_VERB[kind], false), "unconfirmed");
+        return;
+      }
+    }
     if (receipt.state === "SUCCEEDED" || receipt.state === "REJECTED") {
       const savedRefusal = a2Commands.list().find(row => row.commandKey === record.commandKey)?.monthlyTargetRefusal;
       a2Commands.forget(record.fingerprint, record.commandKey);
@@ -1823,8 +1867,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         const code = receipt.businessMessage;
         legacyPayoutRefusal(kind, record.target, record.operationCode ?? recordTicket(record)?.operationCode, code);
         const approvalReason = code && kind === "approve" ? approvalRefusedText(record.operationCode ?? recordTicket(record)?.operationCode, code) : undefined;
-        const why = savedRefusal && savedRefusal.code === code ? savedRefusal.text
-          : code ? decisionRefusedReason(code, code, approvalReason) : undefined;
+        const why = sponsorRefusal ?? (savedRefusal && savedRefusal.code === code ? savedRefusal.text
+          : code ? decisionRefusedReason(code, code, approvalReason) : undefined);
         // 专项原因本身已写明「这次批准没有执行」和单子现状，不再套「…没有执行：」。
         setRefusals((current) => [...current, approvalReason && why ? `${record.target}：${why}。` : DECISION_REFUSED(DECISION_VERB[kind], record.target, why)]);
       } else toast(DECISION_DONE(DECISION_VERB[kind], record.target), "success");
@@ -2792,7 +2836,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         {/* 待审批是数量不是状态，按角色色；应急、资金类只给图标底上色，数字正文色（必须改 4，同提现审核）。 */}
         <StatBand label="待审批汇总" fit>
           <Stat lead tone="role-2" icon={Inbox} label="待审批" value={stats ? stats.pendingTickets : "—"} unit={stats ? "条" : undefined}
-            sub={mineCount > 0 ? `其中你发起的 ${mineCount} 条` : undefined} onOpen={() => { setQType("all"); setQPage(1); }} openLabel="看全部待审批" />
+            sub={mineCount > 0 ? `其中你发起的 ${mineCount} 条` : undefined} onOpen={linkedPendingObject || linkedTicketMiss ? clearQueueFilters : () => { setQType("all"); setQPage(1); }} openLabel="看全部待审批" />
           <Stat iconTone="danger" icon={Siren} label="应急" value={stats ? stats.sosTickets : "—"} unit={stats ? "条" : undefined}
             explain="紧急停用的恢复申请和应急预案执行，排在最前。" onOpen={() => { setQType("sos"); setQPage(1); }} openLabel="只看应急" />
           <Stat iconTone="role-1" icon={Coins} label="资金类" value={stats ? stats.fundTickets : "—"} unit={stats ? "条" : undefined}
@@ -2818,7 +2862,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               {!main && mainLoading ? <TableLoading columns={queueColumns} rows={5} />
                 : qPageRows.length === 0 ? (
                   <TableMessage columns={queueColumns} role="status">
-                    {queueFiltered ? <>没有符合条件的待审批操作 <Button size="sm" onClick={() => { setLinkedPendingObject(""); setQType("all"); setQOperator("all"); setQPage(1); }}>清除筛选</Button></> : "没有待审批的操作"}
+                    {queueFiltered ? <>没有符合条件的待审批操作 <Button size="sm" onClick={clearQueueFilters}>清除筛选</Button></> : "没有待审批的操作"}
                   </TableMessage>
                 ) : qPageRows.map((w) => {
                   const change = approvalQueueChange(w);

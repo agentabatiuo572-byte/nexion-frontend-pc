@@ -378,9 +378,20 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
   if (Object.values(fieldStatuses).includes("PARTIAL") && !(((values["unfinished.unknownCount"] as number | null) ?? 0) > 0)) malformed(`${field}.unfinished.unknownCount`);
   const principalPath = Object.hasOwn(leaves, "unfinished.principal") ? "unfinished.principal" : "unfinished.principalTotalUsdt";
   if (((values["unfinished.count"] as number | null) ?? 0) > 0 && !/[1-9]/.test(String(values[principalPath] ?? ""))) malformed(`${field}.${principalPath}`);
-  if (strict && (values["unfinished.count"] === 0 && /[1-9]/.test(String(values[principalPath] ?? ""))
-    || ((values["unfinished.count"] as number | null) ?? 0) > 0 && !values["unfinished.earliest"]
-    || values["unfinished.count"] === 0 && values["unfinished.earliest"] !== null)) malformed(`${field}.unfinished`);
+  if (strict) {
+    const known = values["unfinished.count"] as number | null;
+    const unknown = values["unfinished.unknownCount"] as number | null;
+    const knownStatus = fieldStatuses["unfinished.count"];
+    const earliest = values["unfinished.earliest"];
+    const earliestStatus = fieldStatuses["unfinished.earliest"];
+    if (fieldStatuses["unfinished.unknownCount"] === "PARTIAL"
+      || known === 0 && (knownStatus !== "READY" || unknown !== 0 || earliest !== null || earliestStatus !== "READY" || /[1-9]/.test(String(values[principalPath] ?? "")))
+      || known !== null && known > 0 && (!earliest || unknown === null || knownStatus !== (unknown > 0 ? "PARTIAL" : "READY")
+        || earliestStatus !== knownStatus && !(knownStatus === "PARTIAL" && earliestStatus === "READY"))
+      || known === null && (earliest !== null || earliestStatus === "PARTIAL" || unknown !== null && unknown > 0 && knownStatus !== "UNKNOWN")) {
+      malformed(`${field}.unfinished`);
+    }
+  }
   return { fieldStatuses, reasons, value: <T,>(path: string) => values[path] as T | null };
 }
 const FUNDS_UNREADABLE: SupportListFunds = { status: "ERROR", evaluatedAt: null, usdtAvailable: null, uvtAvailable: null, deposit: null, withdrawal: null, unfinished: null, fieldStatuses: {}, reasons: {} };

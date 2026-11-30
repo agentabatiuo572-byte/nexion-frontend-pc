@@ -163,7 +163,9 @@ function parseLegacyFlows(v: unknown): SupportGroup {
  * B153 资金视图记录：先看分组本身的状态，READY 时核对回显（kind、group、currency、from、to 都要和这次请求一致，没有回显算不一致）和每一行
  * （类型、币种、提现阶段和分组相符、条数和页码对得上），对不上按收到的数据不完整处理（ST-37）。
  */
-function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; to?: string }): SupportFundFlowsGroup {
+const FUND_FLOW_PAGE_SIZE = 10;
+const REQUIRED_NULLABLE_FLOW_FIELDS = ["fee", "net", "completedAt", "paymentCurrency", "paymentAmount"];
+function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; to?: string }, strict: boolean): SupportFundFlowsGroup {
   const g = parseSupportGroup(v);
   if (g.status !== "READY" || !g.data) return { status: g.status, data: null, evaluatedAt: g.evaluatedAt };
   const d = g.data;
@@ -173,6 +175,7 @@ function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; t
   const records = rows(d.records).map((value): SupportFundFlowRow => {
     const r = obj(value, "flow");
     if (r.kind !== ask.kind || r.currency !== ask.currency) malformed("row.kind");
+    if (strict && REQUIRED_NULLABLE_FLOW_FIELDS.some(field => !Object.hasOwn(r, field))) malformed("row");
     const withdrawal = ask.kind === "WITHDRAWAL";
     const stage = withdrawal ? enumOf(r.withdrawalStage, WITHDRAWAL_STAGES) : undefined;
     if (ask.group === "UNFINISHED" && !UNFINISHED_STAGES.includes(stage!) || ask.group === "SUCCEEDED" && stage !== "SUCCEEDED") malformed("row.stage");
@@ -184,15 +187,17 @@ function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; t
       ...(withdrawal ? { withdrawalStage: stage, payoutMethod: enumOf(r.payoutMethod, ["CHAIN", "BANK"] as const), ...(r.settledPaymentAmount == null ? {} : { settledPaymentAmount: decimalText(r.settledPaymentAmount, "row.settledPaymentAmount") }) } : {}),
     };
   });
-  if (pageNum !== ask.pageNum || records.length !== Math.min(10, Math.max(0, total - (pageNum - 1) * 10)) || new Set(records.map(row => row.sourceId)).size !== records.length) malformed("page");
+  if (pageNum !== ask.pageNum || strict && d.pageSize !== FUND_FLOW_PAGE_SIZE
+    || records.length !== Math.min(FUND_FLOW_PAGE_SIZE, Math.max(0, total - (pageNum - 1) * FUND_FLOW_PAGE_SIZE))
+    || new Set(records.map(row => row.sourceId)).size !== records.length) malformed("page");
   return { status: "READY", data: { records, total, pageNum, kind: ask.kind, group: ask.group ?? null, currency: ask.currency, from: range.from ?? null, to: range.to ?? null }, evaluatedAt: g.evaluatedAt };
 }
 
-export function fundFlowsRequest(filters: FundFlowsAsk) {
+export function fundFlowsRequest(filters: FundFlowsAsk, strict = false) {
   const range = { from: filters.from ? dayStart(filters.from) : undefined, to: filters.to ? dayStart(filters.to, 1) : undefined };
   return {
-    search: query({ pageNum: filters.pageNum, pageSize: 10, currency: filters.currency, kind: filters.kind, group: filters.group, ...range }),
-    parse: (value: unknown) => parseFundFlows(value, filters, range),
+    search: query({ pageNum: filters.pageNum, pageSize: FUND_FLOW_PAGE_SIZE, currency: filters.currency, kind: filters.kind, group: filters.group, ...range }),
+    parse: (value: unknown) => parseFundFlows(value, filters, range, strict),
   };
 }
 const bulk = "/support-workbench/bulk";

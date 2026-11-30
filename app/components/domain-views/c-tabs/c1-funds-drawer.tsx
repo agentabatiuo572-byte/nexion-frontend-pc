@@ -8,7 +8,7 @@ import { useState } from "react";
 import { Wallet } from "lucide-react";
 import { BlockState, Drawer } from "@/app/components/rd";
 import { M1CustomerFunds, type FundsReader } from "../m-tabs/m1-customer-funds";
-import { fetchC1FundFlows, fetchC1FundSummary, isC1FundsRouteAbsent, UsersRequestError } from "@/lib/admin/user360-client";
+import { fetchC1FundFlows, fetchC1FundSummary, isUsersRouteAbsent, usersErrorStatus, UsersRequestError } from "@/lib/admin/user360-client";
 
 type Ending = "denied" | "missing" | "absent";
 const ENDINGS: Record<Ending, { title: string; detail: string }> = {
@@ -21,9 +21,9 @@ const c1FundsReader: FundsReader = { fundSummary: fetchC1FundSummary, fundFlows:
 
 function endingOf(error: unknown): Ending | null {
   if (!(error instanceof UsersRequestError)) return null;
-  if (isC1FundsRouteAbsent(error)) return "absent";
-  const status = error.status === 200 ? error.businessStatus : error.status;
-  if (status === 404 || status === 403 && error.code === "SUPPORT_CUSTOMER_NOT_FOUND") return "missing";
+  if (isUsersRouteAbsent(error)) return "absent";
+  const status = usersErrorStatus(error);
+  if (status === 404) return "missing";
   if (status === 403) return "denied";
   return null;
 }

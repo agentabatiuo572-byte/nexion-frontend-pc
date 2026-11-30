@@ -619,6 +619,10 @@ export class UsersRequestError extends Error {
   }
 }
 
+export const usersErrorStatus = (error: UsersRequestError) => error.status === 200 ? error.businessStatus : error.status;
+export const isC1CustomerOutOfScope = (error: unknown) => error instanceof UsersRequestError
+  && usersErrorStatus(error) === 404 && error.code === "SUPPORT_CUSTOMER_NOT_FOUND";
+
 function c3ResponseInvalid(): never {
   throw new Error(formatAdminApiError("C3_RESPONSE_INVALID", "C3_RESPONSE_INVALID"));
 }
@@ -805,12 +809,12 @@ export async function fetchC1FundSummary(userKey: string, signal?: AbortSignal) 
 }
 
 export async function fetchC1FundFlows(userKey: string, filters: FundFlowsAsk, signal?: AbortSignal) {
-  const { search, parse } = fundFlowsRequest(filters);
+  const { search, parse } = fundFlowsRequest(filters, true);
   return parse(await usersRequest<unknown>(`/profiles/${encodeURIComponent(userKey)}/flows${search}`, { signal }));
 }
 
-export const isC1FundsRouteAbsent = (error: unknown) => error instanceof UsersRequestError
-  && (error.status === 404 || error.status === 200 && error.businessStatus === 404) && error.code === "RESOURCE_NOT_FOUND";
+export const isUsersRouteAbsent = (error: unknown) => error instanceof UsersRequestError
+  && usersErrorStatus(error) === 404 && error.code === "RESOURCE_NOT_FOUND";
 
 export async function fetchSupportCustomerFullProfile(customerId: string, signal?: AbortSignal): Promise<User360Detail<SupportInvitationInviterDetail>> {
   const id = parseSupportId(customerId, "customerId");
