@@ -65,10 +65,9 @@ import { ToastHost } from "../kit/toast-host";
 const onPageControl = (target: EventTarget | null) => target instanceof Element
   && target.closest('button, a[href], [role="tab"], input, select, textarea, label, summary') !== null;
 
-/** 列表里的行和页面控件才算点到外面；提示条、浮层不在这些区域里，点它们不关抽屉。叠在抽屉上的弹窗也挂在 main 里，框里的点击不算点到外面（BUG-829）。 */
+/** 列表里的行和页面控件才算点到外面；提示条、浮层不在这些区域里，点它们不关抽屉。 */
 function dismissesDrawer(target: EventTarget | null) {
-  return target instanceof Element && target.closest("main, aside, header") !== null && target.closest("tr[data-clickable]") === null
-    && target.closest('[role="dialog"], [role="alertdialog"], .rd-modal') === null;
+  return target instanceof Element && target.closest("main, aside, header") !== null && target.closest("tr[data-clickable]") === null;
 }
 
 /**
