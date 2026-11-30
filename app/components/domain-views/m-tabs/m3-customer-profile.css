@@ -180,10 +180,12 @@
 .m3-flow-row[data-expanded] .m3-flow-caret { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .m3-flow-caret { transition: none; } }
 .m3-flow-table tr.m3-flow-row[data-expanded] > td { border-bottom-color: transparent; }
-.m3-flow-detail > td { padding: 0 12px 12px; background: var(--rd-hover); }
+.rd-table .m3-flow-detail > td:first-child { padding: 0 12px 12px; background: var(--rd-hover); }
 .m3-flow-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 0; }
 .m3-flow-facts > div { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .m3-flow-facts dt { flex: none; min-width: 56px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .m3-flow-facts dd { margin: 0; font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .m3-flow-facts small { font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
 .m3-flow-note { margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
+/* 弹窗里支付安全的值列和上面分组（.cvp-row 名称列 120px）同一条左边线（V12）。 */
+:is(.rd-page, .rd-modal) .m3-service-profile .rd-detail-block .rd-fact { grid-template-columns: 120px minmax(0, 1fr); }

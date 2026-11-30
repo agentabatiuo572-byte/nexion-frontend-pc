@@ -187,16 +187,16 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   };
 
   const zone = businessZone().label;
-  const unfinishedEmpty = unknownCount > 0 ? "没有已确认的提现中单，另有 " + fmtNum(unknownCount) + " 笔状态未知，可在「提现」里查看。" : unfinishedCount === null ? "没有已确认的提现中单。" : "暂无提现中的单。";
+  const unfinishedEmpty = unknownCount > 0 ? "没有已确认的提现中单，另有 " + fmtNum(unknownCount) + " 笔状态未知，可在「提现」里查看。" : unfinishedCount === null ? "提现中的单暂时无法确认。" : "暂无提现中的单。";
   const table = flows.kind === "error"
     ? <BlockState state="error" title="资金记录加载失败" detail={flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
-    : flows.kind === "denied" ? <BlockState state="denied" title="没有权限查看这类记录" />
+    : flows.kind === "denied" ? <BlockState state="denied" compact title="· 无权限" />
     : <Table label="资金记录" className="m1-funds-table">
       <colgroup><col className="m1-funds-col-main" /><col className="m1-funds-col-status" /><col className="m1-funds-col-amount" /></colgroup>
       <thead><Tr><Th>提交时间 · 单号</Th><Th>状态</Th><Th align="right">金额（{unit}）</Th></Tr></thead>
       <tbody>
         {flows.kind === "loading" ? <TableMessage columns={3} role="status">正在加载资金记录…</TableMessage>
-          : flows.kind === "idle" ? <TableMessage columns={3}>这次没有查询。</TableMessage>
+          : flows.kind === "idle" ? <TableMessage columns={3}>开始日期晚于结束日期，改好后显示记录。</TableMessage>
           : flows.rows.length === 0 ? (conditionsActive
             ? <TableMessage columns={3}>没有符合条件的{noun}记录。<Button size="sm" variant="ghost" onClick={clearFilters}>清除筛选</Button></TableMessage>
             : <TableMessage columns={3}>{segment === "UNFINISHED" ? unfinishedEmpty : "暂无" + noun + "记录。"}</TableMessage>)

@@ -73,6 +73,7 @@ import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRe
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, COUNTS_RULE, CountsExplain, CountsFacts, CountsNotice, CountsRetryButton, InviterValue, countText, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
 import { inviterDetailView, referralCountsView } from "@/app/components/invitation/wiring";
+import "./user-detail.css";
 
 const STALE_PROFILE_WRITE_BLOCK = "资料没有刷新成功，刷新成功后再操作";
 /** 同一次重读在途时，各写入口的原因都用这一句；读失败后才换成上面那句（R30）。 */
@@ -661,7 +662,7 @@ function Block({ id, title, sub, explain, section, actions, failure, failureRetr
  * 金额点开这一笔的抽屉；没有记录写弱字，读不到写「—」，都不能点。状态都用标签：要人注意的上色，已结束的灰，不像警告。
  * 状态放不下时整个换到时间下面一行，不撑宽统计带（「打款异常，需人工核对」在 1024 会把第四格挤到下一行）。
  */
-function Recent({ label, amount, time, status, tone, openLabel, onOpen, note }: {
+function Recent({ label, amount, time, status, tone, openLabel, onOpen, note, keep }: {
   label: string;
   amount?: string;
   time?: string;
@@ -671,8 +672,15 @@ function Recent({ label, amount, time, status, tone, openLabel, onOpen, note }: 
   onOpen?: () => void;
   /** 没有这一笔时整行写什么：「暂无提现」或「—」。 */
   note?: string;
+  /** 客服范围：金额、状态、时间是一组，放不下整组换行，不在分隔号后断开（boards/06 N5）。 */
+  keep?: boolean;
 }) {
   if (note !== undefined) return <span className="rd-detail-recent"><span>{label} {note}</span></span>;
+  if (keep) return (
+    <span className="rd-detail-recent c1-recent-keep">
+      <span>{label} <span className="rd-keep"><button type="button" className="rd-link" aria-label={openLabel} onClick={onOpen}>{amount}</button> · <StatusTag tone={tone && tone !== "ok" ? tone : "done"}>{status}</StatusTag> · <span data-num>{time}</span></span></span>
+    </span>
+  );
   return (
     <span className="rd-detail-recent">
       <span>{label} <button type="button" className="rd-link" aria-label={openLabel} onClick={onOpen}>{amount}</button></span>
@@ -1441,27 +1449,28 @@ export default function UserDetailPage() {
   /** 客服范围：USDT 的资金概要（B153）。读不准、没读到时写「—」，原因进问号（F01）。 */
   const fundUsdt: SupportFundCurrencySummary | undefined = fundRead?.summary?.currencies.find((row) => row.currency === "USDT");
   const fundKnown = (...keys: string[]) => Boolean(fundUsdt) && keys.every((key) => fundUsdt!.fieldStatuses[key] === "READY" || fundUsdt!.fieldStatuses[key] === "PARTIAL");
-  const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : "—";
-  const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : keys.some((key) => fundUsdt.fieldStatuses[key] === "FORBIDDEN") ? "你没有权限查看这一项。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
+  /** 单项无权限写「无权限」（ST-39，VS-11 不带数字的文字档），不写「—」、不另说原因。 */
+  const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
+  const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
   const supportDeposit = fundMoney(fundUsdt?.deposit.total, "deposit.total", "deposit.count");
   const supportWithdrawal = fundMoney(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count");
   const supportUnfinished = fundMoney(fundUsdt?.unfinished.principal, "unfinished.count", "unfinished.principal");
   const unknownWithdrawals = fundUsdt?.unfinished.unknownCount ?? 0;
   /** 提现中第二行：笔数和「另 n 笔状态未知」；只有状态未知的单时写「n 笔状态未知」；确证 0 不写（V20）。 */
-  const unfinishedLine = !fundUsdt ? undefined : supportUnfinished !== "—"
+  const unfinishedLine = !fundUsdt || supportUnfinished === "无权限" ? undefined : supportUnfinished !== "—"
     ? fundUsdt.unfinished.count === 0 && unknownWithdrawals === 0 ? undefined : `${fmtNum(fundUsdt.unfinished.count ?? 0)} 笔${unknownWithdrawals > 0 ? ` · 另 ${fmtNum(unknownWithdrawals)} 笔状态未知` : ""}`
     : unknownWithdrawals > 0 ? `${fmtNum(unknownWithdrawals)} 笔状态未知` : undefined;
   const subtotal = (field: string) => usdtTotals?.[field] === "PARTIAL" && <p>这次只核对到一部分，这是已核对的小计。</p>;
   /** 这一项的状态是 UNKNOWN：值写「—」，问号里先说这一项暂时无法核对，不猜原因（R12）；整份读取失败照旧用页面上方的提示。 */
   const unknownNote = (field: string) => usdtTotals?.[field] === "UNKNOWN" && <p>这一项暂时无法核对。</p>;
   // 最近一笔写在累计数第二行，一眼对上是哪个数的（产品 2026-11-07）。
-  const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔充值"
+  const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔充值" keep={supportScope}
     note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "暂无充值"}
     amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={shortTime(latestDeposit?.createdAt)}
     status={asText(latestDeposit?.statusLabel)} tone={latestDeposit ? depositTone(latestDeposit) : undefined}
     onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
   const withdrawalRow = latestWithdrawal;
-  const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "暂无提现"}
+  const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "暂无提现"}
     amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={shortTime(withdrawalRow?.createdAt)} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
     onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
   const kpis = [
@@ -1820,7 +1829,7 @@ export default function UserDetailPage() {
 
       {kpis.length > 0 && <StatBand label="关键数字">
         {kpis.map((kpi, index) => (
-          <Stat key={kpi.label} lead={index === 0} icon={kpi.icon} tone={kpi.tone} label={kpi.label} value={kpi.value} unit={kpi.value === "—" ? undefined : kpi.unit}
+          <Stat key={kpi.label} lead={index === 0} icon={kpi.icon} tone={kpi.tone} label={kpi.label} value={kpi.value} unit={kpi.value === "—" || kpi.value === "无权限" ? undefined : kpi.unit}
             sub={kpi.sub} explain={kpi.explain} openLabel={`查看${kpi.label}明细`} onOpen={() => locate(kpi.group, kpi.anchor)} />
         ))}
       </StatBand>}
@@ -1851,7 +1860,7 @@ export default function UserDetailPage() {
             ["UVT 余额", amountText(summary.walletNex ?? profile.walletNex, "UVT")] as const,
             supportScope
               ? [<>提现中金额<Explain label="提现中金额的口径" content={<>{supportUnfinished === "—" && <p>{fundWhy("unfinished.count", "unfinished.principal")}</p>}<p>钱已从余额扣出、还没到账也没退回的提现本金合计。状态暂时无法确认的单不算在里面。</p></>} /></>,
-                <>{supportUnfinished === "—" ? supportUnfinished : `${supportUnfinished} USDT`}{unfinishedLine && <span className="rd-note" style={{ display: "block", fontWeight: 400 }}>{unfinishedLine}</span>}</>] as const
+                <>{supportUnfinished === "—" || supportUnfinished === "无权限" ? supportUnfinished : `${supportUnfinished} USDT`}{unfinishedLine && <span className="rd-note c1-value-sub">{unfinishedLine}</span>}</>] as const
               : [<>提现申请额<Explain label="提现申请额的口径" content={<>{unknownNote("processingWithdrawalPrincipalTotal")}<p>能核对到的处理中提现本金小计，不是已到账的钱，也不保证覆盖全部历史。</p></>} /></>, requestedWithdrawal === "—" ? requestedWithdrawal : `${requestedWithdrawal} USDT`] as const,
           ] : []),
         ]} />

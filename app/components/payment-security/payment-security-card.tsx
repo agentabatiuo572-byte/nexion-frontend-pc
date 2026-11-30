@@ -34,7 +34,7 @@ const confirmTitle = (record: PaymentSecurityRecord) => record.type === "PAYMENT
 /** 解除是独立权限：没有就不给入口（OP-124）。有权限但这一条解除不了时才禁用写原因，后端 capability 和提交鉴权照旧。 */
 const mayRelease = (session: { role?: string; authorities?: string[] } | null) => !!session?.authorities?.includes("user_c5_payment_password_release");
 function Facts({ record }: { record: PaymentSecurityRecord }) {
-  return <dl className="ps-facts"><div><dt>异常原因</dt><dd className={record.state === "ACTIVE" ? "ps-reason" : "ps-history"}>{record.reason}</dd></div>{record.lockedUntil && <div><dt>原锁定至</dt><dd>{time(record.lockedUntil)}</dd></div>}</dl>;
+  return <dl className="ps-facts"><div><dt>异常原因</dt><dd className={record.state === "ACTIVE" ? "ps-reason" : "ps-history"}>{record.reason}</dd></div>{record.lockedUntil && <div><dt>锁定到</dt><dd>{time(record.lockedUntil)}</dd></div>}</dl>;
 }
 
 /** Existing customer/profile surfaces inject their own scoped port; never fall back to global access. */
@@ -57,10 +57,10 @@ export function PaymentSecurityCard({ port, userLabel, compact = false, recovery
   const record = summary?.record;
   // 侧栏里没有异常时一行带过（DP-05）。有异常、读取失败、有待确认的解除都照常全展开。
   const quiet = compact && Boolean(summary) && !record && !pending;
-  if (surface) return <Panel title="支付安全" icon={ShieldAlert} actions={<>{record && <Button size="sm" onClick={() => setSelected({ id: record.id, release: false })}>查看详情</Button>}{record && record.state === "ACTIVE" && mayRelease(session) && <Button size="sm" disabledReason={pending ? "先查询原操作" : !record.capabilities.releaseAllowed ? record.capabilities.disabledReason || "当前记录不可解除" : undefined} onClick={() => setSelected({ id: record.id, release: true })}>{actionText(record)}</Button>}<Button size="sm" disabled={loading} onClick={() => void load()}>重新加载</Button></>}>
+  if (surface) return <Panel title="支付安全" icon={ShieldAlert} actions={<>{record && <Button size="sm" onClick={() => setSelected({ id: record.id, release: false })}>查看详情</Button>}{record && record.state === "ACTIVE" && mayRelease(session) && <Button size="sm" disabledReason={pending ? "先查询原操作" : !record.capabilities.releaseAllowed ? record.capabilities.disabledReason || "当前记录不可解除" : undefined} onClick={() => setSelected({ id: record.id, release: true })}>{actionText(record)}</Button>}<Button size="sm" disabled={loading} onClick={() => void load()}>刷新</Button></>}>
     {loading && <BlockState state="loading" title="正在加载支付安全信息" />}{error && <Notice tone="warn">{error}</Notice>}
     {summary && !record && <span>当前没有支付密码异常，历史处置记录仍保留。</span>}
-    {summary && <RdFacts>{record && <><RdFact k="当前状态"><PaymentSecurityState record={record} /></RdFact><RdFact k="异常原因">{record.reason}</RdFact></>}<RdFact k="数据时间">{time(summary.observedAt)}</RdFact></RdFacts>}
+    {summary && <RdFacts>{record && <><RdFact k="当前状态"><PaymentSecurityState record={record} /></RdFact><RdFact k="异常原因">{record.reason}</RdFact></>}<RdFact k="数据时间">{time(summary.observedAt)}（{businessZone().label}）</RdFact></RdFacts>}
     {pending && <Notice tone="warn" title="解除结果未知" action={<Button size="sm" onClick={() => { const row = pendingPaymentRelease(owner, port.userId); if (row) setSelected({ id: row.recordId, release: false }); }}>查询原操作</Button>}>原请求已保留，先查询原操作。</Notice>}
     {selected && <PaymentSecurityDetail key={`${port.key}:${owner}:${epoch}:${selected.id}`} port={port} recordId={selected.id} userLabel={userLabel} initialAction={selected.release} recoveryActions={recoveryActions} onClose={() => setSelected(null)} />}
   </Panel>;
@@ -72,7 +72,7 @@ export function PaymentSecurityCard({ port, userLabel, compact = false, recovery
     {record && <><Facts record={record} /><p className="ps-description">仅处理本条支付密码异常，登录状态不受影响。</p><div className="ps-actions"><button className="ps-button" onClick={() => setSelected({ id: record.id, release: false })}>查看详情</button>{record.state === "ACTIVE" && mayRelease(session) && <button className="ps-button ps-primary" disabled={!record.capabilities.releaseAllowed || pending} onClick={() => setSelected({ id: record.id, release: true })}>{actionText(record)}</button>}</div>{record.state === "ACTIVE" && !record.capabilities.releaseAllowed && <p className="ps-secondary">{record.capabilities.disabledReason}</p>}</>}
     {summary && !record && <p>当前没有支付密码异常。历史处置记录仍保留。</p>}
     {pending && <p className="ps-secondary">有一笔解除结果未知。<button className="ps-link" onClick={() => { const row = pendingPaymentRelease(owner, port.userId); if (row) setSelected({ id: row.recordId, release: false }); }}>查询原操作</button></p>}
-    <div className="ps-card-footer">{!quiet && <span className="ps-secondary">{summary ? `查询时间：${time(summary.observedAt)}` : "信息尚未确认"}</span>}<button className="ps-link" disabled={loading} onClick={() => void load()}>{loading ? "正在加载…" : error ? "重试查询" : "重新加载"}</button></div>
+    <div className="ps-card-footer">{!quiet && <span className="ps-secondary">{summary ? `数据时间 ${time(summary.observedAt)}（${businessZone().label}）` : "信息尚未确认"}</span>}<button className="ps-link" disabled={loading} onClick={() => void load()}>{loading ? "正在加载…" : error ? "重试" : "刷新"}</button></div>
     {selected && <PaymentSecurityDetail key={`${port.key}:${owner}:${epoch}:${selected.id}`} port={port} recordId={selected.id} userLabel={userLabel} initialAction={selected.release} onClose={() => setSelected(null)} />}
   </section>;
 }
@@ -204,7 +204,9 @@ export function PaymentSecurityDetail({ port, recordId, userLabel, objectNoun = 
         <Fold inset title="技术信息" summary="原操作的对象、理由、版本和编号"><RdFacts><RdFact k="原记录"><span data-mono>{original.recordId}</span></RdFact><RdFact k="原理由">{original.reason ?? "原记录没存这一项，只能查询原操作"}</RdFact><RdFact k="原版本">{original.expectedVersion ?? "原记录没存这一项，只能查询原操作"}</RdFact><RdFact k="操作编号"><span data-mono>{original.commandKey}</span></RdFact></RdFacts></Fold>
         {retryOpen && mayRelease(session) && !busy && writeBlockedReason && <p className="rd-toolbar-note">{writeBlockedReason}</p>}
       </Notice>}
-      {receipt?.status === "APPLIED" && <p className="ps-applied" role="status"><StatusTag tone="ok">已解除</StatusTag><span>{receipt.changedBy} · {time(receipt.changedAt)}{zone} · 操作记录 <span data-mono>{receipt.auditId}</span></span></p>}
+      {/* 成功只写结果、操作者和时间；操作记录编号收进技术信息（OP-154）。 */}
+      {receipt?.status === "APPLIED" && <><p className="ps-applied" role="status"><StatusTag tone="ok">已解除</StatusTag><span>{receipt.changedBy} · {time(receipt.changedAt)}{zone}</span></p>
+        <Fold inset title="技术信息" summary="这次解除的操作记录编号"><RdFacts><RdFact k="操作记录"><span data-mono>{receipt.auditId}</span></RdFact></RdFacts></Fold></>}
       {receipt && receipt.status !== "REJECTED" && receipt.status !== "APPLIED" && !pending && <Notice tone="warn" title="处理结果未知">稍后再查询原操作。</Notice>}
     </>;
     const content = record && detail && <>
@@ -260,7 +262,7 @@ export function PaymentSecurityDetail({ port, recordId, userLabel, objectNoun = 
       {rejected && <p className="ps-reason" role="status">{rejectedReleaseTitle} · {rejectionDetail}<br /><span className="ps-secondary">{rejected.recordId} · 原版本 {rejected.expectedVersion ?? "未记录"} · {rejected.reason} · {rejected.commandKey}</span></p>}
       {(receipt?.status === "PENDING" || receipt?.status === "NOT_FOUND") && <p className="ps-secondary">处理结果未知，请稍后再查询本次结果。</p>}
       {record && <>
-        <dl className="ps-facts"><div><dt>操作对象</dt><dd className="ps-user">{userLabel}</dd></div><div><dt>当前状态</dt><dd><PaymentSecurityState record={record} /></dd></div><div><dt>{reviewing ? "本次解除范围" : "凭证类型"}</dt><dd>{reviewing ? "仅本条" : ""}<span className="ps-payment">支付密码</span>{reviewing ? record.type === "PAYMENT_PASSWORD_EXCEPTION" ? "异常标记" : "锁定" : ""}</dd></div>{record.lockedUntil && <div><dt>原锁定至</dt><dd>{time(record.lockedUntil)}</dd></div>}</dl>
+        <dl className="ps-facts"><div><dt>操作对象</dt><dd className="ps-user">{userLabel}</dd></div><div><dt>当前状态</dt><dd><PaymentSecurityState record={record} /></dd></div><div><dt>{reviewing ? "本次解除范围" : "凭证类型"}</dt><dd>{reviewing ? "仅本条" : ""}<span className="ps-payment">支付密码</span>{reviewing ? record.type === "PAYMENT_PASSWORD_EXCEPTION" ? "异常标记" : "锁定" : ""}</dd></div>{record.lockedUntil && <div><dt>锁定到</dt><dd>{time(record.lockedUntil)}</dd></div>}</dl>
         {reviewing ? <><p className="ps-description">{record.capabilities.effectDescription} 仅影响钱包余额付款的支付密码验证；HDPay 银行直付和 USDT-BSC / ERC20 链上直付不受此锁定影响。本次操作不改变登录状态，不修改支付密码，也不会自动完成付款。</p>{surface
           ? <RdField label="解除原因" required hint={`至少 ${reasonRule.min} 字`} error={reasonLeft ? reasonRule.hint(reason) || undefined : undefined}>{control => <Textarea {...control} disabled={busy} value={reason} onChange={event => setReason(event.target.value)} onBlur={() => setReasonLeft(true)} minLength={8} maxLength={200} rows={3} count={`${visibleReasonLength(reason)}/${reasonRule.max}`} placeholder="写清已核查的事实和解除依据" />}</RdField>
           : <label className="ps-field"><span>解除原因 <span className="ps-reason">*</span></span><textarea disabled={busy} value={reason} onChange={event => setReason(event.target.value)} minLength={8} maxLength={200} rows={3} placeholder="请输入已核查的事实和解除依据，至少8个字" /><span className="ps-secondary">{reasonRule.hint(reason) || `${reason.trim().length} / ${reasonRule.max} 字`}</span></label>}<label className="ps-check"><input disabled={busy} type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />我已核对操作对象、异常信息和解除影响，确认执行本次解除。</label></> : <>

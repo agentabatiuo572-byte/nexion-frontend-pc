@@ -31,7 +31,7 @@ function stateTag(record: PaymentSecurityRecord) {
 /** 判断要点、折叠摘要用的一句：锁定写「支付密码已锁定」，异常标记写「支付密码待核查」，其余照状态词。 */
 const summaryText = (record: PaymentSecurityRecord) => record.state === "ACTIVE" && record.type === "PAYMENT_PASSWORD_LOCK" ? "支付密码已锁定" : record.state === "ACTIVE" && record.type === "PAYMENT_PASSWORD_EXCEPTION" ? "支付密码待核查" : stateText(record);
 
-export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canRelease, retryMissingRelease, writeBlockedReason, onWriteBusy, onState, onRetry, onOpenDetail }: {
+export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canRelease, retryMissingRelease, writeBlockedReason, onWriteBusy, onState, onRetry, onOpenDetail, group = false }: {
   port: PaymentSecurityPort;
   userLabel: string;
   /** 页面刷新时变，这一块跟着重读。 */
@@ -47,6 +47,8 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   onRetry?: () => void;
   /** 宿主自己放详情（同一抽屉、同一弹窗里换内容，BUG-826）：传了就交给宿主，不再开详情抽屉。 */
   onOpenDetail?: (selected: { id: string; release: boolean }) => void;
+  /** 和旁边的折叠组同一种外观（带边的块，DT-22）：标题行不放按钮，「刷新」放进块内和「查看详情」同一行。不传时样子不变。 */
+  group?: boolean;
 }) {
   const session = useAdminAuth((state) => state.session), epoch = useAdminAuth((state) => state.authEpoch);
   const [summary, setSummary] = useState<PaymentSecuritySummary | null>(null);
@@ -114,12 +116,15 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   useEffect(() => { onState?.(state, showPending, line); }, [onState, state, showPending, line]);
   const open = (next: { id: string; release: boolean }) => onOpenDetail ? onOpenDetail(next) : setSelected(next);
   const pendingRow = showPending ? pendingPaymentRelease(owner, port.userId) : null;
+  // 折叠标题的摘要：有待确认的解除时说这件事（注意色），不在「无异常」上标橙（DT-13）；页面拿到的 line 不变。
+  const foldLine = showPending && summary ? record?.state === "ACTIVE" ? `${line} · 有一笔解除结果未知` : "有一笔解除结果未知" : line;
+  const refresh = !denied && !error && <Button ref={refreshButton} size="sm" aria-label="刷新支付安全" icon={<RefreshCcw size={13} aria-hidden />} loading={loading} onClick={() => { onRetry?.(); void load(); }}>刷新</Button>;
   if (!session) return null;
   return (
     <>
-      <Fold inset title="支付安全" alert={state === "exception" || state === "failed" || showPending} alertTone={error ? "danger" : "warn"} summary={line}
+      <Fold inset={!group} title="支付安全" alert={state === "exception" || state === "failed" || showPending} alertTone={error ? "danger" : "warn"} summary={foldLine}
         explain={<><p>支付密码仅用于钱包余额付款。HDPay 银行直付和 USDT-BSC / ERC20 链上直付无需支付密码，不受此锁定影响。</p>{record && <p>解除只处理本条支付密码异常，登录状态不受影响。</p>}</>}
-        actions={!denied && !error && <Button ref={refreshButton} size="sm" aria-label="刷新支付安全" icon={<RefreshCcw size={13} aria-hidden />} loading={loading} onClick={() => { onRetry?.(); void load(); }}>刷新</Button>}>
+        actions={group ? undefined : refresh}>
         <div ref={box} className="rd-detail-block">
           {/* 重读在途按加载中画（不是红字失败），同一块不卸下，焦点留在「重试中…」（ST-30、ST-31，BUG-746）。 */}
           {error ? <BlockState retryKey="payment-security-block-87" state={loading ? "loading" : "error"} compact title={loading ? "正在重新加载支付安全…" : "支付安全加载失败"} detail={loading ? undefined : error} onRetry={() => { onRetry?.(); void load(); }} retrying={loading} /> : denied && <BlockState state="denied" compact title="无权限" />}
@@ -131,14 +136,16 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
             </Facts>
             <div className="rd-toolbar">
               <Button size="sm" data-ps-detail="" onClick={() => open({ id: record.id, release: false })}>查看详情</Button>
-              {record.state === "ACTIVE" && canRelease && <Button size="sm" variant="primary"
+              {record.state === "ACTIVE" && canRelease && <Button size="sm"
                 disabledReason={pending ? "有一笔解除结果未知，先查询原操作" : refreshing ? "正在重新加载支付安全，读到后再解除" : record.capabilities.releaseAllowed ? writeBlockedReason : record.capabilities.disabledReason || "现在不能解除"}
                 onClick={() => open({ id: record.id, release: true })}>{actionText(record)}</Button>}
+              {group && refresh}
             </div>
             {/* 不能解除的原因常显在按钮下（OP-126）：后端不让解除优先，其次是资料正在重读；结果未知由下面的提示条说。 */}
             {record.state === "ACTIVE" && canRelease && !pending && (!record.capabilities.releaseAllowed || writeBlockedReason) && <p className="rd-toolbar-note">{!record.capabilities.releaseAllowed ? record.capabilities.disabledReason || "现在不能解除" : writeBlockedReason}</p>}
           </>}
           {summary && !record && <p className="rd-detail-empty">历史处置记录仍保留。</p>}
+          {group && summary && !record && refresh && <div className="rd-toolbar">{refresh}</div>}
           {summary && <p className="rd-toolbar-note" role="status">数据时间 {formatBusinessTimeCompact(summary.observedAt, "暂无记录")}（{businessZone().label}）{refreshing && " · 正在重新加载…"}</p>}
           {/* 待确认条写原操作内容和时间，操作编号收进技术信息（OP-93 第 1 条、OP-154）。 */}
           {pendingRow && <Notice tone="warn" title="解除结果未知" actionBelow

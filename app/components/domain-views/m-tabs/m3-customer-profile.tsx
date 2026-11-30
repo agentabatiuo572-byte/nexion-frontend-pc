@@ -566,19 +566,13 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     : fundRead.absent ? <p className="m3-profile-state">这里暂时看不到资金</p>
     : fundRead.error ? <p className="m3-profile-state" role="alert">资金加载失败 · {fundRead.error}<button type="button" className="m3-profile-link" onClick={() => setFundRetry(n => n + 1)}>重试</button></p>
     : !fundNow ? <p className="m3-profile-state">暂无 {fundUnit || summaryCurrency} 资金</p> : null;
-  /** 账户资金表里同一行各币种读不准的原因：有一个币种读不准就在名称旁的问号里写（F01）。 */
-  const fundTableReason = (...keys: string[]) => fundCodes.map(code => fundOf(code)).filter(row => row && !fundKnown(row, ...keys)).map(row => fundReasonOf(row, ...keys))[0];
-  const withdrawalGap = fundCodes.some(code => { const f = fundOf(code); return f && !fundKnown(f, "withdrawal.principal", "withdrawal.count"); });
-  const depositGap = fundCodes.some(code => { const f = fundOf(code); return f && !fundKnown(f, "deposit.total", "deposit.count"); });
   /** 读不准的格子写「—」，问号里写这个币种、这个叶字段自己的原因（fundReasonText）；本金读不准时手续费、实际到账跟着写「—」（ST-40、ST-45）。 */
   const fundMoney = (f: SupportFundCurrencySummary, value: string | null | undefined, label: string, ...keys: string[]) => fundKnown(f, ...keys) && value != null ? amountDisplay(value)
     : <>{EMPTY}<Explain label={`${nexGridBrandText(f.currency)} ${label}为什么是「—」`} content={fundReasonText(fundReasonOf(f, ...keys))} /></>;
   const fundRows: { key: string; label: ReactNode; fields: string[]; cell: (row: SupportFundCurrencySummary) => ReactNode }[] = [
-    { key: "deposit", fields: ["deposit.total", "deposit.count"], label: <>累计充值{depositGap && <Explain label="累计充值为什么是「—」" content={fundReasonText(fundTableReason("deposit.total", "deposit.count"))} />}</>,
+    { key: "deposit", fields: ["deposit.total", "deposit.count"], label: "累计充值",
       cell: f => fundMoney(f, f.deposit.total, "累计充值", "deposit.total", "deposit.count") },
-    { key: "withdrawal", fields: ["withdrawal.principal", "withdrawal.count"], label: <>累计提现<Explain label="累计提现的口径" content={withdrawalGap
-        ? fundTableReason("withdrawal.principal", "withdrawal.count") === "WITHDRAWAL_STAGE_UNKNOWN" ? "有提现单的状态暂时无法确认，累计提现、手续费和实际到账确认后显示。" : `${fundReasonText(fundTableReason("withdrawal.principal", "withdrawal.count"))}累计提现、手续费和实际到账确认后显示。`
-        : "已到账的提现本金，手续费和实际到账另列。"} /></>,
+    { key: "withdrawal", fields: ["withdrawal.principal", "withdrawal.count"], label: <>累计提现<Explain label="累计提现的口径" content="已到账的提现本金，手续费和实际到账另列。" /></>,
       cell: f => fundMoney(f, f.withdrawal.principal, "累计提现", "withdrawal.principal", "withdrawal.count") },
     { key: "fee", fields: ["withdrawal.fee"], label: "累计提现手续费", cell: f => fundMoney(f, f.withdrawal.fee, "累计提现手续费", "withdrawal.principal", "withdrawal.count", "withdrawal.fee") },
     { key: "net", fields: ["withdrawal.net"], label: "累计提现实际到账", cell: f => fundMoney(f, f.withdrawal.net, "累计提现实际到账", "withdrawal.principal", "withdrawal.count", "withdrawal.net") },
@@ -757,7 +751,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
             onSelect={value=>{setFlowStatus(value);setStatusQuery(value ? flowStatusLabel(value) : "");setFlowPage(1);}} />
         </div>}</Field>
         <Field label={`起始日期（${businessZone().label}）`}>{control=><Input {...control} type="date" value={from} onChange={e=>{setFrom(e.target.value);setFlowPage(1);}}/>}</Field>
-        <Field label={`结束日期（${businessZone().label}，不含）`}>{control=><Input {...control} type="date" value={to} onChange={e=>{setTo(e.target.value);setFlowPage(1);}}/>}</Field>
+        <Field label="结束日期（不含）">{control=><Input {...control} type="date" value={to} onChange={e=>{setTo(e.target.value);setFlowPage(1);}}/>}</Field>
       </div>
       <div className="m3-flow-tools"><Button size="sm" variant="ghost" disabledReason={flowFiltered ? undefined : "没有筛选条件"} onClick={clearFlowFilters}>清除筛选</Button></div>
       {pageError.flows ? <BlockState state="error" compact title="资金流水加载失败" detail={pageError.flows} onRetry={()=>setPageRetry(n=>n+1)} retryLabel="重试" />
@@ -854,7 +848,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         {!profileFailed && summaryState("identity")}
         {!view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|sidebar|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
         {!profileFailed && <>
-        <section className="m3-profile-section"><div className="m3-profile-heading"><h4>风险研判<Explain label="风险研判的说明" content="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。"/></h4>{detailLink("风险信息")}</div>{summaryState("risk")}{profile?.risk.status === "READY" && <div className="m3-profile-risk" data-tone={riskLevel === "低风险" ? "low" : riskLevel === "中风险" ? "medium" : riskLevel === "高风险" ? "high" : "unknown"}><span>{riskLevel}</span><p>{typeof risk?.serviceExplanation === "string" && risk.serviceExplanation ? risk.serviceExplanation : `评估时间 ${dates(risk?.evaluatedAt)}${dates(risk?.evaluatedAt) !== EMPTY ? `（${businessZone().label}）` : ""}`}</p></div>}</section>
+        <section className="m3-profile-section"><div className="m3-profile-heading"><h4>风险研判<Explain label="风险研判的说明" content="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。"/></h4>{detailLink("风险信息")}</div>{summaryState("risk")}{profile?.risk.status === "READY" && <div className="m3-profile-risk" data-tone={riskLevel === "低风险" ? "low" : riskLevel === "中风险" ? "medium" : riskLevel === "高风险" ? "high" : "unknown"}><span>{riskLevel}</span><p>{typeof risk?.serviceExplanation === "string" && risk.serviceExplanation ? risk.serviceExplanation : <>评估时间 <span className="rd-keep">{dates(risk?.evaluatedAt)}{dates(risk?.evaluatedAt) !== EMPTY ? `（${businessZone().label}）` : ""}</span></>}</p></div>}</section>
         <section className="m3-profile-section" data-counts-scope=""><div className="m3-profile-heading"><h4>资金概览</h4><div>{fundCodes.length > 1 ? <div className="m3-profile-currency"><Select aria-label="资金摘要币种" value={String(summaryCode)} onChange={setSummaryCurrency} options={fundCodes.map(code=>({value:code,label:nexGridBrandText(code)}))}/></div> : <span>{summaryCode == null ? "币种未同步" : summaryUnit}</span>}{detailLink("账户资金")}</div></div>{summaryState("finance", financeFocus.arm)}{fundState}{fundCells.length > 0 && <div className="m3-profile-funds">{fundCells.map(cell => {
           const reason = fundReasonOf(fundNow, ...cell.fields);
           const sub = cell.value === null ? (cell.key === "unfinished" && cell.sub) || (SHORT_FUND_REASON[reason ?? ""] ?? "暂时无法确认") : cell.sub;

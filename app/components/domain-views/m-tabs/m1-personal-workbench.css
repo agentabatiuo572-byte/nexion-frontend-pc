@@ -89,7 +89,7 @@ span.m1-tile-value{cursor:default}
 .m1-trend-legend .rd-explain{margin-left:-8px}
 .m1-trend .s5a-trend-day>small{font-size:var(--rd-text-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums}
 .m1-trend-values .rd-btn{height:auto;padding:0 2px;font-variant-numeric:tabular-nums;color:var(--rd-text-2)}
-.m1-profile-link{align-self:flex-start;padding:0;border:0;background:none;font:inherit;cursor:pointer}
+.m1-profile-link{justify-self:start;width:fit-content;text-align:start;padding:0;border:0;background:none;font:inherit;cursor:pointer}
 .m1-personal .rd-fold-body>.rd-tabs-sub{margin-bottom:12px}
 .m1-personal .rd-fold-body>.rd-tabs-sub+.rd-note{margin-bottom:12px}
 .m1-personal .rd-fold-body>.rd-notice{margin-bottom:12px}
