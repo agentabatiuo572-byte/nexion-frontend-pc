@@ -650,24 +650,31 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const setFrom = (from: string) => setTimeDraft((value) => ({ ...value, from }));
   const setTo = (to: string) => setTimeDraft((value) => ({ ...value, to }));
   const dataColumns = 7 + (showAdvisor ? 1 : 0) + (columns.isVisible("remark") ? 1 : 0);
-  // 用户列（hierarchy.md「列宽和间隙」②）：宽度够时显示昵称全文，不够时只收昵称（用户编码不截），多出的宽度由列间空格子均分。
-  // 别的列都收到内容宽，所以按「容器宽 − 其余各列宽」算出用户列能拿多少，取它和昵称全文宽的较小值。
+  // 伸展列（hierarchy.md「列宽和间隙」②）：用户、备注宽度够时显示全文，不够时只收这两列（用户编码不截），多出的宽度由列间空格子均分。
+  // 别的列都收到内容宽，所以按「容器宽 − 其余各列宽」算出伸展列能拿多少：内容短的那列先拿全文或平分的一份，剩下的给另一列。
   useLayoutEffect(() => {
     const table = document.querySelector<HTMLTableElement>("table.d4-bills");
     const box = table?.parentElement;
     if (!table || !box) return;
     const fit = () => {
-      const head = table.querySelector<HTMLElement>("thead th.d4-col-user");
-      if (!head) return;
-      const others = [...table.querySelectorAll<HTMLElement>("thead th:not(.d4-gap):not(.d4-col-user)")].reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
-      const pad = parseFloat(getComputedStyle(head).paddingLeft) + parseFloat(getComputedStyle(head).paddingRight);
-      const content = Math.max(
-        head.querySelector<HTMLElement>(".rd-th-inner")?.scrollWidth ?? 0,
-        ...[...table.querySelectorAll<HTMLElement>("tbody td.d4-col-user .rd-cell-main, tbody td.d4-col-user .rd-cell-sub")].map((el) => el.scrollWidth),
-      );
-      const code = Math.max(0, ...[...table.querySelectorAll<HTMLElement>("tbody td.d4-col-user .rd-cell-sub")].map((el) => el.scrollWidth));
-      const room = box.clientWidth - others - pad;
-      table.style.setProperty("--d4-user-w", `${Math.ceil(Math.max(code, Math.min(content, room)) + pad)}px`);
+      const stretch = (["user", "remark"] as const).flatMap((key) => {
+        const head = table.querySelector<HTMLElement>(`thead th.d4-col-${key}`);
+        if (!head) return [];
+        const pad = parseFloat(getComputedStyle(head).paddingLeft) + parseFloat(getComputedStyle(head).paddingRight);
+        const title = head.querySelector<HTMLElement>(".rd-th-inner")?.scrollWidth ?? 0;
+        const lines = (part: string) => [...table.querySelectorAll<HTMLElement>(`tbody td.d4-col-${key} ${part}`)].map((el) => el.scrollWidth);
+        const content = Math.max(title, ...lines(".rd-cell-main"), ...lines(".rd-cell-sub"));
+        // 用户编码永不截；备注至少放得下表头。
+        const floor = key === "user" ? Math.max(0, ...lines(".rd-cell-sub")) : title;
+        return [{ key, pad, content, floor }];
+      });
+      let room = box.clientWidth - [...table.querySelectorAll<HTMLElement>("thead th:not(.d4-gap):not(.d4-col-user):not(.d4-col-remark)")].reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+      stretch.sort((a, b) => a.content - b.content).forEach((col, index) => {
+        const share = room / (stretch.length - index) - col.pad;
+        const width = Math.ceil(Math.max(col.floor, Math.min(col.content, share)) + col.pad);
+        table.style.setProperty(`--d4-${col.key}-w`, `${width}px`);
+        room -= width;
+      });
     };
     fit();
     const observer = new ResizeObserver(fit);

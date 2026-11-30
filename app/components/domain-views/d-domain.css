@@ -98,12 +98,14 @@
 .rd-table.d4-gapped tbody td:nth-child(even) .rd-skeleton { visibility: hidden; }  /* 加载占位不画在空格子里 */
 /* 用户列宽由页面按「昵称全文和剩余宽度的较小值」写进 --d4-user-w；昵称不撑最小宽度（width 0 + min-width 100%），放不下才省略，悬停和聚焦看全文。 */
 .rd-table.d4-gapped > * > tr > :is(th, td).d4-col-user { width: var(--d4-user-w, 1%); }
+.rd-table.d4-gapped > * > tr > :is(th, td).d4-col-remark { width: var(--d4-remark-w, 1%); }  /* 备注也是伸展列，宽度同样由页面写 */
 .d4-bills .d4-col-user .rd-cell { max-width: none; }
 .d4-bills .d4-col-user .rd-cell-main { width: 0; min-width: 100%; font-weight: 500; }  /* 昵称是主信息（ST-76，14px 最多 500） */
 .d4-bills .d4-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }
 .d4-bills .d4-col-advisor .rd-cell { max-width: 160px; }
 .d4-bills .d4-col-type .rd-cell { max-width: 120px; }
-.d4-bills .d4-col-remark .rd-cell-main { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 备注是次要信息（ST-76） */
+.d4-bills .d4-col-remark .rd-cell { max-width: none; }
+.d4-bills .d4-col-remark .rd-cell-main { width: 0; min-width: 100%; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 备注是次要信息（ST-76），放不下才省略 */
 /* 状态标签：正常、默认的不加粗（ST-76）；筛成一种状态时灰字、图标不变（VS-21）；「对得上」再降成弱色。 */
 .d4-tag[data-quiet] > .rd-tag { font-weight: 400; }
 .d4-tag[data-gray] > .rd-tag { color: var(--rd-text-2); }
