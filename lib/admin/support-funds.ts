@@ -1,6 +1,6 @@
 /**
  * B153 专属客服资金：列表资金块、单客户资金概要、明细流水的类型，以及三处页面共用的显示映射（阶段词、阶段颜色、原因码中文）。
- * 契约见 uvel-docs handoffs/2026-10-28/backend/20-backend-pending-20261031.md「B153」。这里只有类型和纯映射，不读接口、不校验回包。
+ * 契约见 uvel-docs handoffs/2026-10-28/backend/20-backend-pending-20261031.md「B153」。这里只有类型和纯映射；回包在读取它的客户端边界校验一次（m-support-client 名单 funds，m-support-enhancements 概要和记录）。
  */
 
 /** 叶字段的状态。PARTIAL 只用于提现中（有状态未知的单）；累计字段只有 READY、UNKNOWN、ERROR、FORBIDDEN。 */
@@ -70,11 +70,11 @@ export type SupportFlowFilterEcho = { kind: SupportFlowKind | null; group: Suppo
 export type SupportFlowWithdrawalExtras = { withdrawalStage: WithdrawalStage; payoutMethod: "CHAIN" | "BANK"; settledPaymentAmount?: string | null };
 
 /**
- * 资金视图记录表的一行（flows 回包 data.records 里的一项）。原有字段沿用 M3 流水（bizNo、principal、fee、net、createdAt、completedAt、status）；
- * 入账时间、充值方式、银行报价和实付的字段名 B153 没写明，先按这里的名字写，hd-impl 向后端确认后改这一处。
+ * 资金视图记录表的一行（flows 回包 data.records 里的一项）。字段名按 B153：沿用现有流水行的 sourceId、bizNo、principal、fee、net、status、
+ * createdAt（源单提交时间）、completedAt（充值行是入账时间，提现行是完成时间）、paymentCurrency、paymentAmount（银行单报价）；提现行另有阶段、到账方式和实付。
  */
 export type SupportFundFlowRow = {
-  id: string;
+  sourceId: string;
   bizNo: string;
   kind: SupportFlowKind;
   currency: string;
@@ -85,19 +85,34 @@ export type SupportFundFlowRow = {
   net: string | null;
   createdAt: string;
   completedAt: string | null;
-  /** 充值入账时间（CREDITED 行）。 */
-  creditedAt?: string | null;
-  /** 充值方式（链上、银行）。 */
-  channel?: "CHAIN" | "BANK" | null;
+  paymentCurrency: string | null;
   /** 银行提现单提交时的越南盾报价。 */
-  paymentAmount?: string | null;
+  paymentAmount: string | null;
 } & Partial<SupportFlowWithdrawalExtras>;
-/** flows 回包：沿用 M3 流水的分组外壳（status、data、evaluatedAt），data 里带回显的实际生效条件。 */
+/** flows 回包：沿用 M3 流水的分组外壳（status、data、evaluatedAt）；data 里带回显的实际生效条件，已和请求核对过。 */
 export type SupportFundFlowsGroup = {
   status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR";
   data: ({ records: SupportFundFlowRow[]; total: number; pageNum: number } & SupportFlowFilterEcho) | null;
   evaluatedAt: string;
 };
+
+/** 提现中的七个阶段（B153 B-0 第 3 步）。 */
+export const UNFINISHED_STAGES: readonly WithdrawalStage[] = ["REVIEW", "WAITING", "APPROVED", "PAYING", "FROZEN", "RECONCILING", "FAILED_UNREFUNDED"];
+export const WITHDRAWAL_STAGES: readonly WithdrawalStage[] = [...UNFINISHED_STAGES, "SUCCEEDED", "RETURNED", "UNKNOWN"];
+/** 名单资金块的叶字段和值的种类（fieldStatuses、reasons 的键只能是这些）。 */
+export const LIST_FUND_LEAVES: Record<ListFundPath, "amount" | "count" | "earliest"> = {
+  usdtAvailable: "amount", uvtAvailable: "amount",
+  "deposit.totalUsdt": "amount", "deposit.count": "count",
+  "withdrawal.principalTotalUsdt": "amount", "withdrawal.count": "count",
+  "unfinished.count": "count", "unfinished.principalTotalUsdt": "amount", "unfinished.unknownCount": "count", "unfinished.earliest": "earliest",
+};
+/** 单客户资金概要每个币种的叶字段。 */
+export const SUMMARY_FUND_LEAVES = {
+  available: "amount",
+  "deposit.total": "amount", "deposit.count": "count",
+  "withdrawal.principal": "amount", "withdrawal.fee": "amount", "withdrawal.net": "amount", "withdrawal.count": "count",
+  "unfinished.count": "count", "unfinished.principal": "amount", "unfinished.unknownCount": "count", "unfinished.earliest": "earliest",
+} as const;
 
 /** 名单的「提现中」筛选值。 */
 export const WITHDRAWING_FILTER = "WITHDRAWING" as const;

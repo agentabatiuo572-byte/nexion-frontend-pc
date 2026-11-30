@@ -47,8 +47,8 @@ import { canInvestigateECommand } from "@/lib/admin/e-command-investigation";
 import { FAILED_EXPIRED_LINE, FundClosureModal, PROCESSING_LINE, UNKNOWN_LINE, closureKnown } from "@/app/components/domain-views/fund-command-check";
 import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { isSupportScopeDenial } from "@/lib/admin/m-support-client";
+import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { isSupportFundDenial, isSupportScopeDenial } from "@/lib/admin/m-support-client";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { fundReasonText, type SupportFundCurrencySummary, type SupportFundSummary } from "@/lib/admin/support-funds";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -963,19 +963,24 @@ export default function UserDetailPage() {
     return supportScope ? paymentSecurityPorts.support(c3UserId) : paymentSecurityPorts.global(c3UserId);
   }, [detailKey, readKey, hasDetail, c3UserId, supportScope]);
   // 客服范围的累计充值、累计提现、提现中金额改读 B153 单客户资金概要（PLAN §5）；非客服的 C1 不读，照旧。打开和「刷新」读完资料后各读一次。
-  const [fundReadState, setFundRead] = useState<{ userId: string; summary?: SupportFundSummary; error?: string } | null>(null);
+  // 回包已在 fundSummary 里按 B153 校验；absent 是旧后端（路由不存在，404 RESOURCE_NOT_FOUND），只这几格写「—」和原因。客户范围被收回（SUPPORT_CUSTOMER_NOT_FOUND、403）走 denyRead。
+  const [fundReadState, setFundRead] = useState<{ key: string; summary?: SupportFundSummary; absent?: true; error?: string } | null>(null);
+  const fundKey = `${readKey}|${c3UserId}`;
   useEffect(() => {
     if (!supportScope || !c3UserId) return;
     const controller = new AbortController();
     setFundRead(null);
-    // TODO(hd-impl): 占位读取（fundSummary 原样收回包，不校验）。旧后端 404 RESOURCE_NOT_FOUND、客户范围拒绝（走 denyRead）、解析失败的判定接逻辑时做；现在只分加载中、读到、失败。
     supportEnhancements.fundSummary(c3UserId, controller.signal)
-      .then(summary => { if (!controller.signal.aborted) setFundRead({ userId: c3UserId, summary }); })
-      .catch(error => { if (!controller.signal.aborted) setFundRead({ userId: c3UserId, error: displayAdminReadError(error) }); });
+      .then(summary => { if (!controller.signal.aborted) setFundRead(summary ? { key: fundKey, summary } : { key: fundKey, absent: true }); })
+      .catch(error => {
+        if (controller.signal.aborted) return;
+        if (isSupportFundDenial(error)) { denyRead(CUSTOMER_READ_DENIED); return; }
+        setFundRead({ key: fundKey, error: supportContractReadError(error) ?? displayAdminReadError(error) });
+      });
     return () => controller.abort();
-  }, [supportScope, c3UserId, reloadTick]);
-  // 只用这位客户的概要，换客户时不先露出上一位的数。
-  const fundRead = fundReadState?.userId === c3UserId ? fundReadState : null;
+  }, [supportScope, c3UserId, fundKey, reloadTick, denyRead]);
+  // 只用这位客户、这次授权读到的概要，换客户、换账号时不先露出上一位的数。
+  const fundRead = fundReadState?.key === fundKey ? fundReadState : null;
   const status = asText(profile?.status ?? summary.status, "UNKNOWN").toUpperCase();
   const riskAuthorityReady = detail?.risk?.sourceStatus === "READY";
   const rawRiskScore = riskAuthorityReady ? detail?.risk?.effectiveScore : null;
@@ -1437,7 +1442,7 @@ export default function UserDetailPage() {
   const fundUsdt: SupportFundCurrencySummary | undefined = fundRead?.summary?.currencies.find((row) => row.currency === "USDT");
   const fundKnown = (...keys: string[]) => Boolean(fundUsdt) && keys.every((key) => fundUsdt!.fieldStatuses[key] === "READY" || fundUsdt!.fieldStatuses[key] === "PARTIAL");
   const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : "—";
-  const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
+  const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
   const supportDeposit = fundMoney(fundUsdt?.deposit.total, "deposit.total", "deposit.count");
   const supportWithdrawal = fundMoney(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count");
   const supportUnfinished = fundMoney(fundUsdt?.unfinished.principal, "unfinished.count", "unfinished.principal");

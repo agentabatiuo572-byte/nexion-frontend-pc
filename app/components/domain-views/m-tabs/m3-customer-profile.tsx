@@ -9,8 +9,8 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { supportEnhancements, type SupportProfile, type SupportGroup, type SupportFinanceFieldStatus } from "@/lib/admin/m-support-enhancements";
 import { perfText } from "./perf-view";
 import { profilePerf } from "./perf-wiring";
-import { supportClient, SupportClientError, isSupportScopeDenial, isSupportSessionExpired, supportCustomerNotFound, type SupportMaintenanceHistory } from "@/lib/admin/m-support-client";
-import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { supportClient, SupportClientError, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportCustomerNotFound, type SupportMaintenanceHistory } from "@/lib/admin/m-support-client";
+import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { Icon, Modal } from "../design-kit";
 import type { SupportCustomerStatistics } from "@/lib/admin/support-analytics-client";
@@ -22,7 +22,7 @@ import { compactSupportBoardValue } from "./support-leaderboard";
 import { BlockState, Button, Explain, Fact, Facts, Field, Fold, IconButton, Input, IrreversibleTag, Notice, Pager, RecordList, SearchSelect, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Timeline, Tr, type SearchOption } from "@/app/components/rd";
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type FundReasonCode, type SupportFundCurrencySummary, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
-import { OrderNo, STAGE_ICON, depositTone, sumEquals } from "./m1-customer-funds";
+import { OrderNo, STAGE_ICON, depositTone, flowStatusLabel, flowStatusLabels, sumEquals } from "./support-fund-parts";
 import "./m3-customer-profile.css";
 import { PaymentSecurityBlock } from "@/app/components/payment-security/payment-security-block";
 import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
@@ -46,18 +46,10 @@ const staleTextShort = (group: SupportGroup) => {
   return `以下是 ${full === EMPTY ? full : full.startsWith(today) ? full.slice(11) : full.slice(5)} 的数据，刷新失败`;
 };
 const labelState = (value: unknown) => ({ ACTIVE: "活跃", DORMANT: "沉睡", UNKNOWN: "未知", OPEN: "进行中", CLOSED: "已结束", RESOLVED: "已解决", TRANSFERRED: "已转交", BOUND: "已绑定", UNBOUND: "未绑定", ONLINE: "在网", OFFLINE: "离线", online: "在网", offline: "离线", unknown: "未知" }[String(value)] ?? "未知");
-const flowStatusLabels: Record<string, string> = {
-  CREATED: "已创建", PENDING: "待处理", CONFIRMING: "确认中", WAITING_CONFIRMATION: "等待确认", OPEN: "待对账",
-  SUBMITTED: "已提交", REVIEW_PENDING: "待审核", REVIEWING: "审核中", EXTENDED_HOLD: "延长等待", DELAYED: "已延迟", REVIEW_PASSED: "审核通过", PENDING_CHAIN: "等待链上处理", FROZEN: "已冻结", PROCESSING: "处理中", SENT: "已发出", CHAIN_SUBMITTED: "已广播",
-  CONFIRMED: "已确认", CREDITED: "已入账", PAID: "已支付", SUCCESS: "成功", POSTED: "已记账", COMPLETED: "已完成", UNSETTLED: "未结算", MANUAL_REVIEW: "人工复核",
-  FAILED: "失败", TX_FAILED: "发送失败", TX_ORPHANED: "链上交易异常", DEAD: "交易状态异常", ADDRESS_INVALID: "地址无效", REVIEW_REJECTED: "审核拒绝", REJECTED: "已拒绝", DECLINED: "支付被拒绝", EXPIRED: "已过期", ABNORMAL: "账务异常",
-  CHARGEBACK: "拒付待处理", DISPUTED: "拒付争议中", CHARGEBACK_REVIEW: "拒付复核中", CHARGEBACK_REFUNDED: "拒付已退款", CHARGEBACK_RECOVERED: "拒付已追回", CHARGEBACK_PARTIAL: "拒付部分追回", REFUNDED: "已退款", RETURNED: "已退回", CANCELLED: "已取消",
-};
 /** 日期框按业务时区算当天 0 点，全站时间口径一致。 */
 const businessDayStart = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - businessOffsetMinutes() * 60000).toISOString();
 const FLOW_KINDS: Record<string, string> = { DEPOSIT: "充值", WITHDRAWAL: "提现", ADJUSTMENT: "人工调整", ORDER_REFUND: "订单退款", TRIAL_BONUS_REVERSAL: "试用奖励冲回" };
 const flowKindLabel = (value: unknown) => FLOW_KINDS[String(value)] ?? formatD4Subtype(value);
-export const flowStatusLabel = (value: unknown) => Object.hasOwn(flowStatusLabels, String(value)) ? flowStatusLabels[String(value)] : "未知";
 /** 「详细状态」43 项先分 4 组再细分（ST-68，boards 12）：只是排序，值和名字不变，接口仍只收一个原始状态。组名不和选项同名。 */
 const FLOW_STATUS_GROUPS: readonly [string, readonly string[]][] = [
   ["进行中", ["CREATED", "PENDING", "CONFIRMING", "WAITING_CONFIRMATION", "OPEN", "SUBMITTED", "REVIEW_PENDING", "REVIEWING", "EXTENDED_HOLD", "DELAYED", "REVIEW_PASSED", "PENDING_CHAIN", "PROCESSING", "SENT", "CHAIN_SUBMITTED", "MANUAL_REVIEW", "UNSETTLED"]],
@@ -178,7 +170,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const [statusQuery, setStatusQuery] = useState("");
   const [flowOpen, setFlowOpen] = useState<ReadonlySet<string>>(() => new Set());
   /** B153 单客户资金概要：右栏资金概览四格和账户资金表的累计、提现中都读它（PLAN §5）。 */
-  const [fundReadState, setFundRead] = useState<{ scope: string; summary?: SupportFundSummary; error?: string } | null>(null);
+  /** absent：旧后端没有 fund-summary 路由（404 RESOURCE_NOT_FOUND），只这一块写「这里暂时看不到资金」。 */
+  const [fundReadState, setFundRead] = useState<{ scope: string; summary?: SupportFundSummary; absent?: true; error?: string } | null>(null);
   const [fundRetry, setFundRetry] = useState(0);
   const [detailSection, setDetailSection] = useState("");
   const [recordSection, setRecordSection] = useState("");
@@ -388,15 +381,13 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current; setFundRead(null);
-    // TODO(hd-impl): B153 fund-summary 是占位读取（m-support-enhancements fundSummary 原样收回包，不校验）。旧后端 404 RESOURCE_NOT_FOUND、解析失败、单字段 FORBIDDEN 的判定接逻辑时做；现在只分加载中、读到、失败。
+    // 回包已在 fundSummary 里按 B153 校验；null 是旧后端（路由不存在），只这一块写看不到资金，不清资料（PLAN §5）。只有 SUPPORT_CUSTOMER_NOT_FOUND、403、会话过期才走 denied。
     supportEnhancements.fundSummary(customerId, controller.signal)
-      .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead({ scope: profileAuthorization, summary }); })
+      .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead(summary ? { scope: profileAuthorization, summary } : { scope: profileAuthorization, absent: true }); })
       .catch(e => {
         if (controller.signal.aborted || saved !== stamp.current) return;
-        // 路由不存在（旧后端 404）不是客户范围被收回：只这一块失败，不清资料（PLAN §5）。只有 SUPPORT_CUSTOMER_NOT_FOUND、403、会话过期才走 denied。
-        const missingRoute = e instanceof SupportClientError && (e.status === 404 || e.status === 200 && e.apiCode === 404) && !supportCustomerNotFound(e);
-        if (!missingRoute && denied(e, true)) return;
-        setFundRead({ scope: profileAuthorization, error: displayAdminReadError(e) });
+        if ((isSupportFundDenial(e) || isSupportSessionExpired(e)) && denied(e, true)) return;
+        setFundRead({ scope: profileAuthorization, error: supportContractReadError(e) ?? displayAdminReadError(e) });
       });
     return () => controller.abort();
   }, [customerId, epoch, fundRetry, reload, profileScope]);
@@ -562,6 +553,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     { key: "withdrawal", label: "累计提现", fields: ["withdrawal.principal", "withdrawal.count"], value: fundKnown(fundNow, "withdrawal.principal", "withdrawal.count") ? fundNow.withdrawal.principal : null },
   ] as { key: string; label: string; fields: string[]; value: string | null; sub?: string }[]).filter(cell => !cell.fields.some(key => fundNow.fieldStatuses[key] === "FORBIDDEN")) : [];
   const fundState = !fundRead ? <p className="m3-profile-state" role="status">正在加载资金…</p>
+    : fundRead.absent ? <p className="m3-profile-state">这里暂时看不到资金</p>
     : fundRead.error ? <p className="m3-profile-state" role="alert">资金加载失败 · {fundRead.error}<button type="button" className="m3-profile-link" onClick={() => setFundRetry(n => n + 1)}>重试</button></p>
     : !fundNow ? <p className="m3-profile-state">暂无 {fundUnit || summaryCurrency} 资金</p> : null;
   /** 账户资金表里同一行各币种读不准的原因：有一个币种读不准就在名称旁的问号里写（F01）。 */
@@ -728,7 +720,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       <div className="cvp-row"><span className="k">累计业绩额<Explain label="累计业绩额怎么算" content={<><p>这位客户自 2026-11-20 22:57 起的入金减提现，只算 USDT。</p><dl className="m3-perf-rows"><div><dt>购机直接付款</dt><dd>算入金，只算一次</dd></div><div><dt>退款退回余额</dt><dd>不扣；客户把钱提走时按提现扣</dd></div><div><dt>直付退到站外</dt><dd>核实后在核实的那个月扣回</dd></div></dl></>} /></span><span className="v">{cumulativeText}{cumulativeReason && <span className="m3-perf-reason">{cumulativeReason}</span>}</span></div>
       {!currencies.length && <p className="m-admin-muted">尚无可信币种资金资料，累计未知。</p>}
       {financeGaps.length > 0 && <Notice tone="warn" action={!financeStale && financeGaps.some(gap => gap.state !== "FORBIDDEN") ? <Button size="sm" loading={financeRereading} loadingText="重试中…" onClick={()=>void retryGroup("finance")}>重试</Button> : undefined}>部分资金资料暂时无法确认 <Explain label="哪些项目" content={financeGaps.map(gap => <p key={gap.state}>{gap.text}</p>)}/></Notice>}
-      {currencies.length > 0 && (!fundRead ? <p className="m-admin-muted" role="status">正在加载累计和提现中…</p> : fundRead.error && <BlockState state="error" compact title="累计和提现中加载失败" detail={fundRead.error} onRetry={() => setFundRetry(n => n + 1)} retryLabel="重试" />)}
+      {currencies.length > 0 && (!fundRead ? <p className="m-admin-muted" role="status">正在加载累计和提现中…</p> : fundRead.absent ? <p className="m-admin-muted">这里暂时看不到资金</p> : fundRead.error && <BlockState state="error" compact title="累计和提现中加载失败" detail={fundRead.error} onRetry={() => setFundRetry(n => n + 1)} retryLabel="重试" />)}
       {currencies.length > 0 && <Table label="账户资金"><thead><tr><Th>项目</Th>{currencies.map((row,i)=><Th key={String(row.currency??i)} align="right">{nexGridBrandText(String(row.currency ?? "币种未同步"))}</Th>)}</tr></thead><tbody>
         {fundRows.map(item=><Tr key={item.key}><Td>{item.label}</Td>{currencies.map((row,i)=>{ const f = fundOf(row.currency); return <Td key={String(row.currency??i)} align="right">{f ? item.cell(f) : EMPTY}</Td>; })}</Tr>)}
         {Object.entries(financeLabels).map(([key,label])=><Tr key={key}><Td>{label}</Td>{currencies.map((row,i)=><Td key={String(row.currency??i)} align="right">{financeCell(row,key)}</Td>)}</Tr>)}

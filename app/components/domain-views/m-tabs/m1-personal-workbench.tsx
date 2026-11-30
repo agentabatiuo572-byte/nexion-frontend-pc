@@ -13,7 +13,7 @@ import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/ad
 import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { supportClient, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
+import { supportClient, isSupportFundDenial, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
 import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/lib/admin/m-support-enhancements";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
@@ -219,6 +219,8 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [rowsLoading, setRowsLoading] = useState(true);
   const [rowsError, setRowsError] = useState<string | null>(null);
   const [rowsFilterRejected, setRowsFilterRejected] = useState(false);
+  /** 旧后端的判定记住最近一次带 includeFunds 读回来的有行的一页（每行都没有 funds 才是旧后端），名单重读的空档里不翻回去，资金视图也就不去问 fund-summary。 */
+  const [fundsMissing, setFundsMissing] = useState(false);
   const [rowsRefresh, setRowsRefresh] = useState(0);
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof fetchMRecentAdvisorConversations>> | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
@@ -284,7 +286,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   useEffect(() => {
     setSelfAvatarSnapshot(null); setMaintenanceChoice(null);
-    setDetailId(null); setDetail(null); setSnapshot(null);
+    setDetailId(null); setDetail(null); setSnapshot(null); setFundsMissing(false);
   }, [authEpoch]);
 
   const personalSearchKey = `nexion-m1-personal-keyword:${adminId}`;
@@ -313,11 +315,13 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const priorConversationSnapshot = useRef(conversationSnapshot);
   useEffect(() => { if (priorConversationSnapshot.current === conversationSnapshot) return; priorConversationSnapshot.current = conversationSnapshot; setRowsRefresh(n => n + 1); setRecentRefresh(n => n + 1); }, [conversationSnapshot]);
   const activeFilter = view === "dashboard" ? "TODO" : filter;
+  // 只有本人客户表（在用的「我的客户」）带 includeFunds（B153）；首页待办卡、其他调用方都不带。
+  const withFunds = active && view === "customers";
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
     setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
-    void supportClient.snapshot({ mode: "PERSONAL", pageNum: view === "dashboard" ? 1 : page, pageSize: view === "dashboard" ? 6 : PAGE_SIZE, keyword: view === "dashboard" ? undefined : keyword || undefined, filter: activeFilter, signal: controller.signal })
+    void supportClient.snapshot({ mode: "PERSONAL", pageNum: view === "dashboard" ? 1 : page, pageSize: view === "dashboard" ? 6 : PAGE_SIZE, keyword: view === "dashboard" ? undefined : keyword || undefined, filter: activeFilter, includeFunds: withFunds, signal: controller.signal })
       .then((next) => {
         if (controller.signal.aborted) return;
         if (view === "customers" && next.customers.available) {
@@ -325,13 +329,14 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           if (page > lastPage) { setPage(lastPage); return; }
         }
         setSnapshot(next);
+        if (withFunds && next.customers.available && next.customers.records.length) setFundsMissing(next.customers.records.every(row => row.funds === undefined));
         if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。");
       })
-      // TODO(hd-impl): 旧后端不认「提现中」筛选的判定按 B153 接（现在按错误码 SUPPORT_FILTER_INVALID 占位），界面在 customersState。
-      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); setRowsFilterRejected(error instanceof SupportClientError && error.backendMessage === "SUPPORT_FILTER_INVALID"); } })
+      // 旧后端不认「提现中」：422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），和算不出（available=false）、0 人分开写（customersState）。
+      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID"); } })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
-  }, [authEpoch, view, page, keyword, activeFilter, rowsRefresh]);
+  }, [authEpoch, view, page, keyword, activeFilter, rowsRefresh, withFunds]);
   useEffect(() => {
     if (!adminId) { setRecent(null); return; }
     const controller = new AbortController();
@@ -525,8 +530,8 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   };
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [maintenancePending, saving]);
   const listRecords = rows?.records ?? [];
-  // 上一条、下一条只在当前页已读到的客户里切（CP-67）。维护提交中切不了；TODO(hd-impl): 支付安全写入忙（paymentWriteBusy）也要算进来，原因写「正在处理支付安全，完成后再切换」。
-  const switchLock = saving ? "正在提交维护调整，完成后再切换" : undefined;
+  // 上一条、下一条和切视图只在当前页已读到的客户里切（CP-67）；维护提交、支付安全写入（资料视图的解除和详情子页的确认）进行中都切不了。
+  const switchLock = saving ? "正在提交维护调整，完成后再切换" : paymentWriteBusy || payFrame?.busy ? "正在处理支付安全，完成后再切换" : undefined;
   const navIndex = detailId ? listRecords.findIndex(row => row.customerId === detailId) : -1;
   const goToCustomer = (offset: number) => {
     const next = listRecords[navIndex + offset];
@@ -537,8 +542,6 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   };
   // 键盘关（Esc、×）时 rd Drawer 把焦点还给高亮的这一行；改落到这一行的触发按钮：资金视图回资金格，资料视图回昵称。点外面关的，焦点已跟着点到的地方走，不动。
   const closeFromDrawer = () => {
-    // 叠在抽屉上的确认框开着时，框里的点击会被抽屉当成「点外面」：这时不关抽屉，先由确认框自己关（PG-38）。
-    if (maintenanceAction || payFrame?.confirming) return;
     const closingId = detailId, closingView = drawerView;
     closeDetail();
     window.setTimeout(() => {
@@ -576,8 +579,8 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const showInviter = listRecords.some(row => row.inviter !== undefined);
   const withdrawingFilter = filter === "WITHDRAWING";
   const filterUnavailable = Boolean(snapshot && !snapshot.customers.available);
-  // TODO(hd-impl): 旧后端（名单行没有 funds）的判定按 B153 接；现在按这一页每行都没有 funds 占位。
-  const fundsHidden = listRecords.length > 0 && listRecords.every(row => row.funds === undefined);
+  // 旧后端：带 includeFunds 读回来的这一页每行都没有 funds（新后端每行都有，整块读不出也是 status=ERROR）。首页待办卡不带 includeFunds、空页看不出来，都不算旧后端，资金视图照常问 fund-summary。
+  const fundsHidden = withFunds && fundsMissing;
   const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
   const clearFilters = () => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
   // 我的客户的五种状态（ST-30、ST-33、ST-34）：加载、旧后端不认「提现中」、加载失败（「提现中」算不出时保留选择可重试）、空（本来没有和筛选后没有分开写）。
@@ -710,7 +713,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
         <Fold title="技术信息" summary="客户、绑定与维护版本"><Facts><Fact k="系统编号">{detail.customerId}</Fact><Fact k="绑定编号">{detail.assignmentId || "—"}</Fact><Fact k="维护版本">{detail.maintenanceVersion}</Fact></Facts></Fold>
       </>}
       </div>
-      {fundsFor === detailId && <div {...drawerTabs.panel("funds")} className="m1-view-pane" hidden={drawerView !== "funds"}><M1CustomerFunds key={detailId} customerId={detailId} /></div>}
+      {fundsFor === detailId && <div {...drawerTabs.panel("funds")} className="m1-view-pane" hidden={drawerView !== "funds"}><M1CustomerFunds key={detailId} customerId={detailId} absent={fundsHidden} onDenied={error => isSupportFundDenial(error) && invalidateCustomerOnDenied(detailId, error)} /></div>}
       </div>
     </Drawer>}
     {maintenanceAction && detail && <Modal title={maintenanceAction === "stop" ? "不再维护" : "恢复维护"} busy={saving} onClose={() => setMaintenanceAction(null)} footer={<>{!maintenancePending && !maintenanceNeedsRefresh && !detailLoading && canMaintain && reasonOk && !saving && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button disabled={saving} onClick={() => setMaintenanceAction(null)}>取消</Button><Button variant="primary" disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : maintenanceNeedsRefresh ? "请先重新读取客户资料" : detailLoading ? "正在重新读取客户资料" : !canMaintain ? "当前客户不再属于本人" : !reasonOk ? reasonRule.error || (reasonRule.ready ? reasonRule.hint(reason) : reasonLoading) : saving ? undefined : invitationWriteBlock} onClick={() => void saveMaintenance()}>{saving ? "提交中…" : maintenanceAction === "stop" ? "确认不再维护" : "确认恢复维护"}</Button></>}>

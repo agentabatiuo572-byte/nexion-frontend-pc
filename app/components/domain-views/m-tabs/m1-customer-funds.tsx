@@ -2,59 +2,34 @@
 /**
  * 「我的客户」客户资料抽屉的资金视图（boards 03a、03b、03c、10）。
  * 上面一排币种和数据时间，统计带四格（可用余额、提现中金额、累计充值、累计提现），下面一张记录表，用分段「提现中 / 提现 / 充值」筛。
- * 本地选择状态（币种、分段、日期、勾选、页码、展开行）在这里；读取是 TODO(hd-impl) 的占位（不校验回包），换客户时整块重挂，旧请求随之作废。
+ * 本地选择状态（币种、分段、日期、勾选、页码、展开行）在这里；回包在 m-support-enhancements 按 B153 校验。换客户时整块重挂，旧请求随之作废；
+ * 记录表的结果记着是哪次请求的，切分段、币种、日期、勾选、翻页后旧结果不会落到新条件上（ST-27）。
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import * as Tooltip from "@radix-ui/react-tooltip";
-import { ChevronDown, CircleCheck, CircleHelp, CircleX, Clock3, Hourglass, RefreshCw, ScanSearch, Send, Snowflake, TriangleAlert, Undo2, LoaderCircle, type LucideIcon } from "lucide-react";
-import { BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, type StateTone } from "@/app/components/rd";
+import { ChevronDown, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
+import { BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { displayAdminReadError } from "@/lib/admin/error-messages";
-import { SupportClientError } from "@/lib/admin/m-support-client";
+import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
-import { flowStatusLabel } from "./m3-customer-profile";
+import { CREDITED_CODES, OrderNo, STAGE_ICON, depositTone, flowStatusLabel, sumEquals } from "./support-fund-parts";
 import "./m1-customer-funds.css";
 
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
 type Currency = "USDT" | "UVT";
 const PAGE_SIZE = 10;
-export const STAGE_ICON: Record<WithdrawalStage, LucideIcon> = { REVIEW: Clock3, WAITING: Hourglass, APPROVED: Send, PAYING: LoaderCircle, FROZEN: Snowflake, RECONCILING: ScanSearch, FAILED_UNREFUNDED: CircleX, RETURNED: Undo2, SUCCEEDED: CircleCheck, UNKNOWN: CircleHelp };
-const CREDITED_CODES = new Set(["CREDITED", "CONFIRMED", "SUCCESS", "POSTED", "PAID", "COMPLETED"]);
-/** 充值行的颜色：已入账绿（筛成只看已入账时灰字加图标，VS-21），拒付要人注意，失败红，进行中蓝，取消、过期、已退款灰。 */
-export function depositTone(status: string, onlyCredited: boolean): StateTone {
-  if (CREDITED_CODES.has(status)) return onlyCredited ? "neutral" : "ok";
-  if (/^(CHARGEBACK|DISPUTED)/.test(status)) return "warn";
-  if (["FAILED", "DECLINED", "ABNORMAL"].includes(status)) return "danger";
-  if (["CREATED", "PENDING", "CONFIRMING", "WAITING_CONFIRMATION", "PROCESSING"].includes(status)) return "progress";
-  if (["EXPIRED", "CANCELLED", "REFUNDED", "RETURNED"].includes(status)) return "done";
-  return "neutral";
-}
 const time = (value: string | null | undefined) => value ? formatBusinessTimeCompact(value, "—") : "—";
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
-/** 十进制字符串按位对齐后比较 a + b 是否等于 c，不转浮点。 */
-export function sumEquals(a: string, b: string, c: string): boolean {
-  const scale = Math.max(...[a, b, c].map(v => (v.split(".")[1] ?? "").length));
-  const big = (v: string) => { const [i, f = ""] = v.split("."); return BigInt(i + f.padEnd(scale, "0")); };
-  try { return big(a) + big(b) === big(c); } catch { return false; }
-}
-/** 单号中间省略：留前 16 位和后 16 位（boards 03a）；悬停看原生 title，键盘聚焦时出气泡写全文（ST-04、TX-28）。 */
-export function OrderNo({ value }: { value: string }) {
-  const [focused, setFocused] = useState(false);
-  const cut = value.length > 33;
-  const text = cut ? value.slice(0, 16) + "…" + value.slice(-16) : value;
-  if (!cut) return <span className="m1-funds-no">{value}</span>;
-  return <Tooltip.Provider delayDuration={100}><Tooltip.Root open={focused}>
-    <Tooltip.Trigger asChild><span className="m1-funds-no" tabIndex={0} title={value} aria-label={"单号 " + value} onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}>{text}</span></Tooltip.Trigger>
-    <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip m1-funds-no-tip" sideOffset={6}>{value}</Tooltip.Content></Tooltip.Portal>
-  </Tooltip.Root></Tooltip.Provider>;
-}
 
 type SummaryState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "absent" } | { kind: "ready"; data: SupportFundSummary };
-type FlowsState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "mismatch" } | { kind: "ready"; rows: SupportFundFlowRow[]; total: number };
+type FlowsState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; rows: SupportFundFlowRow[]; total: number };
 
-export function M1CustomerFunds({ customerId }: { customerId: string }) {
+/**
+ * absent：名单已经确认是旧后端（带 includeFunds 读回来的行都没有 funds），不请求 fund-summary，直接写看不到资金（B153 旧后端降级）。
+ * onDenied：读取被拒时交给抽屉判断是不是整位客户的范围被收回（只有 SUPPORT_CUSTOMER_NOT_FOUND、403），是就清名单行和明细，这里不再显示什么。
+ */
+export function M1CustomerFunds({ customerId, absent = false, onDenied }: { customerId: string; absent?: boolean; onDenied: (error: unknown) => boolean }) {
   const [currency, setCurrency] = useState<Currency>("USDT");
   const [summary, setSummary] = useState<SummaryState>({ kind: "loading" });
   const [summaryRead, setSummaryRead] = useState(0);
@@ -66,26 +41,27 @@ export function M1CustomerFunds({ customerId }: { customerId: string }) {
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [flows, setFlows] = useState<FlowsState>({ kind: "loading" });
+  const [flowsRead_, setFlows] = useState<{ key: string; state: FlowsState } | null>(null);
   const [flowsRead, setFlowsRead] = useState(0);
   const hasSummary = useRef(false);
+  const onDeniedRef = useRef(onDenied);
+  onDeniedRef.current = onDenied;
 
   useEffect(() => {
+    if (absent) { setSummary({ kind: "absent" }); return; }
     const controller = new AbortController();
     if (!hasSummary.current) setSummary({ kind: "loading" });
     setReloading(true);
     supportEnhancements.fundSummary(customerId, controller.signal)
-      .then(data => { if (controller.signal.aborted) return; hasSummary.current = true; setSummary({ kind: "ready", data }); })
+      .then(data => { if (controller.signal.aborted) return; hasSummary.current = data !== null; setSummary(data ? { kind: "ready", data } : { kind: "absent" }); })
       .catch(error => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || onDeniedRef.current(error)) return;
         hasSummary.current = false;
-        // TODO(hd-impl): 旧后端（fund-summary 路由不存在，404 RESOURCE_NOT_FOUND）判成「还没有资金概要」；客户范围拒绝（SUPPORT_CUSTOMER_NOT_FOUND 等）走 invalidateCustomerOnDenied。
-        if (error instanceof SupportClientError && error.status === 404 && error.backendMessage === "RESOURCE_NOT_FOUND") setSummary({ kind: "absent" });
-        else setSummary({ kind: "error", message: displayAdminReadError(error) });
+        setSummary({ kind: "error", message: supportContractReadError(error) ?? displayAdminReadError(error) });
       })
       .finally(() => { if (!controller.signal.aborted) setReloading(false); });
     return () => controller.abort();
-  }, [customerId, summaryRead]);
+  }, [customerId, summaryRead, absent]);
 
   const ready = summary.kind === "ready" ? summary.data : null;
   const currencies = useMemo(() => (ready?.currencies ?? []).map(row => row.currency).filter((code): code is Currency => code === "USDT" || code === "UVT"), [ready]);
@@ -105,26 +81,29 @@ export function M1CustomerFunds({ customerId }: { customerId: string }) {
   const kind: SupportFlowKind = segment === "DEPOSIT" ? "DEPOSIT" : "WITHDRAWAL";
   const group: SupportFlowGroup | undefined = segment === "UNFINISHED" ? "UNFINISHED" : segment === "WITHDRAWAL" ? (onlySucceeded ? "SUCCEEDED" : undefined) : onlyCredited ? "CREDITED" : undefined;
   const range = segment === "UNFINISHED" ? { from: "", to: "" } : { from, to };
+  const asked = { pageNum: page, currency, kind, group, from: range.from || undefined, to: range.to || undefined };
+  const askedKey = JSON.stringify([asked, flowsRead]);
+  // 只显示这次条件的结果；条件一变，旧结果和展开行都不再显示，等新请求回来。
+  // 日期倒序时不发请求，记录表照旧显示上次的结果（ST-19）。
+  const flows: FlowsState = flowsRead_ && (flowsRead_.key === askedKey || datesInvalid) ? flowsRead_.state : { kind: "loading" };
 
   useEffect(() => {
     if (!ready || !segment || datesInvalid) return;
     const controller = new AbortController();
-    setFlows({ kind: "loading" }); setExpanded(new Set());
-    const asked = { pageNum: page, currency, kind, group, from: range.from || undefined, to: range.to || undefined };
+    setExpanded(new Set());
+    // 分组请求本身的状态先看，READY 时回显和每一行已在 fundFlows 里核对过，对不上按收到的数据不完整报错（ST-37）。
     supportEnhancements.fundFlows(customerId, asked, controller.signal)
       .then(result => {
         if (controller.signal.aborted) return;
         const data = result.data;
-        if (result.status !== "READY" || !data) { setFlows({ kind: "error", message: result.status === "FORBIDDEN" ? "当前账号看不到这位客户的资金记录。" : "资金记录暂时无法加载，请稍后重试。" }); return; }
-        // TODO(hd-impl): 回显核对按 B153 接（kind、group、currency、日期）；现在只比这几项，对不上就停止显示。
-        const echoOk = data.kind === kind && (data.group ?? undefined) === group && data.currency === currency && (data.from ?? "") === range.from && (data.to ?? "") === range.to;
-        if (!echoOk) { setFlows({ kind: "mismatch" }); return; }
-        setFlows({ kind: "ready", rows: data.records, total: data.total });
+        setFlows({ key: askedKey, state: result.status !== "READY" || !data
+          ? { kind: "error", message: result.status === "FORBIDDEN" ? "当前账号看不到这位客户的资金记录。" : "资金记录暂时无法加载，请稍后重试。" }
+          : { kind: "ready", rows: data.records, total: data.total } });
       })
-      .catch(error => { if (!controller.signal.aborted) setFlows({ kind: "error", message: displayAdminReadError(error) }); });
+      .catch(error => { if (!controller.signal.aborted && !onDeniedRef.current(error)) setFlows({ key: askedKey, state: { kind: "error", message: supportContractReadError(error) ?? displayAdminReadError(error) } }); });
     return () => controller.abort();
-    // range 由 segment、from、to 算出，不单独列。
-  }, [customerId, ready, segment, currency, kind, group, from, to, page, flowsRead, datesInvalid]);
+    // asked 由下面这些算出，askedKey 已含 flowsRead。
+  }, [customerId, ready, segment, datesInvalid, askedKey]);
 
   const pickSegment = (next: FundsSegment) => { setSegment(next); setPage(1); };
   const pickCurrency = (next: Currency) => { setCurrency(next); setPage(1); };
@@ -160,7 +139,7 @@ export function M1CustomerFunds({ customerId }: { customerId: string }) {
   const onlyDone = segment === "DEPOSIT" ? onlyCredited : onlySucceeded;
 
   const row = (r: SupportFundFlowRow) => {
-    const open = expanded.has(r.id);
+    const open = expanded.has(r.sourceId);
     const stage = r.withdrawalStage;
     const isWithdrawal = r.kind === "WITHDRAWAL";
     const tag = isWithdrawal && stage
@@ -178,10 +157,10 @@ export function M1CustomerFunds({ customerId }: { customerId: string }) {
       ["到账方式", payout(r.payoutMethod)],
       ...(unfinished && r.payoutMethod === "BANK" ? [["预计到账", r.paymentAmount ? <>{amountDisplay(r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : dash, true] as [string, ReactNode, boolean]] : []),
       ["完成时间", time(r.completedAt)],
-    ] : [["入账时间", time(r.creditedAt)], ["充值方式", payout(r.channel)]];
+    ] : [["入账时间", time(r.completedAt)], ["充值方式", dash]];
     const note = stage === "UNKNOWN" ? "暂时无法确认是否到账。" : stage === "RETURNED" ? "已退回余额，不会到账。" : null;
-    return <Fragment key={r.id}>
-      <Tr onOpen={() => toggle(r.id)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m1-funds-row">
+    return <Fragment key={r.sourceId}>
+      <Tr onOpen={() => toggle(r.sourceId)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m1-funds-row">
         <Td><span className="m1-funds-main">{time(r.createdAt)}</span><OrderNo value={r.bizNo} /></Td>
         <Td><span className="m1-funds-status">{tag}{creditedNote}</span></Td>
         <Td align="right"><span className="m1-funds-amount">{amountDisplay(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>
@@ -193,8 +172,8 @@ export function M1CustomerFunds({ customerId }: { customerId: string }) {
     </Fragment>;
   };
 
-  const table = flows.kind === "error" || flows.kind === "mismatch"
-    ? <BlockState state="error" title="资金记录加载失败" detail={flows.kind === "mismatch" ? "收到的数据不完整，已停止显示。" : flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
+  const table = flows.kind === "error"
+    ? <BlockState state="error" title="资金记录加载失败" detail={flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
     : <Table label="资金记录" className="m1-funds-table">
       <colgroup><col className="m1-funds-col-main" /><col className="m1-funds-col-status" /><col className="m1-funds-col-amount" /></colgroup>
       <thead><Tr><Th>提交时间 · 单号</Th><Th>状态</Th><Th align="right">金额（{unit}）</Th></Tr></thead>
