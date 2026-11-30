@@ -255,7 +255,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
   </>;
 
   return (
-    <Modal title="修改邀请人" icon={UserPen} sub={EFFECT} onClose={onClose} busy={busy} inputScope={step}
+    <Modal title="修改邀请人" icon={UserPen} sub={EFFECT} onClose={onClose} busy={busy} inputScope={step} wide
       footer={step === 1 ? <>
         <Button onClick={onClose}>取消</Button>
         <Button variant="primary" disabledReason={lookup.state === "found" ? undefined : "先查找并确认新邀请人"} onClick={goStep2}>下一步：核对影响</Button>

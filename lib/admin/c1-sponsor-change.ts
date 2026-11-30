@@ -154,7 +154,7 @@ function sponsorRequest(preview: SponsorPreview, reason: string, operator: strin
   const ctx = { subjectUserNo: preview.subject.userNo, newSponsorUserNo: preview.newSponsor.userNo, previewVersion: preview.previewVersion };
   return {
     action: def.action, obj: preview.subject.userNo,
-    beforeValue: preview.oldSponsor?.userNo ?? "无邀请人", afterValue: preview.newSponsor.userNo,
+    beforeValue: preview.oldSponsor ? `${preview.oldSponsor.nickname} ${preview.oldSponsor.userNo}` : "无邀请人", afterValue: `${preview.newSponsor.nickname} ${preview.newSponsor.userNo}`,
     operator, operatorRole, type: def.type, amplifies: false, sos: false, roleGate: def.gateLabel,
     reason, sourceDomain: "C1", command: def.buildCommand(ctx), target: def.buildTarget(ctx),
   };

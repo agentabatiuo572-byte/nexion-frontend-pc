@@ -780,7 +780,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void retrySponsorChange(item.record).then((outcome) => {
       if (outcome.kind === "ok") {
         setSponsorPending((list) => list.filter((other) => other.record.commandKey !== item.record.commandKey));
-        ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId}。批准后团队等级会稍后更新。`, "success");
+        ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId.replace(/-/g, "\u2060-\u2060")}。批准后团队等级会稍后更新。`, "success");
       } else patchSponsor(index, { retrying: false, phase: "unknown" });
     }, () => patchSponsor(index, { retrying: false, phase: "error" }));
   };
@@ -1112,7 +1112,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         submit={(preview, text) => submitSponsorChange(preview, text, currentAdminOperator(), roleLabel(session?.role ?? ""))}
         onDone={(outcome) => {
           setInviterFor(null);
-          if (outcome.kind === "ok") ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId}。批准后团队等级会稍后更新。`, "success");
+          if (outcome.kind === "ok") ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId.replace(/-/g, "\u2060-\u2060")}。批准后团队等级会稍后更新。`, "success");
           else setSponsorPending((list) => [...list, { record: outcome.record, phase: "unknown", querying: false, retrying: false }]);
         }} />
     )}

@@ -6,7 +6,7 @@
  * 非超管读者的快照没有专属客服那一块（B166），这里按有没有这一块画，不判断角色。
  */
 import type { ReactNode } from "react";
-import { Change, Fact, Facts, StatusTag, Table, Td, Th } from "@/app/components/rd";
+import { Change, Fact, Facts, KeepText, StatusTag, Table, Td, Th } from "@/app/components/rd";
 import { CircleCheck, PauseCircle } from "lucide-react";
 import { ASSIGNMENT_SOURCE_LABELS, type SupportAssignmentSource } from "@/lib/admin/support-advisor-contract";
 import { fmtNum } from "@/lib/format";
@@ -44,11 +44,11 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
           const Icon = view.icon;
           return <tr key={who}>{gapped("td", [
             <Td key="who" className="c1sp-weak">{who}</Td>,
-            <Td key="user"><span className="c1sp-name">{party.nickname}</span> <span className="c1sp-code" data-mono>{party.userNo}</span></Td>,
+            <Td key="user"><span className="c1sp-name" title={party.nickname}>{party.nickname}</span><span className="c1sp-code" data-mono>{party.userNo}</span></Td>,
             <Td key="status"><span className="c1sp-status" data-tone={view.tone}><Icon size={14} strokeWidth={1.9} aria-hidden />{view.label}</span></Td>,
             <Td key="rank">{party.vRank ?? "—"}</Td>,
             advisor && <Td key="advisor">{party.supportAdvisorName
-              ? <>{party.supportAdvisorName}{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak"> {sourceText(party.supportBindingSource)}</span>}</>
+              ? <><span className="c1sp-line1">{party.supportAdvisorName}</span>{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak c1sp-line2">{sourceText(party.supportBindingSource)}</span>}</>
               : <span className="c1sp-weak">暂无专属客服</span>}</Td>,
           ])}</tr>;
         })}</tbody>
@@ -129,20 +129,20 @@ export function SponsorConsequences({ preview, title, showAdvisor }: { preview: 
   return (
     <section className="c1sp-block">
       <div className="c1sp-sub">{title}</div>
-      <ul className="c1sp-list">{lines.map((line) => <li key={line}>{line}</li>)}</ul>
+      <ul className="c1sp-list">{lines.map((line) => <li key={line}><KeepText text={line} /></li>)}</ul>
     </section>
   );
 }
 
 /** 影响人数下面的两句（05b）。审批详情给超管的版本把批准时会怎样核对写进来（06）。 */
-export function SponsorCountNote({ preview, approval }: { preview: SponsorPreview; approval?: boolean }) {
+export function SponsorCountNote({ preview, approval, brief }: { preview: SponsorPreview; approval?: boolean; brief?: boolean }) {
   const deleted = preview.advisor?.skipped.deleted ?? preview.deletedTraversed;
   return (
     <div className="c1sp-notes">
-      <p>{`本人 1 人，团队成员 ${n(preview.affected.descendants)} 人。`}{approval && preview.advisor
+      <p><KeepText text={`本人 1 人，团队成员 ${n(preview.affected.descendants)} 人。${approval && preview.advisor
         ? "批准时系统重新核对：审批期间新注册的成员会一起改，要换的成员原客服可能变化。"
-        : "审批期间新注册的团队成员也会一起改。"}</p>
-      {!!deleted && <p>{`另有 ${n(deleted)} 位已删除的团队成员，不计入、不改动。`}</p>}
+        : "审批期间新注册的团队成员也会一起改。"}`} /></p>
+      {!!deleted && !brief && <p><KeepText text={`另有 ${n(deleted)} 位已删除的团队成员，不计入、不改动。`} /></p>}
     </div>
   );
 }

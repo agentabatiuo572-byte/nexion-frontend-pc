@@ -142,7 +142,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const otherAvailable = other && (other.fieldStatuses.available === "READY") && other.available !== null ? other.currency + " 可用 " + amountDisplay(other.available) : undefined;
   const dash = "—";
   const balance = !current || hidden("available") ? null : known("available") && current.available !== null
-    ? <Stat label="可用余额" value={amountDisplay(current.available)} unit={unit} sub={otherAvailable} />
+    ? <Stat label="可用余额" lead value={amountDisplay(current.available)} unit={unit} sub={otherAvailable} />
     : <Stat label="可用余额" value={dash} sub={otherAvailable} explain={reason("available")} />;
   const unfinishedStat = !current || hidden("unfinished.count") ? null : unfinishedCount !== null && known("unfinished.principal") && current.unfinished.principal !== null
     ? <Stat label="提现中金额" value={amountDisplay(current.unfinished.principal)} unit={unfinishedCount > 0 ? unit : undefined} sub={fmtNum(unfinishedCount) + " 笔" + (unknownCount > 0 ? " · 另 " + fmtNum(unknownCount) + " 笔状态未知" : "")} explain="钱已从余额扣出，还没到账也没退回。状态暂时无法确认的单不算在里面。" />

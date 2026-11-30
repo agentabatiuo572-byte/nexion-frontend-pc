@@ -740,7 +740,8 @@ function shortCodes(text: string) {
 function keepCodes(text: string): ReactNode {
   // 编号前面的两个字（「工单」「订单」）和编号连在一起，不在词中间折行。
   const parts = text.split(/((?:[\u4e00-\u9fa5]{2} ?)?[A-Z][A-Z0-9]*-[A-Z0-9-]+)/);
-  return parts.length === 1 ? text : parts.map((part, index) => index % 2 ? <span key={index} className="a2-code">{part}</span> : part);
+  // 其余文字按逗号、句号分段整段换行，末行不剩一两个字（TL-01）。
+  return parts.map((part, index) => index % 2 ? <span key={index} className="a2-code">{part}</span> : <KeepText key={index} text={part} />);
 }
 
 /** 记录的对象是「类型 · 编号」：编号放第一行，长的中间省略留住前后段，类型放第二行（必须改 8）。 */
@@ -2238,6 +2239,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             : i5Publish ? "用户看到的版本不变，生效版本另行审批。"
             // F1 奖励发放按奖励类型影响不同（商品、自定义奖励不动钱），实际影响写在改动里。
             : w.operationCode === "f_reward_payout_action" ? "立即执行，影响见改动；失败不改原值。"
+            // 修改邀请人：批准时后端先核对，情况变了整单驳回、什么都不改（B166）。
+            : isSponsorTicket(w) ? "核对没变就立即改，整条团队跟着走；变了自动驳回。"
             : w.operationCode === "h5_power_up_config" && h5PowerUpAmplifies(w) === false ? "立即执行，改成长权益设置；失败不改原值。"
             : isFunds ? "立即执行，改资金或账目；失败不改原值。"
               : a1StatusImpact(w) ? a1StatusImpact(w)!.short
@@ -2315,7 +2318,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       content: fund?.lead ? <div className="rd-confirm-facts">{ticketFacts(w, "approve")}</div> : fund?.facts && !fund.review ? fund.extra ?? undefined : (
         <div className="rd-stack">
           {fund?.extra}
-          {isSponsorTicket(w) ? <A2SponsorChangeReview ticket={w} idPrefix="a2sp-approve" />
+          {isSponsorTicket(w) ? <A2SponsorChangeReview ticket={w} idPrefix="a2sp-approve" compact />
             : fBatchTicket(w)?.items ? <A2BatchReview items={fBatchTicket(w)!.items!} />
             : isRoleGrantsTicket(w)
             ? <A2RoleGrantsChange limit={4} review={w.roleGrantsReview} fallback={<A2ChangeReview operationCode={reviewOperation(w)} amountKey={a2TicketKey(w)} before={changeBefore(w)} after={changeAfter(w)} />} />

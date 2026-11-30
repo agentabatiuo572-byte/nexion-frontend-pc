@@ -36,7 +36,7 @@ export function sponsorStaleText(snapshot: SponsorTicketSnapshot | undefined) {
 }
 
 /** 审批单详情的变更块。待审批：完整变更内容 + 两个折叠 + 批准后会怎样；已批准：执行结果 + 生效后的影响；驳回：原因。 */
-export function A2SponsorChangeReview({ ticket, idPrefix }: { ticket: A2OperationRow; idPrefix: string }) {
+export function A2SponsorChangeReview({ ticket, idPrefix, compact }: { ticket: A2OperationRow; idPrefix: string; compact?: boolean }) {
   const snapshot = sponsorSnapshotOf(ticket);
   if (!snapshot) return <Notice tone="warn">这张审批单的变更内容加载失败，请刷新后再看；批准前不要只凭摘要判断。</Notice>;
   const { preview, result } = snapshot;
@@ -57,7 +57,7 @@ export function A2SponsorChangeReview({ ticket, idPrefix }: { ticket: A2Operatio
   return <section className="a2-change-review" aria-label="完整变更内容">
     <div className="a2-change-title">完整变更内容</div>
     <Facts><Fact k="影响人数（提交时预览）" lead unit="人">{preview.affected.total ?? "—"}</Fact></Facts>
-    <SponsorCountNote preview={preview} approval />
+    <SponsorCountNote preview={preview} approval={!compact} brief={compact} />
     {showAdvisor ? <>
       <Fold inset title="三方在提交时的情况" summary={partiesSummary(preview)} alert={partiesSummary(preview) !== "都正常"}>
         <SponsorParties id={`${idPrefix}-parties`} preview={preview} title="" advisor />
@@ -66,6 +66,11 @@ export function A2SponsorChangeReview({ ticket, idPrefix }: { ticket: A2Operatio
         <SponsorAdvisorSplit id={`${idPrefix}-advisor`} preview={preview} />
       </Fold>
     </> : <SponsorParties id={`${idPrefix}-parties`} preview={preview} title="三方在提交时的情况" advisor={false} />}
-    <SponsorConsequences preview={preview} title="批准后会怎样" showAdvisor={showAdvisor} />
+    {compact
+      // 批准框里理由框要一打开就看得到（D8）：「批准后会怎样」收进折叠，详情抽屉里常显的是同一份。
+      ? <Fold inset title="批准后会怎样" summary="历史不动，之后按新关系算">
+        <SponsorConsequences preview={preview} title="" showAdvisor={showAdvisor} />
+      </Fold>
+      : <SponsorConsequences preview={preview} title="批准后会怎样" showAdvisor={showAdvisor} />}
   </section>;
 }
