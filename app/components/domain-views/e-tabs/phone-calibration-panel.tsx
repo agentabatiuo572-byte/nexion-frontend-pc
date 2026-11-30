@@ -8,7 +8,7 @@ import { Activity, Cpu, Gauge, Send, Smartphone } from "lucide-react";
 import { BlockState, Button, Conclusion, DiffList, Explain, Decision, Field, Fold, Input, Modal, Notice, NumberInput, Panel, ScaleBar, Segments, Select, Stat, StatBand, Table, Td, Th, Tr, Textarea, Facts, Fact } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard, type EditorSwitch } from "../i-tabs/i5-writes";
 import { E6PendingNotice, useE6DraftEditor, useE6Mutations } from "./e6-mutations";
-import { createA2CommandKey } from "@/lib/admin/a2-client";
+import { createA2CommandKey, fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessStamp, businessZone, businessZoneText, formatBusinessDateTimeInput, parseBusinessDateTimeInput } from "@/lib/admin/business-time";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -61,6 +61,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const [hardwareTab,setHardwareTab] = useState<"android"|"ios">("android");
   const [discard,setDiscard] = useState(false);
   const [snapshot, setSnapshot] = useState<PhoneCalibrationOverview | null>(null);
+  const [approval, setApproval] = useState<{ ticket?: A2OperationRow; error?: string } | null>(null);
   useEffect(()=>onPendingCount?.(snapshot?.pendingHardware.length??null),[snapshot,onPendingCount]);
   const [thresholds, setThresholds] = useState<string[]>(["","","",""]);
   const [thresholdTouched, setThresholdTouched] = useState([false,false,false,false]);
@@ -80,7 +81,14 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const generation = useRef(0);
   const live = useRef(true);
   const leaveSwitcher = useRef<EditorSwitch | null>(null);
-  const editing = ctx.canWriteE6 && !!snapshot && !snapshot.policy.scheduled && !busy && !confirm && !mutations.locked("calibration") && mutations.canPropose;
+  const originalPending = mutations.pending.find(record => record.scope === "calibration");
+  const readTicket = mutations.canAudit ? approval?.ticket : undefined;
+  const pendingTicket = readTicket && !Object.values(mutations.settledByKey).some(({ result }) =>
+    result?.proposal?.ticketId === readTicket.id) ? readTicket : undefined;
+  const pendingApproval = !!pendingTicket || !!originalPending?.ticketId;
+  const approvalBlockedReason = pendingApproval ? "校准提案待审批。" : mutations.canAudit && approval?.error ? approval.error : undefined;
+  const editing = ctx.canWriteE6 && !!snapshot && !snapshot.policy.scheduled && !busy && !confirm
+    && !mutations.locked("calibration") && !approvalBlockedReason && (!mutations.canAudit || !!approval) && mutations.canPropose;
   const selectedEffectiveAt = effective ? parseBusinessDateTimeInput(effective) : undefined;
   const proposal: PhonePolicyProposal = { expectedRevision: snapshot?.policy.revision ?? 0,
     effectiveAt: selectedEffectiveAt ?? 0,
@@ -125,7 +133,8 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     resetDraft(publishedPolicy);
     setPreview(null);
   }, leaveSwitcher);
-  const approvalBlocked = !editing ? "规则只读、原操作结果未知或尚未就绪" : validation ?? (!previewCurrent ? "请先完成本次草稿的试算和方向预览" : undefined);
+  const editingBlocked = !editing ? approvalBlockedReason ?? "规则只读、原操作结果未知或尚未就绪" : undefined;
+  const approvalBlocked = editingBlocked ?? validation ?? (!previewCurrent ? "请先完成本次草稿的试算和方向预览" : undefined);
   const review = (afterSubmitted?: () => void) => {
     if (!approvalBlocked && preview) setConfirm({ proposal, commandKey: createA2CommandKey("phone-policy"), amplifies: preview.amplifies, impact: preview.result.impact, afterSubmitted });
   };
@@ -146,8 +155,21 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     const request = ++generation.current;
     setBusy(true); setError(""); setPreview(null);
     try {
-      const result = await fetchPhoneCalibration();
+      const [rules, approvals] = await Promise.allSettled([
+        fetchPhoneCalibration(),
+        mutations.canAudit ? fetchA2Overview({ domain: "E", object: "phone-calibration" }, true) : null,
+      ]);
       if (!live.current || request !== generation.current) return;
+      if (approvals.status === "rejected") {
+        setApproval({ error: `校准审批状态加载失败。${displayAdminReadError(approvals.reason)}` });
+      } else if (approvals.value?.operationQueueInvalidCount) {
+        setApproval({ error: "校准审批状态加载失败。收到的数据不完整，已停止显示。" });
+      } else {
+        setApproval({ ticket: approvals.value?.operationQueue.find(row => row.status === "pending"
+          && row.obj === "phone-calibration" && row.operationCode === "e6_phone_calibration") });
+      }
+      if (rules.status === "rejected") throw rules.reason;
+      const result = rules.value;
       setSnapshot(result);
       resetDraft(result.policy.scheduled ?? result.policy.current);
     } catch (failure) {
@@ -178,7 +200,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const summary = !snapshot ? busy ? "正在加载手机校准规则" : "等校准规则读取成功后可用" : `${snapshot.policy.current?`校准第 ${snapshot.policy.current.version} 版`:"尚未发布手机校准规则"}${snapshot.policy.scheduled?`；第 ${snapshot.policy.scheduled.version} 版预约于 ${time(snapshot.policy.scheduled.effectiveAt)}生效`:""}${!publishedPolicy?.androidSocRules.length?"；Android 0 档待补":""}${snapshot.pendingHardware.length?`；${snapshot.pendingHardware.length} 组硬件待核验`:""}`;
 
   return <div className="e6-tab">
-    <E6PendingNotice section="calibration" toast={ctx.toast} onRead={()=>{if(!dirty && !confirm)void refresh();void ctx.refreshE6();}}/>
+    <E6PendingNotice section="calibration" calibrationTicket={pendingTicket} toast={ctx.toast} onRead={()=>{if(!dirty && !confirm)void refresh();void ctx.refreshE6();}}/>
     {snapshot?.policy.scheduled?<Notice tone="progress">{summary}</Notice>:<Conclusion state={snapshot&&(!publishedPolicy?.androidSocRules.length||snapshot.pendingHardware.length)?"warn":"neutral"} icon={Gauge}>{summary}</Conclusion>}
     <Panel id="section-rules" title="档位分界" icon={Gauge} tone="role-4" data-proof="phone-calibration-panel"
       explain="平台算力值用于后续校准分档，不代表硬件物理 TOPS；等于分界进入高一档，不修改历史结算。预约期间草稿只读，到点须刷新核对实际版本。" actions={snapshot?<Button size="sm" disabled={busy||!!confirm} onClick={()=>dirty?setDiscard(true):void refresh()}>刷新</Button>:undefined}>
@@ -192,7 +214,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     </Panel>
     {!thresholdsOnly&&<>
       <Panel id="section-hardware" title="硬件规则" icon={Cpu} tone="role-3" sub={snapshot?`Android ${androidRules.length} 档 · iPhone ${iosRules.length} 机型 · ${hardwareDirty?"草稿有变更":"无变更"}`:undefined}>
-        {!snapshot?<BlockState state={busy?"loading":"empty"} title={busy?"正在加载校准规则…":"等校准规则读取成功后可用"}/>:<div className="e6-hardware">{!editing&&<Notice tone="neutral">{!ctx.canWriteE6?"你只能查看硬件规则，修改需要设备配置权限。":snapshot.policy.scheduled?"已有预约版本，硬件规则暂只读。":!mutations.canPropose?"修改硬件规则需要发起审批权限。":mutations.locked("calibration")?"原校准提案结果未知，硬件草稿暂不可修改。":"正在加载或确认规则，硬件草稿暂不可修改。"}</Notice>}<Segments label="硬件目录" value={hardwareTab} onChange={setHardwareTab} items={[{value:"android",label:"Android 芯片"},{value:"ios",label:"iPhone 机型"}]}/>
+        {!snapshot?<BlockState state={busy?"loading":"empty"} title={busy?"正在加载校准规则…":"等校准规则读取成功后可用"}/>:<div className="e6-hardware">{!editing&&<Notice tone="neutral">{!ctx.canWriteE6?"你只能查看硬件规则，修改需要设备配置权限。":snapshot.policy.scheduled?"已有预约版本，硬件规则暂只读。":pendingApproval?"校准提案待审批，硬件草稿暂不可修改。":!mutations.canPropose?"修改硬件规则需要发起审批权限。":approvalBlockedReason??(mutations.locked("calibration")?"原校准提案结果未知，硬件草稿暂不可修改。":"正在加载或确认规则，硬件草稿暂不可修改。")}</Notice>}<Segments label="硬件目录" value={hardwareTab} onChange={setHardwareTab} items={[{value:"android",label:"Android 芯片"},{value:"ios",label:"iPhone 机型"}]}/>
           <div hidden={hardwareTab!=="android"} className="e6-legacy-fields"><AndroidSocTiersSection rules={androidRules} removals={removals} published={publishedPolicy?.androidSocRules??[]} iosRuleIds={iosRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="android"} onChange={(next,nextRemovals)=>{setAndroidRules(next);setRemovals(nextRemovals);setPreview(null);}}/></div>
           <div hidden={hardwareTab!=="ios"} className="e6-legacy-fields"><IosModelRulesSection rules={iosRules} published={publishedPolicy?.iosModelRules??[]} androidRuleIds={androidRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="ios"} onChange={next=>{setIosRules(next);setPreview(null);}}/></div>
         </div>}
@@ -215,7 +237,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
                 onBlur={event=>{setEffectiveBadInput(event.currentTarget.validity.badInput);setEffectiveTouched(true);}}/>
             </Field>
           </div>
-          <div className="e6-actions"><Button disabledReason={!editing?"规则只读、原操作结果未知或尚未就绪":validation??undefined} onClick={()=>void runPreview()}>试算并预览影响</Button><Button variant="primary" disabledReason={approvalBlocked} onClick={()=>review()}>提交审批</Button></div></div>
+          <div className="e6-actions"><Button disabledReason={editingBlocked??validation??undefined} onClick={()=>void runPreview()}>试算并预览影响</Button><Button variant="primary" disabledReason={approvalBlocked} onClick={()=>review()}>提交审批</Button></div></div>
         </>}
         {previewCurrent&&preview&&<div className="e6-trial-result"><Notice tone={preview.result.match.status==="MATCHED"?"neutral":"warn"}>{trialText(preview.result)}{trialFacts&&preview.result.match.status==="MATCHED"&&<p>{riskText(preview.result)}</p>}</Notice><StatBand fit><Stat label="匹配记录" value={preview.result.impact.matched} icon={Activity} tone="role-other" lead sub={`其中数值或档位变化 ${preview.result.impact.changed} 条`} explain="变化数包含在匹配记录中，两者不能相加。"/><Stat label="待核验记录" value={preview.result.impact.pending} icon={Smartphone} tone={preview.result.impact.pending?"warn":"role-other"}/></StatBand></div>}
         <div className="e6-section-link">{mutations.canAudit?<Link href="/platform/audit?domain=E&object=phone-calibration">查看审批记录</Link>:<p>查看审批记录需要操作记录与审批读取权限。</p>}</div>

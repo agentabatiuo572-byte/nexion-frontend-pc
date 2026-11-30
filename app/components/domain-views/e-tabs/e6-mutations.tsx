@@ -16,6 +16,7 @@ import { e6Commands as commands, isE6ActiveRecord, isE6VerifiedDraft, type E6Dev
 import { withLegacyReplayRejection, nextRecoveryDeadline, sendRecoveredDraft, canCreateRecoveryProposal, currentRecoveryActor, recoveryQueryConclusion } from "@/lib/admin/abe-recovery-access";
 import { fetchDirectCommandReceipt } from "@/lib/admin/direct-command-receipt";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { parseBusinessTime } from "@/lib/admin/business-time";
 import type { E2YieldComparison } from "@/lib/admin/e2-client";
 import { activateE5Device, deactivateE5Device, fetchE5Devices, setE5UserDevicesPaused } from "@/lib/admin/e5-client";
 import { savePhoneRisk, fetchPhoneRisk, fetchPhoneRiskReceipt, type PhoneRiskReceipt, type PhoneRiskOverview, type PhoneRiskUpdate } from "@/lib/admin/phone-risk-client";
@@ -477,9 +478,13 @@ const RISK_STATUS: Partial<Record<PhoneRiskReceipt["status"], { tone: "progress"
   FAILED: { tone: "neutral", title: "原保存以失败结束", text: "系统记录这次失败了；24 小时内按原操作重试不会做两遍，已做成的直接拿回结果。" },
 };
 const GENERIC_NOTES = ["原请求已保留，结果仍待核实。", "按原操作重试被明确拒绝，核对后可以解除这条记录。", "已提交，等待审批后执行。"];
-export function E6PendingNotice({ section, onRead, toast }: { section: E6Section; onRead?: (result?: E6WriteReceipt) => void; toast: (message: string, kind?: ToastKind) => void }) {
+export function E6PendingNotice({ section, calibrationTicket, onRead, toast }: { section: E6Section; calibrationTicket?: A2OperationRow; onRead?: (result?: E6WriteReceipt) => void; toast: (message: string, kind?: ToastKind) => void }) {
   const m = useE6Mutations();
   const records = m.records.filter(r => r.section === section && m.visible(section));
+  const remoteTicket = calibrationTicket && !records.some(r => r.ticketId === calibrationTicket.id) ? calibrationTicket : undefined;
+  const remoteSubmittedAt = remoteTicket?.rawTs ? parseBusinessTime(remoteTicket.rawTs) : NaN;
+  const proposedPolicy = remoteTicket?.phoneCalibrationProposal;
+  const remoteChanges = proposedPolicy ? `分界 ${proposedPolicy.thresholds.join(" / ")}。` : "";
   const [outcomes, setOutcomes] = useState<Record<string, CommandOutcome>>({});
   const discardRecovery = useRecoveryDraftDiscard();
   /** Records the lookup found settled: one light line each above the panel until dismissed. */
@@ -511,6 +516,10 @@ export function E6PendingNotice({ section, onRead, toast }: { section: E6Section
     : m.recovery.state(r).replayRejection ?? r.retryRejection;
   const technical = (r: E6Pending) => <div className="e6-fold-content"><p>操作编号：<code>{r.commandKey}</code></p><p>原对象：{r.label}</p>{r.payload.kind === "device" && <p>原状态：{r.payload.input.before}</p>}{businessCodeOf(outcomes[r.commandKey]) !== undefined && <p>业务码：<code>{businessCodeOf(outcomes[r.commandKey])}</code></p>}<pre className="e6-json">{JSON.stringify({ scope: r.scope, request: JSON.parse(r.body) }, null, 2)}</pre>{m.technicalErrors[r.commandKey] && <pre className="e6-json">{m.technicalErrors[r.commandKey]}</pre>}</div>;
   const items: RecoveryItem[] = [
+    ...(remoteTicket ? [{ key: `waiting:${remoteTicket.id}`, object: remoteTicket.action,
+      createdAt: Number.isFinite(remoteSubmittedAt) ? remoteSubmittedAt : undefined, tag: <StatusTag tone="warn">待审批</StatusTag>,
+      line: `${remoteTicket.mine ? "" : `提交人 ${remoteTicket.operator}。`}${remoteChanges}${RECOVERY_LINE.pending}`,
+      detail: <p>审批单 {remoteTicket.id}。</p> }] : []),
     ...(section === "phones" ? m.devicePending.map(r => ({ key: r.commandKey, object: r.label, createdAt: r.createdAt, tag: <StatusTag tone="warn">待核对</StatusTag>,
       line: "原操作在设备管理，到那里查询和处理。", actions: <Link className="rd-link" href="/devices/ops">设备管理</Link>,
       detail: <p>原操作在设备管理保留；相关设备或用户先暂停新操作。</p> })) : []),
@@ -521,7 +530,8 @@ export function E6PendingNotice({ section, onRead, toast }: { section: E6Section
       const state = verified && !end ? { tag: "未执行", tone: "neutral" as const, line: "记录已解除，可以重新发起。", more: "" }
         : end ? { tag: end.tag, tone: end.tone, line: end.text, more: verified ? "可按「准备新变更」重新核对原草稿。" : "按「准备新变更」读取当前数据。" }
         : waiting ? m.notes[r.commandKey] === TICKET_UNREAD ? { tag: "进度没读到", tone: "warn" as const, line: RECOVERY_LINE.created, more: `审批单 ${r.ticketId} 已经建了，批没批准还没查到；点「查询审批结果」再查，不会再建一张。` }
-          : { tag: "待审批", tone: "warn" as const, line: RECOVERY_LINE.pending, more: `审批单 ${r.ticketId}。` }
+          : { tag: "待审批", tone: "warn" as const, line: r.scope === "calibration" && r.payload.kind === "proposal"
+            ? `${r.payload.input.afterValue}。${RECOVERY_LINE.pending}` : RECOVERY_LINE.pending, more: `审批单 ${r.ticketId}。` }
           : refused ? { tag: "重试被拒绝", tone: "danger" as const, line: RECOVERY_LINE.refused, more: "按原操作重试被明确拒绝；核对拒绝原因后，可以解除这条记录。" }
             : r.payload.kind === "proposal" ? { tag: "结果未知", tone: "warn" as const,
               line: expired ? RETRY_EXPIRED_TEXT : recovery.conclusion === "not-found" ? RECOVERY_LINE.absent : RECOVERY_LINE.unknown,
