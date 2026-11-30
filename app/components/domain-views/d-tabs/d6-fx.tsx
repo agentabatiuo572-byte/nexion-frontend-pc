@@ -12,7 +12,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Coins, History, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import { createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
 import { roleLabel } from "@/lib/nav/console-nav";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
@@ -659,7 +659,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
               const changes = historyChanges(row).map((change) => changeText(change.param.key, change.before, change.after)).join("；") || "—";
               return (
                 <Tr key={row.id} selected={row.id === currentId} onOpen={() => setCurrentId(row.id)}>
-                  <Td><Cell num main={minuteText(row.createdAt)} /></Td>
+                  <Td><Cell num main={<ListTime value={row.createdAt} primary />} /></Td>
                   {/* 理由放第二行，这一列占满剩下的宽度，放不下才省略（ST-02）；完整三项和全文在抽屉里。 */}
                   <Td grow><Cell main={changes} sub={row.reason} title={`${changes}。理由：${row.reason}`} /></Td>
                   <Td><Cell main={maskAuditActor(row.operator)} /></Td>
@@ -680,7 +680,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
 
       {/* 单条记录：三项完整的改前改后、当时的买入价、理由全文（F1）。 */}
       <Drawer open={!!currentRow} onClose={() => setCurrentId(null)} title="调整记录" icon={History} tone="role-other"
-        sub={currentRow && `${formatBusinessTimeFull(currentRow.createdAt, "—")}（${zone}）`}
+        sub={currentRow && `${minuteText(currentRow.createdAt)}（${zone}）`}
         nav={{ hasPrev: currentIndex > 0, hasNext: currentIndex >= 0 && currentIndex < history.length - 1, onPrev: () => setCurrentId(history[currentIndex - 1].id), onNext: () => setCurrentId(history[currentIndex + 1].id) }}>
         {currentRow && (() => {
           const before = historyBefore(currentRow);

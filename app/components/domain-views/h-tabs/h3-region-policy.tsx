@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Globe, Pencil, Plus, RefreshCw, Shuffle, Trash2, TriangleAlert } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, Explain, Fact, Facts, IconButton, Input, Notice, Panel, StatusTag, Table, TableMessage, Td, Th, Tr,
+  ListTime
 } from "@/app/components/rd";
 import {
   fetchH3WeeklyRegionPolicy,
@@ -185,7 +186,7 @@ const weekdayText = (at: number) => new Intl.DateTimeFormat("zh-CN", { timeZone:
 function windowText(zone: string, now: number) {
   const window = weekWindow(zone, now);
   if (!window) return "—";
-  return <Cell main={`${businessStamp(window.start)}（${weekdayText(window.start)}）起`} sub={`到 ${businessStamp(window.end)}（${weekdayText(window.end)}）`} />;
+  return <Cell main={<><ListTime value={window.start} primary />（{weekdayText(window.start)}）起</>} sub={<>到 <ListTime value={window.end} />（{weekdayText(window.end)}）</>} />;
 }
 
 // ===== 用户现在实际在的一周（H3-BE-09，后端 5278e138 WeeklyRegionPolicyService.actualAssignments）=====
@@ -221,8 +222,8 @@ function ActualWindows({ windows, zone, now, showCode }: { windows: H3AssignedWe
       const from = window.assignedFrom ? Date.parse(window.assignedFrom) : null;
       const until = window.assignedUntil ? Date.parse(window.assignedUntil) : null;
       return <div key={index} className="h3-actual-row">
-        <Cell main={from === null ? "起始时间没记下" : `${businessStamp(from)}（${weekdayText(from)}）起`}
-          sub={`${until === null ? "结束时间没记下" : `到 ${businessStamp(until)}（${weekdayText(until)}）`} · ${people(window.users)}${code}`} />
+        <Cell main={from === null ? "起始时间没记下" : <><ListTime value={from} primary />（{weekdayText(from)}）起</>}
+          sub={<>{until === null ? "结束时间没记下" : <>到 <ListTime value={until} />（{weekdayText(until)}）</>}{` · ${people(window.users)}${code}`}</>} />
         {diff && <StatusTag tone="neutral" icon={Shuffle} explain={diff}>和规则不同</StatusTag>}
       </div>;
     })}

@@ -6,7 +6,7 @@
  * 旧后端没有这些字段时页面不用这里，保留原来的占位格。
  */
 import { Coins } from "lucide-react";
-import { Cell, Fold, Stat, Table, Td, Th, Tr } from "@/app/components/rd";
+import { Cell, Fold, ListTime, Stat, Table, Td, Th, Tr } from "@/app/components/rd";
 import type { H3Stats } from "@/lib/admin/h3-contract";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountText } from "./h3-quest-parts";
@@ -90,7 +90,7 @@ export function H3OperatingFold({ stats, open, onOpenChange }: { stats: H3Stats;
             </Tr>)}
           </tbody>
         </Table>
-        <p className="h3-empty-line">{ok ? `时间为${zone} · 截至 ${formatBusinessTimeCompact(stats.asOf, "—")}` : "统计暂时读不到；任务配置不受影响。"}</p>
+        <p className="h3-empty-line">{ok ? <>时间为{zone} · 截至 <ListTime value={stats.asOf} /></> : "统计暂时读不到；任务配置不受影响。"}</p>
       </Fold>
     </div>
   );

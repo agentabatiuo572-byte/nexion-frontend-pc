@@ -11,7 +11,7 @@ import { perfText } from "./perf-view";
 import { profilePerf } from "./perf-wiring";
 import { supportClient, SupportClientError, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportCustomerNotFound, type SupportMaintenanceHistory } from "@/lib/admin/m-support-client";
 import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
-import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessDay, businessListTime, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { Icon, Modal } from "../design-kit";
 import type { SupportCustomerStatistics } from "@/lib/admin/support-analytics-client";
 import type { MCtx } from "./types";
@@ -19,7 +19,7 @@ import type { SessionConvo, SupportTicket } from "./data";
 import { formatD4Subtype } from "@/lib/admin/d4-ledger-display";
 import { SupportAvatar, customerAvatarPath, advisorAvatarPath } from "./support-avatar";
 import { compactSupportBoardValue } from "./support-leaderboard";
-import { BlockState, Button, Explain, Fact, Facts, Field, Fold, IconButton, Input, IrreversibleTag, Notice, Pager, RecordList, SearchSelect, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Timeline, Tr, type SearchOption } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Explain, Fact, Facts, Field, Fold, IconButton, Input, IrreversibleTag, Notice, Pager, RecordList, SearchSelect, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Timeline, Tr, type SearchOption } from "@/app/components/rd";
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type FundReasonCode, type SupportFundCurrencySummary, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
 import { OrderNo, STAGE_ICON, depositTone, flowStatusLabel, flowStatusLabels, sumEquals } from "./support-fund-parts";
@@ -43,8 +43,8 @@ const dates = (value: unknown) => formatBusinessTimeCompact(value, EMPTY);
 const staleText = (group: SupportGroup) => `以下是 ${dates(group.evaluatedAt)}（${businessZone().label}）的数据，刷新失败`;
 /** 右栏只有 276 宽：时间写短（今天只写时分，别的日子写月-日 时分），时区放进问号，整句一行（R27）。 */
 const staleTextShort = (group: SupportGroup) => {
-  const full = dates(group.evaluatedAt), today = dates(new Date().toISOString()).slice(0, 10);
-  return `以下是 ${full === EMPTY ? full : full.startsWith(today) ? full.slice(11) : full.slice(5)} 的数据，刷新失败`;
+  const time = businessListTime(group.evaluatedAt);
+  return `以下是 ${time.iso && time.full.startsWith(businessDay()) ? businessClock(Date.parse(time.iso)) : time.short} 的数据，刷新失败`;
 };
 const labelState = (value: unknown) => ({ ACTIVE: "活跃", DORMANT: "沉睡", UNKNOWN: "未知", OPEN: "进行中", CLOSED: "已结束", RESOLVED: "已解决", TRANSFERRED: "已转交", BOUND: "已绑定", UNBOUND: "未绑定", ONLINE: "在网", OFFLINE: "离线", online: "在网", offline: "离线", unknown: "未知" }[String(value)] ?? "未知");
 /** 日期框按业务时区算当天 0 点，全站时间口径一致。 */
@@ -697,7 +697,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     const no = show(r.bizNo ?? r.orderNo);
     return <Fragment key={id}>
       <Tr onOpen={() => toggleFlow(id)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m3-flow-row">
-        <Td><span className="m3-flow-main">{dates(r.createdAt)}</span>{no === EMPTY ? <span className="m3-flow-no">{no}</span> : <span className="m3-flow-no"><OrderNo value={no} /></span>}</Td>
+        <Td><span className="m3-flow-main"><ListTime value={r.createdAt} primary /></span>{no === EMPTY ? <span className="m3-flow-no">{no}</span> : <span className="m3-flow-no"><OrderNo value={no} /></span>}</Td>
         <Td>{flowKindLabel(r.kind)}</Td>
         <Td>{tag}</Td>
         <Td align="right"><span className="m3-flow-amount">{flowAmount(r.principal)}{!currency && r.currency != null && <small>{unit}</small>}<ChevronDown className="m3-flow-caret" size={14} aria-hidden /></span></Td>
@@ -828,7 +828,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       {!canResetPassword && <p className="m-admin-muted m3-account-note">重置密码：{passwordWho}</p>}
       {accountActions.length < 3 && <p className="m-admin-muted m3-account-note">冻结、恢复账户、调整余额：{accountWho}</p>}
     </Fold>}
-    <p className="m3-profile-updated">资料更新时间：{dates(profile?.identity.evaluatedAt)}{dates(profile?.identity.evaluatedAt) !== EMPTY && `（${businessZone().label}）`}</p>
+    <p className="m3-profile-updated">资料更新时间：<ListTime value={profile?.identity.evaluatedAt} />{businessListTime(profile?.identity.evaluatedAt).iso && `（${businessZone().label}）`}</p>
     </>}
   </div>;
   return <div className="m3-customer-sidebar">

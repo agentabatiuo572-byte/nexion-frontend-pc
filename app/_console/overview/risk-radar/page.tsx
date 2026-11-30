@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BellRing, Eye, FileText, LockOpen, Lock, Power, RefreshCw, ShieldCheck, ShieldQuestion, SlidersHorizontal } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Explain, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
   PageHeader, PageTabs, Panel, RdPage, ReleaseModal, StatusTag, Textarea, useTabIds,
 } from "@/app/components/rd";
@@ -835,7 +836,7 @@ export default function RiskRadarPage() {
     return {
       commandKey: record.commandKey,
       title: `${name} · ${next.kind === "rejected" ? RETRY_REJECTED_STATUS.label : "结果未知"}`,
-      body: `${body} · ${timeText(new Date(record.createdAt).toISOString())}提交`,
+      body: <>{body} · <span className="rd-keep"><ListTime value={record.createdAt} />（{businessZone().label}）提交</span></>,
       recoveryLine: `${readError ? `读取当前值失败：${readError} ` : ""}${writeRecoveryLine(next, recovery.replayRejection)}`,
       onRelease: original && next.kind === "rejected" ? () => setReleasingWrite(original) : undefined,
       onRetry: next.canRetry ? () => recoverWrite(record) : undefined,
@@ -906,7 +907,7 @@ export default function RiskRadarPage() {
 
   const meta = (data || radar.streamWarning) && (
     <span className="b5-meta">
-      {data && <>数据时间 {timeText(data.generatedAt)}
+      {data && <><span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）</span>
         <Explain label="数据多久更新" content="打开页面时读一次，之后每 30 秒自动重读；站内告警和告警订阅不跟着自动重读。" /></>}
       {radar.streamWarning && <span className="b5-muted">{data && " · "}{radar.streamWarning.replace(/。$/, "")}</span>}
       {radar.reconnect && <Button size="sm" variant="ghost" onClick={radar.reconnect}>重新连接</Button>}
@@ -1026,7 +1027,7 @@ export default function RiskRadarPage() {
               <Button size="sm" onClick={() => openThreshold()}>查询原操作</Button>
               {approvalReleasable && <Button size="sm" onClick={() => setReleasingApproval(true)}>核实后解除</Button>}
             </span>}>
-            <p>黄线 {fmtConfigPct(pendingApproval.values.yellowPct)} · 红线 {fmtConfigPct(pendingApproval.values.redPct)} · {timeText(new Date(pendingApproval.createdAt).toISOString())}提交</p>
+            <p>黄线 {fmtConfigPct(pendingApproval.values.yellowPct)} · 红线 {fmtConfigPct(pendingApproval.values.redPct)} · <span className="rd-keep"><ListTime value={pendingApproval.createdAt} />（{businessZone().label}）提交</span></p>
             <p>{approvalPending ? "等另一位超级管理员在「操作记录与审批」批准，批准前红线不变。"
               : !(threshold && approvalRecovery) && approvalNext && approvalRecoveryLine(approvalNext, approvalRecoveryState?.replayRejection, approvalExpiredNotFound)}</p>
           </Notice>

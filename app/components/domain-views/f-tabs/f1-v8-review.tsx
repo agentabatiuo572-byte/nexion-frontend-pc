@@ -5,8 +5,8 @@
  * 「审核通过」走现有人工改级（A2 审批），用户、目标等级 V8、方向升级预先填好（确认框在 f1-vrank 里开）。
  */
 import { CircleCheck, CircleHelp, Hourglass, UserCheck } from "lucide-react";
-import { BlockState, Button, Cell, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { BlockState, Button, Cell, Panel, StatusTag, Table, TableLoading, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 import { fmtNum } from "@/lib/format";
 import type { FViewCtx } from "./types";
 import type { F1VRankRow } from "@/lib/admin/f1-client";
@@ -66,7 +66,7 @@ export function F1V8Review({ ctx, state, v8, canApprove, onApprove }: {
                         : <Button size="sm" onClick={() => void ctx.recoverF1(`f-vrank-override:${row.userId}`, "query").catch(error => ctx.toast(error instanceof Error ? error.message : "原结果没读到"))}>查询原操作</Button>} />
                     : row.pendingV8Proposal
                     ? <Cell main={<StatusTag tone="progress" icon={Hourglass}>待审批</StatusTag>}
-                      sub={row.pendingV8ProposalCreatedAt ? <span className="f5-sans">已提交 {formatBusinessTimeCompact(row.pendingV8ProposalCreatedAt, "—")}</span> : undefined} />
+                      sub={row.pendingV8ProposalCreatedAt ? <span className="f5-sans">已提交 <ListTime value={row.pendingV8ProposalCreatedAt} /></span> : undefined} />
                     : canApprove
                       ? <Button size="sm" icon={<CircleCheck size={14} aria-hidden />} disabledReason={ctx.f1Loading || ctx.f1Error ? "请先成功重新读取会员等级。" : undefined} aria-label={`审核通过 ${row.nickname || row.userCode}`} onClick={() => onApprove(row)}>审核通过</Button>
                       : <span className="f1-weak">—</span>}

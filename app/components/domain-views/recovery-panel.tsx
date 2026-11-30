@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronRight, X } from "lucide-react";
-import { Button, Explain, Fact, Facts, Fold, IconButton, KeepText, Notice, type StateTone } from "@/app/components/rd";
+import { Button, Explain, Fact, Facts, Fold, IconButton, KeepText, ListTime, Notice, type StateTone } from "@/app/components/rd";
 import { eCommandCanConcludeRejected, eCommandResult, type ECommandEvidence, type ECommandInvestigation } from "@/lib/admin/e-command-investigation";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { RETRY_EXPIRED_TEXT, type PendingRecoveryState } from "@/lib/admin/pending-mutation-store";
@@ -249,15 +249,14 @@ export function fullTitle(element: HTMLSpanElement | null) {
 
 /**
  * 行上常显的提交时间（OP-93 第 1 项）：写在结论句前面，对象一格放不下会被省略号截掉。资金面板的行也用它（同一个样子）。
- * 调用方的句子里已经写了同一个时间的（导出记录「… 发出后没收到结果」），不再写第二遍。时区在面板标题旁写一次（TX-25）。
+ * 时间是短格式、辅助字号，悬停看到分钟（ListTime，TX-26、ST-76）；时间、动词和逗号整段换行（TL-01）。
+ * 调用方的句子里已经写了同一个时间的（导出记录「… 发出后没收到结果」），按完整到分钟比较，只写那句话，不写第二遍。时区在面板标题旁写一次（TX-25）。
  * 没记下时间的旧记录，时间的位置写「—」（TX-26），不留空。
  * verb：时间后面的动词，消息写「发出」，其余「提交」。
  */
-export function sentLine(createdAt: number | undefined, line: string, verb = "提交") {
-  if (createdAt === undefined) return line ? `— ${verb}，${line}` : `— ${verb}`;
-  const stamp = businessStamp(createdAt);
-  if (line.includes(stamp)) return line;
-  return line ? `${stamp} ${verb}，${line}` : `${stamp} ${verb}`;
+export function SentLine({ createdAt, line, verb = "提交" }: { createdAt?: number; line: string; verb?: string }) {
+  if (createdAt !== undefined && line.includes(businessStamp(createdAt))) return <KeepText text={line} />;
+  return <><span className="rd-keep"><ListTime value={createdAt} /> {verb}{line && "，"}</span>{line && <KeepText text={line} />}</>;
 }
 
 export type RecoveryItem = {
@@ -321,7 +320,7 @@ export function RecoveryPanel({ title, explain, explainLabel = "这些记录怎�
           </button>
           {item.result?.tag ?? item.tag}
           {/* 一个分句整段换行：前面多了提交时间，不在「重复 / 建单。」这种地方折出孤字（TL-01）。 */}
-          <span className="fund-row-text"><KeepText text={sentLine(item.createdAt, item.result?.line ?? item.line, verb)} /></span>
+          <span className="fund-row-text"><SentLine createdAt={item.createdAt} line={item.result?.line ?? item.line} verb={verb} /></span>
           <span className="fund-row-actions">{item.actions}</span>
         </div>
         {expanded && <div className="fund-row-detail" id={id}><p className="fund-row-full">{item.object}</p>{item.detail}{item.note && <div role="status">{item.note}</div>}{item.tech}</div>}

@@ -7,8 +7,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookOpenText, CircleHelp, Plus, RefreshCw, Smartphone, Trash2 } from "lucide-react";
-import { BlockState, Button, Explain, Field, Fold, Input, Notice, Panel, Segments, Select, StatusTag, Textarea } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { BlockState, Button, Explain, Field, Fold, Input, Notice, Panel, Segments, Select, StatusTag, Textarea, ListTime } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -209,7 +209,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     <StatusTag tone="warn" icon={CircleHelp}>原提交</StatusTag>
     <span>{original.document.status === "PUBLISHED" ? "保存并发布" : "保存草稿"}</span>
     <span>基于修订号 {original.document.revision}</span>
-    <span>{businessStamp(original.createdAt)}（{businessZone().label}）提交</span>
+    <span><ListTime value={original.createdAt} />（{businessZone().label}）提交</span>
   </span> : document && <span className="f1-how-status">
     {baseStatus === "PUBLISHED" ? <StatusTag tone="ok">已发布</StatusTag> : <StatusTag tone="neutral">草稿</StatusTag>}
     <span>版本 {document.version || "—"}<Explain label="技术信息" content={`修订号 ${document.revision}：每保存一次加 1，核对「已被别人改过」时用。`} /></span>

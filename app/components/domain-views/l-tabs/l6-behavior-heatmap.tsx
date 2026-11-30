@@ -11,7 +11,7 @@ import { FileSpreadsheet, MousePointerClick, RefreshCw, TriangleAlert } from "lu
 import {
   BlockState, Button, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Notice, PageHeader, Segments, Select, StatusTag,
 } from "@/app/components/rd";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { downloadL6Behavior, fetchL6Behavior, fetchL6ClickHeat } from "@/lib/admin/l-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -270,7 +270,7 @@ export function L6BehaviorHeatmap({ ctx, title, summary }: { ctx: LCtx; title: R
   };
 
   /* ---------------- 页头 ---------------- */
-  const readAt = useMemo(() => (overviewRaw ? formatBusinessTimeCompact(new Date().toISOString(), "") : ""), [overviewRaw]);
+  const readAt = useMemo(() => (overviewRaw ? businessClock(Date.now()) : ""), [overviewRaw]);
   const allBlocked = parentLoading ? "正在加载，读完再导出" : parentFailed ? "行为数据读取失败，暂时不能导出" : !parent.available ? "近 7 天没有页面浏览和点击，没有可导出的数据" : undefined;
   const currentBlocked = refreshing ? "正在按新条件读取，读完再导出"
     : liveError ? "这组条件有读取失败，刷新或换一个条件后再导出"

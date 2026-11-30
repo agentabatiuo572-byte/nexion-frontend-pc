@@ -37,7 +37,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
-  DOMAIN_PAGE, ExecutePrepare, PlaybookEditor, StepDots, StepTimeline, TraceDrawer, UndoTag,
+  DOMAIN_PAGE, ExecutePrepare, J4ListTime, PlaybookEditor, StepDots, StepTimeline, TraceDrawer, UndoTag,
   count, draftChanges, executionModeLabel, initialDraft, isActiveExecution, j4Time, lineStep, notifyLabelText, reversibleGates, rollbackStatusText, roleText, stepInfo, tierText, undoSummary,
   type EditorSpec, type ExecuteDraft, type PlaybookDraft,
 } from "./j4-parts";
@@ -410,7 +410,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
   const proposalRows = new Map([...queue, ...Object.values(verifiedProposals).filter((row) => row.status === "pending")].map((row) => [row.id, row]));
   const pendingProposals = [...proposalRows.values()].map((row) => {
     const record = proposals.find((record) => verifiedProposals[record.commandKey]?.id === row.id);
-    return { key: row.id, name: record ? contextName(record.sopProposal.context) : row.obj, meta: <>{row.operator} · {j4Time(row.rawTs)} · {row.id}</>,
+    return { key: row.id, name: record ? contextName(record.sopProposal.context) : row.obj, meta: <>{row.operator} · <J4ListTime value={row.rawTs} /> · {row.id}</>,
       onQuery: record ? () => void queryProposal(record) : undefined };
   });
   const reload = () => void actions.reloadJEmergency().catch(() => undefined);
@@ -1001,7 +1001,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
                 <span className="j4-live-name">{e.name || e.code}</span>
                 <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode)}</StatusTag>
                 {e.notificationDispatch.cancelRequested === true && <StatusTag tone="warn" icon={Square}>已登记取消</StatusTag>}
-                <span className="j4-muted">{j4Time(e.ts)} 开始 · {e.operator || "—"} · <span data-mono="">{e.executionId || "执行编号缺失"}</span></span>
+                <span className="j4-muted"><J4ListTime value={e.ts} /> 开始 · {e.operator || "—"} · <span data-mono="">{e.executionId || "执行编号缺失"}</span></span>
                 {executionActions(e, true)}
               </div>
               <ol className="j4-live-steps" aria-label="逐步进度">
@@ -1170,7 +1170,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
               return (
                 <Tr key={e.executionId || `${e.ts}-${e.code}-${e.trig}`} data-testid={e.executionId ? `j4-execution-${e.executionId}` : undefined} mark={live ? "hit" : undefined}
                   selected={traceExecution === e} onOpen={() => setTraceExecution(e)} aria-label={`查看追溯：${e.name || e.code} ${e.executionId || ""}`}>
-                  <Td><Cell num main={j4Time(e.ts)} /></Td>
+                  <Td><Cell num main={<J4ListTime value={e.ts} />} /></Td>
                   <Td><Cell main={e.name || "—"} sub={<span data-mono="">{e.executionId || e.code}</span>} title={e.trig ? `业务原因：${e.trig}` : undefined} /></Td>
                   <Td>{e.mode === "drill"
                     ? <StatusTag tone="neutral" icon={FlaskConical} explain="演练只检查，没动真实业务。">演练</StatusTag>

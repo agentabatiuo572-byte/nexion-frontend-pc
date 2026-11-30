@@ -12,6 +12,7 @@ import {
   Server, ShieldCheck, ShieldOff, TriangleAlert, User, XCircle, type LucideIcon,
 } from "lucide-react";
 import {
+  ListTime,
   Button, Cell, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, IconButton, Input,
   IrreversibleTag, JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, Segments, StatusTag, Table, TableLoading,
   TableMessage, Td, Textarea, Th, Timeline, Tr, type JudgmentRow, type StateTone, type TimelineEntry,
@@ -19,7 +20,7 @@ import {
 import { useToast } from "../design-kit";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import {
   approveDeveloperAccess,
   fetchDeveloperAccessRequests,
@@ -390,7 +391,7 @@ export function A9DeveloperAccess() {
       <li key={record.fingerprint}>
         <span className="a9-rec-name">{reviewActionLabel[action]}{row ? ` · ${row.company}` : ""}</span>
         <span className="a9-rec-no" data-mono>{requestNo}</span>
-        <span className="a9-rec-time">{businessStamp(record.createdAt)} 提交</span>
+        <span className="a9-rec-time"><ListTime value={record.createdAt} /> 提交</span>
         <span className="a9-rec-state">
           {isRetryExpired(record)
             ? <StatusTag tone="neutral" icon={Hourglass} explain="超过 24 小时，不能再重试。点「查询原操作」：状态没变说明没有执行，记录会解除。">已过期</StatusTag>
@@ -439,7 +440,7 @@ export function A9DeveloperAccess() {
   return <div className="a9-page">
     <PageHeader pageId="A9" title="开发者访问审批" summary="审批外部开发者使用开发者接口的申请。"
       meta={<span className="rd-toolbar">
-        <span>{readAt && `${businessStamp(readAt)}（${zone}）读取`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
+        <span>{readAt && `${businessClock(readAt)}（${zone}）读取`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => setReloadKey((value) => value + 1)}>刷新</Button>
       </span>}
       readOnly={canWriteAny ? undefined : "你只能查看；批准、驳回、撤销各要单独的权限"} />
@@ -490,10 +491,10 @@ export function A9DeveloperAccess() {
                   const look = STATUS_LOOK[row.status];
                   return <Tr key={row.requestNo} selected={row.requestNo === currentNo} onOpen={() => setCurrentNo(row.requestNo)}>
                     <Td><Cell main={row.company} sub={row.email} title={`${row.company} · ${row.email} · 用户编号 ${row.userNo ?? "—"}`} /></Td>
-                    <Td><Cell mono full main={row.requestNo} sub={timeText(row.createdAt)} /></Td>
+                    <Td><Cell mono full main={row.requestNo} sub={<ListTime value={row.createdAt} />} /></Td>
                     <Td><Cell main={<EnvironmentTag row={row} />} sub={row.runId ? <span data-mono title={`批次 ${row.runId}`}>批次 {row.runId}</span> : undefined} /></Td>
                     <Td><Cell main={<StatusBadge bare status={row.status} quiet={Boolean(status) && Boolean(look)} />}
-                      sub={pendingAttempt ? "有操作结果未知" : row.status === "PENDING" ? `已等 ${waitedText(row.createdAt, now)}` : row.reviewedAt ? timeText(row.reviewedAt) : undefined} /></Td>
+                      sub={pendingAttempt ? "有操作结果未知" : row.status === "PENDING" ? `已等 ${waitedText(row.createdAt, now)}` : row.reviewedAt ? <ListTime value={row.reviewedAt} /> : undefined} /></Td>
                     <Td grow data-col="use"><Cell main={row.useCase || "—"} title={row.useCase} /></Td>
                     <Td sticky="end" data-fit=""><span className="rd-row-actions">
                       {actions.approve

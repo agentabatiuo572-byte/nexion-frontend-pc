@@ -18,6 +18,7 @@ import Link from "next/link";
 import { Activity, BookOpen, Boxes, CircleHelp, Clock3, FilePlus2, Hourglass, Inbox, Layers, ListTree, Puzzle, Lock, RefreshCw, RotateCcw, ServerCog, SlidersHorizontal, Trash2 } from "lucide-react";
 import { OperationConfirmModal, type BusinessFormValue } from "../design-kit";
 import {
+  ListTime,
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold,
   Input, IrreversibleTag, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Stat, StatBand, StatusDistributionBar, StatusTag, Steps,
   Table, TableMessage, Td, Th, Tr, useTabIds, type StateTone,
@@ -1644,7 +1645,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
   const lastCleanup = retentionRun
     ? retentionRun.lockAcquired
       // 后端这个时间是执行清理的时间，不是删到哪一天之前；截止点不返回。
-      ? <>上次清理：{minute(retentionRun.evaluatedAt)}</>
+      ? <>上次清理：<ListTime value={retentionRun.evaluatedAt} /></>
       : <>{minute(retentionRun.evaluatedAt)} 那次有别的清理在进行，没有删除</>
     : retentionRunError ? <span className="a4-warn">上次清理结果读取失败</span> : <span className="a4-dim">没有读到上次手动清理的结果</span>;
   const paramMeta: Record<string, { what: string; when: string; effect: string; open: () => void }> = {

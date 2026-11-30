@@ -6,8 +6,8 @@
  */
 import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass } from "lucide-react";
-import { Explain, KeepText, Notice, StatusTag } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { Explain, KeepText, ListTime, Notice, StatusTag } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 import { recoveryTitle } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
 
@@ -162,7 +162,7 @@ export function H8RecoveryNotice({ rows }: { rows: H8RecoveryRow[] }) {
           <li key={row.key}>
             <span className="h8-rec-name">{row.name}</span>
             <span className="h8-rec-change">{row.change}</span>
-            <span className="h8-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="h8-rec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="h8-rec-state">{row.tag}</span>
             <span className="h8-rec-actions">{row.actions}</span>
           </li>
