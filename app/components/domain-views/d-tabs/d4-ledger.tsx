@@ -875,6 +875,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             userData.ledger.supportAdvisorName === undefined ? "" : userData.ledger.supportAdvisorName ? `专属客服 ${userData.ledger.supportAdvisorName}` : "暂无专属客服",
             `${userData.from || userData.to ? "这段时间" : "全部"}账单 ${userData.ledger.total.toLocaleString("en-US")} 条`,
             "最新在前",
+            `时间为${businessZone().label}`,
           ].filter(Boolean).join(" · ")}
             actions={rowBreaks > 0 ? <Check label={`只看对不上的账单（${rowBreaks} 条）`} checked={onlyBreaks} onChange={(event) => { setOnlyBreaks(event.target.checked); setUserPage(1); }} /> : undefined}>
             <Table label="余额核对" data-tight="" className="d4-checks d4-gapped">
@@ -883,7 +884,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                 <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
                 <Th key="balance" align="right">变动后余额</Th>,
                 <Th key="result">核对结果</Th>,
-                <Th key="time">时间（{businessZone().label}）</Th>,
+                <Th key="time">时间</Th>,
               ])}</tr></thead>
               <tbody>
                 {pageChecks.length === 0
