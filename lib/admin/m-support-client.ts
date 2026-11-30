@@ -5,9 +5,11 @@ import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
 import { isExplicitRejection } from "./explicit-rejection";
 import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
+import type { SupportListFunds } from "./support-funds";
 
 const BASE = "/api/admin/content";
-const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED"] as const;
+// TODO(hd-impl): WITHDRAWING 只在 PERSONAL 范围可用（B153）；旧后端返回 SUPPORT_FILTER_INVALID、算不出时 customers.available=false，由接逻辑时判定。
+const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED", "WITHDRAWING"] as const;
 const POOL_REASONS = ["NO_INVITER", "INVITER_UNBOUND", "DEPTH_LIMIT", "RULE_UNCONFIGURED", "AGENT_UNAVAILABLE", "MIGRATION_REVIEW"] as const;
 const MODES = ["UNCONFIGURED", "UNLIMITED", "LIMITED"] as const;
 
@@ -49,6 +51,8 @@ export type SupportCustomer = {
   customerNo?: string;
   displayName?: string;
   inviter?: InvitationInviter;
+  /** B153 本人客户表的资金块；旧后端和不带 includeFunds 的调用方没有这一项。 */
+  funds?: SupportListFunds;
   agentName?: string;
   advisorAvatar?: {assetId:string;version:number};
   customerAvatarRef: string | null;
@@ -350,6 +354,8 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
+    // TODO(hd-impl): 占位读取，原样透传没有校验。接逻辑时按 B153 校验 funds（status、叶字段状态、金额字符串、原因码），解析失败只降级这一块。
+    ...(row.funds === undefined ? {} : { funds: row.funds as SupportListFunds }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),
     customerAvatarRef: row.customerAvatarRef==null?null:row.customerAvatarRef===`/api/admin/content/support-workbench/customers/${id(row.customerId, "customer.customerId")}/avatar`?row.customerAvatarRef:malformed("customer.customerAvatarRef"),
     advisorAvatar: row.advisorAvatar==null?undefined:(()=>{const avatar=object(row.advisorAvatar,"customer.avatar");return {assetId:nonempty(avatar.assetId,"avatar.assetId"),version:count(avatar.version,"avatar.version")};})(),

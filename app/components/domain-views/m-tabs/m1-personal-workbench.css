@@ -12,10 +12,40 @@
 .m1-recent-list>li{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,2fr) auto;align-items:center;gap:12px;padding-block:12px;border-bottom:1px solid var(--rd-line)}
 .m1-recent-list>li>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m1-personal-table{table-layout:fixed;width:100%}
-/* 客户、邀请人、上次登录、账户 / 维护、待办、操作（PRD §4.3，画布 05）。 */
-.m1-personal-table col:nth-child(1){width:22%}.m1-personal-table col:nth-child(2){width:16%}.m1-personal-table col:nth-child(3){width:19%}.m1-personal-table col:nth-child(4){width:13%}.m1-personal-table col:nth-child(5){width:15%}.m1-personal-table col:nth-child(6){width:15%}
-/* 1024：上次登录（2026-11-17 19:24）一行放下，头像收起后客户列让出宽度。 */
-@media(max-width:1100px){.m1-personal-table col:nth-child(1){width:19%}.m1-personal-table col:nth-child(2){width:15%}.m1-personal-table col:nth-child(3){width:21%}.m1-personal-table col:nth-child(4){width:13%}.m1-personal-table col:nth-child(5){width:16%}.m1-personal-table col:nth-child(6){width:16%}}
+/* 客户、状态、邀请人、资金（USDT）、上次登录、操作（ST-01；排法 B 列宽 18 / 14.5 / 9.5 / 39 / 11.5 / 7.5，压力行在 1440 不截）。没有邀请人列时它的宽度给客户、状态和资金。 */
+.m1-personal-table .m1-col-customer{width:20%}.m1-personal-table .m1-col-status{width:16%}.m1-personal-table .m1-col-funds{width:45%}.m1-personal-table .m1-col-login{width:11.5%}.m1-personal-table .m1-col-op{width:7.5%}
+/* 实测 1440 下面板内容宽 1125（画板量的是 1136）：状态第二行「待回复 首次待联系」要 154，资金压力行要 382；状态从客户和资金各借 0.5%。 */
+.m1-personal-table[data-inviter] .m1-col-customer{width:17.5%}.m1-personal-table[data-inviter] .m1-col-status{width:15.5%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9.5%}.m1-personal-table[data-inviter] .m1-col-funds{width:38.5%}
+/* 窄屏：头像收起，上次登录和操作按钮一行放下，资金让出宽度，放不下的第二行截在末尾。 */
+@media(max-width:1100px){.m1-personal-table .m1-col-customer{width:19%}.m1-personal-table .m1-col-status{width:19%}.m1-personal-table .m1-col-funds{width:38%}.m1-personal-table .m1-col-login{width:13%}.m1-personal-table .m1-col-op{width:11%}
+  .m1-personal-table[data-inviter] .m1-col-customer{width:17%}.m1-personal-table[data-inviter] .m1-col-status{width:17%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9%}.m1-personal-table[data-inviter] .m1-col-funds{width:33%}}
+/* 状态：第一行账户和维护，第二行待回复、首次待联系（每格最多两行，ST-04）。 */
+.m1-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+.m1-tags{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden}
+/* 资金格：整格一个按钮，右端「›」在右内边距里；焦点环画在格子里面，不被单元格裁掉（CP-05）。 */
+.m1-fund{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;min-width:0;margin:-4px 0;padding:4px 20px 4px 8px;border:0;border-radius:var(--rd-radius-control);background:none;font:inherit;color:var(--rd-text);text-align:right;cursor:pointer}
+.m1-fund:hover{background:var(--rd-hover)}
+.m1-fund:focus-visible{outline:2px solid var(--rd-focus);outline-offset:-2px}
+.m1-fund-line{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.m1-fund-tag{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
+.m1-fund-tag .rd-tag{font-variant-numeric:tabular-nums}
+.m1-fund-extra{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-fund-balance{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-fund-totals{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m1-fund-dash{color:var(--rd-text-3);cursor:help}
+.m1-fund-open{position:absolute;right:4px;top:50%;transform:translateY(-50%);color:var(--rd-text-3)}
+.m1-fund-none{color:var(--rd-text-3);padding-right:20px}
+.m1-fund-failed{display:inline-flex;align-items:center;gap:4px;padding-right:20px;color:var(--rd-danger)}
+.m1-fund-tip{max-width:none;white-space:nowrap}
+.m1-fund-tip p{margin:0}
+/* 资金提示条和筛选行之间 12（V03）。 */
+.m1-personal .rd-filter + .rd-notice,.m1-personal .rd-notice + .rd-notice{margin-top:12px}
+/* 服务状态下拉：活跃两项的区别写成弱字（antd 选项描述），禁用项的原因写在第二行；收起后的选择框只写选项名。 */
+.m1-opt{display:flex;align-items:baseline;gap:16px;width:100%}
+.m1-opt[data-stack]{flex-direction:column;gap:2px}
+.m1-opt-desc{margin-left:auto;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-opt[data-stack] .m1-opt-desc{margin-left:0}
+.rd-select .m1-opt-desc{display:none}
 .m1-personal-table :is(th,td){white-space:normal;overflow:hidden}
 .m1-personal-table .rd-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .m1-customer-name>div{display:flex;flex-direction:column;min-width:0}

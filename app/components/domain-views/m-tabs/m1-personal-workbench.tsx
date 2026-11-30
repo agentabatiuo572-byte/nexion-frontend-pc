@@ -3,9 +3,12 @@ import { m1CustomerCode } from "./m1-customer-code";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { useRouter } from "next/navigation";
-import { Activity, ArrowRight, ChevronLeft, ChevronRight, Clock3, Headset, ListChecks, MessageSquare, Moon, RefreshCw, Search, Users, UserRoundPlus, X } from "lucide-react";
+import { Activity, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clock3, Headset, ListChecks, MessageSquare, Moon, RefreshCw, Search, TriangleAlert, Users, UserRoundPlus, X } from "lucide-react";
+import { amountDisplay, fmtNum } from "@/lib/format";
+import { LIST_FUND_FIELD_LABEL, fundReasonText, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
 import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
@@ -54,10 +57,83 @@ const filters: Array<{ value: SupportCustomerFilter; label: string }> = [
   { value: "DORMANT", label: "沉睡" },
   { value: "UNKNOWN", label: "状态未知" },
   { value: "DUE", label: "待维护" },
-  { value: "WAITING_REPLY", label: "待专属客服回复" },
+  { value: "WAITING_REPLY", label: "待回复" },
   { value: "FIRST_CONTACT", label: "首次待联系" },
   { value: "STOPPED", label: "暂停主动维护" },
+  { value: "WITHDRAWING", label: "提现中" },
 ];
+const filterLabel = (value: SupportCustomerFilter) => filters.find(item => item.value === value)?.label ?? value;
+/** 服务状态 11 项：「全部客户」单独一项，其余按待办、账户活跃、维护、资金四组排（ST-68、07）。只改排列和显示名，值和网址参数不变。 */
+function filterGroups(fundsHidden: boolean) {
+  const plain = (value: SupportCustomerFilter) => ({ value, label: filterLabel(value) });
+  const described = (value: SupportCustomerFilter, desc: string, disabled = false) => ({ value, disabled, label: <span className="m1-opt" data-stack={disabled ? "" : undefined}><span>{filterLabel(value)}</span><span className="m1-opt-desc">{desc}</span></span> });
+  return [
+    { label: "待办", options: [plain("TODO"), plain("WAITING_REPLY"), plain("FIRST_CONTACT"), plain("DUE")] },
+    { label: "账户活跃", options: [described("WINDOW_ACTIVE", "按活跃统计天数算"), described("ACTIVE", "账户状态是活跃"), plain("DORMANT"), plain("UNKNOWN")] },
+    { label: "维护", options: [plain("STOPPED")] },
+    { label: "资金", options: [fundsHidden ? described("WITHDRAWING", "这里暂时看不到资金，不能按提现中筛选", true) : plain("WITHDRAWING")] },
+  ];
+}
+
+type FundPiece = { kind: "value"; text: string } | { kind: "dash"; id: string; reason: string; prefix?: string };
+/** 一格里「—」的原因：{字段名}：{原因}（boards/README 原因码表）。 */
+function fundDash(funds: SupportListFunds, paths: ListFundPath[], prefix?: string): FundPiece {
+  const code = paths.map(path => funds.reasons[path]).find(Boolean);
+  return { kind: "dash", id: paths[0], reason: `${LIST_FUND_FIELD_LABEL[paths[0]]}：${fundReasonText(code)}`, prefix };
+}
+/**
+ * 资金格（排法 B）：第一行左边提现中标签、右边 USDT 可用余额；第二行累计充值、累计提现（笔数 金额）。整格是按钮，打开这位客户的资料抽屉（资金视图在下一项）。
+ * 读不准的数写「—」，悬停「—」或键盘聚焦整格时提示原因；确证 0 写 0；整块没读出来写「加载失败」；旧后端没有资金写「—」，原因在表格上方说一次。
+ */
+function FundCell({ funds, name, onOpen }: { funds: SupportListFunds | undefined; name: string; onOpen: () => void }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const reasonsId = useId();
+  if (!funds) return <span className="m1-fund-none">—</span>;
+  if (funds.status === "ERROR") return <span className="m1-fund-failed"><TriangleAlert size={14} strokeWidth={1.9} aria-hidden />加载失败</span>;
+  const status = (path: ListFundPath) => funds.fieldStatuses[path];
+  const ready = (path: ListFundPath) => status(path) === "READY" || status(path) === "PARTIAL";
+  const balance: FundPiece | null = status("usdtAvailable") === "FORBIDDEN" ? null : ready("usdtAvailable") && funds.usdtAvailable !== null ? { kind: "value", text: amountDisplay(funds.usdtAvailable) } : fundDash(funds, ["usdtAvailable"]);
+  const total = (label: string, count: number | null | undefined, amount: string | null | undefined, paths: [ListFundPath, ListFundPath]): FundPiece | null =>
+    status(paths[0]) === "FORBIDDEN" ? null : ready(paths[0]) && ready(paths[1]) && count != null && amount != null ? { kind: "value", text: `${label} ${fmtNum(count)} 笔 ${amountDisplay(amount)}` } : fundDash(funds, paths, label);
+  const deposit = total("充值", funds.deposit?.count, funds.deposit?.totalUsdt, ["deposit.totalUsdt", "deposit.count"]);
+  const withdrawal = total("提现", funds.withdrawal?.count, funds.withdrawal?.principalTotalUsdt, ["withdrawal.principalTotalUsdt", "withdrawal.count"]);
+  const unfinished = funds.unfinished;
+  const unknownCount = unfinished?.unknownCount ?? 0;
+  const known = unfinished && ready("unfinished.count") && ready("unfinished.principalTotalUsdt") && unfinished.count != null && unfinished.principalTotalUsdt != null ? unfinished : null;
+  const tag: { kind: "progress"; count: number; amount: string } | { kind: "unknownOnly" } | { kind: "dash"; piece: FundPiece } | null =
+    status("unfinished.count") === "FORBIDDEN" ? null
+      : known ? (known.count! > 0 ? { kind: "progress", count: known.count!, amount: amountDisplay(known.principalTotalUsdt!) } : unknownCount > 0 ? { kind: "unknownOnly" } : null)
+      : unknownCount > 0 ? { kind: "unknownOnly" } : { kind: "dash", piece: fundDash(funds, ["unfinished.count", "unfinished.principalTotalUsdt"]) };
+  const dashes = [tag?.kind === "dash" ? tag.piece : null, balance, deposit, withdrawal].filter((piece): piece is Extract<FundPiece, { kind: "dash" }> => piece?.kind === "dash");
+  const allReasons = dashes.map(piece => piece.reason);
+  const show = (piece: FundPiece | null) => !piece ? null : piece.kind === "value" ? piece.text : <>{piece.prefix && `${piece.prefix} `}
+    <Tooltip.Root open={hover === piece.id}>
+      <Tooltip.Trigger asChild><span className="m1-fund-dash" onPointerEnter={() => setHover(piece.id)} onPointerLeave={() => setHover(current => current === piece.id ? null : current)}>—</span></Tooltip.Trigger>
+      <Tooltip.Portal><Tooltip.Content className="rd-tip m1-fund-tip" side="top" align="end" sideOffset={6} collisionPadding={12}>{piece.reason}</Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root></>;
+  // 键盘聚焦整格时，原因写在格子上方，不盖住这一格自己的数字。
+  return <Tooltip.Provider delayDuration={100}>
+    <Tooltip.Root open={focused && hover === null && allReasons.length > 0}>
+    <Tooltip.Trigger asChild>
+    <button type="button" className="m1-fund" aria-describedby={reasonsId} onClick={onOpen} onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}>
+      <span className="m1-fund-line">
+        <span className="m1-fund-tag">
+          {tag?.kind === "progress" && <><StatusTag tone="progress">提现中 {fmtNum(tag.count)} 笔 · {tag.amount}</StatusTag>{unknownCount > 0 && <span className="m1-fund-extra">另 {fmtNum(unknownCount)} 笔状态未知</span>}</>}
+          {tag?.kind === "unknownOnly" && <StatusTag tone="neutral" icon={CircleHelp}>{fmtNum(unknownCount)} 笔提现状态未知</StatusTag>}
+          {tag?.kind === "dash" && <StatusTag tone="neutral">提现中 {show(tag.piece)}</StatusTag>}
+        </span>
+        {balance && <span className="m1-fund-balance">{show(balance)}</span>}
+      </span>
+      {(deposit || withdrawal) && <span className="m1-fund-totals">{show(deposit)}{deposit && withdrawal && " · "}{show(withdrawal)}</span>}
+      <ChevronRight className="m1-fund-open" size={14} aria-hidden />
+      <span id={reasonsId} className="rd-sr-only">{[...allReasons, `打开${name}的资金`].join(" ")}</span>
+    </button>
+    </Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="rd-tip m1-fund-tip" side="top" align="end" sideOffset={6} collisionPadding={12}>{allReasons.map(line => <p key={line}>{line}</p>)}</Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root>
+  </Tooltip.Provider>;
+}
 type MaintenancePayload = { customerId: string; assignmentId: string; enabled: boolean; reason: string; expectedVersion: number };
 type MaintenanceRecord = PendingMutationRecord & { actorId: number; payload: MaintenancePayload };
 export const maintenanceCommands = createPendingMutationStore<MaintenanceRecord>({ storageKey: "nexion-admin-m-maintenance-v1", ttlMs: Math.floor(Number.MAX_SAFE_INTEGER / 2), retainExpiredRecords: true, isValidRecord: (row) => Boolean(Number.isSafeInteger(row.actorId) && row.payload?.customerId && row.payload.assignmentId && row.payload.reason) });
@@ -92,7 +168,7 @@ const HISTORY_STATES: Record<string, string> = { OPEN: "进行中", SUCCEEDED: "
 const HISTORY_KINDS: Record<string, string> = { EXECUTION: "主动联系", MAINTENANCE_EXECUTION: "主动联系", CYCLE: "维护周期", MAINTENANCE_CYCLE: "维护周期" };
 function historyLabel(value: string, labels: Record<string, string>): string { return labels[value] ?? "记录未同步"; }
 function customerName(row: SupportCustomer): string { return operatorNicknameText(row.displayName || "") || m1CustomerCode(row.customerId); }
-export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, primarySummary, navigation, active = true, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onBrowseCustomers?: (filter: SupportCustomerFilter) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
+export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, primarySummary, navigation, active = true, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onBrowseCustomers?: (filter: Exclude<SupportCustomerFilter, "WITHDRAWING">) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
   const router = useRouter();
   const reach = useReach();
   const session = useAdminAuth((state) => state.session);
@@ -117,6 +193,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [notice, setNotice] = useState<string | null>(null);
   const [rowsLoading, setRowsLoading] = useState(true);
   const [rowsError, setRowsError] = useState<string | null>(null);
+  const [rowsFilterRejected, setRowsFilterRejected] = useState(false);
   const [rowsRefresh, setRowsRefresh] = useState(0);
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof fetchMRecentAdvisorConversations>> | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
@@ -204,7 +281,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
-    setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null);
+    setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
     void supportClient.snapshot({ mode: "PERSONAL", pageNum: view === "dashboard" ? 1 : page, pageSize: view === "dashboard" ? 6 : PAGE_SIZE, keyword: view === "dashboard" ? undefined : keyword || undefined, filter: activeFilter, signal: controller.signal })
       .then((next) => {
         if (controller.signal.aborted) return;
@@ -215,7 +292,8 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
         setSnapshot(next);
         if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。");
       })
-      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); } })
+      // TODO(hd-impl): 旧后端不认「提现中」筛选的判定按 B153 接（现在按错误码 SUPPORT_FILTER_INVALID 占位），界面在 customersState。
+      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); setRowsFilterRejected(error instanceof SupportClientError && error.backendMessage === "SUPPORT_FILTER_INVALID"); } })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
   }, [authEpoch, view, page, keyword, activeFilter, rowsRefresh]);
@@ -437,6 +515,21 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
   const showInviter = listRecords.some(row => row.inviter !== undefined);
+  const withdrawingFilter = filter === "WITHDRAWING";
+  const filterUnavailable = Boolean(snapshot && !snapshot.customers.available);
+  // TODO(hd-impl): 旧后端（名单行没有 funds）的判定按 B153 接；现在按这一页每行都没有 funds 占位。
+  const fundsHidden = listRecords.length > 0 && listRecords.every(row => row.funds === undefined);
+  const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
+  const clearFilters = () => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
+  // 我的客户的五种状态（ST-30、ST-33、ST-34）：加载、旧后端不认「提现中」、加载失败（「提现中」算不出时保留选择可重试）、空（本来没有和筛选后没有分开写）。
+  const customersState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" />
+    : rowsFilterRejected && withdrawingFilter ? <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
+    : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={() => setRowsRefresh(n => n + 1)} />
+    : listRecords.length ? null
+    : keyword ? <BlockState state="empty" title="没有符合条件的客户。" onRetry={clearFilters} retryLabel="清除筛选" />
+    : filter === "TODO" ? <BlockState state="empty" title="当前没有待办客户。" />
+    : filter === "ALL" ? <BlockState state="empty" title="暂无本人客户。主管分配后会显示在这里。" />
+    : <BlockState state="empty" title={withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。"} onRetry={clearFilters} retryLabel="清除筛选" />;
   const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
   const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
   const drawerStats = drawerProfile?.statistics;
@@ -493,12 +586,14 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       {statSource && <M1StatisticDetails key={overview?.snapshotId} source={statSource} onClose={() => setMaintenanceChoice(null)} onInvalid={invalidateStatistic} />}
     </>}
     {view === "customers" && permission !== "agent" && identity}
-    {view === "customers" && <Panel title="我的客户" sub={rows ? `共 ${rows.total} 位 · 北京时间` : "总数待确认"} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
-      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={() => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); }} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
+    {view === "customers" && <Panel title="我的客户" sub={rows ? `共 ${fmtNum(rows.total)} 位 · 北京时间` : "共 — 位 · 北京时间"} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
+      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
-        <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={filters} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
+        <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>
-      {listState ?? <Table label="我的客户" className="m1-personal-table"><colgroup><col />{showInviter && <col />}<col /><col /><col /><col /></colgroup><thead><Tr><Th>客户</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>}<Th>上次登录</Th><Th>账户 / 维护</Th><Th>待办</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} selected={row.customerId === detailId}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}<Td><span className="m1-nowrap" title={formatTime(row.lastEffectiveAt)} tabIndex={0}>{row.lastEffectiveAt ? formatTime(row.lastEffectiveAt) : "—"}</span></Td><Td><Cell main={<StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag>} sub={<StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag>} /></Td><Td><span>{row.waitingReply ? "待回复" : ""}</span><span className="rd-note">{row.maintenanceEnabled && row.firstContact ? "首次待联系" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "待维护" : row.waitingReply ? "" : "—"}</span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
+      {!customersState && fundsHidden && <Notice tone="neutral">这里暂时看不到资金，资金列先显示「—」，也不能按「提现中」筛选。</Notice>}
+      {!customersState && fundErrorRows > 0 && <Notice tone="warn" action={<Button size="sm" onClick={() => setRowsRefresh(n => n + 1)}>重试</Button>}>{fundErrorRows} 位客户的资金没有加载出来，其他资金照常显示。</Notice>}
+      {customersState ?? <Table label="我的客户" className="m1-personal-table" data-inviter={showInviter ? "" : undefined}><colgroup><col className="m1-col-customer" /><col className="m1-col-status" />{showInviter && <col className="m1-col-inviter" />}<col className="m1-col-funds" /><col className="m1-col-login" /><col className="m1-col-op" /></colgroup><thead><Tr><Th>客户</Th><Th>状态</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>}<Th align="right">资金（USDT）<Explain label="资金列的说明" rows={[{ k: "第一行", v: "可用余额；有提现中时左边写笔数和金额" }, { k: "第二行", v: "累计充值、累计提现的笔数和金额" }, { k: "提现中", v: "已从余额扣出，还没到账也没退回的提现" }]} /></Th><Th>上次登录</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} selected={row.customerId === detailId} onOpen={() => void openDetail(row.customerId)}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td><Td><span className="m1-status-cell"><span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>{(row.waitingReply || row.maintenanceEnabled && row.firstContact) && <span className="m1-tags">{row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span>}</span></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}<Td align="right"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => void openDetail(row.customerId)} /></Td><Td><span className="m1-nowrap" title={formatTime(row.lastEffectiveAt)} tabIndex={0}>{row.lastEffectiveAt ? formatTime(row.lastEffectiveAt) : "—"}</span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
       {rows && rows.total > 0 && <Pager label="我的客户" total={rows.total} page={page} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} onPage={setPage} onPageSize={() => undefined} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}

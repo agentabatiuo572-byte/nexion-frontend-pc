@@ -9,6 +9,7 @@
  * - 文字「第 {page} / {totalPages} 页 · 共 {total} 条」，单页也显示，按钮禁用。
  * - 按钮文字固定「上一页」「下一页」，读屏名带列表名。加载中翻页和「每页条数」都禁用，分页条本身不消失。
  * - 「共 N 条」按千分位写（TX-22）。
+ * - sizes 只有一档时不渲染「每页条数」下拉：固定条数的列表不显示下拉（ST-14）。
  * - 「每页条数」只有原生 disabled：加载中它被禁用时焦点会掉到页面上，读完把焦点还给它（BUG-746 同一类）。
  * - 加载中和到首页、末页时用 aria-disabled，不用原生 disabled：键盘在「下一页」上按回车后焦点留在这个按钮上，读完也在（ST-56，BUG-746）。
  * - 改每页条数回第 1 页、页码写网址都由页面做（ST-23）。
@@ -49,10 +50,10 @@ export function Pager({ label, sizeLabel, total, page, pageSize, sizes, loading 
       <span className="rd-pager-range">第 {page} / {pages} 页 · 共 {fmtNum(total)} 条</span>
       {note && <span className="rd-pager-note">{note}</span>}
       <div className="rd-pager-tools">
-        <span ref={sizeBox} className="rd-pager-size" onFocus={() => { sizeFocused.current = true; }} onBlur={() => { if (!loadingNow.current) sizeFocused.current = false; }}>
+        {sizes.length > 1 && <span ref={sizeBox} className="rd-pager-size" onFocus={() => { sizeFocused.current = true; }} onBlur={() => { if (!loadingNow.current) sizeFocused.current = false; }}>
           <Select aria-label={`${sizeLabel ?? label}每页条数`} value={String(pageSize)} disabled={loading} onChange={(value) => onPageSize(Number(value))}
             options={sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
-        </span>
+        </span>}
         <Button size="sm" aria-label={`${label} 上一页`} aria-disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
         <Button size="sm" aria-label={`${label} 下一页`} aria-disabled={loading || page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
       </div>
