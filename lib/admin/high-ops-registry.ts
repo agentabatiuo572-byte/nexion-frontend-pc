@@ -2145,6 +2145,22 @@ export const HIGH_OPS: HighOpDef[] = [
     buildTarget: (ctx) => ({ domain: "F", type: "vrank_policy", id: String(ctx.rank) }),
   },
   {
+    // C1 修改邀请人（B166）：只给超级管理员发起和审批，审批人不能是提交人；对象锁由后端从 U、Q 派生，这里的 target 只作页面上的显示。
+    op: "c1_user_sponsor_change",
+    domain: "C",
+    action: "修改邀请人",
+    amplifies: false,
+    type: "acct",
+    gateLabel: "超级管理员",
+    targetType: "sponsor_change",
+    buildCommand: (ctx) => ({ domain: "C", op: "c1_user_sponsor_change", params: {
+      subjectUserNo: String(ctx.subjectUserNo),
+      newSponsorUserNo: String(ctx.newSponsorUserNo),
+      previewVersion: String(ctx.previewVersion),
+    } }),
+    buildTarget: (ctx) => ({ domain: "C", type: "sponsor_change", id: String(ctx.subjectUserNo) }),
+  },
+  {
     op: "f_vrank_override",
     domain: "F",
     action: "V-Rank 手动晋升/降级",

@@ -1,0 +1,27 @@
+/* 修改邀请人弹窗和审批单详情里的影响块（boards 05b、06；层级表第 4 节）。只用 --rd-* 令牌，两套主题都成立。 */
+.c1sp-who [data-mono], .c1sp-code { font-family: var(--rd-font-mono, ui-monospace, monospace); }
+.c1sp-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.c1sp-sub { font-size: 13px; line-height: 18px; color: var(--rd-text-3); }
+.c1sp-weak { font-size: 13px; line-height: 18px; color: var(--rd-text-3); }
+.c1sp-name { font-size: 14px; line-height: 22px; font-weight: 500; color: var(--rd-text); }
+.c1sp-code { font-size: 13px; line-height: 18px; color: var(--rd-text-3); }
+.c1sp-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+.c1sp-status { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text); }
+.c1sp-status svg { color: var(--rd-text-3); }
+.c1sp-status[data-tone="warn"], .c1sp-status[data-tone="warn"] svg { color: var(--rd-warn); }
+.c1sp-status[data-tone="danger"], .c1sp-status[data-tone="danger"] svg { color: var(--rd-danger); }
+.c1sp-status[data-tone="done"], .c1sp-status[data-tone="done"] svg { color: var(--rd-done); }
+.c1sp-line { margin: 0; font-size: 14px; line-height: 22px; color: var(--rd-text-2); }
+.c1sp-note, .c1sp-notes p { margin: 0; font-size: 13px; line-height: 18px; color: var(--rd-text-3); }
+.c1sp-notes { display: flex; flex-direction: column; gap: 2px; margin-top: -8px; }
+.c1sp-target { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; font-size: 14px; line-height: 22px; color: var(--rd-text-2); }
+.c1sp-target b { font-weight: 500; color: var(--rd-text); }
+.c1sp-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 22px; color: var(--rd-text-2); }
+.c1sp-reasons { margin: 4px 0; padding-left: 18px; }
+.c1sp-was { margin-left: 8px; font-size: 13px; color: var(--rd-text-3); font-weight: 400; }
+.c1sp-find { display: flex; gap: 8px; align-items: center; }
+.c1sp-find > .rd-input, .c1sp-find > input { flex: 1 1 auto; min-width: 0; }
+.c1sp-find > .c1sp-country { flex: 0 0 88px; }
+.c1sp-found { display: flex; flex-direction: column; gap: 8px; }
+/* 小表：不带面板底色，行距收紧；表头 13 弱色（层级表通用写法）。 */
+.c1sp-table td, .c1sp-table th { white-space: nowrap; }

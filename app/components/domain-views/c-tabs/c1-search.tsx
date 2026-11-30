@@ -20,6 +20,9 @@ import { inviterView } from "@/app/components/invitation/wiring";
 import type { SupportListFunds } from "@/lib/admin/support-funds";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, ListTime, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1FundsDrawer } from "./c1-funds-drawer";
+import { SponsorChangeModal, SponsorPendingBar, type SponsorBarPhase } from "./c1-sponsor-change";
+import { querySponsorProposal, retrySponsorChange, submitSponsorChange, type SponsorPendingRecord } from "@/lib/admin/c1-sponsor-change";
+import { roleLabel } from "@/lib/nav/console-nav";
 import "./c1-list.css";
 import { gapped, useEvenGaps } from "../even-gaps";
 import {
@@ -366,8 +369,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [shape, setShape] = useState({ balance: false, device: false, funds: false, ip: false });
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
-  // TODO(hd-visual-cdi-inv): 「修改邀请人」弹窗由下一项做；这里只记下是哪一行。
-  const [, setInviterFor] = useState<User360Profile | null>(null);
+  // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
+  const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
+  // 结果未知的修改邀请人原操作，页面上方一条一条写（05d）。TODO(hd-impl): 现在只在本页内存里，刷新就没了；接逻辑时按操作者持久保存并在打开页面时恢复（OP-92、OP-93）。
+  const [sponsorPending, setSponsorPending] = useState<{ record: SponsorPendingRecord; phase: SponsorBarPhase; ticketId?: string; querying: boolean; retrying: boolean }[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewFailed, setOverviewFailed] = useState(false);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -719,9 +724,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showFunds = shape.funds;
   const ipRole = IP_ROLES.includes(session?.role ?? "");
   const showIp = ipRole && shape.ip;
-  // 新后端的「最近登录」= 最近一次真正登录（B164 §4）；回包没有资金块、也没有 IP 键时按旧口径写（决定 5）。
-  // TODO(hd-impl): 增长这类两样都拿不到的角色看不出后端新旧，接逻辑时按契约标记判断。
-  const newLogin = shape.funds || shape.ip;
   // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
   useMemo(() => inheritColumnChoice(session?.adminId, advisorAccount), [session?.adminId, advisorAccount]);
   const columns = useTableColumns(COLUMNS_ID, [
@@ -759,6 +761,29 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const fundErrorRows = rows.filter((row) => (row.funds as SupportListFunds | undefined)?.status === "ERROR").length;
   // 修改邀请人只给超级管理员（PLAN §3.2）。TODO(hd-impl): 按精确权限码判断（A2 提议权和「操作记录与审批」路由权，OP-130），不按角色名。
   const canChangeInviter = session?.role === "superadmin";
+  // 待确认条的「查询原操作」「按原操作重试」（05d）。TODO(hd-impl): 占位，查询不核对票和原操作，24 小时时限按本地发起时间粗算。
+  const patchSponsor = (index: number, patch: Partial<(typeof sponsorPending)[number]>) =>
+    setSponsorPending((list) => list.map((item, at) => at === index ? { ...item, ...patch } : item));
+  const querySponsor = (index: number) => {
+    const item = sponsorPending[index];
+    if (!item) return;
+    patchSponsor(index, { querying: true });
+    void querySponsorProposal(item.record).then(({ state, ticket }) => {
+      const expired = Date.now() - item.record.createdAt > 24 * 60 * 60 * 1000;
+      patchSponsor(index, { querying: false, ticketId: ticket?.id, phase: state === "absent" && expired ? "expired-absent" : state });
+    });
+  };
+  const retrySponsor = (index: number) => {
+    const item = sponsorPending[index];
+    if (!item) return;
+    patchSponsor(index, { retrying: true });
+    void retrySponsorChange(item.record).then((outcome) => {
+      if (outcome.kind === "ok") {
+        setSponsorPending((list) => list.filter((other) => other.record.commandKey !== item.record.commandKey));
+        ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId}。批准后团队等级会稍后更新。`, "success");
+      } else patchSponsor(index, { retrying: false, phase: "unknown" });
+    }, () => patchSponsor(index, { retrying: false, phase: "error" }));
+  };
 
   const riskValue = !overview ? "—" : overview.riskAuthorityAvailable && overview.highRisk !== null ? countText(overview.highRisk) : "暂无评分";
   const statFailed = overviewFailed && !overview;
@@ -798,6 +823,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />
       </Notice>
     )}
+
+    {sponsorPending.map((item, index) => (
+      <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId}
+        querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter} auditHref={auditHref}
+        onQuery={() => querySponsor(index)} onRetry={() => retrySponsor(index)}
+        onRelease={() => setSponsorPending((list) => list.filter((other) => other.record.commandKey !== item.record.commandKey))} />
+    ))}
 
     {/* 没有用户资料读权：整页写缺什么、找谁开，不发列表和汇总请求，也不显示成「没有找到用户」（N03）。 */}
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
@@ -919,7 +951,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           showFunds && <Th key="unfinished" align="right" className="c1-col-num"><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>}>提现中（USDT）</Explain></Th>,
           totalsVisible && <Th key="totals" align="right" className="c1-col-num"><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>}>累计充值 / 提现（USDT）</Explain></Th>,
           loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
-            content={!newLogin ? "最近一次登录或自动续登的时间。" : showIp ? "最近一次用密码、验证码或第三方账号登录的时间和 IP，自动续登不算。" : "最近一次用密码、验证码或第三方账号登录的时间，自动续登不算。"} /></Th>,
+            content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
           registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
           deviceVisible && <Th key="device" align="right"><Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Explain></Th>,
           canOpenDetail && <Th key="action" sticky="end">操作</Th>,
@@ -980,7 +1012,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                       <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
                       {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
                         key: "inviter", label: "修改邀请人",
-                        disabledReason: disabledUser ? "已注销的用户不能修改邀请人" : undefined,
+                        disabledReason: disabledUser ? "已注销的用户不能修改邀请人"
+                          : sponsorPending.some((item) => item.record.subject.userNo === userNo) ? "先查清上一次修改邀请人的结果" : undefined,
                         onSelect: () => setInviterFor(row),
                       }]} />}
                     </span>
@@ -1070,6 +1103,18 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           )}
         </div>
       </Modal>
+    )}
+    {inviterFor && (
+      <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
+        nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
+        status: inviterFor.status, vRank: textOf(inviterFor.vRank), inviter: inviterView(inviterFor.inviter) }}
+        auditHref={auditHref} onClose={() => setInviterFor(null)}
+        submit={(preview, text) => submitSponsorChange(preview, text, currentAdminOperator(), roleLabel(session?.role ?? ""))}
+        onDone={(outcome) => {
+          setInviterFor(null);
+          if (outcome.kind === "ok") ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId}。批准后团队等级会稍后更新。`, "success");
+          else setSponsorPending((list) => [...list, { record: outcome.record, phase: "unknown", querying: false, retrying: false }]);
+        }} />
     )}
   </>;
 }

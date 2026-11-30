@@ -28,6 +28,7 @@ import { fetchF1VRankOverview, fetchF2RatesOverview } from "@/lib/admin/f1-clien
 import { fmtConfigPct, fmtPct } from "@/lib/format";
 import { F5CurrentFact, F5CurrentValue, F5ReissueOutcome, F5ReissueReadings, readF5Current } from "./a2-f5-current";
 import { A2I5DisclosureReview } from "./a2-i5-disclosure-review";
+import { A2SponsorChangeReview, isSponsorTicket, sponsorJudgmentRows } from "./a2-sponsor-change";
 import { A2RoleGrantsChange } from "./a2-role-grants";
 
 /**
@@ -223,7 +224,7 @@ const F4_RESULT_UNREADABLE = "这次结果读不到，以操作记录为准";
 function approvalExecutorLabel(w: A2OperationRow) {
   if (isH7VoucherApproval(w.operationCode)) return `${H7_VOUCHER_APPROVER}（需要${H7_VOUCHER_APPROVAL_PERMISSIONS}）`;
   if (w.operationCode === "f_vrank_override") return "发起人以外、同时有 A2 批准权限和人工调级权限的管理员";
-  if (ticketPermissionText(w)) return "另一位超级管理员";
+  if (ticketPermissionText(w) || isSponsorTicket(w)) return "另一位超级管理员";
   if (w.operationCode === "h1_phase_dial") return "另一位有审批批准权限和运营阶段修改权限的超级管理员";
   // AuditReplayBusinessPermissionGuard.validateJ1RestoreChecker：超级管理员，且有审批批准权限和业务开关恢复权限。
   if (w.operationCode === "j1_gate_resume") return "另一位有审批批准权限和业务开关恢复权限的超级管理员";
@@ -2314,7 +2315,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       content: fund?.lead ? <div className="rd-confirm-facts">{ticketFacts(w, "approve")}</div> : fund?.facts && !fund.review ? fund.extra ?? undefined : (
         <div className="rd-stack">
           {fund?.extra}
-          {fBatchTicket(w)?.items ? <A2BatchReview items={fBatchTicket(w)!.items!} />
+          {isSponsorTicket(w) ? <A2SponsorChangeReview ticket={w} idPrefix="a2sp-approve" />
+            : fBatchTicket(w)?.items ? <A2BatchReview items={fBatchTicket(w)!.items!} />
             : isRoleGrantsTicket(w)
             ? <A2RoleGrantsChange limit={4} review={w.roleGrantsReview} fallback={<A2ChangeReview operationCode={reviewOperation(w)} amountKey={a2TicketKey(w)} before={changeBefore(w)} after={changeAfter(w)} />} />
             : <A2ChangeReview operationCode={reviewOperation(w)} amountKey={a2TicketKey(w)} {...approvalReviewValues(w)} omit={g3 ? ["生效时间"] : undefined}
@@ -3021,7 +3023,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 动作名里已带对象（A1「停用账号 · 账号名」）时这里只写动作，对象在下一行写一次（VS-105）。
     { label: "要做什么", value: shownTitle && shownTitle.objectInAction && shownTitle.action.endsWith(` · ${shownTitle.object}`) ? shownTitle.action.slice(0, -` · ${shownTitle.object}`.length) : approvalActionName(shown) },
     { label: "对象", value: objectNode(shown) },
-    ...(shownChange ? [shownChange] : []),
+    ...(isSponsorTicket(shown) ? sponsorJudgmentRows(shown) : shownChange ? [shownChange] : []),
     ...(shownK1?.kind === "param" ? [{ label: "改动", value: <Change from={`${shownK1.from} 个账户`} to={`${shownK1.to} 个账户`} /> }]
       : shownK1?.kind === "release" ? [{ label: "这笔收益", value: `${k1Amount(shownK1.net)} ${nexGridBrandText(shownK1.asset)} · ${k1Source(shownK1.source)} · 用户 ${userCode(shownK1.userId)}` }] : []),
     ...(shownF5Ids.length === 1 ? [{ label: "这笔奖励", value: <F5CurrentValue id={shownF5Ids[0]} /> }] : []),
@@ -3133,6 +3135,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   // 已批准的券冲正：和历史表同一份总览里的审批单按单号对上，读批准时记下的结果（F1-BE-19）。
   const voucherResult = a2VoucherReversalResult(shownHistory, records?.operationQueue ?? []);
   // 同一份总览按单号找有权读取的终态审批单，处理历史自己不带快照。
+  // 修改邀请人：同一份总览按单号找终态审批单，画执行结果或驳回原因（board 06 ④⑤）。
+  const historySponsorTicket = shownHistory && records?.operationQueue.find(w => w.id === shownHistory.id && isSponsorTicket(w) && w.status !== "pending");
   const historyV8Ticket = shownHistory && records?.operationQueue.find(w => w.id === shownHistory.id
     && (w.status === "approved" || w.status === "rejected" || w.status === "withdrawn")
     && w.v8PromotionSnapshot && isV8PromotionTicket(w));
@@ -3194,7 +3198,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           {shown.sos && <Notice tone="danger">{isJ4Execution(shown)
             ? "应急预案逐步执行：中途失败时，前面的步骤可能已经生效。批准前核对值班授权和影响范围，失败后到「监管要求应急处理」的执行追溯里核对每一步。"
             : "应急操作：涉及紧急停用或恢复，请核对值班授权、影响范围和恢复条件后再处理。"}</Notice>}
-          {shownK1 ? <section className="a2-change-review" aria-label="完整变更内容">
+          {isSponsorTicket(shown) ? <A2SponsorChangeReview key={shown.id} ticket={shown} idPrefix="a2sp-drawer" />
+            : shownK1 ? <section className="a2-change-review" aria-label="完整变更内容">
               <div className="a2-change-title">完整变更内容</div>
               <Facts><K1TicketFacts v={shownK1} /></Facts>
             </section>
@@ -3269,6 +3274,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               <Fact k="发起理由">{keepCodes(historyV8Ticket.reason)}</Fact>
               {v8PromotionFacts(historyV8Ticket)}
             </>} />}
+          {historySponsorTicket && <A2SponsorChangeReview key={historySponsorTicket.id} ticket={historySponsorTicket} idPrefix="a2sp-history" />}
           {voucherResult && <section className="a2-change-review" aria-label="实际结果">
             <div className="a2-change-title">实际结果<Explain label="实际结果说明" content="批准执行时系统记下的券处置和扣款，不是申请时的选择。" /></div>
             {voucherResult.state === "available" ? <Facts>

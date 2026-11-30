@@ -94,6 +94,8 @@ interface BackendTicket {
   roleGrantsDiff?: unknown;
   disclosureReview?: unknown;
   v8PromotionSnapshot?: unknown;
+  /** C1 修改邀请人（B166）提交时的快照和执行结果。契约没写字段名，先用这个名字。 */
+  sponsorChangeSnapshot?: unknown;
   ruleTaskAction?: A2RuleTaskAction | null;
   approveDeniedCode?: number | null;
   approveDeniedMessage?: string | null;
@@ -278,6 +280,8 @@ export interface A2OperationRow {
   roleGrantsReview: A2RoleGrantsReview | null;
   disclosureReview?: I5DisclosureReview;
   v8PromotionSnapshot?: V8PromotionSnapshot;
+  /** C1 修改邀请人的快照（未校验，见 c1-sponsor-change.ts）。 */
+  sponsorChangeSnapshot?: unknown;
   ruleTaskAction?: A2RuleTaskAction;
   approveDeniedMessage?: string;
   rejectDeniedMessage?: string;
@@ -802,6 +806,8 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     roleGrantsReview: roleGrantsDiff ? roleGrantsReview(roleGrantsDiff) : null,
     disclosureReview: readI5DisclosureReview(ticket.disclosureReview, ticket.operationCode),
     v8PromotionSnapshot: readV8PromotionSnapshot(ticket.v8PromotionSnapshot),
+    // TODO(hd-impl): 修改邀请人的快照原样带过去给审批单详情画（不校验）；接逻辑时按 B166 在这里校验，非超管裁剪后的样子也要认。
+    ...(ticket.sponsorChangeSnapshot != null ? { sponsorChangeSnapshot: ticket.sponsorChangeSnapshot } : {}),
     ruleTaskAction: ticket.ruleTaskAction ?? undefined,
     approveDeniedMessage: ticket.approveDeniedMessage ? formatAdminApiError(ticket.approveDeniedMessage, "这个账号没有批准这张单的权限") : undefined,
     rejectDeniedMessage: ticket.rejectDeniedMessage ? formatAdminApiError(ticket.rejectDeniedMessage, "这个账号没有驳回这张单的权限") : undefined,
