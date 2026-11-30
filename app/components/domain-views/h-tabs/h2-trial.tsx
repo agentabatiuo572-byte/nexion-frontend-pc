@@ -13,7 +13,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, Coins, Copy, History, Lock, RefreshCw, Settings2, SlidersHorizontal, Ticket, TrendingUp, Users } from "lucide-react";
-import { KeepText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, IrreversibleTag, JudgmentPoints, ListTime, Modal, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, SectionNav, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useSectionNav, type SectionNavItem, type StateTone } from "@/app/components/rd";
+import { KeepText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, IrreversibleTag, JudgmentPoints, Modal, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, SectionNav, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useSectionNav, type SectionNavItem, type StateTone } from "@/app/components/rd";
 import {
   createH2CommandKey,
   fetchH2TrialParamReceipt,
@@ -30,7 +30,7 @@ import { canRetryH2Cancellation, releaseRejectedH2Cancellation, finishRetiredH2T
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { createA2CommandKey, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ADVANCED_TRIAL_GROUPS, COMMON_TRIAL_PARAMS, PRICING_DEFAULT_GROUP, TRIAL_PARAM_HELP, TRIAL_STATE_HELP, trialParamHelp } from "@/lib/admin/config-help/h2-trial";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
@@ -526,7 +526,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
   const [model, setModel] = useState<H2Model | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [readAt, setReadAt] = useState<number | null>(null);
+  const [readAt, setReadAt] = useState("");
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionPageSize, setSessionPageSize] = useState(20);
   const [folds, setFolds] = useState<Record<string, boolean>>({});
@@ -580,7 +580,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       latestBuyList.current = nextModel.buyList === "invalid" ? undefined : nextModel.buyList;
       setBuyReadError(undefined);
       setModel(nextModel);
-      setReadAt(Date.now());
+      setReadAt(businessClock(Date.now()));
       setError(null);
       return nextModel;
     } catch (err) {
@@ -1031,7 +1031,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       guideExtra={guideExtra}
       guideContent={getH2PageGuide(showBuySection, canWrite, canCancel, !!model?.pricing && showBuySection)}
       meta={model ? <span className="rd-toolbar">
-        <span>{readAt ? <><ListTime value={readAt} /> 读取（{businessZone().label}），</> : ""}不自动刷新</span>
+        <span>{readAt ? `${readAt} 读取（${businessZone().label}），` : ""}不自动刷新</span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} data-h2-editor-leave onClick={() => { const refresh = () => void reload(); if (buyLeaveGuard.current) buyLeaveGuard.current(refresh); else refresh(); }}>刷新</Button>
       </span> : undefined}
       readOnly={model && !canWrite ? (writePermissionName ? `你只能查看；修改需要「${writePermissionName}」权限` : "你只能查看；修改试用设置要有这页的修改权限。") : undefined}

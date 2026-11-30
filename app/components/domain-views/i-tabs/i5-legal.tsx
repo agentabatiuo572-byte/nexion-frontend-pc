@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { FileCheck2, FilePen, FileText, History, Scale } from "lucide-react";
 import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterField, Fold, Input, IrreversibleTag, ListTime, MoreMenu, Notice, Panel, RecordList, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type StateTone } from "@/app/components/rd";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchLegalTermsAdmin, type LegalTermsSection, type LegalTermsVersion } from "@/lib/admin/legal-terms-client";
 import { currentLegalTermsDateTime, normalizeLegalTermsDateTime } from "@/lib/admin/legal-terms-contract";
@@ -56,7 +56,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
   const [rows, setRows] = useState<LegalTermsVersion[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
-  const [readAt, setReadAt] = useState<number | null>(null);
+  const [readAt, setReadAt] = useState("");
   const [viewing, setViewing] = useState<number | null>(null);
   const [editing, setEditing] = useState<LegalTermsVersion | null>(null);
   const [latest, setLatest] = useState<LegalTermsVersion | null>(null);
@@ -78,7 +78,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
       const value = await fetchLegalTermsAdmin(locale, jurisdiction);
       if (sequence === requestSequence.current) {
         setRows(value);
-        setReadAt(Date.now());
+        setReadAt(businessClock(Date.now()));
       }
       return value;
     } catch (cause) {

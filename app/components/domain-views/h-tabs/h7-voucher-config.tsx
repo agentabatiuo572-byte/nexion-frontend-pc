@@ -15,7 +15,6 @@ import Link from "next/link";
 import { Ban, BellOff, CircleSlash, LayoutGrid, List, Pencil, Play, Pause, Plus, ReceiptText, RefreshCw, Send, Ticket, TicketCheck, Trash2 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, Fold, IrreversibleTag, Notice,
-  ListTime,
   PageHeader, Panel, RatioBar, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
 } from "@/app/components/rd";
 import {
@@ -31,7 +30,7 @@ import {
 } from "@/lib/admin/h7-voucher-approval";
 import { useRecoveryQueryErrors } from "@/lib/admin/use-recovery-query-errors";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { HCtx } from "./types";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -690,7 +689,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       title="代金券"
       summary="看券的投放和使用，新增、编辑、暂停或投放。"
       meta={readAt ? <span className="rd-toolbar">
-        <span><ListTime value={readAt} /> 读取（{businessZone().label}）· 打开时读取</span>
+        <span>{`${businessClock(readAt)} 读取（${businessZone().label}）· 打开时读取`}</span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refreshPage}>刷新</Button>
       </span> : undefined}
       actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blockNew()} onClick={openAdd}>新增代金券</Button> : undefined}

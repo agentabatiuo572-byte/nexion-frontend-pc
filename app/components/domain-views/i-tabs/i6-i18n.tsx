@@ -119,10 +119,10 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   const tabs = useMemo(() => [...(canReadI6 ? ["copy" as const] : []), ...(canReadI7 ? ["courses" as const] : [])], [canReadI6, canReadI7]);
   const tabIds = useTabIds();
   const [tab, setTab] = useState<TabKey | null>(null);
-  const [readAt, setReadAt] = useState<number | null>(null);
+  const [readAt, setReadAt] = useState("");
   const [reloading, setReloading] = useState(false);
   const data = ctx.content.i18nLearning;
-  useEffect(() => { if (data) setReadAt(Date.now()); }, [data]);
+  useEffect(() => { if (data) setReadAt(businessStamp(Date.now())); }, [data]);
   useEffect(() => { if (tabs.length) setTab(readTab(tabs)); }, [tabs]);
   const choose = useCallback((next: TabKey) => {
     setTab(next);
@@ -138,7 +138,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   const issues = Math.max(0, data?.stats.integrityIssues ?? 0);
   const header = (
     <PageHeader pageId="I6" title="多语言与课程" summary="管 App 文字的三语版本和学习课程。"
-      meta={readAt ? <><ListTime value={readAt} /> 读取（{BJ}）</> : undefined}
+      meta={readAt ? `${readAt.slice(11)} 读取（${BJ}）` : undefined}
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading || (ctx.contentLoading && !!data)} onClick={reload}>刷新</Button>} />
   );
   if (!tabs.length) {

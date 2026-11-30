@@ -14,7 +14,7 @@ import Link from "next/link";
 import { Copy, FilePen, FileText, Globe2, History, ListChecks, MapPinned, Plus, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
 import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, Stat, StatBand, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
-import { businessDay, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessDay, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { disclosurePublicationIssue, hasStoredDisclosureEnglish } from "@/lib/admin/disclosure-publication-diagnostic";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import type { DisclosureChapterView, DisclosureJurisdictionOption, DisclosureJurisdictionView, DisclosureVersionItemView } from "@/lib/admin/i-client";
@@ -31,7 +31,7 @@ import type { ICtx } from "./types";
 
 type TabKey = "disclosure" | "legal" | "privacy";
 /** 每个页签自己读数据，页头写当前页签的读取时间和刷新（PG-13）。failed 时区块里已有重试，页头不再放一个。 */
-export type TabHead = { readAt: number | null; busy: boolean; disabled?: boolean; failed?: boolean; refresh: () => void };
+export type TabHead = { readAt: string; busy: boolean; disabled?: boolean; failed?: boolean; refresh: () => void };
 type Lang = "zh" | "vi" | "en";
 type Editor = {
   mode: "create" | "edit";
@@ -227,7 +227,7 @@ function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | n
   return (
     <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
       meta={head && <span className="rd-toolbar">
-        {head.readAt && <span><ListTime value={head.readAt} /> 读取（{businessZone().label}）{tab === "disclosure" && "· 每 10 秒更新"}</span>}
+        {head.readAt && <span>{head.readAt} 读取（{businessZone().label}）{tab === "disclosure" && "· 每 10 秒更新"}</span>}
         {!head.failed && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>}
       </span>} />
   );
@@ -244,7 +244,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   const canQueue = has("platform_a2_read");
 
   const [refreshing, setRefreshing] = useState(false);
-  const [readAt, setReadAt] = useState<number | null>(null);
+  const [readAt, setReadAt] = useState("");
   const [queue, setQueue] = useState<A2OperationRow[]>([]);
   const [queueFailed, setQueueFailed] = useState(false);
   const [queueRead, setQueueRead] = useState(false);
@@ -293,7 +293,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       setRefreshing(false);
     }
   }, [actions, loadQueue]);
-  useEffect(() => { if (data) setReadAt(Date.now()); }, [data]);
+  useEffect(() => { if (data) setReadAt(businessClock(Date.now())); }, [data]);
   useEffect(() => { onHead("disclosure", { readAt, busy: refreshing, failed: !data, refresh: () => void refresh() }); }, [onHead, readAt, refreshing, data, refresh]);
 
   const jurisdictions = useMemo(() => data?.jurisdictions ?? [], [data]);
