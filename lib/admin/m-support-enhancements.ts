@@ -127,7 +127,7 @@ function parseFundSummary(v: unknown): SupportFundSummary {
     const s = leaves.fieldStatuses;
     if (s["deposit.total"] !== s["deposit.count"] || s["withdrawal.principal"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principal"]) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.pairs");
     return {
-      currency: typeof row.currency === "string" && /^[A-Z0-9]{2,16}$/.test(row.currency) ? row.currency : (() => { throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currency"); })(),
+      currency: typeof row.currency === "string" && row.currency.trim() ? row.currency : (() => { throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currency"); })(),
       available: leaves.value("available"),
       deposit: { total: leaves.value("deposit.total"), count: leaves.value("deposit.count") },
       withdrawal: { principal: leaves.value("withdrawal.principal"), fee: leaves.value("withdrawal.fee"), net: leaves.value("withdrawal.net"), count: leaves.value("withdrawal.count") },
