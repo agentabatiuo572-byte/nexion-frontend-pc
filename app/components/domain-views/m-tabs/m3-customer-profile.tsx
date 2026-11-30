@@ -365,7 +365,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current; setDeviceGroup(null); setPageError(e => ({ ...e, devices: "" }));
-    supportEnhancements.devices(customerId, devicePage, controller.signal).then(g => { if (!controller.signal.aborted && saved === stamp.current) setDeviceGroup(g); }).catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, devices: displayAdminError(e) })); });
+    supportEnhancements.devices(customerId, devicePage, controller.signal).then(g => { if (!controller.signal.aborted && saved === stamp.current) setDeviceGroup(g); }).catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, devices: displayAdminReadError(e) })); });
     return () => controller.abort();
   }, [customerId, epoch, devicePage, pageRetry, reload, profileScope]);
   useEffect(() => {
@@ -379,7 +379,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         if (flowPage > last) { setFlowPage(last); return; }
         setFlowGroup(g);
       })
-      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, flows: supportContractReadError(e) ?? displayAdminError(e) })); });
+      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, flows: supportContractReadError(e) ?? displayAdminReadError(e) })); });
     return () => controller.abort();
   }, [customerId, epoch, flowPage, currency, flowStatus, from, to, pageRetry, reload, profileScope]);
   // 换页、换条件时收起展开的行。
@@ -402,7 +402,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     const controller = new AbortController(), saved = stamp.current; setMaintenance(null); setMaintenanceError("");
     supportClient.maintenanceHistory(customerId, { pageNum: maintenancePage, pageSize: 10, signal: controller.signal })
       .then(v => { if (!controller.signal.aborted && saved === stamp.current) setMaintenance(v); })
-      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setMaintenanceError(displayAdminError(e)); });
+      .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setMaintenanceError(displayAdminReadError(e)); });
     return () => controller.abort();
   }, [customerId, epoch, maintenancePage, reload, profileScope]);
   useEffect(() => { setDevicePage(1); setFlowPage(1); setHistoryPage(1); setTicketPage(1); setMaintenancePage(1); setView360(false); setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError(""); }, [customerId, epoch]);
