@@ -524,12 +524,19 @@ export interface D4Bill {
   remark: string;
   createdAt: string;
   updatedAt: string;
+  /** B165：当前负责这位用户的专属客服名字；null 是没有专属客服，没有这个键是旧后端（不出这一列）。TODO(hd-impl) 回包校验。 */
+  supportAdvisorName?: string | null;
 }
+
+/** 全平台账单的一页。advisorColumn 是 B165 新后端的标记：筛到 0 条也据此出「专属客服」列。 */
+export type D4BillPage = PageResult<D4Bill> & { advisorColumn?: boolean };
 
 export interface D4UserLedger {
   userId: number;
   userNo: string;
   nickname: string;
+  /** B165：同 D4Bill.supportAdvisorName，按用户查账单只在表头写一次。TODO(hd-impl) 回包校验。 */
+  supportAdvisorName?: string | null;
   rows: D4Bill[];
   total: number;
   totals: Record<string, number>;
@@ -2028,13 +2035,17 @@ function normalizeBill(value: unknown): D4Bill {
     remark: d4OptionalString(row.remark, "bill.remark"),
     createdAt: d4String(row.createdAt, "bill.createdAt"),
     updatedAt: d4String(row.updatedAt, "bill.updatedAt"),
+    // TODO(hd-impl): B165 占位读取，未校验：键在才带上，区分「无键」和 null。
+    ...("supportAdvisorName" in row ? { supportAdvisorName: row.supportAdvisorName as string | null } : {}),
   };
 }
 
-function normalizeD4Page(value: unknown): PageResult<D4Bill> {
+function normalizeD4Page(value: unknown): D4BillPage {
   const raw = d4Object(value, "page");
   if (!Array.isArray(raw.records)) d4Invalid("page.records");
   return {
+    // TODO(hd-impl): B165 占位读取，未校验。
+    ...("advisorColumn" in raw ? { advisorColumn: raw.advisorColumn as boolean } : {}),
     total: d4Integer(raw.total, "page.total"),
     pageNum: d4Integer(raw.pageNum, "page.pageNum", 1),
     pageSize: d4Integer(raw.pageSize, "page.pageSize", 1),
@@ -2702,6 +2713,8 @@ export async function fetchD4UserLedger(userId: number, range?: Pick<D4BillQuery
     userId: d4Integer(raw.userId, "userLedger.userId", 1),
     userNo: d4String(raw.userNo, "userLedger.userNo"),
     nickname: d4OptionalString(raw.nickname, "userLedger.nickname"),
+    // TODO(hd-impl): B165 占位读取，未校验：键在才带上，区分「无键」和 null。
+    ...("supportAdvisorName" in raw ? { supportAdvisorName: raw.supportAdvisorName as string | null } : {}),
     rows: raw.rows.map(normalizeBill),
     total: d4Integer(raw.total, "userLedger.total"),
     totals: numericRecord(rawSums, "userLedger.sums"),

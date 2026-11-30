@@ -85,6 +85,25 @@
 .ddom svg text { font-family: var(--mono); }
 
 /* ============================ D4 ============================ */
+/* 账单表按 ST-76 分主次：金额是主指标加粗（14px 最多 500，VS-53）；账单号、时间是次要，辅助字号弱色（VS-50）。 */
+.d4-strong { font-weight: 500; }
+.d4-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.d4-weak { color: var(--rd-text-3); }
+/* 列宽（ST-75）：短列写死宽度；「用户」是唯一不写宽度的列，吃掉剩下的宽度，昵称至少按 180 排、放不下才省略；「专属客服」到 136 就停。 */
+.d4-bills .d4-col-user .rd-cell { width: 180px; min-width: 100%; max-width: none; }
+.d4-bills .d4-col-advisor .rd-cell { max-width: 136px; }
+/* 短列写死宽度（1440 实测的内容宽），有行、筛空、加载占位时列边界一样（DT-16）；内容更宽时照样撑开，不截金额。 */
+.d4-bills th.d4-col-bill { width: 176px; }
+.d4-bills th.d4-col-advisor { width: 152px; }
+.d4-bills th.d4-col-status { width: 76px; }
+.d4-bills th.d4-col-type { width: 108px; }
+.d4-bills th.d4-col-amount { width: 180px; }
+.d4-bills th.d4-col-time { width: 152px; }
+.d4-bills th.d4-col-action { width: 114px; }
+/* 客服名中间省略：前段省略，最后一个词留着，一格一个省略号。 */
+.d4-mid { display: flex; min-width: 0; }
+.d4-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d4-mid-tail { flex: none; white-space: nowrap; }
 .ddom .rb-row { display: grid; grid-template-columns: 88px 1fr auto auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border); font-size: 12.5px; }
 .ddom .rb-row:last-of-type { border-bottom: none; }
 .ddom .rb-row.break { background: var(--danger-soft); border-radius: 8px; padding-left: 8px; padding-right: 8px; }
