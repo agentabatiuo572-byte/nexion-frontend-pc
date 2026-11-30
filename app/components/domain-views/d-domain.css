@@ -88,19 +88,22 @@
 /* 账单表按 ST-76 分主次：金额是主指标加粗（14px 最多 500，VS-53）；账单号、时间是次要，辅助字号弱色（VS-50）。 */
 .d4-strong { font-weight: 500; }
 .d4-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.d4-weak { color: var(--rd-text-3); }
-/* 列宽（ST-75）：短列写死宽度；「用户」是唯一不写宽度的列，吃掉剩下的宽度，昵称至少按 140 排、放不下才省略；「专属客服」到 136 停，类型到 120 停（最长的第二行省略，悬停看全文）。 */
-.d4-bills .d4-col-user .rd-cell { width: 140px; min-width: 100%; max-width: none; }
-.d4-bills .d4-col-advisor .rd-cell { max-width: 136px; }
+/*
+ * 列宽和间隙（ST-75，hierarchy.md「列宽和间隙」）：数据列都收到内容宽（width 1%），列之间的空格子（.d4-gap）不占内容，
+ * 表格多出的宽度平均分给它们，相邻两列之间的空白一样宽。名字类列（用户、专属客服、按用户表的账单格）显示全文，
+ * 只在到上限时省略：昵称 240、客服名 160、类型 120（悬停和聚焦看全文）；用户编码不截（TX-28）。
+ */
+.rd-table.d4-gapped > * > tr > :is(th, td):not(.d4-gap) { width: 1%; white-space: nowrap; }
+.rd-table.d4-gapped > * > tr > :is(th, td).d4-gap { padding: 0; }
+.rd-table.d4-gapped tbody td:nth-child(even) .rd-skeleton { visibility: hidden; }  /* 加载占位不画在空格子里 */
+/* 用户列宽由页面按「昵称全文和剩余宽度的较小值」写进 --d4-user-w；昵称不撑最小宽度（width 0 + min-width 100%），放不下才省略，悬停和聚焦看全文。 */
+.rd-table.d4-gapped > * > tr > :is(th, td).d4-col-user { width: var(--d4-user-w, 1%); }
+.d4-bills .d4-col-user .rd-cell { max-width: none; }
+.d4-bills .d4-col-user .rd-cell-main { width: 0; min-width: 100%; font-weight: 500; }  /* 昵称是主信息（ST-76，14px 最多 500） */
+.d4-bills .d4-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }
+.d4-bills .d4-col-advisor .rd-cell { max-width: 160px; }
 .d4-bills .d4-col-type .rd-cell { max-width: 120px; }
-/* 短列写死宽度（1440 实测的内容宽），有行、筛空、加载占位时列边界一样（DT-16）；内容更宽时照样撑开，不截金额。 */
-.d4-bills th.d4-col-bill { width: 176px; }
-.d4-bills th.d4-col-advisor { width: 152px; }
-.d4-bills th.d4-col-status { width: 76px; }
-.d4-bills th.d4-col-type { width: 108px; }
-.d4-bills th.d4-col-amount { width: 180px; }
-.d4-bills th.d4-col-time { width: 152px; }
-.d4-bills th.d4-col-action { width: 114px; }
+.d4-unit { font-weight: 400; color: var(--rd-text-3); }  /* 金额单位同字号、400、弱色（VS-52） */
 /* 客服名中间省略：前段省略，最后一个词留着，一格一个省略号。 */
 .d4-mid { display: flex; min-width: 0; }
 .d4-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

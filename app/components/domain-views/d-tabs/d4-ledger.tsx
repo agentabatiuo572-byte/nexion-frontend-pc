@@ -4,7 +4,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeftRight, CheckCircle2, Clock3, Coins, Copy, Download, Info, Layers, Receipt, RefreshCw, Scale, Users, Wallet } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -86,6 +86,20 @@ function listTime(value: string) {
   const full = formatBusinessTimeCompact(value, "");
   if (!full) return "—";
   return <span className="d4-aux" title={full}>{full.startsWith(`${businessDay().slice(0, 4)}-`) ? full.slice(5) : full}</span>;
+}
+
+/**
+ * 列之间放空格子（hierarchy.md「列宽和间隙」）：数据列都收到内容宽，表格多出的宽度平均分进这些空格子，
+ * 相邻两列之间的空白一样宽，右对齐的数字列后面也一样。空格子不是列，读屏跳过。同 C1 的写法。
+ */
+function gapped(tag: "th" | "td", cells: ReactNode[]) {
+  return cells.filter(Boolean).flatMap((cell, index) => index === 0 ? [cell]
+    : [tag === "th" ? <th key={`gap-${index}`} className="d4-gap" aria-hidden /> : <td key={`gap-${index}`} className="d4-gap" aria-hidden />, cell]);
+}
+
+/** 金额：数字按档位（主指标 500），单位同字号、400、弱色（VS-52）。 */
+function money(value: string, asset: string, strong = false) {
+  return <><span className={strong ? "d4-strong" : undefined}>{value}</span> <span className="d4-unit">{unit(asset)}</span></>;
 }
 
 /** 专属客服名：放不下时中间省略，留最后一个词，一格只有一个省略号（Nguyễn…Hương）；悬停和聚焦看全文（Cell 量 .rd-cell-clip）。 */
@@ -635,7 +649,32 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const TIME_EXPLAIN = "时间范围两个页签共用：在一边改了查询，另一边也按新时间重读。时间精确到秒，结束时间不含所填时刻。";
   const setFrom = (from: string) => setTimeDraft((value) => ({ ...value, from }));
   const setTo = (to: string) => setTimeDraft((value) => ({ ...value, to }));
-  const columnCount = 7 + (showAdvisor ? 1 : 0) + (columns.isVisible("remark") ? 1 : 0);
+  const dataColumns = 7 + (showAdvisor ? 1 : 0) + (columns.isVisible("remark") ? 1 : 0);
+  // 用户列（hierarchy.md「列宽和间隙」②）：宽度够时显示昵称全文，不够时只收昵称（用户编码不截），多出的宽度由列间空格子均分。
+  // 别的列都收到内容宽，所以按「容器宽 − 其余各列宽」算出用户列能拿多少，取它和昵称全文宽的较小值。
+  useLayoutEffect(() => {
+    const table = document.querySelector<HTMLTableElement>("table.d4-bills");
+    const box = table?.parentElement;
+    if (!table || !box) return;
+    const fit = () => {
+      const head = table.querySelector<HTMLElement>("thead th.d4-col-user");
+      if (!head) return;
+      const others = [...table.querySelectorAll<HTMLElement>("thead th:not(.d4-gap):not(.d4-col-user)")].reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
+      const pad = parseFloat(getComputedStyle(head).paddingLeft) + parseFloat(getComputedStyle(head).paddingRight);
+      const content = Math.max(
+        head.querySelector<HTMLElement>(".rd-th-inner")?.scrollWidth ?? 0,
+        ...[...table.querySelectorAll<HTMLElement>("tbody td.d4-col-user .rd-cell-main, tbody td.d4-col-user .rd-cell-sub")].map((el) => el.scrollWidth),
+      );
+      const code = Math.max(0, ...[...table.querySelectorAll<HTMLElement>("tbody td.d4-col-user .rd-cell-sub")].map((el) => el.scrollWidth));
+      const room = box.clientWidth - others - pad;
+      table.style.setProperty("--d4-user-w", `${Math.ceil(Math.max(code, Math.min(content, room)) + pad)}px`);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [bills.records, showAdvisor, columns, loading, error, tab]);
+  const columnCount = dataColumns * 2 - 1;  // 列之间的空格子也算
 
   const globalPane = <>
     {bizNo && (
@@ -675,18 +714,18 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       <FilterField grow><Input aria-label="账单关键词" placeholder="账单号 / 用户编码 / 昵称 / 备注" value={draft.keyword} onChange={(event) => setDraft((value) => ({ ...value, keyword: event.target.value }))} /></FilterField>
     </FilterBar>
     <Panel flush icon={Receipt} tone="role-2" title="全平台账单" actions={<ColumnPicker columns={columns} />}>
-      <Table label="全平台账单" aria-busy={loading} data-tight="" className="d4-bills d-num-gap">
-        <thead><tr>
-          <Th sticky="start" className="d4-col-bill">账单</Th>
-          <Th className="d4-col-user" icon={Users} tone="users">用户</Th>
-          {showAdvisor && <Th className="d4-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服；没有写「暂无专属客服」。" /></Th>}
-          <Th className="d4-col-status">状态</Th>
-          <Th className="d4-col-type">类型</Th>
-          <Th align="right" icon={Coins} tone="money" className="d4-col-amount">金额</Th>
-          <Th className="d4-col-time">时间（{businessZone().label}）</Th>
-          {columns.isVisible("remark") && <Th>备注</Th>}
-          <Th sticky="end" className="d4-col-action">操作</Th>
-        </tr></thead>
+      <Table label="全平台账单" aria-busy={loading} data-tight="" className="d4-bills d4-gapped">
+        <thead><tr>{gapped("th", [
+          <Th key="bill" sticky="start">账单</Th>,
+          <Th key="user" className="d4-col-user" icon={Users} tone="users">用户</Th>,
+          showAdvisor && <Th key="advisor" className="d4-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服；没有写「暂无专属客服」。" /></Th>,
+          <Th key="status">状态</Th>,
+          <Th key="type" className="d4-col-type">类型</Th>,
+          <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
+          <Th key="time">时间（{businessZone().label}）</Th>,
+          columns.isVisible("remark") && <Th key="remark">备注</Th>,
+          <Th key="action" sticky="end">操作</Th>,
+        ])}</tr></thead>
         <tbody>
           {loading ? <TableLoading columns={columnCount} rows={Math.min(pageSize, 10)} />
             : error ? (
@@ -704,17 +743,19 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   const remark = formatD4Remark(row.remark);
                   return (
                     <Tr key={row.id} selected={detail?.tab === "all" && detail.id === row.id} mark={bizNo && row.bizNo === bizNo ? "hit" : undefined} onOpen={() => openDetail("all", row.id)}>
-                      <Td sticky="start"><Cell title={row.bizNo} main={<span data-mono className="d4-aux">{shortBillNo(row.bizNo)}</span>} /></Td>
-                      <Td className="d4-col-user"><Cell title={userLabel(row)} main={<span className="rd-cell-clip">{operatorNicknameText(row.nickname ?? "") || "—"}</span>} sub={<span data-mono>{row.userNo}</span>} /></Td>
-                      {showAdvisor && <Td className="d4-col-advisor">{row.supportAdvisorName
+                      {gapped("td", [
+                      <Td key="bill" sticky="start"><Cell title={row.bizNo} main={<span data-mono className="d4-aux">{shortBillNo(row.bizNo)}</span>} /></Td>,
+                      <Td key="user" className="d4-col-user"><Cell title={userLabel(row)} main={<span className="rd-cell-clip">{operatorNicknameText(row.nickname ?? "") || "—"}</span>} sub={<span data-mono>{row.userNo}</span>} /></Td>,
+                      showAdvisor && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
                         ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
-                        : <Cell main={<span className="d4-weak">暂无专属客服</span>} />}</Td>}
-                      <Td><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>
-                      <Td className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>
-                      <Td align="right"><Cell num main={<span className="d4-strong">{`${signed(row, amountDigits)} ${unit(row.asset)}`}</span>} sub={`余 ${amountText(row.balanceAfter, balanceDigits)} ${unit(row.asset)}`} /></Td>
-                      <Td><Cell num main={listTime(row.createdAt)} /></Td>
-                      {columns.isVisible("remark") && <Td><Cell title={remark.label} main={remark.label} /></Td>}
-                      <Td sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>
+                        : <Cell main={<span className="d4-aux">暂无专属客服</span>} />}</Td>,
+                      <Td key="status"><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>,
+                      <Td key="type" className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row, amountDigits), row.asset, true)} sub={`余 ${amountText(row.balanceAfter, balanceDigits)} ${unit(row.asset)}`} /></Td>,
+                      <Td key="time"><Cell num main={listTime(row.createdAt)} /></Td>,
+                      columns.isVisible("remark") && <Td key="remark"><Cell title={remark.label} main={remark.label} /></Td>,
+                      <Td key="action" sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>,
+                      ])}
                     </Tr>
                   );
                 })}
@@ -826,29 +867,32 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             "最新在前",
           ].filter(Boolean).join(" · ")}
             actions={rowBreaks > 0 ? <Check label={`只看对不上的账单（${rowBreaks} 条）`} checked={onlyBreaks} onChange={(event) => { setOnlyBreaks(event.target.checked); setUserPage(1); }} /> : undefined}>
-            <Table label="余额核对" data-tight="">
-              <thead><tr>
-                <Th>账单</Th>
-                <Th align="right" icon={Coins} tone="money">金额</Th>
-                <Th align="right">变动后余额</Th>
-                <Th>核对结果</Th>
-                <Th>时间（{businessZone().label}）</Th>
-              </tr></thead>
+            <Table label="余额核对" data-tight="" className="d4-checks d4-gapped">
+              <thead><tr>{gapped("th", [
+                <Th key="bill">账单</Th>,
+                <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
+                <Th key="balance" align="right">变动后余额</Th>,
+                <Th key="result">核对结果</Th>,
+                <Th key="time">时间（{businessZone().label}）</Th>,
+              ])}</tr></thead>
               <tbody>
                 {pageChecks.length === 0
-                  ? <TableMessage columns={5} role="status">{userData.from || userData.to ? "这段时间该用户没有账单。" : "该用户暂无账单。"}</TableMessage>
+                  ? <TableMessage columns={9} role="status">{userData.from || userData.to ? "这段时间该用户没有账单。" : "该用户暂无账单。"}</TableMessage>
                   : pageChecks.map((row) => (
                     <Tr key={row.bill.id} selected={detail?.tab === "user" && detail.id === row.bill.id} mark={row.breakDetected ? "danger" : undefined} onOpen={() => openDetail("user", row.bill.id)}>
-                      <Td><Cell title={row.bill.bizNo} main={<span data-mono className="d4-aux">{shortBillNo(row.bill.bizNo)}</span>} sub={<span title={d4SubtypeCode(row.bill.subtype) ? `业务类型原值 ${d4SubtypeCode(row.bill.subtype)}` : undefined}>{BILL_TYPE_LABELS[row.bill.billType]} · {formatD4Subtype(row.bill.subtype)}</span>} /></Td>
-                      <Td align="right"><Cell num main={<span className="d4-strong">{`${signed(row.bill, checkAmountDigits)} ${unit(row.bill.asset)}`}</span>} /></Td>
-                      <Td align="right"><Cell num main={`${amountText(row.bill.balanceAfter, checkBalanceDigits)} ${unit(row.bill.asset)}`}
-                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter, checkBalanceDigits)} ${unit(row.bill.asset)}` : undefined} /></Td>
-                      <Td>{row.breakDetected
-                        ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={`差 ${signedDiff(row.difference)} ${unit(row.bill.asset)}`} />
+                      {gapped("td", [
+                      // 账单格两行对调（hierarchy 3b）：第 1 行类型 · 明细（普通），第 2 行单号（次要、等宽、中间省略）。
+                      <Td key="bill"><Cell title={row.bill.bizNo} main={<span title={d4SubtypeCode(row.bill.subtype) ? `业务类型原值 ${d4SubtypeCode(row.bill.subtype)}` : undefined}>{BILL_TYPE_LABELS[row.bill.billType]} · {formatD4Subtype(row.bill.subtype)}</span>} sub={<span data-mono>{shortBillNo(row.bill.bizNo)}</span>} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill, checkAmountDigits), row.bill.asset)} /></Td>,
+                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter, checkBalanceDigits), row.bill.asset, true)}
+                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter, checkBalanceDigits)} ${unit(row.bill.asset)}` : undefined} /></Td>,
+                      <Td key="result">{row.breakDetected
+                        ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {signedDiff(row.difference)} {unit(row.bill.asset)}</span>} />
                         : row.settlementBucket === "UNSETTLED"
                           ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
-                          : <StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag>}</Td>
-                      <Td><Cell num main={listTime(row.bill.createdAt)} /></Td>
+                          : <StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag>}</Td>,
+                      <Td key="time"><Cell num main={listTime(row.bill.createdAt)} /></Td>,
+                      ])}
                     </Tr>
                   ))}
               </tbody>
