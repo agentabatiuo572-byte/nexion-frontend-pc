@@ -476,7 +476,7 @@ function fundLead(w: A2OperationRow): string {
   if (k1) return k1.kind === "release" ? "批准后这笔钱不再锁住" : "放宽后可能多放收益";
   if (w.operationCode === "f_unilevel_bootstrap") return "启用结算后，平台按这些比例付团队奖励";
   // 放宽范围本身不发钱，不写「多付钱」（decisions-boards-1 #1、TX-17）；审批页现有兑付红线门不变。
-  if (w.operationCode === "i7_course_reward_range_adjust") return "放宽后课程能设更高的奖励。批准时检查兑付覆盖率，低于红线不执行。";
+  if (w.operationCode === "i7_course_reward_range_adjust") return "放宽后课程能设更高的奖励。批准时检查兑付覆盖率，低于红线不执行";
   return coverageFacts(w)?.lead ?? "会让平台多付钱";
 }
 function coverageFacts(w: { operationCode?: string | null; obj?: string; after?: string; action?: string }) {

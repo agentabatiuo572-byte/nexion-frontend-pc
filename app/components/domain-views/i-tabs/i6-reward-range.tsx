@@ -286,7 +286,7 @@ export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2,
           <Field label="上限" required hint={`现在 ${amountDisplay(current.max)}`} error={show ? problems.max : undefined}>
             {(control) => <span className="i6-range-input"><NumberInput {...control} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.max} onChange={(event) => set("max", event.target.value)} />{!problems.max && sideTag(current.max, draft.max, "max")}</span>}
           </Field>
-          {show && problems.order ? <p className="rd-form-error" role="alert">{problems.order}</p> : !(show && (problems.min || problems.max)) && <p className="i6-range-hint">大于 0，上限不小于下限，最多 6 位小数</p>}
+          {show && problems.order ? <p className="rd-form-error" role="alert">{problems.order}</p> : <p className="i6-range-hint">大于 0，上限不小于下限，最多 6 位小数</p>}
         </div>
         {!problems.any && direction !== "same" && <div className="i6-range-diff">
           <div className="i6-range-diff-line">

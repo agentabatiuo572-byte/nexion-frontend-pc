@@ -607,7 +607,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const rewardRange: RangeValue = rangePreview?.range ?? { min: String(TUTORIAL_REWARD_RANGE.min), max: String(TUTORIAL_REWARD_RANGE.max) };
   // TODO(hd-impl-b154): 范围的待审批、两条写路径的结果未知、审批终态回执、草稿已保留，按 PLAN §3c #3 #6 #8、§3d 推出来；现在只按权限给可调整或只读。
   const rangeView = rangePreview?.view ?? { card: canAdjustI7Reward ? { kind: "editable" as const } : { kind: "readonly" as const }, rows: [] };
-  const rangeCanReadA2 = rangePreview?.canReadA2 ?? canReadA2;
+  // 去审批的链接按目标页是否可达给（OP-133、X03），和课程行同一个判断。
+  const rangeCanReadA2 = rangePreview?.canReadA2 ?? (canReadA2 && !!reach("/platform/audit?domain=I&tab=pending", "platform_a2_read"));
   const rangeCanPropose = rangePreview?.canPropose ?? !rewardApprovalBlocked;
   const [rangeDraft, setRangeDraft] = useState<RangeDraft | null>(null);
   useEffect(() => { if (rangePreview?.drawer) setRangeDraft(rangePreview.drawer.draft); }, [rangePreview]);
