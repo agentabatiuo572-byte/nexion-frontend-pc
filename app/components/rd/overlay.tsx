@@ -193,6 +193,7 @@ function useFocusHandoff(open: boolean, returnFocus?: () => HTMLElement | null) 
   };
   return {
     ref: attach,
+    content,
     previous,
     onOpenAutoFocus: (event: Event) => {
       event.preventDefault();
@@ -352,6 +353,8 @@ export function Decision({ note, explain, danger, others, primary }: { note?: Re
 
 /** 搜索框不算填内容，打了字照样能关。 */
 const SEARCH_INPUT = 'input[type="search"], [role="searchbox"], [data-search]';
+/** 可编辑的文字框里有字（搜索框、只读、禁用的不算）。 */
+const textFilled = (field: HTMLInputElement | HTMLTextAreaElement) => !field.matches(SEARCH_INPUT) && !field.readOnly && !field.disabled && (field instanceof HTMLTextAreaElement || TEXT_INPUT.test(field.type)) && field.value.trim() !== "";
 
 export function Modal({ title, sub, icon, tone = "neutral", onClose, children, footer, wide = false, busy = false, dirty = false, className, style, returnFocus, inputScope }: {
   title: ReactNode;
@@ -384,7 +387,12 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
   const focusTarget = useRef<HTMLElement | null>(null);
   // 填过内容后按 Esc 一直不关，只提示要关请点 ×（OP-46）；接着打字就收起提示。
   const [escHinted, setEscHinted] = useState(false);
-  useEffect(() => { typed.current = picked.current = false; setEscHinted(false); }, [inputScope]);
+  // 换步骤时点选记录清零，文字框按框里现在还在的字重算（藏起来的其他内容里填过的字照样算，OP-46）。
+  useEffect(() => {
+    picked.current = false;
+    typed.current = [...(focus.content.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].some(textFilled);
+    setEscHinted(false);
+  }, [inputScope]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => { if (!busy) onClose(); };
   const escText = "填过内容，按 Esc 不会关闭；要放弃请点右上角 ×";
   // rd 下拉、分段这类点选选中过一次，和原生勾选一样一直算填过内容（下拉弹层挂在框外，事件按组件树传到这里）。
@@ -410,8 +418,7 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
             if (event.target instanceof Element && event.target.matches(SEARCH_INPUT)) return;
             // 勾选、下拉、日期这类点选动过一次就一直算填过内容；文字框按现在有没有字算，删空了 Esc 和点空白照常关（OP-46「Esc 关闭空框」）。
             if (!(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement && TEXT_INPUT.test(event.target.type))) picked.current = true;
-            typed.current = picked.current || [...event.currentTarget.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
-              .some((field) => !field.matches(SEARCH_INPUT) && !field.readOnly && !field.disabled && (field instanceof HTMLTextAreaElement || TEXT_INPUT.test(field.type)) && field.value.trim() !== "");
+            typed.current = picked.current || [...event.currentTarget.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some(textFilled);
             setEscHinted(false);
           }}
           onPointerUp={(event) => notePick(event.target)}
