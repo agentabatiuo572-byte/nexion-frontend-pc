@@ -3232,7 +3232,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const historyResultText = shownHistory ? historyResult(shownHistory.id) : undefined;
   const historyIndex = shownHistory ? histPageRows.findIndex((h) => h.id === shownHistory.id) : -1;
   const shownActors = shownHistory ? historyActors(shownHistory.chain) : null;
-  const historyNote = shownHistory?.note.startsWith("原因:") ? { label: "原因", text: shownHistory.note.slice(3).trim() || "—" } : { label: "说明", text: shownHistory?.note || "—" };
+  // 后端在批准复核失败时给说明加「 · 复核失败:原因码」，原因码换成中文，不把代码放进判断区（OP-85）。
+  const historyNoteText = shownHistory?.note.replace(/\s*·\s*复核失败:([A-Z][A-Z0-9_]*)/, (_, code: string) => ` · ${displayAdminError(code)}`);
+  const historyNote = historyNoteText?.startsWith("原因:") ? { label: "原因", text: historyNoteText.slice(3).trim() || "—" } : { label: "说明", text: historyNoteText || "—" };
   // 已批准的券冲正：和历史表同一份总览里的审批单按单号对上，读批准时记下的结果（F1-BE-19）。
   const voucherResult = a2VoucherReversalResult(shownHistory, records?.operationQueue ?? []);
   // 同一份总览按单号找有权读取的终态审批单，处理历史自己不带快照。

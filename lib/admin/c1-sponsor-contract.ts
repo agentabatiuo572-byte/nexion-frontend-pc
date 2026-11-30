@@ -46,7 +46,7 @@ export interface SponsorPreview {
   deletedTraversed?: number | null;
   completeness: "COMPLETE" | "INCOMPLETE";
   incompleteReasons: string[];
-  previewVersion: string;
+  previewVersion: string | null;
 }
 
 export interface SponsorResult {
@@ -240,7 +240,7 @@ function readPreview(value: unknown, allowRedacted: boolean): SponsorPreview {
   return {
     subject, oldSponsor, newSponsor, affected, advisor, completeness, incompleteReasons,
     ...(!advisor || Object.hasOwn(row, "deletedTraversed") ? { deletedTraversed: exact(row.deletedTraversed, "deletedTraversed") } : {}),
-    previewVersion: text(row.previewVersion, "previewVersion"),
+    previewVersion: complete ? text(row.previewVersion, "previewVersion") : row.previewVersion === null ? null : invalid("previewVersion"),
   };
 }
 

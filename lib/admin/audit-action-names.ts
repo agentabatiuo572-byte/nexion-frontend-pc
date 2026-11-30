@@ -18,6 +18,7 @@ export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   A2_AUDIT_EXPORTED: "导出操作记录",
   A2_AUDIT_RETENTION_MANUAL_EXECUTED: "手动清理到期记录",
   A2_AUDIT_RETENTION_EXECUTED: "定时清理到期记录",
+  USER_SPONSOR_CHANGED: "修改邀请人",
   "A1_ACCESS_DENIED": "运营账号访问被拒绝",
   "A1_OPERATOR_2FA_RESET": "重置运营账号两步验证",
   "A1_OPERATOR_CREATED": "创建运营账号",

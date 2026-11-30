@@ -185,7 +185,7 @@ export function SponsorResultBlock({ preview, result }: { preview: SponsorPrevie
   return <>
     <Facts>
       <Fact k="影响人数（实际）" lead unit="人">{n(result.actualTotal)}</Fact>
-      <Fact k="提交时预览">{`${n(preview.affected.total)} 人`}{result.newMembersSinceSnapshot > 0 && ` · 审批期间新注册 ${n(result.newMembersSinceSnapshot)} 人一起改了`}</Fact>
+      <Fact k="提交时预览">{`${n(preview.affected.total)} 人 · 审批期间新注册 ${n(result.newMembersSinceSnapshot)} 人`}</Fact>
     </Facts>
     {(advisorLine || result.actualDeletedTraversed > 0) && <section className="c1sp-block">
       {advisorLine && <><div className="c1sp-sub">专属客服变更结果</div><p className="c1sp-line">{advisorLine}</p></>}

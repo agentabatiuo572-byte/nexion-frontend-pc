@@ -1017,7 +1017,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
           <Th key="status" className="c1-col-short">状态 · 等级</Th>,
           showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
-          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>,
+          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。" /></Th>,
           canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
           showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
             content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,

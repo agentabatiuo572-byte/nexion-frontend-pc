@@ -142,7 +142,8 @@ export function sponsorReplayRejection(record: SponsorPendingRecord) {
 
 function sponsorRequest(preview: SponsorPreview, reason: string, session: AdminSession): Proposal {
   const def = findHighOp(SPONSOR_OP);
-  if (!def) throw new Error("C1_SPONSOR_RESPONSE_INVALID");
+  // An INCOMPLETE preview has no version and is never submittable.
+  if (!def || preview.previewVersion === null) throw new Error("C1_SPONSOR_RESPONSE_INVALID");
   const ctx = {
     subjectUserNo: preview.subject.userNo,
     newSponsorUserNo: preview.newSponsor.userNo,
