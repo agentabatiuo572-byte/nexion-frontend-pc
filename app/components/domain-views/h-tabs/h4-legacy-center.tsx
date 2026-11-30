@@ -1522,7 +1522,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           : state === "UNKNOWN" ? { tone: "warn" as const, label: "仍未知", line: "系统也没有结果，重试也拿不到新结果；到操作记录与审批核对。" } : undefined;
         return <li key={record.commandKey}>
           <span className="h4-pending-what"><b>{subject}</b>{hiCommandChange(record) && <span className="h4-pending-change">{hiCommandChange(record)}</span>}</span>
-          <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} />（{businessZone().label}）</span>
+          <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
           {record.approvalTicket ? <StatusTag tone={pending ? "warn" : "done"}>{h4TicketResult(record.approvalTicket)}</StatusTag> : pending ? pendingTag(subject) : rejection ? <StatusTag tone="warn">{record.rejectedReceipt?.state === "REJECTED" ? "已拒绝" : "未执行"}</StatusTag> : record.replayRejection ? rejectedTag() : lookup ? <StatusTag tone={lookup.tone}>{lookup.label}</StatusTag> : expired ? expiredTag() : media ? <StatusTag tone="warn">结果未知</StatusTag> : unknownTag("proposal" in record.request ? "approval" : "direct")}
           <span className="h4-pending-actions">
             {!media && <Button size="sm" disabledReason={lookupKey ? "正在查询" : undefined} loading={lookupKey === record.commandKey} onClick={() => terminal ? void refreshSavedCommands([record], record.approvalTicket?.status === "approved") : void lookupH4Command(record)}>{terminal ? "重新读取" : rejection ? "继续处理" : "查询原操作"}</Button>}
@@ -1540,7 +1540,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         </li>;
       })}
 
-    </ul>}>关闭或刷新页面不会重新提交。</Notice>}
+    </ul>}>关闭或刷新页面不会重新提交。时间为{businessZone().label}。</Notice>}
     {stale && <Notice tone="warn" title={`没有保存：别人先改过（${stale}）`} action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>{error ? "最新值没读到；重试读取成功后再核对，你填的还在。" : "已读到最新值，你填的还在，核对后再提交。"}</Notice>}
     {(confirmed.length > 0 || released.length > 0) && <Notice tone="warn" title={raffleChecks.length ? RAFFLE_SAVE_PENDING : confirmed.length ? "已保存，但最新数据加载失败" : displayAdminError(new Error("H4_REFRESH_REQUIRED"))} action={<Button size="sm" loading={loading} onClick={() => void refreshSavedCommands(confirmed, true, released)}>重新读取</Button>}>
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}重新读取这一期后才能确认是否保存，之前不能再改。`}

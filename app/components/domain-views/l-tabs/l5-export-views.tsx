@@ -162,7 +162,7 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
           <li key={row.key}>
             <span className="l5-recovery-name">{row.action}「{row.title}」</span>
             <span className="l5-recovery-who"><span data-mono="">{row.reportId}</span> · 申请人 {row.requester}</span>
-            <span className="l5-recovery-time"><ListTime value={row.submittedAt} full /> {row.action}</span>
+            <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> {row.action}</span>
             <span className="l5-recovery-state">{row.expired
               ? <StatusTag tone="neutral" icon={Hourglass} explain="原请求超过 24 小时，不能再重试，只能查询。">已过期</StatusTag>
               : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>
