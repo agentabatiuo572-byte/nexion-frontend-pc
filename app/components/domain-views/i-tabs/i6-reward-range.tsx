@@ -7,7 +7,7 @@
  */
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
-import { CircleSlash, Clock3, FilePen, ListChecks, LockKeyhole, LockKeyholeOpen, TriangleAlert } from "lucide-react";
+import { CalendarClock, CircleSlash, Clock3, FilePen, ListChecks, LockKeyhole, LockKeyholeOpen, TriangleAlert, Zap } from "lucide-react";
 import { Button, Cell, Change, Decision, Drawer, Fact, Facts, Field, InlineRetry, Notice, NumberInput, Stat, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { TechInfo } from "../recovery-panel";
 import { rejectedTag, VerifiedReleaseButton } from "../verified-release";
@@ -262,9 +262,10 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
 }
 
 /* ============ 编辑抽屉（02、04 ①-2 ② ⑧、05 ②～④） ============ */
+/** 图标和共用确认框标题下的生效标签一致：立即生效闪电、批准后生效日历（V07）。 */
 const effectTag = (direction: RangeDirection) => direction === "tighten"
-  ? <StatusTag tone="progress" filled>立即生效</StatusTag>
-  : <StatusTag tone="progress" filled>批准后生效</StatusTag>;
+  ? <StatusTag tone="progress" icon={Zap} filled>立即生效</StatusTag>
+  : <StatusTag tone="progress" icon={CalendarClock} filled>批准后生效</StatusTag>;
 /** 改了会怎样：按画板分两行写，避开最后一行只剩几个字（README「有意分成两行的句子」）。 */
 const effectNote = (current: RangeValue, next: RangeValue, direction: RangeDirection) => {
   const to = rangeText(next);

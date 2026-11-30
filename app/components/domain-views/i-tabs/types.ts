@@ -10,8 +10,10 @@ import type { ActionConfirmReq as BaseActionConfirmReq, ConfirmReq } from "../k-
 import type { DCtx } from "../d-tabs/types";
 import type { IContentActions, IContentData } from "@/lib/admin/i-client";
 import type { ToastKind } from "@/lib/store/ui";
+import type { ReactNode } from "react";
 
-export type ActionConfirmReq = BaseActionConfirmReq & { courseRange?: "reward" | "draft" };
+/** buttonDisabledReason：只禁用确认按钮、原因进按钮提示，不另铺橙黄条（单课奖励范围的环境门用，V03）。 */
+export type ActionConfirmReq = BaseActionConfirmReq & { courseRange?: "reward" | "draft"; buttonDisabledReason?: ReactNode };
 export type { ConfirmReq, ConfirmChip } from "../k-tabs/types";
 
 /** I 域 ctx:后端 content client 是业务权威,前端仅承载弹窗和页面数据。 */

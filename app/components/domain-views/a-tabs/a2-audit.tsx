@@ -474,6 +474,9 @@ function rewardRangeAfter(w: { after: string }) {
   const bounds = /^\s*([\d.]+)\s*[–-]\s*([\d.]+)\s*UVT\s*$/.exec(w.after);
   return bounds ? `${amountDisplay(bounds[1])}–${amountDisplay(bounds[2])} UVT` : w.after;
 }
+/** 放宽单课奖励范围的处理历史：后端单名「放宽课程奖励范围」显示成和审批单同一个名字（F19、DT-14），原文在处理过程的技术信息里。 */
+const historyActionName = (h: { operationCode?: string | null; action: string }) =>
+  h.operationCode === REWARD_RANGE_OP || h.action === "放宽课程奖励范围" ? "放宽单课奖励范围" : actionName(h);
 function fundLead(w: A2OperationRow): string {
   if (w.amplifies && e1CreateApprovalState(w).unlisted) return "上架后会按新的月目标付收益，可能让平台多付钱";
   const fund = fundTicket(w);
@@ -2941,7 +2944,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const status = <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? h.st}</StatusTag>;
                   return <Tr key={h.id} selected={h.id === historyId} onOpen={() => setHistoryId(h.id)}>
                     <Td sticky="start"><Cell mono full main={h.id} /></Td>
-                    <Td grow><Cell main={actionName(h)} title={actionName(h)} /></Td>
+                    <Td grow><Cell main={historyActionName(h)} title={historyActionName(h)} /></Td>
                     <Td>{resultText ? <Cell main={status} sub={resultText} title={resultText} /> : status}</Td>
                     <Td><Cell main={historyActorText(h.chain)} /></Td>
                     <Td><Cell num main={thisYear(bizTime(h.t, h.t))} title={bizTime(h.t, h.t)} /></Td>
@@ -3297,7 +3300,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         nav={{ hasPrev: historyIndex > 0, hasNext: historyIndex >= 0 && historyIndex < histPageRows.length - 1, onPrev: () => { if (historyIndex > 0) setHistoryId(histPageRows[historyIndex - 1].id); }, onNext: () => { if (historyIndex >= 0 && histPageRows[historyIndex + 1]) setHistoryId(histPageRows[historyIndex + 1].id); } }}>
         {shownHistory && <>
           <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={[
-            { label: "操作", value: historyRange ? "放宽单课奖励范围" : actionName(shownHistory) },
+            { label: "操作", value: historyActionName(shownHistory) },
             { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? "—" },
             { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(shownHistory.chain) },
             { label: "处理时间", value: bizTime(shownHistory.t, shownHistory.t) },
