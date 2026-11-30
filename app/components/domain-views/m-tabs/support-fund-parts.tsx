@@ -5,7 +5,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import { CircleCheck, CircleHelp, CircleX, Clock3, Hourglass, LoaderCircle, ScanSearch, Send, Snowflake, Undo2, type LucideIcon } from "lucide-react";
 import type { StateTone } from "@/app/components/rd";
 import type { WithdrawalStage } from "@/lib/admin/support-funds";
-import "./m1-customer-funds.css";
+import "./m3-customer-profile.css";
 
 export const STAGE_ICON: Record<WithdrawalStage, LucideIcon> = { REVIEW: Clock3, WAITING: Hourglass, APPROVED: Send, PAYING: LoaderCircle, FROZEN: Snowflake, RECONCILING: ScanSearch, FAILED_UNREFUNDED: CircleX, RETURNED: Undo2, SUCCEEDED: CircleCheck, UNKNOWN: CircleHelp };
 export const flowStatusLabels: Record<string, string> = {

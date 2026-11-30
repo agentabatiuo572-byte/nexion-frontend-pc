@@ -404,6 +404,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_ACCOUNT_UNAVAILABLE: "当前账号没有有效的客服查看资格，请核对账号与资格。",
   SUPPORT_READ_SCOPE_INVALID: "客服查看模式无效，请重新核对当前可见范围。",
   SUPPORT_SCOPE_FORBIDDEN: "当前查询超出获准客服范围，请重新核对负责组或本人客户。",
+  SUPPORT_FUNDS_PERSONAL_SCOPE_REQUIRED: "只有「我的客户」能看资金和按「提现中」筛选，请到「我的客户」里查看。",
   SUPPORT_GROUP_NOT_FOUND: "当前获准范围内找不到这个客服组，请刷新目录。",
   SUPPORT_AGENT_NOT_FOUND: "当前范围内找不到这位专属客服，请重新选择。",
   SUPPORT_ACCOUNT_INVALID: "运营账号编号无效，请从原客服名单重新选择。",

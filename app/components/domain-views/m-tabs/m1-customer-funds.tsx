@@ -14,7 +14,7 @@ import { displayAdminReadError, supportContractReadError } from "@/lib/admin/err
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
 import { CREDITED_CODES, OrderNo, STAGE_ICON, depositTone, flowStatusLabel, sumEquals } from "./support-fund-parts";
-import "./m1-customer-funds.css";
+import "./m1-personal-workbench.css";
 
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
 /** 币种按 fund-summary 给的列（USDT、UVT 之外的照列，显示原代码，ST-21）。 */
