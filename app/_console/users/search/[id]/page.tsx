@@ -50,6 +50,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { isSupportFundDenial, isSupportScopeDenial } from "@/lib/admin/m-support-client";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
+import { readC1FundSummary } from "@/app/components/domain-views/c-tabs/c1-funds-drawer";
 import { fundReasonText, type SupportFundCurrencySummary, type SupportFundSummary } from "@/lib/admin/support-funds";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -976,18 +977,20 @@ export default function UserDetailPage() {
   const [fundReadState, setFundRead] = useState<{ key: string; summary?: SupportFundSummary; absent?: true; error?: string } | null>(null);
   const fundKey = `${readKey}|${c3UserId}`;
   useEffect(() => {
-    if (!supportScope || !c3UserId) return;
+    // 非客服入口改读 C1 单客资金概要（B164 §2、P13），和列表、资金明细同一口径。
+    // TODO(hd-impl): 按 PLAN §3.3 选读取器和授权（含 FINANCE_LEAD 只有新接口资金权；没有资金权的读者不发请求），现在先按旧的 financial 区块判断。
+    if (!c3UserId || !supportScope && (!detail?.financial || !userNo || userNo === "—")) return;
     const controller = new AbortController();
     setFundRead(null);
-    supportEnhancements.fundSummary(c3UserId, controller.signal)
+    (supportScope ? supportEnhancements.fundSummary(c3UserId, controller.signal) : readC1FundSummary(userNo, controller.signal))
       .then(summary => { if (!controller.signal.aborted) setFundRead(summary ? { key: fundKey, summary } : { key: fundKey, absent: true }); })
       .catch(error => {
         if (controller.signal.aborted) return;
-        if (isSupportFundDenial(error)) { denyRead(CUSTOMER_READ_DENIED); return; }
+        if (supportScope && isSupportFundDenial(error)) { denyRead(CUSTOMER_READ_DENIED); return; }
         setFundRead({ key: fundKey, error: supportContractReadError(error) ?? displayAdminReadError(error) });
       });
     return () => controller.abort();
-  }, [supportScope, c3UserId, fundKey, reloadTick, denyRead]);
+  }, [supportScope, c3UserId, fundKey, reloadTick, denyRead, detail?.financial, userNo]);
   // 只用这位客户、这次授权读到的概要，换客户、换账号时不先露出上一位的数。
   const fundRead = fundReadState?.key === fundKey ? fundReadState : null;
   const status = asText(profile?.status ?? summary.status, "UNKNOWN").toUpperCase();
@@ -1449,6 +1452,8 @@ export default function UserDetailPage() {
   const requestedWithdrawal = fundTotalValue("processingWithdrawalPrincipalTotal", summary.withdrawRequestedUsd);
   /** 客服范围：USDT 的资金概要（B153）。读不准、没读到时写「—」，原因进问号（F01）。 */
   const fundUsdt: SupportFundCurrencySummary | undefined = fundRead?.summary?.currencies.find((row) => row.currency === "USDT");
+  /** 资金用新口径（B153 / B164 单客概要）：客服入口一直是；非客服入口读到新接口时是，旧后端（接口不存在）退回原口径。 */
+  const newFunds = supportScope || Boolean(fundRead && !fundRead.absent);
   const fundKnown = (...keys: string[]) => Boolean(fundUsdt) && keys.every((key) => fundUsdt!.fieldStatuses[key] === "READY" || fundUsdt!.fieldStatuses[key] === "PARTIAL");
   /** 单项无权限写「无权限」（ST-39，VS-11 不带数字的文字档），不写「—」、不另说原因。 */
   const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
@@ -1475,15 +1480,15 @@ export default function UserDetailPage() {
     amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={shortTime(withdrawalRow?.createdAt)} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
     onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
   const kpis = [
-    detail.financial && { label: "钱包可用余额", value: amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: "hub-deposit" },
-    detail.deposits && { label: "累计充值", value: supportScope ? supportDeposit : fundTotalValue("creditedDepositTotal", summary.depositedUsd), unit: "USDT", tone: "role-2" as const, icon: ArrowDownToLine, group: "funds", anchor: "hub-deposit", sub: depositRecent, explain: supportScope ? <>
+    detail.financial && { label: "钱包可用余额", value: newFunds && !supportScope ? fundMoney(fundUsdt?.available, "available") : amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: "hub-deposit" },
+    detail.deposits && { label: "累计充值", value: newFunds ? supportDeposit : fundTotalValue("creditedDepositTotal", summary.depositedUsd), unit: "USDT", tone: "role-2" as const, icon: ArrowDownToLine, group: "funds", anchor: "hub-deposit", sub: depositRecent, explain: newFunds ? <>
       <p>{supportDeposit === "—" ? fundWhy("deposit.total", "deposit.count") : "已入账的充值合计。"}</p>
       <p>最近一笔：按发起时间取最新的一笔充值，链上、银行卡支付、银行转账和国际卡都算，待付款和失败的也算。</p>
     </> : <>
       {unknownNote("creditedDepositTotal")}<p>能核对到的已确认充值小计，不保证覆盖这个用户的全部历史，也不是下面列出的那些相加。读不到时写「—」，不算 0。</p>{subtotal("creditedDepositTotal")}
       <p>最近一笔：按发起时间取最新的一笔充值，链上、银行卡支付、银行转账和国际卡都算，待付款和失败的也算。</p>
     </> },
-    detail.withdrawals && { label: "累计提现", value: supportScope ? supportWithdrawal : fundTotalValue("successfulWithdrawalPrincipalTotal", summary.withdrawnUsd), unit: "USDT", tone: "role-4" as const, icon: ArrowUpFromLine, group: "funds", anchor: "hub-withdrawal", sub: withdrawalRecent, explain: supportScope ? <>
+    detail.withdrawals && { label: "累计提现", value: newFunds ? supportWithdrawal : fundTotalValue("successfulWithdrawalPrincipalTotal", summary.withdrawnUsd), unit: "USDT", tone: "role-4" as const, icon: ArrowUpFromLine, group: "funds", anchor: "hub-withdrawal", sub: withdrawalRecent, explain: newFunds ? <>
       <p>{supportWithdrawal !== "—" ? "已到账的提现本金合计。" : fundUsdt?.reasons["withdrawal.principal"] === "WITHDRAWAL_STAGE_UNKNOWN" || fundUsdt?.reasons["withdrawal.count"] === "WITHDRAWAL_STAGE_UNKNOWN" ? "有提现单的状态暂时无法确认，确认后显示累计提现和笔数。" : fundWhy("withdrawal.principal", "withdrawal.count")}</p>
       <p>最近一笔：按创建时间取最新的一笔提现，各种状态都算，不受下面列表条数限制。</p>
     </> : <>
@@ -1820,7 +1825,10 @@ export default function UserDetailPage() {
           ...(profile.supportAdvisor ? [{ label: "专属客服", value: <SupportAdvisorValue advisor={profile.supportAdvisor} /> }] : []),
           { label: "手机", value: asText(profile.phoneMasked) },
           { label: "注册时间", value: shortTime(profile.registeredAt) },
-          { label: "最近登录", value: shortTime(profile.lastLoginAt) },
+          // 最近登录后面跟 IP（只给超级管理员、风控、审计，B164 §4）；回包没有这个键（旧后端或别的角色）时不出 IP。
+          { label: "最近登录", value: Object.hasOwn(profile, "lastLoginIp") ? <>{shortTime(profile.lastLoginAt)} · {typeof profile.lastLoginIp === "string" && profile.lastLoginIp
+            ? <span data-mono>{profile.lastLoginIp}</span>
+            : <span className="rd-weak" tabIndex={0} title="这次登录没有记下能确认的 IP。">IP —</span>}</> : shortTime(profile.lastLoginAt) },
         ]}
         meta={supportScope ? <>数据时间 {readAt}（{businessZone().label}）<Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <>{readAt} 读取（{businessZone().label}）<Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限" : undefined}
@@ -1830,6 +1838,7 @@ export default function UserDetailPage() {
       {recoveryPanel}
       {writeResultNotice}
 
+      {!supportScope && fundRead?.error && <Notice tone="danger" title="资金加载失败" action={<Button size="sm" onClick={() => void load()}>重试</Button>}>{fundRead.error}</Notice>}
       {kpis.length > 0 && <StatBand label="关键数字">
         {kpis.map((kpi, index) => (
           <Stat key={kpi.label} lead={index === 0} icon={kpi.icon} tone={kpi.tone} label={kpi.label} value={kpi.value} unit={kpi.value === "—" || kpi.value === "无权限" ? undefined : kpi.unit}
@@ -1861,7 +1870,7 @@ export default function UserDetailPage() {
           ...(detail.risk?.cases !== undefined ? [[<>风险案件<Explain label="风险案件的口径" content="按最近 20 条案件算。案件读取失败时也显示 0，这个数不能证明没有案件。" /></>, `${numberLabel(detail.risk.openCaseCount)} 个未关闭`] as const] : []),
           ...(detail.financial ? [
             ["UVT 余额", amountText(summary.walletNex ?? profile.walletNex, "UVT")] as const,
-            supportScope
+            newFunds
               ? [<>提现中金额<Explain label="提现中金额的口径" content={<>{supportUnfinished === "—" && <p>{fundWhy("unfinished.count", "unfinished.principal")}</p>}<p>钱已从余额扣出、还没到账也没退回的提现本金合计。状态暂时无法确认的单不算在里面。</p></>} /></>,
                 <>{supportUnfinished === "—" || supportUnfinished === "无权限" ? supportUnfinished : `${supportUnfinished} USDT`}{unfinishedLine && <span className="rd-note c1-value-sub">{unfinishedLine}</span>}</>] as const
               : [<>提现申请额<Explain label="提现申请额的口径" content={<>{unknownNote("processingWithdrawalPrincipalTotal")}<p>能核对到的处理中提现本金小计，不是已到账的钱，也不保证覆盖全部历史。</p></>} /></>, requestedWithdrawal === "—" ? requestedWithdrawal : `${requestedWithdrawal} USDT`] as const,

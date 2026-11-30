@@ -1031,7 +1031,8 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}) {
   const normalized = normalizePage(page, pageNum, pageSize);
   const records = normalized.records.map(profile => profile?.inviter === undefined && profile?.supportAdvisor === undefined ? profile : {
     ...profile,
-    ...(profile?.inviter === undefined ? {} : { inviter: parseInvitationInviter(supportObject(profile.inviter, "profile.inviter")) }),
+    // TODO(hd-impl): B164 §5 的 inviter.navigable 先原样带过去给列表用（不校验）；接逻辑时在这里按契约校验，funds（§1）、lastLoginIp（§4）同样在这一层校验。
+    ...(profile?.inviter === undefined ? {} : { inviter: { ...parseInvitationInviter(supportObject(profile.inviter, "profile.inviter")), ...(typeof (profile.inviter as unknown as { navigable?: unknown }).navigable === "boolean" ? { navigable: (profile.inviter as unknown as { navigable: boolean }).navigable } : {}) } }),
     ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
   });
   return { ...normalized, records };

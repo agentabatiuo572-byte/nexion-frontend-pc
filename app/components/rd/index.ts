@@ -41,7 +41,7 @@ export { RdPage, useRdSurface } from "./surface";
 export { TodoFailed, TodoItem, TodoList } from "./todo-list";
 export { Timeline, type TimelineEntry } from "./timeline";
 export { RecordList, type RecordListEntry } from "./record-list";
-export { Cell, ColumnPicker, Table, TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type TableColumn, type TableColumns } from "./table";
+export { Cell, ColumnPicker, IconCell, Table, TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type TableColumn, type TableColumns } from "./table";
 export { RatioBar } from "./ratio-bar";
 export { ScaleBar, type ScaleTick } from "./scale-bar";
 export { StatusDistributionBar } from "./status-distribution";

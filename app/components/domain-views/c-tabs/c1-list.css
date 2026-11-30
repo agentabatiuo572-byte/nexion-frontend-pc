@@ -1,0 +1,46 @@
+/*
+ * C1 用户列表（boards 01A，排法 A）。
+ * 列宽（ST-75）：短列（状态 · 等级、邀请人、风险、时间）收到内容宽，多出的宽度给用户列；数字列不折行不缩字。
+ * 主次（ST-76）：主档是用户昵称和可用余额 USDT（正文字号，余额加粗 500）；普通档正文字号；次要档（编号、第二行、时间、IP、笔数）辅助字号弱色。
+ */
+.rd-table.c1-list :is(th, td).c1-col-short,
+.rd-table.c1-list :is(th, td)[data-align="right"],
+.rd-table.c1-list :is(th, td).c1-col-login { width: 1%; white-space: nowrap; }
+/* 超管满列时用户列到 72 就停（boards 定的 92 在 ST-76 的 14px 下放不下，见报告），客服名到 72（Ng…Hương）；列少的角色视图由表格把余量分给用户列。 */
+.rd-table.c1-list td.c1-col-user > .rd-cell { max-width: var(--c1-user-max, 70px); }
+.rd-table.c1-list td.c1-col-advisor > .rd-cell { max-width: 72px; }
+.rd-table.c1-list[data-cols="few"] { --c1-user-max: 280px; }
+/* 右对齐的数字列后面紧跟左对齐的列：左边多留一点，数字不贴着时间（外观 F3）。 */
+.rd-table.c1-list :is(th, td).c1-col-login { padding-left: 12px; }
+
+.c1-two { display: inline-flex; flex-direction: column; align-items: inherit; min-width: 0; }
+td[data-align="right"] > .c1-two { align-items: flex-end; }
+.c1-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); white-space: nowrap; }
+.c1-sub, .c1-aux, .c1-aux .c1-two > span { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
+.c1-strong { font-weight: 500; }
+.c1-num { font-variant-numeric: tabular-nums; }
+.c1-unit { font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
+.c1-main .c1-count { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.c1-level { color: var(--rd-text); white-space: nowrap; }
+.c1-none { color: var(--rd-text-3); }
+.c1-dash { color: var(--rd-text-3); cursor: help; }
+.c1-dash:focus-visible, .c1-failed:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.c1-failed { color: var(--rd-text-3); cursor: help; }
+.c1-time { white-space: nowrap; }
+
+/* 「提现中」金额是这一行唯一的资金按钮：正文色、直下划线（VS-06）。 */
+.c1-fund-open { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.c1-fund-open:hover { text-decoration-thickness: 2px; }
+.c1-fund-open:focus-visible, .c1-ip:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* IP：等宽，弱色；点一下选中整段（复制拿完整 IP），悬停和聚焦看全文。 */
+.c1-ip { font-family: var(--rd-font-mono); user-select: all; cursor: text; }
+.c1-ip:hover { color: var(--rd-text-2); }
+
+/* 专属客服名中间省略：只截前段，留最后一个词（Ng…Hương）。 */
+.c1-mid { display: flex; min-width: 0; }
+.c1-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-mid-head::after { content: " "; white-space: pre; }  /* 放得下时两段之间照常有空格；放不下时空格随前段一起被省略 */
+.c1-mid-tail { flex: none; white-space: pre; }
+
+.c1-ops { display: inline-flex; align-items: center; gap: 4px; }

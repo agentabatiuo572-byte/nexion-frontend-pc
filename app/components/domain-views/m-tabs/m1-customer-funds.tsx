@@ -31,7 +31,10 @@ type FlowsState = { kind: "loading" } | { kind: "idle" } | { kind: "denied" } | 
  * absent：名单已经确认是旧后端（带 includeFunds 读回来的行都没有 funds），不请求 fund-summary，直接写看不到资金（B153 旧后端降级）。
  * onDenied：读取被拒时交给抽屉判断是不是整位客户的范围被收回（只有 SUPPORT_CUSTOMER_NOT_FOUND、403），是就清名单行和明细，这里不再显示什么。
  */
-export function M1CustomerFunds({ customerId, absent = false, onDenied }: { customerId: string; absent?: boolean; onDenied: (error: unknown) => boolean }) {
+/** 读取器：M1 不传，照旧读 support-workbench；C1 资金明细传自己的（按 userKey 读 B164 §2 的两个接口），回包形状相同。 */
+export type FundsReader = Pick<typeof supportEnhancements, "fundSummary" | "fundFlows">;
+
+export function M1CustomerFunds({ customerId, absent = false, onDenied, reader = supportEnhancements }: { customerId: string; absent?: boolean; onDenied: (error: unknown) => boolean; reader?: FundsReader }) {
   const [currency, setCurrency] = useState<Currency>("USDT");
   const [summary, setSummary] = useState<SummaryState>({ kind: "loading" });
   const [summaryRead, setSummaryRead] = useState(0);
@@ -54,7 +57,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
     const controller = new AbortController();
     if (!hasSummary.current) setSummary({ kind: "loading" });
     setReloading(true);
-    supportEnhancements.fundSummary(customerId, controller.signal)
+    reader.fundSummary(customerId, controller.signal)
       .then(data => { if (controller.signal.aborted) return; hasSummary.current = data !== null; setSummary(data ? { kind: "ready", data } : { kind: "absent" }); })
       .catch(error => {
         if (controller.signal.aborted || onDeniedRef.current(error)) return;
@@ -102,7 +105,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
     const controller = new AbortController();
     setExpanded(new Set());
     // 分组请求本身的状态先看，READY 时回显和每一行已在 fundFlows 里核对过，对不上按收到的数据不完整报错（ST-37）。
-    supportEnhancements.fundFlows(customerId, asked, controller.signal)
+    reader.fundFlows(customerId, asked, controller.signal)
       .then(result => {
         if (controller.signal.aborted) return;
         const data = result.data;
