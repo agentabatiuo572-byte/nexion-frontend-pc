@@ -1,0 +1,388 @@
+"use client";
+
+/**
+ * 学习课程「单课奖励范围」（B154）：统计格、待处理行、编辑抽屉、确认框内容、超出课程清单和课程抽屉里的提示条。
+ * 这里只管样子和文字（画板 b154-reward-range-pc/boards 01～05）；状态由页面按 RewardRangeView 传进来。
+ * TODO(hd-impl-b154): 页面现在只按真实数据给「可调整 / 只读」，其余状态（待审批、结果未知、回执、冲突重建、超出清单、旧后端）
+ * 由接逻辑的代码按 PLAN v3.2 §3c、§3d 推出 RewardRangeView；预览夹具见 i6-reward-range-preview.ts（只在预览构建里生效）。
+ */
+import Link from "next/link";
+import type { ReactNode } from "react";
+import { CircleSlash, Clock3, FilePen, ListChecks, LockKeyhole, LockKeyholeOpen, TriangleAlert } from "lucide-react";
+import { Button, Cell, Change, Decision, Drawer, Fact, Facts, Field, Notice, NumberInput, Stat, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { TechInfo } from "../recovery-panel";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { amountDisplay } from "@/lib/format";
+
+export type RangeValue = { min: string; max: string };
+/** 统计格上的状态（01 ①～⑦）。 */
+export type RangeCardState =
+  | { kind: "readonly" }
+  | { kind: "editable" }
+  | { kind: "pending"; to: RangeValue }
+  | { kind: "legacy" }
+  | { kind: "unknown-direct"; to: RangeValue }
+  | { kind: "expired-direct"; to: RangeValue }
+  | { kind: "unknown-proposal"; to: RangeValue; queried: boolean }
+  | { kind: "readback-failed" };
+/** 待处理面板里范围的一行（01 A～E-2、回执；04 ⑦）。 */
+export type RangeRow =
+  | { kind: "pending"; from: RangeValue; to: RangeValue; at: string; mine?: boolean }
+  | { kind: "unknown-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string }
+  | { kind: "expired-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string }
+  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: string; commandKey: string; queried: boolean }
+  | { kind: "receipt"; status: "rejected" | "withdrawn" | "review-rejected" | "expired"; from: RangeValue; to: RangeValue; at: string; note: string }
+  | { kind: "draft-kept"; from: RangeValue; to: RangeValue; at: string; outside: number };
+export type OutsideCourse = { courseId: string; title: string; version: string; rewardNex: string };
+/** 抽屉里的提示（02 ⑥⑦、04 ①-2 ② ⑧、05 ②～④）。 */
+export type RangeDrawerNotice =
+  | { kind: "no-proposal-permission" }
+  | { kind: "locked" }
+  | { kind: "outside"; courses: OutsideCourse[] }
+  | { kind: "outside-missing" }
+  | { kind: "returned-unchanged"; current: RangeValue }
+  | { kind: "rebuilt"; opened: RangeValue; latest: RangeValue; kept: "max" | "min" | "both" };
+export type RangeDirection = "same" | "tighten" | "widen" | "mixed";
+export type RangeDraft = { min: string; max: string; touched: boolean; notices: RangeDrawerNotice[] };
+export type RewardRangeView = { card: RangeCardState; rows: RangeRow[] };
+
+export const RANGE_NAME = "单课奖励范围";
+export const RANGE_DIRECT_ACTION = "调整单课奖励范围";
+export const RANGE_PROPOSAL_ACTION = "放宽单课奖励范围";
+const APPROVER = "另一位超级管理员";
+/** 系统上限：12 位整数、6 位小数（PLAN §3c #11）。 */
+export const RANGE_MAX_TEXT = "999999999999.999999";
+/** 两个框按最长合法值（12 位整数、千分位、6 位小数，共 23 个字）定宽，所有状态同宽（V08、decisions-boards-5 #4）。 */
+const RANGE_INPUT_WIDTH = { width: "calc(23ch + 56px)" };
+/** 只在范围这条命令里换说法（PLAN §3c #10）。TODO(hd-impl-b154): 范围冲突时用它，课程草稿冲突的原中文不动。 */
+export const RANGE_CONFLICT_TEXT = "单课奖励范围刚被别人改过，这次没有修改。加载最新后再核对。";
+/** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥）。TODO(hd-impl-b154): 提交没收到结果时按路径选一句。 */
+export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「按原操作重试」，不会改两次。";
+export const RANGE_UNKNOWN_PROPOSAL_TEXT = "没收到结果，不确定审批单建了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「查询原操作」，不会建第二张单。";
+/** 按原操作重试的确认框（直接修改，没画；标题写对象，decisions-boards-9 #3）。 */
+export const RANGE_RETRY_TITLE = `按原操作重试：${RANGE_DIRECT_ACTION}`;
+export const RANGE_RETRY_DETAIL = "按原内容再发一次修改，不会改两次。理由沿用原操作。";
+
+/** 精确十进制比较：最多 6 位小数，按字符串放大成整数比，不经 Number（PLAN §3d #11）。 */
+const SCALE = 6;
+const scaled = (value: string) => {
+  const [whole, fraction = ""] = value.trim().split(".");
+  return BigInt(whole || "0") * BigInt(`1${"0".repeat(SCALE)}`) + BigInt((fraction + "0".repeat(SCALE)).slice(0, SCALE) || "0");
+};
+const DECIMAL = /^\d+(\.\d+)?$/;
+const cmp = (a: string, b: string) => { const x = scaled(a); const y = scaled(b); return x === y ? 0 : x < y ? -1 : 1; };
+export const rangeText = (range: RangeValue) => `${amountDisplay(range.min)}–${amountDisplay(range.max)}`;
+
+/** 填错的提示（02 ⑤）。范围只写在两个框下面一处，错误顶替它（VS-103）。 */
+export function rangeProblems(draft: Pick<RangeDraft, "min" | "max">) {
+  const one = (value: string, side: "下限" | "上限") => {
+    const text = value.trim();
+    if (!text) return `请输入${side}`;
+    if (!DECIMAL.test(text)) return `${side}要填数字`;
+    if ((text.split(".")[1] ?? "").length > SCALE) return "最多 6 位小数";
+    if (cmp(text, "0") <= 0) return `${side}要大于 0`;
+    if (cmp(text, RANGE_MAX_TEXT) > 0) return `${side}最多填 ${amountDisplay(RANGE_MAX_TEXT)}`;
+    return undefined;
+  };
+  const min = one(draft.min, "下限");
+  const max = one(draft.max, "上限");
+  const order = !min && !max && cmp(draft.max.trim(), draft.min.trim()) < 0 ? "上限不能小于下限" : undefined;
+  return { min, max, order, any: !!(min || max || order) };
+}
+
+/** 按改后的值判方向：任一边放宽就要审批（OP-39）。 */
+export function rangeDirection(current: RangeValue, next: Pick<RangeDraft, "min" | "max">): RangeDirection {
+  const low = cmp(next.min.trim(), current.min);
+  const high = cmp(next.max.trim(), current.max);
+  const widen = low < 0 || high > 0;
+  const tighten = low > 0 || high < 0;
+  return widen && tighten ? "mixed" : widen ? "widen" : tighten ? "tighten" : "same";
+}
+const sideTag = (current: string, next: string, side: "min" | "max") => {
+  if (!DECIMAL.test(next.trim()) || cmp(next.trim(), current) === 0) return null;
+  const looser = side === "min" ? cmp(next.trim(), current) < 0 : cmp(next.trim(), current) > 0;
+  return looser
+    ? <StatusTag tone="warn" icon={LockKeyholeOpen}>放宽</StatusTag>
+    : <StatusTag tone="neutral" icon={LockKeyhole}>收紧</StatusTag>;
+};
+
+/* ============ 统计格（01 ①～⑦） ============ */
+const CARD_EXPLAIN = (
+  <dl className="rd-pop-rows">
+    <dt>这是什么</dt><dd>每门课学完发的 UVT 都要在这个范围里</dd>
+    <dt>怎么生效</dt><dd>只收紧立即生效；任一边放宽需另一位超级管理员批准</dd>
+    <dt>收紧时</dt><dd>有课超出新范围时不生效，并列出这些课</dd>
+    <dt>已发出的奖励</dt><dd>不受影响</dd>
+    <dt>显示位置</dt><dd>用户看不到，只限制课程能填的奖励</dd>
+  </dl>
+);
+export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
+  range: RangeValue; card: RangeCardState; canReadA2: boolean; onAdjust: () => void; onRetry: () => void;
+}) {
+  const adjust = (reason?: string) => <Button size="sm" aria-label="调整单课奖励范围" disabledReason={reason} onClick={onAdjust}>调整</Button>;
+  const line = (() => {
+    switch (card.kind) {
+      case "readonly": return null;
+      case "editable": return adjust();
+      case "pending": return <><StatusTag tone="warn" icon={Clock3}>待审批</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("在等审批，批准、驳回或撤回后才能改。")}</>;
+      case "legacy": return <><span>暂不支持调整</span>{adjust("当前版本暂不支持调整范围，请联系值班人员。")}</>;
+      case "unknown-direct": return <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust("上次修改结果未知，到上方「待处理的课程操作」点「按原操作重试」。")}</>;
+      case "expired-direct": return <><StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust(canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。")}</>;
+      case "unknown-proposal": return <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.queried
+        ? "刚才没查到原审批单，到上方「待处理的课程操作」点「查询原操作」或「按原操作重试」。"
+        : "上次提交结果未知，到上方「待处理的课程操作」点「查询原操作」。")}</>;
+      case "readback-failed": return <><span>已改好，最新数据没加载出来</span><button type="button" className="rd-link i6-range-retry" onClick={onRetry}>重试</button></>;
+    }
+  })();
+  return (
+    <Stat tone="role-4" icon={ListChecks} label={RANGE_NAME} value={rangeText(range)} unit="UVT" explain={CARD_EXPLAIN}>
+      {line && <div className="i6-range-line">{line}</div>}
+    </Stat>
+  );
+}
+
+/* ============ 待处理面板里的行（01 A～E-2、回执；04 ⑦） ============ */
+const RECEIPT: Record<"rejected" | "withdrawn" | "review-rejected" | "expired", string> = { rejected: "已驳回", withdrawn: "已撤回", "review-rejected": "已驳回", expired: "已过期" };
+/** 这一行要不要把面板图标底换成橙黄：结果未知、超过 24 小时才算（V06）。 */
+export const rangeRowNeedsAttention = (row: RangeRow) => ["unknown-direct", "expired-direct", "unknown-proposal"].includes(row.kind);
+export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, onQuery, onRetry, onReadjust, onDismiss, onContinue, onDiscard }: {
+  canReadA2: boolean; auditHref: string; busy: boolean;
+  onQuery: (row: RangeRow) => void; onRetry: (row: RangeRow) => void; onReadjust: (row: RangeRow) => void; onDismiss: (row: RangeRow) => void;
+  onContinue: (row: RangeRow) => void; onDiscard: (row: RangeRow) => void;
+}): ReactNode[] {
+  const auditLink = <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link>;
+  return rows.map((row, index) => {
+    const key = `range-${row.kind}-${index}`;
+    const change = (ended?: boolean) => <span className="i6-pending-change" data-ended={ended ? "" : undefined}><Change from={rangeText(row.from)} to={`${rangeText(row.to)} UVT`} /></span>;
+    switch (row.kind) {
+      case "pending": return <li key={key}>
+        <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前不生效。">待审批</StatusTag>
+        <span className="i6-pending-what">{RANGE_PROPOSAL_ACTION}{row.mine && !canReadA2 ? <small>你发起的</small> : null}</span>
+        {change()}
+        <span className="i6-pending-at">{row.at} 提交</span>
+        <span className="i6-pending-act">{canReadA2 ? auditLink : <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>}</span>
+      </li>;
+      case "unknown-direct": return <li key={key} role="status">
+        <StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag>
+        <span className="i6-pending-what">{RANGE_DIRECT_ACTION}</span>
+        {change()}
+        <span className="i6-pending-at">{row.at} 提交</span>
+        <span className="i6-pending-act"><Button size="sm" disabled={busy} onClick={() => onRetry(row)}>按原操作重试</Button></span>
+        <span className="i6-pending-note">没收到结果，不确定改了没有。点「按原操作重试」会原样再发一次，不会改两次。 <TechInfo commandKey={row.commandKey} /></span>
+      </li>;
+      case "expired-direct": return <li key={key} role="status">
+        <StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag>
+        <span className="i6-pending-what">{RANGE_DIRECT_ACTION}</span>
+        {change()}
+        <span className="i6-pending-at">{row.at} 提交</span>
+        <span className="i6-pending-act">{canReadA2 ? auditLink : null}</span>
+        <span className="i6-pending-note">{canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。"} <TechInfo commandKey={row.commandKey} /></span>
+      </li>;
+      case "unknown-proposal": return <li key={key} role="status">
+        <StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag>
+        <span className="i6-pending-what">{RANGE_PROPOSAL_ACTION}</span>
+        {change()}
+        <span className="i6-pending-at">{row.at} 提交</span>
+        <span className="i6-pending-act">
+          <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>
+          <Button size="sm" disabled={busy && row.queried} disabledReason={row.queried ? undefined : "先查询原操作"} onClick={() => onRetry(row)}>按原操作重试</Button>
+        </span>
+        <span className="i6-pending-note">{row.queried
+          ? "刚才没查到原审批单，记录保留。点「按原操作重试」按原内容再提交一次，不会建第二张单。"
+          : "没收到结果，不确定审批单建了没有。先点「查询原操作」；没查到再点「按原操作重试」，不会建第二张单。"} <TechInfo commandKey={row.commandKey} /></span>
+      </li>;
+      case "receipt": return <li key={key}>
+        <StatusTag tone="done" icon={CircleSlash}>{RECEIPT[row.status]}</StatusTag>
+        <span className="i6-pending-what">{RANGE_PROPOSAL_ACTION}</span>
+        {change(true)}
+        <span className="i6-pending-at">{row.at} 处理</span>
+        <span className="i6-pending-act">
+          {row.status !== "expired" && <Button size="sm" onClick={() => onReadjust(row)}>重新调整</Button>}
+          <Button size="sm" variant="ghost" onClick={() => onDismiss(row)}>知道了</Button>
+        </span>
+        <span className="i6-pending-note">{row.note}</span>
+      </li>;
+      case "draft-kept": return <li key={key}>
+        <StatusTag tone="neutral" icon={FilePen}>草稿已保留</StatusTag>
+        <span className="i6-pending-what">{RANGE_DIRECT_ACTION}</span>
+        {change()}
+        <span className="i6-pending-at">{row.at} 保留</span>
+        <span className="i6-pending-act">
+          <Button size="sm" onClick={() => onContinue(row)}>继续修改</Button>
+          <Button size="sm" variant="ghost" onClick={() => onDiscard(row)}>放弃这份草稿</Button>
+        </span>
+        <span className="i6-pending-note">有 {row.outside} 门课超出新范围。处理完点「继续修改」，会重新加载范围再核对。</span>
+      </li>;
+    }
+  });
+}
+
+/* ============ 编辑抽屉（02、04 ①-2 ② ⑧、05 ②～④） ============ */
+const effectTag = (direction: RangeDirection) => direction === "tighten"
+  ? <StatusTag tone="progress" icon={Clock3} filled>立即生效</StatusTag>
+  : <StatusTag tone="progress" icon={Clock3} filled>批准后生效</StatusTag>;
+/** 改了会怎样：按画板分两行写，避开最后一行只剩几个字（README「有意分成两行的句子」）。 */
+const effectNote = (current: RangeValue, next: RangeValue, direction: RangeDirection) => {
+  const to = rangeText(next);
+  if (direction === "tighten") return <><p>改成 {to}：之后课程奖励只能填 {to} UVT。</p><p>有课超出时范围不改，会列出这些课。</p></>;
+  if (direction === "widen") return <><p>改成 {to}：{APPROVER}批准后，课程奖励可填 {to} UVT。</p><p>批准前还是 {rangeText(current)} UVT。</p></>;
+  return <p>改成 {to}：{APPROVER}批准后生效，批准前还是 {rangeText(current)} UVT；批准时再查课程，有课超出就不执行。</p>;
+};
+/** 冲突重建后的说明（05 ②～④）：改过的一边留着，没改的取最新；没变的一边写「仍为」（decisions-boards-3 F9）。 */
+const rebuiltText = (notice: Extract<RangeDrawerNotice, { kind: "rebuilt" }>, draft: RangeDraft, direction: RangeDirection) => {
+  if (notice.kept === "both") return <p>你改的下限 {amountDisplay(draft.min.trim())} 和上限 {amountDisplay(draft.max.trim())} 都留着。理由要重新填。</p>;
+  const keptSide = notice.kept === "max" ? "上限" : "下限";
+  const otherSide = notice.kept === "max" ? "下限" : "上限";
+  const kept = amountDisplay((notice.kept === "max" ? draft.max : draft.min).trim());
+  const latest = notice.kept === "max" ? notice.latest.min : notice.latest.max;
+  const changed = cmp(latest, notice.kept === "max" ? notice.opened.min : notice.opened.max) !== 0;
+  const other = changed ? `${otherSide}换成最新的 ${amountDisplay(latest)}` : `${otherSide}仍为 ${amountDisplay(latest)}`;
+  return direction === "widen" || direction === "mixed"
+    ? <><p>你改的{keptSide} {kept} 留着，{other}。</p><p>现在{keptSide}是放宽，要审批；理由要重新填。</p></>
+    : <p>你改的{keptSide} {kept} 留着，{other}。理由要重新填。</p>;
+};
+export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2, auditHref, onChange, onClose, onSubmit, onOpenCourse }: {
+  open: boolean; current: RangeValue; draft: RangeDraft; canPropose: boolean; canReadA2: boolean; auditHref: string;
+  onChange: (next: RangeDraft) => void; onClose: () => void; onSubmit: (direction: RangeDirection) => void; onOpenCourse: (course: OutsideCourse) => void;
+}) {
+  const problems = rangeProblems(draft);
+  const show = draft.touched;
+  const direction = problems.any ? "same" : rangeDirection(current, draft);
+  const next = { min: draft.min.trim(), max: draft.max.trim() };
+  const locked = draft.notices.some((notice) => notice.kind === "locked");
+  const needsApproval = direction === "widen" || direction === "mixed";
+  const primaryReason = problems.any ? (show ? "先改好标出的项" : undefined) : direction === "same" ? "上下限和现在一样，改一个数再提交" : locked ? "先等这张审批结束" : undefined;
+  const hideApproval = needsApproval && !canPropose;
+  const set = (side: "min" | "max", value: string) => onChange({ ...draft, [side]: value });
+  const blur = () => { if (!draft.touched) onChange({ ...draft, touched: true }); };
+  const notice = (item: RangeDrawerNotice, index: number) => {
+    switch (item.kind) {
+      case "no-proposal-permission": return <Notice key={index} tone="neutral">放宽要「提交审批」权限，这个账号没有；只收紧可以直接改。</Notice>;
+      case "locked": return <Notice key={index} tone="warn" action={canReadA2 ? <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link> : undefined}>
+        <p>在等审批，批准、驳回或撤回后才能改。</p>{!canReadA2 && <p>请有审批查看权限的人核对进度。</p>}
+      </Notice>;
+      case "outside": {
+        const courses = new Set(item.courses.map((course) => course.courseId)).size;
+        return <div key={index} className="rd-stack">
+          <Notice tone="warn" title={`有 ${courses} 门课超出新范围，这次没有修改`}>先把这些课调进范围再提交：上线课调奖励要审批，草稿直接改。</Notice>
+          <OutsideCourses courses={item.courses} onOpen={onOpenCourse} />
+        </div>;
+      }
+      case "outside-missing": return <Notice key={index} tone="warn" title="有课超出新范围，这次没有修改">超出的课程清单没加载出来。点「修改范围」再提交一次，会重新检查超出的课。</Notice>;
+      case "returned-unchanged": return <Notice key={index} tone="neutral">已重新加载，范围没被别人改过，还是 {rangeText(item.current)} UVT。核对后再提交，会重新检查课程。</Notice>;
+      case "rebuilt": return null;
+    }
+  };
+  const rebuilt = draft.notices.find((item): item is Extract<RangeDrawerNotice, { kind: "rebuilt" }> => item.kind === "rebuilt");
+  return (
+    <Drawer open={open} onClose={onClose} title={RANGE_DIRECT_ACTION} icon={ListChecks}
+      footer={<Decision others={<Button onClick={onClose}>取消</Button>}
+        primary={hideApproval ? undefined : <Button variant="primary" disabledReason={primaryReason} onClick={() => { if (problems.any) { blur(); return; } onSubmit(direction); }}>{needsApproval ? "提交审批" : "修改范围"}</Button>} />}>
+      <div className="rd-stack i6-range-form">
+        {rebuilt && <Notice tone="warn" title={`范围刚被改成 ${rangeText(rebuilt.latest)} UVT`}>{rebuiltText(rebuilt, draft, direction)}</Notice>}
+        <div className="i6-range-fields" onBlur={blur}>
+          <Field label="下限" required hint={`现在 ${amountDisplay(current.min)}`} error={show ? problems.min : undefined}>
+            {(control) => <span className="i6-range-input"><NumberInput {...control} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.min} onChange={(event) => set("min", event.target.value)} />{!problems.min && sideTag(current.min, draft.min, "min")}</span>}
+          </Field>
+          <Field label="上限" required hint={`现在 ${amountDisplay(current.max)}`} error={show ? problems.max : undefined}>
+            {(control) => <span className="i6-range-input"><NumberInput {...control} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.max} onChange={(event) => set("max", event.target.value)} />{!problems.max && sideTag(current.max, draft.max, "max")}</span>}
+          </Field>
+          {show && problems.order ? <p className="rd-form-error" role="alert">{problems.order}</p> : !(show && (problems.min || problems.max)) && <p className="i6-range-hint">大于 0，上限不小于下限，最多 6 位小数</p>}
+        </div>
+        {!problems.any && direction !== "same" && <div className="i6-range-diff">
+          <div className="i6-range-diff-line">
+            <span className="i6-range-diff-now">现在 {rangeText(current)} UVT</span>
+            <span aria-hidden>→</span><span className="rd-sr-only">改为</span>
+            <span>改后 <b>{rangeText(next)} UVT</b></span>
+            {effectTag(direction)}
+          </div>
+          <div className="i6-range-diff-note">{effectNote(current, next, direction)}</div>
+        </div>}
+        {draft.notices.map(notice)}
+      </div>
+    </Drawer>
+  );
+}
+
+/** 超出新范围的课（04 ①-2）：只列后端给的四样，不推断当前或草稿（PLAN §3d #5）。同一门课同一版本两行时下面写一句（decisions-boards-1 #2）。 */
+function OutsideCourses({ courses, onOpen }: { courses: OutsideCourse[]; onOpen: (course: OutsideCourse) => void }) {
+  return (
+    <Table label="超出新范围的课">
+      <thead><tr><Th>课程</Th><Th>版本</Th><Th align="right">奖励（UVT）</Th><Th align="right">操作</Th></tr></thead>
+      <tbody>
+        {courses.map((course, index) => {
+          const twin = courses.filter((other) => other.courseId === course.courseId && other.version === course.version);
+          const last = twin.length > 1 && twin[twin.length - 1] === course;
+          return [
+            <Tr key={`${course.courseId}-${index}`}>
+              <Td grow><Cell main={course.title} sub={<span data-mono>{course.courseId}</span>} /></Td>
+              <Td><Cell main={course.version} /></Td>
+              <Td align="right"><Cell num main={amountDisplay(course.rewardNex)} /></Td>
+              <Td align="right" data-fit=""><Button size="sm" onClick={() => onOpen(course)}>打开课程</Button></Td>
+            </Tr>,
+            last ? <Tr key={`${course.courseId}-${index}-twin`}><Td colSpan={4}><span className="i6-range-twin">同一版本列了两个奖励，打开课程核对</span></Td></Tr> : null,
+          ];
+        })}
+      </tbody>
+    </Table>
+  );
+}
+
+/* ============ 确认框（03、04 ①-1、05 ①） ============ */
+/** 确认框的内容。TODO(hd-impl-b154): run 接 PATCH reward-range 或 A2 提案 i7_course_reward_range_adjust，blockedReason 由提交结果给。 */
+export function rewardRangeConfirmContent(current: RangeValue, next: RangeValue, direction: RangeDirection) {
+  const approval = direction === "widen" || direction === "mixed";
+  const to = rangeText(next);
+  return {
+    action: approval ? RANGE_PROPOSAL_ACTION : RANGE_DIRECT_ACTION,
+    title: approval ? `提交审批：${RANGE_PROPOSAL_ACTION}` : RANGE_DIRECT_ACTION,
+    effect: approval
+      ? <StatusTag tone="progress" filled explain="另一位超级管理员在「操作记录与审批」批准后才改；兑付覆盖率低于红线时不能批准。">批准后生效</StatusTag>
+      : <StatusTag tone="progress" filled>立即生效</StatusTag>,
+    impact: approval ? (direction === "mixed" ? `批准后课程奖励只能填 ${to} UVT。` : `批准后课程奖励可填 ${to} UVT。`) : `之后课程奖励只能填 ${to} UVT。`,
+    facts: <Facts>
+      <Fact k={RANGE_NAME} unit="UVT"><Change from={rangeText(current)} to={to} /></Fact>
+      {approval ? <>
+        <Fact k="谁来批">另一位超级管理员（需有审批批准和课程调奖权限）</Fact>
+        <Fact k="批准前">还是 {rangeText(current)} UVT</Fact>
+        {direction === "mixed" && <Fact k="批准时">再查一次课程，有课不在 {to} UVT 里就不执行</Fact>}
+      </> : <Fact k="有课超出时">范围不改，列出这些课</Fact>}
+      <Fact k="已发出的奖励">不受影响</Fact>
+    </Facts>,
+    confirmLabel: approval ? "提交审批" : "确认修改",
+    reasonPlaceholder: "写清调整原因和依据",
+  };
+}
+/** 收紧被超出课程拦下时框里的提示（04 ①-1）：框不关，「查看课程」回到抽屉看清单。 */
+export const rangeOutsideBlocked = (courses: number, onView: () => void) => (
+  <span className="rd-toolbar"><span><b>有 {courses} 门课超出新范围，这次没有修改</b><br />点「查看课程」回到抽屉看是哪几门。</span><Button size="sm" onClick={onView}>查看课程</Button></span>
+);
+/** 两条写路径结果未知时框里的提示（03 ⑤⑥）。TODO(hd-impl-b154): 真提交没收到结果时由共用确认框的结果未知分支显示，这里只给预览用。 */
+export const rangeUnknownBlocked = (text: string) => <span><b>结果未知</b><br />{text}</span>;
+
+/* ============ 课程「详情与版本」抽屉里的范围提示条（04 ③～⑥） ============ */
+export type RangeCourseNotice =
+  | { kind: "online"; reward: string; next: RangeValue; canAct: boolean }
+  | { kind: "draft"; reward: string; next: RangeValue; canAct: boolean }
+  | { kind: "version-draft"; version: string; reward: string; next: RangeValue; canAct: boolean }
+  | { kind: "moved"; version: string; reward: string; listed: string; next: RangeValue };
+export function RangeCourseNoticeBar({ notice, onAdjustReward, onEdit, onEditVersion }: {
+  notice: RangeCourseNotice; onAdjustReward: () => void; onEdit: () => void; onEditVersion: () => void;
+}) {
+  const range = `${rangeText(notice.next)} UVT`;
+  switch (notice.kind) {
+    case "online": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" onClick={onAdjustReward}>调奖励</Button> : undefined}>
+      {notice.canAct ? `学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。调奖励要审批，批准后再回来提交范围。`
+        : `学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。调奖励要审批，请有课程调奖和提交审批权限的人处理。`}
+    </Notice>;
+    case "draft": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" onClick={onEdit}>编辑</Button> : undefined}>
+      {notice.canAct ? `这门草稿课学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。改好奖励保存草稿后，再回来提交范围。`
+        : `这门草稿课学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。请有课程编辑权限的人改奖励。`}
+    </Notice>;
+    case "version-draft": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" onClick={onEditVersion}>编辑版本草稿</Button> : undefined}>
+      {notice.canAct ? `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。改好后保存，再回来提交范围。`
+        : `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。请有课程编辑权限的人改奖励。`}
+    </Notice>;
+    case "moved": return <Notice tone="warn">线上已换成 {notice.version}（{amountDisplay(notice.reward)} UVT），已在拟改的 {range} 里。回范围抽屉重新提交即可；下面的 {notice.listed} 是历史版本，只供核对。</Notice>;
+  }
+}

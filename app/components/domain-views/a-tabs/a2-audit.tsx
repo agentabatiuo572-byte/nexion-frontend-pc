@@ -239,6 +239,7 @@ function approvalExecutorLabel(w: A2OperationRow) {
   if (/^调整创世参数 · /.test(w.action)) return "另一位有审批批准权限和该参数业务权限的超级管理员";
   if (["提高旧活动奖励", "放宽转盘奖项配置", "新增转盘奖项", "删除转盘奖项并提高安慰奖", "提高转盘奖项概率",
     "首次发布奖励课程", "发布奖励课程版本", "回滚至有奖励的课程版本"].includes(w.action)) return "另一位有审批批准权限的超级管理员";
+  if (w.operationCode === "i7_course_reward_range_adjust") return "另一位有审批批准和课程调奖权限的超级管理员";
   if (w.action === "调整设备型号" || w.action === "发布手机可跑任务") return "另一位超级管理员（需有商品修改权限）";
   if (w.action === "发布规则任务") return "另一位超级管理员（需有任务池修改权限和审批批准权限）";
   // 后端存的「门槛者」只是占位叫法（A2-BE-02）。
@@ -474,6 +475,8 @@ function fundLead(w: A2OperationRow): string {
   const k1 = k1TicketView(w);
   if (k1) return k1.kind === "release" ? "批准后这笔钱不再锁住" : "放宽后可能多放收益";
   if (w.operationCode === "f_unilevel_bootstrap") return "启用结算后，平台按这些比例付团队奖励";
+  // 放宽范围本身不发钱，不写「多付钱」（decisions-boards-1 #1、TX-17）；审批页现有兑付红线门不变。
+  if (w.operationCode === "i7_course_reward_range_adjust") return "放宽后课程能设更高的奖励。批准时检查兑付覆盖率，低于红线不执行。";
   return coverageFacts(w)?.lead ?? "会让平台多付钱";
 }
 function coverageFacts(w: { operationCode?: string | null; obj?: string; after?: string; action?: string }) {
@@ -2018,6 +2021,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     if (fund?.kind === "f5Reissue" && fund.ids.length) return fund.ids.length <= REISSUE_INLINE
       ? <>奖励记录 <span data-mono className="a2-code">{fund.ids.join("、")}</span></> : `${fund.ids.length} 笔奖励记录（记录号见下方）`;
     if (w.operationCode === "f_unilevel_bootstrap") return objectText(w);
+    if (w.operationCode === "i7_course_reward_range_adjust") return "单课奖励范围";
     // 整组政策单（七层结算、好友奖励政策、首次配置等）后端写的对象是 current，不是运营要对照的编号。
     if (w.obj === "current" && !w.objDisplayName) {
       const object = objectText(w);
@@ -2732,7 +2736,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const tags = <>
       {pendingTicketIds.has(w.id) && <StatusTag tone="warn" explain={PENDING_LOCK}>结果未知</StatusTag>}
       {w.sos && <StatusTag tone="danger" icon={Siren}>应急</StatusTag>}
-      {amplifies && (enablesAutoPayout(fundTicket(w)) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
+      {amplifies && (enablesAutoPayout(fundTicket(w)) || w.operationCode === "i7_course_reward_range_adjust" ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
       {/* 覆盖率挡住批准：行里标「暂不能批准」，完整原因和下一步常显在列表上方（OP-126）。 */}
       {canDecide(w, "approve") && h5ApproveBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
     </>;
@@ -3233,14 +3237,15 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         explain="手机号、地址等隐私信息只以加密编号保存，导出时也会隐藏。"
         nav={{ hasPrev: logIndex > 0, hasNext: logIndex >= 0 && logIndex < logPageRows.length - 1, onPrev: () => { if (logIndex > 0) setLogId(logPageRows[logIndex - 1].id); }, onNext: () => { if (logIndex >= 0 && logPageRows[logIndex + 1]) setLogId(logPageRows[logIndex + 1].id); } }}>
         {shownLog && <>
-          <JudgmentPoints rows={[
+          <JudgmentPoints title="记录内容" rows={[
             { label: "动作", value: logActionShown(shownLog).text },
             { label: shownLog.action === "A1_SUPER_ADMIN_BREAK_GLASS_RECOVERED" ? "执行人 / 角色" : "操作者 / 角色", icon: Users, tone: "users", value: logRoleText(shownLog.role) ? `${shownLog.actor} · ${logRoleText(shownLog.role)}` : shownLog.actor },
             // 对象是「类型 · 编号」，编号可能是整串 UUID：不用不换行的 a2-code，在「·」后面折行，不把抽屉撑出横向滚动。
             { label: "对象", value: F_BATCH_DIGEST.test(shownLog.obj) || fBatchLogItems(shownLog) ? "整批调整的团队参数" : [shownLogObject?.kind, shownLogObject?.id].filter(Boolean).join(" · ") },
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
             ...(fBatchLogItems(shownLog) || shownLogE1 ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
-            { label: "原因", value: shownLog.reason || "—" },
+            { label: "操作理由", value: shownLog.reason || "—" },
+            // TODO(hd-impl-b154): I7_LEARNING_REWARD_RANGE_CHANGED 的前后值按 detailJson 原文保留两界十进制，写成「1–150 → 1–300 UVT」；批准生效那条加「关联审批单」（业务记录 detail 的 a2OperationId，不是操作编号，§3d #7）。
           ]} />
           {fBatchLogItems(shownLog) && <A2BatchReview items={fBatchLogItems(shownLog)!} />}
           {shownLogE1 && <A2ChangeReview before={shownLogE1.before} after={shownLogE1.after} operationCode={shownLogE1.operationCode} />}

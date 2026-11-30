@@ -778,7 +778,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
     {versionManager && <AppVersionManager key={session?.adminId} />}
     <div className="a3-page" hidden={versionManager}>
       <PageHeader pageId="A3" title="系统配置" summary="平台时区、App 分享下载、公开说明和全局开关。"
-        meta={readAt ? `${readAt} 读取（${businessZone().label}）` : undefined}
+        meta={readAt ? `${readAt} 加载（${businessZone().label}）` : undefined}
         readOnly={!anyWrite && overview ? "你只能查看" : undefined}
         actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refreshOverview(); setCalendarNonce((value) => value + 1); }}>刷新</Button>} />
 

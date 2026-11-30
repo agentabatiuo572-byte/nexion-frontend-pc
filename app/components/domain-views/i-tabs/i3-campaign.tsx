@@ -1083,7 +1083,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   const scheduleOriginal = pending.find((row) => row.commandKey === schedulePendingKey);
   const scheduleRetryReason = scheduleOriginal ? campaignRetryProblem(scheduleOriginal) : undefined;
 
-  const readStamp = readAt ? `${businessClock(readAt)} 读取（${businessZone().label}）` : "";
+  const readStamp = readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "";
   const header = (
     <PageHeader
       pageId="I3"
