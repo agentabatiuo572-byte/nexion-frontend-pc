@@ -6,7 +6,7 @@
  * READY / PARTIAL 写值，UNKNOWN / ERROR 写「—」并在悬停写原因，FORBIDDEN 写「无权限」。
  */
 import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert, UserRound, UserRoundX } from "lucide-react";
-import { Cell, IconCell } from "@/app/components/rd";
+import { Cell, IconCell, IconTip } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { businessDay, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -88,15 +88,16 @@ function piece(funds: SupportListFunds, paths: ListFundPath[], value: string | n
   if (paths.every((path) => ready(funds, path)) && value !== null && value !== undefined) return { kind: "value", text: value, zero: Number(value) === 0 };
   return { kind: "dash", why: why(funds, paths) };
 }
+/** 「—」可聚焦，悬停和聚焦都出原因（ST-45、CP-45）。 */
 function Dash({ why: reason }: { why: string }) {
-  return <span className="c1-dash" tabIndex={0} title={reason} aria-label={`— ${reason}`}>—</span>;
+  return <IconTip label={reason}><span className="c1-dash" tabIndex={0} aria-label={`— ${reason}`}>—</span></IconTip>;
 }
 const Denied = () => <span className="rd-weak">无权限</span>;
 
 /** 可用余额：USDT 一行（主档，加粗），UVT 第二行（次要档）。旧后端没有资金块时传 legacy（walletUsdt、walletNex）。 */
 export function BalanceCell({ funds, legacy }: { funds?: SupportListFunds; legacy?: { usdt: string | null; uvt: string | null } }) {
   if (funds?.status === "ERROR") {
-    return <span className="c1-failed" tabIndex={0} title="这一行资金加载失败，点「刷新」重试。">加载失败</span>;
+    return <IconTip label="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" tabIndex={0}>加载失败</span></IconTip>;
   }
   const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: Number(legacy.usdt) === 0 } : { kind: "dash", why: "" };
   const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: Number(legacy.uvt) === 0 } : { kind: "dash", why: "" };
@@ -150,9 +151,11 @@ export function IpText({ ip }: { ip: string }) {
   const long = ip.includes(":") && ip.length > 18;
   const shown = long ? `${ip.slice(0, 8)}…${ip.slice(ip.lastIndexOf(":"))}` : ip;
   return (
-    <span className="c1-ip" tabIndex={0} title={ip} aria-label={`IP ${ip}`}
-      onClick={(event) => event.stopPropagation()}
-      onCopy={(event) => { event.clipboardData.setData("text/plain", ip); event.preventDefault(); }}>{shown}</span>
+    <IconTip label={ip}>
+      <span className="c1-ip" tabIndex={0} aria-label={`IP ${ip}`}
+        onClick={(event) => event.stopPropagation()}
+        onCopy={(event) => { event.clipboardData.setData("text/plain", ip); event.preventDefault(); }}>{shown}</span>
+    </IconTip>
   );
 }
 

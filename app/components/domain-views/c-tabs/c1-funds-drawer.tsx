@@ -61,7 +61,7 @@ export function C1FundsDrawer({ user, onClose }: { user: { userKey: string; name
   const [ending, setEnding] = useState<{ key: string; kind: Ending } | null>(null);
   const shown = user && ending?.key === user.userKey ? ENDINGS[ending.kind] : null;
   return (
-    <Drawer open={user !== null} onClose={onClose} title="资金明细" icon={Wallet} tone="role-1" wide
+    <Drawer open={user !== null} onClose={() => { setEnding(null); onClose(); }} title="资金明细" icon={Wallet} tone="role-1" wide
       sub={user && <>{user.name && <>{user.name} · </>}<span data-mono>{user.userNo}</span></>}>
       {user && (shown
         ? <div className="m1-funds"><BlockState state={ending?.kind === "absent" ? "empty" : "denied"} title={shown.title} detail={shown.detail} /></div>

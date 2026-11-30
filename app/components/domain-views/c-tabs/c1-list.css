@@ -7,7 +7,8 @@
 .rd-table.c1-list :is(th, td)[data-align="right"],
 .rd-table.c1-list :is(th, td).c1-col-login { width: 1%; white-space: nowrap; }
 /* 超管满列时用户列到 72 就停（boards 定的 92 在 ST-76 的 14px 下放不下，见报告），客服名到 72（Ng…Hương）；列少的角色视图由表格把余量分给用户列。 */
-.rd-table.c1-list td.c1-col-user > .rd-cell { max-width: var(--c1-user-max, 70px); }
+.rd-table.c1-list td.c1-col-user > .rd-cell { max-width: none; }
+.rd-table.c1-list td.c1-col-user .rd-cell-main { max-width: var(--c1-user-max, 70px); }  /* 只截昵称，用户编码不截（TX-28） */
 .rd-table.c1-list td.c1-col-advisor > .rd-cell { max-width: 72px; }
 .rd-table.c1-list[data-cols="few"] { --c1-user-max: 280px; }
 /* 右对齐的数字列后面紧跟左对齐的列：左边多留一点，数字不贴着时间（外观 F3）。 */

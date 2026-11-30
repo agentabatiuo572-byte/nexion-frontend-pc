@@ -772,7 +772,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   return <>
     <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
-      guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「导出名单」这件事不适用。</p>}
+      guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「技术信息」里的导出步骤不适用。</p>}
       meta={canRead && <span className="rd-toolbar">
         <span>{readAt && `${businessClock(readAt)} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
@@ -908,13 +908,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <thead><tr>
           <Th sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>
           <Th className="c1-col-short">状态 · 等级</Th>
-          {showInviter && <Th className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>}
+          {showInviter && <Th className="c1-col-short"><Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。">邀请人</Explain></Th>}
           {advisorVisible && <Th className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>}
           {canReadRisk && <Th icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>}
-          {showBalance && <Th align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
-            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>}
-          {showFunds && <Th align="right" className="c1-col-num">提现中（USDT）<Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>}
-          {totalsVisible && <Th align="right" className="c1-col-num">累计充值 / 提现（USDT）<Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>}
+          {showBalance && <Th align="right" icon={Coins} tone="money" className="c1-col-num"><Explain label="可用余额的口径"
+            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Explain></Th>}
+          {showFunds && <Th align="right" className="c1-col-num"><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>}>提现中（USDT）</Explain></Th>}
+          {totalsVisible && <Th align="right" className="c1-col-num"><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>}>累计充值 / 提现（USDT）</Explain></Th>}
           {loginVisible && <Th className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
             content={!newLogin ? "最近一次登录或自动续登的时间。" : showIp ? "最近一次用密码、验证码或第三方账号登录的时间和 IP，自动续登不算。" : "最近一次用密码、验证码或第三方账号登录的时间，自动续登不算。"} /></Th>}
           {registeredVisible && <Th className="c1-col-short">注册时间</Th>}
