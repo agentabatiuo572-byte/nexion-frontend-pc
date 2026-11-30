@@ -5,7 +5,7 @@ import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
 import { isExplicitRejection } from "./explicit-rejection";
 import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
-import { LIST_FUND_LEAVES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type SupportListFunds } from "./support-funds";
+import { LIST_FUND_LEAVES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type FundLeafKind, type SupportListFunds } from "./support-funds";
 
 const BASE = "/api/admin/content";
 // WITHDRAWING（提现中）只在 PERSONAL 范围可用（B153）；旧后端回 422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），算不出时 customers.available=false。
@@ -339,12 +339,14 @@ function page<T>(value: unknown, parse: (value: unknown) => T): SupportPage<T> {
 }
 const FUND_STATUSES = ["READY", "PARTIAL", "UNKNOWN", "ERROR", "FORBIDDEN"] as const;
 const FUND_DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const SIGNED_FUND_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 /**
- * B153 资金叶字段：状态只挂在叶上（每个叶都要有），PARTIAL 只给 unfinished.*；READY、PARTIAL 的值按种类校验（金额是十进制字符串原精度，笔数是非负整数），
- * UNKNOWN、ERROR、FORBIDDEN 的值必须是 null（UNKNOWN 没给原因码不算错，显示「暂时无法确认。」）；有 PARTIAL 时 unknownCount 必须大于 0；
+ * B153 资金叶字段：状态只挂在叶上（每个叶都要有），每个叶的值键也都要在（父对象和键都在，缺了算不合法）；PARTIAL 只给 unfinished.*；
+ * READY、PARTIAL 的值按种类校验（金额是十进制字符串原精度，可用余额可以带负号，累计和提现中金额不能为负；笔数是非负整数），
+ * UNKNOWN、ERROR、FORBIDDEN 的值必须正好是 null（UNKNOWN 没给原因码不算错，显示「暂时无法确认。」）；有 PARTIAL 时 unknownCount 必须大于 0；
  * 提现中笔数大于 0 时本金必须大于 0（B153：每笔计入的本金为正）。不合法按收到的数据不完整处理。返回按路径取的值和状态、原因。
  */
-export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Record<string, "amount" | "count" | "earliest">, field: string) {
+export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Record<string, FundLeafKind>, field: string) {
   const statuses = object(row.fieldStatuses, `${field}.fieldStatuses`), rawReasons = object(row.reasons, `${field}.reasons`);
   if (Object.keys(statuses).some(key => !Object.hasOwn(leaves, key))) malformed(`${field}.fieldStatuses`);
   const reasons: Record<string, string> = {};
@@ -355,18 +357,20 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
     const status = enumValue(statuses[path], FUND_STATUSES, `${at}.status`);
     if (status === "PARTIAL" && !path.startsWith("unfinished.")) malformed(`${at}.status`);
     const dot = path.indexOf(".");
-    const holder = dot < 0 ? row : row[path.slice(0, dot)];
-    const raw = holder === null || holder === undefined ? null : object(holder, at)[dot < 0 ? path : path.slice(dot + 1)];
+    const holder = dot < 0 ? row : object(row[path.slice(0, dot)], at);
+    const leaf = dot < 0 ? path : path.slice(dot + 1);
+    if (!Object.hasOwn(holder, leaf)) malformed(at);
+    const raw = holder[leaf];
     let value: unknown = null;
     if (status === "READY" || status === "PARTIAL") {
-      if (kind === "amount") { if (typeof raw !== "string" || !FUND_DECIMAL.test(raw)) malformed(at); value = raw; }
+      if (kind === "amount" || kind === "signedAmount") { if (typeof raw !== "string" || !(kind === "amount" ? FUND_DECIMAL : SIGNED_FUND_DECIMAL).test(raw)) malformed(at); value = raw; }
       else if (kind === "count") value = count(raw, at);
       else if (raw !== null) {
         const earliest = object(raw, at);
         const stage = enumValue(earliest.stage, WITHDRAWAL_STAGES, `${at}.stage`);
         value = { withdrawalNo: nonempty(earliest.withdrawalNo, `${at}.withdrawalNo`), stage, submittedAt: timestamp(earliest.submittedAt, `${at}.submittedAt`) } satisfies FundEarliestWithdrawal;
       }
-    } else if (raw !== null && raw !== undefined) malformed(at);
+    } else if (raw !== null) malformed(at);
     fieldStatuses[path] = status; values[path] = value;
   }
   if (Object.values(fieldStatuses).includes("PARTIAL") && !(((values["unfinished.unknownCount"] as number | null) ?? 0) > 0)) malformed(`${field}.unfinished.unknownCount`);
@@ -516,7 +520,9 @@ function workbenchSnapshot(value: unknown): SupportWorkbenchSnapshot {
     activityWindowDays: nullablePositive(rules.activityWindowDays, "workbench.rules.activityWindowDays"),
     performance: { executionCount: count(performance.executionCount, "workbench.performance.executionCount"), successfulCycleCount: count(performance.successfulCycleCount, "workbench.performance.successfulCycleCount"), successfulCustomerCount: count(performance.successfulCustomerCount, "workbench.performance.successfulCustomerCount"), from: timestamp(performance.from, "workbench.performance.from"), to: timestamp(performance.to, "workbench.performance.to"), timeZone: nonempty(performance.timeZone, "workbench.performance.timeZone"), scopeVersion: performance.scopeVersion == null ? null : nonempty(performance.scopeVersion, "workbench.performance.scopeVersion"), trend },
   };
-  const customers = { ...page(rawPage, value => customer(value, overview.evaluatedAt)), evaluatedAt: overview.evaluatedAt, available: bool(rawPage.available, "workbench.customers.available"), filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
+  const available = bool(rawPage.available, "workbench.customers.available");
+  // B153：「提现中」算不出时 available=false、total=null；旧后端其他不可用的筛选给 0。不可用时页面不读总数（名单区是可重试的错误卡，总数写「—」），按 0 记。
+  const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
   if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
   if (!customers.available && ["TODO", "WAITING_REPLY", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {

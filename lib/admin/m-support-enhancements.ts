@@ -115,7 +115,10 @@ export function parseBulkJob(v: unknown): BulkJob {
 }
 function parseRecipient(v: unknown): BulkRecipient { const r = obj(v, "recipient"); return { customerId: id(r.customerId, "customer"), state: enumOf(r.state, ["PENDING", "SENT", "FAILED", "SKIPPED", "CANCELLED"] as const), resultCertainty: enumOf(r.resultCertainty, ["KNOWN", "UNKNOWN"] as const), retryable: bool(r.retryable), conversationNo: typeof r.conversationNo === "string" ? r.conversationNo : undefined, failureCode: typeof r.failureCode === "string" ? r.failureCode : undefined }; }
 export function parseRandomResult(v: unknown): RandomResult { const r = obj(v, "random"); return { operationId: text(r.operationId), customers: rows(r.customers).map(v => { const c = obj(v, "customer"); return { customerId: id(c.customerId, "id"), status: enumOf(c.status, ["ASSIGNED", "NO_CANDIDATE", "CONFLICT", "SKIPPED"] as const), agentAdminId: c.agentAdminId == null ? null : supportWireId(c.agentAdminId, "agent") }; }) }; }
-/** B153 单客户资金概要：按币种的数组，每个币种自带 fieldStatuses、reasons（键是该币种对象里的叶字段路径）。币种只有 USDT、UVT，不重复。 */
+/**
+ * B153 单客户资金概要：按币种的数组，每个币种自带 fieldStatuses、reasons（键是该币种对象里的叶字段路径）。币种不限 USDT、UVT（后端按账上有的资产给），不重复。
+ * evaluatedAt 为 null 是整份读取失败：这时每个币种的每个叶字段都必须是 ERROR，页面按字段写原因；不是全 ERROR 却没有时间按收到的数据不完整处理。
+ */
 function parseFundSummary(v: unknown): SupportFundSummary {
   const r = obj(v, "fundSummary");
   const currencies = rows(r.currencies).map((value): SupportFundCurrencySummary => {
@@ -124,7 +127,7 @@ function parseFundSummary(v: unknown): SupportFundSummary {
     const s = leaves.fieldStatuses;
     if (s["deposit.total"] !== s["deposit.count"] || s["withdrawal.principal"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principal"]) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.pairs");
     return {
-      currency: enumOf(row.currency, ["USDT", "UVT"] as const),
+      currency: typeof row.currency === "string" && /^[A-Z0-9]{2,16}$/.test(row.currency) ? row.currency : (() => { throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currency"); })(),
       available: leaves.value("available"),
       deposit: { total: leaves.value("deposit.total"), count: leaves.value("deposit.count") },
       withdrawal: { principal: leaves.value("withdrawal.principal"), fee: leaves.value("withdrawal.fee"), net: leaves.value("withdrawal.net"), count: leaves.value("withdrawal.count") },
@@ -133,6 +136,10 @@ function parseFundSummary(v: unknown): SupportFundSummary {
     };
   });
   if (new Set(currencies.map(row => row.currency)).size !== currencies.length) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currencies");
+  if (r.evaluatedAt === null) {
+    if (!currencies.every(row => Object.values(row.fieldStatuses).every(status => status === "ERROR"))) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.evaluatedAt");
+    return { evaluatedAt: null, currencies };
+  }
   return { evaluatedAt: time(r.evaluatedAt, "fundSummary.evaluatedAt"), currencies };
 }
 /** 资金视图的日期是业务时区的自然日、开始和结束当天都算；接口要 [from, to) 的时刻（后端按时刻换成存储时区再比 createdAt，SupportCustomerProfileService.parseTime、FinanceSupportReadService.businessTime）。 */

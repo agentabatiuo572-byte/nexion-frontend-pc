@@ -539,8 +539,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const fundRead = fundReadState?.scope === profileAuthorization ? fundReadState : null;
   const fundCurrencies = fundRead?.summary?.currencies ?? [];
   const fundOf = (code: unknown) => fundCurrencies.find(row => row.currency === code);
-  /** 币种由 fund-summary 给出，加上旧资金组里有的：旧 /360 资金组失败或缺币种时，B153 读到的币种照样能选（ST-40）。 */
-  const fundCodes = [...new Set([...currencies.map(row => String(row.currency)), ...fundCurrencies.map(row => row.currency)])];
+  /** 币种由旧资金组和 fund-summary 的 USDT、UVT 给出：旧 /360 资金组失败或缺币种时，B153 读到的这两种照样能选（ST-40）；fund-summary 多给的其他币种这里不加列。 */
+  const fundCodes = [...new Set([...currencies.map(row => String(row.currency)), ...fundCurrencies.map(row => row.currency).filter(code => code === "USDT" || code === "UVT")])];
   const legacyOf = (code: string) => currencies.find(row => String(row.currency) === code);
   const summaryCode: string | undefined = fundCodes.includes(summaryCurrency) ? summaryCurrency : fundCodes[0];
   const summaryFinance = summaryCode === undefined ? undefined : legacyOf(summaryCode);

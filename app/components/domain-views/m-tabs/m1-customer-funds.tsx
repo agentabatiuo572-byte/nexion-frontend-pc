@@ -17,7 +17,8 @@ import { CREDITED_CODES, OrderNo, STAGE_ICON, depositTone, flowStatusLabel, sumE
 import "./m1-customer-funds.css";
 
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
-type Currency = "USDT" | "UVT";
+/** 币种按 fund-summary 给的列（USDT、UVT 之外的照列，显示原代码，ST-21）。 */
+type Currency = string;
 const PAGE_SIZE = 10;
 const time = (value: string | null | undefined) => value ? formatBusinessTimeCompact(value, "—") : "—";
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
@@ -65,7 +66,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   }, [customerId, summaryRead, absent]);
 
   const ready = summary.kind === "ready" ? summary.data : null;
-  const currencies = useMemo(() => (ready?.currencies ?? []).map(row => row.currency).filter((code): code is Currency => code === "USDT" || code === "UVT"), [ready]);
+  const currencies = useMemo(() => (ready?.currencies ?? []).map(row => row.currency), [ready]);
   const current: SupportFundCurrencySummary | undefined = ready?.currencies.find(row => row.currency === currency);
   const status = (path: string) => current?.fieldStatuses[path];
   const known = (path: string) => status(path) === "READY" || status(path) === "PARTIAL";
@@ -207,7 +208,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   return <div className="m1-funds">
     <div className="m1-funds-top">
       <Segments label="币种" value={currency} onChange={pickCurrency} items={(currencies.length ? currencies : ["USDT", "UVT"] as Currency[]).map(code => ({ value: code, label: code }))} />
-      <span className="m1-funds-time">{ready ? "数据时间 " + time(ready.evaluatedAt) + "（" + zone + "）" : null}</span>
+      <span className="m1-funds-time">{ready?.evaluatedAt ? "数据时间 " + time(ready.evaluatedAt) + "（" + zone + "）" : null}</span>
       <IconButton aria-label="刷新资金" disabledReason={reloading || flows.kind === "loading" && Boolean(ready) ? "正在加载" : undefined} onClick={refresh}><RefreshCw size={16} aria-hidden /></IconButton>
     </div>
     {summary.kind === "loading" ? <BlockState state="loading" title="正在加载资金…" />
@@ -220,6 +221,12 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
           { value: "WITHDRAWAL", label: "提现" },
           { value: "DEPOSIT", label: "充值" },
         ]} />
+        {/* 停在不是默认的「提现中」时只给「清除筛选」（ST-22），日期和勾选这一段用不上，不显示。 */}
+        {segment === "UNFINISHED" && defaultSegment !== "UNFINISHED" && flows.kind !== "denied" && <div className="m1-funds-filter">
+          <div className="m1-funds-filter-row">
+            <Button size="sm" variant="ghost" className="m1-funds-clear" onClick={clearFilters}>清除筛选</Button>
+          </div>
+        </div>}
         {segment !== "UNFINISHED" && flows.kind !== "denied" && <div className="m1-funds-filter">
           <span className="m1-funds-filter-label" id={"m1-funds-date-" + customerId}>提交日期（{zone}）<Explain label="提交日期的说明" content={"按" + zone + "算，开始和结束当天都算在内。只填一头也可以。"} /></span>
           <div className="m1-funds-filter-row">

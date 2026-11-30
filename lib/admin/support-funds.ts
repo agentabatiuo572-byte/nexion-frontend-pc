@@ -51,7 +51,8 @@ export type SupportListFunds = {
 
 /** 单客户资金概要（GET support-workbench/customers/{id}/fund-summary）里一个币种。字段状态规则同列表。 */
 export type SupportFundCurrencySummary = {
-  currency: "USDT" | "UVT";
+  /** 后端按账上有的资产给，USDT、UVT 之外的币种照收，显示原代码（B153 不限币种）。 */
+  currency: string;
   available: string | null;
   deposit: { total: string | null; count: number | null };
   withdrawal: { principal: string | null; fee: string | null; net: string | null; count: number | null };
@@ -59,7 +60,8 @@ export type SupportFundCurrencySummary = {
   fieldStatuses: Partial<Record<string, FundFieldStatus>>;
   reasons: Partial<Record<string, FundReasonCode>>;
 };
-export type SupportFundSummary = { evaluatedAt: string; currencies: SupportFundCurrencySummary[] };
+/** evaluatedAt 为 null 只出现在整份读取失败：各币种叶字段全 ERROR（READ_FAILED，B153）。 */
+export type SupportFundSummary = { evaluatedAt: string | null; currencies: SupportFundCurrencySummary[] };
 
 /** 明细流水的新筛选（GET support-workbench/customers/{id}/flows）。 */
 export type SupportFlowKind = "DEPOSIT" | "WITHDRAWAL";
@@ -99,16 +101,18 @@ export type SupportFundFlowsGroup = {
 /** 提现中的七个阶段（B153 B-0 第 3 步）。 */
 export const UNFINISHED_STAGES: readonly WithdrawalStage[] = ["REVIEW", "WAITING", "APPROVED", "PAYING", "FROZEN", "RECONCILING", "FAILED_UNREFUNDED"];
 export const WITHDRAWAL_STAGES: readonly WithdrawalStage[] = [...UNFINISHED_STAGES, "SUCCEEDED", "RETURNED", "UNKNOWN"];
+/** 叶字段值的种类：可用余额可以是负数（signedAmount），累计和提现中的金额不能为负（amount）。 */
+export type FundLeafKind = "amount" | "signedAmount" | "count" | "earliest";
 /** 名单资金块的叶字段和值的种类（fieldStatuses、reasons 的键只能是这些）。 */
-export const LIST_FUND_LEAVES: Record<ListFundPath, "amount" | "count" | "earliest"> = {
-  usdtAvailable: "amount", uvtAvailable: "amount",
+export const LIST_FUND_LEAVES: Record<ListFundPath, FundLeafKind> = {
+  usdtAvailable: "signedAmount", uvtAvailable: "signedAmount",
   "deposit.totalUsdt": "amount", "deposit.count": "count",
   "withdrawal.principalTotalUsdt": "amount", "withdrawal.count": "count",
   "unfinished.count": "count", "unfinished.principalTotalUsdt": "amount", "unfinished.unknownCount": "count", "unfinished.earliest": "earliest",
 };
 /** 单客户资金概要每个币种的叶字段。 */
 export const SUMMARY_FUND_LEAVES = {
-  available: "amount",
+  available: "signedAmount",
   "deposit.total": "amount", "deposit.count": "count",
   "withdrawal.principal": "amount", "withdrawal.fee": "amount", "withdrawal.net": "amount", "withdrawal.count": "count",
   "unfinished.count": "count", "unfinished.principal": "amount", "unfinished.unknownCount": "count", "unfinished.earliest": "earliest",

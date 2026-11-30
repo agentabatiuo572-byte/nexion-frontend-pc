@@ -388,7 +388,11 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
   // 填过内容后按 Esc 一直不关，只提示要关请点 ×（OP-46）；接着打字就收起提示。
   const [escHinted, setEscHinted] = useState(false);
   // 换步骤时点选记录清零，文字框按框里现在还在的字重算（藏起来的其他内容里填过的字照样算，OP-46）。
+  // 只在 inputScope 变了时重算：打开时不扫，系统预填的默认值不算填过；没传 inputScope 的框一直不变，只有输入或点选才算填过。
+  const scopeSeen = useRef(inputScope);
   useEffect(() => {
+    if (Object.is(scopeSeen.current, inputScope)) return;
+    scopeSeen.current = inputScope;
     picked.current = false;
     typed.current = [...(focus.content.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].some(textFilled);
     setEscHinted(false);
