@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, CalendarPlus, CalendarX2, History } from "lucide-react";
-import { BlockState, Button, Cell, Change, Fact, Facts, Field, Fold, Modal, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, Input } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Change, Fact, Facts, Field, Fold, Modal, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, Input } from "@/app/components/rd";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { type A3RecoveryProps } from "@/lib/admin/a3-mutations";
 import { displayAdminError } from "@/lib/admin/error-messages";
@@ -275,7 +275,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
               <Td><Cell main={zoneLabel(row.zoneId)} sub={row.offset} /></Td>
               <Td><Cell num main={dateText(row.effectiveDate)} /></Td>
               <Td><Cell main={row.pending ? <StatusTag tone="progress">安排中</StatusTag> : current ? <StatusTag tone="ok">现在用</StatusTag> : <StatusTag tone="done">已被替换</StatusTag>} /></Td>
-              <Td><Cell main={operatorText(row.operator)} sub={formatBusinessTimeCompact(row.createdAt, "—")} /></Td>
+              <Td><Cell main={operatorText(row.operator)} sub={<ListTime value={row.createdAt} />} /></Td>
               <Td grow><Cell main={row.reason || "—"} title={row.reason} /></Td>
             </Tr>;
           })}

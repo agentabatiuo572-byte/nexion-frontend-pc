@@ -21,10 +21,11 @@ import { FundClosureModal } from "../fund-command-check";
 import { eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 import { TechInfo, receiptFact } from "../recovery-panel";
 import { rbacClosureConclusions, rbacOutcomeView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 import {
+  ListTime,
   BlockState, Button, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, Input, Notice, NumberInput,
   PageHeader, Panel, RdPage, Segments, Select, StatusTag,
 } from "@/app/components/rd";
@@ -393,7 +394,7 @@ export default function A7Menus() {
                 <li key={record.commandKey}>
                   <span className="a7-recovery-name">{record.name}</span>
                   <span className="a7-recovery-change" data-mono>{record.change}</span>
-                  <span className="a7-recovery-time">{businessStamp(record.createdAt)} 提交</span>
+                  <span className="a7-recovery-time"><ListTime value={record.createdAt} /> 提交</span>
                   {shown ? <StatusTag tone={shown.tone} explain={shown.more}>{shown.label}</StatusTag> : expired
                     ? <StatusTag tone="neutral" icon={Hourglass} explain="超过 24 小时，不能再重试，仍可以查询原操作。">已过期</StatusTag>
                     : <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。">结果未知</StatusTag>}

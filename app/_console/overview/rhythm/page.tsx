@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Ban, Download, Filter, Flag, RefreshCw, Target } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Conclusion, Explain, FilterBar, Fold, Notice, PageHeader, RdPage, Segments, Select, StatusTag,
 } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
@@ -123,7 +124,7 @@ export default function RhythmPage() {
       summary="看当前运营阶段、用户分布和本月参数，只能查看。"
       meta={data ? (
         <span className="b4-meta">
-          数据时间 {timeText(data.asOf)}
+          数据时间 <ListTime value={data.asOf} />（{businessZone().label}）
           <Explain label="数据从哪来、多久更新" rows={[
             { k: "来源", v: operatorCopyText(data.sourceStatement) },
             { k: "更新", v: "打开页面、换查看方式或阶段、点刷新时重读阶段和人数；钱的进出和预算只在打开页面时读一次，点刷新不重读。" },

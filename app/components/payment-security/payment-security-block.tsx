@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCcw } from "lucide-react";
-import { BlockState, Button, Fact, Facts, Fold, Notice, StatusTag } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Fact, Facts, Fold, Notice, StatusTag } from "@/app/components/rd";
 import { PaymentSecurityDetail, paymentSecurityStateText } from "./payment-security-card";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { PaymentPasswordApiError, pendingPaymentRelease, type PaymentSecurityPort } from "@/lib/admin/payment-password-client";
@@ -146,7 +146,7 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
           </>}
           {summary && !record && <p className="rd-detail-empty">历史处置记录仍保留。</p>}
           {group && summary && !record && refresh && <div className="rd-toolbar">{refresh}</div>}
-          {summary && <p className="rd-toolbar-note" role="status">数据时间 {formatBusinessTimeCompact(summary.observedAt, "暂无记录")}（{businessZone().label}）{refreshing && " · 正在重新加载…"}</p>}
+          {summary && <p className="rd-toolbar-note" role="status">数据时间 <ListTime value={summary.observedAt} />（{businessZone().label}）{refreshing && " · 正在重新加载…"}</p>}
           {/* 待确认条写原操作内容和时间，操作编号收进技术信息（OP-93 第 1 条、OP-154）。 */}
           {pendingRow && <Notice tone="warn" title="解除结果未知" actionBelow
             action={<Button size="sm" onClick={() => open({ id: pendingRow.recordId, release: false })}>查询原操作</Button>}>

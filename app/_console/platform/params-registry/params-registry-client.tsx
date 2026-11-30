@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Ban, CircleCheck, Database, Globe2, Lock, Power, RefreshCw, Search, SlidersHorizontal, Siren } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Cell, Conclusion, ControlCard, ControlGrid, Explain, FilterBar, FilterField, Fold, Input, Notice,
   PageHeader, Panel, RdPage, Select, StatusTag, Table, Td, Th, Tr,
 } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { A5LoadError, fetchA5Registry, type A5LoadErrorKind } from "@/lib/admin/a5-client";
 import type { A5RegistryOverview, A5RegistryRow } from "@/lib/admin/a5-contract";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact, businessListTime } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 // 与 E6 共用同一份安装包地址判定(zentao #156):E6 已判为无效的值,A5 不得再把它
@@ -108,11 +109,9 @@ function ownerName(row: A5RegistryRow) {
   return findByPath(row.ownerRoute.split(/[?#]/, 1)[0])?.l2.name ?? operatorCopyText(row.ownerLabel);
 }
 
-/** 日期和时刻分两段：窄屏时时刻换到第二行，不截断。 */
+/** 列表和页头的时间用短格式（TX-26）；解析不了的原文（「默认值」「暂无变更记录」）照原样写。 */
 function TimeText({ value }: { value: string }) {
-  const text = stamp(value);
-  const at = text.indexOf(" ");
-  return at < 0 ? <>{text}</> : <span className="a5-time"><span>{text.slice(0, at)}</span> <span>{text.slice(at + 1)}</span></span>;
+  return businessListTime(value).iso ? <ListTime value={value} /> : <>{value}</>;
 }
 
 export function PlatformParamsRegistry() {
@@ -170,7 +169,7 @@ export function PlatformParamsRegistry() {
   const header = (
     <PageHeader pageId="A5" title="平台参数目录" summary="查一个参数现在的值，再去它所在的页面修改。"
       readOnly="这页只能查看，修改要去参数所在的页面"
-      meta={overview ? <>读取于 {stamp(overview.observedAt)}（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : undefined}
+      meta={overview ? <>读取于 <TimeText value={overview.observedAt} />（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : undefined}
       actions={<Button icon={<RefreshCw size={14} aria-hidden />} onClick={() => void load()}>刷新</Button>} />
   );
 
