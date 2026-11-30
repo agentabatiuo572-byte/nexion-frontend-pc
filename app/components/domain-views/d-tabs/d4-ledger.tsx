@@ -713,7 +713,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       <FilterField><Select aria-label="账单状态" value={draft.status} onChange={(status) => setDraft((value) => ({ ...value, status }))} options={statusOptions} /></FilterField>
       <FilterField grow><Input aria-label="账单关键词" placeholder="账单号 / 用户编码 / 昵称 / 备注" value={draft.keyword} onChange={(event) => setDraft((value) => ({ ...value, keyword: event.target.value }))} /></FilterField>
     </FilterBar>
-    <Panel flush icon={Receipt} tone="role-2" title="全平台账单" actions={<ColumnPicker columns={columns} />}>
+    <Panel flush icon={Receipt} tone="role-2" title="全平台账单" sub={`时间为${businessZone().label}`} actions={<ColumnPicker columns={columns} />}>
       <Table label="全平台账单" aria-busy={loading} data-tight="" className="d4-bills d4-gapped">
         <thead><tr>{gapped("th", [
           <Th key="bill" sticky="start">账单</Th>,
@@ -722,8 +722,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           <Th key="status">状态</Th>,
           <Th key="type" className="d4-col-type">类型</Th>,
           <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
-          <Th key="time">时间（{businessZone().label}）</Th>,
-          columns.isVisible("remark") && <Th key="remark">备注</Th>,
+          <Th key="time">时间</Th>,
+          columns.isVisible("remark") && <Th key="remark" className="d4-col-remark">备注</Th>,
           <Th key="action" sticky="end">操作</Th>,
         ])}</tr></thead>
         <tbody>
@@ -740,6 +740,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
               )
                 : bills.records.map((row) => {
                   const status = billStatus(row.status);
+                  // 筛成一种状态时它就是这张表的默认状态：灰字，图标不变，颜色留给例外行（VS-21）。
+                  const single = applied.status !== "" && row.status.toUpperCase() === applied.status;
                   const remark = formatD4Remark(row.remark);
                   return (
                     <Tr key={row.id} selected={detail?.tab === "all" && detail.id === row.id} mark={bizNo && row.bizNo === bizNo ? "hit" : undefined} onOpen={() => openDetail("all", row.id)}>
@@ -749,11 +751,12 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       showAdvisor && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
                         ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
                         : <Cell main={<span className="d4-aux">暂无专属客服</span>} />}</Td>,
-                      <Td key="status"><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>,
+                      // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500（ST-76，hierarchy 修订 5）。
+                      <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
                       <Td key="type" className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>,
                       <Td key="amount" align="right"><Cell num main={money(signed(row, amountDigits), row.asset, true)} sub={`余 ${amountText(row.balanceAfter, balanceDigits)} ${unit(row.asset)}`} /></Td>,
                       <Td key="time"><Cell num main={listTime(row.createdAt)} /></Td>,
-                      columns.isVisible("remark") && <Td key="remark"><Cell title={remark.label} main={remark.label} /></Td>,
+                      columns.isVisible("remark") && <Td key="remark" className="d4-col-remark"><Cell title={remark.label} main={remark.label} /></Td>,
                       <Td key="action" sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>,
                       ])}
                     </Tr>
@@ -890,7 +893,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                         ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {signedDiff(row.difference)} {unit(row.bill.asset)}</span>} />
                         : row.settlementBucket === "UNSETTLED"
                           ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
-                          : <StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag>}</Td>,
+                          : <span className="d4-tag" data-quiet="" data-weak=""><StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag></span>}</Td>,
                       <Td key="time"><Cell num main={listTime(row.bill.createdAt)} /></Td>,
                       ])}
                     </Tr>

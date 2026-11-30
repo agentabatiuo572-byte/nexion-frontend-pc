@@ -103,6 +103,11 @@
 .d4-bills .d4-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }
 .d4-bills .d4-col-advisor .rd-cell { max-width: 160px; }
 .d4-bills .d4-col-type .rd-cell { max-width: 120px; }
+.d4-bills .d4-col-remark .rd-cell-main { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 备注是次要信息（ST-76） */
+/* 状态标签：正常、默认的不加粗（ST-76）；筛成一种状态时灰字、图标不变（VS-21）；「对得上」再降成弱色。 */
+.d4-tag[data-quiet] > .rd-tag { font-weight: 400; }
+.d4-tag[data-gray] > .rd-tag { color: var(--rd-text-2); }
+.d4-tag[data-weak] > .rd-tag { color: var(--rd-text-3); }
 .d4-unit { font-weight: 400; color: var(--rd-text-3); }  /* 金额单位同字号、400、弱色（VS-52） */
 /* 客服名中间省略：前段省略，最后一个词留着，一格一个省略号。 */
 .d4-mid { display: flex; min-width: 0; }
