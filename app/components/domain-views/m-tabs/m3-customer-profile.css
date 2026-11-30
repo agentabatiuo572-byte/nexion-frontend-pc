@@ -189,3 +189,5 @@
 .m3-flow-note { margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 /* 弹窗里支付安全的值列和上面分组（.cvp-row 名称列 120px）同一条左边线（V12）。 */
 :is(.rd-page, .rd-modal) .m3-service-profile .rd-detail-block .rd-fact { grid-template-columns: 120px minmax(0, 1fr); }
+/* 账户资金表：问号离「—」和项目名 4px（VS-85）。 */
+.m3-service-profile .rd-table td > .rd-explain { margin-left: 4px; }
