@@ -1,6 +1,6 @@
 "use client";
 import { Fact, Facts, Fold, Notice, StatusTag, useRdSurface } from "@/app/components/rd";
-import { businessStamp, businessZoneText } from "@/lib/admin/business-time";
+import { businessListTime, businessZoneText } from "@/lib/admin/business-time";
 import { phoneLabel, phoneStatusHint, phoneStatusLabel, record, type PhoneReceipt } from "@/lib/admin/phone-replacement-contract";
 import "./phone-replacement.css";
 /** A phone installation keeps its distinguishing suffix when the column narrows. */
@@ -12,11 +12,9 @@ export function PhoneIdentifier({ value }: { value: string }) {
  * - 回执、详情抽屉、确认框、Facts 里的单值：phoneTime，按业务时区写到分钟「2026-11-12 08:00」，时区由所在区块写一次。
  *   PhoneFacts、PhoneReceiptView 默认就用它，不用再传 time。
  * - 列表、表格第二行、记录行、折叠标题里的时间：rd 的 <ListTime value={row.createdAt} />，今年「11-12 08:00」，悬停看到分钟。
- * 不是正数毫秒的写「待核实」。
+ * 没有值写「—」，读不出的写「时间待核验」（TX-26）。
  */
-export const phoneTime = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value > 0 ? businessStamp(value) : "待核实";
-/** C5 的旧名，和 phoneTime 同一个写法；C5 调用方改完后删掉。 */
-export const phoneTimeCompact = phoneTime;
+export const phoneTime = (value: unknown) => businessListTime(value).full;
 const fields: Record<string, string> = {
     eventId: "换机事件号", sourceKind: "记录来源", sourceId: "来源记录号", sourceEnvironment: "数据环境", runId: "沙盒运行号", resourceId: "关联对象号",
     operationId: "操作号", auditRef: "审计引用", requestId: "申请号", requestNo: "申请编号", grantId: "授权号",

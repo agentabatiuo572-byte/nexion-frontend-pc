@@ -21,7 +21,7 @@ import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { a3ContentVersionConflict, a3Deduplicates, a3HasOriginalReceipt, isA3ContentCommand, useA3Commands, type A3Command, type A3ContentComparison } from "@/lib/admin/a3-mutations";
 import { fetchBusinessCalendar } from "@/lib/admin/business-calendar-client";
 import { fetchPlatformExperienceConfig } from "@/lib/admin/platform-experience-client";
-import { businessZone, formatBusinessTimeCompact, businessListTime } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact, businessListTime } from "@/lib/admin/business-time";
 import { toast as notify } from "@/lib/store/ui";
 import {
   fetchA3Overview,
@@ -780,7 +780,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
     {versionManager && <AppVersionManager key={session?.adminId} />}
     <div className="a3-page" hidden={versionManager}>
       <PageHeader pageId="A3" title="系统配置" summary="平台时区、App 分享下载、公开说明和全局开关。"
-        meta={readAt !== null ? <><ListTime value={readAt} /> 读取（{businessZone().label}）</> : undefined}
+        meta={readAt !== null ? `${businessClock(readAt)} 读取（${businessZone().label}）` : undefined}
         readOnly={!anyWrite && overview ? "你只能查看" : undefined}
         actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refreshOverview(); setCalendarNonce((value) => value + 1); }}>刷新</Button>} />
 

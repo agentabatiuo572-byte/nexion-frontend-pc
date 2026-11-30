@@ -770,7 +770,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     </StatBand>
 
     {queueFailed && <Notice tone="warn" title="待审批读取失败" action={<InlineRetry onRetry={() => void loadQueue()} />}>审批中的操作这里看不到，到「操作记录与审批」核对。</Notice>}
-    {todoCount > 0 && <Panel title="草稿和待审批" icon={FilePen} tone="role-1" flush>
+    {todoCount > 0 && <Panel title="草稿和待审批" icon={FilePen} tone="role-1" sub={`时间为${businessZone().label}`} flush>
         <Table label="草稿和待审批">
           <thead><tr><Th>内容</Th><Th>状态</Th><Th>变更 / 下一步</Th><Th align="right">操作</Th></tr></thead>
           <tbody>

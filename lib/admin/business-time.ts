@@ -49,6 +49,12 @@ export function businessClock(timestamp: number): string {
   return new Intl.DateTimeFormat("zh-CN", { timeZone: current.zoneId, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(timestamp);
 }
 
+/** 后端给的「本次读取」时刻（字符串）写成「09:21」（04 CP-44），时区由调用方写一次；读不出的照 businessListTime 写「—」或「时间待核验」。 */
+export function businessReadClock(value: unknown): string {
+  const time = businessListTime(value);
+  return time.iso ? businessClock(Date.parse(time.iso)) : time.short;
+}
+
 /** 业务时区的「2026-11-05 14:30」（TX-26），传时间戳。时区由调用方写一次。 */
 export function businessStamp(timestamp: number): string {
   return `${new Intl.DateTimeFormat("en-CA", { timeZone: current.zoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(timestamp)} ${businessClock(timestamp)}`;

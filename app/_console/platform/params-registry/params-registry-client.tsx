@@ -11,7 +11,7 @@ import {
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { A5LoadError, fetchA5Registry, type A5LoadErrorKind } from "@/lib/admin/a5-client";
 import type { A5RegistryOverview, A5RegistryRow } from "@/lib/admin/a5-contract";
-import { businessZone, businessListTime } from "@/lib/admin/business-time";
+import { businessReadClock, businessZone, businessListTime } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 // 与 E6 共用同一份安装包地址判定(zentao #156):E6 已判为无效的值,A5 不得再把它
@@ -167,7 +167,7 @@ export function PlatformParamsRegistry() {
   const header = (
     <PageHeader pageId="A5" title="平台参数目录" summary="查一个参数现在的值，再去它所在的页面修改。"
       readOnly="这页只能查看，修改要去参数所在的页面"
-      meta={overview ? <>读取于 <TimeText value={overview.observedAt} />（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : undefined}
+      meta={overview ? <>读取于 {businessReadClock(overview.observedAt)}（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : undefined}
       actions={<Button icon={<RefreshCw size={14} aria-hidden />} onClick={() => void load()}>刷新</Button>} />
   );
 

@@ -13,7 +13,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Users } from "lucide-react";
 import { ListTime, BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeyValues, Notice, PageHeader, Panel, ScaleBar, Stat, StatBand, StatusTag } from "@/app/components/rd";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { pendingC6Commands, prepareC6Command, submitC6Command, forgetC6Command, isCompleteC6Command, isC6ExplicitRejection, type C6Pending, type C6Original } from "@/lib/admin/c6-regrisk-commands";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
@@ -295,7 +295,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       pageId="C6"
       title="注册与登录风险"
       summary="看今天的登录和验证码情况，调整 App 登录锁定和人机验证。"
-      meta={readAt && overview ? <>读取于 <ListTime value={readAt} />（{businessZone().label}）</> : undefined}
+      meta={readAt && overview ? `读取于 ${businessClock(readAt)}（${businessZone().label}）` : undefined}
       readOnly={canWrite ? undefined : "你只有查看权限，锁定规则和人机验证不能修改"}
       actions={<Button icon={<RefreshCw size={14} />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>}
     />

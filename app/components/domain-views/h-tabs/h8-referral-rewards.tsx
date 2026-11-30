@@ -14,7 +14,7 @@ import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
 import { HApprovalRequired } from "@/lib/admin/h-approval-required";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { useReach } from "@/lib/nav/use-reach";
-import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -854,7 +854,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     : !targetUserValid ? "先填一个正确的新人用户编号" : settlementEligibilityBlock(data, readSettlementEligibility(targetUserId, eligibility)));
   const submitTarget = conflictDraft.register("settle:target", () => settle(targetUserId));
   const zone = businessZone().label;
-  const effectiveAtText = formatBusinessTimeFull(data.effectiveAt, "—");
+  const effectiveAtText = formatBusinessTimeCompact(data.effectiveAt, "—");
   const modeLabel = LOCK_MODE_LABELS[String(data.params["newcomer.lockMode"])] ?? "—";
   const pending = Number(data.pending ?? 0);
   const allZero = AMOUNT_PARAMS.every((param) => Number(data.effectiveRewards[param.key]) === 0);
@@ -972,7 +972,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             <ConfigRow name="生效时间"
               what="这个时间起（含这一刻）注册的新人按现行金额结算"
               effect={<><p>下面几种保存会把它改成保存那一刻（保存的值和现在一样时不改）：</p><ul className="h8-list"><li>改金额</li><li>改发放方式</li><li>启用获批准</li></ul><p>停用不改。那一刻之前、在奖励开着且有正额的生效区间里注册、还没结算的新人，仍按那个区间的金额和发放方式结；不在任何这样的区间里注册的不结。</p></>}
-              value={<span className="h8-time" title={`${effectiveAtText}（${zone}）`}>{formatBusinessTimeCompact(data.effectiveAt, "—")}<small>{zone}</small></span>} />
+              value={<span className="h8-time" title={`${effectiveAtText}（${zone}）`}>{effectiveAtText}<small>{zone}</small></span>} />
           </ConfigList>
         </Panel>
 

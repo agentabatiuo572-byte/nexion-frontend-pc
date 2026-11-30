@@ -7,7 +7,7 @@ import { CheckCircle2, Copy, KeyRound, LockKeyhole, LogOut, MonitorSmartphone, R
 import { ListTime, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, Input, JudgmentPoints, Modal, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseBody, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useReleaseCheck, useTabIds } from "@/app/components/rd";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { userNicknameText, platformSessionDeviceText } from "@/lib/admin/brand-copy";
-import { businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { formatAccountStatus } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -266,12 +266,12 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     </Panel>}
     {(() => {
       // 页面上方的待确认：一笔时是一条提示；多笔时并成一块，每笔一行，各自的入口不变，不把页签挤到下面很远。
-      const items: { key: string; title: ReactNode; meta: ReactNode; action: ReactNode }[] = [
-        ...commandRecords.map(row => ({ key: row.commandKey, title: row.label ?? "旧登录处置结果未知", action: <Button size="sm" disabled={busy} onClick={() => { setRecovery(row); setRelease(false); setRecoveryMessage(""); }}>查看原操作</Button>, meta: <span>{row.userNo || "原对象见恢复记录"} · <ListTime value={row.createdAt} /> · {row.rejection ? "已明确拒绝" : row.returned ? "操作已返回，页面尚未刷新" : row.expiresAt <= Date.now() ? "已过 24 小时，只能读取现在的值核对" : "结果未知"}</span> })),
+      const items: { key: string; title: ReactNode; meta: ReactNode; action: ReactNode; timed?: boolean }[] = [
+        ...commandRecords.map(row => ({ key: row.commandKey, timed: true, title: row.label ?? "旧登录处置结果未知", action: <Button size="sm" disabled={busy} onClick={() => { setRecovery(row); setRelease(false); setRecoveryMessage(""); }}>查看原操作</Button>, meta: <span>{row.userNo || "原对象见恢复记录"} · <ListTime value={row.createdAt} /> · {row.rejection ? "已明确拒绝" : row.returned ? "操作已返回，页面尚未刷新" : row.expiresAt <= Date.now() ? "已过 24 小时，只能读取现在的值核对" : "结果未知"}</span> })),
         ...logoutPending.map(row => {
           const state = sessionRevocationRecovery.state(row);
           return {
-            key: row.commandKey, title: `全部设备登出审批${row.ticketId ? "待审批" : "结果未知"} · ${row.label}`,
+            key: row.commandKey, timed: true, title: `全部设备登出审批${row.ticketId ? "待审批" : "结果未知"} · ${row.label}`,
             action: <><Button size="sm" disabledReason={busy ? "正在处理" : !canQueryRevocation ? "当前账号无法查询原审批单" : undefined} onClick={() => void recoverRevocation(row, false)}>查询原操作</Button>
               {!state.replayBlock && <Button size="sm" disabled={busy} onClick={() => void recoverRevocation(row, true)}>按原操作重试</Button>}
               {state.replayRejection && !row.ticketId && <VerifiedReleaseButton disabled={busy} onClick={() => revocationRelease.ask({ operation: "退出全部设备", target: row.label, createdAt: row.createdAt, getSnapshot: sessionRevocationRecovery.releaseSnapshot(row), release: () => { const released = sessionRevocationRecovery.release(row); refreshPending(); return released; } })} />}</>,
@@ -285,9 +285,12 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       ];
       const hasRejections = commandRecords.some(row => row.rejection) || paymentRecords.some(row => row.rejection) || items.some(item => item.key === "model-rejection");
       const itemLabel = hasRejections ? "操作记录" : "结果未知的操作";
-      if (items.length === 1) return <Notice tone="warn" title={items[0].title} action={items[0].action}>{items[0].meta}</Notice>;
+      // 行上的提交时间按业务时区，时区在标题旁写一次（TX-25），只在露出的行有时间时写。
+      const zoneTag = (rows: typeof items) => rows.some(item => item.timed) && <span className="fund-rows-zone">时间为{businessZone().label}</span>;
+      if (items.length === 1) return <Notice tone="warn" title={<>{items[0].title}{zoneTag(items)}</>} action={items[0].action}>{items[0].meta}</Notice>;
       // 多于三条时默认只露三条，提示不把页签和正事挤出首屏。
-      return items.length > 1 && <Notice tone="warn" title={`${items.length} 项${hasRejections ? "操作记录" : "操作结果未知"}`}><ul className="c5-pending-list" aria-label={itemLabel}>{(pendingAll ? items : items.slice(0, 3)).map(item => <li key={item.key}><span className="c5-pending-what"><strong>{item.title}</strong><span>{item.meta}</span></span>{item.action}</li>)}</ul>
+      const shownItems = pendingAll ? items : items.slice(0, 3);
+      return items.length > 1 && <Notice tone="warn" title={<>{`${items.length} 项${hasRejections ? "操作记录" : "操作结果未知"}`}{zoneTag(shownItems)}</>}><ul className="c5-pending-list" aria-label={itemLabel}>{shownItems.map(item => <li key={item.key}><span className="c5-pending-what"><strong>{item.title}</strong><span>{item.meta}</span></span>{item.action}</li>)}</ul>
         {items.length > 3 && <Button size="sm" variant="ghost" aria-expanded={pendingAll} onClick={() => setPendingAll(value => !value)}>{pendingAll ? "只看前 3 条" : `展开全部 ${items.length} 条`}</Button>}</Notice>;
     })()}
     <PageTabs ids={ids} label="安全管理内容" value={tab} onChange={value => setUrl({ tab: value })} items={[{ value: "security", label: "用户安全处置", disabled: busy }, { value: "credentials", label: "登录与改号规则", disabled: busy }, { value: "payment", label: "支付密码", disabled: busy }, { value: "phone", label: "手机换机", disabled: busy }]} />
