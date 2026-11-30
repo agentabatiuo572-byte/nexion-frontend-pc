@@ -116,7 +116,7 @@ export function SponsorConsequences({ preview, title, showAdvisor }: { preview: 
   const rebind = preview.advisor?.targetState === "AVAILABLE" && (preview.advisor.rebindTotal ?? 0) > 0;
   const lines = [
     // 名字在关键信息区已经写过；这里不重复长昵称，窄框（批准框 520）里也不折出孤字。
-    "整条团队随本人转到新邀请人下面，团队里每个人的直接邀请人不变。",
+    "整条团队随这位用户转到新邀请人下面，团队里每个人的直接邀请人不变。",
     "已发的奖励、已准备结算的购买奖励、促销已定的受益人不变。",
     "改之前已付款的订单，团队平衡奖励仍按原关系记。",
     "改之前下单、改之后才付款的，团队平衡奖励按新关系记。",

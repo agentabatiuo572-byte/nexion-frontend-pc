@@ -55,7 +55,8 @@ function changedText(before: SponsorPreview, after: SponsorPreview) {
     before.affected.total !== after.affected.total && `影响人数 ${count(before.affected.total)} → ${count(after.affected.total)} 人`,
     before.advisor?.rebindTotal !== after.advisor?.rebindTotal && `换专属客服 ${count(before.advisor?.rebindTotal)} → ${count(after.advisor?.rebindTotal)} 人`,
   ].filter(Boolean);
-  return parts.length ? `${parts.join("，")}。` : "人数没变，影响范围的其他内容有变化。";
+  // 变了的人数在下面关键信息里已经写了「上次」，这里不再重复数字（DP-61）。
+  return parts.length ? "下面写着「上次」的就是变了的人数。" : "人数没变，影响范围的其他内容有变化。";
 }
 
 const statusLine = (status: unknown, vRank: string | null | undefined) => `${statusView(status).label} · 团队等级 ${vRank ?? "—"}`;
@@ -379,7 +380,7 @@ export function SponsorPendingBar({ record, phase: observedPhase, ticketId, quer
   const tone = phase === "approved" ? "ok" : phase === "rejected" || phase === "withdrawn" || phase === "expired" ? "neutral" : "warn";
   const restart = onRestart && ["rejected", "withdrawn", "stale", "expired"].includes(phase);
   const actions = <>
-    {!resolved && !refused && <span data-pair=""><Button size="sm" loading={querying} loadingText="查询中…" onClick={onQuery}>查询原操作</Button><Explain label="查询原操作的说明" content="只查结果，不会再提交。" /></span>}
+    {!resolved && <span data-pair=""><Button size="sm" loading={querying} loadingText="查询中…" onClick={onQuery}>查询原操作</Button><Explain label="查询原操作的说明" content="只查结果，不会再提交。" /></span>}
     {phase === "absent" && !replayRejection && <span data-pair=""><Button size="sm" loading={retrying} loadingText="提交中…" disabledReason={canRetry ? undefined : "你的账号已没有修改邀请人的权限，只能查询。"} onClick={onRetry}>按原操作重试</Button><Explain label="按原操作重试的说明" content="按原来的内容和理由再提交一次，不会重复执行。" /></span>}
     {(phase === "expired-absent" || refused) && <Button size="sm" onClick={() => setReleasing(true)}>核实后解除</Button>}
     {restart && <span data-pair=""><Button size="sm" onClick={onRestart}>重新发起</Button><Explain label="重新发起的说明" content="打开修改邀请人，带上原来的查找方式；影响范围和理由要重新核对。" /></span>}

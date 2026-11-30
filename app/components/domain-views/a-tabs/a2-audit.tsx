@@ -2395,7 +2395,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       effect: <>{subject(name)}<StatusTag tone={e1CreateUnlisted ? "neutral" : "progress"} filled>{timing.tag}</StatusTag>{(isRefund || fund?.irreversible) && <IrreversibleTag />}</>,
       detail: fund ? <>{fund.detail}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}</> : sponsorSnapshot
         // 修改邀请人：本人和团队成员的人数、批准时哪些变化照常改、哪些会驳回（B166），是补充说明，收在执行摘要里。
-        ? <><SponsorCountNote preview={sponsorSnapshot.preview} approval />{`谁能批准：${approvalExecutorLabel(w)}。`}</> : j4
+        ? <><SponsorCountNote preview={sponsorSnapshot.preview} approval />{timing.note}{`谁能批准：${approvalExecutorLabel(w)}。`}{decisionRule(w).backendChecks && backendChecksText("批准时", "。")}</> : j4
         ? <>中途失败时，前面的步骤可能已经生效。到「监管要求应急处理」的执行追溯里核对每一步。谁能批准：{approvalExecutorLabel(w)}。</>
         : coverageMode === "onApproval" ? <>{timing.note}{approvalCoverageCopy(w)}</> : <>{a1StatusImpact(w)?.detail}{timing.note}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}{decisionRule(w).backendChecks && backendChecksText("批准时", "。")}</>,
       completionCopy: fund?.completion,

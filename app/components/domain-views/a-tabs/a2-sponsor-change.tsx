@@ -59,8 +59,9 @@ export function A2SponsorChangeReview({ ticket, idPrefix, compact, reason }: { t
   const showAdvisor = !!preview.advisor;
   const stale = sponsorStaleText(snapshot);
   if (ticket.status !== "pending" && !(ticket.status === "approved" && result)) {
-    return <section className="a2-change-review" aria-label="原来要改的内容">
-      {ticket.status === "rejected" && stale && <Notice tone="warn" title="批准时核对发现情况变了，系统已驳回">{stale}</Notice>}
+    // 驳回说明是提示条，放在灰底块外面（面板最多两层，VS-72）。
+    return <>{ticket.status === "rejected" && stale && <Notice tone="warn" title="批准时核对发现情况变了，系统已驳回">{stale}</Notice>}
+    <section className="a2-change-review" aria-label="原来要改的内容">
       <div className="a2-change-title">原来要改的内容</div>
       <Facts>
         <SponsorKeyRows preview={preview} label="影响人数（提交时预览）" object={<Who party={preview.subject} />} />
@@ -72,7 +73,7 @@ export function A2SponsorChangeReview({ ticket, idPrefix, compact, reason }: { t
       {showAdvisor && <Fold inset title="专属客服怎么变" summary={advisorSummary(preview.advisor!)}>
         <SponsorAdvisorSplit id={`${idPrefix}-advisor`} preview={preview} />
       </Fold>}
-    </section>;
+    </section></>;
   }
   if (compact) {
     return <section className="a2-change-review a2sp-approve" aria-label="完整变更内容">
