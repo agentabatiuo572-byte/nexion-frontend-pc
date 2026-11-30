@@ -339,7 +339,7 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
   const save = () => onSave(form);
   return (
     <Drawer open={open} onClose={onClose} wide busy={busy} icon={GraduationCap} title={title} sub={sub}
-      footer={<Decision note={rangeProblem ? <>{rangeProblem} <InlineRetry onRetry={onRetryRange} retrying={retryingRange} /></> : tried && blocked ? blocked : undefined}
+      footer={<Decision note={rangeProblem ? <>{rangeProblem}<InlineRetry onRetry={onRetryRange} retrying={retryingRange} /></> : tried && blocked ? blocked : undefined}
         others={<Button onClick={onClose} disabled={busy}>取消</Button>}
         primary={<Button variant="primary" disabledReason={blocked} onBlockedClick={() => {
           setTried(true);

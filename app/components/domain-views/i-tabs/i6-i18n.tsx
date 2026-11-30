@@ -157,7 +157,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
     <>
       {header}
       {errorText && <Notice tone="danger" title={data ? "数据没有读到最新" : "数据没有读到"} action={<Button size="sm" loading={reloading} onClick={reload}>重新加载</Button>}>
-        {errorText}{data ? (readAt ? ` 下面是 ${readAt.slice(11)}（${BJ}）加载的内容。` : " 下面是上一次加载的内容。") : ""}
+        {errorText}{data ? (readAt ? `下面是 ${readAt.slice(11)}（${BJ}）加载的内容。` : "下面是上一次加载的内容。") : ""}
       </Notice>}
       {tabs.length > 1 && tab && <PageTabs label="多语言与课程" value={tab} onChange={choose} ids={tabIds}
         items={[
@@ -2862,7 +2862,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       onClose={() => { setRangeDraft(null); rangeOpened.current = null; }} onSubmit={submitRange}
       // 去处理课程时范围抽屉关上、拟改值留在待处理面板「草稿已保留」（04 ⑦），回来按 §3d N2 核对。
       onOpenCourse={(course) => void openRangeCourse(course)} />}
-    <CourseEditor rangeProblem={rangeReadProblem} onRetryRange={retryRangeRead} retryingRange={contentLoading} open={!!courseEditor} requiredLanguages={requiredLanguages} spec={courseEditor ? { ...courseEditor.spec, rewardMin: rangeData?.min, rewardMax: rangeData?.max } : null} initial={courseEditor?.initial} title={courseEditor?.title ?? ""} sub={courseEditor?.sub}
+    <CourseEditor rangeProblem={rangeData === null ? "单课奖励范围没加载出来。" : rangeReadProblem} onRetryRange={retryRangeRead} retryingRange={contentLoading} open={!!courseEditor} requiredLanguages={requiredLanguages} spec={courseEditor ? { ...courseEditor.spec, rewardMin: rangeData?.min, rewardMax: rangeData?.max } : null} initial={courseEditor?.initial} title={courseEditor?.title ?? ""} sub={courseEditor?.sub}
       onClose={() => setCourseEditor(null)} onSave={(form) => courseEditor?.save(form)} />
   </>;
 }

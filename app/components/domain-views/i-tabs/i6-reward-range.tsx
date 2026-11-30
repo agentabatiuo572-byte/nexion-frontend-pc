@@ -13,7 +13,6 @@ import { TechInfo } from "../recovery-panel";
 import { rejectedTag, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
-import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { amountDisplay } from "@/lib/format";
 
 export type RangeValue = { min: string; max: string };
@@ -232,7 +231,7 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
           {row.releasable ? <VerifiedReleaseButton disabled={busy} onClick={() => onRelease(row)} />
             : !row.expired && <Button size="sm" disabled={busy && row.queried} disabledReason={retryBlocked ?? (row.queried ? undefined : "先查询原操作")} onClick={() => onRetry(row)}>按原操作重试</Button>}
         </span>
-        <span className="i6-pending-note">{row.releasable ? EXPIRED_PROPOSAL_NOT_FOUND_LINE : row.expired ? (canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。") : row.queried
+        <span className="i6-pending-note">{row.releasable ? "已超过 24 小时，按原操作编号没有查到审批单。核实后可以解除这条记录。" : row.expired ? (canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。") : row.queried
           ? "刚才没查到原审批单，记录保留。点「按原操作重试」按原内容再提交一次，不会建第二张单。"
           : "没收到结果，不确定审批单建了没有。先点「查询原操作」；没查到再点「按原操作重试」，不会建第二张单。"} <TechInfo commandKey={row.commandKey} /></span>
       </li>;
@@ -421,7 +420,7 @@ export type RangeCourseNotice =
 export function RangeCourseNoticeBar({ notice, rewardBlocked, onAdjustReward, onEdit, onEditVersion }: {
   notice: RangeCourseNotice; rewardBlocked?: string; onAdjustReward: () => void; onEdit: () => void; onEditVersion: () => void;
 }) {
-  if (notice.kind === "unmatched") return <Notice tone="warn">这门课已变化。</Notice>;
+  if (notice.kind === "unmatched") return <Notice tone="warn">这门课已变化，核对版本后回范围抽屉重新提交。</Notice>;
   const range = `${rangeText(notice.next)} UVT`;
   switch (notice.kind) {
     case "online": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" disabledReason={rewardBlocked} onClick={onAdjustReward}>调奖励</Button> : undefined}>
