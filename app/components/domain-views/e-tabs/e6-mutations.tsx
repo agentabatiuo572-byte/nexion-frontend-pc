@@ -484,10 +484,11 @@ export function E6PendingNotice({ section, calibrationTicket, matchingCalibratio
   const records = m.records.filter(r => r.section === section && m.visible(section));
   const remoteTicket = calibrationTicket && !matchingCalibrationOriginal && !records.some(r => r.ticketId === calibrationTicket.id) ? calibrationTicket : undefined;
   const remoteSubmittedAt = remoteTicket?.rawTs ? parseBusinessTime(remoteTicket.rawTs) : NaN;
-  // The delegated calibration descriptor stores a generic impact sentence in `after` on current tickets.
   const calibrationChanges = calibrationTicket?.phoneCalibrationProposal
-    && ["规则匹配后自动校准；不逐人审批", "—"].includes(calibrationTicket.after)
-    ? phoneCalibrationProposalSummary(calibrationTicket.phoneCalibrationProposal) : calibrationTicket?.after;
+    ? phoneCalibrationProposalSummary(calibrationTicket.phoneCalibrationProposal) : undefined;
+  // Only use legacy `after` text that has the submitted calibration summary format.
+  const remoteChanges = calibrationChanges ?? (remoteTicket && /^Android \d+ 档 · iPhone (?:\d+ 个|沿用现行规则)；分界 \d[\d.e+-]*(?: \/ \d[\d.e+-]*){3}$/.test(remoteTicket.after)
+    ? remoteTicket.after : "拟改值没读到，到审批记录核对");
   const [outcomes, setOutcomes] = useState<Record<string, CommandOutcome>>({});
   const discardRecovery = useRecoveryDraftDiscard();
   /** Records the lookup found settled: one light line each above the panel until dismissed. */
@@ -521,7 +522,7 @@ export function E6PendingNotice({ section, calibrationTicket, matchingCalibratio
   const items: RecoveryItem[] = [
     ...(remoteTicket ? [{ key: `waiting:${remoteTicket.id}`, object: remoteTicket.action,
       createdAt: Number.isFinite(remoteSubmittedAt) ? remoteSubmittedAt : undefined, tag: <StatusTag tone="warn">待审批</StatusTag>,
-      line: `${remoteTicket.mine ? "" : `提交人 ${remoteTicket.operator}。`}${calibrationChanges}。${RECOVERY_LINE.pending}`,
+      line: `${remoteTicket.mine ? "" : `提交人 ${remoteTicket.operator}。`}${remoteChanges}。${RECOVERY_LINE.pending}`,
       detail: <p>审批单 {remoteTicket.id}。</p> }] : []),
     ...(section === "phones" ? m.devicePending.map(r => ({ key: r.commandKey, object: r.label, createdAt: r.createdAt, tag: <StatusTag tone="warn">待核对</StatusTag>,
       line: "原操作在设备管理，到那里查询和处理。", actions: <Link className="rd-link" href="/devices/ops">设备管理</Link>,

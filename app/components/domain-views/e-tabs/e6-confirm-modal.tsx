@@ -6,6 +6,7 @@ import { Button, Notice } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isPermissionDenied, operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-error";
 import { isE6VerifiedDraft } from "@/lib/admin/e6-command";
+import { recoveryNext } from "@/lib/admin/recovery-next";
 import { useE6Mutations, type E6WriteReceipt } from "./e6-mutations";
 
 /** E6 owns its funding explanation and persisted-command recovery feedback. */
@@ -62,7 +63,10 @@ export function E6ConfirmModal({ scope, amplificationBasis, onRecovered, onBack,
     getPendingRecovery={() => {
       if (!record) return;
       const state = m.recovery.state(record);
+      const next = recoveryNext(state);
       return { state, expiresAt: state.expiresAt, subscribe: m.recovery.subscribe, getRevision: m.recovery.getRevision,
+        statusText: next.kind === "not-found" ? "按原内容和理由重发，不会重复执行。" : next.block,
+        blockedReason: next.block,
         query: async () => { if (record.payload.kind === "proposal") await m.check(record.commandKey); else await m.checkDirect(record); } };
     }}
     getPendingReason={props.getPendingReason ?? (() => m.pendingReason(scope))}
