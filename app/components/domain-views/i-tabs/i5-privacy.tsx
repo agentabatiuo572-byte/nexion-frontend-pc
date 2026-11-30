@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { FileCheck2, FilePen, FileText, Languages, Plus, Trash2 } from "lucide-react";
 import { BlockState, Button, Cell, Conclusion, Decision, DiffList, Drawer, Fact, Facts, Field, Fold, Input, Modal, MoreMenu, Notice, NumberInput, Panel, RecordList, Segments, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr } from "@/app/components/rd";
-import { businessClock } from "@/lib/admin/business-time";
+import {  } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchPrivacyPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
 import type { TabHead } from "./i5-disclosures";
@@ -33,7 +33,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
   const [doc, setDoc] = useState<Doc | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [readAt, setReadAt] = useState("");
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [viewing, setViewing] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const editorSwitch = useRef<EditorSwitch | null>(null);
@@ -46,7 +46,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
     setError(null);
     try {
       setDoc(await fetchPrivacyPolicyAdmin());
-      setReadAt(businessClock(Date.now()));
+      setReadAt(Date.now());
     } catch (cause) {
       // 上次读到的 doc 留着给编辑器，页面按 error 不再显示它。清掉会卸载编辑器，丢未保存的输入（OP-97）。
       setError(displayAdminReadError(cause));

@@ -44,7 +44,7 @@ import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-reje
 import { useIConflictReview } from "@/lib/admin/i-conflict-review";
 import { conflictRow, IConflictModal, IConflictPending, inGroup, useIConflictView, type IConflictRow } from "./i-conflict";
 import { OutcomeUnknownError } from "@/lib/admin/outcome-classification";
-import { businessClock, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { I4Documents, type I4DocumentRecoveryNotice } from "./i4-documents";
 import { i4DocumentRecovery, pendingI4DocumentCommands, queryI4DocumentCommand, type I4DocumentCommand, type I4DocumentUploadDraft } from "@/lib/admin/i4-document-commands";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts } from "@/lib/admin/use-terminal-drafts";
@@ -155,7 +155,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const [requiredLanguages, setRequiredLanguages] = useState<readonly OperatingLanguageCode[]>(OPERATING_LANGUAGE_CODES);
   const [draftEditor, setDraftEditor] = useState<DraftEditor | null>(null);
   const [detailLang, setDetailLang] = useState<Lang>("zh");
-  const [readAt, setReadAt] = useState("");
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const data = content.trustDisclosure;
   const conflictReview = useIConflictReview<TrustDisclosureOverview, {
@@ -415,7 +415,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
     return () => window.clearInterval(timer);
   }, [actions]);
   // 读取时间只用来显示（北京时间）。
-  useEffect(() => { if (data) setReadAt(businessClock(Date.now())); }, [data]);
+  useEffect(() => { if (data) setReadAt(Date.now()); }, [data]);
   // App 实际公开的状态：打开、刷新、有版块换版时取样；读不到不挡整页，卡片退回按后台版本推断。
   const [snapshot, setSnapshot] = useState<SnapshotState>({ loading: true });
   const snapshotSeq = useRef(0);
@@ -1150,7 +1150,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const header = (
     <PageHeader pageId="I4" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}
       meta={data && <span className="rd-toolbar">
-        {readAt && <span>{readAt} 读取（{businessZone().label}）· 每 10 秒更新</span>}
+        {readAt && <span><ListTime value={readAt} /> 读取（{businessZone().label}）· 每 10 秒更新</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} onClick={refresh}>刷新</Button>
       </span>} />
   );

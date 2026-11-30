@@ -12,6 +12,7 @@ import {
 import {
   BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag,
   JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, Table, Td, Th, Tr, useTabIds, type MoreMenuItem,
+  ListTime
 } from "@/app/components/rd";
 import { OperationConfirmModal, PaginationExemptionList, type BusinessFormSpec } from "../design-kit";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
@@ -37,7 +38,7 @@ import { HApprovalRequired } from "@/lib/admin/h-approval-required";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import type { H3WeeklyRegionMapping } from "@/lib/admin/h-client";
-import { businessClock, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { ActionConfirmReq, ConfirmReq, HCtx } from "./types";
 import {
@@ -1100,7 +1101,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const header = (
     <PageHeader pageId="H3" title="用户任务管理" summary="管 App 的新手任务、每周任务和它们的奖励。"
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 读取（${zone}）· 打开时读取`}</span>
+        <span><ListTime value={readAt} /> 读取（{zone}）· 打开时读取</span>
         <Button variant="ghost" size="sm" loading={loading || refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
       </span> : undefined}
       readOnly={!canModuleWrite ? "你只能查看；新建、修改、启停任务要有用户任务的修改权限。" : undefined} />

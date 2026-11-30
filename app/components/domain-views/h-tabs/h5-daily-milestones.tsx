@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Change, ChartLegend, ColumnChart, Conclusion, ConfigList, ConfigRow, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
+  ListTime,
   SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds,
 } from "@/app/components/rd";
 import { OperationConfirmModal, usePendingReplayDeadline } from "../design-kit";
@@ -26,7 +27,7 @@ import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { ActionConfirmReq, HCtx } from "./types";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
@@ -604,7 +605,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       title="签到与UVT奖励"
       summary="看签到情况和用户签到拿多少，维护签到和奖励规则。"
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 读取（${businessZone().label}）· 打开时读取`}</span>
+        <span><ListTime value={readAt} /> 读取（{businessZone().label}）· 打开时读取</span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
       </span> : undefined}
       readOnly={!anyWrite ? "你只能查看；改签到规则、奖励和里程碑要有这页的修改权限。" : undefined}
