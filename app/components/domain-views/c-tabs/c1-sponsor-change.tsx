@@ -18,10 +18,11 @@ import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { isUsersRouteAbsent, UsersRequestError } from "@/lib/admin/user360-client";
 import {
-  fetchSponsorPreview, findSponsorCandidate, isSponsorPermissionDenied, sponsorAuditHref, SPONSOR_FIND_REJECT, SPONSOR_INCOMPLETE,
+  fetchSponsorPreview, findSponsorCandidate, isSponsorPermissionDenied, sponsorAuditHref, SPONSOR_FIND_REJECT, SPONSOR_INCOMPLETE, SPONSOR_STALE,
   type SponsorFindBy, type SponsorFindInput, type SponsorLock, type SponsorParty, type SponsorPendingRecord, type SponsorPreview, type SponsorQueryState, type SponsorSubmitOutcome,
 } from "@/lib/admin/c1-sponsor-change";
 import { statusView } from "./c1-user-cells";
+import { fmtNum } from "@/lib/format";
 import { SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyFacts, SponsorParties, SponsorUndoFact, Who } from "./c1-sponsor-review";
 import { TechInfo } from "../recovery-panel";
 import "./c1-sponsor.css";
@@ -35,15 +36,27 @@ export interface SponsorSubject {
   inviter: InviterView | undefined;
 }
 
-const EFFECT = (
-  <StatusTag tone="progress" filled explain={<><p>另一位超级管理员批准后才改，你自己不能批。</p><p>批准前邀请人和专属客服都不变；批准时系统重新核对，情况变了会驳回。</p></>}>批准后生效</StatusTag>
-);
+// 生效标签本身不带虚线，解释放在旁边的问号里（VS-85、VS-106，boards 05b）。
+const EFFECT = <>
+  <StatusTag tone="progress" filled>批准后生效</StatusTag>
+  <Explain label="批准后生效的说明" content={<><p>另一位超级管理员批准后才改，你自己不能批。</p><p>批准前邀请人和专属客服都不变；批准时系统重新核对，情况变了会驳回。</p></>} />
+</>;
 const REASON_FORMAT = "操作理由不能以 { 或 [ 开头，也不能带网址";
 const FIND_BY: { value: SponsorFindBy; label: string; placeholder: string }[] = [
   { value: "REFERRAL_CODE", label: "邀请码", placeholder: "比如 NX7K2Q9P" },
   { value: "USER_NO", label: "用户编码", placeholder: "比如 U00000077" },
   { value: "PHONE", label: "手机号", placeholder: "如 0912345678" },
 ];
+
+/** 预览过期后读到的最新影响和上次比，只写两次回包里看得出的变化（影响人数、换专属客服的人数），不猜原因（OP-97）。 */
+function changedText(before: SponsorPreview, after: SponsorPreview) {
+  const count = (value: number | null | undefined) => value === null || value === undefined ? "—" : fmtNum(value);
+  const parts = [
+    before.affected.total !== after.affected.total && `影响人数 ${count(before.affected.total)} → ${count(after.affected.total)} 人`,
+    before.advisor?.rebindTotal !== after.advisor?.rebindTotal && `换专属客服 ${count(before.advisor?.rebindTotal)} → ${count(after.advisor?.rebindTotal)} 人`,
+  ].filter(Boolean);
+  return parts.length ? `${parts.join("，")}。` : "人数没变，影响范围的其他内容有变化。";
+}
 
 const statusLine = (status: unknown, vRank: string | null | undefined) => `${statusView(status).label} · 团队等级 ${vRank ?? "—"}`;
 const inviterLine = (view: InviterView | undefined) => {
@@ -242,7 +255,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     </Notice>}
     {stale && <Notice tone="warn" title="影响范围变了" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>影响范围已变化，这次没有提交。请看最新影响后重新提交。</Notice>}
     {previous && ready && <Notice tone="warn" title="最新影响和上次不同">
-      {(ready.affected.total ?? 0) > (previous.affected.total ?? 0) ? `新注册了 ${(ready.affected.total ?? 0) - (previous.affected.total ?? 0)} 位团队成员。` : "影响人数或专属客服有变化。"}理由已清空，核对后重新填写。
+      {changedText(previous, ready)}理由已清空，核对后重新填写。
     </Notice>}
     {submitError && <Notice tone="danger">{submitError}</Notice>}
     {preview.state === "loading" && <BlockState state="loading" title="正在计算影响范围…" />}
@@ -305,7 +318,27 @@ const PHASE_TEXT: Record<Exclude<SponsorBarPhase, "unknown">, string> = {
   "expired-absent": "已超过 24 小时，原操作查不到。到「操作记录与审批」核实后，可以解除这条记录。",
 };
 
-export function SponsorPendingBar({ record, phase: observedPhase, ticketId, querying, retrying, canRetry, replayRejection, auditHref, onQuery, onRetry, onRelease }: {
+/** 标题按查到的票状态写（codex F09）：查清之前都是「结果未知」。 */
+const PHASE_TITLE: Partial<Record<SponsorBarPhase, string>> = {
+  pending: "修改邀请人 · 待审批",
+  approved: "修改邀请人 · 已生效",
+  rejected: "修改邀请人 · 已驳回",
+  withdrawn: "修改邀请人 · 已撤回",
+  stale: "修改邀请人 · 批准时情况变了，已驳回",
+  expired: "修改邀请人 · 已过期",
+};
+
+/** 合进一个面板时这一行的状态标签（visual-build-common「提示不能盖住正事」）。 */
+const PHASE_TAG: Partial<Record<SponsorBarPhase, { text: string; tone: "warn" | "ok" | "done" }>> = {
+  pending: { text: "待审批", tone: "warn" },
+  approved: { text: "已生效", tone: "ok" },
+  rejected: { text: "已驳回", tone: "done" },
+  withdrawn: { text: "已撤回", tone: "done" },
+  stale: { text: "已驳回", tone: "done" },
+  expired: { text: "已过期", tone: "done" },
+};
+
+export function SponsorPendingBar({ record, phase: observedPhase, ticketId, querying, retrying, canRetry, replayRejection, staleReasons, auditHref, onQuery, onRetry, onRelease, onRestart, row }: {
   record: SponsorPendingRecord;
   phase: SponsorBarPhase;
   ticketId?: string;
@@ -318,6 +351,10 @@ export function SponsorPendingBar({ record, phase: observedPhase, ticketId, quer
   onQuery: () => void;
   onRetry: () => void;
   onRelease: () => void;
+  /** 结案（驳回、撤回、批准时情况变了、过期）后带原来的查找方式重新发起；这位用户不在当前列表时不给。 */
+  onRestart?: () => void;
+  /** 和别的待确认记录合进一个面板时，画成一行：对象、状态标签、一句结论、位置固定的按钮；细节在技术信息里。 */
+  row?: boolean;
 }) {
   const [releasing, setReleasing] = useState(false);
   const [expired, setExpired] = useState(() => isRetryExpired(record));
@@ -331,25 +368,49 @@ export function SponsorPendingBar({ record, phase: observedPhase, ticketId, quer
   const resolved = ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
   const who = `${record.subject.nickname} ${record.subject.userNo}`;
   const target = `${record.newSponsor.nickname} ${record.newSponsor.userNo}`;
-  const sentence = replayRejection?.message ?? (phase === "unknown"
-    ? `${who} 的邀请人改成${target}，${businessStamp(record.createdAt)}（${businessZone().label}）提交，结果尚未确认，可能已生成审批单；查清前不能再改。`
-    : PHASE_TEXT[phase]);
+  // 按原操作重试被后台明确拒绝（codex F08）：写后台的原因，不再给重试，核实后可以解除（OP-93 第 8 条、OP-153）。
+  const refused = !!replayRejection && !resolved;
+  const reasons = phase === "stale" && staleReasons?.length ? staleReasons.map((code) => SPONSOR_STALE[code] ?? "情况变了").join("；") : "";
+  const sentence = refused ? `按原操作重试被拒：${replayRejection!.message.replace(/[。.]$/, "")}。到「操作记录与审批」核实原操作的结果后，可以解除这条记录。`
+    : phase === "unknown"
+      ? `${who} 的邀请人改成${target}，${businessStamp(record.createdAt)}（${businessZone().label}）提交，结果尚未确认，可能已生成审批单；查清前不能再改。`
+      : reasons ? `原操作在批准时核对发现情况变了，系统已驳回，邀请人没有改。原因：${reasons}。` : PHASE_TEXT[phase];
+  const title = refused ? "修改邀请人 · 重试被拒" : PHASE_TITLE[phase] ?? "修改邀请人 · 结果未知";
+  const tone = phase === "approved" ? "ok" : phase === "rejected" || phase === "withdrawn" || phase === "expired" ? "neutral" : "warn";
+  const restart = onRestart && ["rejected", "withdrawn", "stale", "expired"].includes(phase);
+  const actions = <>
+    {!resolved && !refused && <span data-pair=""><Button size="sm" loading={querying} loadingText="查询中…" onClick={onQuery}>查询原操作</Button><Explain label="查询原操作的说明" content="只查结果，不会再提交。" /></span>}
+    {phase === "absent" && !replayRejection && <span data-pair=""><Button size="sm" loading={retrying} loadingText="提交中…" disabledReason={canRetry ? undefined : "你的账号已没有修改邀请人的权限，只能查询。"} onClick={onRetry}>按原操作重试</Button><Explain label="按原操作重试的说明" content="按原来的内容和理由再提交一次，不会重复执行。" /></span>}
+    {(phase === "expired-absent" || refused) && <Button size="sm" onClick={() => setReleasing(true)}>核实后解除</Button>}
+    {restart && <span data-pair=""><Button size="sm" onClick={onRestart}>重新发起</Button><Explain label="重新发起的说明" content="打开修改邀请人，带上原来的查找方式；影响范围和理由要重新核对。" /></span>}
+  </>;
+  const release = releasing && <ReleaseModal label="修改邀请人" onCancel={() => setReleasing(false)} onConfirm={() => { setReleasing(false); onRelease(); }} />;
+  const tech = <TechInfo commandKey={record.commandKey} rows={[
+    { k: "对象", v: `${who} · 新邀请人 ${target}` },
+    { k: "操作理由", v: record.reason },
+  ]} />;
+  if (row) {
+    const tag = refused ? { text: "重试被拒", tone: "warn" as const } : PHASE_TAG[phase] ?? { text: "结果未知", tone: "warn" as const };
+    const short = phase === "unknown" ? `改成${target}，${businessStamp(record.createdAt)} 提交，结果尚未确认。` : sentence;
+    return <>
+      <div className="c1-pend-row">
+        <span className="c1-pend-what" title={`修改邀请人 · ${who}`}>修改邀请人 · {who}</span>
+        <StatusTag tone={tag.tone}>{tag.text}</StatusTag>
+        <span className="c1-pend-text">{short}{ticketId && auditHref && <> <Link className="rd-link" href={auditHref} prefetch={false}>查看审批单 →</Link></>}</span>
+        <span className="c1-pend-actions">{actions}</span>
+      </div>
+      {tech}
+      {release}
+    </>;
+  }
   return (
     <>
-      <Notice tone="warn" title="修改邀请人 · 结果未知" actionBelow={phase === "absent" || phase === "expired-absent"}
-        action={<>
-          {!resolved && <span data-pair=""><Button size="sm" loading={querying} loadingText="查询中…" onClick={onQuery}>查询原操作</Button><Explain label="查询原操作的说明" content="只查结果，不会再提交。" /></span>}
-          {phase === "absent" && !replayRejection && <span data-pair=""><Button size="sm" loading={retrying} loadingText="提交中…" disabledReason={canRetry ? undefined : "你的账号已没有修改邀请人的权限，只能查询。"} onClick={onRetry}>按原操作重试</Button><Explain label="按原操作重试的说明" content="按原来的内容和理由再提交一次，不会重复执行。" /></span>}
-          {phase === "expired-absent" && <Button size="sm" onClick={() => setReleasing(true)}>核实后解除</Button>}
-        </>}>
+      <Notice tone={tone} title={title} actionBelow={phase === "absent" || phase === "expired-absent" || refused} action={actions}>
         <p>{sentence}</p>
         {ticketId && <p>审批单 <span data-mono>{ticketId}</span>{auditHref && <> · <Link className="rd-link" href={auditHref} prefetch={false}>查看审批单 →</Link></>}</p>}
-        <TechInfo commandKey={record.commandKey} rows={[
-          { k: "对象", v: `${who} · 新邀请人 ${target}` },
-          { k: "操作理由", v: record.reason },
-        ]} />
+        {tech}
       </Notice>
-      {releasing && <ReleaseModal label="修改邀请人" onCancel={() => setReleasing(false)} onConfirm={() => { setReleasing(false); onRelease(); }} />}
+      {release}
     </>
   );
 }

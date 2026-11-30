@@ -12,7 +12,7 @@ import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, Modal, MoreMenu, Notice, PageHeader,
-  Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
+  Fold, Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
@@ -23,8 +23,9 @@ import { SponsorChangeModal, SponsorPendingBar, type SponsorBarPhase } from "./c
 import {
   canProposeSponsorChange, listKnownSponsorTickets, listSponsorPending, querySponsorProposal, refreshKnownSponsorTickets,
   releaseSponsorChange, retrySponsorChange, sponsorAuditHref, sponsorReplayRejection, submitSponsorChange,
-  type SponsorLock, type SponsorPendingRecord,
+  type SponsorFindInput, type SponsorLock, type SponsorPendingRecord,
 } from "@/lib/admin/c1-sponsor-change";
+import { getC1PageGuide } from "@/lib/admin/page-guides";
 import "./c1-list.css";
 import { gapped, useEvenGaps } from "../even-gaps";
 import {
@@ -372,6 +373,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
+  /** 待确认条上点「重新发起」时带上的原查找方式（codex F09）；从「⋯」打开时不带。 */
+  const [restartFind, setRestartFind] = useState<SponsorFindInput | undefined>(undefined);
   // 按当前操作者恢复这个标签页中的原操作，已查到终态的回执继续显示到离开本页。
   const [sponsorAttempts, setSponsorPending] = useState<{
     record: SponsorPendingRecord; phase: SponsorBarPhase; ticketId?: string; staleReasons?: readonly string[];
@@ -799,6 +802,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setInviterFor(null);
     if (cause === "permission") announcePermissionDenied();
   };
+  /** 结案后「重新发起」：这位用户在当前列表里、账号还能改时才给，带上原来的查找方式，影响和理由重新核对。 */
+  const restartFor = (record: (typeof sponsorPending)[number]["record"]) => {
+    const row = rows.find(other => textOf(other.userNo, "") === record.subject.userNo);
+    if (!row || !canChangeInviter || sponsorUnavailable) return undefined;
+    return () => { setRestartFind(record.findInput ?? { by: "USER_NO", value: record.newSponsor.userNo, country: "" }); setInviterFor(row); };
+  };
   const sponsorTerminal = (phase: SponsorBarPhase) => ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
   const patchSponsor = (key: string, patch: Partial<(typeof sponsorPending)[number]>) =>
     setSponsorPending(list => list.map(item => item.record.commandKey === key ? { ...item, ...patch } : item));
@@ -832,6 +841,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   return <>
     <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
       guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「技术信息」里的导出步骤不适用。</p>}
+      guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable })}
       meta={canRead && <span className="rd-toolbar">
         <span>{readAt && `${businessClock(readAt)} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
@@ -843,28 +853,56 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </Button>
       ) : undefined} />
 
-    {pending && (
-      <Notice tone="warn" title="导出用户名单 · 结果未知">
-        {/* 按逗号、句号分段整段换行，不在「24 小 / 时」「原操 / 作」这种词中间断开；链接放进句子里只写一遍。 */}
-        <KeepText text={`${businessStamp(pending.createdAt)}（${businessZone().label}）发起，可能已生成文件并记录导出，确认前不能发起新导出。`} />
-        {!canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
-          : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-            : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原操作重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-              : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>}
-        <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />
-      </Notice>
-    )}
-
-    {sponsorPending.map(item => (
-      <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId}
-        querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter && !sponsorUnavailable}
-        replayRejection={item.replayRejection} staleReasons={item.staleReasons}
-        auditHref={sponsorAuditHref(auditHref, item.record.subject.userNo, item.ticketId, sponsorTerminal(item.phase))}
-        onQuery={() => recoverSponsor(item, false)} onRetry={() => recoverSponsor(item, true)}
-        onRelease={() => {
-          if (releaseSponsorChange(item.record)) setSponsorPending(list => list.filter(other => other.record.commandKey !== item.record.commandKey));
-        }} />
-    ))}
+    {(() => {
+      // 导出和修改邀请人的待确认同时有两条以上时，收成一个面板：一行一条，通用的那句只说一次（visual-build-common「提示不能盖住正事」）。
+      const grouped = (pending ? 1 : 0) + sponsorPending.length >= 2;
+      const exportNext = !pending ? null : !canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
+        : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
+          : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原操作重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
+            : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>;
+      const exportTech = pending && <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />;
+      const bars = sponsorPending.map(item => (
+        <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId} row={grouped}
+          querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter && !sponsorUnavailable}
+          replayRejection={item.replayRejection} staleReasons={item.staleReasons}
+          auditHref={sponsorAuditHref(auditHref, item.record.subject.userNo, item.ticketId, sponsorTerminal(item.phase))}
+          onQuery={() => recoverSponsor(item, false)} onRetry={() => recoverSponsor(item, true)}
+          onRelease={() => {
+            if (releaseSponsorChange(item.record)) setSponsorPending(list => list.filter(other => other.record.commandKey !== item.record.commandKey));
+          }}
+          onRestart={restartFor(item.record)} />
+      ));
+      if (!grouped) return <>
+        {pending && (
+          <Notice tone="warn" title="导出用户名单 · 结果未知">
+            {/* 按逗号、句号分段整段换行，不在「24 小 / 时」「原操 / 作」这种词中间断开；链接放进句子里只写一遍。 */}
+            <KeepText text={`${businessStamp(pending.createdAt)}（${businessZone().label}）发起，可能已生成文件并记录导出，确认前不能发起新导出。`} />
+            {exportNext}
+            {exportTech}
+          </Notice>
+        )}
+        {bars}
+      </>;
+      const rows = [
+        ...(pending ? [<li key="export">
+          <div className="c1-pend-row">
+            <span className="c1-pend-what">导出用户名单</span>
+            <StatusTag tone="warn">结果未知</StatusTag>
+            <span className="c1-pend-text"><KeepText text={`${businessStamp(pending.createdAt)} 发起，可能已生成文件并记录导出。`} />{exportNext}</span>
+            <span className="c1-pend-actions" />
+          </div>
+          {exportTech}
+        </li>] : []),
+        ...bars.map((bar, index) => <li key={sponsorPending[index].record.commandKey}>{bar}</li>),
+      ];
+      return (
+        <Notice tone="warn" title={`${rows.length} 条操作待确认`}>
+          <p>{`结果没查清的，对应用户不能再改邀请人${pending ? "，名单也不能再导出" : ""}；时间为${businessZone().label}。`}</p>
+          <ul className="c1-pend-list">{rows.slice(0, 3)}</ul>
+          {rows.length > 3 && <Fold inset title="其余待确认" summary={`${rows.length - 3} 条`}><ul className="c1-pend-list">{rows.slice(3)}</ul></Fold>}
+        </Notice>
+      );
+    })()}
 
     {/* 没有用户资料读权：整页写缺什么、找谁开，不发列表和汇总请求，也不显示成「没有找到用户」（N03）。 */}
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
@@ -965,7 +1003,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
     {rows.length > 0 && fundErrorRows === rows.length && (
-      <Notice tone="danger" title="资金加载失败" action={<Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>}>
+      <Notice tone="warn" title="资金加载失败" action={<Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>}>
         可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
       </Notice>
     )}
@@ -978,17 +1016,17 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <thead><tr>{gapped("th", [
           <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
           <Th key="status" className="c1-col-short">状态 · 等级</Th>,
-          showInviter && <Th key="inviter" className="c1-col-short"><Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。">邀请人</Explain></Th>,
+          showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
           advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>,
           canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
-          showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num"><Explain label="可用余额的口径"
-            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Explain></Th>,
-          showFunds && <Th key="unfinished" align="right" className="c1-col-num"><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>}>提现中（USDT）</Explain></Th>,
-          totalsVisible && <Th key="totals" align="right" className="c1-col-num"><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>}>累计充值 / 提现（USDT）</Explain></Th>,
+          showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
+            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
+          showFunds && <Th key="unfinished" align="right" className="c1-col-num">提现中（USDT）<Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
+          totalsVisible && <Th key="totals" align="right" className="c1-col-num">累计充值 / 提现（USDT）<Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
           loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
             content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
           registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
-          deviceVisible && <Th key="device" align="right"><Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Explain></Th>,
+          deviceVisible && <Th key="device" align="right">设备<Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。" /></Th>,
           canOpenDetail && <Th key="action" sticky="end">操作</Th>,
         ])}</tr></thead>
         <tbody>
@@ -1054,7 +1092,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                             : sponsorUnavailable ? "暂不可用"
                               : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
                                 : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
-                        onSelect: () => setInviterFor(row),
+                        onSelect: () => { setRestartFind(undefined); setInviterFor(row); },
                       }]} />}
                     </span>
                   </Td>
@@ -1071,7 +1109,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
       )}
     </Panel>
-    <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)} />
+    <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}
+      onOpenDetail={canOpenDetail && fundsUser ? () => router.push(profileHref(fundsUser.userNo, listReturnTo)) : undefined} />
 
     {links.length > 0 && (
       <nav className="rd-links" aria-label="相关页面">
@@ -1148,7 +1187,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
         nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
         status: inviterFor.status, vRank: textOf(inviterFor.vRank), inviter: inviterView(inviterFor.inviter) }}
-        auditHref={auditHref} onClose={() => setInviterFor(null)} onAccessLost={loseSponsorAccess}
+        auditHref={auditHref} onClose={() => setInviterFor(null)} onAccessLost={loseSponsorAccess} initialFind={restartFind}
         onBlocked={() => { syncSponsorTickets(); void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets); }}
         lockFor={lockFor} submit={(preview, text, findInput) => submitSponsorChange(preview, text, findInput, adminId)}
         onDone={(outcome) => {

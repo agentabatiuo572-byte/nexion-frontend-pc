@@ -112,7 +112,7 @@ export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds
 
 /**
  * 提现中：金额是这一行唯一的资金按钮，打开资金明细（落在「提现中」段，决定 1-7）；第二行笔数和「另 n 笔未知」。
- * 只有状态未知的单：金额「—」（悬停原因），第二行「n 笔状态未知」。确证 0：「0」和「0 笔」。
+ * 只有状态未知的单：金额「—」（悬停原因）仍是打开资金明细的按钮（codex F01），第二行「n 笔状态未知」。确证 0：「0」和「0 笔」。
  */
 export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFunds; name: string; onOpen: () => void }) {
   if (!funds || funds.status === "ERROR") return <span className="rd-weak">—</span>;
@@ -122,9 +122,14 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
   const unknown = u?.unknownCount ?? 0;
   if (amount.kind === "denied") return <Denied />;
   if (amount.kind === "dash") {
-    return <span className="c1-two c1-num"><span className="c1-main"><Dash why={amount.why} /></span>{unknown > 0 && <span className="c1-sub c1-warn">{fmtNum(unknown)} 笔状态未知</span>}</span>;
+    const open = unknown > 0
+      ? <IconTip label={amount.why}><button type="button" className="c1-fund-open rd-weak" aria-label={`${name}的提现中金额暂时无法确认，${fmtNum(unknown)} 笔状态未知，打开资金明细`}
+        onClick={(event) => { event.stopPropagation(); onOpen(); }}>—</button></IconTip>
+      : <Dash why={amount.why} />;
+    return <span className="c1-two c1-num"><span className="c1-main">{open}</span>{unknown > 0 && <span className="c1-sub c1-warn">{fmtNum(unknown)} 笔状态未知</span>}</span>;
   }
-  const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn">另 {fmtNum(unknown)} 笔未知</span></>}</>;
+  // 列表格写已批的短句「另 n 笔未知」（copy.md 01A）：写全「状态未知」这一列要宽 26px，1440 满列会横滚；悬停看全句，资金明细和详情写全。
+  const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn" title={`另 ${fmtNum(unknown)} 笔提现状态暂时无法确认，不算进金额`}>另 {fmtNum(unknown)} 笔未知</span></>}</>;
   return (
     <span className="c1-two c1-num">
       <span className="c1-main"><button type="button" className={amount.zero ? "c1-fund-open rd-weak" : "c1-fund-open"} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}

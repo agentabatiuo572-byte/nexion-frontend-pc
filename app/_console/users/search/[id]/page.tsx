@@ -74,6 +74,7 @@ import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRe
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, COUNTS_RULE, CountsExplain, CountsFacts, CountsNotice, CountsRetryButton, InviterValue, countText, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
 import { SupportAdvisorValue } from "@/app/components/support-advisor-view";
+import { ListTime } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { inviterDetailView, referralCountsView } from "@/app/components/invitation/wiring";
 import "./user-detail.css";
 
@@ -667,7 +668,7 @@ function Block({ id, title, sub, explain, section, actions, failure, failureRetr
 function Recent({ label, amount, time, status, tone, openLabel, onOpen, note, keep }: {
   label: string;
   amount?: string;
-  time?: string;
+  time?: ReactNode;
   status?: ReactNode;
   tone?: StateTone;
   openLabel?: string;
@@ -1483,15 +1484,16 @@ export default function UserDetailPage() {
   // 最近一笔写在累计数第二行，一眼对上是哪个数的（产品 2026-11-07）。
   const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔充值" keep={supportScope}
     note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "暂无充值"}
-    amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={shortTime(latestDeposit?.createdAt)}
+    amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={<ListTime value={latestDeposit?.createdAt} />}
     status={asText(latestDeposit?.statusLabel)} tone={latestDeposit ? depositTone(latestDeposit) : undefined}
     onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
   const withdrawalRow = latestWithdrawal;
   const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "暂无提现"}
-    amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={shortTime(withdrawalRow?.createdAt)} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
+    amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={<ListTime value={withdrawalRow?.createdAt} />} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
     onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
   const kpis = [
-    (detail.financial || showFundSummary) && { label: "钱包可用余额", value: newFunds && !fundRead?.absent ? fundMoney(fundUsdt?.available, "available") : amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined },
+    (detail.financial || showFundSummary) && { label: "钱包可用余额", value: newFunds && !fundRead?.absent ? fundMoney(fundUsdt?.available, "available") : amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined,
+      explain: "钱包里现在能用的 USDT。实际能提多少、能不能提，以用户提现页的实时检查为准。" },
     (detail.deposits || showFundSummary) && { label: "累计充值", value: newFunds ? supportDeposit : fundTotalValue("creditedDepositTotal", summary.depositedUsd), unit: "USDT", tone: "role-2" as const, icon: ArrowDownToLine, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined, sub: detail.deposits ? depositRecent : undefined, explain: newFunds ? <>
       <p>{supportDeposit === "—" ? fundWhy("deposit.total", "deposit.count") : "已入账的充值合计。"}</p>
       {detail.deposits && <p>最近一笔：按发起时间取最新的一笔充值，链上、银行卡支付、银行转账和国际卡都算，待付款和失败的也算。</p>}
@@ -1849,7 +1851,8 @@ export default function UserDetailPage() {
       {recoveryPanel}
       {writeResultNotice}
 
-      {(fundRead?.denied || !supportScope && fundRead?.error) && <Notice tone="danger"
+      {/* 读取失败不用红（VS-107 红只给不能撤销的确认、提交失败、真危险的后果；和资金明细抽屉同一个做法，决定 2-8）：失败橙黄，无权限灰。 */}
+      {(fundRead?.denied || !supportScope && fundRead?.error) && <Notice tone={fundRead.denied ? "neutral" : "warn"}
         title={fundRead.denied ? "无权查看资金" : "资金加载失败"}
         action={fundRead.denied ? undefined : <Button size="sm" onClick={() => setFundReload(value => value + 1)}>重试</Button>}>
         {fundRead.denied ? "你的账号看不到用户的资金，需要时联系超级管理员。" : fundRead.error}
@@ -1880,7 +1883,10 @@ export default function UserDetailPage() {
       {(detail.risk || detail.financial || showFundSummary) && <Panel title={detail.risk && (detail.financial || showFundSummary) ? "风险与资产" : detail.risk ? "风险" : "资产"} icon={detail.risk ? ShieldAlert : Wallet} tone={detail.risk ? (hasRiskScore ? riskTone : "role-other") : "role-1"}
         explain={detail.risk && !supportScope ? "风险分来自风险评分规则，这页只显示，不重算。" : undefined}>
         <Values rows={[
-          ...(detail.risk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag> : riskBand] as const] : []),
+          ...(detail.risk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? riskTone === "ok"
+            // 低风险是默认状态：和 C1 列表一样安静的灰字加图标、不加粗，颜色留给中、高风险（VS-21、层级表修订第 5 条）。
+            ? <span key="score" className="c1-risk-calm"><StatusTag tone="neutral" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
+            : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag> : riskBand] as const] : []),
           ...(detail.risk?.flags !== undefined ? [["风险标记", riskFlags(detail.risk.flags, detail.risk.cases !== undefined)] as const] : []),
           ...(detail.risk?.cases !== undefined ? [[<>风险案件<Explain label="风险案件的口径" content="按最近 20 条案件算。案件读取失败时也显示 0，这个数不能证明没有案件。" /></>, `${numberLabel(detail.risk.openCaseCount)} 个未关闭`] as const] : []),
           ...(detail.financial || showFundSummary ? [

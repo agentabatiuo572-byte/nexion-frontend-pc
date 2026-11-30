@@ -28,7 +28,8 @@ import { fetchF1VRankOverview, fetchF2RatesOverview } from "@/lib/admin/f1-clien
 import { fmtConfigPct, fmtPct } from "@/lib/format";
 import { F5CurrentFact, F5CurrentValue, F5ReissueOutcome, F5ReissueReadings, readF5Current } from "./a2-f5-current";
 import { A2I5DisclosureReview } from "./a2-i5-disclosure-review";
-import { A2SponsorChangeReview, isSponsorTicket, sponsorJudgmentRows, sponsorStaleText } from "./a2-sponsor-change";
+import { A2SponsorChangeReview, isSponsorTicket, SponsorApprovalRows, sponsorJudgmentRows, sponsorStaleText } from "./a2-sponsor-change";
+import { SponsorCountNote } from "../c-tabs/c1-sponsor-review";
 import { A2RoleGrantsChange } from "./a2-role-grants";
 
 /**
@@ -2309,6 +2310,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const scheduled = phoneScheduledAt(w);
     const g3 = g3PolicyExecutionTiming(w);
     const i5Publish = w.operationCode === "i5_disclosure_publish" || w.operationCode === "i4_disclosure_publish";
+    const sponsorSnapshot = isSponsorTicket(w) ? w.sponsorChangeSnapshot : undefined;
     // 一行放得下（必须改 14）；时点只写在「生效时间」一处（建议 8）。
     // 摘要标题行只放得下 20 字左右，长了会折出孤字（D10）；细节写在「说明」和事实区。
     const impact = v8Promotion ? "立即升到 V8，首次到达按配置发奖。"
@@ -2321,7 +2323,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             // F1 奖励发放按奖励类型影响不同（商品、自定义奖励不动钱），实际影响写在改动里。
             : w.operationCode === "f_reward_payout_action" ? "立即执行，影响见改动；失败不改原值。"
             // 修改邀请人：批准时后端先核对，情况变了整单驳回、什么都不改（B166）。
-            : isSponsorTicket(w) ? "核对没变就立即改，整条团队跟着走；变了自动驳回。"
+            : isSponsorTicket(w) ? "批准后立即改，整条团队跟着走。"
             : w.operationCode === "h5_power_up_config" && h5PowerUpAmplifies(w) === false ? "立即执行，改成长权益设置；失败不改原值。"
             : isFunds ? "立即执行，改资金或账目；失败不改原值。"
               : a1StatusImpact(w) ? a1StatusImpact(w)!.short
@@ -2332,6 +2334,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const shownImpact = !e1Display ? impact : e1Display.endsWith("设备不变。") ? e1Display : `${impact}${e1Display}`;
     const check = isRefund ? "核对退款金额、订单和发起理由，理由写清依据或工单号。"
       : isFunds ? "核对对象、变更前后和发起理由，理由写清依据或工单号。"
+        : isSponsorTicket(w) ? "核对对象、邀请人前后和影响人数，理由写清依据或工单号。"
         : w.type === "acct" ? "核对目标账号、申请的角色和发起理由，理由写清依据或工单号。"
           : w.type === "sos" ? "核对值班授权、影响范围和恢复条件，理由写清依据或工单号。"
             : i5Publish || w.operationCode === "i5_matrix_configure" ? "核对这次披露改了什么，理由写清版本依据。"
@@ -2390,12 +2393,20 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       title: "批准审批单",
       action: <>确认执行 · {w.id}({name})</>,
       effect: <>{subject(name)}<StatusTag tone={e1CreateUnlisted ? "neutral" : "progress"} filled>{timing.tag}</StatusTag>{(isRefund || fund?.irreversible) && <IrreversibleTag />}</>,
-      detail: fund ? <>{fund.detail}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}</> : j4
+      detail: fund ? <>{fund.detail}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}</> : sponsorSnapshot
+        // 修改邀请人：本人和团队成员的人数、批准时哪些变化照常改、哪些会驳回（B166），是补充说明，收在执行摘要里。
+        ? <><SponsorCountNote preview={sponsorSnapshot.preview} approval />{`谁能批准：${approvalExecutorLabel(w)}。`}</> : j4
         ? <>中途失败时，前面的步骤可能已经生效。到「监管要求应急处理」的执行追溯里核对每一步。谁能批准：{approvalExecutorLabel(w)}。</>
         : coverageMode === "onApproval" ? <>{timing.note}{approvalCoverageCopy(w)}</> : <>{a1StatusImpact(w)?.detail}{timing.note}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}{decisionRule(w).backendChecks && backendChecksText("批准时", "。")}</>,
       completionCopy: fund?.completion,
       // 派奖、结算：这一次的结果放在关键信息层（和发起人那边同一块），审批单信息放在后面。
-      facts: fund?.lead ?? ticketFacts(w, "approve", fund?.facts),
+      facts: sponsorSnapshot
+        ? <Facts>
+          <SponsorApprovalRows snapshot={sponsorSnapshot} object={objectNode(w)} />
+          <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by">{`${w.operator}（${roleText(w.operatorRole)}）发起`}</span></Fact>
+          <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
+        </Facts>
+        : fund?.lead ?? ticketFacts(w, "approve", fund?.facts),
       content: fund?.lead ? <div className="rd-confirm-facts">{ticketFacts(w, "approve")}</div> : fund?.facts && !fund.review ? fund.extra ?? undefined : (
         <div className="rd-stack">
           {fund?.extra}
@@ -2848,6 +2859,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           sort={<FilterField><Select aria-label="发起人" value={qOperator} onChange={(value) => { setQOperator(value as QOperator); setQPage(1); }} options={OPERATOR_OPTIONS} /></FilterField>} />
 
         {h5CoverageBlock && qPageRows.some(w => canDecide(w, "approve") && h5ApproveBlock(w)) && <Notice tone="warn">签到倍率提前解锁或调高倍率的单：{h5CoverageBlock}</Notice>}
+        {/* 从 C1 带单号进来、单子不在这里（已处理完或不在你能看的范围）：写明没找到，留着的对象条件写出来，能一键清掉（ST-61）。 */}
+        {linkedTicketMiss && <Notice tone="warn" title={<>没找到审批单 <span data-mono>{linkedTicketMiss.ticketId}</span></>}
+          action={<Button size="sm" onClick={clearQueueFilters}>{linkedPendingObject ? "清除对象条件" : "看全部待审批"}</Button>}>
+          可能已经处理完，或不在你能看的范围；处理完的到「操作记录」查。{linkedPendingObject && <>下面只列对象 <span data-mono>{linkedPendingObject}</span> 的待审批单。</>}
+        </Notice>}
         <Panel flush icon={ClipboardList} tone="role-3" title="待审批的操作" explain="应急在前，资金类其次，其余按提交时间从新到旧。">
           {/* 对象不单列：写在「审批单」格第二行，弱化；动作名里已有的不重复，认不出、原样是系统键的不上列表，抽屉和确认框里常显（ST-04、DP-13、DP-30）。 */}
           <Table label="待审批的操作" className="a2-queue" data-tight="">
@@ -3362,7 +3378,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               <Fact k="发起理由">{keepCodes(historyV8Ticket.reason)}</Fact>
               {v8PromotionFacts(historyV8Ticket)}
             </>} />}
-          {historySponsorTicket && <A2SponsorChangeReview key={historySponsorTicket.id} ticket={historySponsorTicket} idPrefix="a2sp-history" />}
+          {historySponsorTicket && <A2SponsorChangeReview key={historySponsorTicket.id} ticket={historySponsorTicket} idPrefix="a2sp-history"
+            reason={records?.operationQueue.find(w => w.id === historySponsorTicket.id)?.reason?.trim() || undefined} />}
           {voucherResult && <section className="a2-change-review" aria-label="实际结果">
             <div className="a2-change-title">实际结果<Explain label="实际结果说明" content="批准执行时系统记下的券处置和扣款，不是申请时的选择。" /></div>
             {voucherResult.state === "available" ? <Facts>

@@ -38,6 +38,8 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 /* 默认 / 正常状态不加粗：「低风险」400（层级表修订第 5 条）。 */
 .c1-risk-calm .rd-tag { font-weight: 400; }
 .c1-time { white-space: nowrap; }
+/* 右对齐的「累计充值 / 提现」后面紧跟左对齐的「最近登录」：两列之间至少 12px（层级表修订第 6 条），满列没有余宽时也一样。 */
+.rd-table.c1-list > * > tr > :is(th, td).c1-col-login { padding-left: 7px; }
 
 /* 「提现中」金额是这一行唯一的资金按钮：正文色、直下划线（VS-06）。 */
 .c1-fund-open.rd-weak { color: var(--rd-text-3); }

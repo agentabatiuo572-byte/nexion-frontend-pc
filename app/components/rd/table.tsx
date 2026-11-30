@@ -187,7 +187,10 @@ export function IconCell({ label, tip, icon, tone, href, onActivate, after }: { 
     ? <Link className="rd-icon-cell" data-tone={tone} data-open="" href={href} prefetch={false} aria-label={label} onClick={(event) => event.stopPropagation()}>{icon}</Link>
     : onActivate
       ? <button type="button" className="rd-icon-cell" data-tone={tone} data-open="" aria-label={label} onClick={(event) => { event.stopPropagation(); onActivate(); }}>{icon}</button>
-      : <span className="rd-icon-cell" data-tone={tone} role="img" tabIndex={0} aria-label={label}>{icon}</span>;
+      // 只是可聚焦的图标：在它上面按 Enter、空格或点它，不打开整行（OP-06）；焦点离开图标后行本身照常能用键盘打开。
+      : <span className="rd-icon-cell" data-tone={tone} role="img" tabIndex={0} aria-label={label}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); } }}>{icon}</span>;
   return <span className="rd-icon-cell-wrap"><IconTip label={tip}>{face}</IconTip>{after}</span>;
 }
 

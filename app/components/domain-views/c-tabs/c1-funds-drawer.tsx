@@ -6,7 +6,7 @@
  */
 import { useState } from "react";
 import { Wallet } from "lucide-react";
-import { BlockState, Drawer } from "@/app/components/rd";
+import { BlockState, Button, Decision, Drawer } from "@/app/components/rd";
 import { M1CustomerFunds, type FundsReader } from "../m-tabs/m1-customer-funds";
 import { fetchC1FundFlows, fetchC1FundSummary, isUsersRouteAbsent, usersErrorStatus, UsersRequestError } from "@/lib/admin/user360-client";
 
@@ -28,11 +28,13 @@ function endingOf(error: unknown): Ending | null {
   return null;
 }
 
-export function C1FundsDrawer({ user, onClose }: { user: { userKey: string; name: string; userNo: string } | null; onClose: () => void }) {
+/** 宽度和其他详情抽屉一样 540（VS-64、boards 04）；底栏「查看资料」只在账号能打开用户详情时给（onOpenDetail）。 */
+export function C1FundsDrawer({ user, onClose, onOpenDetail }: { user: { userKey: string; name: string; userNo: string } | null; onClose: () => void; onOpenDetail?: () => void }) {
   const [ending, setEnding] = useState<{ key: string; kind: Ending } | null>(null);
   const shown = user && ending?.key === user.userKey ? ENDINGS[ending.kind] : null;
   return (
-    <Drawer open={user !== null} onClose={() => { setEnding(null); onClose(); }} title="资金明细" icon={Wallet} tone="role-1" wide
+    <Drawer open={user !== null} onClose={() => { setEnding(null); onClose(); }} title="资金明细" icon={Wallet} tone="role-1"
+      footer={onOpenDetail && <Decision others={<Button onClick={onOpenDetail}>查看资料</Button>} />}
       sub={user && <>{user.name && <>{user.name} · </>}<span data-mono>{user.userNo}</span></>}>
       {user && (shown
         ? <div className="m1-funds"><BlockState state={ending?.kind === "absent" ? "empty" : "denied"} title={shown.title} detail={shown.detail} /></div>

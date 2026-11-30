@@ -44,7 +44,7 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
           const Icon = view.icon;
           return <tr key={who}>{gapped("td", [
             <Td key="who" className="c1sp-weak">{who}</Td>,
-            <Td key="user"><span className="c1sp-name" title={party.nickname}>{party.nickname}</span><span className="c1sp-code" data-mono>{party.userNo}</span></Td>,
+            <Td key="user" className="c1sp-user"><span className="c1sp-name" title={party.nickname}>{party.nickname}</span><span className="c1sp-code" data-mono>{party.userNo}</span></Td>,
             <Td key="status"><span className="c1sp-status" data-tone={view.tone}><Icon size={14} strokeWidth={1.9} aria-hidden />{view.label}</span></Td>,
             <Td key="rank">{party.vRank ?? "—"}</Td>,
             advisor && <Td key="advisor">{party.supportAdvisorName
@@ -62,7 +62,7 @@ export function advisorTotals(plan: SponsorAdvisorPlan) {
   const gone = plan.skipped.deregistered ? ` · 不换 ${n(plan.skipped.deregistered)} 人（已注销）` : "";
   const name = plan.target?.name ?? "";
   if (plan.targetState !== "AVAILABLE") return `全部保留原专属客服 ${n(plan.keptAll)} 人${gone}`;
-  if (plan.rebindTotal === 0) return `不用换专属客服：本来就是${name} ${n(plan.keptSameAdvisor)} 人${gone}`;
+  if (plan.rebindTotal === 0) return `不用换，保留现在的绑定：本来就是${name} ${n(plan.keptSameAdvisor)} 人${gone}`;
   return `换成${name} ${n(plan.rebindTotal)} 人 · 本来就是${name} ${n(plan.keptSameAdvisor)} 人${gone}`;
 }
 
@@ -87,7 +87,7 @@ export function SponsorAdvisorSplit({ id, preview, title }: { id: string; previe
         <p className="c1sp-line">{keepAllText(plan, preview.newSponsor.nickname)}</p>
         <p className="c1sp-line">{advisorTotals(plan)}</p>
       </> : <>
-        <p className="c1sp-target">换成 <b>{target.name}</b>
+        <p className="c1sp-target">{rebind ? "换成" : "目标客服"} <b>{target.name}</b>
           {target.paused
             ? <StatusTag tone="neutral" icon={PauseCircle}>暂停接单</StatusTag>
             : <StatusTag tone="neutral" icon={CircleCheck}>接单中</StatusTag>}
@@ -115,8 +115,9 @@ export function SponsorAdvisorSplit({ id, preview, title }: { id: string; previe
 export function SponsorConsequences({ preview, title, showAdvisor }: { preview: SponsorPreview; title: string; showAdvisor: boolean }) {
   const rebind = preview.advisor?.targetState === "AVAILABLE" && (preview.advisor.rebindTotal ?? 0) > 0;
   const lines = [
-    `整条团队随${preview.subject.nickname}转到${preview.newSponsor.nickname}下面，团队里每个人的直接邀请人不变。`,
-    "已发的奖励、已准备结算的购买奖励、促销已定的受益人，都不动。",
+    // 名字在关键信息区已经写过；这里不重复长昵称，窄框（批准框 520）里也不折出孤字。
+    "整条团队随本人转到新邀请人下面，团队里每个人的直接邀请人不变。",
+    "已发的奖励、已准备结算的购买奖励、促销已定的受益人不变。",
     "改之前已付款的订单，团队平衡奖励仍按原关系记。",
     "改之前下单、改之后才付款的，团队平衡奖励按新关系记。",
     "之后的购买奖励、团队等级、月薪和邀请榜按新关系算。",
@@ -124,7 +125,7 @@ export function SponsorConsequences({ preview, title, showAdvisor }: { preview: 
     "还没结算的邀请奖励，按结算时的邀请人和现有条件发。",
     "「活动中心」邀请活动里已经达标的，不撤销。",
     ...(preview.oldSponsor ? [`${preview.oldSponsor.nickname}和他的上级可能因此降级。`] : []),
-    ...(showAdvisor && rebind ? ["换了专属客服的用户，原客服之后看不到，历史业绩不变；旧会话由新客服和有范围的主管只读查看。"] : []),
+    ...(showAdvisor && rebind ? ["换了专属客服的用户，原客服之后看不到，历史业绩不变；旧会话由新客服和管这些用户的主管只读查看。"] : []),
   ];
   return (
     <section className="c1sp-block">
@@ -139,34 +140,37 @@ export function SponsorCountNote({ preview, approval, brief }: { preview: Sponso
   const deleted = preview.advisor?.skipped.deleted ?? preview.deletedTraversed;
   return (
     <div className="c1sp-notes">
-      <p><KeepText text={`本人 1 人，团队成员 ${n(preview.affected.descendants)} 人。${approval && preview.advisor
-        ? "批准时系统重新核对：审批期间新注册的成员会一起改，要换的成员原客服可能变化。"
+      <p><KeepText text={`本人 1 人，团队成员 ${n(preview.affected.descendants)} 人。${approval
+        ? `批准时系统重新核对：新注册的成员一起改${preview.advisor ? "，要换的成员原客服变了按最新的换" : ""}；其他情况变了，系统自动驳回。`
         : "审批期间新注册的团队成员也会一起改。"}`} /></p>
       {!!deleted && !brief && <p><KeepText text={`另有 ${n(deleted)} 位已删除的团队成员，不计入、不改动。`} /></p>}
     </div>
   );
 }
 
-/** 关键信息区：影响人数、邀请人前后、专属客服前后、能否撤销（05b）。 */
-export function SponsorKeyFacts({ preview, label = "影响人数（预览时）", before, extra }: { preview: SponsorPreview; label?: string; before?: SponsorPreview; extra?: ReactNode }) {
+/** 关键信息区的几行：影响人数、（对象）、邀请人前后、专属客服前后（05b）。C1 第 2 步和 A2 批准框同一份（OP-69）；专属客服只在快照里有客服那一块时出现（B166）。 */
+export function SponsorKeyRows({ preview, label = "影响人数（预览时）", before, object }: { preview: SponsorPreview; label?: string; before?: SponsorPreview; object?: ReactNode }) {
   const plan = preview.advisor;
   const fromNames = plan ? [...new Set(plan.changes.map((change) => change.fromAgentName ?? "待分配"))].join("、") : "";
   const rebind = plan?.targetState === "AVAILABLE" && (plan.rebindTotal ?? 0) > 0 && plan.target;
   const lastRebind = before?.advisor?.rebindTotal;
-  return (
-    <Facts>
-      <Fact k={label} lead unit={preview.affected.total === null ? undefined : <>人{before && <span className="c1sp-was">上次 {n(before.affected.total)} 人</span>}</>}>{n(preview.affected.total)}</Fact>
-      <Fact k="邀请人"><Change from={preview.oldSponsor ? <Who party={preview.oldSponsor} /> : "无邀请人"} to={<Who party={preview.newSponsor} />} /></Fact>
-      {rebind && <Fact k="专属客服"><Change from={fromNames || "—"} to={plan!.target!.name} /> 换 {n(plan!.rebindTotal)} 人{before && lastRebind !== undefined && ` · 上次 ${n(lastRebind)} 人`}</Fact>}
-      {extra}
-    </Facts>
-  );
+  return <>
+    <Fact k={label} lead unit={preview.affected.total === null ? undefined : <>人{before && <span className="c1sp-was">上次 {n(before.affected.total)} 人</span>}</>}>{n(preview.affected.total)}</Fact>
+    {object !== undefined && <Fact k="对象">{object}</Fact>}
+    <Fact k="邀请人"><Change from={preview.oldSponsor ? <Who party={preview.oldSponsor} /> : "无邀请人"} to={<Who party={preview.newSponsor} />} /></Fact>
+    {rebind && <Fact k="专属客服"><Change from={fromNames || "—"} to={plan!.target!.name} /> 换 {n(plan!.rebindTotal)} 人{before && lastRebind !== undefined && ` · 上次 ${n(lastRebind)} 人`}</Fact>}
+  </>;
+}
+
+/** 关键信息区：影响人数、邀请人前后、专属客服前后、能否撤销（05b）。 */
+export function SponsorKeyFacts({ preview, label = "影响人数（预览时）", before, extra }: { preview: SponsorPreview; label?: string; before?: SponsorPreview; extra?: ReactNode }) {
+  return <Facts><SponsorKeyRows preview={preview} label={label} before={before} />{extra}</Facts>;
 }
 
 /** 能否撤销那一行（决定 1-3：部分能撤销，值橙黄，不加红标签）。 */
 export function SponsorUndoFact({ preview }: { preview: SponsorPreview }) {
   const rebind = preview.advisor?.targetState === "AVAILABLE" && (preview.advisor.rebindTotal ?? 0) > 0;
-  return <Fact k="能否撤销" tone="warn">{rebind ? "可再次修改；已换的专属客服和已变的等级不会自动恢复" : "可再次修改；已变的等级不会自动恢复"}</Fact>;
+  return <Fact k="能否撤销" tone="warn">{rebind ? "可再改回；换过的专属客服和等级不自动恢复" : "可再改回；变过的等级不自动恢复"}</Fact>;
 }
 
 /** 已批准的执行结果（06 ④）：实际人数、和提交时比、专属客服变更结果。 */
@@ -197,6 +201,6 @@ export function partiesSummary(preview: SponsorPreview) {
 }
 export function advisorSummary(plan: SponsorAdvisorPlan) {
   if (plan.targetState !== "AVAILABLE" || !plan.target) return "全部保留原专属客服";
-  return plan.rebindTotal ? `${n(plan.rebindTotal)} 人换成${plan.target.name}` : "不用换专属客服";
+  return plan.rebindTotal ? `${n(plan.rebindTotal)} 人换成${plan.target.name}` : "不用换，保留现在的绑定";
 }
 

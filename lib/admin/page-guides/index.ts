@@ -1403,6 +1403,26 @@ export function getPageGuide(pageId: string): PageGuideContent | undefined {
   return PAGE_GUIDES[pageId];
 }
 
+/**
+ * C1 按这个账号和系统实际能做的写（codex F06）：旧系统没有资金明细、或账号不能修改邀请人时，不写做不到的步骤。
+ * 「最近登录」用中性句：旧系统的登录时间取最新的会话记录，不能承诺「自动续登不算」。
+ */
+export function getC1PageGuide({ funds, sponsor }: { funds: boolean; sponsor: boolean }): PageGuideContent {
+  const guide = PAGE_GUIDES.C1;
+  const [find, money, inviter] = guide.tasks;
+  return {
+    ...guide,
+    tasks: [
+      find,
+      funds ? money : { title: "看一位用户的余额", steps: ["在列表里看可用余额：上面 USDT，下面 UVT", "点一行或「查看资料」，在用户详情里看充值和提现"] },
+      sponsor ? inviter : { title: "看邀请人和专属客服", steps: ["在「邀请人」一列看有没有邀请人，图标能点时打开邀请人资料", "在「专属客服」一列看现在的客服和怎么分到的", "修改邀请人只给超级管理员"] },
+    ],
+    terms: guide.terms
+      .filter((term) => funds || !["提现中", "累计充值 / 提现"].includes(term.name))
+      .map((term) => term.name === "最近登录" ? { ...term, text: "最近一次登录的时间；有 IP 权限时下面一行是 IP。" } : term),
+  };
+}
+
 export function getA8PageGuide(canReadRoles: boolean): PageGuideContent {
   const guide = PAGE_GUIDES.A8;
   if (canReadRoles) return guide;
