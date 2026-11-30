@@ -4,7 +4,7 @@
  * 下载失败后重新获取、批准结果未知的待确认。读写都走 PerfExportPorts。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, Notice, Pager, Panel, Segments, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, ListTime, Notice, Pager, Panel, Segments, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { RecoveryPanel, SettledLine, TechInfo, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -402,7 +402,7 @@ function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, 
   const steps = [
     { label: "提交", sub: submitted, state: "done" as const },
     // 撤回的申请停在审批前：这一步写「已撤回」，不算走完。
-    ...(DETAIL(task) ? [{ label: "审批", sub: task.state === "WITHDRAWN" ? "已撤回" : task.state === "PENDING_APPROVAL" ? reviewing ? "你" : "另一位审批人" : task.decidedAt ? <span className="sa-nowrap">{task.decidedAt.slice(-5)} {task.state === "REJECTED" ? "驳回" : "批准"}</span> : "—", state: task.state === "PENDING_APPROVAL" ? "current" as const : task.state === "WITHDRAWN" ? "todo" as const : task.state === "REJECTED" ? "failed" as const : "done" as const }] : []),
+    ...(DETAIL(task) ? [{ label: "审批", sub: task.state === "WITHDRAWN" ? "已撤回" : task.state === "PENDING_APPROVAL" ? reviewing ? "你" : "另一位审批人" : task.decidedAt ? <span className="sa-nowrap"><ListTime value={task.decidedAtRaw ?? task.decidedAt} /> {task.state === "REJECTED" ? "驳回" : "批准"}</span> : "—", state: task.state === "PENDING_APPROVAL" ? "current" as const : task.state === "WITHDRAWN" ? "todo" as const : task.state === "REJECTED" ? "failed" as const : "done" as const }] : []),
     { label: "生成文件", sub: task.state === "READY" || task.state === "EXPIRED" ? DETAIL(task) ? "已生成" : submitted : task.state === "FAILED" ? "没生成" : generating ? task.failure ? "没生成" : "进行中" : "批准后", state: task.state === "FAILED" || generating && task.failure ? "failed" as const : generating ? "current" as const : task.state === "READY" || task.state === "EXPIRED" ? "done" as const : "todo" as const },
     { label: "下载", sub: task.mine ? "你本人" : "申请人", state: task.state === "READY" ? "current" as const : "todo" as const },
   ];

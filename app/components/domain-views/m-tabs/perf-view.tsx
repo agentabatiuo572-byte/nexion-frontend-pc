@@ -154,7 +154,7 @@ export type ExportTask = {
   coverage: string | null; requestReason: string; requestedAt: string;
   state: ExportTaskState;
   /** 批准或驳回的人、时间、理由。 */
-  decidedBy?: string; decidedAt?: string; decisionReason?: string;
+  decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
   failure?: "GENERATE_FAILED" | "SCOPE_LOST_BEFORE_GENERATE" | "SCOPE_HIDDEN";
   canDownload: boolean; canApprove: boolean; canReject: boolean; canWithdraw: boolean;

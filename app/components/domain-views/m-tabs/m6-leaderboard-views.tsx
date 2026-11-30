@@ -348,6 +348,6 @@ export function PerformanceBody({ row, board, month, perf, extra }: {
         {board !== "customers" && <Fact k="当前绑定客户">{itemValue(bound.text, "人", bound.state)}</Fact>}
       </Facts>
     </div>
-    {pending.length > 0 && <Notice tone="progress" title={board === "netContribution" ? "这位客服的成绩还没核完" : "部分成绩还没核完"}>{pending.join("、")}，「—」不是 0。</Notice>}
+    {pending.length > 0 && <Notice tone="progress" title={board === "netContribution" ? "这位客服的成绩还没核完" : "部分成绩还没核完"}>「—」不是 0。</Notice>}
   </>;
 }
