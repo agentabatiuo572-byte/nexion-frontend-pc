@@ -9,6 +9,7 @@ import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
 import { parseBusinessTime } from "@/lib/admin/business-time";
 import { supportRequest, supportObject, parseSupportId } from "./m-support-client.ts";
 import { parseUserLatestFunds, preserveUserFundAmounts, type UserLatestFundActivity } from "./user-latest-funds-contract";
+import { parseSupportAdvisor, type SupportAdvisor } from "./support-advisor-contract";
 import {
   parseInvitationCountReason, parseInvitationInviter, parseInvitationInviterDetail, parseSupportInvitationInviterDetail,
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
@@ -65,6 +66,7 @@ export interface User360Profile extends JsonRecord {
   userNo?: string | null;
   nickname?: string | null;
   inviter?: InvitationInviter;
+  supportAdvisor?: SupportAdvisor;
   phoneMasked?: string | null;
   countryCode?: string | null;
   status?: string | null;
@@ -756,6 +758,9 @@ function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
   if (profile?.inviter !== undefined) {
     detail.profile = { ...profile, inviter: parseInviter(supportObject(profile.inviter, "profile.inviter")) };
   }
+  if (profile?.supportAdvisor !== undefined) {
+    detail.profile = { ...detail.profile, supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) };
+  }
   // Count coverage belongs to the counts. The outer status governs access to the whole section.
   for (const key of ["team", "referral"] as const) {
     const section = detail[key];
@@ -1024,9 +1029,10 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}) {
     pageSize,
   })}`);
   const normalized = normalizePage(page, pageNum, pageSize);
-  const records = normalized.records.map(profile => profile?.inviter === undefined ? profile : {
+  const records = normalized.records.map(profile => profile?.inviter === undefined && profile?.supportAdvisor === undefined ? profile : {
     ...profile,
-    inviter: parseInvitationInviter(supportObject(profile.inviter, "profile.inviter")),
+    ...(profile?.inviter === undefined ? {} : { inviter: parseInvitationInviter(supportObject(profile.inviter, "profile.inviter")) }),
+    ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
   });
   return { ...normalized, records };
 }
