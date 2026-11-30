@@ -619,7 +619,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
           <thead>
             <tr>
               <Th>用户编号</Th>
-              <Th align="right">拦截次数（次）· 最近一次</Th>
+              <Th align="right">拦截次数（次）· 最近一次（{zone}）</Th>
               <Th>集中在</Th>
               <Th>告警送达</Th>
               <Th sticky="end">下一步</Th>

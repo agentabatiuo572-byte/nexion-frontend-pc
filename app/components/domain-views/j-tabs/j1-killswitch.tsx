@@ -833,7 +833,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       )}
 
       {backfills.length > 0 && (
-        <Panel title="自动关停待补录" explain="核对触发值，写下处理结论。补录不会恢复业务，补完从这里移除。" icon={ListChecks} tone={overdue.length > 0 ? "danger" : "warn"} flush>
+        <Panel title="自动关停待补录" sub={`时间为${businessZone().label}`} explain="核对触发值，写下处理结论。补录不会恢复业务，补完从这里移除。" icon={ListChecks} tone={overdue.length > 0 ? "danger" : "warn"} flush>
           <Table label="自动关停待补录">
             <thead><tr><Th>业务 · 规则</Th><Th align="right">触发值 / 阈值</Th><Th>截止时间 · 触发时间</Th><Th>状态</Th>{canKill && <Th align="right">操作</Th>}</tr></thead>
             <tbody>

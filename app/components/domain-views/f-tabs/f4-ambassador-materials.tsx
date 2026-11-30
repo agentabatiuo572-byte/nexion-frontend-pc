@@ -247,7 +247,7 @@ function MaterialDrawer({ application, ctx, onClose, actorId }: {
               <KeyValues rows={[{ key: "statement", label: "申请人说明", value: packet.statement || "申请人尚未填写说明" }]} />
             </section>
             <section className="f4-mat-section" aria-labelledby={`f4-mat-reviews-${application.id}`}>
-              <h3 id={`f4-mat-reviews-${application.id}`}>两次核验（第 {packet.materialRevision} 版材料）</h3>
+              <h3 id={`f4-mat-reviews-${application.id}`}>两次核验（第 {packet.materialRevision} 版材料）<span className="f4-muted"> · 时间为{zoneNote()}</span></h3>
               <div className="f4-review-pair">
                 <ReviewCard title="业务核验" stage="BUSINESS" venue={packet.bucket === "venue"} review={packet.businessReview} />
                 <ReviewCard title="财务核验" stage="FINANCE" venue={packet.bucket === "venue"} review={packet.financeReview} />

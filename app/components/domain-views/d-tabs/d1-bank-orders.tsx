@@ -161,7 +161,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户或附言" placeholder="付款单 / 用户 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
     </FilterBar>
     <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
-      sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）</> : undefined}
+      sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）· 到账时间为越南时间</> : undefined}
       explain="包含所有状态的订单。订单数不等于实际收款，实际入账看「实际入账」列。到账时间按越南时间（UTC+7）填写和核对。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void load(); void loadCounts(); void onRefreshOverview(); }}>刷新</Button>}>
       <Table label="银行卡支付订单" aria-busy={loading}>

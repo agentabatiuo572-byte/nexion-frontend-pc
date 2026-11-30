@@ -2100,7 +2100,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {(shown.failureReason || shown.statusHistory) && <RawRecord label="查看状态历史原文" content={<div className="rd-stack"><p>{shown.failureReason || "—"}</p><p>{shown.statusHistory || "—"}</p></div>} />}
         </Fold>
         <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作`} icon={ClipboardList}
-          explain="这里只有操作和时间，年份按提交时间推算，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。">
+          explain="原记录只有操作和月日时分（北京时间，没有年份），照原样显示，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。">
           <Timeline label="操作记录" entries={auditEntries} preserveOrder />
           {shown.auditTrail && <RawRecord label="查看操作记录原文" content={shown.auditTrail} />}
         </Fold>
