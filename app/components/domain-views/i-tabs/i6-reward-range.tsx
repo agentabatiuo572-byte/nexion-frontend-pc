@@ -6,30 +6,34 @@
  * 两条写路径和恢复在 lib/admin/i6-reward-range-commands.ts。
  */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleSlash, Clock3, FilePen, ListChecks, LockKeyhole, LockKeyholeOpen, TriangleAlert } from "lucide-react";
-import { Button, Cell, Change, Decision, Drawer, Fact, Facts, Field, Notice, NumberInput, Stat, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { Button, Cell, Change, Decision, Drawer, Fact, Facts, Field, InlineRetry, Notice, NumberInput, Stat, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { TechInfo } from "../recovery-panel";
+import { rejectedTag, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { amountDisplay } from "@/lib/format";
 
 export type RangeValue = { min: string; max: string };
-/** 统计格上的状态（01 ①～⑦）。 */
+/** 统计格上的状态（01 ①～⑦）。rejected：按原操作重试被后端明确拒绝，等核实后解除（OP-93 第 8 条）。 */
 export type RangeCardState =
   | { kind: "readonly" }
   | { kind: "editable" }
   | { kind: "pending"; to: RangeValue }
   | { kind: "legacy" }
-  | { kind: "unknown-direct"; to: RangeValue }
-  | { kind: "expired-direct"; to: RangeValue }
-  | { kind: "unknown-proposal"; to: RangeValue; queried: boolean }
-  | { kind: "readback-failed" };
+  | { kind: "unknown-direct"; to: RangeValue; rejected?: boolean }
+  | { kind: "expired-direct"; to: RangeValue; rejected?: boolean }
+  | { kind: "unknown-proposal"; to: RangeValue; queried: boolean; rejected?: boolean }
+  | { kind: "readback-failed" }
+  /** 范围数据异常（不是缺版本号的旧后端）：按读取失败显示，有调整权时「调整」不可用（ST-37、OP-128）。 */
+  | { kind: "read-failed"; canAdjust: boolean };
 /** 待处理面板里范围的一行（01 A～E-2、回执；04 ⑦）。 */
 export type RangeRow =
   | { kind: "pending"; from: RangeValue; to: RangeValue; at: string; mine?: boolean }
-  | { kind: "unknown-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string }
-  | { kind: "expired-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string }
-  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: string; commandKey: string; queried: boolean }
+  | { kind: "unknown-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string; rejected?: boolean }
+  | { kind: "expired-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string; rejected?: boolean }
+  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: string; commandKey: string; queried: boolean; rejected?: boolean }
   | { kind: "receipt"; status: "rejected" | "withdrawn" | "review-rejected" | "expired"; from: RangeValue; to: RangeValue; at: string; note: string }
   | { kind: "draft-kept"; from: RangeValue; to: RangeValue; at: string; outside: number };
 export type OutsideCourse = { courseId: string; title: string; version: string; rewardNex: string };
@@ -116,25 +120,31 @@ const CARD_EXPLAIN = (
   </dl>
 );
 export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
-  range: RangeValue; card: RangeCardState; canReadA2: boolean; onAdjust: () => void; onRetry: () => void;
+  range: RangeValue; card: RangeCardState; canReadA2: boolean; onAdjust: () => void; onRetry: () => Promise<unknown> | void;
 }) {
+  const [retrying, setRetrying] = useState(false);
+  // 只重读概览（ST-35）；重读期间「重试中…」，不重复发。
+  const retry = () => { setRetrying(true); void Promise.resolve(onRetry()).finally(() => setRetrying(false)); };
   const adjust = (reason?: string) => <Button size="sm" aria-label="调整单课奖励范围" disabledReason={reason} onClick={onAdjust}>调整</Button>;
+  const rejected = (verb: "改成" | "放宽到", to: RangeValue) => <>{rejectedTag()}<span>{verb} {rangeText(to)} UVT</span>{adjust(RETRY_REJECTED_TEXT)}</>;
+  const failed = card.kind === "read-failed";
   const line = (() => {
     switch (card.kind) {
       case "readonly": return null;
       case "editable": return adjust();
       case "pending": return <><StatusTag tone="warn" icon={Clock3}>待审批</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("在等审批，批准、驳回或撤回后才能改。")}</>;
       case "legacy": return <><span>暂不支持调整</span>{adjust("当前版本暂不支持调整范围，请联系值班人员。")}</>;
-      case "unknown-direct": return <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust("上次修改结果未知，到上方「待处理的课程操作」点「按原操作重试」。")}</>;
-      case "expired-direct": return <><StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust(canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。")}</>;
-      case "unknown-proposal": return <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.queried
+      case "unknown-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust("上次修改结果未知，到上方「待处理的课程操作」点「按原操作重试」。")}</>;
+      case "expired-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust(canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。")}</>;
+      case "unknown-proposal": return card.rejected ? rejected("放宽到", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.queried
         ? "刚才没查到原审批单，到上方「待处理的课程操作」点「查询原操作」或「按原操作重试」。"
         : "上次提交结果未知，到上方「待处理的课程操作」点「查询原操作」。")}</>;
-      case "readback-failed": return <><span>已改好，最新数据没加载出来</span><button type="button" className="rd-link i6-range-retry" onClick={onRetry}>重试</button></>;
+      case "readback-failed": return <><span>已改好，最新数据没加载出来</span><InlineRetry onRetry={retry} retrying={retrying} /></>;
+      case "read-failed": return <><span>范围没加载出来</span><InlineRetry onRetry={retry} retrying={retrying} />{card.canAdjust && adjust("刷新页面后再试")}</>;
     }
   })();
   return (
-    <Stat tone="role-4" icon={ListChecks} label={RANGE_NAME} value={rangeText(range)} unit="UVT" explain={CARD_EXPLAIN}
+    <Stat tone="role-4" icon={ListChecks} label={RANGE_NAME} value={failed ? "—" : rangeText(range)} unit={failed ? undefined : "UVT"} explain={CARD_EXPLAIN}
       sub={line ? <span className="i6-range-line">{line}</span> : undefined} />
   );
 }
@@ -143,15 +153,27 @@ export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
 const RECEIPT: Record<"rejected" | "withdrawn" | "review-rejected" | "expired", string> = { rejected: "已驳回", withdrawn: "已撤回", "review-rejected": "已驳回", expired: "已过期" };
 /** 这一行要不要把面板图标底换成橙黄：结果未知、超过 24 小时才算（V06）。 */
 export const rangeRowNeedsAttention = (row: RangeRow) => ["unknown-direct", "expired-direct", "unknown-proposal"].includes(row.kind);
-export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, onQuery, onRetry, onReadjust, onDismiss, onContinue, onDiscard }: {
+export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, onQuery, onRetry, onRelease, onReadjust, onDismiss, onContinue, onDiscard }: {
   canReadA2: boolean; auditHref: string; busy: boolean;
-  onQuery: (row: RangeRow) => void; onRetry: (row: RangeRow) => void; onReadjust: (row: RangeRow) => void; onDismiss: (row: RangeRow) => void;
+  onQuery: (row: RangeRow) => void; onRetry: (row: RangeRow) => void; onRelease: (row: RangeRow) => void; onReadjust: (row: RangeRow) => void; onDismiss: (row: RangeRow) => void;
   onContinue: (row: RangeRow) => void; onDiscard: (row: RangeRow) => void;
 }): ReactNode[] {
   const auditLink = <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link>;
   return rows.map((row, index) => {
     const key = `range-${row.kind}-${index}`;
     const change = (ended?: boolean) => <span className="i6-pending-change" data-ended={ended ? "" : undefined}><Change from={rangeText(row.from)} to={`${rangeText(row.to)} UVT`} /></span>;
+    // 按原操作重试被明确拒绝：不再重试，核实原操作的结果后人工解除（OP-93 第 8 条）；放宽仍可查原审批单。和课程行同一个样子。
+    if ((row.kind === "unknown-direct" || row.kind === "expired-direct" || row.kind === "unknown-proposal") && row.rejected) return <li key={key} role="status">
+      {rejectedTag()}
+      <span className="i6-pending-what">{row.kind === "unknown-proposal" ? RANGE_PROPOSAL_ACTION : RANGE_DIRECT_ACTION}</span>
+      {change()}
+      <span className="i6-pending-at">{row.at} 提交</span>
+      <span className="i6-pending-act">
+        {row.kind === "unknown-proposal" && <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>}
+        <VerifiedReleaseButton disabled={busy} onClick={() => onRelease(row)} />
+      </span>
+      <span className="i6-pending-note">{RETRY_REJECTED_NEXT} <TechInfo commandKey={row.commandKey} /></span>
+    </li>;
     switch (row.kind) {
       case "pending": return <li key={key}>
         <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前不生效。">待审批</StatusTag>

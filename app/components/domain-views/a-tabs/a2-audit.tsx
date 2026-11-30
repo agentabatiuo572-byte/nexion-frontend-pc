@@ -813,6 +813,10 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
   if (l.action === "I2_NOVA_SOCIAL_EVENTS_SYNCED" && (l.resourceId === "social-events" || l.obj === "social-events")) {
     return { kind: "消息推送", raw: l.obj };
   }
+  // 单课奖励范围只有一个，后端记的对象是 active：按动作码、操作码写范围的名字，原文进技术信息（DP-30）。
+  // 审批单的记录不带操作码，按后端写死的单名认（OpsAuditCenterService 范围分支 setAction）。
+  if (l.action === "I7_LEARNING_REWARD_RANGE_CHANGED" || l.operationCode === REWARD_RANGE_OP
+    || l.resourceType === "A2_OPERATION" && l.approvalAction === "放宽课程奖励范围") return { kind: "单课奖励范围", raw: l.obj };
   if (l.approvalAction?.startsWith("兑换参数调整 · ")) {
     const name = objectText({ action: l.approvalAction, obj: l.obj });
     if (name !== l.obj) return { id: name, raw: l.obj };
