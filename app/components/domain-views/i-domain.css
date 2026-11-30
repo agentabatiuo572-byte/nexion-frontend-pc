@@ -675,7 +675,9 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 /* 编辑抽屉：两个框按最长合法值 999,999,999,999.999999 定宽，所有状态同宽（V08）。 */
 .i6-range-form { gap: var(--rd-space-5); }
 .i6-range-fields { display: grid; gap: var(--rd-space-4); }
-.i6-range-input { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.i6-range-input { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
+/* 数字框拒收输入的提示排到框下面整行，方向标签留在框右（V04、VS-103、CP-52）。 */
+.i6-range-input > .rd-form-error { order: 1; flex: 1 0 100%; margin: 0; }
 .i6-range-hint { margin: 0; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .i6-range-diff { display: grid; gap: var(--rd-space-2); padding: var(--rd-space-3) var(--rd-space-4); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
 .i6-range-diff-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); color: var(--rd-text-2); }
