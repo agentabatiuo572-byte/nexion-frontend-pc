@@ -75,7 +75,8 @@ export const rangeRecovery = createPendingRecovery({ ...store, list: () => { con
   explicitRejectionCode: error => { const code = explicitRejectionCode(error); return code && !KEEP_ON_REPLAY.test(code) ? code : undefined; },
 });
 
-const uncertain = (message: string, commandKey: string) => Object.assign(new OutcomeUnknownError(message), { commandKey });
+/** 名字带 OutcomeUnknownError，共用确认框才走结果未知分支（显示 outcomeMessage、锁理由、按原操作重试）。 */
+const uncertain = (message: string, commandKey: string) => Object.assign(new OutcomeUnknownError(message), { commandKey, name: "OutcomeUnknownError" });
 type Envelope = { code: number; message?: string; data?: unknown };
 
 async function send(record: RangeCommand, retry: boolean): Promise<Envelope> {
