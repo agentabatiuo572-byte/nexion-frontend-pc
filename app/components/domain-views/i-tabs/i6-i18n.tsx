@@ -2242,7 +2242,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                       {liveFeatured() === c.id && <StatusTag tone="progress" icon={Star}>首页推荐</StatusTag>}
                       {hiddenTag(c)}
                       {approval && <StatusTag tone="warn" icon={Clock3}>待审批</StatusTag>}
-                      {unknown && <StatusTag tone={unknown.receiptKnown ? "neutral" : "warn"}>{unknown.receiptKnown ? "已提交，状态未查到" : "结果未知"}</StatusTag>}
+                      {unknown && <StatusTag tone={unknown.receiptKnown ? "neutral" : "warn"} icon={unknown.receiptKnown ? undefined : TriangleAlert}>{unknown.receiptKnown ? "已提交，状态未查到" : "结果未知"}</StatusTag>}
                     </span>
                   </div>
                 </header>
