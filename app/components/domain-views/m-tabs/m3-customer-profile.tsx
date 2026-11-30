@@ -30,6 +30,7 @@ import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { amountDisplay } from "@/lib/format";
 import { COUNT_LABELS, CountsExplain, CountsFailed, CountsNotice, CountsRetryButton, InviterValue, countText, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
+import { ASSIGNMENT_SOURCE_LABELS, type SupportAssignmentSource } from "@/lib/admin/support-advisor-contract";
 import { INVITATION_REREAD_BLOCK, inviterDetailView, supportCountsView, supportLevels } from "@/app/components/invitation/wiring";
 
 const statusText = { READY: "已加载", UNKNOWN: "未知", FORBIDDEN: "无权限", ERROR: "加载失败" };
@@ -74,7 +75,6 @@ const fundReasonOf = (row: SupportFundCurrencySummary | undefined, ...keys: stri
 /** 流水里的金额：没有值写「—」（TX-31）。 */
 const flowAmount = (value: unknown) => value == null || value === "" ? EMPTY : grouped(value);
 // 绑定来源 (B8): only dedicated advisors, supervisors and the super admin see it; unknown values hide the row.
-const assignmentSourceLabels: Record<string, string> = { MANUAL: "主管指定", RANDOM: "自动分配", INHERITED: "邀请继承", MIGRATED: "历史迁移", ADVISOR_CODE: "客服邀请码" };
 // Display only: thousands separators, backend-padded zeros dropped, at least 2 decimals (same as M1 statistics).
 /** 金额按全站写法（amountDisplay）：千分位、去掉末尾 0、整数不写小数点；认不出的照原样写。 */
 const grouped = (value: unknown) => /^-?\d+(?:\.\d+)?$/.test(String(value)) ? amountDisplay(String(value)) : show(value);
@@ -516,7 +516,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const firstSource = firstConfirmed ? perfOfProfile.firstSource ?? (statistics?.first.kind === "DEPOSIT" ? "充值" : statistics?.first.kind === "DEVICE_PURCHASE" ? "购机" : "-") : "-";
   const advisorName = service?.agentName ?? conversation?.owner;
   const canSeeAssignmentSource = session?.role === "super" || session?.role === "superadmin" || Boolean(session?.supportReadModes?.some(mode => mode === "PERSONAL" || mode === "MANAGED"));
-  const assignmentSource = canSeeAssignmentSource && Object.hasOwn(assignmentSourceLabels, String(service?.assignmentSource)) ? assignmentSourceLabels[String(service?.assignmentSource)] : undefined;
+  const assignmentSource = canSeeAssignmentSource && Object.hasOwn(ASSIGNMENT_SOURCE_LABELS, String(service?.assignmentSource)) ? ASSIGNMENT_SOURCE_LABELS[String(service?.assignmentSource) as SupportAssignmentSource] : undefined;
   const advisorId = typeof service?.agentAdminId === "number" ? service.agentAdminId : conversation?.ownerAdminId;
   const currencies = asRows(finance?.byCurrency), devices = asRows(deviceGroup?.data?.records), flows = asRows(flowGroup?.data?.records);
   const deviceStatuses = deviceGroup?.data?.fieldStatuses as Record<string,string>|undefined;
