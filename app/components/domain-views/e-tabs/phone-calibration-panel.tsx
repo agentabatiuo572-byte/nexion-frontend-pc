@@ -24,7 +24,13 @@ import { phonePlatformLabel } from "@/lib/admin/phone-replacement-contract";
 
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 };
 const time = (value: number) => `${businessStamp(value)}（${businessZone().label}）`;
-const effectiveTimeError = (value: number | undefined) => value !== undefined && value <= Date.now() ? "生效时间要选将来的时间，或留空批准后生效。" : null;
+const MAX_EFFECTIVE_DELAY_MS = 366 * 86_400_000;
+function effectiveTimeError(value: number | undefined): string | null {
+  if (value === undefined) return null;
+  const now = Date.now();
+  if (value <= now) return "生效时间要选将来的时间，或留空批准后生效。";
+  return value > now + MAX_EFFECTIVE_DELAY_MS ? "生效时间最远只能选 366 天内。" : null;
+}
 const emptyHardware = { platform: "android", model: "", socIds: "" };
 
 const PENDING_TEXT: Record<string, string> = {
@@ -62,6 +68,9 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const [removals, setRemovals] = useState<AndroidPresetRemovals>(NO_REMOVALS);
   const [iosRules, setIosRules] = useState<IosModelRule[]>([]);
   const [effective, setEffective] = useState("");
+  const [effectiveBadInput, setEffectiveBadInput] = useState(false);
+  const [effectiveTouched, setEffectiveTouched] = useState(false);
+  const effectiveInput = useRef<HTMLInputElement>(null);
   const [hardware, setHardware] = useState(emptyHardware);
   const [facts, setFacts] = useState(emptyFacts);
   const [error, setError] = useState("");
@@ -87,9 +96,9 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     osVersion: facts.osVersion.trim() || null, pixelRatio: facts.pixelRatio ? Number(facts.pixelRatio) : null,
     screenWidth: facts.screenWidth ? Number(facts.screenWidth) : null, screenHeight: facts.screenHeight ? Number(facts.screenHeight) : null,
   } : null;
-  const draftKey = JSON.stringify({ proposal, hardware: trialHardware, facts: trialFacts });
+  const draftKey = JSON.stringify({ proposal, hardware: trialHardware, facts: trialFacts, effectiveBadInput });
   const baseline = publishedPolicy ? JSON.stringify({thresholds:publishedPolicy.thresholds,androidRules:publishedPolicy.androidSocRules,iosRules:publishedPolicy.iosModelRules,removals:publishedPolicy.androidPresetRemovals}) : JSON.stringify({thresholds:[null,null,null,null],androidRules:[],iosRules:[],removals:NO_REMOVALS});
-  const dirty = !!snapshot && (baseline !== JSON.stringify({thresholds:proposal.thresholds,androidRules,iosRules,removals}) || !!effective);
+  const dirty = !!snapshot && (baseline !== JSON.stringify({thresholds:proposal.thresholds,androidRules,iosRules,removals}) || !!effective || effectiveBadInput);
   // 硬件规则的副题只看硬件这部分有没有改，只改分界时不算（BUG-419 E6-15）。
   const hardwareDirty = !!snapshot && JSON.stringify([publishedPolicy?.androidSocRules??[],publishedPolicy?.iosModelRules??[],publishedPolicy?publishedPolicy.androidPresetRemovals:NO_REMOVALS]) !== JSON.stringify([androidRules,iosRules,removals]);
   useE6DraftEditor(["e6_phone_calibration"], !!confirm, record => {
@@ -102,12 +111,14 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     setIosRules(saved.iosModelRules);
     setRemovals(saved.androidPresetRemovals ?? NO_REMOVALS);
     setEffective(saved.effectiveAt ? formatBusinessDateTimeInput(saved.effectiveAt) : "");
+    setEffectiveTouched(false);
     return true;
   });
   const thresholdError = proposal.thresholds.some((v,i)=>!Number.isFinite(v)||v<=0||i>0&&v<=proposal.thresholds[i-1]);
   const axisMax = Math.max(...[snapshot?.policy.current,snapshot?.policy.scheduled].flatMap(p=>p?[p.thresholds[3]]:[]),!thresholdError?proposal.thresholds[3]:1);
   const axisText = (values:number[])=>`T1 < ${values[0]}；T2 [${values[0]}, ${values[1]})；T3 [${values[1]}, ${values[2]})；T4 [${values[2]}, ${values[3]})；T5 ≥ ${values[3]}。平台算力值`;
-  const validation = phoneProposalError(proposal) ?? effectiveTimeError(selectedEffectiveAt);
+  const effectiveError = effectiveBadInput ? "生效时间没填完整" : effectiveTimeError(selectedEffectiveAt);
+  const validation = effectiveError ?? phoneProposalError(proposal);
   const previewCurrent = preview?.key === draftKey;
   useEffect(() => { setPreview(null); }, [draftKey]);
   const leave = useLeaveGuard(dirty, () => {
@@ -125,7 +136,10 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     setAndroidRules(policy?.androidSocRules ?? []);
     setRemovals(policy?.androidPresetRemovals ?? NO_REMOVALS);
     setIosRules(policy?.iosModelRules ?? []);
+    if (effectiveInput.current?.validity.badInput) effectiveInput.current.value = "";
     setEffective("");
+    setEffectiveBadInput(false);
+    setEffectiveTouched(false);
   }
 
   async function refresh() {
@@ -194,7 +208,12 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
           <div className="e6-trial-form"><div className="e6-form-grid"><Field label="平台"><Select aria-label="平台" value={hardware.platform} disabled={!editing} onChange={platform=>setHardware(old=>({...old,platform}))} options={[{value:"android",label:"Android"},{value:"ios",label:"iPhone"}]}/></Field>
             {ios?<Field label="试算机型（名称或硬件标识符）"><Input value={hardware.model} disabled={!editing} onChange={event=>setHardware(old=>({...old,model:event.target.value}))}/></Field>:<Field label="试算芯片标识" help="最多 4 个，每行或逗号分隔，例如 SM8550"><Textarea rows={2} value={hardware.socIds} disabled={!editing} onChange={event=>setHardware(old=>({...old,socIds:event.target.value}))}/></Field>}
             {ios&&<><Field label="试算系统版本（选填）"><Input value={facts.osVersion} maxLength={8} disabled={!editing} onChange={event=>setFacts(old=>({...old,osVersion:event.target.value}))}/></Field><Field label="试算屏幕倍率（选填）" help="1–3 整数"><NumberInput value={facts.pixelRatio} min={1} max={3} step={1} disabled={!editing} onChange={event=>setFacts(old=>({...old,pixelRatio:event.target.value}))}/></Field><Field label="试算屏幕宽（选填）"><NumberInput aria-label="试算屏幕宽" value={facts.screenWidth} min={1} step={1} unit="点" disabled={!editing} onChange={event=>setFacts(old=>({...old,screenWidth:event.target.value}))}/></Field><Field label="试算屏幕高（选填）"><NumberInput aria-label="试算屏幕高" value={facts.screenHeight} min={1} step={1} unit="点" disabled={!editing} onChange={event=>setFacts(old=>({...old,screenHeight:event.target.value}))}/></Field></>}
-            <Field label="生效时间（留空为批准后生效）" help={businessZoneText()} explain="预约须先获批准并到达所选时间；批准时已过预约时间则批准后生效。"><Input type="datetime-local" value={snapshot.policy.scheduled ? formatBusinessDateTimeInput(snapshot.policy.scheduled.effectiveAt) : effective} disabled={!editing} onChange={event=>setEffective(event.target.value)}/></Field>
+            <Field label="生效时间（留空为批准后生效）" help={businessZoneText()} explain="预约须先获批准并到达所选时间；批准时已过预约时间则批准后生效。" error={effectiveTouched ? effectiveError : undefined}>
+              <Input ref={effectiveInput} type="datetime-local" value={snapshot.policy.scheduled ? formatBusinessDateTimeInput(snapshot.policy.scheduled.effectiveAt) : effective} disabled={!editing}
+                onChange={event=>setEffective(event.currentTarget.value)}
+                onInput={event=>setEffectiveBadInput(event.currentTarget.validity.badInput)}
+                onBlur={event=>{setEffectiveBadInput(event.currentTarget.validity.badInput);setEffectiveTouched(true);}}/>
+            </Field>
           </div>
           <div className="e6-actions"><Button disabledReason={!editing?"规则只读、原操作结果未知或尚未就绪":validation??undefined} onClick={()=>void runPreview()}>试算并预览影响</Button><Button variant="primary" disabledReason={approvalBlocked} onClick={()=>review()}>提交审批</Button></div></div>
         </>}
@@ -204,7 +223,8 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     </Panel>
     {discard&&<Modal title="刷新会放弃未提交草稿" onClose={()=>setDiscard(false)} footer={<Decision danger={<Button variant="danger-outline" onClick={()=>{setDiscard(false);void refresh();}}>放弃草稿并刷新</Button>} others={<Button onClick={()=>setDiscard(false)}>继续编辑</Button>}/>}><Notice tone="warn">将放弃校准分界、硬件规则及本次试算的普通草稿。已发出、结果未知的原操作会继续保留。</Notice></Modal>}
     <LeaveDialog guard={leave} saveName="提交审批后继续" saveBlocked={approvalBlocked} onSave={review} />
-    {confirm&&<E6ConfirmModal scope="calibration" amplificationBasis={<>{<p>预览判断这次改动会让支出增加：</p>}{thresholdChanges.map(row=><p key={row.key}>{row.label}：{row.before} → {row.after}。</p>)}{hardwareChanges.map((text,index)=><p key={index}>{text}</p>)}</>} briefKind="config" statedBrief={{impact:"整份规则只提交审批，批准后用于后续校准；历史结算不变。",check:"核对同次试算和生效时间，批准时检查兑付覆盖率。"}} action="发布手机校准规则" amplifies={confirm.amplifies} coverageCheck="批准时检查兑付覆盖率。" detail="整份 Android 芯片档、iPhone 机型与四分界一起提交审批，批准后用于后续校准；已派任务和历史结算不变。预约发布还须到所选时间。" completionCopy="另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效。" reasonMin={8} reasonMax={200}
+    {confirm&&<E6ConfirmModal scope="calibration" amplificationBasis={<>{<p>预览判断这次改动会让支出增加：</p>}{thresholdChanges.map(row=><p key={row.key}>{row.label}：{row.before} → {row.after}。</p>)}{hardwareChanges.map((text,index)=><p key={index}>{text}</p>)}</>} briefKind="config" statedBrief={{impact:"整份规则只提交审批，批准后用于后续校准；历史结算不变。",check:"核对同次试算和生效时间，批准时检查兑付覆盖率。"}} action="发布手机校准规则" amplifies={confirm.amplifies} coverageCheck="批准时检查兑付覆盖率。" detail="整份 Android 芯片档、iPhone 机型与四分界一起提交审批，批准后用于后续校准；已派任务和历史结算不变。预约发布还须到所选时间。"
+      completionCopy={confirm.proposal.effectiveAt ? "审批人须为另一位超级管理员（需有手机配置查看权限和审批批准权限）。批准且到达所选时间后生效；批准时已过所选时间则批准后生效。" : "另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效。"} reasonMin={8} reasonMax={200}
       facts={<Facts>{thresholdChanges.map(row=><Fact key={row.key} k={row.label}><DiffList rows={[row]}/></Fact>)}<Fact k="匹配记录">{confirm.impact.matched} 条</Fact><Fact k="其中数值或档位变化">{confirm.impact.changed} 条（包含在匹配记录内）</Fact><Fact k="待核验记录">{confirm.impact.pending} 条</Fact><Fact k="生效时间">{confirm.proposal.effectiveAt?time(confirm.proposal.effectiveAt):"批准后生效"}</Fact></Facts>}
       content={<Fold title="规则差异与完整草稿" summary="核对硬件改动和同次试算" inset>
         <p>方向：{confirm.amplifies?"会增加支出":"未增加支出"}。</p>
