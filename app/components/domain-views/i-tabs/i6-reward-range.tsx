@@ -64,6 +64,7 @@ const RANGE_INPUT_WIDTH = { width: "calc(23ch + 56px)" };
 /** 只在范围这条命令里换说法（PLAN §3c #10）；课程草稿冲突的原中文不动。 */
 export const RANGE_CONFLICT_TEXT = "单课奖励范围刚被别人改过，这次没有修改。加载最新后再核对。";
 /** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥），由共用确认框的结果未知分支显示。 */
+export const RANGE_RETRY_CONFLICT_TEXT = "单课奖励范围已变化，按原操作重试被拒绝。请核对原操作的结果，再到「待处理的课程操作」点「核实后解除」。";
 export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「按原操作重试」，不会改两次。";
 /** 收到建单回执、按原号还没读到票时框里的提示（F04）：不说「不确定建了没有」。 */
 export const RANGE_SUBMITTED_UNREAD_TEXT = "已提交，审批状态还没查到。关掉后在上方「待处理的课程操作」里点「查询原操作」，不会建第二张单。";
@@ -133,18 +134,18 @@ export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
   const retry = () => { setRetrying(true); void Promise.resolve(onRetry()).finally(() => setRetrying(false)); };
   const adjust = (reason?: string) => <Button size="sm" aria-label="调整单课奖励范围" disabledReason={reason} onClick={onAdjust}>调整</Button>;
   const rejected = (verb: "改成" | "放宽到", to: RangeValue) => <>{rejectedTag()}<span>{verb} {rangeText(to)} UVT</span>{adjust(RETRY_REJECTED_TEXT)}</>;
-  const failed = card.kind === "read-failed";
+  const failed = card.kind === "read-failed" || card.kind === "readback-failed" && range.min === "—";
   const line = (() => {
     switch (card.kind) {
       case "readonly": return null;
-      case "editable": return adjust(card.blockedReason);
+      case "editable": return <>{card.blockedReason && <span>{card.blockedReason}</span>}{adjust(card.blockedReason)}</>;
       case "pending": return card.submitted
         ? <><StatusTag tone="neutral">已提交，状态未查到</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("申请已提交，审批状态还没查到；先在上方「待处理的课程操作」点「查询原操作」。")}</>
         : <><StatusTag tone="warn" icon={Clock3}>待审批</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("在等审批，批准、驳回或撤回后才能改。")}</>;
       case "legacy": return <><span>暂不支持调整</span>{adjust("当前版本暂不支持调整范围，请联系值班人员。")}</>;
       case "unknown-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust("上次修改结果未知，到上方「待处理的课程操作」点「按原操作重试」。")}</>;
       case "expired-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust(canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。")}</>;
-      case "unknown-proposal": return card.rejected ? rejected("放宽到", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>{card.expired ? "已超过 24 小时" : "结果未知"}</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.expired ? RETRY_EXPIRED_TEXT : card.queried
+      case "unknown-proposal": return card.rejected ? rejected("放宽到", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>{card.expired ? "已超过 24 小时" : "结果未知"}</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.expired ? (canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。") : card.queried
         ? "刚才没查到原审批单，到上方「待处理的课程操作」点「查询原操作」或「按原操作重试」。"
         : "上次提交结果未知，到上方「待处理的课程操作」点「查询原操作」。")}</>;
       case "readback-failed": return <><span>已改好，最新数据没加载出来</span><InlineRetry onRetry={retry} retrying={retrying} /></>;
@@ -163,8 +164,8 @@ const RECEIPT: Record<"rejected" | "withdrawn" | "review-rejected" | "expired", 
 const RECORDS_HREF = "/platform/audit?domain=I&tab=records";
 /** 这一行要不要把面板图标底换成橙黄：结果未知、超过 24 小时才算（V06）。 */
 export const rangeRowNeedsAttention = (row: RangeRow) => ["unknown-direct", "expired-direct", "unknown-proposal"].includes(row.kind);
-export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, onQuery, onRetry, onRelease, onReadjust, onDismiss, onContinue, onDiscard }: {
-  canReadA2: boolean; auditHref: string; busy: boolean;
+export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, retryBlocked, onQuery, onRetry, onRelease, onReadjust, onDismiss, onContinue, onDiscard }: {
+  canReadA2: boolean; auditHref: string; busy: boolean; retryBlocked?: string;
   onQuery: (row: RangeRow) => void; onRetry: (row: RangeRow) => void; onRelease: (row: RangeRow) => void; onReadjust: (row: RangeRow) => void; onDismiss: (row: RangeRow) => void;
   onContinue: (row: RangeRow) => void; onDiscard: (row: RangeRow) => void;
 }): ReactNode[] {
@@ -204,7 +205,7 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
         <span className="i6-pending-what">{RANGE_DIRECT_ACTION}</span>
         {change()}
         <span className="i6-pending-at">{row.at} 提交</span>
-        <span className="i6-pending-act"><Button size="sm" disabled={busy} onClick={() => onRetry(row)}>按原操作重试</Button></span>
+        <span className="i6-pending-act"><Button size="sm" disabled={busy} disabledReason={retryBlocked} onClick={() => onRetry(row)}>按原操作重试</Button></span>
         <span className="i6-pending-note">没收到结果，不确定改了没有。点「按原操作重试」会原样再发一次，不会改两次。 <TechInfo commandKey={row.commandKey} /></span>
       </li>;
       case "expired-direct": return <li key={key} role="status">
@@ -224,9 +225,9 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
           <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>
           {/* 过期后不能再原样重发；过期且按原号明确查无才给核实后解除（OP-96、OP-153）。课程行同一个按钮。 */}
           {row.releasable ? <VerifiedReleaseButton disabled={busy} onClick={() => onRelease(row)} />
-            : !row.expired && <Button size="sm" disabled={busy && row.queried} disabledReason={row.queried ? undefined : "先查询原操作"} onClick={() => onRetry(row)}>按原操作重试</Button>}
+            : !row.expired && <Button size="sm" disabled={busy && row.queried} disabledReason={retryBlocked ?? (row.queried ? undefined : "先查询原操作")} onClick={() => onRetry(row)}>按原操作重试</Button>}
         </span>
-        <span className="i6-pending-note">{row.releasable ? EXPIRED_PROPOSAL_NOT_FOUND_LINE : row.expired ? RETRY_EXPIRED_TEXT : row.queried
+        <span className="i6-pending-note">{row.releasable ? EXPIRED_PROPOSAL_NOT_FOUND_LINE : row.expired ? (canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。") : row.queried
           ? "刚才没查到原审批单，记录保留。点「按原操作重试」按原内容再提交一次，不会建第二张单。"
           : "没收到结果，不确定审批单建了没有。先点「查询原操作」；没查到再点「按原操作重试」，不会建第二张单。"} <TechInfo commandKey={row.commandKey} /></span>
       </li>;
@@ -280,8 +281,8 @@ const rebuiltText = (notice: Extract<RangeDrawerNotice, { kind: "rebuilt" }>, dr
     ? <><p>你改的{keptSide} {kept} 留着，{other}。</p><p>现在{keptSide}是放宽，要审批；理由要重新填。</p></>
     : <p>你改的{keptSide} {kept} 留着，{other}。理由要重新填。</p>;
 };
-export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2, auditHref, onChange, onClose, onSubmit, onOpenCourse }: {
-  open: boolean; current: RangeValue; draft: RangeDraft; canPropose: boolean; canReadA2: boolean; auditHref: string;
+export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2, auditHref, blockedReason, readOnly, retryRange, retrying, onChange, onClose, onSubmit, onOpenCourse }: {
+  open: boolean; current: RangeValue; draft: RangeDraft; blockedReason?: string; readOnly?: boolean; retryRange?: () => void; retrying?: boolean; canPropose: boolean; canReadA2: boolean; auditHref: string;
   onChange: (next: RangeDraft) => void; onClose: () => void; onSubmit: (direction: RangeDirection) => void; onOpenCourse: (course: OutsideCourse) => void;
 }) {
   const problems = rangeProblems(draft);
@@ -290,7 +291,7 @@ export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2,
   const next = { min: draft.min.trim(), max: draft.max.trim() };
   const locked = draft.notices.some((notice) => notice.kind === "locked");
   const needsApproval = direction === "widen" || direction === "mixed";
-  const primaryReason = problems.any ? (show ? "先改好标出的项" : undefined) : direction === "same" ? "上下限和现在一样，改一个数再提交" : locked ? "先等这张审批结束" : undefined;
+  const primaryReason = blockedReason ?? (problems.any ? (show ? "先改好标出的项" : undefined) : direction === "same" ? "上下限和现在一样，改一个数再提交" : locked ? "先等这张审批结束" : undefined);
   const hideApproval = needsApproval && !canPropose;
   const set = (side: "min" | "max", value: string) => onChange({ ...draft, [side]: value });
   const blur = () => { if (!draft.touched) onChange({ ...draft, touched: true }); };
@@ -315,16 +316,16 @@ export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2,
   const rebuilt = draft.notices.find((item): item is Extract<RangeDrawerNotice, { kind: "rebuilt" }> => item.kind === "rebuilt");
   return (
     <Drawer open={open} onClose={onClose} title={RANGE_DIRECT_ACTION} icon={ListChecks}
-      footer={<Decision others={<Button onClick={onClose}>取消</Button>}
+      footer={<Decision note={retryRange ? <>{blockedReason} <InlineRetry onRetry={retryRange} retrying={retrying} /></> : blockedReason} others={<Button onClick={onClose}>取消</Button>}
         primary={hideApproval ? undefined : <Button variant="primary" disabledReason={primaryReason} onClick={() => { if (problems.any) { blur(); return; } onSubmit(direction); }}>{needsApproval ? "提交审批" : "修改范围"}</Button>} />}>
       <div className="rd-stack i6-range-form">
         {rebuilt && <Notice tone="warn" title={`范围刚被改成 ${rangeText(rebuilt.latest)} UVT`}>{rebuiltText(rebuilt, draft, direction)}</Notice>}
         <div className="i6-range-fields" onBlur={blur}>
           <Field label="下限" required hint={`现在 ${amountDisplay(current.min)}`} error={show ? problems.min : undefined}>
-            {(control) => <span className="i6-range-input"><NumberInput {...control} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.min} onChange={(event) => set("min", event.target.value)} />{!problems.min && sideTag(current.min, draft.min, "min")}</span>}
+            {(control) => <span className="i6-range-input"><NumberInput {...control} readOnly={readOnly} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.min} onChange={(event) => set("min", event.target.value)} />{!problems.min && sideTag(current.min, draft.min, "min")}</span>}
           </Field>
           <Field label="上限" required hint={`现在 ${amountDisplay(current.max)}`} error={show ? problems.max : undefined}>
-            {(control) => <span className="i6-range-input"><NumberInput {...control} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.max} onChange={(event) => set("max", event.target.value)} />{!problems.max && sideTag(current.max, draft.max, "max")}</span>}
+            {(control) => <span className="i6-range-input"><NumberInput {...control} readOnly={readOnly} unit="UVT" min={0} max={Number(RANGE_MAX_TEXT)} style={RANGE_INPUT_WIDTH} value={draft.max} onChange={(event) => set("max", event.target.value)} />{!problems.max && sideTag(current.max, draft.max, "max")}</span>}
           </Field>
           {show && problems.order ? <p className="rd-form-error" role="alert">{problems.order}</p> : <p className="i6-range-hint">大于 0，上限不小于下限，最多 6 位小数</p>}
         </div>
@@ -408,12 +409,12 @@ export type RangeCourseNotice =
   | { kind: "draft"; reward: string; next: RangeValue; canAct: boolean }
   | { kind: "version-draft"; version: string; reward: string; next: RangeValue; canAct: boolean }
   | { kind: "moved"; version: string; reward: string; listed: string; next: RangeValue };
-export function RangeCourseNoticeBar({ notice, onAdjustReward, onEdit, onEditVersion }: {
-  notice: RangeCourseNotice; onAdjustReward: () => void; onEdit: () => void; onEditVersion: () => void;
+export function RangeCourseNoticeBar({ notice, rewardBlocked, onAdjustReward, onEdit, onEditVersion }: {
+  notice: RangeCourseNotice; rewardBlocked?: string; onAdjustReward: () => void; onEdit: () => void; onEditVersion: () => void;
 }) {
   const range = `${rangeText(notice.next)} UVT`;
   switch (notice.kind) {
-    case "online": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" onClick={onAdjustReward}>调奖励</Button> : undefined}>
+    case "online": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" disabledReason={rewardBlocked} onClick={onAdjustReward}>调奖励</Button> : undefined}>
       {notice.canAct ? `学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。调奖励要审批，批准后再回来提交范围。`
         : `学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。调奖励要审批，请有课程调奖和提交审批权限的人处理。`}
     </Notice>;

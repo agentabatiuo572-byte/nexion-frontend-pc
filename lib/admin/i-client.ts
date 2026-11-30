@@ -1957,7 +1957,7 @@ export type IContentReadResult =
   | { ok: false; superseded: true };
 
 export type IContentActions = {
-  reloadIContent: () => Promise<IContentReadResult>;
+  reloadIContent: (section?: "i18nLearning") => Promise<IContentReadResult>;
   createI1Copy: (body: Record<string, unknown>, reason: string) => Promise<void>;
   createI1CopyPosition: (body: Record<string, unknown>, reason: string) => Promise<void>;
   deleteI1CopyPosition: (positionKey: string, reason: string) => Promise<void>;

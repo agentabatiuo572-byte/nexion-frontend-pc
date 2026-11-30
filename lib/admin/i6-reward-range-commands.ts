@@ -58,6 +58,28 @@ export function pendingRangeCommand(): RangeCommand | undefined {
   return store.list().find(r => r.owner === owner);
 }
 
+// 范围是固定对象。锁独立于草稿和本人的命令，随标签页保留。
+const RANGE_LOCK_KEY = "nexion-admin-i6-reward-range-lock-v1";
+type RangeLock = { ticketId?: string };
+let memoryLock: RangeLock | null = null;
+export function knownRangeLock(): RangeLock | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const id = window.sessionStorage.getItem(RANGE_LOCK_KEY);
+    return id === null ? memoryLock : { ticketId: id || undefined };
+  } catch { return memoryLock; }
+}
+export function rememberRangeLock(ticketId?: string) {
+  const lock = knownRangeLock();
+  memoryLock = { ticketId: lock?.ticketId ?? ticketId };
+  try { window.sessionStorage.setItem(RANGE_LOCK_KEY, memoryLock.ticketId ?? ""); } catch { /* 保留在本标签页内存 */ }
+}
+export function clearRangeLock(ticketId: string) {
+  if (knownRangeLock()?.ticketId !== ticketId) return;
+  memoryLock = null;
+  try { window.sessionStorage.removeItem(RANGE_LOCK_KEY); } catch { /* 同上 */ }
+}
+
 /** 按精确权限码判断，不按角色名（OP-130）。 */
 const hasAuthority = (code: string) => !!useAdminAuth.getState().session?.authorities.includes(code);
 export const canProposeRange = () => ["platform_a2_write", "platform_a2_proposal_create"].some(hasAuthority);
@@ -108,6 +130,7 @@ async function send(record: RangeCommand, retry: boolean): Promise<Envelope> {
   if (!rejected) throw uncertain(failure.message, record.commandKey);
   // 首次明确拒绝丢号。按原操作重试被明确拒绝时不自动结案：记录留着并标上拒绝码，核实原操作结果后再人工解除（OP-93 第 8 条）；
   // 执行前的门（环境、理由、权限）连拒绝码也不标，原记录照旧可重试（§3c #3）。
+  if (code === "OBJECT_LOCKED_BY_A2" || code === "OBJECT_ALREADY_PENDING") rememberRangeLock();
   if (!retry) store.forget(record.fingerprint, record.commandKey);
   let courses: RangeOutsideCourse[] | undefined;
   if (code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE") {
@@ -167,6 +190,14 @@ export async function retryRangeDirect(record: RangeCommand) {
   return rangeRecovery.replay(record, async saved => directResult(saved, await send(saved, true)));
 }
 
+/** 按原号读到的票和队列中同号的票，共用待批事实。 */
+export function rememberPendingRangeTicket(record: RangeCommand, ticket: A2OperationRow) {
+  rememberRangeLock(ticket.id);
+  if (record.ticketStatus !== "pending") {
+    store.remember(record.fingerprint, record.commandKey, { ...record, receiptKnown: true, ticketId: ticket.id, ticketStatus: "pending" });
+  }
+}
+
 /** 查原票：本人的票按原 key 读；对不上或查询失败保留原记录。 */
 export async function queryRangeProposal(saved: RangeCommand): Promise<A2OperationRow | null> {
   const result = await rangeRecovery.query(saved, async record => {
@@ -175,7 +206,7 @@ export async function queryRangeProposal(saved: RangeCommand): Promise<A2Operati
       if (record.receiptKnown) throw new Error("申请已提交，当前审批结果还没查到，请保留原记录并查询原操作。");
       return { conclusion: "not-found", ticket } as const;
     }
-    if (!ticket.mine || ticket.obj !== "active" || ticket.operationCode !== RANGE_OP
+    if (record.ticketId && record.ticketId !== ticket.id || !ticket.mine || ticket.obj !== "active" || ticket.operationCode !== RANGE_OP
       || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(ticket.rawStatus ?? "")) {
       throw new Error("查到的审批单和原操作对不上，请保留原记录并查询原操作。");
     }
@@ -183,7 +214,7 @@ export async function queryRangeProposal(saved: RangeCommand): Promise<A2Operati
   });
   if (!result?.ticket) return null;
   const ticket = result.ticket;
-  if (ticket.status === "pending") store.remember(saved.fingerprint, saved.commandKey, { ...saved, receiptKnown: true, ticketId: ticket.id, ticketStatus: "pending" });
+  if (ticket.status === "pending") rememberPendingRangeTicket(saved, ticket);
   else rangeRecovery.settleFromQuery(saved, result.conclusion);
   return ticket;
 }

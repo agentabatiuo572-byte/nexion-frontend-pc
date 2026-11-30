@@ -9,7 +9,7 @@ import { blankCopiedContentLanguage, englishCopyHint, fillBlankContentLanguage, 
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CircleSlash, EyeOff, Gem, GraduationCap, Plus, Rocket, Shield, Users, Zap, type LucideIcon } from "lucide-react";
-import { Button, Decision, Drawer, Field, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
+import { Button, Decision, Drawer, Field, InlineRetry, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare } from "@/lib/admin/i6-amount";
 import { i6HasCopyText } from "@/lib/admin/i6-copy-quality";
@@ -271,9 +271,12 @@ const EDITOR_TABS: readonly { value: EditorTab; label: string }[] = [
 const TAB_OF = (key: string): EditorTab => key.startsWith("quiz.") || ["quizCount", "passScore", "retries", "completionCond", "rewardEvent"].includes(key) ? "quiz"
   : ["slug", "version", "category", "format", "difficulty", "duration", "reward"].includes(key) ? "settings" : "body";
 
-export function CourseEditor({ open, spec, initial, requiredLanguages, title, sub, busy, onClose, onSave }: {
+export function CourseEditor({ open, spec, initial, requiredLanguages, title, sub, busy, rangeProblem, onRetryRange, retryingRange, onClose, onSave }: {
   open: boolean;
   spec: CourseSpec | null;
+  rangeProblem?: string;
+  retryingRange?: boolean;
+  onRetryRange: () => void;
   initial?: CourseForm;
   requiredLanguages: readonly OperatingLanguageCode[];
   title: string;
@@ -332,11 +335,11 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
     }));
   };
   const durations = DURATIONS.includes(form.duration) || !form.duration ? DURATIONS : [...DURATIONS, form.duration];
-  const blocked = blockedText(missing);
+  const blocked = rangeProblem ?? blockedText(missing);
   const save = () => onSave(form);
   return (
     <Drawer open={open} onClose={onClose} wide busy={busy} icon={GraduationCap} title={title} sub={sub}
-      footer={<Decision note={tried && blocked ? blocked : undefined}
+      footer={<Decision note={rangeProblem ? <>{rangeProblem} <InlineRetry onRetry={onRetryRange} retrying={retryingRange} /></> : tried && blocked ? blocked : undefined}
         others={<Button onClick={onClose} disabled={busy}>取消</Button>}
         primary={<Button variant="primary" disabledReason={blocked} onBlockedClick={() => {
           setTried(true);
