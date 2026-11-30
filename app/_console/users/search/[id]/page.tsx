@@ -1822,7 +1822,7 @@ export default function UserDetailPage() {
           { label: "注册时间", value: shortTime(profile.registeredAt) },
           { label: "最近登录", value: shortTime(profile.lastLoginAt) },
         ]}
-        meta={supportScope ? <>数据时间 {readAt !== null && <ListTime value={readAt} />}（{businessZone().label}）<Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <>{readAt !== null && <ListTime value={readAt} />} 读取（{businessZone().label}）<Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
+        meta={supportScope ? <><span>数据时间 {readAt !== null && <ListTime value={readAt} />}（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <><span>{readAt !== null && <ListTime value={readAt} />} 读取（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限" : undefined}
         guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
 

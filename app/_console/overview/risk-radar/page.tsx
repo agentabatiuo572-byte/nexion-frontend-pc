@@ -907,7 +907,7 @@ export default function RiskRadarPage() {
 
   const meta = (data || radar.streamWarning) && (
     <span className="b5-meta">
-      {data && <>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）
+      {data && <><span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）</span>
         <Explain label="数据多久更新" content="打开页面时读一次，之后每 30 秒自动重读；站内告警和告警订阅不跟着自动重读。" /></>}
       {radar.streamWarning && <span className="b5-muted">{data && " · "}{radar.streamWarning.replace(/。$/, "")}</span>}
       {radar.reconnect && <Button size="sm" variant="ghost" onClick={radar.reconnect}>重新连接</Button>}
