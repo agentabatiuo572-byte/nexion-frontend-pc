@@ -173,12 +173,15 @@ export function M6Leaderboard() {
     setQuery({ board: next.board, currency: next.currency as "USDT" | "UVT", scope: scope as LeaderboardQuery["scope"], groupId, month: next.board === "customers" ? undefined : next.month || undefined, keyword: query.keyword, pageNum: 1, pageSize: query.pageSize });
   };
   const openDetail = (agentId: string) => {
-    if (!data || !enabled || ![...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].some(row => row.id === agentId)) return;
+    if (!data || !enabled) return;
+    const sourceRow = [...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].find(row => row.id === agentId);
+    if (!sourceRow) return;
     detailAbort.current?.abort(); const controller = new AbortController(); detailAbort.current = controller;
     const sequence = ++detailSequence.current; setDetail({ key: requestKey, agentId });
     const bound = acceptedQuery(data, query);
     void supportLeaderboardClient.detail(agentId, bound, controller.signal).then(next => {
       if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage) supportContractMalformed("leaderboard.detailSnapshot");
+      if (JSON.stringify(next.row.extra) !== JSON.stringify(sourceRow.extra)) supportContractMalformed("leaderboard.detailExtraMismatch");
       if (!controller.signal.aborted && sequence === detailSequence.current && liveKey.current === requestKey) setDetail({ key: requestKey, agentId, data: next });
     }).catch(cause => {
       if (controller.signal.aborted || sequence !== detailSequence.current || liveKey.current !== requestKey) return;
@@ -324,7 +327,7 @@ export function M6Leaderboard() {
           primary={detailRow && privateRead && detailRow.canViewCustomers ? <Button variant="primary" onClick={() => customers(detailRow)}>查看当前绑定客户</Button> : undefined} />}>
         {!visibleDetail.data ? <Notice tone={visibleDetail.error ? "danger" : "progress"} title={visibleDetail.error ? "公开成绩加载失败" : undefined}>{visibleDetail.error ?? "正在加载成绩…"}</Notice>
           : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} month={visibleDetail.data.referenceMonth} perf={detailRow.performance ? boardTotals(detailRow.performance) : perfOf(detailRow.id)}
-            extra={detailRow.extra ? boardExtra(detailRow.extra) : extraOf(detailRow.id)} />}
+            extra={boardExtra(detailRow.extra)} />}
       </Drawer>}
       {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={currentQuery.month} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.views.length && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
     </div>
