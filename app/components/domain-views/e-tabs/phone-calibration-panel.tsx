@@ -24,7 +24,7 @@ import { phonePlatformLabel } from "@/lib/admin/phone-replacement-contract";
 
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 };
 const time = (value: number) => `${businessStamp(value)}（${businessZone().label}）`;
-const effectiveTimeError = (value: number | undefined) => value !== undefined && value <= Date.now() ? "配置版本或生效时间无效。" : null;
+const effectiveTimeError = (value: number | undefined) => value !== undefined && value <= Date.now() ? "生效时间要选将来的时间，或留空批准后生效。" : null;
 const emptyHardware = { platform: "android", model: "", socIds: "" };
 
 const PENDING_TEXT: Record<string, string> = {
