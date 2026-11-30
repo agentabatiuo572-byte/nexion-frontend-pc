@@ -117,10 +117,10 @@ export function PendingList({ items, onOpen }: { items: PendingPromotion[]; onOp
     if (!items.length) return null;
     return <Notice tone="warn" title={`有 ${items.length} 个操作结果未知`} actionBelow action={<ul className="h4-pending">{items.map(p => <li key={p.commandKey}>
         <span className="h4-pending-what"><b>{OPERATION_LABELS[p.operation] || '促销操作'}</b>{!COLLECTION_TARGETS.has(p.targetId) && <span className="h4-mono" title={p.targetId}>{p.targetId}</span>}</span>
-        <span className="h4-pending-when">提交于 <ListTime value={p.createdAt} />（{businessZone().label}）</span>
+        <span className="h4-pending-when">提交于 <ListTime value={p.createdAt} /></span>
         <StatusTag tone="warn">{p.receipt ? '已成功，待读回' : '结果未知'}</StatusTag>
         <Button size="sm" onClick={() => onOpen(p)}>查询原操作</Button>
-    </li>)}</ul>}>关闭或刷新页面不会重新提交。先查询原操作，查不到时才可以按原操作重试。</Notice>;
+    </li>)}</ul>}>关闭或刷新页面不会重新提交。先查询原操作，查不到时才可以按原操作重试。时间为{businessZone().label}。</Notice>;
 }
 
 /** 首屏：一句结论 + 四个数 + 等我处理。数都来自列表接口的 summary 和这一页的活动。 */

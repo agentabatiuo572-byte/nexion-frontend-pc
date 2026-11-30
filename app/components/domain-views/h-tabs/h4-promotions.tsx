@@ -203,10 +203,10 @@ export default function H4Promotions({ ctx, legacy }: {
             : `${restoreReason(state.reason, target.kind)}；需要的话回原处重新选这个文件。`;
         return <li key={record.commandKey}>
         <span className="h4-pending-what"><b>{record.action}{place && ` · ${place}`}</b><span className="h4-pending-change">{file.name}{file.size && ` · ${file.size}`}</span><span className="h4-pending-change">{line}</span></span>
-        <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} />（{businessZone().label}）</span>
+        <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
         {tag}
         <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => { changeStep(0); navigate('edit', target.objectId); }}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
-    </li>; })}</ul>}>填回只进草稿，保存后才算用上。</Notice>}
+    </li>; })}</ul>}>填回只进草稿，保存后才算用上。时间为{businessZone().label}。</Notice>}
     {screen === 'list' && !old && legacyUnknown > 0 && <Notice tone="warn" title={uploadUnknown === legacyUnknown ? `${legacyUnknown} 张图片上传结果未知` : uploadUnknown > 0 ? `${legacyUnknown} 个操作结果未知（含 ${uploadUnknown} 张图片上传）` : `既有活动和转盘有 ${legacyUnknown} 个操作结果未知`} action={<Button size="sm" onClick={() => chooseTab('legacy-events')}>{uploadUnknown === legacyUnknown ? '去恢复原上传' : uploadUnknown > 0 ? '查看原操作' : '去查询原操作'}</Button>}>{uploadUnknown > 0 ? '原操作和恢复入口在「既有活动」页签顶部。' : '原操作和查询入口在「既有活动」页签顶部。'}</Notice>}
     {notice && <Notice tone="neutral" title="操作反馈" action={deletedId ? <Button size="sm" onClick={() => navigate('detail', deletedId)}>查看历史记录</Button> : undefined}>{notice}</Notice>}
     {screen === 'list' ? listScreen : !pageReady && (pageLoading || readErrors.length > 0) ? <>{screen === 'edit' && <PromotionSteps step={editStep} onStep={changeStep} disabled/>}<PromotionReadPanel title={screen === 'edit' ? ['基本信息', '参与资格', '购机赠奖', '预算与叠加'][editStep] : heading[0]} loading={readErrors.length === 0} errors={readErrors}/></> : <>

@@ -9,7 +9,7 @@ import {
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
-import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { E4_CLOSE_REASONS, E4_CLOSE_REASON_LABELS, E4_REFUND_REASONS, E4_REFUND_REASON_LABELS, e4FundingLedgerHref, type E4PendingApproval, type E4RefundImpact } from "@/lib/admin/e4-client";
 import { operatorDeviceStatus, operatorOrderFact, operatorOrderHistoryActor, operatorOrderHistoryReason } from "@/lib/admin/e-operator-display";
 import { fmtConfigPct, fmtPct } from "@/lib/format";
@@ -24,6 +24,10 @@ import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDE
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
 const e4Amount = (value: number | string | null) => orderAmount(value);
 const e4Money = (value: number | string | null) => `${e4Amount(value)} USDT`;
+/** 「26天6小时」写成「26 天 6 小时」（TX-27）：只在数字和单位之间加空格，后端给的时长不变。 */
+const ageText = (age: string) => age.replace(/(\d)(?=[^\d\s.,])/g, "$1 ").replace(/([^\d\s.,])(?=\d)/g, "$1 ");
+/** 「下单至今」悬停看下单时间（TX-27），读不出下单时间时不给悬停。 */
+const orderedAtHover = (orderedAt: string | undefined) => { const time = businessListTime(orderedAt); return time.iso ? `下单于 ${time.full}（${businessZone().label}）` : undefined; };
 const FLOW_STATES = ["placed", "paid", "provisioning"];
 const FAILED_STATES = ["payment_failed", "provisioning_failed", "chargeback"];
 
@@ -285,7 +289,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Amount(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? `实退 ${e4Amount(order.refundAmountUsdt)}` : undefined} /></Td>}
                       {columns.isVisible("dc") && <Td><Cell main={order.dc} title={order.dc} /></Td>}
-                      {columns.isVisible("age") && <Td align="right"><Cell num main={ORDER_FINAL_STATES.includes(state) ? "—" : order.age} /></Td>}
+                      {columns.isVisible("age") && <Td align="right"><Cell num main={ORDER_FINAL_STATES.includes(state) ? "—" : ageText(order.age)} title={ORDER_FINAL_STATES.includes(state) ? undefined : orderedAtHover(order.orderedAt)} /></Td>}
                     </Tr>
                   );
                 })}
@@ -563,7 +567,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
       </Notice>}
       <JudgmentPoints rows={rows} />
       {e4Detail && e4Detail.orderType !== "TRIAL_CONVERT" && <OrdinaryRefundImpact impact={e4Detail.refundImpact} />}
-      <Fold inset title="订单信息" icon={Package} tone="devices" open={infoOpen} onOpenChange={setInfoOpen} summary={infoOpen ? undefined : `${o.dc === "—" ? "托管机房标签未提供" : o.dc} · 下单 ${o.age}前`}>
+      <Fold inset title="订单信息" icon={Package} tone="devices" open={infoOpen} onOpenChange={setInfoOpen} summary={infoOpen ? undefined : `${o.dc === "—" ? "托管机房标签未提供" : o.dc} · 下单 ${ageText(o.age)}前`}>
         <Facts>
           <Fact k="托管机房标签">{o.dc}</Fact>
           <Fact k="下单时间">{o.orderedAt ? <span title={formatBusinessTimeFull(o.orderedAt, "") || undefined}>{formatBusinessTimeCompact(o.orderedAt, "—")}（{businessZone().label}）</span> : "—"}</Fact>

@@ -140,11 +140,17 @@ const COLUMNS = 8;
 const BOARD_COLUMN: Record<SupportBoardKey, "amount" | "fp" | "bound"> = { netContribution: "amount", firstPayment: "fp", customers: "bound" };
 /** 表格里的「—」弱化、不加粗（V7）。 */
 function shown(text: string) { return text === "—" ? <span className="m6-dash">—</span> : text; }
+/** 旧版数据（旧后端）没有业绩额、入金和提现：格子、悬停和抽屉都写这一个短说法（DT-14）。 */
+const LEGACY_NONE = "旧版没有";
 /** 金额格第二行先写这一格自己的状态：没核完有已核小计写「已核 x」，没有小计写「待核」；没有数据写原因。 */
 function perfStatus(value: PerfValue): string | undefined {
   if (value.state === "complete") return undefined;
   if (value.state === "partial") return value.observed === null ? "待核" : `已核 ${amountDisplay(value.observed)}`;
-  return value.reason === PERF_UNAVAILABLE ? "暂不可用" : value.reason;
+  return value.reason === PERF_UNAVAILABLE ? LEGACY_NONE : value.reason;
+}
+/** 金额格的悬停全文：旧版没有时和格子同一个说法。 */
+function perfHover(value: PerfValue): string | undefined {
+  return value.state === "unavailable" && value.reason === PERF_UNAVAILABLE ? LEGACY_NONE : perfNote(value);
 }
 /** B 档人数：核完写「n 人」（0 照写），没核完写「{名字}待核」，没有数据写「{名字}」加原因。 */
 function extraCount(value: PerfCount, pendingLabel: string): string {
@@ -186,9 +192,9 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
     const inflowStatus = perfStatus(totals.inflow), withdrawalStatus = perfStatus(totals.withdrawal);
     const inflowCount = countLine(more?.withInflow, "人数"), withdrawalCount = countLine(more?.withWithdrawal, "人数"), boundCount = countLine(more?.newlyBound, "新增绑定");
     return <>
-      <Td align="right" data-primary={primary("amount")}><Cell num main={shown(perfText(totals.amount))} sub={perfStatus(totals.amount)} title={perfNote(totals.amount)} /></Td>
-      <Td align="right" data-primary={primary("inflow")}><Cell num main={shown(perfText(totals.inflow))} sub={inflowStatus ?? inflowCount?.text} title={inflowStatus ? perfNote(totals.inflow) : inflowCount?.full} /></Td>
-      <Td align="right" data-primary={primary("withdrawal")}><Cell num main={shown(perfText(totals.withdrawal))} sub={withdrawalStatus ?? withdrawalCount?.text} title={withdrawalStatus ? perfNote(totals.withdrawal) : withdrawalCount?.full} /></Td>
+      <Td align="right" data-primary={primary("amount")}><Cell num main={shown(perfText(totals.amount))} sub={perfStatus(totals.amount)} title={perfHover(totals.amount)} /></Td>
+      <Td align="right" data-primary={primary("inflow")}><Cell num main={shown(perfText(totals.inflow))} sub={inflowStatus ?? inflowCount?.text} title={inflowStatus ? perfHover(totals.inflow) : inflowCount?.full} /></Td>
+      <Td align="right" data-primary={primary("withdrawal")}><Cell num main={shown(perfText(totals.withdrawal))} sub={withdrawalStatus ?? withdrawalCount?.text} title={withdrawalStatus ? perfHover(totals.withdrawal) : withdrawalCount?.full} /></Td>
       <Td align="right" data-primary={primary("fp")}><Cell num main={shown(countShown(row.firstPayment))} sub={fpStatus.sub ?? boundCount?.text} title={fpStatus.sub ? fpStatus.title : boundCount?.full} /></Td>
       <Td align="right" data-primary={primary("bound")}><Cell num main={customers !== "—" && row.canViewCustomers && privateRead
         ? <button type="button" className="rd-link m6-count-link" aria-label={`查看${row.name}的当前绑定客户，${customers} 人`} onClick={() => onCustomers(row)}>{customers}</button>
@@ -270,12 +276,12 @@ export function RankingPanel({ children, search }: { children: ReactNode; search
 
 /* ---------------- 公开成绩 ---------------- */
 
-/** 抽屉里一项没核完、失败或旧版没有时，值旁写的状态（F06）：没核完写已核小计和「待核」；旧版数据没有这项、失败写原因，不算没核完。 */
+/** 抽屉里一项没核完、失败或旧版没有时，值旁写的状态（F06）：没核完写已核小计和「待核」；旧版没有、失败写原因，不算没核完。 */
 type ItemState = { note?: string; pending: boolean };
 function amountState(value: PerfValue): ItemState {
   if (value.state === "complete") return { pending: false };
   if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${amountDisplay(value.observed)} · 待核`, pending: true };
-  return { note: value.reason === PERF_UNAVAILABLE ? "旧版数据没有这项" : value.reason, pending: false };
+  return { note: value.reason === PERF_UNAVAILABLE ? LEGACY_NONE : value.reason, pending: false };
 }
 function peopleState(value: PerfCount): ItemState {
   if (value.state === "complete") return { pending: false };
