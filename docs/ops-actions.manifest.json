@@ -1738,6 +1738,62 @@
       "restAction": "i7_course_reward_adjust"
     },
     {
+      "id": "OPS-I-20",
+      "domain": "I",
+      "object": "单课奖励范围(I7)",
+      "action": "直接收紧单课奖励范围(两边都只收紧 · Idempotency-Key + expectedRevision · 超出课程列出)",
+      "status": "built",
+      "view": "i-tabs/i6-i18n.tsx",
+      "batch": "done",
+      "restAction": "submitRangeDirect",
+      "runtimeEvidence": [
+        {
+          "type": "backend-runtime",
+          "file": "src/main/java/ffdd/opsconsole/content/web/OpsI18nLearningController.java",
+          "positivePatterns": ["@PatchMapping\\(\"/reward-range\"\\)", "hasAuthority\\('content_i7_course_reward_adjust'\\)"],
+          "negativePatterns": ["@PostMapping\\(\"/reward-range\"\\)"]
+        },
+        {
+          "type": "backend-runtime",
+          "file": "src/main/java/ffdd/opsconsole/content/application/OpsI18nLearningService.java",
+          "positivePatterns": ["if \\(widens && operationId == null\\) return ApiResult\\.fail\\(403, \"LEARNING_REWARD_RANGE_APPROVAL_REQUIRED\"\\)", "\"LEARNING_REWARD_RANGE_COURSES_OUTSIDE\", Map\\.of\\(\"courses\""],
+          "negativePatterns": ["if \\(widens\\) return ApiResult\\.ok"]
+        },
+        {
+          "type": "pc-runtime",
+          "file": "lib/admin/i6-reward-range-commands.ts",
+          "positivePatterns": ["/api/admin/content/i18n-learning/reward-range", "\"Idempotency-Key\": record\\.commandKey", "range\\.revision !== record\\.expectedRevision \\+ 1"],
+          "negativePatterns": ["Number\\(record\\.to\\.(min|max)\\)"]
+        }
+      ],
+      "note": "B154：结果未知按 OP-95 乙档只在 24 小时内原 key 原 body 重发；成功体两界精确等于所提值且 revision 加一才算成功。和放宽提案共用一个占用。"
+    },
+    {
+      "id": "OPS-I-21",
+      "domain": "I",
+      "object": "单课奖励范围(I7)",
+      "action": "放宽单课奖励范围提交审批(任一边放宽 · 另一位超级管理员批准 · 批准时复核版本和超出课程)",
+      "status": "built",
+      "view": "i-tabs/i6-i18n.tsx",
+      "batch": "done",
+      "restAction": "i7_course_reward_range_adjust",
+      "runtimeEvidence": [
+        {
+          "type": "backend-runtime",
+          "file": "src/main/java/ffdd/opsconsole/platform/application/OpsAuditCenterService.java",
+          "positivePatterns": ["OpsI18nLearningService\\.isCourseRewardRangeAdjustment\\(command\\)", "keySet\\(\\)\\.equals\\(Set\\.of\\(\"min\", \"max\", \"expectedRevision\"\\)\\)", "\"LEARNING_REWARD_RANGE_DIRECT_REQUIRED\""],
+          "negativePatterns": ["ticket\\.setRoleGate\\(\"门槛者\"\\);\\s*ticket\\.setBeforeValue\\(before\\.min"]
+        },
+        {
+          "type": "pc-runtime",
+          "file": "lib/admin/i6-reward-range-commands.ts",
+          "positivePatterns": ["/api/admin/platform/audit/operations", "fetchA2ProposalByKey\\(record\\.commandKey, true\\)", "ticket\\.obj !== \"active\""],
+          "negativePatterns": ["targets:"]
+        }
+      ],
+      "note": "B154：params 恰好 min/max/expectedRevision，target I/learning_reward_range/active；结果未知按 OP-93 甲档先按原 key 查原票，明确 404 才按原操作重试。"
+    },
+    {
       "id": "OPS-I-13",
       "domain": "I",
       "object": "课程发布 + 推荐位(I7)",

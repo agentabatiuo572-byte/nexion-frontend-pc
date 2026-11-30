@@ -2,6 +2,9 @@ import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/a
 import { auditActionFieldLabel } from "./audit-action-names";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { H2_BUY_LIST_ACTION } from "./h2-trial-purchase";
+import { i6Amount } from "./i6-amount";
+import { amountDisplay } from "@/lib/format";
+import { quoteRangeBounds } from "./i6-learning-contract";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { monthlyTargetPoolErrorText } from "@/lib/admin/monthly-target-pool-error";
 import { E1_CREATE_NUMBER_UNREAD } from "./e1-create-receipt";
@@ -86,6 +89,8 @@ type A2FundEffect = "REWARD_SUSPENSION" | "REWARD_RESUMPTION" | "ORDER_REFUND";
 export type A2RuleTaskAction = "CREATE" | "UPDATE" | "ENABLE" | "DISABLE";
 
 interface BackendTicket {
+  /** 批准时复核驳回的原因码；只有 rejected 且是复核驳回时才有。 */
+  approvalFailureReason?: string | null;
   createRequestId?: string | null;
   resultSkuId?: string | null;
   missionTarget?: unknown;
@@ -267,6 +272,8 @@ export class F4ApprovalBlockedError extends Error {
 }
 
 export interface A2OperationRow {
+  /** 批准时复核驳回的原因码（PLAN §3c #6）。人工驳回、撤回没有，处理理由在处理过程里。 */
+  approvalFailureReason?: string;
   createRequestId?: string;
   resultSkuId?: string;
   missionTarget?: { actionRoute: string; productName: string | null };
@@ -347,6 +354,8 @@ export interface A2ConfirmCategory {
 }
 
 export interface A2AuditLogRow {
+  /** 批准生效写入的业务记录里关联的审批单号（detail.a2OperationId），不是操作编号。 */
+  a2OperationId?: string;
   id: string;
   ts: string;
   createdAt: string;
@@ -797,6 +806,7 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
   }
   return {
     ...payoutResults,
+    ...(ticket.approvalFailureReason ? { approvalFailureReason: ticket.approvalFailureReason } : {}),
     missionTarget: readH3MissionTarget(ticket.missionTarget),
     roleGrantsDiff,
     roleGrantsReview: roleGrantsDiff ? roleGrantsReview(roleGrantsDiff) : null,
@@ -871,16 +881,44 @@ export function a2VoucherReversalResult(
   return { state: "available", disposition, skippedReason, amountUsdt };
 }
 
+/** 单课奖励范围的前后值是对象，两界按 detailJson 原文保留十进制（PLAN §3d #7），显示按 TX-20 去尾零、加千分位，不舍入（F07）。 */
+const REWARD_RANGE_CHANGED = "I7_LEARNING_REWARD_RANGE_CHANGED";
+/** 放宽单的审批记录：后端单名固定，前后值是「1 – 150 UVT」这样的文字，和范围业务记录写成同一种「1–150 → 1–300 UVT」（ND4c）。 */
+const REWARD_RANGE_TICKET = "放宽课程奖励范围";
+const rangeBounds = (min: unknown, max: unknown) => {
+  const low = i6Amount(min), high = i6Amount(max);
+  return low && high ? `${amountDisplay(low)}–${amountDisplay(high)}` : undefined;
+};
+function rewardRangeDelta(detail: Record<string, unknown>) {
+  const side = (value: unknown) => {
+    const range = value && typeof value === "object" ? value as Record<string, unknown> : {};
+    return rangeBounds(range.min, range.max);
+  };
+  const from = side(detail.from), to = side(detail.to);
+  return from && to ? `${from} → ${to} UVT` : undefined;
+}
+function rewardRangeTicketDelta(before: unknown, after: unknown) {
+  const side = (value: unknown) => {
+    const bounds = typeof value === "string" ? /^\s*([\d.]+)\s*[–-]\s*([\d.]+)\s*(?:UVT)?\s*$/.exec(value) : null;
+    return bounds ? rangeBounds(bounds[1], bounds[2]) : undefined;
+  };
+  const from = side(before), to = side(after);
+  return from && to ? `${from} → ${to} UVT` : undefined;
+}
+
 function fromLog(log: BackendAuditLog): A2AuditLogRow {
-  const detail = parseDetail(log.detailJson);
+  const rangeChange = log.action === REWARD_RANGE_CHANGED;
+  const detail = rangeChange ? parseDetail(log.detailJson ? log.detailJson.replace(/("(?:from|to)"\s*:\s*\{[^{}]*\})/g, quoteRangeBounds) : log.detailJson) : parseDetail(log.detailJson);
   const action = asText(log.action, "UNKNOWN");
   const resourceType = asText(log.resourceType, "");
   const obj = resolveA2AuditObject(detail.obj, detail.resource, log.resourceType, log.resourceId);
   const beforeVal = detail.before ?? detail.oldValue ?? detail.beforePrice ?? detail.fromStatus ?? detail.from;
   const afterVal = detail.after ?? detail.newValue ?? detail.afterPrice ?? detail.toStatus ?? detail.to;
   const formatValue = action === H2_BUY_LIST_ACTION ? asTrialPurchaseAuditValue : asAuditValue;
-  const delta = asText(detail.delta, beforeVal != null || afterVal != null ? `${formatValue(beforeVal)} → ${formatValue(afterVal)}` : "—");
+  const rangeTicket = resourceType === "A2_OPERATION" && detail.action === REWARD_RANGE_TICKET;
+  const delta = (rangeChange ? rewardRangeDelta(detail) : rangeTicket ? rewardRangeTicketDelta(beforeVal, afterVal) : undefined) ?? asText(detail.delta, beforeVal != null || afterVal != null ? `${formatValue(beforeVal)} → ${formatValue(afterVal)}` : "—");
   return {
+    ...(rangeChange && typeof detail.a2OperationId === "string" && detail.a2OperationId ? { a2OperationId: detail.a2OperationId } : {}),
     id: String(log.id ?? `${action}-${log.createdAt ?? Date.now()}`),
     ts: asText(detail.tsLabel, formatTime(log.createdAt)),
     createdAt: log.createdAt?.trim() || "",

@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./i-domain.css";
 import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
-import { fetchIContentOverviews, iContentActions, type IContentData, type IContentReadResult } from "@/lib/admin/i-client";
+import { fetchI6LearningOverview, fetchIContentOverviews, iContentActions, type IContentData, type IContentReadResult } from "@/lib/admin/i-client";
 import { KConfirmModal } from "./k-tabs/confirm-modal";
 import { I1CopyAb } from "./i-tabs/i1-copy-ab";
 import { I2Nova } from "./i-tabs/i2-nova";
@@ -23,7 +23,8 @@ import { I5Disclosures } from "./i-tabs/i5-disclosures";
 import { I6I18n } from "./i-tabs/i6-i18n";
 import type { ConfirmReq, ICtx, ActionConfirmReq } from "./i-tabs/types";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { RdPage } from "@/app/components/rd";
+import { i6DecimalCompare } from "@/lib/admin/i6-amount";
+import { InlineRetry, RdPage } from "@/app/components/rd";
 
 const FOLD: Record<string, string> = {
   I1: "I1",
@@ -131,10 +132,16 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const contentLoading = contentReadable ? contentSnapshot.loading : true;
   const contentError = contentSnapshot.errorScope === scopeKey ? contentSnapshot.error : null;
 
-  const reloadIContent = useCallback(async (): Promise<IContentReadResult> => {
+  const currentContent = useRef(content);
+  currentContent.current = content;
+  const reloadIContent = useCallback(async (section?: "i18nLearning"): Promise<IContentReadResult> => {
     if (currentScope.current !== scopeKey) return { ok: false, superseded: true };
     setContentSnapshot((current) => ({ ...current, loading: true }));
-    const result = fetchIContentOverviews().then(
+    const previous = currentContent.current;
+    const load = section === "i18nLearning"
+      ? fetchI6LearningOverview().then(i18nLearning => ({ ...previous, i18nLearning, errors: { ...previous.errors, i18nLearning: undefined } }))
+      : fetchIContentOverviews();
+    const result = load.then(
       nextContent => {
         const nextError = contentErrorForTab(tab, nextContent);
         if (currentScope.current === scopeKey && latestContentRequest.current?.result === result) {
@@ -199,6 +206,19 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const live = liveFromBackend(tab, content, contentLoading, contentError);
   const right = live ? <span className="f-live"><span className="dot" />{live}</span> : null;
 
+  const courseRange = content.i18nLearning?.rewardRange;
+  const courseRangeProblem = mc?.courseRange && (!courseRange || contentLoading || contentError)
+    ? <>单课奖励范围{contentLoading ? "正在加载" : "没加载出来"}。<InlineRetry onRetry={() => void reloadIContent("i18nLearning")} retrying={contentLoading} /></> : undefined;
+  const draftReward = typeof mc?.courseRange === "object" ? mc.courseRange.draftReward : undefined;
+  const draftRangeProblem = draftReward?.trim() && courseRange && !mc?.getPendingRecovery?.()
+    && (i6DecimalCompare(draftReward, courseRange.min) === -1 || i6DecimalCompare(draftReward, courseRange.max) === 1)
+    ? `课程奖励须在 ${courseRange.min}–${courseRange.max} UVT 范围内，请回去修改奖励。` : undefined;
+  const edit = mc?.courseRange === "reward" && mc.edit && courseRange ? {
+    ...mc.edit, min: Number(courseRange.min), max: Number(courseRange.max), hint: `${courseRange.min}–${courseRange.max} UVT/人`,
+    validate: (value: string) => i6DecimalCompare(value, courseRange.min) === -1 || i6DecimalCompare(value, courseRange.max) === 1
+      ? `请输入 ${courseRange.min}–${courseRange.max}` : undefined,
+  } : mc?.edit;
+
   const overlays = (
     <>
       {mc && (
@@ -208,7 +228,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
           detail={mc.detail}
           content={mc.content}
           amplifies={mc.amplifies}
-          edit={mc.edit}
+          edit={edit}
           businessForm={mc.businessForm}
           completionCopy={mc.completionCopy}
           facts={mc.facts}
@@ -219,8 +239,10 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
           statedBrief={mc.statedBrief}
           coverageLead={mc.coverageLead}
           coverageCheck={mc.coverageCheck}
-          blockedReason={mc.blockedReason}
+          blockedReason={courseRangeProblem ?? draftRangeProblem ?? mc.blockedReason}
+          buttonDisabledReason={mc.buttonDisabledReason}
           reasonPlaceholder={mc.reasonPlaceholder}
+          validateReason={mc.validateReason}
           initialReason={mc.initialReason}
           getPendingReason={mc.getPendingReason}
           getPendingRecovery={mc.getPendingRecovery}

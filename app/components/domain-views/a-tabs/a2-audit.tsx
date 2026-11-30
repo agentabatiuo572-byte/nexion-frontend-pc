@@ -6,7 +6,7 @@ import {
   F5_STATE_FROM, F5_STATE_NAME, F_BATCH_DIGEST, F_CONFIG_CODES, f1VoucherReverse, fBatchLabel, fBatchLogItems, fBatchPages, fBatchTicket, fundTicket,
   G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView, isG3Policy, isGParamTicket, isRecord,
   isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
-  kindNames, objectText, parseReview, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, userCode, valueText,
+  kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, userCode, valueText,
   type FBatchItem, type FundTicket, type K1TicketView,
 } from "@/lib/admin/a2-approval-text";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -25,7 +25,7 @@ import { F4PayoutPreviewFacts, F4SettleFacts, type F4PayoutReadState } from "../
 import { F4_COVERAGE_NEXT, F4_PAYOUT_COVERAGE, F4_PAYOUT_IMPACT, F4_SETTLE_COVERAGE, F4_SETTLE_IMPACT, F4_SETTLEMENT_CONSEQUENCE } from "@/lib/admin/f4-money";
 import { F2BootstrapReview, f2AppLimitIssue, f2BootstrapUsesRank, parseF2BootstrapAfter } from "../f-tabs/f2-bootstrap-ticket";
 import { fetchF1VRankOverview, fetchF2RatesOverview } from "@/lib/admin/f1-client";
-import { fmtConfigPct, fmtPct } from "@/lib/format";
+import { amountDisplay, fmtConfigPct, fmtPct } from "@/lib/format";
 import { F5CurrentFact, F5CurrentValue, F5ReissueOutcome, F5ReissueReadings, readF5Current } from "./a2-f5-current";
 import { A2I5DisclosureReview } from "./a2-i5-disclosure-review";
 import { A2RoleGrantsChange } from "./a2-role-grants";
@@ -240,6 +240,7 @@ function approvalExecutorLabel(w: A2OperationRow) {
   if (/^调整创世参数 · /.test(w.action)) return "另一位有审批批准权限和该参数业务权限的超级管理员";
   if (["提高旧活动奖励", "放宽转盘奖项配置", "新增转盘奖项", "删除转盘奖项并提高安慰奖", "提高转盘奖项概率",
     "首次发布奖励课程", "发布奖励课程版本", "回滚至有奖励的课程版本"].includes(w.action)) return "另一位有审批批准权限的超级管理员";
+  if (w.operationCode === "i7_course_reward_range_adjust") return "另一位有审批批准和课程调奖权限的超级管理员";
   if (w.action === "调整设备型号" || w.action === "发布手机可跑任务") return "另一位超级管理员（需有商品修改权限）";
   if (w.action === "发布规则任务") return "另一位超级管理员（需有任务池修改权限和审批批准权限）";
   // 后端存的「门槛者」只是占位叫法（A2-BE-02）。
@@ -266,6 +267,8 @@ function h5PowerUpAmplifies(w: A2OperationRow) {
 function approvalCoverageMode(w: A2OperationRow) {
   // 旧票在 V8 晋升时也标记为放大，回放时仍免查覆盖率。
   if (isV8PromotionTicket(w)) return undefined;
+  // 放宽单课奖励范围的审批不受兑付覆盖率红线限制（用户 2026-12-01「不限制」，决定 review-1 F08）：不按覆盖率禁批，也不拿覆盖率快照挡批准。
+  if (w.operationCode === REWARD_RANGE_OP) return undefined;
   if (w.operationCode === "h5_power_up_config") {
     const amplifies = h5PowerUpAmplifies(w);
     if (amplifies !== undefined) return amplifies ? "amplifies" : undefined;
@@ -467,6 +470,14 @@ function e1CreateApprovalState(w: A2OperationRow) {
  * 不能撤销不写在这里：批准框有「不能撤销」标签（VS-106），详情在句尾补（DT-10）。
  * F4 派奖、结算批准时按那一刻重算，奖池为 0、没人上榜、已结算或暂停时不发（LeadershipPoolService、OpsTeamService 回放）：不写成一定发钱。
  */
+/** 放宽单课奖励范围批准后课程奖励能填的范围，按改后值写；只降下限时也不写「更高」（F06、V09）。后端写「1 – 300 UVT」。 */
+function rewardRangeAfter(w: { after: string }) {
+  const bounds = /^\s*([\d.]+)\s*[–-]\s*([\d.]+)\s*UVT\s*$/.exec(w.after);
+  return bounds ? `${amountDisplay(bounds[1])}–${amountDisplay(bounds[2])} UVT` : w.after;
+}
+/** 放宽单课奖励范围的处理历史：后端单名「放宽课程奖励范围」显示成和审批单同一个名字（F19、DT-14），原文在处理过程的技术信息里。 */
+const historyActionName = (h: { operationCode?: string | null; action: string }) =>
+  h.operationCode === REWARD_RANGE_OP || h.action === "放宽课程奖励范围" ? "放宽单课奖励范围" : actionName(h);
 function fundLead(w: A2OperationRow): string {
   if (w.amplifies && e1CreateApprovalState(w).unlisted) return "上架后会按新的月目标付收益，可能让平台多付钱";
   const fund = fundTicket(w);
@@ -475,6 +486,9 @@ function fundLead(w: A2OperationRow): string {
   const k1 = k1TicketView(w);
   if (k1) return k1.kind === "release" ? "批准后这笔钱不再锁住" : "放宽后可能多放收益";
   if (w.operationCode === "f_unilevel_bootstrap") return "启用结算后，平台按这些比例付团队奖励";
+  // 放宽范围本身不发钱，不写「多付钱」（decisions-boards-1 #1、TX-17）；审批页现有兑付红线门不变。
+  // 范围是课程配置，不发钱、不按覆盖率挡批准（用户 2026-12-01「不限制」，F06）。
+  if (w.operationCode === REWARD_RANGE_OP) return `批准后课程奖励可填 ${rewardRangeAfter(w)}，已发出的奖励不受影响`;
   return coverageFacts(w)?.lead ?? "会让平台多付钱";
 }
 function coverageFacts(w: { operationCode?: string | null; obj?: string; after?: string; action?: string }) {
@@ -811,6 +825,10 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
   if (l.action === "I2_NOVA_SOCIAL_EVENTS_SYNCED" && (l.resourceId === "social-events" || l.obj === "social-events")) {
     return { kind: "消息推送", raw: l.obj };
   }
+  // 单课奖励范围只有一个，后端记的对象是 active：按动作码、操作码写范围的名字，原文进技术信息（DP-30）。
+  // 审批单的记录不带操作码，按后端写死的单名认（OpsAuditCenterService 范围分支 setAction）。
+  if (l.action === "I7_LEARNING_REWARD_RANGE_CHANGED" || l.operationCode === REWARD_RANGE_OP
+    || l.resourceType === "A2_OPERATION" && l.approvalAction === "放宽课程奖励范围") return { kind: "单课奖励范围", raw: l.obj };
   if (l.approvalAction?.startsWith("兑换参数调整 · ")) {
     const name = objectText({ action: l.approvalAction, obj: l.obj });
     if (name !== l.obj) return { id: name, raw: l.obj };
@@ -1641,7 +1659,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const createApproval = kind === "approve" && w.operationCode === "e1_sku_create";
     const outcome = await sendCommand(
     `${kind}|${w.id}`,
-    { kind, label: `${DECISION_VERB[kind]} · ${actionName(w)}`, target: w.id, reason, operator: by, rule: w.rule !== undefined ? w.rule : decisionRule(w),
+    { kind, label: `${DECISION_VERB[kind]} · ${w.operationCode === REWARD_RANGE_OP ? "放宽单课奖励范围" : actionName(w)}`, target: w.id, reason, operator: by, rule: w.rule !== undefined ? w.rule : decisionRule(w),
       operationCode: w.operationCode, createRequestId: w.createRequestId, obj: w.obj, fundEffect: w.fundEffect, refundOrderNo: w.refundOrderNo, refundAmountUsdtText: w.refundAmountUsdtText ?? undefined, action: w.action, ruleTaskAction: w.ruleTaskAction },
     `a2-${kind}-${w.id}`,
     async (key) => {
@@ -2007,6 +2025,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     if (fund?.kind === "f5Reissue" && fund.ids.length) return fund.ids.length <= REISSUE_INLINE
       ? <>奖励记录 <span data-mono className="a2-code">{fund.ids.join("、")}</span></> : `${fund.ids.length} 笔奖励记录（记录号见下方）`;
     if (w.operationCode === "f_unilevel_bootstrap") return objectText(w);
+    if (w.operationCode === "i7_course_reward_range_adjust") return "单课奖励范围";
     // 整组政策单（七层结算、好友奖励政策、首次配置等）后端写的对象是 current，不是运营要对照的编号。
     if (w.obj === "current" && !w.objDisplayName) {
       const object = objectText(w);
@@ -2208,7 +2227,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 新增商品按冻结的商城状态：草稿和已下架批准后不上架卖，确认按钮用主色，生效标签用 neutral（BUG-803，VS-25、VS-101、VS-106）。
     const { unlisted: e1CreateUnlisted } = e1CreateApprovalState(w);
     const coverageConsequence = fundLead(w);
-    const isFunds = w.type === "fund" || isRefund || w.fundEffect === "REWARD_SUSPENSION" || w.fundEffect === "REWARD_RESUMPTION";
+    // 放宽单课奖励范围后端记成资金类单，实际只改课程配置：按配置审批写影响和样式（F06）。
+    const rangeTicket = w.operationCode === REWARD_RANGE_OP;
+    const isFunds = !rangeTicket && (w.type === "fund" || isRefund || w.fundEffect === "REWARD_SUSPENSION" || w.fundEffect === "REWARD_RESUMPTION");
     const briefKind = isFunds ? "funds" : w.type === "acct" ? "security" : w.type === "sos" ? "emergency" : "config";
     const timing = approvalTiming(w);
     const j4 = isJ4Execution(w);
@@ -2226,6 +2247,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             : i5Publish ? "用户看到的版本不变，生效版本另行审批。"
             // F1 奖励发放按奖励类型影响不同（商品、自定义奖励不动钱），实际影响写在改动里。
             : w.operationCode === "f_reward_payout_action" ? "立即执行，影响见改动；失败不改原值。"
+            : rangeTicket ? `${fundLead(w)}。`
             : w.operationCode === "h5_power_up_config" && h5PowerUpAmplifies(w) === false ? "立即执行，改成长权益设置；失败不改原值。"
             : isFunds ? "立即执行，改资金或账目；失败不改原值。"
               : a1StatusImpact(w) ? a1StatusImpact(w)!.short
@@ -2334,7 +2356,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       reasonMax: 200,
       confirmLabel: "确认批准",
       // 直接动钱的确认用红（决定 50）。
-      confirmTone: (w.amplifies || isRefund) && !e1CreateUnlisted ? "danger" : "primary",
+      confirmTone: (w.amplifies || isRefund) && !e1CreateUnlisted && !rangeTicket ? "danger" : "primary",
       run: async (reason) => {
         if (f4Payout) refusedPayoutReasons.current.delete(draftKey);
         if (oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
@@ -2358,6 +2380,18 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           if (w.operationCode === "f4_leaderboard_period_payout" && backendCode(cause) === "F4_LEADERBOARD_PAYOUT_REVIEW_REQUIRED") {
             openActionConfirm(approveRequest(w));
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
+          }
+          // 放宽单课奖励范围批准时复核驳回：按本票 ID 读到 rejected 才结束批准、确认不可用；读回失败写结果未知（§3d N1）。
+          if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
+            // 共用路径已按同单读过一次：已读到终态就用它，第二次读失败不把有证据的驳回降成「结果未知」（F20、OP-71）。
+            let found = ticketStatus(mainRef.current, w.id);
+            if (found?.status !== "rejected") { await loadMain().catch(() => undefined); found = ticketStatus(mainRef.current, w.id) ?? found; }
+            const bare = (text: string) => text.replace(/\s*–\s*/, "–").replace(/\s*UVT$/, "");
+            blockAfterWrite(found?.status !== "rejected" ? "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。"
+              : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
+                ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
+                : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
+            return false;
           }
           const stale = staleReason(w, "approve", cause);
           if (stale) {
@@ -2639,7 +2673,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     <Notice tone={locatePending.length ? "warn" : "neutral"}>
       已按「{appliedText({ ...enteredFilter, action: auditFilterValue("action", enteredFilter.action) })}」筛选。
       {locatePending.length === 1 && <> 这个对象还有 1 条待审批 · <button type="button" className="rd-link" onClick={() => openTicketFromRecords(locatePending[0].id)}>打开审批单</button></>}
-      {locatePending.length > 1 && <> 这个对象还有 {locatePending.length} 条待审批：{locatePending.slice(0, 3).map((w, index) => <span key={w.id}>{index > 0 && "、"}<button type="button" className="rd-link" onClick={() => openTicketFromRecords(w.id)}>{actionName(w)} {w.id}</button></span>)}{locatePending.length > 3 && " 等"}</>}
+      {locatePending.length > 1 && <> 这个对象还有 {locatePending.length} 条待审批：{locatePending.slice(0, 3).map((w, index) => <span key={w.id}>{index > 0 && "、"}<button type="button" className="rd-link" onClick={() => openTicketFromRecords(w.id)}>{w.operationCode === REWARD_RANGE_OP ? approvalActionName(w) : actionName(w)} {w.id}</button></span>)}{locatePending.length > 3 && " 等"}</>}
     </Notice>
   );
 
@@ -2721,7 +2755,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const tags = <>
       {pendingTicketIds.has(w.id) && <StatusTag tone="warn" explain={PENDING_LOCK}>结果未知</StatusTag>}
       {w.sos && <StatusTag tone="danger" icon={Siren}>应急</StatusTag>}
-      {amplifies && (enablesAutoPayout(fundTicket(w)) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
+      {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
       {/* 覆盖率挡住批准：行里标「暂不能批准」，完整原因和下一步常显在列表上方（OP-126）。 */}
       {canDecide(w, "approve") && h5ApproveBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
     </>;
@@ -2899,7 +2933,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const status = <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? h.st}</StatusTag>;
                   return <Tr key={h.id} selected={h.id === historyId} onOpen={() => setHistoryId(h.id)}>
                     <Td sticky="start"><Cell mono full main={h.id} /></Td>
-                    <Td grow><Cell main={actionName(h)} title={actionName(h)} /></Td>
+                    <Td grow><Cell main={historyActionName(h)} title={historyActionName(h)} /></Td>
                     <Td>{resultText ? <Cell main={status} sub={resultText} title={resultText} /> : status}</Td>
                     <Td><Cell main={historyActorText(h.chain)} /></Td>
                     <Td><Cell num main={businessListTime(h.t).iso ? <ListTime value={h.t} /> : h.t} /></Td>
@@ -3011,6 +3045,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     { label: "要做什么", value: shownTitle && shownTitle.objectInAction && shownTitle.action.endsWith(` · ${shownTitle.object}`) ? shownTitle.action.slice(0, -` · ${shownTitle.object}`.length) : approvalActionName(shown) },
     { label: "对象", value: objectNode(shown) },
     ...(shownChange ? [shownChange] : []),
+    ...(shown.operationCode === REWARD_RANGE_OP ? [{ label: "批准后", value: `课程奖励可填 ${rewardRangeAfter(shown)}，已发出的奖励不受影响` }] : []),
     ...(shownK1?.kind === "param" ? [{ label: "改动", value: <Change from={`${shownK1.from} 个账户`} to={`${shownK1.to} 个账户`} /> }]
       : shownK1?.kind === "release" ? [{ label: "这笔收益", value: `${k1Amount(shownK1.net)} ${nexGridBrandText(shownK1.asset)} · ${k1Source(shownK1.source)} · 用户 ${userCode(shownK1.userId)}` }] : []),
     ...(shownF5Ids.length === 1 ? [{ label: "这笔奖励", value: <F5CurrentValue id={shownF5Ids[0]} /> }] : []),
@@ -3118,7 +3153,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const historyResultText = shownHistory ? historyResult(shownHistory.id) : undefined;
   const historyIndex = shownHistory ? histPageRows.findIndex((h) => h.id === shownHistory.id) : -1;
   const shownActors = shownHistory ? historyActors(shownHistory.chain) : null;
-  const historyNote = shownHistory?.note.startsWith("原因:") ? { label: "原因", text: shownHistory.note.slice(3).trim() || "—" } : { label: "说明", text: shownHistory?.note || "—" };
+  // 放宽单课奖励范围：后端单名和复核失败码换成显示名和白话，原文进技术信息（F19、OP-85、TX-05）。
+  const historyRange = !!shownHistory && (shownHistory.operationCode === REWARD_RANGE_OP || shownHistory.action === "放宽课程奖励范围");
+  const historyRangeCode = historyRange ? /复核失败[:：]\s*(LEARNING_[A-Z_]+)/.exec(shownHistory!.note)?.[1] : undefined;
+  const historyNote = historyRangeCode ? { label: "说明", text: historyRangeCode === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE" ? "复核未通过：批准时有课的奖励不在新范围里，没有执行"
+      : historyRangeCode === "LEARNING_COURSE_REVISION_CONFLICT" ? "复核未通过：批准前范围已变化，没有执行" : "复核未通过，没有执行" }
+    : shownHistory?.note.startsWith("原因:") ? { label: "原因", text: shownHistory.note.slice(3).trim() || "—" } : { label: "说明", text: shownHistory?.note || "—" };
   // 已批准的券冲正：和历史表同一份总览里的审批单按单号对上，读批准时记下的结果（F1-BE-19）。
   const voucherResult = a2VoucherReversalResult(shownHistory, records?.operationQueue ?? []);
   // 同一份总览按单号找有权读取的终态审批单，处理历史自己不带快照。
@@ -3128,6 +3168,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   // 技术信息和待审批详情同一种样子：底部折叠里一项一行（DT-22）。
   const historyTech = !shownHistory ? [] : [
     { k: "处理链原文", v: shownHistory.chain },
+    ...(historyRange ? [{ k: "原动作名", v: shownHistory.action }] : []),
+    ...(historyRangeCode ? [{ k: "处理说明原文", v: shownHistory.note }] : []),
     ...(historyV8Ticket && historyV8Ticket.obj !== objectText(historyV8Ticket) ? [{ k: "对象原文", v: historyV8Ticket.obj }] : []),
     ...(voucherResult?.state === "available" ? [
       { k: "券处置原文", v: voucherResult.disposition ?? "—" },
@@ -3222,14 +3264,16 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         explain="手机号、地址等隐私信息只以加密编号保存，导出时也会隐藏。"
         nav={{ hasPrev: logIndex > 0, hasNext: logIndex >= 0 && logIndex < logPageRows.length - 1, onPrev: () => { if (logIndex > 0) setLogId(logPageRows[logIndex - 1].id); }, onNext: () => { if (logIndex >= 0 && logPageRows[logIndex + 1]) setLogId(logPageRows[logIndex + 1].id); } }}>
         {shownLog && <>
-          <JudgmentPoints rows={[
+          <JudgmentPoints title="记录内容" rows={[
             { label: "动作", value: logActionShown(shownLog).text },
             { label: shownLog.action === "A1_SUPER_ADMIN_BREAK_GLASS_RECOVERED" ? "执行人 / 角色" : "操作者 / 角色", icon: Users, tone: "users", value: logRoleText(shownLog.role) ? `${shownLog.actor} · ${logRoleText(shownLog.role)}` : shownLog.actor },
             // 对象是「类型 · 编号」，编号可能是整串 UUID：不用不换行的 a2-code，在「·」后面折行，不把抽屉撑出横向滚动。
             { label: "对象", value: F_BATCH_DIGEST.test(shownLog.obj) || fBatchLogItems(shownLog) ? "整批调整的团队参数" : [shownLogObject?.kind, shownLogObject?.id].filter(Boolean).join(" · ") },
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
             ...(fBatchLogItems(shownLog) || shownLogE1 ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
-            { label: "原因", value: shownLog.reason || "—" },
+            { label: "操作理由", value: shownLog.reason || "—" },
+            // 单课奖励范围的前后值已按 detailJson 原文写成「1–150 → 1–300 UVT」；批准生效那条加关联审批单（detail.a2OperationId，不是操作编号，§3d #7）。
+            ...(shownLog.a2OperationId ? [{ label: "关联审批单", value: <span data-mono>{shownLog.a2OperationId}</span> }] : []),
           ]} />
           {fBatchLogItems(shownLog) && <A2BatchReview items={fBatchLogItems(shownLog)!} />}
           {shownLogE1 && <A2ChangeReview before={shownLogE1.before} after={shownLogE1.after} operationCode={shownLogE1.operationCode} />}
@@ -3245,7 +3289,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         nav={{ hasPrev: historyIndex > 0, hasNext: historyIndex >= 0 && historyIndex < histPageRows.length - 1, onPrev: () => { if (historyIndex > 0) setHistoryId(histPageRows[historyIndex - 1].id); }, onNext: () => { if (historyIndex >= 0 && histPageRows[historyIndex + 1]) setHistoryId(histPageRows[historyIndex + 1].id); } }}>
         {shownHistory && <>
           <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={[
-            { label: "操作", value: actionName(shownHistory) },
+            { label: "操作", value: historyActionName(shownHistory) },
             { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? "—" },
             { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(shownHistory.chain) },
             { label: "处理时间", value: bizTime(shownHistory.t, shownHistory.t) },
