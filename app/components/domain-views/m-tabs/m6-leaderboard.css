@@ -32,6 +32,8 @@
 .m6-page .m6-podium-rank::after { content: "名"; }
 .m6-page .m6-podium-rank b { color: var(--rd-text); font-size: var(--rd-text-section); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .m6-page .m6-podium-rank small { order: -1; font-size: inherit; }
+/* 并列写「并列第 n 名」：「并列第」整块，不再另加「第」（F2）。 */
+.m6-page .m6-podium-rank:has(small)::before { content: none; }
 .m6-page .m6-podium-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
 .m6-page .m6-podium-group { grid-area: group; display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; margin-top: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m6-page .m6-podium-value { grid-area: value; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-1); margin-top: var(--rd-space-1); }
@@ -46,29 +48,50 @@
 /* 全部排名：搜索在面板标题行右边。 */
 .m6-page .m6-search { display: flex; align-items: center; gap: var(--rd-space-2); }
 .m6-page .m6-search .rd-input { width: 220px; }
-/* 列宽按页面规格：名次 104、操作 120 固定，三列成绩按比例，客服不写宽度、吃剩余。 */
+/* 列宽（ST-75）：名次 104、操作 120 定宽（含内边距）；五列成绩按比例；客服不写宽度、吃剩余。按列标识写，不按序号。 */
 .m6-page .m6-table { table-layout: fixed; }
-.m6-page .m6-table th:nth-child(1) { width: 104px; }
-.m6-page .m6-table th:nth-child(3) { width: 22%; }
-.m6-page .m6-table th:nth-child(4), .m6-page .m6-table th:nth-child(5) { width: 17%; }
-.m6-page .m6-table th:nth-child(6) { width: 120px; }
+.m6-page .m6-table th { box-sizing: border-box; }
+.m6-page .m6-table th[data-col="rank"] { width: 104px; }
+.m6-page .m6-table th[data-col="amount"], .m6-page .m6-table th[data-col="inflow"], .m6-page .m6-table th[data-col="withdrawal"] { width: 12.5%; }
+.m6-page .m6-table th[data-col="fp"] { width: 9.5%; }
+.m6-page .m6-table th[data-col="bound"] { width: 11%; }
+.m6-page .m6-table th[data-col="op"] { width: 120px; }
+/* 宽屏：客服列最宽 320，余量平分给五列成绩（V8）。 */
+@container m6-page (min-width: 1330px) {
+  .m6-page .m6-table th[data-col="agent"] { width: 320px; }
+  .m6-page .m6-table th[data-col="amount"], .m6-page .m6-table th[data-col="inflow"], .m6-page .m6-table th[data-col="withdrawal"],
+  .m6-page .m6-table th[data-col="fp"], .m6-page .m6-table th[data-col="bound"] { width: auto; }
+}
+/* 每格两行，第二行不折行（ST-04）。 */
+.m6-page .m6-table .rd-cell-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 我的成绩：表头下置顶一行，不算进分页；底色和本人行同一个标记色。名次格写「我的成绩」，辅助字号（V6）。 */
+.m6-page .m6-table tbody.m6-mine .m6-mine-title { color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-medium); }
+/* 抽屉开着的那一行：五个成绩格合成一格「见右侧」，靠左写在抽屉左边看得见的位置。 */
+.m6-page .m6-table td[data-merged] { text-align: left; }
+/* 表格里的「—」弱化，不加粗（V7）。 */
+.m6-page .m6-table .m6-dash { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
+/* 抽屉开着的高亮行：头像加 1px 圈，和选中底分得开（V4）。 */
+.m6-page .m6-table tr[data-selected] .m6-avatar { box-shadow: 0 0 0 1px var(--rd-line); }
+/* 本人行上的「我」标签用面板底（V5）。 */
+.m6-page .m6-table tr[data-mark="hit"] .m6-me { background: var(--rd-panel); }
 /* 公开成绩抽屉开着的那一行：金额格只写「见右侧」，弱文字（ST-74）。 */
 .m6-page .m6-table .m6-in-drawer { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
 .m6-page .m6-th { display: inline-flex; flex-direction: column; align-items: flex-end; }
 .m6-page .m6-th small { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .m6-page .m6-table th[data-primary] .m6-th { color: var(--rd-text); }
 .m6-page .m6-table th[data-primary] .m6-th::after { content: ""; display: block; width: 100%; height: 2px; margin-top: 2px; border-radius: 1px; background: var(--rd-brand); }
-.m6-page .m6-table td[data-primary] .rd-cell-main { font-weight: var(--rd-weight-semibold); }
-.m6-page .m6-rank { display: inline-flex; align-items: baseline; gap: var(--rd-space-1); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+/* 主次三档（ST-76）：主＝名次数字、客服名、当前榜那一列（14、正文色、500）；普通＝其余成绩（14、正文色、400）；次要＝格子第二行、表头第二行、时间（13、弱文字色）。 */
+.m6-page .m6-table td[data-primary] .rd-cell-main { font-weight: var(--rd-weight-medium); }
+.m6-page .m6-table td:not([data-primary]) .rd-cell[data-num] .rd-cell-main { font-weight: var(--rd-weight-regular); }
+.m6-page .m6-rank { display: inline-flex; align-items: baseline; gap: var(--rd-space-1); font-weight: var(--rd-weight-medium); font-variant-numeric: tabular-nums; }
 .m6-page .m6-rank small { color: var(--rd-text-3); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }
-.m6-page .m6-move { color: var(--rd-text-3); }
-.m6-page .m6-move[data-kind="up"] { color: var(--rd-ok); }
-.m6-page .m6-move[data-kind="down"] { color: var(--rd-text-2); }
+/* 名次变化是次要信息，不上色。 */
+.m6-page .m6-move { color: inherit; }
 .m6-page .m6-identity { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
 .m6-page .m6-identity-text { display: flex; flex-direction: column; min-width: 0; }
 .m6-page .m6-identity-text .sl-person-name { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
 .m6-page .m6-identity-text .rd-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; font-weight: var(--rd-weight-medium); }
+.m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; color: var(--rd-text); font-weight: var(--rd-weight-medium); }
 .m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
@@ -77,13 +100,14 @@
 /* 公开成绩抽屉：先是谁，再是业绩额和其余几项。 */
 .m6-page .m6-detail-who { display: flex; align-items: center; gap: var(--rd-space-3); }
 .m6-page .m6-detail-who > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.m6-page .m6-fact-groups { display: flex; flex-direction: column; gap: var(--rd-space-3); }
 .m6-page .m6-detail-who strong { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
 
 /* 窄内容区：搜索框收窄，表格收头像；前三名四位时两两一行。 */
 @container m6-page (max-width: 900px) {
   .m6-page .m6-search .rd-input { width: 200px; }
   .m6-page .m6-table .m6-avatar { display: none; }
-  .m6-page .m6-table th:nth-child(6) { width: 104px; }
+  .m6-page .m6-table th[data-col="op"] { width: 104px; }
   .m6-page .m6-podium[data-count="4"] { --m6-cols: 2; }
 }
 .m6-page .m6-me { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-progress-bg); color: var(--rd-progress); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-medium); }

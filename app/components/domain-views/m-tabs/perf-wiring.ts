@@ -2,7 +2,8 @@ import type { LeaderboardPage } from "@/lib/admin/support-leaderboard-client";
 import type { SupportAnalyticsResponse } from "@/lib/admin/support-analytics-client";
 import { PERFORMANCE_CHANNEL_LABELS, type PerformanceTotals, type ProfilePerformance, type performanceEvents, type performanceMeasured } from "@/lib/admin/support-performance-contract";
 import { amountDisplay } from "@/lib/format";
-import { PERF_UNAVAILABLE, PERF_UNAVAILABLE_VALUE, type AnalyticsPerf, type PerfCount, type PerfEvents, type PerfTotals, type PerfValue } from "./perf-view";
+import type { LeaderboardExtra } from "@/lib/admin/support-leaderboard-client";
+import { PERF_UNAVAILABLE, PERF_UNAVAILABLE_VALUE, type AnalyticsPerf, type BoardExtra, type PerfCount, type PerfEvents, type PerfTotals, type PerfValue } from "./perf-view";
 
 const UPGRADING = "数据正在升级";
 const NO_PROJECTION: Extract<PerfValue, { state: "unavailable" }> = { state: "unavailable", reason: "暂时无法确认" };
@@ -18,11 +19,18 @@ export function boardTotals(value: PerformanceTotals): PerfTotals {
   return { amount: measurement(value.amount), inflow: measurement(value.inflow), withdrawal: measurement(value.withdrawal) };
 }
 
-export type BoardPerf = { kind: "ready"; byAgent: Record<string, PerfTotals> } | { kind: "unavailable"; reason: string };
+/** B 档四项（B167）：后端没交付时为 undefined；差距为 null 是这一行没有前一名（第一名）。 */
+export function boardExtra(value?: LeaderboardExtra): BoardExtra | undefined {
+  return value && { newlyBound: measurement(value.newlyBound), withInflow: measurement(value.withInflow), withWithdrawal: measurement(value.withWithdrawal),
+    gapToPrevious: value.gapToPrevious && measurement(value.gapToPrevious) };
+}
+
+export type BoardPerf = { kind: "ready"; byAgent: Record<string, PerfTotals>; extra: Record<string, BoardExtra> } | { kind: "unavailable"; reason: string };
 export function leaderboardPerf(page: LeaderboardPage): BoardPerf {
   if (page.generation !== "READY") return { kind: "unavailable", reason: PERF_UNAVAILABLE };
   const rows = [...page.rows, ...(page.podium?.rows ?? []), ...(page.self.row ? [page.self.row] : [])];
-  return { kind: "ready", byAgent: Object.fromEntries(rows.flatMap(row => row.performance ? [[row.id, boardTotals(row.performance)]] : [])) };
+  return { kind: "ready", byAgent: Object.fromEntries(rows.flatMap(row => row.performance ? [[row.id, boardTotals(row.performance)]] : [])),
+    extra: Object.fromEntries(rows.flatMap(row => row.extra ? [[row.id, boardExtra(row.extra)!]] : [])) };
 }
 
 export function analyticsPerf(data: SupportAnalyticsResponse | null, personalPeriod: SupportAnalyticsResponse | null): AnalyticsPerf {

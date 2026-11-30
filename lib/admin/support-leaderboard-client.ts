@@ -1,4 +1,4 @@
-import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceGeneration, performanceTotals, performanceObject, type PerformanceTotals } from "./support-performance-contract";
+import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal, performanceGeneration, performanceInteger, performanceMeasured, performanceTotals, performanceObject, type PerformanceTotals } from "./support-performance-contract";
 import { MContentReadError, supportContractMalformed } from "./m-support-read-contract";
 import { parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "./m-support-client.ts";
 import { guardedFetch } from "./error-messages.ts";
@@ -71,7 +71,26 @@ function metadata(r: Record<string, unknown>, q: LeaderboardQuery) {
   return result;
 }
 export type LeaderboardMetadata = ReturnType<typeof metadata>;
-function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals } {
+/**
+ * B167 目标契约（后端还没交付，字段名待后端在接口说明里定；这里的键名是占位，交代码 worker 按接口说明改）：
+ * 新版数据 row.performance 里四项，计量结构同 performanceAmount（status、value、observed、reasons）。
+ * 所选月新增绑定、有入金的客户数、有提现的客户数是人数；离前一名差单位随榜（业绩额榜 USDT 精确值，人数榜整数），第一名和待核版不给。
+ * 三个人数都没有＝后端还没交付，返回 undefined，页面按「B 档未交付」显示；只有差距没有时是「这一行没有前一名」。
+ */
+export const LEADERBOARD_EXTRA_KEYS = { newlyBound: "newlyBound", withInflow: "withInflow", withWithdrawal: "withWithdrawal", gapToPrevious: "gapToPrevious" } as const;
+function leaderboardExtra(value: unknown) {
+  const p = performanceObject(value), k = LEADERBOARD_EXTRA_KEYS;
+  if (p[k.newlyBound] === undefined && p[k.withInflow] === undefined && p[k.withWithdrawal] === undefined) return undefined;
+  const gap = p[k.gapToPrevious];
+  return {
+    newlyBound: performanceMeasured(p[k.newlyBound], performanceInteger),
+    withInflow: performanceMeasured(p[k.withInflow], performanceInteger),
+    withWithdrawal: performanceMeasured(p[k.withWithdrawal], performanceInteger),
+    gapToPrevious: gap === undefined || gap === null ? null : performanceMeasured(gap, raw => typeof raw === "number" ? String(performanceInteger(raw)) : performanceDecimal(raw)),
+  };
+}
+export type LeaderboardExtra = NonNullable<ReturnType<typeof leaderboardExtra>>;
+function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals; extra?: LeaderboardExtra } {
   const r = object(value, "agentId name avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance");
   const qualification = enumeration(r.qualification, ["ACTIVE", "DISABLED", "REMOVED", "HANDOVER_REQUIRED", "UNKNOWN"] as const);
   const projection = meta.generation === "READY" ? performanceTotals(r.performance) : undefined;
@@ -105,7 +124,7 @@ function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { per
   const agentId = id(r.agentId), name = text(r.name);
   if (!name.trim()) invalid("name");
   const avatarUrl = r.avatarUrl === null ? undefined : text(r.avatarUrl);
-  return { performance: projection, id: agentId, name, groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
+  return { performance: projection, extra: projection ? leaderboardExtra(r.performance) : undefined, id: agentId, name, groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
 }
 export function leaderboardQueryString(input: LeaderboardQuery): string {
   const q = object(input, PARAMETERS), params = new URLSearchParams();
