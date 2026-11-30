@@ -70,6 +70,7 @@ import { NotificationTimeEvidenceDrawer, pendingCorrections, type PendingCorrect
 import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRejected, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, COUNTS_RULE, CountsExplain, CountsFacts, CountsNotice, CountsRetryButton, InviterValue, countText, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
+import { SupportAdvisorValue } from "@/app/components/support-advisor-view";
 import { inviterDetailView, referralCountsView } from "@/app/components/invitation/wiring";
 
 const STALE_PROFILE_WRITE_BLOCK = "资料没有刷新成功，刷新成功后再操作";
@@ -1765,6 +1766,8 @@ export default function UserDetailPage() {
           { label: "用户编码", value: <span data-mono>{userNo}</span> },
           // 邀请人只在页头写一次，推荐团队里不再写（PRD §4.2）。旧后端没有这个字段时整项不显示，不当成「无邀请人」。
           ...(inviter ? [{ label: "邀请人", value: <InviterValue view={inviter} /> }] : []),
+          // 专属客服只发给超管和客服主管（B158）；没有这个字段时整项不显示，和「暂无专属客服」分开。
+          ...(profile.supportAdvisor ? [{ label: "专属客服", value: <SupportAdvisorValue advisor={profile.supportAdvisor} /> }] : []),
           { label: "手机", value: asText(profile.phoneMasked) },
           { label: "注册时间", value: shortTime(profile.registeredAt) },
           { label: "最近登录", value: shortTime(profile.lastLoginAt) },
