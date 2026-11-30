@@ -6,6 +6,7 @@ import { Button, Notice } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isPermissionDenied, operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-error";
 import { isE6VerifiedDraft } from "@/lib/admin/e6-command";
+import { recoveryNext } from "@/lib/admin/recovery-next";
 import { useE6Mutations, type E6WriteReceipt } from "./e6-mutations";
 
 /** E6 owns its funding explanation and persisted-command recovery feedback. */
@@ -54,7 +55,7 @@ export function E6ConfirmModal({ scope, amplificationBasis, onRecovered, onBack,
         <div className="e6-fold-content">{typeof amplificationBasis === "function" ? amplificationBasis(value) : amplificationBasis}</div>
         <p>{props.coverageCheck ?? "批准时检查兑付覆盖率。"}</p>
       </Notice>}
-      {unknown && !blockedReason && <Notice tone="warn" title="结果未知">原内容和理由已保存。可以关掉窗口查询原操作，也可以按原操作重试；重试发的是同一份原请求。</Notice>}
+      {unknown && !blockedReason && <Notice tone="warn" title="结果未知">原内容和理由已保存。结果未知时先点「查询原操作」。查不到、且还在可重试时间内，才能按原操作重试。</Notice>}
     </div>;
   };
   return <OperationConfirmModal {...props} facts={facts} amplifies={false}
@@ -62,7 +63,10 @@ export function E6ConfirmModal({ scope, amplificationBasis, onRecovered, onBack,
     getPendingRecovery={() => {
       if (!record) return;
       const state = m.recovery.state(record);
+      const next = recoveryNext(state);
       return { state, expiresAt: state.expiresAt, subscribe: m.recovery.subscribe, getRevision: m.recovery.getRevision,
+        statusText: next.kind === "not-found" ? "按原内容和理由重发，不会重复执行。" : next.block,
+        blockedReason: next.block,
         query: async () => { if (record.payload.kind === "proposal") await m.check(record.commandKey); else await m.checkDirect(record); } };
     }}
     getPendingReason={props.getPendingReason ?? (() => m.pendingReason(scope))}
