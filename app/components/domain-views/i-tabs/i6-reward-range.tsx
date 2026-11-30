@@ -135,9 +135,8 @@ export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
     }
   })();
   return (
-    <Stat tone="role-4" icon={ListChecks} label={RANGE_NAME} value={rangeText(range)} unit="UVT" explain={CARD_EXPLAIN}>
-      {line && <div className="i6-range-line">{line}</div>}
-    </Stat>
+    <Stat tone="role-4" icon={ListChecks} label={RANGE_NAME} value={rangeText(range)} unit="UVT" explain={CARD_EXPLAIN}
+      sub={line ? <span className="i6-range-line">{line}</span> : undefined} />
   );
 }
 

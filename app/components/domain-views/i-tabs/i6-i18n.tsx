@@ -630,15 +630,15 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       : shown === "conflict" ? <ConflictBar message={RANGE_CONFLICT_TEXT} onRead={async () => { ctx.closeActionConfirm(); }} />
       : undefined;
     openActionConfirm({ briefKind: "config", action: content.action, title: content.title, detail: null, effect: content.effect, facts: content.facts,
-      statedBrief: { impact: content.impact, check: "核对改后的上下限。" }, confirmLabel: content.confirmLabel, reasonPlaceholder: content.reasonPlaceholder,
+      statedBrief: { impact: content.impact, check: "" }, confirmLabel: content.confirmLabel, reasonPlaceholder: content.reasonPlaceholder,
       initialReason: shown ? sample : undefined, blockedReason,
       // TODO(hd-impl-b154): 收紧走 PATCH /i18n-learning/reward-range（Idempotency-Key、expectedRevision），放宽和一边收一边放走 A2 提案 i7_course_reward_range_adjust；
       // 被超出课程拦下时框不关、blockedReason 换成 rangeOutsideBlocked，「查看课程」关框回抽屉并列清单；冲突走 ConflictBar 后按 §3c #10 重建抽屉。
       run: async () => { throw new Error("单课奖励范围的修改还没接上，这次没有提交。"); },
     });
   };
-  useEffect(() => { if (rangePreview?.confirm && rangeDraft) submitRange(rangePreview.confirm === "widen" || rangePreview.confirm === "unknown-proposal" ? "widen" : rangePreview.confirm === "mixed" ? "mixed" : "tighten"); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rangePreview, !!rangeDraft]);
+  useEffect(() => { if (rangePreview?.confirm && rangeDraft && data) submitRange(rangePreview.confirm === "widen" || rangePreview.confirm === "unknown-proposal" ? "widen" : rangePreview.confirm === "mixed" ? "mixed" : "tighten"); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangePreview, !!rangeDraft, !!data]);
   const TUTORIAL_FEATURED_DEFAULT = data?.featuredCourseId ?? "";
   const featuredCourse = COURSES.find((course) => course.id === TUTORIAL_FEATURED_DEFAULT);
   const TUTORIAL_METRICS = (data?.metrics ?? []).map((m) => ({ k: m.key, v: m.value }));
@@ -2142,7 +2142,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
   const hiddenCount = allCourses.filter(c => appHidden(c).length > 0).length;
   const conclusion = unknownCount > 0
-    ? { state: "warn" as const, text: `${count(unknownCount)} 个课程操作结果未知，先核对`, hint: "在下面「等批准和结果未知」里先查询原操作" }
+    ? { state: "warn" as const, text: `${count(unknownCount)} 个课程操作结果未知，先核对`, hint: "在下面「待处理的课程操作」里先查询原操作" }
     : submittedCount > 0
       ? { state: "neutral" as const, text: `${count(submittedCount)} 张课程申请已提交，审批状态还没查到`, hint: "在下面点「查询原操作」再查" }
     : pendingCourseCount > 0 || rangePending

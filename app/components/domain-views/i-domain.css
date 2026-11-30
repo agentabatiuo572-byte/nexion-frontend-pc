@@ -668,7 +668,7 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 
 /* ============ B154 单课奖励范围 ============ */
 /* 统计格第二行：状态或原因在前，「调整」在最后（V16）；放不下时「调整」换到下一行，不冒出格子。 */
-.i6-range-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); margin-top: var(--rd-space-1); font-size: var(--rd-text-aux); color: var(--rd-text-2); }
+.i6-range-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); white-space: nowrap; }
 .i6-range-line .rd-tag { font-size: var(--rd-text-aux); }
 .i6-range-retry { padding: 0; border: 0; background: none; font: inherit; color: var(--rd-text); text-decoration: underline; cursor: pointer; }
 /* 审批结束的回执行：改后值不是待生效，用次要文字色（视觉复核 N02）。 */
