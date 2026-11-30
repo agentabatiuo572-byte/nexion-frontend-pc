@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import type { Catalog, DraftLocalizedText, NativeRef, Policy, PolicyContent, PolicyPage, RefundPolicyExecution } from '@/lib/admin/promotion-types';
 import { promotionRead } from '@/lib/admin/promotion-client';
 import { fetchA2Overview } from '@/lib/admin/a2-client';
-import { Button, ConfirmCommand, DeviceRightsSummary, Dialog, Field, Loading, Notice, ReadError, Summary, Table, Tag, formatTime, labelState, text, useRead } from './h4-promotion-ui';
+import { Button, ConfirmCommand, DeviceRightsSummary, Dialog, Field, Loading, Notice, ReadError, Summary, Table, Tag, labelState, text, useRead } from './h4-promotion-ui';
 import { ScrollText } from 'lucide-react';
 import { BlockState, Check, Fold, ListTime, Panel, StatusTag } from '@/app/components/rd';
 import { businessZone } from '@/lib/admin/business-time';
