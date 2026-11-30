@@ -390,12 +390,12 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
   };
   const skuReadBlock = readBlock({ op: "sku-save" });
   const editorReadBlock = readBlock({ op: "sku-save", target: edit?.sku?.id });
-  const refreshReceipt = async (receipt: E1Receipt) => {
+  const refreshReceipt = async (receipt: E1Receipt, { announcePending = true } = {}) => {
     setReceipts(rows => rows.map(row => row.id === receipt.id ? { ...row, reading: true, readError: undefined } : row));
     try {
       if (!canQuery) throw new Error("当前账号不能读取审批状态，请保留审批单号核对");
       if (e1Pending(actor).some(record => record.commandKey === receipt.commandKey && !record.verifiedNotExecuted)) {
-        await check(receipt, { propagate: true });
+        await check(receipt, { propagate: true, announcePending });
         return;
       }
       const result = await fetchA2ProposalByKey(receipt.commandKey, true);
@@ -417,10 +417,19 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
   const approvedCreates = receipts.filter(row => row.status === "approved" && row.resultSkuId);
   const refreshFromHeader = async () => {
     setCheckingReceipts(true);
-    try { await Promise.all(waitingReceipts.map(refreshReceipt)); }
+    try { await Promise.all(waitingReceipts.map(row => refreshReceipt(row))); }
     finally { setCheckingReceipts(false); }
     return reloadCatalog(pageSources);
   };
+  // 进入页面（含整页刷新）时，本机记下的待审批单按原号读一次：审批已结束的不再显示待审批、不再锁商品（02 OP-63）。
+  // 页头「刷新」原本就会读；这里只补进入页面这一次，等 syncPending 把本机记录放进 receipts 后再读，还在等批准的不逐条提示。
+  const entryReceiptRead = useRef("");
+  useEffect(() => {
+    if (!actor || !canQuery || entryReceiptRead.current === actor) return;
+    if (e1Pending(actor).some(row => row.ticket && !receipts.some(receipt => receipt.id === row.ticket?.id))) return;
+    entryReceiptRead.current = actor;
+    receipts.filter(row => row.status === "pending").forEach(row => { void refreshReceipt(row, { announcePending: false }); });
+  });
   const refreshInProgress = checkingReceipts || loading || gateRead.loading || discountRead.loading || earlyRead.loading;
   const openReceipt = (id: string) => {
     const receipt = receipts.find(row => row.id === id);
@@ -629,7 +638,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     }
   };
 
-  const check = async (record: { commandKey: string }, { propagate = false, readback = true } = {}) => {
+  const check = async (record: { commandKey: string }, { propagate = false, readback = true, announcePending = true } = {}) => {
     const full = e1Pending(actor).find(r => r.commandKey === record.commandKey && !r.verifiedNotExecuted);
     try {
       const result = full ? await recoveryFor(full).query(full, async original => {
@@ -650,7 +659,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
         return result?.conclusion;
       }
       setNotes(n => ({ ...n, [record.commandKey]: `审批单 ${row.id} · ${RECEIPT_STATUS[row.status] ?? "状态待核实"}` }));
-      toast(row.status === "pending" ? `查到了审批单 ${row.id}，还在等批准` : endToast(full?.spec.action ?? "原操作", row.id, row.status));
+      if (row.status !== "pending" || announcePending) toast(row.status === "pending" ? `查到了审批单 ${row.id}，还在等批准` : endToast(full?.spec.action ?? "原操作", row.id, row.status));
       if (full) {
         const spec = full.spec;
         if (result?.create) {
