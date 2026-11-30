@@ -25,7 +25,6 @@ import { statusView } from "./c1-user-cells";
 import { fmtNum } from "@/lib/format";
 import { SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyFacts, SponsorParties, SponsorUndoFact, Who } from "./c1-sponsor-review";
 import { TechInfo } from "../recovery-panel";
-import "./c1-sponsor.css";
 
 export interface SponsorSubject {
   userKey: string;

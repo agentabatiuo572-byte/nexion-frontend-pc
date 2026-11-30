@@ -6,7 +6,6 @@
  * 放不下时空格子为 0，表格照常把名字类列收窄（它们的昵称、客服名可以省略，编号不截）。空格子不是列，读屏跳过。
  */
 import { useLayoutEffect, type DependencyList, type ReactNode } from "react";
-import "./even-gaps.css";
 
 export function gapped(tag: "th" | "td", cells: ReactNode[]) {
   return cells.filter(Boolean).flatMap((cell, index) => index === 0 ? [cell]

@@ -1509,3 +1509,8 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-icon-cell[data-tone="weak"] { --tone: var(--rd-text-3); }
 .rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text-2); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
 .rd-icon-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+
+/* 列间隙的空格子：宽度由 useEvenGaps 写进 --tbl-gap；量自然宽时表格按内容收紧。
+   空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */
+.rd-table :is(th, td).tbl-gap { width: var(--tbl-gap, 0px); min-width: var(--tbl-gap, 0px); padding: 0 !important; }
+.rd-table[data-measure] { width: max-content; }

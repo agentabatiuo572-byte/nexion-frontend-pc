@@ -26,7 +26,6 @@ import {
   type SponsorFindInput, type SponsorLock, type SponsorPendingRecord,
 } from "@/lib/admin/c1-sponsor-change";
 import { getC1PageGuide } from "@/lib/admin/page-guides";
-import "./c1-list.css";
 import { gapped, useEvenGaps } from "../even-gaps";
 import {
   exportUserProfilesCsv,

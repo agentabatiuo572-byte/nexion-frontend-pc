@@ -13,7 +13,8 @@ import { fmtNum } from "@/lib/format";
 import { statusView } from "./c1-user-cells";
 import { gapped, useEvenGaps } from "../even-gaps";
 import type { SponsorAdvisorPlan, SponsorParty, SponsorPreview, SponsorResult } from "@/lib/admin/c1-sponsor-change";
-import "./c1-sponsor.css";
+// A2 审批单详情也用这些影响块：样式在 C 域样式表里，这里带上，A2 页面才有。
+import "../c-domain.css";
 
 const n = (value: number | null | undefined) => value === null || value === undefined ? "—" : fmtNum(value);
 const sourceText = (source: string | null | undefined) => source ? ASSIGNMENT_SOURCE_LABELS[source as SupportAssignmentSource] ?? source : undefined;
