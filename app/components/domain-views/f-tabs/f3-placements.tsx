@@ -1,5 +1,5 @@
 "use client";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 
 import { useEffect, useRef, useState } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -8,7 +8,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { assignPlacement, checkPlacement, readPlacements, rememberPlacement, pendingPlacement, forgetPlacement, PlacementError, type PlacementIntent, type PlacementPage, type PlacementStatus } from "@/lib/admin/f3-placements-client";
 import { CircleDashed, Eye, Users } from "lucide-react";
-import { Button, Cell, Explain, Panel, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, Modal, Notice, Select, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { Button, Cell, Explain, Panel, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, Modal, Notice, Select, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 
 const stamp = () => { const s = useAdminAuth.getState(); return adminShellSessionKey(s.session, s.authEpoch); };
 
@@ -145,7 +145,7 @@ export function F3Placements() {
             <Td><Cell main={<span data-mono>{row.memberUserId}</span>} /></Td>
             <Td>{legTag(row.leg)}</Td>
             <Td>{row.assignmentSource === "AUTO" ? "自动分组" : row.assignmentSource === "MANUAL" ? "人工分组" : "—"}</Td>
-            <Td><Cell num main={formatBusinessTimeCompact(row.assignedAtIso ?? row.assignedAt, "—")} /></Td>
+            <Td><Cell num main={<ListTime value={row.assignedAtIso ?? row.assignedAt} />} /></Td>
             <Td>{row.assignedBy || "—"}</Td>
             <Td data-fit="">{row.leg ? <span className="f3-weak">已分组</span> : canWrite ? <span className="f3-row-actions">{(["A", "B"] as const).map(leg => <Button key={leg} size="sm" disabled={busy || !!pending} onClick={() => selectIntent({ownerUserId: data.ownerUserId, memberUserId: row.memberUserId, leg})}>分到 {leg} 组</Button>)}</span> : <span className="f3-weak">只读</span>}</Td>
           </Tr>)}

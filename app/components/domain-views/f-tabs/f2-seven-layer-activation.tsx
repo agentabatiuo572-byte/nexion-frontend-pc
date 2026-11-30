@@ -10,7 +10,7 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useState } from "react";
 import Link from "next/link";
 import { CircleCheck, CircleHelp, Clock3, Hourglass, PauseCircle, Power, PowerOff, TriangleAlert } from "lucide-react";
-import { Button, Explain, Notice, Panel, StatusTag } from "@/app/components/rd";
+import { Button, Explain, Notice, Panel, StatusTag, ListTime } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { a2ActionText } from "@/lib/admin/operator-copy";
 import { Change, Fact, Facts, LAYERS, f2Ranked, layerRate, num, type F2Confirm } from "./f2-shared";
@@ -18,7 +18,7 @@ import { stamp } from "./f2-shared";
 import { F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type F2Proposal, type F2Recovery } from "@/lib/admin/f2-approval";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { f2BootstrapUsesRank, f2PctSum, parseF2BootstrapAfter } from "./f2-bootstrap-ticket";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { F2_HISTORICAL_PARAM_NAMES } from "./f2-rates";
 import { FReleaseButton, F_PROPOSAL_CREATED_LINE, fProposalEndText } from "./f-release";
 import { recoveryTitle, useFreshFirst } from "../recovery-panel";
@@ -221,7 +221,7 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
           return <li key={attempt.commandKey}>
             <span className="f2-recovery-name">{name}</span>
             <span className="f2-recovery-change">{change}{attempt.spec.reason !== "—" && <small title={attempt.spec.reason}>理由：{attempt.spec.reason}</small>}</span>
-            <span className="f2-recovery-time">{businessStamp(attempt.createdAt)} 提交</span>
+            <span className="f2-recovery-time"><ListTime value={attempt.createdAt} /> 提交</span>
             <span>{attempt.ticket?.status === "pending"
               ? <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前不生效。">待审批</StatusTag>
               : attempt.received ? <StatusTag tone="warn" icon={CircleHelp} explain="原申请建过单，批没批准还没查到。继续查询原操作，不要重新提交。">已建单，未查到</StatusTag>
@@ -241,7 +241,7 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
           return <li key={original.commandKey}>
             <span className="f2-recovery-name">{name}</span>
             <span className="f2-recovery-change">{change}</span>
-            <span className="f2-recovery-time">{businessStamp(original.createdAt)} 提交</span>
+            <span className="f2-recovery-time"><ListTime value={original.createdAt} /> 提交</span>
             <span><StatusTag tone="neutral">未执行</StatusTag></span>
             <span className="f2-actions">{edit ? <Button size="sm" disabled={recovering} onClick={edit}>继续修改</Button> : "请核对当前设置和操作权限"}</span>
           </li>;
