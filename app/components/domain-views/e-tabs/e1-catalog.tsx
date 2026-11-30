@@ -26,7 +26,7 @@ export type E1CatalogContext = Pick<EViewCtx, "skus" | "canWriteE1" | "e1Invalid
   earlyReady: boolean; earlyLoading: boolean; earlyError: string | null;
   gatesLoading: boolean; gatesError: string | null; discountLoading: boolean; discountError: string | null;
   writeBlockedReason: (input: Pick<McSpec, "op" | "status" | "target" | "phaseId" | "generationGateId" | "generationGate">, values?: Record<string, string>) => string | undefined;
-  pendingProposal: (id: string) => { id: string } | undefined; openPending: (id: string) => void; readPending: (id: string) => void;
+  pendingProposal: (id: string) => { id: string; readError?: string } | undefined; openPending: (id: string) => void; readPending: (id: string) => void;
   forceUnlock: boolean; forceLock: boolean; locked: (type: string, id: string) => boolean;
 };
 
@@ -467,7 +467,7 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
           </div>
           {s.datacenter?.trim() && <div className="e1-meta-room"><span className="e1-val-k">原填机房：</span>{datacenterNameText(s.datacenter)}<Explain label={`${s.name}原填机房说明`} content="商品上原来填的，只做记录；新设备交付时按页头「托管机房」清单分配。" /></div>}
           {cardReasons.length > 0 && <div className={needsAttention || s.publishBlocked !== false || hasUnsupportedSeries(s) ? "e1-card-warning" : "e1-card-note"}>{cardReasons.join("；")}{release && <Button size="sm" variant="ghost" onClick={() => revealPlan(s.id)}>查看条件</Button>}</div>}
-          {proposal && <Button size="sm" variant="ghost" onClick={() => ctx.openPending(proposal.id)}>有变更待审批 · {proposal.id}</Button>}
+          {proposal && <Button size="sm" variant="ghost" onClick={() => ctx.openPending(proposal.id)}>{proposal.readError ? "审批进度没读到" : "有变更待审批"} · {proposal.id}</Button>}
         </div>
         {canWrite && <div className="e1-product-actions">
           <MoreMenu label={`更多操作 ${s.name}`} items={[
