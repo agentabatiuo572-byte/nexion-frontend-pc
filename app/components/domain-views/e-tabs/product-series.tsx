@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import {
@@ -56,6 +56,7 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
   const [reasonOpen, setReasonOpen] = useState(false);
   const [pending, setPending] = useState<Receipt>();
   const [recovering, setRecovering] = useState(false);
+  const checkingCommand = useRef<string | null>(null);
   const [missingKey, setMissingKey] = useState<string>();
   const activeReceipt = () => operations.list().find(row => !row.verifiedMissing);
 
@@ -72,11 +73,15 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
       setLoading(false);
     }
   }, [canRead]);
-  useEffect(() => { setDraft(null); setReasonOpen(false); setMessage(""); setMissingKey(undefined); setPending(activeReceipt()); void reload(); }, [owner, reload]);
+  const ownsCurrentSession = useCallback(() => {
+    const auth = useAdminAuth.getState();
+    return !!owner && auth.session?.adminId === owner && auth.isAuthenticated && !auth.logoutPending;
+  }, [owner]);
 
-  async function accept(record: Receipt, ticket: A2OperationRow) {
+  const accept = useCallback((record: Receipt, ticket: A2OperationRow) => {
     if (!ownsCurrentSession() || !ticket.mine || ticket.obj !== record.request.obj || ticket.operationCode !== PRODUCT_SERIES_OPERATION)
       throw new Error("A2_RESPONSE_UNREADABLE");
+    if (activeReceipt()?.commandKey !== record.commandKey) return;
     if (ticket.status === "pending") {
       operations.remember(SLOT, record.commandKey, { request: record.request, ticketId: ticket.id });
       setPending(activeReceipt());
@@ -84,53 +89,65 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
       operations.forget(SLOT, record.commandKey);
       setPending(undefined);
       setMessage(ticket.status === "approved" ? "系列变更已批准并生效。" : "原审批已结束，请核对最新清单。");
-      await reload();
     }
-  }
+  }, [ownsCurrentSession]);
 
-  function ownsCurrentSession() {
-    const auth = useAdminAuth.getState();
-    return !!owner && auth.session?.adminId === owner && auth.isAuthenticated && !auth.logoutPending;
-  }
-
-  async function recover(retry: boolean, releaseMissing = false) {
-    if (!pending || recovering || !ownsCurrentSession()) return;
+  const recover = useCallback(async (record: Receipt, retry = false, releaseMissing = false) => {
+    if (!ownsCurrentSession() || checkingCommand.current === record.commandKey) return;
+    checkingCommand.current = record.commandKey;
     setRecovering(true);
     setMessage("");
     setMissingKey(undefined);
     try {
-      const ticket = await fetchA2ProposalByKey(pending.commandKey, true, "metadata");
+      const ticket = await fetchA2ProposalByKey(record.commandKey, true, "metadata");
       if (!ownsCurrentSession()) return;
-      if (ticket) await accept(pending, ticket);
-      else if (!pending.ticketId && isRetryExpired(pending)) {
+      if (ticket) accept(record, ticket);
+      else if (!record.ticketId && isRetryExpired(record)) {
         if (releaseMissing) {
-          operations.remember(SLOT, pending.commandKey, { request: pending.request, verifiedMissing: true });
+          operations.remember(SLOT, record.commandKey, { request: record.request, verifiedMissing: true });
           setPending(activeReceipt());
           setMessage("已核实原操作未建单，可以重新提交。");
-          await reload();
         } else {
-          setMissingKey(pending.commandKey);
+          setMissingKey(record.commandKey);
           setMessage("已查不到原审批，原号已过重试期限。可以再次核实后解除。");
         }
-      } else if (retry && canWrite && !pending.ticketId) {
+      } else if (retry && canWrite && !record.ticketId) {
         try {
-          await accept(pending, await createA2OperationProposal(pending.request, pending.commandKey, "proposal"));
+          accept(record, await createA2OperationProposal(record.request, record.commandKey, "proposal"));
         } catch (err) {
           if (!ownsCurrentSession() || !isExplicitRejection(err)) throw err;
-          operations.forget(SLOT, pending.commandKey);
+          operations.forget(SLOT, record.commandKey);
           setPending(undefined);
           throw err;
         }
       } else setMessage("还没有查到审批，请按原操作重试或到审批页核对。");
     } catch (cause) {
-      setMessage(seriesError(cause));
+      if (ownsCurrentSession()) setMessage(seriesError(cause));
     } finally {
-      setRecovering(false);
+      if (ownsCurrentSession()) await reload();
+      if (checkingCommand.current === record.commandKey) {
+        checkingCommand.current = null;
+        setRecovering(false);
+      }
     }
-  }
+  }, [accept, canWrite, ownsCurrentSession, reload]);
+
+  const refresh = useCallback(() => {
+    const receipt = activeReceipt();
+    return receipt ? recover(receipt) : reload();
+  }, [recover, reload]);
+
+  useEffect(() => {
+    setDraft(null);
+    setReasonOpen(false);
+    setMessage("");
+    setMissingKey(undefined);
+    setPending(activeReceipt());
+    void refresh();
+  }, [refresh]);
 
   const sorted = catalog?.series ?? [];
-  const editBlock = pending ? "请先核对原审批" : !catalog ? "读取清单后才能修改" : undefined;
+  const editBlock = pending || recovering ? "请先核对原审批" : !catalog ? "读取清单后才能修改" : undefined;
   const start = (row?: ProductSeries, stop = false) => {
     if (!catalog || editBlock) return;
     setMessage("");
@@ -150,17 +167,17 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
     <PageHeader pageId="E1" title="系列管理"
       back={<button type="button" id="series-back" className="rd-link" onClick={onBack}><ArrowLeft size={14} aria-hidden />返回商品管理与上架条件</button>}
       readOnly={canRead && !canWrite ? "当前账号只能查看" : undefined}
-      actions={canRead ? <><Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void reload()}>刷新</Button>
+      actions={canRead ? <><Button icon={<RefreshCw size={14} aria-hidden />} loading={loading || recovering} onClick={() => void refresh()}>刷新</Button>
         {canWrite && <Button variant="primary" disabledReason={editBlock} onClick={() => start()}>+ 新增系列</Button>}</> : undefined} />
     {!canRead ? <BlockState state="denied" title="没有商品系列读取权限" /> : <>
       {pending && <Notice tone={pending.ticketId ? "progress" : "warn"}
         title={pending.ticketId ? "系列修改等待审批" : "原操作结果未知"}
-        action={<><Button size="sm" disabled={recovering} onClick={() => void recover(false)}>查询原操作</Button>
-          {!pending.ticketId && canWrite && !isRetryExpired(pending) && <Button size="sm" disabled={recovering} onClick={() => void recover(true)}>按原操作重试</Button>}
-          {missingKey === pending.commandKey && <Button size="sm" disabled={recovering} onClick={() => void recover(false, true)}>再次核实并解除</Button>}
+        action={<><Button size="sm" disabled={recovering} onClick={() => void recover(pending)}>查询原操作</Button>
+          {!pending.ticketId && canWrite && !isRetryExpired(pending) && <Button size="sm" disabled={recovering} onClick={() => void recover(pending, true)}>按原操作重试</Button>}
+          {missingKey === pending.commandKey && <Button size="sm" disabled={recovering} onClick={() => void recover(pending, false, true)}>再次核实并解除</Button>}
           <Link className="rd-link" href="/platform/audit?domain=E">操作记录与审批</Link></>}>{pending.ticketId ?? "查询原操作后可以继续核对。"}</Notice>}
       {message && <p role="status">{message}</p>}
-      {failure ? <BlockState state="error" title="系列清单加载失败" detail={failure} retryKey="e1-product-series-read" onRetry={() => void reload()} />
+      {failure ? <BlockState state="error" title="系列清单加载失败" detail={failure} retryKey="e1-product-series-read" onRetry={recovering ? undefined : () => void refresh()} />
         : !catalog ? <BlockState state="loading" title="正在读取系列…" />
         : <Panel title="商品系列" flush>
           <Table label="商品系列">
@@ -221,7 +238,9 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
         }
         setPending(record);
         try {
-          await accept(record, await createA2OperationProposal(request, key, "proposal"));
+          const ticket = await createA2OperationProposal(request, key, "proposal");
+          accept(record, ticket);
+          if (ticket.status !== "pending") await reload();
         } catch (cause) {
           if (!ownsCurrentSession()) return;
           if (isExplicitRejection(cause)) {
