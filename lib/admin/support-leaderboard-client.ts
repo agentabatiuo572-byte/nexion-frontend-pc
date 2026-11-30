@@ -75,12 +75,13 @@ export type LeaderboardMetadata = ReturnType<typeof metadata>;
  * B167 目标契约（后端还没交付，字段名待后端在接口说明里定；这里的键名是占位，交代码 worker 按接口说明改）：
  * 新版数据 row.performance 里四项，计量结构同 performanceAmount（status、value、observed、reasons）。
  * 所选月新增绑定、有入金的客户数、有提现的客户数是人数；离前一名差单位随榜（业绩额榜 USDT 精确值，人数榜整数），第一名和待核版不给。
- * 三个人数都没有＝后端还没交付，返回 undefined，页面按「B 档未交付」显示；只有差距没有时是「这一行没有前一名」。
+ * 三个人数缺任何一个＝按后端还没交付处理，返回 undefined，页面按「B 档未交付」显示；只有差距没有时是「这一行没有前一名」。
  */
 export const LEADERBOARD_EXTRA_KEYS = { newlyBound: "newlyBound", withInflow: "withInflow", withWithdrawal: "withWithdrawal", gapToPrevious: "gapToPrevious" } as const;
 function leaderboardExtra(value: unknown) {
   const p = performanceObject(value), k = LEADERBOARD_EXTRA_KEYS;
-  if (p[k.newlyBound] === undefined && p[k.withInflow] === undefined && p[k.withWithdrawal] === undefined) return undefined;
+  // 三个人数要齐：缺任何一个都按「还没交付」处理，不让整张榜读不出来。
+  if (p[k.newlyBound] === undefined || p[k.withInflow] === undefined || p[k.withWithdrawal] === undefined) return undefined;
   const gap = p[k.gapToPrevious];
   return {
     newlyBound: performanceMeasured(p[k.newlyBound], performanceInteger),
