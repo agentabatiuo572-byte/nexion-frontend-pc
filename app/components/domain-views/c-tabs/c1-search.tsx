@@ -676,7 +676,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // ---- 显示 ----
   const rows = shown?.records ?? [];
   const showInviter = rows.some(row => row.inviter !== undefined);
-  // 专属客服只发给超管和客服主管（B158）。列一直留在列选择里，回包带了字段才显示，免得读到数据前把用户关掉这列的选择当成坏记录清掉。
+  // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const hasConditions = applied.seg !== "all" || applied.keyword !== "" || FILTER_KEYS.some((key) => applied.filters[key] !== "");
   const filtersChanged = riskTouched || FILTER_KEYS.some((key) => draftFilters[key] !== applied.filters[key]);
@@ -856,7 +856,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <thead><tr>
           <Th sticky="start" icon={Users} tone="users" className="inv-col-quarter">用户</Th>
           {showInviter && <Th className="inv-col-quarter">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。列表里不能点开，人数在用户资料里看。" /></Th>}
-                {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>}
+          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>}
           <Th>状态 / 用户分层 · 团队等级</Th>
           {canReadRisk && <Th icon={ShieldAlert} tone="risk"><Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。">风险</Explain></Th>}
           {showBalance && <Th align="right" icon={Coins} tone="money"><Explain label="余额这一列的口径" content="钱包可用余额。">USDT 余额</Explain></Th>}
