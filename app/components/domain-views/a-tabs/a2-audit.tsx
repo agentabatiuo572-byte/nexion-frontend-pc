@@ -46,6 +46,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowLeft, ClipboardList, CloudOff, Coins, Copy, Download, FileText, Flame, History, Inbox, ListChecks, Lock, RefreshCw, SearchX, Siren, SlidersHorizontal, Users } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
+  ListTime,
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, InlineRetry,
   IrreversibleTag, JudgmentPoints, KeepText, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading,
   TableMessage, Td, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type SegmentItem, type StateTone,
@@ -90,7 +91,7 @@ import {
   validateA2AuditFilterRange,
 } from "@/lib/admin/a2-policy";
 import { A2_MECHANISM_HELP, A2_MECHANISM_WHERE } from "@/lib/admin/config-help/a2";
-import { businessClock, businessStamp, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessClock, businessListTime, businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { createPendingMutationStore, isPendingCommandOwnedBy, isRetryExpired, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canApprovePending, type AuthPrincipal } from "@/lib/admin/ops-authority";
@@ -853,18 +854,6 @@ function bizTime(value: string | undefined, fallback: string) {
   return formatBusinessTimeCompact(text, fallback);
 }
 
-function bizTimeFull(value: string | undefined, fallback: string) {
-  if (!value?.trim()) return fallback;
-  const text = /[T ]\d{2}:\d{2}$/.test(value.trim()) ? `${value.trim()}:00` : value.trim();
-  return formatBusinessTimeFull(text, fallback);
-}
-
-/** 当年的时间不写年（「11-08 17:08」），1024 下表格才放得下（必须改 6、8）。 */
-function thisYear(full: string) {
-  const year = businessStamp(Date.now()).slice(0, 5);
-  return full.startsWith(year) ? full.slice(5) : full;
-}
-
 /** a2-client 没有 tsLabel 时按浏览器时区写成「11/08 14:30」；那种情况改按业务时区重写，有 tsLabel 时用它（a2-client.ts:378）。 */
 const BROWSER_STAMP = /^\d{2}\/\d{2} \d{2}:\d{2}$/;
 function logTime(log: A2AuditLogRow) {
@@ -1301,7 +1290,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     session: typeof session;
     proposals: ReadonlyMap<string, A2AuditLogRow | undefined>;
   }>();
-  const [readAt, setReadAt] = useState("");
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [retentionRun, setRetentionRun] = useState<RetentionExecution | null>(null);
   const [retentionRunError, setRetentionRunError] = useState<string | null>(null);
   const [retentionPreview, setRetentionPreview] = useState<RetentionPreview | null>(null);
@@ -1341,7 +1330,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         setMain(next);
         mainRef.current = next;
         setMainError("");
-        setReadAt(businessClock(Date.now()));
+        setReadAt(Date.now());
       }
       return next;
     } catch (error) {
@@ -2908,7 +2897,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const deltaText = logDeltaText(l);
                   return (
                     <Tr key={l.id} selected={l.id === logId} onOpen={() => setLogId(l.id)}>
-                      <Td sticky="start"><Cell num main={thisYear(logTime(l))} title={logTime(l)} /></Td>
+                      <Td sticky="start"><Cell num main={businessListTime(l.createdAt).iso ? <ListTime value={l.createdAt} primary /> : logTime(l)} /></Td>
                       <Td><Cell main={middle(l.actor, 16)} sub={logRoleText(l.role) || undefined} title={l.actor} /></Td>
                       <Td><Cell main={act.text} title={act.raw ? `${act.text}（原始动作码在详情的技术信息里）` : act.text} /></Td>
                       <Td>{fBatchLogItems(l) || F_BATCH_DIGEST.test(l.obj) ? <Cell main="整批调整的团队参数" title={l.obj} />
@@ -2947,7 +2936,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                     <Td grow><Cell main={historyActionName(h)} title={historyActionName(h)} /></Td>
                     <Td>{resultText ? <Cell main={status} sub={resultText} title={resultText} /> : status}</Td>
                     <Td><Cell main={historyActorText(h.chain)} /></Td>
-                    <Td><Cell num main={thisYear(bizTime(h.t, h.t))} title={bizTime(h.t, h.t)} /></Td>
+                    <Td><Cell num main={businessListTime(h.t).iso ? <ListTime value={h.t} /> : h.t} /></Td>
                   </Tr>;
                 })}
             </tbody>
@@ -3066,7 +3055,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 发起人和理由合一行（OP-149 A2-A02）：理由是要读的句子，用正文；谁在什么时候发起写在第二行。
     { label: "发起理由", value: keepCodes(shown.reason), reason: `${shown.operator} · ${roleText(shown.operatorRole)}${isMine(shown) ? "（你发起的）" : ""} · ${bizTime(shown.rawTs, shown.ts)} 发起` },
     ...(shown.lastApprovalAttemptResult ? [{ label: "最近一次批准", value: `没有执行：${f4ResultReason(shown.lastApprovalAttemptResult)}`,
-      reason: bizTimeFull(shown.lastApprovalAttemptResult.attemptedAt, "—") }]
+      reason: bizTime(shown.lastApprovalAttemptResult.attemptedAt, "—") }]
       : shown.f4ResultUnreadable ? [{ label: "最近一次批准", value: F4_RESULT_UNREADABLE }] : []),
     ...(shownTiming ? [{ label: "生效时间", value: shownTiming }] : []),
   ] : [];
@@ -3198,7 +3187,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         guideExtra={canApprove ? undefined : <p>你的账号不能批准，「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}
         meta={<span className="rd-toolbar">
-          <span>{readAt && `${readAt} 读取（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
+          <span>{readAt !== null && `${businessClock(readAt)} 读取（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={mainLoading || filteredLoading} onClick={() => void refreshAll()}>刷新</Button>
         </span>}
         readOnly={readOnly} />
@@ -3271,7 +3260,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       </Drawer>
 
       <Drawer open={Boolean(log)} onClose={() => setLogId(null)} title="操作记录" icon={FileText} tone="role-3"
-        sub={shownLog && `${bizTimeFull(shownLog.createdAt, shownLog.ts)}（${zone}）`}
+        sub={shownLog && `${bizTime(shownLog.createdAt, shownLog.ts)}（${zone}）`}
         explain="手机号、地址等隐私信息只以加密编号保存，导出时也会隐藏。"
         nav={{ hasPrev: logIndex > 0, hasNext: logIndex >= 0 && logIndex < logPageRows.length - 1, onPrev: () => { if (logIndex > 0) setLogId(logPageRows[logIndex - 1].id); }, onNext: () => { if (logIndex >= 0 && logPageRows[logIndex + 1]) setLogId(logPageRows[logIndex + 1].id); } }}>
         {shownLog && <>

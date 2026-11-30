@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCcw } from "lucide-react";
-import { BlockState, Button, Fact, Facts, Fold, Notice, StatusTag } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Fact, Facts, Fold, Notice, StatusTag } from "@/app/components/rd";
 import { PaymentSecurityDetail, paymentSecurityStateText } from "./payment-security-card";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { PaymentPasswordApiError, pendingPaymentRelease, type PaymentSecurityPort } from "@/lib/admin/payment-password-client";
@@ -146,11 +146,11 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
           </>}
           {summary && !record && <p className="rd-detail-empty">历史处置记录仍保留。</p>}
           {group && summary && !record && refresh && <div className="rd-toolbar">{refresh}</div>}
-          {summary && <p className="rd-toolbar-note" role="status">数据时间 {formatBusinessTimeCompact(summary.observedAt, "暂无记录")}（{businessZone().label}）{refreshing && " · 正在重新加载…"}</p>}
+          {summary && <p className="rd-toolbar-note" role="status">数据时间 <ListTime value={summary.observedAt} />（{businessZone().label}）{refreshing && " · 正在重新加载…"}</p>}
           {/* 待确认条写原操作内容和时间，操作编号收进技术信息（OP-93 第 1 条、OP-154）。 */}
           {pendingRow && <Notice tone="warn" title="解除结果未知" actionBelow
             action={<Button size="sm" onClick={() => open({ id: pendingRow.recordId, release: false })}>查询原操作</Button>}>
-            <p><span className="rd-keep">{pendingRow.operation === "RELEASE_LOCK" ? "解除支付密码锁定" : "解除支付密码异常"}</span> · <span className="rd-keep">{formatBusinessTimeCompact(new Date(pendingRow.createdAt).toISOString(), "暂无记录")}（{businessZone().label}）</span> · 不要重复提交，先查询原操作。</p>
+            <p><span className="rd-keep">{pendingRow.operation === "RELEASE_LOCK" ? "解除支付密码锁定" : "解除支付密码异常"}</span> · <span className="rd-keep"><ListTime value={pendingRow.createdAt} />（{businessZone().label}）</span> · 不要重复提交，先查询原操作。</p>
             <Fold inset title="技术信息" summary="原操作的对象、理由、版本和编号"><Facts><Fact k="原记录"><span data-mono>{pendingRow.recordId}</span></Fact><Fact k="原理由">{pendingRow.reason ?? "原记录没存这一项，只能查询原操作"}</Fact><Fact k="原版本">{pendingRow.expectedVersion ?? "原记录没存这一项，只能查询原操作"}</Fact><Fact k="操作编号"><span data-mono>{pendingRow.commandKey}</span></Fact></Facts></Fold>
           </Notice>}
         </div>

@@ -4,7 +4,7 @@ import { englishCopyHint, isEnglishCopy, mapSingleContentText } from "@/lib/admi
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useEffect, useRef, useState } from "react";
 import { m5ManagementClient, supportWelcomeMessageClient, isIndeterminateSupportError, type SupportWelcomeLanguage, type SupportWelcomeMessage, type SupportWelcomeTexts } from "../../../../lib/admin/m-support-client";
-import { businessStamp, businessZone, formatBusinessTime } from "../../../../lib/admin/business-time";
+import { formatBusinessTimeCompact, businessStamp, businessZone } from "../../../../lib/admin/business-time";
 import { MessageCircleHeart, Save } from "lucide-react";
 import { BlockState, Button, Explain, Fact, Facts, Field, KeepText, LocaleTabs, Modal, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
 import { M5PendingWrites, type M5WelcomeSummary } from "./m5-views";
@@ -272,7 +272,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   const shownTexts = draft ?? current?.texts;
   const langLabel = LANGUAGES.find((item) => item.key === lang)?.label ?? lang;
   const submittedAt = pending ? pending.expiresAt - PENDING_MUTATION_TTL_MS : 0;
-  const updatedText = current?.updatedAt ? formatBusinessTime(current.updatedAt, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }) : null;
+  const updatedText = current?.updatedAt ? formatBusinessTimeCompact(current.updatedAt, "") || null : null;
   const errorTone = /查不到|还在处理|仍在处理|24 小时/.test(error) ? "warn" : "danger";
   const view = command.submitting ? M_SUBMITTING_VIEW : retry && command.recoveryState && mRecoveryView(command.recoveryState, { last: command.message, expiredLine: canLoadLatest ? EXPIRED_LINE : RETRY_EXPIRED_TEXT, canRelease });
   const replayRefused = Boolean(command.recoveryState?.replayRejection);

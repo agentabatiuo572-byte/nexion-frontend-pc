@@ -13,7 +13,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, Ban, CalendarClock, Clock3, Coins, Gem, Landmark, Layers, ListChecks, Power, RefreshCw, ScrollText, ShieldAlert, ShieldCheck, SlidersHorizontal, Siren, Ticket, type LucideIcon } from "lucide-react";
-import { BatchBar, BlockState, Button, Cell, Change, Checkbox, Conclusion, ConfigList, ConfigRow, ControlCard, ControlGrid, Explain, Fact, Facts, KeepText, Figure, Fold, Notice, PageHeader, Panel, RecordList, Stat, StatBand, StatusTag, Table, Td, Th, ThresholdMeter, Tr } from "@/app/components/rd";
+import { BatchBar, BlockState, Button, Cell, Change, Checkbox, Conclusion, ConfigList, ConfigRow, ControlCard, ControlGrid, Explain, Fact, Facts, KeepText, Figure, Fold, ListTime, Notice, PageHeader, Panel, RecordList, Stat, StatBand, StatusTag, Table, Td, Th, ThresholdMeter, Tr } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, displayAdminError } from "@/lib/admin/error-messages";
@@ -136,7 +136,7 @@ function signalText(value: number, unit: string) {
 }
 
 function timeText(value: string) {
-  return value.replace("T", " ").slice(0, 16);
+  return formatBusinessTimeCompact(value, value);
 }
 
 /** 后端的规则说明带内部代号（R1、R2），写给运营时去掉（DT-14）。 */
@@ -833,7 +833,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       )}
 
       {backfills.length > 0 && (
-        <Panel title="自动关停待补录" explain="核对触发值，写下处理结论。补录不会恢复业务，补完从这里移除。" icon={ListChecks} tone={overdue.length > 0 ? "danger" : "warn"} flush>
+        <Panel title="自动关停待补录" sub={`时间为${businessZone().label}`} explain="核对触发值，写下处理结论。补录不会恢复业务，补完从这里移除。" icon={ListChecks} tone={overdue.length > 0 ? "danger" : "warn"} flush>
           <Table label="自动关停待补录">
             <thead><tr><Th>业务 · 规则</Th><Th align="right">触发值 / 阈值</Th><Th>截止时间 · 触发时间</Th><Th>状态</Th>{canKill && <Th align="right">操作</Th>}</tr></thead>
             <tbody>
@@ -841,7 +841,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
                 <Tr key={row.incidentId}>
                   <Td><Cell main={operatorCopyText(row.name)} sub={autoRuleName(row.ruleId)} /></Td>
                   <Td align="right"><Cell num main={`${signalOf(row).value} / ${signalOf(row).threshold}`} /></Td>
-                  <Td><Cell num main={timeText(row.dueAt)} sub={`${timeText(row.triggeredAt)} 触发`} /></Td>
+                  <Td><Cell num main={<ListTime value={row.dueAt} />} sub={<><ListTime value={row.triggeredAt} /> 触发</>} /></Td>
                   <Td>{row.overdue ? <StatusTag tone="danger">已逾期</StatusTag> : <StatusTag tone="warn">待补录</StatusTag>}</Td>
                   {canKill && <Td align="right"><Button size="sm" disabledReason={blockOf(row.key)} onClick={() => confirmAutoTrigger(row)}>补录结论</Button></Td>}
                 </Tr>

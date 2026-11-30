@@ -7,7 +7,7 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -176,7 +176,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
     const note = stage === "UNKNOWN" ? "暂时无法确认是否到账。" : stage === "RETURNED" ? "已退回余额，不会到账。" : null;
     return <Fragment key={r.sourceId}>
       <Tr onOpen={() => toggle(r.sourceId)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m1-funds-row">
-        <Td><span className="m1-funds-main">{time(r.createdAt)}</span><OrderNo value={r.bizNo} /></Td>
+        <Td><span className="m1-funds-main"><ListTime value={r.createdAt} primary /></span><OrderNo value={r.bizNo} /></Td>
         <Td><span className="m1-funds-status">{tag}{creditedNote}</span></Td>
         <Td align="right"><span className="m1-funds-amount">{amountDisplay(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>
       </Tr>
@@ -208,7 +208,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   return <div className="m1-funds">
     <div className="m1-funds-top">
       <Segments label="币种" value={currency} onChange={pickCurrency} items={(currencies.length ? currencies : ["USDT", "UVT"] as Currency[]).map(code => ({ value: code, label: code }))} />
-      <span className="m1-funds-time">{ready?.evaluatedAt ? "数据时间 " + time(ready.evaluatedAt) + "（" + zone + "）" : null}</span>
+      <span className="m1-funds-time">{ready?.evaluatedAt ? <>数据时间 <ListTime value={ready.evaluatedAt} />（{zone}）</> : null}</span>
       <IconButton aria-label="刷新资金" disabledReason={reloading || flows.kind === "loading" && Boolean(ready) ? "正在加载" : undefined} onClick={refresh}><RefreshCw size={16} aria-hidden /></IconButton>
     </div>
     {summary.kind === "loading" ? <BlockState state="loading" title="正在加载资金…" />

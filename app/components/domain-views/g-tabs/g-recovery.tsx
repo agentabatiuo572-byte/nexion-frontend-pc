@@ -8,8 +8,8 @@
  */
 import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass } from "lucide-react";
-import { Explain, Notice, StatusTag } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { Explain, Notice, StatusTag, ListTime } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 import type { PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { replayRejectionText } from "@/lib/admin/retry-rejected";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
@@ -93,7 +93,7 @@ export function GRecoveryNotice({ title, explain, lead, rows, label = "原操作
           <li key={row.key} data-recovery-state={row.state}>
             <span className="grec-name">{row.name}</span>
             <span className="grec-change">{row.change}</span>
-            <span className="grec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="grec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="grec-state">
               {row.tag}
               {row.ticket && <span className="grec-ticket">审批单 <span data-mono>{row.ticket}</span></span>}

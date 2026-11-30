@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleMinus, Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
 import {
   BlockState, Button, Cell, Decision, DiffList, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, KeyValues,
-  Modal, Notice, NumberInput, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
+  Modal, Notice, NumberInput, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -290,7 +290,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
                   const rowPending = pending.some(item => item.scope === row.intentNo);
                   const reason = paymentReasonText(row.reason);
                   return <Tr key={row.intentNo} selected={row.intentNo === selected} onOpen={() => setSelected(row.intentNo)}>
-                    <Td sticky="start"><Cell mono full main={row.intentNo} sub={time(row.createdAt)} /></Td>
+                    <Td sticky="start"><Cell mono full main={row.intentNo} sub={<ListTime value={row.createdAt} />} /></Td>
                     <Td><Cell main={row.userId} sub={`${kindText[row.kind] ?? "用途待确认"} · ${methodText[row.paymentMethod]}`} /></Td>
                     <Td align="right"><Cell num main={usdt(row.totalUsdt)} sub={`订单 ${usdt(row.subtotalUsdt)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={stateTone(row.status)}>{stateText[row.status]}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>

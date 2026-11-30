@@ -54,6 +54,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 | 单条详情、长表单 | `Drawer`，底部用 `Decision` | `overlay.tsx` |
 | 详情开头 3～5 行 | `JudgmentPoints` | `judgment.tsx` |
 | 详情、确认框里成对的名称和值 | `Facts`、`Fact`；确认框的关键数字传 `lead`（每框最多一个，放第一行），值是不带数字的文字时按普通的值显示，大字只给数字；带含义的值传 `tone`；状态变化写 `Change`（改后蓝），已经生效的变化传 `settled`（新值正文色），改后的值本身有问题（扣成负数、低于红线）传 `tone`；值是「—」时自动弱化。放在 `Modal` 里自动带浅底 | `facts.tsx` |
+| 列表、卡片、记录里的时间 | `ListTime`；传原始时间（ISO、无时区的存储时刻或毫秒），今年写 `11-06 09:00`、不是今年写 `2025-11-06 09:00`，悬停看到分钟；默认辅助字号、弱文字色，时间是记录主键时传 `primary`（正文字号）；详情单值和确认框不用它，写到分钟 | `list-time.tsx` |
 | 按时间发生的操作、状态历史 | `Timeline`；最新在上，主体在组件内经 `maskAuditActor` 打码；仅失败 `danger`、待确认 `warn` 的节点上色 | `timeline.tsx` |
 | 提现历史、流水、同组账户等同类记录 | `RecordList`；主值、单位、时间和对象、状态、可复制单号分层；默认 5 条，点「查看全部」展开 | `record-list.tsx` |
 | 要人看到的提醒、错误、待确认条 | `Notice`；正文超过一行、动作不止一个时传 `actionBelow`，动作排到正文下面、和正文左对齐，正文占满整条宽；没传时动作有三个以上也会自动换到正文下面一行；多段正文用 `<p>`，段间 8px；按钮和解释它的问号包在 `<span data-pair>` 里挨着；条里的链接不在词中间折行 | `block-state.tsx` |
@@ -383,8 +384,28 @@ const nav = useSectionNav(SECTIONS, { ready: !!model, onReveal: (id) => openFold
 ]} />
 ```
 
-`TimelineEntry` 的 `id`、`action`、`actor`、`at` 必填，`detail`、`role`、`ip`、`tone` 选填。组件复制后排序，不改写输入记录。`RecordListEntry` 的 `id`、`value` 必填，`unit`、`at`、`object`、`status`、`reference` 选填，保持调用方的顺序。两者的 `at` 都传原始时间，显示按业务时区写成 `2026-11-06 09:00`（`Timeline` 传 `precision="second"` 时带秒，只用于要对时间先后、同一处还有到秒时间的地方），时区只写在第一条有时间的记录上（TX-25、TX-26）；不把后端无时区时间当浏览器时间。金额由调用方按业务精度格式化，组件提供 tabular-nums 和单位层级。单号等宽、换行、复制有成功或失败反馈，复制按钮有完整名称。
+`TimelineEntry` 的 `id`、`action`、`actor`、`at` 必填，`detail`、`role`、`ip`、`tone` 选填。组件复制后排序，不改写输入记录。`RecordListEntry` 的 `id`、`value` 必填，`unit`、`at`、`object`、`status`、`reference` 选填，保持调用方的顺序。两者的 `at` 都传原始时间，显示用 `ListTime`：按业务时区，今年写 `11-06 09:00`，不是今年写 `2025-11-06 09:00`，悬停看到分钟 `2026-11-06 09:00`（`Timeline` 传 `precision="second"` 时照旧带秒的完整时间，只用于要对时间先后、同一处还有到秒时间的地方），时区只写在第一条有时间的记录上（TX-25、TX-26）；不把后端无时区时间当浏览器时间。金额由调用方按业务精度格式化，组件提供 tabular-nums 和单位层级。单号等宽、换行、复制有成功或失败反馈，复制按钮有完整名称。
 
 `DiffField` 的 `hint` 和 `error` 写在新值输入框正下方，和输入框左对齐（Ant Design Form.Item 的 help、extra，VS-103「范围写在输入框下面」）；`note`（改了会怎样）仍在整块下面占整行。原有输入框的 `aria-describedby` 仍连接这些提示。
+
+## 列表时间（ST-76、TX-26）
+
+列表、卡片、记录里的时间是次要信息：短格式、辅助字号、弱文字色，悬停看到分钟的完整时间。「今年」按业务时区算。
+
+```tsx
+<Cell main={row.no} sub={<ListTime value={row.createdAt} />} title={row.no} />   // 表格第二行；title 仍是单号全文，单号被截断时用
+<ListTime value={row.changedAt} primary />                                       // 操作记录、调价历史里时间是主键：正文字号
+```
+
+| 用在哪 | 用什么 | 写出来 |
+|---|---|---|
+| 列表、表格第二行、卡片、记录行、待确认条的行 | `ListTime` | 今年 `11-06 09:00`，不是今年 `2025-11-06 09:00`；空值「—」，解析不了「时间待核验」 |
+| 详情抽屉里的单值、确认框 | `businessStamp(毫秒)`、`formatBusinessTimeCompact(字符串)` | `2026-11-06 09:00` |
+| 只要文字、不渲染组件时 | `businessListTime(原始值)`，返回 `{ short, full, iso }` | 同 `ListTime` |
+
+- `value` 传原始值，不传已经格式化过的字符串，也不从「11-06」反推年份。组件在 `<time dateTime>` 里放完整时刻（CP-43），`title` 放到分钟的完整时间。
+- 不给每个时间单独加 Tab 停靠点，完整时间只在鼠标悬停时出现。`Cell` 只在文字被截断时才能聚焦，短时间放进 `sub` 不会让它可聚焦，也不会把时间带进它的气泡；一格里还有别的提示时，时间的提示只跟着时间元素。
+- 时区不在每个时间后面写，由列头「时间（北京时间）」或区块角落写一次（TX-25）。`Timeline`、`RecordList`、待确认条已经各写一次。
+- 导出文件、输入框、发给后端的值不经过它（TX-34、ST-20）。
 
 结构采用 [Ant Design Timeline](https://ant.design/components/timeline/) 的单侧节点、连线和事件内容，以及 [List](https://ant.design/components/list/) 的横排主内容、右侧附属信息、行分隔和默认 `12px 0` 内边距。节点灰色、失败红、待确认橙黄，14/22 正文、13/18 辅助，以及超过 5 条折起，是 VS-109 的产品差异；颜色全部取已有 `--rd-*`。

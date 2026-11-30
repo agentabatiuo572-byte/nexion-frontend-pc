@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AlertTriangle, BellRing, CircleMinus, Clock, Coins, FileSearch, Inbox, MapPin, Power, RefreshCw, ShieldAlert, ShieldCheck, ToggleRight, Wallet, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
-  PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterField, Change,
+  PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand } from "@/lib/admin/d-client";
@@ -302,7 +302,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
                     <Td><Cell main={item.userId} sub={rowNetwork(item) ?? "网络待核实"} /></Td>
                     <Td align="right"><Cell num main={usdt(item.netAmount)} sub={`毛额 ${usdt(item.grossAmount)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} /></Td>
-                    <Td><Cell num main={time(item.createdAt)} sub={item.creditedAt ? `入账 ${time(item.creditedAt)}` : "尚未入账"} /></Td>
+                    <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
                   </Tr>)}
         </tbody>
@@ -729,7 +729,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 <Td align="right"><Cell num main={pool.assigned} sub={`总计 ${pool.total}${pool.limit > 0 ? ` / ${pool.limit}` : " · 无上限"}`} /></Td>
                 <Td align="right"><Cell num main={pool.verifying} sub={`待核查 ${pool.unknown}`} /></Td>
               </> : <Td colSpan={3}><Cell main={network === "TRC20" ? (pool || !data.addressPools ? "暂不可用" : "尚未配置") : pool || !data.addressPools ? "暂不可用，请刷新核对" : "尚未配置，请核对部署后刷新"} /></Td>}
-              <Td><Cell num main={reconLatest(network) ? time(reconLatest(network)) : "尚无"} /></Td>
+              <Td><Cell num main={reconLatest(network) ? <ListTime value={reconLatest(network)} /> : "尚无"} /></Td>
               {canManage && <Td sticky="end" align="right"><span className="rd-row-actions">
                 <Button size="sm" disabledReason={provisionBlock(data, network) ?? readBlock ?? d1PendingObjectReason(`/cregis/addresses/provision?network=${network}`)} onClick={() => confirmCommand({ kind: "record",
                   action: `补充一个 ${network} 专属收款地址`, title: `补充 ${network} 收款地址`, confirmLabel: "确认补充", effect: now,
@@ -770,7 +770,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                     const object = entryObject(item);
                     const action = entryAction(item);
                     return <Tr key={item.key} selected={item.key === entryKey} onOpen={() => setEntryKey(item.key)}>
-                      <Td sticky="start"><Cell main={item.label} sub={`${rowNetwork(item.row) ?? "网络待核实"} · ${time(item.row.createdAt ?? item.row.checkedAt)}`} /></Td>
+                      <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
                       <Td><Cell mono main={object.main} sub={object.sub} title={object.full} /></Td>
                       <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))}
@@ -943,7 +943,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             <tbody>{(data.reconcileRuns ?? []).slice(0, 6).map((row, index) => <tr key={index}>
               <Td><Cell main={rowNetwork(row) ?? "—"} /></Td>
               <Td><Cell main={<StatusTag tone={row.status === "COMPLETE" ? "ok" : row.status === "RUNNING" ? "progress" : "warn"}>{cregisStateText(row.status)}</StatusTag>} sub={row.failureCode ? <>{ADMIN_ERROR_MESSAGES[text(row.failureCode)] ?? "对账没完成，原因待核对"}<Explain label="失败码" content={`失败码 ${text(row.failureCode)}`} /></> : undefined} /></Td>
-              <Td><Cell num main={time(row.completedAt ?? row.startedAt)} /></Td>
+              <Td><Cell num main={<ListTime value={row.completedAt ?? row.startedAt} />} /></Td>
             </tr>)}</tbody>
           </Table>}
         </Fold>
@@ -958,7 +958,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 {/* 类型写中文；编号和原始证据收进提示，不在表里放 key=value（DP-30、DT-17）。 */}
                 <Td><Cell main={<>{ALERT_KIND[text(row.kind)] ?? "其他告警"}<Explain label="告警证据" content={<><p>类型编号 {text(row.kind)}</p><p>{text(row.evidence)}</p></>} /></>} /></Td>
                 {/* 时间并进对象一格：抽屉里三列放得下，不横滚（DT-17）。 */}
-                <Td><Cell mono main={object.length > 22 ? `${object.slice(0, 10)}…${object.slice(-8)}` : object} sub={[rowNetwork(row), time(row.createdAt)].filter(Boolean).join(" · ")} title={object} /></Td>
+                <Td><Cell mono main={object.length > 22 ? `${object.slice(0, 10)}…${object.slice(-8)}` : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
               </tr>;
             })}</tbody>
           </Table>}

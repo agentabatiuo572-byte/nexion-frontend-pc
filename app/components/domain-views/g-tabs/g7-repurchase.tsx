@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeepText, Notice,
-  PageHeader, Panel, RatioBar, RdPage, SegmentBar, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th,
+  PageHeader, Panel, RatioBar, RdPage, SegmentBar, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
 } from "@/app/components/rd";
 import { compareEditDecimals, OperationConfirmModal, useToast } from "../design-kit";
 import {
@@ -988,7 +988,7 @@ function G7RepurchasePage() {
                     <Td align="right"><Cell num main={amount(order.amountUsdt)} sub={`奖励 ${amount(order.estimatedInterestUsdt)}`} /></Td>
                     <Td><Cell num main={`${plain(order.apyPct)}% / 年`} sub={`锁 ${order.lockDays} 天`} /></Td>
                     <Td>{orderStatus(order.status)}</Td>
-                    <Td><Cell num main={timeText(order.lockedAt)} sub={timeText(order.unlockAt)} /></Td>
+                    <Td><Cell num main={<ListTime value={order.lockedAt} />} sub={<ListTime value={order.unlockAt} />} /></Td>
                   </tr>
                 ))}
               </tbody>

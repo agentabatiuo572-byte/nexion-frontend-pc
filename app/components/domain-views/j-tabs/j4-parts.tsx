@@ -11,8 +11,8 @@
  */
 import { useState, type ReactNode } from "react";
 import { Ban, CircleHelp, Clock3, FlaskConical, ListChecks, Pencil, Plus, Search, Siren, SkipForward, Trash2, Undo2, Users, Workflow } from "lucide-react";
-import { Button, Checkbox, Drawer, Fact, Facts, Field, Input, Modal, NumberInput, Notice, Panel, SearchSelect, Select, StatusTag, Textarea, Check } from "@/app/components/rd";
-import { businessZone, formatBusinessTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { Button, Checkbox, Drawer, Fact, Facts, Field, Input, ListTime, Modal, NumberInput, Notice, Panel, SearchSelect, Select, StatusTag, Textarea, Check } from "@/app/components/rd";
+import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import type { J4ActionOption, J4RollbackOption, J4StepImpact, JNotifyTemplateOption, Playbook, PlaybookStep, SopExecution } from "@/lib/admin/j-client";
 
@@ -25,10 +25,9 @@ export function j4Time(value: string | undefined, fallback = "—") {
   const withSeconds = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$/.test(raw) ? `${raw}:00` : raw;
   return formatBusinessTimeCompact(withSeconds, raw);
 }
-export function j4TimeSeconds(value: string | undefined) {
-  const raw = (value ?? "").trim();
-  if (!raw) return "—";
-  return formatBusinessTime(raw, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }, raw);
+/** 列表、卡片、记录里的时间（ST-76、TX-26）：短格式、悬停看到分钟；读不懂的旧文字照原样写，不改成「时间待核验」。 */
+export function J4ListTime({ value }: { value: string | undefined }) {
+  return businessListTime(value).iso ? <ListTime value={value} /> : <>{j4Time(value)}</>;
 }
 
 /* ---------------- 步骤：做什么、对象、影响、能不能收回 ---------------- */
@@ -539,7 +538,7 @@ export function TraceDrawer({ execution, onClose }: { execution: SopExecution | 
       {e && <div className="j4-trace">
         <Facts>
           <Fact k="预案">{e.name}<span className="j4-muted"> · <span data-mono="">{e.code}</span></span></Fact>
-          <Fact k="开始时间">{j4TimeSeconds(e.ts)}</Fact>
+          <Fact k="开始时间">{j4Time(e.ts)}（{businessZone().label}）</Fact>
           <Fact k="方式">{executionModeLabel(e.mode)}{drill && <span className="j4-muted">（只检查，没动真实业务）</span>}</Fact>
           <Fact k="执行人">{e.operator || "—"}</Fact>
           <Fact k="责任">{roleText(e.roleGate)}</Fact>

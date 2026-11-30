@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Copy, FileText } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Cell, Change, Decision, Drawer, Explain, Fact, Facts, IconButton, IrreversibleTag, JudgmentPoints, KeepText, Notice, Panel,
   Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, type JudgmentRow, type StateTone,
 } from "@/app/components/rd";
@@ -395,7 +396,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
               : rows.length === 0 ? <TableMessage columns={4}>暂无申请。{status === "" && <><br /><span className="rd-weak">用户在 App 提交注销后出现在这里。</span></>}</TableMessage>
                 : rows.map((row) => (
                   <Tr key={row.requestNo} selected={selected?.requestNo === row.requestNo} aria-label={`查看注销申请 ${row.requestNo}`} onOpen={() => void openDetail(row)}>
-                    <Td><Cell main={<span data-mono>{shortNo(row.requestNo)}</span>} sub={formatBusinessTimeCompact(row.requestedAt, "—")} title={row.requestNo} /></Td>
+                    <Td><Cell main={<span data-mono>{shortNo(row.requestNo)}</span>} sub={<ListTime value={row.requestedAt} />} title={row.requestNo} /></Td>
                     <Td><Cell main={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${row.userId}`} prefetch={false}>系统编号 {row.userId}</Link> : `系统编号 ${row.userId}`} /></Td>
                     <Td><StatusTag tone={STATUS_TONE[row.status] ?? "done"}>{statusLabel(row.status)}</StatusTag></Td>
                     <Td grow><Cell main={latestReason(row)} title={latestReason(row)} /></Td>

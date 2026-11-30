@@ -29,6 +29,7 @@ import { TechInfo, receiptFact } from "../recovery-panel";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import {
+  ListTime,
   BarList, BlockState, Button, Change, Conclusion, Explain, Fact, Facts, Field, Fold, IconTile, Input, IrreversibleTag, Modal, Notice,
   PageHeader, Panel, RdPage, ReleaseModal, StatusTag, Textarea,
 } from "@/app/components/rd";
@@ -762,7 +763,7 @@ export default function A6Roles() {
               <li key={row.key}>
                 <span className="a6-recovery-name">{row.name}</span>
                 <span className="a6-recovery-change">{row.change}</span>
-                <span className="a6-recovery-time">{businessStamp(row.submittedAt)} 提交</span>
+                <span className="a6-recovery-time"><ListTime value={row.submittedAt} /> 提交</span>
                 {row.tag}
                 <span className="a6-recovery-actions">{row.actions}</span>
                 {row.line && <span className="a6-recovery-line" role="status">{row.line} <TechInfo commandKey={row.key} receipt={row.receipt} /></span>}
@@ -780,7 +781,7 @@ export default function A6Roles() {
               <li key={`${row.ticket}-${row.at}`}>
                 <span className="a6-recovery-name">{row.label}</span>
                 <span className="a6-recovery-change">{row.change}</span>
-                <span className="a6-recovery-time">{businessStamp(row.at)} 提交</span>
+                <span className="a6-recovery-time"><ListTime value={row.at} /> 提交</span>
                 {ticketTag(row.status)}
                 <span className="a6-recovery-actions">
                   <Button variant="ghost" onClick={() => { const record = commands.records.find(record => (record.ticket ?? record.receipt)?.id === row.ticket); if (record) void queryOriginal(record).catch(error => setToast(displayAdminReadError(error))); }}>查询原操作</Button>

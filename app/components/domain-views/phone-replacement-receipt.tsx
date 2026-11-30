@@ -1,17 +1,20 @@
 "use client";
 import { Fact, Facts, Fold, Notice, StatusTag, useRdSurface } from "@/app/components/rd";
-import { businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessListTime, businessZoneText } from "@/lib/admin/business-time";
 import { phoneLabel, phoneStatusHint, phoneStatusLabel, record, type PhoneReceipt } from "@/lib/admin/phone-replacement-contract";
 import "./phone-replacement.css";
 /** A phone installation keeps its distinguishing suffix when the column narrows. */
 export function PhoneIdentifier({ value }: { value: string }) {
     return <span className="c5-phone-id" title={value} tabIndex={0}><span>{value.length > 12 ? value.slice(0, -8) : value}</span>{value.length > 12 && <span>{value.slice(-8)}</span>}</span>;
 }
-export const phoneTime = (value: unknown) => typeof value === "number" && Number.isFinite(value)
-    ? new Date(value).toLocaleString("zh-CN", { hour12: false, timeZone: businessZone().zoneId }) : "待核实";
-/** C5 shows times the way the rest of that page does (2026-11-12 08:00); E6 keeps phoneTime. */
-export const phoneTimeCompact = (value: unknown) => typeof value === "number" && Number.isFinite(value)
-    ? formatBusinessTimeCompact(new Date(value).toISOString(), "待核实") : "待核实";
+/**
+ * 手机换机的时间（毫秒）分两种写法（TX-26、ST-76），C5、E6 共用：
+ * - 回执、详情抽屉、确认框、Facts 里的单值：phoneTime，按业务时区写到分钟「2026-11-12 08:00」，时区由所在区块写一次。
+ *   PhoneFacts、PhoneReceiptView 默认就用它，不用再传 time。
+ * - 列表、表格第二行、记录行、折叠标题里的时间：rd 的 <ListTime value={row.createdAt} />，今年「11-12 08:00」，悬停看到分钟。
+ * 没有值写「—」，读不出的写「时间待核验」（TX-26）。
+ */
+export const phoneTime = (value: unknown) => businessListTime(value).full;
 const fields: Record<string, string> = {
     eventId: "换机事件号", sourceKind: "记录来源", sourceId: "来源记录号", sourceEnvironment: "数据环境", runId: "沙盒运行号", resourceId: "关联对象号",
     operationId: "操作号", auditRef: "审计引用", requestId: "申请号", requestNo: "申请编号", grantId: "授权号",

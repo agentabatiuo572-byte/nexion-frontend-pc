@@ -5,8 +5,8 @@
  * 只管怎么显示，不发请求、不判权限；数据和按钮都由 a4-events.tsx 传进来。
  */
 import type { ReactNode } from "react";
-import { Explain, Notice } from "@/app/components/rd";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { ListTime, Explain, Notice } from "@/app/components/rd";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { A4Overview } from "@/lib/admin/a4-client";
 
 export type A4Schema = A4Overview["schemaRegistrations"][number];
@@ -173,7 +173,7 @@ export function A4RecoveryNotice({ title, explain, rows }: { title: ReactNode; e
           <li key={row.key}>
             <span className="a4-rec-name">{row.name}</span>
             <span className="a4-rec-change">{row.change}</span>
-            <span className="a4-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="a4-rec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="a4-rec-state">{row.tag}{row.ticket && <span className="a4-rec-ticket">审批单 <span data-mono>{row.ticket}</span></span>}</span>
             <span className="a4-rec-actions">{row.actions}</span>
             {row.line && <span className="a4-rec-line" role="status">{row.line}</span>}

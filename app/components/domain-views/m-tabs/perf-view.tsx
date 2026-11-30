@@ -23,6 +23,8 @@ export const PERF_UNAVAILABLE_VALUE: Extract<PerfValue, { state: "unavailable" }
 
 /** 公开榜和各处汇总共用的三项：业绩额、入金合计、提现合计。 */
 export type PerfTotals = { amount: PerfValue; inflow: PerfValue; withdrawal: PerfValue };
+/** 业绩榜每行的 B 档四项（B167）：所选月新增绑定、有入金的客户数、有提现的客户数，和离前一名差（null＝第一名，没有前一名）。 */
+export type BoardExtra = { newlyBound: PerfCount; withInflow: PerfCount; withWithdrawal: PerfCount; gapToPrevious: PerfValue | null };
 
 export function perfText(value: PerfValue): string {
   return value.state === "complete" ? amountDisplay(value.value) : "—";
@@ -138,7 +140,7 @@ export type ExportDialogData = {
   minReasonChars: number; maxReasonChars: number;
 };
 export type ExportQuery = { month: string; scope: string; types: ExportType[] };
-export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "failure" | "scopeLost">
+export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost">
   & { canDownload?: boolean };
 
 export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED" | "EXPIRED";
@@ -152,7 +154,7 @@ export type ExportTask = {
   coverage: string | null; requestReason: string; requestedAt: string;
   state: ExportTaskState;
   /** 批准或驳回的人、时间、理由。 */
-  decidedBy?: string; decidedAt?: string; decisionReason?: string;
+  decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
   failure?: "GENERATE_FAILED" | "SCOPE_LOST_BEFORE_GENERATE" | "SCOPE_HIDDEN";
   canDownload: boolean; canApprove: boolean; canReject: boolean; canWithdraw: boolean;

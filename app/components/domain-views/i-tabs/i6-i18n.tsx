@@ -14,7 +14,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Archive, BadgeCheck, BookOpen, CircleSlash, Clock3, CodeXml, Eye, EyeOff, FilePen, GraduationCap, History, Languages, ListChecks, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Star, Trash2, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { fetchI6LearningOverview, i6Recovery, i6RetryBlockedReason, pendingI6Commands, queryI6Receipt, retryI6Command, type I6Command, type I6CommandSnapshot, type I18nMessagePairView, type LearningQuizQuestionView, type LearningCourseVersionView, type LearningCourseView } from "@/lib/admin/i-client";
 import type { ActionConfirmReq, ConfirmReq, ICtx } from "./types";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
@@ -37,7 +37,7 @@ import { CLOSURE_KEPT_TEXT, RECEIPT_RECOVERY_INTRO } from "../direct-recovery-co
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { replayRejectedStatus, rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
-import { businessDay, businessStamp, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessDay, businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { useEditorOpening } from "@/lib/admin/use-editor-opening";
@@ -69,7 +69,6 @@ const ticketNoBreak = (id: string) => `审\u2060批\u2060单\u00a0${id.replace(/
 const COURSE_APPROVAL_OPS = new Set(["i7_course_first_publish", "i7_course_version_publish", "i7_course_version_rollback", "i7_course_reward_adjust"]);
 /** 有奖励的课程激活和调奖：后端要另一位超级管理员，并有审批批准权限（A:124、G:717）。 */
 const APPROVER = "另一位超级管理员";
-const BJ = "北京时间";
 
 type TabKey = "copy" | "courses";
 type MsgScope = "all" | "missing" | "draft" | "published" | "archived";
@@ -147,7 +146,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   const issues = Math.max(0, data?.stats.integrityIssues ?? 0);
   const header = (
     <PageHeader pageId="I6" title="多语言与课程" summary="管 App 文字的三语版本和学习课程。"
-      meta={readAt ? `${readAt.slice(11)} 加载（${BJ}）` : undefined}
+      meta={readAt ? `${readAt.slice(11)} 加载（${businessZone().label}）` : undefined}
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading || (ctx.contentLoading && !!data)} onClick={reload}>刷新</Button>} />
   );
   if (!tabs.length) {
@@ -157,7 +156,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
     <>
       {header}
       {errorText && <Notice tone="danger" title={data ? "数据没有读到最新" : "数据没有读到"} action={<Button size="sm" loading={reloading} onClick={reload}>重新加载</Button>}>
-        {errorText}{data ? (readAt ? `下面是 ${readAt.slice(11)}（${BJ}）加载的内容。` : "下面是上一次加载的内容。") : ""}
+        {errorText}{data ? (readAt ? `下面是 ${readAt.slice(11)}（${businessZone().label}）加载的内容。` : "下面是上一次加载的内容。") : ""}
       </Notice>}
       {tabs.length > 1 && tab && <PageTabs label="多语言与课程" value={tab} onChange={choose} ids={tabIds}
         items={[
@@ -2093,7 +2092,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       <StatusTag tone={shown.tone} explain={shown.more}>{shown.label}</StatusTag>
       <span className="i6-pending-what">{record.label}{record.target ? <> · {courseOf(record) ? nexGridBrandText(courseOf(record)!.titleZh || courseOf(record)!.title) : <span className="i6-mono">{record.target}</span>}</> : null}</span>
       <span className="i6-pending-change">{ordinaryChange(record)}</span>
-      <span className="i6-pending-at">{listStamp(businessStamp(record.createdAt))} 提交</span>
+      <span className="i6-pending-at"><ListTime value={record.createdAt} /> 提交</span>
       <span className="i6-pending-act">
         <Button size="sm" disabled={!!ordinaryBusy && ordinaryBusy !== record.commandKey} loading={ordinaryBusy === record.commandKey} onClick={() => void queryOrdinary(record)}>查询原操作</Button>
         {canInvestigateECommand(record.original?.path.startsWith("/i18n-learning/courses/") ? "content_i7_read" : "content_i6_read") && eCommandClosureOffer(ordinaryOutcomes[record.commandKey], expired).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={!!ordinaryBusy} onClick={() => setClosingOrdinary(record)}>核查结案</Button>}
@@ -2125,7 +2124,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const recoveryMore = (total: number) => total > 3
     ? <div className="i-recovery-more"><Button size="sm" variant="ghost" onClick={() => setRecoveryAll((open) => !open)}>{recoveryAll ? "只看前 3 条" : `显示全部 ${total} 条`}</Button></div> : null;
   const ordinaryRecovery = view === "i18n" && ordinaryItems.length > 0
-    ? <Panel title={ordinaryOpen === ordinaryItems.length ? "还没结案的文案操作" : "结果未知的文案操作"} icon={TriangleAlert} tone="warn" sub={`${ordinaryItems.length} 项 · 时间为${BJ}`} explain={ordinaryExplain}>
+    ? <Panel title={ordinaryOpen === ordinaryItems.length ? "还没结案的文案操作" : "结果未知的文案操作"} icon={TriangleAlert} tone="warn" sub={`${ordinaryItems.length} 项 · 时间为${businessZone().label}`} explain={ordinaryExplain}>
       <ul className="i6-pending" aria-label="结果未知的文案操作">{recoveryAll ? ordinaryItems : ordinaryItems.slice(0, 3)}</ul>
       {recoveryMore(ordinaryItems.length)}
     </Panel> : null;
@@ -2171,7 +2170,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   : <StatusTag tone={record.receiptKnown ? "neutral" : "warn"} icon={record.receiptKnown ? undefined : TriangleAlert}>{record.receiptKnown ? "已提交，状态未查到" : expired ? "已超过 24 小时" : "结果未知"}</StatusTag>}
                 <span className="i6-pending-what">{label}</span>
                 <span className="i6-pending-change">{change(record)}</span>
-                <span className="i6-pending-at">{listStamp(businessStamp(record.createdAt))} 提交</span>
+                <span className="i6-pending-at"><ListTime value={record.createdAt} /> 提交</span>
                 <span className="i6-pending-act">
                 <Button size="sm" disabled={!!lookupKey && lookupKey !== record.commandKey} loading={lookupKey === record.commandKey} onClick={() => void queryCourseOriginal(record)}>查询原操作</Button>
                 {!queryOnly && !replayRejected && <Button size="sm" disabled={!!lookupKey} disabledReason={courseRetryBlocked(record)}
@@ -2182,7 +2181,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   detail: expired ? <>原操作已超过 24 小时，只查询原审批单，不会重发。</> : <>刚查过，没查到这张审批单；确认后按原内容再提交一次，不会重复建单。理由沿用原操作。</>,
                   effect: <StatusTag tone="progress" filled>批准后生效</StatusTag>,
                   statedBrief: { impact: "按原内容再提交一次，不会建第二张审批单。", check: "核对是哪门课、哪个版本。" },
-                  facts: <Facts><Fact k="原操作">{label}</Fact><Fact k="改动">{change(record) ?? "—"}</Fact><Fact k="提交时间">{businessStamp(record.createdAt)}（{BJ}）</Fact></Facts>,
+                  facts: <Facts><Fact k="原操作">{label}</Fact><Fact k="改动">{change(record) ?? "—"}</Fact><Fact k="提交时间">{businessStamp(record.createdAt)}（{businessZone().label}）</Fact></Facts>,
                   confirmLabel: "按原操作重试",
                   getPendingReason: () => pendingHIRewardCommands().find((row) => row.commandKey === record.commandKey)?.payload.input.reason,
                   getPendingRecovery: () => coursePendingRecovery(record, () => queryCourseOriginal(record)),
@@ -2213,8 +2212,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
               <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前不生效。">待审批</StatusTag>
               <span className="i6-pending-what">{row.action.split(" · ")[0]} · {courseTitle(row.obj)}{row.mine ? <small>你发起的</small> : null}</span>
               <span className="i6-pending-change"><Change from={approvalValue(row.before)} to={approvalValue(row.after)} /></span>
-              <span className="i6-pending-at">{row.rawTs ? `${listStamp(formatBusinessTimeCompact(row.rawTs, row.ts))} 提交` : row.ts}</span>
-              {reach(auditHref, "platform_a2_read") ? <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link> : <span />}
+              <span className="i6-pending-at">{row.rawTs ? <><ListTime value={row.rawTs} /> 提交</> : row.ts}</span>
+              {reach(auditHref, "platform_a2_read") ? <Link className="rd-link" href={auditHref} prefetch={false}>去审批中心看 →</Link> : <span />}
             </li>), ...ordinaryItems, ...drafts.map(([key, draft]) => <li key={key}>
               <StatusTag tone="neutral">草稿已保留</StatusTag>
               <span className="i6-pending-what">新建课程 · {draft.slug}</span>
@@ -2226,7 +2225,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   newCourseDrafts.consume(owner, key, draft);
                 })}>放弃这份草稿</Button></span>
             </li>)];
-        return <Panel title="待处理的课程操作" icon={attention ? TriangleAlert : Clock3} tone={attention ? "warn" : "neutral"} sub={`${rows.length} 项 · 时间为${BJ}`}
+        return <Panel title="待处理的课程操作" icon={attention ? TriangleAlert : Clock3} tone={attention ? "warn" : "neutral"} sub={`${rows.length} 项 · 时间为${businessZone().label}`}
           explain={<><p>有奖励的课程发布、发布新版本、回滚和调奖，都要另一位超级管理员批准；批准前课程不变。</p><p>发布、回滚在等批准时，这门课不能再提交发布或回滚；调奖单独审批，不受它拦。两张都批准时，后执行的那张可能因课程已变而失败。</p><p>{ordinaryExplain}</p></>}
           actions={canReadA2 && <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reloadCourseApprovals()}>刷新审批进度</Button>}>
           <ul className="i6-pending" aria-label="待处理的课程操作">
@@ -2330,7 +2329,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       { label: "用户何时看到", value: whenSeen },
       { label: "变量", value: sm.placeholders.length ? <span className="i6-mono">{sm.placeholders.join("、")}</span> : "无" },
       ...(sm.versionCreatedAt || sm.versionUpdatedAt ? [{ label: "这一版", value: (([created, updated]) => created === updated
-        ? `创建 ${created}（${BJ}）` : <>创建 {created}<br />更新 {updated}（{BJ}）</>)([sm.versionCreatedAt, sm.versionUpdatedAt].map((at) => formatBusinessTimeCompact(at, "—"))) }] : []),
+        ? `创建 ${created}（${businessZone().label}）` : <>创建 {created}<br />更新 {updated}（{businessZone().label}）</>)([sm.versionCreatedAt, sm.versionUpdatedAt].map((at) => formatBusinessTimeCompact(at, "—"))) }] : []),
       ...(i1 ? [{ label: "来源", value: <>页面文案对比测试发布同步{i1Reachable ? <> · <Link className="rd-link" href="/content/copy-ab" prefetch={false}>去页面文案对比测试 →</Link></> : null}</> }] : []),
     ] : [];
     const drawerFooter = !sm || !canWriteI6 ? undefined : copyEditor
@@ -2443,7 +2442,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
 
       <Fold title="完整性检查" icon={ListChecks} tone={openIssues.length ? "warn" : "role-other"} alert={liveIntegrity > 0}
         summary={<>{liveIntegrity > 0 ? `${count(liveIntegrity)} 处问题 · ${openIssues.filter((issue) => issue.cnt > 0).map((issue) => `${issueName(issue)} ${count(issue.cnt)}`).join(" · ")}` : INTEGRITY_ISSUES.length ? "问题报告里没有待修的" : "还没有问题报告"}
-          <span className="i6-muted"> · {data?.lastScanAt ? `上次检查 ${formatBusinessTimeCompact(data.lastScanAt, "—")}（${BJ}）` : "还没有检查记录"}</span></>}
+          <span className="i6-muted"> · {data?.lastScanAt ? <>上次检查 <ListTime value={data.lastScanAt} />（{businessZone().label}）</> : "还没有检查记录"}</span></>}
         explain="检查 6 类：缺中文、缺英语、缺越南语、变量不一致、占位文字、旧品牌名。报告存在后台，点「重新检查」或修复一条后更新；「上次检查」只记点「重新检查」的时间。报告是空的不代表文案都没问题。一条文案可能同时算进几类。"
         actions={canWriteI6 ? <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={rescan}>重新检查</Button> : undefined}>
         {INTEGRITY_ISSUES.length === 0
@@ -2512,7 +2511,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
               </div>;
             })}
           </section>
-          <Fold inset title="历史版本" icon={History} alert={Boolean(messageVersionsError)} summary={messageVersionsError ? "读取失败" : messageVersionsLoading ? "读取中" : `${count(messageVersions.length)} 个版本 · 时间为${BJ}`}
+          <Fold inset title="历史版本" icon={History} alert={Boolean(messageVersionsError)} summary={messageVersionsError ? "读取失败" : messageVersionsLoading ? "读取中" : `${count(messageVersions.length)} 个版本 · 时间为${businessZone().label}`}
             explain="回滚是把旧版本的三语复制成新版本发布，旧记录不改；当前还有草稿时不能回滚。">
             {messageVersionsError ? <BlockState retryKey="i6-message-versions" state="error" title="词条历史版本加载失败" detail={messageVersionsError}
               onRetry={() => setMessageVersionsRetry((value) => value + 1)} /> : <Table label="历史版本">
@@ -2526,7 +2525,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                     <Td><Cell main={row.version} sub={current ? "当前版本" : undefined} /></Td>
                     <Td><StatusTag tone={msgStatus(row.status).tone}>{statusLabel(row.status)}</StatusTag></Td>
                     <Td>{complete}/3</Td>
-                    <Td><Cell main={formatBusinessTimeCompact(row.versionUpdatedAt, "—")} sub={row.versionCreatedAt ? `创建 ${formatBusinessTimeCompact(row.versionCreatedAt, "—")}` : undefined} /></Td>
+                    <Td><Cell main={<ListTime value={row.versionUpdatedAt} />} sub={row.versionCreatedAt ? <>创建 <ListTime value={row.versionCreatedAt} /></> : undefined} /></Td>
                     <Td align="right" data-fit=""><span className="i6-row-actions">
                       {!current && <Button size="sm" variant="ghost" onClick={() => setCompareVersion(compareVersion === row.version ? "" : row.version)}>{compareVersion === row.version ? "收起对比" : "对比"}</Button>}
                       {canWriteI6 && row.status === "archived" && sm.status !== "draft"
@@ -2818,7 +2817,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           </div>}
           {courseTab === "versions" && <div className="rd-stack">
             <div className="i6-version-bar">
-              <span className="i6-muted">线上 {versionCourse.v}；新版本先存草稿，发布后整体替换。时间为{BJ}。</span>
+              <span className="i6-muted">线上 {versionCourse.v}；新版本先存草稿，发布后整体替换。时间为{businessZone().label}。</span>
               {canWriteI7 && <Button size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={editorOpening.blocked ?? (versionsLoading ? "版本列表还在读取" : versionsError ? "版本列表没有读到" : undefined)} onClick={() => newCourseVersion(versionCourse)}>新版本草稿</Button>}
             </div>
             {versionsError ? <BlockState state="error" title="版本列表加载失败" detail={versionsError} onRetry={() => setVersionsRetry((value) => value + 1)} />
@@ -2834,7 +2833,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                       <Td><StatusTag tone={status.tone}>{status.text}</StatusTag></Td>
                       <Td grow><Cell main={title} title={title} /></Td>
                       <Td align="right"><Cell num={row.payload.rewardNex !== null} main={row.payload.rewardNex === null ? NO_REWARD : `${uvtText(row.payload.rewardNex)} UVT`} /></Td>
-                      <Td><Cell main={row.updatedAt ? formatBusinessTimeCompact(row.updatedAt, "—") : "—"} /></Td>
+                      <Td><Cell main={<ListTime value={row.updatedAt} />} /></Td>
                       <Td align="right" data-fit=""><span className="i6-row-actions">
                         {row.status === "DRAFT" && canWriteI7 && <>
                           <Button size="sm" variant="ghost" disabledReason={editorOpening.blocked} onClick={() => editCourseVersion(versionCourse, row)}>编辑草稿</Button>
