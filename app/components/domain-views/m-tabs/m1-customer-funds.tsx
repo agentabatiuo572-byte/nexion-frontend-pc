@@ -3,13 +3,13 @@
  * 「我的客户」客户资料抽屉的资金视图（boards 03a、03b、03c、10）。
  * 上面一排币种和数据时间，统计带四格（可用余额、提现中金额、累计充值、累计提现），下面一张记录表，用分段「提现中 / 提现 / 充值」筛。
  * 本地选择状态（币种、分段、日期、勾选、页码、展开行）在这里；回包在 m-support-enhancements 按 B153 校验。换客户时整块重挂，旧请求随之作废；
- * 记录表的结果记着是哪次请求的，切分段、币种、日期、勾选、翻页后旧结果不会落到新条件上（ST-27）。
+ * 记录表的结果记着是哪次请求的，切分段、币种、日期、勾选、翻页后旧结果不会落到新条件上（ST-27）；日期倒序时只留同币种、同分段、同页的上次结果（ST-19）。
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
 import { BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { amountDisplay, fmtNum } from "@/lib/format";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
@@ -23,7 +23,8 @@ const time = (value: string | null | undefined) => value ? formatBusinessTimeCom
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
 
 type SummaryState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "absent" } | { kind: "ready"; data: SupportFundSummary };
-type FlowsState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "ready"; rows: SupportFundFlowRow[]; total: number };
+/** denied：分组本身 FORBIDDEN，没有重试（ST-39）；idle：日期倒序没有发请求，也没有同币种、同分段、同页的上次结果可留。 */
+type FlowsState = { kind: "loading" } | { kind: "idle" } | { kind: "denied" } | { kind: "error"; message: string } | { kind: "ready"; rows: SupportFundFlowRow[]; total: number };
 
 /**
  * absent：名单已经确认是旧后端（带 includeFunds 读回来的行都没有 funds），不请求 fund-summary，直接写看不到资金（B153 旧后端降级）。
@@ -41,7 +42,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [flowsRead_, setFlows] = useState<{ key: string; state: FlowsState } | null>(null);
+  const [flowsRead_, setFlows] = useState<{ key: string; scope: string; state: FlowsState } | null>(null);
   const [flowsRead, setFlowsRead] = useState(0);
   const hasSummary = useRef(false);
   const onDeniedRef = useRef(onDenied);
@@ -73,19 +74,27 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   const unfinishedCount = current && known("unfinished.count") ? current.unfinished.count : null;
   const unknownCount = current?.unfinished.unknownCount ?? 0;
 
-  // 默认分段：有提现中停「提现中」，为 0 或读不准时停「充值」（boards README 实现说明 2）。只在第一次读到概要时定，之后跟操作走。
-  useEffect(() => { if (ready && segment === null) setSegment(unfinishedCount && unfinishedCount > 0 ? "UNFINISHED" : "DEPOSIT"); }, [ready, segment, unfinishedCount]);
+  // 默认分段：有提现中停「提现中」，为 0 或读不准时停「充值」（boards README 实现说明 2）。只在第一次读到概要时定，之后跟操作走；「清除筛选」回到它（ST-21、ST-22）。
+  const defaultSegment: FundsSegment = unfinishedCount && unfinishedCount > 0 ? "UNFINISHED" : "DEPOSIT";
+  useEffect(() => { if (ready && segment === null) setSegment(defaultSegment); }, [ready, segment, defaultSegment]);
 
-  const datesInvalid = Boolean(from && to && from > to);
-  const filterActive = segment === "WITHDRAWAL" ? Boolean(from || to || onlySucceeded) : segment === "DEPOSIT" ? Boolean(from || to || onlyCredited) : false;
+  // 「提现中」不读日期（分段里没有日期框），日期草稿倒着也照常查。
+  const datesInvalid = segment !== "UNFINISHED" && Boolean(from && to && from > to);
+  /** 日期和勾选：决定空表写「没有符合条件的…」。 */
+  const conditionsActive = segment === "WITHDRAWAL" ? Boolean(from || to || onlySucceeded) : segment === "DEPOSIT" ? Boolean(from || to || onlyCredited) : false;
+  /** 分段也算这张表的筛选（boards/README「例外和已定做法」）：不在默认分段时「清除筛选」可用。 */
+  const filterActive = conditionsActive || segment !== null && segment !== defaultSegment;
   const kind: SupportFlowKind = segment === "DEPOSIT" ? "DEPOSIT" : "WITHDRAWAL";
   const group: SupportFlowGroup | undefined = segment === "UNFINISHED" ? "UNFINISHED" : segment === "WITHDRAWAL" ? (onlySucceeded ? "SUCCEEDED" : undefined) : onlyCredited ? "CREDITED" : undefined;
   const range = segment === "UNFINISHED" ? { from: "", to: "" } : { from, to };
   const asked = { pageNum: page, currency, kind, group, from: range.from || undefined, to: range.to || undefined };
   const askedKey = JSON.stringify([asked, flowsRead]);
+  const scopeKey = JSON.stringify([currency, segment, page]);
   // 只显示这次条件的结果；条件一变，旧结果和展开行都不再显示，等新请求回来。
-  // 日期倒序时不发请求，记录表照旧显示上次的结果（ST-19）。
-  const flows: FlowsState = flowsRead_ && (flowsRead_.key === askedKey || datesInvalid) ? flowsRead_.state : { kind: "loading" };
+  // 日期倒序时不发请求：只有同币种、同分段、同页的上次结果留着（ST-19），别的币种、分段或页的旧记录不留。
+  const flows: FlowsState = flowsRead_ && flowsRead_.key === askedKey ? flowsRead_.state
+    : datesInvalid ? flowsRead_ && flowsRead_.scope === scopeKey ? flowsRead_.state : { kind: "idle" }
+    : { kind: "loading" };
 
   useEffect(() => {
     if (!ready || !segment || datesInvalid) return;
@@ -96,18 +105,23 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
       .then(result => {
         if (controller.signal.aborted) return;
         const data = result.data;
-        setFlows({ key: askedKey, state: result.status !== "READY" || !data
-          ? { kind: "error", message: result.status === "FORBIDDEN" ? "当前账号看不到这位客户的资金记录。" : "资金记录暂时无法加载，请稍后重试。" }
+        // 总数变少、这一页已超出最后一页：读取成功后退到最后一页再读（ST-13）；失败时页码不动。
+        const last = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+        if (result.status === "READY" && data && asked.pageNum > last) { setPage(last); return; }
+        setFlows({ key: askedKey, scope: scopeKey, state: result.status === "FORBIDDEN" ? { kind: "denied" } : result.status !== "READY" || !data
+          ? { kind: "error", message: "资金记录暂时无法加载，请稍后重试。" }
           : { kind: "ready", rows: data.records, total: data.total } });
       })
-      .catch(error => { if (!controller.signal.aborted && !onDeniedRef.current(error)) setFlows({ key: askedKey, state: { kind: "error", message: supportContractReadError(error) ?? displayAdminReadError(error) } }); });
+      .catch(error => { if (!controller.signal.aborted && !onDeniedRef.current(error)) setFlows({ key: askedKey, scope: scopeKey, state: { kind: "error", message: supportContractReadError(error) ?? displayAdminReadError(error) } }); });
     return () => controller.abort();
     // asked 由下面这些算出，askedKey 已含 flowsRead。
   }, [customerId, ready, segment, datesInvalid, askedKey]);
 
   const pickSegment = (next: FundsSegment) => { setSegment(next); setPage(1); };
   const pickCurrency = (next: Currency) => { setCurrency(next); setPage(1); };
-  const clearFilters = () => { setFrom(""); setTo(""); setOnlySucceeded(false); setOnlyCredited(false); setPage(1); };
+  const clearFilters = () => { setSegment(defaultSegment); setFrom(""); setTo(""); setOnlySucceeded(false); setOnlyCredited(false); setPage(1); };
+  /** 改日期回第 1 页；倒序时页码不动（这次没有查询），同页的上次结果才留得住。 */
+  const pickDates = (nextFrom: string, nextTo: string) => { setFrom(nextFrom); setTo(nextTo); if (!(nextFrom && nextTo && nextFrom > nextTo)) setPage(1); };
   const refresh = () => { setSummaryRead(n => n + 1); setFlowsRead(n => n + 1); };
   const toggle = (id: string) => setExpanded(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
@@ -157,7 +171,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
       ["到账方式", payout(r.payoutMethod)],
       ...(unfinished && r.payoutMethod === "BANK" ? [["预计到账", r.paymentAmount ? <>{amountDisplay(r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : dash, true] as [string, ReactNode, boolean]] : []),
       ["完成时间", time(r.completedAt)],
-    ] : [["入账时间", time(r.completedAt)], ["充值方式", dash]];
+    ] : [["入账时间", time(r.completedAt)]];
     const note = stage === "UNKNOWN" ? "暂时无法确认是否到账。" : stage === "RETURNED" ? "已退回余额，不会到账。" : null;
     return <Fragment key={r.sourceId}>
       <Tr onOpen={() => toggle(r.sourceId)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m1-funds-row">
@@ -172,16 +186,20 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
     </Fragment>;
   };
 
+  const zone = businessZone().label;
+  const unfinishedEmpty = unknownCount > 0 ? "没有已确认的提现中单，另有 " + fmtNum(unknownCount) + " 笔状态未知，可在「提现」里查看。" : unfinishedCount === null ? "没有已确认的提现中单。" : "暂无提现中的单。";
   const table = flows.kind === "error"
     ? <BlockState state="error" title="资金记录加载失败" detail={flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
+    : flows.kind === "denied" ? <BlockState state="denied" title="没有权限查看这类记录" />
     : <Table label="资金记录" className="m1-funds-table">
       <colgroup><col className="m1-funds-col-main" /><col className="m1-funds-col-status" /><col className="m1-funds-col-amount" /></colgroup>
       <thead><Tr><Th>提交时间 · 单号</Th><Th>状态</Th><Th align="right">金额（{unit}）</Th></Tr></thead>
       <tbody>
         {flows.kind === "loading" ? <TableMessage columns={3} role="status">正在加载资金记录…</TableMessage>
-          : flows.rows.length === 0 ? (filterActive
+          : flows.kind === "idle" ? <TableMessage columns={3}>这次没有查询。</TableMessage>
+          : flows.rows.length === 0 ? (conditionsActive
             ? <TableMessage columns={3}>没有符合条件的{noun}记录。<Button size="sm" variant="ghost" onClick={clearFilters}>清除筛选</Button></TableMessage>
-            : <TableMessage columns={3}>{segment === "UNFINISHED" ? "暂无提现中的单。" : "暂无" + noun + "记录。"}</TableMessage>)
+            : <TableMessage columns={3}>{segment === "UNFINISHED" ? unfinishedEmpty : "暂无" + noun + "记录。"}</TableMessage>)
           : flows.rows.map(row)}
       </tbody>
     </Table>;
@@ -189,7 +207,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
   return <div className="m1-funds">
     <div className="m1-funds-top">
       <Segments label="币种" value={currency} onChange={pickCurrency} items={(currencies.length ? currencies : ["USDT", "UVT"] as Currency[]).map(code => ({ value: code, label: code }))} />
-      <span className="m1-funds-time">{ready ? "数据时间 " + time(ready.evaluatedAt) + "（北京时间）" : null}</span>
+      <span className="m1-funds-time">{ready ? "数据时间 " + time(ready.evaluatedAt) + "（" + zone + "）" : null}</span>
       <IconButton aria-label="刷新资金" disabledReason={reloading || flows.kind === "loading" && Boolean(ready) ? "正在加载" : undefined} onClick={refresh}><RefreshCw size={16} aria-hidden /></IconButton>
     </div>
     {summary.kind === "loading" ? <BlockState state="loading" title="正在加载资金…" />
@@ -203,12 +221,12 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
           { value: "DEPOSIT", label: "充值" },
         ]} />
         {segment !== "UNFINISHED" && <div className="m1-funds-filter">
-          <span className="m1-funds-filter-label" id={"m1-funds-date-" + customerId}>提交日期（北京时间）<Explain label="提交日期的说明" content="按北京时间算，开始和结束当天都算在内。只填一头也可以。" /></span>
+          <span className="m1-funds-filter-label" id={"m1-funds-date-" + customerId}>提交日期（{zone}）<Explain label="提交日期的说明" content={"按" + zone + "算，开始和结束当天都算在内。只填一头也可以。"} /></span>
           <div className="m1-funds-filter-row">
             <span className="rd-filter-range m1-funds-dates" role="group" aria-labelledby={"m1-funds-date-" + customerId}>
-              <Input type="date" aria-label="开始日期" value={from} max={to || undefined} aria-invalid={datesInvalid || undefined} onChange={event => { setFrom(event.target.value); setPage(1); }} />
+              <Input type="date" aria-label="开始日期" value={from} max={to || undefined} aria-invalid={datesInvalid || undefined} onChange={event => pickDates(event.target.value, to)} />
               <span aria-hidden>至</span>
-              <Input type="date" aria-label="结束日期" value={to} min={from || undefined} aria-invalid={datesInvalid || undefined} onChange={event => { setTo(event.target.value); setPage(1); }} />
+              <Input type="date" aria-label="结束日期" value={to} min={from || undefined} aria-invalid={datesInvalid || undefined} onChange={event => pickDates(from, event.target.value)} />
             </span>
             <Check label={segment === "DEPOSIT" ? "只看已入账" : "只看已到账"} checked={onlyDone} onChange={event => { if (segment === "DEPOSIT") setOnlyCredited(event.target.checked); else setOnlySucceeded(event.target.checked); setPage(1); }} />
             <Button size="sm" variant="ghost" className="m1-funds-clear" disabledReason={filterActive ? undefined : "没有筛选条件"} onClick={clearFilters}>清除筛选</Button>

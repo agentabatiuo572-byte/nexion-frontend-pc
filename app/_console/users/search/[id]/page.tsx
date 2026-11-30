@@ -1442,7 +1442,7 @@ export default function UserDetailPage() {
   const fundUsdt: SupportFundCurrencySummary | undefined = fundRead?.summary?.currencies.find((row) => row.currency === "USDT");
   const fundKnown = (...keys: string[]) => Boolean(fundUsdt) && keys.every((key) => fundUsdt!.fieldStatuses[key] === "READY" || fundUsdt!.fieldStatuses[key] === "PARTIAL");
   const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : "—";
-  const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
+  const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : keys.some((key) => fundUsdt.fieldStatuses[key] === "FORBIDDEN") ? "你没有权限查看这一项。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
   const supportDeposit = fundMoney(fundUsdt?.deposit.total, "deposit.total", "deposit.count");
   const supportWithdrawal = fundMoney(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count");
   const supportUnfinished = fundMoney(fundUsdt?.unfinished.principal, "unfinished.count", "unfinished.principal");

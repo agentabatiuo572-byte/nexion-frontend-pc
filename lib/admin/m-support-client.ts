@@ -341,7 +341,8 @@ const FUND_STATUSES = ["READY", "PARTIAL", "UNKNOWN", "ERROR", "FORBIDDEN"] as c
 const FUND_DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
 /**
  * B153 资金叶字段：状态只挂在叶上（每个叶都要有），PARTIAL 只给 unfinished.*；READY、PARTIAL 的值按种类校验（金额是十进制字符串原精度，笔数是非负整数），
- * UNKNOWN、ERROR 的值必须是 null，FORBIDDEN 的值不收。返回按路径取的值和状态、原因。
+ * UNKNOWN、ERROR、FORBIDDEN 的值必须是 null（UNKNOWN 没给原因码不算错，显示「暂时无法确认。」）；有 PARTIAL 时 unknownCount 必须大于 0；
+ * 提现中笔数大于 0 时本金必须大于 0（B153：每笔计入的本金为正）。不合法按收到的数据不完整处理。返回按路径取的值和状态、原因。
  */
 export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Record<string, "amount" | "count" | "earliest">, field: string) {
   const statuses = object(row.fieldStatuses, `${field}.fieldStatuses`), rawReasons = object(row.reasons, `${field}.reasons`);
@@ -365,9 +366,12 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
         const stage = enumValue(earliest.stage, WITHDRAWAL_STAGES, `${at}.stage`);
         value = { withdrawalNo: nonempty(earliest.withdrawalNo, `${at}.withdrawalNo`), stage, submittedAt: timestamp(earliest.submittedAt, `${at}.submittedAt`) } satisfies FundEarliestWithdrawal;
       }
-    } else if (status !== "FORBIDDEN" && raw !== null && raw !== undefined) malformed(at);
+    } else if (raw !== null && raw !== undefined) malformed(at);
     fieldStatuses[path] = status; values[path] = value;
   }
+  if (Object.values(fieldStatuses).includes("PARTIAL") && !(((values["unfinished.unknownCount"] as number | null) ?? 0) > 0)) malformed(`${field}.unfinished.unknownCount`);
+  const principalPath = Object.hasOwn(leaves, "unfinished.principal") ? "unfinished.principal" : "unfinished.principalTotalUsdt";
+  if (((values["unfinished.count"] as number | null) ?? 0) > 0 && !/[1-9]/.test(String(values[principalPath] ?? ""))) malformed(`${field}.${principalPath}`);
   return { fieldStatuses, reasons, value: <T,>(path: string) => values[path] as T | null };
 }
 const FUNDS_UNREADABLE: SupportListFunds = { status: "ERROR", evaluatedAt: null, usdtAvailable: null, uvtAvailable: null, deposit: null, withdrawal: null, unfinished: null, fieldStatuses: {}, reasons: {} };
@@ -378,9 +382,8 @@ function listFunds(value: unknown): SupportListFunds {
     if (enumValue(row.status, ["READY", "ERROR"] as const, "customer.funds.status") === "ERROR") return FUNDS_UNREADABLE;
     const leaves = parseSupportFundLeaves(row, LIST_FUND_LEAVES, "customer.funds");
     const s = leaves.fieldStatuses;
-    // 金额和它的笔数同一批凭证、同一状态；提现中有已知也有未知的单才是 PARTIAL，这时 unknownCount 大于 0。
+    // 金额和它的笔数同一批凭证、同一状态（PARTIAL 和 unknownCount 在 parseSupportFundLeaves 里核对）。
     if (s["deposit.totalUsdt"] !== s["deposit.count"] || s["withdrawal.principalTotalUsdt"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principalTotalUsdt"]) malformed("customer.funds.pairs");
-    if (s["unfinished.count"] === "PARTIAL" && !((leaves.value<number>("unfinished.unknownCount") ?? 0) > 0)) malformed("customer.funds.unfinished");
     return {
       status: "READY",
       evaluatedAt: timestamp(row.evaluatedAt, "customer.funds.evaluatedAt"),

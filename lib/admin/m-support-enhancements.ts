@@ -3,7 +3,7 @@ import { supportClient, supportRequest, SupportClientError, parseSupportFundLeav
 import { parseSupportCustomerStatistics, type SupportCustomerStatistics } from "./support-analytics-client.ts";
 import { parseSupportInvitationInviterDetail, type SupportInvitationInviterDetail } from "./invitation-read-contract.ts";
 import { SUMMARY_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundFlowsGroup, type SupportFundSummary } from "./support-funds.ts";
-import { businessOffsetMinutes, parseBusinessTime } from "./business-time.ts";
+import { businessOffsetMinutes } from "./business-time.ts";
 export type SupportGroup = { status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR"; data: Record<string, unknown> | null; evaluatedAt: string };
 export type SupportFinanceFieldStatus = SupportGroup["status"] | "PARTIAL";
 export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & {
@@ -123,7 +123,6 @@ function parseFundSummary(v: unknown): SupportFundSummary {
     const leaves = parseSupportFundLeaves(row, SUMMARY_FUND_LEAVES, "fundSummary.currency");
     const s = leaves.fieldStatuses;
     if (s["deposit.total"] !== s["deposit.count"] || s["withdrawal.principal"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principal"]) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.pairs");
-    if (s["unfinished.count"] === "PARTIAL" && !((leaves.value<number>("unfinished.unknownCount") ?? 0) > 0)) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.unfinished");
     return {
       currency: enumOf(row.currency, ["USDT", "UVT"] as const),
       available: leaves.value("available"),
@@ -141,7 +140,18 @@ const dayStart = (day: string, plusDays = 0) => new Date(Date.parse(`${day}T00:0
 type FundFlowsAsk = { pageNum: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string };
 const decimalText = (v: unknown, field: string) => { if (typeof v !== "string" || !/^-?\d+(\.\d+)?$/.test(v)) throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`); return v; };
 const nullableDecimal = (v: unknown, field: string) => v === null || v === undefined ? null : decimalText(v, field);
-const sameInstant = (echo: unknown, sent: string | undefined) => sent === undefined ? echo === null : typeof echo === "string" && parseBusinessTime(echo) === Date.parse(sent);
+/** 回显的 from、to 必须带时区（Z 或 ±hh:mm，B153）；按时刻比，等价偏移和毫秒位数不同都算一致。不带时区的按回显不一致处理。 */
+const ZONED_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const sameInstant = (echo: unknown, sent: string | undefined) => sent === undefined ? echo === null : typeof echo === "string" && ZONED_INSTANT.test(echo) && Date.parse(echo) === Date.parse(sent);
+/** M3 资金流水（不带 kind）：行上没有 withdrawalStage 是旧后端，照原状态词显示；给了就必须是 B153 的阶段，认不出按收到的数据不完整处理（ST-37）。 */
+function parseLegacyFlows(v: unknown): SupportGroup {
+  const g = parseSupportGroup(v);
+  if (g.data && Array.isArray(g.data.records)) for (const value of g.data.records) {
+    const r = obj(value, "flow");
+    if (r.kind === "WITHDRAWAL" && r.withdrawalStage !== undefined && !WITHDRAWAL_STAGES.includes(r.withdrawalStage as never)) throw new Error("SUPPORT_CONTRACT_MALFORMED:flows.row.stage");
+  }
+  return g;
+}
 /**
  * B153 资金视图记录：先看分组本身的状态，READY 时核对回显（kind、group、currency、from、to 都要和这次请求一致，没有回显算不一致）和每一行
  * （类型、币种、提现阶段和分组相符、条数和页码对得上），对不上按收到的数据不完整处理（ST-37）。
@@ -192,7 +202,7 @@ export const supportEnhancements = {
     return performance.generation === "LEGACY" ? legacy() : parseSupportProfile(response, performance);
   },
   devices: (customerId: string, pageNum: number, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/devices${query({ pageNum, pageSize: 10 })}`, parseSupportGroup, { signal }),
-  flows: (customerId: string, filters: { pageNum: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, parseSupportGroup, { signal }),
+  flows: (customerId: string, filters: { pageNum: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, parseLegacyFlows, { signal }),
   /** B153 单客户资金概要。null 是旧后端：路由不存在（404 RESOURCE_NOT_FOUND，GlobalExceptionHandler.handleNoResource），页面写「这里暂时看不到资金」，不当成客户范围被收回。 */
   async fundSummary(customerId: string, signal?: AbortSignal): Promise<SupportFundSummary | null> {
     try {

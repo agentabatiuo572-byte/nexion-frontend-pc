@@ -353,7 +353,7 @@ export function Decision({ note, explain, danger, others, primary }: { note?: Re
 /** 搜索框不算填内容，打了字照样能关。 */
 const SEARCH_INPUT = 'input[type="search"], [role="searchbox"], [data-search]';
 
-export function Modal({ title, sub, icon, tone = "neutral", onClose, children, footer, wide = false, busy = false, dirty = false, className, style, returnFocus }: {
+export function Modal({ title, sub, icon, tone = "neutral", onClose, children, footer, wide = false, busy = false, dirty = false, className, style, returnFocus, inputScope }: {
   title: ReactNode;
   /** 标题下面一行：生效方式、能不能撤销这类后果标签，或对象编号。 */
   sub?: ReactNode;
@@ -371,6 +371,8 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
   /** 贴着触发器定位时传位置变量，比如会话页的快捷内容选择层。 */
   style?: CSSProperties;
   returnFocus?: () => HTMLElement | null;
+  /** 同一个框里换步骤（比如详情子页和确认这一步）时传当前步骤：一变就忘掉上一步填过的内容，Esc 和点空白按新步骤的 dirty 判断。不传时行为不变。 */
+  inputScope?: unknown;
 }) {
   const surface = useRdSurface();
   const focus = useFocusHandoff(true, returnFocus);
@@ -382,6 +384,7 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
   const focusTarget = useRef<HTMLElement | null>(null);
   // 填过内容后按 Esc 一直不关，只提示要关请点 ×（OP-46）；接着打字就收起提示。
   const [escHinted, setEscHinted] = useState(false);
+  useEffect(() => { typed.current = picked.current = false; setEscHinted(false); }, [inputScope]);
   const close = () => { if (!busy) onClose(); };
   const escText = "填过内容，按 Esc 不会关闭；要放弃请点右上角 ×";
   // rd 下拉、分段这类点选选中过一次，和原生勾选一样一直算填过内容（下拉弹层挂在框外，事件按组件树传到这里）。
