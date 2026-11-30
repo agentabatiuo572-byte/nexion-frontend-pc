@@ -515,10 +515,14 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
     return { ...accepted, items: display.items.map(item => accepted.items.find(other => other.type === item.type)
       ?? (sameWindow ? item : { ...item, check: { state: "failed" as const, text: "这一版数据变了，重新检查后再提交。" } })) };
   };
-  const deliverSubmit = async (record: Extract<SavedExport, { action: "SUBMIT" }>) => {
+  const submittedRows = (value: unknown, types: readonly ExportType[]) => {
+    const { rows } = parseBatch(value);
+    if (JSON.stringify(rows.map(row => row.type).sort()) !== JSON.stringify([...types].sort())) invalid("export.batchTypes");
+    return rows;
+  };
+  const deliverSubmit = async (record: SavedSubmit) => {
     try {
-      const { rows: result } = await post("", record.body, parseBatch, record.commandKey);
-      if (JSON.stringify(result.map(row => row.type).sort()) !== JSON.stringify([...record.body.types].sort())) invalid("export.batchTypes");
+      const result = await post("", record.body, value => submittedRows(value, record.body.types), record.commandKey);
       forget(record);
       return result;
     } catch (error) {
@@ -527,6 +531,17 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
         const drafts = draftsFor(operator);
         if (drafts) drafts.submit = restoredDraft(record);
       } else if (outcomeUnknown(error)) {
+        let result: ExportSubmitted[] | undefined;
+        try {
+          const found = await receipt("/command-receipt", record.commandKey);
+          if (found.status === "SUCCEEDED") result = submittedRows(found.batch, record.body.types);
+        } catch (lookupError) {
+          if (isSupportSessionExpired(lookupError)) throw lookupError;
+        }
+        if (result) {
+          forget(record);
+          return result;
+        }
         throw new ExportOutcomeUnknownError("提交后没收到结果，请查询原操作。");
       }
       forget(record);
