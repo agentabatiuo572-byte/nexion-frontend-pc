@@ -11,7 +11,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CircleSlash, EyeOff, Gem, GraduationCap, Plus, Rocket, Shield, Users, Zap, type LucideIcon } from "lucide-react";
 import { Button, Decision, Drawer, Field, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
-import { displayAdminError } from "@/lib/admin/error-messages";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount } from "@/lib/admin/i6-amount";
 import { i6HasCopyText } from "@/lib/admin/i6-copy-quality";
 import { amountDisplay } from "@/lib/format";
@@ -133,6 +132,10 @@ export function mapCourseLanguages(form: CourseForm, required: readonly Operatin
 }
 
 type Missing = { key: string; text: string; need?: boolean };
+function courseRewardRangeError(spec: CourseSpec): string {
+  return `课程奖励须在 ${spec.rewardMin}–${spec.rewardMax} UVT 范围内，请填写有效金额后提交。`;
+}
+
 function courseRewardPrecisionError(value: string | undefined): string | undefined {
   if ((value?.split(".")[1]?.length ?? 0) > I6_COURSE_REWARD_DECIMALS) {
     return `完成奖励最多填 ${I6_COURSE_REWARD_DECIMALS} 位小数。`;
@@ -144,7 +147,7 @@ export function courseFormMissing(spec: CourseSpec, state: CourseForm): Missing[
   const missing: Missing[] = [];
   const needs = (key: string, text: string) => {
     if (!i6HasCopyText(state[key] ?? "")) missing.push(key === "reward"
-      ? { key, text: displayAdminError("LEARNING_REWARD_OUT_OF_RANGE") } : { key, text, need: true });
+      ? { key, text: courseRewardRangeError(spec) } : { key, text, need: true });
   };
   const NAMES: Record<string, string> = { slug: "课程标识", category: "分类", format: "形式", difficulty: "难度", duration: "预计时长", reward: "完成奖励", titleZh: "中文标题", titleEn: "英语标题", titleVi: "越南语标题", bodyZh: "中文正文", bodyEn: "英语正文", bodyVi: "越南语正文" };
   Object.keys(NAMES).forEach((key) => needs(key, NAMES[key]));
@@ -296,7 +299,7 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
   const missing = useMemo(() => spec ? courseFormMissing(spec, completed) : [], [spec, completed]);
   if (!spec) return null;
   const rewardPrecisionError = courseRewardPrecisionError(form.reward);
-  const rewardError = rewardPrecisionError ?? (missing.some(item => item.key === "reward") ? displayAdminError("LEARNING_REWARD_OUT_OF_RANGE") : undefined);
+  const rewardError = rewardPrecisionError ?? (missing.some(item => item.key === "reward") ? courseRewardRangeError(spec) : undefined);
   const set = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }));
   const err = (key: string) => { const item = tried ? missing.find((row) => row.key === key) : undefined; return item ? (item.need ? `请填${item.text}` : item.text) : undefined; };
   const quizCount = Math.max(1, Number(form.quizCount || 1));
