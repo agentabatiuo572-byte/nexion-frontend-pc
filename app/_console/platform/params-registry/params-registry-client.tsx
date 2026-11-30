@@ -4,13 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Ban, CircleCheck, Database, Globe2, Lock, Power, RefreshCw, Search, SlidersHorizontal, Siren } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Cell, Conclusion, ControlCard, ControlGrid, Explain, FilterBar, FilterField, Fold, Input, Notice,
   PageHeader, Panel, RdPage, Select, StatusTag, Table, Td, Th, Tr,
 } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { A5LoadError, fetchA5Registry, type A5LoadErrorKind } from "@/lib/admin/a5-client";
 import type { A5RegistryOverview, A5RegistryRow } from "@/lib/admin/a5-contract";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, businessListTime } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 // 与 E6 共用同一份安装包地址判定(zentao #156):E6 已判为无效的值,A5 不得再把它
@@ -100,19 +101,15 @@ const SOURCE_STATUS: Record<string, { label: string; tone: "ok" | "warn" | "neut
   EMPTY: { label: "无记录", tone: "neutral" },
 };
 
-/** 后端时间是不带时区的存储时间；解析不了的原文（「默认值」「暂无变更记录」）照原样写。 */
-const stamp = (value: string) => formatBusinessTimeCompact(value, value);
 
 /** 归属页现在的菜单名：后端登记的名称可能是旧名，同一页全站只用一个名字。 */
 function ownerName(row: A5RegistryRow) {
   return findByPath(row.ownerRoute.split(/[?#]/, 1)[0])?.l2.name ?? operatorCopyText(row.ownerLabel);
 }
 
-/** 日期和时刻分两段：窄屏时时刻换到第二行，不截断。 */
+/** 列表和页头的时间用短格式（TX-26）；解析不了的原文（「默认值」「暂无变更记录」）照原样写。 */
 function TimeText({ value }: { value: string }) {
-  const text = stamp(value);
-  const at = text.indexOf(" ");
-  return at < 0 ? <>{text}</> : <span className="a5-time"><span>{text.slice(0, at)}</span> <span>{text.slice(at + 1)}</span></span>;
+  return businessListTime(value).iso ? <ListTime value={value} /> : <>{value}</>;
 }
 
 export function PlatformParamsRegistry() {
@@ -170,7 +167,7 @@ export function PlatformParamsRegistry() {
   const header = (
     <PageHeader pageId="A5" title="平台参数目录" summary="查一个参数现在的值，再去它所在的页面修改。"
       readOnly="这页只能查看，修改要去参数所在的页面"
-      meta={overview ? <>读取于 {stamp(overview.observedAt)}（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : undefined}
+      meta={overview ? <>读取于 <TimeText value={overview.observedAt} />（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : undefined}
       actions={<Button icon={<RefreshCw size={14} aria-hidden />} onClick={() => void load()}>刷新</Button>} />
   );
 
@@ -312,7 +309,7 @@ export function PlatformParamsRegistry() {
       : !known ? <StatusTag tone="warn">状态待核实</StatusTag>
         : on ? <StatusTag tone="ok">在线</StatusTag> : <StatusTag tone="warn" icon={Power}>已关停</StatusTag>;
     const changed = !row.updatedAt || row.updatedAt === "未知" ? "最近变更 —"
-      : Number.isFinite(Date.parse(row.updatedAt.replace(" ", "T"))) ? `最近变更 ${stamp(row.updatedAt)}` : operatorCopyText(row.updatedAt);
+      : Number.isFinite(Date.parse(row.updatedAt.replace(" ", "T"))) ? <>最近变更 <ListTime value={row.updatedAt} /></> : operatorCopyText(row.updatedAt);
     return (
       <ControlCard key={row.canonicalKey} title={name} icon={isGeo ? Globe2 : Power} tone={on ? "ok" : "warn"} attention={!on}
         explain={[{ k: "这是什么", v: operatorCopyText(row.description) }, { k: "时间", v: "最近一次变更的时间，不是读取时间" }, { k: "参数键", v: row.canonicalKey }]}

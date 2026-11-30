@@ -12,7 +12,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { Activity, Ban, CalendarClock, CircleHelp, CircleOff, Copy, Gauge, Hourglass, Megaphone, RefreshCw, ShieldAlert, ShieldCheck, Siren, SlidersHorizontal, ToggleLeft, TriangleAlert, type LucideIcon } from "lucide-react";
-import { BlockState, Button, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, IconButton, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, TodoItem, TodoList, useTabIds, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, IconButton, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, TodoItem, TodoList, useTabIds, type StateTone } from "@/app/components/rd";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -21,7 +21,7 @@ import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { a3ContentVersionConflict, a3Deduplicates, a3HasOriginalReceipt, isA3ContentCommand, useA3Commands, type A3Command, type A3ContentComparison } from "@/lib/admin/a3-mutations";
 import { fetchBusinessCalendar } from "@/lib/admin/business-calendar-client";
 import { fetchPlatformExperienceConfig } from "@/lib/admin/platform-experience-client";
-import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact, businessListTime } from "@/lib/admin/business-time";
 import { toast as notify } from "@/lib/store/ui";
 import {
   fetchA3Overview,
@@ -88,6 +88,8 @@ function grouped(value: number) {
 }
 
 const timeText = (value: string) => formatBusinessTimeCompact(value, value && value.trim() ? value : "—");
+/** 卡片、列表里的时间用短格式（TX-26）；读不出的原文（「未知」）照原样写。 */
+const listTime = (value: string) => businessListTime(value).iso ? <ListTime value={value} /> : timeText(value);
 /** 探针读数里后端写的「N 秒」换成天、小时、分钟，只改显示（和用户行为事件页「最久已等」同一写法）。 */
 const metricText = (metric: string) => metric.replace(/(\d+) 秒/g, (_, raw: string) => {
   const seconds = Number(raw);
@@ -140,7 +142,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mutating, setMutating] = useState<string | null>(null);
-  const [readAt, setReadAt] = useState("");
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [calendar, setCalendar] = useState<A3CalendarSummary | null>(null);
   const [content, setContent] = useState<A3ContentSummary | null>(null);
   const [calendarNonce, setCalendarNonce] = useState(0);
@@ -205,7 +207,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
       current.current = { ...current.current, overview: next };
       setOverview(next);
       overviewReady.current = true;
-      setReadAt(businessClock(Date.now()));
+      setReadAt(Date.now());
       return true;
     } catch (error) {
       if (!quiet) setOverview(null);
@@ -658,7 +660,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
               effect={flag.key === "ops.maintenanceBanner" ? "开启：后台顶部出现维护提示；关闭：提示收起" : `影响 ${consumerLabel(flag.consumer)}`}
               note={<>开关代码 {flag.key} · 谁能改：{flag.resourceOwner}</>}
               value={<StatusTag tone={on ? "warn" : flag.status === "off" ? "neutral" : "progress"} icon={on ? Megaphone : flag.status === "off" ? CircleOff : undefined}>{on ? "已开启" : flag.status === "off" ? "已关闭" : "部分开放"}</StatusTag>}
-              sub={`最近变更 ${timeText(flag.lastChange)}`}
+              sub={<>最近变更 {listTime(flag.lastChange)}</>}
               action={flag.writable
                 ? <Button size="sm" loading={mutating === flag.key} disabledReason={commands.find(`flag:${flag.key}`) ? "结果未知" : !overviewReady.current ? "正在加载" : mutating && mutating !== flag.key ? "另一项正在提交" : undefined} onClick={() => flagChg(flag)}>{on ? "关闭" : "开启"}</Button>
                 : <span className="rd-note">只读</span>} />;
@@ -699,7 +701,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
                 </>}
                 {!isRate && !isThreshold && <div><dt>说明</dt><dd>{param.desc || "—"}</dd></div>}
               </dl>
-              <p className="a3-param-foot"><span className="rd-keep">可设 {grouped(param.min)}–{grouped(param.max)} {param.unit}</span> · <span className="rd-keep">最近变更 {timeText(param.lastChange)}（{businessZone().label}）</span></p>
+              <p className="a3-param-foot"><span className="rd-keep">可设 {grouped(param.min)}–{grouped(param.max)} {param.unit}</span> · <span className="rd-keep">最近变更 {listTime(param.lastChange)}（{businessZone().label}）</span></p>
             </Panel>
           );
         })}
@@ -730,7 +732,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
             return <li key={gate.key} data-down={gate.up ? undefined : ""}>
               <span className="a3-gate-name">{gate.name}</span>
               <StatusTag tone={state.tone} icon={state.icon}>{state.text}</StatusTag>
-              <span className="a3-gate-meta">{/^\d{4}-\d{2}-\d{2}T/.test(gate.lastChange) ? timeText(gate.lastChange) : gate.lastChange ? gate.lastChange.split(" · ").map((part, index) => <span key={index} className="rd-keep">{index > 0 && " · "}{part}</span>) : "—"}</span>
+              <span className="a3-gate-meta">{/^\d{4}-\d{2}-\d{2}T/.test(gate.lastChange) ? listTime(gate.lastChange) : gate.lastChange ? gate.lastChange.split(" · ").map((part, index) => <span key={index} className="rd-keep">{index > 0 && " · "}{part}</span>) : "—"}</span>
             </li>;
           })}
         </ul>}
@@ -747,7 +749,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
                 <StatusTag tone={state.tone} icon={state.icon}>{state.text}</StatusTag>
               </span>
               <span className="a3-health-metric">{row.metric ? metricText(row.metric).split(" · ").map((part, index, parts) => index < parts.length - 1 ? <span key={index}><span className="rd-keep">{part} ·</span> </span> : <span key={index} className="rd-keep">{part}</span>) : "—"}</span>
-              <span className="a3-health-time">{row.stale ? "这次没测到，不能算正常" : `检测于 ${timeText(row.observedAt)}`}</span>
+              <span className="a3-health-time">{row.stale ? "这次没测到，不能算正常" : <>检测于 {listTime(row.observedAt)}</>}</span>
             </li>;
           })}
         </ul>}
@@ -778,7 +780,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
     {versionManager && <AppVersionManager key={session?.adminId} />}
     <div className="a3-page" hidden={versionManager}>
       <PageHeader pageId="A3" title="系统配置" summary="平台时区、App 分享下载、公开说明和全局开关。"
-        meta={readAt ? `${readAt} 读取（${businessZone().label}）` : undefined}
+        meta={readAt !== null ? <><ListTime value={readAt} /> 读取（{businessZone().label}）</> : undefined}
         readOnly={!anyWrite && overview ? "你只能查看" : undefined}
         actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refreshOverview(); setCalendarNonce((value) => value + 1); }}>刷新</Button>} />
 
@@ -822,7 +824,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
           sub={overview ? `共 ${systemHealth.length} 项` : undefined} surface={badHealth.length ? "danger" : healthAbnormal ? "warn" : undefined}
           onOpen={() => pickTab("status")} openLabel="看系统运行状况" />
         <Stat icon={Megaphone} tone="role-other" label="维护公告横幅" value={!banner ? "—" : banner.status === "on" ? "开着" : "关着"}
-          sub={banner ? `最近变更 ${timeText(banner.lastChange)}` : undefined} surface={banner?.status === "on" ? "warn" : undefined}
+          sub={banner ? <>最近变更 {listTime(banner.lastChange)}</> : undefined} surface={banner?.status === "on" ? "warn" : undefined}
           onOpen={() => pickTab("switches")} openLabel="看维护公告横幅" />
         <Stat icon={Gauge} tone="role-2" label="全局限流" value={rateValue === null ? "—" : grouped(rateValue)} unit={rateValue === null ? undefined : "次/分钟"}
           sub={rateValue === null ? undefined : `每账号每类接口 ${grouped(rateBudget(rateValue).perAccount)} 次/分钟`}

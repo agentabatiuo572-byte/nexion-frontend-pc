@@ -11,6 +11,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Ban, CheckCircle2, Copy, Eye, Inbox, Info, ListChecks, LogOut, RefreshCw, SearchCheck, ShieldCheck, Snowflake, User, UserRound } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton,
   InlineMeter, InlineRetry, Input, JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal,
   Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
@@ -22,7 +23,7 @@ import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { fetchAccountDeletion, fetchAccountDeletions, updateAccountDeletion, AccountDeletionRequestError, type AccountDeletionRequest, type AccountDeletionStatus } from "@/lib/admin/account-deletion-client";
 import { A2OutcomeUncertainError, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { nexGridBrandText, operatorNicknameText, platformSessionDeviceText, userNicknameText } from "@/lib/admin/brand-copy";
-import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, parseBusinessTime, businessStamp } from "@/lib/admin/business-time";
 import { formatAccountStatus, formatC1DeviceStatus, formatC1RiskBand, formatC1SessionStatus, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
@@ -1499,7 +1500,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
     <PageHeader pageId="C2" title="账户操作" summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
       back={back ? <Link href={back.href} prefetch={false}><ArrowLeft size={14} aria-hidden /> {back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)} 读取（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
+        <span>{readAt && <><ListTime value={readAt} /> 读取（{zone}）</>}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={overview.loading || deletionCounts.loading} onClick={refreshAll}>刷新</Button>
       </span>}
       readOnly={canWriteAny ? undefined : "你只能查看；冻结、名单和注销审核要有对应权限的同事办。"}
@@ -1601,7 +1602,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
     : null;
   const staleNotice = overviewStale && (
     <Notice tone="warn" action={<Button size="sm" loading={overview.loading} onClick={() => void loadOverview()}>重试</Button>}>
-      刷新没成功，下面是 {readAt ? businessClock(readAt) : "—"}（{zone}）读取的数据；列表内的冻结、恢复、结束只读视图及名单操作先暂停。
+      刷新没成功，下面是 {readAt ? businessStamp(readAt) : "—"}（{zone}）读取的数据；列表内的冻结、恢复、结束只读视图及名单操作先暂停。
     </Notice>
   );
 
@@ -1674,10 +1675,10 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                         <Td grow><Cell main={<span data-mono>{text(account.userNo, id)}</span>} sub={userNicknameText(text(account.nickname), account.phoneMasked)} /></Td>
                         {frozenView ? <>
                           <Td><Cell main={freezeSourceText(account.freezeSource)} sub={freezeReasonText(account)} title={freezeReasonText(account)} /></Td>
-                          <Td data-fit=""><Cell num main={timeText(account.frozenAt)} sub={text(account.freezeOperator)} /></Td>
+                          <Td data-fit=""><Cell num main={<ListTime value={account.frozenAt} />} sub={text(account.freezeOperator)} /></Td>
                           <Td align="right">{stuck > 0 ? <StatusTag tone="warn">{`${stuck.toLocaleString("en-US")} 笔`}</StatusTag> : <Cell num main="0 笔" />}</Td>
                         </> : <Td><AccountStatusTag status={account.status} table /></Td>}
-                        <Td data-fit=""><Cell num main={timeText(account.registeredAt)} /></Td>
+                        <Td data-fit=""><Cell num main={<ListTime value={account.registeredAt} />} /></Td>
                         {accountActions && <Td sticky="end">{rowAction(account)}</Td>}
                       </Tr>
                     );
@@ -1720,7 +1721,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                     const ttl = count(row.ttlMinutes) ?? 0;
                     return (
                       <Tr key={no} selected={trace?.sessionNo === no} aria-label={`查看记录 ${no}`} onOpen={() => setTrace(row)}>
-                        <Td><Cell main={<span data-mono>{no}</span>} sub={timeText(row.createdAt)} /></Td>
+                        <Td><Cell main={<span data-mono>{no}</span>} sub={<ListTime value={row.createdAt} />} /></Td>
                         <Td><Cell main={<>{text(row.operator)} → <span data-mono>{text(row.userNo)}</span></>} /></Td>
                         <Td><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>
                         <Td>{active ? <InlineMeter value={ttl > 0 ? left / ttl : 0} text={`剩 ${left} 分钟`} tone="progress" /> : <span className="rd-weak">—</span>}</Td>
@@ -1770,8 +1771,8 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                         {/* 只有生效中的禁入用红；已移出、已到期降成灰，图标留着分得清禁入和信任（VS-21）。 */}
                         <Td><StatusTag tone={!active ? "done" : upper(entry.kind) === "BLOCK" ? "danger" : "neutral"} icon={upper(entry.kind) === "BLOCK" ? Ban : ShieldCheck}>{listKindText(entry.kind)}</StatusTag></Td>
                         <Td><StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag></Td>
-                        <Td><Cell num main={active ? (entry.expiresAt ? timeText(entry.expiresAt) : "长期") : <span className="rd-weak">{entry.expiresAt ? timeText(entry.expiresAt) : "长期"}</span>} /></Td>
-                        <Td grow><Cell main={text(entry.reason)} sub={`${text(entry.createdBy)} · ${timeText(entry.createdAt)}`} title={text(entry.reason)} /></Td>
+                        <Td><Cell num main={active ? (entry.expiresAt ? <ListTime value={entry.expiresAt} /> : "长期") : <span className="rd-weak">{entry.expiresAt ? <ListTime value={entry.expiresAt} /> : "长期"}</span>} /></Td>
+                        <Td grow><Cell main={text(entry.reason)} sub={<>{text(entry.createdBy)} · <ListTime value={entry.createdAt} /></>} title={text(entry.reason)} /></Td>
                         {canManageLists && <Td sticky="end">{active && <Button size="sm" disabled={busy && opening !== `listRemove|${id}`} loading={opening === `listRemove|${id}`} disabledReason={listBlock(`list|${id}`)} onClick={() => void confirmRemoveList(entry)}>移出名单</Button>}</Td>}
                       </Tr>
                     );
@@ -1886,7 +1887,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                     <Td grow><Cell main={platformSessionDeviceText(text(row.deviceName))} sub={<span data-mono>{maskedSessionId(row.refreshTokenId)} · {text(row.clientIpMasked)}</span>} /></Td>
                     <Td><StatusTag tone={isActiveSession(row) ? "ok" : "done"}>{formatC1SessionStatus(row.status)}</StatusTag></Td>
                     {/* 已撤销、已过期的登录没有「到期」可言，写「—」（建议 10）。 */}
-                    <Td><Cell num main={isActiveSession(row) ? timeText(row.expiresAt) : <span className="rd-weak">—</span>} /></Td>
+                    <Td><Cell num main={isActiveSession(row) ? <ListTime value={row.expiresAt} /> : <span className="rd-weak">—</span>} /></Td>
                   </Tr>
                 ))}
               </tbody>
