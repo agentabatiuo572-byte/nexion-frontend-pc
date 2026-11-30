@@ -50,7 +50,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 | 多行输入 | `Textarea`，放进 `Field`；字数传 `count`，写在框的右下角 | `filter-bar.tsx` |
 | 中、越、英三语正文 | `LocaleTabs`，切语言不动其他语言的内容，缺内容的页签写「缺失」 | `locale-tabs.tsx` |
 | 下拉、排序 | `Select`；放进 `Field` 自动接上 `id`、`aria-describedby`、`aria-invalid` | `select.tsx` |
-| 可输可选：边打字边从服务端候选里选一项（选账户、选用户） | `SearchSelect`；交互照 Ant Design AutoComplete、Select showSearch：点框、打字或按 ↓ 展开（聚焦本身不展开），第一项默认高亮，方向键移动（到头绕回，高亮项滚进可视区）、Enter 选中、Esc 收起，Tab 和点外面收起，鼠标移到哪项高亮哪项，输入法组合中按键不动候选；查询、防抖、丢弃过期结果由页面做，远程搜索传 `optionsFor`（这组候选按哪段输入查的，没查过传 null），和框里的字不一样就写「搜索中…」、回车不选（Ant Design Select 远程搜索：输入一变就不留旧候选），组件只管弹层、键盘、读屏（combobox 加 `aria-activedescendant`）和搜索中、无匹配、查询失败带「重试」三种状态；右边弱字传 `extra`（比如脱敏手机号），已选的传 `selected` 打勾；放进 `Field` 自动接上 `id` 和错误。选项是固定几个时用 `Select` | `search-select.tsx` |
+| 可输可选：边打字边从服务端候选里选一项（选账户、选用户） | `SearchSelect`；交互照 Ant Design AutoComplete、Select showSearch：点框、打字或按 ↓ 展开（聚焦本身不展开），第一项默认高亮，方向键移动（到头绕回，高亮项滚进可视区）、Enter 选中、Esc 收起，Tab 和点外面收起，鼠标移到哪项高亮哪项，输入法组合中按键不动候选；查询、防抖、丢弃过期结果由页面做，远程搜索传 `optionsFor`（这组候选按哪段输入查的，没查过传 null），和框里的字不一样就写「搜索中…」、回车不选（Ant Design Select 远程搜索：输入一变就不留旧候选），组件只管弹层、键盘、读屏（combobox 加 `aria-activedescendant`）和搜索中、无匹配、查询失败带「重试」三种状态；右边弱字传 `extra`（比如脱敏手机号），已选的传 `selected` 打勾；选项多、要分组时（ST-68）每项传 `group`，同组连续排，组名照 `Select` 的组名样子写在组上面、不能选；放进 `Field` 自动接上 `id` 和错误。选项是固定几个时用 `Select` | `search-select.tsx` |
 | 单条详情、长表单 | `Drawer`，底部用 `Decision` | `overlay.tsx` |
 | 详情开头 3～5 行 | `JudgmentPoints` | `judgment.tsx` |
 | 详情、确认框里成对的名称和值 | `Facts`、`Fact`；确认框的关键数字传 `lead`（每框最多一个，放第一行），值是不带数字的文字时按普通的值显示，大字只给数字；带含义的值传 `tone`；状态变化写 `Change`（改后蓝），已经生效的变化传 `settled`（新值正文色），改后的值本身有问题（扣成负数、低于红线）传 `tone`；值是「—」时自动弱化。放在 `Modal` 里自动带浅底 | `facts.tsx` |

@@ -20,10 +20,10 @@ import "./m1-customer-funds.css";
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
 type Currency = "USDT" | "UVT";
 const PAGE_SIZE = 10;
-const STAGE_ICON: Record<WithdrawalStage, LucideIcon> = { REVIEW: Clock3, WAITING: Hourglass, APPROVED: Send, PAYING: LoaderCircle, FROZEN: Snowflake, RECONCILING: ScanSearch, FAILED_UNREFUNDED: CircleX, RETURNED: Undo2, SUCCEEDED: CircleCheck, UNKNOWN: CircleHelp };
+export const STAGE_ICON: Record<WithdrawalStage, LucideIcon> = { REVIEW: Clock3, WAITING: Hourglass, APPROVED: Send, PAYING: LoaderCircle, FROZEN: Snowflake, RECONCILING: ScanSearch, FAILED_UNREFUNDED: CircleX, RETURNED: Undo2, SUCCEEDED: CircleCheck, UNKNOWN: CircleHelp };
 const CREDITED_CODES = new Set(["CREDITED", "CONFIRMED", "SUCCESS", "POSTED", "PAID", "COMPLETED"]);
 /** 充值行的颜色：已入账绿（筛成只看已入账时灰字加图标，VS-21），拒付要人注意，失败红，进行中蓝，取消、过期、已退款灰。 */
-function depositTone(status: string, onlyCredited: boolean): StateTone {
+export function depositTone(status: string, onlyCredited: boolean): StateTone {
   if (CREDITED_CODES.has(status)) return onlyCredited ? "neutral" : "ok";
   if (/^(CHARGEBACK|DISPUTED)/.test(status)) return "warn";
   if (["FAILED", "DECLINED", "ABNORMAL"].includes(status)) return "danger";
@@ -34,13 +34,13 @@ function depositTone(status: string, onlyCredited: boolean): StateTone {
 const time = (value: string | null | undefined) => value ? formatBusinessTimeCompact(value, "—") : "—";
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
 /** 十进制字符串按位对齐后比较 a + b 是否等于 c，不转浮点。 */
-function sumEquals(a: string, b: string, c: string): boolean {
+export function sumEquals(a: string, b: string, c: string): boolean {
   const scale = Math.max(...[a, b, c].map(v => (v.split(".")[1] ?? "").length));
   const big = (v: string) => { const [i, f = ""] = v.split("."); return BigInt(i + f.padEnd(scale, "0")); };
   try { return big(a) + big(b) === big(c); } catch { return false; }
 }
 /** 单号中间省略：留前 16 位和后 16 位（boards 03a）；悬停看原生 title，键盘聚焦时出气泡写全文（ST-04、TX-28）。 */
-function OrderNo({ value }: { value: string }) {
+export function OrderNo({ value }: { value: string }) {
   const [focused, setFocused] = useState(false);
   const cut = value.length > 33;
   const text = cut ? value.slice(0, 16) + "…" + value.slice(-16) : value;
