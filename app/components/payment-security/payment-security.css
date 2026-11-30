@@ -22,3 +22,17 @@
 /* 改版页面的处置审计：每条理由下面单起一行审计编号，等宽字，整串一次选中便于复制。 */
 .ps-audit-ref{display:block;margin-top:4px;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
 .ps-audit-ref [data-mono]{font-family:var(--rd-font-mono);color:var(--rd-text-2);user-select:all;overflow-wrap:anywhere}
+
+/* 详情子页（宿主抽屉、弹窗里换内容，BUG-826）：返回只在顶部，子页标题是区块标题档，块间 12。 */
+.ps-subpage{display:grid;gap:12px;min-width:0}
+.ps-back{justify-self:start;display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;font:inherit;font-size:var(--rd-text-body);line-height:var(--rd-lh-body);color:var(--rd-text-2);cursor:pointer;border-radius:var(--rd-radius-tag)}
+.ps-back:hover{color:var(--rd-text)}
+.ps-back:focus-visible{outline:2px solid var(--rd-focus);outline-offset:2px}
+.ps-back:disabled{color:var(--rd-text-3);cursor:not-allowed}
+.ps-subpage-title{margin:0;font-size:var(--rd-text-section);line-height:var(--rd-lh-section);font-weight:600;color:var(--rd-text)}
+/* 确认这一步：影响一句是给人读的句子，14 次文字（VS-105）；块间由弹窗给，内联时自己给 16。 */
+.ps-confirm{display:grid;gap:16px;min-width:0}
+.ps-impact{margin:0;font-size:var(--rd-text-body);line-height:var(--rd-lh-body);color:var(--rd-text-2)}
+/* 解除成功是已成定局的结果：一行轻提示，不占一张卡。 */
+.ps-applied{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.ps-applied [data-mono]{font-family:var(--rd-font-mono);color:var(--rd-text-2);user-select:all}

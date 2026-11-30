@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { RefreshCcw } from "lucide-react";
 import { BlockState, Button, Fact, Facts, Fold, Notice, StatusTag } from "@/app/components/rd";
 import { PaymentSecurityDetail, paymentSecurityStateText } from "./payment-security-card";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { PaymentPasswordApiError, pendingPaymentRelease, type PaymentSecurityPort } from "@/lib/admin/payment-password-client";
 import type { PaymentSecurityRecord, PaymentSecuritySummary } from "@/lib/admin/payment-password-contract";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -28,7 +28,10 @@ function stateTag(record: PaymentSecurityRecord) {
   return <StatusTag tone={record.state === "RELEASED" ? "ok" : "done"}>{stateText(record)}</StatusTag>;
 }
 
-export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canRelease, retryMissingRelease, writeBlockedReason, onWriteBusy, onState, onRetry }: {
+/** 判断要点、折叠摘要用的一句：锁定写「支付密码已锁定」，异常标记写「支付密码待核查」，其余照状态词。 */
+const summaryText = (record: PaymentSecurityRecord) => record.state === "ACTIVE" && record.type === "PAYMENT_PASSWORD_LOCK" ? "支付密码已锁定" : record.state === "ACTIVE" && record.type === "PAYMENT_PASSWORD_EXCEPTION" ? "支付密码待核查" : stateText(record);
+
+export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canRelease, retryMissingRelease, writeBlockedReason, onWriteBusy, onState, onRetry, onOpenDetail }: {
   port: PaymentSecurityPort;
   userLabel: string;
   /** 页面刷新时变，这一块跟着重读。 */
@@ -38,9 +41,12 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   retryMissingRelease?: boolean;
   writeBlockedReason?: string;
   onWriteBusy?: (busy: boolean) => void;
-  onState?: (state: PaymentSecurityState, pending: boolean) => void;
+  /** summary：这一块的一句话（同折叠摘要），页面的判断要点可以直接用。 */
+  onState?: (state: PaymentSecurityState, pending: boolean, summary: string) => void;
   /** 点了失败卡的「重试」或块里的「刷新」：页面可以让这一块所在的折叠组读到后也保持展开（焦点不被收起藏掉）。 */
   onRetry?: () => void;
+  /** 宿主自己放详情（同一抽屉、同一弹窗里换内容，BUG-826）：传了就交给宿主，不再开详情抽屉。 */
+  onOpenDetail?: (selected: { id: string; release: boolean }) => void;
 }) {
   const session = useAdminAuth((state) => state.session), epoch = useAdminAuth((state) => state.authEpoch);
   const [summary, setSummary] = useState<PaymentSecuritySummary | null>(null);
@@ -103,10 +109,12 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
     (card?.querySelector<HTMLElement>("button") ?? card)?.focus({ preventScroll: true });
   }, [loading, error, denied]);
   const showPending = pending && !denied;
-  useEffect(() => { onState?.(state, showPending); }, [onState, state, showPending]);
-  if (!session) return null;
   // 重试在途只有「重试中…」一种状态，摘要先不写「加载失败」（ST-30、ST-31）。
-  const line = error ? loading ? "" : "加载失败" : denied ? "· 无权限" : loading && !summary ? "正在加载…" : record ? stateText(record) : "支付密码无异常";
+  const line = error ? loading ? "" : "加载失败" : denied ? "· 无权限" : loading && !summary ? "正在加载…" : record ? summaryText(record) : "支付密码无异常";
+  useEffect(() => { onState?.(state, showPending, line); }, [onState, state, showPending, line]);
+  const open = (next: { id: string; release: boolean }) => onOpenDetail ? onOpenDetail(next) : setSelected(next);
+  const pendingRow = showPending ? pendingPaymentRelease(owner, port.userId) : null;
+  if (!session) return null;
   return (
     <>
       <Fold inset title="支付安全" alert={state === "exception" || state === "failed" || showPending} alertTone={error ? "danger" : "warn"} summary={line}
@@ -119,21 +127,25 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
             <Facts>
               <Fact k="当前状态">{stateTag(record)}</Fact>
               <Fact k="异常原因">{record.reason}</Fact>
-              {record.lockedUntil && <Fact k="原锁定至">{formatBusinessTimeCompact(record.lockedUntil, "暂无记录")}</Fact>}
+              {record.lockedUntil && <Fact k="锁定到">{formatBusinessTimeCompact(record.lockedUntil, "暂无记录")}</Fact>}
             </Facts>
             <div className="rd-toolbar">
-              <Button size="sm" onClick={() => setSelected({ id: record.id, release: false })}>查看详情</Button>
+              <Button size="sm" data-ps-detail="" onClick={() => open({ id: record.id, release: false })}>查看详情</Button>
               {record.state === "ACTIVE" && canRelease && <Button size="sm" variant="primary"
                 disabledReason={pending ? "有一笔解除结果未知，先查询原操作" : refreshing ? "正在重新加载支付安全，读到后再解除" : record.capabilities.releaseAllowed ? writeBlockedReason : record.capabilities.disabledReason || "现在不能解除"}
-                onClick={() => setSelected({ id: record.id, release: true })}>{actionText(record)}</Button>}
+                onClick={() => open({ id: record.id, release: true })}>{actionText(record)}</Button>}
             </div>
             {/* 不能解除的原因常显在按钮下（OP-126）：后端不让解除优先，其次是资料正在重读；结果未知由下面的提示条说。 */}
             {record.state === "ACTIVE" && canRelease && !pending && (!record.capabilities.releaseAllowed || writeBlockedReason) && <p className="rd-toolbar-note">{!record.capabilities.releaseAllowed ? record.capabilities.disabledReason || "现在不能解除" : writeBlockedReason}</p>}
           </>}
           {summary && !record && <p className="rd-detail-empty">历史处置记录仍保留。</p>}
-          {summary && <p className="rd-toolbar-note" role="status">查询时间 {formatBusinessTimeCompact(summary.observedAt, "暂无记录")}{refreshing && " · 正在重新加载…"}</p>}
-          {showPending && <Notice tone="warn" title="有一笔解除结果未知。"
-            action={<Button size="sm" onClick={() => { const row = pendingPaymentRelease(owner, port.userId); if (row) setSelected({ id: row.recordId, release: false }); }}>查询原操作</Button>} />}
+          {summary && <p className="rd-toolbar-note" role="status">数据时间 {formatBusinessTimeCompact(summary.observedAt, "暂无记录")}（{businessZone().label}）{refreshing && " · 正在重新加载…"}</p>}
+          {/* 待确认条写原操作内容和时间，操作编号收进技术信息（OP-93 第 1 条、OP-154）。 */}
+          {pendingRow && <Notice tone="warn" title="解除结果未知" actionBelow
+            action={<Button size="sm" onClick={() => open({ id: pendingRow.recordId, release: false })}>查询原操作</Button>}>
+            <p><span className="rd-keep">{pendingRow.operation === "RELEASE_LOCK" ? "解除支付密码锁定" : "解除支付密码异常"}</span> · <span className="rd-keep">{formatBusinessTimeCompact(new Date(pendingRow.createdAt).toISOString(), "暂无记录")}（{businessZone().label}）</span> · 不要重复提交，先查询原操作。</p>
+            <Fold inset title="技术信息" summary="原操作的对象、理由、版本和编号"><Facts><Fact k="原记录"><span data-mono>{pendingRow.recordId}</span></Fact><Fact k="原理由">{pendingRow.reason ?? "原记录没存这一项，只能查询原操作"}</Fact><Fact k="原版本">{pendingRow.expectedVersion ?? "原记录没存这一项，只能查询原操作"}</Fact><Fact k="操作编号"><span data-mono>{pendingRow.commandKey}</span></Fact></Facts></Fold>
+          </Notice>}
         </div>
       </Fold>
       {selected && <PaymentSecurityDetail key={`${port.key}:${owner}:${epoch}:${selected.id}`} port={port} recordId={selected.id} userLabel={userLabel} initialAction={selected.release} retryMissingRelease={retryMissingRelease} writeBlockedReason={writeBlockedReason} onWriteBusy={onWriteBusy} onClose={() => { setSelected(null); setPending(!!pendingPaymentRelease(owner, port.userId)); }} />}

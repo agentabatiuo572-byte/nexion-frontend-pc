@@ -104,3 +104,19 @@ span.m1-tile-value{cursor:default}
 .m1-name-trigger{display:flex;min-width:0;max-width:100%}
 .m1-view-pane{display:grid;gap:12px;min-width:0}
 .m1-view-pane[hidden]{display:none}
+
+/* 资金整块没加载出来的格子也是按钮，点开资金视图（那里有加载、失败和重试）。 */
+.m1-fund.m1-fund-failed{display:flex;flex-direction:column;padding:4px 20px 4px 8px;color:var(--rd-text)}
+.m1-fund.m1-fund-failed .m1-fund-balance{display:inline-flex;align-items:center;gap:4px;color:var(--rd-danger)}
+/* 资料视图：判断要点之后「客户信息」四组两列（04 N1），组名是辅助字，组内名称按最长的一项对齐。 */
+.m1-drawer-main{display:grid;gap:12px;min-width:0}
+.m1-drawer-main[hidden]{display:none}
+.m1-point-quiet{color:var(--rd-text-3)}
+.m1-info-groups{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+.m1-info-group{display:grid;gap:8px;align-content:start;min-width:0}
+.m1-info-group h4{margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);font-weight:400;color:var(--rd-text-3)}
+.m1-info-group .rd-facts{grid-template-columns:max-content minmax(0,1fr);column-gap:8px}
+.m1-info-group .rd-fact dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m1-info-group .rd-facts>.rd-fact{grid-column:1/-1;grid-template-columns:subgrid}
+/* 支付安全子页的底栏挂点：只放「解除锁定」，靠右。 */
+.m1-pay-foot{display:flex;justify-content:flex-end;width:100%}
