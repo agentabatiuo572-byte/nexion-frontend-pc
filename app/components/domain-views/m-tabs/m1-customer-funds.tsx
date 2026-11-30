@@ -196,7 +196,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
       <thead><Tr><Th>提交时间 · 单号</Th><Th>状态</Th><Th align="right">金额（{unit}）</Th></Tr></thead>
       <tbody>
         {flows.kind === "loading" ? <TableMessage columns={3} role="status">正在加载资金记录…</TableMessage>
-          : flows.kind === "idle" ? <TableMessage columns={3}>开始日期晚于结束日期，改好后显示记录。</TableMessage>
+          : flows.kind === "idle" ? <TableMessage columns={3}>改好日期后显示记录。</TableMessage>
           : flows.rows.length === 0 ? (conditionsActive
             ? <TableMessage columns={3}>没有符合条件的{noun}记录。<Button size="sm" variant="ghost" onClick={clearFilters}>清除筛选</Button></TableMessage>
             : <TableMessage columns={3}>{segment === "UNFINISHED" ? unfinishedEmpty : "暂无" + noun + "记录。"}</TableMessage>)
@@ -220,7 +220,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
           { value: "WITHDRAWAL", label: "提现" },
           { value: "DEPOSIT", label: "充值" },
         ]} />
-        {segment !== "UNFINISHED" && <div className="m1-funds-filter">
+        {segment !== "UNFINISHED" && flows.kind !== "denied" && <div className="m1-funds-filter">
           <span className="m1-funds-filter-label" id={"m1-funds-date-" + customerId}>提交日期（{zone}）<Explain label="提交日期的说明" content={"按" + zone + "算，开始和结束当天都算在内。只填一头也可以。"} /></span>
           <div className="m1-funds-filter-row">
             <span className="rd-filter-range m1-funds-dates" role="group" aria-labelledby={"m1-funds-date-" + customerId}>
@@ -233,7 +233,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied }: { cust
           </div>
           {datesInvalid && <p className="rd-toolbar-note m1-funds-invalid" data-tone="warn" role="alert">开始日期不能晚于结束日期，这次没有查询。</p>}
         </div>}
-        <p className="m1-funds-sort">{sortNote}</p>
+        {flows.kind !== "denied" && <p className="m1-funds-sort">{sortNote}</p>}
         {table}
         {flows.kind === "ready" && flows.total > 0 && <Pager label="资金记录" total={flows.total} page={page} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} onPage={setPage} onPageSize={() => undefined} />}
       </>}
