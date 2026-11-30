@@ -24,6 +24,16 @@ export function i6CourseRewardMatches(saved: unknown, submitted: unknown): boole
     && scaled(actualWhole, actualFraction) === scaled(expectedWhole, expectedFraction) + BigInt(roundUp ? 1 : 0);
 }
 
+/** Exact order of two decimal strings (exponent tokens allowed); undefined when either is not a nonnegative decimal. */
+export function i6DecimalCompare(left: unknown, right: unknown): -1 | 0 | 1 | undefined {
+  const a = i6Amount(left), b = i6Amount(right);
+  if (a === undefined || b === undefined) return undefined;
+  const scale = Math.max((a.split(".")[1] ?? "").length, (b.split(".")[1] ?? "").length);
+  const scaled = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt((whole || "0") + fraction.padEnd(scale, "0")); };
+  const x = scaled(a), y = scaled(b);
+  return x === y ? 0 : x < y ? -1 : 1;
+}
+
 export function i6RewardChange(next: string, current: string | null) {
   // An authoritative null means no configured reward; only direction uses the zero baseline.
   const a = i6Amount(next), b = i6Amount(current === null ? "0" : current);

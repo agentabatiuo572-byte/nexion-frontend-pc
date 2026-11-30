@@ -221,6 +221,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
           coverageCheck={mc.coverageCheck}
           blockedReason={mc.blockedReason}
           reasonPlaceholder={mc.reasonPlaceholder}
+          validateReason={mc.validateReason}
           initialReason={mc.initialReason}
           getPendingReason={mc.getPendingReason}
           getPendingRecovery={mc.getPendingRecovery}

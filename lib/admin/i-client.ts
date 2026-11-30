@@ -1916,7 +1916,8 @@ export type LearningQuizQuestionView = {
   questionTranslations?: Record<string, string> | null;
   optionTranslations?: Record<string, string[]> | null;
 };
-export type TutorialRewardRange = { min: number; max: number };
+/** 精确十进制字符串；revision 缺省是旧后端（只读）。概览里 null 表示范围数据读不出来。 */
+export type TutorialRewardRange = { min: string; max: string; revision?: number };
 export type LearningMetricView = { key: string; value: string };
 export type I18nLearningOverview = {
   stats: I18nLearningStats;
@@ -1927,7 +1928,7 @@ export type I18nLearningOverview = {
   messages: I18nMessagePairView[];
   publishedMessages?: Record<string, I18nMessagePairView>;
   courses: LearningCourseView[];
-  rewardRange: TutorialRewardRange;
+  rewardRange: TutorialRewardRange | null;
   featuredCourseId: string;
   metrics?: LearningMetricView[];
   lastScanAt?: string;

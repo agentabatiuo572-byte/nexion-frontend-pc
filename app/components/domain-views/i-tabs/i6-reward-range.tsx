@@ -2,9 +2,8 @@
 
 /**
  * 学习课程「单课奖励范围」（B154）：统计格、待处理行、编辑抽屉、确认框内容、超出课程清单和课程抽屉里的提示条。
- * 这里只管样子和文字（画板 b154-reward-range-pc/boards 01～05）；状态由页面按 RewardRangeView 传进来。
- * TODO(hd-impl-b154): 页面现在只按真实数据给「可调整 / 只读」，其余状态（待审批、结果未知、回执、冲突重建、超出清单、旧后端）
- * 由接逻辑的代码按 PLAN v3.2 §3c、§3d 推出 RewardRangeView；预览夹具见 i6-reward-range-preview.ts（只在预览构建里生效）。
+ * 这里只管样子和文字（画板 b154-reward-range-pc/boards 01～05）；状态由页面（i6-i18n）按 PLAN v3.2 §3c、§3d 推出来传进来，
+ * 两条写路径和恢复在 lib/admin/i6-reward-range-commands.ts。
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -54,9 +53,9 @@ const APPROVER = "另一位超级管理员";
 export const RANGE_MAX_TEXT = "999999999999.999999";
 /** 两个框按最长合法值（12 位整数、千分位、6 位小数，共 23 个字）定宽，所有状态同宽（V08、decisions-boards-5 #4）。 */
 const RANGE_INPUT_WIDTH = { width: "calc(23ch + 56px)" };
-/** 只在范围这条命令里换说法（PLAN §3c #10）。TODO(hd-impl-b154): 范围冲突时用它，课程草稿冲突的原中文不动。 */
+/** 只在范围这条命令里换说法（PLAN §3c #10）；课程草稿冲突的原中文不动。 */
 export const RANGE_CONFLICT_TEXT = "单课奖励范围刚被别人改过，这次没有修改。加载最新后再核对。";
-/** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥）。TODO(hd-impl-b154): 提交没收到结果时按路径选一句。 */
+/** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥），由共用确认框的结果未知分支显示。 */
 export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「按原操作重试」，不会改两次。";
 export const RANGE_UNKNOWN_PROPOSAL_TEXT = "没收到结果，不确定审批单建了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「查询原操作」，不会建第二张单。";
 /** 按原操作重试的确认框（直接修改，没画；标题写对象，decisions-boards-9 #3）。 */
@@ -328,7 +327,7 @@ function OutsideCourses({ courses, onOpen }: { courses: OutsideCourse[]; onOpen:
 }
 
 /* ============ 确认框（03、04 ①-1、05 ①） ============ */
-/** 确认框的内容。TODO(hd-impl-b154): run 接 PATCH reward-range 或 A2 提案 i7_course_reward_range_adjust，blockedReason 由提交结果给。 */
+/** 确认框的内容；run 和提交结果的提示在页面里接（PATCH reward-range 或 A2 提案 i7_course_reward_range_adjust）。 */
 export function rewardRangeConfirmContent(current: RangeValue, next: RangeValue, direction: RangeDirection) {
   const approval = direction === "widen" || direction === "mixed";
   const to = rangeText(next);
@@ -352,12 +351,15 @@ export function rewardRangeConfirmContent(current: RangeValue, next: RangeValue,
     reasonPlaceholder: "写清调整原因和依据",
   };
 }
-/** 收紧被超出课程拦下时框里的提示（04 ①-1）：框不关，「查看课程」回到抽屉看清单。 */
-export const rangeOutsideBlocked = (courses: number, onView: () => void) => (
-  <span className="rd-toolbar"><span><b>有 {courses} 门课超出新范围，这次没有修改</b><br />点「查看课程」回到抽屉看是哪几门。</span><Button size="sm" onClick={onView}>查看课程</Button></span>
+/** 收紧被超出课程拦下时框里的提示（04 ①-1）：框不关，「查看课程」回到抽屉看清单。清单没读到时不写门数（04 ②）。 */
+export const rangeOutsideBlocked = (courses: number | undefined, onView: () => void) => (
+  <span className="rd-toolbar"><span><b>{courses === undefined ? "有课超出新范围，这次没有修改" : <>有 {courses} 门课超出新范围，这次没有修改</>}</b><br />点「查看课程」回到抽屉看是哪几门。</span><Button size="sm" onClick={onView}>查看课程</Button></span>
 );
-/** 两条写路径结果未知时框里的提示（03 ⑤⑥）。TODO(hd-impl-b154): 真提交没收到结果时由共用确认框的结果未知分支显示，这里只给预览用。 */
-export const rangeUnknownBlocked = (text: string) => <span><b>结果未知</b><br />{text}</span>;
+/** 去掉首尾空格后超过 200 字：框下写多了几字、确认不可用，框里的字不删（决定 8，03 ⑦-2）。后端按去空格后的长度算。 */
+export const rangeReasonProblem = (reason: string) => {
+  const over = reason.trim().length - 200;
+  return over > 0 ? `理由多了 ${over} 字（中间的空格也算）` : undefined;
+};
 
 /* ============ 课程「详情与版本」抽屉里的范围提示条（04 ③～⑥） ============ */
 export type RangeCourseNotice =

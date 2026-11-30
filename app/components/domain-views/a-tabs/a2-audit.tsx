@@ -6,7 +6,7 @@ import {
   F5_STATE_FROM, F5_STATE_NAME, F_BATCH_DIGEST, F_CONFIG_CODES, f1VoucherReverse, fBatchLabel, fBatchLogItems, fBatchPages, fBatchTicket, fundTicket,
   G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView, isG3Policy, isGParamTicket, isRecord,
   isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
-  kindNames, objectText, parseReview, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, userCode, valueText,
+  kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, userCode, valueText,
   type FBatchItem, type FundTicket, type K1TicketView,
 } from "@/lib/admin/a2-approval-text";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -2374,6 +2374,16 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             openActionConfirm(approveRequest(w));
             throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
           }
+          // 放宽单课奖励范围批准时复核驳回：按本票 ID 读到 rejected 才结束批准、确认不可用；读回失败写结果未知（§3d N1）。
+          if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
+            await loadMain().catch(() => undefined);
+            const bare = (text: string) => text.replace(/\s*–\s*/, "–").replace(/\s*UVT$/, "");
+            blockAfterWrite(ticketStatus(mainRef.current, w.id)?.status !== "rejected" ? "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。"
+              : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
+                ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
+                : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
+            return false;
+          }
           const stale = staleReason(w, "approve", cause);
           if (stale) {
             blockAfterWrite(stale);
@@ -3245,7 +3255,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
             ...(fBatchLogItems(shownLog) || shownLogE1 ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
             { label: "操作理由", value: shownLog.reason || "—" },
-            // TODO(hd-impl-b154): I7_LEARNING_REWARD_RANGE_CHANGED 的前后值按 detailJson 原文保留两界十进制，写成「1–150 → 1–300 UVT」；批准生效那条加「关联审批单」（业务记录 detail 的 a2OperationId，不是操作编号，§3d #7）。
+            // 单课奖励范围的前后值已按 detailJson 原文写成「1–150 → 1–300 UVT」；批准生效那条加关联审批单（detail.a2OperationId，不是操作编号，§3d #7）。
+            ...(shownLog.a2OperationId ? [{ label: "关联审批单", value: <span data-mono>{shownLog.a2OperationId}</span> }] : []),
           ]} />
           {fBatchLogItems(shownLog) && <A2BatchReview items={fBatchLogItems(shownLog)!} />}
           {shownLogE1 && <A2ChangeReview before={shownLogE1.before} after={shownLogE1.after} operationCode={shownLogE1.operationCode} />}

@@ -25,7 +25,7 @@ export function ConflictBar({ message, onRead }: { message: ReactNode; onRead: (
   };
   return (
     <span className="rd-toolbar">
-      <span>{state === "failed" ? "读取最新失败，稍后再试。已填写的内容还在。" : message}</span>
+      <span>{state === "failed" ? "加载最新失败，稍后再试。已填写的内容还在。" : message}</span>
       <Button size="sm" loading={state === "reading"} onClick={() => void read()}>加载最新</Button>
     </span>
   );
