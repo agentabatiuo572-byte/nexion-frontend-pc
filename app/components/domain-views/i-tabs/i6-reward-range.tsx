@@ -46,7 +46,7 @@ export type OutsideCourse = { courseId: string; title: string; version: string; 
 /** 抽屉里的提示（02 ⑥⑦、04 ①-2 ② ⑧、05 ②～④）。 */
 export type RangeDrawerNotice =
   | { kind: "no-proposal-permission" }
-  | { kind: "locked" }
+  | { kind: "locked"; unverified?: boolean }
   | { kind: "outside"; courses: OutsideCourse[] }
   | { kind: "outside-missing" }
   | { kind: "returned-unchanged"; current: RangeValue }
@@ -55,6 +55,7 @@ export type RangeDirection = "same" | "tighten" | "widen" | "mixed";
 export type RangeDraft = { min: string; max: string; touched: boolean; notices: RangeDrawerNotice[] };
 export type RewardRangeView = { card: RangeCardState; rows: RangeRow[] };
 
+export const RANGE_LOCK_UNVERIFIED = "可能还有一张范围审批在等，刷新页面核对；没有审批查看权限请找有权限的人核对。";
 export const RANGE_NAME = "单课奖励范围";
 export const RANGE_DIRECT_ACTION = "调整单课奖励范围";
 export const RANGE_PROPOSAL_ACTION = "放宽单课奖励范围";
@@ -304,7 +305,7 @@ export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2,
     switch (item.kind) {
       case "no-proposal-permission": return <Notice key={index} tone="neutral">放宽要「提交审批」权限，这个账号没有；只收紧可以直接改。</Notice>;
       case "locked": return <Notice key={index} tone="warn" action={canReadA2 ? <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link> : undefined}>
-        <p>在等审批，批准、驳回或撤回后才能改。</p>{!canReadA2 && <p>请有审批查看权限的人核对进度。</p>}
+        <p>{item.unverified ? RANGE_LOCK_UNVERIFIED : "在等审批，批准、驳回或撤回后才能改。"}</p>{!item.unverified && !canReadA2 && <p>请有审批查看权限的人核对进度。</p>}
       </Notice>;
       case "outside": {
         const courses = new Set(item.courses.map((course) => course.courseId)).size;
@@ -413,12 +414,14 @@ export type RangeCourseNotice =
   | { kind: "online"; reward: string; next: RangeValue; canAct: boolean }
   | { kind: "draft"; reward: string; next: RangeValue; canAct: boolean }
   | { kind: "version-draft"; version: string; reward: string; next: RangeValue; canAct: boolean }
+  | { kind: "unmatched" }
   | { kind: "moved"; version: string; reward: string; listed: string; next: RangeValue }
   /** 清单之后这门课变了、仍不在新范围里（F05）：按现在的内容处理，底栏照常给编辑或调奖励。 */
   | { kind: "changed"; version: string; reward: string; listed: string; next: RangeValue };
 export function RangeCourseNoticeBar({ notice, rewardBlocked, onAdjustReward, onEdit, onEditVersion }: {
   notice: RangeCourseNotice; rewardBlocked?: string; onAdjustReward: () => void; onEdit: () => void; onEditVersion: () => void;
 }) {
+  if (notice.kind === "unmatched") return <Notice tone="warn">这门课已变化。</Notice>;
   const range = `${rangeText(notice.next)} UVT`;
   switch (notice.kind) {
     case "online": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" disabledReason={rewardBlocked} onClick={onAdjustReward}>调奖励</Button> : undefined}>
@@ -433,7 +436,7 @@ export function RangeCourseNoticeBar({ notice, rewardBlocked, onAdjustReward, on
       {notice.canAct ? `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。改好后保存，再回来提交范围。`
         : `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。请有课程编辑权限的人改奖励。`}
     </Notice>;
-    case "moved": return <Notice tone="warn">线上已换成 {notice.version}（{amountDisplay(notice.reward)} UVT），已在拟改的 {range} 里。回范围抽屉重新提交即可；下面的 {notice.listed} 是历史版本，只供核对。</Notice>;
+    case "moved": return <Notice tone="warn">这门课已变化：线上已换成 {notice.version}（{amountDisplay(notice.reward)} UVT），已在拟改的 {range} 里。回范围抽屉重新提交即可；下面的 {notice.listed} 是历史版本，只供核对。</Notice>;
     case "changed": return <Notice tone="warn">这门课已变化：现在是 {notice.version}，学完发 {amountDisplay(notice.reward)} UVT，仍不在新范围 {range} 里。按现在的内容调好奖励，再回来提交范围。</Notice>;
   }
 }

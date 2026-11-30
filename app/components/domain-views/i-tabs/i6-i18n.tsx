@@ -43,13 +43,13 @@ import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type T
 import { useEditorOpening } from "@/lib/admin/use-editor-opening";
 import { useReach } from "@/lib/nav/use-reach";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare, i6RewardChange } from "@/lib/admin/i6-amount";
-import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_DETAIL, RANGE_RETRY_REASON_TEXT, RANGE_RETRY_TITLE, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
-import { clearRangeLock, knownRangeLock, rememberPendingRangeTicket, rememberRangeLock, canProposeRange, canReleaseExpiredRange, pendingRangeCommand, queryRangeProposal, rangeCommandPermission, rangeRecovery, RangeRejectedError, releaseExpiredRange, releaseRejectedRange, retryRangeDirect, retryRangeProposal, settleRangeCommand, submitRangeDirect, submitRangeProposal, RANGE_OP, type RangeCommand } from "@/lib/admin/i6-reward-range-commands";
+import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, RANGE_LOCK_UNVERIFIED, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_DETAIL, RANGE_RETRY_REASON_TEXT, RANGE_RETRY_TITLE, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
+import { clearRangeLock, knownRangeLock, rememberPendingRangeTicket, rememberRangeLock, canProposeRange, canReleaseExpiredRange, pendingRangeCommand, queryRangeProposal, rangeCommandPermission, rangeRecovery, rangeTerminalInOverview, RangeRejectedError, releaseExpiredRange, releaseRejectedRange, retryRangeDirect, retryRangeProposal, settleRangeCommand, submitRangeDirect, submitRangeProposal, RANGE_OP, type RangeCommand, type RangeTicketResult } from "@/lib/admin/i6-reward-range-commands";
 import { ConflictBar } from "@/app/components/rd/conflict-bar";
 import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, mapCourseLanguages, durationText, NO_REWARD, nsLabel, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
 
 /** 查到原审批单时说结论：还在等批准，或已有结果、执行情况到操作记录看。 */
-const ticketText = (ticket: A2OperationRow) => ({
+const ticketText = (ticket: Pick<A2OperationRow, "status">) => ({
   pending: "已提交，等待审批后执行",
   approved: "原审批单已批准，执行结果到操作记录与审批查看",
   rejected: "原审批单已被驳回，没有执行",
@@ -324,23 +324,30 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     const rangeRecord = pendingRangeCommand();
     const rangeTicket = rangeRecord?.kind === "proposal" ? await queryRangeProposal(rangeRecord).catch(() => undefined) : undefined;
     try {
-      const overview = canReadA2 ? await fetchA2Overview() : undefined;
+      const overview = canReadA2 ? await fetchA2Overview({}, true) : undefined;
       const rows = (overview?.operationQueue ?? []).filter(row => {
         return row.status === "pending" && !!row.operationCode && COURSE_APPROVAL_OPS.has(row.operationCode) && !!row.obj;
       });
       setCourseApprovals([...rows, ...mine.filter(ticket => !rows.some(row => row.id === ticket.id))]);
       const rangeQueue = (overview?.operationQueue ?? []).filter(row => row.rawStatus === "pending" && row.operationCode === RANGE_OP && row.obj === "active");
-      const pending = rangeQueue.filter(row => row.id !== rangeTicket?.id || rangeTicket.status === "pending");
+      const ownTerminal = rangeTerminalInOverview(overview, rangeRecord?.receiptKnown ? rangeRecord.ticketId : undefined);
+      const terminal = rangeTicket && rangeTicket.status !== "pending" ? rangeTicket : ownTerminal?.ticket;
+      const pending = rangeQueue.filter(row => row.id !== terminal?.id);
       setRangeApprovals(pending);
       const lock = knownRangeLock();
-      if (lock?.ticketId && overview?.operationHistory.some(row => row.id === lock.ticketId && ["approved", "rejected", "withdrawn", "expired"].includes(row.st))) clearRangeLock(lock.ticketId);
+      if (lock && (lock.ticketId
+        ? rangeTerminalInOverview(overview, lock.ticketId)
+        : overview && !overview.operationQueueInvalidCount && !rangeQueue.length)) clearRangeLock(lock.ticketId);
       if (pending.length === 1) rememberRangeLock(pending[0].id);
-      const ownTicket = rangeTicket ?? pending.find(row => row.id === rangeRecord?.ticketId);
-      if (rangeRecord && ownTicket?.status === "pending") {
-        if (!rangeTicket) rememberPendingRangeTicket(rangeRecord, ownTicket);
-        finishRangeConfirmation(rangeRecord);
+      if (rangeRecord && terminal) {
+        await finishRangeTicket(rangeRecord, terminal, ownTerminal?.history ?? overview?.operationHistory.find(row => row.id === terminal.id));
+      } else {
+        const ownTicket = rangeTicket ?? pending.find(row => row.id === rangeRecord?.ticketId);
+        if (rangeRecord && ownTicket?.status === "pending") {
+          if (!rangeTicket) rememberPendingRangeTicket(rangeRecord, ownTicket);
+          finishRangeConfirmation(rangeRecord);
+        }
       }
-      if (rangeRecord && rangeTicket && rangeTicket.status !== "pending") await finishRangeTicket(rangeRecord, rangeTicket, overview?.operationHistory.find(row => row.id === rangeTicket.id));
     } catch {
       setCourseApprovals("error");
       if (rangeRecord && rangeTicket && rangeTicket.status !== "pending") await finishRangeTicket(rangeRecord, rangeTicket);
@@ -647,7 +654,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const rangeCurrent = rangeData?.revision !== undefined && rangeOpened.current && rangeDraft ? { min: rangeOpened.current.min, max: rangeOpened.current.max } : rewardRange;
   const [rangeBusy, setRangeBusy] = useState(false);
   const [rangeReadbackFailed, setRangeReadbackFailed] = useState(false);
-  /** 服务端已告知范围被待批单锁住（OBJECT_LOCKED_BY_A2 / OBJECT_ALREADY_PENDING）：锁挂在范围对象上，只有原票或服务端明确终态才清（OP-64、F03）。 */
+  /** 服务端已告知范围被待批单锁住（OBJECT_LOCKED_BY_A2 / OBJECT_ALREADY_PENDING）：锁挂在范围对象上，有票号核对终态，无票号核对当前队列（OP-64、R2-01）。 */
   const rangeLock = knownRangeLock();
   useEffect(() => {
     if (rangeData && !contentLoading && !ctx.contentError) setRangeReadbackFailed(false);
@@ -680,7 +687,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     const min = match ? i6Amount(match[1]) : undefined, max = match ? i6Amount(match[2]) : undefined;
     return min && max ? { min, max } : undefined;
   };
-  const receiptFor = (record: RangeCommand, ticket: A2OperationRow, history?: A2OperationHistory): RangeReceipt | undefined => {
+  const receiptFor = (record: RangeCommand, ticket: RangeTicketResult, history?: A2OperationHistory): RangeReceipt | undefined => {
     if (ticket.status === "pending" || ticket.status === "approved") return undefined;
     const handled = history?.note.replace(/^原因:/, "").split(" · 复核失败:")[0].trim();
     const detail = ticket.status === "expired" ? ""
@@ -702,7 +709,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     setRangeKept(null);
   };
   /** 范围单走到终态：批准→读回新范围；未执行→回执、锁已释放（§3c #6）。已知成功但读回失败保留成功事实、禁新写、给重试（OP-87）。 */
-  const finishRangeTicket = async (record: RangeCommand, ticket: A2OperationRow, history?: A2OperationHistory) => {
+  const finishRangeTicket = async (record: RangeCommand, ticket: RangeTicketResult, history?: A2OperationHistory) => {
     if (ticket.status === "pending") return;
     settleRangeCommand(record);
     // 原票到了终态，锁跟着释放（服务端明确终态，OP-64）。
@@ -729,8 +736,12 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
         const overview = canReadA2 ? await fetchA2Overview().catch(() => undefined) : undefined;
         await finishRangeTicket(record, ticket, overview?.operationHistory.find(row => row.id === ticket.id));
       }
-    } catch (error) { if (!quiet) toast(displayAdminError(error), "warn"); }
-    finally { setRangeBusy(false); }
+    } catch (error) {
+      const overview = record.receiptKnown && record.ticketId && canReadA2 ? await fetchA2Overview({}, true).catch(() => undefined) : undefined;
+      const result = rangeTerminalInOverview(overview, record.ticketId);
+      if (result) await finishRangeTicket(record, result.ticket, result.history);
+      else if (!quiet) toast(displayAdminError(error), "warn");
+    } finally { setRangeBusy(false); }
   };
   const rangeRetryBlocked = (record: RangeCommand) => {
     const state = rangeRecovery.state(record);
@@ -891,7 +902,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     openActionConfirm(confirmation);
   };
   /** 锁的说明：有审批查看权时用锁的原句；没有时给能做到的下一步（F03）。 */
-  const rangeLockText = () => rangeCanReadA2 ? "在等审批，批准、驳回或撤回后才能改。" : "在等审批，批准、驳回或撤回后才能改。请有审批查看权限的人核对进度。";
+  const rangeLockText = () => !knownRangeLock()?.ticketId ? RANGE_LOCK_UNVERIFIED : rangeCanReadA2 ? "在等审批，批准、驳回或撤回后才能改。" : "在等审批，批准、驳回或撤回后才能改。请有审批查看权限的人核对进度。";
   /** 按原操作重试：原 key、原 body、原理由（OP-94）。放宽要先明确查不到原票（OP-93）。 */
   const retryRangeRow = (record: RangeCommand) => {
     if (record.kind === "proposal") {
@@ -973,26 +984,28 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     }
     if (!main) {
       setRangeKept(kept => kept && { ...kept, missing: course.title });
-      toast("这门课已不在课程列表里。范围草稿还在上方「待处理的课程操作」里，点「继续修改」回到范围。", "warn");
       return;
     }
     const same = (version: string, reward: unknown) => version === course.version && i6DecimalCompare(reward, course.rewardNex) === 0;
     const inside = (reward: unknown) => i6DecimalCompare(reward, next.min) !== -1 && i6DecimalCompare(reward, next.max) !== 1;
     const mainMatch = same(main.version, main.rewardNex);
-    const draftMatch = versions?.filter(row => row.status === "DRAFT" && same(row.version, row.payload.rewardNex)) ?? [];
-    let notice: RangeCourseNotice | undefined;
-    // 草稿课的主记录和同版本、同金额的版本草稿是同一份内容的两条记录，算一个处理目标（F01）。
-    if (mainMatch && (!draftMatch.length || main.status === "draft")) notice = main.status === "published"
-      ? { kind: "online", reward: course.rewardNex, next, canAct: canAdjustI7Reward && !rewardApprovalBlocked }
-      : main.status === "draft" ? { kind: "draft", reward: course.rewardNex, next, canAct: canWriteI7 } : undefined;
-    else if (!mainMatch && draftMatch.length === 1) notice = { kind: "version-draft", version: course.version, reward: course.rewardNex, next, canAct: canWriteI7 };
-    else if (!mainMatch && !draftMatch.length && main.status === "published" && main.rewardNex !== null && inside(main.rewardNex))
-      notice = { kind: "moved", version: main.version, reward: main.rewardNex, listed: course.version, next };
+    const draftMatch = versions.filter(row => row.status === "DRAFT" && same(row.version, row.payload.rewardNex));
+    let notice: RangeCourseNotice;
+    // 主草稿和同版同额的版本快照算一个目标（F01）。其余必须唯一匹配才给直达。
+    if (mainMatch && main.status === "draft" && draftMatch.length <= 1)
+      notice = { kind: "draft", reward: course.rewardNex, next, canAct: canWriteI7 };
+    else if (mainMatch && main.status === "published" && !draftMatch.length)
+      notice = { kind: "online", reward: course.rewardNex, next, canAct: canAdjustI7Reward && !rewardApprovalBlocked };
+    else if (!mainMatch && draftMatch.length === 1)
+      notice = { kind: "version-draft", version: course.version, reward: course.rewardNex, next, canAct: canWriteI7 };
     else if (!mainMatch && !draftMatch.length && main.rewardNex !== null && !inside(main.rewardNex))
       notice = { kind: "changed", version: main.version, reward: main.rewardNex, listed: course.version, next };
-    // 线上已换版：打开「版本」页签核对（04⑥）。
+    else if (!mainMatch && !draftMatch.length && main.status === "published" && main.rewardNex !== null && main.version !== course.version
+      && versions.some(row => row.status === "SUPERSEDED" && same(row.version, row.payload.rewardNex)))
+      notice = { kind: "moved", version: main.version, reward: main.rewardNex, listed: course.version, next };
+    else notice = { kind: "unmatched" };
     setVersionCourseId(course.courseId);
-    setCourseTab(notice?.kind === "moved" ? "versions" : "content");
+    setCourseTab("canAct" in notice ? "content" : "versions");
     setRangeCourse({ courseId: course.courseId, overview, versions, notice, matchedDraft: notice?.kind === "version-draft" ? draftMatch[0] : undefined });
   };
   // 待审批、结果未知、回执、草稿已保留：按 PLAN §3c #3 #6 #8、§3d 推出来。
@@ -1040,7 +1053,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     const direction = problems.any ? "same" : rangeDirection(rangeCurrent, rangeDraft);
     const extra: RangeDrawerNotice[] = [
       ...(!rangeCanPropose && (direction === "widen" || direction === "mixed") ? [{ kind: "no-proposal-permission" as const }] : []),
-      ...((pendingTo || rangeLock) && !rangeDraft.notices.some(item => item.kind === "locked") ? [{ kind: "locked" as const }] : []),
+      ...((pendingTo || rangeLock) && !rangeDraft.notices.some(item => item.kind === "locked") ? [{ kind: "locked" as const, unverified: !!rangeLock && !rangeLock.ticketId && !pendingTo }] : []),
     ];
     return extra.length ? { ...rangeDraft, notices: [...extra, ...rangeDraft.notices] } : rangeDraft;
   })();
@@ -1583,7 +1596,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
               </>
             ),
             effect: draftEffect,
-            courseRange: "draft", confirmLabel: "保存草稿",
+            courseRange: { draftReward: form.reward }, confirmLabel: "保存草稿",
             statedBrief: { impact: "存成 v1 草稿，用户看不到；发布另外操作。", check: "课程标识建好后不能改。" },
             facts: courseDraftFacts(form, <Fact k="课程标识">{form.slug}</Fact>),
             amplifies: false,
@@ -1610,7 +1623,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     title: "保存课程草稿",
     detail: <>只有草稿可以编辑；别人刚改过时，会先让你核对再保存。</>,
     effect: draftEffect,
-    courseRange: "draft", confirmLabel: "保存草稿",
+    courseRange: { draftReward: form.reward }, confirmLabel: "保存草稿",
     statedBrief: { impact: "更新这门课的草稿，用户看不到。", check: "三种语言和测验核对过。" },
     facts: courseDraftFacts(form, <Fact k="版本">{c.v}</Fact>),
     amplifies: false,
@@ -1710,7 +1723,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
             title: "保存新版本草稿",
             detail: <>当前发布版继续服务用户；新版本在独立草稿中编辑，发布后才整体替换当前版。</>,
             effect: draftEffect,
-            courseRange: "draft", confirmLabel: "保存草稿",
+            courseRange: { draftReward: form.reward }, confirmLabel: "保存草稿",
             statedBrief: { impact: `存成 ${form.version} 草稿；线上 ${c.v} 和用户进度都不变。`, check: "一门课同时只能有一个版本草稿。" },
             facts: courseDraftFacts(form, <Fact k="版本"><Change from={`${c.v}（线上）`} to={`${form.version}（草稿）`} /></Fact>),
             amplifies: false,
@@ -1730,7 +1743,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       title: "保存版本草稿",
       detail: <>英文和运营区域语言的正文与测验须填写完整。别人刚改过时，会先让你核对再保存。</>,
       effect: draftEffect,
-      courseRange: "draft", confirmLabel: "保存草稿",
+      courseRange: { draftReward: form.reward }, confirmLabel: "保存草稿",
       statedBrief: { impact: `更新 ${row.version} 草稿；线上版本不变。`, check: "三种语言和测验核对过。" },
       facts: courseDraftFacts(form, <Fact k="版本">{row.version}（草稿）</Fact>),
       amplifies: false,

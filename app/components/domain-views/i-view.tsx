@@ -209,6 +209,10 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const courseRange = content.i18nLearning?.rewardRange;
   const courseRangeProblem = mc?.courseRange && (!courseRange || contentLoading || contentError)
     ? <>单课奖励范围{contentLoading ? "正在加载" : "没加载出来"}。<InlineRetry onRetry={() => void reloadIContent("i18nLearning")} retrying={contentLoading} /></> : undefined;
+  const draftReward = typeof mc?.courseRange === "object" ? mc.courseRange.draftReward : undefined;
+  const draftRangeProblem = draftReward?.trim() && courseRange && !mc?.getPendingRecovery?.()
+    && (i6DecimalCompare(draftReward, courseRange.min) === -1 || i6DecimalCompare(draftReward, courseRange.max) === 1)
+    ? `课程奖励须在 ${courseRange.min}–${courseRange.max} UVT 范围内，请回去修改奖励。` : undefined;
   const edit = mc?.courseRange === "reward" && mc.edit && courseRange ? {
     ...mc.edit, min: Number(courseRange.min), max: Number(courseRange.max), hint: `${courseRange.min}–${courseRange.max} UVT/人`,
     validate: (value: string) => i6DecimalCompare(value, courseRange.min) === -1 || i6DecimalCompare(value, courseRange.max) === 1
@@ -235,7 +239,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
           statedBrief={mc.statedBrief}
           coverageLead={mc.coverageLead}
           coverageCheck={mc.coverageCheck}
-          blockedReason={courseRangeProblem ?? mc.blockedReason}
+          blockedReason={courseRangeProblem ?? draftRangeProblem ?? mc.blockedReason}
           buttonDisabledReason={mc.buttonDisabledReason}
           reasonPlaceholder={mc.reasonPlaceholder}
           validateReason={mc.validateReason}

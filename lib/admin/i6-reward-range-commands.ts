@@ -5,7 +5,7 @@
  * 放宽按甲档：按原 key 查原票，明确 404 才允许按原操作重试（OP-93）。不进课程的 hi 记录集合（PLAN §3c #8、§3b 13）。
  */
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "./pending-mutation-store";
-import { createA2CommandKey, fetchA2ProposalByKey, type A2OperationRow } from "./a2-client";
+import { createA2CommandKey, fetchA2ProposalByKey, type A2OperationRow, type A2Overview } from "./a2-client";
 import { explicitRejectionCode, isExplicitRejection } from "./explicit-rejection";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError } from "./outcome-classification";
 import { formatAdminApiError, guardedFetch } from "./error-messages";
@@ -74,10 +74,25 @@ export function rememberRangeLock(ticketId?: string) {
   memoryLock = { ticketId: lock?.ticketId ?? ticketId };
   try { window.sessionStorage.setItem(RANGE_LOCK_KEY, memoryLock.ticketId ?? ""); } catch { /* 保留在本标签页内存 */ }
 }
-export function clearRangeLock(ticketId: string) {
+export function clearRangeLock(ticketId: string | undefined) {
   if (knownRangeLock()?.ticketId !== ticketId) return;
   memoryLock = null;
   try { window.sessionStorage.removeItem(RANGE_LOCK_KEY); } catch { /* 同上 */ }
+}
+
+export type RangeTicketResult = Pick<A2OperationRow, "id" | "status" | "approvalFailureReason">;
+
+/** 队列带对象，处理历史只带操作码。历史只用已绑定这个范围对象的票号核对。 */
+export function rangeTerminalInOverview(overview: A2Overview | undefined, ticketId: string | undefined) {
+  if (!overview || !ticketId) return;
+  const terminal = (status?: string): status is Exclude<A2OperationRow["status"], "pending"> =>
+    status === "approved" || status === "rejected" || status === "withdrawn" || status === "expired";
+  const row = overview.operationQueue.find(ticket => ticket.id === ticketId && ticket.operationCode === RANGE_OP && ticket.obj === "active");
+  const history = overview.operationHistory.find(item => item.id === ticketId && item.operationCode === RANGE_OP && terminal(item.st));
+  if (row && terminal(row.rawStatus)) return { ticket: row, history };
+  if (history && terminal(history.st)) {
+    return { ticket: { id: ticketId, status: history.st, approvalFailureReason: history.note?.split(" · 复核失败:")[1] }, history };
+  }
 }
 
 /** 按精确权限码判断，不按角色名（OP-130）。 */

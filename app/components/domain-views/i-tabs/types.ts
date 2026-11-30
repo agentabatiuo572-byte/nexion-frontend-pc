@@ -13,7 +13,7 @@ import type { ToastKind } from "@/lib/store/ui";
 import type { ReactNode } from "react";
 
 /** buttonDisabledReason：只禁用确认按钮、原因进按钮提示，不另铺橙黄条（单课奖励范围的环境门用，V03）。 */
-export type ActionConfirmReq = BaseActionConfirmReq & { courseRange?: "reward" | "draft"; buttonDisabledReason?: ReactNode };
+export type ActionConfirmReq = BaseActionConfirmReq & { courseRange?: "reward" | { draftReward?: string }; buttonDisabledReason?: ReactNode };
 export type { ConfirmReq, ConfirmChip } from "../k-tabs/types";
 
 /** I 域 ctx:后端 content client 是业务权威,前端仅承载弹窗和页面数据。 */
