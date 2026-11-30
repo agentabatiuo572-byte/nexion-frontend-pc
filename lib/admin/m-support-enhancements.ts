@@ -2,6 +2,7 @@ import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance
 import { supportClient, supportRequest, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
 import { parseSupportCustomerStatistics, type SupportCustomerStatistics } from "./support-analytics-client.ts";
 import { parseSupportInvitationInviterDetail, type SupportInvitationInviterDetail } from "./invitation-read-contract.ts";
+import type { SupportFlowGroup, SupportFlowKind, SupportFundFlowsGroup, SupportFundSummary } from "./support-funds.ts";
 export type SupportGroup = { status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR"; data: Record<string, unknown> | null; evaluatedAt: string };
 export type SupportFinanceFieldStatus = SupportGroup["status"] | "PARTIAL";
 export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & {
@@ -136,6 +137,10 @@ export const supportEnhancements = {
   },
   devices: (customerId: string, pageNum: number, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/devices${query({ pageNum, pageSize: 10 })}`, parseSupportGroup, { signal }),
   flows: (customerId: string, filters: { pageNum: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, parseSupportGroup, { signal }),
+  // TODO(hd-impl): B153 单客户资金概要。现在原样收下回包（占位，不校验）：按契约校验币种数组、叶字段状态、十进制字符串和原因码，404 RESOURCE_NOT_FOUND 判成「还没有资金概要」。
+  fundSummary: (customerId: string, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/fund-summary`, v => v as SupportFundSummary, { signal }),
+  // TODO(hd-impl): B153 资金视图记录表（flows 加 kind、group）。现在原样收下回包（占位，不校验）；from、to 现在是页面上的日期（北京时间，开始和结束当天都算），要换成接口的 [from, to)。
+  fundFlows: (customerId: string, filters: { pageNum: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, v => v as SupportFundFlowsGroup, { signal }),
   skus: (pageNum: number, keyword: string, signal?: AbortSignal) => supportRequest(`/support-workbench/skus${query({ pageNum, pageSize: 10, keyword })}`, v => page(v, v => { const r = obj(v, "sku"); return { id: text(r.skuId ?? r.id), name: text(r.name), price: typeof r.price === "number" ? r.price : undefined }; }), { signal }),
   bulkPreview: (input: { filters: BulkFilters; customerIds: string[]; excludedIds: string[]; selectionMode: string }, signal?: AbortSignal) => supportRequest(`${bulk}/preview`, parseBulkPreview, { method: "POST", body: JSON.stringify({ ...input, customerIds: input.customerIds.map(v => supportWireId(v, "customer")), excludedIds: input.excludedIds.map(v => supportWireId(v, "excluded")) }), signal }),
   bulkCandidates: (filters: BulkFilters, pageNum: number, signal?: AbortSignal) => supportRequest(`${bulk}/candidates`, parseBulkCandidatePage, { method: "POST", body: JSON.stringify({ filters, pageNum: count(pageNum, "pageNum"), pageSize: 10 }), signal }),

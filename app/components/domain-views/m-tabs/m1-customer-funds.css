@@ -1,0 +1,45 @@
+/* 「我的客户」资料抽屉的资金视图（boards 03a、03b、03c、10）。抽屉 540 宽，只写这一块自己的排法，颜色和字号走 rd 令牌。 */
+.m1-funds{display:grid;gap:16px;min-width:0}
+.m1-funds-top{display:flex;align-items:center;gap:12px;min-width:0}
+.m1-funds-time{margin-left:auto;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 统计带四格两两一行，rd StatBand 自带面板底和浅色边。 */
+/* 日期、勾选、清除筛选一行：同高、同一条基线（评分表 28）；标签单独一行在上面。 */
+.m1-funds-filter{display:grid;gap:8px}
+.m1-funds-filter-label{display:inline-flex;align-items:center;gap:4px;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}
+.m1-funds-filter-row{display:flex;align-items:center;gap:12px;min-width:0}
+.m1-funds-dates{flex:0 1 300px;min-width:0}
+.m1-funds-dates .rd-input{min-width:0;flex:1}
+.m1-funds-filter-row .rd-check-item{white-space:nowrap}
+.m1-funds-clear{margin-left:auto}
+.m1-funds-invalid{margin:0}
+.m1-funds-sort{margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+/* 记录表三列：提交时间和单号、状态、金额；第一列拿多出来的宽度（单号前 16 后 16 位）。 */
+.m1-funds-table{table-layout:fixed;width:100%}
+.m1-funds-col-status{width:24%}.m1-funds-col-amount{width:20%}
+.m1-funds-table td{vertical-align:top}
+.m1-funds-main{display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-funds-no{display:inline-block;max-width:100%;margin-top:2px;font-family:var(--rd-font-mono);font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:4px}
+.m1-funds-no:focus-visible{outline:2px solid var(--rd-focus);outline-offset:1px}
+.m1-funds-no-tip{max-width:none;white-space:nowrap;font-family:var(--rd-font-mono)}
+.m1-funds-status{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.m1-funds-row-note{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-funds-amount{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-funds-caret{color:var(--rd-text-3);transition:transform .15s ease}
+.m1-funds-row{cursor:pointer}
+.m1-funds-row[data-expanded]{background:var(--rd-hover)}
+.m1-funds-row[data-expanded] .m1-funds-caret{transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce){.m1-funds-caret{transition:none}}
+/* 展开行：悬停底色、无左竖线（boards README 实现说明 1，照 antd Table expandable）；事实两列，名称弱、值强。 */
+.m1-funds-detail>td{padding:0 12px 12px;background:var(--rd-hover)}
+.m1-funds-table tr.m1-funds-row[data-expanded]>td{border-bottom-color:transparent}
+.m1-funds-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0}
+.m1-funds-facts>div{display:flex;align-items:baseline;gap:12px;min-width:0}
+.m1-funds-facts>div[data-wide]{grid-column:1/-1}
+.m1-funds-facts dt{flex:none;min-width:56px;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-funds-facts dd{margin:0;font-weight:500;color:var(--rd-text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m1-funds-facts small{font-size:var(--rd-text-aux);font-weight:400;color:var(--rd-text-3)}
+.m1-funds-detail-note{margin:8px 0 0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}
+.m1-funds .rd-table-message .rd-btn{margin-left:8px}
+/* 抽屉顶部「资料 / 资金」切换和切不了的原因（OP-126）。 */
+.m1-view-switch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.m1-view-lock{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}

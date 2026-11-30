@@ -69,6 +69,36 @@ export type SupportFlowFilterEcho = { kind: SupportFlowKind | null; group: Suppo
 /** 每一行提现的附加字段（不带新参数也有）。实付越南盾只有匹配到成功结算凭证时才给。 */
 export type SupportFlowWithdrawalExtras = { withdrawalStage: WithdrawalStage; payoutMethod: "CHAIN" | "BANK"; settledPaymentAmount?: string | null };
 
+/**
+ * 资金视图记录表的一行（flows 回包 data.records 里的一项）。原有字段沿用 M3 流水（bizNo、principal、fee、net、createdAt、completedAt、status）；
+ * 入账时间、充值方式、银行报价和实付的字段名 B153 没写明，先按这里的名字写，hd-impl 向后端确认后改这一处。
+ */
+export type SupportFundFlowRow = {
+  id: string;
+  bizNo: string;
+  kind: SupportFlowKind;
+  currency: string;
+  /** 渠道原始状态码；充值行按 M3 现有的状态词显示。 */
+  status: string;
+  principal: string;
+  fee: string | null;
+  net: string | null;
+  createdAt: string;
+  completedAt: string | null;
+  /** 充值入账时间（CREDITED 行）。 */
+  creditedAt?: string | null;
+  /** 充值方式（链上、银行）。 */
+  channel?: "CHAIN" | "BANK" | null;
+  /** 银行提现单提交时的越南盾报价。 */
+  paymentAmount?: string | null;
+} & Partial<SupportFlowWithdrawalExtras>;
+/** flows 回包：沿用 M3 流水的分组外壳（status、data、evaluatedAt），data 里带回显的实际生效条件。 */
+export type SupportFundFlowsGroup = {
+  status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR";
+  data: ({ records: SupportFundFlowRow[]; total: number; pageNum: number } & SupportFlowFilterEcho) | null;
+  evaluatedAt: string;
+};
+
 /** 名单的「提现中」筛选值。 */
 export const WITHDRAWING_FILTER = "WITHDRAWING" as const;
 

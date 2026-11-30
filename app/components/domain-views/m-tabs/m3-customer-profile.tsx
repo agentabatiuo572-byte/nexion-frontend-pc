@@ -54,7 +54,7 @@ const flowStatusLabels: Record<string, string> = {
 const businessDayStart = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) - businessOffsetMinutes() * 60000).toISOString();
 const FLOW_KINDS: Record<string, string> = { DEPOSIT: "充值", WITHDRAWAL: "提现", ADJUSTMENT: "人工调整", ORDER_REFUND: "订单退款", TRIAL_BONUS_REVERSAL: "试用奖励冲回" };
 const flowKindLabel = (value: unknown) => FLOW_KINDS[String(value)] ?? formatD4Subtype(value);
-const flowStatusLabel = (value: unknown) => Object.hasOwn(flowStatusLabels, String(value)) ? flowStatusLabels[String(value)] : "未知";
+export const flowStatusLabel = (value: unknown) => Object.hasOwn(flowStatusLabels, String(value)) ? flowStatusLabels[String(value)] : "未知";
 // 绑定来源 (B8): only dedicated advisors, supervisors and the super admin see it; unknown values hide the row.
 const assignmentSourceLabels: Record<string, string> = { MANUAL: "主管指定", RANDOM: "自动分配", INHERITED: "邀请继承", MIGRATED: "历史迁移", ADVISOR_CODE: "客服邀请码" };
 // Display only: thousands separators, backend-padded zeros dropped, at least 2 decimals (same as M1 statistics).
