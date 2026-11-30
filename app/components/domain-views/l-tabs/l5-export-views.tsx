@@ -6,10 +6,10 @@
  */
 import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass, LockKeyhole, type LucideIcon } from "lucide-react";
-import { Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessListTime, businessZone } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 
 /* ---------------- 名字和来源（只换显示，reportType 原样） ---------------- */
@@ -125,7 +125,7 @@ export function PendingCard({ task, title, source, scope, fields, requester, act
         <div><dt>行数</dt><dd data-num="">{task.rows === "—" ? <span className="l5-weak">—</span> : <>{rowsText(task.rows)} 行</>}</dd></div>
         <div><dt>脱敏</dt><dd><MaskTag mask={task.mask} /></dd></div>
         {requester !== undefined && <div><dt>申请人</dt><dd>{requester}</dd></div>}
-        <div><dt>申请时间</dt><dd data-num="">{formatBusinessTimeCompact(task.requestedAt, "—")}</dd></div>
+        <div><dt>申请时间</dt><dd data-num=""><ListTime value={task.requestedAt} /></dd></div>
       </dl>
       <div className="l5-pending-foot">{action}</div>
     </li>
@@ -162,7 +162,7 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
           <li key={row.key}>
             <span className="l5-recovery-name">{row.action}「{row.title}」</span>
             <span className="l5-recovery-who"><span data-mono="">{row.reportId}</span> · 申请人 {row.requester}</span>
-            <span className="l5-recovery-time">{businessStamp(row.submittedAt)} {row.action}</span>
+            <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> {row.action}</span>
             <span className="l5-recovery-state">{row.expired
               ? <StatusTag tone="neutral" icon={Hourglass} explain="原请求超过 24 小时，不能再重试，只能查询。">已过期</StatusTag>
               : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>
@@ -213,9 +213,9 @@ export function MaskRuleTable({ rules }: { rules: MaskRule[] }) {
 
 /* ---------------- 导出记录（只读，最近 50 条） ---------------- */
 
-/** 后端给的是存储时间（北京时间、不带时区），换成业务时区显示到分钟；读不懂的原样显示。 */
+/** 后端给的是存储时间（北京时间、不带时区），按业务时区写列表短时间、悬停到分钟（TX-26）；读不懂的原样显示。 */
 function auditTime(ts: string) {
-  return formatBusinessTimeCompact(ts, ts);
+  return businessListTime(ts).iso ? <ListTime value={ts} /> : ts;
 }
 
 export function AuditTable({ rows, loading, error }: { rows: LExportAuditRow[]; loading: boolean; error: string | null }) {
