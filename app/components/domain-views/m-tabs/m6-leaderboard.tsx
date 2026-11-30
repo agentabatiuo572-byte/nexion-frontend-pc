@@ -17,7 +17,7 @@ import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, F
 import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./support-leaderboard";
 import { BOARD_DEFINITION, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
-import { boardExtra, boardTotals, leaderboardPerf, type BoardPerf } from "./perf-wiring";
+import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "./perf-wiring";
 import { usePerformanceExportPorts } from "./perf-export-ports";
 import { PERFORMANCE_VERSION } from "@/lib/admin/support-performance-contract";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
@@ -310,7 +310,7 @@ export function M6Leaderboard() {
                 {upgrading ? <BlockState state="empty" title="名次和金额暂不显示" detail="升级完后点「刷新」查看新的一版。" onRetry={allowed ? reload : undefined} retryLabel="刷新" />
                   : readFailed ? <BlockState state="error" title="榜单加载失败" detail={error} onRetry={allowed ? retry : undefined} retryLabel="重试" />
                   : perfMissing ? <BlockState state="empty" title={PERF_UNAVAILABLE} detail="名次和金额暂不显示；首充人数、当前绑定客户两个榜照常看。" />
-                  : <RankingTable board={board} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId} privateRead={privateRead} onOpen={openDetail}
+                  : <RankingTable board={board} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId} mergedId={visibleDetail?.data ? visibleDetail.agentId : undefined} privateRead={privateRead} onOpen={openDetail}
                   onCustomers={customers}
                   state={data ? { kind: "ready", rows, selfId: selfRow?.id, empty: emptyText } : { kind: "loading" }} />}
                 {data && !perfMissing && data.matched > 0 && <BoardPager page={data.pageNum} pages={pages} total={data.candidateCoverage === "COMPLETE" ? data.matched : undefined} pageSize={data.pageSize}
@@ -326,7 +326,7 @@ export function M6Leaderboard() {
           others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
           primary={detailRow && privateRead && detailRow.canViewCustomers ? <Button variant="primary" onClick={() => customers(detailRow)}>查看当前绑定客户</Button> : undefined} />}>
         {!visibleDetail.data ? <Notice tone={visibleDetail.error ? "danger" : "progress"} title={visibleDetail.error ? "公开成绩加载失败" : undefined}>{visibleDetail.error ?? "正在加载成绩…"}</Notice>
-          : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} month={visibleDetail.data.referenceMonth} perf={detailRow.performance ? boardTotals(detailRow.performance) : perfOf(detailRow.id)}
+          : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} month={visibleDetail.data.referenceMonth} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
             extra={boardExtra(detailRow.extra)} />}
       </Drawer>}
       {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={currentQuery.month} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.views.length && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}

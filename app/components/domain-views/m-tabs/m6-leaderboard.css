@@ -100,7 +100,10 @@
 /* 公开成绩抽屉：先是谁，再是业绩额和其余几项。 */
 .m6-page .m6-detail-who { display: flex; align-items: center; gap: var(--rd-space-3); }
 .m6-page .m6-detail-who > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.m6-page .m6-fact-groups { display: flex; flex-direction: column; gap: var(--rd-space-3); }
+.m6-page .m6-fact-groups { display: flex; flex-direction: column; gap: var(--rd-space-4); }
+/* 事实值旁的状态（F06）：「— 已核 1,000.12 · 待核」「旧版数据没有这项」，辅助字、弱文字。 */
+.m6-page .rd-fact .m6-dash { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
+.m6-page .m6-fact-note { margin-left: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .m6-page .m6-detail-who strong { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
 
 /* 窄内容区：搜索框收窄，表格收头像；前三名四位时两两一行。 */
@@ -123,3 +126,6 @@
 .m6-page .m6-lead-label { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .m6-page .m6-lead-value { display: flex; align-items: baseline; gap: var(--rd-space-1); color: var(--rd-text); font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .m6-page .m6-lead-value small { color: var(--rd-text-3); font-size: var(--rd-text-body); font-weight: var(--rd-weight-regular); }
+/* 关键数字是「—」或 0 时弱化、不放大（VS-11，A-F4）。 */
+.m6-page .m6-lead-value[data-empty] { color: var(--rd-text-3); font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-regular); }
+.m6-page .m6-lead-note { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }

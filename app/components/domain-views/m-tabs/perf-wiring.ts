@@ -19,17 +19,29 @@ export function boardTotals(value: PerformanceTotals): PerfTotals {
   return { amount: measurement(value.amount), inflow: measurement(value.inflow), withdrawal: measurement(value.withdrawal) };
 }
 
+/** 业绩榜只用：后端 UNKNOWN（没有已核小计）是这一版还没核完，写「待核」；明确失败（FAILED）、升级中和不适用照旧（decided-build-1）。只改显示，不改解析。 */
+function leaderboardMeasurement<T extends string | number>(value: ReturnType<typeof performanceMeasured<T>>) {
+  if (value.status === "UNKNOWN" && !value.reasons.includes("GENERATION_UPGRADING") && !value.reasons.includes("NOT_APPLICABLE"))
+    return { state: "partial" as const, observed: value.observed, missing: "部分数据还在核对" };
+  return measurement(value);
+}
+
+/** 业绩榜每行的业绩额、入金合计、提现合计（显示映射同 leaderboardMeasurement）。 */
+export function leaderboardTotals(value: PerformanceTotals): PerfTotals {
+  return { amount: leaderboardMeasurement(value.amount), inflow: leaderboardMeasurement(value.inflow), withdrawal: leaderboardMeasurement(value.withdrawal) };
+}
+
 /** B 档四项（B167）：后端没交付时为 undefined；差距为 null 是这一行没有前一名（第一名）。 */
 export function boardExtra(value?: LeaderboardExtra): BoardExtra | undefined {
-  return value && { newlyBound: measurement(value.newlyBound), withInflow: measurement(value.withInflow), withWithdrawal: measurement(value.withWithdrawal),
-    gapToPrevious: value.gapToPrevious && measurement(value.gapToPrevious) };
+  return value && { newlyBound: leaderboardMeasurement(value.newlyBound), withInflow: leaderboardMeasurement(value.withInflow), withWithdrawal: leaderboardMeasurement(value.withWithdrawal),
+    gapToPrevious: value.gapToPrevious && leaderboardMeasurement(value.gapToPrevious) };
 }
 
 export type BoardPerf = { kind: "ready"; byAgent: Record<string, PerfTotals>; extra: Record<string, BoardExtra> } | { kind: "unavailable"; reason: string };
 export function leaderboardPerf(page: LeaderboardPage): BoardPerf {
   if (page.generation !== "READY") return { kind: "unavailable", reason: PERF_UNAVAILABLE };
   const rows = [...page.rows, ...(page.podium?.rows ?? []), ...(page.self.row ? [page.self.row] : [])];
-  return { kind: "ready", byAgent: Object.fromEntries(rows.flatMap(row => row.performance ? [[row.id, boardTotals(row.performance)]] : [])),
+  return { kind: "ready", byAgent: Object.fromEntries(rows.flatMap(row => row.performance ? [[row.id, leaderboardTotals(row.performance)]] : [])),
     extra: Object.fromEntries(rows.flatMap(row => row.extra ? [[row.id, boardExtra(row.extra)!]] : [])) };
 }
 
