@@ -710,7 +710,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                         ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
                         : <Cell main={<span className="d4-weak">暂无专属客服</span>} />}</Td>}
                       <Td><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>
-                      <Td><Cell main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>
+                      <Td className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>
                       <Td align="right"><Cell num main={<span className="d4-strong">{`${signed(row, amountDigits)} ${unit(row.asset)}`}</span>} sub={`余 ${amountText(row.balanceAfter, balanceDigits)} ${unit(row.asset)}`} /></Td>
                       <Td><Cell num main={listTime(row.createdAt)} /></Td>
                       {columns.isVisible("remark") && <Td><Cell title={remark.label} main={remark.label} /></Td>}

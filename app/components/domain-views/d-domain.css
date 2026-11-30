@@ -89,9 +89,10 @@
 .d4-strong { font-weight: 500; }
 .d4-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .d4-weak { color: var(--rd-text-3); }
-/* 列宽（ST-75）：短列写死宽度；「用户」是唯一不写宽度的列，吃掉剩下的宽度，昵称至少按 180 排、放不下才省略；「专属客服」到 136 就停。 */
-.d4-bills .d4-col-user .rd-cell { width: 180px; min-width: 100%; max-width: none; }
+/* 列宽（ST-75）：短列写死宽度；「用户」是唯一不写宽度的列，吃掉剩下的宽度，昵称至少按 140 排、放不下才省略；「专属客服」到 136 停，类型到 120 停（最长的第二行省略，悬停看全文）。 */
+.d4-bills .d4-col-user .rd-cell { width: 140px; min-width: 100%; max-width: none; }
 .d4-bills .d4-col-advisor .rd-cell { max-width: 136px; }
+.d4-bills .d4-col-type .rd-cell { max-width: 120px; }
 /* 短列写死宽度（1440 实测的内容宽），有行、筛空、加载占位时列边界一样（DT-16）；内容更宽时照样撑开，不截金额。 */
 .d4-bills th.d4-col-bill { width: 176px; }
 .d4-bills th.d4-col-advisor { width: 152px; }
