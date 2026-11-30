@@ -393,7 +393,7 @@ const nav = useSectionNav(SECTIONS, { ready: !!model, onReveal: (id) => openFold
 列表、卡片、记录里的时间是次要信息：短格式、辅助字号、弱文字色，悬停看到分钟的完整时间。「今年」按业务时区算。
 
 ```tsx
-<Cell main={row.no} sub={<ListTime value={row.createdAt} />} title={row.no} />   // 表格第二行
+<Cell main={row.no} sub={<ListTime value={row.createdAt} />} title={row.no} />   // 表格第二行；title 仍是单号全文，单号被截断时用
 <ListTime value={row.changedAt} primary />                                       // 操作记录、调价历史里时间是主键：正文字号
 ```
 
@@ -404,7 +404,7 @@ const nav = useSectionNav(SECTIONS, { ready: !!model, onReveal: (id) => openFold
 | 只要文字、不渲染组件时 | `businessListTime(原始值)`，返回 `{ short, full, iso }` | 同 `ListTime` |
 
 - `value` 传原始值，不传已经格式化过的字符串，也不从「11-06」反推年份。组件在 `<time dateTime>` 里放完整时刻（CP-43），`title` 放到分钟的完整时间。
-- 不给每个时间单独加 Tab 停靠点。表格里键盘用户靠所在格的 `Cell` `title` 拿完整内容；一格里还有别的提示时，时间的提示只跟着时间元素。
+- 不给每个时间单独加 Tab 停靠点，完整时间只在鼠标悬停时出现。`Cell` 只在文字被截断时才能聚焦，短时间放进 `sub` 不会让它可聚焦，也不会把时间带进它的气泡；一格里还有别的提示时，时间的提示只跟着时间元素。
 - 时区不在每个时间后面写，由列头「时间（北京时间）」或区块角落写一次（TX-25）。`Timeline`、`RecordList`、待确认条已经各写一次。
 - 导出文件、输入框、发给后端的值不经过它（TX-34、ST-20）。
 

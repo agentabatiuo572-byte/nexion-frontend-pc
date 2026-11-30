@@ -5,7 +5,8 @@
  * <ListTime value={row.createdAt} />          默认辅助字号、弱文字色、等宽数字
  * <ListTime value={row.changedAt} primary />  时间是这条记录的主键时（操作记录、调价历史）：正文字号，颜色跟所在行，格式照样短
  * value 传原始值：后端 ISO、无时区的存储时刻或毫秒。空值写「—」，解析不了写「时间待核验」，这两种不带悬停。
- * 时区不在这里写，由列头或区块角落写一次（TX-25）。不单独占 Tab 停靠点：表格里键盘用户靠所在格的 Cell title 拿完整时间。
+ * 时区不在这里写，由列头或区块角落写一次（TX-25）。完整时间只在鼠标悬停时出现：时间本身不占 Tab 停靠点；Cell 只在文字被截断时才能聚焦，
+ * 短时间不会被截断，所以放进 Cell 的 sub 也不会让键盘拿到完整时间。
  * 详情抽屉里的单值、确认框写到分钟，用 businessStamp / formatBusinessTimeCompact，不用它；导出、输入框、发给后端的值不经过它。
  */
 import { useSyncExternalStore } from "react";
