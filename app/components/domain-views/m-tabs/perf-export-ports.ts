@@ -478,8 +478,8 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
     const rows = array(row.items, value => {
       const task = parseTask(value);
       if (!task.mine) invalid("export.batchOwner");
-      const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, failure, scopeLost } = task;
-      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, failure, scopeLost };
+      const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost } = task;
+      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost };
     });
     return { requestId, rows };
   };
