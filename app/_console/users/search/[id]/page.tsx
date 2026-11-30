@@ -29,13 +29,13 @@ import {
 } from "@/lib/admin/user360-client";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
-import { KeepText,
+import { ListTime, KeepText,
   BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, Notice, PageHeader, Pager, Panel,
   RdPage, ReleaseModal, SectionNav, Segments, Stat, StatBand, StatusTag, Table, Td, Th, Timeline, Tr, useSectionNav, type SectionNavItem, type StateTone, type TimelineEntry,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
 import { formatD4Subtype } from "@/lib/admin/d4-ledger-display";
-import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime, businessStamp } from "@/lib/admin/business-time";
 import { platformSessionDeviceText, userNicknameText, nexGridBrandText, operatorNicknameText, datacenterNameText } from "@/lib/admin/brand-copy";
 import { fmtNum, amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
@@ -448,26 +448,26 @@ const SESSION_COLUMNS: Column[] = [
   { label: "设备", cell: (row) => <Cell main={platformSessionDeviceText(asText(row.deviceName))} /> },
   { label: "IP", cell: (row) => <Cell mono main={asText(row.clientIpMasked)} /> },
   { label: "状态", cell: sessionTag },
-  { label: "登录时间", time: true, cell: (row) => <Cell num main={shortTime(row.issuedAt)} /> },
-  { label: "过期时间", time: true, cell: (row) => <Cell num main={shortTime(row.expiresAt)} /> },
+  { label: "登录时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.issuedAt} />} /> },
+  { label: "过期时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.expiresAt} />} /> },
 ];
 const DEPOSIT_COLUMNS: Column[] = [
   { label: "充值单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.depositNo)} /> },
   { label: "金额 · 渠道", align: "right", width: "23%", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} sub={asText(row.channel)} /> },
   { label: "状态", width: "28%", cell: (row) => <Cell main={asText(row.statusLabel)} /> },
-  { label: "确认时间", time: true, cell: (row) => <Cell num main={shortTime(row.confirmedAt)} /> },
+  { label: "确认时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.confirmedAt} />} /> },
 ];
 const WITHDRAWAL_COLUMNS: Column[] = [
   { label: "提现单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.withdrawalNo)} /> },
   { label: "金额 · 链", align: "right", width: "23%", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} sub={asText(row.chain)} /> },
   { label: "状态 · 风险分", width: "28%", cell: (row) => <Cell main={withdrawalStatus(row)} sub={`风险分 ${asText(row.riskScore)}`} /> },
-  { label: "创建时间", time: true, cell: (row) => <Cell num main={shortTime(row.createdAt)} /> },
+  { label: "创建时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 const EARNING_COLUMNS: Column[] = [
   { label: "业务单号", cell: (row) => <Cell mono full main={asText(row.bizNo)} /> },
   { label: "类型 · 方向", cell: (row) => <Cell main={formatD4Subtype(row.bizType)} sub={DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"} /> },
   { label: "金额 · 余额", align: "right", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} sub={amountText(row.balanceAfter, row.asset)} /> },
-  { label: "时间", time: true, cell: (row) => <Cell num main={shortTime(row.createdAt)} /> },
+  { label: "时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 /** 币种写进列头，格子只写数（TX-19）；时区由 RecordTable 写进第一个时间列的列头（TX-25）。 */
 const MEMBER_COLUMNS: Column[] = [
@@ -476,26 +476,26 @@ const MEMBER_COLUMNS: Column[] = [
   { label: "团队等级", width: "14%", cell: (row) => asText(row.vRank) },
   { label: "相隔邀请次数", align: "right", width: "14%", cell: (row) => <Cell num main={asText(row.level)} /> },
   { label: "贡献额（USDT）", align: "right", width: "16%", cell: (row) => <Cell num main={amountValue(row.volume)} /> },
-  { label: "加入时间", time: true, cell: (row) => <Cell num main={shortTime(row.createdAt)} /> },
+  { label: "加入时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 const ENGAGEMENT_COLUMNS: Column[] = [
   { label: "项目", cell: (row) => <Cell main={asText(row.name)} /> },
   { label: "状态", cell: (row) => asText(row.status) },
   { label: "进度", cell: (row) => asText(row.progress) },
-  { label: "更新时间", time: true, cell: (row) => <Cell num main={shortTime(row.updatedAt)} /> },
+  { label: "更新时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.updatedAt} />} /> },
 ];
 const EXCHANGE_COLUMNS: Column[] = [
   { label: "业务单号", cell: (row) => <Cell mono full main={asText(row.bizNo)} /> },
   { label: "类型 · 方向", cell: (row) => <Cell main={formatD4Subtype(row.bizType)} sub={DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"} /> },
   { label: "金额", align: "right", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} /> },
-  { label: "时间", time: true, cell: (row) => <Cell num main={shortTime(row.createdAt)} /> },
+  { label: "时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 const ORDER_COLUMNS: Column[] = [
   { label: "订单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.orderNo)} /> },
   { label: "商品 · 机房", width: "22%", cell: (row) => <Cell main={asText(row.skuName)} sub={datacenterNameText(asText(row.dcLocation))} /> },
   { label: "金额", align: "right", width: "10%", cell: (row) => <Cell num main={amountText(row.amount)} /> },
   { label: "状态", width: "19%", cell: orderStatus },
-  { label: "下单时间", time: true, cell: (row) => <Cell num main={shortTime(row.orderedAt)} /> },
+  { label: "下单时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.orderedAt} />} /> },
 ];
 
 /** 后端把审核表单拼在说明后面，这里只取中文说明，原因码留给提现审核。 */
@@ -666,7 +666,7 @@ function Block({ id, title, sub, explain, section, actions, failure, failureRetr
 function Recent({ label, amount, time, status, tone, openLabel, onOpen, note, keep }: {
   label: string;
   amount?: string;
-  time?: string;
+  time?: ReactNode;
   status?: ReactNode;
   tone?: StateTone;
   openLabel?: string;
@@ -763,7 +763,7 @@ export default function UserDetailPage() {
   const referralTopBeforeRetry = useRef<number | null>(null);
   const [referralRetrying, setReferralRetrying] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
-  const [readAt, setReadAt] = useState("");
+  const [readAt, setReadAt] = useState<number | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const [actionPending, setActionPending] = useState<string | null>(null);
   const [paymentWriteBusy, setPaymentWriteBusy] = useState(false);
@@ -830,7 +830,7 @@ export default function UserDetailPage() {
     setReferralError(null);
     setDetailKey(readKey);
     setDetail(null);
-    setReadAt("");
+    setReadAt(null);
     setPaymentMethods(null); setPaymentError(null); setRevokeScan(null); setRevokeScanFailed(false);
     setActionConfirm(null); setNotificationEvidence(null); setRecord(null);
     setClosingCommand(null); setReleasing(null); setWriteResult(null);
@@ -876,7 +876,7 @@ export default function UserDetailPage() {
         loadedKey.current = readKey;
         setDetail(next);
         setReferralError(null);
-        setReadAt(businessClock(Date.now()));
+        setReadAt(Date.now());
         setReloadTick((tick) => tick + 1);
         return true;
       }
@@ -924,7 +924,7 @@ export default function UserDetailPage() {
       // The time evidence drawer reads by notification id and submits on its own, so it stays open like after a header refresh.
       setRecord(null);
       setDetail(next);
-      setReadAt(businessClock(Date.now()));
+      setReadAt(Date.now());
       setReferralError(null);
     } catch (error) {
       if (!active()) return;
@@ -1467,12 +1467,12 @@ export default function UserDetailPage() {
   // 最近一笔写在累计数第二行，一眼对上是哪个数的（产品 2026-11-07）。
   const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔充值" keep={supportScope}
     note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "暂无充值"}
-    amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={shortTime(latestDeposit?.createdAt)}
+    amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={<ListTime value={latestDeposit?.createdAt} />}
     status={asText(latestDeposit?.statusLabel)} tone={latestDeposit ? depositTone(latestDeposit) : undefined}
     onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
   const withdrawalRow = latestWithdrawal;
   const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "暂无提现"}
-    amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={shortTime(withdrawalRow?.createdAt)} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
+    amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={<ListTime value={withdrawalRow?.createdAt} />} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
     onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
   const kpis = [
     detail.financial && { label: "钱包可用余额", value: amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: "hub-deposit" },
@@ -1723,13 +1723,13 @@ export default function UserDetailPage() {
     { label: "标题", cell: (row) => <Cell main={nexGridBrandText(asText(row.title))} title={asText(row.title)} /> },
     { label: "类型", cell: (row) => formatC1NotificationType(row.type) },
     { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={formatC1ReadFlag(row.readFlag)} /> },
-    { label: "创建时间", time: true, cell: (row) => <Cell num main={shortTime(row.createdAt)} /> },
+    { label: "创建时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
   ];
   const paymentColumns: Column[] = [
     { label: "支付方式", cell: (row) => <Cell main={`${asText(row.brand)} ···· ${asText(row.last4)}`} sub={`${asText(row.provider)} · ${asText(row.expiryLabel, "无到期信息")}`} /> },
     { label: "状态", cell: (row) => <Cell full
       main={paymentTag(row)}
-      sub={row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : row.status !== "BOUND" && row.unboundAt ? `解绑时间：${shortTime(row.unboundAt)}` : undefined} /> },
+      sub={row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : row.status !== "BOUND" && row.unboundAt ? <>解绑时间：<ListTime value={row.unboundAt} /></> : undefined} /> },
     ...(canWriteC1 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const method = row as UserPaymentMethod;
       if (method.status !== "BOUND") return "—";
@@ -1822,7 +1822,7 @@ export default function UserDetailPage() {
           { label: "注册时间", value: shortTime(profile.registeredAt) },
           { label: "最近登录", value: shortTime(profile.lastLoginAt) },
         ]}
-        meta={supportScope ? <>数据时间 {readAt}（{businessZone().label}）<Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <>{readAt} 读取（{businessZone().label}）<Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
+        meta={supportScope ? <><span>数据时间 {readAt !== null && businessClock(readAt)}（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <><span>{readAt !== null && businessClock(readAt)} 读取（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限" : undefined}
         guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
 
@@ -1963,7 +1963,7 @@ export default function UserDetailPage() {
               sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
               explain="下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。">
               {/* 局部重读失败、上次读到的成员和订单额还在：写明是哪次读到的（ST-36）；时间就是页头那次读取，下一次重读在途时不写（只留「重试中…」）。 */}
-              {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt}（{businessZone().label}）的数据，刷新失败</p>}
+              {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
               {/* 四个人数加团队订单额，按同页列线铺开（PRD §4.2）；全部团队成员已是关键数字时不重复（DP-61）。口径只在「团队奖励范围内」旁的问号里。 */}
               <Values rows={[
                 [COUNT_LABELS.direct, countText(counts, "direct")],

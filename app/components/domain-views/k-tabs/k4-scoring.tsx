@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, BellDot, BellRing, CircleHelp, Clock, FilePenLine, PenLine, History, RefreshCw, RotateCcw, Scale, ShieldAlert, ShieldCheck, TriangleAlert, SlidersHorizontal, Upload, UserRound, Users } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints,
   Notice, PageHeader, PageTabs, Pager, Panel, ScaleBar, SearchSelect, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
@@ -36,7 +37,7 @@ import { k4Commands, k4Slot, k4Target, saveK4Operation, type K4Attempt, type K4O
 import { openK4Confirmation } from "./k4-confirmations";
 import { K4AccountList, K4_BAND_NAME, type K4AccountListState } from "./k4-accounts";
 import { expiredTag, KRecoveryNotice, MidId, unknownTag, type KRecoveryRow } from "./k-recovery";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import type { KCtx } from "./types";
@@ -82,6 +83,10 @@ function slotLabel(slot: string) {
 
 /** 后端存的时间（北京时间、不带时区）写成「2026-11-08 09:20」，时区每块标一次。 */
 const stamp = (value: string | null | undefined) => (value ? formatBusinessTimeCompact(value, value) : "—");
+/** 列表、记录里的时间（ST-76、TX-26）：短格式、悬停到分钟；读不懂的旧文字照原样写，和 stamp 一样不改成「时间待核验」。 */
+function ListStamp({ value, primary }: { value: string | null | undefined; primary?: boolean }) {
+  return businessListTime(value).iso || !value ? <ListTime value={value} primary={primary} /> : <>{value}</>;
+}
 /** 规则版本只有一种写法：「v3」。后端给的「k4-v3」去掉前缀。 */
 const versionText = (value: string | number | null | undefined) => value === null || value === undefined || value === "" ? "—" : `v${String(value).replace(/^k4-v/i, "").replace(/^v/i, "")}`;
 
@@ -651,7 +656,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
   const header = (
     <PageHeader pageId="K4" title="风险评分规则" summary="维护给用户打风险分的模型，查单个用户为什么是这个分。"
       back={listSource ? <button type="button" className="k4-back" onClick={backToList}><ArrowLeft size={14} aria-hidden />返回{K4_BAND_NAME[listSource.band]}名单 · 第 {listSource.page} 页</button> : undefined}
-      meta={readAt && overview?.model && !ctx.contentError ? `读取于 ${formatBusinessTimeCompact(new Date(readAt).toISOString())}（${businessZone().label}）· 待重新计算时每 1.5 秒自动刷新，其余手动刷新` : undefined}
+      meta={readAt && overview?.model && !ctx.contentError ? `读取于 ${businessClock(readAt)}（${businessZone().label}）· 待重新计算时每 1.5 秒自动刷新，其余手动刷新` : undefined}
       readOnly={canModelWrite || canOverride || canRecompute ? undefined : isSuperAdmin ? "当前账号只能查看评分，提现升级告警可以标为已读" : "你只能查看；改分需要「单用户人工覆盖评分」权限，恢复系统评分需要「重算回模型分」权限，请联系管理员在「角色管理」里开通。"}
       actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={() => void reloadCurrentScoring().catch(() => undefined)}>刷新</Button>} />
   );
@@ -951,8 +956,8 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
             {overview.modelHistory.map((model) => (
               <Tr key={`${model.version}-${model.state}`}>
                 <Td><span className="k4-version">v{model.version}<StatusTag tone={model.state === "active" ? "ok" : model.state === "draft" ? "warn" : "done"}>{STATE_TEXT[model.state] ?? "状态未知"}</StatusTag></span></Td>
-                <Td><Cell main={model.createdBy} sub={stamp(model.createdAt)} /></Td>
-                <Td><Cell main={model.publishedBy ?? "—"} sub={model.publishedAt ? stamp(model.publishedAt) : "未发布"} /></Td>
+                <Td><Cell main={model.createdBy} sub={<ListStamp value={model.createdAt} />} /></Td>
+                <Td><Cell main={model.publishedBy ?? "—"} sub={model.publishedAt ? <ListStamp value={model.publishedAt} /> : "未发布"} /></Td>
                 <Td grow><Cell main={model.reason} title={model.reason} /></Td>
                 <Td align="right" data-fit="">
                   {canModelWrite && model.state === "archived"
@@ -1110,7 +1115,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
             </div>
             {canModelWrite && !canOverride && !canRecompute && <p className="k4-quiet">你没有修改用户风险分的权限。</p>}
             <ContributionTable rows={lookupUser.contributions} total={lookupUser.modelScore} label={`${lookupUser.userNo} 的五维贡献`} />
-            <Fold title="最近评分记录" icon={History} summary={lookupUser.history.length > 0 ? `最近 ${lookupUser.history.length} 次 · 最新 ${stamp(lookupUser.history[0].createdAt)}` : "暂无记录"}
+            <Fold title="最近评分记录" icon={History} summary={lookupUser.history.length > 0 ? <>最近 {lookupUser.history.length} 次 · 最新 <ListStamp value={lookupUser.history[0].createdAt} /></> : "暂无记录"}
               explain={<><p>最多显示最近 20 次，按时间从新到旧；点一行看那一次的五维明细和理由。</p><p>时间为{businessZone().label}。</p></>}>
               {lookupUser.history.length === 0 ? <p className="k4-quiet">暂无历史评分。</p> : (
                 <Table label="最近评分记录" className="k4-score-history">
@@ -1118,7 +1123,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
                   <tbody>
                     {lookupUser.history.map((row, index) => (
                       <Tr key={`${row.createdAt}-${row.modelVersion}-${index}`} selected={historyEntry === row} onOpen={() => setHistoryEntry(row)}>
-                        <Td><Cell num main={stamp(row.createdAt)} /></Td>
+                        <Td><Cell num main={<ListStamp value={row.createdAt} primary />} /></Td>
                         <Td>{row.scoreState === "manually-overridden" ? <StatusTag tone="warn" icon={PenLine}>人工改分</StatusTag> : <StatusTag tone="neutral">{SCORE_STATE_TEXT[row.scoreState] ?? "来源未知"}</StatusTag>}</Td>
                         <Td>{versionText(row.modelVersion)}</Td>
                         <Td align="right"><Cell num main={row.modelScore === row.effectiveScore ? `${row.effectiveScore} 分` : `${row.modelScore} → ${row.effectiveScore} 分`} /></Td>
@@ -1151,7 +1156,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
                 ? <Change from={String(row.systemScoreBefore)} to={String(row.overrideScore)} settled={!row.active} tone={row.active ? (row.overrideScore > row.systemScoreBefore ? "danger" : "ok") : undefined} />
                 : <Change from={row.systemScoreState === "UNSCORED" ? "还没有评分" : "未知"} to={String(row.overrideScore)} settled />} <span className="k4-unit">分</span></span></Td>
               <Td grow><Cell main={row.reason} title={row.reason} /></Td>
-              <Td><Cell main={row.operator} sub={stamp(row.timeText)} /></Td>
+              <Td><Cell main={row.operator} sub={<ListStamp value={row.timeText} />} /></Td>
               <Td>{row.active ? <StatusTag tone="progress" icon={PenLine}>生效中</StatusTag> : <StatusTag tone="done">已失效</StatusTag>}</Td>
               {canRecompute && <Td align="right" data-fit="">
                 {row.active
@@ -1209,8 +1214,8 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
                         <Tr key={alert.id}>
                           <Td><Cell mono full main={<MidId value={alert.withdrawalNo} />} title={alert.withdrawalNo} sub={alert.userNo === null ? <span title="这条告警没有记录用户编号">无归属用户</span> : userRef(alert.userNo)} /></Td>
                           <Td align="right"><Cell num main={alert.riskScore == null ? "—" : `${alert.riskScore} 分`} sub={alert.priority === null ? undefined : PRIORITY_TEXT[alert.priority] ?? alert.priority} /></Td>
-                          <Td><Cell main={versionText(alert.modelVersion)} sub={alert.scoreAsOf ? stamp(alert.scoreAsOf) : "—"} /></Td>
-                          <Td><Cell num main={stamp(alert.createdAt).slice(0, 10)} sub={stamp(alert.createdAt).slice(11)} /></Td>
+                          <Td><Cell main={versionText(alert.modelVersion)} sub={alert.scoreAsOf ? <ListStamp value={alert.scoreAsOf} /> : "—"} /></Td>
+                          <Td><Cell num main={<ListStamp value={alert.createdAt} />} /></Td>
                           <Td>{alert.read ? <StatusTag tone="done">已读</StatusTag> : unknown ? <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag> : <StatusTag tone="warn" icon={BellDot}>未读</StatusTag>}</Td>
                           <Td align="right" data-fit="">
                             {alert.read ? <span className="k4-quiet">—</span>

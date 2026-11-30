@@ -38,7 +38,7 @@ import { A_APPROVAL_PERMISSION_NAMES } from "@/lib/admin/a-approval-names";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 import { SupportQualificationEditor, canManageSupportQualifications } from "../m-tabs/m1-group-management";
 import {
-  A1RecoveryNotice, AccountDetailDrawer, AvatarRecoveryModal, EditAccountDrawer, NewAccountDrawer, PasswordResetDrawer, RoleChangeModal,
+  A1RecoveryNotice, AccountDetailDrawer, AccountListTime, AvatarRecoveryModal, EditAccountDrawer, NewAccountDrawer, PasswordResetDrawer, RoleChangeModal,
   approvalTag, approverFacts, credentialStatusText, directTag, expiredTag, minuteText, operatorDisplayLabel, operatorDisplayName, approvalPendingTag,
   permSummary, roleName, unknownTag, zoneNote, isHighRiskCode, HIGH_RISK_EXPLAIN, PermGroups, type A1AccountAction, type A1RecoveryRow,
 } from "./a1-account-views";
@@ -1584,7 +1584,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                   <Td><Cell main={roleName(restoring.current?.snapshot.roles ?? roles, op.role)} sub={permissionDiffReady ? permSummary(codesOf(op.role)) : undefined} /></Td>
                   <Td>{op.tfa ? <StatusTag tone="ok" icon={ShieldCheck}>已绑定</StatusTag> : <StatusTag tone="warn" icon={LockKeyhole}>未绑定</StatusTag>}</Td>
                   <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
-                  <Td align="right"><Cell num main={minuteText(op.lastLogin)} /></Td>
+                  <Td align="right"><Cell num main={<AccountListTime value={op.lastLogin} />} /></Td>
                   <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "未登录"}</span></Td>
                   <Td sticky="end" data-fit=""><MoreMenu label={`账号操作 ${operatorDisplayLabel(op)}`} items={menuItems(op)} /></Td>
                 </Tr>

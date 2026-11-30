@@ -40,18 +40,24 @@ export function formatBusinessDateTimeInput(timestamp: number): string {
 }
 
 /** 业务日历的日期 YYYY-MM-DD，offsetDays 传 -1 是昨天。业务时区都没有夏令时，按整天减就行。 */
-export function businessDay(offsetDays = 0): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: current.zoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now() + offsetDays * 86_400_000);
+export function businessDay(offsetDays = 0, timeZone = current.zoneId): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now() + offsetDays * 86_400_000);
 }
 
 /** 读取时间「09:21」，按业务时区。 */
-export function businessClock(timestamp: number): string {
-  return new Intl.DateTimeFormat("zh-CN", { timeZone: current.zoneId, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(timestamp);
+export function businessClock(timestamp: number, timeZone = current.zoneId): string {
+  return new Intl.DateTimeFormat("zh-CN", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(timestamp);
+}
+
+/** 后端给的「本次读取」时刻（字符串）写成「09:21」（04 CP-44），时区由调用方写一次；读不出的照 businessListTime 写「—」或「时间待核验」。 */
+export function businessReadClock(value: unknown): string {
+  const time = businessListTime(value);
+  return time.iso ? businessClock(Date.parse(time.iso)) : time.short;
 }
 
 /** 业务时区的「2026-11-05 14:30」（TX-26），传时间戳。时区由调用方写一次。 */
-export function businessStamp(timestamp: number): string {
-  return `${new Intl.DateTimeFormat("en-CA", { timeZone: current.zoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(timestamp)} ${businessClock(timestamp)}`;
+export function businessStamp(timestamp: number, timeZone = current.zoneId): string {
+  return `${new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(timestamp)} ${businessClock(timestamp, timeZone)}`;
 }
 
 /** Backend LocalDateTime has no offset and uses the Asia/Shanghai storage clock. */
@@ -94,11 +100,11 @@ export type BusinessListTime = { short: string; full: string; iso?: string };
  * 传原始值：后端 ISO、无时区的存储时刻（按 UTC+8 解释）或毫秒。空值、只有「—」「-」的占位、毫秒 0（不显示成 1970 年）写「—」；
  * 解析不了写「时间待核验」。这两种没有 iso。rd 的 ListTime 用它渲染，页面一般直接用 ListTime。
  */
-export function businessListTime(value: unknown): BusinessListTime {
+export function businessListTime(value: unknown, timeZone = current.zoneId): BusinessListTime {
   const text = typeof value === "string" ? value.trim() : "";
   if (value == null || (typeof value === "number" && value <= 0) || (typeof value === "string" && (!text || text === "—" || text === "-"))) return { short: "—", full: "—" };
   const timestamp = typeof value === "number" ? value : typeof value === "string" ? parseBusinessTime(text) : Number.NaN;
   if (!Number.isFinite(timestamp)) return { short: "时间待核验", full: "时间待核验" };
-  const full = businessStamp(timestamp);
-  return { short: full.slice(0, 4) === businessDay().slice(0, 4) ? full.slice(5) : full, full, iso: new Date(timestamp).toISOString() };
+  const full = businessStamp(timestamp, timeZone);
+  return { short: full.slice(0, 4) === businessDay(0, timeZone).slice(0, 4) ? full.slice(5) : full, full, iso: new Date(timestamp).toISOString() };
 }

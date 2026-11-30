@@ -12,7 +12,7 @@ import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLa
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { Copy, FilePen, FileText, Globe2, History, ListChecks, MapPinned, Plus, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, Stat, StatBand, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, Stat, StatBand, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessClock, businessDay, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { disclosurePublicationIssue, hasStoredDisclosureEnglish } from "@/lib/admin/disclosure-publication-diagnostic";
@@ -107,6 +107,8 @@ const isSmall = (value: number) => value > 0 && value < 5;
 const people = (value: number) => isSmall(value) ? SMALL_SAMPLE : `${count(value)} 人`;
 /** 列表时间按业务时区（TX-26）；只有日期的（2026-11-04、11-04）不换算。 */
 const timeText = (value?: string) => !value ? "—" : /^\d{4}-\d{2}-\d{2}[T ]\d/.test(value) ? formatBusinessTimeCompact(value, value) : value;
+/** 列表里的时间（ST-76）：带时刻的用列表短格式；只有日期或旧文字的照原样写，不补时刻。 */
+const listTime = (value?: string) => !value ? "—" : /^\d{4}-\d{2}-\d{2}[T ]\d/.test(value) ? <ListTime value={value} /> : value;
 const pendingAckOf = (j: DisclosureJurisdictionView) => j.pendingAck ?? Math.max(0, Math.round(j.affected * (100 - j.ackProgress) / 100));
 const ackedOf = (j: DisclosureJurisdictionView) => j.acked ?? Math.max(0, j.affected - pendingAckOf(j));
 const operatorText = (value?: string) => !value ? "—" : value.startsWith("migration:") ? "系统迁移" : value;
@@ -768,13 +770,13 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     </StatBand>
 
     {queueFailed && <Notice tone="warn" title="待审批读取失败" action={<InlineRetry onRetry={() => void loadQueue()} />}>审批中的操作这里看不到，到「操作记录与审批」核对。</Notice>}
-    {todoCount > 0 && <Panel title="草稿和待审批" icon={FilePen} tone="role-1" flush>
+    {todoCount > 0 && <Panel title="草稿和待审批" icon={FilePen} tone="role-1" sub={`时间为${businessZone().label}`} flush>
         <Table label="草稿和待审批">
           <thead><tr><Th>内容</Th><Th>状态</Th><Th>变更 / 下一步</Th><Th align="right">操作</Th></tr></thead>
           <tbody>
             {queue.map((row) => (
               <Tr key={row.id}>
-                <Td><Cell main={queueTitle(row.action)} sub={`${row.operator} · ${timeText(row.rawTs)}`} title={row.reason} /></Td>
+                <Td><Cell main={queueTitle(row.action)} sub={<>{row.operator} · {listTime(row.rawTs)}</>} title={row.reason} /></Td>
                 <Td><StatusTag tone="warn" explain="已提交，还没批准。批准前用户看到的内容不变。">待审批</StatusTag></Td>
                 <Td><Change from={row.before} to={row.after} /></Td>
                 <Td align="right"><span className="rd-row-actions">{publishReview(row) && <Button size="sm" onClick={() => setReviewId(row.id)}>看改动</Button>}{auditReachable ? <Link className="rd-link" href={`${auditHref}&object=${encodeURIComponent(row.obj)}`} prefetch={false}>查看审批</Link> : !publishReview(row) && "—"}</span></Td>
@@ -782,7 +784,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
             ))}
             {drafts.map((row) => (
               <Tr key={versionKey(row)} selected={detail === row} onOpen={() => openVersion(row)}>
-                <Td><Cell main={`${row.jurisdiction} ${row.version}`} sub={`${languageText(row.languageScope)} · ${timeText(row.updatedAt || row.effectiveDate)}`} /></Td>
+                <Td><Cell main={`${row.jurisdiction} ${row.version}`} sub={<>{languageText(row.languageScope)} · {listTime(row.updatedAt || row.effectiveDate)}</>} /></Td>
                 <Td><StatusTag tone="neutral" explain="只有后台能看到，用户看不到。">草稿</StatusTag></Td>
                 <Td>{canPublish ? "核对改动后发布" : "等有审批提交权限的同事发布"}</Td>
                 <Td align="right">{draftActions(row)}</Td>
@@ -829,7 +831,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
             return (
               <Tr key={j.code} selected={j.code === jurCode} onOpen={() => openRegion(j.code)}>
                 <Td><Cell main={`${j.code} · ${nameOf(j.code, j.name)}`} sub={j.countryCodes?.join() === j.code ? undefined : `适用 ${j.countryCodes?.join("、") || "未配置"}`} /></Td>
-                <Td><Cell num main={j.version} sub={timeText(j.publishedAt)} /></Td>
+                <Td><Cell num main={j.version} sub={listTime(j.publishedAt)} /></Td>
                 <Td>{issues.has(j.code) ? <StatusTag tone="danger">版本有问题</StatusTag> : <StatusTag tone={archived ? "done" : "ok"}>{archived ? statusZh(j.status) : "生效中"}</StatusTag>}</Td>
                 <Td>{j.affected === 0 ? <Cell main={<span className="rd-weak">暂无适用用户</span>} /> : isSmall(j.affected) ? <Cell main={SMALL_SAMPLE} />
                   : <Cell main={<InlineMeter value={j.ackProgress / 100} text={ackText(j.ackProgress)} tone={pendingAck > 0 ? "progress" : "ok"} />} sub={`未确认 ${count(pendingAck)} · 共 ${count(j.affected)} 人`} />}</Td>
@@ -856,7 +858,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
                 <Td><Cell main={`${row.jurisdiction} ${row.version}`} sub={`${row.chapters.length} / 7 章`} /></Td>
                 <Td><StatusTag tone={versionState(row).tone}>{versionState(row).text}</StatusTag></Td>
                 <Td>{languageText(row.languageScope, "full")}</Td>
-                <Td><Cell num main={timeText(row.publishedAt || row.updatedAt || row.effectiveDate)} sub={row.operator ? operatorText(row.operator) : undefined} /></Td>
+                <Td><Cell num main={listTime(row.publishedAt || row.updatedAt || row.effectiveDate)} sub={row.operator ? operatorText(row.operator) : undefined} /></Td>
                 <Td sticky="end" align="right"><span className="rd-row-actions"><Button size="sm" onClick={() => openVersion(row)}>查看全文</Button>{isDraft && draftActions(row)}</span></Td>
               </Tr>
             );
@@ -869,7 +871,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     <Fold title="适用范围目录" icon={Globe2} tone="role-2" summary={`${catalog.length} 个适用范围 · ${activeCatalog.length} 个已启用`}
       actions={canDraft ? <Button size="sm" disabledReason={blocked()} onClick={() => editJurisdiction()}>新增适用范围</Button> : undefined}>
       <Table label="适用范围目录">
-        <thead><tr><Th>适用范围</Th><Th>状态</Th><Th align="right"><Explain label="版本数怎么算" content="这个适用范围用过的版本都算，删掉的草稿也算，所以可能比版本列表多。不是 0 就不能删除。">版本数</Explain></Th><Th>当前生效设置</Th><Th>最后操作</Th>{(canDraft || canPublish) && <Th sticky="end" align="right">操作</Th>}</tr></thead>
+        <thead><tr><Th>适用范围</Th><Th>状态</Th><Th align="right"><Explain label="版本数怎么算" content="这个适用范围用过的版本都算，删掉的草稿也算，所以可能比版本列表多。不是 0 就不能删除。">版本数</Explain></Th><Th>当前生效设置</Th><Th>最后操作（{businessZone().label}）</Th>{(canDraft || canPublish) && <Th sticky="end" align="right">操作</Th>}</tr></thead>
         <tbody>
           {catalog.map((item) => {
             const status = item.status.toLowerCase();
@@ -887,7 +889,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
                 <Td><StatusTag tone={status === "active" ? "ok" : status === "disabled" ? "warn" : "done"}>{statusZh(item.status)}</StatusTag></Td>
                 <Td align="right"><Cell num main={item.referencedVersionCount} /></Td>
                 <Td>{item.hasActiveMapping ? "已配置" : "未配置"}</Td>
-                <Td><Cell main={operatorText(item.lastOperator)} sub={formatBusinessTimeCompact(item.updatedAt, "—")} title={item.lastOperator} /></Td>
+                <Td><Cell main={operatorText(item.lastOperator)} sub={<ListTime value={item.updatedAt} />} title={item.lastOperator} /></Td>
                 {(canDraft || canPublish) && <Td sticky="end" align="right"><span className="rd-row-actions">
                   {canDraft && status !== "archived" && <Button size="sm" disabledReason={lock} onClick={() => editJurisdiction(item)}>编辑</Button>}
                   {menu.length > 0 && <MoreMenu label={`${item.code} 的更多操作`} items={menu} />}

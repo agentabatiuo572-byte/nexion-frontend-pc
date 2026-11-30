@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AlarmClock, ArrowDownUp, CalendarClock, Coins, Gauge, Landmark, PieChart, ReceiptText, Scale, ShieldCheck, Wallet } from "lucide-react";
-import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, DiffList, Donut, Explain, Fact, Facts, Field, Figure, Fold, InlineRetry, KeyValues, LevelList, Notice, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, TierBand, Tr, TrendLine, Drawer, type ChartSlot, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, DiffList, Donut, Explain, Fact, Facts, Field, Figure, Fold, InlineRetry, KeyValues, LevelList, Notice, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, TierBand, Tr, TrendLine, Drawer, type ChartSlot, type StateTone, ListTime } from "@/app/components/rd";
 import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { D3ForecastConfig, D3Main, D3MaturityForecast, D3NetExposure, D3WaterLevel } from "@/lib/admin/d-client";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
@@ -510,7 +510,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
   );
   return (
     <>
-    {history.data && <p className="rd-note">历史统计时间：{timeText(history.data.generatedAt)} · 日期按业务日，金额单位万 USDT</p>}
+    {history.data && <p className="rd-note">历史统计时间：<ListTime value={history.data.generatedAt} />（{businessZone().label}） · 日期按业务日，金额单位万 USDT</p>}
     {history.error && !history.data && <BlockState state="error" title="资金流历史暂不可用" detail={history.error} onRetry={history.reload} />}
     <div className="rd-split" data-even="">
       <Panel title="这几天钱是进多还是出多" sub={flowsEmpty ? `近 ${flows.length} 天` : `近 ${flows.length || 8} 天 · 万 USDT`} explain="按储备账已确认的流入、流出统计。流入包括充值、财务注资和储备返还／冲正；流出包括提现扣储备和拒付退回。非银行提现在放行时扣储备，银行提现在付款成功时结算，不代表全部已实际打款。用余额买设备不算。" icon={ArrowDownUp} tone="role-2" data-testid="b2-fund-flow-history">

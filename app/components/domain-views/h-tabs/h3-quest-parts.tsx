@@ -7,10 +7,10 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Archive, CircleAlert, CircleCheck, CircleHelp, CircleSlash, Clock3, CornerDownRight, Hourglass, Lock, Smartphone } from "lucide-react";
-import { Button, Explain, MoreMenu, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
+import { Button, Explain, ListTime, MoreMenu, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { TASK_CATEGORY_LABELS, isH3RoiMission, legacyAssetText } from "@/lib/admin/config-help/h3-task";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { H3QuestEventBinding } from "@/lib/admin/h-client";
 import { h3Decimal, h3HasConfigValue, h3MissionEnableRefusal, type H3PendingApproval, type H3PendingMissionCreation, type H3TaskContract } from "@/lib/admin/h3-contract";
 import { amountDisplay } from "@/lib/format";
@@ -213,6 +213,12 @@ export function submittedText(submittedBy: string | null, submittedAt: string | 
   return `${[submittedBy, at].filter(Boolean).join(" · ")} 提交${at && zone ? `（${businessZone().label}）` : ""}`;
 }
 
+/** 待审批行和申请新建列表里的提交人和时间：时间按列表短格式（ST-76），悬停看到分钟；时区写法同 submittedText。 */
+function SubmittedLine({ by, at, zone = true }: { by: string | null; at: string | null; zone?: boolean }) {
+  if (!by && !at) return null;
+  return <>{by}{by && at && " · "}{at && <ListTime value={at} />} 提交{at && zone && `（${businessZone().label}）`}</>;
+}
+
 /** 已核实的申请摘要中，提交时的原值为空表示第一次设置。 */
 export function pendingChangeText(approval: H3PendingApproval, format: (value: string) => string) {
   const after = approval.proposedValue == null ? "—" : format(approval.proposedValue);
@@ -252,7 +258,7 @@ export function H3PendingLine({ approval, format, auditHref, label }: { approval
     {label && <span className="h3-pending-label">{label}</span>}
     {backendPendingTag(approval, pendingChangeText(approval, format))}
     <span>申请改成 <b className="h3-pending-change">{after}</b></span>
-    <span className="h3-pending-who">{submittedText(approval.submittedBy, approval.submittedAt)}</span>
+    <span className="h3-pending-who"><SubmittedLine by={approval.submittedBy} at={approval.submittedAt} /></span>
     {auditHref && <Link className="rd-link" href={auditHref} prefetch={false}>看审批单</Link>}
   </span>;
 }
@@ -285,7 +291,7 @@ export function H3CreationList({ rows, typeLabel, auditHref, routeLabels }: {
           <span className="h3-creating-state">{backendPendingTag(row, <>新建「{row.missionName ?? "—"}」，奖励 {reward}</>)}</span>
           <span className="h3-creating-name"><b>{row.missionName ?? "—"}</b><span data-mono="">{row.missionCode ?? "—"}</span></span>
           <span className="h3-creating-facts">{`${typeLabel(row.missionType)} · 奖励 ${reward}`}{route && ` · 点「去完成」跳到 ${route}`}</span>
-          <span className="h3-pending-who">{submittedText(row.submittedBy, row.submittedAt, false)}</span>
+          <span className="h3-pending-who"><SubmittedLine by={row.submittedBy} at={row.submittedAt} zone={false} /></span>
           <span className="h3-creating-go">{href && <Link className="rd-link" href={href} prefetch={false}>看审批单</Link>}</span>
         </li>;
       })}
@@ -609,7 +615,7 @@ export function H3RecoveryList({ rows }: { rows: H3RecoveryRow[] }) {
           <li key={row.key}>
             <span className="h3-rec-name">{row.name}</span>
             <span className="h3-rec-change">{row.change}</span>
-            <span className="h3-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="h3-rec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="h3-rec-state">{row.tag}</span>
             <span className="h3-rec-actions">{row.actions}</span>
             {row.note && <span className="h3-rec-note">{row.note}</span>}

@@ -24,6 +24,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { M_RECOVERY, M_RELEASED_TEXT, M_SUBMITTING_VIEW, mNoticeTone, mQueryFailedText, mRecoveryView, mReplayReason, mUnknownReason, type MRecoveryView } from "@/lib/admin/m-recovery-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
+  ListTime,
   Button, Cell, Conclusion, Explain, Fact, Facts, Field, FilterBar, FilterField, Input, IrreversibleTag, Modal, MoreMenu, Notice, NumberInput,
   PageHeader, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
@@ -863,7 +864,7 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
                         <Td><Cell main={surfaceName(f.surface)} sub={audienceSub(f)} /></Td>
                         <Td><FaqStatusTag status={f.status} /></Td>
                         <Td align="right"><Cell num main={f.sortOrder} /></Td>
-                        <Td><Cell num main={f.updatedAt.slice(0, 16)} sub={versionLine(f)} title={authorOf(f.id) === undefined ? undefined : versionLine(f)} /></Td>
+                        <Td><Cell num main={<ListTime value={f.updatedAtRaw} />} sub={versionLine(f)} title={authorOf(f.id) === undefined ? undefined : versionLine(f)} /></Td>
                         {canEdit && <Td sticky="end" data-fit="">
                           <span className="m4-row-actions">
                             <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} disabled={writePending || blocked(f.id)} onClick={() => openEdit(f)}>编辑</Button>

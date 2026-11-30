@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { ClipboardList, Plus, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { BatchBar, BlockState, Button, Cell, Check, CheckGroup, Checkbox, Conclusion, Explain, Fact, Facts, Field,
   FilterBar, FilterField, Fold, KeepText, LevelStrip, Modal, Notice, NumberInput, PageHeader, Pager, Panel, RatioBar,
-  ReleaseBody, ScaleBar, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, TaskClassTag, Td, Textarea, Th, Tr, useTabIds } from "@/app/components/rd";
+  ReleaseBody, ScaleBar, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, TaskClassTag, Td, Textarea, Th, Tr, useTabIds, ListTime } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { businessClock, businessStamp, businessZoneText } from "@/lib/admin/business-time";
@@ -598,7 +598,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
         {canInvestigate && closureOpen(outcomes[record.commandKey], isRetryExpired(record)) && <Button size="sm" variant="danger-outline" disabled={saving} data-e2-editor-leave onClick={() => leaveEditorThen(() => setClosing(record))}>核查结案</Button>}
         {rejected.includes(record.commandKey) && !isRetryExpired(record) && <Button variant="ghost" size="sm" disabled={saving} data-e2-editor-leave onClick={() => leaveEditorThen(() => releaseOriginal(record))}>核实后解除</Button>}
         <Explain label="原样重试的说明" content={RETRY_HELP} /></>}>
-      <p>首次提交 {businessStamp(record.createdAt)} · {businessZoneText()}</p>
+      <p>首次提交 <ListTime value={record.createdAt} /> · {businessZoneText()}</p>
       {rejected.includes(record.commandKey) && rejectReasons[record.commandKey] && <p>按原操作重试被明确拒绝：{rejectReasons[record.commandKey]}</p>}
       {/* 过期后下一步只说一处：查过的由下面的结论句说（含核查结案），没查过的先查询。 */}
       {!(isRetryExpired(record) && outcomes[record.commandKey]) && <p>{isRetryExpired(record) ? "超过 24 小时不能再重试，先查询原操作。" : "原对象、内容和理由已保留。这个等级暂停新操作。"}</p>}

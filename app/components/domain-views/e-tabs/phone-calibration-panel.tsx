@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { E6ConfirmModal } from "./e6-confirm-modal";
 import type { EViewCtx } from "./types";
-import { Activity, Cpu, Gauge, Send, Smartphone } from "lucide-react";
+import { Activity, ArrowRight, Cpu, Gauge, Send, Smartphone } from "lucide-react";
 import { BlockState, Button, Conclusion, DiffList, Explain, Decision, Field, Fold, Input, Modal, Notice, NumberInput, Panel, ScaleBar, Segments, Select, Stat, StatBand, Table, Td, Th, Tr, Textarea, Facts, Fact } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard, type EditorSwitch } from "../i-tabs/i5-writes";
 import { E6PendingNotice, useE6DraftEditor, useE6Mutations } from "./e6-mutations";
@@ -18,12 +18,13 @@ import { NO_REMOVALS, diffAndroidRules, type AndroidPresetRemovals, type Android
 import { AndroidSocTiersSection } from "./android-soc-tiers-section";
 import { diffIosRules, IOS_CHANGE_LABELS, formatRange, type IosModelRule } from "@/lib/admin/ios-model-rules";
 import { IosModelRulesSection } from "./ios-model-rules-section";
+import { compareAndroidChips, compareIosModels } from "./phone-calibration-scheduled-hardware";
 
 import { RISK_CODE_LABELS, RISK_MODE_LABELS } from "@/lib/admin/phone-risk-client";
 import { phonePlatformLabel } from "@/lib/admin/phone-replacement-contract";
 
 const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 };
-const time = (value: number) => `${businessStamp(value)}（${businessZone().label}）`;
+const time = (value: number) => <><time dateTime={new Date(value).toISOString()}>{businessStamp(value)}</time>（{businessZone().label}）</>;
 const MAX_EFFECTIVE_DELAY_MS = 366 * 86_400_000;
 function effectiveTimeError(value: number | undefined): string | null {
   if (value === undefined) return null;
@@ -213,7 +214,10 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     ...diffAndroidRules(publishedPolicy?.androidSocRules??[],confirm.proposal.androidSocRules).map(c=>`Android「${c.name}」${IOS_CHANGE_LABELS[c.kind]}：${c.details.join("；")||"状态变化"}`),
     ...diffIosRules(publishedPolicy?.iosModelRules??[],confirm.proposal.iosModelRules).map(c=>`iPhone「${c.after?.model??c.before?.model}」${IOS_CHANGE_LABELS[c.kind]}：${c.details.join("；")||"状态变化"}`),
   ] : [];
-  const summary = !snapshot ? busy ? "正在加载手机校准规则" : "等校准规则读取成功后可用" : `${snapshot.policy.current?`校准第 ${snapshot.policy.current.version} 版`:"尚未发布手机校准规则"}${snapshot.policy.scheduled?`；第 ${snapshot.policy.scheduled.version} 版预约于 ${time(snapshot.policy.scheduled.effectiveAt)}生效`:""}${!publishedPolicy?.androidSocRules.length?"；Android 0 档待补":""}${snapshot.pendingHardware.length?`；${snapshot.pendingHardware.length} 组硬件待核验`:""}`;
+  const summary = !snapshot ? busy ? "正在加载手机校准规则" : "等校准规则读取成功后可用" : <>{snapshot.policy.current?`校准第 ${snapshot.policy.current.version} 版`:"尚未发布手机校准规则"}{snapshot.policy.scheduled&&<>；第 {snapshot.policy.scheduled.version} 版预约于 {time(snapshot.policy.scheduled.effectiveAt)}生效</>}{!publishedPolicy?.androidSocRules.length?"；Android 0 档待补":""}{snapshot.pendingHardware.length?`；${snapshot.pendingHardware.length} 组硬件待核验`:""}</>;
+  // BUG-845：有预约版本时硬件目录对照当前版和预约版（02 OP-27），只用于显示，不动草稿和提交。
+  const compare = snapshot?.policy.scheduled ? { android: compareAndroidChips(snapshot.policy.current?.androidSocRules ?? [], snapshot.policy.scheduled.androidSocRules),
+    ios: compareIosModels(snapshot.policy.current?.iosModelRules ?? [], snapshot.policy.scheduled.iosModelRules) } : null;
 
   return <div className="e6-tab">
     <E6PendingNotice section="calibration" calibrationTicket={pendingTicket} matchingCalibrationOriginal={mayMatchOriginal && lookup !== finishedLookup} toast={ctx.toast} onRead={()=>{if(!dirty && !confirm)void refresh();void ctx.refreshE6();}}/>
@@ -230,10 +234,10 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
       </>}
     </Panel>
     {!thresholdsOnly&&<>
-      <Panel id="section-hardware" title="硬件规则" icon={Cpu} tone="role-3" sub={snapshot?`Android ${androidRules.length} 档 · iPhone ${iosRules.length} 机型 · ${hardwareDirty?"草稿有变更":"无变更"}`:undefined}>
-        {!snapshot?<BlockState state={busy?"loading":"empty"} title={busy?"正在加载校准规则…":"等校准规则读取成功后可用"}/>:<div className="e6-hardware">{!editing&&<Notice tone="neutral">{!ctx.canWriteE6?"你只能查看硬件规则，修改需要设备配置权限。":snapshot.policy.scheduled?"已有预约版本，硬件规则暂只读。":pendingApproval?"校准提案待审批，硬件草稿暂不可修改。":!mutations.canPropose?"修改硬件规则需要发起审批权限。":approvalBlockedReason??(mutations.locked("calibration")?"原校准提案结果未知，硬件草稿暂不可修改。":"正在加载或确认规则，硬件草稿暂不可修改。")}</Notice>}<Segments label="硬件目录" value={hardwareTab} onChange={setHardwareTab} items={[{value:"android",label:"Android 芯片"},{value:"ios",label:"iPhone 机型"}]}/>
-          <div hidden={hardwareTab!=="android"} className="e6-legacy-fields"><AndroidSocTiersSection rules={androidRules} removals={removals} published={publishedPolicy?.androidSocRules??[]} iosRuleIds={iosRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="android"} onChange={(next,nextRemovals)=>{setAndroidRules(next);setRemovals(nextRemovals);setPreview(null);}}/></div>
-          <div hidden={hardwareTab!=="ios"} className="e6-legacy-fields"><IosModelRulesSection rules={iosRules} published={publishedPolicy?.iosModelRules??[]} androidRuleIds={androidRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="ios"} onChange={next=>{setIosRules(next);setPreview(null);}}/></div>
+      <Panel id="section-hardware" title="硬件规则" icon={Cpu} tone="role-3" sub={compare?`对照预约版 · Android ${compare.android.changed.length} 项变化 · iPhone ${compare.ios.changed.length} 项变化`:snapshot?`Android ${androidRules.length} 档 · iPhone ${iosRules.length} 机型 · ${hardwareDirty?"草稿有变更":"无变更"}`:undefined}>
+        {!snapshot?<BlockState state={busy?"loading":"empty"} title={busy?"正在加载校准规则…":"等校准规则读取成功后可用"}/>:<div className="e6-hardware">{!editing&&<Notice tone="neutral">{!ctx.canWriteE6?"你只能查看硬件规则，修改需要设备配置权限。":snapshot.policy.scheduled?"已有预约版本，硬件规则暂只读。":pendingApproval?"校准提案待审批，硬件草稿暂不可修改。":!mutations.canPropose?"修改硬件规则需要发起审批权限。":approvalBlockedReason??(mutations.locked("calibration")?"原校准提案结果未知，硬件草稿暂不可修改。":"正在加载或确认规则，硬件草稿暂不可修改。")}</Notice>}{compare&&snapshot.policy.scheduled&&<p className="e6-hw-compare-head"><span>{snapshot.policy.current?`当前生效 · 第 ${snapshot.policy.current.version} 版`:"尚未发布"}</span><ArrowRight size={14} aria-hidden/><span className="rd-sr-only">到</span><span>预约版本 · 第 {snapshot.policy.scheduled.version} 版，{time(snapshot.policy.scheduled.effectiveAt)}生效</span></p>}<Segments label="硬件目录" value={hardwareTab} onChange={setHardwareTab} items={[{value:"android",label:"Android 芯片"},{value:"ios",label:"iPhone 机型"}]}/>
+          <div hidden={hardwareTab!=="android"} className="e6-legacy-fields">{compare&&snapshot.policy.scheduled?<div className="e6-hw-compare"><DiffList named rows={compare.android.changed} emptyNote="Android 芯片和当前版一样。"/><Fold inset defaultOpen={!snapshot.policy.scheduled.androidSocRules.length} title={`预约版本 · 第 ${snapshot.policy.scheduled.version} 版 Android 目录`} summary={`其余 ${compare.android.same} 项不变`}><AndroidSocTiersSection rules={androidRules} removals={removals} published={publishedPolicy?.androidSocRules??[]} iosRuleIds={iosRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="android"} onChange={(next,nextRemovals)=>{setAndroidRules(next);setRemovals(nextRemovals);setPreview(null);}}/></Fold></div>:<AndroidSocTiersSection rules={androidRules} removals={removals} published={publishedPolicy?.androidSocRules??[]} iosRuleIds={iosRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="android"} onChange={(next,nextRemovals)=>{setAndroidRules(next);setRemovals(nextRemovals);setPreview(null);}}/>}</div>
+          <div hidden={hardwareTab!=="ios"} className="e6-legacy-fields">{compare&&snapshot.policy.scheduled?<div className="e6-hw-compare"><DiffList named rows={compare.ios.changed} emptyNote="iPhone 机型和当前版一样。"/><Fold inset defaultOpen={!snapshot.policy.scheduled.iosModelRules.length} title={`预约版本 · 第 ${snapshot.policy.scheduled.version} 版 iPhone 目录`} summary={`其余 ${compare.ios.same} 项不变`}><IosModelRulesSection rules={iosRules} published={publishedPolicy?.iosModelRules??[]} androidRuleIds={androidRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="ios"} onChange={next=>{setIosRules(next);setPreview(null);}}/></Fold></div>:<IosModelRulesSection rules={iosRules} published={publishedPolicy?.iosModelRules??[]} androidRuleIds={androidRules.map(r=>r.id)} canWrite={ctx.canWriteE6} editing={editing&&hardwareTab==="ios"} onChange={next=>{setIosRules(next);setPreview(null);}}/>}</div>
         </div>}
       </Panel>
       <Panel id="section-pending" title="待核验硬件" icon={Smartphone} tone="role-3" sub={snapshot?`${snapshot.pendingHardware.length} 组`:undefined} explain="最多展示 100 组，记录数不是独立手机数。核实整组芯片标识后维护规则，不可把冲突样本拆开直接加入。">
@@ -263,7 +267,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     {discard&&<Modal title="刷新会放弃未提交草稿" onClose={()=>setDiscard(false)} footer={<Decision danger={<Button variant="danger-outline" onClick={()=>{setDiscard(false);void refresh();}}>放弃草稿并刷新</Button>} others={<Button onClick={()=>setDiscard(false)}>继续编辑</Button>}/>}><Notice tone="warn">将放弃校准分界、硬件规则及本次试算的普通草稿。已发出、结果未知的原操作会继续保留。</Notice></Modal>}
     <LeaveDialog guard={leave} saveName="提交审批后继续" saveBlocked={approvalBlocked} onSave={review} />
     {confirm&&<E6ConfirmModal scope="calibration" amplificationBasis={<>{<p>预览判断这次改动会让支出增加：</p>}{thresholdChanges.map(row=><p key={row.key}>{row.label}：{row.before} → {row.after}。</p>)}{hardwareChanges.map((text,index)=><p key={index}>{text}</p>)}</>} briefKind="config" statedBrief={{impact:"整份规则只提交审批，批准后用于后续校准；历史结算不变。",check:"核对同次试算和生效时间，批准时检查兑付覆盖率。"}} action="发布手机校准规则" amplifies={confirm.amplifies} coverageCheck="批准时检查兑付覆盖率。" detail="整份 Android 芯片档、iPhone 机型与四分界一起提交审批，批准后用于后续校准；已派任务和历史结算不变。预约发布还须到所选时间。"
-      completionCopy={confirm.proposal.effectiveAt ? "审批人须为另一位超级管理员（需有手机配置查看权限和审批批准权限）。批准且到达所选时间后生效；批准时已过所选时间则批准后生效。" : "另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效。"} confirmLabel="提交审批" reasonMin={8} reasonMax={200}
+      completionCopy={confirm.proposal.effectiveAt ? "审批人须为另一位超级管理员（需有手机配置查看权限和审批批准权限）。批准且到达所选时间后生效；批准时已过所选时间则批准后生效。生效前仍按现在的规则校准。" : "另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效；批准前仍按现在的规则校准。"} confirmLabel="提交审批" reasonMin={8} reasonMax={200}
       facts={<Facts>{thresholdChanges.map(row=><Fact key={row.key} k={row.label}><DiffList rows={[row]}/></Fact>)}<Fact k="匹配记录">{confirm.impact.matched} 条</Fact><Fact k="其中数值或档位变化">{confirm.impact.changed} 条（包含在匹配记录内）</Fact><Fact k="待核验记录">{confirm.impact.pending} 条</Fact><Fact k="生效时间">{confirm.proposal.effectiveAt?time(confirm.proposal.effectiveAt):"批准后生效"}</Fact></Facts>}
       content={<Fold title="规则差异与完整草稿" summary="核对硬件改动和同次试算" inset>
         <p>方向：{confirm.amplifies?"会增加支出":"未增加支出"}。</p>

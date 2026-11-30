@@ -1,6 +1,5 @@
 import { f4Decimal } from "./f4-money";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { formatAdminApiError, displayAdminReadError, guardedFetch } from "@/lib/admin/error-messages";
 import { operatorDeviceStatus, operatorE3OperationLabel, operatorE3OperationState, operatorE3Reason } from "@/lib/admin/e-operator-display";
 
@@ -22,7 +21,8 @@ export interface E3OperationMetric {
   roll: number;
   k: string;
   dot: "ok" | "fail";
-  ts: string;
+  /** 后端原始时间，页面用 ListTime 写短时间（TX-26），不在这里裁年份。 */
+  latestAt: string | null;
   reason: string;
 }
 
@@ -179,12 +179,6 @@ function frontendParams(config: Record<string, string | number | null> | null | 
   }, {});
 }
 
-function timeText(value: string | null | undefined) {
-  if (!value) return "—";
-  // 24 小时内的记录只写「月-日 时:分」；时区写在列头。
-  return formatBusinessTimeCompact(value, "时间待核验").replace(/^\d{4}-/, "");
-}
-
 function fromTx(row: BackendTradeinTx): E3OperationMetric {
   return {
     nm: operatorE3OperationLabel(text(row.name || row.operation)),
@@ -194,7 +188,7 @@ function fromTx(row: BackendTradeinTx): E3OperationMetric {
     roll: toNumber(row.rollbackCount, true),
     k: operatorE3OperationState(text(row.latestKind, "")),
     dot: text(row.latestStatus, "ok") === "fail" ? "fail" : "ok",
-    ts: timeText(row.latestAt),
+    latestAt: row.latestAt ?? null,
     reason: operatorE3Reason(`${operatorDeviceStatus(text(row.latestStatus, "UNKNOWN"))} · ${text(row.latestReason)}`),
   };
 }

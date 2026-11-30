@@ -5,8 +5,8 @@
  */
 import type { ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, BarChart3, ListChecks, Scale, UserCheck } from "lucide-react";
-import { BlockState, Button, Cell, Drawer, Explain, Fact, Facts, Fold, Panel, Stat, StatBand, Table, Td, Th, Tr } from "@/app/components/rd";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { ListTime, BlockState, Button, Cell, Drawer, Explain, Fact, Facts, Fold, Panel, Stat, StatBand, Table, Td, Th, Tr } from "@/app/components/rd";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
 import { perfCountText, perfNote, perfObservedText, perfText, type PerfCount, type PerfEvents, type PerfValue, type PeriodPerf } from "./perf-view";
 
@@ -28,7 +28,7 @@ export function PeriodPerfPanel({ perf, month, asOf, monthControl, onDetail, sta
   /** 「业绩明细」入口的加载和读取失败，写在入口处。 */
   detail?: { loading: boolean; error?: string };
   month: string;
-  /** 已经按「{时间}（北京时间）」写好的统计截至。 */
+  /** 统计截至的原始时间，这里写列表短时间（TX-26）。 */
   asOf?: string;
   monthControl: ReactNode;
   onDetail?: () => void;
@@ -36,7 +36,7 @@ export function PeriodPerfPanel({ perf, month, asOf, monthControl, onDetail, sta
   const ready = "totals" in perf;
   return <Panel title="期间业绩" icon={BarChart3} tone="role-1" className="m1-perf-panel"
     explain="按所选月份里发生的入金和提现算。只算 USDT，越南盾只在导出文件里作参考。"
-    sub={[month, "USDT", asOf && `截至 ${asOf}`].filter(Boolean).join(" · ")}
+    sub={<>{[month, "USDT"].filter(Boolean).join(" · ")}{asOf && <> · 截至 <ListTime value={asOf} />（{businessZone().label}）</>}</>}
     actions={<div className="m1-perf-actions">{monthControl}{ready && onDetail && <Button icon={<ListChecks size={14} aria-hidden />} loading={detail?.loading} loadingText="正在加载…" onClick={onDetail}>业绩明细</Button>}</div>}>
     {status === "loading" ? <BlockState state="loading" title="正在加载…" />
       : status === "denied" ? <AnalyticsReadDenied />
@@ -103,7 +103,8 @@ export function PerfEventsDrawer({ events, page, pageSize, total, observedTotal,
   events: PerfEvents; page: number; pageSize: number; total: number | null; observedTotal: number;
   canContinue: boolean; loading: boolean; onPage: (page: number) => void; onClose: () => void;
 }) {
-  const range = `${formatBusinessTimeCompact(events.from, "—")} 至 ${formatBusinessTimeCompact(events.to, "—")}（北京时间）`;
+  const zoneLabel = businessZone().label;
+  const range = `${formatBusinessTimeCompact(events.from, "—")} 至 ${formatBusinessTimeCompact(events.to, "—")}（${zoneLabel}）`;
   return <Drawer open title="业绩额明细" sub="本人 · USDT" onClose={onClose}
     footer={<div className="m1-perf-foot"><Button onClick={onClose}>关闭</Button>{events.rows.length > 0 && <span className="m1-perf-pager"><Button size="sm" disabledReason={loading ? "正在加载…" : page === 1 ? "已经是第一页" : undefined} onClick={() => onPage(page - 1)}>上一页</Button>第 {page} / {total === null ? "—" : Math.max(1, Math.ceil(observedTotal / pageSize))} 页 · 共 {total ?? "—"} 条<Button size="sm" disabledReason={loading ? "正在加载…" : canContinue ? undefined : "已经是最后一页"} onClick={() => onPage(page + 1)}>下一页</Button></span>}</div>}>
     <Facts>
@@ -117,9 +118,9 @@ export function PerfEventsDrawer({ events, page, pageSize, total, observedTotal,
     <Fold title="统计口径" summary="和期间业绩是同一份统计">
       <p>列出这段时间里在你名下发生的每一笔，按发生时的归属算。买设备、奖励只作参考，不计入业绩。</p>
     </Fold>
-    {events.rows.length === 0 ? <BlockState state="empty" {...emptyEvents(events)} /> : <Table label="业绩额明细" className="m1-perf-events"><thead><Tr><Th>时间（北京时间）</Th><Th>客户</Th><Th>类别</Th><Th align="right"><span className="m1-th-stack">计入业绩（USDT）<small>业务金额</small></span></Th></Tr></thead><tbody>
+    {events.rows.length === 0 ? <BlockState state="empty" {...emptyEvents(events)} /> : <Table label="业绩额明细" className="m1-perf-events"><thead><Tr><Th>时间（{zoneLabel}）</Th><Th>客户</Th><Th>类别</Th><Th align="right"><span className="m1-th-stack">计入业绩（USDT）<small>业务金额</small></span></Th></Tr></thead><tbody>
       {events.rows.map(row => <Tr key={row.id}>
-        <Td><span className="sa-nowrap">{formatBusinessTimeCompact(row.at, "—")}</span></Td>
+        <Td><span className="sa-nowrap"><ListTime value={row.at} /></span></Td>
         <Td><Cell main={row.customer} sub={<span className="m-user-code">{row.customerNo}</span>} /></Td>
         <Td><Cell main={row.kind} sub={row.detail} /></Td>
         <Td align="right"><Cell num main={row.delta === null ? "—" : amountDisplay(row.delta)} sub={row.business ?? "—"} /></Td>

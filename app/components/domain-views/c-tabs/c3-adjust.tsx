@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Calculator, CircleHelp, Coins, Copy, FilePen, FileText, History, Hourglass, Inbox, Info, RefreshCw, Scale, User } from "lucide-react";
 import { RecoveryPanel, recoveryTitle } from "@/app/components/domain-views/recovery-panel";
 import {
+  ListTime,
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, Fold, IconButton,
   InlineRetry, Input, IrreversibleTag, JudgmentPoints, KeepText, Notice, NumberInput, PageHeader, Pager, Panel, ReleaseModal, SearchSelect, Segments,
   StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTableColumns, BlockState, type JudgmentRow, type StateTone,
@@ -1281,7 +1282,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                 const amountSub = row.escalated ? <span data-tagline="">{equivalent && <span>{equivalent}</span>}<StatusTag tone="warn" explain={LARGE_EXPLAIN}>大额</StatusTag></span> : equivalent;
                 return (
                   <Tr key={no} selected={current?.row.adjustmentNo === no} onOpen={() => void openDetail(row, "queue")}>
-                    <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={formatBusinessTimeCompact(row.createdAt, "—")} title={no} /></Td>
+                    <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={<ListTime value={row.createdAt} />} title={no} /></Td>
                     <Td><Cell main={userText(row)} title={userText(row)} /></Td>
                     <Td align="right"><Cell num main={`${signedAmount(row, queueDigits)} ${nexGridBrandText(text(row.asset))}`} sub={amountSub || undefined} title={[equivalent, row.escalated ? "超过 500 USDT 等值" : ""].filter(Boolean).join(" · ") || undefined} /></Td>
                     <Td grow><Cell main={text(row.reason)} sub={`${reasonCodeLabel(row.reasonCode)} · 凭证 ${text(row.evidenceRef)}`} title={text(row.reason)} /></Td>
@@ -1305,10 +1306,9 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     : history.error ? "读取失败"
       : !history.data?.total ? `${historyAssetPrefix}暂无调整历史`
         : `${historyAssetPrefix}共 ${history.data.total.toLocaleString("en-US")} 笔`;
-  const historyRest = [
-    approvedCount === null ? "" : `${historyAsset ? "全部资产" : ""}已批准 ${approvedCount.toLocaleString("en-US")} 笔`,
-    !history.error && history.data?.total && latestSubmitted ? `最近提交 ${formatBusinessTimeCompact(latestSubmitted.createdAt, "—")}（${zone}）` : "",
-  ].filter(Boolean).join(" · ");
+  const historyApproved = approvedCount === null ? "" : `${historyAsset ? "全部资产" : ""}已批准 ${approvedCount.toLocaleString("en-US")} 笔`;
+  const historyLatest = !history.error && history.data?.total && latestSubmitted ? <>最近提交 <ListTime value={latestSubmitted.createdAt} />（{zone}）</> : null;
+  const historyRest = historyApproved || historyLatest ? <>{historyApproved}{historyApproved && historyLatest && " · "}{historyLatest}</> : null;
   const historySummary = historyRest ? <>{historyLead}<span className={history.error ? "rd-weak" : undefined}> · {historyRest}</span></> : historyLead;
   const historyExplain = <>
     <p>「共 n 笔」是下面列表的条数：已批准、已驳回、已撤回和冲正单都算，跟着资产筛选变。</p>
@@ -1341,7 +1341,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                 const notReversible = reversibleReason(row);
                 return (
                   <Tr key={no} selected={current?.row.adjustmentNo === no} onOpen={() => void openDetail(row, "history")}>
-                    <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={formatBusinessTimeCompact(historyTime(row), "—")} title={no} /></Td>
+                    <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={<ListTime value={historyTime(row)} />} title={no} /></Td>
                     {columns.isVisible("user") && <Td><Cell main={userText(row)} title={userText(row)} /></Td>}
                     {columns.isVisible("amount") && <Td align="right"><Cell num main={`${signedAmount(row, historyDigits)} ${nexGridBrandText(text(row.asset))}`} sub={upper(row.asset) === "UVT" ? `≈ ${usdEquivalent(Number(row.amountUsd))} USDT` : undefined} /></Td>}
                     <Td><Cell title={relation} main={<StatusTag tone={status.tone} explain={status.explain}>{status.label}</StatusTag>} sub={relation && (coverageRejected && !row.reversalOf && !row.reversedBy ? <span data-tone="warn">{relation}</span> : relation)} /></Td>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, ExternalLink, FileCheck2 } from "lucide-react";
-import { BlockState, Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, KeyValues, Notice, NumberInput, Segments, StatusTag, Steps } from "@/app/components/rd";
+import { BlockState, Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, KeyValues, Notice, NumberInput, Segments, StatusTag, Steps, ListTime } from "@/app/components/rd";
 import { OperationConfirmModal } from "../design-kit";
 import { SETTLED_REJECTED } from "../recovery-panel";
 import { createA2CommandKey } from "@/lib/admin/a2-client";
@@ -25,7 +25,7 @@ import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { applicationStage } from "./f4-quota";
-import { count, stamp, unknownTag, zoneNote, moneyText } from "./f4-shared";
+import { count, unknownTag, zoneNote, moneyText } from "./f4-shared";
 import type { FViewCtx } from "./types";
 import { f4Confirmation } from "./f4-confirmations";
 
@@ -101,7 +101,7 @@ function ReviewCard({ review, title, stage, venue }: { review: F4AmbassadorRevie
   return <div className="f4-review-card" data-status={review.status}>
     <span className="f4-review-head"><b>{title}</b><StatusTag tone={tag.tone} icon={review.status === "NEEDS_MORE" ? AlertCircle : undefined}>{tag.text}</StatusTag></span>
     <KeyValues rows={[
-      { key: "who", label: "核验人", value: review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—", sub: review.reviewedAt ? stamp(review.reviewedAt) : undefined },
+      { key: "who", label: "核验人", value: review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—", sub: review.reviewedAt ? <ListTime value={review.reviewedAt} /> : undefined },
       ...(stage === "FINANCE" ? [{ key: "amount", label: "认可金额", value: review.recognizedBudgetUsdt == null ? "尚未认可" : `${moneyText(review.recognizedBudgetUsdt)} USDT` }]
         : venue ? [{ key: "people", label: "有效去重人数", value: review.verifiedAttendees == null ? "—" : `${count(review.verifiedAttendees)} 人` }] : []),
       { key: "reason", label: "理由", value: review.reason || "—" },
@@ -247,7 +247,7 @@ function MaterialDrawer({ application, ctx, onClose, actorId }: {
               <KeyValues rows={[{ key: "statement", label: "申请人说明", value: packet.statement || "申请人尚未填写说明" }]} />
             </section>
             <section className="f4-mat-section" aria-labelledby={`f4-mat-reviews-${application.id}`}>
-              <h3 id={`f4-mat-reviews-${application.id}`}>两次核验（第 {packet.materialRevision} 版材料）</h3>
+              <h3 id={`f4-mat-reviews-${application.id}`}>两次核验（第 {packet.materialRevision} 版材料）<span className="f4-muted"> · 时间为{zoneNote()}</span></h3>
               <div className="f4-review-pair">
                 <ReviewCard title="业务核验" stage="BUSINESS" venue={packet.bucket === "venue"} review={packet.businessReview} />
                 <ReviewCard title="财务核验" stage="FINANCE" venue={packet.bucket === "venue"} review={packet.financeReview} />
@@ -272,7 +272,7 @@ function MaterialDrawer({ application, ctx, onClose, actorId }: {
               <ul className="f4-history">{packet.reviewHistory.map((review, index) => {
                 const tag = REVIEW_TAG[review.status] ?? REVIEW_TAG.PENDING;
                 return <li key={index}>
-                  <span className="f4-history-head"><b>{review.stage === "BUSINESS" ? "业务核验" : "财务核验"}</b><StatusTag tone={tag.tone}>{tag.text}</StatusTag><span className="f4-muted">第 {review.materialRevision ?? "—"} 版 · {review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—"} · {review.reviewedAt ? stamp(review.reviewedAt) : "—"}</span></span>
+                  <span className="f4-history-head"><b>{review.stage === "BUSINESS" ? "业务核验" : "财务核验"}</b><StatusTag tone={tag.tone}>{tag.text}</StatusTag><span className="f4-muted">第 {review.materialRevision ?? "—"} 版 · {review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—"} · {review.reviewedAt ? <ListTime value={review.reviewedAt} /> : "—"}</span></span>
                   {review.reason && <span className="f4-history-reason">{review.reason}</span>}
                   {review.verifiedAttendees != null && <span className="f4-muted">有效去重人数 {count(review.verifiedAttendees)} 人</span>}
                   {review.recognizedBudgetUsdt != null && <span className="f4-muted">认可金额 {moneyText(review.recognizedBudgetUsdt)} USDT</span>}

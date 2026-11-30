@@ -12,9 +12,10 @@ import Link from "next/link";
 import { Bell, AlertTriangle, ChevronRight } from "lucide-react";
 import { InlineRetry } from "@/app/components/rd/block-state";
 import { Drawer } from "@/app/components/rd/overlay";
+import { ListTime } from "@/app/components/rd/list-time";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
-import { businessZone, formatBusinessTimeCompact, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { opsAlertHref, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
@@ -250,12 +251,11 @@ function NotificationDrawer({
         {alerts.map((a) => {
           const lv = LEVEL[a.level];
           const reachable = reach(a.href, ALERT_READ[a.href.split(/[?#]/, 1)[0]]);
-          const occurredAt = a.occurredAt ? formatBusinessTimeCompact(a.occurredAt, "时间待核验") : "";
           return (
             <AlertRow key={a.id} href={reachable ? a.href : undefined} tone={lv.tone} onClose={onClose}>
               <AlertTriangle className="rd-alert-icon" size={14} aria-hidden />
               <span className="min-w-0 flex-1">
-                <span className="rd-alert-text">{a.text}{occurredAt && ` · ${occurredAt}`}</span>
+                <span className="rd-alert-text">{a.text}{a.occurredAt && <> · <ListTime value={a.occurredAt} /></>}</span>
                 <span className="rd-alert-level">{lv.label}</span>
               </span>
               {reachable && <ChevronRight className="rd-alert-go" size={14} aria-hidden />}

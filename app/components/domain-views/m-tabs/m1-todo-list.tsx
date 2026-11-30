@@ -6,8 +6,8 @@
  */
 import type { ReactNode } from "react";
 import { Clock3, Info, MessageSquare, UserRound, Users } from "lucide-react";
-import { BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, Notice, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
-import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { ListTime, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, Notice, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
+import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { durationText } from "./m1-live-service";
 import { SupportAvatar } from "./support-avatar";
 
@@ -83,7 +83,7 @@ export function TodoReasons({ row, quietReply = false }: { row: TodoRow; quietRe
     return <span key={part.key} className="m1-todo-reason" data-tone={part.key === "WAITING_REPLY" && !quietReply ? "warn" : undefined}><Icon size={14} strokeWidth={1.9} aria-hidden />{part.text}</span>;
   })}</span>;
 }
-const asOf = (value: string) => "截至 " + formatBusinessTimeCompact(value, "—") + "（" + businessZone().label + "）";
+const asOf = (value: string) => <>截至 <ListTime value={value} />（{businessZone().label}）</>;
 
 function scopeText(scope: TodoScope): string {
   return scope.kind === "all" ? "全部客服" : scope.kind === "managed" ? "负责组 " + (scope.groups ?? "—") + " 个" : scope.kind === "group" ? "负责组 " + scope.name : "客服 " + scope.name;
@@ -195,7 +195,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
           <Td><span className="m1-todo-customer"><SupportAvatar name={row.name} path={row.avatarPath} size={28} /><Cell title={row.name + " · " + row.customerCode} main={row.name} sub={<span className="m-user-code">{row.customerCode}</span>} /></span></Td>
           <Td><span className="m1-todo-nowrap">{row.agentName ?? "—"}</span></Td>
           <Td><TodoReasons row={row} quietReply={filter === "WAITING_REPLY"} /></Td>
-          <Td><span className="m1-todo-nowrap">{row.lastLoginAt ? formatBusinessTimeCompact(row.lastLoginAt, "—") : "—"}</span></Td>
+          <Td><span className="m1-todo-nowrap"><ListTime value={row.lastLoginAt} /></span></Td>
           <Td sticky="end" data-fit=""><TodoRowActions row={row} access={props.access} checking={props.checkingId === row.customerId} refreshing={props.querying} onStart={() => props.onStart(row)} onRead={() => props.onRead(row)} onProfile={() => props.onProfile(row)} /></Td>
         </Tr>)}</tbody>
       </Table>

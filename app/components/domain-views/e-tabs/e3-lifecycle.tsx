@@ -17,7 +17,7 @@ import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation
 import { businessZone } from "@/lib/admin/business-time";
 import { e3ConfigAmplifies } from "@/lib/admin/e3-outflow";
 import { BlockState, Button, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, PageHeader, Panel,
-  Modal, ReleaseModal, ScaleBar, SegmentBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines } from "@/app/components/rd";
+  Modal, ReleaseModal, ScaleBar, SegmentBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines, ListTime } from "@/app/components/rd";
 import type { EViewCtx, McSpec } from "./types";
 import { E3Manual } from "./e3-manual";
 import { PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, eReadError, recoveryTitle, type RecoveryItem } from "./e-command-check";
@@ -389,7 +389,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
                   <Td align="right"><span className="e3p-num" data-zero={t.ok === 0 ? "" : undefined}>{countText(t.ok)}</span></Td>
                   <Td align="right"><span className="e3p-num" data-zero={t.fail === 0 ? "" : undefined} data-tone={t.fail > 0 ? "danger" : undefined}>{countText(t.fail)}</span></Td>
                   <Td align="right"><span className="e3p-num" data-zero={t.roll === 0 ? "" : undefined}>{countText(t.roll)}</span></Td>
-                  <Td><span className="e3p-latest">{t.ts}<Explain label={`${t.nm}最近记录的说明`} content="24 小时内这一类最后一条记录的时间，不分成功失败；没有记录时写「—」。每条的结果到「操作记录与审批」查。" /></span></Td>
+                  <Td><span className="e3p-latest"><ListTime value={t.latestAt} /><Explain label={`${t.nm}最近记录的说明`} content="24 小时内这一类最后一条记录的时间，不分成功失败；没有记录时写「—」。每条的结果到「操作记录与审批」查。" /></span></Td>
                 </Tr>))}
             </tbody>
           </Table>

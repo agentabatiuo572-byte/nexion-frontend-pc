@@ -5,11 +5,11 @@
  * 只排版；写入口（调整标准、恢复）调页面传进来的处理函数。
  */
 import { Clock3, History, PauseCircle, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { Button, Cell, Fold, Panel, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { Button, Cell, Fold, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import type { F5Anomaly, F5CommissionAuditOverview, F5LayerRatioComparison, F5OperationHistory, F5PendingCalculation } from "@/lib/admin/f1-client";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { KIND_LABELS, Money, deviceEarningSource, percentText, kindNames, operationLabel, timeText, userCode, zoneNote } from "./f5-shared";
+import { KIND_LABELS, Money, deviceEarningSource, percentText, kindNames, operationLabel, rawTime, userCode, zoneNote } from "./f5-shared";
 
 /** 后端异常类型是机器码，页面写中文；不认识的原样写。证据里的奖励类型键换成中文名。 */
 const ANOMALY_TYPES: Record<string, string> = { amount: "金额偏离", frequency: "出现太频繁", "layer-ratio": "层比例偏离" };
@@ -39,7 +39,7 @@ export function F5PendingList({ rows, count, statusFiltered }: { rows: readonly 
                   <Td><Cell main={<span data-mono>{row.sourceRef}</span>} sub={operatorNicknameText(row.sourceUserName)} title={row.sourceRef} /></Td>
                   <Td align="right"><Cell num main={<Money value={row.basisUsdt} currency="USDT" />} /></Td>
                   <Td><Cell main={<StatusTag tone="neutral" icon={Clock3}>等价格</StatusTag>} sub="USDT、UVT 都还没算" /></Td>
-                  <Td><Cell num main={timeText(row.ts)} sub={row.unlockAt ? `到期 ${timeText(row.unlockAt)}` : "没有到期时间"} /></Td>
+                  <Td><Cell num main={<ListTime value={rawTime(row.ts)} />} sub={row.unlockAt ? <>到期 <ListTime value={rawTime(row.unlockAt)} /></> : "没有到期时间"} /></Td>
                 </Tr>
               ))}
         </tbody>
@@ -157,7 +157,7 @@ export function F5SuspensionList({ rows, canSuspend, onResume }: { rows: readonl
                 <Td><Cell main={KIND_LABELS[item.kind] ?? "未知奖励类型"} /></Td>
                 <Td grow><Cell main={item.reason || "—"} title={item.reason || undefined} /></Td>
                 <Td><Cell main={item.operator ? maskAuditActor(item.operator) : "—"} /></Td>
-                <Td><Cell num main={timeText(item.updatedAt)} /></Td>
+                <Td><Cell num main={<ListTime value={rawTime(item.updatedAt)} />} /></Td>
                 {canSuspend && <Td sticky="end" data-fit=""><Button size="sm" onClick={() => onResume(item)}>恢复</Button></Td>}
               </Tr>
             ))}
@@ -181,7 +181,7 @@ export function F5HistoryList({ rows }: { rows: readonly F5OperationHistory[] })
               const who = [item.userId ? userCode(item.userId) : "", item.kinds ? kindNames(item.kinds) : ""].filter(Boolean).join(" · ");
               return (
                 <Tr key={item.operationNo}>
-                  <Td><Cell num main={timeText(item.createdAt)} /></Td>
+                  <Td><Cell num main={<ListTime value={rawTime(item.createdAt)} primary />} /></Td>
                   <Td><Cell main={operationLabel(item.operationType)} sub={<span data-mono>{item.operationNo}</span>} /></Td>
                   <Td><Cell main={records ? <span data-mono>{records}</span> : who || "—"} sub={records ? who || undefined : undefined} /></Td>
                   <Td><Cell mono main={item.evidenceRef || "—"} title={item.evidenceRef || undefined} /></Td>
