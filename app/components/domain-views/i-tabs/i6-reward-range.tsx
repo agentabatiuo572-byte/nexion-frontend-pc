@@ -151,6 +151,8 @@ export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
 
 /* ============ 待处理面板里的行（01 A～E-2、回执；04 ⑦） ============ */
 const RECEIPT: Record<"rejected" | "withdrawn" | "review-rejected" | "expired", string> = { rejected: "已驳回", withdrawn: "已撤回", "review-rejected": "已驳回", expired: "已过期" };
+/** 直接修改被拒绝后去核实原操作结果的地方：操作记录（直接修改不能查原操作，OP-95 乙档）。 */
+const RECORDS_HREF = "/platform/audit?domain=I&tab=records";
 /** 这一行要不要把面板图标底换成橙黄：结果未知、超过 24 小时才算（V06）。 */
 export const rangeRowNeedsAttention = (row: RangeRow) => ["unknown-direct", "expired-direct", "unknown-proposal"].includes(row.kind);
 export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, onQuery, onRetry, onRelease, onReadjust, onDismiss, onContinue, onDiscard }: {
@@ -169,7 +171,8 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
       {change()}
       <span className="i6-pending-at">{row.at} 提交</span>
       <span className="i6-pending-act">
-        {row.kind === "unknown-proposal" && <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>}
+        {row.kind === "unknown-proposal" ? <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>
+          : canReadA2 && <Link className="rd-link" href={RECORDS_HREF} prefetch={false}>去操作记录与审批 →</Link>}
         <VerifiedReleaseButton disabled={busy} onClick={() => onRelease(row)} />
       </span>
       <span className="i6-pending-note">{RETRY_REJECTED_NEXT} <TechInfo commandKey={row.commandKey} /></span>
