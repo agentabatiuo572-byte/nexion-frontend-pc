@@ -1,0 +1,6 @@
+/* 客服范围的完整客户档案：只放这一页自己的样式，不往 rd.css 加。 */
+/* 「提现中金额」第二行：数值正下方一行弱字（原来是行内 style）。 */
+.rd-note.c1-value-sub { display: block; font-weight: 400; }
+/* 「最近一笔」金额 · 状态 · 时间一组（boards/06 N5）：组内不断行，放不下整组换到下一行。 */
+.rd-detail-recent.c1-recent-keep { max-width: none; }
+.rd-detail-recent.c1-recent-keep .rd-keep { white-space: nowrap; }
