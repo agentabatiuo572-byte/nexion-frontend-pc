@@ -75,3 +75,20 @@ export function formatBusinessTimeCompact(value: unknown, fallback = "-"): strin
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: current.zoneId, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(timestamp).map((part) => [part.type, part.value]));
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
 }
+
+export type BusinessListTime = { short: string; full: string; iso?: string };
+
+/**
+ * 列表、卡片、记录里的时间（TX-26、ST-76）：今年「11-05 14:30」，不是今年「2025-11-05 14:30」，「今年」按业务时区算。
+ * full 是悬停看的到分钟完整时间，和 businessStamp 同一个写法；iso 给 <time dateTime>。
+ * 传原始值：后端 ISO、无时区的存储时刻（按 UTC+8 解释）或毫秒。空值、只有「—」「-」的占位、毫秒 0（不显示成 1970 年）写「—」；
+ * 解析不了写「时间待核验」。这两种没有 iso。rd 的 ListTime 用它渲染，页面一般直接用 ListTime。
+ */
+export function businessListTime(value: unknown): BusinessListTime {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (value == null || (typeof value === "number" && value <= 0) || (typeof value === "string" && (!text || text === "—" || text === "-"))) return { short: "—", full: "—" };
+  const timestamp = typeof value === "number" ? value : typeof value === "string" ? parseBusinessTime(text) : Number.NaN;
+  if (!Number.isFinite(timestamp)) return { short: "时间待核验", full: "时间待核验" };
+  const full = businessStamp(timestamp);
+  return { short: full.slice(0, 4) === businessDay().slice(0, 4) ? full.slice(5) : full, full, iso: new Date(timestamp).toISOString() };
+}
