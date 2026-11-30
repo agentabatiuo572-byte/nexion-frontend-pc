@@ -6,8 +6,8 @@
  */
 import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Gift, Hourglass } from "lucide-react";
-import { Explain, Notice, StatusTag } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { Explain, ListTime, Notice, StatusTag } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
 
 export type { CheckInRule, StreakMilestone, PowerUp, EarnMilestone, H5Model } from "@/lib/admin/h5-contract";
@@ -194,7 +194,7 @@ export function H5RecoveryNotice({ title, explain, rows, link }: { title: ReactN
           <li key={row.key}>
             <span className="h5-rec-name">{row.name}</span>
             <span className="h5-rec-change">{row.change}</span>
-            <span className="h5-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="h5-rec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="h5-rec-state">
               {row.tag}
               {row.ticket && <span className="h5-rec-ticket">审批单 <span data-mono>{row.ticket}</span></span>}

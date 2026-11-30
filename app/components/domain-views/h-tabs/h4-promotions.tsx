@@ -17,7 +17,8 @@ import PromotionPolicies from './h4-promotion-policies';
 import { ConfirmCommand, Dialog, Empty, Loading, Notice as OldNotice, PROMOTION_COMMAND_PERMISSIONS, PromotionReadPanel, PromotionSteps, ReadError, Summary, TEMPLATE_LABELS, formatTime, labelState, useRead, zoneLabel } from './h4-promotion-ui';
 import { OPERATION_LABELS, PendingList, PromotionCard, PromotionOverview, RewardEntries, ZoneSwitch } from './h4-promotion-board';
 import { ArrowLeft, Gift, Megaphone, Plus } from 'lucide-react';
-import { BlockState, Button, FilterBar, FilterField, Input, IrreversibleTag, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, useTabIds, type MoreMenuItem, type PageTabItem } from '@/app/components/rd';
+import { BlockState, Button, FilterBar, FilterField, Input, IrreversibleTag, ListTime, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, useTabIds, type MoreMenuItem, type PageTabItem } from '@/app/components/rd';
+import { businessZone } from '@/lib/admin/business-time';
 import { useH4EditHost } from './h4-edit-guard';
 import './h4-promotions.css';
 type Screen = 'list' | 'edit' | 'review' | 'detail' | 'rewards' | 'metrics';
@@ -171,7 +172,7 @@ export default function H4Promotions({ ctx, legacy }: {
             <FilterField><Select aria-label="活动状态" value={filters.state} onChange={v => setFilters({ ...filters, state: v })} options={[{ value: '', label: '全部状态' }, ...['DRAFT', 'SCHEDULED', 'ACTIVE', 'PAUSED', 'ENDED', 'ARCHIVED'].map(v => ({ value: v, label: labelState(v) }))]}/></FilterField>
         </FilterBar>
         {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有匹配的活动" action={<Button disabled={!can('growth_promotion_edit') || !catalog.data} onClick={() => setCreating(true)}>新建活动</Button>}>从五种模板开始，逐步保存配置；未批准政策不能发布。</Empty> : <><ZoneSwitch beijing={beijing} onChange={setBeijing} zones={list.data.items.map(i => i.displayTimezone || 'UTC')}/><div className="h4-cards">{list.data.items.map(p => <PromotionCard key={p.activityId} zone={displayZone} item={p} catalog={catalog.data} onDetail={() => navigate('detail', p.activityId)} onEdit={() => navigate('edit', p.activityId)} onRewards={() => navigate('rewards', p.activityId)} editDisabled={editReason(p)} rewardsDisabled={rewardsReason} more={moreItems(p)}/>)}</div></>}
-        {list.data && !list.loading && <div className="h4-pager"><span>共 <span className="h4-num">{list.data.total}</span> 个 · 每页 20 个 · 数据时间 <span className="h4-num">{formatTime(list.data.asOf, 'Asia/Shanghai')}</span>（北京时间）</span><span className="h4-row"><Button disabled={!previous.length} onClick={() => { setQuery(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>上一页</Button><Button disabled={!list.data.hasMore} onClick={() => { setPrevious([...previous, { ...query, querySnapshot: list.data!.querySnapshot }]); setQuery({ ...query, querySnapshot: list.data!.querySnapshot, cursor: list.data!.nextCursor! }); }}>下一页</Button></span></div>}
+        {list.data && !list.loading && <div className="h4-pager"><span>共 <span className="h4-num">{list.data.total}</span> 个 · 每页 20 个 · 数据时间 <ListTime value={list.data.asOf} />（{businessZone().label}）</span><span className="h4-row"><Button disabled={!previous.length} onClick={() => { setQuery(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>上一页</Button><Button disabled={!list.data.hasMore} onClick={() => { setPrevious([...previous, { ...query, querySnapshot: list.data!.querySnapshot }]); setQuery({ ...query, querySnapshot: list.data!.querySnapshot, cursor: list.data!.nextCursor! }); }}>下一页</Button></span></div>}
     </Panel>;
     const rewardsPanel = <Panel title="奖励台账" icon={Gift} tone="role-2" sub={list.data ? `本页 ${list.data.items.length} 个活动` : undefined} explain="奖励台账按活动查看：点一个活动进入它的台账，按订单、资产、受益账户和状态筛选，逐笔处置。台账里「整单奖励」能看同一订单在所有活动下的奖励。">
         {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有活动，也就没有奖励"/> : <RewardEntries items={list.data.items} allowed={can('growth_promotion_reward_read')} onOpen={id => navigate('rewards', id)}/>}
@@ -202,7 +203,7 @@ export default function H4Promotions({ ctx, legacy }: {
             : `${restoreReason(state.reason, target.kind)}；需要的话回原处重新选这个文件。`;
         return <li key={record.commandKey}>
         <span className="h4-pending-what"><b>{record.action}{place && ` · ${place}`}</b><span className="h4-pending-change">{file.name}{file.size && ` · ${file.size}`}</span><span className="h4-pending-change">{line}</span></span>
-        <span className="h4-pending-when">提交于 <span className="h4-num">{formatTime(new Date(record.createdAt).toISOString(), 'Asia/Shanghai')}</span>（北京时间）</span>
+        <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} />（{businessZone().label}）</span>
         {tag}
         <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => { changeStep(0); navigate('edit', target.objectId); }}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
     </li>; })}</ul>}>填回只进草稿，保存后才算用上。</Notice>}

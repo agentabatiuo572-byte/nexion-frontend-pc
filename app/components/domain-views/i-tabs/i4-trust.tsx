@@ -18,7 +18,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleSlash, EyeOff, FilePen, History, Hourglass, LayoutList, Plus, RefreshCw, RotateCcw, Send, ShieldAlert, ShieldCheck, Undo2 } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, LocaleTabs, MoreMenu, Notice, PageHeader, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { PaginationExemptionList } from "../design-kit";
 import type { ICtx } from "./types";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
@@ -956,7 +956,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const recoveryRows: RecoveryRow[] = [
     ...Object.values(sectionReadErrors).map(({ record, status, reason }) => ({
       key: record.commandKey, kind: "open" as const, name: approvalName(record), change: approvalChange(record),
-      submittedAt: timeText(new Date(record.createdAt).toISOString()),
+      submittedAt: record.createdAt,
       tag: <StatusTag tone={status === "approved" ? "ok" : "done"}>{TICKET_STATUS[status]}</StatusTag>,
       note: `当前状态读取失败。${reason}`,
       actions: <Button size="sm" loading={refreshing} onClick={refresh}>重新加载</Button>,
@@ -967,7 +967,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
       return { key: record.commandKey, kind: "unknown" as const, name: `${TRUST_DOCUMENT_NAMES[record.document.slot]} · ${upload ? "上传新版本" : "恢复默认文件"}`,
         change: upload && file ? <span title={`SHA256 ${file.sha256}`}>{`原文件 ${file.name} · ${docSize(file.size)} · 指纹 ${shortSha(file.sha256)}`}</span>
           : <span title={`SHA256 ${record.document.sha256}`}>{`换下 ${record.document.fileName} · 指纹 ${shortSha(record.document.sha256)}`}</span>,
-        submittedAt: timeText(new Date(record.createdAt).toISOString()), tag: materialRejected(record) ? rejectedTag() : unknownTag("document"),
+        submittedAt: record.createdAt, tag: materialRejected(record) ? rejectedTag() : unknownTag("document"),
         note: materialQuery.errors[record.commandKey] ?? (upload ? "这页不能重发这次上传。原上传成功的话后台留着结果，点「查询原操作」查到就解除记录；查不到就对照现在用的文件指纹和上传时间。"
           : materialRejected(record) ? RETRY_REJECTED_NEXT : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : "先点「查询原操作」；明确查不到，再到这份资料的「恢复默认」里按原操作重试。"),
         actions: <><Button size="sm" onClick={() => {
@@ -991,7 +991,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
     }),
     ...draftCommands.map(record => ({ key: record.commandKey, kind: OPEN_RESULT_LABELS.includes(draftStatus(record, draftOutcomes[record.commandKey]).label) ? "open" as const : "unknown" as const,
       name: `${sectionName(record.sectionKey)} · ${DRAFT_OPERATION[record.action]}`,
-      change: record.version, submittedAt: timeText(new Date(record.createdAt).toISOString()),
+      change: record.version, submittedAt: record.createdAt,
       tag: <StatusTag tone={draftStatus(record, draftOutcomes[record.commandKey]).tone} explain={draftStatus(record, draftOutcomes[record.commandKey]).more}>{draftStatus(record, draftOutcomes[record.commandKey]).label}</StatusTag>,
       note: <>{draftStatus(record, draftOutcomes[record.commandKey]).line} <TechInfo commandKey={record.commandKey} receipt={receiptOf(draftOutcomes[record.commandKey])} /></>,
       actions: <><Button size="sm" loading={recovering === record.commandKey} onClick={() => void recoverDraft(record, false)}>查询原操作</Button>
@@ -1012,7 +1012,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
     ...sectionCommands.map(record => {
       if (record.ticketStatus === "approved") return {
         key: record.commandKey, kind: "open" as const, name: approvalName(record), change: approvalChange(record),
-        submittedAt: timeText(new Date(record.createdAt).toISOString()),
+        submittedAt: record.createdAt,
         tag: <StatusTag tone="ok">{TICKET_STATUS.approved}</StatusTag>,
         note: errorText ? `当前状态读取失败。${errorText}` : "待读当前版块。",
         actions: <Button size="sm" loading={refreshing} onClick={refresh}>重新加载</Button>,
@@ -1021,7 +1021,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
       const releasable = !!i4SectionRecovery.state(record).replayRejection;
       const rejected = releasable && !pending && !record.receiptKnown;
       return { key: record.commandKey, kind: pending ? "pending" as const : record.receiptKnown ? "submitted" as const : "unknown" as const,
-        name: approvalName(record), change: approvalChange(record), submittedAt: timeText(new Date(record.createdAt).toISOString()),
+        name: approvalName(record), change: approvalChange(record), submittedAt: record.createdAt,
         tag: pending ? <StatusTag tone="progress" icon={Hourglass}>等另一位批准</StatusTag> : record.receiptKnown ? <StatusTag tone="neutral" icon={Hourglass}>已提交，状态未查到</StatusTag> : rejected ? rejectedTag() : unknownTag("approval"),
         note: pending || record.receiptKnown ? ["审批单已经建了，点「查询原操作」看状态。", approvalQuery.errors[record.commandKey]].filter(Boolean).join(" ")
           : approvalQuery.errors[record.commandKey] ?? (rejected ? RETRY_REJECTED_NEXT : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : undefined),
@@ -1230,7 +1230,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
       name: sectionName(s.key, trustDescriptionText(s.desc)),
       status: isArchived ? { text: "已下架", tone: "neutral" } : isPublished(s.status) ? { text: "公开中", tone: "ok" } : { text: statusZh(s.status), tone: "neutral" },
       version: s.v,
-      updatedAt: current?.updatedAt ? timeText(current.updatedAt) : undefined,
+      updatedAt: current?.updatedAt,
       operator: current ? operatorText(current.operator) : undefined,
       preview,
       blankedAll: blanking.all,
@@ -1369,7 +1369,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
                   <Td><Cell num main={version.version} sub={`${version.fields.length} 项内容`} /></Td>
                   <Td><StatusTag tone={state.tone}>{state.text}</StatusTag></Td>
                   <Td><Cell main={changeText(version)} /></Td>
-                  <Td><Cell num main={version.updatedAt ? timeText(version.updatedAt) : "—"} sub={operatorText(version.operator)} title={version.operator} /></Td>
+                  <Td><Cell num main={<ListTime value={version.updatedAt} />} sub={operatorText(version.operator)} title={version.operator} /></Td>
                   <Td sticky="end" align="right" data-fit="">{versionActions(version)}</Td>
                 </Tr>
               );
@@ -1436,7 +1436,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
                       {stale && <StatusTag tone="warn" explain="内容项和现在公开的版本对不上，不能编辑，删掉后新建。">模板已变</StatusTag>}
                       <span className="i4-vlist-change">{changeText(version)} · {version.fields.length} 项内容</span>
                     </div>
-                    <div className="i4-vlist-meta">{version.updatedAt ? timeText(version.updatedAt) : "—"} · {operatorText(version.operator)}</div>
+                    <div className="i4-vlist-meta"><ListTime value={version.updatedAt} /> · {operatorText(version.operator)}</div>
                     <div className="i4-vlist-actions">{versionActions(version)}</div>
                   </li>
                 );
