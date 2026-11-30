@@ -54,6 +54,8 @@ export type ActionConfirmReq = {
   reasonPlaceholder?: string;
   /** 紧急关停不能被规则服务挡住：理由规则读不到时按 reasonMin 继续（Q-06）。 */
   reasonPolicyOptional?: boolean;
+  /** 页面自己的理由规则，返回错误句时写在理由框下、确认不可用；不传时照旧。 */
+  validateReason?: (reason: string) => string | undefined;
   /** 这项操作实际是什么；每个调用都必须声明，不按文字猜摘要。 */
   briefKind: OperatorBriefKind;
   /**
