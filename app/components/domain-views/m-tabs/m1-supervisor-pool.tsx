@@ -6,7 +6,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { supportClient, isIndeterminateSupportError, type SupportAgentCandidate, type SupportBindingPoolItem, type SupportPoolReason } from "../../../../lib/admin/m-support-client";
-import { Modal, Button, BatchBar, BlockState, Checkbox, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, MoreMenu, Notice, Panel, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
+import { ListTime, Modal, Button, BatchBar, BlockState, Checkbox, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, MoreMenu, Notice, Panel, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { createPendingMutationStore } from "../../../../lib/admin/pending-mutation-store";
 import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "../../../../lib/admin/business-time";
@@ -346,7 +346,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
           <Td><Checkbox checked={selected.has(item.customerId)} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={() => toggle(item)} aria-label={`选择客户 ${item.customerNo || item.customerId}`} /></Td>
           <Td><Button variant="ghost" size="sm" title={operatorNicknameText(item.displayName || "") || item.customerNo || item.customerId} onClick={() => setPoolDetail(item)}>{operatorNicknameText(item.displayName || "") || item.customerNo || item.customerId}</Button><span className="rd-note">{m1CustomerCode(item.customerId)} · {item.phoneMasked ?? "—"}</span></Td>
           <Td><span title={POOL_REASONS[item.reason]}>{POOL_REASONS[item.reason]}</span><span className="rd-note">{item.autoEligible == null ? "自动资格未知" : item.autoEligible ? "可自动重试" : "需主管处理"}</span></Td>
-          <Td><span className="sa-nowrap" title={item.waitingSince || item.enteredAt || "等待时间未知"}>{item.waitingSince || item.enteredAt ? formatBusinessTimeCompact(item.waitingSince || item.enteredAt, "时间待核验") : "—"}</span><span className="rd-note">{item.waitingSince ? "客户留言后等待" : "进入待分配池"}</span></Td>
+          <Td><span className="sa-nowrap"><ListTime value={item.waitingSince || item.enteredAt} /></span><span className="rd-note">{item.waitingSince ? "客户留言后等待" : "进入待分配池"}</span></Td>
           <Td>{item.pendingMessageCount == null ? "—" : item.pendingMessageCount ? `${item.pendingMessageCount} 条未回复` : "暂无留言"}<span className="rd-note" title={item.lastMessagePreview || undefined} data-user-content>{item.lastMessagePreview || ""}</span></Td>
           <Td sticky="end"><div className="m1-row-actions">{hasWrite && <Button size="sm" onClick={() => openFor(item)}>分配此客户</Button>}<MoreMenu label="客户池更多操作" items={[{ key: "detail", label: "入池详情", onSelect: () => setPoolDetail(item) }, ...(scope.mode === "ALL" && isSuper && hasWrite ? [{ key: "route", label: "调整组范围", disabledReason: item.routeState === "UNKNOWN" ? "这位客户的分组没读到，暂时不能调整" : undefined, onSelect: () => setRouteItem(item) }] : [])]} /></div></Td>
         </Tr>)}</tbody></Table>}
