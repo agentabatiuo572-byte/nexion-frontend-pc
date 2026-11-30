@@ -13,7 +13,7 @@ import {
 } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
-import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import {
   fetchSponsorPreview, findSponsorCandidate, SPONSOR_FIND_REJECT, SPONSOR_INCOMPLETE, SponsorRequestError,
@@ -167,7 +167,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       else if (outcome.kind === "pending") setLocked({ role: outcome.role, name: ready.newSponsor.nickname });
       else onDone(outcome);
     } catch (error) {
-      setSubmitError(error instanceof Error ? displayAdminReadError(error) : String(error));
+      setSubmitError(displayAdminError(error));
     } finally {
       setBusy(false);
     }

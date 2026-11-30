@@ -8,7 +8,7 @@
 .c1sp-line2 { display: block; }
 .c1sp-code { display: block; font-size: 13px; line-height: 18px; color: var(--rd-text-3); }
 .c1sp-count { font-weight: 500; font-variant-numeric: tabular-nums; }
-.c1sp-status { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text); }
+.c1sp-status { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text-3); }  /* 正常：灰（和 C1 同一套，层级表修订第 7 条） */
 .c1sp-status svg { color: var(--rd-text-3); }
 .c1sp-status[data-tone="warn"], .c1sp-status[data-tone="warn"] svg { color: var(--rd-warn); }
 .c1sp-status[data-tone="danger"], .c1sp-status[data-tone="danger"] svg { color: var(--rd-danger); }

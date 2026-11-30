@@ -95,15 +95,16 @@ function Dash({ why: reason }: { why: string }) {
 const Denied = () => <span className="rd-weak">无权限</span>;
 
 /** 可用余额：USDT 一行（主档，加粗），UVT 第二行（次要档）。旧后端没有资金块时传 legacy（walletUsdt、walletNex）。 */
-export function BalanceCell({ funds, legacy }: { funds?: SupportListFunds; legacy?: { usdt: string | null; uvt: string | null } }) {
+export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds; legacy?: { usdt: string | null; uvt: string | null }; alone?: boolean }) {
   if (funds?.status === "ERROR") {
-    return <IconTip label="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" tabIndex={0}>加载失败</span></IconTip>;
+    // 只有这一行失败（上方没有横幅）时用橙黄提醒；整表失败时上方已有横幅，格内弱色（层级表修订第 4 条）。都不用红。
+    return <IconTip label="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" data-alone={alone ? "" : undefined} tabIndex={0}>加载失败</span></IconTip>;
   }
   const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: Number(legacy.usdt) === 0 } : { kind: "dash", why: "" };
   const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: Number(legacy.uvt) === 0 } : { kind: "dash", why: "" };
   // 缺钱包时两行都只写「—」，不带币种，悬停同一句原因（文案 F16）。
   const line = (value: Piece, unit: string) => value.kind === "value"
-    ? <span className={value.zero ? "rd-weak" : undefined}>{amountDisplay(value.text)} <small className="c1-unit">{unit}</small></span>
+    ? <span className={value.zero ? "rd-weak" : "c1-amt"}>{amountDisplay(value.text)} <small className="c1-unit">{unit}</small></span>
     : value.kind === "denied" ? <Denied /> : value.why ? <Dash why={value.why} /> : <span className="rd-weak">—</span>;
   return <span className="c1-two c1-num"><span className="c1-main c1-strong">{line(usdt, "USDT")}</span><span className="c1-sub">{line(uvt, "UVT")}</span></span>;
 }
@@ -136,7 +137,7 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
 export function TotalsCell({ funds }: { funds?: SupportListFunds }) {
   if (!funds || funds.status === "ERROR") return <span className="rd-weak">—</span>;
   const line = (amount: Piece, count: number | null | undefined) => amount.kind === "value"
-    ? <span className={amount.zero ? "rd-weak" : undefined}>{amountDisplay(amount.text)}<span className="c1-count"> · {fmtNum(count ?? 0)} 笔</span></span>
+    ? <span className={amount.zero ? "rd-weak" : "c1-amt"}>{amountDisplay(amount.text)}<span className="c1-count"> · {fmtNum(count ?? 0)} 笔</span></span>
     : amount.kind === "denied" ? <Denied /> : <Dash why={amount.why} />;
   const deposit = piece(funds, ["deposit.totalUsdt", "deposit.count"], funds.deposit?.totalUsdt);
   const withdrawal = piece(funds, ["withdrawal.principalTotalUsdt", "withdrawal.count"], funds.withdrawal?.principalTotalUsdt);

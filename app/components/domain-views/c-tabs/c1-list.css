@@ -31,6 +31,12 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-dash { color: var(--rd-text-3); cursor: help; }
 .c1-dash:focus-visible, .c1-failed:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 .c1-failed { color: var(--rd-text-3); cursor: help; }
+.c1-failed[data-alone] { color: var(--rd-warn); }  /* 只有这一行失败：橙黄（层级表修订第 4 条） */
+/* 第二行里非 0 的金额（UVT、累计提现）用次文字色，最弱色只给 0、「—」、单位和「· N 笔」（层级表修订第 1 条，VS-11）。 */
+.c1-sub .c1-amt { color: var(--rd-text-2); }
+.c1-sub .c1-amt .c1-unit, .c1-sub .c1-amt .c1-count { color: var(--rd-text-3); }
+/* 默认 / 正常状态不加粗：「低风险」400（层级表修订第 5 条）。 */
+.c1-risk-calm .rd-tag { font-weight: 400; }
 .c1-time { white-space: nowrap; }
 
 /* 「提现中」金额是这一行唯一的资金按钮：正文色、直下划线（VS-06）。 */

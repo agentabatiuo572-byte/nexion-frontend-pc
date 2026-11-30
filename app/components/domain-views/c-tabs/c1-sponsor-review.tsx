@@ -96,7 +96,7 @@ export function SponsorAdvisorSplit({ id, preview, title }: { id: string; previe
         {rebind && plan.changes.length > 0 && <Table id={id} label="原来的专属客服" className="c1sp-table">
           <thead><tr>{gapped("th", [<Th key="from">原来的专属客服</Th>, <Th key="count" align="right">人数</Th>, <Th key="how">怎么分到的</Th>])}</tr></thead>
           <tbody>{plan.changes.map((change, index) => <tr key={change.fromAgentAdminId ?? `pool-${index}`}>{gapped("td", [
-            <Td key="from">{change.fromAgentName ?? <span className="c1sp-weak">待分配</span>}</Td>,
+            <Td key="from">{change.fromAgentName ?? "待分配"}</Td>,
             <Td key="count" align="right" className="c1sp-count">{n(change.count)}</Td>,
             <Td key="how" className="c1sp-weak">{change.fromAgentName === null ? `还没分配，批准后直接分给${target.name}`
               : Object.entries(change.bySource).filter(([, count]) => count).map(([source, count]) => `${sourceText(source)} ${n(count)}`).join(" · ")}</Td>,

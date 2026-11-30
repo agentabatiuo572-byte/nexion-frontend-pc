@@ -994,11 +994,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 canReadRisk && (
                   <Td key="risk">
                     {risk || present(row.riskScore)
-                      ? <Cell main={risk ? <StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag> : "—"} sub={present(row.riskScore) ? `风险分 ${row.riskScore}` : undefined} />
+                      ? <Cell main={risk ? <span className={risk.tone === "neutral" ? "c1-risk-calm" : undefined}><StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag></span> : "—"} sub={present(row.riskScore) ? `风险分 ${row.riskScore}` : undefined} />
                       : <span className="rd-weak">—</span>}
                   </Td>
                 ),
-                showBalance && <Td key="balance" align="right"><BalanceCell funds={funds} legacy={funds ? undefined : { usdt: rawAmount(row.walletUsdt), uvt: rawAmount(row.walletNex) }} /></Td>,
+                showBalance && <Td key="balance" align="right"><BalanceCell funds={funds} alone={fundErrorRows < rows.length} legacy={funds ? undefined : { usdt: rawAmount(row.walletUsdt), uvt: rawAmount(row.walletNex) }} /></Td>,
                 showFunds && <Td key="unfinished" align="right"><UnfinishedCell funds={funds} name={nickname || userNo}
                   onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>,
                 totalsVisible && <Td key="totals" align="right"><TotalsCell funds={funds} /></Td>,

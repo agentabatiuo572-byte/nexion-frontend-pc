@@ -167,8 +167,8 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
     const stage = r.withdrawalStage;
     const isWithdrawal = r.kind === "WITHDRAWAL";
     const tag = isWithdrawal && stage
-      ? <StatusTag tone={withdrawalStageTone(stage, onlySucceeded && segment === "WITHDRAWAL")} icon={STAGE_ICON[stage]}>{WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
-      : isWithdrawal ? <StatusTag tone="done" icon={CircleHelp}>状态未知</StatusTag>
+      ? <StatusTag tone={stage === "UNKNOWN" ? "warn" : withdrawalStageTone(stage, onlySucceeded && segment === "WITHDRAWAL")} icon={STAGE_ICON[stage]}>{WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
+      : isWithdrawal ? <StatusTag tone="warn" icon={CircleHelp}>状态未知</StatusTag>
       : <StatusTag tone={depositTone(r.status, onlyCredited)} icon={/^(CHARGEBACK|DISPUTED)/.test(r.status) ? TriangleAlert : undefined}>{flowStatusLabel(r.status)}</StatusTag>;
     const creditedNote = !isWithdrawal && onlyCredited && !CREDITED_CODES.has(r.status) ? <span className="m1-funds-row-note">已计入累计充值</span> : null;
     const fee = r.fee !== null ? <>{amountDisplay(r.fee)} <small>{r.currency}</small></> : dash;
