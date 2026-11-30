@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Archive, Check as CheckIcon, Clock, Coins, FileText, Gauge, History, Pause, Play, Plus, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal, UserCheck, Users } from "lucide-react";
-import { BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, ConflictBar, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, Fold, JudgmentPoints, KeepText, KeyValues, Modal, MoreMenu, Notice, NumberInput, PageHeader, Pager, Panel, RELEASE_CHECK_LABEL, RELEASE_CHECK_REASON, ReleaseBody, Segments, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTableColumns, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, ConflictBar, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, Fold, JudgmentPoints, KeepText, KeyValues, Modal, MoreMenu, Notice, NumberInput, PageHeader, Pager, Panel, RELEASE_CHECK_LABEL, RELEASE_CHECK_REASON, ReleaseBody, Segments, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTableColumns, type StateTone } from "@/app/components/rd";
 import { TipSide } from "@/app/components/rd/button";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { displayAdminError } from "@/lib/admin/error-messages";
@@ -15,7 +15,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
-import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import { K3_FIELD_HELP } from "@/lib/admin/config-help/k3-rules";
@@ -548,7 +548,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     conditionText: dimension.conditionText, cond: dimension.conditionText, action: dimension.action, act: dimension.action,
     priority: dimension.priority!, version: dimension.version!, state: "active", builtIn: false });
   return <div className="k3-page">
-    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `读取于 ${formatBusinessTimeCompact(new Date(readAt).toISOString())}（${businessZone().label}）· 手动刷新` : undefined}
+    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `读取于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
       readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "当前账号只能查看这页" : undefined}
       actions={canRead && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
         <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setQuery({ section: "hits" })}><History size={14} />触发记录</Button>
@@ -567,7 +567,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
         {saved?.rejected && <Button size="sm" onClick={() => setReleasing(saved)}>核实后解除</Button>}
         <Button size="sm" variant="ghost" onClick={() => setInspecting(record)}>技术信息</Button>
       </>}>
-        <p>{targetLabel(saved?.target ?? legacyTarget(record))} · 提交于 {formatBusinessTimeCompact(new Date(record.createdAt).toISOString())}（{businessZone().label}）</p>
+        <p>{targetLabel(saved?.target ?? legacyTarget(record))} · <span className="rd-keep">提交于 <ListTime value={record.createdAt} />（{businessZone().label}）</span></p>
         <p>{busyKey === record.commandKey ? "正在提交原请求，请等待结果。" : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : !saved ? "旧记录缺少完整原请求，不能重发；请到操作记录与审批核对。" : saved.rejected ? saved.message : UNKNOWN_RESULT_TEXT}</p>
         {isRetryExpired(record) && (reach("/platform/audit") ? <p><Link className="rd-link" href="/platform/audit">操作记录与审批</Link></p> : <p>请有权限的人员核对操作记录与审批。</p>)}
         {readback && <p>{readback}</p>}
@@ -634,7 +634,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
               <Td><Cell mono main={<span className="k3-id"><span>{hit.withdrawalNo.slice(0, -8)}</span><span>{hit.withdrawalNo.slice(-8)}</span></span>} sub={hit.userNo} title={`${hit.withdrawalNo} / ${hit.userNo}`} /></Td>
               <Td align="right"><Cell num main={hitAmount(hit.amountValue ?? hit.amount)} sub={hit.currency ?? "币种未记录"} title={hit.amount} /></Td>
               <Td><Cell main={hit.ruleId} sub={dimensionLabel(hit.dimension)} title={hit.ruleId} mono /></Td><Td><ActionTag action={hit.action} /></Td>
-              {hitColumns.isVisible("reason") && <Td><Cell main={hitSummary(hit)} title={hitSummary(hit)} /></Td>}{hitColumns.isVisible("time") && <Td><Cell num main={formatBusinessTimeCompact(hit.timeText, "—")} title={formatBusinessTimeFull(hit.timeText, "") || undefined} /></Td>}
+              {hitColumns.isVisible("reason") && <Td><Cell main={hitSummary(hit)} title={hitSummary(hit)} /></Td>}{hitColumns.isVisible("time") && <Td><Cell num main={<ListTime value={hit.timeText} />} /></Td>}
             </Tr>)}
           </tbody></Table></div>
         {overview!.hits.total > 0 && <Pager label="触发记录" total={overview!.hits.total} page={overview!.hits.pageNum} pageSize={overview!.hits.pageSize} sizes={[5, 10, 20, 50]} onPage={(page) => setQuery({ hitPage: page })} onPageSize={(size) => setQuery({ hitPage: 1, hitPageSize: size })} />}

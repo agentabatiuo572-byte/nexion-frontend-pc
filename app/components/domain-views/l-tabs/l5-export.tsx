@@ -44,7 +44,7 @@ import {
   type LRegulatoryOptions,
 } from "@/lib/admin/l-client";
 import { downloadD4BillsCsv } from "@/lib/admin/d-client";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { LCtx } from "./types";
 import { clampL5Page, l5PageCount } from "./l5-pagination";
@@ -68,7 +68,7 @@ function cohortScope(value: string): ScopeParts {
   const fields = Object.fromEntries(value.slice(3).split(" ").map((part) => [part.slice(0, part.indexOf("=")), part.slice(part.indexOf("=") + 1)]));
   const dates = /^(\d{4}-\d{2}-\d{2})\/(\d{4}-\d{2}-\d{2})$/.exec(fields.window ?? "");
   const range = dates ? `${dates[1]} 至 ${dates[2]}` : SCOPE_WINDOW[fields.window ?? ""];
-  const asOf = /T.*Z$/.test(fields.asOf ?? "") ? formatBusinessTimeCompact(fields.asOf, "") : "";
+  const asOf = /T.*Z$/.test(fields.asOf ?? "") ? businessListTime(fields.asOf).short : "";
   const group = COHORT_GROUP[fields.granularity ?? ""];
   if (!range || !asOf || !group) return { main: "范围读不出", raw: value };
   const slices = Object.keys(COHORT_SLICE).filter((key) => fields[key]).map((key) => `${COHORT_SLICE[key]} ${fields[key]}`);

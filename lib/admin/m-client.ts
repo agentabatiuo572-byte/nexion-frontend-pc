@@ -1412,6 +1412,7 @@ function adaptFaq(row: SupportFaqView): SupportFaq {
     sortOrder: num(row.sortOrder, 0),
     version: num(row.version, 1),
     updatedAt: formatBusinessTimeFull(row.updatedAt),
+    updatedAtRaw: row.updatedAt,
   };
 }
 
