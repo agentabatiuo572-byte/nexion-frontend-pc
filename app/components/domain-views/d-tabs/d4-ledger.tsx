@@ -109,31 +109,18 @@ function advisorName(name: string) {
   return <span className="d4-mid"><span className="d4-mid-head rd-cell-clip">{name.slice(0, cut)}{"\u00a0"}</span><span className="d4-mid-tail">{name.slice(cut + 1).trim()}</span></span>;
 }
 
-/** 接口给的小数位数，金额是 Number。 */
-function decimals(value: number) {
-  const text = Math.abs(value).toString();
-  const [mantissa, exponent] = text.split("e-");
-  const fraction = mantissa.split(".")[1]?.length ?? 0;
-  return exponent ? fraction + Number(exponent) : fraction;
-}
-
-/** 同一列最多几位小数（2–8 位）。旧的对齐位数，金额不再按它补零（PRD §5A），调用方还在传。 */
-const digitsOf = (values: readonly number[]) => Math.min(8, Math.max(2, ...values.map(decimals)));
-
-/** 金额按全站写法（amountDisplay）：上限 8 位照旧，去掉末尾 0，整数不写小数点；digits 不再使用。 */
-function amountText(value: number, _digits?: number) {
-  return amountDisplay(value, 8);
-}
-
-const diffDigitsOf = (running: D4RunningBalance) => (running.reconciliation ? digitsOf([running.reconciliation.USDT, running.reconciliation.UVT]) : 2);
+const amountText = (value: string) => amountDisplay(value);
+const zeroAmount = (value: string) => /^-?0+(?:\.0+)?(?:[eE][+-]?\d+)?$/.test(value);
 
 /** 入账 +，出账 -，0 不带符号。 */
-function signed(row: D4Bill, digits?: number) {
-  return `${row.amount === 0 ? "" : credit(row) ? "+" : "-"}${amountText(row.amount, digits)}`;
+function signed(row: D4Bill) {
+  const text = amountText(row.amount);
+  return text === "0" ? text : `${credit(row) ? "+" : "-"}${text}`;
 }
 
-function signedDiff(value: number, digits?: number) {
-  return `${value > 0 ? "+" : value < 0 ? "-" : ""}${amountText(Math.abs(value), digits)}`;
+function signedDiff(value: string) {
+  const text = amountText(value);
+  return text === "0" || text.startsWith("-") ? text : `+${text}`;
 }
 
 /** 长账单号中间省略（Carbon 的中间截断）：有「:」分段时留开头 6 个字和最后一段（同一单的净额、网络费分得开），没有时留开头 10 个字和末 6 位。全文在悬停和抽屉里。 */
@@ -401,8 +388,6 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     const pending = bills.records.filter((row) => ["PENDING", "PROCESSING"].includes(row.status.toUpperCase())).length;
     return { inflow, outflow, pending };
   }, [bills.records]);
-  const amountDigits = digitsOf(bills.records.map((row) => row.amount));
-  const balanceDigits = digitsOf(bills.records.map((row) => row.balanceAfter));
 
   const draftUserId = draft.userId.trim() ? parseUser(draft.userId) ?? -1 : undefined;
   const timeChanged = timeDraft.from !== applied.from || timeDraft.to !== applied.to;
@@ -556,11 +541,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const shownChecks = onlyBreaks && rowBreaks > 0 ? newestFirst.filter((row) => row.breakDetected) : newestFirst;
   const userPages = Math.max(1, Math.ceil(shownChecks.length / userPageSize));
   const pageChecks = shownChecks.slice((Math.min(userPage, userPages) - 1) * userPageSize, Math.min(userPage, userPages) * userPageSize);
-  const checkAmountDigits = digitsOf(pageChecks.map((row) => row.bill.amount));
-  const checkBalanceDigits = digitsOf(pageChecks.flatMap((row) => [row.bill.balanceAfter, ...(row.expectedBalanceAfter === null ? [] : [row.expectedBalanceAfter])]));
   const categories = userData ? BILL_TYPES.slice(1).map(([key, label]) => ({
-    key, label, usdt: userData.ledger.categoryTotals[`${key}:USDT`] ?? 0, uvt: userData.ledger.categoryTotals[`${key}:UVT`] ?? 0,
-  })).filter((row) => row.usdt !== 0 || row.uvt !== 0) : [];
+    key, label, usdt: userData.ledger.categoryTotals[`${key}:USDT`] ?? "0", uvt: userData.ledger.categoryTotals[`${key}:UVT`] ?? "0",
+  })).filter((row) => !zeroAmount(row.usdt) || !zeroAmount(row.uvt)) : [];
   const userTimeChanged = timeChanged;
   const userDraftChanged = Boolean(selectedUserId) && (parseUser(userInput) !== selectedUserId || userTimeChanged);
 
@@ -761,7 +744,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500（ST-76，hierarchy 修订 5）。
                       <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
                       <Td key="type" className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row, amountDigits), row.asset, true)} sub={`余 ${amountText(row.balanceAfter, balanceDigits)} ${unit(row.asset)}`} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row), row.asset, true)} sub={`余 ${amountText(row.balanceAfter)} ${unit(row.asset)}`} /></Td>,
                       <Td key="time"><Cell num main={listTime(row.createdAt)} /></Td>,
                       columns.isVisible("remark") && <Td key="remark" className="d4-col-remark"><Cell title={remark.label} main={remark.label} /></Td>,
                       <Td key="action" sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>,
@@ -786,8 +769,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     </span>
   );
   // 对不上的拆开说：几条账单、哪个币种钱包差多少（都是接口现有字段，不新增算法）。
-  const walletGaps = walletChecked && running?.reconciliation
-    ? (["USDT", "UVT"] as const).filter((asset) => running.reconciliation?.[asset] !== 0).map((asset) => `${unit(asset)} 钱包差 ${signedDiff(running.reconciliation?.[asset] ?? 0, diffDigitsOf(running))} ${unit(asset)}`)
+  const reconciliation = running?.reconciliation;
+  const walletGaps = walletChecked && reconciliation
+    ? (["USDT", "UVT"] as const).filter((asset) => !zeroAmount(reconciliation[asset])).map((asset) => `${unit(asset)} 钱包差 ${signedDiff(reconciliation[asset])} ${unit(asset)}`)
     : [];
   const unsettledNote = running && running.unsettledCount > 0 ? `另有 ${running.unsettledCount} 条未结算的不参与核对` : "";
   const notComparedNote = !running || walletChecked ? ""
@@ -810,8 +794,6 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       </Conclusion>
     </div>
   );
-  const diffDigits = running ? diffDigitsOf(running) : 2;
-  const changeDigits = userData ? digitsOf([userData.ledger.totals.USDT ?? 0, userData.ledger.totals.UVT ?? 0]) : 2;
   const PERIOD_EXPLAIN = "这段时间里这个用户全部账单的合计：入账加、出账减。处理中、失败、已拒绝、已取消的账单也算在内，所以不一定等于钱包实际变化。历史截止区间不和当前钱包比，所以这里显示账单净变动。";
   // 净变动里算进了还没结算的账单，按币种常显条数（口径不同的地方写在格子上，PG-29）。
   const notSettledNote = (asset: "USDT" | "UVT") => {
@@ -854,12 +836,12 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Stat tone="role-1" icon={Wallet} label="USDT 当前余额" value={amountText(userData.ledger.balance.USDT)} unit={unit("USDT")} explain="当前余额取自用户钱包，不随时间范围变。" />
             <Stat tone="role-1" icon={Coins} label="UVT 当前余额" value={amountText(userData.ledger.balance.UVT)} unit={unit("UVT")} explain="当前余额取自用户钱包，不随时间范围变。" />
             {walletChecked && running.reconciliation ? <>
-              <Stat tone={running.reconciliation.USDT === 0 ? undefined : "danger"} icon={Scale} label="USDT 钱包差额" value={signedDiff(running.reconciliation.USDT, diffDigits)} unit={unit("USDT")} explain="用户钱包余额减区间期末已结算余额，0 表示一致。" />
-              <Stat tone={running.reconciliation.UVT === 0 ? undefined : "danger"} icon={Scale} label="UVT 钱包差额" value={signedDiff(running.reconciliation.UVT, diffDigits)} unit={unit("UVT")} explain="用户钱包余额减区间期末已结算余额，0 表示一致。" />
+              <Stat tone={zeroAmount(running.reconciliation.USDT) ? undefined : "danger"} icon={Scale} label="USDT 钱包差额" value={signedDiff(running.reconciliation.USDT)} unit={unit("USDT")} explain="用户钱包余额减区间期末已结算余额，0 表示一致。" />
+              <Stat tone={zeroAmount(running.reconciliation.UVT) ? undefined : "danger"} icon={Scale} label="UVT 钱包差额" value={signedDiff(running.reconciliation.UVT)} unit={unit("UVT")} explain="用户钱包余额减区间期末已结算余额，0 表示一致。" />
             </> : <>
               {/* 不和钱包比时没有差额（决定 09、D4-V13），换成这段时间的净变动：带符号的合计用正文色、灰图标（VS-11），不写 0 差额。 */}
-              <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 USDT 净变动" value={signedDiff(userData.ledger.totals.USDT ?? 0, changeDigits)} unit={unit("USDT")} sub={notSettledNote("USDT")} explain={PERIOD_EXPLAIN} />
-              <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 UVT 净变动" value={signedDiff(userData.ledger.totals.UVT ?? 0, changeDigits)} unit={unit("UVT")} sub={notSettledNote("UVT")} explain={PERIOD_EXPLAIN} />
+              <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 USDT 净变动" value={signedDiff(userData.ledger.totals.USDT ?? "0")} unit={unit("USDT")} sub={notSettledNote("USDT")} explain={PERIOD_EXPLAIN} />
+              <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 UVT 净变动" value={signedDiff(userData.ledger.totals.UVT ?? "0")} unit={unit("UVT")} sub={notSettledNote("UVT")} explain={PERIOD_EXPLAIN} />
             </>}
           </StatBand>
           {balanceAssets.length > 0 && <Panel icon={Scale} tone="role-1" title="区间期初与期末"
@@ -894,9 +876,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       {gapped("td", [
                       // 账单格两行对调（hierarchy 3b）：第 1 行类型 · 明细（普通），第 2 行单号（次要、等宽、中间省略）。
                       <Td key="bill"><Cell title={row.bill.bizNo} main={<span title={d4SubtypeCode(row.bill.subtype) ? `业务类型原值 ${d4SubtypeCode(row.bill.subtype)}` : undefined}>{BILL_TYPE_LABELS[row.bill.billType]} · {formatD4Subtype(row.bill.subtype)}</span>} sub={<span data-mono>{shortBillNo(row.bill.bizNo)}</span>} /></Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill, checkAmountDigits), row.bill.asset)} /></Td>,
-                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter, checkBalanceDigits), row.bill.asset, true)}
-                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter, checkBalanceDigits)} ${unit(row.bill.asset)}` : undefined} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset)} /></Td>,
+                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true)}
+                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter)} ${unit(row.bill.asset)}` : undefined} /></Td>,
                       <Td key="result">{row.breakDetected
                         ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {signedDiff(row.difference)} {unit(row.bill.asset)}</span>} />
                         : row.settlementBucket === "UNSETTLED"

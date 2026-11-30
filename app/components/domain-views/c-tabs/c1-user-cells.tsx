@@ -83,9 +83,10 @@ export function AdvisorShortCell({ advisor }: { advisor: SupportAdvisor }) {
 type Piece = { kind: "value"; text: string; zero: boolean } | { kind: "dash"; why: string } | { kind: "denied" };
 const ready = (funds: SupportListFunds, path: ListFundPath) => funds.fieldStatuses[path] === "READY" || funds.fieldStatuses[path] === "PARTIAL";
 const why = (funds: SupportListFunds, paths: ListFundPath[]) => fundReasonText(paths.map((path) => funds.reasons[path]).find(Boolean) as FundReasonCode | undefined);
+const zeroAmount = (value: string) => /^-?0+(?:\.0+)?$/.test(value);
 function piece(funds: SupportListFunds, paths: ListFundPath[], value: string | null | undefined): Piece {
   if (paths.some((path) => funds.fieldStatuses[path] === "FORBIDDEN")) return { kind: "denied" };
-  if (paths.every((path) => ready(funds, path)) && value !== null && value !== undefined) return { kind: "value", text: value, zero: Number(value) === 0 };
+  if (paths.every((path) => ready(funds, path)) && value !== null && value !== undefined) return { kind: "value", text: value, zero: zeroAmount(value) };
   return { kind: "dash", why: why(funds, paths) };
 }
 /** 「—」可聚焦，悬停和聚焦都出原因（ST-45、CP-45）。 */
@@ -100,8 +101,8 @@ export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds
     // 只有这一行失败（上方没有横幅）时用橙黄提醒；整表失败时上方已有横幅，格内弱色（层级表修订第 4 条）。都不用红。
     return <IconTip label="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" data-alone={alone ? "" : undefined} tabIndex={0}>加载失败</span></IconTip>;
   }
-  const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: Number(legacy.usdt) === 0 } : { kind: "dash", why: "" };
-  const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: Number(legacy.uvt) === 0 } : { kind: "dash", why: "" };
+  const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: zeroAmount(legacy.usdt) } : { kind: "dash", why: "" };
+  const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: zeroAmount(legacy.uvt) } : { kind: "dash", why: "" };
   // 缺钱包时两行都只写「—」，不带币种，悬停同一句原因（文案 F16）。
   const line = (value: Piece, unit: string) => value.kind === "value"
     ? <span className={value.zero ? "rd-weak" : "c1-amt"}>{amountDisplay(value.text)} <small className="c1-unit">{unit}</small></span>

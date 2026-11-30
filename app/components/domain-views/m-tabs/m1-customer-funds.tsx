@@ -70,7 +70,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
       })
       .finally(() => { if (!controller.signal.aborted) setReloading(false); });
     return () => controller.abort();
-  }, [customerId, summaryRead, absent]);
+  }, [customerId, summaryRead, absent, reader]);
 
   const ready = summary.kind === "ready" ? summary.data : null;
   const currencies = useMemo(() => (ready?.currencies ?? []).map(row => row.currency), [ready]);
@@ -123,7 +123,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
       .catch(error => { if (!controller.signal.aborted && !onDeniedRef.current(error)) setFlows({ key: askedKey, scope: scopeKey, state: { kind: "error", message: supportContractReadError(error) ?? displayAdminReadError(error) } }); });
     return () => controller.abort();
     // asked 由下面这些算出，askedKey 已含 flowsRead。
-  }, [customerId, ready, segment, datesInvalid, askedKey]);
+  }, [customerId, ready, segment, datesInvalid, askedKey, reader]);
 
   // 记录表列间隙均分（层级表「通用写法」），记录或展开行变了重新量。
   useEvenGaps("m1-funds-table-" + customerId, [flows, expanded, currency]);

@@ -119,11 +119,11 @@ export function parseRandomResult(v: unknown): RandomResult { const r = obj(v, "
  * B153 单客户资金概要：按币种的数组，每个币种自带 fieldStatuses、reasons（键是该币种对象里的叶字段路径）。币种不限 USDT、UVT（后端按账上有的资产给），不重复。
  * evaluatedAt 为 null 是整份读取失败：这时每个币种的每个叶字段都必须是 ERROR，页面按字段写原因；不是全 ERROR 却没有时间按收到的数据不完整处理。
  */
-function parseFundSummary(v: unknown): SupportFundSummary {
+export function parseFundSummary(v: unknown, strict = false): SupportFundSummary {
   const r = obj(v, "fundSummary");
   const currencies = rows(r.currencies).map((value): SupportFundCurrencySummary => {
     const row = obj(value, "fundSummary.currency");
-    const leaves = parseSupportFundLeaves(row, SUMMARY_FUND_LEAVES, "fundSummary.currency");
+    const leaves = parseSupportFundLeaves(row, SUMMARY_FUND_LEAVES, "fundSummary.currency", strict);
     const s = leaves.fieldStatuses;
     if (s["deposit.total"] !== s["deposit.count"] || s["withdrawal.principal"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principal"]) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.pairs");
     return {
@@ -144,7 +144,7 @@ function parseFundSummary(v: unknown): SupportFundSummary {
 }
 /** 资金视图的日期是业务时区的自然日、开始和结束当天都算；接口要 [from, to) 的时刻（后端按时刻换成存储时区再比 createdAt，SupportCustomerProfileService.parseTime、FinanceSupportReadService.businessTime）。 */
 const dayStart = (day: string, plusDays = 0) => new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * 86_400_000 - businessOffsetMinutes() * 60_000).toISOString();
-type FundFlowsAsk = { pageNum: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string };
+export type FundFlowsAsk = { pageNum: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string };
 const decimalText = (v: unknown, field: string) => { if (typeof v !== "string" || !/^-?\d+(\.\d+)?$/.test(v)) throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`); return v; };
 const nullableDecimal = (v: unknown, field: string) => v === null || v === undefined ? null : decimalText(v, field);
 /** 回显的 from、to 必须带时区（Z 或 ±hh:mm，B153）；按时刻比，等价偏移和毫秒位数不同都算一致。不带时区的按回显不一致处理。 */
@@ -187,6 +187,14 @@ function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; t
   if (pageNum !== ask.pageNum || records.length !== Math.min(10, Math.max(0, total - (pageNum - 1) * 10)) || new Set(records.map(row => row.sourceId)).size !== records.length) malformed("page");
   return { status: "READY", data: { records, total, pageNum, kind: ask.kind, group: ask.group ?? null, currency: ask.currency, from: range.from ?? null, to: range.to ?? null }, evaluatedAt: g.evaluatedAt };
 }
+
+export function fundFlowsRequest(filters: FundFlowsAsk) {
+  const range = { from: filters.from ? dayStart(filters.from) : undefined, to: filters.to ? dayStart(filters.to, 1) : undefined };
+  return {
+    search: query({ pageNum: filters.pageNum, pageSize: 10, currency: filters.currency, kind: filters.kind, group: filters.group, ...range }),
+    parse: (value: unknown) => parseFundFlows(value, filters, range),
+  };
+}
 const bulk = "/support-workbench/bulk";
 const customer = (customerId: string) => `/support-workbench/customers/${id(customerId, "customer")}`;
 export const supportEnhancements = {
@@ -221,8 +229,8 @@ export const supportEnhancements = {
   },
   /** B153 资金视图记录表（flows 加 kind、group）。from、to 传页面上的日期（业务时区，两头都算），这里换成接口的 [from, to)。 */
   fundFlows: (customerId: string, filters: FundFlowsAsk, signal?: AbortSignal) => {
-    const range = { from: filters.from ? dayStart(filters.from) : undefined, to: filters.to ? dayStart(filters.to, 1) : undefined };
-    return supportRequest(`${customer(customerId)}/flows${query({ pageNum: filters.pageNum, pageSize: 10, currency: filters.currency, kind: filters.kind, group: filters.group, ...range })}`, v => parseFundFlows(v, filters, range), { signal });
+    const { search, parse } = fundFlowsRequest(filters);
+    return supportRequest(`${customer(customerId)}/flows${search}`, parse, { signal });
   },
   skus: (pageNum: number, keyword: string, signal?: AbortSignal) => supportRequest(`/support-workbench/skus${query({ pageNum, pageSize: 10, keyword })}`, v => page(v, v => { const r = obj(v, "sku"); return { id: text(r.skuId ?? r.id), name: text(r.name), price: typeof r.price === "number" ? r.price : undefined }; }), { signal }),
   bulkPreview: (input: { filters: BulkFilters; customerIds: string[]; excludedIds: string[]; selectionMode: string }, signal?: AbortSignal) => supportRequest(`${bulk}/preview`, parseBulkPreview, { method: "POST", body: JSON.stringify({ ...input, customerIds: input.customerIds.map(v => supportWireId(v, "customer")), excludedIds: input.excludedIds.map(v => supportWireId(v, "excluded")) }), signal }),

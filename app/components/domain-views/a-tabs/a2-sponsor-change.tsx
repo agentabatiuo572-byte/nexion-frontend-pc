@@ -7,17 +7,17 @@
  */
 import { Fact, Facts, Fold, Notice } from "@/app/components/rd";
 import type { A2OperationRow } from "@/lib/admin/a2-client";
-import { SPONSOR_STALE, sponsorSnapshotOf, type SponsorTicketSnapshot } from "@/lib/admin/c1-sponsor-change";
+import { SPONSOR_OP, SPONSOR_STALE, type SponsorTicketSnapshot } from "@/lib/admin/c1-sponsor-contract";
 import {
   advisorSummary, partiesSummary, SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorParties, SponsorResultBlock, Who,
 } from "../c-tabs/c1-sponsor-review";
 import { Change } from "@/app/components/rd";
 
-export const isSponsorTicket = (ticket: Pick<A2OperationRow, "operationCode">) => ticket.operationCode === "c1_user_sponsor_change";
+export const isSponsorTicket = (ticket: { operationCode?: string | null }) => ticket.operationCode === SPONSOR_OP;
 
 /** 判断要点里加的两行：邀请人前后、专属客服前后（06 ①）。快照读不到时不加。 */
 export function sponsorJudgmentRows(ticket: A2OperationRow) {
-  const snapshot = sponsorSnapshotOf(ticket);
+  const snapshot = ticket.sponsorChangeSnapshot;
   if (!snapshot) return [];
   const { preview } = snapshot;
   const plan = preview.advisor;
@@ -36,8 +36,8 @@ export function sponsorStaleText(snapshot: SponsorTicketSnapshot | undefined) {
 }
 
 /** 审批单详情的变更块。待审批：完整变更内容 + 两个折叠 + 批准后会怎样；已批准：执行结果 + 生效后的影响；驳回：原因。 */
-export function A2SponsorChangeReview({ ticket, idPrefix, compact }: { ticket: A2OperationRow; idPrefix: string; compact?: boolean }) {
-  const snapshot = sponsorSnapshotOf(ticket);
+export function A2SponsorChangeReview({ ticket, idPrefix, compact }: { ticket: { status: string; sponsorChangeSnapshot?: SponsorTicketSnapshot }; idPrefix: string; compact?: boolean }) {
+  const snapshot = ticket.sponsorChangeSnapshot;
   if (!snapshot) return <Notice tone="warn">这张审批单的变更内容加载失败，请刷新后再看；批准前不要只凭摘要判断。</Notice>;
   const { preview, result } = snapshot;
   const showAdvisor = !!preview.advisor;
@@ -51,7 +51,7 @@ export function A2SponsorChangeReview({ ticket, idPrefix, compact }: { ticket: A
       <SponsorResultBlock preview={preview} result={result} />
       <SponsorParties id={`${idPrefix}-parties`} preview={preview} title="三方在提交时的情况" oldLabel="原邀请人" advisor={showAdvisor} />
       <SponsorConsequences preview={preview} title="生效后的影响" showAdvisor={showAdvisor} />
-      {result.vRankEvaluationQueued !== false && <p className="c1sp-note">团队等级已登记重新评估，稍后到用户详情查看。</p>}
+      {result.vRankEvaluationQueued && <p className="c1sp-note">团队等级已登记重新评估，稍后到用户详情查看。</p>}
     </section>;
   }
   return <section className="a2-change-review" aria-label="完整变更内容">

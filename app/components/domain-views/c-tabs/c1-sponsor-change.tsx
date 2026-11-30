@@ -2,7 +2,7 @@
 
 /**
  * C1「修改邀请人」弹窗（boards 05a–05d，B166）：第 1 步找新邀请人，第 2 步核对影响并提交审批，第 3 步是另一位超级管理员在「操作记录与审批」里批。
- * 这里是界面和本地状态；找人、预览、提交、查询原操作都走 lib/admin/c1-sponsor-change.ts 的占位（TODO(hd-impl)）。
+ * 找人、预览、提交和恢复走 lib/admin/c1-sponsor-change.ts。
  * 步骤只能顺着走：第 2 步回第 1 步用「上一步」（rd Steps 是只读进度，CP-47 的「可点已到达的步」没做）。
  */
 import { useEffect, useRef, useState } from "react";
@@ -15,12 +15,14 @@ import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { UsersRequestError } from "@/lib/admin/user360-client";
 import {
-  fetchSponsorPreview, findSponsorCandidate, SPONSOR_FIND_REJECT, SPONSOR_INCOMPLETE, SponsorRequestError,
+  fetchSponsorPreview, findSponsorCandidate, sponsorAuditHref, SPONSOR_FIND_REJECT, SPONSOR_INCOMPLETE,
   type SponsorFindBy, type SponsorParty, type SponsorPendingRecord, type SponsorPreview, type SponsorQueryState, type SponsorSubmitOutcome,
 } from "@/lib/admin/c1-sponsor-change";
 import { statusView } from "./c1-user-cells";
-import { SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyFacts, SponsorParties, UNDO_FACT, Who } from "./c1-sponsor-review";
+import { SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyFacts, SponsorParties, SponsorUndoFact, Who } from "./c1-sponsor-review";
 import { TechInfo } from "../recovery-panel";
 import "./c1-sponsor.css";
 
@@ -84,11 +86,12 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
   /** 预览过期（409 SPONSOR_PREVIEW_STALE）后：stale 时框不关、等「读取最新」；读到后记下上次的样子，写出变了什么（OP-97）。 */
   const [stale, setStale] = useState(false);
   const [previous, setPrevious] = useState<SponsorPreview | null>(null);
-  const [locked, setLocked] = useState<{ role: "SUBJECT" | "NEW_SPONSOR"; name: string } | null>(null);
+  const [locked, setLocked] = useState<(Extract<SponsorSubmitOutcome, { kind: "pending" }> & { name: string }) | null>(null);
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   const [policy, setPolicy] = useState<Policy>("loading");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [submitError, setSubmitError] = useState("");
 
   useEffect(() => {
@@ -108,11 +111,11 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     if (!trimmed || formatProblem) return;
     const seq = ++lookupSeq.current;
     setLookup({ state: "loading" });
-    findSponsorCandidate(subject.userKey, by, trimmed, country.trim()).then((candidate) => {
+    findSponsorCandidate(subject.userKey, by, by === "PHONE" ? value : trimmed, country).then((candidate) => {
       if (seq === lookupSeq.current) setLookup({ state: "found", candidate });
     }, (error) => {
       if (seq !== lookupSeq.current) return;
-      const code = error instanceof SponsorRequestError ? error.code : "";
+      const code = error instanceof UsersRequestError ? error.code ?? "" : "";
       setLookup(SPONSOR_FIND_REJECT[code] ? { state: "rejected", message: SPONSOR_FIND_REJECT[code] } : { state: "failed" });
     });
   };
@@ -158,17 +161,20 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
                   : reasonProblem || undefined;
 
   const send = async () => {
+    if (sending.current) return;
     if (!ready || submitBlock) { setReasonTouched(true); return; }
+    sending.current = true;
     setBusy(true);
     setSubmitError("");
     try {
       const outcome = await submit(ready, reasonText);
       if (outcome.kind === "stale") setStale(true);
-      else if (outcome.kind === "pending") setLocked({ role: outcome.role, name: ready.newSponsor.nickname });
+      else if (outcome.kind === "pending") setLocked({ ...outcome, name: ready.newSponsor.nickname });
       else onDone(outcome);
     } catch (error) {
       setSubmitError(displayAdminError(error));
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -214,7 +220,8 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     </section>}
   </>;
 
-  const auditLink = auditHref ? <Link className="rd-link" href={auditHref} prefetch={false}>查看审批单 →</Link> : null;
+  const lockedHref = locked && sponsorAuditHref(auditHref, locked.lockedUserNo, locked.operationId);
+  const auditLink = lockedHref ? <Link className="rd-link" href={lockedHref} prefetch={false}>查看审批单 →</Link> : null;
   const step2 = <>
     {steps}
     {locked && <Notice tone="warn" title={locked.role === "SUBJECT" ? "这位用户已有待审批的修改邀请人申请" : `新邀请人${locked.name}已有待审批的修改邀请人申请`}>
@@ -238,7 +245,8 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       </Facts>
     </>}
     {ready && !incomplete && <>
-      <SponsorKeyFacts preview={ready} label={previous ? "影响人数（最新）" : "影响人数（预览时）"} before={previous ?? undefined} extra={locked || stale ? undefined : UNDO_FACT} />
+      <SponsorKeyFacts preview={ready} label={previous ? "影响人数（最新）" : "影响人数（预览时）"} before={previous ?? undefined}
+        extra={locked || stale ? undefined : <SponsorUndoFact preview={ready} />} />
       <SponsorCountNote preview={ready} />
       {!locked && <>
         <SponsorParties id="c1sp-parties" preview={ready} title="三方现在的情况" advisor={!!ready.advisor} />
@@ -284,7 +292,7 @@ const PHASE_TEXT: Record<Exclude<SponsorBarPhase, "unknown">, string> = {
   "expired-absent": "已超过 24 小时，原操作查不到。到「操作记录与审批」核实后，可以解除这条记录。",
 };
 
-export function SponsorPendingBar({ record, phase, ticketId, querying, retrying, canRetry, auditHref, onQuery, onRetry, onRelease }: {
+export function SponsorPendingBar({ record, phase: observedPhase, ticketId, querying, retrying, canRetry, auditHref, onQuery, onRetry, onRelease }: {
   record: SponsorPendingRecord;
   phase: SponsorBarPhase;
   ticketId?: string;
@@ -297,6 +305,15 @@ export function SponsorPendingBar({ record, phase, ticketId, querying, retrying,
   onRelease: () => void;
 }) {
   const [releasing, setReleasing] = useState(false);
+  const [expired, setExpired] = useState(() => isRetryExpired(record));
+  useEffect(() => {
+    if (expired) return;
+    const timer = window.setTimeout(() => setExpired(true), Math.max(0, record.expiresAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expired, record.expiresAt]);
+  const phase = expired && observedPhase === "absent" ? "expired-absent"
+    : expired && observedPhase === "unknown" ? "expired-local" : observedPhase;
+  const resolved = ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
   const who = `${record.subject.nickname} ${record.subject.userNo}`;
   const target = `${record.newSponsor.nickname} ${record.newSponsor.userNo}`;
   const sentence = phase === "unknown"
@@ -306,7 +323,7 @@ export function SponsorPendingBar({ record, phase, ticketId, querying, retrying,
     <>
       <Notice tone="warn" title="修改邀请人 · 结果未知" actionBelow={phase === "absent" || phase === "expired-absent"}
         action={<>
-          <span data-pair=""><Button size="sm" loading={querying} loadingText="查询中…" onClick={onQuery}>查询原操作</Button><Explain label="查询原操作的说明" content="只查结果，不会再提交。" /></span>
+          {!resolved && <span data-pair=""><Button size="sm" loading={querying} loadingText="查询中…" onClick={onQuery}>查询原操作</Button><Explain label="查询原操作的说明" content="只查结果，不会再提交。" /></span>}
           {phase === "absent" && <span data-pair=""><Button size="sm" loading={retrying} loadingText="提交中…" disabledReason={canRetry ? undefined : "你的账号已没有修改邀请人的权限，只能查询。"} onClick={onRetry}>按原操作重试</Button><Explain label="按原操作重试的说明" content="按原来的内容和理由再提交一次，不会重复执行。" /></span>}
           {phase === "expired-absent" && <Button size="sm" onClick={() => setReleasing(true)}>核实后解除</Button>}
         </>}>

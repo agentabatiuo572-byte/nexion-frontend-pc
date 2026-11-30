@@ -164,7 +164,10 @@ export function SponsorKeyFacts({ preview, label = "影响人数（预览时）"
 }
 
 /** 能否撤销那一行（决定 1-3：部分能撤销，值橙黄，不加红标签）。 */
-export const UNDO_FACT = <Fact k="能否撤销" tone="warn">可再次修改；已换的专属客服和已变的等级不会自动恢复</Fact>;
+export function SponsorUndoFact({ preview }: { preview: SponsorPreview }) {
+  const rebind = preview.advisor?.targetState === "AVAILABLE" && (preview.advisor.rebindTotal ?? 0) > 0;
+  return <Fact k="能否撤销" tone="warn">{rebind ? "可再次修改；已换的专属客服和已变的等级不会自动恢复" : "可再次修改；已变的等级不会自动恢复"}</Fact>;
+}
 
 /** 已批准的执行结果（06 ④）：实际人数、和提交时比、专属客服变更结果。 */
 export function SponsorResultBlock({ preview, result }: { preview: SponsorPreview; result: SponsorResult }) {
@@ -180,9 +183,8 @@ export function SponsorResultBlock({ preview, result }: { preview: SponsorPrevie
       <Fact k="影响人数（实际）" lead unit="人">{n(result.actualTotal)}</Fact>
       <Fact k="提交时预览">{`${n(preview.affected.total)} 人`}{result.newMembersSinceSnapshot > 0 && ` · 审批期间新注册 ${n(result.newMembersSinceSnapshot)} 人一起改了`}</Fact>
     </Facts>
-    {advisorLine && <section className="c1sp-block">
-      <div className="c1sp-sub">专属客服变更结果</div>
-      <p className="c1sp-line">{advisorLine}</p>
+    {(advisorLine || result.actualDeletedTraversed > 0) && <section className="c1sp-block">
+      {advisorLine && <><div className="c1sp-sub">专属客服变更结果</div><p className="c1sp-line">{advisorLine}</p></>}
       {!!result.actualDeletedTraversed && <p className="c1sp-note">{`另有 ${n(result.actualDeletedTraversed)} 位已删除的团队成员没有改。`}</p>}
     </section>}
   </>;

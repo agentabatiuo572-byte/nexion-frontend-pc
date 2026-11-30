@@ -21,6 +21,13 @@ function isNonEmpty(value: string | undefined) {
   return !!value && value.trim().length > 0;
 }
 
+function isC1ReadPath(parts: string[]) {
+  return parts[0] === "profiles" && isNonEmpty(parts[1]) && (
+    parts.length === 3 && ["fund-summary", "flows"].includes(parts[2])
+    || parts.length === 4 && parts[2] === "sponsor-change" && ["candidate", "preview"].includes(parts[3])
+  );
+}
+
 function sanitizePhoneMasked(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sanitizePhoneMasked);
@@ -39,6 +46,7 @@ function sanitizePhoneMasked(value: unknown): unknown {
 }
 
 function backendPath(parts: string[]) {
+  if (isC1ReadPath(parts)) return `/api/admin/users/profiles/${encodeURIComponent(parts[1])}/${parts.slice(2).join("/")}`;
   const paymentPassword = paymentPasswordRoute(parts);
   if (paymentPassword) return paymentPassword.path;
   const phone = phoneUserRoute(parts);
@@ -182,6 +190,7 @@ function backendPath(parts: string[]) {
 
 async function proxy(request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
+  if (isC1ReadPath(path) && request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
   const targetPath = backendPath(path);
   const phone = phoneUserRoute(path);
   if (phone && request.method !== phone.method) return jsonError(405, "METHOD_NOT_ALLOWED");
@@ -280,4 +289,10 @@ export async function POST(request: Request, context: RouteContext) {
 
 export async function PATCH(request: Request, context: RouteContext) {
   return proxy(request, context);
+}
+
+export async function OPTIONS(_request: Request, context: RouteContext) {
+  const { path = [] } = await context.params;
+  if (isC1ReadPath(path)) return jsonError(405, "METHOD_NOT_ALLOWED");
+  return new Response(null, { status: 204, headers: { Allow: "GET, HEAD, OPTIONS, PATCH, POST" } });
 }

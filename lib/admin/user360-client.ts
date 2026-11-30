@@ -7,7 +7,9 @@ import { normalizeAuthoritativePage } from "@/lib/admin/authoritative-page-contr
 import { normalizeC3Adjustment } from "@/lib/admin/c3-adjustment-contract";
 import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
 import { parseBusinessTime } from "@/lib/admin/business-time";
-import { supportRequest, supportObject, parseSupportId } from "./m-support-client.ts";
+import { supportRequest, supportObject, parseSupportId, parseSupportListFunds } from "./m-support-client.ts";
+import { fundFlowsRequest, parseFundSummary, type FundFlowsAsk } from "./m-support-enhancements";
+import type { SupportListFunds } from "./support-funds";
 import { parseUserLatestFunds, preserveUserFundAmounts, type UserLatestFundActivity } from "./user-latest-funds-contract";
 import { parseSupportAdvisor, type SupportAdvisor } from "./support-advisor-contract";
 import {
@@ -65,8 +67,9 @@ export interface User360Profile extends JsonRecord {
   userId?: number | string | null;
   userNo?: string | null;
   nickname?: string | null;
-  inviter?: InvitationInviter;
+  inviter?: InvitationInviter & { navigable?: boolean };
   supportAdvisor?: SupportAdvisor;
+  funds?: SupportListFunds;
   phoneMasked?: string | null;
   countryCode?: string | null;
   status?: string | null;
@@ -81,6 +84,21 @@ export interface User360Profile extends JsonRecord {
   activeDeviceCount?: number | string | null;
   registeredAt?: string | null;
   lastLoginAt?: string | null;
+  lastLoginIp?: string | null;
+}
+
+const C1_LOGIN_IP_ROLES = ["superadmin", "risk", "auditor"];
+export const canReadC1LoginIp = (role?: string) => C1_LOGIN_IP_ROLES.includes(role ?? "");
+export const canReadC1Funds = (role: string, authorities: readonly string[]) =>
+  (canReadC1LoginIp(role) || ["FINANCE", "FINANCE_LEAD", "SUPPORT"].includes(role.toUpperCase()))
+  && (authorities.includes("user_c1_read") || authorities.includes("user_c1hub_read"));
+
+function readLastLoginIp(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split(".").every(part => Number(part) <= 255)) return value;
+  if (!value.includes(":") || !/^[0-9a-f:.]+$/i.test(value)) return null;
+  try { new URL(`http://[${value}]`); return value; }
+  catch { return null; }
 }
 
 export type UserStatus = "ACTIVE" | "FROZEN" | "BANNED" | "RESTRICTED";
@@ -671,7 +689,7 @@ export function isUsersRequestNotFound(error: unknown) {
   return error instanceof UsersRequestError && error.status === 404;
 }
 
-async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean }) {
+export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean }) {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -761,6 +779,9 @@ function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
   if (profile?.supportAdvisor !== undefined) {
     detail.profile = { ...detail.profile, supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) };
   }
+  if (profile && Object.hasOwn(profile, "lastLoginIp")) {
+    detail.profile = { ...detail.profile, lastLoginIp: readLastLoginIp(profile.lastLoginIp) };
+  }
   // Count coverage belongs to the counts. The outer status governs access to the whole section.
   for (const key of ["team", "referral"] as const) {
     const section = detail[key];
@@ -778,6 +799,18 @@ export async function fetchUser360(userKey: string, signal?: AbortSignal) {
   });
   return normalizeUser360Detail(detail, parseInvitationInviterDetail);
 }
+
+export async function fetchC1FundSummary(userKey: string, signal?: AbortSignal) {
+  return parseFundSummary(await usersRequest<unknown>(`/profiles/${encodeURIComponent(userKey)}/fund-summary`, { signal }), true);
+}
+
+export async function fetchC1FundFlows(userKey: string, filters: FundFlowsAsk, signal?: AbortSignal) {
+  const { search, parse } = fundFlowsRequest(filters);
+  return parse(await usersRequest<unknown>(`/profiles/${encodeURIComponent(userKey)}/flows${search}`, { signal }));
+}
+
+export const isC1FundsRouteAbsent = (error: unknown) => error instanceof UsersRequestError
+  && (error.status === 404 || error.status === 200 && error.businessStatus === 404) && error.code === "RESOURCE_NOT_FOUND";
 
 export async function fetchSupportCustomerFullProfile(customerId: string, signal?: AbortSignal): Promise<User360Detail<SupportInvitationInviterDetail>> {
   const id = parseSupportId(customerId, "customerId");
@@ -1029,11 +1062,16 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}) {
     pageSize,
   })}`);
   const normalized = normalizePage(page, pageNum, pageSize);
-  const records = normalized.records.map(profile => profile?.inviter === undefined && profile?.supportAdvisor === undefined ? profile : {
-    ...profile,
-    // TODO(hd-impl): B164 §5 的 inviter.navigable 先原样带过去给列表用（不校验）；接逻辑时在这里按契约校验，funds（§1）、lastLoginIp（§4）同样在这一层校验。
-    ...(profile?.inviter === undefined ? {} : { inviter: { ...parseInvitationInviter(supportObject(profile.inviter, "profile.inviter")), ...(typeof (profile.inviter as unknown as { navigable?: unknown }).navigable === "boolean" ? { navigable: (profile.inviter as unknown as { navigable: boolean }).navigable } : {}) } }),
-    ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
+  const records = normalized.records.map(profile => {
+    const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
+    return {
+      ...profile,
+      ...(inviter === undefined ? {} : { inviter: Object.hasOwn(inviter, "navigable")
+        ? parseInvitationInviterDetail(inviter) : parseInvitationInviter(inviter) }),
+      ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
+      ...(profile && Object.hasOwn(profile, "funds") ? { funds: parseSupportListFunds(profile.funds, true) } : {}),
+      ...(profile && Object.hasOwn(profile, "lastLoginIp") ? { lastLoginIp: readLastLoginIp(profile.lastLoginIp) } : {}),
+    };
   });
   return { ...normalized, records };
 }
