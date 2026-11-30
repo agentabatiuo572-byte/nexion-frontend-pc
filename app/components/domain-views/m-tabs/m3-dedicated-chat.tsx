@@ -245,7 +245,7 @@ function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:
 }
 
 type ListTab = "holding" | "pending" | "unassigned" | "open" | "all" | "archived";
-const LIST_TABS: Array<[ListTab, string]> = [["holding", "我接待中"], ["pending", "待回复"], ["unassigned", "无人接待"], ["open", "进行中"], ["all", "全部"], ["archived", "归档"]];
+const LIST_TABS: Array<[ListTab, string]> = [["holding", "我接待中"], ["pending", "待回复"], ["unassigned", "待分配"], ["open", "进行中"], ["all", "全部"], ["archived", "归档"]];
 const TAB_ORDER: ListTab[] = ["pending", "unassigned", "holding", "open", "all", "archived"];
 const LIST_CHUNK = 30;
 // 列表状态的解释（DP-35）：这是什么意思、下一步谁来做。
@@ -2095,7 +2095,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const otherScopeName = filterName ? "其他范围" : reviewing ? "我的客户" : (scopeMode === "ALL" ? "其他客户" : "组内其他客户");
   const rowName = (row: SessionConvo) => userNicknameText(row.customer || row.profile?.nickname || `客户 ${row.customerId}`, row.profile?.phone);
   const waitingHint = [
-    unassignedCount ? `${unassignedCount} 位无人接待` : "",
+    unassignedCount ? `${unassignedCount} 位待分配专属客服` : "",
     otherScopeWaiting ? `${otherScopeName}还有 ${otherScopeWaiting} 位待回复` : "",
   ].filter(Boolean).join("；");
   const zoneLabel = businessZone().label;
@@ -2204,7 +2204,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
                 {reviewing ? `${teamWord}中有 ${waitingRows.length} 位待回复` : "有客户等你回复"}{lateCount ? `，${lateCount} 位已超时` : ""}{oldestWaiting?.pendingReplySince != null ? `，最久等了 ${waitText(timeoutNow - oldestWaiting.pendingReplySince)}` : ""}
               </Conclusion>
             : <Conclusion state={waitingHint ? "neutral" : "ok"} hint={waitingHint || undefined} explain={countExplain}
-                action={unassignedCount && !(reviewing && !agentFilter && listTab === "unassigned") ? <Button size="sm" onClick={() => { changeScope("team"); changeTab("unassigned"); }}>查看无人接待</Button> : undefined}>
+                action={unassignedCount && !(reviewing && !agentFilter && listTab === "unassigned") ? <Button size="sm" onClick={() => { changeScope("team"); changeTab("unassigned"); }}>查看待分配</Button> : undefined}>
                 {scopeWord}没有待回复
               </Conclusion>}
 
@@ -2237,7 +2237,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           {/* 一行写完：名字长就在名字里省略，悬停看 title、键盘聚焦「看全部」看气泡（ST-04）；名字是客户填的，标 data-user-content。 */}
           {openElsewhere && <p className="m3s-row-note" title={`打开的${title}不符合当前筛选`}>打开的<span className="m3s-row-note-name" data-user-content="">{title}</span>不符合当前筛选<FocusFullText text={`打开的${title}不符合当前筛选`} clipped={button => button.parentElement?.querySelector(".m3s-row-note-name")}><button type="button" className="rd-link rd-link-button" onClick={() => { setQuery(""); changeTab(selected?.archived ? "archived" : "all"); }}>{selected?.archived ? "看归档" : "看全部"}</button></FocusFullText></p>}
           {conversationsAvailable && !qualificationUnknown && filtered.length === 0 && <div className="m3s-empty">
-            <p>{query ? "没有匹配的客户，请清除搜索。" : listTab === "pending" ? "没有待回复的客户。" : listTab === "unassigned" ? "没有无人接待的客户。" : "暂无会话。可从“我的客户”发起首次联系。"}</p>
+            <p>{query ? "没有匹配的客户，请清除搜索。" : listTab === "pending" ? "没有待回复的客户。" : listTab === "unassigned" ? "没有待分配的客户。" : "暂无会话。可从“我的客户”发起首次联系。"}</p>
             {query ? <Button size="sm" onClick={() => setQuery("")}>清除搜索</Button> : listTab === "pending" && customerRows.length > 0 ? <Button size="sm" onClick={() => changeTab("all")}>看全部会话</Button> : null}
           </div>}
           {listRows.map(convo => {

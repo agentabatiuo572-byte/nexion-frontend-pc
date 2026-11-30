@@ -702,7 +702,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ...(canOpenDetail ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
   const deviceVisible = showDevice && columns.isVisible("device");
-  const advisorVisible = advisorAccount && rows.some(row => row.supportAdvisor !== undefined) && columns.isVisible("advisor");
+  const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
+  const advisorVisible = advisorData && columns.isVisible("advisor");
+  // 回包没带专属客服时，列选择里也不列这一项（选了也看不到）；偏好键照旧保留。
+  const pickerColumns = advisorData ? columns : { ...columns, all: columns.all.filter(column => column.key !== "advisor") };
   const columnCount = 2 + Number(showInviter) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (deviceVisible ? 1 : 0) + (canOpenDetail ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
   const hidden = [!canReadRisk && "风险", !showBalance && "USDT 余额", !showDevice && "设备"].filter(Boolean);
@@ -848,7 +851,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     <Panel flush icon={Users} tone="role-3" title="用户" sub="新注册的在前"
       explain={hidden.length ? <><p>你的账号看不到这几列，所以不显示：</p><p>{hidden.join("、")}</p></> : undefined}
-      actions={showDevice ? <ColumnPicker columns={columns} /> : undefined}>
+      actions={showDevice ? <ColumnPicker columns={pickerColumns} /> : undefined}>
       <Table label="用户列表" aria-busy={listLoading} data-tight="">
         <thead><tr>
           <Th sticky="start" icon={Users} tone="users" className="inv-col-quarter">用户</Th>
