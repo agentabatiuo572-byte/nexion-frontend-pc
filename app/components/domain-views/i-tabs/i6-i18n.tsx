@@ -157,7 +157,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
     <>
       {header}
       {errorText && <Notice tone="danger" title={data ? "数据没有读到最新" : "数据没有读到"} action={<Button size="sm" loading={reloading} onClick={reload}>重新加载</Button>}>
-        {errorText}{data ? " 下面是上一次读到的内容。" : ""}
+        {errorText}{data ? (readAt ? ` 下面是 ${readAt.slice(11)}（${BJ}）加载的内容。` : " 下面是上一次加载的内容。") : ""}
       </Notice>}
       {tabs.length > 1 && tab && <PageTabs label="多语言与课程" value={tab} onChange={choose} ids={tabIds}
         items={[
