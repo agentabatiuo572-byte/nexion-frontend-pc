@@ -16,7 +16,7 @@ import {
 } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { useToast } from "@/app/components/domain-views/design-kit";
 import {
   exportB4Distribution,
@@ -40,7 +40,6 @@ const TARGET_NOTE: Record<string, string> = {
 };
 
 /** 全页时间一种写法：2026-11-13 14:30（北京时间），和风险提醒一致。 */
-const timeText = (value: string) => `${formatBusinessTimeCompact(value, "—")}（${businessZone().label}）`;
 
 export default function RhythmPage() {
   const [filters, setFilters] = useState<B4Filters>({
