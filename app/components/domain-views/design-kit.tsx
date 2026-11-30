@@ -368,7 +368,7 @@ export const KV = ({ k, v }: { k: ReactNode; v: ReactNode }) => (
 /* Modal — 补 ESC 关闭 + 打开聚焦(a11y 铁律) */
 type ModalProps = { title: ReactNode; icon?: IconName; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; busy?: boolean; dirty?: boolean; className?: string; style?: CSSProperties;
   /** 只在改版页面起作用：标题下的后果标签，和标题前图标底的颜色（VS-101、VS-106）。 */
-  sub?: ReactNode; tone?: "danger" | "neutral"; returnFocus?: () => HTMLElement | null };
+  sub?: ReactNode; tone?: "danger" | "neutral"; returnFocus?: () => HTMLElement | null; inputScope?: unknown };
 
 const legacy = ({ sub: _sub, tone: _tone, ...rest }: Omit<ModalProps, "icon">) => rest;
 

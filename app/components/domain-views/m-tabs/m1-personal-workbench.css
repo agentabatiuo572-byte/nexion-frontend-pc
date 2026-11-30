@@ -12,10 +12,40 @@
 .m1-recent-list>li{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,2fr) auto;align-items:center;gap:12px;padding-block:12px;border-bottom:1px solid var(--rd-line)}
 .m1-recent-list>li>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m1-personal-table{table-layout:fixed;width:100%}
-/* 客户、邀请人、上次登录、账户 / 维护、待办、操作（PRD §4.3，画布 05）。 */
-.m1-personal-table col:nth-child(1){width:22%}.m1-personal-table col:nth-child(2){width:16%}.m1-personal-table col:nth-child(3){width:19%}.m1-personal-table col:nth-child(4){width:13%}.m1-personal-table col:nth-child(5){width:15%}.m1-personal-table col:nth-child(6){width:15%}
-/* 1024：上次登录（2026-11-17 19:24）一行放下，头像收起后客户列让出宽度。 */
-@media(max-width:1100px){.m1-personal-table col:nth-child(1){width:19%}.m1-personal-table col:nth-child(2){width:15%}.m1-personal-table col:nth-child(3){width:21%}.m1-personal-table col:nth-child(4){width:13%}.m1-personal-table col:nth-child(5){width:16%}.m1-personal-table col:nth-child(6){width:16%}}
+/* 客户、状态、邀请人、资金（USDT）、上次登录、操作（ST-01；排法 B 列宽 18 / 14.5 / 9.5 / 39 / 11.5 / 7.5，压力行在 1440 不截）。没有邀请人列时它的宽度给客户、状态和资金。 */
+.m1-personal-table .m1-col-customer{width:20%}.m1-personal-table .m1-col-status{width:16%}.m1-personal-table .m1-col-funds{width:45%}.m1-personal-table .m1-col-login{width:11.5%}.m1-personal-table .m1-col-op{width:7.5%}
+/* 实测 1440 下面板内容宽 1125（画板量的是 1136）：状态第二行「待回复 首次待联系」要 154，资金压力行要 382；状态从客户和资金各借 0.5%。 */
+.m1-personal-table[data-inviter] .m1-col-customer{width:17.5%}.m1-personal-table[data-inviter] .m1-col-status{width:15.5%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9.5%}.m1-personal-table[data-inviter] .m1-col-funds{width:38.5%}
+/* 窄屏：头像收起，上次登录和操作按钮一行放下，资金让出宽度，放不下的第二行截在末尾。 */
+@media(max-width:1100px){.m1-personal-table .m1-col-customer{width:19%}.m1-personal-table .m1-col-status{width:19%}.m1-personal-table .m1-col-funds{width:38%}.m1-personal-table .m1-col-login{width:13%}.m1-personal-table .m1-col-op{width:11%}
+  .m1-personal-table[data-inviter] .m1-col-customer{width:17%}.m1-personal-table[data-inviter] .m1-col-status{width:17%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9%}.m1-personal-table[data-inviter] .m1-col-funds{width:33%}}
+/* 状态：第一行账户和维护，第二行待回复、首次待联系（每格最多两行，ST-04）。 */
+.m1-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
+.m1-tags{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden}
+/* 资金格：整格一个按钮，右端「›」在右内边距里；焦点环画在格子里面，不被单元格裁掉（CP-05）。 */
+.m1-fund{position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;min-width:0;margin:-4px 0;padding:4px 20px 4px 8px;border:0;border-radius:var(--rd-radius-control);background:none;font:inherit;color:var(--rd-text);text-align:right;cursor:pointer}
+.m1-fund:hover{background:var(--rd-hover)}
+.m1-fund:focus-visible{outline:2px solid var(--rd-focus);outline-offset:-2px}
+.m1-fund-line{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
+.m1-fund-tag{display:flex;align-items:center;gap:8px;min-width:0;white-space:nowrap;overflow:hidden}
+.m1-fund-tag .rd-tag{font-variant-numeric:tabular-nums}
+.m1-fund-extra{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-fund-balance{margin-left:auto;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-fund-totals{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m1-fund-dash{color:var(--rd-text-3);cursor:help}
+.m1-fund-open{position:absolute;right:4px;top:50%;transform:translateY(-50%);color:var(--rd-text-3)}
+.m1-fund-none{color:var(--rd-text-3);padding-right:20px}
+.m1-fund-failed{display:inline-flex;align-items:center;gap:4px;padding-right:20px;color:var(--rd-danger)}
+.m1-fund-tip{max-width:none;white-space:nowrap}
+.m1-fund-tip p{margin:0}
+/* 资金提示条和筛选行之间 12（V03）。 */
+.m1-personal .rd-filter + .rd-notice,.m1-personal .rd-notice + .rd-notice{margin-top:12px}
+/* 服务状态下拉：活跃两项的区别写成弱字（antd 选项描述），禁用项的原因写在第二行；收起后的选择框只写选项名。 */
+.m1-opt{display:flex;align-items:baseline;gap:16px;width:100%}
+.m1-opt[data-stack]{flex-direction:column;gap:2px}
+.m1-opt-desc{margin-left:auto;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-opt[data-stack] .m1-opt-desc{margin-left:0}
+.rd-select .m1-opt-desc{display:none}
 .m1-personal-table :is(th,td){white-space:normal;overflow:hidden}
 .m1-personal-table .rd-note{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .m1-customer-name>div{display:flex;flex-direction:column;min-width:0}
@@ -59,7 +89,7 @@ span.m1-tile-value{cursor:default}
 .m1-trend-legend .rd-explain{margin-left:-8px}
 .m1-trend .s5a-trend-day>small{font-size:var(--rd-text-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums}
 .m1-trend-values .rd-btn{height:auto;padding:0 2px;font-variant-numeric:tabular-nums;color:var(--rd-text-2)}
-.m1-profile-link{align-self:flex-start;padding:0;border:0;background:none;font:inherit;cursor:pointer}
+.m1-profile-link{justify-self:start;width:fit-content;text-align:start;padding:0;border:0;background:none;font:inherit;cursor:pointer}
 .m1-personal .rd-fold-body>.rd-tabs-sub{margin-bottom:12px}
 .m1-personal .rd-fold-body>.rd-tabs-sub+.rd-note{margin-bottom:12px}
 .m1-personal .rd-fold-body>.rd-notice{margin-bottom:12px}
@@ -70,3 +100,65 @@ span.m1-tile-value{cursor:default}
 /* 抽屉里人数这一组：包一层好接焦点，间距和抽屉正文一样（gap 12）；读到后程序聚焦时给焦点环（CP-05）。 */
 .m1-counts-scope { display: flex; flex-direction: column; gap: 12px; min-width: 0; border-radius: var(--rd-radius-control); }
 .m1-counts-scope:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+/* 昵称按钮外面一层只给聚焦气泡定位，不占位（ST-04）。抽屉两个视图的内容区和抽屉正文同一套间距。 */
+.m1-name-trigger{display:flex;min-width:0;max-width:100%}
+.m1-view-pane{display:grid;gap:12px;min-width:0}
+.m1-view-pane[hidden]{display:none}
+
+/* 资金整块没加载出来的格子也是按钮，点开资金视图（那里有加载、失败和重试）。 */
+.m1-fund.m1-fund-failed{display:flex;flex-direction:column;padding:4px 20px 4px 8px;color:var(--rd-text)}
+.m1-fund.m1-fund-failed .m1-fund-balance{display:inline-flex;align-items:center;gap:4px;color:var(--rd-danger)}
+/* 资料视图：判断要点之后「客户信息」四组两列（04 N1），组名是辅助字，组内名称按最长的一项对齐。 */
+.m1-drawer-main{display:grid;gap:12px;min-width:0}
+.m1-drawer-main[hidden]{display:none}
+.m1-point-quiet{color:var(--rd-text-3)}
+.m1-info-groups{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
+.m1-info-group{display:grid;gap:8px;align-content:start;min-width:0}
+.m1-info-group h4{margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);font-weight:400;color:var(--rd-text-3)}
+.m1-info-group .rd-facts{grid-template-columns:max-content minmax(0,1fr);column-gap:8px}
+.m1-info-group .rd-fact dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m1-info-group .rd-facts>.rd-fact{grid-column:1/-1;grid-template-columns:subgrid}
+/* 支付安全子页的底栏挂点：只放「解除锁定」，靠右。 */
+.m1-pay-foot{display:flex;justify-content:flex-end;width:100%}
+/* 「我的客户」资料抽屉的资金视图（boards 03a、03b、03c、10）。抽屉 540 宽，只写这一块自己的排法，颜色和字号走 rd 令牌。 */
+.m1-funds{display:grid;gap:16px;min-width:0}
+.m1-funds-top{display:flex;align-items:center;gap:12px;min-width:0}
+.m1-funds-time{margin-left:auto;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+/* 统计带四格两两一行，rd StatBand 自带面板底和浅色边。 */
+/* 日期、勾选、清除筛选一行：同高、同一条基线（评分表 28）；标签单独一行在上面。 */
+.m1-funds-filter{display:grid;gap:8px}
+.m1-funds-filter-label{display:inline-flex;align-items:center;gap:4px;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}
+.m1-funds-filter-row{display:flex;align-items:center;gap:12px;min-width:0}
+.m1-funds-dates{flex:0 1 300px;min-width:0}
+.m1-funds-dates .rd-input{min-width:0;flex:1}
+.m1-funds-filter-row .rd-check-item{white-space:nowrap}
+.m1-funds-clear{margin-left:auto}
+.m1-funds-invalid{margin:0}
+.m1-funds-sort{margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+/* 记录表三列：提交时间和单号、状态、金额；第一列拿多出来的宽度（单号前 16 后 16 位）。 */
+.m1-funds-table{table-layout:fixed;width:100%}
+.m1-funds-col-status{width:24%}.m1-funds-col-amount{width:20%}
+.m1-funds-table td{vertical-align:top}
+.m1-funds-main{display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-funds-status{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
+.m1-funds-row-note{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-funds-amount{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-funds-caret{color:var(--rd-text-3);transition:transform .15s ease}
+.m1-funds-row{cursor:pointer}
+.m1-funds-row[data-expanded]{background:var(--rd-hover)}
+.m1-funds-row[data-expanded] .m1-funds-caret{transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce){.m1-funds-caret{transition:none}}
+/* 展开行：悬停底色、无左竖线（boards README 实现说明 1，照 antd Table expandable）；事实两列，名称弱、值强。 */
+.rd-table .m1-funds-detail>td:first-child{padding:0 12px 12px;background:var(--rd-hover)}
+.m1-funds-table tr.m1-funds-row[data-expanded]>td{border-bottom-color:transparent}
+.m1-funds-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin:0}
+.m1-funds-facts>div{display:flex;align-items:baseline;gap:12px;min-width:0}
+.m1-funds-facts>div[data-wide]{grid-column:1/-1}
+.m1-funds-facts dt{flex:none;min-width:56px;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
+.m1-funds-facts dd{margin:0;font-weight:500;color:var(--rd-text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.m1-funds-facts small{font-size:var(--rd-text-aux);font-weight:400;color:var(--rd-text-3)}
+.m1-funds-detail-note{margin:8px 0 0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}
+.m1-funds .rd-table-message .rd-btn{margin-left:8px}
+/* 抽屉顶部「资料 / 资金」切换和切不了的原因（OP-126）。 */
+.m1-view-switch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.m1-view-lock{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}

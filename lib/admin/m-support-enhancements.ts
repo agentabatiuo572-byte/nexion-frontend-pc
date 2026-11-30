@@ -1,7 +1,9 @@
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
-import { supportClient, supportRequest, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
+import { supportClient, supportRequest, SupportClientError, parseSupportFundLeaves, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
 import { parseSupportCustomerStatistics, type SupportCustomerStatistics } from "./support-analytics-client.ts";
 import { parseSupportInvitationInviterDetail, type SupportInvitationInviterDetail } from "./invitation-read-contract.ts";
+import { SUMMARY_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundFlowsGroup, type SupportFundSummary } from "./support-funds.ts";
+import { businessOffsetMinutes } from "./business-time.ts";
 export type SupportGroup = { status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR"; data: Record<string, unknown> | null; evaluatedAt: string };
 export type SupportFinanceFieldStatus = SupportGroup["status"] | "PARTIAL";
 export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & {
@@ -113,6 +115,78 @@ export function parseBulkJob(v: unknown): BulkJob {
 }
 function parseRecipient(v: unknown): BulkRecipient { const r = obj(v, "recipient"); return { customerId: id(r.customerId, "customer"), state: enumOf(r.state, ["PENDING", "SENT", "FAILED", "SKIPPED", "CANCELLED"] as const), resultCertainty: enumOf(r.resultCertainty, ["KNOWN", "UNKNOWN"] as const), retryable: bool(r.retryable), conversationNo: typeof r.conversationNo === "string" ? r.conversationNo : undefined, failureCode: typeof r.failureCode === "string" ? r.failureCode : undefined }; }
 export function parseRandomResult(v: unknown): RandomResult { const r = obj(v, "random"); return { operationId: text(r.operationId), customers: rows(r.customers).map(v => { const c = obj(v, "customer"); return { customerId: id(c.customerId, "id"), status: enumOf(c.status, ["ASSIGNED", "NO_CANDIDATE", "CONFLICT", "SKIPPED"] as const), agentAdminId: c.agentAdminId == null ? null : supportWireId(c.agentAdminId, "agent") }; }) }; }
+/**
+ * B153 单客户资金概要：按币种的数组，每个币种自带 fieldStatuses、reasons（键是该币种对象里的叶字段路径）。币种不限 USDT、UVT（后端按账上有的资产给），不重复。
+ * evaluatedAt 为 null 是整份读取失败：这时每个币种的每个叶字段都必须是 ERROR，页面按字段写原因；不是全 ERROR 却没有时间按收到的数据不完整处理。
+ */
+function parseFundSummary(v: unknown): SupportFundSummary {
+  const r = obj(v, "fundSummary");
+  const currencies = rows(r.currencies).map((value): SupportFundCurrencySummary => {
+    const row = obj(value, "fundSummary.currency");
+    const leaves = parseSupportFundLeaves(row, SUMMARY_FUND_LEAVES, "fundSummary.currency");
+    const s = leaves.fieldStatuses;
+    if (s["deposit.total"] !== s["deposit.count"] || s["withdrawal.principal"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principal"]) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.pairs");
+    return {
+      currency: typeof row.currency === "string" && row.currency.trim() ? row.currency : (() => { throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currency"); })(),
+      available: leaves.value("available"),
+      deposit: { total: leaves.value("deposit.total"), count: leaves.value("deposit.count") },
+      withdrawal: { principal: leaves.value("withdrawal.principal"), fee: leaves.value("withdrawal.fee"), net: leaves.value("withdrawal.net"), count: leaves.value("withdrawal.count") },
+      unfinished: { count: leaves.value("unfinished.count"), principal: leaves.value("unfinished.principal"), unknownCount: leaves.value("unfinished.unknownCount"), earliest: leaves.value("unfinished.earliest") },
+      fieldStatuses: s, reasons: leaves.reasons,
+    };
+  });
+  if (new Set(currencies.map(row => row.currency)).size !== currencies.length) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currencies");
+  if (r.evaluatedAt === null) {
+    if (!currencies.every(row => Object.values(row.fieldStatuses).every(status => status === "ERROR"))) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.evaluatedAt");
+    return { evaluatedAt: null, currencies };
+  }
+  return { evaluatedAt: time(r.evaluatedAt, "fundSummary.evaluatedAt"), currencies };
+}
+/** 资金视图的日期是业务时区的自然日、开始和结束当天都算；接口要 [from, to) 的时刻（后端按时刻换成存储时区再比 createdAt，SupportCustomerProfileService.parseTime、FinanceSupportReadService.businessTime）。 */
+const dayStart = (day: string, plusDays = 0) => new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * 86_400_000 - businessOffsetMinutes() * 60_000).toISOString();
+type FundFlowsAsk = { pageNum: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string };
+const decimalText = (v: unknown, field: string) => { if (typeof v !== "string" || !/^-?\d+(\.\d+)?$/.test(v)) throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`); return v; };
+const nullableDecimal = (v: unknown, field: string) => v === null || v === undefined ? null : decimalText(v, field);
+/** 回显的 from、to 必须带时区（Z 或 ±hh:mm，B153）；按时刻比，等价偏移和毫秒位数不同都算一致。不带时区的按回显不一致处理。 */
+const ZONED_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+const sameInstant = (echo: unknown, sent: string | undefined) => sent === undefined ? echo === null : typeof echo === "string" && ZONED_INSTANT.test(echo) && Date.parse(echo) === Date.parse(sent);
+/** M3 资金流水（不带 kind）：行上没有 withdrawalStage 是旧后端，照原状态词显示；给了就必须是 B153 的阶段，认不出按收到的数据不完整处理（ST-37）。 */
+function parseLegacyFlows(v: unknown): SupportGroup {
+  const g = parseSupportGroup(v);
+  if (g.data && Array.isArray(g.data.records)) for (const value of g.data.records) {
+    const r = obj(value, "flow");
+    if (r.kind === "WITHDRAWAL" && r.withdrawalStage !== undefined && !WITHDRAWAL_STAGES.includes(r.withdrawalStage as never)) throw new Error("SUPPORT_CONTRACT_MALFORMED:flows.row.stage");
+  }
+  return g;
+}
+/**
+ * B153 资金视图记录：先看分组本身的状态，READY 时核对回显（kind、group、currency、from、to 都要和这次请求一致，没有回显算不一致）和每一行
+ * （类型、币种、提现阶段和分组相符、条数和页码对得上），对不上按收到的数据不完整处理（ST-37）。
+ */
+function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; to?: string }): SupportFundFlowsGroup {
+  const g = parseSupportGroup(v);
+  if (g.status !== "READY" || !g.data) return { status: g.status, data: null, evaluatedAt: g.evaluatedAt };
+  const d = g.data;
+  const malformed = (field: string): never => { throw new Error(`SUPPORT_CONTRACT_MALFORMED:flows.${field}`); };
+  if (d.kind !== ask.kind || d.group !== (ask.group ?? null) || d.currency !== ask.currency || !sameInstant(d.from, range.from) || !sameInstant(d.to, range.to)) malformed("echo");
+  const pageNum = count(d.pageNum, "flows.pageNum"), total = count(d.total, "flows.total");
+  const records = rows(d.records).map((value): SupportFundFlowRow => {
+    const r = obj(value, "flow");
+    if (r.kind !== ask.kind || r.currency !== ask.currency) malformed("row.kind");
+    const withdrawal = ask.kind === "WITHDRAWAL";
+    const stage = withdrawal ? enumOf(r.withdrawalStage, WITHDRAWAL_STAGES) : undefined;
+    if (ask.group === "UNFINISHED" && !UNFINISHED_STAGES.includes(stage!) || ask.group === "SUCCEEDED" && stage !== "SUCCEEDED") malformed("row.stage");
+    return {
+      sourceId: text(r.sourceId), bizNo: text(r.bizNo), kind: ask.kind, currency: ask.currency, status: text(r.status),
+      principal: decimalText(r.principal, "row.principal"), fee: nullableDecimal(r.fee, "row.fee"), net: nullableDecimal(r.net, "row.net"),
+      createdAt: time(r.createdAt, "flow.createdAt"), completedAt: r.completedAt == null ? null : time(r.completedAt, "flow.completedAt"),
+      paymentCurrency: r.paymentCurrency == null ? null : text(r.paymentCurrency), paymentAmount: nullableDecimal(r.paymentAmount, "row.paymentAmount"),
+      ...(withdrawal ? { withdrawalStage: stage, payoutMethod: enumOf(r.payoutMethod, ["CHAIN", "BANK"] as const), ...(r.settledPaymentAmount == null ? {} : { settledPaymentAmount: decimalText(r.settledPaymentAmount, "row.settledPaymentAmount") }) } : {}),
+    };
+  });
+  if (pageNum !== ask.pageNum || records.length !== Math.min(10, Math.max(0, total - (pageNum - 1) * 10)) || new Set(records.map(row => row.sourceId)).size !== records.length) malformed("page");
+  return { status: "READY", data: { records, total, pageNum, kind: ask.kind, group: ask.group ?? null, currency: ask.currency, from: range.from ?? null, to: range.to ?? null }, evaluatedAt: g.evaluatedAt };
+}
 const bulk = "/support-workbench/bulk";
 const customer = (customerId: string) => `/support-workbench/customers/${id(customerId, "customer")}`;
 export const supportEnhancements = {
@@ -135,7 +209,21 @@ export const supportEnhancements = {
     return performance.generation === "LEGACY" ? legacy() : parseSupportProfile(response, performance);
   },
   devices: (customerId: string, pageNum: number, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/devices${query({ pageNum, pageSize: 10 })}`, parseSupportGroup, { signal }),
-  flows: (customerId: string, filters: { pageNum: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, parseSupportGroup, { signal }),
+  flows: (customerId: string, filters: { pageNum: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, parseLegacyFlows, { signal }),
+  /** B153 单客户资金概要。null 是旧后端：路由不存在（404 RESOURCE_NOT_FOUND，GlobalExceptionHandler.handleNoResource），页面写「这里暂时看不到资金」，不当成客户范围被收回。 */
+  async fundSummary(customerId: string, signal?: AbortSignal): Promise<SupportFundSummary | null> {
+    try {
+      return await supportRequest(`${customer(customerId)}/fund-summary`, parseFundSummary, { signal });
+    } catch (error) {
+      if (error instanceof SupportClientError && (error.status === 404 || error.status === 200 && error.apiCode === 404) && error.backendMessage === "RESOURCE_NOT_FOUND") return null;
+      throw error;
+    }
+  },
+  /** B153 资金视图记录表（flows 加 kind、group）。from、to 传页面上的日期（业务时区，两头都算），这里换成接口的 [from, to)。 */
+  fundFlows: (customerId: string, filters: FundFlowsAsk, signal?: AbortSignal) => {
+    const range = { from: filters.from ? dayStart(filters.from) : undefined, to: filters.to ? dayStart(filters.to, 1) : undefined };
+    return supportRequest(`${customer(customerId)}/flows${query({ pageNum: filters.pageNum, pageSize: 10, currency: filters.currency, kind: filters.kind, group: filters.group, ...range })}`, v => parseFundFlows(v, filters, range), { signal });
+  },
   skus: (pageNum: number, keyword: string, signal?: AbortSignal) => supportRequest(`/support-workbench/skus${query({ pageNum, pageSize: 10, keyword })}`, v => page(v, v => { const r = obj(v, "sku"); return { id: text(r.skuId ?? r.id), name: text(r.name), price: typeof r.price === "number" ? r.price : undefined }; }), { signal }),
   bulkPreview: (input: { filters: BulkFilters; customerIds: string[]; excludedIds: string[]; selectionMode: string }, signal?: AbortSignal) => supportRequest(`${bulk}/preview`, parseBulkPreview, { method: "POST", body: JSON.stringify({ ...input, customerIds: input.customerIds.map(v => supportWireId(v, "customer")), excludedIds: input.excludedIds.map(v => supportWireId(v, "excluded")) }), signal }),
   bulkCandidates: (filters: BulkFilters, pageNum: number, signal?: AbortSignal) => supportRequest(`${bulk}/candidates`, parseBulkCandidatePage, { method: "POST", body: JSON.stringify({ filters, pageNum: count(pageNum, "pageNum"), pageSize: 10 }), signal }),

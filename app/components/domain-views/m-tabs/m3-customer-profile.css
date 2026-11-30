@@ -157,3 +157,41 @@
 .m3-perf-rows dd { margin: 0; }
 .m3-perf-reason { margin-left: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }  /* 累计业绩额没有数时「—」后面的原因（ST-45） */
 .m3-profile-updated { margin: var(--rd-space-2) 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }  /* 时间是辅助字 13/18（VS-50、VS-51），时区跟在时间后（TX-25） */
+
+/* 风险研判的评估时间不在数字中间折行，两行时上下均分，不留孤字（量尺 P8、TL-01）。 */
+.rd-page .m3-profile-risk p { overflow-wrap: normal; text-wrap: balance; }
+
+/* B153 资金（boards 05、08、12）：右栏「—」下面一行短原因，和值同一条左边线（V14）；账户资金表提现中的第二行；资金流水表格和展开行，样子同 M1 资金明细。 */
+.rd-page .m3-profile-funds > button > .m3-profile-fund-sub { grid-column: 2; font-style: normal; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.m3-fund-line { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
+.rd-page .m3-profile-flow-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: var(--rd-space-2); }
+.m3-flow-status { min-width: 0; }
+.m3-flow-tools { display: flex; justify-content: flex-end; margin-bottom: var(--rd-space-2); }
+.m3-flow-table { table-layout: fixed; width: 100%; }
+.m3-flow-col-kind { width: 13%; } .m3-flow-col-status { width: 22%; } .m3-flow-col-amount { width: 20%; }
+.m3-flow-table td { vertical-align: top; }
+.m3-flow-main { display: block; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m3-flow-no { display: block; white-space: nowrap; font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.m3-flow-amount { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.m3-flow-amount small { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.m3-flow-caret { color: var(--rd-text-3); transition: transform .15s ease; }
+.m3-flow-row { cursor: pointer; }
+.m3-flow-row[data-expanded] { background: var(--rd-hover); }
+.m3-flow-row[data-expanded] .m3-flow-caret { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .m3-flow-caret { transition: none; } }
+.m3-flow-table tr.m3-flow-row[data-expanded] > td { border-bottom-color: transparent; }
+.rd-table .m3-flow-detail > td:first-child { padding: 0 12px 12px; background: var(--rd-hover); }
+.m3-flow-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin: 0; }
+.m3-flow-facts > div { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.m3-flow-facts dt { flex: none; min-width: 56px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.m3-flow-facts dd { margin: 0; font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.m3-flow-facts small { font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
+.m3-flow-note { margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
+/* 弹窗里支付安全的值列和上面分组（.cvp-row 名称列 120px）同一条左边线（V12）。 */
+:is(.rd-page, .rd-modal) .m3-service-profile .rd-detail-block .rd-fact { grid-template-columns: 120px minmax(0, 1fr); }
+/* 账户资金表：问号离「—」和项目名 4px（VS-85）。 */
+.m3-service-profile .rd-table td > .rd-explain { margin-left: 4px; }
+/* M1 资金视图和 M3 资金流水共用的单号省略（support-fund-parts OrderNo），前 16 后 16 位，悬停和聚焦看全文。 */
+.m1-funds-no{display:inline-block;max-width:100%;margin-top:2px;font-family:var(--rd-font-mono);font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:4px}
+.m1-funds-no:focus-visible{outline:2px solid var(--rd-focus);outline-offset:1px}
+.m1-funds-no-tip{max-width:none;white-space:nowrap;font-family:var(--rd-font-mono)}

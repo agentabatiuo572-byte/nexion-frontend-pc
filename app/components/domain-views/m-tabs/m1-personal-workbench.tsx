@@ -3,14 +3,17 @@ import { m1CustomerCode } from "./m1-customer-code";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
 import { useRouter } from "next/navigation";
-import { Activity, ArrowRight, ChevronLeft, ChevronRight, Clock3, Headset, ListChecks, MessageSquare, Moon, RefreshCw, Search, Users, UserRoundPlus, X } from "lucide-react";
+import { Activity, ArrowRight, ChevronLeft, ChevronRight, CircleHelp, Clock3, Headset, ListChecks, MessageSquare, Moon, RefreshCw, Search, ShieldCheck, TriangleAlert, Users, UserRoundPlus, X } from "lucide-react";
+import { amountDisplay, fmtNum } from "@/lib/format";
+import { LIST_FUND_FIELD_LABEL, fundReasonText, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
 import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
-import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { supportClient, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
+import { supportClient, isSupportFundDenial, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
 import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/lib/admin/m-support-enhancements";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
@@ -23,13 +26,15 @@ import { SupportBulkComposer } from "./support-bulk-composer";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { SelfAvatarEditor } from "./self-avatar-editor";
 import { SelfInviteCodeBar } from "./m1-invite-code";
+import { M1CustomerFunds } from "./m1-customer-funds";
 import { readTransferTargets } from "./m1-customer-transfer";
 import { M1StatisticDetails, maintenanceLabels, beijing, type MaintenanceChoice, type StatisticSource } from "./m1-statistic-details";
 import type { SelfAvatarSnapshot } from "@/lib/admin/a1-client";
 import type { MCtx } from "./types";
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
-import { PaymentSecurityBlock } from "@/app/components/payment-security/payment-security-block";
-import { BlockState, Button, Cell, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, Modal, Notice, PageTabs, Panel, Pager, Select, StatBand, Stat, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
+import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
+import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
+import { BlockState, Button, Cell, Change, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatBand, Stat, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
@@ -54,10 +59,106 @@ const filters: Array<{ value: SupportCustomerFilter; label: string }> = [
   { value: "DORMANT", label: "沉睡" },
   { value: "UNKNOWN", label: "状态未知" },
   { value: "DUE", label: "待维护" },
-  { value: "WAITING_REPLY", label: "待专属客服回复" },
+  { value: "WAITING_REPLY", label: "待回复" },
   { value: "FIRST_CONTACT", label: "首次待联系" },
   { value: "STOPPED", label: "暂停主动维护" },
+  { value: "WITHDRAWING", label: "提现中" },
 ];
+const filterLabel = (value: SupportCustomerFilter) => filters.find(item => item.value === value)?.label ?? value;
+/** 服务状态 11 项：「全部客户」单独一项，其余按待办、账户活跃、维护、资金四组排（ST-68、07）。只改排列和显示名，值和网址参数不变。 */
+function filterGroups(fundsHidden: boolean) {
+  const plain = (value: SupportCustomerFilter) => ({ value, label: filterLabel(value) });
+  const described = (value: SupportCustomerFilter, desc: string, disabled = false) => ({ value, disabled, label: <span className="m1-opt" data-stack={disabled ? "" : undefined}><span>{filterLabel(value)}</span><span className="m1-opt-desc">{desc}</span></span> });
+  return [
+    { label: "待办", options: [plain("TODO"), plain("WAITING_REPLY"), plain("FIRST_CONTACT"), plain("DUE")] },
+    { label: "账户活跃", options: [described("WINDOW_ACTIVE", "按活跃统计天数算"), described("ACTIVE", "账户状态是活跃"), plain("DORMANT"), plain("UNKNOWN")] },
+    { label: "维护", options: [plain("STOPPED")] },
+    { label: "资金", options: [fundsHidden ? described("WITHDRAWING", "这里暂时看不到资金，不能按提现中筛选", true) : plain("WITHDRAWING")] },
+  ];
+}
+
+/** 客户昵称按钮：被截时悬停看原生 title，键盘聚焦时出气泡写全文，和 rd Cell 一样（ST-04）。 */
+function CustomerNameButton({ name, onOpen }: { name: string; onOpen: () => void }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    const button = ref.current?.querySelector("button");
+    if (!button) return;
+    const measure = () => setCut([button, ...button.querySelectorAll<HTMLElement>("*")].some(node => node.scrollWidth > node.clientWidth + 1));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(button);
+    return () => observer.disconnect();
+  }, [name]);
+  return <Tooltip.Provider delayDuration={100}><Tooltip.Root open={cut && focused}>
+    <Tooltip.Trigger asChild><span ref={ref} className="m1-name-trigger" onFocus={event => setFocused((event.target as HTMLElement).matches(":focus-visible"))} onBlur={() => setFocused(false)}>
+      <Button variant="ghost" size="sm" title={name} data-customer-name="" onClick={onOpen}>{name}</Button>
+    </span></Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" side="top" align="start" sideOffset={6} collisionPadding={12}>{name}</Tooltip.Content></Tooltip.Portal>
+  </Tooltip.Root></Tooltip.Provider>;
+}
+
+type FundPiece = { kind: "value"; text: string } | { kind: "dash"; id: string; reason: string; prefix?: string };
+/** 一格里「—」的原因：{字段名}：{原因}（boards/README 原因码表）。 */
+function fundDash(funds: SupportListFunds, paths: ListFundPath[], prefix?: string): FundPiece {
+  const code = paths.map(path => funds.reasons[path]).find(Boolean);
+  return { kind: "dash", id: paths[0], reason: `${LIST_FUND_FIELD_LABEL[paths[0]]}：${fundReasonText(code)}`, prefix };
+}
+/**
+ * 资金格（排法 B）：第一行左边提现中标签、右边 USDT 可用余额；第二行累计充值、累计提现（笔数 金额）。整格是按钮，打开这位客户的资料抽屉，停在资金视图。
+ * 读不准的数写「—」，悬停「—」或键盘聚焦整格时提示原因；确证 0 写 0；整块没读出来写「加载失败」；旧后端没有资金写「—」，原因在表格上方说一次。
+ */
+function FundCell({ funds, name, onOpen }: { funds: SupportListFunds | undefined; name: string; onOpen: () => void }) {
+  const [hover, setHover] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  const reasonsId = useId();
+  if (!funds) return <span className="m1-fund-none">—</span>;
+  // 整块没加载出来也能点开资金视图：那里有自己的加载、失败和重试（03c）。
+  if (funds.status === "ERROR") return <button type="button" className="m1-fund m1-fund-failed" aria-label={`${name}的资金没有加载出来，打开资金明细`} onClick={onOpen}><span className="m1-fund-line"><span className="m1-fund-balance"><TriangleAlert size={14} strokeWidth={1.9} aria-hidden />加载失败</span></span><ChevronRight className="m1-fund-open" size={14} aria-hidden /></button>;
+  const status = (path: ListFundPath) => funds.fieldStatuses[path];
+  const ready = (path: ListFundPath) => status(path) === "READY" || status(path) === "PARTIAL";
+  const balance: FundPiece | null = status("usdtAvailable") === "FORBIDDEN" ? null : ready("usdtAvailable") && funds.usdtAvailable !== null ? { kind: "value", text: amountDisplay(funds.usdtAvailable) } : fundDash(funds, ["usdtAvailable"]);
+  const total = (label: string, count: number | null | undefined, amount: string | null | undefined, paths: [ListFundPath, ListFundPath]): FundPiece | null =>
+    status(paths[0]) === "FORBIDDEN" ? null : ready(paths[0]) && ready(paths[1]) && count != null && amount != null ? { kind: "value", text: `${label} ${fmtNum(count)} 笔 ${amountDisplay(amount)}` } : fundDash(funds, paths, label);
+  const deposit = total("充值", funds.deposit?.count, funds.deposit?.totalUsdt, ["deposit.totalUsdt", "deposit.count"]);
+  const withdrawal = total("提现", funds.withdrawal?.count, funds.withdrawal?.principalTotalUsdt, ["withdrawal.principalTotalUsdt", "withdrawal.count"]);
+  const unfinished = funds.unfinished;
+  const unknownCount = unfinished?.unknownCount ?? 0;
+  const known = unfinished && ready("unfinished.count") && ready("unfinished.principalTotalUsdt") && unfinished.count != null && unfinished.principalTotalUsdt != null ? unfinished : null;
+  const tag: { kind: "progress"; count: number; amount: string } | { kind: "unknownOnly" } | { kind: "dash"; piece: FundPiece } | null =
+    status("unfinished.count") === "FORBIDDEN" ? null
+      : known ? (known.count! > 0 ? { kind: "progress", count: known.count!, amount: amountDisplay(known.principalTotalUsdt!) } : unknownCount > 0 ? { kind: "unknownOnly" } : null)
+      : unknownCount > 0 ? { kind: "unknownOnly" } : { kind: "dash", piece: fundDash(funds, ["unfinished.count", "unfinished.principalTotalUsdt"]) };
+  const dashes = [tag?.kind === "dash" ? tag.piece : null, balance, deposit, withdrawal].filter((piece): piece is Extract<FundPiece, { kind: "dash" }> => piece?.kind === "dash");
+  const allReasons = dashes.map(piece => piece.reason);
+  const show = (piece: FundPiece | null) => !piece ? null : piece.kind === "value" ? piece.text : <>{piece.prefix && `${piece.prefix} `}
+    <Tooltip.Root open={hover === piece.id}>
+      <Tooltip.Trigger asChild><span className="m1-fund-dash" onPointerEnter={() => setHover(piece.id)} onPointerLeave={() => setHover(current => current === piece.id ? null : current)}>—</span></Tooltip.Trigger>
+      <Tooltip.Portal><Tooltip.Content className="rd-tip m1-fund-tip" side="top" align="end" sideOffset={6} collisionPadding={12}>{piece.reason}</Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root></>;
+  // 键盘聚焦整格时，原因写在格子上方，不盖住这一格自己的数字。
+  return <Tooltip.Provider delayDuration={100}>
+    <Tooltip.Root open={focused && hover === null && allReasons.length > 0}>
+    <Tooltip.Trigger asChild>
+    <button type="button" className="m1-fund" aria-describedby={reasonsId} onClick={onOpen} onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}>
+      <span className="m1-fund-line">
+        <span className="m1-fund-tag">
+          {tag?.kind === "progress" && <><StatusTag tone="progress">提现中 {fmtNum(tag.count)} 笔 · {tag.amount}</StatusTag>{unknownCount > 0 && <span className="m1-fund-extra">另 {fmtNum(unknownCount)} 笔状态未知</span>}</>}
+          {tag?.kind === "unknownOnly" && <StatusTag tone="neutral" icon={CircleHelp}>{fmtNum(unknownCount)} 笔提现状态未知</StatusTag>}
+          {tag?.kind === "dash" && <StatusTag tone="neutral">提现中 {show(tag.piece)}</StatusTag>}
+        </span>
+        {balance && <span className="m1-fund-balance">{show(balance)}</span>}
+      </span>
+      {(deposit || withdrawal) && <span className="m1-fund-totals">{show(deposit)}{deposit && withdrawal && " · "}{show(withdrawal)}</span>}
+      <ChevronRight className="m1-fund-open" size={14} aria-hidden />
+    </button>
+    </Tooltip.Trigger>
+    <Tooltip.Portal><Tooltip.Content className="rd-tip m1-fund-tip" side="top" align="end" sideOffset={6} collisionPadding={12}>{allReasons.map(line => <p key={line}>{line}</p>)}</Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root>
+    <span id={reasonsId} className="rd-sr-only">{[...allReasons, `打开${name}的资金明细`].join(" ")}</span>
+  </Tooltip.Provider>;
+}
 type MaintenancePayload = { customerId: string; assignmentId: string; enabled: boolean; reason: string; expectedVersion: number };
 type MaintenanceRecord = PendingMutationRecord & { actorId: number; payload: MaintenancePayload };
 export const maintenanceCommands = createPendingMutationStore<MaintenanceRecord>({ storageKey: "nexion-admin-m-maintenance-v1", ttlMs: Math.floor(Number.MAX_SAFE_INTEGER / 2), retainExpiredRecords: true, isValidRecord: (row) => Boolean(Number.isSafeInteger(row.actorId) && row.payload?.customerId && row.payload.assignmentId && row.payload.reason) });
@@ -92,7 +193,7 @@ const HISTORY_STATES: Record<string, string> = { OPEN: "进行中", SUCCEEDED: "
 const HISTORY_KINDS: Record<string, string> = { EXECUTION: "主动联系", MAINTENANCE_EXECUTION: "主动联系", CYCLE: "维护周期", MAINTENANCE_CYCLE: "维护周期" };
 function historyLabel(value: string, labels: Record<string, string>): string { return labels[value] ?? "记录未同步"; }
 function customerName(row: SupportCustomer): string { return operatorNicknameText(row.displayName || "") || m1CustomerCode(row.customerId); }
-export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, primarySummary, navigation, active = true, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onBrowseCustomers?: (filter: SupportCustomerFilter) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
+export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, primarySummary, navigation, active = true, onBrowseCustomers, onTransfer, transferRevision = 0 }: { permission: Permission; ctx: MCtx; view: PersonalWorkbenchView; onViewChange: (view: PersonalWorkbenchView) => void; primarySummary?: ReactNode; navigation?: ReactNode; active?: boolean; onBrowseCustomers?: (filter: Exclude<SupportCustomerFilter, "WITHDRAWING">) => void; onTransfer?: (customerId: string) => void; transferRevision?: number }) {
   const router = useRouter();
   const reach = useReach();
   const session = useAdminAuth((state) => state.session);
@@ -117,6 +218,9 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [notice, setNotice] = useState<string | null>(null);
   const [rowsLoading, setRowsLoading] = useState(true);
   const [rowsError, setRowsError] = useState<string | null>(null);
+  const [rowsFilterRejected, setRowsFilterRejected] = useState(false);
+  /** 旧后端的判定记住最近一次带 includeFunds 读回来的有行的一页（每行都没有 funds 才是旧后端），名单重读的空档里不翻回去，资金视图也就不去问 fund-summary。 */
+  const [fundsMissing, setFundsMissing] = useState(false);
   const [rowsRefresh, setRowsRefresh] = useState(0);
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof fetchMRecentAdvisorConversations>> | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
@@ -131,6 +235,10 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [keywordDraft, setKeywordDraft] = useState("");
   const [keyword, setKeyword] = useState("");
   const [detailId, setDetailId] = useState<string | null>(null);
+  /** 抽屉的两个视图：点昵称、点行停「资料」，点资金格停「资金」；上一条、下一条保留当前视图（PLAN §5）。资金视图第一次切过去才挂上，之后两个视图都挂着，切回来不重读、不丢已填的内容。 */
+  const [drawerView, setDrawerView] = useState<"profile" | "funds">("profile");
+  const [fundsFor, setFundsFor] = useState<string | null>(null);
+  const drawerTabs = useTabIds();
   const [detail, setDetail] = useState<SupportCustomerDetailWithProfile | null>(null);
   const [detailActorKey, setDetailActorKey] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
@@ -145,6 +253,12 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const reasonRule = useReasonRule(!!maintenanceAction);
   const [saving, setSaving] = useState(false);
   const [paymentWriteBusy, setPaymentWriteBusy] = useState(false);
+  /** 支付安全详情是同一抽屉里的子页（BUG-826）：打开时资料、资金两个视图都藏起来不卸下，返回后原样。 */
+  const [paySub, setPaySub] = useState<{ id: string; release: boolean } | null>(null);
+  const [payFrame, setPayFrame] = useState<PaymentSecurityFrame | null>(null);
+  const [payFooter, setPayFooter] = useState<HTMLDivElement | null>(null);
+  const [payState, setPayState] = useState<{ state: PaymentSecurityState; pending: boolean; summary: string } | null>(null);
+  const onPayState = useCallback((state: PaymentSecurityState, pending: boolean, summary: string) => setPayState({ state, pending, summary }), []);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [maintenanceNeedsRefresh, setMaintenanceNeedsRefresh] = useState(false);
   const [maintenancePending, setMaintenancePending] = useState<MaintenanceRecord | null>(null);
@@ -172,7 +286,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   useEffect(() => {
     setSelfAvatarSnapshot(null); setMaintenanceChoice(null);
-    setDetailId(null); setDetail(null); setSnapshot(null);
+    setDetailId(null); setDetail(null); setSnapshot(null); setFundsMissing(false);
   }, [authEpoch]);
 
   const personalSearchKey = `nexion-m1-personal-keyword:${adminId}`;
@@ -201,11 +315,13 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const priorConversationSnapshot = useRef(conversationSnapshot);
   useEffect(() => { if (priorConversationSnapshot.current === conversationSnapshot) return; priorConversationSnapshot.current = conversationSnapshot; setRowsRefresh(n => n + 1); setRecentRefresh(n => n + 1); }, [conversationSnapshot]);
   const activeFilter = view === "dashboard" ? "TODO" : filter;
+  // 只有本人客户表（在用的「我的客户」）带 includeFunds（B153）；首页待办卡、其他调用方都不带。
+  const withFunds = active && view === "customers";
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
-    setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null);
-    void supportClient.snapshot({ mode: "PERSONAL", pageNum: view === "dashboard" ? 1 : page, pageSize: view === "dashboard" ? 6 : PAGE_SIZE, keyword: view === "dashboard" ? undefined : keyword || undefined, filter: activeFilter, signal: controller.signal })
+    setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
+    void supportClient.snapshot({ mode: "PERSONAL", pageNum: view === "dashboard" ? 1 : page, pageSize: view === "dashboard" ? 6 : PAGE_SIZE, keyword: view === "dashboard" ? undefined : keyword || undefined, filter: activeFilter, includeFunds: withFunds, signal: controller.signal })
       .then((next) => {
         if (controller.signal.aborted) return;
         if (view === "customers" && next.customers.available) {
@@ -213,12 +329,14 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           if (page > lastPage) { setPage(lastPage); return; }
         }
         setSnapshot(next);
+        if (withFunds && next.customers.available && next.customers.records.length) setFundsMissing(next.customers.records.every(row => row.funds === undefined));
         if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。");
       })
-      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); } })
+      // 旧后端不认「提现中」：422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），和算不出（available=false）、0 人分开写（customersState）。
+      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID"); } })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
-  }, [authEpoch, view, page, keyword, activeFilter, rowsRefresh]);
+  }, [authEpoch, view, page, keyword, activeFilter, rowsRefresh, withFunds]);
   useEffect(() => {
     if (!adminId) { setRecent(null); return; }
     const controller = new AbortController();
@@ -267,7 +385,9 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const closeDetail = useCallback(() => {
     setInvitationRetrying(false); setInvitationError(null);
     detailsGeneration.current += 1; setDetailId(null); setDetail(null); setHistory(null); setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
+    setDrawerView("profile"); setFundsFor(null); setPaySub(null); setPayFrame(null); setPayState(null);
   }, []);
+  const openCustomer = (customerId: string, nextView: "profile" | "funds") => { setDrawerView(nextView); setFundsFor(nextView === "funds" ? customerId : null); void openDetail(customerId); };
   useEffect(() => { closeDetail(); }, [authEpoch, closeDetail]);
   // A finished transfer moves the customer away from this list; drop the open drawer and reload.
   useEffect(() => { if (transferRevision) { closeDetail(); setRowsRefresh((value) => value + 1); } }, [transferRevision, closeDetail]);
@@ -410,6 +530,26 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   };
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [maintenancePending, saving]);
   const listRecords = rows?.records ?? [];
+  // 上一条、下一条和切视图只在当前页已读到的客户里切（CP-67）；维护提交、支付安全写入（资料视图的解除和详情子页的确认）进行中都切不了。
+  const switchLock = saving ? "正在提交维护调整，完成后再切换" : paymentWriteBusy || payFrame?.busy ? "正在处理支付安全，完成后再切换" : undefined;
+  const navIndex = detailId ? listRecords.findIndex(row => row.customerId === detailId) : -1;
+  const goToCustomer = (offset: number) => {
+    const next = listRecords[navIndex + offset];
+    if (!next || switchLock || navIndex < 0) return;
+    if (drawerView === "funds") setFundsFor(next.customerId);
+    setPaySub(null); setPayFrame(null); setPayState(null);
+    void openDetail(next.customerId);
+  };
+  // 键盘关（Esc、×）时 rd Drawer 把焦点还给高亮的这一行；改落到这一行的触发按钮：资金视图回资金格，资料视图回昵称。点外面关的，焦点已跟着点到的地方走，不动。
+  const closeFromDrawer = () => {
+    const closingId = detailId, closingView = drawerView;
+    closeDetail();
+    window.setTimeout(() => {
+      const row = closingId ? document.querySelector<HTMLElement>(`tr[data-customer-row="${closingId}"]`) : null;
+      if (!row || document.activeElement !== row) return;
+      (closingView === "funds" && row.querySelector<HTMLElement>("button.m1-fund") || row.querySelector<HTMLElement>("[data-customer-name]"))?.focus();
+    }, 0);
+  };
   const canMaintain = canBulk && Boolean(detail && detail.assignmentId && detail.agentAdminId === adminId);
   const pendingRecords = maintenanceCommands.list().filter(record => record.actorId === adminId && record.commandKey !== submittingMaintenanceKey);
   // 抽屉和确认框只说为什么锁、去哪查；查询入口和结论只在上方恢复面板那一行（OP-126、DT-12）。抽屉盖住那一行右侧的按钮，所以先关资料。
@@ -437,6 +577,21 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
   const showInviter = listRecords.some(row => row.inviter !== undefined);
+  const withdrawingFilter = filter === "WITHDRAWING";
+  const filterUnavailable = Boolean(snapshot && !snapshot.customers.available);
+  // 旧后端：带 includeFunds 读回来的这一页每行都没有 funds（新后端每行都有，整块读不出也是 status=ERROR）。首页待办卡不带 includeFunds、空页看不出来，都不算旧后端，资金视图照常问 fund-summary。
+  const fundsHidden = withFunds && fundsMissing;
+  const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
+  const clearFilters = () => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
+  // 我的客户的五种状态（ST-30、ST-33、ST-34）：加载、旧后端不认「提现中」、加载失败（「提现中」算不出时保留选择可重试）、空（本来没有和筛选后没有分开写）。
+  const customersState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" />
+    : rowsFilterRejected && withdrawingFilter ? <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
+    : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={() => setRowsRefresh(n => n + 1)} />
+    : listRecords.length ? null
+    : keyword ? <BlockState state="empty" title="没有符合条件的客户。" onRetry={clearFilters} retryLabel="清除筛选" />
+    : filter === "TODO" ? <BlockState state="empty" title="当前没有待办客户。" />
+    : filter === "ALL" ? <BlockState state="empty" title="暂无本人客户。主管分配后会显示在这里。" />
+    : <BlockState state="empty" title={withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。"} onRetry={clearFilters} retryLabel="清除筛选" />;
   const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
   const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
   const drawerStats = drawerProfile?.statistics;
@@ -445,6 +600,16 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     : invitationError || drawerStats?.status === "ERROR" ? { kind: "failed", reason: invitationError ?? COUNTS_FAILED_REASON, ...drawerRetry }
     : supportCountsView(drawerStats?.data?.invitations, drawerRetry);
   const drawerCountsFocus = useCountsRetryFocus(invitationRetrying, drawerCounts?.kind === "ready");
+  // 资料视图判断要点的支付安全一行：读不到写「加载失败」，不写正常（ST-34、CP-84）。
+  const payPoint = { label: "支付安全", value: !payState || payState.state === "loading" ? "正在加载…" : payState.state === "reloading" ? "正在重新加载…" : payState.state === "denied" ? "无权限查看" : payState.pending ? `${payState.summary} · 有一笔解除结果未知` : payState.summary,
+    state: payState?.state === "failed" ? "danger" as const : payState?.state === "exception" || payState?.pending ? "warn" as const : undefined };
+  // 「客户信息」摘要写完整日期，字段名和里面一样（04 N1）；人数没读到时只写这件事（DP-04）。
+  const infoSummary = detail ? [drawerCounts?.kind === "ready" ? `直接邀请 ${drawerCounts.direct} 人` : drawerCounts?.kind === "failed" ? "邀请人数加载失败" : "", `上次账户活动 ${formatTime(detail.lastEffectiveAt)}`].filter(Boolean).join(" · ") : "";
+  const closePaySub = () => {
+    setPaySub(null); setPayFrame(null);
+    // 回到资料视图后焦点回「查看详情」（OP-46）。
+    window.setTimeout(() => document.querySelector<HTMLElement>(".m1-drawer-main [data-ps-detail]")?.focus(), 0);
+  };
   // 本人一栏（头像、姓名、更换本人头像、我的邀请码）：专属客服在首页，主管兼客服在「我的客户」顶部，同一块（01 PG-15：本人设置不放页头）。
   const identity = <section className="m1-identity" aria-label="本人"><div className="m1-identity-line"><SupportAvatar name={(selfAgent?.name ?? operatorName) || "本人专属客服"} path={selfAvatarSnapshot ? selfAvatarSnapshot.assetId ? "/api/admin/platform/accounts/self/avatar/content" : undefined : selfAgent?.avatarAssetId && adminId ? advisorAvatarPath(adminId) : undefined} version={selfAvatarSnapshot?.avatarVersion ?? selfAgent?.avatarVersion ?? undefined} />
       <strong>{(selfAgent?.name ?? operatorName) || "本人账号"}</strong><StatusTag tone="neutral" icon={Headset}>专属客服</StatusTag>
@@ -470,7 +635,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       {navigation}
       <Panel title="待办客户" sub={rows ? `展示 ${listRecords.length} / ${rows.total} 位 · 北京时间` : "尚未读取"} explain="按系统给的待办顺序排，待回复的客户在前。" actions={<Button size="sm" onClick={() => showCustomers("TODO")}>查看全部</Button>}>
         {listState ?? <ul className="m1-todo-cards">{listRecords.map(row => <li key={row.customerId}>
-          <div className="m1-todo-identity"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div><Button size="sm" variant={row.waitingReply ? "primary" : "secondary"} onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></div>
+          <div className="m1-todo-identity"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => openCustomer(row.customerId, "profile")}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div><Button size="sm" variant={row.waitingReply ? "primary" : "secondary"} onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></div>
           <div className="m1-todo-status"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag>{row.waitingReply && <StatusTag tone="neutral">待专属客服回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral">首次待联系</StatusTag>}<span className="rd-note">当前归属本人</span></div>
         </li>)}</ul>}
       </Panel>
@@ -493,23 +658,47 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       {statSource && <M1StatisticDetails key={overview?.snapshotId} source={statSource} onClose={() => setMaintenanceChoice(null)} onInvalid={invalidateStatistic} />}
     </>}
     {view === "customers" && permission !== "agent" && identity}
-    {view === "customers" && <Panel title="我的客户" sub={rows ? `共 ${rows.total} 位 · 北京时间` : "总数待确认"} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
-      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={() => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); }} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
+    {view === "customers" && <Panel title="我的客户" sub={rows ? `共 ${fmtNum(rows.total)} 位 · 北京时间` : "共 — 位 · 北京时间"} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
+      <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
-        <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={filters} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
+        <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>
-      {listState ?? <Table label="我的客户" className="m1-personal-table"><colgroup><col />{showInviter && <col />}<col /><col /><col /><col /></colgroup><thead><Tr><Th>客户</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>}<Th>上次登录</Th><Th>账户 / 维护</Th><Th>待办</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} selected={row.customerId === detailId}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><Button variant="ghost" size="sm" onClick={() => void openDetail(row.customerId)}>{customerName(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}<Td><span className="m1-nowrap" title={formatTime(row.lastEffectiveAt)} tabIndex={0}>{row.lastEffectiveAt ? formatTime(row.lastEffectiveAt) : "—"}</span></Td><Td><Cell main={<StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag>} sub={<StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag>} /></Td><Td><span>{row.waitingReply ? "待回复" : ""}</span><span className="rd-note">{row.maintenanceEnabled && row.firstContact ? "首次待联系" : row.maintenanceEnabled && row.maintenanceStatus === "DUE" ? "待维护" : row.waitingReply ? "" : "—"}</span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
+      {!customersState && fundsHidden && <Notice tone="neutral">这里暂时看不到资金，资金列先显示「—」，也不能按「提现中」筛选。</Notice>}
+      {!customersState && fundErrorRows > 0 && <Notice tone="warn" action={<Button size="sm" onClick={() => setRowsRefresh(n => n + 1)}>重试</Button>}>{fundErrorRows} 位客户的资金没有加载出来，其他资金照常显示。</Notice>}
+      {customersState ?? <Table label="我的客户" className="m1-personal-table" data-inviter={showInviter ? "" : undefined}><colgroup><col className="m1-col-customer" /><col className="m1-col-status" />{showInviter && <col className="m1-col-inviter" />}<col className="m1-col-funds" /><col className="m1-col-login" /><col className="m1-col-op" /></colgroup><thead><Tr><Th>客户</Th><Th>状态</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>}<Th align="right">资金（USDT）<Explain label="资金列的说明" rows={[{ k: "第一行", v: "可用余额" }, { k: "提现中标签", v: "钱已从余额扣出，还没到账也没退回" }, { k: "第二行", v: "累计充值、累计提现的笔数和金额，提现只算已到账" }, { k: "点这一格", v: "打开这位客户的资金明细" }]} /></Th><Th>上次登录</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId} onOpen={() => openCustomer(row.customerId, "profile")}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><CustomerNameButton name={customerName(row)} onOpen={() => openCustomer(row.customerId, "profile")} /><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td><Td><span className="m1-status-cell"><span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>{(row.waitingReply || row.maintenanceEnabled && row.firstContact) && <span className="m1-tags">{row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span>}</span></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}<Td align="right"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td><Td><span className="m1-nowrap" title={formatTime(row.lastEffectiveAt)} tabIndex={0}>{row.lastEffectiveAt ? formatTime(row.lastEffectiveAt) : "—"}</span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
       {rows && rows.total > 0 && <Pager label="我的客户" total={rows.total} page={page} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} onPage={setPage} onPageSize={() => undefined} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
-    {detailId && <Drawer open title="客户资料" sub={detail ? <>{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></> : "正在加载"} busy={saving} onClose={closeDetail} footer={detail && <div className="m1-drawer-actions">{invitationWriteBlock && (canMaintain && !maintenancePending || permission !== "agent" && detail.assignmentId && transferInScope !== false) && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button onClick={() => openChat(detail.customerId)}>联系客户</Button>{canMaintain && <Button disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : invitationWriteBlock} onClick={() => openMaintenance(detail)}>{detail.maintenanceEnabled ? "不再维护" : "恢复维护"}</Button>}{permission !== "agent" && detail.assignmentId && transferInScope !== false && <Button data-transfer-customer={detail.customerId} disabledReason={invitationWriteBlock} onClick={() => onTransfer?.(detail.customerId)}>正式转绑客户</Button>}</div>}>
+    {detailId && <Drawer open title="客户资料" sub={detail ? <>{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></> : "正在加载"} busy={saving || Boolean(payFrame?.busy)} onClose={closeFromDrawer}
+      nav={{ onPrev: () => goToCustomer(-1), onNext: () => goToCustomer(1), hasPrev: navIndex > 0, hasNext: navIndex >= 0 && navIndex < listRecords.length - 1, unavailable: switchLock ?? (navIndex < 0 ? rowsLoading ? "客户列表正在加载" : "这位客户不在当前列表里" : undefined) }}
+      footer={paySub ? payFrame?.footer ? <div ref={setPayFooter} className="m1-pay-foot" /> : undefined : drawerView === "funds" ? <div className="m1-drawer-actions"><Button onClick={() => openChat(detailId)}>联系客户</Button></div> : detail && <div className="m1-drawer-actions">{invitationWriteBlock && (canMaintain && !maintenancePending || permission !== "agent" && detail.assignmentId && transferInScope !== false) && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button onClick={() => openChat(detail.customerId)}>联系客户</Button>{canMaintain && <Button disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : invitationWriteBlock} onClick={() => openMaintenance(detail)}>{detail.maintenanceEnabled ? "不再维护" : "恢复维护"}</Button>}{permission !== "agent" && detail.assignmentId && transferInScope !== false && <Button data-transfer-customer={detail.customerId} disabledReason={invitationWriteBlock} onClick={() => onTransfer?.(detail.customerId)}>正式转绑客户</Button>}</div>}>
+      {/* 支付安全详情子页：返回只在顶部，底栏只有「解除锁定」（有权限时），确认框叠在抽屉上（04、11，PG-38）。 */}
+      {paySub && detail && paymentSecurityPort && <PaymentSecurityDetail key={`${sessionKey}|${paymentSecurityPort.key}|${paySub.id}`} port={paymentSecurityPort} recordId={paySub.id} userLabel={`${customerName(detail)} · ${m1CustomerCode(detail.customerId)}`} objectNoun="客户" initialAction={paySub.release} retryMissingRelease writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} onClose={closePaySub}
+        host={{ footer: payFooter, backLabel: "返回客户资料", onBack: closePaySub, onFrame: setPayFrame }} />}
+      <div className="m1-drawer-main" hidden={Boolean(paySub)}>
+      <div className="m1-view-switch">
+        <PageTabs label="客户资料视图" ids={drawerTabs} value={drawerView} onChange={next => { if (next === "funds") setFundsFor(detailId); setDrawerView(next); }}
+          items={[{ value: "profile", label: "资料", disabled: Boolean(switchLock) && drawerView !== "profile" }, { value: "funds", label: "资金", disabled: Boolean(switchLock) && drawerView !== "funds" }]} />
+        {switchLock && <span className="m1-view-lock" role="status">{switchLock}</span>}
+      </div>
+      <div {...drawerTabs.panel("profile")} className="m1-view-pane" hidden={drawerView !== "profile"}>
       {detailLoading ? <BlockState state="loading" title="正在加载…" /> : detailError ? <BlockState state="error" title="客户资料加载失败" detail={detailError} onRetry={() => void openDetail(detailId)} /> : detail && <>
-        <div className="m1-customer-name"><SupportAvatar name={customerName(detail)} path={detail.customerAvatarRef ?? undefined} /><strong>{customerName(detail)}</strong></div>
-        <Facts><Fact k="当前专属客服">{detail.agentName ?? "资料未知"}</Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact>{drawerInviter && <Fact k="邀请人"><InviterValue view={drawerInviter} /></Fact>}<Fact k="账户状态"><StatusTag tone={accountTone(detail)}>{labelForAccount(detail.accountState)}</StatusTag></Fact><Fact k="维护状态"><StatusTag tone={maintenanceTone(detail)}>{labelForMaintenance(detail)}</StatusTag></Fact><Fact k="上次账户活动">{formatTime(detail.lastEffectiveAt)}</Fact><Fact k="下次维护">{formatTime(detail.nextMaintenanceAt)}</Fact></Facts>
-        {/* 四个人数单独一组排在事实下面（DP-16，07a）。 */}
-        {/* 人数这一组：重读读到后焦点落在这里并读出「人数已更新」，仍失败落到「重试」（和用户详情、M3 同一做法）。 */}
-        {drawerCounts && <div className="m1-counts-scope" data-counts-scope="" tabIndex={-1} aria-label="邀请人数"><CountsFacts view={drawerCounts} /><span role="status" className="rd-sr-only">{drawerCountsFocus.status}</span></div>}
-        {paymentSecurityPort && <PaymentSecurityBlock key={`${sessionKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={customerName(detail)} canRelease={Boolean(session?.authorities.includes("user_c5_payment_password_release"))} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease />}
+        {/* 开头 3 行判断要点：要不要维护、有没有待办、支付安全有没有事（OP-149、DP-16）；其余事实收进「客户信息」（04 N1）。 */}
+        <JudgmentPoints rows={[
+          { label: "维护", value: <>{labelForMaintenance(detail)}{detail.nextMaintenanceAt && <> · 下次维护 {formatTime(detail.nextMaintenanceAt)}</>}</> },
+          { label: "待办", value: detail.waitingReply || detail.maintenanceEnabled && detail.firstContact ? <span className="m1-tags">{detail.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{detail.maintenanceEnabled && detail.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span> : <span className="m1-point-quiet">没有待办</span> },
+          ...(paymentSecurityPort ? [payPoint] : []),
+        ]} />
+        <Fold title="客户信息" alert={drawerCounts?.kind === "failed"} summary={infoSummary}>
+          <div className="m1-info-groups">
+            <section className="m1-info-group" aria-label="归属"><h4>归属</h4><Facts><Fact k="当前专属客服">{detail.agentName ?? "资料未知"}</Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact>{drawerInviter && <Fact k="邀请人"><InviterValue view={drawerInviter} /></Fact>}</Facts></section>
+            <section className="m1-info-group" aria-label="状态"><h4>状态</h4><Facts><Fact k="账户状态"><StatusTag tone={accountTone(detail)}>{labelForAccount(detail.accountState)}</StatusTag></Fact><Fact k="维护状态"><StatusTag tone={maintenanceTone(detail)}>{labelForMaintenance(detail)}</StatusTag></Fact></Facts></section>
+            <section className="m1-info-group" aria-label="时间"><h4>时间（{businessZone().label}）</h4><Facts><Fact k="上次账户活动">{formatTime(detail.lastEffectiveAt)}</Fact><Fact k="下次维护">{formatTime(detail.nextMaintenanceAt)}</Fact></Facts></section>
+            {/* 人数这一组：重读读到后焦点落在这里并读出「人数已更新」，仍失败落到「重试」（和用户详情、M3 同一做法）。 */}
+            {drawerCounts && <section className="m1-info-group" aria-label="邀请人数"><h4>邀请人数</h4><div className="m1-counts-scope" data-counts-scope="" tabIndex={-1} aria-label="邀请人数"><CountsFacts view={drawerCounts} /><span role="status" className="rd-sr-only">{drawerCountsFocus.status}</span></div></section>}
+          </div>
+        </Fold>
+        {paymentSecurityPort && <PaymentSecurityBlock key={`${sessionKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={customerName(detail)} canRelease={Boolean(session?.authorities.includes("user_c5_payment_password_release"))} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onState={onPayState} onOpenDetail={setPaySub} group />}
         {maintenanceBlocked && <Notice tone="warn">{maintenanceBlocked}</Notice>}
         {detail.accountState === "UNKNOWN" && <Notice tone="warn">账户活动数据不完整，无法判断沉睡或活跃。</Notice>}
         <button type="button" className="rd-link m1-profile-link" onClick={() => {
@@ -517,18 +706,21 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           const query = new URLSearchParams({ source: "M1", returnTo: pathname + search });
           router.push(`/service/customers/${detail.customerId}?${query}`);
         }}>查看完整客户档案</button>
-        <Fold title="维护记录" summary={history ? `周期 ${history.totalCycles} · 主动联系 ${history.totalExecutions}` : historyError ? "读取失败" : "尚未读取"} onOpenChange={open => { if (open && !history && !historyLoading) void loadHistory(); }}>
+        <Fold title="维护记录" summary={history ? `周期 ${history.totalCycles} · 主动联系 ${history.totalExecutions}` : historyError ? "加载失败" : "尚未加载"} onOpenChange={open => { if (open && !history && !historyLoading) void loadHistory(); }}>
           <Button size="sm" disabled={historyLoading} onClick={() => void loadHistory()}>查看维护记录</Button>{historyError && <Notice tone="danger">{historyError}</Notice>}
           {history && <><Timeline entries={[...history.cycles, ...history.executions].map(item => ({ id: `${item.kind}:${item.id}`, action: historyLabel(item.kind, HISTORY_KINDS), actor: item.agentAdminId ? `客服账号 ${item.agentAdminId}` : "操作人未提供", at: item.occurredAt, detail: item.state ? historyLabel(item.state, HISTORY_STATES) : undefined }))} />{(history.cycles.length < history.totalCycles || history.executions.length < history.totalExecutions) && <Button disabled={historyLoading} onClick={() => void loadHistory(history.pageNum + 1)}>加载更多维护记录</Button>}</>}
         </Fold>
         <Fold title="技术信息" summary="客户、绑定与维护版本"><Facts><Fact k="系统编号">{detail.customerId}</Fact><Fact k="绑定编号">{detail.assignmentId || "—"}</Fact><Fact k="维护版本">{detail.maintenanceVersion}</Fact></Facts></Fold>
       </>}
+      </div>
+      {fundsFor === detailId && <div {...drawerTabs.panel("funds")} className="m1-view-pane" hidden={drawerView !== "funds"}><M1CustomerFunds key={detailId} customerId={detailId} absent={fundsHidden} onDenied={error => isSupportFundDenial(error) && invalidateCustomerOnDenied(detailId, error)} /></div>}
+      </div>
     </Drawer>}
-    {maintenanceAction && detail && <Modal title={maintenanceAction === "stop" ? "不再维护" : "恢复维护"} busy={saving} onClose={() => setMaintenanceAction(null)} footer={<>{!maintenancePending && !maintenanceNeedsRefresh && !detailLoading && canMaintain && reasonOk && !saving && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button disabled={saving} onClick={() => setMaintenanceAction(null)}>取消</Button><Button variant="primary" disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : maintenanceNeedsRefresh ? "请先重新读取客户资料" : detailLoading ? "正在重新读取客户资料" : !canMaintain ? "当前客户不再属于本人" : !reasonOk ? reasonRule.error || (reasonRule.ready ? reasonRule.hint(reason) : reasonLoading) : saving ? undefined : invitationWriteBlock} onClick={() => void saveMaintenance()}>{saving ? "提交中…" : maintenanceAction === "stop" ? "确认不再维护" : "确认恢复维护"}</Button></>}>
+    {maintenanceAction && detail && <Modal title={maintenanceAction === "stop" ? "不再维护" : "恢复维护"} icon={ShieldCheck} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={saving} onClose={() => setMaintenanceAction(null)} footer={<>{!maintenancePending && !maintenanceNeedsRefresh && !detailLoading && canMaintain && reasonOk && !saving && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}<Button disabled={saving} onClick={() => setMaintenanceAction(null)}>取消</Button><Button variant="primary" disabled={saving} disabledReason={maintenancePending ? maintenanceLocked : maintenanceNeedsRefresh ? "请先重新读取客户资料" : detailLoading ? "正在重新读取客户资料" : !canMaintain ? "当前客户不再属于本人" : !reasonOk ? reasonRule.error || (reasonRule.ready ? reasonRule.hint(reason) : reasonLoading) : saving ? undefined : invitationWriteBlock} onClick={() => void saveMaintenance()}>{saving ? "提交中…" : maintenanceAction === "stop" ? "确认不再维护" : "确认恢复维护"}</Button></>}>
       <div className="m1-command-form">
-      <Facts><Fact k="客户">{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k="当前专属客服">{detail.agentName || "本人"}</Fact><Fact k="维护状态">{detail.maintenanceEnabled ? "主动维护" : "暂停主动维护"} → {maintenanceAction === "stop" ? "暂停主动维护" : "主动维护"}</Fact></Facts>
       <p>{maintenanceAction === "stop" ? "仅停止主动跟进，客户归属、私聊与求助保持可用。" : "旧周期不恢复，不自动产生执行或成功。"}</p>
-      <Field label="操作理由" required hint={reasonRule.ready ? `至少 ${reasonRule.min} 字` : undefined} help={reasonError ? undefined : reasonRule.ready ? "将记入操作记录。" : reasonLoading} error={reasonError}>{control => <Textarea {...control} value={reason} disabled={saving || Boolean(maintenancePending)} count={reasonRule.ready ? `${visibleReasonLength(reason)}/${reasonRule.max}` : undefined} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
+      <Facts><Fact k="客户">{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k="当前专属客服">{detail.agentName || "本人"}</Fact><Fact k="维护状态"><Change from={detail.maintenanceEnabled ? "主动维护" : "暂停主动维护"} to={maintenanceAction === "stop" ? "暂停主动维护" : "主动维护"} /></Fact></Facts>
+      <Field label="操作理由" required hint={reasonRule.ready ? `至少 ${reasonRule.min} 字` : undefined} help={reasonError || reasonRule.ready ? undefined : reasonLoading} error={reasonError}>{control => <Textarea {...control} value={reason} disabled={saving || Boolean(maintenancePending)} count={reasonRule.ready ? `${visibleReasonLength(reason)}/${reasonRule.max}` : undefined} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
       {saveError && <Notice tone="danger">{saveError}</Notice>}{maintenanceNeedsRefresh && <Button disabled={saving || detailLoading} disabledReason={saving || detailLoading ? undefined : invitationWriteBlock} onClick={() => void reloadMaintenanceDetail()}>重新读取客户资料</Button>}{maintenanceNeedsRefresh && !saving && !detailLoading && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}{maintenanceBlocked && <Notice tone="warn">{maintenanceBlocked}</Notice>}
       </div>
     </Modal>}

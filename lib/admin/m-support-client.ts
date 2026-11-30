@@ -5,9 +5,11 @@ import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
 import { isExplicitRejection } from "./explicit-rejection";
 import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
+import { LIST_FUND_LEAVES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type FundLeafKind, type SupportListFunds } from "./support-funds";
 
 const BASE = "/api/admin/content";
-const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED"] as const;
+// WITHDRAWING（提现中）只在 PERSONAL 范围可用（B153）；旧后端回 422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），算不出时 customers.available=false。
+const FILTERS = ["ALL", "WINDOW_ACTIVE", "ACTIVE", "DORMANT", "UNKNOWN", "TODO", "DUE", "WAITING_REPLY", "FIRST_CONTACT", "STOPPED", "WITHDRAWING"] as const;
 const POOL_REASONS = ["NO_INVITER", "INVITER_UNBOUND", "DEPTH_LIMIT", "RULE_UNCONFIGURED", "AGENT_UNAVAILABLE", "MIGRATION_REVIEW"] as const;
 const MODES = ["UNCONFIGURED", "UNLIMITED", "LIMITED"] as const;
 
@@ -49,6 +51,8 @@ export type SupportCustomer = {
   customerNo?: string;
   displayName?: string;
   inviter?: InvitationInviter;
+  /** B153 本人客户表的资金块；旧后端和不带 includeFunds 的调用方没有这一项。 */
+  funds?: SupportListFunds;
   agentName?: string;
   advisorAvatar?: {assetId:string;version:number};
   customerAvatarRef: string | null;
@@ -241,6 +245,12 @@ export function supportCustomerNotFound(error: unknown): boolean {
     && error.backendMessage === "SUPPORT_CUSTOMER_NOT_FOUND";
 }
 
+/** 资金读取（fund-summary、flows）里只有这些算整位客户的范围被收回：客户不在范围里（SUPPORT_CUSTOMER_NOT_FOUND）和 403。路由不存在的 404 RESOURCE_NOT_FOUND 是旧后端，不算（B153）。 */
+export function isSupportFundDenial(error: unknown): boolean {
+  if (supportCustomerNotFound(error)) return true;
+  return error instanceof SupportClientError && (error.status === 403 || error.status === 200 && error.apiCode === 403);
+}
+
 export function supportAssignmentChanged(error: unknown): boolean {
   return error instanceof SupportClientError && (error.status === 409 || error.status === 200 && error.apiCode === 409)
     && error.backendMessage === "SUPPORT_ASSIGNMENT_CHANGED";
@@ -327,6 +337,72 @@ function page<T>(value: unknown, parse: (value: unknown) => T): SupportPage<T> {
   if (!Array.isArray(row.records)) malformed("page.records");
   return { total: count(row.total, "page.total"), pageNum: positive(row.pageNum, "page.pageNum"), pageSize: positive(row.pageSize, "page.pageSize"), records: row.records.map(parse) };
 }
+const FUND_STATUSES = ["READY", "PARTIAL", "UNKNOWN", "ERROR", "FORBIDDEN"] as const;
+const FUND_DECIMAL = /^(?:0|[1-9]\d*)(?:\.\d+)?$/;
+const SIGNED_FUND_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+/**
+ * B153 资金叶字段：状态只挂在叶上（每个叶都要有），每个叶的值键也都要在（父对象和键都在，缺了算不合法）；PARTIAL 只给 unfinished.*；
+ * READY、PARTIAL 的值按种类校验（金额是十进制字符串原精度，可用余额可以带负号，累计和提现中金额不能为负；笔数是非负整数），
+ * UNKNOWN、ERROR、FORBIDDEN 的值必须正好是 null（UNKNOWN 没给原因码不算错，显示「暂时无法确认。」）；有 PARTIAL 时 unknownCount 必须大于 0；
+ * 提现中笔数大于 0 时本金必须大于 0（B153：每笔计入的本金为正）。不合法按收到的数据不完整处理。返回按路径取的值和状态、原因。
+ */
+export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Record<string, FundLeafKind>, field: string) {
+  const statuses = object(row.fieldStatuses, `${field}.fieldStatuses`), rawReasons = object(row.reasons, `${field}.reasons`);
+  if (Object.keys(statuses).some(key => !Object.hasOwn(leaves, key))) malformed(`${field}.fieldStatuses`);
+  const reasons: Record<string, string> = {};
+  for (const [key, code] of Object.entries(rawReasons)) { if (!Object.hasOwn(leaves, key)) malformed(`${field}.reasons`); reasons[key] = nonempty(code, `${field}.reasons.${key}`); }
+  const fieldStatuses: Record<string, FundFieldStatus> = {}, values: Record<string, unknown> = {};
+  for (const [path, kind] of Object.entries(leaves)) {
+    const at = `${field}.${path}`;
+    const status = enumValue(statuses[path], FUND_STATUSES, `${at}.status`);
+    if (status === "PARTIAL" && !path.startsWith("unfinished.")) malformed(`${at}.status`);
+    const dot = path.indexOf(".");
+    const holder = dot < 0 ? row : object(row[path.slice(0, dot)], at);
+    const leaf = dot < 0 ? path : path.slice(dot + 1);
+    if (!Object.hasOwn(holder, leaf)) malformed(at);
+    const raw = holder[leaf];
+    let value: unknown = null;
+    if (status === "READY" || status === "PARTIAL") {
+      if (kind === "amount" || kind === "signedAmount") { if (typeof raw !== "string" || !(kind === "amount" ? FUND_DECIMAL : SIGNED_FUND_DECIMAL).test(raw)) malformed(at); value = raw; }
+      else if (kind === "count") value = count(raw, at);
+      else if (raw !== null) {
+        const earliest = object(raw, at);
+        const stage = enumValue(earliest.stage, WITHDRAWAL_STAGES, `${at}.stage`);
+        value = { withdrawalNo: nonempty(earliest.withdrawalNo, `${at}.withdrawalNo`), stage, submittedAt: timestamp(earliest.submittedAt, `${at}.submittedAt`) } satisfies FundEarliestWithdrawal;
+      }
+    } else if (raw !== null) malformed(at);
+    fieldStatuses[path] = status; values[path] = value;
+  }
+  if (Object.values(fieldStatuses).includes("PARTIAL") && !(((values["unfinished.unknownCount"] as number | null) ?? 0) > 0)) malformed(`${field}.unfinished.unknownCount`);
+  const principalPath = Object.hasOwn(leaves, "unfinished.principal") ? "unfinished.principal" : "unfinished.principalTotalUsdt";
+  if (((values["unfinished.count"] as number | null) ?? 0) > 0 && !/[1-9]/.test(String(values[principalPath] ?? ""))) malformed(`${field}.${principalPath}`);
+  return { fieldStatuses, reasons, value: <T,>(path: string) => values[path] as T | null };
+}
+const FUNDS_UNREADABLE: SupportListFunds = { status: "ERROR", evaluatedAt: null, usdtAvailable: null, uvtAvailable: null, deposit: null, withdrawal: null, unfinished: null, fieldStatuses: {}, reasons: {} };
+/** 名单一行的 funds（B153）。校验不过只把这一行的资金降级成整块读取失败（资金格「加载失败」），名单照常显示。 */
+function listFunds(value: unknown): SupportListFunds {
+  try {
+    const row = object(value, "customer.funds");
+    if (enumValue(row.status, ["READY", "ERROR"] as const, "customer.funds.status") === "ERROR") return FUNDS_UNREADABLE;
+    const leaves = parseSupportFundLeaves(row, LIST_FUND_LEAVES, "customer.funds");
+    const s = leaves.fieldStatuses;
+    // 金额和它的笔数同一批凭证、同一状态（PARTIAL 和 unknownCount 在 parseSupportFundLeaves 里核对）。
+    if (s["deposit.totalUsdt"] !== s["deposit.count"] || s["withdrawal.principalTotalUsdt"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principalTotalUsdt"]) malformed("customer.funds.pairs");
+    return {
+      status: "READY",
+      evaluatedAt: timestamp(row.evaluatedAt, "customer.funds.evaluatedAt"),
+      usdtAvailable: leaves.value("usdtAvailable"),
+      uvtAvailable: leaves.value("uvtAvailable"),
+      deposit: { totalUsdt: leaves.value("deposit.totalUsdt"), count: leaves.value("deposit.count") },
+      withdrawal: { principalTotalUsdt: leaves.value("withdrawal.principalTotalUsdt"), count: leaves.value("withdrawal.count") },
+      unfinished: { count: leaves.value("unfinished.count"), principalTotalUsdt: leaves.value("unfinished.principalTotalUsdt"), unknownCount: leaves.value("unfinished.unknownCount"), earliest: leaves.value("unfinished.earliest") },
+      fieldStatuses: s,
+      reasons: leaves.reasons,
+    };
+  } catch {
+    return FUNDS_UNREADABLE;
+  }
+}
 function customer(value: unknown, evaluatedAt: string): SupportCustomer {
   const row = object(value, "customer");
   const enabled = bool(row.enabled, "customer.enabled");
@@ -350,6 +426,7 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
+    ...(row.funds === undefined ? {} : { funds: listFunds(row.funds) }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),
     customerAvatarRef: row.customerAvatarRef==null?null:row.customerAvatarRef===`/api/admin/content/support-workbench/customers/${id(row.customerId, "customer.customerId")}/avatar`?row.customerAvatarRef:malformed("customer.customerAvatarRef"),
     advisorAvatar: row.advisorAvatar==null?undefined:(()=>{const avatar=object(row.advisorAvatar,"customer.avatar");return {assetId:nonempty(avatar.assetId,"avatar.assetId"),version:count(avatar.version,"avatar.version")};})(),
@@ -443,7 +520,9 @@ function workbenchSnapshot(value: unknown): SupportWorkbenchSnapshot {
     activityWindowDays: nullablePositive(rules.activityWindowDays, "workbench.rules.activityWindowDays"),
     performance: { executionCount: count(performance.executionCount, "workbench.performance.executionCount"), successfulCycleCount: count(performance.successfulCycleCount, "workbench.performance.successfulCycleCount"), successfulCustomerCount: count(performance.successfulCustomerCount, "workbench.performance.successfulCustomerCount"), from: timestamp(performance.from, "workbench.performance.from"), to: timestamp(performance.to, "workbench.performance.to"), timeZone: nonempty(performance.timeZone, "workbench.performance.timeZone"), scopeVersion: performance.scopeVersion == null ? null : nonempty(performance.scopeVersion, "workbench.performance.scopeVersion"), trend },
   };
-  const customers = { ...page(rawPage, value => customer(value, overview.evaluatedAt)), evaluatedAt: overview.evaluatedAt, available: bool(rawPage.available, "workbench.customers.available"), filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
+  const available = bool(rawPage.available, "workbench.customers.available");
+  // B153：「提现中」算不出时 available=false、total=null；旧后端其他不可用的筛选给 0。不可用时页面不读总数（名单区是可重试的错误卡，总数写「—」），按 0 记。
+  const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
   if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
   if (!customers.available && ["TODO", "WAITING_REPLY", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {
@@ -560,8 +639,9 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
 }
 
 export const supportClient = {
-  snapshot: (options: { pageNum: number; pageSize: number; keyword?: string; filter?: SupportCustomerFilter; agentId?: number; mode?: SupportReadMode; groupId?: number; from?: string; to?: string; signal?: AbortSignal }) =>
-    request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: options.filter, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
+  /** includeFunds（B153 名单资金块）和「提现中」筛选只给本人客户表用，只在 mode=PERSONAL 时发。 */
+  snapshot: (options: { pageNum: number; pageSize: number; keyword?: string; filter?: SupportCustomerFilter; agentId?: number; mode?: SupportReadMode; groupId?: number; from?: string; to?: string; includeFunds?: boolean; signal?: AbortSignal }) =>
+    request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: options.filter === "WITHDRAWING" && options.mode !== "PERSONAL" ? malformed("filter") : options.filter, includeFunds: options.includeFunds ? options.mode === "PERSONAL" ? "true" : malformed("includeFunds") : undefined, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {
       const result = workbenchSnapshot(value);
       if (options.mode !== undefined && result.overview.scope.mode !== options.mode) malformed("workbench.scope.modeMismatch");
       if (result.customers.filter !== (options.filter ?? "ALL")) malformed("workbench.customers.filter");

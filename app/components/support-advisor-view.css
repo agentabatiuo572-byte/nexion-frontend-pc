@@ -1,0 +1,3 @@
+/* 专属客服列：长名字省略，悬停看全文；1024 宽也要放下这 7 列（DT-16）。 */
+.rd-table td.advisor-col > .rd-cell { max-width: 160px; }
+@media (max-width: 1279px) { .rd-table td.advisor-col > .rd-cell { max-width: 96px; } }

@@ -193,6 +193,7 @@ function useFocusHandoff(open: boolean, returnFocus?: () => HTMLElement | null) 
   };
   return {
     ref: attach,
+    content,
     previous,
     onOpenAutoFocus: (event: Event) => {
       event.preventDefault();
@@ -352,8 +353,10 @@ export function Decision({ note, explain, danger, others, primary }: { note?: Re
 
 /** 搜索框不算填内容，打了字照样能关。 */
 const SEARCH_INPUT = 'input[type="search"], [role="searchbox"], [data-search]';
+/** 可编辑的文字框里有字（搜索框、只读、禁用的不算）。 */
+const textFilled = (field: HTMLInputElement | HTMLTextAreaElement) => !field.matches(SEARCH_INPUT) && !field.readOnly && !field.disabled && (field instanceof HTMLTextAreaElement || TEXT_INPUT.test(field.type)) && field.value.trim() !== "";
 
-export function Modal({ title, sub, icon, tone = "neutral", onClose, children, footer, wide = false, busy = false, dirty = false, className, style, returnFocus }: {
+export function Modal({ title, sub, icon, tone = "neutral", onClose, children, footer, wide = false, busy = false, dirty = false, className, style, returnFocus, inputScope }: {
   title: ReactNode;
   /** 标题下面一行：生效方式、能不能撤销这类后果标签，或对象编号。 */
   sub?: ReactNode;
@@ -371,6 +374,8 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
   /** 贴着触发器定位时传位置变量，比如会话页的快捷内容选择层。 */
   style?: CSSProperties;
   returnFocus?: () => HTMLElement | null;
+  /** 同一个框里换步骤（比如详情子页和确认这一步）时传当前步骤：一变就忘掉上一步填过的内容，Esc 和点空白按新步骤的 dirty 判断。不传时行为不变。 */
+  inputScope?: unknown;
 }) {
   const surface = useRdSurface();
   const focus = useFocusHandoff(true, returnFocus);
@@ -382,6 +387,16 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
   const focusTarget = useRef<HTMLElement | null>(null);
   // 填过内容后按 Esc 一直不关，只提示要关请点 ×（OP-46）；接着打字就收起提示。
   const [escHinted, setEscHinted] = useState(false);
+  // 换步骤时点选记录清零，文字框按框里现在还在的字重算（藏起来的其他内容里填过的字照样算，OP-46）。
+  // 只在 inputScope 变了时重算：打开时不扫，系统预填的默认值不算填过；没传 inputScope 的框一直不变，只有输入或点选才算填过。
+  const scopeSeen = useRef(inputScope);
+  useEffect(() => {
+    if (Object.is(scopeSeen.current, inputScope)) return;
+    scopeSeen.current = inputScope;
+    picked.current = false;
+    typed.current = [...(focus.content.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].some(textFilled);
+    setEscHinted(false);
+  }, [inputScope]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => { if (!busy) onClose(); };
   const escText = "填过内容，按 Esc 不会关闭；要放弃请点右上角 ×";
   // rd 下拉、分段这类点选选中过一次，和原生勾选一样一直算填过内容（下拉弹层挂在框外，事件按组件树传到这里）。
@@ -407,8 +422,7 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
             if (event.target instanceof Element && event.target.matches(SEARCH_INPUT)) return;
             // 勾选、下拉、日期这类点选动过一次就一直算填过内容；文字框按现在有没有字算，删空了 Esc 和点空白照常关（OP-46「Esc 关闭空框」）。
             if (!(event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement && TEXT_INPUT.test(event.target.type))) picked.current = true;
-            typed.current = picked.current || [...event.currentTarget.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")]
-              .some((field) => !field.matches(SEARCH_INPUT) && !field.readOnly && !field.disabled && (field instanceof HTMLTextAreaElement || TEXT_INPUT.test(field.type)) && field.value.trim() !== "");
+            typed.current = picked.current || [...event.currentTarget.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")].some(textFilled);
             setEscHinted(false);
           }}
           onPointerUp={(event) => notePick(event.target)}
