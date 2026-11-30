@@ -32,7 +32,7 @@ const STATUS_VIEW: Record<string, StatusView> = {
   FROZEN: { label: "冻结", tone: "warn", icon: Snowflake, tip: "冻结：不能登录 App，待处理的提现一起冻结。解冻到「账户操作」。" },
   RESTRICTED: { label: "受限", tone: "warn", icon: Lock, tip: "受限：部分功能受限。原因和处理到用户详情、「账户操作」看。" },
   BANNED: { label: "封禁", tone: "danger", icon: OctagonX, tip: "封禁：账户已封禁。原因和处理到用户详情、「账户操作」看。" },
-  DISABLED: { label: "已注销", tone: "weak", icon: Ban, tip: "已注销：用户已注销，资料已匿名。不能再修改邀请人。" },
+  DISABLED: { label: "已注销", tone: "done", icon: Ban, tip: "已注销：用户已注销，资料已匿名。不能再修改邀请人。" },
 };
 const STATUS_UNKNOWN: StatusView = { label: "状态未知", tone: "warn", icon: CircleHelp, tip: "状态未知：暂时无法确认账户状态。到用户详情核对。" };
 export const statusView = (value: unknown) => STATUS_VIEW[String(value ?? "").toUpperCase()] ?? STATUS_UNKNOWN;
@@ -120,12 +120,12 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
   const unknown = u?.unknownCount ?? 0;
   if (amount.kind === "denied") return <Denied />;
   if (amount.kind === "dash") {
-    return <span className="c1-two c1-num"><span className="c1-main"><Dash why={amount.why} /></span>{unknown > 0 && <span className="c1-sub">{fmtNum(unknown)} 笔状态未知</span>}</span>;
+    return <span className="c1-two c1-num"><span className="c1-main"><Dash why={amount.why} /></span>{unknown > 0 && <span className="c1-sub c1-warn">{fmtNum(unknown)} 笔状态未知</span>}</span>;
   }
-  const sub = `${fmtNum(count ?? 0)} 笔${unknown > 0 ? ` · 另 ${fmtNum(unknown)} 笔未知` : ""}`;
+  const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn">另 {fmtNum(unknown)} 笔未知</span></>}</>;
   return (
     <span className="c1-two c1-num">
-      <span className="c1-main"><button type="button" className="c1-fund-open" aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
+      <span className="c1-main"><button type="button" className={amount.zero ? "c1-fund-open rd-weak" : "c1-fund-open"} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
         onClick={(event) => { event.stopPropagation(); onOpen(); }}>{amountDisplay(amount.text)}</button></span>
       <span className="c1-sub">{sub}</span>
     </span>

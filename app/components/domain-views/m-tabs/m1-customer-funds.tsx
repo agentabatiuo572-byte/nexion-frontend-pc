@@ -14,6 +14,8 @@ import { displayAdminReadError, supportContractReadError } from "@/lib/admin/err
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
 import { CREDITED_CODES, OrderNo, STAGE_ICON, depositTone, flowStatusLabel, sumEquals } from "./support-fund-parts";
+import { gapped, useEvenGaps } from "../even-gaps";
+import { businessDay, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import "./m1-personal-workbench.css";
 
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
@@ -21,6 +23,8 @@ export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
 type Currency = string;
 const PAGE_SIZE = 10;
 const time = (value: string | null | undefined) => value ? formatBusinessTimeCompact(value, "—") : "—";
+/** 记录表的提交时间用列表短格式（TX-26）：今年不写年份，悬停看到分钟的完整时间。TODO(listtime): 共用件合入后换掉。 */
+const listTime = (value: string) => { const full = time(value); return <time className="m1-funds-main" title={formatBusinessTimeFull(value, full)}>{full.startsWith(businessDay().slice(0, 4) + "-") ? full.slice(5) : full}</time>; };
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
 
 type SummaryState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "absent" } | { kind: "ready"; data: SupportFundSummary };
@@ -121,6 +125,8 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
     // asked 由下面这些算出，askedKey 已含 flowsRead。
   }, [customerId, ready, segment, datesInvalid, askedKey]);
 
+  // 记录表列间隙均分（层级表「通用写法」），记录或展开行变了重新量。
+  useEvenGaps("m1-funds-table-" + customerId, [flows, expanded, currency]);
   const pickSegment = (next: FundsSegment) => { setSegment(next); setPage(1); };
   const pickCurrency = (next: Currency) => { setCurrency(next); setPage(1); };
   const clearFilters = () => { setSegment(defaultSegment); setFrom(""); setTo(""); setOnlySucceeded(false); setOnlyCredited(false); setPage(1); };
@@ -179,11 +185,13 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
     const note = stage === "UNKNOWN" ? "暂时无法确认是否到账。" : stage === "RETURNED" ? "已退回余额，不会到账。" : null;
     return <Fragment key={r.sourceId}>
       <Tr onOpen={() => toggle(r.sourceId)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m1-funds-row">
-        <Td><span className="m1-funds-main">{time(r.createdAt)}</span><OrderNo value={r.bizNo} /></Td>
-        <Td><span className="m1-funds-status">{tag}{creditedNote}</span></Td>
-        <Td align="right"><span className="m1-funds-amount">{amountDisplay(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>
+        {gapped("td", [
+          <Td key="main">{listTime(r.createdAt)}<OrderNo value={r.bizNo} /></Td>,
+          <Td key="status"><span className="m1-funds-status">{tag}{creditedNote}</span></Td>,
+          <Td key="amount" align="right"><span className="m1-funds-amount">{amountDisplay(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>,
+        ])}
       </Tr>
-      {open && <tr className="m1-funds-detail"><td colSpan={3}>
+      {open && <tr className="m1-funds-detail"><td colSpan={5}>
         <dl className="m1-funds-facts">{facts.map(([k, v, wide]) => <div key={k} data-wide={wide ? "" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
         {note && <p className="m1-funds-detail-note">{note}</p>}
       </td></tr>}
@@ -195,15 +203,14 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const table = flows.kind === "error"
     ? <BlockState state="error" title="资金记录加载失败" detail={flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
     : flows.kind === "denied" ? <BlockState state="denied" compact title="· 无权限" />
-    : <Table label="资金记录" className="m1-funds-table">
-      <colgroup><col className="m1-funds-col-main" /><col className="m1-funds-col-status" /><col className="m1-funds-col-amount" /></colgroup>
-      <thead><Tr><Th>提交时间 · 单号</Th><Th>状态</Th><Th align="right">金额（{unit}）</Th></Tr></thead>
+    : <Table id={"m1-funds-table-" + customerId} label="资金记录" className="m1-funds-table">
+      <thead><Tr>{gapped("th", [<Th key="main">提交时间 · 单号</Th>, <Th key="status">状态</Th>, <Th key="amount" align="right">金额（{unit}）</Th>])}</Tr></thead>
       <tbody>
-        {flows.kind === "loading" ? <TableMessage columns={3} role="status">正在加载资金记录…</TableMessage>
-          : flows.kind === "idle" ? <TableMessage columns={3}>改好日期后显示记录。</TableMessage>
+        {flows.kind === "loading" ? <TableMessage columns={5} role="status">正在加载资金记录…</TableMessage>
+          : flows.kind === "idle" ? <TableMessage columns={5}>改好日期后显示记录。</TableMessage>
           : flows.rows.length === 0 ? (conditionsActive
-            ? <TableMessage columns={3}>没有符合条件的{noun}记录。<Button size="sm" variant="ghost" onClick={clearFilters}>清除筛选</Button></TableMessage>
-            : <TableMessage columns={3}>{segment === "UNFINISHED" ? unfinishedEmpty : "暂无" + noun + "记录。"}</TableMessage>)
+            ? <TableMessage columns={5}>没有符合条件的{noun}记录。<Button size="sm" variant="ghost" onClick={clearFilters}>清除筛选</Button></TableMessage>
+            : <TableMessage columns={5}>{segment === "UNFINISHED" ? unfinishedEmpty : "暂无" + noun + "记录。"}</TableMessage>)
           : flows.rows.map(row)}
       </tbody>
     </Table>;

@@ -1,0 +1,4 @@
+/* 列间隙的空格子：宽度由 useEvenGaps 写进 --tbl-gap；量自然宽时表格按内容收紧。
+   空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */
+.rd-table :is(th, td).tbl-gap { width: var(--tbl-gap, 0px); min-width: var(--tbl-gap, 0px); padding: 0 !important; }
+.rd-table[data-measure] { width: max-content; }

@@ -1504,7 +1504,8 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-icon-cell[data-tone="warn"] { --tone: var(--rd-warn); }
 .rd-icon-cell[data-tone="danger"] { --tone: var(--rd-danger); }
 .rd-icon-cell[data-tone="progress"] { --tone: var(--rd-progress); }
-.rd-icon-cell[data-tone="done"], .rd-icon-cell[data-tone="neutral"] { --tone: var(--rd-text-2); }
+.rd-icon-cell[data-tone="done"] { --tone: var(--rd-done); }
+.rd-icon-cell[data-tone="neutral"] { --tone: var(--rd-text-2); }
 .rd-icon-cell[data-tone="weak"] { --tone: var(--rd-text-3); }
-.rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
+.rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text-2); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
 .rd-icon-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }

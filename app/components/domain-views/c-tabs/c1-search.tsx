@@ -21,6 +21,7 @@ import type { SupportListFunds } from "@/lib/admin/support-funds";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, ListTime, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1FundsDrawer } from "./c1-funds-drawer";
 import "./c1-list.css";
+import { gapped, useEvenGaps } from "../even-gaps";
 import {
   exportUserProfilesCsv,
   fetchC1Overview,
@@ -753,6 +754,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ...(!showBalance ? ["可用余额", "提现中", "累计充值 / 提现"] : []),
     !ipRole && "最近登录 IP",
   ].filter(Boolean);
+  // 列间隙均分：行、列变了重新量（层级表「通用写法」）。
+  useEvenGaps("c1-users-table", [shown, columnCount, listError, listLoading]);
   const fundErrorRows = rows.filter((row) => (row.funds as SupportListFunds | undefined)?.status === "ERROR").length;
   // 修改邀请人只给超级管理员（PLAN §3.2）。TODO(hd-impl): 按精确权限码判断（A2 提议权和「操作记录与审批」路由权，OP-130），不按角色名。
   const canChangeInviter = session?.role === "superadmin";
@@ -904,32 +907,32 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       explain={hidden.length ? <><p>{hidden.length > 1 ? "你的账号看不到这几列，已隐藏：" : "你的账号看不到这一列，已隐藏："}</p><p>{hidden.join("、")}</p></> : undefined}
       actions={<ColumnPicker columns={pickerColumns} />}>
       {/* C1 这张表列多：单元格用紧凑档（6/5），1440 不横滚（ST-03、ST-75）；字号按 ST-76 主次分档。 */}
-      <Table label="用户列表" aria-busy={listLoading} density="compact" className="c1-list" data-cols={columnCount <= 8 ? "few" : undefined}>
-        <thead><tr>
-          <Th sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>
-          <Th className="c1-col-short">状态 · 等级</Th>
-          {showInviter && <Th className="c1-col-short"><Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。">邀请人</Explain></Th>}
-          {advisorVisible && <Th className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>}
-          {canReadRisk && <Th icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>}
-          {showBalance && <Th align="right" icon={Coins} tone="money" className="c1-col-num"><Explain label="可用余额的口径"
-            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Explain></Th>}
-          {showFunds && <Th align="right" className="c1-col-num"><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>}>提现中（USDT）</Explain></Th>}
-          {totalsVisible && <Th align="right" className="c1-col-num"><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>}>累计充值 / 提现（USDT）</Explain></Th>}
-          {loginVisible && <Th className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
-            content={!newLogin ? "最近一次登录或自动续登的时间。" : showIp ? "最近一次用密码、验证码或第三方账号登录的时间和 IP，自动续登不算。" : "最近一次用密码、验证码或第三方账号登录的时间，自动续登不算。"} /></Th>}
-          {registeredVisible && <Th className="c1-col-short">注册时间</Th>}
-          {deviceVisible && <Th align="right"><Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Explain></Th>}
-          {canOpenDetail && <Th sticky="end">操作</Th>}
-        </tr></thead>
+      <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} density="compact" className="c1-list">
+        <thead><tr>{gapped("th", [
+          <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
+          <Th key="status" className="c1-col-short">状态 · 等级</Th>,
+          showInviter && <Th key="inviter" className="c1-col-short"><Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。">邀请人</Explain></Th>,
+          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>,
+          canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
+          showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num"><Explain label="可用余额的口径"
+            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Explain></Th>,
+          showFunds && <Th key="unfinished" align="right" className="c1-col-num"><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>}>提现中（USDT）</Explain></Th>,
+          totalsVisible && <Th key="totals" align="right" className="c1-col-num"><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>}>累计充值 / 提现（USDT）</Explain></Th>,
+          loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
+            content={!newLogin ? "最近一次登录或自动续登的时间。" : showIp ? "最近一次用密码、验证码或第三方账号登录的时间和 IP，自动续登不算。" : "最近一次用密码、验证码或第三方账号登录的时间，自动续登不算。"} /></Th>,
+          registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
+          deviceVisible && <Th key="device" align="right"><Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Explain></Th>,
+          canOpenDetail && <Th key="action" sticky="end">操作</Th>,
+        ])}</tr></thead>
         <tbody>
           {listError ? (
-            <TableMessage columns={columnCount} role="alert">
+            <TableMessage columns={columnCount * 2 - 1} role="alert">
               <span data-proof="c1-list-failed">用户列表加载失败，不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
             </TableMessage>
           ) : !shown && listLoading ? (
-            <TableLoading columns={columnCount} rows={Math.min(pageSize, 10)} />
+            <TableLoading columns={columnCount * 2 - 1} rows={Math.min(pageSize, 10)} />
           ) : rows.length === 0 ? (
-            <TableMessage columns={columnCount} role="status">
+            <TableMessage columns={columnCount * 2 - 1} role="status">
               {hasConditions
                 ? <>没有找到用户，换个关键词或筛选条件试试 <Button size="sm" onClick={clearAll}>清除筛选</Button></>
                 : "暂无注册用户"}
@@ -946,32 +949,33 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             const disabledUser = String(row.status ?? "").toUpperCase() === "DISABLED";
             return (
               <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo} onOpen={canOpenDetail ? () => openProfile(row) : undefined}>
-                <Td sticky="start" className="c1-col-user">
+                {gapped("td", [
+                <Td key="user" sticky="start" className="c1-col-user">
                   {/* 主档：对象（ST-76）。昵称放不下时末尾省略，悬停看全文；编码不截。 */}
                   <Cell title={nickname || userNo || undefined} main={nickname || (userNo ? <span data-mono>{userNo}</span> : "—")}
                     sub={nickname && userNo ? <span data-mono>{userNo}</span> : undefined} />
-                </Td>
-                <Td><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>
-                {showInviter && <Td><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
-                  unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>}
-                {advisorVisible && <Td className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>}
-                {canReadRisk && (
-                  <Td>
+                </Td>,
+                <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
+                showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
+                  unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>,
+                advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
+                canReadRisk && (
+                  <Td key="risk">
                     {risk || present(row.riskScore)
                       ? <Cell main={risk ? <StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag> : "—"} sub={present(row.riskScore) ? `风险分 ${row.riskScore}` : undefined} />
                       : <span className="rd-weak">—</span>}
                   </Td>
-                )}
-                {showBalance && <Td align="right"><BalanceCell funds={funds} legacy={funds ? undefined : { usdt: rawAmount(row.walletUsdt), uvt: rawAmount(row.walletNex) }} /></Td>}
-                {showFunds && <Td align="right"><UnfinishedCell funds={funds} name={nickname || userNo}
-                  onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>}
-                {totalsVisible && <Td align="right"><TotalsCell funds={funds} /></Td>}
-                {loginVisible && <Td className="c1-col-login"><LoginCell at={row.lastLoginAt} ip={row.lastLoginIp as string | null | undefined} showIp={showIp} /></Td>}
-                {registeredVisible && <Td className="c1-aux"><ListTime value={row.registeredAt} /></Td>}
-                {deviceVisible && <Td align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>}
-                {canOpenDetail && (
+                ),
+                showBalance && <Td key="balance" align="right"><BalanceCell funds={funds} legacy={funds ? undefined : { usdt: rawAmount(row.walletUsdt), uvt: rawAmount(row.walletNex) }} /></Td>,
+                showFunds && <Td key="unfinished" align="right"><UnfinishedCell funds={funds} name={nickname || userNo}
+                  onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>,
+                totalsVisible && <Td key="totals" align="right"><TotalsCell funds={funds} /></Td>,
+                loginVisible && <Td key="login" className="c1-col-login"><LoginCell at={row.lastLoginAt} ip={row.lastLoginIp as string | null | undefined} showIp={showIp} /></Td>,
+                registeredVisible && <Td key="registered" className="c1-aux"><ListTime value={row.registeredAt} /></Td>,
+                deviceVisible && <Td key="device" align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>,
+                canOpenDetail && (
                   // 「查看资料」次要小号；「⋯」只给能改邀请人的账号（OP-05、CP-31）。
-                  <Td sticky="end" data-fit="">
+                  <Td key="action" sticky="end" data-fit="">
                     <span className="c1-ops">
                       <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
                       {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
@@ -981,7 +985,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                       }]} />}
                     </span>
                   </Td>
-                )}
+                ),
+                ])}
               </Tr>
             );
           })}
