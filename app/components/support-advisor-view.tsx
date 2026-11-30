@@ -3,6 +3,7 @@
  * 只有超级管理员和范围内的客服主管拿到这个字段；回包没有这个字段时调用方整项不显示，和「暂无专属客服」分开。
  */
 import { Cell } from "@/app/components/rd";
+import "./support-advisor-view.css";
 import { ASSIGNMENT_SOURCE_LABELS, type SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 
 /** 表格一格两行：客服在上，绑定来源在下。 */

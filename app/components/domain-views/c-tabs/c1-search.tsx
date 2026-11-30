@@ -886,7 +886,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                     sub={nickname && userNo ? <span data-mono>{userNo}</span> : undefined} />
                 </Td>
                 {showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}
-                {advisorVisible && <Td>{row.supportAdvisor ? <SupportAdvisorCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>}
+                {advisorVisible && <Td className="advisor-col">{row.supportAdvisor ? <SupportAdvisorCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>}
                 {/* 状态在上，用户分层和团队等级在下：加邀请人后仍是 6 列（PRD §4.1 方案一，ST-03 第 1 步）。 */}
                 <Td><Cell main={<StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag>} sub={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>
                 {canReadRisk && (
