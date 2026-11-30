@@ -7,9 +7,9 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { CircleHelp, Smartphone } from "lucide-react";
-import { Change, DiffList, Explain, Fact, Facts, Notice, StatusTag, type DiffRow, type StateTone } from "@/app/components/rd";
+import { Change, DiffList, Explain, Fact, Facts, ListTime, Notice, StatusTag, type DiffRow, type StateTone } from "@/app/components/rd";
 import { OPEN_RESULT_LABELS } from "../recovery-panel";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { canRetryH9Command, h9CommandRejected, type H9Command } from "@/lib/admin/h9-command";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { canInvestigateECommand } from "@/lib/admin/e-command-investigation";
@@ -171,7 +171,7 @@ export function H9RecoveryNotice({ rows, explain }: { rows: readonly H9RecoveryR
           <li key={row.key}>
             <span className="h9-recovery-name">{row.name}</span>
             <span className="h9-recovery-change">{row.change}</span>
-            <span className="h9-recovery-time">{businessStamp(row.submittedAt)} 提交</span>
+            <span className="h9-recovery-time"><ListTime value={row.submittedAt} /> 提交</span>
             {row.status ? <StatusTag tone={row.status.tone} explain={row.status.more}>{row.status.label}</StatusTag> : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}
             <span className="h9-recovery-actions">{row.actions}</span>
             {row.status && <span className="h9-recovery-note" role="status">{row.status.line} {row.tech}</span>}

@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { FileCheck2, FilePen, FileText, History, Scale } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterField, Fold, Input, IrreversibleTag, MoreMenu, Notice, Panel, RecordList, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterField, Fold, Input, IrreversibleTag, ListTime, MoreMenu, Notice, Panel, RecordList, Select, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type StateTone } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchLegalTermsAdmin, type LegalTermsSection, type LegalTermsVersion } from "@/lib/admin/legal-terms-client";
@@ -27,6 +27,8 @@ const STATUS: Record<string, { text: string; tone: StateTone }> = {
 };
 const statusOf = (row: LegalTermsVersion) => STATUS[row.status] ?? { text: "版本状态待核实", tone: "warn" as StateTone };
 const timeText = (value: string) => formatBusinessTimeCompact(value, value);
+/** 列表里的生效时间（ST-76）：带时刻的用列表短格式；旧文字照原样写。 */
+const listTime = (value: string) => /^\d{4}-\d{2}-\d{2}[T ]\d/.test(value) ? <ListTime value={value} /> : value;
 const validTime = (value: string) => { try { normalizeLegalTermsDateTime(value); return true; } catch { return false; } };
 
 const sameContent = (left: LegalTermsVersion, right: LegalTermsVersion) => JSON.stringify([left.title, left.summary, left.sections]) === JSON.stringify([right.title, right.summary, right.sections]);
@@ -268,7 +270,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
                 <Tr key={row.id} onOpen={() => openRow(row)}>
                   <Td><Cell main={row.version} sub={`${row.sections.length} 节`} /></Td>
                   <Td><Cell main={row.title || "未填写"} /></Td>
-                  <Td><Cell num main={timeText(row.effectiveAt)} /></Td>
+                  <Td><Cell num main={listTime(row.effectiveAt)} /></Td>
                   <Td align="right"><span className="rd-row-actions">
                     {canWrite && <Button size="sm" disabledReason={writeBlocked} onClick={() => openRow(row)}>编辑</Button>}
                     {canPublish && <Button size="sm" disabledReason={publishBlocked(row)} onClick={() => leaveEditor(() => publish(row))}>发布</Button>}
@@ -289,7 +291,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
                 <Td><Cell main={row.version} sub={`${row.sections.length} 节`} /></Td>
                 <Td><StatusTag tone={statusOf(row).tone}>{statusOf(row).text}</StatusTag></Td>
                 <Td><Cell main={row.title} /></Td>
-                <Td><Cell num main={timeText(row.effectiveAt)} /></Td>
+                <Td><Cell num main={listTime(row.effectiveAt)} /></Td>
               </Tr>
             ))}
             {!history.length && <TableMessage columns={4}>这个范围没有历史版本。</TableMessage>}

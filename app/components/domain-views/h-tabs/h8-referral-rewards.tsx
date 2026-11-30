@@ -22,6 +22,7 @@ import { ArrowLeftRight, Check, Clock3, Gift, Hourglass, ListChecks, Power, Rout
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
   IrreversibleTag, KeepText, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
+  ListTime,
   type StateTone,
 } from "@/app/components/rd";
 import {
@@ -1009,7 +1010,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 <Td>{row.inviterUserId ?? <span className="h8-muted">没有邀请人</span>}</Td>
                 <Td align="right"><span className="h8-pair"><Amount value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span></Td>
                 <Td align="right"><Amount value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} /></Td>
-                <Td><span className="h8-time">{formatBusinessTimeCompact(row.createdAt, "—")}</span></Td>
+                <Td><ListTime value={row.createdAt} /></Td>
                 <Td>{row.frozenCount === undefined && row.proposerName === undefined && row.approverName === undefined ? "—"
                   : row.frozenCount == null && row.proposerName == null && row.approverName == null ? <span className="h8-muted">批次信息未记录</span>
                     : <span className="h8-batch" title={`${row.approverName ?? "未记录"} 批准 · ${row.proposerName ?? "未记录"} 发起`}>

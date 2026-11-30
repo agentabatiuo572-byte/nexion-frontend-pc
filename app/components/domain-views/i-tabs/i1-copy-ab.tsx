@@ -12,7 +12,7 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen, CheckCircle2, CircleSlash, Eye, FileText, FlaskConical, History, Layers, ListChecks, MapPin, Plus, Settings2, ShieldAlert, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
+import { BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, ListTime, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
 import { PaginationExemptionList, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
@@ -46,7 +46,7 @@ type CopyRow = {
   revision?: number; usedVersionKeys?: string[];
 };
 type VersionRow = {
-  copyKey: string; v: string; st: string; chain: string; ts: string;
+  copyKey: string; v: string; st: string; chain: string; ts: string; at?: string | null;
   zh: string; en: string; vi: string; copyPosition?: string; surface: string;
   audience: string; audienceTarget?: CopyAudienceTarget | null; estimatedAudience?: number; trafficSplit: string; versionNote: string;
 };
@@ -431,6 +431,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
     // The existing caption is storage-local Beijing time. Keep legacy labels unparsed;
     // a new explicit null must not invent a last-operation time from creation or today.
     ts: row.updatedAt === undefined ? row.ts : row.updatedAt?.replace("T", " ").slice(0, 16) ?? "",
+    at: row.updatedAt,
     zh: row.zh,
     en: row.en,
     vi: row.vi,
@@ -1469,7 +1470,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
                   <Td grow><Cell main={row.zh ? nexGridBrandText(row.zh) : <StatusTag tone="warn">中文缺失</StatusTag>} title={row.zh ? nexGridBrandText(row.zh) : undefined}
                     sub={lack.length ? <span className="i1-warn-text">缺{lack.join("、")}</span> : undefined} /></Td>
                   <Td><Cell main={positionName(row.copyPosition)} sub={moduleLabel(row.surface)} /></Td>
-                  <Td><Cell main={chainText(row.chain)} sub={row.ts ? `最后变动 ${row.ts}` : "—"} title={row.chain ? chainText(row.chain) : undefined} /></Td>
+                  <Td><Cell main={chainText(row.chain)} sub={row.at ? <>最后变动 <ListTime value={row.at} /></> : row.ts ? `最后变动 ${row.ts}` : "—"} title={row.chain ? chainText(row.chain) : undefined} /></Td>
                   <Td align="right" data-fit="">{items.length > 0 ? <MoreMenu label={`${row.copyKey} ${row.v} 的操作`} items={items} /> : <span className="i1-weak">—</span>}</Td>
                 </Tr>
               );
@@ -1562,7 +1563,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
               return (
                 <li key={row.v}>
                   <span className="i1-vlist-main"><b data-mono="">{row.v}</b><StatusTag tone={vst.tone}>{vst.text}</StatusTag></span>
-                  <span className="i1-weak">{chainText(row.chain)} · 最后变动 {row.ts || "—"}</span>
+                  <span className="i1-weak">{chainText(row.chain)} · 最后变动 {row.at ? <ListTime value={row.at} /> : row.ts || "—"}</span>
                   {items.length > 0 && <MoreMenu label={`${row.v} 的操作`} items={items} />}
                 </li>
               );

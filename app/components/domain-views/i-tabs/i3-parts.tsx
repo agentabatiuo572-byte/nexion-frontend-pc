@@ -6,9 +6,9 @@
  */
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, Ban, Bell, CheckCheck, CircleHelp, Clock3, FilePen, Lock, Minus, Send, Siren, type LucideIcon } from "lucide-react";
-import { Button, Explain, Notice, StatusTag, type StateTone } from "@/app/components/rd";
+import { Button, Explain, ListTime, Notice, StatusTag, type StateTone } from "@/app/components/rd";
 import type { NotificationCampaignRow } from "@/lib/admin/i-client";
-import { businessStamp, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { OPEN_RESULT_LABELS } from "../recovery-panel";
 import { RECEIPT_RECOVERY_INTRO } from "../direct-recovery-copy";
 
@@ -74,6 +74,16 @@ export function sentWindow(firstAt: string | null, lastAt: string | null, count:
   const last = formatBusinessTimeCompact(lastAt, "—");
   if (last === first) return `${first} 这一分钟内`;
   return `${first} – ${last.slice(0, 10) === first.slice(0, 10) ? last.slice(11) : last}`;
+}
+
+/** 卡片和列表里的发送时间（ST-76）：时间用列表短格式，悬停看到分钟；同一分钟按完整分钟比较。不是时间的状态说明照 whenText。确认框和详情仍用 whenText、sentWindow 到分钟。 */
+function WhenTime({ row }: { row: CampaignRow }) {
+  if (row.st === "scheduled" && /^\d{4}-\d{2}-\d{2}T/.test(row.schedule)) return <ListTime value={row.schedule} />;
+  const facts = row.deliveryFacts;
+  if (row.st !== "sent" || !facts?.complete || !facts.firstSentAt) return <>{whenText(row)}</>;
+  if (facts.sentCount === 1) return <ListTime value={facts.firstSentAt} />;
+  if (businessListTime(facts.lastSentAt).full === businessListTime(facts.firstSentAt).full) return <><ListTime value={facts.firstSentAt} /> 这一分钟内</>;
+  return <><ListTime value={facts.firstSentAt} /> – <ListTime value={facts.lastSentAt} /></>;
 }
 
 /** 已发送但送达记录不全：为什么人数和时间是「—」。旧后端没有送达记录这一项，不写。 */
@@ -195,7 +205,7 @@ export function CampaignCard({ row, kindLabel, selected, onOpen, actions, alert,
       <dl className="i3-card-facts">
         <div><dt>发给谁</dt><dd>{row.audience}</dd></div>
         <div><dt>{reachLabel(row)}</dt><dd data-num="" data-empty={campaignQuantity(row, "reach") === "—" ? "" : undefined}>{campaignQuantity(row, "reach") === "—" ? "—" : `${campaignQuantity(row, "reach")} 人`}{deliveryGap(row) && <Explain label="为什么没有数" content={deliveryGap(row)} />}</dd></div>
-        <div><dt>发送</dt><dd>{whenText(row)}</dd></div>
+        <div><dt>发送</dt><dd><WhenTime row={row} /></dd></div>
       </dl>
       {actions && <div className="i3-card-actions">{actions}</div>}
     </article>
@@ -271,7 +281,7 @@ export function I3RecoveryNotice({ rows }: { rows: I3RecoveryRow[] }) {
           <li key={row.key}>
             <span className="i3-recovery-name">{row.name}</span>
             <span className="i3-recovery-object">{row.object}{row.change ? ` · ${row.change}` : ""}</span>
-            <span className="i3-recovery-time">{`${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="i3-recovery-time"><ListTime value={row.submittedAt} /> 提交</span>
             {row.status ? <StatusTag tone={row.status.tone} explain={row.status.more}>{row.status.label}</StatusTag>
               : <StatusTag tone={row.expired || row.submitted ? "neutral" : "warn"} icon={CircleHelp}>{row.submitted ? "已提交，状态未查到" : row.expired ? "已过期" : "结果未知"}</StatusTag>}
             <span className="i3-recovery-actions">{row.actions}</span>
@@ -300,7 +310,7 @@ export function I3PendingCapNotice({ rows, link }: { rows: I3PendingCapRow[]; li
           <li key={row.key}>
             <span className="i3-recovery-name">调整保留上限</span>
             <span className="i3-recovery-object">{`${row.tier} · ${row.change}`}</span>
-            <span className="i3-recovery-time">{`${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="i3-recovery-time"><ListTime value={row.submittedAt} /> 提交</span>
             <StatusTag tone="warn" icon={Clock3}>等另一位批准</StatusTag>
             <span className="i3-recovery-actions">{row.actions}</span>
           </li>
