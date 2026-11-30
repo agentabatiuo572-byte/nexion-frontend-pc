@@ -432,7 +432,7 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
                   <Select aria-label="预计时长" value={form.duration ?? ""} onChange={(value) => set("duration", value)}
                     options={durations.map((value) => ({ value, label: durationText(value) }))} />
                 </Field>
-                <Field label="学完发多少" required hint={`${spec.rewardMin}–${spec.rewardMax} UVT`} explain="每位学完并通过测验的用户在这个版本领一次。有奖励的课发布要提交审批。" error={rewardPrecisionError ?? err("reward")}>
+                <Field label="学完发多少" required hint={spec.rewardMin !== undefined && spec.rewardMax !== undefined ? `${spec.rewardMin}–${spec.rewardMax} UVT` : undefined} explain="每位学完并通过测验的用户在这个版本领一次。有奖励的课发布要提交审批。" error={rewardPrecisionError ?? err("reward")}>
                   <NumberInput unit="UVT" min={spec.rewardMin === undefined ? undefined : Number(spec.rewardMin)} max={spec.rewardMax === undefined ? undefined : Number(spec.rewardMax)} value={form.reward ?? ""} onChange={(event) => set("reward", event.target.value)} />
                 </Field>
               </div>

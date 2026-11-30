@@ -13,27 +13,31 @@ import { TechInfo } from "../recovery-panel";
 import { rejectedTag, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { amountDisplay } from "@/lib/format";
 
 export type RangeValue = { min: string; max: string };
 /** 统计格上的状态（01 ①～⑦）。rejected：按原操作重试被后端明确拒绝，等核实后解除（OP-93 第 8 条）。 */
 export type RangeCardState =
   | { kind: "readonly" }
-  | { kind: "editable" }
-  | { kind: "pending"; to: RangeValue }
+  /** blockedReason：服务端告知的待批锁、页面数据是旧的时「调整」不可用的原因（F03、F17）。 */
+  | { kind: "editable"; blockedReason?: string }
+  /** submitted：只收到建单回执、按原号还没读到票（F04）。 */
+  | { kind: "pending"; to: RangeValue; submitted?: boolean }
   | { kind: "legacy" }
   | { kind: "unknown-direct"; to: RangeValue; rejected?: boolean }
   | { kind: "expired-direct"; to: RangeValue; rejected?: boolean }
-  | { kind: "unknown-proposal"; to: RangeValue; queried: boolean; rejected?: boolean }
+  | { kind: "unknown-proposal"; to: RangeValue; queried: boolean; rejected?: boolean; expired?: boolean }
   | { kind: "readback-failed" }
   /** 范围数据异常（不是缺版本号的旧后端）：按读取失败显示，有调整权时「调整」不可用（ST-37、OP-128）。 */
   | { kind: "read-failed"; canAdjust: boolean };
 /** 待处理面板里范围的一行（01 A～E-2、回执；04 ⑦）。 */
 export type RangeRow =
-  | { kind: "pending"; from: RangeValue; to: RangeValue; at: string; mine?: boolean }
+  | { kind: "pending"; from: RangeValue; to: RangeValue; at: string; mine?: boolean; submitted?: boolean }
   | { kind: "unknown-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string; rejected?: boolean }
   | { kind: "expired-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string; rejected?: boolean }
-  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: string; commandKey: string; queried: boolean; rejected?: boolean }
+  /** expired：过了 24 小时不能再重发；releasable：过期后按原号明确查无，可以核实后解除（OP-153）。 */
+  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: string; commandKey: string; queried: boolean; rejected?: boolean; expired?: boolean; releasable?: boolean }
   | { kind: "receipt"; status: "rejected" | "withdrawn" | "review-rejected" | "expired"; from: RangeValue; to: RangeValue; at: string; note: string }
   | { kind: "draft-kept"; from: RangeValue; to: RangeValue; at: string; outside: number };
 export type OutsideCourse = { courseId: string; title: string; version: string; rewardNex: string };
@@ -61,6 +65,8 @@ const RANGE_INPUT_WIDTH = { width: "calc(23ch + 56px)" };
 export const RANGE_CONFLICT_TEXT = "单课奖励范围刚被别人改过，这次没有修改。加载最新后再核对。";
 /** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥），由共用确认框的结果未知分支显示。 */
 export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「按原操作重试」，不会改两次。";
+/** 收到建单回执、按原号还没读到票时框里的提示（F04）：不说「不确定建了没有」。 */
+export const RANGE_SUBMITTED_UNREAD_TEXT = "已提交，审批状态还没查到。关掉后在上方「待处理的课程操作」里点「查询原操作」，不会建第二张单。";
 export const RANGE_UNKNOWN_PROPOSAL_TEXT = "没收到结果，不确定审批单建了没有。先别重新提交；关掉后在上方「待处理的课程操作」里点「查询原操作」，不会建第二张单。";
 /** 按原操作重试的确认框（直接修改，没画；标题写对象，decisions-boards-9 #3）。 */
 export const RANGE_RETRY_TITLE = `按原操作重试：${RANGE_DIRECT_ACTION}`;
@@ -131,12 +137,14 @@ export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
   const line = (() => {
     switch (card.kind) {
       case "readonly": return null;
-      case "editable": return adjust();
-      case "pending": return <><StatusTag tone="warn" icon={Clock3}>待审批</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("在等审批，批准、驳回或撤回后才能改。")}</>;
+      case "editable": return adjust(card.blockedReason);
+      case "pending": return card.submitted
+        ? <><StatusTag tone="neutral">已提交，状态未查到</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("申请已提交，审批状态还没查到；先在上方「待处理的课程操作」点「查询原操作」。")}</>
+        : <><StatusTag tone="warn" icon={Clock3}>待审批</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust("在等审批，批准、驳回或撤回后才能改。")}</>;
       case "legacy": return <><span>暂不支持调整</span>{adjust("当前版本暂不支持调整范围，请联系值班人员。")}</>;
       case "unknown-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust("上次修改结果未知，到上方「待处理的课程操作」点「按原操作重试」。")}</>;
       case "expired-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust(canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。")}</>;
-      case "unknown-proposal": return card.rejected ? rejected("放宽到", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.queried
+      case "unknown-proposal": return card.rejected ? rejected("放宽到", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>{card.expired ? "已超过 24 小时" : "结果未知"}</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.expired ? RETRY_EXPIRED_TEXT : card.queried
         ? "刚才没查到原审批单，到上方「待处理的课程操作」点「查询原操作」或「按原操作重试」。"
         : "上次提交结果未知，到上方「待处理的课程操作」点「查询原操作」。")}</>;
       case "readback-failed": return <><span>已改好，最新数据没加载出来</span><InlineRetry onRetry={retry} retrying={retrying} /></>;
@@ -178,7 +186,13 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
       <span className="i6-pending-note">{RETRY_REJECTED_NEXT} <TechInfo commandKey={row.commandKey} /></span>
     </li>;
     switch (row.kind) {
-      case "pending": return <li key={key}>
+      case "pending": return row.submitted ? <li key={key} role="status">
+        <StatusTag tone="neutral">已提交，状态未查到</StatusTag>
+        <span className="i6-pending-what">{RANGE_PROPOSAL_ACTION}</span>
+        {change()}
+        <span className="i6-pending-at">{row.at} 提交</span>
+        <span className="i6-pending-act"><Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button></span>
+      </li> : <li key={key}>
         <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前不生效。">待审批</StatusTag>
         <span className="i6-pending-what">{RANGE_PROPOSAL_ACTION}{row.mine && !canReadA2 ? <small>你发起的</small> : null}</span>
         {change()}
@@ -202,15 +216,17 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
         <span className="i6-pending-note">{canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。"} <TechInfo commandKey={row.commandKey} /></span>
       </li>;
       case "unknown-proposal": return <li key={key} role="status">
-        <StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag>
+        <StatusTag tone="warn" icon={TriangleAlert}>{row.expired ? "已超过 24 小时" : "结果未知"}</StatusTag>
         <span className="i6-pending-what">{RANGE_PROPOSAL_ACTION}</span>
         {change()}
         <span className="i6-pending-at">{row.at} 提交</span>
         <span className="i6-pending-act">
           <Button size="sm" disabled={busy} onClick={() => onQuery(row)}>查询原操作</Button>
-          <Button size="sm" disabled={busy && row.queried} disabledReason={row.queried ? undefined : "先查询原操作"} onClick={() => onRetry(row)}>按原操作重试</Button>
+          {/* 过期后不能再原样重发；过期且按原号明确查无才给核实后解除（OP-96、OP-153）。课程行同一个按钮。 */}
+          {row.releasable ? <VerifiedReleaseButton disabled={busy} onClick={() => onRelease(row)} />
+            : !row.expired && <Button size="sm" disabled={busy && row.queried} disabledReason={row.queried ? undefined : "先查询原操作"} onClick={() => onRetry(row)}>按原操作重试</Button>}
         </span>
-        <span className="i6-pending-note">{row.queried
+        <span className="i6-pending-note">{row.releasable ? EXPIRED_PROPOSAL_NOT_FOUND_LINE : row.expired ? RETRY_EXPIRED_TEXT : row.queried
           ? "刚才没查到原审批单，记录保留。点「按原操作重试」按原内容再提交一次，不会建第二张单。"
           : "没收到结果，不确定审批单建了没有。先点「查询原操作」；没查到再点「按原操作重试」，不会建第二张单。"} <TechInfo commandKey={row.commandKey} /></span>
       </li>;

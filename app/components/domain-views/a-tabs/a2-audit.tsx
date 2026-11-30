@@ -266,6 +266,8 @@ function h5PowerUpAmplifies(w: A2OperationRow) {
 function approvalCoverageMode(w: A2OperationRow) {
   // 旧票在 V8 晋升时也标记为放大，回放时仍免查覆盖率。
   if (isV8PromotionTicket(w)) return undefined;
+  // 放宽单课奖励范围的审批不受兑付覆盖率红线限制（用户 2026-12-01「不限制」，决定 review-1 F08）：不按覆盖率禁批，也不拿覆盖率快照挡批准。
+  if (w.operationCode === REWARD_RANGE_OP) return undefined;
   if (w.operationCode === "h5_power_up_config") {
     const amplifies = h5PowerUpAmplifies(w);
     if (amplifies !== undefined) return amplifies ? "amplifies" : undefined;
@@ -2380,9 +2382,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           }
           // 放宽单课奖励范围批准时复核驳回：按本票 ID 读到 rejected 才结束批准、确认不可用；读回失败写结果未知（§3d N1）。
           if (w.operationCode === REWARD_RANGE_OP && ["LEARNING_COURSE_REVISION_CONFLICT", "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"].includes(code)) {
-            await loadMain().catch(() => undefined);
+            // 共用路径已按同单读过一次：已读到终态就用它，第二次读失败不把有证据的驳回降成「结果未知」（F20、OP-71）。
+            let found = ticketStatus(mainRef.current, w.id);
+            if (found?.status !== "rejected") { await loadMain().catch(() => undefined); found = ticketStatus(mainRef.current, w.id) ?? found; }
             const bare = (text: string) => text.replace(/\s*–\s*/, "–").replace(/\s*UVT$/, "");
-            blockAfterWrite(ticketStatus(mainRef.current, w.id)?.status !== "rejected" ? "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。"
+            blockAfterWrite(found?.status !== "rejected" ? "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。"
               : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
                 ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");

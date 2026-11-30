@@ -36,7 +36,12 @@ export type RangeCommand = PendingMutationRecord & {
 export type RangeOutsideCourse = { courseId: string; title: string; version: string; rewardNex: string };
 /** 范围命令被明确拒绝：带后端码；超出课程时带清单（缺清单时 courses 为 undefined）。 */
 export class RangeRejectedError extends Error {
-  constructor(message: string, readonly code: string, readonly status: number, readonly courses?: RangeOutsideCourse[]) { super(message); this.name = "RangeRejectedError"; }
+  /** 共用恢复分类器（explicitRejectionCode）按 reasonCode / backendMessage 认明确拒绝，重发被拒时才记得下拒绝码（OP-93 第 8 条）。 */
+  readonly reasonCode: string;
+  readonly backendMessage: string;
+  constructor(message: string, readonly code: string, readonly status: number, readonly courses?: RangeOutsideCourse[]) {
+    super(message); this.name = "RangeRejectedError"; this.reasonCode = code; this.backendMessage = code;
+  }
 }
 
 const bounds = (value: unknown): value is RangeBounds => !!value && typeof value === "object"
@@ -198,22 +203,38 @@ async function sendProposal(record: RangeCommand, retry: boolean) {
   store.remember(record.fingerprint, record.commandKey, { ...record, receiptKnown: true, ticketId: id });
 }
 
-/** 放宽：建 A2 提案，返回按原 key 读回的票。 */
+/** 放宽：建 A2 提案，返回按原 key 读回的票和原记录（票可能已是终态，调用方按状态分流）。 */
 export async function submitRangeProposal(from: RangeBounds, to: RangeBounds, expectedRevision: number, reason: string) {
   const record = save("proposal", from, to, expectedRevision, reason);
   await sendProposal(record, false);
-  return readSubmitted(record);
+  return { record, ticket: await readSubmitted(record) };
 }
 
 /** 明确查不到原票（404）后才允许按原操作重试。 */
 export async function retryRangeProposal(record: RangeCommand) {
   await rangeRecovery.replay(record, saved => sendProposal(saved, true));
-  return readSubmitted(record);
+  return { record, ticket: await readSubmitted(record) };
 }
 
 /** 按原操作重试被明确拒绝、运营核实原操作结果之后才能解除（OP-93 第 8 条）。返回 false 表示这条记录不能解除。 */
 export function releaseRejectedRange(record: RangeCommand) {
   return rangeRecovery.releaseRejectedReplay(record);
+}
+
+/** OP-153、R1-提案过期：放宽提案过了 24 小时、按原号明确查无（查询时刻不早于过期时刻）、从没收到建单回执，才能核实后解除本标签页的记录。 */
+export function canReleaseExpiredRange(record: RangeCommand) {
+  const state = rangeRecovery.state(record);
+  return record.kind === "proposal" && !record.receiptKnown && !state.busy && state.expired
+    && state.notFoundAt !== undefined && state.notFoundAt >= state.expiresAt;
+}
+
+/** 过期查无的放宽提案核实后解除：只删本标签页的记录，不发请求；其余情况只允许解除重发被拒的记录。 */
+export function releaseExpiredRange(record: RangeCommand) {
+  const current = pendingRangeCommand();
+  if (!current || current.commandKey !== record.commandKey) return false;
+  if (!canReleaseExpiredRange(current)) return rangeRecovery.releaseRejectedReplay(current);
+  store.forget(current.fingerprint, current.commandKey);
+  return true;
 }
 
 /** 审批终态已核对过（批准、驳回、撤回、过期），本地记录结案。 */
