@@ -5,7 +5,7 @@
  * 名单的读取、网址里的视图／档位／页码、点人后的来源都由 k4-scoring.tsx 传进来。
  */
 import { Hourglass, List, PenLine } from "lucide-react";
-import { BlockState, Button, Cell, Explain, Notice, Pager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Explain, Notice, Pager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { K4_ACCOUNT_BANDS, type K4AccountBand, type K4AccountPage } from "@/lib/admin/k-client";
 
@@ -124,7 +124,7 @@ export function K4AccountList({ band, state, lines, version, highlight, pageSize
                           ? <span className="k4-unscored">还没有评分</span>
                           : <Cell num main={row.overridden && row.modelScore !== null ? `${row.modelScore} 分` : "—"} />}</Td>
                         <Td>{row.scored && row.modelVersion ? <span className="k4-account-version">{versionText(row.modelVersion)}</span> : "—"}</Td>
-                        <Td><Cell num main={row.scored && row.asOf ? formatBusinessTimeCompact(row.asOf, "—") : "—"} /></Td>
+                        <Td><Cell num main={row.scored ? <ListTime value={row.asOf} /> : "—"} /></Td>
                         <Td align="right" data-fit=""><Button size="sm" onClick={() => onOpenUser(row.userNo)}>查看评分</Button></Td>
                       </Tr>
                     ))}
