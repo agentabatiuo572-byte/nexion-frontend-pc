@@ -53,10 +53,8 @@ export function pendingRangeCommand(): RangeCommand | undefined {
   return store.list().find(r => r.owner === owner);
 }
 
-const hasAuthority = (code: string) => {
-  const session = useAdminAuth.getState().session;
-  return session?.role === "superadmin" || !!session?.authorities.includes(code);
-};
+/** 按精确权限码判断，不按角色名（OP-130）。 */
+const hasAuthority = (code: string) => !!useAdminAuth.getState().session?.authorities.includes(code);
 export const canProposeRange = () => ["platform_a2_write", "platform_a2_proposal_create"].some(hasAuthority);
 /** 同一原账号、有调奖权（放宽再要提案权）才能重发；查询不受这条限制。 */
 export function rangeCommandPermission(record: RangeCommand): string | undefined {
@@ -103,8 +101,9 @@ async function send(record: RangeCommand, retry: boolean): Promise<Envelope> {
   const failure = Object.assign(new Error(formatAdminApiError(envelope.message, direct ? `CONTENT_API_${response.status}` : "A2_REQUEST_FAILED")), { status, backendMessage: envelope.message, reasonCode: envelope.message });
   const rejected = !unknown && (retry ? isExplicitRejection(failure) : isDeterministicRejection(response.status, envelope.code) && envelope.code < 500);
   if (!rejected) throw uncertain(failure.message, record.commandKey);
-  // 首次明确拒绝丢号；原样重发收到的业务拒绝说明原操作没执行，同样结案。执行前的门（环境、理由、权限）保留原记录（§3c #3）。
-  if (!retry || !KEEP_ON_REPLAY.test(code)) store.forget(record.fingerprint, record.commandKey);
+  // 首次明确拒绝丢号。按原操作重试被明确拒绝时不自动结案：记录留着并标上拒绝码，核实原操作结果后再人工解除（OP-93 第 8 条）；
+  // 执行前的门（环境、理由、权限）连拒绝码也不标，原记录照旧可重试（§3c #3）。
+  if (!retry) store.forget(record.fingerprint, record.commandKey);
   let courses: RangeOutsideCourse[] | undefined;
   if (code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE") {
     const rows = (envelope.data as { courses?: unknown } | undefined)?.courses;
@@ -210,6 +209,11 @@ export async function submitRangeProposal(from: RangeBounds, to: RangeBounds, ex
 export async function retryRangeProposal(record: RangeCommand) {
   await rangeRecovery.replay(record, saved => sendProposal(saved, true));
   return readSubmitted(record);
+}
+
+/** 按原操作重试被明确拒绝、运营核实原操作结果之后才能解除（OP-93 第 8 条）。返回 false 表示这条记录不能解除。 */
+export function releaseRejectedRange(record: RangeCommand) {
+  return rangeRecovery.releaseRejectedReplay(record);
 }
 
 /** 审批终态已核对过（批准、驳回、撤回、过期），本地记录结案。 */

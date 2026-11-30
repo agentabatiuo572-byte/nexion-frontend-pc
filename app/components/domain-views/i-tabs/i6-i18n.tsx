@@ -627,7 +627,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   // 别人（或本人）建的、还在等批的范围单：有审批读权时从审批队列按 op + obj=active + 待批找（§3c #8）。
   const [rangeApprovals, setRangeApprovals] = useState<A2OperationRow[]>([]);
   // 审批终态回执只在本标签页（「知道了」只收起本标签页）。
-  type RangeReceipt = Extract<RangeRow, { kind: "receipt" }> & { owner?: number; id: string };
+  /** 回执说明的「范围还是 a–b」按显示时读到的当前范围写，存的只是后半句。 */
+  type RangeReceipt = Omit<Extract<RangeRow, { kind: "receipt" }>, "note"> & { owner?: number; id: string; detail: string; withRange: boolean };
   const [rangeReceipts, setRangeReceipts] = useState<RangeReceipt[]>([]);
   useEffect(() => {
     try { const saved = JSON.parse(window.sessionStorage.getItem(RANGE_RECEIPTS_KEY) ?? "[]"); if (Array.isArray(saved)) setRangeReceipts(saved); } catch { /* 本标签页存不了就只留在内存里 */ }
@@ -649,15 +650,13 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
   const receiptFor = (record: RangeCommand, ticket: A2OperationRow, history?: A2OperationHistory): RangeReceipt | undefined => {
     if (ticket.status === "pending" || ticket.status === "approved") return undefined;
-    const current = latest.current.content.i18nLearning?.rewardRange;
-    const still = current ? `没有执行，范围还是 ${rangeText(current)} UVT。` : "没有执行。";
     const handled = history?.note.replace(/^原因:/, "").split(" · 复核失败:")[0].trim();
-    const note = ticket.status === "expired" ? still
-      : ticket.approvalFailureReason === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE" ? `${still}复核未通过：批准时有课的奖励不在 ${rangeText(record.to)} UVT 里。`
-      : ticket.approvalFailureReason === "LEARNING_COURSE_REVISION_CONFLICT" ? "没有执行。复核未通过：批准前范围已变化，按最新范围重新调整。"
-      : ticket.approvalFailureReason ? `${still}复核未通过：${displayAdminError(new Error(ticket.approvalFailureReason))}`
-      : handled ? `${still}${ticket.status === "withdrawn" ? "撤回理由" : "驳回理由"}：${handled}` : `${still}当前看不到处理原因。`;
-    return { kind: "receipt", id: ticket.id, owner: record.owner, from: record.from, to: record.to, note,
+    const detail = ticket.status === "expired" ? ""
+      : ticket.approvalFailureReason === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE" ? `复核未通过：批准时有课的奖励不在 ${rangeText(record.to)} UVT 里。`
+      : ticket.approvalFailureReason === "LEARNING_COURSE_REVISION_CONFLICT" ? "复核未通过：批准前范围已变化，按最新范围重新调整。"
+      : ticket.approvalFailureReason ? `复核未通过：${displayAdminError(new Error(ticket.approvalFailureReason))}`
+      : handled ? `${ticket.status === "withdrawn" ? "撤回理由" : "驳回理由"}：${handled}` : "当前看不到处理原因。";
+    return { kind: "receipt", id: ticket.id, owner: record.owner, from: record.from, to: record.to, detail, withRange: ticket.approvalFailureReason !== "LEARNING_COURSE_REVISION_CONFLICT",
       status: ticket.approvalFailureReason ? "review-rejected" : ticket.status, at: businessStamp(Date.now()) };
   };
   /** 范围单走到终态：批准→读回新范围；未执行→回执、锁已释放（§3c #6）。已知成功但读回失败保留成功事实、禁新写、给重试（OP-87）。 */
@@ -668,7 +667,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     if (receipt) saveReceipts([...rangeReceiptsRef.current.filter(row => row.id !== receipt.id), receipt]);
     const read = await actions.reloadIContent();
     if (ticket.status !== "approved" || read.superseded) return;
-    const now = latest.current.content.i18nLearning?.rewardRange;
+    // 读回值取这次重读的结果，不取还没重绘的页面数据（OP-86）。
+    const now = read.ok ? read.data.i18nLearning?.rewardRange : undefined;
     if (!read.ok || !now) { setRangeReadbackFailed(true); toast(`已改成 ${rangeText(record.to)} UVT，最新数据没加载出来，点「重试」`, "warn"); return; }
     setRangeReadbackFailed(false);
     toast(`放宽已批准，单课奖励范围现在是 ${rangeText(now)} UVT`);
@@ -687,6 +687,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
   const rangeRetryBlocked = (record: RangeCommand) => {
     const state = rangeRecovery.state(record);
+    if (state.replayRejection) return RETRY_REJECTED_TEXT;
     if (state.expired) return RETRY_EXPIRED_TEXT;
     if (!freshOverview()) return "请先成功重新读取数据，再按原操作重试。";
     return rangeCommandPermission(record) ?? (state.replayBlock === "needs-not-found" ? "先查询原操作" : state.replayBlock ? "请查询原操作" : undefined);
@@ -704,7 +705,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     rangeOpened.current = null;
     const read = await actions.reloadIContent();
     if (read.superseded) return;
-    const now = latest.current.content.i18nLearning?.rewardRange;
+    const now = read.ok ? read.data.i18nLearning?.rewardRange : undefined;
     if (!read.ok || !now) { setRangeReadbackFailed(true); toast(`已改成 ${rangeText(to)} UVT，最新数据没加载出来，点「重试」`, "warn"); return; }
     setRangeReadbackFailed(false);
     toast(`单课奖励范围已改成 ${rangeText(now)} UVT`);
@@ -719,7 +720,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
   const readLatestRange = async () => {
     const read = await actions.reloadIContent();
-    const latestRange = latest.current.content.i18nLearning?.rewardRange;
+    const latestRange = read.ok ? read.data.i18nLearning?.rewardRange : undefined;
     if (!read.ok || !latestRange) throw new Error(read.ok || read.superseded ? "范围数据读不出来" : read.reason);
     return latestRange;
   };
@@ -880,7 +881,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     ...(rangeRecord?.kind === "proposal" && !rangeRecord.receiptKnown ? [{ kind: "unknown-proposal" as const, from: rangeRecord.from, to: rangeRecord.to, at: businessStamp(rangeRecord.createdAt), commandKey: rangeRecord.commandKey, queried: rangeRecovery.state(rangeRecord).conclusion === "not-found" }] : []),
     ...(rangeRecord && ownPending ? [{ kind: "pending" as const, from: rangeRecord.from, to: rangeRecord.to, at: businessStamp(rangeRecord.createdAt), mine: true }] : []),
     ...otherPending.flatMap(row => { const from = rangeTo(row.before), to = rangeTo(row.after); return from && to ? [{ kind: "pending" as const, from, to, at: row.rawTs ? formatBusinessTimeCompact(row.rawTs, row.ts) : row.ts, mine: row.mine }] : []; }),
-    ...rangeReceipts.filter(row => row.owner === undefined || row.owner === session?.adminId),
+    ...rangeReceipts.filter(row => row.owner === undefined || row.owner === session?.adminId).map(({ detail, withRange, ...row }) => ({ ...row,
+      note: `${withRange && rangeData ? `没有执行，范围还是 ${rangeText(rangeData)} UVT。` : "没有执行。"}${detail}` })),
     ...(rangeKept ? [{ kind: "draft-kept" as const, from: { min: rangeKept.opened.min, max: rangeKept.opened.max }, to: { min: rangeKept.draft.min.trim(), max: rangeKept.draft.max.trim() }, at: rangeKept.at, outside: rangeKept.outside }] : []),
   ];
   const pendingTo = rangeRows.find((row): row is Extract<RangeRow, { kind: "pending" }> => row.kind === "pending")?.to;
@@ -1943,7 +1945,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
         const records = courseRecords;
         const approvals = courseApprovalRows;
         const drafts = newCourseDrafts.entries(session?.adminId);
-        const dismissReceipt = (row: RangeRow) => saveReceipts(rangeReceiptsRef.current.filter(item => item !== row));
+        const dismissReceipt = (row: RangeRow) => saveReceipts(rangeReceiptsRef.current.filter(item => !("id" in row) || item.id !== row.id));
         const rangeItems = rangePendingRows(rangeView.rows, { canReadA2: rangeCanReadA2, auditHref: "/platform/audit?domain=I&tab=pending", busy: rangeBusy,
           onQuery: () => { if (rangeRecord) void queryRangeOriginal(rangeRecord); }, onRetry: () => { if (rangeRecord) retryRangeRow(rangeRecord); },
           onReadjust: (row) => { dismissReceipt(row); openRangeDrawer(); }, onDismiss: dismissReceipt,
