@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Figure, Fold, IconButton, Notice, PageHeader, Panel,
-  RdPage, Stat, StatBand, StatusTag, Table, Td, Th, TrendLines,
+  RdPage, Stat, StatBand, StatusTag, Table, Td, Th, TrendLines, ListTime,
 } from "@/app/components/rd";
 import {
   fetchG3MarketHistory,
@@ -800,7 +800,7 @@ function G3MarketEditor() {
     const changeText = change == null ? "24 小时涨跌暂无" : `24 小时 ${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
     return (
         <Panel title="最近 24 小时价格" icon={Activity} tone="role-1"
-          sub={chartPrices.length >= 2 ? `${changeText} · 最近 ${sampleText(historyLatest ?? "")}（${businessZone().label}）` : undefined}
+          sub={chartPrices.length >= 2 ? <>{changeText} · 最近 <ListTime value={historyLatest} />（{businessZone().label}）</> : undefined}
           explain={<>
             <p>看图：价格这一天实际怎么走的，有没有到今天的计划价。</p>
             <p>系统每 5 分钟记一次已发布的价格；暂停或没有价格时不记。时间为{businessZone().label}。{chartPrices.length >= 2 ? `这 24 小时共 ${historyPoints.length} 个采样点；涨跌按第一个和最后一个采样价算。` : ""}</p>

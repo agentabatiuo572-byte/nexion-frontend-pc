@@ -20,7 +20,7 @@ import {
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, Input,
   KeyValues, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
-  type StateTone,
+  type StateTone, ListTime,
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -32,7 +32,7 @@ import { F3_SETTLEMENT_SLOT, F3_BATCH_SLOT, f3ConfigSlot, f3PendingFor, f3Propos
 import { pendingPlacement } from "@/lib/admin/f3-placements-client";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { fBatchIssueText } from "./f-batch-names";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { FViewCtx } from "./types";
@@ -425,21 +425,21 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {settlePending && <li>
           <span className="f3-recovery-name">手动结算</span>
           <span className="f3-recovery-change">{settleOriginal ? <>邀请人 {settleOriginal.ownerUserId} · <span className="rd-keep">结算日 {settleOriginal.settlementDate}</span></> : "原申请内容不完整，请到「操作记录与审批」核对"}</span>
-          <span className="f3-recovery-time">{businessStamp(settlePending.createdAt)} 提交</span>
+          <span className="f3-recovery-time"><ListTime value={settlePending.createdAt} /> 提交</span>
           <span className="f3-recovery-state">{proposalTag(settlePending, SETTLE_APPROVER)}</span>
           <span className="f3-recovery-actions"><Button size="sm" onClick={() => openSettlement()}>查询原操作</Button>{release(settlePending, "手动结算")}</span>
         </li>}
         {configProposals.map(original => <li key={original.commandKey}>
           <span className="f3-recovery-name">{configName(original)}</span>
           <span className="f3-recovery-change">{configChange(original)}</span>
-          <span className="f3-recovery-time">{businessStamp(original.createdAt)} 提交</span>
+          <span className="f3-recovery-time"><ListTime value={original.createdAt} /> 提交</span>
           <span className="f3-recovery-state">{proposalTag(original, payoutKey(original) ? SETTLE_APPROVER : CONFIG_APPROVER)}</span>
           <span className="f3-recovery-actions"><Button size="sm" onClick={() => payoutKey(original) ? setPayout({ key: payoutKey(original)!, original }) : openConfig(original.fingerprint === F3_BATCH_SLOT ? F3_BATCH_SLOT : original.spec?.obj ?? original.fingerprint.replace(/^f-config:/, ""), original)}>查询原操作</Button>{release(original, configName(original))}</span>
         </li>)}
         {payoutDirects.map(direct => { const line = payoutDirectLine(direct); return <li key={direct.commandKey}>
           <span className="f3-recovery-name">{line.name}</span>
           <span className="f3-recovery-change">{line.change}</span>
-          <span className="f3-recovery-time">{businessStamp(direct.createdAt)} 提交</span>
+          <span className="f3-recovery-time"><ListTime value={direct.createdAt} /> 提交</span>
           <span className="f3-recovery-state">{line.tag}</span>
           <span className="f3-recovery-actions"><Button size="sm" onClick={() => setPayout({ key: direct.f3Request!.key, direct })}>查询原操作</Button>{direct.replayRejection && <FReleaseButton label={line.name} toast={ctx.toast} onRelease={() => ctx.recoverF3PayoutControl(direct.f3Request!.key, "release")} />}</span>
         </li>; })}
@@ -450,7 +450,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           return <li key={original.commandKey}>
             <span className="f3-recovery-name">{settle ? "手动结算" : configName(original)}</span>
             <span className="f3-recovery-change">{values ? `邀请人 ${values.ownerUserId} · 结算日 ${values.settlementDate}` : configChange(original)}</span>
-            <span className="f3-recovery-time">{businessStamp(original.createdAt)} 提交</span>
+            <span className="f3-recovery-time"><ListTime value={original.createdAt} /> 提交</span>
             <span className="f3-recovery-state"><StatusTag tone="neutral">未执行</StatusTag></span>
             <span className="f3-recovery-actions">{edit ? <Button size="sm" onClick={edit}>继续修改</Button> : "请核对当前设置和权限"}</span>
           </li>;
@@ -462,7 +462,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           return <li key={original.commandKey}>
             <span className="f3-recovery-name">{F3_PAYOUT_NAMES[key]}</span>
             <span className="f3-recovery-change">改为 {payoutValueText(key, value)}</span>
-            <span className="f3-recovery-time">{businessStamp(original.createdAt)} 提交</span>
+            <span className="f3-recovery-time"><ListTime value={original.createdAt} /> 提交</span>
             <span className="f3-recovery-state"><StatusTag tone="neutral">未执行</StatusTag></span>
             <span className="f3-recovery-actions">{edit ? <Button size="sm" onClick={edit}>继续修改</Button> : "请核对当前设置和权限"}</span>
           </li>;
@@ -470,7 +470,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {showPlacementRecovery && placementOriginal && <li>
           <span className="f3-recovery-name">成员分组</span>
           <span className="f3-recovery-change">邀请人 {placementOriginal.intent.ownerUserId} · 成员 {placementOriginal.intent.memberUserId} → {placementOriginal.intent.leg} 组</span>
-          <span className="f3-recovery-time">{businessStamp(placementOriginal.createdAt)} 提交</span>
+          <span className="f3-recovery-time"><ListTime value={placementOriginal.createdAt} /> 提交</span>
           <span className="f3-recovery-state"><StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经分好组。查询只读取现在的分组，有结论前不要换个组重分。">结果未知</StatusTag></span>
           <span className="f3-recovery-actions"><Button size="sm" disabled={placementChecking} onClick={() => void checkPlacement()}>读取当前分组</Button></span>
         </li>}

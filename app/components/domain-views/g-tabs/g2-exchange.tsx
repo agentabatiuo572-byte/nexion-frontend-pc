@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, Modal, Notice,
-  PageHeader, Panel, RatioBar, RdPage, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
+  PageHeader, Panel, RatioBar, RdPage, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "../design-kit";
 import {
@@ -1452,7 +1452,7 @@ function G2ExchangePage() {
                 <Td><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
                 <Td align="right"><Cell num main={`${assetNum(order.toAmountText ?? order.toAmount, order.toAsset)} ${order.toAsset}`} sub={`${assetNum(order.fromAmountText ?? order.fromAmount, order.fromAsset)} ${order.fromAsset} 换`} /></Td>
                 <Td grow><Cell main={queueReasonText(order)} title={queueReasonText(order)} /></Td>
-                <Td><Cell num main={timeText(order.createdAt)} /></Td>
+                <Td><Cell num main={<ListTime value={order.createdAt} />} /></Td>
               </Tr>
             ))}
           </tbody>

@@ -6,12 +6,12 @@
  */
 import { useState } from "react";
 import { AlertCircle, Ban, FileText, Package, PauseCircle, Plus, Users } from "lucide-react";
-import { BlockState, Button, Cell, Explain, Fold, InlineRetry, KeyValues, Panel, RatioBar, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Explain, Fold, InlineRetry, KeyValues, Panel, RatioBar, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import { TechInfo } from "../recovery-panel";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { ambassadorBucketLabel, ambassadorMaterialStateLabel, formatF4AmbassadorBucketRule, formatF4AmbassadorBucketTitle } from "@/lib/admin/f4-ambassador-display";
 import type { F4AmbassadorApplication, F4LeadershipPoolOverview } from "@/lib/admin/f1-client";
-import { count, decimalText, stamp, zoneNote, moneyText } from "./f4-shared";
+import { count, decimalText, zoneNote, moneyText } from "./f4-shared";
 import type { FViewCtx } from "./types";
 import { f4Confirmation } from "./f4-confirmations";
 import { F4QuotaCreate } from "./f4-quota-create";
@@ -163,7 +163,7 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
                 <Td>{quotaName(usage) ? <Cell main={quotaName(usage)} sub={<span data-mono>{usage.productNo || usage.quotaCode}</span>} /> : <Cell main={<span data-mono>{usage.productNo || usage.quotaCode}</span>} />}</Td>
                 <Td align="right"><Cell num main={`${count(usage.quantity)} 台`} /></Td>
                 <Td>{usage.orderNo ? <Cell mono main={usage.orderNo} /> : <span className="f4-muted">无订单号</span>}</Td>
-                <Td><Cell num main={stamp(usage.occurredAt)} /></Td>
+                <Td><Cell num main={<ListTime value={usage.occurredAt} />} /></Td>
                 <Td>{usage.status.toUpperCase() === "ACTIVE" ? <StatusTag tone="ok">占用中</StatusTag> : usage.status.toUpperCase() === "RECYCLED" ? <StatusTag tone="done">已回收</StatusTag> : <StatusTag tone="neutral">{usage.status || "状态未知"}</StatusTag>}</Td>
                 <Td data-fit="">{canWrite && <Button size="sm" disabled={usage.status.toUpperCase() !== "ACTIVE"} disabledReason={usage.status.toUpperCase() === "ACTIVE" ? ctx.f4ExpiredReason(recycleSnapshot(usage)) : undefined} variant={usage.status.toUpperCase() === "ACTIVE" ? "danger-outline" : "ghost"} onClick={() => openRecycle(usage)}>回收</Button>}</Td>
               </Tr>) : <TableMessage columns={8}>还没有已用记录</TableMessage>}

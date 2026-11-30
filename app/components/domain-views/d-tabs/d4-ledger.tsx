@@ -11,7 +11,7 @@ import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, InlineRetry, Input,
   JudgmentPoints, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
-  useTabIds, useTableColumns, type JudgmentRow, type StateTone,
+  useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
@@ -78,7 +78,6 @@ type Problem = { kind: "user" | "time" };
 const billStatus = (status: string) => BILL_STATUS[status.toUpperCase()] ?? { label: "状态未知", tone: "warn" as StateTone };
 const credit = (row: D4Bill) => row.direction === "IN" || row.direction === "CREDIT";
 const unit = (asset: string) => nexGridBrandText(asset);
-const listTime = (value: string) => formatBusinessTimeCompact(value, "—");
 
 /** 接口给的小数位数，金额是 Number。 */
 function decimals(value: number) {
@@ -687,7 +686,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       <Td><Cell main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>
                       <Td align="right"><Cell num main={`${signed(row, amountDigits)} ${unit(row.asset)}`} sub={`余 ${amountText(row.balanceAfter, balanceDigits)} ${unit(row.asset)}`} /></Td>
                       <Td><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>
-                      <Td><Cell num main={listTime(row.createdAt)} /></Td>
+                      <Td><Cell num main={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("remark") && <Td><Cell title={remark.label} main={remark.label} /></Td>}
                       <Td sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>
                     </Tr>
@@ -817,7 +816,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                         : row.settlementBucket === "UNSETTLED"
                           ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
                           : <StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag>}</Td>
-                      <Td><Cell num main={listTime(row.bill.createdAt)} /></Td>
+                      <Td><Cell num main={<ListTime value={row.bill.createdAt} />} /></Td>
                     </Tr>
                   ))}
               </tbody>

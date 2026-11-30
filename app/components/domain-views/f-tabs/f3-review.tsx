@@ -9,7 +9,7 @@ import Link from "next/link";
 import { Ban, ReceiptText } from "lucide-react";
 import {
   BlockState, Cell, Drawer, Explain, Fact, Facts, Fold, KeyValues, Pager, Panel, StatusTag, Table, TableMessage, Td, Th, Tr,
-  type DrawerNav, type StateTone,
+  type DrawerNav, type StateTone, ListTime,
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
@@ -139,7 +139,7 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
   const latest = attempts?.[0];
   const summary = attempts === null ? "读不到这份记录"
     : attempts.length === 0 ? "没有被拦下的结算"
-      : `最近 ${attempts.length.toLocaleString("en-US")} 次 · 最新 ${formatBusinessTimeCompact(latest!.blockedAt, "—")}`;
+      : <>最近 {attempts.length.toLocaleString("en-US")} 次 · 最新 <ListTime value={latest!.blockedAt} /></>;
   const index = current ? pager.pageRows.indexOf(current) : -1;
   const nav: DrawerNav = {
     hasPrev: index > 0, hasNext: index >= 0 && index < pager.pageRows.length - 1,
@@ -163,7 +163,7 @@ export function F3BlockedAttempts({ attempts }: { attempts: F3BlockedSettlementA
           const mode = f3ModeText(row.settlementMode);
           return (
             <Tr key={`${row.settlementNo}:${row.blockedAt}:${pager.startIndex + i}`} selected={row === current} onOpen={() => setCurrent(row)}>
-              <Td><Cell num main={formatBusinessTimeCompact(row.blockedAt, "—")} /></Td>
+              <Td><Cell num main={<ListTime value={row.blockedAt} />} /></Td>
               <Td><Cell main={<span data-mono>{row.user ?? "—"}</span>} sub={`结算日 ${row.settlementDate ?? "—"}`} /></Td>
               <Td grow><Cell main={reasonShort(row.reason)} title={reasonText(row.reason)} /></Td>
               <Td><Cell main={mode ?? NONE} sub={row.settlementMode === "MANUAL" ? `批准人 ${who.approver}` : undefined} /></Td>

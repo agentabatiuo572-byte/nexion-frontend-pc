@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Coins, Landmark, RefreshCw, User } from "lucide-react";
 import {
-  BlockState, Button, Cell, Decision, Drawer, FilterBar, FilterField, Fold, Input, JudgmentPoints, KeyValues, Notice, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
+  BlockState, Button, Cell, Decision, Drawer, FilterBar, FilterField, Fold, Input, JudgmentPoints, KeyValues, Notice, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
@@ -160,7 +160,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户或附言" placeholder="付款单 / 用户 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
     </FilterBar>
     <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
-      sub={data ? `数据时间 ${time(data.asOf)}（${zone}）` : undefined}
+      sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）</> : undefined}
       explain="包含所有状态的订单。订单数不等于实际收款，实际入账看「实际入账」列。到账时间按越南时间（UTC+7）填写和核对。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void load(); void loadCounts(); void onRefreshOverview(); }}>刷新</Button>}>
       <Table label="银行卡支付订单" aria-busy={loading}>
@@ -181,7 +181,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                   return <Tr key={order.intentNo} selected={order.intentNo === selected} onOpen={() => setSelected(order.intentNo)}>
                     <Td sticky="start"><Cell mono full main={order.intentNo} sub={`用户 ${order.userId}`} /></Td>
                     <Td align="right"><Cell num main={vnd(order.payableVnd)} sub={`申请 ${usdt(order.requestedUsdt)} USDT`} /></Td>
-                    <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : vnd(order.receivedVnd)} sub={done ? `入账 ${usdt(order.creditedUsdt)} USDT` : order.receivedVnd === null ? "还没收到" : time(order.receivedAt)} /></Td>
+                    <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : vnd(order.receivedVnd)} sub={done ? `入账 ${usdt(order.creditedUsdt)} USDT` : order.receivedVnd === null ? "还没收到" : <ListTime value={order.receivedAt} />} /></Td>
                     <Td><Cell main={<StatusTag tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : providerStatusText(order.providerStatus)} /></Td>
                     <Td sticky="end" align="right"><span className="rd-row-actions">
                       {actions.canManage && !done
