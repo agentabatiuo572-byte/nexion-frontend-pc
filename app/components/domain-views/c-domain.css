@@ -112,30 +112,27 @@
 .c5-users th:nth-child(2) { width: 26%; }
 .c5-users th:last-child { width: 24%; }
 .c5-mobile-phone { display: none; }
-/* 状态、结果、来源这类内容有上限的短列按页面规格的范围给 px，宽屏不变宽；多出的宽度给设备、用户、对象、原因列（不写宽度，吃剩余）。 */
+/* 列宽（ST-75）：状态、IP、时间、操作、结果、来源这类内容有上限的列按页面规格的范围给 px，到上限就停；
+   多出的宽度给设备、用户、对象、原因列（不写宽度，吃剩余）。 */
 .c5-sessions th:nth-child(2) { width: 156px; }
 .c5-sessions th:nth-child(3) { width: 96px; }
-.c5-sessions th:nth-child(4) { width: 22%; }
-.c5-sessions th:last-child { width: 17%; }
-.c5-locks th:first-child { width: 27%; }
-.c5-locks th:nth-child(2) { width: 20%; }
-.c5-locks th:nth-child(3) { width: 33%; }
-.c5-locks th:last-child { width: 20%; }
-.c5-payment-table th:first-child { width: 23%; }
-.c5-payment-table th:nth-child(2) { width: 120px; }
-.c5-payment-table th:nth-child(4) { width: 22%; }
-.c5-payment-table th:last-child { width: 13%; }
+.c5-sessions th:nth-child(4) { width: 168px; }
+.c5-sessions th:last-child { width: 132px; }
+.c5-locks th:nth-child(2) { width: 104px; }
+.c5-locks th:last-child { width: 88px; }
+.c5-payment-table th:nth-child(2) { width: 132px; }
+.c5-payment-table th:nth-child(4) { width: 164px; }
+.c5-payment-table th:last-child { width: 116px; }
 .c5-attempts th:first-child { width: 28%; }
 .c5-attempts th:nth-child(3) { width: 160px; }
 .c5-attempts th:last-child { width: 72px; }
-.c5-phone-requests th:first-child, .c5-phone-history th:first-child { width: 33%; }
-.c5-phone-requests th:nth-child(3) { width: 132px; }
-.c5-phone-history th:nth-child(3) { width: 128px; }
-.c5-phone-requests th:last-child, .c5-phone-history th:last-child { width: 18%; }
+.c5-phone-requests th:nth-child(3), .c5-phone-history th:nth-child(3) { width: 132px; }
+.c5-phone-requests th:last-child { width: 148px; }
+.c5-phone-history th:last-child { width: 152px; }
 .c5-model-locks th:nth-child(2) { width: 18%; }
-.c5-model-locks th:nth-child(3) { width: 17%; }
+.c5-model-locks th:nth-child(3) { width: 184px; }
 .c5-model-locks th:nth-child(4) { width: 176px; }
-.c5-model-locks th:last-child { width: 17%; }
+.c5-model-locks th:last-child { width: 132px; }
 .c5-phone-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--rd-space-6); align-items: start; }  /* 两列事实各按自己的行距排，短的一列不被拉开 */
 .c5-phone-summary > .rd-facts { margin: 0; }
 .c5-blocked-reasons { margin: 0; padding-left: var(--rd-space-4); display: grid; gap: var(--rd-space-1); }
@@ -144,11 +141,9 @@
 .c5-query-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-4); }
 @container cdom (max-width: 860px) {
   .c5-sessions .c5-ip-col { display: none; }
-  .c5-sessions th:nth-child(4) { width: 27%; }
-  .c5-sessions th:last-child { width: 21%; }
-  .c5-payment-table th:first-child { width: 23%; }
-  .c5-payment-table th:nth-child(4) { width: 22%; }
-  .c5-payment-table th:last-child { width: 16%; }
+  /* 窄时机型锁的上报机型、操作收到页面规格的下限附近，手机列不低于 144 */
+  .c5-model-locks th:nth-child(3) { width: 112px; }
+  .c5-model-locks th:last-child { width: 116px; }
   .c5-login-band { gap: var(--rd-space-3); }
   .c5-phone-summary { grid-template-columns: 1fr; gap: var(--rd-space-4); }
 }

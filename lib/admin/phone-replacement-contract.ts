@@ -207,10 +207,18 @@ export const phoneLabels: Record<string, string> = {
 };
 /** iPhone / Android for a reported phone platform. */
 export const phonePlatformLabel = (platform: string | null) => platform === "ios" ? "iPhone" : platform === "android" ? "Android" : "未知";
+const PHONE_LABEL_UNKNOWN = "状态未知，请刷新或联系有处理权限的主管。";
 export function phoneLabel(value: unknown): string {
     if (value == null || value === "")
         return "—";
-    return phoneLabels[String(value)] ?? "状态未知，请刷新或联系有处理权限的主管。";
+    return phoneLabels[String(value)] ?? PHONE_LABEL_UNKNOWN;
+}
+/** 状态标签只放短词（ST-04、BUG-841）：认不出的状态写「状态未知」，怎么办由 phoneStatusHint 放进标签的提示里。当整句说明用的地方仍用 phoneLabel。 */
+export function phoneStatusLabel(value: unknown): string {
+    return phoneLabel(value) === PHONE_LABEL_UNKNOWN ? "状态未知" : phoneLabel(value);
+}
+export function phoneStatusHint(value: unknown): string | undefined {
+    return phoneLabel(value) === PHONE_LABEL_UNKNOWN ? "请刷新或联系有处理权限的主管。" : undefined;
 }
 export function phoneConflictMessage(details: unknown): string | null {
     if (!record(details))
