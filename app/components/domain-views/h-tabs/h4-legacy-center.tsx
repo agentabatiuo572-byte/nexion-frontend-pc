@@ -23,7 +23,7 @@ import {
   ListTime,
   Table, Td, Th, Tr, type MoreMenuItem,
 } from "@/app/components/rd";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import {
@@ -61,7 +61,7 @@ import { hApprovalReconfirm } from "./h-approval-reconfirm";
 import H4EventRules from "./h4-event-rules";
 import H4GenesisRaffle, { useH4RaffleReadback } from "./h4-genesis-raffle";
 import { useH4EditGuard } from "./h4-edit-guard";
-import { amountText, formatTime } from "./h4-promotion-ui";
+import { amountText } from "./h4-promotion-ui";
 import {
   ApprovalFact, EventCard, EventPreview, GuardCard, contentFieldsText, contentGaps, gapWeight, languageNames, KIND_LABEL, KIND_OPTIONS, LOCALE_NAME, FIELD_NAME, LegacyNameTag, ProbabilityCompare,
   WHEEL_APP_KINDS, WHEEL_KIND_LABEL, WheelBar, WheelLegend, boolValue, effectApproval, effectByDirection, effectDirect, expiredTag, formStore,
@@ -1469,7 +1469,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       detail: approval
         ? expired ? <>原申请已超过 24 小时，只查询原审批单，不会重发。</> : <>先按原申请查审批单；查不到才原样重发，不会建第二张单。理由沿用原操作。</>
         : <>原样重发，不会重复执行。理由沿用原操作。</>,
-      facts: <Facts><Fact k="原操作">{subject}</Fact>{change && <Fact k="原改动">{change}</Fact>}<Fact k="提交时间">{formatTime(new Date(record.createdAt).toISOString(), "Asia/Shanghai")}（北京时间）</Fact><Fact k="重发内容">内容和理由锁住，原样重发</Fact></Facts>,
+      facts: <Facts><Fact k="原操作">{subject}</Fact>{change && <Fact k="原改动">{change}</Fact>}<Fact k="提交时间">{businessStamp(record.createdAt)}（{businessZone().label}）</Fact><Fact k="重发内容">内容和理由锁住，原样重发</Fact></Facts>,
       confirmLabel: "按原操作重试",
       getPendingReason: () => pendingH4Commands().some(r => r.commandKey === record.commandKey) ? record.reason : undefined,
       getPendingRecovery: () => {

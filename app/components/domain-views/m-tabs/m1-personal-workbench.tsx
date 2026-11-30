@@ -28,7 +28,7 @@ import { SelfAvatarEditor } from "./self-avatar-editor";
 import { SelfInviteCodeBar } from "./m1-invite-code";
 import { M1CustomerFunds } from "./m1-customer-funds";
 import { readTransferTargets } from "./m1-customer-transfer";
-import { M1StatisticDetails, maintenanceLabels, beijing, type MaintenanceChoice, type StatisticSource } from "./m1-statistic-details";
+import { M1StatisticDetails, maintenanceLabels, type MaintenanceChoice, type StatisticSource } from "./m1-statistic-details";
 import type { SelfAvatarSnapshot } from "@/lib/admin/a1-client";
 import type { MCtx } from "./types";
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
@@ -649,7 +649,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       </Fold>
       <Fold title="维护进展" summary={overview?.performance ? `已执行 ${overview.performance.executionCount} · 成功周期 ${overview.performance.successfulCycleCount}` : "尚未同步"} explain="执行后仍须出现新的真实账户活动才计成功。暂停主动维护不会解除专属客服归属或屏蔽求助。">
         <PageTabs level={2} label="维护进展内容" value={maintenanceTab} onChange={setMaintenanceTab} items={[{ value: "summary", label: "概况" }, { value: "daily", label: "逐日" }]} />
-        <p className="rd-note">{overview?.performance ? `${beijing(overview.performance.from)} 至 ${beijing(overview.performance.to)}（北京时间）` : "统计区间待同步"}</p>
+        <p className="rd-note">{overview?.performance ? `${formatBusinessTimeCompact(overview.performance.from, "—")} 至 ${formatBusinessTimeCompact(overview.performance.to, "—")}（${businessZone().label}）` : "统计区间待同步"}</p>
         {maintenanceTab === "summary" ? <ul className="m1-tiles" aria-label="维护概况">{([ ["EXECUTION", overview?.performance.executionCount], ["SUCCESSFUL_CYCLE", overview?.performance.successfulCycleCount], ["SUCCESSFUL_CUSTOMER", overview?.performance.successfulCustomerCount], ["STOPPED", overview?.counts.stoppedMaintenanceCustomers] ] as const).map(([metric, count]) => <li key={metric}><span>{maintenanceLabels[metric]}</span>{count == null ? <span className="m1-tile-value m1-quiet">—</span> : <button type="button" className={`rd-link m1-tile-value${count ? "" : " m1-quiet"}`} onClick={() => setMaintenanceChoice({ metric })}>{count}</button>}</li>)}</ul> : trend?.length ? <>
           {!trend.some(point => point.executionCount || point.successfulCycleCount) && <p className="rd-note">这段时间暂无执行或成功周期。</p>}
           <figure className="s5a-trend m1-trend" aria-label="逐日维护执行与成功周期"><div className="s5a-trend-bars">{trend.map(point => <div key={point.day} className="s5a-trend-day"><div className="s5a-trend-pair">{([ ["EXECUTION", point.executionCount], ["SUCCESSFUL_CYCLE", point.successfulCycleCount] ] as const).map(([metric, count]) => { const barStyle = { height: count / trendMax * 100 + "%" }; return <Button variant="ghost" key={metric} className="m1-stat-bar" aria-label={`${point.day} ${maintenanceLabels[metric]} ${count}，查看明细`} onClick={() => setMaintenanceChoice({ metric, day: point.day })}><i style={barStyle} /></Button>; })}</div><small>{point.day.slice(5)}</small><div className="m1-trend-values">{([ ["EXECUTION", point.executionCount], ["SUCCESSFUL_CYCLE", point.successfulCycleCount] ] as const).map(([metric, count]) => <Button key={metric} variant="ghost" size="sm" aria-label={`${point.day} ${maintenanceLabels[metric]} ${count}，查看明细`} onClick={() => setMaintenanceChoice({ metric, day: point.day })}>{count}</Button>)}</div></div>)}</div><figcaption className="m1-trend-legend"><span><i data-series="1" aria-hidden="true" />执行次数</span><span><i data-series="2" aria-hidden="true" />成功周期</span><Explain label="逐日图的说明" content="每个业务日两根柱：执行次数和成功周期，两者不是同一批周期；点柱或下面的数字核对当天明细，0 次也可以核对。" /></figcaption></figure>
@@ -658,7 +658,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       {statSource && <M1StatisticDetails key={overview?.snapshotId} source={statSource} onClose={() => setMaintenanceChoice(null)} onInvalid={invalidateStatistic} />}
     </>}
     {view === "customers" && permission !== "agent" && identity}
-    {view === "customers" && <Panel title="我的客户" sub={rows ? `共 ${fmtNum(rows.total)} 位 · 北京时间` : "共 — 位 · 北京时间"} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
+    {view === "customers" && <Panel title="我的客户" sub={`共 ${rows ? fmtNum(rows.total) : "—"} 位 · ${businessZone().label}`} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
       <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>

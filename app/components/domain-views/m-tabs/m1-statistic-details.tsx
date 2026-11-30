@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ListTime, Drawer, Button, BlockState, Cell, Explain, Fact, Facts, Fold, Notice, Table, TableMessage, Th, Tr, Td } from "@/app/components/rd";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { nexGridBrandText, operatorNicknameText } from "@/lib/admin/brand-copy";
 import { supportClient, SupportClientError, type PerformanceMetric, type SupportOverview } from "@/lib/admin/m-support-client";
 import { supportAnalyticsClient, supportPerformanceAnalyticsClient, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer, type SupportAnalyticsQuery, type SupportAnalyticsResponse } from "@/lib/admin/support-analytics-client";
@@ -19,7 +20,7 @@ export type StatisticSource =
 /** 一格两行：第一行名字，第二行编号或所属组（ST-04）；code 时第二行等宽。 */
 type PairCell = { main: string; sub?: string; code?: boolean };
 /** facts 有值时代替一行「核对摘要」；tech 放进折叠的技术信息。 */
-type Result = { headings: string[]; rows: (string | PairCell)[][]; total: number | null; next: boolean; summary: string; note?: string; version?: string; facts?: readonly { k: string; v: ReactNode }[]; tech?: string; historyIncomplete?: boolean };
+type Result = { headings: string[]; firstColumnIsTime?: true; rows: (string | PairCell)[][]; total: number | null; next: boolean; summary: string; note?: string; version?: string; facts?: readonly { k: string; v: ReactNode }[]; tech?: string; historyIncomplete?: boolean };
 type SuccessList = { version: string; rows: string[][]; restricted: number };
 const PAGE_SIZE = 10;
 const beijingTime = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai", hourCycle: "h23" });
@@ -37,14 +38,14 @@ async function maintenancePage(source: Extract<StatisticSource, { kind: "mainten
     const list = current.customers;
     if (!list.available || list.filter !== "STOPPED" || list.records.some(row => row.maintenanceEnabled)) throw new Error("STOPPED_LIST_UNAVAILABLE");
     if (current.overview.scope.actorId !== scope.actorId || list.total !== current.overview.counts.stoppedMaintenanceCustomers) throw changed();
-    return { headings: ["客户编号", "客户名称", "当前归属客服编号"], rows: list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.displayName ?? "") || "未登记", String(row.agentAdminId ?? "未知")]), total: list.total, next: page * PAGE_SIZE < list.total, summary: "当前暂停主动维护 " + list.total + " 人", note: "按当前归属逐页核对 · 本页核对时间（北京时间） " + beijing(current.overview.evaluatedAt) };
+    return { headings: ["客户编号", "客户名称", "当前归属客服编号"], rows: list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.displayName ?? "") || "未登记", String(row.agentAdminId ?? "未知")]), total: list.total, next: page * PAGE_SIZE < list.total, summary: "当前暂停主动维护 " + list.total + " 人", note: `按当前归属逐页核对 · 本页核对时间（${businessZone().label}） ${formatBusinessTimeCompact(current.overview.evaluatedAt, "—")}` };
   }
   const byCustomer = metric === "SUCCESSFUL_CUSTOMER";
   if (!performance.scopeVersion) return { headings: [], rows: [], total: null, next: false, summary: "明细还在同步", note: "这项维护统计还在同步，暂时核对不了明细，稍后刷新工作台再看。" };
   const rawMetric: PerformanceMetric = byCustomer ? "SUCCESSFUL_CYCLE" : metric;
   const pageSize = byCustomer ? 100 : PAGE_SIZE;
   const first = await supportClient.performanceDetails(overview, rawMetric, day, { pageNum: byCustomer ? 1 : page, pageSize, expectedQueryVersion: version, signal });
-  const period = (day ? "业务日 " + day + " · " : "") + "业务时区 " + first.timeZone + " · 统计区间（北京时间）" + beijing(first.windowFrom) + " 至 " + beijing(first.windowTo) + "，不含结束时刻。";
+  const period = (day ? "业务日 " + day + " · " : "") + `业务时区 ${first.timeZone} · 统计区间（${businessZone().label}）${formatBusinessTimeCompact(first.windowFrom, "—")} 至 ${formatBusinessTimeCompact(first.windowTo, "—")}，不含结束时刻。`;
   if (byCustomer) {
     if (cache.current?.version !== first.queryVersion) {
       const customers = new Map<string, { lastAt: string; cycles: number }>();
@@ -63,9 +64,9 @@ async function maintenancePage(source: Extract<StatisticSource, { kind: "mainten
       cache.current = { version: first.queryVersion, restricted, rows: Array.from(customers, ([customer, row]) => [row.lastAt, customer, String(row.cycles)]) };
     }
     const list = cache.current;
-    return { headings: ["最近成功时间（北京时间）", "客户编号", "成功周期数"], rows: list.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: list.rows.length, next: page * PAGE_SIZE < list.rows.length, summary: "", facts: countFacts(performance.successfulCustomerCount, list.rows.length, list.restricted, " 人"), note: period, version: first.queryVersion };
+    return { headings: ["最近成功时间", "客户编号", "成功周期数"], firstColumnIsTime: true, rows: list.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: list.rows.length, next: page * PAGE_SIZE < list.rows.length, summary: "", facts: countFacts(performance.successfulCustomerCount, list.rows.length, list.restricted, " 人"), note: period, version: first.queryVersion };
   }
-  return { headings: ["事件时间（北京时间）", "客户编号", "原客服编号", "关联记录编号"],
+  return { headings: ["事件时间", "客户编号", "原客服编号", "关联记录编号"], firstColumnIsTime: true,
     rows: first.records.map(row => [row.eventAt, row.customerId, row.agentId, (metric === "EXECUTION" ? "执行 " + row.id + " · 周期 " + row.cycleId + " · 消息 " : "周期 " + row.id + " · 成功事件 ") + (row.sourceId ?? "未知") + " · 归属 " + row.assignmentId]), total: first.visibleCount, next: page * PAGE_SIZE < first.visibleCount,
     summary: "", facts: countFacts(first.total, first.visibleCount, first.restrictedCount, " 条"), note: period, version: first.queryVersion };
 }
@@ -132,11 +133,11 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
       : origin.scopeSummary.financial.firstSources.find(row => row.currency === currency)?.[view === "FIRST_DEPOSITS" ? "deposits" : "purchases"];
     const unit = nexGridBrandText(currency);
     const money = (value: string) => groupedAmount(value) + " " + unit;
-    const headings = ["成功时间（北京时间）", "客户", "原归属", "金额 / " + unit];
+    const headings = ["成功时间", "客户", "原归属", "金额 / " + unit];
     if ("measuredSummary" in list) {
       const { total, visible, restricted } = list.measuredSummary;
       const subtotal = (part: typeof total) => <>{measuredText(part.amount, money)}<span className="m1-stat-count">（{measuredText(part.count, value => value + " 条")}，{measuredText(part.customers, value => value + " 位客户")}）</span></>;
-      return { headings, rows: [], total: null, next: false, summary: "首充历史还在同步",
+      return { headings, firstColumnIsTime: true, rows: [], total: null, next: false, summary: "首充历史还在同步",
         historyIncomplete: true, note: "首充历史还在同步，当前只能核对已确认的小计。",
         facts: [{ k: "统计总额", v: subtotal(total) }, { k: "核实情况", v: "首充历史还在同步" },
           { k: "你能看到", v: subtotal(visible) }, { k: "看不到的", v: subtotal(restricted) }] };
@@ -162,7 +163,7 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
       { k: "看不到的", v: detail.restrictedCount === 0 ? "没有"
         : <>{money(detail.restrictedAmount!)}<span className="m1-stat-count">（{detail.restrictedCount} 条，{detail.restrictedCustomerCount} 位客户）</span><Explain label="看不到的是什么" content="这些客户不在你的查看范围里，金额计入统计总额，不列明细。" /></> },
     ];
-    return { headings,
+    return { headings, firstColumnIsTime: true,
       rows: list.records.map(row => [row.succeededAt, { main: operatorNicknameText(row.nickname ?? "") || "未登记", sub: row.customerNo ?? row.customerId, code: true }, owner(row), groupedAmount(row.amount)]),
       total: list.total, next: list.canContinue, facts,
       summary: "统计 " + detail.totalAmount + " " + unit + " · 你能看到 " + detail.visibleAmount + " " + unit + " · 看不到 " + detail.restrictedAmount + " " + unit,
@@ -207,6 +208,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
     return () => controller.abort();
   }, [source, page, retry, onInvalid]);
   const title = source.kind === "maintenance" ? maintenanceLabels[source.choice.metric] : source.detailView === "FIRST_DEPOSITS" ? "充值首充" : source.detailView === "FIRST_PURCHASES" ? "付费购机首充" : fundLabels[source.metric];
+  const zoneLabel = businessZone().label;
   const cutoff = source.kind === "maintenance" ? source.overview.evaluatedAt : source.origin.asOf;
   const move = (next: number) => { setResult(null); setPage(next); };
   const group = source.kind === "fund" && source.query.groupId != null ? source.origin.scopeSummary.groups.find(row => row.groupId === String(source.query.groupId)) : null;
@@ -217,14 +219,14 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
     : source.kind !== "fund" ? "没有你能看到的记录"
     : periodEvent ? <>所选月份没有你能看到的{title}记录。<button type="button" className="rd-link" onClick={onClose}>返回工作台换个月份</button></>
     : <>{source.metric === "net" ? "当前范围" : "当前筛选"}里没有你能看到的客户。<button type="button" className="rd-link" onClick={onClose}>{source.metric === "net" ? "返回工作台" : "返回工作台改筛选"}</button></>;
-  return <Drawer open title={title + "明细"} sub={"统计截至 " + beijing(cutoff) + "（北京时间）"} onClose={onClose} footer={<div className="m1-stat-footer"><Button type="button" onClick={onClose}>返回工作台</Button>{result && result.total !== null && <div className="m1-stat-pager"><Button type="button" disabledReason={page === 1 ? "已经是第一页" : undefined} onClick={() => move(page - 1)}>上一页</Button><span>第 {page} 页</span><Button type="button" disabledReason={result.next ? undefined : "已经是最后一页"} onClick={() => move(page + 1)}>下一页</Button></div>}</div>}>
+  return <Drawer open title={title + "明细"} sub={`统计截至 ${formatBusinessTimeCompact(cutoff, "—")}（${zoneLabel}）`} onClose={onClose} footer={<div className="m1-stat-footer"><Button type="button" onClick={onClose}>返回工作台</Button>{result && result.total !== null && <div className="m1-stat-pager"><Button type="button" disabledReason={page === 1 ? "已经是第一页" : undefined} onClick={() => move(page - 1)}>上一页</Button><span>第 {page} 页</span><Button type="button" disabledReason={result.next ? undefined : "已经是最后一页"} onClick={() => move(page + 1)}>下一页</Button></div>}</div>}>
     <section className="m1-stat-detail" data-kind={source.kind} aria-label={title + "核对"}>
-      {source.kind === "fund" && <p className="rd-note">{source.query.groupId != null ? group?.name ?? "组编号 " + source.query.groupId : "当前获准范围"}{source.query.agentId != null && " · 客服编号 " + source.query.agentId} · {nexGridBrandText(source.query.currency ?? "USDT")}{source.metric === "net" && source.query.from && source.query.to && " · 统计区间（北京时间）" + beijing(source.query.from) + " 至 " + beijing(source.query.to) + "，不含结束时刻。"}</p>}
+      {source.kind === "fund" && <p className="rd-note">{source.query.groupId != null ? group?.name ?? "组编号 " + source.query.groupId : "当前获准范围"}{source.query.agentId != null && " · 客服编号 " + source.query.agentId} · {nexGridBrandText(source.query.currency ?? "USDT")}{source.metric === "net" && source.query.from && source.query.to && ` · 统计区间（${zoneLabel}）${formatBusinessTimeCompact(source.query.from, "—")} 至 ${formatBusinessTimeCompact(source.query.to, "—")}，不含结束时刻。`}</p>}
       {!result && !error && <BlockState state="loading" title="正在加载明细…" />}
       {error === "read" && <BlockState state="error" title="明细加载失败" detail="这一块没加载出来，其他统计照常。" onRetry={() => setRetry(n => n + 1)} />}
       {error === "historyIncomplete" && <Notice tone="progress" title="业绩历史还在同步" action={<Button size="sm" onClick={() => setRetry(n => n + 1)}>重试</Button>}>同步完再看明细，不用处理。</Notice>}
       {error === "unreconciled" && <Notice tone="warn" title="明细和已确认的金额或笔数对不上，先不显示" action={<Button size="sm" onClick={() => setRetry(n => n + 1)}>重试</Button>}>一直这样请联系值班人员。</Notice>}
-      {result && <><Facts>{result.facts ? result.facts.map(row => <Fact key={row.k} k={row.k}>{row.v}</Fact>) : <Fact k="核对摘要">{result.summary}</Fact>}</Facts><Fold title="统计口径" summary={result.version ? "和工作台是同一份统计" : "只能看这一页"}><p>{result.note}</p></Fold>{result.headings.length > 0 && <div className="m1-stat-table"><Table label={title + "明细"}><thead><Tr>{result.headings.map(header => <Th key={header} scope="col">{header.endsWith("（北京时间）") ? <span className="m1-stat-th">{header.slice(0, -6)}<small>北京时间</small></span> : header}</Th>)}</Tr></thead><tbody>{!result.rows.length && <TableMessage columns={result.headings.length}>{empty}</TableMessage>}{result.rows.map((row, index) => <Tr key={index}>{row.map((cell, i) => { const time = typeof cell === "string" && result.headings[i].endsWith("（北京时间）"); return <Td key={i} data-col={typeof cell !== "string" ? "pair" : result.headings[i] === "客户编号" ? "code" : source.kind === "fund" && i === row.length - 1 ? "amount" : undefined}>{typeof cell !== "string" ? <Cell main={cell.main} sub={cell.sub === undefined ? undefined : cell.code ? <span data-mono>{cell.sub}</span> : cell.sub} title={cell.sub === undefined ? cell.main : cell.main + "\n" + cell.sub} /> : time ? <Cell num main={<ListTime value={cell} />} /> : i === 3 && source.kind === "maintenance" ? <Fold inset title="关联记录" summary="查看完整编号"><span data-mono>{cell}</span></Fold> : <span title={cell} tabIndex={0}>{cell}</span>}</Td>; })}</Tr>)}</tbody></Table></div>}{!result.rows.length && !result.headings.length && <BlockState state="empty" title={source.kind === "fund" ? `所选月份没有你能看到的${title}记录` : "没有你能看到的记录"} />}{result.tech && <Fold title="技术信息" summary="记录编号"><p data-mono>{result.tech}</p></Fold>}</>}
+      {result && <><Facts>{result.facts ? result.facts.map(row => <Fact key={row.k} k={row.k}>{row.v}</Fact>) : <Fact k="核对摘要">{result.summary}</Fact>}</Facts><Fold title="统计口径" summary={result.version ? "和工作台是同一份统计" : "只能看这一页"}><p>{result.note}</p></Fold>{result.headings.length > 0 && <div className="m1-stat-table"><Table label={title + "明细"}><thead><Tr>{result.headings.map((header, i) => <Th key={header} scope="col">{result.firstColumnIsTime && i === 0 ? <span className="m1-stat-th">{header}<small>{zoneLabel}</small></span> : header}</Th>)}</Tr></thead><tbody>{!result.rows.length && <TableMessage columns={result.headings.length}>{empty}</TableMessage>}{result.rows.map((row, index) => <Tr key={index}>{row.map((cell, i) => { const time = result.firstColumnIsTime && i === 0; return <Td key={i} data-col={typeof cell !== "string" ? "pair" : result.headings[i] === "客户编号" ? "code" : source.kind === "fund" && i === row.length - 1 ? "amount" : undefined}>{typeof cell !== "string" ? <Cell main={cell.main} sub={cell.sub === undefined ? undefined : cell.code ? <span data-mono>{cell.sub}</span> : cell.sub} title={cell.sub === undefined ? cell.main : cell.main + "\n" + cell.sub} /> : time ? <Cell num main={<ListTime value={cell} />} /> : i === 3 && source.kind === "maintenance" ? <Fold inset title="关联记录" summary="查看完整编号"><span data-mono>{cell}</span></Fold> : <span title={cell} tabIndex={0}>{cell}</span>}</Td>; })}</Tr>)}</tbody></Table></div>}{!result.rows.length && !result.headings.length && <BlockState state="empty" title={source.kind === "fund" ? `所选月份没有你能看到的${title}记录` : "没有你能看到的记录"} />}{result.tech && <Fold title="技术信息" summary="记录编号"><p data-mono>{result.tech}</p></Fold>}</>}
     </section>
   </Drawer>;
 }

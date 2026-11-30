@@ -14,11 +14,11 @@ import PromotionReview from './h4-promotion-review';
 import PromotionRewards from './h4-promotion-rewards';
 import PromotionMetrics from './h4-promotion-metrics';
 import PromotionPolicies from './h4-promotion-policies';
-import { ConfirmCommand, Dialog, Empty, Loading, Notice as OldNotice, PROMOTION_COMMAND_PERMISSIONS, PromotionReadPanel, PromotionSteps, ReadError, Summary, TEMPLATE_LABELS, formatTime, labelState, useRead, zoneLabel } from './h4-promotion-ui';
+import { ConfirmCommand, Dialog, Empty, Loading, Notice as OldNotice, PROMOTION_COMMAND_PERMISSIONS, PromotionReadPanel, PromotionSteps, ReadError, Summary, TEMPLATE_LABELS, labelState, useRead, zoneLabel } from './h4-promotion-ui';
 import { OPERATION_LABELS, PendingList, PromotionCard, PromotionOverview, RewardEntries, ZoneSwitch } from './h4-promotion-board';
 import { ArrowLeft, Gift, Megaphone, Plus } from 'lucide-react';
 import { BlockState, Button, FilterBar, FilterField, Input, IrreversibleTag, ListTime, Notice, PageHeader, PageTabs, Panel, Select, StatusTag, useTabIds, type MoreMenuItem, type PageTabItem } from '@/app/components/rd';
-import { businessZone } from '@/lib/admin/business-time';
+import { businessStamp, businessZone } from '@/lib/admin/business-time';
 import { useH4EditHost } from './h4-edit-guard';
 import './h4-promotions.css';
 type Screen = 'list' | 'edit' | 'review' | 'detail' | 'rewards' | 'metrics';
@@ -231,7 +231,7 @@ export default function H4Promotions({ ctx, legacy }: {
         }
         if (id) await refresh();
         else reloadList();
-    }}><Summary rows={[['原操作', OPERATION_LABELS[pending.operation] || '促销操作'], ['对象', pending.targetId], ['提交时间', `${formatTime(new Date(pending.createdAt).toISOString(), 'Asia/Shanghai')}（北京时间）`]]}/><OldNotice title="原参数保留">本操作只核查或原样恢复之前的操作记录，不修改目标与原始参数。</OldNotice></ConfirmCommand>}
+    }}><Summary rows={[['原操作', OPERATION_LABELS[pending.operation] || '促销操作'], ['对象', pending.targetId], ['提交时间', `${businessStamp(pending.createdAt)}（${businessZone().label}）`]]}/><OldNotice title="原参数保留">本操作只核查或原样恢复之前的操作记录，不修改目标与原始参数。</OldNotice></ConfirmCommand>}
   </div>);
 }
 const TEMPLATE_HINTS: Record<Template, string> = { SKU_GIFT: '买指定设备，送设备或奖励', FIRST_PURCHASE: '第一次购机的用户得奖励', DIRECT_REFERRAL: '被直接邀请的人首购，双方都得奖励', MULTI_PRODUCT: '同一单买齐几种型号才给奖励', REPURCHASE: '上次购机后隔一段时间再买' };

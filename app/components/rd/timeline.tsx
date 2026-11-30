@@ -15,6 +15,8 @@ export interface TimelineEntry {
   action: ReactNode;
   actor: string;
   at: string;
+  /** Source text without enough information to identify an instant. */
+  atLabel?: string;
   detail?: ReactNode;
   role?: ReactNode;
   ip?: string;
@@ -22,10 +24,10 @@ export interface TimelineEntry {
   tone?: "danger" | "warn";
 }
 
-export function Timeline({ entries, label = "操作记录", precision = "minute" }: { entries: readonly TimelineEntry[]; label?: string; precision?: "minute" | "second" }) {
+export function Timeline({ entries, label = "操作记录", precision = "minute", preserveOrder = false }: { entries: readonly TimelineEntry[]; label?: string; precision?: "minute" | "second"; preserveOrder?: boolean }) {
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
   if (!entries.length) return <p className="rd-record-empty">暂无操作记录</p>;
-  const sorted = [...entries].sort((a, b) => parseBusinessTime(b.at) - parseBusinessTime(a.at));
+  const sorted = preserveOrder ? entries : [...entries].sort((a, b) => parseBusinessTime(b.at) - parseBusinessTime(a.at));
   const zoned = sorted.find((entry) => Number.isFinite(parseBusinessTime(entry.at)));
   return (
     <ol className="rd-timeline" aria-label={label}>
@@ -36,7 +38,9 @@ export function Timeline({ entries, label = "操作记录", precision = "minute"
             <div className="rd-timeline-event">{entry.action}</div>
             {entry.detail && <div className="rd-timeline-detail">{entry.detail}</div>}
             <div className="rd-record-meta">
-              {precision === "second"
+              {entry.atLabel !== undefined
+                ? <span className="rd-list-time">{entry.atLabel}</span>
+                : precision === "second"
                 ? <time dateTime={entry.at}>{formatBusinessTimeFull(entry.at)}{entry === zoned && `（${zone.label}）`}</time>
                 : <span><ListTime value={entry.at} />{entry === zoned && `（${zone.label}）`}</span>}
               <span>{maskAuditActor(entry.actor)}</span>

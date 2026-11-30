@@ -12,9 +12,9 @@
 import { useSyncExternalStore } from "react";
 import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 
-export function ListTime({ value, primary }: { value: unknown; primary?: boolean }) {
+export function ListTime({ value, primary, timeZone, full }: { value: unknown; primary?: boolean; timeZone?: string; full?: boolean }) {
   useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
-  const time = businessListTime(value);
+  const time = businessListTime(value, timeZone);
   if (!time.iso) return <span className="rd-list-time" data-primary={primary ? "" : undefined}>{time.short}</span>;
-  return <time className="rd-list-time" data-primary={primary ? "" : undefined} dateTime={time.iso} title={time.full}>{time.short}</time>;
+  return <time className="rd-list-time" data-primary={primary ? "" : undefined} dateTime={time.iso} title={time.full}>{full ? time.full : time.short}</time>;
 }

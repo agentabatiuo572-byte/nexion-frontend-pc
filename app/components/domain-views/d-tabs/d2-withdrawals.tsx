@@ -255,22 +255,16 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   D2_WITHDRAWAL_CHAIN_CONFIRMED: "链上已确认",
 };
 
-/** 记录里的时间只有月日时分。事件都发生在提交之后，年份从这笔的提交时间往后算，不用当前年份。 */
-function auditTime(monthDayTime: string, createdAt: string) {
-  const year = Number(createdAt.slice(0, 4));
-  return `${monthDayTime.slice(0, 5) >= createdAt.slice(5, 10) ? year : year + 1}-${monthDayTime}:00`;
-}
-
 /** 操作记录是 {内部码}@{时间} | …，内部码不给运营看（DP-30）。没有操作人就不写（VS-109）。 */
-function auditTrailEntries(value: string | undefined, createdAt: string): TimelineEntry[] {
+function auditTrailEntries(value: string | undefined): TimelineEntry[] {
   if (!value?.trim()) return [];
   return value.split(" | ").filter(Boolean).map((entry, index) => {
     const separator = entry.lastIndexOf("@");
     const code = separator < 0 ? entry : entry.slice(0, separator);
     const rawTime = separator < 0 ? "" : entry.slice(separator + 1);
     const fullTime = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(rawTime);
-    const at = fullTime ? (/^.{10} \d{2}:\d{2}$/.test(rawTime) ? `${rawTime}:00` : rawTime) : /^\d{2}-\d{2} \d{2}:\d{2}$/.test(rawTime) ? auditTime(rawTime, createdAt) : "";
-    return { id: `${code}-${index}`, action: AUDIT_ACTION_LABELS[code] ?? "其他操作", actor: "", at,
+    const atLabel = /^\d{2}-\d{2} \d{2}:\d{2}$/.test(rawTime) ? rawTime : undefined;
+    return { id: `${code}-${index}`, action: AUDIT_ACTION_LABELS[code] ?? "其他操作", actor: "", at: fullTime ? rawTime : "", atLabel,
       tone: /REJECT|BLOCKED|FAILED/.test(code) ? "danger" : /UNKNOWN/.test(code) ? "warn" : undefined };
   });
 }
@@ -1781,7 +1775,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const ruleCount = shown ? countEntries(shown.hitRules, ",") : 0;
   const historyRecords = withdrawalHistoryRecords(shown?.withdrawalHistory, shown?.withdrawalNo);
   const statusEntries = shown ? statusHistoryEntries(shown.statusHistory, shown.chain) : [];
-  const auditEntries = auditTrailEntries(shown?.auditTrail, shown?.createdAt ?? "");
+  const auditEntries = auditTrailEntries(shown?.auditTrail);
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
 
   const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key)).length + (showSelection ? 1 : 0);
@@ -2107,7 +2101,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </Fold>
         <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作`} icon={ClipboardList}
           explain="这里只有操作和时间，年份按提交时间推算，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。">
-          <Timeline label="操作记录" entries={auditEntries} />
+          <Timeline label="操作记录" entries={auditEntries} preserveOrder />
           {shown.auditTrail && <RawRecord label="查看操作记录原文" content={shown.auditTrail} />}
         </Fold>
       </>}
