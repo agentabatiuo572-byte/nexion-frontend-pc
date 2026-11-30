@@ -12,7 +12,7 @@ import { createA2CommandKey, fetchA2Overview, type A2OperationRow } from "@/lib/
 import { businessStamp, businessZone, businessZoneText, formatBusinessDateTimeInput, parseBusinessDateTimeInput } from "@/lib/admin/business-time";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { fetchPhoneCalibration, fetchPhoneCalibrationDirection, previewPhoneCalibration, phoneProposalError,
+import { fetchPhoneCalibration, fetchPhoneCalibrationDirection, previewPhoneCalibration, phoneCalibrationProposalSummary, phoneProposalError,
   type PhoneCalibrationOverview, type PhonePolicyProposal, type PhoneHardware, type PhonePreview, type PhoneTrialFacts } from "@/lib/admin/phone-calibration-client";
 import { NO_REMOVALS, diffAndroidRules, type AndroidPresetRemovals, type AndroidSocRule } from "@/lib/admin/android-soc-rules";
 import { AndroidSocTiersSection } from "./android-soc-tiers-section";
@@ -61,7 +61,9 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const [hardwareTab,setHardwareTab] = useState<"android"|"ios">("android");
   const [discard,setDiscard] = useState(false);
   const [snapshot, setSnapshot] = useState<PhoneCalibrationOverview | null>(null);
-  const [approval, setApproval] = useState<{ ticket?: A2OperationRow; error?: string } | null>(null);
+  const [approval, setApproval] = useState<{ ticket?: A2OperationRow; request: number; startedAt: number } | { error: string } | null>(null);
+  const [finishedLookup, setFinishedLookup] = useState<string>();
+  const startedLookup = useRef<string>(undefined);
   useEffect(()=>onPendingCount?.(snapshot?.pendingHardware.length??null),[snapshot,onPendingCount]);
   const [thresholds, setThresholds] = useState<string[]>(["","","",""]);
   const [thresholdTouched, setThresholdTouched] = useState([false,false,false,false]);
@@ -82,13 +84,26 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const live = useRef(true);
   const leaveSwitcher = useRef<EditorSwitch | null>(null);
   const originalPending = mutations.pending.find(record => record.scope === "calibration");
-  const readTicket = mutations.canAudit ? approval?.ticket : undefined;
+  const approvalRead = mutations.canAudit && approval && "request" in approval ? approval : undefined;
+  const approvalError = mutations.canAudit && approval && "error" in approval ? approval.error : undefined;
+  const readTicket = approvalRead?.ticket;
   const pendingTicket = readTicket && !Object.values(mutations.settledByKey).some(({ result }) =>
     result?.proposal?.ticketId === readTicket.id) ? readTicket : undefined;
   const pendingApproval = !!pendingTicket || !!originalPending?.ticketId;
-  const approvalBlockedReason = pendingApproval ? "校准提案待审批。" : mutations.canAudit && approval?.error ? approval.error : undefined;
+  const approvalBlockedReason = pendingApproval ? "校准提案待审批。" : approvalError ? "审批状态加载失败。" : undefined;
   const editing = ctx.canWriteE6 && !!snapshot && !snapshot.policy.scheduled && !busy && !confirm
     && !mutations.locked("calibration") && !approvalBlockedReason && (!mutations.canAudit || !!approval) && mutations.canPropose;
+  const originalKey = originalPending?.commandKey;
+  const mayMatchOriginal = !!originalPending && !originalPending.ticketId && pendingTicket?.mine === true;
+  const missingOriginalTicket = !!originalPending?.ticketId && originalPending.ticketId !== pendingTicket?.id
+    && !!approvalRead && originalPending.createdAt < approvalRead.startedAt;
+  const lookup = approvalRead && originalKey && (mayMatchOriginal || missingOriginalTicket)
+    ? `${approvalRead.request}:${originalKey}` : undefined;
+  useEffect(() => {
+    if (!lookup || !originalKey || startedLookup.current === lookup || mutations.isBusy(originalKey)) return;
+    startedLookup.current = lookup;
+    void mutations.check(originalKey).then(() => { if (live.current) setFinishedLookup(lookup); });
+  }, [lookup, originalKey, mutations.check, mutations.isBusy]);
   const selectedEffectiveAt = effective ? parseBusinessDateTimeInput(effective) : undefined;
   const proposal: PhonePolicyProposal = { expectedRevision: snapshot?.policy.revision ?? 0,
     effectiveAt: selectedEffectiveAt ?? 0,
@@ -153,6 +168,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
 
   async function refresh() {
     const request = ++generation.current;
+    const startedAt = Date.now();
     setBusy(true); setError(""); setPreview(null);
     try {
       const [rules, approvals] = await Promise.allSettled([
@@ -161,11 +177,11 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
       ]);
       if (!live.current || request !== generation.current) return;
       if (approvals.status === "rejected") {
-        setApproval({ error: `校准审批状态加载失败。${displayAdminReadError(approvals.reason)}` });
+        setApproval({ error: displayAdminReadError(approvals.reason) });
       } else if (approvals.value?.operationQueueInvalidCount) {
-        setApproval({ error: "校准审批状态加载失败。收到的数据不完整，已停止显示。" });
+        setApproval({ error: "收到的数据不完整，已停止显示。" });
       } else {
-        setApproval({ ticket: approvals.value?.operationQueue.find(row => row.status === "pending"
+        setApproval({ request, startedAt, ticket: approvals.value?.operationQueue.find(row => row.status === "pending"
           && row.obj === "phone-calibration" && row.operationCode === "e6_phone_calibration") });
       }
       if (rules.status === "rejected") throw rules.reason;
@@ -200,7 +216,8 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const summary = !snapshot ? busy ? "正在加载手机校准规则" : "等校准规则读取成功后可用" : `${snapshot.policy.current?`校准第 ${snapshot.policy.current.version} 版`:"尚未发布手机校准规则"}${snapshot.policy.scheduled?`；第 ${snapshot.policy.scheduled.version} 版预约于 ${time(snapshot.policy.scheduled.effectiveAt)}生效`:""}${!publishedPolicy?.androidSocRules.length?"；Android 0 档待补":""}${snapshot.pendingHardware.length?`；${snapshot.pendingHardware.length} 组硬件待核验`:""}`;
 
   return <div className="e6-tab">
-    <E6PendingNotice section="calibration" calibrationTicket={pendingTicket} toast={ctx.toast} onRead={()=>{if(!dirty && !confirm)void refresh();void ctx.refreshE6();}}/>
+    <E6PendingNotice section="calibration" calibrationTicket={pendingTicket} matchingCalibrationOriginal={mayMatchOriginal && lookup !== finishedLookup} toast={ctx.toast} onRead={()=>{if(!dirty && !confirm)void refresh();void ctx.refreshE6();}}/>
+    {approvalError && <BlockState state="error" title="审批状态加载失败" detail={approvalError} onRetry={()=>void refresh()} retrying={busy}/>}
     {snapshot?.policy.scheduled?<Notice tone="progress">{summary}</Notice>:<Conclusion state={snapshot&&(!publishedPolicy?.androidSocRules.length||snapshot.pendingHardware.length)?"warn":"neutral"} icon={Gauge}>{summary}</Conclusion>}
     <Panel id="section-rules" title="档位分界" icon={Gauge} tone="role-4" data-proof="phone-calibration-panel"
       explain="平台算力值用于后续校准分档，不代表硬件物理 TOPS；等于分界进入高一档，不修改历史结算。预约期间草稿只读，到点须刷新核对实际版本。" actions={snapshot?<Button size="sm" disabled={busy||!!confirm} onClick={()=>dirty?setDiscard(true):void refresh()}>刷新</Button>:undefined}>
@@ -246,7 +263,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     {discard&&<Modal title="刷新会放弃未提交草稿" onClose={()=>setDiscard(false)} footer={<Decision danger={<Button variant="danger-outline" onClick={()=>{setDiscard(false);void refresh();}}>放弃草稿并刷新</Button>} others={<Button onClick={()=>setDiscard(false)}>继续编辑</Button>}/>}><Notice tone="warn">将放弃校准分界、硬件规则及本次试算的普通草稿。已发出、结果未知的原操作会继续保留。</Notice></Modal>}
     <LeaveDialog guard={leave} saveName="提交审批后继续" saveBlocked={approvalBlocked} onSave={review} />
     {confirm&&<E6ConfirmModal scope="calibration" amplificationBasis={<>{<p>预览判断这次改动会让支出增加：</p>}{thresholdChanges.map(row=><p key={row.key}>{row.label}：{row.before} → {row.after}。</p>)}{hardwareChanges.map((text,index)=><p key={index}>{text}</p>)}</>} briefKind="config" statedBrief={{impact:"整份规则只提交审批，批准后用于后续校准；历史结算不变。",check:"核对同次试算和生效时间，批准时检查兑付覆盖率。"}} action="发布手机校准规则" amplifies={confirm.amplifies} coverageCheck="批准时检查兑付覆盖率。" detail="整份 Android 芯片档、iPhone 机型与四分界一起提交审批，批准后用于后续校准；已派任务和历史结算不变。预约发布还须到所选时间。"
-      completionCopy={confirm.proposal.effectiveAt ? "审批人须为另一位超级管理员（需有手机配置查看权限和审批批准权限）。批准且到达所选时间后生效；批准时已过所选时间则批准后生效。" : "另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效。"} reasonMin={8} reasonMax={200}
+      completionCopy={confirm.proposal.effectiveAt ? "审批人须为另一位超级管理员（需有手机配置查看权限和审批批准权限）。批准且到达所选时间后生效；批准时已过所选时间则批准后生效。" : "另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效。"} confirmLabel="提交审批" reasonMin={8} reasonMax={200}
       facts={<Facts>{thresholdChanges.map(row=><Fact key={row.key} k={row.label}><DiffList rows={[row]}/></Fact>)}<Fact k="匹配记录">{confirm.impact.matched} 条</Fact><Fact k="其中数值或档位变化">{confirm.impact.changed} 条（包含在匹配记录内）</Fact><Fact k="待核验记录">{confirm.impact.pending} 条</Fact><Fact k="生效时间">{confirm.proposal.effectiveAt?time(confirm.proposal.effectiveAt):"批准后生效"}</Fact></Facts>}
       content={<Fold title="规则差异与完整草稿" summary="核对硬件改动和同次试算" inset>
         <p>方向：{confirm.amplifies?"会增加支出":"未增加支出"}。</p>
@@ -258,7 +275,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
         const original=mutations.pending.find(r=>r.scope==="calibration");
         const invalidTime = original ? null : effectiveTimeError(confirm.proposal.effectiveAt || undefined);
         if (invalidTime) throw new Error(invalidTime);
-        if(original)await mutations.send(original,true);else {if(!ctx.canWriteE6||!mutations.canPropose)throw new Error("你没有发布手机校准规则的权限");const definition=findHighOp("e6_phone_calibration")!;await mutations.proposal("calibration","calibration",{action:definition.action,obj:"phone-calibration",beforeValue:`修订号 ${confirm.proposal.expectedRevision}`,afterValue:`Android ${confirm.proposal.androidSocRules.length} 档 · iPhone ${confirm.proposal.iosModelRules.length} 个；分界 ${confirm.proposal.thresholds.join(" / ")}`,type:"param",amplifies:confirm.amplifies,reason,sourceDomain:"E6",command:definition.buildCommand({...confirm.proposal}),target:definition.buildTarget({})},{preview:preview?.result,direction:confirm.amplifies,draftKey});}
+        if(original)await mutations.send(original,true);else {if(!ctx.canWriteE6||!mutations.canPropose)throw new Error("你没有发布手机校准规则的权限");const definition=findHighOp("e6_phone_calibration")!;await mutations.proposal("calibration","calibration",{action:definition.action,obj:"phone-calibration",beforeValue:`修订号 ${confirm.proposal.expectedRevision}`,afterValue:phoneCalibrationProposalSummary(confirm.proposal),type:"param",amplifies:confirm.amplifies,reason,sourceDomain:"E6",command:definition.buildCommand({...confirm.proposal}),target:definition.buildTarget({})},{preview:preview?.result,direction:confirm.amplifies,draftKey});}
         if(live.current){setConfirm(null);setPreview(null);ctx.toast("已提交，等待审批后执行");confirm.afterSubmitted?.();}
       }}/>}
   </div>;
