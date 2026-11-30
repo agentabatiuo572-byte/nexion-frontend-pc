@@ -29,6 +29,16 @@ export function businessOffsetMinutes(zone: BusinessZone = current): number {
   return (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0));
 }
 
+/** Interpret a datetime-local input in the configured business zone. */
+export function parseBusinessDateTimeInput(value: string): number {
+  return Date.parse(`${value}Z`) - businessOffsetMinutes() * 60_000;
+}
+
+/** Format an instant for a minute-precision datetime-local input in the business zone. */
+export function formatBusinessDateTimeInput(timestamp: number): string {
+  return new Date(timestamp + businessOffsetMinutes() * 60_000).toISOString().slice(0, 16);
+}
+
 /** 业务日历的日期 YYYY-MM-DD，offsetDays 传 -1 是昨天。业务时区都没有夏令时，按整天减就行。 */
 export function businessDay(offsetDays = 0): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: current.zoneId, year: "numeric", month: "2-digit", day: "2-digit" }).format(Date.now() + offsetDays * 86_400_000);

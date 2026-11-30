@@ -12,6 +12,10 @@ export interface PhonePolicyProposal { expectedRevision: number; effectiveAt: nu
 export interface PhonePolicyBaseline { revision: number; androidSocRules: AndroidSocRule[]; iosModelRules: IosModelRule[] }
 /** iosRulesInherited: an older client sent no iosModelRules, so the server keeps the published ones. */
 export type PhoneProposalView = PhonePolicyProposal & { baseline: PhonePolicyBaseline | null; iosRulesInherited: boolean };
+export function phoneCalibrationProposalSummary(proposal: PhonePolicyProposal & { iosRulesInherited?: boolean }): string {
+  const ios = proposal.iosRulesInherited ? "iPhone 沿用现行规则" : `iPhone ${proposal.iosModelRules.length} 个`;
+  return `Android ${proposal.androidSocRules.length} 档 · ${ios}；分界 ${proposal.thresholds.join(" / ")}`;
+}
 /** socIds: every chip identifier an Android phone reported; an iPhone reports only its model. */
 export interface PhoneHardware { platform: string; model: string; socIds: string[] }
 /** Optional iPhone facts a trial can add to see which model checks would fire. */

@@ -37,7 +37,7 @@ const sessionLabel = (state: unknown) => ({ ACTIVE: "活跃", REVOKED: "已撤�
 // 类型未确认的锁：后端给的原因是一句内部规则，按锁的来源写；截止时间是北京时间存的，去掉秒、按业务时区写。
 const lockReasonText = (row: UserSecurityUserRow) => row.lockKind === "UNKNOWN" ? "连续输错" : text(row.lockReason);
 const lockUntilText = (row: UserSecurityUserRow) => { const at = /^锁定至 (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/.exec(text(row.lockLeft)); return at ? time(`${at[1]}T${at[2]}+08:00`) : text(row.lockLeft); };
-const lockLabel = (row?: UserSecurityUserRow | null) => !row ? "未确认" : row.lockKind === "SHORT" ? "短时锁定" : row.lockKind === "LONG" ? "长时锁定" : row.lockKind === "NONE" || row.locked === false ? "未锁定" : row.lockLabel || "未确认";
+const lockLabel = (row?: UserSecurityUserRow | null) => !row ? "未确认" : row.lockKind === "SHORT" ? "短时锁定" : row.lockKind === "LONG" ? "长时锁定" : row.lockKind === "NONE" || row.locked === false ? "未锁定" : row.lockLabel ? "类型未确认" : "未确认";  // 认不出的锁类型不把后端原文当标签（C5 页规「类型未确认」，BUG-841）
 const PARAM_HELP: Record<string, { what: string; when: string; effect: string; where: string }> = {
   accessTtl: { what: "单个访问令牌的有效时长", when: "后续签发令牌时采用", effect: "不改写已签发的令牌", where: "本页登录与改号规则" },
   refreshTtl: { what: "长期登录刷新的期限", when: "后续创建刷新会话时采用", effect: "不改写已有会话的期限", where: "本页登录与改号规则" },

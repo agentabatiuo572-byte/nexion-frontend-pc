@@ -94,3 +94,11 @@
 
 .e6-hw-model-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .e6-hw-model-name > strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* BUG-845: with a scheduled version, the hardware directory compares the version in use with the scheduled one. */
+.e6-hw-compare-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); }
+.e6-hw-compare-head svg { flex: none; color: var(--rd-text-3); }
+.e6-hw-compare { display: grid; gap: 12px; min-width: 0; }
+.e6-hw-compare .rd-diff-sub > span { display: block; }
+/* 宽面板里值紧跟名称（VS-65 名称列最宽 280），不被推到面板右端。 */
+.e6-hw-compare .rd-diff-rows { grid-template-columns: minmax(96px, 280px) minmax(0, max-content) 14px minmax(0, max-content); justify-content: start; }
