@@ -6,24 +6,12 @@
  * READY / PARTIAL 写值，UNKNOWN / ERROR 写「—」并在悬停写原因，FORBIDDEN 写「无权限」。
  */
 import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert, UserRound, UserRoundX } from "lucide-react";
-import { Cell, IconCell, IconTip } from "@/app/components/rd";
+import { Cell, IconCell, IconTip, ListTime } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
-import { businessDay, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
 import type { SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
-
-/**
- * 列表短时间（TX-26）：今年写「11-30 09:12」，往年带年份；悬停看到分钟的完整时间。「今年」按业务时区。
- * TODO(listtime): 全站列表短时间的共用件（feat/list-time-short）合入后换成它，这里不改共用的 business-time。
- */
-export function ListTime({ value }: { value: unknown }) {
-  const full = formatBusinessTimeCompact(value, "");
-  if (!full) return <span className="rd-weak">—</span>;
-  const short = full.startsWith(`${businessDay().slice(0, 4)}-`) ? full.slice(5) : full;
-  return <time className="c1-time" dateTime={full.replace(" ", "T")} title={full}>{short}</time>;
-}
 
 type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip: string };
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */

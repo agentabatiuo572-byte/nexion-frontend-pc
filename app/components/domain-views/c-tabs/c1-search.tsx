@@ -11,13 +11,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, Users, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
-  BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, Modal, MoreMenu, Notice, PageHeader,
+  BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
   Fold, Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { inviterView } from "@/app/components/invitation/wiring";
-import { AdvisorShortCell, BalanceCell, InviterIconCell, ListTime, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
+import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1FundsDrawer } from "./c1-funds-drawer";
 import { SponsorChangeModal, SponsorPendingBar, type SponsorBarPhase } from "./c1-sponsor-change";
 import {
