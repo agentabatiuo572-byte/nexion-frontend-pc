@@ -22,7 +22,6 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SUPPORT_ASSIGNMENT_NOT_RECORDED: "专属客服绑定没有写成功，这次操作没有生效。请稍后重试。",
   WALLET_SOURCE_MISSING: "钱包记录暂时缺失，余额无法确认。",
   F5_COMMISSION_STATE_CONFLICT: "批准时核对发现这笔奖励的状态已经变了，系统已驳回。请按最新状态重新发起。",
-  LEARNING_REWARD_RANGE_COURSES_OUTSIDE: "批准时核对发现有课程的奖励不在新范围里，系统已驳回。先调整这些课程，再重新发起。",
   PRODUCT_SERIES_REVISION_CONFLICT: "系列清单已有更新，请刷新后重新核对。",
   C1_SPONSOR_RESPONSE_INVALID: "收到的数据不完整，已停止显示。请重新读取。",
   C1_SPONSOR_STORAGE_UNAVAILABLE: "浏览器存不下这次操作，本次没有发送。请检查存储设置后重试。",
