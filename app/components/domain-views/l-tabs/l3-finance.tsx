@@ -18,7 +18,10 @@ import {
 import { fetchL3FinanceDetail, isLOutcomeUnknownError, LOutcomeUnknownError, submitL3FinanceDetail, type L3DetailReceipt } from "@/lib/admin/l-client";
 import { L3_FINANCE_DETAIL_FIELDS as FINANCE_DETAIL_FIELDS, l3DetailCommands, type L3DetailRequest, type PendingL3Detail } from "@/lib/admin/l3-detail-export";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { replayRejectionText, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { VerifiedReleaseButton } from "../verified-release";
+import { useExportReplayRelease } from "./use-export-replay-release";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -78,7 +81,7 @@ const COVERAGE_UNREAD_NOTE = "这次读到的覆盖率没有确认按有效价�
 
 type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
-  | { kind: "detail-submitted" | "detail-ready" | "detail-created" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
+  | { kind: "detail-submitted" | "detail-ready" | "detail-created" | "detail-unknown" | "detail-failed" | "detail-no-file"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string; reason?: string };
 
 export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
@@ -93,8 +96,10 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const exportingRef = useRef(false);
   const detailExportingRef = useRef(false);
   const [pendingDetail, setPendingDetail] = useState<PendingL3Detail | null>(null);
+  const [detailDraft, setDetailDraft] = useState<PendingL3Detail | null>(null);
   const [exporting, setExporting] = useState(false);
   const [detailExporting, setDetailExporting] = useState(false);
+  const release = useExportReplayRelease(l3DetailCommands, ctx.toast);
   // 只管显示：导出后页面上方的结果条。不参与请求。
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
   const syncDetail = () => setPendingDetail(l3DetailCommands.list().find(record => record.owner === owner) ?? null);
@@ -109,7 +114,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const readAt = useMemo(() => (data ? businessClock(Date.now()) : ""), [data]);
   const exportPageName = findByPath(EXPORT_PAGE)?.l2.name ?? "数据导出与监管报告";
   const canOpenExportPage = reach(EXPORT_PAGE, "bi_l5_read");
-  const canQueryDetail = session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read") === true;
+  const canQueryDetail = session?.authorities.some(code => code === "bi_l5_read" || code === "bi_l3_export_detail") === true;
   const exportPageLink = (text: string, ask = "核对") => (canOpenExportPage
     ? <Link className="rd-link" href={EXPORT_PAGE}>{text}</Link>
     : <>你没有「{exportPageName}」的权限，请找有权限的同事{ask}。</>);
@@ -125,26 +130,36 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const periodLabel = String(data?.periodLabel ?? "当前周期");
 
   const settleDetail = async (record: PendingL3Detail, receipt: L3DetailReceipt) => {
+    if (receipt.status === "PENDING" || receipt.status === "GENERATING" || receipt.status === "EXPIRED") {
+      l3DetailCommands.remember(record.fingerprint, record.commandKey, {
+        owner: record.owner, request: record.request, reportId: receipt.reportId, reportStatus: receipt.status,
+      });
+      syncDetail();
+      return;
+    }
     l3DetailCommands.forget(record.fingerprint, record.commandKey);
     syncDetail();
-    await ctx.reloadBi?.();
     const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
-    const ready = receipt.status === "READY";
-    // 已生成和旧回执的结果写在页面上方的结果条里，不再弹同样内容的短提示（ST-57）；其余状态没有结果条，留短提示。
-    if (!legacyPending && !ready) ctx.toast(`资金明细导出已核对，当前状态到「${exportPageName}」查看`);
-    setOutcome(legacyPending || ready
-      ? { kind: legacyPending ? "detail-submitted" : "detail-ready", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
-      : null);
+    const failed = receipt.status === "FAILED";
+    const noFile = receipt.status === "READY" && receipt.snapshotAvailable === false;
+    setDetailDraft(failed || noFile ? record : null);
+    setOutcome({
+      kind: failed ? "detail-failed" : noFile ? "detail-no-file" : legacyPending ? "detail-submitted" : "detail-ready",
+      range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length,
+      recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId, reason: failed ? receipt.reason : undefined,
+    });
+    await ctx.reloadBi?.();
   };
 
   const queryDetail = async (record: PendingL3Detail) => {
     const auth = useAdminAuth.getState().session;
     if (!record.reportId || !auth || String(auth.adminId) !== record.owner
-      || !(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read")) || detailExportingRef.current) return;
+      || !auth.authorities.some(code => code === "bi_l5_read" || code === "bi_l3_export_detail") || detailExportingRef.current) return;
     detailExportingRef.current = true;
     setDetailExporting(true);
     try {
       const receipt = await fetchL3FinanceDetail(record.reportId, record.request);
+      if (String(useAdminAuth.getState().session?.adminId) !== record.owner) return;
       await settleDetail(record, receipt);
     } catch (error) {
       // A failed read (including not found) is not a verdict on the original create.
@@ -206,10 +221,10 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
 
   const openDetailExport = (original?: PendingL3Detail) => {
     if (detailExportingRef.current || !ctx.canExportFinanceDetail) return;
-    if (original ? isRetryExpired(original) || original.reportId !== undefined : !detailExportable || pendingDetail !== null) return;
+    if (original ? isRetryExpired(original) || original.reportId !== undefined || original.replayRejection : !detailExportable || pendingDetail !== null) return;
     const [requestFrom, requestTo] = original ? original.request.timeRange.split("/") : [periodFrom, periodTo];
-    const allFields = original?.request.fields ?? FINANCE_DETAIL_FIELDS.join(",");
-    setOutcome(null);
+    const savedInputs = original?.request ?? (detailDraft?.owner === owner ? detailDraft.request : undefined);
+    const allFields = savedInputs?.fields ?? FINANCE_DETAIL_FIELDS.join(",");
     ctx.openActionConfirm({ briefKind: "export",
       title: "导出脱敏资金明细",
       action: "申请导出脱敏资金明细",
@@ -229,6 +244,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       ),
       confirmLabel: "提交导出",
       reasonPlaceholder: "写这份明细给谁、做什么用，例如：对账工单号、核对哪笔差异",
+      initialReason: savedInputs?.reason,
       reasonMin: 8,
       reasonMax: 200,
       getPendingReason: () => l3DetailCommands.list().find(record => record.owner === owner)?.request.reason,
@@ -253,7 +269,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           {
             key: "recipient",
             label: "使用人",
-            current: original?.request.recipient ?? "财务管理员",
+            current: savedInputs?.recipient ?? "财务管理员",
             inputKind: "text",
             required: true,
             explain: "这份明细给谁用，会记进操作记录。",
@@ -261,7 +277,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           {
             key: "ticket",
             label: "工单号",
-            current: original?.request.ticket ?? "L3-FINANCE-DETAIL",
+            current: savedInputs?.ticket ?? "L3-FINANCE-DETAIL",
             inputKind: "text",
             required: true,
             explain: "对应的工单号，会记进操作记录。",
@@ -283,6 +299,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           }
           if (isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
           if (record.reportId) throw new Error(formatAdminApiError("L3_DETAIL_QUERY_REQUIRED", "L3_DETAIL_QUERY_REQUIRED"));
+          if (record.replayRejection) throw new Error(RETRY_REJECTED_TEXT);
         } else {
           if (record) throw new Error(formatAdminApiError("L3_DETAIL_PENDING", "L3_DETAIL_PENDING"));
           const latest = currentContext.current;
@@ -318,6 +335,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
         }
         detailExportingRef.current = true;
         setDetailExporting(true);
+        setOutcome(null);
         try {
           let receipt: L3DetailReceipt;
           try {
@@ -327,8 +345,10 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             const rejected = original || failure.hadUncertainAttempt ? isExplicitRejection(error)
               : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.status ?? 0);
             if (rejected) {
-              l3DetailCommands.forget(record.fingerprint, record.commandKey);
-              if (original) ctx.closeActionConfirm?.();
+              if (original) {
+                l3DetailCommands.markReplayRejected(record.fingerprint, record.commandKey, displayAdminError(error));
+                ctx.closeActionConfirm?.();
+              } else l3DetailCommands.forget(record.fingerprint, record.commandKey);
             }
             if (isLOutcomeUnknownError(error)) {
               throw new LOutcomeUnknownError(formatAdminApiError("L3_DETAIL_OUTCOME_UNKNOWN", "L3_DETAIL_OUTCOME_UNKNOWN"));
@@ -338,7 +358,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           if (original || receipt.replayed) {
             // A replay confirms creation. Read the report for its current status.
             l3DetailCommands.remember(record.fingerprint, record.commandKey, { owner: record.owner, request: record.request, reportId: receipt.reportId });
-            if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
+            if (!auth.authorities.some(code => code === "bi_l5_read" || code === "bi_l3_export_detail")) {
               l3DetailCommands.forget(record.fingerprint, record.commandKey);
               // 要找同事核对，不能只用会消失的短提示（ST-57）：留一条结果条。
               setOutcome({ kind: "detail-created", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId });
@@ -442,19 +462,42 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
         <p>不用处理。{exportPageLink(`到「${exportPageName}」看状态`)}</p>
       </Notice>
     );
+    if (outcome.kind === "detail-failed") return (
+      <Notice tone="danger" title="脱敏资金明细生成失败" action={close} actionBelow>
+        <p>{request}</p>
+        <p>{formatAdminApiError(outcome.reason, "没有读到失败原因。")}</p>
+        <p>再导出时，这次填的内容会自动带上。</p>
+      </Notice>
+    );
+    if (outcome.kind === "detail-no-file") return (
+      <Notice tone="warn" title="旧任务没有文件" action={close} actionBelow>
+        <p>{request} · 报表号 {outcome.reportId}</p>
+        <p>这份明细不能下载。{canOpenExportPage ? <>{exportPageLink(`到「${exportPageName}」核对记录`)}。</> : exportPageLink("")}</p>
+        {ctx.canExportFinanceDetail && <p>可以重新导出，这次填的内容会自动带上。</p>}
+      </Notice>
+    );
+    const status = pendingDetail?.reportStatus;
+    const replayRejected = pendingDetail && replayRejectionText(pendingDetail);
     return (
       <Notice tone="warn" title={outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow>
         <p>{request}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
-        <p>{outcome.reportId
-          ? <>已创建（报表号 {outcome.reportId}），还没读到能不能下载。点「查询原操作」再查，不会重新提交。</>
-          : pendingDetail && isRetryExpired(pendingDetail)
-            ? <>可能已经提交。已超过 24 小时，只能核对：{canOpenExportPage ? exportPageLink(`到「${exportPageName}」看有没有这一份`) : <>请找有「{exportPageName}」权限的同事核对</>}。</>
-            : <>可能已经提交。先{canOpenExportPage ? <>点「查询原操作」到「{exportPageName}」看有没有</> : <>请有「{exportPageName}」权限的同事核对</>}；没有的话，24 小时内可以按原操作重试，不会重复导出。</>}</p>
+        <p>{replayRejected || (status === "EXPIRED" || pendingDetail && isRetryExpired(pendingDetail)
+          ? RETRY_EXPIRED_TEXT
+          : status === "PENDING" || status === "GENERATING"
+            ? <>资金明细正在生成，请稍后点「查询原操作」。</>
+          : outcome.reportId
+            ? <>已创建（报表号 {outcome.reportId}），还没读到能不能下载。点「查询原操作」再查，不会重新提交。</>
+            : <>可能已经提交。按原操作重试会发同一份申请，不会重复导出。</>)}</p>
         {pendingDetail && <span className="rd-toolbar">
           {pendingDetail.reportId
             ? <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(pendingDetail)}>查询原操作</Button>
-            : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>查询原操作</Link>}
-          <Button size="sm" loading={detailExporting} disabledReason={pendingDetail.reportId ? formatAdminApiError("L3_DETAIL_QUERY_REQUIRED", "L3_DETAIL_QUERY_REQUIRED") : isRetryExpired(pendingDetail) ? RETRY_EXPIRED_TEXT : !ctx.canExportFinanceDetail ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : undefined} onClick={() => openDetailExport(pendingDetail)}>按原操作重试</Button>
+            : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>到导出任务核对</Link>}
+          {ctx.canExportFinanceDetail && (replayRejected
+            ? <VerifiedReleaseButton disabled={detailExporting} onClick={() => release.ask(pendingDetail, "导出脱敏资金明细", record => {
+              setDetailDraft(record);
+              syncDetail();
+            }, outcome.range)} />
+            : <Button size="sm" loading={detailExporting} disabledReason={pendingDetail.reportId ? formatAdminApiError("L3_DETAIL_QUERY_REQUIRED", "L3_DETAIL_QUERY_REQUIRED") : isRetryExpired(pendingDetail) ? RETRY_EXPIRED_TEXT : undefined} onClick={() => openDetailExport(pendingDetail)}>按原操作重试</Button>)}
         </span>}
       </Notice>
     );
@@ -516,6 +559,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     <>
       {header}
       {outcomeNotice}
+      {release.dialog}
       {filterBar}
       {body}
     </>

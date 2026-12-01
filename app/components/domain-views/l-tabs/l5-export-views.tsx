@@ -109,6 +109,8 @@ export type L5RecoveryItem = {
   /** 本机保存原请求的时间（毫秒）。 */
   submittedAt: number;
   expired?: boolean;
+  status?: string;
+  explanation?: string;
   actions: ReactNode;
 };
 
@@ -117,7 +119,7 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
   return (
     <Notice tone="warn" title={<>有 {rows.length} 项操作结果未知<Explain label="结果未知怎么处理" content={<>
       <p>重新发起时没收到确定结果，任务可能已经变了状态。</p>
-      <p>先点「查询原操作」看任务现在的状态。24 小时内也可以按原操作重试，不会重复发起；超过 24 小时只能查询。</p>
+      <p>先点「查询原操作」。24 小时内，查不到原操作或查到后台拒绝时，可以按原操作重试。</p>
     </>} /></>}>
       <ul className="l5-recovery" aria-label="结果未知的操作">
         {rows.map((row) => (
@@ -126,8 +128,8 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
             <span className="l5-recovery-who" data-mono="">{row.reportId}</span>
             <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> 重新发起</span>
             <span className="l5-recovery-state">{row.expired
-              ? <StatusTag tone="neutral" icon={Hourglass} explain="原请求超过 24 小时，不能再重试，只能查询。">已过期</StatusTag>
-              : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>
+              ? <StatusTag tone="neutral" icon={Hourglass} explain="已超过 24 小时，不能再重试，请到「操作记录与审批」核对。">已过期</StatusTag>
+              : <StatusTag tone="warn" icon={CircleHelp} explain={row.explanation}>{row.status ?? "结果未知"}</StatusTag>}</span>
             <span className="l5-recovery-actions">{row.actions}</span>
           </li>
         ))}

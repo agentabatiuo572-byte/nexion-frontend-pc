@@ -2768,7 +2768,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
         onEditVersion={() => { const row = rangeCourse.matchedDraft; if (row) void editCourseVersion(versionCourse, row); }} />}
       {versionCourse && <section data-proof="i7-course-version-crud" className="i6-course-detail">
         <PageTabs level={2} label="课程详情" value={courseTab} onChange={setCourseTab} ids={courseTabIds}
-          items={[{ value: "content", label: "内容" }, { value: "quiz", label: "测验与发奖" }, { value: "versions", label: "版本", count: versionsLoading ? undefined : versionsError ? "—" : courseVersions.length }]} />
+          items={[{ value: "content", label: "内容" }, { value: "quiz", label: "测验与发奖" }, { value: "versions", label: "版本", count: versionsLoading ? undefined : versionsError ? "—" : courseVersions.length, countTone: "neutral" as const }]} />
         <div {...courseTabIds.panel(courseTab)}>
           {courseTab === "content" && <div className="i6-editor">
             <div className="i6-editor-form">

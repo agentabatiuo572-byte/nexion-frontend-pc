@@ -12,6 +12,7 @@ export type PendingL4NetworkExport = PendingMutationRecord & {
   scope: string;
   relationships: number;
   result?: LNetworkTreeExportResult;
+  reportStatus?: "PENDING" | "GENERATING" | "EXPIRED";
   grantRequested?: boolean;
   downloadToken?: string;
 };
@@ -43,6 +44,7 @@ export const l4NetworkCommands = createPendingMutationStore<PendingL4NetworkExpo
         && result.rowCount <= 100_000 && result.containsPii === true
         && result.maskingPolicy === "PARTIAL" && result.downloadTtlHours === 24)
       && (record.grantRequested === undefined || typeof record.grantRequested === "boolean")
+      && (record.reportStatus === undefined || !!result && ["PENDING", "GENERATING", "EXPIRED"].includes(record.reportStatus))
       && (record.downloadToken === undefined || typeof record.downloadToken === "string" && record.downloadToken.length > 0)
       && (!record.grantRequested || result?.status === "READY")
       && (record.downloadToken === undefined || record.grantRequested === true);
