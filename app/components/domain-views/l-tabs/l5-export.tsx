@@ -741,7 +741,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       {ctx.biLoading
         ? <BlockState state="loading" title="正在加载导出任务、统计和规则…" detail={canCreateSomething ? createBlocked : undefined} />
         : ctx.biError
-          ? <BlockState state="error" title="导出数据加载失败" detail={`${ctx.biError} 创建和下载先关着。请重新加载；还是失败的话，请把错误信息发给技术同事。`} onRetry={() => void ctx.reloadBi?.()} />
+          ? <BlockState state="error" title="导出数据加载失败" detail={`${ctx.biError} 创建和下载先关着。`} onRetry={() => void ctx.reloadBi?.()} />
           : <BlockState state="empty" title="这次没有读到导出数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
       {canCreateSomething && createPanel}
     </>

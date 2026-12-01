@@ -577,7 +577,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const statusBlock = treeStatusBlock(record);
     const replayRejected = replayRejectionText(record);
     return (
-      <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : "团队关系明细已就绪，可以下载"} actionBelow>
+      <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
         <p>{record.scope} · 向下追溯 {record.request.depth} 次{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
         <p>{replayRejected ?? statusBlock ?? (!report
           ? expired
@@ -587,7 +587,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             ? <>不用处理。变成可下载后点「查询报表」下载{canOpenExportPage ? <>，或{exportPageLink(`到「${exportPageName}」下载`)}</> : null}。</>
           : grantUnknown
             ? <>没收到下载链接。为免重复生成链接，这里不能再下载，请找技术同事核对这份报表。</>
-            : <>文件已经生成。点「只下载」下载这一份，不会重新生成。</>)}</p>
+            : ctx.canExportNetworkTree
+              ? <>文件已经生成。点「只下载」下载这一份，不会重新生成。</>
+              : <>文件已经生成。下载要有团队关系明细的导出权限，请找有权限的同事下载。</>)}</p>
         <span className="rd-toolbar">
           {report
             ? <Button size="sm" loading={treeExporting} disabledReason={canQueryTree ? undefined : formatAdminApiError("L4_TREE_QUERY_PERMISSION", "L4_TREE_QUERY_PERMISSION")} onClick={() => void queryTree(record)}>查询报表</Button>
