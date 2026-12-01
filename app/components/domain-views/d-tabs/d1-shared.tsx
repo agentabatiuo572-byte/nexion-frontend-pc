@@ -43,7 +43,8 @@ export function writeParams(values: Record<string, string | number | null>) {
     if (value === null || value === "") url.searchParams.delete(name);
     else url.searchParams.set(name, String(value));
   });
-  window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  // Let Next synchronize useSearchParams and copy its own history state.
+  if (url.href !== window.location.href) window.history.replaceState(null, "", url);
 }
 
 /** 一个区里要人处理的数：读到的数（capped 是数到了上限）、读不到；undefined 是还在读。 */

@@ -3,6 +3,7 @@ import { parseBankEligibility, parseBankSettlement, readBankEvidence, type BankB
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
+import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createPendingMutationStore, hasPersistedPendingCommandOwner } from "@/lib/admin/pending-mutation-store";
@@ -147,7 +148,7 @@ export interface D1Overview {
   sources: string[];
 }
 
-export interface D1DepositFlow {
+export interface D1DepositFlow extends D1UserIdentity {
   id: number;
   userId: number;
   depositNo: string;
@@ -163,7 +164,7 @@ export interface D1DepositFlow {
   creditedAt: string;
 }
 
-export interface D1BankOrder {
+export interface D1BankOrder extends D1UserIdentity {
   intentNo: string;
   paymentRail: "MANUAL" | "HDPAY";
   userId: number;
@@ -1237,9 +1238,11 @@ function requireD1Overview(raw: Record<string, unknown> | null | undefined): D1O
 
 function requireD1Flow(value: unknown, index: number): D1DepositFlow {
   const row = d1Object(value, `flows.records[${index}]`);
+  const userId = d1Number(row.userId, `flows.records[${index}].userId`);
   return {
     id: d1Number(row.id, `flows.records[${index}].id`),
-    userId: d1Number(row.userId, `flows.records[${index}].userId`),
+    userId,
+    ...parseD1UserIdentity(row, userId, (key) => d1Invalid(`flows.records[${index}].${key}`)),
     amount: d1Number(row.amount, `flows.records[${index}].amount`),
     providerReceived: d1Number(row.providerReceived, `flows.records[${index}].providerReceived`),
     depositNo: d1String(row.depositNo, `flows.records[${index}].depositNo`),
@@ -1305,6 +1308,7 @@ function requireD1BankOrdersPage(raw: unknown): D1BankOrdersPage {
     }
     return {
       intentNo, paymentRail: paymentRail as D1BankOrder["paymentRail"], userId, status,
+      ...parseD1UserIdentity(row, userId, (key) => d1Invalid(field(key))),
       intentStatus: d1OptionalText(row.intentStatus, field("intentStatus")),
       submissionStatus: d1OptionalText(row.submissionStatus, field("submissionStatus")),
       providerStatus: typeof row.providerStatus === "number"
@@ -2273,7 +2277,7 @@ export async function retryD1PendingTopupCommand(commandKey: string) {
 }
 
 /** userId 按用户号精确筛（后端 user_id =）；keyword 只模糊匹配单号、凭证和币种，不能用来找人。按发起时间倒序。 */
-export async function fetchD1TopupFlows(params: { status?: string; userId?: number; keyword?: string; pageNum?: number; pageSize?: number }) {
+export async function fetchD1TopupFlows(params: { status?: string; userId?: string | number; keyword?: string; pageNum?: number; pageSize?: number }) {
   return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`));
 }
 

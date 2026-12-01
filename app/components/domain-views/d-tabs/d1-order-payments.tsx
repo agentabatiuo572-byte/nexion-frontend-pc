@@ -17,6 +17,8 @@ import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchaseP
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
+import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const methodText: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "银行卡支付", CREGIS_USDT_BSC: "USDT（BEP20）", CREGIS_USDT_ERC20: "USDT（ERC20）", CREGIS_USDT_TRC20: "USDT（TRC20）" };
 const methodNote: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "按手续费收取，不收网络费，不需要支付密码。", CREGIS_USDT_BSC: "按手续费和网络费收取，不需要支付密码。", CREGIS_USDT_ERC20: "以太坊网络费较高，单独设置，不需要支付密码。", CREGIS_USDT_TRC20: "TRON 网络，按手续费和网络费收取，不需要支付密码。" };
@@ -118,6 +120,7 @@ export function D1OrderPayments({ ctx, onCount, onActivity, onUnconfigured, relo
 
 function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; owner: number; epoch: number; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
   const reach = useReach();
+  const userHref = useD1UserDetailHref();
   const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null), [draft, setDraft] = useState<PurchasePaymentChannel[]>([]);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
   const [status, setStatus] = useState(() => readParam("paymentStatus", [...STATE_GROUPS.flatMap(group => group.states)]) ?? "");
@@ -258,7 +261,8 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const items = records?.items ?? [];
   const index = items.findIndex(row => row.intentNo === selected);
   const statusOptions = STATE_GROUPS.map(group => ({ label: group.label, options: group.states.map(value => ({ value, label: stateText[value] })) }));
-  const columns = 5;
+  const advisor = useAdvisorColumn(items);
+  const columns = 6 + (advisor ? 1 : 0);
   const filtered = status !== "" || method !== "";
   return <>
     <PendingNotices items={pendingItems} disabled={busy} />
@@ -277,7 +281,9 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
       <Table label="付款记录" aria-busy={recordsLoading}>
         <thead><tr>
           <Th sticky="start">付款单 · 时间（{zoneLabel()}）</Th>
-          <Th icon={User} tone="users">用户 · 用途</Th>
+          <Th icon={User} tone="users">用户</Th>
+          {advisor && <D1AdvisorTh />}
+          <Th>用途 · 付款方式</Th>
           <Th align="right" icon={Coins} tone="money">用户实付（USDT）</Th>
           <Th>状态</Th>
           <Th sticky="end" align="right">操作</Th>
@@ -291,7 +297,9 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
                   const reason = paymentReasonText(row.reason);
                   return <Tr key={row.intentNo} selected={row.intentNo === selected} onOpen={() => setSelected(row.intentNo)}>
                     <Td sticky="start"><Cell mono full main={row.intentNo} sub={<ListTime value={row.createdAt} />} /></Td>
-                    <Td><Cell main={row.userId} sub={`${kindText[row.kind] ?? "用途待确认"} · ${methodText[row.paymentMethod]}`} /></Td>
+                    <Td><D1UserCell row={row} href={userHref(row)} /></Td>
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} /></Td>}
+                    <Td><Cell main={kindText[row.kind] ?? "用途待确认"} sub={methodText[row.paymentMethod]} /></Td>
                     <Td align="right"><Cell num main={usdt(row.totalUsdt)} sub={`订单 ${usdt(row.subtotalUsdt)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={stateTone(row.status)}>{stateText[row.status]}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(row.intentNo)}>查看详情</Button></Td>
@@ -373,6 +381,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
 
 function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, onChanged, onClose }: { intentNo: string | null; owner: number; owns: () => boolean; ctx: DCtx; reloadTick: number; pending: boolean; nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void }; onChanged: () => void; onClose: () => void }) {
   const reach = useReach();
+  const userHref = useD1UserDetailHref();
   const [record, setRecord] = useState<PurchasePaymentRecord | null>(null), [error, setError] = useState(""), [busy, setBusy] = useState(false), [loading, setLoading] = useState(false);
   const live = useRef(true), sequence = useRef(0), mutation = useRef(false);
   const load = useCallback(async () => {
@@ -398,7 +407,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       facts: <Facts>
         <Fact k="用户实付" lead tone="role-1" unit="USDT">{usdt(current.totalUsdt)}</Fact>
         <Fact k="付款单">{intentNo}</Fact>
-        <Fact k="用户">{current.userId}</Fact>
+        <Fact k="用户"><D1UserText row={current} /></Fact>
         <Fact k="现在状态">{stateText[current.status]}</Fact>
       </Facts>,
       detail: "会再查一次支付商或链上记录，并重新检查库存、资格和设备位。",
@@ -409,7 +418,16 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         try {
           const next = await revalidatePurchasePayment(owner, intentNo, expectedVersion, reason) as PurchasePaymentRecord;
           if (!live.current || !owns()) return;
-          setRecord(next); ctx.toast(`已重新核对：${stateText[next.status]}。${purchaseWasDelivered(next) ? "业务已完成。" : "业务还没完成，请按当前状态继续处理。"}`, "success"); onChanged();
+          setRecord(previous => {
+            if (previous?.intentNo !== next.intentNo || previous.userId !== next.userId) return next;
+            const identity = Object.fromEntries(
+              (["userNo", "nickname", "avatarRef", "supportAdvisorName"] as const)
+                .filter(key => Object.hasOwn(previous, key))
+                .map(key => [key, previous[key]]),
+            );
+            return { ...identity, ...next };
+          });
+          ctx.toast(`已重新核对：${stateText[next.status]}。${purchaseWasDelivered(next) ? "业务已完成。" : "业务还没完成，请按当前状态继续处理。"}`, "success"); onChanged();
         } catch (failure) { if (live.current && owns()) { onChanged(); void load(); } throw failure; }
         finally { mutation.current = false; if (live.current && owns()) setBusy(false); }
       } });
@@ -429,12 +447,13 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
     {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load()} />
       : <JudgmentPoints loading={loading || !r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: `${usdt(r.totalUsdt)} USDT`, reason: `订单 ${usdt(r.subtotalUsdt)} · 手续费 ${usdt(r.channelFeeUsdt)} · 网络费 ${usdt(r.networkConfirmFeeUsdt)}` },
-        { label: "用户", icon: User, tone: "users", value: r.userId, reason: `${kindText[r.kind] ?? "用途待确认"} · ${methodText[r.paymentMethod]}` },
+        { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "用途待确认"} · ${methodText[r.paymentMethod]}` },
         { label: "状态", state: stateTone(r.status) === "progress" ? undefined : stateTone(r.status), value: stateText[r.status], reason: paymentReasonText(r.reason) },
         { label: "是否完成", state: purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: purchaseWasDelivered(r) ? "已完成" : r.receipt ? "业务已确认，待核对" : "还没完成", reason: deliveryNote(r) },
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),
       ] : []} />}
     {r && <>
+      <D1UserBlock row={r} href={userHref(r)} />
       <Fold inset title="金额明细" summary={r.paymentMethod === "HDPAY_BANK" ? (r.amountVnd ? `应付 ${vnd(r.amountVnd)} ₫` : "应付越南盾尚未提供") : r.paymentMethod === "CREGIS_USDT_TRC20" ? "外部链上费用由用户另付" : "矿工费由用户另付"}>
         <KeyValues rows={[
           { key: "business", label: "订单金额", value: r.businessAmountUsdt == null ? "尚未提供" : `${usdt(r.businessAmountUsdt)} USDT` },
