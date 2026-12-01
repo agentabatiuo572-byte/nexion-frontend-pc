@@ -457,7 +457,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     if (outcome.kind === "detail-failed") return (
       <Notice tone="danger" title="脱敏资金明细生成失败" action={close} actionBelow>
         <p>{request}</p>
-        <p>{formatAdminApiError(outcome.reason, "没有读到失败原因。")} 核对后再导出一次，上次填的内容已带上。</p>
+        <p>{formatAdminApiError(outcome.reason, "没有读到失败原因。")}</p>
+        <p>再导出时，这次填的内容会自动带上。</p>
       </Notice>
     );
     const status = pendingDetail?.reportStatus;
