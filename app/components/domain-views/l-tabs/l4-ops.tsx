@@ -71,10 +71,11 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   latestContext.current = ctx;
   const [treeRecords, setTreeRecords] = useState<PendingL4NetworkExport[]>([]);
   const [treeFailure, setTreeFailure] = useState<TreeFailure | null>(null);
+  const [treeDraft, setTreeDraft] = useState<PendingL4NetworkExport | null>(null);
   const ownedTreeRecords = () => l4NetworkCommands.list().filter(record => record.owner === owner);
   const syncTree = () => setTreeRecords(ownedTreeRecords());
-  const pendingTree = treeRecords.find(record => record.result?.status !== "PENDING_CONFIRM");
-  const legacyPendingTree = treeRecords.findLast(record => record.result?.status === "PENDING_CONFIRM");
+  const pendingTree = treeRecords.find(record => record.result?.status !== "PENDING_CONFIRM" || record.reportStatus);
+  const legacyPendingTree = treeRecords.findLast(record => record.result?.status === "PENDING_CONFIRM" && !record.reportStatus);
   useEffect(() => { syncTree(); }, [owner]);
   useEffect(() => {
     if (!pendingTree || isRetryExpired(pendingTree)) return;
@@ -258,6 +259,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const settleTreeFailure = (record: PendingL4NetworkExport, result: LNetworkTreeExportResult) => {
     l4NetworkCommands.forget(record.fingerprint, record.commandKey);
     syncTree();
+    setTreeDraft(record);
     setTreeFailure({ reportId: result.reportId, scope: record.scope,
       depth: record.request.depth, reason: result.reason });
   };
@@ -275,24 +277,29 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     await latestContext.current.reloadBi?.();
   };
 
-  const canQueryTree = session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read") === true;
+  const canQueryTree = session?.authorities.some(code => code === "bi_l5_read" || code === "bi_l4_export_tree") === true;
   const queryTree = async (record: PendingL4NetworkExport) => {
     const auth = useAdminAuth.getState().session;
     if (!record.result || !auth || `${auth.adminId}:${auth.username}` !== record.owner
-      || !(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read")) || treeExportingRef.current) return;
+      || !auth.authorities.some(code => code === "bi_l5_read" || code === "bi_l4_export_tree") || treeExportingRef.current) return;
     treeExportingRef.current = true;
     setTreeExporting(true);
     try {
       const result = await fetchL4NetworkReport(record.result.reportId, record.request);
+      if (String(useAdminAuth.getState().session?.adminId) !== String(auth.adminId)) return;
       if (result.rowCount !== record.result.rowCount || record.result.status === "READY" && result.status === "PENDING_CONFIRM") {
         throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
       if (result.status === "FAILED") {
-        settleTreeFailure(record, result);
+        settleTreeFailure(record, { ...result, status: "FAILED" });
         await latestContext.current.reloadBi?.();
         return;
       }
-      saveTree({ ...record, result });
+      if (result.status === "EXPIRED" || result.status === "PENDING" || result.status === "GENERATING") {
+        saveTree({ ...record, reportStatus: result.status });
+        return;
+      }
+      saveTree({ ...record, result: { ...result, status: result.status }, reportStatus: undefined });
       // The snapshot read does not prove the outcome of a lost grant response.
       // Keep that stage and its evidence; never issue a token from this query.
       await latestContext.current.reloadBi?.();
@@ -307,7 +314,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
 
   const treeGrant = pendingTree?.result ? l4NetworkGrantRecovery(pendingTree.result.reportId) : undefined;
   const treeSubmissionBlocked = !!pendingTree;
-  const treeRecoveryBlocked = !pendingTree?.result && pendingTree && isRetryExpired(pendingTree) ? RETRY_EXPIRED_TEXT
+  const treeStatusBlock = (record: PendingL4NetworkExport) => record.reportStatus === "EXPIRED" ? RETRY_EXPIRED_TEXT
+    : record.reportStatus ? "团队关系明细正在生成，请稍后查询报表。" : undefined;
+  const treeRecoveryBlocked = pendingTree && !pendingTree.result && isRetryExpired(pendingTree) ? RETRY_EXPIRED_TEXT
     : treeGrant && !treeGrant.downloadToken ? formatAdminApiError("L4_TREE_GRANT_UNKNOWN", "L4_TREE_GRANT_UNKNOWN") : undefined;
 
   const requestNetworkTreeExport = (original?: PendingL4NetworkExport) => {
@@ -323,6 +332,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const relationships = original?.relationships ?? data!.liveFacts.teamRelationships;
     const scope = original?.scope ?? `${periodLabel}加入的关系`;
     const downloadOnly = Boolean(original?.result);
+    const draft = !original && treeDraft?.owner === owner ? treeDraft.request : undefined;
     setOutcome(null);
     let attemptedKey = original?.commandKey;
     const pendingCreation = () => l4NetworkCommands.list().find(record =>
@@ -370,6 +380,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       ),
       confirmLabel: original?.result ? "只下载" : "提交导出",
       reasonPlaceholder: "写导出用途，例如：工单号、核对哪个团队",
+      initialReason: original?.request.reason ?? draft?.reason,
       reasonMin: 8,
       reasonMax: 200,
       measureReason: networkReasonLength,
@@ -385,7 +396,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         fields: [{
           key: "depth",
           label: "向下追溯的邀请次数",
-          current: String(original?.request.depth ?? 3),
+          current: String(original?.request.depth ?? draft?.depth ?? 3),
           inputKind: "select",
           options: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
           optionLabels: Object.fromEntries(Array.from({ length: 10 }, (_, index) => [String(index + 1), `${index + 1} 次`])),
@@ -401,13 +412,15 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         }
         const records = ownedTreeRecords();
         let record = attemptedKey ? records.find(item => item.commandKey === attemptedKey)
-          : records.find(item => item.result?.status !== "PENDING_CONFIRM");
+          : records.find(item => item.result?.status !== "PENDING_CONFIRM" || item.reportStatus);
         if (attemptedKey) {
           if (!record || record.commandKey !== attemptedKey) {
             ctx.closeActionConfirm?.();
             throw new Error(formatAdminApiError("L4_TREE_ALREADY_SETTLED", "L4_TREE_ALREADY_SETTLED"));
           }
           if (!record.result && isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
+          const statusBlock = treeStatusBlock(record);
+          if (statusBlock) throw new Error(statusBlock);
         } else {
           if (record) throw new Error(formatAdminApiError("L4_TREE_PENDING", "L4_TREE_PENDING"));
           const latest = latestContext.current;
@@ -433,6 +446,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         attemptedKey = record.commandKey;
         treeExportingRef.current = true;
         setTreeExporting(true);
+        setTreeFailure(null);
         try {
           if (!record.result) {
             let result;
@@ -454,6 +468,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
               return;
             }
             record = saveTree({ ...record, result });
+            setTreeDraft(null);
           }
           if (record.result?.status === "PENDING_CONFIRM") {
             // 页面上方的旧回执条已经写了这句，不再弹短提示（ST-57）。
@@ -536,37 +551,37 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   })();
   const treeFailureNotice = treeFailure && (
     <Notice tone="danger" title="团队关系明细生成失败" actionBelow action={<span className="rd-toolbar">
-      {ctx.canExportNetworkTree && <Button size="sm" disabledReason={treeBlocked} onClick={() => { setTreeFailure(null); requestNetworkTreeExport(); }}>重新导出</Button>}
+      {ctx.canExportNetworkTree && <Button size="sm" disabledReason={treeBlocked} onClick={() => requestNetworkTreeExport()}>重新导出</Button>}
       <Button size="sm" onClick={() => setTreeFailure(null)}>知道了</Button>
     </span>}>
       <p>{treeFailure.scope} · 向下追溯 {treeFailure.depth} 次 · 报表号 {treeFailure.reportId}</p>
-      {treeFailure.reason && <p>{formatAdminApiError(treeFailure.reason, "生成失败")}</p>}
+      <p>{formatAdminApiError(treeFailure.reason, "没有读到失败原因。")}</p>
     </Notice>
   );
   const treeRecoveryNotice = (record: PendingL4NetworkExport) => {
     const report = record.result;
-    const legacy = report?.status === "PENDING_CONFIRM";
+    const legacy = report?.status === "PENDING_CONFIRM" && !record.reportStatus;
     const grant = legacy ? undefined : treeGrant;
     const grantUnknown = Boolean(grant && !grant.downloadToken);
     const expired = !report && isRetryExpired(record);
-    const askExportPage = (what: string) => (canOpenExportPage ? exportPageLink(`到「${exportPageName}」${what}`) : <>请有「{exportPageName}」权限的同事{what}</>);
+    const statusBlock = treeStatusBlock(record);
     return (
-      <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : "团队关系明细已就绪，可以下载"} actionBelow>
+      <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : "团队关系明细已就绪，可以下载"} actionBelow>
         <p>{record.scope} · 向下追溯 {record.request.depth} 次{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
-        <p>{!report
+        <p>{statusBlock ?? (!report
           ? expired
-            ? <>可能已经生成了一份快照。已超过 24 小时，只能核对：{askExportPage("看有没有这一份")}。</>
-            : <>可能已经生成了一份快照。先{canOpenExportPage ? <>点「查询原操作」到「{exportPageName}」看有没有</> : <>请有「{exportPageName}」权限的同事核对</>}；没有的话，24 小时内可以按原操作重试，不会重复生成。</>
+            ? RETRY_EXPIRED_TEXT
+            : <>可能已经生成了一份快照。按原操作重试会重新发送同一份申请，后台按原操作记录避免重复生成。</>
           : legacy
             ? <>不用处理。变成可下载后点「查询报表」下载{canOpenExportPage ? <>，或{exportPageLink(`到「${exportPageName}」下载`)}</> : null}。</>
           : grantUnknown
             ? <>没收到下载链接。为免重复生成链接，这里不能再下载，请找技术同事核对这份报表。</>
-            : <>文件已经生成。点「只下载」下载这一份，不会重新生成。</>}</p>
+            : <>文件已经生成。点「只下载」下载这一份，不会重新生成。</>)}</p>
         <span className="rd-toolbar">
           {report
             ? <Button size="sm" loading={treeExporting} disabledReason={canQueryTree ? undefined : formatAdminApiError("L4_TREE_QUERY_PERMISSION", "L4_TREE_QUERY_PERMISSION")} onClick={() => void queryTree(record)}>查询报表</Button>
-            : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>查询原操作</Link>}
-          {!legacy && <Button size="sm" loading={treeExporting} disabledReason={!ctx.canExportNetworkTree ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : treeRecoveryBlocked} onClick={() => requestNetworkTreeExport(record)}>{report ? "只下载" : "按原操作重试"}</Button>}
+            : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>到导出任务核对</Link>}
+          {!legacy && <Button size="sm" loading={treeExporting} disabledReason={!ctx.canExportNetworkTree ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : statusBlock ?? treeRecoveryBlocked} onClick={() => requestNetworkTreeExport(record)}>{report ? "只下载" : "按原操作重试"}</Button>}
         </span>
       </Notice>
     );

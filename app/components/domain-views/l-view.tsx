@@ -144,6 +144,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
           confirmTone={mc.confirmTone}
           effect={mc.effect}
           reasonPlaceholder={mc.reasonPlaceholder}
+          initialReason={mc.initialReason}
           statedBrief={mc.statedBrief}
           facts={mc.facts}
           getPendingReason={mc.getPendingReason}

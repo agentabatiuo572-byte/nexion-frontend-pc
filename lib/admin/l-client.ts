@@ -826,7 +826,7 @@ export async function fetchL5ExportAudits(limit = 50): Promise<LExportAuditRow[]
   return apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
 }
 
-export type L3DetailReceipt = { reportId: string; status: string; replayed?: boolean };
+export type L3DetailReceipt = { reportId: string; status: string; reason?: string; replayed?: boolean };
 
 function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailReceipt {
   const report = rec(value);
@@ -837,7 +837,8 @@ function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailRece
     || !["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM", "PENDING", "GENERATING", "READY", "EXPIRED", "FAILED"].includes(report.status)) {
     throw new Error(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
   }
-  return { reportId: report.reportId, status: report.status };
+  return { reportId: report.reportId, status: report.status,
+    reason: typeof report.reason === "string" ? report.reason : undefined };
 }
 
 /** L3 detail submits the retained request, including its original operator and reason. */
@@ -945,18 +946,23 @@ async function downloadReportFile(reportId: string, savedToken?: string) {
 /** A recovered L4 file read reuses its received token; it never issues another grant. */
 export const downloadL4NetworkFile = (reportId: string, token: string) => downloadReportFile(reportId, token);
 
-export async function fetchL4NetworkReport(reportId: string, request: { period: string; depth: number }): Promise<LNetworkTreeExportResult> {
+export type L4NetworkReportReceipt = Omit<LNetworkTreeExportResult, "status"> & {
+  status: LNetworkTreeExportResult["status"] | "PENDING" | "GENERATING" | "EXPIRED";
+};
+
+export async function fetchL4NetworkReport(reportId: string, request: { period: string; depth: number }): Promise<L4NetworkReportReceipt> {
   const report = rec(await apiRequest<unknown>(`/export/${encodeURIComponent(reportId)}`));
   if (report.reportId !== reportId || report.type !== "NETWORK_TREE" || report.format !== "CSV"
     || report.scope !== `period=${request.period};depth=${request.depth}`
-    || (report.status !== "PENDING_CONFIRM" && report.status !== "READY" && report.status !== "FAILED")
+    || (report.status !== "PENDING_CONFIRM" && report.status !== "READY" && report.status !== "FAILED"
+      && report.status !== "PENDING" && report.status !== "GENERATING" && report.status !== "EXPIRED")
     || report.containsPii !== true || report.maskingPolicy !== "PARTIAL"
-    || typeof report.snapshotAvailable !== "boolean" || (report.status !== "FAILED" && !report.snapshotAvailable)
+    || typeof report.snapshotAvailable !== "boolean" || (["READY", "PENDING_CONFIRM"].includes(report.status) && !report.snapshotAvailable)
     || typeof report.rowCount !== "number" || !Number.isSafeInteger(report.rowCount) || report.rowCount <= 0 || report.rowCount > 100_000) {
     throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
   }
   return { reportId, status: report.status, rowCount: report.rowCount, containsPii: true, maskingPolicy: "PARTIAL",
-    downloadTtlHours: 24, reason: report.status === "FAILED" ? str(report.reason) : undefined };
+    downloadTtlHours: 24, reason: typeof report.reason === "string" ? report.reason : undefined };
 }
 
 function withReason<T extends Record<string, unknown>>(body: T, reason: string, operator = currentAdminOperator()) {

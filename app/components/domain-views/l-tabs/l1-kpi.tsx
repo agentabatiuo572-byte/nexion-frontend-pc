@@ -29,8 +29,9 @@ import { L1LiveTotals } from "./l1-l2-live-fallback";
 import type { LCtx } from "./types";
 import { fetchL1Kpi, fetchL1KpiDrilldown, fetchL1KpiTrend, isLOutcomeUnknownError, type L1KpiQuery, type LReportCreateInput } from "@/lib/admin/l-client";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, type FundSettled } from "../fund-command-check";
-import { checkFundCommand, fundCommandOrigin, fundCommandSettled, fundInvestigationAccess, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
-import { createPendingMutationStore } from "@/lib/admin/pending-mutation-store";
+import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSettled, fundInvestigationAccess, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
+import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
+import { createPendingMutationStore, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
 import { L1_KPI_IDS, validateL1Dashboard, validateL1Drilldown, validateL1Trend, type L1CohortPoint, type L1Dashboard, type L1KpiRow } from "./l1-kpi-contract";
 import { L1_EXPORT_ORIGINAL_INCOMPLETE, L1_EXPORT_RECIPIENT, l1ReportInput, resolveL1ExportMode, resolveL1ExportUnavailableReason, type L1ExportMode, type L1ExportSource, type L1PendingExport } from "./l1-export-contract";
 import { L1_DEFAULT_OVERLAY_IDS, loadL1LocalView, saveL1LocalView, type L1Window } from "./l1-local-view";
@@ -214,13 +215,25 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
   const reach = useReach();
   const [pending, setPending] = useState<L1PendingExport | null>(null);
   const [retrying, setRetrying] = useState(false);
-  const [retryRejected, setRetryRejected] = useState(false);
   const [retryNote, setRetryNote] = useState("");
   const [closing, setClosing] = useState(false);
   const [settled, setSettled] = useState<FundSettled[]>([]);
   const [finished, setFinished] = useState<L1ExportMode | null>(null);
+  const [failed, setFailed] = useState<L1PendingExport | null>(null);
+  const [investigationResults, setInvestigationResults] = useState<Record<string, FundInvestigationOutcome>>({});
   const syncPending = () => setPending(pendingExports.list()[0] ?? null);
   useEffect(syncPending, []);
+  useEffect(() => {
+    if (!pending || isRetryExpired(pending)) return;
+    const timer = setTimeout(syncPending, pending.expiresAt - Date.now());
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  const canRetry = (record: L1PendingExport) => {
+    const result = investigationResults[record.commandKey];
+    return !!result && "receipt" in result && result.receipt === null && !record.replayRejection
+      && fundInvestigationAccess(record).canRead && !!ctx.canExport && !isRetryExpired(record) && !!record.operator;
+  };
 
   const sourceUnavailable = Boolean(ctx.biError || ctx.biLoading || !source || source.status !== "ready");
   const exportData = source ? source.data : ctx.biData?.l1;
@@ -257,16 +270,17 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
         : !isLOutcomeUnknownError(cause) && !failure.reasonCode?.startsWith("IDEMPOTENCY_")
           && isDeterministicRejection(failure.status ?? 0);
       const unknown = !rejected;
-      if (rejected) pendingExports.forget(EXPORT_SCOPE, key);
+      if (rejected && retained) pendingExports.markReplayRejected(EXPORT_SCOPE, key, displayAdminError(cause));
+      else if (rejected) pendingExports.forget(EXPORT_SCOPE, key);
       syncPending();
       if (!unknown) throw cause;
-      ctx.toast("结果未知，不要重新导出。到页面上方按原操作重试。", "warn");
+      ctx.toast("结果未知，不要重新导出。请到页面上方查询原操作。", "warn");
       return;
     }
     pendingExports.forget(EXPORT_SCOPE);
     syncPending();
-    setRetryRejected(false);
     setRetryNote("");
+    setFailed(null);
     setFinished(mode);
     await ctx.reloadBi?.();
     ctx.toast(reach(EXPORT_PAGE, "bi_l5_read") ? `已提交导出，生成后到「${pageName}」下载` : "已提交导出，文件生成后才能下载", "success");
@@ -283,6 +297,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
       statedBrief: { impact: "生成一个导出任务，不改任何数据，操作记录里留痕。", check: query.granularity ? "看注册时间和分组对不对。" : "看时间范围对不对。" },
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       reasonPlaceholder: "写这份数据给谁、做什么用，例如：给增长组做周会复盘",
+      initialReason: failed && isPendingCommandOwnedBy(failed) ? failed.reason : undefined,
       facts: (
         <Facts>
           <Fact k="范围">{mode === "totals" ? "当前累计" : queryScope(query)}</Fact>
@@ -305,6 +320,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
 
   /** 按原操作重试：同命令号、同内容、同理由，不接受新输入。后端明确拒绝才给解除。 */
   const retry = async (record: L1PendingExport) => {
+    if (retrying) return;
     // 到期和读不到记录都不是结果，不解除，也不重发（OP-96）。解除只在重试被后端明确拒绝之后。
     if (record.expiresAt <= Date.now()) {
       syncPending();
@@ -322,31 +338,36 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
       setRetryNote(L1_EXPORT_ORIGINAL_INCOMPLETE);
       return;
     }
+    if (!canRetry(record)) return;
     setRetrying(true);
-    setRetryRejected(false);
     setRetryNote("");
+    setInvestigationResults(current => {
+      const next = { ...current };
+      delete next[record.commandKey];
+      return next;
+    });
     try {
       await send(record.mode, record.input, record.reason, record.label, record.commandKey);
     } catch (cause) {
-      if (isExplicitRejection(cause)) { ctx.toast(`原操作被拒绝，记录已解除：${displayAdminError(cause)}`, "warn"); return; }
       setRetryNote(`重试被拒绝：${cause instanceof Error ? displayAdminError(cause) : "原因未知"} 这说明不了原操作的结果，记录继续保留。`);
-      setRetryRejected(isExplicitRejection(cause));
     } finally {
       setRetrying(false);
     }
   };
 
-  const [investigationResults, setInvestigationResults] = useState<Record<string, FundInvestigationOutcome>>({});
   const checkInvestigation = async (record: L1PendingExport, evidence?: FundCommandEvidence) => {
+    if (retrying) return;
     setRetrying(true);
     try {
       const receipt = await checkFundCommand(record, evidence);
       setInvestigationResults(current => ({ ...current, [record.commandKey]: { receipt } }));
-      if (fundCommandSettled(receipt)) {
+      const failed = fundCommandResult(receipt) === "REJECTED" || eCommandRollbackConfirmed(receipt);
+      if (fundCommandSettled(receipt) || failed) {
         pendingExports.forget(record.fingerprint, record.commandKey);
-        setSettled(current => [...current.filter(item => item.key !== record.commandKey), { key: record.commandKey, label: record.label, status: receipt!.originalStatus }]);
+        if (failed) setFailed(record);
+        else setSettled(current => [...current.filter(item => item.key !== record.commandKey), { key: record.commandKey, label: record.label, status: receipt!.originalStatus }]);
         syncPending();
-        setRetryRejected(false); setRetryNote("");
+        setRetryNote("");
         reread();
       }
       return receipt;
@@ -375,17 +396,18 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
     notices: <>
       <FundRecoveryPanel settled={settled} onDismissSettled={key => setSettled(current => current.filter(item => item.key !== key))}
         link={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=L">到操作记录与审批核对</Link> : undefined}
-        rows={pending ? [{ key: pending.commandKey, title: pending.label, record: pending, outcome: investigationResults[pending.commandKey], createdAt: pending.createdAt, expired, canRetry: !expired && !!ctx.canExport && !!pending.operator,
+        rows={pending ? [{ key: pending.commandKey, title: pending.label, record: pending, outcome: investigationResults[pending.commandKey], createdAt: pending.createdAt, expired, canRetry: canRetry(pending),
           copy: { where: `「${pageName}」` },
           actions: <>
             <FundCheckButtons record={pending} outcome={investigationResults[pending.commandKey]} expired={expired} busy={retrying} onCheck={() => void checkInvestigation(pending).catch(() => undefined)} onClose={() => setClosing(true)} />
-            {!expired && <Button size="sm" loading={retrying} disabledReason={!ctx.canExport ? "这个账号已没有导出权限，请有权限的同事处理" : undefined} onClick={() => void retry(pending)}>按原操作重试</Button>}
+            {!expired && ctx.canExport && <Button size="sm" loading={retrying} disabledReason={pending.replayRejection ? "后台已拒绝重试，请先核实原操作。" : !canRetry(pending) ? "先查询原操作，明确查不到才能重试" : undefined} onClick={() => void retry(pending)}>按原操作重试</Button>}
           </>,
           detail: <>
             <p>任务可能已经生成，不要重新导出。{!expired && !ctx.canExport ? "这个账号已没有导出权限，不能重试，请有权限的同事处理。" : ""}{exportPage(`到「${pageName}」核对`)}</p>
             {!expired && retryNote && <p><KeepText text={retryNote} /></p>}
           </>,
           tech: `理由 ${pending.reason}` }] : []} />
+      {failed && isPendingCommandOwnedBy(failed) && !pending && <Notice tone="danger" title="关键指标导出失败">请核对导出范围和理由后重新确认。</Notice>}
       {finished && !pending && (
         <Notice tone="ok" title={finished === "series" ? "关键指标趋势已提交导出" : "关键指标当前汇总已提交导出"} action={<Button size="sm" onClick={() => setFinished(null)}>知道了</Button>}>
           任务生成后才能下载。{exportPage(`到「${pageName}」下载`)}

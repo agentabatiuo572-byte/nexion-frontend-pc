@@ -20,6 +20,7 @@ export type PendingL3Detail = PendingMutationRecord & {
   owner: string;
   request: L3DetailRequest;
   reportId?: string;
+  reportStatus?: "PENDING" | "GENERATING" | "EXPIRED";
 };
 
 // One store for the page and its recovery path. The exact serialized request is
@@ -37,6 +38,7 @@ export const l3DetailCommands = createPendingMutationStore<PendingL3Detail>({
       && request.fields.split(",").every(field => L3_FINANCE_DETAIL_FIELDS.includes(field as typeof L3_FINANCE_DETAIL_FIELDS[number]))
       && [request.recipient, request.ticket, request.reason, request.operator].every(value => typeof value === "string" && value.trim().length > 0)
       && record.fingerprint === JSON.stringify(request)
-      && (record.reportId === undefined || typeof record.reportId === "string" && /^EXP-[A-Z0-9]{8}$/.test(record.reportId));
+      && (record.reportId === undefined || typeof record.reportId === "string" && /^EXP-[A-Z0-9]{8}$/.test(record.reportId))
+      && (record.reportStatus === undefined || !!record.reportId && ["PENDING", "GENERATING", "EXPIRED"].includes(record.reportStatus));
   },
 });
