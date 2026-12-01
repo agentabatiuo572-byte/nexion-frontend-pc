@@ -643,6 +643,7 @@ const D1_RETAINED_CREGIS_WRITES = [
   /^\/cregis\/(?:addresses\/(?:policy|provision)|reconciliation\/run|review-cases(?:\/[1-9]\d*\/decision)?|exception-ownership\/challenges)$/,
   D1_CREGIS_SWITCH_PATH,
   /^\/cregis\/exception-claims(?:\/[1-9]\d*\/decision)?$/,
+  /^\/cregis\/address-resolutions\/[1-9]\d{0,18}(?:\/[1-9]\d{0,18}\/decision)?$/,
   /^\/cregis\/refunds\/(?:fee-policy\/cases(?:\/[1-9]\d*\/decision)?|cases(?:\/[1-9]\d*\/(?:decision|recover|retry))?)$/,
   /^\/cregis\/reorg\/(?:incidents\/[1-9]\d*\/proposals|proposals\/[1-9]\d*\/decision)$/,
   /^\/cregis\/auto-forward\/(?:policy|tasks\/[1-9]\d*\/recover)$/,
@@ -670,6 +671,7 @@ export function d1CommandObject(path: string, body = "") {
   if (parsed.action === "PAUSE") return `${route}|PAUSE|network=${params.get("network") ?? parsed.network ?? "BEP20"}`;
   // 入金 CID 在项目内唯一。同一 CID 的未决提案不能因改选网络或旧请求省略网络而另发新命令。
   if (route === "/cregis/review-cases" && parsed.cid != null) return `${route}|cid=${String(parsed.cid)}`;
+  if (route.startsWith("/cregis/address-resolutions/")) return route.split("/").slice(0, 4).join("/");
   const ids = D1_IDENTITY_FIELDS.flatMap(field => {
     const value = params.get(field) ?? parsed[field];
     return value === undefined || value === null || value === "" ? [] : [`${field}=${String(value)}`];
