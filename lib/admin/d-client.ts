@@ -518,23 +518,30 @@ export interface D4Bill {
   subtype: string;
   asset: string;
   direction: string;
-  amount: number;
-  balanceAfter: number;
+  amount: string;
+  balanceAfter: string;
   status: string;
   remark: string;
   createdAt: string;
   updatedAt: string;
+  /** B165：当前专属客服名字。null 表示未绑定，无键表示旧后端。 */
+  supportAdvisorName?: string | null;
 }
+
+/** 全平台账单的一页。advisorColumn 是 B165 新后端的标记：筛到 0 条也据此出「专属客服」列。 */
+export type D4BillPage = PageResult<D4Bill> & { advisorColumn?: true };
 
 export interface D4UserLedger {
   userId: number;
   userNo: string;
   nickname: string;
+  /** B165：按用户查账单时放在账单页的顶层。 */
+  supportAdvisorName?: string | null;
   rows: D4Bill[];
   total: number;
-  totals: Record<string, number>;
-  categoryTotals: Record<string, number>;
-  balance: Record<string, number>;
+  totals: Record<string, string>;
+  categoryTotals: Record<string, string>;
+  balance: Record<string, string>;
   sources: string[];
 }
 
@@ -542,8 +549,8 @@ export type D4BillType = "swap" | "topup" | "withdraw" | "earning" | "commission
 
 export interface D4RunningBalanceRow {
   bill: D4Bill;
-  expectedBalanceAfter: number | null;
-  difference: number;
+  expectedBalanceAfter: string | null;
+  difference: string;
   breakDetected: boolean;
   settlementBucket: "SETTLED" | "UNSETTLED";
 }
@@ -552,13 +559,13 @@ export interface D4RunningBalance {
   userId: number;
   total: number;
   rows: D4RunningBalanceRow[];
-  openingBalances: Record<string, number>;
-  closingBalances: Record<string, number>;
+  openingBalances: Record<string, string>;
+  closingBalances: Record<string, string>;
   breakCount: number;
   unsettledCount: number;
   reconciliationScope: "CURRENT_WALLET" | "HISTORICAL_RANGE";
   reconciliationNote: string;
-  reconciliation: Record<"USDT" | "UVT", number> | null;
+  reconciliation: Record<"USDT" | "UVT", string> | null;
   balanced: boolean;
   sources: string[];
 }
@@ -902,7 +909,10 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     throw new Error("财务服务请求超时，请检查连接后重试");
   }
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
-  const result = (await response.json().catch(() => null)) as ApiResult<T> | null;
+  const payload = base === "bills" && method === "GET"
+    ? response.text().then(parseD4AmountJson)
+    : response.json();
+  const result = (await payload.catch(() => null)) as ApiResult<T> | null;
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   if (!response.ok || !result || result.code !== 0) {
     if (isAdminAuthFailure(response.status, result?.message)) {
@@ -1982,8 +1992,23 @@ function d4Number(value: unknown, field: string): number {
   return parsed;
 }
 
-function d4OptionalNumber(value: unknown, field: string): number | null {
-  return value === null || value === undefined ? null : d4Number(value, field);
+/** D4 can return BigDecimal as JSON numbers. Quote only the monetary keys before parsing (TX-20). */
+function parseD4AmountJson(text: string) {
+  return JSON.parse(text.replace(
+    /("(?:sums|categorySums|openingBalances|closingBalances|reconciliation)"\s*:\s*\{(?:[^"{}]|"(?:\\.|[^"\\])*")*\})|("(?:amount|balanceAfter|expectedBalanceAfter|difference|currentUsdtBalance|currentNexBalance)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+    (token, amountMap: string | undefined, key: string | undefined, amount: string | undefined) => {
+      if (amountMap) return amountMap.replace(
+        /("(?:[a-z_]+:)?[A-Z][A-Z0-9]{1,15}"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+        (entry, assetKey: string | undefined, value: string | undefined) => assetKey ? `${assetKey}"${value}"` : entry,
+      );
+      return key ? `${key}"${amount}"` : token;
+    },
+  ));
+}
+
+function d4Amount(value: unknown, field: string): string {
+  if (typeof value !== "string" || !/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d{1,3})?$/.test(value)) d4Invalid(field);
+  return value;
 }
 
 function d4Integer(value: unknown, field: string, min = 0): number {
@@ -1997,20 +2022,25 @@ function d4Boolean(value: unknown, field: string): boolean {
   return value;
 }
 
-function normalizeBill(value: unknown): D4Bill {
+function d4AdvisorName(row: Record<string, unknown>, field: string) {
+  if (!Object.hasOwn(row, "supportAdvisorName")) return {};
+  return { supportAdvisorName: row.supportAdvisorName === null ? null : d4String(row.supportAdvisorName, `${field}.supportAdvisorName`) };
+}
+
+function normalizeBill(value: unknown, includeAdvisor = false): D4Bill {
   const row = d4Object(value, "bill");
   const billType = d4String(row.billType, "bill.billType") as D4BillType;
   if (!D4_BILL_TYPES.has(billType)) d4Invalid("bill.billType");
   const asset = d4String(row.asset, "bill.asset").toUpperCase();
-  if (!["USDT", "UVT"].includes(asset)) d4Invalid("bill.asset");
+  if (!/^[A-Z][A-Z0-9]{1,15}$/.test(asset)) d4Invalid("bill.asset");
   const direction = d4String(row.direction, "bill.direction").toUpperCase();
   if (!["IN", "OUT", "CREDIT", "DEBIT"].includes(direction)) d4Invalid("bill.direction");
   const bizType = d4String(row.bizType, "bill.bizType");
   if (billType === "purchase" && (bizType.trim().toUpperCase() !== "ORDER_PURCHASE" || !["OUT", "DEBIT"].includes(direction))) {
     d4Invalid("bill.purchase");
   }
-  const amount = d4Number(row.amount, "bill.amount");
-  if (amount < 0) d4Invalid("bill.amount");
+  const amount = d4Amount(row.amount, "bill.amount");
+  if (amount.startsWith("-") && /[1-9]/.test(amount.split(/[eE]/)[0])) d4Invalid("bill.amount");
   return {
     id: d4Integer(row.id, "bill.id", 1),
     userId: d4Integer(row.userId, "bill.userId", 0),
@@ -2023,22 +2053,28 @@ function normalizeBill(value: unknown): D4Bill {
     asset,
     direction,
     amount,
-    balanceAfter: d4Number(row.balanceAfter, "bill.balanceAfter"),
+    balanceAfter: d4Amount(row.balanceAfter, "bill.balanceAfter"),
     status: d4String(row.status, "bill.status"),
     remark: d4OptionalString(row.remark, "bill.remark"),
     createdAt: d4String(row.createdAt, "bill.createdAt"),
     updatedAt: d4String(row.updatedAt, "bill.updatedAt"),
+    ...(includeAdvisor ? d4AdvisorName(row, "bill") : {}),
   };
 }
 
-function normalizeD4Page(value: unknown): PageResult<D4Bill> {
+function normalizeD4Page(value: unknown): D4BillPage {
   const raw = d4Object(value, "page");
   if (!Array.isArray(raw.records)) d4Invalid("page.records");
+  const hasAdvisor = Object.hasOwn(raw, "advisorColumn");
+  if (hasAdvisor && raw.advisorColumn !== true) d4Invalid("page.advisorColumn");
+  const records = raw.records.map(row => normalizeBill(row, true));
+  if (records.some(row => Object.hasOwn(row, "supportAdvisorName") !== hasAdvisor)) d4Invalid("bill.supportAdvisorName");
   return {
+    ...(hasAdvisor ? { advisorColumn: true as const } : {}),
     total: d4Integer(raw.total, "page.total"),
     pageNum: d4Integer(raw.pageNum, "page.pageNum", 1),
     pageSize: d4Integer(raw.pageSize, "page.pageSize", 1),
-    records: raw.records.map(normalizeBill),
+    records,
   };
 }
 
@@ -2695,20 +2731,21 @@ export async function fetchD4UserLedger(userId: number, range?: Pick<D4BillQuery
   if (!Array.isArray(raw.rows)) d4Invalid("userLedger.rows");
   const rawSums = d4Object(raw.sums, "userLedger.sums");
   const rawCategories = d4Object(raw.categorySums, "userLedger.categorySums");
-  const numericRecord = (source: Record<string, unknown>, field: string) => Object.fromEntries(
-    Object.entries(source).map(([key, value]) => [key, d4Number(value, `${field}.${key}`)]),
+  const amountRecord = (source: Record<string, unknown>, field: string) => Object.fromEntries(
+    Object.entries(source).map(([key, value]) => [key, d4Amount(value, `${field}.${key}`)]),
   );
   return {
     userId: d4Integer(raw.userId, "userLedger.userId", 1),
     userNo: d4String(raw.userNo, "userLedger.userNo"),
     nickname: d4OptionalString(raw.nickname, "userLedger.nickname"),
-    rows: raw.rows.map(normalizeBill),
+    ...d4AdvisorName(raw, "userLedger"),
+    rows: raw.rows.map(row => normalizeBill(row)),
     total: d4Integer(raw.total, "userLedger.total"),
-    totals: numericRecord(rawSums, "userLedger.sums"),
-    categoryTotals: numericRecord(rawCategories, "userLedger.categorySums"),
+    totals: amountRecord(rawSums, "userLedger.sums"),
+    categoryTotals: amountRecord(rawCategories, "userLedger.categorySums"),
     balance: {
-      USDT: d4Number(raw.currentUsdtBalance, "userLedger.currentUsdtBalance"),
-      UVT: d4Number(raw.currentNexBalance, "userLedger.currentNexBalance"),
+      USDT: d4Amount(raw.currentUsdtBalance, "userLedger.currentUsdtBalance"),
+      UVT: d4Amount(raw.currentNexBalance, "userLedger.currentNexBalance"),
     },
     sources: Array.isArray(raw.sources) ? raw.sources.map((item, index) => d4String(item, `userLedger.sources.${index}`)) : d4Invalid("userLedger.sources"),
   } satisfies D4UserLedger;
@@ -2734,8 +2771,8 @@ export async function fetchD4RunningBalance(
   if (reconciliationScope === "CURRENT_WALLET") {
     const values = d4Object(raw.reconciliation, "runningBalance.reconciliation");
     reconciliation = {
-      USDT: d4Number(values.USDT, "runningBalance.reconciliation.USDT"),
-      UVT: d4Number(values.UVT, "runningBalance.reconciliation.UVT"),
+      USDT: d4Amount(values.USDT, "runningBalance.reconciliation.USDT"),
+      UVT: d4Amount(values.UVT, "runningBalance.reconciliation.UVT"),
     };
   } else if (raw.reconciliation !== null) {
     d4Invalid("runningBalance.reconciliation");
@@ -2744,9 +2781,9 @@ export async function fetchD4RunningBalance(
     userId: d4Integer(raw.userId, "runningBalance.userId", 1),
     total: d4Integer(raw.total, "runningBalance.total"),
     openingBalances: Object.fromEntries(Object.entries(d4Object(raw.openingBalances, "runningBalance.openingBalances"))
-      .map(([asset, value]) => [asset, d4Number(value, `runningBalance.openingBalances.${asset}`)])),
+      .map(([asset, value]) => [asset, d4Amount(value, `runningBalance.openingBalances.${asset}`)])),
     closingBalances: Object.fromEntries(Object.entries(d4Object(raw.closingBalances, "runningBalance.closingBalances"))
-      .map(([asset, value]) => [asset, d4Number(value, `runningBalance.closingBalances.${asset}`)])),
+      .map(([asset, value]) => [asset, d4Amount(value, `runningBalance.closingBalances.${asset}`)])),
     rows: raw.rows.map((value, index) => {
       const row = d4Object(value, `runningBalance.rows.${index}`);
       const settlementBucket = d4String(
@@ -2758,8 +2795,8 @@ export async function fetchD4RunningBalance(
       }
       return {
         bill: normalizeBill(row.bill),
-        expectedBalanceAfter: d4OptionalNumber(row.expectedBalanceAfter, `runningBalance.rows.${index}.expectedBalanceAfter`),
-        difference: d4Number(row.difference, `runningBalance.rows.${index}.difference`),
+        expectedBalanceAfter: row.expectedBalanceAfter == null ? null : d4Amount(row.expectedBalanceAfter, `runningBalance.rows.${index}.expectedBalanceAfter`),
+        difference: d4Amount(row.difference, `runningBalance.rows.${index}.difference`),
         breakDetected: d4Boolean(row.breakDetected, `runningBalance.rows.${index}.breakDetected`),
         settlementBucket: settlementBucket as D4RunningBalanceRow["settlementBucket"],
       };

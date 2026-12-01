@@ -22,6 +22,7 @@ import { permLabel, menuLabel } from "@/lib/admin/rbac-labels";
 import type { DisclosureVersionItemView } from "@/lib/admin/i-client";
 import { INTERFACE_LANGUAGES } from "@/lib/admin/platform-experience-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { parseSponsorTicketSnapshot, SPONSOR_OP, type SponsorTicketSnapshot } from "./c1-sponsor-contract";
 import {
   buildA2FilterQuery,
   resolveA2AuditObject,
@@ -99,6 +100,10 @@ interface BackendTicket {
   roleGrantsDiff?: unknown;
   disclosureReview?: unknown;
   v8PromotionSnapshot?: unknown;
+  /** C1 修改邀请人（B166）提交时的快照和执行结果。 */
+  sponsorChangeSnapshot?: unknown;
+  sponsorChangeResult?: unknown;
+  staleReasons?: unknown;
   ruleTaskAction?: A2RuleTaskAction | null;
   approveDeniedCode?: number | null;
   approveDeniedMessage?: string | null;
@@ -135,6 +140,9 @@ interface BackendTicket {
 }
 
 interface BackendHistory {
+  sponsorChangeSnapshot?: unknown;
+  sponsorChangeResult?: unknown;
+  staleReasons?: unknown;
   ruleTaskAction?: A2RuleTaskAction | null;
   operationCode?: string | null;
   resultSkuId?: string | null;
@@ -285,6 +293,7 @@ export interface A2OperationRow {
   roleGrantsReview: A2RoleGrantsReview | null;
   disclosureReview?: I5DisclosureReview;
   v8PromotionSnapshot?: V8PromotionSnapshot;
+  sponsorChangeSnapshot?: SponsorTicketSnapshot;
   ruleTaskAction?: A2RuleTaskAction;
   approveDeniedMessage?: string;
   rejectDeniedMessage?: string;
@@ -328,6 +337,7 @@ export interface A2OperationRow {
 }
 
 export interface A2OperationHistory {
+  sponsorChangeSnapshot?: SponsorTicketSnapshot;
   ruleTaskAction?: A2RuleTaskAction | null;
   operationCode?: string | null;
   resultSkuId?: string;
@@ -758,6 +768,16 @@ function optionalIdentifier(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "sponsorChangeSnapshot" | "sponsorChangeResult" | "staleReasons">, status: string) {
+  if (ticket.operationCode !== SPONSOR_OP) return undefined;
+  const snapshot = ticket.sponsorChangeSnapshot;
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return undefined;
+  const value = "preview" in snapshot ? snapshot
+    : { preview: snapshot, result: ticket.sponsorChangeResult, staleReasons: ticket.staleReasons };
+  try { return parseSponsorTicketSnapshot(value, status); }
+  catch { return undefined; }
+}
+
 function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2OperationRow {
   if (typeof ticket.canApprove !== "boolean" || typeof ticket.canReject !== "boolean") throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
   if (ticket.objDisplayName != null && typeof ticket.objDisplayName !== "string") throw new Error("A2_TICKET_OBJECT_DISPLAY_NAME_INVALID");
@@ -812,6 +832,9 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     roleGrantsReview: roleGrantsDiff ? roleGrantsReview(roleGrantsDiff) : null,
     disclosureReview: readI5DisclosureReview(ticket.disclosureReview, ticket.operationCode),
     v8PromotionSnapshot: readV8PromotionSnapshot(ticket.v8PromotionSnapshot),
+    ...(ticket.operationCode === SPONSOR_OP ? {
+      sponsorChangeSnapshot: readSponsorSnapshot(ticket, normalizeStatus(ticket.status)),
+    } : {}),
     ruleTaskAction: ticket.ruleTaskAction ?? undefined,
     approveDeniedMessage: ticket.approveDeniedMessage ? formatAdminApiError(ticket.approveDeniedMessage, "这个账号没有批准这张单的权限") : undefined,
     rejectDeniedMessage: ticket.rejectDeniedMessage ? formatAdminApiError(ticket.rejectDeniedMessage, "这个账号没有驳回这张单的权限") : undefined,
@@ -961,9 +984,14 @@ async function normalizeOverview(data: BackendOverview | null | undefined): Prom
       weeklyWithdrawn: toNumber(stats.weeklyWithdrawn),
     },
     operationQueue: await withRoleGrantsNames((data?.operationQueue ?? []).map(ticket => fromTicket(ticket, true))),
-    operationHistory: (data?.operationHistory ?? []).map((row) => ({ ...row,
-      resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
-    })),
+    operationHistory: (data?.operationHistory ?? []).map(row => {
+      const { sponsorChangeSnapshot, sponsorChangeResult, staleReasons, ...history } = row;
+      return {
+        ...history,
+        ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row, row.st) } : {}),
+        resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
+      };
+    }),
     mechanismParams: (data?.mechanismParams ?? []).map((row) => ({ ...row, locked: !!row.locked })),
     confirmCategories: (data?.confirmCategories ?? []).map((row) => ({ ...row })),
     recentLogs: (data?.recentLogs ?? []).map(fromLog),
@@ -1146,6 +1174,7 @@ export async function approveA2Operation(operationId: string, reason: string, co
     try { ticket = fromTicket(row); }
     catch (error) {
       if (commandKey && operationCode === "e1_sku_create") throw new A2OutcomeUncertainError(E1_CREATE_NUMBER_UNREAD, commandKey);
+      if (commandKey && operationCode === SPONSOR_OP) throw new A2OutcomeUncertainError("C1_SPONSOR_RESPONSE_INVALID", commandKey);
       throw error;
     }
   } catch (error) {

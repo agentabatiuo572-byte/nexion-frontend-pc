@@ -1,6 +1,7 @@
 import { LEGACY_SKU_MODEL_UNRECOGNIZED_REASON } from "./device-monthly-target.ts";
 import { eventRuleMissingLabel } from "./event-rule-form.ts";
 import { SKU_TAGLINE_VI_HAN_ERROR } from "./e1-product-copy.ts";
+import { SPONSOR_FIND_REJECT } from "./c1-sponsor-contract";
 
 /** APP_TEXT_CHINESE_NOT_ALLOWED 回来的字段写成运营认得的名字；认不出的只写通用那句。 */
 const APP_TEXT_FIELD_LABELS: Record<string, string> = {
@@ -11,6 +12,19 @@ const APP_TEXT_FIELD_LABELS: Record<string, string> = {
 const COVERAGE_REDLINE_MESSAGE = "当前兑付覆盖率没有达到资金红线，或权威覆盖率未可靠读取；请先核对资金状态后再申请放大奖励。";
 
 export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
+  ...SPONSOR_FIND_REJECT,
+  SPONSOR_PREVIEW_STALE: "影响范围已变化，这次没有提交。请看最新影响后重新提交。",
+  SPONSOR_CHANGE_STALE: "批准时核对发现情况变了，系统已驳回，邀请人没有改。要改请重新发起。",
+  SPONSOR_SNAPSHOT_INVALID: "这张审批单记下的变更内容读不出来，不能批准。请驳回后重新发起。",
+  VRANK_MEMBER_UPDATE_FAILED: "团队等级没有更新成功，这次操作没有生效。请稍后重试，一直失败请联系值班人员。",
+  VRANK_LEVEL_LOG_INSERT_FAILED: "等级变更记录没有写成功，这次操作没有生效。请稍后重试，一直失败请联系值班人员。",
+  SUPPORT_RULES_MISSING: "专属客服的分配规则还没设置，暂时不能换绑。请先让客服主管设置后再试。",
+  SUPPORT_ASSIGNMENT_NOT_RECORDED: "专属客服绑定没有写成功，这次操作没有生效。请稍后重试。",
+  WALLET_SOURCE_MISSING: "钱包记录暂时缺失，余额无法确认。",
+  F5_COMMISSION_STATE_CONFLICT: "批准时核对发现这笔奖励的状态已经变了，系统已驳回。请按最新状态重新发起。",
+  PRODUCT_SERIES_REVISION_CONFLICT: "系列清单已有更新，请刷新后重新核对。",
+  C1_SPONSOR_RESPONSE_INVALID: "收到的数据不完整，已停止显示。请重新读取。",
+  C1_SPONSOR_STORAGE_UNAVAILABLE: "浏览器存不下这次操作，本次没有发送。请检查存储设置后重试。",
   APP_TEXT_CHINESE_NOT_ALLOWED: "显示给 App 用户的文字不能包含中文，请改成英文",
   NOTIFICATION_CAMPAIGN_COPY_NOT_SAVED: "通知草稿的写入结果未确认，请保留原内容重试，系统会沿用原操作编号。",
   PLATFORM_OPERATING_LANGUAGES_NOT_SAVED: "其他设置已保存，但发布必填语言没有按你的选择保存；请刷新后核对，再重新保存。",

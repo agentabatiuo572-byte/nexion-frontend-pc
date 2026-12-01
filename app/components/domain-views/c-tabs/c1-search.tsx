@@ -6,20 +6,30 @@
  * 点一行进 /users/search/<userNo> 的用户详情；冻结、调余额、安全处理在 C2、C3、C5 和详情的处理入口。
  */
 import Link from "next/link";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, Users, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
-  BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, Modal, Notice, PageHeader,
-  Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
+  BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
+  Fold, Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
-import { InviterCell } from "@/app/components/invitation/invitation-view";
+import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { inviterView } from "@/app/components/invitation/wiring";
-import { SupportAdvisorCell } from "@/app/components/support-advisor-view";
+import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
+import { C1FundsDrawer } from "./c1-funds-drawer";
+import { SponsorChangeModal, SponsorPendingBar, type SponsorBarPhase } from "./c1-sponsor-change";
+import {
+  canProposeSponsorChange, listKnownSponsorTickets, listSponsorPending, querySponsorProposal, refreshKnownSponsorTickets,
+  releaseSponsorChange, retrySponsorChange, sponsorAuditHref, sponsorReplayRejection, submitSponsorChange,
+  type SponsorFindInput, type SponsorLock, type SponsorPendingRecord,
+} from "@/lib/admin/c1-sponsor-change";
+import { getC1PageGuide } from "@/lib/admin/page-guides";
+import { gapped, useEvenGaps } from "../even-gaps";
 import {
   exportUserProfilesCsv,
+  canReadC1LoginIp,
   fetchC1Overview,
   fetchUserProfilesPage,
   UsersRequestError,
@@ -70,7 +80,7 @@ const REASON_FORMAT = "操作理由不能以 { 或 [ 开头，也不能带网址
 /** 后端按角色给列：这三个角色 15 列，含风险分、设备数和余额，其他能导出的账号 9 列（OpsUserService.exportProfileExcel）。 */
 const FULL_EXPORT_ROLES = ["superadmin", "risk", "auditor"];
 const CHIP_PREFIX: Record<FilterKey, string> = {
-  tier: "用户分层", vRank: "团队等级", referralCode: "推荐码", riskBand: "风险等级",
+  tier: "用户分层", vRank: "团队等级", referralCode: "邀请码", riskBand: "风险等级",
   depositMin: "累计充值 ≥", depositMax: "累计充值 ≤", usdtMin: "USDT 余额 ≥", usdtMax: "USDT 余额 ≤", nexMin: "UVT 余额 ≥", nexMax: "UVT 余额 ≤",
   joinedFrom: "注册日期起", joinedTo: "注册日期止",
 };
@@ -85,7 +95,22 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon 
   BANNED: { label: "封禁", tone: "danger", icon: ShieldAlert },
 };
 const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon: CircleHelp };
-const SEARCH_EXPLAIN = "可以搜用户编码、系统编号、昵称、推荐码、脱敏手机号（138****8010）和手机号哈希。为保护隐私，不能按完整手机号查。停止输入后自动查询。";
+const SEARCH_EXPLAIN = "可搜用户编码、系统编号、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。为保护隐私，不能按完整手机号查。";
+/** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
+/** 列偏好 v2（PLAN P11）：第一次用时继承同账号在 v1 里对专属客服、设备两列的选择，新列用新默认。 */
+const COLUMNS_ID = "c1-users-v2";
+function inheritColumnChoice(adminId: number | undefined, advisorAccount: boolean) {
+  const key = (id: string) => `nexion-admin-table-columns-v1:${adminId ?? "anonymous"}:${id}`;
+  try {
+    if (window.localStorage.getItem(key(COLUMNS_ID)) !== null) return;
+    const old: unknown = JSON.parse(window.localStorage.getItem(key("c1-users")) ?? "null");
+    if (!Array.isArray(old)) return;
+    const hidden = ["registered", ...(old.includes("device") ? ["device"] : []), ...(advisorAccount && old.includes("advisor") ? ["advisor"] : [])];
+    window.localStorage.setItem(key(COLUMNS_ID), JSON.stringify(hidden));
+  } catch {
+    // 读不到或存不下时用新默认列（CP-85）。
+  }
+}
 const RETRY_EXPLAIN = "按原操作重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
 
 const exportStore = createPendingMutationStore<PendingExport>({
@@ -128,7 +153,6 @@ function riskOf(value: unknown): { label: string; tone: StateTone; icon: LucideI
 
 /** 余额原值的字符串，不经过舍入。读不到返回 null。 */
 function rawAmount(value: unknown): string | null {
-  if (typeof value === "number") return Number.isFinite(value) ? value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 }) : null;
   if (typeof value === "string" && /^-?\d+(\.\d+)?$/.test(value.trim())) return value.trim();
   return null;
 }
@@ -343,7 +367,33 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [listReload, setListReload] = useState(0);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 后端按角色裁掉字段（UserProfileListView）：读到相应字段才显示列及选项；零行不推断可见，读取中沿用上一次。
-  const [shape, setShape] = useState({ balance: false, device: false });
+  const [shape, setShape] = useState({ balance: false, device: false, funds: false });
+  // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
+  const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
+  // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
+  const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
+  /** 待确认条上点「重新发起」时带上的原查找方式（codex F09）；从「⋯」打开时不带。 */
+  const [restartFind, setRestartFind] = useState<SponsorFindInput | undefined>(undefined);
+  // 按当前操作者恢复这个标签页中的原操作，已查到终态的回执继续显示到离开本页。
+  const [sponsorAttempts, setSponsorPending] = useState<{
+    record: SponsorPendingRecord; phase: SponsorBarPhase; ticketId?: string; staleReasons?: readonly string[];
+    replayRejection?: ReturnType<typeof sponsorReplayRejection>; querying: boolean; retrying: boolean;
+  }[]>([]);
+  const adminId = session?.adminId;
+  const [knownSponsor, setKnownSponsor] = useState<{ adminId?: number; tickets: ReturnType<typeof listKnownSponsorTickets> }>({ tickets: [] });
+  const [sponsorAccessLost, setSponsorAccessLost] = useState<{ adminId?: number; cause: "permission" | "unavailable" } | null>(null);
+  const sponsorPending = sponsorAttempts.filter(item => item.record.commandOwnerId === adminId);
+  useEffect(() => {
+    setSponsorPending(listSponsorPending().map(record => ({
+      record, phase: "unknown", ticketId: record.ticketSeen,
+      replayRejection: sponsorReplayRejection(record), querying: false, retrying: false,
+    })));
+    setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
+    void refreshKnownSponsorTickets(adminId).then(() => {
+      if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
+    });
+    setInviterFor(null);
+  }, [adminId]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewFailed, setOverviewFailed] = useState(false);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -371,7 +421,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     const requestId = ++listRequest.current;
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
-      setShape({ balance: false, device: false });
+      setShape({ balance: false, device: false, funds: false });
       setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
       return;
     }
@@ -381,7 +431,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
       setReadAt(Date.now());
-      if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt)), device: data.records.some((row) => present(row.deviceCount)) });
+      if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
+        funds: data.records.some((row) => row.funds !== undefined) });
       const pages = Math.max(1, Math.ceil(data.total / pageSize));
       if (page > pages) setPage(pages);
     }, (error) => {
@@ -495,8 +546,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const refresh = () => {
     setListReload((value) => value + 1);
     setOverviewReload((value) => value + 1);
+    void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets);
   };
 
+  const profileHref = (userNo: string, returnTo: string) =>
+    `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const openProfile = (profile: User360Profile) => {
     const userNo = textOf(profile.userNo, "");
     if (!userNo) {
@@ -504,10 +558,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       return;
     }
     const returnTo = `${window.location.pathname}${window.location.search}`;
-    router.push(`/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`);
+    router.push(profileHref(userNo, returnTo));
   };
 
   const shown = list?.key === listKey ? list.data : null;
+  const listReturnTo = `/users/search${searchParams.size ? `?${searchParams.toString()}` : ""}`;
   const total = shown?.total ?? 0;
   const exportBlocked = !canRead ? "导出要先能查看用户名单，请管理员开通「查看用户资料」"
     : listLoading && !shown ? "名单还在读取，读完再导出"
@@ -690,28 +745,84 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const showBalance = shape.balance;
   const showDevice = shape.device;
-  const columns = useTableColumns("c1-users", [
+  const showFunds = shape.funds;
+  const showIp = canReadC1LoginIp(session?.role) && rows.some(row => Object.hasOwn(row, "lastLoginIp"));
+  // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
+  useMemo(() => inheritColumnChoice(session?.adminId, advisorAccount), [session?.adminId, advisorAccount]);
+  const columns = useTableColumns(COLUMNS_ID, [
     { key: "user", label: "用户", locked: "第一列不能关" },
+    { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
     ...(advisorAccount ? [{ key: "advisor", label: "专属客服" }] : []),
-    { key: "status", label: "状态 / 用户分层 · 团队等级", locked: "状态和等级不能关" },
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
-    ...(showBalance ? [{ key: "balance", label: "USDT 余额", locked: "余额不能关" }] : []),
-    // Keep the extra column in the preference schema before the response confirms it is available.
+    ...(showBalance ? [{ key: "balance", label: "可用余额", locked: "余额不能关" }] : []),
+    ...(showFunds ? [{ key: "unfinished", label: "提现中", locked: "提现中不能关" }] : []),
+    { key: "totals", label: "累计充值 / 提现" },
+    { key: "login", label: showIp ? "最近登录 / IP" : "最近登录" },
+    { key: "registered", label: "注册时间", extra: true },
     { key: "device", label: "设备", extra: true },
     ...(canOpenDetail ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
-  const deviceVisible = showDevice && columns.isVisible("device");
   const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
   const advisorVisible = advisorData && columns.isVisible("advisor");
-  // 回包没带专属客服时，列选择里也不列这一项（选了也看不到）；偏好键照旧保留。
-  const pickerColumns = advisorData ? columns : { ...columns, all: columns.all.filter(column => column.key !== "advisor") };
-  const columnCount = 2 + Number(showInviter) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (deviceVisible ? 1 : 0) + (canOpenDetail ? 1 : 0);
+  const totalsVisible = showFunds && columns.isVisible("totals");
+  const loginVisible = columns.isVisible("login");
+  const registeredVisible = columns.isVisible("registered");
+  const deviceVisible = showDevice && columns.isVisible("device");
+  // 回包没带的列不进列选择（选了也看不到）；偏好键照旧保留。
+  const pickerColumns = { ...columns, all: columns.all.filter(column => (column.key !== "advisor" || advisorData) && (column.key !== "totals" || showFunds) && (column.key !== "device" || showDevice)) };
+  const columnCount = 2 + Number(showInviter) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
+    + Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible) + (canOpenDetail ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
-  const hidden = [!canReadRisk && "风险", !showBalance && "USDT 余额", !showDevice && "设备"].filter(Boolean);
-  const balances = rows.map((row) => rawAmount(row.walletUsdt));
-  // 同一列按本页最多的小数位补零，至少 2 位、最多 6 位（钱包 DECIMAL(18,6)）。
-  const balanceDigits = Math.min(6, Math.max(2, ...balances.map((raw) => raw?.split(".")[1]?.length ?? 0)));
+  const hidden = [
+    !advisorAccount && "专属客服", !canReadRisk && "风险",
+    ...(!showBalance ? ["可用余额", "提现中", "累计充值 / 提现"] : []),
+    !canReadC1LoginIp(session?.role) && "最近登录 IP",
+  ].filter(Boolean);
+  // 列间隙均分：行、列变了重新量（层级表「通用写法」）。
+  useEvenGaps("c1-users-table", [shown, columnCount, listError, listLoading]);
+  const fundErrorRows = rows.filter(row => row.funds?.status === "ERROR").length;
+  const sponsorAccess = sponsorAccessLost && sponsorAccessLost.adminId === adminId ? sponsorAccessLost.cause : undefined;
+  const canChangeInviter = canProposeSponsorChange(session) && sponsorAccess !== "permission";
+  const sponsorUnavailable = sponsorAccess === "unavailable";
+  const knownTickets = knownSponsor.adminId === adminId ? knownSponsor.tickets : [];
+  const syncSponsorTickets = () => {
+    if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
+  };
+  const lockFor = (subjectUserNo: string, newSponsorUserNo: string): SponsorLock | undefined => {
+    const subject = knownTickets.find(ticket => ticket.lockedUserNos.includes(subjectUserNo));
+    if (subject) return { role: "SUBJECT", lockedUserNo: subjectUserNo, operationId: subject.operationId };
+    const sponsor = knownTickets.find(ticket => ticket.lockedUserNos.includes(newSponsorUserNo));
+    if (sponsor) return { role: "NEW_SPONSOR", lockedUserNo: newSponsorUserNo, operationId: sponsor.operationId };
+  };
+  const loseSponsorAccess = (cause: "permission" | "unavailable") => {
+    if (useAdminAuth.getState().session?.adminId !== adminId) return;
+    setSponsorAccessLost({ adminId, cause });
+    setInviterFor(null);
+    if (cause === "permission") announcePermissionDenied();
+  };
+  /** 结案后「重新发起」：这位用户在当前列表里、账号还能改时才给，带上原来的查找方式，影响和理由重新核对。 */
+  const restartFor = (record: (typeof sponsorPending)[number]["record"]) => {
+    const row = rows.find(other => textOf(other.userNo, "") === record.subject.userNo);
+    if (!row || !canChangeInviter || sponsorUnavailable) return undefined;
+    return () => { setRestartFind(record.findInput ?? { by: "USER_NO", value: record.newSponsor.userNo, country: "" }); setInviterFor(row); };
+  };
+  const sponsorTerminal = (phase: SponsorBarPhase) => ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
+  const patchSponsor = (key: string, patch: Partial<(typeof sponsorPending)[number]>) =>
+    setSponsorPending(list => list.map(item => item.record.commandKey === key ? { ...item, ...patch } : item));
+  const recoverSponsor = (item: (typeof sponsorPending)[number], retry: boolean) => {
+    if (item.querying || item.retrying || retry && (!canChangeInviter || sponsorUnavailable)) return;
+    const key = item.record.commandKey;
+    patchSponsor(key, retry ? { retrying: true } : { querying: true });
+    void (retry ? retrySponsorChange(item.record) : querySponsorProposal(item.record)).then(({ state, ticket, permissionDenied }) => {
+      if (permissionDenied) loseSponsorAccess("permission");
+      syncSponsorTickets();
+      patchSponsor(key, {
+        querying: false, retrying: false, phase: state, replayRejection: sponsorReplayRejection(item.record),
+        ...(ticket ? { ticketId: ticket.id, staleReasons: ticket.sponsorChangeSnapshot?.staleReasons ?? undefined } : {}),
+      });
+    });
+  };
 
   const riskValue = !overview ? "—" : overview.riskAuthorityAvailable && overview.highRisk !== null ? countText(overview.highRisk) : "暂无评分";
   const statFailed = overviewFailed && !overview;
@@ -727,8 +838,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     : `你只能查看；导出名单需要「导出脱敏用户清单」权限${canOpenDetail ? "" : "；你的账号不能打开用户详情"}`;
 
   return <>
-    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或推荐码找用户，点一行看完整资料。</AutoGloss>}
-      guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「导出名单」这件事不适用。</p>}
+    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
+      guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「技术信息」里的导出步骤不适用。</p>}
+      guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable })}
       meta={canRead && <span className="rd-toolbar">
         <span>{readAt && `${businessClock(readAt)} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
@@ -740,17 +852,56 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </Button>
       ) : undefined} />
 
-    {pending && (
-      <Notice tone="warn" title="导出用户名单 · 结果未知">
-        {/* 按逗号、句号分段整段换行，不在「24 小 / 时」「原操 / 作」这种词中间断开；链接放进句子里只写一遍。 */}
-        <KeepText text={`${businessStamp(pending.createdAt)}（${businessZone().label}）发起，可能已生成文件并记录导出，确认前不能发起新导出。`} />
-        {!canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
-          : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-            : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原操作重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-              : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>}
-        <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />
-      </Notice>
-    )}
+    {(() => {
+      // 导出和修改邀请人的待确认同时有两条以上时，收成一个面板：一行一条，通用的那句只说一次（visual-build-common「提示不能盖住正事」）。
+      const grouped = (pending ? 1 : 0) + sponsorPending.length >= 2;
+      const exportNext = !pending ? null : !canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
+        : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
+          : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原操作重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
+            : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>;
+      const exportTech = pending && <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />;
+      const bars = sponsorPending.map(item => (
+        <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId} row={grouped}
+          querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter && !sponsorUnavailable}
+          replayRejection={item.replayRejection} staleReasons={item.staleReasons}
+          auditHref={sponsorAuditHref(auditHref, item.record.subject.userNo, item.ticketId, sponsorTerminal(item.phase) || item.record.ticketSeenTerminal)}
+          onQuery={() => recoverSponsor(item, false)} onRetry={() => recoverSponsor(item, true)}
+          onRelease={() => {
+            if (releaseSponsorChange(item.record)) setSponsorPending(list => list.filter(other => other.record.commandKey !== item.record.commandKey));
+          }}
+          onRestart={restartFor(item.record)} />
+      ));
+      if (!grouped) return <>
+        {pending && (
+          <Notice tone="warn" title="导出用户名单 · 结果未知">
+            {/* 按逗号、句号分段整段换行，不在「24 小 / 时」「原操 / 作」这种词中间断开；链接放进句子里只写一遍。 */}
+            <KeepText text={`${businessStamp(pending.createdAt)}（${businessZone().label}）发起，可能已生成文件并记录导出，确认前不能发起新导出。`} />
+            {exportNext}
+            {exportTech}
+          </Notice>
+        )}
+        {bars}
+      </>;
+      const rows = [
+        ...(pending ? [<li key="export">
+          <div className="c1-pend-row">
+            <span className="c1-pend-what">导出用户名单</span>
+            <StatusTag tone="warn">结果未知</StatusTag>
+            <span className="c1-pend-text"><KeepText text={`${businessStamp(pending.createdAt)} 发起，可能已生成文件并记录导出。`} />{exportNext}</span>
+            <span className="c1-pend-actions" />
+          </div>
+          {exportTech}
+        </li>] : []),
+        ...bars.map((bar, index) => <li key={sponsorPending[index].record.commandKey}>{bar}</li>),
+      ];
+      return (
+        <Notice tone="warn" title={`${rows.length} 条操作待确认`}>
+          <p>{`结果没查清的，对应用户不能再改邀请人${pending ? "，名单也不能再导出" : ""}；时间为${businessZone().label}。`}</p>
+          <ul className="c1-pend-list">{rows.slice(0, 3)}</ul>
+          {rows.length > 3 && <Fold inset title="其余待确认" summary={`${rows.length - 3} 条`}><ul className="c1-pend-list">{rows.slice(3)}</ul></Fold>}
+        </Notice>
+      );
+    })()}
 
     {/* 没有用户资料读权：整页写缺什么、找谁开，不发列表和汇总请求，也不显示成「没有找到用户」（N03）。 */}
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
@@ -798,8 +949,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               options={[{ value: "", label: "全部风险等级" }, ...Object.entries(RISK_BANDS).map(([value, label]) => ({ value, label }))]} />
           </FilterField>
         )}
-        <FilterField label="推荐码">
-          <Input aria-label="推荐码" value={draftFilters.referralCode} onChange={(event) => editFilter("referralCode", event.target.value)} />
+        <FilterField label="邀请码">
+          <Input aria-label="邀请码" value={draftFilters.referralCode} onChange={(event) => editFilter("referralCode", event.target.value)} />
         </FilterField>
         <FilterField label={<span>累计充值<Explain label="累计充值的口径" content="按确认、已入账、成功三种状态的充值单金额合计。" /></span>}>
           <span className="rd-filter-range">
@@ -828,7 +979,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               onChange={(event) => editFilter("nexMax", event.target.value, event.target.validity.badInput)} />
           </span>
         </FilterField>
-        <FilterField wide label={<span>注册日期（北京时间）<Explain label="注册日期的说明" content="开始日期从当天 0 点算起，结束日期含当天。" /></span>}>
+        <FilterField wide label={<span>注册日期（{businessZone().label}）<Explain label="注册日期的说明" content="开始日期从当天 0 点算起，结束日期含当天。" /></span>}>
           <span className="rd-filter-range">
             <Input aria-label="注册日期起" aria-invalid={invalid("joinedFrom")} type="date" value={draftFilters.joinedFrom}
               onChange={(event) => editFilter("joinedFrom", event.target.value, event.target.validity.badInput)} />
@@ -843,35 +994,49 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       notice={problem && <span data-proof="c1-filter-refused">{problem.text}{listError ? "这次没有查询。" : "下面仍是上次的结果。"}</span>}
     >
       <FilterField grow>
-        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder="用户编码 / 昵称 / 推荐码 / 脱敏手机号" value={draftKeyword}
+        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder="用户编码 / 昵称 / 邀请码 / 脱敏手机号" value={draftKeyword}
           onChange={(event) => setDraftKeyword(event.target.value)} />
       </FilterField>
       <Explain label="搜索支持什么" content={SEARCH_EXPLAIN} />
     </FilterBar>
 
-    <Panel flush icon={Users} tone="role-3" title="用户" sub="新注册的在前"
-      explain={hidden.length ? <><p>你的账号看不到这几列，所以不显示：</p><p>{hidden.join("、")}</p></> : undefined}
-      actions={showDevice ? <ColumnPicker columns={pickerColumns} /> : undefined}>
-      <Table label="用户列表" aria-busy={listLoading} data-tight="">
-        <thead><tr>
-          <Th sticky="start" icon={Users} tone="users" className="inv-col-quarter">用户</Th>
-          {showInviter && <Th className="inv-col-quarter">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。列表里不能点开，人数在用户资料里看。" /></Th>}
-          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。和邀请人无关。" /></Th>}
-          <Th>状态 / 用户分层 · 团队等级</Th>
-          {canReadRisk && <Th icon={ShieldAlert} tone="risk"><Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。">风险</Explain></Th>}
-          {showBalance && <Th align="right" icon={Coins} tone="money"><Explain label="余额这一列的口径" content="钱包可用余额。">USDT 余额</Explain></Th>}
-          {deviceVisible && <Th align="right"><Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Explain></Th>}
-          {canOpenDetail && <Th sticky="end">操作</Th>}
-        </tr></thead>
+    {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
+    {rows.length > 0 && fundErrorRows === rows.length && (
+      <Notice tone="warn" title="资金加载失败" action={<Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>}>
+        可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
+      </Notice>
+    )}
+
+    <Panel flush icon={Users} tone="role-3" title="用户" sub={`新注册的在前 · 时间为${businessZone().label}`}
+      explain={hidden.length ? <><p>{hidden.length > 1 ? "你的账号看不到这几列，已隐藏：" : "你的账号看不到这一列，已隐藏："}</p><p>{hidden.join("、")}</p></> : undefined}
+      actions={<ColumnPicker columns={pickerColumns} />}>
+      {/* C1 这张表列多：单元格用紧凑档（6/5），1440 不横滚（ST-03、ST-75）；字号按 ST-76 主次分档。 */}
+      <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} density="compact" className="c1-list">
+        <thead><tr>{gapped("th", [
+          <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
+          <Th key="status" className="c1-col-short">状态 · 等级</Th>,
+          showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
+          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。" /></Th>,
+          canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
+          showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
+            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
+          showFunds && <Th key="unfinished" align="right" className="c1-col-num">提现中（USDT）<Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
+          totalsVisible && <Th key="totals" align="right" className="c1-col-num">累计充值 / 提现（USDT）<Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
+          loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
+            content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
+          registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
+          deviceVisible && <Th key="device" align="right">设备<Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。" /></Th>,
+          canOpenDetail && <Th key="action" sticky="end">操作</Th>,
+        ])}</tr></thead>
         <tbody>
           {listError ? (
-            <TableMessage columns={columnCount} role="alert">
+            <TableMessage columns={columnCount * 2 - 1} role="alert">
               <span data-proof="c1-list-failed">用户列表加载失败，不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
             </TableMessage>
           ) : !shown && listLoading ? (
-            <TableLoading columns={columnCount} rows={Math.min(pageSize, 10)} />
+            <TableLoading columns={columnCount * 2 - 1} rows={Math.min(pageSize, 10)} />
           ) : rows.length === 0 ? (
-            <TableMessage columns={columnCount} role="status">
+            <TableMessage columns={columnCount * 2 - 1} role="status">
               {hasConditions
                 ? <>没有找到用户，换个关键词或筛选条件试试 <Button size="sm" onClick={clearAll}>清除筛选</Button></>
                 : "暂无注册用户"}
@@ -879,41 +1044,59 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           ) : rows.map((row, index) => {
             const userNo = textOf(row.userNo, "");
             const nickname = present(row.nickname) ? userNicknameText(String(row.nickname), row.phoneMasked) : "";
-            const status = statusOf(row.status);
             const risk = riskOf(row.riskBand);
-            const balance = balances[index];
+            const funds = row.funds;
+            const inviter = row.inviter;
+            const inviterHref = inviter?.state === "PRESENT" && inviter.userNo && canOpenDetail && inviter.navigable === true ? profileHref(inviter.userNo, listReturnTo) : undefined;
+            const inviterBlocked = !canOpenDetail ? "你的账号不能打开用户详情" : inviter?.navigable === undefined ? "系统升级后才能点开" : INVITER_SCOPE_NOTE;
+            const status = row.status?.toUpperCase();
+            const deleted = status === "DELETED" || row.isDeleted === true || row.isDeleted === 1;
+            const sponsorLocked = sponsorPending.some(item => !sponsorTerminal(item.phase)
+              && (item.record.subject.userNo === userNo || item.record.newSponsor.userNo === userNo));
             return (
-              <Tr key={userNo || textOf(row.id, String(index))} onOpen={canOpenDetail ? () => openProfile(row) : undefined}>
-                <Td sticky="start">
+              <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo} onOpen={canOpenDetail ? () => openProfile(row) : undefined}>
+                {gapped("td", [
+                <Td key="user" sticky="start" className="c1-col-user">
+                  {/* 主档：对象（ST-76）。昵称放不下时末尾省略，悬停看全文；编码不截。 */}
                   <Cell title={nickname || userNo || undefined} main={nickname || (userNo ? <span data-mono>{userNo}</span> : "—")}
                     sub={nickname && userNo ? <span data-mono>{userNo}</span> : undefined} />
-                </Td>
-                {showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}
-                {advisorVisible && <Td className="advisor-col">{row.supportAdvisor ? <SupportAdvisorCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>}
-                {/* 状态在上，用户分层和团队等级在下：加邀请人后仍是 6 列（PRD §4.1 方案一，ST-03 第 1 步）。 */}
-                <Td><Cell main={<StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag>} sub={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>
-                {canReadRisk && (
-                  <Td>
+                </Td>,
+                <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
+                showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
+                  unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>,
+                advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
+                canReadRisk && (
+                  <Td key="risk">
                     {risk || present(row.riskScore)
-                      ? <Cell main={risk ? <StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag> : "—"} sub={present(row.riskScore) ? `风险分 ${row.riskScore}` : undefined} />
+                      ? <Cell main={risk ? <span className={risk.tone === "neutral" ? "c1-risk-calm" : undefined}><StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag></span> : "—"} sub={present(row.riskScore) ? `风险分 ${row.riskScore}` : undefined} />
                       : <span className="rd-weak">—</span>}
                   </Td>
-                )}
-                {showBalance && (
-                  // 余额列只占最长那个数的宽，多出的宽度分给前面几列，数字不贴着「查看资料」（建议 1）。
-                  <Td align="right" data-fit="">
-                    <Cell num main={balance === null ? <span className="rd-weak">—</span>
-                      : Number(balance) === 0 ? <span className="rd-weak">{amountText(balance, balanceDigits)}</span>
-                        : amountText(balance, balanceDigits)} />
+                ),
+                showBalance && <Td key="balance" align="right"><BalanceCell funds={funds} alone={fundErrorRows < rows.length} legacy={funds ? undefined : { usdt: rawAmount(row.walletUsdt), uvt: rawAmount(row.walletNex) }} /></Td>,
+                showFunds && <Td key="unfinished" align="right"><UnfinishedCell funds={funds} name={nickname || userNo}
+                  onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>,
+                totalsVisible && <Td key="totals" align="right"><TotalsCell funds={funds} /></Td>,
+                loginVisible && <Td key="login" className="c1-col-login"><LoginCell at={row.lastLoginAt} ip={row.lastLoginIp} showIp={showIp} /></Td>,
+                registeredVisible && <Td key="registered" className="c1-aux"><ListTime value={row.registeredAt} /></Td>,
+                deviceVisible && <Td key="device" align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>,
+                canOpenDetail && (
+                  // 「查看资料」次要小号；「⋯」只给能改邀请人的账号（OP-05、CP-31）。
+                  <Td key="action" sticky="end" data-fit="">
+                    <span className="c1-ops">
+                      <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
+                      {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
+                        key: "inviter", label: "修改邀请人",
+                        disabledReason: deleted ? "这位用户已删除或已注销，不能修改邀请人。"
+                          : status === "DISABLED" ? "已注销的用户不能修改邀请人"
+                            : sponsorUnavailable ? "暂不可用"
+                              : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
+                                : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
+                        onSelect: () => { setRestartFind(undefined); setInviterFor(row); },
+                      }]} />}
+                    </span>
                   </Td>
-                )}
-                {deviceVisible && <Td align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>}
-                {canOpenDetail && (
-                  // 列少时操作列只占按钮宽，按钮不和左边的列隔一大段（DT-04）。
-                  <Td sticky="end" data-fit="">
-                    <Button size="sm" variant="ghost" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
-                  </Td>
-                )}
+                ),
+                ])}
               </Tr>
             );
           })}
@@ -925,6 +1108,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
       )}
     </Panel>
+    <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}
+      onOpenDetail={canOpenDetail && fundsUser ? () => router.push(profileHref(fundsUser.userNo, listReturnTo)) : undefined} />
 
     {links.length > 0 && (
       <nav className="rd-links" aria-label="相关页面">
@@ -996,6 +1181,21 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           )}
         </div>
       </Modal>
+    )}
+    {inviterFor && canChangeInviter && !sponsorUnavailable && (
+      <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
+        nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
+        status: inviterFor.status, vRank: textOf(inviterFor.vRank), inviter: inviterView(inviterFor.inviter) }}
+        auditHref={auditHref} onClose={() => setInviterFor(null)} onAccessLost={loseSponsorAccess} initialFind={restartFind}
+        onBlocked={() => { syncSponsorTickets(); void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets); }}
+        lockFor={lockFor} submit={(preview, text, findInput) => submitSponsorChange(preview, text, findInput, adminId)}
+        onDone={(outcome) => {
+          if (useAdminAuth.getState().session?.adminId !== adminId) return;
+          setInviterFor(null);
+          syncSponsorTickets();
+          if (outcome.kind === "ok") ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId.replace(/-/g, "\u2060-\u2060")}。批准后团队等级会稍后更新。`, "success");
+          else setSponsorPending((list) => [...list, { record: outcome.record, phase: "unknown", ticketId: outcome.record.ticketSeen, querying: false, retrying: false }]);
+        }} />
     )}
   </>;
 }
