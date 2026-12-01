@@ -625,7 +625,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
           <Fact k="审批状态"><StatusTag tone={data.approval.status === "pending" ? "warn" : "done"}>{({ pending: "等待另一位超级管理员批准", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" })[data.approval.status]}</StatusTag></Fact>
           <Fact k="提交人">{maskAuditActor(data.approval.submittedBy)} · {minuteText(data.approval.submittedAt)}（{zone}）</Fact>
           {data.approval.status === "pending" && (approvalValues ? <>
-            <Fact k="待批买入价" unit="₫/USDT">{vnd(d6QuoteRate(approvalValues.baseRateVndPerUsdt, approvalValues.buySpreadPct))}<span className="rd-fact-unit">{" "}尚未生效</span></Fact>
+            <Fact k="待批买入价">{vnd(d6QuoteRate(approvalValues.baseRateVndPerUsdt, approvalValues.buySpreadPct))}<span className="rd-fact-unit">{" "}₫/USDT · 尚未生效</span></Fact>
             {PARAMS.map((param) => <Fact key={param.key} k={`待批${param.label}`}>{valueText(param.key, approvalValues[param.key])}</Fact>)}
           </> : <Fact k="待批新值">{approvalReadError || "正在加载原审批单…"}</Fact>)}
           {data.approval.applied && <Fact k="生效记录">这张单已批准，当前配置以本页当前值为准<Explain label="批准状态和当前值" content="批准状态只表示这张单已批准，之后可能又有直接调整，不能把原单新值当成当前值。" /></Fact>}
