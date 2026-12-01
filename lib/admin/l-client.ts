@@ -826,7 +826,7 @@ export async function fetchL5ExportAudits(limit = 50): Promise<LExportAuditRow[]
   return apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
 }
 
-export type L3DetailReceipt = { reportId: string; status: string; reason?: string; replayed?: boolean };
+export type L3DetailReceipt = { reportId: string; status: string; snapshotAvailable?: boolean; reason?: string; replayed?: boolean };
 
 function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailReceipt {
   const report = rec(value);
@@ -834,10 +834,12 @@ function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailRece
     || report.type !== "FINANCE_AGG" || report.containsPii !== true || report.maskingPolicy !== "MASKED"
     || report.cycle !== request.timeRange || report.fields !== request.fields
     || typeof report.status !== "string"
+    || (report.status === "READY" && typeof report.snapshotAvailable !== "boolean")
     || !["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM", "PENDING", "GENERATING", "READY", "EXPIRED", "FAILED"].includes(report.status)) {
     throw new Error(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
   }
   return { reportId: report.reportId, status: report.status,
+    snapshotAvailable: typeof report.snapshotAvailable === "boolean" ? report.snapshotAvailable : undefined,
     reason: typeof report.reason === "string" ? report.reason : undefined };
 }
 

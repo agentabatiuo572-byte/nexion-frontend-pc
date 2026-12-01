@@ -29,9 +29,12 @@ import { L1LiveTotals } from "./l1-l2-live-fallback";
 import type { LCtx } from "./types";
 import { fetchL1Kpi, fetchL1KpiDrilldown, fetchL1KpiTrend, isLOutcomeUnknownError, type L1KpiQuery, type LReportCreateInput } from "@/lib/admin/l-client";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, type FundSettled } from "../fund-command-check";
-import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSettled, fundInvestigationAccess, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
+import { checkFundCommand, fundCommandCanConcludeRejected, fundCommandOrigin, fundCommandResult, fundCommandSettled, fundInvestigationAccess, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
 import { createPendingMutationStore, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
+import { RETRY_REJECTED_STATUS } from "@/lib/admin/retry-rejected";
+import { VerifiedReleaseButton } from "../verified-release";
+import { useExportReplayRelease } from "./use-export-replay-release";
 import { L1_KPI_IDS, validateL1Dashboard, validateL1Drilldown, validateL1Trend, type L1CohortPoint, type L1Dashboard, type L1KpiRow } from "./l1-kpi-contract";
 import { L1_EXPORT_ORIGINAL_INCOMPLETE, L1_EXPORT_RECIPIENT, l1ReportInput, resolveL1ExportMode, resolveL1ExportUnavailableReason, type L1ExportMode, type L1ExportSource, type L1PendingExport } from "./l1-export-contract";
 import { L1_DEFAULT_OVERLAY_IDS, loadL1LocalView, saveL1LocalView, type L1Window } from "./l1-local-view";
@@ -219,8 +222,9 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
   const [closing, setClosing] = useState(false);
   const [settled, setSettled] = useState<FundSettled[]>([]);
   const [finished, setFinished] = useState<L1ExportMode | null>(null);
-  const [failed, setFailed] = useState<L1PendingExport | null>(null);
+  const [exportDraft, setExportDraft] = useState<L1PendingExport | null>(null);
   const [investigationResults, setInvestigationResults] = useState<Record<string, FundInvestigationOutcome>>({});
+  const release = useExportReplayRelease(pendingExports, ctx.toast);
   const syncPending = () => setPending(pendingExports.list()[0] ?? null);
   useEffect(syncPending, []);
   useEffect(() => {
@@ -231,7 +235,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
 
   const canRetry = (record: L1PendingExport) => {
     const result = investigationResults[record.commandKey];
-    return !!result && "receipt" in result && result.receipt === null && !record.replayRejection
+    return !!result && "receipt" in result && (result.receipt === null || fundCommandCanConcludeRejected(result.receipt)) && !record.replayRejection
       && fundInvestigationAccess(record).canRead && !!ctx.canExport && !isRetryExpired(record) && !!record.operator;
   };
 
@@ -280,7 +284,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
     pendingExports.forget(EXPORT_SCOPE);
     syncPending();
     setRetryNote("");
-    setFailed(null);
+    setExportDraft(null);
     setFinished(mode);
     await ctx.reloadBi?.();
     ctx.toast(reach(EXPORT_PAGE, "bi_l5_read") ? `已提交导出，生成后到「${pageName}」下载` : "已提交导出，文件生成后才能下载", "success");
@@ -297,7 +301,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
       statedBrief: { impact: "生成一个导出任务，不改任何数据，操作记录里留痕。", check: query.granularity ? "看注册时间和分组对不对。" : "看时间范围对不对。" },
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       reasonPlaceholder: "写这份数据给谁、做什么用，例如：给增长组做周会复盘",
-      initialReason: failed && isPendingCommandOwnedBy(failed) ? failed.reason : undefined,
+      initialReason: exportDraft && isPendingCommandOwnedBy(exportDraft) ? exportDraft.reason : undefined,
       facts: (
         <Facts>
           <Fact k="范围">{mode === "totals" ? "当前累计" : queryScope(query)}</Fact>
@@ -361,11 +365,12 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
     try {
       const receipt = await checkFundCommand(record, evidence);
       setInvestigationResults(current => ({ ...current, [record.commandKey]: { receipt } }));
-      const failed = fundCommandResult(receipt) === "REJECTED" || eCommandRollbackConfirmed(receipt);
-      if (fundCommandSettled(receipt) || failed) {
+      const rolledBack = eCommandRollbackConfirmed(receipt);
+      if (receipt && (fundCommandSettled(receipt) || rolledBack)) {
+        const status = rolledBack ? "CONFIRMED_NOT_EXECUTED" : receipt.originalStatus;
         pendingExports.forget(record.fingerprint, record.commandKey);
-        if (failed) setFailed(record);
-        else setSettled(current => [...current.filter(item => item.key !== record.commandKey), { key: record.commandKey, label: record.label, status: receipt!.originalStatus }]);
+        if (status === "CONFIRMED_REJECTED" || status === "CONFIRMED_NOT_EXECUTED") setExportDraft(record);
+        setSettled(current => [...current.filter(item => item.key !== record.commandKey), { key: record.commandKey, label: record.label, status }]);
         syncPending();
         setRetryNote("");
         reread();
@@ -380,6 +385,9 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
   };
 
   const expired = pending ? pending.expiresAt <= Date.now() : false;
+  const investigation = pending && investigationResults[pending.commandKey];
+  const receipt = investigation && "receipt" in investigation ? investigation.receipt : null;
+  const auditLink = reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=L">到操作记录与审批核对</Link> : undefined;
 
   return {
     investigation: { check: checkInvestigation, results: investigationResults, access: pending ? fundInvestigationAccess(pending) : null },
@@ -395,19 +403,26 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
     </>) : null,
     notices: <>
       <FundRecoveryPanel settled={settled} onDismissSettled={key => setSettled(current => current.filter(item => item.key !== key))}
-        link={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=L">到操作记录与审批核对</Link> : undefined}
+        link={auditLink}
         rows={pending ? [{ key: pending.commandKey, title: pending.label, record: pending, outcome: investigationResults[pending.commandKey], createdAt: pending.createdAt, expired, canRetry: canRetry(pending),
+          status: pending.replayRejection ? RETRY_REJECTED_STATUS
+            : fundCommandResult(receipt) === "REJECTED" && receipt?.originalStatus === "FAILED" ? { tone: "warn", label: "后台拒绝", line: "请到操作记录与审批核对原操作。" } : undefined,
           copy: { where: `「${pageName}」` },
           actions: <>
             <FundCheckButtons record={pending} outcome={investigationResults[pending.commandKey]} expired={expired} busy={retrying} onCheck={() => void checkInvestigation(pending).catch(() => undefined)} onClose={() => setClosing(true)} />
-            {!expired && ctx.canExport && <Button size="sm" loading={retrying} disabledReason={pending.replayRejection ? "后台已拒绝重试，请先核实原操作。" : !canRetry(pending) ? "先查询原操作，明确查不到才能重试" : undefined} onClick={() => void retry(pending)}>按原操作重试</Button>}
+            {!expired && ctx.canExport && !pending.replayRejection && <Button size="sm" loading={retrying} disabledReason={canRetry(pending) ? undefined : "先查询原操作，明确查不到才能重试"} onClick={() => void retry(pending)}>按原操作重试</Button>}
+            {ctx.canExport && pending.replayRejection && <VerifiedReleaseButton disabled={retrying} onClick={() => release.ask(pending, pending.label, record => {
+              setExportDraft(record);
+              setRetryNote("");
+              syncPending();
+            })} />}
           </>,
           detail: <>
             <p>任务可能已经生成，不要重新导出。{!expired && !ctx.canExport ? "这个账号已没有导出权限，不能重试，请有权限的同事处理。" : ""}{exportPage(`到「${pageName}」核对`)}</p>
-            {!expired && retryNote && <p><KeepText text={retryNote} /></p>}
+            {(pending.replayRejection || !expired && retryNote) && <p><KeepText text={pending.replayRejection || retryNote} /></p>}
           </>,
           tech: `理由 ${pending.reason}` }] : []} />
-      {failed && isPendingCommandOwnedBy(failed) && !pending && <Notice tone="danger" title="关键指标导出失败">请核对导出范围和理由后再导出一次。</Notice>}
+      {release.dialog}
       {finished && !pending && (
         <Notice tone="ok" title={finished === "series" ? "关键指标趋势已提交导出" : "关键指标当前汇总已提交导出"} action={<Button size="sm" onClick={() => setFinished(null)}>知道了</Button>}>
           任务生成后才能下载。{exportPage(`到「${pageName}」下载`)}
