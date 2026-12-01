@@ -329,7 +329,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
                 : items.length === 0 ? <TableMessage columns={columns} role="status">暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
-                    <Td><D1UserCell row={item} href={userHref(item.userId)} /></Td>
+                    <Td><D1UserCell row={item} href={userHref(item)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} /></Td>}
                     <Td><Cell main={rowNetwork(item) ?? "网络待核实"} /></Td>
                     <Td align="right"><Cell num main={usdt(item.netAmount)} sub={`毛额 ${usdt(item.grossAmount)}`} /></Td>
@@ -349,7 +349,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
           { label: "网络", value: rowNetwork(row) ?? "网络待核实" },
           { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: row.depositNo ? `充值单 ${row.depositNo}` : undefined },
         ]} />
-        <D1UserBlock row={row} href={userHref(row.userId)} />
+        <D1UserBlock row={row} href={userHref(row)} />
         <Fold inset title="链上交易" summary={`确认数 ${row.confirmations}`}>
           <KeyValues rows={[
             { key: "tx", label: "交易哈希", value: row.txid, mono: true },

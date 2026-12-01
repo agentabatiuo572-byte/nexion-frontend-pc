@@ -188,7 +188,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                   const block = creditBlock(order, actions);
                   return <Tr key={order.intentNo} selected={order.intentNo === selected} onOpen={() => setSelected(order.intentNo)}>
                     <Td sticky="start"><Cell mono full main={order.intentNo} /></Td>
-                    <Td><D1UserCell row={order} href={userHref(order.userId)} /></Td>
+                    <Td><D1UserCell row={order} href={userHref(order)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} /></Td>}
                     <Td align="right"><Cell num main={vnd(order.payableVnd)} sub={`申请 ${usdt(order.requestedUsdt)} USDT`} /></Td>
                     <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : vnd(order.receivedVnd)} sub={done ? `入账 ${usdt(order.creditedUsdt)} USDT` : order.receivedVnd === null ? "还没收到" : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
@@ -221,7 +221,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           ...(credited(current) ? [{ label: "入账", state: "ok" as const, value: `${usdt(current.creditedUsdt)} USDT`, reason: confirmationSourceText(current.confirmationSource) }]
             : actions.canManage ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以人工入账，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
         ]} />
-        <D1UserBlock row={current} href={userHref(current.userId)} />
+        <D1UserBlock row={current} href={userHref(current)} />
         <Fold inset title="支付商与确认" summary={providerStatusText(current.providerStatus)}>
           <KeyValues rows={[
             { key: "submit", label: "提交", value: submissionStatusText(current.submissionStatus) },

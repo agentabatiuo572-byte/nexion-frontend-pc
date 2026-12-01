@@ -675,7 +675,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
                 : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || userQuery ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                     <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
-                    <Td><D1UserCell row={item} href={userHref(item.userId)} /></Td>
+                    <Td><D1UserCell row={item} href={userHref(item)} /></Td>
                     {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} /></Td>}
                     <Td><Cell main={depositChannelText(item.channel)} /></Td>
                     <Td align="right"><Cell num main={`${usdt(item.amount)} ${nexGridBrandText(item.asset)}`} sub={`实收 ${usdt(item.providerReceived)}`} /></Td>
@@ -695,7 +695,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
             { label: "通道", value: `${depositChannelText(flow.channel)} · ${nexGridBrandText(flow.asset)}` },
             { label: "状态", state: flowTone(flow.status) === "progress" ? undefined : flowTone(flow.status), value: d1StatusText(flow.status) },
           ]} />
-          <D1UserBlock row={flow} href={userHref(flow.userId)} />
+          <D1UserBlock row={flow} href={userHref(flow)} />
           <Fold inset title="时间与交易号" summary={flow.creditedAt ? `入账 ${time(flow.creditedAt)}` : "尚未入账"}>
             <KeyValues rows={[
               { key: "proof", label: "交易号", value: flow.proof || "—", mono: !!flow.proof },
