@@ -41,6 +41,7 @@ const EFFECT = <>
   <Explain label="批准后生效的说明" content={<><p>另一位超级管理员批准后才改，你自己不能批。</p><p>批准前邀请人和专属客服都不变；批准时系统重新核对，情况变了会驳回。</p></>} />
 </>;
 const REASON_FORMAT = "操作理由不能以 { 或 [ 开头，也不能带网址";
+const PENDING_NOTE = "审批结果出来前不能再提交。";
 const FIND_BY: { value: SponsorFindBy; label: string; placeholder: string }[] = [
   { value: "REFERRAL_CODE", label: "邀请码", placeholder: "比如 NX7K2Q9P" },
   { value: "USER_NO", label: "用户编码", placeholder: "比如 U00000077" },
@@ -109,6 +110,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [submitError, setSubmitError] = useState("");
+  const [conflict, setConflict] = useState<Extract<SponsorSubmitOutcome, { kind: "pending" }>>();
 
   useEffect(() => {
     let alive = true;
@@ -157,7 +159,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       if (seq === previewSeq.current && !accessFailure(error)) setPreview({ state: "failed", message: displayAdminReadError(error) });
     });
   };
-  const goStep2 = () => { setStep(2); setStale(false); setPrevious(null); setSubmitError(""); loadPreview(); };
+  const goStep2 = () => { setStep(2); setStale(false); setPrevious(null); setSubmitError(""); setConflict(undefined); loadPreview(); };
   const readLatest = () => {
     if (preview.state !== "ready") return;
     const before = preview.data;
@@ -175,9 +177,11 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       : length < rule.min ? `还差 ${rule.min - length} 字` : "";
   const ready = preview.state === "ready" ? preview.data : null;
   const incomplete = ready?.completeness === "INCOMPLETE";
-  const locked = step === 2 && ready ? lockFor(ready.subject.userNo, ready.newSponsor.userNo) : undefined;
+  const locked = step === 2 && ready ? conflict?.lock ?? lockFor(ready.subject.userNo, ready.newSponsor.userNo) : undefined;
+  const blockedByPending = !!locked || !!conflict;
   const submitBlock = locked ? (locked.role === "SUBJECT" ? "这位用户已有待审批申请" : "新邀请人已有待审批申请")
-    : preview.state === "loading" ? "影响范围还没算出来"
+    : conflict ? PENDING_NOTE
+      : preview.state === "loading" ? "影响范围还没算出来"
       : preview.state === "failed" ? "影响范围计算失败，不能提交"
         : incomplete ? "影响范围不完整，不能提交"
           : stale ? "影响范围变了，先读取最新"
@@ -195,8 +199,13 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     try {
       const outcome = await submit(ready, reasonText, { by, value, country });
       if (outcome.kind === "stale") setStale(true);
-      else if (outcome.kind === "pending") onBlocked();
-      else onDone(outcome);
+      else if (outcome.kind === "pending") {
+        setConflict(outcome);
+        if (outcome.lock) onBlocked();
+      } else {
+        onDone(outcome);
+        if (outcome.kind === "unknown" && outcome.permissionDenied) onAccessLost("permission");
+      }
     } catch (error) {
       if (!accessFailure(error)) setSubmitError(displayAdminError(error));
     } finally {
@@ -246,12 +255,12 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     </section>}
   </>;
 
-  const lockedHref = locked && sponsorAuditHref(auditHref, locked.lockedUserNo, locked.operationId);
-  const auditLink = lockedHref ? <Link className="rd-link" href={lockedHref} prefetch={false}>查看审批单 →</Link> : null;
+  const lockedHref = blockedByPending && sponsorAuditHref(auditHref, locked?.lockedUserNo, locked?.operationId);
+  const auditLink = lockedHref ? <Link className="rd-link" href={lockedHref} prefetch={false}>{locked ? "查看审批单 →" : "待审批"}</Link> : null;
   const step2 = <>
     {steps}
-    {locked && <Notice tone="warn" title={locked.role === "SUBJECT" ? "这位用户已有待审批的修改邀请人申请" : `新邀请人${ready?.newSponsor.nickname}已有待审批的修改邀请人申请`}>
-      审批结果出来前不能再提交。{auditLink && <> {auditLink}</>}
+    {blockedByPending && <Notice tone="warn" title={locked?.role === "SUBJECT" ? "这位用户已有待审批的修改邀请人申请" : locked ? `新邀请人${ready?.newSponsor.nickname}已有待审批的修改邀请人申请` : undefined}>
+      {PENDING_NOTE}{auditLink && <> {auditLink}</>}
     </Notice>}
     {stale && <Notice tone="warn" title="影响范围变了" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>影响范围已变化，这次没有提交。请看最新影响后重新提交。</Notice>}
     {previous && ready && <Notice tone="warn" title="最新影响和上次不同">
@@ -272,9 +281,9 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
     </>}
     {ready && !incomplete && <>
       <SponsorKeyFacts preview={ready} label={previous ? "影响人数（最新）" : "影响人数（预览时）"} before={previous ?? undefined}
-        extra={locked || stale ? undefined : <SponsorUndoFact preview={ready} />} />
+        extra={blockedByPending || stale ? undefined : <SponsorUndoFact preview={ready} />} />
       <SponsorCountNote preview={ready} />
-      {!locked && <>
+      {!blockedByPending && <>
         <SponsorParties id="c1sp-parties" preview={ready} title="三方现在的情况" advisor={!!ready.advisor} />
         {ready.advisor && <SponsorAdvisorSplit id="c1sp-advisor" preview={ready} title="专属客服怎么变" />}
         <SponsorConsequences preview={ready} title="批准后会怎样" showAdvisor={!!ready.advisor} />

@@ -864,7 +864,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId} row={grouped}
           querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter && !sponsorUnavailable}
           replayRejection={item.replayRejection} staleReasons={item.staleReasons}
-          auditHref={sponsorAuditHref(auditHref, item.record.subject.userNo, item.ticketId, sponsorTerminal(item.phase))}
+          auditHref={sponsorAuditHref(auditHref, item.record.subject.userNo, item.ticketId, sponsorTerminal(item.phase) || item.record.ticketSeenTerminal)}
           onQuery={() => recoverSponsor(item, false)} onRetry={() => recoverSponsor(item, true)}
           onRelease={() => {
             if (releaseSponsorChange(item.record)) setSponsorPending(list => list.filter(other => other.record.commandKey !== item.record.commandKey));
@@ -1194,7 +1194,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           setInviterFor(null);
           syncSponsorTickets();
           if (outcome.kind === "ok") ctx.toast(`已提交，等待审批后执行 · 审批单 ${outcome.ticketId.replace(/-/g, "\u2060-\u2060")}。批准后团队等级会稍后更新。`, "success");
-          else setSponsorPending((list) => [...list, { record: outcome.record, phase: "unknown", querying: false, retrying: false }]);
+          else setSponsorPending((list) => [...list, { record: outcome.record, phase: "unknown", ticketId: outcome.record.ticketSeen, querying: false, retrying: false }]);
         }} />
     )}
   </>;

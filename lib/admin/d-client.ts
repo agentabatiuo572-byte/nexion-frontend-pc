@@ -1995,8 +1995,14 @@ function d4Number(value: unknown, field: string): number {
 /** D4 can return BigDecimal as JSON numbers. Quote only the monetary keys before parsing (TX-20). */
 function parseD4AmountJson(text: string) {
   return JSON.parse(text.replace(
-    /("(?:amount|balanceAfter|expectedBalanceAfter|difference|currentUsdtBalance|currentNexBalance|(?:[a-z]+:)?(?:USDT|UVT))"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
-    (token, key: string | undefined, amount: string | undefined) => key ? `${key}"${amount}"` : token,
+    /("(?:sums|categorySums|openingBalances|closingBalances|reconciliation)"\s*:\s*\{(?:[^"{}]|"(?:\\.|[^"\\])*")*\})|("(?:amount|balanceAfter|expectedBalanceAfter|difference|currentUsdtBalance|currentNexBalance)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+    (token, amountMap: string | undefined, key: string | undefined, amount: string | undefined) => {
+      if (amountMap) return amountMap.replace(
+        /("(?:[a-z_]+:)?[A-Z][A-Z0-9]{1,15}"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+        (entry, assetKey: string | undefined, value: string | undefined) => assetKey ? `${assetKey}"${value}"` : entry,
+      );
+      return key ? `${key}"${amount}"` : token;
+    },
   ));
 }
 
@@ -2026,7 +2032,7 @@ function normalizeBill(value: unknown, includeAdvisor = false): D4Bill {
   const billType = d4String(row.billType, "bill.billType") as D4BillType;
   if (!D4_BILL_TYPES.has(billType)) d4Invalid("bill.billType");
   const asset = d4String(row.asset, "bill.asset").toUpperCase();
-  if (!["USDT", "UVT"].includes(asset)) d4Invalid("bill.asset");
+  if (!/^[A-Z][A-Z0-9]{1,15}$/.test(asset)) d4Invalid("bill.asset");
   const direction = d4String(row.direction, "bill.direction").toUpperCase();
   if (!["IN", "OUT", "CREDIT", "DEBIT"].includes(direction)) d4Invalid("bill.direction");
   const bizType = d4String(row.bizType, "bill.bizType");

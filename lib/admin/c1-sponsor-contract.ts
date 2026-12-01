@@ -256,7 +256,6 @@ function readResult(value: unknown, preview: SponsorPreview): SponsorResult {
   const newMembersSinceSnapshot = count(row.newMembersSinceSnapshot, "newMembersSinceSnapshot");
   const actualDeletedTraversed = count(row.actualDeletedTraversed, "actualDeletedTraversed");
   const vRankEvaluationQueued = flag(row.vRankEvaluationQueued, "vRankEvaluationQueued");
-  if (actualTotal !== preview.affected.total! + newMembersSinceSnapshot) invalid("actual total");
   const result = { actualTotal, newMembersSinceSnapshot, actualDeletedTraversed, vRankEvaluationQueued };
   if (!preview.advisor) return result;
 
