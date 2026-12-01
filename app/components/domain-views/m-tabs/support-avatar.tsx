@@ -10,7 +10,8 @@ export const customerAvatarPath = (customerId: string) => `/api/admin/content/su
 // M-5: a 404 means "no avatar"; remember it for a while so every list render doesn't ask again.
 const MISSING_TTL_MS = 10 * 60 * 1000;
 const missing = new Map<string, number>();
-export function SupportAvatar({ name, path, version, size = 34 }: { name: string; path?: string; version?: number; size?: number }) {
+/** readOnly：只读展示（旁边已有名字）。整个头像读屏隐藏，读不到图只露首字、不出重试，首字底用中性色、在选中行上也看得见。不传时和原来一样。 */
+export function SupportAvatar({ name, path, version, size = 34, readOnly }: { name: string; path?: string; version?: number; size?: number; readOnly?: boolean }) {
   const epoch = useAdminAuth(s=>s.authEpoch);
   const [url, setUrl] = useState(""), [failed, setFailed] = useState(false), [retry, setRetry] = useState(0);
   useEffect(()=>{
@@ -34,5 +35,5 @@ export function SupportAvatar({ name, path, version, size = 34 }: { name: string
     }).catch(()=>{if(!controller.signal.aborted)setFailed(true);});
     return ()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
   },[path,version,epoch,retry]);
-  return <span className="support-avatar" style={{display:"inline-flex",gap:4,alignItems:"center",flexShrink:0}}>{url?<img src={url} alt={`${name}头像`} width={size} height={size} style={{width:size,height:size,objectFit:"cover",borderRadius:"50%"}} onError={()=>{setUrl("");setFailed(true);}}/>:<span aria-label={`${name}姓名占位`} style={{width:size,height:size,borderRadius:"50%",display:"inline-grid",placeItems:"center",background:"var(--v5-brand-soft)",color:"var(--v5-ink)",fontSize:14}}>{name.trim().slice(0,1)||"?"}</span>}{failed&&<button type="button" className="l-btn sm" aria-label={`重试${name}头像`} onClick={()=>setRetry(n=>n+1)}>重试</button>}</span>;
+  return <span className="support-avatar" aria-hidden={readOnly || undefined} style={{display:"inline-flex",gap:4,alignItems:"center",flexShrink:0}}>{url?<img src={url} alt={`${name}头像`} width={size} height={size} style={{width:size,height:size,objectFit:"cover",borderRadius:"50%"}} onError={()=>{setUrl("");setFailed(true);}}/>:<span aria-label={`${name}姓名占位`} style={{width:size,height:size,borderRadius:"50%",display:"inline-grid",placeItems:"center",background:readOnly?"var(--rd-control)":"var(--v5-brand-soft)",color:readOnly?"var(--rd-text-2)":"var(--v5-ink)",...(readOnly?{boxShadow:"inset 0 0 0 1px var(--rd-line-strong)"}:null),fontSize:14}}>{name.trim().slice(0,1)||"?"}</span>}{failed&&!readOnly&&<button type="button" className="l-btn sm" aria-label={`重试${name}头像`} onClick={()=>setRetry(n=>n+1)}>重试</button>}</span>;
 }

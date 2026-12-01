@@ -163,7 +163,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       canClear={filtered || keyword !== ""}
       result={data && filtered ? `当前筛选 ${data.total} 张` : undefined}
     >
-      <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户或附言" placeholder="付款单 / 用户 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
     </FilterBar>
     <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
       sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）· 到账时间为越南时间</> : undefined}

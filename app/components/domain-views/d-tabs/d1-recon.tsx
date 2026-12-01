@@ -44,7 +44,7 @@ import {
 } from "@/lib/admin/d-client";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { DCtx } from "./types";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const depositChannelText = (value: string) => ({vietqr:"银行卡支付",bank:"银行转账",card:"国际卡刷卡",trc20:"USDT（TRC20）",bep20:"USDT（BEP20）",erc20:"USDT（ERC20）",hdpay:"银行卡支付",cregis:"USDT 链上充值"} as Record<string,string>)[value.toLowerCase()] ?? value;
@@ -323,7 +323,8 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   useEffect(() => { writeParams({ flowStatus: status || null, flowQ: query || null, flowUser: userQuery || null, flowPage: page > 1 ? page : null, flowPageSize: pageSize !== 10 ? pageSize : null }); }, [status, query, userQuery, page, pageSize]);
   const trimmedUserInput = userInput.trim();
   const nextUser = d1UserIdFromInput(trimmedUserInput) ?? "";
-  const userIssue = trimmedUserInput && !nextUser ? "用户编号只能是数字" : undefined;
+  const userIssue = trimmedUserInput && !nextUser ? "要填用户编码或系统编号，比如 U00000006 或 6" : undefined;
+  const [userRefused, setUserRefused] = useState(false);
   useEffect(() => { onLedgerCount(overviewLoading && !overview ? undefined : overview ? { n: overview.diffCount } : "failed"); }, [onLedgerCount, overview, overviewLoading]);
 
   const ledgerPending = pending.filter(command => command.path.startsWith("/topup/reconciliation/"));
@@ -368,7 +369,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
       facts: <Facts>
         <Fact k="入账" lead tone="role-1" unit="USDT">{usdt(order.requestedUsdt)}</Fact>
         <Fact k="应付">{vnd(order.payableVnd)} ₫</Fact>
-        <Fact k="用户">{order.userId}</Fact>
+        <Fact k="用户"><D1UserText row={order} /></Fact>
         <Fact k="付款单">{order.intentNo}</Fact>
         <Fact k="状态"><Change from={orderStatusText(order.status)} to="已入账" /></Fact>
       </Facts>,
@@ -647,14 +648,15 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
       <FilterBar
         scope={<Segments label="充值流水状态" value={status} onChange={(key) => { setStatus(key); setPage(1); }} items={FLOW_TABS.map(([value, label]) => ({ value, label }))} />}
         onSubmit={() => {
-          if (userIssue) return;
+          if (userIssue) { setUserRefused(true); return; }
           if (page === 1 && query === keyword.trim() && userQuery === nextUser) void loadFlows(); else { setPage(1); setQuery(keyword.trim()); setUserQuery(nextUser); }
         }}
         querying={flowsLoading}
         onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setUserInput(""); setUserQuery(""); setPage(1); }}
         canClear={status !== "" || query !== "" || keyword !== "" || userInput !== "" || userQuery !== ""}
+        notice={userRefused && userIssue ? `${userIssue}。这次没有查询，下面仍是上次的结果。` : undefined}
       >
-        <FilterField><Input data-search id="d1-flow-user" aria-label="用户编号" inputMode="numeric" size={9} placeholder="用户编号" aria-invalid={userIssue ? true : undefined} title={userIssue} value={userInput} onChange={(e) => setUserInput(e.target.value)} /></FilterField>
+        <FilterField><Input data-search id="d1-flow-user" aria-label="用户编码或系统编号" size={18} placeholder="用户编码或系统编号" aria-invalid={userRefused && userIssue ? true : undefined} title={userIssue} value={userInput} onChange={(e) => { setUserInput(e.target.value); setUserRefused(false); }} /></FilterField>
         <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
       </FilterBar>
       <Panel flush icon={FileText} tone="role-2" title="充值流水" explain="链上充值单、历史支付记录和国际卡记录。银行卡支付的订单不在这张表，在「银行卡充值」里看。金额按每一行自己的币种写，不折算。"
