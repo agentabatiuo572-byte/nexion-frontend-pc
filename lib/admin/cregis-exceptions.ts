@@ -31,12 +31,7 @@ export function parseCregisUser(
   const id = typeof userId === "number" && Number.isSafeInteger(userId) ? String(userId) : userId;
   if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) return invalid();
   try {
-    const identity = parseD1UserIdentity(row, id, invalid);
-    // B178 把无效头像路径转成 null。保留业务行时，区分路径无效和没有上传。
-    if (identityFailure === "mark-unreadable" && typeof row.avatarRef === "string" && identity.avatarRef === null) {
-      return { userId: id, unreadable: true };
-    }
-    return { userId: id, ...identity };
+    return { userId: id, ...parseD1UserIdentity(row, id, invalid) };
   } catch (error) {
     if (identityFailure === "fail-read") throw error;
     return { userId: id, unreadable: true };
