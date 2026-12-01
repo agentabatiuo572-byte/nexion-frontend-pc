@@ -42,6 +42,7 @@ import {
   type D1VietQrOverview,
   type PageResult,
 } from "@/lib/admin/d-client";
+import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -272,7 +273,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const [query, setQuery] = useState(() => readParam("flowQ") ?? "");
   // 用户编号单独一个框，按后端的 userId 精确查；关键字只匹配单号和交易号，不拿来猜人（D1-Q06）。
   const [userInput, setUserInput] = useState(() => readParam("flowUser") ?? "");
-  const [userQuery, setUserQuery] = useState(() => { const value = readParam("flowUser") ?? ""; return /^[1-9]\d{0,18}$/.test(value) ? value : ""; });
+  const [userQuery, setUserQuery] = useState(() => d1UserIdFromInput(readParam("flowUser") ?? "") ?? "");
   const [page, setPage] = useState(() => readPage("flowPage"));
   const [pageSize, setPageSize] = useState(() => Number(readParam("flowPageSize", FLOW_SIZES.map(String)) ?? 10));
   const [busy, setBusy] = useState(false);
@@ -306,7 +307,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     const current = ++flowSeq.current;
     setFlowsLoading(true); setFlowsError("");
     try {
-      const next = await fetchD1TopupFlows({ status, keyword: query, userId: userQuery ? Number(userQuery) : undefined, pageNum: page, pageSize });
+      const next = await fetchD1TopupFlows({ status, keyword: query, userId: userQuery || undefined, pageNum: page, pageSize });
       if (current === flowSeq.current) setFlows(next);
     } catch (err) {
       if (current === flowSeq.current) { setFlows(null); setFlowsError(displayAdminReadError(err)); }
@@ -320,7 +321,9 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const firstTick = useRef(reloadTick);
   useEffect(() => { if (reloadTick !== firstTick.current) { void loadOverview(); void loadFlows(); setBankKey(value => value + 1); } }, [reloadTick, loadOverview, loadFlows]);
   useEffect(() => { writeParams({ flowStatus: status || null, flowQ: query || null, flowUser: userQuery || null, flowPage: page > 1 ? page : null, flowPageSize: pageSize !== 10 ? pageSize : null }); }, [status, query, userQuery, page, pageSize]);
-  const userIssue = userInput.trim() && !/^[1-9]\d{0,18}$/.test(userInput.trim()) ? "用户编号只能是数字" : undefined;
+  const trimmedUserInput = userInput.trim();
+  const nextUser = d1UserIdFromInput(trimmedUserInput) ?? "";
+  const userIssue = trimmedUserInput && !nextUser ? "用户编号只能是数字" : undefined;
   useEffect(() => { onLedgerCount(overviewLoading && !overview ? undefined : overview ? { n: overview.diffCount } : "failed"); }, [onLedgerCount, overview, overviewLoading]);
 
   const ledgerPending = pending.filter(command => command.path.startsWith("/topup/reconciliation/"));
@@ -645,7 +648,6 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
         scope={<Segments label="充值流水状态" value={status} onChange={(key) => { setStatus(key); setPage(1); }} items={FLOW_TABS.map(([value, label]) => ({ value, label }))} />}
         onSubmit={() => {
           if (userIssue) return;
-          const nextUser = userInput.trim();
           if (page === 1 && query === keyword.trim() && userQuery === nextUser) void loadFlows(); else { setPage(1); setQuery(keyword.trim()); setUserQuery(nextUser); }
         }}
         querying={flowsLoading}

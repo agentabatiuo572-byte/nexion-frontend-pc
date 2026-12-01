@@ -7,6 +7,16 @@ export type D1UserIdentity = {
 
 export const D1_USER_AVATAR_PATH = /^\/api\/admin\/finance\/users\/[1-9]\d*\/avatar$/;
 
+const SYSTEM_USER_ID = /^[1-9]\d{0,18}$/;
+
+export function d1UserIdFromInput(value: string): string | undefined {
+  if (SYSTEM_USER_ID.test(value)) return value;
+  const code = /^U([\d-]+)$/i.exec(value)?.[1].replace(/-/g, "");
+  if (!code) return;
+  const id = code.replace(/^0+/, "");
+  return SYSTEM_USER_ID.test(id) && id.padStart(8, "0") === code ? id : undefined;
+}
+
 export function parseD1UserIdentity(
   row: Record<string, unknown>,
   userId: string | number,

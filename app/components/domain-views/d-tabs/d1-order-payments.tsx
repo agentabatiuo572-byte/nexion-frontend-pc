@@ -418,7 +418,16 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         try {
           const next = await revalidatePurchasePayment(owner, intentNo, expectedVersion, reason) as PurchasePaymentRecord;
           if (!live.current || !owns()) return;
-          setRecord(next); ctx.toast(`已重新核对：${stateText[next.status]}。${purchaseWasDelivered(next) ? "业务已完成。" : "业务还没完成，请按当前状态继续处理。"}`, "success"); onChanged();
+          setRecord(previous => {
+            if (previous?.intentNo !== next.intentNo || previous.userId !== next.userId) return next;
+            const identity = Object.fromEntries(
+              (["userNo", "nickname", "avatarRef", "supportAdvisorName"] as const)
+                .filter(key => Object.hasOwn(previous, key))
+                .map(key => [key, previous[key]]),
+            );
+            return { ...identity, ...next };
+          });
+          ctx.toast(`已重新核对：${stateText[next.status]}。${purchaseWasDelivered(next) ? "业务已完成。" : "业务还没完成，请按当前状态继续处理。"}`, "success"); onChanged();
         } catch (failure) { if (live.current && owns()) { onChanged(); void load(); } throw failure; }
         finally { mutation.current = false; if (live.current && owns()) setBusy(false); }
       } });
