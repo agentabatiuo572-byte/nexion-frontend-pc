@@ -8,6 +8,7 @@ import {
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand } from "@/lib/admin/d-client";
+import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
@@ -234,7 +235,7 @@ const shortHash = (value: unknown) => { const full = text(value); return full.le
 const time = (value: unknown) => formatBusinessTimeCompact(typeof value === "string" ? value : undefined, "—");
 const isMaker = (row: ExceptionRow, adminId: unknown) => String(row.makerId) === String(adminId);
 
-type DepositRow = {
+type DepositRow = D1UserIdentity & {
   network?: FundsNetwork; chain_id?: string; chainId?: string; id: string; cid: string; userId: string; txid: string; logIndex: number; address: string;
   grossAmount: string; feeAmount: string; netAmount: string;
   confirmations: number; status: string; depositNo?: string | null;
@@ -243,7 +244,8 @@ type DepositRow = {
 type DepositPage = { available: boolean; items: DepositRow[]; hasMore: boolean; nextBeforeId: string };
 
 function parseDepositPage(value: unknown): DepositPage {
-  if (!value || typeof value !== "object") throw new Error("入金记录加载不完整，请刷新后再试");
+  const invalid = () => { throw new Error("入金记录加载不完整，请刷新后再试"); };
+  if (!value || typeof value !== "object") return invalid();
   const page = value as Record<string, unknown>;
   if (typeof page.available !== "boolean" || !Array.isArray(page.items) || typeof page.hasMore !== "boolean"
       || typeof page.nextBeforeId !== "string" || !/^(0|[1-9]\d*)$/.test(page.nextBeforeId)
@@ -259,9 +261,13 @@ function parseDepositPage(value: unknown): DepositPage {
         || typeof item.feeAmount !== "string" || !/^\d+\.\d{6}$/.test(item.feeAmount)
         || typeof item.netAmount !== "string" || !/^\d+\.\d{6}$/.test(item.netAmount)
         || typeof item.createdAt !== "string")) {
-    throw new Error("入金记录加载不完整，请刷新后再试");
+    return invalid();
   }
-  return value as DepositPage;
+  const depositPage = value as DepositPage;
+  return {
+    ...depositPage,
+    items: depositPage.items.map((row) => ({ ...row, ...parseD1UserIdentity(row, row.userId, invalid) })),
+  };
 }
 
 const DEPOSIT_STATUS: Record<string, string> = {

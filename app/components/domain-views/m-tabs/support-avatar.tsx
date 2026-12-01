@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { guardedFetch } from "@/lib/admin/error-messages";
 import { avatarProxyRoute } from "@/lib/admin/account-avatar-contract";
+import { D1_USER_AVATAR_PATH } from "@/lib/admin/d1-user-identity";
 import { isSupportSessionExpired, parseSupportApiEnvelope, readSupportResponseText } from "@/lib/admin/m-support-client";
 export const advisorAvatarPath = (adminId: number, customerId?: string) => `/api/admin/content/support-agents/${adminId}/avatar${customerId ? "?customerId="+encodeURIComponent(customerId) : ""}`;
 export const customerAvatarPath = (customerId: string) => `/api/admin/content/support-workbench/customers/${encodeURIComponent(customerId)}/avatar`;
@@ -16,11 +17,12 @@ export function SupportAvatar({ name, path, version, size = 34 }: { name: string
     const controller = new AbortController(); let objectUrl = ""; setUrl(""); setFailed(false);
     if (!path) return;
     const platform = path.startsWith("/api/admin/platform/") && !/[?#]/.test(path) ? avatarProxyRoute(path.slice("/api/admin/platform/".length).split("/"), "GET") : null;
-    if (!platform?.read && !/^\/api\/admin\/content\/(support-agents\/\d+\/avatar(?:\?customerId=\d+)?|support-workbench\/customers\/\d+\/avatar)$/.test(path)) { setFailed(true); return; }
+    const finance = D1_USER_AVATAR_PATH.test(path);
+    if (!platform?.read && !finance && !/^\/api\/admin\/content\/(support-agents\/\d+\/avatar(?:\?customerId=\d+)?|support-workbench\/customers\/\d+\/avatar)$/.test(path)) { setFailed(true); return; }
     const missKey = `${epoch}:${version ?? ""}:${path}`;
     if ((missing.get(missKey) ?? 0) > Date.now()) return;
     guardedFetch(path, { credentials:"same-origin", cache:"no-store", signal:controller.signal }).then(async r=>{
-      const imageTypes = path.includes("/support-workbench/customers/") ? ["image/jpeg", "image/png", "image/webp"] : ["image/jpeg", "image/png"];
+      const imageTypes = finance || path.includes("/support-workbench/customers/") ? ["image/jpeg", "image/png", "image/webp"] : ["image/jpeg", "image/png"];
       if (!r.ok || !imageTypes.includes((r.headers.get("Content-Type") ?? "").split(";")[0].toLowerCase())) {
         try { parseSupportApiEnvelope(r.status, await readSupportResponseText(r), false); }
         catch (error) { if (isSupportSessionExpired(error)) return; }

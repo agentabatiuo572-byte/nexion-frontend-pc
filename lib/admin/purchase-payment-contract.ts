@@ -1,3 +1,5 @@
+import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
+
 export const purchasePaymentMethods = ["HDPAY_BANK", "CREGIS_USDT_BSC", "CREGIS_USDT_ERC20", "CREGIS_USDT_TRC20"] as const;
 export type PurchasePaymentMethod = typeof purchasePaymentMethods[number];
 export const purchasePaymentStates = ["CREATING", "SUBMIT_UNKNOWN", "AWAITING_PAYMENT", "FUNDS_CONFIRMED", "DELIVERED", "MANUAL_REVIEW", "EXPIRED"] as const;
@@ -7,7 +9,7 @@ export type PurchasePaymentChannel = { paymentMethod: PurchasePaymentMethod; con
 export type PurchasePaymentConstraints = { ratePct: { min: string; max: string; scale: 2 }; feeUsdt: { min: string; max: string; scale: 2 }; minTopupPrincipal: { min: string; max: string; integer: true } };
 export type PurchasePaymentPolicy = { version: number; channels: PurchasePaymentChannel[]; constraints?: PurchasePaymentConstraints };
 export type PurchasePaymentArrival = { txid: string; log_index: number; amount: string; block_number: number; block_hash: string; confirmations: number; status: string };
-export type PurchasePaymentRecord = {
+export type PurchasePaymentRecord = D1UserIdentity & {
   intentNo: string; userId: string; kind: string; paymentMethod: PurchasePaymentMethod; status: PurchasePaymentState;
   subtotalUsdt: string; channelFeeUsdt: string; networkConfirmFeeUsdt: string; totalUsdt: string;
   feePolicyVersion?: number | null; version?: number | null; reason: string | null; createdAt: string; updatedAt: string;
@@ -52,6 +54,7 @@ export function parsePurchasePaymentPolicy(raw: unknown): PurchasePaymentPolicy 
   return raw as PurchasePaymentPolicy;
 }
 export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): PurchasePaymentRecord {
+  const invalid = () => { throw new Error("付款信息不完整，请刷新后再试，暂时不能处理。"); };
   if (!object(raw) || !text(raw.intentNo) || !/^[A-Za-z0-9_-]{1,100}$/.test(raw.intentNo) || intentNo !== undefined && raw.intentNo !== intentNo
     || !text(raw.userId) || !text(raw.kind) || !purchasePaymentMethods.includes(raw.paymentMethod as PurchasePaymentMethod)
     || !purchasePaymentStates.includes(raw.status as PurchasePaymentState)
@@ -67,8 +70,8 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.receipt !== undefined && raw.receipt !== null && !object(raw.receipt)
     || raw.fulfilmentStatus !== undefined && !["NOT_DELIVERED", "DELIVERED"].includes(String(raw.fulfilmentStatus))
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
-      || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) throw new Error("付款信息不完整，请刷新后再试，暂时不能处理。");
-  return raw as PurchasePaymentRecord;
+      || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
+  return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
 }
 export function parsePurchasePaymentPage(raw: unknown): PurchasePaymentPage {
   if (!object(raw) || !Array.isArray(raw.items) || !integer(raw.total) || !integer(raw.pageNum) || raw.pageNum < 1

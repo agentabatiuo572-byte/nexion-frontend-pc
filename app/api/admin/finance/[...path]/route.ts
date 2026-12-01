@@ -1,9 +1,12 @@
 import { cookies } from "next/headers";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { cregisExceptionRoute } from "@/lib/admin/cregis-exception-routes";
+import { boundedUpload } from "@/lib/admin/support-image-proxy";
 
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+const AVATAR_PROXY_MAX_BYTES = 32 * 1024 * 1024;
+const AVATAR_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 type RouteContext = {
   params: Promise<{ path?: string[] }>;
@@ -126,6 +129,8 @@ function backendPath(parts: string[]) {
 
 async function proxy(request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
+  const avatarContent = path.length === 3 && path[0] === "users" && /^[1-9]\d*$/.test(path[1]) && path[2] === "avatar";
+  if (avatarContent && request.method !== "GET") return jsonError(405, "FINANCE_AVATAR_METHOD_NOT_ALLOWED");
   const fxPreflight = path.length === 2 && path[0] === "fx-quote" && path[1] === "preflight";
   if (fxPreflight && request.method !== "POST") return jsonError(405, "FX_PREFLIGHT_METHOD_NOT_ALLOWED");
   if ((path[0] === "purchase-payment-policy" && !["GET", "PATCH"].includes(request.method))
@@ -136,7 +141,7 @@ async function proxy(request: Request, context: RouteContext) {
   if (exceptionRoute && !exceptionRoute.methods.includes(request.method)) {
     return jsonError(405, "CREGIS_EXCEPTION_METHOD_NOT_ALLOWED");
   }
-  const targetPath = backendPath(path);
+  const targetPath = avatarContent ? `/api/admin/finance/users/${path[1]}/avatar` : backendPath(path);
 
   if (!targetPath) {
     return jsonError(404, "FINANCE_ROUTE_NOT_FOUND");
@@ -180,7 +185,22 @@ async function proxy(request: Request, context: RouteContext) {
       body: hasBody ? await request.arrayBuffer() : undefined,
       signal: AbortSignal.timeout(20_000),
       cache: "no-store",
+      redirect: avatarContent ? "manual" : undefined,
     });
+    if (avatarContent) {
+      const avatarHeaders = new Headers({ "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      if (!upstream.ok) {
+        return new Response(null, { status: upstream.status, headers: avatarHeaders });
+      }
+      const imageType = upstream.headers.get("Content-Type") ?? "";
+      if (!AVATAR_IMAGE_TYPES.includes(imageType.split(";")[0].toLowerCase())) {
+        return jsonError(502, "FINANCE_AVATAR_TYPE_INVALID");
+      }
+      const bytes = await boundedUpload(upstream, AVATAR_PROXY_MAX_BYTES);
+      if (!bytes?.byteLength) return jsonError(502, "FINANCE_AVATAR_EMPTY_OR_TOO_LARGE");
+      avatarHeaders.set("Content-Type", imageType);
+      return new Response(bytes, { status: upstream.status, headers: avatarHeaders });
+    }
     const responseHeaders = new Headers({
       "Content-Type": upstream.headers.get("Content-Type") || "application/json",
       "Cache-Control": "no-store",
