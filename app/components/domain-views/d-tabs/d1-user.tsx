@@ -5,7 +5,6 @@ import { Cell, Explain, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { SupportAvatar } from "../m-tabs/support-avatar";
-import "./d1-user.css";
 
 /** D1 四个列表和四个抽屉共用的用户格、专属客服列和抽屉用户块（B178）。键不存在 = 旧后端，照旧只写用户号。 */
 export type D1UserRow = D1UserIdentity & { userId: string | number };
