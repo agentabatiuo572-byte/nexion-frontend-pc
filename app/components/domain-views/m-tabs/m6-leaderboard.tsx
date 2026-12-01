@@ -240,7 +240,7 @@ export function M6Leaderboard() {
   };
   const extraOf = (agentId: string) => boardPerf.kind === "ready" ? boardPerf.extra[agentId] : undefined;
   const perfMissing = board === "netContribution" && !!data && boardPerf.kind === "unavailable";
-  /** B 档（B167）交付了没有：rows、前三名、本人行任一行带了就算（搜索没结果时表头照样写人数说明）。 */
+  /** 当前版的列表、前三名或本人行带 B167 数据时，表头显示月度人数说明。 */
   const delivered = boardPerf.kind === "ready" && Object.keys(boardPerf.extra).length > 0;
   /** 「我的成绩」：同一版已排名次、没有已提交的搜索、本人在榜、本人不在当前页（M6 页规）；不算进分页，不改匹配人数。 */
   const mineRow = selfRow && selfConfirmed && !query.keyword && !rows.some(row => row.id === selfRow.id) ? selfRow : undefined;

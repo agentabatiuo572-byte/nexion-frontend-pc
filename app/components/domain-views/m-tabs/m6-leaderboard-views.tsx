@@ -162,7 +162,7 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
   state: BoardTableState;
   /** 这一行的业绩额、入金合计、提现合计。 */
   perf: (agentId: string) => PerfTotals;
-  /** 这一行的 B 档四项；后端没交付时 undefined。 */
+  /** 这一行的 B167 数据。 */
   extra: (agentId: string) => BoardExtra | undefined;
   /** 这一版有没有 B 档（rows、前三名、本人行任一行有就算）：决定表头第二行写不写人数说明。 */
   delivered: boolean;
@@ -298,7 +298,7 @@ export function PerformanceBody({ row, board, month, perf, extra }: {
   board: SupportBoardKey;
   month: string;
   perf: PerfTotals;
-  /** B 档四项（B167）；后端没交付时不写这几行。 */
+  /** 同一版详情回包中的 B167 数据。 */
   extra?: BoardExtra;
 }) {
   const movement = movementText(row), reason = movementReason(row);

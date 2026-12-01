@@ -71,29 +71,27 @@ function metadata(r: Record<string, unknown>, q: LeaderboardQuery) {
   return result;
 }
 export type LeaderboardMetadata = ReturnType<typeof metadata>;
-/**
- * B167 目标契约（后端还没交付，字段名待后端在接口说明里定；这里的键名是占位，交代码 worker 按接口说明改）：
- * 新版数据 row.performance 里四项，计量结构同 performanceAmount（status、value、observed、reasons）。
- * 所选月新增绑定、有入金的客户数、有提现的客户数是人数；离前一名差单位随榜（业绩额榜 USDT 精确值，人数榜整数），第一名和待核版不给。
- * 三个人数和当前名次要求的差距有缺项时，整组按未交付处理。
- */
-export const LEADERBOARD_EXTRA_KEYS = { newlyBound: "newlyBound", withInflow: "withInflow", withWithdrawal: "withWithdrawal", gapToPrevious: "gapToPrevious" } as const;
+/** B167：同一版的列表、前三名、本人和详情共用同一行计量数据。 */
 function leaderboardExtra(value: unknown, board: LeaderboardMetadata["board"], rank: number | null) {
-  const p = performanceObject(value), k = LEADERBOARD_EXTRA_KEYS;
-  const gap = p[k.gapToPrevious];
-  const needsGap = rank !== null && rank > 1;
-  if (!needsGap && gap != null) invalid("gapToPrevious");
-  const gapToPrevious = gap == null ? null : performanceMeasured(gap, raw => {
+  const p = performanceObject(value);
+  const gap = p.gapToPrevious == null ? null : performanceMeasured(p.gapToPrevious, raw => {
     if (board !== "netContribution") return String(performanceInteger(raw));
     const amount = performanceDecimal(raw);
     if (amount.startsWith("-")) invalid("gapToPrevious");
     return amount;
   });
-  const newlyBound = p[k.newlyBound] === undefined ? undefined : performanceMeasured(p[k.newlyBound], performanceInteger);
-  const withInflow = p[k.withInflow] === undefined ? undefined : performanceMeasured(p[k.withInflow], performanceInteger);
-  const withWithdrawal = p[k.withWithdrawal] === undefined ? undefined : performanceMeasured(p[k.withWithdrawal], performanceInteger);
-  if (!newlyBound || !withInflow || !withWithdrawal || needsGap && !gapToPrevious) return undefined;
-  return { newlyBound, withInflow, withWithdrawal, gapToPrevious };
+  const noPreviousReason = rank === null ? "RANKING_PROVISIONAL" : rank === 1 ? "LEADER" : undefined;
+  if (gap && noPreviousReason && (gap.status !== "UNKNOWN" || gap.reasons.length !== 1 || gap.reasons[0] !== noPreviousReason)) {
+    invalid("gapToPrevious");
+  }
+  if (gap && !noPreviousReason && gap.reasons.some(reason => reason === "LEADER" || reason === "RANKING_PROVISIONAL")) {
+    invalid("gapToPrevious");
+  }
+  const newlyBound = p.newlyBound === undefined ? undefined : performanceMeasured(p.newlyBound, performanceInteger);
+  const withInflow = p.withInflow === undefined ? undefined : performanceMeasured(p.withInflow, performanceInteger);
+  const withWithdrawal = p.withWithdrawal === undefined ? undefined : performanceMeasured(p.withWithdrawal, performanceInteger);
+  if (!newlyBound || !withInflow || !withWithdrawal || !noPreviousReason && !gap) return undefined;
+  return { newlyBound, withInflow, withWithdrawal, gapToPrevious: noPreviousReason ? null : gap };
 }
 export type LeaderboardExtra = NonNullable<ReturnType<typeof leaderboardExtra>>;
 function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals; extra?: LeaderboardExtra } {
