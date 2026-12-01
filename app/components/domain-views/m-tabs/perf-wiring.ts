@@ -1,8 +1,7 @@
-import type { LeaderboardPage } from "@/lib/admin/support-leaderboard-client";
+import type { LeaderboardExtra, LeaderboardPage } from "@/lib/admin/support-leaderboard-client";
 import type { SupportAnalyticsResponse } from "@/lib/admin/support-analytics-client";
 import { PERFORMANCE_CHANNEL_LABELS, type PerformanceTotals, type ProfilePerformance, type performanceEvents, type performanceMeasured } from "@/lib/admin/support-performance-contract";
 import { amountDisplay } from "@/lib/format";
-import type { LeaderboardExtra } from "@/lib/admin/support-leaderboard-client";
 import { PERF_UNAVAILABLE, PERF_UNAVAILABLE_VALUE, type AnalyticsPerf, type BoardExtra, type PerfCount, type PerfEvents, type PerfTotals, type PerfValue } from "./perf-view";
 
 const UPGRADING = "数据正在升级";
@@ -31,7 +30,7 @@ export function leaderboardTotals(value: PerformanceTotals): PerfTotals {
   return { amount: leaderboardMeasurement(value.amount), inflow: leaderboardMeasurement(value.inflow), withdrawal: leaderboardMeasurement(value.withdrawal) };
 }
 
-/** B 档四项（B167）：后端没交付时为 undefined；差距为 null 是这一行没有前一名（第一名）。 */
+/** B167：有三项月度人数时展示；第一名和待核版的差距为 null。 */
 export function boardExtra(value?: LeaderboardExtra): BoardExtra | undefined {
   return value && { newlyBound: leaderboardMeasurement(value.newlyBound), withInflow: leaderboardMeasurement(value.withInflow), withWithdrawal: leaderboardMeasurement(value.withWithdrawal),
     gapToPrevious: value.gapToPrevious && leaderboardMeasurement(value.gapToPrevious) };

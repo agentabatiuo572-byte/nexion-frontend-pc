@@ -23,7 +23,7 @@ export const PERF_UNAVAILABLE_VALUE: Extract<PerfValue, { state: "unavailable" }
 
 /** 公开榜和各处汇总共用的三项：业绩额、入金合计、提现合计。 */
 export type PerfTotals = { amount: PerfValue; inflow: PerfValue; withdrawal: PerfValue };
-/** 业绩榜每行的 B 档四项（B167）：所选月新增绑定、有入金的客户数、有提现的客户数，和离前一名差（null＝第一名，没有前一名）。 */
+/** B167：三项月度人数和前档差，第一名和待核版的前档差为 null。 */
 export type BoardExtra = { newlyBound: PerfCount; withInflow: PerfCount; withWithdrawal: PerfCount; gapToPrevious: PerfValue | null };
 
 export function perfText(value: PerfValue): string {
