@@ -79,6 +79,8 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon?: LucideIcon
   FAILED: { label: "生成失败", tone: "danger", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数。" },
 };
 
+const LEGACY_PENDING = new Set(["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM"]);
+
 export function taskStatus(task: LExportTask): { label: string; tone: StateTone; icon?: LucideIcon; explain: string } {
   if (!task.supported) return { label: "历史类型已关闭", tone: "neutral", explain: "这种导出类型现在已关闭，只保留记录，不能下载或重新发起。" };
   if (task.st === "READY" && !task.snapshotAvailable) return { label: "没有文件", tone: "neutral", explain: "这份任务没有保存文件，不能下载；需要的话重新创建一份。" };
@@ -89,7 +91,8 @@ export function TaskStatusTag({ task, unknown }: { task: LExportTask; unknown?: 
   const status = taskStatus(task);
   return (
     <span className="l5-status">
-      <StatusTag tone={status.tone} icon={status.icon} explain={<><p>{status.explain}</p><p>最近一次说明：{task.chain}</p></>}>{status.label}</StatusTag>
+      {/* 改规则前的待放行任务：后端记的说明还是「待另一管理员审批放行」（OpsBiService 创建时写入），不再摆出来。 */}
+      <StatusTag tone={status.tone} icon={status.icon} explain={<><p>{status.explain}</p>{!LEGACY_PENDING.has(task.st) && <p>最近一次说明：{task.chain}</p>}</>}>{status.label}</StatusTag>
       {unknown && <StatusTag tone="warn" icon={CircleHelp} explain="重新发起时没收到确定结果，可能已经生效。先看页面上方「结果未知」里这一条，查询原操作。">结果未知</StatusTag>}
     </span>
   );

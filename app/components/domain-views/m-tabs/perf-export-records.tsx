@@ -387,7 +387,7 @@ function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, 
   const label = EXPORT_LABEL[task.type];
   const index = rows.findIndex(row => row.taskId === task.taskId);
   // 数据导出不审批：只有改规则前已经批准、驳回或撤回的明细，详情里才留「审批」这一步（历史照旧能看）。
-  const decided = DETAIL(task) && (!!task.decidedAt || task.state === "WITHDRAWN");
+  const decided = DETAIL(task) && (!!task.decidedAt || task.state === "WITHDRAWN" || task.state === "REJECTED" || task.state === "APPROVED");
   const submitted = <ListTime value={task.requestedAt} />;
   const approved = task.state === "APPROVED" || task.state === "READY" && DETAIL(task) || task.state === "EXPIRED" && DETAIL(task);
   const steps = [
