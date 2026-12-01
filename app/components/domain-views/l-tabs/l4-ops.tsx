@@ -601,10 +601,13 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         </span>
       </span>}
     >
-      <FilterField label="运营阶段">
-        <Select aria-label="运营阶段 筛选" value={query.phase}
-          onChange={(value) => updateQuery({ phase: value as L4OperationsQuery["phase"] })}
-          options={[{ value: "ALL", label: "全部阶段（P1–P6）" }, ...[1, 2, 3, 4, 5, 6].map((phase) => ({ value: `P${phase}`, label: phaseText(`P${phase}` as L4OperationsQuery["phase"], phaseNames) }))]} />
+      <FilterField>
+        <span className="rd-filter-group">
+          <label className="rd-note" htmlFor="l4-phase">运营阶段</label>
+          <Select id="l4-phase" aria-label="运营阶段 筛选" value={query.phase}
+            onChange={(value) => updateQuery({ phase: value as L4OperationsQuery["phase"] })}
+            options={[{ value: "ALL", label: "全部阶段（P1–P6）" }, ...[1, 2, 3, 4, 5, 6].map((phase) => ({ value: `P${phase}`, label: phaseText(`P${phase}` as L4OperationsQuery["phase"], phaseNames) }))]} />
+        </span>
       </FilterField>
       {query.period === "custom" && (
         <div className="rd-filter-line">

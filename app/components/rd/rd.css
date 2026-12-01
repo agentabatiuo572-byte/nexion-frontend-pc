@@ -288,14 +288,16 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 
 /* ── 页内页签 ── */
 .rd-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-.rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: var(--rd-control-h); padding: 0 12px 0 16px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
+/* 第一层页签放在一条底槽里（Ant Design Segmented）：面板底加一圈细线，地板上和面板里都看得出；整组 32 高，和输入框、按钮同高（VS-63）。只认 PageTabs 的 tablist，F4 拿 .rd-tabs 包卡片的不算 */
+.rd-tabs[role="tablist"]:not(.rd-tabs-sub) { gap: 2px; width: fit-content; max-width: 100%; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); }
+.rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: calc(var(--rd-control-h) - 4px); padding: 0 12px 0 16px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
 .rd-tab[aria-selected="true"] { background: var(--rd-selected); color: var(--rd-text); font-weight: 500; }
 .rd-tab[aria-selected="true"]::before { content: ""; position: absolute; top: 50%; left: 5px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--rd-brand-ink); }  /* 点放在留白里，不占宽度，切页签时后面的字不跳 */
 .rd-tab:disabled { opacity: .45; cursor: not-allowed; }
 .rd-tab-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); color: var(--rd-warn); }
 .rd-tab-count[data-tone="neutral"] { color: var(--rd-text-2); }
 .rd-tab-count[data-zero] { color: var(--rd-text-3); }
-@media (hover: hover) and (pointer: fine) { .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: var(--rd-panel); color: var(--rd-text); } }
+@media (hover: hover) and (pointer: fine) { .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: var(--rd-hover); color: var(--rd-text); } }
 /* 第二层页签：下划线式（Ant Design Tabs 默认 line），页签间距 32，整排下面一条细线，选中项 2px 品牌色下划线。 */
 .rd-tabs-sub { gap: 0 32px; box-shadow: inset 0 -1px 0 var(--rd-line); }
 .rd-tabs-sub .rd-tab { height: 40px; padding: 0; border-radius: 0; }
@@ -305,14 +307,15 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 @media (hover: hover) and (pointer: fine) { .rd-tabs-sub .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: none; color: var(--rd-text); } }
 
 /* ── 状态分段 ── */
-.rd-segs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.rd-seg { display: inline-flex; align-items: center; gap: 8px; height: var(--rd-control-h); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
+/* 状态分段和时间窗也放在同样的底槽里，和旁边带左标签的筛选分得开；选中项是控件灰底，和页签的选中底加品牌色点分得开 */
+.rd-segs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: fit-content; max-width: 100%; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); }
+.rd-seg { display: inline-flex; align-items: center; gap: 8px; height: calc(var(--rd-control-h) - 4px); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
 .rd-seg[aria-checked="true"] { background: var(--rd-control); color: var(--rd-text); font-weight: 500; }
 .rd-seg:disabled { opacity: .45; cursor: not-allowed; }
 .rd-seg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
 .rd-seg-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
-@media (hover: hover) and (pointer: fine) { .rd-seg:not(:disabled):not([aria-checked="true"]):hover { background: var(--rd-panel); color: var(--rd-text); } }
-/* 表单字段里的分段是一组二选一的控件：有底槽、浅色下一圈描边、选中项抬起，和指标头的分段同一写法（Ant Design Segmented）。列表上方的筛选分段不变 */
+@media (hover: hover) and (pointer: fine) { .rd-seg:not(:disabled):not([aria-checked="true"]):hover { background: var(--rd-hover); color: var(--rd-text); } }
+/* 表单字段里的分段是一组二选一的控件：有底槽、浅色下一圈描边、选中项抬起，和指标头的分段同一写法（Ant Design Segmented）。比列表上方的底槽深一档 */
 .rd-form-field .rd-segs { justify-self: start; width: fit-content; max-width: 100%; gap: 2px; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-bg); }
 .rd-form-field .rd-seg { height: calc(var(--rd-control-h) - 4px); }
 .rd-form-field .rd-seg[aria-checked="true"] { background: var(--rd-control); }
