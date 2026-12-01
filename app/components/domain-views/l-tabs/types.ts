@@ -50,7 +50,6 @@ export type LCtx = {
   canExport?: boolean;
   canExportFinanceDetail?: boolean;
   canExportLedger?: boolean;
-  canApproveExportTasks?: boolean;
   canExportNetworkTree?: boolean;
   canGenerateRegulatory?: boolean;
   availableAggregateExportTypes?: readonly string[];

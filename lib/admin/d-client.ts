@@ -3,6 +3,7 @@ import { parseBankEligibility, parseBankSettlement, readBankEvidence, type BankB
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
+import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createPendingMutationStore, hasPersistedPendingCommandOwner } from "@/lib/admin/pending-mutation-store";
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
@@ -2697,8 +2698,7 @@ export async function downloadD3Csv(
     throw new DRequestError(formatAdminApiError(result?.message, `D3_EXPORT_FAILED_${response.status}`), response.status, result?.code, result?.message);
   }
   const blob = await response.blob().catch(() => { throw new DOutcomeUnknownError(idempotencyKey); });
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const fileName = disposition.match(/filename="?([^";]+)"?/i)?.[1] || `d3-${kind}.csv`;
+  const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), `d3-${kind}.csv`);
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -2823,8 +2823,7 @@ export async function downloadD4BillsCsv(
     throw new Error(formatAdminApiError(result?.message, `D4_EXPORT_FAILED_${response.status}`));
   }
   const blob = await response.blob();
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const fileName = disposition.match(/filename="?([^";]+)"?/i)?.[1] || "d4-bills-masked.csv";
+  const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), "d4-bills-masked.csv");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;

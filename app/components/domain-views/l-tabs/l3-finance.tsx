@@ -78,7 +78,7 @@ const COVERAGE_UNREAD_NOTE = "这次读到的覆盖率没有确认按有效价�
 
 type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
-  | { kind: "detail-done" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
+  | { kind: "detail-submitted" | "detail-ready" | "detail-created" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
 
 export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
@@ -110,9 +110,9 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const exportPageName = findByPath(EXPORT_PAGE)?.l2.name ?? "数据导出与监管报告";
   const canOpenExportPage = reach(EXPORT_PAGE, "bi_l5_read");
   const canQueryDetail = session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read") === true;
-  const exportPageLink = (text: string) => (canOpenExportPage
+  const exportPageLink = (text: string, ask = "核对") => (canOpenExportPage
     ? <Link className="rd-link" href={EXPORT_PAGE}>{text}</Link>
-    : <>你没有「{exportPageName}」的权限，请找有权限的同事核对。</>);
+    : <>你没有「{exportPageName}」的权限，请找有权限的同事{ask}。</>);
 
   /* ---------------- 两个导出：请求体、命令号、互斥和改版前一致（L3-A02、L3-A03、L3-S05） ---------------- */
   const liveFacts = readL3LiveFacts(data);
@@ -128,11 +128,12 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     l3DetailCommands.forget(record.fingerprint, record.commandKey);
     syncDetail();
     await ctx.reloadBi?.();
-    const pendingNow = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
-    ctx.toast(pendingNow ? `资金明细申请已提交，另一位管理员在「${exportPageName}」放行后才能下载`
-      : receipt.status === "READY" ? `资金明细已放行，到「${exportPageName}」下载` : `资金明细申请已核对，当前状态到「${exportPageName}」查看`);
-    setOutcome(pendingNow
-      ? { kind: "detail-done", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
+    const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
+    const ready = receipt.status === "READY";
+    // 已生成和旧回执的结果写在页面上方的结果条里，不再弹同样内容的短提示（ST-57）；其余状态没有结果条，留短提示。
+    if (!legacyPending && !ready) ctx.toast(`资金明细导出已核对，当前状态到「${exportPageName}」查看`);
+    setOutcome(legacyPending || ready
+      ? { kind: legacyPending ? "detail-submitted" : "detail-ready", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
       : null);
   };
 
@@ -190,7 +191,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             ticket: "L3-FINANCE",
           }, reason);
           await ctx.reloadBi?.();
-          ctx.toast("财务当前汇总已生成 · 已记录导出范围与操作者");
           setOutcome({ kind: "summary-done" });
         } catch (error) {
           // 结果未知仍交给外壳关框、重读、提示（l-view）；这里只记下来，在页面上留一条核对提示（决定 B4-PD02）。
@@ -211,24 +211,23 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const allFields = original?.request.fields ?? FINANCE_DETAIL_FIELDS.join(",");
     setOutcome(null);
     ctx.openActionConfirm({ briefKind: "export",
-      title: "申请脱敏资金明细",
+      title: "导出脱敏资金明细",
       action: "申请导出脱敏资金明细",
       detail: `导出范围锁定为当前报表周期 ${requestFrom} 至 ${requestTo}，最多 100,000 行。`,
-      effect: <StatusTag tone="warn" icon={LockKeyhole}>另一位放行后才能下载</StatusTag>,
+      effect: <StatusTag tone="progress" filled>提交后就能下载</StatusTag>,
       statedBrief: {
-        impact: "提交后生成一份待放行的脱敏资金明细，不改余额、账本和提现。要另一位管理员在「数据导出与监管报告」放行，你不能批自己的申请。",
-        check: "核对日期范围和导出的列；文件在提交这一刻生成，放行时不会重新取数。",
+        impact: "提交后生成一份脱敏资金明细，不改余额、账本和提现。到「数据导出与监管报告」下载。",
+        check: "核对日期范围和导出的列；文件在提交这一刻生成。",
       },
       facts: (
         <Facts>
           <Fact k="日期范围">{requestFrom} 至 {requestTo}（含首尾两天）</Fact>
           <Fact k="导出什么">这段时间的全部钱包账单，按时间从新到旧，最多 100,000 行<Explain label="导出范围的说明" content={<><p>不分用户、资产和状态，全部钱包账单都算；超过 100,000 行不能提交，请缩短周期。</p><p>不带注册业务月；日期是页面已经读到的这一期，输入框里没应用的日期不算。</p></>} /></Fact>
           <Fact k="脱敏" tone="warn">只隐藏用户编码（留前 2 位和后 2 位）<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。业务编号、金额、余额、时间都是原值。</p><p>不导出手机号、昵称、备注。</p></>} /></Fact>
-          <Fact k="谁来放行">另一位管理员，需有导出任务审批权限；不能是你</Fact>
-          <Fact k="去哪下载">放行后到「{exportPageName}」下载<Explain label="下载链接多久有效" content="下载链接从放行后签发起 24 小时内有效，只给签发时的那位管理员用。创建、放行、下载都有操作记录。" /></Fact>
+          <Fact k="去哪下载">到「{exportPageName}」下载<Explain label="下载链接多久有效" content="下载链接签发后 24 小时内有效，只给签发的那位管理员用。创建、下载都有操作记录。" /></Fact>
         </Facts>
       ),
-      confirmLabel: "提交申请",
+      confirmLabel: "提交导出",
       reasonPlaceholder: "写这份明细给谁、做什么用，例如：对账工单号、核对哪笔差异",
       reasonMin: 8,
       reasonMax: 200,
@@ -261,11 +260,11 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           },
           {
             key: "ticket",
-            label: "审批工单",
+            label: "工单号",
             current: original?.request.ticket ?? "L3-FINANCE-DETAIL",
             inputKind: "text",
             required: true,
-            explain: "对应的工单号，会记进操作记录，放行的管理员会看到。",
+            explain: "对应的工单号，会记进操作记录。",
           },
         ],
       },
@@ -317,7 +316,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           syncDetail();
           throw new Error(formatAdminApiError("L3_DETAIL_STORAGE_UNAVAILABLE", "L3_DETAIL_STORAGE_UNAVAILABLE"));
         }
-        syncDetail();
         detailExportingRef.current = true;
         setDetailExporting(true);
         try {
@@ -330,7 +328,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
               : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.status ?? 0);
             if (rejected) {
               l3DetailCommands.forget(record.fingerprint, record.commandKey);
-              syncDetail();
               if (original) ctx.closeActionConfirm?.();
             }
             if (isLOutcomeUnknownError(error)) {
@@ -339,14 +336,12 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             throw error;
           }
           if (original || receipt.replayed) {
-            // The replay proves creation, not the current approval state. Never
-            // turn its historical PENDING_CONFIRM receipt into a live status.
+            // A replay confirms creation. Read the report for its current status.
             l3DetailCommands.remember(record.fingerprint, record.commandKey, { owner: record.owner, request: record.request, reportId: receipt.reportId });
-            syncDetail();
             if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
               l3DetailCommands.forget(record.fingerprint, record.commandKey);
-              syncDetail();
-              ctx.toast(`报表 ${receipt.reportId} 已创建。你看不到放行进度，请找有「${exportPageName}」权限的同事核对`, "warn");
+              // 要找同事核对，不能只用会消失的短提示（ST-57）：留一条结果条。
+              setOutcome({ kind: "detail-created", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId });
               await ctx.reloadBi?.();
               return;
             }
@@ -359,6 +354,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           }
           await settleDetail(record, receipt);
         } finally {
+          // The durable command is for recovery once the response cannot settle it.
+          syncDetail();
           detailExportingRef.current = false;
           setDetailExporting(false);
         }
@@ -379,13 +376,13 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       )}
       {ctx.canExportFinanceDetail ? (
         <span className="l3-pair" data-pair="">
-          <Button icon={<LockKeyhole size={14} aria-hidden />} loading={detailExporting} loadingText="正在提交…" disabledReason={detailBlocked} onClick={() => openDetailExport()}>申请资金明细（需放行）</Button>
-          <Explain label="资金明细怎么申请" content={<><p>这一期的钱包账单逐笔明细，用户编码已隐藏部分字符，属于高敏数据。</p><p>提交后要另一位管理员在「{exportPageName}」放行才能下载，你不能批自己的申请。</p></>} />
+          <Button icon={<LockKeyhole size={14} aria-hidden />} loading={detailExporting} loadingText="正在提交…" disabledReason={detailBlocked} onClick={() => openDetailExport()}>导出资金明细</Button>
+          <Explain label="资金明细是什么" content={<><p>这一期的钱包账单逐笔明细，用户编码已隐藏部分字符，属于高敏数据。</p><p>提交后就能到「{exportPageName}」下载。</p></>} />
         </span>
       ) : (
         ctx.canExport && <span className="rd-toolbar-note">当前角色仅可导出汇总报表 · 明细需财务明细权限</span>
       )}
-      {!ctx.canExport && ctx.canExportFinanceDetail && <span className="rd-toolbar-note">当前角色可申请导出脱敏资金明细 · 没有汇总导出权限</span>}
+      {!ctx.canExport && ctx.canExportFinanceDetail && <span className="rd-toolbar-note">当前角色可导出脱敏资金明细 · 没有汇总导出权限</span>}
     </span>
   ) : undefined;
 
@@ -417,7 +414,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "summary-done") return (
       <Notice tone="ok" title="已生成财务当前汇总" action={close}>
-        是生成那一刻的资金数，不含本期收入和提现。{exportPageLink(`到「${exportPageName}」下载`)}
+        是生成那一刻的资金数，不含本期收入和提现。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
       </Notice>
     );
     if (outcome.kind === "summary-unknown") return (
@@ -428,21 +425,31 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       </Notice>
     );
     if (!("range" in outcome)) return null;
-    const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单 ${outcome.ticket}`;
-    if (outcome.kind === "detail-done") return (
-      <Notice tone="warn" title="已申请资金明细，等另一位放行" action={close} actionBelow>
+    const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单号 ${outcome.ticket}`;
+    if (outcome.kind === "detail-ready") return (
+      <Notice tone="ok" title="已生成脱敏资金明细" action={close}>
+        {request}。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
+      </Notice>
+    );
+    if (outcome.kind === "detail-created") return (
+      <Notice tone="ok" title="已创建脱敏资金明细" action={close}>
+        {request} · 报表号 {outcome.reportId}。你没有「{exportPageName}」的权限，看不到它现在能不能下载，请找有权限的同事核对。
+      </Notice>
+    );
+    if (outcome.kind === "detail-submitted") return (
+      <Notice tone="neutral" title="已提交，系统升级后自动变成可下载" action={close} actionBelow>
         <p>{request}</p>
-        <p>另一位管理员放行后才能下载，你不能批自己的申请。{exportPageLink(`到「${exportPageName}」看进度`)}</p>
+        <p>不用处理。{exportPageLink(`到「${exportPageName}」看状态`)}</p>
       </Notice>
     );
     return (
-      <Notice tone="warn" title={outcome.reportId ? "资金明细申请已创建，审批状态未知" : "资金明细申请结果未知"} actionBelow>
+      <Notice tone="warn" title={outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow>
         <p>{request}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
         <p>{outcome.reportId
-          ? <>申请已创建（报表号 {outcome.reportId}），审批状态没有读到。点「查询原操作」再查，不会重新提交。</>
+          ? <>已创建（报表号 {outcome.reportId}），还没读到能不能下载。点「查询原操作」再查，不会重新提交。</>
           : pendingDetail && isRetryExpired(pendingDetail)
-            ? <>申请可能已经提交。已超过 24 小时，只能核对：{canOpenExportPage ? exportPageLink(`到「${exportPageName}」看有没有这条待放行的申请`) : <>请找有「{exportPageName}」权限的同事核对</>}。</>
-            : <>申请可能已经提交。先{canOpenExportPage ? <>点「查询原操作」到「{exportPageName}」看有没有</> : <>请有「{exportPageName}」权限的同事核对</>}；没有的话，24 小时内可以按原操作重试，不会重复申请。</>}</p>
+            ? <>可能已经提交。已超过 24 小时，只能核对：{canOpenExportPage ? exportPageLink(`到「${exportPageName}」看有没有这一份`) : <>请找有「{exportPageName}」权限的同事核对</>}。</>
+            : <>可能已经提交。先{canOpenExportPage ? <>点「查询原操作」到「{exportPageName}」看有没有</> : <>请有「{exportPageName}」权限的同事核对</>}；没有的话，24 小时内可以按原操作重试，不会重复导出。</>}</p>
         {pendingDetail && <span className="rd-toolbar">
           {pendingDetail.reportId
             ? <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(pendingDetail)}>查询原操作</Button>

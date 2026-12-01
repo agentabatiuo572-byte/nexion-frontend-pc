@@ -102,8 +102,6 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     canExportLedger: session?.role?.toLowerCase() === "superadmin"
       || ((session?.authorities ?? []).includes("finance_d4_export")
         && (session?.authorities ?? []).some((code) => code === "finance_d4_read" || code === "finance_d4_user_read")),
-    canApproveExportTasks: session?.role?.toLowerCase() === "superadmin"
-      || (session?.authorities ?? []).includes("bi_l5_task_approve"),
     canExportNetworkTree: session?.role?.toLowerCase() === "superadmin"
       || (session?.authorities ?? []).includes("bi_l4_export_tree"),
     canGenerateRegulatory: session?.role?.toLowerCase() === "superadmin"
