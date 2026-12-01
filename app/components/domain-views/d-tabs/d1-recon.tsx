@@ -654,7 +654,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
         querying={flowsLoading}
         onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setUserInput(""); setUserQuery(""); setPage(1); }}
         canClear={status !== "" || query !== "" || keyword !== "" || userInput !== "" || userQuery !== ""}
-        notice={userRefused && userIssue ? `${userIssue}。这次没有查询，下面仍是上次的结果。` : undefined}
+        notice={userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : undefined}
       >
         <FilterField><Input data-search id="d1-flow-user" aria-label="用户编码或系统编号" size={18} placeholder="用户编码或系统编号" aria-invalid={userRefused && userIssue ? true : undefined} title={userIssue} value={userInput} onChange={(e) => { setUserInput(e.target.value); setUserRefused(false); }} /></FilterField>
         <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
