@@ -310,8 +310,11 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   /* ---------------- 页头、结果条：读到数据之前也要有 ---------------- */
   const exportTypes = ctx.availableAggregateExportTypes ?? [];
   const canCreateSomething = (Boolean(ctx.canExport) && exportTypes.length > 0) || Boolean(ctx.canGenerateRegulatory) || Boolean(ctx.canExportLedger);
-  const readOnly = !canCreateSomething
-    ? "你只能查看；有对应导出权限的任务可以下载" : undefined;
+  // 整页都不能写（不能新建，任务也都不能下载、重新发起）才在页头写只读（OP-125、PG-18）；只是缺某一种权限时，那个按钮不显示（OP-124）。
+  const canUseSomeTask = ["KPI_SERIES", "FUNNEL_COHORT", "FINANCE_AGG", "OPERATIONS_AGG", "REGULATORY", "NETWORK_TREE"].some((type) => ctx.canAccessReportType?.(type, false))
+    || Boolean(ctx.canAccessReportType?.("FINANCE_AGG", true));
+  const readOnly = !canCreateSomething && !canUseSomeTask
+    ? "你只能查看；新建或下载导出要有对应报表的导出权限" : undefined;
   const scrollTo = (target: HTMLElement | null) => {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
     target?.querySelector<HTMLElement>("[data-l5-focus]")?.focus({ preventScroll: true });
@@ -507,9 +510,39 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskPageSize = taskPage?.pageSize ?? 8;
   const taskTotal = taskPage?.total ?? visibleTasks.length;
   const taskPages = l5PageCount(taskTotal, taskPageSize);
-  const retryTask = async (t: LExportTask) => {
-    await sendTaskRerun(t, "重新生成当前报表任务");
-  };
+  // 重新发起由操作者填理由（OP-115 L5-A05），理由原样传进请求；结果未知后「按原操作重试」沿用已存的那条命令，不再问理由（OP-94）。
+  const requestRetry = (t: LExportTask) => ctx.openActionConfirm({ briefKind: "export",
+    action: "重新发起导出任务",
+    title: `重新发起 · ${taskTitle(t, exportTypeText)}`,
+    detail: "",
+    effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+    statedBrief: {
+      impact: t.pii ? "用原来那份文件，不重新取数；含隐私，先等系统放行，之后才能下载。" : "用原来那份文件把这份任务改回可下载，不重新取数。",
+      check: "核对任务和范围是不是要重新发起的那一份。",
+    },
+    facts: (
+      <Facts>
+        <Fact k="任务">{taskTitle(t, exportTypeText)}</Fact>
+        <Fact k="任务号"><span data-mono="">{t.id}</span></Fact>
+        <Fact k="范围">{reportScopeText(t.scope)}</Fact>
+        <Fact k="现在">{taskStatus(t).label}</Fact>
+      </Facts>
+    ),
+    confirmLabel: "确认重新发起",
+    reasonPlaceholder: "写为什么要重新发起，例如：原文件过期，周报还要用",
+    reasonMin: 8,
+    reasonMax: 200,
+    run: async (reason) => {
+      try {
+        await sendTaskRerun(t, reason);
+      } catch (error) {
+        // 结果未知不是失败：不在框里写成红色错误（VS-107），关框，由页面上方「结果未知」那一条接着管（OP-81、OP-93）。
+        if (!(error instanceof OutcomeUnknownError)) throw error;
+        ctx.closeActionConfirm?.();
+        toast(displayAdminError(error));
+      }
+    },
+  });
   const l3Name = pageName(L3_PAGE, "财务报表");
   const downloadTask = async (t: LExportTask) => {
     const auth = useAdminAuth.getState().session;
@@ -731,7 +764,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const out: ReactNode[] = [];
     if (!t.supported) out.push(<span key="closed" className="l5-weak">这类导出已停用</span>);
     if (t.supported && ["READY", "EXPIRED", "FAILED"].includes(st) && !t.snapshotAvailable) out.push(<span key="nofile" className="l5-weak">没有文件，不能下载</span>);
-    if ((acts.includes("download") || acts.includes("retry")) && !canAccessTask) out.push(<span key="denied" className="l5-weak">你没有这类报表的导出权限</span>);
     if (acts.includes("download") && canAccessTask) out.push(
       <Button key="download" size="sm" icon={<Download size={14} aria-hidden />} loading={busy} loadingText="正在下载…"
         disabledReason={grant && !grant.downloadToken ? formatAdminApiError("L4_TREE_GRANT_UNKNOWN", "L4_TREE_GRANT_UNKNOWN") : undefined}
@@ -740,7 +772,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (acts.includes("retry") && canAccessTask) out.push(
       <Button key="retry" size="sm" icon={<RotateCcw size={14} aria-hidden />} loading={busy} loadingText="正在发起…"
         disabledReason={recoveryIds.has(t.id) ? "结果未知，先在页面上方查询原操作" : undefined}
-        onClick={() => { setBusyTask(t.id); void retryTask(t).catch((error) => toast(error instanceof Error ? displayAdminError(error) : "重新发起失败")).finally(() => setBusyTask(null)); }}>重新发起</Button>,
+        onClick={() => requestRetry(t)}>重新发起</Button>,
     );
     if (out.length === 0) out.push(<span key="none" className="l5-weak">—</span>);
     return <span className="l5-row-actions">{out}</span>;
@@ -796,13 +828,12 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   );
 
   /* ---------------- 新建导出：三种去向不同的出口 ---------------- */
-  const exportBlocked = !ctx.canExport ? "你没有汇总数据的导出权限"
-    : exportTypes.length === 0 ? "你没有可导出的汇总类型"
-    : ctx.biLoading ? "正在加载，读完再导出"
+  // 没有权限不显示按钮（OP-124、ST-39）；有权限但现在做不了才禁用并写原因（OP-126）。
+  const canExportSummary = Boolean(ctx.canExport) && exportTypes.length > 0;
+  const exportBlocked = ctx.biLoading ? "正在加载，读完再导出"
     : ctx.biError || !ctx.biData?.l5 ? "数据加载失败，暂时不能导出" : undefined;
   const disclosures = regulatoryOptions?.disclosures ?? [];
-  const regulatoryBlocked = !ctx.canGenerateRegulatory ? "你没有生成当前披露快照的权限"
-    : regulatoryLoading ? "正在加载可用的披露版本"
+  const regulatoryBlocked = regulatoryLoading ? "正在加载可用的披露版本"
     : regulatoryError ? "披露版本读取失败，暂时不能生成"
     : disclosures.length === 0 ? `「${i5Name}」里还没有 7 章齐全的当前版本` : undefined;
   const linkTo = (path: string, fallback: string) => reach(path)
@@ -816,8 +847,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           <article className="l5-create-card" aria-labelledby="l5-create-agg">
             <div className="l5-create-head"><IconTile tone="role-2" icon={FileSpreadsheet} size={28} /><h3 id="l5-create-agg">汇总数据</h3><Explain label="汇总数据是什么" content="关键指标、转化与留存、财务、运营四类汇总，不含个人信息。创建那一刻取数，以后下载还是那一刻的数。" /></div>
             <RouteFacts rows={[["进任务列表", "进"], ["拿到文件", "生成后在任务列表下载", true]]} />
-            {ctx.canExport && exportTypes.length > 0 && <p className="l5-create-types">这个账号能导：{aggregateNames(exportTypes)}</p>}
-            <div className="l5-create-foot"><Button icon={<FileSpreadsheet size={14} aria-hidden />} disabledReason={exportBlocked} onClick={newExport}>导出汇总数据</Button></div>
+            {canExportSummary && <p className="l5-create-types">这个账号能导：{aggregateNames(exportTypes)}</p>}
+            {canExportSummary && <div className="l5-create-foot"><Button icon={<FileSpreadsheet size={14} aria-hidden />} disabledReason={exportBlocked} onClick={newExport}>导出汇总数据</Button></div>}
           </article>
           <article className="l5-create-card" aria-labelledby="l5-create-reg">
             <div className="l5-create-head"><IconTile tone="role-3" icon={ScrollText} size={28} /><h3 id="l5-create-reg">当前披露快照</h3><Explain label="当前披露快照是什么" content={`按「${i5Name}」当前生效的版本，生成给监管看的汇总报告，不含单个用户明细。`} /></div>
@@ -838,14 +869,12 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                 </ul>
               </Fold>
             )}
-            <div className="l5-create-foot"><Button icon={<ScrollText size={14} aria-hidden />} disabledReason={regulatoryBlocked} onClick={requestRegulatoryReport}>生成当前披露快照</Button></div>
+            {ctx.canGenerateRegulatory && <div className="l5-create-foot"><Button icon={<ScrollText size={14} aria-hidden />} disabledReason={regulatoryBlocked} onClick={requestRegulatoryReport}>生成当前披露快照</Button></div>}
           </article>
           <article className="l5-create-card" aria-labelledby="l5-create-ledger">
             <div className="l5-create-head"><IconTile tone="role-1" icon={ReceiptText} size={28} /><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>用户编号只保留首尾字符，业务编号里代表这位用户的那段也一样；不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
             <RouteFacts rows={[["进任务列表", "不进"], ["拿到文件", "确认后直接下载 CSV，最多 10 万行", true]]} />
-            <div className="l5-create-foot">{ctx.canExportLedger
-              ? <Button icon={<ReceiptText size={14} aria-hidden />} loading={ledgerExporting} loadingText="正在导出…" onClick={requestLedgerDownload}>导出 8 类账单明细</Button>
-              : <span className="rd-toolbar-note">你没有账单明细的导出权限</span>}</div>
+            {ctx.canExportLedger && <div className="l5-create-foot"><Button icon={<ReceiptText size={14} aria-hidden />} loading={ledgerExporting} loadingText="正在导出…" onClick={requestLedgerDownload}>导出 8 类账单明细</Button></div>}
           </article>
         </div>
       </Panel>
@@ -857,7 +886,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     { value: "tasks" as const, label: "导出任务" },
     { value: "rules" as const, label: "导出规则" },
     { value: "masks" as const, label: "脱敏规则" },
-    { value: "audit" as const, label: "导出记录", count: auditLoading ? undefined : auditError ? "—" : AUDIT_ROWS.length },
+    // 页签上的数是记录总数，不是要处理的事：弱色，不用橙黄（PG-52、VS-26）。
+    { value: "audit" as const, label: "导出记录", count: auditLoading ? undefined : auditError ? "—" : AUDIT_ROWS.length, countTone: "neutral" as const },
   ];
   const reference = (
     <div className="l5-ref">

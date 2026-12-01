@@ -330,8 +330,10 @@ function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClo
       </> : <>
         {(!task.mine || task.hasRequesterName) && <Fact k="提交人">{task.requester}</Fact>}
         {(task.decidedBy || task.decidedAt) && <Fact k={task.state === "REJECTED" ? "谁驳回的" : "谁批的"}>{[task.decidedBy, task.decidedAt].filter(Boolean).join(" · ")}</Fact>}
-        {decided && task.state !== "REJECTED" && task.state !== "WITHDRAWN" ? <Fact k="批准理由">{task.decisionReason}</Fact> : null}
-        {task.state === "REJECTED" && <Fact k="驳回理由">{task.decisionReason}</Fact>}
+        {decided && task.state !== "REJECTED" && task.state !== "WITHDRAWN" ? <Fact k="批准理由">{task.decisionReason ?? "—"}</Fact> : null}
+        {task.state === "REJECTED" && <Fact k="驳回理由">{task.decisionReason ?? "—"}</Fact>}
+        {/* 旧后端撤回时把理由写进同一个 decision_reason；看不到他人理由的精简视图给空，写「—」。 */}
+        {task.state === "WITHDRAWN" && <Fact k="撤回理由">{task.decisionReason ?? "—"}</Fact>}
         {task.state === "READY" && <><Fact k="文件">{label}（{task.rows?.toLocaleString("en-US") ?? "—"} 行，{task.columns.total} 列，CSV）</Fact><Fact k="下载链接">每次获取后 24 小时内有效</Fact></>}
         <Fact k="范围">{task.scope ?? "—"}</Fact>
         <Fact k="月份">{month}</Fact>

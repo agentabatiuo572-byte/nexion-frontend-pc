@@ -270,16 +270,16 @@ export function RankingPanel({ children, search }: { children: ReactNode; search
 
 /* ---------------- 公开成绩 ---------------- */
 
-/** 抽屉里一项没核完、失败或业绩数据暂不可用时，值旁写的状态（F06）：没核完写已核小计和「待核」；暂不可用、失败写原因（和表格格子同一个说法，DT-14），不算没核完。 */
+/** 抽屉里一项没核完、失败或业绩数据暂不可用时，值旁写的状态（F06）：没核完写已核小计（带单位，TX-22）和「待核」；暂不可用、失败写原因（和表格格子同一个说法，DT-14），不算没核完。 */
 type ItemState = { note?: string; pending: boolean };
-function amountState(value: PerfValue): ItemState {
+function amountState(value: PerfValue, unit = "USDT"): ItemState {
   if (value.state === "complete") return { pending: false };
-  if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${amountDisplay(value.observed)} · 待核`, pending: true };
+  if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${amountDisplay(value.observed)} ${unit} · 待核`, pending: true };
   return { note: value.reason, pending: false };
 }
 function peopleState(value: PerfCount): ItemState {
   if (value.state === "complete") return { pending: false };
-  if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${value.observed.toLocaleString("en-US")} · 待核`, pending: true };
+  if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${value.observed.toLocaleString("en-US")} 人 · 待核`, pending: true };
   return { note: value.reason, pending: false };
 }
 function boardCountState(metric: SupportBoardCount): ItemState {
@@ -287,10 +287,10 @@ function boardCountState(metric: SupportBoardCount): ItemState {
   const reason = metric.reason || "数据未同步";
   return metric.coverage === "partial" || PENDING_REASONS.includes(reason) ? { note: "待核", pending: true } : { note: reason, pending: false };
 }
-/** 值、单位和状态写在一行：「— 已核 1,000.12 · 待核」「12 人 待核」。 */
+/** 值、单位和状态写在一行：「— 已核 1,000.12 USDT · 待核」「12 人 待核」。数字和单位之间是真空格（05：数字和单位之间加空格），单位不再另加左边距。 */
 function itemValue(text: string, unit: string, state: ItemState) {
-  if (!state.note) return text === "—" ? "—" : <>{text}<span className="rd-fact-unit">{unit}</span></>;
-  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit">{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
+  if (!state.note) return text === "—" ? "—" : <>{text}<span className="rd-fact-unit m6-unit">{" "}{unit}</span></>;
+  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit m6-unit">{" "}{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
 }
 
 export function PerformanceBody({ row, board, month, perf, extra }: {
@@ -308,7 +308,7 @@ export function PerformanceBody({ row, board, month, perf, extra }: {
   const people = (value: PerfCount) => ({ text: perfCountText(value), state: peopleState(value) });
   const withInflow = extra && people(extra.withInflow), withWithdrawal = extra && people(extra.withWithdrawal), newlyBound = extra && people(extra.newlyBound);
   const gapValue = extra?.gapToPrevious;
-  const gap = gapValue ? { text: gapValue.state === "complete" ? board === "netContribution" ? amountDisplay(gapValue.value) : countText(gapValue.value) : "—", state: amountState(gapValue) } : undefined;
+  const gap = gapValue ? { text: gapValue.state === "complete" ? board === "netContribution" ? amountDisplay(gapValue.value) : countText(gapValue.value) : "—", state: amountState(gapValue, board === "netContribution" ? "USDT" : "人") } : undefined;
   // 关键数字跟着当前榜走（agy ND2）：业绩额榜是业绩额，首充人数榜是首充人数，当前绑定客户榜是当前绑定客户；其余进事实列表。
   const lead = board === "netContribution" ? { label: `业绩额 · ${month}`, unit: "USDT", ...amount }
     : board === "firstPayment" ? { label: `首充人数 · ${month}`, unit: "人", ...first } : { label: "当前绑定客户 · 现在", unit: "人", ...bound };
@@ -325,7 +325,7 @@ export function PerformanceBody({ row, board, month, perf, extra }: {
     {/* 关键数字：当前榜的成绩放最前（VS-102）；「—」和 0 弱化、不放大（VS-11）。 */}
     <div className="m6-lead">
       <span className="m6-lead-label">{lead.label}</span>
-      <span className="m6-lead-value" data-empty={leadEmpty ? "" : undefined}>{lead.text}{lead.text !== "—" && <small>{lead.unit}</small>}</span>
+      <span className="m6-lead-value" data-empty={leadEmpty ? "" : undefined}>{lead.text}{lead.text !== "—" && <>{" "}<small>{lead.unit}</small></>}</span>
       {lead.state.note && <span className="m6-lead-note">{lead.state.note}</span>}
     </div>
     {/* 三组：名次；业绩额、入金和提现；人数（V13）。关键数字那一项不再在列表里重复。 */}
