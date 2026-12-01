@@ -25,12 +25,13 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { l5TaskCommands, l5TaskCommandOrigin, lReportReadAuthority, queryL5TaskCommand, type PendingL5Task } from "@/lib/admin/l5-task-commands";
+import { fundCommandResult } from "@/lib/admin/fund-command-investigation";
+import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
 import { downloadL4NetworkSnapshot, l4NetworkGrantRecovery } from "@/lib/admin/l4-network-export";
 import { toast as notify } from "@/lib/store/ui";
 import { num, rec, rows, str } from "./live-data";
 import {
   fetchL5ExportAudits,
-  fetchL5ExportTask,
   fetchL5ExportTasks,
   fetchL5RegulatoryOptions,
   isLOutcomeUnknownError,
@@ -52,7 +53,7 @@ import { isL5KpiExport, l5KpiRange } from "./l5-kpi-range";
 import { allowedAggregateExportOptions, canAccessBiReportType } from "./l1-l2-live-data";
 import { l2ScopeText } from "./l2-scope-text";
 import {
-  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskTitle, taskStatus,
+  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
 
@@ -192,7 +193,17 @@ type Outcome =
   | { kind: "summary-done"; text: string }
   | { kind: "summary-unknown" }
   | { kind: "reg-done"; text: string }
-  | { kind: "reg-unknown"; text: string };
+  | { kind: "reg-unknown"; text: string }
+  | { kind: "rerun-failed"; reportId: string };
+
+const RETRY_QUERY_REQUIRED = "先查询原操作，明确查不到才能重试";
+const REPLAY_REJECTED = "后台已拒绝重试，请先核实原操作。";
+const QUERY_STATUS = {
+  "not-found": "未查到原操作",
+  processing: "原操作正在处理",
+  unresolved: "原操作结果仍未确认",
+  "read-error": "查询原操作失败",
+} as const;
 
 type RefTab = "tasks" | "rules" | "masks" | "audit";
 
@@ -227,6 +238,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const actionBusy = useRef(false);
   const refreshRequired = useRef(false);
   const [pendingCommands, setPendingCommands] = useState<PendingL5Task[]>([]);
+  const [recoveryQueries, setRecoveryQueries] = useState<Partial<Record<string, keyof typeof QUERY_STATUS>>>({});
+  const setRecoveryQuery = (key: string, result?: keyof typeof QUERY_STATUS) => setRecoveryQueries(current => ({ ...current, [key]: result }));
   const syncCommands = () => setPendingCommands(l5TaskCommands.list().filter(record => record.owner === owner));
   useEffect(() => { syncCommands(); }, [owner]);
   useEffect(() => {
@@ -345,6 +358,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (outcome.kind === "reg-done") return (
       <Notice tone="ok" title="已生成当前披露快照" action={close}>{outcome.text}。{listLink}下载。</Notice>
     );
+    if (outcome.kind === "rerun-failed") return (
+      <Notice tone="danger" title="重新发起失败" action={close}>{outcome.reportId} · 请核对任务状态后重新确认。</Notice>
+    );
     return (
       <Notice tone="warn" title="当前披露快照生成结果未知" action={close} actionBelow>
         <p>{outcome.text}</p>
@@ -352,6 +368,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       </Notice>
     );
   })();
+  const replayBlock = (record: PendingL5Task) => {
+    if (isRetryExpired(record)) return RETRY_EXPIRED_TEXT;
+    if (record.replayRejection) return REPLAY_REJECTED;
+    const authority = lReportReadAuthority(record.task.reportType);
+    if (!authority || !useAdminAuth.getState().session?.authorities.includes(authority)
+      || recoveryQueries[record.commandKey] !== "not-found") return RETRY_QUERY_REQUIRED;
+    return undefined;
+  };
   const sendTaskRerun = async (task: LExportTask, reason: string, original?: PendingL5Task) => {
     if (actionBusy.current) throw new Error(formatAdminApiError("L5_TASK_BUSY", "L5_TASK_BUSY"));
     const auth = useAdminAuth.getState().session;
@@ -364,7 +388,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         ctx.closeActionConfirm?.();
         throw new Error(formatAdminApiError("L5_TASK_ALREADY_SETTLED", "L5_TASK_ALREADY_SETTLED"));
       }
-      if (isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
+      const blocked = replayBlock(record);
+      if (blocked) throw new Error(blocked);
+      setRecoveryQuery(record.commandKey);
     } else {
       if (record) throw new Error(formatAdminApiError("L5_TASK_PENDING", "L5_TASK_PENDING"));
       const latest = currentContext.current;
@@ -396,7 +422,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         const rejected = original || isNetworkTree(task) ? isExplicitRejection(error)
           : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode);
         if (rejected) {
-          l5TaskCommands.forget(record.fingerprint, record.commandKey);
+          if (original) l5TaskCommands.markReplayRejected(record.fingerprint, record.commandKey, displayAdminError(error));
+          else l5TaskCommands.forget(record.fingerprint, record.commandKey);
           syncCommands();
           if (original) {
             refreshRequired.current = true;
@@ -428,30 +455,26 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (actionBusy.current || !auth || String(auth.adminId) !== record.owner) return;
     actionBusy.current = true;
     setBusyTask(record.task.id);
+    setRecoveryQuery(record.commandKey);
     try {
-      const original = await queryL5TaskCommand(record).catch(() => null);
+      const { receipt, settled } = await queryL5TaskCommand(record);
       if (String(useAdminAuth.getState().session?.adminId) !== record.owner) return;
-      if (original?.settled) {
+      const failed = fundCommandResult(receipt) === "REJECTED" || eCommandRollbackConfirmed(receipt);
+      if (settled || failed) {
+        // The bound receipt is issued after the task update and audit are recorded.
+        // Refresh the list through its existing readback.
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
-        const status = original.receipt?.originalStatus;
-        notify.success(record.task.id, status === "CONFIRMED_NOT_EXECUTED" ? "核查确认没有执行，记录已解除，可以重新发起。"
+        const status = receipt?.originalStatus;
+        if (failed) setOutcome({ kind: "rerun-failed", reportId: record.task.id });
+        else notify.success(record.task.id, status === "CONFIRMED_NOT_EXECUTED" ? "核查确认没有执行，记录已解除，可以重新发起。"
           : status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : "原操作已执行，记录已解除，不要再做一次。");
         await currentContext.current.reloadBi?.();
         return;
       }
-      // 只有这类报表的查看权限、没有导出任务权限：读不到任务现在的状态，只说原结果查到了什么和下一步。
-      if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
-        const canWrite = ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
-        const step = isRetryExpired(record) ? "已过 24 小时不能再重试，请有导出任务查看权限的同事核对。"
-          : canWrite ? "24 小时内可以按原操作重试。" : "请有导出任务查看权限的同事核对。";
-        notify.warn(record.task.id, `${!original ? "查询失败，这不代表没执行" : "还没查出原结果的结论"}，原请求继续保留；${step}`);
-        return;
-      }
-      const current = await fetchL5ExportTask(record.task.id);
-      toast(`${record.task.id} · ${taskStatus(current).label} · ${formatAdminApiError("L5_TASK_QUERY_UNSETTLED", "L5_TASK_QUERY_UNSETTLED")}`);
-      await currentContext.current.reloadBi?.();
+      setRecoveryQuery(record.commandKey, !receipt ? "not-found" : receipt.originalStatus === "PROCESSING" ? "processing" : "unresolved");
     } catch (error) {
+      setRecoveryQuery(record.commandKey, "read-error");
       toast(displayAdminReadError(error), "error");
     } finally {
       actionBusy.current = false;
@@ -461,15 +484,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const recoveryRows: L5RecoveryItem[] = pendingCommands.map(record => {
     const expired = isRetryExpired(record);
     const authority = lReportReadAuthority(record.task.reportType);
-    const canRead = !!authority && session?.authorities.includes(authority) || session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read");
+    const canRead = !!authority && session?.authorities.includes(authority);
     const canWrite = ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
+    const query = recoveryQueries[record.commandKey];
     return {
       key: record.commandKey, reportId: record.task.id, title: taskTitle(record.task, exportTypeText),
-      submittedAt: record.createdAt, expired,
+      submittedAt: record.createdAt, expired, status: query ? QUERY_STATUS[query] : undefined,
       actions: <>
         <Button size="sm" loading={busyTask === record.task.id} disabledReason={!canRead ? formatAdminApiError("L5_TASK_QUERY_PERMISSION", "L5_TASK_QUERY_PERMISSION") : undefined}
           onClick={() => void queryTask(record)}>查询原操作</Button>
-        {!expired && <Button size="sm" disabledReason={!canWrite ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : undefined}
+        {!expired && canWrite && <Button size="sm" disabled={busyTask === record.task.id} disabledReason={replayBlock(record)}
           onClick={() => void sendTaskRerun(record.task, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
       </>,
     };
