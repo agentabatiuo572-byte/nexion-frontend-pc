@@ -831,21 +831,25 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setRefTab("tasks");
     requestAnimationFrame(() => scrollTo(listRef.current));
   };
-  // 生成失败的要人处理，排在等待系统放行的旧任务前面。失败数只能从概览带的那一页任务里数（后端没有失败计数，失败的排在最后）：没读全时写「至少」。
+  // 旧后端没有失败总数，才从概览任务里数，没读全时写「至少」。
   const overviewTasks = rows<LExportTask>(data.exportTasks);
   const failedTasks = overviewTasks.filter((t) => t.supported && t.st === "FAILED");
   const overviewTotal = num(rec(data.reports).total, overviewTasks.length);
+  const reportedFailed = typeof summaryRaw.failedReports === "number" ? summaryRaw.failedReports : undefined;
+  const failedCount = reportedFailed ?? failedTasks.length;
+  const showLowerBound = reportedFailed === undefined && overviewTotal > overviewTasks.length;
   // 和任务表一样：有这类报表的权限才看得到「重新发起」。
   const failedRetry = failedTasks.filter((t) => t.acts.includes("retry") && (ctx.canAccessReportType?.(t.reportType, t.pii) ?? false)).length;
   // 数据导出不审批：改规则前提交、后端还没放行的旧任务只说明，不要人处理（B173 交付后不再出现）。
-  const conclusion = failedTasks.length > 0
+  const conclusion = failedCount > 0
     ? <Conclusion state="danger"
-        hint={failedRetry === failedTasks.length ? "原文件还在，在下面任务列表点「重新发起」。"
-          : failedRetry === 0 ? "不能重新发起，要重新导出一份。"
-          : "有「重新发起」的用原文件改回可下载，其余要重新导出一份。"}
+        hint={failedCount !== failedTasks.length ? "在下方任务列表查看失败任务和可用操作。"
+          : failedRetry === failedTasks.length ? "原文件还在，在下面任务列表点「重新发起」。"
+            : failedRetry === 0 ? "不能重新发起，要重新导出一份。"
+            : "有「重新发起」的用原文件改回可下载，其余要重新导出一份。"}
         explainTitle="为什么是「至少」"
-        explain={overviewTotal > overviewTasks.length ? `页面只读到 ${overviewTasks.length} 份任务（共 ${overviewTotal} 份），其中 ${failedTasks.length} 份生成失败，没读到的可能还有。` : undefined}>
-        {overviewTotal > overviewTasks.length ? "至少" : ""}有 {failedTasks.length} 份导出生成失败
+        explain={showLowerBound ? `页面只读到 ${overviewTasks.length} 份任务（共 ${overviewTotal} 份），其中 ${failedTasks.length} 份生成失败，没读到的可能还有。` : undefined}>
+        {showLowerBound ? "至少" : ""}有 {failedCount} 份导出生成失败
       </Conclusion>
     : pending > 0
     ? <Conclusion state="neutral" icon={Inbox} hint="系统升级后自动变成可下载，不用处理。">

@@ -67,7 +67,9 @@ function validateSummary(value: unknown) {
   const sensitive = count(summary.sensitiveReports, "summary.sensitiveReports");
   const pending = count(summary.pendingConfirm, "summary.pendingConfirm");
   const legacyReady = count(summary.legacyReadyWithoutSnapshot, "summary.legacyReadyWithoutSnapshot");
-  if (ready > total || sensitive > total || pending > total || legacyReady > total) {
+  const failed = summary.failedReports === undefined ? undefined : count(summary.failedReports, "summary.failedReports");
+  if (ready > total || sensitive > total || pending > total || legacyReady > total
+    || (failed !== undefined && failed > total)) {
     invalid("summary.counts");
   }
 }
