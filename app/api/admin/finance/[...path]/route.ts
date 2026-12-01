@@ -18,6 +18,10 @@ function isText(value: string | undefined) {
 }
 
 function backendPath(parts: string[]) {
+  if (parts.length === 3 && parts[0] === "users" && parts[2] === "avatar"
+      && /^[1-9][0-9]{0,18}$/.test(parts[1])) {
+    return `/api/admin/finance/users/${parts[1]}/avatar`;
+  }
   if (parts.length === 1 && ["purchase-payment-policy", "purchase-payment-records"].includes(parts[0])) {
     return `/api/admin/finance/${parts[0]}`;
   }
@@ -148,6 +152,11 @@ async function proxy(request: Request, context: RouteContext) {
     return jsonError(405, "VIETQR_ORDER_METHOD_NOT_ALLOWED");
   }
 
+  const customerAvatar = path[0] === "users" && path[2] === "avatar";
+  if (customerAvatar && request.method !== "GET") {
+    return jsonError(405, "AVATAR_METHOD_NOT_ALLOWED");
+  }
+
   const passwordChangeBlocked = requirePasswordChangeCleared(await cookies());
   if (passwordChangeBlocked) return passwordChangeBlocked;
   const token = (await cookies()).get(ADMIN_TOKEN_COOKIE)?.value;
@@ -176,6 +185,14 @@ async function proxy(request: Request, context: RouteContext) {
       "Content-Type": upstream.headers.get("Content-Type") || "application/json",
       "Cache-Control": "no-store",
     });
+    if (customerAvatar && upstream.ok) {
+      const mime = responseHeaders.get("Content-Type") ?? "";
+      if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) {
+        return jsonError(502, "CUSTOMER_AVATAR_UNAVAILABLE");
+      }
+      responseHeaders.set("X-Content-Type-Options", "nosniff");
+      return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    }
     const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
     return new Response(await upstream.text(), {
