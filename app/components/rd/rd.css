@@ -360,6 +360,8 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-timeline-content { min-width: 0; overflow-wrap: anywhere; }
 .rd-timeline-event, .rd-timeline-detail { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 400; color: var(--rd-text); }
 .rd-timeline-detail { color: var(--rd-text-2); }
+.rd-list-time { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }  /* 列表时间是次要信息：短格式、辅助字号、弱文字色（ST-76、TX-26） */
+.rd-list-time[data-primary] { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: inherit; }  /* 时间是这条记录的主键时用正文字号，颜色跟所在行（ST-76） */
 .rd-record-meta { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); margin-top: var(--rd-space-1); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); overflow-wrap: anywhere; }
 .rd-record-list { min-width: 0; }
 .rd-record { min-width: 0; padding: var(--rd-space-3) 0; }
@@ -698,6 +700,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-conclusion[data-lead] .rd-conclusion-text { font-size: var(--rd-text-title); line-height: var(--rd-lh-key); }
 .rd-conclusion[data-alarm] .rd-conclusion-text { color: var(--tone); }
 .rd-conclusion-text b { font-weight: 600; color: var(--tone); }
+/* 中性态和进行中的结论里放大的数字用正文色：它没有状态（进行中只有图标是蓝的，VS-23），用灰会比同句其余的字还弱（VS-14、DT-21）。 */
+.rd-conclusion:is([data-tone="role-other"], [data-tone="progress"]) .rd-conclusion-text b { color: var(--rd-text); }
 .rd-conclusion-text > .rd-explain { margin-left: 4px; }
 .rd-conclusion[data-lead] .rd-conclusion-text b { font-size: var(--rd-text-key); line-height: var(--rd-lh-key); }
 /* 正常态安静（VS-23）：没有异常、也没有关键数字的结论不放大，四页的「一切正常」一个样子。 */

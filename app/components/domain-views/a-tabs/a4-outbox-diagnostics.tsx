@@ -5,8 +5,8 @@ import Link from "next/link";
 import { Ban, Inbox, RefreshCw } from "lucide-react";
 import { fetchA4OutboxDeadLetters, fetchA4OutboxDiagnostics } from "@/lib/admin/a4-client";
 import type { OutboxDeadLetters, OutboxDiagnostics, OutboxFilters } from "@/lib/admin/a4-outbox-diagnostics";
-import { BarList, BlockState, Button, Cell, Check, Explain, FilterBar, FilterField, Input, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
-import { BACKLOG_STATUS, H3_TYPE_TEXT, RECEIPT_STATUS, errorText, minute, waited, zoneNote } from "./a4-event-views";
+import { ListTime, BarList, BlockState, Button, Cell, Check, Explain, FilterBar, FilterField, Input, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { BACKLOG_STATUS, H3_TYPE_TEXT, RECEIPT_STATUS, errorText, waited, zoneNote } from "./a4-event-views";
 
 const statusText = (value: string) => BACKLOG_STATUS[value] ?? RECEIPT_STATUS[value] ?? "未知状态";
 const emptyFilters: OutboxFilters = { eventType: "", status: "", unresolvedOnly: false };
@@ -75,7 +75,7 @@ export function A4OutboxDiagnostics({ state, describe, canOpenUser }: { state: A
                 <BarList label="积压按事件类型" slot={2} rows={data.groups.slice(0, 8).map((group, index) => {
                   const name = typeName(group.eventType);
                   return { key: `${group.eventType}-${group.status}-${index}`, label: <span className="a4-pair">{name.main}<StatusTag tone={group.status === "FAILED" ? "warn" : "neutral"}>{statusText(group.status)}</StatusTag></span>, value: group.count,
-                    text: <>{group.count} 条 <span className="a4-dim">· 最早 {minute(group.oldestAt)}</span></> };
+                    text: <>{group.count} 条 <span className="a4-dim">· 最早 <ListTime value={group.oldestAt} /></span></> };
                 })} />
                 {(data.groups.length > 8 || data.groupsTruncated) && <p className="a4-note">
                   {data.groupsTruncated ? "只列出前 200 组，各组相加不等于总数。" : `另有 ${data.groups.length - 8} 组没列出，逐条明细里能筛到。`}
@@ -111,7 +111,7 @@ export function A4OutboxDiagnostics({ state, describe, canOpenUser }: { state: A
                         {row.auditLinkUnresolved && <StatusTag tone="warn" explain="这条「查看用户资料」事件找不到对应的操作记录，待核查。">缺操作记录</StatusTag>}
                       </span>
                     </Td>
-                    <Td><Cell main={minute(row.createdAt)} sub={row.nextRetryAt ? `下次 ${minute(row.nextRetryAt)}` : "没有安排重试"} /></Td>
+                    <Td><Cell main={<ListTime value={row.createdAt} />} sub={row.nextRetryAt ? <>下次 <ListTime value={row.nextRetryAt} /></> : "没有安排重试"} /></Td>
                     <Td>{errorText(row.errorCode)}</Td>
                     <Td>{row.receipts.length
                       ? <span className="a4-receipts">{row.receipts.map((receipt) => <span key={receipt.status}>{RECEIPT_STATUS[receipt.status] ?? "其他"} {receipt.count}</span>)}</span>
@@ -171,8 +171,8 @@ export function A4DeadLetterSummary({ canRead }: { canRead: boolean }) {
               <Td><Cell main={H3_TYPE_TEXT[row.eventType] ?? row.eventType} /></Td>
               <Td align="right"><span data-num>{row.outboxDeadCount}</span> 条</Td>
               <Td align="right"><span data-num>{row.bothLayersDeadCount}</span> 条</Td>
-              <Td><Cell main={minute(row.oldestOutboxLastStateAt)}
-                sub={row.bothLayersDeadCount === 0 ? undefined : !row.bothLayersDeadTimeComplete ? "两层：有的没记时间" : `两层 ${minute(row.oldestBothLayersDeadObservedAt)}`} /></Td>
+              <Td><Cell main={<ListTime value={row.oldestOutboxLastStateAt} />}
+                sub={row.bothLayersDeadCount === 0 ? undefined : !row.bothLayersDeadTimeComplete ? "两层：有的没记时间" : <>两层 <ListTime value={row.oldestBothLayersDeadObservedAt} /></>} /></Td>
             </Tr>
           ))}</tbody>
         </Table>}

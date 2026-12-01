@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Clock3, Coins, Gift, ListChecks, Lock, LockOpen, Network, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal, Snowflake, Users, type LucideIcon } from "lucide-react";
-import { KeepText,
+import { ListTime, KeepText,
   BlockState, Button, Cell, Change, ChartLegend, Conclusion, ConfigList, ConfigRow, Decision, DiffField, Explain, Fact, Facts, Field, Figure, FilterBar, FilterField, Fold, InlineMeter, Input, IrreversibleTag, JudgmentPoints, KeyValues,
   ConflictBar, Modal, Notice, NumberInput, PageHeader, PageTabs, Pager, Panel, RecordList, SectionNav, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useSectionNav,
   type ExplainRow, type JudgmentRow, type SectionNavItem, useTabIds
@@ -20,7 +20,7 @@ import { fetchK1MultiAccountOverview, K1OutcomeUncertainError, K1RequestError, K
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { A2OutcomeUncertainError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
 import { checkK1ApprovalTicket, isK1ApprovalState, k1EarningsReleaseProposal, k1ReleaseParamProposal, parseK1ReleaseTicketBefore, type K1ApprovalState } from "@/lib/admin/k1-risk-approval";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
@@ -169,7 +169,7 @@ const PROPOSAL_STATUS: Record<string, string> = { pending: "待审批", approved
 /** 待审批的原动作、提交人和时间只写在选中组里，列表只留标签（DT-16）。 */
 function PendingClusterApproval({ approval }: { approval: NonNullable<K1Cluster["pendingApproval"]> }) {
   return approval.action && approval.submittedBy && approval.submittedAt ? <span className="rd-approval-meta">
-    {approval.action} · {approval.submittedBy} · <time dateTime={`${approval.submittedAt}+08:00`}>{formatBusinessTimeCompact(approval.submittedAt, "—")}（{businessZone().label}）</time>
+    {approval.action} · {approval.submittedBy} · <span className="rd-keep"><ListTime value={approval.submittedAt} />（{businessZone().label}）</span>
   </span> : null;
 }
 /** 谁批、批准前怎样每次都一样，收进生效标签的提示图标，不占事实行（VS-105）。 */
@@ -635,7 +635,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       const entries = await ctx.actions.fetchK1ProtectedEntries();
       setProtectedEntries(entries);
       setProtectedEntriesError(null);
-      setEarningsReadAt(businessStamp(Date.now()));
+      setEarningsReadAt(businessClock(Date.now()));
       return entries;
     } catch (error) {
       setProtectedEntries([]);
@@ -716,7 +716,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   useEffect(() => {
     if (!overview) return;
-    setReadAt(businessStamp(Date.now()));
+    setReadAt(businessClock(Date.now()));
     setLoadedKey(queryKey);
   }, [overview]);
 
@@ -1227,7 +1227,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       : <StatusTag tone="warn" explain="这次提交的结果还没确认，先到页面上方查询原操作。">结果未知</StatusTag>;
     return <>
       <StatusTag tone="warn" icon={Clock3} explain={kind === "entry" ? PENDING_ENTRY_TIP : PENDING_PARAM_TIP}>待审批</StatusTag>{change && ` ${change}`}
-      <span className="rd-approval-meta">{record.operator} · <time dateTime={new Date(record.createdAt).toISOString()}>{formatBusinessTimeCompact(new Date(record.createdAt).toISOString(), "—")}</time> 提交</span>
+      <span className="rd-approval-meta">{record.operator} · <ListTime value={record.createdAt} /> 提交</span>
     </>;
   };
   const retainedEvidence = commandEvidence.list();
@@ -1947,7 +1947,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               <tbody>
                 {protectedEntries.map((entry) => (
                   <Tr key={entry.entryNo}>
-                    <Td><Cell mono full main={entry.entryNo} sub={formatBusinessTimeCompact(entry.createdAt, "—")} /></Td>
+                    <Td><Cell mono full main={entry.entryNo} sub={<ListTime value={entry.createdAt} />} /></Td>
                     <Td><Cell mono main={entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read")
                       ? <Link className="rd-link" href={`/users/search/${entry.userId}`}>{entry.userNo}</Link>
                       : entry.userNo ?? "用户编码未提供"} sub={<span data-mono>{entry.clusterId}</span>} /></Td>

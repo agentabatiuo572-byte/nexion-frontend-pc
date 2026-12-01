@@ -6,13 +6,13 @@
  */
 import { useState, type ReactNode } from "react";
 import { Bot, BookOpenText, CheckCircle2, CircleHelp, EyeOff, FilePen, Headset, Pencil, Smartphone, Trash2, Upload, Archive } from "lucide-react";
-import { Button, Change, Decision, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, Modal, Notice, StatusTag, type DrawerNav, type StateTone } from "@/app/components/rd";
+import { ListTime, Button, Change, Decision, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, Modal, Notice, StatusTag, type DrawerNav, type StateTone } from "@/app/components/rd";
 import { OPEN_RESULT_LABELS, useFreshFirst } from "../recovery-panel";
 import { M_RECOVERY_INTRO, mNoticeTone } from "@/lib/admin/m-recovery-copy";
 import { MAuditLink } from "./m-release";
 import type { FaqRecoveryInfo } from "./m4-kb-sla";
 import { isOutcomeUnknownError } from "@/lib/admin/outcome-classification";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { formatBusinessTimeCompact, businessZone } from "@/lib/admin/business-time";
 import type { SupportFaq } from "./data";
 import { catCN } from "./hd-ui";
 
@@ -143,7 +143,7 @@ export function M4FaqDrawer({ faq, author, nav, busy, canWrite, onClose, onEdit,
         { label: "给谁看", value: `${surfaceName(faq.surface)} · ${languageName(faq.language)}` },
         { label: "分类", value: catCN(faq.category) },
         { label: "排序", value: <span data-num="">{faq.sortOrder}</span>, reason: "小值靠前" },
-        { label: "最近更新", value: <><span data-num="">{faq.updatedAt.slice(0, 16)}</span>（{businessZone().label}）· 第 {faq.version} 版</> },
+        { label: "最近更新", value: <><span data-num="">{formatBusinessTimeCompact(faq.updatedAtRaw, "—")}</span>（{businessZone().label}）· 第 {faq.version} 版</> },
         ...(author === undefined ? [] : [{ label: "这一版谁改的", value: author ?? "未记录", reason: author === null ? "迁移或预置的问答、修改人账号已删除时查不到" : undefined }]),
       ]} />
       <section className="m4-drawer-block" aria-label={published ? "现在谁读得到" : "发布后谁读得到"}>
@@ -235,7 +235,7 @@ export function M4PendingWrites({ rows }: { rows: readonly M4PendingRow[] }) {
           <li key={row.key}>
             <span className="m4-pending-name">{row.question}</span>
             <span className="m4-pending-change">{row.change}</span>
-            <span className="m4-pending-time">{businessStamp(row.submittedAt)} 提交</span>
+            <span className="m4-pending-time"><ListTime value={row.submittedAt} /> 提交</span>
             <span className="m4-pending-state"><StatusTag tone={row.status.tone} explain={row.status.more}>{row.status.label}</StatusTag></span>
             <span className="m4-pending-actions">{row.actions}</span>
             <span className="m4-pending-note" role="status">{row.note}</span>

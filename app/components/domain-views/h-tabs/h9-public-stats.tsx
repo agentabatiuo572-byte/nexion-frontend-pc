@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { RefreshCw, SlidersHorizontal, Smartphone, TableProperties } from "lucide-react";
-import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
+import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, ListTime, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
 import { PaginationExemption } from "../design-kit";
 import { displayAdminError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
@@ -54,7 +54,7 @@ import { FundClosureModal, settledText } from "../fund-command-check";
 import { TechInfo, receiptFact, receiptOf } from "../recovery-panel";
 import { DIRECT_RECOVERY_INTRO, CLOSURE_KEPT_TEXT } from "../direct-recovery-copy";
 import { useSearchParams } from "next/navigation";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessStamp, businessZone } from "@/lib/admin/business-time";
 
 type ScalarKey = H9FieldDef["key"];
 type ScalarDrafts = Record<ScalarKey, string>;
@@ -149,7 +149,7 @@ function centsAmount(cents: number) {
 function AppSample({ read, found, fallback }: { read: AppDisplayRead; found: boolean; fallback: "设定值" | "推算" }) {
   if (read.state === "loading") return <p className="h9-chart-note">正在加载 App 显示的数…</p>;
   if (read.state === "error") return <p className="h9-chart-note">App 显示的数没读到，上面是{fallback}<Explain label="失败原因" content={read.message} /></p>;
-  if (found) return <p className="h9-chart-note">App 显示的数 · 取样 {formatBusinessTimeCompact(read.data.capturedAt, "—")}（{businessZone().label}）{read.data.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}</p>;
+  if (found) return <p className="h9-chart-note">App 显示的数 · 取样 <ListTime value={read.data.capturedAt} />（{businessZone().label}）{read.data.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}</p>;
   const reason = fallback === "设定值" ? APP_DISPLAY_REASON[read.data.reason ?? ""] ?? "原因不明" : "这个数现在算不出";
   return <p className="h9-chart-note">App 显示的数读不到：{reason}，上面是{fallback}</p>;
 }
@@ -571,7 +571,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     return <div className="h9-page">
       {header}
       {recoveryNotice}
-      {rankJump && <Notice tone="warn" title="设备预估排名有一次保存结果未知" action={rankJump}>{rankPending?.original?.display.change ?? "原保存的内容没有存全"} · {businessStamp(rankPending!.createdAt)} 提交（{businessZone().label}）</Notice>}
+      {rankJump && <Notice tone="warn" title="设备预估排名有一次保存结果未知" action={rankJump}>{rankPending?.original?.display.change ?? "原保存的内容没有存全"} · <ListTime value={rankPending!.createdAt} /> 提交（{businessZone().label}）</Notice>}
       {loading
         ? <Conclusion state="unknown">展示设置正在加载…</Conclusion>
         /* 文案拼接走 h9PlaceholderCopy:字典整句自带句号,直接再拼「。」就是双句号(P2-15 回归)。 */
@@ -761,7 +761,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       {appDisplay.state === "loading" ? <p className="h9-chart-note">正在加载 App 显示的数…</p>
         : appDisplay.state === "error" ? <p className="h9-chart-note">App 显示的数没读到<Explain label="失败原因" content={appDisplay.message} /></p>
           : appJobs === undefined ? <p className="h9-chart-note">App 显示的作业数现在没有</p>
-            : <p className="h9-chart-note">{appJobs === null ? "App 显示的数读不到" : "App 显示的数"} · 取样 {formatBusinessTimeCompact(appDisplay.data.capturedAt, "—")}（{businessZone().label}）</p>}
+            : <p className="h9-chart-note">{appJobs === null ? "App 显示的数读不到" : "App 显示的数"} · 取样 <ListTime value={appDisplay.data.capturedAt} />（{businessZone().label}）</p>}
     </Panel>
     <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={`主配置 v${data.version}`}>
       {conflictNotice}

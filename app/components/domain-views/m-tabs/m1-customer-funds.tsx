@@ -7,7 +7,7 @@
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -15,7 +15,6 @@ import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
 import { CREDITED_CODES, OrderNo, STAGE_ICON, depositTone, flowStatusLabel, sumEquals } from "./support-fund-parts";
 import { gapped, useEvenGaps } from "../even-gaps";
-import { businessDay, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import "./m1-personal-workbench.css";
 
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
@@ -23,8 +22,6 @@ export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
 type Currency = string;
 const PAGE_SIZE = 10;
 const time = (value: string | null | undefined) => value ? formatBusinessTimeCompact(value, "—") : "—";
-/** 记录表的提交时间用列表短格式（TX-26）：今年不写年份，悬停看到分钟的完整时间。TODO(listtime): 共用件合入后换掉。 */
-const listTime = (value: string) => { const full = time(value); return <time className="m1-funds-main" title={formatBusinessTimeFull(value, full)}>{full.startsWith(businessDay().slice(0, 4) + "-") ? full.slice(5) : full}</time>; };
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
 
 type SummaryState = { kind: "loading" } | { kind: "error"; message: string } | { kind: "absent" } | { kind: "ready"; data: SupportFundSummary };
@@ -186,7 +183,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
     return <Fragment key={r.sourceId}>
       <Tr onOpen={() => toggle(r.sourceId)} aria-expanded={open} data-expanded={open ? "" : undefined} className="m1-funds-row">
         {gapped("td", [
-          <Td key="main">{listTime(r.createdAt)}<OrderNo value={r.bizNo} /></Td>,
+          <Td key="main"><span className="m1-funds-main"><ListTime value={r.createdAt} primary /></span><OrderNo value={r.bizNo} /></Td>,
           <Td key="status"><span className="m1-funds-status">{tag}{creditedNote}</span></Td>,
           <Td key="amount" align="right"><span className="m1-funds-amount">{amountDisplay(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>,
         ])}
@@ -218,7 +215,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   return <div className="m1-funds">
     <div className="m1-funds-top">
       <Segments label="币种" value={currency} onChange={pickCurrency} items={(currencies.length ? currencies : ["USDT", "UVT"] as Currency[]).map(code => ({ value: code, label: code }))} />
-      <span className="m1-funds-time">{ready?.evaluatedAt ? "数据时间 " + time(ready.evaluatedAt) + "（" + zone + "）" : null}</span>
+      <span className="m1-funds-time">{ready?.evaluatedAt ? <>数据时间 <ListTime value={ready.evaluatedAt} />（{zone}）</> : null}</span>
       <IconButton aria-label="刷新资金" disabledReason={reloading || flows.kind === "loading" && Boolean(ready) ? "正在加载" : undefined} onClick={refresh}><RefreshCw size={16} aria-hidden /></IconButton>
     </div>
     {summary.kind === "loading" ? <BlockState state="loading" title="正在加载资金…" />

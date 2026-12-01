@@ -6,10 +6,10 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, CircleHelp, Clock3, Copy, Hourglass, KeyRound, MonitorSmartphone, PencilLine, UserCog, UserPlus, UserRound } from "lucide-react";
-import { Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
+import { ListTime, Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
 import { domainOfPermission, pageLabelFromCode } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
-import { businessStamp, businessZone, businessZoneText, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessZone, businessZoneText, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { AVATAR_GENDER_OPTIONS, type AvatarGender } from "@/lib/admin/account-avatar-contract";
 import { avatarDrafts, avatarDraftFingerprint, newAccountAvatarTarget } from "@/lib/admin/account-avatar-pending";
 import { APP_VISIBLE_TEXT_HINT, appVisibleTextError } from "@/lib/admin/content-language-rules";
@@ -46,6 +46,11 @@ export function minuteText(value?: string | null) {
   const at = parseBusinessTime(value.trim());
   if (!Number.isFinite(at) || new Date(at).getUTCFullYear() < 2000) return "—";
   return formatBusinessTimeCompact(value, "—");
+}
+
+/** 列表和记录行里的时间（TX-26）：短格式，读不出和 1970 这类 0 值同样写「—」。 */
+export function AccountListTime({ value }: { value?: string | null }) {
+  return <ListTime value={minuteText(value) === "—" ? null : value} />;
 }
 
 export const zoneNote = () => businessZoneText();
@@ -150,7 +155,7 @@ export function A1RecoveryNotice({ title, rows }: { title: ReactNode; rows: A1Re
           <li key={row.key}>
             <span className="a1-recovery-name">{row.name}</span>
             <span className="a1-recovery-change">{row.change}{row.note && <span> · {row.note}</span>}</span>
-            <span className="a1-recovery-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="a1-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="a1-recovery-state">{row.tag}</span>
             <span className="a1-recovery-actions">{row.actions}</span>
           </li>
@@ -297,7 +302,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
                 <MonitorSmartphone size={16} aria-hidden className="a1-session-icon" />
                 <span className="a1-session-main">
                   <span className="a1-session-device">{session.device || "未知设备"}<span data-mono>{session.ipAddress || "IP 读不到"}</span></span>
-                  <span className="a1-session-time">登录 {minuteText(session.issuedAt)} · 最近活动 {minuteText(session.lastSeenAt)}</span>
+                  <span className="a1-session-time">登录 <AccountListTime value={session.issuedAt} /> · 最近活动 <AccountListTime value={session.lastSeenAt} /></span>
                 </span>
                 <Button size="sm" variant="danger-outline" disabledReason={sessionRevokeBlockReason ?? undefined} onClick={() => onRevokeSession(session.sessionId)} aria-label={`让 ${session.device || "未知设备"} 下线`}>让此设备下线</Button>
               </li>

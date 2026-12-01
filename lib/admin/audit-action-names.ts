@@ -493,6 +493,7 @@ export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   "I7_LEARNING_COURSE_VERSION_UPDATED": "修改奖励课程版本",
   "I7_LEARNING_FEATURED_CHANGED": "调整课程推荐设置",
   "I7_LEARNING_REWARD_CHANGED": "调整课程奖励",
+  "I7_LEARNING_REWARD_RANGE_CHANGED": "调整单课奖励范围",
   "I9_CONVERSATION_ARCHIVED": "归档会话",
   "I9_CONVERSATION_INITIATED": "主动发起会话",
   "I9_CONVERSATION_REPLIED": "发送消息",

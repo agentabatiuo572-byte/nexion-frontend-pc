@@ -14,6 +14,7 @@ import { fetchDirectCommandReceiptDetails } from "./direct-command-receipt";
 import { depositPolicyUnits } from "@/lib/admin/cregis-deposit-policy";
 import { validateH7VoucherMoneyPrecision } from "./h7-voucher-money";
 import { buyListProductNos, H2_BUY_LIST_PATH, isBuyListReceipt, type BuyListWrite } from "./h2-trial-purchase";
+import { businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 
 interface ApiResult<T> {
   code: number;
@@ -164,7 +165,7 @@ function normalizeSchedule(raw: unknown): H1Schedule | null {
  * 页头「实时」位的排程文案。
  *
  * 只陈述服务端给出的事实:没有排程就不说自动推进,没有自动机制就不说"自动"。
- * 时间按运营本地时区展示,避免把 UTC 时刻当成运营所在时区。
+ * 「下次」按业务时区写到分钟（TX-26）并标时区,不用浏览器的日期写法。
  */
 export function describeH1Schedule(schedule: H1Schedule | null | undefined): string {
   if (!schedule) return "自动切换状态未知";
@@ -173,8 +174,8 @@ export function describeH1Schedule(schedule: H1Schedule | null | undefined): str
   const parts = [`自动切换 ${schedule.expression ?? "已开启"}`];
   if (schedule.timezone) parts.push(schedule.timezone);
   if (schedule.nextAdvanceAt) {
-    const next = new Date(schedule.nextAdvanceAt);
-    parts.push(Number.isNaN(next.getTime()) ? `下次 ${schedule.nextAdvanceAt}` : `下次 ${next.toLocaleString()}`);
+    const next = parseBusinessTime(schedule.nextAdvanceAt);
+    parts.push(Number.isNaN(next) ? `下次 ${schedule.nextAdvanceAt}` : `下次 ${businessStamp(next)}（${businessZone().label}）`);
   }
   return parts.join(" · ");
 }

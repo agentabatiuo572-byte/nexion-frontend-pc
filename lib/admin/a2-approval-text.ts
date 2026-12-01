@@ -202,7 +202,10 @@ export function actionName(ticket: string | { action: string; obj?: string; afte
   return a2ActionText(nexGridBrandText(action));
 }
 
+/** 放宽单课奖励范围（B154）：后端工单名「放宽课程奖励范围」保留不改，PC 按操作码换显示名，和 I6 一个名字（decisions-boards-1 #9）。 */
+export const REWARD_RANGE_OP = "i7_course_reward_range_adjust";
 export function approvalActionName(ticket: A2OperationRow) {
+  if (ticket.operationCode === REWARD_RANGE_OP) return "放宽单课奖励范围";
   const name = actionName(ticket);
   if (containsHan(name)) return name;
   if (!ticket.operationCode) return ticket.action;
@@ -212,7 +215,8 @@ export function approvalActionName(ticket: A2OperationRow) {
 
 export function approvalTitleParts(ticket: A2OperationRow) {
   const action = approvalActionName(ticket);
-  const object = objectText(ticket);
+  // 对象 active 是固定目标，写业务名，不露内部编号（DP-30）。
+  const object = ticket.operationCode === REWARD_RANGE_OP ? "单课奖励范围" : objectText(ticket);
   // A1's title has a fixed verb followed by the entire account name, which can itself contain 「 · 」.
   const accountName = /^(?:启用账号|停用账号|编辑资料|撤销全部登录|新建运营账号|删除账号|重置密码|重置两步验证) · (.+)$/.exec(action)?.[1];
   const a1ObjectInAction = isA1AccountTicket(ticket) && object !== "—"

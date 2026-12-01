@@ -14,7 +14,7 @@ import {
   RefreshCw, Route, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert, UsersRound,
 } from "lucide-react";
 import {
-  BarList, BlockState, Button, Cell, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, Modal,
+  BarList, BlockState, Button, Cell, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListTime, Modal,
   Notice, NumberInput, PageHeader, Panel, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
@@ -619,7 +619,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
           <thead>
             <tr>
               <Th>用户编号</Th>
-              <Th align="right">拦截次数（次）· 最近一次</Th>
+              <Th align="right">拦截次数（次）· 最近一次（{zone}）</Th>
               <Th>集中在</Th>
               <Th>告警送达</Th>
               <Th sticky="end">下一步</Th>
@@ -629,7 +629,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
             {TAMPER_ACCTS.length === 0
               ? <TableMessage columns={5} role="status">{alertUnavailable ? "阈值读不出，暂时列不出达到阈值的账户。" : `${W}没有账户达到告警阈值。`}</TableMessage>
               : TAMPER_ACCTS.map((a) => (
-                <J3AccountRow key={a.userCode} account={a} feedK4={data.alertConfig.feedK4} zone={zone} userRef={userRef} pathName={pathName}
+                <J3AccountRow key={a.userCode} account={a} feedK4={data.alertConfig.feedK4} userRef={userRef} pathName={pathName}
                   canViewK1={canViewK1} canFreezeC2={canFreezeC2} />
               ))}
           </tbody>
@@ -666,10 +666,9 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   </>;
 }
 
-function J3AccountRow({ account: a, feedK4, zone, userRef, pathName, canViewK1, canFreezeC2 }: {
+function J3AccountRow({ account: a, feedK4, userRef, pathName, canViewK1, canFreezeC2 }: {
   account: TamperAccount;
   feedK4: boolean;
-  zone: string;
   userRef: (code: string) => ReactNode;
   pathName: (key: string) => string;
   canViewK1: boolean;
@@ -688,7 +687,7 @@ function J3AccountRow({ account: a, feedK4, zone, userRef, pathName, canViewK1, 
   return (
     <Tr>
       <Td><Cell mono main={userRef(a.userCode)} sub={a.cluster ? <>关联组 <span data-mono>{a.cluster}</span></> : "没有关联账户组"} /></Td>
-      <Td align="right"><Cell num main={num(a.cnt)} sub={<span className="j3-last">最近 {a.lastOccurredAt.slice(0, 16)}<span className="rd-sr-only">（{zone}）</span></span>} /></Td>
+      <Td align="right"><Cell num main={num(a.cnt)} sub={<span className="j3-last">最近 <ListTime value={a.lastOccurredAt} /></span>} /></Td>
       <Td grow><Cell main={names.length ? names.join("、") : "—"} title={a.paths.length ? a.paths.map((key) => `${pathName(key)}（${key}）`).join("、") : undefined} /></Td>
       <Td><span className="j3-feed-tags">{k4}{b5}</span></Td>
       <Td sticky="end">

@@ -8,7 +8,7 @@
 import { usePendingReplayDeadline } from "../design-kit";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass, RotateCcw } from "lucide-react";
-import { Button, Change, Decision, Fact, Facts, KeepText, Modal, Notice, StatusTag } from "@/app/components/rd";
+import { Button, Change, Decision, Fact, Facts, KeepText, Modal, Notice, StatusTag, ListTime } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { recoveryTitle } from "../recovery-panel";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
@@ -211,7 +211,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
         {rows.map((row) => <li key={row.key} data-recovery-state={row.state}>
           <span className="f1-recovery-name">{row.name}</span>
           <span className="f1-recovery-change">{row.change}</span>
-          <span className="f1-recovery-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+          <span className="f1-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
           <span>{stateTag(row.state, !!row.direct, !!row.canRetryProposal, !!row.vrank)}</span>
           <span className="f1-recovery-actions">{row.actions}{row.state === "expired" && <span>{RETRY_EXPIRED_TEXT}</span>}</span>
         </li>)}

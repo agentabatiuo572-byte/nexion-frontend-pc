@@ -8,8 +8,8 @@
  */
 import type { ReactNode } from "react";
 import { CircleHelp, Clock3, Hourglass } from "lucide-react";
-import { Explain, Notice, StatusTag } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { ListTime, Explain, Notice, StatusTag } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 
 export type KRecoveryRow = {
   key: string;
@@ -66,7 +66,7 @@ export function KRecoveryNotice({ title, explain, lead, rows, label = "原操作
           <li key={row.key} data-recovery-state={row.state}>
             <span className="krec-name">{row.name}</span>
             <span className="krec-change">{row.change}</span>
-            <span className="krec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="krec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="krec-state">{row.tag}</span>
             <span className="krec-actions">{row.actions}</span>
           </li>

@@ -8,7 +8,7 @@ import { useState } from "react";
 import { ArrowRight, Cpu, History, ReceiptText, RotateCcw, Undo2, UserCog } from "lucide-react";
 import {
   Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
-  TableMessage, Td, Th, Tr,
+  TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -80,7 +80,7 @@ export function F1PromotionHistory({ ctx, rows, canPromote, onOverride }: { ctx:
                   <Td><Cell main={record.isManual ? <StatusTag tone="progress" icon={UserCog}>人工</StatusTag> : <StatusTag tone="neutral" icon={Cpu}>自动</StatusTag>}
                     sub={record.isManual ? dash(record.operator) : record.cohort ? `批次 ${record.cohort}` : undefined} /></Td>
                   <Td grow><Cell main={reasonText(record.reason)} title={TRIGGER_REASON[record.reason.trim()] ? undefined : record.reason || undefined} /></Td>
-                  <Td><Cell main={formatBusinessTimeCompact(record.createdAt, "—")} num /></Td>
+                  <Td><Cell main={<ListTime value={record.createdAt} />} num /></Td>
                 </Tr>
               ))}
         </tbody>
@@ -251,7 +251,7 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
                     <Td><Cell main={<span data-mono>{record.payoutId}</span>} sub={<span data-mono="">{userCode(record.userId)}</span>} /></Td>
                     <Td><Cell main={<span title={reward.raw}>{reward.main}{reward.unit && <small className="f1-unit"> {reward.unit}</small>}</span>} sub={`${dash(record.rankCode)} · ${record.rewardType.toUpperCase() === "USDT" || record.rewardType.toUpperCase() === "UVT" ? "资金" : PAYOUT_TYPES.find((item) => item.value === record.rewardType.toUpperCase())?.label ?? dash(record.rewardType)}`} /></Td>
                     <Td>{status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : <StatusTag tone="warn">状态未知</StatusTag>}</Td>
-                    <Td><Cell main={formatBusinessTimeCompact(record.reversedAt || record.grantedAt, "—")} sub={record.reversedAt ? "冲正时间" : record.grantedAt ? "发放时间" : undefined} num /></Td>
+                    <Td><Cell main={<ListTime value={record.reversedAt || record.grantedAt} />} sub={record.reversedAt ? "冲正时间" : record.grantedAt ? "发放时间" : undefined} num /></Td>
                     {canAct && <Td align="right" sticky="end" data-fit="">{actions(record) ?? <span className="f1-weak">—</span>}</Td>}
                   </Tr>
                 );

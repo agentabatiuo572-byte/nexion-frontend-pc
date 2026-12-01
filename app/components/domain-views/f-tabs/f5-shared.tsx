@@ -8,7 +8,7 @@ import { fConfirmRecovery } from "./f-recovery-state";
 import { recoveryTitle } from "../recovery-panel";
 import type { ReactNode } from "react";
 import { CircleCheck, CircleHelp, CircleSlash, Clock3, Hourglass, Snowflake, TriangleAlert, Undo2, Wallet, type LucideIcon } from "lucide-react";
-import { Button, Explain, Notice, StatusTag, type StateTone } from "@/app/components/rd";
+import { Button, Explain, Notice, StatusTag, type StateTone, ListTime } from "@/app/components/rd";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type OperatorBriefKind } from "../design-kit";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -121,6 +121,13 @@ export function timeText(value: unknown): string {
     return formatBusinessTimeCompact(text, "—");
   }
   return "—";
+}
+
+/** ListTime 要原始值：毫秒数字串转成数字，「0」是没有（和 timeText 同样的认法）。 */
+export function rawTime(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const text = value.trim();
+  return text === "0" ? null : /^\d{10,}$/.test(text) ? Number(text) : text;
 }
 
 export const zoneNote = () => businessZone().label;
@@ -315,7 +322,7 @@ export function F5RecoveryNotice({ rows }: { rows: readonly F5RecoveryRow[] }) {
           <li key={row.key} data-recovery-state={row.state}>
             <span className="f5-recovery-name">{row.name}</span>
             <span className="f5-recovery-change">{row.change}</span>
-            <span className="f5-recovery-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="f5-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span>{tag(row)}</span>
             <span className="f5-recovery-actions">{row.actions}</span>
           </li>

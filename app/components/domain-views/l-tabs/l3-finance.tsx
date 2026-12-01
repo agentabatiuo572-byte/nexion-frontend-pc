@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpFromLine, CalendarClock, CircleHelp, FileSpreadsheet, Gauge, LockKeyhole, ReceiptText, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, KeyValues, Notice, PageHeader, Panel,
   Segments, Stat, StatBand, StatusTag, ThresholdMeter, TrendLines, type ChartSlot,
 } from "@/app/components/rd";
@@ -26,7 +27,7 @@ import { LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liabil
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 import { num, rec, rows, str, strings } from "./live-data";
@@ -77,7 +78,7 @@ const COVERAGE_UNREAD_NOTE = "这次读到的覆盖率没有确认按有效价�
 
 type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
-  | { kind: "detail-done" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: string; reportId?: string };
+  | { kind: "detail-done" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
 
 export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
@@ -105,7 +106,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   }, [pendingDetail]);
 
   const data = ctx.biData?.l3;
-  const readAt = useMemo(() => (data ? formatBusinessTimeCompact(new Date().toISOString(), "") : ""), [data]);
+  const readAt = useMemo(() => (data ? businessClock(Date.now()) : ""), [data]);
   const exportPageName = findByPath(EXPORT_PAGE)?.l2.name ?? "数据导出与监管报告";
   const canOpenExportPage = reach(EXPORT_PAGE, "bi_l5_read");
   const canQueryDetail = session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read") === true;
@@ -408,7 +409,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     fields: pendingDetail.request.fields.split(",").length,
     recipient: pendingDetail.request.recipient,
     ticket: pendingDetail.request.ticket,
-    at: formatBusinessTimeCompact(new Date(pendingDetail.createdAt).toISOString(), ""),
+    at: pendingDetail.createdAt,
     reportId: pendingDetail.reportId,
   } : outcome;
   const outcomeNotice = shownOutcome && (() => {
@@ -436,7 +437,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     );
     return (
       <Notice tone="warn" title={outcome.reportId ? "资金明细申请已创建，审批状态未知" : "资金明细申请结果未知"} actionBelow>
-        <p>{request}{outcome.at && <> · <span className="rd-keep">{outcome.at} 提交（{businessZone().label}）</span></>}</p>
+        <p>{request}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
         <p>{outcome.reportId
           ? <>申请已创建（报表号 {outcome.reportId}），审批状态没有读到。点「查询原操作」再查，不会重新提交。</>
           : pendingDetail && isRetryExpired(pendingDetail)

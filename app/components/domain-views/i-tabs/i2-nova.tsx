@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Ban, Database, Eye, FileText, History, Pencil, Percent, Plus, Power, PowerOff, Radio, RefreshCw, RotateCcw, Send, Shuffle, Timer, Trash2 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, MoreMenu, Notice,
+  ListTime,
   PageHeader, PageTabs, Pager, Panel, SegmentBar, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
 } from "@/app/components/rd";
 import { PaginationExemptionList, useDataListPager } from "../design-kit";
@@ -1392,8 +1393,8 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
                       <Tr key={event.id} selected={event.id === detailEvent} onOpen={() => setDetailEvent(event.id)}>
                         <Td grow><Cell main={eventHead(event)} sub={eventWho(event)} title={`${eventHead(event)} · ${eventWho(event)}`} /></Td>
                         <Td>{eventTag(event.status)}</Td>
-                        <Td><Cell num main={formatEventTime(event.occurredAt)} /></Td>
-                        <Td><Cell num main={formatEventTime(event.expiresAt)} sub={event.status === "DISABLED" && !canRestoreEvent(event.expiresAt) ? "已到期，不能恢复" : undefined} /></Td>
+                        <Td><Cell num main={<ListTime value={event.occurredAt} />} /></Td>
+                        <Td><Cell num main={<ListTime value={event.expiresAt} />} sub={event.status === "DISABLED" && !canRestoreEvent(event.expiresAt) ? "已到期，不能恢复" : undefined} /></Td>
                         <Td align="right"><Cell num main={`${event.dispatchCount ?? 0} 次`} /></Td>
                         {canWriteI2 && <Td sticky="end"><span className="rd-row-actions">
                           {event.status === "ACTIVE" && <Button size="sm" disabledReason={lockReason(`event:${event.id}`) || (eventBusy !== null ? "等当前操作完成" : undefined)} onClick={() => changeSocialEventStatus(event, "DISABLED")}>停用</Button>}

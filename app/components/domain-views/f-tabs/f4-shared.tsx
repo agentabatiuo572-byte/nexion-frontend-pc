@@ -6,9 +6,9 @@
  */
 import { useState, type ReactNode } from "react";
 import { CircleHelp } from "lucide-react";
-import { Button, Explain, Notice, StatusTag } from "@/app/components/rd";
+import { Button, Explain, Notice, StatusTag, ListTime } from "@/app/components/rd";
 import { recoveryTitle, useFreshFirst } from "../recovery-panel";
-import { businessOffsetMinutes, businessStamp, businessZone, formatBusinessTimeCompact, parseBusinessTime, type BusinessZone } from "@/lib/admin/business-time";
+import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime, type BusinessZone } from "@/lib/admin/business-time";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { amountDisplay } from "@/lib/format";
 
@@ -173,7 +173,7 @@ export function F4RecoveryNotice({ rows }: { rows: F4RecoveryRow[] }) {
           <li key={row.key}>
             <span className="f4-recovery-name">{row.name}</span>
             <span className="f4-recovery-change">{row.change}</span>
-            <span className="f4-recovery-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="f4-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="f4-recovery-state">{row.tag}</span>
             <span className="f4-recovery-actions">{row.actions}</span>
             {row.line && <span className="f4-recovery-line" role="status" data-tone={row.line.tone}>{row.line.text}</span>}

@@ -13,9 +13,9 @@ import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BatchBar, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, Stat, StatBand, StatusTag, Table, Timeline,
-  TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type SegmentItem, type StateTone, type TableColumn, type TimelineEntry,
+  TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type SegmentItem, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
-import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
 import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
 import { createPendingMutationStore, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -79,11 +79,7 @@ function money(value: number) {
 /** 后端给的是没有时区的存储时间，统一按业务时区显示（TX-25、TX-26）。 */
 function timeText(value?: string) {
   if (!value) return "—";
-  return /[T ]\d{2}:\d{2}$/.test(value) ? formatBusinessTimeCompact(`${value}:00`, "时间待核验") : formatBusinessTimeFull(value, "时间待核验");
-}
-
-function listTime(value?: string) {
-  return timeText(value).slice(0, 16);
+  return formatBusinessTimeCompact(value, "时间待核验");
 }
 
 /** 复查字段按后端存储时钟（北京时间 UTC+8）显示和提交；期限校验仍按 A3 业务日界。 */
@@ -259,22 +255,16 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   D2_WITHDRAWAL_CHAIN_CONFIRMED: "链上已确认",
 };
 
-/** 记录里的时间只有月日时分。事件都发生在提交之后，年份从这笔的提交时间往后算，不用当前年份。 */
-function auditTime(monthDayTime: string, createdAt: string) {
-  const year = Number(createdAt.slice(0, 4));
-  return `${monthDayTime.slice(0, 5) >= createdAt.slice(5, 10) ? year : year + 1}-${monthDayTime}:00`;
-}
-
 /** 操作记录是 {内部码}@{时间} | …，内部码不给运营看（DP-30）。没有操作人就不写（VS-109）。 */
-function auditTrailEntries(value: string | undefined, createdAt: string): TimelineEntry[] {
+function auditTrailEntries(value: string | undefined): TimelineEntry[] {
   if (!value?.trim()) return [];
   return value.split(" | ").filter(Boolean).map((entry, index) => {
     const separator = entry.lastIndexOf("@");
     const code = separator < 0 ? entry : entry.slice(0, separator);
     const rawTime = separator < 0 ? "" : entry.slice(separator + 1);
     const fullTime = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(rawTime);
-    const at = fullTime ? (/^.{10} \d{2}:\d{2}$/.test(rawTime) ? `${rawTime}:00` : rawTime) : /^\d{2}-\d{2} \d{2}:\d{2}$/.test(rawTime) ? auditTime(rawTime, createdAt) : "";
-    return { id: `${code}-${index}`, action: AUDIT_ACTION_LABELS[code] ?? "其他操作", actor: "", at,
+    const atLabel = /^\d{2}-\d{2} \d{2}:\d{2}$/.test(rawTime) ? rawTime : undefined;
+    return { id: `${code}-${index}`, action: AUDIT_ACTION_LABELS[code] ?? "其他操作", actor: "", at: fullTime ? rawTime : "", atLabel,
       tone: /REJECT|BLOCKED|FAILED/.test(code) ? "danger" : /UNKNOWN/.test(code) ? "warn" : undefined };
   });
 }
@@ -1785,7 +1775,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const ruleCount = shown ? countEntries(shown.hitRules, ",") : 0;
   const historyRecords = withdrawalHistoryRecords(shown?.withdrawalHistory, shown?.withdrawalNo);
   const statusEntries = shown ? statusHistoryEntries(shown.statusHistory, shown.chain) : [];
-  const auditEntries = auditTrailEntries(shown?.auditTrail, shown?.createdAt ?? "");
+  const auditEntries = auditTrailEntries(shown?.auditTrail);
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
 
   const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key)).length + (showSelection ? 1 : 0);
@@ -1969,7 +1959,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     const reviewBasis = `风险规则：${routeLabel(row.k3RiskRoute)} · ${hitCount ? `${hitCount} 条命中` : "无"}`;
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
-                      <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={listTime(row.createdAt)} /></Td>
+                      <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("user") && <Td><Cell main={operatorNicknameText(row.nickname)} sub={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(row.userNo)}`}>{row.userNo}</Link> : row.userNo} /></Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={amountText(row.amount)} sub={`${row.chain === "BANK-VND" ? "兑换" : "到账"} ${amountText(row.netReceive)}`} /></Td>}
                       <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={hitCount ? reviewBasis : undefined} /></Td>
@@ -1977,7 +1967,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡 · HDPay" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={amountText(row.actualFee)} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
                       {columns.isVisible("account") && <Td><Cell main={`账户 ${userStatusLabel(row.userStatus)}`} sub={`近 24h ${row.withdrawalCount24h} 笔 · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`} /></Td>}
-                      {columns.isVisible("lifecycle") && <Td><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? `复查时间：${timeText(row.holdUntil)}` : undefined} title={lifecycleSummary(row)} /></Td>}
+                      {columns.isVisible("lifecycle") && <Td><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? <>复查时间：<ListTime value={row.holdUntil} /></> : undefined} title={lifecycleSummary(row)} /></Td>}
                       <Td sticky="end" align="right"><span className="rd-row-actions">
                         {mainAction
                           ? <Button size="sm" disabled={!!submitting} disabledReason={blockedReason(row, mainAction)} onClick={() => void confirmReview(row, mainAction)}>{actionLabel(mainAction)}</Button>
@@ -2109,9 +2099,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           </div>
           {(shown.failureReason || shown.statusHistory) && <RawRecord label="查看状态历史原文" content={<div className="rd-stack"><p>{shown.failureReason || "—"}</p><p>{shown.statusHistory || "—"}</p></div>} />}
         </Fold>
-        <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作`} icon={ClipboardList}
-          explain="这里只有操作和时间，年份按提交时间推算，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。">
-          <Timeline label="操作记录" entries={auditEntries} />
+        <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作 · 北京时间`} icon={ClipboardList}
+          explain="原记录只有操作和月日时分（北京时间，没有年份），照原样显示，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。">
+          <Timeline label="操作记录" entries={auditEntries} preserveOrder />
           {shown.auditTrail && <RawRecord label="查看操作记录原文" content={shown.auditTrail} />}
         </Fold>
       </>}

@@ -6,8 +6,8 @@
  */
 import { useState, type ReactNode } from "react";
 import { CalendarClock, CheckCircle2, CircleHelp, Clock3, Dices, Hourglass, PauseCircle, TriangleAlert } from "lucide-react";
-import { Button, Explain, Fact, Facts, Fold, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { Button, Explain, Fact, Facts, Fold, ListTime, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 
 import type { H7PendingApproval, H7Voucher } from "@/lib/admin/h-client";
 import { H7_VOUCHER_APPROVER, H7_VOUCHER_APPROVAL_PERMISSIONS } from "@/lib/admin/h7-voucher-approval";
@@ -221,7 +221,7 @@ export function H7RecoveryNotice({ title, explain, rows, link }: { title: ReactN
           <li key={row.key}>
             <span className="h7-rec-name">{row.name}</span>
             <span className="h7-rec-object">{row.object}{row.change && <span className="h7-rec-change">{row.change}</span>}</span>
-            <span className="h7-rec-time">{row.submittedAt === undefined ? "" : `${businessStamp(row.submittedAt)} 提交`}</span>
+            <span className="h7-rec-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span className="h7-rec-state">{row.tag}{row.ticket && <span className="h7-rec-ticket">审批单 <span data-mono="">{row.ticket}</span></span>}</span>
             <span className="h7-rec-actions">{row.actions}</span>
             {/* 原理由是要核对的事实，常显；编号只在查证时用，收进技术信息（OP-93、OP-154）。 */}

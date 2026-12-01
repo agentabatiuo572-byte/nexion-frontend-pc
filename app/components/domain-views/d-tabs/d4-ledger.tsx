@@ -11,10 +11,10 @@ import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, InlineRetry, Input,
   JudgmentPoints, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
-  useTabIds, useTableColumns, type JudgmentRow, type StateTone,
+  useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
-import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import {
   downloadD4BillsCsv,
   fetchD4Bills,
@@ -78,15 +78,6 @@ type Problem = { kind: "user" | "time" };
 const billStatus = (status: string) => BILL_STATUS[status.toUpperCase()] ?? { label: "状态未知", tone: "warn" as StateTone };
 const credit = (row: D4Bill) => row.direction === "IN" || row.direction === "CREDIT";
 const unit = (asset: string) => nexGridBrandText(asset);
-/**
- * 列表短时间（TX-26、ST-76）：今年写「11-29 21:40」，不是今年写「2025-11-29 21:40」，「今年」按业务时区；
- * 辅助字号弱色，悬停看到分钟的完整时间。TODO(listtime): 共用的列表短时间组件合入后换掉。
- */
-function listTime(value: string) {
-  const full = formatBusinessTimeCompact(value, "");
-  if (!full) return "—";
-  return <span className="d4-aux" title={full}>{full.startsWith(`${businessDay().slice(0, 4)}-`) ? full.slice(5) : full}</span>;
-}
 
 /**
  * 列之间放空格子（hierarchy.md「列宽和间隙」）：数据列都收到内容宽，表格多出的宽度平均分进这些空格子，
@@ -745,7 +736,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
                       <Td key="type" className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>,
                       <Td key="amount" align="right"><Cell num main={money(signed(row), row.asset, true)} sub={`余 ${amountText(row.balanceAfter)} ${unit(row.asset)}`} /></Td>,
-                      <Td key="time"><Cell num main={listTime(row.createdAt)} /></Td>,
+                      <Td key="time"><Cell num main={<ListTime value={row.createdAt} />} /></Td>,
                       columns.isVisible("remark") && <Td key="remark" className="d4-col-remark"><Cell title={remark.label} main={remark.label} /></Td>,
                       <Td key="action" sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>,
                       ])}
@@ -884,7 +875,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                         : row.settlementBucket === "UNSETTLED"
                           ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
                           : <span className="d4-tag" data-quiet="" data-weak=""><StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag></span>}</Td>,
-                      <Td key="time"><Cell num main={listTime(row.bill.createdAt)} /></Td>,
+                      <Td key="time"><Cell num main={<ListTime value={row.bill.createdAt} />} /></Td>,
                       ])}
                     </Tr>
                   ))}

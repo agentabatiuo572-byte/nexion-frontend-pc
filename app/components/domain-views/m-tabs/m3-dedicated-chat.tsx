@@ -7,7 +7,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
 import { Bell, BellOff, Check as CheckIcon, Clock3, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { subscribeAdminRealtime, getAdminRealtimeSnapshot, watchAdminConversation, sendAdminTyping } from "@/lib/admin/admin-conversation-realtime";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -178,16 +178,16 @@ function SupportMessage({message,previous,customerId,customerAvatarRef,customerN
   const canCheckLegacy=Boolean(safeLegacy&&reach(safeLegacy)&&(safeLegacy!=="/devices/pricing"||canCheckSku));
   const imageCaption=message.kind==="IMAGE"?message.text.trim():"";
   // B15 「客服已切换」: a centred divider naming the new handler and their role.
-  if(message.kind==="AGENT_SWITCH")return <div className="m3s-divider" role="note"><span>{agentSwitchText(message.agentName,message.senderRole)} · <time>{messageTime(message.ts)}</time></span></div>;
+  if(message.kind==="AGENT_SWITCH")return <div className="m3s-divider" role="note"><span>{agentSwitchText(message.agentName,message.senderRole)}{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span></div>;
   // System notices are not anyone's speech: a centred strip without bubble, avatar or receipt (M-11).
   // 系统消息是会话记录里的内容（后端写入），和聊天气泡一样是数据，不是页面的说明。
-  if(message.sourceSenderType==="SYSTEM")return <div className="m3s-system" role="note" data-user-content=""><span>{(message).text}</span><time>{messageTime(message.ts)}</time></div>;
-  if(message.sourceSenderType==="INTERNAL")return <div className="m3s-internal" role="note"><span className="m3s-internal-label">内部备注 · {message.agentName&&message.agentName!=="系统"?message.agentName:"客服"} · {messageTime(message.ts)}</span><span className="rd-pre">{(message).text}</span></div>;
+  if(message.sourceSenderType==="SYSTEM")return <div className="m3s-system" role="note" data-user-content=""><span>{(message).text}</span>{message.ts>0&&<ListTime value={message.ts}/>}</div>;
+  if(message.sourceSenderType==="INTERNAL")return <div className="m3s-internal" role="note"><span className="m3s-internal-label">内部备注 · {message.agentName&&message.agentName!=="系统"?message.agentName:"客服"}{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span><span className="rd-pre">{(message).text}</span></div>;
   const mine=message.sender==="agent";
   return <div className="m3s-msg" data-side={mine?"agent":"customer"} data-new={newlyArrived?"":undefined}>
     {grouped?<span className="m3s-msg-gap"/>:<SupportAvatar name={name} path={path} version={message.senderAvatar?.version} size={32}/>}
     <div className="m3s-msg-copy">
-      {!grouped&&<span className="m3s-msg-author">{name}{mine&&message.senderRole&&<span className="m3s-role" data-tone={message.senderRole==="ADVISOR"?"role-2":message.senderRole==="SUPERVISOR"?"role-3":"role-4"}>{SUPPORT_SESSION_ROLE_LABEL[message.senderRole]}</span>}{message.origin==="WELCOME"&&<span className="m3s-role" data-tone="neutral" title="注册后系统自动发送，不是客服手动输入">自动欢迎语</span>}{!ownerlessWelcome&&message.authorConfidence!=="VERIFIED"?" · 作者身份未确认":""} · <time>{messageTime(message.ts)}</time></span>}
+      {!grouped&&<span className="m3s-msg-author">{name}{mine&&message.senderRole&&<span className="m3s-role" data-tone={message.senderRole==="ADVISOR"?"role-2":message.senderRole==="SUPERVISOR"?"role-3":"role-4"}>{SUPPORT_SESSION_ROLE_LABEL[message.senderRole]}</span>}{message.origin==="WELCOME"&&<span className="m3s-role" data-tone="neutral" title="注册后系统自动发送，不是客服手动输入">自动欢迎语</span>}{!ownerlessWelcome&&message.authorConfidence!=="VERIFIED"?" · 作者身份未确认":""}{message.ts>0&&<> · <ListTime value={message.ts}/></>}</span>}
       <div className="m3s-bubble" data-user-content="">
         {message.kind==="IMAGE"?message.attachmentId?<PrivateImage id={message.attachmentId} onRevoked={onRevoked}/>:"图片暂不可用":<span style={{whiteSpace:"pre-wrap"}}>{(message).text}</span>}
         {imageCaption&&imageCaption!=="[图片]"&&<div className="m3s-caption">{message.text}</div>}
