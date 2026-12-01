@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRef } from "react";
 import { Cell, Explain, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
@@ -17,7 +18,14 @@ function UserAvatar({ row, size }: { row: D1UserRow; size: number }) {
 }
 
 /** 有一行带专属客服的键就是新后端，整列出现；旧后端整列不出（同 D4）。 */
-export const hasAdvisor = (rows: readonly D1UserIdentity[]) => rows.some((row) => row.supportAdvisorName !== undefined);
+const hasAdvisor = (rows: readonly D1UserIdentity[]) => rows.some((row) => row.supportAdvisorName !== undefined);
+
+/** 列表读取时行会先清空：沿用上一次有行时的结论，表头不在每次刷新、筛选、翻页时少一列再多一列。 */
+export function useAdvisorColumn(rows: readonly D1UserIdentity[]) {
+  const shown = useRef(false);
+  if (rows.length) shown.current = hasAdvisor(rows);
+  return shown.current;
+}
 
 /** 列表用户格：头像 + 昵称（主）/ 用户编码（次，等宽，能进用户详情时可点，同 D2）。 */
 export function D1UserCell({ row, href }: { row: D1UserRow; href?: string }) {

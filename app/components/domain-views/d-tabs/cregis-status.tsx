@@ -27,7 +27,7 @@ import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { LongValue, PendingNotices, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, hasAdvisor } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 type ExceptionRow = Record<string, unknown>;
@@ -306,7 +306,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
-  const advisor = hasAdvisor(items);
+  const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
   return <>
     <Panel flush icon={Inbox} tone="role-2" title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录，入账时生成充值单。未入账的净额只供核对。"

@@ -17,7 +17,7 @@ import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchaseP
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, hasAdvisor } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const methodText: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "银行卡支付", CREGIS_USDT_BSC: "USDT（BEP20）", CREGIS_USDT_ERC20: "USDT（ERC20）", CREGIS_USDT_TRC20: "USDT（TRC20）" };
@@ -261,7 +261,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const items = records?.items ?? [];
   const index = items.findIndex(row => row.intentNo === selected);
   const statusOptions = STATE_GROUPS.map(group => ({ label: group.label, options: group.states.map(value => ({ value, label: stateText[value] })) }));
-  const advisor = hasAdvisor(items);
+  const advisor = useAdvisorColumn(items);
   const columns = 6 + (advisor ? 1 : 0);
   const filtered = status !== "" || method !== "";
   return <>

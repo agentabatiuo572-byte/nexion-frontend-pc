@@ -43,7 +43,7 @@ import {
   type PageResult,
 } from "@/lib/admin/d-client";
 import type { DCtx } from "./types";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, hasAdvisor } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const depositChannelText = (value: string) => ({vietqr:"银行卡支付",bank:"银行转账",card:"国际卡刷卡",trc20:"USDT（TRC20）",bep20:"USDT（BEP20）",erc20:"USDT（ERC20）",hdpay:"银行卡支付",cregis:"USDT 链上充值"} as Record<string,string>)[value.toLowerCase()] ?? value;
@@ -555,7 +555,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
       : hasDiff ? "有通道没对上，要挂账"
         : registered ? `没有待挂账的差异；${registered} 个通道的差异已挂账，金额仍对不上` : "今天的通道金额与笔数都一致";
   const flowRecords = flows?.records ?? [];
-  const flowAdvisor = hasAdvisor(flowRecords);
+  const flowAdvisor = useAdvisorColumn(flowRecords);
   const flowColumns = 6 + (flowAdvisor ? 1 : 0);
   const flowIndex = flowRecords.findIndex(flow => flow.depositNo === flowSelected);
   const flow = flowIndex >= 0 ? flowRecords[flowIndex] : null;

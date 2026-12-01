@@ -11,7 +11,7 @@ import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
 import { readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, hasAdvisor } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const ORDER_STATUS: Record<string, string> = {
@@ -143,7 +143,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const current = index >= 0 ? records[index] : null;
   const reviewing = reviewCounts && reviewCounts !== "failed" ? [...BANK_REVIEW_STATUSES.filter(value => reviewCounts.byStatus[value] > 0), ...(reviewCounts.manual > 0 ? ["MANUAL_REVIEW"] : [])] : [];
   const filtered = status !== "" || query !== "";
-  const advisor = hasAdvisor(records);
+  const advisor = useAdvisorColumn(records);
   const columns = 6 + (advisor ? 1 : 0);
   const zone = zoneLabel();
   return <>
