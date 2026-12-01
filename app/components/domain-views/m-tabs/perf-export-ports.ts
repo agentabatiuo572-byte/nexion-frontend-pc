@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { guardedFetch } from "@/lib/admin/error-messages";
+import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { businessStamp } from "@/lib/admin/business-time";
 import { isSupportSessionExpired, parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "@/lib/admin/m-support-client";
 import { MContentReadError } from "@/lib/admin/m-support-read-contract";
@@ -665,8 +666,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           parseSupportApiEnvelope(response.status, await readSupportResponseText(response), false);
           throw new Error("下载没有完成。");
         }
-        const disposition = response.headers.get("Content-Disposition") ?? "";
-        const fileName = /filename="?([^";]+)"?/i.exec(disposition)?.[1] ?? `performance-${taskId}.csv`;
+        const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), `performance-${taskId}.csv`);
         const blob = await response.blob();
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");

@@ -318,7 +318,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           syncDetail();
           throw new Error(formatAdminApiError("L3_DETAIL_STORAGE_UNAVAILABLE", "L3_DETAIL_STORAGE_UNAVAILABLE"));
         }
-        syncDetail();
         detailExportingRef.current = true;
         setDetailExporting(true);
         try {
@@ -331,7 +330,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
               : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.status ?? 0);
             if (rejected) {
               l3DetailCommands.forget(record.fingerprint, record.commandKey);
-              syncDetail();
               if (original) ctx.closeActionConfirm?.();
             }
             if (isLOutcomeUnknownError(error)) {
@@ -342,10 +340,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           if (original || receipt.replayed) {
             // A replay confirms creation. Read the report for its current status.
             l3DetailCommands.remember(record.fingerprint, record.commandKey, { owner: record.owner, request: record.request, reportId: receipt.reportId });
-            syncDetail();
             if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
               l3DetailCommands.forget(record.fingerprint, record.commandKey);
-              syncDetail();
               // 要找同事核对，不能只用会消失的短提示（ST-57）：留一条结果条。
               setOutcome({ kind: "detail-created", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId });
               await ctx.reloadBi?.();
@@ -360,6 +356,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           }
           await settleDetail(record, receipt);
         } finally {
+          // The durable command is for recovery once the response cannot settle it.
+          syncDetail();
           detailExportingRef.current = false;
           setDetailExporting(false);
         }
