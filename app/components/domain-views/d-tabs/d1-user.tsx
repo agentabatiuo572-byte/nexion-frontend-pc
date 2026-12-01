@@ -62,8 +62,8 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
       ? <span className="d1-user-block-id" data-mono>{String(row.userId)}</span>
       : <div className="d1-user-block-body">
         <UserAvatar row={row} size={40} />
-        <span className="d1-user-block-text">
-          <span className="d1-user-block-name">{nicknameText(row.nickname)}</span>
+        {/* 昵称和第二行同一块：昵称是文字本身，第二行是块里的说明（同判断要点的值和原因），不是两个独立块。 */}
+        <span className="d1-user-block-text">{nicknameText(row.nickname)}
           <span className="d1-user-block-sub"><span data-mono>{row.userNo}</span>
             {row.supportAdvisorName !== undefined && <> · {row.supportAdvisorName ? `专属客服 ${row.supportAdvisorName}` : "暂无专属客服"}</>}</span>
         </span>

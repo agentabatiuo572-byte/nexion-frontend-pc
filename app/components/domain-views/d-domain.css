@@ -257,7 +257,6 @@
 .d1-user-block-title { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .d1-user-block-link { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); white-space: nowrap; }
 .d1-user-block-body { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.d1-user-block-text { display: grid; min-width: 0; }
-.d1-user-block-name { font-weight: 500; color: var(--rd-text); overflow-wrap: anywhere; }
-.d1-user-block-sub { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); overflow-wrap: anywhere; }
+.d1-user-block-text { display: block; min-width: 0; font-weight: 500; color: var(--rd-text); overflow-wrap: anywhere; }
+.d1-user-block-sub { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .d1-user-block [data-mono] { font-family: var(--rd-font-mono); }
