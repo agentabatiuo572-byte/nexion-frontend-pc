@@ -691,7 +691,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const overviewTasks = rows<LExportTask>(data.exportTasks);
   const failedTasks = overviewTasks.filter((t) => t.supported && t.st === "FAILED");
   const overviewTotal = num(rec(data.reports).total, overviewTasks.length);
-  const failedRetry = failedTasks.filter((t) => t.acts.includes("retry")).length;
+  // 和任务表一样：有这类报表的权限才看得到「重新发起」。
+  const failedRetry = failedTasks.filter((t) => t.acts.includes("retry") && (ctx.canAccessReportType?.(t.reportType, t.pii) ?? false)).length;
   // 数据导出不审批：改规则前提交、后端还没放行的旧任务只说明，不要人处理（B173 交付后不再出现）。
   const conclusion = failedTasks.length > 0
     ? <Conclusion state="danger"
