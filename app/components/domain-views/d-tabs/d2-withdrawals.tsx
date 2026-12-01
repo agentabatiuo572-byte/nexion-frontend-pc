@@ -1776,6 +1776,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const historyRecords = withdrawalHistoryRecords(shown?.withdrawalHistory, shown?.withdrawalNo);
   const statusEntries = shown ? statusHistoryEntries(shown.statusHistory, shown.chain) : [];
   const auditEntries = auditTrailEntries(shown?.auditTrail);
+  // B171 之前的旧记录只有「MM-DD HH:mm」（北京时间），时区写在折叠摘要；新记录是完整时刻，时间线自己标一次业务时区（TX-25、TX-26）。
+  const legacyAuditTimes = auditEntries.some(entry => entry.atLabel);
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
 
   const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key)).length + (showSelection ? 1 : 0);
@@ -2099,8 +2101,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           </div>
           {(shown.failureReason || shown.statusHistory) && <RawRecord label="查看状态历史原文" content={<div className="rd-stack"><p>{shown.failureReason || "—"}</p><p>{shown.statusHistory || "—"}</p></div>} />}
         </Fold>
-        <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作 · 北京时间`} icon={ClipboardList}
-          explain="原记录只有操作和月日时分（北京时间，没有年份），照原样显示，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。">
+        <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作${legacyAuditTimes ? " · 北京时间" : ""}`} icon={ClipboardList}
+          explain={legacyAuditTimes ? "旧记录只有操作和月日时分（北京时间，没有年份），照原样显示，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。"
+            : "按时间从新到旧，悬停看完整时间。操作人到操作记录与审批核对。"}>
           <Timeline label="操作记录" entries={auditEntries} preserveOrder />
           {shown.auditTrail && <RawRecord label="查看操作记录原文" content={shown.auditTrail} />}
         </Fold>
