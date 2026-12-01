@@ -799,6 +799,8 @@ export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   "D7_SANDBOX_PAYOUT_COMPLETED": "完成越南盾模拟付款",
   "D7_SANDBOX_PAYOUT_FAILED": "越南盾模拟付款失败",
   "L_BI_REPORT_APPROVE": "批准分析报表",
+  "L_BI_REPORT_AUTO_RELEASED_B173": "规则变更自动放行分析报表",
+  "M_PERFORMANCE_EXPORT_AUTO_RELEASED_B173": "规则变更自动放行业绩导出",
   "L_BI_REPORT_DOWNLOAD": "下载分析报表",
   "L_BI_REPORT_GENERATE": "生成分析报表",
   "L_BI_REPORT_RERUN": "重新生成分析报表",

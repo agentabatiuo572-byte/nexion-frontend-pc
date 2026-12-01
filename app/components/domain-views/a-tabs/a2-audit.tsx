@@ -5,7 +5,7 @@ import {
   CHANGE_LABELS, CHANGE_UNAVAILABLE, changeAfter, changeBefore, changeSummary, derivedBaseRateShown, e1CreateClassification, e1CreateReviewAfter, e1CreateSnapshot,
   F5_STATE_FROM, F5_STATE_NAME, F_BATCH_DIGEST, F_CONFIG_CODES, f1VoucherReverse, fBatchLabel, fBatchLogItems, fBatchPages, fBatchTicket, fundTicket,
   G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView, isG3Policy, isGParamTicket, isRecord,
-  isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
+  isActivePendingApproval, isRetiredExportApproval, isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
   kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, userCode, valueText,
   type FBatchItem, type FundTicket, type K1TicketView,
 } from "@/lib/admin/a2-approval-text";
@@ -1468,7 +1468,6 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const records = hasApplied ? filtered : main;
   const recordsLoading = hasApplied ? filteredLoading : mainLoading;
   const recordsError = hasApplied ? filteredError : mainError;
-  const stats = main?.stats;
   const mechanismParams = main?.mechanismParams ?? [];
   const confirmCategories = main?.confirmCategories ?? [];
   const reasonMin = parseA2ReasonMin(mechanismParams.find((p) => p.key === "ttl")?.value);
@@ -1479,7 +1478,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   /* 应急整组在前，资金类其次，其余按后端顺序（提交时间从新到旧），稳定排序（OP-74、PCN-10）。 */
   const pendingQueue = useMemo(() => {
     const rank = (ticket: A2OperationRow) => ticket.sos ? 0 : ticket.type === "fund" ? 1 : 2;
-    return (main?.operationQueue ?? []).filter((w) => w.status === "pending")
+    return (main?.operationQueue ?? []).filter(isActivePendingApproval)
       .map((w, i) => ({ w, i }))
       .sort((a, b) => rank(a.w) - rank(b.w) || a.i - b.i)
       .map((x) => x.w);
@@ -1894,6 +1893,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   /** 重试也是写操作，按这个账号现在的权限判断，和原入口一样（OP-124）。读回核对不受影响。 */
   const canRetry = (record: A2PendingCommand) => {
     if (!isPendingCommandOwnedBy(record)) return false;
+    if (isRetiredExportApproval(record.operationCode)
+      || main?.operationQueue.some(w => w.id === record.target && isRetiredExportApproval(w.operationCode))) return false;
     if (isSponsorTicket(record) && session?.role !== "superadmin") return false;
     if (record.kind === "withdraw") {
       const queued = recordTicket(record);
@@ -2069,6 +2070,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   /** 本人、已退役、解析不了、有未确认操作、正在加载、读不到退款金额：入口先禁用并写原因（第五节）。没有业务权限的入口不显示（OP-124），这里只兜底。 */
   const decideBlock = (w: A2OperationRow, kind: "approve" | "reject" | "withdraw") => {
+    if (isRetiredExportApproval(w.operationCode)) return RETIRED_OPERATION_COPY;
     if (submitting) return SUBMITTING;
     if (pendingTicketIds.has(w.id)) return PENDING_LOCK;
     if (mainLoading) return RELOADING;
@@ -2757,7 +2759,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
 
   /* 带筛选进来时的定位提示；这个对象还有待审批单时给直达（第三节「操作记录」）。 */
-  const locatePending = hasApplied && filtered ? filtered.operationQueue.filter((w) => w.status === "pending") : [];
+  const locatePending = hasApplied && filtered ? filtered.operationQueue.filter(isActivePendingApproval) : [];
   const openTicketFromRecords = (id: string) => {
     closeDrawers();
     setTab("pending");
@@ -2777,7 +2779,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   /* ────────────────── 渲染 ────────────────── */
 
-  const pendingCount = main ? main.stats.pendingTickets : "—";
+  const pendingCount = main ? pendingQueue.length : "—";
   const copyId = (value: string) => {
     void navigator.clipboard?.writeText(value).then(() => toast("已复制审批单号", "success"), () => toast("复制失败，请手动选择单号", "error"));
   };
@@ -2869,11 +2871,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       ) : <>
         {/* 待审批是数量不是状态，按角色色；应急、资金类只给图标底上色，数字正文色（必须改 4，同提现审核）。 */}
         <StatBand label="待审批汇总" fit>
-          <Stat lead tone="role-2" icon={Inbox} label="待审批" value={stats ? stats.pendingTickets : "—"} unit={stats ? "条" : undefined}
+          <Stat lead tone="role-2" icon={Inbox} label="待审批" value={pendingCount} unit={main ? "条" : undefined}
             sub={mineCount > 0 ? `其中你发起的 ${mineCount} 条` : undefined} onOpen={linkedPendingObject || linkedTicketMiss ? clearQueueFilters : () => { setQType("all"); setQPage(1); }} openLabel="看全部待审批" />
-          <Stat iconTone="danger" icon={Siren} label="应急" value={stats ? stats.sosTickets : "—"} unit={stats ? "条" : undefined}
+          <Stat iconTone="danger" icon={Siren} label="应急" value={main ? pendingQueue.filter(w => w.sos).length : "—"} unit={main ? "条" : undefined}
             explain="紧急停用的恢复申请和应急预案执行，排在最前。" onOpen={() => { setQType("sos"); setQPage(1); }} openLabel="只看应急" />
-          <Stat iconTone="role-1" icon={Coins} label="资金类" value={stats ? stats.fundTickets : "—"} unit={stats ? "条" : undefined}
+          <Stat iconTone="role-1" icon={Coins} label="资金类" value={main ? pendingQueue.filter(w => w.type === "fund").length : "—"} unit={main ? "条" : undefined}
             explain="会改变用户资金、提现或平台账目的审批单。" onOpen={() => { setQType("fund"); setQPage(1); }} openLabel="只看资金类" />
         </StatBand>
 
@@ -3219,7 +3221,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const shownCanWithdraw = !!shown && shownOwn && canWithdraw(shown);
   // 自己发起的单：有批准权的照样看到批准、驳回，禁用，原因在按钮提示里（OP-66）；没有批准权的不显示（OP-124）。
   const shownOwnLocked = shownOwn && canApprove;
-  const ticketFooter = shown && (shownCanWithdraw || shownCanApprove || shownCanReject || shownOwnLocked ? (
+  const ticketFooter = shown && !isRetiredExportApproval(shown.operationCode) && (shownCanWithdraw || shownCanApprove || shownCanReject || shownOwnLocked ? (
     <Decision note={shownBlockNote}
       explain={shownCanApprove && !shownOwn && !shown.retiredOperation ? approvalTiming(shown).drawer : undefined}
       danger={shownCanReject || shownOwnLocked ? <Button disabledReason={decideBlock(shown, "reject")} onClick={() => confirmDecision(shown, "reject")}>驳回</Button> : undefined}

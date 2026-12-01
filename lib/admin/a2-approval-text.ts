@@ -204,13 +204,16 @@ export function actionName(ticket: string | { action: string; obj?: string; afte
 
 /** 放宽单课奖励范围（B154）：后端工单名「放宽课程奖励范围」保留不改，PC 按操作码换显示名，和 I6 一个名字（decisions-boards-1 #9）。 */
 export const REWARD_RANGE_OP = "i7_course_reward_range_adjust";
-export const RETIRED_L5_APPROVAL_OP = "l5_task_approve";
+export const isRetiredExportApproval = (operationCode?: string) => operationCode === "l5_task_approve";
+export const isActivePendingApproval = (ticket: A2OperationRow) =>
+  ticket.status === "pending" && !isRetiredExportApproval(ticket.operationCode);
+
 export function approvalActionName(ticket: A2OperationRow) {
   if (ticket.operationCode === REWARD_RANGE_OP) return "放宽单课奖励范围";
   const name = actionName(ticket);
   if (containsHan(name)) return name;
   if (!ticket.operationCode) return ticket.action;
-  if (ticket.operationCode === RETIRED_L5_APPROVAL_OP) return "审批放行导出/监管报告";
+  if (isRetiredExportApproval(ticket.operationCode)) return "审批放行导出/监管报告";
   const registered = findHighOp(ticket.operationCode)?.action;
   return registered && containsHan(registered) ? registered : name;
 }
