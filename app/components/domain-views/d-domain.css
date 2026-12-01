@@ -263,3 +263,6 @@
 .d1-user-block-id { font-weight: 500; color: var(--rd-text); }  /* 旧后端只有系统编号：和新后端的昵称行同一档 */
 .d1-user-block-sub { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .d1-user-block [data-mono] { font-family: var(--rd-font-mono); }
+/* 入金复核「加载更早工单」：失败原因留在按钮旁，再点就是重试（ST-10）；原因是给人读的句子，用正文字号（VS-51），橙黄表示要注意（VS-107）。 */
+.d1-load-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.d1-load-more-error { color: var(--rd-warn); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }

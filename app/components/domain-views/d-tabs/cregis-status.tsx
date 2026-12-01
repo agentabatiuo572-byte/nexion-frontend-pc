@@ -15,7 +15,7 @@ import Link from "next/link";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { exceptionObject, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
+import { exceptionObject, getCregisUser, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import type { OperatorBriefKind } from "../design-kit";
@@ -27,7 +27,7 @@ import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { LongValue, PendingNotices, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, d1UserLabel, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 type NetworkFields = { network?: unknown; chainId?: unknown; chain_id?: unknown };
@@ -436,6 +436,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const subIds = useTabIds();
   const [extraAlerts, setExtraAlerts] = useState<ExceptionRow[]>([]);
   const [extraReviewCases, setExtraReviewCases] = useState<ExceptionRow[]>([]);
+  /** 「加载更早工单」失败的原因，留在按钮旁，再点就是重试（ST-10）。 */
+  const [reviewMoreError, setReviewMoreError] = useState("");
   const [proposalActivity, setProposalActivity] = useState<DepositProposalActivity>({ unknown: 0, awaitingApproval: 0 });
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -464,6 +466,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     setError("");
     setExtraAlerts([]);
     setExtraReviewCases([]);
+    setReviewMoreError("");
     syncPending();
     try {
       const next = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions", { bankManualAuthEpoch: authEpoch }));
@@ -587,18 +590,22 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   };
   const loadMoreReviewCases = async (beforeId: number) => {
     setBusy(true);
+    setReviewMoreError("");
     try {
       const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(`/cregis/review-cases/before/${beforeId}`));
       setExtraReviewCases((previous) => [...previous, ...rows]);
     } catch (failure) {
-      toast(`复核工单加载失败：${displayAdminReadError(failure)}`, "error");
+      setReviewMoreError(displayAdminReadError(failure));
     } finally { setBusy(false); }
   };
+  const userHref = useD1UserDetailHref();
+  const reviewCases = [...(data?.reviewCases ?? []), ...extraReviewCases];
+  const openCases = reviewCases.filter(row => row.status === "MAKER_DONE" || row.status == null);
+  const reviewAdvisor = useAdvisorColumn(openCases.map(getCregisUser).filter(user => user !== null));
 
   if (!canRead) return <BlockState state="denied" title="无权限访问" detail="这个账号没有 USDT 收款的读取权限。" />;
 
   const alerts = [...(data?.riskAlerts ?? []), ...extraAlerts];
-  const reviewCases = [...(data?.reviewCases ?? []), ...extraReviewCases];
   const readBlock = loading ? "正在加载最新数据" : busy ? "正在提交" : !data ? "收款状态没读到，刷新后再试" : undefined;
   const gate = data?.provisionGate;
   const emergencyBlock = readBlock ?? (data?.mode !== "PROVIDER" ? "没有接入收款服务，没有可关闭的开关。" : gate?.version == null ? "开关状态读不到，刷新后再试。" : undefined);
@@ -736,6 +743,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     };
   }));
   const entryIndex = entry ? entries.indexOf(entry) : -1;
+  const entryUser = entry ? getCregisUser(entry.row) : null;
   const claimSource = (item: ExceptionEntry): ClaimSource | null => {
     if (item.queue === "unattributed") return { sourceType: "OBSERVATION", sourceId: String(item.row.id), title: `未归属入金 #${text(item.row.id)} · ${amount(item.row.rawAmount)} USDT`, network: rowNetwork(item.row), dust: false };
     if (item.queue === "heldDeposits" && item.row.status === "DUST_HOLD") return { sourceType: "EVENT", sourceId: String(item.row.id), title: `低额入金 #${text(item.row.id)} · ${amount(item.row.grossAmount)} USDT`, network: rowNetwork(item.row), dust: true };
@@ -802,7 +810,6 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const statusSummary = !data ? (loading ? "正在加载" : "读取失败") : !connected ? "未接入"
     : [MODE_TEXT[data.mode] ?? "接入模式未知", ...pools.map(({ network, pool }) => pool?.available ? `${network} 可分配 ${pool.unassigned}` : pool || !data.addressPools ? `${network} 不可用` : `${network} 未配置`)].join(" · ");
   const reconLatest = (network: FundsNetwork) => data?.reconcileRuns?.find((row) => row.status === "COMPLETE" && rowNetwork(row) === network)?.completedAt;
-  const openCases = reviewCases.filter(row => row.status === "MAKER_DONE" || row.status == null);
   const switchCases = data?.switchCases?.filter((row) => row.status === "MAKER_DONE") ?? [];
   const exceptionsCountText = countText(count);
   const zone = zoneLabel();
@@ -902,17 +909,19 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         explain="六类异常合在一张表。待处理的回调和创建中、核对中的新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类最多读 50 条。"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refresh(); setChildKey(value => value + 1); }}>刷新</Button>}>
         <Table label="USDT 异常" aria-busy={loading}>
-          <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th align="right" icon={Coins} tone="money">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
+          <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th icon={User} tone="users">用户</Th><Th align="right" icon={Coins} tone="money">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
           <tbody>
-            {loading && !data ? <TableLoading columns={5} rows={3} />
-              : !data ? <TableMessage columns={5} role="alert">异常读取失败。{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
-                : entries.length === 0 ? <TableMessage columns={5} role="status">暂无异常。</TableMessage>
+            {loading && !data ? <TableLoading columns={6} rows={3} />
+              : !data ? <TableMessage columns={6} role="alert">异常读取失败。{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
+                : entries.length === 0 ? <TableMessage columns={6} role="status">暂无异常。</TableMessage>
                   : entries.map(item => {
                     const object = entryObject(item);
                     const action = entryAction(item);
+                    const user = getCregisUser(item.row);
                     return <Tr key={item.key} selected={item.key === entryKey} onOpen={() => setEntryKey(item.key)}>
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
                       <Td><Cell mono main={object.main} sub={object.sub} title={object.full} /></Td>
+                      <Td><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
                       <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))}
                         sub={item.counted ? undefined : `${entryState(item)}${item.row.ageSeconds != null ? ` · 等待 ${text(item.row.ageSeconds)} 秒` : ""}`} title={entryState(item)} /></Td>
@@ -935,16 +944,20 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             <Button size="sm" disabledReason={manualReviewBlock} onClick={openManualReview}>实时核验证据</Button>
           </div>}
           {openCases.length === 0 ? <p className="rd-note">现在没有待复核的入金工单。</p> : <Table label="入金复核工单">
-            <thead><tr><Th>工单 · CID</Th><Th>用户</Th><Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
-            <tbody>{openCases.map(row => <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
+            <thead><tr><Th>工单 · CID</Th><Th icon={User} tone="users">用户</Th>{reviewAdvisor && <D1AdvisorTh />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
+            <tbody>{openCases.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
               <Td><Cell mono main={`#${text(row.id)}`} sub={`CID ${text(row.cid)}`} /></Td>
-              <Td><Cell main={text(row.userId)} /></Td>
+              <Td><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
+              {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} /></Td>}
               <Td align="right"><Cell num main={usdt(text(row.proposedNetAmount))} sub={`毛额 ${usdt(text(row.grossAmount))}`} /></Td>
               <Td><Cell main={text(row.makerId)} sub={isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
-            </Tr>)}</tbody>
+            </Tr>; })}</tbody>
           </Table>}
-          {reviewCases.length > 0 && reviewCases.length < (data.openReviewCaseCount ?? 0) && <div><Button size="sm" disabled={busy} onClick={() => void loadMoreReviewCases(Number(reviewCases[reviewCases.length - 1].id))}>加载更早工单</Button></div>}
+          {reviewCases.length > 0 && reviewCases.length < (data.openReviewCaseCount ?? 0) && <div className="d1-load-more">
+            <Button size="sm" disabled={busy} onClick={() => void loadMoreReviewCases(Number(reviewCases[reviewCases.length - 1].id))}>{reviewMoreError ? "重试" : "加载更早工单"}</Button>
+            {reviewMoreError && <span className="d1-load-more-error" role="alert">更早的工单加载失败：{reviewMoreError}</span>}
+          </div>}
         </div>
       </Fold>}
       {data && <CregisExceptionOperations key={childKey} canManage={canManage} openActionConfirm={openActionConfirm}
@@ -1126,11 +1139,11 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           { label: "状态", value: entryState(entry), state: entry.queue === "failedDeliveries" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined, reason: entry.row.lastError ? "有错误记录，见下方" : undefined },
           { label: "网络", value: rowNetwork(entry.row) ?? "网络待核实" },
         ]} />
+        {entryUser && <D1UserBlock row={entryUser} href={userHref(entryUser)} />}
         <Fold inset title="记录" summary={entryObject(entry).main}>
           <KeyValues rows={[
             { key: "id", label: "编号", value: `#${text(entry.row.id)}` },
             ...(entry.row.cid != null ? [{ key: "cid", label: "CID", value: text(entry.row.cid), mono: true }] : []),
-            ...(entry.row.userId != null ? [{ key: "user", label: "用户", value: text(entry.row.userId) }] : []),
             ...(entry.row.txid != null ? [{ key: "tx", label: "交易哈希", value: <LongValue value={text(entry.row.txid)} label="交易哈希" />, mono: true }] : []),
             ...(entry.row.logIndex != null ? [{ key: "log", label: "日志序号", value: text(entry.row.logIndex) }] : []),
             ...(entry.row.address != null ? [{ key: "addr", label: "地址", value: <LongValue value={text(entry.row.address)} label="地址" />, mono: true }] : []),
@@ -1216,6 +1229,7 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
   canManage: boolean; adminId?: number; busy: boolean; readBlock?: string;
   onClose: () => void; confirm: ConfirmFn; approval: ReactNode;
 }) {
+  const userHref = useD1UserDetailHref();
   const [evidence, setEvidence] = useState<ReviewEvidence | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1240,6 +1254,10 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
   const proposeBlock = readBlock ?? d1PendingObjectReason(proposalPath, { cid }) ?? (loading ? "正在核验证据" : !evidence ? "证据没读到，先点「刷新证据」" : undefined);
   const decideBlock = own ? "这是你发起的，需要另一位管理员处理" : readBlock ?? (caseRow ? d1PendingObjectReason(`/cregis/review-cases/${text(caseRow.id)}/decision`) : undefined) ?? (loading ? "正在核验证据" : !evidence ? "先点「刷新证据」" : !sameEvidence ? "证据和发起时不一致，不能复核" : undefined);
   const net = caseRow?.proposedNetAmount ?? evidence?.proposedNetAmount;
+  // 工单的用户取工单行的（同原来的 caseRow.userId ?? evidence.userId）；确认框只写工单行的用户。
+  const caseUser = getCregisUser(caseRow);
+  const user = caseUser ?? getCregisUser(evidence);
+  const evidenceUser = getCregisUser(evidence);
   // 网络只用请求带的（工单按列表投影的 chainId）或证据读回的，不把缺省猜成 BEP20；两样都没有时，刷新证据前写「刷新证据后显示」（BUG-679）。
   const shownNetwork = evidence?.network ?? network;
   // 证据读失败时和同组其他值一样写「—」（ST-34）；工单网络本身读不到时仍写「网络待核实」。
@@ -1249,7 +1267,7 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
     <Fact k="净入账" lead tone="role-1" unit="USDT">{usdt(text(caseRow.proposedNetAmount))}</Fact>
     <Fact k="毛额">{usdt(text(caseRow.grossAmount))} USDT</Fact>
     {shownNetwork && <Fact k="网络">{networkLabel}</Fact>}
-    <Fact k="用户">{text(caseRow.userId)}</Fact>
+    <Fact k="用户">{caseUser ? <D1UserText row={caseUser} /> : "—"}</Fact>
     <Fact k="地址">{text(caseRow.address)}</Fact>
     <Fact k="交易">{text(caseRow.txid)}</Fact>
     <Fact k="发起理由">{text(caseRow.reason)}</Fact>
@@ -1265,14 +1283,14 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
         primary={<Button variant="primary" disabledReason={decideBlock} onClick={() => confirm({ kind: "funds",
           action: `复核入账 CID ${cid}`, title: `复核入账 · CID ${cid}`, confirmLabel: "确认复核", danger: true,
           effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>, facts: caseFacts,
-          detail: `交易 ${text(caseRow.txid)}，毛额 ${amount(caseRow.grossAmount)} USDT，净入账 ${amount(caseRow.proposedNetAmount)} USDT 给用户 ${text(caseRow.userId)}。请独立核对地址、发起理由与证据。`,
+          detail: `交易 ${text(caseRow.txid)}，毛额 ${amount(caseRow.grossAmount)} USDT，净入账 ${amount(caseRow.proposedNetAmount)} USDT 给用户 ${caseUser ? d1UserLabel(caseUser) : "—"}。请独立核对地址、发起理由与证据。`,
           completion: "确认后立即把净额入账到用户钱包，不能撤销。",
           path: `/cregis/review-cases/${text(caseRow.id)}/decision`, body: { expectedVersion: caseRow.version, decision: "APPROVE" } })}>复核入账</Button>} />
       : <Decision note={proposeBlock}
         others={<Button variant="ghost" loading={loading} onClick={() => void load()}>刷新证据</Button>}
         primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => evidence && confirm({ kind: "funds",
           action: "提交入金复核", title: `提交入金复核 · CID ${cid}`, confirmLabel: "提交审批", effect: approval,
-          facts: <Facts><Fact k="净入账" lead tone="role-1" unit="USDT">{usdt(text(evidence.proposedNetAmount))}</Fact><Fact k="网络">{networkLabel}</Fact><Fact k="用户">{text(evidence.userId)}</Fact></Facts>,
+          facts: <Facts><Fact k="净入账" lead tone="role-1" unit="USDT">{usdt(text(evidence.proposedNetAmount))}</Fact><Fact k="网络">{networkLabel}</Fact><Fact k="用户">{evidenceUser ? <D1UserText row={evidenceUser} /> : "—"}</Fact></Facts>,
           detail: "", completion: "提交后需另一位管理员复核才生效。",
           path: proposalPath, body: { cid, evidenceHash: evidence.evidenceHash } })}>提交入金复核</Button>} />
       : undefined}>
@@ -1280,12 +1298,13 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
     <JudgmentPoints loading={loading} rows={[
       { label: "净入账", icon: Coins, tone: "money", value: net == null ? "—" : `${usdt(text(net))} USDT`, reason: `毛额 ${usdt(text(caseRow?.grossAmount ?? evidence?.grossAmount))} · 手续费 ${evidence?.feeAmount != null ? usdt(text(evidence.feeAmount)) : caseRow?.feeAmount != null ? usdt(text(caseRow.feeAmount)) : "未提供"}` },
       { label: "网络", value: networkLabel },
-      { label: "用户", value: text(caseRow?.userId ?? evidence?.userId) },
+      { label: "用户", value: user ? <D1UserText row={user} /> : "—" },
       { label: "证据", state: !evidence ? "warn" : evidence.providerMatched && evidence.chainMatched ? undefined : "danger",
         value: error ? "—" : !evidence ? (caseRow ? "还没刷新证据" : "正在核验") : `收款服务${evidence.providerMatched ? "匹配" : "未匹配"} · 链上${evidence.chainMatched ? "匹配" : "未匹配"}`,
         reason: evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
       ...(caseRow ? [{ label: "发起", value: `管理员 ${text(caseRow.makerId)}${own ? "（你）" : ""}`, reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
     ]} />
+    {user && <D1UserBlock row={user} href={userHref(user)} />}
     {(evidence || caseRow) && <Fold inset title="链上证据" summary={`确认数 ${text(evidence?.confirmations ?? caseRow?.confirmations)}`}>
       <KeyValues rows={[
         { key: "tx", label: "交易哈希", value: <LongValue value={text(evidence?.txid ?? caseRow?.txid)} label="交易哈希" />, mono: true },
