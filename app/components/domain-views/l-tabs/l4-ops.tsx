@@ -230,7 +230,6 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         try {
           await ctx.biActions?.createReport(input, reason, commandKey);
           aggLastSuccessAtRef.current = Date.now();
-          ctx.toast("运营汇总已生成（按现在看的时间段和阶段）");
           setOutcome({ kind: "agg-done", scope });
         } catch (error) {
           // 结果未知仍交给外壳关框、重读、提示（l-view）；这里只留一条提示。聚合快照不改业务数据，不做 R1 恢复（决定 B4-PD02）。
@@ -272,7 +271,6 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     syncTree();
     treeLastSuccessAtRef.current = Date.now();
     ctx.closeActionConfirm?.();
-    ctx.toast(`团队关系明细已下载 · ${count(result.rowCount)} 行 · 用户编码部分隐藏`);
     setOutcome({ kind: "tree-done", rows: result.rowCount, scope: record.scope, depth: record.request.depth });
     await latestContext.current.reloadBi?.();
   };
@@ -458,8 +456,8 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             record = saveTree({ ...record, result });
           }
           if (record.result?.status === "PENDING_CONFIRM") {
+            // 页面上方的旧回执条已经写了这句，不再弹短提示（ST-57）。
             ctx.closeActionConfirm?.();
-            ctx.toast("已提交，系统升级后自动变成可下载", "success");
             return;
           }
           await downloadTree(record);

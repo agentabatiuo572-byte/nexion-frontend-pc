@@ -130,9 +130,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     await ctx.reloadBi?.();
     const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
     const ready = receipt.status === "READY";
-    // 去哪下载写在页面上方的结果条里，按「数据导出与监管报告」能不能进来写；短提示只报结果。
-    ctx.toast(legacyPending ? "已提交，系统升级后自动变成可下载"
-      : ready ? "脱敏资金明细已生成" : `资金明细导出已核对，当前状态到「${exportPageName}」查看`);
+    // 已生成和旧回执的结果写在页面上方的结果条里，不再弹同样内容的短提示（ST-57）；其余状态没有结果条，留短提示。
+    if (!legacyPending && !ready) ctx.toast(`资金明细导出已核对，当前状态到「${exportPageName}」查看`);
     setOutcome(legacyPending || ready
       ? { kind: legacyPending ? "detail-submitted" : "detail-ready", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
       : null);
@@ -192,7 +191,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             ticket: "L3-FINANCE",
           }, reason);
           await ctx.reloadBi?.();
-          ctx.toast("财务当前汇总已生成 · 已记录导出范围与操作者");
           setOutcome({ kind: "summary-done" });
         } catch (error) {
           // 结果未知仍交给外壳关框、重读、提示（l-view）；这里只记下来，在页面上留一条核对提示（决定 B4-PD02）。
@@ -427,7 +425,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       </Notice>
     );
     if (!("range" in outcome)) return null;
-    const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单 ${outcome.ticket}`;
+    const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单号 ${outcome.ticket}`;
     if (outcome.kind === "detail-ready") return (
       <Notice tone="ok" title="已生成脱敏资金明细" action={close}>
         {request}。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
