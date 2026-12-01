@@ -1,7 +1,7 @@
 "use client";
 /**
- * 客服工作台「导出记录」页签（画板 6a–6l，审批入口按已定的甲）：我的申请、待我审批、申请详情抽屉、批准 / 驳回 / 撤回确认框、
- * 下载失败后重新获取、批准结果未知的待确认。读写都走 PerfExportPorts。
+ * 客服工作台「导出记录」页签：导出列表、详情抽屉、下载失败后重新获取、提交导出结果未知的待确认。读写都走 PerfExportPorts。
+ * 数据导出不审批（2026-12-01）：「待我审批」视图、批准 / 驳回 / 撤回入口不在界面上显示，相关逻辑等代码 worker 清。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ListTime, BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, Notice, Pager, Panel, Segments, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
@@ -25,11 +25,11 @@ const ACTION = { approve: "APPROVE", reject: "REJECT", withdraw: "WITHDRAW" } as
 const REFRESHING = "正在刷新导出记录，请稍候";
 
 function exportListLocation(views: readonly View[]): { view: View; page: number } {
-  const defaults = { view: views.includes("APPROVALS") ? "APPROVALS" as const : "MINE" as const, page: 1 };
+  const defaults = { view: views.includes("MINE") ? "MINE" as const : "APPROVALS" as const, page: 1 };
   if (typeof window === "undefined") return defaults;
   const params = new URLSearchParams(window.location.search);
   const view = params.get("exportView");
-  if (params.getAll("exportView").length !== 1 || (view !== "MINE" && view !== "APPROVALS") || !views.includes(view)) return defaults;
+  if (params.getAll("exportView").length !== 1 || (view !== "MINE" && view !== "APPROVALS") || !views.includes(view) || (view === "APPROVALS" && views.includes("MINE"))) return defaults;
   const requested = params.get("page") ?? "";
   const page = /^[1-9]\d*$/.test(requested) && params.getAll("page").length === 1 ? Number(requested) : 1;
   return { view, page: Number.isSafeInteger(page) && (page - 1) * 10 <= 2_147_483_647 ? page : 1 };
@@ -288,42 +288,34 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       actions: <>{queryButton(pendingSubmit.operationId, () => querySubmit(pendingSubmit))}{visibilityFailed && <Button size="sm" onClick={() => setVisibilityRetry(value => value + 1)}>重读原范围</Button>}</>,
       detail: !hidePendingScope && <p>理由：{pendingSubmit.reason}</p>, tech: <TechInfo commandKey={pendingSubmit.operationId} />,
     }] : []),
-    ...pending.map(p => ({
-      key: p.operationId, createdAt: p.createdAt, object: p.objectHidden ? "导出操作" : `${VERB[p.decision]}导出申请 ${p.taskId}`,
-      tag: unknownTag, line: p.objectHidden ? `${p.at} 发出；现在看不到这条申请，可以再查询。` : `${p.at} 发出后没收到结果；先查询原操作，不要再点${VERB[p.decision]}。`,
-      // 查询反馈不含申请内容，遮住时也照写（看不到、仍未知、这次没连上要分得清）。
-      result: now >= p.expiresAt ? expiredResult(p.at, answers[p.operationId]) : answers[p.operationId],
-      actions: queryButton(p.operationId, () => queryOriginal(p)), detail: p.reason && <p>理由：{p.reason}</p>, tech: <TechInfo commandKey={p.operationId} />,
-    })),
   ];
   const acceptedOriginals = pendingSubmit?.acceptedRequestId ? 1 : 0;
   const anyExpired = now >= (pendingSubmit?.expiresAt ?? Infinity) || pending.some(row => now >= row.expiresAt);
   const single = persona.views.length === 1;
-  const sub = !rows ? undefined : view === "MINE" ? `本人提交的 · ${total} 条` : single ? `待我审批 · ${total} 条` : `共 ${total} 条`;
+  const sub = !rows ? undefined : view === "MINE" ? `本人提交的 · ${total} 条` : `共 ${total} 条`;
   const open = detail?.taskId === openId ? detail : null;
 
   const recoveryPanel = <>
     <RecoveryPanel title={recoveryTitle(recovery.length - acceptedOriginals, 0, 0, acceptedOriginals)} label={`导出操作：${recoveryTitle(recovery.length - acceptedOriginals, 0, 0, acceptedOriginals)}`} items={recovery}
-      explain="提交导出、批准、驳回、撤回没收到结果时，原操作和理由存在这个浏览器标签页里。先按原操作查询，查到之前不要重做；关掉标签页这些记录就没了。"
+      explain="提交导出没收到结果时，原操作和理由存在这个浏览器标签页里。先按原操作查询，查到之前不要重做；关掉标签页这些记录就没了。"
       foot={anyExpired ? <ExportAuditLink /> : undefined} />
     {settled.map(row => <SettledLine key={row.key} label={row.label} text={row.text}
       action={recoveryOnly ? undefined : row.taskId ? <Button size="sm" variant="ghost" onClick={() => setOpenId(row.taskId!)}>查看</Button>
-        : row.mine && persona.views.includes("MINE") ? <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); setPage(1); setView("MINE"); setRefresh(value => value + 1); }}>看我的申请</Button> : undefined}
+        : row.mine && persona.views.includes("MINE") ? <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); setPage(1); setView("MINE"); setRefresh(value => value + 1); }}>看我的导出</Button> : undefined}
       onDismiss={() => setSettled(list => list.filter(item => item.key !== row.key))} />)}
   </>;
   if (recoveryOnly) return recoveryPanel;
 
   return <>
     {recoveryPanel}
-    <Panel title="导出记录" sub={sub} explain="汇总提交后就能下载；明细要另一位有审批权的管理员批准后才生成。下载链接每次获取后 24 小时内有效。"
-      actions={!single && <Segments label="导出记录视图" value={view} items={[{ value: "MINE", label: "我的申请" }, { value: "APPROVALS", label: "待我审批" }]} onChange={next => { setOpenId(null); setPage(1); setView(next); }} />}>
+    <Panel title="导出记录" sub={sub} explain="提交后就能下载；下载链接每次获取后 24 小时内有效。">
       {readError ? <BlockState state="error" title="导出记录加载失败" detail={readError} onRetry={() => setRefresh(value => value + 1)} />
         : !rows ? <BlockState state="loading" title="正在加载…" />
         : !rows.length ? <BlockState state="empty" {...(view === "MINE"
-          ? { title: "暂无导出申请", detail: persona.canExport ? "点页头「导出业绩」提交后，会显示在这里。" : "提交过的业绩导出申请会显示在这里。" }
-          : { title: "暂无待你审批的申请", detail: "有人提交明细导出申请后，会显示在这里。" })} />
+          ? { title: "暂无导出记录", detail: persona.canExport ? "点页头「导出业绩」提交后，会显示在这里。" : "提交过的业绩导出会显示在这里。" }
+          : { title: "暂无导出记录", detail: "业绩导出提交后就能下载，不用审批。" })} />
         : <>
-          {rows.some(row => row.scopeLost) && <p className="m1-export-lost">这些申请的范围和行数现在看不到。</p>}
+          {rows.some(row => row.scopeLost) && <p className="m1-export-lost">这些导出的范围和行数现在看不到。</p>}
           <Table label="导出记录" className="m1-export-table"><thead><Tr>
             <Th>导出内容</Th><Th>范围 · 月份</Th><Th>状态</Th><Th>提交时间（{zone}）</Th><Th align="right">行数</Th><Th sticky="end" fit>操作</Th>
           </Tr></thead><tbody>{rows.map(task => {
@@ -331,14 +323,13 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
             const reviewing = view === "APPROVALS" && task.state === "PENDING_APPROVAL";
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
               {/* 申请人单独一行，范围列只写范围；任务编号写成「编号 40」，不和行数挨着。 */}
-              <Td><Cell main={EXPORT_LABEL[task.type]} sub={view === "APPROVALS" ? task.mine && !task.hasRequesterName ? "你提交的" : `申请人 ${task.requester}${task.mine ? "（你提交的）" : ""}` : <span data-mono="">编号 {task.taskId}</span>} /></Td>
+              <Td><Cell main={EXPORT_LABEL[task.type]} sub={view === "APPROVALS" ? task.mine && !task.hasRequesterName ? "你提交的" : `提交人 ${task.requester}${task.mine ? "（你提交的）" : ""}` : <span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
-              <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={reviewing && task.mine ? "你发起的，要另一位有审批权的管理员处理" : status.line} /></Td>
+              <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
-              <Td align="right"><Cell num main={task.rows === null ? "—" : String(task.rows)} /></Td>
+              <Td align="right"><Cell num main={task.rows === null ? "—" : task.rows.toLocaleString("en-US")} /></Td>
               <Td sticky="end" fit>{task.state === "READY"
                 ? <Button size="sm" disabledReason={task.canDownload ? refreshing ? REFRESHING : undefined : "你现在不能下载"} onClick={() => download(task)}>下载</Button>
-                : reviewing ? <Button size="sm" disabledReason={task.mine ? "你发起的，要另一位有审批权的管理员处理" : refreshing ? REFRESHING : undefined} onClick={() => setOpenId(task.taskId)}>审批</Button>
                 : <Button size="sm" disabledReason={refreshing ? REFRESHING : undefined} onClick={() => setOpenId(task.taskId)}>查看</Button>}</Td>
             </Tr>;
           })}</tbody></Table>
@@ -394,53 +385,38 @@ function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, 
   const expired = pending !== undefined && now >= pending.expiresAt;
   const generating = task.state === "PENDING_GENERATION" || task.state === "APPROVED";
   const label = EXPORT_LABEL[task.type];
-  const reviewing = view === "APPROVALS" && task.state === "PENDING_APPROVAL";
   const index = rows.findIndex(row => row.taskId === task.taskId);
+  // 数据导出不审批：只有改规则前已经批准、驳回或撤回的明细，详情里才留「审批」这一步（历史照旧能看）。
+  const decided = DETAIL(task) && (!!task.decidedAt || task.state === "WITHDRAWN");
   const submitted = <ListTime value={task.requestedAt} />;
   const approved = task.state === "APPROVED" || task.state === "READY" && DETAIL(task) || task.state === "EXPIRED" && DETAIL(task);
   const steps = [
     { label: "提交", sub: submitted, state: "done" as const },
     // 撤回的申请停在审批前：这一步写「已撤回」，不算走完。
-    ...(DETAIL(task) ? [{ label: "审批", sub: task.state === "WITHDRAWN" ? "已撤回" : task.state === "PENDING_APPROVAL" ? reviewing ? "你" : "另一位审批人" : task.decidedAt ? <span className="sa-nowrap"><ListTime value={task.decidedAtRaw ?? task.decidedAt} /> {task.state === "REJECTED" ? "驳回" : "批准"}</span> : "—", state: task.state === "PENDING_APPROVAL" ? "current" as const : task.state === "WITHDRAWN" ? "todo" as const : task.state === "REJECTED" ? "failed" as const : "done" as const }] : []),
-    { label: "生成文件", sub: task.state === "READY" || task.state === "EXPIRED" ? DETAIL(task) ? "已生成" : submitted : task.state === "FAILED" ? "没生成" : generating ? task.failure ? "没生成" : "进行中" : "批准后", state: task.state === "FAILED" || generating && task.failure ? "failed" as const : generating ? "current" as const : task.state === "READY" || task.state === "EXPIRED" ? "done" as const : "todo" as const },
-    { label: "下载", sub: task.mine ? "你本人" : "申请人", state: task.state === "READY" ? "current" as const : "todo" as const },
+    ...(decided ? [{ label: "审批", sub: task.state === "WITHDRAWN" ? "已撤回" : task.decidedAt ? <span className="sa-nowrap"><ListTime value={task.decidedAtRaw ?? task.decidedAt} /> {task.state === "REJECTED" ? "驳回" : "批准"}</span> : "—", state: task.state === "WITHDRAWN" ? "todo" as const : task.state === "REJECTED" ? "failed" as const : "done" as const }] : []),
+    { label: "生成文件", sub: task.state === "READY" || task.state === "EXPIRED" ? DETAIL(task) ? "已生成" : submitted : task.state === "FAILED" ? "没生成" : generating ? task.failure ? "没生成" : "进行中" : task.state === "PENDING_APPROVAL" ? "系统升级后" : task.state === "REJECTED" || task.state === "WITHDRAWN" ? "不生成" : "—", state: task.state === "FAILED" || generating && task.failure ? "failed" as const : generating ? "current" as const : task.state === "READY" || task.state === "EXPIRED" ? "done" as const : "todo" as const },
+    { label: "下载", sub: task.mine ? "你本人" : "提交人", state: task.state === "READY" ? "current" as const : "todo" as const },
   ];
   const month = task.month ? `${task.month}（截至 ${task.asOf ? formatBusinessTimeCompact(task.asOf, "—") : "—"}，${zone}）` : "—";
-  const content = `${label}（${task.rows ?? "—"} 行，${task.columns.total} 列）`;
-  // 底部常显：现在为什么不能下载、为什么不能批准（各写一处）。
-  const note = pending ? pending.decision === "WITHDRAW" ? "查询有结果前，不能再撤回。" : "查询有结果前，批准和驳回都不能点。"
-    : reviewing && task.mine ? "这是你发起的，需要另一位有审批权的管理员处理"
-    : reviewing && task.approveBlocked ? `批准不了：${task.approveBlocked}。驳回照常可以。`
-    : task.scopeLost && task.state === "PENDING_APPROVAL" ? "恢复权限前这条不能批准；可以撤回。"
-    : task.state === "PENDING_APPROVAL" && task.mine ? "还不能下载：没批准，文件还没生成。"
+  const content = `${label}（${task.rows?.toLocaleString("en-US") ?? "—"} 行，${task.columns.total} 列）`;
+  // 底部常显：现在为什么不能下载。
+  const note = task.state === "PENDING_APPROVAL" ? "改规则前提交的明细，系统升级后自动生成，生成后就能下载。"
     : task.failure === "SCOPE_HIDDEN" ? "文件没生成；你现在的范围看不到原因。请超级管理员在「客服与分组」恢复负责组，或在「运营账号与权限」恢复导出权限。"
-    : (task.state === "APPROVED" || task.state === "FAILED") && task.failure === "SCOPE_LOST_BEFORE_GENERATE" ? task.decidedAt ? "已批准，但生成前你已没有这个范围的权限，文件没有生成。要导出请先恢复权限，再重新申请。" : "生成前你已没有这个范围的权限，文件没有生成。要导出请先恢复权限，再重新申请。"
-    : (task.state === "APPROVED" || task.state === "FAILED") && task.failure ? task.decidedAt ? "文件没生成出来，不能下载。批准记录还在；请重新导出，明细要重新审批。" : "文件没生成出来，不能下载。请重新导出。"
+    : (task.state === "APPROVED" || task.state === "FAILED") && task.failure === "SCOPE_LOST_BEFORE_GENERATE" ? task.decidedAt ? "已批准，但生成前你已没有这个范围的权限，文件没有生成。要导出请先恢复权限，再重新导出。" : "生成前你已没有这个范围的权限，文件没有生成。要导出请先恢复权限，再重新导出。"
+    : (task.state === "APPROVED" || task.state === "FAILED") && task.failure ? task.decidedAt ? "文件没生成出来，不能下载。批准记录还在；请重新导出。" : "文件没生成出来，不能下载。请重新导出。"
     : task.state === "APPROVED" ? "还不能下载：已批准，文件还在生成。生成好会变成「可下载」。"
     : task.state === "PENDING_GENERATION" ? "文件还在等待生成。"
     : task.state === "READY" && !task.canDownload ? "文件还在，但你现在没有这个范围的权限，不能下载。恢复权限、文件还在保留期内时，可以下载同一份。"
-    : task.state === "REJECTED" ? "已驳回，不会生成文件。要导出请按理由改好后重新申请。"
-    : task.state === "EXPIRED" ? "文件已过保留期，不能再下载，也不能重新获取。要用请重新导出，明细要重新审批。"
+    : task.state === "REJECTED" ? "已驳回，不会生成文件。要用请重新导出。"
+    : task.state === "EXPIRED" ? "文件已过保留期，不能再下载，也不能重新获取。要用请重新导出。"
     : undefined;
-  const footer = reviewing
-    ? <Decision note={note}
-        danger={<Button variant="danger-outline" disabledReason={pending ? "查询有结果前不能驳回" : task.mine ? "你发起的，要另一位有审批权的管理员处理" : !task.canReject ? "当前不能驳回" : refreshing ? REFRESHING : undefined} onClick={() => onConfirm("reject")}>驳回</Button>}
-        primary={<Button variant="primary" disabledReason={pending ? "查询有结果前不能批准" : task.mine ? "你发起的，要另一位有审批权的管理员处理" : !task.canApprove ? task.approveBlocked : refreshing ? REFRESHING : undefined} onClick={() => onConfirm("approve")}>批准</Button>} />
-    : <Decision note={note}
-        others={<>{task.canWithdraw && task.state === "PENDING_APPROVAL" && <Button disabledReason={pending ? "查询有结果前不能再撤回" : refreshing ? REFRESHING : undefined} onClick={() => onConfirm("withdraw")}>撤回申请</Button>}<Button onClick={onClose}>关闭</Button></>}
+  const footer = <Decision note={note}
+        others={<Button onClick={onClose}>关闭</Button>}
         primary={task.state === "READY" && task.canDownload && !downloadFailed ? <Button variant="primary" disabledReason={refreshing ? REFRESHING : undefined} onClick={onDownload}>下载</Button> : undefined} />;
 
-  return <Drawer open title={reviewing ? `审批${label}导出` : `${label}导出`} sub={<StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
+  return <Drawer open title={`${label}导出`} sub={<StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
     nav={{ onPrev: () => onNav(rows[index - 1].taskId), onNext: () => onNav(rows[index + 1].taskId), hasPrev: index > 0, hasNext: index >= 0 && index < rows.length - 1 }}
     footer={footer}>
-    {pending && <Notice tone="warn" title={`${VERB[pending.decision]}结果未知`} actionBelow action={<>
-      <Button size="sm" loading={lookup === "loading"} loadingText="正在查询…" onClick={() => onQuery(pending)}>查询原操作</Button>
-    </>}>
-      <p>{pending.at} 点{VERB[pending.decision]}后没收到结果，原操作和理由已保存。先查询原操作，不要再点{VERB[pending.decision]}。</p>
-      {lookup && lookup !== "loading" && lookup.kind !== "expired" && <p>{lookup.text}</p>}
-      {expired && <p>{RETRY_EXPIRED_TEXT}</p>}
-      {(expired || lookup && lookup !== "loading" && lookup.kind === "mismatch") && <p className="rd-note"><ExportAuditLink /></p>}
-    </Notice>}
     {!pending && lookup && lookup !== "loading" && (lookup.kind === "matched" || lookup.kind === "cleared") && <Notice tone="ok">{lookup.text}</Notice>}
     {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
     <Steps label="导出进度" items={steps} />
@@ -450,19 +426,18 @@ function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, 
         <Fact k="提交时间">{formatBusinessTimeCompact(task.requestedAt, "—")}（{zone}）</Fact>
         <Fact k="范围、月份和行数">—</Fact>
       </> : <>
-        {(!task.mine || task.hasRequesterName) && <Fact k="申请人">{task.requester}</Fact>}
+        {(!task.mine || task.hasRequesterName) && <Fact k="提交人">{task.requester}</Fact>}
         {(task.decidedBy || task.decidedAt) && <Fact k={task.state === "REJECTED" ? "谁驳回的" : "谁批的"}>{[task.decidedBy, task.decidedAt].filter(Boolean).join(" · ")}</Fact>}
-        {task.state === "APPROVED" || (task.state === "READY" && DETAIL(task)) || (task.state === "FAILED" && !!task.decidedAt) ? <Fact k="批准理由">{task.decisionReason}</Fact> : null}
+        {decided && task.state !== "REJECTED" && task.state !== "WITHDRAWN" ? <Fact k="批准理由">{task.decisionReason}</Fact> : null}
         {task.state === "REJECTED" && <Fact k="驳回理由">{task.decisionReason}</Fact>}
-        {task.state === "READY" && <><Fact k="文件">{label}（{task.rows ?? "—"} 行，{task.columns.total} 列，CSV）</Fact><Fact k="下载链接">每次获取后 24 小时内有效</Fact></>}
+        {task.state === "READY" && <><Fact k="文件">{label}（{task.rows?.toLocaleString("en-US") ?? "—"} 行，{task.columns.total} 列，CSV）</Fact><Fact k="下载链接">每次获取后 24 小时内有效</Fact></>}
         <Fact k="范围">{task.scope ?? "—"}</Fact>
         <Fact k="月份">{month}</Fact>
         {task.state !== "READY" && <Fact k="内容">{content}</Fact>}
         {task.state === "PENDING_APPROVAL" && <Fact k="数据覆盖">{task.coverage ?? "—"}</Fact>}
-        <Fact k="申请理由">{task.requestReason}</Fact>
+        <Fact k="导出理由">{task.requestReason}</Fact>
       </>}
     </Facts>
-    {reviewing && <ExportColumnsFold columns={task.columns} summary="提交时的列" />}
     <Fold title="技术信息" summary={pending ? "任务编号、原操作号" : "任务编号"}>
       <p data-mono="">任务编号 {task.taskId}</p>
       {pending && <p data-mono="">原操作号 {pending.operationId}</p>}

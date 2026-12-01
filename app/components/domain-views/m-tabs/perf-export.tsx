@@ -185,7 +185,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         {row.state === "READY" && row.canDownload && downloadFailed?.taskId !== row.taskId && <Button size="sm" onClick={() => download(row.taskId)}>下载</Button>}
       </li>;
       })}</ul>
-      {pending && <p className="rd-note">明细批准后才生成文件，生成好后在「导出记录」下载。</p>}
+      {pending && <p className="rd-note">明细已提交，系统升级后自动生成，生成后在「导出记录」下载。</p>}
       <Fold title="技术信息" summary="任务编号">{result.map(row => <p key={row.taskId} data-mono="">{EXPORT_LABEL[row.type]} · 任务编号 {row.taskId}</p>)}</Fold>
     </Modal>;
   }
@@ -195,7 +195,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const narrower = scope === "ALL" ? (data?.scopes.length ?? 0) > 1 : scope === "MANAGED_GROUPS" && !!data?.scopes.some(choice => choice.value.startsWith("GROUP:"));
   const chosen = items.filter(item => selected.includes(item.type));
   const hasSummary = selected.includes("SUMMARY"), hasDetail = selected.some(type => DETAIL_TYPES.includes(type));
-  const confirmLabel = hasSummary && hasDetail ? "导出汇总并提交明细审批" : hasDetail ? "提交审批" : "提交导出";
+  const confirmLabel = "提交导出";
   const notReady = chosen.find(item => item.check.state !== "ok");
   // 要人处理的才出橙黄提示条：页面那一版刷新没成功、提交结果未知（VS-107）。
   const differences = data?.restoration?.differences.map(change => {
@@ -314,7 +314,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
             <input type="checkbox" className="rd-check" aria-label={label} checked={on} disabled={unknown || (!on && check.state !== "ok" && check.state !== "unchecked")} onChange={() => toggle(item)} />
             <div className="m1-export-item-main">
               <div className="m1-export-item-head"><span className="m1-export-item-name">{label}</span>
-                {check.state === "ok" && <StatusTag tone="neutral">{DETAIL_TYPES.includes(item.type) ? "批准后才能下载" : "提交后就能下载"}</StatusTag>}</div>
+                {check.state === "ok" && <StatusTag tone="neutral">提交后就能下载</StatusTag>}</div>
               <div className="m1-export-item-meta">{meta}
                 {showColumns && <span className="m1-export-item-cols">{item.columns.total} 列<Explain label={`${label}有哪些列`} content={item.columns.summary} /></span>}</div>
               {check.state === "ok" && check.rows === null && <p className="m1-export-item-note">新的一版还没核完，行数要等核完才知道。</p>}
@@ -337,7 +337,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       </CheckGroup>
     </div>;
 
-  const effect = hasSummary || hasDetail ? <>{hasSummary && <StatusTag tone="progress" filled>汇总立即生成</StatusTag>}{hasDetail && <StatusTag tone="progress" filled>明细批准后生成</StatusTag>}</> : undefined;
+  const effect = hasSummary || hasDetail ? <StatusTag tone="progress" filled>立即生成</StatusTag> : undefined;
   const hideOriginal = originalHidden || hiddenSettled;
   const draftSource = unknown ? originalHidden ? "hidden" : original.operationId : data?.recoveredReason !== undefined ? "recovered" : "new";
   return <OperationConfirmModal key={`${confirmationRevision}:${draftSource}`} briefKind="export" title="导出业绩" action="导出客服业绩" detail={hideOriginal ? "原操作" : `${month} · ${scopeLabel}`}

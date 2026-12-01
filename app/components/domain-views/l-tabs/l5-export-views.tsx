@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * L5 数据导出与监管报告（改版，rd）的页面件：任务的名字和来源、状态标签、待放行卡、结果未知提醒、
+ * L5 数据导出与监管报告（改版，rd）的页面件：任务的名字和来源、状态标签、结果未知提醒、
  * 新建导出三张卡里的去向行、字段脱敏对照表、导出记录表。只排版，不发请求、不判权限。
  */
 import type { ReactNode } from "react";
@@ -70,13 +70,13 @@ export function MaskTag({ mask }: { mask: LExportTask["mask"] }) {
 /* ---------------- 状态：一套标记，只有要人处理的上色 ---------------- */
 
 const STATUS: Record<string, { label: string; tone: StateTone; icon?: LucideIcon; explain: string }> = {
-  PENDING_CONFIRM: { label: "待放行", tone: "warn", icon: Clock3, explain: "含隐私的脱敏明细，要另一位有导出审批权的管理员放行后才能下载。" },
-  PENDING_SPLIT_CONFIRM: { label: "待放行", tone: "warn", icon: Clock3, explain: "状态名是「待拆分确认」，放行方式和普通待放行一样。" },
+  PENDING_CONFIRM: { label: "等待系统放行", tone: "neutral", icon: Clock3, explain: "改规则前提交的含隐私导出。现在导出不用审批，系统升级后自动变成可下载，不用处理。" },
+  PENDING_SPLIT_CONFIRM: { label: "等待系统放行", tone: "neutral", icon: Clock3, explain: "改规则前提交的含隐私导出。现在导出不用审批，系统升级后自动变成可下载，不用处理。" },
   PENDING: { label: "待处理", tone: "neutral", explain: "还没开始生成。" },
   GENERATING: { label: "生成中", tone: "progress", explain: "正常的导出创建时就生成好了；停在这里的不会自己变成可下载，请联系技术同事。" },
   READY: { label: "可下载", tone: "ok", explain: "文件已生成。每次点「下载」签发一个只给你用、24 小时内有效的链接。" },
-  EXPIRED: { label: "已过期", tone: "done", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数；含隐私的要再放行一次。" },
-  FAILED: { label: "生成失败", tone: "danger", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数；含隐私的要再放行一次。" },
+  EXPIRED: { label: "已过期", tone: "done", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数。" },
+  FAILED: { label: "生成失败", tone: "danger", explain: "可以「重新发起」：用原来那份文件改回可下载，不重新取数。" },
 };
 
 export function taskStatus(task: LExportTask): { label: string; tone: StateTone; icon?: LucideIcon; explain: string } {
@@ -90,7 +90,7 @@ export function TaskStatusTag({ task, unknown }: { task: LExportTask; unknown?: 
   return (
     <span className="l5-status">
       <StatusTag tone={status.tone} icon={status.icon} explain={<><p>{status.explain}</p><p>最近一次说明：{task.chain}</p></>}>{status.label}</StatusTag>
-      {unknown && <StatusTag tone="warn" icon={CircleHelp} explain="放行或重新发起时没收到确定结果，可能已经生效。先看页面上方「结果未知」里这一条，查询原操作。">结果未知</StatusTag>}
+      {unknown && <StatusTag tone="warn" icon={CircleHelp} explain="重新发起时没收到确定结果，可能已经生效。先看页面上方「结果未知」里这一条，查询原操作。">结果未知</StatusTag>}
     </span>
   );
 }
@@ -153,15 +153,14 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
   if (rows.length === 0) return null;
   return (
     <Notice tone="warn" title={<>有 {rows.length} 项操作结果未知<Explain label="结果未知怎么处理" content={<>
-      <p>放行或重新发起时没收到确定结果，任务可能已经变了状态。</p>
-      <p>先点「查询原操作」看任务现在的状态。24 小时内也可以按原操作重试，不会放行两次；超过 24 小时只能查询。</p>
-      <p>任务变成可下载，也可能是另一位管理员放行的，不能据此认定是你这一次生效。</p>
+      <p>重新发起时没收到确定结果，任务可能已经变了状态。</p>
+      <p>先点「查询原操作」看任务现在的状态。24 小时内也可以按原操作重试，不会重复发起；超过 24 小时只能查询。</p>
     </>} /></>}>
       <ul className="l5-recovery" aria-label="结果未知的操作">
         {rows.map((row) => (
           <li key={row.key}>
             <span className="l5-recovery-name">{row.action}「{row.title}」</span>
-            <span className="l5-recovery-who"><span data-mono="">{row.reportId}</span> · 申请人 {row.requester}</span>
+            <span className="l5-recovery-who" data-mono="">{row.reportId}</span>
             <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> {row.action}</span>
             <span className="l5-recovery-state">{row.expired
               ? <StatusTag tone="neutral" icon={Hourglass} explain="原请求超过 24 小时，不能再重试，只能查询。">已过期</StatusTag>

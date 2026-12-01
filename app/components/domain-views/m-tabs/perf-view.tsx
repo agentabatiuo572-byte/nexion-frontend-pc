@@ -228,7 +228,8 @@ export interface PerfExportPorts {
 export function exportStatus(task: ExportSubmitted): { tone: "ok" | "warn" | "progress" | "neutral" | "done" | "danger"; label: string; line: string } {
   switch (task.state) {
     case "PENDING_GENERATION": return { tone: "progress", label: "待生成", line: "文件还在等待生成" };
-    case "PENDING_APPROVAL": return { tone: "warn", label: "待审批", line: task.mine ? "等另一位有审批权的管理员审批" : "等你审批" };
+    // 数据导出不审批：改规则前提交、后端还没生成的明细，只说明不要人处理（B173 交付后自动生成）。
+    case "PENDING_APPROVAL": return { tone: "neutral", label: "等待系统生成", line: "系统升级后自动生成" };
     case "APPROVED": return task.failure === "GENERATE_FAILED" ? { tone: "danger", label: "已批准，执行失败", line: `${task.decidedAt ? `${task.decidedAt} ` : ""}批准，文件没生成出来` }
       : { tone: "progress", label: "已批准", line: "文件生成中，生成好才能下载" };
     case "READY": return task.canDownload ? { tone: "ok", label: "可下载", line: "CSV 文件" }

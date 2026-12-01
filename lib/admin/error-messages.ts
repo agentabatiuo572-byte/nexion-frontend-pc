@@ -2894,7 +2894,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   C5_RESPONSE_INVALID: "账户安全服务返回的数据不完整，页面已清空旧数据；请重新加载或联系值班人员。",
   C6_RESPONSE_INVALID: "注册登录风控服务返回的数据不完整，页面已停止展示并关闭写操作；请重新加载或联系值班人员。",
   L4_RESPONSE_INVALID: "运营报表服务返回的数据不完整或相互矛盾，页面已清空旧记录并关闭导出；请重新加载或联系运营数据值班人员。",
-  L5_RESPONSE_INVALID: "导出数据没读完整，已清空旧记录，创建、放行和下载先关着；请重新加载或联系数据合规值班人员。",
+  L5_RESPONSE_INVALID: "导出数据没读完整，已清空旧记录，创建和下载先关着；请重新加载或联系数据合规值班人员。",
   C6_EXPECTED_VERSION_REQUIRED: "页面配置版本缺失，未执行修改；请重新加载后再试。",
   C6_CONFIG_VERSION_CONFLICT: "配置已被其他管理员更新，本次未覆盖；请重新加载并核对最新值。",
   C6_CAPTCHA_THRESHOLD_INVALID: "人机验证触发次数配置无效，暂时无法读取；请联系配置维护人员核对 0–50 次的整数设置。",
