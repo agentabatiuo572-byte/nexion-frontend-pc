@@ -266,3 +266,7 @@
 /* 入金复核「加载更早工单」：失败原因留在按钮旁，再点就是重试（ST-10）；原因是给人读的句子，用正文字号（VS-51），橙黄表示要注意（VS-107）。 */
 .d1-load-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .d1-load-more-error { color: var(--rd-warn); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+/* USDT 异常处理的几张表列少：昵称有空余宽度就写全（ST-75、评分表 31）；放不下时和专属客服列一样按字折断、只露一行加省略号，
+   这一列最小 120，不撑破表格；悬停和聚焦看全文（ST-04）。四个列表的 240 上限不变。 */
+.d1-col-user .d1-user .rd-cell { max-width: none; min-width: 120px; }
+.d1-col-user .d1-user .rd-cell-clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all; }

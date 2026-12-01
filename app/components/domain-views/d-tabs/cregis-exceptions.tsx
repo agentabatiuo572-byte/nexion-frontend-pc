@@ -16,7 +16,8 @@ import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exce
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, usdt } from "./d1-shared";
+import { LongValue, usdt, zoneLabel } from "./d1-shared";
+import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, d1UserLabel, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { amountDisplay } from "@/lib/format";
@@ -249,7 +250,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
         <tbody>{page.records.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} selected={opened?.kind === kind && opened.id === String(row.id)} onOpen={() => setOpened({ kind, id: String(row.id) })}>
           <Td><Cell mono main={`#${label(row.id)}`} sub={kind === "incident" || kind === "reorg" ? (ACTION[String(row.action)] ?? undefined) : undefined} /></Td>
-          <Td><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
+          <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
           {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} /></Td>}
           <Td align="right"><Cell num main={row.netAmount == null ? "—" : usdt(String(row.netAmount))} /></Td>
           <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
@@ -428,7 +429,8 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
     <div><Button disabledReason={prepareBlock} loading={working && !challenge} onClick={() => void prepare()}>生成钱包签名原文</Button></div>
     {error && <BlockState state="error" compact title="这一步没有完成" detail={error} />}
     {challenge && <>
-      <Field label="钱包签名原文" help={`有效期至 ${label(challenge.expiresAt)}。请将以上原文交给原转出钱包签名，无须转账或提供私钥。`}>
+      {/* 有效期写到分钟并标北京时间，不露 T、Z（TX-26）。 */}
+      <Field label="钱包签名原文" help={`有效期至 ${formatBusinessTimeCompact(challenge.expiresAt, "—")}（${zoneLabel()}）。请将以上原文交给原转出钱包签名，无须转账或提供私钥。`}>
         <Textarea aria-label="钱包签名原文" readOnly rows={6} value={label(challenge.message)} />
       </Field>
       <Field label="签名结果" required error={signature && !signatureValid ? "签名是 0x 开头的 130 位十六进制" : undefined}>
