@@ -40,8 +40,8 @@ export function perfObservedText(value: PerfValue, unit = ""): string | undefine
 /** 表格金额格第二行：入金和提现合计；没核完写已核小计；不可用写原因。 */
 export function perfFlowText(totals: PerfTotals): string {
   const { amount, inflow, withdrawal } = totals;
-  // 「没核完」全页一个说法：「待核」；「暂不可用」只留给旧后端（新口径还没有能用的数据）。
-  if (amount.state === "unavailable") return amount.reason === PERF_UNAVAILABLE ? "暂不可用" : amount.reason === "数据正在升级" ? amount.reason : "待核";
+  // 「没核完」全页一个说法：「待核」；旧后端（新口径还没有能用的数据）写「业绩数据暂不可用」，升级中写「数据正在升级」。
+  if (amount.state === "unavailable") return amount.reason === PERF_UNAVAILABLE || amount.reason === "数据正在升级" ? amount.reason : "待核";
   if (amount.state === "partial") return amount.observed === null ? "待核" : `已核 ${amountDisplay(amount.observed)} · 待核`;
   return `入金 ${perfText(inflow)} · 提现 ${perfText(withdrawal)}`;
 }
