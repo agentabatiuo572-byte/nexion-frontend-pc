@@ -171,7 +171,8 @@ export function SponsorKeyFacts({ preview, label = "影响人数（预览时）"
 /** 能否撤销那一行（决定 1-3：部分能撤销，值橙黄，不加红标签）。 */
 export function SponsorUndoFact({ preview }: { preview: SponsorPreview }) {
   const rebind = preview.advisor?.targetState === "AVAILABLE" && (preview.advisor.rebindTotal ?? 0) > 0;
-  return <Fact k="能否撤销" tone="warn">{rebind ? "可再改回；换过的专属客服和等级不自动恢复" : "可再改回；变过的等级不自动恢复"}</Fact>;
+  const again = preview.oldSponsor === null ? "改后不能再清空邀请人" : "可以再改";
+  return <Fact k="能否撤销" tone="warn">{`${again}；${rebind ? "已换的专属客服和等级" : "已变的等级"}不会自动恢复`}</Fact>;
 }
 
 /** 已批准的执行结果（06 ④）：实际人数、和提交时比、专属客服变更结果。 */

@@ -148,14 +148,14 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
     ? <Stat label="提现中金额" value={amountDisplay(current.unfinished.principal)} unit={unfinishedCount > 0 ? unit : undefined} sub={fmtNum(unfinishedCount) + " 笔" + (unknownCount > 0 ? " · 另 " + fmtNum(unknownCount) + " 笔状态未知" : "")} explain="钱已从余额扣出，还没到账也没退回。状态暂时无法确认的单不算在里面。" />
     : <Stat label="提现中金额" value={dash} sub={unknownCount > 0 ? fmtNum(unknownCount) + " 笔状态未知" : undefined} explain={reason("unfinished.count", "unfinished.principal")} />;
   const depositStat = !current || hidden("deposit.total") ? null : known("deposit.total") && known("deposit.count") && current.deposit.total !== null && current.deposit.count !== null
-    ? <Stat label="累计充值" value={amountDisplay(current.deposit.total)} unit={current.deposit.count > 0 ? unit : undefined} sub={fmtNum(current.deposit.count) + " 笔"} explain="已入账的充值。在「充值」里勾「只看已入账」可以逐条核对。" />
+    ? <Stat label="累计充值" value={amountDisplay(current.deposit.total)} unit={current.deposit.count > 0 ? unit : undefined} sub={fmtNum(current.deposit.count) + " 笔"} explain="已入账的充值合计。" />
     : <Stat label="累计充值" value={dash} explain={reason("deposit.total", "deposit.count")} />;
   const w = current?.withdrawal;
   const withdrawalKnown = Boolean(w && known("withdrawal.principal") && known("withdrawal.count") && w.principal !== null && w.count !== null);
   const withdrawalSub = w && withdrawalKnown ? [fmtNum(w.count!) + " 笔", known("withdrawal.fee") && w.fee !== null ? "手续费 " + amountDisplay(w.fee) : null, known("withdrawal.net") && w.net !== null ? "实际到账 " + amountDisplay(w.net) : null].filter(Boolean).join(" · ") : undefined;
   const withdrawalReason = current?.reasons["withdrawal.principal"] ?? current?.reasons["withdrawal.count"];
   const withdrawalStat = !current || hidden("withdrawal.principal") ? null : withdrawalKnown
-    ? <Stat label="累计提现" value={amountDisplay(w!.principal!)} unit={w!.count! > 0 ? unit : undefined} sub={withdrawalSub} explain="已到账的提现本金，手续费和实际到账另列。在「提现」里勾「只看已到账」可以逐条核对。" />
+    ? <Stat label="累计提现" value={amountDisplay(w!.principal!)} unit={w!.count! > 0 ? unit : undefined} sub={withdrawalSub} explain="已到账的提现本金合计，手续费和实际到账另列。" />
     : <Stat label="累计提现" value={dash} explain={withdrawalReason === "WITHDRAWAL_STAGE_UNKNOWN" ? "有提现单的状态暂时无法确认，确认后显示累计提现和笔数。" : fundReasonText(withdrawalReason)} />;
 
   const noun = segment === "DEPOSIT" ? "充值" : "提现";

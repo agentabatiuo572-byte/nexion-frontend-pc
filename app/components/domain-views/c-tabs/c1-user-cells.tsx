@@ -29,7 +29,7 @@ type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip:
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */
 const STATUS_VIEW: Record<string, StatusView> = {
   ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。" },
-  FROZEN: { label: "冻结", tone: "warn", icon: Snowflake, tip: "冻结：不能登录 App，待处理的提现一起冻结。解冻到「账户操作」。" },
+  FROZEN: { label: "冻结", tone: "warn", icon: Snowflake, tip: "冻结：不能登录 App，待处理的提现一起冻结。原因和处理到「账户操作」看。" },
   RESTRICTED: { label: "受限", tone: "warn", icon: Lock, tip: "受限：部分功能受限。原因和处理到用户详情、「账户操作」看。" },
   BANNED: { label: "封禁", tone: "danger", icon: OctagonX, tip: "封禁：账户已封禁。原因和处理到用户详情、「账户操作」看。" },
   DISABLED: { label: "已注销", tone: "done", icon: Ban, tip: "已注销：用户已注销，资料已匿名。不能再修改邀请人。" },

@@ -81,7 +81,7 @@ export function A2SponsorChangeReview({ ticket, idPrefix, compact, reason }: { t
         <SponsorParties id={`${idPrefix}-parties`} preview={preview} title="三方在提交时的情况" advisor={showAdvisor} />
         {showAdvisor && <SponsorAdvisorSplit id={`${idPrefix}-advisor`} preview={preview} title="专属客服怎么变" />}
       </Fold>
-      <Fold inset title="批准后会怎样" summary="历史不动，之后按新关系算">
+      <Fold inset title="批准后会怎样" summary="已发的不动，没结算的按新关系算">
         <SponsorConsequences preview={preview} title="" showAdvisor={showAdvisor} />
       </Fold>
     </section>;
