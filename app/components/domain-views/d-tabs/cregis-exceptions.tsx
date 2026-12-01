@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Coins, FileCheck2, HandCoins, Receipt, RotateCcw, Undo2 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Field, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, Notice, Select, StatusTag, Steps,
@@ -11,8 +11,9 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
 import { d1PendingObjectReason, financeAdminRequest } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion,
+import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, isExceptionId, parseCregisUser,
   type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
+import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
 import { LongValue, usdt } from "./d1-shared";
@@ -40,8 +41,9 @@ const CASE_TITLE: Record<CaseKind, string> = { claim: "认领工单", refund: "�
 
 const CASE_AMOUNT_KEYS = new Set(["gross", "fee", "net", "debt"]);
 function caseRows(row: ExceptionRecord): KeyValueRow[] {
+  const userId = row.d1User === undefined ? row.userId ?? row.targetUserId ?? row.claimantUserId : row.d1User?.userId;
   const facts: Array<[string, string, unknown, boolean?]> = [
-    ["user", "用户", row.userId ?? row.targetUserId ?? row.claimantUserId],
+    ["user", "用户", userId],
     ["gross", "毛额（USDT）", row.grossAmount], ["fee", "费用（USDT）", row.feeAmount], ["net", "净额（USDT）", row.netAmount],
     ["return", "原转出地址", row.returnAddress, true], ["cid", "收款服务订单编号", row.providerCid, true],
     ["debt", "待追偿（USDT）", row.outstandingDebt], ["evidence", "证据摘要", row.evidenceHash, true], ["reason", "理由", row.reason], ["error", "待核查原因", row.lastError],
@@ -328,7 +330,8 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
   onPendingChanged: () => void;
 }) {
   const [intent, setIntent] = useState(String(recoveredChallenge?.request.action ?? (source.dust ? "REFUND_ORIGIN" : "CLAIM_CREDIT")));
-  const [userId, setUserId] = useState(String(recoveredChallenge?.request.targetUserId ?? ""));
+  const [userInput, setUserInput] = useState(String(recoveredChallenge?.request.targetUserId ?? ""));
+  const userId = useMemo(() => d1UserIdFromInput(userInput), [userInput]);
   const [signature, setSignature] = useState("");
   const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredChallenge?.challenge ?? null);
   const [evidence, setEvidence] = useState<ExceptionRecord | null>(null);
@@ -337,7 +340,7 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
   const selection = useRef(0);
   const clearProof = () => { selection.current++; setChallenge(null); setEvidence(null); setSignature(""); setError(""); };
   const refund = intent === "REFUND_ORIGIN";
-  const userValid = /^[1-9][0-9]{0,18}$/.test(userId);
+  const userValid = isExceptionId(userId);
   const prepareBlock = working || busy ? "正在处理" : d1PendingObjectReason("/cregis/exception-ownership/challenges", { sourceType: source.sourceType, sourceId: source.sourceId })
     ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && source.dust ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? "先填认领用户编号" : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
@@ -359,11 +362,19 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
     if (!challenge) return;
     setWorking(true); setError(""); const epoch = selection.current;
     try {
+      const targetUserId = intent === "CLAIM_CREDIT" ? exceptionId(userId) : undefined;
       const result = await exceptionCommand(previewPath, {
-        challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(intent === "CLAIM_CREDIT" ? { targetUserId: exceptionId(userId) } : {}),
+        challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(targetUserId === undefined ? {} : { targetUserId }),
       }, scope);
       scope.assertOwner();
-      if (epoch === selection.current) setEvidence(result);
+      if (epoch !== selection.current) return;
+      if (targetUserId === undefined) {
+        setEvidence(result);
+      } else {
+        const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
+        const d1User = result.targetUserId === targetUserId ? parseCregisUser(result, targetUserId, invalid) : null;
+        setEvidence({ ...result, d1User });
+      }
     } catch (failure) { if (epoch === selection.current && owns()) { setEvidence(null); setError(displayAdminError(failure)); } }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
@@ -391,8 +402,8 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
     <Field label="处置方式" required>
       <Select aria-label="异常处置方式" value={intent} onChange={(value) => { setIntent(value); clearProof(); }} disabled={working} options={options} />
     </Field>
-    {intent === "CLAIM_CREDIT" && <Field label="认领用户编号" required error={userId && !userValid ? "用户编号只能是数字" : undefined}>
-      <Input aria-label="认领用户编号" value={userId} disabled={working} inputMode="numeric" onChange={(event) => { setUserId(event.target.value.trim()); clearProof(); }} />
+    {intent === "CLAIM_CREDIT" && <Field label="认领用户编号" required error={userInput && !userValid ? "用户编号只能是数字" : undefined}>
+      <Input aria-label="认领用户编号" value={userInput} disabled={working} inputMode="numeric" onChange={(event) => { setUserInput(event.target.value.trim()); clearProof(); }} />
     </Field>}
     <div><Button disabledReason={prepareBlock} loading={working && !challenge} onClick={() => void prepare()}>生成钱包签名原文</Button></div>
     {error && <BlockState state="error" compact title="这一步没有完成" detail={error} />}

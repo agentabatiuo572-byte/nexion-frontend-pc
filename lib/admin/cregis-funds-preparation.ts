@@ -1,24 +1,33 @@
+import { parseCregisUser, type CregisUser } from "./cregis-exceptions";
+
 export type PreparationKind = "COLLECTION" | "SUPPLIER_PAYMENT";
 export const PREPARATION_NETWORKS = ["BEP20", "ERC20"] as const;
 export type PreparationNetwork = typeof PREPARATION_NETWORKS[number];
 export const PREPARATION_CHAIN = { BEP20: "BSC", ERC20: "ETH" } as const;
 export const PREPARATION_GAS = { BEP20: "BNB", ERC20: "ETH" } as const;
+export type PreparationSource = { address: string; userId: string; d1User: CregisUser | null };
 export type PreparationConfig = {
   platformAddress: string; counterpartyAddress: string; network: "BSC" | "ETH"; asset: "USDT";
   preparationNetwork: PreparationNetwork;
   projectId: string; executionEnabled: false; mode: "PREPARATION_ONLY";
-  sources: Array<{ address: string; userId: string }>;
+  sources: PreparationSource[];
 };
 export const isEvmAddress = (value: unknown): value is string => typeof value === "string" && /^0x[0-9a-f]{40}$/i.test(value);
 export function preparationConfig(value: unknown, network: PreparationNetwork): PreparationConfig {
-  const row = value as PreparationConfig | null;
+  const invalid = () => { throw new Error("资金准备配置读取失败，请刷新核对"); };
+  const row = value as (Omit<PreparationConfig, "sources"> & { sources: unknown[] }) | null;
   if (!row || row.preparationNetwork !== network || row.network !== PREPARATION_CHAIN[network]
       || row.asset !== "USDT" || row.executionEnabled !== false
       || row.mode !== "PREPARATION_ONLY" || typeof row.projectId !== "string" || !/^[1-9][0-9]*$/.test(row.projectId)
       || !isEvmAddress(row.platformAddress) || !isEvmAddress(row.counterpartyAddress)
-      || !Array.isArray(row.sources) || row.sources.some(source => !source || !isEvmAddress(source.address)
-        || typeof source.userId !== "string" || !/^[1-9][0-9]*$/.test(source.userId))) throw new Error("资金准备配置读取失败，请刷新核对");
-  return row;
+      || !Array.isArray(row.sources)) return invalid();
+  const sources = row.sources.map(value => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+    const source = value as Record<string, unknown>;
+    if (!isEvmAddress(source.address) || typeof source.userId !== "string" || !/^[1-9][0-9]*$/.test(source.userId)) return invalid();
+    return { ...source, address: source.address, userId: source.userId, d1User: parseCregisUser(source, source.userId, invalid) };
+  });
+  return { ...row, sources };
 }
 export function preparationAmount(value: string): string {
   if (!/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/.test(value) || !/[1-9]/.test(value))

@@ -15,7 +15,7 @@ import Link from "next/link";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { exceptionObject } from "@/lib/admin/cregis-exceptions";
+import { exceptionObject, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import type { OperatorBriefKind } from "../design-kit";
@@ -30,7 +30,8 @@ import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
-type ExceptionRow = Record<string, unknown>;
+type NetworkFields = { network?: unknown; chainId?: unknown; chain_id?: unknown };
+type ExceptionRow = ExceptionRecord & NetworkFields;
 type AddressOutcome = "NO_ADDRESS" | "ADDRESS_CREATED";
 type AddressResolution = {
   eligible: boolean;
@@ -112,6 +113,16 @@ function entryTag(entry: { queue: QueueKey; counted: boolean; row: ExceptionRow 
 /** 新地址里要人处理的状态；创建中、核对中由定时任务处理（需求第 28 条）。 */
 const ADDRESS_ATTENTION = ["UNKNOWN", "UNATTRIBUTED_HOLD", "RETIRED_HOLD"];
 
+function parseExceptionUserRows(value: unknown): ExceptionRow[] {
+  const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
+  if (!Array.isArray(value)) return invalid();
+  return value.map(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return invalid();
+    const row = item as Record<string, unknown>;
+    return { ...row, d1User: parseCregisUser(row, row.userId, invalid) };
+  });
+}
+
 function parseExceptions(value: unknown): CregisExceptions {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("USDT 资金状态加载不完整，请刷新后再试");
   const row = value as Record<string, unknown>;
@@ -160,7 +171,13 @@ function parseExceptions(value: unknown): CregisExceptions {
       throw new Error("地址池状态加载不完整，请刷新后再试");
     }
   }
-  return value as CregisExceptions;
+  const data = value as CregisExceptions;
+  return {
+    ...data,
+    uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
+    heldDeposits: parseExceptionUserRows(data.heldDeposits),
+    ...(data.reviewCases === undefined ? {} : { reviewCases: parseExceptionUserRows(data.reviewCases) }),
+  };
 }
 
 const poolOf = (data: CregisExceptions, network: FundsNetwork) => data.addressPools?.[network] ?? (network === "BEP20" ? data.addressPool : undefined);
@@ -219,7 +236,7 @@ const ALERT_KIND: Record<string, string> = {
 };
 const cregisStateText = (value: unknown) => ({ IDLE: "暂无地址在创建", BUSY: "正在创建地址", BLOCKED: "风险暂停", DISABLED: "未接入收款服务", MISSING: "开关设置缺失", UNKNOWN: "创建结果待核实", PROVISIONING: "地址创建中", VERIFYING: "地址核对中", UNATTRIBUTED_HOLD: "未归属充值待处理", RETIRED_HOLD: "停用地址充值待处理", DUST_HOLD: "低额充值待处理", REVIEW_HOLD: "待人工复核", REORG_INVESTIGATING: "链重组调查中", PROVIDER_CONFLICT_HOLD: "收款服务与链上记录冲突待处理", PROVIDER_MISSING: "收款服务缺单待核对", CHAIN_MISMATCH_HOLD: "链上记录不符待核对", RUNNING: "对账中", COMPLETE: "完整对账完成", INCOMPLETE: "对账未完成", MAKER_DONE: "待另一位管理员复核", RESOLVED: "复核处理完成", REJECTED: "已驳回" } as Record<string,string>)[String(value)] ?? "状态待核实";
 const SEVERITY: Record<string, [string, StateTone]> = { P0: ["紧急", "danger"], P1: ["严重", "danger"], P2: ["警告", "warn"], P3: ["提示", "neutral"] };
-function rowNetwork(row: { network?: unknown; chainId?: unknown; chain_id?: unknown }): FundsNetwork | null {
+function rowNetwork(row: NetworkFields): FundsNetwork | null {
   if (row.network === "BEP20" || row.network === "ERC20" || row.network === "TRC20") return row.network;
   if (row.network !== undefined && row.network !== null) return null;
   const chain = row.chainId ?? row.chain_id;
@@ -571,7 +588,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const loadMoreReviewCases = async (beforeId: number) => {
     setBusy(true);
     try {
-      const rows = await financeAdminRequest<ExceptionRow[]>(`/cregis/review-cases/before/${beforeId}`);
+      const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(`/cregis/review-cases/before/${beforeId}`));
       setExtraReviewCases((previous) => [...previous, ...rows]);
     } catch (failure) {
       toast(`复核工单加载失败：${displayAdminReadError(failure)}`, "error");
@@ -1181,16 +1198,17 @@ type ConfirmFn = (spec: { kind: OperatorBriefKind; action: string; title: string
 type ReviewEvidence = ExceptionRow & { network: FundsNetwork; evidenceHash: string };
 
 function parseReviewEvidence(value: unknown, cid: string, network?: FundsNetwork): ReviewEvidence {
+  const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
   const row = value && typeof value === "object" && !Array.isArray(value) ? value as ExceptionRow : null;
   if (!row || !(row.network === "BEP20" || row.network === "ERC20" || (network === "TRC20" && row.network === "TRC20")) || row.cid !== cid
       || typeof row.evidenceHash !== "string" || !/^[0-9a-f]{64}$/i.test(row.evidenceHash)
       || row.providerMatched !== true || row.chainMatched !== true) {
-    throw new Error("收到的数据不完整，已停止显示");
+    return invalid();
   }
   if (network && row.network !== network) {
     throw new Error("读到的证据和这笔充值的网络对不上，请刷新证据后再核对。");
   }
-  return { ...row, network: row.network, evidenceHash: row.evidenceHash };
+  return { ...row, network: row.network, evidenceHash: row.evidenceHash, d1User: parseCregisUser(row, row.userId, invalid) };
 }
 
 /** 入金复核：按 CID 核验证据，有已知网络时一起传；工单由另一位管理员复核入账或拒绝（D1-A30～A32）。 */
