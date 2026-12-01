@@ -119,7 +119,7 @@ function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   return value.map(item => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return invalid();
     const row = item as Record<string, unknown>;
-    return { ...row, d1User: parseCregisUser(row, row.userId, invalid) };
+    return { ...row, d1User: parseCregisUser(row, row.userId, invalid, "mark-unreadable") };
   });
 }
 

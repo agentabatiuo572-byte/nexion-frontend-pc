@@ -25,7 +25,7 @@ export function preparationConfig(value: unknown, network: PreparationNetwork): 
     if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
     const source = value as Record<string, unknown>;
     if (!isEvmAddress(source.address) || typeof source.userId !== "string" || !/^[1-9][0-9]*$/.test(source.userId)) return invalid();
-    return { ...source, address: source.address, userId: source.userId, d1User: parseCregisUser(source, source.userId, invalid) };
+    return { ...source, address: source.address, userId: source.userId, d1User: parseCregisUser(source, source.userId, invalid, "mark-unreadable") };
   });
   return { ...row, sources };
 }

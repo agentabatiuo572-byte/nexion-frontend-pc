@@ -1,7 +1,7 @@
 import { financeAdminRequest } from "./d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 
-export type CregisUser = D1UserIdentity & { userId: string };
+export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
 export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
@@ -13,18 +13,34 @@ const EXCEPTION_USER_FIELDS: Readonly<Record<string, string | undefined>> = {
   "/reorg/proposals": "userId",
 };
 
+/** unreadable 为 true 时只提供系统编号，供调用处标明这行身份读取失败。 */
 export function getCregisUser(row: Pick<ExceptionRecord, "d1User"> | null | undefined): CregisUser | null {
   return row?.d1User ?? null;
 }
 
-export function parseCregisUser(row: Record<string, unknown>, userId: unknown, invalid: () => never): CregisUser | null {
+export function parseCregisUser(
+  row: Record<string, unknown>,
+  userId: unknown,
+  invalid: () => never,
+  identityFailure: "fail-read" | "mark-unreadable" = "fail-read",
+): CregisUser | null {
   if (userId == null) {
     if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName].some(value => value != null)) return invalid();
     return null;
   }
   const id = typeof userId === "number" && Number.isSafeInteger(userId) ? String(userId) : userId;
   if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) return invalid();
-  return { userId: id, ...parseD1UserIdentity(row, id, invalid) };
+  try {
+    const identity = parseD1UserIdentity(row, id, invalid);
+    // B178 把无效头像路径转成 null。保留业务行时，区分路径无效和没有上传。
+    if (identityFailure === "mark-unreadable" && typeof row.avatarRef === "string" && identity.avatarRef === null) {
+      return { userId: id, unreadable: true };
+    }
+    return { userId: id, ...identity };
+  } catch (error) {
+    if (identityFailure === "fail-read") throw error;
+    return { userId: id, unreadable: true };
+  }
 }
 
 export function exceptionChallengeId(value: unknown): string {

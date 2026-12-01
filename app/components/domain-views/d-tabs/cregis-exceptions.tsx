@@ -372,8 +372,8 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
         setEvidence(result);
       } else {
         const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
-        const d1User = result.targetUserId === targetUserId ? parseCregisUser(result, targetUserId, invalid) : null;
-        setEvidence({ ...result, d1User });
+        if (result.targetUserId !== targetUserId) invalid();
+        setEvidence({ ...result, d1User: parseCregisUser(result, targetUserId, invalid) });
       }
     } catch (failure) { if (epoch === selection.current && owns()) { setEvidence(null); setError(displayAdminError(failure)); } }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
