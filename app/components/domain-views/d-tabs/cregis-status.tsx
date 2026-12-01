@@ -406,7 +406,8 @@ const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries"
 /** 没有处理入口的类型写去哪解决（DP-42）。 */
 function entryGuide(entry: ExceptionEntry): string {
   if (!entry.counted) return "系统处理中，不用操作。";
-  if (entry.queue === "uncertainAddresses") return "这里没有处理入口。新地址核对不过，地址不会分配给用户；补充地址前要先处理完。";
+  // 一行放得下（抽屉底栏约 35 字），不在末行折出两个字（TL-01）。
+  if (entry.queue === "uncertainAddresses") return "这里没有处理入口。新地址核对不过不会分配给用户，补充地址前先处理完。";
   if (entry.queue === "failedDeliveries") return "这里没有处理入口，请把 CID 和这条记录交给技术值班核对。";
   if (entry.queue === "providerMissing") return "这里没有处理入口。可以在「收款状态」里点「立即完整对账」重新核对。";
   return "";
