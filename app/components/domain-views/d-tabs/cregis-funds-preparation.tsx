@@ -22,7 +22,7 @@ const configurationTitle = (network: PreparationNetwork) => `${network} 收款�
 const configurationRequired = (failure: unknown) => failure instanceof DRequestError && failure.status === 503
   && failure.reasonCode === "CREGIS_PREPARATION_CONFIGURATION_REQUIRED";
 const kindLabel = (kind: unknown) => kind === "COLLECTION" ? "归集到 Cregis 准备" : "Cregis 转平台收款钱包准备";
-/** 下拉选项只能放文字：地址前 6 后 4（TX-29，完整地址在确认框里看、可复制），用户和 D1UserText 同一个顺序写「昵称 用户编码」，
+/** 下拉选项只能放文字：地址前 6 后 4（TX-29；选项里没法悬停和复制，创建准备单的确认框里悬停看全文、可复制），用户和 D1UserText 同一个顺序写「昵称 用户编码」，
  *  没有昵称只写编码；旧后端照旧「用户 6」；用户信息没读到时说一句。 */
 const sourceUser = (row: PreparationConfig["sources"][number]) => row.d1User && row.d1User.userNo !== undefined ? d1UserLabel(row.d1User)
   : `用户 ${row.userId}${row.d1User?.unreadable ? "（用户信息加载失败）" : ""}`;

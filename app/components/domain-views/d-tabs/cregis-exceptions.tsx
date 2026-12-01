@@ -392,7 +392,8 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
         setEvidence(result);
       } else {
         const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
-        if (result.targetUserId !== targetUserId) throw new Error("核对结果里的用户和你填的不一致，请重新点「核对归属与资金证据」。");
+        // 读回的目标和这次填的不一致是自相矛盾的回包：原因用 03 ST-37 统一的那句，后面补下一步（OP-152）。
+        if (result.targetUserId !== targetUserId) throw new Error("收到的数据不完整，已停止显示。请重新点「核对归属与资金证据」。");
         setEvidence({ ...result, d1User: parseCregisUser(result, targetUserId, invalid) });
       }
     } catch (failure) { if (epoch === selection.current && owns()) { setEvidence(null); setError(displayAdminError(failure)); } }
