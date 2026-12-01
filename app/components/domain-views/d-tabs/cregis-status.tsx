@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BellRing, CircleMinus, Clock, Coins, FileSearch, Inbox, MapPin, Power, RefreshCw, ShieldAlert, ShieldCheck, ToggleRight, Wallet, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, CircleMinus, Clock, Coins, FileSearch, Inbox, MapPin, Power, RefreshCw, ShieldAlert, ShieldCheck, ToggleRight, User, Wallet, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
   PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterField, Change, ListTime,
@@ -27,6 +27,8 @@ import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { LongValue, PendingNotices, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, hasAdvisor } from "./d1-user";
+import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 type ExceptionRow = Record<string, unknown>;
 type AddressOutcome = "NO_ADDRESS" | "ADDRESS_CREATED";
@@ -282,6 +284,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const userHref = useD1UserDetailHref();
   const requestId = useRef(0);
   const load = useCallback(async (beforeId = "0") => {
     const current = ++requestId.current;
@@ -303,26 +306,32 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
+  const advisor = hasAdvisor(items);
+  const columns = 7 + (advisor ? 1 : 0);
   return <>
     <Panel flush icon={Inbox} tone="role-2" title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录，入账时生成充值单。未入账的净额只供核对。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>}>
       <Table label="USDT 入金记录" aria-busy={loading}>
         <thead><tr>
           <Th sticky="start">入金 · 充值单</Th>
-          <Th>用户 · 网络</Th>
+          <Th icon={User} tone="users">用户</Th>
+          {advisor && <D1AdvisorTh />}
+          <Th>网络</Th>
           <Th align="right" icon={Coins} tone="money">净额（USDT）</Th>
           <Th>状态</Th>
           <Th>发现 · 入账（{zone}）</Th>
           <Th sticky="end" align="right">操作</Th>
         </tr></thead>
         <tbody>
-          {loading && !page ? <TableLoading columns={6} rows={4} />
-            : error ? <TableMessage columns={6} role="alert">入金记录读取失败。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
-              : page && !page.available ? <TableMessage columns={6} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
-                : items.length === 0 ? <TableMessage columns={6} role="status">暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。</TableMessage>
+          {loading && !page ? <TableLoading columns={columns} rows={4} />
+            : error ? <TableMessage columns={columns} role="alert">入金记录读取失败。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
+              : page && !page.available ? <TableMessage columns={columns} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
+                : items.length === 0 ? <TableMessage columns={columns} role="status">暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
-                    <Td><Cell main={item.userId} sub={rowNetwork(item) ?? "网络待核实"} /></Td>
+                    <Td><D1UserCell row={item} href={userHref(item.userId)} /></Td>
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} /></Td>}
+                    <Td><Cell main={rowNetwork(item) ?? "网络待核实"} /></Td>
                     <Td align="right"><Cell num main={usdt(item.netAmount)} sub={`毛额 ${usdt(item.grossAmount)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} /></Td>
                     <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
@@ -337,9 +346,10 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
       {row && <>
         <JudgmentPoints rows={[
           { label: "净额", icon: Coins, tone: "money", value: `${usdt(row.netAmount)} USDT`, reason: `毛额 ${usdt(row.grossAmount)} · 手续费 ${usdt(row.feeAmount)}` },
-          { label: "用户", value: row.userId, reason: rowNetwork(row) ?? "网络待核实" },
+          { label: "网络", value: rowNetwork(row) ?? "网络待核实" },
           { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: row.depositNo ? `充值单 ${row.depositNo}` : undefined },
         ]} />
+        <D1UserBlock row={row} href={userHref(row.userId)} />
         <Fold inset title="链上交易" summary={`确认数 ${row.confirmations}`}>
           <KeyValues rows={[
             { key: "tx", label: "交易哈希", value: row.txid, mono: true },

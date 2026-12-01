@@ -2,7 +2,7 @@
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Coins, FileText, Hash, ListChecks, RefreshCw, Scale, Settings2, ShieldAlert } from "lucide-react";
+import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, JudgmentPoints, KeyValues,
   Notice, PageHeader, PageTabs, Pager, Panel, Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
@@ -43,6 +43,8 @@ import {
   type PageResult,
 } from "@/lib/admin/d-client";
 import type { DCtx } from "./types";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, hasAdvisor } from "./d1-user";
+import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const depositChannelText = (value: string) => ({vietqr:"银行卡支付",bank:"银行转账",card:"国际卡刷卡",trc20:"USDT（TRC20）",bep20:"USDT（BEP20）",erc20:"USDT（ERC20）",hdpay:"银行卡支付",cregis:"USDT 链上充值"} as Record<string,string>)[value.toLowerCase()] ?? value;
 const FLOW_TABS = [
@@ -278,6 +280,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const [bankPending, setBankPending] = useState(listD1PendingBankOrderCommands);
   const [bankKey, setBankKey] = useState(0);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
+  const userHref = useD1UserDetailHref();
   const [reconOpen, setReconOpen] = useState<boolean | null>(null);
   const overviewSeq = useRef(0), flowSeq = useRef(0);
 
@@ -552,6 +555,8 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
       : hasDiff ? "有通道没对上，要挂账"
         : registered ? `没有待挂账的差异；${registered} 个通道的差异已挂账，金额仍对不上` : "今天的通道金额与笔数都一致";
   const flowRecords = flows?.records ?? [];
+  const flowAdvisor = hasAdvisor(flowRecords);
+  const flowColumns = 6 + (flowAdvisor ? 1 : 0);
   const flowIndex = flowRecords.findIndex(flow => flow.depositNo === flowSelected);
   const flow = flowIndex >= 0 ? flowRecords[flowIndex] : null;
   const zone = zoneLabel();
@@ -655,18 +660,22 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
         <Table label="充值流水" aria-busy={flowsLoading}>
           <thead><tr>
             <Th sticky="start">充值单 · 提交时间（{zone}）</Th>
-            <Th>用户 · 通道</Th>
+            <Th icon={User} tone="users">用户</Th>
+            {flowAdvisor && <D1AdvisorTh />}
+            <Th>通道</Th>
             <Th align="right" icon={Coins} tone="money">金额</Th>
             <Th>状态</Th>
             <Th sticky="end" align="right">操作</Th>
           </tr></thead>
           <tbody>
-            {flowsLoading ? <TableLoading columns={5} rows={5} />
-              : flowsError ? <TableMessage columns={5} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
-                : flowRecords.length === 0 ? <TableMessage columns={5} role="status">{status || query || userQuery ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
+            {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
+              : flowsError ? <TableMessage columns={flowColumns} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
+                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || userQuery ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                     <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
-                    <Td><Cell main={String(item.userId)} sub={depositChannelText(item.channel)} /></Td>
+                    <Td><D1UserCell row={item} href={userHref(item.userId)} /></Td>
+                    {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} /></Td>}
+                    <Td><Cell main={depositChannelText(item.channel)} /></Td>
                     <Td align="right"><Cell num main={`${usdt(item.amount)} ${nexGridBrandText(item.asset)}`} sub={`实收 ${usdt(item.providerReceived)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setFlowSelected(item.depositNo)}>查看详情</Button></Td>
@@ -681,9 +690,10 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
         {flow && <>
           <JudgmentPoints rows={[
             { label: "金额", icon: Coins, tone: "money", value: `${usdt(flow.amount)} ${nexGridBrandText(flow.asset)}`, reason: `支付商实收 ${usdt(flow.providerReceived)} ${nexGridBrandText(flow.asset)}` },
-            { label: "用户", icon: ListChecks, tone: "users", value: String(flow.userId), reason: `${depositChannelText(flow.channel)} · ${nexGridBrandText(flow.asset)}` },
+            { label: "通道", value: `${depositChannelText(flow.channel)} · ${nexGridBrandText(flow.asset)}` },
             { label: "状态", state: flowTone(flow.status) === "progress" ? undefined : flowTone(flow.status), value: d1StatusText(flow.status) },
           ]} />
+          <D1UserBlock row={flow} href={userHref(flow.userId)} />
           <Fold inset title="时间与交易号" summary={flow.creditedAt ? `入账 ${time(flow.creditedAt)}` : "尚未入账"}>
             <KeyValues rows={[
               { key: "proof", label: "交易号", value: flow.proof || "—", mono: !!flow.proof },

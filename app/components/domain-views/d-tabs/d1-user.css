@@ -1,0 +1,22 @@
+/* D1 用户格：头像 32 + 两行（22 + 18），不把行撑高；昵称是主信息（ST-76，同 D4 500），用户编码次、等宽（TX-28）。 */
+.d1-user { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.d1-user-avatar { display: inline-flex; flex: none; }
+.d1-user .rd-cell { max-width: 240px; }
+.d1-user .rd-cell-main { font-weight: 500; }
+.d1-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码完整显示（TX-28） */
+.d1-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+/* 专属客服列：最宽 200，放不下中间省略（同 D4 的写法；D1 列少，1440 下多给 40）。 */
+.d1-col-advisor .rd-cell { max-width: 200px; }
+.d1-mid { display: flex; min-width: 0; }
+.d1-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d1-mid-tail { flex: none; white-space: nowrap; }
+/* 抽屉用户块：标题行和「判断要点」同一档（13 / 18 弱文字），「查看用户详情」贴标题行右侧，次文字色（VS-06）。 */
+.d1-user-block { display: grid; gap: 8px; }
+.d1-user-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.d1-user-block-title { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
+.d1-user-block-link { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); white-space: nowrap; }
+.d1-user-block-body { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.d1-user-block-text { display: grid; min-width: 0; }
+.d1-user-block-name { font-weight: 500; color: var(--rd-text); overflow-wrap: anywhere; }
+.d1-user-block-sub { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); overflow-wrap: anywhere; }
+.d1-user-block [data-mono] { font-family: var(--rd-font-mono); }
