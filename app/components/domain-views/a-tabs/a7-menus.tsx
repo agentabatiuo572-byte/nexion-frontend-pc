@@ -86,7 +86,7 @@ function navPreview(tree: readonly A7MenuTreeNode[]) {
     }
   }
   // 客服排行榜按客服读权限插在客服中心里；风险提醒还要它自己的读权才进侧栏。拥有全部菜单的账号这两项权限都有。
-  const domains = resolveVisibleDomains({ role: "super", menuCodes: codes, menuNodes: nodes, authorities: ["service_m1_read", "overview_b5_read"] });
+  const domains = resolveVisibleDomains({ role: "super", menuCodes: codes, menuNodes: nodes, authorities: ["service_m1_read", "overview_b5_read", "bi_l5_read"] });
   const shownPages = new Set<string>();
   const shownDomains = new Set<string>();
   for (const domain of domains) {

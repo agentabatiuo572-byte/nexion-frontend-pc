@@ -23,10 +23,6 @@ const MY_EXPORTS_TASK = {
   title: "下载自己提交的",
   steps: ["在「导出记录」点一条看内容和进度", "提交后就能下载；没了原范围的只能看编号和状态"],
 };
-const EXPORT_APPROVALS_TASK = {
-  title: "看导出记录",
-  steps: ["点一条看提交人、范围、月份和理由", "导出不用审批；改规则前提交的明细，系统升级后自动生成"],
-};
 
 const PAGE_GUIDES: Record<string, PageGuideContent> = {
   "A3-app-versions": {
@@ -1288,8 +1284,6 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
     terms: [],
   },
   "M1-export-mine": { purpose: EXPORT_RECORDS_PURPOSE, tasks: [MY_EXPORTS_TASK], terms: [] },
-  "M1-export-approvals": { purpose: EXPORT_RECORDS_PURPOSE, tasks: [EXPORT_APPROVALS_TASK], terms: [] },
-  "M1-export-both": { purpose: EXPORT_RECORDS_PURPOSE, tasks: [MY_EXPORTS_TASK], terms: [] },
   M1: {
     purpose: "先处理客户待办，再核对分配、分组和维护记录。",
     tasks: [

@@ -7,12 +7,12 @@ import { businessStamp } from "@/lib/admin/business-time";
 import { isSupportSessionExpired, parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "@/lib/admin/m-support-client";
 import { MContentReadError } from "@/lib/admin/m-support-read-contract";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
+import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { performanceEnum as enumeration, performanceInstant as instant, performanceInteger as integer, performanceList as array, performanceMalformed as invalid, performanceObject as object, performanceText as text, performanceWindow, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
-import { PERFORMANCE_EXPORT_SUMMARY as SUMMARY, PERFORMANCE_EXPORT_DETAIL as DETAIL, PERFORMANCE_EXPORT_APPROVE as APPROVE } from "@/lib/admin/support-performance-contract";
+import { PERFORMANCE_EXPORT_SUMMARY as SUMMARY, PERFORMANCE_EXPORT_DETAIL as DETAIL } from "@/lib/admin/support-performance-contract";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
 import { roleLabel } from "@/lib/nav/console-nav";
-import { EXPORT_TYPES, ExportOutcomeUnknownError, type DecisionLookup, type ExportCheck, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportDraft, type ExportConditionDifference, type ExportSelection, type ExportVisibleReceipt, type ExportOriginal, type ExportPersona, type ExportQuery, type ExportSubmitted, type ExportTask, type ExportType, type PendingDecision, type PerfExportPorts, type SubmitLookup } from "./perf-view";
+import { EXPORT_TYPES, ExportOutcomeUnknownError, type ExportCheck, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportDraft, type ExportConditionDifference, type ExportSelection, type ExportVisibleReceipt, type ExportOriginal, type ExportQuery, type ExportSubmitted, type ExportTask, type ExportType, type PerfExportPorts, type SubmitLookup } from "./perf-view";
 
 const PATH = "/support-workbench/performance-exports";
 const TYPES = { SUMMARY, CUSTOMER_DETAIL: DETAIL, TRANSACTION_DETAIL: DETAIL } as const;
@@ -32,36 +32,33 @@ const COVERAGE_TEXT: Record<string, string> = { COMPLETE: "完整", PARTIAL: "�
 const STALE_BLOCKED = "这一版数据更新延迟，暂时不能导出。关掉这个框，在页面上刷新到最新一版后再导出。";
 const SCOPES = ["SELF", "MANAGED_GROUPS", "ALL"] as const;
 const STATES = ["PENDING_GENERATION", "PENDING_APPROVAL", "APPROVED", "REJECTED", "WITHDRAWN", "READY", "FAILED", "EXPIRED"] as const;
-const ACTIONS = ["APPROVE", "REJECT", "WITHDRAW"] as const;
-type Action = typeof ACTIONS[number];
-type View = ExportPersona["views"][number];
 type Operator = { id: string; epoch: number; name: string; authorities: readonly string[] };
 type Selection = ExportSelection;
 type Scope = Selection["scope"];
 type ScopeChoice = { scope: Scope; label: string; types: ExportType[] };
 type SubmitBody = Selection & { previewVersion: string; reason: string };
-type DecisionBody = { expectedVersion: number; reason: string; decision?: Exclude<Action, "WITHDRAW"> };
-type SavedExport = PendingMutationRecord & ({ action: "SUBMIT"; body: SubmitBody; selection: ExportQuery; acceptedRequestId?: string }
-  | { action: Action; taskId: string; body: DecisionBody });
-type SavedSubmit = Extract<SavedExport, { action: "SUBMIT" }>;
-const store = createPendingMutationStore<SavedExport>({
+type SavedSubmit = PendingMutationRecord & { action: "SUBMIT"; body: SubmitBody; selection: ExportQuery; acceptedRequestId?: string };
+const store = createPendingMutationStore<SavedSubmit>({
   storageKey: "nexion-support-performance-commands",
   retainExpiredRecords: true,
-  isValidRecord: record => typeof record.body?.reason === "string" && (record.action === "SUBMIT"
-    ? typeof record.body.previewVersion === "string" && typeof record.selection?.month === "string" && Array.isArray(record.selection.types)
-    : ACTIONS.includes(record.action) && /^[1-9]\d*$/.test(record.taskId) && Number.isSafeInteger(record.body.expectedVersion)),
+  isRetiredRecord: record => {
+    const action = (record as { action?: string } | null)?.action;
+    return action === "APPROVE" || action === "REJECT" || action === "WITHDRAW";
+  },
+  isValidRecord: record => record.action === "SUBMIT" && typeof record.body?.reason === "string"
+    && typeof record.body.previewVersion === "string" && typeof record.selection?.month === "string"
+    && Array.isArray(record.selection.types),
 });
 const pendingListeners = new Set<() => void>();
 const notifyPending = () => pendingListeners.forEach(update => update());
 
-let recovered: { owner: string; submit?: ExportDraft; decisions: Map<string, string> } | undefined;
-const decisionDraftKey = (taskId: string, action: Action) => `${taskId}:${action}`;
+let recovered: { owner: string; submit?: ExportDraft } | undefined;
 function draftsFor(operator: Operator) {
   const auth = useAdminAuth.getState();
   if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown
     || String(auth.session?.adminId) !== operator.id || auth.authEpoch !== operator.epoch) return undefined;
   const owner = `${operator.id}:${operator.epoch}`;
-  if (recovered?.owner !== owner) recovered = { owner, decisions: new Map() };
+  if (recovered?.owner !== owner) recovered = { owner };
   return recovered;
 }
 
@@ -196,7 +193,6 @@ function parsePreview(value: unknown) {
   const items = array(row.items, value => {
     const item = object(value);
     const type = enumeration(item.type, EXPORT_TYPES);
-    if (bool(item.requiresApproval) !== (type !== "SUMMARY")) invalid("export.approval");
     const rows = nullableNumber(item.availableRows), limit = integer(item.limit);
     const reasons = array(item.reasonCodes, text);
     const coverage = item.coverage === null ? null : enumeration(object(item.coverage).status, ["COMPLETE", "PARTIAL", "UNKNOWN", "FAILED"]);
@@ -240,11 +236,6 @@ function taskParser(operator: Operator) {
     const mine = requesterId === operator.id;
     const reasons = array(row.reasonCodes, text);
     const window = row.window === null ? null : performanceWindow(row.window);
-    const capabilities = object(row.decisionCapabilities);
-    const approve = object(capabilities.APPROVE), reject = object(capabilities.REJECT);
-    const canApprove = bool(approve.available) && operator.authorities.includes(APPROVE) && !mine;
-    const canReject = bool(reject.available) && operator.authorities.includes(APPROVE) && !mine;
-    const reason = nullableText(approve.reasonCode);
     const approvalTime = row.approvedAt === null ? undefined : instant(row.approvedAt);
     const scopeLost = row.scope === null;
     const requesterName = scopeLost ? "" : optionalName(row.requesterName);
@@ -270,8 +261,6 @@ function taskParser(operator: Operator) {
       decidedAtRaw: approvalTime ? Date.parse(approvalTime) : undefined,
       decisionReason: row.decisionReason == null ? undefined : text(row.decisionReason), failure,
       canDownload: bool(row.canDownload) && mine && operator.authorities.includes(TYPES[type]),
-      canApprove, canReject, canWithdraw: bool(row.canWithdraw) && mine && operator.authorities.includes(DETAIL),
-      approveBlocked: canApprove ? undefined : reason === "EXPORT_SCOPE_CHANGED" || reason === "EXPORT_APPLICANT_INELIGIBLE" ? "申请人已没有这个范围的导出权限" : "当前不能批准",
       scopeLost,
     };
   };
@@ -281,19 +270,14 @@ const uncheckedItems = (types: readonly ExportType[]) => types.map(type => ({
   type, grain: GRAIN[type], limit: 0, columns: columns(null, type), check: { state: "unchecked" as const },
 }));
 const fingerprint = (query: ExportQuery) => JSON.stringify([query.month, query.scope, [...query.types].sort()]);
-const originalFields = (row: SavedExport) => ({ operationId: row.commandKey, createdAt: row.createdAt, expiresAt: row.expiresAt });
-type SavedDecision = Extract<SavedExport, { taskId: string }>;
-const decisionLane = (row: SavedDecision): View => row.action === "WITHDRAW" ? "MINE" : "APPROVALS";
-const pendingDecision = (row: SavedDecision, visible: boolean): PendingDecision =>
-  ({ ...originalFields(row), taskId: row.taskId, decision: row.action, objectHidden: !visible,
-    reason: visible ? row.body.reason : undefined, at: businessStamp(row.createdAt) });
-function restoredDraft(row: Extract<SavedExport, { action: "SUBMIT" }>): ExportDraft {
+const originalFields = (row: SavedSubmit) => ({ operationId: row.commandKey, createdAt: row.createdAt, expiresAt: row.expiresAt });
+function restoredDraft(row: SavedSubmit): ExportDraft {
   const { month, scope, types, reason } = row.body;
   return { reason, query: row.selection, selection: { month, scope, types } };
 }
-const updateOriginal = (row: SavedExport) => { store.remember(row.fingerprint, row.commandKey, row); notifyPending(); };
-const forget = (row: SavedExport) => { store.forget(row.fingerprint, row.commandKey); notifyPending(); };
-const save = (slot: string, extra: Omit<Extract<SavedExport, { action: "SUBMIT" }>, keyof PendingMutationRecord> | Omit<Extract<SavedExport, { taskId: string }>, keyof PendingMutationRecord>) => {
+const updateOriginal = (row: SavedSubmit) => { store.remember(row.fingerprint, row.commandKey, row); notifyPending(); };
+const forget = (row: SavedSubmit) => { store.forget(row.fingerprint, row.commandKey); notifyPending(); };
+const save = (slot: string, extra: PendingMutationExtra<SavedSubmit>) => {
   if (store.get(slot)) throw new ExportOutcomeUnknownError("请先查询原操作。");
   const key = crypto.randomUUID();
   store.remember(slot, key, extra);
@@ -316,11 +300,6 @@ export function isExportPermissionDenied(error: unknown) {
   const status = apiStatus(error);
   return status === 403
     && ["PERMISSION_DENIED", "ADMIN_PASSWORD_CHANGE_REQUIRED", "无权限访问"].includes(error.backendMessage ?? "");
-}
-
-export function exportDecisionConflict(error: unknown) {
-  return error instanceof SupportClientError && apiStatus(error) === 409
-    && ["EXPORT_TASK_VERSION_CHANGED", "EXPORT_INVALID_STATE", "EXPORT_APPLICANT_INELIGIBLE", "EXPORT_SCOPE_CHANGED"].includes(error.backendMessage ?? "");
 }
 
 export function exportTaskHidden(error: unknown) {
@@ -347,11 +326,6 @@ function writeError(error: unknown) {
   return error;
 }
 
-function canRecover(record: SavedExport, authorities: readonly string[]) {
-  return record.action === "SUBMIT" ? authorities.includes(SUMMARY) || authorities.includes(DETAIL)
-    : authorities.includes(record.action === "WITHDRAW" ? DETAIL : APPROVE);
-}
-
 export const NO_EXPORT_GROUP_REASON = "没有负责的组，暂时不能导出";
 /** 业绩数据升级中，后端不接新的导出（预检写 EXPORT_GENERATION_UPGRADING）：页头「导出业绩」禁用，升级完恢复。 */
 export const UPGRADING_EXPORT_REASON = "数据正在升级，升级完才能导出";
@@ -364,14 +338,14 @@ function exportAvailability(options: Options | null | undefined) {
   };
 }
 
-const readExportView = (view: View, signal: AbortSignal) => read(`?view=${view}&pageNum=1&pageSize=1`, value => {
+const readMineTotal = (signal: AbortSignal) => read("?view=MINE&pageNum=1&pageSize=1", value => {
   const row = object(value);
   array(row.records, object);
   return integer(row.total);
 }, signal);
 
-function keepExportView(result: PromiseSettledResult<number | null>) {
-  if (result.status === "fulfilled") return result.value !== null;
+function keepMineView(result: PromiseSettledResult<number>) {
+  if (result.status === "fulfilled") return true;
   const status = result.reason instanceof SupportClientError ? apiStatus(result.reason) : undefined;
   return !isExportPermissionDenied(result.reason) && (status === undefined || status === 408 || status >= 500);
 }
@@ -379,82 +353,62 @@ function keepExportView(result: PromiseSettledResult<number | null>) {
 export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0): PerfExportPorts | null | undefined {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   const active = useAdminAuth(state => state.isAuthenticated && !state.logoutPending && !state.logoutUnknown);
-  const [access, setAccess] = useState<{ key: string; options: Options | null | undefined; views: View[]; verifiedViews: View[]; mineTotal?: number } | null>(null);
+  const [access, setAccess] = useState<{ key: string; options: Options | null | undefined; canReadMine: boolean; mineTotal?: number } | null>(null);
   const [revision, setRevision] = useState(0);
   const key = `${session?.adminId}:${epoch}:${session?.authorities.join(",")}:${scopeRevision}:${revision}`;
   const authorized = active && !!session && !session.passwordChangeRequired
     && session.authorities.some(code => code === "service_m1_read" || code === "service_m3_read");
   const canRequest = !!session && (session.authorities.includes(SUMMARY) || session.authorities.includes(DETAIL));
-  const canReview = !!session?.authorities.includes(APPROVE);
-  const eligibleViews = useMemo<View[]>(() => [
-    ...(canRequest ? ["MINE" as const] : []), ...(canReview ? ["APPROVALS" as const] : []),
-  ], [canRequest, canReview]);
   const name = session?.operator || session?.username || "";
   useEffect(() => {
     const controller = new AbortController();
-    if (!authorized || !session || !canRequest && !canReview) return;
+    if (!authorized || !canRequest) return;
     const signal = controller.signal;
     void Promise.allSettled([
-      // 选项只决定能不能发起导出：等久了就按没读到处理，不挡住已经读到的「我的申请」「待我审批」。
-      canRequest ? read("/options", parseOptions, AbortSignal.any([signal, AbortSignal.timeout(10_000)])) : Promise.resolve(null),
-      canRequest ? readExportView("MINE", signal) : Promise.resolve(null),
-      canReview ? readExportView("APPROVALS", signal) : Promise.resolve(null),
-    ] as const).then(([options, mine, approvals]) => {
+      // 选项只决定能不能发起导出，和导出记录分别读取。
+      read("/options", parseOptions, AbortSignal.any([signal, AbortSignal.timeout(10_000)])),
+      readMineTotal(signal),
+    ] as const).then(([options, mine]) => {
       if (signal.aborted) return;
-      const views: View[] = [];
-      if (canRequest && keepExportView(mine)) views.push("MINE");
-      if (canReview && keepExportView(approvals)) views.push("APPROVALS");
-      const mineTotal = mine.status === "fulfilled" ? mine.value ?? undefined : undefined;
-      const verifiedViews = views.filter(view => view === "MINE" ? mineTotal !== undefined : approvals.status === "fulfilled" && approvals.value !== null);
+      const mineTotal = mine.status === "fulfilled" ? mine.value : undefined;
       const exportOptions = options.status === "fulfilled" ? options.value : isExportPermissionDenied(options.reason) ? null : undefined;
-      setAccess({ key, options: exportOptions, views, verifiedViews, mineTotal });
+      setAccess({ key, options: exportOptions, canReadMine: keepMineView(mine), mineTotal });
     });
     return () => controller.abort();
-  }, [authorized, canRequest, canReview, key]);
-  const retryUnverifiedViews = useEffectEvent(async (signal: AbortSignal) => {
-    if (access?.key !== key) return;
-    const pending = access.views.filter(view => !access.verifiedViews.includes(view));
-    if (!pending.length) return;
-    const results = await Promise.allSettled(pending.map(view => readExportView(view, signal)));
+  }, [authorized, canRequest, key]);
+  const retryMineView = useEffectEvent(async (signal: AbortSignal) => {
+    if (access?.key !== key || !access.canReadMine || access.mineTotal !== undefined) return;
+    const [mine] = await Promise.allSettled([readMineTotal(signal)]);
     if (signal.aborted) return;
-    const confirmed = pending.filter((_, index) => results[index].status === "fulfilled");
-    const denied = pending.filter((_, index) => !keepExportView(results[index]));
-    if (!confirmed.length && !denied.length) return;
-    const mine = results[pending.indexOf("MINE")];
-    setAccess(current => {
-      if (current?.key !== key) return current;
-      const views = current.views.filter(view => !denied.includes(view));
-      return {
-        ...current, views,
-        verifiedViews: views.filter(view => current.verifiedViews.includes(view) || confirmed.includes(view)),
-        mineTotal: mine?.status === "fulfilled" ? mine.value : current.mineTotal,
-      };
-    });
+    setAccess(current => current?.key === key ? {
+      ...current,
+      canReadMine: keepMineView(mine),
+      mineTotal: mine.status === "fulfilled" ? mine.value : current.mineTotal,
+    } : current);
   });
   useEffect(() => {
     if (!recordsRefresh) return;
     const controller = new AbortController();
-    void retryUnverifiedViews(controller.signal);
+    void retryMineView(controller.signal);
     return () => controller.abort();
   }, [key, recordsRefresh]);
   const accessReady = access?.key === key;
   const operations = useMemo(() => {
-    if (!authorized || !session || !accessReady) return;
-    return exportPorts({ id: String(session.adminId), epoch, name, authorities: session.authorities }, eligibleViews,
+    if (!authorized || !canRequest || !session || !accessReady) return;
+    return exportPorts({ id: String(session.adminId), epoch, name, authorities: session.authorities },
       () => { setAccess(null); setRevision(value => value + 1); },
       options => setAccess(current => current?.key === key ? { ...current, options } : current),
       total => setAccess(current => current?.key === key && current.mineTotal !== total ? { ...current, mineTotal: total } : current));
-  }, [authorized, epoch, key, name, eligibleViews, accessReady]);
+  }, [authorized, canRequest, epoch, key, name, accessReady]);
   return useMemo(() => {
-    if (!authorized || !canRequest && !canReview) return null;
+    if (!authorized || !canRequest) return null;
     if (!operations || !access) return undefined;
-    const { views } = access;
-    if (access.options === null && !views.length) return null;
-    return { ...operations, persona: { name, views, verifiedViews: access.verifiedViews, mineTotal: access.mineTotal, ...exportAvailability(access.options) } };
-  }, [authorized, canRequest, canReview, operations, access, name]);
+    if (access.options === null && !access.canReadMine) return null;
+    return { ...operations, persona: { canReadMine: access.canReadMine, mineTotal: access.mineTotal, ...exportAvailability(access.options) } };
+  }, [authorized, canRequest, operations, access]);
 }
 
-function exportPorts(operator: Operator, views: View[], invalidateAccess: () => void, updateOptions: (options: Options) => void,
+function exportPorts(operator: Operator, invalidateAccess: () => void, updateOptions: (options: Options) => void,
   updateMineTotal: (total: number) => void): Omit<PerfExportPorts, "persona"> {
   let choices = new Map<string, ScopeChoice>();
   let latest: { id: string; payload: Selection; preview: Preview } | undefined;
@@ -464,15 +418,6 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
   let lastVisible: (ExportVisibleReceipt & { operationId: string }) | undefined;
   const readOriginalScopeLabel = async (selection: Selection, signal?: AbortSignal) =>
     originalScopeLabel(await read("/options", parseOptions, signal), selection, operator.authorities);
-  // A persisted operation preserves intent, never proof of this session's object access.
-  const visibleDecisions = new Set<string>();
-  const setTaskVisible = (taskId: string, visible: boolean) => {
-    if (visible === visibleDecisions.has(taskId)) return;
-    if (visible) visibleDecisions.add(taskId);
-    else visibleDecisions.delete(taskId);
-    notifyPending();
-  };
-  const accessDenied = (error: unknown) => exportTaskHidden(error) || isExportPermissionDenied(error);
   const parseTask = taskParser(operator);
   const parseBatch = (value: unknown): { requestId: string; rows: ExportSubmitted[] } => {
     const row = object(value);
@@ -480,20 +425,17 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
     const rows = array(row.items, value => {
       const task = parseTask(value);
       if (!task.mine) invalid("export.batchOwner");
+      // A legacy PENDING_APPROVAL item is still a confirmed submission.
       const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost } = task;
       return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost };
     });
     return { requestId, rows };
   };
-  const mySubmit = () => store.list().find(row => row.action === "SUBMIT" && canRecover(row, operator.authorities));
+  const mySubmit = () => store.list()[0];
   const readTask = (taskId: string) => read(`/${id(taskId)}`, value => {
     const task = parseTask(value);
     if (task.taskId !== taskId) invalid("export.taskIdentity");
-    setTaskVisible(taskId, !task.scopeLost);
     return task;
-  }).catch(error => {
-    if (accessDenied(error)) setTaskVisible(taskId, false);
-    throw error;
   });
   const requestPreview = async (query: ExportQuery, includeOthers = false) => {
     const sequence = ++previewSequence;
@@ -503,7 +445,7 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
     const selection: Selection = { month: query.month, scope: choice.scope, types: EXPORT_TYPES.filter(type => query.types.includes(type)) };
     const catalog = includeOthers && selection.types.length !== choice.types.length
       ? { ...selection, types: choice.types } : selection;
-    // 预检只读，和其他读取一样有时限；提交、批准、撤回这些写入不加。
+    // 预检只读，和其他读取一样有时限；提交导出不加。
     const display = await post("/preview", catalog, parsePreview, undefined, AbortSignal.timeout(READ_LIMIT_MS));
     if (display.items.some(item => item.reasons.includes("PERMISSION_DENIED"))) throw new Error("ADMIN_PERMISSION_DENIED");
     const accepted = selection.types.length && catalog !== selection ? await post("/preview", selection, parsePreview, undefined, AbortSignal.timeout(READ_LIMIT_MS)) : display;
@@ -551,39 +493,6 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
       throw writeError(error);
     }
   };
-  const deliverDecision = async (record: Extract<SavedExport, { taskId: string }>) => {
-    let written: ExportTask;
-    try {
-      const path = record.action === "WITHDRAW" ? "withdraw" : "decision";
-      written = await post(`/${record.taskId}/${path}`, record.body, parseTask, record.commandKey);
-      if (written.taskId !== record.taskId || written.version <= record.body.expectedVersion
-        || (record.action === "REJECT" ? written.state !== "REJECTED" : record.action === "WITHDRAW" ? written.state !== "WITHDRAWN" : !["APPROVED", "READY", "FAILED"].includes(written.state))) invalid("export.decisionOutcome");
-    } catch (error) {
-      if (isSupportSessionExpired(error)) throw error;
-      if (outcomeUnknown(error)) throw new ExportOutcomeUnknownError("没收到结果，请查询原操作。");
-      if (exportDecisionConflict(error)) draftsFor(operator)?.decisions.set(decisionDraftKey(record.taskId, record.action), record.body.reason);
-      forget(record);
-      throw writeError(error);
-    }
-    const fresh = await readTask(record.taskId).catch(error => {
-      if (isExportPermissionDenied(error)) throw writeError(error);
-      if (exportTaskHidden(error)) throw error;
-      return null;
-    });
-    if (!fresh || fresh.version < written.version || fresh.state === "PENDING_APPROVAL") throw new ExportOutcomeUnknownError("最新状态暂时无法确认，请查询原操作。");
-    forget(record);
-    return fresh;
-  };
-  const decision = (task: ExportTask, action: Action, reason: string) => {
-    if (!(action === "APPROVE" ? task.canApprove : action === "REJECT" ? task.canReject : task.canWithdraw)) throw new Error("当前不能处理这条申请。");
-    const body = { expectedVersion: task.version, reason, ...(action === "WITHDRAW" ? {} : { decision: action }) };
-    const slot = `task:${task.taskId}`;
-    const key = save(slot, { action, taskId: task.taskId, body });
-    draftsFor(operator)?.decisions.delete(decisionDraftKey(task.taskId, action));
-    const record = store.list().find(row => row.commandKey === key);
-    if (!record || record.action === "SUBMIT") return invalid("export.savedDecision");
-    return deliverDecision(record);
-  };
   return {
     invalidateAccess,
     async open(initial) {
@@ -594,7 +503,7 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
       months = options.months.map(month => month.value);
       restoration = undefined;
       const original = mySubmit();
-      if (original?.action === "SUBMIT") return originalDialog(options, original, operator, choices);
+      if (original) return originalDialog(options, original, operator, choices);
       const retained = draftsFor(operator)?.submit;
       const draft = retained && visibleOriginalScope(options, retained.selection, operator.authorities) ? retained : undefined;
       const differences: ExportConditionDifference[] = [];
@@ -651,24 +560,23 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
       const drafts = draftsFor(operator);
       if (drafts) delete drafts.submit;
       const record = store.list().find(row => row.commandKey === key);
-      if (!record || record.action !== "SUBMIT") return invalid("export.savedSubmission");
+      if (!record) return invalid("export.savedSubmission");
       return deliverSubmit(record);
     },
     pendingSubmit() {
       const original = mySubmit();
-      return original?.action === "SUBMIT" ? { ...originalFields(original), ...restoredDraft(original), acceptedRequestId: original.acceptedRequestId } : undefined;
+      return original ? { ...originalFields(original), ...restoredDraft(original), acceptedRequestId: original.acceptedRequestId } : undefined;
     },
     async canShowOriginalSubmit(selection, signal) {
       return (await readOriginalScopeLabel(selection, signal)) !== undefined;
     },
-    recoveredDecision: (taskId, action) => draftsFor(operator)?.decisions.get(decisionDraftKey(taskId, action)),
     subscribePending(update) {
       pendingListeners.add(update);
       return () => { pendingListeners.delete(update); };
     },
     async lookupSubmit(): Promise<SubmitLookup> {
       const original = mySubmit();
-      if (original?.action !== "SUBMIT") return { kind: "missing" };
+      if (!original) return { kind: "missing" };
       const previous = lastVisible?.operationId === original.commandKey ? lastVisible : undefined;
       const verifyOriginal = async () => {
         try {
@@ -719,64 +627,17 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
         return { kind: "check-failed" };
       }
     },
-    tasks(view, page, pageSize, signal) {
-      if (!views.includes(view)) throw new Error("当前没有查看权限。");
-      return read(`?view=${view}&pageNum=${page}&pageSize=${pageSize}`, value => {
+    tasks(page, pageSize, signal) {
+      return read(`?view=MINE&pageNum=${page}&pageSize=${pageSize}`, value => {
         const row = object(value);
         if (integer(row.pageNum) !== page || integer(row.pageSize) !== pageSize) invalid("export.taskPage");
         return { rows: array(row.records, parseTask), total: integer(row.total) };
       }, signal).then(result => {
-        if (view === "MINE" && !signal?.aborted) updateMineTotal(result.total);
+        if (!signal?.aborted) updateMineTotal(result.total);
         return result;
-      }).catch(error => {
-        if (!signal?.aborted && accessDenied(error)) {
-          for (const record of store.list()) {
-            if (record.action !== "SUBMIT" && decisionLane(record) === view) setTaskVisible(record.taskId, false);
-          }
-        }
-        throw error;
       });
     },
     task: readTask,
-    decide: decision,
-    withdraw: (task, reason) => decision(task, "WITHDRAW", reason),
-    async lookupDecision(pending): Promise<DecisionLookup> {
-      const row = store.list().find(record => record.commandKey === pending.operationId);
-      if (!row || row.action === "SUBMIT" || row.taskId !== pending.taskId || row.action !== pending.decision) return { kind: "failed", text: "找不到本标签页保存的原操作。" };
-      const command = row.action === "WITHDRAW" ? "WITHDRAW" : "DECISION";
-      const hidden = (): DecisionLookup => {
-        setTaskVisible(row.taskId, false);
-        return { kind: "hidden", text: "这条申请现在不在你能看的范围内，原操作继续保留。" };
-      };
-      if (!canRecover(row, operator.authorities)) return hidden();
-      try {
-        const found = await receipt(`/${row.taskId}/command-receipt?command=${command}`, row.commandKey);
-        if (found.status === "SUCCEEDED") {
-          const response = parseTask(found.task);
-          if (found.action !== row.action || found.acceptedVersion !== row.body.expectedVersion + 1 || response.taskId !== row.taskId) return { kind: "mismatch", text: "这条申请的状态对不上这次操作，继续核对，先保持锁定。" };
-          // 只有审批回执直接证明看得到；撤回的成功回执交给下面的详情读取去证明。
-          if (command === "DECISION") setTaskVisible(row.taskId, !response.scopeLost);
-          const task = await readTask(row.taskId);
-          if (task.version < response.version || task.state === "PENDING_APPROVAL") return { kind: "pending", text: "还没查到这次操作的结果，先保持锁定。" };
-          forget(row);
-          return { kind: "matched", task, text: "已查到这次操作。" };
-        }
-        if (found.status === "FAILED" || found.status === "CONFIRMED_NOT_EXECUTED") {
-          draftsFor(operator)?.decisions.set(decisionDraftKey(row.taskId, row.action), row.body.reason);
-          forget(row);
-          return { kind: "cleared", text: "这次操作未执行，原理由已保留，可以重新确认。" };
-        }
-        enumeration(found.status, ["UNKNOWN", "PROCESSING"]);
-        // 审批（批准、驳回）的回执 200 之前，后端已核过审批权、对象和当前组（SupportPerformanceExportService.java:293–327），证明看得到。
-        // 撤回的回执申请人用瘦身权限也能查到，证明不了完整范围，继续遮住。
-        if (command === "DECISION") setTaskVisible(row.taskId, true);
-        if (isRetryExpired(row)) return { kind: "expired", text: RETRY_EXPIRED_TEXT };
-        return { kind: "pending", text: "还没查到这次操作的结果，先保持锁定，稍后再查。" };
-      } catch (error) {
-        if (accessDenied(error)) return hidden();
-        throw error;
-      }
-    },
     async download(taskId): Promise<ExportDownload> {
       const unavailable = (task: ExportTask): ExportDownload | undefined => {
         if (task.state === "EXPIRED") return { kind: "expired", task };
@@ -824,7 +685,5 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
         }
       }
     },
-    pendingDecisions: () => store.list().flatMap(record => record.action === "SUBMIT" ? []
-      : [pendingDecision(record, canRecover(record, operator.authorities) && visibleDecisions.has(record.taskId))]),
   };
 }

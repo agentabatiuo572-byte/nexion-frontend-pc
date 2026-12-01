@@ -98,54 +98,11 @@ export function TaskStatusTag({ task, unknown }: { task: LExportTask; unknown?: 
   );
 }
 
-/* ---------------- 待放行卡 ---------------- */
-
-export function PendingCard({ task, title, source, scope, fields, requester, action, unknown }: {
-  task: LExportTask;
-  title: string;
-  source: string;
-  scope: string;
-  fields: string;
-  /** 没有放行权限时接口不给是不是本人，不显示这一行。 */
-  requester?: ReactNode;
-  action: ReactNode;
-  unknown?: boolean;
-}) {
-  return (
-    <li className="l5-pending-card">
-      <div className="l5-pending-head">
-        <IconTile tone="warn" icon={LockKeyhole} size={28} />
-        <span className="l5-pending-title">
-          <span className="l5-pending-name">{title}</span>
-          <span className="l5-pending-id" data-mono="">{task.id}</span>
-        </span>
-        <TaskStatusTag task={task} unknown={unknown} />
-      </div>
-      <dl className="l5-pending-facts">
-        <div><dt>来源</dt><dd>{source}</dd></div>
-        <div><dt>范围</dt><dd title={scope}>{scope}</dd></div>
-        <div><dt>内容</dt><dd title={fields}>{fields}</dd></div>
-        <div><dt>行数</dt><dd data-num="">{task.rows === "—" ? <span className="l5-weak">—</span> : <>{rowsText(task.rows)} 行</>}</dd></div>
-        <div><dt>脱敏</dt><dd><MaskTag mask={task.mask} /></dd></div>
-        {requester !== undefined && <div><dt>申请人</dt><dd>{requester}</dd></div>}
-        <div><dt>申请时间</dt><dd data-num=""><ListTime value={task.requestedAt} full /></dd></div>
-      </dl>
-      <div className="l5-pending-foot">{action}</div>
-    </li>
-  );
-}
-
-/* ---------------- 结果未知（放行、重新发起会改任务状态，按 R1） ---------------- */
-
 export type L5RecoveryItem = {
   key: string;
   reportId: string;
   /** 哪一份导出：任务名字，比如「脱敏资金明细」。 */
   title: string;
-  /** 做的是什么：放行 / 重新发起。 */
-  action: "放行" | "重新发起";
-  /** 谁申请的：接口只说是不是你本人，这里照写。 */
-  requester: string;
   /** 本机保存原请求的时间（毫秒）。 */
   submittedAt: number;
   expired?: boolean;
@@ -162,9 +119,9 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
       <ul className="l5-recovery" aria-label="结果未知的操作">
         {rows.map((row) => (
           <li key={row.key}>
-            <span className="l5-recovery-name">{row.action}「{row.title}」</span>
+            <span className="l5-recovery-name">重新发起「{row.title}」</span>
             <span className="l5-recovery-who" data-mono="">{row.reportId}</span>
-            <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> {row.action}</span>
+            <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> 重新发起</span>
             <span className="l5-recovery-state">{row.expired
               ? <StatusTag tone="neutral" icon={Hourglass} explain="原请求超过 24 小时，不能再重试，只能查询。">已过期</StatusTag>
               : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>

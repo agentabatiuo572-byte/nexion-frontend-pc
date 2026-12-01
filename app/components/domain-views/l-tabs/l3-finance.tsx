@@ -78,7 +78,7 @@ const COVERAGE_UNREAD_NOTE = "这次读到的覆盖率没有确认按有效价�
 
 type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
-  | { kind: "detail-done" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
+  | { kind: "detail-submitted" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
 
 export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
@@ -128,11 +128,11 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     l3DetailCommands.forget(record.fingerprint, record.commandKey);
     syncDetail();
     await ctx.reloadBi?.();
-    const pendingNow = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
-    ctx.toast(pendingNow ? "已提交，系统升级后自动变成可下载"
+    const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
+    ctx.toast(legacyPending ? "已提交，系统升级后自动变成可下载"
       : receipt.status === "READY" ? `资金明细已生成，到「${exportPageName}」下载` : `资金明细导出已核对，当前状态到「${exportPageName}」查看`);
-    setOutcome(pendingNow
-      ? { kind: "detail-done", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
+    setOutcome(legacyPending
+      ? { kind: "detail-submitted", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
       : null);
   };
 
@@ -338,8 +338,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             throw error;
           }
           if (original || receipt.replayed) {
-            // The replay proves creation, not the current approval state. Never
-            // turn its historical PENDING_CONFIRM receipt into a live status.
+            // A replay confirms creation. Read the report for its current status.
             l3DetailCommands.remember(record.fingerprint, record.commandKey, { owner: record.owner, request: record.request, reportId: receipt.reportId });
             syncDetail();
             if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
@@ -428,7 +427,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     );
     if (!("range" in outcome)) return null;
     const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单 ${outcome.ticket}`;
-    if (outcome.kind === "detail-done") return (
+    if (outcome.kind === "detail-submitted") return (
       <Notice tone="neutral" title="已提交，系统升级后自动变成可下载" action={close} actionBelow>
         <p>{request}</p>
         <p>不用处理。{exportPageLink(`到「${exportPageName}」看状态`)}</p>

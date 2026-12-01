@@ -14,7 +14,7 @@ import {
   ScrollText, ShieldCheck, ShieldQuestion,
 } from "lucide-react";
 import {
-  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, IconTile, IrreversibleTag, Notice, PageHeader, PageTabs, Panel,
+  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel,
   Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -36,7 +36,7 @@ import {
   isLOutcomeUnknownError,
   createL5SummaryReport,
   lBiActions,
-  submitL5TaskAction,
+  submitL5TaskRerun,
   type AdminPage,
   type L2FunnelQuery,
   type LExportAuditRow,
@@ -151,8 +151,12 @@ function legacyScopeText(value: string): string {
 
 type ExportParam = { k: string; v: string; fixed?: boolean; cur?: string; s: string };
 
-/** 导出任务状态筛选(索引 = filter 状态值;label 同时用于按钮文本与切换 toast)。 */
-const L5_TASK_FILTERS = ["全部", "待放行", "生成中", "已就绪"] as const;
+const L5_TASK_FILTERS = [
+  { value: "", label: "全部" },
+  { value: "GENERATING", label: "生成中" },
+  { value: "READY", label: "已就绪" },
+] as const;
+type L5TaskFilter = typeof L5_TASK_FILTERS[number]["value"];
 const isNetworkTree = (task: LExportTask) => task.reportType === "NETWORK_TREE";
 /** 团队关系明细的列名按文件里的叫法翻：V-Rank 是会员等级，团队GMV 是关系记录上的累计量，不是已支付成交额；部分脱敏另有一行写。 */
 const fieldsText = (task: LExportTask) => isNetworkTree(task)
@@ -195,7 +199,7 @@ type RefTab = "tasks" | "rules" | "masks" | "audit";
 export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const { toast } = ctx;
   const reach = useReach();
-  const [filter, setFilter] = useState(0);
+  const [filterStatus, setFilterStatus] = useState<L5TaskFilter>("");
   const [taskPageNum, setTaskPageNum] = useState(1);
   const [taskPageResult, setTaskPage] = useState<{
     source: unknown; status: string; pageNum: number; page: AdminPage<LExportTask>;
@@ -247,11 +251,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
     }
   }
-  const filterStatus =
-    filter === 1 ? "PENDING_CONFIRM,PENDING_SPLIT_CONFIRM"
-    : filter === 2 ? "GENERATING"
-    : filter === 3 ? "READY"
-    : "";
   const taskPage = taskPageResult && taskPageResult.source === data
     && taskPageResult.status === filterStatus && taskPageResult.pageNum === taskPageNum
     ? taskPageResult.page : null;
@@ -311,7 +310,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   /* ---------------- 页头、结果条：读到数据之前也要有 ---------------- */
   const exportTypes = ctx.availableAggregateExportTypes ?? [];
   const canCreateSomething = (Boolean(ctx.canExport) && exportTypes.length > 0) || Boolean(ctx.canGenerateRegulatory) || Boolean(ctx.canExportLedger);
-  const readOnly = !canCreateSomething && !ctx.canApproveExportTasks
+  const readOnly = !canCreateSomething
     ? "你只能查看；有对应导出权限的任务可以下载" : undefined;
   const scrollTo = (target: HTMLElement | null) => {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -329,7 +328,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       readOnly={readOnly}
     />
   );
-  const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilter(0); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;
+  const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilterStatus(""); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;
   const outcomeNotice = outcome && (() => {
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "summary-done") return (
@@ -350,16 +349,12 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       </Notice>
     );
   })();
-  const canApproveTask = (task: LExportTask) => isNetworkTree(task)
-    ? session?.authorities.includes("bi_l4_export_tree") === true : ctx.canApproveExportTasks;
-  const sendTaskAction = async (task: LExportTask, action: "approve" | "rerun", requester: string, reason: string, original?: PendingL5Task) => {
+  const sendTaskRerun = async (task: LExportTask, reason: string, original?: PendingL5Task) => {
     if (actionBusy.current) throw new Error(formatAdminApiError("L5_TASK_BUSY", "L5_TASK_BUSY"));
     const auth = useAdminAuth.getState().session;
-    const allowed = auth && (action === "approve"
-      ? isNetworkTree(task) ? auth.authorities.includes("bi_l4_export_tree")
-        : auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_task_approve")
-      : canAccessBiReportType(auth.role, auth.authorities, task.reportType, task.pii));
-    if (!auth || String(auth.adminId) !== owner || !allowed) throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
+    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, task.reportType, task.pii)) {
+      throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
+    }
     let record = l5TaskCommands.list().find(item => item.owner === owner && item.task.id === task.id);
     if (original) {
       if (record?.commandKey !== original.commandKey) {
@@ -372,13 +367,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       const latest = currentContext.current;
       if (refreshRequired.current || !data || latest.biData?.l5 !== data || latest.biLoading || latest.biError
         || !task.supported || !task.snapshotAvailable
-        || (action === "approve" ? task.approvalEligibility !== "ELIGIBLE" || !task.acts.includes("approve") : !task.acts.includes("retry"))) {
+        || !task.acts.includes("retry")) {
         throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
       }
-      const request = { includeSensitive: action === "approve" || task.pii, includeDecrypted: false as const, reason: reason.trim(), operator: currentAdminOperator() };
+      const action = "rerun";
+      const request = { includeSensitive: task.pii, includeDecrypted: false as const, reason: reason.trim(), operator: currentAdminOperator() };
       const fingerprint = JSON.stringify({ reportId: task.id, action, request });
       const commandKey = `l5-task-${crypto.randomUUID()}`;
-      l5TaskCommands.remember(fingerprint, commandKey, { owner, action, request, task, requester, commandOrigin: l5TaskCommandOrigin(task, action) });
+      l5TaskCommands.remember(fingerprint, commandKey, { owner, action, request, task, commandOrigin: l5TaskCommandOrigin(task) });
       record = l5TaskCommands.list().find(item => item.commandKey === commandKey);
     }
     if (!record || !l5TaskCommands.isDurablyStored(record.fingerprint, record.commandKey)) {
@@ -391,7 +387,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setBusyTask(task.id);
     try {
       try {
-        await submitL5TaskAction(record.task.id, record.action, record.request, record.commandKey);
+        await submitL5TaskRerun(record.task.id, record.request, record.commandKey);
       } catch (error) {
         const failure = error as { httpStatus?: number; apiCode?: number; reasonCode?: string };
         const rejected = original || isNetworkTree(task) ? isExplicitRejection(error)
@@ -418,8 +414,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       syncCommands();
       ctx.closeActionConfirm?.();
       await currentContext.current.reloadBi?.();
-      toast(record.action === "approve" ? `${record.task.id} 已放行 · 当前状态看任务列表`
-        : `${record.task.id} 已重新发起 · 当前状态看任务列表`);
+      toast(`${record.task.id} 已重新发起 · 当前状态看任务列表`);
     } finally {
       actionBusy.current = false;
       setBusyTask(null);
@@ -444,7 +439,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       }
       // 只有这类报表的查看权限、没有导出任务权限：读不到任务现在的状态，只说原结果查到了什么和下一步。
       if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
-        const canWrite = record.action === "approve" ? canApproveTask(record.task) : ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
+        const canWrite = ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
         const step = isRetryExpired(record) ? "已过 24 小时不能再重试，请有导出任务查看权限的同事核对。"
           : canWrite ? "24 小时内可以按原操作重试。" : "请有导出任务查看权限的同事核对。";
         notify.warn(record.task.id, `${!original ? "查询失败，这不代表没执行" : "还没查出原结果的结论"}，原请求继续保留；${step}`);
@@ -460,22 +455,19 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       setBusyTask(null);
     }
   };
-  // 放行已下线（数据导出不审批）：存着的放行原操作不在界面上列，归代码 worker 处理。
-  const recoveryRows: L5RecoveryItem[] = pendingCommands.filter(record => record.action !== "approve").map(record => {
+  const recoveryRows: L5RecoveryItem[] = pendingCommands.map(record => {
     const expired = isRetryExpired(record);
     const authority = lReportReadAuthority(record.task.reportType);
     const canRead = !!authority && session?.authorities.includes(authority) || session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read");
-    const canWrite = record.action === "approve" ? canApproveTask(record.task) : ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
+    const canWrite = ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
     return {
       key: record.commandKey, reportId: record.task.id, title: taskTitle(record.task, exportTypeText),
-      action: record.action === "approve" ? "放行" : "重新发起", requester: record.requester,
       submittedAt: record.createdAt, expired,
       actions: <>
         <Button size="sm" loading={busyTask === record.task.id} disabledReason={!canRead ? formatAdminApiError("L5_TASK_QUERY_PERMISSION", "L5_TASK_QUERY_PERMISSION") : undefined}
           onClick={() => void queryTask(record)}>查询原操作</Button>
         {!expired && <Button size="sm" disabledReason={!canWrite ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : undefined}
-          onClick={() => record.action === "approve" ? requestApproveTask(record.task, record.requester, record)
-            : void sendTaskAction(record.task, record.action, record.requester, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
+          onClick={() => void sendTaskRerun(record.task, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
       </>,
     };
   });
@@ -516,52 +508,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskTotal = taskPage?.total ?? visibleTasks.length;
   const taskPages = l5PageCount(taskTotal, taskPageSize);
   const retryTask = async (t: LExportTask) => {
-    await sendTaskAction(t, "rerun", requesterText(t), "重新生成当前报表任务");
+    await sendTaskRerun(t, "重新生成当前报表任务");
   };
   const l3Name = pageName(L3_PAGE, "财务报表");
-  function requestApproveTask(t: LExportTask, requester: string, original?: PendingL5Task) {
-    let retained = original;
-    const tree = isNetworkTree(t);
-    ctx.openActionConfirm({ briefKind: "record",
-    action: tree ? "审批团队关系明细" : "审批脱敏资金明细",
-    title: tree ? "放行团队关系明细" : "放行脱敏资金明细",
-    detail: <>任务 <span className="mono">{t.id}</span> 用的是申请时生成的那份文件；下载链接只给下载的本人用。</>,
-    effect: <><StatusTag tone="warn" icon={LockKeyhole} filled>放行后有权限的人就能下载</StatusTag><IrreversibleTag>放行后不能撤回</IrreversibleTag></>,
-    confirmTone: "danger",
-    confirmLabel: "确认放行",
-    statedBrief: {
-      impact: tree ? "放行后，有团队关系明细导出权限的管理员可以下载申请时生成的这份文件。"
-        : "放行后这份脱敏明细就能下载，不解密、不重新取数、不改余额。",
-      check: "核对范围、内容和行数是不是申请人工单里要的；看不懂就先别放行，找申请人确认。",
-    },
-    facts: (
-      <Facts>
-        <Fact k="行数" lead={t.rows !== "—"} unit={t.rows !== "—" ? "行" : undefined}>{rowsText(t.rows)}</Fact>
-        <Fact k="导出的是什么">{taskTitle(t, exportTypeText)} · <span data-mono="">{t.id}</span></Fact>
-        <Fact k="范围">{reportScopeText(t.scope)}</Fact>
-        <Fact k="内容">{fieldsText(t)}</Fact>
-        <Fact k="脱敏到什么程度" tone="warn">只隐藏用户编码，留前 2 位和后 2 位<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。</p><p>{tree ? "不导出手机号和昵称。" : "业务编号、金额、余额、交易时间都是原值；不导出手机号、昵称、备注。系统不允许解密导出。"}</p></>} /></Fact>
-        <Fact k="申请人">{requester}</Fact>
-        <Fact k="申请时间">{formatBusinessTimeCompact(t.requestedAt, "—")}（{businessZone().label}）</Fact>
-        <Fact k="放行后谁能下载">{tree ? "有团队关系明细导出权限的管理员，含申请人" : <>有资金明细导出权限的管理员，含申请人<Explain label="谁能下载" content="下载要「财务资金明细导出」权限。你放行不需要这项权限；没有它，你自己下载不了。" /></>}</Fact>
-        <Fact k="能下多久">下载链接 24 小时内有效，过期可再下载<Explain label="任务保留多久" content="系统不会按时间自动删除任务和文件，但没有承诺固定的保存期限。要长期留存，下载后自己保存。" /></Fact>
-        <Fact k="留什么记录">放行写进「{pageName(AUDIT_PAGE, "操作记录与审批")}」，每次下载也会记录</Fact>
-        <Fact k="谁能放行">{tree ? "另一位有团队关系明细导出权限的管理员" : "另一位有导出审批权限的管理员，不能是申请人"}</Fact>
-      </Facts>
-    ),
-    reasonPlaceholder: "写放行依据，例如：已核对申请人的工单号和用途",
-    reasonMin: 8,
-    reasonMax: 200,
-    getPendingReason: () => retained && l5TaskCommands.list().find(record => record.commandKey === retained?.commandKey)?.request.reason,
-    run: async (reason) => {
-      try {
-        await sendTaskAction(t, "approve", requester, reason, retained);
-      } finally {
-        retained = l5TaskCommands.list().find(record => record.owner === owner && record.task.id === t.id);
-      }
-    },
-    });
-  }
   const downloadTask = async (t: LExportTask) => {
     const auth = useAdminAuth.getState().session;
     if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, t.reportType, t.pii)) {
@@ -727,21 +676,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
 
   /* ---------------- 结论和四个数 ---------------- */
   const pending = L5_STATS.pending;
-  const isPendingCard = (t: LExportTask) => t.supported && effActs(t).includes("approve");
-  const pendingTasks = visibleTasks.filter(isPendingCard);
-  const hasApprovableTask = pendingTasks.some(t => canApproveTask(t) && t.snapshotAvailable
-    && t.approvalEligibility === "ELIGIBLE" && !recoveryIds.has(t.id));
-  const overviewPending = rows<LExportTask>(data.exportTasks).filter(isPendingCard);
-  const onlyNetworkTrees = [pendingTasks, overviewPending].some(tasks =>
-    tasks.length === pending && tasks.every(isNetworkTree));
-  const networkApprovalHint = "要有团队关系明细导出权限的管理员放行";
-  const selectFilter = (next: number) => {
-    setFilter(next);
+  const selectedFilter = L5_TASK_FILTERS.find(item => item.value === filterStatus)!;
+  const selectFilter = (next: L5TaskFilter) => {
+    setFilterStatus(next);
     setTaskPageNum(1);
-    toast(`任务列表筛选:${L5_TASK_FILTERS[next]}`);
+    toast(`任务列表筛选:${L5_TASK_FILTERS.find(item => item.value === next)?.label}`);
   };
-  const toggleFilter = (next: number) => {
-    selectFilter(filter === next ? 0 : next);
+  const toggleReadyFilter = () => {
+    selectFilter(filterStatus === "READY" ? "" : "READY");
     setRefTab("tasks");
     requestAnimationFrame(() => scrollTo(listRef.current));
   };
@@ -756,7 +698,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <Stat icon={Download} tone="role-2" label="可下载" value={String(L5_STATS.ready)} unit="份"
         sub={L5_STATS.legacyReadyWithoutSnapshot > 0 ? `另有 ${L5_STATS.legacyReadyWithoutSnapshot} 份没有文件` : undefined}
         explain="已生成、有文件的任务。链接只给你用，签发后 24 小时内有效。点这格只看已就绪的任务（含没有文件的）。"
-        onOpen={() => toggleFilter(3)} openLabel={`可下载 ${L5_STATS.ready} 份，点击只看已就绪`} selected={filter === 3} selectedText="已筛选" aria-pressed={filter === 3} />
+        onOpen={toggleReadyFilter} openLabel={`可下载 ${L5_STATS.ready} 份，点击只看已就绪`} selected={filterStatus === "READY"} selectedText="已筛选" aria-pressed={filterStatus === "READY"} />
       <Stat icon={LockKeyhole} tone="role-3" label="含隐私任务" value={String(L5_STATS.sensitive)} unit="份"
         explain="文件里有用户编码这类个人信息（资金明细、团队树），只能导出隐藏后的，不能导出原文。" />
       <Stat icon={Files} tone="role-other" label="累计导出任务" value={String(L5_STATS.total)} unit="份"
@@ -765,20 +707,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   );
 
   /* ---------------- 导出任务：一张表 ---------------- */
-  const requesterText = (t: LExportTask) => !canApproveTask(t) ? "—"
-    : t.requesterDisplayName ?? (t.approvalEligibility === "SELF" ? "你本人"
-    : t.approvalEligibility === "ELIGIBLE" ? "另一位管理员"
-    : "申请人核对不上");
-  const otherTasks = visibleTasks;
-  const approveAction = (t: LExportTask) => {
-    const approvalBlocked = !canApproveTask(t) ? isNetworkTree(t) ? networkApprovalHint : "你没有放行权限，要有导出任务审批权的管理员放行"
-      : t.approvalEligibility === "SELF" ? "这是你申请的，要另一位管理员放行"
-      : t.approvalEligibility === "ELIGIBLE" ? null : "暂时不能放行：系统核对不了申请人，请找技术同事";
-    if (recoveryIds.has(t.id)) return <span className="rd-toolbar-note">结果未知，先在页面上方查询原操作</span>;
-    return approvalBlocked
-      ? <span className="rd-toolbar-note" data-tone={t.approvalEligibility === "MAKER_UNVERIFIED" ? "warn" : undefined}>{approvalBlocked}</span>
-      : <Button variant="primary" icon={<ShieldCheck size={14} aria-hidden />} onClick={() => requestApproveTask(t, requesterText(t))}>放行…</Button>;
-  };
   const rowActions = (t: LExportTask) => {
     const acts = effActs(t);
     const st = effSt(t);
@@ -803,19 +731,17 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     return <span className="l5-row-actions">{out}</span>;
   };
   const listState = taskLoading || (!taskPage && !taskError) ? "loading" : taskError ? "error" : "ready";
-  // 「待放行」分段不再显示（数据导出不审批）；筛选值仍按原索引发请求。
-  const segItems = L5_TASK_FILTERS.map((label, index) => ({ value: index, label })).filter((item) => item.value !== 1);
   const taskPanel = (
     <div ref={listRef} className="l5-anchor">
       <Panel title={<span tabIndex={-1} data-l5-focus="">导出任务</span>} explainLabel="导出任务" icon={ListChecks}
-        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${otherTasks.some((t) => reportScopeParts(t.scope).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
+        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${visibleTasks.some((t) => reportScopeParts(t.scope).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
         explain={<>
           <p>各报表页和这页创建的导出都在这里，提交后就能下载。</p>
           <p>脱敏资金明细在「{l3Name}」提交，在这里下载。团队关系明细在「{pageName(L4_PAGE, "设备、任务与团队报表")}」提交，当场下载，这里也能下载。</p>
           <p>失败或过期的任务可以「重新发起」：用原来那份文件，不重新取数。</p>
         </>}>
         <div className="l5-list-tools">
-          <Segments<number> label="导出任务状态筛选" value={filter} items={segItems} onChange={selectFilter} />
+          <Segments<L5TaskFilter> label="导出任务状态筛选" value={filterStatus} items={L5_TASK_FILTERS} onChange={selectFilter} />
         </div>
         {taskError && <BlockState state="error" title="导出任务加载失败，不显示旧列表" detail={`${taskError} 可以换个状态再读，或点页头「刷新」。`} />}
         {!taskError && (
@@ -824,7 +750,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
               <thead><tr><Th>导出内容</Th><Th>范围</Th><Th>内容和脱敏</Th><Th align="right">行数</Th><Th>状态</Th><Th align="right" sticky="end">操作</Th></tr></thead>
               <tbody>
                 {listState === "loading" && <TableLoading columns={6} rows={4} />}
-                {listState === "ready" && otherTasks.map((t) => (
+                {listState === "ready" && visibleTasks.map((t) => (
                   <Tr key={t.id}>
                     <Td><Cell main={taskTitle(t, exportTypeText)} sub={<span data-mono="">{t.id}</span>} title={`${taskTitle(t, exportTypeText)} · ${t.id} · ${taskSource(t)}`} /></Td>
                     <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
@@ -835,7 +761,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                   </Tr>
                 ))}
                 {listState === "ready" && visibleTasks.length === 0 && (
-                  <TableMessage columns={6}>{filter === 0 ? "还没有导出任务" : `没有「${L5_TASK_FILTERS[filter]}」的任务`}</TableMessage>
+                  <TableMessage columns={6}>{filterStatus === "" ? "还没有导出任务" : `没有「${selectedFilter.label}」的任务`}</TableMessage>
                 )}
               </tbody>
             </Table>

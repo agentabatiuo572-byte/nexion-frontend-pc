@@ -69,7 +69,11 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const latestContext = useRef(ctx);
   latestContext.current = ctx;
   const [pendingTree, setPendingTree] = useState<PendingL4NetworkExport | null>(null);
-  const syncTree = () => setPendingTree(l4NetworkCommands.list().find(record => record.owner === owner) ?? null);
+  const ownedTreeRecords = () => l4NetworkCommands.list().filter(record => record.owner === owner);
+  const syncTree = () => {
+    const records = ownedTreeRecords();
+    setPendingTree(records.find(record => record.result?.status !== "PENDING_CONFIRM") ?? records.at(-1) ?? null);
+  };
   useEffect(() => { syncTree(); }, [owner]);
   useEffect(() => {
     if (!pendingTree || isRetryExpired(pendingTree)) return;
@@ -291,14 +295,16 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   };
 
   const treeGrant = pendingTree?.result ? l4NetworkGrantRecovery(pendingTree.result.reportId) : undefined;
-  const treeRecoveryBlocked = pendingTree?.result?.status === "PENDING_CONFIRM" ? "系统升级后自动变成可下载，现在还不能下载"
+  const legacyPendingTree = pendingTree?.result?.status === "PENDING_CONFIRM";
+  const treeSubmissionBlocked = pendingTree !== null && !legacyPendingTree;
+  const treeRecoveryBlocked = legacyPendingTree ? "系统升级后自动变成可下载，现在还不能下载"
     : !pendingTree?.result && pendingTree && isRetryExpired(pendingTree) ? RETRY_EXPIRED_TEXT
     : treeGrant && !treeGrant.downloadToken ? formatAdminApiError("L4_TREE_GRANT_UNKNOWN", "L4_TREE_GRANT_UNKNOWN") : undefined;
 
   const requestNetworkTreeExport = (original?: PendingL4NetworkExport) => {
     if (treeExportingRef.current || !ctx.canExportNetworkTree) return;
     if (original ? treeRecoveryBlocked
-      : pendingTree || !data || ctx.biLoading || ctx.biError || !queryMatchesData || query.period === "custom" || data.liveFacts.teamRelationships <= 0) return;
+      : treeSubmissionBlocked || !data || ctx.biLoading || ctx.biError || !queryMatchesData || query.period === "custom" || data.liveFacts.teamRelationships <= 0) return;
     const now = Date.now();
     if (treeLastSuccessAtRef.current && now - treeLastSuccessAtRef.current < 2_000) return;
     if (treeLastSuccessAtRef.current) {
@@ -384,7 +390,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           || !(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l4_export_tree"))) {
           throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
         }
-        let record = l4NetworkCommands.list().find(item => item.owner === owner);
+        const records = ownedTreeRecords();
+        let record = attemptedKey ? records.find(item => item.commandKey === attemptedKey)
+          : records.find(item => item.result?.status !== "PENDING_CONFIRM");
         if (attemptedKey) {
           if (!record || record.commandKey !== attemptedKey) {
             ctx.closeActionConfirm?.();
@@ -456,7 +464,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
 
   const readBlocked = ctx.biLoading ? "正在加载，读完再导出" : ctx.biError ? "运营数据读取失败，暂时不能导出" : !data ? "还没有读到所选时间段的数据" : undefined;
   const aggBlocked = readBlocked ?? (!queryMatchesData ? "先应用所选的时间段，再导出" : !data?.available ? "这个时间段没有可导出的数据" : undefined);
-  const treeBlocked = pendingTree ? formatAdminApiError("L4_TREE_PENDING", "L4_TREE_PENDING") : readBlocked ?? (!queryMatchesData ? "先应用所选的时间段，再导出" : query.period === "custom" ? "团队明细只能按日、周、月导出" : (data?.liveFacts.teamRelationships ?? 0) <= 0 ? "当前没有可导出的团队关系" : undefined);
+  const treeBlocked = treeSubmissionBlocked ? formatAdminApiError("L4_TREE_PENDING", "L4_TREE_PENDING") : readBlocked ?? (!queryMatchesData ? "先应用所选的时间段，再导出" : query.period === "custom" ? "团队明细只能按日、周、月导出" : (data?.liveFacts.teamRelationships ?? 0) <= 0 ? "当前没有可导出的团队关系" : undefined);
   const actions = (ctx.canExport || ctx.canExportNetworkTree) ? (
     <span className="l4-actions">
       {ctx.canExport && (
@@ -516,18 +524,17 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       </Notice>
     );
     const report = pendingTree?.result;
-    const awaitingApproval = report?.status === "PENDING_CONFIRM";
     const grantUnknown = Boolean(treeGrant && !treeGrant.downloadToken);
     const expired = Boolean(!report && pendingTree && isRetryExpired(pendingTree));
     const askExportPage = (what: string) => (canOpenExportPage ? exportPageLink(`到「${exportPageName}」${what}`) : <>请有「{exportPageName}」权限的同事{what}</>);
     return (
-      <Notice tone={awaitingApproval ? "neutral" : "warn"} title={awaitingApproval ? "已提交，系统升级后自动变成可下载" : !report ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : treeGrant ? "团队关系明细已生成，还没下载成功" : "团队关系明细已就绪，可以下载"} actionBelow>
+      <Notice tone={legacyPendingTree ? "neutral" : "warn"} title={legacyPendingTree ? "已提交，系统升级后自动变成可下载" : !report ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : treeGrant ? "团队关系明细已生成，还没下载成功" : "团队关系明细已就绪，可以下载"} actionBelow>
         <p>{outcome.scope} · 向下追溯 {outcome.depth} 次{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></p>
         <p>{!report
           ? expired
             ? <>可能已经生成了一份快照。已超过 24 小时，只能核对：{askExportPage("看有没有这一份")}。</>
             : <>可能已经生成了一份快照。先{canOpenExportPage ? <>点「查询原操作」到「{exportPageName}」看有没有</> : <>请有「{exportPageName}」权限的同事核对</>}；没有的话，24 小时内可以按原操作重试，不会重复生成。</>
-          : awaitingApproval
+          : legacyPendingTree
             ? <>不用处理。变成可下载后点「查询报表」下载{canOpenExportPage ? <>，或{exportPageLink(`到「${exportPageName}」下载`)}</> : null}。</>
           : grantUnknown
             ? <>没收到下载链接。为免重复生成链接，这里不能再下载，请找技术同事核对这份报表。</>
@@ -536,7 +543,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           {pendingTree.result
             ? <Button size="sm" loading={treeExporting} disabledReason={canQueryTree ? undefined : formatAdminApiError("L4_TREE_QUERY_PERMISSION", "L4_TREE_QUERY_PERMISSION")} onClick={() => void queryTree(pendingTree)}>查询报表</Button>
             : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>查询原操作</Link>}
-          {!awaitingApproval && <Button size="sm" loading={treeExporting} disabledReason={!ctx.canExportNetworkTree ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : treeRecoveryBlocked} onClick={() => requestNetworkTreeExport(pendingTree)}>{pendingTree.result ? "只下载" : "按原操作重试"}</Button>}
+          {!legacyPendingTree && <Button size="sm" loading={treeExporting} disabledReason={!ctx.canExportNetworkTree ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : treeRecoveryBlocked} onClick={() => requestNetworkTreeExport(pendingTree)}>{pendingTree.result ? "只下载" : "按原操作重试"}</Button>}
         </span>}
       </Notice>
     );

@@ -333,7 +333,7 @@ export function M6Leaderboard() {
           : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} month={visibleDetail.data.referenceMonth} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
             extra={boardExtra(detailRow.extra)} />}
       </Drawer>}
-      {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={currentQuery.month} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.views.length && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
+      {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={currentQuery.month} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.canReadMine && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
     </div>
   </RdPage>;
 }

@@ -1,38 +1,30 @@
 "use client";
 /**
  * 客服工作台「导出记录」页签：导出列表、详情抽屉、下载失败后重新获取、提交导出结果未知的待确认。读写都走 PerfExportPorts。
- * 数据导出不审批（2026-12-01）：「待我审批」视图、批准 / 驳回 / 撤回入口不在界面上显示，相关逻辑等代码 worker 清。
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ListTime, BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, Notice, Pager, Panel, Segments, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
-import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
+import { ListTime, BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, Notice, Pager, Panel, StatusTag, Steps, Table, Td, Th, Tr } from "@/app/components/rd";
 import { RecoveryPanel, SettledLine, TechInfo, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { ExportAuditLink, ExportColumnsFold } from "./perf-export";
-import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type DecisionLookup, type ExportDownload, type ExportTask, type PendingDecision, type PendingSubmit, type PerfExportPorts } from "./perf-view";
-import { exportDecisionConflict, exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
+import { ExportAuditLink } from "./perf-export";
+import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
+import { exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import "./m1-export.css";
 
-type View = "MINE" | "APPROVALS";
-type Confirm = { kind: "approve" | "reject" | "withdraw"; task: ExportTask };
 const DETAIL = (task: ExportTask) => task.type !== "SUMMARY";
-const VERB: Record<PendingDecision["decision"], string> = { APPROVE: "批准", REJECT: "驳回", WITHDRAW: "撤回" };
-const ACTION = { approve: "APPROVE", reject: "REJECT", withdraw: "WITHDRAW" } as const;
 const REFRESHING = "正在刷新导出记录，请稍候";
 
-function exportListLocation(views: readonly View[]): { view: View; page: number } {
-  const defaults = { view: views.includes("MINE") ? "MINE" as const : "APPROVALS" as const, page: 1 };
-  if (typeof window === "undefined") return defaults;
+function exportListPage(): number {
+  if (typeof window === "undefined") return 1;
   const params = new URLSearchParams(window.location.search);
-  const view = params.get("exportView");
-  if (params.getAll("exportView").length !== 1 || (view !== "MINE" && view !== "APPROVALS") || !views.includes(view) || (view === "APPROVALS" && views.includes("MINE"))) return defaults;
+  if (params.getAll("exportView").length !== 1 || params.get("exportView") !== "MINE") return 1;
   const requested = params.get("page") ?? "";
   const page = /^[1-9]\d*$/.test(requested) && params.getAll("page").length === 1 ? Number(requested) : 1;
-  return { view, page: Number.isSafeInteger(page) && (page - 1) * 10 <= 2_147_483_647 ? page : 1 };
+  return Number.isSafeInteger(page) && (page - 1) * 10 <= 2_147_483_647 ? page : 1;
 }
 
 export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, recoveryOnly = false }: {
@@ -43,25 +35,20 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
 }) {
   const persona = ports.persona;
   const zone = businessZone().label;
-  const [location] = useState(() => exportListLocation(persona.views));
-  const [view, setView] = useState<View>(location.view);
   const [rows, setRows] = useState<ExportTask[] | null>(null);
   const [readError, setReadError] = useState("");
-  const [page, setPage] = useState(location.page), [pageSize, setPageSize] = useState(10), [total, setTotal] = useState(0);
+  const [page, setPage] = useState(exportListPage), [pageSize, setPageSize] = useState(10), [total, setTotal] = useState(0);
   const [refresh, setRefresh] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
-  const listQuery = useMemo(() => ({ read: ports.tasks, view, page, pageSize }), [ports.tasks, view, page, pageSize]);
+  const listQuery = useMemo(() => ({ read: ports.tasks, page, pageSize }), [ports.tasks, page, pageSize]);
   const lastListQuery = useRef<typeof listQuery | null>(null);
-  const canReadList = !recoveryOnly && persona.views.includes(view);
+  const canReadList = !recoveryOnly && persona.canReadMine;
   const [taskRefresh, setTaskRefresh] = useState(0);
   const [detail, setDetail] = useState<ExportTask | null>(null);
   const [detailStatus, setDetailStatus] = useState<"loading" | "error" | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [pending, setPending] = useState<PendingDecision[]>(() => ports.pendingDecisions());
-  const [lookup, setLookup] = useState<DecisionLookup | "loading" | null>(null);
   const [downloadFailed, setDownloadFailed] = useState<{ taskId: string; outcome: Exclude<ExportDownload, { kind: "downloaded" }> } | null>(null);
-  // 待确认面板：本标签页存着的原操作（提交导出、批准、驳回、撤回），审批成功但回包丢了、任务已不在列表里时也能从这里查。
+  // 待确认面板：本标签页存着的提交导出原操作。
   const [pendingSubmit, setPendingSubmit] = useState(() => ports.pendingSubmit());
   /** 原范围这次没读到：遮着的同时要说出来，并给重读（ST-34、ST-35）。 */
   const [visibilityFailed, setVisibilityFailed] = useState(false);
@@ -78,7 +65,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     ? receiptVisibility : undefined;
   const hidePendingScope = !pendingSubmit || querying === pendingSubmit.operationId
     || (verifiedReceipt ? !verifiedReceipt.visible : !visibilityRead || visibleSubmit !== visibilityRead);
-  const now = useExportClock([pendingSubmit, ...pending]);
+  const now = useExportClock([pendingSubmit]);
 
   useEffect(() => {
     if (!visibilityRead) return;
@@ -92,26 +79,22 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   }, [visibilityRead]);
 
   useEffect(() => {
-    const sync = () => { setPendingSubmit(ports.pendingSubmit()); setPending(ports.pendingDecisions()); };
+    const sync = () => setPendingSubmit(ports.pendingSubmit());
     const unsubscribe = ports.subscribePending(sync);
     sync();
     return unsubscribe;
-  }, [ports.pendingSubmit, ports.pendingDecisions, ports.subscribePending]);
+  }, [ports.pendingSubmit, ports.subscribePending]);
   useEffect(() => {
-    if (recoveryOnly) return;
-    if (!persona.views.includes(view)) {
-      setView(exportListLocation(persona.views).view); setPage(1); setOpenId(null); setConfirm(null); setDetail(null); setRows(null);
-      return;
-    }
+    if (!canReadList) return;
     const url = new URL(window.location.href);
     url.searchParams.set("view", "exports");
-    url.searchParams.set("exportView", view);
+    url.searchParams.set("exportView", "MINE");
     url.searchParams.set("page", String(page));
     window.history.replaceState(null, "", url);
-  }, [view, page, persona.views, recoveryOnly]);
+  }, [page, canReadList]);
 
   const clearPrivateRead = () => {
-    setRows(null); setDetail(null); setOpenId(null); setConfirm(null); setLookup(null); setDownloadFailed(null);
+    setRows(null); setDetail(null); setOpenId(null); setDownloadFailed(null);
   };
   const permissionLost = () => {
     clearPrivateRead();
@@ -120,7 +103,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   };
   const forgetTaskRead = (taskId: string) => {
     setRows(list => list?.filter(row => row.taskId !== taskId) ?? null);
-    if (openId === taskId) { setDetail(null); setOpenId(null); setConfirm(null); setLookup(null); }
+    if (openId === taskId) { setDetail(null); setOpenId(null); }
     setRefresh(value => value + 1);
   };
 
@@ -137,8 +120,8 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     setReadError("");
     setRefreshing(sameConditions);
     onRefreshingChange?.(sameConditions);
-    const { read, view, page, pageSize } = listQuery;
-    read(view, page, pageSize, controller.signal).then(result => {
+    const { read, page, pageSize } = listQuery;
+    read(page, pageSize, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
       if (page > lastPage) { setRows(null); setPage(lastPage); return; }
@@ -173,10 +156,6 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     return () => { active = false; };
   }, [openId, ports.task, taskRefresh, refreshKey, recoveryOnly]);
 
-  const put = (task: ExportTask) => {
-    if (task.taskId === openId) setDetail(task);
-    setRefresh(value => value + 1);
-  };
   const download = (task: ExportTask) => {
     setDownloadFailed(null);
     void ports.download(task.taskId).then(outcome => {
@@ -193,48 +172,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       }
     });
   };
-  const query = (p: PendingDecision) => {
-    setLookup("loading");
-    ports.lookupDecision(p).then(found => {
-      if (found.kind === "hidden") { forgetTaskRead(p.taskId); return; }
-      setLookup(found);
-      if (found.kind === "matched") put(found.task);
-      if (found.kind === "cleared") setTaskRefresh(value => value + 1);
-    }, error => {
-      if (isSupportSessionExpired(error)) return;
-      if (isExportPermissionDenied(error)) { permissionLost(); return; }
-      if (exportTaskHidden(error)) { forgetTaskRead(p.taskId); return; }
-      setLookup({ kind: "failed", text: "这次查询没连上，原操作还没确定。稍后再点「查询原操作」。" });
-    });
-  };
   const stillUnknown = (key: string, line: string) => setAnswers(map => ({ ...map, [key]: { tag: <StatusTag tone="warn">{line === RETRY_EXPIRED_TEXT ? "已过期" : "仍未知"}</StatusTag>, line } }));
-  const queryOriginal = (p: PendingDecision) => {
-    const key = p.operationId, label = `${VERB[p.decision]}导出申请 ${p.taskId}`;
-    setQuerying(key);
-    ports.lookupDecision(p).then(found => {
-      if (found.kind === "matched") {
-        setSettled(list => [{ key, label, text: `已查到这次${VERB[p.decision]}：这条申请现在是「${exportStatus(found.task).label}」。`, taskId: p.taskId }, ...list]);
-        setRefresh(value => value + 1);
-      } else if (found.kind === "cleared") {
-        setSettled(list => [{ key, label, text: recoveryOnly ? "这次操作未执行。" : found.text, taskId: p.taskId }, ...list]);
-        setRefresh(value => value + 1);
-      } else {
-        if (found.kind === "hidden") forgetTaskRead(p.taskId);
-        // 过期后查到的仍是 UNKNOWN / PROCESSING：卡上已经常显过期句，这里只写这次查询的结果。
-        stillUnknown(key, found.kind === "expired" ? "还没查到这次操作的结果。" : found.text);
-      }
-      if (openId === p.taskId) setTaskRefresh(value => value + 1);
-    }, error => {
-      if (isSupportSessionExpired(error)) return;
-      if (isExportPermissionDenied(error)) { permissionLost(); return; }
-      if (exportTaskHidden(error)) {
-        forgetTaskRead(p.taskId);
-        stillUnknown(key, "当前无法查看这条申请，原操作继续保留。");
-        return;
-      }
-      stillUnknown(key, "这次查询没连上，原操作还没确定。稍后再点「查询原操作」。");
-    }).finally(() => setQuerying(null));
-  };
   const querySubmit = (original: PendingSubmit) => {
     const key = original.operationId;
     setQuerying(key);
@@ -290,9 +228,8 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     }] : []),
   ];
   const acceptedOriginals = pendingSubmit?.acceptedRequestId ? 1 : 0;
-  const anyExpired = now >= (pendingSubmit?.expiresAt ?? Infinity) || pending.some(row => now >= row.expiresAt);
-  const single = persona.views.length === 1;
-  const sub = !rows ? undefined : view === "MINE" ? `本人提交的 · ${total} 条` : `共 ${total} 条`;
+  const anyExpired = now >= (pendingSubmit?.expiresAt ?? Infinity);
+  const sub = rows ? `本人提交的 · ${total} 条` : undefined;
   const open = detail?.taskId === openId ? detail : null;
 
   const recoveryPanel = <>
@@ -301,7 +238,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       foot={anyExpired ? <ExportAuditLink /> : undefined} />
     {settled.map(row => <SettledLine key={row.key} label={row.label} text={row.text}
       action={recoveryOnly ? undefined : row.taskId ? <Button size="sm" variant="ghost" onClick={() => setOpenId(row.taskId!)}>查看</Button>
-        : row.mine && persona.views.includes("MINE") ? <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); setPage(1); setView("MINE"); setRefresh(value => value + 1); }}>看我的导出</Button> : undefined}
+        : row.mine && persona.canReadMine ? <Button size="sm" variant="ghost" onClick={() => { setOpenId(null); setPage(1); setRefresh(value => value + 1); }}>看我的导出</Button> : undefined}
       onDismiss={() => setSettled(list => list.filter(item => item.key !== row.key))} />)}
   </>;
   if (recoveryOnly) return recoveryPanel;
@@ -311,19 +248,16 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     <Panel title="导出记录" sub={sub} explain="提交后就能下载；下载链接每次获取后 24 小时内有效。">
       {readError ? <BlockState state="error" title="导出记录加载失败" detail={readError} onRetry={() => setRefresh(value => value + 1)} />
         : !rows ? <BlockState state="loading" title="正在加载…" />
-        : !rows.length ? <BlockState state="empty" {...(view === "MINE"
-          ? { title: "暂无导出记录", detail: persona.canExport ? "点页头「导出业绩」提交后，会显示在这里。" : "提交过的业绩导出会显示在这里。" }
-          : { title: "暂无导出记录", detail: "业绩导出提交后就能下载，不用审批。" })} />
+        : !rows.length ? <BlockState state="empty" title="暂无导出记录"
+          detail={persona.canExport ? "点页头「导出业绩」提交后，会显示在这里。" : "提交过的业绩导出会显示在这里。"} />
         : <>
           {rows.some(row => row.scopeLost) && <p className="m1-export-lost">这些导出的范围和行数现在看不到。</p>}
           <Table label="导出记录" className="m1-export-table"><thead><Tr>
             <Th>导出内容</Th><Th>范围 · 月份</Th><Th>状态</Th><Th>提交时间（{zone}）</Th><Th align="right">行数</Th><Th sticky="end" fit>操作</Th>
           </Tr></thead><tbody>{rows.map(task => {
             const status = exportStatus(task);
-            const reviewing = view === "APPROVALS" && task.state === "PENDING_APPROVAL";
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
-              {/* 申请人单独一行，范围列只写范围；任务编号写成「编号 40」，不和行数挨着。 */}
-              <Td><Cell main={EXPORT_LABEL[task.type]} sub={view === "APPROVALS" ? task.mine && !task.hasRequesterName ? "你提交的" : `提交人 ${task.requester}${task.mine ? "（你提交的）" : ""}` : <span data-mono="">编号 {task.taskId}</span>} /></Td>
+              <Td><Cell main={EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
               <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
@@ -340,56 +274,25 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     {openId && detailStatus && <Drawer open title="导出记录" onClose={() => setOpenId(null)}>
       <BlockState state={detailStatus} title={detailStatus === "loading" ? "正在加载…" : "导出记录加载失败"} onRetry={detailStatus === "error" ? () => setTaskRefresh(value => value + 1) : undefined} />
     </Drawer>}
-    {open && <TaskDrawer task={open} view={view} zone={zone} rows={rows ?? []} refreshing={refreshing}
-      pending={pending.find(p => p.taskId === open.taskId)} now={now} lookup={lookup} downloadFailed={downloadFailed?.taskId === open.taskId ? downloadFailed.outcome : undefined}
-      onNav={id => { setOpenId(id); setLookup(null); }}
-      onClose={() => { setOpenId(null); setLookup(null); }}
-      onConfirm={kind => setConfirm({ kind, task: open })} onDownload={() => download(open)}
-      onQuery={p => query(p)} />}
-
-    {confirm && <TaskConfirm confirm={confirm} zone={zone} refreshing={refreshing} initialReason={ports.recoveredDecision(confirm.task.taskId, ACTION[confirm.kind])} onClose={() => setConfirm(null)}
-      onConfirm={async reason => {
-        const { kind, task } = confirm;
-        try {
-          put(kind === "withdraw" ? await ports.withdraw(task, reason) : await ports.decide(task, kind === "approve" ? "APPROVE" : "REJECT", reason));
-        } catch (error) {
-          if (isSupportSessionExpired(error)) return;
-          if (isExportPermissionDenied(error)) {
-            clearPrivateRead();
-            ports.invalidateAccess();
-            throw error;
-          }
-          if (exportDecisionConflict(error)) {
-            setConfirm(null); setDetail(null); setDetailStatus("loading");
-            setRows(list => list?.filter(row => row.taskId !== task.taskId) ?? null);
-            setTaskRefresh(value => value + 1); setRefresh(value => value + 1);
-            return;
-          }
-          if (exportTaskHidden(error)) { forgetTaskRead(task.taskId); setConfirm(null); return; }
-          // 批准、驳回、撤回没收到结果：关框，抽屉顶上换成待确认条，只给「查询原操作」（OP-91–96）。
-          if (!(error instanceof ExportOutcomeUnknownError)) throw error;
-        }
-        setConfirm(null);
-      }} />}
+    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing}
+      downloadFailed={downloadFailed?.taskId === open.taskId ? downloadFailed.outcome : undefined}
+      onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} />}
   </>;
 }
 
-function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, downloadFailed, onNav, onClose, onConfirm, onDownload, onQuery }: {
-  task: ExportTask; view: View; zone: string; rows: ExportTask[];
+function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClose, onDownload }: {
+  task: ExportTask; zone: string; rows: ExportTask[];
   refreshing: boolean;
-  pending?: PendingDecision; now: number; lookup: DecisionLookup | "loading" | null; downloadFailed?: Exclude<ExportDownload, { kind: "downloaded" }>;
-  onNav: (id: string) => void; onClose: () => void; onConfirm: (kind: Confirm["kind"]) => void; onDownload: () => void;
-  onQuery: (p: PendingDecision) => void;
+  downloadFailed?: Exclude<ExportDownload, { kind: "downloaded" }>;
+  onNav: (id: string) => void; onClose: () => void; onDownload: () => void;
 }) {
   const status = exportStatus(task);
-  const expired = pending !== undefined && now >= pending.expiresAt;
   const generating = task.state === "PENDING_GENERATION" || task.state === "APPROVED";
   const label = EXPORT_LABEL[task.type];
   const index = rows.findIndex(row => row.taskId === task.taskId);
   // 数据导出不审批：只有改规则前已经批准、驳回或撤回的明细，详情里才留「审批」这一步（历史照旧能看）。
   const decided = DETAIL(task) && (!!task.decidedAt || task.state === "WITHDRAWN" || task.state === "REJECTED" || task.state === "APPROVED");
   const submitted = <ListTime value={task.requestedAt} />;
-  const approved = task.state === "APPROVED" || task.state === "READY" && DETAIL(task) || task.state === "EXPIRED" && DETAIL(task);
   const steps = [
     { label: "提交", sub: submitted, state: "done" as const },
     // 撤回的申请停在审批前：这一步写「已撤回」，不算走完。
@@ -417,7 +320,6 @@ function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, 
   return <Drawer open title={`${label}导出`} sub={<StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
     nav={{ onPrev: () => onNav(rows[index - 1].taskId), onNext: () => onNav(rows[index + 1].taskId), hasPrev: index > 0, hasNext: index >= 0 && index < rows.length - 1 }}
     footer={footer}>
-    {!pending && lookup && lookup !== "loading" && (lookup.kind === "matched" || lookup.kind === "cleared") && <Notice tone="ok">{lookup.text}</Notice>}
     {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
     <Steps label="导出进度" items={steps} />
     <Facts>
@@ -438,38 +340,8 @@ function TaskDrawer({ task, view, zone, rows, refreshing, pending, now, lookup, 
         <Fact k="导出理由">{task.requestReason}</Fact>
       </>}
     </Facts>
-    <Fold title="技术信息" summary={pending ? "任务编号、原操作号" : "任务编号"}>
+    <Fold title="技术信息" summary="任务编号">
       <p data-mono="">任务编号 {task.taskId}</p>
-      {pending && <p data-mono="">原操作号 {pending.operationId}</p>}
     </Fold>
   </Drawer>;
-}
-
-/** 批准、驳回、撤回：同一种共用确认框，同一份申请摘要（OP-69），后果写在「…后」一行，理由必填。 */
-function TaskConfirm({ confirm, zone, refreshing, initialReason, onClose, onConfirm }: { confirm: Confirm; zone: string; refreshing: boolean; initialReason?: string; onClose: () => void; onConfirm: (reason: string) => Promise<void> }) {
-  const { kind, task } = confirm;
-  const label = EXPORT_LABEL[task.type];
-  const month = task.month ? `${task.month}（截至 ${task.asOf ? formatBusinessTimeCompact(task.asOf, "—") : "—"}，${zone}）` : "—";
-  const summary = <Facts>
-    <Fact k="申请人">{task.requester}</Fact>
-    <Fact k="范围">{task.scope ?? "—"}</Fact>
-    <Fact k="月份">{month}</Fact>
-    <Fact k="内容">{label}（{task.rows ?? "—"} 行，{task.columns.total} 列）</Fact>
-    <Fact k="数据覆盖">{task.coverage ?? "—"}</Fact>
-    <Fact k="申请理由">{task.requestReason}</Fact>
-  </Facts>;
-  if (kind === "withdraw") return <OperationConfirmModal initialReason={initialReason} briefKind="export" title={`撤回${label}导出申请`} action="撤回业绩导出申请" detail={task.taskId}
-    effect={<StatusTag tone="progress" filled>立即生效</StatusTag>} confirmLabel="确认撤回" onClose={onClose} onConfirm={onConfirm}
-    blockedReason={refreshing ? REFRESHING : undefined}
-    facts={task.scopeLost
-      ? <Facts><Fact k="内容">{label}</Fact><Fact k="编号"><span data-mono="">{task.taskId}</span></Fact><Fact k="提交时间">{formatBusinessTimeCompact(task.requestedAt, "—")}（{zone}）</Fact><Fact k="撤回后">不再审批，也不生成文件；要导出得重新申请</Fact></Facts>
-      : <Facts><Fact k="内容">{label}（{task.rows ?? "—"} 行）</Fact><Fact k="范围">{task.scope ?? "—"}</Fact><Fact k="提交时间">{formatBusinessTimeCompact(task.requestedAt, "—")}（{zone}）</Fact><Fact k="撤回后">不再审批，也不生成文件；要导出得重新申请</Fact></Facts>} />;
-  const approve = kind === "approve";
-  return <OperationConfirmModal initialReason={initialReason} briefKind="export" title={approve ? `批准${label}导出` : `驳回${label}导出申请`} action={approve ? "批准业绩明细导出" : "驳回业绩明细导出"} detail={task.taskId}
-    effect={<StatusTag tone="progress" filled>{approve ? "批准后生成文件" : "立即生效"}</StatusTag>} confirmLabel={approve ? "确认批准" : "确认驳回"}
-    blockedReason={refreshing ? REFRESHING : undefined}
-    facts={summary}
-    content={<><ExportColumnsFold columns={task.columns} summary="提交时的列" />
-      <Facts><Fact k={approve ? "批准后" : "驳回后"}>{approve ? "生成文件，不能撤回；申请人有权限才能下载" : "不生成文件；申请人看到理由，可重新申请"}</Fact></Facts></>}
-    onClose={onClose} onConfirm={onConfirm} />;
 }

@@ -55,9 +55,7 @@ export type LExportTask = {
   rows: string;
   st: string;
   chain: string;
-  acts: ("approve" | "download" | "retry")[];
-  approvalEligibility?: "ELIGIBLE" | "SELF" | "MAKER_UNVERIFIED";
-  requesterDisplayName?: string | null;
+  acts: ("download" | "retry")[];
   requestedAt?: string | null;
   lastActionAt?: string | null;
 };
@@ -153,7 +151,7 @@ export type LBiActions = {
     reason: string,
     idempotencyKey: string,
   ) => Promise<LNetworkTreeExportResult>;
-  reportAction: (reportId: string, action: "approve" | "rerun" | "download", reason: string, includeSensitive?: boolean) => Promise<void>;
+  reportAction: (reportId: string, action: "rerun" | "download", reason: string, includeSensitive?: boolean) => Promise<void>;
   downloadToken: (reportId: string) => Promise<Record<string, unknown>>;
   downloadReport: (reportId: string) => Promise<{ blob: Blob; fileName: string }>;
   updateExportParam: (key: string, value: string, reason: string) => Promise<void>;
@@ -310,10 +308,9 @@ function reportToTask(report: LReportView): LExportTask {
   const normalizedType = report.type.trim().toUpperCase();
   const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number]);
   const acts: LExportTask["acts"] = !supported ? []
-    : status === "PENDING_CONFIRM" || status === "PENDING_SPLIT_CONFIRM" && normalizedType !== "NETWORK_TREE" ? ["approve"]
-      : status === "READY" && report.snapshotAvailable ? ["download"]
-        : normalizedType !== "NETWORK_TREE" && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
-          : [];
+    : status === "READY" && report.snapshotAvailable ? ["download"]
+      : normalizedType !== "NETWORK_TREE" && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
+        : [];
   return {
     id: report.reportId,
     type: REPORT_TYPE_LABELS[normalizedType] || report.name || report.type,
@@ -767,19 +764,12 @@ export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8)
   let raw: Record<string, unknown>;
   try { raw = assertL5TaskPageContract(result); }
   catch { throw new Error(formatAdminApiError("L5_TASK_RESPONSE_INVALID", "L5_TASK_RESPONSE_INVALID")); }
-  const page = raw as unknown as AdminPage<LReportView> & {
-    approvalEligibility: Record<string, LExportTask["approvalEligibility"]>;
-    requesterDisplayNames: Record<string, string | null>;
-  };
+  const page = raw as unknown as AdminPage<LReportView>;
   return {
     total: page.total,
     pageNum: page.pageNum,
     pageSize: page.pageSize,
-    records: page.records.map((report) => ({
-      ...reportToTask(report),
-      approvalEligibility: page.approvalEligibility[report.reportId],
-      requesterDisplayName: page.requesterDisplayNames[report.reportId],
-    })),
+    records: page.records.map(reportToTask),
   };
 }
 
@@ -794,10 +784,10 @@ export async function fetchL5ExportTask(reportId: string): Promise<LExportTask> 
 }
 
 /** L5 sends the stored body once; retries belong to its persisted recovery path. */
-export async function submitL5TaskAction(reportId: string, action: "approve" | "rerun", request: L5TaskActionRequest, commandKey: string): Promise<void> {
+export async function submitL5TaskRerun(reportId: string, request: L5TaskActionRequest, commandKey: string): Promise<void> {
   let response: Response;
   try {
-    response = await guardedFetch(`/api/admin/bi/reports/${encodeURIComponent(reportId)}/${action}`, {
+    response = await guardedFetch(`/api/admin/bi/reports/${encodeURIComponent(reportId)}/rerun`, {
       method: "POST", cache: "no-store",
       headers: { "Content-Type": "application/json", "Idempotency-Key": commandKey },
       body: JSON.stringify(request),
@@ -819,11 +809,10 @@ export async function submitL5TaskAction(reportId: string, action: "approve" | "
     });
   }
   const receipt = rec(payload.data);
-  if (payload.code !== 0 || receipt.reportId !== reportId || receipt.action !== action.toUpperCase()
+  if (payload.code !== 0 || receipt.reportId !== reportId || receipt.action !== "RERUN"
     || !["READY", "PENDING_CONFIRM"].includes(String(receipt.status))
-    || action === "approve" && receipt.status !== "READY"
     || typeof receipt.containsPii !== "boolean" || !["NONE", "MASKED", "PARTIAL", "DECRYPTED"].includes(String(receipt.maskingPolicy))
-    || action === "rerun" && receipt.status !== (receipt.containsPii ? "PENDING_CONFIRM" : "READY")
+    || receipt.status === "PENDING_CONFIRM" && !receipt.containsPii
     || reportId.startsWith("L4TREE-") && (receipt.containsPii !== true || receipt.maskingPolicy !== "PARTIAL")) {
     throw new OutcomeUnknownError(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
   }
@@ -1019,7 +1008,7 @@ export const lBiActions: LBiActions = {
       const result = rec(value);
       // exportNetworkTreeOnce returns these fields, not an A2 proposal envelope.
       if (typeof result.reportId !== "string" || !/^L4TREE-[A-Z0-9]{8}$/.test(result.reportId)
-        || (result.status !== "READY" && (result.status !== "PENDING_CONFIRM" || result.approvalRequired !== true))
+        || (result.status !== "READY" && result.status !== "PENDING_CONFIRM")
         || result.scope !== `period=${query.period};depth=${query.depth}`
         || typeof result.rowCount !== "number" || !Number.isSafeInteger(result.rowCount) || result.rowCount <= 0 || result.rowCount > 100_000
         || result.maskingPolicy !== "PARTIAL" || result.containsPii !== true || result.downloadTtlHours !== 24) {

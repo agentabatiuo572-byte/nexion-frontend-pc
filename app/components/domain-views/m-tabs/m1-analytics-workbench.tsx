@@ -11,7 +11,7 @@ import { BarChart3, Users } from "lucide-react";
 import { DomainModuleLoading } from "../domain-module-state";
 import { useRouter } from "next/navigation";
 import { supportPerformanceAnalyticsClient as analytics, type SupportAnalyticsMonth, type SupportAnalyticsQuery, type SupportAnalyticsResponse, type SupportAnalyticsView, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
-import { PERFORMANCE_EXPORT_APPROVE, PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerformance, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
+import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerformance, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
 import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold } from "@/lib/admin/m-support-client";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
@@ -522,13 +522,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const noManagedGroups = permission === "supervisor" && Array.isArray(todoGroups) && todoGroups.length === 0;
   const noScopedContent = noManagedGroups && !canMine;
   const todoCount = useContext(ServicePendingCount);
-  // 只剩导出记录的两种情况（没有统计资格、没有负责组）都只露读成功的视图；没读成的等页头「刷新」重探到了再出现。
-  const exportViews = statisticsUnavailable || noScopedContent ? exportsPorts?.persona.verifiedViews : exportsPorts?.persona.views;
-  const hasMyExports = exportViews?.includes("MINE");
-  const hasExportApprovals = exportViews?.includes("APPROVALS");
-  const exportsOnly = statisticsUnavailable ? !!exportViews?.length
-    : noScopedContent && (hasExportApprovals || hasMyExports && exportsPorts?.persona.mineTotal !== 0);
-  const exportReadFailed = statisticsUnavailable && !exportsOnly && !!exportsPorts?.persona.views.length;
+  // 没有统计或负责组时，导出记录只在列表读成功后出现。
+  const hasMyExports = exportsPorts?.persona.canReadMine;
+  const mineTotal = exportsPorts?.persona.mineTotal;
+  const exportsOnly = hasMyExports && (statisticsUnavailable ? mineTotal !== undefined : noScopedContent && mineTotal !== undefined && mineTotal !== 0);
+  const exportReadFailed = statisticsUnavailable && !exportsOnly && !!hasMyExports;
   const showStatistics = Boolean(scope && !noScopedContent && section === "stats");
   const statisticsCalendar = queryState.basis === "PERIOD_EVENT" ? monthCalendar : null;
   const fundSource = useMemo<StatisticSource | null>(() => {
@@ -723,8 +721,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (!scope || noScopedContent || exportsPorts === undefined) return;
     if (restoreExports.current) {
       restoreExports.current = false;
-      if (exportsPorts?.persona.views.length) setSection("exports");
-    } else if (section === "exports" && !exportsPorts?.persona.views.length) {
+      if (exportsPorts?.persona.canReadMine) setSection("exports");
+    } else if (section === "exports" && !exportsPorts?.persona.canReadMine) {
       setSection(isPersonal ? "personal" : "stats");
     }
   }, [scope, noScopedContent, exportsPorts, section, isPersonal]);
@@ -846,18 +844,18 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const canReplyM3 = superOperator || Boolean(authSession?.authorities.includes("service_m3_write"));
   const sessionsReachable = Boolean(authSession?.authorities.includes("service_m3_read")) && canAccessResolvedPath(visible, "/service/sessions");
   const todoAccess: TodoAccess = sessionsReachable ? canReplyM3 ? "reply" : "read" : "none";
-  // 整页都没有写权时页头右下写一句（PG-18、OP-125、ST-39）；只缺回复权、仍能分配分组或导出审批的主管不写。权限名取角色页显示名括号前的部分。
-  const pageReadOnly = (scope || todoActive) && !personalHeader && !superOperator && !canReplyM3 && !authSession?.authorities.some(code => code === "service_m1_write" || code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL || code === PERFORMANCE_EXPORT_APPROVE)
+  // 整页都没有写权时页头右下写一句（PG-18、OP-125、ST-39）；只缺回复权、仍能分配分组或导出的主管不写。权限名取角色页显示名括号前的部分。
+  const pageReadOnly = (scope || todoActive) && !personalHeader && !superOperator && !canReplyM3 && !authSession?.authorities.some(code => code === "service_m1_write" || code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL)
     ? "你只能查看；发起会话需要「即时会话台-常规写」权限，请联系管理员在「角色管理」里开通。" : undefined;
   // 主管和超管：页头次按钮是导出业绩、会话审阅、刷新，「业绩榜」在页底相关页面一行（PG-15、PG-40）；专属客服本人仍在页头。
   // 「更换本人头像」是本人设置，不放页头：右上角账号菜单里都有，主管兼客服在「我的客户」顶部的本人一栏也有（01 PG-15）。
-  // 没有负责组、只有导出记录的账号（申请人调出了组，或只有审批权）：只露「导出记录」一个页签（6k、6l）。
+  // 没有负责组、只有导出记录的账号（提交人调出了组）：只露「导出记录」一个页签（6k、6l）。
   const canRequestExports = authSession?.authorities.some(code => code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL);
   const exportDisabledReason = noScopedContent && canRequestExports ? NO_EXPORT_GROUP_REASON
     : exportsPorts?.persona.exportBlocked ?? (scope?.generation === "UPGRADING" && exportsPorts?.persona.canExport ? UPGRADING_EXPORT_REASON : undefined);
   const canOpenExport = !statisticsUnavailable && !exportDisabledReason && exportsPorts?.persona.canExport;
   const exportAccessPending = (noScopedContent || statisticsUnavailable) && exportsPorts === undefined;
-  const guideId = exportsOnly ? hasMyExports && hasExportApprovals ? "M1-export-both" : hasMyExports ? "M1-export-mine" : "M1-export-approvals"
+  const guideId = exportsOnly ? "M1-export-mine"
     : noScopedContent && !exportAccessPending ? "M1-no-group" : undefined;
   const refreshWorkbench = () => {
     if (todoActive) {
@@ -869,7 +867,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
     else refreshScope();
   };
-  const header = <PageHeader pageId="M1" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? hasMyExports ? "查看和下载你提交的业绩导出。" : "查看客服业绩导出记录。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
+  const header = <PageHeader pageId="M1" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
     {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => setExportOpen(true)}>导出业绩</Button>}
     {!noScopedContent && (todoActive || scope && !personalHeader) && sessionsReachable && <Button onClick={() => router.push("/service/sessions?tab=pending")}>会话审阅</Button>}
@@ -880,7 +878,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     initialMonth={queryState.month} initialScope={scope ? queryState.groupId ? `GROUP:${queryState.groupId}` : scope.scopeSummary.mode === "PERSONAL" ? "SELF" : scope.scopeSummary.mode === "MANAGED" ? "MANAGED_GROUPS" : "ALL" : undefined}
     onClose={() => setExportOpen(false)} onRecords={() => { setExportOpen(false); openTab("exports"); }} />;
   const currency = queryState.currency ?? "USDT";
-  const tabs = roleTabs(isPersonal, canMine, Boolean(exportsPorts?.persona.views.length)).filter(tab => tab !== "todo" || canManageTodo);
+  const tabs = roleTabs(isPersonal, canMine, Boolean(exportsPorts?.persona.canReadMine)).filter(tab => tab !== "todo" || canManageTodo);
   const currentTab: M1Tab = section === "exports" ? "exports" : isPersonal
     ? section === "stats" ? "my-data" : personalView === "customers" ? "my-customers" : "home"
     : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section === "personal" ? "data" : section;
@@ -977,8 +975,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   </section>;
   if (!scope || noScopedContent || statisticsUnavailable) return <section ref={workbenchRef} className="sa-workbench" aria-busy={exportAccessPending || !scope && !statisticsUnavailable && !scopeError} {...(exportsOnly ? tabIds.panel("exports") : {})}>
     {header}
-    {exportsOnly && exportsPorts && exportViews ? <><PageTabs ids={tabIds} label="客服工作台" value="exports" items={[{ value: "exports", label: TAB_LABEL.exports }]} onChange={() => undefined} />
-      <PerfExportRecords ports={{ ...exportsPorts, persona: { ...exportsPorts.persona, views: exportViews } }} refreshKey={exportRecordsRefresh} onRefreshingChange={setExportRecordsRefreshing} /></>
+    {exportsOnly && exportsPorts ? <><PageTabs ids={tabIds} label="客服工作台" value="exports" items={[{ value: "exports", label: TAB_LABEL.exports }]} onChange={() => undefined} />
+      <PerfExportRecords ports={exportsPorts} refreshKey={exportRecordsRefresh} onRefreshingChange={setExportRecordsRefreshing} /></>
       : <>{canManageTodo && !noScopedContent && (scopeError || scopeDenied || noManagedGroups) && navigation}<Panel>{noScopedContent && !exportAccessPending ? <TodoNoGroups />
         : statisticsUnavailable && !exportAccessPending && !exportReadFailed ? <AnalyticsReadDenied /> : <BlockState state={scopeError || exportReadFailed ? "error" : "loading"}
           title={exportReadFailed ? "导出记录加载失败" : scopeError ? "当前可见范围加载失败" : "正在核对当前可见范围…"} detail={scopeError || undefined}
@@ -1063,7 +1061,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       setKeyword(""); setSection("stats"); setScope(null); setScopeRetry(n => n + 1);
     }} />}
     {!isPersonal && section === "mine" && ownWorkbench}
-    {section === "exports" && !!exportsPorts?.persona.views.length && <PerfExportRecords ports={exportsPorts} />}
+    {section === "exports" && !!exportsPorts?.persona.canReadMine && <PerfExportRecords ports={exportsPorts} />}
     {exportDialog}
     {isPersonal && showStatistics && <PeriodPerfPanel perf={perf.period} month={monthCalendar?.length ? queryState.month : ""} asOf={personalPeriod?.asOf}
       status={!monthCalendar ? calendarDenied ? "denied" : calendarError ? { title: "业绩月份加载失败", error: calendarError, onRetry: () => setCalendarRetry(value => value + 1) } : "loading"
