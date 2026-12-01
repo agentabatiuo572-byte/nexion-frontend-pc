@@ -5,6 +5,9 @@ export function cregisExceptionRoute(parts: string[]): { path: string; methods: 
   const definitions: Array<[RegExp, string[]]> = [
     [/^cregis\/deposit-policy$/, ["GET", "HEAD"]],
     [/^cregis\/addresses\/policy$/, ["GET", "HEAD", "POST"]],
+    [new RegExp(`^cregis/address-resolutions/${id}$`), ["GET", "HEAD", "POST"]],
+    [new RegExp(`^cregis/address-resolutions/${id}/${id}/decision$`), ["POST"]],
+    [/^cregis\/commands\/address-resolution-(propose|decision)$/, ["GET", "HEAD"]],
     [/^cregis\/auto-forward\/status$/, ["GET", "HEAD"]],
     [/^cregis\/auto-forward\/tasks$/, ["GET", "HEAD"]],
     [/^cregis\/auto-forward\/policy$/, ["POST"]],

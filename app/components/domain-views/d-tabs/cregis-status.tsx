@@ -28,6 +28,23 @@ import { LongValue, PendingNotices, SwitchTag, countText, readParam, usdt, write
 import { amountDisplay } from "@/lib/format";
 
 type ExceptionRow = Record<string, unknown>;
+type AddressOutcome = "NO_ADDRESS" | "ADDRESS_CREATED";
+type AddressResolution = {
+  eligible: boolean;
+  proposal: {
+    caseId?: string;
+    status?: "MAKER_DONE" | "RESOLVED" | "REJECTED";
+    outcome?: AddressOutcome;
+    makerId?: string;
+    checkerId?: string;
+    confirmedAddress?: string;
+    evidenceReference?: string;
+    makerReason?: string;
+    checkerReason?: string;
+  };
+};
+const ADDRESS_OUTCOME_LABEL = { NO_ADDRESS: "确认未建成", ADDRESS_CREATED: "确认已建成" };
+const ADDRESS_RESOLUTION_LABEL = { MAKER_DONE: "待复核", RESOLVED: "已结案", REJECTED: "已拒绝" };
 type FundsNetwork = "BEP20" | "ERC20" | "TRC20";
 type ReviewTarget = { cid: string; network?: FundsNetwork | null; caseRow?: ExceptionRow };
 const FUNDS_NETWORKS: FundsNetwork[] = ["BEP20", "ERC20", "TRC20"];
@@ -376,6 +393,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const isSuper = session?.role === "superadmin" || session?.role === "super";
   const canRead = isSuper || authorities.includes("finance_d1_read");
   const canManage = isSuper || authorities.includes("finance_d1_channel_manage");
+  const canResolveAddress = authorities.includes("finance_d1_read") && authorities.includes("finance_d1_channel_manage");
   const canRefund = canManage && authorities.includes("finance_d2_withdrawal_approve");
   const [data, setData] = useState<CregisExceptions | null>(null);
   const [error, setError] = useState("");
@@ -389,6 +407,11 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [entryKey, setEntryKey] = useState<string | null>(null);
+  const [resolutionReload, setResolutionReload] = useState(0);
+  const [resolutionRead, setResolutionRead] = useState<{
+    path: string; source: CregisExceptions | null; adminId: number | undefined; canResolve: boolean; reload: number;
+    value?: AddressResolution; error?: string;
+  } | null>(null);
   const [review, setReview] = useState<ReviewTarget | null>(null);
   const [claim, setClaim] = useState<ClaimSource | null>(null);
   const [recoveredChallenge, setRecoveredChallenge] = useState<RecoveredChallenge | null>(null);
@@ -438,6 +461,29 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   useEffect(() => { writeParams({ sub: sub === "records" ? null : sub }); }, [sub]);
 
   const entries = useMemo(() => data ? exceptionEntries(data) : [], [data]);
+  const entry = entries.find(item => item.key === entryKey) ?? null;
+  const addressId = entry?.queue === "uncertainAddresses" && entry.row.userId == null
+    && (entry.row.state === "VERIFYING" || entry.row.state === "UNKNOWN" && !entry.row.address) ? String(entry.row.id) : "";
+  const resolutionPath = /^[1-9]\d{0,18}$/.test(addressId) ? `/cregis/address-resolutions/${addressId}` : "";
+  const adminId = session?.adminId;
+  const resolutionCurrent = resolutionRead?.path === resolutionPath && resolutionRead.source === data
+    && resolutionRead.adminId === adminId && resolutionRead.canResolve === canResolveAddress
+    && resolutionRead.reload === resolutionReload ? resolutionRead : null;
+  const resolution = resolutionCurrent?.value;
+  useEffect(() => {
+    if (!canRead || !resolutionPath) return;
+    const controller = new AbortController();
+    const authEpoch = adminAuthLifecycleEpoch();
+    const read = { path: resolutionPath, source: data, adminId, canResolve: canResolveAddress, reload: resolutionReload };
+    void financeAdminRequest<AddressResolution>(resolutionPath, { signal: controller.signal, bankManualAuthEpoch: authEpoch })
+      .then(value => {
+        if (!controller.signal.aborted && authEpoch === adminAuthLifecycleEpoch()) setResolutionRead({ ...read, value });
+      })
+      .catch(failure => {
+        if (!controller.signal.aborted && authEpoch === adminAuthLifecycleEpoch()) setResolutionRead({ ...read, error: displayAdminReadError(failure) });
+      });
+    return () => controller.abort();
+  }, [adminId, canRead, canResolveAddress, data, resolutionPath, resolutionReload]);
   const counted = entries.filter(entry => entry.counted).length;
   const capped = !!data && QUEUES.some(([key]) => data[key].length >= QUEUE_LIMIT);
   const count: D1Count = loading && !data ? undefined : data ? { n: counted, capped } : "failed";
@@ -530,6 +576,27 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   /** 读回这条命令改的对象现在是什么样，只给事实，不当成原命令的结果（OP-93、OP-95）。 */
   const verifyCregisCommand = async (record: D1PendingCommand) => {
     const kept = "状态可能是别人改的，记录继续保留。";
+    if (record.path.startsWith("/cregis/address-resolutions/")) {
+      const operation = record.path.endsWith("/decision") ? "decision" : "propose";
+      const [, , , originalAddressId, originalCaseId] = record.path.split("/");
+      const authEpoch = adminAuthLifecycleEpoch();
+      const original = await financeAdminRequest<{ status: string; result?: AddressResolution["proposal"] & { addressId: string } }>(
+        `/cregis/commands/address-resolution-${operation}?commandKey=${encodeURIComponent(record.commandKey)}`,
+        { bankManualAuthEpoch: authEpoch },
+      );
+      const result = original.result;
+      if (original.status === "SUCCEEDED" && result?.status && result.addressId === originalAddressId
+        && result.caseId && (!originalCaseId || result.caseId === originalCaseId)) {
+        if (authEpoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
+        releaseD1PendingCommand(record.commandKey);
+        const message = `原请求确认成功，结案单 #${result.caseId} 的处理结果为「${ADDRESS_RESOLUTION_LABEL[result.status]}」。`;
+        toast(message, "success");
+        await refresh();
+        return message;
+      }
+      return original.status === "NOT_FOUND" ? "没有查到原请求结果。可按原操作重试。"
+        : "原请求暂时没有可确认的结果，请稍后核对。";
+    }
     if (record.path.startsWith("/cregis/funds-preparation/")) {
       const network = record.preparationNetwork ?? "BEP20";
       const planNo = record.path.split("/")[4];
@@ -582,7 +649,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       && exceptionObject(JSON.parse(record.body)).action === "REFUND_ORIGIN";
     const preparation = record.path.startsWith("/cregis/funds-preparation");
     const refund = refundChallenge || record.path.startsWith("/cregis/refunds") || record.path.startsWith("/cregis/auto-forward");
-    const canRetry = preparation ? canRefund && authorities.includes("finance_d1_channel_manage")
+    const canRetry = record.path.startsWith("/cregis/address-resolutions/") ? canResolveAddress
+      : preparation ? canRefund && authorities.includes("finance_d1_channel_manage")
       && authorities.includes("finance_d1_read") : refund ? canRefund : canManage;
     const restriction = cregisTrc20ReplayBlock(record, data?.switchCases, autoReplayPolicy);
     const replayable = d1CommandReplayable(record.path) && !restriction;
@@ -634,7 +702,6 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     after: () => { syncPending(); void refresh(); },
     };
   }));
-  const entry = entries.find(item => item.key === entryKey) ?? null;
   const entryIndex = entry ? entries.indexOf(entry) : -1;
   const claimSource = (item: ExceptionEntry): ClaimSource | null => {
     if (item.queue === "unattributed") return { sourceType: "OBSERVATION", sourceId: String(item.row.id), title: `未归属入金 #${text(item.row.id)} · ${amount(item.row.rawAmount)} USDT`, network: rowNetwork(item.row), dust: false };
@@ -650,6 +717,47 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     const source = claimSource(item);
     if (source) return { label: "认领或退款", block: readBlock, run: () => setClaim(source) };
     return null;
+  };
+  const proposal = resolution?.proposal;
+  const pendingResolution = proposal?.status === "MAKER_DONE" && proposal.caseId;
+  const decisionPath = `${resolutionPath}/${proposal?.caseId}/decision`;
+  const resolutionBusy = readBlock ?? (busy || loading ? "正在刷新，请稍后操作" : undefined);
+  const resolutionProposalBlock = resolutionBusy ?? d1PendingObjectReason(resolutionPath);
+  const decisionBlock = proposal?.makerId === String(adminId) ? "请由另一位有权限的管理员复核"
+    : resolutionBusy ?? d1PendingObjectReason(decisionPath);
+  const resolutionFacts = <Facts><Fact k="地址编号">#{addressId}</Fact><Fact k="网络">{entry ? rowNetwork(entry.row) ?? "待核实" : "待核实"}</Fact></Facts>;
+  const submitResolution = () => confirmCommand({
+    kind: "record", action: "提交地址结案", title: "提交地址结案", detail: "请填写可追溯的 Cregis 核实凭证。",
+    path: resolutionPath, confirmLabel: "提交复核", facts: resolutionFacts, effect: "待复核",
+    completion: "提交后由另一位管理员复核，地址状态暂时保持。",
+    businessForm: {
+      kind: "multi-field",
+      fields: [
+        { key: "outcome", label: "核实结果", inputKind: "select", mustChoose: true, segments: true, options: Object.keys(ADDRESS_OUTCOME_LABEL), optionLabels: ADDRESS_OUTCOME_LABEL },
+        { key: "confirmedAddress", label: "Cregis 收款地址", required: true, maxLength: 128, visibleWhen: { key: "outcome", equals: "ADDRESS_CREATED" } },
+        { key: "evidenceReference", label: "凭证编号或链接", required: true, maxLength: 255, placeholder: "如 Cregis 工单编号或对账凭证链接" },
+      ],
+    },
+    toBody: form => ({
+      outcome: form?.outcome, evidenceReference: form?.evidenceReference?.trim(),
+      ...(form?.outcome === "ADDRESS_CREATED" ? { confirmedAddress: form.confirmedAddress?.trim() } : {}),
+    }),
+  });
+  const decideResolution = (decision: "APPROVE" | "REJECT") => {
+    const approve = decision === "APPROVE";
+    const facts = <Facts>
+      <Fact k="地址编号">#{addressId}</Fact>
+      <Fact k="结案单">#{proposal?.caseId}</Fact>
+      {proposal?.outcome && <Fact k="核实结果">{ADDRESS_OUTCOME_LABEL[proposal.outcome]}</Fact>}
+    </Facts>;
+    confirmCommand({
+      kind: "record", title: approve ? "通过地址结案" : "拒绝地址结案", detail: "请核对详情里的凭证和核实结果。",
+      action: approve ? "通过地址结案" : "拒绝地址结案", confirmLabel: approve ? "确认通过" : "确认拒绝",
+      path: decisionPath, body: { decision }, facts, effect: approve ? "立即生效" : "拒绝申请",
+      completion: !approve ? "拒绝后原记录继续待核对，可以补齐凭证后重新提交。"
+        : proposal?.outcome === "ADDRESS_CREATED" ? "通过后地址进入链上核验。核验通过后才可分配。"
+        : "通过后这条记录退出待核对列表。充值恢复需另行复核。",
+    });
   };
   const openReviewCase = (row: ExceptionRow) => setReview({ cid: String(row.cid), network: reportedReviewNetwork(row), caseRow: row });
   const manualReviewBlock = readBlock ?? (/^[1-9]\d{0,18}$/.test(manualCid) ? undefined : "先填 CID，只能是数字");
@@ -969,9 +1077,15 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
 
     <Drawer open={!!entry} onClose={() => setEntryKey(null)} title="异常详情" sub={entry ? entry.label : undefined} icon={AlertTriangle} tone="warn"
       nav={{ hasPrev: entryIndex > 0, hasNext: entryIndex >= 0 && entryIndex < entries.length - 1, onPrev: () => setEntryKey(entries[entryIndex - 1]?.key ?? entryKey), onNext: () => setEntryKey(entries[entryIndex + 1]?.key ?? entryKey) }}
-      footer={entry && (() => { const action = entryAction(entry); return <Decision
+      footer={entry && (resolutionPath ? <Decision
+        note={pendingResolution ? (canResolveAddress ? decisionBlock : "等待管理员复核") : resolutionProposalBlock || "地址核对通过后才可分配给用户。"}
+        others={canResolveAddress && pendingResolution ? <Button disabledReason={decisionBlock} onClick={() => decideResolution("REJECT")}>拒绝</Button> : undefined}
+        primary={canResolveAddress && (pendingResolution
+          ? <Button variant="primary" disabledReason={decisionBlock} onClick={() => decideResolution("APPROVE")}>复核通过</Button>
+          : resolution?.eligible ? <Button variant="primary" disabledReason={resolutionProposalBlock} onClick={submitResolution}>申请结案</Button> : undefined)} />
+        : (() => { const action = entryAction(entry); return <Decision
         note={action ? action.block : entryGuide(entry) || undefined}
-        primary={action ? <Button variant="primary" disabledReason={action.block} onClick={action.run}>{action.label}</Button> : undefined} />; })()}>
+        primary={action ? <Button variant="primary" disabledReason={action.block} onClick={action.run}>{action.label}</Button> : undefined} />; })())}>
       {entry && <>
         <JudgmentPoints rows={[
           { label: "类型", value: entry.label, reason: entry.counted ? "要人处理" : "系统处理中，不用操作" },
@@ -992,6 +1106,20 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             { key: "time", label: `时间（${zone}）`, value: time(entry.row.createdAt ?? entry.row.checkedAt) },
           ]} />
         </Fold>
+        {resolutionPath && <Fold inset title="地址核实结案" summary={proposal?.status ? ADDRESS_RESOLUTION_LABEL[proposal.status] : undefined} defaultOpen>
+          {resolutionCurrent?.error ? <Notice tone="warn" title="结案状态读取失败"
+            action={<Button size="sm" onClick={() => setResolutionReload(value => value + 1)}>重试</Button>}>{resolutionCurrent.error}</Notice>
+            : !resolution ? <p role="status">正在读取结案状态…</p>
+            : <KeyValues rows={[
+              { key: "resolution-state", label: "结案状态", value: proposal?.status ? ADDRESS_RESOLUTION_LABEL[proposal.status] : resolution.eligible ? "未申请" : "等待系统核验" },
+              ...(proposal?.caseId ? [{ key: "resolution-case", label: "结案单", value: `#${proposal.caseId}` }] : []),
+              ...(proposal?.outcome ? [{ key: "resolution-outcome", label: "核实结果", value: ADDRESS_OUTCOME_LABEL[proposal.outcome] }] : []),
+              ...(canResolveAddress && proposal?.confirmedAddress ? [{ key: "resolution-address", label: "收款地址", value: <LongValue value={proposal.confirmedAddress} label="收款地址" />, mono: true }] : []),
+              ...(canResolveAddress && proposal?.evidenceReference ? [{ key: "resolution-evidence", label: "核实凭证", value: <LongValue value={proposal.evidenceReference} label="核实凭证" /> }] : []),
+              ...(canResolveAddress && proposal?.makerReason ? [{ key: "resolution-maker", label: "申请说明", value: proposal.makerReason }] : []),
+              ...(canResolveAddress && proposal?.checkerReason ? [{ key: "resolution-checker", label: "复核说明", value: proposal.checkerReason }] : []),
+            ]} />}
+        </Fold>}
       </>}
     </Drawer>
 
@@ -1015,6 +1143,7 @@ function trc20ReplayReason(record: { path: string; body: string }, restriction: 
 /** 写请求的名字，按路径认，不露路径（D1-A09）。 */
 function cregisCommandLabel(path: string) {
   if (path.startsWith("/cregis/addresses/provision")) return "补充收款地址";
+  if (path.startsWith("/cregis/address-resolutions/")) return path.endsWith("/decision") ? "复核地址结案" : "提交地址结案";
   if (path.startsWith("/cregis/reconciliation/run")) return "立即完整对账";
   if (path.split("?")[0] === "/cregis/review-cases") return "提交入金复核";
   if (path.startsWith("/cregis/review-cases/")) return "复核入金";
