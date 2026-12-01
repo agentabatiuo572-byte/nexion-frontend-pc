@@ -118,7 +118,7 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
   return (
     <Notice tone="warn" title={<>有 {rows.length} 项操作结果未知<Explain label="结果未知怎么处理" content={<>
       <p>重新发起时没收到确定结果，任务可能已经变了状态。</p>
-      <p>先查询原操作。明确查不到且未超过 24 小时，才可按原操作重试。</p>
+      <p>先点「查询原操作」；查不到、又没过 24 小时，才能按原操作重试。</p>
     </>} /></>}>
       <ul className="l5-recovery" aria-label="结果未知的操作">
         {rows.map((row) => (
@@ -127,7 +127,7 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
             <span className="l5-recovery-who" data-mono="">{row.reportId}</span>
             <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> 重新发起</span>
             <span className="l5-recovery-state">{row.expired
-              ? <StatusTag tone="neutral" icon={Hourglass} explain="已超过 24 小时，不能再重试，请到操作记录与审批核对。">已过期</StatusTag>
+              ? <StatusTag tone="neutral" icon={Hourglass} explain="已超过 24 小时，不能再重试，请到「操作记录与审批」核对。">已过期</StatusTag>
               : <StatusTag tone="warn" icon={CircleHelp}>{row.status ?? "结果未知"}</StatusTag>}</span>
             <span className="l5-recovery-actions">{row.actions}</span>
           </li>

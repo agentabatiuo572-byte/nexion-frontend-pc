@@ -53,7 +53,7 @@ import { isL5KpiExport, l5KpiRange } from "./l5-kpi-range";
 import { allowedAggregateExportOptions, canAccessBiReportType } from "./l1-l2-live-data";
 import { l2ScopeText } from "./l2-scope-text";
 import {
-  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskTitle,
+  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
 
@@ -236,6 +236,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const currentContext = useRef(ctx);
   currentContext.current = ctx;
   const actionBusy = useRef(false);
+  const rerunReasons = useRef<Record<string, string>>({});
   const refreshRequired = useRef(false);
   const [pendingCommands, setPendingCommands] = useState<PendingL5Task[]>([]);
   const [recoveryQueries, setRecoveryQueries] = useState<Partial<Record<string, keyof typeof QUERY_STATUS>>>({});
@@ -359,7 +360,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <Notice tone="ok" title="已生成当前披露快照" action={close}>{outcome.text}。{listLink}下载。</Notice>
     );
     if (outcome.kind === "rerun-failed") return (
-      <Notice tone="danger" title="重新发起失败" action={close}>{outcome.reportId} · 请核对任务状态后重新确认。</Notice>
+      <Notice tone="danger" title="重新发起没有执行" action={close}>{outcome.reportId} · 看一下任务现在的状态，需要的话再点「重新发起」，上次填的理由会带上。</Notice>
     );
     return (
       <Notice tone="warn" title="当前披露快照生成结果未知" action={close} actionBelow>
@@ -466,6 +467,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
         const status = receipt?.originalStatus;
+        if (failed || status === "CONFIRMED_NOT_EXECUTED") rerunReasons.current[record.task.id] = record.request.reason;
         if (failed) setOutcome({ kind: "rerun-failed", reportId: record.task.id });
         else notify.success(record.task.id, status === "CONFIRMED_NOT_EXECUTED" ? "核查确认没有执行，记录已解除，可以重新发起。"
           : status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : "原操作已执行，记录已解除，不要再做一次。");
@@ -535,13 +537,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskTotal = taskPage?.total ?? visibleTasks.length;
   const taskPages = l5PageCount(taskTotal, taskPageSize);
   // 重新发起由操作者填理由（OP-115 L5-A05），理由原样传进请求；结果未知后「按原操作重试」沿用已存的那条命令，不再问理由（OP-94）。
+  // 上次重新发起被拒、或查到没执行而解除记录时，再开确认框带上上次填的理由（只在这个页面里记着）。
   const requestRetry = (t: LExportTask) => ctx.openActionConfirm({ briefKind: "export",
     action: "重新发起导出任务",
     title: `重新发起 · ${taskTitle(t, exportTypeText)}`,
     detail: "",
     effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     statedBrief: {
-      impact: t.pii ? "用原来那份文件，不重新取数；含隐私，先等系统放行，之后才能下载。" : "用原来那份文件把这份任务改回可下载，不重新取数。",
+      impact: "用原来那份文件把这份任务改回可下载，不重新取数。",
       check: "核对任务和范围是不是要重新发起的那一份。",
     },
     facts: (
@@ -550,8 +553,10 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         <Fact k="任务号"><span data-mono="">{t.id}</span></Fact>
         <Fact k="范围">{reportScopeText(t.scope)}</Fact>
         <Fact k="现在">{taskStatus(t).label}</Fact>
+        {t.pii && <Fact k="个人信息">含隐私 · {MASK_LABEL[t.mask]}</Fact>}
       </Facts>
     ),
+    initialReason: rerunReasons.current[t.id],
     confirmLabel: "确认重新发起",
     reasonPlaceholder: "写为什么要重新发起，例如：原文件过期，周报还要用",
     reasonMin: 8,
@@ -559,9 +564,13 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     run: async (reason) => {
       try {
         await sendTaskRerun(t, reason);
+        delete rerunReasons.current[t.id];
       } catch (error) {
         // 结果未知不是失败：不在框里写成红色错误（VS-107），关框，由页面上方「结果未知」那一条接着管（OP-81、OP-93）。
-        if (!(error instanceof OutcomeUnknownError)) throw error;
+        if (!(error instanceof OutcomeUnknownError)) {
+          rerunReasons.current[t.id] = reason;
+          throw error;
+        }
         ctx.closeActionConfirm?.();
         toast(displayAdminError(error));
       }

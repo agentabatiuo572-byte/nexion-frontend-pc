@@ -103,7 +103,6 @@
 .m6-page .m6-fact-groups { display: flex; flex-direction: column; gap: var(--rd-space-4); }
 /* 事实值旁的状态（F06）：「— 已核 1,000.12 · 待核」「旧版没有」，辅助字、弱文字。 */
 .m6-page .rd-fact .m6-dash { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
-.m6-page .rd-fact .m6-unit { margin-left: 0; }  /* 单位前已经是真空格，不再叠 4px 左边距 */
 .m6-page .m6-fact-note { margin-left: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .m6-page .m6-detail-who strong { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
 

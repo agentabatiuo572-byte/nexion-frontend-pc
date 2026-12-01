@@ -315,7 +315,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const treeGrant = pendingTree?.result ? l4NetworkGrantRecovery(pendingTree.result.reportId) : undefined;
   const treeSubmissionBlocked = !!pendingTree;
   const treeStatusBlock = (record: PendingL4NetworkExport) => record.reportStatus === "EXPIRED" ? RETRY_EXPIRED_TEXT
-    : record.reportStatus ? "团队关系明细正在生成，请稍后查询报表。" : undefined;
+    : record.reportStatus ? "团队关系明细正在生成，请稍后点「查询报表」。" : undefined;
   const treeRecoveryBlocked = pendingTree && !pendingTree.result && isRetryExpired(pendingTree) ? RETRY_EXPIRED_TEXT
     : treeGrant && !treeGrant.downloadToken ? formatAdminApiError("L4_TREE_GRANT_UNKNOWN", "L4_TREE_GRANT_UNKNOWN") : undefined;
 
@@ -571,7 +571,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         <p>{statusBlock ?? (!report
           ? expired
             ? RETRY_EXPIRED_TEXT
-            : <>可能已经生成了一份快照。按原操作重试会重新发送同一份申请，后台按原操作记录避免重复生成。</>
+            : <>可能已经生成了一份。按原操作重试会发同一份申请，不会重复生成。</>
           : legacy
             ? <>不用处理。变成可下载后点「查询报表」下载{canOpenExportPage ? <>，或{exportPageLink(`到「${exportPageName}」下载`)}</> : null}。</>
           : grantUnknown

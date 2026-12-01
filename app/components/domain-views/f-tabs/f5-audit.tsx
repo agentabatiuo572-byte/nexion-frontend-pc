@@ -829,7 +829,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
 
   const tabItems = [
     { value: "records" as const, label: "奖励流水" },
-    { value: "pending" as const, label: "等价格", count: data ? pendingCount ?? "—" : undefined },
+    { value: "pending" as const, label: "等价格", count: data ? pendingCount ?? "—" : undefined, countTone: "neutral" as const },
     { value: "anomalies" as const, label: "异常样本", count: data ? data.anomalies.length : undefined },
     { value: "suspensions" as const, label: "暂停名单", count: data ? data.activeSuspensions.length : undefined, countTone: "neutral" as const },
     { value: "history" as const, label: "处置历史" },

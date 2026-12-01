@@ -457,7 +457,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     if (outcome.kind === "detail-failed") return (
       <Notice tone="danger" title="脱敏资金明细生成失败" action={close} actionBelow>
         <p>{request}</p>
-        <p>{formatAdminApiError(outcome.reason, "没有读到失败原因。")} 请核对后重新确认导出。</p>
+        <p>{formatAdminApiError(outcome.reason, "没有读到失败原因。")} 核对后再导出一次，上次填的内容已带上。</p>
       </Notice>
     );
     const status = pendingDetail?.reportStatus;
@@ -470,7 +470,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             ? <>资金明细正在生成，请稍后点「查询原操作」。</>
           : outcome.reportId
             ? <>已创建（报表号 {outcome.reportId}），还没读到能不能下载。点「查询原操作」再查，不会重新提交。</>
-            : <>可能已经提交。按原操作重试会重新发送同一份申请，后台按原操作记录避免重复导出。</>}</p>
+            : <>可能已经提交。按原操作重试会发同一份申请，不会重复导出。</>}</p>
         {pendingDetail && <span className="rd-toolbar">
           {pendingDetail.reportId
             ? <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(pendingDetail)}>查询原操作</Button>

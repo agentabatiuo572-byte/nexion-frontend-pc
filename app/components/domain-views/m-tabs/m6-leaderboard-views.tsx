@@ -287,10 +287,10 @@ function boardCountState(metric: SupportBoardCount): ItemState {
   const reason = metric.reason || "数据未同步";
   return metric.coverage === "partial" || PENDING_REASONS.includes(reason) ? { note: "待核", pending: true } : { note: reason, pending: false };
 }
-/** 值、单位和状态写在一行：「— 已核 1,000.12 USDT · 待核」「12 人 待核」。数字和单位之间是真空格（05：数字和单位之间加空格），单位不再另加左边距。 */
+/** 值、单位和状态写在一行：「— 已核 1,000.12 USDT · 待核」「12 人 待核」。数字和单位之间是真空格（05：数字和单位之间加空格），和共用 Fact 的 unit 同一种写法。 */
 function itemValue(text: string, unit: string, state: ItemState) {
-  if (!state.note) return text === "—" ? "—" : <>{text}<span className="rd-fact-unit m6-unit">{" "}{unit}</span></>;
-  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit m6-unit">{" "}{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
+  if (!state.note) return text === "—" ? "—" : <>{text}<span className="rd-fact-unit">{" "}{unit}</span></>;
+  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit">{" "}{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
 }
 
 export function PerformanceBody({ row, board, month, perf, extra }: {

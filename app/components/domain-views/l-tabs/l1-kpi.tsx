@@ -407,7 +407,7 @@ function useL1Export(ctx: LCtx, source: L1ExportSource | null | undefined, rerea
             {!expired && retryNote && <p><KeepText text={retryNote} /></p>}
           </>,
           tech: `理由 ${pending.reason}` }] : []} />
-      {failed && isPendingCommandOwnedBy(failed) && !pending && <Notice tone="danger" title="关键指标导出失败">请核对导出范围和理由后重新确认。</Notice>}
+      {failed && isPendingCommandOwnedBy(failed) && !pending && <Notice tone="danger" title="关键指标导出失败">请核对导出范围和理由后再导出一次。</Notice>}
       {finished && !pending && (
         <Notice tone="ok" title={finished === "series" ? "关键指标趋势已提交导出" : "关键指标当前汇总已提交导出"} action={<Button size="sm" onClick={() => setFinished(null)}>知道了</Button>}>
           任务生成后才能下载。{exportPage(`到「${pageName}」下载`)}

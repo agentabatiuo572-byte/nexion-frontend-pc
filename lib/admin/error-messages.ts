@@ -2727,7 +2727,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   L5_TASK_PENDING: "这份任务还有操作结果未知，请先查询原操作。",
   L5_TASK_STATE_CHANGED: "任务已经变了或还没读到，请刷新后再操作。",
   L5_TASK_STORAGE_UNAVAILABLE: "浏览器存不下这次的记录，没有提交；请检查浏览器的存储设置后重试。",
-  L5_TASK_OUTCOME_UNKNOWN: "结果未知，原请求已留在这个标签页。请先查询原操作。",
+  L5_TASK_OUTCOME_UNKNOWN: "结果未知，可能已经生效。请先在页面上方查询原操作，查完前不要关掉这个页面。",
   L5_TASK_QUERY_UNSETTLED: "这是任务现在的状态，不能说明原操作成没成；原请求继续保留。",
   L5_TASK_QUERY_PERMISSION: "这个账号不能查询这份任务的原操作，请找有权限的同事核对。",
   L5_DOWNLOAD_RESPONSE_INVALID: "没有收到有效的 CSV 文件，没开始下载；请刷新后再试，仍失败请联系技术同事。",

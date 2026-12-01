@@ -24,7 +24,7 @@ export function V8PromotionFacts({ rewards, v7, v8, labels = { voucherLabels: {}
 
   return <>
     {rewards && (lead
-      ? <Fact k="V8 晋级奖励 · 发给本人" lead>{lead.main}{lead.unit && <span className="rd-fact-unit">{lead.unit}</span>}<small className="f1-lead-note">{snapshot ? SNAPSHOT_NOTE : "以前领过 V8 晋级奖励的不再发"}</small></Fact>
+      ? <Fact k="V8 晋级奖励 · 发给本人" lead>{lead.main}{lead.unit && <span className="rd-fact-unit">{" "}{lead.unit}</span>}<small className="f1-lead-note">{snapshot ? SNAPSHOT_NOTE : "以前领过 V8 晋级奖励的不再发"}</small></Fact>
       : <Fact k="V8 晋级奖励 · 发给本人">
           {rewards.length ? rewards.map(item => {
             const name = snapshot && (item.type === "voucher" ? item.voucherName : item.type === "sku" ? item.skuName : undefined);
