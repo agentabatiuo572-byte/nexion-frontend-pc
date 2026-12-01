@@ -84,6 +84,9 @@ const LEGACY_PENDING = new Set(["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM"]);
 export function taskStatus(task: LExportTask): { label: string; tone: StateTone; icon?: LucideIcon; explain: string } {
   if (!task.supported) return { label: "历史类型已关闭", tone: "neutral", explain: "这种导出类型现在已关闭，只保留记录，不能下载或重新发起。" };
   if (task.st === "READY" && !task.snapshotAvailable) return { label: "没有文件", tone: "neutral", explain: "这份任务没有保存文件，不能下载；需要的话重新创建一份。" };
+  // 没有原文件或这类不能重新发起时，不写「可以重新发起」；原因在「最近一次说明」里。
+  if (task.st === "FAILED" && !task.acts.includes("retry")) return { ...STATUS.FAILED, explain: "不能重新发起。" };
+  if (task.st === "EXPIRED" && !task.acts.includes("retry")) return { ...STATUS.EXPIRED, explain: "不能重新发起，要用请重新导出一份。" };
   return STATUS[task.st] ?? { label: "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
 }
 

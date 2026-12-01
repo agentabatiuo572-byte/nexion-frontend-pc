@@ -3137,7 +3137,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   BI_REPORT_WINDOW_NOT_SUPPORTED: "这种报表不支持时间窗口参数，请回到对应报表页发起导出。",
   L5_EXPORT_TYPE_NOT_AVAILABLE: "这种报表类型尚未开放，请选择当前页面支持的导出。",
   BI_REPORT_STATE_CHANGED: "报表状态已变化，可能已被处理。请重新加载任务列表核对最新状态。",
-  BI_REPORT_ORIGINAL_SNAPSHOT_MISSING: "原导出文件缺失，需要重新导出",
+  BI_REPORT_ORIGINAL_SNAPSHOT_MISSING: "原文件缺失，请重新导出",
   BI_REPORT_LEGACY_SNAPSHOT_RETIRED: "历史明文导出不再提供下载",
   ORDER_REFUND_CHANNEL_INVALID: "退款去向无效，请使用详情中提供的退款渠道。",
   ORDER_REFUND_LEDGER_WRITE_FAILED: "退款账单或流水写入失败，这次退款没有生效；请核对原退款操作记录。",

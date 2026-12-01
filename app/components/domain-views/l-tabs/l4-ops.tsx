@@ -475,9 +475,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   /* ---------------- 页头 ---------------- */
   const exportPageName = findByPath(EXPORT_PAGE)?.l2.name ?? "数据导出与监管报告";
   const canOpenExportPage = reach(EXPORT_PAGE, "bi_l5_read");
-  const exportPageLink = (text: string) => (canOpenExportPage
+  const exportPageLink = (text: string, ask = "核对") => (canOpenExportPage
     ? <Link className="rd-link" href={EXPORT_PAGE}>{text}</Link>
-    : <>你没有「{exportPageName}」的权限，请找有权限的同事核对。</>);
+    : <>你没有「{exportPageName}」的权限，请找有权限的同事{ask}。</>);
 
   const readBlocked = ctx.biLoading ? "正在加载，读完再导出" : ctx.biError ? "运营数据读取失败，暂时不能导出" : !data ? "还没有读到所选时间段的数据" : undefined;
   const aggBlocked = readBlocked ?? (!queryMatchesData ? "先应用所选的时间段，再导出" : !data?.available ? "这个时间段没有可导出的数据" : undefined);
@@ -520,7 +520,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "agg-done") return (
       <Notice tone="ok" title="已生成运营汇总" action={close}>
-        {outcome.scope}，不含个人信息。{exportPageLink(`到「${exportPageName}」下载`)}
+        {outcome.scope}，不含个人信息。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
       </Notice>
     );
     if (outcome.kind === "agg-unknown") return (
@@ -532,13 +532,16 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     );
     return (
       <Notice tone="ok" title="团队关系明细已下载" action={close}>
-        {outcome.scope} · 向下追溯 {outcome.depth} 次 · {count(outcome.rows)} 行 · 用户编码部分隐藏。浏览器已开始下载，下载链接 24 小时内有效、只给你用。
+        {outcome.scope} · 向下追溯 {outcome.depth} 次 · {count(outcome.rows)} 行 · 用户编码部分隐藏。浏览器已开始下载。
       </Notice>
     );
   })();
   const treeFailureNotice = treeFailure && (
-    <Notice tone="warn" title="生成失败" action={<Button size="sm" onClick={() => setTreeFailure(null)}>知道了</Button>}>
-      {treeFailure.scope} · 向下追溯 {treeFailure.depth} 次 · 报表号 {treeFailure.reportId}
+    <Notice tone="danger" title="团队关系明细生成失败" actionBelow action={<span className="rd-toolbar">
+      {ctx.canExportNetworkTree && <Button size="sm" disabledReason={treeBlocked} onClick={() => { setTreeFailure(null); requestNetworkTreeExport(); }}>重新导出</Button>}
+      <Button size="sm" onClick={() => setTreeFailure(null)}>知道了</Button>
+    </span>}>
+      <p>{treeFailure.scope} · 向下追溯 {treeFailure.depth} 次 · 报表号 {treeFailure.reportId}</p>
       {treeFailure.reason && <p>{formatAdminApiError(treeFailure.reason, "生成失败")}</p>}
     </Notice>
   );

@@ -738,7 +738,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         explain={<>
           <p>各报表页和这页创建的导出都在这里，提交后就能下载。</p>
           <p>脱敏资金明细在「{l3Name}」提交，在这里下载。团队关系明细在「{pageName(L4_PAGE, "设备、任务与团队报表")}」提交，当场下载，这里也能下载。</p>
-          <p>失败或过期的任务可以「重新发起」：用原来那份文件，不重新取数。</p>
+          <p>失败或过期的任务有原文件时可以「重新发起」：用原来那份文件，不重新取数。</p>
         </>}>
         <div className="l5-list-tools">
           <Segments<L5TaskFilter> label="导出任务状态筛选" value={filterStatus} items={L5_TASK_FILTERS} onChange={selectFilter} />

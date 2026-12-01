@@ -78,7 +78,7 @@ const COVERAGE_UNREAD_NOTE = "这次读到的覆盖率没有确认按有效价�
 
 type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
-  | { kind: "detail-submitted" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
+  | { kind: "detail-submitted" | "detail-ready" | "detail-created" | "detail-unknown"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string };
 
 export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
@@ -110,9 +110,9 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const exportPageName = findByPath(EXPORT_PAGE)?.l2.name ?? "数据导出与监管报告";
   const canOpenExportPage = reach(EXPORT_PAGE, "bi_l5_read");
   const canQueryDetail = session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read") === true;
-  const exportPageLink = (text: string) => (canOpenExportPage
+  const exportPageLink = (text: string, ask = "核对") => (canOpenExportPage
     ? <Link className="rd-link" href={EXPORT_PAGE}>{text}</Link>
-    : <>你没有「{exportPageName}」的权限，请找有权限的同事核对。</>);
+    : <>你没有「{exportPageName}」的权限，请找有权限的同事{ask}。</>);
 
   /* ---------------- 两个导出：请求体、命令号、互斥和改版前一致（L3-A02、L3-A03、L3-S05） ---------------- */
   const liveFacts = readL3LiveFacts(data);
@@ -129,10 +129,12 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     syncDetail();
     await ctx.reloadBi?.();
     const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
+    const ready = receipt.status === "READY";
+    // 去哪下载写在页面上方的结果条里，按「数据导出与监管报告」能不能进来写；短提示只报结果。
     ctx.toast(legacyPending ? "已提交，系统升级后自动变成可下载"
-      : receipt.status === "READY" ? `资金明细已生成，到「${exportPageName}」下载` : `资金明细导出已核对，当前状态到「${exportPageName}」查看`);
-    setOutcome(legacyPending
-      ? { kind: "detail-submitted", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
+      : ready ? "脱敏资金明细已生成" : `资金明细导出已核对，当前状态到「${exportPageName}」查看`);
+    setOutcome(legacyPending || ready
+      ? { kind: legacyPending ? "detail-submitted" : "detail-ready", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket }
       : null);
   };
 
@@ -344,7 +346,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
               l3DetailCommands.forget(record.fingerprint, record.commandKey);
               syncDetail();
-              ctx.toast(`报表 ${receipt.reportId} 已创建。你看不到它的状态，请找有「${exportPageName}」权限的同事核对`, "warn");
+              // 要找同事核对，不能只用会消失的短提示（ST-57）：留一条结果条。
+              setOutcome({ kind: "detail-created", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId });
               await ctx.reloadBi?.();
               return;
             }
@@ -415,7 +418,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "summary-done") return (
       <Notice tone="ok" title="已生成财务当前汇总" action={close}>
-        是生成那一刻的资金数，不含本期收入和提现。{exportPageLink(`到「${exportPageName}」下载`)}
+        是生成那一刻的资金数，不含本期收入和提现。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
       </Notice>
     );
     if (outcome.kind === "summary-unknown") return (
@@ -427,6 +430,16 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     );
     if (!("range" in outcome)) return null;
     const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单 ${outcome.ticket}`;
+    if (outcome.kind === "detail-ready") return (
+      <Notice tone="ok" title="已生成脱敏资金明细" action={close}>
+        {request}。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
+      </Notice>
+    );
+    if (outcome.kind === "detail-created") return (
+      <Notice tone="ok" title="已创建脱敏资金明细" action={close}>
+        {request} · 报表号 {outcome.reportId}。你没有「{exportPageName}」的权限，看不到它现在能不能下载，请找有权限的同事核对。
+      </Notice>
+    );
     if (outcome.kind === "detail-submitted") return (
       <Notice tone="neutral" title="已提交，系统升级后自动变成可下载" action={close} actionBelow>
         <p>{request}</p>
