@@ -512,7 +512,7 @@
 .l3-page .l3-groups[data-kind="due"] li { grid-template-columns: minmax(0, 148px) minmax(96px, 1fr) max-content; }
 .l3-page .l3-groups[data-kind="due"] .l3-groups-label { flex-direction: row; }
 .l3-page .l3-groups[data-kind="due"] .l3-groups-bar i { flex: 1 1 auto; }
-.l3-page .rd-filter-group > label { white-space: nowrap; }
+:is(.l3-page, .l4-page) .rd-filter-group > label { white-space: nowrap; }
 .l3-page .l3-toolbar-end { margin-left: auto; }
 .l3-page .l3-actions > .l3-pair:last-child > .rd-explain:last-child { margin-right: -3px; }
 /* ======================= L4 设备、任务与团队报表（改版，rd） =======================
