@@ -14,7 +14,7 @@ import { Button, Conclusion, Explain, Fact, Facts, InlineRetry, Notice, PageHead
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
-import { approvalActionName } from "@/lib/admin/a2-approval-text";
+import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
 import { B0_BANK_REVIEW_PATH, b0Blocks } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0PromotionUnfulfilled, fetchB0ReferralPending } from "@/lib/admin/b0-client";
@@ -145,9 +145,9 @@ export default function CommandCenter() {
   if (orphaned.error) rows.push({ key: "orphaned", name: "打款异常", reason: orphaned.error, onRetry: orphaned.reload });
   else if (orphaned.data) rows.push({ key: "orphaned", title: `打款异常 ${orphaned.data} 笔`, sub: "需要人工核对", owner: "财务", href: `/finance/withdrawals?status=${TX_ORPHANED}`, tone: "warn" });
   if (approvals.error) rows.push({ key: "a2", name: "待审批操作", reason: approvals.error, onRetry: approvals.reload });
-  else if (approvals.data?.stats.pendingTickets) {
-    const queue = approvals.data.operationQueue.filter((row) => row.status === "pending").sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
-    rows.push({ key: "a2", title: `待审批操作 ${approvals.data.stats.pendingTickets} 条`, sub: queue[0] && approvalDetail(queue[0]), owner: queue[0] ? approvalOwner(queue[0]) : "其他", href: "/platform/audit" });
+  else if (approvals.data) {
+    const queue = approvals.data.operationQueue.filter(isActivePendingApproval).sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
+    if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: approvalDetail(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
   }
   if (reach("/finance/withdrawals")) {
     if (reviewPending.error) rows.push({ key: "review", name: "待审核提现", reason: reviewPending.error, onRetry: reviewPending.reload });

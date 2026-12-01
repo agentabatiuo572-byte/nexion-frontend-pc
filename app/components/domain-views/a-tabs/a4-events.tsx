@@ -1792,7 +1792,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         { value: "catalog", label: "事件目录" },
         { value: "delivery", label: "投递与死信", count: !canReadOutbox ? undefined : backlogTotal ?? "—" },
         { value: "params", label: "统计参数与清理" },
-        { value: "modules", label: "模块接入", count: pendingCount },
+        { value: "modules", label: "模块接入", count: pendingCount, countTone: "neutral" },
       ]} />
       <div {...tabIds.panel(tab)} className="rd-tab-pane a4-pane">
         {tab === "catalog" && catalogTab}

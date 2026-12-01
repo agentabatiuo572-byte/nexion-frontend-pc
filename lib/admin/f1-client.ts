@@ -1,5 +1,6 @@
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { finiteDashboardNumber } from "@/lib/admin/dashboard-number";
+import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { formatAdminApiError, guardedFetch, rawFetch } from "@/lib/admin/error-messages";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { F1OutcomeUncertainError, f1StableWrite } from "@/lib/admin/f1-stable-write";
@@ -2497,9 +2498,7 @@ export async function downloadF5RedactedCsv(
   const byteSize = Number(response.headers.get("X-Export-Byte-Size"));
   const expectedSha = response.headers.get("X-Export-Sha256")?.trim().toLowerCase() ?? "";
   const redacted = response.headers.get("X-Export-Redacted") === "true";
-  const disposition = response.headers.get("Content-Disposition") ?? "";
-  const filenameMatch = disposition.match(/filename\*?=(?:UTF-8''|)(?:"([^"]+)"|([^;]+))/i);
-  const filename = (filenameMatch?.[1] ?? filenameMatch?.[2] ?? "").trim();
+  const filename = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), "");
   const content = await response.arrayBuffer();
   let actualSha: string;
   try {

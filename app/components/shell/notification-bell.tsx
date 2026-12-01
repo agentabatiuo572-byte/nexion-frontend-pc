@@ -22,7 +22,7 @@ import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
-import { approvalActionName } from "@/lib/admin/a2-approval-text";
+import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
 import { isRiskConclusion, riskBellHref, riskFeedTitle } from "@/lib/admin/risk-feed";
 import { B_DASHBOARD_READ_AUTHORITIES, canReadC2HighRiskAlerts } from "@/lib/admin/shell-authorities";
 
@@ -106,7 +106,7 @@ export function NotificationBell() {
     fetchA2Overview()
       .then((overview) => {
         if (!alive) return;
-        setPendingOperations(overview.operationQueue.filter((item) => item.status === "pending"));
+        setPendingOperations(overview.operationQueue.filter(isActivePendingApproval));
         setA2Error(null);
       })
       .catch((error: unknown) => {

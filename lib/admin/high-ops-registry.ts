@@ -2235,20 +2235,6 @@ export const HIGH_OPS: HighOpDef[] = [
       id: String(ctx.period),
     }),
   },
-  // —— L 域 BI(批 9) ——
-  // l5_task_approve: OpsBiService.reportAction(reportId,"APPROVE")。锁 report/reportId。amplifies false(状态推进非资金)。
-  {
-    op: "l5_task_approve",
-    domain: "L",
-    action: "审批放行导出/监管报告",
-    amplifies: false, // 状态推进非资金
-    type: "param",
-    gateLabel: "门槛者",
-    targetType: "report",
-    buildCommand: (ctx) => ({ domain: "L", op: "l5_task_approve",
-      params: { reportId: String(ctx.reportId) } }),
-    buildTarget: (ctx) => ({ domain: "L", type: "report", id: String(ctx.reportId) }),
-  },
 ];
 
 export function findHighOp(op: string): HighOpDef | undefined {

@@ -2,7 +2,7 @@
 
 /**
  * L5 · 数据导出与监管报告（改版，rd）— 全平台数据出口。
- * 一句结论（有没有等我放行的）→ 四个数 → 导出任务（待放行卡在前，其余一张表，8 条一页）
+ * 一句结论 → 三个数 → 导出任务（一张表，8 条一页）
  * → 新建导出三张卡（汇总、当前披露快照、8 类账单，去向不同）→ 参考页签（导出规则、字段脱敏、导出记录）。
  * 读取、筛选、翻页、四种提交和下载的请求沿用改版前的写法（请求逐字节不变），这里只换界面。
  * 明文敏感字段导出保持服务端阻断。
@@ -14,7 +14,7 @@ import {
   ScrollText, ShieldCheck, ShieldQuestion,
 } from "lucide-react";
 import {
-  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, IconTile, IrreversibleTag, Notice, PageHeader, PageTabs, Panel,
+  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel,
   Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -25,18 +25,22 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { l5TaskCommands, l5TaskCommandOrigin, lReportReadAuthority, queryL5TaskCommand, type PendingL5Task } from "@/lib/admin/l5-task-commands";
+import { fundCommandCanConcludeRejected, fundCommandResult } from "@/lib/admin/fund-command-investigation";
+import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
+import { RETRY_REJECTED_LABEL, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { VerifiedReleaseButton } from "../verified-release";
+import { useExportReplayRelease } from "./use-export-replay-release";
 import { downloadL4NetworkSnapshot, l4NetworkGrantRecovery } from "@/lib/admin/l4-network-export";
 import { toast as notify } from "@/lib/store/ui";
 import { num, rec, rows, str } from "./live-data";
 import {
   fetchL5ExportAudits,
-  fetchL5ExportTask,
   fetchL5ExportTasks,
   fetchL5RegulatoryOptions,
   isLOutcomeUnknownError,
   createL5SummaryReport,
   lBiActions,
-  submitL5TaskAction,
+  submitL5TaskRerun,
   type AdminPage,
   type L2FunnelQuery,
   type LExportAuditRow,
@@ -52,7 +56,7 @@ import { isL5KpiExport, l5KpiRange } from "./l5-kpi-range";
 import { allowedAggregateExportOptions, canAccessBiReportType } from "./l1-l2-live-data";
 import { l2ScopeText } from "./l2-scope-text";
 import {
-  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, PendingCard, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskTitle, taskStatus,
+  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
 
@@ -151,8 +155,12 @@ function legacyScopeText(value: string): string {
 
 type ExportParam = { k: string; v: string; fixed?: boolean; cur?: string; s: string };
 
-/** 导出任务状态筛选(索引 = filter 状态值;label 同时用于按钮文本与切换 toast)。 */
-const L5_TASK_FILTERS = ["全部", "待放行", "生成中", "已就绪"] as const;
+const L5_TASK_FILTERS = [
+  { value: "", label: "全部" },
+  { value: "GENERATING", label: "生成中" },
+  { value: "READY", label: "已就绪" },
+] as const;
+type L5TaskFilter = typeof L5_TASK_FILTERS[number]["value"];
 const isNetworkTree = (task: LExportTask) => task.reportType === "NETWORK_TREE";
 /** 团队关系明细的列名按文件里的叫法翻：V-Rank 是会员等级，团队GMV 是关系记录上的累计量，不是已支付成交额；部分脱敏另有一行写。 */
 const fieldsText = (task: LExportTask) => isNetworkTree(task)
@@ -188,14 +196,25 @@ type Outcome =
   | { kind: "summary-done"; text: string }
   | { kind: "summary-unknown" }
   | { kind: "reg-done"; text: string }
-  | { kind: "reg-unknown"; text: string };
+  | { kind: "reg-unknown"; text: string }
+  | { kind: "rerun-ended"; reportId: string; rejected: boolean };
+
+const RETRY_QUERY_REQUIRED = "先查询原操作，明确查不到才能重试";
+const QUERY_STATUS = {
+  "not-found": "未查到原操作",
+  rejected: "后台拒绝",
+  "rejected-needs-check": "后台拒绝",
+  processing: "原操作正在处理",
+  unresolved: "原操作结果仍未确认",
+  "read-error": "查询原操作失败",
+} as const;
 
 type RefTab = "tasks" | "rules" | "masks" | "audit";
 
 export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const { toast } = ctx;
   const reach = useReach();
-  const [filter, setFilter] = useState(0);
+  const [filterStatus, setFilterStatus] = useState<L5TaskFilter>("");
   const [taskPageNum, setTaskPageNum] = useState(1);
   const [taskPageResult, setTaskPage] = useState<{
     source: unknown; status: string; pageNum: number; page: AdminPage<LExportTask>;
@@ -221,8 +240,12 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const currentContext = useRef(ctx);
   currentContext.current = ctx;
   const actionBusy = useRef(false);
+  const rerunReasons = useRef<Record<string, string>>({});
   const refreshRequired = useRef(false);
   const [pendingCommands, setPendingCommands] = useState<PendingL5Task[]>([]);
+  const [recoveryQueries, setRecoveryQueries] = useState<Partial<Record<string, keyof typeof QUERY_STATUS>>>({});
+  const release = useExportReplayRelease(l5TaskCommands, toast);
+  const setRecoveryQuery = (key: string, result?: keyof typeof QUERY_STATUS) => setRecoveryQueries(current => ({ ...current, [key]: result }));
   const syncCommands = () => setPendingCommands(l5TaskCommands.list().filter(record => record.owner === owner));
   useEffect(() => { syncCommands(); }, [owner]);
   useEffect(() => {
@@ -247,11 +270,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
     }
   }
-  const filterStatus =
-    filter === 1 ? "PENDING_CONFIRM,PENDING_SPLIT_CONFIRM"
-    : filter === 2 ? "GENERATING"
-    : filter === 3 ? "READY"
-    : "";
   const taskPage = taskPageResult && taskPageResult.source === data
     && taskPageResult.status === filterStatus && taskPageResult.pageNum === taskPageNum
     ? taskPageResult.page : null;
@@ -310,9 +328,15 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
 
   /* ---------------- 页头、结果条：读到数据之前也要有 ---------------- */
   const exportTypes = ctx.availableAggregateExportTypes ?? [];
-  const canCreateSomething = (Boolean(ctx.canExport) && exportTypes.length > 0) || Boolean(ctx.canGenerateRegulatory) || Boolean(ctx.canExportLedger);
-  const readOnly = !canCreateSomething && !ctx.canApproveExportTasks
-    ? "你只能查看；有对应导出权限的任务可以下载" : undefined;
+  const canExportSummary = Boolean(ctx.canExport) && exportTypes.length > 0;
+  const canCreateSomething = canExportSummary || Boolean(ctx.canGenerateRegulatory) || Boolean(ctx.canExportLedger);
+  const createBlocked = ctx.biLoading ? "正在加载导出概览，读完才能新建导出。"
+    : ctx.biError || !data ? "没有读到导出概览。请重新加载后再新建导出。" : undefined;
+  // 整页都不能写（不能新建，任务也都不能下载、重新发起）才在页头写只读（OP-125、PG-18）；只是缺某一种权限时，那个按钮不显示（OP-124）。
+  const canUseSomeTask = ["KPI_SERIES", "FUNNEL_COHORT", "FINANCE_AGG", "OPERATIONS_AGG", "REGULATORY", "NETWORK_TREE"].some((type) => ctx.canAccessReportType?.(type, false))
+    || Boolean(ctx.canAccessReportType?.("FINANCE_AGG", true));
+  const readOnly = !canCreateSomething && !canUseSomeTask
+    ? "你只能查看；新建或下载导出要有对应报表的导出权限" : undefined;
   const scrollTo = (target: HTMLElement | null) => {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
     target?.querySelector<HTMLElement>("[data-l5-focus]")?.focus({ preventScroll: true });
@@ -322,14 +346,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       pageId="L5"
       title={title}
       summary={summary}
-      actions={canCreateSomething && data ? <Button icon={<FilePlus2 size={14} aria-hidden />} onClick={() => { setRefTab("tasks"); requestAnimationFrame(() => scrollTo(createRef.current)); }}>新建导出</Button> : undefined}
+      actions={canCreateSomething ? <Button icon={<FilePlus2 size={14} aria-hidden />} disabledReason={createBlocked} onClick={() => { setRefTab("tasks"); requestAnimationFrame(() => scrollTo(createRef.current)); }}>新建导出</Button> : undefined}
       meta={<span className="rd-toolbar">
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
       readOnly={readOnly}
     />
   );
-  const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilter(0); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;
+  const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilterStatus(""); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;
   const outcomeNotice = outcome && (() => {
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "summary-done") return (
@@ -343,6 +367,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (outcome.kind === "reg-done") return (
       <Notice tone="ok" title="已生成当前披露快照" action={close}>{outcome.text}。{listLink}下载。</Notice>
     );
+    if (outcome.kind === "rerun-ended") return (
+      <Notice tone="danger" title={outcome.rejected ? "核查确认是后台拒绝" : "重新发起没有执行"} action={close}>{outcome.reportId} · 看一下任务现在的状态，需要的话再点「重新发起」，上次填的理由会带上。</Notice>
+    );
     return (
       <Notice tone="warn" title="当前披露快照生成结果未知" action={close} actionBelow>
         <p>{outcome.text}</p>
@@ -350,35 +377,43 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       </Notice>
     );
   })();
-  const canApproveTask = (task: LExportTask) => isNetworkTree(task)
-    ? session?.authorities.includes("bi_l4_export_tree") === true : ctx.canApproveExportTasks;
-  const sendTaskAction = async (task: LExportTask, action: "approve" | "rerun", requester: string, reason: string, original?: PendingL5Task) => {
+  const replayBlock = (record: PendingL5Task) => {
+    if (isRetryExpired(record)) return RETRY_EXPIRED_TEXT;
+    if (record.replayRejection) return RETRY_REJECTED_TEXT;
+    const authority = lReportReadAuthority(record.task.reportType);
+    const query = recoveryQueries[record.commandKey];
+    if (!authority || !useAdminAuth.getState().session?.authorities.includes(authority)
+      || (query !== "not-found" && query !== "rejected")) return RETRY_QUERY_REQUIRED;
+    return undefined;
+  };
+  const sendTaskRerun = async (task: LExportTask, reason: string, original?: PendingL5Task) => {
     if (actionBusy.current) throw new Error(formatAdminApiError("L5_TASK_BUSY", "L5_TASK_BUSY"));
     const auth = useAdminAuth.getState().session;
-    const allowed = auth && (action === "approve"
-      ? isNetworkTree(task) ? auth.authorities.includes("bi_l4_export_tree")
-        : auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_task_approve")
-      : canAccessBiReportType(auth.role, auth.authorities, task.reportType, task.pii));
-    if (!auth || String(auth.adminId) !== owner || !allowed) throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
+    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, task.reportType, task.pii)) {
+      throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
+    }
     let record = l5TaskCommands.list().find(item => item.owner === owner && item.task.id === task.id);
     if (original) {
       if (record?.commandKey !== original.commandKey) {
         ctx.closeActionConfirm?.();
         throw new Error(formatAdminApiError("L5_TASK_ALREADY_SETTLED", "L5_TASK_ALREADY_SETTLED"));
       }
-      if (isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
+      const blocked = replayBlock(record);
+      if (blocked) throw new Error(blocked);
+      setRecoveryQuery(record.commandKey);
     } else {
       if (record) throw new Error(formatAdminApiError("L5_TASK_PENDING", "L5_TASK_PENDING"));
       const latest = currentContext.current;
       if (refreshRequired.current || !data || latest.biData?.l5 !== data || latest.biLoading || latest.biError
         || !task.supported || !task.snapshotAvailable
-        || (action === "approve" ? task.approvalEligibility !== "ELIGIBLE" || !task.acts.includes("approve") : !task.acts.includes("retry"))) {
+        || !task.acts.includes("retry")) {
         throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
       }
-      const request = { includeSensitive: action === "approve" || task.pii, includeDecrypted: false as const, reason: reason.trim(), operator: currentAdminOperator() };
+      const action = "rerun";
+      const request = { includeSensitive: task.pii, includeDecrypted: false as const, reason: reason.trim(), operator: currentAdminOperator() };
       const fingerprint = JSON.stringify({ reportId: task.id, action, request });
       const commandKey = `l5-task-${crypto.randomUUID()}`;
-      l5TaskCommands.remember(fingerprint, commandKey, { owner, action, request, task, requester, commandOrigin: l5TaskCommandOrigin(task, action) });
+      l5TaskCommands.remember(fingerprint, commandKey, { owner, action, request, task, commandOrigin: l5TaskCommandOrigin(task) });
       record = l5TaskCommands.list().find(item => item.commandKey === commandKey);
     }
     if (!record || !l5TaskCommands.isDurablyStored(record.fingerprint, record.commandKey)) {
@@ -391,13 +426,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setBusyTask(task.id);
     try {
       try {
-        await submitL5TaskAction(record.task.id, record.action, record.request, record.commandKey);
+        await submitL5TaskRerun(record.task.id, record.request, record.commandKey);
       } catch (error) {
         const failure = error as { httpStatus?: number; apiCode?: number; reasonCode?: string };
         const rejected = original || isNetworkTree(task) ? isExplicitRejection(error)
           : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode);
         if (rejected) {
-          l5TaskCommands.forget(record.fingerprint, record.commandKey);
+          if (original) l5TaskCommands.markReplayRejected(record.fingerprint, record.commandKey, displayAdminError(error));
+          else l5TaskCommands.forget(record.fingerprint, record.commandKey);
           syncCommands();
           if (original) {
             refreshRequired.current = true;
@@ -418,8 +454,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       syncCommands();
       ctx.closeActionConfirm?.();
       await currentContext.current.reloadBi?.();
-      toast(record.action === "approve" ? `${record.task.id} 已放行 · 当前状态看任务列表`
-        : `${record.task.id} 已重新发起${record.task.pii ? "，含隐私数据要再放行" : ""} · 当前状态看任务列表`);
+      toast(`${record.task.id} 已重新发起 · 当前状态看任务列表`);
     } finally {
       actionBusy.current = false;
       setBusyTask(null);
@@ -430,30 +465,29 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (actionBusy.current || !auth || String(auth.adminId) !== record.owner) return;
     actionBusy.current = true;
     setBusyTask(record.task.id);
+    setRecoveryQuery(record.commandKey);
     try {
-      const original = await queryL5TaskCommand(record).catch(() => null);
+      const { receipt, settled } = await queryL5TaskCommand(record);
       if (String(useAdminAuth.getState().session?.adminId) !== record.owner) return;
-      if (original?.settled) {
+      const rolledBack = eCommandRollbackConfirmed(receipt);
+      if (settled || rolledBack) {
+        // The bound receipt is issued after the task update and audit are recorded.
+        // Refresh the list through its existing readback.
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
-        const status = original.receipt?.originalStatus;
-        notify.success(record.task.id, status === "CONFIRMED_NOT_EXECUTED" ? "核查确认没有执行，记录已解除，可以重新发起。"
-          : status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : "原操作已执行，记录已解除，不要再做一次。");
+        const status = rolledBack ? "CONFIRMED_NOT_EXECUTED" : receipt?.originalStatus;
+        if (status === "CONFIRMED_REJECTED" || status === "CONFIRMED_NOT_EXECUTED") {
+          rerunReasons.current[record.task.id] = record.request.reason;
+          setOutcome({ kind: "rerun-ended", reportId: record.task.id, rejected: status === "CONFIRMED_REJECTED" });
+        } else notify.success(record.task.id, status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : "原操作已执行，记录已解除，不要再做一次。");
         await currentContext.current.reloadBi?.();
         return;
       }
-      // 只有这类报表的查看权限、没有导出任务权限：读不到任务现在的状态，只说原结果查到了什么和下一步。
-      if (!(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l5_read"))) {
-        const canWrite = record.action === "approve" ? canApproveTask(record.task) : ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
-        const step = isRetryExpired(record) ? "已过 24 小时不能再重试，请有导出任务查看权限的同事核对。"
-          : canWrite ? "24 小时内可以按原操作重试。" : "请有导出任务查看权限的同事核对。";
-        notify.warn(record.task.id, `${!original ? "查询失败，这不代表没执行" : "还没查出原结果的结论"}，原请求继续保留；${step}`);
-        return;
-      }
-      const current = await fetchL5ExportTask(record.task.id);
-      toast(`${record.task.id} · ${taskStatus(current).label} · ${formatAdminApiError("L5_TASK_QUERY_UNSETTLED", "L5_TASK_QUERY_UNSETTLED")}`);
-      await currentContext.current.reloadBi?.();
+      setRecoveryQuery(record.commandKey, !receipt ? "not-found" : fundCommandCanConcludeRejected(receipt) ? "rejected"
+        : fundCommandResult(receipt) === "REJECTED" ? "rejected-needs-check"
+          : receipt.originalStatus === "PROCESSING" ? "processing" : "unresolved");
     } catch (error) {
+      setRecoveryQuery(record.commandKey, "read-error");
       toast(displayAdminReadError(error), "error");
     } finally {
       actionBusy.current = false;
@@ -463,114 +497,33 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const recoveryRows: L5RecoveryItem[] = pendingCommands.map(record => {
     const expired = isRetryExpired(record);
     const authority = lReportReadAuthority(record.task.reportType);
-    const canRead = !!authority && session?.authorities.includes(authority) || session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("bi_l5_read");
-    const canWrite = record.action === "approve" ? canApproveTask(record.task) : ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
+    const canRead = !!authority && session?.authorities.includes(authority);
+    const canWrite = ctx.canAccessReportType?.(record.task.reportType, record.task.pii);
+    const query = recoveryQueries[record.commandKey];
+    const rejected = query === "rejected" || query === "rejected-needs-check";
+    const replayRejected = !!record.replayRejection;
+    const label = taskTitle(record.task, exportTypeText);
     return {
-      key: record.commandKey, reportId: record.task.id, title: taskTitle(record.task, exportTypeText),
-      action: record.action === "approve" ? "放行" : "重新发起", requester: record.requester,
-      submittedAt: record.createdAt, expired,
+      key: record.commandKey, reportId: record.task.id, title: label, submittedAt: record.createdAt,
+      expired: expired && !rejected && !replayRejected,
+      status: replayRejected ? RETRY_REJECTED_LABEL : query ? QUERY_STATUS[query] : undefined,
+      explanation: replayRejected ? `${record.replayRejection} ${RETRY_REJECTED_TEXT}` : rejected
+        ? `后台拒绝了原操作。${expired ? `${RETRY_EXPIRED_TEXT} ` : ""}请核实原操作结果。` : undefined,
       actions: <>
-        <Button size="sm" loading={busyTask === record.task.id} disabledReason={!canRead ? formatAdminApiError("L5_TASK_QUERY_PERMISSION", "L5_TASK_QUERY_PERMISSION") : undefined}
-          onClick={() => void queryTask(record)}>查询原操作</Button>
-        {!expired && <Button size="sm" disabledReason={!canWrite ? formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED") : undefined}
-          onClick={() => record.action === "approve" ? requestApproveTask(record.task, record.requester, record)
-            : void sendTaskAction(record.task, record.action, record.requester, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
+        {canRead && <Button size="sm" loading={busyTask === record.task.id} onClick={() => void queryTask(record)}>查询原操作</Button>}
+        {rejected && reach(AUDIT_PAGE, "platform_a2_read") && <Link className="rd-link" href={`${AUDIT_PAGE}?domain=L`}>到操作记录与审批核对</Link>}
+        {!expired && canWrite && !replayRejected && <Button size="sm" disabled={busyTask === record.task.id} disabledReason={replayBlock(record)}
+          onClick={() => void sendTaskRerun(record.task, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
+        {canWrite && replayRejected && <VerifiedReleaseButton disabled={busyTask !== null} onClick={() => release.ask(record, `重新发起「${label}」`, saved => {
+          rerunReasons.current[saved.task.id] = saved.request.reason;
+          setRecoveryQuery(saved.commandKey);
+          syncCommands();
+        }, record.task.id)} />}
       </>,
     };
   });
   const recoveryIds = new Set(recoveryRows.map((row) => row.reportId));
 
-  if (!data) return (
-    <>
-      {header}
-      {outcomeNotice}
-      <L5RecoveryNotice rows={recoveryRows} />
-      <Conclusion state="unknown" icon={ShieldQuestion}>{ctx.biLoading ? "导出任务：正在加载" : ctx.biError ? "导出任务：读取失败，暂时无法判断有没有等你放行的" : "导出任务：没有读到数据"}</Conclusion>
-      {ctx.biLoading
-        ? <BlockState state="loading" title="正在加载导出任务、统计和规则…" />
-        : ctx.biError
-          ? <BlockState state="error" title="导出数据加载失败" detail={`${ctx.biError} 创建、放行和下载先关着。请重新加载；还是失败的话，请把错误信息发给技术同事。`} onRetry={() => void ctx.reloadBi?.()} />
-          : <BlockState state="empty" title="这次没有读到导出数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
-    </>
-  );
-
-  const summaryRaw = rec(data.summary);
-  const L5_STATS = {
-    total: num(summaryRaw.totalReports, rows<LExportTask>(data.exportTasks).length),
-    ready: num(summaryRaw.readyReports),
-    sensitive: num(summaryRaw.sensitiveReports),
-    pending: num(summaryRaw.pendingConfirm),
-    legacyReadyWithoutSnapshot: num(summaryRaw.legacyReadyWithoutSnapshot),
-  };
-  const EXPORT_TASKS = taskPage?.records ?? [];
-  const MASK_RULES = rows<MaskRule>(data.maskRules);
-  const EXPORT_PARAMS = rows<ExportParam>(data.exportParams);
-  // 只换显示：「名称 / 范围」的名称用任务表的叫法，范围按任务表同一种写法翻成人话。
-  const AUDIT_ROWS = auditLoading || auditError ? [] : auditRows.map((row) => ({ ...row, what: row.what.replace(/^(.+?) \/ (.+)$/, (_, label: string, scope: string) => `${label === "财务聚合" && row.pii ? "脱敏资金明细" : AUDIT_LABEL[label] ?? label} / ${reportScopeText(scope)}`) }));
-  const CROSS_MODULE_BLOCKERS = rows<{ code: string; label: string; status: string; reason: string }>(data.crossModuleBlockers);
-  const effSt = (t: LExportTask): string => t.st.toUpperCase();
-  const effActs = (t: LExportTask): LExportTask["acts"] => t.acts;
-  const visibleTasks = EXPORT_TASKS;
-  const taskPageSize = taskPage?.pageSize ?? 8;
-  const taskTotal = taskPage?.total ?? visibleTasks.length;
-  const taskPages = l5PageCount(taskTotal, taskPageSize);
-  const retryTask = async (t: LExportTask) => {
-    await sendTaskAction(t, "rerun", requesterText(t), "重新生成当前报表任务");
-  };
-  const l3Name = pageName(L3_PAGE, "财务报表");
-  function requestApproveTask(t: LExportTask, requester: string, original?: PendingL5Task) {
-    let retained = original;
-    const tree = isNetworkTree(t);
-    ctx.openActionConfirm({ briefKind: "record",
-    action: tree ? "审批团队关系明细" : "审批脱敏资金明细",
-    title: tree ? "放行团队关系明细" : "放行脱敏资金明细",
-    detail: <>任务 <span className="mono">{t.id}</span> 用的是申请时生成的那份文件；下载链接只给下载的本人用。</>,
-    effect: <><StatusTag tone="warn" icon={LockKeyhole} filled>放行后有权限的人就能下载</StatusTag><IrreversibleTag>放行后不能撤回</IrreversibleTag></>,
-    confirmTone: "danger",
-    confirmLabel: "确认放行",
-    statedBrief: {
-      impact: tree ? "放行后，有团队关系明细导出权限的管理员可以下载申请时生成的这份文件。"
-        : "放行后这份脱敏明细就能下载，不解密、不重新取数、不改余额。",
-      check: "核对范围、内容和行数是不是申请人工单里要的；看不懂就先别放行，找申请人确认。",
-    },
-    facts: (
-      <Facts>
-        <Fact k="行数" lead={t.rows !== "—"} unit={t.rows !== "—" ? "行" : undefined}>{rowsText(t.rows)}</Fact>
-        <Fact k="导出的是什么">{taskTitle(t, exportTypeText)} · <span data-mono="">{t.id}</span></Fact>
-        <Fact k="范围">{reportScopeText(t.scope)}</Fact>
-        <Fact k="内容">{fieldsText(t)}</Fact>
-        <Fact k="脱敏到什么程度" tone="warn">只隐藏用户编码，留前 2 位和后 2 位<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。</p><p>{tree ? "不导出手机号和昵称。" : "业务编号、金额、余额、交易时间都是原值；不导出手机号、昵称、备注。系统不允许解密导出。"}</p></>} /></Fact>
-        <Fact k="申请人">{requester}</Fact>
-        <Fact k="申请时间">{formatBusinessTimeCompact(t.requestedAt, "—")}（{businessZone().label}）</Fact>
-        <Fact k="放行后谁能下载">{tree ? "有团队关系明细导出权限的管理员，含申请人" : <>有资金明细导出权限的管理员，含申请人<Explain label="谁能下载" content="下载要「财务资金明细导出」权限。你放行不需要这项权限；没有它，你自己下载不了。" /></>}</Fact>
-        <Fact k="能下多久">下载链接 24 小时内有效，过期可再下载<Explain label="任务保留多久" content="系统不会按时间自动删除任务和文件，但没有承诺固定的保存期限。要长期留存，下载后自己保存。" /></Fact>
-        <Fact k="留什么记录">放行写进「{pageName(AUDIT_PAGE, "操作记录与审批")}」，每次下载也会记录</Fact>
-        <Fact k="谁能放行">{tree ? "另一位有团队关系明细导出权限的管理员" : "另一位有导出审批权限的管理员，不能是申请人"}</Fact>
-      </Facts>
-    ),
-    reasonPlaceholder: "写放行依据，例如：已核对申请人的工单号和用途",
-    reasonMin: 8,
-    reasonMax: 200,
-    getPendingReason: () => retained && l5TaskCommands.list().find(record => record.commandKey === retained?.commandKey)?.request.reason,
-    run: async (reason) => {
-      try {
-        await sendTaskAction(t, "approve", requester, reason, retained);
-      } finally {
-        retained = l5TaskCommands.list().find(record => record.owner === owner && record.task.id === t.id);
-      }
-    },
-    });
-  }
-  const downloadTask = async (t: LExportTask) => {
-    const auth = useAdminAuth.getState().session;
-    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, t.reportType, t.pii)) {
-      throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
-    }
-    const file = isNetworkTree(t) ? await downloadL4NetworkSnapshot(t.id) : await ctx.biActions?.downloadReport(t.id);
-    if (!file || !file.blob.type.toLowerCase().includes("text/csv")) throw new Error(formatAdminApiError("L5_DOWNLOAD_RESPONSE_INVALID", "L5_DOWNLOAD_RESPONSE_INVALID"));
-    downloadBlob(file.blob, file.fileName);
-    toast(`${t.id} 开始下载`);
-  };
   const downloadLedger = async (reason: string) => {
     requireNewExport("ledger");
     setLedgerExporting(true);
@@ -619,7 +572,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     facts: (
       <Facts>
         <Fact k="时间范围怎么算">只有关键指标按所选时间取数<Explain label="时间范围怎么算" content={<><p>关键指标：按所选的近 1、7、30 天或自选日期（{businessZone().label}业务日，最长 400 天，不含未来）。</p><p>转化与留存：时间范围只记在任务里，不按它筛日期。</p><p>财务：取导出那一刻的数，不按时间筛。</p><p>运营：时间范围要写成「period=week;phase=ALL」这种格式，否则按近一周、全部阶段算。</p></>} /></Fact>
-        <Fact k="去哪下载">生成后在任务列表下载，不用放行</Fact>
+        <Fact k="去哪下载">生成后在任务列表下载</Fact>
       </Facts>
     ),
     confirmLabel: "确认导出",
@@ -682,7 +635,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           <Fact k="报告里有什么">所选地区当前版本的七章完整性、确认进度、拦截数，加模板对应的汇总<Explain label="报告里有什么" content={<><p>三个模板共有：披露章节、影响用户、确认进度、被拦截用户、此前的报表导出次数（操作记录里的，不等于这页任务列表）、应急预案执行数。</p><p>提现发放、反洗钱模板：再加储备、应付款、覆盖率、24 小时净流量、提现队列和账单行数。</p><p>适用地区专项模板：再加设备、算力任务、团队关系、佣金和以旧换新，按本月、全部阶段算。</p><p>财务和账单是全平台的数，不按地区和报告期间筛。缺的数在文件里写 UNAVAILABLE，不估算。</p></>} /></Fact>
         <Fact k="个人信息">不含单个用户明细</Fact>
         <Fact k="地区和版本">「{i5Name}」当前生效的设置<Explain label="地区和版本" content="生成时所选版本已不是当前版本，或不再 7 章齐全，会被拒。" /></Fact>
-        <Fact k="去哪下载">下面任务列表，生成后立即可下载，不用放行</Fact>
+        <Fact k="去哪下载">下面任务列表，生成后立即可下载</Fact>
       </Facts>
     ),
     confirmLabel: "确认生成",
@@ -724,45 +677,191 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     });
   };
 
+  /* ---------------- 新建导出：三种去向不同的出口 ---------------- */
+  // 没有权限不显示按钮（OP-124、ST-39）；有权限但现在做不了才禁用并写原因（OP-126）。
+  const disclosures = regulatoryOptions?.disclosures ?? [];
+  const regulatoryBlocked = createBlocked ?? (regulatoryLoading ? "正在加载可用的披露版本"
+    : regulatoryError ? "披露版本读取失败，暂时不能生成"
+    : disclosures.length === 0 ? `「${i5Name}」里还没有 7 章齐全的当前版本` : undefined);
+  const linkTo = (path: string, fallback: string) => reach(path)
+    ? <Link className="rd-link" href={path}>{pageName(path, fallback)}</Link>
+    : <>「{pageName(path, fallback)}」</>;
+  const createPanel = (
+    <div ref={createRef} className="l5-anchor">
+      <Panel title={<span tabIndex={-1} data-l5-focus="">新建导出</span>} explainLabel="新建导出" icon={FilePlus2} sub="三种出口，去向不同"
+        explain={<><p>汇总和当前披露快照生成后进上面的任务列表，直接可下载；8 类账单确认后浏览器直接下载，不进任务列表。三种都要填理由并写进记录；8 类账单隐藏用户编号，业务编号里代表这位用户的那段也隐藏，其余原样。</p><p>脱敏资金明细在 {linkTo(L3_PAGE, "财务报表")} 提交，团队关系明细在 {linkTo(L4_PAGE, "设备、任务与团队报表")} 提交，提交后都能在任务列表下载。</p></>}>
+        <div className="l5-create">
+          <article className="l5-create-card" aria-labelledby="l5-create-agg">
+            <div className="l5-create-head"><IconTile tone="role-2" icon={FileSpreadsheet} size={28} /><h3 id="l5-create-agg">汇总数据</h3><Explain label="汇总数据是什么" content="关键指标、转化与留存、财务、运营四类汇总，不含个人信息。创建那一刻取数，以后下载还是那一刻的数。" /></div>
+            <RouteFacts rows={[["进任务列表", "进"], ["拿到文件", "生成后在任务列表下载", true]]} />
+            {canExportSummary && <p className="l5-create-types">这个账号能导：{aggregateNames(exportTypes)}</p>}
+            {canExportSummary && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
+            {canExportSummary && <div className="l5-create-foot"><Button icon={<FileSpreadsheet size={14} aria-hidden />} disabledReason={createBlocked} onClick={newExport}>导出汇总数据</Button></div>}
+          </article>
+          <article className="l5-create-card" aria-labelledby="l5-create-reg">
+            <div className="l5-create-head"><IconTile tone="role-3" icon={ScrollText} size={28} /><h3 id="l5-create-reg">当前披露快照</h3><Explain label="当前披露快照是什么" content={`按「${i5Name}」当前生效的版本，生成给监管看的汇总报告，不含单个用户明细。`} /></div>
+            <RouteFacts rows={[["进任务列表", "进"], ["拿到文件", "生成后在任务列表下载", true]]} />
+            {ctx.canGenerateRegulatory && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
+            {!createBlocked && regulatoryLoading && <BlockState compact state="loading" title="正在加载可用的地区和版本…" />}
+            {!createBlocked && !regulatoryLoading && regulatoryError && <BlockState compact state="error" title="披露版本加载失败" detail={regulatoryError} onRetry={() => void ctx.reloadBi?.()} />}
+            {!createBlocked && !regulatoryLoading && !regulatoryError && disclosures.length === 0 && <p className="l5-create-types">还没有 7 章齐全的当前版本，到「{i5Name}」发布后再来</p>}
+            {!createBlocked && !regulatoryLoading && !regulatoryError && disclosures.length > 0 && (
+              <Fold inset title="可用地区" summary={`${disclosures.length} 个`}>
+                <ul className="l5-disclosures" aria-label="可用的地区和版本">
+                  {disclosures.map((item) => (
+                    <li key={`${item.jurisdictionCode}-${item.disclosureVersion}`}>
+                      <span className="l5-strong">{item.jurisdictionName} ({item.jurisdictionCode})</span>
+                      <span data-mono="">{item.disclosureVersion}</span>
+                      <span className="l5-weak">{item.chapterCount} 章 · 适用 {item.countryCodes.join(" / ") || "地区级"} · 发布 {item.publishedAt || "见「风险披露」"}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Fold>
+            )}
+            {ctx.canGenerateRegulatory && <div className="l5-create-foot"><Button icon={<ScrollText size={14} aria-hidden />} disabledReason={regulatoryBlocked} onClick={requestRegulatoryReport}>生成当前披露快照</Button></div>}
+          </article>
+          <article className="l5-create-card" aria-labelledby="l5-create-ledger">
+            <div className="l5-create-head"><IconTile tone="role-1" icon={ReceiptText} size={28} /><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>用户编号只保留首尾字符，业务编号里代表这位用户的那段也一样；不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
+            <RouteFacts rows={[["进任务列表", "不进"], ["拿到文件", "确认后直接下载 CSV，最多 10 万行", true]]} />
+            {ctx.canExportLedger && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
+            {ctx.canExportLedger && <div className="l5-create-foot"><Button icon={<ReceiptText size={14} aria-hidden />} disabledReason={createBlocked} loading={ledgerExporting} loadingText="正在导出…" onClick={requestLedgerDownload}>导出 8 类账单明细</Button></div>}
+          </article>
+        </div>
+      </Panel>
+    </div>
+  );
+
+  if (!data) return (
+    <>
+      {header}
+      {outcomeNotice}
+      <L5RecoveryNotice rows={recoveryRows} />
+      {release.dialog}
+      <Conclusion state="unknown" icon={ShieldQuestion}>{ctx.biLoading ? "导出任务：正在加载" : ctx.biError ? "导出任务：读取失败，暂时看不到任务状态" : "导出任务：没有读到数据"}</Conclusion>
+      {ctx.biLoading
+        ? <BlockState state="loading" title="正在加载导出任务、统计和规则…" detail={canCreateSomething ? createBlocked : undefined} />
+        : ctx.biError
+          ? <BlockState state="error" title="导出数据加载失败" detail={`${ctx.biError} 创建和下载先关着。`} onRetry={() => void ctx.reloadBi?.()} />
+          : <BlockState state="empty" title="这次没有读到导出数据" detail="请重新加载；仍然没有，请把情况告诉技术同事。" onRetry={() => void ctx.reloadBi?.()} />}
+      {canCreateSomething && createPanel}
+    </>
+  );
+
+  const summaryRaw = rec(data.summary);
+  const L5_STATS = {
+    total: num(summaryRaw.totalReports, rows<LExportTask>(data.exportTasks).length),
+    ready: num(summaryRaw.readyReports),
+    sensitive: num(summaryRaw.sensitiveReports),
+    pending: num(summaryRaw.pendingConfirm),
+    legacyReadyWithoutSnapshot: num(summaryRaw.legacyReadyWithoutSnapshot),
+  };
+  const EXPORT_TASKS = taskPage?.records ?? [];
+  const MASK_RULES = rows<MaskRule>(data.maskRules);
+  const EXPORT_PARAMS = rows<ExportParam>(data.exportParams);
+  // 只换显示：「名称 / 范围」的名称用任务表的叫法，范围按任务表同一种写法翻成人话。
+  const AUDIT_ROWS = auditLoading || auditError ? [] : auditRows.map((row) => ({ ...row, what: row.what.replace(/^(.+?) \/ (.+)$/, (_, label: string, scope: string) => `${label === "财务聚合" && row.pii ? "脱敏资金明细" : AUDIT_LABEL[label] ?? label} / ${reportScopeText(scope)}`) }));
+  const CROSS_MODULE_BLOCKERS = rows<{ code: string; label: string; status: string; reason: string }>(data.crossModuleBlockers);
+  const effSt = (t: LExportTask): string => t.st.toUpperCase();
+  const effActs = (t: LExportTask): LExportTask["acts"] => t.acts;
+  const visibleTasks = EXPORT_TASKS;
+  const taskPageSize = taskPage?.pageSize ?? 8;
+  const taskTotal = taskPage?.total ?? visibleTasks.length;
+  const taskPages = l5PageCount(taskTotal, taskPageSize);
+  // 重新发起由操作者填理由（OP-115 L5-A05），理由原样传进请求；结果未知后「按原操作重试」沿用已存的那条命令，不再问理由（OP-94）。
+  // 上次重新发起被拒、或查到没执行而解除记录时，再开确认框带上上次填的理由（只在这个页面里记着）。
+  const requestRetry = (t: LExportTask) => ctx.openActionConfirm({ briefKind: "export",
+    action: "重新发起导出任务",
+    title: `重新发起 · ${taskTitle(t, exportTypeText)}`,
+    detail: "",
+    effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+    statedBrief: {
+      impact: "用原来那份文件把这份任务改回可下载，不重新取数。",
+      check: "核对任务和范围是不是要重新发起的那一份。",
+    },
+    facts: (
+      <Facts>
+        <Fact k="任务">{taskTitle(t, exportTypeText)}</Fact>
+        <Fact k="任务号"><span data-mono="">{t.id}</span></Fact>
+        <Fact k="范围">{reportScopeText(t.scope)}</Fact>
+        <Fact k="现在">{taskStatus(t).label}</Fact>
+        {t.pii && <Fact k="个人信息">含隐私 · {MASK_LABEL[t.mask]}</Fact>}
+      </Facts>
+    ),
+    initialReason: rerunReasons.current[t.id],
+    confirmLabel: "确认重新发起",
+    reasonPlaceholder: "写为什么要重新发起，例如：原文件过期，周报还要用",
+    reasonMin: 8,
+    reasonMax: 200,
+    run: async (reason) => {
+      try {
+        await sendTaskRerun(t, reason);
+        delete rerunReasons.current[t.id];
+      } catch (error) {
+        // 结果未知不是失败：不在框里写成红色错误（VS-107），关框，由页面上方「结果未知」那一条接着管（OP-81、OP-93）。
+        if (!(error instanceof OutcomeUnknownError)) {
+          rerunReasons.current[t.id] = reason;
+          throw error;
+        }
+        ctx.closeActionConfirm?.();
+        toast(displayAdminError(error));
+      }
+    },
+  });
+  const l3Name = pageName(L3_PAGE, "财务报表");
+  const downloadTask = async (t: LExportTask) => {
+    const auth = useAdminAuth.getState().session;
+    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, t.reportType, t.pii)) {
+      throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
+    }
+    const file = isNetworkTree(t) ? await downloadL4NetworkSnapshot(t.id) : await ctx.biActions?.downloadReport(t.id);
+    if (!file || !file.blob.type.toLowerCase().includes("text/csv")) throw new Error(formatAdminApiError("L5_DOWNLOAD_RESPONSE_INVALID", "L5_DOWNLOAD_RESPONSE_INVALID"));
+    downloadBlob(file.blob, file.fileName);
+    toast(`${t.id} 开始下载`);
+  };
   /* ---------------- 结论和四个数 ---------------- */
   const pending = L5_STATS.pending;
-  const isPendingCard = (t: LExportTask) => t.supported && effActs(t).includes("approve");
-  const pendingTasks = visibleTasks.filter(isPendingCard);
-  const hasApprovableTask = pendingTasks.some(t => canApproveTask(t) && t.snapshotAvailable
-    && t.approvalEligibility === "ELIGIBLE" && !recoveryIds.has(t.id));
-  const overviewPending = rows<LExportTask>(data.exportTasks).filter(isPendingCard);
-  const onlyNetworkTrees = [pendingTasks, overviewPending].some(tasks =>
-    tasks.length === pending && tasks.every(isNetworkTree));
-  const networkApprovalHint = "要有团队关系明细导出权限的管理员放行";
-  const selectFilter = (next: number) => {
-    setFilter(next);
+  const selectedFilter = L5_TASK_FILTERS.find(item => item.value === filterStatus)!;
+  const selectFilter = (next: L5TaskFilter) => {
+    setFilterStatus(next);
     setTaskPageNum(1);
-    toast(`任务列表筛选:${L5_TASK_FILTERS[next]}`);
+    toast(`任务列表筛选:${L5_TASK_FILTERS.find(item => item.value === next)?.label}`);
   };
-  const toggleFilter = (next: number) => {
-    selectFilter(filter === next ? 0 : next);
+  const toggleReadyFilter = () => {
+    selectFilter(filterStatus === "READY" ? "" : "READY");
     setRefTab("tasks");
     requestAnimationFrame(() => scrollTo(listRef.current));
   };
-  const conclusion = pending > 0
-    ? hasApprovableTask
-      ? <Conclusion state="warn" icon={Inbox} lead hint="在下面核对有「放行」按钮的任务。"
-          explain="脱敏资金明细和团队关系明细都要另一位有相应权限的管理员放行后才能下载。这里统计所有待放行任务。">
-          有 <b>{pending}</b> 份含隐私的导出等待放行
-        </Conclusion>
-      : <Conclusion state="neutral" icon={Inbox} hint={onlyNetworkTrees ? networkApprovalHint : "另一位管理员放行后，有对应导出权限的人才能下载。"}>
-          有 {pending} 份含隐私的导出等待另一位管理员放行
-        </Conclusion>
-    : <Conclusion state="ok" icon={ShieldCheck}>没有等待放行的导出，可下载 {L5_STATS.ready} 份</Conclusion>;
+  // 旧后端没有失败总数，才从概览任务里数，没读全时写「至少」。
+  const overviewTasks = rows<LExportTask>(data.exportTasks);
+  const failedTasks = overviewTasks.filter((t) => t.supported && t.st === "FAILED");
+  const overviewTotal = num(rec(data.reports).total, overviewTasks.length);
+  const reportedFailed = typeof summaryRaw.failedReports === "number" ? summaryRaw.failedReports : undefined;
+  const failedCount = reportedFailed ?? failedTasks.length;
+  const showLowerBound = reportedFailed === undefined && overviewTotal > overviewTasks.length;
+  // 和任务表一样：有这类报表的权限才看得到「重新发起」。
+  const failedRetry = failedTasks.filter((t) => t.acts.includes("retry") && (ctx.canAccessReportType?.(t.reportType, t.pii) ?? false)).length;
+  // 数据导出不审批：改规则前提交、后端还没放行的旧任务只说明，不要人处理（B173 交付后不再出现）。
+  const conclusion = failedCount > 0
+    ? <Conclusion state="danger"
+        hint={failedCount !== failedTasks.length ? "在下方任务列表查看失败任务和可用操作。"
+          : failedRetry === failedTasks.length ? "原文件还在，在下面任务列表点「重新发起」。"
+            : failedRetry === 0 ? "不能重新发起，要重新导出一份。"
+            : "有「重新发起」的用原文件改回可下载，其余要重新导出一份。"}
+        explainTitle="为什么是「至少」"
+        explain={showLowerBound ? `页面只读到 ${overviewTasks.length} 份任务（共 ${overviewTotal} 份），其中 ${failedTasks.length} 份生成失败，没读到的可能还有。` : undefined}>
+        {showLowerBound ? "至少" : ""}有 {failedCount} 份导出生成失败
+      </Conclusion>
+    : pending > 0
+    ? <Conclusion state="neutral" icon={Inbox} hint="系统升级后自动变成可下载，不用处理。">
+        有 {pending} 份改规则前提交的导出等待系统放行
+      </Conclusion>
+    : <Conclusion state="ok" icon={ShieldCheck}>没有要处理的导出</Conclusion>;
   const stats = (
     <StatBand label="导出任务统计">
-      <Stat icon={Inbox} tone={pending > 0 ? "warn" : undefined} label="等待放行" value={String(pending)} unit="份"
-        explain="含隐私的脱敏明细，要另一位管理员放行后才能下载。点这格只看待放行的任务。"
-        onOpen={() => toggleFilter(1)} openLabel={`等待放行 ${pending} 份，点击只看待放行`} selected={filter === 1} selectedText="已筛选" aria-pressed={filter === 1} />
       <Stat icon={Download} tone="role-2" label="可下载" value={String(L5_STATS.ready)} unit="份"
         sub={L5_STATS.legacyReadyWithoutSnapshot > 0 ? `另有 ${L5_STATS.legacyReadyWithoutSnapshot} 份没有文件` : undefined}
         explain="已生成、有文件的任务。链接只给你用，签发后 24 小时内有效。点这格只看已就绪的任务（含没有文件的）。"
-        onOpen={() => toggleFilter(3)} openLabel={`可下载 ${L5_STATS.ready} 份，点击只看已就绪`} selected={filter === 3} selectedText="已筛选" aria-pressed={filter === 3} />
+        onOpen={toggleReadyFilter} openLabel={`可下载 ${L5_STATS.ready} 份，点击只看已就绪`} selected={filterStatus === "READY"} selectedText="已筛选" aria-pressed={filterStatus === "READY"} />
       <Stat icon={LockKeyhole} tone="role-3" label="含隐私任务" value={String(L5_STATS.sensitive)} unit="份"
         explain="文件里有用户编码这类个人信息（资金明细、团队树），只能导出隐藏后的，不能导出原文。" />
       <Stat icon={Files} tone="role-other" label="累计导出任务" value={String(L5_STATS.total)} unit="份"
@@ -770,21 +869,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     </StatBand>
   );
 
-  /* ---------------- 导出任务：待放行卡在前，其余一张表 ---------------- */
-  const requesterText = (t: LExportTask) => !canApproveTask(t) ? "—"
-    : t.requesterDisplayName ?? (t.approvalEligibility === "SELF" ? "你本人"
-    : t.approvalEligibility === "ELIGIBLE" ? "另一位管理员"
-    : "申请人核对不上");
-  const otherTasks = visibleTasks.filter((t) => !isPendingCard(t));
-  const approveAction = (t: LExportTask) => {
-    const approvalBlocked = !canApproveTask(t) ? isNetworkTree(t) ? networkApprovalHint : "你没有放行权限，要有导出任务审批权的管理员放行"
-      : t.approvalEligibility === "SELF" ? "这是你申请的，要另一位管理员放行"
-      : t.approvalEligibility === "ELIGIBLE" ? null : "暂时不能放行：系统核对不了申请人，请找技术同事";
-    if (recoveryIds.has(t.id)) return <span className="rd-toolbar-note">结果未知，先在页面上方查询原操作</span>;
-    return approvalBlocked
-      ? <span className="rd-toolbar-note" data-tone={t.approvalEligibility === "MAKER_UNVERIFIED" ? "warn" : undefined}>{approvalBlocked}</span>
-      : <Button variant="primary" icon={<ShieldCheck size={14} aria-hidden />} onClick={() => requestApproveTask(t, requesterText(t))}>放行…</Button>;
-  };
+  /* ---------------- 导出任务：一张表 ---------------- */
   const rowActions = (t: LExportTask) => {
     const acts = effActs(t);
     const st = effSt(t);
@@ -794,8 +879,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const out: ReactNode[] = [];
     if (!t.supported) out.push(<span key="closed" className="l5-weak">这类导出已停用</span>);
     if (t.supported && ["READY", "EXPIRED", "FAILED"].includes(st) && !t.snapshotAvailable) out.push(<span key="nofile" className="l5-weak">没有文件，不能下载</span>);
-    if (acts.includes("approve")) out.push(<span key="approve">{approveAction(t)}</span>);
-    if ((acts.includes("download") || acts.includes("retry")) && !canAccessTask) out.push(<span key="denied" className="l5-weak">你没有这类报表的导出权限</span>);
     if (acts.includes("download") && canAccessTask) out.push(
       <Button key="download" size="sm" icon={<Download size={14} aria-hidden />} loading={busy} loadingText="正在下载…"
         disabledReason={grant && !grant.downloadToken ? formatAdminApiError("L4_TREE_GRANT_UNKNOWN", "L4_TREE_GRANT_UNKNOWN") : undefined}
@@ -804,47 +887,32 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (acts.includes("retry") && canAccessTask) out.push(
       <Button key="retry" size="sm" icon={<RotateCcw size={14} aria-hidden />} loading={busy} loadingText="正在发起…"
         disabledReason={recoveryIds.has(t.id) ? "结果未知，先在页面上方查询原操作" : undefined}
-        onClick={() => { setBusyTask(t.id); void retryTask(t).catch((error) => toast(error instanceof Error ? displayAdminError(error) : "重新发起失败")).finally(() => setBusyTask(null)); }}>重新发起</Button>,
+        onClick={() => requestRetry(t)}>重新发起</Button>,
     );
     if (out.length === 0) out.push(<span key="none" className="l5-weak">—</span>);
     return <span className="l5-row-actions">{out}</span>;
   };
   const listState = taskLoading || (!taskPage && !taskError) ? "loading" : taskError ? "error" : "ready";
-  const segItems = L5_TASK_FILTERS.map((label, index) => ({ value: index, label, count: index === 1 ? pending : undefined }));
   const taskPanel = (
     <div ref={listRef} className="l5-anchor">
       <Panel title={<span tabIndex={-1} data-l5-focus="">导出任务</span>} explainLabel="导出任务" icon={ListChecks}
-        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${otherTasks.some((t) => reportScopeParts(t.scope).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
+        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${visibleTasks.some((t) => reportScopeParts(t.scope).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
         explain={<>
-          <p>各报表页和这页创建的导出都在这里：待放行在最前，其次生成中、可下载、已过期、失败。</p>
-          <p>汇总和当前披露快照创建后直接可下载。脱敏资金明细在「{l3Name}」申请，另一位管理员放行后才能下载。团队关系明细在「{pageName(L4_PAGE, "设备、任务与团队报表")}」申请，在这里放行后下载。</p>
-          <p>失败或过期的任务可以「重新发起」：用原来那份文件，不重新取数；含隐私的要再放行一次。</p>
+          <p>各报表页和这页创建的导出都在这里，提交后就能下载。</p>
+          <p>脱敏资金明细在「{l3Name}」提交，在这里下载。团队关系明细在「{pageName(L4_PAGE, "设备、任务与团队报表")}」提交，当场下载，这里也能下载。</p>
+          <p>失败或过期的任务有原文件时可以「重新发起」：用原来那份文件，不重新取数。</p>
         </>}>
         <div className="l5-list-tools">
-          <Segments<number> label="导出任务状态筛选" value={filter} items={segItems} onChange={selectFilter} />
+          <Segments<L5TaskFilter> label="导出任务状态筛选" value={filterStatus} items={L5_TASK_FILTERS} onChange={selectFilter} />
         </div>
         {taskError && <BlockState state="error" title="导出任务加载失败，不显示旧列表" detail={`${taskError} 可以换个状态再读，或点页头「刷新」。`} />}
-        {!taskError && pendingTasks.length > 0 && (
-          <section className="l5-pending" aria-label="等待放行">
-            <h3 className="l5-sub-title">等待放行 <span className="l5-weak">这一页 {pendingTasks.length} 份{pending > pendingTasks.length ? `，共 ${pending} 份` : ""} · 时间为{businessZone().label}</span></h3>
-            <ul className="l5-pending-grid">
-              {pendingTasks.map((t) => (
-                <PendingCard key={t.id} task={t} title={taskTitle(t, exportTypeText)} source={taskSource(t)}
-                  scope={reportScopeText(t.scope)} fields={fieldsText(t)}
-                  unknown={recoveryIds.has(t.id)}
-                  requester={canApproveTask(t) ? requesterText(t) : undefined} action={approveAction(t)} />
-              ))}
-            </ul>
-          </section>
-        )}
-        {!taskError && (pendingTasks.length === 0 || otherTasks.length > 0 || listState !== "ready") && (
+        {!taskError && (
           <>
-            {pendingTasks.length > 0 && <h3 className="l5-sub-title">其他任务</h3>}
             <Table label="导出任务" data-tight="">
               <thead><tr><Th>导出内容</Th><Th>范围</Th><Th>内容和脱敏</Th><Th align="right">行数</Th><Th>状态</Th><Th align="right" sticky="end">操作</Th></tr></thead>
               <tbody>
                 {listState === "loading" && <TableLoading columns={6} rows={4} />}
-                {listState === "ready" && otherTasks.map((t) => (
+                {listState === "ready" && visibleTasks.map((t) => (
                   <Tr key={t.id}>
                     <Td><Cell main={taskTitle(t, exportTypeText)} sub={<span data-mono="">{t.id}</span>} title={`${taskTitle(t, exportTypeText)} · ${t.id} · ${taskSource(t)}`} /></Td>
                     <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
@@ -855,7 +923,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                   </Tr>
                 ))}
                 {listState === "ready" && visibleTasks.length === 0 && (
-                  <TableMessage columns={6}>{filter === 0 ? "还没有导出任务" : `没有「${L5_TASK_FILTERS[filter]}」的任务`}</TableMessage>
+                  <TableMessage columns={6}>{filterStatus === "" ? "还没有导出任务" : `没有「${selectedFilter.label}」的任务`}</TableMessage>
                 )}
               </tbody>
             </Table>
@@ -874,69 +942,13 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     </div>
   );
 
-  /* ---------------- 新建导出：三种去向不同的出口 ---------------- */
-  const exportBlocked = !ctx.canExport ? "你没有汇总数据的导出权限"
-    : exportTypes.length === 0 ? "你没有可导出的汇总类型"
-    : ctx.biLoading ? "正在加载，读完再导出"
-    : ctx.biError || !ctx.biData?.l5 ? "数据加载失败，暂时不能导出" : undefined;
-  const disclosures = regulatoryOptions?.disclosures ?? [];
-  const regulatoryBlocked = !ctx.canGenerateRegulatory ? "你没有生成当前披露快照的权限"
-    : regulatoryLoading ? "正在加载可用的披露版本"
-    : regulatoryError ? "披露版本读取失败，暂时不能生成"
-    : disclosures.length === 0 ? `「${i5Name}」里还没有 7 章齐全的当前版本` : undefined;
-  const linkTo = (path: string, fallback: string) => reach(path)
-    ? <Link className="rd-link" href={path}>{pageName(path, fallback)}</Link>
-    : <>「{pageName(path, fallback)}」</>;
-  const createPanel = (
-    <div ref={createRef} className="l5-anchor">
-      <Panel title={<span tabIndex={-1} data-l5-focus="">新建导出</span>} explainLabel="新建导出" icon={FilePlus2} sub="三种出口，去向不同"
-        explain={<><p>汇总和当前披露快照生成后进上面的任务列表，直接可下载；8 类账单确认后浏览器直接下载，不进任务列表。三种都要填理由并写进记录；8 类账单隐藏用户编号，业务编号里代表这位用户的那段也隐藏，其余原样。</p><p>脱敏资金明细在 {linkTo(L3_PAGE, "财务报表")} 申请，团队关系明细在 {linkTo(L4_PAGE, "设备、任务与团队报表")} 申请。放行后可在任务列表下载。</p></>}>
-        <div className="l5-create">
-          <article className="l5-create-card" aria-labelledby="l5-create-agg">
-            <div className="l5-create-head"><IconTile tone="role-2" icon={FileSpreadsheet} size={28} /><h3 id="l5-create-agg">汇总数据</h3><Explain label="汇总数据是什么" content="关键指标、转化与留存、财务、运营四类汇总，不含个人信息。创建那一刻取数，以后下载还是那一刻的数。" /></div>
-            <RouteFacts rows={[["进任务列表", "进"], ["要放行", "不用"], ["拿到文件", "生成后在任务列表下载", true]]} />
-            {ctx.canExport && exportTypes.length > 0 && <p className="l5-create-types">这个账号能导：{aggregateNames(exportTypes)}</p>}
-            <div className="l5-create-foot"><Button icon={<FileSpreadsheet size={14} aria-hidden />} disabledReason={exportBlocked} onClick={newExport}>导出汇总数据</Button></div>
-          </article>
-          <article className="l5-create-card" aria-labelledby="l5-create-reg">
-            <div className="l5-create-head"><IconTile tone="role-3" icon={ScrollText} size={28} /><h3 id="l5-create-reg">当前披露快照</h3><Explain label="当前披露快照是什么" content={`按「${i5Name}」当前生效的版本，生成给监管看的汇总报告，不含单个用户明细。`} /></div>
-            <RouteFacts rows={[["进任务列表", "进"], ["要放行", "不用"], ["拿到文件", "生成后在任务列表下载", true]]} />
-            {regulatoryLoading && <BlockState compact state="loading" title="正在加载可用的地区和版本…" />}
-            {!regulatoryLoading && regulatoryError && <BlockState compact state="error" title="披露版本加载失败" detail={regulatoryError} onRetry={() => void ctx.reloadBi?.()} />}
-            {!regulatoryLoading && !regulatoryError && disclosures.length === 0 && <p className="l5-create-types">还没有 7 章齐全的当前版本，到「{i5Name}」发布后再来</p>}
-            {!regulatoryLoading && !regulatoryError && disclosures.length > 0 && (
-              <Fold inset title="可用地区" summary={`${disclosures.length} 个`}>
-                <ul className="l5-disclosures" aria-label="可用的地区和版本">
-                  {disclosures.map((item) => (
-                    <li key={`${item.jurisdictionCode}-${item.disclosureVersion}`}>
-                      <span className="l5-strong">{item.jurisdictionName} ({item.jurisdictionCode})</span>
-                      <span data-mono="">{item.disclosureVersion}</span>
-                      <span className="l5-weak">{item.chapterCount} 章 · 适用 {item.countryCodes.join(" / ") || "地区级"} · 发布 {item.publishedAt || "见「风险披露」"}</span>
-                    </li>
-                  ))}
-                </ul>
-              </Fold>
-            )}
-            <div className="l5-create-foot"><Button icon={<ScrollText size={14} aria-hidden />} disabledReason={regulatoryBlocked} onClick={requestRegulatoryReport}>生成当前披露快照</Button></div>
-          </article>
-          <article className="l5-create-card" aria-labelledby="l5-create-ledger">
-            <div className="l5-create-head"><IconTile tone="role-1" icon={ReceiptText} size={28} /><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>用户编号只保留首尾字符，业务编号里代表这位用户的那段也一样；不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
-            <RouteFacts rows={[["进任务列表", "不进"], ["要放行", "不用"], ["拿到文件", "确认后直接下载 CSV，最多 10 万行", true]]} />
-            <div className="l5-create-foot">{ctx.canExportLedger
-              ? <Button icon={<ReceiptText size={14} aria-hidden />} loading={ledgerExporting} loadingText="正在导出…" onClick={requestLedgerDownload}>导出 8 类账单明细</Button>
-              : <span className="rd-toolbar-note">你没有账单明细的导出权限</span>}</div>
-          </article>
-        </div>
-      </Panel>
-    </div>
-  );
-
   /* ---------------- 参考：导出规则、字段脱敏、导出记录 ---------------- */
   const refTabs = [
-    { value: "tasks" as const, label: "导出任务", count: pending > 0 ? pending : undefined },
+    { value: "tasks" as const, label: "导出任务" },
     { value: "rules" as const, label: "导出规则" },
     { value: "masks" as const, label: "脱敏规则" },
-    { value: "audit" as const, label: "导出记录", count: auditLoading ? undefined : auditError ? "—" : AUDIT_ROWS.length },
+    // 页签上的数是记录总数，不是要处理的事：弱色，不用橙黄（PG-52、VS-26）。
+    { value: "audit" as const, label: "导出记录", count: auditLoading ? undefined : auditError ? "—" : AUDIT_ROWS.length, countTone: "neutral" as const },
   ];
   const reference = (
     <div className="l5-ref">
@@ -982,6 +994,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       {header}
       {outcomeNotice}
       <L5RecoveryNotice rows={recoveryRows} />
+      {release.dialog}
       {conclusion}
       {stats}
       {reference}

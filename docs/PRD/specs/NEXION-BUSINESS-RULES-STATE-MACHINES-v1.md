@@ -470,14 +470,15 @@ Playbook 执行是一次独立的、有版本的命令实例：
 
 ### 6.19 SM-L01 报表导出
 
+2026-12-01 B173 取代原 `GENERATE/RERUN → PENDING_CONFIRM/PENDING_SPLIT_CONFIRM → APPROVE → READY` 流程。
+
 | 命令 | 前置状态 | 后继状态 |
 |---|---|---|
-| GENERATE/RERUN（普通） | 合法查询条件 | `READY` |
-| GENERATE/RERUN（敏感） | 合法查询条件 | `PENDING_CONFIRM` 或 `PENDING_SPLIT_CONFIRM` |
-| APPROVE | 待确认状态 | `READY` |
-| DOWNLOAD | `READY` | 保持 `READY`，新增下载审计 |
+| 创建（含脱敏明细） | 有导出权限、查询条件和理由有效 | `READY` |
+| RERUN | 支持重发的 `EXPIRED` 或 `FAILED` 任务仍有合规原快照 | `READY` |
+| DOWNLOAD | `READY`、有合规原快照且下载权限和令牌有效 | 保持 `READY`，新增下载审计 |
 
-敏感报表不得通过直接 URL 或隐藏按钮绕过确认。文件生成成功与下载授权成功是两个独立事实。
+存量普通 `PENDING_CONFIRM` 报表由系统复用原快照转 `READY`，缺原文件转 `FAILED` 并记录原因。历史拆分和明文任务只供核对记录。文件生成成功与下载授权成功是两个独立事实。
 
 RERUN（「重新生成」）只重走任务状态，复用已有快照，不取新数据；团队树导出不支持 RERUN。24 小时是每次签发下载令牌的有效期，不是任务期限，任务不因此自动转 `EXPIRED`，令牌过期后可重新签发。
 

@@ -297,8 +297,8 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
         <MismatchNotice mismatch={mismatch} menuById={menuById} title="勾选后权限和菜单有对不上的地方" />
 
         <PageTabs label="改哪一组" level={2} ids={ids} value={tab} onChange={setTab} items={[
-          { value: "perms", label: "能做的操作", count: `${permSet.size}/${allPerms.length}` },
-          { value: "menus", label: "能看的菜单", count: `${menuSet.size}/${allMenus.length}` },
+          { value: "perms", label: "能做的操作", count: `${permSet.size}/${allPerms.length}`, countTone: "neutral" as const },
+          { value: "menus", label: "能看的菜单", count: `${menuSet.size}/${allMenus.length}`, countTone: "neutral" as const },
         ]} />
 
         {tab === "perms" && (

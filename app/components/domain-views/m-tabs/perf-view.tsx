@@ -94,7 +94,7 @@ export type AnalyticsPerf = {
   attribution?: { unassigned: PerfValue; unknown: PerfValue };
 };
 
-/* ───────── 导出（第二批）：导出确认框、导出记录、审批 ───────── */
+/* ───────── 导出（第二批）：导出确认框、导出记录 ───────── */
 
 export type ExportType = "SUMMARY" | "CUSTOMER_DETAIL" | "TRANSACTION_DETAIL";
 export const EXPORT_LABEL: Record<ExportType, string> = { SUMMARY: "业绩汇总", CUSTOMER_DETAIL: "客户明细", TRANSACTION_DETAIL: "逐笔记录" };
@@ -157,13 +157,11 @@ export type ExportTask = {
   decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
   failure?: "GENERATE_FAILED" | "SCOPE_LOST_BEFORE_GENERATE" | "SCOPE_HIDDEN";
-  canDownload: boolean; canApprove: boolean; canReject: boolean; canWithdraw: boolean;
-  /** 批准不了的原因（只管批准，驳回另判，6j）。 */
-  approveBlocked?: string;
+  canDownload: boolean;
   /** 申请人已没有这个范围（6l）。 */
   scopeLost?: boolean;
 };
-/** 批准、驳回没收到结果时记下的原操作（OP-91–96）。 */
+/** 提交没收到结果时记下的原操作（OP-91–96）。 */
 export type ExportOriginal = { operationId: string; createdAt: number; expiresAt: number };
 export type ExportSelection = {
   month: string;
@@ -176,17 +174,9 @@ export type ExportConditionDifference =
   | { field: "types"; removed: ExportType[] };
 export type ExportDraft = { reason: string; query: ExportQuery; selection: ExportSelection };
 export type PendingSubmit = ExportDraft & ExportOriginal & { acceptedRequestId?: string };
-export type PendingDecision = ExportOriginal & { taskId: string; decision: "APPROVE" | "REJECT" | "WITHDRAW"; reason?: string; at: string; objectHidden?: boolean };
-/** 查询原操作的几种结果。 */
-export type DecisionLookup =
-  | { kind: "matched"; task: ExportTask; text: string }
-  | { kind: "mismatch" | "pending" | "failed" | "expired" | "cleared" | "hidden"; text: string }
-  | { kind: "not-received"; text: string };
-/** 这个账号在导出上能做什么。views 只有一个时不画分段。 */
 export type ExportPersona = {
-  name: string; canExport: boolean; exportBlocked?: string;
-  views: ("MINE" | "APPROVALS")[];
-  verifiedViews: ExportPersona["views"];
+  canExport: boolean; exportBlocked?: string;
+  canReadMine: boolean;
   mineTotal?: number;
 };
 
@@ -212,23 +202,19 @@ export interface PerfExportPorts {
   submit(query: ExportQuery, reason: string): Promise<ExportSubmitted[]>;
   pendingSubmit(): PendingSubmit | undefined;
   canShowOriginalSubmit(selection: ExportSelection, signal: AbortSignal): Promise<boolean>;
-  recoveredDecision(taskId: string, decision: PendingDecision["decision"]): string | undefined;
   subscribePending(update: () => void): () => void;
   lookupSubmit(): Promise<SubmitLookup>;
-  tasks(view: "MINE" | "APPROVALS", page: number, pageSize: number, signal?: AbortSignal): Promise<{ rows: ExportTask[]; total: number }>;
+  tasks(page: number, pageSize: number, signal?: AbortSignal): Promise<{ rows: ExportTask[]; total: number }>;
   task(taskId: string): Promise<ExportTask>;
-  decide(task: ExportTask, decision: "APPROVE" | "REJECT", reason: string): Promise<ExportTask>;
-  lookupDecision(pending: PendingDecision): Promise<DecisionLookup>;
-  withdraw(task: ExportTask, reason: string): Promise<ExportTask>;
   download(taskId: string): Promise<ExportDownload>;
-  pendingDecisions(): PendingDecision[];
 }
 
 /** 两段状态：审批段和文件段。只有文件已生成且本人现在能取件时才写「可下载」。 */
 export function exportStatus(task: ExportSubmitted): { tone: "ok" | "warn" | "progress" | "neutral" | "done" | "danger"; label: string; line: string } {
   switch (task.state) {
     case "PENDING_GENERATION": return { tone: "progress", label: "待生成", line: "文件还在等待生成" };
-    case "PENDING_APPROVAL": return { tone: "warn", label: "待审批", line: task.mine ? "等另一位有审批权的管理员审批" : "等你审批" };
+    // 数据导出不审批：改规则前提交、后端还没生成的明细，只说明不要人处理（B173 交付后自动生成）。
+    case "PENDING_APPROVAL": return { tone: "neutral", label: "等待系统生成", line: "系统升级后自动生成" };
     case "APPROVED": return task.failure === "GENERATE_FAILED" ? { tone: "danger", label: "已批准，执行失败", line: `${task.decidedAt ? `${task.decidedAt} ` : ""}批准，文件没生成出来` }
       : { tone: "progress", label: "已批准", line: "文件生成中，生成好才能下载" };
     case "READY": return task.canDownload ? { tone: "ok", label: "可下载", line: "CSV 文件" }

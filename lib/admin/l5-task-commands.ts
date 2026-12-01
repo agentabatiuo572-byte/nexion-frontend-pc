@@ -5,10 +5,9 @@ import { isOriginalCommandOrigin, queryOriginalCommand } from "./original-comman
 
 export type PendingL5Task = PendingMutationRecord & {
   owner: string;
-  action: "approve" | "rerun";
+  action: "rerun";
   request: L5TaskActionRequest;
   task: LExportTask;
-  requester: string;
   commandOrigin?: FundCommandOrigin;
 };
 
@@ -17,19 +16,19 @@ export function lReportReadAuthority(reportType: string) {
   return authorities[reportType.trim().toUpperCase() as keyof typeof authorities] ?? null;
 }
 
-function taskRoute(task: LExportTask, action: PendingL5Task["action"]) {
+function taskRoute(task: LExportTask) {
   const readAuthority = lReportReadAuthority(task.reportType);
   if (!readAuthority) throw new Error("L5_EXPORT_TYPE_NOT_AVAILABLE");
-  return { originalMethod: "POST", originalPath: `/api/admin/bi/reports/${encodeURIComponent(task.id)}/${action}`, readAuthority } as const;
+  return { originalMethod: "POST", originalPath: `/api/admin/bi/reports/${encodeURIComponent(task.id)}/rerun`, readAuthority } as const;
 }
 
-export function l5TaskCommandOrigin(task: LExportTask, action: PendingL5Task["action"]) {
-  const route = taskRoute(task, action);
+export function l5TaskCommandOrigin(task: LExportTask) {
+  const route = taskRoute(task);
   return fundCommandOrigin(route.originalMethod, route.originalPath, route.readAuthority);
 }
 
 export async function queryL5TaskCommand(record: PendingL5Task, evidence?: FundCommandEvidence) {
-  const receipt = await queryOriginalCommand(record, taskRoute(record.task, record.action), record.owner, evidence);
+  const receipt = await queryOriginalCommand(record, taskRoute(record.task), record.owner, evidence);
   return { receipt, settled: fundCommandSettled(receipt) };
 }
 
@@ -38,10 +37,11 @@ export async function queryL5TaskCommand(record: PendingL5Task, evidence?: FundC
 export const l5TaskCommands = createPendingMutationStore<PendingL5Task>({
   storageKey: "nexion-admin-l5-task-commands-v1",
   retainExpiredRecords: true,
+  isRetiredRecord: record => (record as { action?: string } | null)?.action === "approve",
   isValidRecord(record) {
     const { request, task } = record;
     return typeof record.owner === "string" && record.owner.length > 0
-      && ["approve", "rerun"].includes(record.action)
+      && record.action === "rerun"
       && !!request && typeof request === "object" && !Array.isArray(request)
       && typeof request.includeSensitive === "boolean" && request.includeDecrypted === false
       && typeof request.reason === "string" && request.reason.trim().length > 0
@@ -53,9 +53,8 @@ export const l5TaskCommands = createPendingMutationStore<PendingL5Task>({
       && typeof task.snapshotAvailable === "boolean"
       && ["masked", "partial", "decrypted", "—"].includes(task.mask)
       && Array.isArray(task.acts) && task.acts.every(action => ["approve", "download", "retry"].includes(action))
-      && typeof record.requester === "string" && record.requester.length > 0
       && record.fingerprint === JSON.stringify({ reportId: task.id, action: record.action, request })
       && (record.commandOrigin === undefined || !!lReportReadAuthority(task.reportType)
-        && isOriginalCommandOrigin(record.commandOrigin, taskRoute(task, record.action)) && record.commandOrigin.originalAdminId === record.owner);
+        && isOriginalCommandOrigin(record.commandOrigin, taskRoute(task)) && record.commandOrigin.originalAdminId === record.owner);
   },
 });

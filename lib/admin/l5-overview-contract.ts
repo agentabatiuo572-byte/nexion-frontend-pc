@@ -10,15 +10,15 @@ export const CURRENT_L5_REPORT_TYPES = [
 ] as const;
 const REPORT_TYPES = new Set<string>(CURRENT_L5_REPORT_TYPES);
 
-const REPORT_STATUSES = new Set([
+const CURRENT_REPORT_STATUSES = [
   "PENDING",
-  "PENDING_CONFIRM",
-  "PENDING_SPLIT_CONFIRM",
   "GENERATING",
   "READY",
   "EXPIRED",
   "FAILED",
-]);
+] as const;
+
+const REPORT_STATUSES = new Set<string>([...CURRENT_REPORT_STATUSES, "PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM"]);
 
 const MASKING_POLICIES = new Set(["NONE", "MASKED", "PARTIAL", "DECRYPTED"]);
 const REQUIRED_SOURCES = [
@@ -67,7 +67,9 @@ function validateSummary(value: unknown) {
   const sensitive = count(summary.sensitiveReports, "summary.sensitiveReports");
   const pending = count(summary.pendingConfirm, "summary.pendingConfirm");
   const legacyReady = count(summary.legacyReadyWithoutSnapshot, "summary.legacyReadyWithoutSnapshot");
-  if (ready > total || sensitive > total || pending > total || legacyReady > total) {
+  const failed = summary.failedReports === undefined ? undefined : count(summary.failedReports, "summary.failedReports");
+  if (ready > total || sensitive > total || pending > total || legacyReady > total
+    || (failed !== undefined && failed > total)) {
     invalid("summary.counts");
   }
 }
@@ -105,14 +107,7 @@ export function assertL5ReportContract(value: unknown): Record<string, unknown> 
 
 export function assertL5TaskPageContract(value: unknown): Record<string, unknown> {
   validateReports(value);
-  const page = value as Record<string, unknown>;
-  const eligibility = object(page.approvalEligibility, "approvalEligibility");
-  for (const item of Object.values(eligibility)) {
-    if (!["ELIGIBLE", "SELF", "MAKER_UNVERIFIED"].includes(item as string)) invalid("approvalEligibility");
-  }
-  const names = object(page.requesterDisplayNames, "requesterDisplayNames");
-  if (Object.values(names).some(name => name !== null && typeof name !== "string")) invalid("requesterDisplayNames");
-  return page;
+  return value as Record<string, unknown>;
 }
 
 function validateReports(value: unknown) {
@@ -199,9 +194,9 @@ export function assertL5OverviewContract(value: unknown): Record<string, unknown
 
   const statusEnum = array(data.statusEnum, "statusEnum").map((value, index) =>
     text(value, `statusEnum[${index}]`).toUpperCase());
-  if (statusEnum.length !== REPORT_STATUSES.size
-      || statusEnum.some((status) => !REPORT_STATUSES.has(status))
-      || new Set(statusEnum).size !== REPORT_STATUSES.size) {
+  if (statusEnum.some((status) => !REPORT_STATUSES.has(status))
+      || new Set(statusEnum).size !== statusEnum.length
+      || CURRENT_REPORT_STATUSES.some((status) => !statusEnum.includes(status))) {
     invalid("statusEnum");
   }
 

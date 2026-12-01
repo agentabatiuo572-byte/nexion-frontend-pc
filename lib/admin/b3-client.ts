@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertB3Dashboard } from "@/lib/admin/b34-overview-contract";
+import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 
 interface ApiResult<T> {
   code: number;
@@ -172,9 +173,7 @@ export async function exportB3Cohort(filters: B3Filters) {
     throw new Error(formatAdminApiError(result?.message, "B3_EXPORT_FAILED"));
   }
   const blob = await response.blob();
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const matched = disposition.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
-  return { blob, fileName: matched ? decodeURIComponent(matched[1]) : "b3-funnel.csv" };
+  return { blob, fileName: fileNameFromContentDisposition(response.headers.get("Content-Disposition"), "b3-funnel.csv") };
 }
 
 export function useB3Funnel(filters: B3Filters, stage: string, enabled = true) {

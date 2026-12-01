@@ -136,7 +136,7 @@ export default function H4Promotions({ ctx, legacy }: {
     const listTab: ListTab = old ? `legacy-${legacySection}` : tab;
     const chooseTab = (next: ListTab) => next !== listTab && edit.attempt(() => { if (next.startsWith('legacy-')) { setLegacySection(next.slice(7) as LegacySection); setOld(true); return; } setTab(next as typeof tab); setOld(false); });
     const tabItems: PageTabItem<ListTab>[] = [
-        { value: 'promotions', label: '促销活动', count: list.data ? list.data.total : undefined },
+        { value: 'promotions', label: '促销活动', count: list.data ? list.data.total : undefined, countTone: 'neutral' },
         { value: 'rewards', label: '奖励台账', count: list.data ? list.data.summary.unresolved : undefined },
         { value: 'policies', label: '政策' },
         { value: 'legacy-events', label: '既有活动' },

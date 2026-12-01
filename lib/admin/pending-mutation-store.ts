@@ -109,8 +109,10 @@ export function createPendingMutationStore<T extends PendingMutationRecord = Pen
   retainExpiredRecords?: boolean | ((record: T) => boolean);
   /** Validate metadata before use; rejected rows stay stored as unreadable evidence. */
   isValidRecord?: (value: T) => boolean;
+  /** Remove retired operations when reading this journal. */
+  isRetiredRecord?: (value: unknown) => boolean;
 }): PendingMutationStore<T> {
-  const { storageKey, ttlMs = PENDING_MUTATION_TTL_MS, isValidRecord, retainExpiredRecords = false } = options;
+  const { storageKey, ttlMs = PENDING_MUTATION_TTL_MS, isValidRecord, isRetiredRecord, retainExpiredRecords = false } = options;
   // 空 storageKey 会静默退化成「只有内存、刷新即丢」—— 正是本模块要根治的缺陷。
   // 类型层挡不住 .mjs 调用方,所以在运行时也焊一道。
   if (typeof storageKey !== "string" || !storageKey) {
@@ -170,6 +172,18 @@ export function createPendingMutationStore<T extends PendingMutationRecord = Pen
         }
       } catch {
         noteDegraded("读取");
+      }
+    }
+    if (isRetiredRecord) {
+      let removed = false;
+      for (const [commandKey, record] of Object.entries(current)) {
+        if (!isRetiredRecord(record)) continue;
+        delete current[commandKey];
+        removed = true;
+      }
+      if (removed) {
+        writeAll(current);
+        return current;
       }
     }
     syncMemory(current);

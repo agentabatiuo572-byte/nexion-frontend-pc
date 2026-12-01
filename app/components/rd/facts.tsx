@@ -34,7 +34,8 @@ export function Fact({ k, children, tone, lead, unit }: { k: string; children: R
   return (
     <div className="rd-fact" data-tone={tone} data-lead={big ? "" : undefined} data-empty={children === "—" || zero ? "" : undefined}>
       <dt><AutoGloss>{k}</AutoGloss></dt>
-      <dd>{children}{unit && <span className="rd-fact-unit">{unit}</span>}</dd>
+      {/* 数字和单位之间是真空格（05：数字和单位之间加空格），复制和读屏都是「3 人」；空格在单位的字号里，宽度约等于原来的 4px。 */}
+      <dd>{children}{unit && <span className="rd-fact-unit">{" "}{unit}</span>}</dd>
     </div>
   );
 }

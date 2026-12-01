@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertB4PhaseOverview } from "@/lib/admin/b34-overview-contract";
+import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 
 interface ApiResult<T> {
   code: number;
@@ -114,9 +115,7 @@ export async function exportB4Distribution(filters: B4Filters) {
     throw new Error(formatAdminApiError(result?.message, "B4_EXPORT_FAILED"));
   }
   const blob = await response.blob();
-  const disposition = response.headers.get("Content-Disposition") || "";
-  const matched = disposition.match(/filename\*?=(?:UTF-8''|")?([^";]+)/i);
-  return { blob, fileName: matched ? decodeURIComponent(matched[1]) : "b4-phase-distribution.csv" };
+  return { blob, fileName: fileNameFromContentDisposition(response.headers.get("Content-Disposition"), "b4-phase-distribution.csv") };
 }
 
 export function useB4PhaseOverview(filters: B4Filters) {

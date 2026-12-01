@@ -29,6 +29,7 @@ export type ActionConfirmReq = {
   effect?: ReactNode;
   /** 理由框的占位，按场景写（TX-11）。 */
   reasonPlaceholder?: string;
+  initialReason?: string;
   statedBrief?: { impact: string; check: string };
   /** 做决定要核对的事实，常显在理由上面。 */
   facts?: ReactNode;
@@ -50,7 +51,6 @@ export type LCtx = {
   canExport?: boolean;
   canExportFinanceDetail?: boolean;
   canExportLedger?: boolean;
-  canApproveExportTasks?: boolean;
   canExportNetworkTree?: boolean;
   canGenerateRegulatory?: boolean;
   availableAggregateExportTypes?: readonly string[];
