@@ -18,7 +18,7 @@ import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./supp
 import { BOARD_DEFINITION, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
 import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "./perf-wiring";
-import { usePerformanceExportPorts } from "./perf-export-ports";
+import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
 import { PERFORMANCE_VERSION } from "@/lib/admin/support-performance-contract";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { PerfExportDialog } from "./perf-export";
@@ -226,6 +226,7 @@ export function M6Leaderboard() {
   const clearSearch = () => { setKeyword(""); setQuery(current => ({ ...current, keyword: undefined, pageNum: 1, expectedVersion: undefined })); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
+  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON : undefined);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -271,7 +272,10 @@ export function M6Leaderboard() {
     <div ref={containerRef} className="m6-body">
       <PageHeader pageId="M6" title="业绩榜" summary="看客服团队这个月谁做得好、我排第几。"
         actions={<>
-          {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <Button disabledReason={exportsPorts.persona.exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>}
+          {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
+            {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
+            <Button disabledReason={exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>
+          </>}
           <Button icon={<RefreshCw size={14} aria-hidden />} disabled={!allowed} onClick={reload}>刷新</Button>
         </>}
         meta={data ? <>数据截至 <ListTime value={data.asOf} />（{businessZone().label}）· 每 10 分钟发布一次</> : undefined} />

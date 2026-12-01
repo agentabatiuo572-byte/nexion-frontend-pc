@@ -353,6 +353,8 @@ function canRecover(record: SavedExport, authorities: readonly string[]) {
 }
 
 export const NO_EXPORT_GROUP_REASON = "没有负责的组，暂时不能导出";
+/** 业绩数据升级中，后端不接新的导出（预检写 EXPORT_GENERATION_UPGRADING）：页头「导出业绩」禁用，升级完恢复。 */
+export const UPGRADING_EXPORT_REASON = "数据正在升级，升级完才能导出";
 
 function exportAvailability(options: Options | null | undefined) {
   return {
