@@ -465,9 +465,9 @@ export default function FunnelPage() {
     conclusion = <Conclusion state="neutral" icon={Users} explain={conclusionExplain} hint="后面几步人数太少，看不出卡在哪一步；换一个更大的范围再看。">用户转化：注册 {people(register.distinctUsers)} 人，首购人数少于 5 人</Conclusion>;
   } else {
     conclusion = (
-      <Conclusion state="neutral" lead icon={TrendingDown} explain={conclusionExplain}
+      <Conclusion state="neutral" lead={lowest.cvrFromPrev !== 0} icon={TrendingDown} explain={conclusionExplain}
         hint={<>注册 {people(register.distinctUsers)} 人，走到提现 {withdraw?.distinctUsers == null ? "少于 5 人" : `${people(withdraw.distinctUsers)} 人`}。可以结合「运营阶段设置」和「用户转化与留存」找原因。</>}>
-        转化率最低的一步：<b>{lowest.stage}</b>（从上一步转化 {pct(lowest.cvrFromPrev)}）
+        转化率最低的一步：{lowest.stage}，从上一步转化 <b>{pct(lowest.cvrFromPrev)}</b>
       </Conclusion>
     );
   }

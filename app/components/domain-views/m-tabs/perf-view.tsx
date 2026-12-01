@@ -23,6 +23,8 @@ export const PERF_UNAVAILABLE_VALUE: Extract<PerfValue, { state: "unavailable" }
 
 /** 公开榜和各处汇总共用的三项：业绩额、入金合计、提现合计。 */
 export type PerfTotals = { amount: PerfValue; inflow: PerfValue; withdrawal: PerfValue };
+/** B167：三项月度人数和前档差，第一名和待核版的前档差为 null。 */
+export type BoardExtra = { newlyBound: PerfCount; withInflow: PerfCount; withWithdrawal: PerfCount; gapToPrevious: PerfValue | null };
 
 export function perfText(value: PerfValue): string {
   return value.state === "complete" ? amountDisplay(value.value) : "—";
@@ -38,8 +40,8 @@ export function perfObservedText(value: PerfValue, unit = ""): string | undefine
 /** 表格金额格第二行：入金和提现合计；没核完写已核小计；不可用写原因。 */
 export function perfFlowText(totals: PerfTotals): string {
   const { amount, inflow, withdrawal } = totals;
-  // 「没核完」全页一个说法：「待核」；「暂不可用」只留给旧后端（新口径还没有能用的数据）。
-  if (amount.state === "unavailable") return amount.reason === PERF_UNAVAILABLE ? "暂不可用" : amount.reason === "数据正在升级" ? amount.reason : "待核";
+  // 「没核完」全页一个说法：「待核」；旧后端（新口径还没有能用的数据）写「业绩数据暂不可用」，升级中写「数据正在升级」。
+  if (amount.state === "unavailable") return amount.reason === PERF_UNAVAILABLE || amount.reason === "数据正在升级" ? amount.reason : "待核";
   if (amount.state === "partial") return amount.observed === null ? "待核" : `已核 ${amountDisplay(amount.observed)} · 待核`;
   return `入金 ${perfText(inflow)} · 提现 ${perfText(withdrawal)}`;
 }
@@ -138,7 +140,7 @@ export type ExportDialogData = {
   minReasonChars: number; maxReasonChars: number;
 };
 export type ExportQuery = { month: string; scope: string; types: ExportType[] };
-export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "failure" | "scopeLost">
+export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost">
   & { canDownload?: boolean };
 
 export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED" | "EXPIRED";
@@ -152,7 +154,7 @@ export type ExportTask = {
   coverage: string | null; requestReason: string; requestedAt: string;
   state: ExportTaskState;
   /** 批准或驳回的人、时间、理由。 */
-  decidedBy?: string; decidedAt?: string; decisionReason?: string;
+  decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
   failure?: "GENERATE_FAILED" | "SCOPE_LOST_BEFORE_GENERATE" | "SCOPE_HIDDEN";
   canDownload: boolean; canApprove: boolean; canReject: boolean; canWithdraw: boolean;

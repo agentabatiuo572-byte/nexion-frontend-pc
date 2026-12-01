@@ -5,7 +5,7 @@
  * 没有记录、读不到、服务还不支持各写各的，都不叫失败；失败也不说成价格没变。记录编号、存放位置、UTC 排程日只放「技术信息」。
  */
 import { CircleHelp, Clock3, TriangleAlert } from "lucide-react";
-import { Change, Explain, Fact, Facts, InlineRetry, StatusTag } from "@/app/components/rd";
+import { Change, Explain, Fact, Facts, InlineRetry, StatusTag, ListTime } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { G3ScheduleAttempt, G3ScheduleExecutionRead } from "@/lib/admin/g3-client";
@@ -103,13 +103,13 @@ export function G3ScheduleResult({ read, onRetry, retrying }: {
         <Fact k="最近一次" tone={lastAttempt.outcome === "FAILED" ? "danger" : undefined}>
           <span className="g3-run-detail">
             <StatusTag tone={outcome.tone} filled={lastAttempt.outcome === "FAILED"}>{outcome.label}</StatusTag>
-            <span>{at(lastAttempt.attemptedAt)}</span>
+            <ListTime value={lastAttempt.attemptedAt} />
             <Explain label="技术信息" content={techInfo(lastAttempt)} />
           </span>
         </Fact>
         <Fact k={lastAttempt.outcome === "FAILED" ? "原因" : "结果"}>{attemptDetail(lastAttempt)}</Fact>
         {!advanceIsLast && <Fact k="最近一次推进">{lastAdvance
-          ? <span className="g3-run-detail"><span>{at(lastAdvance.attemptedAt)}</span>{lastAdvance.outcome === "ADVANCED"
+          ? <span className="g3-run-detail"><ListTime value={lastAdvance.attemptedAt} />{lastAdvance.outcome === "ADVANCED"
             ? <Change settled from={day(lastAdvance.beforeDayIndex)} to={day(lastAdvance.afterDayIndex)} />
             : <span>{`${day(lastAdvance.afterDayIndex)} 价格已更新`}</span>}</span>
           : "—（没有记录）"}</Fact>}

@@ -9,7 +9,7 @@ import { ArrowRight, ListOrdered, Trophy } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { SupportBoardCount, SupportBoardKey, SupportBoardQualification, SupportBoardRow } from "./support-leaderboard";
 import { amountDisplay } from "@/lib/format";
-import { PERF_UNAVAILABLE, perfFlowText, perfText, type PerfTotals } from "./perf-view";
+import { perfCountText, perfNote, perfText, type BoardExtra, type PerfCount, type PerfTotals, type PerfValue } from "./perf-view";
 
 /* ---------------- 名字和口径 ---------------- */
 
@@ -20,8 +20,8 @@ export const BOARD_DEFINITION: Record<SupportBoardKey, { line: string; rows: { k
   netContribution: {
     line: "按所选月份 · USDT",
     rows: [
-      { k: "入金", v: "充值到账加合格的购机直付；人工加款、奖励不算。" },
-      { k: "提现", v: "钱包实际扣的，含手续费。" },
+      { k: "客户入金", v: "充值到账加合格的购机直付；人工加款、奖励不算。" },
+      { k: "客户提现", v: "钱包实际扣的，含手续费。" },
       { k: "算给谁", v: "发生时绑定的客服和所在的组；更正记在确认月，算给原来那笔的客服和组。" },
     ],
   },
@@ -110,14 +110,14 @@ export function Podium({ rows, total, status, onOpen, onViewAll }: {
 }) {
   const more = rows.length ? Math.max(0, total - rows.length) : 0;
   return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
-    explain="同一版榜单里业绩最好的前三个名次；成绩相同的并列，最多列 4 位。">
+    explain="同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。">
     {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
       : rows.length === 0 ? <BlockState state="empty" title="这个范围还没有排出名次的客服" />
       : <ol className="m6-podium" data-count={rows.length}>
         {rows.map((row) => (
           <li key={row.id} data-rank={row.rank ?? undefined}>
             <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${row.name}，${rankText(row)}，查看成绩`}>
-              <span className="m6-podium-rank">{row.isTied && <small>并列</small>}<b>{row.rank}</b></span>
+              <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
               <Avatar row={row} size="lg" />
               <span className="m6-podium-name">{row.name}</span>
               <span className="m6-podium-group">{row.groupName || "待分组"}<QualificationTag row={row} /></span>
@@ -135,53 +135,107 @@ export type BoardTableState =
   | { kind: "loading" }
   | { kind: "ready"; rows: SupportBoardRow[]; selfId?: string; empty?: ReactNode };
 
-export function RankingTable({ board, state, month, perf, openId, privateRead, onOpen, onCustomers }: {
+/** 8 列：名次、客服、业绩额、客户入金、客户提现、首充人数、当前绑定客户、操作。列宽按 data-col 写在样式里（ST-75）。 */
+const COLUMNS = 8;
+const BOARD_COLUMN: Record<SupportBoardKey, "amount" | "fp" | "bound"> = { netContribution: "amount", firstPayment: "fp", customers: "bound" };
+/** 表格里的「—」弱化、不加粗（V7）。 */
+function shown(text: string) { return text === "—" ? <span className="m6-dash">—</span> : text; }
+/** 金额格第二行先写这一格自己的状态：没核完有已核小计写「已核 x」，没有小计写「待核」；没有数据写原因。 */
+function perfStatus(value: PerfValue): string | undefined {
+  if (value.state === "complete") return undefined;
+  if (value.state === "partial") return value.observed === null ? "待核" : `已核 ${amountDisplay(value.observed)}`;
+  return value.reason;
+}
+/** B 档人数：核完写「n 人」（0 照写），没核完写「{名字}待核」，没有数据写「{名字}」加原因。 */
+function extraCount(value: PerfCount, pendingLabel: string): string {
+  return value.state === "complete" ? `${value.value.toLocaleString("en-US")} 人` : value.state === "partial" ? `${pendingLabel}待核` : `${pendingLabel}${value.reason}`;
+}
+/** 离前一名差：只在 B 档交付、这一行有前一名、并且核完时写；单位随榜。 */
+export function previousGapText(extra: BoardExtra | undefined, board: SupportBoardKey): string | undefined {
+  const gap = extra?.gapToPrevious;
+  if (!gap || gap.state !== "complete") return undefined;
+  return board === "netContribution" ? `${amountDisplay(gap.value)} USDT` : `${countText(gap.value)} 人`;
+}
+
+export function RankingTable({ board, state, perf, extra, delivered, mine, openId, mergedId, privateRead, onOpen, onCustomers }: {
   board: SupportBoardKey;
   state: BoardTableState;
-  month: string;
   /** 这一行的业绩额、入金合计、提现合计。 */
   perf: (agentId: string) => PerfTotals;
-  /** 公开成绩抽屉开着的那一行：金额格写「见右侧」，同一组数不在表里和抽屉里同时出现（ST-74）。 */
+  /** 这一行的 B167 数据。 */
+  extra: (agentId: string) => BoardExtra | undefined;
+  /** 这一版有没有 B 档（rows、前三名、本人行任一行有就算）：决定表头第二行写不写人数说明。 */
+  delivered: boolean;
+  /** 「我的成绩」：已排名次、没搜索、本人在榜但不在这一页时传本人行；不算进分页（M6 页规）。 */
+  mine?: SupportBoardRow;
+  /** 公开成绩抽屉开着的那一行：高亮。 */
   openId?: string;
+  /** 抽屉读成功的那一行：五个成绩格合成一格「见右侧」，同一组数不在表里和抽屉里同时出现（ST-74）；读取中、读取失败时照写原来的数（F08）。 */
+  mergedId?: string;
   privateRead: boolean;
   onOpen: (id: string) => void;
-  onCustomers: (id: string) => void;
+  onCustomers: (row: SupportBoardRow) => void;
 }) {
-  const primary = (key: SupportBoardKey) => (board === key ? "" : undefined);
+  const primary = (column: string) => (BOARD_COLUMN[board] === column ? "" : undefined);
+  const metricCells = (row: SupportBoardRow) => {
+    if (mergedId === row.id) return <Td colSpan={5} data-merged=""><span className="m6-in-drawer">见右侧</span></Td>;
+    const totals = perf(row.id), more = extra(row.id), customers = countShown(row.customers);
+    const fpStatus = gapNote(row.firstPayment);
+    // 第二行是 B 档人数时，悬停和聚焦的全文跟着这一行走（F07）；人数核完不需要全文。
+    const countLine = (value: PerfCount | undefined, label: string) => value && { text: extraCount(value, label), full: value.state === "complete" ? undefined : extraCount(value, label) };
+    const inflowStatus = perfStatus(totals.inflow), withdrawalStatus = perfStatus(totals.withdrawal);
+    const inflowCount = countLine(more?.withInflow, "人数"), withdrawalCount = countLine(more?.withWithdrawal, "人数"), boundCount = countLine(more?.newlyBound, "新增绑定");
+    return <>
+      <Td align="right" data-primary={primary("amount")}><Cell num main={shown(perfText(totals.amount))} sub={perfStatus(totals.amount)} title={perfNote(totals.amount)} /></Td>
+      <Td align="right" data-primary={primary("inflow")}><Cell num main={shown(perfText(totals.inflow))} sub={inflowStatus ?? inflowCount?.text} title={inflowStatus ? perfNote(totals.inflow) : inflowCount?.full} /></Td>
+      <Td align="right" data-primary={primary("withdrawal")}><Cell num main={shown(perfText(totals.withdrawal))} sub={withdrawalStatus ?? withdrawalCount?.text} title={withdrawalStatus ? perfNote(totals.withdrawal) : withdrawalCount?.full} /></Td>
+      <Td align="right" data-primary={primary("fp")}><Cell num main={shown(countShown(row.firstPayment))} sub={fpStatus.sub ?? boundCount?.text} title={fpStatus.sub ? fpStatus.title : boundCount?.full} /></Td>
+      <Td align="right" data-primary={primary("bound")}><Cell num main={customers !== "—" && row.canViewCustomers && privateRead
+        ? <button type="button" className="rd-link m6-count-link" aria-label={`查看${row.name}的当前绑定客户，${customers} 人`} onClick={() => onCustomers(row)}>{customers}</button>
+        : shown(customers)} {...gapNote(row.customers)} /></Td>
+    </>;
+  };
+  const identity = (row: SupportBoardRow, note: ReactNode, self = false) => <span className="m6-identity">
+    <Avatar row={row} />
+    <span className="m6-identity-text">
+      <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={`${row.name} · ${row.groupName || "待分组"}`} onClick={() => onOpen(row.id)}>{row.name}</Button>{self && <span className="m6-me">我</span>}</span>
+      {note !== undefined && <span className="rd-note">{note}</span>}
+    </span>
+  </span>;
+  const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{row.name}</span></Button></Td>;
+  const groupNote = (row: SupportBoardRow) => <>{row.groupName || "待分组"}<QualificationTag row={row} /></>;
+  const mineGap = mine && previousGapText(extra(mine.id), board);
   return <Table label="全部排名" className="m6-table">
     <thead><tr>
-      <Th>名次</Th>
-      <Th>客服</Th>
-      <Th align="right" data-primary={primary("netContribution")}><span className="m6-th">业绩额<small>{month} · USDT</small></span></Th>
-      <Th align="right" data-primary={primary("firstPayment")}><span className="m6-th">首充人数<small>{month} · 人</small></span></Th>
-      <Th align="right" data-primary={primary("customers")}><span className="m6-th">当前绑定客户<small>现在 · 人</small></span></Th>
-      <Th sticky="end">操作</Th>
+      <Th data-col="rank">名次</Th>
+      <Th data-col="agent">客服</Th>
+      <Th data-col="amount" align="right" data-primary={primary("amount")}><span className="m6-th">业绩额<small>USDT</small></span></Th>
+      <Th data-col="inflow" align="right"><span className="m6-th">客户入金<small>{delivered ? "USDT · 入金人数" : "USDT"}</small></span></Th>
+      <Th data-col="withdrawal" align="right"><span className="m6-th">客户提现<small>{delivered ? "USDT · 提现人数" : "USDT"}</small></span></Th>
+      <Th data-col="fp" align="right" data-primary={primary("fp")}><span className="m6-th">首充人数<small>{delivered ? "人 · 新增绑定" : "人"}</small></span></Th>
+      <Th data-col="bound" align="right" data-primary={primary("bound")}><span className="m6-th">当前绑定客户<small>现在 · 人</small></span></Th>
+      <Th data-col="op" sticky="end">操作</Th>
     </tr></thead>
+    {mine && state.kind === "ready" && state.rows.length > 0 && <tbody className="m6-mine">
+      <Tr onOpen={() => onOpen(mine.id)} selected={openId === mine.id} mark="hit">
+        <Td><Cell main={<span className="m6-mine-title">我的成绩</span>} /></Td>
+        <Td>{identity(mine, mergedId === mine.id ? undefined : mineGap ? `离前一名差 ${mineGap}` : groupNote(mine))}</Td>
+        {metricCells(mine)}
+        {viewButton(mine)}
+      </Tr>
+    </tbody>}
     <tbody>
-      {state.kind === "loading" ? <TableLoading columns={6} rows={5} />
-        : state.rows.length === 0 ? <TableMessage columns={6}>{state.empty}</TableMessage>
+      {state.kind === "loading" ? <TableLoading columns={COLUMNS} rows={5} />
+        : state.rows.length === 0 ? <TableMessage columns={COLUMNS}>{state.empty}</TableMessage>
         : state.rows.map((row) => {
           const self = row.id === state.selfId;
           const movement = movementText(row);
-          const customers = countShown(row.customers), totals = perf(row.id);
           return <Tr key={row.id} onOpen={() => onOpen(row.id)} selected={openId === row.id} mark={self ? "hit" : undefined} data-self={self ? "true" : undefined}>
-            <Td><Cell main={row.rankStatus === "confirmed" && row.rank !== null ? <span className="m6-rank">{row.isTied && <small>并列</small>}{row.rank}</span> : "—"}
+            <Td><Cell main={row.rankStatus === "confirmed" && row.rank !== null ? <span className="m6-rank">{row.isTied && <small>并列第</small>}{row.rank}</span> : shown("—")}
               sub={row.rankStatus === "confirmed" && movement ? <span className="m6-move" data-kind={row.movement.kind}>{movement.replace("较上一业务日", "").replace("和上一业务日", "")}</span> : undefined} /></Td>
-            <Td><span className="m6-identity">
-              <Avatar row={row} />
-              <span className="m6-identity-text">
-                <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={`${row.name} · ${row.groupName || "待分组"}`} onClick={() => onOpen(row.id)}>{row.name}</Button>{self && <span className="m6-me">我</span>}</span>
-                <span className="rd-note">{row.groupName || "待分组"}<QualificationTag row={row} /></span>
-              </span>
-            </span></Td>
-            <Td align="right" data-primary={primary("netContribution")}>{openId === row.id
-              ? <Cell num main={<span className="m6-in-drawer">见右侧</span>} />
-              : <Cell num main={perfText(totals.amount)} sub={perfFlowText(totals)} title={totals.amount.state === "complete" ? undefined : perfFlowText(totals)} />}</Td>
-            <Td align="right" data-primary={primary("firstPayment")}><Cell num main={countShown(row.firstPayment)} {...gapNote(row.firstPayment)} /></Td>
-            <Td align="right" data-primary={primary("customers")}><Cell num main={customers !== "—" && row.canViewCustomers && privateRead
-              ? <button type="button" className="rd-link m6-count-link" aria-label={`查看${row.name}的当前绑定客户，${customers} 人`} onClick={() => onCustomers(row.id)}>{customers}</button>
-              : customers} {...gapNote(row.customers)} /></Td>
-            <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{row.name}</span></Button></Td>
+            <Td>{identity(row, groupNote(row), self)}</Td>
+            {metricCells(row)}
+            {viewButton(row)}
           </Tr>;
         })}
     </tbody>
@@ -190,7 +244,7 @@ export function RankingTable({ board, state, month, perf, openId, privateRead, o
 
 /** 暂定或缺数：格子第二行写短词，完整原因在 title 里（窄屏被切时悬停、聚焦能看全）。 */
 const PENDING_REASONS = ["成绩还在汇总", "参榜资料还在汇总"];
-function gapNote(metric: SupportBoardCount, fallback = "数据未同步") {
+function gapNote(metric: SupportBoardCount, fallback = "数据未同步"): { sub?: string; title?: string } {
   if (metric.coverage === "complete") return {};
   const reason = metric.reason || fallback;
   // 「没核完」全页一个说法：「待核」（和业绩额格、结论一致），完整原因在 title。
@@ -200,8 +254,8 @@ function gapNote(metric: SupportBoardCount, fallback = "数据未同步") {
 /** 分页：覆盖不完整时不写总人数（M6-Q04），所以不用共用 Pager（它总写「共 N 条」）；样子和 Pager 一样。 */
 export function BoardPager({ page, pages, total, pageSize, onPage, onPageSize }: { page: number; pages: number; total?: number; pageSize: number; onPage: (page: number) => void; onPageSize: (size: number) => void }) {
   return <div className="rd-pager" data-list-pager="" data-list-label="全部排名">
-    <span className="rd-pager-range">第 {page} / {pages} 页{total !== undefined ? ` · 共 ${total.toLocaleString("en-US")} 人` : ""}</span>
-    {total === undefined && <span className="rd-pager-note">参榜名单待核，暂不写总人数</span>}
+    <span className="rd-pager-range">第 {page} / {pages} 页 · 共 {total !== undefined ? total.toLocaleString("en-US") : "—"} 人</span>
+    {total === undefined && <span className="rd-pager-note">参榜名单待核</span>}
     <div className="rd-pager-tools">
       <Select aria-label="全部排名每页条数" value={String(pageSize)} onChange={(value) => onPageSize(Number(value))} options={[5, 10, 20].map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
       <Button size="sm" aria-label="全部排名 上一页" disabled={page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
@@ -210,43 +264,90 @@ export function BoardPager({ page, pages, total, pageSize, onPage, onPageSize }:
   </div>;
 }
 
-export function RankingPanel({ children, search, sub }: { children: ReactNode; search: ReactNode; sub?: ReactNode }) {
-  return <Panel title="全部排名" icon={ListOrdered} tone="role-3" flush sub={sub} actions={search} className="m6-ranking-panel">{children}</Panel>;
+export function RankingPanel({ children, search }: { children: ReactNode; search: ReactNode }) {
+  return <Panel title="全部排名" icon={ListOrdered} tone="role-3" flush actions={search} className="m6-ranking-panel">{children}</Panel>;
 }
 
 /* ---------------- 公开成绩 ---------------- */
 
-export function PerformanceBody({ row, board, month, perf, stale, refreshFailed }: {
+/** 抽屉里一项没核完、失败或业绩数据暂不可用时，值旁写的状态（F06）：没核完写已核小计和「待核」；暂不可用、失败写原因（和表格格子同一个说法，DT-14），不算没核完。 */
+type ItemState = { note?: string; pending: boolean };
+function amountState(value: PerfValue): ItemState {
+  if (value.state === "complete") return { pending: false };
+  if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${amountDisplay(value.observed)} · 待核`, pending: true };
+  return { note: value.reason, pending: false };
+}
+function peopleState(value: PerfCount): ItemState {
+  if (value.state === "complete") return { pending: false };
+  if (value.state === "partial") return { note: value.observed === null ? "待核" : `已核 ${value.observed.toLocaleString("en-US")} · 待核`, pending: true };
+  return { note: value.reason, pending: false };
+}
+function boardCountState(metric: SupportBoardCount): ItemState {
+  if (metric.coverage === "complete") return { pending: false };
+  const reason = metric.reason || "数据未同步";
+  return metric.coverage === "partial" || PENDING_REASONS.includes(reason) ? { note: "待核", pending: true } : { note: reason, pending: false };
+}
+/** 值、单位和状态写在一行：「— 已核 1,000.12 · 待核」「12 人 待核」。 */
+function itemValue(text: string, unit: string, state: ItemState) {
+  if (!state.note) return text === "—" ? "—" : <>{text}<span className="rd-fact-unit">{unit}</span></>;
+  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit">{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
+}
+
+export function PerformanceBody({ row, board, month, perf, extra }: {
   row: SupportBoardRow;
   board: SupportBoardKey;
   month: string;
   perf: PerfTotals;
-  stale: boolean;
-  refreshFailed: boolean;
+  /** 同一版详情回包中的 B167 数据。 */
+  extra?: BoardExtra;
 }) {
   const movement = movementText(row), reason = movementReason(row);
-  // 没核完的项写「…待核」，和表格、结论同一个说法；旧后端的「暂不可用」照写。
-  const amountGap = perf.amount.state === "complete" ? undefined : perf.amount.state === "unavailable" && perf.amount.reason === PERF_UNAVAILABLE ? "业绩额暂不可用" : perf.amount.state === "unavailable" && perf.amount.reason === "数据正在升级" ? "业绩额：数据正在升级" : "业绩额待核";
-  const countGap = (metric: SupportBoardCount, label: string) => metric.coverage === "complete" ? undefined
-    : metric.coverage === "partial" || PENDING_REASONS.includes(metric.reason || "") ? `${label}待核` : `${label}：${metric.reason || "数据未同步"}`;
-  const gaps = [amountGap, countGap(row.firstPayment, "首充人数"), countGap(row.customers, "当前绑定客户")].filter(Boolean);
-  const amount = perfText(perf.amount), inflow = perfText(perf.inflow), withdrawal = perfText(perf.withdrawal);
+  const amount = { text: perfText(perf.amount), state: amountState(perf.amount) }, inflow = { text: perfText(perf.inflow), state: amountState(perf.inflow) },
+    withdrawal = { text: perfText(perf.withdrawal), state: amountState(perf.withdrawal) };
+  const first = { text: countShown(row.firstPayment), state: boardCountState(row.firstPayment) }, bound = { text: countShown(row.customers), state: boardCountState(row.customers) };
+  const people = (value: PerfCount) => ({ text: perfCountText(value), state: peopleState(value) });
+  const withInflow = extra && people(extra.withInflow), withWithdrawal = extra && people(extra.withWithdrawal), newlyBound = extra && people(extra.newlyBound);
+  const gapValue = extra?.gapToPrevious;
+  const gap = gapValue ? { text: gapValue.state === "complete" ? board === "netContribution" ? amountDisplay(gapValue.value) : countText(gapValue.value) : "—", state: amountState(gapValue) } : undefined;
+  // 关键数字跟着当前榜走（agy ND2）：业绩额榜是业绩额，首充人数榜是首充人数，当前绑定客户榜是当前绑定客户；其余进事实列表。
+  const lead = board === "netContribution" ? { label: `业绩额 · ${month}`, unit: "USDT", ...amount }
+    : board === "firstPayment" ? { label: `首充人数 · ${month}`, unit: "人", ...first } : { label: "当前绑定客户 · 现在", unit: "人", ...bound };
+  const leadEmpty = lead.text === "—" || /^0(\.0+)?$/.test(lead.text);
+  // 提示条只列没核完的项（V9）；业绩数据暂不可用、读取失败的项在各自的值旁写，不算没核完（F06）。
+  const pending = ([[amount, "业绩额"], [inflow, "客户入金"], [withInflow, "入金人数"], [withdrawal, "客户提现"], [withWithdrawal, "提现人数"], [first, "首充人数"], [newlyBound, "新增绑定"], [bound, "当前绑定客户"]] as [{ state: ItemState } | undefined, string][])
+    .flatMap(([item, label]) => item?.state.pending ? [`${label}待核`] : []);
   return <>
     <div className="m6-detail-who">
       <Avatar row={row} size="lg" />
       <div><strong>{row.name}</strong><span className="rd-note">{row.groupName || "待分组"}</span></div>
       <QualificationTag row={row} always />
     </div>
-    {/* 关键数字：业绩额放最前（VS-102），名次和三项合计降一层。 */}
-    <div className="m6-lead"><span className="m6-lead-label">业绩额 · {month}</span><span className="m6-lead-value">{amount}{amount !== "—" && <small>USDT</small>}</span></div>
-    <Facts>
-      <Fact k="名次">{rankText(row)}</Fact>
-      <Fact k="名次变化">{movement ?? (reason && PENDING_REASONS.includes(reason) ? "待核" : reason) ?? "—"}</Fact>
-      <Fact k="入金合计" unit={inflow === "—" ? undefined : "USDT"}>{inflow}</Fact>
-      <Fact k="提现合计" unit={withdrawal === "—" ? undefined : "USDT"}>{withdrawal}</Fact>
-      <Fact k="首充人数" unit={countShown(row.firstPayment) === "—" ? undefined : "人"}>{countShown(row.firstPayment)}</Fact>
-      <Fact k="当前绑定客户" unit={countShown(row.customers) === "—" ? undefined : "人"}>{countShown(row.customers)}</Fact>
-    </Facts>
-    {gaps.length > 0 && <Notice tone="done" title={board === "netContribution" ? "这位客服的成绩还没核完" : "部分成绩还没核完"}>{gaps.join("、")}。</Notice>}
+    {/* 关键数字：当前榜的成绩放最前（VS-102）；「—」和 0 弱化、不放大（VS-11）。 */}
+    <div className="m6-lead">
+      <span className="m6-lead-label">{lead.label}</span>
+      <span className="m6-lead-value" data-empty={leadEmpty ? "" : undefined}>{lead.text}{lead.text !== "—" && <small>{lead.unit}</small>}</span>
+      {lead.state.note && <span className="m6-lead-note">{lead.state.note}</span>}
+    </div>
+    {/* 三组：名次；业绩额、入金和提现；人数（V13）。关键数字那一项不再在列表里重复。 */}
+    <div className="m6-fact-groups">
+      <Facts>
+        <Fact k="名次">{rankText(row)}</Fact>
+        <Fact k="名次变化">{movement ?? (reason && PENDING_REASONS.includes(reason) ? "待核" : reason) ?? "—"}</Fact>
+        {gap && <Fact k="离前一名差">{itemValue(gap.text, board === "netContribution" ? "USDT" : "人", gap.state)}</Fact>}
+      </Facts>
+      <Facts>
+        {board !== "netContribution" && <Fact k="业绩额">{itemValue(amount.text, "USDT", amount.state)}</Fact>}
+        <Fact k="客户入金">{itemValue(inflow.text, "USDT", inflow.state)}</Fact>
+        {withInflow && <Fact k="入金人数">{itemValue(withInflow.text, "人", withInflow.state)}</Fact>}
+        <Fact k="客户提现">{itemValue(withdrawal.text, "USDT", withdrawal.state)}</Fact>
+        {withWithdrawal && <Fact k="提现人数">{itemValue(withWithdrawal.text, "人", withWithdrawal.state)}</Fact>}
+      </Facts>
+      <Facts>
+        {board !== "firstPayment" && <Fact k="首充人数">{itemValue(first.text, "人", first.state)}</Fact>}
+        {newlyBound && <Fact k="新增绑定">{itemValue(newlyBound.text, "人", newlyBound.state)}</Fact>}
+        {board !== "customers" && <Fact k="当前绑定客户">{itemValue(bound.text, "人", bound.state)}</Fact>}
+      </Facts>
+    </div>
+    {pending.length > 0 && <Notice tone="progress" title={board === "netContribution" ? "这位客服的成绩还没核完" : "部分成绩还没核完"}>「—」不是 0。</Notice>}
   </>;
 }

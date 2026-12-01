@@ -10,11 +10,12 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import Link from "next/link";
 import { Activity, Cpu, FileSpreadsheet, Flag, ListChecks, LockKeyhole, RefreshCw, Save, TriangleAlert, Users } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, Notice, PageHeader, ScaleBar, Segments, Select,
   Stat, StatBand, StatusTag, useTabIds,
 } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { fetchL4NetworkReport, isLOutcomeUnknownError, LOutcomeUnknownError, type L4OperationsQuery } from "@/lib/admin/l-client";
 import { displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -57,7 +58,7 @@ type ExportOutcome =
   | { kind: "agg-done"; scope: string }
   | { kind: "agg-unknown"; scope: string }
   | { kind: "tree-done"; rows: number; scope: string; depth: number }
-  | { kind: "tree-unknown"; scope: string; depth: number; at: string };
+  | { kind: "tree-unknown"; scope: string; depth: number; at: number };
 
 const phaseText = (phase: L4OperationsQuery["phase"], names: Record<string, string> = {}) => (phase === "ALL" ? "全部阶段" : names[phase] ? `${phase} ${names[phase]}` : phase);
 
@@ -98,7 +99,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const tabIds = useTabIds();
   // 只管显示：导出后页面上方的结果条。不参与请求。
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
-  const readAt = useMemo(() => (data ? formatBusinessTimeCompact(new Date().toISOString(), "") : ""), [ctx.biData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const readAt = useMemo(() => (data ? businessClock(Date.now()) : ""), [ctx.biData]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---------------- 本机视图：恢复和保存沿用改版前（L4-A02、L4-H04） ---------------- */
   useEffect(() => {
@@ -494,7 +495,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   /* ---------------- 导出结果条（只管显示） ---------------- */
   const shownOutcome: ExportOutcome | null = pendingTree ? {
     kind: "tree-unknown", scope: pendingTree.scope, depth: pendingTree.request.depth,
-    at: formatBusinessTimeCompact(new Date(pendingTree.createdAt).toISOString(), ""),
+    at: pendingTree.createdAt,
   } : outcome;
   const outcomeNotice = shownOutcome && (() => {
     const outcome = shownOutcome;
@@ -523,7 +524,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const askExportPage = (what: string) => (canOpenExportPage ? exportPageLink(`到「${exportPageName}」${what}`) : <>请有「{exportPageName}」权限的同事{what}</>);
     return (
       <Notice tone="warn" title={awaitingApproval ? "已申请团队关系明细，等另一位放行" : !report ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : treeGrant ? "团队关系明细已生成，还没下载成功" : "团队关系明细已就绪，可以下载"} actionBelow>
-        <p>{outcome.scope} · 向下追溯 {outcome.depth} 次{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep">{outcome.at} 提交（{businessZone().label}）</span></p>
+        <p>{outcome.scope} · 向下追溯 {outcome.depth} 次{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></p>
         <p>{!report
           ? expired
             ? <>可能已经生成了一份快照。已超过 24 小时，只能核对：{askExportPage("看有没有这一份")}。</>

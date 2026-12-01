@@ -12,7 +12,7 @@ import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-com
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, Globe2, Replace, Unplug, History, ListOrdered, Plus, Radar, RefreshCw, ShieldMinus, Siren, Waypoints } from "lucide-react";
-import { BarList, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, KeepText, KeyValues, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { BarList, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, KeepText, KeyValues, ListTime, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchJ2GeoHitDetails, fetchJ2GeoHitSummary, getJ2PendingCommand, isEmergencyOutcomeUncertain, listJ2PendingCommands, listJ2LegacyCommands, queryJ2Command, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ2Command, type GeoBlockOverview, type GeoCountry, type GeoEndpoint, type GeoHitDetailPage, type GeoHitSummary, type GeoRecentChange, type J2PendingCommand, type J2CommandBody } from "@/lib/admin/j-client";
 import { fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
@@ -1056,7 +1056,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                       <Td>{row.status === "blocked" ? <StatusTag tone="neutral" icon={Ban}>封锁</StatusTag> : <StatusTag tone="neutral" icon={ShieldMinus}>受限</StatusTag>}</Td>
                       <Td align="right"><span className="j2-num" data-zero={hitText(row.cc) === "0" || hitText(row.cc) === "—" ? "" : undefined}>{hitText(row.cc)}</span></Td>
                       <Td align="right"><Cell num main={`${count(row.activeUsers)} 位`} sub={`${usdtSum([row.walletUsdt])} USDT`} /></Td>
-                      <Td><Cell num main={row.updatedAt ? formatBusinessTimeCompact(row.updatedAt) : "—"} sub={row.operator || undefined} /></Td>
+                      <Td><Cell num main={<ListTime value={row.updatedAt} />} sub={row.operator || undefined} /></Td>
                       <Td grow><Cell main={row.reason || "—"} title={row.reason || undefined} /></Td>
                     </Tr>
                   ))}
@@ -1113,7 +1113,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                     : logFiltered ? "这些条件下没有拦截记录" : "没有拦截记录"}</TableMessage>
                   : logPageData.records.map((row) => (
                     <Tr key={row.id}>
-                      <Td><Cell num main={formatBusinessTimeCompact(row.recordedAt, "—")} /></Td>
+                      <Td><Cell num main={<ListTime value={row.recordedAt} />} /></Td>
                       <Td><CountryLabel cc={row.countryCode} names={{ ...countryNames, [row.countryCode]: countryNames[row.countryCode] ?? row.countryName }} /></Td>
                       <Td>{row.endpointKey === null || row.endpointKey === "" ? unknownText : <Cell main={endpointLabels[row.endpointKey] ?? "未登记的入口"} title={endpointLabels[row.endpointKey] ? undefined : row.endpointKey} />}</Td>
                       <Td>{row.source === null || row.source === "" ? unknownText : <Cell main={edgeSourceLabels[row.source] ?? "未登记的识别源"} title={edgeSourceLabels[row.source] ? undefined : row.source} />}</Td>
@@ -1161,7 +1161,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
   const latest = data.recentChanges[0];
   const changesFold = (
     <Fold title="最近修改" icon={History} tone="role-other"
-      summary={latest ? `最近 ${count(data.recentChanges.length)} 条 · 最新 ${formatBusinessTimeCompact(latest.createdAt, "—")} ${latest.operator || ""}`.trim() : "还没有修改记录"}
+      summary={latest ? <>最近 {count(data.recentChanges.length)} 条 · 最新 <ListTime value={latest.createdAt} />{latest.operator ? ` ${latest.operator}` : ""}</> : "还没有修改记录"}
       explain="只列最近 8 条成功的修改，被拒的不列；每条记下操作人、理由和修改前后的内容，不能改。完整记录在「操作记录与审批」。"
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J" prefetch={false}>查看操作记录与审批</Link> : undefined}>
       {data.recentChanges.length === 0
@@ -1174,7 +1174,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                 const diff = auditChange(change, countryNames, edgeSourceLabels);
                 return (
                   <Tr key={`${change.createdAt}-${change.resourceId}-${index}`}>
-                    <Td><Cell num main={formatBusinessTimeCompact(change.createdAt, "—")} /></Td>
+                    <Td><Cell num main={<ListTime value={change.createdAt} />} /></Td>
                     <Td>{change.operator || "—"}</Td>
                     <Td>{auditObject(change, geoEndpoints, countryNames)}</Td>
                     <Td><Cell main={diff.main} title={diff.full} /></Td>

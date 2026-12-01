@@ -5,10 +5,11 @@
  * 后端给几个量就给几个位置；读不到写「—」和原因，不当 0；金额按币种分开、按原值；本月人数没给时写明没有。
  * 旧后端没有这些字段时页面不用这里，保留原来的占位格。
  */
+import type { ReactNode } from "react";
 import { Coins } from "lucide-react";
-import { Cell, Fold, Stat, Table, Td, Th, Tr } from "@/app/components/rd";
+import { Cell, Fold, ListTime, Stat, Table, Td, Th, Tr } from "@/app/components/rd";
 import type { H3Stats } from "@/lib/admin/h3-contract";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { amountText } from "./h3-quest-parts";
 import { amountDisplay } from "@/lib/format";
 
@@ -20,12 +21,12 @@ const WEEK_ZONE: Record<string, string> = { "Asia/Ho_Chi_Minh": "越南时间", 
 /** 新后端才有 operatingStatsAvailable；旧后端返回 undefined，页面保持原来的占位。 */
 export const hasH3OperatingStats = (stats: H3Stats) => stats.operatingStatsAvailable !== undefined;
 
-type Row = { key: string; name: string; value: string; basis: string; range: string };
+type Row = { key: string; name: string; value: string; basis: string; range: ReactNode };
 
 function rowsOf(s: H3Stats): Row[] {
   const ok = s.operatingStatsAvailable === true;
   const claims = s.dayOneClaimCounts;
-  const week = ok ? `本周 ${formatBusinessTimeCompact(s.weekFromStorage, "—")} 起` : "本周";
+  const week = ok ? <>本周 <ListTime value={s.weekFromStorage} /> 起</> : "本周";
   const paid = s.weeklyPaidByAsset ?? [];
   return [
     { key: "full", name: "新手任务全额领取率", range: "累计，不限本周",
@@ -86,11 +87,11 @@ export function H3OperatingFold({ stats, open, onOpenChange }: { stats: H3Stats;
               <Td><Cell main={row.name} /></Td>
               <Td align="right"><Cell num main={row.value} /></Td>
               <Td grow><Cell main={row.basis} title={row.basis} /></Td>
-              <Td><Cell main={row.range} /></Td>
+              <Td><Cell main={<span className="rd-note">{row.range}</span>} /></Td>
             </Tr>)}
           </tbody>
         </Table>
-        <p className="h3-empty-line">{ok ? `时间为${zone} · 截至 ${formatBusinessTimeCompact(stats.asOf, "—")}` : "统计暂时读不到；任务配置不受影响。"}</p>
+        <p className="h3-empty-line">{ok ? <>时间为{zone} · 截至 <ListTime value={stats.asOf} /></> : "统计暂时读不到；任务配置不受影响。"}</p>
       </Fold>
     </div>
   );

@@ -7,11 +7,11 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { Coins, History, Receipt, ScrollText, User } from "lucide-react";
-import { Button, Decision, Drawer, Explain, JudgmentPoints, type JudgmentRow } from "@/app/components/rd";
+import { Button, Decision, Drawer, Explain, JudgmentPoints, type JudgmentRow, ListTime } from "@/app/components/rd";
 import type { F5CommissionEvent, F5OperationHistory } from "@/lib/admin/f1-client";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import {
-  KIND_LABELS, Money, STATUS_META, StatusBadge, amountText, deviceEarningSource, isFriend, isGrouped, kindNames, operationLabel, timeText, userCode, zoneNote,
+  KIND_LABELS, Money, STATUS_META, StatusBadge, amountText, deviceEarningSource, isFriend, isGrouped, kindNames, operationLabel, rawTime, timeText, userCode, zoneNote,
 } from "./f5-shared";
 import { F5RecoveryAmounts } from "../a-tabs/a2-f5-current";
 
@@ -143,7 +143,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
                 {related.map((item) => (
                   <li key={item.operationNo}>
                     <span className="f5-trace-op-name">{operationLabel(item.operationType)}{item.resultCommissionId && item.resultCommissionId !== row.id ? <> → 新记录 <span data-mono>{item.resultCommissionId}</span></> : null}</span>
-                    <span className="f5-weak">{timeText(item.createdAt)} · {item.operator ? maskAuditActor(item.operator) : "—"}{item.evidenceRef ? <> · 凭证 <span data-mono>{item.evidenceRef}</span></> : null}</span>
+                    <span className="f5-weak"><ListTime value={rawTime(item.createdAt)} /> · {item.operator ? maskAuditActor(item.operator) : "—"}{item.evidenceRef ? <> · 凭证 <span data-mono>{item.evidenceRef}</span></> : null}</span>
                     {item.reason && <span className="f5-weak">{item.reason}</span>}
                     {item.kinds && <span className="f5-weak">{kindNames(item.kinds)}</span>}
                   </li>

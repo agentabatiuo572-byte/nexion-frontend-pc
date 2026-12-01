@@ -267,6 +267,7 @@ function taskParser(operator: Operator) {
       state: status,
       decidedBy,
       decidedAt: approvalTime ? businessStamp(Date.parse(approvalTime)) : undefined,
+      decidedAtRaw: approvalTime ? Date.parse(approvalTime) : undefined,
       decisionReason: row.decisionReason == null ? undefined : text(row.decisionReason), failure,
       canDownload: bool(row.canDownload) && mine && operator.authorities.includes(TYPES[type]),
       canApprove, canReject, canWithdraw: bool(row.canWithdraw) && mine && operator.authorities.includes(DETAIL),
@@ -352,6 +353,8 @@ function canRecover(record: SavedExport, authorities: readonly string[]) {
 }
 
 export const NO_EXPORT_GROUP_REASON = "没有负责的组，暂时不能导出";
+/** 业绩数据升级中，后端不接新的导出（预检写 EXPORT_GENERATION_UPGRADING）：页头「导出业绩」禁用，升级完恢复。 */
+export const UPGRADING_EXPORT_REASON = "数据正在升级，升级完才能导出";
 
 function exportAvailability(options: Options | null | undefined) {
   return {
@@ -477,8 +480,8 @@ function exportPorts(operator: Operator, views: View[], invalidateAccess: () => 
     const rows = array(row.items, value => {
       const task = parseTask(value);
       if (!task.mine) invalid("export.batchOwner");
-      const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, failure, scopeLost } = task;
-      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, failure, scopeLost };
+      const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost } = task;
+      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost };
     });
     return { requestId, rows };
   };

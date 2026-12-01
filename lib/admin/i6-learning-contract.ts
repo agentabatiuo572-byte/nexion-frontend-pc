@@ -1,8 +1,36 @@
-import type { I18nIntegrityIssueView, I18nLearningOverview, I18nMessagePairView, LearningCourseVersionView, LearningCourseView } from "./i-client";
+import type { I18nIntegrityIssueView, I18nLearningOverview, I18nMessagePairView, LearningCourseVersionView, LearningCourseView, TutorialRewardRange } from "./i-client";
+import { i6Amount, i6DecimalCompare } from "./i6-amount";
+
+const DECIMAL_TOKEN = /(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/;
+/** Quote the two bounds of a range object so the BigDecimal tokens survive JSON.parse. */
+export const quoteRangeBounds = (block: string) => block.replace(new RegExp(`("(?:min|max)"\\s*:\\s*)${DECIMAL_TOKEN.source}`, "g"), '$1"$2"');
 
 /** Keep the BigDecimal token before JSON.parse can round it. */
 export function parseI6Json(text: string): unknown {
-  return JSON.parse(text.replace(/("rewardNex"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"'));
+  return JSON.parse(text.replace(/("rewardNex"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')
+    .replace(/("rewardRange"\s*:\s*\{[^{}]*\})/g, quoteRangeBounds));
+}
+
+/** 系统上限：12 位整数、6 位小数（PLAN §3c #11）。 */
+export const REWARD_RANGE_LIMIT = "999999999999.999999";
+/**
+ * 单课奖励范围的边界校验只在这里做一次（§3c #11）。两界是精确十进制字符串；缺 revision 是旧后端（照常显示、关写入口）；
+ * 其它异常返回 null，只让范围这一块不可用，不让整个 I6 读取失败。
+ */
+export function parseI6RewardRange(value: unknown): TutorialRewardRange | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const row = value as Record<string, unknown>;
+  const bound = (raw: unknown) => {
+    if (typeof raw !== "string" && typeof raw !== "number") return undefined;
+    const text = i6Amount(raw)?.replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+    if (text === undefined || (text.split(".")[1] ?? "").length > 6 || i6DecimalCompare(text, "0") !== 1 || i6DecimalCompare(text, REWARD_RANGE_LIMIT) === 1) return undefined;
+    return text;
+  };
+  const min = bound(row.min), max = bound(row.max);
+  if (min === undefined || max === undefined || i6DecimalCompare(max, min) === -1) return null;
+  if (row.revision === undefined || row.revision === null) return { min, max };
+  if (!Number.isSafeInteger(row.revision) || Number(row.revision) < 0) return null;
+  return { min, max, revision: Number(row.revision) };
 }
 
 /** Payloads have already passed the course boundary; blank/null are the same stored option. */
@@ -122,8 +150,7 @@ export function parseI6Overview(value: unknown): I18nLearningOverview {
   for (const item of list(row.hardcodedFindings)) texts(object(item), ["location", "rawCopy", "suggestedKey", "status"]);
   if (row.metrics !== undefined) for (const item of list(row.metrics)) texts(object(item), ["key", "value"]);
   if (row.lastScanAt !== undefined && typeof row.lastScanAt !== "string") invalid();
-  const range = object(row.rewardRange);
-  if (![range.min, range.max].every(amount => typeof amount === "number" && Number.isFinite(amount)) || Number(range.min) > Number(range.max)) invalid();
+  row.rewardRange = parseI6RewardRange(row.rewardRange);
   texts(row, ["featuredCourseId"]);
   for (const key of ["categories", "formats", "levels", "statuses", "sources"]) strings(row[key]);
   return row as I18nLearningOverview;

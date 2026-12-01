@@ -1943,6 +1943,18 @@ export const HIGH_OPS: HighOpDef[] = [
       params: { courseId: String(ctx.courseId), rewardNex: ctx.rewardNex } }),
     buildTarget: (ctx) => ({ domain: "I", type: "learning_course", id: String(ctx.courseId) }),
   },
+  {
+    op: "i7_course_reward_range_adjust",
+    domain: "I",
+    action: "放宽课程奖励范围",
+    amplifies: true, // 任一边放宽：课程能填的奖励变多（B154）
+    type: "fund",
+    gateLabel: "超管",
+    targetType: "learning_reward_range",
+    buildCommand: (ctx) => ({ domain: "I", op: "i7_course_reward_range_adjust",
+      params: { min: ctx.min, max: ctx.max, expectedRevision: ctx.expectedRevision } }),
+    buildTarget: () => ({ domain: "I", type: "learning_reward_range", id: "active" }),
+  },
   // —— F 域网络(批 9) ——
   {
     op: "f_seven_layer_activation",
@@ -2143,6 +2155,22 @@ export const HIGH_OPS: HighOpDef[] = [
     targetType: "vrank_policy",
     buildCommand: (ctx) => ({ domain: "F", op: "f1_rank_policy_change", params: { values: ctx.values } }),
     buildTarget: (ctx) => ({ domain: "F", type: "vrank_policy", id: String(ctx.rank) }),
+  },
+  {
+    // C1 修改邀请人（B166）：只给超级管理员发起和审批，审批人不能是提交人；对象锁由后端从 U、Q 派生，这里的 target 只作页面上的显示。
+    op: "c1_user_sponsor_change",
+    domain: "C",
+    action: "修改邀请人",
+    amplifies: false,
+    type: "acct",
+    gateLabel: "超级管理员",
+    targetType: "sponsor_change",
+    buildCommand: (ctx) => ({ domain: "C", op: "c1_user_sponsor_change", params: {
+      subjectUserNo: String(ctx.subjectUserNo),
+      newSponsorUserNo: String(ctx.newSponsorUserNo),
+      previewVersion: String(ctx.previewVersion),
+    } }),
+    buildTarget: (ctx) => ({ domain: "C", type: "sponsor_change", id: String(ctx.subjectUserNo) }),
   },
   {
     op: "f_vrank_override",

@@ -1,4 +1,4 @@
-import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceGeneration, performanceTotals, performanceObject, type PerformanceTotals } from "./support-performance-contract";
+import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal, performanceGeneration, performanceInteger, performanceMeasured, performanceTotals, performanceObject, type PerformanceTotals } from "./support-performance-contract";
 import { MContentReadError, supportContractMalformed } from "./m-support-read-contract";
 import { parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "./m-support-client.ts";
 import { guardedFetch } from "./error-messages.ts";
@@ -71,7 +71,30 @@ function metadata(r: Record<string, unknown>, q: LeaderboardQuery) {
   return result;
 }
 export type LeaderboardMetadata = ReturnType<typeof metadata>;
-function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals } {
+/** B167：同一版的列表、前三名、本人和详情共用同一行计量数据。 */
+function leaderboardExtra(value: unknown, board: LeaderboardMetadata["board"], rank: number | null) {
+  const p = performanceObject(value);
+  const gap = p.gapToPrevious == null ? null : performanceMeasured(p.gapToPrevious, raw => {
+    if (board !== "netContribution") return String(performanceInteger(raw));
+    const amount = performanceDecimal(raw);
+    if (amount.startsWith("-")) invalid("gapToPrevious");
+    return amount;
+  });
+  const noPreviousReason = rank === null ? "RANKING_PROVISIONAL" : rank === 1 ? "LEADER" : undefined;
+  if (gap && noPreviousReason && (gap.status !== "UNKNOWN" || gap.reasons.length !== 1 || gap.reasons[0] !== noPreviousReason)) {
+    invalid("gapToPrevious");
+  }
+  if (gap && !noPreviousReason && gap.reasons.some(reason => reason === "LEADER" || reason === "RANKING_PROVISIONAL")) {
+    invalid("gapToPrevious");
+  }
+  const newlyBound = p.newlyBound === undefined ? undefined : performanceMeasured(p.newlyBound, performanceInteger);
+  const withInflow = p.withInflow === undefined ? undefined : performanceMeasured(p.withInflow, performanceInteger);
+  const withWithdrawal = p.withWithdrawal === undefined ? undefined : performanceMeasured(p.withWithdrawal, performanceInteger);
+  if (!newlyBound || !withInflow || !withWithdrawal || !noPreviousReason && !gap) return undefined;
+  return { newlyBound, withInflow, withWithdrawal, gapToPrevious: noPreviousReason ? null : gap };
+}
+export type LeaderboardExtra = NonNullable<ReturnType<typeof leaderboardExtra>>;
+function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { performance?: PerformanceTotals; extra?: LeaderboardExtra } {
   const r = object(value, "agentId name avatarUrl groupName qualification rank isTied rankMetricCoverage firstPayment customers amount movement canViewCustomers performance");
   const qualification = enumeration(r.qualification, ["ACTIVE", "DISABLED", "REMOVED", "HANDOVER_REQUIRED", "UNKNOWN"] as const);
   const projection = meta.generation === "READY" ? performanceTotals(r.performance) : undefined;
@@ -105,7 +128,7 @@ function row(value: unknown, meta: LeaderboardMetadata): SupportBoardRow & { per
   const agentId = id(r.agentId), name = text(r.name);
   if (!name.trim()) invalid("name");
   const avatarUrl = r.avatarUrl === null ? undefined : text(r.avatarUrl);
-  return { performance: projection, id: agentId, name, groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
+  return { performance: projection, extra: projection ? leaderboardExtra(r.performance, meta.board, rank) : undefined, id: agentId, name, groupName: text(r.groupName), avatarUrl, qualification, rank, isTied: tied, rankStatus: confirmed ? "confirmed" : main.coverage === "unavailable" ? "unavailable" : "provisional", amount, firstPayment, customers, movement, unavailableReason: confirmed ? undefined : "名次未确定", canViewCustomers: bool(r.canViewCustomers) };
 }
 export function leaderboardQueryString(input: LeaderboardQuery): string {
   const q = object(input, PARAMETERS), params = new URLSearchParams();

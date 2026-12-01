@@ -5,7 +5,7 @@ import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
 import { isExplicitRejection } from "./explicit-rejection";
 import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
-import { LIST_FUND_LEAVES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type FundLeafKind, type SupportListFunds } from "./support-funds";
+import { LIST_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type FundLeafKind, type SupportListFunds } from "./support-funds";
 
 const BASE = "/api/admin/content";
 // WITHDRAWING（提现中）只在 PERSONAL 范围可用（B153）；旧后端回 422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），算不出时 customers.available=false。
@@ -346,7 +346,7 @@ const SIGNED_FUND_DECIMAL = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
  * UNKNOWN、ERROR、FORBIDDEN 的值必须正好是 null（UNKNOWN 没给原因码不算错，显示「暂时无法确认。」）；有 PARTIAL 时 unknownCount 必须大于 0；
  * 提现中笔数大于 0 时本金必须大于 0（B153：每笔计入的本金为正）。不合法按收到的数据不完整处理。返回按路径取的值和状态、原因。
  */
-export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Record<string, FundLeafKind>, field: string) {
+export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Record<string, FundLeafKind>, field: string, strict = false) {
   const statuses = object(row.fieldStatuses, `${field}.fieldStatuses`), rawReasons = object(row.reasons, `${field}.reasons`);
   if (Object.keys(statuses).some(key => !Object.hasOwn(leaves, key))) malformed(`${field}.fieldStatuses`);
   const reasons: Record<string, string> = {};
@@ -356,6 +356,7 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
     const at = `${field}.${path}`;
     const status = enumValue(statuses[path], FUND_STATUSES, `${at}.status`);
     if (status === "PARTIAL" && !path.startsWith("unfinished.")) malformed(`${at}.status`);
+    if (strict && (status === "UNKNOWN" || status === "ERROR") && !Object.hasOwn(reasons, path)) malformed(`${at}.reason`);
     const dot = path.indexOf(".");
     const holder = dot < 0 ? row : object(row[path.slice(0, dot)], at);
     const leaf = dot < 0 ? path : path.slice(dot + 1);
@@ -368,6 +369,7 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
       else if (raw !== null) {
         const earliest = object(raw, at);
         const stage = enumValue(earliest.stage, WITHDRAWAL_STAGES, `${at}.stage`);
+        if (strict && !UNFINISHED_STAGES.includes(stage)) malformed(`${at}.stage`);
         value = { withdrawalNo: nonempty(earliest.withdrawalNo, `${at}.withdrawalNo`), stage, submittedAt: timestamp(earliest.submittedAt, `${at}.submittedAt`) } satisfies FundEarliestWithdrawal;
       }
     } else if (raw !== null) malformed(at);
@@ -376,15 +378,29 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
   if (Object.values(fieldStatuses).includes("PARTIAL") && !(((values["unfinished.unknownCount"] as number | null) ?? 0) > 0)) malformed(`${field}.unfinished.unknownCount`);
   const principalPath = Object.hasOwn(leaves, "unfinished.principal") ? "unfinished.principal" : "unfinished.principalTotalUsdt";
   if (((values["unfinished.count"] as number | null) ?? 0) > 0 && !/[1-9]/.test(String(values[principalPath] ?? ""))) malformed(`${field}.${principalPath}`);
+  if (strict) {
+    const known = values["unfinished.count"] as number | null;
+    const unknown = values["unfinished.unknownCount"] as number | null;
+    const knownStatus = fieldStatuses["unfinished.count"];
+    const earliest = values["unfinished.earliest"];
+    const earliestStatus = fieldStatuses["unfinished.earliest"];
+    if (fieldStatuses["unfinished.unknownCount"] === "PARTIAL"
+      || known === 0 && (knownStatus !== "READY" || unknown !== 0 || earliest !== null || earliestStatus !== "READY" || /[1-9]/.test(String(values[principalPath] ?? "")))
+      || known !== null && known > 0 && (!earliest || unknown === null || knownStatus !== (unknown > 0 ? "PARTIAL" : "READY")
+        || earliestStatus !== knownStatus && !(knownStatus === "PARTIAL" && earliestStatus === "READY"))
+      || known === null && (earliest !== null || earliestStatus === "PARTIAL" || unknown !== null && unknown > 0 && knownStatus !== "UNKNOWN")) {
+      malformed(`${field}.unfinished`);
+    }
+  }
   return { fieldStatuses, reasons, value: <T,>(path: string) => values[path] as T | null };
 }
 const FUNDS_UNREADABLE: SupportListFunds = { status: "ERROR", evaluatedAt: null, usdtAvailable: null, uvtAvailable: null, deposit: null, withdrawal: null, unfinished: null, fieldStatuses: {}, reasons: {} };
 /** 名单一行的 funds（B153）。校验不过只把这一行的资金降级成整块读取失败（资金格「加载失败」），名单照常显示。 */
-function listFunds(value: unknown): SupportListFunds {
+export function parseSupportListFunds(value: unknown, strict = false): SupportListFunds {
   try {
     const row = object(value, "customer.funds");
     if (enumValue(row.status, ["READY", "ERROR"] as const, "customer.funds.status") === "ERROR") return FUNDS_UNREADABLE;
-    const leaves = parseSupportFundLeaves(row, LIST_FUND_LEAVES, "customer.funds");
+    const leaves = parseSupportFundLeaves(row, LIST_FUND_LEAVES, "customer.funds", strict);
     const s = leaves.fieldStatuses;
     // 金额和它的笔数同一批凭证、同一状态（PARTIAL 和 unknownCount 在 parseSupportFundLeaves 里核对）。
     if (s["deposit.totalUsdt"] !== s["deposit.count"] || s["withdrawal.principalTotalUsdt"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principalTotalUsdt"]) malformed("customer.funds.pairs");
@@ -426,7 +442,7 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
-    ...(row.funds === undefined ? {} : { funds: listFunds(row.funds) }),
+    ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),
     customerAvatarRef: row.customerAvatarRef==null?null:row.customerAvatarRef===`/api/admin/content/support-workbench/customers/${id(row.customerId, "customer.customerId")}/avatar`?row.customerAvatarRef:malformed("customer.customerAvatarRef"),
     advisorAvatar: row.advisorAvatar==null?undefined:(()=>{const avatar=object(row.advisorAvatar,"customer.avatar");return {assetId:nonempty(avatar.assetId,"avatar.assetId"),version:count(avatar.version,"avatar.version")};})(),

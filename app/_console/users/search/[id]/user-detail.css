@@ -4,3 +4,5 @@
 /* 「最近一笔」金额 · 状态 · 时间一组（boards/06 N5）：组内不断行，放不下整组换到下一行。 */
 .rd-detail-recent.c1-recent-keep { max-width: none; }
 .rd-detail-recent.c1-recent-keep .rd-keep { white-space: nowrap; }
+/* 风险与资产里的「低风险」：默认状态不加粗（层级表修订第 5 条，和 C1 列表同一个样子）。 */
+.c1-risk-calm .rd-tag { font-weight: 400; }

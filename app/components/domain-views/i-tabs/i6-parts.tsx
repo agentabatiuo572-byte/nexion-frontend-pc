@@ -9,9 +9,9 @@ import { blankCopiedContentLanguage, englishCopyHint, fillBlankContentLanguage, 
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CircleSlash, EyeOff, Gem, GraduationCap, Plus, Rocket, Shield, Users, Zap, type LucideIcon } from "lucide-react";
-import { Button, Decision, Drawer, Field, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
+import { Button, Decision, Drawer, Field, InlineRetry, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
-import { I6_COURSE_REWARD_DECIMALS, i6Amount } from "@/lib/admin/i6-amount";
+import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare } from "@/lib/admin/i6-amount";
 import { i6HasCopyText } from "@/lib/admin/i6-copy-quality";
 import { amountDisplay } from "@/lib/format";
 
@@ -63,7 +63,8 @@ export type CourseCurrent = {
   quizQuestions: { questionId: string; questionZh: string; questionEn: string; questionVi?: string; optionsZh: string[]; optionsEn: string[]; optionsVi?: string[]; correctOptionIndex: number }[];
   passScore?: number; retryLimit?: number; completionCondition?: string; rewardEvent?: string;
 };
-export type CourseSpec = { mode: CourseMode; rewardMin: number; rewardMax: number; categories: string[]; formats?: string[]; levels?: string[]; current?: CourseCurrent };
+/** 两界是精确十进制字符串（PLAN §3d #11）；范围数据读不出来时为 undefined，只由后端校验。 */
+export type CourseSpec = { mode: CourseMode; rewardMin?: string; rewardMax?: string; categories: string[]; formats?: string[]; levels?: string[]; current?: CourseCurrent };
 
 /** 和共用表单 course-authoring 的初始值一字不差（design-kit initialBusinessValue）。 */
 export function courseFormState(spec: CourseSpec): CourseForm {
@@ -78,7 +79,7 @@ export function courseFormState(spec: CourseSpec): CourseForm {
     format: current?.format ?? spec.formats?.[0] ?? "Article",
     difficulty: current?.difficulty ?? spec.levels?.[0] ?? "Beginner",
     duration: current?.duration ?? DURATIONS[0],
-    reward: current ? current.reward ?? "" : String(spec.rewardMin),
+    reward: current ? current.reward ?? "" : spec.rewardMin ?? "",
     publishState: "draft",
     titleZh: current?.titleZh ?? "",
     titleEn: current?.titleEn ?? "",
@@ -164,8 +165,8 @@ export function courseFormMissing(spec: CourseSpec, state: CourseForm): Missing[
     const precisionError = courseRewardPrecisionError(state.reward);
     if (precisionError) missing.push({ key: "reward", text: precisionError });
     if (!Number.isFinite(reward)) missing.push({ key: "reward", text: "奖励数值" });
-    if (spec.rewardMin != null && reward < spec.rewardMin) missing.push({ key: "reward", text: `奖励 ≥ ${spec.rewardMin}` });
-    if (spec.rewardMax != null && reward > spec.rewardMax) missing.push({ key: "reward", text: `奖励 ≤ ${spec.rewardMax}` });
+    if (spec.rewardMin != null && i6DecimalCompare(state.reward, spec.rewardMin) === -1) missing.push({ key: "reward", text: `奖励 ≥ ${spec.rewardMin}` });
+    if (spec.rewardMax != null && i6DecimalCompare(state.reward, spec.rewardMax) === 1) missing.push({ key: "reward", text: `奖励 ≤ ${spec.rewardMax}` });
   }
   const quizCount = Number(state.quizCount || 0);
   if (!Number.isInteger(quizCount) || quizCount < 1) missing.push({ key: "quizCount", text: "至少一道测验题" });
@@ -270,9 +271,12 @@ const EDITOR_TABS: readonly { value: EditorTab; label: string }[] = [
 const TAB_OF = (key: string): EditorTab => key.startsWith("quiz.") || ["quizCount", "passScore", "retries", "completionCond", "rewardEvent"].includes(key) ? "quiz"
   : ["slug", "version", "category", "format", "difficulty", "duration", "reward"].includes(key) ? "settings" : "body";
 
-export function CourseEditor({ open, spec, initial, requiredLanguages, title, sub, busy, onClose, onSave }: {
+export function CourseEditor({ open, spec, initial, requiredLanguages, title, sub, busy, rangeProblem, onRetryRange, retryingRange, onClose, onSave }: {
   open: boolean;
   spec: CourseSpec | null;
+  rangeProblem?: string;
+  retryingRange?: boolean;
+  onRetryRange: () => void;
   initial?: CourseForm;
   requiredLanguages: readonly OperatingLanguageCode[];
   title: string;
@@ -331,11 +335,11 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
     }));
   };
   const durations = DURATIONS.includes(form.duration) || !form.duration ? DURATIONS : [...DURATIONS, form.duration];
-  const blocked = blockedText(missing);
+  const blocked = rangeProblem ?? blockedText(missing);
   const save = () => onSave(form);
   return (
     <Drawer open={open} onClose={onClose} wide busy={busy} icon={GraduationCap} title={title} sub={sub}
-      footer={<Decision note={tried && blocked ? blocked : undefined}
+      footer={<Decision note={rangeProblem ? <>{rangeProblem}<InlineRetry onRetry={onRetryRange} retrying={retryingRange} /></> : tried && blocked ? blocked : undefined}
         others={<Button onClick={onClose} disabled={busy}>取消</Button>}
         primary={<Button variant="primary" disabledReason={blocked} onBlockedClick={() => {
           setTried(true);
@@ -431,8 +435,8 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
                   <Select aria-label="预计时长" value={form.duration ?? ""} onChange={(value) => set("duration", value)}
                     options={durations.map((value) => ({ value, label: durationText(value) }))} />
                 </Field>
-                <Field label="学完发多少" required hint={`${spec.rewardMin}–${spec.rewardMax} UVT`} explain="每位学完并通过测验的用户在这个版本领一次。有奖励的课发布要提交审批。" error={rewardPrecisionError ?? err("reward")}>
-                  <NumberInput unit="UVT" min={spec.rewardMin} max={spec.rewardMax} value={form.reward ?? ""} onChange={(event) => set("reward", event.target.value)} />
+                <Field label="学完发多少" required hint={spec.rewardMin !== undefined && spec.rewardMax !== undefined ? `${spec.rewardMin}–${spec.rewardMax} UVT` : undefined} explain="每位学完并通过测验的用户在这个版本领一次。有奖励的课发布要提交审批。" error={rewardPrecisionError ?? err("reward")}>
+                  <NumberInput unit="UVT" min={spec.rewardMin === undefined ? undefined : Number(spec.rewardMin)} max={spec.rewardMax === undefined ? undefined : Number(spec.rewardMax)} value={form.reward ?? ""} onChange={(event) => set("reward", event.target.value)} />
                 </Field>
               </div>
               <p className="i6-editor-note"><StatusTag tone="neutral">只存草稿</StatusTag>用户看不到草稿，发布在课程卡或版本列表里操作。</p>

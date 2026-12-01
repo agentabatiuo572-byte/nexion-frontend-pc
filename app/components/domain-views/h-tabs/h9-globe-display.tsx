@@ -6,14 +6,14 @@
  */
 import { useEffect, useState, type RefObject } from "react";
 import { Globe2, RefreshCw } from "lucide-react";
-import { Button, Change, Explain, Fact, Field, Notice, NumberInput, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
+import { Button, Change, Explain, Fact, Field, ListTime, Notice, NumberInput, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { parseGlobeDisplay, type GlobeDisplayConfig } from "@/lib/admin/globe-display-config";
 import { prepareH9PublicStats, updateH9PublicStats, type H9PublicStatsOverview } from "@/lib/admin/h9-client";
 import { pendingH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
 import type { HCtx } from "./types";
-import { formatBusinessTimeCompact, businessZone } from "@/lib/admin/business-time";
+import { businessZone } from "@/lib/admin/business-time";
 import { ConfirmFacts, ModuleToolbar, count, type AppDisplayRead } from "./h9-parts";
 
 type ScalarKey = "intervalMs" | "throughputMin" | "throughputMax" | "latencyJitterMs";
@@ -158,7 +158,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, refreshing, blocked, rea
     : appDisplay.state === "error" ? <>App 显示的在线节点没读到<Explain label="失败原因" content={appDisplay.message} /></>
       : app!.centerNodesSource === undefined ? "各中心的在线节点现在没有"
         : nodesTotal == null ? `App 显示的在线节点读不到：${CENTER_REASON[nodesReason ?? ""] ?? "原因不明"}`
-          : `App 显示的在线节点 · 取样 ${formatBusinessTimeCompact(app!.capturedAt, "—")}（${businessZone().label}）${app!.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}`;
+          : <>App 显示的在线节点 · 取样 <ListTime value={app!.capturedAt} />（{businessZone().label}）{app!.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}</>;
 
   return <section aria-label="全球网络展示">
     <Panel title="全球网络 · 8 个中心" icon={Globe2} tone="role-2" sub={`主配置 v${data.version}`}

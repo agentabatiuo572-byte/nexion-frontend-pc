@@ -70,6 +70,8 @@ export type SupportFaq = {
   sortOrder: number;
   version: number;
   updatedAt: string;
+  /** 后端原始的修改时间；列表写短时间、详情写到分钟都从它取（TX-26）。本地新建的草稿没有。 */
+  updatedAtRaw?: string;
 };
 
 export type SupportSla = {

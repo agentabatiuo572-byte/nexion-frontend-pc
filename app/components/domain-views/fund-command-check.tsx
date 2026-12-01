@@ -1,11 +1,11 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckCircle2, ChevronRight, SearchCheck, X } from "lucide-react";
-import { Button, Check, Explain, Fact, Facts, Field, IconButton, Input, IrreversibleTag, KeepText, Modal, Notice, Segments, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
+import { Button, Check, Explain, Fact, Facts, Field, IconButton, Input, IrreversibleTag, Modal, Notice, Segments, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { CLOSURE_ACK, CLOSURE_PLACEHOLDER, CLOSURE_PLACEHOLDER_BY, ROLLBACK_HELP, SETTLED_REJECTED, closureLine, offerNotice, type ClosureOffer, SettledLine, closureConflict, closureTime, fullTitle, receiptExplain, receiptRejected, recoveryTitle, rejectedStatus, sentLine, TechInfo, useFreshFirst, type ClosureBasis } from "./recovery-panel";
+import { CLOSURE_ACK, CLOSURE_PLACEHOLDER, CLOSURE_PLACEHOLDER_BY, ROLLBACK_HELP, SETTLED_REJECTED, closureLine, offerNotice, type ClosureOffer, SettledLine, closureConflict, closureTime, fullTitle, receiptExplain, receiptRejected, recoveryTitle, rejectedStatus, SentLine, TechInfo, useFreshFirst, type ClosureBasis } from "./recovery-panel";
 import { fundCommandResult, fundInvestigationAccess, type FundCommandBatch, type FundCommandEvidence, type FundCommandInvestigation, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 export { FAILED_EXPIRED_LINE, closureKnown, closureConflict } from "./recovery-panel";
@@ -167,7 +167,7 @@ function RecoveryRow({ row, zoned }: { row: FundRecoveryRow; zoned: boolean }) {
       </button>
       <StatusTag tone={view.tone}>{view.label}</StatusTag>
       {/* 提交时间常显在结论句前面（OP-93 第 1 项），写法同共用恢复条；一个分句整段换行，不折出孤字。 */}
-      <span className="fund-row-text"><KeepText text={sentLine(row.createdAt, view.line)} /></span>
+      <span className="fund-row-text"><SentLine createdAt={row.createdAt} line={view.line} /></span>
       <span className="fund-row-actions">{row.actions}</span>
     </div>
     {open && <div className="fund-row-detail" id={id}>

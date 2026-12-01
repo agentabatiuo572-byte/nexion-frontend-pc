@@ -2,12 +2,13 @@
 
 /** CP-46 之二 / VS-109：同类对象一条一行，默认 5 条，其余点「查看全部」。
  * <RecordList label="提现历史" records={[{ id: "1", value: "1,000", unit: "USDT", at: "2026-11-06T09:00:00+08:00", object: "TRON", status: <StatusTag tone="done">已完成</StatusTag>, reference: "WD20261106001" }]} />
- * records 按业务需要的顺序传入；不负责筛选、排序、翻页。at 写成「2026-11-06 09:00」（TX-26），时区只写在第一条有时间的记录上（TX-25）。加载、失败由外层 BlockState 处理。
+ * records 按业务需要的顺序传入；不负责筛选、排序、翻页。at 传原始时间，写成短时间（ListTime：今年「11-06 09:00」，不是今年「2025-11-06 09:00」，悬停看到分钟，TX-26），时区只写在第一条有时间的记录上（TX-25）。加载、失败由外层 BlockState 处理。
  */
 import { useId, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Copy } from "lucide-react";
-import { businessZone, formatBusinessTimeCompact, parseBusinessTime, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { businessZone, parseBusinessTime, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { Button, IconButton } from "./button";
+import { ListTime } from "./list-time";
 
 export interface RecordListEntry {
   id: string;
@@ -36,7 +37,7 @@ export function RecordList({ records, label = "记录" }: { records: readonly Re
               {record.status && <div className="rd-record-status">{record.status}</div>}
             </div>
             {(record.at || record.object) && <div className="rd-record-meta">
-              {record.at && <time dateTime={record.at}>{formatBusinessTimeCompact(record.at)}{record === zoned && `（${zone.label}）`}</time>}
+              {record.at && <span><ListTime value={record.at} />{record === zoned && `（${zone.label}）`}</span>}
               {record.object && <span>{record.object}</span>}
             </div>}
             {record.reference && <div className="rd-record-reference">

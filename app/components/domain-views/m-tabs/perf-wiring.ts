@@ -1,8 +1,8 @@
-import type { LeaderboardPage } from "@/lib/admin/support-leaderboard-client";
+import type { LeaderboardExtra, LeaderboardPage } from "@/lib/admin/support-leaderboard-client";
 import type { SupportAnalyticsResponse } from "@/lib/admin/support-analytics-client";
 import { PERFORMANCE_CHANNEL_LABELS, type PerformanceTotals, type ProfilePerformance, type performanceEvents, type performanceMeasured } from "@/lib/admin/support-performance-contract";
 import { amountDisplay } from "@/lib/format";
-import { PERF_UNAVAILABLE, PERF_UNAVAILABLE_VALUE, type AnalyticsPerf, type PerfCount, type PerfEvents, type PerfTotals, type PerfValue } from "./perf-view";
+import { PERF_UNAVAILABLE, PERF_UNAVAILABLE_VALUE, type AnalyticsPerf, type BoardExtra, type PerfCount, type PerfEvents, type PerfTotals, type PerfValue } from "./perf-view";
 
 const UPGRADING = "数据正在升级";
 const NO_PROJECTION: Extract<PerfValue, { state: "unavailable" }> = { state: "unavailable", reason: "暂时无法确认" };
@@ -18,11 +18,30 @@ export function boardTotals(value: PerformanceTotals): PerfTotals {
   return { amount: measurement(value.amount), inflow: measurement(value.inflow), withdrawal: measurement(value.withdrawal) };
 }
 
-export type BoardPerf = { kind: "ready"; byAgent: Record<string, PerfTotals> } | { kind: "unavailable"; reason: string };
+/** 业绩榜只用：后端 UNKNOWN（没有已核小计）是这一版还没核完，写「待核」；明确失败（FAILED）、升级中和不适用照旧（decided-build-1）。只改显示，不改解析。 */
+function leaderboardMeasurement<T extends string | number>(value: ReturnType<typeof performanceMeasured<T>>) {
+  if (value.status === "UNKNOWN" && !value.reasons.includes("GENERATION_UPGRADING") && !value.reasons.includes("NOT_APPLICABLE"))
+    return { state: "partial" as const, observed: value.observed, missing: "部分数据还在核对" };
+  return measurement(value);
+}
+
+/** 业绩榜每行的业绩额、入金合计、提现合计（显示映射同 leaderboardMeasurement）。 */
+export function leaderboardTotals(value: PerformanceTotals): PerfTotals {
+  return { amount: leaderboardMeasurement(value.amount), inflow: leaderboardMeasurement(value.inflow), withdrawal: leaderboardMeasurement(value.withdrawal) };
+}
+
+/** B167：有三项月度人数时展示；第一名和待核版的差距为 null。 */
+export function boardExtra(value?: LeaderboardExtra): BoardExtra | undefined {
+  return value && { newlyBound: leaderboardMeasurement(value.newlyBound), withInflow: leaderboardMeasurement(value.withInflow), withWithdrawal: leaderboardMeasurement(value.withWithdrawal),
+    gapToPrevious: value.gapToPrevious && leaderboardMeasurement(value.gapToPrevious) };
+}
+
+export type BoardPerf = { kind: "ready"; byAgent: Record<string, PerfTotals>; extra: Record<string, BoardExtra> } | { kind: "unavailable"; reason: string };
 export function leaderboardPerf(page: LeaderboardPage): BoardPerf {
   if (page.generation !== "READY") return { kind: "unavailable", reason: PERF_UNAVAILABLE };
   const rows = [...page.rows, ...(page.podium?.rows ?? []), ...(page.self.row ? [page.self.row] : [])];
-  return { kind: "ready", byAgent: Object.fromEntries(rows.flatMap(row => row.performance ? [[row.id, boardTotals(row.performance)]] : [])) };
+  return { kind: "ready", byAgent: Object.fromEntries(rows.flatMap(row => row.performance ? [[row.id, leaderboardTotals(row.performance)]] : [])),
+    extra: Object.fromEntries(rows.flatMap(row => row.extra ? [[row.id, boardExtra(row.extra)!]] : [])) };
 }
 
 export function analyticsPerf(data: SupportAnalyticsResponse | null, personalPeriod: SupportAnalyticsResponse | null): AnalyticsPerf {

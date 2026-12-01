@@ -3,8 +3,8 @@
 /** M5 服务规则与话术：页内共用的小块（摘要类型、新客户流程图、结果未知提醒、状态标签）。不发请求、不改数据。 */
 import type { ReactNode } from "react";
 import { Archive, BellRing, CheckCircle2, CircleHelp, FilePen, MessageSquareText, UserPlus, UsersRound, Timer } from "lucide-react";
-import { Explain, Notice, StatusTag, type StateTone } from "@/app/components/rd";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { ListTime, Explain, Notice, StatusTag, type StateTone } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 
 export type M5Tab = "rules" | "roster" | "welcome" | "content" | "channels";
 export type M5ReadState = "loading" | "failed" | "ready";
@@ -81,7 +81,7 @@ export function M5PendingWrites({ rows, explain, submitting = false }: { rows: r
           <li key={row.key}>
             <span className="m5-pending-name">{row.name}</span>
             <span className="m5-pending-change">{row.change}</span>
-            <span className="m5-pending-time">{businessStamp(row.submittedAt)} 提交</span>
+            <span className="m5-pending-time"><ListTime value={row.submittedAt} /> 提交</span>
             <span>{row.status ? <StatusTag tone={row.status.tone}>{row.status.label}</StatusTag> : row.expired
               ? <StatusTag tone="neutral" icon={CircleHelp} explain="原请求超过 24 小时，不能再重试。">已过期</StatusTag>
               : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>

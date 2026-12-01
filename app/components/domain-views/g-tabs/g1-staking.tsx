@@ -14,7 +14,7 @@ import Link from "next/link";
 import { Ban, CalendarClock, CheckCheck, CircleCheck, CircleDashed, CircleSlash, Clock3, Coins, Hourglass, Layers, LogOut, PauseCircle, RefreshCw, Undo2, Wallet, type LucideIcon } from "lucide-react";
 import {
   BlockState, Button, Cell, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Input, JudgmentPoints, KeepText, Notice,
-  PageHeader, Panel, RatioBar, RdPage, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, type StateTone,
+  PageHeader, Panel, RatioBar, RdPage, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -60,10 +60,6 @@ function timeText(value: string) {
   return /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value) ? `${formatBusinessTimeCompact(value, value)}（${businessZone().label}）` : value;
 }
 
-/** 表格里只写日期，完整时间在悬停和仓位详情里。 */
-function dateText(value: string) {
-  return /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0] ?? value;
-}
 
 /** 备注是后端英文模板，operatorCopyText 译成中文；再把 $ 金额写成 USDT，「累计奖励」其实是整期估计，改成真实口径。 */
 function noteText(value: string, estimatedInterestMissing = false) {
@@ -407,7 +403,7 @@ export function G1Staking() {
             <Th>用户</Th>
             <Th>档位 · 奖励率</Th>
             <Th align="right">锁定金额（USDT）</Th>
-            <Th>到期 · 开始</Th>
+            <Th>到期 · 开始（{businessZone().label}）</Th>
             <Th>状态</Th>
           </tr></thead>
           <tbody>
@@ -439,7 +435,7 @@ export function G1Staking() {
                   <Td>{userCell(row)}</Td>
                   <Td><Cell main={operatorCopyText(row.tier)} sub={row.lockedApy} title={`${operatorCopyText(row.tier)}，下单时年奖励率 ${row.lockedApy}`} /></Td>
                   <Td align="right"><Cell num main={rowAmount(row.amount)} title={row.amount === null ? MISSING_AMOUNT : undefined} /></Td>
-                  <Td><Cell num main={dateText(row.unlockAt)} sub={dateText(row.lockedAt)} title={`到期 ${timeText(row.unlockAt)}，开始 ${timeText(row.lockedAt)}`} /></Td>
+                  <Td><Cell num main={<ListTime value={row.unlockAt} />} sub={<ListTime value={row.lockedAt} />} title={`到期 ${timeText(row.unlockAt)}，开始 ${timeText(row.lockedAt)}`} /></Td>
                   <Td><Cell main={meta ? <StatusTag tone={meta.tone} icon={meta.icon}>{meta.label}</StatusTag> : <StatusTag tone="neutral">{operatorCopyText(row.statusLabel)}</StatusTag>} sub={noteText(row.note, row.estimatedInterestMissing)} title={noteText(row.note, row.estimatedInterestMissing)} /></Td>
                 </Tr>
               );

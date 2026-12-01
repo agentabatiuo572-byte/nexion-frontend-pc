@@ -112,32 +112,27 @@
 .c5-users th:nth-child(2) { width: 26%; }
 .c5-users th:last-child { width: 24%; }
 .c5-mobile-phone { display: none; }
-.c5-sessions th:first-child { width: 31%; }
-.c5-sessions th:nth-child(2) { width: 17%; }
-.c5-sessions th:nth-child(3) { width: 13%; }
-.c5-sessions th:nth-child(4) { width: 22%; }
-.c5-sessions th:last-child { width: 17%; }
-.c5-locks th:first-child { width: 27%; }
-.c5-locks th:nth-child(2) { width: 20%; }
-.c5-locks th:nth-child(3) { width: 33%; }
-.c5-locks th:last-child { width: 20%; }
-.c5-payment-table th:first-child { width: 23%; }
-.c5-payment-table th:nth-child(2) { width: 16%; }
-.c5-payment-table th:nth-child(3) { width: 26%; }
-.c5-payment-table th:nth-child(4) { width: 22%; }
-.c5-payment-table th:last-child { width: 13%; }
+/* 列宽（ST-75）：状态、IP、时间、操作、结果、来源这类内容有上限的列按页面规格的范围给 px，到上限就停；
+   多出的宽度给设备、用户、对象、原因列（不写宽度，吃剩余）。 */
+.c5-sessions th:nth-child(2) { width: 156px; }
+.c5-sessions th:nth-child(3) { width: 96px; }
+.c5-sessions th:nth-child(4) { width: 168px; }
+.c5-sessions th:last-child { width: 132px; }
+.c5-locks th:nth-child(2) { width: 104px; }
+.c5-locks th:last-child { width: 88px; }
+.c5-payment-table th:nth-child(2) { width: 132px; }
+.c5-payment-table th:nth-child(4) { width: 164px; }
+.c5-payment-table th:last-child { width: 116px; }
 .c5-attempts th:first-child { width: 28%; }
-.c5-attempts th:nth-child(2) { width: 26%; }
-.c5-attempts th:nth-child(3) { width: 34%; }
-.c5-attempts th:last-child { width: 12%; }
-.c5-phone-requests th:first-child, .c5-phone-history th:first-child { width: 33%; }
-.c5-phone-requests th:nth-child(2), .c5-phone-history th:nth-child(2) { width: 30%; }
-.c5-phone-requests th:nth-child(3), .c5-phone-history th:nth-child(3) { width: 19%; }
-.c5-phone-requests th:last-child, .c5-phone-history th:last-child { width: 18%; }
-.c5-model-locks th:first-child { width: 22%; }
-.c5-model-locks th:nth-child(2), .c5-model-locks th:nth-child(3) { width: 17%; }
-.c5-model-locks th:nth-child(4) { width: 27%; }
-.c5-model-locks th:last-child { width: 17%; }
+.c5-attempts th:nth-child(3) { width: 160px; }
+.c5-attempts th:last-child { width: 72px; }
+.c5-phone-requests th:nth-child(3), .c5-phone-history th:nth-child(3) { width: 132px; }
+.c5-phone-requests th:last-child { width: 148px; }
+.c5-phone-history th:last-child { width: 152px; }
+.c5-model-locks th:nth-child(2) { width: 18%; }
+.c5-model-locks th:nth-child(3) { width: 184px; }
+.c5-model-locks th:nth-child(4) { width: 176px; }
+.c5-model-locks th:last-child { width: 132px; }
 .c5-phone-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--rd-space-6); align-items: start; }  /* 两列事实各按自己的行距排，短的一列不被拉开 */
 .c5-phone-summary > .rd-facts { margin: 0; }
 .c5-blocked-reasons { margin: 0; padding-left: var(--rd-space-4); display: grid; gap: var(--rd-space-1); }
@@ -146,15 +141,9 @@
 .c5-query-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-4); }
 @container cdom (max-width: 860px) {
   .c5-sessions .c5-ip-col { display: none; }
-  .c5-sessions th:first-child { width: 35%; }
-  .c5-sessions th:nth-child(3) { width: 17%; }
-  .c5-sessions th:nth-child(4) { width: 27%; }
-  .c5-sessions th:last-child { width: 21%; }
-  .c5-payment-table th:first-child { width: 23%; }
-  .c5-payment-table th:nth-child(2) { width: 16%; }
-  .c5-payment-table th:nth-child(3) { width: 23%; }
-  .c5-payment-table th:nth-child(4) { width: 22%; }
-  .c5-payment-table th:last-child { width: 16%; }
+  /* 窄时机型锁的上报机型、操作收到页面规格的下限附近，手机列不低于 144 */
+  .c5-model-locks th:nth-child(3) { width: 112px; }
+  .c5-model-locks th:last-child { width: 116px; }
   .c5-login-band { gap: var(--rd-space-3); }
   .c5-phone-summary { grid-template-columns: 1fr; gap: var(--rd-space-4); }
 }
@@ -206,3 +195,113 @@
 .c6-captcha[data-off] { background: var(--rd-warn-bg); }
 .c6-captcha-state { display: flex; align-items: center; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-3); min-width: 0; }
 .c6-captcha-state strong { color: var(--rd-text); font-size: var(--rd-text-section); font-weight: 500; }
+
+/*
+ * C1 用户列表（boards 01A，排法 A）。
+ * 列宽（ST-75）：短列（状态 · 等级、邀请人、风险、时间）收到内容宽，多出的宽度给用户列；数字列不折行不缩字。
+ * 主次（ST-76）：主档是用户昵称和可用余额 USDT（正文字号，余额加粗 500）；普通档正文字号；次要档（编号、第二行、时间、IP、笔数）辅助字号弱色。
+ */
+/*
+ * 列宽和间隙（层级表「通用写法」）：定宽列（状态 · 等级、邀请人、风险、三个资金列、最近登录、操作）不折行、收到最长内容；
+ * 名字类列（用户、专属客服）伸展到全文为止，放不下时才省略（可断行 + 只显示一行），用户编码不截（TX-28）；
+ * 余下的宽度由 useEvenGaps 平分到列间隙。
+ */
+.rd-table.c1-list > * > tr > :is(th, td):not(.tbl-gap):not(.c1-col-user):not(.c1-col-advisor) { white-space: nowrap; }
+.rd-table.c1-list td:is(.c1-col-user, .c1-col-advisor) > .rd-cell { max-width: 280px; }
+.rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main,
+.rd-table.c1-list[data-tight] td.c1-col-advisor .c1-mid-head { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.rd-table.c1-list td.c1-col-user .rd-cell-main { font-weight: 500; }  /* 昵称：主信息，加粗（VS-53 最多 500） */
+.rd-table.c1-list td.c1-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码：13 弱色等宽，不截 */
+
+.c1-two { display: inline-flex; flex-direction: column; align-items: inherit; min-width: 0; }
+td[data-align="right"] > .c1-two { align-items: flex-end; }
+.c1-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); white-space: nowrap; }
+.c1-sub, .c1-aux, .c1-aux .c1-two > span { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
+.c1-strong { font-weight: 500; }
+.c1-num { font-variant-numeric: tabular-nums; }
+.c1-unit { font-size: inherit; font-weight: 400; color: var(--rd-text-3); }  /* 单位和它那一行的数字同字号、400、弱色（VS-52） */
+.c1-strong .rd-weak { font-weight: 400; }  /* 0 和「—」不加粗 */
+.c1-warn { color: var(--rd-warn); }
+.c1-main .c1-count { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+/* 等级是次要信息（ST-76）：辅助字号、弱色；状态靠图标。 */
+.c1-level { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c1-none { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.c1-dash { color: var(--rd-text-3); cursor: help; }
+.c1-dash:focus-visible, .c1-failed:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.c1-failed { color: var(--rd-text-3); cursor: help; }
+.c1-failed[data-alone] { color: var(--rd-warn); }  /* 只有这一行失败：橙黄（层级表修订第 4 条） */
+/* 第二行里非 0 的金额（UVT、累计提现）用次文字色，最弱色只给 0、「—」、单位和「· N 笔」（层级表修订第 1 条，VS-11）。 */
+.c1-sub .c1-amt { color: var(--rd-text-2); }
+.c1-sub .c1-amt .c1-unit, .c1-sub .c1-amt .c1-count { color: var(--rd-text-3); }
+/* 默认 / 正常状态不加粗：「低风险」400（层级表修订第 5 条）。 */
+.c1-risk-calm .rd-tag { font-weight: 400; }
+.c1-time { white-space: nowrap; }
+/* 右对齐的「累计充值 / 提现」后面紧跟左对齐的「最近登录」：两列之间至少 12px（层级表修订第 6 条），满列没有余宽时也一样。 */
+.rd-table.c1-list > * > tr > :is(th, td).c1-col-login { padding-left: 7px; }
+
+/* 「提现中」金额是这一行唯一的资金按钮：正文色、直下划线（VS-06）。 */
+.c1-fund-open.rd-weak { color: var(--rd-text-3); }
+.c1-fund-open { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.c1-fund-open:hover { text-decoration-thickness: 2px; }
+.c1-fund-open:focus-visible, .c1-ip:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* IP：等宽，弱色；点一下选中整段（复制拿完整 IP），悬停和聚焦看全文。 */
+.c1-ip { font-family: var(--rd-font-mono); user-select: all; cursor: text; }
+.c1-ip:hover { color: var(--rd-text-2); }
+
+/* 专属客服名中间省略：只截前段，留最后一个词（Ng…Hương）。 */
+.c1-mid { display: flex; min-width: 0; }
+.c1-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-mid-head::after { content: " "; white-space: pre; }  /* 放得下时两段之间照常有空格；放不下时空格随前段一起被省略 */
+.c1-mid-tail { flex: none; white-space: pre; }
+
+.c1-ops { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 修改邀请人弹窗和审批单详情里的影响块（boards 05b、06；层级表第 4 节）。只用 --rd-* 令牌，两套主题都成立。 */
+.c1sp-who [data-mono], .c1sp-code { font-family: var(--rd-font-mono, ui-monospace, monospace); }
+.c1sp-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; container-type: inline-size; }
+.c1sp-sub { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.c1sp-weak { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.c1sp-name, .c1sp-line1 { display: block; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); }
+.c1sp-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 名字先伸展到全文（层级表通用写法 ②）：680 的弹窗里放得下 260；540 的抽屉和 520 的批准框放不下，收到 150 省略，悬停看全文。
+   按容器宽写在 CSS 里，折叠刚展开、间隙还没重算的那一下也不会把框撑出横向滚动。 */
+.c1sp-name { max-width: 260px; }
+.c1sp-table[data-tight] .c1sp-name { max-width: 150px; }  /* 680 框里长昵称加长客服名还放不下时，昵称再收 */
+/* 窄的框（540 抽屉、520 批准框）里：用户这一列拿走剩下的宽度，昵称按它省略，表格不出横向滚动；用户编码照常完整。 */
+@container (max-width: 559px) {
+  .c1sp-table { --tbl-gap: 0px !important; }  /* 窄框里没有余宽可分，空格子不占位，余下的都给用户列 */
+  .c1sp-table td.c1sp-user { width: 100%; max-width: 0; }
+  .c1sp-table td.c1sp-user .c1sp-name { max-width: 100%; }
+}
+.c1sp-line2 { display: block; }
+.c1sp-code { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.c1sp-count { font-weight: 500; font-variant-numeric: tabular-nums; }
+.c1sp-status { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text-3); }  /* 正常：灰（和 C1 同一套，层级表修订第 7 条） */
+.c1sp-status svg { color: var(--rd-text-3); }
+.c1sp-status[data-tone="warn"], .c1sp-status[data-tone="warn"] svg { color: var(--rd-warn); }
+.c1sp-status[data-tone="danger"], .c1sp-status[data-tone="danger"] svg { color: var(--rd-danger); }
+.c1sp-status[data-tone="done"], .c1sp-status[data-tone="done"] svg { color: var(--rd-done); }
+.c1sp-line { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
+.c1sp-note, .c1sp-notes p { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.c1sp-notes { display: flex; flex-direction: column; gap: 2px; margin-top: -8px; }
+.c1sp-target { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
+.c1sp-target b { font-weight: 500; color: var(--rd-text); }
+.c1sp-list { margin: 0; padding-left: 18px; list-style: disc outside; display: flex; flex-direction: column; gap: 4px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
+.c1sp-reasons { margin: 4px 0; padding-left: 18px; list-style: disc outside; }
+.c1sp-was { margin-left: 8px; font-size: var(--rd-text-aux); color: var(--rd-text-3); font-weight: 400; }
+.c1sp-find { display: flex; gap: 8px; align-items: center; }
+.c1sp-find > .rd-input, .c1sp-find > input { flex: 1 1 auto; min-width: 0; }
+.c1sp-find > .c1sp-country { flex: 0 0 88px; }
+.c1sp-found { display: flex; flex-direction: column; gap: 8px; }
+/* 小表：不带面板底色，行距收紧；表头 13 弱色（层级表通用写法）。 */
+.c1sp-table td, .c1sp-table th { white-space: nowrap; }
+/* 「谁」「怎么分到的」这类次要格：表格默认的正文色会盖掉 .c1sp-weak，这里按表格的写法再写一次（层级表第 4 节）。 */
+.rd-table.c1sp-table td.c1sp-weak { color: var(--rd-text-3); }
+.c1sp-list li::marker { color: var(--rd-text-3); }
+/* 几条待确认合成一个面板时的一行：对象 · 状态标签 · 一句结论 · 按钮（位置固定在右）。 */
+.c1-pend-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+.c1-pend-row { display: grid; grid-template-columns: minmax(0, 280px) auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.c1-pend-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--rd-text); }
+.c1-pend-text { min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
+.c1-pend-actions { display: inline-flex; align-items: center; justify-self: end; gap: 8px; }

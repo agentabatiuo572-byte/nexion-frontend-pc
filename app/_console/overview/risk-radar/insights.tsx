@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { AlertTriangle, CalendarRange, CircleDashed, CircleDot, Clock3, Info, ShieldAlert, TrendingUp, type LucideIcon } from "lucide-react";
 import {
+  ListTime,
   BlockState, Button, Cell, ColumnChart, Decision, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, Panel, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, TrendLines,
   type DrawerNav, type JudgmentRow,
 } from "@/app/components/rd";
@@ -346,7 +347,7 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
                   main={<><StatusTag tone={singleStatus ? "neutral" : HANDLING[alert.handlingStatus].tone} icon={HANDLING_ICON[alert.handlingStatus]}>{HANDLING[alert.handlingStatus].text}</StatusTag>{handler && <span className="b5-handler">{handler}</span>}</>}
                   sub={deliveryStatusText(alert.deliveryStatus)} /></Td>
                 {showBlocked && <Td><Cell main={isTamper(alert) ? alert.facts?.blockedAtEndpointName ?? <span className="b5-muted">未记录</span> : <span className="b5-muted">—</span>} /></Td>}
-                <Td><Cell num main={stamp(alert.createdAt)} sub={alert.occurredAt ? `拦截 ${stamp(alert.occurredAt)}` : isTamper(alert) ? "拦截 —" : undefined} /></Td>
+                <Td><Cell num main={<ListTime value={alert.createdAt} />} sub={alert.occurredAt ? <>拦截 <ListTime value={alert.occurredAt} /></> : isTamper(alert) ? "拦截 —" : undefined} /></Td>
                 <Td>{treatment && <TriageLink link={treatment} onTriage={onTriage} triageState={triageState} blocked={triageBlocked} />}</Td>
                 {canTriage && (
                   <Td align="right" data-fit="">
@@ -494,9 +495,9 @@ export function InboxTable({ state, items, error, onRetry, canTriage, acknowledg
                   <Td><Cell main={<SignalNo value={item.signalNo} />} /></Td>
                   <Td><Cell main={<StatusTag tone={DELIVERY_TONE[item.deliveryStatus.toUpperCase()] ?? "neutral"}>{deliveryStatusText(item.deliveryStatus)}</StatusTag>}
                     sub={item.receiptSource ? `渠道：${RECEIPT_SOURCE[item.receiptSource] ?? "未知"}` : undefined} /></Td>
-                  <Td><Cell num main={item.deliveredAt ? stamp(item.deliveredAt) : <span className="b5-muted">还没送达</span>} /></Td>
-                  <Td><Cell main={item.acknowledgedAt ? `已确认 ${stamp(item.acknowledgedAt)}` : <StatusTag tone="warn">未确认</StatusTag>}
-                    sub={item.readAt ? `已读 ${stamp(item.readAt)}` : "未读"} /></Td>
+                  <Td><Cell num main={item.deliveredAt ? <ListTime value={item.deliveredAt} /> : <span className="b5-muted">还没送达</span>} /></Td>
+                  <Td><Cell main={item.acknowledgedAt ? <>已确认 <ListTime value={item.acknowledgedAt} /></> : <StatusTag tone="warn">未确认</StatusTag>}
+                    sub={item.readAt ? <>已读 <ListTime value={item.readAt} /></> : "未读"} /></Td>
                   {canTriage && (
                     <Td align="right" data-fit="">
                       {!item.acknowledgedAt && (

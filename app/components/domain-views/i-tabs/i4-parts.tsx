@@ -11,7 +11,7 @@ import { localizedTrustSectionField, mapTrustSectionLanguageFields } from "@/lib
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useState, type ReactNode } from "react";
 import { BadgeCheck, CircleHelp, Coins, FileSearch, Landmark, ShieldCheck, Store, Users, type LucideIcon } from "lucide-react";
-import { Button, Explain, Field, IconTile, Input, LocaleTabs, Notice, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
+import { Button, Explain, Field, IconTile, Input, ListTime, LocaleTabs, Notice, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { APP_FIELD_LIMIT, appBlanking, i4AppFieldIssue, i4HasEnglishFields } from "@/lib/admin/i4-trust-contract";
 export { APP_FIELD_LIMIT, APP_SECTION_ORDER, appBlanking } from "@/lib/admin/i4-trust-contract";
@@ -149,7 +149,7 @@ export function snapshotBlanking(view: TrustPublishedSnapshotView | undefined, s
 /** 结论下面一行：App 此刻实际给出的是不是完整的、什么时候取的样。 */
 export function SnapshotLine({ state, clearedCount, versionDiff, onRetry }: { state: SnapshotState; clearedCount: number; versionDiff: number; onRetry: () => void }) {
   const { view } = state;
-  const sampled = view ? <span className="i4-actual-time">取样 <span data-num="">{timeText(view.sampledAt)}</span>（{businessZone().label}）</span> : null;
+  const sampled = view ? <span className="i4-actual-time">取样 <ListTime value={view.sampledAt} />（{businessZone().label}）</span> : null;
   const explain = <Explain label="App 实际公开怎么来的" content={<><p>取自 App 此刻对外给出的内容，在换成各语言文字之前；每种语言最终显示的文字以 App 为准。</p><p>打开这页、点刷新、有版块换版时重新取样。</p></>} />;
   if (!view) return <div className="i4-actual" role="status">
     {state.error ? <><StatusTag tone="warn">没读到</StatusTag><span>App 实际公开的内容没读到，卡上先按后台版本推断</span>{explain}<Button size="sm" onClick={onRetry}>重试</Button></>
@@ -222,7 +222,7 @@ export function SectionCard({ card }: { card: SectionCardModel }) {
       </div>}
       <footer className="i4-card-foot">
         <div className="i4-card-change">
-          <span className="i4-card-who">{card.updatedAt ?? "—"} · {card.operator ?? "—"}</span>
+          <span className="i4-card-who"><ListTime value={card.updatedAt} /> · {card.operator ?? "—"}</span>
           <span>最近改动：{card.lastChange ? <span data-user-content="">{card.lastChange}</span> : "—"}</span>
         </div>
         <span className="rd-row-actions">{card.actions}</span>
@@ -399,7 +399,7 @@ export function DraftEditorBody({ editor, published, publishedVersion, onChange,
 
 /** 结果未知、待审批的原操作逐条列在页头下（R1）。现在的逻辑进不了这个状态，界面先备好，等代码 worker 接。 */
 /** kind：结果未知、查到结果但还没结案、已建单但状态没查到、已查到在等批准。note：这一行下面的一句说明。 */
-export type RecoveryRow = { key: string; kind: "unknown" | "open" | "submitted" | "pending"; name: string; change: ReactNode; submittedAt?: string; tag: ReactNode; actions: ReactNode; note?: ReactNode };
+export type RecoveryRow = { key: string; kind: "unknown" | "open" | "submitted" | "pending"; name: string; change: ReactNode; submittedAt?: number; tag: ReactNode; actions: ReactNode; note?: ReactNode };
 export const RECOVERY_PLACEHOLDER: RecoveryRow[] = [];
 export function unknownTag(kind: "approval" | "document") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "approval"
@@ -427,7 +427,7 @@ export function I4RecoveryNotice({ rows }: { rows: RecoveryRow[] }) {
           <li key={row.key}>
             <span className="i4-recovery-name">{row.name}</span>
             <span>{row.change}</span>
-            <span>{row.submittedAt ? `${row.submittedAt} 提交` : ""}</span>
+            <span>{row.submittedAt ? <><ListTime value={row.submittedAt} /> 提交</> : ""}</span>
             <span>{row.tag}</span>
             <span className="rd-row-actions">{row.actions}</span>
             {row.note && <span className="i4-recovery-note">{row.note}</span>}

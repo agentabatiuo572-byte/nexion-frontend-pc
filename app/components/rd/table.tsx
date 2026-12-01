@@ -50,13 +50,15 @@ import * as Popover from "@radix-ui/react-popover";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { Columns3, type LucideIcon } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { Button } from "./button";
+import { Button, IconTip } from "./button";
+import Link from "next/link";
 import type { DomainTone } from "./tone";
 
 const INTERACTIVE = "a, button, input, select, textarea, label, summary, [role='button'], [role='checkbox'], [role='menuitem'], [role='combobox']";
 
-/** rowFocus：行本身是一组单选，Tab 只停在当前行，滚动区不再占一个停靠点。 */
-export function Table({ label, rowFocus, children, className, ...rest }: HTMLAttributes<HTMLTableElement> & { label: string; rowFocus?: boolean }) {
+/** rowFocus：行本身是一组单选，Tab 只停在当前行，滚动区不再占一个停靠点。
+ *  density="compact"：单元格上下 6、左右 5，只给 1440 不收列就放不下的表用（C1 用户列表），默认不变。 */
+export function Table({ label, rowFocus, density, children, className, ...rest }: HTMLAttributes<HTMLTableElement> & { label: string; rowFocus?: boolean; density?: "compact" }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // 两侧还有内容时写 data-more-start、data-more-end，固定列据此带影子（antd 固定列）。
   useEffect(() => {
@@ -79,7 +81,7 @@ export function Table({ label, rowFocus, children, className, ...rest }: HTMLAtt
   }, []);
   return (
     <div ref={scrollRef} className="rd-table-scroll" role="region" aria-label={label} tabIndex={rowFocus ? undefined : 0}>
-      <table {...rest} className={className ? `rd-table ${className}` : "rd-table"}>{children}</table>
+      <table {...rest} data-density={density} className={className ? `rd-table ${className}` : "rd-table"}>{children}</table>
     </div>
   );
 }
@@ -174,6 +176,22 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
       </Tooltip.Root>
     </Tooltip.Provider>
   );
+}
+
+/**
+ * 表格里的图标格（状态、邀请人这类用图标表示的值）：图标自己能用 Tab 聚焦，悬停和聚焦都出提示（tip），读屏读 label。
+ * 能打开时传 href（链接）或 onActivate（按钮），点它不触发整行（OP-06）；不能打开时只是可聚焦的图标。after 是跟在图标后面的短文字，不在提示里。
+ */
+export function IconCell({ label, tip, icon, tone, href, onActivate, after }: { label: string; tip: ReactNode; icon: ReactNode; tone?: string; href?: string; onActivate?: () => void; after?: ReactNode }) {
+  const face = href
+    ? <Link className="rd-icon-cell" data-tone={tone} data-open="" href={href} prefetch={false} aria-label={label} onClick={(event) => event.stopPropagation()}>{icon}</Link>
+    : onActivate
+      ? <button type="button" className="rd-icon-cell" data-tone={tone} data-open="" aria-label={label} onClick={(event) => { event.stopPropagation(); onActivate(); }}>{icon}</button>
+      // 只是可聚焦的图标：在它上面按 Enter、空格或点它，不打开整行（OP-06）；焦点离开图标后行本身照常能用键盘打开。
+      : <span className="rd-icon-cell" data-tone={tone} role="img" tabIndex={0} aria-label={label}
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); } }}>{icon}</span>;
+  return <span className="rd-icon-cell-wrap"><IconTip label={tip}>{face}</IconTip>{after}</span>;
 }
 
 export function TableLoading({ columns, rows = 6 }: { columns: number; rows?: number }) {

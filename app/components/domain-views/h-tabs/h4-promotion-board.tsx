@@ -5,7 +5,8 @@
  */
 import type { ReactNode } from 'react';
 import { AlarmClock, CalendarRange, CircleAlert, FileClock, Gift, ListChecks, Megaphone, Users, Wallet } from 'lucide-react';
-import { Button, ChartLegend, Conclusion, Explain, MoreMenu, Notice, Panel, RatioBar, SegmentBar, Stat, StatBand, StatusTag, type MoreMenuItem } from '@/app/components/rd';
+import { Button, ChartLegend, Conclusion, Explain, ListTime, MoreMenu, Notice, Panel, RatioBar, SegmentBar, Stat, StatBand, StatusTag, type MoreMenuItem } from '@/app/components/rd';
+import { businessZone } from '@/lib/admin/business-time';
 import type { AudiencePreview, Budget, Catalog, Draft, PromotionListItem, PromotionPage } from '@/lib/admin/promotion-types';
 import type { PendingPromotion } from '@/lib/admin/promotion-client';
 import { TEMPLATE_LABELS, amountText, formatTime, labelState, stateTone, text, zoneLabel } from './h4-promotion-ui';
@@ -116,10 +117,10 @@ export function PendingList({ items, onOpen }: { items: PendingPromotion[]; onOp
     if (!items.length) return null;
     return <Notice tone="warn" title={`有 ${items.length} 个操作结果未知`} actionBelow action={<ul className="h4-pending">{items.map(p => <li key={p.commandKey}>
         <span className="h4-pending-what"><b>{OPERATION_LABELS[p.operation] || '促销操作'}</b>{!COLLECTION_TARGETS.has(p.targetId) && <span className="h4-mono" title={p.targetId}>{p.targetId}</span>}</span>
-        <span className="h4-pending-when">提交于 <span className="h4-num">{formatTime(new Date(p.createdAt).toISOString(), 'Asia/Shanghai')}</span>（北京时间）</span>
+        <span className="h4-pending-when">提交于 <ListTime value={p.createdAt} /></span>
         <StatusTag tone="warn">{p.receipt ? '已成功，待读回' : '结果未知'}</StatusTag>
         <Button size="sm" onClick={() => onOpen(p)}>查询原操作</Button>
-    </li>)}</ul>}>关闭或刷新页面不会重新提交。先查询原操作，查不到时才可以按原操作重试。</Notice>;
+    </li>)}</ul>}>关闭或刷新页面不会重新提交。先查询原操作，查不到时才可以按原操作重试。时间为{businessZone().label}。</Notice>;
 }
 
 /** 首屏：一句结论 + 四个数 + 等我处理。数都来自列表接口的 summary 和这一页的活动。 */
@@ -155,7 +156,7 @@ export function PromotionOverview({ page, pendingCount, catalog, onOpenRewards, 
                 {short.map(({ item, budget }) => <li key={`b-${item.activityId}-${budget.asset}-${budget.productNo ?? ''}`}><button type="button" onClick={() => onOpenDetail(item.activityId)}><StatusTag tone="warn" icon={Wallet}>预算快用完</StatusTag><span className="h4-todo-title">{item.name || '未命名草稿'}</span><span className="h4-todo-sub">{budgetName(budget, catalog)} 剩余 {amountText(budget.available, budget.asset === 'DEVICE')}，总额 {amountText(budget.total, budget.asset === 'DEVICE')} {budgetUnit(budget.asset)}</span></button></li>)}
             </ul>
         </Panel>}
-        <p className="h4-asof">数据时间 <span className="h4-num">{formatTime(page.asOf, 'Asia/Shanghai')}</span>（北京时间）<Explain label="数据时间怎么算" content="列表、统计和这一页的活动来自同一次查询；翻页不重新查，点「查询」才更新。"/></p>
+        <p className="h4-asof">数据时间 <ListTime value={page.asOf} />（{businessZone().label}）<Explain label="数据时间怎么算" content="列表、统计和这一页的活动来自同一次查询；翻页不重新查，点「查询」才更新。"/></p>
     </>;
 }
 

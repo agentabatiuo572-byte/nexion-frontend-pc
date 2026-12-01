@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ExternalLink, FileBadge2, FileText, RefreshCw, RotateCcw, Upload } from "lucide-react";
-import { BlockState, Button, Decision, Drawer, Fact, Facts, Field, IconTile, Input, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
+import { BlockState, Button, Decision, Drawer, Fact, Facts, Field, IconTile, Input, ListTime, Notice, Panel, StatusTag, Textarea } from "@/app/components/rd";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessZone } from "@/lib/admin/business-time";
@@ -302,7 +302,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
                     {document.slot === "whitepaper"
                       ? <div><dt>版本</dt><dd data-empty={document.version ? undefined : ""}>{document.version ?? "—"}</dd></div>
                       : <div><dt>登记号</dt><dd data-mono="" data-empty={document.referenceNo ? undefined : ""}>{document.referenceNo ?? "—"}</dd></div>}
-                    <div><dt>最近上传</dt><dd data-empty={document.updatedAt ? undefined : ""}>{document.updatedAt ? timeText(document.updatedAt) : "—"}</dd></div>
+                    <div><dt>最近上传</dt><dd data-empty={document.updatedAt ? undefined : ""}><ListTime value={document.updatedAt} /></dd></div>
                     {document.updatedAt && <div><dt>上传人</dt><dd data-empty={document.updatedBy ? undefined : ""}>{document.updatedBy ?? "—"}</dd></div>}
                   </dl>
                   <footer className="i4-doc-actions">

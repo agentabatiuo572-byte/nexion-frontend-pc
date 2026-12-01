@@ -136,13 +136,13 @@ span.m1-tile-value{cursor:default}
 .m1-funds-invalid{margin:0}
 .m1-funds-sort{margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
 /* 记录表三列：提交时间和单号、状态、金额；第一列拿多出来的宽度（单号前 16 后 16 位）。 */
-.m1-funds-table{table-layout:fixed;width:100%}
-.m1-funds-col-status{width:24%}.m1-funds-col-amount{width:20%}
+.m1-funds-table{width:100%}  /* 列宽按内容（最长合法金额等），余宽由 useEvenGaps 平分到列间隙 */
+.m1-funds-table>*>tr>:is(th,td):not(.tbl-gap){white-space:nowrap}
 .m1-funds-table td{vertical-align:top}
-.m1-funds-main{display:block;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-funds-main{display:block;font-size:var(--rd-text-body);line-height:var(--rd-lh-body);font-weight:400;color:var(--rd-text);font-variant-numeric:tabular-nums;white-space:nowrap}  /* 提交时间：第一行主值，普通档 14、短格式（层级表修订第 3 条）；单号在第二行 13 弱 */
 .m1-funds-status{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0}
 .m1-funds-row-note{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
-.m1-funds-amount{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.m1-funds-amount{display:inline-flex;align-items:center;gap:4px;font-weight:500;color:var(--rd-text);font-variant-numeric:tabular-nums;white-space:nowrap}  /* 金额：主信息，500 */
 .m1-funds-caret{color:var(--rd-text-3);transition:transform .15s ease}
 .m1-funds-row{cursor:pointer}
 .m1-funds-row[data-expanded]{background:var(--rd-hover)}
@@ -156,7 +156,7 @@ span.m1-tile-value{cursor:default}
 .m1-funds-facts>div[data-wide]{grid-column:1/-1}
 .m1-funds-facts dt{flex:none;min-width:56px;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3)}
 .m1-funds-facts dd{margin:0;font-weight:500;color:var(--rd-text);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.m1-funds-facts small{font-size:var(--rd-text-aux);font-weight:400;color:var(--rd-text-3)}
+.m1-funds-facts small{font-size:inherit;font-weight:400;color:var(--rd-text-3)}  /* 单位和值同字号（VS-52，层级表修订第 9 条） */
 .m1-funds-detail-note{margin:8px 0 0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}
 .m1-funds .rd-table-message .rd-btn{margin-left:8px}
 /* 抽屉顶部「资料 / 资金」切换和切不了的原因（OP-126）。 */

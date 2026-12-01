@@ -8,7 +8,7 @@
  */
 import Link from "next/link";
 import { ChevronRight, ListChecks } from "lucide-react";
-import { BlockState, Button, Notice, Panel, StatusTag } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Notice, Panel, StatusTag } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fmtNum } from "@/lib/format";
 import { B5_PATH, isRiskConclusion, RISK_SEVERITIES, scoreAccountsHref, type RiskFeedItem, type RiskSev } from "@/lib/admin/risk-feed";
@@ -117,7 +117,7 @@ export function RiskCategoryPanel({ data, selectedKey, onSelect, onRetry }: {
                       <span className="rd-todo-sub">
                         <StatusTag tone={level.tone} icon={level.icon}>{level.text}</StatusTag>
                         {row.note && <span>{row.note}</span>}
-                        {row.kind === "signal" && <span>最近 {formatBusinessTimeCompact(row.latestAt, "—")}</span>}
+                        {row.kind === "signal" && <span>最近 <ListTime value={row.latestAt} /></span>}
                       </span>
                     </span>
                     <span className="rd-todo-owner">{DEST[row.kind]}</span>

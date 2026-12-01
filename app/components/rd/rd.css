@@ -360,6 +360,8 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-timeline-content { min-width: 0; overflow-wrap: anywhere; }
 .rd-timeline-event, .rd-timeline-detail { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 400; color: var(--rd-text); }
 .rd-timeline-detail { color: var(--rd-text-2); }
+.rd-list-time { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }  /* 列表时间是次要信息：短格式、辅助字号、弱文字色（ST-76、TX-26） */
+.rd-list-time[data-primary] { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: inherit; }  /* 时间是这条记录的主键时用正文字号，颜色跟所在行（ST-76） */
 .rd-record-meta { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); margin-top: var(--rd-space-1); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); overflow-wrap: anywhere; }
 .rd-record-list { min-width: 0; }
 .rd-record { min-width: 0; padding: var(--rd-space-3) 0; }
@@ -698,6 +700,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-conclusion[data-lead] .rd-conclusion-text { font-size: var(--rd-text-title); line-height: var(--rd-lh-key); }
 .rd-conclusion[data-alarm] .rd-conclusion-text { color: var(--tone); }
 .rd-conclusion-text b { font-weight: 600; color: var(--tone); }
+/* 中性态和进行中的结论里放大的数字用正文色：它没有状态（进行中只有图标是蓝的，VS-23），用灰会比同句其余的字还弱（VS-14、DT-21）。 */
+.rd-conclusion:is([data-tone="role-other"], [data-tone="progress"]) .rd-conclusion-text b { color: var(--rd-text); }
 .rd-conclusion-text > .rd-explain { margin-left: 4px; }
 .rd-conclusion[data-lead] .rd-conclusion-text b { font-size: var(--rd-text-key); line-height: var(--rd-lh-key); }
 /* 正常态安静（VS-23）：没有异常、也没有关键数字的结论不放大，四页的「一切正常」一个样子。 */
@@ -1491,3 +1495,26 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 /* 弹窗和抽屉里的数字框不显示浏览器自带的上下箭头（协调人定：不要可见的步进按钮）；键盘上下键照常。 */
 :is(.rd-modal, .rd-drawer) input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 :is(.rd-modal, .rd-drawer) input[type="number"]::-webkit-inner-spin-button, :is(.rd-modal, .rd-drawer) input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* 表格密度（Table density="compact"）：只给 1440 不收列就放不下的表，默认档不变。首末格的面板边距照旧。 */
+.rd-table[data-density="compact"] :is(th, td) { padding-top: 6px; padding-bottom: 6px; }
+.rd-table[data-density="compact"] :is(th, td):not(:first-child) { padding-left: 5px; }
+.rd-table[data-density="compact"] :is(th, td):not(:last-child) { padding-right: 5px; }
+/* 表格图标格（IconCell）：图标可聚焦，能打开的带直下划线（VS-06 链接写法）。 */
+.rd-icon-cell-wrap { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.rd-icon-cell { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--rd-radius-tag, 4px); background: none; color: var(--rd-text-2); font: inherit; cursor: default; }
+.rd-icon-cell[data-tone] { color: var(--tone, var(--rd-text-2)); }
+.rd-icon-cell[data-tone="ok"] { --tone: var(--rd-ok); }
+.rd-icon-cell[data-tone="warn"] { --tone: var(--rd-warn); }
+.rd-icon-cell[data-tone="danger"] { --tone: var(--rd-danger); }
+.rd-icon-cell[data-tone="progress"] { --tone: var(--rd-progress); }
+.rd-icon-cell[data-tone="done"] { --tone: var(--rd-done); }
+.rd-icon-cell[data-tone="neutral"] { --tone: var(--rd-text-2); }
+.rd-icon-cell[data-tone="weak"] { --tone: var(--rd-text-3); }
+.rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text-2); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
+.rd-icon-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+
+/* 列间隙的空格子：宽度由 useEvenGaps 写进 --tbl-gap；量自然宽时表格按内容收紧。
+   空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */
+.rd-table :is(th, td).tbl-gap { width: var(--tbl-gap, 0px); min-width: var(--tbl-gap, 0px); padding: 0 !important; }
+.rd-table[data-measure] { width: max-content; }
