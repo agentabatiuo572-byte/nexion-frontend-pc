@@ -18,6 +18,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
+import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
@@ -507,6 +508,10 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     if (!filters || !original && exportBlockedReason) return;
     if (!original) setExportMasked(false);
     setExportReceipt(undefined);
+    // 超级管理员新开导出默认完整（OP-121）；原操作只读写当时的选择，升级前的记录没存，那时一律脱敏。
+    const choice = !original && canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
+    const originalFull = original?.f5ExportRequest?.masked === false;
+    const userText = (masked: boolean) => masked ? "获奖用户、来源用户只留后 4 位，单号保留" : "获奖用户、来源用户写完整用户编码，单号保留";
     const scope = [
       filters.kind ? kindName(filters.kind) : "",
       filters.currency ?? "",
@@ -522,19 +527,23 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
         load({ ...filters, cursor: undefined, limit: "20" });
       },
-      effect: <StatusTag tone="neutral">只生成文件，不改数据</StatusTag>,
+      // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
+      effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
       completionCopy: "不改奖励和余额，提交后直接生成文件。",
-      statedBrief: { impact: "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
+      statedBrief: { impact: choice || originalFull ? "按已应用且读取成功的筛选条件导出全部匹配的记录" : "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
       detail: "导出符合筛选的全部奖励记录。",
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
         <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔</Fact>
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
-        <Fact k="内容">12 列，用户编号只留后 4 位，单号保留</Fact>
+        {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
+        <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
+          : originalFull ? `16 列，${userText(false)}` : "16 列，用户编号只留后 4 位，单号保留"}</Fact>
         <Fact k="下载">核对完整后马上下载，不生成下载链接</Fact>
         <Fact k="留痕">每生成一次记一条审计</Fact>
       </Facts>,
+      content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
         try {
           const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
@@ -873,6 +882,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         readOnly={anyWrite ? undefined : "你只能查看；处置奖励需要对应的处置权限"} />
       {conclusion()}
       <F5RecoveryNotice rows={recoveryRows} />
+      {exportReceipt?.maskingFallback && (
+        <ExportMaskingFallbackNotice what="奖励记录" columns="用户编码" confirmedMasked={exportReceipt.masking === "MASKED"} onDismiss={() => setExportReceipt(undefined)} />
+      )}
       {ctx.f5AnomalyAppliedUnread && <Notice tone="warn" title="异常标准已写入，最新状态暂时读不到"
         action={<Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(applied)}>重试读取</Button>} />}
       {/* 审批进度没读全：和 F2 的审批读取警示一个样子，一行，不挡下面的业务概览。 */}

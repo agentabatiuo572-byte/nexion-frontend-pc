@@ -31,6 +31,7 @@ import { A2I5DisclosureReview } from "./a2-i5-disclosure-review";
 import { A2SponsorChangeReview, isSponsorTicket, SponsorApprovalRows, sponsorJudgmentRows, sponsorStaleText } from "./a2-sponsor-change";
 import { SponsorCountNote } from "../c-tabs/c1-sponsor-review";
 import { A2RoleGrantsChange } from "./a2-role-grants";
+import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText } from "@/app/components/export-masking-choice";
 
 /**
  * A2 操作记录与审批（列表页·队列模式，PG-44）。三个页签：待审批（默认）、操作记录（含审批结果）、机制设置。
@@ -2639,6 +2640,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     if (!canExport || exportBlock) return;
     setExportMasked(false);
     setExportResult(undefined);
+    // 超级管理员每次新开都默认完整（OP-121）；不能选时不出这一组，事实照旧写隐藏规则。
+    const choice = canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
     const filter = appliedRef.current;
     const scope = appliedText(filter);
     openActionConfirm({
@@ -2651,9 +2654,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         <Facts>
           <Fact k="范围">{scope || "全部模块，不限时间"}</Fact>
           <Fact k="文件">CSV，最多 5,000 条</Fact>
-          <Fact k="隐藏">操作者、资源编号、业务编号只留首尾两位，4 位及以下的全部隐藏</Fact>
+          {choice ? (
+            <Fact k="导出内容"><MaskingText choice={choice} full="操作者、资源编号、业务编号写原值，操作者可能是手机号"
+              masked="操作者、资源编号、业务编号只留首尾两位，4 位及以下的全部隐藏" /></Fact>
+          ) : <Fact k="隐藏">操作者、资源编号、业务编号只留首尾两位，4 位及以下的全部隐藏</Fact>}
         </Facts>
       ),
+      content: choice && <ExportMaskingChoiceField choice={choice} name="a2-export-masking" legend="操作者、资源编号、业务编号" />,
       statedBrief: { impact: "按查询条件生成 CSV 下载，这次导出也会记录。", check: "核对导出范围，理由写明导出依据或工单号。" },
       amplifies: false,
       reasonMin,
@@ -2859,6 +2866,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       </>,
       detail: <>
         <p>理由：{record.reason}</p>
+        {/* 原操作当时的选择，只读；升级前的记录没存，那时一律脱敏。 */}
+        {record.kind === "export" && <p>导出内容：{record.masked === false ? "操作者和编号是完整值" : "操作者和编号已脱敏"}</p>}
         {amount && <p>退款金额 {amount.state === "ok" ? <b className="a2-amount">{refundAmountText(amount)}</b> : <span className="a2-warn-text">{refundAmountText(amount)}</span>}
           {amount.state === "error" && recordOrderNo(record) && <> <InlineRetry onRetry={() => void loadMain()} /></>}</p>}
         {/* 只有批准会再核对业务权限；这类单驳回、撤回时后端不核对（AuditReplayBusinessPermissionGuard.validateDecisionPermission）。 */}
@@ -3359,6 +3368,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       {refusals.length > 0 && <Notice tone="warn" title={refusals.length === 1 ? refusals[0] : `${refusals.length} 个决定没有执行`}
         action={<Button size="sm" onClick={() => setRefusals([])}>知道了</Button>}>{refusals.length > 1 && refusals.map((text, index) => <p key={index}>{text}</p>)}</Notice>}
       {pendingNotices}
+      {exportResult && exportResult.adminId === exportAdminId && exportResult.maskingFallback && (
+        <ExportMaskingFallbackNotice what="操作记录" columns="操作者和编号" confirmedMasked={exportResult.masking === "MASKED"} onDismiss={() => setExportResult(undefined)} />
+      )}
 
       <PageTabs ids={tabIds} label="操作记录与审批内容" value={tab} onChange={chooseTab} items={[
         { value: "pending", label: "待审批", count: pendingCount },

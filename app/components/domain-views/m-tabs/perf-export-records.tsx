@@ -9,6 +9,7 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ExportAuditLink } from "./perf-export";
+import { maskingLabel } from "@/app/components/export-masking-choice";
 import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
 import { exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
@@ -257,7 +258,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
           </Tr></thead><tbody>{rows.map(task => {
             const status = exportStatus(task);
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
-              <Td><Cell main={EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
+              <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称{maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
               <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
@@ -338,6 +339,8 @@ function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClo
         <Fact k="范围">{task.scope ?? "—"}</Fact>
         <Fact k="月份">{month}</Fact>
         {task.state !== "READY" && <Fact k="内容">{content}</Fact>}
+        {/* 客户明细按任务记录写实际模式，没有就写「—」（OP-121）。 */}
+        {task.type === "CUSTOMER_DETAIL" && <Fact k="客户昵称">{maskingLabel(task.masking)}</Fact>}
         {task.state === "PENDING_APPROVAL" && <Fact k="数据覆盖">{task.coverage ?? "—"}</Fact>}
         <Fact k="导出理由">{task.requestReason}</Fact>
       </>}

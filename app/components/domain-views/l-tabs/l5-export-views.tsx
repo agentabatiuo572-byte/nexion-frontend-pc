@@ -5,7 +5,7 @@
  * 新建导出三张卡里的去向行、字段脱敏对照表、导出记录表。只排版，不发请求、不判权限。
  */
 import type { ReactNode } from "react";
-import { CircleHelp, Clock3, Hourglass, LockKeyhole, type LucideIcon } from "lucide-react";
+import { CircleHelp, Clock3, Hourglass, LockKeyhole, LockKeyholeOpen, type LucideIcon } from "lucide-react";
 import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
@@ -62,8 +62,20 @@ export function rowsText(rows: string) {
 
 export const MASK_LABEL: Record<LExportTask["mask"], string> = { masked: "已脱敏", partial: "部分脱敏", decrypted: "已解密", "—": "不涉及" };
 
-export function MaskTag({ mask }: { mask: LExportTask["mask"] }) {
-  if (mask === "—") return <span className="l5-weak">不涉及</span>;
+/**
+ * 任务写实际模式（OP-121、PCM-11）：超级管理员的新完整任务写「完整」；改版前的明文快照只能看记录，和新的完整任务分开写；
+ * 含隐私却没给模式的写「—」，不猜（ST-45）。
+ */
+export function taskMaskText(task: Pick<LExportTask, "pii" | "mask" | "maskingPolicy" | "supported">) {
+  if (task.pii && task.maskingPolicy === "NONE") return task.supported ? "完整" : "历史明文，只能看记录";
+  if (task.mask === "—") return task.pii ? "—" : "不含隐私";
+  return MASK_LABEL[task.mask];
+}
+
+export function MaskTag({ mask, pii, policy }: { mask: LExportTask["mask"]; pii?: boolean; policy?: LExportTask["maskingPolicy"] }) {
+  // 导出记录按实际模式写：新的完整导出是「完整」，和改版前的历史明文（已解密）分得开；含隐私却没给模式的写「—」。
+  if (pii && policy === "NONE") return <StatusTag tone="neutral" icon={LockKeyholeOpen}>完整</StatusTag>;
+  if (mask === "—") return <span className="l5-weak">{pii ? "—" : "不涉及"}</span>;
   return <StatusTag tone={mask === "decrypted" ? "danger" : "neutral"} icon={mask === "decrypted" ? undefined : LockKeyhole}>{MASK_LABEL[mask]}</StatusTag>;
 }
 
@@ -201,7 +213,7 @@ export function AuditTable({ rows, loading, error }: { rows: LExportAuditRow[]; 
             <Td><Cell main={row.who} title={row.who} /></Td>
             <Td grow><Cell main={row.what} sub={row.chain} title={`${row.what} · ${row.chain}`} /></Td>
             <Td align="right"><Cell num main={String(row.rows)} /></Td>
-            <Td><span className="l5-pii">{row.pii ? <StatusTag tone="warn">含隐私</StatusTag> : <span className="l5-weak">无隐私</span>}<MaskTag mask={row.mask} /></span></Td>
+            <Td><span className="l5-pii">{row.pii ? <StatusTag tone="warn">含隐私</StatusTag> : <span className="l5-weak">无隐私</span>}<MaskTag mask={row.mask} pii={row.pii} policy={row.maskingPolicy} /></span></Td>
             <Td><span className="l5-weak l5-nowrap">{row.dl}</span></Td>
           </Tr>
         ))}

@@ -49,7 +49,8 @@ import {
 } from "@/lib/admin/l-client";
 import { downloadD4BillsCsv } from "@/lib/admin/d-client";
 import { isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
-import { financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { defaultFinanceExportMaskingChoice, financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { createMaskingChoice, ExportMaskingFallbackNotice, FULL_EXPORT_WARNING, MaskingText } from "@/app/components/export-masking-choice";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { LCtx } from "./types";
@@ -58,7 +59,7 @@ import { isL5KpiExport, l5KpiRange } from "./l5-kpi-range";
 import { allowedAggregateExportOptions, canAccessBiReportType } from "./l1-l2-live-data";
 import { l2ScopeText } from "./l2-scope-text";
 import {
-  AuditTable, L5RecoveryNotice, MASK_LABEL, MaskRuleTable, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
+  AuditTable, L5RecoveryNotice, MaskRuleTable, taskMaskText, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
 
@@ -358,6 +359,10 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     />
   );
   const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilterStatus(""); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;
+  // 要了完整的 8 类账单却不是完整文件：成功提示之后留一条（OP-81、ST-57）。
+  const ledgerFallback = ledgerMaskingResult?.maskingFallback && (
+    <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务号" confirmedMasked={ledgerMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setLedgerMaskingResult(undefined)} />
+  );
   const outcomeNotice = outcome && (() => {
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "summary-done") return (
@@ -537,8 +542,11 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setLedgerExporting(true);
     setLedgerMaskingResult(undefined);
     try {
-      setLedgerMaskingResult(await downloadD4BillsCsv({}, reason, masked));
-      toast("8 类账单明细已下载（最多 10 万行，已隐藏隐私）");
+      const result = await downloadD4BillsCsv({}, reason, masked);
+      setLedgerMaskingResult(result);
+      // 按这次回来的实际模式写；要了完整却没确认时不说「已隐藏」也不说完整，页面上另有一条提示（OP-83）。
+      toast(result.maskingPolicy === "NONE" ? "8 类账单明细已下载（最多 10 万行，用户编码和业务号是完整的）"
+        : masked === false && result.maskingPolicy !== "MASKED" ? "8 类账单明细已下载（最多 10 万行）" : "8 类账单明细已下载（最多 10 万行，已隐藏隐私）");
     } catch (error) {
       if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions();
       throw error;
@@ -547,10 +555,11 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     }
   };
   const ledgerName = pageName(LEDGER_PAGE, "账本与账单核对");
-  const requestLedgerDownload = () => ctx.openActionConfirm({ briefKind: "export",
+  // 超级管理员每次新开都默认完整（OP-121）：选择是业务表单的 masked 字段，文件名和隐藏规则跟着它写；不能选时框和原来一样。
+  const requestLedgerDownload = () => { const choice = canSelectMasking ? createMaskingChoice() : undefined; ctx.openActionConfirm({ briefKind: "export",
     action: "导出八类账单脱敏明细",
     title: "导出 8 类账单明细",
-    detail: <>导出 8 类账单；用户编号会隐藏部分字符，最多 10 万行，导出原因和范围都有记录。</>,
+    detail: choice ? <>导出 8 类账单，最多 10 万行，导出原因和范围都有记录。</> : <>导出 8 类账单；用户编号会隐藏部分字符，最多 10 万行，导出原因和范围都有记录。</>,
     effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
     statedBrief: {
       impact: "马上生成并下载一个 CSV 文件，不进任务列表，也没有下载链接；不改余额和账单。",
@@ -559,8 +568,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     facts: (
       <Facts>
         <Fact k="范围">全平台、所有时间、各种状态的 8 类账单<Explain label="8 类是哪些" content="兑换、充值、提现、收益、团队奖励、退款、奖励、购买。按创建时间从新到旧，不限已结算。" /></Fact>
-        <Fact k="文件">d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编号（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></Fact>
-        <Fact k="脱敏" tone="warn">用户编号只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></Fact>
+        {choice ? <>
+          <Fact k="文件"><MaskingText choice={choice}
+            full={<>d4-bills.csv，11 列<Explain label="11 列是什么" content="账单号、用户编码、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></>}
+            masked={<>d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编号（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></>} /></Fact>
+          <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务号写原值，不导出昵称、备注"
+            masked={<>用户编号只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></>} /></Fact>
+        </> : <>
+          <Fact k="文件">d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编号（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></Fact>
+          <Fact k="脱敏" tone="warn">用户编号只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></Fact>
+        </>}
         <Fact k="上限">最多 100,000 行，超过会被拒</Fact>
         <Fact k="怎么拿到">浏览器直接下载，不进任务列表，也没有下载链接</Fact>
         <Fact k="留什么记录">每次导出写进导出记录</Fact>
@@ -570,8 +587,17 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     reasonPlaceholder: "写这份账单给谁、做什么用，例如：月度对账工单号",
     reasonMin: 8,
     reasonMax: 200,
+    businessForm: choice && {
+      kind: "multi-field",
+      fields: [{
+        key: "masked", label: "用户编码和业务号", inputKind: "select", segments: true, wide: true,
+        options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+        warning: (value) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+      }],
+      onFieldChange: (key, next) => { if (key === "masked") choice.set(next.masked === "true"); return next; },
+    },
     run: (reason, _newValue, businessValue) => downloadLedger(reason, financeExportMaskingChoice(canSelectMasking, businessValue?.masked)),
-  });
+  }); };
   const newExport = () => ctx.openActionConfirm({ briefKind: "export",
     action: "导出汇总数据",
     title: "导出汇总数据",
@@ -747,6 +773,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     <>
       {header}
       {outcomeNotice}
+      {ledgerFallback}
       <L5RecoveryNotice rows={recoveryRows} />
       {release.dialog}
       <Conclusion state="unknown" icon={ShieldQuestion}>{ctx.biLoading ? "导出任务：正在加载" : ctx.biError ? "导出任务：读取失败，暂时看不到任务状态" : "导出任务：没有读到数据"}</Conclusion>
@@ -796,7 +823,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         <Fact k="任务号"><span data-mono="">{t.id}</span></Fact>
         <Fact k="范围">{reportScopeText(t.scope)}</Fact>
         <Fact k="现在">{taskStatus(t).label}</Fact>
-        {t.pii && <Fact k="个人信息">含隐私 · {MASK_LABEL[t.mask]}</Fact>}
+        {/* 重新发起用原来那份快照，模式也跟原文件走，不在这里选；要换模式请新建导出（PRD 通则「原操作和原文件」）。 */}
+        {t.pii && <Fact k="个人信息">含隐私 · {taskMaskText(t)}，沿用原文件的模式</Fact>}
       </Facts>
     ),
     initialReason: rerunReasons.current[t.id],
@@ -938,7 +966,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                   <Tr key={t.id}>
                     <Td><Cell main={taskTitle(t, exportTypeText)} sub={<span data-mono="">{t.id}</span>} title={`${taskTitle(t, exportTypeText)} · ${t.id} · ${taskSource(t)}`} /></Td>
                     <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
-                    <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${t.mask === "—" ? "不含隐私" : MASK_LABEL[t.mask]}`} title={fieldsText(t)} /></Td>
+                    <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${taskMaskText(t)}`} title={fieldsText(t)} /></Td>
                     <Td align="right"><Cell num main={rowsText(t.rows)} /></Td>
                     <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} /></Td>
                     <Td align="right" sticky="end" data-fit="">{rowActions(t)}</Td>
@@ -1015,6 +1043,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     <>
       {header}
       {outcomeNotice}
+      {ledgerFallback}
       <L5RecoveryNotice rows={recoveryRows} />
       {release.dialog}
       {conclusion}

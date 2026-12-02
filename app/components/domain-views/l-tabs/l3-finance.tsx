@@ -34,7 +34,8 @@ import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
-import { financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { defaultFinanceExportMaskingChoice, financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { createMaskingChoice, FULL_EXPORT_WARNING, maskingFallbackCopy, MaskingText } from "@/app/components/export-masking-choice";
 import { num, rec, rows, str, strings } from "./live-data";
 import { readL3FinanceSnapshot, readL3LiveFacts } from "./l3-live-data";
 import { cents, count, DueBars, LiabilityBars, MaturityGroups, pctText, RedemptionFigures, RevenueFigure, usdt, type LiabilityRow, type MaturityPart, type Redemption, type RevenueStream } from "./l3-finance-views";
@@ -230,20 +231,29 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const [requestFrom, requestTo] = original ? original.request.timeRange.split("/") : [periodFrom, periodTo];
     const savedInputs = original?.request ?? (detailDraft?.owner === owner ? detailDraft.request : undefined);
     const allFields = savedInputs?.fields ?? FINANCE_DETAIL_FIELDS.join(",");
+    // 超级管理员新开时默认完整（OP-121）：选择是业务表单的 masked 字段；原操作沿用当时的选择，只读。不能选时框和原来一样。
+    const choice = !original && canSelectMasking ? createMaskingChoice() : undefined;
+    const originalFull = original?.request.masked === false;
+    const userCodeField = FINANCE_DETAIL_FIELDS[1];
     ctx.openActionConfirm({ briefKind: "export",
-      title: "导出脱敏资金明细",
-      action: "申请导出脱敏资金明细",
+      title: choice || originalFull ? "导出资金明细" : "导出脱敏资金明细",
+      action: choice || originalFull ? "申请导出资金明细" : "申请导出脱敏资金明细",
       detail: `导出范围锁定为当前报表周期 ${requestFrom} 至 ${requestTo}，最多 100,000 行。`,
       effect: <StatusTag tone="progress" filled>提交后就能下载</StatusTag>,
       statedBrief: {
-        impact: "提交后生成一份脱敏资金明细，不改余额、账本和提现。到「数据导出与监管报告」下载。",
+        impact: choice || originalFull ? "提交后生成一份资金明细，不改余额、账本和提现。到「数据导出与监管报告」下载。" : "提交后生成一份脱敏资金明细，不改余额、账本和提现。到「数据导出与监管报告」下载。",
         check: "核对日期范围和导出的列；文件在提交这一刻生成。",
       },
       facts: (
         <Facts>
           <Fact k="日期范围">{requestFrom} 至 {requestTo}（含首尾两天）</Fact>
           <Fact k="导出什么">这段时间的全部钱包账单，按时间从新到旧，最多 100,000 行<Explain label="导出范围的说明" content={<><p>不分用户、资产和状态，全部钱包账单都算；超过 100,000 行不能提交，请缩短周期。</p><p>不带注册业务月；日期是页面已经读到的这一期，输入框里没应用的日期不算。</p></>} /></Fact>
-          <Fact k="脱敏" tone="warn">只隐藏用户编码（留前 2 位和后 2 位）<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。业务编号、金额、余额、时间都是原值。</p><p>不导出手机号、昵称、备注。</p></>} /></Fact>
+          {choice
+            ? <Fact k="用户编码"><MaskingText choice={choice} full="选了这一列时写原值；业务编号、金额、余额、时间也是原值，不导出手机号、昵称、备注"
+              masked={<>只隐藏用户编码（留前 2 位和后 2 位）<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。业务编号、金额、余额、时间都是原值。</p><p>不导出手机号、昵称、备注。</p></>} /></>} /></Fact>
+            : originalFull
+              ? <Fact k="用户编码">原操作选的完整：选了这一列时写原值</Fact>
+              : <Fact k="脱敏" tone="warn">只隐藏用户编码（留前 2 位和后 2 位）<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。业务编号、金额、余额、时间都是原值。</p><p>不导出手机号、昵称、备注。</p></>} /></Fact>}
           <Fact k="去哪下载">到「{exportPageName}」下载<Explain label="下载链接多久有效" content="下载链接签发后 24 小时内有效，只给签发的那位管理员用。创建、下载都有操作记录。" /></Fact>
         </Facts>
       ),
@@ -268,6 +278,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             current: allFields,
             inputKind: "multi-select",
             options: [...FINANCE_DETAIL_FIELDS],
+            // 能选完整时选项不再写死「（脱敏）」；提交的值不变。
+            ...(choice || originalFull ? { optionLabels: { [userCodeField]: "用户编码" } } : {}),
             required: true,
             wide: true,
             explain: "默认九项全选，至少留一项；文件里的列按你选的顺序排。",
@@ -288,7 +300,15 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             required: true,
             explain: "对应的工单号，会记进操作记录。",
           },
+          // PRD §5：只有选了用户编码这一列，完整才有区别；没选时照样提交选择，提示两种内容一样。
+          ...(choice ? [{
+            key: "masked", label: "用户编码", inputKind: "select" as const, segments: true, wide: true,
+            options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+            warning: (value: Record<string, string>) => !String(value.fields ?? "").split(",").includes(userCodeField) ? "没选用户编码这一列，完整和脱敏导出的内容一样。"
+              : value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+          }] : []),
         ],
+        ...(choice ? { onFieldChange: (key: string, next: Record<string, string>) => { if (key === "masked") choice.set(next.masked === "true"); return next; } } : {}),
       },
       run: async (reason, _newValue, businessValue) => {
         if (detailExportingRef.current) return;
@@ -315,7 +335,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           }
           const fields = String(businessValue?.fields ?? "").split(",").map(item => item.trim()).filter(Boolean);
           if (fields.length === 0 || fields.some(field => !FINANCE_DETAIL_FIELDS.includes(field as typeof FINANCE_DETAIL_FIELDS[number]))) {
-            throw new Error("至少选一列可以导出的脱敏资金数据");
+            throw new Error("至少选一列，只能选列表里的列");
           }
           const masked = financeExportMaskingChoice(canSelectMasking, businessValue?.masked);
           const request: L3DetailRequest = {
@@ -409,12 +429,12 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       {ctx.canExportFinanceDetail ? (
         <span className="l3-pair" data-pair="">
           <Button icon={<LockKeyhole size={14} aria-hidden />} loading={detailExporting} loadingText="正在提交…" disabledReason={detailBlocked} onClick={() => openDetailExport()}>导出资金明细</Button>
-          <Explain label="资金明细是什么" content={<><p>这一期的钱包账单逐笔明细，用户编码已隐藏部分字符，属于高敏数据。</p><p>提交后就能到「{exportPageName}」下载。</p></>} />
+          <Explain label="资金明细是什么" content={<><p>{canSelectMasking ? "这一期的钱包账单逐笔明细，属于高敏数据；用户编码可以选完整或脱敏。" : "这一期的钱包账单逐笔明细，用户编码已隐藏部分字符，属于高敏数据。"}</p><p>提交后就能到「{exportPageName}」下载。</p></>} />
         </span>
       ) : (
         ctx.canExport && <span className="rd-toolbar-note">当前角色仅可导出汇总报表 · 明细需财务明细权限</span>
       )}
-      {!ctx.canExport && ctx.canExportFinanceDetail && <span className="rd-toolbar-note">当前角色可导出脱敏资金明细 · 没有汇总导出权限</span>}
+      {!ctx.canExport && ctx.canExportFinanceDetail && <span className="rd-toolbar-note">{canSelectMasking ? "当前角色可导出资金明细 · 没有汇总导出权限" : "当前角色可导出脱敏资金明细 · 没有汇总导出权限"}</span>}
     </span>
   ) : undefined;
 
@@ -458,14 +478,18 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     );
     if (!("range" in outcome)) return null;
     const request = `${outcome.range} · ${outcome.fields} 列 · 使用人 ${outcome.recipient} · 工单号 ${outcome.ticket}`;
+    // 按任务记录写实际模式（OP-121）：要了完整却不是完整，标题换成回退的那句，同一条里说清。
+    const policy = detailMaskingResult?.maskingPolicy;
+    const fallback = detailMaskingResult?.maskingFallback ? maskingFallbackCopy("资金明细", "用户编码", policy === "MASKED") : undefined;
+    const detailName = policy === "NONE" ? "资金明细（用户编码完整）" : "脱敏资金明细";
     if (outcome.kind === "detail-ready") return (
-      <Notice tone="ok" title="已生成脱敏资金明细" action={close}>
-        {request}。{exportPageLink(`到「${exportPageName}」下载`, "下载")}
+      <Notice tone={fallback ? "warn" : "ok"} title={fallback?.title ?? `已生成${detailName}`} action={close}>
+        {request}。{fallback && `${fallback.text}`}{exportPageLink(`到「${exportPageName}」下载`, "下载")}
       </Notice>
     );
     if (outcome.kind === "detail-created") return (
-      <Notice tone="ok" title="已创建脱敏资金明细" action={close}>
-        {request} · 报表号 {outcome.reportId}。你没有「{exportPageName}」的权限，看不到它现在能不能下载，请找有权限的同事核对。
+      <Notice tone={fallback ? "warn" : "ok"} title={fallback?.title ?? `已创建${detailName}`} action={close}>
+        {request} · 报表号 {outcome.reportId}。{fallback && fallback.text}你没有「{exportPageName}」的权限，看不到它现在能不能下载，请找有权限的同事核对。
       </Notice>
     );
     if (outcome.kind === "detail-submitted") return (
@@ -475,7 +499,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       </Notice>
     );
     if (outcome.kind === "detail-failed") return (
-      <Notice tone="danger" title="脱敏资金明细生成失败" action={close} actionBelow>
+      <Notice tone="danger" title={policy === "NONE" || fallback ? "资金明细生成失败" : "脱敏资金明细生成失败"} action={close} actionBelow>
         <p>{request}</p>
         <p>{formatAdminApiError(outcome.reason, "没有读到失败原因。")}</p>
         <p>再导出时，这次填的内容会自动带上。</p>
@@ -492,7 +516,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const replayRejected = pendingDetail && replayRejectionText(pendingDetail);
     return (
       <Notice tone="warn" title={outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow>
-        <p>{request}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
+        <p>{request}{pendingDetail?.request.masked !== undefined && ` · 用户编码${pendingDetail.request.masked ? "脱敏" : "完整"}`}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
         <p>{replayRejected || (status === "EXPIRED" || pendingDetail && isRetryExpired(pendingDetail)
           ? RETRY_EXPIRED_TEXT
           : status === "PENDING" || status === "GENERATING"
@@ -505,7 +529,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             ? <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(pendingDetail)}>查询原操作</Button>
             : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>到导出任务核对</Link>}
           {ctx.canExportFinanceDetail && (replayRejected
-            ? <VerifiedReleaseButton disabled={detailExporting} onClick={() => release.ask(pendingDetail, "导出脱敏资金明细", record => {
+            ? <VerifiedReleaseButton disabled={detailExporting} onClick={() => release.ask(pendingDetail, pendingDetail.request.masked === false ? "导出资金明细（用户编码完整）" : "导出脱敏资金明细", record => {
               setDetailDraft(record);
               syncDetail();
             }, outcome.range)} />

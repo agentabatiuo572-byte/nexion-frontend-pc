@@ -28,7 +28,8 @@ import { downloadL4NetworkSnapshot, isL4NetworkDurable, l4NetworkCommands, l4Net
 import { fetchH1Phases } from "@/lib/admin/h-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { isUnmaskedFinanceExportForbidden, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
-import { financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { defaultFinanceExportMaskingChoice, financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { createMaskingChoice, FULL_EXPORT_WARNING, maskingFallbackCopy, MaskingText } from "@/app/components/export-masking-choice";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 import { readL4Operations, type L4OperationsData } from "./l4-live-data";
@@ -344,6 +345,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const downloadOnly = Boolean(original?.result);
     const draft = !original && treeDraft?.owner === owner ? treeDraft.request : undefined;
     setOutcome(null);
+    // 超级管理员新开时默认完整（OP-121）：选择是业务表单的 masked 字段；原操作沿用当时的选择，只读。不能选时框和原来一样。
+    const choice = !original && canSelectMasking ? createMaskingChoice() : undefined;
+    const originalFull = original?.request.masked === false;
     let attemptedKey = original?.commandKey;
     const pendingCreation = () => l4NetworkCommands.list().find(record =>
       record.owner === owner && record.commandKey === attemptedKey && !record.result);
@@ -353,7 +357,8 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       detail: (
         <div>
           <p>按 <b>{periodLabel}</b> 加入的关系导出，行数以导出为准。</p>
-          <p>用户编码部分隐藏，不含手机号、昵称。</p>
+          <p>{choice ? <MaskingText choice={choice} full="成员和根节点的用户编码写原值，不含手机号、昵称。" masked="用户编码部分隐藏，不含手机号、昵称。" />
+            : originalFull ? "成员和根节点的用户编码写原值（原操作选的完整），不含手机号、昵称。" : "用户编码部分隐藏，不含手机号、昵称。"}</p>
         </div>
       ),
       effect: <StatusTag tone="progress" filled>{downloadOnly ? "敏感导出 · 已就绪" : "敏感导出 · 提交后就能下载"}</StatusTag>,
@@ -368,15 +373,24 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         <Facts>
           <Fact k="导出什么">每对「上级 · 成员」一行，六列<Explain label="六列分别是什么" content={<>
             <p>成员往上追溯次数以内的每位上级各占一行，所以同一位成员可能有几行，行数可以多于人数。</p>
-            <p>「成员用户编码（部分脱敏）」：这一行的成员。</p>
-            <p>「根节点用户编码（部分脱敏）」：这一行的上级，可能是直接邀请人，也可能是再往上几层的人。</p>
+            {choice ? <MaskingText choice={choice}
+              full={<><p>「成员用户编码」：这一行的成员。</p><p>「根节点用户编码」：这一行的上级，可能是直接邀请人，也可能是再往上几层的人。</p></>}
+              masked={<><p>「成员用户编码（部分脱敏）」：这一行的成员。</p>
+            <p>「根节点用户编码（部分脱敏）」：这一行的上级，可能是直接邀请人，也可能是再往上几层的人。</p></>} />
+            : originalFull ? <><p>「成员用户编码」：这一行的成员。</p><p>「根节点用户编码」：这一行的上级，可能是直接邀请人，也可能是再往上几层的人。</p></>
+            : <><p>「成员用户编码（部分脱敏）」：这一行的成员。</p>
+            <p>「根节点用户编码（部分脱敏）」：这一行的上级，可能是直接邀请人，也可能是再往上几层的人。</p></>}
             <p>「关系深度」：上级往下第几层，1 是直接邀请。</p>
             <p>「V-Rank」：等级，空的写 UNRANKED。</p>
             <p>「关系表累计量 USDT」：成员邀请记录上存的累计量，不是所选时间段的成交额，没有写 0。</p>
             <p>「加入时间」：成员被直接邀请加入的时间，按服务器时间原样写。</p>
           </>} /></Fact>
           <Fact k="时间段">{periodLabel}加入的关系<Explain label="时间段怎么算" content="按关系建立的时间从现在往前算近 1、7 或 30 天，不跟运营阶段和自定义日期走；只能按日、周、月导出。" /></Fact>
-          <Fact k="用户编码" tone="warn">部分隐藏<Explain label="隐藏到什么程度" content="编号 4 位以内整个写成 ***，更长的留前 2 位和后 2 位，中间写成 ***。不含手机号、昵称。" /></Fact>
+          {choice
+            ? <Fact k="用户编码"><MaskingText choice={choice} full="成员和根节点两列写原值"
+              masked={<>部分隐藏<Explain label="隐藏到什么程度" content="编号 4 位以内整个写成 ***，更长的留前 2 位和后 2 位，中间写成 ***。不含手机号、昵称。" /></>} /></Fact>
+            : originalFull ? <Fact k="用户编码">原操作选的完整：成员和根节点两列写原值</Fact>
+            : <Fact k="用户编码" tone="warn">部分隐藏<Explain label="隐藏到什么程度" content="编号 4 位以内整个写成 ***，更长的留前 2 位和后 2 位，中间写成 ***。不含手机号、昵称。" /></Fact>}
           <Fact k="多少行">{downloadOnly ? `${count(original!.result!.rowCount)} 行（已生成）` : <>现有团队关系 {count(relationships)} 条，实际行数以导出为准<Explain label="行数上限" content="这个数是现在全部团队关系的累计条数，不按时间段和追溯次数筛。一次最多 100,000 行，超过时不导出，也不截断。" /></>}</Fact>
           <Fact k="记录">导出留两条高风险操作记录，下载也留记录</Fact>
           <Fact k="需要的权限">团队关系明细导出权限</Fact>
@@ -412,7 +426,12 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           options: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
           optionLabels: Object.fromEntries(Array.from({ length: 10 }, (_, index) => [String(index + 1), `${index + 1} 次`])),
           required: true,
-        }],
+        }, ...(choice ? [{
+          key: "masked", label: "成员和根节点的用户编码", inputKind: "select" as const, segments: true, wide: true,
+          options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+          warning: (value: Record<string, string>) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+        }] : [])],
+        ...(choice ? { onFieldChange: (key: string, next: Record<string, string>) => { if (key === "masked") choice.set(next.masked === "true"); return next; } } : {}),
       },
       run: async (reason, _newValue, businessValue) => {
         if (treeExportingRef.current || !ctx.biActions) return;
@@ -532,7 +551,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       {ctx.canExportNetworkTree && (
         <span className="l4-pair" data-pair="">
           <Button icon={<LockKeyhole size={14} aria-hidden />} loading={treeExporting} loadingText="正在生成…" disabledReason={treeBlocked} onClick={() => requestNetworkTreeExport()}>导出团队关系明细</Button>
-          <Explain label="团队关系明细是什么" content={<><p>敏感导出：每对「上级 · 成员」一行，一位成员可能有几行；用户编码部分隐藏，不含手机号、昵称；超过 100,000 行时不导出。只按日、周、月的加入时间筛，不跟运营阶段。</p><p>要有团队关系明细导出权限并写理由。提交后在这里下载，也会进「{exportPageName}」。</p></>} />
+          <Explain label="团队关系明细是什么" content={<><p>{canSelectMasking ? "敏感导出：每对「上级 · 成员」一行，一位成员可能有几行；用户编码可以选完整或脱敏，不含手机号、昵称；超过 100,000 行时不导出。只按日、周、月的加入时间筛，不跟运营阶段。" : "敏感导出：每对「上级 · 成员」一行，一位成员可能有几行；用户编码部分隐藏，不含手机号、昵称；超过 100,000 行时不导出。只按日、周、月的加入时间筛，不跟运营阶段。"}</p><p>要有团队关系明细导出权限并写理由。提交后在这里下载，也会进「{exportPageName}」。</p></>} />
         </span>
       )}
       {ctx.canExport && !ctx.canExportNetworkTree && <span className="rd-toolbar-note">团队关系明细需要专门的导出权限</span>}
@@ -569,9 +588,11 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           : <>你没有「{exportPageName}」的权限，请找有权限的同事核对，没有再重新导出。</>}
       </Notice>
     );
+    // 按生成记录写实际模式：要了完整却不是完整，标题换成回退的那句（OP-121）。
+    const fallback = outcome.maskingFallback ? maskingFallbackCopy("团队关系明细", "用户编码", outcome.maskingPolicy === "MASKED") : undefined;
     return (
-      <Notice tone="ok" title="团队关系明细已下载" action={close}>
-        {outcome.scope} · 向下追溯 {outcome.depth} 次 · {count(outcome.rows)} 行 · 用户编码部分隐藏。浏览器已开始下载。
+      <Notice tone={fallback ? "warn" : "ok"} title={fallback?.title ?? "团队关系明细已下载"} action={close}>
+        {outcome.scope} · 向下追溯 {outcome.depth} 次 · {count(outcome.rows)} 行 · {outcome.maskingPolicy === "NONE" ? "用户编码是完整的" : fallback ? "浏览器已开始下载" : "用户编码部分隐藏"}。{fallback ? fallback.text : "浏览器已开始下载。"}
       </Notice>
     );
   })();
@@ -594,7 +615,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const replayRejected = replayRejectionText(record);
     return (
       <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
-        <p>{record.scope} · 向下追溯 {record.request.depth} 次{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
+        <p>{record.scope} · 向下追溯 {record.request.depth} 次{record.request.masked !== undefined && ` · 用户编码${record.request.masked ? "脱敏" : "完整"}`}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
         <p>{replayRejected ?? statusBlock ?? (!report
           ? expired
             ? RETRY_EXPIRED_TEXT

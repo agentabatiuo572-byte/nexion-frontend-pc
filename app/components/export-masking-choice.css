@@ -1,0 +1,10 @@
+/* 超级管理员导出的「完整 / 脱敏」单选组（CP-59），和 C1 用户名单导出框同一个样子。只用 --rd-* 令牌，两套主题都成立。 */
+.export-masking-warn { display: flex; align-items: flex-start; gap: 4px; margin: 8px 0 0; color: var(--rd-warn); }
+.export-masking-warn > svg { flex: none; margin-top: 4px; }
+/* rd 只有勾选框的样子：原生单选画成圆框、选中是实心点；rd 补了单选件后换掉。 */
+.rd-modal .rd-check-group.export-masking-choice input[type="radio"].rd-check { border-radius: 50%; }
+.rd-modal .rd-check-group.export-masking-choice input[type="radio"].rd-check:checked { background: transparent; }
+.rd-modal .rd-check-group.export-masking-choice input[type="radio"].rd-check:checked::after { top: 3px; left: 3px; width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--rd-brand-ink); transform: none; }
+.rd-modal .rd-check-group.export-masking-choice input[type="radio"].rd-check:disabled:checked::after { background: var(--rd-text-disabled); }
+/* 两个选项紧挨成一组（亲密性、CP-59），不按两列等分网格拉开。 */
+.rd-modal .rd-check-group.export-masking-choice .rd-check-grid { display: flex; flex-wrap: wrap; gap: 8px 24px; }
