@@ -47,13 +47,16 @@ export function f1RewardPolicyLabel(item: OpsVRankRewardItem, ctx: Pick<FViewCtx
   return safeCustomLabel(item.custom);
 }
 
+const ORIGINAL_SETTLED = "原操作已处理，请关闭弹窗并刷新后再操作。";
+
 export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChange, draft, pendingApproval = false }: { editor: F1PolicyEditor; ctx: FViewCtx; onClose: () => void; onPendingChange: () => void; draft?: F1PolicyDraft; pendingApproval?: boolean }) {
   const session = useAdminAuth((state) => state.session);
   const [owner] = useState(session?.adminId);
   const [opening, setOpening] = useState(() => {
     try {
       const pending = owner === undefined ? undefined : pendingF1Policy(owner, requested);
-      return { pending, error: requested.recoveryCommandKey && pending?.commandKey !== requested.recoveryCommandKey ? "原移除操作已处理，请关闭弹窗后核对当前奖励。" : undefined };
+      return requested.recoveryCommandKey && pending?.commandKey !== requested.recoveryCommandKey
+        ? { pending: undefined, error: ORIGINAL_SETTLED } : { pending, error: undefined };
     }
     catch { return { pending: undefined, error: "原操作内容不完整，请到操作记录核对后处理。" }; }
   });
@@ -78,7 +81,10 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     ? "当前账号没有这项操作的权限，请关闭弹窗后重新核对。"
     : opening.pending && !opening.pending.original.approval && opening.pending.expiresAt <= Date.now()
       ? "原操作已过期，请到操作记录核对，勿重复提交。" : undefined);
-  const pending = () => opening.error || owner === undefined ? undefined : pendingF1Policy(owner, editor);
+  const pending = () => {
+    const record = opening.error || owner === undefined ? undefined : pendingF1Policy(owner, editor);
+    return !requested.recoveryCommandKey || record?.commandKey === requested.recoveryCommandKey ? record : undefined;
+  };
   const requireSession = (write = true) => {
     const current = useAdminAuth.getState().session;
     if (!current || current.adminId !== owner || write && !current.authorities.includes("network_f1_write")) throw new Error("当前账号没有这项操作的权限，请关闭弹窗后重新核对。");
@@ -86,7 +92,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
   };
   const submit = async (reason: string, values: BusinessFormValue, mode: "submit" | "lookup" | "retry-original") => {
     const current = requireSession(mode !== "lookup");
-    if (opening.pending && requested.recoveryCommandKey && pending()?.commandKey !== requested.recoveryCommandKey) throw new Error("原移除操作已处理，请关闭弹窗后核对当前奖励。");
+    if (requested.recoveryCommandKey && !pending()) throw new Error(ORIGINAL_SETTLED);
     if (mode === "submit") {
       if (!baselineReady) throw new Error("请先成功重新读取会员等级。");
       const error = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions);

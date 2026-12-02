@@ -2034,6 +2034,11 @@ async function f1Request<T>(
       // Preserve JSON decimal lexemes before parsing the rest of the overview.
       result = JSON.parse(raw.replace(/("(?:purchaseL1Rate|purchaseL2Rate|monthlySalaryUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
         (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`)) as ApiResult<T>;
+    } else if (path === "/rates?schemaVersion=2" && !isWrite) {
+      const raw = await response.text();
+      // Compare layer amounts using the stored decimals, including large UVT coefficients.
+      result = JSON.parse(raw.replace(/("(?:usdtPct|nexReward)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
+        (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`)) as ApiResult<T>;
     } else if (path === "/direct-referral-policy?schemaVersion=2" && !isWrite) {
       const raw = await response.text();
       result = JSON.parse(raw.replace(/("level2RatePct"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')) as ApiResult<T>;

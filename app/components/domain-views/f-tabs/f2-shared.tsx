@@ -21,6 +21,7 @@ import type { F2UnilevelRate } from "@/lib/admin/f1-client";
 
 export const LAYERS = F2_DEPTH_GATE_LAYERS;
 export type Layer = (typeof LAYERS)[number];
+export const F2_RATE_UNCHANGED = "和当前值一样，没有改动";
 
 /** 示例订单金额，只做演示，不是真实数据。 */
 export const SAMPLE_ORDER = 1000;
@@ -211,6 +212,7 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
           try { await ctx.runFContinuation(spec.draft?.commandKey, () => spec.submit(reason, newValue, businessValue)); }
           finally { command.current = ctx.f2ProposalRecord(spec.slot)?.commandKey; }
         } catch (error) {
+          if (error instanceof Error && error.message === F2_RATE_UNCHANGED) return;
           if (isA2OutcomeUncertainError(error)) throw new Error("申请结果未知，请先查询原操作。");
           // Keep the reviewed input and the actual rejection on this F2 surface.
           if (isPermissionDenied(error)) throw new Error(`提交失败：${displayAdminError(error)}`);
