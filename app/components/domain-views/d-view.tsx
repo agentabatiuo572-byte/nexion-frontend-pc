@@ -50,6 +50,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
       {mc && (
         <OperationConfirmModal key={mc.formKey} briefKind={mc.briefKind}
           action={mc.action}
+          initialReason={mc.initialReason}
           title={mc.title}
           detail={mc.detail}
           content={mc.content}

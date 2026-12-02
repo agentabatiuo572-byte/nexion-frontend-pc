@@ -6,12 +6,14 @@ import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
-import { createPendingMutationStore, hasPersistedPendingCommandOwner } from "@/lib/admin/pending-mutation-store";
+import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { currentRecoveryActor } from "./abe-recovery-access";
 import { fundCommandOrigin, type FundCommandRecord } from "./fund-command-investigation";
 import { isExplicitRejection } from "./explicit-rejection";
 import type { PreparationNetwork } from "./cregis-funds-preparation";
+import { recoveryNext } from "./recovery-next";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget } from "./trc20-closed";
 import { FX_SPREAD_MAX } from "./payout-vnd-contract";
 
@@ -608,6 +610,8 @@ export interface D5Params {
 
 let requestSeq = 0;
 
+type D1ReviewRejection = { code: number; message: string };
+
 interface PersistedPendingMutation extends FundCommandRecord {
   base: "finance" | "treasury" | "bills" | "withdraw";
   path: string;
@@ -615,12 +619,13 @@ interface PersistedPendingMutation extends FundCommandRecord {
   body: string;
   adminId?: number;
   preparationNetwork?: PreparationNetwork;
+  reviewRejection?: D1ReviewRejection;
 }
 
 const D1_CREGIS_SWITCH_PATH = /^\/cregis\/(?:switch-cases(?:\/[1-9]\d*\/decision)?|switches\/emergency-off)$/;
 const D1_PREPARATION_WRITE_PATH = /^\/cregis\/funds-preparation\/plans(?:\/[^/]+\/decision)?$/;
 
-const pendingMutations = createPendingMutationStore<PersistedPendingMutation>({
+const mutationJournal = createPendingMutationStore<PersistedPendingMutation>({
   storageKey: "nexgrid-admin-d1-uncertain-commands-v1",
   // 过期的留着做核查证据，只是不能再发（OP-96）。D1 以外过期的号在 apiRequest 里丢掉换新号，和原来一样。
   retainExpiredRecords: true,
@@ -632,6 +637,13 @@ const pendingMutations = createPendingMutationStore<PersistedPendingMutation>({
     && value.method !== "GET"
     && typeof value.body === "string",
 });
+
+const listPendingMutations = () => mutationJournal.list().filter(record => !hasD1ReviewRejection(record));
+const pendingMutations = {
+  ...mutationJournal,
+  list: listPendingMutations,
+  get: (fingerprint: string) => listPendingMutations().find(record => record.fingerprint === fingerprint)?.commandKey,
+};
 
 /** D1 的写请求：充值通道、对账核销、银行卡支付、USDT 收款。 */
 const isD1Write = (base: string, path: string) => base === "finance" && /^\/(topup|cregis|vietqr)\//.test(path);
@@ -716,6 +728,147 @@ export function listD1PendingCommands(): D1PendingCommand[] {
     .sort((left, right) => left.createdAt - right.createdAt);
 }
 
+function d1ReviewOperation(path: string) {
+  const route = path.split("?")[0];
+  if (route === "/cregis/review-cases") return "review-propose";
+  if (/^\/cregis\/review-cases\/[1-9]\d*\/decision$/.test(route)) return "review-decision";
+}
+
+function canRecoverD1Review(record: PersistedPendingMutation) {
+  return currentRecoveryActor(record.commandOwnerId)?.authorities.includes("finance_d1_channel_manage") === true;
+}
+
+function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1ReviewOperation>>, { code, message }: D1ReviewRejection) {
+  if (!isExplicitRejection({ status: code, reasonCode: message })) return false;
+  // CregisDepositReviewService throws these before mutation or inside the rolled-back review transaction.
+  if (code === 400) return message === "CREGIS_REVIEW_REASON_REQUIRED" || (operation === "review-propose"
+    ? message === "CREGIS_REVIEW_EVIDENCE_INVALID" : message === "CREGIS_REVIEW_REQUEST_INVALID");
+  return code === 409 && (message === "CREGIS_REVIEW_EVIDENCE_CHANGED" || message === "CREGIS_REVIEW_EVENT_CHANGED"
+    || (operation === "review-propose" ? message === "CREGIS_REVIEW_CASE_EXISTS" : message === "CREGIS_REVIEW_VERSION_CHANGED"));
+}
+
+function hasD1ReviewRequestBody(record: PersistedPendingMutation): boolean {
+  try {
+    d1Object(JSON.parse(record.body), "reviewCommandBody");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function hasD1ReviewRejection(record: PersistedPendingMutation): record is PersistedPendingMutation & { reviewRejection: D1ReviewRejection } {
+  const operation = record.base === "finance" && record.method === "POST" && d1ReviewOperation(record.path);
+  return !!operation && !!record.reviewRejection && isD1ReviewReceiptRejection(operation, record.reviewRejection) && hasD1ReviewRequestBody(record);
+}
+
+function clearD1RejectedReviewDrafts(command: PersistedPendingMutation, authEpoch: number) {
+  const operation = d1ReviewOperation(command.path);
+  if (!operation || authEpoch !== adminAuthLifecycleEpoch()
+    || !isPendingCommandOwnedBy(command) || !canRecoverD1Review(command)) return;
+  const object = d1CommandObject(command.path, command.body);
+  for (const draft of mutationJournal.list()) {
+    if (draft.commandKey !== command.commandKey && hasD1ReviewRejection(draft)
+      && d1ReviewOperation(draft.path) === operation && d1CommandObject(draft.path, draft.body) === object) {
+      mutationJournal.forget(draft.fingerprint, draft.commandKey);
+    }
+  }
+}
+
+/** The original path, body and key for reconfirmation and evidence. These rows cannot be replayed. */
+export function listD1RejectedReviewCommands(): Array<D1PendingCommand & { reviewRejection: D1ReviewRejection }> {
+  return mutationJournal.list().filter(hasD1ReviewRejection).filter(canRecoverD1Review)
+    .sort((left, right) => right.createdAt - left.createdAt);
+}
+
+const d1ReviewRecovery = createPendingRecovery(pendingMutations, {
+  capability: () => "receipt",
+  canReplay: canRecoverD1Review,
+  // D1 already offers manual release after an explicit replay refusal in PendingNotices.
+  explicitRejectionCode: () => undefined,
+});
+
+function findD1PendingReviewCommand(commandKey: string) {
+  return pendingMutations.list().find(record => record.commandKey === commandKey && record.base === "finance"
+    && record.method === "POST" && d1ReviewOperation(record.path));
+}
+
+export function d1ReviewCommandRecoveryState(commandKey: string) {
+  const record = findD1PendingReviewCommand(commandKey);
+  return record ? d1ReviewRecovery.state(record) : undefined;
+}
+
+export type D1ReviewReceipt = { caseId: number; status: "MAKER_DONE" | "RESOLVED" | "REJECTED"; version: number };
+
+function parseD1ReviewReceipt(value: unknown, operation: "review-propose" | "review-decision", path: string, body: string): D1ReviewReceipt {
+  const { caseId, status, version } = d1Object(value, "reviewReceipt");
+  if (typeof caseId !== "number" || !Number.isSafeInteger(caseId) || caseId <= 0
+    || typeof version !== "number" || !Number.isSafeInteger(version) || version < 0) d1Invalid("reviewReceipt");
+  if (operation === "review-propose") {
+    if (status !== "MAKER_DONE" || version !== 0) d1Invalid("reviewProposalReceipt");
+    return { caseId, status, version };
+  }
+  const { decision, expectedVersion } = d1Object(JSON.parse(body), "reviewDecisionRequest");
+  const expectedStatus = decision === "APPROVE" ? "RESOLVED" : decision === "REJECT" ? "REJECTED" : undefined;
+  if (!expectedStatus || status !== expectedStatus || String(caseId) !== path.split("/")[3]
+    || typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion)
+    || expectedVersion < 0 || version !== expectedVersion + 1) d1Invalid("reviewDecisionReceipt");
+  return { caseId, status: expectedStatus, version };
+}
+
+export type D1ReviewCommandResult =
+  | { status: "SUCCEEDED"; result: D1ReviewReceipt; conclusion: "succeeded" }
+  | { status: "NOT_FOUND"; result: null; conclusion: "not-found" }
+  | { status: "FAILED"; result: null; error: D1ReviewRejection; conclusion: "rejected" }
+  | { status: "FAILED"; result: null; error?: D1ReviewRejection; conclusion: "unknown" }
+  | { status: "PROCESSING" | "UNKNOWN" | "MISMATCH" | "CONFIRMED_SUCCEEDED" | "CONFIRMED_NOT_EXECUTED";
+      result: null; conclusion: "unknown" };
+
+/** Read the original using its authenticated owner, operation and key. Only a verified receipt settles it. */
+export async function readD1ReviewCommandResult(commandKey: string): Promise<D1ReviewCommandResult | undefined> {
+  const record = findD1PendingReviewCommand(commandKey);
+  const operation = record && d1ReviewOperation(record.path);
+  if (!record || !operation || !canRecoverD1Review(record)) {
+    throw new Error(formatAdminApiError("ADMIN_PERMISSION_DENIED", "ADMIN_PERMISSION_DENIED"));
+  }
+  const authEpoch = adminAuthLifecycleEpoch();
+  const original = await d1ReviewRecovery.query(record, async (saved): Promise<D1ReviewCommandResult> => {
+    const raw = await apiRequest<unknown>("finance", `/cregis/commands/${operation}?commandKey=${encodeURIComponent(saved.commandKey)}`,
+      { bankManualAuthEpoch: authEpoch });
+    const { status, result, error } = d1Object(raw, "reviewCommandResult");
+    if (status === "SUCCEEDED" && error === undefined) {
+      return { status, result: parseD1ReviewReceipt(result, operation, saved.path, saved.body), conclusion: "succeeded" };
+    }
+    if (result !== null) d1Invalid("reviewCommandResult");
+    if (status === "FAILED" && error !== undefined) {
+      const refusal = d1Object(error, "reviewCommandError");
+      if (typeof refusal.code !== "number" || !Number.isInteger(refusal.code) || refusal.code < 400 || refusal.code > 599) {
+        d1Invalid("reviewCommandError");
+      }
+      const rejection = { code: refusal.code, message: d1String(refusal.message, "reviewCommandError") };
+      const canReconfirm = isD1ReviewReceiptRejection(operation, rejection) && hasD1ReviewRequestBody(saved);
+      return { status, result, error: rejection, conclusion: canReconfirm ? "rejected" : "unknown" };
+    }
+    if (error !== undefined) d1Invalid("reviewCommandResult");
+    if (status === "NOT_FOUND") return { status, result, conclusion: "not-found" };
+    if (status === "FAILED" || status === "PROCESSING" || status === "UNKNOWN" || status === "MISMATCH"
+      || status === "CONFIRMED_SUCCEEDED" || status === "CONFIRMED_NOT_EXECUTED") {
+      return { status, result, conclusion: "unknown" };
+    }
+    return d1Invalid("reviewCommandStatus");
+  });
+  if (original?.conclusion === "succeeded" && d1ReviewRecovery.settleFromQuery(record, original.conclusion)) {
+    clearD1RejectedReviewDrafts(record, authEpoch);
+  }
+  if (original?.conclusion === "rejected") {
+    assertD1BankManualAuthEpoch(authEpoch);
+    if (!canRecoverD1Review(record) || d1ReviewRecovery.state(record).conclusion !== "rejected") return;
+    if (!mutationJournal.updateMetadata(record.fingerprint, record.commandKey, { reviewRejection: original.error })) {
+      return { ...original, conclusion: "unknown" };
+    }
+  }
+  return original;
+}
+
 /** 按原操作重发 USDT 收款和银行卡支付参数的写操作：同命令号、同路径、同内容（OP-94）。 */
 export async function retryD1PendingCommand(commandKey: string) {
   const pending = pendingMutations.list().find(value => value.commandKey === commandKey);
@@ -723,13 +876,21 @@ export async function retryD1PendingCommand(commandKey: string) {
       || !(pending.path.startsWith("/cregis/") || pending.path === "/vietqr/config")) {
     throw new Error("待重试的请求不存在或已过期，请刷新页面");
   }
-  return apiRequest<unknown>(pending.base, pending.path, {
+  const replay = (bankManualAuthEpoch?: number) => apiRequest<unknown>(pending.base, pending.path, {
     method: pending.method,
     body: pending.body || undefined,
     idempotencyPrefix: "d1-retry",
     idempotencyKey: pending.commandKey,
     preparationNetwork: pending.preparationNetwork,
+    bankManualAuthEpoch,
   });
+  if (pending.method === "POST" && d1ReviewOperation(pending.path)) {
+    const next = recoveryNext(d1ReviewRecovery.state(pending));
+    if (!next.canRetry) throw new Error(next.block);
+    const authEpoch = adminAuthLifecycleEpoch();
+    return d1ReviewRecovery.replay(pending, () => replay(authEpoch));
+  }
+  return replay();
 }
 
 /** 重试被明确拒绝、人核实过原操作后，只放开本页的锁，不发请求（OP-153）。 */
@@ -823,6 +984,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     headers.set("Content-Type", "application/json");
   }
   const method = (init?.method ?? "GET").toUpperCase();
+  const reviewOperation = base === "finance" && method === "POST" ? d1ReviewOperation(path) : undefined;
   const mutationFingerprint = init?.idempotencyPrefix && method !== "GET"
     ? `${method}|${base}|${path}|${typeof init.body === "string" ? init.body : ""}`
     : null;
@@ -831,6 +993,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     : undefined;
   const d1Write = isD1Write(base, path) && method !== "GET";
   const preparationWrite = d1Write && D1_PREPARATION_WRITE_PATH.test(path);
+  let reviewCommand: PersistedPendingMutation | undefined;
   if (mutationFingerprint) {
     const previous = pendingMutations.list().find(value => value.commandKey === (init?.idempotencyKey ?? pendingKeyBeforeRequest));
     if (previous && previous.expiresAt <= Date.now()) {
@@ -865,6 +1028,9 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     const commandKey = init.idempotencyKey
       || pendingKeyBeforeRequest
       || nextId(init.idempotencyPrefix!);
+    if (reviewOperation && mutationJournal.list().some(record => record.commandKey === commandKey && hasD1ReviewRejection(record))) {
+      throw new Error("PENDING_REPLAY_BLOCKED");
+    }
     headers.set("Idempotency-Key", commandKey);
     if (mutationFingerprint) {
       const previous = pendingMutations.list().find(value => value.commandKey === commandKey);
@@ -889,6 +1055,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
         if (!pendingKeyBeforeRequest && !init?.idempotencyKey) pendingMutations.forget(mutationFingerprint, commandKey);
         throw new Error("浏览器无法保存这次操作的记录，没有提交。请允许浏览器存储后重试。");
       }
+      if (reviewOperation) reviewCommand = findD1PendingReviewCommand(commandKey);
     }
   }
   let response: Response;
@@ -953,11 +1120,16 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     }
     if (mutationFingerprint && !pendingKeyBeforeRequest
       && !outcomeStaysUnknown(response.status, result?.code)) {
-      pendingMutations.forget(mutationFingerprint);
+      pendingMutations.forget(mutationFingerprint, reviewOperation ? commandKey ?? undefined : undefined);
     }
     throw refusal;
   }
   const commandKey = headers.get("Idempotency-Key");
+  if (reviewOperation && commandKey) {
+    readWriteResult(commandKey, () => parseD1ReviewReceipt(result.data, reviewOperation, path,
+      typeof init?.body === "string" ? init.body : ""));
+    if (reviewCommand) clearD1RejectedReviewDrafts(reviewCommand, requestEpoch);
+  }
   if (preparationWrite && commandKey) {
     const plan = result.data as Record<string, unknown> | undefined;
     const network = init?.preparationNetwork ?? "BEP20";
@@ -970,7 +1142,9 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
       throw new DOutcomeUnknownError(commandKey);
     }
   }
-  if (mutationFingerprint && !init?.retainOnSuccess) pendingMutations.forget(mutationFingerprint);
+  if (mutationFingerprint && !init?.retainOnSuccess) {
+    pendingMutations.forget(mutationFingerprint, reviewOperation ? commandKey ?? undefined : undefined);
+  }
   return result.data as T;
 }
 
