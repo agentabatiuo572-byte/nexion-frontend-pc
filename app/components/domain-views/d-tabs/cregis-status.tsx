@@ -15,7 +15,7 @@ import Link from "next/link";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { exceptionMakerRecord, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
+import { exceptionId, exceptionMakerRecord, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import { recoveryNext } from "@/lib/admin/recovery-next";
@@ -69,6 +69,11 @@ type FundsNetwork = "BEP20" | "ERC20" | "TRC20";
 /** 原键回查确认被后台拒绝的复核：原理由和原决定带回抽屉，人重新核对后再确认（OP-93 第 5 条）。 */
 type ReviewDraft = { label: string; refusal: string; reason: string; decision?: "APPROVE" | "REJECT" };
 type ReviewTarget = { cid: string; network?: FundsNetwork | null; caseRow?: ExceptionRow; draft?: ReviewDraft };
+type ReviewLookupSource =
+  | { kind: "exception-row" | "exception-drawer"; entryKey: string }
+  | { kind: "manual" | "rejected-proposal" };
+type ReviewLookupRequest = { target: ReviewTarget; source: ReviewLookupSource };
+type ReviewLookupState = ReviewLookupRequest & ({ status: "searching" } | { status: "failed"; message: string });
 const FUNDS_NETWORKS: FundsNetwork[] = ["BEP20", "ERC20", "TRC20"];
 const networkName = { BEP20: "BNB Smart Chain", ERC20: "Ethereum", TRC20: "TRON" };
 type NetworkSwitch = { network: FundsNetwork; depositEnabled: boolean; version: number;
@@ -477,7 +482,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const [extraReviewCases, setExtraReviewCases] = useState<ExceptionRow[]>([]);
   const [reviewCasesExhausted, setReviewCasesExhausted] = useState(false);
   /** 「加载更早工单」失败的原因，留在按钮旁，再点就是重试（ST-10）。 */
-  const [reviewMoreError, setReviewMoreError] = useState("");
+  const [reviewPageError, setReviewPageError] = useState("");
+  const [reviewLookup, setReviewLookup] = useState<ReviewLookupState | null>(null);
   const [proposalActivity, setProposalActivity] = useState<DepositProposalActivity>({ unknown: 0, awaitingApproval: 0 });
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -510,7 +516,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     setExtraAlerts([]);
     setExtraReviewCases([]);
     setReviewCasesExhausted(false);
-    setReviewMoreError("");
+    setReviewPageError("");
+    setReviewLookup(null);
     syncPending();
     try {
       const next = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions", { bankManualAuthEpoch: authEpoch }));
@@ -632,23 +639,23 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       toast(`告警加载失败：${displayAdminReadError(failure)}`, "error");
     } finally { setBusy(false); }
   };
-  const loadMoreReviewCases = async (target?: ReviewTarget) => {
+  const loadMoreReviewCases = async (request?: ReviewLookupRequest) => {
     if (busy || loading || !hasMoreReviewCases) return;
     const current = sequence.current, authEpoch = adminAuthLifecycleEpoch();
     const intent = reviewIntent.current;
     const isCurrent = () => current === sequence.current && authEpoch === adminAuthLifecycleEpoch();
-    let beforeId = String(reviewCases.at(-1)?.id);
+    let beforeId = reviewCases.length ? String(reviewCases.at(-1)?.id) : null;
     let loaded = reviewCases.length;
     setBusy(true);
-    setReviewMoreError("");
+    setReviewPageError("");
+    if (request) setReviewLookup({ ...request, status: "searching" });
     try {
       do {
-        if (!isExceptionId(beforeId)) throw new Error("收到的数据不完整，已停止显示");
-        const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(`/cregis/review-cases/before/${beforeId}`, { bankManualAuthEpoch: authEpoch }));
+        const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(beforeId === null ? "/cregis/review-cases" : `/cregis/review-cases/before/${exceptionId(beforeId)}`, { bankManualAuthEpoch: authEpoch }));
         if (!isCurrent()) return;
         for (const row of rows) {
           const id = String(row.id);
-          if (!isExceptionId(id) || BigInt(id) >= BigInt(beforeId) || !isExceptionId(String(row.cid))) {
+          if (!isExceptionId(id) || (beforeId !== null && BigInt(id) >= BigInt(beforeId)) || !isExceptionId(String(row.cid))) {
             throw new Error("收到的数据不完整，已停止显示");
           }
           beforeId = id;
@@ -656,18 +663,25 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         setExtraReviewCases(previous => [...previous, ...rows]);
         loaded += rows.length;
         if (rows.length < REVIEW_CASE_PAGE_SIZE) setReviewCasesExhausted(true);
-        if (!target || intent !== reviewIntent.current) return;
-        const existing = findOpenReviewCase(target.cid, rows);
+        if (!request || intent !== reviewIntent.current) return;
+        const existing = findOpenReviewCase(request.target.cid, rows);
         if (existing) { openReviewCase(existing); return; }
         if (rows.length < REVIEW_CASE_PAGE_SIZE) break;
       } while (loaded < reviewCaseCount);
-      setReview(target);
+      setReview(request.target);
     } catch (failure) {
-      if (isCurrent()) setReviewMoreError(displayAdminReadError(failure));
-    } finally { setBusy(false); }
+      if (!isCurrent()) return;
+      const message = displayAdminReadError(failure);
+      if (!request) setReviewPageError(message);
+      else if (intent === reviewIntent.current) setReviewLookup({ ...request, status: "failed", message });
+    } finally {
+      if (request && isCurrent()) setReviewLookup(value => value?.status === "searching" ? null : value);
+      setBusy(false);
+    }
   };
   const userHref = useD1UserDetailHref();
   const reviewCases = [...(data?.reviewCases ?? []), ...extraReviewCases];
+  const reviewMoreError = reviewLookup?.status === "failed" ? reviewLookup.message : reviewPageError;
   const reviewCaseCount = data?.openReviewCaseCount ?? 0;
   const hasMoreReviewCases = !reviewCasesExhausted && reviewCases.length < reviewCaseCount;
   const openCases = reviewCases.filter(row => row.status === "MAKER_DONE" || row.status == null);
@@ -868,7 +882,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     if (item.queue === "heldDeposits" && item.row.status === "DUST_HOLD") return { sourceType: "EVENT", sourceId: String(item.row.id), title: `低额入金 #${text(item.row.id)} · ${amount(item.row.grossAmount)} USDT`, network: rowNetwork(item.row), dust: true, user: getCregisUser(item.row) };
     return null;
   };
-  const entryAction = (item: ExceptionEntry): { label: string; block?: string; note?: string; run: () => void } | null => {
+  const entryAction = (item: ExceptionEntry, kind: "exception-row" | "exception-drawer"): { label: string; block?: string; note?: string; run: () => void } | null => {
     if (!canManage) return null;
     if (item.queue === "heldDeposits" && item.row.status === "REVIEW_HOLD" && item.row.cid != null) {
       const network = reportedReviewNetwork(item.row) ?? undefined;
@@ -876,8 +890,9 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       const block = readBlock ?? d1PendingObjectReason(reviewProposalPath(network), { cid });
       // 同一 CID 已有待复核工单：入口直接打开它，不再发起新提案（OP-64、OP-75）。
       const existing = findOpenReviewCase(cid);
-      if (existing) return { label: "打开工单", block, note: `已有待复核工单 #${text(existing.id)}，不能再发起，在工单里复核或拒绝。`, run: () => { if (!block) openReviewCase(existing); } };
-      return { label: "入金复核", block, run: () => { if (!block) openReviewForProposal({ cid, network, draft: draftFor(cid) }); } };
+      const run = () => { if (!block) openReviewForProposal({ cid, network, draft: draftFor(cid) }, { kind, entryKey: item.key }); };
+      if (existing) return { label: "打开工单", block, note: `已有待复核工单 #${text(existing.id)}，不能再发起，在工单里复核或拒绝。`, run };
+      return { label: "入金复核", block, run };
     }
     const source = claimSource(item);
     if (source) return { label: "认领或退款", block: readBlock, run: () => setClaim(source) };
@@ -935,11 +950,19 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     reviewIntent.current++;
     setReview({ cid: String(row.cid), network: reportedReviewNetwork(row), caseRow: row, draft });
   };
-  const openReviewForProposal = (target: ReviewTarget) => {
+  const openReviewForProposal = (target: ReviewTarget, source: ReviewLookupSource) => {
+    setReviewLookup(null);
     const existing = findOpenReviewCase(target.cid);
     if (existing) openReviewCase(existing);
-    else if (hasMoreReviewCases) void loadMoreReviewCases(target);
+    else if (hasMoreReviewCases) void loadMoreReviewCases({ target, source });
     else setReview(target);
+  };
+  const retryReviewLookup = () => {
+    if (reviewLookup?.status !== "failed" || !canManage || readBlock) return;
+    const { target, source } = reviewLookup;
+    if ((source.kind === "exception-row" || source.kind === "exception-drawer")
+      && d1PendingObjectReason(reviewProposalPath(target.network), { cid: target.cid })) return;
+    openReviewForProposal(target, source);
   };
   // 已核实被拒的复核：原对象已解锁，原输入留着；「重新核对」和正常入口都只打开复核抽屉带上原输入，人确认后走新的操作编号，不自动提交，不用老号重试。
   const rejectedRows = rejectedReviews.map(record => {
@@ -960,7 +983,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       text: `查到原操作当时被后台拒绝：${refusal} 记录已解除，原理由已保留。${block ? `现在不能重新核对：${block}。` : "重新核对最新证据后再确认，会用新的操作编号提交。"}`,
       action: <Button size="sm" disabledReason={block} onClick={() => caseRow
         ? openReviewCase(caseRow, draft)
-        : openReviewForProposal({ cid: String(original.cid), network, draft })}>重新核对</Button>,
+        : openReviewForProposal({ cid: String(original.cid), network, draft }, { kind: "rejected-proposal" })}>重新核对</Button>,
     };
   });
   // 新的在前：同一工单或 CID 取最近一次被拒的原输入。
@@ -975,7 +998,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const manualCase = isExceptionId(manualCid) ? findOpenReviewCase(manualCid) : undefined;
   const openManualReview = () => {
     if (manualReviewBlock) return;
-    openReviewForProposal({ cid: manualCid, draft: draftFor(manualCid) });
+    openReviewForProposal({ cid: manualCid, draft: draftFor(manualCid) }, { kind: "manual" });
   };
   const pools = FUNDS_NETWORKS.map(network => ({ network, pool: data ? poolOf(data, network) : undefined }));
   const connected = data?.mode === "PROVIDER" || data?.mode === "provider";
@@ -1090,7 +1113,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 : entries.length === 0 ? <TableMessage columns={6} role="status">暂无异常。</TableMessage>
                   : entries.map(item => {
                     const object = entryObject(item);
-                    const action = entryAction(item);
+                    const action = entryAction(item, "exception-row");
                     const user = getCregisUser(item.row);
                     return <Tr key={item.key} selected={item.key === entryKey} onOpen={() => setEntryKey(item.key)}>
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
@@ -1130,7 +1153,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             </Tr>; })}</tbody>
           </Table>}
           {hasMoreReviewCases && <div className="d1-load-more">
-            <Button size="sm" disabled={busy || loading} onClick={() => void loadMoreReviewCases()}>{reviewMoreError ? "重试" : "加载更早工单"}</Button>
+            <Button size="sm" disabled={busy || loading} onClick={reviewLookup?.status === "failed" ? retryReviewLookup : () => void loadMoreReviewCases()}>{reviewMoreError ? "重试" : "加载更早工单"}</Button>
             {reviewMoreError && <span className="d1-load-more-error" role="alert">更早的工单加载失败：{reviewMoreError}</span>}
           </div>}
         </div>
@@ -1321,7 +1344,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         primary={canResolveAddress && (pendingResolution
           ? <Button variant="primary" disabledReason={decisionBlock} onClick={() => decideResolution("APPROVE")}>复核通过</Button>
           : resolution?.eligible ? <Button variant="primary" disabledReason={resolutionProposalBlock} onClick={submitResolution}>申请结案</Button> : undefined)} />
-        : (() => { const action = entryAction(entry); return <Decision
+        : (() => { const action = entryAction(entry, "exception-drawer"); return <Decision
         note={action ? action.block ?? action.note : entryGuide(entry) || undefined}
         primary={action ? <Button variant="primary" disabledReason={action.block} onClick={action.run}>{action.label}</Button> : undefined} />; })())}>
       {entry && <>
