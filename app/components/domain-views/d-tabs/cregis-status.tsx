@@ -118,6 +118,7 @@ const QUEUES: Array<[QueueKey, string]> = [
 ];
 /** 后端每个队列最多给 50 条，到 50 写「50+」。 */
 const QUEUE_LIMIT = 50;
+const REVIEW_CASE_PAGE_SIZE = 50;
 
 /**
  * 异常表状态的颜色：一表都是待处理时默认灰字加时钟，颜色留给例外（VS-21）。失败红、结果未知橙、系统处理中蓝（VS-20、DT-13）。
@@ -474,6 +475,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const subIds = useTabIds();
   const [extraAlerts, setExtraAlerts] = useState<ExceptionRow[]>([]);
   const [extraReviewCases, setExtraReviewCases] = useState<ExceptionRow[]>([]);
+  const [reviewCasesExhausted, setReviewCasesExhausted] = useState(false);
   /** 「加载更早工单」失败的原因，留在按钮旁，再点就是重试（ST-10）。 */
   const [reviewMoreError, setReviewMoreError] = useState("");
   const [proposalActivity, setProposalActivity] = useState<DepositProposalActivity>({ unknown: 0, awaitingApproval: 0 });
@@ -491,6 +493,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const [manualCid, setManualCid] = useState("");
   const [childKey, setChildKey] = useState(0);
   const sequence = useRef(0);
+  const reviewIntent = useRef(0);
   const [switchPending, setSwitchPending] = useState<D1PendingCommand[]>([]);
   const [autoReplayPolicy, setAutoReplayPolicy] = useState<Record<string, unknown> | null>(null);
   const needsAutoReplayPolicy = pending.some(record => needsCregisReplayTarget(record).autoForward);
@@ -506,6 +509,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     setError("");
     setExtraAlerts([]);
     setExtraReviewCases([]);
+    setReviewCasesExhausted(false);
     setReviewMoreError("");
     syncPending();
     try {
@@ -628,21 +632,48 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       toast(`告警加载失败：${displayAdminReadError(failure)}`, "error");
     } finally { setBusy(false); }
   };
-  const loadMoreReviewCases = async (beforeId: number) => {
+  const loadMoreReviewCases = async (target?: ReviewTarget) => {
+    if (busy || loading || !hasMoreReviewCases) return;
+    const current = sequence.current, authEpoch = adminAuthLifecycleEpoch();
+    const intent = reviewIntent.current;
+    const isCurrent = () => current === sequence.current && authEpoch === adminAuthLifecycleEpoch();
+    let beforeId = String(reviewCases.at(-1)?.id);
+    let loaded = reviewCases.length;
     setBusy(true);
     setReviewMoreError("");
     try {
-      const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(`/cregis/review-cases/before/${beforeId}`));
-      setExtraReviewCases((previous) => [...previous, ...rows]);
+      do {
+        if (!isExceptionId(beforeId)) throw new Error("收到的数据不完整，已停止显示");
+        const rows = parseExceptionUserRows(await financeAdminRequest<unknown>(`/cregis/review-cases/before/${beforeId}`, { bankManualAuthEpoch: authEpoch }));
+        if (!isCurrent()) return;
+        for (const row of rows) {
+          const id = String(row.id);
+          if (!isExceptionId(id) || BigInt(id) >= BigInt(beforeId) || !isExceptionId(String(row.cid))) {
+            throw new Error("收到的数据不完整，已停止显示");
+          }
+          beforeId = id;
+        }
+        setExtraReviewCases(previous => [...previous, ...rows]);
+        loaded += rows.length;
+        if (rows.length < REVIEW_CASE_PAGE_SIZE) setReviewCasesExhausted(true);
+        if (!target || intent !== reviewIntent.current) return;
+        const existing = findOpenReviewCase(target.cid, rows);
+        if (existing) { openReviewCase(existing); return; }
+        if (rows.length < REVIEW_CASE_PAGE_SIZE) break;
+      } while (loaded < reviewCaseCount);
+      setReview(target);
     } catch (failure) {
-      setReviewMoreError(displayAdminReadError(failure));
+      if (isCurrent()) setReviewMoreError(displayAdminReadError(failure));
     } finally { setBusy(false); }
   };
   const userHref = useD1UserDetailHref();
   const reviewCases = [...(data?.reviewCases ?? []), ...extraReviewCases];
+  const reviewCaseCount = data?.openReviewCaseCount ?? 0;
+  const hasMoreReviewCases = !reviewCasesExhausted && reviewCases.length < reviewCaseCount;
   const openCases = reviewCases.filter(row => row.status === "MAKER_DONE" || row.status == null);
   // CID 在同一项目内唯一，用原十进制字符串匹配已加载的工单。
-  const findOpenReviewCase = (cid: string) => openCases.find(row => row.id != null && String(row.cid) === cid);
+  const findOpenReviewCase = (cid: string, cases = reviewCases) => cases.find(row =>
+    (row.status === "MAKER_DONE" || row.status == null) && row.id != null && String(row.cid) === cid);
   const reviewAdvisor = useAdvisorColumn(openCases.map(getCregisUser).filter(user => user !== null));
 
   if (!canRead) return <BlockState state="denied" title="无权限访问" detail="这个账号没有 USDT 收款的读取权限。" />;
@@ -846,7 +877,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       // 同一 CID 已有待复核工单：入口直接打开它，不再发起新提案（OP-64、OP-75）。
       const existing = findOpenReviewCase(cid);
       if (existing) return { label: "打开工单", block, note: `已有待复核工单 #${text(existing.id)}，不能再发起，在工单里复核或拒绝。`, run: () => { if (!block) openReviewCase(existing); } };
-      return { label: "入金复核", block, run: () => { if (!block) setReview({ cid, network, draft: draftFor(cid) }); } };
+      return { label: "入金复核", block, run: () => { if (!block) openReviewForProposal({ cid, network, draft: draftFor(cid) }); } };
     }
     const source = claimSource(item);
     if (source) return { label: "认领或退款", block: readBlock, run: () => setClaim(source) };
@@ -900,7 +931,16 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         : "通过后这条记录退出待核对列表。充值恢复需另行复核。",
     });
   };
-  const openReviewCase = (row: ExceptionRow) => setReview({ cid: String(row.cid), network: reportedReviewNetwork(row), caseRow: row, draft: draftFor(String(row.cid), String(row.id)) });
+  const openReviewCase = (row: ExceptionRow, draft = draftFor(String(row.cid), String(row.id))) => {
+    reviewIntent.current++;
+    setReview({ cid: String(row.cid), network: reportedReviewNetwork(row), caseRow: row, draft });
+  };
+  const openReviewForProposal = (target: ReviewTarget) => {
+    const existing = findOpenReviewCase(target.cid);
+    if (existing) openReviewCase(existing);
+    else if (hasMoreReviewCases) void loadMoreReviewCases(target);
+    else setReview(target);
+  };
   // 已核实被拒的复核：原对象已解锁，原输入留着；「重新核对」和正常入口都只打开复核抽屉带上原输入，人确认后走新的操作编号，不自动提交，不用老号重试。
   const rejectedRows = rejectedReviews.map(record => {
     const original = exceptionObject(JSON.parse(record.body));
@@ -918,9 +958,9 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       label: caseId ? `${label} · 工单 #${caseId}` : `${label} · CID ${text(original.cid)}`,
       // 业务阻断的原因常显在行里，不只放在按钮悬停上（OP-126）。
       text: `查到原操作当时被后台拒绝：${refusal} 记录已解除，原理由已保留。${block ? `现在不能重新核对：${block}。` : "重新核对最新证据后再确认，会用新的操作编号提交。"}`,
-      action: <Button size="sm" disabledReason={block} onClick={() => setReview(caseRow
-        ? { cid: String(caseRow.cid), network: reportedReviewNetwork(caseRow), caseRow, draft }
-        : { cid: String(original.cid), network, draft })}>重新核对</Button>,
+      action: <Button size="sm" disabledReason={block} onClick={() => caseRow
+        ? openReviewCase(caseRow, draft)
+        : openReviewForProposal({ cid: String(original.cid), network, draft })}>重新核对</Button>,
     };
   });
   // 新的在前：同一工单或 CID 取最近一次被拒的原输入。
@@ -935,8 +975,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const manualCase = isExceptionId(manualCid) ? findOpenReviewCase(manualCid) : undefined;
   const openManualReview = () => {
     if (manualReviewBlock) return;
-    if (manualCase) openReviewCase(manualCase);
-    else setReview({ cid: manualCid, draft: draftFor(manualCid) });
+    openReviewForProposal({ cid: manualCid, draft: draftFor(manualCid) });
   };
   const pools = FUNDS_NETWORKS.map(network => ({ network, pool: data ? poolOf(data, network) : undefined }));
   const connected = data?.mode === "PROVIDER" || data?.mode === "provider";
@@ -1075,7 +1114,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           {canManage && <div className="rd-toolbar">
             {/* 标签在框左边，和输入框、按钮同一条线（rubric 28）；输入框撑满这一行，照 D4「按用户查账单」的单框工具条，右边不空一大片（FP-2）。 */}
             <label className="rd-toolbar-note" htmlFor="d1-review-cid">按 CID 发起</label>
-            <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => setManualCid(event.target.value.trim())} /></FilterField>
+            <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => { reviewIntent.current++; setManualCid(event.target.value.trim()); }} /></FilterField>
             <Button size="sm" disabledReason={manualReviewBlock} onClick={openManualReview}>{manualCase ? "打开工单" : "实时核验证据"}</Button>
           </div>}
           {canManage && manualCase && <p className="rd-note" role="status">CID {manualCid} 已有待复核工单 #{text(manualCase.id)}，不能再发起，点「打开工单」在工单里复核或拒绝。</p>}
@@ -1090,8 +1129,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
             </Tr>; })}</tbody>
           </Table>}
-          {reviewCases.length > 0 && reviewCases.length < (data.openReviewCaseCount ?? 0) && <div className="d1-load-more">
-            <Button size="sm" disabled={busy} onClick={() => void loadMoreReviewCases(Number(reviewCases[reviewCases.length - 1].id))}>{reviewMoreError ? "重试" : "加载更早工单"}</Button>
+          {hasMoreReviewCases && <div className="d1-load-more">
+            <Button size="sm" disabled={busy || loading} onClick={() => void loadMoreReviewCases()}>{reviewMoreError ? "重试" : "加载更早工单"}</Button>
             {reviewMoreError && <span className="d1-load-more-error" role="alert">更早的工单加载失败：{reviewMoreError}</span>}
           </div>}
         </div>
