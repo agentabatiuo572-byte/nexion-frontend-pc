@@ -22,6 +22,7 @@ import {
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
+import { canProposeF1RankOverride } from "@/lib/admin/f1-approval";
 import { f1ConditionLabels, listF1PolicyOperations, pendingF1Policy, type F1ConditionField, type F1PolicyDraft, type F1PolicyEditor } from "@/lib/admin/f1-policy-change";
 import { fetchUserProfilesPage } from "@/lib/admin/user360-client";
 import { isF1BenefitField } from "@/lib/admin/f1-rank-benefit";
@@ -76,7 +77,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const owner = useAdminAuth((state) => state.session?.adminId);
   const canWrite = ctx.can("network_f1_write");
   const canProtect = ctx.can("network_f1_permanent_protection");
-  const canPromote = ctx.can("network_f1_promote_user");
+  const canPromote = useAdminAuth(({ session }) => !!session && canProposeF1RankOverride(session.authorities));
   const canReissue = ctx.can("network_f1_reward_reissue");
   const canReverse = ctx.can("network_f1_reward_reverse");
   const ids = useTabIds();
@@ -90,10 +91,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const settledPolicies = useFReconfirmations("f1-policy");
   const [confirm, setConfirm] = useState<F1Confirm | null>(null);
   const v8Review = ctx.v8Review;
-  const canApproveV8 = useAdminAuth(({ session }) => !!session
-    && session.authorities.includes("network_f1_promote_user")
-    && session.authorities.includes("platform_a2_write"));
-  const canWithdrawV8 = useAdminAuth(({ session }) => !!session && canApproveV8
+  const canWithdrawV8 = useAdminAuth(({ session }) => !!session && canPromote
     && canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit"));
   const salaryPresent = ctx.f1SalaryFieldPresent === true;
   const salaryTabAvailable = ctx.f1SalaryFieldPresent !== false;
@@ -298,7 +296,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       {view === "v8" || view === "salary" ? recovery : null}
       {tabBar}
       <div {...ids.panel(view)} className="f1-view">
-        {view === "v8" && v8Review ? <F1V8Review ctx={ctx} state={v8Review} v8={undefined} canApprove={canApproveV8} onApprove={openV8Approve} />
+        {view === "v8" && v8Review ? <F1V8Review ctx={ctx} state={v8Review} v8={undefined} canApprove={canPromote} onApprove={openV8Approve} />
           : view === "salary" ? <F1SalaryClaims ctx={ctx} rows={rows} />
             : view === "promotions" ? <F1PromotionHistory ctx={ctx} rows={rows} canPromote={false} onOverride={() => {}} />
               : view === "payouts" ? <F1PayoutHistory ctx={ctx} rows={rows} canReissue={false} canReverse={false} openConfirm={setConfirm} />
@@ -655,7 +653,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
           {ctx.f1Error && <Notice tone="danger" title="刚才重新读取失败，下面是上一次读到的内容" action={<Button size="sm" onClick={() => void ctx.refreshF1Membership()}>重试</Button>}>{ctx.f1Error}</Notice>}
           {ladder}{detail}{shared}
         </>}
-        {view === "v8" && v8Review && <F1V8Review ctx={ctx} state={v8Review} v8={rows.find((row) => row.v === "V8")} canApprove={canApproveV8} onApprove={openV8Approve} />}
+        {view === "v8" && v8Review && <F1V8Review ctx={ctx} state={v8Review} v8={rows.find((row) => row.v === "V8")} canApprove={canPromote} onApprove={openV8Approve} />}
         {view === "salary" && <F1SalaryClaims ctx={ctx} rows={rows} />}
         {view === "promotions" && <F1PromotionHistory ctx={ctx} rows={rows} canPromote={canPromote} onOverride={() => openOverride()} />}
         {view === "payouts" && <F1PayoutHistory ctx={ctx} rows={rows} canReissue={canReissue} canReverse={canReverse} openConfirm={setConfirm} />}
