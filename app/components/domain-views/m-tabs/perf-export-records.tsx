@@ -10,9 +10,10 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ExportAuditLink } from "./perf-export";
 import { maskingLabel } from "@/app/components/export-masking-choice";
-import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
+import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportSubmitted, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
 import { exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import "./m1-export.css";
 
@@ -59,9 +60,9 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     [pendingSubmit, ports.canShowOriginalSubmit, refreshKey, visibilityRetry]);
   const [visibleSubmit, setVisibleSubmit] = useState<typeof visibilityRead>();
   const [receiptVisibility, setReceiptVisibility] = useState<{ key: string; refreshKey: number; retry: number; visible: boolean }>();
-  const [answers, setAnswers] = useState<Record<string, { tag: ReactNode; line: string }>>({});
+  const [answers, setAnswers] = useState<Record<string, { tag: ReactNode; line: string; receipt?: readonly ExportSubmitted[] }>>({});
   const [querying, setQuerying] = useState<string | null>(null);
-  const [settled, setSettled] = useState<{ key: string; label: string; text: string; taskId?: string; mine?: boolean }[]>([]);
+  const [settled, setSettled] = useState<{ key: string; label: string; text: string; taskId?: string; mine?: boolean; receipt?: readonly ExportSubmitted[] }[]>([]);
   const verifiedReceipt = receiptVisibility && receiptVisibility.key === pendingSubmit?.operationId && receiptVisibility.refreshKey === refreshKey && receiptVisibility.retry === visibilityRetry
     ? receiptVisibility : undefined;
   const hidePendingScope = !pendingSubmit || querying === pendingSubmit.operationId
@@ -187,12 +188,12 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       const visible = found.originalView !== undefined;
       setReceiptVisibility({ key, refreshKey, retry: visibilityRetry, visible });
       if (found.kind === "matched") {
-        setSettled(list => [{ key, label: "提交导出", text: exportReceiptSummary(found.rows), mine: true }, ...list]);
+        setSettled(list => [{ key, label: "提交导出", text: exportReceiptSummary(found.rows), mine: true, receipt: found.rows }, ...list]);
         setRefresh(value => value + 1);
         // 只有待确认区的页面（没有负责组）：查到申请后重读一次能看什么，页面换成「我的申请」。
         if (recoveryOnly) ports.invalidateAccess();
       } else if (found.kind === "partial") {
-        setAnswers(map => ({ ...map, [key]: { tag: acceptedTag, line: EXPORT_PARTIAL_RECEIPT + exportVisibleReceiptSummary(found.rows) } }));
+        setAnswers(map => ({ ...map, [key]: { tag: acceptedTag, line: EXPORT_PARTIAL_RECEIPT + exportVisibleReceiptSummary(found.rows), receipt: found.rows } }));
         setRefresh(value => value + 1);
         if (recoveryOnly && found.rows.length) ports.invalidateAccess();
       } else if (found.kind === "check-failed" || found.kind === "pending" && original.acceptedRequestId) {
@@ -204,7 +205,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       else if (!original.acceptedRequestId) stillUnknown(key, found.kind === "missing" ? "找不到本标签页保存的原操作。"
         : found.expired ? "还没查到这次提交的结果。" : "还没查到这次提交的结果，先保持锁定，稍后再查。");
     }, error => {
-      if (isSupportSessionExpired(error)) return;
+      if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       if (!original.acceptedRequestId) stillUnknown(key, "这次查询没连上，原操作还没确定。稍后再点「查询原操作」。");
     }).finally(() => setQuerying(null));

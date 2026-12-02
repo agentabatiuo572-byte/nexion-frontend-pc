@@ -24,6 +24,7 @@ import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } 
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { fetchExportMaskingOptions } from "@/lib/admin/export-masking";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
@@ -550,12 +551,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       </Facts>,
       content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
+        const requestEpoch = adminAuthLifecycleEpoch();
         try {
           const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
+          if (requestEpoch !== adminAuthLifecycleEpoch() || !adminAuthActivityAllowed()) throw new AdminAuthEpochChangedError();
           setExportReceipt(receipt);
           ctx.toast(`已下载 ${receipt.filename} · 共 ${receipt.rowCount} 行`);
         } catch (error) {
-          if (isF5UnmaskedExportForbidden(error)) {
+          if (requestEpoch === adminAuthLifecycleEpoch() && adminAuthActivityAllowed() && isF5UnmaskedExportForbidden(error)) {
             setMaskingOptions(undefined);
             setMaskingRevision(value => value + 1);
           }
