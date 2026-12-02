@@ -1198,9 +1198,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Fact k="导出条数" lead unit="条">{countText(EXPORT_MAX_ROWS)}</Fact>
               <Fact k="符合条件">{countText(dialog.total)} 条</Fact>
               <Fact k="导出上限" tone="warn">只导出最新注册的 {countText(EXPORT_MAX_ROWS)} 条，其余请缩小范围</Fact>
-            </> : dialog.mode === "new" ? (
+            </> : dialog.mode === "new" ? <>
               <Fact k="名单条数" lead unit="条">{countText(dialog.total)}</Fact>
-            ) : pending && (
+              {/* 每次导出都写行数上限（TX-18），不只在超出时写。 */}
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条，超过只导出最新注册的 {countText(EXPORT_MAX_ROWS)} 条</Fact>
+            </> : pending && (
               <Fact k="发起时间">{businessStamp(pending.createdAt)}（{businessZone().label}）</Fact>
             )}
             <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
