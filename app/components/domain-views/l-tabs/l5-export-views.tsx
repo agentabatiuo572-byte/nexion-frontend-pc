@@ -107,7 +107,7 @@ export function taskStatus(task: LExportTask): { label: string; tone: StateTone;
 export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTask; unknown?: boolean; held?: boolean; rerun?: RerunOutcome }) {
   // 资金明细重新发起还没核对完：列表的状态不作数，只写这条重新发起的结果（和页面上方那一行同名，DT-14）。
   if (rerun) return <span className="l5-status">{rerun === "MASKING_CONFLICT"
-    ? <StatusTag tone="warn" explain="重新发起后，系统给的模式和原申请不一样，文件没有交付；这份任务不能下载，要文件请新建一次导出。">模式不符</StatusTag>
+    ? <StatusTag tone="warn" explain={`重新发起后，系统给的模式和原申请不一样，文件没有交付；这份任务不能下载，要文件请到「${pageName(SOURCE_PAGE.FINANCE_AGG, "财务报表")}」再导出。`}>模式不符</StatusTag>
     : <StatusTag tone="warn" icon={CircleHelp} explain="重新发起时没收到确定结果，文件模式还没核对，暂不能下载。先在页面上方查询原操作。">结果未知</StatusTag>}</span>;
   // 文件在、但模式没核对上（冲突或没确认）：不写「可下载」，原因写在这一行的操作列。
   const status = held && task.st === "READY"

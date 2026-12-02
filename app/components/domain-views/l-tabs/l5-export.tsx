@@ -1079,7 +1079,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (t.supported && accessBlock && blockedVerb) out.push(<span key="access" className="l5-weak">{accessText[accessBlock](blockedVerb)}</span>);
     // 资金明细重新发起还没核对完：下载收起，就地写原因和下一步（OP-126）；权限原因优先，和 download.reason 同一顺序。
     if (t.supported && !accessBlock && availability.financeRerunBlock && effActs(t).includes("download")) out.push(
-      <span key="rerun" className="l5-weak">{availability.financeRerun?.outcome === "MASKING_CONFLICT" ? "重新发起后模式不符，要文件请新建一次导出" : "重新发起结果未知，先在页面上方查询原操作"}</span>,
+      <span key="rerun" className="l5-weak">{availability.financeRerun?.outcome === "MASKING_CONFLICT" ? `重新发起后模式不符，要文件请到「${l3Name}」再导出` : "重新发起结果未知，先在页面上方查询原操作"}</span>,
     );
     if (t.supported && ["READY", "EXPIRED", "FAILED"].includes(st) && !t.snapshotAvailable) out.push(<span key="nofile" className="l5-weak">没有文件，不能下载</span>);
     if (acts.includes("download") && canAccessTask) out.push(
