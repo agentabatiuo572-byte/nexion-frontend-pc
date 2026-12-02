@@ -29,6 +29,8 @@ export function Explain({ label, content, rows, side, align, children }: { label
   const pinned = useRef(false);
   /** 点击或键盘打开的，关掉后焦点回到图标；悬停打开的不动焦点（CP-45）。pinned 在关的时候先被清掉，所以单独记。 */
   const focusBack = useRef(false);
+  /** Esc 或滚动缩放收起时由这里把焦点还给图标（不滚动页面）；Radix 自己还焦点会在点过图标后漏掉、或把滚走的页面拉回（F06、F07）。 */
+  const quietClose = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const clear = () => window.clearTimeout(timer.current);
   useEffect(() => clear, []);
@@ -37,11 +39,13 @@ export function Explain({ label, content, rows, side, align, children }: { label
     // 滚动和缩放即收起（CP-45「迁移后必须保留」），气泡自己里面的滚动不算。
     const hide = (event: Event) => {
       if (event.target instanceof Node && bubble.current?.contains(event.target)) return;
-      clear(); pinned.current = false; setOpen(false);
+      clear(); pinned.current = false; quietClose.current = true; setOpen(false);
     };
+    const viewport = window.visualViewport;
     window.addEventListener("scroll", hide, { capture: true, passive: true });
     window.addEventListener("resize", hide);
-    return () => { window.removeEventListener("scroll", hide, { capture: true }); window.removeEventListener("resize", hide); };
+    viewport?.addEventListener("resize", hide);
+    return () => { window.removeEventListener("scroll", hide, { capture: true }); window.removeEventListener("resize", hide); viewport?.removeEventListener("resize", hide); };
   }, [open]);
   useLayoutEffect(() => {
     if (!open) return;
@@ -91,7 +95,13 @@ export function Explain({ label, content, rows, side, align, children }: { label
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content ref={bubble} className="rd-pop" side={field ? fieldPlacement.side : side} align={align} style={field ? { maxWidth: fieldPlacement.maxWidth } : undefined} sideOffset={6} collisionPadding={12} {...hover} onOpenAutoFocus={(event) => { if (!pinned.current) event.preventDefault(); }}
-          onCloseAutoFocus={(event) => { if (!focusBack.current) event.preventDefault(); focusBack.current = false; }}>
+          onEscapeKeyDown={() => { quietClose.current = true; }}
+          onCloseAutoFocus={(event) => {
+            const back = focusBack.current, quiet = quietClose.current;
+            focusBack.current = false; quietClose.current = false;
+            if (!back) { event.preventDefault(); return; }
+            if (quiet) { event.preventDefault(); trigger.current?.focus({ preventScroll: true }); }
+          }}>
           {content}
           {shown.length > 0 && (
             <dl className="rd-pop-rows" data-after={content ? "" : undefined}>

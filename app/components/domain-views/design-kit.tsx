@@ -4148,7 +4148,12 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     } catch (error) {
       if (controller.signal.aborted || closeOnPermissionDenied(error)) return false;
       if (review.isConflict(error)) enterEditConflict();
-      else setEditReview({ kind: "error", message: displayAdminReadError(error), attempt, rejected: !refresh && !!review.isValueRejected?.(error) });
+      else {
+        // 读到最新之后，拟改值被明确拒绝（例如别人已改成同一个值）：不算读失败，解开让人在最新基线上改拟改值，理由按 OP-97 清空（F08）。
+        const rejected = !!review.isValueRejected?.(error);
+        if (refresh && rejected) setReason("");
+        setEditReview({ kind: "error", message: displayAdminReadError(error), attempt: rejected ? { ...attempt, refresh: false } : attempt, rejected });
+      }
       return false;
     } finally {
       reviewRequest.current = null;
