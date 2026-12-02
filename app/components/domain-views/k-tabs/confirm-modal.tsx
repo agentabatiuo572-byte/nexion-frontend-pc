@@ -126,7 +126,8 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
     try { await pendingRecovery.query(); }
     catch (cause) {
       if (cause instanceof ConfirmReadConflict) {
-        setReason(""); setReadConflict(cause);
+        setReason(cause.review ? reason : "");
+        setReadConflict(cause);
         if (!cause.review) setError(displayAdminError(cause));
       } else if (cause instanceof PendingConfirmRejected) {
         setReason(""); setError(displayAdminError(cause));
