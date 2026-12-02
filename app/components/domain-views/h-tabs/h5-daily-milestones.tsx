@@ -666,7 +666,14 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       coverageLead={mc.coverageLead}
       coverageCheck={mc.coverageCheck}
       reasonPlaceholder={mc.reasonPlaceholder}
-      onClose={() => setMc(current => current === mc ? null : current)}
+      onClose={() => {
+        if (confirmation.current !== mc) return;
+        setMc(current => current === mc ? null : current);
+        if (mc.conflict && !fresh.current) {
+          setStale(mc.conflict);
+          void reload();
+        }
+      }}
       onConfirm={async (reason, newValue, businessValue) => {
         try {
           const original = mutations.record(mc.target);
