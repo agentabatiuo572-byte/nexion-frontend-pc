@@ -851,7 +851,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 导出内容（OP-116、B180）：新导出按这次的选择，原操作按当时存下的选择（旧记录没存，按脱敏重试）。
   const exportPhoneMasked = dialog?.mode === "pending" ? pending?.masked ?? true : exportOptions?.maskingSelectable === true ? exportMasked : true;
   // 列数和后端一致：权限范围的 15 / 9 列，带专属客服两列时再加 2（超管 17、客服主管 11）。旧后端（没有 exportOptions）照旧写「脱敏 CSV」。
-  const exportFile = `${(fullExport ? 15 : 9) + (exportOptions?.advisorColumns ? 2 : 0)} 列${!exportOptions && exportPhoneMasked ? "脱敏 " : " "}CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
+  const exportFile = !exportOptions ? (fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV")
+    : `${(fullExport ? 15 : 9) + (exportOptions.advisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport ? (canOpenDetail ? undefined : "你的账号不能打开用户详情")
     : `你只能查看；导出名单需要「导出脱敏用户清单」权限${canOpenDetail ? "" : "；你的账号不能打开用户详情"}`;
