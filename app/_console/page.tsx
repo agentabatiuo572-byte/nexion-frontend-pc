@@ -15,7 +15,7 @@ import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
-import { B0_BANK_REVIEW_PATH, b0Blocks } from "@/lib/admin/b0-access";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0PromotionUnfulfilled, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
@@ -77,8 +77,9 @@ export default function CommandCenter() {
   const [exportConfirm, setExportConfirm] = useState<{ adminId: number; snapshotJson: string } | null>(null);
   const canExport = session?.role === "superadmin" && session.authorities.includes("overview_b0_export");
   const pendingExport = session ? pendingB0Export(session.adminId) : undefined;
-  const blocks = useMemo(() => b0Blocks(session?.authorities ?? []), [session?.authorities]);
   const reach = useReach();
+  const blocks = useMemo(() => b0Blocks(session?.authorities ?? [], session?.role ?? "",
+    reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes), [session?.authorities, session?.role, session?.supportReadModes, reach]);
   const canShowBankReview = blocks.bankManualReview && reach(B0_BANK_REVIEW_PATH);
 
   const [refreshKey, setRefreshKey] = useState(0);
@@ -100,7 +101,7 @@ export default function CommandCenter() {
   const systemProcessing = useBlock(countSystemProcessing, blocks.withdrawals, refreshKey);
   const orphaned = useBlock(countOrphaned, blocks.withdrawals && reach("/finance/withdrawals"), refreshKey);
   // 有 M 读权限但没有客服读取范围的账号，接口回 403，这一行不出现，不算读取失败。
-  const canReadSupportTodo = blocks.support && Boolean(session?.supportReadModes?.length) && reach("/service/overview");
+  const canReadSupportTodo = blocks.support;
   const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey);
   const canReadJ1 = blocks.j1 && reach("/emergency/kill-switch");
   const j1 = useJ1DutyAlerts(canReadJ1);

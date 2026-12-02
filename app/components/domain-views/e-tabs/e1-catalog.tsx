@@ -290,7 +290,10 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
   // FEAT-DEV02b 置换侧抢先购(上架参数配置项,默认关):多字段弹窗,双 select 可枚举不手输。
   const earlyEnabled = ctx.pE("E.release.earlyAccess.enabled");
   const earlyLead = ctx.pE("E.release.earlyAccess.leadDays");
-  const adjEarlyAccess = () =>
+  const earlyAccessBlocked = ctx.locked("device_release_early_access", "trade-in")
+    ? "此对象有待审批或待核对的操作" : writeBlock({ op: "early-access" });
+  const adjEarlyAccess = () => {
+    if (earlyAccessBlocked) return;
     ctx.openActionConfirm({ briefKind: "config",
       name: "调整升级置换抢先购", op: "early-access", amplify: false,
       businessForm: {
@@ -307,6 +310,7 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
       ],
       detail: "开启后可提前换购；关闭后等待正式上架。",
     });
+  };
 
   const openGateEditor = (g?: E1GenerationRelease) => {
     if (phaseOptions.length === 0) {
@@ -502,7 +506,7 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
     })}</section>}
     <>
       <div id="e1-open-plan"><Fold title="商品开放计划" summary={ctx.e1Gates ? `${releases.length} 条上架条件 · ${available ? `${gated} 条尚未开放` : "商品目录未读取，开放状态待核对"}` : "上架条件未读取"} icon={SlidersHorizontal} open={planOpen} onOpenChange={setPlanOpen} explain="强制提前开放只跳过运营月数，阶段与设备资格仍须满足。异常条件在商品卡常显。">
-        <ConfigList label="升级置换抢先购"><ConfigRow name="升级置换抢先购" value={ctx.earlyReady ? `${earlyEnabled} · 提前 ${earlyLead} 天` : "— · 当前设置未读取"} what="旧设备换新时的提前购买窗口" when="批准后供之后换购判断" effect="只影响升级置换，不改变普通购买" action={canWrite ? <Button size="sm" disabledReason={writeBlock({ op: "early-access" })} onClick={adjEarlyAccess}>调整</Button> : undefined} /></ConfigList>
+        <ConfigList label="升级置换抢先购"><ConfigRow name="升级置换抢先购" value={ctx.earlyReady ? `${earlyEnabled} · 提前 ${earlyLead} 天` : "— · 当前设置未读取"} what="旧设备换新时的提前购买窗口" when="批准后供之后换购判断" effect="只影响升级置换，不改变普通购买" action={canWrite ? <Button size="sm" disabledReason={earlyAccessBlocked} onClick={adjEarlyAccess}>调整</Button> : undefined} /></ConfigList>
         {!ctx.earlyReady && <BlockState retryKey="e1-catalog-464" compact state={ctx.earlyLoading ? "loading" : "error"} title={ctx.earlyLoading ? "正在加载抢先购设置…" : "抢先购设置暂时读不到"} detail={ctx.earlyLoading ? undefined : `${ctx.earlyError ?? "当前设置未读取"}；只暂停抢先购调整，其他商品操作不受此项影响`} onRetry={ctx.earlyLoading ? undefined : () => ctx.refreshE1("early")} />}
         <div className="rd-toolbar"><Segments value={planView} onChange={v => { setPlanView(String(v)); setPlanSku(""); }} label="开放计划视图" items={[{ value: "plan", label: "商品开放计划" }, { value: "phases", label: "阶段设置" }]} />{canWrite && (planView === "plan" ? <Button disabledReason={writeBlock({ op: "generation-gate-save" }) || (!phaseOptions.length ? "请先配置阶段" : !gateSkuOptions.length ? "所有商品都已设置上架条件" : undefined)} onClick={() => openGateEditor()}>+ 新增上架条件</Button> : <Button disabledReason={writeBlock({ op: "phase-save" })} onClick={() => openPhaseEditor()}>+ 新增阶段</Button>)}</div>
         {!ctx.e1Gates ? <BlockState retryKey="e1-catalog-466" compact state={ctx.gatesLoading ? "loading" : "error"} title="开放阶段与上架条件未读取" detail="读取成功前不能提交修改" onRetry={ctx.gatesLoading ? undefined : () => ctx.refreshE1("gates")} /> : planView === "plan" ? <Table label="商品开放计划" className={`e1-plan-table${canWrite ? "" : " e1-readonly-table"}`}><thead><tr><Th>商品</Th><Th align="right">计划开放</Th><Th>当前状态</Th><Th>阶段</Th><Th>设备资格</Th>{canWrite && <Th sticky="end">操作</Th>}</tr></thead><tbody>

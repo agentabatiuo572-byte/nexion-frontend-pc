@@ -1261,7 +1261,7 @@ I2 名称同步（2026-11-15）：本页现名「消息推送」，管发到 App
 | 入金总额 | `finance_d1_read` |
 | 提现总额 | `finance_d2_read` |
 | 净入金 | 同时有 `finance_d1_read` 和 `finance_d2_read` |
-| 销售额 | `bi_l3_read`、`device_e4_read`、`overview_b0_sales_read` 任一；分项另需 `bi_l3_read` |
+| 销售额 | `bi_l3_read`、`overview_b0_sales_read` 任一，或非客服账号有 `device_e4_read`（客服的订单进度读权按客服范围看订单，后端 B183，不带出全平台销售额，后端 B184）；分项另需 `bi_l3_read`；卡上「查看订单进度」要有订单进度菜单和 `device_e4_read` |
 | 新注册 | `user_c1_read` |
 | 活跃用户 | `bi_l1_read` |
 | 资金进出内的今日提现申请 | `bi_l3_read` |
