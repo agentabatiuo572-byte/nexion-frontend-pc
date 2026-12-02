@@ -701,11 +701,11 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
     : form.conflict ? "请先读取最新代金券。" : blockNew(form.voucher?.id)
       ?? (!dirty && form.voucher ? "还没有改动" : undefined));
   const reviewForm = (after?: () => void) => {
-    if (!form || formBlocked || Object.keys(formErrors(form.value)).length > 0) return;
+    if (!form || formBlocked || Object.keys(formErrors(form.value, form.voucher)).length > 0) return;
     if (form.voucher) reviewEdit(form, form.voucher, after);
     else reviewAdd(form, after);
   };
-  const formErrorsList = form ? Object.values(formErrors(form.value)) : [];
+  const formErrorsList = form ? Object.values(formErrors(form.value, form.voucher)) : [];
   const formDrawer = form && <>
     <H7VoucherForm key={form.key} voucher={form.voucher} baseline={form.baseline} value={form.value} dirty={dirty}
       blocked={formBlocked || undefined} busy={submittingForm} skuOptions={skuOptions} skuLabels={skuLabels} toMs={toMs}

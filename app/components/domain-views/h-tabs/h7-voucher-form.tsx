@@ -2,12 +2,13 @@
 
 /**
  * H7 新增、编辑代金券的填写抽屉：左边按券的类型切换要填的项，右边随填随看「这张券最后是什么意思」。
- * 只收集表单值（和原来共用确认框里 voucher-config 表单同样的键和字符串值），校验规则照原表单一条不改；
+ * 收集表单值并在进入确认前检查（使用和原 voucher-config 表单同样的键和字符串值）；
  * 点「下一步」后由页面打开确认框写理由，提交内容仍由页面原来的 parseVoucher 生成。
  */
 import { useMemo, useState, type ReactNode } from "react";
 import { BellOff, CircleSlash, Layers, Lock, Ticket } from "lucide-react";
 import { Button, Check, CheckGroup, Decision, Drawer, Field, Fold, Input, Notice, NumberInput, Segments, StatusTag } from "@/app/components/rd";
+import { displayAdminError } from "@/lib/admin/error-messages";
 import { h7DateFacts, h7Stamp, h7EditedDateMs, H7_TIME_ZONE } from "@/lib/admin/h7-voucher-time";
 import { validateH7VoucherMoneyPrecision } from "@/lib/admin/h7-voucher-money";
 import { MergeNotice } from "../i-tabs/i5-writes";
@@ -50,7 +51,7 @@ export function initialForm(v?: H7Voucher, toDateInput?: (ms: number) => string)
 }
 
 /** 按字段归位；金额精度和输入提示、提交前检查保持一致。 */
-export function formErrors(state: H7FormValue): Record<string, string> {
+export function formErrors(state: H7FormValue, original?: H7Voucher): Record<string, string> {
   const e: Record<string, string> = {};
   if (!state.name?.trim()) e.name = "请填写名称";
   if (!state.type?.trim()) e.type = "请选择类型";
@@ -67,6 +68,11 @@ export function formErrors(state: H7FormValue): Record<string, string> {
     if (key === "amountUSD" && state.type !== "fixed") continue;
     const hint = precisionHint(state[key]);
     if (hint && !e[key]) e[key] = hint;
+  }
+  const startAt = h7EditedDateMs(state.startDate, original?.startAt);
+  const endAt = h7EditedDateMs(state.endDate, original?.endAt, true);
+  if (startAt > 0 && endAt > 0 && endAt < startAt) {
+    e.dateRange = displayAdminError("VOUCHER_TIME_RANGE_INVALID");
   }
   const surfs = (state.claimSurfaces ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   if (surfs.some((s) => !(SURFACES as readonly string[]).includes(s))) e.claimSurfaces = "领取入口只能选首页、商城、我的、收益";
@@ -162,7 +168,7 @@ export function voucherDraftKeys(base: H7FormValue, draft: H7FormValue, voucher?
   const before = parseVoucher(base, "", 1, voucher);
   const after = parseVoucher(draft, "", 1, voucher);
   const keys = new Set(fieldChanges(before, after));
-  for (const key of Object.keys(formErrors(draft))) {
+  for (const key of Object.keys(formErrors(draft, voucher))) {
     if (base[key] !== draft[key]) keys.add(key);
   }
   return keys;
@@ -262,7 +268,7 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
   const typeLocked = !!voucher && voucher.issuedCount > 0;
   // 转盘专发券的入口不能改：换成锁定标签，保存时原样带回存的入口。
   const wheelOnly = voucher?.wheelOnly === true;
-  const errors = useMemo(() => formErrors(value), [value]);
+  const errors = useMemo(() => formErrors(value, voucher), [value, voucher]);
   const shown = attempted ? errors : {};
   const locked = !!recovery || busy;
   const set = (key: string, next: string) => { if (!locked) onChange({ ...value, [key]: next }); };
@@ -296,7 +302,8 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
       <Drawer open wide data-h7-form="" onClose={onClose} busy={busy} keepOnControls={dirty || locked} title={voucher ? "编辑代金券" : "新增代金券"} sub={voucher?.name ?? "保存后立即生效"} icon={Ticket} tone="role-4"
         explain="左边填，右边随时看这张券最后是什么意思。点「下一步」后核对改动、写理由再保存；保存后立即生效，不走审批。"
         footer={<Decision note={attempted && missing.length ? `还有 ${missing.length} 项要改：${missing.join("；")}` : blocked ?? (voucher && changed.length ? `改了 ${changed.length} 项` : undefined)}
-          primary={<Button variant="primary" disabledReason={blocked} onClick={review}>下一步：核对并保存</Button>}
+          primary={<Button variant="primary" disabledReason={blocked ?? errors.dateRange}
+            onBlockedClick={blocked ? undefined : () => setAttempted(true)} onClick={review}>下一步：核对并保存</Button>}
           others={<Button onClick={onClose} disabled={busy}>取消</Button>} />}>
         <div className="rd-split h7-form-split" data-detail="" data-preview="">
           <div className="h7-form">
