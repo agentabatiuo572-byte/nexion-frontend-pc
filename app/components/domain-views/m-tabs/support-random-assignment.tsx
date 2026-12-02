@@ -11,6 +11,7 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { Modal, Button, Facts, Fact, Field, Textarea, Check, Notice, Fold, Table, Th, Td, Tr, Segments, StatusTag } from "@/app/components/rd";
+import { useMOperationReason } from "./m-operation-reason";
 
 type RandomPending = PendingMutationRecord & { actorId: number; payload: { previewId: string; expectedRulesVersion: number; reason: string }; customers: SupportBindingPoolItem[]; preview: RandomPreview };
 export const randomAssignmentCommands = createPendingMutationStore<RandomPending>({ storageKey: "nexion-support-random-assignment", retainExpiredRecords: true, isValidRecord: r => Number.isSafeInteger(r.actorId) && Boolean(r.payload?.previewId) && Array.isArray(r.customers) && Array.isArray(r.preview?.customers) });
@@ -26,6 +27,8 @@ export function SupportRandomAssignment({ customers, onClose, onDone }: { custom
   const [result, setResult] = useState<RandomResult | null>(null), [pending, setPending] = useState<RandomPending | null>(null), [notReceived, setNotReceived] = useState(false);
   const [list, setList] = useState("included"), [previewUnknown, setPreviewUnknown] = useState(false), [reasonLeft, setReasonLeft] = useState(false);
   const mounted = useRef(true), [draftOwner, setDraftOwner] = useState(0);
+  const reasonRule = useMOperationReason(!!actorId && draftOwner === actorId && !pending && !result, reason);
+  const reasonError = reasonLeft && !pending ? reasonRule.fieldError : undefined;
   const stamp = () => { const s = useAdminAuth.getState(); return `${s.authEpoch}:${s.session?.adminId}`; };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
@@ -71,7 +74,7 @@ export function SupportRandomAssignment({ customers, onClose, onDone }: { custom
     } finally { if (mounted.current && owner === stamp()) setBusy(false); }
   }
   async function confirm() {
-    if (busy || pending || !preview?.count || !ack || reason.trim().length < 8 || reason.trim().length > 200 || Date.parse(preview.expiresAt) <= Date.now()) return;
+    if (busy || pending || !preview?.count || !ack || !reasonRule.ok || Date.parse(preview.expiresAt) <= Date.now()) return;
     const fingerprint = `${actorId}:random`, commandKey = crypto.randomUUID();
     randomAssignmentCommands.remember(fingerprint, commandKey, { actorId, payload: { previewId: preview.id, expectedRulesVersion: preview.rulesVersion, reason: reason.trim() }, customers, preview });
     const record = randomAssignmentCommands.list().find(r => r.commandKey === commandKey)!;
@@ -95,11 +98,11 @@ export function SupportRandomAssignment({ customers, onClose, onDone }: { custom
     } finally { if (mounted.current && owner === stamp()) setBusy(false); }
   }
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
-  const selected = pending?.customers ?? customers, expired = pending && !canReplayGroupCommand(pending), reasonOk = reason.trim().length >= 8 && reason.trim().length <= 200;
+  const selected = pending?.customers ?? customers, expired = pending && !canReplayGroupCommand(pending);
   // 从本标签页恢复的理由这次没有打字，弹窗看不出填过：按实际有没有理由算，Esc 和点空白都不关（OP-46）。结果页和原操作待确认时理由已锁定，不算。
   return <Modal title={result ? "逐客随机分配结果" : "随机分配客户"} wide busy={busy} dirty={!result && !pending && reason.trim() !== ""} onClose={onClose} footer={<>
     <Button disabled={busy} onClick={onClose}>{result ? "关闭结果" : "取消"}</Button>
-    {pending ? <>{notReceived && !expired && <Button disabled={busy} onClick={() => void send(pending, true)}>按原操作重试</Button>}<Button variant="primary" loading={busy} onClick={() => void query()}>查询原操作</Button></> : !result && <Button variant="primary" disabled={!preview?.count || !ack || !reasonOk || busy || Date.parse(preview.expiresAt) <= Date.now()} onClick={() => void confirm()}>确认随机分配 {preview?.count ?? "—"} 位</Button>}
+    {pending ? <>{notReceived && !expired && <Button disabled={busy} onClick={() => void send(pending, true)}>按原操作重试</Button>}<Button variant="primary" loading={busy} onClick={() => void query()}>查询原操作</Button></> : !result && <Button variant="primary" disabled={!preview?.count || !ack || !reasonRule.ok || busy || Date.parse(preview.expiresAt) <= Date.now()} onClick={() => void confirm()}>确认随机分配 {preview?.count ?? "—"} 位</Button>}
   </>}>
     <div className="m1-command-form">
     {pending && <Notice tone="warn">原操作结果未知，名单和理由已锁定，不能重新抽签。{expired && "已超过 24 小时，只能查询和核对，不能重新发送。"}</Notice>}
@@ -114,7 +117,7 @@ export function SupportRandomAssignment({ customers, onClose, onDone }: { custom
       {(list === "included" ? !selected.length : !preview?.excluded.length) ? <p className="rd-note" role="status">{list === "included" ? "原名单没有客户。" : !preview ? busy ? "正在生成预览…" : "还没有预览，生成后显示排除的客户。" : "这次没有排除的客户。"}</p> : <Table label="随机预览名单"><thead><Tr><Th>客户</Th><Th>编码</Th><Th>结果</Th></Tr></thead><tbody>{list === "included" ? selected.map(c => <Tr key={c.customerId}><Td>{operatorNicknameText(c.displayName || "") || `客户 ${c.customerId}`}</Td><Td>{m1CustomerCode(c.customerId)}</Td><Td>{preview ? preview.customers.some(v => v.id === c.customerId) ? "纳入预览" : "已排除" : "待核对"}</Td></Tr>) : preview?.excluded.map(c => { const known = selected.find(item => String(item.customerId) === String(c.customerId)); return <Tr key={c.customerId}><Td>{known ? operatorNicknameText(known.displayName || "") || `客户 ${c.customerId}` : `客户 ${c.customerId}`}</Td><Td>{m1CustomerCode(String(c.customerId))}</Td><Td>{exclusionLabels[c.reason] ?? "当前不符合条件，请核对客户池"}</Td></Tr>; })}</tbody></Table>}
       {preview && <Fold inset title="技术信息" summary="规则版本与操作编号"><Facts><Fact k="规则版本">{preview.rulesVersion}</Fact>{pending && <Fact k="操作编号">{pending.commandKey}</Fact>}</Facts></Fold>}
       {!pending && (previewUnknown || !preview && error || preview && Date.parse(preview.expiresAt) <= Date.now()) && <Notice tone="warn" action={<Button disabled={busy} onClick={() => void generatePreview()}>{previewUnknown || preview ? "重新生成预览" : "重新读取原名单"}</Button>}>重新读取原名单后生成新快照，旧预览的确认作废；这会生成新的预览。</Notice>}
-      <Field label="处理理由" required help={reasonLeft && !reasonOk ? undefined : "请填写 8–200 字，将记入操作记录。"} error={reasonLeft && !reasonOk ? "请填写 8–200 字的处理理由。" : undefined}>{control => <Textarea {...control} rows={3} value={reason} maxLength={200} count={`${reason.trim().length}/200`} disabled={busy || Boolean(pending)} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
+      <Field label="处理理由" required help={pending || reasonError ? undefined : reasonRule.hint} error={reasonError}>{control => <Textarea {...control} rows={3} value={reason} maxLength={200} count={reasonRule.count} disabled={busy || Boolean(pending)} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
       <Check checked={ack || Boolean(pending)} disabled={busy || Boolean(pending)} onChange={e => setAck(e.target.checked)} label="已核对人数、排除项和新继承段规则，只处理此名单。" />
     </>}
     </div>
