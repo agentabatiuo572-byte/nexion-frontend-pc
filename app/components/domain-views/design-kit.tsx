@@ -1694,7 +1694,14 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
       if (state[`stepConfirm.${index}`] !== "true") missing.push(`确认第 ${index + 1} 步`);
     });
   } else if (spec.kind === "export-wizard") {
-    ["exportType", "fields", "piiLevel", "maskPolicy", "recipient", "ticket"].forEach((k) => needs(k, k));
+    // 缺项写框里看得到的字段名（两种画法字段名相同），不写旧的键名翻译。
+    const aggregateOnly = spec.mode === "aggregate-only";
+    needs("exportType", "导出类型");
+    needs("fields", aggregateOnly ? "汇总字段" : "导出字段");
+    needs("piiLevel", aggregateOnly ? "数据范围" : "个人隐私信息范围");
+    needs("maskPolicy", "隐私保护方式");
+    needs("recipient", "接收人 / 用途");
+    needs("ticket", aggregateOnly ? "业务依据 / 工单" : "关联工单");
     if (spec.kpiStructuredRange && isL5KpiExport(state.exportType ?? "")) {
       try { l5KpiRange(state); } catch (error) { missing.push((error as Error).message); }
     } else needs("timeRange", "时间范围");
