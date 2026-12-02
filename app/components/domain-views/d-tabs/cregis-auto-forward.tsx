@@ -149,8 +149,10 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const taskBlock=tasksLoading?"正在加载最新数据":busy?"正在提交":undefined;
   const trc20Off=trc20&&status?.collectionEnabled!==true&&status?.paymentEnabled!==true;
   const pendingProposal = policyPending("PROPOSE");
+  // 已有待复核提案时「调整」不可用，原因写在值旁常显（OP-126），本人写撤回、别人写取消（OP-72/73）。
+  const waitingNote = status?.makerId!=null ? (String(status.makerId)===String(owner)?"你的提案还在待复核，先撤回或等另一位管理员复核":"有待复核的提案，先复核或取消") : undefined;
   const pendingApproval = policyPending("APPROVE");
-  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??pendingProposal??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?(String(status?.makerId)===String(owner)?"你的提案还在待复核，先撤回或等另一位管理员复核":"有待复核的提案，先复核或取消"):undefined);
+  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??pendingProposal??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?waitingNote:undefined);
   const records=page.records,index=records.findIndex(row=>String(row.id)===selected),task=index>=0?records[index]:null;
   const taskActions=(row:ExceptionRecord)=>{
     const state=String(row.state),stage=state.startsWith("COLLECTION")?"collection":"payment";
@@ -190,7 +192,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
               note="开着也不一定会发送：收款服务要处于正式对接模式，这条网络的地址要配好、要允许出款，下面的归集或转出开关也要打开。"
               value={<SwitchTag on={status.runtimeApproved===true}>{status.runtimeApproved?"已开启":"关闭"}</SwitchTag>}/>
             <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开启":"关闭"}</SwitchTag>}
-              sub={canWrite ? pendingProposal : undefined} action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
+              sub={canWrite ? pendingProposal ?? waitingNote : undefined} action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
             <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开启":"关闭"}</SwitchTag>}/>
             <ConfigRow name="Cregis 归集钱包 / 转出来源" value={status.platformAddress==null?"未配置":<LongValue value={String(status.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>}/>
             <ConfigRow name="平台收款钱包" value={status.counterpartyAddress==null?"未配置":<LongValue value={String(status.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>}/>
