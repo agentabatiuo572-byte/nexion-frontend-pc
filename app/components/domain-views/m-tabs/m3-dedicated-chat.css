@@ -213,12 +213,10 @@
 .rd-modal.rd-modal .support-content-body { padding: 0; gap: var(--rd-space-2); }
 .rd-modal.rd-modal .sku-pop-list { padding: 0; }
 .rd-modal .support-content-fields { gap: var(--rd-space-2) var(--rd-space-3); }
-.rd-modal .support-content-result.l-btn { justify-content: space-between; padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .rd-modal .support-content-result .sku-pop-title { color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); letter-spacing: 0; }
 .rd-modal .support-content-result .sku-pop-sub { color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .rd-modal .support-content-price { flex: none; color: var(--rd-text-2); font-variant-numeric: tabular-nums; }
-.rd-modal .support-content-result > svg { flex: none; color: var(--rd-text-3); }
-.rd-modal .support-content-pager .rd-btn { min-height: 0; }
+.rd-modal .support-content-result svg { flex: none; color: var(--rd-text-3); }
 
 .m3s-assign { display: flex; flex-direction: column; gap: var(--rd-space-3); }
 .m3-policy-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--rd-space-3); align-items: start; }

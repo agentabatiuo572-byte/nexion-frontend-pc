@@ -435,7 +435,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
       summary={<AutoGloss>出事时按预案一步步止损；平时维护预案和演练。</AutoGloss>}
       actions={actionsSlot}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动更新；操作成功后自动重读一次。审批通过后这页不会自己变，要点「刷新」。" /></span>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动更新；操作成功后自动重读一次。审批通过后这页不会自己变，要点「刷新」。" /></span>}
         {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
       </span>}
       readOnly={readOnly ? <>你只能查看 <Explain label="只读说明" content="新增、编辑和演练要预案维护权限；发起正式执行、取消和恢复核对要应急预案执行权限，请联系超级管理员。" /></> : undefined}

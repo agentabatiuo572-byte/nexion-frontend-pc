@@ -23,6 +23,7 @@ import { createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { supportsDeviceMonthlyTarget } from "@/lib/admin/device-monthly-target";
 import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
+import { SKU_TAGLINE_LABELS } from "@/lib/admin/e1-product-copy";
 import type { OpsSku } from "@/lib/admin/platform-types";
 import type { McSpec } from "./types";
 import { E1_CURRENT_PHASE_UNVERIFIED, e1CurrentPhase, e1SkuOpening, resolveE1PhaseId, skuToForm } from "./data";
@@ -30,7 +31,7 @@ import { E1Catalog, E1_MISSING_SERIES_REASON, type E1CatalogContext } from "./e1
 import { useCatalogSource, type CatalogReadOptions, type CatalogSource } from "./e1-catalog-read";
 import { E1Editor, type E1EditRequest, type E1SkuReview } from "./e1-editor";
 import { MissingProposalReleaseModal, PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, eReadError, recoveryTitle, type RecoveryItem } from "./e-command-check";
-import { e1Commands, e1MonthlyCommands, e1Pending, forgetE1, e1LegacyCommands, e1LegacyObject, e1MediaCommands, e1MediaHasOwner, e1PendingMediaFor, E1_PENDING_MEDIA, e1Number, e1Decimal, e1Amount, e1TargetPrecision, e1Object, e1ShownDiff, e1SkuDiff, e1Value, e1DisplayEffect, e1CreateRequestId, type E1Pending, type E1Legacy, type E1MediaPending } from "./e1-state";
+import { E1_SKU_FIELDS, e1Commands, e1MonthlyCommands, e1Pending, forgetE1, e1LegacyCommands, e1LegacyObject, e1MediaCommands, e1MediaHasOwner, e1PendingMediaFor, E1_PENDING_MEDIA, e1Number, e1Decimal, e1Amount, e1TargetPrecision, e1Object, e1ShownDiff, e1SkuDiff, e1Value, e1DisplayEffect, e1CreateRequestId, type E1Pending, type E1Legacy, type E1MediaPending } from "./e1-state";
 
 import { withLegacyReplayRejection, nextRecoveryDeadline, currentRecoveryActor, canCreateRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 
@@ -207,6 +208,34 @@ function receiptAfter(receipt: E1Receipt) {
     : `商品编号：${skuNumber}；${receipt.after}`;
 }
 
+/**
+ * 送审的前后值是按「字段：值」用「；」拼起来的一串（confirm 里拼的），回执里拆回一行一项（VS-109）。
+ * 只认已知的字段名：值里自带的「；」并回上一项；第一段就认不出时整串显示，不按任意分号切用户文字。
+ */
+const RECEIPT_FIELD_LABELS = new Set<string>(["商品编号", ...E1_SKU_FIELDS.map(field => field.label), ...Object.values(SKU_TAGLINE_LABELS)]);
+function receiptFieldRows(text: string) {
+  const rows: { label: string; value: string }[] = [];
+  for (const part of text.split("；")) {
+    const at = part.indexOf("：");
+    const label = at > 0 ? part.slice(0, at) : "";
+    if (RECEIPT_FIELD_LABELS.has(label)) rows.push({ label, value: part.slice(at + 1) });
+    else if (rows.length) rows[rows.length - 1].value += `；${part}`;
+    else return undefined;
+  }
+  return rows.length ? rows : undefined;
+}
+
+/** 新增商品只列填了的值；编辑按字段对上原值和新值。对不上时返回空，抽屉照旧写整串。 */
+function receiptChanges(receipt: E1Receipt) {
+  const after = receiptFieldRows(receiptAfter(receipt));
+  const before = receiptFieldRows(receipt.before);
+  if (!after || !before) return undefined;
+  // 新增和确认框「完整商品资料」同一个口径：没填的不列。
+  if (before.every(row => row.value === "未创建")) return { kind: "create" as const, rows: after.filter(row => !["未设置", "未填写", "未配置"].includes(row.value)) };
+  if (before.some(row => !after.some(next => next.label === row.label))) return undefined;
+  return { kind: "update" as const, rows: after.map(row => ({ key: row.label, label: row.label, before: before.find(old => old.label === row.label)?.value ?? "—", after: row.value })) };
+}
+
 function e1Error(error: unknown) {
   if (error instanceof A2ProposalReceiptIncompleteError) return CREATE_RECEIPT_UNREAD;
   if (isA2OutcomeUncertainError(error)) return E1_UNKNOWN;
@@ -235,6 +264,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
   const [receiptDetailId, setReceiptDetailId] = useState<string | null>(null);
   const [productDetailId, setProductDetailId] = useState<string | null>(null);
   const receiptDetail = receipts.find(row => row.id === receiptDetailId);
+  const receiptChange = receiptDetail ? receiptChanges(receiptDetail) : undefined;
   const receipt = receipts.at(-1);
   const [businessValues, setBusinessValues] = useState<Record<string, string>>({});
   const [mediaSending, setMediaSending] = useState("");
@@ -930,7 +960,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
               : readRetryBlock ?? (recovery.replayBlock ? RETRY_REQUIRES_LOOKUP : undefined);
       const state = record.receivedTicketId ? { tag: "进度没读到", line: RECOVERY_LINE.created, more: `已查到审批单 ${record.receivedTicketId}，点「查询原操作」再查。` }
         : canRelease ? { tag: "重试被拒绝", line: RECOVERY_LINE.refused, more: "解除前先核对原操作有没有生效。" }
-          : missingRelease ? { tag: "结果未知", line: "按原请求没有查到审批单；可以核实后解除。", more: "确认解除时会再按原操作查询。" }
+          : missingRelease ? { tag: "结果未知", line: "已超过 24 小时，按原请求没查到审批单；可以核实后解除。", more: "确认解除时会再按原操作查询。" }
           : recovery.expired ? { tag: "结果未知", line: RETRY_EXPIRED_TEXT, more: "原记录继续保留。" }
             : readRetryBlock ? { tag: "结果未知", line: readRetryBlock, more: "原记录继续保留。" }
               : recovery.conclusion === "not-found" ? { tag: "结果未知", line: RECOVERY_LINE.absent, more: "重试不会重复建单。" }
@@ -940,7 +970,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
         tag: <StatusTag tone={state.tag === "重试被拒绝" ? "danger" : "warn"}>{state.tag}</StatusTag>, line: state.line, note: notes[record.commandKey] === E1_UNKNOWN ? undefined : notes[record.commandKey] ?? (record.createNumberUnread ? CREATE_RECEIPT_UNREAD : recovery.replayRejection ?? record.retryRejection),
         actions: <>
           {canQuery && <Button size="sm" icon={<SearchCheck size={14} aria-hidden />} disabled={!!busy} onClick={() => void check(record)}>查询原操作</Button>}
-          {<Button size="sm" disabledReason={retryDisabledReason} onClick={() => { void send(record, true).catch(failure => toast(failure instanceof A2ProposalReceiptIncompleteError ? CREATE_RECEIPT_UNREAD : e1Pending(actor).find(r => r.commandKey === record.commandKey)?.receivedTicketId ? TICKET_UNREAD : e1Error(failure))); }}>按原操作重试</Button>}
+          {!missingRelease && <Button size="sm" disabledReason={retryDisabledReason} onClick={() => { void send(record, true).catch(failure => toast(failure instanceof A2ProposalReceiptIncompleteError ? CREATE_RECEIPT_UNREAD : e1Pending(actor).find(r => r.commandKey === record.commandKey)?.receivedTicketId ? TICKET_UNREAD : e1Error(failure))); }}>按原操作重试</Button>}
           {(missingRelease || canRelease) && <Button size="sm" disabled={!!busy} onClick={() => { if (missingRelease) setReleaseMissing(record); else setRelease(record); }}>核实后解除</Button>}
         </>,
         detail: <>
@@ -982,7 +1012,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     } : undefined,
   }}><RdPage className="e1-page">
     {discardRecovery.dialog}
-    <PageHeader pageId="E1" title="商品管理与上架条件" meta={!canRead ? "未读取目录" : error ? undefined : readAt ? <>{readAt} 读取<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : "正在加载目录"} readOnly={!canWrite ? "当前账号只读" : undefined} actions={<>{onOpenHosting && <Button id="e1-hosting-entry" icon={<Server size={14} aria-hidden />} onClick={onOpenHosting}>托管机房</Button>}<E1OwnCreateQuery /><Button id="e1-header-refresh" icon={<RefreshCw size={14} />} disabled={refreshInProgress} loading={refreshInProgress} onClick={requestHeaderRefresh}>刷新</Button>{onOpenSeries && <Button id="e1-series-entry" onClick={onOpenSeries}>系列管理</Button>}{canWrite && <Button variant="primary" disabledReason={skuReadBlock || (edit ? "请先完成当前商品草稿" : undefined)} onClick={() => openSku()}>+ 新增商品</Button>}</>} />
+    <PageHeader pageId="E1" title="商品管理与上架条件" meta={!canRead ? "未加载目录" : error ? undefined : readAt ? <>{readAt} 加载<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></> : "正在加载目录"} readOnly={!canWrite ? "当前账号只读" : undefined} actions={<>{onOpenHosting && <Button id="e1-hosting-entry" icon={<Server size={14} aria-hidden />} onClick={onOpenHosting}>托管机房</Button>}<E1OwnCreateQuery /><Button id="e1-header-refresh" icon={<RefreshCw size={14} />} disabled={refreshInProgress} loading={refreshInProgress} onClick={requestHeaderRefresh}>刷新</Button>{onOpenSeries && <Button id="e1-series-entry" onClick={onOpenSeries}>系列管理</Button>}{canWrite && <Button variant="primary" disabledReason={skuReadBlock || (edit ? "请先完成当前商品草稿" : undefined)} onClick={() => openSku()}>+ 新增商品</Button>}</>} />
     {!canRead ? <BlockState state="denied" title="没有商品目录读取权限" /> : <>
       {receipt && error && <Notice tone="warn" title="申请已提交，目录暂时读不到"><p>{receipt.obj} · 审批单 {receipt.id}</p></Notice>}
       <RecoveryPanel tone={recovery.length === waitingReceipts.length + approvedCreates.length && !uncheckedReceipts ? "progress" : "warn"} title={recoveryTitle(unknownCount, waitingReceipts.length - uncheckedReceipts, endedCount, 0, uncheckedReceipts)} label="商品管理的修改"
@@ -1017,7 +1047,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
           throw failure;
         }
       }} />}
-    {receiptDetail && <Drawer open title="商品变更审批" sub={receiptDetail.obj} onClose={() => setReceiptDetailId(null)} footer={<div className="e1-receipt-actions"><E1ReceiptProductButton ticketId={receiptDetail.id} /><Button disabled={receiptDetail.reading} onClick={() => { void refreshReceipt(receiptDetail); }}>{receiptDetail.reading ? "正在加载…" : "重新读取审批状态"}</Button><Button onClick={() => setReceiptDetailId(null)}>关闭</Button>{canOpenAudit && <Link className="rd-link" href="/platform/audit">操作记录与审批</Link>}</div>}><Facts><Fact k="审批单号">{receiptDetail.id}</Fact><Fact k="状态">{RECEIPT_STATUS[receiptDetail.status] ?? "状态待核实"}</Fact><Fact k="操作">{receiptDetail.action}</Fact><Fact k="原值">{receiptDetail.before}</Fact><Fact k="新值">{receiptAfter(receiptDetail)}</Fact><Fact k="原理由">{receiptDetail.reason}</Fact></Facts>{receiptDetail.command.op === "e1_sku_create" && createTech(receiptDetail.commandKey)}{receiptDetail.readError && <Notice tone="warn" title="审批状态暂时读不到"><p>{receiptDetail.readError}；{receiptDetail.status === "pending" ? "对象锁保留，可重新读取。" : "保留已核对的审批结果，可重新读取。"}</p></Notice>}<p>{receiptDetail.status === "pending" ? approvalText(receiptDetail.command.op) : "审批已结束，这张审批单不再锁住商品；请按现在的目录重新核对后编辑。"}</p></Drawer>}
+    {receiptDetail && <Drawer open title="商品变更审批" sub={receiptDetail.obj} onClose={() => setReceiptDetailId(null)} footer={<div className="e1-receipt-actions"><E1ReceiptProductButton ticketId={receiptDetail.id} /><Button disabled={receiptDetail.reading} onClick={() => { void refreshReceipt(receiptDetail); }}>{receiptDetail.reading ? "正在加载…" : "重新读取审批状态"}</Button><Button onClick={() => setReceiptDetailId(null)}>关闭</Button>{canOpenAudit && <Link className="rd-link" href="/platform/audit">操作记录与审批</Link>}</div>}><Facts><Fact k="审批单号">{receiptDetail.id}</Fact><Fact k="状态">{RECEIPT_STATUS[receiptDetail.status] ?? "状态待核实"}</Fact><Fact k="操作">{receiptDetail.action}</Fact>{receiptChange?.kind === "create" ? receiptChange.rows.filter(row => row.label === "商品编号").map(row => <Fact key={row.label} k={row.label}>{row.value}</Fact>) : !receiptChange && <><Fact k="原值">{receiptDetail.before}</Fact><Fact k="新值">{receiptAfter(receiptDetail)}</Fact></>}<Fact k="原理由">{receiptDetail.reason}</Fact></Facts>{receiptChange?.kind === "update" && <DiffList named rows={receiptChange.rows} />}{receiptChange?.kind === "create" && <Fold inset title="完整商品资料" summary={`已填 ${receiptChange.rows.filter(row => row.label !== "商品编号").length} 项`}><Facts>{receiptChange.rows.filter(row => row.label !== "商品编号").map(row => <Fact key={row.label} k={row.label}>{row.value}</Fact>)}</Facts></Fold>}{receiptDetail.command.op === "e1_sku_create" && createTech(receiptDetail.commandKey)}{receiptDetail.readError && <Notice tone="warn" title="审批状态暂时读不到"><p>{receiptDetail.readError}；{receiptDetail.status === "pending" ? "对象锁保留，可重新读取。" : "保留已核对的审批结果，可重新读取。"}</p></Notice>}<p>{receiptDetail.status === "pending" ? approvalText(receiptDetail.command.op) : "审批已结束，这张审批单不再锁住商品；请按现在的目录重新核对后编辑。"}</p></Drawer>}
     {releaseMissing && <MissingProposalReleaseModal label={releaseMissing.spec.action} createdAt={releaseMissing.createdAt} keepDraft={releaseMissing.spec.command.op === "e1_sku_create"}
       onCancel={() => setReleaseMissing(null)} onConfirm={() => confirmMissing(releaseMissing)} />}
     {release && <ReleaseModal label={release.spec.action} onCancel={() => setRelease(null)} onConfirm={() => {

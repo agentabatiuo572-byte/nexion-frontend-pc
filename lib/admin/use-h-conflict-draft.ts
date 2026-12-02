@@ -44,9 +44,9 @@ export function useHConflictDraft(ready: boolean, { readConflict }: {
     setPending(false);
     saved.current = undefined;
   }, [pending, ready]);
-  const retain = (key: string | undefined, reason: string, value?: string, business?: BusinessFormValue, intent?: string, recovery?: NonNullable<typeof saved.current>["recovery"]) => {
+  const retain = (key: string | undefined, value?: string, business?: BusinessFormValue, intent?: string, recovery?: NonNullable<typeof saved.current>["recovery"]) => {
     if (!key) { recovery?.beforeOpen(); recovery?.done(true); return; }
-    saved.current = { key, reason: readConflict ? undefined : reason, value, business, intent, recovery };
+    saved.current = { key, value, business, intent, recovery };
     setRevision(v => v + 1);
     setPending(true);
   };
@@ -78,32 +78,33 @@ export function useHConflictDraft(ready: boolean, { readConflict }: {
     action<T extends ActionConfirmReq>(request: T, recovering?: () => boolean, restored?: RejectedH4Draft): T {
       const key = opening.current;
       const draft = restored ?? (restoring.current ? saved.current : undefined);
-      let attempted: { reason: string; value?: string; business?: BusinessFormValue } | undefined;
-      const rebase = (reason: string, value?: string, business?: BusinessFormValue) => {
-        const initial = business ? initBusinessForm(request.businessForm) : undefined;
-        const changes = initial && business ? Object.fromEntries(Object.entries(business).filter(([field, input]) => input !== initial[field])) : business;
-        return readConflict?.(beforeOpen => new Promise(done => retain(key, reason, value, changes, request.rebaseValue, { beforeOpen, done })), "action", request, key);
+      let attempted: { value?: string; business?: BusinessFormValue } | undefined;
+      const retainChanges = (value?: string, business?: BusinessFormValue, recovery?: NonNullable<typeof saved.current>["recovery"]) => {
+        const initial = initBusinessForm(request.businessForm);
+        const changes = business && Object.fromEntries(Object.entries(business).filter(([field, input]) => input !== initial[field]));
+        retain(key, value, changes, request.rebaseValue, recovery);
       };
+      const rebase = (value?: string, business?: BusinessFormValue) => readConflict?.(beforeOpen => new Promise(done => retainChanges(value, business, { beforeOpen, done })), "action", request, key);
       const rejection = draft?.rejection;
       const initialRejection = rejection && !request.edit?.review && isH4ReadConflict(rejection)
-        ? readConflict?.(beforeOpen => new Promise(done => retain(key, "", draft.value, draft.business, draft.intent, { beforeOpen, done })), "action", request, key) : rejection;
+        ? readConflict?.(beforeOpen => new Promise(done => retain(key, draft.value, draft.business, draft.intent, { beforeOpen, done })), "action", request, key) : rejection;
       return { ...request, ...(draft ? { formKey: revision, initialReason: draft.reason ?? "", initialRejection,
         edit: request.edit ? { ...request.edit, initialValue: draft.value } : undefined,
         getPendingBusinessValue: () => {
           const pending = request.getPendingBusinessValue?.();
-          if (pending || !readConflict || !draft.business) return pending ?? draft.business;
+          if (pending || (!readConflict && restored) || !draft.business) return pending ?? draft.business;
           const fields = initBusinessForm(request.businessForm);
           return Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, draft.business?.[field] ?? value]));
         },
       } : {}), ...(readConflict ? { getPendingRecovery: reviewPendingConflict(request.getPendingRecovery,
-        error => attempted ? rebase(attempted.reason, attempted.value, attempted.business) ?? error : error) } : {}), run: async (reason: string, value?: string, business?: BusinessFormValue) => {
+        error => attempted ? rebase(attempted.value, attempted.business) ?? error : error) } : {}), run: async (reason: string, value?: string, business?: BusinessFormValue) => {
         const original = recovering?.() ?? request.getPendingReason?.() !== undefined;
-        if (!original && readConflict) attempted = { reason, value, business };
+        if (!original && readConflict) attempted = { value, business };
         try { return await request.run(reason, value, business); }
         catch (error) {
           if (!original && !request.edit?.review && (readConflict ? isH4ReadConflict(error) : isHGrowthReadConflict(error))) {
-            if (readConflict) throw rebase(reason, value, business);
-            retain(key, reason, value, business, request.rebaseValue);
+            if (readConflict) throw rebase(value, business);
+            retainChanges(value, business);
           }
           throw error;
         }
@@ -112,21 +113,21 @@ export function useHConflictDraft(ready: boolean, { readConflict }: {
     confirm(request: ConfirmReq, recovering?: () => boolean): ConfirmReq {
       const key = opening.current;
       const draft = restoring.current ? saved.current : undefined;
-      let attempted: { reason: string; value?: string } | undefined;
-      const rebase = (reason: string, value?: string) => readConflict?.(beforeOpen => new Promise(done => retain(key, reason, value, undefined, request.rebaseValue, { beforeOpen, done })), "confirm", request, key);
+      let attempted: { value?: string } | undefined;
+      const rebase = (value?: string) => readConflict?.(beforeOpen => new Promise(done => retain(key, value, undefined, request.rebaseValue, { beforeOpen, done })), "confirm", request, key);
       const rejection = draft?.rejection;
       return { ...request, ...(readConflict ? { getPendingRecovery: reviewPendingConflict(request.getPendingRecovery,
-        error => attempted ? rebase(attempted.reason, attempted.value) ?? error : error) } : {}), ...(draft ? { initialReason: draft.reason ?? "", formKey: revision,
-        initialRejection: rejection && isH4ReadConflict(rejection) ? rebase("", draft.value) : rejection,
+        error => attempted ? rebase(attempted.value) ?? error : error) } : {}), ...(draft ? { initialReason: draft.reason ?? "", formKey: revision,
+        initialRejection: rejection && isH4ReadConflict(rejection) ? rebase(draft.value) : rejection,
         ...(readConflict && draft.value !== undefined ? { initialInputValue: draft.value } : {}), } : {}),
         run: async (reason, value) => {
           const original = recovering?.() ?? request.getPendingReason?.() !== undefined;
-          if (!original && readConflict) attempted = { reason, value };
+          if (!original && readConflict) attempted = { value };
           try { return await request.run(reason, value); }
           catch (error) {
             if (!original && (readConflict ? isH4ReadConflict(error) : isHGrowthReadConflict(error))) {
-              if (readConflict) throw rebase(reason, value);
-              retain(key, reason, value, undefined, request.rebaseValue);
+              if (readConflict) throw rebase(value);
+              retain(key, value, undefined, request.rebaseValue);
             }
             throw error;
           }

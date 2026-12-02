@@ -1856,7 +1856,7 @@ export default function UserDetailPage() {
             ? <span data-mono>{profile.lastLoginIp}</span>
             : <Explain label="IP —，这次登录没有记下能确认的 IP。" content="这次登录没有记下能确认的 IP。"><span className="rd-weak">IP —</span></Explain>}</> : shortTime(profile.lastLoginAt) },
         ]}
-        meta={supportScope ? <><span>数据时间 {readAt !== null && businessClock(readAt)}（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <><span>{readAt !== null && businessClock(readAt)} 加载（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
+        meta={supportScope ? <><span>数据时间 {readAt !== null && businessClock(readAt)}（{businessZone().label}）</span><Explain label="什么时候加载" content="打开和点「刷新」时加载，不自动刷新。" /></> : <><span>{readAt !== null && businessClock(readAt)} 加载（{businessZone().label}）</span><Explain label="什么时候加载" content="打开和点「刷新」时加载，不自动刷新。" /></>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限" : undefined}
         guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
 

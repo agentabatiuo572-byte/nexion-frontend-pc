@@ -82,11 +82,10 @@ export function F5StatusFlow({ data, statusFilter, onStatus, pendingCount, onPen
       selected={statusFilter === status} onSelect={known.has(status) ? () => onStatus(status) : undefined} />
   );
   const total = splitMoneyLabel(data.summary.monthlyCommissionSpendLabel);
-  const totalCount = data.commissionKinds.reduce((sum, item) => sum + (Number.parseInt(item.ct, 10) || 0), 0);
   const policy = data.coolingPolicy;
   return (
     <Panel icon={Route} tone="role-2" title="奖励走到哪一步" className="f5-flow-panel"
-      sub={<>全部记录 · {totalCount.toLocaleString("en-US")} 笔{total && <> · 合计 {total.usdt} USDT · {total.uvt} UVT</>}</>}
+      sub={<>全部记录{total && <> · 合计 {total.usdt} USDT · {total.uvt} UVT</>}</>}
       explain={<>
         <p>数的是全部记录，不跟下方筛选变。点一个状态只看这个状态，再点一次取消。</p>
         <p>合计是{kindCountLabel(data.commissionKinds.length)}、所有状态的金额相加，含已冲正和已拒绝，不是实际发出的钱；两种币分开算。</p>

@@ -313,7 +313,7 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
         actions: retry && <>
           {canQuery && <Button size="sm" loading={querying} loadingText="查询中…" disabled={saving} onClick={() => void checkPending()}>查询原操作</Button>}
           {!retryExpired && !replayRefused && <Button size="sm" variant={command.canReplay ? "primary" : "secondary"} disabled={saving} disabledReason={replayReason} onClick={restore}>按原操作重试</Button>}
-          {replayRefused && canRelease && <Button size="sm" variant="ghost" disabled={saving} onClick={event => openRelease(event.currentTarget)}>核实后解除</Button>}
+          {replayRefused && canRelease && <Button size="sm" disabled={saving} onClick={event => openRelease(event.currentTarget)}>核实后解除</Button>}
         </>,
       }]} />}
       {retry && releasing && canRelease && <MReleaseModal returnFocus={returnFocus} target={{ action: "保存服务规则", object: changeText || "服务规则", createdAt: retry.createdAt, rejection: command.recoveryState?.replayRejection }}

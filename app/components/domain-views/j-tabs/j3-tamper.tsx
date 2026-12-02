@@ -438,7 +438,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
         )}
       </>}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{businessClock(readAt)} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时读取，不自动更新。" /></span>}
+        {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时加载，不自动更新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} onClick={reload}>刷新</Button>
       </span>}
       readOnly={!canExport && !canConfigure ? <>你只能查看 <Explain label="只读说明" content="导出报表和修改告警设置各要单独的权限，请联系超级管理员。" /></> : undefined}

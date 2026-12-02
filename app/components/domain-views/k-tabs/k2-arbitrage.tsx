@@ -830,7 +830,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
   const canAnyWrite = canWrite || canFlag || canFreeze || canBlockGift || canBoardFlag;
   const header = (
     <PageHeader pageId="K2" title="异常套利与刷量排查" summary="查四类薅羊毛命中，核对证据后处置。"
-      meta={readAt && overview && !ctx.contentError ? `读取于 ${businessClock(readAt)}（${businessZone().label}）· 打开时检测，手动刷新` : undefined}
+      meta={readAt && overview && !ctx.contentError ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 打开时检测，手动刷新` : undefined}
       readOnly={canAnyWrite ? undefined : "当前账号只能查看这页"}
       actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={reload}>刷新</Button>} />
   );

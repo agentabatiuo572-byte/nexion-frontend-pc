@@ -42,7 +42,7 @@ import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { useReach } from "@/lib/nav/use-reach";
 import type { EditSpec } from "../design-kit";
 import { AlertTriangle } from "lucide-react";
-import { BUY_CONFLICT, BUY_READ_FIRST, BUY_READ_INVALID, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
+import { BUY_CONFLICT, BUY_PENDING_NOTE, BUY_READ_FIRST, BUY_READ_INVALID, BUY_REPLAY_NOTE, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
 import type { HCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 
@@ -456,7 +456,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
         </Facts>
         <p className="h2-target-note"><AlertTriangle size={14} strokeWidth={1.9} aria-hidden /><span>换掉后，{currentProduct?.name ?? current} 不在其他可购买设备里，新领取的用户不能用试用抵扣金买它</span></p>
       </> } : {}),
-      ...((isProduct && hasBuyList) || (pricing && Object.hasOwn(PRICING_DEFAULT_GROUP, param.key)) ? { reasonPlaceholder: "写清调整原因和依据" } : {}),
+      reasonPlaceholder: "写清调整原因和依据",
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认修改，立即生效",
       // 标题行写影响谁（OP-48）。这是什么和显示位置在标题旁的提示图标里。
@@ -608,22 +608,30 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
     try {
       const raw = await fetchH2Trials(sessionPage, sessionPageSize);
       if (attempt !== buyReadEpochRef.current) throw new Error(READING);
-      const { buyList, pricing } = readH2TrialPurchase(raw);
-      const defaults = pricing && Array.isArray(raw.params)
-        ? (raw.params as TrialParam[]).filter((param) => Object.hasOwn(PRICING_DEFAULT_GROUP, param?.key))
-        : [];
+      const { buyList, pricing, trialTarget } = readH2TrialPurchase(raw);
+      const params = Array.isArray(raw.params) ? raw.params as TrialParam[] : undefined;
+      const defaults = pricing ? params?.filter((param) => Object.hasOwn(PRICING_DEFAULT_GROUP, param?.key)) ?? [] : [];
       const pricingDefaults = pricing ? buyPricingDefaults(defaults) : undefined;
-      if (buyList && buyList !== "invalid" && pricingDefaults && !Object.values(pricingDefaults).every(nonBlank)) {
+      const refreshTarget = buyList !== undefined && buyList !== "invalid";
+      const trialProducts = Array.isArray(raw.trialProducts) ? raw.trialProducts as TrialProduct[] : undefined;
+      if (refreshTarget && (!params || !trialProducts || (pricingDefaults && !Object.values(pricingDefaults).every(nonBlank)))) {
         throw new Error(BUY_READ_INVALID);
       }
+      const targetParam = refreshTarget ? params?.find((param) => param?.key === "trialProductId") : undefined;
+      const refreshedParams = targetParam ? [...defaults, targetParam] : defaults;
       setModel((previous) => previous && {
         ...previous, buyList, pricing,
-        params: defaults.length ? [...previous.params.filter((param) => !Object.hasOwn(PRICING_DEFAULT_GROUP, param.key)), ...defaults] : previous.params,
+        ...(refreshTarget ? { trialTarget, trialProducts } : {}),
+        params: defaults.length || refreshTarget ? [
+          ...previous.params.filter(({ key }) => !(defaults.length && Object.hasOwn(PRICING_DEFAULT_GROUP, key))
+            && !(refreshTarget && key === "trialProductId")),
+          ...refreshedParams,
+        ] : previous.params,
       });
       if (buyList === "invalid" || (requireList && !buyList)) throw new Error(BUY_READ_INVALID);
       latestBuyList.current = buyList;
       setBuyReadError(undefined);
-      return { list: buyList, pricing: pricingDefaults };
+      return { list: buyList, pricing: pricingDefaults, trialTargetNo: targetParam?.cur };
     } catch (cause) {
       if (attempt === buyReadEpochRef.current) setBuyReadError(displayAdminReadError(cause));
       throw cause;
@@ -1031,7 +1039,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       guideExtra={guideExtra}
       guideContent={getH2PageGuide(showBuySection, canWrite, canCancel, !!model?.pricing && showBuySection)}
       meta={model ? <span className="rd-toolbar">
-        <span>{readAt ? `${readAt} 读取（${businessZone().label}），` : ""}不自动刷新</span>
+        <span>{readAt ? `${readAt} 加载（${businessZone().label}），` : ""}不自动刷新</span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} data-h2-editor-leave onClick={() => { const refresh = () => void reload(); if (buyLeaveGuard.current) buyLeaveGuard.current(refresh); else refresh(); }}>刷新</Button>
       </span> : undefined}
       readOnly={model && !canWrite ? (writePermissionName ? `你只能查看；修改需要「${writePermissionName}」权限` : "你只能查看；修改试用设置要有这页的修改权限。") : undefined}
@@ -1182,7 +1190,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
         action={edits && canWrite && <Button size="sm" disabled={loading || buyLoading || !!error || !showBuySection}
           onClick={() => void reloadBuyList(true).then(latest => {
             if (!latest.list || !reviewBuyReplay.current) return;
-            reviewBuyReplay.current(edits, latest.list, latest.pricing);
+            reviewBuyReplay.current(edits, latest.list, latest.pricing, latest.trialTargetNo);
             pendingBuyLists.forget(buyReplayConflict.fingerprint, buyReplayConflict.commandKey);
             syncBuyPending();
           }).catch(() => undefined)}>读取最新</Button>}>
@@ -1267,7 +1275,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       {loading
         ? <Conclusion state="unknown">{READING}</Conclusion>
         : issues.length === 0 && pending.length === 0 && legacyApprovals.length === 0 && (buyInvalid || buyPending || buyReplayConflict)
-          ? <Conclusion state="unknown">{buyInvalid ? "试用正常开放；其他可购买设备暂时无法判断" : buyPending ? "试用正常开放；其他可购买设备有一次修改结果未知" : "试用正常开放；其他可购买设备要读取最新后再调整"}</Conclusion>
+          ? buyInvalid && <Conclusion state="unknown">试用正常开放；其他可购买设备暂时无法判断</Conclusion>
         : issues.length === 0 && pending.length === 0 && legacyApprovals.length === 0 && <Conclusion state="ok">{Number(stats.activeSessions) > 0 ? "试用正常开放，进行中的试用由系统自动结束，没有要处理的事" : "试用正常开放，没有要处理的事"}</Conclusion>}
 
       {issues.map((issue) => <Notice key={issue.key} tone={issue.tone} title={issue.title}>{issue.body}</Notice>)}
@@ -1314,7 +1322,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
             {showBuySection && (
               <div id={nav.anchor("buy")}>
                 <BuySection ctx={ctx} list={buyList} readError={buyReadError} trialTargetNo={productNo} reach={reach}
-                  blocked={buyBlock} reading={buyLoading} leaveGuard={buyLeaveGuard} replayReview={reviewBuyReplay} pricing={pricingDefaults} onReload={reloadBuyList} onSubmit={submitBuyList} />
+                  blocked={buyBlock} blockedNote={buyPending ? BUY_PENDING_NOTE : buyReplayConflict ? BUY_REPLAY_NOTE : undefined} reading={buyLoading} leaveGuard={buyLeaveGuard} replayReview={reviewBuyReplay} pricing={pricingDefaults} onReload={reloadBuyList} onSubmit={submitBuyList} />
               </div>
             )}
 

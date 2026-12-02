@@ -904,7 +904,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「技术信息」里的导出步骤不适用。</p>}
       guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable })}
       meta={canRead && <span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
+        <span>{readAt && `${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
       </span>}
       readOnly={readOnly}

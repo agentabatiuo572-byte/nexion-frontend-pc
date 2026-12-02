@@ -235,7 +235,7 @@ export function useH5Mutations(toast: (message: string) => void, settled: (comma
     if (ticket.status !== "pending") await settled(original.commandKey);
     return ticket;
   };
-  const send = async (original: H5PendingCommand, recovering: boolean) => {
+  const send = async (original: H5PendingCommand, recovering: boolean, reloadOnConflict = false) => {
     requireActor(original.change.target, true);
     if (isRetryExpired(original)) throw new Error(RETRY_EXPIRED_TEXT);
     if (original.acknowledged || original.ticket) throw new Error("申请已建单，请查询原操作。");
@@ -258,7 +258,8 @@ export function useH5Mutations(toast: (message: string) => void, settled: (comma
         if (request.kind === "earn-create") normalizeGrowthRejection(error);
         if (!recovering && firstRejection(error)) {
           forget(original);
-          if (isHGrowthReadConflict(error)) await settled(original.commandKey);
+          // The separate approval reconfirmation does not use the H5 edit dialog's conflict reader.
+          if (reloadOnConflict && isHGrowthReadConflict(error)) await settled(original.commandKey);
         }
         throw error;
       }
@@ -275,7 +276,6 @@ export function useH5Mutations(toast: (message: string) => void, settled: (comma
       normalizeGrowthRejection(error);
       if (!recovering && firstRejection(error)) {
         forget(original);
-        if (isHGrowthReadConflict(error)) await settled(original.commandKey);
       }
       throw error;
     }
@@ -303,7 +303,7 @@ export function useH5Mutations(toast: (message: string) => void, settled: (comma
     if (!ticket) throw new OutcomeUnknownError("申请已建单，审批进度还没查到。请查询原操作。");
     if ((recovering || acknowledged.request.kind === "earn-create") && ticket.status === "pending") await settled(acknowledged.commandKey);
   };
-  const run = async (change: H5Change, onCommand?: (commandKey: string) => void) => {
+  const run = async (change: H5Change, onCommand?: (commandKey: string) => void, reloadOnConflict = false) => {
     const actor = requireActor(change.target, true);
     const ruleKey = change.target.startsWith("rule:") ? change.target.slice(5) : undefined;
     const refusal = ruleKey === undefined ? undefined : h5RuleWriteRefusal(ruleKey);
@@ -328,13 +328,13 @@ export function useH5Mutations(toast: (message: string) => void, settled: (comma
     try {
       const original = create(change.approvalRequired);
       onCommand?.(original.commandKey);
-      await finishSubmission(await send(original, false), false);
+      await finishSubmission(await send(original, false, reloadOnConflict), false);
     } catch (error) {
       const e = error as { reasonCode?: string; backendMessage?: string };
       // The streak read model has no stored amount. Its direct endpoint determines direction.
       // Only an explicit first-attempt no-write verdict may switch to a new A2 command.
       if (!change.approvalRequired && proposal && firstRejection(error) && (e.reasonCode ?? e.backendMessage) === "H5_APPROVAL_REQUIRED") {
-        throw new HApprovalRequired((error as Error).message, change, () => run({ ...change, approvalRequired: true }, onCommand));
+        throw new HApprovalRequired((error as Error).message, change, () => run({ ...change, approvalRequired: true }, onCommand, true));
       } else {
         throw error;
       }

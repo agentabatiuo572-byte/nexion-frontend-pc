@@ -1841,7 +1841,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     <PageHeader pageId="D2" title="提现审核" summary={<AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
       meta={<span className="rd-toolbar">
         <span>
-          {readAt && <>{`${readAt} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /> ·{" "}</>}
+          {readAt && <>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /> ·{" "}</>}
           <Explain label="到账时限怎么算" content="按「USDT 提现参数」现在的设置；已提交的提现按提交时的时限。">到账时限 {canReadD5 ? (resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`) : "无权限"}</Explain>
         </span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>
@@ -1878,7 +1878,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       scope={<>
         <span className="d2-segs">
           <Segments label="提现状态分组" value={query.group} items={segments} onChange={setGroup} />
-          <Explain label="分组数量的说明" content={`数量是全部的，不随筛选变。${countsReadAt ? `${countsReadAt} 读取（${businessZone().label}）。` : ""}`} />
+          <Explain label="分组数量的说明" content={`数量是全部的，不随筛选变。${countsReadAt ? `${countsReadAt} 加载（${businessZone().label}）。` : ""}`} />
         </span>
         <FilterField>
           {currentGroup

@@ -201,7 +201,7 @@ export function G1Staking() {
       summary="查四档原配置和用户的历史仓位，只能查看。"
       meta={overview ? (
         <span className="rd-toolbar">
-          <span>{readAt ? `${businessClock(readAt)} 读取（${businessZone().label}），` : ""}不自动刷新</span>
+          <span>{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}），` : ""}不自动刷新</span>
           <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload()}>刷新</Button>
         </span>
       ) : undefined}
@@ -466,7 +466,7 @@ export function G1Staking() {
               <Fact k="开始时间">{timeText(current.lockedAt)}</Fact>
               <Fact k="预计质押奖励" unit={current.estimatedInterest === null ? undefined : "USDT"}>{current.estimatedInterest === null ? <>—<span className="g1-missing">{MISSING_AMOUNT}</span></> : rowAmount(current.estimatedInterest)}</Fact>
               <Fact k="备注">{noteText(current.note, current.estimatedInterestMissing)}</Fact>
-              <Fact k="读取">{exactRead ? `${businessClock(exactRead.at)} 按编号单独读取` : readAt ? `${businessClock(readAt)} 随这页读取` : "随这页读取"}（{businessZone().label}）</Fact>
+              <Fact k="加载">{exactRead ? `${businessClock(exactRead.at)} 按编号单独加载` : readAt ? `${businessClock(readAt)} 随这页加载` : "随这页加载"}（{businessZone().label}）</Fact>
             </Facts>
           </Drawer>
         );

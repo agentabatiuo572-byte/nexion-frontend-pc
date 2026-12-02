@@ -559,7 +559,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const header = (
     <PageHeader pageId="H9" title="首页与网络展示设置" summary="管 App 首页和网络页给用户看的展示数字。"
-      meta={data ? <>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效（{businessZone().label}）· 打开时读取</> : undefined}
+      meta={data ? <>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效（{businessZone().label}）· 打开时加载</> : undefined}
       readOnly={!canWrite ? "你只能查看；修改要有这页的修改权限。" : undefined} />
   );
 

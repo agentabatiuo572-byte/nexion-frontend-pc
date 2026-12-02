@@ -312,7 +312,7 @@ export function F5RecoveryNotice({ rows }: { rows: readonly F5RecoveryRow[] }) {
       ? "提交时没收到下载结果。原操作保存完整时，24 小时内可以按原操作重试。"
       : direct
       ? "提交时没收到结果。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试。"
-      : "提交时没收到结果，可能已经建了审批单。先查询原操作；24 小时内也可以按原操作重试，系统认得出是同一次提交，不会建第二张。"}>结果未知</StatusTag>
+      : "提交时没收到结果，可能已经建了审批单。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试，不会建第二张。"}>结果未知</StatusTag>
     : state === "rejected" ? <StatusTag tone={RETRY_REJECTED_STATUS.tone} icon={CircleSlash}>{RETRY_REJECTED_STATUS.label}</StatusTag>
     : state === "settled" ? <StatusTag tone="neutral">未执行</StatusTag>
     : state === "pending"

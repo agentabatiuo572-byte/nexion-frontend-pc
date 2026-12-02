@@ -117,7 +117,7 @@
 .rd-modal.rd-modal .ui-support-workflow :is(input.rd-input, textarea.rd-textarea) { border: 0; background: var(--rd-control); color: var(--rd-text); }
 .rd-modal.rd-modal .ui-support-workflow input.rd-input { padding: 0 var(--rd-space-3); }
 .rd-modal .ui-support-workflow :is(input, textarea)::placeholder { color: var(--rd-text-3); opacity: 1; }
-.rd-modal .ui-support-workflow > label:has(> input[type="checkbox"]) { font-weight: var(--rd-weight-regular); }
+.rd-modal .ui-support-workflow > label:has(> input[type="checkbox"]), .rd-modal .ui-support-workflow > .m-bulk-steps > label:has(> input[type="checkbox"]) { font-weight: var(--rd-weight-regular); }
 .rd-modal .ui-support-workflow legend { color: var(--rd-text-3); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }
 .rd-modal .ui-support-workflow summary { color: var(--rd-text-2); font-weight: var(--rd-weight-medium); }
 .rd-modal .ui-support-workflow :is(.rd-facts, .rd-notice, .rd-form-field) { margin-block: var(--rd-space-3); }
@@ -150,3 +150,8 @@
 .rd-modal .rd-modal-foot .m-admin-toolbar > :first-child:not(:only-child) { margin-right: auto; }
 /* The release view in the bulk dialog takes focus as a whole when it opens, like the content panel; its controls keep their own focus ring. */
 .m-bulk-release:focus { outline: none; }
+/* 打开「已提交批次」时编写区只藏起来不卸下（OP-29、OP-30）：外层只当分组用，子块照旧排在群发框的列里。 */
+.ui-support-workflow > .m-bulk-steps { display: contents; }
+.ui-support-workflow > .m-bulk-steps[hidden] { display: none; }
+/* 外层不是折叠，rd.css 里相邻两个折叠收掉间距的规则跨不过去：编写区最后一块是技术信息折叠、紧跟着「已提交批次」时照样收掉。 */
+.rd-modal .ui-support-workflow > .m-bulk-steps:not([hidden]):has(> .rd-fold[data-inset]:last-child) + .rd-fold[data-inset] { margin-top: -12px; }
