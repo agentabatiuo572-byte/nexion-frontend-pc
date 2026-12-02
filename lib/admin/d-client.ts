@@ -1,12 +1,13 @@
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { parseBankEligibility, parseBankSettlement, readBankEvidence, type BankBeneficiaryEligibility, type BankSettlementEvidence } from "@/lib/admin/bank-payout-evidence";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
-import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
+import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { currentRecoveryActor } from "./abe-recovery-access";
@@ -166,6 +167,16 @@ export interface D1DepositFlow extends D1UserIdentity {
   creditedAt: string;
 }
 
+interface D1BankManualCreditCoverageSnapshot {
+  currentPct: number | null;
+  projectedPct: number | null;
+}
+
+export type D1BankManualCreditCoverage =
+  | ({ status: "order" } & D1BankManualCreditCoverageSnapshot)
+  | { status: "current-only"; currentPct: number; projectedPct: null }
+  | { status: "forbidden" | "unavailable" | "error"; currentPct: null; projectedPct: null };
+
 export interface D1BankOrder extends D1UserIdentity {
   intentNo: string;
   paymentRail: "MANUAL" | "HDPAY";
@@ -191,6 +202,7 @@ export interface D1BankOrder extends D1UserIdentity {
   providerVersion: number | null;
   confirmationSource: string;
   manualCreditAllowed: boolean;
+  manualCreditCoverage?: D1BankManualCreditCoverageSnapshot;
   manualCreditBlockReason: string;
   manualRegistrationAllowed: boolean;
   manualConfirmationNo: string;
@@ -1478,8 +1490,31 @@ function requireD1FlowsPage(raw: unknown): PageResult<D1DepositFlow> {
   };
 }
 
+function canReadD1BankManualCreditCoverage(): boolean {
+  const { isAuthenticated, logoutPending, logoutUnknown, session } = useAdminAuth.getState();
+  return isAuthenticated && !logoutPending && !logoutUnknown && adminAuthActivityAllowed()
+    && (session?.authorities.some(authority => authority === "overview_b1_read"
+      || authority === "finance_d3_read" || authority === "bi_l3_read") ?? false);
+}
+
+function parseD1CoveragePct(value: unknown): number | null {
+  const pct = parseStrictFiniteNumber(value);
+  return pct !== null && pct >= 0 ? pct : null;
+}
+
+function parseD1BankManualCreditCoverage(value: unknown): D1BankManualCreditCoverageSnapshot | undefined {
+  if (value === undefined) return undefined;
+  const snapshot = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+  return {
+    currentPct: parseD1CoveragePct(snapshot?.currentPct),
+    projectedPct: parseD1CoveragePct(snapshot?.projectedPct),
+  };
+}
+
 function requireD1BankOrdersPage(raw: unknown): D1BankOrdersPage {
   const page = d1Object(raw, "bankOrders");
+  const canReadCoverage = canReadD1BankManualCreditCoverage();
   const records = d1Array(page.records, "bankOrders.records").map((value, index): D1BankOrder => {
     const row = d1Object(value, `bankOrders.records[${index}]`);
     const field = (key: string) => `bankOrders.records[${index}].${key}`;
@@ -1535,6 +1570,8 @@ function requireD1BankOrdersPage(raw: unknown): D1BankOrdersPage {
       updatedAt: d1String(row.updatedAt, field("updatedAt")), version, providerVersion,
       confirmationSource: d1OptionalText(row.confirmationSource, field("confirmationSource")),
       manualCreditAllowed,
+      manualCreditCoverage: manualCreditAllowed && canReadCoverage
+        ? parseD1BankManualCreditCoverage(row.manualCreditCoverage) : undefined,
       manualCreditBlockReason: d1OptionalText(row.manualCreditBlockReason, field("manualCreditBlockReason")),
       manualRegistrationAllowed,
       manualConfirmationNo: d1OptionalText(row.manualConfirmationNo, field("manualConfirmationNo")),
@@ -2498,6 +2535,35 @@ export async function fetchD1BankOrders(params: { paymentRail?: string; status?:
   const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth }));
   assertD1BankManualAuthEpoch(bankManualAuthEpoch);
   return page;
+}
+
+/** Coverage percentages for the selected order. Only the legacy fallback issues a GET. */
+export async function readD1BankManualCreditCoverage(order: D1BankOrder, signal?: AbortSignal): Promise<D1BankManualCreditCoverage> {
+  signal?.throwIfAborted();
+  const empty = { currentPct: null, projectedPct: null };
+  if (!canReadD1BankManualCreditCoverage()) return { status: "forbidden", ...empty };
+  if (!order.manualCreditAllowed) return { status: "unavailable", ...empty };
+  if (order.manualCreditCoverage) return { status: "order", ...order.manualCreditCoverage };
+
+  try {
+    const raw = await apiRequest<unknown>("treasury", "/coverage", { signal, bankManualAuthEpoch: adminAuthLifecycleEpoch() });
+    signal?.throwIfAborted();
+    if (!canReadD1BankManualCreditCoverage()) return { status: "forbidden", ...empty };
+    const coverage = d1Object(raw, "coverage");
+    const currentPct = coverage.valuationReliable === true
+      && (coverage.valuationStatus === undefined || coverage.valuationStatus === "AVAILABLE")
+      ? parseD1CoveragePct(coverage.valuedCoverageRatio) : null;
+    return currentPct === null
+      ? { status: "unavailable", ...empty }
+      : { status: "current-only", currentPct, projectedPct: null };
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (!canReadD1BankManualCreditCoverage() || error instanceof AdminAuthEpochChangedError
+        || error instanceof DRequestError && (error.status === 403 || error.code === 403)) {
+      return { status: "forbidden", ...empty };
+    }
+    return { status: "error", ...empty };
+  }
 }
 
 export function listD1PendingBankOrderCommands(): D1PendingTopupCommand[] {
