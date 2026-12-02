@@ -60,7 +60,7 @@ export function rowsText(rows: string) {
   return /^\d+$/.test(rows) ? Number(rows).toLocaleString("en-US") : rows;
 }
 
-export const MASK_LABEL: Record<LExportTask["mask"], string> = { masked: "已脱敏", partial: "部分脱敏", decrypted: "已解密", "—": "不涉及" };
+export const MASK_LABEL: Record<LExportTask["mask"], string> = { masked: "脱敏", partial: "部分脱敏", decrypted: "已解密", "—": "不涉及" };
 
 /**
  * 任务写实际模式（OP-121、PCM-11）：超级管理员的新完整任务写「完整」；改版前的明文快照只能看记录，和新的完整任务分开写；

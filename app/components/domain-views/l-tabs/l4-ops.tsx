@@ -347,7 +347,10 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     setOutcome(null);
     // 超级管理员新开时默认完整（OP-121）：选择是业务表单的 masked 字段；原操作沿用当时的选择，只读。不能选时框和原来一样。
     const choice = !original && canSelectMasking ? createMaskingChoice() : undefined;
-    const originalFull = original?.request.masked === false;
+    // 已生成的快照按生成记录的实际模式写；还没生成的按原操作选的写（OP-121）。
+    const originalPolicy = original?.result?.maskingPolicy;
+    const originalFull = original ? original.result ? originalPolicy === "NONE" : original.request.masked === false : false;
+    const originalUnconfirmed = Boolean(original?.result && original.request.masked === false && originalPolicy !== "NONE" && originalPolicy !== "MASKED");
     let attemptedKey = original?.commandKey;
     const pendingCreation = () => l4NetworkCommands.list().find(record =>
       record.owner === owner && record.commandKey === attemptedKey && !record.result);
@@ -358,7 +361,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         <div>
           <p>按 <b>{periodLabel}</b> 加入的关系导出，行数以导出为准。</p>
           <p>{choice ? <MaskingText choice={choice} full="成员和根节点的用户编码写原值，不含手机号、昵称。" masked="用户编码部分隐藏，不含手机号、昵称。" />
-            : originalFull ? "成员和根节点的用户编码写原值（原操作选的完整），不含手机号、昵称。" : "用户编码部分隐藏，不含手机号、昵称。"}</p>
+            : originalFull ? "成员和根节点的用户编码写原值，不含手机号、昵称。" : originalUnconfirmed ? "原操作选的完整，生成记录没写是不是完整的，下载后打开文件核对。不含手机号、昵称。" : "用户编码部分隐藏，不含手机号、昵称。"}</p>
         </div>
       ),
       effect: <StatusTag tone="progress" filled>{downloadOnly ? "敏感导出 · 已就绪" : "敏感导出 · 提交后就能下载"}</StatusTag>,
@@ -389,7 +392,8 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           {choice
             ? <Fact k="用户编码"><MaskingText choice={choice} full="成员和根节点两列写原值"
               masked={<>部分隐藏<Explain label="隐藏到什么程度" content="编号 4 位以内整个写成 ***，更长的留前 2 位和后 2 位，中间写成 ***。不含手机号、昵称。" /></>} /></Fact>
-            : originalFull ? <Fact k="用户编码">原操作选的完整：成员和根节点两列写原值</Fact>
+            : originalFull ? <Fact k="用户编码">{original?.result ? "完整：成员和根节点两列写原值" : "原操作选的完整：成员和根节点两列写原值"}</Fact>
+            : originalUnconfirmed ? <Fact k="用户编码" tone="warn">原操作选的完整，生成记录没写是不是完整的</Fact>
             : <Fact k="用户编码" tone="warn">部分隐藏<Explain label="隐藏到什么程度" content="编号 4 位以内整个写成 ***，更长的留前 2 位和后 2 位，中间写成 ***。不含手机号、昵称。" /></Fact>}
           <Fact k="多少行">{downloadOnly ? `${count(original!.result!.rowCount)} 行（已生成）` : <>现有团队关系 {count(relationships)} 条，实际行数以导出为准<Explain label="行数上限" content="这个数是现在全部团队关系的累计条数，不按时间段和追溯次数筛。一次最多 100,000 行，超过时不导出，也不截断。" /></>}</Fact>
           <Fact k="记录">导出留两条高风险操作记录，下载也留记录</Fact>
@@ -615,7 +619,8 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const replayRejected = replayRejectionText(record);
     return (
       <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
-        <p>{record.scope} · 向下追溯 {record.request.depth} 次{record.request.masked !== undefined && ` · 用户编码${record.request.masked ? "脱敏" : "完整"}`}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
+        <p>{record.scope} · 向下追溯 {record.request.depth} 次{report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "MASKED" ? " · 用户编码脱敏"
+          : record.request.masked === undefined ? null : record.request.masked ? " · 用户编码脱敏" : report ? " · 选了完整，生成记录没写模式" : " · 用户编码完整"}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
         <p>{replayRejected ?? statusBlock ?? (!report
           ? expired
             ? RETRY_EXPIRED_TEXT
