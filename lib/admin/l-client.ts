@@ -1,4 +1,6 @@
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isIdempotencyOutcomeOpen, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import {
@@ -7,7 +9,7 @@ import {
 } from "@/lib/admin/l6-runtime-state";
 import { assertL3FinanceContract, assertL3TreasurySnapshot } from "@/lib/admin/l3-finance-contract";
 import { assertL5OverviewContract, assertL5ReportContract, assertL5TaskPageContract, CURRENT_L5_REPORT_TYPES } from "@/lib/admin/l5-overview-contract";
-import { financeExportMaskingResult, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
+import { captureFinanceExportSession, financeExportMaskingResult, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
 import type { ExportMasking } from "./export-masking";
 import type { L3DetailMasking, L3DetailRequest } from "./l3-detail-export";
 
@@ -200,6 +202,12 @@ function reportCreationStatus(response: Response, payload: ApiResult<unknown>): 
   throw new LOutcomeUnknownError();
 }
 
+function checkBiExportSession(response: Response, isCurrent: () => boolean) {
+  if (response.status !== 401 && response.headers.get("X-Nexion-Admin-Auth-Stale") !== "1") return;
+  if (response.status === 401 && isCurrent()) resetAdminSession();
+  throw new AdminAuthEpochChangedError();
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -210,6 +218,9 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const isNetworkGrant = /^\/exports\/L4TREE-[A-Z0-9]{8}\/download-token$/.test(path);
   const needsWriteReceipt = isReportCreation || isNetworkGrant;
   const isDownloadGrant = /^\/exports\/[^/]+\/download-token$/.test(path);
+  const isExport = isReportCreation || isDownloadGrant || path.startsWith("/reports?")
+    || path.startsWith("/reports/") || (path.startsWith("/export/") && init?.method !== "PATCH");
+  const exportSession = isExport ? captureFinanceExportSession() : undefined;
   const operation = needsWriteReceipt || isDownloadGrant || init?.method && init.method !== "GET" ? "write" : "read";
   let res: Response;
   try {
@@ -218,6 +229,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     // A lost response does not settle creation; the operator chooses recovery.
     throw networkFailure(needsWriteReceipt);
   }
+  if (exportSession) checkBiExportSession(res, exportSession);
   if (needsWriteReceipt && (res.status >= 500 || res.headers.get("X-Nexion-Upstream-Outcome") === "unknown")) throw networkFailure(true);
   let payload: ApiResult<T> = {};
   try {
@@ -564,7 +576,9 @@ export async function downloadL6Behavior(input: L6BehaviorQuery & { reason: stri
   const query = l6Query(input);
   if (input.sortDir) query.set("sortDir", input.sortDir);
   query.set("reason", input.reason.trim());
+  const isCurrent = captureFinanceExportSession();
   const res = await guardedFetch(`/api/admin/bi/export/behavior?${query.toString()}`, { cache: "no-store" });
+  checkBiExportSession(res, isCurrent);
   const contentType = res.headers.get("Content-Type") || "";
   if (!res.ok || contentType.includes("application/json")) {
     const payload = (await res.json().catch(() => null)) as ApiResult<unknown> | null;
@@ -812,6 +826,7 @@ export async function fetchL5ExportTask(reportId: string): Promise<LExportTask> 
 export async function submitL5TaskRerun(
   reportId: string, request: L5TaskActionRequest, commandKey: string, expectedPolicy?: LReportMaskingPolicy,
 ): Promise<void> {
+  const isCurrent = captureFinanceExportSession();
   let response: Response;
   try {
     response = await guardedFetch(`/api/admin/bi/reports/${encodeURIComponent(reportId)}/rerun`, {
@@ -822,6 +837,7 @@ export async function submitL5TaskRerun(
   } catch {
     throw new OutcomeUnknownError(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
   }
+  checkBiExportSession(response, isCurrent);
   const raw: unknown = await response.json().catch(() => null);
   const payload = rec(raw);
   const apiCode = typeof payload.code === "number" ? payload.code : undefined;
@@ -991,8 +1007,10 @@ async function downloadReportFile(reportId: string, savedToken?: string, expecte
   const token = savedToken ?? (typeof issued?.downloadToken === "string" ? issued.downloadToken : "");
   if (!token) throw new Error("下载链接签发失败 · 请重新尝试");
   const query = new URLSearchParams({ token });
+  const isCurrent = captureFinanceExportSession();
   try {
     const res = await guardedFetch(`/api/admin/bi/exports/${encodeURIComponent(reportId)}/download?${query.toString()}`, { cache: "no-store" });
+    checkBiExportSession(res, isCurrent);
     const contentType = res.headers.get("Content-Type") || "";
     if (!res.ok || contentType.includes("application/json")) {
       const payload = (await res.json().catch(() => null)) as ApiResult<unknown> | null;
@@ -1005,7 +1023,7 @@ async function downloadReportFile(reportId: string, savedToken?: string, expecte
       fileName: filenameFromDisposition(res.headers.get("Content-Disposition"), `${reportId}.csv`),
     };
   } catch (error) {
-    if (isUnmaskedFinanceExportForbidden(error)) throw error;
+    if (error instanceof AdminAuthEpochChangedError || isUnmaskedFinanceExportForbidden(error)) throw error;
     throw new Error(displayAdminReadError(error));
   }
 }

@@ -24,7 +24,10 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
-import { l5TaskCommands, l5TaskCommandOrigin, lReportReadAuthority, queryL5TaskCommand, type PendingL5Task } from "@/lib/admin/l5-task-commands";
+import {
+  financeRerunMaskingConflict, isFinanceDetailTask, l5TaskCommands, l5TaskCommandOrigin, lReportReadAuthority,
+  matchesFinanceRerunSnapshot, queryL5TaskCommand, taskMaskingPolicy, type PendingL5Task,
+} from "@/lib/admin/l5-task-commands";
 import { fundCommandCanConcludeRejected, fundCommandResult } from "@/lib/admin/fund-command-investigation";
 import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
 import { RETRY_REJECTED_LABEL, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
@@ -35,6 +38,7 @@ import { toast as notify } from "@/lib/store/ui";
 import { num, rec, rows, str } from "./live-data";
 import {
   fetchL5ExportAudits,
+  fetchL5ExportTask,
   fetchL5ExportTasks,
   fetchL5RegulatoryOptions,
   isL4NetworkMaskingPolicy,
@@ -168,10 +172,6 @@ const L5_TASK_FILTERS = [
 ] as const;
 type L5TaskFilter = typeof L5_TASK_FILTERS[number]["value"];
 const isNetworkTree = (task: LExportTask) => task.reportType.trim().toUpperCase() === "NETWORK_TREE";
-const isFinanceDetailTask = (task: LExportTask) => task.pii && task.reportType.trim().toUpperCase() === "FINANCE_AGG";
-function taskMaskingPolicy(task: LExportTask) {
-  return task.maskingPolicy ?? (task.mask === "masked" ? "MASKED" : task.mask === "partial" ? "PARTIAL" : task.mask === "decrypted" ? "DECRYPTED" : undefined);
-}
 /** 团队关系明细的列名按文件里的叫法翻：V-Rank 是会员等级，团队GMV 是关系记录上的累计量，不是已支付成交额；部分脱敏另有一行写。 */
 const fieldsText = (task: LExportTask) => isNetworkTree(task)
   ? task.fields.replace(/（部分脱敏）/g, "").replace(/V-Rank/g, "会员等级").replace(/团队GMV/g, "关系累计量")
@@ -293,14 +293,22 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const access = taskAccessBlock(task);
     const grant = isNetworkTree(task) && task.acts.includes("download") ? l4NetworkGrantRecovery(task.id) : undefined;
     const snapshotBlock = task.snapshotAvailable ? undefined : "NO_SNAPSHOT";
-    const downloadBlock = access ?? snapshotBlock ?? (!task.acts.includes("download") ? "TASK_STATE" : grant && !grant.downloadToken ? "GRANT_UNKNOWN" : undefined);
-    const maskingStatus = access === "MASKING_CONFLICT" ? "conflict" : access === "MASKING_UNCONFIRMED" ? "unconfirmed"
+    const financeRerun = l5TaskCommands.list().find(record =>
+      record.owner === owner && record.task.id === task.id && isFinanceDetailTask(record.task));
+    const financeRerunBlock = financeRerun
+      ? (financeRerun.rerunMaskingConflict || financeRerunMaskingConflict(financeRerun.task, task) ? "MASKING_CONFLICT" : "RERUN_PENDING")
+      : undefined;
+    const downloadBlock = access ?? financeRerunBlock ?? snapshotBlock
+      ?? (!task.acts.includes("download") ? "TASK_STATE" : grant && !grant.downloadToken ? "GRANT_UNKNOWN" : undefined);
+    const maskingStatus = access === "MASKING_CONFLICT" || financeRerunBlock === "MASKING_CONFLICT" ? "conflict"
+      : access === "MASKING_UNCONFIRMED" ? "unconfirmed"
       : grant?.maskingStatus ?? taskDownloadMasking[task.id];
     const rerunBlock = access ?? snapshotBlock ?? (!task.acts.includes("retry") ? "TASK_STATE"
       : pendingCommands.some(record => record.task.id === task.id) ? "RERUN_PENDING" : undefined);
     return {
       access,
       grant,
+      financeRerunBlock,
       download: { allowed: downloadBlock === undefined, reason: downloadBlock, maskingStatus },
       rerun: { allowed: rerunBlock === undefined, reason: rerunBlock },
     };
@@ -436,6 +444,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   })();
   const replayBlock = (record: PendingL5Task) => {
     if (taskAccessBlock(record.task)) return formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED");
+    if (record.rerunMaskingConflict) return formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED");
     if (isRetryExpired(record)) return RETRY_EXPIRED_TEXT;
     if (record.replayRejection) return RETRY_REJECTED_TEXT;
     const authority = lReportReadAuthority(record.task.reportType);
@@ -486,8 +495,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         const expectedPolicy = taskMaskingPolicy(record.task);
         await submitL5TaskRerun(record.task.id, record.request, record.commandKey, expectedPolicy);
       } catch (error) {
+        if (!isCurrent()) return;
         const modeForbidden = isUnmaskedFinanceExportForbidden(error);
-        if (modeForbidden && isCurrent()) {
+        if (modeForbidden) {
           ctx.closeActionConfirm?.();
           refreshMaskingOptions(isCurrent);
         }
@@ -512,6 +522,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         const unknown = formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN");
         throw new OutcomeUnknownError(shown === unknown ? unknown : `${shown} ${unknown}`);
       }
+      if (!isCurrent()) return;
       refreshRequired.current = true;
       l5TaskCommands.forget(record.fingerprint, record.commandKey);
       syncCommands();
@@ -537,8 +548,19 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       if (!isCurrent()) return;
       const rolledBack = eCommandRollbackConfirmed(receipt);
       if (settled || rolledBack) {
-        // The bound receipt is issued after the task update and audit are recorded.
-        // Refresh the list through its existing readback.
+        if (fundCommandResult(receipt) === "SUCCEEDED" && isFinanceDetailTask(record.task)) {
+          const task = await fetchL5ExportTask(record.task.id);
+          if (!isCurrent()) return;
+          const conflict = financeRerunMaskingConflict(record.task, task);
+          if (conflict) {
+            l5TaskCommands.remember(record.fingerprint, record.commandKey, { ...record, rerunMaskingConflict: conflict });
+            syncCommands();
+          }
+          if (!matchesFinanceRerunSnapshot(record.task, task)) {
+            setRecoveryQuery(record.commandKey, "unresolved");
+            return;
+          }
+        }
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
         const status = rolledBack ? "CONFIRMED_NOT_EXECUTED" : receipt?.originalStatus;
@@ -553,6 +575,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         : fundCommandResult(receipt) === "REJECTED" ? "rejected-needs-check"
           : receipt.originalStatus === "PROCESSING" ? "processing" : "unresolved");
     } catch (error) {
+      if (!isCurrent()) return;
       setRecoveryQuery(record.commandKey, "read-error");
       toast(displayAdminReadError(error), "error");
     } finally {
@@ -564,7 +587,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const expired = isRetryExpired(record);
     const authority = lReportReadAuthority(record.task.reportType);
     const canRead = authActive && !!authority && session?.authorities.includes(authority);
-    const canWrite = taskAccessBlock(record.task) === undefined;
+    const canWrite = taskAccessBlock(record.task) === undefined && !record.rerunMaskingConflict;
     const query = recoveryQueries[record.commandKey];
     const rejected = query === "rejected" || query === "rejected-needs-check";
     const replayRejected = !!record.replayRejection;
@@ -923,10 +946,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         ? await downloadL4NetworkSnapshot(t.id, isL4NetworkMaskingPolicy(policy) ? policy : undefined)
         : await ctx.biActions?.downloadReport(t.id, financePolicy);
     } catch (error) {
-      if (isCurrent()) {
-        if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions(isCurrent);
-        if (error instanceof FinanceExportModeError) setTaskDownloadMasking(current => ({ ...current, [t.id]: error.maskingStatus }));
-      }
+      if (!isCurrent()) return;
+      if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions(isCurrent);
+      if (error instanceof FinanceExportModeError) setTaskDownloadMasking(current => ({ ...current, [t.id]: error.maskingStatus }));
       throw error;
     }
     assertFinanceExportSession(isCurrent);
@@ -992,9 +1014,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
 
   /* ---------------- 导出任务：一张表 ---------------- */
   const rowActions = (t: LExportTask) => {
-    const acts = effActs(t);
-    const st = effSt(t);
     const availability = taskActionAvailability(t);
+    const acts = availability.financeRerunBlock ? effActs(t).filter(action => action !== "download") : effActs(t);
+    const st = effSt(t);
     const canAccessTask = availability.access === undefined;
     const busy = busyTask === t.id;
     const grant = availability.grant;

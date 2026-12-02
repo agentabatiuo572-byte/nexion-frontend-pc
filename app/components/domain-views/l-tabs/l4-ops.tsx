@@ -323,7 +323,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       if (masking.maskingStatus !== "confirmed") return;
       ctx.toast(result.status === "PENDING_CONFIRM" ? "已提交，系统升级后自动变成可下载" : `已重新读取报表 ${result.reportId}：已就绪，${count(result.rowCount)} 行`, "success");
     } catch (error) {
-      ctx.toast(displayAdminReadError(error), "error");
+      if (isCurrent()) ctx.toast(displayAdminReadError(error), "error");
     } finally {
       treeExportingRef.current = false;
       setTreeExporting(false);
@@ -503,8 +503,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             try {
               result = await ctx.biActions.createNetworkTreeExport(record.request, record.request.reason, record.commandKey);
             } catch (error) {
+              if (!isCurrent()) return;
               const modeForbidden = isUnmaskedFinanceExportForbidden(error);
-              if (modeForbidden && isCurrent()) {
+              if (modeForbidden) {
                 setTreeDraft(record);
                 ctx.closeActionConfirm?.();
                 refreshMaskingOptions(isCurrent);
@@ -543,7 +544,8 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           try {
             await downloadTree(record, isCurrent);
           } catch (error) {
-            if (isUnmaskedFinanceExportForbidden(error) && isCurrent()) {
+            if (!isCurrent()) return;
+            if (isUnmaskedFinanceExportForbidden(error)) {
               ctx.closeActionConfirm?.();
               refreshMaskingOptions(isCurrent);
             }
