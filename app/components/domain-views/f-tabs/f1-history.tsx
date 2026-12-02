@@ -198,6 +198,11 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
   const [filters, setFilters] = useState(EMPTY_PAYOUT);
   const [applied, setApplied] = useState(EMPTY_PAYOUT);
   const [openId, setOpenId] = useState<string | null>(null);
+  const readPayouts = (criteria: typeof applied, cursor?: string) => void ctx.queryPayouts({
+    ...criteria, userId: teamUserId(criteria.userId) ?? criteria.userId.trim(), cursor,
+  }, Boolean(cursor));
+  // An append failure retains its cursor. A first-page failure clears it.
+  const retryPayoutRead = () => readPayouts(applied, ctx.payoutNextCursor || undefined);
   const clearPayouts = () => { setFilters(EMPTY_PAYOUT); setApplied(EMPTY_PAYOUT); void ctx.queryPayouts(EMPTY_PAYOUT); };
   const set = (key: keyof typeof filters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
   const records = ctx.payoutRecords;
@@ -223,7 +228,7 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
 
   return (
     <>
-      <FilterBar onSubmit={() => { setApplied(filters); void ctx.queryPayouts({ ...filters, userId: teamUserId(filters.userId) ?? filters.userId.trim() }); }} querying={ctx.f1PayoutLoading}
+      <FilterBar onSubmit={() => { setApplied(filters); readPayouts(filters); }} querying={ctx.f1PayoutLoading}
         canClear={hasFilter(filters) || hasFilter(applied)} onClear={clearPayouts}
         more={<FilterField label="奖励类型"><Select aria-label="奖励类型" value={filters.type} onChange={(value) => set("type", value)}
           options={[{ value: "", label: "全部奖励" }, ...PAYOUT_TYPES.map((item) => ({ value: item.value, label: item.label }))]} /></FilterField>}
@@ -235,7 +240,7 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
           options={[{ value: "", label: "全部状态" }, ...Object.entries(PAYOUT_STATUS).map(([value, item]) => ({ value, label: item.label }))]} /></FilterField>
       </FilterBar>
     <Panel title="奖励发放记录" icon={ReceiptText} tone="role-2" flush
-      sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.payoutTotal.toLocaleString("en-US")} 条`}
+      sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.f1PayoutError && !ctx.payoutNextCursor ? "—" : ctx.payoutTotal.toLocaleString("en-US")} 条`}
       explain="每次有人升级、按模板发出的每一项奖励各一条。已冲正的可以重发，已发放、已重发、待发放的可以冲正，都要提交审批；发放失败的这页没有重试入口。">
       <Table label="奖励发放记录" className="f1-table">
         <colgroup><col className="f1-col-payout" /><col className="f1-col-reward" /><col className="f1-col-status" /><col className="f1-col-time" />{canAct && <col className="f1-col-act" />}</colgroup>
@@ -260,7 +265,7 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
         </tbody>
       </Table>
       {ctx.payoutNextCursor && <div className="f1-more">
-        <Button size="sm" loading={ctx.f1PayoutLoading} onClick={() => void ctx.queryPayouts({ ...applied, userId: teamUserId(applied.userId) ?? applied.userId.trim(), cursor: ctx.payoutNextCursor }, true)}>加载更早记录</Button>
+        <Button size="sm" loading={ctx.f1PayoutLoading} onClick={retryPayoutRead}>加载更早记录</Button>
       </div>}
       <Drawer open={!!current} onClose={() => setOpenId(null)} title="奖励发放" sub={current?.payoutId}
         nav={{ onPrev: () => setOpenId(records[at - 1]?.payoutId ?? null), onNext: () => setOpenId(records[at + 1]?.payoutId ?? null), hasPrev: at > 0, hasNext: at >= 0 && at < records.length - 1 }}
