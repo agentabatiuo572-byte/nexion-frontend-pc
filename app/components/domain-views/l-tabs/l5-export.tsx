@@ -561,7 +561,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const requestLedgerDownload = () => { const choice = canSelectMasking ? createMaskingChoice() : undefined; ctx.openActionConfirm({ briefKind: "export",
     action: choice ? "导出八类账单明细" : "导出八类账单脱敏明细",
     title: "导出 8 类账单明细",
-    detail: choice ? <>导出 8 类账单，最多 10 万行，导出原因和范围都有记录。</> : <>导出 8 类账单；用户编号会隐藏部分字符，最多 10 万行，导出原因和范围都有记录。</>,
+    detail: choice ? <>导出 8 类账单，最多 10 万行，留导出记录。</> : <>导出 8 类账单；用户编号会隐藏部分字符，最多 10 万行，导出原因和范围都有记录。</>,
     effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
     statedBrief: {
       impact: "马上生成并下载一个 CSV 文件，不进任务列表，也没有下载链接；不改余额和账单。",

@@ -249,7 +249,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           <Fact k="日期范围">{requestFrom} 至 {requestTo}（含首尾两天）</Fact>
           <Fact k="导出什么">这段时间的全部钱包账单，按时间从新到旧，最多 100,000 行<Explain label="导出范围的说明" content={<><p>不分用户、资产和状态，全部钱包账单都算；超过 100,000 行不能提交，请缩短周期。</p><p>不带注册业务月；日期是页面已经读到的这一期，输入框里没应用的日期不算。</p></>} /></Fact>
           {choice
-            ? <Fact k="用户编码"><MaskingText choice={choice} full="选了这一列时写原值；业务编号、金额、余额、时间也是原值，不导出手机号、昵称、备注"
+            ? <Fact k="用户编码"><MaskingText choice={choice} full={<>选了这一列时写原值<Explain label="完整是什么" content={<><p>业务编号、金额、余额、时间也都是原值。</p><p>不导出手机号、昵称、备注。</p></>} /></>}
               masked={<>只隐藏用户编码（留前 2 位和后 2 位）<Explain label="脱敏到什么程度" content={<><p>用户编码 4 位以内整个写成 ***。业务编号、金额、余额、时间都是原值。</p><p>不导出手机号、昵称、备注。</p></>} /></>} /></Fact>
             : originalFull
               ? <Fact k="用户编码">原操作选的完整：选了这一列时写原值</Fact>

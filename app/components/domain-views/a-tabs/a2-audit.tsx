@@ -2655,7 +2655,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           <Fact k="范围">{scope || "全部模块，不限时间"}</Fact>
           <Fact k="文件">CSV，最多 5,000 条</Fact>
           {choice ? (
-            <Fact k="导出内容"><MaskingText choice={choice} full="操作者、资源编号、业务编号写原值，操作者可能是手机号"
+            <Fact k="导出内容"><MaskingText choice={choice} full={<>操作者、资源编号、业务编号写原值，<span className="rd-keep">操作者可能是手机号</span></>}
               masked="操作者、资源编号、业务编号只留首尾两位，4 位及以下的全部隐藏" /></Fact>
           ) : <Fact k="隐藏">操作者、资源编号、业务编号只留首尾两位，4 位及以下的全部隐藏</Fact>}
         </Facts>

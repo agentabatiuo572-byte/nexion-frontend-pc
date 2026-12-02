@@ -360,8 +360,8 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       detail: (
         <div>
           <p>按 <b>{periodLabel}</b> 加入的关系导出，行数以导出为准。</p>
-          <p>{choice ? <MaskingText choice={choice} full="成员和根节点的用户编码写原值，不含手机号、昵称。" masked="用户编码部分隐藏，不含手机号、昵称。" />
-            : originalFull ? "成员和根节点的用户编码写原值，不含手机号、昵称。" : originalUnconfirmed ? "原操作选的完整，生成记录没写是不是完整的，下载后打开文件核对。不含手机号、昵称。" : "用户编码部分隐藏，不含手机号、昵称。"}</p>
+          <p>{choice ? <MaskingText choice={choice} full="用户编码写原值，不含手机号、昵称。" masked="用户编码部分隐藏，不含手机号、昵称。" />
+            : originalFull ? "用户编码写原值，不含手机号、昵称。" : originalUnconfirmed ? "原操作选的完整，生成记录没写是不是完整的，下载后打开文件核对。不含手机号、昵称。" : "用户编码部分隐藏，不含手机号、昵称。"}</p>
         </div>
       ),
       effect: <StatusTag tone="progress" filled>{downloadOnly ? "敏感导出 · 已就绪" : "敏感导出 · 提交后就能下载"}</StatusTag>,
