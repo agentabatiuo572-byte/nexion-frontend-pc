@@ -158,7 +158,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
       :!status?<BlockState retryKey="cregis-auto-forward-158" state="error" title="自动资金流程状态加载失败" detail={statusError} onRetry={()=>void loadStatus()}/>
         :<>
           {/* 实际发送状态和「不能新开」分两行写：TRC20 开着的照常发送，通道暂未开放只管能不能开（F04）。 */}
-          <p className="rd-note">{network} · {status.executionEnabled?"自动发送已开放":status.configured?"新转账未开放":trc20?"地址未配置":"地址待配置"}</p>
+          <p className="rd-note">{network} · {status.executionEnabled?"自动发送已开放":status.configured?"新转账未开放":"地址未配置"}</p>
           {trc20&&<p className="rd-note">{`TRC20 ${TRC20_CLOSED}：${trc20On?"开着的归集和转出开关只能关，不能新开":"不能开启"}。`}</p>}
           {trc20On&&trc20KeepOn&&<Notice tone="warn" title="当前不发送自动转账">{`${trc20Cause}。仍可提交两项都关的提案，保留任一项开着的会被拒绝；「暂停本网络自动资金流程」和下面的自动任务核对一直可用。`}</Notice>}
           {!trc20&&!status.configured&&<Notice tone="warn">地址与运行权限核实后才能启用。</Notice>}
@@ -177,8 +177,8 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
             <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开启":"关闭"}</SwitchTag>}
               action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
             <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开启":"关闭"}</SwitchTag>}/>
-            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={status.platformAddress==null?"待配置":<LongValue value={String(status.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>}/>
-            <ConfigRow name="平台收款钱包" value={status.counterpartyAddress==null?"待配置":<LongValue value={String(status.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>}/>
+            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={status.platformAddress==null?"未配置":<LongValue value={String(status.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>}/>
+            <ConfigRow name="平台收款钱包" value={status.counterpartyAddress==null?"未配置":<LongValue value={String(status.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>}/>
             <ConfigRow name="处理范围" value={status.startEventId===null?"尚未首次启用，不会处理历史充值。":"仅处理首次启用水位之后的充值事件。"}/>
           </ConfigList>
         </>}
