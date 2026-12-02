@@ -1216,15 +1216,15 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           detail: "立即停止三网地址分配、自动入账和新出款；原交易继续核验和查询。", completion: "确认后立即停止三网的地址分配、自动入账和新出款，继续接收回调并查询原单。旧提案失效，恢复要重新提交审批。",
           path: "/cregis/switches/emergency-off", body: { expectedVersion: gate?.version } })}>紧急停用三网</Button> : undefined}>
         {/* 现在的开关写成名称加开关标签，和上面「收款与出款开关」同一种写法；不能停用的原因单独一行常显（DP-06、OP-126）。 */}
-        {!data ? <p className="rd-note">开关状态读不到。</p> : <div className="d1-switch-now" role="group" aria-label="现在的开关">
+        {!data ? <p className="rd-note">{loading ? "正在加载…" : "开关状态读不到，刷新后再试。"}</p> : <div className="d1-switch-now" role="group" aria-label="现在的开关">
           <span className="d1-aux">现在</span>
-          {[...((data.networkSwitches ?? []).length ? (data.networkSwitches ?? []).map(row => [`${row.network} 充值`, row.depositEnabled as unknown] as const)
-            : [["地址分配", gate?.assignEnabled], ["自动入账", gate?.creditEnabled]] as const), ["链上出款", gate?.payoutEnabled] as const].map(([name, value]) => {
+          {[...((data.networkSwitches ?? []).length ? (data.networkSwitches ?? []).map(row => [`${row.network} 充值`, row.depositEnabled as unknown, false] as const)
+            : [["地址分配", gate?.assignEnabled, true], ["自动入账", gate?.creditEnabled, true]] as const), ["链上出款", gate?.payoutEnabled, true] as const].map(([name, value, gateLevel]) => {
             const state = onOff(value, "未知");
-            return <span key={name}>{name}<SwitchTag on={state === "开"}>{state}</SwitchTag></span>;
+            return <span key={name}>{name}<SwitchTag on={state === "开"} stopped={gateLevel && gate?.state === "BLOCKED"}>{state}</SwitchTag></span>;
           })}
         </div>}
-        {emergencyBlock && canManage && <p className="rd-note">不能停用：{emergencyBlock}</p>}
+        {data && emergencyBlock && canManage && <p className="rd-note">不能停用：{emergencyBlock}</p>}
       </Panel>
     </div>
     <div {...subIds.panel("funds")} hidden={sub !== "funds"} className="rd-tab-pane">
