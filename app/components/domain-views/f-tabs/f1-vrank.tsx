@@ -273,6 +273,8 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     { value: "howto" as const, label: "App 等级说明" },
   ];
   const v8Ready = typeof v8Count === "number" && v8Count > 0 && view !== "v8";
+  const membershipError = ctx.f1Error && <Notice tone="danger" title="会员等级加载失败"
+    action={<Button size="sm" onClick={() => void ctx.refreshF1Membership()}>重试</Button>}>{ctx.f1Error}</Notice>;
 
   const tabBar = <>
     <div className="f1-tabs-row"><PageTabs label="团队等级晋升" value={view} items={tabs} onChange={setView} ids={ids} /></div>
@@ -293,12 +295,12 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
             <Panel title="九级阶梯"><BlockState state="empty" title="还没有建立会员等级" detail="有修改权限的同事可以发起首次配置，另一位超级管理员批准后这里才会出现九级。" /></Panel></>;
     if (!ctx.f1Error && !ctx.f1Loading) return <div className="f1-page">{header}{body}{dialogs}</div>;
     return <div className="f1-page">{header}
-      {view === "v8" || view === "salary" ? recovery : null}
+      {view === "v8" || view === "salary" || view === "promotions" ? recovery : null}
       {tabBar}
       <div {...ids.panel(view)} className="f1-view">
         {view === "v8" && v8Review ? <F1V8Review ctx={ctx} state={v8Review} v8={undefined} canApprove={canPromote} onApprove={openV8Approve} />
           : view === "salary" ? <F1SalaryClaims ctx={ctx} rows={rows} />
-            : view === "promotions" ? <F1PromotionHistory ctx={ctx} rows={rows} canPromote={false} onOverride={() => {}} />
+            : view === "promotions" ? <>{membershipError}<F1PromotionHistory ctx={ctx} rows={rows} canPromote={false} onOverride={() => {}} /></>
               : view === "payouts" ? <F1PayoutHistory ctx={ctx} rows={rows} canReissue={false} canReverse={false} openConfirm={setConfirm} />
                 : view === "howto" ? <F1RankHow key={howEpoch} ladder={rows} toast={ctx.toast} onPendingChange={() => setRecoveryEpoch(value => value + 1)} /> : body}
       </div>
@@ -536,6 +538,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
 
   const skipsOverrideCoverage = (values: BusinessFormValue) => values.targetV === "V8" && values.direction === "promote";
   const openOverride = (draft?: FDomainAttempt, initial?: BusinessFormValue) => {
+    if (!canPromote || ctx.f1Loading || ctx.f1Error) return;
     overrideRead.current += 1;
     const fixedUser = draft && initial?.userId;
     const fixedDirection = draft && initial?.direction;
@@ -655,7 +658,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         </>}
         {view === "v8" && v8Review && <F1V8Review ctx={ctx} state={v8Review} v8={rows.find((row) => row.v === "V8")} canApprove={canPromote} onApprove={openV8Approve} />}
         {view === "salary" && <F1SalaryClaims ctx={ctx} rows={rows} />}
-        {view === "promotions" && <F1PromotionHistory ctx={ctx} rows={rows} canPromote={canPromote} onOverride={() => openOverride()} />}
+        {view === "promotions" && <>{membershipError}<F1PromotionHistory ctx={ctx} rows={rows} canPromote={canPromote} onOverride={() => openOverride()} /></>}
         {view === "payouts" && <F1PayoutHistory ctx={ctx} rows={rows} canReissue={canReissue} canReverse={canReverse} openConfirm={setConfirm} />}
         {view === "howto" && <F1RankHow key={howEpoch} ladder={rows} toast={ctx.toast} onPendingChange={() => setRecoveryEpoch(value => value + 1)} />}
       </div>
