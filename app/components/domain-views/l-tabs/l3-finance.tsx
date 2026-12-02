@@ -15,11 +15,11 @@ import {
   BlockState, Button, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, KeyValues, Notice, PageHeader, Panel,
   Segments, Stat, StatBand, StatusTag, ThresholdMeter, TrendLines, type ChartSlot,
 } from "@/app/components/rd";
-import { fetchL3FinanceDetail, isLOutcomeUnknownError, LOutcomeUnknownError, submitL3FinanceDetail, type L3DetailReceipt } from "@/lib/admin/l-client";
-import { L3_FINANCE_DETAIL_FIELDS as FINANCE_DETAIL_FIELDS, l3DetailCommands, type L3DetailRequest, type PendingL3Detail } from "@/lib/admin/l3-detail-export";
+import { fetchL3FinanceDetail, isLOutcomeUnknownError, LOutcomeUnknownError, mergeL3DetailMasking, submitL3FinanceDetail, type L3DetailReceipt } from "@/lib/admin/l-client";
+import { L3_FINANCE_DETAIL_FIELDS as FINANCE_DETAIL_FIELDS, l3DetailCommands, type L3DetailMasking, type L3DetailRequest, type PendingL3Detail } from "@/lib/admin/l3-detail-export";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
-import { isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
+import { captureFinanceExportSession, isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
 import { replayRejectionText, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { VerifiedReleaseButton } from "../verified-release";
 import { useExportReplayRelease } from "./use-export-replay-release";
@@ -34,7 +34,7 @@ import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
-import { defaultFinanceExportMaskingChoice, financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { defaultFinanceExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
 import { createMaskingChoice, FULL_EXPORT_WARNING, maskingFallbackCopy, MaskingText } from "@/app/components/export-masking-choice";
 import { num, rec, rows, str, strings } from "./live-data";
 import { readL3FinanceSnapshot, readL3LiveFacts } from "./l3-live-data";
@@ -90,8 +90,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const reach = useReach();
   const session = useAdminAuth(state => state.session);
   const owner = session ? String(session.adminId) : "";
-  const { canSelectMasking, refreshMaskingOptions } = useFinanceExportMasking(ctx.canExportFinanceDetail ? owner : undefined, "L3_FINANCE_DETAIL");
-  const [detailMaskingResult, setDetailMaskingResult] = useState<Pick<L3DetailReceipt, "maskingPolicy" | "maskingFallback">>();
+  const { canSelectMasking, readMaskingChoice, refreshMaskingOptions } = useFinanceExportMasking(ctx.canExportFinanceDetail ? owner : undefined, "L3_FINANCE_DETAIL");
+  const [lastDetailMaskingResult, setDetailMaskingResult] = useState<L3DetailMasking>();
   const currentContext = useRef(ctx);
   currentContext.current = ctx;
   const [matWin, setMatWin] = useState<"7d" | "30d">("7d");
@@ -101,6 +101,9 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const exportingRef = useRef(false);
   const detailExportingRef = useRef(false);
   const [pendingDetail, setPendingDetail] = useState<PendingL3Detail | null>(null);
+  const detailMaskingResult = pendingDetail?.masking ?? lastDetailMaskingResult;
+  const detailModeReview = pendingDetail?.reportId && !pendingDetail.reportStatus
+    && pendingDetail.masking && pendingDetail.masking.maskingStatus !== "confirmed" ? pendingDetail : undefined;
   const [detailDraft, setDetailDraft] = useState<PendingL3Detail | null>(null);
   const [exporting, setExporting] = useState(false);
   const [detailExporting, setDetailExporting] = useState(false);
@@ -135,19 +138,28 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const periodLabel = String(data?.periodLabel ?? "当前周期");
 
   const settleDetail = async (record: PendingL3Detail, receipt: L3DetailReceipt) => {
-    setDetailMaskingResult({ maskingPolicy: receipt.maskingPolicy, maskingFallback: receipt.maskingFallback });
+    const masking = mergeL3DetailMasking(record.masking, receipt, record.request.masked);
+    setDetailMaskingResult(masking);
     if (receipt.status === "PENDING" || receipt.status === "GENERATING" || receipt.status === "EXPIRED") {
       l3DetailCommands.remember(record.fingerprint, record.commandKey, {
-        owner: record.owner, request: record.request, reportId: receipt.reportId, reportStatus: receipt.status,
+        owner: record.owner, request: record.request, reportId: receipt.reportId, reportStatus: receipt.status, masking,
       });
       syncDetail();
+      return;
+    }
+    const noFile = receipt.status === "READY" && receipt.snapshotAvailable !== true;
+    if (receipt.status === "READY" && receipt.snapshotAvailable === true && masking.maskingStatus !== "confirmed") {
+      l3DetailCommands.remember(record.fingerprint, record.commandKey, {
+        owner: record.owner, request: record.request, reportId: receipt.reportId, masking,
+      });
+      syncDetail();
+      await ctx.reloadBi?.();
       return;
     }
     l3DetailCommands.forget(record.fingerprint, record.commandKey);
     syncDetail();
     const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
     const failed = receipt.status === "FAILED";
-    const noFile = receipt.status === "READY" && receipt.snapshotAvailable === false;
     setDetailDraft(failed || noFile ? record : null);
     setOutcome({
       kind: failed ? "detail-failed" : noFile ? "detail-no-file" : legacyPending ? "detail-submitted" : "detail-ready",
@@ -159,13 +171,14 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
 
   const queryDetail = async (record: PendingL3Detail) => {
     const auth = useAdminAuth.getState().session;
+    const isCurrent = captureFinanceExportSession();
     if (!record.reportId || !auth || String(auth.adminId) !== record.owner
       || !auth.authorities.some(code => code === "bi_l5_read" || code === "bi_l3_export_detail") || detailExportingRef.current) return;
     detailExportingRef.current = true;
     setDetailExporting(true);
     try {
       const receipt = await fetchL3FinanceDetail(record.reportId, record.request);
-      if (String(useAdminAuth.getState().session?.adminId) !== record.owner) return;
+      if (!isCurrent()) return;
       await settleDetail(record, receipt);
     } catch (error) {
       // A failed read (including not found) is not a verdict on the original create.
@@ -313,6 +326,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       run: async (reason, _newValue, businessValue) => {
         if (detailExportingRef.current) return;
         const auth = useAdminAuth.getState().session;
+        const isCurrent = captureFinanceExportSession();
         if (!auth || String(auth.adminId) !== owner
           || !(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l3_export_detail"))) {
           throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
@@ -337,7 +351,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           if (fields.length === 0 || fields.some(field => !FINANCE_DETAIL_FIELDS.includes(field as typeof FINANCE_DETAIL_FIELDS[number]))) {
             throw new Error("至少选一列，只能选列表里的列");
           }
-          const masked = financeExportMaskingChoice(canSelectMasking, businessValue?.masked);
+          const masked = readMaskingChoice(businessValue?.masked);
           const request: L3DetailRequest = {
             exportType: "财务资金明细",
             timeRange: `${requestFrom}/${requestTo}`,
@@ -371,7 +385,11 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             receipt = await submitL3FinanceDetail(record.request, record.commandKey);
           } catch (error) {
             const modeForbidden = isUnmaskedFinanceExportForbidden(error);
-            if (modeForbidden) refreshMaskingOptions();
+            if (modeForbidden && isCurrent()) {
+              setDetailDraft(record);
+              ctx.closeActionConfirm?.();
+              refreshMaskingOptions(isCurrent);
+            }
             const failure = error as { status?: number; reasonCode?: string; hadUncertainAttempt?: boolean };
             const rejected = modeForbidden || (original || failure.hadUncertainAttempt ? isExplicitRejection(error)
               : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.status ?? 0));
@@ -386,12 +404,15 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             }
             throw error;
           }
-          setDetailMaskingResult({ maskingPolicy: receipt.maskingPolicy, maskingFallback: receipt.maskingFallback });
+          if (!isCurrent()) return;
           if (original || receipt.replayed) {
             // A replay confirms creation. Read the report for its current status.
-            l3DetailCommands.remember(record.fingerprint, record.commandKey, { owner: record.owner, request: record.request, reportId: receipt.reportId });
+            const masking = mergeL3DetailMasking(record.masking, receipt, record.request.masked);
+            setDetailMaskingResult(masking);
+            record = { ...record, reportId: receipt.reportId, masking };
+            l3DetailCommands.remember(record.fingerprint, record.commandKey, record);
             if (!auth.authorities.some(code => code === "bi_l5_read" || code === "bi_l3_export_detail")) {
-              l3DetailCommands.forget(record.fingerprint, record.commandKey);
+              if (masking.maskingStatus === "confirmed") l3DetailCommands.forget(record.fingerprint, record.commandKey);
               // 要找同事核对，不能只用会消失的短提示（ST-57）：留一条结果条。
               setOutcome({ kind: "detail-created", range: record.request.timeRange.replace("/", " 至 "), fields: record.request.fields.split(",").length, recipient: record.request.recipient, ticket: record.request.ticket, reportId: receipt.reportId });
               await ctx.reloadBi?.();
@@ -399,6 +420,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             }
             try {
               receipt = await fetchL3FinanceDetail(receipt.reportId, record.request);
+              if (!isCurrent()) return;
             } catch (error) {
               ctx.toast(displayAdminReadError(error), "error");
               return;
@@ -452,7 +474,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     />
   );
 
-  const shownOutcome: ExportOutcome | null = pendingDetail ? {
+  const shownOutcome: ExportOutcome | null = detailModeReview ? null : pendingDetail ? {
     kind: "detail-unknown",
     range: pendingDetail.request.timeRange.replace("/", " 至 "),
     fields: pendingDetail.request.fields.split(",").length,

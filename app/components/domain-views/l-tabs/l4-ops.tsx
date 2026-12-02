@@ -27,8 +27,8 @@ import { useExportReplayRelease } from "./use-export-replay-release";
 import { downloadL4NetworkSnapshot, isL4NetworkDurable, l4NetworkCommands, l4NetworkGrantRecovery, networkReasonLength, type PendingL4NetworkExport } from "@/lib/admin/l4-network-export";
 import { fetchH1Phases } from "@/lib/admin/h-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { isUnmaskedFinanceExportForbidden, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
-import { defaultFinanceExportMaskingChoice, financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { assertFinanceExportSession, captureFinanceExportSession, isUnmaskedFinanceExportForbidden, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
+import { defaultFinanceExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
 import { createMaskingChoice, FULL_EXPORT_WARNING, maskingFallbackCopy, MaskingText } from "@/app/components/export-masking-choice";
 import { findByPath } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
@@ -73,7 +73,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const reach = useReach();
   const session = useAdminAuth(state => state.session);
   const owner = session ? `${session.adminId}:${session.username}` : "";
-  const { canSelectMasking, refreshMaskingOptions } = useFinanceExportMasking(ctx.canExportNetworkTree ? owner : undefined, "L4_NETWORK_TREE");
+  const { canSelectMasking, readMaskingChoice, refreshMaskingOptions } = useFinanceExportMasking(ctx.canExportNetworkTree ? owner : undefined, "L4_NETWORK_TREE");
   const latestContext = useRef(ctx);
   latestContext.current = ctx;
   const [treeRecords, setTreeRecords] = useState<PendingL4NetworkExport[]>([]);
@@ -264,7 +264,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     return record;
   };
 
-  const settleTreeFailure = (record: PendingL4NetworkExport, result: LNetworkTreeExportResult) => {
+  const settleTreeFailure = (record: PendingL4NetworkExport, result: Pick<LNetworkTreeExportResult, "reportId" | "reason">) => {
     l4NetworkCommands.forget(record.fingerprint, record.commandKey);
     syncTree();
     setTreeDraft(record);
@@ -272,48 +272,55 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       depth: record.request.depth, reason: result.reason });
   };
 
-  const downloadTree = async (record: PendingL4NetworkExport) => {
+  const downloadTree = async (record: PendingL4NetworkExport, isCurrent: () => boolean) => {
     const result = record.result;
     if (result?.status !== "READY") return;
+    assertFinanceExportSession(isCurrent);
     if (!isL4NetworkDurable(record)) throw new Error(formatAdminApiError("L4_TREE_STORAGE_UNAVAILABLE", "L4_TREE_STORAGE_UNAVAILABLE"));
     const file = await downloadL4NetworkSnapshot(result.reportId, result.maskingPolicy);
+    assertFinanceExportSession(isCurrent);
     downloadBlob(file.blob, file.fileName);
     syncTree();
     treeLastSuccessAtRef.current = Date.now();
     ctx.closeActionConfirm?.();
     setOutcome({ kind: "tree-done", rows: result.rowCount, scope: record.scope, depth: record.request.depth,
-      ...financeExportMaskingResult(record.request.masked, result.maskingPolicy) });
+      ...financeExportMaskingResult(record.request.masked, file.maskingPolicy) });
     await latestContext.current.reloadBi?.();
   };
 
   const canQueryTree = session?.authorities.some(code => code === "bi_l5_read" || code === "bi_l4_export_tree") === true;
   const queryTree = async (record: PendingL4NetworkExport) => {
     const auth = useAdminAuth.getState().session;
+    const isCurrent = captureFinanceExportSession();
     if (!record.result || !auth || `${auth.adminId}:${auth.username}` !== record.owner
       || !auth.authorities.some(code => code === "bi_l5_read" || code === "bi_l4_export_tree") || treeExportingRef.current) return;
     treeExportingRef.current = true;
     setTreeExporting(true);
     try {
       const result = await fetchL4NetworkReport(record.result.reportId, record.request);
-      if (String(useAdminAuth.getState().session?.adminId) !== String(auth.adminId)) return;
-      if (result.rowCount !== record.result.rowCount || record.result.status === "READY" && result.status === "PENDING_CONFIRM"
-        || (result.maskingPolicy && record.result.maskingPolicy && result.maskingPolicy !== record.result.maskingPolicy)) {
+      if (!isCurrent()) return;
+      if (result.rowCount !== record.result.rowCount || record.result.status === "READY" && result.status === "PENDING_CONFIRM") {
         throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
       if (result.status === "FAILED") {
-        settleTreeFailure(record, { ...result, status: "FAILED" });
+        settleTreeFailure(record, result);
         await latestContext.current.reloadBi?.();
         return;
       }
+      const priorPolicy = record.result.maskingPolicy;
+      const downloadBlocked = record.result.downloadBlocked || result.downloadBlocked;
+      const conflict = downloadBlocked || (!!priorPolicy && !!result.maskingPolicy && result.maskingPolicy !== priorPolicy);
+      const masking = financeExportMaskingResult(record.request.masked, downloadBlocked ? "NONE" : priorPolicy ?? result.maskingPolicy,
+        conflict ? "conflict" : result.maskingStatus);
       if (result.status === "EXPIRED" || result.status === "PENDING" || result.status === "GENERATING") {
-        saveTree({ ...record, reportStatus: result.status });
+        saveTree({ ...record, result: { ...record.result, ...masking, downloadBlocked }, reportStatus: result.status });
         return;
       }
-      const masking = financeExportMaskingResult(record.request.masked, result.maskingPolicy ?? record.result.maskingPolicy);
-      saveTree({ ...record, result: { ...result, ...masking, status: result.status }, reportStatus: undefined });
+      saveTree({ ...record, result: { ...result, ...masking, downloadBlocked, status: result.status }, reportStatus: undefined });
       // The snapshot read does not prove the outcome of a lost grant response.
       // Keep that stage and its evidence; never issue a token from this query.
       await latestContext.current.reloadBi?.();
+      if (masking.maskingStatus !== "confirmed") return;
       ctx.toast(result.status === "PENDING_CONFIRM" ? "已提交，系统升级后自动变成可下载" : `已重新读取报表 ${result.reportId}：已就绪，${count(result.rowCount)} 行`, "success");
     } catch (error) {
       ctx.toast(displayAdminReadError(error), "error");
@@ -324,6 +331,9 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   };
 
   const treeGrant = pendingTree?.result ? l4NetworkGrantRecovery(pendingTree.result.reportId) : undefined;
+  const treeGrantMaskingStatus = treeGrant?.maskingStatus;
+  const treeReportMaskingStatus = pendingTree?.result?.maskingStatus;
+  const treeDownloadBlocked = pendingTree?.result?.downloadBlocked === true;
   const treeSubmissionBlocked = !!pendingTree;
   const treeStatusBlock = (record: PendingL4NetworkExport) => record.reportStatus === "EXPIRED" ? RETRY_EXPIRED_TEXT
     : record.reportStatus ? "团队关系明细正在生成，请稍后点「查询报表」。" : undefined;
@@ -350,7 +360,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     // 已生成的快照按生成记录的实际模式写；还没生成的按原操作选的写（OP-121）。
     const originalPolicy = original?.result?.maskingPolicy;
     const originalFull = original ? original.result ? originalPolicy === "NONE" : original.request.masked === false : false;
-    const originalUnconfirmed = Boolean(original?.result && original.request.masked === false && originalPolicy !== "NONE" && originalPolicy !== "MASKED");
+    const originalUnconfirmed = Boolean(original?.result && original.request.masked === false && originalPolicy === undefined);
     let attemptedKey = original?.commandKey;
     const pendingCreation = () => l4NetworkCommands.list().find(record =>
       record.owner === owner && record.commandKey === attemptedKey && !record.result);
@@ -441,6 +451,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       run: async (reason, _newValue, businessValue) => {
         if (treeExportingRef.current || !ctx.biActions) return;
         const auth = useAdminAuth.getState().session;
+        const isCurrent = captureFinanceExportSession();
         if (!auth || `${auth.adminId}:${auth.username}` !== owner
           || !(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l4_export_tree"))) {
           throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
@@ -468,7 +479,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           const depth = Number(businessValue?.depth ?? "3");
           if (!Number.isInteger(depth) || depth < 1 || depth > 10) throw new Error("追溯次数必须为 1–10");
           if (networkReasonLength(reason) > 200) throw new Error(formatAdminApiError("L4_TREE_REASON_ENCODED_TOO_LONG", "L4_TREE_REASON_ENCODED_TOO_LONG"));
-          const masked = financeExportMaskingChoice(canSelectMasking, businessValue?.masked);
+          const masked = readMaskingChoice(businessValue?.masked);
           const request = { period: query.period as "day" | "week" | "month", depth, reason: reason.trim(),
             ...(masked === undefined ? {} : { masked }) };
           const fingerprint = JSON.stringify(request);
@@ -493,7 +504,11 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
               result = await ctx.biActions.createNetworkTreeExport(record.request, record.request.reason, record.commandKey);
             } catch (error) {
               const modeForbidden = isUnmaskedFinanceExportForbidden(error);
-              if (modeForbidden) refreshMaskingOptions();
+              if (modeForbidden && isCurrent()) {
+                setTreeDraft(record);
+                ctx.closeActionConfirm?.();
+                refreshMaskingOptions(isCurrent);
+              }
               if (modeForbidden || isExplicitRejection(error)) {
                 if (isReplay) {
                   l4NetworkCommands.markReplayRejected(record.fingerprint, record.commandKey, displayAdminError(error));
@@ -506,6 +521,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
               }
               throw error;
             }
+            if (!isCurrent()) return;
             if (result.status === "FAILED") {
               settleTreeFailure(record, result);
               ctx.closeActionConfirm?.();
@@ -514,6 +530,10 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             }
             record = saveTree({ ...record, result });
             setTreeDraft(null);
+            if (result.maskingStatus !== "confirmed") {
+              ctx.closeActionConfirm?.();
+              return;
+            }
           }
           if (record.result?.status === "PENDING_CONFIRM") {
             // 页面上方的旧回执条已经写了这句，不再弹短提示（ST-57）。
@@ -521,9 +541,12 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             return;
           }
           try {
-            await downloadTree(record);
+            await downloadTree(record, isCurrent);
           } catch (error) {
-            if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions();
+            if (isUnmaskedFinanceExportForbidden(error) && isCurrent()) {
+              ctx.closeActionConfirm?.();
+              refreshMaskingOptions(isCurrent);
+            }
             throw error;
           }
         } finally {
@@ -594,7 +617,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       </Notice>
     );
     // 按生成记录写实际模式：要了完整却不是完整，标题换成回退的那句（OP-121）。
-    const fallback = outcome.maskingFallback ? maskingFallbackCopy("团队关系明细", "用户编码", outcome.maskingPolicy === "MASKED") : undefined;
+    const fallback = outcome.maskingFallback ? maskingFallbackCopy("团队关系明细", "用户编码", outcome.maskingPolicy === "PARTIAL") : undefined;
     return (
       <Notice tone={fallback ? "warn" : "ok"} title={fallback?.title ?? "团队关系明细已下载"} action={close}>
         {outcome.scope} · 向下追溯 {outcome.depth} 次 · {count(outcome.rows)} 行 · {outcome.maskingPolicy === "NONE" ? "用户编码是完整的" : fallback ? "浏览器已开始下载" : "用户编码部分隐藏"}。{fallback ? fallback.text : "浏览器已开始下载。"}
@@ -620,7 +643,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const replayRejected = replayRejectionText(record);
     return (
       <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
-        <p>{record.scope} · 向下追溯 {record.request.depth} 次{report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "MASKED" ? " · 用户编码脱敏"
+        <p>{record.scope} · 向下追溯 {record.request.depth} 次{report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "PARTIAL" ? " · 用户编码脱敏"
           : record.request.masked === undefined ? null : record.request.masked ? " · 用户编码脱敏" : report ? " · 选了完整，导出记录没写是不是完整的" : " · 用户编码完整"}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
         <p>{replayRejected ?? statusBlock ?? (!report
           ? expired
