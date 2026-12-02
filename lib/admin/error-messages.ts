@@ -3437,6 +3437,9 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   PAYMENT_METHOD_NOT_BOUND: "这张卡已不是绑定状态，本次未解绑。请刷新支付方式核对。",
   PAYMENT_METHOD_VERSION_CONFLICT: "这张卡的状态已变化，本次未执行。请刷新支付方式后重新核对。",
   PAYMENT_METHOD_REVOKE_COMMAND_CONFLICT: "支付商撤销记录创建冲突，本次解绑未完成。请核对支付方式及操作记录。",
+  // 撤销调度器写进 last_error 的两个码：都在调用支付商之前停下（PaymentMethodRevocationScheduler）。
+  PAYMENT_METHOD_PROVIDER_VERIFIER_UNAVAILABLE: "支付商通道没有接通，撤销请求没有发给支付商。",
+  PAYMENT_METHOD_PROVIDER_REVOKE_ADAPTER_UNAVAILABLE: "支付商撤销接口还没接入，撤销请求没有发给支付商。",
   PAYMENT_METHOD_REBIND_NOTICE_NOT_ALLOWED: "这张卡当前不符合试用换绑通知条件，本次未发送通知。请刷新支付方式核对。",
   PAYMENT_METHOD_USER_ENVIRONMENT_MISMATCH: "用户与支付方式的环境不一致，本次未处理。请在对应环境核对用户。",
   PAYMENT_METHOD_SANDBOX_UNAVAILABLE: "当前沙箱暂不支持此支付方式操作，请联系值班人员核对环境。",

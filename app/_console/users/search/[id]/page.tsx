@@ -532,7 +532,7 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
     ["状态", paymentTag(row)], ["提供商", asText(row.provider)], ["有效期", asText(row.expiryLabel, "无到期信息")],
     ["历史试用关联", row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : "否"],
     ["解绑时间", shortTime(row.unboundAt)], ["支付商撤销状态", pspRevokeText(row.pspRevokeStatus)], ["撤销请求编号", asText(row.revokeCommandNo)],
-    ["重试次数", asText(row.revokeAttempts)], ["撤销时限", shortTime(row.revokeDeadlineAt)], ["最近错误", asText(row.revokeLastError)],
+    ["重试次数", asText(row.revokeAttempts)], ["撤销时限", shortTime(row.revokeDeadlineAt)], ["最近错误", row.revokeLastError ? displayAdminError(String(row.revokeLastError)) : "—"],
   ] },
   deposit: DEPOSIT_RECORD,
   topup: LATEST_DEPOSIT_RECORD,
@@ -1944,7 +1944,7 @@ export default function UserDetailPage() {
                 <Notice key={method.id} tone={method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? "danger" : "warn"} title={`${method.brand} ···· ${method.last4}`}>
                   我们这边已解绑，但支付商那边{method.pspRevokeStatus === "FAILED" ? "撤销失败" : method.pspRevokeStatus === "PENDING" ? "还在处理" : "的撤销状态未知"}，这张卡仍可能被扣款，还不算彻底解绑。
                   {method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? " 已超时，请立即联系主管。" : ""}
-                  <Explain label="撤销详情" content={[method.revokeCommandNo && `命令 ${method.revokeCommandNo}`, method.revokeAttempts && `已重试 ${method.revokeAttempts} 次`, method.revokeLastError].filter(Boolean).join(" · ") || "暂无更多信息"} />
+                  <Explain label="撤销详情" content={[method.revokeCommandNo && `命令 ${method.revokeCommandNo}`, method.revokeAttempts && `已重试 ${method.revokeAttempts} 次`, method.revokeLastError && displayAdminError(method.revokeLastError)].filter(Boolean).join(" · ") || "暂无更多信息"} />
                 </Notice>
               ))}
               <RecordTable label="支付方式" rows={methods} columns={paymentColumns} empty={paymentLoading || paymentConditionStale ? "正在加载支付方式…" : "该用户暂无支付方式"} {...recordProps("payment")} />
