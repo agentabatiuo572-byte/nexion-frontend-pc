@@ -18,7 +18,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
-import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText } from "@/app/components/export-masking-choice";
+import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
@@ -114,6 +114,10 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   // The confirmation retains the submit callback created at open time.
   const requestedExportMasking = useRef<boolean | undefined>(undefined);
   requestedExportMasking.current = canSelectExportMasking ? exportMasked : undefined;
+  // 结果未知后框里只能按原操作重试，发的是存下的原请求：框里当时的选择改成只读（OP-94）；明确被拒、记录清掉后再放开。
+  const exportChoice = useRef<MaskingChoice>(undefined);
+  const exportOutcomeOpen = !!originalExport;
+  useEffect(() => { exportChoice.current?.setLocked(exportOutcomeOpen); }, [exportOutcomeOpen]);
   useEffect(() => {
     if (!maskingOwner) return;
     let current = true;
@@ -510,6 +514,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     setExportReceipt(undefined);
     // 超级管理员新开导出默认完整（OP-121）；原操作只读写当时的选择，升级前的记录没存，那时一律脱敏。
     const choice = !original && canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
+    exportChoice.current = choice;
     const originalFull = original?.f5ExportRequest?.masked === false;
     const userText = (masked: boolean) => masked ? "获奖用户、来源用户只留后 4 位，单号保留" : "获奖用户、来源用户写完整用户编码，单号保留";
     const scope = [
@@ -546,7 +551,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
         try {
-          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; choice?.setLocked(!!key); }, requestedExportMasking.current);
+          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
           setExportReceipt(receipt);
           ctx.toast(`已下载 ${receipt.filename} · 共 ${receipt.rowCount} 行`);
         } catch (error) {
