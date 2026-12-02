@@ -327,7 +327,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
     : (task.state === "APPROVED" || task.state === "FAILED") && task.failure ? task.decidedAt ? "文件没生成出来，不能下载。批准记录还在；请重新导出。" : "文件没生成出来，不能下载。请重新导出。"
     : task.state === "APPROVED" ? "还不能下载：已批准，文件还在生成。生成好会变成「可下载」。"
     : task.state === "PENDING_GENERATION" ? "文件还在等待生成。"
-    : task.state === "READY" && conflict ? "文件模式和申请不符，没有交付：申请的客户昵称是脱敏，文件却是完整的。要文件请重新导出。"
+    : task.state === "READY" && conflict ? <>文件模式和申请不符，没有交付：申请的客户昵称是脱敏，文件却是完整的。<span className="rd-keep">要文件请重新导出。</span></>
     : task.state === "READY" && !task.canDownload ? "文件还在，但你现在没有这个范围的权限，不能下载。恢复权限、文件还在保留期内时，可以下载同一份。"
     : task.state === "REJECTED" ? "已驳回，不会生成文件。要用请重新导出。"
     : task.state === "EXPIRED" ? "文件已过保留期，不能再下载，也不能重新获取。要用请重新导出。"

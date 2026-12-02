@@ -523,7 +523,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     : [configLabel === undefined ? "" : ["后台拒绝", "已处理", "记为失败"].includes(configLabel) ? recoveryTitle(0, 0, 0, 1) : recoveryTitle(1),
       "1 项导出文件模式和申请不符"].filter(Boolean).join("，");
   // 问号和读屏名跟标题一起走：只有模式不符时不叫结果未知；和告警设置那一行混着时两样都说（DT-14）。
-  const conflictHelp = "报表模式不符：申请脱敏，系统给的是完整，文件没有交付。按原操作重试只会得到同一个结果，所以不能重试；核实后点「核实后解除」，解除后可以重新导出。";
+  const conflictHelp = "申请脱敏，系统给的是完整，文件没有交付。重试结果也一样，所以不给重试；核实后解除，就能重新导出。";
   const recoveryAbout = recoveryHeading === undefined ? undefined : configLabel === undefined
     ? { label: "模式不符怎么处理", content: conflictHelp, list: "模式不符的操作" }
     : { label: "结果未知和模式不符怎么处理", content: <><p>{RECOVERY_INTRO}</p><p>{conflictHelp}</p></>, list: "结果未知和模式不符的操作" };

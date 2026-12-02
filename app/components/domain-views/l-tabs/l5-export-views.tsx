@@ -150,7 +150,7 @@ const UNKNOWN_HELP = <>
   <p>重新发起时没收到确定结果，任务可能已经变了状态。</p>
   <p>先点「查询原操作」。24 小时内，查不到原操作或查到后台拒绝时，可以按原操作重试。</p>
 </>;
-const CONFLICT_HELP = <p>重新发起用原来那份文件，系统给的模式和原申请不一样，文件不交付。再发一次只会得到同一个结果，所以不能重试，也不能解除；「查询原操作」只读，不重发。</p>;
+const CONFLICT_HELP = <p>系统给的模式和申请不一样，文件不交付。再发一次结果也一样，所以不能重试或解除；「查询原操作」只读，不重发。</p>;
 
 export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
   if (rows.length === 0) return null;
