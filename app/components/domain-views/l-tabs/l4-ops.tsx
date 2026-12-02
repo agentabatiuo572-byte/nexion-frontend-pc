@@ -422,7 +422,12 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       businessForm: downloadOnly ? undefined : {
         kind: "multi-field",
         hint: "次数越多，导出越多；1 次只含直接邀请的好友，最多 10 次。",
-        fields: [{
+        // 模式放在追溯次数前面，表单末尾那句提示紧跟着说次数的字段。
+        fields: [...(choice ? [{
+          key: "masked", label: "成员和根节点的用户编码", inputKind: "select" as const, segments: true, wide: true,
+          options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+          warning: (value: Record<string, string>) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+        }] : []), {
           key: "depth",
           label: "向下追溯的邀请次数",
           current: String(original?.request.depth ?? draft?.depth ?? 3),
@@ -430,11 +435,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           options: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"],
           optionLabels: Object.fromEntries(Array.from({ length: 10 }, (_, index) => [String(index + 1), `${index + 1} 次`])),
           required: true,
-        }, ...(choice ? [{
-          key: "masked", label: "成员和根节点的用户编码", inputKind: "select" as const, segments: true, wide: true,
-          options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
-          warning: (value: Record<string, string>) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
-        }] : [])],
+        }],
         ...(choice ? { onFieldChange: (key: string, next: Record<string, string>) => { if (key === "masked") choice.set(next.masked === "true"); return next; } } : {}),
       },
       run: async (reason, _newValue, businessValue) => {
