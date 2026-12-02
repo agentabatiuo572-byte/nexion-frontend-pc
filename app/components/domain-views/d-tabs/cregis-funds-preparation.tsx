@@ -6,11 +6,11 @@ import { BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Fact
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
-import { DOutcomeUnknownError, DRequestError, d1PendingObjectReason, financeAdminRequest, isDOutcomeUnknownError } from "@/lib/admin/d-client";
+import { DRequestError, d1PendingObjectReason, financeAdminRequest } from "@/lib/admin/d-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
-import { LongValue, usdt, zoneLabel } from "./d1-shared";
+import { LongValue, d1MakerLabel, usdt, zoneLabel } from "./d1-shared";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
@@ -99,10 +99,11 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
     document.querySelector<HTMLElement>('[role="radiogroup"][aria-label="人工资金准备网络"] [aria-checked="true"]')?.focus();
   }, [switched]);
   const edit = (action: () => void) => { selection.current++; setPreflight(null); setFormError(""); action(); };
+  const createNetwork = network === "ERC20" ? { network } : {};
   const payload = () => {
     if (!config) throw new Error("请先读取资金准备配置");
     if (kind === "COLLECTION" && !config.sources.some(row => row.address === source)) throw new Error("请选择归集到cregis的来源地址");
-    return { ...(network === "ERC20" ? { network } : {}), kind, sourceAddress: kind === "COLLECTION" ? source : config.platformAddress, amountUsdt: preparationAmount(amount) };
+    return { ...createNetwork, kind, sourceAddress: kind === "COLLECTION" ? source : config.platformAddress, amountUsdt: preparationAmount(amount) };
   };
   const check = async () => {
     const request = scope(true); request.assertOwner(); if (mutation.current) return;
@@ -134,13 +135,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         bankManualAuthEpoch: request.authEpoch, preparationNetwork,
       });
       request.assertOwner();
-    } catch (failure) {
-      if (isDOutcomeUnknownError(failure)) {
-        throw new DOutcomeUnknownError(failure.commandKey, "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。");
-      }
-      throw failure;
-    }
-    finally { mutation.current = false; onChanged?.(); if (owns()) { setBusy(false); await refresh(); } }
+    } finally { mutation.current = false; onChanged?.(); if (owns()) { setBusy(false); await refresh(); } }
   };
   const create = () => {
     try {
@@ -163,7 +158,10 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
     const held = d1PendingObjectReason(`/cregis${ROOT}/plans/${String(row.planNo)}/decision`); if (held) { setError(held); return; }
     openActionConfirm({ briefKind: "record", action: decision === "REVIEW" ? "复核准备单" : "取消准备单", title: decision === "REVIEW" ? "复核准备单" : "取消准备单",
       confirmLabel: decision === "REVIEW" ? "确认复核" : "确认取消", effect: <StatusTag tone="neutral" filled>不转账</StatusTag>,
-      facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(String(row.amountUsdt))}</Fact><Fact k="类型">{kindLabel(row.kind)}</Fact><Fact k="网络">{planNetwork}</Fact><Fact k="来源"><LongValue value={String(row.sourceAddress)} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={String(row.targetAddress)} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{String(row.businessReference)}</Fact></Facts>,
+      facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(String(row.amountUsdt))}</Fact><Fact k="类型">{kindLabel(row.kind)}</Fact><Fact k="网络">{planNetwork}</Fact><Fact k="来源"><LongValue value={String(row.sourceAddress)} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={String(row.targetAddress)} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{String(row.businessReference)}</Fact>
+        <Fact k="发起人">{d1MakerLabel(row.makerName, String(row.makerId ?? "—"), String(row.makerId) === String(owner))}</Fact>
+        <Fact k="发起理由">{String(row.reason ?? "—")}</Fact>
+      </Facts>,
       detail: decision === "REVIEW" ? `${planNetwork} · 核对金额、地址和业务参考与原业务单一致；真实转账须另行授权，在收款服务后台执行。` : `${planNetwork} · 准备单改为已取消，没有资金需要撤回。`,
       reasonMin: 10, reasonMax: 300, completionCopy: decision === "REVIEW" ? "复核只确认准备信息，仍不转账" : "取消后这张准备单不能再复核",
       run: reason => command(`/plans/${row.planNo}/decision`, { expectedVersion: row.version, decision, reason }, planNetwork) });
@@ -178,13 +176,15 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   const gasSymbol = balance?.gasSymbol ?? PREPARATION_GAS[network];
   const block = loading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const records = page.records, index = records.findIndex(row => String(row.planNo) === selected), plan = index >= 0 ? records[index] : null;
+  const newPlanBlock = d1PendingObjectReason(`/cregis${ROOT}/plans`, createNetwork) ?? block;
+  const planBlock = (row: ExceptionRecord) => d1PendingObjectReason(`/cregis${ROOT}/plans/${row.planNo}/decision`) ?? block;
   const planActions = (row: ExceptionRecord) => canWrite ? [
     ...(row.state === "DRAFT" && String(row.makerId) !== String(owner) ? [{ key: "review", label: "复核准备", primary: true, run: () => decide(row, "REVIEW") }] : []),
     ...(["DRAFT", "REVIEWED"].includes(String(row.state)) ? [{ key: "cancel", label: "取消准备单", primary: false, run: () => decide(row, "CANCEL") }] : []),
   ] : [];
   const amountIssue = amount && !/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/.test(amount) ? "金额须大于零，最多十二位整数和六位小数" : undefined;
   const checkBlock = block ?? (kind === "COLLECTION" && !source ? (config?.sources.length === 0 ? "没有可用的来源子地址，不能建归集准备单" : "先选来源子地址") : !amount ? "先填金额" : amountIssue);
-  const createBlock = checkBlock ?? (!reference.trim() ? "先填业务参考号" : undefined);
+  const createBlock = newPlanBlock ?? checkBlock ?? (!reference.trim() ? "先填业务参考号" : undefined);
 
   return <Panel icon={ClipboardList} tone="role-2" title={network === "BEP20" ? "BEP20 人工资金准备" : "ERC20 人工资金准备"}
     explain={<><p>真实转账须另行授权后在收款服务后台执行，这里的复核不会自动发送。</p><p>1. 选择本项目充值子地址，核对金额后创建归集到 Cregis 准备单。</p><p>2. 由另一位管理员复核，之后另行授权，在收款服务后台将资金归集到 Cregis 钱包。</p><p>3. Cregis 钱包到账后，按业务金额创建并复核 Cregis 转平台收款钱包准备单；之后在收款服务后台单独付款，保存原单号和交易哈希。</p></>}
@@ -192,17 +192,17 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       {/* 网络选择放在标题行右侧，和上面自动资金流程标题下的三网选择分开（位置不同，一眼看出是两块各自的选择）。 */}
       <Segments label="人工资金准备网络" value={network} onChange={onNetworkChange} items={PREPARATION_NETWORKS.map(value => ({ value, label: value }))} />
       <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={busy} onClick={() => void refresh()}>刷新</Button>
-      {canWrite && config && <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={block} onClick={() => setCreating(true)}>新建准备单</Button>}
+      {canWrite && config && <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={newPlanBlock} onClick={() => setCreating(true)}>新建准备单</Button>}
     </>}>
     {error && config && <Notice tone="warn">{error}</Notice>}
     {loading && !config ? <BlockState state="loading" title="正在加载资金准备记录…" />
-      : unconfigured ? <BlockState state="empty" title={configurationTitle(network)} detail={`请联系管理员核对 ${network} 的收款服务项目和钱包地址配置，配好后点「刷新」。`} />
+      : unconfigured ? <BlockState state="empty" title={configurationTitle(network)} detail="联系管理员配好收款服务项目和钱包地址后点「刷新」。" />
       : !config ? <BlockState state="error" title="资金准备加载失败" detail={error} onRetry={() => void refresh()} />
         : <div className="rd-stack">
           <p className="rd-note">只保存准备单和复核意见，不会转出资金。</p>
           <ConfigList label="准备地址">
-            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<LongValue value={config.platformAddress} kind="address" label="Cregis 归集钱包地址" />} />
-            <ConfigRow name={`平台收款钱包（${network}）`} value={<LongValue value={config.counterpartyAddress} kind="address" label="平台收款钱包地址" />} />
+            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<LongValue value={config.platformAddress} kind="wallet-summary" label="Cregis 归集钱包地址" />} />
+            <ConfigRow name={`平台收款钱包（${network}）`} value={<LongValue value={config.counterpartyAddress} kind="wallet-summary" label="平台收款钱包地址" />} />
           </ConfigList>
           {records.length === 0 ? <p className="rd-note">暂无准备单</p> : <Table label="准备记录 · 不代表已转账">
             <thead><tr><Th>准备单 · 业务参考</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -210,7 +210,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
               <Td><Cell mono main={String(row.planNo)} sub={<span data-mono>{String(row.businessReference)}</span>} /></Td>
               <Td align="right"><Cell num main={usdt(String(row.amountUsdt))} sub={kindLabel(row.kind)} /></Td>
               <Td><Cell main={<StatusTag tone={planTone(row.state)}>{PREPARATION_STATE[String(row.state)] ?? "状态未知"}</StatusTag>} sub={row.state === "DRAFT" && String(row.makerId) === String(owner) ? "你发起的，等另一位管理员复核" : undefined} /></Td>
-              <Td sticky="end" align="right">{actions[0] ? <Button size="sm" disabledReason={block} onClick={actions[0].run}>{actions[0].label}</Button> : <Button size="sm" variant="ghost" onClick={() => setSelected(String(row.planNo))}>查看详情</Button>}</Td>
+              <Td sticky="end" align="right">{actions[0] ? <Button size="sm" disabledReason={planBlock(row)} onClick={actions[0].run}>{actions[0].label}</Button> : <Button size="sm" variant="ghost" onClick={() => setSelected(String(row.planNo))}>查看详情</Button>}</Td>
             </Tr>; })}</tbody>
           </Table>}
           {page.hasMore && <div><Button size="sm" disabled={busy || loading} onClick={() => void more()}>加载更早准备单</Button></div>}
@@ -248,14 +248,15 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
 
     <Drawer open={!!plan} onClose={() => setSelected(null)} title="准备单" sub={plan ? String(plan.planNo) : undefined} icon={ClipboardList} tone="role-2" busy={busy}
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < records.length - 1, onPrev: () => setSelected(String(records[index - 1]?.planNo ?? selected)), onNext: () => setSelected(String(records[index + 1]?.planNo ?? selected)) }}
-      footer={plan && (() => { const actions = planActions(plan); return actions.length ? <Decision note={block}
-        others={actions.filter(item => !item.primary).map(item => <Button key={item.key} variant="ghost" disabledReason={block} onClick={item.run}>{item.label}</Button>)}
-        primary={actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={block} onClick={item.run}>{item.label}</Button>)} />
+      footer={plan && (() => { const actions = planActions(plan), reason = planBlock(plan); return actions.length ? <Decision note={reason}
+        others={actions.filter(item => !item.primary).map(item => <Button key={item.key} variant="ghost" disabledReason={reason} onClick={item.run}>{item.label}</Button>)}
+        primary={actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={reason} onClick={item.run}>{item.label}</Button>)} />
         : <Decision note={plan.state === "DRAFT" && String(plan.makerId) === String(owner) ? "你发起的，等另一位管理员复核" : canWrite ? undefined : "没有修改权限，只能查看"} />; })()}>
       {plan && <>
         <JudgmentPoints rows={[
           { label: "金额", value: `${usdt(String(plan.amountUsdt))} USDT`, reason: kindLabel(plan.kind) },
           { label: "状态", state: planTone(plan.state) === "done" ? undefined : planTone(plan.state), value: PREPARATION_STATE[String(plan.state)] ?? "状态未知" },
+          { label: "发起人", value: d1MakerLabel(plan.makerName, String(plan.makerId ?? "—"), String(plan.makerId) === String(owner)) },
           { label: "发起理由", value: String(plan.reason), reason: plan.decisionReason ? `复核/取消理由：${String(plan.decisionReason)}` : undefined },
         ]} />
         {/* 和自动任务抽屉一个样子：地址收进折叠，长地址写前后几位加复制（对齐原则、DT-09）。 */}

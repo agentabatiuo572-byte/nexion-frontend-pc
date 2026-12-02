@@ -5,8 +5,9 @@
  * 只管显示：页面把读到的值传进来，这里不读回包、不判断权限。资金块的叶状态按 B153 现有前端规则（M1 名单同一套）：
  * READY / PARTIAL 写值，UNKNOWN / ERROR 写「—」并在悬停写原因，FORBIDDEN 写「无权限」。
  */
+import type { ReactNode, SyntheticEvent } from "react";
 import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert, UserRound, UserRoundX } from "lucide-react";
-import { Cell, IconCell, IconTip, ListTime } from "@/app/components/rd";
+import { Cell, Explain, IconCell, IconTip, ListTime } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
@@ -17,7 +18,7 @@ import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/supp
 type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip: string };
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */
 const STATUS_VIEW: Record<string, StatusView> = {
-  ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。" },
+  ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。不用处理。" },
   FROZEN: { label: "冻结", tone: "warn", icon: Snowflake, tip: "冻结：不能登录 App，待处理的提现一起冻结。原因和处理到「账户操作」看。" },
   RESTRICTED: { label: "受限", tone: "warn", icon: Lock, tip: "受限：部分功能受限。原因和处理到用户详情、「账户操作」看。" },
   BANNED: { label: "封禁", tone: "danger", icon: OctagonX, tip: "封禁：账户已封禁。原因和处理到用户详情、「账户操作」看。" },
@@ -26,7 +27,7 @@ const STATUS_VIEW: Record<string, StatusView> = {
 const STATUS_UNKNOWN: StatusView = { label: "状态未知", tone: "warn", icon: CircleHelp, tip: "状态未知：暂时无法确认账户状态。到用户详情核对。" };
 export const statusView = (value: unknown) => STATUS_VIEW[String(value ?? "").toUpperCase()] ?? STATUS_UNKNOWN;
 
-/** 「状态 · 等级」一格：状态图标（可聚焦，悬停看意思）+「L1 · V2」（普通档）。 */
+/** 「状态 · 等级」一格：状态图标（悬停、点击或 Enter 看意思）+「L1 · V2」（普通档）。 */
 export function StatusLevelCell({ status, level }: { status: unknown; level: string }) {
   const view = statusView(status);
   const Icon = view.icon;
@@ -74,9 +75,17 @@ function piece(funds: SupportListFunds, paths: ListFundPath[], value: string | n
   if (paths.every((path) => ready(funds, path)) && value !== null && value !== undefined) return { kind: "value", text: value, zero: zeroAmount(value) };
   return { kind: "dash", why: why(funds, paths) };
 }
-/** 「—」可聚焦，悬停和聚焦都出原因（ST-45、CP-45）。 */
+/**
+ * 格子里的解释走全站提示（CP-45）：悬停、点击、Enter 都能打开，Esc 关闭回到这个词。词本身就是入口（VS-85 正文里的词，虚线下划线、不加图标），
+ * 不在窄列里多占一个问号。气泡挂在页面最外层，点它和在里面按键仍会冒泡到行上，这里截住，不打开详情（OP-06）。
+ */
+const stopRow = (event: SyntheticEvent) => event.stopPropagation();
+function CellExplain({ label, reason, children }: { label: string; reason: string; children: ReactNode }) {
+  return <span className="c1-tip" onClick={stopRow} onKeyDown={stopRow}><Explain label={label} content={reason}>{children}</Explain></span>;
+}
+/** 「—」点开、悬停都看原因（ST-45、CP-45）。 */
 function Dash({ why: reason }: { why: string }) {
-  return <IconTip label={reason}><span className="c1-dash" tabIndex={0} aria-label={`— ${reason}`}>—</span></IconTip>;
+  return <CellExplain label={`— ${reason}`} reason={reason}><span className="c1-dash">—</span></CellExplain>;
 }
 const Denied = () => <span className="rd-weak">无权限</span>;
 
@@ -84,7 +93,7 @@ const Denied = () => <span className="rd-weak">无权限</span>;
 export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds; legacy?: { usdt: string | null; uvt: string | null }; alone?: boolean }) {
   if (funds?.status === "ERROR") {
     // 只有这一行失败（上方没有横幅）时用橙黄提醒；整表失败时上方已有横幅，格内弱色（层级表修订第 4 条）。都不用红。
-    return <IconTip label="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" data-alone={alone ? "" : undefined} tabIndex={0}>加载失败</span></IconTip>;
+    return <CellExplain label="加载失败，这一行资金加载失败，点「刷新」重试。" reason="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" data-alone={alone ? "" : undefined}>加载失败</span></CellExplain>;
   }
   const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: zeroAmount(legacy.usdt) } : { kind: "dash", why: "" };
   const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: zeroAmount(legacy.uvt) } : { kind: "dash", why: "" };

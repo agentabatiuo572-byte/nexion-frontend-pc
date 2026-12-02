@@ -385,7 +385,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const conflictDraft = useHConflictDraft(!loading && !error && h4ReadVersion("overview") !== undefined, {
     readConflict: (afterRead, kind, req, key) => h4ReadConflict(async () => {
       const latest = await reload();
-      if (!latest) throw new Error("既有活动与转盘加载失败");
+      if (!latest) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
       const found = await afterRead(() => {
         setStale(typeof req.title === "string" ? req.title : typeof req.action === "string" ? req.action : "这次修改");
         if (kind === "action") ctx.openActionConfirm(null); else ctx.closeConfirm?.();
@@ -436,6 +436,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     } catch { setH4Approvals("error"); }
   };
   const overviewRequest = useRef(0);
+  /** 最近一次总览读取失败的原因：reload 把原因写到页面后只返回 false，框里要用同一个原因（ST-34、TX-14）。 */
+  const overviewError = useRef<unknown>(null);
   useEffect(() => {
     void reload();
     void reloadH4Approvals(true);
@@ -446,6 +448,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     const request = ++overviewRequest.current;
     if (withUsage) void reloadWheelUsage();
     markH4Read("overview", false);
+    overviewError.current = null;
     setLoading(true);
     try {
       const owner = useAdminAuth.getState().session?.adminId;
@@ -465,7 +468,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       else applyOverview();
       return next;
     } catch (err) {
-      if (request === overviewRequest.current) setError(displayAdminReadError(err));
+      if (request === overviewRequest.current) { overviewError.current = err; setError(displayAdminReadError(err)); }
       return false;
     } finally {
       if (request === overviewRequest.current) setLoading(false);
@@ -554,7 +557,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               reviewed = undefined;
               const latest = await reload();
               signal.throwIfAborted();
-              if (!latest) throw new Error("既有活动与转盘加载失败");
+              if (!latest) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
               const refreshed = latest.events?.find(row => row.id === event.id);
               if (!refreshed) throw new Error("最新读取里没有这项活动");
               if (lifecycleOf(refreshed, requiredLanguages).key === "ended") throw new Error("已结束的活动不能改奖励");
@@ -655,7 +658,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     const verifyOpening = async (reason: string) => {
       const latest = await readBeforeOpening(async () => {
         const overview = await reload(false);
-        if (!overview) throw new Error("既有活动与转盘加载失败");
+        if (!overview) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
         return overview;
       }, reason);
       const required = currentLanguages.current;
@@ -1412,7 +1415,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       return;
     }
     const overview = await reload(false, true);
-    if (!overview) throw new Error("既有活动与转盘加载失败");
+    if (!overview) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
     if (anotherConfirmOpen(record)) return;
     const id = target ?? String(group === "wheel-guards" ? body.guardKey : group === "wheel-tiers" ? body.tierName : body.id);
     const objectLabel = overviewObjectLabel(overview, group, id);

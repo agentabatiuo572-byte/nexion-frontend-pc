@@ -1,5 +1,7 @@
 "use client";
 
+import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
+import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,9 +15,9 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
-import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
+import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
-import { LongValue, PendingNotices, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -92,10 +94,10 @@ const PAGE_SIZE = 20;
 function deliveryNote(record: PurchasePaymentRecord) {
   if (record.refundStatus === "REFUNDED") return "钱已退回用户并结案，这笔不会再完成，也不会转进钱包。";
   if (purchaseWasDelivered(record)) {
-    if (record.status !== "DELIVERED") return "业务已完成，但资金有异常需要核查。不会再次完成、自动退款或转进钱包。";
+    if (record.status !== "DELIVERED") return "资金有异常待核查；不会再完成、自动退款或转进钱包。";
     return record.receipt ? "业务已完成。" : "状态是已完成，但没有业务确认记录，请核对原业务记录。";
   }
-  return record.receipt ? "已有业务确认记录，完成状态还没确定；请核对原业务记录，不会重复完成。" : "收到钱不等于已完成。系统不会自动退款，也不会把钱转进用户钱包。";
+  return record.receipt ? "完成状态还没确定，请核对原业务记录；不会重复完成。" : "收到钱不等于完成；不会自动退款，也不会转进用户钱包。";
 }
 
 /** 重新核对到账为什么不能点，按顺序写第一条（OP-126）。 */
@@ -141,6 +143,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const [method, setMethod] = useState(() => readParam("paymentMethod", purchasePaymentMethods) ?? "");
   const [page, setPage] = useState(() => readPage("paymentPage"));
   const [pending, setPending] = useState<PendingPurchasePayment[]>([]), [selected, setSelected] = useState<string | null>(null);
+  usePendingReplayDeadline(nextRecoveryDeadline(pending.map(row => ({ expiresAt: purchasePaymentRetryDeadline(row) }))));
   const [policyError, setPolicyError] = useState(""), [recordsError, setRecordsError] = useState(""), [notice, setNotice] = useState("");
   const [policyLoading, setPolicyLoading] = useState(true), [recordsLoading, setRecordsLoading] = useState(true), [busy, setBusy] = useState(false);
   const [manualCount, setManualCount] = useState<D1Count>(undefined);
@@ -191,7 +194,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   // 恢复只重读它影响的数据：付款单的恢复不碰手续费草稿（D1-A01、A04）。手续费的恢复期间输入框是锁着的，草稿就是原来那次提交的值。
   const afterPolicyRecovery = () => { syncPending(); void loadPolicy(); };
   const afterPaymentRecovery = () => { syncPending(); void loadRecords(); void loadCount(); };
-  const pendingItems: D1PendingItem[] = pending.map((row) => {
+  const pendingItem = (row: PendingPurchasePayment): D1PendingItem => {
     const isPolicy = row.scope === "policy";
     const restricted = isPolicy && purchasePaymentChangesTrc20(row.body);
     const permitted = allowed(isPolicy ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile");
@@ -218,17 +221,22 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
         if (owns()) setSelected(current.intentNo);
         return `读到：这笔付款现在是「${shownStateText(current)}」。状态可能是别人改的，记录继续保留。`;
       },
-      retry: restricted ? undefined : async () => {
+      retry: restricted ? undefined : async checked => {
         if (mutation.current || !owns()) throw new Error("上一项操作还在处理，请稍后再试");
         mutation.current = true; setBusy(true);
         try {
-          const result = await retryPurchasePayment(row);
+          const result = await retryPurchasePayment(row, checked);
           if (owns()) ctx.toast(isPolicy ? "已确认结果，请核对手续费" : `已确认结果：${shownStateText(result as PurchasePaymentRecord)}`, "success");
         } finally { mutation.current = false; if (owns()) setBusy(false); }
       },
       release: () => releasePurchasePayment(row),
       after: isPolicy ? afterPolicyRecovery : afterPaymentRecovery,
     };
+  };
+  const pendingItems = pending.map(pendingItem);
+  const confirmFor = (scope: string | null) => withD1Recovery(ctx.openActionConfirm, () => {
+    const row = pendingPurchasePayments(owner).find(record => record.scope === scope);
+    return row && pendingItem(row);
   });
 
   function savePolicy() {
@@ -241,7 +249,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
       return FEE_FIELDS.filter(field => !(field === "networkConfirmFeeUsdt" && row.paymentMethod === "HDPAY_BANK") && !(field === "minTopupPrincipal" && row.paymentMethod !== "HDPAY_BANK"))
         .map(field => ({ key: `${row.paymentMethod}:${field}`, label: `${methodText[row.paymentMethod]} · ${feeLabel[field]}`, before: before.configured || field === "minTopupPrincipal" ? shown(before, field) : "未配置", after: shown(row, field) }));
     });
-    ctx.openActionConfirm({ briefKind: "config", action: "修改付款手续费", title: "修改付款手续费", reasonMin: 10, reasonMax: 300,
+    confirmFor("policy")({ briefKind: "config", action: "修改付款手续费", title: "修改付款手续费", reasonMin: 10, reasonMax: 300,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认保存",
       detail: "新手续费只用于之后发起的付款，已下单的按原费用。",
@@ -289,7 +297,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
         金额不对、到账太晚或核对没通过的付款，系统不会自动完成，要人核对后处理。
       </Notice>
     )}
-    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建 USDT 付款单。"
+    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
       actions={<>
         <Select aria-label="付款状态" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[{ value: "", label: "全部状态" }]} groups={statusOptions} />
         <Select aria-label="付款方式" value={method} onChange={value => { setMethod(value); setPage(1); }} options={[{ value: "", label: "全部方式" }, ...purchasePaymentMethods.map(value => ({ value, label: methodText[value] }))]} />
@@ -329,7 +337,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
 
     <Fold title="付款手续费" icon={CreditCard} tone="role-4" summary={feeSummary} alert={unconfigured > 0 || changed || !!policyError} alertTone={policyError ? "danger" : "warn"}
       open={feeFoldOpen} onOpenChange={setFeeOpen}
-      explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，用户在付款弹窗里看不到。</p><p>USDT 购买现在都先充值再用余额付，只收充值手续费；USDT 手续费只对以前建的付款单有效。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
+      explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示这种付款方式免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，付款弹窗里不显示。</p><p>USDT 购买现在都先充值再用余额付，只收充值手续费；USDT 手续费只对以前建的付款单有效。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=D">修改历史</Link> : undefined}>
       {policyLoading && !policy ? <BlockState state="loading" title="正在加载付款手续费…" />
         : policyError ? <BlockState state="error" title="付款手续费加载失败" detail={policyError} onRetry={() => void loadPolicy()} />
@@ -389,7 +397,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
       </Modal>
     )}
 
-    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={ctx} reloadTick={reloadTick}
+    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick}
       pending={!!selected && pending.some(row => row.scope === selected)}
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.intentNo ?? selected), onNext: () => setSelected(items[index + 1]?.intentNo ?? selected) }}
       onChanged={() => { syncPending(); void loadRecords(); void loadCount(); }} onClose={() => setSelected(null)} />

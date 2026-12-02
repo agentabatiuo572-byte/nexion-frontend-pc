@@ -1,10 +1,12 @@
 "use client";
+import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
+import { usePendingReplayDeadline } from "../design-kit";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, JudgmentPoints, KeyValues,
+  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
   Notice, PageHeader, PageTabs, Pager, Panel, Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
@@ -14,7 +16,7 @@ import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
-import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, SwitchTag, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
   D1_COMMAND_EXPIRED_TEXT,
@@ -26,6 +28,7 @@ import {
   listD1PendingCommands,
   loadD1VietQrOverview,
   manualCreditD1BankOrder,
+  readD1BankManualCreditCoverage,
   releaseD1PendingCommand,
   retryD1PendingCommand,
   retryD1PendingTopupCommand,
@@ -35,6 +38,7 @@ import {
   updateD1VietQrConfig,
   writeoffD1Reconciliation,
   type D1DepositFlow,
+  type D1BankManualCreditCoverage,
   type D1BankOrder,
   type D1Overview,
   type D1PendingCommand,
@@ -102,6 +106,40 @@ const VIETQR_ACTION_EVIDENCE_FIELD = {
   accept: "image/jpeg,image/png",
   help: "上传清晰的 JPG / PNG 银行回单图片，最大 10 MB，上传完成后再确认。",
 };
+
+/**
+ * 人工确认入账框里的兑付覆盖率（OP-47、BUG-875）：现值和入账后的估算，和 C3 批准框同一写法。
+ * 只供参考，不挡入账；读不到写原因，不写 0（0 是读到的真实值）。框关了就停止读取。
+ * 读取失败时这一行给 InlineRetry，只重读覆盖率，框里已填的参考号、时间、回单和理由都留着。
+ */
+function ManualCreditCoverage({ order }: { order: D1BankOrder }) {
+  const [coverage, setCoverage] = useState<D1BankManualCreditCoverage | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const settle = (next: D1BankManualCreditCoverage) => { setCoverage(next); setRetrying(false); };
+    void readD1BankManualCreditCoverage(order, controller.signal).then(settle, () => {
+      if (!controller.signal.aborted) settle({ status: "error", currentPct: null, projectedPct: null });
+    });
+    return () => controller.abort();
+  }, [order, attempt]);
+  const pct = (value: number) => `${value.toFixed(1)}%`;
+  const now = coverage?.currentPct ?? null, after = coverage?.projectedPct ?? null;
+  return (
+    <Fact k="兑付覆盖率">
+      {!coverage ? "读取中…"
+        : coverage.status === "order" ? now !== null && after !== null ? <Change from={pct(now)} to={`入账后约 ${pct(after)}`} />
+          : now !== null ? `${pct(now)}，入账后的估算后台没有算出`
+            : after !== null ? `现值后台没有算出，入账后约 ${pct(after)}`
+              : "后台没有算出这笔的覆盖率"
+          : coverage.status === "current-only" && now !== null ? `${pct(now)}，后台还没给入账后的估算`
+            : coverage.status === "forbidden" ? "没有查看兑付覆盖率的权限"
+              : coverage.status === "unavailable" ? "暂时读不到：资产估值不可靠"
+                : <>读取失败 · <InlineRetry label="重新读取" retrying={retrying} onRetry={() => { setRetrying(true); setAttempt(value => value + 1); }} /></>}
+    </Fact>
+  );
+}
 
 function vietQrActionEvidenceRef(assetId?: string) {
   const value = assetId?.trim() ?? "";
@@ -251,7 +289,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   onLedgerCount: (count: D1Count) => void; onLedgerActivity: (lines: D1Activity) => void;
   usdt: React.ReactNode;
 }) {
-  const { toast, openActionConfirm } = ctx;
+  const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
   const isSuper = session?.role === "superadmin" || session?.role === "super";
@@ -279,6 +317,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
   const [bankPending, setBankPending] = useState(listD1PendingBankOrderCommands);
+  usePendingReplayDeadline(nextRecoveryDeadline([...pending, ...bankPending]));
   const [bankKey, setBankKey] = useState(0);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
@@ -372,6 +411,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
         <Fact k="用户"><D1UserText row={order} /></Fact>
         <Fact k="付款单">{order.intentNo}</Fact>
         <Fact k="状态"><Change from={orderStatusText(order.status)} to="已入账" /></Fact>
+        <ManualCreditCoverage order={order} />
       </Facts>,
       detail: `请先核实已实际到账 ${vnd(order.payableVnd)} ₫，确认后按下单时的金额入账 ${usdt(order.requestedUsdt)} USDT。`,
       completionCopy: "确认后立即入账到用户钱包，不能撤销。实际到账金额必须等于应付金额。已入账的订单不会重复入账。",
@@ -522,7 +562,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     return path.endsWith("/enabled") ? `读到：${name}现在是「${channel.enabled ? "启用" : "停用"}」。${kept}`
       : `读到：${name}单笔上限现在是 ${channel.maxAmountValue == null ? "未设置" : `${channel.maxAmountValue.toLocaleString("en-US")} USD`}。${kept}`;
   };
-  const pendingItem = (command: D1PendingCommand, retry: () => Promise<unknown>, permitted: boolean): D1PendingItem => ({
+  const pendingItem = (command: D1PendingCommand, retry: (missingCommandKey?: string) => Promise<unknown>, permitted: boolean): D1PendingItem => ({
     key: command.commandKey,
     record: command.commandOrigin ? command : undefined,
     label: pendingLabel(command.path),
@@ -532,16 +572,26 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     expired: command.expiresAt <= Date.now(),
     auditHref: "/platform/audit?domain=D",
     verify: () => verifyCommand(command.path),
-    retry: async () => { setBusy(true); try { await retry(); } finally { setBusy(false); } },
+    retry: async checked => { setBusy(true); try { await retry(checked); } finally { setBusy(false); } },
     release: () => releaseD1PendingCommand(command.commandKey),
     after: () => { void refreshAfterWrite(); setBankKey(value => value + 1); },
   });
-  const bankItems: D1PendingItem[] = [
-    ...bankPending.map(command => ({ ...pendingItem({ ...command, method: "POST", body: "" }, () => retryD1PendingBankOrderCommand(command.commandKey), canBankReconcile), hint: command.commandOrigin ? "结论以查询原操作为准，下面列表的订单和钱包只能参考。按原操作重试不会重复入账。" : "升级前留下的记录，查不了原结果。先在下面的列表核对订单和用户钱包；按原操作重试不会重复入账。" })),
-    ...bankSettingsPending.map(command => pendingItem(command, () => command.path === "/vietqr/config" ? retryD1PendingCommand(command.commandKey) : retryD1PendingTopupCommand(command.commandKey),
-      command.path === "/vietqr/config" ? canManageBankConfig : canManageChannels)),
-  ];
-  const ledgerItems = ledgerPending.map(command => pendingItem(command, () => retryD1PendingTopupCommand(command.commandKey), canReconcile));
+  const manualBankItem = (command: (typeof bankPending)[number]) => ({
+    ...pendingItem({ ...command, method: "POST", body: "" }, checked => retryD1PendingBankOrderCommand(command.commandKey, checked), canBankReconcile),
+    hint: command.commandOrigin ? "结论以查询原操作为准，下面列表的订单和钱包只能参考。按原操作重试不会重复入账。" : "升级前留下的记录，查不了原结果。先在下面的列表核对订单和用户钱包；按原操作重试不会重复入账。",
+  });
+  const settingsItem = (command: D1PendingCommand) => pendingItem(command,
+    checked => command.path === "/vietqr/config" ? retryD1PendingCommand(command.commandKey, checked) : retryD1PendingTopupCommand(command.commandKey, checked),
+    command.path === "/vietqr/config" ? canManageBankConfig : canManageChannels);
+  const ledgerItem = (command: D1PendingCommand) => pendingItem(command, checked => retryD1PendingTopupCommand(command.commandKey, checked), canReconcile);
+  const bankItems = [...bankPending.map(manualBankItem), ...bankSettingsPending.map(settingsItem)];
+  const ledgerItems = ledgerPending.map(ledgerItem);
+  const openActionConfirm = withD1Recovery(ctx.openActionConfirm, key => {
+    const manual = listD1PendingBankOrderCommands().find(item => item.commandKey === key);
+    if (manual) return manualBankItem(manual);
+    const record = listD1PendingCommands().find(item => item.commandKey === key);
+    return record && (record.path.startsWith("/topup/reconciliation/") ? ledgerItem(record) : settingsItem(record));
+  });
 
   const readingReason = overviewLoading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const bankChannels = (overview?.channels ?? []).filter((channel) => ["vietqr", "hdpay"].includes(channel.code));

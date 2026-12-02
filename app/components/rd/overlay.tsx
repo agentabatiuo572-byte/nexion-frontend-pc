@@ -468,7 +468,7 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
           <div className="rd-modal-body">{children}</div>
           {/* 读屏用的状态区一直在，有字时才读出来；看得见的提示只在按过 Esc 后排进底栏，平时不占位。 */}
           <span className="rd-sr-only" role="status">{escHinted ? escText : ""}</span>
-          {(footer || escHinted) && <div className="rd-modal-foot">{escHinted && <p className="rd-modal-esc" aria-hidden><KeepText text={escText} /></p>}<TipSide side="top">{footer}</TipSide></div>}
+          {(footer || escHinted) && <div className="rd-modal-foot">{escHinted && <p className="rd-modal-esc" aria-hidden><KeepText text={escText} /></p>}<TipSide side="left">{footer}</TipSide></div>}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

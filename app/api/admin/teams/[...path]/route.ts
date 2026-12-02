@@ -206,7 +206,7 @@ async function proxy(request: Request, context: RouteContext) {
       });
       for (const name of [
         "Content-Disposition", "X-Export-Id", "X-Export-Row-Count", "X-Export-Byte-Size",
-        "X-Export-Sha256", "X-Export-Redacted",
+        "X-Export-Sha256", "X-Export-Redacted", "X-Export-Masking",
       ]) {
         const value = upstream.headers.get(name);
         if (value) responseHeaders.set(name, value);

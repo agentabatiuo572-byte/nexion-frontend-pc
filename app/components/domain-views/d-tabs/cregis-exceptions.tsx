@@ -9,24 +9,22 @@ import {
 import type { KeyValueRow, StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
-import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, financeAdminRequest } from "@/lib/admin/d-client";
+import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
-  type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
+  type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import type { OperatorBriefKind } from "../design-kit";
+import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
+import { LongValue, d1MakerLabel, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { amountDisplay } from "@/lib/format";
 
 const EMPTY: ExceptionPage = { records: [], hasMore: false, nextBeforeId: null };
-const MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
 const ACTION: Record<string, string> = { REVERSE: "核实重组并冲正", RESTORE: "原入金恢复后还原账务", RELEASE_HOLD: "解除本事件误报冻结", COLLECT_DEBT: "追偿本事件欠款", UNFREEZE: "检查并解除本事件账户冻结" };
-const STATE: Record<string, string> = { MAKER_DONE: "等待另一位管理员复核", PROPOSED: "等待另一位管理员复核", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "处置完成", REJECTED: "已拒绝", CANCELLED: "已取消", FAILED_NO_TRANSFER: "确认未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
-Object.assign(STATE, { CREDITED: "认领已入账", INVESTIGATING: "调查中", REVERSED_DEBT: "已冲正，尚有欠款", REPROPOSED: "已生成新的复核提案", CANCELLED_LATE_EVIDENCE: "原单证据变化，已撤销此提案" });
 const label = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
@@ -36,13 +34,42 @@ const stateOf = (row: ExceptionRecord) => String(row.state ?? row.status);
 const stateTone = (row: ExceptionRecord): StateTone => ["MAKER_DONE", "PROPOSED", "OPEN", "UNKNOWN", "DEBT_OPEN", "FAILED_NO_TRANSFER", "INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row)) ? "warn"
   : ["COMPLETED", "RESOLVED", "CREDITED", "REVERSED", "RELEASED", "RESTORED"].includes(stateOf(row)) ? "ok" : ["REJECTED", "CANCELLED", "CANCELLED_LATE_EVIDENCE"].includes(stateOf(row)) ? "done" : "progress";
 const waitsReview = (row: ExceptionRecord) => ["MAKER_DONE", "PROPOSED"].includes(stateOf(row));
+const feePolicyChanged = (row: ExceptionRecord, policy: ExceptionRecord) =>
+  typeof row.expectedPolicyVersion === "number" && row.expectedPolicyVersion !== policy.version;
 const isMaker = (row: ExceptionRecord, adminId: unknown) => String(row.makerId) === String(adminId);
+const FEE_POLICY_STALE = "手续费规则在这条申请之后改过，这条申请已过期；请拒绝它，需要时重新申请";
+const feeFormValues = (policy: ExceptionRecord) => ({
+  mode: String(policy.mode),
+  fee: policy.mode === "FIXED_USDT" ? String(policy.feeUsdt ?? "0") : "0",
+});
+type FeeFormValues = ReturnType<typeof feeFormValues>;
 
 /** 认领或退款的来源：低额入金（EVENT）、未归属链上入金（OBSERVATION）。 */
-export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean };
+export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean; user: CregisUser | null };
 export type RecoveredChallenge = { request: ExceptionRecord; challenge: ExceptionRecord };
 type CaseKind = "claim" | "refund" | "incident" | "reorg";
 const CASE_TITLE: Record<CaseKind, string> = { claim: "认领工单", refund: "退款工单", incident: "重组事件", reorg: "重组处置提案" };
+const CASE_PATH: Record<CaseKind, string> = { claim: "/exception-claims", refund: "/refunds/cases", incident: "/reorg/incidents", reorg: "/reorg/proposals" };
+type ExceptionReads = Record<CaseKind, ExceptionPage> & { fee: ExceptionRecord | null; feeCases: ExceptionRecord[] };
+type ReadSection = keyof ExceptionReads;
+const EMPTY_READS: ExceptionReads = { fee: null, feeCases: [], refund: EMPTY, claim: EMPTY, incident: EMPTY, reorg: EMPTY };
+
+const sectionReaders: { [K in ReadSection]: (scope: ExceptionRequestScope) => Promise<ExceptionReads[K]> } = {
+  fee: readRefundFeePolicy,
+  feeCases: readRefundFeeCases,
+  refund: scope => exceptionList(CASE_PATH.refund, undefined, scope),
+  claim: scope => exceptionList(CASE_PATH.claim, undefined, scope),
+  incident: scope => exceptionList(CASE_PATH.incident, undefined, scope),
+  reorg: scope => exceptionList(CASE_PATH.reorg, undefined, scope),
+};
+
+async function readSection<K extends ReadSection>(section: K, scope: ExceptionRequestScope): Promise<{ value: ExceptionReads[K]; error?: string }> {
+  try {
+    return { value: await sectionReaders[section](scope) };
+  } catch (failure) {
+    return { value: EMPTY_READS[section], error: displayAdminReadError(failure) };
+  }
+}
 
 const CASE_AMOUNT_KEYS = new Set(["gross", "fee", "net", "debt"]);
 function caseRows(row: ExceptionRecord): KeyValueRow[] {
@@ -88,14 +115,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const scopeFor = useCallback((write = false, refund = false): ExceptionRequestScope => ({
     authEpoch: lifecycleEpoch, assertOwner: () => assertOwner(write, refund),
   }), [assertOwner, lifecycleEpoch]);
-  const [policy, setPolicy] = useState<ExceptionRecord | null>(null);
-  const [policyCases, setPolicyCases] = useState<ExceptionRecord[]>([]);
-  const [refunds, setRefunds] = useState(EMPTY);
-  const [claims, setClaims] = useState(EMPTY);
-  const [incidents, setIncidents] = useState(EMPTY);
-  const [reorgCases, setReorgCases] = useState(EMPTY);
+  const [data, setData] = useState(EMPTY_READS);
+  const { fee: policy, feeCases: policyCases, refund: refunds, claim: claims, incident: incidents, reorg: reorgCases } = data;
   /** 六个读取各管各的：哪个失败只影响依赖它的部分，别的照常显示（D1-C95、S07）。 */
-  const [errors, setErrors] = useState<Partial<Record<"fee" | "feeCases" | CaseKind, string>>>({});
+  const [errors, setErrors] = useState<Partial<Record<ReadSection, string>>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -103,7 +126,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   /** 四张处置表各自「加载更早」失败的原因，留在各自按钮旁，再点就是重试（ST-10，同入金复核工单）。 */
   const [moreErrors, setMoreErrors] = useState<Partial<Record<CaseKind, string>>>({});
   const refreshEpoch = useRef(0);
+  const refreshing = useRef(false);
+  const activeRetries = useRef(new Set<ReadSection>());
+  const [retrying, setRetrying] = useState<ReadonlySet<ReadSection>>(() => new Set());
   const mutationLock = useRef(false);
+  const feeFormKey = useRef(0);
   const userHref = useD1UserDetailHref();
   /** 四张表各自决定出不出「专属客服」列，只看这张表里有用户的行（没有用户的行不算旧后端）。 */
   const usersOf = (page: ExceptionPage) => page.records.map(getCregisUser).filter(user => user !== null);
@@ -112,85 +139,168 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     incident: useAdvisorColumn(usersOf(incidents)), reorg: useAdvisorColumn(usersOf(reorgCases)),
   };
 
+  const ownsRead = useCallback((epoch: number) =>
+    epoch === refreshEpoch.current && owns() && adminAuthLifecycleEpoch() === lifecycleEpoch, [owns, lifecycleEpoch]);
+
   const refresh = useCallback(async () => {
     const scope = scopeFor(); scope.assertOwner();
     const epoch = ++refreshEpoch.current;
+    refreshing.current = true;
     setLoading(true); setError(""); setMoreErrors({});
-    const [p, pc, rf, cl, ri, rc] = await Promise.allSettled([
-      exceptionRead("/refunds/fee-policy", scope).then(value => {
-        if (!(String(value.mode) in MODE)) throw new Error("退款费用规则读取异常");
-        exceptionVersion(value.version); return value;
-      }),
-      financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope.authEpoch }).then(value => {
-        if (!Array.isArray(value)) throw new Error("退款费用规则的审批单读取异常");
-        return value.map(exceptionObject);
-      }),
-      exceptionList("/refunds/cases", undefined, scope), exceptionList("/exception-claims", undefined, scope),
-      exceptionList("/reorg/incidents", undefined, scope), exceptionList("/reorg/proposals", undefined, scope),
+    const [p, pc, rf, cl, ri, rc] = await Promise.all([
+      readSection("fee", scope), readSection("feeCases", scope), readSection("refund", scope),
+      readSection("claim", scope), readSection("incident", scope), readSection("reorg", scope),
     ]);
-    if (epoch !== refreshEpoch.current || !owns() || adminAuthLifecycleEpoch() !== lifecycleEpoch) return;
-    const failed = (result: PromiseSettledResult<unknown>) => result.status === "rejected" ? displayAdminReadError(result.reason) : undefined;
-    setPolicy(p.status === "fulfilled" ? p.value : null);
-    setPolicyCases(pc.status === "fulfilled" ? pc.value : []);
-    setRefunds(rf.status === "fulfilled" ? rf.value : EMPTY);
-    setClaims(cl.status === "fulfilled" ? cl.value : EMPTY);
-    setIncidents(ri.status === "fulfilled" ? ri.value : EMPTY);
-    setReorgCases(rc.status === "fulfilled" ? rc.value : EMPTY);
-    setErrors({ fee: failed(p), feeCases: failed(pc), refund: failed(rf), claim: failed(cl), incident: failed(ri), reorg: failed(rc) });
+    if (!ownsRead(epoch)) return;
+    setData({ fee: p.value, feeCases: pc.value, refund: rf.value, claim: cl.value, incident: ri.value, reorg: rc.value });
+    setErrors({ fee: p.error, feeCases: pc.error, refund: rf.error, claim: cl.error, incident: ri.error, reorg: rc.error });
+    refreshing.current = false;
     setLoading(false);
-  }, [scopeFor, lifecycleEpoch, owns]);
+    if (p.value !== null && pc.error === undefined) return { policy: p.value, cases: pc.value };
+  }, [scopeFor, ownsRead]);
   useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; refreshEpoch.current++; }; }, [refresh]);
 
-  const mutate = async (path: string, body: ExceptionRecord) => {
+  const retrySection = async (section: ReadSection) => {
+    if (refreshing.current || activeRetries.current.has(section) || !owns()) return;
+    const epoch = refreshEpoch.current;
+    activeRetries.current.add(section);
+    setRetrying(new Set(activeRetries.current));
+    try {
+      const result = await readSection(section, scopeFor());
+      if (!ownsRead(epoch)) return;
+      setData(previous => ({ ...previous, [section]: result.value }));
+      setErrors(previous => ({ ...previous, [section]: result.error }));
+    } finally {
+      activeRetries.current.delete(section);
+      if (owns()) setRetrying(new Set(activeRetries.current));
+    }
+  };
+
+  const mutate = async (path: string, body: ExceptionRecord, relatedObject?: D1RelatedObject, feeApprovalCaseId?: string) => {
     const scope = scopeFor(true, path.startsWith("/refunds")); scope.assertOwner();
     if (mutationLock.current) throw new Error("上一项操作仍在处理，请先核对结果");
     mutationLock.current = true; setBusy(true);
+    let feeConflict: "approval" | "pending" | undefined;
+    let refreshed: Awaited<ReturnType<typeof refresh>>;
     try {
-      await exceptionCommand(path, body, scope); scope.assertOwner();
+      await exceptionCommand(path, body, scope, relatedObject); scope.assertOwner();
+    } catch (failure) {
+      if (failure instanceof DRequestError && feeApprovalCaseId && failure.reasonCode === "CREGIS_REFUND_STATE_CONFLICT") {
+        feeConflict = "approval";
+      } else if (failure instanceof DRequestError && failure.status === 409
+        && path === "/refunds/fee-policy/cases" && failure.reasonCode === "CREGIS_REFUND_POLICY_CASE_PENDING") {
+        feeConflict = "pending";
+      } else {
+        throw failure;
+      }
     } finally {
       mutationLock.current = false;
-      if (owns()) { setBusy(false); onChanged(); await refresh(); }
+      if (owns()) { setBusy(false); onChanged(); refreshed = await refresh(); }
+    }
+    if (feeConflict === "pending") {
+      const refreshNote = refreshed ? "页面已刷新，等那一条处理完再改" : "页面没刷新成功，请手动刷新后核对";
+      throw new ConfirmReadConflict({
+        readLatest: async () => { await refresh(); },
+        preserveReason: true,
+        disabledReason: "已有待复核的手续费调整，等那一条处理完再改",
+        renderNotice: () => <Notice tone="warn">已有待复核的手续费调整，这次没有提交；{refreshNote}</Notice>,
+      });
+    }
+    if (feeConflict === "approval") {
+      const proposal = refreshed?.cases.find(row => row.id === feeApprovalCaseId);
+      const state = proposal && stateOf(proposal);
+      let message = "这条申请没有通过；" + (refreshed ? "页面已刷新，请核对后再处理" : "页面没刷新成功，请手动刷新后核对");
+      if (state === "RESOLVED" || state === "REJECTED" || state === "CANCELLED") {
+        message = `这条申请已经被处理（${feeApprovalStateLabel(state)}），页面已刷新`;
+      } else if (refreshed && proposal && waitsReview(proposal) && feePolicyChanged(proposal, refreshed.policy)) {
+        message = "手续费规则已经变了，这条申请没有通过；页面已刷新，请看最新规则";
+      }
+      throw new ConfirmReadConflict(undefined, message, true);
     }
   };
   const readBlock = loading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const approval = <StatusTag tone="progress" filled>另一位管理员复核后生效</StatusTag>;
-  const confirm = (spec: { kind: OperatorBriefKind; action: string; title: string; path: string; body: ExceptionRecord; detail: string; confirmLabel: string; danger?: boolean; review?: boolean; facts?: React.ReactNode; completion?: string }) => {
-    const held = d1PendingObjectReason(`/cregis${spec.path}`, spec.body);
+  const confirm = (spec: { kind: OperatorBriefKind; action: string; title: string; path: string; body: ExceptionRecord; relatedObject?: D1RelatedObject; detail: string; confirmLabel: string; danger?: boolean; review?: boolean; facts?: React.ReactNode; completion?: string; feeApprovalCaseId?: string }) => {
+    const held = d1PendingObjectReason(`/cregis${spec.path}`, spec.body, spec.relatedObject);
     if (held) { setError(held); return; }
     openActionConfirm({ briefKind: spec.kind,
     action: spec.action, title: spec.title, detail: spec.detail, reasonMin: 10, reasonMax: 200, confirmLabel: spec.confirmLabel, confirmTone: spec.danger ? "danger" : "primary",
     effect: spec.review ? <><StatusTag tone="progress" filled>立即生效</StatusTag>{spec.danger && spec.kind === "funds" && spec.confirmLabel === "确认复核" && <IrreversibleTag />}</> : approval, facts: spec.facts,
     completionCopy: spec.completion ?? (spec.review ? "复核通过后系统会再次独立核验，再执行。" : "提交后需另一位管理员复核才执行。"),
-    run: reason => mutate(spec.path, { ...spec.body, reason }),
+    run: reason => mutate(spec.path, { ...spec.body, reason }, spec.relatedObject, spec.feeApprovalCaseId),
   }); };
-  const pageMore = async (kind: CaseKind, path: string, page: ExceptionPage, setter: (page: ExceptionPage) => void) => {
+  const pageMore = async (kind: CaseKind, page: ExceptionPage) => {
     const scope = scopeFor(); scope.assertOwner();
     setBusy(true); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
-    try { const next = await exceptionList(path, page.nextBeforeId ?? undefined, scope); scope.assertOwner(); setter({ ...next, records: [...page.records, ...next.records] }); }
+    try {
+      const next = await exceptionList(CASE_PATH[kind], page.nextBeforeId ?? undefined, scope);
+      scope.assertOwner();
+      setData(previous => ({ ...previous, [kind]: { ...next, records: [...page.records, ...next.records] } }));
+    }
     catch (failure) { if (owns()) setMoreErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) })); }
     finally { if (owns()) setBusy(false); }
   };
-  const configureFee = () => openActionConfirm({ briefKind: "config", action: "提议异常退款费用规则", title: "配置退款手续费", confirmLabel: "提交审批", effect: approval,
-    completionCopy: "提案提交后，须由另一位管理员复核才生效", detail: "另一位管理员复核后仅对新工单生效，已有工单保留原毛额、费用与净额快照。",
-    reasonMin: 10, reasonMax: 200, businessForm: { kind: "multi-field", requireAnyChange: true, fields: [
-      { key: "mode", label: "退款费用方式", inputKind: "select", current: String(policy?.mode ?? "UNCONFIGURED"), options: Object.keys(MODE), optionLabels: MODE, required: true, showDiff: true, help: `现在：${MODE[String(policy?.mode ?? "UNCONFIGURED")]}` },
-      { key: "fee", label: "固定扣费（USDT）", current: policy?.mode === "FIXED_USDT" ? String(policy.feeUsdt ?? "0") : "0", inputKind: "text", help: policy?.mode === "FIXED_USDT" ? `现在 ${amountDisplay(String(policy.feeUsdt ?? "0"))} USDT` : "现在不扣固定费", visibleWhen: { key: "mode", equals: "FIXED_USDT" }, pattern: "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", required: true },
-    ] }, run: (reason, _value, form) => mutate("/refunds/fee-policy/cases", { expectedVersion: exceptionVersion(policy?.version),
-      mode: form?.mode, feeUsdt: exceptionFee(form?.mode ?? "", form?.fee ?? ""), reason }),
-  });
-  const recover = (row: ExceptionRecord) => openActionConfirm({ briefKind: "record", action: "核对并恢复原退款单 CID", title: "核对原单 CID", confirmLabel: "确认核对", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+  const feeCasesPath = "/refunds/fee-policy/cases";
+  const openFeeForm = (base: ExceptionRecord, review?: { before: FeeFormValues; draft: FeeFormValues }) => {
+    const current = feeFormValues(base);
+    openActionConfirm({
+      formKey: ++feeFormKey.current,
+      briefKind: "config", action: "提议异常退款费用规则", title: "配置退款手续费", confirmLabel: "提交审批", effect: approval,
+      completionCopy: "提案提交后，须由另一位管理员复核才生效", detail: "另一位管理员复核后仅对新工单生效，已有工单保留原毛额、费用与净额快照。",
+      reasonMin: 10, reasonMax: 200, businessForm: { kind: "multi-field", requireAnyChange: true, fields: [
+        { key: "mode", label: "退款费用方式", inputKind: "select", current: current.mode, options: Object.keys(MODE), optionLabels: MODE, required: true, showDiff: true, help: `现在：${MODE[current.mode]}` },
+        { key: "fee", label: "固定扣费（USDT）", current: current.fee, inputKind: "text", help: current.mode === "FIXED_USDT" ? `现在 ${amountDisplay(current.fee)} USDT` : "现在不扣固定费", visibleWhen: { key: "mode", equals: "FIXED_USDT" }, pattern: "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", required: true },
+      ] },
+      getPendingBusinessValue: review ? () => review.draft : undefined,
+      facts: review && <Facts>
+        <Fact k="现在的退款费用方式"><Change from={MODE[review.before.mode]} to={MODE[current.mode]} /></Fact>
+        <Fact k="现在的固定扣费（USDT）"><Change from={amountDisplay(review.before.fee)} to={amountDisplay(current.fee)} /></Fact>
+      </Facts>,
+      run: async (reason, _value, form) => {
+        const mode = form?.mode ?? "";
+        const fee = exceptionFee(mode, form?.fee ?? "");
+        try {
+          await mutate(feeCasesPath, { expectedVersion: exceptionVersion(base.version), mode, feeUsdt: fee, reason });
+        } catch (failure) {
+          if (!(failure instanceof DRequestError) || failure.status !== 409 || failure.reasonCode !== "CREGIS_REFUND_STATE_CONFLICT") throw failure;
+          throw new ConfirmReadConflict({
+            preserveReason: true,
+            renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>加载最新</Button>}>
+              手续费规则已经被别人改过，这次没有提交。
+            </Notice>,
+            readLatest: async () => {
+              const scope = scopeFor(true, true);
+              const latest = await readRefundFeePolicy(scope);
+              scope.assertOwner();
+              const next = feeFormValues(latest);
+              const draft = {
+                mode: mode === current.mode ? next.mode : mode,
+                fee: mode === "FIXED_USDT" && compareEditDecimals(fee, current.fee) !== 0 ? fee : next.fee,
+              };
+              setData(previous => ({ ...previous, fee: latest }));
+              setErrors(previous => ({ ...previous, fee: undefined }));
+              openFeeForm(latest, { before: current, draft });
+              return false;
+            },
+          });
+        }
+      },
+    });
+  };
+  const configureFee = () => { if (policy) openFeeForm(policy); };
+  const recover = (row: ExceptionRecord, path: string) => openActionConfirm({ briefKind: "record", action: "核对并恢复原退款单 CID", title: "核对原单 CID", confirmLabel: "确认核对", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     completionCopy: "只核对原退款单，不重新发送退款", detail: "只核对原业务号、返款地址及净额，不重新发送退款。",
     facts: <Facts><Fact k="退款工单"><span data-mono>#{label(row.id)}</span></Fact><Fact k="原转出地址">{long(row.returnAddress, "address", "原转出地址")}</Fact><Fact k="净额">{amount(row.netAmount)} USDT</Fact></Facts>,
     reasonMin: 10, reasonMax: 200, businessForm: { kind: "multi-field", fields: [{ key: "cid", label: "收款服务原单 CID", inputKind: "text", required: true, pattern: "^[1-9][0-9]{0,18}$", patternMessage: "CID 只能是数字", maxLength: 19 }] },
-    run: (reason, _v, form) => mutate(`/refunds/cases/${exceptionId(row.id)}/recover`, { expectedVersion: exceptionVersion(row.version), providerCid: exceptionId(form?.cid), reason }),
+    run: (reason, _v, form) => mutate(path, { expectedVersion: exceptionVersion(row.version), providerCid: exceptionId(form?.cid), reason }),
   });
-  const proposeReorg = async (row: ExceptionRecord, action: string) => {
+  const proposeReorg = async (row: ExceptionRecord, action: string, path: string) => {
     const scope = scopeFor(true); scope.assertOwner();
     setBusy(true); setError("");
     try {
       const proof = await exceptionRead(`/reorg/incidents/${exceptionId(row.id)}/evidence?action=${action}`, scope); scope.assertOwner();
       const incidentUser = getCregisUser(row);
-      confirm({ kind: action === "UNFREEZE" ? "security" : "funds", action: ACTION[action], title: ACTION[action], confirmLabel: "提交审批", path: `/reorg/incidents/${exceptionId(row.id)}/proposals`,
+      confirm({ kind: action === "UNFREEZE" ? "security" : "funds", action: ACTION[action], title: ACTION[action], confirmLabel: "提交审批", path,
         body: { action, expectedVersion: exceptionVersion(row.version), evidenceHash: proof.evidenceHash },
         facts: <Facts><Fact k="原净入账" lead tone="role-1" unit="USDT">{amount(row.netAmount)}</Fact><Fact k="事件"><span data-mono>#{label(row.id)}</span></Fact><Fact k="用户">{incidentUser ? <D1UserText row={incidentUser} /> : "—"}</Fact><Fact k="待追偿">{amount(row.outstandingDebt)} USDT</Fact><Fact k="证据摘要">{long(proof.evidenceHash, "hash", "证据摘要")}</Fact></Facts>,
         // 执行摘要的说明只写事实区没写的（VS-105）：用户、金额、证据摘要都在上面。
@@ -199,60 +309,68 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     finally { if (owns()) setBusy(false); }
   };
 
-  const pages: Record<CaseKind, [string, ExceptionPage, (page: ExceptionPage) => void]> = {
-    claim: ["/exception-claims", claims, setClaims], refund: ["/refunds/cases", refunds, setRefunds],
-    incident: ["/reorg/incidents", incidents, setIncidents], reorg: ["/reorg/proposals", reorgCases, setReorgCases],
-  };
   /** 每类工单在抽屉底部能做什么；发起人看不到复核按钮（D1-A46～A50）。 */
   const caseActions = (kind: CaseKind, row: ExceptionRecord) => {
+    const base = `${CASE_PATH[kind]}/${row.id}`;
+    const path = kind === "incident" ? `${base}/proposals`
+      : kind === "refund" && stateOf(row) === "UNKNOWN" ? `${base}/recover`
+      : kind === "refund" && stateOf(row) === "FAILED_NO_TRANSFER" ? `${base}/retry` : `${base}/decision`;
+    const relatedObject = kind === "reorg" && isExceptionId(row.incidentId) ? { incidentId: row.incidentId } : undefined;
     const own = isMaker(row, session?.adminId);
     const net = <Fact k="净额" lead tone="role-1" unit="USDT">{amount(row.netAmount)}</Fact>;
+    const makerFacts = <>
+      <Fact k="发起人">{d1MakerLabel(row.makerName, label(row.makerId), own)}</Fact>
+      {row.reason != null && row.reason !== "" && <Fact k="发起理由">{label(row.reason)}</Fact>}
+    </>;
     const actions: { key: string; label: string; danger?: boolean; primary?: boolean; run: () => void }[] = [];
     if (kind === "claim" && canManage && waitsReview(row) && !own) {
       const target = getCregisUser(row);
-      const facts = <Facts>{net}<Fact k="认领工单"><span data-mono>#{label(row.id)}</span></Fact><Fact k="目标用户">{target ? <D1UserText row={target} /> : "—"}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></Facts>;
-      actions.push({ key: "approve", label: "复核认领", primary: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "复核认领入账", title: "复核认领入账", confirmLabel: "确认复核", path: `/exception-claims/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
+      const facts = <Facts>{net}<Fact k="认领工单"><span data-mono>#{label(row.id)}</span></Fact><Fact k="目标用户">{target ? <D1UserText row={target} /> : "—"}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact>{makerFacts}</Facts>;
+      actions.push({ key: "approve", label: "复核认领", primary: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "复核认领入账", title: "复核认领入账", confirmLabel: "确认复核", path, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
         detail: "系统将再次独立核验原资金及钱包归属。", completion: "确认后系统再次核验归属，通过后净额入账到目标用户钱包，不能撤销。" }) });
-      actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝认领", title: "拒绝认领", confirmLabel: "确认拒绝", path: `/exception-claims/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
+      actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝认领", title: "拒绝认领", confirmLabel: "确认拒绝", path, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
         detail: "", completion: "拒绝后这笔入金留在异常里，不入账。" }) });
     }
     if (kind === "refund" && canRefund) {
       const claimant = getCregisUser(row);
-      const facts = <Facts>{net}<Fact k="退款工单"><span data-mono>#{label(row.id)}</span></Fact>{claimant && <Fact k="用户"><D1UserText row={claimant} /></Fact>}<Fact k="原转出地址">{long(row.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(row.grossAmount)} USDT</Fact><Fact k="费用">{amount(row.feeAmount)} USDT</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></Facts>;
+      const refundFacts = <>{net}<Fact k="退款工单"><span data-mono>#{label(row.id)}</span></Fact>{claimant && <Fact k="用户"><D1UserText row={claimant} /></Fact>}<Fact k="原转出地址">{long(row.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(row.grossAmount)} USDT</Fact><Fact k="费用">{amount(row.feeAmount)} USDT</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></>;
+      const facts = <Facts>{refundFacts}</Facts>;
       if (waitsReview(row) && !own) {
-        actions.push({ key: "approve", label: "复核退款", primary: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "复核链上原路退款", title: "复核原路退款", confirmLabel: "确认复核", path: `/refunds/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
+        const decisionFacts = <Facts>{refundFacts}{makerFacts}</Facts>;
+        actions.push({ key: "approve", label: "复核退款", primary: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "复核链上原路退款", title: "复核原路退款", confirmLabel: "确认复核", path, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts: decisionFacts,
           detail: "", completion: "确认后按净额原路退回到原转出地址，钱转出后不能撤销。" }) });
-        actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "拒绝退款", title: "拒绝退款", confirmLabel: "确认拒绝", path: `/refunds/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
+        actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "拒绝退款", title: "拒绝退款", confirmLabel: "确认拒绝", path, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts: decisionFacts,
           detail: "", completion: "拒绝后不退款，这笔入金留在异常里。" }) });
       }
-      if (stateOf(row) === "MAKER_DONE" && own) actions.push({ key: "cancel", label: "取消提案", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "取消退款提案", title: "取消退款提案", confirmLabel: "确认取消", path: `/refunds/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "CANCEL" }, facts,
-        detail: "取消尚未批准的原退款提案并释放其资金占用。", completion: "取消尚未批准的原退款提案并释放其资金占用。" }) });
-      if (stateOf(row) === "UNKNOWN" && !row.providerCid) actions.push({ key: "recover", label: "核对原单 CID", primary: true, run: () => recover(row) });
-      if (stateOf(row) === "FAILED_NO_TRANSFER") actions.push({ key: "retry", label: "重新提案", primary: true, run: () => confirm({ kind: "funds", action: "重新提交退款审核", title: "重新提交退款审核", confirmLabel: "提交审批", path: `/refunds/cases/${exceptionId(row.id)}/retry`, body: { expectedVersion: exceptionVersion(row.version) }, facts,
+      if (stateOf(row) === "MAKER_DONE" && own) actions.push({ key: "cancel", label: "撤回提案", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "撤回退款提案", title: "撤回退款提案", confirmLabel: "确认撤回", path, body: { expectedVersion: exceptionVersion(row.version), decision: "CANCEL" }, facts,
+        detail: "撤回尚未批准的原退款提案并释放其资金占用。", completion: "撤回尚未批准的原退款提案并释放其资金占用。" }) });
+      if (stateOf(row) === "UNKNOWN" && !row.providerCid) actions.push({ key: "recover", label: "核对原单 CID", primary: true, run: () => recover(row, path) });
+      if (stateOf(row) === "FAILED_NO_TRANSFER") actions.push({ key: "retry", label: "重新提案", primary: true, run: () => confirm({ kind: "funds", action: "重新提交退款审核", title: "重新提交退款审核", confirmLabel: "提交审批", path, body: { expectedVersion: exceptionVersion(row.version) }, facts,
         detail: "仅在原单已确认未转出后申请新工单，仍须另一位管理员重新复核。" }) });
     }
     if (kind === "incident" && canManage && Array.isArray(row.allowedActions)) {
       row.allowedActions.filter(action => typeof action === "string" && action in ACTION).forEach((action, index) =>
-        actions.push({ key: String(action), label: ACTION[String(action)], primary: index === 0, run: () => void proposeReorg(row, String(action)) }));
+        actions.push({ key: String(action), label: ACTION[String(action)], primary: index === 0, run: () => void proposeReorg(row, String(action), path) }));
     }
     if (kind === "reorg" && canManage && waitsReview(row) && !own) {
       // 复核框和发起框看到的一样：净额、事件号、用户都写出来；提案列表还没带净额时这一行写「尚未提供」（OP-47、OP-69）。
       const reorgUser = getCregisUser(row);
-      const facts = <Facts>{row.netAmount != null ? net : <Fact k="净额">尚未提供</Fact>}<Fact k="事件">{row.incidentId == null ? "—" : <span data-mono>#{String(row.incidentId)}</span>}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></Facts>;
-      actions.push({ key: "approve", label: "复核处置", primary: true, run: () => confirm({ kind: row.action === "UNFREEZE" ? "security" : "funds", review: true, danger: true, action: `复核：${ACTION[String(row.action)] ?? "重组处置"}`, title: "复核重组处置", confirmLabel: "确认复核", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
+      const facts = <Facts>{row.netAmount != null ? net : <Fact k="净额">尚未提供</Fact>}<Fact k="事件">{row.incidentId == null ? "—" : <span data-mono>#{String(row.incidentId)}</span>}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact>{makerFacts}</Facts>;
+      actions.push({ key: "approve", label: "复核处置", primary: true, run: () => confirm({ kind: row.action === "UNFREEZE" ? "security" : "funds", review: true, danger: true, action: `复核：${ACTION[String(row.action)] ?? "重组处置"}`, title: "复核重组处置", confirmLabel: "确认复核", path, relatedObject, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
         detail: "只处置本事件，其他冻结和资金开关保持原规则。" }) });
-      actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝重组处置", title: "拒绝重组处置", confirmLabel: "确认拒绝", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
+      actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝重组处置", title: "拒绝重组处置", confirmLabel: "确认拒绝", path, relatedObject, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
         detail: "", completion: "拒绝后这次处置不执行，事件保持原样。" }) });
     }
     const pendingProposal = kind === "incident" && actions.length > 0
       ? reorgCases.records.find(proposal => stateOf(proposal) === "MAKER_DONE" && String(proposal.incidentId) === String(row.id))
       : undefined;
-    const disabledReason = pendingProposal ? `这个事件已有待复核的处置提案 #${label(pendingProposal.id)}，先复核或拒绝它` : undefined;
+    const disabledReason = pendingProposal ? `这个事件已有待复核的处置提案 #${label(pendingProposal.id)}，先复核或拒绝它`
+      : actions.length ? d1PendingObjectReason(`/cregis${path}`, undefined, relatedObject) : undefined;
     const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
     return { actions, note, disabledReason };
   };
   const caseFold = (kind: CaseKind, icon: typeof Coins) => {
-    const [path, page, setter] = pages[kind];
+    const page = data[kind];
     const waiting = page.records.filter(row => {
       if (kind === "incident") {
         // 已冲正且无欠款时，RESTORE 要等原入金恢复的证据；仍待解冻的事件要计入。
@@ -264,8 +382,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
     }).length;
     const failure = errors[kind];
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? "danger" : undefined} summary={failure ? "读取失败" : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
-      {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}读取失败`} detail={failure} onRetry={() => void refresh()} />
+    // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
+    const rereading = loading || retrying.has(kind);
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+      {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
         <tbody>{page.records.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} selected={opened?.kind === kind && opened.id === String(row.id)} onOpen={() => setOpened({ kind, id: String(row.id) })}>
@@ -278,18 +398,30 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         </Tr>; })}</tbody>
       </Table>}
       {page.hasMore && <div className="d1-load-more">
-        <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, path, page, setter)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>
+        <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>
         {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
       </div>}
     </Fold>;
   };
-  const openedRows = opened ? pages[opened.kind][1].records : [];
+  const openedRows = opened ? data[opened.kind].records : [];
   const openedIndex = opened ? openedRows.findIndex(row => String(row.id) === opened.id) : -1;
   const openedRow = openedIndex >= 0 ? openedRows[openedIndex] : null;
   const openedActions = opened && openedRow ? caseActions(opened.kind, openedRow) : null;
   const actionBlock = openedActions?.disabledReason ?? readBlock;
   const openedUser = getCregisUser(openedRow);
   const policyWaiting = policyCases.filter(waitsReview);
+  const pendingFee = policyWaiting.find(row => row.state === "MAKER_DONE");
+  const pendingFeeReason = pendingFee ? `已有待复核的手续费调整 #${label(pendingFee.id)}，复核或拒绝后才能再改` : undefined;
+  const feePending = d1PendingObjectReason(`/cregis${feeCasesPath}`);
+  const feeReason = feePending ?? pendingFeeReason;
+  // 这一块有结果未知的操作（配置或某条申请的复核）时摘要写出来、默认展开，原因不藏在收起的区块里（OP-126）。
+  const feeUnknown = !!feePending || policyCases.some(row => !!d1PendingObjectReason(`/cregis${feeCasesPath}/${row.id}/decision`));
+  const configureFeeBlock = feePending ?? readBlock ?? (errors.feeCases ? "申请列表没读到，刷新后再试" : pendingFeeReason);
+  const sameSource = (row: ExceptionRecord) => !!claim && row.sourceType === claim.sourceType && row.sourceId === claim.sourceId;
+  // FAILED_NO_TRANSFER keeps its reservation until the existing refund is re-proposed.
+  const occupied = claim && (claims.records.find(row => sameSource(row) && waitsReview(row))
+    ?? refunds.records.find(row => sameSource(row) && (waitsReview(row)
+      || ["APPROVED", "SUBMITTING", "UNKNOWN", "SENT", "FAILED_NO_TRANSFER"].includes(stateOf(row)))));
 
   const firstLoad = loading && Object.keys(errors).length === 0 && !policy;
   return <>
@@ -299,34 +431,45 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       {caseFold("refund", Undo2)}
       {caseFold("incident", RotateCcw)}
       {caseFold("reorg", FileCheck2)}
-      {!policy ? <Fold title="退款手续费" icon={Receipt} tone="role-4" alert alertTone="danger" summary="读取失败" defaultOpen
+      {!policy ? <Fold title="退款手续费" icon={Receipt} tone="role-4" alert alertTone={loading || retrying.has("fee") ? "neutral" : "danger"} summary={loading || retrying.has("fee") ? "正在加载…" : "读取失败"} defaultOpen
         explain="异常入金原路退款时扣多少费用。读不到时原路退款先不能提交，认领照常。">
-        <BlockState state="error" compact title="退款手续费加载失败" detail={errors.fee} onRetry={() => void refresh()} />
-      </Fold> : <Fold title="退款手续费" icon={Receipt} tone="role-4" alert={policy.mode === "UNCONFIGURED" || policyWaiting.length > 0 || !!errors.feeCases} defaultOpen={policyWaiting.length > 0}
-        summary={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}${policyWaiting.length ? `，${policyWaiting.length} 个提案待复核` : ""}`}
+        <BlockState state="error" compact title="退款手续费加载失败" detail={errors.fee} retrying={loading || retrying.has("fee")} onRetry={() => void retrySection("fee")} />
+      </Fold> : <Fold title="退款手续费" icon={Receipt} tone="role-4" alert={policy.mode === "UNCONFIGURED" || policyWaiting.length > 0 || !!errors.feeCases || feeUnknown} defaultOpen={policyWaiting.length > 0 || feeUnknown}
+        summary={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}${policyWaiting.length ? `，${policyWaiting.length} 个提案待复核` : ""}${feeUnknown ? "，上次操作结果未知" : ""}`}
         explain="异常入金原路退款时扣多少费用。另一位管理员复核后生效，只对新工单；待配置时不能退款。">
         <div className="rd-stack">
-          {errors.feeCases && <BlockState state="error" compact title="费用规则提案加载失败" detail={errors.feeCases} onRetry={() => void refresh()} />}
+          {errors.feeCases && <BlockState state="error" compact title="费用规则提案加载失败" detail={errors.feeCases} retrying={loading || retrying.has("feeCases")} onRetry={() => void retrySection("feeCases")} />}
           <ConfigList label="退款手续费">
             <ConfigRow name="退款手续费" what="异常退款时扣多少费用" when="另一位管理员复核后生效，只对新工单" effect="待配置时不能退款"
-              value={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}`} sub={`版本 ${label(policy.version)}`}
-              action={canRefund ? <Button size="sm" disabledReason={readBlock} onClick={configureFee}>配置退款手续费</Button> : undefined} />
+              value={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}`} sub={`版本 ${label(policy.version)}${feeReason ? ` · ${feeReason}` : ""}`}
+              action={canRefund ? <Button size="sm" disabledReason={configureFeeBlock} onClick={configureFee}>配置退款手续费</Button> : undefined} />
           </ConfigList>
           {policyCases.length > 0 && <Table label="费用规则提案">
             <thead><tr><Th>提案</Th><Th>改成</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{policyCases.map(row => {
               const own = isMaker(row, session?.adminId);
+              const maker = d1MakerLabel(row.makerName, label(row.makerId), own);
+              const stale = waitsReview(row) && feePolicyChanged(row, policy);
+              const staleNote = canRefund && !own ? "手续费规则已改，请拒绝这条申请" : "手续费规则已改，这条申请已过期";
+              const proposalNote = stale ? staleNote : `发起人 ${maker}`;
+              const path = `${feeCasesPath}/${row.id}/decision`;
+              const pending = d1PendingObjectReason(`/cregis${path}`);
+              const decisionBlock = pending ?? readBlock;
               const facts = <Facts>
                 <Fact k="费用方式"><Change from={MODE[String(policy.mode)]} to={MODE[String(row.mode)]} /></Fact>
                 <Fact k="固定费"><Change from={`${policy.mode === "FIXED_USDT" ? amount(policy.feeUsdt) : "0"} USDT`} to={`${amount(row.feeUsdt)} USDT`} /></Fact>
-                <Fact k="发起人">{label(row.makerId)}</Fact></Facts>;
+                <Fact k="发起人">{maker}</Fact>
+                <Fact k="申请理由">{label(row.reason)}</Fact></Facts>;
               return <tr key={label(row.id)}>
-                <Td><Cell mono main={`#${label(row.id)}`} sub={`发起人 ${label(row.makerId)}${own ? "（你）" : ""}`} /></Td>
+                <Td><Cell mono main={`#${label(row.id)}`} sub={proposalNote} title={proposalNote} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
-                <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} /></Td>
-                <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">等另一位管理员复核</span> : <span className="rd-row-actions">
-                  <Button size="sm" disabledReason={readBlock} onClick={() => confirm({ kind: "config", review: true, action: "复核费用规则", title: "复核退款费用规则", confirmLabel: "确认复核", path: `/refunds/fee-policy/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts, detail: `请独立核对费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "复核通过后立即生效，只对新工单。" })}>复核费用规则</Button>
-                  <Button size="sm" variant="ghost" disabledReason={readBlock} onClick={() => confirm({ kind: "config", review: true, action: "拒绝费用规则", title: "拒绝退款费用规则", confirmLabel: "确认拒绝", path: `/refunds/fee-policy/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts, detail: `费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "拒绝后现行费用规则不变。" })}>拒绝</Button>
+                <Td><Cell main={<StatusTag tone={stateTone(row)}>{feeApprovalStateLabel(stateOf(row))}</StatusTag>} sub={pending} /></Td>
+                <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">{stale ? "等另一位管理员拒绝" : "等另一位管理员复核"}</span> : <span className="rd-row-actions">
+                  <Button size="sm" disabledReason={decisionBlock ?? (stale ? FEE_POLICY_STALE : undefined)} onClick={() => {
+                    const caseId = exceptionId(row.id);
+                    confirm({ kind: "config", review: true, feeApprovalCaseId: caseId, action: "复核费用规则", title: "复核退款费用规则", confirmLabel: "确认复核", path: `/refunds/fee-policy/cases/${caseId}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts, detail: `请独立核对费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "复核通过后立即生效，只对新工单。" });
+                  }}>复核费用规则</Button>
+                  <Button size="sm" variant="ghost" disabledReason={decisionBlock} onClick={() => confirm({ kind: "config", review: true, action: "拒绝费用规则", title: "拒绝退款费用规则", confirmLabel: "确认拒绝", path: `/refunds/fee-policy/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts, detail: `费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "拒绝后现行费用规则不变。" })}>拒绝</Button>
                 </span>)}</Td>
               </tr>;
             })}</tbody>
@@ -343,7 +486,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)} />}>
       {openedRow && <>
         <JudgmentPoints rows={[
-          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${label(openedRow.makerId)}${isMaker(openedRow, session?.adminId) ? "（你）" : ""}` : undefined },
+          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
           ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对", reason: `错误码 ${label(openedRow.lastError)}` }] : []),
         ]} />
@@ -354,20 +497,21 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     </Drawer>
 
     {claim && <ClaimDrawer key={`${claim.sourceType}:${claim.sourceId}`} source={claim} sources={sources} policyMode={policy ? String(policy.mode) : "UNREAD"} canRefund={canRefund}
+      occupiedReason={occupied ? `这笔资金已有处理中的工单 #${occupied.id}，先处理完它` : undefined}
       recoveredChallenge={recoveredChallenge?.request.sourceType === claim.sourceType && recoveredChallenge.request.sourceId === claim.sourceId ? recoveredChallenge : null}
       onPendingChanged={onPendingChanged}
       scopeFor={scopeFor} owns={owns} busy={busy} onClose={onClaimClose}
-      onPropose={(intent, body, facts) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
-        path: intent === "CLAIM_CREDIT" ? "/exception-claims" : "/refunds/cases", body, facts,
+      onPropose={(path, intent, body, facts) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
+        path, body, facts, relatedObject: { sourceType: claim.sourceType, sourceId: claim.sourceId },
         detail: "", completion: "提交后需另一位管理员复核才执行。" })} />}
   </>;
 }
 
 /** 认领或原路退款：四步，换来源或方式清掉已生成的证明（D1-A43～A45）。 */
-function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, busy, onClose, onPropose, recoveredChallenge, onPendingChanged }: {
-  source: ClaimSource; sources: ClaimSource[]; policyMode: string; canRefund: boolean;
+function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, scopeFor, owns, busy, onClose, onPropose, recoveredChallenge, onPendingChanged }: {
+  source: ClaimSource; sources: ClaimSource[]; occupiedReason?: string; policyMode: string; canRefund: boolean;
   scopeFor: (write?: boolean, refund?: boolean) => ExceptionRequestScope; owns: () => boolean; busy: boolean; onClose: () => void;
-  onPropose: (intent: string, body: ExceptionRecord, facts: React.ReactNode) => void;
+  onPropose: (path: string, intent: string, body: ExceptionRecord, facts: React.ReactNode) => void;
   recoveredChallenge?: RecoveredChallenge | null;
   onPendingChanged: () => void;
 }) {
@@ -388,7 +532,9 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
   const clearProof = () => { selection.current++; setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
   const userValid = isExceptionId(userId);
-  const prepareBlock = working || busy ? "正在处理" : d1PendingObjectReason("/cregis/exception-ownership/challenges", { sourceType: source.sourceType, sourceId: source.sourceId })
+  const proposalPath = refund ? "/refunds/cases" : "/exception-claims";
+  const sourceBlock = occupiedReason ?? d1PendingObjectReason(`/cregis${proposalPath}`, undefined, { sourceType: source.sourceType, sourceId: source.sourceId });
+  const prepareBlock = working || busy ? "正在处理" : sourceBlock
     ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && source.dust ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
@@ -429,7 +575,7 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
   const signatureValid = /^0x[0-9a-fA-F]{130}$/.test(signature);
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
-  const proposeBlock = working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined;
+  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
     { value: "CLAIM_CREDIT", label: source.dust ? "认领并入账（低额入金不能认领）" : "认领并入账", disabled: source.dust },
     ...(canRefund ? [{ value: "REFUND_ORIGIN", label: policyMode === "UNREAD" ? "原路退款（费用没读到）" : policyMode === "UNCONFIGURED" ? "原路退款（费用待配置）" : "原路退款", disabled: policyMode === "UNCONFIGURED" || policyMode === "UNREAD" }] : []),
@@ -437,9 +583,16 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
   return <Drawer open onClose={onClose} title="认领或退款" sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
     footer={<Decision note={proposeBlock}
       explain="由原转出钱包签名证明归属。交易所或合约不能提供该证明时，保留待核查并联系原平台补证；公开交易哈希不能代替签名。"
-      primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(intent, {
+      primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(proposalPath, intent, {
         challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(intent === "CLAIM_CREDIT" ? { targetUserId: exceptionId(userId) } : {}), evidenceHash: evidence.evidenceHash,
-      }, <Facts><Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact><Fact k="来源">{source.title}</Fact><Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact>{refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}<Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact></Facts>)}>提交处置提案</Button>} />}>
+      }, <Facts>
+        <Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact>
+        <Fact k="来源">{source.title}</Fact>
+        {refund && source.user && <Fact k="用户"><D1UserText row={source.user} /></Fact>}
+        <Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact>
+        {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}
+        <Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact>
+      </Facts>)}>提交处置提案</Button>} />}>
     <Steps label="认领或退款进度" items={[
       { label: "选方式", state: step > 0 ? "done" : "current" },
       { label: "生成签名原文", state: step > 0 ? "done" : "todo" },
@@ -468,7 +621,7 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
       {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
-      <KeyValues rows={caseRows(evidence)} />
+      <KeyValues rows={caseRows(refund ? { ...evidence, d1User: source.user } : evidence)} />
       {refund && evidence.canPropose === false && <p className="rd-note">当前费用规则下不能提交退款，请核对净额及费用配置。</p>}
     </Fold>}
   </Drawer>;

@@ -1,10 +1,23 @@
-import { financeAdminRequest } from "./d-client";
+import { financeAdminRequest, type D1RelatedObject } from "./d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
-export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null };
+export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null; makerName?: string | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
+
+export const REFUND_FEE_MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
+export const EXCEPTION_STATE: Record<string, string> = { MAKER_DONE: "待审批", PROPOSED: "待审批", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "已批准，处置完成", REJECTED: "已驳回", CANCELLED: "已撤回", FAILED_NO_TRANSFER: "已批准，执行失败：未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
+/** 审批阶段的状态按 OP-59 叫「待审批／已驳回／已撤回」（退款只有发起人能撤回）；退款手续费申请是审批单，处理完写「已批准」（05 TX-32）。 */
+export function feeApprovalStateLabel(state: string): string {
+  switch (state) {
+    case "MAKER_DONE": return "待审批";
+    case "RESOLVED": return "已批准";
+    case "REJECTED": return "已驳回";
+    default: return Object.hasOwn(EXCEPTION_STATE, state) ? EXCEPTION_STATE[state] : "状态未知";
+  }
+}
+Object.assign(EXCEPTION_STATE, { CREDITED: "认领已入账", INVESTIGATING: "调查中", REVERSED_DEBT: "已冲正，尚有欠款", REPROPOSED: "已生成新的复核提案", CANCELLED_LATE_EVIDENCE: "原单证据变化，已撤销此提案" });
 
 const EXCEPTION_USER_FIELDS: Readonly<Record<string, string | undefined>> = {
   "/exception-claims": "targetUserId",
@@ -61,12 +74,23 @@ export function exceptionObject(value: unknown): ExceptionRecord {
   return value as ExceptionRecord;
 }
 
+export function parseCregisMakerName(value: unknown, invalid: () => never): string | null | undefined {
+  if (value === undefined || value === null || (typeof value === "string" && value.trim())) return value;
+  return invalid();
+}
+
+export function exceptionMakerRecord(value: unknown): ExceptionRecord {
+  const row = exceptionObject(value);
+  const makerName = parseCregisMakerName(row.makerName, () => { throw new Error("收到的数据不完整，已停止显示"); });
+  return makerName === undefined ? row : { ...row, makerName };
+}
+
 export function exceptionPage(value: unknown, userField?: string): ExceptionPage {
   const row = exceptionObject(value);
   const invalid = () => { throw new Error("异常资金列表读取异常"); };
   if (!Array.isArray(row.records) || typeof row.hasMore !== "boolean"
       || !(row.nextBeforeId === null || typeof row.nextBeforeId === "string")) return invalid();
-  const records = row.records.map(exceptionObject);
+  const records = row.records.map(exceptionMakerRecord);
   records.forEach(record => exceptionId(record.id));
   if (row.hasMore && (records.length === 0 || exceptionId(row.nextBeforeId) !== records.at(-1)?.id))
     throw new Error("异常资金分页读取异常");
@@ -93,7 +117,7 @@ export async function exceptionRead(path: string, scope?: ExceptionRequestScope)
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}`, { bankManualAuthEpoch: scope?.authEpoch });
   scope?.assertOwner();
-  return exceptionObject(response);
+  return /^\/refunds\/cases\/[1-9]\d*$/.test(path) ? exceptionMakerRecord(response) : exceptionObject(response);
 }
 
 export async function exceptionList(path: string, beforeId?: string, scope?: ExceptionRequestScope): Promise<ExceptionPage> {
@@ -103,11 +127,24 @@ export async function exceptionList(path: string, beforeId?: string, scope?: Exc
   return exceptionPage(response, EXCEPTION_USER_FIELDS[path.split("?")[0]]);
 }
 
+export async function readRefundFeePolicy(scope?: ExceptionRequestScope) {
+  const value = await exceptionRead("/refunds/fee-policy", scope);
+  if (!(String(value.mode) in REFUND_FEE_MODE)) throw new Error("退款费用规则读取异常");
+  exceptionVersion(value.version);
+  return value;
+}
+
+export async function readRefundFeeCases(scope?: ExceptionRequestScope) {
+  const rows = await financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope?.authEpoch });
+  if (!Array.isArray(rows)) throw new Error("退款费用规则的审批单读取异常");
+  return rows.map(exceptionMakerRecord);
+}
+
 /** The existing financial client persists the same command key for unknown outcomes and reloads. */
-export async function exceptionCommand(path: string, body: ExceptionRecord, scope?: ExceptionRequestScope): Promise<ExceptionRecord> {
+export async function exceptionCommand(path: string, body: ExceptionRecord, scope?: ExceptionRequestScope, relatedObject?: D1RelatedObject): Promise<ExceptionRecord> {
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}`, {
-    method: "POST", body: JSON.stringify(body), idempotencyPrefix: "cregis-exception", bankManualAuthEpoch: scope?.authEpoch,
+    method: "POST", body: JSON.stringify(body), relatedObject, idempotencyPrefix: "cregis-exception", bankManualAuthEpoch: scope?.authEpoch,
   });
   scope?.assertOwner();
   return exceptionObject(response);

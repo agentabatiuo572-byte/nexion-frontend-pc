@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronRight, SearchCheck, X } from "lucide-react";
+import { CheckCircle2, ChevronRight, SearchCheck, X, type LucideIcon } from "lucide-react";
 import { Button, Check, Explain, Fact, Facts, Field, IconButton, Input, IrreversibleTag, Modal, Notice, Segments, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -44,7 +44,7 @@ export type FundRecoveryRow = {
   /** 这个账号能不能核查结案；不传时按记录本身（fundInvestigationAccess）判断。没有资金原记录的页面自己传。 */
   canClose?: boolean;
   /** 页面自己的状态（待审批、直接保存查不了等），优先于查询结果；more 是展开后的说明（同一档和共用的一样，见 processedStatus）。 */
-  status?: { tone: StateTone; label: string; line: string; more?: string };
+  status?: { tone: StateTone; label: string; line: string; more?: string; icon?: LucideIcon };
   actions: ReactNode;
   /** 展开后显示：这条记录特有的事实（金额、改动、页面的读回说明等）。 */
   detail?: ReactNode;
@@ -52,7 +52,8 @@ export type FundRecoveryRow = {
   copy?: FundCheckCopy;
 };
 
-type Shown = { tone: StateTone; label: string; line: string; more?: string };
+/** icon 不传时照标签默认的图标；页面自带状态（如导出模式不符）要警示图标时传。 */
+type Shown = { tone: StateTone; label: string; line: string; more?: string; icon?: LucideIcon };
 /** 24 小时内按原操作重试：后台对还在执行的返回「处理中」、对结果未知的返回「结果未知」，都不会再执行一次，也拿不到新结果。 */
 export const PROCESSING_LINE = "过一会儿再查询；现在重试不会重复执行，也拿不到新结果。";
 export const UNKNOWN_LINE = "系统也没有结果，重试也拿不到新结果；请按证据核查结案。";
@@ -65,7 +66,7 @@ export function unsettledLookupStatus(state: "NOT_FOUND" | "PROCESSING", expired
     ? { tone: "warn", label: "没有查到", line: `查不到不等于没执行，先到${where}核对，不要另做一次。` }
     : { tone: "progress", label: "还在执行", line: expired ? "稍后再查，执行完才有结论。" : PROCESSING_LINE });
 }
-const INTRO = "这些操作发出后没收到明确结果：直接生效的可能已经生效，走审批的可能已经提交了申请。先查询原操作；按原操作重试只会重发原内容，不会多做一次。有结果前，相关对象不能再操作。";
+export const RECOVERY_INTRO = "这些操作发出后没收到明确结果：直接生效的可能已经生效，走审批的可能已经提交了申请。先查询原操作；按原操作重试只会重发原内容，不会多做一次。有结果前，相关对象不能再操作。";
 
 /** 原请求是提交到「操作记录与审批」的申请：批准前什么都不生效，结果未知时只能说「可能已经提交」。 */
 function isProposal(record?: FundCommandRecord) {
@@ -165,7 +166,7 @@ function RecoveryRow({ row, zoned }: { row: FundRecoveryRow; zoned: boolean }) {
       <button type="button" className="fund-row-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
         <ChevronRight className="fund-row-chevron" size={14} aria-hidden /><span className="fund-row-title" ref={fullTitle}>{row.title}</span>
       </button>
-      <StatusTag tone={view.tone}>{view.label}</StatusTag>
+      <StatusTag tone={view.tone} icon={view.icon}>{view.label}</StatusTag>
       {/* 提交时间常显在结论句前面（OP-93 第 1 项），写法同共用恢复条；一个分句整段换行，不折出孤字。 */}
       <span className="fund-row-text"><SentLine createdAt={row.createdAt} line={view.line} /></span>
       <span className="fund-row-actions">{row.actions}</span>
@@ -202,7 +203,7 @@ export function settledText(item: Pick<FundSettled, "status" | "proposal" | "pro
   return item.status === "CONFIRMED_SUCCEEDED" ? "核查确认已执行，记录已解除，不要再做一次。" : "原操作已执行，记录已解除，不要再做一次。";
 }
 
-export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settledAction, heading }: {
+export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settledAction, heading, about }: {
   rows: readonly FundRecoveryRow[];
   /** 「到操作记录与审批核对」这类去处，整块只放一次。 */
   link?: ReactNode;
@@ -212,6 +213,8 @@ export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settl
   settledAction?: (item: FundSettled) => ReactNode;
   /** 默认按每行的标签数：「N 项操作结果未知」「N 项操作还没结案」「N 项在等审批」「N 项已有结论」，只写有的几种。 */
   heading?: string;
+  /** 标题旁问号的名字和内容、列表的读屏名；不传时是结果未知那一套。列表里有不是结果未知的记录（如导出模式不符）时，页面跟着内容传。 */
+  about?: { label: string; content: ReactNode; list: string };
 }) {
   const [all, setAll] = useState(false);
   const { ordered, box } = useFreshFirst(rows);
@@ -224,8 +227,8 @@ export function FundRecoveryPanel({ rows, link, settled, onDismissSettled, settl
   return <>
     {settled?.map(item => <SettledLine key={item.key} label={item.label} text={settledText(item)} action={settledAction?.(item)}
       onDismiss={onDismissSettled && (() => onDismissSettled(item.key))} />)}
-    {rows.length > 0 && <div ref={box}><Notice tone="warn" title={<>{heading ?? recoveryTitle(rows.length - open - waiting - ended, waiting, ended, open)}<Explain label="结果未知怎么处理" content={INTRO} />{timed && <span className="fund-rows-zone">时间为{businessZone().label}</span>}</>}>
-      <ul className="fund-rows" aria-label="结果未知的操作">{visible.map(row => <RecoveryRow key={row.key} row={row} zoned={timed} />)}</ul>
+    {rows.length > 0 && <div ref={box}><Notice tone="warn" title={<>{heading ?? recoveryTitle(rows.length - open - waiting - ended, waiting, ended, open)}<Explain label={about?.label ?? "结果未知怎么处理"} content={about?.content ?? RECOVERY_INTRO} />{timed && <span className="fund-rows-zone">时间为{businessZone().label}</span>}</>}>
+      <ul className="fund-rows" aria-label={about?.list ?? "结果未知的操作"}>{visible.map(row => <RecoveryRow key={row.key} row={row} zoned={timed} />)}</ul>
       {(rows.length > 3 || link) && <div className="fund-rows-foot">
         {rows.length > 3 && <Button size="sm" variant="ghost" onClick={() => setAll(value => !value)}>{all ? "只看前 3 条" : `展开全部 ${rows.length} 条`}</Button>}
         {link}

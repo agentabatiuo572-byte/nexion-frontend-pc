@@ -74,7 +74,7 @@ export function H9ModuleCards({ data, failed, rank, rankUnknown, module, onSelec
         <Stat {...tab("home", "首页数字增长")} icon={Activity} tone="role-2"
           head={<>首页数字增长{values ? <StatusTag tone={values.homeDisplayEnabled ? "progress" : "neutral"}>{values.homeDisplayEnabled ? "增长中" : "已暂停"}</StatusTag> : unreadTag}</>}
           label="在线设备 · 设定值" value={values ? count(values.homeOnlineCurrent) : "—"} unit={values ? "台" : undefined}
-          explain="最近一次设定的当前值。增长开着时 App 上的数到各自间隔才增加；实际显示的数在「App 上的样子」里。">
+          explain="最近一次设定的值。增长开着时 App 上的数按各自间隔增加，实际显示的数见「App 上的样子」。">
           <dl className="rd-stat-rows">
             <div className="rd-stat-row"><dt>累计已发放 · 设定值</dt><dd data-empty={values ? undefined : ""}>{values ? paid(values.homePaidCurrent) : "—"}</dd></div>
             <div className="rd-stat-row"><dt>在线设备增长</dt><dd data-empty={values ? undefined : ""}>{values ? `每 ${count(values.homeOnlineIntervalSec)} 秒增加 ${count(values.homeOnlineStepMin)}–${count(values.homeOnlineStepMax)} 台` : "—"}</dd></div>

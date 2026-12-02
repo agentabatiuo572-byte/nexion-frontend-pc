@@ -492,6 +492,9 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f1-page .f1-how-note { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .f1-page .f1-how-slot { display: inline-block; margin: 0 2px; padding: 0 4px; border-radius: var(--rd-radius-tag); background: var(--rd-control); color: var(--rd-text); white-space: nowrap; }
 .f1-page .f1-how-save { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--rd-line); }
+.f1-page .f1-how-save .rd-toolbar-note { margin-right: auto; color: var(--rd-text); }  /* 左边一句现在的状态，常显、主文字色；现在不能做的原因是结论（OP-126、VS-108） */
+.f1-page .f1-how-slot[data-legacy] { background: var(--rd-warn-bg); color: var(--rd-warn); }  /* 旧变量用橙黄底，和普通占位分开，一眼找到要删的地方（VS-107） */
+.f1-how-impact { margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }  /* 确认框里的影响一句：14 次文字（VS-105）；框挂在页面外，不加 .f1-page */
 
 /* 首次配置 */
 .f1-page .f1-boot-start { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }

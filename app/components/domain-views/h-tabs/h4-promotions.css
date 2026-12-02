@@ -306,8 +306,8 @@
 .h4-dialog-body .h4l-prize header { display: flex; align-items: center; gap: 12px; }
 .h4-dialog-body .h4l-prize header .h4-dim { flex: 1 1 auto; font-size: var(--rd-text-aux); }
 .h4-dialog-body.h4l-content { display: flex; flex-direction: column; gap: 16px; }
-.h4-dialog-body.h4l-content > .h4l-preview { max-width: 320px; }
-.h4-dialog-body.h4l-content > .rd-segs { align-self: flex-start; }
+.h4l-locale-pane { display: flex; flex-direction: column; gap: 16px; }
+.h4l-locale-pane > .h4l-preview { max-width: 320px; }
 .h4l-locale-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .h4l-locale-rows li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--rd-line); }
 .h4l-locale-rows li:first-child { border-top: 0; padding-top: 0; }

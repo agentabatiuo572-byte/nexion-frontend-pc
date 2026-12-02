@@ -359,7 +359,7 @@ export default function FunnelPage() {
   const exportBlocked = !data ? (error ? "读取失败，重新读取后再导出" : "正在加载，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
   const headerActions = canExport ? (
     <span className="b3-pair" data-pair="">
-      <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四个步骤的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
+      <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四步的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
       <Button icon={<Download size={14} aria-hidden />} loading={exporting} disabledReason={exporting ? undefined : exportBlocked} onClick={() => void exportCohort()}>导出 CSV</Button>
     </span>
   ) : undefined;

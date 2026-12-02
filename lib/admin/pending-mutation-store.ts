@@ -35,6 +35,8 @@ export interface PendingMutationStore<T extends PendingMutationRecord> {
   remember(fingerprint: string, commandKey: string, extra?: PendingMutationExtra<T>): void;
   /** True only when the command can be recovered after a page refresh. */
   isDurablyStored(fingerprint: string, commandKey: string): boolean;
+  /** Save metadata on this exact owned record, keeping the original timestamps. */
+  updateMetadata(fingerprint: string, commandKey: string, extra: Partial<PendingMutationExtra<T>>): boolean;
   /** 命令已收敛，丢弃该 fingerprint；迁移或独立回查可指定只删除原 commandKey。 */
   forget(fingerprint: string, commandKey?: string): void;
   /** Current submitter's usable records; unreadable/unattributed evidence stays stored. */
@@ -192,15 +194,18 @@ export function createPendingMutationStore<T extends PendingMutationRecord = Pen
     return current;
   }
 
-  function writeAll(value: Record<string, T>) {
-    syncMemory(value);
-    if (typeof window === "undefined") return;
+  function writeAll(value: Record<string, T>, requireStorage = false) {
+    if (!requireStorage) syncMemory(value);
+    if (typeof window === "undefined") return false;
     try {
       if (Object.keys(value).length === 0) window.sessionStorage.removeItem(storageKey);
       else window.sessionStorage.setItem(storageKey, JSON.stringify(value));
     } catch {
       noteDegraded("写入");
+      return false;
     }
+    if (requireStorage) syncMemory(value);
+    return true;
   }
 
   function visible(record: T, commandKey: string): boolean {
@@ -255,6 +260,22 @@ export function createPendingMutationStore<T extends PendingMutationRecord = Pen
         const record = JSON.parse(window.sessionStorage.getItem(storageKey) ?? "{}")[commandKey] as T | undefined;
         return !!record && record.fingerprint === fingerprint && visible(record, commandKey);
       } catch { return false; }
+    },
+    updateMetadata(fingerprint, commandKey, extra) {
+      const persisted = readAll();
+      const record = persisted[commandKey];
+      if (!record || !visible(record, commandKey) || record.fingerprint !== fingerprint) return false;
+      persisted[commandKey] = {
+        ...record,
+        ...extra,
+        fingerprint: record.fingerprint,
+        commandKey: record.commandKey,
+        commandOwnerId: record.commandOwnerId,
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+        replayRejection: record.replayRejection,
+      };
+      return writeAll(persisted, true);
     },
     list() {
       return Object.entries(readAll()).filter(([key, record]) => visible(record, key)).map(([, record]) => capped(record));

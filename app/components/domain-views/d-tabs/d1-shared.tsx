@@ -11,11 +11,12 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useReach } from "@/lib/nav/use-reach";
-import { RecoveryPanel, recoveryTitle, TechInfo, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
+import { RecoveryPanel, recoveryTitle, SettledLine, TechInfo, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, fundRecoveryStatus, type FundSettled } from "../fund-command-check";
-import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
+import { checkFundCommand, d1RetryQueryBlock, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
 
 export type D1Section = "payments" | "bank" | "usdt" | "ledger";
@@ -55,6 +56,10 @@ export const countText = (count: D1Count): number | string | undefined =>
 /** 这个区有哪些别的区该知道的事：没保存的修改、结果未知、待审批。 */
 export type D1Activity = readonly string[];
 
+export function d1MakerLabel(name: string | null | undefined, fallback: string, own = false): string {
+  return `${name ?? fallback}${own ? "（你）" : ""}`;
+}
+
 /** USDT 金额按全站写法（amountDisplay）：千分位，后端给的十进制照写、去掉末尾 0，整数不写小数点，不舍入；数字保留原来的上限 6 位。 */
 export function usdt(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -73,13 +78,18 @@ export const zoneLabel = () => businessZone().label;
 
 /** 长值的种类（05 TX-29）：address 链上地址前 6 后 4；hash 交易哈希前 8 后 6，区块哈希、证据摘要也是哈希，同样写；
  * whole 不省略，只给复制：收款服务 CID 最长 19 位放得下（TX-29），凭证编号照单号完整写（TX-28）。 */
-export type LongValueKind = "address" | "hash" | "whole";
-const LONG_KEEP: Record<LongValueKind, readonly [number, number] | null> = { address: [6, 4], hash: [8, 6], whole: null };
+export type LongValueKind = "address" | "hash" | "whole" | "wallet-summary";
+const LONG_KEEP: Record<LongValueKind, readonly [number, number] | null> = { address: [6, 4], hash: [8, 6], whole: null, "wallet-summary": [6, 8] };
 
 /** 按种类省略后的文字（TX-29），表格格子和 LongValue 共用同一个长度；不比省略后长的值原样返回。 */
 export function longText(value: string, kind: LongValueKind): string {
   const keep = LONG_KEEP[kind];
-  return !keep || value.length <= keep[0] + keep[1] + 1 ? value : `${value.slice(0, keep[0])}…${value.slice(-keep[1])}`;
+  if (!keep) return value;
+  const separator = kind === "wallet-summary" ? "****" : "…";
+  const prefixLength = keep[0] + (kind === "wallet-summary" && /^0x/i.test(value) ? 2 : 0);
+  return value.length <= prefixLength + keep[1] + separator.length
+    ? value
+    : `${value.slice(0, prefixLength)}${separator}${value.slice(-keep[1])}`;
 }
 
 /** 地址、哈希这类长值：中间省略，悬停看全值，旁边能复制完整值（TX-29）；截断只在显示，提交和查询照旧用完整值。
@@ -87,11 +97,11 @@ export function longText(value: string, kind: LongValueKind): string {
  * tip：表格格子和记录列表里传，复制按钮的提示带上全值，键盘 Tab 到复制按钮就能看到全值（ST-04、CP-35），格子不多一个 Tab 停靠点。 */
 export function LongValue({ value, label, kind, tip }: { value: string; label: string; kind: LongValueKind; tip?: boolean }) {
   const [copied, setCopied] = useState("");
-  const keep = LONG_KEEP[kind];
-  if (value === "—" || keep && value.length <= keep[0] + keep[1] + 1) return <>{value}</>;
+  const display = longText(value, kind);
+  if (value === "—" || kind !== "whole" && display === value) return <>{value}</>;
   return (
     <span className="d1-long-value">
-      {keep ? <><span title={value} aria-hidden>{longText(value, kind)}</span><span className="rd-sr-only">{value}</span></> : <span>{value}</span>}
+      {kind !== "whole" ? <><span title={value} aria-hidden>{display}</span><span className="rd-sr-only">{value}</span></> : <span>{value}</span>}
       <IconButton aria-label={tip ? `${copied || `复制${label}`} ${value}` : copied || `复制${label}`} onClick={() => {
         if (!navigator.clipboard) { setCopied("复制失败，请从提示里手动选择"); return; }
         void navigator.clipboard.writeText(value).then(() => setCopied(`已复制${label}`), () => setCopied("复制失败，请从提示里手动选择"));
@@ -125,8 +135,12 @@ export type D1PendingItem = {
   auditHref?: string;
   /** 读回这条对象的现状，返回写给人看的一句话。 */
   verify?: () => Promise<ReactNode>;
+  /** 按原操作者、操作和命令号查询原操作（OP-95）。line 写给人看；settled 表示查到已执行、记录已解除。 */
+  queryOriginal?: () => Promise<{ line: ReactNode; settled?: boolean }>;
+  /** 此条只能刷新汇总，确认框不能承诺读取对象。 */
+  summaryOnly?: boolean;
   /** 按原操作重发。后端不按命令号去重的操作不给：再发可能再执行一次，只能读回核对（OP-94）。 */
-  retry?: () => Promise<unknown>;
+  retry?: (missingCommandKey?: string) => Promise<unknown>;
   /** 原样重试被明确拒绝后，人核实过原操作再放开本页的锁，不发请求。 */
   release: () => void;
   after: () => void;
@@ -135,13 +149,41 @@ export type D1PendingItem = {
 const unknownOutcome = (error: unknown) => isDOutcomeUnknownError(error)
   || (typeof error === "object" && error !== null && (error as { unknownOutcome?: unknown }).unknownOutcome === true);
 
+/** 结果未知后冻结当前确认框，后续按页首这条原命令的恢复入口处理。 */
+export function withD1Recovery(
+  open: DCtx["openActionConfirm"],
+  findItem: (commandKey?: string) => D1PendingItem | undefined,
+): DCtx["openActionConfirm"] {
+  return request => {
+    let unresolved: Error | undefined;
+    const run: typeof request.run = async (...args) => {
+      if (unresolved) throw unresolved;
+      try {
+        return await request.run(...args);
+      } catch (error) {
+        if (error instanceof Error && unknownOutcome(error)) {
+          unresolved = error;
+          const item = findItem(isDOutcomeUnknownError(error) ? error.commandKey : undefined);
+          error.message = item?.record || item?.queryOriginal ? "结果未知，可能已经生效。关闭后到页面上方「查询原操作」核对；查不到时再「按原操作重试」。"
+            : !item?.verify || item.summaryOnly ? "结果未知，可能已经生效。不要重复操作，到操作记录与审批核对。"
+            : item.retry && !item.blocked ? "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。"
+            : "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，再到操作记录与审批看它执行没有。";
+          open({ ...request, run, inputsFrozen: true, buttonDisabledReason: "结果未知，先关闭这个框，到页面上方核对" });
+        }
+        throw error;
+      }
+    };
+    open({ ...request, run });
+  };
+}
+
 /**
  * 面板问号里的说明：带原请求出处的记录先查询原操作、过了时限核查结案；
  * 没有出处的（升级前留下的、这类操作查不了的）只能读现在的值参考，不能据此认定原操作的结果。
  */
 function recoveryExplain(items: readonly D1PendingItem[]) {
-  const queryable = items.some(item => item.record);
-  const legacy = items.some(item => !item.record);
+  const queryable = items.some(item => item.record || item.queryOriginal);
+  const legacy = items.some(item => !item.record && !item.queryOriginal);
   return <>
     <p>这些操作发出后没收到明确结果，可能已经生效。有结果前，相关对象不能再操作。</p>
     {queryable && <p>先查询原操作；按原操作重试只发原内容，不会重复执行。不能再重试时，按查到的结果核查结案。</p>}
@@ -158,11 +200,14 @@ function onlyCheckLine(item: D1PendingItem, reason: string, status: { label: str
   return head + status.line;
 }
 
+/** 已有结论、但还要人接着处理的记录（例如核实被拒、原输入还留着的复核）：一行提示加页面给的下一步按钮。 */
+export type D1ConcludedRow = { key: string; label: string; text: string; action?: ReactNode };
+
 /**
  * 结果未知的写操作，所在页签顶部常显（OP-93）。只能按原操作重试（OP-94）；重试被后端明确拒绝后才出现「解除待确认」，
  * 后端不按命令号去重的操作只读回事实，不给重试或解除，记录保留到关标签页（决定 03）。解除只清本地记录，不发请求（OP-153）。
  */
-export function PendingNotices({ items, disabled }: { items: readonly D1PendingItem[]; disabled?: boolean }) {
+export function PendingNotices({ items, disabled, concluded = [] }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[] }) {
   const reach = useReach();
   const [running, setRunning] = useState("");
   const [releasable, setReleasable] = useState<readonly string[]>([]);
@@ -171,7 +216,9 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
   const [closing, setClosing] = useState<D1PendingItem | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, FundInvestigationOutcome>>({});
   const [settled, setSettled] = useState<FundSettled[]>([]);
-  if (!items.length && !releasing && !settled.length) return null;
+  const [hiddenConcluded, setHiddenConcluded] = useState<readonly string[]>([]);
+  const shownConcluded = concluded.filter(row => !hiddenConcluded.includes(row.key));
+  if (!items.length && !releasing && !settled.length && !shownConcluded.length) return null;
   const note = (key: string, text: ReactNode) => setNotes((current) => ({ ...current, [key]: text }));
   const check = async (item: D1PendingItem, evidence?: FundCommandEvidence) => {
     if (!item.record) return;
@@ -189,14 +236,22 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
       if (evidence) throw error;
     } finally { setRunning(""); }
   };
+  const missingKey = (item: D1PendingItem) => {
+    const outcome = outcomes[item.key];
+    return outcome && "receipt" in outcome && outcome.receipt === null ? item.key : undefined;
+  };
   const retry = async (item: D1PendingItem) => {
-    if (!item.retry) return;
+    const checked = missingKey(item);
+    if (!item.retry || item.blocked || d1RetryQueryBlock(item.record, checked)) return;
     setRunning(item.key);
     setReleasable((current) => current.filter((key) => key !== item.key));
     try {
-      await item.retry();
+      await item.retry(checked);
       note(item.key, "");
     } catch (error) {
+      if (item.record && unknownOutcome(error)) {
+        setOutcomes(current => { const next = { ...current }; delete next[item.key]; return next; });
+      }
       if (isPermissionDenied(error)) announcePermissionDenied();
       if (isExplicitRejection(error)) {
         const reason = displayAdminError(error);
@@ -205,6 +260,20 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
       } else if (item.record) note(item.key, displayAdminError(error));
       else if (unknownOutcome(error)) note(item.key, "重试结果仍未知，原操作继续保留。");
       else note(item.key, `这次没查到结果：${displayAdminError(error)} 原操作记录继续保留。`);
+    } finally {
+      setRunning("");
+      item.after();
+    }
+  };
+  const query = async (item: D1PendingItem) => {
+    if (!item.queryOriginal) return;
+    setRunning(`query:${item.key}`);
+    try {
+      const { line, settled: done } = await item.queryOriginal();
+      note(item.key, line);
+      if (done) setSettled(current => [...current.filter(row => row.key !== item.key), { key: item.key, label: item.label, status: "SUCCEEDED" }]);
+    } catch (error) {
+      note(item.key, `查询失败：${displayAdminError(error)} 记录继续保留，可以再查一次。`);
     } finally {
       setRunning("");
       item.after();
@@ -223,6 +292,8 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
     .map((href) => <Link key={href} className="rd-link" href={href}>到操作记录与审批核对</Link>);
   return (
     <>
+      {shownConcluded.map(row => <SettledLine key={row.key} label={row.label} text={row.text} action={row.action}
+        onDismiss={() => setHiddenConcluded(current => [...current, row.key])} />)}
       <FundRecoveryPanel rows={[]} settled={settled} onDismissSettled={key => setSettled(current => current.filter(row => row.key !== key))} />
       <RecoveryPanel title={recoveryTitle(items.length)} explainLabel="结果未知怎么处理"
         explain={recoveryExplain(items)}
@@ -232,7 +303,8 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
           const refused = item.retry && releasable.includes(item.key);
           const expired = item.expired ?? (!!item.record && isRetryExpired(item.record));
           const outcome = outcomes[item.key];
-          const status = item.record ? fundRecoveryStatus({ record: item.record, outcome, expired, canRetry: !!item.retry && !item.blocked }) : undefined;
+          const retryBlock = item.blocked ?? d1RetryQueryBlock(item.record, missingKey(item));
+          const status = item.record ? fundRecoveryStatus({ record: item.record, outcome, expired, canRetry: !!item.retry && !retryBlock }) : undefined;
           const canClose = refused && item.record && fundInvestigationAccess(item.record).canSubmit
             && eCommandClosureOffer(outcome, expired).conclusions.length > 0;
           const rejectedLine = canClose ? "重试被拒绝。先核实原操作，再点「核查结案」。" : "重试被明确拒绝；核对原操作后可以解除。";
@@ -245,13 +317,14 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
             tag: <StatusTag tone={showRefused ? "danger" : status?.tone ?? "warn"}>{showRefused ? "重试被拒绝" : status?.label ?? (item.expired ? "已过期" : "结果未知")}</StatusTag>,
             // 没有「按原操作重试」的记录（这类操作不能重发，或被业务规则挡住）：查到已处理时不叫人去重试。
             line: showRefused ? rejectedLine : item.onlyCheck ? onlyCheckLine(item, item.onlyCheck, status)
-              : (status?.label === "已处理" && !item.retry && !expired ? `后台已处理，看不出成没成；这条不能按原操作重试，${item.verify ? "读取现在的值后" : ""}到操作记录与审批核对。` : status?.line) ?? (item.retry ? item.expired ? "超过 24 小时不能再重试，到操作记录与审批核对。" : item.blocked ? `${item.blocked}。` : "查不了原结果，先读取现在的值参考。" : "查不了原结果，也不能重试；现在的值只能参考。"),
+              : (status?.label === "已处理" && (!item.retry || retryBlock) && !expired ? `后台已处理，看不出成没成；这条不能按原操作重试，${item.verify ? "读取现在的值后" : ""}到操作记录与审批核对。` : status?.line) ?? (item.retry ? item.expired ? "超过 24 小时不能再重试，到操作记录与审批核对。" : item.blocked ? `${item.blocked}。` : item.queryOriginal ? "可以按原操作重试，不会重复执行。" : "查不了原结果，先读取现在的值参考。" : "查不了原结果，也不能重试；现在的值只能参考。"),
             note: notes[item.key],
             actions: <>
               {item.record && <FundCheckButtons record={item.record} outcome={outcome} expired={expired} busy={disabled || !!running} checking={running === item.key}
                 onCheck={() => void check(item)} onClose={() => setClosing(item)} />}
+              {item.queryOriginal && <Button size="sm" loading={running === `query:${item.key}`} disabled={disabled || (!!running && running !== `query:${item.key}`)} onClick={() => void query(item)}>查询原操作</Button>}
               {item.verify && <Button size="sm" disabled={disabled || !!running} onClick={() => void verify(item)}>读取现在的值</Button>}
-              {item.retry && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={item.blocked} onClick={() => void retry(item)}>按原操作重试</Button>}
+              {item.retry && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
               {refused && !canClose && !stillRunning && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <p><KeepText text="可能已经生效。" />{typeof hint === "string" ? <KeepText text={/[。；]$/.test(hint) ? hint : `${hint}。`} /> : hint}</p>,

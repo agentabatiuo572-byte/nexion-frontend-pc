@@ -20,6 +20,8 @@ export type ActionConfirmReq = {
   coverageCheck?: string;
   edit?: EditSpec;
   businessForm?: BusinessFormSpec;
+  /** 框里事实下面、理由上面的自定义内容（导出的完整 / 脱敏单选组）。 */
+  content?: ReactNode;
   effect?: ReactNode;
   confirmLabel?: string;
   confirmTone?: "primary" | "danger";

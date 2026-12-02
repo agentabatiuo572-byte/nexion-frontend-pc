@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CalendarRange, CircleAlert, Clock3, EyeOff, Flag, Gift, Hourglass, CircleHelp, Languages, Smartphone, Star, Users } from "lucide-react";
-import { Button, Explain, Fact, Facts, MoreMenu, Notice, SegmentBar, Segments, StatusTag, type MoreMenuItem } from "@/app/components/rd";
+import { Button, Explain, Fact, Facts, MoreMenu, Notice, PageTabs, SegmentBar, StatusTag, useTabIds, type MoreMenuItem } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { EVENT_KIND_LABELS } from "@/lib/admin/event-rule-form";
 import type { H4EventCapabilities } from "@/lib/admin/h-client";
@@ -339,6 +339,7 @@ export function EventPreview({ names, original, onEdit, canEdit, requiresAll, op
   lockedReason?: string;
 }) {
   const [locale, setLocale] = useState<LocaleCode>("en");
+  const tabIds = useTabIds();
   // App 不用运营奖项名的活动，奖项名没填不算缺（和卡片上的缺项数同一口径）。
   const gaps = contentGaps(names).filter(gap => gap.field !== "rewardName" || authored !== false);
   const legacyRule = rewardFromRule && authored === undefined;
@@ -361,11 +362,14 @@ export function EventPreview({ names, original, onEdit, canEdit, requiresAll, op
   const appReward = appNames ? { text: appNames[locale] } : null;
   return (
     <div className="h4-dialog-body h4l-content">
-      <Segments label="内容语言" value={locale} onChange={setLocale} items={LOCALES.map((code) => ({
+      {/* 切语言看的是各语言的文案和预览，属于切不同内容：用页签（CP-23、CP-64），不写进网址；缺的语言写在页签的计数位。 */}
+      <PageTabs level={2} label="内容语言" value={locale} onChange={setLocale} ids={tabIds} items={LOCALES.map((code) => ({
         value: code,
-        label: marks(code).includes("must") ? `${LOCALE_NAME[code]} · 缺失` : marks(code).includes("soft") ? `${LOCALE_NAME[code]} · 没填` : LOCALE_NAME[code],
-        tone: marks(code).includes("must") ? "warn" as const : undefined,
+        label: LOCALE_NAME[code],
+        count: marks(code).includes("must") ? "缺失" : marks(code).includes("soft") ? "没填" : undefined,
+        countTone: marks(code).includes("must") ? undefined : "neutral" as const,
       }))} />
+      <div {...tabIds.panel(locale)} className="h4l-locale-pane">
       <ul className="h4l-locale-rows" aria-label={`${LOCALE_NAME[locale]}内容`}>
         {(["name", "description", "rewardName"] as const).map((field) => {
           const value = names[locale][field];
@@ -407,6 +411,7 @@ export function EventPreview({ names, original, onEdit, canEdit, requiresAll, op
         {fallback && <p className="h4l-preview-note">有内容没填{LOCALE_NAME[locale]}，这里按 App 的回退显示</p>}
         {legacyRule && names[locale].rewardName && <p className="h4l-preview-note" data-tone="warn">发奖按玩法规则，奖项名里写数额要和规则一致</p>}
       </aside>
+      </div>
     </div>
   );
 }

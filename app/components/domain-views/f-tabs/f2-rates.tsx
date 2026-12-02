@@ -158,7 +158,7 @@ function f2LayerEditors(ctx: FViewCtx) {
       slot: `f-config:F.unilevel.nex.${level}`,
       action: `调整 ${level} UVT 奖励系数`, title: `调整 ${level}（${LAYER_WHO[level]}）的 UVT 系数`, briefKind: "config", amplify: true, dialogClassName: "f2-confirm",
       effect: effectTag,
-      edit: { kind: "number", current, min: 0, unit: "UVT / 1 USDT", amplifiesWhen: "increase",
+      edit: { kind: "number", current, min: 0, unit: "UVT / 1 USDT", amplifiesWhen: "increase", disallowCurrent: true,
         hint: "这一层每发 1 USDT 奖励，另发多少 UVT",
         preview: (next) => {
           if (!rates.length) return null;

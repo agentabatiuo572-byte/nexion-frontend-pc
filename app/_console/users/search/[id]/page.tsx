@@ -30,7 +30,7 @@ import {
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import { ListTime, KeepText,
-  BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IconTip, IrreversibleTag, Notice, PageHeader, Pager, Panel,
+  BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, Notice, PageHeader, Pager, Panel,
   RdPage, ReleaseModal, SectionNav, Segments, Stat, StatBand, StatusTag, Table, Td, Th, Timeline, Tr, useSectionNav, type SectionNavItem, type StateTone, type TimelineEntry,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
@@ -1854,7 +1854,7 @@ export default function UserDetailPage() {
           // 最近登录后面跟 IP（只给超级管理员、风控、审计，B164 §4）；回包没有这个键（旧后端或别的角色）时不出 IP。
           { label: "最近登录", value: canReadC1LoginIp(session?.role) && Object.hasOwn(profile, "lastLoginIp") ? <>{shortTime(profile.lastLoginAt)} · {profile.lastLoginIp
             ? <span data-mono>{profile.lastLoginIp}</span>
-            : <IconTip label="这次登录没有记下能确认的 IP。"><span className="rd-weak" tabIndex={0}>IP —</span></IconTip>}</> : shortTime(profile.lastLoginAt) },
+            : <Explain label="IP —，这次登录没有记下能确认的 IP。" content="这次登录没有记下能确认的 IP。"><span className="rd-weak">IP —</span></Explain>}</> : shortTime(profile.lastLoginAt) },
         ]}
         meta={supportScope ? <><span>数据时间 {readAt !== null && businessClock(readAt)}（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></> : <><span>{readAt !== null && businessClock(readAt)} 加载（{businessZone().label}）</span><Explain label="什么时候读取" content="打开和点「刷新」时读取，不自动刷新。" /></>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限" : undefined}

@@ -9,9 +9,11 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ExportAuditLink } from "./perf-export";
-import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
+import { MASKING_CONFLICT_TAG, maskingLabel } from "@/app/components/export-masking-choice";
+import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, EXPORT_TASK_MASKING_CONFLICT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportSubmitted, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
 import { exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import "./m1-export.css";
 
@@ -58,9 +60,9 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     [pendingSubmit, ports.canShowOriginalSubmit, refreshKey, visibilityRetry]);
   const [visibleSubmit, setVisibleSubmit] = useState<typeof visibilityRead>();
   const [receiptVisibility, setReceiptVisibility] = useState<{ key: string; refreshKey: number; retry: number; visible: boolean }>();
-  const [answers, setAnswers] = useState<Record<string, { tag: ReactNode; line: string }>>({});
+  const [answers, setAnswers] = useState<Record<string, { tag: ReactNode; line: string; receipt?: readonly ExportSubmitted[] }>>({});
   const [querying, setQuerying] = useState<string | null>(null);
-  const [settled, setSettled] = useState<{ key: string; label: string; text: string; taskId?: string; mine?: boolean }[]>([]);
+  const [settled, setSettled] = useState<{ key: string; label: string; text: string; taskId?: string; mine?: boolean; receipt?: readonly ExportSubmitted[] }[]>([]);
   const verifiedReceipt = receiptVisibility && receiptVisibility.key === pendingSubmit?.operationId && receiptVisibility.refreshKey === refreshKey && receiptVisibility.retry === visibilityRetry
     ? receiptVisibility : undefined;
   const hidePendingScope = !pendingSubmit || querying === pendingSubmit.operationId
@@ -79,11 +81,22 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   }, [visibilityRead]);
 
   useEffect(() => {
-    const sync = () => setPendingSubmit(ports.pendingSubmit());
+    const applyConflict = (task: ExportTask) => task.type === "CUSTOMER_DETAIL" && task.mine && !task.maskingConflict
+      && ports.downloadBlock(task.taskId) === "MASKING_CONFLICT" ? { ...task, ...EXPORT_TASK_MASKING_CONFLICT } : task;
+    const sync = () => {
+      setPendingSubmit(ports.pendingSubmit());
+      setRows(current => current?.map(applyConflict) ?? null);
+      setDetail(current => current && applyConflict(current));
+      setDownloadFailed(current => {
+        if (current?.outcome.kind !== "retry" || ports.downloadBlock(current.taskId) !== "MASKING_CONFLICT") return current;
+        const task = current.outcome.task;
+        return { taskId: current.taskId, outcome: { kind: "masking-conflict", task: task && applyConflict(task) } };
+      });
+    };
     const unsubscribe = ports.subscribePending(sync);
     sync();
     return unsubscribe;
-  }, [ports.pendingSubmit, ports.subscribePending]);
+  }, [ports.pendingSubmit, ports.subscribePending, ports.downloadBlock]);
   useEffect(() => {
     if (!canReadList) return;
     const url = new URL(window.location.href);
@@ -96,9 +109,9 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   const clearPrivateRead = () => {
     setRows(null); setDetail(null); setOpenId(null); setDownloadFailed(null);
   };
-  const permissionLost = () => {
+  const permissionLost = (refreshShell = true) => {
     clearPrivateRead();
-    announcePermissionDenied();
+    if (refreshShell) announcePermissionDenied();
     ports.invalidateAccess();
   };
   const forgetTaskRead = (taskId: string) => {
@@ -160,7 +173,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     setDownloadFailed(null);
     void ports.download(task.taskId).then(outcome => {
       if (outcome.kind === "downloaded" || outcome.sessionExpired) return;
-      if (outcome.permissionDenied) { permissionLost(); return; }
+      if (outcome.permissionDenied) { permissionLost(outcome.permissionDenied === true); return; }
       setDownloadFailed({ taskId: task.taskId, outcome });
       setRows(list => list?.flatMap(row => row.taskId !== task.taskId ? [row] : outcome.task ? [outcome.task] : []) ?? null);
       if (outcome.task) {
@@ -186,12 +199,12 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       const visible = found.originalView !== undefined;
       setReceiptVisibility({ key, refreshKey, retry: visibilityRetry, visible });
       if (found.kind === "matched") {
-        setSettled(list => [{ key, label: "提交导出", text: exportReceiptSummary(found.rows), mine: true }, ...list]);
+        setSettled(list => [{ key, label: "提交导出", text: exportReceiptSummary(found.rows), mine: true, receipt: found.rows }, ...list]);
         setRefresh(value => value + 1);
         // 只有待确认区的页面（没有负责组）：查到申请后重读一次能看什么，页面换成「我的申请」。
         if (recoveryOnly) ports.invalidateAccess();
       } else if (found.kind === "partial") {
-        setAnswers(map => ({ ...map, [key]: { tag: acceptedTag, line: EXPORT_PARTIAL_RECEIPT + exportVisibleReceiptSummary(found.rows) } }));
+        setAnswers(map => ({ ...map, [key]: { tag: acceptedTag, line: EXPORT_PARTIAL_RECEIPT + exportVisibleReceiptSummary(found.rows), receipt: found.rows } }));
         setRefresh(value => value + 1);
         if (recoveryOnly && found.rows.length) ports.invalidateAccess();
       } else if (found.kind === "check-failed" || found.kind === "pending" && original.acceptedRequestId) {
@@ -203,7 +216,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       else if (!original.acceptedRequestId) stillUnknown(key, found.kind === "missing" ? "找不到本标签页保存的原操作。"
         : found.expired ? "还没查到这次提交的结果。" : "还没查到这次提交的结果，先保持锁定，稍后再查。");
     }, error => {
-      if (isSupportSessionExpired(error)) return;
+      if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       if (!original.acceptedRequestId) stillUnknown(key, "这次查询没连上，原操作还没确定。稍后再点「查询原操作」。");
     }).finally(() => setQuerying(null));
@@ -256,14 +269,16 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
             <Th>导出内容</Th><Th>范围 · 月份</Th><Th>状态</Th><Th>提交时间（{zone}）</Th><Th align="right">行数</Th><Th sticky="end" fit>操作</Th>
           </Tr></thead><tbody>{rows.map(task => {
             const status = exportStatus(task);
+            // 申请脱敏、文件却是完整的客户明细：常显原因，不归到权限上（B186 补充 §5、OP-126）；昵称写申请的模式，不写成没有值（ST-45）。
+            const conflict = ports.downloadBlock(task.taskId) === "MASKING_CONFLICT";
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
-              <Td><Cell main={EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
+              <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称 {conflict ? "申请脱敏" : maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
-              <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={status.line} /></Td>
+              <Td><Cell main={conflict && task.state === "READY" ? MASKING_CONFLICT_TAG : <StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={conflict ? "系统给的是完整，没有交付" : status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
               <Td align="right"><Cell num main={task.rows === null ? "—" : task.rows.toLocaleString("en-US")} /></Td>
               <Td sticky="end" fit>{task.state === "READY"
-                ? <Button size="sm" disabledReason={task.canDownload ? refreshing ? REFRESHING : undefined : "你现在不能下载"} onClick={() => download(task)}>下载</Button>
+                ? <Button size="sm" disabledReason={conflict ? "文件模式和申请不符，不能下载" : task.canDownload ? refreshing ? REFRESHING : undefined : "你现在不能下载"} onClick={() => download(task)}>下载</Button>
                 : <Button size="sm" disabledReason={refreshing ? REFRESHING : undefined} onClick={() => setOpenId(task.taskId)}>查看</Button>}</Td>
             </Tr>;
           })}</tbody></Table>
@@ -274,17 +289,20 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     {openId && detailStatus && <Drawer open title="导出记录" onClose={() => setOpenId(null)}>
       <BlockState state={detailStatus} title={detailStatus === "loading" ? "正在加载…" : "导出记录加载失败"} onRetry={detailStatus === "error" ? () => setTaskRefresh(value => value + 1) : undefined} />
     </Drawer>}
-    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing}
+    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing} conflict={ports.downloadBlock(open.taskId) === "MASKING_CONFLICT"}
       downloadFailed={downloadFailed?.taskId === open.taskId ? downloadFailed.outcome : undefined}
-      onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} />}
+      onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} onReread={() => setTaskRefresh(value => value + 1)} />}
   </>;
 }
 
-function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClose, onDownload }: {
+function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, onNav, onClose, onDownload, onReread }: {
   task: ExportTask; zone: string; rows: ExportTask[];
   refreshing: boolean;
+  conflict: boolean;
   downloadFailed?: Exclude<ExportDownload, { kind: "downloaded" }>;
   onNav: (id: string) => void; onClose: () => void; onDownload: () => void;
+  /** 只重读这一条任务（GET），不重发、不解除。 */
+  onReread: () => void;
 }) {
   const status = exportStatus(task);
   const generating = task.state === "PENDING_GENERATION" || task.state === "APPROVED";
@@ -298,7 +316,7 @@ function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClo
     // 撤回的申请停在审批前：这一步写「已撤回」，不算走完。
     ...(decided ? [{ label: "审批", sub: task.state === "WITHDRAWN" ? "已撤回" : task.decidedAt ? <span className="sa-nowrap"><ListTime value={task.decidedAtRaw ?? task.decidedAt} /> {task.state === "REJECTED" ? "驳回" : "批准"}</span> : "—", state: task.state === "WITHDRAWN" ? "todo" as const : task.state === "REJECTED" ? "failed" as const : "done" as const }] : []),
     { label: "生成文件", sub: task.state === "READY" || task.state === "EXPIRED" ? DETAIL(task) ? "已生成" : submitted : task.state === "FAILED" ? "没生成" : generating ? task.failure ? "没生成" : "进行中" : task.state === "PENDING_APPROVAL" ? "系统升级后" : task.state === "REJECTED" || task.state === "WITHDRAWN" ? "不生成" : "—", state: task.state === "FAILED" || generating && task.failure ? "failed" as const : generating ? "current" as const : task.state === "READY" || task.state === "EXPIRED" ? "done" as const : "todo" as const },
-    { label: "下载", sub: task.mine ? "你本人" : "提交人", state: task.state === "READY" ? "current" as const : "todo" as const },
+    { label: "下载", sub: conflict ? "不能下载" : task.mine ? "你本人" : "提交人", state: task.state === "READY" && !conflict ? "current" as const : "todo" as const },
   ];
   const month = task.month ? `${task.month}（截至 ${task.asOf ? formatBusinessTimeCompact(task.asOf, "—") : "—"}，${zone}）` : "—";
   const content = `${label}（${task.rows?.toLocaleString("en-US") ?? "—"} 行，${task.columns.total} 列）`;
@@ -309,18 +327,22 @@ function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClo
     : (task.state === "APPROVED" || task.state === "FAILED") && task.failure ? task.decidedAt ? "文件没生成出来，不能下载。批准记录还在；请重新导出。" : "文件没生成出来，不能下载。请重新导出。"
     : task.state === "APPROVED" ? "还不能下载：已批准，文件还在生成。生成好会变成「可下载」。"
     : task.state === "PENDING_GENERATION" ? "文件还在等待生成。"
+    : task.state === "READY" && conflict ? <>文件模式和申请不符，没有交付：申请的客户昵称是脱敏，文件却是完整的。<span className="rd-keep">要文件请重新导出。</span></>
     : task.state === "READY" && !task.canDownload ? "文件还在，但你现在没有这个范围的权限，不能下载。恢复权限、文件还在保留期内时，可以下载同一份。"
     : task.state === "REJECTED" ? "已驳回，不会生成文件。要用请重新导出。"
     : task.state === "EXPIRED" ? "文件已过保留期，不能再下载，也不能重新获取。要用请重新导出。"
     : undefined;
-  const footer = <Decision note={note}
-        others={<Button onClick={onClose}>关闭</Button>}
+  // 模式不符的任务原申请已归档，页面上方没有它的记录：核对就在这条任务上，只读（OP-153）。
+  const conflictNote = task.state === "READY" && conflict;
+  const footer = <Decision note={note} explain={conflictNote ? "「刷新这条任务」只重新读取这一条，不重发导出，也不解除模式不符。" : undefined}
+        others={<>{conflictNote && <Button disabledReason={refreshing ? REFRESHING : undefined} onClick={onReread}>刷新这条任务</Button>}<Button onClick={onClose}>关闭</Button></>}
         primary={task.state === "READY" && task.canDownload && !downloadFailed ? <Button variant="primary" disabledReason={refreshing ? REFRESHING : undefined} onClick={onDownload}>下载</Button> : undefined} />;
 
-  return <Drawer open title={`${label}导出`} sub={<StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
+  return <Drawer open title={`${label}导出`} sub={conflictNote ? MASKING_CONFLICT_TAG : <StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
     nav={{ onPrev: () => onNav(rows[index - 1].taskId), onNext: () => onNav(rows[index + 1].taskId), hasPrev: index > 0, hasNext: index >= 0 && index < rows.length - 1 }}
     footer={footer}>
-    {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
+    {/* 模式不符时底部那句已经写了不能下载和下一步，不再另出一条（DT-12）。 */}
+    {downloadFailed && !(downloadFailed.kind === "masking-conflict" && conflictNote) && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
     <Steps label="导出进度" items={steps} />
     <Facts>
       {task.scopeLost ? <>
@@ -334,10 +356,12 @@ function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClo
         {task.state === "REJECTED" && <Fact k="驳回理由">{task.decisionReason ?? "—"}</Fact>}
         {/* 旧后端撤回时把理由写进同一个 decision_reason；看不到他人理由的精简视图给空，写「—」。 */}
         {task.state === "WITHDRAWN" && <Fact k="撤回理由">{task.decisionReason ?? "—"}</Fact>}
-        {task.state === "READY" && <><Fact k="文件">{label}（{task.rows?.toLocaleString("en-US") ?? "—"} 行，{task.columns.total} 列，CSV）</Fact><Fact k="下载链接">每次获取后 24 小时内有效</Fact></>}
+        {task.state === "READY" && <><Fact k="文件">{label}（{task.rows?.toLocaleString("en-US") ?? "—"} 行，{task.columns.total} 列，CSV）</Fact>{!conflict && <Fact k="下载链接">每次获取后 24 小时内有效</Fact>}</>}
         <Fact k="范围">{task.scope ?? "—"}</Fact>
         <Fact k="月份">{month}</Fact>
         {task.state !== "READY" && <Fact k="内容">{content}</Fact>}
+        {/* 客户明细按任务记录写实际模式，没有就写「—」（OP-121）。 */}
+        {task.type === "CUSTOMER_DETAIL" && <Fact k="客户昵称">{conflictNote ? "申请脱敏，系统给的是完整，没有交付" : maskingLabel(task.masking)}</Fact>}
         {task.state === "PENDING_APPROVAL" && <Fact k="数据覆盖">{task.coverage ?? "—"}</Fact>}
         <Fact k="导出理由">{task.requestReason}</Fact>
       </>}

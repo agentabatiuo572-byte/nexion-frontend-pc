@@ -11,7 +11,7 @@ import {
   type PurchasePaymentChannelInput, type PurchasePaymentMethod, type PurchasePaymentRefundCloseoutInput,
   type PurchasePaymentRefundCloseoutRecord,
 } from "@/lib/admin/purchase-payment-contract";
-import { fundCommandOrigin, type FundCommandRecord } from "@/lib/admin/fund-command-investigation";
+import { d1RetryQueryBlock, fundCommandOrigin, type FundCommandRecord } from "@/lib/admin/fund-command-investigation";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED } from "./trc20-closed";
 
 const base = "/api/admin/finance";
@@ -55,7 +55,8 @@ export type PendingPurchasePayment = FundCommandRecord & {
 const commands = createPendingMutationStore<PendingPurchasePayment>({ storageKey: "nexion-admin-purchase-payment-commands-v1", retainExpiredRecords: true,
   isValidRecord: row => Number.isSafeInteger(row.owner) && typeof row.scope === "string" && typeof row.path === "string" && ["PATCH", "POST"].includes(row.method) && !!row.body });
 export const pendingPurchasePayments = (owner: number) => commands.list().filter(row => row.owner === owner);
-export function canRetryPurchasePayment(row: PendingPurchasePayment) { return Date.now() >= row.createdAt && Date.now() < Math.min(row.expiresAt, row.createdAt + 600_000); }
+export const purchasePaymentRetryDeadline = (row: PendingPurchasePayment) => Math.min(row.expiresAt, row.createdAt + 600_000);
+export function canRetryPurchasePayment(row: PendingPurchasePayment) { return Date.now() >= row.createdAt && Date.now() < purchasePaymentRetryDeadline(row); }
 
 const refundCloseoutPath = (intentNo: string) => `/purchase-payment-records/${encodeURIComponent(intentNo)}/refund-closeout`;
 const isRefundCloseout = (row: PendingPurchasePayment) => row.path === refundCloseoutPath(row.scope);
@@ -136,7 +137,9 @@ export async function closeoutPurchasePaymentRefund(owner: number, intentNo: str
   return submit(owner, intentNo, refundCloseoutPath(intentNo), "POST", body, paymentMethod) as Promise<PurchasePaymentRefundCloseoutRecord>;
 }
 
-export async function retryPurchasePayment(row: PendingPurchasePayment) {
+export async function retryPurchasePayment(row: PendingPurchasePayment, missingCommandKey?: string) {
+  const queryBlock = d1RetryQueryBlock(row, missingCommandKey);
+  if (queryBlock) throw new Error(queryBlock);
   if (!isRefundCloseout(row)) return execute(row, true);
   const original = pendingPurchasePayments(row.owner).find(saved => saved.fingerprint === row.fingerprint && saved.commandKey === row.commandKey && isRefundCloseout(saved));
   if (!original) throw new Error("没有找到原退款结案请求，请刷新后核对。");
