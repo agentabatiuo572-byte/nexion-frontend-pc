@@ -629,7 +629,8 @@ async function apiRequest<T>(path: string, options?: RequestInit & {
     );
   }
   if (requestFailed) {
-    if (isWrite) emergencyAttempts.forget(writeSlot);
+    // The recovery caller still needs the saved J3 report to record a replay rejection.
+    if (isWrite && (!isJ3Report || !replayKey)) emergencyAttempts.forget(writeSlot);
     if (isWrite && res.status !== 401 && (payload.code === 401 || payload.message === "ADMIN_AUTH_REQUIRED")) {
       useAdminAuth.getState().signOut();
     }
