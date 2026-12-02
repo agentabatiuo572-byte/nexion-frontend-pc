@@ -51,6 +51,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import { Columns3, type LucideIcon } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { Button, IconTip } from "./button";
+import { Explain } from "./explain";
 import Link from "next/link";
 import type { DomainTone } from "./tone";
 
@@ -183,18 +184,26 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
 }
 
 /**
- * 表格里的图标格（状态、邀请人这类用图标表示的值）：图标自己能用 Tab 聚焦，悬停和聚焦都出提示（tip），读屏读 label。
- * 能打开时传 href（链接）或 onActivate（按钮），点它不触发整行（OP-06）；不能打开时只是可聚焦的图标。after 是跟在图标后面的短文字，不在提示里。
+ * 表格里的图标格（状态、邀请人这类用图标表示的值）：图标自己能用 Tab 聚焦，读屏读 label。after 是跟在图标后面的短文字，不在提示里。
+ * 能打开时传 href（链接）或 onActivate（按钮）：它是动作，悬停和聚焦出按钮提示（tip，CP-29），点它不触发整行（OP-06）。
+ * 不能打开时 tip 是解释（状态的意思、邀请人为什么点不开）：图标本身就是全站提示的入口（CP-38、CP-45），悬停、点击、Enter 都能打开，
+ * 点击和键盘打开的把焦点交给气泡，Esc 关闭回到图标，点外面也关；外观仍是图标格，不加问号。
  */
 export function IconCell({ label, tip, icon, tone, href, onActivate, after }: { label: string; tip: ReactNode; icon: ReactNode; tone?: string; href?: string; onActivate?: () => void; after?: ReactNode }) {
+  if (!href && !onActivate) {
+    // 解释的气泡挂在页面最外层，点它、在里面按键仍会冒泡到行上：只在图标和气泡这一段截住，不打开整行（OP-06）；点 after 照常打开。
+    return (
+      <span className="rd-icon-cell-wrap">
+        <span className="rd-icon-cell-tip" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+          <Explain label={label} content={tip}><span className="rd-icon-cell" data-tone={tone}>{icon}</span></Explain>
+        </span>
+        {after}
+      </span>
+    );
+  }
   const face = href
     ? <Link className="rd-icon-cell" data-tone={tone} data-open="" href={href} prefetch={false} aria-label={label} onClick={(event) => event.stopPropagation()}>{icon}</Link>
-    : onActivate
-      ? <button type="button" className="rd-icon-cell" data-tone={tone} data-open="" aria-label={label} onClick={(event) => { event.stopPropagation(); onActivate(); }}>{icon}</button>
-      // 只是可聚焦的图标：在它上面按 Enter、空格或点它，不打开整行（OP-06）；焦点离开图标后行本身照常能用键盘打开。
-      : <span className="rd-icon-cell" data-tone={tone} role="img" tabIndex={0} aria-label={label}
-        onClick={(event) => event.stopPropagation()}
-        onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); } }}>{icon}</span>;
+    : <button type="button" className="rd-icon-cell" data-tone={tone} data-open="" aria-label={label} onClick={(event) => { event.stopPropagation(); onActivate?.(); }}>{icon}</button>;
   return <span className="rd-icon-cell-wrap"><IconTip label={tip}>{face}</IconTip>{after}</span>;
 }
 

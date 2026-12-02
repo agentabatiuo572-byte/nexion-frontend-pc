@@ -1534,6 +1534,10 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-icon-cell[data-tone="weak"] { --tone: var(--rd-text-3); }
 .rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text-2); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
 .rd-icon-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+/* 不能打开的图标格：图标就是解释的入口（Explain），样子仍是图标格：不加正文词的虚线、不加问号；指针写「帮助」，焦点环由 .rd-explain 画在 22px 的方块外。 */
+.rd-icon-cell-tip { display: inline-flex; }
+.rd-icon-cell-tip > .rd-explain[data-term] { border-bottom: 0; border-radius: var(--rd-radius-tag, 4px); vertical-align: middle; }
+.rd-icon-cell-tip .rd-icon-cell { cursor: help; }
 
 /* 列间隙的空格子：宽度由 useEvenGaps 写进 --tbl-gap；量自然宽时表格按内容收紧。
    空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */
