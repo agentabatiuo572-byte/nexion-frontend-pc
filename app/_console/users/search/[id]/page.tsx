@@ -1520,6 +1520,7 @@ export default function UserDetailPage() {
   // Older C1 replies collapse an unreadable case source to an empty list. A nonempty legacy list still proves a read.
   const riskCasesRead = casesSource === "READY" || (casesSource === undefined && asArray(detail.risk?.cases).length > 0);
   const openCases = riskCasesRead && Number.isSafeInteger(reportedCaseCount) && reportedCaseCount >= 0 ? reportedCaseCount : null;
+  const riskCasesOpen = openCases !== null && openCases > 0;
   // 风险档以后端的档为准：客服只拿到档、没有分数，也要算（R04）。
   const riskHigh = riskAuthorityReady && riskTone === "danger";
   // 数字在下面的区块里，这里只写有什么事，不重复（DP-61）。
@@ -1530,7 +1531,7 @@ export default function UserDetailPage() {
     paymentSecurity.pending && { key: "release", text: "有一笔解除结果未知", go: () => locate("security"), goLabel: "查看安全信息" },
     unfinishedRevokes.length > 0 && { key: "revoke", text: "有已解绑的卡仍可能被扣款", danger: true, go: () => locate("security", "hub-payment-methods"), goLabel: "查看支付方式" },
     riskHigh && { key: "risk", text: "风险档是高风险", danger: true },
-    openCases !== null && openCases > 0 && { key: "cases", text: "有未关闭的风险案件" },
+    riskCasesOpen && { key: "cases", text: "有未关闭的风险案件" },
     withdrawalExceptions > 0 && { key: "withdrawal", text: "有提现异常", danger: true, go: () => locate("funds", "hub-withdrawal"), goLabel: "查看提现记录" },
     withdrawalsWaiting > 0 && { key: "waiting", text: "有提现等待处理", go: () => locate("funds", "hub-withdrawal"), goLabel: "查看提现记录" },
     deviceExceptions > 0 && { key: "device", text: "有设备异常", go: () => locate("devices", "hub-devices"), goLabel: "查看设备明细" },
@@ -1577,12 +1578,13 @@ export default function UserDetailPage() {
   const unreadCount = unreadable.length > 0 ? `${unreadable.length} 组资料加载失败` : "";
   // 最重要的两件写出来，其余写数量（DP-10）；危险的排在前面。
   const issueText = [issues.slice(0, 2).map((issue) => issue.text).join("，") + (issues.length > 2 ? `，还有 ${issues.length - 2} 件` : ""), unreadText, paymentScopeNote].filter(Boolean).join("；");
-  const checkedExplain = <p>核对了：{checked.join("、")}。这个账号看不到的区块不在内。</p>;
+  const scopeNote = "这个账号看不到的区块不在内";
+  const checkedExplain = <p>核对了：{checked.join("、")}。{scopeNote}。</p>;
   const pendingCount = pendingCommands.length + corrections.length;
   const conclusion = nonActive
     ? <Conclusion state={status === "BANNED" ? "danger" : "warn"} lead icon={ShieldAlert} hint={issueText || undefined} explain={checkedExplain} action={c2Link}>账户状态：{statusLabel(status)}，提现和交易可能受限。</Conclusion>
     : issues.length > 0
-      ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} explain={checkedExplain} action={firstGo ? <Button onClick={firstGo}>{firstIssue?.goLabel}</Button> :(riskHigh || openCases > 0) ? k4Link : undefined}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
+      ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} explain={checkedExplain} action={firstGo ? <Button onClick={firstGo}>{firstIssue?.goLabel}</Button> : (riskHigh || riskCasesOpen) ? k4Link : undefined}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
       : status === "UNKNOWN"
         ? <Conclusion state="unknown" hint={[unreadText, paymentScopeNote].filter(Boolean).join("；") || undefined} explain={checkedExplain}>账户状态未确认，暂时无法判断</Conclusion>
         : unreadable.length > 0
