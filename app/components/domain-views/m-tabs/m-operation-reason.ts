@@ -12,6 +12,7 @@ export function useMOperationReason(enabled: boolean, text: string) {
   const policyMessage = enabled && !rule.ready ? rule.error || "正在加载，稍候即可提交。" : undefined;
   const fieldError = rule.ready && !rule.ok(text) ? rule.hint(text) : tooLong;
   return {
+    ready: rule.ready,
     ok: rule.ok(text) && !tooLong,
     count: `${length}/${rule.max}`,
     hint: rule.ready ? `至少 ${rule.min} 字` : policyMessage,
