@@ -254,7 +254,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       detail: `导出范围锁定为当前报表周期 ${requestFrom} 至 ${requestTo}，最多 100,000 行。`,
       effect: <StatusTag tone="progress" filled>提交后就能下载</StatusTag>,
       statedBrief: {
-        impact: choice || originalFull ? "提交后生成一份资金明细，不改余额、账本和提现。到「数据导出与监管报告」下载。" : "提交后生成一份脱敏资金明细，不改余额、账本和提现。到「数据导出与监管报告」下载。",
+        impact: choice || originalFull ? "提交后生成一份资金明细，不改余额、账本和提现。" : "提交后生成一份脱敏资金明细，不改余额、账本和提现。",
         check: "核对日期范围和导出的列；文件在提交这一刻生成。",
       },
       facts: (

@@ -579,7 +579,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       {ctx.canExportNetworkTree && (
         <span className="l4-pair" data-pair="">
           <Button icon={<LockKeyhole size={14} aria-hidden />} loading={treeExporting} loadingText="正在生成…" disabledReason={treeBlocked} onClick={() => requestNetworkTreeExport()}>导出团队关系明细</Button>
-          <Explain label="团队关系明细是什么" content={<><p>{canSelectMasking ? "敏感导出：每对「上级 · 成员」一行，一位成员可能有几行；用户编码可以选完整或脱敏，不含手机号、昵称；超过 100,000 行时不导出。只按日、周、月的加入时间筛，不跟运营阶段。" : "敏感导出：每对「上级 · 成员」一行，一位成员可能有几行；用户编码部分隐藏，不含手机号、昵称；超过 100,000 行时不导出。只按日、周、月的加入时间筛，不跟运营阶段。"}</p><p>要有团队关系明细导出权限并写理由。提交后在这里下载，也会进「{exportPageName}」。</p></>} />
+          <Explain label="团队关系明细是什么" content={<><p>敏感导出：每对「上级 · 成员」一行，一位成员可能有几行；只按日、周、月的加入时间筛，不跟运营阶段。</p><p>{canSelectMasking ? "用户编码可以选完整或脱敏" : "用户编码部分隐藏"}，不含手机号、昵称；超过 100,000 行时不导出。</p><p>要有团队关系明细导出权限并写理由。提交后在这里下载，也会进「{exportPageName}」。</p></>} />
         </span>
       )}
       {ctx.canExport && !ctx.canExportNetworkTree && <span className="rd-toolbar-note">团队关系明细需要专门的导出权限</span>}
