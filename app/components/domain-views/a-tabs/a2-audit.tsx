@@ -64,6 +64,7 @@ import {
   F4ApprovalBlockedError,
   a2VoucherReversalResult,
   isA2OutcomeUncertainError,
+  readF4QuotaApprovalConflict,
   rejectA2Operation,
   runA2RetentionNow,
   updateA2MechanismParam,
@@ -106,6 +107,7 @@ import { recoveryNext } from "@/lib/admin/recovery-next";
 import { displayAdminError, displayAdminReadError, formatAdminApiError, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import type { CoverageSnapshot } from "../design-kit";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
 import { roleLabel } from "@/lib/nav/console-nav";
@@ -1023,6 +1025,26 @@ const PARAM_AUDIT_OBJECT: Record<A2CommandKind, string | undefined> = { approve:
 
 function backendCode(error: unknown) {
   return error instanceof Error && "backendMessage" in error && typeof error.backendMessage === "string" ? error.backendMessage : "";
+}
+
+function quotaApprovalConflictText(ticket: A2OperationRow, cause: unknown): string | undefined {
+  if (ticket.operationCode !== "f_ui_config" || !(cause instanceof Error)
+    || backendCode(cause) !== "HARDWARE_QUOTA_TIER_STALE_OR_MISSING"
+    || !("httpStatus" in cause) || cause.httpStatus !== 409 || !("apiCode" in cause) || cause.apiCode !== 409) return;
+  const quotaCode = /^F\.quota\.tier\.(.+)\.monthlyQuota$/.exec(ticket.obj)?.[1];
+  if (!quotaCode) return;
+  const conflict = readF4QuotaApprovalConflict("details" in cause ? cause.details : undefined, quotaCode);
+  if (!conflict) return displayAdminError(cause);
+  const { expectedMonthlyQuota, requestedMonthlyQuota, latest } = conflict;
+  if (!latest) return "这档额度已经不存在，这次没有批准。驳回这条申请。";
+  const { monthlyQuota, current } = latest;
+  if (monthlyQuota !== expectedMonthlyQuota) {
+    return `这档额度已经从 ${count(expectedMonthlyQuota)} 台改成 ${count(monthlyQuota)} 台，本月已用 ${count(current)} 台，这次没有批准。驳回这条申请，请申请人按现在的额度重新提。`;
+  }
+  if (requestedMonthlyQuota > monthlyQuota && requestedMonthlyQuota < current) {
+    return `本月已用 ${count(current)} 台，比申请调到的 ${count(requestedMonthlyQuota)} 台还多，这次没有批准。驳回这条申请，请申请人按现在的用量重新提。`;
+  }
+  return displayAdminError(cause);
 }
 
 /**
@@ -2528,6 +2550,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           }
         } catch (cause) {
           if (e1CoverageRefused) return false;
+          const quotaConflict = quotaApprovalConflictText(w, cause);
+          if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
           const code = cause instanceof F4ApprovalBlockedError ? cause.result.reasonCode : backendCode(cause);
           if (f4Payout && (code === "F4_LEADERBOARD_PAUSED" || code === "COVERAGE_BELOW_REDLINE")) {
             refusedPayoutReasons.current.set(draftKey, reason);
