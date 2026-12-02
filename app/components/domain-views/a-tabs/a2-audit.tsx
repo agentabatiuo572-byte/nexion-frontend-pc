@@ -318,9 +318,9 @@ function V8PromotionRewardFact() {
 
   const current = reward?.readerId === readerId ? reward : undefined;
   const source = "（现在的模板，执行时按当时的配置；以前到过 V8 的不再发）";
-  const text = readerId === undefined ? "· 无权限"
+  const text = readerId === undefined ? "晋级奖励模板 · 无权限"
     : !current || current.status === "loading" ? "正在加载…"
-    : current.status === "error" ? current.text
+    : current.status === "error" ? <>晋级奖励模板加载失败 · {current.text}{" "}<InlineRetry onRetry={readTemplate} /></>
     : (current.status === "ready" ? current.text : "没有晋级奖励") + source;
   return <Fact k="V8 晋级奖励 · 首次到达发给本人">{text}</Fact>;
 }

@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { ArrowRight, Cpu, History, ReceiptText, RotateCcw, Undo2, UserCog } from "lucide-react";
 import {
-  Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
+  BlockState, Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
   TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -246,7 +246,7 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
         <colgroup><col className="f1-col-payout" /><col className="f1-col-reward" /><col className="f1-col-status" /><col className="f1-col-time" />{canAct && <col className="f1-col-act" />}</colgroup>
         <thead><tr><Th>发放单</Th><Th>等级 · 奖励</Th><Th>状态</Th><Th>时间（{businessZone().label}）</Th>{canAct && <Th align="right" sticky="end">操作</Th>}</tr></thead>
         <tbody>
-          {ctx.f1PayoutError ? <TableMessage columns={cols} role="alert">发放记录读取失败 · {ctx.f1PayoutError}</TableMessage>
+          {ctx.f1PayoutError && records.length === 0 ? <TableMessage columns={cols} role="alert"><BlockState retryKey="f1-payouts" state="error" title="发放记录加载失败" detail={ctx.f1PayoutError} onRetry={retryPayoutRead} retrying={ctx.f1PayoutLoading} /></TableMessage>
             : records.length === 0 ? ctx.f1PayoutLoading ? <TableLoading columns={cols} /> : hasFilter(applied) ? <TableMessage columns={cols}>没有符合条件的发放记录 <Button size="sm" onClick={clearPayouts}>清除筛选</Button></TableMessage>
               : <TableMessage columns={cols}>还没有发放记录；配了晋级奖励、有人升级后，每一项奖励各记一条</TableMessage>
               : records.map((record) => {
@@ -264,8 +264,9 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
               })}
         </tbody>
       </Table>
-      {ctx.payoutNextCursor && <div className="f1-more">
-        <Button size="sm" loading={ctx.f1PayoutLoading} onClick={retryPayoutRead}>加载更早记录</Button>
+      {records.length > 0 && (ctx.payoutNextCursor || ctx.f1PayoutError) && <div className="f1-more">
+        {ctx.f1PayoutError && <span className="f1-more-error" role="alert">下一批读取失败 · {ctx.f1PayoutError}</span>}
+        <Button size="sm" loading={ctx.f1PayoutLoading} onClick={retryPayoutRead}>{ctx.f1PayoutError ? "重试" : "加载更早记录"}</Button>
       </div>}
       <Drawer open={!!current} onClose={() => setOpenId(null)} title="奖励发放" sub={current?.payoutId}
         nav={{ onPrev: () => setOpenId(records[at - 1]?.payoutId ?? null), onNext: () => setOpenId(records[at + 1]?.payoutId ?? null), hasPrev: at > 0, hasNext: at >= 0 && at < records.length - 1 }}
