@@ -834,12 +834,15 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     if (item.queue === "heldDeposits" && item.row.status === "DUST_HOLD") return { sourceType: "EVENT", sourceId: String(item.row.id), title: `低额入金 #${text(item.row.id)} · ${amount(item.row.grossAmount)} USDT`, network: rowNetwork(item.row), dust: true, user: getCregisUser(item.row) };
     return null;
   };
-  const entryAction = (item: ExceptionEntry): { label: string; block?: string; run: () => void } | null => {
+  const entryAction = (item: ExceptionEntry): { label: string; block?: string; note?: string; run: () => void } | null => {
     if (!canManage) return null;
     if (item.queue === "heldDeposits" && item.row.status === "REVIEW_HOLD" && item.row.cid != null) {
       const network = reportedReviewNetwork(item.row) ?? undefined;
       const cid = String(item.row.cid);
       const block = readBlock ?? d1PendingObjectReason(reviewProposalPath(network), { cid });
+      // 同一 CID 已有待复核工单：入口直接打开它，不再发起新提案（OP-64、OP-75）。
+      const existing = findOpenReviewCase(cid);
+      if (existing) return { label: "打开工单", block, note: `已有待复核工单 #${text(existing.id)}，不能再发起，在工单里复核或拒绝。`, run: () => { if (!block) openReviewCase(existing); } };
       return { label: "入金复核", block, run: () => { if (!block) setReview({ cid, network, draft: draftFor(cid) }); } };
     }
     const source = claimSource(item);
@@ -926,8 +929,11 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   } : review;
   const manualReviewBlock = readBlock ?? (isExceptionId(manualCid) ? undefined
     : /^[1-9]\d{18,}$/.test(manualCid) ? "CID 超出有效号码范围" : "先填 CID，只能是数字");
+  const manualCase = isExceptionId(manualCid) ? findOpenReviewCase(manualCid) : undefined;
   const openManualReview = () => {
-    if (!manualReviewBlock) setReview({ cid: manualCid, draft: draftFor(manualCid) });
+    if (manualReviewBlock) return;
+    if (manualCase) openReviewCase(manualCase);
+    else setReview({ cid: manualCid, draft: draftFor(manualCid) });
   };
   const pools = FUNDS_NETWORKS.map(network => ({ network, pool: data ? poolOf(data, network) : undefined }));
   const connected = data?.mode === "PROVIDER" || data?.mode === "provider";
@@ -1067,8 +1073,9 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             {/* 标签在框左边，和输入框、按钮同一条线（rubric 28）；输入框撑满这一行，照 D4「按用户查账单」的单框工具条，右边不空一大片（FP-2）。 */}
             <label className="rd-toolbar-note" htmlFor="d1-review-cid">按 CID 发起</label>
             <FilterField grow><Input id="d1-review-cid" data-search aria-label="待审核 CID" placeholder="CID" inputMode="numeric" value={manualCid} onChange={(event) => setManualCid(event.target.value.trim())} /></FilterField>
-            <Button size="sm" disabledReason={manualReviewBlock} onClick={openManualReview}>实时核验证据</Button>
+            <Button size="sm" disabledReason={manualReviewBlock} onClick={openManualReview}>{manualCase ? "打开工单" : "实时核验证据"}</Button>
           </div>}
+          {canManage && manualCase && <p className="rd-note" role="status">CID {manualCid} 已有待复核工单 #{text(manualCase.id)}，不能再发起，点「打开工单」在工单里复核或拒绝。</p>}
           {openCases.length === 0 ? <p className="rd-note">现在没有待复核的入金工单。</p> : <Table label="入金复核工单" className="d-num-gap">
             <thead><tr><Th>工单 · CID</Th><Th icon={User} tone="users">用户</Th>{reviewAdvisor && <D1AdvisorTh />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{openCases.map(row => { const user = getCregisUser(row); const own = isMaker(row, session?.adminId); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
@@ -1260,7 +1267,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           ? <Button variant="primary" disabledReason={decisionBlock} onClick={() => decideResolution("APPROVE")}>复核通过</Button>
           : resolution?.eligible ? <Button variant="primary" disabledReason={resolutionProposalBlock} onClick={submitResolution}>申请结案</Button> : undefined)} />
         : (() => { const action = entryAction(entry); return <Decision
-        note={action ? action.block : entryGuide(entry) || undefined}
+        note={action ? action.block ?? action.note : entryGuide(entry) || undefined}
         primary={action ? <Button variant="primary" disabledReason={action.block} onClick={action.run}>{action.label}</Button> : undefined} />; })())}>
       {entry && <>
         <JudgmentPoints rows={[
@@ -1387,8 +1394,11 @@ function ReviewDrawer({ cid, network, caseRow, draft, report, canManage, adminId
   const sameEvidence = !!evidence && !!caseRow && evidence.evidenceHash === caseRow.evidenceHash;
   const proposeBlock = readBlock ?? d1PendingObjectReason(proposalPath, { cid }) ?? (loading ? "正在核验证据" : !evidence ? "证据没读到，先点「刷新证据」" : undefined);
   const rejectBlock = own ? "这是你发起的，需要另一位管理员处理" : readBlock ?? (caseRow ? d1PendingObjectReason(`/cregis/review-cases/${text(caseRow.id)}/decision`) : undefined);
-  const decideBlock = rejectBlock ?? reviewCreditBlock(report, network ?? evidence?.network)
+  const approveBlock = reviewCreditBlock(report, network ?? evidence?.network)
     ?? (loading ? "正在核验证据" : !evidence ? "先点「刷新证据」" : !sameEvidence ? "证据和发起时不一致，不能复核" : undefined);
+  const decideBlock = rejectBlock ?? approveBlock;
+  // 拒绝不看入账开关、不用新证据：只挡复核入账的原因写明只挡它，免得以为拒绝也不能点（OP-126）。
+  const decideNote = rejectBlock ?? (approveBlock && `复核入账暂不可用：${approveBlock}。拒绝不受影响。`);
   const net = caseRow?.proposedNetAmount ?? evidence?.proposedNetAmount;
   // 工单的用户取工单行的（同原来的 caseRow.userId ?? evidence.userId）；确认框只写工单行的用户。
   const caseUser = getCregisUser(caseRow);
@@ -1411,7 +1421,7 @@ function ReviewDrawer({ cid, network, caseRow, draft, report, canManage, adminId
   </Facts>;
   return <Drawer open onClose={onClose} title={caseRow ? "入金复核工单" : "入金复核"} sub={`CID ${cid}`} icon={ShieldCheck} tone="role-2" busy={busy}
     footer={canManage ? caseRow
-      ? <Decision note={decideBlock}
+      ? <Decision note={decideNote}
         danger={<Button variant="danger-outline" disabledReason={rejectBlock} onClick={() => confirm({ kind: "record",
           action: `拒绝入金复核 #${text(caseRow.id)}`, title: `拒绝入金复核 · CID ${cid}`, confirmLabel: "确认拒绝", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>, facts: caseFacts,
           detail: "", completion: "拒绝后这笔入金保持冻结，不入账。",
