@@ -301,7 +301,8 @@ const updateOriginal = (row: SavedSubmit) => { store.remember(row.fingerprint, r
 const forget = (row: SavedSubmit) => { store.forget(row.fingerprint, row.commandKey); notifyPending(); };
 function settleOriginal(row: SavedSubmit) {
   // Keep the frozen request for task read-back without occupying the pending submit slot.
-  if (row.customerTaskId) updateOriginal({ ...row, fingerprint: "accepted-customer-task" });
+  const customerTaskId = row.customerTaskId ?? row.maskingConflict?.taskId;
+  if (customerTaskId) updateOriginal({ ...row, customerTaskId, fingerprint: "accepted-customer-task" });
   else forget(row);
 }
 const save = (slot: string, extra: PendingMutationExtra<SavedSubmit>) => {
@@ -483,6 +484,12 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   const readOriginalScopeLabel = async (selection: Selection, signal?: AbortSignal) =>
     originalScopeLabel(await read("/options", parseOptions, signal), selection, operator.authorities);
   const mySubmit = () => operatorCurrent() ? store.list().find(row => row.fingerprint === SUBMIT_SLOT) : undefined;
+  const pendingCreation = () => {
+    const original = mySubmit();
+    if (!original?.maskingConflict) return original;
+    // Older versions kept accepted conflicts in the creation slot.
+    settleOriginal(original);
+  };
   const savedSubmit = (commandKey: string) => store.list().find(row => row.commandKey === commandKey);
   const downloadBlock = (taskId: string) =>
     operatorCurrent() && store.list().some(row => row.maskingConflict?.taskId === taskId) ? "MASKING_CONFLICT" as const : undefined;
@@ -492,7 +499,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     const original = store.list().find(row => row.customerTaskId === task.taskId || row.maskingConflict?.taskId === task.taskId);
     if (original?.maskingConflict?.taskId === task.taskId) return { ...task, ...EXPORT_TASK_MASKING_CONFLICT };
     if (responseMasking !== "NONE" || !original?.acceptedRequestId || original.body.masked === false) return task;
-    updateOriginal({
+    settleOriginal({
       ...original,
       maskingConflict: { requestId: original.acceptedRequestId, taskId: task.taskId, masking: "NONE" },
     });
@@ -525,8 +532,6 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     const maskingConflict = task.maskingConflict ? { requestId, taskId: task.taskId, masking: "NONE" as const } : undefined;
     return { ...record, acceptedRequestId: requestId, customerTaskId: task.taskId, maskingConflict };
   };
-  const terminalWithoutDownload = ({ state }: Pick<ExportTask, "state">) =>
-    state === "FAILED" || state === "EXPIRED" || state === "REJECTED" || state === "WITHDRAWN";
   const readTask = (taskId: string) => {
     requireCurrentOperator();
     return read(`/${id(taskId)}`, value => {
@@ -591,13 +596,9 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   };
   const settleSubmission = (record: SavedSubmit, { requestId, rows }: ReturnType<typeof submittedBatch>) => {
     const linked = linkCustomerTask(savedSubmit(record.commandKey) ?? record, requestId, rows);
+    settleOriginal(linked);
     const conflict = linked.maskingConflict;
-    if (!conflict) {
-      settleOriginal(linked);
-      return rows;
-    }
-    updateOriginal(linked);
-    return rows.map(row => row.taskId === conflict.taskId ? { ...row, ...EXPORT_TASK_MASKING_CONFLICT } : row);
+    return conflict ? rows.map(row => row.taskId === conflict.taskId ? { ...row, ...EXPORT_TASK_MASKING_CONFLICT } : row) : rows;
   };
   const deliverSubmit = async (record: SavedSubmit) => {
     try {
@@ -645,7 +646,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       choices = exportChoices(options, operator.authorities);
       months = options.months.map(month => month.value);
       restoration = undefined;
-      const original = mySubmit();
+      const original = pendingCreation();
       if (original) return originalDialog(options, original, operator, choices);
       const retained = draftsFor(operator)?.submit;
       const draft = retained && visibleOriginalScope(options, retained.selection, operator.authorities) ? retained : undefined;
@@ -703,7 +704,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     },
     async submit(query, reason) {
       requireCurrentOperator();
-      const original = mySubmit();
+      const original = pendingCreation();
       if (original) throw new ExportOutcomeUnknownError("请先查询原操作。");
       if (restoration || !latest || latest.id !== fingerprint(query) || !latest.preview.window || latest.preview.items.some(item => item.check.state !== "ok" || item.check.rows === null)) throw new Error("重新检查导出内容后再提交。");
       requireCurrentMasking(latest.maskingRevision);
@@ -718,7 +719,9 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     },
     pendingSubmit() {
       const original = mySubmit();
-      return original ? { ...originalFields(original), ...restoredDraft(original), acceptedRequestId: original.acceptedRequestId } : undefined;
+      return original && !original.maskingConflict
+        ? { ...originalFields(original), ...restoredDraft(original), acceptedRequestId: original.acceptedRequestId }
+        : undefined;
     },
     async canShowOriginalSubmit(selection, signal) {
       return (await readOriginalScopeLabel(selection, signal)) !== undefined;
@@ -729,7 +732,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     },
     async lookupSubmit(): Promise<SubmitLookup> {
       requireCurrentOperator();
-      const original = mySubmit();
+      const original = pendingCreation();
       if (!original) return { kind: "missing" };
       const previous = lastVisible?.operationId === original.commandKey ? lastVisible : undefined;
       const verifyOriginal = async () => {
@@ -752,17 +755,6 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         return { kind: "partial", requestId, rows, checkedAt, originalView };
       };
       try {
-        if (original.maskingConflict) {
-          const { taskId, requestId } = original.maskingConflict;
-          const task = await readTask(taskId);
-          if (!task.mine || task.type !== "CUSTOMER_DETAIL") invalid("export.taskIdentity");
-          const originalView = task.scopeLost ? undefined : await verifyOriginal();
-          requireCurrentOperator();
-          const rows = [submittedTask(task, { maskingConflict: true })];
-          if (!terminalWithoutDownload(task)) return keepVisibleReceipt(requestId, rows, originalView);
-          settleOriginal(original);
-          return { kind: "matched", rows, originalView };
-        }
         const found = await receipt("/command-receipt", original.commandKey, requireCurrentResponse);
         requireCurrentOperator();
         if (found.status === "SUCCEEDED") {
@@ -773,7 +765,10 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           }
           const saved = savedSubmit(original.commandKey) ?? original;
           const linked = linkCustomerTask(saved, requestId, rows);
-          if (linked !== saved) updateOriginal(linked);
+          if (linked !== saved) {
+            if (linked.maskingConflict) settleOriginal(linked);
+            else updateOriginal(linked);
+          }
           const originalView = rows.length > 0 && rows.every(row => !row.scopeLost) ? await verifyOriginal() : undefined;
           requireCurrentOperator();
           const current = savedSubmit(original.commandKey) ?? linked;
@@ -781,13 +776,12 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           if (conflict) {
             const task = rows.find(row => row.taskId === conflict.taskId);
             if (task) Object.assign(task, EXPORT_TASK_MASKING_CONFLICT);
-            if (!task || !terminalWithoutDownload(task)) return keepVisibleReceipt(conflict.requestId, rows, originalView);
           }
           if (visibleTypes.size < original.body.types.length) {
             if (!conflict && current.acceptedRequestId !== requestId) updateOriginal({ ...current, acceptedRequestId: requestId });
             return keepVisibleReceipt(requestId, rows, originalView);
           }
-          settleOriginal(current);
+          if (!conflict) settleOriginal(current);
           return { kind: "matched", rows, originalView };
         }
         if (found.status === "FAILED" || found.status === "CONFIRMED_NOT_EXECUTED") {
