@@ -4,7 +4,8 @@ import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { createPendingMutationStore, createPendingRecovery, createSlotAttemptStore, isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT, type SlotAttemptRecord } from "@/lib/admin/pending-mutation-store";
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { parseExportMaskingHeader, type ExportMasking } from "@/lib/admin/export-masking";
-import { AdminAuthEpochChangedError, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
+import { AdminAuthEpochChangedError, adminAuthActivityAllowed, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
@@ -567,6 +568,11 @@ async function apiRequest<T>(path: string, options?: RequestInit & {
     throw isWrite
       ? new EmergencyOutcomeUncertainError(message)
       : new Error("无法连接应急控制服务，请检查网络后重试");
+  }
+  if (isJ3Report && res.status === 401) {
+    assertResponseSession?.();
+    resetAdminSession();
+    throw new AdminAuthEpochChangedError();
   }
   let text: string;
   try {
@@ -1761,8 +1767,11 @@ export function isJ3ExportMaskingForbidden(error: unknown) {
 
 async function sendJ3Report(body: string, commandKey: string, replayKey?: string): Promise<TamperReport> {
   const { session, authEpoch } = useAdminAuth.getState();
+  const lifecycleEpoch = adminAuthLifecycleEpoch();
   const assertSession = () => {
-    if (!isJ3ExportSessionCurrent(session?.adminId, authEpoch)) throw new AdminAuthEpochChangedError();
+    if (lifecycleEpoch !== adminAuthLifecycleEpoch() || !isJ3ExportSessionCurrent(session?.adminId, authEpoch)) {
+      throw new AdminAuthEpochChangedError();
+    }
   };
   assertSession();
   const input = readJ3ReportInput(body);

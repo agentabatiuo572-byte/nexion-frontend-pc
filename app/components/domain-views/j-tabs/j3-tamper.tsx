@@ -23,7 +23,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import { getJ3ReportAttempt, getJ3LegacyCommand, getJ3PendingCommand, isEmergencyOutcomeUncertain, isJ3ExportMaskingForbidden, isJ3ExportSessionCurrent, queryJ3Command, settleJ3LegacyCommand, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ3Command, retryJ3Report } from "@/lib/admin/j-client";
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
-import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { rejectedTag, replayRejectedStatus, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
@@ -257,6 +257,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     void runReportRequest(() => retryJ3Report(original)).catch(error => {
       if (!isExportSessionCurrent()) return;
       if (isJ3ExportMaskingForbidden(error)) announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+      else if (isPermissionDenied(error)) announcePermissionDenied();
       else toast(j3ErrorText(error), "error");
     });
   };

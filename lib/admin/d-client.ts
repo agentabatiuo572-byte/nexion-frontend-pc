@@ -2830,6 +2830,7 @@ export async function downloadD4BillsCsv(
   const contentType = response.headers.get("Content-Type") || "";
   if (!response.ok || !contentType.toLowerCase().includes("text/csv")) {
     const result = (await response.json().catch(() => null)) as ApiResult<unknown> | null;
+    assertFinanceExportSession(isCurrent);
     if (isAdminAuthFailure(response.status, result?.message)) resetAdminSession();
     throw new DRequestError(formatAdminApiError(result?.message, `D4_EXPORT_FAILED_${response.status}`), response.status, result?.code, result?.message);
   }

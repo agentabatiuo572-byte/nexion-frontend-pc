@@ -1,6 +1,9 @@
 import type { ExportMasking } from "./export-masking";
-import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "./auth-lifecycle";
-import { useAdminAuth } from "@/lib/store/admin-auth";
+
+export {
+  assertAdminExportSession as assertFinanceExportSession,
+  captureAdminExportSession as captureFinanceExportSession,
+} from "./export-masking";
 
 export type FinanceMaskingStatus = "confirmed" | "unconfirmed" | "conflict";
 
@@ -21,21 +24,6 @@ export function financeExportMaskingResult<T extends ExportMasking | "PARTIAL">(
 
 export function normalizeFinanceMaskingPolicy(value: unknown) {
   return typeof value === "string" ? value.trim().toUpperCase() : "";
-}
-
-export function captureFinanceExportSession() {
-  const { session, authEpoch } = useAdminAuth.getState();
-  const lifecycleEpoch = adminAuthLifecycleEpoch();
-  return () => {
-    const current = useAdminAuth.getState();
-    return !!session && current.isAuthenticated && adminAuthActivityAllowed()
-      && current.session?.adminId === session.adminId && current.session.username === session.username
-      && current.authEpoch === authEpoch && adminAuthLifecycleEpoch() === lifecycleEpoch;
-  };
-}
-
-export function assertFinanceExportSession(isCurrent: () => boolean) {
-  if (!isCurrent()) throw new AdminAuthEpochChangedError();
 }
 
 export function isUnmaskedFinanceExportForbidden(error: unknown): boolean {

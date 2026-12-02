@@ -104,7 +104,7 @@ import { H7_VOUCHER_APPROVER, H7_VOUCHER_APPROVAL_PERMISSIONS, isH7VoucherApprov
 import { fetchDirectCommandReceiptDetails } from "@/lib/admin/direct-command-receipt";
 import { recoveryNext } from "@/lib/admin/recovery-next";
 import { displayAdminError, displayAdminReadError, formatAdminApiError, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
-import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
+import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
 import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
@@ -1037,6 +1037,7 @@ function isA2ExportMaskingForbidden(error: unknown) {
 function a2ExportReplayRejection(error: unknown) {
   const code = backendCode(error);
   if ((code === "EXPORT_UNMASKED_FORBIDDEN" || code === "A2_EXPORT_SCOPE_CHANGED") && (error as { status?: number }).status === 403) return code;
+  return explicitRejectionCode(error);
 }
 
 /**
@@ -2005,7 +2006,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     return block && d5Trc20Reason(block, true);
   };
   const retryBlock = (record: A2PendingCommand) => {
-    if (record.kind === "export" && (record.replayRejection || retryRejectedInView.includes(record.commandKey))) return RETRY_REJECTED_TEXT;
+    if (record.kind === "export" && record.replayRejection) return RETRY_REJECTED_TEXT;
     const notFound = pendingNotes[record.commandKey]?.check === "notFound";
     const next = recoveryNext({
       expired: isRetryExpired(record),
@@ -2107,7 +2108,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       }
       if (rejected) {
         notePending(record, `重试没有成功：${why}。这说明不了原操作的结果，原记录继续保留。`);
-        setRetryRejected((current) => [...current, record.commandKey]);
+        if (record.kind !== "export") setRetryRejected((current) => [...current, record.commandKey]);
       } else if (record.kind === "export") {
         notePending(record, `这次没查到结果：${why}。原记录继续保留。`);
       } else notePending(record, `这次没查到结果：${why}。原记录继续保留，${isDecisionKind(record.kind) ? "稍后再查询原操作。" : "稍后再查询或重试。"}`);

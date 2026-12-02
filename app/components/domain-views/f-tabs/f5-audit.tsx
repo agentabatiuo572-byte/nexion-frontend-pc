@@ -23,9 +23,8 @@ import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation
 import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
-import { fetchExportMaskingOptions } from "@/lib/admin/export-masking";
+import { assertAdminExportSession, captureAdminExportSession, fetchExportMaskingOptions } from "@/lib/admin/export-masking";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
@@ -104,19 +103,18 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const anomalyDrafts = useFReconfirmations("f5-anomaly");
   const [, refreshExport] = useState(0);
   const originalExport = pendingF5Export();
+  const isSuperadmin = useAdminAuth(({ session }) => session?.role === "superadmin");
   const maskingOwner = useAdminAuth(({ session, authEpoch, isAuthenticated, logoutPending, logoutUnknown }) =>
     isAuthenticated && !logoutPending && !logoutUnknown && session && !session.passwordChangeRequired
       && session.authorities.includes("network_f5_export") ? `${session.adminId}:${authEpoch}` : undefined);
   const [maskingOptions, setMaskingOptions] = useState<{ owner: string; selectable: boolean }>();
   const [maskingRevision, setMaskingRevision] = useState(0);
   const [exportMaskingRefreshing, setExportMaskingRefreshing] = useState(false);
-  const [exportMasked, setExportMasked] = useState(false);
   const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
-  const canSelectExportMasking = !originalExport && !!maskingOwner
+  const canSelectExportMasking = !originalExport && isSuperadmin && !!maskingOwner
     && maskingOptions?.owner === maskingOwner && maskingOptions.selectable;
-  // The confirmation retains the submit callback created at open time.
-  const requestedExportMasking = useRef<boolean | undefined>(undefined);
-  requestedExportMasking.current = canSelectExportMasking ? exportMasked : undefined;
+  const exportMaskingAvailable = useRef(canSelectExportMasking);
+  exportMaskingAvailable.current = canSelectExportMasking;
   // 结果未知后框里只能按原操作重试，发的是存下的原请求：框里当时的选择改成只读（OP-94）；明确被拒、记录清掉后再放开。
   const exportChoice = useRef<MaskingChoice>(undefined);
   const exportOutcomeOpen = !!originalExport;
@@ -515,13 +513,21 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     });
   };
 
+  const refreshExportMaskingAfterDenial = () => {
+    exportMaskingAvailable.current = false;
+    setMaskingOptions(undefined);
+    setExportMaskingRefreshing(true);
+    setMaskingRevision(value => value + 1);
+    announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+  };
+
   const exportAllFiltered = (original = pendingF5Export()) => {
     const filters = original ? original.f5ExportRequest?.filters : f5AppliedQuery;
     if (!filters || !original && (exportBlockedReason || exportMaskingRefreshing)) return;
-    if (!original) setExportMasked(false);
+    const isCurrent = captureAdminExportSession();
     setExportReceipt(undefined);
     // 超级管理员新开导出默认完整（OP-121）；原操作只读写当时的选择，升级前的记录没存，那时一律脱敏。
-    const choice = !original && canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
+    const choice = !original && canSelectExportMasking ? createMaskingChoice() : undefined;
     exportChoice.current = choice;
     const originalFull = original?.f5ExportRequest?.masked === false;
     const userText = (masked: boolean) => masked ? "获奖用户、来源用户只留后 4 位，单号保留" : "获奖用户、来源用户写完整用户编码，单号保留";
@@ -558,22 +564,28 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       </Facts>,
       content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
-        const requestEpoch = adminAuthLifecycleEpoch();
+        if (!isCurrent()) return;
         const isReplay = commandKey !== undefined;
+        if (!isReplay) {
+          const { session } = useAdminAuth.getState();
+          if (!session?.authorities.includes("network_f5_export")) {
+            announcePermissionDenied();
+            return;
+          }
+          if (choice && (!exportMaskingAvailable.current || session.role !== "superadmin")) {
+            refreshExportMaskingAfterDenial();
+            return;
+          }
+        }
         try {
-          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
-          if (requestEpoch !== adminAuthLifecycleEpoch() || !adminAuthActivityAllowed()) throw new AdminAuthEpochChangedError();
+          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, isReplay ? undefined : choice?.get());
+          assertAdminExportSession(isCurrent);
           setExportReceipt(receipt);
           ctx.toast(`已下载 ${receipt.filename} · 共 ${receipt.rowCount} 行`);
         } catch (error) {
-          if (requestEpoch === adminAuthLifecycleEpoch() && adminAuthActivityAllowed() && isF5UnmaskedExportForbidden(error)) {
-            setMaskingOptions(undefined);
-            setMaskingRevision(value => value + 1);
-            if (!isReplay) {
-              setExportMaskingRefreshing(true);
-              announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
-              return;
-            }
+          if (isCurrent() && isF5UnmaskedExportForbidden(error)) {
+            refreshExportMaskingAfterDenial();
+            return;
           }
           throw error;
         } finally { refreshExport(value => value + 1); }
