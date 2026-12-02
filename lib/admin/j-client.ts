@@ -46,7 +46,7 @@ export type J3PendingCommand = SlotAttemptRecord & {
   tamper: { path: "/tamper/alert-config"; method: "PUT"; body: string; input: J3ConfigBody; context: TamperAlertConfig; commandOrigin?: FundCommandOrigin };
 };
 type J3ReportInput = { window: TamperReport["window"]; operator: string; reason: string; masked?: boolean };
-type J3ReportAttempt = SlotAttemptRecord & { input: J3ReportInput };
+type J3ReportAttempt = SlotAttemptRecord & { input: J3ReportInput; maskingConflict?: true };
 export type J4CommandContext =
   | { kind: "create"; fields: Record<string, string> }
   | { kind: "update"; playbook: Playbook; fields: Record<string, string> }
@@ -60,7 +60,7 @@ export type J4PendingCommand = SlotAttemptRecord & {
 export type J4PendingProposal = SlotAttemptRecord & {
   sopProposal: { body: string; context: Extract<J4CommandContext, { kind: "execute" }>; accepted: boolean };
 };
-type EmergencyPendingCommand = SlotAttemptRecord & {
+type EmergencyPendingCommand = SlotAttemptRecord & Pick<J3ReportAttempt, "maskingConflict"> & {
   geo?: J2PendingCommand["geo"]; tamper?: J3PendingCommand["tamper"];
   sop?: J4PendingCommand["sop"]; sopProposal?: J4PendingProposal["sopProposal"];
 };
@@ -88,7 +88,10 @@ const emergencyCommands = createPendingMutationStore<EmergencyPendingCommand>({
     || record.fingerprint === J3_CONFIG_SLOT || record.fingerprint === J3_REPORT_SLOT || isJ4Slot(record.fingerprint),
   isValidRecord: (record) => {
     if (typeof record.inputFingerprint !== "string" || !record.inputFingerprint) return false;
-    if (record.fingerprint === J3_REPORT_SLOT) return !!readJ3ReportInput(record.inputFingerprint);
+    if (record.fingerprint === J3_REPORT_SLOT) {
+      const input = readJ3ReportInput(record.inputFingerprint);
+      return !!input && (record.maskingConflict === undefined || record.maskingConflict === true && input.masked !== false);
+    }
     if (record.sop || record.sopProposal) {
       try {
         const saved = record.sop ?? record.sopProposal!;
@@ -237,7 +240,7 @@ export const jEmergencyRecovery = createPendingRecovery(emergencyCommands, {
   canReplay: record => {
     const auth = useAdminAuth.getState(), grants = auth.session?.authorities;
     if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown || auth.session?.passwordChangeRequired || !grants) return false;
-    if (record.fingerprint === J3_REPORT_SLOT) return grants.includes("emergency_j3_export");
+    if (record.fingerprint === J3_REPORT_SLOT) return !record.maskingConflict && grants.includes("emergency_j3_export");
     const context = record.sop?.context ?? record.sopProposal?.context;
     if (context) return !record.sopProposal?.accepted && j4CanWrite(context, grants);
     if (record.geo) return grants.includes(j2WriteAuthority(record.geo.path));
@@ -380,6 +383,19 @@ export function getJ3ReportAttempt(): J3ReportAttempt | undefined {
 
 export function retryJ3Report(original: J3ReportAttempt) {
   return jEmergencyRecovery.replay(original, saved => sendJ3Report(saved.inputFingerprint, saved.commandKey, saved.commandKey));
+}
+
+export function getJ3ReportReleaseSnapshot(original: J3ReportAttempt) {
+  const saved = getJ3ReportAttempt();
+  if (saved?.commandKey !== original.commandKey) return;
+  const state = jEmergencyRecovery.state(original);
+  if (state.busy || state.replayBlock === "missing") return;
+  if (saved.maskingConflict || state.replayRejection) return JSON.stringify(saved);
+}
+
+export function releaseJ3ReportAfterReview(original: J3ReportAttempt) {
+  if (!getJ3ReportReleaseSnapshot(original)) return false;
+  return jEmergencyRecovery.settleAcknowledged(original);
 }
 
 export function isJ3ExportSessionCurrent(adminId: number | undefined, authEpoch: number) {
@@ -643,7 +659,8 @@ async function apiRequest<T>(path: string, options?: RequestInit & {
     catch { throw new EmergencyOutcomeUncertainError(formatAdminApiError("J4_RESPONSE_INVALID", "J4_RESPONSE_INVALID")); }
   }
   if (isJ2Write || isJ3Config || isJ4Write) emergencyCommands.forget(writeSlot, headers.get("Idempotency-Key")!);
-  else if (isWrite) emergencyAttempts.forget(writeSlot);
+  // The J3 report remains pending until its caller validates the result.
+  else if (isWrite && !isJ3Report) emergencyAttempts.forget(writeSlot);
   readResponseHeaders?.(res.headers);
   return payload.data as T;
 }
@@ -1729,16 +1746,26 @@ function normalizeTamperAlertConfig(raw: unknown): TamperOverview["alertConfig"]
   };
 }
 
+export class J3ReportMaskingConflictError extends Error {
+  constructor() {
+    super("J3_REPORT_MASKING_CONFLICT");
+    this.name = "J3ReportMaskingConflictError";
+  }
+}
+
 function normalizeTamperReport(raw: unknown, input: J3ReportInput, headerMasking: ExportMasking | undefined): TamperReport {
   const data = rec(raw);
+  const masked = typeof data.masked === "boolean" ? data.masked : undefined;
+  if (input.masked !== false && (headerMasking === "NONE" || masked === false)) {
+    throw new J3ReportMaskingConflictError();
+  }
   const window = requiredText(data.window, "tamperReport.window");
   if (window !== "24h" && window !== "7d" && window !== "30d") contractError("tamperReport.window");
-  const masked = typeof data.masked === "boolean" ? data.masked : undefined;
   const status = requiredText(data.status, "tamperReport.status");
   const filename = requiredText(data.filename, "tamperReport.filename");
   const contentType = requiredText(data.contentType, "tamperReport.contentType");
   const contentBase64 = requiredText(data.contentBase64, "tamperReport.contentBase64");
-  if (window !== input.window || (input.masked !== false && (masked !== true || headerMasking === "NONE"))
+  if (window !== input.window || (input.masked !== false && masked !== true)
     || status !== "READY" || !filename.toLowerCase().endsWith(".csv")
     || !contentType.toLowerCase().startsWith("text/csv")
     || !/^[A-Za-z0-9+/]+={0,2}$/.test(contentBase64) || contentBase64.length % 4 !== 0) {
@@ -1790,14 +1817,18 @@ async function sendJ3Report(body: string, commandKey: string, replayKey?: string
     let report: TamperReport;
     try {
       report = normalizeTamperReport(raw, input, headerMasking);
-    } catch {
+    } catch (error) {
+      if (error instanceof J3ReportMaskingConflictError) throw error;
       throw new EmergencyOutcomeUncertainError();
     }
     emergencyCommands.forget(J3_REPORT_SLOT, commandKey);
     return report;
   } catch (error) {
     assertSession();
-    if (replayKey && isJ3ExportMaskingForbidden(error)) {
+    if (error instanceof J3ReportMaskingConflictError) {
+      const saved = emergencyCommands.list().find(record => record.fingerprint === J3_REPORT_SLOT && record.commandKey === commandKey);
+      if (saved) emergencyCommands.remember(J3_REPORT_SLOT, commandKey, { ...saved, maskingConflict: true });
+    } else if (replayKey && isJ3ExportMaskingForbidden(error)) {
       emergencyCommands.markReplayRejected(J3_REPORT_SLOT, commandKey, "EXPORT_UNMASKED_FORBIDDEN");
     } else if (!replayKey && typeof (error as { status?: number })?.status === "number") {
       emergencyCommands.forget(J3_REPORT_SLOT, commandKey);

@@ -21,7 +21,11 @@ import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { getJ3ReportAttempt, getJ3LegacyCommand, getJ3PendingCommand, isEmergencyOutcomeUncertain, isJ3ExportMaskingForbidden, isJ3ExportSessionCurrent, queryJ3Command, settleJ3LegacyCommand, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ3Command, retryJ3Report } from "@/lib/admin/j-client";
+import {
+  getJ3LegacyCommand, getJ3PendingCommand, getJ3ReportAttempt, getJ3ReportReleaseSnapshot, isEmergencyOutcomeUncertain,
+  isJ3ExportMaskingForbidden, isJ3ExportSessionCurrent, jEmergencyRecovery, jEmergencyRetryBlocked, J3ReportMaskingConflictError,
+  queryJ3Command, releaseJ3ReportAfterReview, retryJ3Command, retryJ3Report, settleJ3LegacyCommand,
+} from "@/lib/admin/j-client";
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
@@ -228,6 +232,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       report = await send();
     } catch (error) {
       if (!isExportSessionCurrent()) return;
+      if (error instanceof J3ReportMaskingConflictError) return;
       if (isJ3ExportMaskingForbidden(error)) {
         exportMaskingAvailable.current = false;
         setExportMaskingCapability(undefined);
@@ -267,16 +272,16 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const releaseOriginalReport = () => {
     const original = getJ3ReportAttempt();
     if (!original) return;
-    const recovery = jEmergencyRecovery.state(original);
-    if (!recovery.replayRejection || recovery.busy) return;
+    const getSnapshot = () => getJ3ReportReleaseSnapshot(original);
+    if (!getSnapshot()) return;
     release.ask({
       operation: "导出篡改拦截报表",
       target: WINDOW_TEXT[original.input.window],
       targetLabel: "时间范围",
       canReadAudit: !!originalReportAuditHref,
       createdAt: original.createdAt,
-      getSnapshot: jEmergencyRecovery.releaseSnapshot(original),
-      release: () => jEmergencyRecovery.releaseRejectedReplay(original),
+      getSnapshot,
+      release: () => releaseJ3ReportAfterReview(original),
     });
   };
   const downloadReport = () => {
