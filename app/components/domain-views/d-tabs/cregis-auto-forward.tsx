@@ -10,7 +10,7 @@ import { exceptionRead,exceptionList,exceptionCommand,exceptionId,exceptionVersi
 import { d1PendingObjectReason } from "@/lib/admin/d-client";
 import { autoForwardStatus,autoForwardPage,AUTO_STATES,AUTO_ERRORS,type AutoNetwork } from "@/lib/admin/cregis-auto-forward";
 import { autoForwardFlagOn, opensTrc20AutoForward, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
-import { SwitchTag, usdt } from "./d1-shared";
+import { SwitchTag, WalletAddressSummary, usdt } from "./d1-shared";
 import type { DCtx } from "./types";
 type Props={canManage:boolean;openActionConfirm:DCtx["openActionConfirm"];onChanged?:()=>void};
 const ROOT="/auto-forward",EMPTY:ExceptionPage={records:[],hasMore:false,nextBeforeId:null};
@@ -177,8 +177,8 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
             <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开启":"关闭"}</SwitchTag>}
               action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
             <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开启":"关闭"}</SwitchTag>}/>
-            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<span data-mono="">{String(status.platformAddress??"待配置")}</span>}/>
-            <ConfigRow name="平台收款钱包" value={<span data-mono="">{String(status.counterpartyAddress??"待配置")}</span>}/>
+            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<WalletAddressSummary value={String(status.platformAddress??"待配置")}/>}/>
+            <ConfigRow name="平台收款钱包" value={<WalletAddressSummary value={String(status.counterpartyAddress??"待配置")}/>}/>
             <ConfigRow name="处理范围" value={status.startEventId===null?"尚未首次启用，不会处理历史充值。":"仅处理首次启用水位之后的充值事件。"}/>
           </ConfigList>
         </>}

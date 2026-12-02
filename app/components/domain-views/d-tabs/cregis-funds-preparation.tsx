@@ -10,7 +10,7 @@ import { DOutcomeUnknownError, DRequestError, d1PendingObjectReason, financeAdmi
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
-import { LongValue, usdt, zoneLabel } from "./d1-shared";
+import { LongValue, WalletAddressSummary, usdt, zoneLabel } from "./d1-shared";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
@@ -192,8 +192,8 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         : <div className="rd-stack">
           <p className="rd-note">只保存准备单和复核意见，不会转出资金。</p>
           <ConfigList label="准备地址">
-            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<span data-mono="">{config.platformAddress}</span>} />
-            <ConfigRow name={`平台收款钱包（${network}）`} value={<span data-mono="">{config.counterpartyAddress}</span>} />
+            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<WalletAddressSummary value={config.platformAddress} />} />
+            <ConfigRow name={`平台收款钱包（${network}）`} value={<WalletAddressSummary value={config.counterpartyAddress} />} />
           </ConfigList>
           {records.length === 0 ? <p className="rd-note">暂无准备单</p> : <Table label="准备记录 · 不代表已转账">
             <thead><tr><Th>准备单 · 业务参考</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>

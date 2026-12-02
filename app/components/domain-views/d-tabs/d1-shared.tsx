@@ -70,6 +70,14 @@ export function vnd(value: number | string | null | undefined): string {
 
 export const zoneLabel = () => businessZone().label;
 
+export function WalletAddressSummary({ value }: { value: string }) {
+  const prefixLength = /^0x/i.test(value) ? 8 : 6;
+  const display = value.length > prefixLength + 4 + 8
+    ? `${value.slice(0, prefixLength)}****${value.slice(-8)}`
+    : value;
+  return <span data-mono="" title={display === value ? undefined : value}>{display}</span>;
+}
+
 /** 哈希、地址这类长值：写前后几位，完整值在提示里，旁边能复制；不在值列折行掉一位（VS-52、DT-09）。 */
 export function LongValue({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState("");
