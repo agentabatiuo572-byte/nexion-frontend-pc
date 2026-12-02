@@ -8,10 +8,20 @@ import { createPendingRecovery } from "./pending-mutation-store";
 const slot = "f5-export";
 const canExport = (adminId: number | undefined) => activeRecoveryActor(adminId, "network_f5_read")?.authorities.includes("network_f5_export");
 export const pendingF5Export = () => fDirectCommands.list().find(row => row.fingerprint === slot);
+
+export function isF5UnmaskedExportForbidden(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const { status, backendMessage } = error as Error & { status?: number; backendMessage?: string };
+  return status === 403 && backendMessage === "EXPORT_UNMASKED_FORBIDDEN";
+}
+
+const exportRejectionCode = (error: unknown) =>
+  isF5UnmaskedExportForbidden(error) ? "EXPORT_UNMASKED_FORBIDDEN" : explicitRejectionCode(error);
+
 export const f5ExportRecovery = createPendingRecovery(fDirectCommands, {
   capability: record => record.f5ExportRequest ? "replay" : "readback",
   canReplay: record => !!record.f5ExportRequest && !!canExport(record.commandOwnerId),
-  explicitRejectionCode,
+  explicitRejectionCode: exportRejectionCode,
 });
 
 export function f5ExportFilters(query: F5CommissionQuery): F5CommissionQuery {
@@ -32,7 +42,7 @@ export function f5ExportReadBlock(filters: F5CommissionQuery, read: { query?: F5
 }
 
 export async function submitF5Export(adminId: number | undefined, query: F5CommissionQuery, reason: string,
-  blocked: (filters: F5CommissionQuery) => string | undefined, originalKey?: string, onRemember?: (key: string | undefined) => void) {
+  blocked: (filters: F5CommissionQuery) => string | undefined, originalKey?: string, onRemember?: (key: string | undefined) => void, masked?: boolean) {
   if (!canExport(adminId)) throw new Error("ADMIN_PERMISSION_DENIED");
   const original = pendingF5Export();
   if (original) {
@@ -41,7 +51,7 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
       const request = record.f5ExportRequest!;
       const issue = blocked(request.filters);
       if (issue) throw new Error(issue);
-      return downloadF5RedactedCsv(request.filters, request.reason, record.commandKey);
+      return downloadF5RedactedCsv(request.filters, request.reason, record.commandKey, request.masked);
     });
     f5ExportRecovery.settleAcknowledged(original);
     return result;
@@ -51,7 +61,10 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
   const issue = blocked(filters);
   if (issue) throw new Error(issue);
   const key = createA2CommandKey(slot);
-  fDirectCommands.remember(slot, key, { inputFingerprint: JSON.stringify([filters]), f5ExportRequest: { filters, reason } });
+  fDirectCommands.remember(slot, key, {
+    inputFingerprint: JSON.stringify(masked === undefined ? [filters] : [filters, masked]),
+    f5ExportRequest: { filters, reason, masked },
+  });
   const saved = pendingF5Export();
   if (!saved || saved.commandKey !== key || !fDirectCommands.isDurablyStored(slot, key)) {
     fDirectCommands.forget(slot, key);
@@ -59,11 +72,11 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
   }
   onRemember?.(key);
   try {
-    const result = await downloadF5RedactedCsv(filters, reason, key);
+    const result = await downloadF5RedactedCsv(filters, reason, key, masked);
     f5ExportRecovery.settleAcknowledged(saved);
     return result;
   } catch (error) {
-    if (explicitRejectionCode(error)) {
+    if (exportRejectionCode(error)) {
       fDirectCommands.forget(slot, key);
       onRemember?.(undefined);
     }

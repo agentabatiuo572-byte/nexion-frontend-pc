@@ -1,10 +1,12 @@
 "use client";
+
 /**
  * 客服业绩额（客户入金 − 客户提现，只算 USDT）的显示形状和小件。
  * 显示件只认「有哪些东西、什么状态」，不认后端字段名：接线（perf-wiring.ts）把后端合同映射成这里的形状；
  */
 import { amountDisplay } from "@/lib/format";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import type { ExportMasking } from "@/lib/admin/export-masking";
 
 /** 一个业绩金额：核完了写数；没核完写已核小计和缺什么；读不到、不可用写「—」和原因。 */
 export type PerfValue =
@@ -137,11 +139,13 @@ export type ExportDialogData = {
   recoveredReason?: string;
   catalogState: "ready" | "no-months";
   restoration?: { kind: "conditions-changed"; differences: ExportConditionDifference[] };
+  canSelectMasking?: boolean;
   minReasonChars: number; maxReasonChars: number;
 };
 export type ExportQuery = { month: string; scope: string; types: ExportType[] };
-export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost">
-  & { canDownload?: boolean };
+export type ExportPreviewQuery = ExportQuery & { masked?: boolean };
+export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost" | "masking">
+  & { canDownload?: boolean; maskingFallback?: boolean };
 
 export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED" | "EXPIRED";
 /** 导出记录里的一条。scope、month、rows 为 null 时这些现在看不到（申请人已没有这个范围）。 */
@@ -153,6 +157,7 @@ export type ExportTask = {
   rows: number | null; columns: ExportColumns;
   coverage: string | null; requestReason: string; requestedAt: string;
   state: ExportTaskState;
+  masking?: ExportMasking;
   /** 批准或驳回的人、时间、理由。 */
   decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
@@ -167,6 +172,7 @@ export type ExportSelection = {
   month: string;
   scope: { kind: "SELF" | "MANAGED_GROUPS" | "ALL"; groupIds?: string[] };
   types: ExportType[];
+  masked?: boolean;
 };
 export type ExportConditionDifference =
   | { field: "month"; original: string }
@@ -197,8 +203,9 @@ export type ExportDownload =
 export interface PerfExportPorts {
   persona: ExportPersona;
   invalidateAccess(): void;
-  open(initial?: { month?: string; scope?: string }): Promise<ExportDialogData>;
-  check(query: ExportQuery, edited?: boolean): Promise<Pick<ExportDialogData, "items" | "asOf" | "blocked" | "restoration">>;
+  maskingOptions(): Promise<boolean>;
+  open(initial?: { month?: string; scope?: string }, masked?: boolean): Promise<ExportDialogData>;
+  check(query: ExportPreviewQuery, edited?: boolean): Promise<Pick<ExportDialogData, "items" | "asOf" | "blocked" | "restoration" | "canSelectMasking">>;
   submit(query: ExportQuery, reason: string): Promise<ExportSubmitted[]>;
   pendingSubmit(): PendingSubmit | undefined;
   canShowOriginalSubmit(selection: ExportSelection, signal: AbortSignal): Promise<boolean>;

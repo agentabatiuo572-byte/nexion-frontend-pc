@@ -15,13 +15,14 @@ import {
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery } from "@/lib/admin/f1-client";
+import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
-import { f5ExportRecovery, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { fetchExportMaskingOptions } from "@/lib/admin/export-masking";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
@@ -100,6 +101,28 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const anomalyDrafts = useFReconfirmations("f5-anomaly");
   const [, refreshExport] = useState(0);
   const originalExport = pendingF5Export();
+  const maskingOwner = useAdminAuth(({ session, authEpoch, isAuthenticated, logoutPending, logoutUnknown }) =>
+    isAuthenticated && !logoutPending && !logoutUnknown && session && !session.passwordChangeRequired
+      && session.authorities.includes("network_f5_export") ? `${session.adminId}:${authEpoch}` : undefined);
+  const [maskingOptions, setMaskingOptions] = useState<{ owner: string; selectable: boolean }>();
+  const [maskingRevision, setMaskingRevision] = useState(0);
+  const [exportMasked, setExportMasked] = useState(false);
+  const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
+  const canSelectExportMasking = !originalExport && !!maskingOwner
+    && maskingOptions?.owner === maskingOwner && maskingOptions.selectable;
+  // The confirmation retains the submit callback created at open time.
+  const requestedExportMasking = useRef<boolean | undefined>(undefined);
+  requestedExportMasking.current = canSelectExportMasking ? exportMasked : undefined;
+  useEffect(() => {
+    if (!maskingOwner) return;
+    let current = true;
+    void fetchExportMaskingOptions().then(options => {
+      if (current) setMaskingOptions({ owner: maskingOwner, selectable: options.has("F5_COMMISSIONS") });
+    }, () => {
+      if (current) setMaskingOptions(undefined);
+    });
+    return () => { current = false; };
+  }, [maskingOwner, maskingRevision]);
   const tabIds = useTabIds();
   const { f5Overview: data, f5AppliedQuery, f5NextQuery, f5AppendError, f5Loading: loading, f5Error: error } = ctx;
   const draftReadContext = useRef({ confirm, data });
@@ -482,6 +505,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const exportAllFiltered = (original = pendingF5Export()) => {
     const filters = original ? original.f5ExportRequest?.filters : f5AppliedQuery;
     if (!filters || !original && exportBlockedReason) return;
+    if (!original) setExportMasked(false);
+    setExportReceipt(undefined);
     const scope = [
       filters.kind ? kindName(filters.kind) : "",
       filters.currency ?? "",
@@ -512,8 +537,15 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       </Facts>,
       submit: async (reason) => {
         try {
-          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; });
+          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
+          setExportReceipt(receipt);
           ctx.toast(`已下载 ${receipt.filename} · 共 ${receipt.rowCount} 行`);
+        } catch (error) {
+          if (isF5UnmaskedExportForbidden(error)) {
+            setMaskingOptions(undefined);
+            setMaskingRevision(value => value + 1);
+          }
+          throw error;
         } finally { refreshExport(value => value + 1); }
       },
     });
