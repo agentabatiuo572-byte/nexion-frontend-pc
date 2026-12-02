@@ -784,7 +784,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       detail: <>
         <p>{confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
           // 过期后按原号确认没有建单：只说没建成和怎么解除，未决时的风险说明和结案指引不再写（OP-153）。
-          : canReleaseExpired ? "审批单没有建成，这次放宽不会生效。「核实后解除」只清本标签页这条记录，解除后才能再改这组参数。"
+          : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本标签页这条记录，解除后才能再改这组参数。"
           : <>可能已生成审批单，这组参数有结果前不能再改。{expired && !outcome && (canQueryOriginal ? expiredNext(approval) : EXPIRED_NO_QUERY)}</>}</p>
         {!expired && approvalBlocked && <p>{approvalBlocked}</p>}
         {approval.replayRejection && <p>重试没有成功：{reasonOf(displayAdminError(new Error(approval.replayRejection)))}。 {canReachAudit ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}

@@ -1143,7 +1143,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         </>,
         detail: <>
           <p>{`改动：${loosenRecord.values ? describeChanges(loosenRecord.values) : "原内容读不到"}。${confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
-            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效。「核实后解除」只清本标签页这条记录。"
+            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本标签页这条记录。"
             : "审批单可能已经提交，批准前现在的值不变。有结果前不能再提交放宽，收紧照常。"}`}</p>
           {expiredNote && <p>{expiredNote}</p>}
           {loosenRecord.replayRejection && <p>重试没有成功：{errorText(new Error(loosenRecord.replayRejection))} {reach("/platform/audit", "platform_a2_read") ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
