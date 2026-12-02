@@ -26,12 +26,11 @@ import { uploadAdminMedia, uploadD1VietQrReceiptEvidence } from "@/lib/admin/med
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isOptionalTrustLinkField, validateTrustSectionTrilingualFields } from "@/lib/admin/trust-section-validation";
 import { isL5KpiExport, l5KpiRange, L5_KPI_WINDOWS, l5BusinessToday } from "./l-tabs/l5-kpi-range";
-import { Check as RdCheck, CheckGroup as RdCheckGroup, Field as RdField } from "@/app/components/rd/field";
+import { Check as RdCheck, CheckGroup as RdCheckGroup, Field as RdField, FieldWarning as RdFieldWarning, RadioGroup as RdRadioGroup } from "@/app/components/rd/field";
 import { Fold as RdFold } from "@/app/components/rd/fold";
 import { Button as RdButton, type ButtonVariant } from "@/app/components/rd/button";
 import { Select as RdSelect } from "@/app/components/rd/select";
 import { SearchSelect as RdSearchSelect } from "@/app/components/rd/search-select";
-import { Segments } from "@/app/components/rd/tabs";
 import { DiffField } from "@/app/components/rd/diff-list";
 import { Explain } from "@/app/components/rd/explain";
 import { BlockState as RdBlockState, Notice as RdNotice } from "@/app/components/rd/block-state";
@@ -2069,11 +2068,29 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
             const chosen = value[f.key] ?? (f.mustChoose ? "" : f.options?.[0]) ?? "";
             const typed = searchTyping[f.key];
             const optionText = (option: string) => f.optionLabels?.[option] ?? option;
-            if (f.inputKind === "multi-select") return <div key={f.key} style={f.wide ? { gridColumn: "1 / -1" } : undefined}>{multiSelect(f.key, f.label, f.options ?? [], `multi-select-${f.key}`, f.optionLabels, f.searchable, f.current, f.showDiff)}</div>;
+            // 要搜索、要看增删的长列表（CP-58，如国家）仍用 multiSelect；固定的几项是勾选组（CP-59）。取值照旧按勾选先后用逗号连起来。
+            if (f.inputKind === "multi-select" && (f.searchable || f.showDiff)) return <div key={f.key} style={f.wide ? { gridColumn: "1 / -1" } : undefined}>{multiSelect(f.key, f.label, f.options ?? [], `multi-select-${f.key}`, f.optionLabels, f.searchable, f.current, f.showDiff)}</div>;
+            if (f.inputKind === "multi-select") {
+              const picked = (value[f.key] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+              const options = f.options ?? [];
+              return (
+                <div key={f.key} className="rd-form-field" style={span} data-proof={`multi-select-${f.key}`}>
+                  <RdCheckGroup legend={<span>{f.label}{f.required !== false ? <span className="rd-form-required" aria-hidden="true">*</span> : <span className="rd-form-hint">选填</span>}</span>}
+                    explain={f.explain} help={options.length === 0 ? "当前没有可选项" : help}>
+                    {options.map((option) => (
+                      <RdCheck key={option} label={f.optionLabels?.[option] ?? option} checked={picked.includes(option)}
+                        onChange={() => set(f.key, (picked.includes(option) ? picked.filter((item) => item !== option) : [...picked, option]).join(","))} />
+                    ))}
+                  </RdCheckGroup>
+                  {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
+                  {error && <div role="alert" className="rd-form-error">{error}</div>}
+                </div>
+              );
+            }
             if (f.inputKind === "checkbox") return (
               <div key={f.key} className="rd-form-field" style={span}>
                 <RdCheck id={id} label={<>{f.label}{f.required === false && <span className="rd-form-hint">选填</span>}</>} explain={f.explain} help={help} required={f.required !== false} aria-required={f.required !== false} aria-invalid={error ? true : undefined} checked={value[f.key] === "true"} onChange={(e) => set(f.key, e.target.checked ? "true" : "")} />
-                {warning && <div role="status" className="rd-form-warning">{warning}</div>}
+                {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
                 {error && <div role="alert" className="rd-form-error">{error}</div>}
               </div>
             );
@@ -2145,14 +2162,21 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 )}
               </div>
             );
+            // 提交业务操作时的二选一、三选一是单选组（CP-59）；字段名做 legend，所以不包在 RdField 的 <label> 里。离开整组才算这一项离开过。
+            if (f.inputKind === "select" && f.segments) return (
+              <div key={f.key} style={span}>
+                <RdRadioGroup name={id} legend={f.label} required={f.required !== false} hint={f.required === false ? "选填" : undefined} explain={f.explain} help={help} error={error}
+                  value={chosen} onChange={(next) => set(f.key, next)} onLeave={() => setLeftFields((current) => current[f.key] ? current : { ...current, [f.key]: true })}
+                  items={(f.options ?? []).map((o) => ({ value: o, label: f.optionLabels?.[o] ?? o, disabled: f.disabledOptions?.includes(o) }))}>
+                  {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
+                </RdRadioGroup>
+              </div>
+            );
             return (
               <div key={f.key} style={span}>
                 <RdField id={id} label={f.label} required={f.required !== false} hint={f.required === false ? "选填" : undefined} explain={f.explain} help={help} error={error}>
                   {(control) => <>
-                    {f.inputKind === "select" && f.segments ? (
-                      <Segments label={f.label} value={value[f.key] ?? (f.mustChoose ? "" : f.options?.[0]) ?? ""} onChange={(next) => set(f.key, next)}
-                        items={(f.options ?? []).map((o) => ({ value: o, label: f.optionLabels?.[o] ?? o }))} />
-                    ) : f.inputKind === "select" && f.searchSelect ? (
+                    {f.inputKind === "select" && f.searchSelect ? (
                       // 和新建任务抽屉同一种控件：改文字就取消已选，选中才写进表单值（ST-29）；框里是已选名称时点进去先全选，打字就替换它。
                       <div onFocus={(event) => { if (typed === undefined && event.target instanceof HTMLInputElement) event.target.select(); }}
                         onClick={(event) => { if (typed === undefined && event.target instanceof HTMLInputElement) event.target.select(); }}>
@@ -2173,7 +2197,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                     ) : (
                       <RdInput {...control} type={f.inputKind === "datetime-local" || f.inputKind === "date" ? f.inputKind : "text"} minLength={f.minLength} maxLength={f.maxLength} required={f.required !== false} aria-required={f.required !== false} value={value[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder={f.placeholder ?? ""} />
                     )}
-                    {warning && <div role="status" className="rd-form-warning">{warning}</div>}
+                    {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
                   </>}
                 </RdField>
               </div>
