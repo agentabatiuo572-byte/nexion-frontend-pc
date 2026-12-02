@@ -1006,7 +1006,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         const detail = await fetchL5ExportTask(t.id);
         assertFinanceExportSession(isCurrent);
         if (financeRerunMaskingConflict(t, detail)) {
-          throw new FinanceExportModeError("conflict", formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
+          throw new FinanceExportModeError("conflict", formatAdminApiError("L5_DOWNLOAD_MASKING_CONFLICT", "L5_DOWNLOAD_MASKING_CONFLICT"));
         }
         if (!matchesFinanceRerunSnapshot(t, detail)) {
           throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));

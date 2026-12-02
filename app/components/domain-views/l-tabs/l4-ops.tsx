@@ -699,7 +699,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           : legacy
             ? <>不用处理。变成可下载后点「查询原操作」下载{canOpenExportPage ? <>，或{exportPageLink(`到「${exportPageName}」下载`)}</> : null}。</>
           : grantUnknown
-            ? <>没收到下载链接。为免重复生成链接，这里不能再下载，请找技术同事核对这份报表。</>
+            ? <>没收到下载链接。为免重复生成链接，这里不能再下载，请找值班人员核对这份报表。</>
             : ctx.canExportNetworkTree
               ? <>文件已经生成。点「只下载」下载这一份，不会重新生成。</>
               : <>文件已经生成。下载要有团队关系明细的导出权限，请找有权限的同事下载。</>)}</p>

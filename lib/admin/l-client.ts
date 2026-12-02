@@ -1027,7 +1027,8 @@ async function downloadReportFile(reportId: string, savedToken?: string, expecte
     const issuedPolicy = normalizeReportMaskingPolicy(issued?.maskingPolicy);
     if (issued?.reportId !== reportId || issued.containsPii !== true || issuedPolicy !== expectedPolicy) {
       const status = issued?.reportId === reportId && issued.containsPii === true && !issuedPolicy ? "unconfirmed" : "conflict";
-      throw new FinanceExportModeError(status, formatAdminApiError("L5_DOWNLOAD_RESPONSE_INVALID", "L5_DOWNLOAD_RESPONSE_INVALID"));
+      const code = status === "conflict" ? "L5_DOWNLOAD_MASKING_CONFLICT" : "L5_DOWNLOAD_MASKING_UNCONFIRMED";
+      throw new FinanceExportModeError(status, formatAdminApiError(code, code));
     }
   }
   const token = savedToken ?? (typeof issued?.downloadToken === "string" ? issued.downloadToken : "");
