@@ -42,7 +42,13 @@ type ScopeChoice = { scope: Scope; label: string; types: ExportType[] };
 type MaskingCapability = { revision: number; selectable: boolean };
 type MaskingOptions = { revision: () => number; read: (refresh?: boolean) => Promise<MaskingCapability> };
 type SubmitBody = Selection & { previewVersion: string; reason: string };
-type SavedSubmit = PendingMutationRecord & { action: "SUBMIT"; body: SubmitBody; selection: ExportQuery; acceptedRequestId?: string };
+type SavedSubmit = PendingMutationRecord & {
+  action: "SUBMIT";
+  body: SubmitBody;
+  selection: ExportQuery;
+  acceptedRequestId?: string;
+  maskingConflict?: { requestId: string; taskId: string; masking: "NONE" };
+};
 const store = createPendingMutationStore<SavedSubmit>({
   storageKey: "nexion-support-performance-commands",
   retainExpiredRecords: true,
@@ -249,7 +255,7 @@ function taskParser(operator: Operator) {
     const window = row.window === null ? null : performanceWindow(row.window);
     const approvalTime = row.approvedAt === null ? undefined : instant(row.approvedAt);
     const scopeLost = row.scope === null;
-    // B186 leaves the task field name open. Keep older or unrecognized values unconfirmed.
+    // Legacy task responses may omit the actual mode.
     const masking = type === "CUSTOMER_DETAIL" && !scopeLost && (row.masking === "MASKED" || row.masking === "NONE")
       ? row.masking : undefined;
     const requesterName = scopeLost ? "" : optionalName(row.requesterName);
@@ -469,7 +475,20 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   let lastVisible: (ExportVisibleReceipt & { operationId: string }) | undefined;
   const readOriginalScopeLabel = async (selection: Selection, signal?: AbortSignal) =>
     originalScopeLabel(await read("/options", parseOptions, signal), selection, operator.authorities);
-  const parseTask = taskParser(operator);
+  const mySubmit = () => operatorCurrent() ? store.list()[0] : undefined;
+  const savedConflict = (commandKey: string) => store.list().find(row => row.commandKey === commandKey)?.maskingConflict;
+  const downloadBlock = (taskId: string) =>
+    operatorCurrent() && store.list().some(row => row.maskingConflict?.taskId === taskId) ? "MASKING_CONFLICT" as const : undefined;
+  const parseTaskResponse = taskParser(operator);
+  const parseTask = (value: unknown) => {
+    const task = parseTaskResponse(value);
+    return downloadBlock(task.taskId) ? { ...task, canDownload: false } : task;
+  };
+  const submittedTask = (task: ExportTask, masking: Pick<ExportSubmitted, "maskingConflict" | "maskingFallback">): ExportSubmitted => {
+    const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking: actual } = task;
+    return { type, taskId, state, rows, canDownload: canDownload && !masking.maskingConflict, mine, decidedBy, decidedAt, decidedAtRaw,
+      failure, scopeLost, masking: actual, ...masking };
+  };
   const parseBatch = (value: unknown, masked?: boolean): { requestId: string; rows: ExportSubmitted[] } => {
     const row = object(value);
     const requestId = id(row.requestId);
@@ -477,15 +496,25 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       const task = parseTask(value);
       if (!task.mine) invalid("export.batchOwner");
       // A legacy PENDING_APPROVAL item is still a confirmed submission.
-      const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking } = task;
-      const visibleCustomerDetail = type === "CUSTOMER_DETAIL" && !scopeLost;
-      const maskingFallback = visibleCustomerDetail && masked === false && masking !== "NONE";
-      const maskingConflict = visibleCustomerDetail && masked !== false && masking === "NONE";
-      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking, maskingFallback, maskingConflict };
+      const customerDetail = task.type === "CUSTOMER_DETAIL";
+      return submittedTask(task, {
+        maskingFallback: customerDetail && !task.scopeLost && masked === false && task.masking !== "NONE",
+        maskingConflict: customerDetail && masked !== false && object(value).masking === "NONE",
+      });
     });
     return { requestId, rows };
   };
-  const mySubmit = () => operatorCurrent() ? store.list()[0] : undefined;
+  const retainMaskingConflict = (record: SavedSubmit, requestId: string, rows: ExportSubmitted[]) => {
+    const retained = savedConflict(record.commandKey);
+    if (retained) return retained;
+    const row = rows.find(item => item.maskingConflict);
+    if (!row) return undefined;
+    const conflict = { requestId, taskId: row.taskId, masking: "NONE" as const };
+    updateOriginal({ ...record, acceptedRequestId: requestId, maskingConflict: conflict });
+    return conflict;
+  };
+  const terminalWithoutDownload = ({ state }: Pick<ExportTask, "state">) =>
+    state === "FAILED" || state === "EXPIRED" || state === "REJECTED" || state === "WITHDRAWN";
   const readTask = (taskId: string) => {
     requireCurrentOperator();
     return read(`/${id(taskId)}`, value => {
@@ -539,18 +568,25 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       items: display.items.map(item => accepted.items.find(other => other.type === item.type)
       ?? (sameWindow ? item : { ...item, check: { state: "failed" as const, text: "这一版数据变了，重新检查后再提交。" } })) };
   };
-  const submittedRows = (value: unknown, { types, masked }: Selection) => {
-    const { rows } = parseBatch(value, masked);
-    if (JSON.stringify(rows.map(row => row.type).sort()) !== JSON.stringify([...types].sort())) invalid("export.batchTypes");
-    return rows;
+  const submittedBatch = (value: unknown, { types, masked }: Selection) => {
+    const batch = parseBatch(value, masked);
+    if (JSON.stringify(batch.rows.map(row => row.type).sort()) !== JSON.stringify([...types].sort())) invalid("export.batchTypes");
+    return batch;
+  };
+  const settleSubmission = (record: SavedSubmit, { requestId, rows }: ReturnType<typeof submittedBatch>) => {
+    const conflict = retainMaskingConflict(record, requestId, rows);
+    if (!conflict) {
+      forget(record);
+      return rows;
+    }
+    return rows.map(row => row.taskId === conflict.taskId ? { ...row, canDownload: false, maskingConflict: true } : row);
   };
   const deliverSubmit = async (record: SavedSubmit) => {
     try {
       requireCurrentOperator();
-      const result = await post("", record.body, value => submittedRows(value, record.body), record.commandKey, undefined, requireCurrentResponse);
+      const result = await post("", record.body, value => submittedBatch(value, record.body), record.commandKey, undefined, requireCurrentResponse);
       requireCurrentOperator();
-      forget(record);
-      return result;
+      return settleSubmission(record, result);
     } catch (error) {
       requireCurrentOperator();
       if (isSupportSessionExpired(error)) throw error;
@@ -563,19 +599,16 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         const drafts = draftsFor(operator);
         if (drafts) drafts.submit = restoredDraft(record);
       } else if (outcomeUnknown(error)) {
-        let result: ExportSubmitted[] | undefined;
+        let result: ReturnType<typeof submittedBatch> | undefined;
         try {
           const found = await receipt("/command-receipt", record.commandKey, requireCurrentResponse);
           requireCurrentOperator();
-          if (found.status === "SUCCEEDED") result = submittedRows(found.batch, record.body);
+          if (found.status === "SUCCEEDED") result = submittedBatch(found.batch, record.body);
         } catch (lookupError) {
           requireCurrentOperator();
           if (isSupportSessionExpired(lookupError)) throw lookupError;
         }
-        if (result) {
-          forget(record);
-          return result;
-        }
+        if (result) return settleSubmission(record, result);
         throw new ExportOutcomeUnknownError("提交后没收到结果，请查询原操作。");
       }
       forget(record);
@@ -695,7 +728,23 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           return undefined;
         }
       };
+      const keepVisibleReceipt = (requestId: string, rows: ExportSubmitted[], originalView?: ExportDialogData): SubmitLookup => {
+        const checkedAt = Date.now();
+        lastVisible = { operationId: original.commandKey, rows, checkedAt };
+        return { kind: "partial", requestId, rows, checkedAt, originalView };
+      };
       try {
+        if (original.maskingConflict) {
+          const { taskId, requestId } = original.maskingConflict;
+          const task = await readTask(taskId);
+          if (!task.mine || task.type !== "CUSTOMER_DETAIL") invalid("export.taskIdentity");
+          const originalView = task.scopeLost ? undefined : await verifyOriginal();
+          requireCurrentOperator();
+          const rows = [submittedTask(task, { maskingConflict: true })];
+          if (!terminalWithoutDownload(task)) return keepVisibleReceipt(requestId, rows, originalView);
+          forget(original);
+          return { kind: "matched", rows, originalView };
+        }
         const found = await receipt("/command-receipt", original.commandKey, requireCurrentResponse);
         requireCurrentOperator();
         if (found.status === "SUCCEEDED") {
@@ -704,13 +753,17 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           if (visibleTypes.size !== rows.length || rows.some(row => !original.body.types.includes(row.type))) {
             return { kind: "pending", expired: isRetryExpired(original) };
           }
+          const retained = retainMaskingConflict(original, requestId, rows);
           const originalView = rows.length > 0 && rows.every(row => !row.scopeLost) ? await verifyOriginal() : undefined;
           requireCurrentOperator();
+          const conflict = retained ?? savedConflict(original.commandKey);
+          if (conflict) {
+            const task = rows.find(row => row.taskId === conflict.taskId);
+            if (!task || !terminalWithoutDownload(task)) return keepVisibleReceipt(conflict.requestId, rows, originalView);
+          }
           if (visibleTypes.size < original.body.types.length) {
-            if (original.acceptedRequestId !== requestId) updateOriginal({ ...original, acceptedRequestId: requestId });
-            const checkedAt = Date.now();
-            lastVisible = { operationId: original.commandKey, rows, checkedAt };
-            return { kind: "partial", requestId, rows, checkedAt, originalView };
+            if (!conflict && original.acceptedRequestId !== requestId) updateOriginal({ ...original, acceptedRequestId: requestId });
+            return keepVisibleReceipt(requestId, rows, originalView);
           }
           forget(original);
           return { kind: "matched", rows, originalView };
@@ -749,11 +802,13 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       });
     },
     task: readTask,
+    downloadBlock,
     async download(taskId): Promise<ExportDownload> {
       const abandonedDownload = { kind: "unconfirmed", sessionExpired: true } as const;
       const unavailable = (task: ExportTask): ExportDownload | undefined => {
         if (task.state === "EXPIRED") return { kind: "expired", task };
         if (task.state !== "READY") return { kind: "unconfirmed", task };
+        if (downloadBlock(taskId)) return { kind: "forbidden", task: { ...task, canDownload: false } };
         if (!task.canDownload) return { kind: "forbidden", task };
       };
       const readFailure = (error: unknown) => {
@@ -778,6 +833,8 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           const row = object(value); instant(row.expiresAt); return text(row.token);
         }, undefined, undefined, requireCurrentResponse);
         requireCurrentOperator();
+        const blockedBeforeFile = unavailable(task);
+        if (blockedBeforeFile) return blockedBeforeFile;
         const response = await guardedFetch(`/api/admin/content${PATH}/${taskId}/file`, { headers: { "X-Download-Token": token }, cache: "no-store", credentials: "same-origin" });
         requireCurrentOperator();
         if (!response.ok || response.headers.get("Content-Type")?.split(";")[0] !== "text/csv") {
@@ -789,6 +846,8 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), `performance-${taskId}.csv`);
         const blob = await response.blob();
         requireCurrentOperator();
+        const blockedBeforeDelivery = unavailable(task);
+        if (blockedBeforeDelivery) return blockedBeforeDelivery;
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url; link.download = fileName; link.click();
