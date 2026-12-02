@@ -4149,10 +4149,16 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       if (controller.signal.aborted || closeOnPermissionDenied(error)) return false;
       if (review.isConflict(error)) enterEditConflict();
       else {
-        // 读到最新之后，拟改值被明确拒绝（例如别人已改成同一个值）：不算读失败，解开让人在最新基线上改拟改值，理由按 OP-97 清空（F08）。
         const rejected = !!review.isValueRejected?.(error);
-        if (refresh && rejected) setReason("");
-        setEditReview({ kind: "error", message: displayAdminReadError(error), attempt: rejected ? { ...attempt, refresh: false } : attempt, rejected });
+        if (refresh && rejected) {
+          // 读到最新之后拟改值被明确拒绝（例如别人已改成同一个值）：不是读失败，也不能拿打开时的「现在」接着改。
+          // 框里只留说明和关闭，页面已按最新重读，关掉后从页面重新改（OP-97、F08）。
+          const message = `按最新的值，这次改动不成立：${displayAdminReadError(error).replace(/[。.]$/, "")}。关掉后按页面上最新的值重新改。`;
+          setReason(""); setEditReview(null);
+          setReadConflict(new ConfirmReadConflict(undefined, message, true)); setSubmitError(message);
+          return false;
+        }
+        setEditReview({ kind: "error", message: displayAdminReadError(error), attempt, rejected });
       }
       return false;
     } finally {
