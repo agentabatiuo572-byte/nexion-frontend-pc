@@ -1312,7 +1312,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const historySummary = historyRest ? <>{historyLead}<span className={history.error ? "rd-weak" : undefined}> · {historyRest}</span></> : historyLead;
   const historyExplain = <>
     <p>「共 n 笔」是下面列表的条数：已批准、已驳回、已撤回和冲正单都算，跟着资产筛选变。</p>
-    <p>「已批准」只算批准入账的单（冲正生成的反向单也算），不含驳回、撤回，按全部资产算，不跟筛选变。</p>
+    <p>「已批准」只算已入账的单，含冲正的反向单，不含驳回和撤回；按全部资产算，不跟筛选变。</p>
     <p>{C01_RULE}</p>
   </>;
 

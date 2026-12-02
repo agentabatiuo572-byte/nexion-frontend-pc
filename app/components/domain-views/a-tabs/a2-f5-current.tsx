@@ -7,18 +7,35 @@
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Cell, Fact, Fold, InlineRetry, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { fetchF5CommissionByBusinessId, type F5CommissionRecord } from "@/lib/admin/f1-client";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { amountText, isFriend, KIND_LABELS, reissueOutcome, StatusBadge } from "../f-tabs/f5-shared";
 
 type Unread = "denied" | "unsupported" | "failed";
 export type F5Current = { state: "loading" } | { state: "found"; record: F5CommissionRecord } | { state: "missing" } | { state: Unread };
 
-const readings = new Map<string, F5Current>();
+function f5ReaderEpoch(auth: ReturnType<typeof useAdminAuth.getState>) {
+  return auth.isAuthenticated && !auth.logoutPending && !auth.logoutUnknown
+    && auth.session?.authorities.includes("network_f5_read") ? auth.authEpoch : undefined;
+}
+
+let readerEpoch = f5ReaderEpoch(useAdminAuth.getState());
+let readings = new Map<string, F5Current>();
 const listeners = new Set<() => void>();
 let version = 0;
 const publish = () => { version += 1; listeners.forEach((listener) => listener()); };
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
 const snapshot = () => version;
+
+useAdminAuth.subscribe((auth) => {
+  const nextEpoch = f5ReaderEpoch(auth);
+  if (nextEpoch === readerEpoch) return;
+  readerEpoch = nextEpoch;
+  readings.clear();
+  readings = new Map();
+  publish();
+});
 
 /** 读不到分三种：没有查看权限；后端还没有按记录号读一条（旧版本没有这条路，回 404 或 405，不是「查无这笔」）；网络或服务异常。 */
 function unread(error: unknown): F5Current {
@@ -30,25 +47,33 @@ function unread(error: unknown): F5Current {
 
 /** 读这些记录号；fresh 时已读过的也重读（选中一张单时）。正在读的不重复发。 */
 export function readF5Current(ids: readonly string[], fresh = false) {
+  if (readerEpoch === undefined || !adminAuthActivityAllowed()) return;
+  const epoch = adminAuthLifecycleEpoch();
+  const currentReadings = readings;
   for (const id of ids) {
-    const known = readings.get(id);
+    const known = currentReadings.get(id);
     if (known && (known.state === "loading" || !fresh)) continue;
-    readings.set(id, { state: "loading" });
+    currentReadings.set(id, { state: "loading" });
     void fetchF5CommissionByBusinessId(id).then(
       (read): F5Current => read.status === "found" ? { state: "found", record: read.record } : { state: "missing" },
       unread,
-    ).then((next) => { readings.set(id, next); publish(); });
+    ).then((next) => {
+      if (currentReadings !== readings || epoch !== adminAuthLifecycleEpoch() || !adminAuthActivityAllowed()) return;
+      currentReadings.set(id, next);
+      publish();
+    });
   }
   publish();
 }
 
-function useF5Current(ids: readonly string[]): F5Current[] {
+function useF5Current(ids: readonly string[], fresh = false): F5Current[] {
+  const epoch = useAdminAuth(f5ReaderEpoch);
   useSyncExternalStore(subscribe, snapshot, snapshot);
   const key = ids.join(",");
-  // 没读过的才读；选中单子时由页面重读。
+  // 默认只补没读过的；选中审批单时由 A2 页面重读。
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { readF5Current(ids); }, [key]);
-  return ids.map((id) => readings.get(id) ?? { state: "loading" });
+  useEffect(() => { readF5Current(ids, fresh); }, [key, epoch, fresh]);
+  return ids.map((id) => epoch === undefined ? { state: "denied" } : readings.get(id) ?? { state: "loading" });
 }
 
 const UNREAD_TEXT: Record<Unread, string> = {
@@ -74,8 +99,7 @@ function recoveryText(record: F5CommissionRecord) {
 
 /** F5 详情抽屉用：打开时按记录号重读这笔现在的已扣回、待追回；读不到时写原因并给重试。 */
 export function F5RecoveryAmounts({ id }: { id: string }) {
-  const [now] = useF5Current([id]);
-  useEffect(() => { readF5Current([id], true); }, [id]);
+  const [now] = useF5Current([id], true);
   if (now.state === "loading") return <span className="rd-note">正在加载已扣回和待追回…</span>;
   if (now.state === "missing") return <span>已扣回和待追回读不到：按记录号没有找到这笔</span>;
   if (isUnread(now)) return <span>已扣回和待追回读不到：{UNREAD_TEXT[now.state]}{now.state === "failed" && <> {retry([id])}</>}</span>;

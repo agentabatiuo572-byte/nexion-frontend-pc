@@ -15,11 +15,11 @@
  * - 调用方传 aria-disabled（true）时同样不可点、仍可聚焦、读屏读出不可用，按钮节点不换：
  *   状态来回切的地方（分页条加载中、到首页末页）用它，原生 disabled 一按下焦点就掉到页面上，disabledReason 切换时会多包一层提示、换节点（BUG-746）。
  * - 弹窗和抽屉的底栏（TipSide side="left"）里，原因气泡朝左开：按钮贴着右下角，朝上开会盖住上面理由框的字数
- *   （Ant Design Tooltip 的 placement="left"）。放不下时照常翻边。
+ *   （Ant Design Tooltip 的 placement="left"）。气泡放在这一组按钮左边的空白处，不盖住旁边的「取消」；放不下时照常翻边。
  * - 贴着窗口右边、朝上开的（抽屉底栏里旁边有别的按钮时）传 TipSide align="end"，气泡和按钮右边对齐（placement="topRight"）。
  *   气泡离窗口边至少留 12px，不贴边。
  */
-import { createContext, forwardRef, useContext, useId, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { createContext, forwardRef, useContext, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 
@@ -42,12 +42,27 @@ export function TipSide({ side, align, children }: { side: TipPlacement; align?:
 
 function WithReason({ reason, id, children }: { reason: ReactNode; id?: string; children: ReactNode }) {
   const { side, align } = useContext(TipSideContext);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // 底栏里朝左开时，气泡放在这一组按钮左边的空白处，不盖住紧挨着的「取消」。
+  // 这一组按渲染出来的按钮算：同一行、和左边那个按钮相隔不到 24px 的连成一组；偏移是本按钮到组左边的距离。
+  const [groupOffset, setGroupOffset] = useState(0);
+  const measureGroup = (open: boolean) => {
+    const self = trigger.current;
+    const foot = self?.closest(".rd-modal-foot, .rd-drawer-foot");
+    if (!open || side !== "left" || !self || !foot) return;
+    const own = self.getBoundingClientRect();
+    const row = [...foot.querySelectorAll("button")].map((b) => b.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.top < own.bottom && r.bottom > own.top && r.right <= own.left).sort((a, b) => b.right - a.right);
+    let left = own.left;
+    for (const r of row) { if (left - r.right > 24) break; left = Math.min(left, r.left); }
+    setGroupOffset(own.left - left);
+  };
   return (
     <Tooltip.Provider delayDuration={100}>
-      <Tooltip.Root>
-        <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
+      <Tooltip.Root onOpenChange={measureGroup}>
+        <Tooltip.Trigger asChild ref={trigger}>{children}</Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Content id={id} className="rd-tip" side={side} align={align} sideOffset={side === "left" ? 8 : 6} collisionPadding={12}>{reason}</Tooltip.Content>
+          <Tooltip.Content id={id} className="rd-tip" side={side} align={align} sideOffset={side === "left" ? 8 + groupOffset : 6} collisionPadding={12}>{reason}</Tooltip.Content>
         </Tooltip.Portal>
       </Tooltip.Root>
     </Tooltip.Provider>

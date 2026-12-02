@@ -51,6 +51,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
       {mc && (
         <OperationConfirmModal key={mc.formKey} briefKind={mc.briefKind}
           action={mc.action}
+          initialReason={mc.initialReason}
           title={mc.title}
           detail={mc.detail}
           content={mc.content}
@@ -77,12 +78,13 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
           effect={mc.effect}
           confirmLabel={mc.confirmLabel}
           blockedReason={mc.blockedReason}
+          buttonDisabledReason={mc.buttonDisabledReason}
+          inputsFrozen={mc.inputsFrozen}
           statedBrief={mc.statedBrief}
           facts={mc.facts}
           confirmTone={mc.confirmTone}
           coverageLead={mc.coverageLead}
           reasonPlaceholder={mc.reasonPlaceholder}
-          initialReason={mc.initialReason}
           onBusinessSelectionChange={mc.onBusinessSelectionChange}
           onClose={() => setActionConfirm(null)}
           onConfirm={async (reason, newValue, businessValue) => {

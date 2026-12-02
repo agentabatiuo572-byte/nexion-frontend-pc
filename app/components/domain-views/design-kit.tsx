@@ -26,12 +26,11 @@ import { uploadAdminMedia, uploadD1VietQrReceiptEvidence } from "@/lib/admin/med
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isOptionalTrustLinkField, validateTrustSectionTrilingualFields } from "@/lib/admin/trust-section-validation";
 import { isL5KpiExport, l5KpiRange, L5_KPI_WINDOWS, l5BusinessToday } from "./l-tabs/l5-kpi-range";
-import { Check as RdCheck, CheckGroup as RdCheckGroup, Field as RdField } from "@/app/components/rd/field";
+import { Check as RdCheck, CheckGroup as RdCheckGroup, Field as RdField, FieldWarning as RdFieldWarning, RadioGroup as RdRadioGroup } from "@/app/components/rd/field";
 import { Fold as RdFold } from "@/app/components/rd/fold";
 import { Button as RdButton, type ButtonVariant } from "@/app/components/rd/button";
 import { Select as RdSelect } from "@/app/components/rd/select";
 import { SearchSelect as RdSearchSelect } from "@/app/components/rd/search-select";
-import { Segments } from "@/app/components/rd/tabs";
 import { DiffField } from "@/app/components/rd/diff-list";
 import { Explain } from "@/app/components/rd/explain";
 import { BlockState as RdBlockState, Notice as RdNotice } from "@/app/components/rd/block-state";
@@ -1694,7 +1693,14 @@ function missingBusinessFields(spec: BusinessFormSpec | undefined, state: Busine
       if (state[`stepConfirm.${index}`] !== "true") missing.push(`确认第 ${index + 1} 步`);
     });
   } else if (spec.kind === "export-wizard") {
-    ["exportType", "fields", "piiLevel", "maskPolicy", "recipient", "ticket"].forEach((k) => needs(k, k));
+    // 缺项写框里看得到的字段名（两种画法字段名相同），不写旧的键名翻译。
+    const aggregateOnly = spec.mode === "aggregate-only";
+    needs("exportType", "导出类型");
+    needs("fields", aggregateOnly ? "汇总字段" : "导出字段");
+    needs("piiLevel", aggregateOnly ? "数据范围" : "个人隐私信息范围");
+    needs("maskPolicy", "隐私保护方式");
+    needs("recipient", "接收人 / 用途");
+    needs("ticket", aggregateOnly ? "业务依据 / 工单" : "关联工单");
     if (spec.kpiStructuredRange && isL5KpiExport(state.exportType ?? "")) {
       try { l5KpiRange(state); } catch (error) { missing.push((error as Error).message); }
     } else needs("timeRange", "时间范围");
@@ -2062,11 +2068,29 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
             const chosen = value[f.key] ?? (f.mustChoose ? "" : f.options?.[0]) ?? "";
             const typed = searchTyping[f.key];
             const optionText = (option: string) => f.optionLabels?.[option] ?? option;
-            if (f.inputKind === "multi-select") return <div key={f.key} style={f.wide ? { gridColumn: "1 / -1" } : undefined}>{multiSelect(f.key, f.label, f.options ?? [], `multi-select-${f.key}`, f.optionLabels, f.searchable, f.current, f.showDiff)}</div>;
+            // 要搜索、要看增删的长列表（CP-58，如国家）仍用 multiSelect；固定的几项是勾选组（CP-59）。取值照旧按勾选先后用逗号连起来。
+            if (f.inputKind === "multi-select" && (f.searchable || f.showDiff)) return <div key={f.key} style={f.wide ? { gridColumn: "1 / -1" } : undefined}>{multiSelect(f.key, f.label, f.options ?? [], `multi-select-${f.key}`, f.optionLabels, f.searchable, f.current, f.showDiff)}</div>;
+            if (f.inputKind === "multi-select") {
+              const picked = (value[f.key] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+              const options = f.options ?? [];
+              return (
+                <div key={f.key} className="rd-form-field" style={span} data-proof={`multi-select-${f.key}`}>
+                  <RdCheckGroup legend={<span>{f.label}{f.required !== false ? <span className="rd-form-required" aria-hidden="true">*</span> : <span className="rd-form-hint">选填</span>}</span>}
+                    explain={f.explain} help={options.length === 0 ? "当前没有可选项" : help}>
+                    {options.map((option) => (
+                      <RdCheck key={option} label={f.optionLabels?.[option] ?? option} checked={picked.includes(option)}
+                        onChange={() => set(f.key, (picked.includes(option) ? picked.filter((item) => item !== option) : [...picked, option]).join(","))} />
+                    ))}
+                  </RdCheckGroup>
+                  {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
+                  {error && <div role="alert" className="rd-form-error">{error}</div>}
+                </div>
+              );
+            }
             if (f.inputKind === "checkbox") return (
               <div key={f.key} className="rd-form-field" style={span}>
                 <RdCheck id={id} label={<>{f.label}{f.required === false && <span className="rd-form-hint">选填</span>}</>} explain={f.explain} help={help} required={f.required !== false} aria-required={f.required !== false} aria-invalid={error ? true : undefined} checked={value[f.key] === "true"} onChange={(e) => set(f.key, e.target.checked ? "true" : "")} />
-                {warning && <div role="status" className="rd-form-warning">{warning}</div>}
+                {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
                 {error && <div role="alert" className="rd-form-error">{error}</div>}
               </div>
             );
@@ -2138,14 +2162,21 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 )}
               </div>
             );
+            // 提交业务操作时的二选一、三选一是单选组（CP-59）；字段名做 legend，所以不包在 RdField 的 <label> 里。离开整组才算这一项离开过。
+            if (f.inputKind === "select" && f.segments) return (
+              <div key={f.key} style={span}>
+                <RdRadioGroup name={id} legend={f.label} required={f.required !== false} hint={f.required === false ? "选填" : undefined} explain={f.explain} help={help} error={error}
+                  value={chosen} onChange={(next) => set(f.key, next)} onLeave={() => setLeftFields((current) => current[f.key] ? current : { ...current, [f.key]: true })}
+                  items={(f.options ?? []).map((o) => ({ value: o, label: f.optionLabels?.[o] ?? o, disabled: f.disabledOptions?.includes(o) }))}>
+                  {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
+                </RdRadioGroup>
+              </div>
+            );
             return (
               <div key={f.key} style={span}>
                 <RdField id={id} label={f.label} required={f.required !== false} hint={f.required === false ? "选填" : undefined} explain={f.explain} help={help} error={error}>
                   {(control) => <>
-                    {f.inputKind === "select" && f.segments ? (
-                      <Segments label={f.label} value={value[f.key] ?? (f.mustChoose ? "" : f.options?.[0]) ?? ""} onChange={(next) => set(f.key, next)}
-                        items={(f.options ?? []).map((o) => ({ value: o, label: f.optionLabels?.[o] ?? o }))} />
-                    ) : f.inputKind === "select" && f.searchSelect ? (
+                    {f.inputKind === "select" && f.searchSelect ? (
                       // 和新建任务抽屉同一种控件：改文字就取消已选，选中才写进表单值（ST-29）；框里是已选名称时点进去先全选，打字就替换它。
                       <div onFocus={(event) => { if (typed === undefined && event.target instanceof HTMLInputElement) event.target.select(); }}
                         onClick={(event) => { if (typed === undefined && event.target instanceof HTMLInputElement) event.target.select(); }}>
@@ -2166,7 +2197,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                     ) : (
                       <RdInput {...control} type={f.inputKind === "datetime-local" || f.inputKind === "date" ? f.inputKind : "text"} minLength={f.minLength} maxLength={f.maxLength} required={f.required !== false} aria-required={f.required !== false} value={value[f.key] ?? ""} onChange={(e) => set(f.key, e.target.value)} placeholder={f.placeholder ?? ""} />
                     )}
-                    {warning && <div role="status" className="rd-form-warning">{warning}</div>}
+                    {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
                   </>}
                 </RdField>
               </div>
@@ -3796,6 +3827,29 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
       : detail
         ? "明细数据 · 行数随时间范围增长，超过 100 万行会自动拆分"
         : "汇总数据 · 约数千行";
+    const estNote = aggregateOnly
+      ? <>只导出汇总数据，不含用户明细。确认后即可下载。</>
+      : <>预计行数：{estRows} · 含敏感字段：{hasPII ? "是（需额外确认）" : "否"}</>;
+    // 改版页面：字段用 rd 的 Field 和控件画，取值、data-proof 与旧画法相同；不写「导出设置」小标题，框的标题已经说了（VS-104、FP-7）。
+    if (surface) return (
+      <div className="rd-business-form" data-business-form="export-wizard">
+        <div className="rd-form-grid" data-cols="2" data-dense="">
+          {select("exportType", "导出类型", spec.exportTypes ?? ["账单 CSV", "漏斗序列", "财务报表", "运营报表", "监管报告"], undefined, undefined, undefined, undefined, true)}
+          {kpiRange ? select("window", "关键指标时间范围", Object.keys(L5_KPI_WINDOWS), L5_KPI_WINDOWS, undefined, undefined, undefined, true)
+            : input("timeRange", "时间范围", "如 2026-W17 ~ W22 / 2026-05", "text", undefined, true)}
+          {kpiRange && value.window === "custom" && <>
+            <RdField label={`开始日期（${businessZone().label}）`} required>{(control) => <RdInput {...control} type="date" value={value.from ?? ""} max={value.to || l5BusinessToday()} onChange={(event) => set("from", event.target.value)} />}</RdField>
+            <RdField label={`结束日期（${businessZone().label}）`} required>{(control) => <RdInput {...control} type="date" value={value.to ?? ""} min={value.from || undefined} max={l5BusinessToday()} onChange={(event) => set("to", event.target.value)} />}</RdField>
+          </>}
+          {input("fields", aggregateOnly ? "汇总字段" : "导出字段", aggregateOnly ? "如 用户数、订单数、完成率" : "如 user_id, amount（留空则导出全部字段）", "text", undefined, true)}
+          {select("piiLevel", aggregateOnly ? "数据范围" : "个人隐私信息范围", spec.piiLevels ?? ["无 PII", "低(脱敏 ID)", "高(含手机 / 地址)"], undefined, undefined, undefined, undefined, true)}
+          {select("maskPolicy", "隐私保护方式", spec.maskPolicies ?? ["默认脱敏", "字段掩码", "解密(强操作确认)"], undefined, undefined, undefined, undefined, true)}
+          {input("recipient", "接收人 / 用途", aggregateOnly ? "如 周报分析" : "如 合规-王 / 监管报送", "text", undefined, true)}
+          <div style={{ gridColumn: "1 / -1" }}>{input("ticket", aggregateOnly ? "业务依据 / 工单" : "关联工单", aggregateOnly ? "如 BI-WEEKLY-202607" : "如 REG-20260618-001", "text", undefined, true)}</div>
+        </div>
+        <p className="rd-note" data-proof="export-est">{estNote}</p>
+      </div>
+    );
     return (
       <div className="field" data-business-form="export-wizard">
         <span className="bf-legend">导出设置</span>
@@ -3815,11 +3869,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
         <div style={{ marginTop: 10 }}>
           {input("ticket", aggregateOnly ? "业务依据 / 工单" : "关联工单", aggregateOnly ? "如 BI-WEEKLY-202607" : "如 REG-20260618-001")}
         </div>
-        <div className="tint tiny" data-proof="export-est" style={{ marginTop: 8 }}>
-          {aggregateOnly
-            ? <>只导出汇总数据，不含用户明细。确认后即可下载。</>
-            : <>预计行数：{estRows} · 含敏感字段：{hasPII ? "是（需额外确认）" : "否"}</>}
-        </div>
+        <div className="tint tiny" data-proof="export-est" style={{ marginTop: 8 }}>{estNote}</div>
       </div>
     );
   }
@@ -3905,7 +3955,7 @@ export type InlineOperationApproval = {
   fieldLayout?: "compact";
 };
 
-export function OperationConfirmModal({ action, title, detail, content, amplifies, coverage, coverageReliable, coverageUnavailableBlocks, edit, businessForm, businessFormRevision, completionCopy: directCompletionCopy, approval: approvalSpec, inlineApproval, reasonMin: requestedReasonMin, reasonMax: requestedReasonMax, requireReason: reasonRequested = true, reasonReadOnly, initialReason, initialRejection, returnFocus, measureReason, getPendingReason, getPendingRecovery, getPendingBusinessValue, auditSink, briefKind, onBusinessSelectionChange, onClose, onConfirm, effect, confirmLabel = "确认提交", cancelLabel = "取消", confirmLabelForValue, blockedReason, buttonDisabledReason, statedBrief, facts, reviewedFacts, confirmTone = "primary", coverageLead = "这项操作会让平台多付钱", coverageCheck = "提交时会先检查兑付覆盖率。", reasonPlaceholder = "例如：工单号、处理依据", reasonPolicyOptional , icon: titleIcon, className: dialogClass, validateReason }: { /** 页面自己的理由规则（比如去掉首尾空格后不超过 200 字）：返回错误句时写在理由框下、确认不可用，框里的字不删；不传时照旧。 */ validateReason?: (reason: string) => string | undefined; /** 弹窗外层加的类名，页面用它限定自己的排版；不传时照旧。 */ className?: string; /** 标题前的图标：不传时改值框（有 edit）用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。危险确认始终是警告图标。 */ icon?: IconName; /** 系统什么时候查覆盖率，写真实路径；走审批的后端不在提交时查，传批准时的说法。 */ coverageCheck?: string; /** 框上写的标题，只写动作和对象；长单号放 facts。不传就用 action。action 照旧是记进操作记录的名字（VS-101）。 */ title?: ReactNode; reasonPlaceholder?: string; /** 紧急关停不能被规则服务挡住：规则读不到时按默认 8–200 继续（Q-06）。 */ reasonPolicyOptional?: boolean; effect?: ReactNode | ((value: BusinessFormValue, editValue?: string) => ReactNode); confirmLabel?: string; cancelLabel?: string; confirmLabelForValue?: (value?: string, businessValue?: BusinessFormValue) => string; blockedReason?: ReactNode; /** 短暂等待等状态只禁用确认按钮，原因进按钮提示。 */ buttonDisabledReason?: ReactNode; statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue, reviewedValue?: string) => { impact: string; check: string }); /** 传函数时随输入变：参数是填好的新值，没填好是 undefined；每次都要返回事实块，没填好时写现在的值。 */ facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode); confirmTone?: "primary" | "danger"; coverageLead?: ReactNode; action: ReactNode; detail: ReactNode; content?: ReactNode; amplifies?: boolean; coverage?: CoverageSnapshot; coverageReliable?: boolean; coverageUnavailableBlocks?: boolean; edit?: EditSpec; businessForm?: BusinessFormSpec; businessFormRevision?: number | null; completionCopy?: string; approval?: OperationApproval; inlineApproval?: InlineOperationApproval; reasonMin?: number; reasonMax?: number; requireReason?: boolean; reasonReadOnly?: boolean; initialReason?: string; initialRejection?: ConfirmReadConflict | PendingConfirmRejected; returnFocus?: () => HTMLElement | null; measureReason?: (reason: string) => number; getPendingReason?: () => string | undefined; getPendingRecovery?: () => PendingConfirmRecovery | undefined; reviewedFacts?: EditReviewResult["facts"]; getPendingBusinessValue?: () => BusinessFormValue | undefined; auditSink?: "a2" | "local-history"; briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind); onBusinessSelectionChange?: (next: BusinessFormValue) => Promise<BusinessFormSpec | undefined>; onClose: () => void; onConfirm: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => void | Promise<void> }) {
+export function OperationConfirmModal({ action, title, detail, content, amplifies, coverage, coverageReliable, coverageUnavailableBlocks, edit, businessForm, businessFormRevision, completionCopy: directCompletionCopy, approval: approvalSpec, inlineApproval, reasonMin: requestedReasonMin, reasonMax: requestedReasonMax, requireReason: reasonRequested = true, reasonReadOnly, inputsFrozen, initialReason, initialRejection, returnFocus, measureReason, getPendingReason, getPendingRecovery, getPendingBusinessValue, auditSink, briefKind, onBusinessSelectionChange, onClose, onConfirm, effect, confirmLabel = "确认提交", cancelLabel = "取消", confirmLabelForValue, blockedReason, buttonDisabledReason, statedBrief, facts, reviewedFacts, confirmTone = "primary", coverageLead = "这项操作会让平台多付钱", coverageCheck = "提交时会先检查兑付覆盖率。", reasonPlaceholder = "例如：工单号、处理依据", reasonPolicyOptional , icon: titleIcon, className: dialogClass, validateReason }: { /** 页面自己的理由规则（比如去掉首尾空格后不超过 200 字）：返回错误句时写在理由框下、确认不可用，框里的字不删；不传时照旧。 */ validateReason?: (reason: string) => string | undefined; /** 弹窗外层加的类名，页面用它限定自己的排版；不传时照旧。 */ className?: string; /** 标题前的图标：不传时改值框（有 edit）用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。危险确认始终是警告图标。 */ icon?: IconName; /** 系统什么时候查覆盖率，写真实路径；走审批的后端不在提交时查，传批准时的说法。 */ coverageCheck?: string; /** 框上写的标题，只写动作和对象；长单号放 facts。不传就用 action。action 照旧是记进操作记录的名字（VS-101）。 */ title?: ReactNode; reasonPlaceholder?: string; /** 紧急关停不能被规则服务挡住：规则读不到时按默认 8–200 继续（Q-06）。 */ reasonPolicyOptional?: boolean; effect?: ReactNode | ((value: BusinessFormValue, editValue?: string) => ReactNode); confirmLabel?: string; cancelLabel?: string; confirmLabelForValue?: (value?: string, businessValue?: BusinessFormValue) => string; blockedReason?: ReactNode; /** 短暂等待等状态只禁用确认按钮，原因进按钮提示。 */ buttonDisabledReason?: ReactNode; statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue, reviewedValue?: string) => { impact: string; check: string }); /** 传函数时随输入变：参数是填好的新值，没填好是 undefined；每次都要返回事实块，没填好时写现在的值。 */ facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode); confirmTone?: "primary" | "danger"; coverageLead?: ReactNode; action: ReactNode; detail: ReactNode; content?: ReactNode; amplifies?: boolean; coverage?: CoverageSnapshot; coverageReliable?: boolean; coverageUnavailableBlocks?: boolean; edit?: EditSpec; businessForm?: BusinessFormSpec; businessFormRevision?: number | null; completionCopy?: string; approval?: OperationApproval; inlineApproval?: InlineOperationApproval; reasonMin?: number; reasonMax?: number; requireReason?: boolean; reasonReadOnly?: boolean; /** 提交结果未知后冻结这个框里的理由和业务输入，保持原请求的样子（OP-81）；不传时照旧。 */ inputsFrozen?: boolean; initialReason?: string; initialRejection?: ConfirmReadConflict | PendingConfirmRejected; returnFocus?: () => HTMLElement | null; measureReason?: (reason: string) => number; getPendingReason?: () => string | undefined; getPendingRecovery?: () => PendingConfirmRecovery | undefined; reviewedFacts?: EditReviewResult["facts"]; getPendingBusinessValue?: () => BusinessFormValue | undefined; auditSink?: "a2" | "local-history"; briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind); onBusinessSelectionChange?: (next: BusinessFormValue) => Promise<BusinessFormSpec | undefined>; onClose: () => void; onConfirm: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => void | Promise<void> }) {
   const surface = useRdSurface();
   const [pendingReason, setPendingReason] = useState(() => getPendingReason?.());
   const pendingRecovery = usePendingConfirmRecovery(pendingReason, getPendingRecovery);
@@ -3970,7 +4020,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const recoverApproval = inlineApproval ? (reason: string) => inlineApproval.recover(reason, businessValue, newVal) : approval?.recover;
   const retryApproval = approvalRecovery === "retry" ? inlineApproval?.retry : undefined;
   const approvalOnlyLookup = approvalRecovery === "lookup" || !!(approvalRecovery && (inlineApproval?.expired || inlineApproval?.queryOnly));
-  const formLocked = submitting || !!readConflict || !!approvalRecovery || pendingReason !== undefined || editReview?.kind === "loading" || editReview?.kind === "conflict";
+  const formLocked = !!inputsFrozen || submitting || !!readConflict || !!approvalRecovery || pendingReason !== undefined || editReview?.kind === "loading" || editReview?.kind === "conflict";
   // 配置型调整:仅当调用方显式传 edit 才提供「目标新值」编辑控件并要求 newVal;纯动作 / 处置(放行 / 冻结 / 驳回 / pause)不传 edit → 仅确认。
   // 去除按动作名猜测的启发式正则(原 isAdjust/select 正则):既防 dispose 名含「调整 / 规则 / 启停…」误弹字段,也防 adjust 名不含触发词漏判;改为 by edit 显式契约。全域调用点已逐一显式传 edit(2026-06 跨域硬化)。
   const spec: EditSpec | null = edit ?? null;
@@ -4480,7 +4530,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
           : <label htmlFor={reasonFieldId}>{approval && !compactFields ? "变更理由" : "操作理由"}{(compareEdit || approval?.heading) && <span aria-hidden="true" style={{ color: "var(--danger)" }}> *</span>}{compactFields ? <span className="muted"> 至少 {reasonMin} 字</span> : `（必填，${reasonMax ? `${reasonMin}–${reasonMax} 字` : `至少 ${reasonMin} 字`}）`}</label>}
         {/* 字数写在框内角落，够不够看按钮的提示，失焦或点过提交才用警告色（DP-06）。 */}
         <div className={surface ? "rd-reason-box" : compactFields ? "g3-reason-box" : undefined}>
-          <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={reasonReadOnly || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "填写调整依据或工单号" : reasonPlaceholder} />
+          <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={reasonReadOnly || inputsFrozen || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "填写调整依据或工单号" : reasonPlaceholder} />
           {surface && <span id={`${reasonFieldId}-count`} className="rd-reason-count">{reasonMax ? `${reasonLength}/${reasonMax}` : `${reasonLength} 字`}</span>}
         </div>
         {pendingReason !== undefined && <div className={surface ? "rd-form-help" : "tiny"} style={surface ? undefined : { marginTop: 7 }}>
@@ -4509,9 +4559,15 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
 const TOAST_KIND_BY_WORDS: readonly (readonly [RegExp, ToastKind])[] = [[/结果未知/, "warn"], [/^已(?!.*但)/, "success"], [/失败|错误/, "error"], [/未确认|待确认|未完成|不能|无法|没有提交/, "warn"]];
 
 /* 保留旧调用契约，反馈交给根布局，页面/抽屉卸载后仍可见。第二个参数写提示类型（CP-70）：成功 success、失败 error、要人注意或结果未知 warn，其余 info。 */
-export function useToast(): [ReactNode, (s: string, kind?: ToastKind) => void] {
+export function useToast(): [ReactNode, (s: string, kind?: ToastKind, replaceKey?: string) => void] {
   const key = useId();
-  const show = useCallback((title: string, kind?: ToastKind) => { useUI.getState().pushToast({ kind: kind ?? TOAST_KIND_BY_WORDS.find(([words]) => words.test(title))?.[1] ?? "info", title, key }); }, [key]);
+  const show = useCallback((title: string, kind?: ToastKind, replaceKey?: string) => {
+    useUI.getState().pushToast({
+      kind: kind ?? TOAST_KIND_BY_WORDS.find(([words]) => words.test(title))?.[1] ?? "info",
+      title,
+      key: replaceKey === undefined ? key : `${key}:${replaceKey}`,
+    });
+  }, [key]);
   return [null, show];
 }
 

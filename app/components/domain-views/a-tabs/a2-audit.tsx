@@ -65,6 +65,7 @@ import {
   F4ApprovalBlockedError,
   a2VoucherReversalResult,
   isA2OutcomeUncertainError,
+  readF4QuotaApprovalConflict,
   rejectA2Operation,
   runA2RetentionNow,
   updateA2MechanismParam,
@@ -102,6 +103,7 @@ import { D5_APPROVAL_OP, D5_DIFF_UNREADABLE, d5Trc20ApprovalBlock, TRC20_CHANGES
 import type { WithdrawalProposalChanges } from "@/lib/admin/withdrawal-proposal-changes";
 import { H7_VOUCHER_APPROVER, H7_VOUCHER_APPROVAL_PERMISSIONS, isH7VoucherApproval } from "@/lib/admin/h7-voucher-approval";
 import { fetchDirectCommandReceiptDetails } from "@/lib/admin/direct-command-receipt";
+import type { BDomainDashboard } from "@/lib/admin/b-client";
 import { recoveryNext } from "@/lib/admin/recovery-next";
 import { displayAdminError, displayAdminReadError, formatAdminApiError, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -109,6 +111,7 @@ import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/expor
 import { adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
 import { RETRY_REJECTED_NEXT, RETRY_REJECTED_STATUS, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import type { CoverageSnapshot } from "../design-kit";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
 import { roleLabel } from "@/lib/nav/console-nav";
@@ -1040,6 +1043,32 @@ function a2ExportReplayRejection(error: unknown) {
   return explicitRejectionCode(error);
 }
 
+// 列表第二行一行放得下的短句；全文在悬停提示和详情的原因区（OP-126、ST-04）。
+const QUOTA_CONFLICT_ROW_NOTE = "上次批准没有执行：额度已经变了，先驳回";
+const F4_QUOTA_APPROVAL_CONFLICT = "额度已经变了，这次没有批准。到「奖励池、名额与排行榜」核对现在的额度，再从列表驳回这条申请。";
+// Keep the rejection across A2 navigation until the browser reloads.
+const quotaApprovalConflicts = new Map<string, string>();
+
+function quotaApprovalConflictText(ticket: Pick<TicketIdentity, "operationCode" | "obj">, cause: unknown): string | undefined {
+  if (ticket.operationCode !== "f_ui_config" || !(cause instanceof Error)
+    || backendCode(cause) !== "HARDWARE_QUOTA_TIER_STALE_OR_MISSING"
+    || !("httpStatus" in cause) || cause.httpStatus !== 409 || !("apiCode" in cause) || cause.apiCode !== 409) return;
+  const quotaCode = /^F\.quota\.tier\.(.+)\.monthlyQuota$/.exec(ticket.obj)?.[1];
+  if (!quotaCode) return;
+  const conflict = readF4QuotaApprovalConflict("details" in cause ? cause.details : undefined, quotaCode);
+  if (!conflict) return F4_QUOTA_APPROVAL_CONFLICT;
+  const { expectedMonthlyQuota, requestedMonthlyQuota, latest } = conflict;
+  if (!latest) return "这档额度已经不存在，这次没有批准。驳回这条申请。";
+  const { monthlyQuota, current } = latest;
+  if (monthlyQuota !== expectedMonthlyQuota) {
+    return `这档额度已经从 ${count(expectedMonthlyQuota)} 台改成 ${count(monthlyQuota)} 台，本月已用 ${count(current)} 台，这次没有批准。驳回这条申请，请申请人按现在的额度重新提。`;
+  }
+  if (requestedMonthlyQuota > monthlyQuota && requestedMonthlyQuota < current) {
+    return `本月已用 ${count(current)} 台，比申请调到的 ${count(requestedMonthlyQuota)} 台还多，这次没有批准。驳回这条申请，请申请人按现在的用量重新提。`;
+  }
+  return F4_QUOTA_APPROVAL_CONFLICT;
+}
+
 /**
  * 后端按业务权限拒绝批准、驳回（validateProposal 回的 A2_BUSINESS_PERMISSION_DENIED:权限码）：写清是权限不够、单子没动，带上后端给的权限码。
  * 这是带原因码的明确拒绝，首次提交照常丢号，不算结果未知（第五轮）。其他专项审批的拒绝码已有各自的中文。
@@ -1228,25 +1257,26 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   ctx: ACtx;
   coverage?: CoverageSnapshot;
   h5CoverageBlock?: string;
-  refreshCoverage: () => Promise<unknown>;
+  refreshCoverage: () => Promise<BDomainDashboard | undefined>;
 }) {
   const { toast, openActionConfirm } = ctx;
   const oldPayoutTickets = useRef(new Set<string>());
   const refusedPayoutReasons = useRef(new Map<string, string>());
-  const [, redrawPayoutBlocks] = useState(0);
+  const e1CoverageRefusalReasons = useRef(new Map<string, string>());
+  const [, redrawApprovalBlocks] = useState(0);
   useEffect(() => {
     try {
       const ids: unknown = JSON.parse(sessionStorage.getItem(F4_OLD_PAYOUT_TICKETS) ?? "[]");
       if (Array.isArray(ids)) {
         ids.filter((id): id is string => typeof id === "string").forEach(id => oldPayoutTickets.current.add(id));
-        redrawPayoutBlocks(value => value + 1);
+        redrawApprovalBlocks(value => value + 1);
       }
     } catch { /* The current tab can still retain new refusals in memory. */ }
   }, []);
   const rememberOldPayout = (ticketId: string) => {
     oldPayoutTickets.current.add(ticketId);
     try { sessionStorage.setItem(F4_OLD_PAYOUT_TICKETS, JSON.stringify([...oldPayoutTickets.current])); } catch { /* In-memory block remains. */ }
-    redrawPayoutBlocks(value => value + 1);
+    redrawApprovalBlocks(value => value + 1);
   };
   const legacyPayoutRefusal = (kind: A2DecisionKind, id: string, op: string | undefined, code: string | undefined) => {
     if (kind !== "approve" || op !== "f4_leaderboard_period_payout" || code !== "F4_LEADERBOARD_PAYOUT_REVIEW_REQUIRED") return false;
@@ -1709,12 +1739,59 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   const refreshAfterWrite = () => Promise.all([loadMain().catch(() => undefined), loadFiltered(appliedRef.current)]);
 
+  const refreshE1ApprovalCoverage = async (w: A2OperationRow, request: A4ActionConfirmReq) => {
+    const lead = fundLead(w);
+    const refused = "上次批准未执行，未新增商品。";
+    const reopen = "关闭确认框后可重新打开核对。";
+    const update = (changes: Partial<Pick<A4ActionConfirmReq, "coverage" | "coverageLead" | "approvalWriteBlock" | "blockedReason" | "amplifies">>) => {
+      openActionConfirm(current => current?.run === request.run ? { ...current, ...changes } : current);
+    };
+    update({ coverage: undefined, coverageLead: lead, amplifies: true, approvalWriteBlock: `${refused}正在核对最新兑付覆盖率和审批状态。` });
+
+    // reload returns the fresh dashboard, even while AView is still rendering its previous snapshot.
+    const [[overview], dashboard] = await Promise.all([refreshAfterWrite(), refreshCoverage()]);
+    const ledger = dashboard?.ledger;
+    const latestCoverage = ledger?.valuationReliable ? ledger : undefined;
+    const belowRedline = !!latestCoverage && (latestCoverage.redlineBreached || latestCoverage.coverageRatio < latestCoverage.redlinePct);
+    const status = ticketStatus(overview ?? null, w.id)?.status;
+    const latestTicket = overview?.operationQueue.find(row => row.id === w.id && row.operationCode === "e1_sku_create");
+    let block: string | undefined;
+    if (status && status !== "pending" && Object.hasOwn(HIST_LABEL, status)) {
+      block = `这张审批单当前为「${HIST_LABEL[status]}」。关闭确认框后查看最新状态。`;
+    } else if (status !== "pending" || latestTicket?.rawStatus !== "pending") {
+      block = "这张审批单的最新状态未确认。关闭确认框并刷新审批列表后再核对。";
+    } else if (!canDecide(latestTicket, "approve")) {
+      block = latestTicket.approveDeniedMessage ?? NO_DECIDE;
+    } else if (!latestCoverage) {
+      block = `兑付覆盖率暂时读不到或估值不可靠。${reopen}`;
+    } else if (belowRedline) {
+      block = "兑付覆盖率低于红线。请到「资金储备与应付款」核对，恢复后重新打开批准框，或驳回。";
+    }
+    update({
+      coverage: belowRedline ? undefined : latestCoverage,
+      coverageLead: belowRedline && latestCoverage
+        ? `${lead}。兑付覆盖率 ${fmtPct(latestCoverage.coverageRatio)}，低于红线 ${fmtConfigPct(latestCoverage.redlinePct)}`
+        : block ? lead : `${refused}${lead}`,
+      blockedReason: undefined,
+      approvalWriteBlock: block ? `${refused}${block}` : undefined,
+    });
+  };
+
+  type RefreshDecisionFailure = (cause: unknown) => Promise<void> | undefined;
+
   /**
    * 先把原操作存好再发（OP-92）；明确被拒丢号，留在确认框；结果未知保号，关框，转成页面上方的待确认条，
    * 这张单在确认前不能再处理（OP-93）。接口成功但读回看不到目标结果，也算结果未知（OP-88）。
    * 重试的是保留下来的原命令时这里不丢号，由 retryPending 按命令类型决定结案还是待人核实（CP-33）。成功并读回到目标状态才解除。
    */
-  const sendCommand = async <T,>(scope: string, extra: A2PendingExtra, prefix: string, send: (key: string) => Promise<T>, confirm: (result: T) => Promise<boolean>, isCurrent = () => true): Promise<"ok" | "unknown"> => {
+  const sendCommand = async <T,>(
+    scope: string,
+    extra: A2PendingExtra,
+    prefix: string,
+    send: (key: string) => Promise<T>,
+    confirm: (result: T) => Promise<boolean>,
+    { isCurrent = () => true, refreshFailure }: { isCurrent?: () => boolean; refreshFailure?: RefreshDecisionFailure } = {},
+  ): Promise<"ok" | "unknown"> => {
     const unknownToast = isDecisionKind(extra.kind) ? DECISION_UNKNOWN_TOAST : UNKNOWN_TOAST;
     const retained = a2Commands.get(scope);
     const key = retained ?? createA2CommandKey(prefix);
@@ -1745,7 +1822,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           ctx.closeActionConfirm?.();
           await refreshRetentionPreview();
         }
-        await refreshAfterWrite();
+        await (refreshFailure?.(cause) ?? refreshAfterWrite());
         if (!isCurrent()) return "unknown";
         if (unknown) { toast(unknownToast, "warn"); return "unknown"; }
         throw cause;
@@ -1767,8 +1844,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     overview.operationQueue.find(item => item.id === id && item.status === status && isSponsorTicket(item))?.sponsorChangeSnapshot
       ?? overview.operationHistory.find(item => item.id === id && item.st === status && isSponsorTicket(item))?.sponsorChangeSnapshot;
 
-  const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator) => {
-    if (kind === "approve" && oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
+  const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator, refreshFailure?: RefreshDecisionFailure) => {
+    if (kind === "approve") {
+      const quotaConflict = quotaApprovalConflicts.get(w.id);
+      if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
+      if (oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
+    }
     let businessResult: F4ApprovalBusinessResult | undefined;
     let receiptBusinessResult: F4ApprovalBusinessResult | undefined;
     let sponsorStale: string | undefined;
@@ -1785,6 +1866,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       try { return await approveA2Operation(w.id, reason, key, w.operationCode, w.createRequestId); }
       catch (cause) {
         if (sponsorApproval && backendCode(cause) === "SPONSOR_CHANGE_STALE") return null;
+        const quotaConflict = quotaApprovalConflictText(w, cause);
+        if (quotaConflict) {
+          quotaApprovalConflicts.set(w.id, quotaConflict);
+          redrawApprovalBlocks(value => value + 1);
+        }
         legacyPayoutRefusal(kind, w.id, w.operationCode, backendCode(cause));
         throw cause;
       }
@@ -1815,6 +1901,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       receiptBusinessResult = receipt.businessResult;
       return !!decided || !!history;
     },
+    { refreshFailure },
     );
     if (outcome === "unknown" && createApproval) {
       const retained = a2Commands.list().find(row => row.fingerprint === `approve|${w.id}`);
@@ -1882,7 +1969,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         void refreshAfterWrite();
         return true;
       },
-      isExportSessionCurrent,
+      { isCurrent: isExportSessionCurrent },
     );
     if (isExportSessionCurrent() && outcome === "ok" && box.fileName) toast(`已下载 ${box.fileName}`, "success");
     return outcome;
@@ -1964,14 +2051,15 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (!afterRefusedRetry) decisionRetryRefusals.current.delete(record.commandKey);
       // 过了 24 小时，查无也不能重试：这句换成过期那句（OP-153）。
       notePending(record, check === "notFound" && isRetryExpired(record) ? RETRY_EXPIRED
-        : DECISION_CHECK[check].text!(DECISION_VERB[kind], decisionRetryRefusals.current.has(record.commandKey)), check);
+        : DECISION_CHECK[check].text!(DECISION_VERB[kind], decisionRetryRefusals.current.has(record.commandKey)
+          || (check === "notFound" && !canOfferRetry(record))), check);
     }
     await refreshAfterWrite();
     return receipt;
   };
 
   /** 重试也是写操作，按这个账号现在的权限判断，和原入口一样（OP-124）。读回核对不受影响。 */
-  const canRetry = (record: A2PendingCommand) => {
+  const canOfferRetry = (record: A2PendingCommand) => {
     if (!isPendingCommandOwnedBy(record)) return false;
     if (isRetiredExportApproval(record.operationCode)
       || main?.operationQueue.some(w => w.id === record.target && isRetiredExportApproval(w.operationCode))) return false;
@@ -1981,9 +2069,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (queued) return canWithdraw(queued);
       // 单子不在队列里时按保存的动作认；旧记录没存动作的改级单分不清是不是 V8 晋升，先查询，读回后再重试。
       if (record.operationCode !== "f_vrank_override") return canPropose;
-      return !!record.action && (isV8PromotionAction(record.operationCode, record.action) ? canMakeV8 : canPropose);
+      if (!record.action) return canMakeV8 || canPropose;
+      return isV8PromotionAction(record.operationCode, record.action) ? canMakeV8 : canPropose;
     }
-    if (record.kind === "approve" && oldPayoutTickets.current.has(record.target)) return false;
     if (record.kind === "param" || record.kind === "retention") return canWrite;
     if (record.kind === "export") return canExport;
     const queued = recordTicket(record);
@@ -2014,7 +2102,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       replayBlock: isDecisionKind(record.kind) && !notFound ? "needs-not-found" : undefined,
     });
     if (next.kind === "expired") return RETRY_EXPIRED;
-    if (!canRetry(record)) return RETRY_NO_PERMISSION;
+    if (!canOfferRetry(record)) return RETRY_NO_PERMISSION;
+    const quotaConflict = record.kind === "approve" ? quotaApprovalConflicts.get(record.target) : undefined;
+    if (quotaConflict) return quotaConflict;
+    if (record.kind === "approve" && oldPayoutTickets.current.has(record.target)) return F4_PAYOUT_REVIEW_REQUIRED;
+    if (record.kind === "withdraw" && record.operationCode === "f_vrank_override" && !record.action && !recordTicket(record)) {
+      return "这条旧记录缺少原动作，请先核对原审批单。";
+    }
     const d5Block = d5RetryBlock(record);
     if (d5Block) return d5Block;
     const amount = retryAmount(record);
@@ -2087,7 +2181,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (isPermissionDenied(cause)) announcePermissionDenied();
       const code = backendCode(cause);
       const approvalReason = cause instanceof F4ApprovalBlockedError ? `${f4ResultReason(cause.result)}，批准没有执行`
-        : record.kind === "approve" ? approvalRefusedText(record.operationCode ?? recordTicket(record)?.operationCode, code) : undefined;
+        : record.kind === "approve" ? quotaApprovalConflicts.get(record.target) ?? approvalRefusedText(record.operationCode ?? recordTicket(record)?.operationCode, code) : undefined;
       const why = (approvalReason
         ?? (record.kind === "approve" || record.kind === "reject" ? decisionDeniedText(record.kind, cause, true) : undefined) ?? displayAdminError(cause)).replace(/[。.]$/, "");
       if (!a2Commands.list().some(row => row.commandKey === record.commandKey)) {
@@ -2187,6 +2281,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     if (kind === "approve" && (w.phoneCalibrationError || w.ambassadorMaterialError)) return w.phoneCalibrationError ?? w.ambassadorMaterialError;
     if (kind === "approve" && isSponsorTicket(w) && !w.sponsorChangeSnapshot?.preview.advisor) return "这张审批单的变更内容加载失败，请刷新后再看。";
     if (!canDecide(w, kind)) return (kind === "approve" ? w.approveDeniedMessage : w.rejectDeniedMessage) ?? NO_DECIDE;
+    const quotaConflict = kind === "approve" ? quotaApprovalConflicts.get(w.id) : undefined;
+    if (quotaConflict) return quotaConflict;
     if (kind === "approve" && w.operationCode === D5_APPROVAL_OP) {
       const block = d5Trc20ApprovalBlock(w.before, w.after);
       if (block) return d5Trc20Reason(block, false);
@@ -2410,6 +2506,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const approveRequest = (w: A2OperationRow): A4ActionConfirmReq => {
     const name = approvalActionName(w);
     const f4Payout = w.operationCode === "f4_pool_settle" || w.operationCode === "f4_leaderboard_period_payout";
+    const e1Create = w.operationCode === "e1_sku_create";
     const draftKey = `${session?.adminId}:${w.id}`;
     const v8Promotion = isV8PromotionTicket(w);
     const coverageMode = approvalCoverageMode(w);
@@ -2556,7 +2653,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       requiresH5ApprovalCoverage,
       blockedReason: oldPayoutBlock ?? (fund?.waitsForLatestRead ? undefined : coverageBlock),
       buttonDisabledReason: fund?.waitsForLatestRead && !oldPayoutBlock ? latestReadBlock : undefined,
-      initialReason: f4Payout ? refusedPayoutReasons.current.get(draftKey) : undefined,
+      initialReason: f4Payout ? refusedPayoutReasons.current.get(draftKey) : e1Create ? e1CoverageRefusalReasons.current.get(draftKey) : undefined,
       reasonMin,
       reasonMax: 200,
       confirmLabel: "确认批准",
@@ -2567,15 +2664,26 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         if (oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
         const block = w.operationCode === D5_APPROVAL_OP ? d5Trc20ApprovalBlock(w.before, w.after) : undefined;
         if (block) throw new Error(d5Trc20Reason(block, false));
+        let e1CoverageRefused = false;
         try {
-          const { outcome, businessResult, sponsorStale } = await runDecision("approve", w, reason);
+          const { outcome, businessResult, sponsorStale } = await runDecision("approve", w, reason, operator, e1Create ? cause => {
+            if (backendCode(cause) !== "COVERAGE_BELOW_REDLINE" || !(cause instanceof Error
+              && "apiCode" in cause && cause.apiCode === 409 && "status" in cause && cause.status === 409)) return;
+            e1CoverageRefused = true;
+            e1CoverageRefusalReasons.current.set(draftKey, reason);
+            return refreshE1ApprovalCoverage(w, request);
+          } : undefined);
           if (outcome === "ok") {
+            if (e1Create) e1CoverageRefusalReasons.current.delete(draftKey);
             if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
             else if (businessResult) toast(`${w.id} 已批准，${f4ApprovalResultText(businessResult)}`, businessResult.status === "NOT_EXECUTED" ? "info" : "success");
             else decisionToast("approve", w.id);
             setTicketId(null);
           }
         } catch (cause) {
+          if (e1CoverageRefused) return false;
+          const quotaConflict = quotaApprovalConflicts.get(w.id);
+          if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
           const code = cause instanceof F4ApprovalBlockedError ? cause.result.reasonCode : backendCode(cause);
           if (f4Payout && (code === "F4_LEADERBOARD_PAUSED" || code === "COVERAGE_BELOW_REDLINE")) {
             refusedPayoutReasons.current.set(draftKey, reason);
@@ -2678,7 +2786,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const blocked = decideBlock(w, kind);
     if (blocked) { toast(blocked, "warn"); return; }
     if (kind === "approve" && ticketId !== w.id) readF5Current(f5RecordIds(fundTicket(w)), true);
-    openActionConfirm(kind === "approve" ? approveRequest(w) : kind === "reject" ? rejectRequest(w) : withdrawRequest(w));
+    const request = kind === "approve" ? approveRequest(w) : kind === "reject" ? rejectRequest(w) : withdrawRequest(w);
+    openActionConfirm(request);
+    if (kind === "approve" && w.operationCode === "e1_sku_create" && e1CoverageRefusalReasons.current.has(`${session?.adminId}:${w.id}`)) {
+      void refreshE1ApprovalCoverage(w, request);
+    }
   };
 
   /* 导出：按已查询的条件（appliedFilter），和其他写操作一样先存原命令（M2）。能不能导按后端查到的结果判断（M4）。 */
@@ -2919,12 +3031,15 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const amount = retryAmount(record);
     const note = pendingNotes[record.commandKey];
     const check = note?.check ? DECISION_CHECK[note.check] : undefined;
+    const showRetry = canOfferRetry(record);
     const sealed = record.kind === "approve" && (record.operationCode === "i5_disclosure_publish" || record.operationCode === "i4_disclosure_publish");
     const d5Block = d5RetryBlock(record);
     const exportNext = record.kind === "export" ? exportRecoveryNext(record) : undefined;
-    const next = exportNext ?? (expired ? RETRY_EXPIRED : d5Block
+    const recoveryHint = showRetry ? RECOVERY_HINT[record.kind] : "可在「操作记录」里按单号核对。";
+    const nextStep = showRetry && d5Block
       ? `${d5Block}。点「查询原操作」看这次批准执行没有，或点「在操作记录里查看」。`
-      : RECOVERY_HINT[record.kind]);
+      : recoveryHint;
+    const next = exportNext ?? (expired ? RETRY_EXPIRED : nextStep);
     // 导出行分三种：原号重试被拒、已过期、还能按原操作重试，标签和那句话各说各的（OP-152、OP-153）。
     const exportState = record.kind !== "export" ? undefined
       : exportNext === RETRY_REJECTED_NEXT ? "rejected" : exportNext === RETRY_EXPIRED ? "expired" : "unknown";
@@ -2943,7 +3058,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       actions: <>
         <Button size="sm" disabled={!!submitting} onClick={() => void verifyPending(record)}>{record.kind === "param" ? "读取当前值" : record.kind === "retention" ? "读取最近清理" : "查询原操作"}</Button>
         {/* 导出过期或重试被拒后不能再重试：收起，不留灰按钮（和 J3 一样，OP-93 第 7 项）；下一步写在这一行。 */}
-        {exportState !== "expired" && exportState !== "rejected" && <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>}
+        {showRetry && exportState !== "expired" && exportState !== "rejected" && <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>}
         {retryRejected.includes(record.commandKey) && <Button size="sm" variant="ghost" disabled={!!submitting} onClick={() => setReleasing(record)}>核实后解除</Button>}
       </>,
       detail: <>
@@ -3053,16 +3168,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const { action: name, object } = approvalTitleParts(w);
                   // 和首页、消息中心同一个判断（approvalChangeSummary）；objectText 认不出时原样返回系统键（current、配置键），这种不写。
                   const showObject = approvalShownObject(w);
+                  const quotaConflict = canDecide(w, "approve") ? quotaApprovalConflicts.get(w.id) : undefined;
                   return (
                     <Tr key={w.id} selected={w.id === ticketId} onOpen={() => { if (!submitting) setTicketId(w.id); }}>
                       <Td sticky="start"><Cell main={name} sub={showObject ? object : undefined} title={`${name}\n对象：${object || "—"}\n${w.id} · ${bizTime(w.rawTs, w.ts)}（${zone}）${isH7VoucherApproval(w.operationCode) ? `\n谁能批准：${approvalExecutorLabel(w)}` : ""}`} /></Td>
                       <Td><Cell main={change.main} sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
-                      <Td fit={!showActions}><Cell main={markers(w)} sub={w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
-                        : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined}
-                        title={w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
-                          : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined} /></Td>
+                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
+                        : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
+                        title={quotaConflict ?? (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
+                          : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
                       {showActions && <Td sticky="end" fit><span className="rd-row-actions">{rowActions(w)}</span></Td>}
                     </Tr>
                   );
@@ -3271,7 +3387,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     : shown.retiredOperation ? RETIRED_OPERATION_COPY
       : shown.phoneCalibrationError ?? shown.ambassadorMaterialError
         ?? (isMine(shown) ? OWN_TICKET_REASON : !shownCanApprove ? shown.approveDeniedMessage ?? NO_DECIDE
-          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : shownD5Block ?? h5ApproveBlock(shown)));
+          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? h5ApproveBlock(shown)));
   const shownK1 = shown ? k1TicketView(shown) : undefined;
   const shownA1Impact = shown ? a1StatusImpact(shown) : undefined;
   const shownTitle = shown ? approvalTitleParts(shown) : undefined;

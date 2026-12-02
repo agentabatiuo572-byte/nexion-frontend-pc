@@ -8,16 +8,18 @@
 import { fConfirmRecovery, pendingConfirmError } from "./f-recovery-state";
 import { useState } from "react";
 import { CircleHelp, Clock3, LockOpen, Zap, Lock } from "lucide-react";
-import { Change, DiffField, Fact, Facts, Field, Input, KeepText, Notice, Select, StatusTag } from "@/app/components/rd";
+import { Change, ConflictBar, DiffField, Fact, Facts, Field, Input, KeepText, Notice, Select, StatusTag } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { A2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { F1_PROPOSAL_LOOKUP_FIRST } from "@/lib/admin/f1-approval";
 import { fetchF1VRankOverview } from "@/lib/admin/f1-client";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
+import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
+import { rebaseFValues } from "@/lib/admin/f-reconfirmation";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import {
-  canRetryF1PolicyProposal, f1PolicyRecovery, f1ConditionLabels, f1PolicyInitialForm, f1PolicyInputError, f1PolicyNeedsApproval,
+  canRetryF1PolicyProposal, f1PolicyRecovery, f1ConditionLabels, equalF1PolicyValue, f1PolicyEdits, f1PolicyHasChange, f1PolicyInitialForm, f1PolicyInputError, f1PolicyNeedsApproval,
   formatF1ExactAmount, isF1FundReward, pendingF1Policy, submitF1Policy, type F1PolicyDraft, type F1PolicyEditor, type F1ConditionField,
 } from "@/lib/admin/f1-policy-change";
 import type { OpsVRankRewardItem } from "@/lib/admin/platform-types";
@@ -26,14 +28,10 @@ import { SUPER_APPROVER, safeCustomLabel } from "./f1-shared";
 import { amountDisplay } from "@/lib/format";
 
 const typeLabels = { usdt: "USDT（资金）", uvt: "UVT（资金）", voucher: "券", sku: "商品", custom: "自定义奖品" };
-const REBASED = "没有保存：已按刚读到的值重算，核对后再提交。";
 // 后端这两句共用、不带对象；在 F1 里说清是这一级被占着，以及什么时候能改。
 const LOCKED = "没有保存：这一级有申请在等审批，批准、驳回或撤回后再改。";
-// 框里已经重读过、填的值保留：不再叫运营去重新读取。
-const REREAD: Record<string, string> = {
-  VRANK_POLICY_VERSION_CONFLICT: "没有保存：别人刚改过这一级，页面已重读；核对后再确认。",
-  VRANK_POLICY_REVISION_REQUIRED: "没有保存：页面已重读这一级的设置；核对后再确认。",
-};
+const READ_REQUIRED = new Set(["VRANK_POLICY_VERSION_CONFLICT", "VRANK_POLICY_REVISION_REQUIRED", "A2_CONFIRMATION_REQUIRED"]);
+const NO_CHANGE = "新值和现在一样，改了才能保存。";
 const valueLabel = (value: string) => value === "NONE" ? "未设置" : formatF1ExactAmount(value);
 const UNIT: Record<string, string> = { selfBuy: "点", teamGv: "点", directRefs: "人", legCount: "个" };
 /** 框上写的名字（新口径，画板 B3）；记进操作记录的名字仍用 f1ConditionLabels，请求不变。 */
@@ -47,23 +45,26 @@ export function f1RewardPolicyLabel(item: OpsVRankRewardItem, ctx: Pick<FViewCtx
   return safeCustomLabel(item.custom);
 }
 
+const ORIGINAL_SETTLED = "原操作已处理，请关闭弹窗并刷新后再操作。";
+
 export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChange, draft, pendingApproval = false }: { editor: F1PolicyEditor; ctx: FViewCtx; onClose: () => void; onPendingChange: () => void; draft?: F1PolicyDraft; pendingApproval?: boolean }) {
   const session = useAdminAuth((state) => state.session);
   const [owner] = useState(session?.adminId);
   const [opening, setOpening] = useState(() => {
     try {
       const pending = owner === undefined ? undefined : pendingF1Policy(owner, requested);
-      return { pending, error: requested.recoveryCommandKey && pending?.commandKey !== requested.recoveryCommandKey ? "原移除操作已处理，请关闭弹窗后核对当前奖励。" : undefined };
+      return requested.recoveryCommandKey && pending?.commandKey !== requested.recoveryCommandKey
+        ? { pending: undefined, error: ORIGINAL_SETTLED } : { pending, error: undefined };
     }
     catch { return { pending: undefined, error: "原操作内容不完整，请到操作记录核对后处理。" }; }
   });
-  const [baseline, setBaseline] = useState(requested);
-  const [baselineReady, setBaselineReady] = useState(true);
-  const [baselineRevision, setBaselineRevision] = useState(0);
+  const [review, setReview] = useState({ editor: requested, form: draft?.form, previous: undefined as F1PolicyEditor | undefined, revision: 0 });
+  const [conflict, setConflict] = useState<{ code: string; form: BusinessFormValue }>();
+  const baselineReady = !conflict;
   const canWrite = session?.adminId === owner && !!session?.authorities.includes("network_f1_write");
   const proposalQueryOnly = !!opening.pending?.original.approval && (!canWrite || !canRetryF1PolicyProposal(opening.pending));
-  const editor = opening.pending?.original.editor ?? baseline;
-  const form = opening.pending?.original.form ?? draft?.form ?? f1PolicyInitialForm(editor);
+  const editor = opening.pending?.original.editor ?? review.editor;
+  const form = opening.pending?.original.form ?? review.form ?? f1PolicyInitialForm(editor);
   const isCondition = editor.action === "threshold", remove = editor.action === "reward_remove";
   const condition = editor.field as F1ConditionField;
   const fieldLabel = isCondition ? f1ConditionLabels[condition] : "奖励";
@@ -74,23 +75,45 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     : `${editor.row.v} · ${remove ? "移除奖励" : editor.action === "reward_add" ? "新增奖励" : "编辑奖励"}`;
   const title = opening.pending ? `${editor.row.v} 的原操作` : isCondition ? `调整 ${editor.row.v} 的${DISPLAY[condition] ?? fieldLabel}`
     : remove ? `移除 ${editor.row.v} 的奖励` : editor.action === "reward_add" ? `给 ${editor.row.v} 添加奖励` : `编辑 ${editor.row.v} 的奖励`;
-  const disabledReason = opening.error ?? (!opening.pending && (!baselineReady || ctx.f1Loading || ctx.f1Error || ctx.vrankRows.length === 0) ? "请先成功重新读取会员等级。" : undefined) ?? (!canWrite
+  const disabledReason = opening.error ?? (!opening.pending && (ctx.f1Loading || ctx.f1Error || ctx.vrankRows.length === 0) ? "请先成功重新读取会员等级。" : undefined) ?? (!canWrite
     ? "当前账号没有这项操作的权限，请关闭弹窗后重新核对。"
     : opening.pending && !opening.pending.original.approval && opening.pending.expiresAt <= Date.now()
       ? "原操作已过期，请到操作记录核对，勿重复提交。" : undefined);
-  const pending = () => opening.error || owner === undefined ? undefined : pendingF1Policy(owner, editor);
+  const pending = () => {
+    const record = opening.error || owner === undefined ? undefined : pendingF1Policy(owner, editor);
+    return !requested.recoveryCommandKey || record?.commandKey === requested.recoveryCommandKey ? record : undefined;
+  };
   const requireSession = (write = true) => {
     const current = useAdminAuth.getState().session;
     if (!current || current.adminId !== owner || write && !current.authorities.includes("network_f1_write")) throw new Error("当前账号没有这项操作的权限，请关闭弹窗后重新核对。");
     return current;
   };
+  const readLatest = async () => {
+    if (!conflict) return;
+    requireSession(false);
+    const active = await fetchF1VRankOverview();
+    requireSession(false);
+    const row = active.rows.find(item => item.v === editor.row.v);
+    const reward = editor.reward && active.rewards[editor.row.v]?.find(item => item.id === editor.reward!.id);
+    ctx.acceptF1PolicyOverview(active);
+    if (!row?.policyRevision || !/^[0-9a-f]{64}$/.test(row.policyRevision) || (editor.reward && !reward)
+      || (conflict.code === "VRANK_POLICY_VERSION_CONFLICT" && row.policyRevision === editor.row.policyRevision)) {
+      throw new Error("VRANK_POLICY_REVISION_REQUIRED");
+    }
+    const latest = { ...editor, row, reward, valuation: active.rewardValuationUsdtPerUvt, approvalRequired: false };
+    const rebuilt = rebaseFValues(f1PolicyInitialForm(editor), f1PolicyEdits(editor, conflict.form),
+      f1PolicyInitialForm(latest), equalF1PolicyValue);
+    setReview(current => ({ editor: latest, form: rebuilt, previous: editor, revision: current.revision + 1 }));
+    setConflict(undefined);
+  };
   const submit = async (reason: string, values: BusinessFormValue, mode: "submit" | "lookup" | "retry-original") => {
     const current = requireSession(mode !== "lookup");
-    if (opening.pending && requested.recoveryCommandKey && pending()?.commandKey !== requested.recoveryCommandKey) throw new Error("原移除操作已处理，请关闭弹窗后核对当前奖励。");
+    if (requested.recoveryCommandKey && !pending()) throw new Error(ORIGINAL_SETTLED);
     if (mode === "submit") {
-      if (!baselineReady) throw new Error("请先成功重新读取会员等级。");
+      if (disabledReason || conflict || pendingApproval) throw new Error(disabledReason ?? (pendingApproval ? LOCKED : "请先成功重新读取会员等级。"));
       const error = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions);
       if (error) throw new Error(error);
+      if (!f1PolicyHasChange(editor, values)) throw new Error(NO_CHANGE);
     }
     const previous = pending();
     if (mode !== "submit") ctx.invalidateF1();
@@ -104,33 +127,12 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         await ctx.refreshF1();
       } else if (pending()) {
         setOpening({ pending: pending(), error: undefined });
-      } else if (!previous && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode)) {
-        // A first rejected write has no retained command. Rebase the open dialog,
-        // including reward valuation and the revision used by a later proposal.
-        setBaselineReady(false);
-        setBaselineRevision(value => value + 1);
-        ctx.invalidateF1();
-        const active = await fetchF1VRankOverview().catch(() => null);
-        requireSession(false);
-        const row = active?.rows.find(item => item.v === editor.row.v);
-        const reward = editor.reward && active?.rewards[editor.row.v]?.find(item => item.id === editor.reward!.id);
-        if (active && row && (!editor.reward || reward)) {
-          setBaseline({ ...editor, row, reward, valuation: active.rewardValuationUsdtPerUvt, approvalRequired: false });
-          ctx.acceptF1PolicyOverview(active);
-          setBaselineReady(true);
-          // 读回的值或估值变了：后端那句拒绝是按旧值说的，换成现状（数字在「刚被改过」那一行）。没变就照旧给后端的原因。
-          const rewardKey = (item?: typeof reward) => item ? JSON.stringify([item.type, item.amountText, item.voucherId, item.skuId, item.custom]) : "";
-          const moved = isCondition ? (editor.row[editor.field!] ?? "") !== (row[editor.field!] ?? "")
-            : rewardKey(editor.reward) !== rewardKey(reward || undefined) || editor.valuation !== active.rewardValuationUsdtPerUvt;
-          if (moved && !locked) throw new Error(REBASED);
-          const reread = REREAD[failure.backendMessage ?? ""];
-          if (reread) throw Object.assign(new Error(reread), { httpStatus: failure.httpStatus, apiCode: failure.apiCode });
-        } else {
-          // Keep the existing read-failure lock; neither direction nor submission
-          // may use the rejected snapshot if its replacement could not be read.
-          ctx.invalidateF1("请先成功重新读取会员等级。");
-        }
+      } else if (!previous && failure.backendMessage && READ_REQUIRED.has(failure.backendMessage)
+        && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode)) {
+        setConflict({ code: failure.backendMessage, form: values });
+        ctx.invalidateF1(ADMIN_ERROR_MESSAGES[failure.backendMessage]);
       }
+      if (locked) void ctx.refreshF1Approvals();
       if (locked) throw Object.assign(new Error(LOCKED), { httpStatus: failure.httpStatus, apiCode: failure.apiCode });
       throw error;
     } finally { onPendingChange(); }
@@ -164,7 +166,8 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     kind: "multi-field", fields,
     amplifies: (values) => baselineReady && f1PolicyNeedsApproval(editor, values),
     feedback: (values) => {
-      const error = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions);
+      const error = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions)
+        ?? (f1PolicyHasChange(editor, values) ? undefined : NO_CHANGE);
       return { message: error ?? "", invalid: !!error };
     },
   };
@@ -200,12 +203,12 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
         ? `调低是放宽：提交审批，${SUPER_APPROVER}（需有审批批准权限）批准后才生效，你自己不能批。调高或不变是收紧：确认后立即生效。`
         : `增加资金奖励（加金额、改成资金、按 UVT 现价折算后变多）要提交审批，${SUPER_APPROVER}（需有审批批准权限）批准后才生效。其余改动确认后立即生效。`}>
         {isCondition ? "调低要批准 · 调高立即生效" : "增加资金要批准 · 其余立即生效"}</StatusTag>;
-  // 第一次被拒后已按重读的当前值重算：值或估值变了时说一句，免得运营以为还是打开时的值（红色那句是按旧值判断的）。
+  // Compare the rejected baseline with the explicitly loaded snapshot.
   const withUnit = (raw: string) => `${valueLabel(raw)}${UNIT[condition] ? ` ${UNIT[condition]}` : ""}`;
-  const changes = !opening.pending && baselineReady && baselineRevision > 0 ? isCondition
-    ? [(requested.row[editor.field!] ?? "") !== (editor.row[editor.field!] ?? "") && `打开时 ${withUnit(requested.row[editor.field!] ?? "")}，现在 ${withUnit(editor.row[editor.field!] ?? "")}`]
-    : [requested.reward && editor.reward && f1RewardPolicyLabel(requested.reward, ctx) !== currentLabel && `打开时 ${f1RewardPolicyLabel(requested.reward, ctx)}，现在 ${currentLabel}`,
-      requested.valuation !== editor.valuation && `UVT 估值 ${requested.valuation ?? "—"} → ${editor.valuation ?? "—"} USDT`] : [];
+  const changes = !opening.pending && baselineReady && review.previous ? isCondition
+    ? [(review.previous.row[editor.field!] ?? "") !== (editor.row[editor.field!] ?? "") && `打开时 ${withUnit(review.previous.row[editor.field!] ?? "")}，现在 ${withUnit(editor.row[editor.field!] ?? "")}`]
+    : [review.previous.reward && editor.reward && f1RewardPolicyLabel(review.previous.reward, ctx) !== currentLabel && `打开时 ${f1RewardPolicyLabel(review.previous.reward, ctx)}，现在 ${currentLabel}`,
+      review.previous.valuation !== editor.valuation && `UVT 估值 ${review.previous.valuation ?? "—"} → ${editor.valuation ?? "—"} USDT`] : [];
   const rebased = changes.filter(Boolean).join("；");
   const facts = <Facts>
     {rebased && <Fact k="刚被改过" tone="warn"><KeepText text={rebased} /></Fact>}
@@ -220,6 +223,10 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
       : { impact: "改的是升级时发什么，只影响以后的发放；已经发出的奖励和账本不变。", check: "核对奖励类型和金额或名字；理由写清依据或工单号。" };
 
   return <OperationConfirmModal
+    key={review.revision}
+    inputsFrozen={!!conflict}
+    blockedReason={conflict && <ConflictBar message={ADMIN_ERROR_MESSAGES[conflict.code]} onRead={readLatest} />}
+    buttonDisabledReason={pendingApproval && !opening.pending ? LOCKED : undefined}
     briefKind="config"
     icon={isCondition ? "sliders" : undefined}
     action={action}
@@ -235,7 +242,6 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     coverage={ctx.f1Coverage}
     coverageLead={isCondition ? "放宽晋升条件会让更多人升级、拿到晋级奖励" : "增加资金奖励会让平台多付钱"}
     businessForm={businessForm}
-    businessFormRevision={baselineRevision}
     getPendingReason={() => pending()?.original.reason}
     getPendingBusinessValue={() => pending()?.original.form}
     getPendingRecovery={() => {

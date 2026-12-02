@@ -415,6 +415,10 @@ function riskFlags(flags: unknown, showsCases: boolean) {
   }).filter(Boolean).join(" · ") || "无";
 }
 
+/** 支付商撤销状态的显示名（BUG-762，02 OP-85、05 TX-32）。后端只写 PENDING、CONFIRMED、FAILED；没见过的值不猜，写「状态未知」（03 ST-45）。 */
+const PSP_REVOKE_TEXT: Record<string, string> = { PENDING: "等待支付商确认", CONFIRMED: "支付商已确认撤销", FAILED: "撤销失败" };
+const pspRevokeText = (value: unknown) => { const code = asText(value, "").trim().toUpperCase(); return code ? PSP_REVOKE_TEXT[code] ?? "状态未知" : "—"; };
+
 const revokeUnfinished = (method: UserPaymentMethod) => method.status !== "BOUND" && !!method.pspRevokeStatus && !/^(revoked|confirmed|success|succeeded|done|completed)$/i.test(method.pspRevokeStatus);
 
 /** width 是这一列占表格的比例，列多、内容短的表给，空白不挤到一列后面（rubric 31）。time 是时间列：一张表的第一个时间列列头写时区，每块只写一次，跟业务时区（TX-25）。 */
@@ -527,8 +531,8 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
   payment: { title: "支付方式", sub: (row) => `${asText(row.brand)} ···· ${asText(row.last4)}`, facts: (row) => [
     ["状态", paymentTag(row)], ["提供商", asText(row.provider)], ["有效期", asText(row.expiryLabel, "无到期信息")],
     ["历史试用关联", row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : "否"],
-    ["解绑时间", shortTime(row.unboundAt)], ["支付商撤销状态", asText(row.pspRevokeStatus)], ["撤销请求编号", asText(row.revokeCommandNo)],
-    ["重试次数", asText(row.revokeAttempts)], ["撤销时限", shortTime(row.revokeDeadlineAt)], ["最近错误", asText(row.revokeLastError)],
+    ["解绑时间", shortTime(row.unboundAt)], ["支付商撤销状态", pspRevokeText(row.pspRevokeStatus)], ["撤销请求编号", asText(row.revokeCommandNo)],
+    ["重试次数", asText(row.revokeAttempts)], ["撤销时限", shortTime(row.revokeDeadlineAt)], ["最近错误", row.revokeLastError ? displayAdminError(String(row.revokeLastError)) : "—"],
   ] },
   deposit: DEPOSIT_RECORD,
   topup: LATEST_DEPOSIT_RECORD,
@@ -1938,9 +1942,9 @@ export default function UserDetailPage() {
               {revokeScanFailed && (paymentLoading ? <p className="rd-note" role="status">正在重新读取撤销状态…</p> : <Notice tone="warn">撤销状态读取失败：已解绑的卡有没有撤销完暂时无法确认，点这一行的「刷新」重读。</Notice>)}
               {unfinishedRevokes.map((method) => (
                 <Notice key={method.id} tone={method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? "danger" : "warn"} title={`${method.brand} ···· ${method.last4}`}>
-                  我们这边已解绑，但支付商那边{method.pspRevokeStatus === "FAILED" ? "撤销失败" : "还在处理"}，这张卡仍可能被扣款，还不算彻底解绑。
+                  我们这边已解绑，但支付商那边{method.pspRevokeStatus === "FAILED" ? "撤销失败" : method.pspRevokeStatus === "PENDING" ? "还在处理" : "的撤销状态未知"}，这张卡仍可能被扣款，还不算彻底解绑。
                   {method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? " 已超时，请立即联系主管。" : ""}
-                  <Explain label="撤销详情" content={[method.revokeCommandNo && `命令 ${method.revokeCommandNo}`, method.revokeAttempts && `已重试 ${method.revokeAttempts} 次`, method.revokeLastError].filter(Boolean).join(" · ") || "暂无更多信息"} />
+                  <Explain label="撤销详情" content={[method.revokeCommandNo && `命令 ${method.revokeCommandNo}`, method.revokeAttempts && `已重试 ${method.revokeAttempts} 次`, method.revokeLastError && displayAdminError(method.revokeLastError)].filter(Boolean).join(" · ") || "暂无更多信息"} />
                 </Notice>
               ))}
               <RecordTable label="支付方式" rows={methods} columns={paymentColumns} empty={paymentLoading || paymentConditionStale ? "正在加载支付方式…" : "该用户暂无支付方式"} {...recordProps("payment")} />

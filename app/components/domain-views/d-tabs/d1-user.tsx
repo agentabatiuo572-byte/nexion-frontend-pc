@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { User } from "lucide-react";
 import { useRef } from "react";
 import { Cell, Explain, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -19,9 +20,11 @@ const nickOf = (row: D1UserIdentity) => row.nickname?.trim() || undefined;
 /** 没有昵称写弱化的「—」（TX-31），看得见但不和真实昵称一样重。 */
 export const NoNick = () => <span className="d1-none">—</span>;
 
-/** 旁边有名字，读屏不读头像（CP-51）；只读展示：读不到图只露首字，不出重试。 */
+/** 旁边有名字，读屏不读头像（CP-51）；只读展示：读不到图只露首字，不出重试。没有昵称时圆里放人形图标，不拿「用户」两字的首字充数。 */
 function UserAvatar({ row, size }: { row: D1UserRow; size: number }) {
-  return <span className="d1-user-avatar"><SupportAvatar readOnly name={nickOf(row) || "用户"} path={row.avatarRef ?? undefined} size={size} /></span>;
+  const nick = nickOf(row);
+  return <span className="d1-user-avatar"><SupportAvatar readOnly name={nick || "用户"} path={row.avatarRef ?? undefined} size={size}
+    placeholder={nick ? undefined : <User aria-hidden size={Math.round(size * 0.5)} strokeWidth={1.75} />} /></span>;
 }
 
 /** 有一行带专属客服的键就是新后端，整列出现；旧后端整列不出（同 D4）。 */
@@ -61,13 +64,6 @@ export function D1AdvisorCell({ name }: { name?: string | null }) {
   const cut = name.trim().lastIndexOf(" ");
   return <Cell title={name} main={<span className="d1-mid">{cut <= 0 ? <span className="d1-mid-head rd-cell-clip">{name}</span>
     : <><span className="d1-mid-head rd-cell-clip">{name.slice(0, cut)}</span><span className="d1-mid-tail">{"\u00a0"}{name.slice(cut + 1).trim()}</span></>}</span>} />;
-}
-
-/** 只能放文字的地方（确认框的说明句、下拉选项）：和 D1UserText 同一个顺序。 */
-export function d1UserLabel(row: D1UserRow): string {
-  if (row.userNo === undefined) return `${row.userId}${row.unreadable ? `（${UNREADABLE}）` : ""}`;
-  const nick = nickOf(row);
-  return nick ? `${operatorNicknameText(nick)} ${row.userNo}` : row.userNo;
 }
 
 /** 确认框和别处一行写用户：新后端「昵称 用户编码」（同 D2），旧后端用户号；编号一律等宽（TX-28）。

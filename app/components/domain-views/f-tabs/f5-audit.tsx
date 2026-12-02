@@ -188,19 +188,24 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     load({ ...applied, kind: nextKind || undefined, cursor: undefined, limit: "20" });
   };
 
-  /** 页级提示「看待追回」：流水只看待追回（已经在看就不取消），切到流水页签并滚到表格。 */
+  /** 页级提示「看待追回」：查看全范围待追回，切到流水页签并滚到表格。 */
   const showRecovery = () => {
-    if (applied.status !== "recovery_pending") applyStatusFilter("recovery_pending");
-    else setTab("records");
+    setTab("records");
+    if (applied.status !== "recovery_pending" || applied.kind || applied.currency || applied.userId || applied.cohort) {
+      setStatus("recovery_pending");
+      setKind(""); setCurrency(""); setUserId(""); setCohort("");
+      setUserQueryError(false);
+      setSelected([]);
+      load({ status: "recovery_pending", limit: "20" });
+    }
     requestAnimationFrame(() => document.getElementById("f5-records")?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
   const applyStatusFilter = (selectedStatus: string) => {
     const nextStatus = applied.status === selectedStatus ? "" : selectedStatus;
     setStatus(nextStatus);
-    setKind(""); setCurrency(""); setUserId(""); setCohort("");
     setSelected([]);
     setTab("records");
-    load({ status: nextStatus || undefined, limit: "20" });
+    load({ ...applied, status: nextStatus || undefined, cursor: undefined, limit: "20" });
   };
 
   const submitFilters = () => {

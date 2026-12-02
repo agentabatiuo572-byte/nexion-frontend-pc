@@ -503,6 +503,25 @@ function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const isQuotaCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/** B190 returns an authoritative overview in the approval error's details. */
+export function readF4QuotaApprovalConflict(details: unknown, quotaCode: string) {
+  if (!isSnapshotRecord(details) || !isSnapshotRecord(details.conflict)) return undefined;
+  const { conflict, quotaRows } = details;
+  const { expectedMonthlyQuota, requestedMonthlyQuota } = conflict;
+  if (conflict.quotaCode !== quotaCode || conflict.authoritativeReread !== true
+    || !isQuotaCount(expectedMonthlyQuota) || !isQuotaCount(requestedMonthlyQuota)
+    || !Array.isArray(quotaRows) || !quotaRows.every((row: unknown): row is Record<string, unknown> =>
+      isSnapshotRecord(row) && typeof row.quotaCode === "string" && !!row.quotaCode.trim())) return undefined;
+  const row = quotaRows.find(row => row.quotaCode === quotaCode);
+  if (!row) return { expectedMonthlyQuota, requestedMonthlyQuota, latest: null };
+  const { monthlyQuota, current } = row;
+  if (!isQuotaCount(monthlyQuota) || !isQuotaCount(current)) return undefined;
+  return { expectedMonthlyQuota, requestedMonthlyQuota, latest: { monthlyQuota, current } };
+}
+
 function readH3MissionTarget(value: unknown): A2OperationRow["missionTarget"] {
   if (!isSnapshotRecord(value)) return undefined;
   const { actionRoute, productName } = value;

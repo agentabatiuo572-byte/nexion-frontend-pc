@@ -136,7 +136,7 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
       title="经营数据"
       explain={switchable
         ? <>
-          <p>今日、本周、本月从这一期第一天 0 点算到现在，和上一期同样长的一段比{summary?.comparison ? `，这次比的是 ${formatBusinessTimeCompact(summary.comparison.from)} 到 ${formatBusinessTimeCompact(summary.comparison.toExclusive)}` : "，比如今天 0 点到 14:20 比昨天 0 点到 14:20"}。不算百分比，数字大小不分好坏。</p>
+          <p>今日、本周、本月从这一期第一天 0 点算到现在，和上一期同样长的一段比{summary?.comparison ? `，这次比的是 ${formatBusinessTimeCompact(summary.comparison.from)} 到 ${formatBusinessTimeCompact(summary.comparison.toExclusive)}` : "，比如今天 0 点到 14:20 比昨天 0 点到 14:20"}。不算百分比，也不分好坏。</p>
           <p>「全部」从统计起点算到最近一次按天汇总，不对比。测试账号都不算在内。</p>
         </>
         : blocks.exchangeQueue || reward ? "这里显示读取时的数量，不随时段变。"
@@ -219,7 +219,7 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
           ] : []}
           explain={<>
             <p>设备订单里已付款且已完成的金额，减去退款，按付款时间算，不含团队奖励。退款算回原来付款的那一期，所以过去的数字可能变小。</p>
-            <p>客单价是销售额除以订单数，全额退款的订单不算一单。</p>
+            <p>客单价是销售额除以订单数，全额退款的不算。</p>
           </>}
           href={canReachOrderProgress ? "/devices/orders" : undefined}
           openLabel="查看订单进度"
