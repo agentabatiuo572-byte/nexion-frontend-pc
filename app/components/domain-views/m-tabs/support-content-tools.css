@@ -1,6 +1,6 @@
-.support-content-tools { container: support-content / inline-size; display: grid; gap: 8px; min-width: 0; color: var(--v5-ink); font-size: 13.5px; line-height: 1.5; }
+.support-content-tools { container: support-content / inline-size; display: grid; gap: 8px; min-width: 0; color: var(--v5-ink); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .support-content-tools .support-content-section { min-width: 0; }
-.support-content-tools .support-content-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--v5-border); border-radius: 8px; background: var(--v5-surface-2); color: var(--v5-ink); font-size: 13.5px; font-weight: 500; list-style: none; cursor: pointer; }
+.support-content-tools .support-content-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 10px 12px; border: 1px solid var(--v5-border); border-radius: 8px; background: var(--v5-surface-2); color: var(--v5-ink); font-size: var(--rd-text-body); font-weight: 500; list-style: none; cursor: pointer; }
 .support-content-tools .support-content-trigger::-webkit-details-marker { display: none; }
 .support-content-tools .support-content-trigger:active { background: var(--v5-surface-3); }
 @media (hover: hover) and (pointer: fine) { .support-content-tools .support-content-trigger:hover { background: var(--v5-surface-3); } }
@@ -9,25 +9,25 @@
 .support-content-tools .support-content-body { display: grid; gap: 12px; min-width: 0; padding: 12px 2px 4px; }
 .support-content-tools .support-content-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .support-content-tools .support-content-fields .rd-select { width: 100%; }
-.support-content-tools .support-content-field { display: grid; gap: 6px; min-width: 0; color: var(--v5-ink-2); font-size: 12.5px; font-weight: 500; }
+.support-content-tools .support-content-field { display: grid; gap: 6px; min-width: 0; color: var(--v5-ink-2); font-size: var(--rd-text-aux); font-weight: 500; }
 .support-content-tools .support-content-search { grid-column: 1 / -1; }
 .support-content-tools .support-content-field .fld { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; color: var(--v5-ink); background: var(--v5-surface-2); border: 1px solid var(--v5-border-strong); border-radius: 8px; font: inherit; font-weight: 400; }
-.support-content-tools .support-content-meta { margin: 0; color: var(--v5-ink-3); font-size: 12.5px; }
-.support-content-tools .support-content-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--v5-ink-3); font-size: 12.5px; overflow-wrap: anywhere; }
+.support-content-tools .support-content-meta { margin: 0; color: var(--v5-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+/* 状态行写的是要读的句子（失败原因、为什么不能选），用正文字号（VS-51）。 */
+.support-content-tools .support-content-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; color: var(--v5-ink-3); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); overflow-wrap: anywhere; }
 .support-content-tools .support-content-state[role='alert'], .support-content-tools .support-content-state [role='alert'] { color: var(--v5-warning); }
 .support-content-tools .support-content-results { display: grid; gap: 6px; min-width: 0; }
+/* 列表不另设高度：后备弹窗只滚弹窗正文，贴着输入框的弹层只滚列表（DT-17）。 */
 .support-content-tools .sku-pop-list { display: grid; grid-auto-rows: max-content; align-content: start; flex: none; }
-.support-content-tools .sku-pop-list[data-short] { max-height: 300px; }
-.support-content-tools .support-content-result.l-btn { box-sizing: border-box; width: 100%; height: auto; min-width: 0; min-height: 44px; justify-content: flex-start; text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.6; padding: 10px 12px; }
+.support-content-tools div.sku-pop-list { gap: var(--rd-space-2); }
+/* 结果是共用按钮（CP-28），一条记录可以折成几行：撑满宽度、靠左、按内容长高。 */
+.support-content-tools .support-content-result.rd-btn { box-sizing: border-box; width: 100%; height: auto; min-width: 0; min-height: 44px; padding: var(--rd-space-2) var(--rd-space-3); place-items: stretch; text-align: left; white-space: normal; overflow-wrap: anywhere; font-weight: var(--rd-weight-regular); line-height: var(--rd-lh-body); }
+.support-content-tools .support-content-result > .rd-btn-face { display: flex; align-items: center; gap: var(--rd-space-3); min-width: 0; }
+.support-content-tools .support-content-result .sku-pop-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .support-content-tools .support-content-result .sku-pop-title, .support-content-tools .support-content-result .sku-pop-sub { white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; text-overflow: clip; }
 .support-content-tools .support-faq-lang { flex: none; align-self: flex-start; }
-.support-content-tools .support-content-result:not(:disabled):active { background: var(--v5-surface-3); }
-@media (hover: hover) and (pointer: fine) { .support-content-tools .support-content-result:not(:disabled):hover { background: var(--v5-surface-3); } }
-.support-content-tools .support-content-pager { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.support-content-tools .support-content-pager > span { min-width: 0; text-align: center; color: var(--v5-ink-3); font-size: 12.5px; overflow-wrap: anywhere; }
-.support-content-tools .support-content-pager .l-btn, .support-content-tools .support-content-state .l-btn { min-height: 44px; }
 .support-content-tools .support-content-link { margin-top: 4px; }
-.support-content-tools summary:focus-visible, .support-content-tools button:focus-visible, .support-content-tools .fld:focus-visible { outline: 2px solid var(--v5-brand); outline-offset: 2px; }
+.support-content-tools summary:focus-visible, .support-content-tools button:focus-visible, .support-content-tools .fld:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 .support-composer-popover .modal-scrim { background: transparent; backdrop-filter: none; }
 .support-composer-popover .modal { position: fixed; left: var(--picker-left); bottom: var(--picker-bottom); width: var(--picker-width); max-width: calc(100vw - 24px); max-height: var(--picker-height); margin: 0; border-radius: 10px; }
 .support-composer-popover .modal-h { padding: 12px 14px; }
@@ -36,11 +36,8 @@
 .support-composer-popover .modal-f { padding: 8px 14px; }
 .support-composer-popover .support-content-body { padding-top: 8px; gap: 8px; }
 .support-composer-popover .support-content-field .fld { min-height: 36px; padding: 7px 10px; }
-.support-composer-popover .support-content-result.l-btn { padding: 10px; font-size: 13.5px; }
 @container support-content (max-width: 320px) {
   .support-content-tools .support-content-fields { grid-template-columns: 1fr; }
-  .support-content-tools .support-content-pager { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .support-content-tools .support-content-pager > span { grid-column: 1 / -1; grid-row: 1; }
 }
 .support-phrase-add { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .support-phrase-add .rd-textarea { flex: 1; resize: vertical; }
@@ -57,6 +54,3 @@
 .support-content-panel .support-content-panel-head > h3.support-content-panel-title { margin: 0; color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); }
 .support-content-panel .support-content-body { padding: 0; }
 .rd-modal .support-content-panel .support-content-search .rd-form-field { margin-block: 0; }
-.support-content-panel :is(.support-content-meta, .support-content-state, .support-content-pager > span) { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.support-content-panel .support-content-result.l-btn { font-size: var(--rd-text-body); }
-.support-content-panel .sku-pop-list[data-short] { max-height: none; }
