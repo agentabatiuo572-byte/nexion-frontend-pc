@@ -546,7 +546,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
         try {
-          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
+          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; choice?.setLocked(!!key); }, requestedExportMasking.current);
           setExportReceipt(receipt);
           ctx.toast(`已下载 ${receipt.filename} · 共 ${receipt.rowCount} 行`);
         } catch (error) {

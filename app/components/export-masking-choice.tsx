@@ -11,17 +11,26 @@ import { Button, Notice } from "@/app/components/rd";
 import "./export-masking-choice.css";
 
 /** 确认框的事实块在打开时就定下了：随选择变的那一行和单选组读同一份选择。onChange 接各页已有的 setter。 */
-export type MaskingChoice = { get: () => boolean; set: (masked: boolean) => void; subscribe: (listener: () => void) => () => void };
+export type MaskingChoice = { get: () => boolean; set: (masked: boolean) => void; subscribe: (listener: () => void) => () => void;
+  /** 结果未知后框里只能按原操作重试：当时的选择只读（OP-94）；确定没成功、记录清掉后再放开。 */
+  locked: () => boolean; setLocked: (locked: boolean) => void };
 
 export function createMaskingChoice(onChange?: (masked: boolean) => void): MaskingChoice {
   let masked = false;
+  let locked = false;
   const listeners = new Set<() => void>();
   return {
     get: () => masked,
     set: (next) => {
-      if (next === masked) return;
+      if (next === masked || locked) return;
       masked = next;
       onChange?.(next);
+      listeners.forEach((listener) => listener());
+    },
+    locked: () => locked,
+    setLocked: (next) => {
+      if (next === locked) return;
+      locked = next;
       listeners.forEach((listener) => listener());
     },
     subscribe: (listener) => {
@@ -69,7 +78,8 @@ export function ExportMaskingRadios({ name, legend, masked, onChange, disabled }
 
 /** 读 createMaskingChoice 那份选择的单选组（确认框打开时就定下的页面用）。 */
 export function ExportMaskingChoiceField({ choice, name, legend }: { choice: MaskingChoice; name: string; legend: ReactNode }) {
-  return <ExportMaskingRadios name={name} legend={legend} masked={useMasked(choice)} onChange={choice.set} />;
+  const locked = useSyncExternalStore(choice.subscribe, choice.locked, choice.locked);
+  return <ExportMaskingRadios name={name} legend={legend} masked={useMasked(choice)} onChange={choice.set} disabled={locked} />;
 }
 
 /** 任务记录、回执里的实际模式；没有就写「—」，不猜（ST-45）。 */
