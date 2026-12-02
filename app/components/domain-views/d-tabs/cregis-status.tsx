@@ -1220,7 +1220,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           <span className="d1-aux">现在</span>
           {[...((data.networkSwitches ?? []).length ? (data.networkSwitches ?? []).map(row => [`${row.network} 充值`, row.depositEnabled as unknown, false] as const)
             : [["地址分配", gate?.assignEnabled, true], ["自动入账", gate?.creditEnabled, true]] as const), ["链上出款", gate?.payoutEnabled, true] as const].map(([name, value, gateLevel]) => {
-            const state = onOff(value, "未知");
+            // 没接入收款服务时和上方统计条同一个说法「未开放」（DT-14）。
+            const state = onOff(value, connected ? "未知" : "未开放");
             return <span key={name}>{name}<SwitchTag on={state === "开"} stopped={gateLevel && gate?.state === "BLOCKED"}>{state}</SwitchTag></span>;
           })}
         </div>}
