@@ -800,6 +800,8 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   E1_ROUTE_NOT_FOUND: "商品管理暂时用不了，请重新打开商品管理与上架条件。",
   E1_SKU_RESPONSE_INVALID: "商品资料读取不完整，请重新加载目录。",
   E1_BACKEND_UNAVAILABLE: "商品服务暂时读不到，请稍后重新加载；已发出的操作保留原记录，稍后可以核对。",
+  E4_ORDER_PAGE_CONTRACT_INVALID: "订单数据不完整，这次没有显示；请刷新重试，持续出现时联系值班人员。",
+  E4_ORDER_DETAIL_CONTRACT_INVALID: "这单的数据不完整，这次没有显示；请刷新重试，持续出现时联系值班人员。",
   E5_OVERVIEW_CONTRACT_INVALID: "设备概览数据不完整，暂时无法显示统计，请稍后刷新或联系值班人员。",
   E5_DEVICE_PAGE_CONTRACT_INVALID: "设备列表数据不完整，暂时不能操作，请稍后刷新或联系值班人员。",
   E5_SIM_STATE_INVALID: "设备状态筛选无效，请重新选择状态。",

@@ -60,8 +60,8 @@ type Applied = { seg: Seg; keyword: string; filters: Filters };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
-type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean };
-type StoredExport = Omit<PendingExport, "masked"> & { masked?: boolean };
+type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
+type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
 type DialogNotice = { tone: "danger" | "warn"; title: string; text: string };
 /** 导出框三种样子：新导出、原操作、解除待确认。解除在同一个框里换内容，不叠第二个框。 */
@@ -407,6 +407,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const overviewRequest = useRef(0);
 
   const [pending, setPending] = useState<StoredExport | null>(null);
+  const pendingExportAdvisorColumns = typeof pending?.advisorColumns === "boolean" ? pending.advisorColumns : undefined;
+  void pendingExportAdvisorColumns;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
   const [exportMasked, setExportMasked] = useState(true);
@@ -639,6 +641,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ctx.toast(`名单已生成，已发起下载 · ${file.fileName}`, "success");
   };
 
+  const refreshExportOptionsAfterRejection = (error: unknown) => {
+    if (!(error instanceof UsersRequestError) || error.status !== 403 || error.code !== "C1_EXPORT_UNMASKED_FORBIDDEN") return;
+    listRequest.current += 1;
+    setLastExportOptions(null);
+    setListReload((value) => value + 1);
+  };
+
   /**
    * 新导出：先把原操作存进会话存储，存不下就不发（OP-92）。这时不能有别的原操作，有就转去原操作，不覆盖（F01）。
    * 明确拒绝丢掉这次的编号，框不关、理由留着；结果未知留着原操作，框转成原操作的样子（OP-93）。
@@ -656,7 +665,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     const commandKey = `c1-user-profile-export-${crypto.randomUUID()}`;
     const masked = exportOptions?.maskingSelectable === true ? exportMasked : true;
-    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked };
+    const advisorColumns = exportOptions?.advisorColumns === true;
+    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked, advisorColumns };
     exportStore.remember(scope, commandKey, record);
     if (!exportStore.isDurablyStored(scope, commandKey)) {
       exportStore.forget(scope, commandKey);
@@ -670,6 +680,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     try {
       await send({ commandKey, ...record });
     } catch (error) {
+      refreshExportOptionsAfterRejection(error);
       if (exportRejected(error)) {
         exportStore.forget(scope, commandKey);
         syncPending();
@@ -718,6 +729,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     try {
       await send({ ...pending, masked: pending.masked ?? true });
     } catch (error) {
+      refreshExportOptionsAfterRejection(error);
       if (isPermissionDenied(error)) announcePermissionDenied();
       const verdict = retryVerdict(error);
       setRetryRejected(verdict);
