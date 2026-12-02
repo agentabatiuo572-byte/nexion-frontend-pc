@@ -25,7 +25,7 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
-import { LongValue, PendingNotices, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, longText, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -249,8 +249,8 @@ function reportedReviewNetwork(row: ExceptionRow) {
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
-/** 表格里的长地址、哈希只写头尾，全文在悬停和详情里。 */
-const shortHash = (value: unknown) => { const full = text(value); return full.length > 18 ? `${full.slice(0, 10)}…${full.slice(-6)}` : full; };
+/** 表格里的地址、哈希按 TX-29 省略（地址前 6 后 4，哈希前 8 后 6），全文在悬停和详情里。 */
+const shortLong = (value: unknown, kind: "address" | "hash") => longText(text(value), kind);
 const time = (value: unknown) => formatBusinessTimeCompact(typeof value === "string" ? value : undefined, "—");
 const isMaker = (row: ExceptionRow, adminId: unknown) => String(row.makerId) === String(adminId);
 
@@ -369,9 +369,9 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
         <D1UserBlock row={row} href={userHref(row)} />
         <Fold inset title="链上交易" summary={`确认数 ${row.confirmations}`}>
           <KeyValues rows={[
-            { key: "tx", label: "交易哈希", value: row.txid, mono: true },
+            { key: "tx", label: "交易哈希", value: <LongValue value={row.txid} kind="hash" label="交易哈希" />, mono: true },
             { key: "log", label: "日志序号", value: row.logIndex },
-            { key: "addr", label: "收款地址", value: row.address, mono: true },
+            { key: "addr", label: "收款地址", value: <LongValue value={row.address} kind="address" label="收款地址" />, mono: true },
             { key: "found", label: `发现（${zone}）`, value: time(row.createdAt) },
             { key: "credit", label: `入账（${zone}）`, value: row.creditedAt ? time(row.creditedAt) : "尚未入账" },
           ]} />
@@ -396,9 +396,9 @@ function exceptionEntries(data: CregisExceptions): ExceptionEntry[] {
 
 function entryObject(entry: ExceptionEntry) {
   const row = entry.row;
-  if (entry.queue === "uncertainAddresses") return { main: shortHash(row.address), full: text(row.address), sub: `地址 #${text(row.id)}` };
-  if (row.cid != null) return { main: `CID ${text(row.cid)}`, full: text(row.txid), sub: <span data-mono>{shortHash(row.txid)}</span> };
-  return { main: shortHash(row.txid), full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
+  if (entry.queue === "uncertainAddresses") return { main: shortLong(row.address, "address"), full: text(row.address), sub: `地址 #${text(row.id)}` };
+  if (row.cid != null) return { main: `CID ${text(row.cid)}`, full: text(row.txid), sub: <span data-mono>{shortLong(row.txid, "hash")}</span> };
+  return { main: shortLong(row.txid, "hash"), full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
 }
 const entryAmount = (row: ExceptionRow) => row.grossAmount ?? row.rawAmount;
 const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries" ? "处理失败" : entry.queue === "pendingDeliveries" ? "等待处理"
@@ -1113,7 +1113,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 {/* 类型写中文；编号和原始证据收进提示，不在表里放 key=value（DP-30、DT-17）。 */}
                 <Td><Cell main={<>{ALERT_KIND[text(row.kind)] ?? "其他告警"}<Explain label="告警证据" content={<><p>类型编号 {text(row.kind)}</p><p>{text(row.evidence)}</p></>} /></>} /></Td>
                 {/* 时间并进对象一格：抽屉里三列放得下，不横滚（DT-17）。 */}
-                <Td><Cell mono main={object.length > 22 ? `${object.slice(0, 10)}…${object.slice(-8)}` : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
+                <Td><Cell mono main={row.txid != null ? shortLong(object, "hash") : row.address != null ? shortLong(object, "address") : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
               </tr>;
             })}</tbody>
           </Table>}
