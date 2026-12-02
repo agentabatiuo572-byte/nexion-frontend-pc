@@ -6,6 +6,10 @@ export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | 
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
 
+export const REFUND_FEE_MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
+export const EXCEPTION_STATE: Record<string, string> = { MAKER_DONE: "等待另一位管理员复核", PROPOSED: "等待另一位管理员复核", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "处置完成", REJECTED: "已拒绝", CANCELLED: "已取消", FAILED_NO_TRANSFER: "确认未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
+Object.assign(EXCEPTION_STATE, { CREDITED: "认领已入账", INVESTIGATING: "调查中", REVERSED_DEBT: "已冲正，尚有欠款", REPROPOSED: "已生成新的复核提案", CANCELLED_LATE_EVIDENCE: "原单证据变化，已撤销此提案" });
+
 const EXCEPTION_USER_FIELDS: Readonly<Record<string, string | undefined>> = {
   "/exception-claims": "targetUserId",
   "/refunds/cases": "claimantUserId",
@@ -110,6 +114,19 @@ export async function exceptionList(path: string, beforeId?: string, scope?: Exc
   const response = await financeAdminRequest<unknown>(`/cregis${path}${path.includes("?")?"&":"?"}limit=20&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, { bankManualAuthEpoch: scope?.authEpoch });
   scope?.assertOwner();
   return exceptionPage(response, EXCEPTION_USER_FIELDS[path.split("?")[0]]);
+}
+
+export async function readRefundFeePolicy(scope?: ExceptionRequestScope) {
+  const value = await exceptionRead("/refunds/fee-policy", scope);
+  if (!(String(value.mode) in REFUND_FEE_MODE)) throw new Error("退款费用规则读取异常");
+  exceptionVersion(value.version);
+  return value;
+}
+
+export async function readRefundFeeCases(scope?: ExceptionRequestScope) {
+  const rows = await financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope?.authEpoch });
+  if (!Array.isArray(rows)) throw new Error("退款费用规则的审批单读取异常");
+  return rows.map(exceptionMakerRecord);
 }
 
 /** The existing financial client persists the same command key for unknown outcomes and reloads. */

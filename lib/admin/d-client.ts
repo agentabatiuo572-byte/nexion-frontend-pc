@@ -10,7 +10,7 @@ import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingC
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { currentRecoveryActor } from "./abe-recovery-access";
-import { fundCommandOrigin, type FundCommandRecord } from "./fund-command-investigation";
+import { d1RetryQueryBlock, fundCommandOrigin, type FundCommandRecord } from "./fund-command-investigation";
 import { isExplicitRejection } from "./explicit-rejection";
 import type { PreparationNetwork } from "./cregis-funds-preparation";
 import { recoveryNext } from "./recovery-next";
@@ -734,6 +734,7 @@ export function listD1PendingCregisCommands(): D1PendingTopupCommand[] {
 }
 
 export interface D1PendingCommand extends D1PendingTopupCommand {
+  relatedObject?: D1RelatedObject;
   method: string;
   body: string;
   preparationNetwork?: PreparationNetwork;
@@ -889,7 +890,7 @@ export async function readD1ReviewCommandResult(commandKey: string): Promise<D1R
 }
 
 /** 按原操作重发 USDT 收款和银行卡支付参数的写操作：同命令号、同路径、同内容（OP-94）。 */
-export async function retryD1PendingCommand(commandKey: string) {
+export async function retryD1PendingCommand(commandKey: string, missingCommandKey?: string) {
   const pending = pendingMutations.list().find(value => value.commandKey === commandKey);
   if (!pending || pending.base !== "finance" || pending.method === "GET"
       || !(pending.path.startsWith("/cregis/") || pending.path === "/vietqr/config")) {
@@ -899,6 +900,7 @@ export async function retryD1PendingCommand(commandKey: string) {
     method: pending.method,
     body: pending.body || undefined,
     idempotencyPrefix: "d1-retry",
+    missingCommandKey,
     idempotencyKey: pending.commandKey,
     preparationNetwork: pending.preparationNetwork,
     bankManualAuthEpoch,
@@ -993,6 +995,7 @@ type FinanceRequestInit = RequestInit & {
   relatedObject?: D1RelatedObject;
   idempotencyPrefix?: string;
   idempotencyKey?: string;
+  missingCommandKey?: string;
   bankManualAuthEpoch?: number;
   preparationNetwork?: PreparationNetwork;
 };
@@ -1035,6 +1038,8 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
       pendingKeyBeforeRequest = undefined;
     }
     if (d1Write && init?.idempotencyKey && previous) {
+      const queryBlock = d1RetryQueryBlock(previous, init.missingCommandKey);
+      if (queryBlock) throw new Error(queryBlock);
       if (!d1CommandReplayable(previous.path)) {
         throw new Error("这项操作再发一次可能会再执行一次，所以不能按原操作重试；先读取现在的值核对。");
       }
@@ -2460,7 +2465,7 @@ export async function fetchD1TopupOverview() {
   return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", "/topup/overview"));
 }
 
-export async function retryD1PendingTopupCommand(commandKey: string) {
+export async function retryD1PendingTopupCommand(commandKey: string, missingCommandKey?: string) {
   const pending = pendingMutations.list().find((value) => value.commandKey === commandKey);
   if (
     !pending
@@ -2477,6 +2482,7 @@ export async function retryD1PendingTopupCommand(commandKey: string) {
       method: pending.method,
       body: pending.body || undefined,
       idempotencyPrefix: "d1-retry",
+      missingCommandKey,
       idempotencyKey: pending.commandKey,
     },
   ));
@@ -2505,7 +2511,7 @@ export async function manualCreditD1BankOrder(intentNo: string, input: D1BankMan
   return submitD1BankManualCredit(`/vietqr/orders/${encodeURIComponent(intentNo)}/manual-credit`, JSON.stringify(input));
 }
 
-async function submitD1BankManualCredit(path: string, body: string, commandKey?: string) {
+async function submitD1BankManualCredit(path: string, body: string, commandKey?: string, missingCommandKey?: string) {
   const authEpoch = adminAuthLifecycleEpoch();
   // An already-open confirmation dialog can change its body after an unknown
   // result. Resolve this order's capsule before the generic body fingerprint.
@@ -2520,7 +2526,7 @@ async function submitD1BankManualCredit(path: string, body: string, commandKey?:
   }
   const fingerprint = `POST|finance|${path}|${body}`;
   const result = await apiRequest<unknown>("finance", path, {
-    method: "POST", body, idempotencyPrefix: "d1-bank-manual-credit", idempotencyKey: commandKey,
+    method: "POST", body, idempotencyPrefix: "d1-bank-manual-credit", idempotencyKey: commandKey, missingCommandKey,
     retainOnSuccess: true, bankManualAuthEpoch: authEpoch,
   });
   assertD1BankManualAuthEpoch(authEpoch);
@@ -2540,13 +2546,13 @@ async function submitD1BankManualCredit(path: string, body: string, commandKey?:
   }
 }
 
-export async function retryD1PendingBankOrderCommand(commandKey: string) {
+export async function retryD1PendingBankOrderCommand(commandKey: string, missingCommandKey?: string) {
   const pending = pendingMutations.list().find(value => value.commandKey === commandKey);
   if (!pending || pending.base !== "finance" || pending.method !== "POST"
       || !/^\/vietqr\/orders\/VQR-[A-Za-z0-9]+\/manual-credit$/.test(pending.path)) {
     throw new Error("待重试的银行入账请求不存在或已过期，请先读取真实订单状态");
   }
-  return submitD1BankManualCredit(pending.path, pending.body, pending.commandKey);
+  return submitD1BankManualCredit(pending.path, pending.body, pending.commandKey, missingCommandKey);
 }
 
 export async function loadD1VietQrOverview(

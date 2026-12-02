@@ -9,10 +9,10 @@ import {
 import type { KeyValueRow, StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
-import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, financeAdminRequest, type D1RelatedObject } from "@/lib/admin/d-client";
+import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionMakerRecord, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
@@ -24,10 +24,7 @@ import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { amountDisplay } from "@/lib/format";
 
 const EMPTY: ExceptionPage = { records: [], hasMore: false, nextBeforeId: null };
-const MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
 const ACTION: Record<string, string> = { REVERSE: "核实重组并冲正", RESTORE: "原入金恢复后还原账务", RELEASE_HOLD: "解除本事件误报冻结", COLLECT_DEBT: "追偿本事件欠款", UNFREEZE: "检查并解除本事件账户冻结" };
-const STATE: Record<string, string> = { MAKER_DONE: "等待另一位管理员复核", PROPOSED: "等待另一位管理员复核", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "处置完成", REJECTED: "已拒绝", CANCELLED: "已取消", FAILED_NO_TRANSFER: "确认未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
-Object.assign(STATE, { CREDITED: "认领已入账", INVESTIGATING: "调查中", REVERSED_DEBT: "已冲正，尚有欠款", REPROPOSED: "已生成新的复核提案", CANCELLED_LATE_EVIDENCE: "原单证据变化，已撤销此提案" });
 const label = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
@@ -129,14 +126,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const epoch = ++refreshEpoch.current;
     setLoading(true); setError(""); setMoreErrors({});
     const [p, pc, rf, cl, ri, rc] = await Promise.allSettled([
-      exceptionRead("/refunds/fee-policy", scope).then(value => {
-        if (!(String(value.mode) in MODE)) throw new Error("退款费用规则读取异常");
-        exceptionVersion(value.version); return value;
-      }),
-      financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope.authEpoch }).then(value => {
-        if (!Array.isArray(value)) throw new Error("退款费用规则的审批单读取异常");
-        return value.map(exceptionMakerRecord);
-      }),
+      readRefundFeePolicy(scope), readRefundFeeCases(scope),
       exceptionList("/refunds/cases", undefined, scope), exceptionList("/exception-claims", undefined, scope),
       exceptionList("/reorg/incidents", undefined, scope), exceptionList("/reorg/proposals", undefined, scope),
     ]);

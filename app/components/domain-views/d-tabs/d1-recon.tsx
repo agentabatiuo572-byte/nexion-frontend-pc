@@ -1,4 +1,6 @@
 "use client";
+import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
+import { usePendingReplayDeadline } from "../design-kit";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -279,6 +281,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
   const [bankPending, setBankPending] = useState(listD1PendingBankOrderCommands);
+  usePendingReplayDeadline(nextRecoveryDeadline([...pending, ...bankPending]));
   const [bankKey, setBankKey] = useState(0);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
@@ -522,7 +525,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     return path.endsWith("/enabled") ? `读到：${name}现在是「${channel.enabled ? "启用" : "停用"}」。${kept}`
       : `读到：${name}单笔上限现在是 ${channel.maxAmountValue == null ? "未设置" : `${channel.maxAmountValue.toLocaleString("en-US")} USD`}。${kept}`;
   };
-  const pendingItem = (command: D1PendingCommand, retry: () => Promise<unknown>, permitted: boolean): D1PendingItem => ({
+  const pendingItem = (command: D1PendingCommand, retry: (missingCommandKey?: string) => Promise<unknown>, permitted: boolean): D1PendingItem => ({
     key: command.commandKey,
     record: command.commandOrigin ? command : undefined,
     label: pendingLabel(command.path),
@@ -532,18 +535,18 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     expired: command.expiresAt <= Date.now(),
     auditHref: "/platform/audit?domain=D",
     verify: () => verifyCommand(command.path),
-    retry: async () => { setBusy(true); try { await retry(); } finally { setBusy(false); } },
+    retry: async checked => { setBusy(true); try { await retry(checked); } finally { setBusy(false); } },
     release: () => releaseD1PendingCommand(command.commandKey),
     after: () => { void refreshAfterWrite(); setBankKey(value => value + 1); },
   });
   const manualBankItem = (command: (typeof bankPending)[number]) => ({
-    ...pendingItem({ ...command, method: "POST", body: "" }, () => retryD1PendingBankOrderCommand(command.commandKey), canBankReconcile),
+    ...pendingItem({ ...command, method: "POST", body: "" }, checked => retryD1PendingBankOrderCommand(command.commandKey, checked), canBankReconcile),
     hint: command.commandOrigin ? "结论以查询原操作为准，下面列表的订单和钱包只能参考。按原操作重试不会重复入账。" : "升级前留下的记录，查不了原结果。先在下面的列表核对订单和用户钱包；按原操作重试不会重复入账。",
   });
   const settingsItem = (command: D1PendingCommand) => pendingItem(command,
-    () => command.path === "/vietqr/config" ? retryD1PendingCommand(command.commandKey) : retryD1PendingTopupCommand(command.commandKey),
+    checked => command.path === "/vietqr/config" ? retryD1PendingCommand(command.commandKey, checked) : retryD1PendingTopupCommand(command.commandKey, checked),
     command.path === "/vietqr/config" ? canManageBankConfig : canManageChannels);
-  const ledgerItem = (command: D1PendingCommand) => pendingItem(command, () => retryD1PendingTopupCommand(command.commandKey), canReconcile);
+  const ledgerItem = (command: D1PendingCommand) => pendingItem(command, checked => retryD1PendingTopupCommand(command.commandKey, checked), canReconcile);
   const bankItems = [...bankPending.map(manualBankItem), ...bankSettingsPending.map(settingsItem)];
   const ledgerItems = ledgerPending.map(ledgerItem);
   const openActionConfirm = withD1Recovery(ctx.openActionConfirm, key => {
