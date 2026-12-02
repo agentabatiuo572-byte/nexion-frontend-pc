@@ -754,7 +754,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: enabling ? "启用后之后的用户会拿到这个任务。" : "停用后之后的用户拿不到这个任务；已经拿到的照旧。", check: "核对任务和完成条件；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: targetStatus === "active" ? "确认启用" : "确认停用",
       run: async (reason) => {
         if (enabling && taskKind === "MISSION" && task.missionNames != null && !confirmation.current?.commandKey) {
@@ -790,7 +790,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "归档是终态，不能恢复成启用或停用。", check: "确认不再需要这个任务；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: "确认归档",
       run: async (reason) => {
         await runWrite({ store: "mission", path: `/quest-events/tasks/${encodeURIComponent(taskCode)}/archive`, method: "POST", target: taskCode,
@@ -817,7 +817,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只删任务定义；已发出的任务、记录和审计都不删。", check: "确认是要永久从列表删掉；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: "确认删除",
       run: async (reason) => {
         await runWrite({ store: "mission", path: `/quest-events/tasks/${encodeURIComponent(taskCode)}`, method: "DELETE", target: taskCode,

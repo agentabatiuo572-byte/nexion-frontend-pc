@@ -42,7 +42,7 @@ import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { useReach } from "@/lib/nav/use-reach";
 import type { EditSpec } from "../design-kit";
 import { AlertTriangle } from "lucide-react";
-import { BUY_CONFLICT, BUY_READ_FIRST, BUY_READ_INVALID, BUY_REPLAY_NOTE, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
+import { BUY_CONFLICT, BUY_PENDING_NOTE, BUY_READ_FIRST, BUY_READ_INVALID, BUY_REPLAY_NOTE, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
 import type { HCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 
@@ -1322,7 +1322,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
             {showBuySection && (
               <div id={nav.anchor("buy")}>
                 <BuySection ctx={ctx} list={buyList} readError={buyReadError} trialTargetNo={productNo} reach={reach}
-                  blocked={buyBlock} blockedNote={buyPending ? EDIT_LOCKED : buyReplayConflict ? BUY_REPLAY_NOTE : undefined} reading={buyLoading} leaveGuard={buyLeaveGuard} replayReview={reviewBuyReplay} pricing={pricingDefaults} onReload={reloadBuyList} onSubmit={submitBuyList} />
+                  blocked={buyBlock} blockedNote={buyPending ? BUY_PENDING_NOTE : buyReplayConflict ? BUY_REPLAY_NOTE : undefined} reading={buyLoading} leaveGuard={buyLeaveGuard} replayReview={reviewBuyReplay} pricing={pricingDefaults} onReload={reloadBuyList} onSubmit={submitBuyList} />
               </div>
             )}
 

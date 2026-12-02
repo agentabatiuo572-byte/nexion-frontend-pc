@@ -708,9 +708,8 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
 .h2-alert-aux { margin: 4px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: 18px; }
 .h2-target-note { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-warn); }
 .h2-target-note svg { flex: none; margin-top: 2px; }
-/* 「可购买设备」里常显的阻断原因：是要读的句子，用正文字号（VS-51），结果未知用橙黄（VS-107） */
-.h2-buy-blocked { display: flex; gap: 6px; align-items: flex-start; margin: 8px 0 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-warn); }
-.h2-buy-blocked svg { flex: none; margin-top: 4px; }
+/* 「可购买设备」里常显的阻断原因：普通说明文字，正文字号（VS-51）；橙色只留页面上方一处 */
+.h2-buy-blocked { margin: 8px 0 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
 
 /* 按设备优惠（h2-trial-pricing.tsx）：表格优惠格、抽屉摘要和编辑区 */
 .h2-price-cell { display: flex; flex-direction: column; color: var(--rd-text); font-variant-numeric: tabular-nums; word-break: keep-all; }  /* 窄时只在空格和逗号处换行，不拆「最高」这类词 */
@@ -719,12 +718,11 @@ body:has(.h1-confirm-facts) .rd-tip { text-wrap: balance; }
 .h2-price-groups { display: block; min-width: 0; overflow: hidden; }  /* 行首的「·」落在左边界外被裁掉 */
 .h2-price-groups > span { display: flex; flex-wrap: wrap; justify-content: inherit; margin-left: -20px; }
 .h2-price-group { position: relative; padding-left: 20px; white-space: nowrap; font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; }
-.h2-price-group::before { content: "·"; position: absolute; left: 7px; color: var(--rd-text-3); font-weight: 400; }
+.h2-price-sep { position: absolute; top: 0; left: 0; width: 20px; text-align: center; color: var(--rd-text-3); font-weight: 400; }
 /* 折叠里的值靠右：分隔点放在每组后面，行尾的点落在右边界外被裁掉 */
 .rd-diff-rest[data-rich] .h2-price-groups > span { justify-content: flex-end; margin-left: 0; margin-right: -20px; }
 .rd-diff-rest[data-rich] .h2-price-group { padding-left: 0; padding-right: 20px; }
-.rd-diff-rest[data-rich] .h2-price-group::before { content: none; }
-.rd-diff-rest[data-rich] .h2-price-group::after { content: "·"; position: absolute; right: 7px; color: var(--rd-text-3); font-weight: 400; }
+.rd-diff-rest[data-rich] .h2-price-sep { left: auto; right: 0; }
 .h2-price-sum { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; margin: 8px 0 0 24px; padding: 6px 8px 6px 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); font-size: var(--rd-text-aux); line-height: 18px; }
 .h2-price-sum-k { color: var(--rd-text-3); }
 .h2-price-sum-lock { color: var(--rd-text-2); white-space: nowrap; }

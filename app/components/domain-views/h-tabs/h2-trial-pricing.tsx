@@ -55,11 +55,16 @@ export function PricingCell({ pricing, defaults }: { pricing: BuyPricing; defaul
   );
 }
 
-/** 一行里的两组：每组整段不折开，放不下整组换到下一行、和上一行左对齐，行首不出现「·」。 */
-export function PricingGroups({ pricing, defaults }: { pricing: BuyPricing; defaults: PricingDefaults }) {
+/** 一行里的两组：每组整段不折开，放不下整组换到下一行、和上一行对齐，行首（靠右时行尾）不出现「·」。
+ *  「·」是真实文字，取文本和读屏都分得开；end：值靠右（确认框「其余设备」折叠），点放在前一组后面。 */
+export function PricingGroups({ pricing, defaults, end }: { pricing: BuyPricing; defaults: PricingDefaults; end?: boolean }) {
+  const groups = pricingGroups(pricing, defaults);
+  const sep = <span className="h2-price-sep"> · </span>;
   return (
     <span className="h2-price-groups"><span>
-      {pricingGroups(pricing, defaults).map((group) => <span key={group.key} className="h2-price-group" data-follow={group.custom ? undefined : ""}>{group.text}</span>)}
+      {groups.map((group, index) => <span key={group.key} className="h2-price-group" data-follow={group.custom ? undefined : ""}>
+        {!end && index > 0 && sep}{group.text}{end && index < groups.length - 1 && sep}
+      </span>)}
     </span></span>
   );
 }

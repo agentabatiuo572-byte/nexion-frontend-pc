@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { AlertTriangle, CircleDot, Coins, Eye, EyeOff, Info, Package, PackageX, Plus, SlidersHorizontal, X } from "lucide-react";
+import { CircleDot, Coins, Eye, EyeOff, Info, Package, PackageX, Plus, SlidersHorizontal, X } from "lucide-react";
 import { BlockState, Button, Cell, Check, CheckGroup, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, KeepText, Notice, Panel, StatusTag, Table, TableMessage, Td, Th, type DiffRow } from "@/app/components/rd";
 import { TipSide } from "@/app/components/rd/button";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -49,8 +49,9 @@ const INVALID_PICKED = "请先取消不能新增的设备";
 export const BUY_CONFLICT = "这份清单刚被别人改过，这次没有保存";
 export const BUY_READ_INVALID = "收到的数据不完整，已停止显示。";
 export const BUY_READ_FIRST = "请先读取最新";
-/** 这份清单的上一次提交被别人的改动挡下：分区里常显，指向页面上方的提示（OP-126）。 */
-export const BUY_REPLAY_NOTE = "这份清单刚被别人改过，先到页面上方处理";
+/** 「调整」被挡下时分区里常显的说明（OP-126）：普通说明文字，橙色只留页面上方那一处。 */
+export const BUY_PENDING_NOTE = "这项有一次修改结果未知，请到页面上方处理。";
+export const BUY_REPLAY_NOTE = "这份清单刚被别人改过，请到页面上方处理。";
 const ROW_HELP = {
   what: "用户还能用试用抵扣金买的设备，每次试用限购一款",
   where: "App 试用详情 ›「专享限时折扣设备」",
@@ -428,7 +429,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
       ...pricingRows,
       ...kept.filter((item) => !repriced.includes(item)).map((item) => {
         const state = item.appState === "hidden" ? "在清单 · App 不显示" : item.appState === "soldOut" ? "在清单 · 售罄" : "在清单";
-        return { key: item.productNo, label: label(item), before: state, after: state, display: pricing ? <PricingGroups pricing={now(item)} defaults={pricing} /> : undefined };
+        return { key: item.productNo, label: label(item), before: state, after: state, display: pricing ? <PricingGroups pricing={now(item)} defaults={pricing} end /> : undefined };
       }),
     ];
     // 差异行里名称后面跟一个看不见的前后值占位（各行的值叠在同一格，取最宽的）：名称和值放得下就同一行，放不下时值换到名称下一行（h-domain.css「确认框差异行」）。
@@ -604,7 +605,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
                   : <>{value}{sub && <> · <span className="h2-buy-sub">{sub}</span></>}</>}
                 action={canWrite ? (describedBy) => <Button size="sm" data-h2-editor-leave aria-label="调整 其他可购买设备" aria-describedby={describedBy} disabledReason={blocked} onClick={openDrawer}>调整</Button> : undefined} />
             </ConfigList>
-            {canWrite && blockedNote && <p className="h2-buy-blocked"><AlertTriangle size={14} strokeWidth={1.9} aria-hidden /><span>{blockedNote}</span></p>}
+            {canWrite && blockedNote && <p className="h2-buy-blocked">{blockedNote}</p>}
             {items.length > 0 && <p className="h2-buy-order">按售价从低到高</p>}
             <div className="h2-buy-table">
               <Table label="可购买设备">
