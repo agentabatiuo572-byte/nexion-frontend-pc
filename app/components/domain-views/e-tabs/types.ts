@@ -5,7 +5,7 @@ import type { E1BundleDiscount, E1GenerationGateData, E1GenerationGateInput, E1I
 import type { E2OnboardingYieldConfig, E2PhoneTier, E2YieldComparison } from "@/lib/admin/e2-client";
 import type { useE3Proposals } from "./e3-proposals";
 import type { E3OperationMetric, E3Stats } from "@/lib/admin/e3-client";
-import type { E4OrderDetail, E4PendingApproval } from "@/lib/admin/e4-client";
+import type { E4Order, E4OrderDetail } from "@/lib/admin/e4-client";
 import type { PendingMutationRecord, PendingRecoveryState } from "@/lib/admin/pending-mutation-store";
 import type { FundCommandOrigin, FundCommandEvidence, FundCommandInvestigation, FundInvestigationAccess, FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
@@ -100,18 +100,7 @@ export type Mc = McSpec | null;
 export type E4PendingCommand = PendingMutationRecord & { label: string; orderNo: string; spec: ProposeSpec; commandOrigin?: FundCommandOrigin; request?: Parameters<typeof createA2OperationProposal>[0]; receivedTicketId?: string; creationConfirmed?: boolean; verifiedNotExecuted?: true; proposalStatus?: "pending" | "approved" | "rejected" | "withdrawn" | "expired" };
 
 /** 订单行(队列 / 状态机派生)。 */
-export interface EOrder {
-  id: string;
-  user: string;
-  sku: string;
-  amt: string | null;
-  refundAmountUsdt: string | null;
-  state: string;
-  dc: string;
-  age: string;
-  orderedAt?: string;
-  pendingApproval?: E4PendingApproval | null;
-}
+export type EOrder = Omit<E4Order, "orderedAt"> & { orderedAt?: string };
 
 /** 子视图上下文:派生读 + 打开抽屉/操作确认 + toast。全部由 shell 注入,子视图无自有 store。 */
 export interface EViewCtx {

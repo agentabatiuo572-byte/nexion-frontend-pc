@@ -5,11 +5,21 @@ export const ASSIGNMENT_SOURCE_LABELS: Record<SupportAssignmentSource, string> =
 
 /** source 为 null：后端给了认不出的来源，只显示客服，不写来源。 */
 export type SupportAdvisor =
-  | { state: "BOUND"; agentName: string; source: SupportAssignmentSource | null }
+  | { state: "BOUND"; agentName: string; agentAccount?: string; source: SupportAssignmentSource | null }
   | { state: "UNBOUND" };
 
 export function parseSupportAdvisor(row: Record<string, unknown>): SupportAdvisor {
   if (row.state === "UNBOUND") return { state: "UNBOUND" };
   if (row.state !== "BOUND" || typeof row.agentName !== "string" || !row.agentName.trim()) throw new Error("SUPPORT_ADVISOR_INVALID");
-  return { state: "BOUND", agentName: row.agentName, source: SUPPORT_ASSIGNMENT_SOURCES.find(value => value === row.source) ?? null };
+  const advisor: SupportAdvisor = { state: "BOUND", agentName: row.agentName, source: SUPPORT_ASSIGNMENT_SOURCES.find(value => value === row.source) ?? null };
+  if (Object.hasOwn(row, "agentAccount")) {
+    if (typeof row.agentAccount !== "string" || !row.agentAccount.trim()) throw new Error("SUPPORT_ADVISOR_INVALID");
+    advisor.agentAccount = row.agentAccount.trim();
+  }
+  return advisor;
+}
+
+export function advisorAccountShown(name: string | null | undefined, account: string | null | undefined): string | undefined {
+  const normalizedAccount = account?.trim();
+  return normalizedAccount && normalizedAccount !== name?.trim() ? normalizedAccount : undefined;
 }

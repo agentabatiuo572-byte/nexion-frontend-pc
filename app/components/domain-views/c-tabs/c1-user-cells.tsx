@@ -13,6 +13,7 @@ import { amountDisplay, fmtNum } from "@/lib/format";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
 import type { SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
+import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 
 type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip: string };
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */
@@ -55,17 +56,13 @@ export function InviterIconCell({ view, href, blockedNote, unknownNote }: { view
 }
 
 /**
- * 专属客服名放不下时中间省略，留最后一个词（Ng…Hương），一格只有一个省略号；悬停看全文（boards 实现说明 8）。
- * 第二行是怎么分到的（次要档）。
+ * 第一行「名字 · 账号」（账号次要档）：名字放不下时中间省略，留最后一个词（Ng…Hương），一格只有一个省略号，账号尽量完整；
+ * 悬停和聚焦看「名字 · 账号」全文（boards 实现说明 8、ST-04）。第二行是怎么分到的（次要档）。
  */
 export function AdvisorShortCell({ advisor }: { advisor: SupportAdvisor }) {
-  if (advisor.state === "UNBOUND") return <span className="c1-sub">暂无专属客服</span>;
-  const name = advisor.agentName.trim();
-  const cut = name.lastIndexOf(" ");
-  const main = cut > 0
-    ? <span className="c1-mid" title={name}><span className="c1-mid-head">{name.slice(0, cut)}</span><span className="c1-mid-tail">{name.slice(cut + 1)}</span></span>
-    : name;
-  return <Cell title={name} main={main} sub={advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined} />;
+  if (advisor.state === "UNBOUND") return <AdvisorNone />;
+  return <Cell title={advisorFullText(advisor.agentName, advisor.agentAccount)} main={<AdvisorName clip name={advisor.agentName} account={advisor.agentAccount} />}
+    sub={advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined} />;
 }
 
 /** 资金块一个叶子：值、「—」加原因、或「无权限」。 */

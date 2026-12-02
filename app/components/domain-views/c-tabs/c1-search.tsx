@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, Users, type LucideIcon } from "lucide-react";
+import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
@@ -35,6 +35,7 @@ import {
   UsersRequestError,
   type User360Profile,
   type UserPage,
+  type UserProfileExportOptions,
   type UserProfileQuery,
 } from "@/lib/admin/user360-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -59,7 +60,8 @@ type Applied = { seg: Seg; keyword: string; filters: Filters };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
-type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string };
+type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
+type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
 type DialogNotice = { tone: "danger" | "warn"; title: string; text: string };
 /** 导出框三种样子：新导出、原操作、解除待确认。解除在同一个框里换内容，不叠第二个框。 */
@@ -113,11 +115,12 @@ function inheritColumnChoice(adminId: number | undefined, advisorAccount: boolea
 }
 const RETRY_EXPLAIN = "按原操作重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
 
-const exportStore = createPendingMutationStore<PendingExport>({
+const exportStore = createPendingMutationStore<StoredExport>({
   storageKey: "nexion-admin-pending-c1-export-v1",
   // 过了 24 小时不能再用原号重试，记录留着核对（OP-96）。
   retainExpiredRecords: true,
   isValidRecord: (record) => typeof record.reason === "string" && typeof record.operator === "string"
+    && (!Object.hasOwn(record, "masked") || typeof record.masked === "boolean")
     && !!record.query && typeof record.query === "object" && !Array.isArray(record.query),
 });
 /** 一个账号同时只有一条原导出。 */
@@ -289,7 +292,7 @@ function draftProblem(keyword: string, filters: Filters, badFields: readonly Fil
 
 /** 新导出：后端明确拒绝的才算没导出，丢掉这次的编号；幂等层说还在处理、结果查不清的，和 5xx、断网一样算结果未知（OP-91）。 */
 const exportRejected = (error: unknown) => error instanceof UsersRequestError
-  && isDeterministicRejection(error.status) && !isIdempotencyOutcomeOpen(error.code);
+  && error.status !== 408 && isDeterministicRejection(error.status) && !isIdempotencyOutcomeOpen(error.code);
 
 /**
  * 按原操作重试被拒后能不能「解除待确认」，只按共用的 isExplicitRejection（OP-153）：带原因码的 4xx 才算，
@@ -362,6 +365,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [pageSize, setPageSize] = useState(initial.pageSize);
 
   const [list, setList] = useState<{ key: string; data: UserPage<User360Profile> } | null>(null);
+  const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
+  const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
   const [listError, setListError] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
@@ -401,9 +406,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const listRequest = useRef(0);
   const overviewRequest = useRef(0);
 
-  const [pending, setPending] = useState<PendingExport | null>(null);
+  const [pending, setPending] = useState<StoredExport | null>(null);
+  const pendingExportAdvisorColumns = typeof pending?.advisorColumns === "boolean" ? pending.advisorColumns : undefined;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
+  const [exportMasked, setExportMasked] = useState(true);
+  const [maskingFallback, setMaskingFallback] = useState(false);
+  const [exportDenialReason, setExportDenialReason] = useState("");
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   // 后端说理由不合格时理由框也标出来，改了就收起。
@@ -411,6 +420,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [exporting, setExporting] = useState(false);
   const [dialogNotice, setDialogNotice] = useState<DialogNotice | null>(null);
   const [retryRejected, setRetryRejected] = useState(false);
+  const exportButton = useRef<HTMLButtonElement>(null);
+  const returnFocusAfterDenial = useRef(false);
   const releaseButton = useRef<HTMLButtonElement>(null);
   const exportingRef = useRef(false);
   const exportCooldownUntil = useRef(0);
@@ -421,6 +432,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     const requestId = ++listRequest.current;
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
+      setLastExportOptions(null);
       setShape({ balance: false, device: false, funds: false });
       setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
       return;
@@ -430,6 +442,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void fetchUserProfilesPage({ ...exportQueryOf(applied), pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
+      setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
       if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
         funds: data.records.some((row) => row.funds !== undefined) });
@@ -444,7 +457,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     });
     // listKey 已含 applied、page、pageSize。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, listKey, listReload]);
+  }, [canRead, listKey, listReload, scope]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -574,9 +587,17 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const pendingExpired = pending ? pending.expiresAt <= Date.now() : false;
   // 原操作按风险条件筛过，这个账号现在没有风险读权：不重发，也不能删掉风险条件再用原号发（F04）。
   const pendingNeedsRisk = !!pending && (present(pending.query.riskBand) || present(pending.query.riskMin));
+  const retryMaskingBlock = pending?.masked === false
+    ? listLoading ? "名单还在读取，读完再导出"
+      // 这次没读到列表，就没读到现在的能力，不拿上次读到的放行完整手机号（ST-34）。
+      : listError ? "用户列表加载失败，列表重新加载成功后再重试"
+      : exportOptions?.maskingSelectable !== true ? "这个账号现在不能导出完整手机号，不能按原样重试" : undefined
+    : undefined;
   const retryBlocked = !pending ? undefined
     : pendingExpired ? RETRY_EXPIRED_TEXT
-      : pendingNeedsRisk && !canReadRisk ? "原操作按风险条件筛选，你的账号现在没有风险读权，不能按原操作重试，请到操作记录与审批核对" : undefined;
+      : pendingNeedsRisk && !canReadRisk ? "原操作按风险条件筛选，你的账号现在没有风险读权，不能按原操作重试，请到操作记录与审批核对"
+        : retryMaskingBlock;
+  const retryBlockedByMasking = !!retryMaskingBlock && retryBlocked === retryMaskingBlock;
 
   const closeDialog = () => {
     if (exporting) return;
@@ -588,6 +609,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   /** 有原操作时只能打开原操作：结果没确认前不能换新编号另发一次（OP-94、OP-96）。 */
   const openExport = () => {
+    returnFocusAfterDenial.current = false;
     setDialogNotice(null);
     setReasonTouched(false);
     setReasonRejected("");
@@ -596,6 +618,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setDialog({ mode: "pending" });
       return;
     }
+    setExportMasked(exportOptions?.maskingSelectable !== true);
+    setMaskingFallback(false);
+    setExportDenialReason("");
     setReason("");
     setDialog({ mode: "new", query: exportQueryOf(applied), total });
   };
@@ -616,9 +641,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   /**
    * 后端给回文件才清掉原操作：名单生成时后端就记了导出，浏览器有没有存下文件页面不知道，也不影响那条记录（F05）。
    */
-  const send = async (record: Pick<PendingExport, "commandKey" | "query" | "reason" | "operator">) => {
-    const file = await exportUserProfilesCsv(record.query, record.commandKey, record.reason, record.operator);
+  const send = async (record: Pick<PendingExport, "commandKey" | "query" | "reason" | "operator" | "masked">) => {
+    const file = await exportUserProfilesCsv(record.query, record.commandKey, record.reason, record.masked, record.operator);
     downloadBlob(file.blob, file.fileName);
+    if (!record.masked && file.masking !== "NONE") setMaskingFallback(true);
     exportStore.forget(scope, record.commandKey);
     syncPending();
     setDialog(null);
@@ -627,9 +653,29 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ctx.toast(`名单已生成，已发起下载 · ${file.fileName}`, "success");
   };
 
+  const handleExportPermissionDenial = (error: unknown) => {
+    if (!(error instanceof UsersRequestError) || error.status !== 403) return false;
+    const code = error.code;
+    if (code !== "ADMIN_PERMISSION_DENIED" && code !== "C1_RISK_FILTER_FORBIDDEN" && code !== "C1_EXPORT_UNMASKED_FORBIDDEN") return false;
+    setExportDenialReason(ADMIN_ERROR_MESSAGES[code] ? displayAdminError(code) : "这个账号没有这项权限，这次没有导出。");
+    returnFocusAfterDenial.current = true;
+    setDialog(null);
+    setDialogNotice(null);
+    setReason("");
+    setReasonTouched(false);
+    setReasonRejected("");
+    setRetryRejected(false);
+    announcePermissionDenied(code === "C1_EXPORT_UNMASKED_FORBIDDEN" ? "EXPORT_UNMASKED_FORBIDDEN" : undefined);
+    listRequest.current += 1;
+    setLastExportOptions(null);
+    setListLoading(true);
+    setListReload((value) => value + 1);
+    return true;
+  };
+
   /**
    * 新导出：先把原操作存进会话存储，存不下就不发（OP-92）。这时不能有别的原操作，有就转去原操作，不覆盖（F01）。
-   * 明确拒绝丢掉这次的编号，框不关、理由留着；结果未知留着原操作，框转成原操作的样子（OP-93）。
+   * 明确拒绝丢掉这次的编号，权限拒绝关框（OP-132）；结果未知留着原操作，框转成原操作的样子（OP-93）。
    */
   const runNewExport = async () => {
     if (dialog?.mode !== "new" || exporting || throttled()) return;
@@ -643,7 +689,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       return;
     }
     const commandKey = `c1-user-profile-export-${crypto.randomUUID()}`;
-    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator() };
+    const masked = exportOptions?.maskingSelectable === true ? exportMasked : true;
+    const advisorColumns = exportOptions?.advisorColumns === true;
+    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked, advisorColumns };
     exportStore.remember(scope, commandKey, record);
     if (!exportStore.isDurablyStored(scope, commandKey)) {
       exportStore.forget(scope, commandKey);
@@ -660,6 +708,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       if (exportRejected(error)) {
         exportStore.forget(scope, commandKey);
         syncPending();
+        if (handleExportPermissionDenial(error)) return;
         if (isPermissionDenied(error)) {
           announcePermissionDenied();
           setDialog(null);
@@ -684,7 +733,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   };
 
   /**
-   * 按原操作重试：同编号、同条件、同理由（OP-94）。过期、没有风险读权了都不发（F04）。
+   * 按原操作重试：同编号、同条件、同理由、同脱敏选择（OP-94）。过期、没有风险读权了都不发（F04）。
    * 失败不管什么原因都不解除；只有 retryVerdict 认的明确拒绝才给「解除待确认」（F03）。
    */
   const retryExport = async () => {
@@ -703,8 +752,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setDialogNotice(null);
     setRetryRejected(false);
     try {
-      await send(pending);
+      await send({ ...pending, masked: pending.masked ?? true });
     } catch (error) {
+      // 重试的 403 只说明本次重试被拒，原操作仍待确认（OP-93）。
+      if (handleExportPermissionDenial(error)) return;
       if (isPermissionDenied(error)) announcePermissionDenied();
       const verdict = retryVerdict(error);
       setRetryRejected(verdict);
@@ -764,6 +815,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ...(canOpenDetail ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
   const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
+  // 新后端（B180）给了客服账号才在问号里说名字后面是什么；旧后端只有名字。
+  const advisorAccounts = rows.some(row => row.supportAdvisor?.state === "BOUND" && row.supportAdvisor.agentAccount !== undefined);
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const totalsVisible = showFunds && columns.isVisible("totals");
   const loginVisible = columns.isVisible("login");
@@ -833,6 +886,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     reach("/users/security", "user_c5_read") && <Link key="c5" className="rd-link" href="/users/security">安全与登录设备</Link>,
   ].filter(Boolean);
   const reasonError = reasonProblem(reason);
+  // 导出内容（OP-116、B180）：新导出按这次的选择，原操作按当时存下的选择（旧记录没存，按脱敏重试）。
+  const exportPhoneMasked = dialog?.mode === "pending" ? pending?.masked ?? true : exportOptions?.maskingSelectable === true ? exportMasked : true;
+  // 列数和后端一致：权限范围的 15 / 9 列，带专属客服两列时再加 2（超管 17、客服主管 11）。旧后端（没有 exportOptions）照旧写「脱敏 CSV」。
+  // 原操作只看当时存下的客服两列（pendingExportAdvisorColumns），不看现在的列表；升级前的旧记录没存（undefined），不承诺列数：
+  // 重试带原号，后端生成过就取回那份文件，没生成过才按原筛选现在生成（OpsUserService.exportProfileExcel 的 idempotencyService.execute）。
+  const exportAdvisorColumns = dialog?.mode === "pending" ? pendingExportAdvisorColumns : exportOptions?.advisorColumns;
+  const exportFile = !exportOptions ? (fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV")
+    : exportAdvisorColumns === undefined ? "按原操作导出，生成过的取回当时那份文件"
+    : `${(fullExport ? 15 : 9) + (exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport ? (canOpenDetail ? undefined : "你的账号不能打开用户详情")
     : `你只能查看；导出名单需要「导出脱敏用户清单」权限${canOpenDetail ? "" : "；你的账号不能打开用户详情"}`;
@@ -847,17 +909,30 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       </span>}
       readOnly={readOnly}
       actions={canExport ? (
-        <Button icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
+        <Button ref={exportButton} icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
       ) : undefined} />
+
+    {/* 要了完整手机号、文件仍是脱敏的（系统还不支持）：成功提示之后留一条，点「知道了」或再开导出时收起。不是失败（OP-81、ST-57）。 */}
+    {maskingFallback && (
+      <Notice tone="warn" title="这次导出的仍是脱敏名单" action={<Button size="sm" onClick={() => setMaskingFallback(false)}>知道了</Button>}>
+        系统还不支持导出完整手机号。
+      </Notice>
+    )}
+    {/* 权限拒绝关框后仍留原因（OP-81），点「知道了」或再开新导出时收起。 */}
+    {exportDenialReason && (
+      <Notice tone="danger" title="名单没有导出" action={<Button size="sm" onClick={() => setExportDenialReason("")}>知道了</Button>}>
+        {exportDenialReason}
+      </Notice>
+    )}
 
     {(() => {
       // 导出和修改邀请人的待确认同时有两条以上时，收成一个面板：一行一条，通用的那句只说一次（visual-build-common「提示不能盖住正事」）。
       const grouped = (pending ? 1 : 0) + sponsorPending.length >= 2;
       const exportNext = !pending ? null : !canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
         : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-          : retryBlocked ? <><KeepText text="你的账号现在没有风险读权，不能按原操作重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
+          : retryBlocked ? <><KeepText text={retryBlockedByMasking ? `${retryBlocked}，` : "你的账号现在没有风险读权，不能按原操作重试，"} /><span className="rd-keep">请到{auditLink}核对。</span></>
             : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>;
       const exportTech = pending && <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />;
       const bars = sponsorPending.map(item => (
@@ -1016,12 +1091,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
           <Th key="status" className="c1-col-short">状态 · 等级</Th>,
           showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
-          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。" /></Th>,
+          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明"
+            content={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"} /></Th>,
           canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
           showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
             content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
-          showFunds && <Th key="unfinished" align="right" className="c1-col-num">提现中（USDT）<Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
-          totalsVisible && <Th key="totals" align="right" className="c1-col-num">累计充值 / 提现（USDT）<Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
+          showFunds && <Th key="unfinished" align="right" className="c1-col-num"><span className="c1-th-two">提现中<span>（USDT）</span></span><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
+          totalsVisible && <Th key="totals" align="right" className="c1-col-num"><span className="c1-th-two">累计充值 / 提现<span>（USDT）</span></span><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
           loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
             content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
           registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
@@ -1130,6 +1206,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ) : dialog && (
       <Modal title="导出用户名单" icon={Download} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={exporting}
         dirty={dialog.mode === "new" && reason.trim() !== ""} onClose={closeDialog}
+        returnFocus={() => {
+          if (!returnFocusAfterDenial.current) return null;
+          const button = exportButton.current;
+          // 列表重读时禁用原因会重建按钮。用现有可聚焦的列表区域承接，读完再次重画也不丢焦点（OP-46）。
+          return button && button.getAttribute("aria-disabled") !== "true" ? button
+            : document.getElementById("c1-users-table")?.closest<HTMLElement>(".rd-table-scroll") ?? null;
+        }}
         footer={dialog.mode === "new" ? (
           <Decision
             others={<Button disabled={exporting} onClick={closeDialog}>取消</Button>}
@@ -1146,30 +1229,56 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               onClick={() => void retryExport()}>按原操作重试</Button>} />
         )}>
         <div className="rd-stack">
-          {dialogNotice ? <Notice tone={dialogNotice.tone} title={dialogNotice.title}><KeepText text={dialogNotice.text} /></Notice>
+          {dialogNotice && !retryBlockedByMasking ? <Notice tone={dialogNotice.tone} title={dialogNotice.title}><KeepText text={dialogNotice.text} /></Notice>
             // 不能重试的原因写在框里，不只藏在灰按钮的悬停里（建议 3）。
-            : dialog.mode === "pending" && retryBlocked && <Notice tone="warn" title="不能再重试"><KeepText text={`${retryBlocked}。`} /></Notice>}
+            : dialog.mode === "pending" && retryBlocked && <Notice tone="warn" title={retryBlockedByMasking && (listLoading || listError) ? "暂时不能重试" : "不能再重试"}><KeepText text={`${retryBlocked}。`} /></Notice>}
           <Facts>
             {dialog.mode === "new" && dialog.total > EXPORT_MAX_ROWS ? <>
               {/* 最大的数写这次实际导出多少（VS-102），符合条件的人数放下一行。 */}
               <Fact k="导出条数" lead unit="条">{countText(EXPORT_MAX_ROWS)}</Fact>
               <Fact k="符合条件">{countText(dialog.total)} 条</Fact>
-              <Fact k="导出上限" tone="warn">只导出最新注册的 {countText(EXPORT_MAX_ROWS)} 条，其余请缩小范围</Fact>
-            </> : dialog.mode === "new" ? (
+              <Fact k="导出上限" tone="warn">超过上限，只导出最新注册的，其余请缩小范围</Fact>
+            </> : dialog.mode === "new" ? <>
               <Fact k="名单条数" lead unit="条">{countText(dialog.total)}</Fact>
-            ) : pending && (
+              {/* 每次导出都写行数上限（TX-18），不只在超出时写。 */}
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条，超过只导出最新注册的</Fact>
+            </> : pending && <>
               <Fact k="发起时间">{businessStamp(pending.createdAt)}（{businessZone().label}）</Fact>
-            )}
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
+            </>}
             <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
               {exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}).map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
             </Fact>
             {/* 原操作的理由只读，写成事实行，不放一个看着能填的框（VS-104）。 */}
             {dialog.mode === "pending" && pending && <Fact k="操作理由">{pending.reason}</Fact>}
             {/* 两件事各一行，520 宽的框里一句话折行会剩下「出过。」这类孤字。 */}
-            <Fact k="导出内容">{fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV"}<br />手机号只显示脱敏号</Fact>
+            <Fact k="导出内容">
+              {exportFile}
+              {exportAdvisorColumns && <><br />专属客服昵称和账号各一列</>}
+              <br />{exportPhoneMasked ? "手机号只显示脱敏号" : "手机号是完整号码"}
+            </Fact>
             <Fact k="去向">浏览器直接下载</Fact>
             <Fact k="记录">名单生成时记入操作记录。<br />浏览器没存下文件也算导出过。</Fact>
           </Facts>
+          {/* 只有超管能选（exportOptions.maskingSelectable，B180），每次打开新导出默认「完整号码」，可改选「脱敏」；不能选的角色和旧后端不出这一组、一律脱敏（CP-59 单选，fieldset + legend）。 */}
+          {dialog.mode === "new" && exportOptions?.maskingSelectable === true && (
+            <fieldset className="rd-check-group c1-export-phone">
+              <legend>手机号</legend>
+              <div className="rd-check-grid">
+                <div className="rd-check-item">
+                  <input type="radio" className="rd-check" id="c1-export-masked" name="c1-export-phone" checked={exportMasked} disabled={exporting} onChange={() => setExportMasked(true)} />
+                  <label htmlFor="c1-export-masked">脱敏</label>
+                </div>
+                <div className="rd-check-item">
+                  <input type="radio" className="rd-check" id="c1-export-full" name="c1-export-phone" checked={!exportMasked} disabled={exporting}
+                    aria-describedby={exportMasked ? undefined : "c1-export-full-note"} onChange={() => setExportMasked(false)} />
+                  <label htmlFor="c1-export-full">完整号码</label>
+                </div>
+              </div>
+              {/* 选了完整号码的后果，跟在这一组下面，橙黄带图标（VS-103、VS-107）；「完整号码」已写在事实和选项里，这里只写要注意什么。 */}
+              {!exportMasked && <p id="c1-export-full-note" className="c1-export-warn"><TriangleAlert size={14} aria-hidden />文件含用户隐私，注意保管，不要外传。</p>}
+            </fieldset>
+          )}
           {dialog.mode === "new" && (
             <Field label="操作理由" required hint="至少 8 字" error={reasonRejected || (reasonTouched ? reasonError : undefined)}>
               {(control) => (

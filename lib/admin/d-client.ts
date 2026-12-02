@@ -363,6 +363,8 @@ export interface D2Withdrawal {
   updatedAt: string;
   userNo: string;
   nickname: string;
+  supportAdvisorName?: string | null;
+  supportAdvisorAccount?: string | null;
   phoneMasked: string;
   userStatus: string;
   riskScore: number | null;
@@ -1886,6 +1888,15 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     k4AutoEscalateScore: d2NullableNumber(row.k4AutoEscalateScore, "k4AutoEscalateScore"),
     k3RiskRoute: d2OptionalString(row.k3RiskRoute, "withdrawal.k3RiskRoute"),
   };
+  const hasAdvisorName = Object.hasOwn(row, "supportAdvisorName");
+  const hasAdvisorAccount = Object.hasOwn(row, "supportAdvisorAccount");
+  if (hasAdvisorName !== hasAdvisorAccount) d2Invalid("withdrawal.supportAdvisor");
+  if (hasAdvisorName) {
+    const { supportAdvisorName, supportAdvisorAccount } = row;
+    if ((supportAdvisorName === null) !== (supportAdvisorAccount === null)) d2Invalid("withdrawal.supportAdvisor");
+    result.supportAdvisorName = supportAdvisorName === null ? null : d2String(supportAdvisorName, "withdrawal.supportAdvisorName", true);
+    result.supportAdvisorAccount = supportAdvisorAccount === null ? null : d2String(supportAdvisorAccount, "withdrawal.supportAdvisorAccount", true);
+  }
   if (result.riskScore !== null && (result.riskScore < 0 || result.riskScore > 100)) {
     d2Invalid("withdrawal.financialInvariants");
   }

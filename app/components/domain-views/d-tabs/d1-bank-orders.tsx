@@ -173,7 +173,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
         <thead><tr>
           <Th sticky="start">付款单</Th>
           <Th icon={User} tone="users">用户</Th>
-          {advisor && <D1AdvisorTh />}
+          {advisor && <D1AdvisorTh account={advisor === "account"} />}
           <Th align="right" icon={Coins} tone="money">应付（₫）</Th>
           <Th align="right">实际收款（₫）</Th>
           <Th>状态</Th>
@@ -189,7 +189,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                   return <Tr key={order.intentNo} selected={order.intentNo === selected} onOpen={() => setSelected(order.intentNo)}>
                     <Td sticky="start"><Cell mono full main={order.intentNo} /></Td>
                     <Td><D1UserCell row={order} href={userHref(order)} /></Td>
-                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} /></Td>}
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} /></Td>}
                     <Td align="right"><Cell num main={vnd(order.payableVnd)} sub={`申请 ${usdt(order.requestedUsdt)} USDT`} /></Td>
                     <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : vnd(order.receivedVnd)} sub={done ? `入账 ${usdt(order.creditedUsdt)} USDT` : order.receivedVnd === null ? "还没收到" : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
                     <Td><Cell main={<StatusTag tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : providerStatusText(order.providerStatus)} /></Td>

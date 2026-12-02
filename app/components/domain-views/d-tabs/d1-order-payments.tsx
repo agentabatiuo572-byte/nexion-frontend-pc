@@ -307,7 +307,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
         <thead><tr>
           <Th sticky="start">付款单 · 时间（{zoneLabel()}）</Th>
           <Th icon={User} tone="users">用户</Th>
-          {advisor && <D1AdvisorTh />}
+          {advisor && <D1AdvisorTh account={advisor === "account"} />}
           <Th>用途 · 付款方式</Th>
           <Th align="right" icon={Coins} tone="money">用户实付（USDT）</Th>
           <Th>状态</Th>
@@ -323,7 +323,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
                   return <Tr key={row.intentNo} selected={row.intentNo === selected} onOpen={() => setSelected(row.intentNo)}>
                     <Td sticky="start"><Cell mono full main={row.intentNo} sub={<ListTime value={row.createdAt} />} /></Td>
                     <Td><D1UserCell row={row} href={userHref(row)} /></Td>
-                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} /></Td>}
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={kindText[row.kind] ?? "用途待确认"} sub={methodText[row.paymentMethod]} /></Td>
                     <Td align="right"><Cell num main={usdt(row.totalUsdt)} sub={`订单 ${usdt(row.subtotalUsdt)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={shownStateTone(row)}>{shownStateText(row)}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
@@ -408,7 +408,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
 function keepIdentity(previous: PurchasePaymentRecord | null, next: PurchasePaymentRecord): PurchasePaymentRecord {
   if (previous?.intentNo !== next.intentNo || previous.userId !== next.userId) return next;
   const identity = Object.fromEntries(
-    (["userNo", "nickname", "avatarRef", "supportAdvisorName"] as const)
+    (["userNo", "nickname", "avatarRef", "supportAdvisorName", "supportAdvisorAccount"] as const)
       .filter(key => Object.hasOwn(previous, key))
       .map(key => [key, previous[key]]),
   );

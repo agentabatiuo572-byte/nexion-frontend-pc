@@ -173,6 +173,8 @@
 .d2-col-account { width: 200px; }
 .d2-col-lifecycle { width: 220px; }
 .d2-col-action { width: 114px; }  /* 写死：有行时按钮撑开、筛空时收回，状态列会跟着变宽变窄。114 放得下最宽的一种（只有「拒绝并退款」），「放行」加「更多」是 104 */
+/* 状态格第二行（退款结果、拒绝原因等）一行省略，悬停和聚焦看全文（ST-04）；按字可断再只显示一行，长原因不撑宽状态列，宽度先给专属客服的名字（ST-75）。 */
+.rd-table td.d2-status-cell .rd-cell-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 
 /* 提现单抽屉 */
 .d2-history { display: flex; flex-direction: column; gap: var(--rd-space-4); }
@@ -247,12 +249,9 @@
 .d1-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码完整显示（TX-28） */
 .d1-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .d1-none { font-weight: 400; color: var(--rd-text-3); }  /* 没有昵称的「—」：弱化但看得见 */
-/* 专属客服列（ST-75）：有空余宽度按内容展开到全文；放不下时前段按字折断、只露一行加省略号，最后一个词留着，
-   所以这一列的最小宽度只有 120（不撑破 8 列的表），最大宽度是全文。 */
+/* 专属客服列（ST-75）：有空余宽度按内容展开到全文；放不下时名字前段按字折断、只露一行加省略号，最后一个词和账号留着
+   （support-advisor-view.css 的 .sa-name[data-clip]），所以这一列的最小宽度只有 120（不撑破 8 列的表），最大宽度是全文。 */
 .d1-col-advisor .rd-cell { max-width: none; min-width: 120px; }
-.d1-mid { display: flex; min-width: 0; }
-.d1-mid-head { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all; }
-.d1-mid-tail { flex: none; white-space: nowrap; }
 /* 抽屉用户块：标题行和「判断要点」同一档（13 / 18 弱文字），「查看用户详情」贴标题行右侧，次文字色（VS-06）。 */
 .d1-user-block { display: grid; gap: 8px; }
 .d1-user-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -262,6 +261,10 @@
 .d1-user-block-text { display: block; min-width: 0; font-weight: 500; color: var(--rd-text); overflow-wrap: anywhere; }
 .d1-user-block-id { font-weight: 500; color: var(--rd-text); }  /* 旧后端只有系统编号：和新后端的昵称行同一档 */
 .d1-user-block-sub { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
+/* 专属客服一行（ST-76）：「专属客服」标签弱，名字正文字号正文色（普通档），账号弱（共用件 .sa-account）；名字折行时留在标签右边。 */
+.d1-user-block-advisor { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; }
+.d1-user-block-label { flex: none; }
+.d1-user-block-advisor > .sa-name { min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); overflow-wrap: normal; }
 .d1-user-block [data-mono] { font-family: var(--rd-font-mono); }
 /* 入金复核「加载更早工单」：失败原因留在按钮旁，再点就是重试（ST-10）；原因是给人读的句子，用正文字号（VS-51），橙黄表示要注意（VS-107）。 */
 .d1-load-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
