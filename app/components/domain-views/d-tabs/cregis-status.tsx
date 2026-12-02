@@ -71,7 +71,8 @@ type ReviewDraft = { label: string; refusal: string; reason: string; decision?: 
 type ReviewTarget = { cid: string; network?: FundsNetwork | null; caseRow?: ExceptionRow; draft?: ReviewDraft };
 type ReviewLookupSource =
   | { kind: "exception-row" | "exception-drawer"; entryKey: string }
-  | { kind: "manual" | "rejected-proposal" };
+  | { kind: "rejected-proposal"; rowKey: string }
+  | { kind: "manual" };
 type ReviewLookupRequest = { target: ReviewTarget; source: ReviewLookupSource };
 type ReviewLookupState = ReviewLookupRequest & ({ status: "searching" } | { status: "failed"; message: string });
 const FUNDS_NETWORKS: FundsNetwork[] = ["BEP20", "ERC20", "TRC20"];
@@ -336,6 +337,11 @@ function parseDepositPage(value: unknown): DepositPage {
 
 const DEPOSIT_STATUS: Record<string, string> = { CREDITED: "已入账", ...HOLD_STATE_TEXT };
 const depositLabel = (row: DepositRow) => row.status === "CREDITED" && !row.depositNo ? "入账记录异常" : DEPOSIT_STATUS[row.status] ?? "充值状态待核实";
+/** 已入账后又被冻结的两种状态：净额是真的，但用户和这笔钱都已冻结，用户动不了（CregisDepositService.freezeLockedCreditedEvent）。 */
+const FROZEN_AFTER_CREDIT = "已入账，资金已冻结";
+const frozenAfterCredit = (row: DepositRow) => !!row.creditedAt && (row.status === "PROVIDER_CONFLICT_HOLD" || row.status === "REORG_INVESTIGATING");
+/** 表格净额格第二行；一格最宽 280，放不下时末尾省略，悬停和聚焦看全文（ST-04）。 */
+const depositNetSub = (row: DepositRow) => row.creditedAt ? `${frozenAfterCredit(row) ? `${FROZEN_AFTER_CREDIT} · ` : ""}毛额 ${usdt(row.grossAmount)}` : `毛额 ${usdt(row.grossAmount)} · 入账时扣手续费`;
 const depositTone = (row: DepositRow): StateTone => row.status === "CREDITED" && row.depositNo ? "ok" : row.status.endsWith("HOLD") || row.status === "REORG_INVESTIGATING" || row.status === "CREDITED" ? "warn" : "progress";
 
 function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
@@ -392,7 +398,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={rowNetwork(item) ?? "网络待核实"} /></Td>
                     {/* 未入账的净额和手续费是后端占位的 0：按入账时间判断，未入账写「—」，入账后真实的 0 照写（ST-45）。 */}
-                    <Td align="right"><Cell num main={item.creditedAt ? usdt(item.netAmount) : "—"} sub={item.creditedAt ? `毛额 ${usdt(item.grossAmount)}` : `毛额 ${usdt(item.grossAmount)} · 入账时扣手续费`} /></Td>
+                    <Td align="right"><Cell num main={item.creditedAt ? usdt(item.netAmount) : "—"} sub={depositNetSub(item)} title={depositNetSub(item)} /></Td>
                     <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} /></Td>
                     <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
@@ -406,7 +412,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
       {row && <>
         <JudgmentPoints rows={[
           { label: "净额", icon: Coins, tone: "money", value: row.creditedAt ? `${usdt(row.netAmount)} USDT` : "—",
-            reason: row.creditedAt ? `毛额 ${usdt(row.grossAmount)} · 手续费 ${usdt(row.feeAmount)}` : `毛额 ${usdt(row.grossAmount)} · 入账时扣手续费` },
+            reason: row.creditedAt ? `${frozenAfterCredit(row) ? `${FROZEN_AFTER_CREDIT} · ` : ""}毛额 ${usdt(row.grossAmount)} · 手续费 ${usdt(row.feeAmount)}` : `毛额 ${usdt(row.grossAmount)} · 入账时扣手续费` },
           { label: "网络", value: rowNetwork(row) ?? "网络待核实" },
           { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: row.depositNo ? `充值单 ${row.depositNo}` : undefined },
         ]} />
@@ -686,8 +692,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   };
   const userHref = useD1UserDetailHref();
   const reviewCases = [...(data?.reviewCases ?? []), ...extraReviewCases];
-  // 从异常行或抽屉发起的查找失败只在发起处说（DT-12）；这里只管手填 CID、重新核对发起的和普通翻页。
-  const footerLookupFailed = reviewLookup?.status === "failed" && reviewLookup.source.kind !== "exception-row" && reviewLookup.source.kind !== "exception-drawer";
+  // 从异常行、异常抽屉和页首「重新核对」发起的查找，失败只在发起处说（DT-12）；页脚只管手填 CID 发起的和普通翻页。
+  const footerLookupFailed = reviewLookup?.status === "failed" && reviewLookup.source.kind === "manual";
   const reviewMoreError = footerLookupFailed ? reviewLookup.message : reviewPageError;
   const reviewCaseCount = data?.openReviewCaseCount ?? 0;
   const hasMoreReviewCases = !reviewCasesExhausted && reviewCases.length < reviewCaseCount;
@@ -988,14 +994,22 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     const draft: ReviewDraft = { label, refusal, reason: typeof original.reason === "string" ? original.reason : "",
       decision: original.decision === "APPROVE" || original.decision === "REJECT" ? original.decision : undefined };
     const block = readBlock ?? (caseId && !caseRow ? `工单 #${caseId} 不在已加载的待复核工单里，可能已经处理完；刷新或加载更早工单后再看` : undefined);
+    // 从这条提醒发起的查找，进度和失败就在这条上说；重试接着原 CID 查（ST-34、ST-35、DT-12）。
+    const lookup = reviewLookup?.source.kind === "rejected-proposal" && reviewLookup.source.rowKey === record.commandKey ? reviewLookup : undefined;
+    const failed = lookup?.status === "failed" ? lookup.message : undefined;
+    const next = failed !== undefined ? `待复核工单加载失败：${failed}`
+      : lookup?.status === "searching" ? `${block ?? "正在查找待复核工单"}。`
+        : block ? `现在不能重新核对：${block}。` : "重新核对最新证据后再确认，会用新的操作编号提交。";
     return {
       key: record.commandKey, caseId, cid: String(original.cid), draft,
       label: caseId ? `${label} · 工单 #${caseId}` : `${label} · CID ${text(original.cid)}`,
       // 业务阻断的原因常显在行里，不只放在按钮悬停上（OP-126）。
-      text: `查到原操作当时被后台拒绝：${refusal} 记录已解除，原理由已保留。${block ? `现在不能重新核对：${block}。` : "重新核对最新证据后再确认，会用新的操作编号提交。"}`,
-      action: <Button size="sm" disabledReason={block} onClick={() => caseRow
-        ? openReviewCase(caseRow, draft)
-        : openReviewForProposal({ cid: String(original.cid), network, draft }, { kind: "rejected-proposal" })}>重新核对</Button>,
+      text: `查到原操作当时被后台拒绝：${refusal} 记录已解除，原理由已保留。${next}`,
+      action: failed !== undefined
+        ? <Button size="sm" disabledReason={block} onClick={retryReviewLookup}>重试</Button>
+        : <Button size="sm" disabledReason={block} loading={lookup?.status === "searching"} onClick={() => caseRow
+          ? openReviewCase(caseRow, draft)
+          : openReviewForProposal({ cid: String(original.cid), network, draft }, { kind: "rejected-proposal", rowKey: record.commandKey })}>重新核对</Button>,
     };
   });
   // 新的在前：同一工单或 CID 取最近一次被拒的原输入。
