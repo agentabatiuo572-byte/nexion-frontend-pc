@@ -11,7 +11,7 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useReach } from "@/lib/nav/use-reach";
-import { RecoveryPanel, recoveryTitle, TechInfo, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
+import { RecoveryPanel, recoveryTitle, SettledLine, TechInfo, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, fundRecoveryStatus, type FundSettled } from "../fund-command-check";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -146,11 +146,14 @@ function onlyCheckLine(item: D1PendingItem, reason: string, status: { label: str
   return head + status.line;
 }
 
+/** 已有结论、但还要人接着处理的记录（例如核实被拒、原输入还留着的复核）：一行提示加页面给的下一步按钮。 */
+export type D1ConcludedRow = { key: string; label: string; text: string; action?: ReactNode };
+
 /**
  * 结果未知的写操作，所在页签顶部常显（OP-93）。只能按原操作重试（OP-94）；重试被后端明确拒绝后才出现「解除待确认」，
  * 后端不按命令号去重的操作只读回事实，不给重试或解除，记录保留到关标签页（决定 03）。解除只清本地记录，不发请求（OP-153）。
  */
-export function PendingNotices({ items, disabled }: { items: readonly D1PendingItem[]; disabled?: boolean }) {
+export function PendingNotices({ items, disabled, concluded = [] }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[] }) {
   const reach = useReach();
   const [running, setRunning] = useState("");
   const [releasable, setReleasable] = useState<readonly string[]>([]);
@@ -159,7 +162,9 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
   const [closing, setClosing] = useState<D1PendingItem | null>(null);
   const [outcomes, setOutcomes] = useState<Record<string, FundInvestigationOutcome>>({});
   const [settled, setSettled] = useState<FundSettled[]>([]);
-  if (!items.length && !releasing && !settled.length) return null;
+  const [hiddenConcluded, setHiddenConcluded] = useState<readonly string[]>([]);
+  const shownConcluded = concluded.filter(row => !hiddenConcluded.includes(row.key));
+  if (!items.length && !releasing && !settled.length && !shownConcluded.length) return null;
   const note = (key: string, text: ReactNode) => setNotes((current) => ({ ...current, [key]: text }));
   const check = async (item: D1PendingItem, evidence?: FundCommandEvidence) => {
     if (!item.record) return;
@@ -225,6 +230,8 @@ export function PendingNotices({ items, disabled }: { items: readonly D1PendingI
     .map((href) => <Link key={href} className="rd-link" href={href}>到操作记录与审批核对</Link>);
   return (
     <>
+      {shownConcluded.map(row => <SettledLine key={row.key} label={row.label} text={row.text} action={row.action}
+        onDismiss={() => setHiddenConcluded(current => [...current, row.key])} />)}
       <FundRecoveryPanel rows={[]} settled={settled} onDismissSettled={key => setSettled(current => current.filter(row => row.key !== key))} />
       <RecoveryPanel title={recoveryTitle(items.length)} explainLabel="结果未知怎么处理"
         explain={recoveryExplain(items)}
