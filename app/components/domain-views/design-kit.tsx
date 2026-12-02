@@ -4509,9 +4509,15 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
 const TOAST_KIND_BY_WORDS: readonly (readonly [RegExp, ToastKind])[] = [[/结果未知/, "warn"], [/^已(?!.*但)/, "success"], [/失败|错误/, "error"], [/未确认|待确认|未完成|不能|无法|没有提交/, "warn"]];
 
 /* 保留旧调用契约，反馈交给根布局，页面/抽屉卸载后仍可见。第二个参数写提示类型（CP-70）：成功 success、失败 error、要人注意或结果未知 warn，其余 info。 */
-export function useToast(): [ReactNode, (s: string, kind?: ToastKind) => void] {
+export function useToast(): [ReactNode, (s: string, kind?: ToastKind, replaceKey?: string) => void] {
   const key = useId();
-  const show = useCallback((title: string, kind?: ToastKind) => { useUI.getState().pushToast({ kind: kind ?? TOAST_KIND_BY_WORDS.find(([words]) => words.test(title))?.[1] ?? "info", title, key }); }, [key]);
+  const show = useCallback((title: string, kind?: ToastKind, replaceKey?: string) => {
+    useUI.getState().pushToast({
+      kind: kind ?? TOAST_KIND_BY_WORDS.find(([words]) => words.test(title))?.[1] ?? "info",
+      title,
+      key: replaceKey === undefined ? key : `${key}:${replaceKey}`,
+    });
+  }, [key]);
   return [null, show];
 }
 
