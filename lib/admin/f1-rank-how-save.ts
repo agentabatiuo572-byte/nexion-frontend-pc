@@ -76,10 +76,9 @@ export async function publishF1RankHowDraft(
   return writeF1RankHow(adminId, { ...readback, status: "PUBLISHED" }, reason);
 }
 
-// Keep the old page compiling until its separate draft and publish actions land.
-export async function saveF1RankHow(adminId: number, document: PublishedContentDocument, reason: string) {
-  if (document.status === "PUBLISHED") throw new Error("请先保存草稿，再核对并发布。");
-  return saveF1RankHowDraft(adminId, document, reason);
+export function rankHowAppUsesDefault(document: PublishedContentDocument): boolean {
+  return document.revision === 0 || document.publicSource === "DEFAULT"
+    || (document.status !== "PUBLISHED" && !document.hasPublishedVersion);
 }
 
 export async function queryF1RankHow(adminId: number) {

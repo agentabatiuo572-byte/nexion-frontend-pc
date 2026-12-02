@@ -1,7 +1,7 @@
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { isIdempotencyOutcomeOpen, OutcomeUnknownError, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 
-export interface PublishedContentDocument { version: string; status: "PUBLISHED" | "DRAFT" | "UNPUBLISHED"; locales: Record<string, Record<string, unknown>>; revision: number; hasPublishedVersion?: boolean; source?: string; configKey?: string }
+export interface PublishedContentDocument { version: string; status: "PUBLISHED" | "DRAFT" | "UNPUBLISHED"; locales: Record<string, Record<string, unknown>>; revision: number; hasPublishedVersion?: boolean; publicSource?: "DEFAULT"; source?: string; configKey?: string }
 export interface PublishedHowContentDocument { version: string; status: "PUBLISHED" | "DRAFT" | "UNPUBLISHED"; contents: Record<string, Record<string, unknown>>; revision: number; hasPublishedVersion?: boolean; source?: string; configKey?: string }
 interface ApiResult<T> { code: number; message?: string; data?: T }
 
@@ -26,9 +26,11 @@ function normalize(raw: unknown): PublishedContentDocument {
 }
 
 function normalizeRankHow(raw: unknown): PublishedContentDocument {
-  const row = raw as { revision?: unknown } | null;
+  const row = raw as { revision?: unknown; publicSource?: unknown } | null;
   if (row?.revision != null && typeof row.revision !== "number") throw new Error("PUBLISHED_CONTENT_RESPONSE_INVALID");
-  return normalize(raw);
+  const document = normalize(raw);
+  if (row?.publicSource === "DEFAULT") document.publicSource = "DEFAULT";
+  return document;
 }
 
 function normalizeHow(raw: unknown): PublishedHowContentDocument {
