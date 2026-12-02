@@ -16,8 +16,8 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canSendF1Proposal, canRetryF1Proposal, f1ProposalRecovery, F1_PROPOSAL_LOOKUP_FIRST, isF1PayoutSlot } from "@/lib/admin/f1-approval";
-import { canRetryF1PolicyProposal, f1ConditionLabels, formatF1ExactAmount, isF1PolicyInFlight, f1PolicyInitialForm, originalF1Policy, listF1PolicyOperations, queryF1PolicyOperation, releaseF1PolicyProposal, type F1PolicyEditor, type F1PolicyDraft, type F1PolicyReward } from "@/lib/admin/f1-policy-change";
-import { compareDecimal, F1_BENEFIT_NAMES, isF1BenefitField, ratePct } from "@/lib/admin/f1-rank-benefit";
+import { canRetryF1PolicyProposal, f1ConditionLabels, formatF1ExactAmount, isF1PolicyInFlight, f1PolicyInitialForm, f1PolicyEdits, equalF1PolicyValue, originalF1Policy, listF1PolicyOperations, queryF1PolicyOperation, releaseF1PolicyProposal, type F1PolicyEditor, type F1PolicyDraft, type F1PolicyReward } from "@/lib/admin/f1-policy-change";
+import { F1_BENEFIT_NAMES, isF1BenefitField, ratePct } from "@/lib/admin/f1-rank-benefit";
 import { isF1RankHowInFlight, pendingF1RankHow, queryF1RankHow } from "@/lib/admin/f1-rank-how-save";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { f1RewardPolicyLabel } from "./f1-policy-confirm";
@@ -174,8 +174,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
       const change = field ? thresholdText(field, original.form.value) : rewardLabel(original.values.reward, ctx);
       rows.push({ key: record.commandKey, name, change, submittedAt: record.createdAt, state: "settled", direct: !original.approval,
         actions: writable && latest ? <Button size="sm" disabledReason={policyLock(editor.row.v)} onClick={() => onOpenPolicy(latest, {
-          record, form: rebaseFValues(initial(editor), original.form, initial(latest), (a, b, key) =>
-            a.trim() === b.trim() || (key === "value" || key === "amount") && compareDecimal(a, b) === 0),
+          record, form: rebaseFValues(initial(editor), f1PolicyEdits(editor, original.form), initial(latest), equalF1PolicyValue),
         })}>继续修改</Button> : "请核对当前等级、奖励和操作权限",
       });
     } catch { policyBroken = true; }

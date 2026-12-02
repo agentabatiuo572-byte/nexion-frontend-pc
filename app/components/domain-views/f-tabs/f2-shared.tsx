@@ -154,6 +154,7 @@ export type F2Confirm = {
   businessForm?: BusinessFormSpec;
   facts?: ReactNode | ((value?: string) => ReactNode);
   content?: ReactNode;
+  conflictReview?: ReactNode;
   statedBrief?: { impact: string; check: string };
   confirmTone?: "primary" | "danger";
   confirmLabel?: string;
@@ -190,7 +191,8 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
         const original = saved();
         return original && !original.ticket ? original.spec.reason : undefined;
       }}
-      blockedReason={recovering ? undefined : ctx.f2WriteBlocked(spec.slot)}
+      inputsFrozen={!!spec.conflictReview}
+      blockedReason={spec.conflictReview ?? (recovering ? undefined : ctx.f2WriteBlocked(spec.slot))}
       getPendingRecovery={() => {
         const record = saved();
         return record && fConfirmRecovery(f2Recovery, record, record.canQuery ? async () => {

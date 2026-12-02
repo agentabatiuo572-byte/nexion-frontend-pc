@@ -4,7 +4,8 @@ import { rebaseFValues } from "@/lib/admin/f-reconfirmation";
 import { fConfirmRecovery, pendingConfirmError } from "./f-tabs/f-recovery-state";
 import { fBatchIssueText } from "./f-tabs/f-batch-names";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 /**
  * F 分销与团队 — 设计稿 design_handoff_f_domain 内容视图(F1–F5)。
  * 标签:F1 团队等级晋升 / F2 网络版税费率 / F3 左右团队业绩结算 / F4 池·配额·大使·榜 / F5 佣金记录核对。
@@ -90,7 +91,7 @@ import { equalF4PolicyValue, f4PolicyValues } from "./f-tabs/f4-policy-confirm";
 import { F4Ops } from "./f-tabs/f4-ops";
 import { F5Audit } from "./f-tabs/f5-audit";
 import { operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
-import { directReferralAmplifies, directReferralSplitIssue, directReferralSummary, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
+import { directReferralAmplifies, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import { F1_EMPTY_SALARY_FILTERS } from "@/lib/admin/f-overview-contract";
 import { f2RankPurchaseRange } from "@/lib/admin/f1-rank-benefit";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
@@ -471,7 +472,10 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
         if (receipts.some((row, index) => row.status === "rejected" && observed[index].ticket)) setF2ActivationPendingError("审批进度没读到");
         setF2Proposals(listF2Proposals(session.adminId));
       }
-      return policy.status === "fulfilled" ? policy.value : null;
+      const latest = policy.status === "fulfilled" ? policy.value : null;
+      return latest && overview.status === "fulfilled"
+        && (overview.value.sevenLayerRevision === null || overview.value.sevenLayerRevision === latest.sevenLayerRevision)
+        ? latest : null;
     } catch (error) {
       if (request !== f2Generation.current) return null;
       setF2Overview(null);
@@ -1441,23 +1445,51 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       await refreshF2();
     },
     updateF2DirectPolicy: async (policy, reason) => {
+      const requireWriter = () => {
+        const auth = useAdminAuth.getState();
+        if (!auth.isAuthenticated || auth.logoutPending || !auth.session || auth.session.adminId !== session?.adminId
+          || !auth.session.authorities.includes("network_f2_royalty_rate")
+          || !auth.session.authorities.some(authority => authority === "platform_a2_proposal_create" || authority === "platform_a2_write")) {
+          throw new Error("ADMIN_PERMISSION_DENIED");
+        }
+      };
+      requireWriter();
       const invalid = validateDirectReferralUpdate(policy);
       if (invalid) throw new Error(invalid);
-      const current = await fetchF2DirectReferralPolicy();
-      setF2DirectPolicy(current);
-      if (current.policyVersion !== policy.expectedVersion || current.sevenLayerRevision !== policy.expectedSevenLayerRevision) throw new Error("好友奖励或团队购买奖励规则已被修改，请刷新后再确认（已填写的内容会保留）。");
+      let current;
+      try { current = await fetchF2DirectReferralPolicy(); }
+      catch (error) {
+        throw new F2DirectPolicyReadRequired(null, displayAdminReadError(error));
+      }
+      requireWriter();
+      if (!directReferralVersionMatches(current, policy)) {
+        const code = current.policyVersion !== policy.expectedVersion ? "DIRECT_REFERRAL_VERSION_CONFLICT" : "SEVEN_LAYER_REVISION_CONFLICT";
+        throw new F2DirectPolicyReadRequired(code, ADMIN_ERROR_MESSAGES[code]);
+      }
+      if (!current.sevenLayerEnabled) throw new Error("SEVEN_LAYER_NOT_ACTIVE");
+      if (!directReferralHasChanges(current, policy)) throw new Error(F2_RATE_UNCHANGED);
       const splitIssue = directReferralSplitIssue(current, policy);
       if (splitIssue) throw new Error(splitIssue);
       const def = findHighOp("f_direct_referral_policy");
       if (!def) throw new Error("F_OP_NOT_FOUND:f_direct_referral_policy");
-      await sendF2(F2_POLICY_SLOT, {
-        action: def.action, obj: "current",
-        before: `当前政策版本 ${current.policyVersion}，团队购买奖励规则版本 ${current.sevenLayerRevision}；${directReferralSummary(current)}；原 L1 UVT 系数 ${current.sevenLayerReference.legacyNexPerUsd ?? "未配置"}`,
-        after: `${directReferralSummary(policy)}；审批通过后立即对新来源生效`,
-        type: "fund", amplifies: directReferralAmplifies(current, policy),
-        gate: { roles: [] }, gateLabel: def.gateLabel, reason, sourceDomain: "F2",
-        command: def.buildCommand({ ...policy }), target: def.buildTarget({}),
-      }, false, { purchaseSplit: current.purchaseSplit, deviceEarning: current.deviceEarning });
+      try {
+        await sendF2(F2_POLICY_SLOT, {
+          action: def.action, obj: "current",
+          before: `当前政策版本 ${current.policyVersion}，团队购买奖励规则版本 ${current.sevenLayerRevision}；${directReferralSummary(current)}；原 L1 UVT 系数 ${current.sevenLayerReference.legacyNexPerUsd ?? "未配置"}`,
+          after: `${directReferralSummary(policy)}；审批通过后立即对新来源生效`,
+          type: "fund", amplifies: directReferralAmplifies(current, policy),
+          gate: { roles: [] }, gateLabel: def.gateLabel, reason, sourceDomain: "F2",
+          command: def.buildCommand({ ...policy }), target: def.buildTarget({}),
+        }, false, { purchaseSplit: current.purchaseSplit, deviceEarning: current.deviceEarning });
+      } catch (error) {
+        const failure = error as { httpStatus?: number; apiCode?: number; backendMessage?: string };
+        const code = failure.backendMessage;
+        if ((code === "DIRECT_REFERRAL_VERSION_CONFLICT" || code === "SEVEN_LAYER_REVISION_CONFLICT")
+          && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode)) {
+          throw new F2DirectPolicyReadRequired(code, ADMIN_ERROR_MESSAGES[code]);
+        }
+        throw error;
+      }
     },
     f2Unilevel: f2Overview?.unilevel ?? [],
     f2RateTiers: f2Overview?.rateTiers ?? [],

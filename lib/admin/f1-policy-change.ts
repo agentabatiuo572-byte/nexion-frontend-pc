@@ -83,6 +83,30 @@ export function f1PolicyInitialForm(editor: F1PolicyEditor): F1PolicyForm {
   return { rtype: reward?.type ?? "uvt", amount: reward?.amountText ?? "", voucherId: reward?.voucherId ?? "", skuId: reward?.skuId ?? "", custom: reward?.custom ?? "" };
 }
 
+export function equalF1PolicyValue(left: string, right: string, key: string) {
+  return left.trim() === right.trim() || (key === "value" || key === "amount") && compareDecimal(left.trim(), right.trim()) === 0;
+}
+
+function rewardValueKey(type: string) {
+  return isF1FundReward(type) ? "amount" : type === "voucher" ? "voucherId" : type === "sku" ? "skuId" : "custom";
+}
+
+/** Compare the fields this command would actually write, including the selected reward type. */
+export function f1PolicyHasChange(editor: F1PolicyEditor, form: F1PolicyForm) {
+  const before = f1PolicyInitialForm(editor);
+  if (editor.action === "threshold") return !equalF1PolicyValue(before.value, form.value ?? "", "value");
+  if (editor.action !== "reward_update") return true;
+  const key = rewardValueKey(form.rtype);
+  return before.rtype !== form.rtype || !equalF1PolicyValue(before[key], form[key] ?? "", key);
+}
+
+export function f1PolicyEdits(editor: F1PolicyEditor, form: F1PolicyForm): Partial<F1PolicyForm> {
+  if (editor.action === "threshold") return { value: form.value };
+  if (editor.action === "reward_remove") return {};
+  const key = rewardValueKey(form.rtype);
+  return { rtype: form.rtype, [key]: form[key] };
+}
+
 export function f1PolicyInputError(editor: F1PolicyEditor, form: F1PolicyForm, voucherOptions: string[], skuOptions: string[]): string | undefined {
   if (!editor.row.policyRevision || !/^[0-9a-f]{64}$/.test(editor.row.policyRevision)) return "当前等级版本不可用，请关闭弹窗并重新加载。";
   if (editor.action === "reward_remove") return undefined;
