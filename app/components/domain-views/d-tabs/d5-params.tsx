@@ -1415,7 +1415,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
           <div key={net} data-d5-field={netKey(net)}>
             <Field label={<>{NET_LABEL[net]} 提现{changed && <> <DirectionTag loosens={next[net]} /></>}</>}
               help={<><div>{now}</div>{closed && p.networkEnabled[net] && <div>{`${TRC20_CLOSED}，只能关闭`}</div>}{help && <div>{help}</div>}</>}>
-              {() => <Segments label={`${NET_LABEL[net]} 提现通道`} value={editing.draft[netKey(net)] ?? "off"}
+              {(control) => <Segments label={`${NET_LABEL[net]} 提现通道`} value={editing.draft[netKey(net)] ?? "off"} describedBy={control["aria-describedby"]}
                 items={[{ value: "on", label: "开启", disabled: closed && !p.networkEnabled[net] }, { value: "off", label: "关闭", disabled: closed && !p.networkEnabled[net] }]}
                 onChange={(value) => setEditing((current) => current && { ...current, draft: { ...current.draft, [netKey(net)]: value } })} />}
             </Field>

@@ -90,9 +90,12 @@ export interface SegmentItem<T extends string | number> {
   disabled?: boolean;
 }
 
-export function Segments<T extends string | number>({ label, value, items, onChange }: { label: string; value: T; items: readonly SegmentItem<T>[]; onChange: (value: T) => void }) {
+/** describedBy：页面上已经写出来的不可用原因或说明的 id（表单里接 Field 给的 aria-describedby），读屏进组时一起读（CP-28）。 */
+export function Segments<T extends string | number>({ label, value, items, onChange, describedBy }: { label: string; value: T; items: readonly SegmentItem<T>[]; onChange: (value: T) => void; describedBy?: string }) {
   const groupRef = useRef<HTMLDivElement>(null);
   const selectable = items.filter((item) => !item.disabled).map((item) => item.value);
+  // 全部选项都不可用时，整组自己留一个 Tab 停靠点，键盘和读屏能走到它并听到原因；有可用项时停靠点仍在选项上。
+  const allDisabled = items.length > 0 && selectable.length === 0;
   // 选中项不可用时，roving 焦点落回第一个可用项，否则整组无法用 Tab 进入。
   const focusValue = selectable.includes(value) ? value : selectable[0];
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -103,7 +106,8 @@ export function Segments<T extends string | number>({ label, value, items, onCha
     groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[items.findIndex((item) => item.value === next)]?.focus();
   };
   return (
-    <div ref={groupRef} role="radiogroup" aria-label={label} className="rd-segs" data-cp="filter" onKeyDown={onKeyDown}>
+    <div ref={groupRef} role="radiogroup" aria-label={label} aria-describedby={describedBy} aria-disabled={allDisabled || undefined}
+      tabIndex={allDisabled ? 0 : undefined} className="rd-segs" data-cp="filter" onKeyDown={onKeyDown}>
       {items.map((item) => (
         <button
           key={String(item.value)}
