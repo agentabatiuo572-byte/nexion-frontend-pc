@@ -35,6 +35,7 @@ import {
   UsersRequestError,
   type User360Profile,
   type UserPage,
+  type UserProfileExportOptions,
   type UserProfileQuery,
 } from "@/lib/admin/user360-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -59,7 +60,8 @@ type Applied = { seg: Seg; keyword: string; filters: Filters };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
-type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string };
+type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean };
+type StoredExport = Omit<PendingExport, "masked"> & { masked?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
 type DialogNotice = { tone: "danger" | "warn"; title: string; text: string };
 /** 导出框三种样子：新导出、原操作、解除待确认。解除在同一个框里换内容，不叠第二个框。 */
@@ -113,11 +115,12 @@ function inheritColumnChoice(adminId: number | undefined, advisorAccount: boolea
 }
 const RETRY_EXPLAIN = "按原操作重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
 
-const exportStore = createPendingMutationStore<PendingExport>({
+const exportStore = createPendingMutationStore<StoredExport>({
   storageKey: "nexion-admin-pending-c1-export-v1",
   // 过了 24 小时不能再用原号重试，记录留着核对（OP-96）。
   retainExpiredRecords: true,
   isValidRecord: (record) => typeof record.reason === "string" && typeof record.operator === "string"
+    && (!Object.hasOwn(record, "masked") || typeof record.masked === "boolean")
     && !!record.query && typeof record.query === "object" && !Array.isArray(record.query),
 });
 /** 一个账号同时只有一条原导出。 */
@@ -362,6 +365,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [pageSize, setPageSize] = useState(initial.pageSize);
 
   const [list, setList] = useState<{ key: string; data: UserPage<User360Profile> } | null>(null);
+  const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
+  const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
   const [listError, setListError] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
@@ -401,9 +406,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const listRequest = useRef(0);
   const overviewRequest = useRef(0);
 
-  const [pending, setPending] = useState<PendingExport | null>(null);
+  const [pending, setPending] = useState<StoredExport | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
+  const [exportMasked, setExportMasked] = useState(true);
+  const [maskingFallback, setMaskingFallback] = useState(false);
+  void maskingFallback;
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   // 后端说理由不合格时理由框也标出来，改了就收起。
@@ -421,6 +429,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     const requestId = ++listRequest.current;
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
+      setLastExportOptions(null);
       setShape({ balance: false, device: false, funds: false });
       setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
       return;
@@ -430,6 +439,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void fetchUserProfilesPage({ ...exportQueryOf(applied), pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
+      setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
       if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
         funds: data.records.some((row) => row.funds !== undefined) });
@@ -444,7 +454,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     });
     // listKey 已含 applied、page、pageSize。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, listKey, listReload]);
+  }, [canRead, listKey, listReload, scope]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -596,6 +606,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setDialog({ mode: "pending" });
       return;
     }
+    setExportMasked(true);
+    setMaskingFallback(false);
     setReason("");
     setDialog({ mode: "new", query: exportQueryOf(applied), total });
   };
@@ -616,9 +628,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   /**
    * 后端给回文件才清掉原操作：名单生成时后端就记了导出，浏览器有没有存下文件页面不知道，也不影响那条记录（F05）。
    */
-  const send = async (record: Pick<PendingExport, "commandKey" | "query" | "reason" | "operator">) => {
-    const file = await exportUserProfilesCsv(record.query, record.commandKey, record.reason, record.operator);
+  const send = async (record: Pick<PendingExport, "commandKey" | "query" | "reason" | "operator" | "masked">) => {
+    const file = await exportUserProfilesCsv(record.query, record.commandKey, record.reason, record.masked, record.operator);
     downloadBlob(file.blob, file.fileName);
+    if (!record.masked && file.masking !== "NONE") setMaskingFallback(true);
     exportStore.forget(scope, record.commandKey);
     syncPending();
     setDialog(null);
@@ -643,7 +656,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       return;
     }
     const commandKey = `c1-user-profile-export-${crypto.randomUUID()}`;
-    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator() };
+    const masked = exportOptions?.maskingSelectable === true ? exportMasked : true;
+    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked };
     exportStore.remember(scope, commandKey, record);
     if (!exportStore.isDurablyStored(scope, commandKey)) {
       exportStore.forget(scope, commandKey);
@@ -684,7 +698,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   };
 
   /**
-   * 按原操作重试：同编号、同条件、同理由（OP-94）。过期、没有风险读权了都不发（F04）。
+   * 按原操作重试：同编号、同条件、同理由、同脱敏选择（OP-94）。过期、没有风险读权了都不发（F04）。
    * 失败不管什么原因都不解除；只有 retryVerdict 认的明确拒绝才给「解除待确认」（F03）。
    */
   const retryExport = async () => {
@@ -703,7 +717,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setDialogNotice(null);
     setRetryRejected(false);
     try {
-      await send(pending);
+      await send({ ...pending, masked: pending.masked ?? true });
     } catch (error) {
       if (isPermissionDenied(error)) announcePermissionDenied();
       const verdict = retryVerdict(error);

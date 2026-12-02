@@ -245,6 +245,10 @@ async function proxy(request: Request, context: RouteContext) {
     if (disposition) {
       responseHeaders.set("Content-Disposition", disposition);
     }
+    if (upstream.ok && targetPath === "/api/admin/users/profiles/export") {
+      const exportMasking = upstream.headers.get("X-Export-Masking");
+      if (exportMasking !== null) responseHeaders.set("X-Export-Masking", exportMasking);
+    }
     const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
     const body = await upstream.arrayBuffer();
