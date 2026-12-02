@@ -198,7 +198,10 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         const copy = maskingFallbackCopy("客户明细", "客户昵称", fallback.masking === "MASKED");
         return <Notice tone="warn" title={copy.title}>{copy.text}</Notice>;
       })()}
-      {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.outcome.kind === "retry" && <Button size="sm" onClick={() => download(downloadFailed.taskId)}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.outcome.kind)}</Notice>}
+      {/* 模式不符：写清申请和文件各是什么、没有交付、去哪看这条任务；行上已写「文件模式和申请不符」，这里不重复（B186 补充 §5、OP-153）。 */}
+      {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.outcome.kind === "retry" && <Button size="sm" onClick={() => download(downloadFailed.taskId)}>重新获取下载链接</Button>}>{downloadFailed.outcome.kind === "masking-conflict"
+        ? "申请的客户昵称是脱敏，文件却是完整的，没有交付。到「导出记录」看这条任务，要文件请重新导出。"
+        : exportDownloadMessage(downloadFailed.outcome.kind)}</Notice>}
       <ul className="m1-export-results">{result.map(row => {
         const status = exportStatus(row);
         return <li key={row.taskId} className="m1-export-result">

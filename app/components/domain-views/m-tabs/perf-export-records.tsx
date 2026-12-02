@@ -291,16 +291,18 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     </Drawer>}
     {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing} conflict={ports.downloadBlock(open.taskId) === "MASKING_CONFLICT"}
       downloadFailed={downloadFailed?.taskId === open.taskId ? downloadFailed.outcome : undefined}
-      onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} />}
+      onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} onReread={() => setTaskRefresh(value => value + 1)} />}
   </>;
 }
 
-function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, onNav, onClose, onDownload }: {
+function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, onNav, onClose, onDownload, onReread }: {
   task: ExportTask; zone: string; rows: ExportTask[];
   refreshing: boolean;
   conflict: boolean;
   downloadFailed?: Exclude<ExportDownload, { kind: "downloaded" }>;
   onNav: (id: string) => void; onClose: () => void; onDownload: () => void;
+  /** 只重读这一条任务（GET），不重发、不解除。 */
+  onReread: () => void;
 }) {
   const status = exportStatus(task);
   const generating = task.state === "PENDING_GENERATION" || task.state === "APPROVED";
@@ -325,19 +327,22 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
     : (task.state === "APPROVED" || task.state === "FAILED") && task.failure ? task.decidedAt ? "文件没生成出来，不能下载。批准记录还在；请重新导出。" : "文件没生成出来，不能下载。请重新导出。"
     : task.state === "APPROVED" ? "还不能下载：已批准，文件还在生成。生成好会变成「可下载」。"
     : task.state === "PENDING_GENERATION" ? "文件还在等待生成。"
-    : task.state === "READY" && conflict ? "文件模式和申请不符，不能下载：申请的客户昵称是脱敏，文件却是完整的。到页面上方「查询原操作」核对。"
+    : task.state === "READY" && conflict ? "文件模式和申请不符，没有交付：申请的客户昵称是脱敏，文件却是完整的。要文件请重新导出。"
     : task.state === "READY" && !task.canDownload ? "文件还在，但你现在没有这个范围的权限，不能下载。恢复权限、文件还在保留期内时，可以下载同一份。"
     : task.state === "REJECTED" ? "已驳回，不会生成文件。要用请重新导出。"
     : task.state === "EXPIRED" ? "文件已过保留期，不能再下载，也不能重新获取。要用请重新导出。"
     : undefined;
-  const footer = <Decision note={note}
-        others={<Button onClick={onClose}>关闭</Button>}
+  // 模式不符的任务原申请已归档，页面上方没有它的记录：核对就在这条任务上，只读（OP-153）。
+  const conflictNote = task.state === "READY" && conflict;
+  const footer = <Decision note={note} explain={conflictNote ? "「刷新这条任务」只重新读取这一条，不重发导出，也不解除模式不符。" : undefined}
+        others={<>{conflictNote && <Button disabledReason={refreshing ? REFRESHING : undefined} onClick={onReread}>刷新这条任务</Button>}<Button onClick={onClose}>关闭</Button></>}
         primary={task.state === "READY" && task.canDownload && !downloadFailed ? <Button variant="primary" disabledReason={refreshing ? REFRESHING : undefined} onClick={onDownload}>下载</Button> : undefined} />;
 
   return <Drawer open title={`${label}导出`} sub={<StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
     nav={{ onPrev: () => onNav(rows[index - 1].taskId), onNext: () => onNav(rows[index + 1].taskId), hasPrev: index > 0, hasNext: index >= 0 && index < rows.length - 1 }}
     footer={footer}>
-    {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
+    {/* 模式不符时底部那句已经写了不能下载和下一步，不再另出一条（DT-12）。 */}
+    {downloadFailed && !(downloadFailed.kind === "masking-conflict" && conflictNote) && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.kind === "retry" && <Button size="sm" onClick={onDownload}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.kind)}</Notice>}
     <Steps label="导出进度" items={steps} />
     <Facts>
       {task.scopeLost ? <>

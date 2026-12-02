@@ -29,7 +29,7 @@ import {
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
-import { FundRecoveryPanel, fundRecoveryStatus, type FundRecoveryRow } from "../fund-command-check";
+import { FundRecoveryPanel, fundRecoveryStatus, RECOVERY_INTRO, type FundRecoveryRow } from "../fund-command-check";
 import { rejectedTag, replayRejectedStatus, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { frozenNextStep, frozenTitle, RETRY_REJECTED_STATUS, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText } from "@/app/components/export-masking-choice";
@@ -522,11 +522,16 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const recoveryHeading = !originalReport?.maskingConflict || !recoveryRows.some(row => row.key === originalReport.commandKey) ? undefined
     : [configLabel === undefined ? "" : ["后台拒绝", "已处理", "记为失败"].includes(configLabel) ? recoveryTitle(0, 0, 0, 1) : recoveryTitle(1),
       "1 项导出文件模式和申请不符"].filter(Boolean).join("，");
+  // 问号和读屏名跟标题一起走：只有模式不符时不叫结果未知；和告警设置那一行混着时两样都说（DT-14）。
+  const conflictHelp = "报表模式不符：申请脱敏，系统给的是完整，文件没有交付。按原操作重试只会得到同一个结果，所以不能重试；核实后点「核实后解除」，解除后可以重新导出。";
+  const recoveryAbout = recoveryHeading === undefined ? undefined : configLabel === undefined
+    ? { label: "模式不符怎么处理", content: conflictHelp, list: "模式不符的操作" }
+    : { label: "结果未知和模式不符怎么处理", content: <><p>{RECOVERY_INTRO}</p><p>{conflictHelp}</p></>, list: "结果未知和模式不符的操作" };
 
   const savedNotice = <>
     {settled.map((item) => <SettledLine key={item.key} label={item.label} text={SETTLED_TEXT[item.status] ?? SETTLED_OTHER}
       onDismiss={() => setSettled((current) => current.filter((row) => row.key !== item.key))} />)}
-    <FundRecoveryPanel rows={recoveryRows} heading={recoveryHeading} link={recoveryAuditHref ? <Link className="rd-link" href={recoveryAuditHref}>到操作记录与审批核对</Link> : undefined} />
+    <FundRecoveryPanel rows={recoveryRows} heading={recoveryHeading} about={recoveryAbout} link={recoveryAuditHref ? <Link className="rd-link" href={recoveryAuditHref}>到操作记录与审批核对</Link> : undefined} />
     {closing && command && record && <CommandClosureModal label="修改告警设置" commandKey={command.commandKey} createdAt={command.createdAt} offer={eCommandClosureOffer(outcome, isRetryExpired(command))}
       facts={<>
         <Fact k="改动">{savedChange(saved!)}</Fact>

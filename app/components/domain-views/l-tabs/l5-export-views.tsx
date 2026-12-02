@@ -10,7 +10,7 @@ import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoadi
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
 import type { financeRerunState } from "@/lib/admin/l5-task-commands";
-import { businessListTime, businessZone, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessListTime, businessZone } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 
 /* ---------------- 名字和来源（只换显示，reportType 原样） ---------------- */
@@ -104,7 +104,11 @@ export function taskStatus(task: LExportTask): { label: string; tone: StateTone;
   return STATUS[task.st] ?? { label: "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
 }
 
-export function TaskStatusTag({ task, unknown, held }: { task: LExportTask; unknown?: boolean; held?: boolean }) {
+export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTask; unknown?: boolean; held?: boolean; rerun?: RerunOutcome }) {
+  // 资金明细重新发起还没核对完：列表的状态不作数，只写这条重新发起的结果（和页面上方那一行同名，DT-14）。
+  if (rerun) return <span className="l5-status">{rerun === "MASKING_CONFLICT"
+    ? <StatusTag tone="warn" explain="重新发起后，系统给的模式和原申请不一样，文件没有交付；这份任务不能下载，要文件请新建一次导出。">模式不符</StatusTag>
+    : <StatusTag tone="warn" icon={CircleHelp} explain="重新发起时没收到确定结果，文件模式还没核对，暂不能下载。先在页面上方查询原操作。">结果未知</StatusTag>}</span>;
   // 文件在、但模式没核对上（冲突或没确认）：不写「可下载」，原因写在这一行的操作列。
   const status = held && task.st === "READY"
     ? { tone: "neutral" as const, icon: Clock3, label: "已生成", explain: "文件已生成，但完整还是脱敏没核对上，暂不能下载；原因写在这一行的操作列。" }
@@ -129,28 +133,58 @@ export type L5RecoveryItem = {
   status?: string;
   explanation?: string;
   financeRerun?: ReturnType<typeof financeRerunState>;
+  /** 模式不符时系统给的模式（本标签页记下的），和申请的模式对照着写。 */
+  returnedPolicy?: LExportTask["maskingPolicy"];
   actions: ReactNode;
 };
 
+type RerunOutcome = NonNullable<ReturnType<typeof financeRerunState>>["outcome"];
+const POLICY_TEXT: Record<NonNullable<LExportTask["maskingPolicy"]>, string> = { MASKED: "脱敏", NONE: "完整", PARTIAL: "部分脱敏", DECRYPTED: "明文" };
+
+/** 资金明细重新发起时冻结的申请模式；旧记录没有可确认的模式时写「模式未知」，不拿列表的模式盖掉。 */
+export function requestedPolicyText(policy: LExportTask["maskingPolicy"]) {
+  return policy ? `申请${POLICY_TEXT[policy]}` : "模式未知";
+}
+
+const UNKNOWN_HELP = <>
+  <p>重新发起时没收到确定结果，任务可能已经变了状态。</p>
+  <p>先点「查询原操作」。24 小时内，查不到原操作或查到后台拒绝时，可以按原操作重试。</p>
+</>;
+const CONFLICT_HELP = <p>重新发起用原来那份文件，系统给的模式和原申请不一样，文件不交付。再发一次只会得到同一个结果，所以不能重试，也不能解除；「查询原操作」只读，不重发。</p>;
+
 export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
   if (rows.length === 0) return null;
+  // 模式不符不是「结果未知」：结果已知、文件没交付。标题、问号和读屏名跟着这页有的几种写（DT-14）。
+  const conflicts = rows.filter((row) => row.financeRerun?.outcome === "MASKING_CONFLICT").length;
+  const unknown = rows.length - conflicts;
+  const kinds = [unknown ? "结果未知" : "", conflicts ? "模式不符" : ""].filter(Boolean).join("和");
+  const newExportPage = pageName(SOURCE_PAGE.FINANCE_AGG, "财务报表");
   return (
-    <Notice tone="warn" title={<>有 {rows.length} 项操作结果未知<Explain label="结果未知怎么处理" content={<>
-      <p>重新发起时没收到确定结果，任务可能已经变了状态。</p>
-      <p>先点「查询原操作」。24 小时内，查不到原操作或查到后台拒绝时，可以按原操作重试。</p>
+    <Notice tone="warn" title={<>有 {[unknown ? `${unknown} 项操作结果未知` : "", conflicts ? `${conflicts} 项重新发起后模式和申请不符` : ""].filter(Boolean).join("，")}<Explain label={`${kinds}怎么处理`} content={<>
+      {unknown > 0 && UNKNOWN_HELP}
+      {conflicts > 0 && CONFLICT_HELP}
     </>} /></>}>
-      <ul className="l5-recovery" aria-label="结果未知的操作">
-        {rows.map((row) => (
-          <li key={row.key}>
-            <span className="l5-recovery-name">重新发起「{row.title}」</span>
-            <span className="l5-recovery-who" data-mono="">{row.reportId}</span>
-            <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> 重新发起</span>
-            <span className="l5-recovery-state">{row.expired
-              ? <StatusTag tone="neutral" icon={Hourglass} explain="已超过 24 小时，不能再重试，请到「操作记录与审批」核对。">已过期</StatusTag>
-              : <StatusTag tone="warn" icon={CircleHelp} explain={row.explanation}>{row.status ?? "结果未知"}</StatusTag>}</span>
-            <span className="l5-recovery-actions">{row.actions}</span>
-          </li>
-        ))}
+      <ul className="l5-recovery" aria-label={`${kinds}的操作`}>
+        {rows.map((row) => {
+          const conflict = row.financeRerun?.outcome === "MASKING_CONFLICT";
+          return (
+            <li key={row.key}>
+              <span className="l5-recovery-name">重新发起「{row.title}」</span>
+              <span className="l5-recovery-who" data-mono="">{row.reportId}</span>
+              <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> 重新发起</span>
+              {/* 模式不符排在过期、被拒和查询结果前面：那几种说的入口这一行都没有了（OP-153）。 */}
+              <span className="l5-recovery-state">{conflict
+                ? <StatusTag tone="warn" explain={row.status ? `最近一次查询：${row.status}。模式不符不会因此解除。` : undefined}>模式不符</StatusTag>
+                : row.expired
+                  ? <StatusTag tone="neutral" icon={Hourglass} explain="已超过 24 小时，不能再重试，请到「操作记录与审批」核对。">已过期</StatusTag>
+                  : <StatusTag tone="warn" icon={CircleHelp} explain={row.explanation}>{row.status ?? "结果未知"}</StatusTag>}</span>
+              <span className="l5-recovery-actions">{row.actions}</span>
+              {conflict && <p className="l5-recovery-line">
+                {requestedPolicyText(row.financeRerun?.requestedPolicy)}，系统给的是{row.returnedPolicy ? POLICY_TEXT[row.returnedPolicy] : "别的模式"}，文件没有交付。这份任务不能再下载或重新发起，要文件请到「{newExportPage}」再导出一次资金明细。
+              </p>}
+            </li>
+          );
+        })}
       </ul>
       <p className="l5-recovery-zone">时间为{businessZone().label}</p>
     </Notice>
@@ -195,14 +229,9 @@ export function MaskRuleTable({ rules }: { rules: MaskRule[] }) {
 
 /* ---------------- 导出记录（只读，最近 50 条） ---------------- */
 
-/** 导出记录保留完整日期和来源精度，时区写在表头（TX-34、L5-C01）。 */
+/** 导出记录是列表：短格式到分钟，悬停看完整时间；时区由面板标明（TX-26、ST-76）。认不出的原样写。 */
 function auditTime(ts: string) {
-  const time = businessListTime(ts);
-  if (!time.iso) return ts;
-  const label = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(ts)
-    ? formatBusinessTimeFull(ts, time.full)
-    : time.full;
-  return <time className="rd-list-time" dateTime={time.iso} title={label}>{label}</time>;
+  return businessListTime(ts).iso ? <ListTime value={ts} /> : ts;
 }
 
 export function AuditTable({ rows, loading, error }: { rows: LExportAuditRow[]; loading: boolean; error: string | null }) {

@@ -67,7 +67,7 @@ import { isL5KpiExport, l5KpiRange } from "./l5-kpi-range";
 import { allowedAggregateExportOptions, canAccessBiReportType } from "./l1-l2-live-data";
 import { l2ScopeText } from "./l2-scope-text";
 import {
-  AuditTable, L5RecoveryNotice, MaskRuleTable, taskMaskText, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
+  AuditTable, L5RecoveryNotice, MaskRuleTable, requestedPolicyText, taskMaskText, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
 
@@ -638,6 +638,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     return {
       key: record.commandKey, reportId: record.task.id, title: label, submittedAt: record.createdAt,
       financeRerun,
+      returnedPolicy: record.rerunMaskingConflict,
       expired: expired && !rejected && !replayRejected,
       status: replayRejected ? RETRY_REJECTED_LABEL : query ? QUERY_STATUS[query] : undefined,
       explanation: replayRejected ? `${record.replayRejection} ${RETRY_REJECTED_TEXT}` : rejected
@@ -1078,7 +1079,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (t.supported && accessBlock && blockedVerb) out.push(<span key="access" className="l5-weak">{accessText[accessBlock](blockedVerb)}</span>);
     // 资金明细重新发起还没核对完：下载收起，就地写原因和下一步（OP-126）；权限原因优先，和 download.reason 同一顺序。
     if (t.supported && !accessBlock && availability.financeRerunBlock && effActs(t).includes("download")) out.push(
-      <span key="rerun" className="l5-weak">{availability.financeRerunBlock === "MASKING_CONFLICT" ? "重新发起后模式不符，先在页面上方查询原操作" : "重新发起结果未知，先在页面上方查询原操作"}</span>,
+      <span key="rerun" className="l5-weak">{availability.financeRerun?.outcome === "MASKING_CONFLICT" ? "重新发起后模式不符，要文件请新建一次导出" : "重新发起结果未知，先在页面上方查询原操作"}</span>,
     );
     if (t.supported && ["READY", "EXPIRED", "FAILED"].includes(st) && !t.snapshotAvailable) out.push(<span key="nofile" className="l5-weak">没有文件，不能下载</span>);
     if (acts.includes("download") && canAccessTask) out.push(
@@ -1088,7 +1089,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     );
     if (acts.includes("retry") && canAccessTask) out.push(
       <Button key="retry" size="sm" icon={<RotateCcw size={14} aria-hidden />} loading={busy} loadingText="正在发起…"
-        disabledReason={recoveryIds.has(t.id) ? "结果未知，先在页面上方查询原操作" : undefined}
+        disabledReason={!recoveryIds.has(t.id) ? undefined : availability.financeRerun?.outcome === "MASKING_CONFLICT" ? "重新发起后模式不符，不能再重新发起" : "结果未知，先在页面上方查询原操作"}
         onClick={() => requestRetry(t)}>重新发起</Button>,
     );
     if (out.length === 0) out.push(<span key="none" className="l5-weak">—</span>);
@@ -1114,16 +1115,21 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
               <thead><tr><Th>导出内容</Th><Th>范围</Th><Th>内容和脱敏</Th><Th align="right">行数</Th><Th>状态</Th><Th align="right" sticky="end">操作</Th></tr></thead>
               <tbody>
                 {listState === "loading" && <TableLoading columns={6} rows={4} />}
-                {listState === "ready" && visibleTasks.map((t) => (
-                  <Tr key={t.id}>
-                    <Td><Cell main={taskTitle(t, exportTypeText)} sub={<span data-mono="">{t.id}</span>} title={`${taskTitle(t, exportTypeText)} · ${t.id} · ${taskSource(t)}`} /></Td>
-                    <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
-                    <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${taskMaskText(t)}`} title={fieldsText(t)} /></Td>
-                    <Td align="right"><Cell num main={rowsText(t.rows)} /></Td>
-                    <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} held={!!taskActionAvailability(t).access && ["MASKING_CONFLICT", "MASKING_UNCONFIRMED"].includes(taskAccessBlock(t) ?? "")} /></Td>
-                    <Td align="right" sticky="end" data-fit="">{rowActions(t)}</Td>
-                  </Tr>
-                ))}
+                {listState === "ready" && visibleTasks.map((t) => {
+                  // 资金明细重新发起还没核对完：名字和模式按冻结的申请写，列表上的模式不作数（和页面上方那一行同名）。
+                  const rerun = taskActionAvailability(t).financeRerun;
+                  const title = rerun ? taskTitle({ ...t, maskingPolicy: rerun.requestedPolicy }, exportTypeText) : taskTitle(t, exportTypeText);
+                  return (
+                    <Tr key={t.id}>
+                      <Td><Cell main={title} sub={<span data-mono="">{t.id}</span>} title={`${title} · ${t.id} · ${taskSource(t)}`} /></Td>
+                      <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
+                      <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${rerun ? requestedPolicyText(rerun.requestedPolicy) : taskMaskText(t)}`} title={fieldsText(t)} /></Td>
+                      <Td align="right"><Cell num main={rowsText(t.rows)} /></Td>
+                      <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} rerun={rerun?.outcome} held={!!taskActionAvailability(t).access && ["MASKING_CONFLICT", "MASKING_UNCONFIRMED"].includes(taskAccessBlock(t) ?? "")} /></Td>
+                      <Td align="right" sticky="end" data-fit="">{rowActions(t)}</Td>
+                    </Tr>
+                  );
+                })}
                 {listState === "ready" && visibleTasks.length === 0 && (
                   <TableMessage columns={6}>{filterStatus === "" ? "还没有导出任务" : `没有「${selectedFilter.label}」的任务`}</TableMessage>
                 )}
