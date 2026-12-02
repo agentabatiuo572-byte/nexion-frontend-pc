@@ -65,16 +65,18 @@ export function D1AdvisorCell({ name }: { name?: string | null }) {
 
 /** 只能放文字的地方（确认框的说明句、下拉选项）：和 D1UserText 同一个顺序。 */
 export function d1UserLabel(row: D1UserRow): string {
-  if (row.userNo === undefined) return String(row.userId);
+  if (row.userNo === undefined) return `${row.userId}${row.unreadable ? `（${UNREADABLE}）` : ""}`;
   const nick = nickOf(row);
   return nick ? `${operatorNicknameText(nick)} ${row.userNo}` : row.userNo;
 }
 
-/** 确认框和别处一行写用户：新后端「昵称 用户编码」（同 D2），旧后端用户号。 */
+/** 确认框和别处一行写用户：新后端「昵称 用户编码」（同 D2），旧后端用户号；编号一律等宽（TX-28）。
+ *  用户信息没读到时跟一句弱文字，和表格、用户块、下拉同一说法，不只露一个数字。 */
 export function D1UserText({ row }: { row: D1UserRow }) {
-  if (row.userNo === undefined) return <>{String(row.userId)}</>;
+  if (row.userNo === undefined) return <><span className="d1-mono" data-mono>{String(row.userId)}</span>
+    {row.unreadable && <span className="d1-unreadable">（{UNREADABLE}）</span>}</>;
   const nick = nickOf(row);
-  return <>{nick ? `${operatorNicknameText(nick)} ` : ""}<span data-mono>{row.userNo}</span></>;
+  return <>{nick ? `${operatorNicknameText(nick)} ` : ""}<span className="d1-mono" data-mono>{row.userNo}</span></>;
 }
 
 /** 抽屉用户块：标题行右侧「查看用户详情」（VS-06），头像 + 昵称 / 用户编码 · 专属客服。 */

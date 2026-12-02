@@ -9,7 +9,7 @@ import {
 import type { KeyValueRow, StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
-import { d1PendingObjectReason, financeAdminRequest } from "@/lib/admin/d-client";
+import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, financeAdminRequest } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
   type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
@@ -98,6 +98,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<{ kind: CaseKind; id: string } | null>(null);
+  /** 四张处置表各自「加载更早」失败的原因，留在各自按钮旁，再点就是重试（ST-10，同入金复核工单）。 */
+  const [moreErrors, setMoreErrors] = useState<Partial<Record<CaseKind, string>>>({});
   const refreshEpoch = useRef(0);
   const mutationLock = useRef(false);
   const userHref = useD1UserDetailHref();
@@ -111,7 +113,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const refresh = useCallback(async () => {
     const scope = scopeFor(); scope.assertOwner();
     const epoch = ++refreshEpoch.current;
-    setLoading(true); setError("");
+    setLoading(true); setError(""); setMoreErrors({});
     const [p, pc, rf, cl, ri, rc] = await Promise.allSettled([
       exceptionRead("/refunds/fee-policy", scope).then(value => {
         if (!(String(value.mode) in MODE)) throw new Error("退款费用规则读取异常");
@@ -159,11 +161,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     completionCopy: spec.completion ?? (spec.review ? "复核通过后系统会再次独立核验，再执行。" : "提交后需另一位管理员复核才执行。"),
     run: reason => mutate(spec.path, { ...spec.body, reason }),
   }); };
-  const pageMore = async (path: string, page: ExceptionPage, setter: (page: ExceptionPage) => void) => {
+  const pageMore = async (kind: CaseKind, path: string, page: ExceptionPage, setter: (page: ExceptionPage) => void) => {
     const scope = scopeFor(); scope.assertOwner();
-    setBusy(true);
+    setBusy(true); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
     try { const next = await exceptionList(path, page.nextBeforeId ?? undefined, scope); scope.assertOwner(); setter({ ...next, records: [...page.records, ...next.records] }); }
-    catch (failure) { if (owns()) setError(displayAdminReadError(failure)); }
+    catch (failure) { if (owns()) setMoreErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) })); }
     finally { if (owns()) setBusy(false); }
   };
   const configureFee = () => openActionConfirm({ briefKind: "config", action: "提议异常退款费用规则", title: "配置退款手续费", confirmLabel: "提交审批", effect: approval,
@@ -231,11 +233,14 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         actions.push({ key: String(action), label: ACTION[String(action)], primary: index === 0, run: () => void proposeReorg(row, String(action)) }));
     }
     if (kind === "reorg" && canManage && waitsReview(row) && !own) {
-      const facts = <Facts><Fact k="事件">{label(row.incidentId)}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据">{label(row.evidenceHash)}</Fact></Facts>;
+      // 复核框和发起框看到的一样：有净额写净额，写清是哪位用户（OP-47、OP-69）。
+      const reorgUser = getCregisUser(row);
+      const reorgUserText = reorgUser ? d1UserLabel(reorgUser) : "—";
+      const facts = <Facts>{row.netAmount != null && net}<Fact k="事件">{label(row.incidentId)}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据">{label(row.evidenceHash)}</Fact></Facts>;
       actions.push({ key: "approve", label: "复核处置", primary: true, run: () => confirm({ kind: row.action === "UNFREEZE" ? "security" : "funds", review: true, danger: true, action: `复核：${ACTION[String(row.action)] ?? "重组处置"}`, title: "复核重组处置", confirmLabel: "确认复核", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
-        detail: `事件 ${label(row.incidentId)}，${ACTION[String(row.action)] ?? label(row.action)}，证据 ${label(row.evidenceHash)}。只处置本事件，其他冻结和资金开关保持原规则。` }) });
+        detail: `事件 ${label(row.incidentId)}，用户 ${reorgUserText}，${ACTION[String(row.action)] ?? label(row.action)}，证据 ${label(row.evidenceHash)}。只处置本事件，其他冻结和资金开关保持原规则。` }) });
       actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝重组处置", title: "拒绝重组处置", confirmLabel: "确认拒绝", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
-        detail: `事件 ${label(row.incidentId)}，${ACTION[String(row.action)] ?? label(row.action)}。`, completion: "拒绝后这次处置不执行，事件保持原样。" }) });
+        detail: `事件 ${label(row.incidentId)}，用户 ${reorgUserText}，${ACTION[String(row.action)] ?? label(row.action)}。`, completion: "拒绝后这次处置不执行，事件保持原样。" }) });
     }
     const note = waitsReview(row) && own ? "你发起的，等另一位管理员复核" : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined;
     return { actions, note };
@@ -246,7 +251,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const failure = errors[kind];
     return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? "danger" : undefined} summary={failure ? "读取失败" : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}读取失败`} detail={failure} onRetry={() => void refresh()} />
-        : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]}>
+        : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
         <tbody>{page.records.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} selected={opened?.kind === kind && opened.id === String(row.id)} onOpen={() => setOpened({ kind, id: String(row.id) })}>
           <Td><Cell mono main={`#${label(row.id)}`} sub={kind === "incident" || kind === "reorg" ? (ACTION[String(row.action)] ?? undefined) : undefined} /></Td>
@@ -257,7 +262,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
         </Tr>; })}</tbody>
       </Table>}
-      {page.hasMore && <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(path, page, setter)}>加载更早{CASE_TITLE[kind]}</Button>}
+      {page.hasMore && <div className="d1-load-more">
+        <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, path, page, setter)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>
+        {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
+      </div>}
     </Fold>;
   };
   const openedRows = opened ? pages[opened.kind][1].records : [];
@@ -356,31 +364,34 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
   const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredChallenge?.challenge ?? null);
   const [evidence, setEvidence] = useState<ExceptionRecord | null>(null);
   const [working, setWorking] = useState(false);
-  const [error, setError] = useState("");
+  /** 哪一步没做成：错误贴着出错的那一步写（OP-82）。确定被拒用红，结果未知和核对读回不对用橙黄（VS-107）。 */
+  const [stepFailure, setStepFailure] = useState<{ step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string } | null>(null);
+  /** 签名填错也等离开输入框再报（OP-15），和「认领用户」一致。 */
+  const [signatureLeft, setSignatureLeft] = useState(false);
   const selection = useRef(0);
-  const clearProof = () => { selection.current++; setChallenge(null); setEvidence(null); setSignature(""); setError(""); };
+  const clearProof = () => { selection.current++; setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
   const userValid = isExceptionId(userId);
   const prepareBlock = working || busy ? "正在处理" : d1PendingObjectReason("/cregis/exception-ownership/challenges", { sourceType: source.sourceType, sourceId: source.sourceId })
-    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && source.dust ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? "先填认领用户" : undefined);
+    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && source.dust ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
     const scope = scopeFor(true, refund); scope.assertOwner();
-    setWorking(true); setError(""); const epoch = ++selection.current;
-    setChallenge(null); setEvidence(null); setSignature("");
+    setWorking(true); setStepFailure(null); const epoch = ++selection.current;
+    setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false);
     try {
       if (!sources.some(row => row.sourceType === source.sourceType && row.sourceId === source.sourceId)) throw new Error("请选择当前待处理的资金记录");
       const result = await exceptionCommand("/exception-ownership/challenges", { sourceType: source.sourceType,
         sourceId: exceptionId(source.sourceId), action: intent, targetUserId: intent === "CLAIM_CREDIT" ? exceptionId(userId) : null }, scope);
       scope.assertOwner();
       if (epoch === selection.current) setChallenge(result);
-    } catch (failure) { if (epoch === selection.current && owns()) setError(displayAdminError(failure)); }
+    } catch (failure) { if (epoch === selection.current && owns()) setStepFailure({ step: "prepare", tone: failure instanceof DOutcomeUnknownError ? "warn" : "danger", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) }); }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const preview = async () => {
     const scope = scopeFor(true, refund); scope.assertOwner();
     if (!challenge) return;
-    setWorking(true); setError(""); const epoch = selection.current;
+    setWorking(true); setStepFailure(null); const epoch = selection.current;
     try {
       const targetUserId = intent === "CLAIM_CREDIT" ? exceptionId(userId) : undefined;
       const result = await exceptionCommand(previewPath, {
@@ -396,7 +407,7 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
         if (result.targetUserId !== targetUserId) throw new Error("收到的数据不完整，已停止显示。请重新点「核对归属与资金证据」。");
         setEvidence({ ...result, d1User: parseCregisUser(result, targetUserId, invalid) });
       }
-    } catch (failure) { if (epoch === selection.current && owns()) { setEvidence(null); setError(displayAdminError(failure)); } }
+    } catch (failure) { if (epoch === selection.current && owns()) { setEvidence(null); setStepFailure({ step: "preview", tone: failure instanceof DRequestError ? "danger" : "warn", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) }); } }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const signatureValid = /^0x[0-9a-fA-F]{130}$/.test(signature);
@@ -428,16 +439,17 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
       <Input aria-label="认领用户的用户编码或系统编号" placeholder="用户编码或系统编号" value={userInput} disabled={working} onBlur={() => setUserLeft(true)} onChange={(event) => { setUserInput(event.target.value.trim()); clearProof(); }} />
     </Field>}
     <div><Button disabledReason={prepareBlock} loading={working && !challenge} onClick={() => void prepare()}>生成钱包签名原文</Button></div>
-    {error && <BlockState state="error" compact title="这一步没有完成" detail={error} />}
+    {stepFailure?.step === "prepare" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
     {challenge && <>
       {/* 有效期写到分钟并标北京时间，不露 T、Z（TX-26）。 */}
       <Field label="钱包签名原文" help={`有效期至 ${formatBusinessTimeCompact(challenge.expiresAt, "—")}（${zoneLabel()}）。请将以上原文交给原转出钱包签名，无须转账或提供私钥。`}>
         <Textarea aria-label="钱包签名原文" readOnly rows={6} value={label(challenge.message)} />
       </Field>
-      <Field label="签名结果" required error={signature && !signatureValid ? "签名是 0x 开头的 130 位十六进制" : undefined}>
-        <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onChange={(event) => { setSignature(event.target.value.trim()); setEvidence(null); }} />
+      <Field label="签名结果" required error={signatureLeft && signature && !signatureValid ? "签名是 0x 开头的 130 位十六进制" : undefined}>
+        <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); setEvidence(null); }} />
       </Field>
       <div><Button disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
+      {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
       <KeyValues rows={caseRows(evidence)} />

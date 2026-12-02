@@ -11,7 +11,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
 import { LongValue, usdt, zoneLabel } from "./d1-shared";
-import { d1UserLabel } from "./d1-user";
+import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
@@ -22,10 +22,14 @@ const configurationTitle = (network: PreparationNetwork) => `${network} 收款�
 const configurationRequired = (failure: unknown) => failure instanceof DRequestError && failure.status === 503
   && failure.reasonCode === "CREGIS_PREPARATION_CONFIGURATION_REQUIRED";
 const kindLabel = (kind: unknown) => kind === "COLLECTION" ? "归集到 Cregis 准备" : "Cregis 转平台收款钱包准备";
-/** 下拉选项只能放文字：地址前 6 后 4（TX-29；选项里没法悬停和复制，创建准备单的确认框里悬停看全文、可复制），用户和 D1UserText 同一个顺序写「昵称 用户编码」，
- *  没有昵称只写编码；旧后端照旧「用户 6」；用户信息没读到时说一句。 */
-const sourceUser = (row: PreparationConfig["sources"][number]) => row.d1User && row.d1User.userNo !== undefined ? d1UserLabel(row.d1User)
-  : `用户 ${row.userId}${row.d1User?.unreadable ? "（用户信息加载失败）" : ""}`;
+/** 下拉选项只能放文字：地址前 6 后 4（TX-29；选项里没法悬停和复制，创建准备单的确认框里悬停看全文、可复制）。
+ *  用户编码在前、昵称在后：选择框收起时放不下，省略的是昵称，编码一直看得全（ST-04）。没有昵称只写编码；旧后端照旧「用户 6」；用户信息没读到时说一句。 */
+const sourceUser = (row: PreparationConfig["sources"][number]) => {
+  const user = row.d1User;
+  if (!user || user.userNo === undefined) return `用户 ${row.userId}${user?.unreadable ? "（用户信息加载失败）" : ""}`;
+  const nick = user.nickname?.trim();
+  return nick ? `${user.userNo} ${operatorNicknameText(nick)}` : user.userNo;
+};
 const planTone = (state: unknown): StateTone => state === "DRAFT" ? "warn" : state === "REVIEWED" ? "ok" : "done";
 type Props = { canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; onChanged?: () => void; reloadKey?: number };
 

@@ -270,3 +270,7 @@
    这一列最小 120，不撑破表格；悬停和聚焦看全文（ST-04）。四个列表的 240 上限不变。 */
 .d1-col-user .d1-user .rd-cell { max-width: none; min-width: 120px; }
 .d1-col-user .d1-user .rd-cell-clip { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; white-space: normal; word-break: break-all; }
+/* 一行写用户（D1UserText）：编号一律等宽（TX-28）。确认框的 Facts 本来就是等宽，这里补 KeyValues 里的；只加字体，不改折行。 */
+.d1-mono { font-family: var(--rd-font-mono); }
+/* 用户信息没读到时跟在系统编号后面的那句：弱文字，字号跟所在的值 */
+.d1-unreadable { color: var(--rd-text-3); }
