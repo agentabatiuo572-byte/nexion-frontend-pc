@@ -220,23 +220,34 @@ function hitRulesText(row: D2Withdrawal) {
 const REJECT_REASON_LABELS: Record<string, string> = { RISK_HIT: "触发风控规则", ADDRESS_RISK: "地址风险", DATA_MISMATCH: "资料不符", USER_CANCELLED: "用户申诉撤回", OTHER: "其他" };
 
 /** 后端把审核表单拼在说明后面：{说明} | code=… | period=… | owner=…。运营看白话，原始串放第三层。 */
-function reviewNoteText(value?: string) {
+function reviewNoteText(value?: string, omitPeriod = false) {
   const [note, ...fields] = (value ?? "").split(" | ");
   const facts = fields.flatMap((field) => {
     const separator = field.indexOf("=");
     const key = field.slice(0, separator), fact = field.slice(separator + 1);
     if (key === "code") return [`拒绝原因：${REJECT_REASON_LABELS[fact] ?? "未知"}`];
     if (key === "holdDays") return [`等待 ${fact} 天`];
-    if (key === "period") return [`冻结期限：${freezePeriodLabel(fact)}`];
+    if (key === "period") return omitPeriod ? [] : [`冻结期限：${freezePeriodLabel(fact)}`];
     if (key === "owner") return [`责任人：${fact}`];
     return [];
   });
   return [note, ...facts].join("；");
 }
 
+const INDEFINITE_FREEZE = "INDEFINITE";
+const INDEFINITE_FREEZE_LABEL = "无限期冻结";
+
+function isIndefinitelyFrozen(row: D2Withdrawal): boolean {
+  return row.status.toUpperCase() === "FROZEN" && row.freezePeriod.toUpperCase() === INDEFINITE_FREEZE;
+}
+
 function lifecycleSummary(row: D2Withdrawal) {
   if (erc20ConfirmationLost(row)) return "链上确认已丢失，资金保持冻结并继续占用提现额度，禁止退款，需核对链上结果。";
-  const reason = operationalText(reviewNoteText(row.failureReason));
+  const indefinite = isIndefinitelyFrozen(row);
+  const reason = operationalText(reviewNoteText(row.failureReason, indefinite));
+  if (indefinite) {
+    return reason === "—" ? INDEFINITE_FREEZE_LABEL : `${INDEFINITE_FREEZE_LABEL} · ${reason}`;
+  }
   if (reason !== "—") return reason;
   if (["EXTENDED_HOLD", "DELAYED"].includes(row.status.toUpperCase())) return "等待复查时间，到期后系统自动处理";
   if (row.status.toUpperCase() === "FROZEN") return "资金已冻结，解冻或到复查时间后回到待审核";
@@ -296,6 +307,7 @@ function userStatusLabel(value?: string) {
 const H1_RHYTHM = /^H1:M([1-9]\d*):(P[1-6])$/;
 
 function freezePeriodLabel(value?: string) {
+  if (value?.toUpperCase() === INDEFINITE_FREEZE) return INDEFINITE_FREEZE_LABEL;
   const rhythm = H1_RHYTHM.exec(value ?? "");
   if (rhythm) return `按申请时的运营阶段（第 ${rhythm[1]} 月 · ${rhythm[2]}）`;
   return ({ "7D": "7 天", "14D": "14 天", "30D": "30 天", "45D": "45 天", LONG_TERM: "自定复查（到期回待审核）", SEVEN_DAYS: "7 天", K3_DELAY_ONCE: "到期复核后再延迟一次（以复查时间为准）" } as Record<string, string>)[value?.toUpperCase() ?? ""] ?? (value ? "未知" : "—");
@@ -343,6 +355,10 @@ function isCregisWithdrawal(row: D2Withdrawal): boolean {
   return ["USDT-BEP20", "BEP20", "USDT-ERC20", "ERC20", "USDT-TRC20", "TRC20"].includes(row.chain);
 }
 
+function supportsIndefiniteFreeze(row: D2Withdrawal): boolean {
+  return row.chain.startsWith("USDT-") && isCregisWithdrawal(row);
+}
+
 function actionCandidates(row: D2Withdrawal, cregis?: D2CregisPayout | null): D2ReviewAction[] {
   const status = row.status.toUpperCase();
   if (erc20ConfirmationLost(row)) return [];
@@ -369,7 +385,7 @@ const D2_BRANCHES: { from: string[]; trigger: string; to: string[]; note: string
   { from: ["EXTENDED_HOLD"], trigger: "等到复查时间", to: ["REVIEW_PENDING", "REVIEW_PASSED", "FROZEN"], note: "人工延迟的回到待审核。系统冷却的重新检查，通过就放行，否则转待审核、冻结或再延迟一次。不用操作" },
   { from: ["REVIEW_PENDING", "REVIEW_PASSED", "PROCESSING"], trigger: "点「冻结」", to: ["FROZEN"], note: "打款前都可以冻结" },
   { from: ["FROZEN"], trigger: "点「解冻」", to: ["REVIEW_PENDING"], note: "回到待审核重新决定" },
-  { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "到时间系统自动送回待审核，不用操作" },
+  { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "有复查时间的冻结单到期自动回到待审核" },
   { from: ["REVIEW_PENDING"], trigger: "点「拒绝并退款」", to: ["REFUNDED"], note: "要选拒绝原因分类，申请金额全额退回用户余额" },
   { from: ["SENT"], trigger: "收到打款结果", to: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], note: "按银行或链上的结果处理，结果不明时继续核对" },
   { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅历史遗留记录；提交前先确认钱没有打出去" },
@@ -476,6 +492,11 @@ const REVIEW_BRIEF: Record<D2ReviewAction, { impact: string; check: string }> = 
   REFUND: { impact: "申请金额全额退回用户余额，手续费不扣。", check: "先到打款方和账单确认钱没有打出去，理由写清依据或工单号。" },
 };
 
+const INDEFINITE_FREEZE_BRIEF = {
+  impact: "冻结资金、不会打款，需手动解冻后回到待审核。",
+  check: "核对冻结期限和责任人，理由写清依据或工单号。",
+};
+
 /** 确认框常显的「能否撤销」（OP-47）。拒绝和退款收不回来，写成标题下的「不能撤销」标签，不写这一行（VS-106）。 */
 const REVIEW_UNDO: Partial<Record<D2ReviewAction, string>> = {
   APPROVE: "打款前可以冻结，打款后不能撤销",
@@ -515,6 +536,7 @@ const HOLD_DAYS_ISSUE = "等待天数要是 1–45 的整数";
 function reviewTimeIssue(action: D2ReviewAction, value: BusinessFormValue) {
   // 等待天数自己的错写在字段下面，这里不重复。
   if (!value.reviewAt || (action === "DELAY" && !HOLD_DAYS.test(value.holdDays ?? ""))) return undefined;
+  if (action === "FREEZE" && value.period === INDEFINITE_FREEZE) return undefined;
   const holdDays = Number(value.holdDays);
   const reviewAt = parseBusinessTime(value.reviewAt.length === 16 ? `${value.reviewAt}:00` : value.reviewAt);
   if (!Number.isFinite(reviewAt) || reviewAt <= Date.now()) return "复查时间须在未来，请调整。";
@@ -525,7 +547,7 @@ function reviewTimeIssue(action: D2ReviewAction, value: BusinessFormValue) {
   return Math.abs(days - expectedDays) > 1 ? "复查时间和所选期限相差超过一天，请调整。" : undefined;
 }
 
-function actionBusinessForm(action: D2ReviewAction, addressVerificationRequired = false): BusinessFormSpec | undefined {
+function actionBusinessForm(action: D2ReviewAction, addressVerificationRequired = false, allowIndefiniteFreeze = false): BusinessFormSpec | undefined {
   if (action === "REJECT") return {
     kind: "multi-field", title: "", fields: [
       { key: "reasonCode", label: "拒绝原因分类", inputKind: "select", required: true, options: ["RISK_HIT", "ADDRESS_RISK", "DATA_MISMATCH", "USER_CANCELLED", "OTHER"], mustChoose: true, optionLabels: REJECT_REASON_LABELS },
@@ -550,9 +572,13 @@ function actionBusinessForm(action: D2ReviewAction, addressVerificationRequired 
       fields: [
         ...(action === "DELAY"
           ? [{ key: "holdDays", label: "等待天数", inputKind: "number" as const, required: true, wide: true, current: "7", pattern: HOLD_DAYS.source, patternMessage: HOLD_DAYS_ISSUE, help: "1–45 天" }]
-          : [{ key: "period", label: "冻结期限", inputKind: "select" as const, required: true, wide: true, options: ["7d", "14d", "30d", "45d", "LONG_TERM"], optionLabels: { "7d": "7 天", "14d": "14 天", "30d": "30 天", "45d": "45 天", LONG_TERM: "自定复查（到期回待审核）" } }]),
+          : [{
+              key: "period", label: "冻结期限", inputKind: "select" as const, required: true, wide: true,
+              options: ["7d", "14d", "30d", "45d", "LONG_TERM", ...(allowIndefiniteFreeze ? [INDEFINITE_FREEZE] : [])],
+              optionLabels: { "7d": "7 天", "14d": "14 天", "30d": "30 天", "45d": "45 天", LONG_TERM: "自定复查（到期回待审核）", [INDEFINITE_FREEZE]: INDEFINITE_FREEZE_LABEL },
+            }]),
         { key: "owner", label: "责任人", required: true, current: OPERATOR() },
-        { key: "reviewAt", label: "复查时间", inputKind: "datetime-local", required: true, current: reviewAtAfter(7), help: "北京时间 UTC+8", explain: REVIEW_TIME_EXPLAIN[action] },
+        { key: "reviewAt", label: "复查时间", inputKind: "datetime-local", required: true, current: reviewAtAfter(7), help: "北京时间 UTC+8", explain: REVIEW_TIME_EXPLAIN[action], hiddenWhen: { key: "period", equals: INDEFINITE_FREEZE } },
       ],
     };
   }
@@ -577,7 +603,7 @@ function businessInput(value?: BusinessFormValue): D2ReviewInput {
     holdDays: raw.holdDays === undefined ? undefined : Number(raw.holdDays),
     period: typeof raw.period === "string" ? raw.period : undefined,
     owner: typeof raw.owner === "string" ? raw.owner : undefined,
-    reviewAt: typeof raw.reviewAt === "string" && raw.reviewAt ? raw.reviewAt : undefined,
+    reviewAt: raw.period !== INDEFINITE_FREEZE && typeof raw.reviewAt === "string" && raw.reviewAt ? raw.reviewAt : undefined,
     fundsVerified: raw.fundsVerified === true || raw.fundsVerified === "true",
     addressVerified: raw.addressVerified === true || raw.addressVerified === "true",
   };
@@ -1255,17 +1281,18 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const reviewRequest = (row: D2Withdrawal, action: D2ReviewAction, addressVerificationRequired = false): ActionConfirmReq => {
     const label = actionLabel(action);
     const brief = REVIEW_BRIEF[action];
+    const allowIndefiniteFreeze = action === "FREEZE" && supportsIndefiniteFreeze(row);
     return {
       briefKind: "funds",
       action: `${label}提现 · ${row.withdrawalNo}`,
       title: REVIEW_TITLE[action],
       detail: `当前 ${statusLabel(row.status)}；账户 ${userStatusLabel(row.userStatus)}。${action === "APPROVE" ? (row.chain === "BANK-VND" ? "确认后立即放行，由 HDPay 打款，打款成功才算完成。" : "确认后立即放行，钱从储备中扣除。提交时系统会再查一次覆盖率，低于红线不会放行。") : action === "REJECT" ? "确认后立即拒绝并退款。" : "确认后立即生效。"}`,
-      businessForm: actionBusinessForm(action, addressVerificationRequired),
+      businessForm: actionBusinessForm(action, addressVerificationRequired, allowIndefiniteFreeze),
       facts: reviewFacts(row, action, bankDetail?.withdrawalNo === row.withdrawalNo ? bankDetail : null, coverageFacts()),
       reasonMin: 8,
       reasonMax: 200,
-      completionCopy: brief.impact,
-      statedBrief: brief,
+      completionCopy: allowIndefiniteFreeze ? undefined : brief.impact,
+      statedBrief: allowIndefiniteFreeze ? (value) => value.period === INDEFINITE_FREEZE ? INDEFINITE_FREEZE_BRIEF : brief : brief,
       effect: reviewEffect(action),
       confirmLabel: `确认${label}`,
       confirmTone: action === "APPROVE" || action === "REJECT" || action === "REFUND" ? "danger" : undefined,
@@ -1500,11 +1527,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const sum = (rows: D2Withdrawal[]) => rows.reduce((total, row) => total + row.amount, 0);
     const manualText = !approve ? undefined : threshold === null ? "大额会转单笔人工审核，不会批量放行" : manual.length ? `${manual.length} 笔共 ${money(sum(manual))} 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行` : undefined;
     const batchImpact = REVIEW_BRIEF[action].impact.replace("这笔提现", "这些提现").replace("这笔", "这些单");
+    const batchBrief = { impact: batchImpact, check: REVIEW_BRIEF[action].check };
+    const allowIndefiniteFreeze = action === "FREEZE" && targets.every(supportsIndefiniteFreeze);
     return { briefKind: "funds",
       action: `批量执行 · ${actionLabel(action)}`,
       title: `批量${REVIEW_TITLE[action]}`,
       detail: `将对 ${ids.length} 笔提现执行${actionLabel(action)}（不符合条件的已自动排除）。${action === "REJECT" ? "完成后为已退款。" : ""}提交后看批量结果。`,
-      businessForm: actionBusinessForm(action),
+      businessForm: actionBusinessForm(action, false, allowIndefiniteFreeze),
       facts: <>
         <Facts>
           <Fact k={manual.length ? "这次放行金额" : "合计金额"} lead tone="role-1" unit="USDT">{amountText(sum(targets) - sum(manual))}</Fact>
@@ -1525,8 +1554,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       </>,
       reasonMin: 8,
       reasonMax: 200,
-      completionCopy: batchImpact,
-      statedBrief: { impact: batchImpact, check: REVIEW_BRIEF[action].check },
+      completionCopy: allowIndefiniteFreeze ? undefined : batchImpact,
+      statedBrief: allowIndefiniteFreeze ? (value) => value.period === INDEFINITE_FREEZE ? INDEFINITE_FREEZE_BRIEF : batchBrief : batchBrief,
       effect: reviewEffect(action),
       confirmLabel: `确认批量${actionLabel(action)}`,
       confirmTone: action === "APPROVE" || action === "REJECT" ? "danger" : undefined,
@@ -1987,7 +2016,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     <D2StatusFlow />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
-      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
+      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && <Decision note={decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND") : undefined}
