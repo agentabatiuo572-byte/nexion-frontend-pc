@@ -3529,7 +3529,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   L4_EXPORT_VIEW_CHANGED: "当前权限、报表或筛选条件已经变化，请关闭确认框，读取最新报表后再导出。",
   L4_TREE_RECEIPT_INVALID: "团队关系导出返回的内容不完整或对不上，结果未知。请保留原请求并查询原操作。",
   L4_TREE_MASKING_CONFLICT: "这份文件的模式和申请不符，系统没有交付。要文件请重新导出。",
-  L4_TREE_MASKING_UNCONFIRMED: "还没确认这份文件是完整还是脱敏，这次没有下载。请到「设备、任务与团队报表」点「查询原操作」再读一次。",
+  L4_TREE_MASKING_UNCONFIRMED: "还没确认这份文件是完整还是脱敏，这次没有下载。请稍后刷新页面再试。",
   L4_TREE_FILE_INVALID: "没有收到有效的 CSV 文件，未开始下载。报表已保留，可以再次下载同一份。仍不行请联系值班人员。",
   L4_TREE_GRANT_UNKNOWN: "下载结果未知：没收到下载链接。为免重复生成，这里不能再下载，请找值班人员核对这份报表。",
   L4_TREE_QUERY_PERMISSION: "查询原报表需要报表读取权限，请找有权限的同事核对；原请求继续保留。",
