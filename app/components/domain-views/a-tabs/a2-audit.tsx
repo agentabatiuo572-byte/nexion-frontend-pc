@@ -1027,6 +1027,8 @@ function backendCode(error: unknown) {
   return error instanceof Error && "backendMessage" in error && typeof error.backendMessage === "string" ? error.backendMessage : "";
 }
 
+// 列表第二行一行放得下的短句；全文在悬停提示和详情的原因区（OP-126、ST-04）。
+const QUOTA_CONFLICT_ROW_NOTE = "上次批准没有执行：额度已经变了，先驳回";
 const F4_QUOTA_APPROVAL_CONFLICT = "额度已经变了，这次没有批准。到「奖励池、名额与排行榜」核对现在的额度，再从列表驳回这条申请。";
 // Keep the rejection across A2 navigation until the browser reloads.
 const quotaApprovalConflicts = new Map<string, string>();
@@ -3023,7 +3025,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                       <Td><Cell main={change.main} sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
-                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ?? (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
+                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
                         : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
                         title={quotaConflict ?? (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
                           : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
