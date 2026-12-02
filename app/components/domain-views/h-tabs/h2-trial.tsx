@@ -42,7 +42,7 @@ import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { useReach } from "@/lib/nav/use-reach";
 import type { EditSpec } from "../design-kit";
 import { AlertTriangle } from "lucide-react";
-import { BUY_CONFLICT, BUY_READ_FIRST, BUY_READ_INVALID, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
+import { BUY_CONFLICT, BUY_READ_FIRST, BUY_READ_INVALID, BUY_REPLAY_NOTE, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
 import type { HCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 
@@ -456,7 +456,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
         </Facts>
         <p className="h2-target-note"><AlertTriangle size={14} strokeWidth={1.9} aria-hidden /><span>换掉后，{currentProduct?.name ?? current} 不在其他可购买设备里，新领取的用户不能用试用抵扣金买它</span></p>
       </> } : {}),
-      ...((isProduct && hasBuyList) || (pricing && Object.hasOwn(PRICING_DEFAULT_GROUP, param.key)) ? { reasonPlaceholder: "写清调整原因和依据" } : {}),
+      reasonPlaceholder: "写清调整原因和依据",
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认修改，立即生效",
       // 标题行写影响谁（OP-48）。这是什么和显示位置在标题旁的提示图标里。
@@ -1275,7 +1275,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       {loading
         ? <Conclusion state="unknown">{READING}</Conclusion>
         : issues.length === 0 && pending.length === 0 && legacyApprovals.length === 0 && (buyInvalid || buyPending || buyReplayConflict)
-          ? <Conclusion state="unknown">{buyInvalid ? "试用正常开放；其他可购买设备暂时无法判断" : buyPending ? "试用正常开放；其他可购买设备有一次修改结果未知" : "试用正常开放；其他可购买设备要读取最新后再调整"}</Conclusion>
+          ? <Conclusion state={buyInvalid ? "unknown" : "warn"}>{buyInvalid ? "试用正常开放；其他可购买设备暂时无法判断" : buyPending ? "试用正常开放；其他可购买设备有一次修改结果未知" : "试用正常开放；其他可购买设备要读取最新后再调整"}</Conclusion>
         : issues.length === 0 && pending.length === 0 && legacyApprovals.length === 0 && <Conclusion state="ok">{Number(stats.activeSessions) > 0 ? "试用正常开放，进行中的试用由系统自动结束，没有要处理的事" : "试用正常开放，没有要处理的事"}</Conclusion>}
 
       {issues.map((issue) => <Notice key={issue.key} tone={issue.tone} title={issue.title}>{issue.body}</Notice>)}
@@ -1322,7 +1322,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
             {showBuySection && (
               <div id={nav.anchor("buy")}>
                 <BuySection ctx={ctx} list={buyList} readError={buyReadError} trialTargetNo={productNo} reach={reach}
-                  blocked={buyBlock} reading={buyLoading} leaveGuard={buyLeaveGuard} replayReview={reviewBuyReplay} pricing={pricingDefaults} onReload={reloadBuyList} onSubmit={submitBuyList} />
+                  blocked={buyBlock} blockedNote={buyPending ? EDIT_LOCKED : buyReplayConflict ? BUY_REPLAY_NOTE : undefined} reading={buyLoading} leaveGuard={buyLeaveGuard} replayReview={reviewBuyReplay} pricing={pricingDefaults} onReload={reloadBuyList} onSubmit={submitBuyList} />
               </div>
             )}
 

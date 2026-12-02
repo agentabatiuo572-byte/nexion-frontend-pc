@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { CircleDot, Coins, Eye, EyeOff, Info, Package, PackageX, Plus, SlidersHorizontal, X } from "lucide-react";
+import { AlertTriangle, CircleDot, Coins, Eye, EyeOff, Info, Package, PackageX, Plus, SlidersHorizontal, X } from "lucide-react";
 import { BlockState, Button, Cell, Check, CheckGroup, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, KeepText, Notice, Panel, StatusTag, Table, TableMessage, Td, Th, type DiffRow } from "@/app/components/rd";
 import { TipSide } from "@/app/components/rd/button";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -49,6 +49,8 @@ const INVALID_PICKED = "请先取消不能新增的设备";
 export const BUY_CONFLICT = "这份清单刚被别人改过，这次没有保存";
 export const BUY_READ_INVALID = "收到的数据不完整，已停止显示。";
 export const BUY_READ_FIRST = "请先读取最新";
+/** 这份清单的上一次提交被别人的改动挡下：分区里常显，指向页面上方的提示（OP-126）。 */
+export const BUY_REPLAY_NOTE = "这份清单刚被别人改过，先到页面上方处理";
 const ROW_HELP = {
   what: "用户还能用试用抵扣金买的设备，每次试用限购一款",
   where: "App 试用详情 ›「专享限时折扣设备」",
@@ -88,6 +90,8 @@ const retainedHint = (device: BuyDevice) => {
   return `${reason}可以保留，${when}后自动显示`;
 };
 const productName = (device: BuyDevice) => device.name || device.productNo;
+/** 差异行的值：数字和单位、「最高」和金额、「跟随默认」和比例不拆开，长值只在「，」后换行。只改显示，存下的文字不变。 */
+const keepUnits = (text: string) => text.replace(/ USDT/g, "\u00A0USDT").replace(/(最高|跟随默认) /g, "$1\u00A0");
 
 export function buyListRejection(outcome: Extract<BuyListSubmitResult, { kind: "rejected" }>, base: BuyDevice[], candidates: BuyDevice[]) {
   const retained = base.find((item) => item.productNo === outcome.productNo);
@@ -156,11 +160,12 @@ function refocusDrawer() {
 }
 
 /** 版本冲突读到最新后，别人改了什么写在同一个框里（OP-97）。 */
-function changedByOthers(before: BuyDevice[], latest: BuyDevice[]) {
+function changedByOthers(before: BuyDevice[], latest: BuyDevice[], priced?: ReadonlySet<string>) {
   const names = (from: BuyDevice[], against: BuyDevice[]) => from
     .filter((item) => !against.some((other) => other.productNo === item.productNo)).map(productName).join("、");
   const added = names(latest, before);
-  const removed = names(before, latest);
+  // 自己改过优惠的款被移除时，由优惠提示一句说完（含后果），这里不再重复（DT-12）。
+  const removed = names(before.filter((item) => !priced?.has(item.productNo)), latest);
   return added || removed ? `别人已改：${[added && `新增 ${added}`, removed && `移除 ${removed}`].filter(Boolean).join("，")}` : undefined;
 }
 
@@ -189,7 +194,7 @@ function othersPricing(before: BuyDevice[], latest: BuyDevice[], mine: ReadonlyM
     return notes;
   });
   const gone = [...mine.keys()].filter((no) => old.has(no) && !latest.some((item) => item.productNo === no))
-    .map((no) => <Notice key={`gone-${no}`} tone="neutral"><KeepText text={`${productName(old.get(no)!)} 已被移除，这次不保存它的优惠；要加回请重新选择`} /></Notice>);
+    .map((no) => <Notice key={`gone-${no}`} tone="neutral"><KeepText text={`别人已移除 ${productName(old.get(no)!)}，这次不保存它的优惠；要加回请重新选择`} /></Notice>);
   const locked = latest.filter((item) => !item.selectable && mine.has(item.productNo)).map((item) => (
     <Notice key={`locked-${item.productNo}`} tone="neutral">
       <KeepText text={`${productName(item)} ${item.status === "OFF_SALE" ? "已下架" : hiddenText(item)}，这次对它的优惠改动不保存`} />
@@ -269,7 +274,7 @@ export function buyReplayEdits(record: BuyListPending) {
 
 export type ReviewBuyReplay = (edits: NonNullable<ReturnType<typeof buyReplayEdits>>, latest: BuyList, defaults: PricingDefaults | undefined, trialTargetNo: string | undefined) => void;
 
-export function BuySection({ ctx, list, readError, trialTargetNo, blocked, reading, reach, leaveGuard, replayReview, pricing, onReload, onSubmit }: {
+export function BuySection({ ctx, list, readError, trialTargetNo, blocked, blockedNote, reading, reach, leaveGuard, replayReview, pricing, onReload, onSubmit }: {
   ctx: HCtx;
   list?: BuyList;
   /** 收到了这块数据但形状不对：显示区块错误卡，不显示成空清单（ST-34）。 */
@@ -278,6 +283,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
   trialTargetNo?: string;
   /** 读取中或这一行结果未知时，「调整」和提交的禁用原因。 */
   blocked?: string;
+  /** 结果未知、要先读取最新这类业务阻断：在「调整」下面常显，不只放在按钮提示里（OP-126、PG-26）。 */
+  blockedNote?: string;
   reading: boolean;
   reach: ReturnType<typeof useReach>;
   /** 抽屉里有没保存的改动时是一个「先问再做」，页头刷新走它（OP-30）；没有改动时是 null。 */
@@ -382,7 +389,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
     const wanted = (item: BuyDevice) => drafted?.[item.productNo] ?? (current.has(item.productNo) ? now(item) : FOLLOW_ALL);
     const repriced = pricing ? kept.filter((item) => changedGroups(now(item), wanted(item)).length > 0) : [];
     const hasChanges = !!(added.length || removed.length || repriced.length);
-    const members = rebased && changedByOthers(rebased.before, base.items);
+    const members = rebased && changedByOthers(rebased.before, base.items, pricing ? new Set(rebased.mine.keys()) : undefined);
     const pricingNotes = rebased && pricing ? othersPricing(rebased.before, base.items, rebased.mine, selected, pricing, !hasChanges) : [];
     const othersNote = members || pricingNotes.length ? <>
       {members && <Notice tone="neutral">{members}</Notice>}
@@ -402,8 +409,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
         const target = item.productNo === targetNo && index === groups.length - 1 ? `领 ${productName(item)} 试用的用户买它仍按默认` : undefined;
         const subs = [after.sub, target].filter(Boolean);
         return {
-          key: `${item.productNo}:${group}`, label: <span className="h2-diff-label"><span><span>{label(item)}</span><span>{GROUP_NAME[group]}</span></span></span>,
-          before: groupBefore(now(item), group, pricing), after: after.value,
+          key: `${item.productNo}:${group}`, label: <span className="h2-diff-label"><span><span>{label(item)}</span><span><span className="h2-diff-sep"> · </span>{GROUP_NAME[group]}</span></span></span>,
+          before: keepUnits(groupBefore(now(item), group, pricing)), after: keepUnits(after.value),
           // 数字和单位不拆到两行：只改这一句的显示，存下的文字不变。
           note: others ? `别人刚把它从 ${groupBefore(was, group, pricing)} 改成 ${groupBefore(now(item), group, pricing)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
           sub: subs.length ? <>{subs.map((line, at) => <span key={at} className="h2-diff-line">{line}</span>)}</> : undefined,
@@ -594,6 +601,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
                   : <>{value}{sub && <> · <span className="h2-buy-sub">{sub}</span></>}</>}
                 action={canWrite ? (describedBy) => <Button size="sm" data-h2-editor-leave aria-label="调整 其他可购买设备" aria-describedby={describedBy} disabledReason={blocked} onClick={openDrawer}>调整</Button> : undefined} />
             </ConfigList>
+            {canWrite && blockedNote && <p className="h2-buy-blocked"><AlertTriangle size={14} strokeWidth={1.9} aria-hidden /><span>{blockedNote}</span></p>}
             {items.length > 0 && <p className="h2-buy-order">按售价从低到高</p>}
             <div className="h2-buy-table">
               <Table label="可购买设备">
