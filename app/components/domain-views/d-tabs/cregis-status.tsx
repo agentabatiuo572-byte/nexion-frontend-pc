@@ -1215,7 +1215,16 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           </Facts>,
           detail: "立即停止三网地址分配、自动入账和新出款；原交易继续核验和查询。", completion: "确认后立即停止三网的地址分配、自动入账和新出款，继续接收回调并查询原单。旧提案失效，恢复要重新提交审批。",
           path: "/cregis/switches/emergency-off", body: { expectedVersion: gate?.version } })}>紧急停用三网</Button> : undefined}>
-        <p className="rd-note">{!data ? "开关状态读不到。" : `现在：${(data.networkSwitches ?? []).map(row => `${row.network} 充值${row.depositEnabled ? "开" : "关"}`).join("，") || `地址分配${onOff(gate?.assignEnabled, "未知")}，自动入账${onOff(gate?.creditEnabled, "未知")}`}，链上出款${onOff(gate?.payoutEnabled, "未知")}。`}{emergencyBlock && canManage ? `不能停用：${emergencyBlock}` : ""}</p>
+        {/* 现在的开关写成名称加开关标签，和上面「收款与出款开关」同一种写法；不能停用的原因单独一行常显（DP-06、OP-126）。 */}
+        {!data ? <p className="rd-note">开关状态读不到。</p> : <div className="d1-switch-now" role="group" aria-label="现在的开关">
+          <span className="d1-aux">现在</span>
+          {[...((data.networkSwitches ?? []).length ? (data.networkSwitches ?? []).map(row => [`${row.network} 充值`, row.depositEnabled as unknown] as const)
+            : [["地址分配", gate?.assignEnabled], ["自动入账", gate?.creditEnabled]] as const), ["链上出款", gate?.payoutEnabled] as const].map(([name, value]) => {
+            const state = onOff(value, "未知");
+            return <span key={name}>{name}<SwitchTag on={state === "开"}>{state}</SwitchTag></span>;
+          })}
+        </div>}
+        {emergencyBlock && canManage && <p className="rd-note">不能停用：{emergencyBlock}</p>}
       </Panel>
     </div>
     <div {...subIds.panel("funds")} hidden={sub !== "funds"} className="rd-tab-pane">
@@ -1252,7 +1261,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 {/* 类型写中文；编号和原始证据收进提示，不在表里放 key=value（DP-30、DT-17）。 */}
                 <Td><Cell main={<>{ALERT_KIND[text(row.kind)] ?? "其他告警"}<Explain label="告警证据" content={<><p>类型编号 {text(row.kind)}</p><p>{text(row.evidence)}</p></>} /></>} /></Td>
                 {/* 时间并进对象一格：抽屉里三列放得下，不横滚（DT-17）。 */}
-                <Td><Cell mono main={row.txid != null ? shortLong(object, "hash") : row.address != null ? shortLong(object, "address") : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
+                {/* 地址、哈希和异常表对象列同一种写法：省略显示，旁边复制给全值，Tab 到复制按钮看全值（TX-29、ST-04）。行不可点，不涉及 OP-06。 */}
+                <Td><Cell mono main={row.txid != null ? <LongValue value={object} kind="hash" label="交易哈希" tip /> : row.address != null ? <LongValue value={object} kind="address" label="地址" tip /> : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
               </tr>;
             })}</tbody>
           </Table>}
