@@ -31,7 +31,7 @@ export function AdvisorName({ name, account, clip }: { name: string; account?: s
   return (
     <span className="sa-name" data-clip={clip ? "" : undefined}>
       {cut > 0
-        ? <><span className={headClass}>{head}{"\u00a0"}</span><span className="sa-tail">{label.slice(cut + 1)}</span></>
+        ? <><span className={headClass}>{head}</span>{"\u00a0"}<span className="sa-tail">{label.slice(cut + 1)}</span></>
         : clip ? <span className={headClass}>{label}</span> : label}
       {shown && <span className={clip ? "sa-account rd-cell-clip" : "sa-account"}> · {shown}</span>}
     </span>
