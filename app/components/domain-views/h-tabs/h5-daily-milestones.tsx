@@ -23,6 +23,7 @@ import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -30,6 +31,7 @@ import { businessClock, businessStamp, businessZone } from "@/lib/admin/business
 import { useReach } from "@/lib/nav/use-reach";
 import type { ActionConfirmReq, HCtx } from "./types";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
+import { H4_MISSING_ORIGINAL, h4ReadConflict } from "./h4-legacy-parts";
 import { EARN_CREATE_TARGET, earnCreateRequest } from "./h5-earn-create";
 import {
   CheckInStrip, H5RecoveryNotice, MilestoneTrack, acknowledgedTag, amountText, countText, dayNumber, expiredTag, legacyRewardName, pendingTag,
@@ -94,7 +96,7 @@ function ruleValueText(rule: CheckInRule) {
   return copy.unit === "%" ? `${cur}%` : `${cur} ${copy.unit}`;
 }
 
-type H5Confirm = ActionConfirmReq & { target: string; commandKey?: string; original?: H5PendingCommand; confirmLabelForValue?: (value?: string) => string; directionOf?: (values: Record<string, string>) => "approval" | "direct" | null };
+type H5Confirm = ActionConfirmReq & { target: string; commandKey?: string; original?: H5PendingCommand; conflict?: Pick<H5Change, "name" | "before" | "after">; confirmLabelForValue?: (value?: string) => string; directionOf?: (values: Record<string, string>) => "approval" | "direct" | null };
 
 type Tab = "rules" | "streak" | "power" | "earn" | "idle";
 
@@ -118,7 +120,17 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
   const fresh = useRef(false);
   const confirmation = useRef(mc);
   confirmation.current = mc;
-  const conflictDraft = useHConflictDraft(!loading && !error && fresh.current);
+  const conflictDraft = useHConflictDraft(!loading && !error && fresh.current, {
+    readConflict: afterRead => h4ReadConflict(async () => {
+      const request = confirmation.current;
+      await reload(true);
+      const found = await afterRead(() => {
+        setStale(request?.conflict ?? null);
+        setMc(current => current === request ? null : current);
+      });
+      if (!found) throw new ConfirmReadConflict(undefined, H4_MISSING_ORIGINAL, true);
+    }),
+  });
   const [approvalLabel, setApprovalLabel] = useState(false);
   // 成长权益这一笔的方向，填了有效新值才有（OP-19、OP-25）。
   const [powerDirection, setPowerDirection] = useState<"approval" | "direct" | null>(null);
@@ -133,7 +145,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
     setMc(next);
   };
 
-  const reload = async () => {
+  const reload = async (reportConflictError = false) => {
     fresh.current = false;
     setLoading(true);
     try {
@@ -143,6 +155,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       setError(null);
     } catch (err) {
       setError(displayAdminReadError(err));
+      if (reportConflictError) throw err;
     } finally {
       setLoading(false);
     }
@@ -161,7 +174,9 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
     const request = confirmation.current;
     try { await mutations.run(change, commandKey => { if (request) request.commandKey = commandKey; }); setStale(null); } catch (error) {
       if (isHGrowthReadConflict(error)) {
-        setStale({ name: change.name, before: change.before, after: change.after });
+        fresh.current = false;
+        if (request) request.conflict = { name: change.name, before: change.before, after: change.after };
+        setStale(null);
       }
       throw error;
     }

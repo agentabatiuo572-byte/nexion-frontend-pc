@@ -182,7 +182,8 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     }
     const draftKey = req.target ? recoveryDraftKey(req.target, String(req.action)) : undefined;
     const draft = draftKey ? recoveryDrafts.current.get(draftKey) : undefined;
-    req = conflictDraft.action(req, () => !!(confirmation.current?.target && mutations.record(confirmation.current.target)), draft);
+    req = conflictDraft.action({ ...req, businessForm: req.missionPresentationForm?.(productActionTargets, routeLabels) ?? req.businessForm },
+      () => !!(confirmation.current?.target && mutations.record(confirmation.current.target)), conflictDraft.reopenedAfterConflict ? undefined : draft);
     const attempt = { action: String(req.action), title: String(req.title ?? req.action), target: req.target } as NonNullable<typeof confirmation.current>;
     confirmation.current = attempt;
     const editor = creating;
