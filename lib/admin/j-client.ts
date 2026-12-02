@@ -4,6 +4,7 @@ import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { createPendingMutationStore, createPendingRecovery, createSlotAttemptStore, isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT, type SlotAttemptRecord } from "@/lib/admin/pending-mutation-store";
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { parseExportMaskingHeader, type ExportMasking } from "@/lib/admin/export-masking";
+import { AdminAuthEpochChangedError, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
@@ -380,6 +381,13 @@ export function retryJ3Report(original: J3ReportAttempt) {
   return jEmergencyRecovery.replay(original, saved => sendJ3Report(saved.inputFingerprint, saved.commandKey, saved.commandKey));
 }
 
+export function isJ3ExportSessionCurrent(adminId: number | undefined, authEpoch: number) {
+  const auth = useAdminAuth.getState();
+  return adminId !== undefined && auth.session?.adminId === adminId && auth.authEpoch === authEpoch
+    && auth.isAuthenticated && !auth.logoutPending && !auth.logoutUnknown && adminAuthActivityAllowed()
+    && auth.session.authorities.includes("emergency_j3_export");
+}
+
 export function retryJ2Command(record: J2PendingCommand) {
   return jEmergencyRecovery.replay(record, async saved => {
     if (!saved.geo) throw new Error("EMERGENCY_ORIGINAL_REQUEST_UNAVAILABLE");
@@ -436,8 +444,11 @@ export function isEmergencyOutcomeUncertain(error: unknown) {
     || (error instanceof Error && error.name === "EmergencyOutcomeUncertainError");
 }
 
-async function apiRequest<T>(path: string, options?: RequestInit & { readResponseHeaders?: (headers: Headers) => void }, geoContext?: J2CommandContext, tamperContext?: TamperAlertConfig, sopContext?: J4CommandContext, replayKey?: string): Promise<T> {
-  const { readResponseHeaders, ...init } = options ?? {};
+async function apiRequest<T>(path: string, options?: RequestInit & {
+  readResponseHeaders?: (headers: Headers) => void;
+  assertResponseSession?: () => void;
+}, geoContext?: J2CommandContext, tamperContext?: TamperAlertConfig, sopContext?: J4CommandContext, replayKey?: string): Promise<T> {
+  const { readResponseHeaders, assertResponseSession, ...init } = options ?? {};
   const headers = new Headers(init.headers);
   const method = (init.method ?? "GET").toUpperCase();
   const isWrite = method !== "GET" && method !== "HEAD";
@@ -564,6 +575,7 @@ async function apiRequest<T>(path: string, options?: RequestInit & { readRespons
     const message = "应急控制服务连接中断，没收到完整的执行结果";
     throw isWrite ? new EmergencyOutcomeUncertainError(message) : new Error("应急控制服务连接中断，没有读到完整数据，请稍后重试");
   }
+  assertResponseSession?.();
   let payload: ApiResult<T> = {};
   try {
     payload = text ? (JSON.parse(text) as ApiResult<T>) : {};
@@ -1748,6 +1760,11 @@ export function isJ3ExportMaskingForbidden(error: unknown) {
 }
 
 async function sendJ3Report(body: string, commandKey: string, replayKey?: string): Promise<TamperReport> {
+  const { session, authEpoch } = useAdminAuth.getState();
+  const assertSession = () => {
+    if (!isJ3ExportSessionCurrent(session?.adminId, authEpoch)) throw new AdminAuthEpochChangedError();
+  };
+  assertSession();
   const input = readJ3ReportInput(body);
   if (!input) throw new Error("EMERGENCY_ORIGINAL_REQUEST_UNAVAILABLE");
   let headerMasking: ExportMasking | undefined;
@@ -1757,7 +1774,9 @@ async function sendJ3Report(body: string, commandKey: string, replayKey?: string
       headers: { "Idempotency-Key": commandKey },
       body,
       readResponseHeaders: headers => { headerMasking = parseExportMaskingHeader(headers); },
+      assertResponseSession: assertSession,
     }, undefined, undefined, undefined, replayKey);
+    assertSession();
     let report: TamperReport;
     try {
       report = normalizeTamperReport(raw, input, headerMasking);
@@ -1767,6 +1786,7 @@ async function sendJ3Report(body: string, commandKey: string, replayKey?: string
     emergencyCommands.forget(J3_REPORT_SLOT, commandKey);
     return report;
   } catch (error) {
+    assertSession();
     if (replayKey && isJ3ExportMaskingForbidden(error)) {
       emergencyCommands.markReplayRejected(J3_REPORT_SLOT, commandKey, "EXPORT_UNMASKED_FORBIDDEN");
     } else if (!replayKey && typeof (error as { status?: number })?.status === "number") {
