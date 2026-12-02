@@ -2,6 +2,7 @@
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
+import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 
 /**
  * USDT 提现参数（配置页，PG-46）。默认只显示名称、值和「调整」，点「调整」打开抽屉整组填写，抽屉提交后才开最终确认（闸门 2 第 37 条）。
@@ -1117,11 +1118,13 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       const retryDisabled = !loosenRecord.values || !commandAuthorities(loosenRecord.values).every(can) || proposeBlock ? NO_WRITE
         : loosenRecord.replayRejection ? "重试已被拒绝，请核实后解除"
           : processing ? WITHDRAWAL_COMMAND_PROCESSING.line : loosenReplayBlock ?? queryBlock;
-      const expiredNote = expired && !investigationResults[key] ? canLookupOwn ? expiredNext(loosenRecord) : EXPIRED_NO_QUERY : "";
+      // 过期后按原号确认没有建单：只说没建成和怎么解除，「可能已经提交」「查到原结果后结案」这类未决时的话都不再写（OP-153）。
+      const expiredNote = expired && !canReleaseExpired && !investigationResults[key] ? canLookupOwn ? expiredNext(loosenRecord) : EXPIRED_NO_QUERY : "";
       const copy = { missingOrigin: "只能按操作编号查审批单进度；这条记录早于执行核查，查不了更细的执行结果。" };
       return { key, title: "放宽提现参数", record: loosenRecord, outcome, createdAt: loosenRecord.createdAt, expired, canRetry: !expired && !retryDisabled && !confirmed,
         canQuery: canLookupOwn, copy,
         status: confirmed ? withdrawalApprovalLookupStatus(proposalLookups[key], undefined, expired, true)
+          : canReleaseExpired ? { tone: "warn", label: "已过期", line: EXPIRED_PROPOSAL_NOT_FOUND_LINE }
           // TRC20 确认费的限制排在查询失败前面：查询再成功也解不开它，要一直看得到（OP-126）。
           : loosenReplayBlock && !expired && !processing
           ? queryOnlyStatus(loosenReplayBlock, withdrawalApprovalLookupStatus(proposalLookups[key], outcome, expired)
@@ -1139,10 +1142,12 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
           {!confirmed && (loosenRecord.replayRejection || canReleaseExpired) && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ label: "放宽提现参数", slot: loosenRecord.fingerprint, commandKey: key, loosen: true })}>核实后解除</Button>}
         </>,
         detail: <>
-          <p>{`改动：${loosenRecord.values ? describeChanges(loosenRecord.values) : "原内容读不到"}。${confirmed ? "审批已提交，查到审批单状态后再提交放宽。" : "审批单可能已经提交，批准前现在的值不变。有结果前不能再提交放宽，收紧照常。"}`}</p>
+          <p>{`改动：${loosenRecord.values ? describeChanges(loosenRecord.values) : "原内容读不到"}。${confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
+            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效。「核实后解除」只清本标签页这条记录。"
+            : "审批单可能已经提交，批准前现在的值不变。有结果前不能再提交放宽，收紧照常。"}`}</p>
           {expiredNote && <p>{expiredNote}</p>}
           {loosenRecord.replayRejection && <p>重试没有成功：{errorText(new Error(loosenRecord.replayRejection))} {reach("/platform/audit", "platform_a2_read") ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
-          {notes[key] && <p>{notes[key]}</p>}
+          {notes[key] && !canReleaseExpired && <p>{notes[key]}</p>}
         </>,
         tech: loosenRecord.reason ? `理由 ${loosenRecord.reason}` : undefined };
     })()] : []),
@@ -1208,7 +1213,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         <ul>
           <li>能改：{writableNames}。</li>
           <li>{proposeBlock ? "只能收紧。放宽要提交审批，这个账号缺少发起审批的权限。" : "收紧提交后立即生效；放宽提交审批，另一位超级管理员批准后生效。"}</li>
-          <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到放宽有没有在等批准，提交时被拒才知道，进度到操作记录与审批问有权限的同事。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
+          <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到全部等批准的放宽：这个标签页里提交的放宽单在这页核对，其他的请有权限的同事核对。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
         </ul>
       ) : <p>你只能查看，修改要有这页的修改权限。</p>}
       <h3>以前页头的说明</h3>

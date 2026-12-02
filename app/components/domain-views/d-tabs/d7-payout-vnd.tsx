@@ -46,6 +46,7 @@ import {
   WITHDRAWAL_COMMAND_PROCESSING, WITHDRAWAL_CONFIG_READ_FAILED, WITHDRAWAL_REPLAY_RESEND,
   type WithdrawalReplayObservation, type WithdrawalApprovalReceipt,
 } from "@/lib/admin/withdrawal-config-approval";
+import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
@@ -729,8 +730,11 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     // 查到记为失败时，「可能已经生效」不再写。
     const processing = record.withdrawalStillProcessing;
     const failed = !!outcome && "receipt" in outcome && outcome.receipt?.originalStatus === "FAILED";
+    // 按原号查无、已能重试：按钮所在主行就说清重试是重发原内容（共用面板的查无句只叫人去核对，这里局部覆盖）。
+    const resendReady = !expired && !retryBlock && !processing && !!outcome && "receipt" in outcome && outcome.receipt === null;
     return { key: record.commandKey, title: "参数修改", record: target, outcome, createdAt: record.createdAt, expired, canRetry: !expired && !retryBlock && !processing,
-      status: withdrawalDirectRecoveryStatus(outcome, { canInvestigate, expired, processing, retryDisabled: retryBlock }),
+      status: resendReady ? { tone: "warn", label: "没有查到", line: `查不到不等于没执行；${WITHDRAWAL_REPLAY_RESEND}` }
+        : withdrawalDirectRecoveryStatus(outcome, { canInvestigate, expired, processing, retryDisabled: retryBlock }),
       actions: <>
         <FundCheckButtons record={target} outcome={investigationResults[record.commandKey]} expired={expired} busy={!!recovering} checking={recovering === `verify:${record.commandKey}`}
           onCheck={() => void verifyDirect(record)} onClose={() => setDirectClosing(record)} />
@@ -738,7 +742,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         {record.replayRejection && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ kind: "direct", record })}>核实后解除</Button>}
       </>,
       detail: <>
-        <p>{failed ? "" : "可能已经生效，"}这组参数有结果前不能再改。{expired ? outcome ? "" : expiredNext(target) : canInvestigate && !retryBlock && !processing ? WITHDRAWAL_REPLAY_RESEND : ""}</p>
+        <p>{failed ? "" : "可能已经生效，"}这组参数有结果前不能再改。{expired ? outcome ? "" : expiredNext(target) : canInvestigate && !retryBlock && !processing && !resendReady ? WITHDRAWAL_REPLAY_RESEND : ""}</p>
         {notes[record.commandKey] && <p>{notes[record.commandKey]}</p>}
       </>,
       tech: [
@@ -765,6 +769,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     return { key: approval.commandKey, title: "放宽提交", record: approval, outcome, createdAt: approval.createdAt, expired, canRetry: !expired && !confirmed && !retryDisabled,
       canQuery: canQueryOriginal, copy: { missingOrigin: "只能查审批单进度，查不了更细的执行结果。" },
       status: confirmed ? withdrawalApprovalLookupStatus(proposalLookups[approval.commandKey], undefined, expired, true)
+        : canReleaseExpired ? { tone: "warn", label: "已过期", line: EXPIRED_PROPOSAL_NOT_FOUND_LINE }
         : withdrawalApprovalLookupStatus(proposalLookups[approval.commandKey], outcome, expired)
         ?? (approval.withdrawalStillProcessing ? WITHDRAWAL_COMMAND_PROCESSING
           : !expired && !canQueryOriginal ? { tone: "warn", label: "结果未知", line: "这个账号查不了原审批单，请有权限的同事核对。" }
@@ -778,10 +783,12 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       </>,
       detail: <>
         <p>{confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
+          // 过期后按原号确认没有建单：只说没建成和怎么解除，未决时的风险说明和结案指引不再写（OP-153）。
+          : canReleaseExpired ? "审批单没有建成，这次放宽不会生效。「核实后解除」只清本标签页这条记录，解除后才能再改这组参数。"
           : <>可能已生成审批单，这组参数有结果前不能再改。{expired && !outcome && (canQueryOriginal ? expiredNext(approval) : EXPIRED_NO_QUERY)}</>}</p>
         {!expired && approvalBlocked && <p>{approvalBlocked}</p>}
         {approval.replayRejection && <p>重试没有成功：{reasonOf(displayAdminError(new Error(approval.replayRejection)))}。 {canReachAudit ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
-        {notes[approval.commandKey] && <p>{notes[approval.commandKey]}</p>}
+        {notes[approval.commandKey] && !canReleaseExpired && <p>{notes[approval.commandKey]}</p>}
       </>,
       tech: original };
   })();

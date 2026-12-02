@@ -74,7 +74,8 @@ type G3ConfirmReq = {
 /** Object states use the authoritative GET when present, plus saved unknown commands. */
 export type G3ObjectState = { kind: "unknown" | "approval" | "locked"; detail: ReactNode; verification: "current" | "last-observation"; observedAt: number };
 
-type ApprovalObservation = { verifiedAt?: number; lookupNote?: string };
+/** lookups：查无或没查成的连续次数（含打开页面时那次），同样的结果再查一次时行上看得出查过了。 */
+type ApprovalObservation = { verifiedAt?: number; lookupNote?: string; lookups?: number };
 
 function isCurrentApproval(observation?: ApprovalObservation) {
   return observation?.verifiedAt !== undefined && !observation.lookupNote;
@@ -496,9 +497,17 @@ function G3MarketEditor() {
     }
   }, [showRead]);
 
+  // 正在「查询原操作」的那一行：按钮写「查询中…」，上次的备注先不显示（ST-42）。
+  const [approvalQuerying, setApprovalQuerying] = useState<string | null>(null);
   const refreshKnownApprovals = useCallback(async (commandKey?: string) => {
     if (adminId === undefined) return;
-    const results = await refreshG3MarketApprovals(adminId, commandKey);
+    if (commandKey) setApprovalQuerying(commandKey);
+    let results: Awaited<ReturnType<typeof refreshG3MarketApprovals>>;
+    try {
+      results = await refreshG3MarketApprovals(adminId, commandKey);
+    } finally {
+      if (commandKey) setApprovalQuerying(current => current === commandKey ? null : current);
+    }
     const verifiedAt = Date.now();
     setApprovalObservations(previous => {
       const next = { ...previous };
@@ -509,7 +518,7 @@ function G3MarketEditor() {
           else delete next[key];
         } else {
           const lookupNote = result.state === "missing" ? displayAdminReadError("A2_PROPOSAL_NOT_FOUND") : `审批单查询失败。${result.reason}`;
-          next[key] = { ...next[key], lookupNote };
+          next[key] = { ...next[key], lookupNote, lookups: (next[key]?.lookups ?? 0) + 1 };
         }
       }
       return next;
@@ -632,7 +641,9 @@ function G3MarketEditor() {
     const approval = approvalObservations[row.commandKey];
     const approvalCurrent = isCurrentApproval(approval);
     const observedAt = approval?.verifiedAt ?? row.createdAt;
-    const note = row.ticketId ? approval?.lookupNote : rejection && `${rejection}${Date.now() >= row.expiresAt ? ` ${RETRY_EXPIRED_TEXT}` : ""}`;
+    const querying = approvalQuerying === row.commandKey;
+    const lookupNote = approval?.lookupNote && ((approval.lookups ?? 1) > 1 ? `第 ${approval.lookups} 次查询：${approval.lookupNote}` : approval.lookupNote);
+    const note = row.ticketId ? querying ? undefined : lookupNote : rejection && `${rejection}${Date.now() >= row.expiresAt ? ` ${RETRY_EXPIRED_TEXT}` : ""}`;
     return {
       key: row.commandKey, name, submittedAt: row.createdAt, ticket: row.ticketId ?? undefined,
       state: row.ticketId ? approvalCurrent ? "approval" : "last-observation" : rejection ? "replay-rejected" : "unknown",
@@ -647,7 +658,7 @@ function G3MarketEditor() {
         : rejection ? rejectedTag() : g3MarketCommandExpired(row) ? expiredTag(row.request.kind)
           : unknownTag(row.request.kind === "approval" ? "approval" : "direct"),
       actions: row.ticketId
-        ? <Button size="sm" aria-label={`查询${name}的原操作`} onClick={() => void refreshKnownApprovals(row.commandKey)}>查询原操作</Button>
+        ? <Button size="sm" aria-label={`查询${name}的原操作`} loading={querying} loadingText="查询中…" onClick={() => void refreshKnownApprovals(row.commandKey)}>查询原操作</Button>
         : <>
           <Button size="sm" aria-label={`打开${name}的原操作`} onClick={() => openSavedCommand(row)}>{row.request.kind === "direct" ? "查看原操作" : rejection || g3MarketCommandExpired(row) ? "查询原操作" : "查询或重试"}</Button>
           {rejection && session && <VerifiedReleaseButton disabled={!!busyKey} onClick={() => verifiedRelease.ask({

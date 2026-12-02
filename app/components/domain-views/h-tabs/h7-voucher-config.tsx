@@ -54,6 +54,9 @@ type OpsVoucher = H7Voucher;
 
 const LOCAL_PENDING = "这张券有结果未知的删除或作废申请，先处理页面上方的提醒";
 const VOUCHER_NOT_IN_LATEST_LIST = "最新列表中找不到这张券。";
+/** 保存时后端说券已不存在（VOUCHER_NOT_FOUND）：本页自己的说法，和旁边的「读取最新」一致；全局字典不动。 */
+const VOUCHER_GONE_TITLE = "这张代金券已不存在";
+const VOUCHER_GONE_NEXT = "可能已被别人删除，点「读取最新」核对。";
 
 type Filter = "all" | "active" | "paused";
 type View = "cards" | "table";
@@ -271,7 +274,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
     return new ConfirmReadConflict({
       readLatest: () => readLatest(editor, missing),
       renderNotice: action => missing
-        ? <Notice tone="warn" action={<Button size="sm" onClick={action}>读取最新</Button>}>{displayAdminError(code)}</Notice>
+        ? <Notice tone="warn" action={<Button size="sm" onClick={action}>读取最新</Button>}>{`${VOUCHER_GONE_TITLE}，${VOUCHER_GONE_NEXT}`}</Notice>
         : <H4StaleNote readLatest={action} />,
     }, code);
   };
@@ -735,8 +738,8 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       reading={loading}
       mergeReport={form.conflict || error || form.conflictError || pendingForm ? undefined : form.mergeReport}
       readFailed={error || form.conflictError || form.conflict === "missing" ? { retrying: loading,
-        title: error ? "最新代金券加载失败" : form.conflictError ? "最新列表中找不到这张券" : displayAdminError("VOUCHER_NOT_FOUND"),
-        detail: error ?? "",
+        title: error ? "最新代金券加载失败" : form.conflictError ? "最新列表中找不到这张券" : VOUCHER_GONE_TITLE,
+        detail: error ?? (form.conflictError ? "" : VOUCHER_GONE_NEXT),
         onRetry: () => formConflictPending ? void readLatest(form).catch(() => {}) : void reload() } : undefined}
       onChange={value => setForm(current => current?.key === form.key ? { ...current, value } : current)}
       onClose={guard.askClose}

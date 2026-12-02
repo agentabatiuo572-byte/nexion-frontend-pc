@@ -272,6 +272,7 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
 }) {
   const [attempted, setAttempted] = useState(false);
   const [thresholdLeft, setThresholdLeft] = useState(false);
+  const [datesLeft, setDatesLeft] = useState(false);
   const [folds, setFolds] = useState({ popup: false, stack: false });
   const typeLocked = !!voucher && voucher.issuedCount > 0;
   // 转盘专发券的入口不能改：换成锁定标签，保存时原样带回存的入口。
@@ -293,6 +294,7 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
   const orphanSkus = selectedSkus.filter((id) => !skuOptions.includes(id));
   const selectedSurfaces = list(value.claimSurfaces);
   const missing = Object.values(errors);
+  const dateRangeShown = (attempted || datesLeft) && !!errors.dateRange;
   const review = () => { setAttempted(true); if (!blocked && missing.length === 0) onReview(); };
   const issued = voucher?.issuedCount ?? 0;
   const zone = H7_TIME_ZONE.label;
@@ -387,12 +389,16 @@ export function H7VoucherForm({ voucher, baseline, value, dirty, readFailed, con
               <h3 id="h7-f-when" className="h7-form-title">什么时候能领能用</h3>
               <div className="rd-form-grid" data-cols="2" data-dense="">
                 <Field label="开始日期" hint="不填＝立即" help={startAt ? `从 ${startAt}（${zone}）起` : undefined}>
-                  {(control) => <Input {...control} type="date" value={value.startDate} onChange={(e) => set("startDate", e.target.value)} />}
+                  {(control) => <Input {...control} type="date" value={value.startDate} aria-invalid={dateRangeShown ? true : undefined}
+                    onBlur={() => setDatesLeft(true)} onChange={(e) => set("startDate", e.target.value)} />}
                 </Field>
                 <Field label="结束日期" hint="不填＝长期" help={endAt ? `到 ${endAt}（${zone}）为止，已领没用的也不能再用` : "长期有效"}>
-                  {(control) => <Input {...control} type="date" value={value.endDate} onChange={(e) => set("endDate", e.target.value)} />}
+                  {(control) => <Input {...control} type="date" value={value.endDate} aria-invalid={dateRangeShown ? true : undefined}
+                    onBlur={() => setDatesLeft(true)} onChange={(e) => set("endDate", e.target.value)} />}
                 </Field>
               </div>
+              {/* 结束早于开始是两个日期一起的错，写在日期组下面；离开日期或点过「下一步」才报（OP-15、VS-107）。 */}
+              {dateRangeShown && <p className="rd-form-error" role="alert">{errors.dateRange}</p>}
               {legacyKept && <Notice tone="neutral" title="这张券不按整天算">按上面写的时刻开始和截止。不改日期就保留原时刻；改了日期，按北京时间整天算（00:00 开始、23:59 截止）。</Notice>}
             </section>
 
