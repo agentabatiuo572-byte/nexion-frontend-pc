@@ -8,7 +8,7 @@ export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; rea
   LEGACY_PENDING: { label: "旧任务未结清", tone: "warn", reason: "先核对旧任务；结清前不接新单，改任务池配置不能解决。" },
   RUNNING: { label: "运行中", tone: "ok", reason: "当前任务为空不代表设备没有运行。" },
   WAITING_CONFIG: { label: "等待配置", tone: "warn", reason: "没有可用任务，请去任务池核对。停跑期间不计收益、不补发。" },
-  PAUSED: { icon: CirclePause, label: "已暂停", tone: "neutral", reason: "按暂停原因核对；停跑期间不计收益、不补发。" },
+  PAUSED: { icon: CirclePause, label: "已暂停", tone: "neutral", reason: "按暂停原因核对；停跑期间不计收益，之后也不补发。" },
   CLOSING: { label: "停用中", tone: "progress", reason: "当前单结束后停用，仍占设备名额，不再接新任务。" },
   STOPPED: { label: "已停用", tone: "done", reason: "设备已停止。仍归原用户的可以申请强制激活；已回收、退役、退款或赠送撤销的不能。" },
   UNBOUND: { label: "已解绑", tone: "done", reason: "已不归原用户，不能再激活。" },
