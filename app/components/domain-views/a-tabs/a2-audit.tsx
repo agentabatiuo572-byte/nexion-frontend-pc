@@ -104,6 +104,7 @@ import { fetchDirectCommandReceiptDetails } from "@/lib/admin/direct-command-rec
 import { recoveryNext } from "@/lib/admin/recovery-next";
 import { displayAdminError, displayAdminReadError, formatAdminApiError, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
+import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import type { CoverageSnapshot } from "../design-kit";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
@@ -942,6 +943,7 @@ type A2PendingCommand = PendingMutationRecord & {
   ruleTaskAction?: A2OperationRow["ruleTaskAction"];
   /** 导出时已应用的筛选：重试只用这一份，不读页面上现在的条件（M2）。 */
   filter?: A2AuditFilter;
+  masked?: boolean;
 };
 type A2PendingExtra = PendingMutationExtra<A2PendingCommand>;
 
@@ -951,7 +953,8 @@ const a2Commands = createPendingMutationStore<A2PendingCommand>({
   retainExpiredRecords: true,
   isValidRecord: record => (record.refundAmountUsdtText === undefined
     || typeof record.refundAmountUsdtText === "string" && /^\d+(?:\.\d{1,6})?$/.test(record.refundAmountUsdtText) && /[1-9]/.test(record.refundAmountUsdtText))
-    && (record.expectedRetentionMonths === undefined || Number.isSafeInteger(record.expectedRetentionMonths) && Number(record.expectedRetentionMonths) > 0),
+    && (record.expectedRetentionMonths === undefined || Number.isSafeInteger(record.expectedRetentionMonths) && Number(record.expectedRetentionMonths) > 0)
+    && (record.kind !== "export" || record.masked === undefined || typeof record.masked === "boolean"),
 });
 
 type RefundAmount = { state: "loading" } | { state: "ok"; amount: string } | { state: "error"; message: string };
@@ -1022,6 +1025,10 @@ const PARAM_AUDIT_OBJECT: Record<A2CommandKind, string | undefined> = { approve:
 
 function backendCode(error: unknown) {
   return error instanceof Error && "backendMessage" in error && typeof error.backendMessage === "string" ? error.backendMessage : "";
+}
+
+function isA2ExportMaskingForbidden(error: unknown) {
+  return backendCode(error) === "EXPORT_UNMASKED_FORBIDDEN" && (error as { status?: number }).status === 403;
 }
 
 /**
@@ -1251,6 +1258,24 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     return canApprove && qualified === true && (!isSponsorTicket(ticket) || session?.role === "superadmin");
   };
   const canExport = canAccessA2Export(principal.authorities);
+  const exportAdminId = session?.adminId;
+  const [exportMaskingCapability, setExportMaskingCapability] = useState<{ adminId: number; selectable: boolean; failed?: boolean }>();
+  const [exportMaskingRead, setExportMaskingRead] = useState(0);
+  const canSelectExportMasking = canExport && exportMaskingCapability?.adminId === exportAdminId && exportMaskingCapability?.selectable === true;
+  const exportMaskingAvailable = useRef(canSelectExportMasking);
+  exportMaskingAvailable.current = canSelectExportMasking;
+  const exportMasked = useRef(false);
+  const setExportMasked = (masked: boolean) => { exportMasked.current = masked; };
+  const [exportResult, setExportResult] = useState<{ adminId: number; masking: ExportMasking | undefined; maskingFallback: boolean }>();
+  useEffect(() => {
+    if (!canExport || exportAdminId === undefined) return;
+    let active = true;
+    void fetchExportMaskingOptions().then(
+      options => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: options.has("A2_AUDIT") }); },
+      () => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: false, failed: true }); },
+    );
+    return () => { active = false; };
+  }, [canExport, exportAdminId, exportMaskingRead]);
   const h5ApproveBlock = (w: A2OperationRow) =>
     w.operationCode === "h5_power_up_config" && approvalCoverageMode(w) ? h5CoverageBlock : undefined;
   const canWrite = canAccessA2Write(principal.authorities);
@@ -1795,14 +1820,33 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
 
   /** 导出：理由、已应用的筛选、命令号先存好再发；下载到文件才算完成（M2）。 */
-  const runExport = async (reason: string, filter: A2AuditFilter, by = operator) => {
+  const runExport = async (reason: string, filter: A2AuditFilter, masked: boolean | undefined, by = operator) => {
     const box: { fileName?: string } = {};
     const outcome = await sendCommand(
       "export",
-      { kind: "export", label: "导出操作记录", target: "export", reason, operator: by, filter },
+      { kind: "export", label: "导出操作记录", target: "export", reason, operator: by, filter, masked },
       "a2-audit-export",
-      (key) => exportA2Audit(reason, normalizeA2AuditFilter(filter), key),
-      async (file) => { box.fileName = file.fileName; void refreshAfterWrite(); return true; },
+      async (key) => {
+        try {
+          return await exportA2Audit(reason, normalizeA2AuditFilter(filter), key, masked);
+        } catch (error) {
+          if (isA2ExportMaskingForbidden(error) && useAdminAuth.getState().session?.adminId === exportAdminId) {
+            exportMaskingAvailable.current = false;
+            setExportMaskingCapability(undefined);
+            setExportResult(undefined);
+            setExportMaskingRead((value) => value + 1);
+          }
+          throw error;
+        }
+      },
+      async (file) => {
+        box.fileName = file.fileName;
+        if (exportAdminId !== undefined) {
+          setExportResult({ adminId: exportAdminId, masking: file.masking, maskingFallback: masked === false && file.masking !== "NONE" });
+        }
+        void refreshAfterWrite();
+        return true;
+      },
     );
     if (outcome === "ok" && box.fileName) toast(`已下载 ${box.fileName}`, "success");
     return outcome;
@@ -1966,7 +2010,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         refundAmountUsdtText: record.refundAmountUsdtText ?? queued?.refundAmountUsdtText, rule: recordRule(record) };
       const { outcome, businessResult, receiptBusinessResult, sponsorStale } = record.kind === "param" ? { outcome: await runParam(record.target as "ttl" | "retention" | "schema", record.value ?? "", record.reason, record.operator) }
         : record.kind === "retention" ? { outcome: await runRetention(record.reason, record.expectedRetentionMonths, record.operator) }
-          : record.kind === "export" ? { outcome: await runExport(record.reason, record.filter ?? {}, record.operator) }
+          : record.kind === "export" ? { outcome: await runExport(record.reason, record.filter ?? {}, record.masked, record.operator) }
             : await runDecision(record.kind, ticketLike, record.reason, record.operator);
       // 导出和清理自己会提示「已下载」「清理完成」，不再多弹一条。
       if (outcome === "ok") {
@@ -1992,7 +2036,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         toast(why, "error");
         return;
       }
-      const rejected = isExplicitRejection(cause);
+      const rejected = isExplicitRejection(cause) || (record.kind === "export" && isA2ExportMaskingForbidden(cause));
       if ((rejected || (cause as { f5StatusRejected?: boolean })?.f5StatusRejected === true) && isDecisionKind(record.kind)) {
         const monthlyTarget = record.kind === "approve" && ["MONTHLY_TARGET_POOL_INELIGIBLE", "MONTHLY_TARGET_REWARD_OUT_OF_RANGE"].includes(code);
         if (monthlyTarget) {
@@ -2593,6 +2637,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   const exportAudit = () => {
     if (!canExport || exportBlock) return;
+    setExportMasked(false);
+    setExportResult(undefined);
     const filter = appliedRef.current;
     const scope = appliedText(filter);
     openActionConfirm({
@@ -2613,7 +2659,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       reasonMin,
       reasonMax: 200,
       confirmLabel: "确认导出",
-      run: async (reason) => { await runExport(reason, filter); },
+      run: async (reason) => {
+        if (a2Commands.get("export")) return false;
+        const current = useAdminAuth.getState().session;
+        if (current?.adminId !== exportAdminId || !canAccessA2Export(current?.authorities ?? [])) throw new Error("ACCESS_DENIED");
+        const masked = canSelectExportMasking && exportMaskingAvailable.current ? exportMasked.current : undefined;
+        await runExport(reason, filter, masked);
+      },
     });
   };
 

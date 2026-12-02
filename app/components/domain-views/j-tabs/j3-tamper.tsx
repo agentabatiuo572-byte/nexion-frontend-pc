@@ -5,7 +5,7 @@ import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-com
  * J3 · 篡改防御监控（看板页）。安全和风控同事在这页看系统拦下了多少次篡改请求、集中在哪些接口、
  * 哪些账户达到告警阈值、告警有没有送到风险评分（K4）和风险提醒（B5）。处置不在本页：账户行只跳
  * C2 账户操作和 K1 多账户风险排查。本页的写入口是导出脱敏报表（带审计的只读导出）和修改告警设置（直接生效）。
- * 配置恢复使用提交前保存的完整原请求；报表按只读导出的既定例外处理。
+ * 配置和报表各自保存原请求；报表恢复不锁告警设置。
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
@@ -21,7 +21,8 @@ import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { finishJ3ReportAttempt, getJ3LegacyCommand, getJ3PendingCommand, isEmergencyOutcomeUncertain, queryJ3Command, settleJ3LegacyCommand, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ3Command } from "@/lib/admin/j-client";
+import { getJ3ReportAttempt, getJ3LegacyCommand, getJ3PendingCommand, isEmergencyOutcomeUncertain, isJ3ExportMaskingForbidden, queryJ3Command, settleJ3LegacyCommand, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ3Command, retryJ3Report } from "@/lib/admin/j-client";
+import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { rejectedTag, replayRejectedStatus, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
@@ -138,6 +139,26 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const authorities = useAdminAuth((state) => state.session?.authorities ?? []);
   const reach = useReach();
   const canExport = authorities.includes("emergency_j3_export");
+  const exportAdminId = useAdminAuth((state) => state.session?.adminId);
+  const [exportMaskingCapability, setExportMaskingCapability] = useState<{ adminId: number; selectable: boolean; failed?: boolean }>();
+  const [exportMaskingRead, setExportMaskingRead] = useState(0);
+  const canSelectExportMasking = canExport && exportMaskingCapability?.adminId === exportAdminId && exportMaskingCapability?.selectable === true;
+  const exportMaskingAvailable = useRef(canSelectExportMasking);
+  exportMaskingAvailable.current = canSelectExportMasking;
+  const exportMasked = useRef(false);
+  const setExportMasked = (masked: boolean) => { exportMasked.current = masked; };
+  const [exportResult, setExportResult] = useState<{
+    adminId: number; masking: ExportMasking | undefined; recordMasked: boolean | undefined; maskingFallback: boolean;
+  }>();
+  useEffect(() => {
+    if (!canExport || exportAdminId === undefined) return;
+    let active = true;
+    void fetchExportMaskingOptions().then(
+      options => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: options.has("J3_TAMPER_REPORT") }); },
+      () => { if (active) setExportMaskingCapability({ adminId: exportAdminId, selectable: false, failed: true }); },
+    );
+    return () => { active = false; };
+  }, [canExport, exportAdminId, exportMaskingRead]);
   const canConfigure = authorities.includes("emergency_j3_alert_config");
   const canViewK1 = reach("/risk/multi-account", "risk_k1_read");
   const canFreezeC2 = reach("/users/actions", "user_c2_read") && authorities.includes("user_c2_account_freeze");
@@ -149,7 +170,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const configDrafts = useTerminalDrafts<TerminalDraft<Pick<J3PendingCommand["tamper"]["input"], "threshold" | "feedK4">>>();
   const [configOpen, setConfigOpen] = useState<null | { original: SavedConfig | null }>(null);
   const [exporting, setExporting] = useState(false);
-  const [pendingReport, setPendingReport] = useState<TamperReport | null>(null);
+  const [pendingReport, setPendingReport] = useState<{ adminId: number; report: TamperReport } | null>(null);
   const [accountLoading, setAccountLoading] = useState(false);
   useSyncExternalStore(jEmergencyRecovery.subscribe, jEmergencyRecovery.getRevision, jEmergencyRecovery.getRevision);
   const [saved, setSaved] = useState<SavedConfig | null>(null);
@@ -161,7 +182,9 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const [closing, setClosing] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
   const accountsRef = useRef<HTMLDivElement>(null);
-  const retryableReport = pendingReport?.window === window ? pendingReport : null;
+  const originalReport = getJ3ReportAttempt();
+  const retryableReport = canExport && pendingReport?.adminId === exportAdminId && pendingReport?.report.window === window
+    ? pendingReport.report : null;
 
   const syncSaved = useCallback(() => setSaved(readSavedConfig()), []);
   useEffect(() => { syncSaved(); }, [syncSaved]);
@@ -179,8 +202,46 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     setPendingReport(null);
     toast("已放弃这份报表；下次导出会重新生成。", "info");
   };
+  const runReportRequest = async (send: () => Promise<TamperReport>) => {
+    setExporting(true);
+    let report: TamperReport;
+    try {
+      report = await send();
+    } catch (error) {
+      if (isJ3ExportMaskingForbidden(error) && useAdminAuth.getState().session?.adminId === exportAdminId) {
+        exportMaskingAvailable.current = false;
+        setExportMaskingCapability(undefined);
+        setExportResult(undefined);
+        setExportMaskingRead((value) => value + 1);
+      }
+      if (isEmergencyOutcomeUncertain(error)) {
+        toast("没有收到报表文件，导出没有完成，请重新导出。", "warn");
+        return;
+      }
+      throw error;
+    } finally {
+      setExporting(false);
+    }
+    if (exportAdminId === undefined || useAdminAuth.getState().session?.adminId !== exportAdminId) return;
+    setExportResult({ adminId: exportAdminId, masking: report.masking, recordMasked: report.masked, maskingFallback: report.maskingFallback });
+    // 服务端已生成报表，后续只重试下载该文件。
+    setPendingReport({ adminId: exportAdminId, report });
+    try {
+      downloadJ3ReportFile(report);
+      setPendingReport(null);
+      toast(`报表已生成，开始下载${WINDOW_TEXT[report.window]}的脱敏报表 · ${num(report.eventCount)} 次拦截`, "success");
+    } catch (error) {
+      toast(`报表已生成，但浏览器没下载成功。可以点「重新下载」，或放弃这份报表 · ${j3ErrorText(error)}`, "error");
+    }
+  };
+  const retryOriginalReport = () => {
+    const original = getJ3ReportAttempt();
+    if (!original || exporting) return;
+    void runReportRequest(() => retryJ3Report(original)).catch(error => toast(j3ErrorText(error), "error"));
+  };
   const downloadReport = () => {
-    if ((!retryableReport && (!hasData || alertUnavailable)) || exporting) return;
+    const current = useAdminAuth.getState().session;
+    if (exporting || current?.adminId !== exportAdminId || !current?.authorities.includes("emergency_j3_export")) return;
     if (retryableReport) {
       try {
         downloadJ3ReportFile(retryableReport);
@@ -191,6 +252,13 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       }
       return;
     }
+    if (getJ3ReportAttempt()) {
+      retryOriginalReport();
+      return;
+    }
+    if (ctx.contentLoading || ctx.contentError || !hasData || alertUnavailable) return;
+    setExportMasked(false);
+    setExportResult(undefined);
     ctx.openActionConfirm({ briefKind: "export",
       action: `导出 ${window} 报表`,
       title: "导出篡改拦截报表",
@@ -213,31 +281,12 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       reasonPlaceholder: "例如：工单号、报表用途",
       reasonMax: 200,
       run: async (reason) => {
-        if (!useAdminAuth.getState().session?.authorities.includes("emergency_j3_export")) throw new Error("ACCESS_DENIED");
+        const current = useAdminAuth.getState().session;
+        if (current?.adminId !== exportAdminId || !current?.authorities.includes("emergency_j3_export")) throw new Error("ACCESS_DENIED");
+        if (getJ3ReportAttempt()) return false;
+        const masked = canSelectExportMasking && exportMaskingAvailable.current ? exportMasked.current : undefined;
         const exportKey = `j3-report-${crypto.randomUUID()}`;
-        setExporting(true);
-        let report: TamperReport;
-        try {
-          report = await actions.createJ3Report(window, reason, exportKey);
-        } catch (error) {
-          if (isEmergencyOutcomeUncertain(error)) {
-            toast("没有收到报表文件，导出没有完成，请重新导出。", "warn");
-            return;
-          }
-          throw error;
-        } finally {
-          finishJ3ReportAttempt(exportKey);
-          setExporting(false);
-        }
-        // 服务端已生成报表，后续只重试下载该文件。
-        setPendingReport(report);
-        try {
-          downloadJ3ReportFile(report);
-          setPendingReport(null);
-          toast(`报表已生成，开始下载${WINDOW_TEXT[report.window]}的脱敏报表 · ${num(report.eventCount)} 次拦截`, "success");
-        } catch (error) {
-          toast(`报表已生成，但浏览器没下载成功。可以点「重新下载」，或放弃这份报表 · ${j3ErrorText(error)}`, "error");
-        }
+        await runReportRequest(() => actions.createJ3Report(window, reason, exportKey, masked));
       },
     });
   };
@@ -306,8 +355,9 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
 
   const exportDisabledReason = exporting ? undefined
     : retryableReport ? undefined
-      : !data ? "数据还没读到，读到后才能导出"
-        : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? `${WINDOW_TEXT[window]}没有拦截记录，不用导出空报表` : undefined;
+      : originalReport ? jEmergencyRetryBlocked(originalReport)
+        : !data || ctx.contentLoading || ctx.contentError ? "数据还没读到，读到后才能导出"
+          : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? `${WINDOW_TEXT[window]}没有拦截记录，不用导出空报表` : undefined;
 
   const header = (
     <PageHeader pageId="J3" title="篡改防御监控"

@@ -315,6 +315,10 @@ async function proxy(request: Request, context: RouteContext) {
     if (contentLength) {
       responseHeaders.set("Content-Length", contentLength);
     }
+    const exportMasking = upstream.headers.get("X-Export-Masking");
+    if (path.join("/") === "audit/exports" && exportMasking) {
+      responseHeaders.set("X-Export-Masking", exportMasking);
+    }
     return new Response(await upstream.arrayBuffer(), {
       status: upstream.status,
       headers: responseHeaders,

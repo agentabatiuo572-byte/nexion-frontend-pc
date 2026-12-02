@@ -91,6 +91,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   F5_COMMISSION_STATE_UNAVAILABLE: "这笔奖励的原始状态或结算组状态读不到，暂时不能提前解锁或冲正。请重新查询，仍读不到时联系值班人员核对。",
   COMMISSION_ANOMALY_SIGMA_RANGE_2_5_STEP_0_5: "金额偏离标准须在 2–5 之间，步长为 0.5，请重新填写。",
   LAYER_RATIO_ANOMALY_PCT_RANGE_10_50: "层比例偏离标准须在 10%–50% 之间，请重新填写。",
+  EXPORT_UNMASKED_FORBIDDEN: "只有超级管理员能导出完整内容，这次没有导出。",
   F5_EXPORT_COUNT_INVALID: "奖励导出总数异常，未提供文件。请联系值班人员核对统计。",
   F5_COMMISSION_VERSION_CONFLICT: "这笔奖励的版本已变化，请查询最新状态后重新核对处置。",
   DIRECT_REFERRAL_GROUP_NOT_FOUND: "没有找到奖励结算组，请重新查询并核对原来源。",
