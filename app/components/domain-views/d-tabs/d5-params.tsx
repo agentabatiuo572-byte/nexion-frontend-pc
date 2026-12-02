@@ -73,6 +73,7 @@ import { CommandClosureModal } from "../e-tabs/e-command-check";
 import { createPendingMutationStore, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import {
   configApprovalOriginalInput,
+  canReleaseExpiredWithdrawalApproval,
   checkWithdrawalApprovalCommand,
   withdrawalApprovalReplayQueryBlock,
   withdrawalApprovalLookupStatus,
@@ -82,7 +83,7 @@ import {
   pendingConfigApproval,
   useWithdrawalApprovals,
   releaseConfigApproval,
-  releaseRejectedWithdrawalApproval,
+  releaseWithdrawalApproval,
   submitWithdrawalConfigApproval,
   withdrawalApprovalDisabledReason,
   rememberWithdrawalProcessing,
@@ -999,10 +1000,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         if (lookup.state === "found") { applyApproval(lookup.result); return; }
         // 这一路的结果单独记：没查成时行上常显原因，查无才和通用核查一起算「没有查到」。
         setProposalLookups(current => ({ ...current, [key]: lookup }));
-        if (lookup.state === "failed") {
-          if (loosenPending.withdrawalSubmissionConfirmed) note(key, `原审批单加载失败：${lookup.reason}。稍后再点「查询原操作」。`);
-          return;
-        }
+        if (lookup.state === "failed") return;
         if (!loosenPending.withdrawalSubmissionConfirmed) note(key, loosenPending.expiresAt <= Date.now()
           ? "原审批申请已过期，还没查到结果。请到操作记录核对，不要重复提交。" : "暂未查到原审批单，可稍后再查。");
         return true;
@@ -1085,7 +1083,8 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     setReleasing(null);
     // Local release only; evidence-based closure is the separate 核查结案 entry.
     if (record.loosen) {
-      if (!session || !releaseRejectedWithdrawalApproval("D5", session.adminId, record.commandKey)) return;
+      const key = record.commandKey;
+      if (!session || !releaseWithdrawalApproval("D5", session.adminId, key, proposalLookups[key], investigationResults[key], !!recovering)) return;
     } else tightenCommands.forget(record.slot, record.commandKey);
     syncPending();
     toast("已解除本页这条原操作记录；系统里原操作的结果和锁定不变", "success");
@@ -1113,6 +1112,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       const outcome = investigationResults[key];
       const confirmed = loosenRecord.withdrawalSubmissionConfirmed;
       const processing = loosenRecord.withdrawalStillProcessing;
+      const canReleaseExpired = canLookupOwn && canReleaseExpiredWithdrawalApproval(loosenRecord, proposalLookups[key], outcome, !!recovering);
       const queryBlock = withdrawalApprovalReplayQueryBlock(outcome, fundInvestigationAccess(loosenRecord).canRead, queryMissing.includes(key));
       const retryDisabled = !loosenRecord.values || !commandAuthorities(loosenRecord.values).every(can) || proposeBlock ? NO_WRITE
         : loosenRecord.replayRejection ? "重试已被拒绝，请核实后解除"
@@ -1136,7 +1136,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
           {!expired && !confirmed && <Button size="sm" disabled={!!recovering}
             disabledReason={retryDisabled}
             onClick={() => void recoverLoosen("retry")}>按原操作重试</Button>}
-          {!confirmed && loosenRecord.replayRejection && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ label: "放宽提现参数", slot: loosenRecord.fingerprint, commandKey: key, loosen: true })}>核实后解除</Button>}
+          {!confirmed && (loosenRecord.replayRejection || canReleaseExpired) && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ label: "放宽提现参数", slot: loosenRecord.fingerprint, commandKey: key, loosen: true })}>核实后解除</Button>}
         </>,
         detail: <>
           <p>{`改动：${loosenRecord.values ? describeChanges(loosenRecord.values) : "原内容读不到"}。${confirmed ? "审批已提交，查到审批单状态后再提交放宽。" : "审批单可能已经提交，批准前现在的值不变。有结果前不能再提交放宽，收紧照常。"}`}</p>
@@ -1243,9 +1243,14 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     { id: "phase", label: "运营阶段" },
   ];
   const nav = useSectionNav(sections, { ready: !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
-  const approvalLine = (row: typeof pendingApproval[number]) => row.operator && row.ts
-    ? `审批单 ${row.id} · ${row.operator} · ${row.rawTs ? `${formatBusinessTimeCompact(row.rawTs, row.ts)}（${zone}）` : row.ts}提交`
-    : `审批单 ${row.id}`;
+  const approvalLine = (row: typeof pendingApproval[number]) => {
+    if (!row.operator) return `审批单 ${row.id}`;
+    const raw = row.rawTs;
+    const missing = raw == null || (typeof raw === "string" && !raw.trim());
+    const stamp = formatBusinessTimeCompact(raw, "");
+    const submittedAt = missing ? "—" : stamp ? `${stamp}（${zone}）提交` : "时间待核验";
+    return `审批单 ${row.id} · ${row.operator} · ${submittedAt}`;
+  };
   const queueReadNotice = canQuery && (approvals.queueState === "failed" || approvals.queueRetrying) && (
     <Notice tone="neutral" title="待批列表加载失败" action={<InlineRetry onRetry={() => void loadApprovals()} retrying={approvals.queueRetrying} />}>{approvals.queueError}{auditLink && <> {auditLink}</>}</Notice>
   );
