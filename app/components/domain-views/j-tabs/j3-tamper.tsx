@@ -255,7 +255,9 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     const original = getJ3ReportAttempt();
     if (!original || exporting || !isExportSessionCurrent() || jEmergencyRetryBlocked(original)) return;
     void runReportRequest(() => retryJ3Report(original)).catch(error => {
-      if (isExportSessionCurrent()) toast(j3ErrorText(error), "error");
+      if (!isExportSessionCurrent()) return;
+      if (isJ3ExportMaskingForbidden(error)) announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+      else toast(j3ErrorText(error), "error");
     });
   };
   const releaseOriginalReport = () => {
