@@ -419,7 +419,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
   const recovery = recoveryCount + draftCount > 0 && (
     <Notice tone="warn" title={<>{recoveryTitle(recoveryCount - recoveryWaiting - recoveryUnchecked, recoveryWaiting, draftCount, 0, recoveryUnchecked)}<Explain label="原操作怎么处理" content={<>
       <p>原内容和理由只存在这个浏览器标签页，关掉标签页就没了。审批申请先查询原操作，明确查不到后，才可以在 24 小时内按原操作重试，不会建第二张审批单。</p>
-      <p>查到审批单只说明申请登记了，不等于已经发钱。关闭自动发放、调低全平台封顶比例和成员分组是直接生效的，查询看原操作有没有执行。</p>
+      <p>查到审批单只说明申请登记了，不等于已经发钱。关闭自动发放、调低全平台封顶比例是直接生效的：查询看原操作有没有执行，24 小时内也可以按原操作重试。成员分组只能读取现在的分组来核对，不能按原操作重试。</p>
     </>} /></>}>
       <ul className="f3-recovery" aria-label="还没处理完的原操作">
         {settlePending && <li>

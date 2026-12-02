@@ -735,7 +735,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
     );
   };
   const numeric = (raw: string | undefined) => raw !== undefined && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : 0;
-  const unknownTag = <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。点「查看原操作」查询或按原操作重试。">结果未知</StatusTag>;
+  const unknownTag = <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。点「查看原操作」先查询；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>;
   const evalWhen = top ? "保存后，之后评估时按新值判断谁进「V8 审核」名单；不会自动升到 V8，不重算已有等级。" : "保存后，之后每次评估用户时按新值算；不重算已有等级，不补发历史奖励。";
   const needCount = [row.selfBuy, row.teamGv, row.directRefs, legCount].filter((raw) => raw !== undefined && raw !== "0").length;
 
@@ -889,7 +889,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
                       <span className="f1-reward-kind">
                         {REWARD_KIND[kind].name} · 发给晋级本人
                         {stale && <StatusTag tone="warn" icon={TriangleAlert} explain="它已不在现在可发的券或商品里（停用、过期、发完或下架）。升到这一级时可能发不出；编辑时要重新选。">现在不可发</StatusTag>}
-                        {(pendingUpdate || pendingRemove) && <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果。点「查看原操作」查询或按原操作重试。">结果未知</StatusTag>}
+                        {(pendingUpdate || pendingRemove) && <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果。点「查看原操作」先查询；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>}
                       </span>
                     </span>
                     {(canWrite || pendingUpdate || pendingRemove) && <span className="f1-row-actions">
