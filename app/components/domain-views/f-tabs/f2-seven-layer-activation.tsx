@@ -97,7 +97,7 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
       : ctx.f2ActivationPendingError && canAudit ? "审批进度没读到，刷新后再试"
         : !supported ? "后台页面和系统版本对不上，暂时只能查看；请刷新后再试"
           : ctx.f2ActivationPending ? "已有申请在等另一位超级管理员批准"
-            : ctx.f2ActivationAttempt ? "上一次申请结果未知，先按原操作重试或去核对"
+            : ctx.f2ActivationAttempt ? "上一次申请结果未知，先查询原操作"
               : submitted ? "刚提交的申请在等另一位超级管理员批准"
                 : recovering ? "正在按原操作重试" : checkedReason);
   const state = !policy ? null : !policy.sevenLayerEnabled ? "off" : policy.sevenLayerPaused ? "paused" : "running";
@@ -213,7 +213,7 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
   }
   const open = attempts.filter((attempt) => attempt.ticket?.status !== "pending").length;
   return (
-    <div ref={box}><Notice tone="warn" title={<>{recoveryTitle(open - attempts.filter((attempt) => attempt.ticket?.status !== "pending" && attempt.received).length, attempts.length - open, drafts.length, 0, attempts.filter((attempt) => attempt.ticket?.status !== "pending" && attempt.received).length)}<Explain label="原申请怎么处理" content="原内容和理由保存在这台电脑上。先查询原操作；24 小时内可以按原操作重试，不会建第二张审批单。有结论前不要换个办法重做。" /></>}>
+    <div ref={box}><Notice tone="warn" title={<>{recoveryTitle(open - attempts.filter((attempt) => attempt.ticket?.status !== "pending" && attempt.received).length, attempts.length - open, drafts.length, 0, attempts.filter((attempt) => attempt.ticket?.status !== "pending" && attempt.received).length)}<Explain label="原申请怎么处理" content="原内容和理由保存在这台电脑上。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试，不会建第二张审批单。有结论前不要换个办法重做。" /></>}>
       <ul className="f2-recovery" aria-label="还没处理完的原申请">
         {(all ? ordered : ordered.slice(0, 3)).map(({ attempt }) => {
           const { name, change } = attemptLabel(attempt);
@@ -226,7 +226,7 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
               ? <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前不生效。">待审批</StatusTag>
               : attempt.received ? <StatusTag tone="warn" icon={CircleHelp} explain="原申请建过单，批没批准还没查到。继续查询原操作，不要重新提交。">已建单，未查到</StatusTag>
                 : expired ? <StatusTag tone="neutral" icon={Hourglass} explain={RETRY_EXPIRED_TEXT}>已过期</StatusTag>
-                  : <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经建了审批单。先查询原操作；24 小时内也可以按原操作重试，不会建第二张。">结果未知</StatusTag>}</span>
+                  : <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经建了审批单。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试，不会建第二张。">结果未知</StatusTag>}</span>
             <span className="f2-actions">
               {attempt.canQuery && <Button size="sm" loading={active === `${attempt.commandKey}:query`} disabled={recovering} onClick={() => void recover(attempt, true)}>查询原操作</Button>}
               {attempt.canRetry && !expired && <Button size="sm" loading={active === `${attempt.commandKey}:retry`} disabled={recovering} loadingText="正在重试…" onClick={() => void recover(attempt, false)}>按原操作重试</Button>}

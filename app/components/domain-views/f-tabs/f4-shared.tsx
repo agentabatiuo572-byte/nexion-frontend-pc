@@ -152,8 +152,8 @@ export type F4RecoveryRow = {
 /** 结果未知：提交时没收到确定结果。直接记录的写操作和走审批的申请各一句。 */
 export function unknownTag(kind: "direct" | "approval") {
   return <StatusTag tone="warn" icon={CircleHelp} explain={kind === "direct"
-    ? "提交时没收到确定结果，可能已经记录。24 小时内可以按原操作重试，不会记两次。"
-    : "提交时没收到确定结果，可能已经建了审批单。可以查询原操作；按原操作重试不会建第二张。"}>结果未知</StatusTag>;
+    ? "提交时没收到确定结果，可能已经记录。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试，不会记两次。"
+    : "提交时没收到确定结果，可能已经建了审批单。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试，不会建第二张。"}>结果未知</StatusTag>;
 }
 
 /**

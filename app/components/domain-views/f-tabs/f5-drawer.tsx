@@ -45,7 +45,7 @@ function Step({ icon: Icon, title, children, tone }: { icon: typeof User; title:
   );
 }
 
-export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l4Allowed, a2Allowed, actions, readOnly, busyReason, onOpen, onClose }: {
+export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l4Allowed, a2Allowed, actions, readOnly, busyReason, lockReason, groupPending, onOpen, onClose }: {
   row: F5CommissionEvent | null;
   rows: readonly F5CommissionEvent[];
   history: readonly F5OperationHistory[];
@@ -57,6 +57,10 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
   readOnly: boolean;
   /** 列表读取中时写原因，按钮全部禁用。 */
   busyReason?: string;
+  /** 这一笔被待审批或待查询的原操作占着时的原因，常显在底部（OP-126、VS-108）。 */
+  lockReason?: string;
+  /** 同组另一种币在等审批：那一笔的编号（这一批没读到时不传）和拟改什么（OP-63）。 */
+  groupPending?: { id?: string; change: string };
   onOpen: (row: F5CommissionEvent) => void;
   onClose: () => void;
 }) {
@@ -92,6 +96,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
       value: friend ? "好友奖励整组一起处理" : grouped ? "只动这一笔" : "单笔记录",
       reason: friend ? "冻结、解冻、冲正对整组的每一笔一起做" : grouped ? "同组另一笔只供参考，处置不动它" : undefined,
     },
+    ...(groupPending ? [{ label: "同组另一笔", state: "warn" as const, value: <>{groupPending.id ? <span data-mono>{groupPending.id}</span> : "另一种币"} · 待审批</>, reason: groupPending.change }] : []),
   ];
   const ledger = row.ledgerBizNo
     ? ledgerAllowed
@@ -100,7 +105,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
     : ledgerAllowed ? "这笔还没有资金账本记录" : "你没有查看账本与账单核对的权限";
   const note = readOnly ? "你只能查看这笔。"
     : busyReason ? `${busyReason}。`
-      : !list.length ? "这笔现在没有可做的处置。" : undefined;
+      : !list.length ? "这笔现在没有可做的处置。" : lockReason;
 
   return (
     <Drawer open onClose={onClose} title="奖励详情" icon={ScrollText} tone="role-1"

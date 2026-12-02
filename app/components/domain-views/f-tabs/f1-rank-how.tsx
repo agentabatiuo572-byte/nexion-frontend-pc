@@ -228,6 +228,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     updateLocale({ ...current, sections: [...sections, { id: `section-${suffix}`, title: "", body: "", order: sections.length }] });
   };
   const preview = [...sections].map((item, index) => ({ item, index })).sort((a, b) => (Number(a.item.order) || 0) - (Number(b.item.order) || 0));
+  const previewLegacy = [current.hero, ...sections.flatMap((item) => [item.title, item.body])].some((value) => text(value).includes(`{${LEGACY_REFERRAL_SLOT}}`));
 
   /* 操作栏：左边一句现在的状态，右边「保存草稿」「发布」，位置不变只变能不能点（OP-126）。修订号 0 是内置默认内容，保存过草稿才能发布。 */
   const builtIn = baseline?.revision === 0;
@@ -348,6 +349,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
                     </section>
                   ))}
                   <p className="f1-how-note">示意：灰底的占位在 App 上换成实时等级数据<Explain label="预览和 App 的差别" content={`实际排版以 App 为准：App 按「顺序」从小到大排，占位按当时的 ${ladder.length} 级数据替换。`} /></p>
+                  {previewLegacy && <p className="f1-how-note">橙底的旧变量不会换成数据，移除并保存草稿后才能发布</p>}
                 </div>
               </aside>
             </div>

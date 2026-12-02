@@ -20,7 +20,7 @@ import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
-import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
+import { canRetryF5Proposal, f5OriginalCommissionOverlaps, f5PendingCommissionOverlaps, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { assertAdminExportSession, captureAdminExportSession, fetchExportMaskingOptions } from "@/lib/admin/export-masking";
@@ -664,14 +664,17 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     actions: <Button size="sm" onClick={() => { void ctx.refreshF5(applied); }}>查询原操作</Button>,
   })));
 
-  const blockedRecord = (row: F5CommissionEvent) => {
+  const approvalTickets = [...ctx.f5ApprovalRows, ...ctx.f5Proposals.flatMap(original => original.ticket ? [original.ticket] : [])];
+  const pendingOn = (target: Parameters<typeof f5PendingCommissionOverlaps>[1]) => approvalTickets.some(ticket => f5PendingCommissionOverlaps(ticket, target, events, ctx.f5Proposals));
+  const blockedRecord = (row: F5CommissionEvent, compareGroup = true) => {
     if (loading) return busyText;
     if (error) return "奖励记录未成功读取，重试后才能处理";
-    const pending = [...ctx.f5ApprovalRows, ...ctx.f5Proposals.flatMap(original => original.ticket ? [original.ticket] : [])]
-      .some(ticket => ticket.status === "pending" && (ticket.obj === row.auditKey || ticket.obj.split(",").includes(row.id)));
-    const retained = ctx.f5Proposals.some(original => original.f5Snapshot?.row?.id === row.id
-      || original.f5Snapshot?.rows?.some(item => item.id === row.id));
-    return pending ? "这个对象已有待审批的申请，批准、驳回或撤回后再操作。" : retained ? "请先查询保存的原操作。" : undefined;
+    const exact = { id: row.id, auditKey: row.auditKey };
+    if (pendingOn(exact)) return "这个对象已有待审批的申请，批准、驳回或撤回后再操作。";
+    // 只是同组另一种币在等审批：写明是另一笔，免得拿这一笔的编号去审批里找。
+    if (compareGroup && pendingOn(row)) return "同组另一种币已有待审批的申请，批准、驳回或撤回后再处理这一笔。";
+    const target = compareGroup ? row : exact;
+    return ctx.f5Proposals.some(original => f5OriginalCommissionOverlaps(original, target, events)) ? "请先查询保存的原操作。" : undefined;
   };
   const rowActions = (row: F5CommissionEvent): F5RowAction[] => {
     const list: F5RowAction[] = [];
@@ -680,7 +683,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     if (canFreeze && row.status === "frozen") list.push({ key: "unfreeze", label: "解冻", onSelect: () => dispose("unfreeze", row) });
     if (canSuspend && suspendableKinds.includes(row.kind)) list.push({ key: "suspend", label: "暂停此类奖励", onSelect: () => suspend(row) });
     if (canReverse && (row.canReverse === true || !SETTLED.includes(row.status))) list.push({ key: "reverse", label: "冲正", danger: true, disabledReason: knownRejection(row, "reverse"), onSelect: () => reverse(row) });
-    return list.map(item => ({ ...item, disabledReason: blockedRecord(row) ?? item.disabledReason }));
+    return list.map(item => ({ ...item, disabledReason: blockedRecord(row, item.key !== "suspend") ?? item.disabledReason }));
   };
 
   for (const { original } of anomalyDrafts) {
@@ -773,6 +776,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
   const columns = 5 + (canReissue ? 1 : 0) + (rowWrite ? 1 : 0);
   const openRow = openId ? events.find((row) => row.id === openId) ?? null : null;
+  // 详情抽屉：这一笔本身没有待审批、同组另一种币有时，判断要点里写是哪一笔、拟改什么（OP-63）。
+  const groupPendingTicket = openRow && !loading && !error && !pendingOn({ id: openRow.id, auditKey: openRow.auditKey })
+    ? approvalTickets.find(ticket => f5PendingCommissionOverlaps(ticket, openRow, events, ctx.f5Proposals)) : undefined;
 
   const statusCounts: Record<string, number> = {};
   data?.statusDistribution.forEach((item) => {
@@ -858,7 +864,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         {reissueAvailable && selectedRows.length > 0 && (
           <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint="只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。">
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>
-            <Button size="sm" variant="primary" disabledReason={reissueLimitReason(selectedRows.length) ?? selectedRows.map(blockedRecord).find(Boolean)} onClick={() => reissue()}>批量补发</Button>
+            <Button size="sm" variant="primary" disabledReason={reissueLimitReason(selectedRows.length) ?? selectedRows.map(row => blockedRecord(row)).find(Boolean)} onClick={() => reissue()}>批量补发</Button>
           </BatchBar>
         )}
           <Table label="奖励流水" className="f5-table f5-record-table" aria-busy={loading} data-select={canReissue ? "" : undefined} data-actions={rowWrite ? "" : undefined}>
@@ -964,7 +970,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         </div>
       </fieldset>
       <F5Drawer row={openRow} rows={events} history={data?.operationHistory ?? []} ledgerAllowed={canReadD4} coverageAllowed={canReadB1} l4Allowed={canReadL4} a2Allowed={canReadA2}
-        actions={rowActions} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} onOpen={(row) => setOpenId(row.id)} onClose={() => setOpenId(null)} />
+        actions={rowActions} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? blockedRecord(openRow) : undefined}
+        groupPending={groupPendingTicket && openRow ? { id: events.find(row => row.id !== openRow.id && row.settlementNo === openRow.settlementNo && pendingOn({ id: row.id, auditKey: row.auditKey }))?.id, change: `${groupPendingTicket.action}：${groupPendingTicket.before} → ${groupPendingTicket.after}` } : undefined}
+        onOpen={(row) => setOpenId(row.id)} onClose={() => setOpenId(null)} />
       {confirm && <F5ConfirmHost key={confirm.draft?.commandKey ?? confirm.recovery?.original.commandKey ?? "fresh"} confirm={confirm} ctx={ctx} onClose={() => setConfirm(null)} />}
     </div>
   );

@@ -544,6 +544,19 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     const fixedDirection = draft && initial?.direction;
     let currentRank: string | undefined;
     const proposalSlot = (values?: BusinessFormValue) => `f-vrank-override:${fixedUser ?? values?.userId?.trim() ?? ""}`;
+    const v7 = rows.find((row) => row.v === "V7"), v8 = rows.find((row) => row.v === "V8");
+    // 读到现在是 V7、选了升到 V8 时，和 V8 审核通过框一样列好友购买奖和月薪的前后值；这页读不到的写未知（ST-45），批准框按冻结的 V7 读数显示（OP-69）。
+    const rankFacts = (rankText: string, rank?: string) => (_value?: string, values?: BusinessFormValue) => {
+      const rankFact = <Fact k="现在的等级">{rankText}</Fact>;
+      if (rank !== "V7" || values?.targetV !== "V8" || values.direction !== "promote") return <Facts>{rankFact}</Facts>;
+      const ratesKnown = [v7?.purchaseL1Rate, v8?.purchaseL1Rate, v7?.purchaseL2Rate, v8?.purchaseL2Rate].every((value) => ratePct(value));
+      const salaryKnown = !!v7?.monthlySalaryUsdt?.trim() && !!v8?.monthlySalaryUsdt?.trim();
+      return <Facts>
+        <V8PromotionFacts v7={v7} v8={v8}>{rankFact}</V8PromotionFacts>
+        {!ratesKnown && <Fact k="好友购买奖励">未知</Fact>}
+        {!salaryKnown && <Fact k="月薪">未知</Fact>}
+      </Facts>;
+    };
     /** 读到了现在的等级，就当场挡住同级和方向相反的目标；没读到由批准时核对。 */
     const rankIssue = (values: BusinessFormValue) => {
       if (values.direction === "rollback" && values.targetV === "V8") return "V8 是最高等级，不能降级到 V8。";
@@ -559,7 +572,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       const userId = values.userId?.trim() ?? "";
       currentRank = undefined;
       const readable = /^[1-9]\d*$/.test(userId) && Number.isSafeInteger(Number(userId)) && ctx.can("user_c1_read");
-      setConfirm(current => current?.proposalSlot === proposalSlot ? { ...current, facts: <Facts><Fact k="现在的等级">{readable ? "正在加载…" : "这页读不到；批准时按当时的等级核对方向"}</Fact></Facts> } : current);
+      setConfirm(current => current?.proposalSlot === proposalSlot ? { ...current, facts: rankFacts(readable ? "正在加载…" : "这页读不到；批准时按当时的等级核对方向") } : current);
       let rank: string | undefined;
       if (readable) {
         try {
@@ -572,7 +585,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       if (overrideRead.current === request) {
         currentRank = rank;
         setConfirm(current => current?.proposalSlot === proposalSlot ? { ...current,
-          facts: <Facts><Fact k="现在的等级">{rank ?? "这页读不到；批准时按当时的等级核对方向"}</Fact></Facts>,
+          facts: rankFacts(rank ?? "这页读不到；批准时按当时的等级核对方向", rank),
         } : current);
       }
     };
@@ -586,7 +599,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       effect: <StatusTag tone="progress" filled explain={`${VRANK_APPROVER}（还要有审批批准权限）在「操作记录与审批」批准后才执行；批准前这位用户的等级不变。`}>批准后生效</StatusTag>,
       coverageLead: "升级会按目标等级的奖励模板发奖，可能让平台多付钱",
       coverageCheck: "批准执行时按目标等级发奖励，发资金奖励前检查兑付覆盖率。",
-      facts: <Facts><Fact k="现在的等级">这页读不到；批准时按当时的等级核对方向</Fact></Facts>,
+      facts: rankFacts("这页读不到；批准时按当时的等级核对方向"),
       statedBrief: (value) => {
         if (!value.direction || !value.targetV) return {
           impact: "先选调整方向和目标等级，选好后这里写批准后会怎样。",
@@ -722,7 +735,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
     );
   };
   const numeric = (raw: string | undefined) => raw !== undefined && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : 0;
-  const unknownTag = <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。点「查看原操作」查询或按原操作重试。">结果未知</StatusTag>;
+  const unknownTag = <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。点「查看原操作」先查询；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>;
   const evalWhen = top ? "保存后，之后评估时按新值判断谁进「V8 审核」名单；不会自动升到 V8，不重算已有等级。" : "保存后，之后每次评估用户时按新值算；不重算已有等级，不补发历史奖励。";
   const needCount = [row.selfBuy, row.teamGv, row.directRefs, legCount].filter((raw) => raw !== undefined && raw !== "0").length;
 
@@ -876,7 +889,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
                       <span className="f1-reward-kind">
                         {REWARD_KIND[kind].name} · 发给晋级本人
                         {stale && <StatusTag tone="warn" icon={TriangleAlert} explain="它已不在现在可发的券或商品里（停用、过期、发完或下架）。升到这一级时可能发不出；编辑时要重新选。">现在不可发</StatusTag>}
-                        {(pendingUpdate || pendingRemove) && <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果。点「查看原操作」查询或按原操作重试。">结果未知</StatusTag>}
+                        {(pendingUpdate || pendingRemove) && <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果。点「查看原操作」先查询；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>}
                       </span>
                     </span>
                     {(canWrite || pendingUpdate || pendingRemove) && <span className="f1-row-actions">

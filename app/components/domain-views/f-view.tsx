@@ -65,7 +65,7 @@ import { isF3PayoutControlKey, planF3PayoutControl, type F3PayoutControlKey } fr
 import { listF1Proposals, queryF1Proposal, releaseF1Proposal, sendF1Proposal } from "@/lib/admin/f1-approval";
 import { f4ProposalRecovery, F4_POLICY_SLOT, f4PendingFor, f4PolicySpec, listF4Proposals, matchesF4Confirmation, queryF4Proposal, sendF4Proposal, type F4ConfirmationSnapshot } from "@/lib/admin/f4-approval";
 import { f4PolicyRecovery, listF4PolicyWrites, queryF4Policy, sendF4Policy } from "@/lib/admin/f4-policy-write";
-import { f5ConfirmationSlot, listF5Proposals, queryF5Proposal, releaseF5Proposal, sendF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
+import { f5ConfirmationSlot, f5PendingCommissionOverlaps, f5ProposalCommissionRows, listF5Proposals, queryF5Proposal, releaseF5Proposal, sendF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { f5AnomalyChanged, f5AnomalyRecovery, F5_ANOMALY_UNCHANGED, listF5AnomalyWrites, queryF5Anomaly, sendF5Anomaly } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportReadBlock, submitF5Export } from "@/lib/admin/f5-export-operation";
 import { F1OutcomeUncertainError, isF1OutcomeUncertainError, type FDirectAttempt } from "@/lib/admin/f1-stable-write";
@@ -891,15 +891,16 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const owner = useAdminAuth.getState().session?.adminId;
     if (owner === undefined || owner !== session?.adminId) throw new Error("ADMIN_PERMISSION_DENIED");
     if (!f5Page || f5Loading || f5Error) throw new Error("F5_CURRENT_DATA_REQUIRED");
-    const pending = f5ApprovalRows.filter(row => row.status === "pending").some(row => {
-      const obj = row.operationCode === "f_commission_status" ? row.obj.match(/^F\.commission\.(CM-\d+)\.status$/)?.[1] : row.obj;
-      return spec.command.op === "f5_commission_suspension" ? row.operationCode === spec.command.op && row.obj === spec.obj
-        : spec.command.op === "f5_commission_reissue" ? String(obj).split(",").some(id => (spec.command.params.commissionIds as string[]).includes(id))
-          : String(obj).split(",").includes(spec.target?.id ?? "");
-    });
+    const events = f5Page.overview.commissionEvents;
+    const snapshot = f5Submission.current;
+    const targets = f5ProposalCommissionRows(spec, snapshot, events);
+    const originals = listF5Proposals(owner);
+    const pending = f5ApprovalRows.some(row => spec.command.op === "f5_commission_suspension"
+      ? row.status === "pending" && row.operationCode === spec.command.op && row.obj === spec.obj
+      : targets.some(target => f5PendingCommissionOverlaps(row, target, events, originals)));
     if (pending) throw new Error("OBJECT_ALREADY_PENDING");
     try {
-      const ticket = await sendF5Proposal(owner, slot, spec, f5Submission.current);
+      const ticket = await sendF5Proposal(owner, slot, spec, snapshot, events);
       setF5ApprovalRows(rows => [...rows.filter(row => row.id !== ticket.id), ticket]);
     } finally { setF5Proposals(listF5Proposals(owner)); }
   };
