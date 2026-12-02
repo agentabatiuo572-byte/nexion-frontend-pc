@@ -795,8 +795,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const entryIndex = entry ? entries.indexOf(entry) : -1;
   const entryUser = entry ? getCregisUser(entry.row) : null;
   const claimSource = (item: ExceptionEntry): ClaimSource | null => {
-    if (item.queue === "unattributed") return { sourceType: "OBSERVATION", sourceId: String(item.row.id), title: `未归属入金 #${text(item.row.id)} · ${amount(item.row.rawAmount)} USDT`, network: rowNetwork(item.row), dust: false };
-    if (item.queue === "heldDeposits" && item.row.status === "DUST_HOLD") return { sourceType: "EVENT", sourceId: String(item.row.id), title: `低额入金 #${text(item.row.id)} · ${amount(item.row.grossAmount)} USDT`, network: rowNetwork(item.row), dust: true };
+    if (item.queue === "unattributed") return { sourceType: "OBSERVATION", sourceId: String(item.row.id), title: `未归属入金 #${text(item.row.id)} · ${amount(item.row.rawAmount)} USDT`, network: rowNetwork(item.row), dust: false, user: getCregisUser(item.row) };
+    if (item.queue === "heldDeposits" && item.row.status === "DUST_HOLD") return { sourceType: "EVENT", sourceId: String(item.row.id), title: `低额入金 #${text(item.row.id)} · ${amount(item.row.grossAmount)} USDT`, network: rowNetwork(item.row), dust: true, user: getCregisUser(item.row) };
     return null;
   };
   const entryAction = (item: ExceptionEntry): { label: string; block?: string; run: () => void } | null => {
@@ -843,6 +843,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       <Fact k="地址编号">#{addressId}</Fact>
       <Fact k="结案单">#{proposal?.caseId}</Fact>
       {proposal?.outcome && <Fact k="核实结果">{ADDRESS_OUTCOME_LABEL[proposal.outcome]}</Fact>}
+      {canResolveAddress && proposal?.evidenceReference && <Fact k="凭证"><LongValue value={proposal.evidenceReference} kind="whole" label="凭证" /></Fact>}
+      {canResolveAddress && proposal?.outcome === "ADDRESS_CREATED" && proposal.confirmedAddress && <Fact k="拟用地址"><LongValue value={proposal.confirmedAddress} kind="address" label="拟用地址" /></Fact>}
       {resolutionMaker && <Fact k="发起人">{resolutionMaker}</Fact>}
       {proposal?.makerReason && <Fact k="申请说明">{proposal.makerReason}</Fact>}
     </Facts>;

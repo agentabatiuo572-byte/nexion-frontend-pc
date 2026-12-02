@@ -13,7 +13,7 @@ import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, financeAdmi
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionMakerRecord, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
-  type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
+  type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
@@ -34,6 +34,14 @@ const amount = (value: unknown) => value == null || value === "" ? "—" : amoun
 /** 地址、哈希按 TX-29 省略、能复制；没有值写「—」，事实区照常弱化。 */
 const long = (value: unknown, kind: LongValueKind, name: string) => value == null || value === "" ? "—" : <LongValue value={String(value)} kind={kind} label={name} />;
 const stateOf = (row: ExceptionRecord) => String(row.state ?? row.status);
+function feeApprovalStateLabel(state: string): string {
+  switch (state) {
+    case "MAKER_DONE": return "待审批";
+    case "RESOLVED": return "已批准";
+    case "REJECTED": return "已驳回";
+    default: return Object.hasOwn(STATE, state) ? STATE[state] : "状态未知";
+  }
+}
 const stateTone = (row: ExceptionRecord): StateTone => ["MAKER_DONE", "PROPOSED", "OPEN", "UNKNOWN", "DEBT_OPEN", "FAILED_NO_TRANSFER", "INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row)) ? "warn"
   : ["COMPLETED", "RESOLVED", "CREDITED", "REVERSED", "RELEASED", "RESTORED"].includes(stateOf(row)) ? "ok" : ["REJECTED", "CANCELLED", "CANCELLED_LATE_EVIDENCE"].includes(stateOf(row)) ? "done" : "progress";
 const waitsReview = (row: ExceptionRecord) => ["MAKER_DONE", "PROPOSED"].includes(stateOf(row));
@@ -43,7 +51,7 @@ const isMaker = (row: ExceptionRecord, adminId: unknown) => String(row.makerId) 
 const FEE_POLICY_STALE = "手续费规则在这条申请之后改过，这条申请已过期；请拒绝它，需要时重新申请";
 
 /** 认领或退款的来源：低额入金（EVENT）、未归属链上入金（OBSERVATION）。 */
-export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean };
+export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean; user: CregisUser | null };
 export type RecoveredChallenge = { request: ExceptionRecord; challenge: ExceptionRecord };
 type CaseKind = "claim" | "refund" | "incident" | "reorg";
 const CASE_TITLE: Record<CaseKind, string> = { claim: "认领工单", refund: "退款工单", incident: "重组事件", reorg: "重组处置提案" };
@@ -169,14 +177,19 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     }
     if (feeConflict === "pending") {
       const refreshNote = refreshed ? "页面已刷新，等那一条处理完再改" : "页面没刷新成功，请手动刷新后核对";
-      throw new ConfirmReadConflict(undefined, `已有待复核的手续费调整，这次没有提交；${refreshNote}`, true);
+      throw new ConfirmReadConflict({
+        readLatest: async () => { await refresh(); },
+        preserveReason: true,
+        disabledReason: "已有待复核的手续费调整，等那一条处理完再改",
+        renderNotice: () => <Notice tone="warn">已有待复核的手续费调整，这次没有提交；{refreshNote}</Notice>,
+      });
     }
     if (feeConflict === "approval") {
       const proposal = refreshed?.cases.find(row => row.id === feeApprovalCaseId);
       const state = proposal && stateOf(proposal);
       let message = "这条申请的状态变了，没有通过；" + (refreshed ? "页面已刷新，请核对后再处理" : "页面没刷新成功，请手动刷新后核对");
       if (state === "RESOLVED" || state === "REJECTED" || state === "CANCELLED") {
-        message = `这条申请已经被处理（${STATE[state]}），页面已刷新`;
+        message = `这条申请已经被处理（${feeApprovalStateLabel(state)}），页面已刷新`;
       } else if (refreshed && proposal && waitsReview(proposal) && feePolicyChanged(proposal, refreshed.policy)) {
         message = "手续费规则已经变了，这条申请没有通过；页面已刷新，请看最新规则";
       }
@@ -368,7 +381,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
               return <tr key={label(row.id)}>
                 <Td><Cell mono main={`#${label(row.id)}`} sub={proposalNote} title={proposalNote} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
-                <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} /></Td>
+                <Td><Cell main={<StatusTag tone={stateTone(row)}>{feeApprovalStateLabel(stateOf(row))}</StatusTag>} /></Td>
                 <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">{stale ? "等另一位管理员拒绝" : "等另一位管理员复核"}</span> : <span className="rd-row-actions">
                   <Button size="sm" disabledReason={readBlock ?? (stale ? FEE_POLICY_STALE : undefined)} onClick={() => {
                     const caseId = exceptionId(row.id);
@@ -487,7 +500,14 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
       explain="由原转出钱包签名证明归属。交易所或合约不能提供该证明时，保留待核查并联系原平台补证；公开交易哈希不能代替签名。"
       primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(intent, {
         challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(intent === "CLAIM_CREDIT" ? { targetUserId: exceptionId(userId) } : {}), evidenceHash: evidence.evidenceHash,
-      }, <Facts><Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact><Fact k="来源">{source.title}</Fact><Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact>{refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}<Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact></Facts>)}>提交处置提案</Button>} />}>
+      }, <Facts>
+        <Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact>
+        <Fact k="来源">{source.title}</Fact>
+        {refund && source.user && <Fact k="用户"><D1UserText row={source.user} /></Fact>}
+        <Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact>
+        {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}
+        <Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact>
+      </Facts>)}>提交处置提案</Button>} />}>
     <Steps label="认领或退款进度" items={[
       { label: "选方式", state: step > 0 ? "done" : "current" },
       { label: "生成签名原文", state: step > 0 ? "done" : "todo" },
@@ -516,7 +536,7 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
       {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
-      <KeyValues rows={caseRows(evidence)} />
+      <KeyValues rows={caseRows(refund ? { ...evidence, d1User: source.user } : evidence)} />
       {refund && evidence.canPropose === false && <p className="rd-note">当前费用规则下不能提交退款，请核对净额及费用配置。</p>}
     </Fold>}
   </Drawer>;
