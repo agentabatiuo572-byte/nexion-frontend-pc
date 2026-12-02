@@ -3971,6 +3971,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   // Keep the latest baseline when a new target invalidates the comparison.
   const [reviewBaseline, setReviewBaseline] = useState<{ kind: "unread" } | { kind: "reopened"; before: string; facts?: ReactNode } | null>(() => rejectedEdit && review?.conflictOnly ? { kind: "unread" } : null);
   const reopened = reviewBaseline?.kind === "reopened" ? reviewBaseline : null;
+  // 冲突后还没读到最新：打开时读到的值已知过期，照样留着但标明（ST-36）。
+  const staleOpenValues = editConflict && reviewBaseline?.kind !== "reopened";
   const reviewRequest = useRef<AbortController | null>(null);
   useEffect(() => () => reviewRequest.current?.abort(), []);
   const readyReview = editReview?.kind === "ready" ? editReview.result : undefined;
@@ -4433,7 +4435,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       </>}
       {!surface && !approval && coverageNotice}
       {!surface && !approval && completionCopy && <div className="tint tiny" style={{ marginBottom: 14 }}>{completionCopy}</div>}
-      {shownFacts && <div className="rd-confirm-facts">{shownFacts}{coverageInFacts && coverageNotice}</div>}
+      {shownFacts && <div className="rd-confirm-facts">{staleOpenValues && <p className="rd-form-hint">下面是打开时读到的，已被别人改过，读到最新后更新。</p>}{shownFacts}{coverageInFacts && coverageNotice}</div>}
       {coverageFirst && !shownFacts && coverageNotice}
       {surface && content}
       {activeBusinessForm && (
@@ -4460,7 +4462,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             size={kind === "number" || reviewedAmounts ? "key" : "body"} stack={!reviewedAmounts && kind !== "number" && Math.max(readyReview.comparison.before.length, readyReview.comparison.after.length) > 14} />}
           <DiffField
             before={readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
-            beforeLabel={spec.currentLabel}
+            beforeLabel={staleOpenValues ? "打开时（已被改过）" : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
             label={readyReview ? "你填的" : spec.label ?? "改后"}
             size={kind === "number" ? "key" : "body"}
