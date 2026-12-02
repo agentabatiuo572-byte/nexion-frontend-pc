@@ -78,6 +78,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
           confirmLabel={mc.confirmLabel}
           blockedReason={mc.blockedReason}
           buttonDisabledReason={mc.buttonDisabledReason}
+          inputsFrozen={mc.inputsFrozen}
           statedBrief={mc.statedBrief}
           facts={mc.facts}
           confirmTone={mc.confirmTone}

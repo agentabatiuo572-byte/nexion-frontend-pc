@@ -163,7 +163,7 @@ export function withD1Recovery(
             : !item?.verify || item.summaryOnly ? "结果未知，可能已经生效。不要重复操作，到操作记录与审批核对。"
             : item.retry && !item.blocked ? "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。"
             : "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，再到操作记录与审批看它执行没有。";
-          open({ ...request, run, buttonDisabledReason: "结果未知，先关闭这个框，到页面上方核对" });
+          open({ ...request, run, inputsFrozen: true, buttonDisabledReason: "结果未知，先关闭这个框，到页面上方核对" });
         }
         throw error;
       }
