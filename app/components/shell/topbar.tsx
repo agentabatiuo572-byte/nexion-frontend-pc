@@ -25,7 +25,7 @@ import { selfAvatarCommands } from "@/lib/admin/account-avatar-pending";
 import { currentAdminSession } from "@/lib/admin/auth-client";
 import { supportIdentityLabel } from "@/lib/admin/session-role";
 import { ThemeToggle } from "@/app/components/rd/theme-switch";
-import { b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
+import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import "./topbar.css";
 
 // 只在点了「更换本人头像」时才加载抽屉和确认框。
@@ -262,7 +262,9 @@ export function TopBar({
   servicePending: SupportPendingCount;
 }) {
   const supportOnly = role === "support";
-  const adminId = useAdminAuth((s) => s.session?.adminId);
+  const session = useAdminAuth((s) => s.session);
+  const adminId = session?.adminId;
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
   const canReadBDomain = B_DASHBOARD_READ_AUTHORITIES.every((authority) => authorities.includes(authority));
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = canAccessResolvedPath(domains, "/service/overview") ? servicePending : undefined;
@@ -273,7 +275,7 @@ export function TopBar({
     >
       <div className="admin-topbar-location flex min-w-0 flex-1 items-center gap-4">
         <Breadcrumb />
-        <SearchBox domains={domains} showHome={b0HasAnyBlock(b0Blocks(authorities, role))} />
+        <SearchBox domains={domains} showHome={b0HasAnyBlock(blocks)} />
       </div>
       <div className="admin-topbar-actions flex shrink-0 items-center gap-2 whitespace-nowrap">
         {!supportOnly && canReadBDomain && <CoveragePill enabled />}

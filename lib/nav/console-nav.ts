@@ -26,7 +26,7 @@ import {
   Headset,
 } from "lucide-react";
 
-import { B0_BANK_REVIEW_PATH, b0Blocks, b0HasDailyWork } from "@/lib/admin/b0-access";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, b0HasDailyWork } from "@/lib/admin/b0-access";
 import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY } from "@/lib/admin/support-performance-contract";
 
 export type BuiltinAdminRole =
@@ -597,7 +597,12 @@ export const isRedesignedPath = (pathname: string) => {
 };
 
 /** 登录后落在哪（Q-20）：看得到待处理或经营数的落今日概览，客服落客服工作台，其余落第一个有权限的页。 */
-export function defaultConsolePath(role: AdminRole, domains: NavDomain[], authorities: readonly string[] = []): string | null {
+export function defaultConsolePath(
+  role: AdminRole,
+  domains: NavDomain[],
+  authorities: readonly string[] = [],
+  supportReadModes?: readonly string[],
+): string | null {
   const first = domains.find(domain => domain.l2.length > 0);
   if (!first) return null;
   if (role === "superadmin") return "/";
@@ -608,7 +613,8 @@ export function defaultConsolePath(role: AdminRole, domains: NavDomain[], author
       if (page) return page.path;
     }
   }
-  if (b0HasDailyWork(b0Blocks(authorities, role), canAccessResolvedPath(domains, B0_BANK_REVIEW_PATH))) return "/";
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), supportReadModes);
+  if (b0HasDailyWork(blocks, canAccessResolvedPath(domains, B0_BANK_REVIEW_PATH))) return "/";
   const platform = domains.find(domain => domain.code === "A");
   // Keep the previous landing priority for the shipped platform order.
   if (platform?.landingSortOrder !== undefined
