@@ -173,7 +173,8 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
       <Tooltip.Root open={cut && focused}>
         {/* 这个提示只跟焦点开。指针移过格子不走 Radix 的悬停计时：不然 700ms 后它会发「有提示打开」的广播，把格子里按钮悬停开着的提示关掉（BUG-885 复现位，WCAG 1.4.13）。 */}
         <Tooltip.Trigger asChild onPointerMove={(event) => event.preventDefault()}>{cell}</Tooltip.Trigger>
-        <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" sideOffset={6}>{title}</Tooltip.Content></Tooltip.Portal>
+        {/* 格子提示只跟焦点开（鼠标走原生 title），按键盘提示处理、不接指针：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。 */}
+        <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip" data-keyboard="" sideOffset={6}>{title}</Tooltip.Content></Tooltip.Portal>
       </Tooltip.Root>
     </Tooltip.Provider>
   );
