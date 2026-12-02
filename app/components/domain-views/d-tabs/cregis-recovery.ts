@@ -71,6 +71,6 @@ export function cregisExceptionReader(record: D1PendingCommand): (() => Promise<
     const row = await findRow(async before => autoForwardPage(await exceptionList(`/auto-forward/tasks${suffix}`, before, scope), network),
       item => item.id === task[1]);
     if (!row) return `读取结果：${network} 自动任务列表里没找到 #${task[1]}，请到操作记录核对；记录继续保留。`;
-    return `读取结果：${network} 自动任务 #${row.id} 现在是「${AUTO_STATES[String(row.state)] ?? "状态未知"}」，转入净额 ${amount(row.netAmount)} USDT。${kept}`;
+    return `读取结果：${network} 自动任务 #${row.id} 现在是「${AUTO_STATES[String(row.state)] ?? "状态未知"}」，归集全额 ${amount(row.grossAmount)} USDT，转入净额 ${amount(row.netAmount)} USDT。${kept}`;
   };
 }

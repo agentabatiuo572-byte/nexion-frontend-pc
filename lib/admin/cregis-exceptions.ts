@@ -7,8 +7,8 @@ export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; next
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
 
 export const REFUND_FEE_MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
-export const EXCEPTION_STATE: Record<string, string> = { MAKER_DONE: "等待另一位管理员复核", PROPOSED: "等待另一位管理员复核", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "处置完成", REJECTED: "已拒绝", CANCELLED: "已取消", FAILED_NO_TRANSFER: "确认未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
-/** 退款手续费申请是审批单，状态用审批单标签（05 TX-32）；其余照异常工单的叫法。 */
+export const EXCEPTION_STATE: Record<string, string> = { MAKER_DONE: "待审批", PROPOSED: "待审批", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "已批准，处置完成", REJECTED: "已驳回", CANCELLED: "已撤回", FAILED_NO_TRANSFER: "已批准，执行失败：未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
+/** 审批阶段的状态按 OP-59 叫「待审批／已驳回／已撤回」（退款只有发起人能撤回）；退款手续费申请是审批单，处理完写「已批准」（05 TX-32）。 */
 export function feeApprovalStateLabel(state: string): string {
   switch (state) {
     case "MAKER_DONE": return "待审批";

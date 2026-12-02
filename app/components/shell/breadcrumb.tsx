@@ -60,11 +60,30 @@ export function Breadcrumb() {
       bar?.removeAttribute("data-crumb-room");
       nav.setAttribute("data-compact", "");
     };
-    fit();
-    const observer = new ResizeObserver(fit);
+    let active = true;
+    let frame: number | null = null;
+    let fittedWidth: number;
+    const measure = () => {
+      fit();
+      fittedWidth = nav.getBoundingClientRect().width;
+    };
+    measure();
+    const observer = new ResizeObserver(() => {
+      if (frame !== null || nav.getBoundingClientRect().width === fittedWidth) return;
+      // fit changes the observed width when it compacts the search. Apply it outside observer delivery.
+      frame = window.requestAnimationFrame(() => {
+        frame = null;
+        measure();
+      });
+    });
     observer.observe(nav);
-    void document.fonts?.ready.then(fit);
-    return () => { observer.disconnect(); bar?.removeAttribute("data-crumb-room"); };
+    void document.fonts?.ready.then(() => { if (active) measure(); });
+    return () => {
+      active = false;
+      observer.disconnect();
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      bar?.removeAttribute("data-crumb-room");
+    };
   }, [labels]);
 
   return (

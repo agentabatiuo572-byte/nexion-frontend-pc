@@ -93,7 +93,9 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
     try{assertOwner(true);if(!status)throw new Error("请刷新配置");
       const held=policyPending(action);if(held)throw new Error(held);
       const current=status,expectedVersion=exceptionVersion(current.version);
-      const title=action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"调整自动流程开关":action==="APPROVE"?"复核自动流程开关":"取消自动流程开关提案";
+      // 发起人自己收回是「撤回」，别人终止是「取消」（OP-72、OP-73）；后端同一个 CANCEL。
+      const cancelName=String(current.makerId)===String(owner)?"撤回自动流程开关提案":"取消自动流程开关提案";
+      const title=action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"调整自动流程开关":action==="APPROVE"?"复核自动流程开关":cancelName;
       const pendingFacts=<Facts>
         <Fact k="网络">{network}</Fact>
         <Fact k="自动归集到 Cregis"><Change from={current.collectionEnabled?"现在开":"现在关"} to={autoForwardFlagOn(current.pendingCollection)?"开":"关"}/></Fact>
@@ -101,14 +103,14 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
         <Fact k="发起人">{d1MakerLabel(current.makerName,String(current.makerId),String(current.makerId)===String(owner))}</Fact>
       </Facts>;
       const proposalReadiness=(collect:boolean,pay:boolean)=>trc20&&(collect||pay)?trc20KeepOn:undefined;
-      openActionConfirm({ briefKind: "config",action:action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"提交自动流程开关提案":action==="APPROVE"?"复核自动流程开关":"取消自动流程开关提案",
-        title,confirmLabel:action==="PAUSE"?"确认暂停本网络":action==="PROPOSE"?"提交审批":action==="APPROVE"?"确认复核":"确认取消",confirmTone:action==="PAUSE"?"danger":"primary",
+      openActionConfirm({ briefKind: "config",action:action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"提交自动流程开关提案":action==="APPROVE"?"复核自动流程开关":cancelName,
+        title,confirmLabel:action==="PAUSE"?"确认暂停本网络":action==="PROPOSE"?"提交审批":action==="APPROVE"?"确认复核":String(current.makerId)===String(owner)?"确认撤回":"确认取消",confirmTone:action==="PAUSE"?"danger":"primary",
         effect:action==="PROPOSE"?approval:<StatusTag tone="progress" filled>立即生效</StatusTag>,
         facts:action==="APPROVE"||action==="CANCEL"?pendingFacts:<Facts><Fact k="网络">{network}</Fact><Fact k="自动归集到 Cregis">{current.collectionEnabled?"开":"关"}</Fact><Fact k="自动 Cregis 转平台收款钱包">{current.paymentEnabled?"开":"关"}</Fact></Facts>,
         detail:action==="PAUSE"?"停止本网络新的自动资金流程，原单仍继续只读核对。":action==="PROPOSE"?trc20?`TRC20 ${TRC20_CLOSED}，只能关掉开着的开关，不能新开。`:"开启还要本环境的运行总开关已打开。":`理由 ${String(current.reason)}`,
         completionCopy:action==="PAUSE"?"确认后立即停止本网络新的自动资金流程，已发送的原单继续只读核对。"
           :action==="PROPOSE"?"复核通过后，本网络之后的入账按所选开关自动归集、转入；已发送的原单照旧只读核对。"
-            :action==="APPROVE"?"复核通过后按新开关生效，本网络之后的入账照新开关处理。":"取消后这个提案作废，开关保持现在的样子。",
+            :action==="APPROVE"?"复核通过后按新开关生效，本网络之后的入账照新开关处理。":`${String(current.makerId)===String(owner)?"撤回":"取消"}后这个提案作废，开关保持现在的样子。`,
         businessForm:action==="PROPOSE"?{kind:"multi-field",requireAnyChange:true,
           feedback:trc20&&trc20TargetOnBlock?form=>{const message=proposalReadiness(form.collect==="true",form.pay==="true");return {message:message??"",invalid:!!message,live:true};}:undefined,
           fields:[
@@ -147,8 +149,10 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const taskBlock=tasksLoading?"正在加载最新数据":busy?"正在提交":undefined;
   const trc20Off=trc20&&status?.collectionEnabled!==true&&status?.paymentEnabled!==true;
   const pendingProposal = policyPending("PROPOSE");
+  // 已有待复核提案时「调整」不可用，原因写在值旁常显（OP-126），本人写撤回、别人写取消（OP-72/73）。
+  const waitingNote = status?.makerId!=null ? (String(status.makerId)===String(owner)?"你的提案还在待复核，先撤回或等另一位管理员复核":"有待复核的提案，先复核或取消") : undefined;
   const pendingApproval = policyPending("APPROVE");
-  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??pendingProposal??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?"有待复核的提案，先复核或取消":undefined);
+  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??pendingProposal??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?waitingNote:undefined);
   const records=page.records,index=records.findIndex(row=>String(row.id)===selected),task=index>=0?records[index]:null;
   const taskActions=(row:ExceptionRecord)=>{
     const state=String(row.state),stage=state.startsWith("COLLECTION")?"collection":"payment";
@@ -179,7 +183,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
           {status.makerId!==null&&<Notice tone="progress" title="有一个开关提案待复核"
             action={canWrite?<>
               <Button size="sm" disabledReason={String(status.makerId)===String(owner)?"发起人不能复核自己的提案":approvalBlock??pendingApproval??block} onClick={()=>policy("APPROVE")}>复核自动流程开关</Button>
-              <Button size="sm" variant="ghost" disabledReason={policyPending("CANCEL") ?? block} onClick={()=>policy("CANCEL")}>取消自动流程开关提案</Button>
+              <Button size="sm" variant="ghost" disabledReason={policyPending("CANCEL") ?? block} onClick={()=>policy("CANCEL")}>{String(status.makerId)===String(owner)?"撤回自动流程开关提案":"取消自动流程开关提案"}</Button>
             </>:undefined}>
             待复核提案：归集 {autoForwardFlagOn(status.pendingCollection)?"开":"关"} · 付款 {autoForwardFlagOn(status.pendingPayment)?"开":"关"} · 发起人 {d1MakerLabel(status.makerName,String(status.makerId),String(status.makerId)===String(owner))} · 理由 {String(status.reason)}{trc20Opens?` · TRC20 ${TRC20_CLOSED}，不能复核通过`:approvalBlock&&` · ${approvalBlock}`}{canWrite&&pendingApproval&&` · ${pendingApproval}`}
           </Notice>}
@@ -188,7 +192,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
               note="开着也不一定会发送：收款服务要处于正式对接模式，这条网络的地址要配好、要允许出款，下面的归集或转出开关也要打开。"
               value={<SwitchTag on={status.runtimeApproved===true}>{status.runtimeApproved?"已开启":"关闭"}</SwitchTag>}/>
             <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开启":"关闭"}</SwitchTag>}
-              sub={canWrite ? pendingProposal : undefined} action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
+              sub={canWrite ? pendingProposal ?? waitingNote : undefined} action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
             <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开启":"关闭"}</SwitchTag>}/>
             <ConfigRow name="Cregis 归集钱包 / 转出来源" value={status.platformAddress==null?"未配置":<LongValue value={String(status.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>}/>
             <ConfigRow name="平台收款钱包" value={status.counterpartyAddress==null?"未配置":<LongValue value={String(status.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>}/>

@@ -94,10 +94,10 @@ const PAGE_SIZE = 20;
 function deliveryNote(record: PurchasePaymentRecord) {
   if (record.refundStatus === "REFUNDED") return "钱已退回用户并结案，这笔不会再完成，也不会转进钱包。";
   if (purchaseWasDelivered(record)) {
-    if (record.status !== "DELIVERED") return "业务已完成，但资金有异常需要核查。不会再次完成、自动退款或转进钱包。";
+    if (record.status !== "DELIVERED") return "资金有异常待核查；不会再完成、自动退款或转进钱包。";
     return record.receipt ? "业务已完成。" : "状态是已完成，但没有业务确认记录，请核对原业务记录。";
   }
-  return record.receipt ? "已有业务确认记录，完成状态还没确定；请核对原业务记录，不会重复完成。" : "收到钱不等于已完成。系统不会自动退款，也不会把钱转进用户钱包。";
+  return record.receipt ? "完成状态还没确定，请核对原业务记录；不会重复完成。" : "收到钱不等于完成；不会自动退款，也不会转进用户钱包。";
 }
 
 /** 重新核对到账为什么不能点，按顺序写第一条（OP-126）。 */
