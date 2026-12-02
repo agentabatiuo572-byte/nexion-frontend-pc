@@ -31,8 +31,11 @@ const stateTone = (state: PurchasePaymentState): StateTone => state === "MANUAL_
 const refundClosed = (record: PurchasePaymentRecord) => record.refundStatus === "REFUNDED" && record.status === "MANUAL_REVIEW" && record.reason === "PAYMENT_REFUNDED_REVIEW";
 const shownStateText = (record: PurchasePaymentRecord) => refundClosed(record) ? "已退款" : stateText[record.status];
 const shownStateTone = (record: PurchasePaymentRecord): StateTone => refundClosed(record) ? "done" : stateTone(record.status);
-/** 退款结案只给后端能证明已确认到账的单：FUNDS_CONFIRMED、没有业务确认记录、没退款结案。MANUAL_REVIEW 是否已确认到账，回包里还读不到（BUG-549 后端待办）。 */
-const refundCloseoutApplies = (record: PurchasePaymentRecord) => record.status === "FUNDS_CONFIRMED" && !record.receipt && !purchaseWasDelivered(record) && record.refundStatus !== "REFUNDED";
+/** 旧回包只能从 FUNDS_CONFIRMED 确认已收款。人工核对中的付款需要服务端资格。 */
+const refundCloseoutApplies = (record: PurchasePaymentRecord) =>
+  (record.status === "FUNDS_CONFIRMED" || record.status === "MANUAL_REVIEW")
+  && (record.refundCloseoutEligible ?? record.status === "FUNDS_CONFIRMED")
+  && !record.receipt && !purchaseWasDelivered(record) && record.refundStatus !== "REFUNDED";
 const paymentReasonNames: Record<string, string> = {
   PAYMENT_TIMEOUT: "付款超时",
   PAYMENT_FAILED: "付款失败",

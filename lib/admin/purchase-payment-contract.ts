@@ -30,6 +30,7 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   businessAmountUsdt?: string; roundingAdjustmentUsdt?: string; amountVnd?: string | null; fxRateVndPerUsdt?: string | null;
   fulfilmentStatus?: "NOT_DELIVERED" | "DELIVERED"; arrivals?: PurchasePaymentArrival[];
   refundStatus?: "REFUNDED" | null; refundReceipt?: PurchasePaymentRefundReceipt | null;
+  refundCloseoutEligible?: boolean;
 };
 export type PurchasePaymentRefundCloseoutRecord = PurchasePaymentRecord & {
   status: "MANUAL_REVIEW"; reason: "PAYMENT_REFUNDED_REVIEW"; version: number;
@@ -118,6 +119,7 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.fulfilmentStatus !== undefined && !["NOT_DELIVERED", "DELIVERED"].includes(String(raw.fulfilmentStatus))
     || raw.refundStatus != null && raw.refundStatus !== "REFUNDED"
     || raw.refundReceipt != null && !validRefundReceipt(raw.refundReceipt, raw.paymentMethod as PurchasePaymentMethod)
+    || raw.refundCloseoutEligible !== undefined && typeof raw.refundCloseoutEligible !== "boolean"
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
       || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
   return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
