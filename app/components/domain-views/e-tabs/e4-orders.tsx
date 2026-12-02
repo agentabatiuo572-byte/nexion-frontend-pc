@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
@@ -8,6 +8,8 @@ import {
   useTableColumns, type JudgmentRow, type SegmentItem, type StateTone, type TableColumn,
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
+import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { businessListTime, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { E4_CLOSE_REASONS, E4_CLOSE_REASON_LABELS, E4_REFUND_REASONS, E4_REFUND_REASON_LABELS, e4FundingLedgerHref, type E4PendingApproval, type E4RefundImpact } from "@/lib/admin/e4-client";
@@ -18,7 +20,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { PromotionRefundImpact } from "../promotion-refund-impact";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
-import type { E4PendingCommand, EViewCtx } from "./types";
+import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
@@ -108,6 +110,7 @@ const ORDER_COLUMNS: readonly TableColumn[] = [
   { key: "order", label: "订单号", locked: "第一列不能关" },
   { key: "state", label: "状态", locked: "状态要一直看得到" },
   { key: "user", label: "用户" },
+  { key: "advisor", label: "专属客服" },
   { key: "sku", label: "商品" },
   { key: "amount", label: "金额" },
   { key: "dc", label: "托管机房", extra: true },
@@ -117,6 +120,12 @@ const ORDER_COLUMNS: readonly TableColumn[] = [
 /** 列表里中间省略，状态才不被挤走；全值在悬停、读屏和抽屉里（ST-04）。 */
 const shortNo = (value: string) => value.length > 24 ? `${value.slice(0, 12)}…${value.slice(-6)}` : value;
 const statusOption = (state: string) => ({ value: state, label: stateLabel(state) });
+/** 用户写「昵称 用户编码」（同 D1、D2），编码等宽（TX-28）；没有昵称或旧后端没有昵称键时只写编码。 */
+const nickOf = (order: EOrder) => order.nickname?.trim() ? operatorNicknameText(order.nickname.trim()) : undefined;
+function E4UserText({ order }: { order: EOrder }) {
+  const nick = nickOf(order);
+  return <>{nick ? `${nick} ` : ""}<span data-mono>{order.user}</span></>;
+}
 
 /** 列表格里只留「待审批」，动作、提交人和时间写在详情的提示条里（PG-43 每格最多两行）。 */
 export function E4PendingApprovalDetails({ approval }: { approval: E4PendingApproval }) {
@@ -174,7 +183,14 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
     return sum + BigInt(whole) * BigInt(1000000) + BigInt(fraction.padEnd(6, "0"));
   }, BigInt(0));
   const activeAmount = activeMicro === null ? null : `${activeMicro / BigInt(1000000)}.${String(activeMicro % BigInt(1000000)).padStart(6, "0")}`;
-  const tableColumns = ORDER_COLUMNS.filter((column) => columns.isVisible(column.key)).length;
+  // 当前页有一行带专属客服的键就是新后端（B182），整列出现，列选择里才有这一项；旧后端整列不出（同 D2）。
+  // 读取失败时行会清空：沿用上一次有行时的结论，表头不忽多忽少（同 D1）。
+  const advisorSeen = useRef(false);
+  if (orders.length) advisorSeen.current = orders.some((order) => order.supportAdvisorName !== undefined);
+  const advisorData = advisorSeen.current;
+  const advisorVisible = advisorData && columns.isVisible("advisor");
+  const pickerColumns = { ...columns, all: columns.all.filter((column) => column.key !== "advisor" || advisorData) };
+  const tableColumns = ORDER_COLUMNS.filter((column) => columns.isVisible(column.key) && (column.key !== "advisor" || advisorData)).length;
   const countText = (state: string) => `${counts?.[state] ?? "—"} 单`;
 
   return <>
@@ -262,12 +278,13 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>
 
-    <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={columns} />}>
+    <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={pickerColumns} />}>
       <Table label="订单列表" aria-busy={loading}>
         <thead><tr>
           <Th sticky="start"><Explain label="订单号开头是什么意思" content="ORD 是普通购买，BND 是组合购买，TRC 是试用转购买。其他开头看详情里的订单类型。">订单号</Explain></Th>
           <Th><Explain label="状态怎么分组" content="进行中：已下单、已支付、开通中。已交付：已激活、已入库，已入库是设备进了用户的设备仓库但还没激活。失败：支付失败、开通失败、拒付。已结束：已过期、已退款、已取消。">状态</Explain></Th>
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
+          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></Th>}
           {columns.isVisible("sku") && <Th icon={Package} tone="devices">商品</Th>}
           {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
           {columns.isVisible("dc") && <Th icon={Server} tone="devices">托管机房</Th>}
@@ -285,7 +302,11 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                     <Tr key={order.id} selected={ctx.selOrder?.id === order.id} onOpen={() => ctx.openOrder(order)}>
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" data-e4-order-trigger title={order.id} aria-label={`查看订单 ${order.id}`} aria-haspopup="dialog" onClick={() => ctx.openOrder(order)}>{shortNo(order.id)}</button>} /></Td>
                       <Td><Cell main={<StatusTag tone={ORDER_STATE_TONE[state] ?? "neutral"}>{stateLabel(state)}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
-                      {columns.isVisible("user") && <Td><Cell mono main={order.user} /></Td>}
+                      {columns.isVisible("user") && <Td>{order.nickname === undefined ? <Cell mono main={order.user} />
+                        : <Cell title={nickOf(order) ? `${nickOf(order)} · ${order.user}` : undefined} main={nickOf(order) ?? <span className="rd-weak">—</span>} sub={<span data-mono>{order.user}</span>} />}</Td>}
+                      {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount
+                        ? <Cell title={advisorFullText(order.supportAdvisorName ?? "", order.supportAdvisorAccount)} main={<AdvisorName clip name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
+                        : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Amount(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? `实退 ${e4Amount(order.refundAmountUsdt)}` : undefined} /></Td>}
                       {columns.isVisible("dc") && <Td><Cell main={order.dc} title={order.dc} /></Td>}
@@ -404,7 +425,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     {lead}
     <Fact k="订单"><span data-mono>{o.id}</span></Fact>
     <Fact k="金额">{e4Money(o.amt)}</Fact>
-    <Fact k="用户">{o.user}</Fact>
+    <Fact k="用户"><E4UserText order={o} /></Fact>
     <Fact k="商品">{o.sku}</Fact>
     {rows}
   </Facts>;
@@ -443,7 +464,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     ...(eff === "refunded" ? [o.refundAmountUsdt === null
       ? { label: "实退金额", value: "—", reason: `没有记录实退金额；原订单金额 ${e4Money(o.amt)}` }
       : { label: "实退金额", value: e4Money(o.refundAmountUsdt), reason: `原订单金额 ${e4Money(o.amt)}` }] : []),
-    { label: "对象", icon: User, tone: "users", value: o.user, reason: o.sku },
+    { label: "对象", icon: User, tone: "users", value: <E4UserText order={o} />, reason: o.sku },
     { label: "金额", icon: Coins, tone: "money", value: e4Money(o.amt), reason: e4Detail ? `${e4Detail.quantity} 台 · ${operatorOrderFact("type", e4Detail.orderType)}` : undefined },
     e4Detail
       ? { label: "付款来源", value: `${operatorOrderFact("payment", e4Detail.paymentMethod)} · ${operatorOrderFact("paymentStatus", e4Detail.paymentStatus)}`, reason: e4Detail.paymentNo ? <span data-mono>{e4Detail.paymentNo}</span> : undefined }
@@ -495,7 +516,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
                   <Facts>
                     <Fact k="原订单金额" lead tone="role-1" unit="USDT">{e4Amount(o.amt)}</Fact>
                     <Fact k="订单"><span data-mono>{o.id}</span></Fact>
-                    <Fact k="用户">{o.user}</Fact>
+                    <Fact k="用户"><E4UserText order={o} /></Fact>
                     {channel && <Fact k="退款去向">{REFUND_CHANNEL_LABELS[channel] ?? channel}</Fact>}
                     {/* 退款入口只在读到覆盖率时开。 */}
                     <Fact k="兑付覆盖率"><Change from={fmtPct(e4Detail.coverageCurrent!)} to={fmtPct(e4Detail.coverageProjected!)} /><span className="rd-fact-unit">{" "}全额估算 · 红线 {fmtConfigPct(e4Detail.coverageRedline!)}</span><Explain label="兑付覆盖率什么时候检查" content="这里按整单全额退款估算，少退时实际影响更小。批准执行时系统再查一次，当前或执行后低于红线就不退款。" /></Fact>
@@ -572,6 +593,10 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           <Fact k="托管机房标签">{o.dc}</Fact>
           <Fact k="下单时间">{o.orderedAt ? <span title={formatBusinessTimeFull(o.orderedAt, "") || undefined}>{formatBusinessTimeCompact(o.orderedAt, "—")}（{businessZone().label}）</span> : "—"}</Fact>
           {e4Detail && !finalized && !refundableState && <Fact k="兑付覆盖率">{coverageText}</Fact>}
+          {/* 专属客服（B182）不回答「这单下一步做什么」，不进判断要点（DP-16）；旧后端没有这两个键时不写。 */}
+          {o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount
+            ? <AdvisorName name={o.supportAdvisorName ?? ""} account={o.supportAdvisorAccount} />
+            : <span className="rd-weak">暂无专属客服</span>}</Fact>}
         </Facts>
       </Fold>
       {e4Detail && <>

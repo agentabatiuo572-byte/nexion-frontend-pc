@@ -332,7 +332,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
         <thead><tr>
           <Th sticky="start">入金 · 充值单</Th>
           <Th icon={User} tone="users">用户</Th>
-          {advisor && <D1AdvisorTh />}
+          {advisor && <D1AdvisorTh account={advisor === "account"} />}
           <Th>网络</Th>
           <Th align="right" icon={Coins} tone="money">净额（USDT）</Th>
           <Th>状态</Th>
@@ -347,7 +347,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>
-                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} /></Td>}
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={rowNetwork(item) ?? "网络待核实"} /></Td>
                     <Td align="right"><Cell num main={usdt(item.netAmount)} sub={`毛额 ${usdt(item.grossAmount)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} /></Td>
@@ -945,11 +945,11 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             <Button size="sm" disabledReason={manualReviewBlock} onClick={openManualReview}>实时核验证据</Button>
           </div>}
           {openCases.length === 0 ? <p className="rd-note">现在没有待复核的入金工单。</p> : <Table label="入金复核工单" className="d-num-gap">
-            <thead><tr><Th>工单 · CID</Th><Th icon={User} tone="users">用户</Th>{reviewAdvisor && <D1AdvisorTh />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
+            <thead><tr><Th>工单 · CID</Th><Th icon={User} tone="users">用户</Th>{reviewAdvisor && <D1AdvisorTh account={reviewAdvisor === "account"} />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{openCases.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
               <Td><Cell mono main={`#${text(row.id)}`} sub={`CID ${text(row.cid)}`} /></Td>
               <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
-              {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} /></Td>}
+              {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
               <Td align="right"><Cell num main={usdt(text(row.proposedNetAmount))} sub={`毛额 ${usdt(text(row.grossAmount))}`} /></Td>
               <Td><Cell main={text(row.makerId)} sub={isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>

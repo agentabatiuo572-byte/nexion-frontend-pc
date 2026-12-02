@@ -1048,8 +1048,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
           showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
             content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
-          showFunds && <Th key="unfinished" align="right" className="c1-col-num">提现中（USDT）<Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
-          totalsVisible && <Th key="totals" align="right" className="c1-col-num">累计充值 / 提现（USDT）<Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
+          showFunds && <Th key="unfinished" align="right" className="c1-col-num"><span className="c1-th-two">提现中<span>（USDT）</span></span><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
+          totalsVisible && <Th key="totals" align="right" className="c1-col-num"><span className="c1-th-two">累计充值 / 提现<span>（USDT）</span></span><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
           loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
             content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
           registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,

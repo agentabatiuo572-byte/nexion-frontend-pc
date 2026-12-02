@@ -211,6 +211,9 @@
 /* 专属客服名的前段在共用件里一直可收窄（support-advisor-view.css），这里只管用户列。放不下时专属客服（次要）先让出宽度，用户昵称（主）尽量完整（ST-76）。 */
 .rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell { max-width: 160px; }
 .rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+/* 加了列放不下（data-tight）时，两个资金列表头的单位折到第二行（ST-76：表头第二行只写单位），省出的宽度给用户和专属客服；放得下时仍是一行。 */
+.rd-table.c1-list[data-tight] .c1-th-two { display: inline-flex; flex-direction: column; align-items: flex-end; }
+.rd-table.c1-list[data-tight] th .rd-th-inner:has(.c1-th-two) { align-items: flex-start; }
 .rd-table.c1-list td.c1-col-user .rd-cell-main { font-weight: 500; }  /* 昵称：主信息，加粗（VS-53 最多 500） */
 .rd-table.c1-list td.c1-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码：13 弱色等宽，不截 */
 

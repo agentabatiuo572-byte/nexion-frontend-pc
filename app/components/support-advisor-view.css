@@ -16,7 +16,7 @@
 .sa-name[data-clip] .sa-account { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: pre-wrap; word-break: break-all; overflow: hidden; }
 
 /*
- * D2 提现审核的「专属客服」列：放在「用户」后面，不写死宽度，和「状态」列一起分剩下的宽度，按内容展开（ST-75）；
- * 内容最多 200，常见的「名字 · 账号」放得下，再长的先省略名字；状态列照自己的内容宽分到宽度。
+ * D2 提现审核的「专属客服」列：放在「用户」后面，不写死宽度，按内容展开（ST-75）；
+ * 内容最多 200，常见的「名字 · 账号」完整显示，再长的先省略名字；状态列的长原因行一行省略（d-domain.css），分剩下的宽度。
  */
-.rd-table td.d2-advisor-cell > .rd-cell { min-width: 96px; max-width: 200px; }  /* 状态列有长原因行时，专属客服至少留七八个字 */
+.rd-table td.d2-advisor-cell > .rd-cell { width: max-content; max-width: 200px; }

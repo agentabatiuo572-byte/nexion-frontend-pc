@@ -665,7 +665,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
           <thead><tr>
             <Th sticky="start">充值单 · 提交时间（{zone}）</Th>
             <Th icon={User} tone="users">用户</Th>
-            {flowAdvisor && <D1AdvisorTh />}
+            {flowAdvisor && <D1AdvisorTh account={flowAdvisor === "account"} />}
             <Th>通道</Th>
             <Th align="right" icon={Coins} tone="money">金额</Th>
             <Th>状态</Th>
@@ -678,7 +678,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
                   : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                     <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>
-                    {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} /></Td>}
+                    {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={depositChannelText(item.channel)} /></Td>
                     <Td align="right"><Cell num main={`${usdt(item.amount)} ${nexGridBrandText(item.asset)}`} sub={`实收 ${usdt(item.providerReceived)}`} /></Td>
                     <Td><Cell main={<StatusTag tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>

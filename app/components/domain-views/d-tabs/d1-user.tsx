@@ -5,6 +5,7 @@ import { useRef } from "react";
 import { Cell, Explain, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
+import { AdvisorName, advisorFullText } from "@/app/components/support-advisor-view";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 
 /** D1 四个列表和四个抽屉共用的用户格、专属客服列和抽屉用户块（B178），USDT 异常处理也用（B179）。键不存在 = 旧后端，照旧只写用户号。
@@ -27,10 +28,11 @@ function UserAvatar({ row, size }: { row: D1UserRow; size: number }) {
 /** 有一行带专属客服的键就是新后端，整列出现；旧后端整列不出（同 D4）。 */
 const hasAdvisor = (rows: readonly D1UserIdentity[]) => rows.some((row) => row.supportAdvisorName !== undefined);
 
-/** 列表读取时行会先清空：沿用上一次有行时的结论，表头不在每次刷新、筛选、翻页时少一列再多一列。 */
+/** 列表读取时行会先清空：沿用上一次有行时的结论，表头不在每次刷新、筛选、翻页时少一列再多一列。
+ *  false：旧后端，不出这一列；"name"：只给客服名字（B178、B179）；"account"：名字带客服账号（B181），表头问号多说一句账号。 */
 export function useAdvisorColumn(rows: readonly D1UserIdentity[]) {
-  const shown = useRef(false);
-  if (rows.length) shown.current = hasAdvisor(rows);
+  const shown = useRef<false | "name" | "account">(false);
+  if (rows.length) shown.current = !hasAdvisor(rows) ? false : rows.some((row) => row.supportAdvisorAccount !== undefined) ? "account" : "name";
   return shown.current;
 }
 
@@ -49,18 +51,17 @@ export function D1UserCell({ row, href }: { row: D1UserRow | null; href?: string
   </span>;
 }
 
-export function D1AdvisorTh() {
-  return <Th className="d1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服；没有写「暂无专属客服」。" /></Th>;
+export function D1AdvisorTh({ account }: { account?: boolean }) {
+  return <Th className="d1-col-advisor">专属客服<Explain label="专属客服的说明"
+    content={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" : "现在负责这位用户的专属客服；没有写「暂无专属客服」。"} /></Th>;
 }
 
-/** 客服名有空余宽度时写全文；放不下才中间省略，留最后一个词（同 D4），悬停和聚焦看全文（ST-75、ST-04）。
- *  name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「暂无专属客服」（TX-31）。 */
-export function D1AdvisorCell({ name }: { name?: string | null }) {
+/** 「名字 · 账号」（同 C1、D2，B181；旧后端只给名字时只写名字）。有空余宽度时写全文；放不下先中间省略名字，留最后一个词，
+ *  悬停和聚焦看全文（ST-75、ST-04）。name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「暂无专属客服」（TX-31）。 */
+export function D1AdvisorCell({ name, account }: { name?: string | null; account?: string | null }) {
   if (name === undefined) return <Cell main={<NoNick />} />;
   if (!name) return <Cell main={<span className="d1-aux">暂无专属客服</span>} />;
-  const cut = name.trim().lastIndexOf(" ");
-  return <Cell title={name} main={<span className="d1-mid">{cut <= 0 ? <span className="d1-mid-head rd-cell-clip">{name}</span>
-    : <><span className="d1-mid-head rd-cell-clip">{name.slice(0, cut)}</span><span className="d1-mid-tail">{"\u00a0"}{name.slice(cut + 1).trim()}</span></>}</span>} />;
+  return <Cell title={advisorFullText(name, account)} main={<AdvisorName clip name={name} account={account} />} />;
 }
 
 /** 只能放文字的地方（确认框的说明句、下拉选项）：和 D1UserText 同一个顺序。 */
@@ -94,7 +95,7 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
         {/* 昵称和第二行同一块：昵称是文字本身，第二行是块里的说明（同判断要点的值和原因），不是两个独立块。 */}
         <span className="d1-user-block-text">{nickOf(row) ? operatorNicknameText(nickOf(row)!) : <NoNick />}
           <span className="d1-user-block-sub"><span data-mono>{row.userNo}</span>
-            {row.supportAdvisorName !== undefined && <> · {row.supportAdvisorName ? `专属客服 ${row.supportAdvisorName}` : "暂无专属客服"}</>}</span>
+            {row.supportAdvisorName !== undefined && <> · {row.supportAdvisorName ? <>专属客服 <AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></> : "暂无专属客服"}</>}</span>
         </span>
       </div>}
   </section>;
