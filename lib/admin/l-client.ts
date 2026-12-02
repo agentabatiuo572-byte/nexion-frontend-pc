@@ -9,7 +9,7 @@ import {
 } from "@/lib/admin/l6-runtime-state";
 import { assertL3FinanceContract, assertL3TreasurySnapshot } from "@/lib/admin/l3-finance-contract";
 import { assertL5OverviewContract, assertL5ReportContract, assertL5TaskPageContract, CURRENT_L5_REPORT_TYPES } from "@/lib/admin/l5-overview-contract";
-import { captureFinanceExportSession, financeExportMaskingResult, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
+import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
 import type { ExportMasking } from "./export-masking";
 import type { L3DetailMasking, L3DetailRequest } from "./l3-detail-export";
 
@@ -793,12 +793,13 @@ async function fetchL3FinanceOverview(query?: L3FinanceQuery): Promise<LBiData> 
   return { l3 };
 }
 
-export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8): Promise<AdminPage<LExportTask>> {
+export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8, type?: string): Promise<AdminPage<LExportTask>> {
   const query = new URLSearchParams({
     pageNum: String(pageNum),
     pageSize: String(pageSize),
   });
   if (status.trim()) query.set("status", status.trim());
+  if (type) query.set("type", type);
   const result = await apiRequest<unknown>(`/reports?${query.toString()}`);
   let raw: Record<string, unknown>;
   try { raw = assertL5TaskPageContract(result); }
@@ -810,6 +811,20 @@ export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8)
     pageSize: page.pageSize,
     records: page.records.map(reportToTask),
   };
+}
+
+/** The list has no report-ID filter. A successful rerun moves the original snapshot into READY. */
+export async function findL5ReadyFinanceTaskInList(reportId: string): Promise<LExportTask | undefined> {
+  const isCurrent = captureFinanceExportSession();
+  const pageSize = 100;
+  let lastPage = 1;
+  for (let pageNum = 1; pageNum <= lastPage; pageNum++) {
+    const page = await fetchL5ExportTasks("READY", pageNum, pageSize, "FINANCE_AGG");
+    assertFinanceExportSession(isCurrent);
+    const task = page.records.find(record => record.id === reportId);
+    if (task) return task;
+    if (pageNum === 1) lastPage = Math.ceil(page.total / page.pageSize);
+  }
 }
 
 /** Current task data is for comparison, never a receipt for an earlier action. */

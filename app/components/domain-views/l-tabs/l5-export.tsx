@@ -41,6 +41,7 @@ import {
   fetchL5ExportTask,
   fetchL5ExportTasks,
   fetchL5RegulatoryOptions,
+  findL5ReadyFinanceTaskInList,
   isL4NetworkMaskingPolicy,
   isLOutcomeUnknownError,
   createL5SummaryReport,
@@ -266,6 +267,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const release = useExportReplayRelease(l5TaskCommands, toast);
   const setRecoveryQuery = (key: string, result?: keyof typeof QUERY_STATUS) => setRecoveryQueries(current => ({ ...current, [key]: result }));
   const syncCommands = () => setPendingCommands(l5TaskCommands.list().filter(record => record.owner === owner));
+  const currentTaskCommand = (record: PendingL5Task) => l5TaskCommands.list().find(saved =>
+    saved.owner === record.owner && saved.commandKey === record.commandKey && saved.fingerprint === record.fingerprint,
+  );
+  const rememberRerunMaskingConflict = (record: PendingL5Task, policy: PendingL5Task["rerunMaskingConflict"]) => {
+    if (!policy) return;
+    const saved = currentTaskCommand(record);
+    if (!saved || saved.rerunMaskingConflict) return;
+    l5TaskCommands.remember(saved.fingerprint, saved.commandKey, { ...saved, rerunMaskingConflict: policy });
+    syncCommands();
+  };
   useEffect(() => { syncCommands(); }, [owner]);
   useEffect(() => {
     const next = pendingCommands.filter(record => !isRetryExpired(record)).sort((a, b) => a.expiresAt - b.expiresAt)[0];
@@ -352,12 +363,18 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       return;
     }
     let alive = true;
+    const isCurrent = captureFinanceExportSession();
     setTaskPage(null);
     setTaskLoading(true);
     setTaskError(null);
     fetchL5ExportTasks(filterStatus, taskPageNum, L5_TASK_PAGE_SIZE)
       .then((page) => {
-        if (!alive) return;
+        if (!alive || !isCurrent()) return;
+        for (const record of l5TaskCommands.list()) {
+          if (record.owner !== owner || record.rerunMaskingConflict || !isFinanceDetailTask(record.task)) continue;
+          const task = page.records.find(item => item.id === record.task.id);
+          if (task) rememberRerunMaskingConflict(record, financeRerunMaskingConflict(record.task, task));
+        }
         const clampedPage = clampL5Page(taskPageNum, page.total, page.pageSize);
         if (clampedPage !== taskPageNum) {
           setTaskPage(null);
@@ -375,7 +392,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     return () => {
       alive = false;
     };
-  }, [filterStatus, taskPageNum, data]);
+  }, [filterStatus, taskPageNum, data, owner]);
   useEffect(() => {
     if (!data) {
       setRegulatoryOptions(null);
@@ -466,11 +483,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       || (query !== "not-found" && query !== "rejected")) return RETRY_QUERY_REQUIRED;
     return undefined;
   };
-  const rememberRerunMaskingConflict = (record: PendingL5Task, policy: PendingL5Task["rerunMaskingConflict"]) => {
-    if (!policy || record.rerunMaskingConflict) return;
-    l5TaskCommands.remember(record.fingerprint, record.commandKey, { ...record, rerunMaskingConflict: policy });
-    syncCommands();
-  };
   const releaseTaskAfterReview = (record: PendingL5Task, label: string) => {
     const isCurrent = captureFinanceExportSession();
     release.ask(record, `重新发起「${label}」`, saved => {
@@ -538,7 +550,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode));
         if (rejected) {
           if (original) l5TaskCommands.markReplayRejected(record.fingerprint, record.commandKey, displayAdminError(error));
-          else l5TaskCommands.forget(record.fingerprint, record.commandKey);
+          else if (!currentTaskCommand(record)?.rerunMaskingConflict) l5TaskCommands.forget(record.fingerprint, record.commandKey);
           syncCommands();
           if (original) {
             refreshRequired.current = true;
@@ -555,6 +567,10 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         throw new OutcomeUnknownError(shown === unknown ? unknown : `${shown} ${unknown}`);
       }
       if (!isCurrent()) return;
+      if (currentTaskCommand(record)?.rerunMaskingConflict) {
+        ctx.closeActionConfirm?.();
+        return;
+      }
       refreshRequired.current = true;
       l5TaskCommands.forget(record.fingerprint, record.commandKey);
       syncCommands();
@@ -584,24 +600,22 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           const task = await fetchL5ExportTask(record.task.id);
           if (!isCurrent()) return;
           rememberRerunMaskingConflict(record, financeRerunMaskingConflict(record.task, task));
-          if (!data || !matchesFinanceRerunSnapshot(record.task, task)) {
+          if (!matchesFinanceRerunSnapshot(record.task, task)) {
             setRecoveryQuery(record.commandKey, "unresolved");
             return;
           }
-          // A matching detail alone cannot clear the record while the list still disagrees.
-          const page = await fetchL5ExportTasks(filterStatus, taskPageNum, L5_TASK_PAGE_SIZE);
+          const listedTask = await findL5ReadyFinanceTaskInList(record.task.id);
           if (!isCurrent()) return;
-          const listedTask = page.records.find(item => item.id === record.task.id);
           if (listedTask) rememberRerunMaskingConflict(record, financeRerunMaskingConflict(record.task, listedTask));
           if (!listedTask || !matchesFinanceRerunSnapshot(record.task, listedTask)) {
             setRecoveryQuery(record.commandKey, "unresolved");
             return;
           }
-          setTaskPage({ source: data, status: filterStatus, pageNum: taskPageNum, page });
         }
-        // Keep the original mode attached to this snapshot even when the command is settled.
-        if (record.rerunMaskingConflict) return;
-        l5TaskCommands.forget(record.fingerprint, record.commandKey);
+        // A list response can record a conflict while recovery reads are in flight.
+        const saved = currentTaskCommand(record);
+        if (!saved || saved.rerunMaskingConflict) return;
+        l5TaskCommands.forget(saved.fingerprint, saved.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
         const status = rolledBack ? "CONFIRMED_NOT_EXECUTED" : receipt?.originalStatus;
         if (status === "CONFIRMED_REJECTED" || status === "CONFIRMED_NOT_EXECUTED") {
