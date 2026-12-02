@@ -244,12 +244,23 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝重组处置", title: "拒绝重组处置", confirmLabel: "确认拒绝", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
         detail: "", completion: "拒绝后这次处置不执行，事件保持原样。" }) });
     }
-    const note = waitsReview(row) && own ? "你发起的，等另一位管理员复核" : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined;
-    return { actions, note };
+    const pendingProposal = kind === "incident" && actions.length > 0
+      ? reorgCases.records.find(proposal => stateOf(proposal) === "MAKER_DONE" && String(proposal.incidentId) === String(row.id))
+      : undefined;
+    const disabledReason = pendingProposal ? `这个事件已有待复核的处置提案 #${label(pendingProposal.id)}，先复核或拒绝它` : undefined;
+    const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
+    return { actions, note, disabledReason };
   };
   const caseFold = (kind: CaseKind, icon: typeof Coins) => {
     const [path, page, setter] = pages[kind];
-    const waiting = page.records.filter(row => waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row))).length;
+    const waiting = page.records.filter(row => {
+      if (kind === "incident") {
+        // 已冲正且无欠款时，RESTORE 要等原入金恢复的证据；仍待解冻的事件要计入。
+        return ["INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row))
+          || (Array.isArray(row.allowedActions) && row.allowedActions.includes("UNFREEZE"));
+      }
+      return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
+    }).length;
     const failure = errors[kind];
     return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? "danger" : undefined} summary={failure ? "读取失败" : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}读取失败`} detail={failure} onRetry={() => void refresh()} />
@@ -274,6 +285,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const openedIndex = opened ? openedRows.findIndex(row => String(row.id) === opened.id) : -1;
   const openedRow = openedIndex >= 0 ? openedRows[openedIndex] : null;
   const openedActions = opened && openedRow ? caseActions(opened.kind, openedRow) : null;
+  const actionBlock = openedActions?.disabledReason ?? readBlock;
   const openedUser = getCregisUser(openedRow);
   const policyWaiting = policyCases.filter(waitsReview);
 
@@ -324,9 +336,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     <Drawer open={!!openedRow} onClose={() => setOpened(null)} title={opened ? CASE_TITLE[opened.kind] : ""} sub={openedRow ? `#${label(openedRow.id)}` : undefined} icon={FileCheck2} tone="role-2" busy={busy}
       nav={{ hasPrev: openedIndex > 0, hasNext: openedIndex >= 0 && openedIndex < openedRows.length - 1, onPrev: () => opened && setOpened({ kind: opened.kind, id: String(openedRows[openedIndex - 1]?.id ?? opened.id) }), onNext: () => opened && setOpened({ kind: opened.kind, id: String(openedRows[openedIndex + 1]?.id ?? opened.id) }) }}
       footer={openedActions && <Decision note={openedActions.note}
-        danger={openedActions.actions.filter(item => item.danger).map(item => <Button key={item.key} variant="danger-outline" disabledReason={readBlock} onClick={item.run}>{item.label}</Button>)}
-        others={openedActions.actions.filter(item => !item.danger && !item.primary).map(item => <Button key={item.key} variant="ghost" disabledReason={readBlock} onClick={item.run}>{item.label}</Button>)}
-        primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={readBlock} onClick={item.run}>{item.label}</Button>)} />}>
+        danger={openedActions.actions.filter(item => item.danger).map(item => <Button key={item.key} variant="danger-outline" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)}
+        others={openedActions.actions.filter(item => !item.danger && !item.primary).map(item => <Button key={item.key} variant="ghost" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)}
+        primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)} />}>
       {openedRow && <>
         <JudgmentPoints rows={[
           { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${label(openedRow.makerId)}${isMaker(openedRow, session?.adminId) ? "（你）" : ""}` : undefined },
