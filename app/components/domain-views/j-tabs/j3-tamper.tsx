@@ -471,7 +471,8 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     detail: <p>{savedChange(saved)}。</p>,
   }] : [];
   // 报表导出只有幂等、查不了原结果（OP-95 乙档）：行上只给按原操作重试；被明确拒绝后核实再解除，过期后停重试、保留记录（OP-93、OP-153）。
-  if (originalReport && originalReportRecovery) {
+  // 第一次提交还在路上时不出这一行；只有按原操作重试时行上才显示进行中。
+  if (originalReport && originalReportRecovery && (!exporting || originalReportRecovery.busy)) {
     const state = originalReportRecovery;
     recoveryRows.push({
       key: originalReport.commandKey,
@@ -487,7 +488,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
               : state.replayBlock ? { tone: "warn", label: "结果未知", line: "浏览器里的原操作不完整，不能重试，请到「操作记录与审批」核对。" }
                 : { tone: "warn", label: "结果未知", line: "可能已经生成。按原操作重试用原编号重发，不会再生成一份。" },
       actions: <>
-        {canExport && !state.replayRejection && !state.expired && <Button size="sm" loading={exporting} loadingText="重试中…"
+        {canExport && !state.replayRejection && !state.expired && <Button size="sm" loading={state.busy === "replay"} loadingText="重试中…"
           disabledReason={state.replayBlock && !state.busy ? "浏览器里的原操作不完整，不能重试" : undefined} onClick={retryOriginalReport}>按原操作重试</Button>}
         {state.replayRejection && <VerifiedReleaseButton disabled={!!state.busy} onClick={releaseOriginalReport} />}
       </>,

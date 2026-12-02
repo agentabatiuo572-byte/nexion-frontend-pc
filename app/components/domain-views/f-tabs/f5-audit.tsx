@@ -31,7 +31,7 @@ import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@
 import { teamUserId } from "@/lib/admin/f-overview-contract";
 import { isPreviousMonthSalaryClaim } from "@/lib/admin/business-calendar-client";
 import { displayAdminError } from "@/lib/admin/error-messages";
-import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { replayRejectedFact, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import {
   APPROVER, KIND_LABELS, STATUS_BY_LABEL, STATUS_META, StatusBadge, amountText, approvalTag, approverText, deviceEarningSource, isFriend, isGrouped, kindCountLabel, knownRejection,
@@ -629,7 +629,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     // 三种情况各写一句下一步：被拒先核实再解除，过期去核对，其余可以按原操作重试（OP-152、OP-153）。
     change: !originalExport.f5ExportRequest ? "原请求不完整，请在操作记录与审批核对。"
       : originalExport.replayRejection ? `${replayRejectedFact(originalExport.replayRejection)}${RETRY_REJECTED_NEXT}`
-      : isRetryExpired(originalExport) ? "原筛选条件和理由已保留。"
+      : isRetryExpired(originalExport) ? `原筛选条件和理由已保留。${RETRY_EXPIRED_TEXT}`
       : "原筛选条件和理由已保留，点「查看原操作」按原操作重试。",
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}

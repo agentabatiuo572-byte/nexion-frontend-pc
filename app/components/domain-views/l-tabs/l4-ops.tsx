@@ -653,7 +653,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         <p>{record.scope} · 向下追溯 {record.request.depth} 次{report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "PARTIAL" ? " · 用户编码脱敏"
           : record.request.masked === undefined ? null : record.request.masked ? " · 用户编码脱敏" : report ? " · 选了完整，导出记录没写是不是完整的" : " · 用户编码完整"}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
         <p>{replayRejected ?? statusBlock ?? (modeIssue
-          ? <>{modeIssue === "blocked" ? "文件已被挡下，不能下载。" : modeIssue === "conflict" ? "导出记录的模式和申请对不上，核对前不能下载。" : "导出记录没写用户编码是完整还是脱敏，核对前不能下载。"}点「查询报表」再读这一份，不会重新生成。</>
+          ? <>{modeIssue === "blocked" ? "文件已被挡下，不能下载。" : modeIssue === "conflict" ? "导出记录的模式和申请对不上，核对前不能下载。" : "核对前不能下载。"}点「查询报表」再读这一份，不会重新生成。</>
           : !report
           ? expired
             ? RETRY_EXPIRED_TEXT
