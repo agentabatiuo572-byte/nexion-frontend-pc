@@ -890,7 +890,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 20px; margin-top: 12px; }
 
 /* ── 差异对比（CP-48、VS-103）：现在值弱一档，改后的值用进行中蓝（还没生效），后果用状态色 ── */
-.rd-diff { display: grid; gap: 4px; min-width: 0; }
+.rd-diff { display: grid; gap: var(--rd-space-2); min-width: 0; }  /* 行和「其余不变」折叠是两块，至少 8px（08 DT-25） */
 .rd-diff-rows { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, max-content) 14px minmax(0, max-content); column-gap: 8px; margin: 0; padding: 0; list-style: none; }
 .rd-diff-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 4px 0; }
 .rd-diff-name { min-width: 0; padding-right: 8px; color: var(--rd-text); overflow-wrap: anywhere; }
