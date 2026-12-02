@@ -892,6 +892,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const reconLatest = (network: FundsNetwork) => data?.reconcileRuns?.find((row) => row.status === "COMPLETE" && rowNetwork(row) === network)?.completedAt;
   const switchCases = data?.switchCases?.filter((row) => row.status === "MAKER_DONE") ?? [];
   const pendingPayout = switchCases.find(row => row.network == null);
+  const pendingPayoutReason = pendingPayout ? `已有待复核的出款总闸申请 #${text(pendingPayout.id)}，先复核或拒绝它` : undefined;
   const exceptionsCountText = countText(count);
   const zone = zoneLabel();
 
@@ -1102,9 +1103,9 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
               </Table>}
             <ConfigList label="全局链上出款总闸">
               <ConfigRow name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效" effect="不会直接放行任何提现；开启后仍须满足收款服务、对账、风险和单笔审核条件。不恢复充值，也不修改分网络提现许可"
-                note={payoutCapabilityText(data).replace(/。$/, "")}
+                note={pendingPayoutReason ?? payoutCapabilityText(data).replace(/。$/, "")}
                 value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, "未知")}</SwitchTag>}
-                action={canManage ? <Button size="sm" disabledReason={proposalBlock ?? (pendingPayout ? `已有待复核的出款总闸申请 #${text(pendingPayout.id)}，先复核或拒绝它` : undefined)} onClick={() => confirmCommand({ kind: "config",
+                action={canManage ? <Button size="sm" disabledReason={proposalBlock ?? pendingPayoutReason} onClick={() => confirmCommand({ kind: "config",
                   action: "提交全局链上出款审批", title: "调整全局链上出款总闸", confirmLabel: "提交审批", effect: approval,
                   detail: "开启后仍看收款服务、对账、风险和单笔审核。",
                   completion: "三网共用这个总闸，不恢复充值，分网络提现许可另在「USDT 提现参数」设置。复核时条件不满足会被拒绝，不会直接放行任何提现。",

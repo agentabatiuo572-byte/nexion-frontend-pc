@@ -37,6 +37,8 @@ const stateOf = (row: ExceptionRecord) => String(row.state ?? row.status);
 const stateTone = (row: ExceptionRecord): StateTone => ["MAKER_DONE", "PROPOSED", "OPEN", "UNKNOWN", "DEBT_OPEN", "FAILED_NO_TRANSFER", "INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row)) ? "warn"
   : ["COMPLETED", "RESOLVED", "CREDITED", "REVERSED", "RELEASED", "RESTORED"].includes(stateOf(row)) ? "ok" : ["REJECTED", "CANCELLED", "CANCELLED_LATE_EVIDENCE"].includes(stateOf(row)) ? "done" : "progress";
 const waitsReview = (row: ExceptionRecord) => ["MAKER_DONE", "PROPOSED"].includes(stateOf(row));
+const feePolicyChanged = (row: ExceptionRecord, policy: ExceptionRecord) =>
+  typeof row.expectedPolicyVersion === "number" && row.expectedPolicyVersion !== policy.version;
 const isMaker = (row: ExceptionRecord, adminId: unknown) => String(row.makerId) === String(adminId);
 const FEE_POLICY_STALE = "手续费规则在这条申请之后改过，这条申请已过期；请拒绝它，需要时重新申请";
 
@@ -130,7 +132,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       exceptionList("/refunds/cases", undefined, scope), exceptionList("/exception-claims", undefined, scope),
       exceptionList("/reorg/incidents", undefined, scope), exceptionList("/reorg/proposals", undefined, scope),
     ]);
-    if (epoch !== refreshEpoch.current || !owns() || adminAuthLifecycleEpoch() !== lifecycleEpoch) return false;
+    if (epoch !== refreshEpoch.current || !owns() || adminAuthLifecycleEpoch() !== lifecycleEpoch) return;
     const failed = (result: PromiseSettledResult<unknown>) => result.status === "rejected" ? displayAdminReadError(result.reason) : undefined;
     setPolicy(p.status === "fulfilled" ? p.value : null);
     setPolicyCases(pc.status === "fulfilled" ? pc.value : []);
@@ -140,39 +142,47 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     setReorgCases(rc.status === "fulfilled" ? rc.value : EMPTY);
     setErrors({ fee: failed(p), feeCases: failed(pc), refund: failed(rf), claim: failed(cl), incident: failed(ri), reorg: failed(rc) });
     setLoading(false);
-    return p.status === "fulfilled" && pc.status === "fulfilled";
+    if (p.status === "fulfilled" && pc.status === "fulfilled") return { policy: p.value, cases: pc.value };
   }, [scopeFor, lifecycleEpoch, owns]);
   useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; refreshEpoch.current++; }; }, [refresh]);
 
-  const mutate = async (path: string, body: ExceptionRecord, feeApproval = false) => {
+  const mutate = async (path: string, body: ExceptionRecord, feeApprovalCaseId?: string) => {
     const scope = scopeFor(true, path.startsWith("/refunds")); scope.assertOwner();
     if (mutationLock.current) throw new Error("上一项操作仍在处理，请先核对结果");
     mutationLock.current = true; setBusy(true);
     let feeConflict = false;
-    let refreshed = false;
+    let refreshed: Awaited<ReturnType<typeof refresh>>;
     try {
       await exceptionCommand(path, body, scope); scope.assertOwner();
     } catch (failure) {
-      if (!feeApproval || !(failure instanceof DRequestError) || failure.reasonCode !== "CREGIS_REFUND_STATE_CONFLICT") throw failure;
+      if (!feeApprovalCaseId || !(failure instanceof DRequestError) || failure.reasonCode !== "CREGIS_REFUND_STATE_CONFLICT") throw failure;
       feeConflict = true;
     } finally {
       mutationLock.current = false;
       if (owns()) { setBusy(false); onChanged(); refreshed = await refresh(); }
     }
-    if (feeConflict) throw new ConfirmReadConflict(undefined, refreshed
-      ? "手续费规则已经变了，这条申请没有通过；页面已刷新，请看最新规则"
-      : "手续费规则已经变了，这条申请没有通过。最新规则未读到，请关闭确认框后重试读取。", true);
+    if (feeConflict) {
+      const proposal = refreshed?.cases.find(row => row.id === feeApprovalCaseId);
+      const state = proposal && stateOf(proposal);
+      let message = "这条申请的状态变了，没有通过；" + (refreshed ? "页面已刷新，请核对后再处理" : "页面没刷新成功，请手动刷新后核对");
+      if (state === "RESOLVED" || state === "REJECTED" || state === "CANCELLED") {
+        message = `这条申请已经被处理（${STATE[state]}），页面已刷新`;
+      } else if (refreshed && proposal && waitsReview(proposal) && feePolicyChanged(proposal, refreshed.policy)) {
+        message = "手续费规则已经变了，这条申请没有通过；页面已刷新，请看最新规则";
+      }
+      throw new ConfirmReadConflict(undefined, message, true);
+    }
   };
   const readBlock = loading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const approval = <StatusTag tone="progress" filled>另一位管理员复核后生效</StatusTag>;
-  const confirm = (spec: { kind: OperatorBriefKind; action: string; title: string; path: string; body: ExceptionRecord; detail: string; confirmLabel: string; danger?: boolean; review?: boolean; facts?: React.ReactNode; completion?: string; feeApproval?: true }) => {
+  const confirm = (spec: { kind: OperatorBriefKind; action: string; title: string; path: string; body: ExceptionRecord; detail: string; confirmLabel: string; danger?: boolean; review?: boolean; facts?: React.ReactNode; completion?: string; feeApprovalCaseId?: string }) => {
     const held = d1PendingObjectReason(`/cregis${spec.path}`, spec.body);
     if (held) { setError(held); return; }
     openActionConfirm({ briefKind: spec.kind,
     action: spec.action, title: spec.title, detail: spec.detail, reasonMin: 10, reasonMax: 200, confirmLabel: spec.confirmLabel, confirmTone: spec.danger ? "danger" : "primary",
     effect: spec.review ? <><StatusTag tone="progress" filled>立即生效</StatusTag>{spec.danger && spec.kind === "funds" && spec.confirmLabel === "确认复核" && <IrreversibleTag />}</> : approval, facts: spec.facts,
     completionCopy: spec.completion ?? (spec.review ? "复核通过后系统会再次独立核验，再执行。" : "提交后需另一位管理员复核才执行。"),
-    run: reason => mutate(spec.path, { ...spec.body, reason }, spec.feeApproval),
+    run: reason => mutate(spec.path, { ...spec.body, reason }, spec.feeApprovalCaseId),
   }); };
   const pageMore = async (kind: CaseKind, path: string, page: ExceptionPage, setter: (page: ExceptionPage) => void) => {
     const scope = scopeFor(); scope.assertOwner();
@@ -308,6 +318,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const openedUser = getCregisUser(openedRow);
   const policyWaiting = policyCases.filter(waitsReview);
   const pendingFee = policyWaiting.find(row => row.state === "MAKER_DONE");
+  const pendingFeeReason = pendingFee ? `已有待复核的手续费调整 #${label(pendingFee.id)}，先复核或拒绝它` : undefined;
 
   const firstLoad = loading && Object.keys(errors).length === 0 && !policy;
   return <>
@@ -327,27 +338,31 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           {errors.feeCases && <BlockState state="error" compact title="费用规则提案加载失败" detail={errors.feeCases} onRetry={() => void refresh()} />}
           <ConfigList label="退款手续费">
             <ConfigRow name="退款手续费" what="异常退款时扣多少费用" when="另一位管理员复核后生效，只对新工单" effect="待配置时不能退款"
+              note={pendingFeeReason}
               value={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}`} sub={`版本 ${label(policy.version)}`}
-              action={canRefund ? <Button size="sm" disabledReason={readBlock ?? (pendingFee ? `已有待复核的手续费调整 #${label(pendingFee.id)}，先复核或拒绝它` : undefined)} onClick={configureFee}>配置退款手续费</Button> : undefined} />
+              action={canRefund ? <Button size="sm" disabledReason={readBlock ?? pendingFeeReason} onClick={configureFee}>配置退款手续费</Button> : undefined} />
           </ConfigList>
           {policyCases.length > 0 && <Table label="费用规则提案">
             <thead><tr><Th>提案</Th><Th>改成</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{policyCases.map(row => {
               const own = isMaker(row, session?.adminId);
               const maker = d1MakerLabel(row.makerName, label(row.makerId), own);
-              const makerLine = `发起人 ${maker}`;
-              const stale = typeof row.expectedPolicyVersion === "number" && row.expectedPolicyVersion !== policy.version;
+              const stale = waitsReview(row) && feePolicyChanged(row, policy);
+              const proposalNote = stale ? "手续费规则已改，请拒绝这条申请" : `发起人 ${maker}`;
               const facts = <Facts>
                 <Fact k="费用方式"><Change from={MODE[String(policy.mode)]} to={MODE[String(row.mode)]} /></Fact>
                 <Fact k="固定费"><Change from={`${policy.mode === "FIXED_USDT" ? amount(policy.feeUsdt) : "0"} USDT`} to={`${amount(row.feeUsdt)} USDT`} /></Fact>
                 <Fact k="发起人">{maker}</Fact>
                 <Fact k="申请理由">{label(row.reason)}</Fact></Facts>;
               return <tr key={label(row.id)}>
-                <Td><Cell mono main={`#${label(row.id)}`} sub={makerLine} title={makerLine} /></Td>
+                <Td><Cell mono main={`#${label(row.id)}`} sub={proposalNote} title={proposalNote} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
                 <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} /></Td>
                 <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">等另一位管理员复核</span> : <span className="rd-row-actions">
-                  <Button size="sm" disabledReason={readBlock ?? (stale ? FEE_POLICY_STALE : undefined)} onClick={() => confirm({ kind: "config", review: true, feeApproval: true, action: "复核费用规则", title: "复核退款费用规则", confirmLabel: "确认复核", path: `/refunds/fee-policy/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts, detail: `请独立核对费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "复核通过后立即生效，只对新工单。" })}>复核费用规则</Button>
+                  <Button size="sm" disabledReason={readBlock ?? (stale ? FEE_POLICY_STALE : undefined)} onClick={() => {
+                    const caseId = exceptionId(row.id);
+                    confirm({ kind: "config", review: true, feeApprovalCaseId: caseId, action: "复核费用规则", title: "复核退款费用规则", confirmLabel: "确认复核", path: `/refunds/fee-policy/cases/${caseId}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts, detail: `请独立核对费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "复核通过后立即生效，只对新工单。" });
+                  }}>复核费用规则</Button>
                   <Button size="sm" variant="ghost" disabledReason={readBlock} onClick={() => confirm({ kind: "config", review: true, action: "拒绝费用规则", title: "拒绝退款费用规则", confirmLabel: "确认拒绝", path: `/refunds/fee-policy/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts, detail: `费用规则 ${MODE[String(row.mode)]}、固定费用 ${amount(row.feeUsdt)} USDT。`, completion: "拒绝后现行费用规则不变。" })}>拒绝</Button>
                 </span>)}</Td>
               </tr>;
