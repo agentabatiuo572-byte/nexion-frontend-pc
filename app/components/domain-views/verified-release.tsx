@@ -30,9 +30,9 @@ type Release = {
   release: () => boolean | void | "pending";
 };
 
-/** 恢复行上的「核实后解除」：和「查询原操作」排在一起、放最后，弱一档。 */
+/** 恢复行上的「核实后解除」：和「查询原操作」排在一起、放最后，行操作用次要小号（CP-28）。 */
 export function VerifiedReleaseButton({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
-  return <Button size="sm" variant="ghost" disabled={disabled} onClick={onClick}>核实后解除</Button>;
+  return <Button size="sm" disabled={disabled} onClick={onClick}>核实后解除</Button>;
 }
 
 /** 重试被明确拒绝后的本地人工解除（OP-93 第 8 条）：写清是哪一条，勾选已核实才能确认；不发请求。 */
