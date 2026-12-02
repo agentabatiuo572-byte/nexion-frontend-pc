@@ -1,3 +1,18 @@
 /* 专属客服列：长名字省略，悬停看全文；1024 宽也要放下这 7 列（DT-16）。 */
 .rd-table td.advisor-col > .rd-cell { max-width: 160px; }
 @media (max-width: 1279px) { .rd-table td.advisor-col > .rd-cell { max-width: 96px; } }
+
+/* 「名字 · 账号」：账号是次要档，13、弱色、400（ST-76、VS-53；页头的值是 500，这里压回 400）。 */
+.sa-account { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); white-space: pre; }
+.sa-none { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.sa-source { font-weight: 400; }
+/*
+ * 表格里：名字先省略（中间省略，留最后一个词），账号不截。名字前段按字可断、只显示一行（line-clamp），
+ * 这样它不撑大这一列的最小宽度，表格放不下时先收名字（ST-75）。
+ */
+.sa-name[data-clip] { display: flex; align-items: baseline; min-width: 0; }
+.sa-name[data-clip] .sa-head { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.sa-name[data-clip] .sa-tail, .sa-name[data-clip] .sa-account { flex: none; white-space: pre; }
+
+/* D2 提现审核的「专属客服」列：放在「用户」后面，宽度和「用户」列相近；省下的宽度从「状态」列（自适应列）里出。 */
+.d2-col-advisor { width: 12%; }

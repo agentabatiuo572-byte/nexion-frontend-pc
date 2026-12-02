@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
+import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import {
   BatchBar, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, Stat, StatBand, StatusTag, Table, Timeline,
@@ -809,6 +810,8 @@ async function fetchQueue(query: D2Query): Promise<PageResult<D2Withdrawal>> {
 const QUEUE_COLUMNS: readonly TableColumn[] = [
   { key: "no", label: "提现单 · 时间", locked: "第一列不能关" },
   { key: "user", label: "用户" },
+  // 专属客服（B181）：回包带这两个键才出列和列选项；键一直留在这里，免得读到数据前把用户关掉这列的选择当成坏记录清掉（同 C1）。
+  { key: "advisor", label: "专属客服" },
   { key: "amount", label: "金额" },
   { key: "risk", label: "风险", locked: "风险要一直看得到" },
   { key: "status", label: "状态", locked: "状态要一直看得到" },
@@ -1809,7 +1812,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const legacyAuditTimes = auditEntries.some(entry => entry.atLabel);
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
 
-  const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key)).length + (showSelection ? 1 : 0);
+  // 当前页有一行带专属客服的键就是新后端（B181），整列出现；旧后端整列不出，列选择里也不列（同 C1、D4）。
+  const advisorData = rows.records.some((row) => row.supportAdvisorName !== undefined);
+  const advisorVisible = advisorData && columns.isVisible("advisor");
+  const pickerColumns = { ...columns, all: columns.all.filter((column) => column.key !== "advisor" || advisorData) };
+  const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key) && (column.key !== "advisor" || advisorData)).length + (showSelection ? 1 : 0);
   const copyNo = (value: string) => {
     void navigator.clipboard?.writeText(value).then(() => toast("已复制提现单号", "success"), () => toast("复制失败，请手动选择单号", "error"));
   };
@@ -1922,7 +1929,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       actions={<>
         {showSelection && <Select aria-label="批量操作" value={batchAction} onChange={(value) => setBatchAction(value as D2BatchAction | "")} placeholder="选择批量操作"
           options={[{ value: "", label: "选择批量操作" }, ...BATCH_ACTIONS.filter((action) => hasAuthority(ACTION_AUTHORITY[action])).map((action) => ({ value: action, label: roleBlock(action) ? `${actionLabel(action)}（需${ACTION_ROLE[action]}）` : action === "APPROVE" && !canReadD5 ? `${actionLabel(action)}（无额度权限）` : actionLabel(action), disabled: !availableBatchActions.includes(action) }))]} />}
-        <ColumnPicker columns={columns} />
+        <ColumnPicker columns={pickerColumns} />
       </>}>
       {showSelection && (batchAction || selected.size > 0) && (
         <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${submittableRows.length} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
@@ -1935,6 +1942,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {showSelection && <col className="d2-col-select" />}
           <col className="d2-col-no" />
           {columns.isVisible("user") && <col className="d2-col-user" />}
+          {advisorVisible && <col className="d2-col-advisor" />}
           {columns.isVisible("amount") && <col className="d2-col-amount" />}
           <col className="d2-col-risk" />
           <col />
@@ -1948,6 +1956,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {showSelection && <Th control><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
           <Th sticky="start">提现单 · 时间（{businessZone().label}）</Th>
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
+          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></Th>}
           {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
           <Th icon={Shield} tone="risk">风险</Th>
           <Th>状态</Th>
@@ -1992,6 +2001,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("user") && <Td><Cell main={operatorNicknameText(row.nickname)} sub={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(row.userNo)}`}>{row.userNo}</Link> : row.userNo} /></Td>}
+                      {advisorVisible && <Td>{row.supportAdvisorName || row.supportAdvisorAccount
+                        ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
+                        : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={amountText(row.amount)} sub={`${row.chain === "BANK-VND" ? "兑换" : "到账"} ${amountText(row.netReceive)}`} /></Td>}
                       <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={hitCount ? reviewBasis : undefined} /></Td>
                       <Td><Cell main={<StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{bankStatusLabel(row)}</StatusTag>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSummary(row)} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycleSummary(row)} /></Td>
@@ -2097,6 +2109,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           <Facts>
             <Fact k="用户编号">{canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(shown.userNo)}`}>{shown.userNo}</Link> : shown.userNo}</Fact>
             <Fact k="昵称">{operatorNicknameText(shown.nickname)}</Fact>
+            {/* 专属客服（B181）不回答「这笔要不要处理」，不进判断要点（DP-16），和用户资料放一起；旧后端没有这两个键时不写。 */}
+            {shown.supportAdvisorName !== undefined && <Fact k="专属客服">{shown.supportAdvisorName || shown.supportAdvisorAccount
+              ? <AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />
+              : <span className="rd-weak">暂无专属客服</span>}</Fact>}
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号">{shown.phoneMasked || "未展示手机号"}</Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>

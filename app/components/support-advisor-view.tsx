@@ -1,10 +1,45 @@
 /**
  * 用户列表和用户详情里的专属客服（B158）：谁在负责、怎么分到的。
  * 只有超级管理员和范围内的客服主管拿到这个字段；回包没有这个字段时调用方整项不显示，和「暂无专属客服」分开。
+ * C1、D2（之后 D1）共用「名字 · 账号」的写法（B180、B181）。
  */
 import { Cell } from "@/app/components/rd";
 import "./support-advisor-view.css";
-import { ASSIGNMENT_SOURCE_LABELS, type SupportAdvisor } from "@/lib/admin/support-advisor-contract";
+import { advisorAccountShown, ASSIGNMENT_SOURCE_LABELS, type SupportAdvisor } from "@/lib/admin/support-advisor-contract";
+
+/** 名字为空时（旧后端客服没设昵称）按后端的回落写法用账号当名字（B181）。 */
+const advisorLabel = (name: string, account?: string | null) => name.trim() || account?.trim() || "";
+
+/** 悬停和聚焦看的全文：「名字 · 账号」，账号和名字相同或没有账号时只写名字。 */
+export function advisorFullText(name: string, account?: string | null) {
+  const label = advisorLabel(name, account);
+  const shown = advisorAccountShown(label, account);
+  return shown ? `${label} · ${shown}` : label;
+}
+
+/**
+ * 「名字 · 账号」一行：账号接在名字后面，是次要档（13、弱色、400，ST-76）。名字和账号相同（客服没设昵称）、旧后端没给账号时只写名字。
+ * clip：表格里用，外层 Cell 的 title 传 advisorFullText。名字放不下时先省略名字（中间省略，留最后一个词，Ng…Hương），账号尽量完整；
+ * 省略的那段带 rd-cell-clip，Cell 量得到，悬停和聚焦看全文（ST-04）。
+ */
+export function AdvisorName({ name, account, clip }: { name: string; account?: string | null; clip?: boolean }) {
+  const label = advisorLabel(name, account);
+  const shown = advisorAccountShown(label, account);
+  const cut = clip ? label.lastIndexOf(" ") : -1;
+  return (
+    <span className="sa-name" data-clip={clip ? "" : undefined}>
+      {cut > 0
+        ? <><span className="sa-head rd-cell-clip">{label.slice(0, cut)}{"\u00a0"}</span><span className="sa-tail">{label.slice(cut + 1)}</span></>
+        : clip ? <span className="sa-head rd-cell-clip">{label}</span> : label}
+      {shown && <span className="sa-account"> · {shown}</span>}
+    </span>
+  );
+}
+
+/** 没有专属客服：表格里次要档弱色（同 C1、D4）。 */
+export function AdvisorNone() {
+  return <span className="sa-none">暂无专属客服</span>;
+}
 
 /** 表格一格两行：客服在上，绑定来源在下。 */
 export function SupportAdvisorCell({ advisor }: { advisor: SupportAdvisor }) {
@@ -12,8 +47,8 @@ export function SupportAdvisorCell({ advisor }: { advisor: SupportAdvisor }) {
   return <Cell title={advisor.agentName} main={advisor.agentName} sub={advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined} />;
 }
 
-/** 页头事实一行：「客服 · 绑定来源」。 */
+/** 页头事实一行：「名字 · 账号（绑定来源）」。来源放括号里，和账号的「·」分开，一眼看出账号是这位客服的。 */
 export function SupportAdvisorValue({ advisor }: { advisor: SupportAdvisor }) {
   if (advisor.state === "UNBOUND") return <span className="rd-weak">暂无专属客服</span>;
-  return <>{advisor.agentName}{advisor.source && <span className="rd-weak"> · {ASSIGNMENT_SOURCE_LABELS[advisor.source]}</span>}</>;
+  return <><AdvisorName name={advisor.agentName} account={advisor.agentAccount} />{advisor.source && <span className="rd-weak sa-source">（{ASSIGNMENT_SOURCE_LABELS[advisor.source]}）</span>}</>;
 }

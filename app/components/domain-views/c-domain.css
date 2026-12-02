@@ -208,8 +208,8 @@
  */
 .rd-table.c1-list > * > tr > :is(th, td):not(.tbl-gap):not(.c1-col-user):not(.c1-col-advisor) { white-space: nowrap; }
 .rd-table.c1-list td:is(.c1-col-user, .c1-col-advisor) > .rd-cell { max-width: 280px; }
-.rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main,
-.rd-table.c1-list[data-tight] td.c1-col-advisor .c1-mid-head { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+/* 专属客服名的前段在共用件里一直可收窄（support-advisor-view.css），这里只管用户列。 */
+.rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 .rd-table.c1-list td.c1-col-user .rd-cell-main { font-weight: 500; }  /* 昵称：主信息，加粗（VS-53 最多 500） */
 .rd-table.c1-list td.c1-col-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码：13 弱色等宽，不截 */
 
@@ -249,13 +249,11 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-ip { font-family: var(--rd-font-mono); user-select: all; cursor: text; }
 .c1-ip:hover { color: var(--rd-text-2); }
 
-/* 专属客服名中间省略：只截前段，留最后一个词（Ng…Hương）。 */
-.c1-mid { display: flex; min-width: 0; }
-.c1-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.c1-mid-head::after { content: " "; white-space: pre; }  /* 放得下时两段之间照常有空格；放不下时空格随前段一起被省略 */
-.c1-mid-tail { flex: none; white-space: pre; }
-
 .c1-ops { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 导出框：选了完整号码时跟在「手机号」单选组下面的一句后果（VS-103、VS-107）：正文字号、橙黄、带图标，不在框顶另铺横幅。 */
+.c1-export-warn { display: flex; align-items: flex-start; gap: 4px; margin: 8px 0 0; color: var(--rd-warn); }
+.c1-export-warn > svg { flex: none; margin-top: 4px; }
 
 /* 修改邀请人弹窗和审批单详情里的影响块（boards 05b、06；层级表第 4 节）。只用 --rd-* 令牌，两套主题都成立。 */
 .c1sp-who [data-mono], .c1sp-code { font-family: var(--rd-font-mono, ui-monospace, monospace); }

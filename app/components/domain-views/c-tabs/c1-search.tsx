@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, Users, type LucideIcon } from "lucide-react";
+import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
@@ -411,7 +411,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
   const [exportMasked, setExportMasked] = useState(true);
   const [maskingFallback, setMaskingFallback] = useState(false);
-  void maskingFallback;
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   // 后端说理由不合格时理由框也标出来，改了就收起。
@@ -778,6 +777,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ...(canOpenDetail ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
   const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
+  // 新后端（B180）给了客服账号才在问号里说名字后面是什么；旧后端只有名字。
+  const advisorAccounts = rows.some(row => row.supportAdvisor?.state === "BOUND" && row.supportAdvisor.agentAccount !== undefined);
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const totalsVisible = showFunds && columns.isVisible("totals");
   const loginVisible = columns.isVisible("login");
@@ -847,6 +848,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     reach("/users/security", "user_c5_read") && <Link key="c5" className="rd-link" href="/users/security">安全与登录设备</Link>,
   ].filter(Boolean);
   const reasonError = reasonProblem(reason);
+  // 导出内容（OP-116、B180）：新导出按这次的选择，原操作按当时存下的选择（旧记录没存，按脱敏重试）。
+  const exportPhoneMasked = dialog?.mode === "pending" ? pending?.masked ?? true : exportOptions?.maskingSelectable === true ? exportMasked : true;
+  // 列数和后端一致：权限范围的 15 / 9 列，带专属客服两列时再加 2（超管 17、客服主管 11）。旧后端（没有 exportOptions）照旧写「脱敏 CSV」。
+  const exportFile = `${(fullExport ? 15 : 9) + (exportOptions?.advisorColumns ? 2 : 0)} 列${!exportOptions && exportPhoneMasked ? "脱敏 " : " "}CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport ? (canOpenDetail ? undefined : "你的账号不能打开用户详情")
     : `你只能查看；导出名单需要「导出脱敏用户清单」权限${canOpenDetail ? "" : "；你的账号不能打开用户详情"}`;
@@ -865,6 +870,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
       ) : undefined} />
+
+    {/* 要了完整手机号、文件仍是脱敏的（系统还不支持）：成功提示之后留一条，点「知道了」或再开导出时收起。不是失败（OP-81、ST-57）。 */}
+    {maskingFallback && (
+      <Notice tone="warn" title="这次导出的仍是脱敏名单" action={<Button size="sm" onClick={() => setMaskingFallback(false)}>知道了</Button>}>
+        系统还不支持导出完整手机号。
+      </Notice>
+    )}
 
     {(() => {
       // 导出和修改邀请人的待确认同时有两条以上时，收成一个面板：一行一条，通用的那句只说一次（visual-build-common「提示不能盖住正事」）。
@@ -1030,7 +1042,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
           <Th key="status" className="c1-col-short">状态 · 等级</Th>,
           showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
-          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，下面一行是怎么分到的。" /></Th>,
+          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明"
+            content={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"} /></Th>,
           canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
           showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
             content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
@@ -1180,10 +1193,33 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             {/* 原操作的理由只读，写成事实行，不放一个看着能填的框（VS-104）。 */}
             {dialog.mode === "pending" && pending && <Fact k="操作理由">{pending.reason}</Fact>}
             {/* 两件事各一行，520 宽的框里一句话折行会剩下「出过。」这类孤字。 */}
-            <Fact k="导出内容">{fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV"}<br />手机号只显示脱敏号</Fact>
+            <Fact k="导出内容">
+              {exportFile}
+              {exportOptions?.advisorColumns && <><br />专属客服昵称和账号各一列</>}
+              <br />{exportPhoneMasked ? "手机号只显示脱敏号" : "手机号是完整号码"}
+            </Fact>
             <Fact k="去向">浏览器直接下载</Fact>
             <Fact k="记录">名单生成时记入操作记录。<br />浏览器没存下文件也算导出过。</Fact>
           </Facts>
+          {/* 只有超管能选（exportOptions.maskingSelectable，B180），默认脱敏；不能选时不出这一组（CP-59 单选，fieldset + legend）。 */}
+          {dialog.mode === "new" && exportOptions?.maskingSelectable === true && (
+            <fieldset className="rd-check-group c1-export-phone">
+              <legend>手机号</legend>
+              <div className="rd-check-grid">
+                <div className="rd-check-item">
+                  <input type="radio" className="rd-check" id="c1-export-masked" name="c1-export-phone" checked={exportMasked} disabled={exporting} onChange={() => setExportMasked(true)} />
+                  <label htmlFor="c1-export-masked">脱敏</label>
+                </div>
+                <div className="rd-check-item">
+                  <input type="radio" className="rd-check" id="c1-export-full" name="c1-export-phone" checked={!exportMasked} disabled={exporting}
+                    aria-describedby={exportMasked ? undefined : "c1-export-full-note"} onChange={() => setExportMasked(false)} />
+                  <label htmlFor="c1-export-full">完整号码</label>
+                </div>
+              </div>
+              {/* 选了完整号码的后果，跟在这一组下面，橙黄带图标（VS-103、VS-107）；「完整号码」已写在事实和选项里，这里只写要注意什么。 */}
+              {!exportMasked && <p id="c1-export-full-note" className="c1-export-warn"><TriangleAlert size={14} aria-hidden />文件含用户隐私，注意保管，不要外传。</p>}
+            </fieldset>
+          )}
           {dialog.mode === "new" && (
             <Field label="操作理由" required hint="至少 8 字" error={reasonRejected || (reasonTouched ? reasonError : undefined)}>
               {(control) => (
