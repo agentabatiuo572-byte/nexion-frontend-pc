@@ -303,7 +303,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
     // 撤回的申请停在审批前：这一步写「已撤回」，不算走完。
     ...(decided ? [{ label: "审批", sub: task.state === "WITHDRAWN" ? "已撤回" : task.decidedAt ? <span className="sa-nowrap"><ListTime value={task.decidedAtRaw ?? task.decidedAt} /> {task.state === "REJECTED" ? "驳回" : "批准"}</span> : "—", state: task.state === "WITHDRAWN" ? "todo" as const : task.state === "REJECTED" ? "failed" as const : "done" as const }] : []),
     { label: "生成文件", sub: task.state === "READY" || task.state === "EXPIRED" ? DETAIL(task) ? "已生成" : submitted : task.state === "FAILED" ? "没生成" : generating ? task.failure ? "没生成" : "进行中" : task.state === "PENDING_APPROVAL" ? "系统升级后" : task.state === "REJECTED" || task.state === "WITHDRAWN" ? "不生成" : "—", state: task.state === "FAILED" || generating && task.failure ? "failed" as const : generating ? "current" as const : task.state === "READY" || task.state === "EXPIRED" ? "done" as const : "todo" as const },
-    { label: "下载", sub: task.mine ? "你本人" : "提交人", state: task.state === "READY" ? "current" as const : "todo" as const },
+    { label: "下载", sub: conflict ? "不能下载" : task.mine ? "你本人" : "提交人", state: task.state === "READY" && !conflict ? "current" as const : "todo" as const },
   ];
   const month = task.month ? `${task.month}（截至 ${task.asOf ? formatBusinessTimeCompact(task.asOf, "—") : "—"}，${zone}）` : "—";
   const content = `${label}（${task.rows?.toLocaleString("en-US") ?? "—"} 行，${task.columns.total} 列）`;
@@ -340,7 +340,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
         {task.state === "REJECTED" && <Fact k="驳回理由">{task.decisionReason ?? "—"}</Fact>}
         {/* 旧后端撤回时把理由写进同一个 decision_reason；看不到他人理由的精简视图给空，写「—」。 */}
         {task.state === "WITHDRAWN" && <Fact k="撤回理由">{task.decisionReason ?? "—"}</Fact>}
-        {task.state === "READY" && <><Fact k="文件">{label}（{task.rows?.toLocaleString("en-US") ?? "—"} 行，{task.columns.total} 列，CSV）</Fact><Fact k="下载链接">每次获取后 24 小时内有效</Fact></>}
+        {task.state === "READY" && <><Fact k="文件">{label}（{task.rows?.toLocaleString("en-US") ?? "—"} 行，{task.columns.total} 列，CSV）</Fact>{!conflict && <Fact k="下载链接">每次获取后 24 小时内有效</Fact>}</>}
         <Fact k="范围">{task.scope ?? "—"}</Fact>
         <Fact k="月份">{month}</Fact>
         {task.state !== "READY" && <Fact k="内容">{content}</Fact>}

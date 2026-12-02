@@ -1053,7 +1053,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                     <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
                     <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${taskMaskText(t)}`} title={fieldsText(t)} /></Td>
                     <Td align="right"><Cell num main={rowsText(t.rows)} /></Td>
-                    <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} /></Td>
+                    <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} held={!!taskActionAvailability(t).access && ["MASKING_CONFLICT", "MASKING_UNCONFIRMED"].includes(taskAccessBlock(t) ?? "")} /></Td>
                     <Td align="right" sticky="end" data-fit="">{rowActions(t)}</Td>
                   </Tr>
                 ))}

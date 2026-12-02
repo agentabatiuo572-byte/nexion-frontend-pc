@@ -527,7 +527,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     const choice = !original && canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
     exportChoice.current = choice;
     const originalFull = original?.f5ExportRequest?.masked === false;
-    const userText = (masked: boolean) => masked ? "获奖用户、来源用户只留后 4 位，单号保留" : "获奖用户、来源用户写完整用户编码，单号保留";
+    const userText = (masked: boolean) => masked ? "获奖、来源用户只留后 4 位，单号保留" : "获奖、来源用户写完整编码，单号保留";
     const scope = [
       filters.kind ? kindName(filters.kind) : "",
       filters.currency ?? "",

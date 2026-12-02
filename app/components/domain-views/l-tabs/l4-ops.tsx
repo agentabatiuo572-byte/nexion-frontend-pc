@@ -650,7 +650,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知"
         : modeIssue === "unconfirmed" ? "团队关系明细已生成，没确认是不是完整的" : modeIssue ? "团队关系明细的模式和申请不符"
         : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
-        <p>{record.scope} · 向下追溯 {record.request.depth} 次{report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "PARTIAL" ? " · 用户编码脱敏"
+        <p>{record.scope} · 向下追溯 {record.request.depth} 次{modeIssue && record.request.masked !== undefined ? ` · 申请的用户编码${record.request.masked ? "脱敏" : "完整"}` : report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "PARTIAL" ? " · 用户编码脱敏"
           : record.request.masked === undefined ? null : record.request.masked ? " · 用户编码脱敏" : report ? " · 选了完整，导出记录没写是不是完整的" : " · 用户编码完整"}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
         <p>{replayRejected ?? statusBlock ?? (modeIssue
           ? <>{modeIssue === "blocked" ? "文件已被挡下，不能下载。" : modeIssue === "conflict" ? "导出记录的模式和申请对不上，核对前不能下载。" : "核对前不能下载。"}点「查询报表」再读这一份，不会重新生成。</>

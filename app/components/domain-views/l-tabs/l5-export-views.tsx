@@ -103,8 +103,11 @@ export function taskStatus(task: LExportTask): { label: string; tone: StateTone;
   return STATUS[task.st] ?? { label: "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
 }
 
-export function TaskStatusTag({ task, unknown }: { task: LExportTask; unknown?: boolean }) {
-  const status = taskStatus(task);
+export function TaskStatusTag({ task, unknown, held }: { task: LExportTask; unknown?: boolean; held?: boolean }) {
+  // 文件在、但模式没核对上（冲突或没确认）：不写「可下载」，原因写在这一行的操作列。
+  const status = held && task.st === "READY"
+    ? { tone: "neutral" as const, icon: Clock3, label: "已生成", explain: "文件已生成，但完整还是脱敏没核对上，暂不能下载；原因写在这一行的操作列。" }
+    : taskStatus(task);
   return (
     <span className="l5-status">
       {/* 改规则前的待放行任务：后端记的说明还是「待另一管理员审批放行」（OpsBiService 创建时写入），不再摆出来。 */}
