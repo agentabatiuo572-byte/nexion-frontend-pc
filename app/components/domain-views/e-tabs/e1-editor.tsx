@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { warrantyMonths } from "@/lib/admin/warranty-months";
 import { Boxes, ImageIcon } from "lucide-react";
 import { BlockState, Button, Check, CheckGroup, Decision, DiffList, Drawer, Explain, Facts, Fact, Field, Fold, Input, LevelStrip, Modal, Notice, NumberInput, ReleaseModal, SectionNav, Select, Textarea, useSectionNav } from "@/app/components/rd";
@@ -148,8 +148,9 @@ const mediaRecovery = createPendingRecovery(e1MediaCommands, {
   },
 });
 
-export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writable, currentSku, onClose, onReview, onRevisionAccepted, busy, toast, onMediaChange, writeBlockedReason }: {
+export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writable, currentSku, onClose, onReview, onRevisionAccepted, busy, toast, onMediaChange, writeBlockedReason, refreshGuard }: {
   request: E1EditRequest | null; seriesCatalog?: ProductSeriesCatalog; gates: E1GenerationGateData | null; currentPhaseId: string; writable: boolean; currentSku?: OpsSku;
+  refreshGuard: RefObject<((refresh: () => void) => void) | null>;
   onClose: () => void; onReview: (review: E1SkuReview) => void; onRevisionAccepted: () => void;
   busy: boolean; toast: (text: string) => void; onMediaChange: (inFlight?: string) => void; writeBlockedReason?: string;
 }) {
@@ -173,7 +174,7 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   const [pools, setPools] = useState<TaskPool[]>([]);
   const [labels, setLabels] = useState<string[]>([]);
   const [labelError, setLabelError] = useState("");
-  const [leave, setLeave] = useState(false);
+  const [leave, setLeave] = useState<"leave" | "refresh" | null>(null);
   const leaveResume = useRef<(() => void) | undefined>(undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -227,7 +228,7 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
     const merge = restored?.baseline && restoredForm && sku ? mergeSkuRevision(restored.baseline, sku, restoredForm, skuMedia(restored.mediaSku)) : null;
     const m = merge ? merge.mergedMedia : restored ? skuMedia(restored.mediaSku) : originalMedia;
     setOriginal(sku); setForm(merge?.merged ?? restoredForm ?? mediaDraftForm ?? next); setInitialForm(JSON.stringify(sku ? skuToForm(sku) : next));
-    setMedia(m); setInitialMedia(imageIdentity(originalMedia)); setErrors({}); setTouched(new Set()); setLeave(false); setMediaError("");
+    setMedia(m); setInitialMedia(imageIdentity(originalMedia)); setErrors({}); setTouched(new Set()); setLeave(null); setMediaError("");
     leaveResume.current = undefined;
     fileRef.current = null;
     setMediaPending(e1MediaCommands.list().find(r => r.commandKey === request.mediaCommandKey && r.actorId === actor && ownsMedia(r, request)) ?? null);
@@ -243,8 +244,18 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   useNavigationLeaveGuard(guardActive, ({ resume }) => {
     if (busy || mediaBusy || uploadBusy.current || leave || leaveResume.current) return;
     leaveResume.current = resume;
-    setLeave(true);
+    setLeave("leave");
   });
+  useEffect(() => {
+    if (!request) return;
+    refreshGuard.current = refresh => {
+      if (busy || mediaBusy || uploadBusy.current || leave) return;
+      if (!dirty) { refresh(); return; }
+      leaveResume.current = refresh;
+      setLeave("refresh");
+    };
+    return () => { refreshGuard.current = null; };
+  }, [request, refreshGuard, dirty, busy, mediaBusy, leave]);
   useEffect(() => {
     if (!media?.src.startsWith("blob:")) return;
     const src = media.src;
@@ -416,7 +427,7 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
       nav.select(section); return false;
     }
     if (original && !e1SkuDiff(original, sku, form).some(row => row.before !== row.after)) { toast("没有任何修改，无需提交"); return false; }
-    setLeave(false);
+    setLeave(null);
     leaveResume.current = undefined;
     onReview({
       sku, beforeSku: original, form, afterSubmitted,
@@ -430,9 +441,9 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
     return true;
   };
   const review = () => { reviewDraft(form, original, media); };
-  const stay = () => { leaveResume.current = undefined; setLeave(false); };
+  const stay = () => { leaveResume.current = undefined; setLeave(null); };
   const discard = () => { const resume = leaveResume.current; stay(); onClose(); resume?.(); };
-  const close = () => { if (busy || mediaBusy) return; if (dirty) setLeave(true); else onClose(); };
+  const close = () => { if (busy || mediaBusy) return; if (dirty) setLeave("leave"); else onClose(); };
   const copyErrors = productCopyErrors(form, draft);
   const displaySoldBaseError = displayControlsSupported ? validateSkuDisplaySoldBase(form.displaySoldBase) : undefined;
   const inlineErrors: Record<string, string> = { ...copyErrors, warranty: warrantyError(form.warranty, original?.warranty ?? undefined) };
@@ -464,7 +475,11 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   const hasTarget = form.monthlyTargetUsdt.trim() !== "";
   const canClear = original?.monthlyTargetUsdt != null && original.status !== "on" && !form.allowedPoolCodes.length;
   return <>
-    <Drawer open={!!request} onClose={close} onInteractOutside={keepDraftForLeaveLink} title={editId ? "编辑商品" : "新增商品"} sub={original?.name ?? "草稿 · 批准后生效"} icon={Boxes} wide busy={busy || mediaBusy} explain="四区可直接定位，不需要依次下一步。上传仅保存媒体，商品内容须提交审批。" footer={<Decision note={original ? `${original.name} · ${changes.length} 项改动 · 批准后生效` : "新增商品草稿 · 批准后生效"} primary={<Button variant="primary" disabledReason={blocked} onBlockedClick={() => setTouched(new Set([...touched, ...Object.keys(inlineErrors)]))} onClick={review}>{editId ? "保存修改" : "提交确认"}</Button>} others={<Button disabled={busy || mediaBusy} onClick={close}>取消</Button>} />}>
+    <Drawer open={!!request} onClose={close} onInteractOutside={event => {
+      const target = event.detail.originalEvent.target;
+      if (dirty && target instanceof Element && target.closest("#e1-header-refresh")) event.preventDefault();
+      else keepDraftForLeaveLink(event);
+    }} title={editId ? "编辑商品" : "新增商品"} sub={original?.name ?? "草稿 · 批准后生效"} icon={Boxes} wide busy={busy || mediaBusy} explain="四区可直接定位，不需要依次下一步。上传仅保存媒体，商品内容须提交审批。" footer={<Decision note={original ? `${original.name} · ${changes.length} 项改动 · 批准后生效` : "新增商品草稿 · 批准后生效"} primary={<Button variant="primary" disabledReason={blocked} onBlockedClick={() => setTouched(new Set([...touched, ...Object.keys(inlineErrors)]))} onClick={review}>{editId ? "保存修改" : "提交确认"}</Button>} others={<Button disabled={busy || mediaBusy} onClick={close}>取消</Button>} />}>
       {errors.form && <Notice tone="warn" title={errors.form} />}
       {(latestChanged || othersChanges.length > 0) && <Notice tone="warn" title="商品已被别人改过，你填的内容还在" action={latestChanged && currentSku ? <Button size="sm" onClick={() => adoptRevision(currentSku, form, original, media)}>已核对，保留我的修改</Button> : undefined}><Facts><Fact k="别人保存于">{formatBusinessTimeCompact(comparisonAfter?.updatedAt, "—")}（{businessZone().label}）</Fact></Facts>{comparisonAfter && <Fold inset title="别人改了什么" summary="核对完整前后值"><DiffList rows={othersChanges} /></Fold>}</Notice>}
       <div className="e1-editor-shell"><div className="e1-editor-layout"><SectionNav label="商品编辑分区" items={sectionItems} nav={nav} /><div className="e1-editor-content">
@@ -574,7 +589,7 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
         </EditorSection>
       </div></div></div>
     </Drawer>
-    {leave && <Modal title="商品改动尚未提交" onClose={stay} footer={<><Button onClick={stay}>继续编辑</Button><Button variant="danger-outline" onClick={discard}>放弃改动并返回</Button><Button variant="primary" disabledReason={blocked} onClick={() => reviewDraft(form, original, media, false, leaveResume.current)}>提交审批后继续</Button></>}><p>商品改动还没有提交审批。放弃后关闭本地草稿，已上传的媒体资源不删除。</p></Modal>}
+    {leave && <Modal title="商品改动尚未提交" onClose={stay} footer={<><Button onClick={stay}>继续编辑</Button><Button variant="danger-outline" onClick={discard}>{leave === "refresh" ? "放弃并刷新" : "放弃改动并返回"}</Button>{leave !== "refresh" && <Button variant="primary" disabledReason={blocked} onClick={() => reviewDraft(form, original, media, false, leaveResume.current)}>提交审批后继续</Button>}</>}><p>商品改动还没有提交审批。放弃后关闭本地草稿，已上传的媒体资源不删除。</p></Modal>}
     {mediaRelease && mediaPending && <ReleaseModal label={`${mediaPending.fileName} · 媒体上传`} onCancel={() => setMediaRelease(false)} onConfirm={() => { if (!mediaRecovery.releaseRejectedReplay(mediaPending)) return; setMediaPending(null); fileRef.current = null; setMediaRelease(false); onMediaChange(); }} />}
   </>;
 }
