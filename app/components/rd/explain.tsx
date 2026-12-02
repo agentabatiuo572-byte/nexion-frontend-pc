@@ -32,6 +32,17 @@ export function Explain({ label, content, rows, side, align, children }: { label
   const timer = useRef<number | undefined>(undefined);
   const clear = () => window.clearTimeout(timer.current);
   useEffect(() => clear, []);
+  useEffect(() => {
+    if (!open) return;
+    // 滚动和缩放即收起（CP-45「迁移后必须保留」），气泡自己里面的滚动不算。
+    const hide = (event: Event) => {
+      if (event.target instanceof Node && bubble.current?.contains(event.target)) return;
+      clear(); pinned.current = false; setOpen(false);
+    };
+    window.addEventListener("scroll", hide, { capture: true, passive: true });
+    window.addEventListener("resize", hide);
+    return () => { window.removeEventListener("scroll", hide, { capture: true }); window.removeEventListener("resize", hide); };
+  }, [open]);
   useLayoutEffect(() => {
     if (!open) return;
     const owner = trigger.current?.closest<HTMLElement>(".rd-form-field");
@@ -69,7 +80,11 @@ export function Explain({ label, content, rows, side, align, children }: { label
           event.preventDefault();
           clear();
           if (open && pinned.current) { pinned.current = false; setOpen(false); }
-          else { pinned.current = true; focusBack.current = true; setOpen(true); }
+          else {
+            // 悬停已经打开的，点一下钉住时同样把焦点交给气泡（CP-45）；没打开的由 onOpenAutoFocus 交。
+            if (open) bubble.current?.focus({ preventScroll: true });
+            pinned.current = true; focusBack.current = true; setOpen(true);
+          }
         }}
       >
         {children ?? <CircleHelp className="rd-explain-mark" size={14} strokeWidth={1.75} aria-hidden />}
