@@ -197,7 +197,7 @@ export function F3PayoutConfirm({ open, ctx, onClose }: { open: F3PayoutOpen; ct
       </> : <>
         <Fact k="批准前">仍是关闭</Fact>
         <Fact k="关闭期间的周期">不补发，要补的手动结算</Fact>
-        <Fact k="更早没结完的期">只影响有这种期的邀请人：手动补结后才自动结算</Fact>
+        <Fact k="更早没结完的期">同一邀请人更早有钱可发却没结的期，手动补结后这人才自动结算；没钱可发的不挡，每月清零时只看本月</Fact>
         {!canPropose && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，提交会被拦下</Fact>}
       </>}
     </Facts>;
