@@ -659,7 +659,7 @@ type EditReview = {
 };
 type EditReviewAttempt = { refresh: boolean; submitReason?: string };
 type EditReviewState =
-  | { kind: "loading" }
+  | { kind: "loading"; refresh: boolean }
   | { kind: "ready"; result: EditReviewResult }
   | { kind: "error"; message: string; attempt: EditReviewAttempt; rejected: boolean }
   | { kind: "conflict" };
@@ -3965,9 +3965,14 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const review = edit?.review;
   const rejectedEdit = initialRejection instanceof PendingConfirmRejected && review?.isConflict(initialRejection);
   const [editReview, setEditReview] = useState<EditReviewState | null>(() => rejectedEdit ? { kind: "conflict" } : null);
+  const editConflict = editReview?.kind === "conflict"
+    || (editReview?.kind === "loading" && editReview.refresh)
+    || (editReview?.kind === "error" && editReview.attempt.refresh);
   // Keep the latest baseline when a new target invalidates the comparison.
   const [reviewBaseline, setReviewBaseline] = useState<{ kind: "unread" } | { kind: "reopened"; before: string; facts?: ReactNode } | null>(() => rejectedEdit && review?.conflictOnly ? { kind: "unread" } : null);
   const reopened = reviewBaseline?.kind === "reopened" ? reviewBaseline : null;
+  // 冲突后还没读到最新：上次读到的值（打开时，或上次「读取最新」）已知过期，照样留着但标明（ST-36）。
+  const staleOpenValues = editConflict;
   const reviewRequest = useRef<AbortController | null>(null);
   useEffect(() => () => reviewRequest.current?.abort(), []);
   const readyReview = editReview?.kind === "ready" ? editReview.result : undefined;
@@ -3975,7 +3980,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reviewedPair = readyReview && [readyReview.comparison.before, readyReview.comparison.after].map((text) => /^(\d[\d,]*(?:\.\d+)?) (\S+)$/.exec(text));
   const reviewedAmounts = reviewedPair?.[0] && reviewedPair[1] ? [reviewedPair[0], reviewedPair[1]] as const : undefined;
   const needsEditPreview = !!review && (!review.conflictOnly || !!reviewBaseline);
-  const requireReason = reasonRequested && (!needsEditPreview || !!readyReview || pendingReason !== undefined);
+  const requireReason = reasonRequested && (!needsEditPreview || !!readyReview || editConflict || pendingReason !== undefined);
   // 原生数字框填坏时 value 是空串，只有 validity 分得清；有意清空是另一个状态（CP-54）。
   const [numberBad, setNumberBad] = useState(false);
   const [emptyChosen, setEmptyChosen] = useState(() => !!edit?.emptyOption && edit.initialValue === "");
@@ -4020,7 +4025,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const recoverApproval = inlineApproval ? (reason: string) => inlineApproval.recover(reason, businessValue, newVal) : approval?.recover;
   const retryApproval = approvalRecovery === "retry" ? inlineApproval?.retry : undefined;
   const approvalOnlyLookup = approvalRecovery === "lookup" || !!(approvalRecovery && (inlineApproval?.expired || inlineApproval?.queryOnly));
-  const formLocked = !!inputsFrozen || submitting || !!readConflict || !!approvalRecovery || pendingReason !== undefined || editReview?.kind === "loading" || editReview?.kind === "conflict";
+  const formLocked = !!inputsFrozen || submitting || !!readConflict || !!approvalRecovery || pendingReason !== undefined || editReview?.kind === "loading" || editConflict;
   // 配置型调整:仅当调用方显式传 edit 才提供「目标新值」编辑控件并要求 newVal;纯动作 / 处置(放行 / 冻结 / 驳回 / pause)不传 edit → 仅确认。
   // 去除按动作名猜测的启发式正则(原 isAdjust/select 正则):既防 dispose 名含「调整 / 规则 / 启停…」误弹字段,也防 adjust 名不含触发词漏判;改为 by edit 显式契约。全域调用点已逐一显式传 edit(2026-06 跨域硬化)。
   const spec: EditSpec | null = edit ?? null;
@@ -4095,7 +4100,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const canConfirm = !blockedReason && !buttonDisabledReason && !readConflict && !readingConflict && !pendingRecovery?.queryOnly && (retryApproval || pendingReason !== undefined ? !submitting && !approvalOnlyLookup && !inlineApproval?.disabledReason && !pendingRecovery?.blockedReason && !pendingRecovery?.state?.replayBlock
     : reasonPolicyReady && !covBlocked && !approval?.disabledReason && !inlineApproval?.disabledReason && !businessSelectionLoading && (!editReview || !!readyReview) && !submitting && reasonOk && editValueOk && businessMissing.length === 0 && !uploadBlocked
       && (!inlineApproval || !approvalRecovery || !!approval));
-  const showReasonError = !reasonOk && !retryApproval && (!surface || attempted || reasonLeft);
+  // 读冲突待「加载最新」时理由框冻结（OP-99），不对锁着的框报「还差 N 字」。
+  const showReasonError = !reasonOk && !retryApproval && !readConflict && !editConflict && (!surface || attempted || reasonLeft);
   const showEditError = !surface || attempted || editLeft;
   const reasonShort = visibleLength < reasonMin ? `还差 ${reasonMin - visibleLength} 字` : reasonExtra ?? `操作理由不能超过 ${reasonMax} 字。`;
   // 按钮灰着时缺什么写在按钮的提示里（OP-126）。
@@ -4119,7 +4125,6 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     return true;
   };
   const enterEditConflict = () => {
-    setReason("");
     if (review?.conflictOnly) setReviewBaseline(current => current ?? { kind: "unread" });
     setEditReview({ kind: "conflict" });
   };
@@ -4130,11 +4135,12 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     reviewRequest.current = controller;
     setSubmitError(null);
     // The single-step copy submit already shows the dialog's submitting state.
-    if (submitReason === undefined || editReview?.kind === "error") setEditReview({ kind: "loading" });
+    if (submitReason === undefined || editReview?.kind === "error") setEditReview({ kind: "loading", refresh });
     try {
       const result = await review.read(newVal, controller.signal, refresh, submitReason);
       if (controller.signal.aborted) return false;
       if (submitReason === undefined) {
+        if (refresh) setReason("");
         if (refresh || reviewBaseline) setReviewBaseline({ kind: "reopened", before: result.comparison.before, facts: result.facts });
         setEditReview({ kind: "ready", result });
       } else {
@@ -4144,7 +4150,18 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     } catch (error) {
       if (controller.signal.aborted || closeOnPermissionDenied(error)) return false;
       if (review.isConflict(error)) enterEditConflict();
-      else setEditReview({ kind: "error", message: displayAdminReadError(error), attempt, rejected: review.isValueRejected?.(error) ?? false });
+      else {
+        const rejected = !!review.isValueRejected?.(error);
+        if (refresh && rejected) {
+          // 读到最新之后拟改值被明确拒绝（例如别人已改成同一个值）：不是读失败，也不能拿打开时的「现在」接着改。
+          // 框里只留说明和关闭，页面已按最新重读，关掉后从页面重新改（OP-97、F08）。
+          const message = `按最新的值，这次改动不成立：${displayAdminReadError(error).replace(/[。.]$/, "")}。关掉后按页面上最新的值重新改。`;
+          setReason(""); setEditReview(null);
+          setReadConflict(new ConfirmReadConflict(undefined, message, true)); setSubmitError(message);
+          return false;
+        }
+        setEditReview({ kind: "error", message: displayAdminReadError(error), attempt, rejected });
+      }
       return false;
     } finally {
       reviewRequest.current = null;
@@ -4177,7 +4194,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       // 没权限再填也没用：提示、关框、重读权限（OP-81、OP-132）。
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
-        if (!error.review?.preserveReason) setReason("");
+        // 能「加载最新」的冲突先锁住原理由，读到最新后再清（OP-97 第 4 步、OP-99）；读失败时原文还在。
+        if (!error.review) setReason("");
         setReadConflict(error);
         if (!error.review) setSubmitError(displayAdminReadError(error));
         return;
@@ -4211,11 +4229,11 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     if (!readConflict?.review || readingConflict) return;
     setReadingConflict(true);
     setSubmitError(null);
-    try { if (await readConflict.review.readLatest()) setReadConflict(null); }
+    try { if (await readConflict.review.readLatest()) { if (!readConflict.review.preserveReason) setReason(""); setReadConflict(null); } }
     catch (error) {
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
-        if (!error.review?.preserveReason) setReason("");
+        if (!error.review) setReason("");
         setReadConflict(error);
         if (error.review) return;
       }
@@ -4246,12 +4264,19 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     try { await pendingRecovery.query(); }
     catch (error) {
       if (error instanceof ConfirmReadConflict) {
-        setReason(""); setSubmitUnknown(false); setReadConflict(error);
+        setReason(error.review ? reason : "");
+        setSubmitUnknown(false);
+        setReadConflict(error);
         if (!error.review) setSubmitError(displayAdminError(error));
       } else if (error instanceof PendingConfirmRejected) {
-        setReason(""); setSubmitUnknown(false);
-        if (review?.isConflict(error)) enterEditConflict();
-        else setSubmitError(displayAdminError(error));
+        setSubmitUnknown(false);
+        if (review?.isConflict(error)) {
+          setReason(reason);
+          enterEditConflict();
+        } else {
+          setReason("");
+          setSubmitError(displayAdminError(error));
+        }
       } else if (!closeOnPermissionDenied(error)) setSubmitError(displayAdminReadError(error));
     }
     finally { setPendingReason(getPendingReason?.()); setReadingConflict(false); }
@@ -4410,7 +4435,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       </>}
       {!surface && !approval && coverageNotice}
       {!surface && !approval && completionCopy && <div className="tint tiny" style={{ marginBottom: 14 }}>{completionCopy}</div>}
-      {shownFacts && <div className="rd-confirm-facts">{shownFacts}{coverageInFacts && coverageNotice}</div>}
+      {shownFacts && <div className="rd-confirm-facts">{staleOpenValues && <p className="rd-form-hint">下面是{reopened ? "上次" : "打开时"}读到的，已被别人改过，读到最新后更新。</p>}{shownFacts}{coverageInFacts && coverageNotice}</div>}
       {coverageFirst && !shownFacts && coverageNotice}
       {surface && content}
       {activeBusinessForm && (
@@ -4437,7 +4462,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             size={kind === "number" || reviewedAmounts ? "key" : "body"} stack={!reviewedAmounts && kind !== "number" && Math.max(readyReview.comparison.before.length, readyReview.comparison.after.length) > 14} />}
           <DiffField
             before={readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
-            beforeLabel={spec.currentLabel}
+            beforeLabel={staleOpenValues ? `${reopened ? "上次读到" : "打开时"}（已被改过）` : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
             label={readyReview ? "你填的" : spec.label ?? "改后"}
             size={kind === "number" ? "key" : "body"}
@@ -4463,7 +4488,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
               ) : (
                 <input {...control} className="rd-input" aria-label="目标新值" type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder="输入新值" />
               )}
-              {spec.emptyOption && <Chip tab sel={emptyChosen} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
+              {spec.emptyOption && <Chip tab sel={emptyChosen} disabled={formLocked} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
             </>}
           </DiffField>
         </div>
@@ -4472,7 +4497,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {/* 核对只读不写：读不到用读取的说法和区块错误（标题 + 原因 + 重试），不说「结果未知、可能已生效」（OP-84，复审 V02）。 */}
       {review && editReview?.kind === "error" && !editReview.rejected && <RdBlockState state="error" title={review.readFailTitle ?? "预览没读到"} detail={editReview.message} onRetry={() => void loadEditReview(editReview.attempt)} />}
       {review && editReview?.kind === "conflict" && review.conflictNote(() => void loadEditReview({ refresh: true }))}
-      {review && editReview?.kind !== "conflict" && reopened && review.conflictNote()}
+      {/* 读到最新成功之后才说「已换成最新」；再次冲突待读、读取中、读失败时不说（ST-36，BUG-890 复审 F01）。 */}
+      {review && !editConflict && reopened && review.conflictNote()}
       {spec && !(surface && !compareEdit) && (
         <div className={compareEdit ? "field tint" : "field"}>
           {!compareEdit && <span className="bf-legend">{spec.label ?? "新值"}{spec.current ? <> · 当前 <span className="mono">{spec.optionLabels?.[spec.current] ?? spec.current}</span></> : null}</span>}
@@ -4506,7 +4532,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
                 style={{ maxWidth: compareEdit ? 140 : 240 }}
               />
               {comparisonUnit && <span className="muted tiny" id={unitDescriptionId}>{comparisonUnit}</span>}
-              {spec.emptyOption && <Chip tab sel={emptyChosen} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
+              {spec.emptyOption && <Chip tab sel={emptyChosen} disabled={formLocked} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
             </div>
           )}
           {showEditError && !editValueOk && !retryApproval && kind === "number" && (newVal || numberBad) && !(surface && sameAsCurrent) && (
@@ -4530,7 +4556,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
           : <label htmlFor={reasonFieldId}>{approval && !compactFields ? "变更理由" : "操作理由"}{(compareEdit || approval?.heading) && <span aria-hidden="true" style={{ color: "var(--danger)" }}> *</span>}{compactFields ? <span className="muted"> 至少 {reasonMin} 字</span> : `（必填，${reasonMax ? `${reasonMin}–${reasonMax} 字` : `至少 ${reasonMin} 字`}）`}</label>}
         {/* 字数写在框内角落，够不够看按钮的提示，失焦或点过提交才用警告色（DP-06）。 */}
         <div className={surface ? "rd-reason-box" : compactFields ? "g3-reason-box" : undefined}>
-          <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={reasonReadOnly || inputsFrozen || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "填写调整依据或工单号" : reasonPlaceholder} />
+          <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={reasonReadOnly || inputsFrozen || !!readConflict || editConflict || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "填写调整依据或工单号" : reasonPlaceholder} />
           {surface && <span id={`${reasonFieldId}-count`} className="rd-reason-count">{reasonMax ? `${reasonLength}/${reasonMax}` : `${reasonLength} 字`}</span>}
         </div>
         {pendingReason !== undefined && <div className={surface ? "rd-form-help" : "tiny"} style={surface ? undefined : { marginTop: 7 }}>

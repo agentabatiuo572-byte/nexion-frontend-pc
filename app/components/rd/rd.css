@@ -80,7 +80,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 
 /* ── 焦点（CP-05）── */
 .rd-btn:focus-visible, .rd-iconbtn:focus-visible, .rd-link:focus-visible, .rd-tab:focus-visible, .rd-seg:focus-visible,
-.rd-fold > summary:focus-visible, .rd-explain:focus-visible, .rd-select:focus-visible, .rd-input:focus-visible,
+.rd-fold > summary:focus-visible, .rd-explain:focus-visible, .rd-pop:focus-visible, .rd-select:focus-visible, .rd-input:focus-visible,
 .rd-table-scroll:focus-visible, .rd-chip-x:focus-visible, .rd-col-option input:focus-visible, .rd-guide-entry:focus-visible,
 .rd-check:focus-visible, .rd-menu-item:focus-visible {
   outline: 2px solid var(--rd-focus); outline-offset: 2px;
@@ -284,6 +284,9 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-pop-rows dd { margin: 0; color: var(--rd-text-2); overflow-wrap: anywhere; }
 .rd-pop-rows dd b { font-weight: 500; color: var(--rd-text); }
 .rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }  /* 提示里的完整哈希、地址是一整串，不断开会伸出提示框和窗口（TX-29） */
+/* 按钮提示由键盘 Tab 打开时不接指针，连同 Radix 的定位外壳：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。悬停打开的照常能移上去（WCAG 1.4.13）。 */
+/* 弹窗开着时 Radix 会在提示上写行内 pointer-events: auto，这里要压过它。 */
+.rd-tip[data-keyboard], [data-radix-popper-content-wrapper]:has(> .rd-tip[data-keyboard]) { pointer-events: none !important; }
 .rd-cell-tip { white-space: pre-line; }
 
 /* ── 页内页签 ── */
@@ -1531,6 +1534,10 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-icon-cell[data-tone="weak"] { --tone: var(--rd-text-3); }
 .rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text-2); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
 .rd-icon-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+/* 不能打开的图标格：图标就是解释的入口（Explain），样子仍是图标格：不加正文词的虚线、不加问号；指针写「帮助」，焦点环由 .rd-explain 画在 22px 的方块外。 */
+.rd-icon-cell-tip { display: inline-flex; }
+.rd-icon-cell-tip > .rd-explain[data-term] { border-bottom: 0; border-radius: var(--rd-radius-tag, 4px); vertical-align: middle; }
+.rd-icon-cell-tip .rd-icon-cell { cursor: help; }
 
 /* 列间隙的空格子：宽度由 useEvenGaps 写进 --tbl-gap；量自然宽时表格按内容收紧。
    空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */

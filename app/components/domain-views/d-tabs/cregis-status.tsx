@@ -1257,13 +1257,15 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
             <tbody>{alerts.map(row => {
               const [label, tone] = SEVERITY[String(row.severity)] ?? ["未知", "neutral" as StateTone];
               const object = text(row.txid ?? row.address ?? `#${text(row.id)}`);
+              // 告警不指链上对象时没有网络，不按旧行默认写 BEP20（B189）。
+              const network = row.network != null || row.chainId != null || row.chain_id != null ? rowNetwork(row) : null;
               return <tr key={String(row.id)}>
                 <Td><Cell main={<StatusTag tone={tone}>{label}</StatusTag>} /></Td>
                 {/* 类型写中文；编号和原始证据收进提示，不在表里放 key=value（DP-30、DT-17）。 */}
                 <Td><Cell main={<>{ALERT_KIND[text(row.kind)] ?? "其他告警"}<Explain label="告警证据" content={<><p>类型编号 {text(row.kind)}</p><p>{text(row.evidence)}</p></>} /></>} /></Td>
                 {/* 时间并进对象一格：抽屉里三列放得下，不横滚（DT-17）。 */}
                 {/* 地址、哈希和异常表对象列同一种写法：省略显示，旁边复制给全值，Tab 到复制按钮看全值（TX-29、ST-04）。行不可点，不涉及 OP-06。 */}
-                <Td><Cell mono main={row.txid != null ? <LongValue value={object} kind="hash" label="交易哈希" tip /> : row.address != null ? <LongValue value={object} kind="address" label="地址" tip /> : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
+                <Td><Cell mono main={row.txid != null ? <LongValue value={object} kind="hash" label="交易哈希" tip /> : row.address != null ? <LongValue value={object} kind="address" label="地址" tip /> : object} sub={<>{network && <>{network} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
               </tr>;
             })}</tbody>
           </Table>}
