@@ -718,10 +718,13 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         }
         if (found?.status === "NOT_FOUND") {
           const next = recoveryNext(d1ReviewCommandRecoveryState(record.commandKey) ?? reviewRecovery);
-          return { line: `按原号没有查到这次操作，后台没有执行。${next.canRetry ? "可以按原操作重试，不会重复执行。" : next.block}` };
+          return { line: `按原号没有查到这次操作。${next.canRetry ? "可以按原操作重试，不会重复执行。" : next.block}` };
         }
         if (found?.status === "FAILED" && found.error) {
-          return { line: `原操作返回错误：${formatAdminApiError(found.error.message, "后台没有说明原因")} 看不出有没有改动，记录继续保留，到操作记录与审批核对。` };
+          // 原键回包里的 error 是原请求当时的回应：带原因码的 4xx 算后台拒绝（同 isExplicitRejection 的口径），其余仍是未知（OP-93、OP-96）。
+          const refused = found.error.code < 500 && ![401, 403, 408, 425, 429].includes(found.error.code);
+          return { line: refused ? `查到原操作当时被后台拒绝：${formatAdminApiError(found.error.message, "后台没有说明原因")} 记录继续保留，到操作记录与审批核对。`
+            : "查到原操作当时没有拿到明确结果，现在仍算结果未知，记录继续保留，到操作记录与审批核对。" };
         }
         if (found?.status === "PROCESSING") return { line: "原操作还在执行，记录继续保留，稍后再查。" };
         if (found?.status === "MISMATCH") return { line: "按原号查到的操作和这条记录对不上，记录继续保留，到操作记录与审批核对。" };
