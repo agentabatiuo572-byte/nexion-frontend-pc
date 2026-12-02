@@ -1,4 +1,4 @@
-import { financeAdminRequest } from "./d-client";
+import { financeAdminRequest, type D1RelatedObject } from "./d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
@@ -113,10 +113,10 @@ export async function exceptionList(path: string, beforeId?: string, scope?: Exc
 }
 
 /** The existing financial client persists the same command key for unknown outcomes and reloads. */
-export async function exceptionCommand(path: string, body: ExceptionRecord, scope?: ExceptionRequestScope): Promise<ExceptionRecord> {
+export async function exceptionCommand(path: string, body: ExceptionRecord, scope?: ExceptionRequestScope, relatedObject?: D1RelatedObject): Promise<ExceptionRecord> {
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}`, {
-    method: "POST", body: JSON.stringify(body), idempotencyPrefix: "cregis-exception", bankManualAuthEpoch: scope?.authEpoch,
+    method: "POST", body: JSON.stringify(body), relatedObject, idempotencyPrefix: "cregis-exception", bankManualAuthEpoch: scope?.authEpoch,
   });
   scope?.assertOwner();
   return exceptionObject(response);

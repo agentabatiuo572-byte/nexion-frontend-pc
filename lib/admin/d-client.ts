@@ -611,6 +611,7 @@ export interface D5Params {
 let requestSeq = 0;
 
 type D1ReviewRejection = { code: number; message: string };
+export type D1RelatedObject = { sourceType: string; sourceId: string } | { incidentId: string };
 
 interface PersistedPendingMutation extends FundCommandRecord {
   base: "finance" | "treasury" | "bills" | "withdraw";
@@ -620,6 +621,7 @@ interface PersistedPendingMutation extends FundCommandRecord {
   adminId?: number;
   preparationNetwork?: PreparationNetwork;
   reviewRejection?: D1ReviewRejection;
+  relatedObject?: D1RelatedObject;
 }
 
 const D1_CREGIS_SWITCH_PATH = /^\/cregis\/(?:switch-cases(?:\/[1-9]\d*\/decision)?|switches\/emergency-off)$/;
@@ -669,19 +671,27 @@ export const D1_PENDING_OBJECT_TEXT = "这项上次的操作结果还没确认�
 export const D1_COMMAND_EXPIRED_TEXT = "已超过 24 小时，不能再按原操作重试，请到操作记录与审批核对";
 const D1_IDENTITY_FIELDS = ["network", "cid", "sourceType", "sourceId", "intentNo"] as const;
 
-/**
- * 写请求改的是哪个对象：路径去掉最后的动作（decision、recover、retry），再加上 network、cid、来源这类对象字段。
- * 改理由或数值不换对象，结果未知时同一对象不能另发新命令（OP-93、OP-94）。暂停自动流程是收紧，不被未确认的提案挡。
- */
-export function d1CommandObject(path: string, body = "") {
+const AUTO_POLICY = "/cregis/auto-forward/policy";
+const SOURCE_WRITES = new Set(["/cregis/exception-ownership/challenges", "/cregis/exception-claims", "/cregis/refunds/cases"]);
+
+function commandBody(body: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(body);
+    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
+  } catch { /* 非 JSON 请求只按路径判断 */ }
+  return {};
+}
+
+export function d1CommandObject(path: string, body = "", related?: D1RelatedObject) {
   const [route, query = ""] = path.split("?");
   const params = new URLSearchParams(query);
-  let parsed: Record<string, unknown> = {};
-  try {
-    const value: unknown = body ? JSON.parse(body) : {};
-    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
-  } catch { /* 不是 JSON 的按路径认 */ }
-  if (parsed.action === "PAUSE") return `${route}|PAUSE|network=${params.get("network") ?? parsed.network ?? "BEP20"}`;
+  const parsed = body ? commandBody(body) : {};
+  if (SOURCE_WRITES.has(route)) {
+    const source = related && "sourceId" in related ? related : parsed;
+    if (source.sourceType && source.sourceId) return `/cregis/exception-source/${source.sourceType}/${source.sourceId}`;
+  }
+  if (related && "incidentId" in related) return `/cregis/reorg/incidents/${related.incidentId}/proposals`;
+  if (route === AUTO_POLICY) return `${route}|network=${params.get("network") ?? parsed.network ?? "BEP20"}${parsed.action === "PAUSE" ? "|PAUSE" : ""}`;
   // 入金 CID 在项目内唯一。同一 CID 的未决提案不能因改选网络或旧请求省略网络而另发新命令。
   if (route === "/cregis/review-cases" && parsed.cid != null) return `${route}|cid=${String(parsed.cid)}`;
   if (route.startsWith("/cregis/address-resolutions/")) return route.split("/").slice(0, 4).join("/");
@@ -695,10 +705,17 @@ export function d1CommandObject(path: string, body = "") {
 }
 
 /** 这个对象有没有还没确认结果的命令（资金开关按管理员另管，不在这里）。打开确认框前和发送前都查。 */
-export function d1PendingObjectReason(path: string, body?: Record<string, unknown>) {
-  const object = d1CommandObject(path, body ? JSON.stringify(body) : "");
+export function d1PendingObjectReason(path: string, body?: Record<string, unknown>, related?: D1RelatedObject) {
+  const autoPolicy = path.split("?")[0] === AUTO_POLICY;
+  if (autoPolicy && body?.action === "PAUSE") return undefined;
+  const serialized = body ? JSON.stringify(body) : "";
+  const object = d1CommandObject(path, serialized, related);
+  const blockedBy = new Set([object]);
+  if (autoPolicy && (body?.action === "PROPOSE" || body?.action === "APPROVE")) blockedBy.add(`${object}|PAUSE`);
+  // Older records can identify only the original collection or proposal path.
+  if (related) blockedBy.add(d1CommandObject(path, serialized));
   return pendingMutations.list().some(value => isD1Write(value.base, value.path) && !D1_CREGIS_SWITCH_PATH.test(value.path)
-    && d1CommandObject(value.path, value.body) === object) ? D1_PENDING_OBJECT_TEXT : undefined;
+    && blockedBy.has(d1CommandObject(value.path, value.body, value.relatedObject))) ? D1_PENDING_OBJECT_TEXT : undefined;
 }
 
 export interface D1PendingTopupCommand extends FundCommandRecord {
@@ -973,6 +990,7 @@ function assertD1BankManualAuthEpoch(epoch: number | undefined) {
 }
 
 type FinanceRequestInit = RequestInit & {
+  relatedObject?: D1RelatedObject;
   idempotencyPrefix?: string;
   idempotencyKey?: string;
   bankManualAuthEpoch?: number;
@@ -987,9 +1005,21 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   }
   const method = (init?.method ?? "GET").toUpperCase();
   const reviewOperation = base === "finance" && method === "POST" ? d1ReviewOperation(path) : undefined;
-  const mutationFingerprint = init?.idempotencyPrefix && method !== "GET"
+  let mutationFingerprint = init?.idempotencyPrefix && method !== "GET"
     ? `${method}|${base}|${path}|${typeof init.body === "string" ? init.body : ""}`
     : null;
+  const body = typeof init?.body === "string" ? commandBody(init.body) : undefined;
+  // Each fresh emergency pause can run even with identical inputs. Keep its journal entry
+  // independent so settling it cannot remove evidence of an earlier uncertain pause.
+  let pauseKey: string | undefined;
+  if (mutationFingerprint && path.split("?")[0] === AUTO_POLICY && body?.action === "PAUSE") {
+    if (init?.idempotencyKey) {
+      mutationFingerprint = pendingMutations.list().find(row => row.commandKey === init.idempotencyKey)?.fingerprint ?? mutationFingerprint;
+    } else {
+      pauseKey = nextId(init!.idempotencyPrefix!);
+      mutationFingerprint += `|${pauseKey}`;
+    }
+  }
   let pendingKeyBeforeRequest = mutationFingerprint
     ? pendingMutations.get(mutationFingerprint)
     : undefined;
@@ -1021,13 +1051,12 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     }
     // 从原入口再交一次（哪怕内容一样）也不发：只能从页面上方的恢复入口按原操作重试。
     if (d1Write && !init?.idempotencyKey && !D1_CREGIS_SWITCH_PATH.test(path)) {
-      const object = d1CommandObject(path, typeof init?.body === "string" ? init.body : "");
-      if (pendingKeyBeforeRequest || pendingMutations.list().some(value => isD1Write(value.base, value.path) && !D1_CREGIS_SWITCH_PATH.test(value.path)
-        && d1CommandObject(value.path, value.body) === object)) throw new Error(D1_PENDING_OBJECT_TEXT);
+      if (pendingKeyBeforeRequest || d1PendingObjectReason(path, body, init?.relatedObject)) throw new Error(D1_PENDING_OBJECT_TEXT);
     }
   }
   if (init?.idempotencyKey || init?.idempotencyPrefix) {
     const commandKey = init.idempotencyKey
+      || pauseKey
       || pendingKeyBeforeRequest
       || nextId(init.idempotencyPrefix!);
     if (reviewOperation && mutationJournal.list().some(record => record.commandKey === commandKey && hasD1ReviewRejection(record))) {
@@ -1045,6 +1074,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
         path,
         method,
         body: typeof init?.body === "string" ? init.body : "",
+        relatedObject: previous ? previous.relatedObject : init.relatedObject,
         ...(init.preparationNetwork ? { preparationNetwork: init.preparationNetwork } : {}),
         // A retry keeps the first locator, including its absence on legacy records.
         commandOrigin: previous ? previous.commandOrigin : investigationWrite
