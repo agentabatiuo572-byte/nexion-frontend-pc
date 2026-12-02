@@ -170,7 +170,7 @@ function changedByOthers(before: BuyDevice[], latest: BuyDevice[], priced?: Read
 }
 
 /** 读取最新后，说明保留的优惠改动、已改成同值的优惠，以及本次无法保存的逐款优惠（OP-97、D8）。 */
-function othersPricing(before: BuyDevice[], latest: BuyDevice[], mine: ReadonlyMap<string, ReturnType<typeof changedGroups>>, selected: ReadonlySet<string>, defaults: PricingDefaults, noChanges: boolean): ReactNode[] {
+function othersPricing(before: BuyDevice[], latest: BuyDevice[], mine: ReadonlyMap<string, ReturnType<typeof changedGroups>>, selected: ReadonlySet<string>, defaults: PricingDefaults, noChanges: boolean, wantedOf: (item: BuyDevice) => BuyPricing): ReactNode[] {
   const old = new Map(before.map((item) => [item.productNo, item]));
   const changed = latest.flatMap((item) => {
     const prior = old.get(item.productNo);
@@ -179,15 +179,16 @@ function othersPricing(before: BuyDevice[], latest: BuyDevice[], mine: ReadonlyM
     const groups = changedGroups(prior.pricing ?? FOLLOW_ALL, current);
     const edited = mine.get(item.productNo) ?? [];
     const kept = groups.filter((group) => !item.selectable || !edited.includes(group));
-    // 仍可编辑的组已应用草稿；重比没有改动时，双方编辑过的同组已是拟改值。
-    const matched = noChanges && item.selectable ? groups.filter((group) => edited.includes(group)) : [];
+    // 双方都改过、最新值已和拟改值一样的组：不算改动，逐组说明（其余组还有改动时也说）。
+    const pending = changedGroups(current, wantedOf(item));
+    const matched = item.selectable ? groups.filter((group) => edited.includes(group) && !pending.includes(group)) : [];
     const notes = matched.map((group) => (
       <Notice key={`matched-${item.productNo}:${group}`} tone="neutral">
         <KeepText text={`${productName(item)} 的${GROUP_NAME[group]}已被改成 ${groupAfter(current, group, defaults).full}，和你要改的一样`} />
       </Notice>
     ));
     if (kept.length) notes.push(
-      <Notice key={item.productNo} tone="neutral" title={`${productName(item)} 刚被别人改过，保存时保留`}>
+      <Notice key={item.productNo} tone="neutral" title={noChanges ? `${productName(item)} 刚被别人改过` : `${productName(item)} 刚被别人改过，保存时保留`}>
         <span className="h2-others-note">{kept.map((group) => <span key={group}>{GROUP_NAME[group]}改为 {groupAfter(current, group, defaults).full}</span>)}</span>
       </Notice>
     );
@@ -390,7 +391,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     const repriced = pricing ? kept.filter((item) => changedGroups(now(item), wanted(item)).length > 0) : [];
     const hasChanges = !!(added.length || removed.length || repriced.length);
     const members = rebased && changedByOthers(rebased.before, base.items, pricing ? new Set(rebased.mine.keys()) : undefined);
-    const pricingNotes = rebased && pricing ? othersPricing(rebased.before, base.items, rebased.mine, selected, pricing, !hasChanges) : [];
+    const pricingNotes = rebased && pricing ? othersPricing(rebased.before, base.items, rebased.mine, selected, pricing, !hasChanges, wanted) : [];
     const othersNote = members || pricingNotes.length ? <>
       {members && <Notice tone="neutral">{members}</Notice>}
       {pricingNotes}
@@ -406,13 +407,15 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         const after = groupAfter(wanted(item), group, pricing);
         const was = prior?.[item.productNo];
         const others = was && changedGroups(was, now(item)).includes(group);
+        // 别人改之前「跟随默认」时，当时的默认值读不到：只写跟随默认，不代入现在的默认值。
+        const wasText = was && ((group === "discount" ? was.discountRate : was.earlyPurchaseDiscountUSD) === null ? "跟随默认" : groupBefore(was, group, pricing));
         const target = item.productNo === targetNo && index === groups.length - 1 ? `领 ${productName(item)} 试用的用户买它仍按默认` : undefined;
         const subs = [after.sub, target].filter(Boolean);
         return {
           key: `${item.productNo}:${group}`, label: <span className="h2-diff-label"><span><span>{label(item)}</span><span><span className="h2-diff-sep"> · </span>{GROUP_NAME[group]}</span></span></span>,
           before: keepUnits(groupBefore(now(item), group, pricing)), after: keepUnits(after.value),
           // 数字和单位不拆到两行：只改这一句的显示，存下的文字不变。
-          note: others ? `别人刚把它从 ${groupBefore(was, group, pricing)} 改成 ${groupBefore(now(item), group, pricing)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
+          note: others ? `别人刚把它从 ${wasText} 改成 ${groupBefore(now(item), group, pricing)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
           sub: subs.length ? <>{subs.map((line, at) => <span key={at} className="h2-diff-line">{line}</span>)}</> : undefined,
         };
       });
