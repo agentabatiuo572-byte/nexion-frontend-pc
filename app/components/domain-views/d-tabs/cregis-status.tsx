@@ -1139,15 +1139,15 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                   <Td><Cell mono main={`#${text(row.id)}`} sub={makerLine} title={makerLine} /></Td>
                   <Td><Cell main={target} sub={closed ? `${TRC20_CLOSED}，不能复核通过` : stale ? "配置版本已变，请拒绝后重新申请" : undefined} /></Td>
                   <Td><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
-                  {canManage && <Td sticky="end" align="right"><span className="rd-row-actions">
-                    <Button size="sm" disabledReason={own ? "这是你发起的，需要另一位管理员处理" : closed ? TRC20_CLOSED : stale ? "配置版本已变，请拒绝后重新申请" : decisionBusy} onClick={() => confirmCommand({ kind: "config", action: `复核 ${network} 提案 #${text(row.id)}`, title: "复核通过开关提案", confirmLabel: "确认通过", effect: now, facts,
+                  {canManage && <Td sticky="end" align="right">{own ? <span className="rd-note">等另一位管理员复核</span> : <span className="rd-row-actions">
+                    <Button size="sm" disabledReason={closed ? TRC20_CLOSED : stale ? "配置版本已变，请拒绝后重新申请" : decisionBusy} onClick={() => confirmCommand({ kind: "config", action: `复核 ${network} 提案 #${text(row.id)}`, title: "复核通过开关提案", confirmLabel: "确认通过", effect: now, facts,
                       detail: `${target}；发起人 ${maker}；理由 ${text(row.reason)}。按当前条件核验后生效。`, completion: "复核通过后立即按提案生效。复核时条件不满足会被拒绝。",
                       content: !row.network && (row.payoutEnabled === true || row.payoutEnabled === 1) ? trc20GateNotice : undefined,
                       path: `/cregis/switch-cases/${text(row.id)}/decision`, body: { decision: "APPROVE" } })}>复核通过</Button>
-                    <MoreMenu label="更多操作" items={[{ key: "reject", label: "拒绝", danger: true, disabledReason: own ? "这是你发起的，需要另一位管理员处理" : decisionBusy, onSelect: () => confirmCommand({ kind: "record", action: `拒绝 ${network} 提案 #${text(row.id)}`, title: "拒绝开关提案", confirmLabel: "确认拒绝", effect: now, facts,
+                    <MoreMenu label="更多操作" items={[{ key: "reject", label: "拒绝", danger: true, disabledReason: decisionBusy, onSelect: () => confirmCommand({ kind: "record", action: `拒绝 ${network} 提案 #${text(row.id)}`, title: "拒绝开关提案", confirmLabel: "确认拒绝", effect: now, facts,
                       detail: `${target}；发起理由 ${text(row.reason)}`, completion: "拒绝后提案结束，开关保持现状。",
                       path: `/cregis/switch-cases/${text(row.id)}/decision`, body: { decision: "REJECT" } }) }]} />
-                  </span></Td>}
+                  </span>}</Td>}
                 </tr>;
               })}</tbody>
               </Table>

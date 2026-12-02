@@ -187,7 +187,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     if (feeConflict === "approval") {
       const proposal = refreshed?.cases.find(row => row.id === feeApprovalCaseId);
       const state = proposal && stateOf(proposal);
-      let message = "这条申请的状态变了，没有通过；" + (refreshed ? "页面已刷新，请核对后再处理" : "页面没刷新成功，请手动刷新后核对");
+      let message = "这条申请没有通过；" + (refreshed ? "页面已刷新，请核对后再处理" : "页面没刷新成功，请手动刷新后核对");
       if (state === "RESOLVED" || state === "REJECTED" || state === "CANCELLED") {
         message = `这条申请已经被处理（${feeApprovalStateLabel(state)}），页面已刷新`;
       } else if (refreshed && proposal && waitsReview(proposal) && feePolicyChanged(proposal, refreshed.policy)) {
