@@ -561,6 +561,21 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     );
   })();
 
+  // 报告已就绪，但任务记录没写明模式或和申请不符：写清报告号和原因，只给只读的「查询原操作」（OP-93 第 3 项）；冲突时文件被挡。
+  const modeReviewNotice = detailModeReview?.masking && (() => {
+    const record = detailModeReview;
+    const conflict = record.masking!.maskingStatus === "conflict";
+    return (
+      <Notice tone="warn" title={conflict ? "资金明细的模式和申请不符" : "资金明细已生成，没确认是不是完整的"} actionBelow>
+        <p>{record.request.timeRange.replace("/", " 至 ")} · {record.request.fields.split(",").length} 列 · 报表号 {record.reportId} · 申请的用户编码{record.request.masked === false ? "完整" : "脱敏"}</p>
+        <p>{record.masking!.downloadBlocked ? "文件已被挡下，不能下载。" : conflict ? "任务记录的模式和申请对不上，核对前不能下载。" : "任务记录没写用户编码是完整还是脱敏，核对前不能下载。"}点「查询原操作」再读一次，不会重新提交。</p>
+        <span className="rd-toolbar">
+          <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(record)}>查询原操作</Button>
+        </span>
+      </Notice>
+    );
+  })();
+
   /* ---------------- 周期、注册业务月：选了立即读（L3-Q01、L3-Q02、L3-S06） ---------------- */
   const selectPeriod = (next: "day" | "week" | "month" | "quarter" | "custom") => {
     if (!ctx.setL3Query) return;
@@ -617,6 +632,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     <>
       {header}
       {outcomeNotice}
+      {modeReviewNotice}
       {release.dialog}
       {filterBar}
       {body}

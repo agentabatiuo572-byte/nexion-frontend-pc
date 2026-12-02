@@ -258,14 +258,16 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
             <Th>导出内容</Th><Th>范围 · 月份</Th><Th>状态</Th><Th>提交时间（{zone}）</Th><Th align="right">行数</Th><Th sticky="end" fit>操作</Th>
           </Tr></thead><tbody>{rows.map(task => {
             const status = exportStatus(task);
+            // 申请脱敏、文件却是完整的客户明细：常显原因，不归到权限上（B186 补充 §5、OP-126）。
+            const conflict = ports.downloadBlock(task.taskId) === "MASKING_CONFLICT";
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
               <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称 {maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
-              <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={status.line} /></Td>
+              <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={conflict ? "文件模式和申请不符" : status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
               <Td align="right"><Cell num main={task.rows === null ? "—" : task.rows.toLocaleString("en-US")} /></Td>
               <Td sticky="end" fit>{task.state === "READY"
-                ? <Button size="sm" disabledReason={task.canDownload ? refreshing ? REFRESHING : undefined : "你现在不能下载"} onClick={() => download(task)}>下载</Button>
+                ? <Button size="sm" disabledReason={conflict ? "文件模式和申请不符，不能下载" : task.canDownload ? refreshing ? REFRESHING : undefined : "你现在不能下载"} onClick={() => download(task)}>下载</Button>
                 : <Button size="sm" disabledReason={refreshing ? REFRESHING : undefined} onClick={() => setOpenId(task.taskId)}>查看</Button>}</Td>
             </Tr>;
           })}</tbody></Table>
@@ -276,15 +278,16 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     {openId && detailStatus && <Drawer open title="导出记录" onClose={() => setOpenId(null)}>
       <BlockState state={detailStatus} title={detailStatus === "loading" ? "正在加载…" : "导出记录加载失败"} onRetry={detailStatus === "error" ? () => setTaskRefresh(value => value + 1) : undefined} />
     </Drawer>}
-    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing}
+    {open && <TaskDrawer task={open} zone={zone} rows={rows ?? []} refreshing={refreshing} conflict={ports.downloadBlock(open.taskId) === "MASKING_CONFLICT"}
       downloadFailed={downloadFailed?.taskId === open.taskId ? downloadFailed.outcome : undefined}
       onNav={setOpenId} onClose={() => setOpenId(null)} onDownload={() => download(open)} />}
   </>;
 }
 
-function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClose, onDownload }: {
+function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, onNav, onClose, onDownload }: {
   task: ExportTask; zone: string; rows: ExportTask[];
   refreshing: boolean;
+  conflict: boolean;
   downloadFailed?: Exclude<ExportDownload, { kind: "downloaded" }>;
   onNav: (id: string) => void; onClose: () => void; onDownload: () => void;
 }) {
@@ -311,6 +314,7 @@ function TaskDrawer({ task, zone, rows, refreshing, downloadFailed, onNav, onClo
     : (task.state === "APPROVED" || task.state === "FAILED") && task.failure ? task.decidedAt ? "文件没生成出来，不能下载。批准记录还在；请重新导出。" : "文件没生成出来，不能下载。请重新导出。"
     : task.state === "APPROVED" ? "还不能下载：已批准，文件还在生成。生成好会变成「可下载」。"
     : task.state === "PENDING_GENERATION" ? "文件还在等待生成。"
+    : task.state === "READY" && conflict ? "文件模式和申请不符，不能下载：申请的客户昵称是脱敏，文件却是完整的。到页面上方「查询原操作」核对。"
     : task.state === "READY" && !task.canDownload ? "文件还在，但你现在没有这个范围的权限，不能下载。恢复权限、文件还在保留期内时，可以下载同一份。"
     : task.state === "REJECTED" ? "已驳回，不会生成文件。要用请重新导出。"
     : task.state === "EXPIRED" ? "文件已过保留期，不能再下载，也不能重新获取。要用请重新导出。"

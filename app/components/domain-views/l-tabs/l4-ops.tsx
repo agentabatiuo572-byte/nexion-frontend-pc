@@ -641,11 +641,20 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     const expired = !report && isRetryExpired(record);
     const statusBlock = treeStatusBlock(record);
     const replayRejected = replayRejectionText(record);
+    // 文件被挡、生成或签发记录的模式没确认或和申请不符：不说「可以下载」，不给「只下载」，只留「查询报表」读同一份。
+    const modeIssue = legacy || !report || statusBlock || replayRejected ? undefined
+      : treeDownloadBlocked ? "blocked"
+        : treeReportMaskingStatus === "conflict" || treeGrantMaskingStatus === "conflict" ? "conflict"
+          : treeReportMaskingStatus === "unconfirmed" || treeGrantMaskingStatus === "unconfirmed" ? "unconfirmed" : undefined;
     return (
-      <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知" : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
+      <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知"
+        : modeIssue === "unconfirmed" ? "团队关系明细已生成，没确认是不是完整的" : modeIssue ? "团队关系明细的模式和申请不符"
+        : grantUnknown ? "团队关系明细下载结果未知" : grant ? "团队关系明细已生成，还没下载成功" : ctx.canExportNetworkTree ? "团队关系明细已就绪，可以下载" : "团队关系明细已生成"} actionBelow>
         <p>{record.scope} · 向下追溯 {record.request.depth} 次{report?.maskingPolicy === "NONE" ? " · 用户编码完整" : report?.maskingPolicy === "PARTIAL" ? " · 用户编码脱敏"
           : record.request.masked === undefined ? null : record.request.masked ? " · 用户编码脱敏" : report ? " · 选了完整，导出记录没写是不是完整的" : " · 用户编码完整"}{report ? ` · 报表号 ${report.reportId} · ${count(report.rowCount)} 行` : ""} · <span className="rd-keep"><ListTime value={record.createdAt} /> 提交（{businessZone().label}）</span></p>
-        <p>{replayRejected ?? statusBlock ?? (!report
+        <p>{replayRejected ?? statusBlock ?? (modeIssue
+          ? <>{modeIssue === "blocked" ? "文件已被挡下，不能下载。" : modeIssue === "conflict" ? "导出记录的模式和申请对不上，核对前不能下载。" : "导出记录没写用户编码是完整还是脱敏，核对前不能下载。"}点「查询报表」再读这一份，不会重新生成。</>
+          : !report
           ? expired
             ? RETRY_EXPIRED_TEXT
             : <>可能已经生成了一份。按原操作重试会发同一份申请，不会重复生成。</>
@@ -660,7 +669,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
           {report
             ? <Button size="sm" loading={treeExporting} disabledReason={canQueryTree ? undefined : formatAdminApiError("L4_TREE_QUERY_PERMISSION", "L4_TREE_QUERY_PERMISSION")} onClick={() => void queryTree(record)}>查询报表</Button>
             : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>到导出任务核对</Link>}
-          {!legacy && ctx.canExportNetworkTree && (replayRejected
+          {!legacy && !modeIssue && ctx.canExportNetworkTree && (replayRejected
             ? <VerifiedReleaseButton disabled={treeExporting} onClick={() => release.ask(record, "导出团队关系明细", saved => {
               setTreeDraft(saved);
               syncTree();

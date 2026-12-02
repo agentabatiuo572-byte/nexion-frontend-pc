@@ -204,7 +204,8 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         return <li key={row.taskId} className="m1-export-result">
         <div className="m1-export-result-main">
           <div className="m1-export-result-head"><span className="m1-export-result-name">{EXPORT_LABEL[row.type]}</span><StatusTag tone={status.tone}>{status.label}</StatusTag></div>
-          <div className="m1-export-result-sub">{row.state === "READY" && row.canDownload ? `${row.rows === null ? "—" : num(row.rows)} 行 · CSV` : status.line}
+          {/* 申请脱敏、文件却是完整的：写明不能下载，查询原操作在导出记录的待确认区（B186 补充 §5）。 */}
+          <div className="m1-export-result-sub">{row.maskingConflict ? "文件模式和申请不符，不能下载" : row.state === "READY" && row.canDownload ? `${row.rows === null ? "—" : num(row.rows)} 行 · CSV` : status.line}
             {/* 客户明细写实际模式：按回执，没有就写「—」。 */}
             {row.type === "CUSTOMER_DETAIL" && !row.scopeLost && row.masking && ` · 客户昵称${maskingLabel(row.masking)}`}</div>
         </div>
@@ -362,7 +363,8 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         })}</div>
       </CheckGroup>
       {/* 只有超级管理员、勾了客户明细时出（OP-121）；默认完整，改选会重新检查这次的导出内容。 */}
-      {canSelectMasking && !unknown && selected.includes("CUSTOMER_DETAIL") && <ExportMaskingRadios name="m-export-masking" legend="客户明细的客户昵称" masked={masked} onChange={changeMasking} />}
+      {canSelectMasking && !unknown && selected.includes("CUSTOMER_DETAIL") && <ExportMaskingRadios name="m-export-masking"
+        legend={data.recoveredMasked === undefined ? "客户明细的客户昵称" : `客户明细的客户昵称（原申请选的${data.recoveredMasked ? "脱敏" : "完整"}）`} masked={masked} onChange={changeMasking} />}
       {/* 原操作只读写当时的选择；升级前的记录没存，那时一律脱敏。 */}
       {unknown && original?.selection.types.includes("CUSTOMER_DETAIL") && (
         <p className="m1-export-fixed"><span><em>客户昵称</em>{original.selection.masked === false ? "完整" : "脱敏"}</span></p>

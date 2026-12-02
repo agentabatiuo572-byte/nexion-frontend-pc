@@ -32,6 +32,7 @@ import { teamUserId } from "@/lib/admin/f-overview-contract";
 import { isPreviousMonthSalaryClaim } from "@/lib/admin/business-calendar-client";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { replayRejectedFact, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import {
   APPROVER, KIND_LABELS, STATUS_BY_LABEL, STATUS_META, StatusBadge, amountText, approvalTag, approverText, deviceEarningSource, isFriend, isGrouped, kindCountLabel, knownRejection,
   reissueOutcome, rawTime, statusName, timeText, userCode, zoneNote, F5ConfirmHost, Money, F5RecoveryNotice, type F5Confirm, type F5RecoveryRow,
@@ -144,6 +145,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const reissueAvailable = canReissue && !error && !!data;
   const busyText = "奖励记录正在更新";
   const exportBlockedReason = ctx.f5ExportBlocked(f5AppliedQuery ?? {});
+  // 完整导出被拒后正在重读能不能选完整：读完前不能新开导出，要说出来（ST-57）。
+  const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在重新读取导出权限，读完才能新开导出" : undefined);
   const events = useMemo(() => data?.commissionEvents ?? [], [data]);
   const selectedRows = useMemo(
     () => events.filter((row) => selected.includes(row.id)),
@@ -622,8 +625,12 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   });
   if (originalExport) recoveryRows.push({
     key: originalExport.commandKey, name: "导出筛选结果", submittedAt: originalExport.createdAt, exportOperation: true,
-    state: isRetryExpired(originalExport) ? "expired" : "unknown",
-    change: originalExport.f5ExportRequest ? "原筛选条件和理由已保留。" : "原请求不完整，请在操作记录与审批核对。",
+    state: originalExport.replayRejection ? "rejected" : isRetryExpired(originalExport) ? "expired" : "unknown",
+    // 三种情况各写一句下一步：被拒先核实再解除，过期去核对，其余可以按原操作重试（OP-152、OP-153）。
+    change: !originalExport.f5ExportRequest ? "原请求不完整，请在操作记录与审批核对。"
+      : originalExport.replayRejection ? `${replayRejectedFact(originalExport.replayRejection)}${RETRY_REJECTED_NEXT}`
+      : isRetryExpired(originalExport) ? "原筛选条件和理由已保留。"
+      : "原筛选条件和理由已保留，点「查看原操作」按原操作重试。",
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}
       {originalExport.replayRejection && <FReleaseButton label="导出筛选结果" toast={ctx.toast} onRelease={async () => {
@@ -823,14 +830,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
       </FilterBar>
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
-        sub={[recordCounts, canExport ? exportBlockedReason : undefined].filter(Boolean).join(" · ") || undefined}
+        sub={[recordCounts, canExport ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
           <p>按上面的筛选查，一批 20 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
           <p>同一个结算组的 USDT 和 UVT 两笔，左边用竖线连在一起。结算时间是这笔最后一次变动的时间，不一定是发奖的时刻。</p>
           <p>导出使用已应用且读取成功的筛选条件，包含全部匹配记录。</p>
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}
         </>}
-        actions={canExport ? <Button size="sm" icon={<Download size={14} aria-hidden />} disabled={!!exportBlockedReason || !!originalExport} onClick={() => exportAllFiltered()}>导出筛选结果</Button> : undefined}>
+        actions={canExport ? <Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button> : undefined}>
         {reissueAvailable && selectedRows.length > 0 && (
           <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint="只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。">
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>

@@ -10,7 +10,7 @@ import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-com
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import {
-  ArrowDown, ArrowUp, CalendarDays, ChartColumn, Check, CircleHelp, CircleSlash, Download, FileDown, Gauge, ListChecks,
+  ArrowDown, ArrowUp, CalendarDays, ChartColumn, Check, CircleHelp, CircleSlash, Download, Gauge, ListChecks,
   RefreshCw, Route, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert, UsersRound,
 } from "lucide-react";
 import {
@@ -27,7 +27,8 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { rejectedTag, replayRejectedStatus, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
-import { frozenNextStep, frozenTitle, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { frozenNextStep, frozenTitle, RETRY_REJECTED_STATUS, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText } from "@/app/components/export-masking-choice";
 import { SettledLine, receiptFact } from "../recovery-panel";
 import { CommandClosureModal, } from "../e-tabs/e-command-check";
 import { SETTLED_OTHER, SETTLED_TEXT, processedStatus } from "./j-recovery-copy";
@@ -66,6 +67,8 @@ const PATH_NAMES: Record<string, string> = {
 };
 
 const num = (value: number | null) => value?.toLocaleString("en-US") ?? "—";
+/** 报表实际是哪种：完整只认 NONE；要了完整却没确认的不写模式（PRD 通则「核对实际结果」）。没要完整时报表本身已校验是脱敏。 */
+const reportModeText = (report: TamperReport) => report.masking === "NONE" ? "完整" : report.maskingFallback && report.masking !== "MASKED" ? "" : "脱敏";
 
 function j3ErrorText(error: unknown) {
   return error instanceof Error ? displayAdminError(error) : "操作失败，请刷新页面后重试。";
@@ -232,7 +235,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
         setExportMaskingRead((value) => value + 1);
       }
       if (isEmergencyOutcomeUncertain(error)) {
-        toast("没有收到报表文件，导出没有完成，请重新导出。", "warn");
+        toast("没收到确定结果，导出结果未知。原操作留在页面上方，可以按原操作重试。", "warn");
         return;
       }
       throw error;
@@ -246,7 +249,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     try {
       downloadJ3ReportFile(report);
       setPendingReport(null);
-      toast(`报表已生成，开始下载${WINDOW_TEXT[report.window]}的脱敏报表 · ${num(report.eventCount)} 次拦截`, "success");
+      toast(`报表已生成，开始下载${WINDOW_TEXT[report.window]}的${reportModeText(report)}报表 · ${num(report.eventCount)} 次拦截`, "success");
     } catch (error) {
       toast(`报表已生成，但浏览器没下载成功。可以点「重新下载」，或放弃这份报表 · ${j3ErrorText(error)}`, "error");
     }
@@ -281,7 +284,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       try {
         downloadJ3ReportFile(retryableReport);
         setPendingReport(null);
-        toast(`已重新开始下载${WINDOW_TEXT[retryableReport.window]}的脱敏报表`, "success");
+        toast(`已重新开始下载${WINDOW_TEXT[retryableReport.window]}的${reportModeText(retryableReport)}报表`, "success");
       } catch (error) {
         toast(`报表已生成，但浏览器还是没下载成功。可以再点「重新下载」，或放弃这份报表 · ${j3ErrorText(error)}`, "error");
       }
@@ -290,22 +293,29 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     if (getJ3ReportAttempt() || exportMaskingRefreshing || ctx.contentLoading || ctx.contentError || !hasData || alertUnavailable) return;
     setExportMasked(false);
     setExportResult(undefined);
+    // 超级管理员每次新开都默认完整（OP-121）；不能选时不出这一组，事实照旧写脱敏规则。
+    const choice = canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
+    const maskedText = "用户编号只留首字符和末 4 位，比如 U****1234；不含昵称、手机号";
     ctx.openActionConfirm({ briefKind: "export",
       action: `导出 ${window} 报表`,
       title: "导出篡改拦截报表",
-      detail: <>导出{WINDOW_TEXT[window]}的篡改拦截报表，用户编号脱敏，导出会留操作记录。</>,
-      effect: <StatusTag tone="neutral" icon={FileDown}>不改业务数据</StatusTag>,
+      detail: choice ? <>导出{WINDOW_TEXT[window]}的篡改拦截报表，导出会留操作记录。</> : <>导出{WINDOW_TEXT[window]}的篡改拦截报表，用户编号脱敏，导出会留操作记录。</>,
+      // 导出不改业务数据，但生成文件、留记录，算写操作（VS-106）。
+      effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
       facts: (
         <Facts>
           <Fact k="时间范围">{WINDOW_TEXT[window]}（从生成报表的时刻往前算）</Fact>
           <Fact k="内容">各入口的拦截汇总，和这个范围内全部达到告警阈值的账户（不只是当前页）</Fact>
-          <Fact k="脱敏">用户编号只留首字符和末 4 位，比如 U****1234；不含昵称、手机号</Fact>
+          {choice
+            ? <Fact k="导出内容"><MaskingText choice={choice} full="告警账户的用户编号写原值；不含昵称、手机号" masked={maskedText} /></Fact>
+            : <Fact k="脱敏">{maskedText}</Fact>}
           <Fact k="上限">达到告警阈值的账户超过 10,000 个时不能导出，请换短一点的时间范围</Fact>
           <Fact k="文件">CSV 文件，确认后由浏览器下载，没有下载链接</Fact>
         </Facts>
       ),
+      content: choice && <ExportMaskingChoiceField choice={choice} name="j3-export-masking" legend="告警账户的用户编号" />,
       statedBrief: {
-        impact: "只生成一份脱敏报表并下载，不改账户、风险评分和告警设置；导出会写一条操作记录。",
+        impact: `只生成一份${choice ? "" : "脱敏"}报表并下载，不改账户、风险评分和告警设置；导出会写一条操作记录。`,
         check: "核对时间范围；理由写清用途或工单号。",
       },
       confirmLabel: "确认导出",
@@ -394,7 +404,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
 
   const exportDisabledReason = exporting ? undefined
     : retryableReport ? undefined
-      : originalReport ? "上一次报表导出还没确认，先处理它"
+      : originalReport ? "导出有一次结果未知，先到页面上方处理"
         : !data || exportMaskingRefreshing || ctx.contentLoading || ctx.contentError ? "数据还没读到，读到后才能导出"
           : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? `${WINDOW_TEXT[window]}没有拦截记录，不用导出空报表` : undefined;
 
@@ -460,11 +470,40 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     </>,
     detail: <p>{savedChange(saved)}。</p>,
   }] : [];
+  // 报表导出只有幂等、查不了原结果（OP-95 乙档）：行上只给按原操作重试；被明确拒绝后核实再解除，过期后停重试、保留记录（OP-93、OP-153）。
+  if (originalReport && originalReportRecovery) {
+    const state = originalReportRecovery;
+    recoveryRows.push({
+      key: originalReport.commandKey,
+      title: `导出篡改拦截报表 · ${WINDOW_TEXT[originalReport.input.window]}`,
+      createdAt: originalReport.createdAt,
+      expired: state.expired,
+      canRetry: canExport && !originalReportRetryBlocked,
+      canQuery: false,
+      status: state.replayRejection ? RETRY_REJECTED_STATUS
+        : state.expired ? { tone: "neutral", label: "已过期", line: RETRY_EXPIRED_TEXT }
+          : state.busy ? { tone: "progress", label: "正在重试", line: "正按原编号重发，等这次的结果。" }
+            : !canExport ? { tone: "warn", label: "结果未知", line: "可能已经生成；这个账号不能导出，请有导出权限的人按原操作重试。" }
+              : state.replayBlock ? { tone: "warn", label: "结果未知", line: "浏览器里的原操作不完整，不能重试，请到「操作记录与审批」核对。" }
+                : { tone: "warn", label: "结果未知", line: "可能已经生成。按原操作重试用原编号重发，不会再生成一份。" },
+      actions: <>
+        {canExport && !state.replayRejection && !state.expired && <Button size="sm" loading={exporting} loadingText="重试中…"
+          disabledReason={state.replayBlock && !state.busy ? "浏览器里的原操作不完整，不能重试" : undefined} onClick={retryOriginalReport}>按原操作重试</Button>}
+        {state.replayRejection && <VerifiedReleaseButton disabled={!!state.busy} onClick={releaseOriginalReport} />}
+      </>,
+      detail: <>
+        <p>导出内容：{originalReport.input.masked === false ? "告警账户的用户编号是完整值" : "用户编号已脱敏"}</p>
+        <p>理由：{originalReport.input.reason}</p>
+      </>,
+      tech: [{ k: "操作编号", v: originalReport.commandKey }, { k: "操作人", v: originalReport.input.operator }],
+    });
+  }
+  const recoveryAuditHref = originalReport ? originalReportAuditHref : saved?.legacy && reach("/platform/audit", "platform_a2_read") ? "/platform/audit?domain=J" : undefined;
 
   const savedNotice = <>
     {settled.map((item) => <SettledLine key={item.key} label={item.label} text={SETTLED_TEXT[item.status] ?? SETTLED_OTHER}
       onDismiss={() => setSettled((current) => current.filter((row) => row.key !== item.key))} />)}
-    <FundRecoveryPanel rows={recoveryRows} link={saved?.legacy && reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J">到操作记录与审批核对</Link> : undefined} />
+    <FundRecoveryPanel rows={recoveryRows} link={recoveryAuditHref ? <Link className="rd-link" href={recoveryAuditHref}>到操作记录与审批核对</Link> : undefined} />
     {closing && command && record && <CommandClosureModal label="修改告警设置" commandKey={command.commandKey} createdAt={command.createdAt} offer={eCommandClosureOffer(outcome, isRetryExpired(command))}
       facts={<>
         <Fact k="改动">{savedChange(saved!)}</Fact>
@@ -484,6 +523,9 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     {release.dialog}
   </>;
 
+  const fallbackNotice = exportResult && exportResult.adminId === exportAdminId && exportResult.maskingFallback && (
+    <ExportMaskingFallbackNotice what="报表" columns="用户编号" confirmedMasked={exportResult.masking === "MASKED"} onDismiss={() => setExportResult(undefined)} />
+  );
   const reportNotice = retryableReport && (
     <Notice tone="warn" title="报表已生成，还没下载到本机"
       action={<>
@@ -522,6 +564,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       {header}
       {savedNotice}
       {reportNotice}
+      {fallbackNotice}
       <BlockState state="error" title="当前无法确认最新状态" detail={`${ctx.contentError} 统计和告警账户先不显示，读到后再判断。`} onRetry={reload} retrying={ctx.contentLoading} />
       {modal}
     </div>;
@@ -541,6 +584,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     {header}
     {savedNotice}
     {reportNotice}
+    {fallbackNotice}
     <J3Board data={data} ctx={ctx} accountLoading={accountLoading} setAccountLoading={setAccountLoading} accountsRef={accountsRef}
       canViewK1={canViewK1} canFreezeC2={canFreezeC2} reach={reach} />
     {modal}

@@ -143,6 +143,7 @@ export function JDomainView({ meta }: { meta: DomainViewMeta }) {
       coverageCheck={mc.coverageCheck}
       edit={mc.edit}
       businessForm={mc.businessForm}
+      content={mc.content}
       effect={mc.effect}
       confirmLabel={mc.confirmLabel}
       confirmTone={mc.confirmTone}

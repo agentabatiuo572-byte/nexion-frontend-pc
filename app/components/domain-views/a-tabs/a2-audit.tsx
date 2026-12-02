@@ -107,7 +107,7 @@ import { displayAdminError, displayAdminReadError, formatAdminApiError, UNMAPPED
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
-import { RETRY_REJECTED_NEXT, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { RETRY_REJECTED_NEXT, RETRY_REJECTED_STATUS, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import type { CoverageSnapshot } from "../design-kit";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
@@ -2924,11 +2924,18 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const next = exportNext ?? (expired ? RETRY_EXPIRED : d5Block
       ? `${d5Block}。点「查询原操作」看这次批准执行没有，或点「在操作记录里查看」。`
       : RECOVERY_HINT[record.kind]);
+    // 导出行分三种：原号重试被拒、已过期、还能按原操作重试，标签和那句话各说各的（OP-152、OP-153）。
+    const exportState = record.kind !== "export" ? undefined
+      : exportNext === RETRY_REJECTED_NEXT ? "rejected" : exportNext === RETRY_EXPIRED ? "expired" : "unknown";
+    // 查询后没有确定结论时，行上的标签照旧分被拒、过期，不退回成「结果未知」。
+    const exportTag = exportState === "rejected" ? <StatusTag tone={RETRY_REJECTED_STATUS.tone}>{RETRY_REJECTED_STATUS.label}</StatusTag>
+      : exportState === "expired" ? <StatusTag tone="neutral">已过期</StatusTag> : undefined;
     return {
       key: record.fingerprint, object: record.label, createdAt: record.createdAt,
-      tag: <StatusTag tone="warn">结果未知</StatusTag>,
-      line: `${sealed ? "这版可能已经封存" : "可能已经生效"}。${next}`,
-      result: note ? { tag: check ? <StatusTag tone={check.tone} icon={check.icon}>{check.label}</StatusTag> : <StatusTag tone="warn">结果未知</StatusTag>, line: exportNext ? `${note.text} ${exportNext}` : note.text } : undefined,
+      tag: exportTag ?? <StatusTag tone="warn">结果未知</StatusTag>,
+      line: exportState === "rejected" ? `导出可能已经生成。${RETRY_REJECTED_NEXT}`
+        : exportState ? `导出可能已经生成。${next}` : `${sealed ? "这版可能已经封存" : "可能已经生效"}。${next}`,
+      result: note ? { tag: check ? <StatusTag tone={check.tone} icon={check.icon}>{check.label}</StatusTag> : exportTag ?? <StatusTag tone="warn">结果未知</StatusTag>, line: exportNext ? `${note.text} ${exportNext}` : note.text } : undefined,
       // 查询的回答已在 result 里替换这一行的结论；noteKey 只让回答变了时自动展开，不在展开内容里再写一遍。
       note: !note && record.monthlyTargetRefusal ? `按原操作重试被拒：${record.monthlyTargetRefusal.text}。` : undefined,
       noteKey: note?.text,

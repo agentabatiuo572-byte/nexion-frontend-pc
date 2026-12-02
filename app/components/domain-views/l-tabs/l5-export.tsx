@@ -289,6 +289,15 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       if (modeBlock === "unconfirmed" || !isL4NetworkMaskingPolicy(policy)) return "MASKING_UNCONFIRMED";
     } else if (task.pii && policy === undefined) return "MASKING_UNCONFIRMED";
   };
+  /** 行上不能下载、不能重新发起时常显的一句（OP-126）；每个原因都要有一句，少了 tsc 报错。 */
+  const accessText: Record<NonNullable<ReturnType<typeof taskAccessBlock>>, (verb: string) => string> = {
+    SESSION_INACTIVE: () => "登录状态变了，刷新页面再试",
+    RETIRED: (verb) => `只能看记录，不能${verb}`,
+    EXPORT_PERMISSION_REQUIRED: (verb) => `没有这类导出的权限，不能${verb}`,
+    SUPERADMIN_REQUIRED: (verb) => `完整文件只有超级管理员能${verb}`,
+    MASKING_UNCONFIRMED: (verb) => `没确认是完整还是脱敏，暂不能${verb}`,
+    MASKING_CONFLICT: (verb) => `文件模式和申请不符，不能${verb}`,
+  };
   const taskActionAvailability = (task: LExportTask) => {
     const access = taskAccessBlock(task);
     const grant = isNetworkTree(task) && task.acts.includes("download") ? l4NetworkGrantRecovery(task.id) : undefined;
@@ -744,7 +753,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         kind: "multi-field",
         fields: [
           { key: "templateCode", label: "报告模板", inputKind: "select", current: templates[0].code, options: templates.map((item) => item.code), optionLabels: Object.fromEntries(templates.map((item) => [item.code, item.label])) },
-          { key: "jurisdictionVersion", label: "适用地区 / 披露版本", inputKind: "select", current: disclosureValues[0], options: disclosureValues, optionLabels: Object.fromEntries(disclosures.map((item) => [`${item.jurisdictionCode}|${item.disclosureVersion}`, `${item.jurisdictionName} (${item.jurisdictionCode}) · ${item.disclosureVersion} · ${item.chapterCount}章`])) },
+          { key: "jurisdictionVersion", label: "适用地区 / 披露版本", inputKind: "select", wide: true, current: disclosureValues[0], options: disclosureValues, optionLabels: Object.fromEntries(disclosures.map((item) => [`${item.jurisdictionCode}|${item.disclosureVersion}`, `${item.jurisdictionName} (${item.jurisdictionCode}) · ${item.disclosureVersion} · ${item.chapterCount}章`])) },
           { key: "period", label: "报告期间", placeholder: "如 2026-07 / 2026-Q3", explain: "只写进报告的说明行，不按它筛财务、运营和账单数据。" },
           { key: "recipient", label: "接收机构 / 用途", placeholder: "如 合规团队 / 监管报送", explain: "会写进操作记录。" },
           { key: "ticket", label: "业务工单", placeholder: "如 99105-L5-REG-001", explain: "会写进操作记录。" },
@@ -1000,6 +1009,10 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const grant = availability.grant;
     const out: ReactNode[] = [];
     if (!t.supported) out.push(<span key="closed" className="l5-weak">这类导出已停用</span>);
+    // 有下载或重新发起、但这个账号现在不能做：写为什么（停用的上一行已写）。
+    const blockedVerb = acts.includes("download") ? acts.includes("retry") ? "下载或重新发起" : "下载" : acts.includes("retry") ? "重新发起" : undefined;
+    const accessBlock = availability.access && taskAccessBlock(t);
+    if (t.supported && accessBlock && blockedVerb) out.push(<span key="access" className="l5-weak">{accessText[accessBlock](blockedVerb)}</span>);
     if (t.supported && ["READY", "EXPIRED", "FAILED"].includes(st) && !t.snapshotAvailable) out.push(<span key="nofile" className="l5-weak">没有文件，不能下载</span>);
     if (acts.includes("download") && canAccessTask) out.push(
       <Button key="download" size="sm" icon={<Download size={14} aria-hidden />} loading={busy} loadingText="正在下载…"
