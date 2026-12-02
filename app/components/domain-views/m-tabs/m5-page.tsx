@@ -77,7 +77,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
           explain="新用户注册后收到的第一条消息，中文、英语、越南语各一份。点这一格看内容。" onOpen={() => setTab("welcome")} openLabel="看欢迎语" />}
         <Stat icon={MessageSquareText} tone="role-2" label="客服能选的话术和模板" value={contentReady ? content.published : "—"} unit={contentReady ? "条" : undefined}
           sub={contentReady ? `草稿 ${content.draft} · 已归档 ${content.archived}` : undefined}
-          explain="已发布的话术和即时回复模板，客服在专属会话里能选到。草稿和已归档的选不到。点这一格看列表。" onOpen={() => setTab("content")} openLabel="看话术与模板" />
+          explain="已发布的话术和即时回复模板，客服在专属会话里能选，草稿和归档的不能。点这一格看列表。" onOpen={() => setTab("content")} openLabel="看话术与模板" />
       </StatBand>
 
       <PageTabs label="服务规则与话术内容" ids={ids} value={shownTab} onChange={setTab} items={[
