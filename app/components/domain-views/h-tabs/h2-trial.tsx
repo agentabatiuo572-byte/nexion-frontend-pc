@@ -608,22 +608,30 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
     try {
       const raw = await fetchH2Trials(sessionPage, sessionPageSize);
       if (attempt !== buyReadEpochRef.current) throw new Error(READING);
-      const { buyList, pricing } = readH2TrialPurchase(raw);
-      const defaults = pricing && Array.isArray(raw.params)
-        ? (raw.params as TrialParam[]).filter((param) => Object.hasOwn(PRICING_DEFAULT_GROUP, param?.key))
-        : [];
+      const { buyList, pricing, trialTarget } = readH2TrialPurchase(raw);
+      const params = Array.isArray(raw.params) ? raw.params as TrialParam[] : undefined;
+      const defaults = pricing ? params?.filter((param) => Object.hasOwn(PRICING_DEFAULT_GROUP, param?.key)) ?? [] : [];
       const pricingDefaults = pricing ? buyPricingDefaults(defaults) : undefined;
-      if (buyList && buyList !== "invalid" && pricingDefaults && !Object.values(pricingDefaults).every(nonBlank)) {
+      const refreshTarget = buyList !== undefined && buyList !== "invalid";
+      const trialProducts = Array.isArray(raw.trialProducts) ? raw.trialProducts as TrialProduct[] : undefined;
+      if (refreshTarget && (!params || !trialProducts || (pricingDefaults && !Object.values(pricingDefaults).every(nonBlank)))) {
         throw new Error(BUY_READ_INVALID);
       }
+      const targetParam = refreshTarget ? params?.find((param) => param?.key === "trialProductId") : undefined;
+      const refreshedParams = targetParam ? [...defaults, targetParam] : defaults;
       setModel((previous) => previous && {
         ...previous, buyList, pricing,
-        params: defaults.length ? [...previous.params.filter((param) => !Object.hasOwn(PRICING_DEFAULT_GROUP, param.key)), ...defaults] : previous.params,
+        ...(refreshTarget ? { trialTarget, trialProducts } : {}),
+        params: defaults.length || refreshTarget ? [
+          ...previous.params.filter(({ key }) => !(defaults.length && Object.hasOwn(PRICING_DEFAULT_GROUP, key))
+            && !(refreshTarget && key === "trialProductId")),
+          ...refreshedParams,
+        ] : previous.params,
       });
       if (buyList === "invalid" || (requireList && !buyList)) throw new Error(BUY_READ_INVALID);
       latestBuyList.current = buyList;
       setBuyReadError(undefined);
-      return { list: buyList, pricing: pricingDefaults };
+      return { list: buyList, pricing: pricingDefaults, trialTargetNo: targetParam?.cur };
     } catch (cause) {
       if (attempt === buyReadEpochRef.current) setBuyReadError(displayAdminReadError(cause));
       throw cause;
@@ -1182,7 +1190,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
         action={edits && canWrite && <Button size="sm" disabled={loading || buyLoading || !!error || !showBuySection}
           onClick={() => void reloadBuyList(true).then(latest => {
             if (!latest.list || !reviewBuyReplay.current) return;
-            reviewBuyReplay.current(edits, latest.list, latest.pricing);
+            reviewBuyReplay.current(edits, latest.list, latest.pricing, latest.trialTargetNo);
             pendingBuyLists.forget(buyReplayConflict.fingerprint, buyReplayConflict.commandKey);
             syncBuyPending();
           }).catch(() => undefined)}>读取最新</Button>}>

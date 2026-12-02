@@ -267,7 +267,7 @@ export function buyReplayEdits(record: BuyListPending) {
   return { before, added, removed, wanted };
 }
 
-export type ReviewBuyReplay = (edits: NonNullable<ReturnType<typeof buyReplayEdits>>, latest: BuyList, defaults?: PricingDefaults) => void;
+export type ReviewBuyReplay = (edits: NonNullable<ReturnType<typeof buyReplayEdits>>, latest: BuyList, defaults: PricingDefaults | undefined, trialTargetNo: string | undefined) => void;
 
 export function BuySection({ ctx, list, readError, trialTargetNo, blocked, reading, reach, leaveGuard, replayReview, pricing, onReload, onSubmit }: {
   ctx: HCtx;
@@ -285,7 +285,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
   replayReview: RefObject<ReviewBuyReplay | null>;
   /** 读取带「支持按设备优惠」标识时传三项默认值：显示「优惠」列和单独设置。不传时和以前完全一样。 */
   pricing?: PricingDefaults;
-  onReload: (requireList?: boolean) => Promise<{ list?: BuyList; pricing?: PricingDefaults }>;
+  onReload: (requireList?: boolean) => Promise<{ list?: BuyList; pricing?: PricingDefaults; trialTargetNo: string | undefined }>;
   onSubmit: (input: BuyListDraft) => Promise<BuyListSubmitResult>;
 }) {
   const canWrite = ctx.can("growth_h2_write");
@@ -357,8 +357,9 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
   const setEdit = (no: string, next: PricingEdit) => setEdits((current) => ({ ...current, [no]: next }));
   const touch = (no: string, field: PricingField) => setTouched((current) => current.includes(`${no}:${field}`) ? current : [...current, `${no}:${field}`]);
 
-  const showConfirm = (base: BuyList, selection: string[], { defaults: pricing, initialReason, initialRejected, rebased, readFresh, drafted, prior }: {
+  const showConfirm = (base: BuyList, selection: string[], { defaults: pricing, trialTargetNo: targetNo, initialReason, initialRejected, rebased, readFresh, drafted, prior }: {
     defaults: PricingDefaults | undefined;
+    trialTargetNo: string | undefined;
     initialReason?: string;
     initialRejected?: string;
     rebased?: { before: BuyDevice[]; mine: ReturnType<typeof rebaseBuyEdits>["mine"] };
@@ -398,7 +399,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
         const after = groupAfter(wanted(item), group, pricing);
         const was = prior?.[item.productNo];
         const others = was && changedGroups(was, now(item)).includes(group);
-        const target = item.productNo === trialTargetNo && index === groups.length - 1 ? `领 ${productName(item)} 试用的用户买它仍按默认` : undefined;
+        const target = item.productNo === targetNo && index === groups.length - 1 ? `领 ${productName(item)} 试用的用户买它仍按默认` : undefined;
         const subs = [after.sub, target].filter(Boolean);
         return {
           key: `${item.productNo}:${group}`, label: <span className="h2-diff-label"><span><span>{label(item)}</span><span>{GROUP_NAME[group]}</span></span></span>,
@@ -428,13 +429,13 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
     const submittedPricing = base.pricing ? next.map((item) => ({ productNo: item.productNo, ...wanted(item) })) : undefined;
     const intended = submittedPricing && Object.fromEntries(submittedPricing.map(({ productNo, ...value }) => [productNo, value]));
     const readReview = async () => {
-      const { list: latest, pricing: defaults } = await onReload(true);
+      const { list: latest, pricing: defaults, trialTargetNo } = await onReload(true);
       if (!latest || latest.pricing !== base.pricing) throw new Error(BUY_READ_INVALID);
       const review = rebaseBuyEdits(latest, base.items, added, removed, intended);
       setDraftBase(review.base);
       setPicked(review.selection);
       setEdits(Object.fromEntries(Object.entries(review.drafted).map(([no, value]) => [no, editFrom(value)])));
-      return { ...review, defaults };
+      return { ...review, defaults, trialTargetNo };
     };
     // 被拒的提示跟着这一框里的增删走：改过勾选再打开，「返回调整」按现在的勾选重算。
     const rejection = (message: string) => new ConfirmReadConflict({
@@ -483,9 +484,9 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
         throw new ConfirmReadConflict({
           preserveReason: true,
           readLatest: async () => {
-            const { base: latest, selection, drafted, prior, mine, defaults } = await readReview();
+            const { base: latest, selection, drafted, prior, mine, defaults, trialTargetNo } = await readReview();
             setLastReason("");
-            if (!showConfirm(latest, selection, { defaults, rebased: { before: base.items, mine }, readFresh: true, drafted, prior })) ctx.openActionConfirm(null);
+            if (!showConfirm(latest, selection, { defaults, trialTargetNo, rebased: { before: base.items, mine }, readFresh: true, drafted, prior })) ctx.openActionConfirm(null);
             return false;
           },
           renderNotice: (readLatest) => (
@@ -547,7 +548,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
     return true;
   };
 
-  replayReview.current = ({ before, added, removed, wanted }, latest, defaults) => {
+  replayReview.current = ({ before, added, removed, wanted }, latest, defaults, targetNo) => {
     const review = rebaseBuyEdits(latest, before, added, removed, wanted);
     afterLeave.current = undefined;
     setLeaving(false);
@@ -557,7 +558,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
     setPicked(review.selection);
     setEdits(Object.fromEntries(Object.entries(review.drafted).map(([no, value]) => [no, editFrom(value)])));
     const { base, selection, drafted, prior, mine } = review;
-    if (!showConfirm(base, selection, { defaults, rebased: { before, mine }, readFresh: true, drafted, prior })
+    if (!showConfirm(base, selection, { defaults, trialTargetNo: targetNo, rebased: { before, mine }, readFresh: true, drafted, prior })
       && selection.length === latest.items.length && latest.items.every(item => selection.includes(item.productNo))) {
       ctx.toast(defaults ? PRICED.noChanges : NO_CHANGES, "info");
     }
@@ -569,10 +570,10 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, readi
     setLeaving(false);
     const wanted = pricing ? Object.fromEntries(picked.map((no) => [no, wantedOf(no)])) : undefined;
     if (list && list.version !== draftBase.version) {
-      replayReview.current?.({ before: draftBase.items, added: candidates.filter((item) => added.includes(item.productNo)), removed, wanted }, list, pricing);
+      replayReview.current?.({ before: draftBase.items, added: candidates.filter((item) => added.includes(item.productNo)), removed, wanted }, list, pricing, trialTargetNo);
       return;
     }
-    showConfirm(draftBase, picked, { defaults: pricing, initialReason: lastReason, initialRejected: rejected, drafted: wanted });
+    showConfirm(draftBase, picked, { defaults: pricing, trialTargetNo, initialReason: lastReason, initialRejected: rejected, drafted: wanted });
   };
 
   const pricingHref = (no: string) => `/devices/pricing?sku=${encodeURIComponent(no)}`;
