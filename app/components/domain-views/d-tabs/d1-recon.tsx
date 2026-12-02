@@ -28,6 +28,7 @@ import {
   listD1PendingCommands,
   loadD1VietQrOverview,
   manualCreditD1BankOrder,
+  readD1BankManualCreditCoverage,
   releaseD1PendingCommand,
   retryD1PendingCommand,
   retryD1PendingTopupCommand,
@@ -37,6 +38,7 @@ import {
   updateD1VietQrConfig,
   writeoffD1Reconciliation,
   type D1DepositFlow,
+  type D1BankManualCreditCoverage,
   type D1BankOrder,
   type D1Overview,
   type D1PendingCommand,
@@ -104,6 +106,36 @@ const VIETQR_ACTION_EVIDENCE_FIELD = {
   accept: "image/jpeg,image/png",
   help: "上传清晰的 JPG / PNG 银行回单图片，最大 10 MB，上传完成后再确认。",
 };
+
+/**
+ * 人工确认入账框里的兑付覆盖率（OP-47、BUG-875）：现值和入账后的估算，和 C3 批准框同一写法。
+ * 只供参考，不挡入账；读不到写原因，不写 0（0 是读到的真实值）。框关了就停止读取。
+ */
+function ManualCreditCoverage({ order }: { order: D1BankOrder }) {
+  const [coverage, setCoverage] = useState<D1BankManualCreditCoverage | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void readD1BankManualCreditCoverage(order, controller.signal).then(setCoverage, () => {
+      if (!controller.signal.aborted) setCoverage({ status: "error", currentPct: null, projectedPct: null });
+    });
+    return () => controller.abort();
+  }, [order]);
+  const pct = (value: number) => `${value.toFixed(1)}%`;
+  const now = coverage?.currentPct ?? null, after = coverage?.projectedPct ?? null;
+  return (
+    <Fact k="兑付覆盖率">
+      {!coverage ? "读取中…"
+        : coverage.status === "order" ? now !== null && after !== null ? <Change from={pct(now)} to={`入账后约 ${pct(after)}`} />
+          : now !== null ? `${pct(now)}，入账后的估算后台没有算出`
+            : after !== null ? `现值后台没有算出，入账后约 ${pct(after)}`
+              : "后台没有算出这笔的覆盖率"
+          : coverage.status === "current-only" && now !== null ? `${pct(now)}，后台还没给入账后的估算`
+            : coverage.status === "forbidden" ? "没有查看兑付覆盖率的权限"
+              : coverage.status === "unavailable" ? "暂时读不到：资产估值不可靠"
+                : "读取失败，关掉确认框重新打开可再读"}
+    </Fact>
+  );
+}
 
 function vietQrActionEvidenceRef(assetId?: string) {
   const value = assetId?.trim() ?? "";
@@ -375,6 +407,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
         <Fact k="用户"><D1UserText row={order} /></Fact>
         <Fact k="付款单">{order.intentNo}</Fact>
         <Fact k="状态"><Change from={orderStatusText(order.status)} to="已入账" /></Fact>
+        <ManualCreditCoverage order={order} />
       </Facts>,
       detail: `请先核实已实际到账 ${vnd(order.payableVnd)} ₫，确认后按下单时的金额入账 ${usdt(order.requestedUsdt)} USDT。`,
       completionCopy: "确认后立即入账到用户钱包，不能撤销。实际到账金额必须等于应付金额。已入账的订单不会重复入账。",
