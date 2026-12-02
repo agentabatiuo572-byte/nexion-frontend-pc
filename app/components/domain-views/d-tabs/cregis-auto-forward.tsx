@@ -1,7 +1,7 @@
 "use client";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { ArrowRightLeft, RefreshCw } from "lucide-react";
-import { BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, KeyValues, Notice, Panel, Segments, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, KeyValues, Notice, Panel, Segments, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthActivityAllowed,adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
@@ -10,7 +10,7 @@ import { exceptionRead,exceptionList,exceptionCommand,exceptionId,exceptionVersi
 import { d1PendingObjectReason } from "@/lib/admin/d-client";
 import { autoForwardStatus,autoForwardPage,AUTO_STATES,AUTO_ERRORS,type AutoNetwork } from "@/lib/admin/cregis-auto-forward";
 import { autoForwardFlagOn, opensTrc20AutoForward, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
-import { LongValue, SwitchTag, usdt } from "./d1-shared";
+import { LongValue, SwitchTag, d1MakerLabel, usdt } from "./d1-shared";
 import type { DCtx } from "./types";
 type Props={canManage:boolean;openActionConfirm:DCtx["openActionConfirm"];onChanged?:()=>void};
 const ROOT="/auto-forward",EMPTY:ExceptionPage={records:[],hasMore:false,nextBeforeId:null};
@@ -83,21 +83,30 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const trc20CauseShort=!status?undefined:!status.configured?"地址配置已撤回":!status.runtimeApproved?"运行总开关没开":"TRC20 链上出款不可用";
   const trc20KeepOn=trc20TargetOnBlock&&`${trc20CauseShort??trc20TargetOnBlock}：保留开启项会被拒绝，两项都选「关」才能提交`;
   const trc20Opens=trc20&&!!status&&opensTrc20AutoForward(status);
-  const approvalBlock=trc20Opens?TRC20_CLOSED:trc20&&status&&(autoForwardFlagOn(status.pendingCollection)||autoForwardFlagOn(status.pendingPayment))
-    ?trc20TargetOnBlock&&`${trc20CauseShort??trc20TargetOnBlock}：留着开启项的提案不能复核通过`:undefined;
+  const pendingOn=status&&(autoForwardFlagOn(status.pendingCollection)||autoForwardFlagOn(status.pendingPayment));
+  const approvalBlock=pendingOn&&status.runtimeApproved===false?"本环境的运行总开关没开，开启类提案现在复核不会通过"
+    :trc20Opens?TRC20_CLOSED:trc20&&pendingOn
+      ?trc20TargetOnBlock&&`${trc20CauseShort??trc20TargetOnBlock}：留着开启项的提案不能复核通过`:undefined;
   const policy=(action:"PROPOSE"|"APPROVE"|"CANCEL"|"PAUSE")=>{
     try{assertOwner(true);if(!status)throw new Error("请刷新配置");
       const held=d1PendingObjectReason(`/cregis${ROOT}/policy${networkQuery}`,{action});if(held)throw new Error(held);
       const current=status,expectedVersion=exceptionVersion(current.version);
       const title=action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"调整自动流程开关":action==="APPROVE"?"复核自动流程开关":"取消自动流程开关提案";
-      const pendingFacts=<Facts><Fact k="网络">{network}</Fact><Fact k="待复核">归集 {current.pendingCollection?"开":"关"} · 付款 {current.pendingPayment?"开":"关"}</Fact><Fact k="发起人">{String(current.makerId)}</Fact><Fact k="理由">{String(current.reason)}</Fact></Facts>;
+      const pendingFacts=<Facts>
+        <Fact k="网络">{network}</Fact>
+        <Fact k="自动归集到 Cregis"><Change from={current.collectionEnabled?"现在开":"现在关"} to={autoForwardFlagOn(current.pendingCollection)?"开":"关"}/></Fact>
+        <Fact k="自动 Cregis 转平台收款钱包"><Change from={current.paymentEnabled?"现在开":"现在关"} to={autoForwardFlagOn(current.pendingPayment)?"开":"关"}/></Fact>
+        <Fact k="发起人">{d1MakerLabel(current.makerName,String(current.makerId),String(current.makerId)===String(owner))}</Fact>
+      </Facts>;
       const proposalReadiness=(collect:boolean,pay:boolean)=>trc20&&(collect||pay)?trc20KeepOn:undefined;
       openActionConfirm({ briefKind: "config",action:action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"提交自动流程开关提案":action==="APPROVE"?"复核自动流程开关":"取消自动流程开关提案",
         title,confirmLabel:action==="PAUSE"?"确认暂停本网络":action==="PROPOSE"?"提交审批":action==="APPROVE"?"确认复核":"确认取消",confirmTone:action==="PAUSE"?"danger":"primary",
         effect:action==="PROPOSE"?approval:<StatusTag tone="progress" filled>立即生效</StatusTag>,
         facts:action==="APPROVE"||action==="CANCEL"?pendingFacts:<Facts><Fact k="网络">{network}</Fact><Fact k="自动归集到 Cregis">{current.collectionEnabled?"开":"关"}</Fact><Fact k="自动 Cregis 转平台收款钱包">{current.paymentEnabled?"开":"关"}</Fact></Facts>,
-        detail:action==="PAUSE"?"停止本网络新的自动资金流程，原单仍继续只读核对。":action==="PROPOSE"?trc20?`TRC20 ${TRC20_CLOSED}，只能关掉开着的开关，不能新开；提案要另一位管理员复核后生效。`:"开启需另一位管理员复核，且本环境的运行总开关已打开。":`待审核：归集 ${current.pendingCollection?"开":"关"} · 付款 ${current.pendingPayment?"开":"关"}。`,
-        completionCopy:action==="PAUSE"?"确认后立即停止本网络新的自动资金流程，已发送的原单继续只读核对。":action==="PROPOSE"?"另一位管理员复核后生效。":"自动流程配置已保存，请核对实际开关",
+        detail:action==="PAUSE"?"停止本网络新的自动资金流程，原单仍继续只读核对。":action==="PROPOSE"?trc20?`TRC20 ${TRC20_CLOSED}，只能关掉开着的开关，不能新开。`:"开启还要本环境的运行总开关已打开。":`理由 ${String(current.reason)}`,
+        completionCopy:action==="PAUSE"?"确认后立即停止本网络新的自动资金流程，已发送的原单继续只读核对。"
+          :action==="PROPOSE"?"复核通过后，本网络之后的入账按所选开关自动归集、转入；已发送的原单照旧只读核对。"
+            :action==="APPROVE"?"复核通过后按新开关生效，本网络之后的入账照新开关处理。":"取消后这个提案作废，开关保持现在的样子。",
         businessForm:action==="PROPOSE"?{kind:"multi-field",requireAnyChange:true,
           feedback:trc20&&trc20TargetOnBlock?form=>{const message=proposalReadiness(form.collect==="true",form.pay==="true");return {message:message??"",invalid:!!message,live:true};}:undefined,
           fields:[
@@ -168,7 +177,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
               <Button size="sm" disabledReason={String(status.makerId)===String(owner)?"发起人不能复核自己的提案":approvalBlock??block} onClick={()=>policy("APPROVE")}>复核自动流程开关</Button>
               <Button size="sm" variant="ghost" disabledReason={block} onClick={()=>policy("CANCEL")}>取消自动流程开关提案</Button>
             </>:undefined}>
-            待复核提案：归集 {status.pendingCollection?"开":"关"} · 付款 {status.pendingPayment?"开":"关"} · 理由 {String(status.reason)}{trc20Opens?` · TRC20 ${TRC20_CLOSED}，不能复核通过`:approvalBlock&&` · ${approvalBlock}`}
+            待复核提案：归集 {autoForwardFlagOn(status.pendingCollection)?"开":"关"} · 付款 {autoForwardFlagOn(status.pendingPayment)?"开":"关"} · 发起人 {d1MakerLabel(status.makerName,String(status.makerId),String(status.makerId)===String(owner))} · 理由 {String(status.reason)}{trc20Opens?` · TRC20 ${TRC20_CLOSED}，不能复核通过`:approvalBlock&&` · ${approvalBlock}`}
           </Notice>}
           <ConfigList label="自动流程开关">
             <ConfigRow name="运行总开关" what="本环境部署时设定，一个开关同时管 BEP20、ERC20、TRC20" when="改部署配置后生效，后台不能改"

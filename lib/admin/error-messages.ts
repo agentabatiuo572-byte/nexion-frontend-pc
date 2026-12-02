@@ -1029,6 +1029,8 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   CREGIS_REFUND_DIFFERENT_CHECKER_REQUIRED: "退款须由另一位有权限的管理员独立复核。",
   CREGIS_REFUND_DISPATCH_RISK_HOLD: "存在尚未解决的资金风险，退款保持待核查，请先处理风险记录。",
   CREGIS_REFUND_STATE_CONFLICT: "退款状态已变化，请刷新原工单，勿重复发款。",
+  CREGIS_REFUND_POLICY_CASE_PENDING: "已有待复核的手续费调整，这次没有提交；等那一条处理完再改。",
+  CREGIS_SWITCH_CASE_PENDING: "已有待复核的开关申请，这次没有提交；等那一条处理完再改。",
   CREGIS_REFUND_PROVIDER_CONFLICT: "供应商原单与退款记录不一致，请保留原单继续调查。",
   CREGIS_REFUND_EVIDENCE_CHANGED: "退款证据已变化，请重新核对原交易。",
   CREGIS_REFUND_SOURCE_NOT_ELIGIBLE: "该笔资金当前不能退款，请核对归属及处置状态。",

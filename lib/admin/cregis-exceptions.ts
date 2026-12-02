@@ -2,7 +2,7 @@ import { financeAdminRequest } from "./d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
-export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null };
+export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null; makerName?: string | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
 
@@ -59,12 +59,23 @@ export function exceptionObject(value: unknown): ExceptionRecord {
   return value as ExceptionRecord;
 }
 
+export function parseCregisMakerName(value: unknown, invalid: () => never): string | null | undefined {
+  if (value === undefined || value === null || (typeof value === "string" && value.trim())) return value;
+  return invalid();
+}
+
+export function exceptionMakerRecord(value: unknown): ExceptionRecord {
+  const row = exceptionObject(value);
+  const makerName = parseCregisMakerName(row.makerName, () => { throw new Error("收到的数据不完整，已停止显示"); });
+  return makerName === undefined ? row : { ...row, makerName };
+}
+
 export function exceptionPage(value: unknown, userField?: string): ExceptionPage {
   const row = exceptionObject(value);
   const invalid = () => { throw new Error("异常资金列表读取异常"); };
   if (!Array.isArray(row.records) || typeof row.hasMore !== "boolean"
       || !(row.nextBeforeId === null || typeof row.nextBeforeId === "string")) return invalid();
-  const records = row.records.map(exceptionObject);
+  const records = row.records.map(exceptionMakerRecord);
   records.forEach(record => exceptionId(record.id));
   if (row.hasMore && (records.length === 0 || exceptionId(row.nextBeforeId) !== records.at(-1)?.id))
     throw new Error("异常资金分页读取异常");
@@ -91,7 +102,7 @@ export async function exceptionRead(path: string, scope?: ExceptionRequestScope)
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}`, { bankManualAuthEpoch: scope?.authEpoch });
   scope?.assertOwner();
-  return exceptionObject(response);
+  return /^\/refunds\/cases\/[1-9]\d*$/.test(path) ? exceptionMakerRecord(response) : exceptionObject(response);
 }
 
 export async function exceptionList(path: string, beforeId?: string, scope?: ExceptionRequestScope): Promise<ExceptionPage> {

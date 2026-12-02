@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { User } from "lucide-react";
 import { useRef } from "react";
 import { Cell, Explain, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -19,9 +20,11 @@ const nickOf = (row: D1UserIdentity) => row.nickname?.trim() || undefined;
 /** 没有昵称写弱化的「—」（TX-31），看得见但不和真实昵称一样重。 */
 export const NoNick = () => <span className="d1-none">—</span>;
 
-/** 旁边有名字，读屏不读头像（CP-51）；只读展示：读不到图只露首字，不出重试。 */
+/** 旁边有名字，读屏不读头像（CP-51）；只读展示：读不到图只露首字，不出重试。没有昵称时圆里放人形图标，不拿「用户」两字的首字充数。 */
 function UserAvatar({ row, size }: { row: D1UserRow; size: number }) {
-  return <span className="d1-user-avatar"><SupportAvatar readOnly name={nickOf(row) || "用户"} path={row.avatarRef ?? undefined} size={size} /></span>;
+  const nick = nickOf(row);
+  return <span className="d1-user-avatar"><SupportAvatar readOnly name={nick || "用户"} path={row.avatarRef ?? undefined} size={size}
+    placeholder={nick ? undefined : <User aria-hidden size={Math.round(size * 0.5)} strokeWidth={1.75} />} /></span>;
 }
 
 /** 有一行带专属客服的键就是新后端，整列出现；旧后端整列不出（同 D4）。 */
