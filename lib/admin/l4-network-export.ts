@@ -169,8 +169,11 @@ export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: L
     } catch (error) {
       assertFinanceExportSession(isCurrent);
       const failure = error as { status?: number; reasonCode?: string } | null;
-      const permissionDenied = failure?.status === 403 && failure.reasonCode === "PERMISSION_DENIED";
-      if (permissionDenied || isUnmaskedFinanceExportForbidden(error) || isExplicitRejection(error)) {
+      // OpsBiController's @PreAuthorize denial is serialized by GlobalExceptionHandler
+      // before downloadToken runs. The service's own permission check also precedes token creation.
+      const permissionDenied = failure?.status === 403
+        && (failure.reasonCode === "PERMISSION_DENIED" || failure.reasonCode === "无权限访问");
+      if (permissionDenied || isUnmaskedFinanceExportForbidden(error) || (failure?.status !== 403 && isExplicitRejection(error))) {
         grants.forget(reportId, key);
         if (permissionDenied) announcePermissionDenied(failure.reasonCode);
         throw error;
