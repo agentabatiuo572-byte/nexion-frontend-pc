@@ -44,7 +44,7 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
     setConflict({ reading: true });
     const comparisons = await m.refreshYieldBinding();
     const latest = comparisons?.find(current => current.configKey === row.configKey
-      && current.bindingRevision != null && row.bindingRevision != null && current.bindingRevision > row.bindingRevision);
+      && current.bindingRevision != null && current.bindingRevision !== row.bindingRevision);
     setConflict({ reading: false, latest });
   };
   const showActions = m.showYieldSkuActions;
@@ -119,6 +119,21 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
     })()}
     {confirm && (() => {
       const { row, sku } = confirm, scope = scopeOf(row), slot = slotName(row.configKey);
+      const original = m.pending.find(record => record.scope === scope);
+      const current = ready ? rows.find(item => item.configKey === row.configKey) : undefined;
+      const changed = current?.bindingRevision != null && current.bindingRevision !== row.bindingRevision;
+      const latest = changed ? current : conflict?.latest;
+      const reading = ctx.e2Loading || !!conflict?.reading;
+      const reread = () => { if (conflict) void readConflict(row); else void ctx.refreshE2(); };
+      const refusal = original ? undefined : reading ? {
+        message: "正在加载最新内容。", retryRead: reread, reading,
+      } : latest ? {
+        message: "这个对比位已被别人改过，页面已换成最新内容，请重新选择商品。",
+      } : conflict ? {
+        message: "这个对比位已被别人改过，最新内容没读到。", retryRead: reread,
+      } : current?.bindingRevision == null ? {
+        message: ctx.e2Error ?? (ready ? "这一位缺少绑定记录，暂时不能更换，请联系技术支持。" : "对比位数据不完整，请重新读取。"), retryRead: reread,
+      } : undefined;
       const before = currentBinding(row), effect = bindingEffect(row);
       // 提交给审批的前后值同一种写法：名称 · 编号 · USDT/天 · UVT/天。
       const beforeValue = row.available ? `${row.label} · ${row.productNo} · ${row.dailyUsdtText} USDT/天 · ${row.dailyNexText} UVT/天` : row.productNo ? `${row.productNo} · 已下架或收益不完整` : "未选商品";
@@ -136,24 +151,15 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
         </Facts>}
         content={<Fold inset title="技术信息" summary="提交时核对有没有被别人改过"><Facts><Fact k="修改序号">{String(row.bindingRevision ?? "—")}</Fact></Facts></Fold>}
         getPendingReason={() => m.pendingReason(scope)} onClose={() => setConfirm(null)}
-        refusal={conflict ? {
-          message: conflict.latest ? "这个对比位已被别人改过，页面已换成最新内容，请重新选择商品。"
-            : conflict.reading ? "正在加载最新内容。" : "这个对比位已被别人改过，最新内容没读到。",
-          retryRead: conflict.latest ? undefined : () => void readConflict(row),
-          reading: conflict.reading,
-        } : undefined}
-        onBack={() => { setConfirm(null); setPick({ row: conflict?.latest ?? ctx.yieldComparisons.find(current => current.configKey === row.configKey) ?? row, skuId: "" }); }}
+        refusal={refusal}
+        onBack={() => { setConfirm(null); setPick({ row: latest ?? current ?? row, skuId: "" }); }}
         onConfirm={async reason => {
-          const original = m.pending.find(r => r.scope === scope);
           let receipt: E6WriteReceipt | undefined;
           if (original) receipt = await m.send(original, true);
           else {
             const spec = buildE6OnboardingYieldSkuProposal(row, sku.id);
             if (!spec) throw new Error("这一位缺少绑定记录，暂时不能更换，请联系技术支持。");
-            if (!ready || ctx.yieldComparisons.find(current => current.configKey === row.configKey)?.bindingRevision !== row.bindingRevision) {
-              await readConflict(row);
-              return;
-            }
+            if (refusal) return;
             try {
               receipt = await m.proposal(scope, "tiers", { ...spec, action: `更换引导对比商品 · ${slot}`, beforeValue, afterValue, reason });
             } catch (failure) {

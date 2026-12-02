@@ -1341,7 +1341,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     }
     const read = await refreshSavedCommands([record], !ticket || ticket.status === "approved");
     closeRecovery(record);
-    if (!read) throw new Error(ticket ? `${h4TicketResult(ticket)}，最新数据加载失败` : "已保存，但最新数据加载失败");
+    // 抽奖这一期还没读回核对时不说「已保存」，和页上「保存结果待核对」同一句（P32b、DT-13）。
+    const stored = confirmedH4Saves().find(row => row.commandKey === record.commandKey) ?? record;
+    if (!read) throw new Error(ticket ? `${h4TicketResult(ticket)}，最新数据加载失败` : h4RaffleSaveNeedsVerification(stored) ? `${RAFFLE_SAVE_PENDING}，这一期没读到` : "已保存，但最新数据加载失败");
     if (!ticket) toast("原操作已保存");
   };
   const confirmRecovery: typeof h4PendingConfirmRecovery = (record, onSaved, onRejected) => {
@@ -1545,7 +1547,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
 
     </ul>}>关闭或刷新页面不会重新提交。时间为{businessZone().label}。</Notice>}
     {stale && <Notice tone="warn" title={`没有保存：别人先改过（${stale}）`} action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>{error ? "最新值没读到；重试读取成功后再核对，你填的还在。" : "已读到最新值，你填的还在，核对后再提交。"}</Notice>}
-    {(confirmed.length > 0 || released.length > 0) && <Notice tone="warn" title={raffleChecks.length ? RAFFLE_SAVE_PENDING : confirmed.length ? "已保存，但最新数据加载失败" : displayAdminError(new Error("H4_REFRESH_REQUIRED"))} action={<Button size="sm" loading={loading} onClick={() => void refreshSavedCommands(confirmed, true, released)}>重新读取</Button>}>
+    {(confirmed.length > 0 || released.length > 0) && <Notice tone="warn" title={[raffleChecks.length > 0 && RAFFLE_SAVE_PENDING, savedUnread.length > 0 && "已保存，但最新数据加载失败"].filter(Boolean).join("；") || displayAdminError(new Error("H4_REFRESH_REQUIRED"))} action={<Button size="sm" loading={loading} onClick={() => void refreshSavedCommands(confirmed, true, released)}>重新读取</Button>}>
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}重新读取这一期后才能确认是否保存，之前不能再改。`}
       {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。重新读取成功后才能再改。`}
     </Notice>}

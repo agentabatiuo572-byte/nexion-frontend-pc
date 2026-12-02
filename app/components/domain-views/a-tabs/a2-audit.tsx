@@ -45,7 +45,7 @@ import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNot
  * - 记录只追加：没有改、删记录的接口，页面也不给入口。所有写操作都要填理由。
  */
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowLeft, ClipboardList, CloudOff, Coins, Copy, Download, FileText, Flame, History, Inbox, ListChecks, Lock, RefreshCw, SearchX, Siren, SlidersHorizontal, Users } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
@@ -286,26 +286,43 @@ function approvalCoverageMode(w: A2OperationRow) {
   if (w.amplifies) return "amplifies";
 }
 
+type V8TemplateRead = { readerId: number } & (
+  { status: "loading" | "empty" } | { status: "ready" | "error"; text: string }
+);
+
 function V8PromotionRewardFact() {
   const readerId = useAdminAuth(s => s.session?.authorities.includes("network_f1_read") ? s.session.adminId : undefined);
-  const [reward, setReward] = useState<{ readerId: number; text: string }>();
+  const [reward, setReward] = useState<V8TemplateRead>();
+  const readId = useRef(0);
 
-  useEffect(() => {
+  const readTemplate = useCallback(() => {
     if (readerId === undefined) return;
-    let active = true;
+    const id = ++readId.current;
+    setReward({ readerId, status: "loading" });
     void fetchF1VRankOverview().then(overview => {
+      if (id !== readId.current) return;
       const rank = overview.rows.find(row => row.v === "V8");
-      if (!active || !rank) return;
-      const rewards = rank.rewards.map(item => {
+      const rewards = rank?.rewards.map(item => {
         const { main, unit, missing } = rewardText(item, overview);
         return missing ? "—" : unit ? `${main} ${unit}` : main;
-      });
-      setReward({ readerId, text: rewards.length ? `${rewards.join("、")}（现在的模板，执行时按当时的配置；以前到过 V8 的不再发）` : "没有晋级奖励" });
-    }).catch(() => { if (active) setReward(undefined); });
-    return () => { active = false; };
+      }) ?? [];
+      setReward(rewards.length ? { readerId, status: "ready", text: rewards.join("、") } : { readerId, status: "empty" });
+    }).catch(error => {
+      if (id === readId.current) setReward({ readerId, status: "error", text: displayAdminReadError(error) });
+    });
   }, [readerId]);
+  useEffect(() => {
+    readTemplate();
+    return () => { readId.current += 1; };
+  }, [readTemplate]);
 
-  return <Fact k="V8 晋级奖励 · 首次到达发给本人">{reward && reward.readerId === readerId ? reward.text : "—"}</Fact>;
+  const current = reward?.readerId === readerId ? reward : undefined;
+  const source = "（现在的模板，执行时按当时的配置；以前到过 V8 的不再发）";
+  const text = readerId === undefined ? "晋级奖励模板 · 无权限"
+    : !current || current.status === "loading" ? "正在加载…"
+    : current.status === "error" ? <>晋级奖励模板加载失败 · {current.text}{" "}<InlineRetry onRetry={readTemplate} /></>
+    : (current.status === "ready" ? current.text : "没有晋级奖励") + source;
+  return <Fact k="V8 晋级奖励 · 首次到达发给本人">{text}</Fact>;
 }
 
 function v8PromotionFacts(ticket: A2OperationRow) {
@@ -2164,7 +2181,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
         else if (result) toast(`已确认：${record.label}，${f4ApprovalResultText(result)}`, result.status === "NOT_EXECUTED" ? "info" : "success");
         else if (f4Payout) toast(`已确认：${record.target} 已批准，${F4_RESULT_UNREADABLE}`, "info");
-        else if (record.kind !== "export" && record.kind !== "retention") toast(`已确认：${record.label}${sealed ? "，这版已封存" : "已生效"}`, "success");
+        // 决定类和「查询原操作」同一句「已确认：单号 已批准」：批准不等于生效，草稿批准后只建草稿、排程到点才生效（OP-61、DT-13）。
+        else if (isDecisionKind(record.kind)) toast(`${DECISION_DONE(DECISION_VERB[record.kind], record.target)}${sealed ? "，这版已封存" : ""}`, "success");
+        else if (record.kind !== "export" && record.kind !== "retention") toast(`已确认：${record.label}已生效`, "success");
       } else notePending(record, "重试的结果仍然未知，原记录继续保留。");
     } catch (cause) {
       if (record.kind === "export") {
