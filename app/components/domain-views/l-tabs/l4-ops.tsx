@@ -263,7 +263,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     return record;
   };
 
-  const settleTreeFailure = (record: PendingL4NetworkExport, result: LNetworkTreeExportResult) => {
+  const settleTreeFailure = (record: PendingL4NetworkExport, result: Pick<LNetworkTreeExportResult, "reportId" | "reason">) => {
     l4NetworkCommands.forget(record.fingerprint, record.commandKey);
     syncTree();
     setTreeDraft(record);
@@ -301,16 +301,16 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       if (result.rowCount !== record.result.rowCount || record.result.status === "READY" && result.status === "PENDING_CONFIRM") {
         throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
+      if (result.status === "FAILED") {
+        settleTreeFailure(record, result);
+        await latestContext.current.reloadBi?.();
+        return;
+      }
       const priorPolicy = record.result.maskingPolicy;
       const downloadBlocked = record.result.downloadBlocked || result.downloadBlocked;
       const conflict = downloadBlocked || (!!priorPolicy && !!result.maskingPolicy && result.maskingPolicy !== priorPolicy);
       const masking = financeExportMaskingResult(record.request.masked, downloadBlocked ? "NONE" : priorPolicy ?? result.maskingPolicy,
         conflict ? "conflict" : result.maskingStatus);
-      if (result.status === "FAILED" && masking.maskingStatus === "confirmed") {
-        settleTreeFailure(record, { ...result, status: "FAILED" });
-        await latestContext.current.reloadBi?.();
-        return;
-      }
       if (result.status === "EXPIRED" || result.status === "PENDING" || result.status === "GENERATING") {
         saveTree({ ...record, result: { ...record.result, ...masking, downloadBlocked }, reportStatus: result.status });
         return;
@@ -498,7 +498,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
               throw error;
             }
             if (!isCurrent()) return;
-            if (result.status === "FAILED" && result.maskingStatus === "confirmed") {
+            if (result.status === "FAILED") {
               settleTreeFailure(record, result);
               ctx.closeActionConfirm?.();
               await latestContext.current.reloadBi?.();

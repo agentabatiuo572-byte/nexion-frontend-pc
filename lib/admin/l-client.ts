@@ -34,7 +34,7 @@ export type LReportView = {
   fields: string;
   rowCount: number;
   containsPii: boolean;
-  maskingPolicy: string;
+  maskingPolicy: LReportMaskingPolicy | undefined;
   status: string;
   note?: string;
   lastAction?: string;
@@ -288,7 +288,7 @@ function normalizeReport(row: Record<string, unknown>): LReportView {
     fields: str(row.fields),
     rowCount: num(row.rowCount),
     containsPii: bool(row.containsPii),
-    maskingPolicy: str(row.maskingPolicy),
+    maskingPolicy: normalizeReportMaskingPolicy(row.maskingPolicy),
     status: str(row.status, "GENERATING").toUpperCase(),
     note: str(row.note),
     lastAction: str(row.lastAction),
@@ -316,7 +316,7 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
 function reportToTask(report: LReportView): LExportTask {
   const status = report.status.toUpperCase();
   const normalizedType = report.type.trim().toUpperCase();
-  const policy = normalizeReportMaskingPolicy(report.maskingPolicy);
+  const policy = report.maskingPolicy;
   const networkTree = normalizedType === "NETWORK_TREE";
   const mask = !networkTree || isL4NetworkMaskingPolicy(policy) || policy === "DECRYPTED" ? policy : undefined;
   const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number])
@@ -789,7 +789,7 @@ export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8)
   let raw: Record<string, unknown>;
   try { raw = assertL5TaskPageContract(result); }
   catch { throw new Error(formatAdminApiError("L5_TASK_RESPONSE_INVALID", "L5_TASK_RESPONSE_INVALID")); }
-  const page = raw as unknown as AdminPage<LReportView>;
+  const page = normalizePage(raw, normalizeReport);
   return {
     total: page.total,
     pageNum: page.pageNum,
@@ -1035,7 +1035,7 @@ export async function fetchL4NetworkReport(
   reportId: string, request: { period: string; depth: number; masked?: boolean },
 ): Promise<L4NetworkReportReceipt> {
   const report = rec(await apiRequest<unknown>(`/export/${encodeURIComponent(reportId)}`));
-  const masking = l4NetworkMasking(report.maskingPolicy, request.masked);
+  const masking = l4NetworkMasking(report.status === "FAILED" ? undefined : report.maskingPolicy, request.masked);
   if (report.reportId !== reportId || report.type !== "NETWORK_TREE" || report.format !== "CSV"
     || report.scope !== `period=${request.period};depth=${request.depth}`
     || (report.status !== "PENDING_CONFIRM" && report.status !== "READY" && report.status !== "FAILED"
@@ -1104,7 +1104,7 @@ export const lBiActions: LBiActions = {
       },
     }).then((value) => {
       const result = rec(value);
-      const masking = l4NetworkMasking(result.maskingPolicy, query.masked);
+      const masking = l4NetworkMasking(result.status === "FAILED" ? undefined : result.maskingPolicy, query.masked);
       // exportNetworkTreeOnce returns these fields, not an A2 proposal envelope.
       if (typeof result.reportId !== "string" || !/^L4TREE-[A-Z0-9]{8}$/.test(result.reportId)
         || (result.status !== "READY" && result.status !== "PENDING_CONFIRM" && result.status !== "FAILED")

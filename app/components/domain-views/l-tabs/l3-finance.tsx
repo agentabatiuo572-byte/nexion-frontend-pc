@@ -146,7 +146,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       syncDetail();
       return;
     }
-    if (receipt.status === "READY" && masking.maskingStatus !== "confirmed") {
+    const noFile = receipt.status === "READY" && receipt.snapshotAvailable !== true;
+    if (receipt.status === "READY" && receipt.snapshotAvailable === true && masking.maskingStatus !== "confirmed") {
       l3DetailCommands.remember(record.fingerprint, record.commandKey, {
         owner: record.owner, request: record.request, reportId: receipt.reportId, masking,
       });
@@ -158,7 +159,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     syncDetail();
     const legacyPending = receipt.status === "PENDING_CONFIRM" || receipt.status === "PENDING_SPLIT_CONFIRM";
     const failed = receipt.status === "FAILED";
-    const noFile = receipt.status === "READY" && receipt.snapshotAvailable === false;
     setDetailDraft(failed || noFile ? record : null);
     setOutcome({
       kind: failed ? "detail-failed" : noFile ? "detail-no-file" : legacyPending ? "detail-submitted" : "detail-ready",
