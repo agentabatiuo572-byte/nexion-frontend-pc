@@ -105,6 +105,8 @@ import { recoveryNext } from "@/lib/admin/recovery-next";
 import { displayAdminError, displayAdminReadError, formatAdminApiError, UNMAPPED_ADMIN_ERROR_TEXT } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
+import { adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
+import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import type { CoverageSnapshot } from "../design-kit";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
@@ -1031,6 +1033,11 @@ function isA2ExportMaskingForbidden(error: unknown) {
   return backendCode(error) === "EXPORT_UNMASKED_FORBIDDEN" && (error as { status?: number }).status === 403;
 }
 
+function a2ExportReplayRejection(error: unknown) {
+  const code = backendCode(error);
+  if ((code === "EXPORT_UNMASKED_FORBIDDEN" || code === "A2_EXPORT_SCOPE_CHANGED") && (error as { status?: number }).status === 403) return code;
+}
+
 /**
  * 后端按业务权限拒绝批准、驳回（validateProposal 回的 A2_BUSINESS_PERMISSION_DENIED:权限码）：写清是权限不够、单子没动，带上后端给的权限码。
  * 这是带原因码的明确拒绝，首次提交照常丢号，不算结果未知（第五轮）。其他专项审批的拒绝码已有各自的中文。
@@ -1259,8 +1266,16 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
   const canExport = canAccessA2Export(principal.authorities);
   const exportAdminId = session?.adminId;
+  const exportAuthEpoch = useAdminAuth(state => state.authEpoch);
+  const isExportSessionCurrent = () => {
+    const auth = useAdminAuth.getState();
+    return exportAdminId !== undefined && auth.session?.adminId === exportAdminId && auth.authEpoch === exportAuthEpoch
+      && auth.isAuthenticated && !auth.logoutPending && !auth.logoutUnknown && adminAuthActivityAllowed()
+      && canAccessA2Export(auth.session.authorities);
+  };
   const [exportMaskingCapability, setExportMaskingCapability] = useState<{ adminId: number; selectable: boolean; failed?: boolean }>();
   const [exportMaskingRead, setExportMaskingRead] = useState(0);
+  const exportMaskingRefreshing = exportMaskingRead > 0 && exportMaskingCapability === undefined;
   const canSelectExportMasking = canExport && exportMaskingCapability?.adminId === exportAdminId && exportMaskingCapability?.selectable === true;
   const exportMaskingAvailable = useRef(canSelectExportMasking);
   exportMaskingAvailable.current = canSelectExportMasking;
@@ -1339,7 +1354,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const [pendingCommands, setPendingCommands] = useState<A2PendingCommand[]>([]);
   const [pendingNotes, setPendingNotes] = useState<Record<string, { text: string; check?: DecisionCheck }>>({});
   const decisionRetryRefusals = useRef(new Map<string, string>());
-  const [retryRejected, setRetryRejected] = useState<string[]>([]);
+  const [retryRejectedInView, setRetryRejected] = useState<string[]>([]);
+  const retryRejected = [...retryRejectedInView, ...pendingCommands.filter(record => record.kind === "export" && record.replayRejection).map(record => record.commandKey)];
   const [releasing, setReleasing] = useState<A2PendingCommand | null>(null);
 
   /* 抽屉 */
@@ -1689,7 +1705,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
    * 这张单在确认前不能再处理（OP-93）。接口成功但读回看不到目标结果，也算结果未知（OP-88）。
    * 重试的是保留下来的原命令时这里不丢号，由 retryPending 按命令类型决定结案还是待人核实（CP-33）。成功并读回到目标状态才解除。
    */
-  const sendCommand = async <T,>(scope: string, extra: A2PendingExtra, prefix: string, send: (key: string) => Promise<T>, confirm: (result: T) => Promise<boolean>): Promise<"ok" | "unknown"> => {
+  const sendCommand = async <T,>(scope: string, extra: A2PendingExtra, prefix: string, send: (key: string) => Promise<T>, confirm: (result: T) => Promise<boolean>, isCurrent = () => true): Promise<"ok" | "unknown"> => {
     const unknownToast = isDecisionKind(extra.kind) ? DECISION_UNKNOWN_TOAST : UNKNOWN_TOAST;
     const retained = a2Commands.get(scope);
     const key = retained ?? createA2CommandKey(prefix);
@@ -1705,20 +1721,29 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       try {
         result = await send(key);
       } catch (cause) {
+        if (!isCurrent()) return "unknown";
         const unknown = isA2OutcomeUncertainError(cause);
         const retentionRefused = extra.kind === "retention" && isExplicitRejection(cause)
           && ["RETENTION_PARAMETERS_STALE", "RETENTION_EXPECTED_MONTHS_REQUIRED"].includes((cause as { backendMessage?: string }).backendMessage ?? "");
         if (!unknown && (!retained || retentionRefused)) a2Commands.forget(scope, key);
+        if (retained && extra.kind === "export") {
+          const refusal = a2ExportReplayRejection(cause);
+          if (refusal) a2Commands.markReplayRejected(scope, key, refusal);
+        }
         syncPending();
+        if (!retained && extra.kind === "export" && isA2ExportMaskingForbidden(cause)) throw cause;
         if (retentionRefused) {
           ctx.closeActionConfirm?.();
           await refreshRetentionPreview();
         }
         await refreshAfterWrite();
+        if (!isCurrent()) return "unknown";
         if (unknown) { toast(unknownToast, "warn"); return "unknown"; }
         throw cause;
       }
+      if (!isCurrent()) return "unknown";
       const confirmed = await confirm(result).catch(() => false);
+      if (!isCurrent()) return "unknown";
       if (!confirmed) { syncPending(); toast(unknownToast, "warn"); return "unknown"; }
       a2Commands.forget(scope, key);
       syncPending();
@@ -1821,6 +1846,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   /** 导出：理由、已应用的筛选、命令号先存好再发；下载到文件才算完成（M2）。 */
   const runExport = async (reason: string, filter: A2AuditFilter, masked: boolean | undefined, by = operator) => {
+    if (!isExportSessionCurrent()) return "unknown";
     const box: { fileName?: string } = {};
     const outcome = await sendCommand(
       "export",
@@ -1828,9 +1854,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       "a2-audit-export",
       async (key) => {
         try {
-          return await exportA2Audit(reason, normalizeA2AuditFilter(filter), key, masked);
+          return await exportA2Audit(reason, normalizeA2AuditFilter(filter), key, masked, isExportSessionCurrent);
         } catch (error) {
-          if (isA2ExportMaskingForbidden(error) && useAdminAuth.getState().session?.adminId === exportAdminId) {
+          if (isA2ExportMaskingForbidden(error) && isExportSessionCurrent()) {
             exportMaskingAvailable.current = false;
             setExportMaskingCapability(undefined);
             setExportResult(undefined);
@@ -1847,8 +1873,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         void refreshAfterWrite();
         return true;
       },
+      isExportSessionCurrent,
     );
-    if (outcome === "ok" && box.fileName) toast(`已下载 ${box.fileName}`, "success");
+    if (isExportSessionCurrent() && outcome === "ok" && box.fileName) toast(`已下载 ${box.fileName}`, "success");
     return outcome;
   };
 
@@ -1970,6 +1997,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     return block && d5Trc20Reason(block, true);
   };
   const retryBlock = (record: A2PendingCommand) => {
+    if (record.kind === "export" && record.replayRejection) return RETRY_REJECTED_TEXT;
     const notFound = pendingNotes[record.commandKey]?.check === "notFound";
     const next = recoveryNext({
       expired: isRetryExpired(record),
@@ -1993,6 +2021,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
    * 登录、权限、超时、限流、IDEMPOTENCY_* 只更新说明，原命令和锁都留着（M1、OP-153）。
    */
   const retryPending = async (record: A2PendingCommand) => {
+    if (record.kind === "export" && (!isExportSessionCurrent()
+      || a2Commands.list().some(saved => saved.commandKey === record.commandKey && saved.replayRejection))) return;
     const blocked = retryBlock(record);
     if (blocked) { notePending(record, blocked); return; }
     if (!a2Commands.isDurablyStored(record.fingerprint, record.commandKey)) {
@@ -2012,6 +2042,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         : record.kind === "retention" ? { outcome: await runRetention(record.reason, record.expectedRetentionMonths, record.operator) }
           : record.kind === "export" ? { outcome: await runExport(record.reason, record.filter ?? {}, record.masked, record.operator) }
             : await runDecision(record.kind, ticketLike, record.reason, record.operator);
+      if (record.kind === "export" && !isExportSessionCurrent()) return;
       // 导出和清理自己会提示「已下载」「清理完成」，不再多弹一条。
       if (outcome === "ok") {
         if (isDecisionKind(record.kind)) clearDecisionPendingNote(record);
@@ -2026,6 +2057,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         else if (record.kind !== "export" && record.kind !== "retention") toast(`已确认：${record.label}${sealed ? "，这版已封存" : "已生效"}`, "success");
       } else notePending(record, "重试的结果仍然未知，原记录继续保留。");
     } catch (cause) {
+      if (record.kind === "export" && !isExportSessionCurrent()) return;
       if (isPermissionDenied(cause)) announcePermissionDenied();
       const code = backendCode(cause);
       const approvalReason = cause instanceof F4ApprovalBlockedError ? `${f4ResultReason(cause.result)}，批准没有执行`
@@ -2036,7 +2068,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         toast(why, "error");
         return;
       }
-      const rejected = isExplicitRejection(cause) || (record.kind === "export" && isA2ExportMaskingForbidden(cause));
+      const rejected = isExplicitRejection(cause) || (record.kind === "export" && !!a2ExportReplayRejection(cause));
       if ((rejected || (cause as { f5StatusRejected?: boolean })?.f5StatusRejected === true) && isDecisionKind(record.kind)) {
         const monthlyTarget = record.kind === "approve" && ["MONTHLY_TARGET_POOL_INELIGIBLE", "MONTHLY_TARGET_REWARD_OUT_OF_RANGE"].includes(code);
         if (monthlyTarget) {
@@ -2623,7 +2655,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const exportPending = pendingCommands.some((record) => record.kind === "export");
   const exportBlock = !canExport ? undefined
     : exportPending ? "导出有一次结果未知，先到页面上方核对"
-      : recordsLoading ? "操作记录还在读取，读完再导出"
+      : recordsLoading || exportMaskingRefreshing ? "操作记录还在读取，读完再导出"
         : recordsError || !records ? "操作记录读取失败，暂不能导出"
           : logRows.length === 0 ? "当前筛选没有可导出的记录" : undefined;
 
@@ -2642,6 +2674,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const filter = appliedRef.current;
     const scope = appliedText(filter);
     openActionConfirm({
+      recoverySlot: "export",
       briefKind: "export",
       title: "导出操作记录",
       action: "导出操作记录",
@@ -2660,11 +2693,19 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       reasonMax: 200,
       confirmLabel: "确认导出",
       run: async (reason) => {
-        if (a2Commands.get("export")) return false;
-        const current = useAdminAuth.getState().session;
-        if (current?.adminId !== exportAdminId || !canAccessA2Export(current?.authorities ?? [])) throw new Error("ACCESS_DENIED");
+        if (!isExportSessionCurrent() || exportMaskingRefreshing || a2Commands.get("export")) return false;
         const masked = canSelectExportMasking && exportMaskingAvailable.current ? exportMasked.current : undefined;
-        await runExport(reason, filter, masked);
+        try {
+          await runExport(reason, filter, masked);
+        } catch (error) {
+          if (!isExportSessionCurrent()) return false;
+          if (!isA2ExportMaskingForbidden(error)) throw error;
+          setExportMasked(false);
+          ctx.closeActionConfirm?.("export");
+          announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+          return false;
+        }
+        if (!isExportSessionCurrent()) return false;
       },
     });
   };

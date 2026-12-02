@@ -1,5 +1,6 @@
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { parseExportMaskingHeader } from "@/lib/admin/export-masking";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { auditActionFieldLabel } from "./audit-action-names";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { H2_BUY_LIST_ACTION } from "./h2-trial-purchase";
@@ -1359,7 +1360,7 @@ export async function createA2OperationProposal(input: {
  * 导出也是带命令号的写操作（后端按命令号存导出结果和这次导出的记录）。传了 commandKey 时失败按和其他写操作同一口径分：
  * 没发出去或没读到回复、5xx、幂等处理中算结果未知（A2OutcomeUncertainError，原号保留）；带原因码的 4xx 是明确拒绝。
  */
-export async function exportA2Audit(reason: string, filter: Record<string, unknown>, commandKey?: string, masked?: boolean) {
+export async function exportA2Audit(reason: string, filter: Record<string, unknown>, commandKey?: string, masked?: boolean, canDeliver?: () => boolean) {
   const key = commandKey ?? idempotencyKey("a2-audit-export");
   let response: Response;
   try {
@@ -1377,7 +1378,8 @@ export async function exportA2Audit(reason: string, filter: Record<string, unkno
   if (!response.ok || (contentType !== "text/csv" && contentType !== "application/vnd.ms-excel")) {
     const result = (await response.json().catch(() => null)) as ApiResult<unknown> | null;
     const maskingForbidden = response.status === 403 && result?.message === "EXPORT_UNMASKED_FORBIDDEN";
-    if (commandKey && !maskingForbidden && (!result || isIdempotencyOutcomeOpen(result.message) || outcomeStaysUnknown(response.status, result.code)
+    if (commandKey && !maskingForbidden && (!result || response.status === 408 || result.code === 408
+      || isIdempotencyOutcomeOpen(result.message) || outcomeStaysUnknown(response.status, result.code)
       || response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown")) {
       throw new A2OutcomeUncertainError(formatAdminApiError(result?.message, `A2_REQUEST_OUTCOME_UNKNOWN_${response.status}`), commandKey);
     }
@@ -1401,6 +1403,7 @@ export async function exportA2Audit(reason: string, filter: Record<string, unkno
     response.headers.get("Content-Disposition"),
     `a2-audit-${Date.now()}.${extension}`,
   );
+  if (canDeliver && !canDeliver()) throw new AdminAuthEpochChangedError();
   downloadBlob(blob, fileName);
   return { fileName, size: blob.size, masking };
 }
