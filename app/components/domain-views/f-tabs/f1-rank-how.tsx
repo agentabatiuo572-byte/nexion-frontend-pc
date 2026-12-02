@@ -1,19 +1,22 @@
 "use client";
 
 /**
- * F1 的「App 等级说明」：左边编辑、右边看 App 上的样子；草稿和已发布分开写。
- * 读、写、校验和共用的 PublishedContentEditor（kind="rankHow"）一样：GET/PUT /api/admin/teams/rank-policy，
- * F1 发布前额外检查旧规则变量，草稿仍可保存。
+ * F1 的「App 等级说明」：左边编辑、右边看 App 上的样子。保存草稿和发布是两个动作（BUG-724，02 OP-24、OP-26）：
+ * 编辑中的内容只能存成草稿；发布只发已保存的草稿，打开发布框时先读回核对，一致才能确认。
+ * 读、写和共用的 PublishedContentEditor（kind="rankHow"）一样：GET/PUT /api/admin/teams/rank-policy；
+ * 已保存的草稿里有旧规则变量时不能发布，草稿仍可保存。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BookOpenText, CircleHelp, Plus, RefreshCw, Smartphone, Trash2 } from "lucide-react";
-import { BlockState, Button, Explain, Field, Fold, Input, Notice, Panel, Segments, Select, StatusTag, Textarea, ListTime } from "@/app/components/rd";
+import { BookOpenText, CircleHelp, Plus, RefreshCw, ShieldCheck, Smartphone, Trash2, Upload, Zap } from "lucide-react";
+import { BlockState, Button, Change, Explain, Fact, Facts, Field, Fold, Input, KeepText, Modal, Notice, Panel, Segments, Select, StatusTag, Textarea, ListTime } from "@/app/components/rd";
+import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { businessZone } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchRankHowPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
-import { pendingF1RankHow, queryF1RankHow, saveF1RankHow, type F1RankHowComparison } from "@/lib/admin/f1-rank-how-save";
+import { pendingF1RankHow, publishF1RankHowDraft, queryF1RankHow, readF1RankHowDraftForPublish, saveF1RankHowDraft, type F1RankHowComparison } from "@/lib/admin/f1-rank-how-save";
+import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import type { F1VRankRow } from "@/lib/admin/f1-client";
 
 type Row = Record<string, unknown>;
@@ -37,35 +40,35 @@ const SLOT_NAMES: Record<string, string> = {
 function slots(value: string) {
   return value.split(/(\{[A-Za-z]+\})/).map((part, index) => {
     const key = /^\{([A-Za-z]+)\}$/.exec(part)?.[1];
-    return key ? <span key={index} className="f1-how-slot" title={key === LEGACY_REFERRAL_SLOT ? "旧变量，发布前请移除" : `App 上换成实时数据：${SLOT_NAMES[key] ?? key}`}>{SLOT_NAMES[key] ?? key}</span> : part;
+    return key ? <span key={index} className="f1-how-slot" data-legacy={key === LEGACY_REFERRAL_SLOT ? "" : undefined} title={key === LEGACY_REFERRAL_SLOT ? "旧变量，发布前请移除" : `App 上换成实时数据：${SLOT_NAMES[key] ?? key}`}>{SLOT_NAMES[key] ?? key}</span> : part;
   });
 }
 
-function rankHowPublishIssue(document: PublishedContentDocument | null) {
-  if (document?.status !== "PUBLISHED") return;
+/** 已保存的草稿里旧变量在哪（例如「中文「怎么升级」正文」）；只看保存过的内容，编辑中的不算。没有就返回 undefined。 */
+function rankHowPublishIssue(saved: PublishedContentDocument) {
   const token = `{${LEGACY_REFERRAL_SLOT}}`;
-  for (const [code, raw] of Object.entries(document.locales)) {
+  for (const [code, raw] of Object.entries(saved.locales)) {
     const label = LOCALE_NAMES[code] ?? code;
     const policy = row(raw);
-    if (text(policy.hero).includes(token)) return `${label}主说明含旧变量 ${token}，请移除后再发布。`;
+    if (text(policy.hero).includes(token)) return `${label}主说明`;
     for (const [index, rawSection] of list(policy.sections).entries()) {
       const section = row(rawSection);
       const fields = [text(section.title).includes(token) ? "标题" : "", text(section.body).includes(token) ? "正文" : ""].filter(Boolean);
-      if (fields.length) return `${label}第 ${index + 1} 段${fields.join("和")}含旧变量 ${token}，请移除后再发布。`;
+      if (fields.length) return `${label}「${text(section.title).replace(token, "").trim() || `第 ${index + 1} 段`}」${fields.join("和")}`;
     }
   }
 }
+const localeNames = (document: PublishedContentDocument) => Object.keys(document.locales).map((code) => LOCALE_NAMES[code] ?? code).join("、");
 
-/** 版本冲突后：运营的草稿和刚读到的最新内容逐项比，只写哪里不同，不贴原文。 */
-function draftDiff(draft: PublishedContentDocument, latest: PublishedContentDocument) {
+/** 草稿和另一份内容（版本冲突后是刚读到的最新内容，保存框里是已保存的内容）逐项比，只写哪里不同，不贴原文。 */
+function draftDiff(draft: PublishedContentDocument, latest: PublishedContentDocument, latestName = "最新") {
   const rows: { key: string; label: string; text: string }[] = [];
-  if (draft.version.trim() !== latest.version.trim()) rows.push({ key: "version", label: "版本号", text: `草稿 ${draft.version || "—"}，最新 ${latest.version || "—"}` });
-  if (draft.status !== latest.status) rows.push({ key: "status", label: "保存为", text: `草稿选的是${statusName(draft.status)}，最新是${statusName(latest.status)}` });
+  if (draft.version.trim() !== latest.version.trim()) rows.push({ key: "version", label: "版本号", text: `草稿 ${draft.version || "—"}，${latestName} ${latest.version || "—"}` });
   for (const code of [...new Set([...Object.keys(draft.locales), ...Object.keys(latest.locales)])]) {
     const label = LOCALE_NAMES[code] ?? code;
     const mine = draft.locales[code], theirs = latest.locales[code];
-    if (!theirs) { rows.push({ key: code, label, text: "最新内容没有这种语言，草稿有" }); continue; }
-    if (!mine) { rows.push({ key: code, label, text: "最新内容有这种语言，草稿删掉了" }); continue; }
+    if (!theirs) { rows.push({ key: code, label, text: `${latestName}内容没有这种语言，草稿有` }); continue; }
+    if (!mine) { rows.push({ key: code, label, text: `${latestName}内容有这种语言，草稿删掉了` }); continue; }
     const a = row(mine), b = row(theirs);
     const parts: string[] = [];
     if (text(a.hero) !== text(b.hero)) parts.push("主说明");
@@ -81,7 +84,6 @@ function draftDiff(draft: PublishedContentDocument, latest: PublishedContentDocu
   return rows;
 }
 
-const statusName = (value: string) => value === "PUBLISHED" ? "发布" : "草稿";
 
 export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankRow[]; onPendingChange: () => void; toast: (message: string) => void }) {
   const session = useAdminAuth((state) => state.session);
@@ -115,7 +117,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     try {
       const value = await fetchRankHowPolicyAdmin();
       if (preserveDraft.current) {
-        setDocument(draft => draft ? { ...value, version: draft.version, status: draft.status, locales: draft.locales } : value);
+        setDocument(draft => draft ? { ...value, version: draft.version, locales: draft.locales } : value);
         setBaseline(value); baselineStale.current = false;
         setError(CONFLICT);
       } else {
@@ -128,6 +130,12 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     finally { setLoading(false); }
   }, [canRead, session?.adminId]);
   useEffect(() => { void refresh(); }, [refresh]);
+  /** 打开的确认框；发布框打开时按当时已保存的内容（saved）读回，一致才放「确认发布」。 */
+  const [confirm, setConfirm] = useState<"save" | "publish" | null>(null);
+  const [readback, setReadback] = useState<{ saved: PublishedContentDocument; state: "reading" } | { saved: PublishedContentDocument; state: "matched" | "changed"; current: PublishedContentDocument } | { saved: PublishedContentDocument; state: "failed"; message: string } | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+  const [reasonLeft, setReasonLeft] = useState(false);
+  const reasonRule = useReasonRule(confirm !== null);
   const hasChanges = useMemo(() => JSON.stringify(document) !== JSON.stringify(baseline), [document, baseline]);
   if (!canRead) return <Panel title="App 等级说明"><BlockState state="denied" title="这个账号不能查看等级说明" /></Panel>;
 
@@ -148,7 +156,6 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     finally { setLoading(false); onPendingChange(); }
   };
   const locked = saving || unknown || loading;
-  const publishIssue = rankHowPublishIssue(document);
   const updateLocale = (value: Row) => document && setDocument({ ...document, locales: { ...document.locales, [locale]: value } });
   const addLocale = () => {
     if (!document) return;
@@ -164,22 +171,40 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     const next = { ...document.locales }; delete next[locale]; const nextLocale = Object.keys(next)[0];
     setDocument({ ...document, locales: next }); setLocale(nextLocale);
   };
-  const save = async () => {
-    if (!document || !canWrite || !session || locked || publishIssue) return;
-    if (baselineStale.current) { await refresh(); return; }
-    if (reason.trim().length < 8 || reason.trim().length > 500) { setError("变更理由需为 8–500 个字符。"); return; }
-    if (!hasChanges) { setError("内容没有变化，无需提交。"); return; }
-    setSaving(true); setError(null); setRecovery({ unknown: false, comparison: null });
+  const readDraft = async (saved: PublishedContentDocument) => {
+    if (!session) return;
+    setReadback({ saved, state: "reading" });
     try {
-      const payload = { ...document, status: document.status === "UNPUBLISHED" ? "DRAFT" as const : document.status };
-      const value = await saveF1RankHow(session.adminId, payload, reason.trim());
+      const result = await readF1RankHowDraftForPublish(session.adminId, saved);
+      setReadback({ saved, state: result.matched ? "matched" : "changed", current: result.current });
+    } catch (cause) { setReadback({ saved, state: "failed", message: displayAdminReadError(cause) }); }
+  };
+  const openConfirm = (kind: "save" | "publish") => {
+    setConfirm(kind); setReason(""); setReasonLeft(false); setConfirmError(null); setReadback(null);
+    if (kind === "publish" && baseline) void readDraft(baseline);
+  };
+  const closeConfirm = () => { if (saving) return; setConfirm(null); setReadback(null); setConfirmError(null); };
+  const submit = async () => {
+    if (!document || !canWrite || !session || locked || !confirm) return;
+    if (confirm === "publish" && readback?.state !== "matched") return;
+    if (!reasonRule.ok(reason)) { setReasonLeft(true); return; }
+    if (baselineStale.current) { closeConfirm(); await refresh(); return; }
+    setSaving(true); setError(null); setConfirmError(null); setRecovery({ unknown: false, comparison: null });
+    try {
+      const value = confirm === "publish" && readback?.state === "matched"
+        ? await publishF1RankHowDraft(session.adminId, readback.saved, readback.current, reason.trim())
+        : await saveF1RankHowDraft(session.adminId, document, reason.trim());
       preserveDraft.current = false;
-      setDocument(value); setBaseline(value); setReason("");
+      setDocument(value); setBaseline(value); setReason(""); setConfirm(null); setReadback(null);
       toast(`${value.status === "PUBLISHED" ? "已发布" : "已保存草稿"}，修订号 ${value.revision}`);
     } catch (cause) {
-      // 结果未知由上面的「保存结果未知」提示条说清；不再叠一条「请检查网络后重试」，这项保存不能重发。
-      setError(cause instanceof OutcomeUnknownError ? null : displayAdminError(cause)); setRecovery({ unknown: cause instanceof OutcomeUnknownError, comparison: null });
-      if (!(cause instanceof OutcomeUnknownError) && (cause as { reasonCode?: string }).reasonCode === "RANK_HOW_POLICY_VERSION_CONFLICT") {
+      const unknownOutcome = cause instanceof OutcomeUnknownError;
+      const conflict = !unknownOutcome && (cause as { reasonCode?: string }).reasonCode === "RANK_HOW_POLICY_VERSION_CONFLICT";
+      // 结果未知、版本冲突：关框，由页面顶上的提示条说清（结果未知不能重发）；其他失败留在框里，理由还在。
+      if (unknownOutcome || conflict) { setConfirm(null); setReadback(null); }
+      else setConfirmError(displayAdminError(cause));
+      setRecovery({ unknown: unknownOutcome, comparison: null });
+      if (conflict) {
         baselineStale.current = true;
         preserveDraft.current = true;
         await refresh();
@@ -189,7 +214,6 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   };
 
   const comparison = recovery.comparison;
-  const status = document?.status === "UNPUBLISHED" ? "DRAFT" : document?.status;
   const baseStatus = baseline?.status === "UNPUBLISHED" ? "DRAFT" : baseline?.status;
   const current = row(document?.locales[locale]);
   const sections = list(current.sections).map(row);
@@ -201,13 +225,43 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
     updateLocale({ ...current, sections: [...sections, { id: `section-${suffix}`, title: "", body: "", order: sections.length }] });
   };
   const preview = [...sections].map((item, index) => ({ item, index })).sort((a, b) => (Number(a.item.order) || 0) - (Number(b.item.order) || 0));
-  const reasonLength = reason.trim().length;
+
+  /* 操作栏：左边一句现在的状态，右边「保存草稿」「发布」，位置不变只变能不能点（OP-126）。修订号 0 是内置默认内容，保存过草稿才能发布。 */
+  const builtIn = baseline?.revision === 0;
+  const legacyAt = baseline && baseStatus === "DRAFT" && !builtIn ? rankHowPublishIssue(baseline) : undefined;
+  const appReads = baseline?.hasPublishedVersion ? "仍是上一次发布的版本" : "是内置默认说明";
+  const busyReason = unknown ? "保存结果未知，请先重新读取核对" : loading ? "正在加载" : undefined;
+  const barNote = unknown ? undefined
+    : hasChanges ? "有没保存的改动。保存草稿不改 App 正在读的版本，保存后才能发布。"
+      : builtIn ? "现在是内置默认说明，还没保存过；改动并保存草稿后才能发布。"
+        : legacyAt ? `草稿已保存，但${legacyAt}里有旧变量「好友自购要求」，移除并保存后才能发布。`
+          : baseStatus === "DRAFT" ? `草稿已保存，还没发布；App 读的${appReads}。`
+            : "App 读的就是这一版，没有要发布的草稿。";
+  const saveBlocked = busyReason ?? (!hasChanges ? "没有改动" : undefined);
+  const publishBlocked = busyReason ?? (hasChanges || builtIn ? "先保存草稿，发布只发已保存的内容"
+    : legacyAt ? "草稿里有旧变量，移除并保存后才能发布"
+      : baseStatus !== "DRAFT" ? "这一版已经发布；改动并保存草稿后才能再发布" : undefined);
+  const previewTag = unknown ? <StatusTag tone="warn" icon={CircleHelp}>保存结果未知</StatusTag>
+    : hasChanges ? <StatusTag tone="neutral">没保存，App 看不到</StatusTag>
+      : builtIn ? <StatusTag tone="neutral">还没保存过</StatusTag>
+        : baseStatus === "DRAFT" ? <StatusTag tone="neutral">草稿，App 还看不到</StatusTag>
+          : <StatusTag tone="ok">App 正在读这一版</StatusTag>;
+  const reasonBlocked = !reasonRule.ready ? reasonRule.error || "正在加载，稍候即可提交。" : !reasonRule.ok(reason) ? reasonRule.hint(reason) : undefined;
+  const reasonField = (placeholder: string) => (
+    <Field label="操作理由" required hint={reasonRule.ready ? `至少 ${reasonRule.min} 字` : undefined}
+      help={reasonRule.ready ? undefined : reasonRule.error || "正在加载，稍候即可提交。"}
+      error={reasonLeft && reasonRule.ready && !reasonRule.ok(reason) ? reasonRule.hint(reason) : undefined}>
+      {(control) => <Textarea {...control} rows={3} value={reason} disabled={saving} placeholder={placeholder}
+        count={reasonRule.ready ? `${visibleReasonLength(reason)}/${reasonRule.max}` : undefined}
+        onBlur={() => setReasonLeft(true)} onChange={(event) => setReason(event.target.value)} />}
+    </Field>
+  );
 
   // 结果未知时编辑器里是原提交，不是后端现在的内容：状态行写原提交，不写成当前状态。
   const original = unknown && session ? pendingF1RankHow(session.adminId) : undefined;
   const statusLine = original ? <span className="f1-how-status">
     <StatusTag tone="warn" icon={CircleHelp}>原提交</StatusTag>
-    <span>{original.document.status === "PUBLISHED" ? "保存并发布" : "保存草稿"}</span>
+    <span>{original.document.status === "PUBLISHED" ? "发布" : "保存草稿"}</span>
     <span>基于修订号 {original.document.revision}</span>
     <span><ListTime value={original.createdAt} />（{businessZone().label}）提交</span>
   </span> : document && <span className="f1-how-status">
@@ -219,7 +273,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   return (
     <Panel data-testid={`published-content-${KIND}`} title="App 等级说明" icon={BookOpenText} tone="role-4"
       sub={document ? (document.hasPublishedVersion ? "App 读的是最近一次发布的版本" : "还没发布过，App 读的是内置默认说明") : undefined}
-      explain="App「等级怎么升」页面的说明文字，按语言分开写。保存草稿不替换 App 正在读的版本；保存并发布后，App 下一次读取成功就换成新内容，缺用户的语言或缺固定段落时可能显示不全。保存直接生效，不走审批。"
+      explain="App「等级怎么升」页面的说明文字，按语言分开写。保存草稿不替换 App 正在读的版本；发布只发已保存的草稿，App 下一次读取成功就换成新内容，缺用户的语言或缺固定段落时可能显示不全。都直接生效，不走审批。"
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void (unknown ? checkOriginal() : refresh())}>刷新</Button>}>
       {unknown && <Notice tone="warn" title="保存结果未知" actionBelow
         action={<Button size="sm" loading={loading} onClick={() => void checkOriginal()}>重新读取核对</Button>}>
@@ -281,7 +335,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
               </div>
               <aside className="f1-how-phone" aria-label="App 上的样子">
                 <div className="f1-how-phone-head"><Smartphone size={14} aria-hidden />App 上的样子（示意） · {LOCALE_NAMES[locale] ?? locale}
-                  <StatusTag tone={status === "PUBLISHED" ? "ok" : "neutral"}>{status === "PUBLISHED" ? "保存后发布" : "草稿，App 看不到"}</StatusTag></div>
+                  {previewTag}</div>
                 <div className="f1-how-phone-body">
                   {text(current.hero) ? <p className="f1-how-hero" data-user-content="">{slots(text(current.hero))}</p> : <p className="f1-weak">主说明还没写</p>}
                   {preview.map(({ item, index }) => (
@@ -295,20 +349,45 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
               </aside>
             </div>
             {canWrite && <div className="f1-how-save">
-              <div className="rd-form-grid" data-cols="2" data-dense="">
-                <Field label="保存为">
-                  <Segments label="保存为" value={status ?? "DRAFT"} items={[{ value: "DRAFT", label: "草稿", disabled: locked }, { value: "PUBLISHED", label: "发布", disabled: locked }]}
-                    onChange={(value) => setDocument({ ...document, status: value as PublishedContentDocument["status"] })} />
-                </Field>
-                <Field label="变更理由" required hint="8–500 字">
-                  <Textarea rows={2} maxLength={500} value={reason} disabled={locked} count={`${reasonLength}/500`} onChange={(event) => setReason(event.target.value)} />
-                </Field>
-              </div>
               <div className="rd-toolbar" data-end="">
-                <span className="rd-toolbar-note">{status === "PUBLISHED" ? "发布后替换 App 正在读的版本" : "草稿不替换 App 正在读的版本"}</span>
-                <Button variant="primary" loading={saving} disabledReason={unknown ? "保存结果未知，请先重新读取核对" : loading ? "正在加载" : publishIssue ?? (!hasChanges ? "内容没有变化" : undefined)} onClick={() => void save()}>{status === "PUBLISHED" ? "保存并发布" : "保存草稿"}</Button>
+                <span className="rd-toolbar-note">{barNote}</span>
+                <Button disabledReason={saveBlocked} onClick={() => openConfirm("save")}>保存草稿</Button>
+                <Button variant="primary" icon={<Upload size={14} aria-hidden />} disabledReason={publishBlocked} onClick={() => openConfirm("publish")}>发布</Button>
               </div>
             </div>}
+            {confirm === "save" && baseline && <Modal title="保存 App 等级说明草稿" icon={ShieldCheck} sub={<StatusTag tone="neutral" filled>保存草稿，App 不变</StatusTag>} busy={saving} onClose={closeConfirm}
+              footer={<><Button onClick={closeConfirm}>取消</Button><Button variant="primary" loading={saving} disabledReason={saveBlocked ?? reasonBlocked} onClick={() => void submit()}>保存草稿</Button></>}>
+              <p className="f1-how-impact"><KeepText text="只保存草稿，App 正在读的版本不变。保存后再点「发布」才会换到 App 上。" /></p>
+              {confirmError && <Notice tone="danger" title="没保存成功">{confirmError}</Notice>}
+              <Facts>
+                <Fact k="草稿">{`版本 ${document.version.trim() || "—"} · ${localeNames(document)}`}</Fact>
+                <Fact k="这次改了">{draftDiff(document, baseline, builtIn ? "内置默认" : "已保存").map((item) => `${item.label}：${item.text}`).join("；") || "内容有改动"}</Fact>
+              </Facts>
+              {reasonField("例如：按新的等级规则更新「怎么升级」")}
+            </Modal>}
+            {confirm === "publish" && readback && <Modal title="发布 App 等级说明" icon={ShieldCheck} sub={<StatusTag tone="progress" filled icon={Zap}>立即生效</StatusTag>} busy={saving} onClose={closeConfirm}
+              footer={<><Button onClick={closeConfirm}>取消</Button><Button variant="primary" loading={saving}
+                disabledReason={publishBlocked ?? (readback.state === "reading" ? "正在读回已保存的草稿，读完才能发布"
+                  : readback.state === "changed" ? "草稿刚被别人改过，关掉后刷新核对再发布"
+                    : readback.state === "failed" ? "没读到已保存的草稿，重新读取后再发布" : reasonBlocked)}
+                onClick={() => void submit()}>确认发布，立即生效</Button></>}>
+              <p className="f1-how-impact">发布已保存的草稿，不走审批。App 下一次读取成功就换成这一版；缺用户的语言或缺固定段落时可能显示不全。</p>
+              {readback.state === "changed" && <Notice tone="warn" title="草稿刚被别人改过">{readback.current.revision !== readback.saved.revision
+                ? `你保存的是修订号 ${readback.saved.revision}，刚读回的是 ${readback.current.revision}。关掉后点「刷新」核对内容，再保存或发布。`
+                : "刚读回的草稿和你保存的不一样。关掉后点「刷新」核对内容，再保存或发布。"}</Notice>}
+              {readback.state === "failed" && <Notice tone="danger" title="没读到已保存的草稿" actionBelow
+                action={<Button size="sm" onClick={() => void readDraft(readback.saved)}>重新读取</Button>}>{readback.message}</Notice>}
+              {confirmError && <Notice tone="danger" title="没发布成功">{confirmError}</Notice>}
+              <Facts>
+                <Fact k="发布的草稿">{`版本 ${readback.saved.version.trim() || "—"} · ${localeNames(readback.saved)}`}</Fact>
+                <Fact k="App 上"><Change from={readback.saved.hasPublishedVersion ? "上一次发布的版本" : "内置默认说明"} to="这份草稿" /></Fact>
+                {readback.state === "reading" ? <Fact k="读回核对">正在读回已保存的草稿</Fact>
+                  : readback.state === "matched" ? <Fact k="读回核对" tone="ok">{`刚读回的草稿和保存的一致 · 修订号 ${readback.current.revision}`}</Fact>
+                    : readback.state === "changed" ? <Fact k="读回核对" tone="warn">{readback.current.revision !== readback.saved.revision ? `修订号对不上：${readback.saved.revision} → ${readback.current.revision}` : `修订号 ${readback.current.revision} 相同，内容对不上`}</Fact>
+                      : <Fact k="读回核对" tone="danger">没读到，现在的草稿没确认</Fact>}
+              </Facts>
+              {reasonField("例如：说明定稿，三种语言已核对")}
+            </Modal>}
           </>}
     </Panel>
   );
