@@ -1,5 +1,7 @@
 "use client";
 
+import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
+import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -13,9 +15,9 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
-import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
+import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
-import { LongValue, PendingNotices, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -141,6 +143,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const [method, setMethod] = useState(() => readParam("paymentMethod", purchasePaymentMethods) ?? "");
   const [page, setPage] = useState(() => readPage("paymentPage"));
   const [pending, setPending] = useState<PendingPurchasePayment[]>([]), [selected, setSelected] = useState<string | null>(null);
+  usePendingReplayDeadline(nextRecoveryDeadline(pending.map(row => ({ expiresAt: purchasePaymentRetryDeadline(row) }))));
   const [policyError, setPolicyError] = useState(""), [recordsError, setRecordsError] = useState(""), [notice, setNotice] = useState("");
   const [policyLoading, setPolicyLoading] = useState(true), [recordsLoading, setRecordsLoading] = useState(true), [busy, setBusy] = useState(false);
   const [manualCount, setManualCount] = useState<D1Count>(undefined);
@@ -191,7 +194,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   // 恢复只重读它影响的数据：付款单的恢复不碰手续费草稿（D1-A01、A04）。手续费的恢复期间输入框是锁着的，草稿就是原来那次提交的值。
   const afterPolicyRecovery = () => { syncPending(); void loadPolicy(); };
   const afterPaymentRecovery = () => { syncPending(); void loadRecords(); void loadCount(); };
-  const pendingItems: D1PendingItem[] = pending.map((row) => {
+  const pendingItem = (row: PendingPurchasePayment): D1PendingItem => {
     const isPolicy = row.scope === "policy";
     const restricted = isPolicy && purchasePaymentChangesTrc20(row.body);
     const permitted = allowed(isPolicy ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile");
@@ -218,17 +221,22 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
         if (owns()) setSelected(current.intentNo);
         return `读到：这笔付款现在是「${shownStateText(current)}」。状态可能是别人改的，记录继续保留。`;
       },
-      retry: restricted ? undefined : async () => {
+      retry: restricted ? undefined : async checked => {
         if (mutation.current || !owns()) throw new Error("上一项操作还在处理，请稍后再试");
         mutation.current = true; setBusy(true);
         try {
-          const result = await retryPurchasePayment(row);
+          const result = await retryPurchasePayment(row, checked);
           if (owns()) ctx.toast(isPolicy ? "已确认结果，请核对手续费" : `已确认结果：${shownStateText(result as PurchasePaymentRecord)}`, "success");
         } finally { mutation.current = false; if (owns()) setBusy(false); }
       },
       release: () => releasePurchasePayment(row),
       after: isPolicy ? afterPolicyRecovery : afterPaymentRecovery,
     };
+  };
+  const pendingItems = pending.map(pendingItem);
+  const confirmFor = (scope: string | null) => withD1Recovery(ctx.openActionConfirm, () => {
+    const row = pendingPurchasePayments(owner).find(record => record.scope === scope);
+    return row && pendingItem(row);
   });
 
   function savePolicy() {
@@ -241,7 +249,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
       return FEE_FIELDS.filter(field => !(field === "networkConfirmFeeUsdt" && row.paymentMethod === "HDPAY_BANK") && !(field === "minTopupPrincipal" && row.paymentMethod !== "HDPAY_BANK"))
         .map(field => ({ key: `${row.paymentMethod}:${field}`, label: `${methodText[row.paymentMethod]} · ${feeLabel[field]}`, before: before.configured || field === "minTopupPrincipal" ? shown(before, field) : "未配置", after: shown(row, field) }));
     });
-    ctx.openActionConfirm({ briefKind: "config", action: "修改付款手续费", title: "修改付款手续费", reasonMin: 10, reasonMax: 300,
+    confirmFor("policy")({ briefKind: "config", action: "修改付款手续费", title: "修改付款手续费", reasonMin: 10, reasonMax: 300,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认保存",
       detail: "新手续费只用于之后发起的付款，已下单的按原费用。",
@@ -389,7 +397,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
       </Modal>
     )}
 
-    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={ctx} reloadTick={reloadTick}
+    <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick}
       pending={!!selected && pending.some(row => row.scope === selected)}
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.intentNo ?? selected), onNext: () => setSelected(items[index + 1]?.intentNo ?? selected) }}
       onChanged={() => { syncPending(); void loadRecords(); void loadCount(); }} onClose={() => setSelected(null)} />
