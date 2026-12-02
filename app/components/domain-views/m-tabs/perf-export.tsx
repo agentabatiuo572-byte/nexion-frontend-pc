@@ -18,7 +18,7 @@ import { exportPreviewChanged, isExportPermissionDenied, isExportUnmaskedForbidd
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import "./m1-export.css";
-import { ExportMaskingRadios, maskingFallbackCopy, maskingLabel } from "@/app/components/export-masking-choice";
+import { ExportMaskingRadios, M1_FULL_EXPORT_WARNING, MASKING_CONFLICT_TAG, maskingFallbackCopy, maskingLabel } from "@/app/components/export-masking-choice";
 
 const num = (n: number) => n.toLocaleString("en-US");
 const DETAIL_TYPES: readonly ExportType[] = ["CUSTOMER_DETAIL", "TRANSACTION_DETAIL"];
@@ -206,7 +206,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         const status = exportStatus(row);
         return <li key={row.taskId} className="m1-export-result">
         <div className="m1-export-result-main">
-          <div className="m1-export-result-head"><span className="m1-export-result-name">{EXPORT_LABEL[row.type]}</span><StatusTag tone={status.tone}>{status.label}</StatusTag></div>
+          <div className="m1-export-result-head"><span className="m1-export-result-name">{EXPORT_LABEL[row.type]}</span>{row.maskingConflict ? MASKING_CONFLICT_TAG : <StatusTag tone={status.tone}>{status.label}</StatusTag>}</div>
           {/* 申请脱敏、文件却是完整的：写明不能下载，查询原操作在导出记录的待确认区（B186 补充 §5）。 */}
           <div className="m1-export-result-sub">{row.maskingConflict ? "文件模式和申请不符，不能下载" : row.state === "READY" && row.canDownload ? `${row.rows === null ? "—" : num(row.rows)} 行 · CSV` : status.line}
             {/* 客户明细写实际模式：按回执，没有就写「—」。 */}
@@ -366,7 +366,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         })}</div>
       </CheckGroup>
       {/* 只有超级管理员、勾了客户明细时出（OP-121）；默认完整，改选会重新检查这次的导出内容。 */}
-      {canSelectMasking && !unknown && selected.includes("CUSTOMER_DETAIL") && <ExportMaskingRadios name="m-export-masking"
+      {canSelectMasking && !unknown && selected.includes("CUSTOMER_DETAIL") && <ExportMaskingRadios name="m-export-masking" warning={M1_FULL_EXPORT_WARNING}
         legend={data.recoveredMasked === undefined ? "客户明细的客户昵称" : `客户明细的客户昵称（原申请选的${data.recoveredMasked ? "脱敏" : "完整"}）`} masked={masked} onChange={changeMasking} />}
       {/* 原操作只读写当时的选择；升级前的记录没存，那时一律脱敏。 */}
       {unknown && original?.selection.types.includes("CUSTOMER_DETAIL") && (

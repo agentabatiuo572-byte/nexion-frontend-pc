@@ -9,7 +9,7 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ExportAuditLink } from "./perf-export";
-import { maskingLabel } from "@/app/components/export-masking-choice";
+import { MASKING_CONFLICT_TAG, maskingLabel } from "@/app/components/export-masking-choice";
 import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, EXPORT_TASK_MASKING_CONFLICT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportSubmitted, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
 import { exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
@@ -269,12 +269,12 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
             <Th>导出内容</Th><Th>范围 · 月份</Th><Th>状态</Th><Th>提交时间（{zone}）</Th><Th align="right">行数</Th><Th sticky="end" fit>操作</Th>
           </Tr></thead><tbody>{rows.map(task => {
             const status = exportStatus(task);
-            // 申请脱敏、文件却是完整的客户明细：常显原因，不归到权限上（B186 补充 §5、OP-126）。
+            // 申请脱敏、文件却是完整的客户明细：常显原因，不归到权限上（B186 补充 §5、OP-126）；昵称写申请的模式，不写成没有值（ST-45）。
             const conflict = ports.downloadBlock(task.taskId) === "MASKING_CONFLICT";
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
-              <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称 {maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
+              <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称 {conflict ? "申请脱敏" : maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
-              <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={conflict ? "文件模式和申请不符" : status.line} /></Td>
+              <Td><Cell main={conflict && task.state === "READY" ? MASKING_CONFLICT_TAG : <StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={conflict ? "系统给的是完整，没有交付" : status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
               <Td align="right"><Cell num main={task.rows === null ? "—" : task.rows.toLocaleString("en-US")} /></Td>
               <Td sticky="end" fit>{task.state === "READY"
@@ -338,7 +338,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
         others={<>{conflictNote && <Button disabledReason={refreshing ? REFRESHING : undefined} onClick={onReread}>刷新这条任务</Button>}<Button onClick={onClose}>关闭</Button></>}
         primary={task.state === "READY" && task.canDownload && !downloadFailed ? <Button variant="primary" disabledReason={refreshing ? REFRESHING : undefined} onClick={onDownload}>下载</Button> : undefined} />;
 
-  return <Drawer open title={`${label}导出`} sub={<StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
+  return <Drawer open title={`${label}导出`} sub={conflictNote ? MASKING_CONFLICT_TAG : <StatusTag tone={status.tone}>{status.label}</StatusTag>} onClose={onClose}
     nav={{ onPrev: () => onNav(rows[index - 1].taskId), onNext: () => onNav(rows[index + 1].taskId), hasPrev: index > 0, hasNext: index >= 0 && index < rows.length - 1 }}
     footer={footer}>
     {/* 模式不符时底部那句已经写了不能下载和下一步，不再另出一条（DT-12）。 */}
@@ -361,7 +361,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
         <Fact k="月份">{month}</Fact>
         {task.state !== "READY" && <Fact k="内容">{content}</Fact>}
         {/* 客户明细按任务记录写实际模式，没有就写「—」（OP-121）。 */}
-        {task.type === "CUSTOMER_DETAIL" && <Fact k="客户昵称">{maskingLabel(task.masking)}</Fact>}
+        {task.type === "CUSTOMER_DETAIL" && <Fact k="客户昵称">{conflictNote ? "申请脱敏，系统给的是完整，没有交付" : maskingLabel(task.masking)}</Fact>}
         {task.state === "PENDING_APPROVAL" && <Fact k="数据覆盖">{task.coverage ?? "—"}</Fact>}
         <Fact k="导出理由">{task.requestReason}</Fact>
       </>}

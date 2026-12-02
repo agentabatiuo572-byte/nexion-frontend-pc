@@ -515,18 +515,20 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     detail: null,
     facts: (
       <Facts>
-        {canGlobalRead && <Fact k="账单条数" lead unit="条">{bills.total.toLocaleString("en-US")}</Fact>}
+        {/* 导出框没有关键数字（VS-102）：条数是普通的一行。 */}
+        {canGlobalRead && <Fact k="账单条数">{bills.total.toLocaleString("en-US")} 条</Fact>}
         <Fact k="范围">{appliedConditions(exportApplied, canGlobalRead ? type : "", canGlobalRead ? bizNo : "")}</Fact>
+        <Fact k="上限">最多 100,000 行，超过请缩小时间范围</Fact>
         <Fact k="去向">浏览器直接下载</Fact>
         {choice
-          ? <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务号写原值，不含昵称和备注" masked="不含昵称和备注，用户编码只留首尾" /></Fact>
-          : <Fact k="隐藏内容">不含昵称和备注，用户编码只留首尾</Fact>}
+          ? <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务编号写原值，不含昵称和备注" masked="不含昵称和备注；用户编码只留首尾，业务编号里代表用户的那段也隐藏" /></Fact>
+          : <Fact k="隐藏内容">不含昵称和备注；用户编码只留首尾，业务编号里代表用户的那段也隐藏</Fact>}
       </Facts>
     ),
     businessForm: choice && {
       kind: "multi-field",
       fields: [{
-        key: "masked", label: "用户编码和业务号", inputKind: "select", segments: true, wide: true,
+        key: "masked", label: "用户编码和业务编号", inputKind: "select", segments: true, wide: true,
         options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
         warning: (value) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
       }],
@@ -955,7 +957,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   return <>
     {header}
     {exportMaskingResult?.maskingFallback && (
-      <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务号" confirmedMasked={exportMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setExportMaskingResult(undefined)} />
+      <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务编号" confirmedMasked={exportMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setExportMaskingResult(undefined)} />
     )}
     {canGlobalRead ? <>
       <PageTabs ids={tabIds} label="账本内容" value={tab} onChange={setView}

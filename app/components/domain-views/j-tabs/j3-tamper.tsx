@@ -233,7 +233,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     } catch (error) {
       if (!isExportSessionCurrent()) return;
       if (error instanceof J3ReportMaskingConflictError) {
-        toast("文件模式和申请不符，这份报表没有交付。原操作留在页面上方，核对后解除。", "warn");
+        toast("文件模式和申请不符，这份报表没有交付。原操作留在页面上方，核实后解除。", "warn");
         return;
       }
       if (isJ3ExportMaskingForbidden(error)) {
@@ -280,7 +280,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     const conflict = !!original.maskingConflict;
     release.ask({
       operation: "导出篡改拦截报表",
-      target: conflict ? `${WINDOW_TEXT[original.input.window]}，用户编号脱敏` : WINDOW_TEXT[original.input.window],
+      target: conflict ? `${WINDOW_TEXT[original.input.window]}，用户编码脱敏` : WINDOW_TEXT[original.input.window],
       targetLabel: conflict ? "申请的报表" : "时间范围",
       maskingConflict: conflict,
       canReadAudit: !!originalReportAuditHref,
@@ -306,11 +306,11 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     setExportResult(undefined);
     // 超级管理员每次新开都默认完整（OP-121）；不能选时不出这一组，事实照旧写脱敏规则。
     const choice = canSelectExportMasking ? createMaskingChoice(setExportMasked) : undefined;
-    const maskedText = "用户编号只留首字符和末 4 位，比如 U****1234；不含昵称、手机号";
+    const maskedText = "用户编码只留首字符和末 4 位，比如 U****1234；不含昵称、手机号";
     ctx.openActionConfirm({ briefKind: "export",
       action: `导出 ${window} 报表`,
       title: "导出篡改拦截报表",
-      detail: choice ? <>导出{WINDOW_TEXT[window]}的篡改拦截报表，导出会留操作记录。</> : <>导出{WINDOW_TEXT[window]}的篡改拦截报表，用户编号脱敏，导出会留操作记录。</>,
+      detail: choice ? <>导出{WINDOW_TEXT[window]}的篡改拦截报表，导出会留操作记录。</> : <>导出{WINDOW_TEXT[window]}的篡改拦截报表，用户编码脱敏，导出会留操作记录。</>,
       // 导出不改业务数据，但生成文件、留记录，算写操作（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
       facts: (
@@ -318,13 +318,13 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
           <Fact k="时间范围">{WINDOW_TEXT[window]}（从生成报表的时刻往前算）</Fact>
           <Fact k="内容">各入口的拦截汇总，和这个范围内全部达到告警阈值的账户（不只是当前页）</Fact>
           {choice
-            ? <Fact k="导出内容"><MaskingText choice={choice} full="告警账户的用户编号写原值；不含昵称、手机号" masked={maskedText} /></Fact>
+            ? <Fact k="导出内容"><MaskingText choice={choice} full="告警账户的用户编码写原值；不含昵称、手机号" masked={maskedText} /></Fact>
             : <Fact k="脱敏">{maskedText}</Fact>}
           <Fact k="上限">达到告警阈值的账户超过 10,000 个时不能导出，请换短一点的时间范围</Fact>
           <Fact k="文件">CSV 文件，确认后由浏览器下载，没有下载链接</Fact>
         </Facts>
       ),
-      content: choice && <ExportMaskingChoiceField choice={choice} name="j3-export-masking" legend="告警账户的用户编号" />,
+      content: choice && <ExportMaskingChoiceField choice={choice} name="j3-export-masking" legend="告警账户的用户编码" />,
       statedBrief: {
         impact: `只生成一份${choice ? "" : "脱敏"}报表并下载，不改账户、风险评分和告警设置；导出会写一条操作记录。`,
         check: "核对时间范围；理由写清用途或工单号。",
@@ -415,7 +415,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
 
   const exportDisabledReason = exporting ? undefined
     : retryableReport ? undefined
-      : originalReport?.maskingConflict ? "上次导出的文件模式和申请不符，先在页面上方核对后解除"
+      : originalReport?.maskingConflict ? "上次导出的文件模式和申请不符，先在页面上方核实后解除"
         : originalReportRecovery?.replayRejection ? "上次导出重试被拒绝，先在页面上方核实后解除"
           : originalReportRecovery?.expired ? "上次导出已超过 24 小时、结果没确认，请到「操作记录与审批」核对"
             : originalReport ? "导出有一次结果未知，先到页面上方处理"
@@ -496,12 +496,13 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       expired: state.expired,
       canRetry: canExport && !originalReportRetryBlocked,
       canQuery: false,
-      // 文件模式和申请不符：结果已知、没有交付，不能重试，核对后解除；和是否过期无关，排在最前。
-      status: conflict ? { tone: "warn", label: "模式不符", line: "申请脱敏，没有交付；不能按原操作重试，核对后解除。" }
+      // 文件模式和申请不符：结果已知、没有交付，不能重试，核实后解除；和是否过期无关，排在最前。警示图标，不用默认的时钟（DT-14）。
+      status: conflict ? { tone: "warn", icon: TriangleAlert, label: "模式不符", line: "申请脱敏，没有交付；不能按原操作重试，核实后解除。" }
         : state.replayRejection ? RETRY_REJECTED_STATUS
         : state.expired ? { tone: "neutral", label: "已过期", line: RETRY_EXPIRED_TEXT }
           : state.busy ? { tone: "progress", label: "正在重试", line: "正按原编号重发，等这次的结果。" }
-            : !canExport ? { tone: "warn", label: "结果未知", line: "可能已经生成；这个账号不能导出，请有导出权限的人按原操作重试。" }
+            // 原操作只存在本人这个标签页里，别人看不到：不叫别人重试，权限恢复后自己重试，或去核对。
+            : !canExport ? { tone: "warn", label: "结果未知", line: "可能已经生成；这个账号现在不能导出，权限恢复后再按原操作重试，或到「操作记录与审批」核对。" }
               : state.replayBlock ? { tone: "warn", label: "结果未知", line: "浏览器里的原操作不完整，不能重试，请到「操作记录与审批」核对。" }
                 : { tone: "warn", label: "结果未知", line: "可能已经生成。按原操作重试用原编号重发，不会再生成一份。" },
       actions: <>
@@ -510,10 +511,10 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
         {(conflict || state.replayRejection) && <VerifiedReleaseButton disabled={!!state.busy} onClick={releaseOriginalReport} />}
       </>,
       detail: <>
-        <p>{conflict ? "申请的内容：用户编号脱敏" : `导出内容：${originalReport.input.masked === false ? "告警账户的用户编号是完整值" : "用户编号已脱敏"}`}</p>
+        <p>{conflict ? "申请的内容：用户编码脱敏" : `导出内容：${originalReport.input.masked === false ? "告警账户的用户编码是完整值" : "用户编码已脱敏"}`}</p>
         <p>理由：{originalReport.input.reason}</p>
       </>,
-      tech: [{ k: "操作编号", v: originalReport.commandKey }, { k: "操作人", v: originalReport.input.operator }],
+      tech: [{ k: "操作编号", v: originalReport.commandKey }, { k: "操作者", v: originalReport.input.operator }],
     });
   }
   const recoveryAuditHref = originalReport ? originalReportAuditHref : saved?.legacy && reach("/platform/audit", "platform_a2_read") ? "/platform/audit?domain=J" : undefined;
@@ -552,7 +553,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   </>;
 
   const fallbackNotice = exportResult && exportResult.adminId === exportAdminId && exportResult.maskingFallback && (
-    <ExportMaskingFallbackNotice what="报表" columns="用户编号" confirmedMasked={exportResult.masking === "MASKED"} onDismiss={() => setExportResult(undefined)} />
+    <ExportMaskingFallbackNotice what="报表" columns="用户编码" confirmedMasked={exportResult.masking === "MASKED"} onDismiss={() => setExportResult(undefined)} />
   );
   const reportNotice = retryableReport && (
     <Notice tone="warn" title="报表已生成，还没下载到本机"
@@ -779,7 +780,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
         <Table label={`${W}达到告警阈值的账户`} data-loading={accountLoading ? "" : undefined}>
           <thead>
             <tr>
-              <Th>用户编号</Th>
+              <Th>用户编码</Th>
               <Th align="right">拦截次数（次）· 最近一次（{zone}）</Th>
               <Th>集中在</Th>
               <Th>告警送达</Th>

@@ -184,8 +184,8 @@ const backendChecksText = (lead = "", end = "") =>
 const WAIT_OTHERS = "等待有权限的人处理";
 const UNKNOWN_TOAST = "结果未知，不要重复操作。到页面上方查询原操作，或按原操作重试。";
 const DECISION_UNKNOWN_TOAST = "结果未知，不要重复操作。到页面上方查询原操作。";
-const RETRY_EXPIRED = "已超过 24 小时，不能再重试，请在「操作记录」里按单号核对。";
-const RETRY_NO_PERMISSION = "这个账号现在没有这项操作的权限，不能重试，请在「操作记录」里按单号核对";
+const RETRY_EXPIRED = "已超过 24 小时，不能再重试，请在「操作记录」里按操作编号核对。";
+const RETRY_NO_PERMISSION = "这个账号现在没有这项操作的权限，不能重试，请在「操作记录」里按操作编号核对。";
 
 function approvalCoverageCopy(w: A2OperationRow) {
   return w.ambassadorMaterialProposal?.applicationDecision === "APPROVE"
@@ -2942,8 +2942,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       noteKey: note?.text,
       actions: <>
         <Button size="sm" disabled={!!submitting} onClick={() => void verifyPending(record)}>{record.kind === "param" ? "读取当前值" : record.kind === "retention" ? "读取最近清理" : "查询原操作"}</Button>
-        <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>
-        {retryRejected.includes(record.commandKey) && <Button size="sm" disabled={!!submitting} onClick={() => setReleasing(record)}>核实后解除</Button>}
+        {/* 导出过期或重试被拒后不能再重试：收起，不留灰按钮（和 J3 一样，OP-93 第 7 项）；下一步写在这一行。 */}
+        {exportState !== "expired" && exportState !== "rejected" && <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>}
+        {retryRejected.includes(record.commandKey) && <Button size="sm" variant="ghost" disabled={!!submitting} onClick={() => setReleasing(record)}>核实后解除</Button>}
       </>,
       detail: <>
         <p>理由：{record.reason}</p>
@@ -2955,13 +2956,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         {record.kind === "approve" && recordRule(record).backendChecks && <p>{backendChecksText("批准时", "。")}</p>}
         <p><Button size="sm" variant="ghost" onClick={() => showInRecords(record)}>在操作记录里查看</Button></p>
       </>,
-      tech: <Fold inset title="技术信息" summary="操作编号、操作人">
-        <Facts><Fact k="操作编号"><span data-mono className="a2-long-code">{record.commandKey}</span></Fact><Fact k="操作人">{record.operator}</Fact></Facts>
+      tech: <Fold inset title="技术信息" summary="操作编号、操作者">
+        <Facts><Fact k="操作编号"><span data-mono className="a2-long-code">{record.commandKey}</span></Fact><Fact k="操作者">{record.operator}</Fact></Facts>
       </Fold>,
     };
   });
   const pendingNotices = <RecoveryPanel title={recoveryTitle(pendingItems.length)} items={pendingItems}
-    explain="有结论前不要重复处理这几张单。点行首的箭头看理由和操作编号。" />;
+    explain="有结论前不要重复这些操作。点行首的箭头看理由和操作编号。" />;
 
   /* 待审批：行内按钮都是小号次按钮，点了只开确认框（D2 新手测试）。整屏主按钮只有抽屉里的「批准」（DP-40）。
      没有这张单的业务权限时不显示批准、驳回（OP-124）；整页一行都没有可做的事时不画「操作」列（建议 3）。 */

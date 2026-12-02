@@ -82,6 +82,9 @@ const VALUATION_NOTE = "UVT 锁仓到期应付按最新有效价格折算。没�
 const COVERAGE_UNREAD = "暂不显示";
 const COVERAGE_UNREAD_NOTE = "这次读到的覆盖率没有确认按有效价格算，所以先不显示覆盖率和差额，也不下结论。储备和九类应付款照常显示，重新加载后再看。";
 
+/** 「查询原操作」读到的报表状态，只用来写那一句。 */
+const REPORT_STATUS_TEXT: Record<string, string> = { READY: "已就绪", PENDING: "待处理", GENERATING: "生成中", EXPIRED: "已过期", FAILED: "生成失败", PENDING_CONFIRM: "等待系统放行", PENDING_SPLIT_CONFIRM: "等待系统放行" };
+
 type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
   | { kind: "detail-submitted" | "detail-ready" | "detail-created" | "detail-unknown" | "detail-failed" | "detail-no-file"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string; reason?: string };
@@ -112,6 +115,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const [detailDraft, setDetailDraft] = useState<PendingL3Detail | null>(null);
   const [exporting, setExporting] = useState(false);
   const [detailExporting, setDetailExporting] = useState(false);
+  /** 最近一次「查询原操作」读到的，只用来在提示条里写一句，不改原记录。 */
+  const [detailQueried, setDetailQueried] = useState<{ reportId: string; at: number; status: string; mode?: "conflict" | "unconfirmed" } | null>(null);
   const release = useExportReplayRelease(l3DetailCommands, ctx.toast);
   // 只管显示：导出后页面上方的结果条。不参与请求。
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
@@ -189,6 +194,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     try {
       const receipt = await fetchL3FinanceDetail(record.reportId, record.request);
       if (!isCurrent()) return;
+      setDetailQueried({ reportId: record.reportId, at: Date.now(), status: receipt.status,
+        mode: receipt.maskingStatus === "conflict" ? "conflict" : receipt.maskingStatus === "unconfirmed" ? "unconfirmed" : undefined });
       await settleDetail(record, receipt);
     } catch (error) {
       // A failed read (including not found) is not a verdict on the original create.
@@ -198,6 +205,11 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       setDetailExporting(false);
     }
   };
+
+  // 点了「查询原操作」就写一句读到了什么，不静默（OP-93 第 3 项、OP-152）；只读，不重发。
+  const detailQueryLine = (reportId: string | undefined, zone: boolean) => detailQueried && reportId && detailQueried.reportId === reportId && (
+    <p className="rd-weak"><span className="rd-keep"><ListTime value={detailQueried.at} />{zone && `（${businessZone().label}）`}</span> 查询原操作读到：报表{REPORT_STATUS_TEXT[detailQueried.status] ?? detailQueried.status}{detailQueried.status !== "READY" ? "" : detailQueried.mode === "conflict" ? "，模式仍和申请不符，没有交付" : detailQueried.mode === "unconfirmed" ? "，仍没写用户编码是完整还是脱敏" : ""}。</p>
+  );
 
   const exportAgg = () => {
     if (exportingRef.current) return;
@@ -294,7 +306,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       },
       businessForm: {
         kind: "multi-field",
-        hint: "至少选一列；最多 100,000 行。",
+        hint: "至少选一列。",
         fields: [
           {
             key: "fields",
@@ -549,16 +561,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const status = pendingDetail?.reportStatus;
     const replayRejected = pendingDetail && replayRejectionText(pendingDetail);
     return (
-      <Notice tone="warn" title={outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow>
-        <p>{request}{pendingDetail?.request.masked !== undefined && ` · 用户编码${pendingDetail.request.masked ? "脱敏" : "完整"}`}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
-        <p>{replayRejected || (status === "EXPIRED" || pendingDetail && isRetryExpired(pendingDetail)
-          ? RETRY_EXPIRED_TEXT
-          : status === "PENDING" || status === "GENERATING"
-            ? <>资金明细正在生成，请稍后点「查询原操作」。</>
-          : outcome.reportId
-            ? <>已创建（报表号 {outcome.reportId}），还没读到能不能下载。点「查询原操作」再查，不会重新提交。</>
-            : <>可能已经提交。按原操作重试会发同一份申请，不会重复导出。</>)}</p>
-        {pendingDetail && <span className="rd-toolbar">
+      <Notice tone="warn" title={outcome.reportId ? "资金明细已创建，状态未知" : "资金明细导出结果未知"} actionBelow action={pendingDetail && <span className="rd-toolbar">
           {pendingDetail.reportId
             ? <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(pendingDetail)}>查询原操作</Button>
             : canOpenExportPage && <Link className="rd-link" href={EXPORT_PAGE}>到导出任务核对</Link>}
@@ -568,22 +571,35 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
               syncDetail();
             }, outcome.range)} />
             : <Button size="sm" loading={detailExporting} disabledReason={pendingDetail.reportId ? formatAdminApiError("L3_DETAIL_QUERY_REQUIRED", "L3_DETAIL_QUERY_REQUIRED") : isRetryExpired(pendingDetail) ? RETRY_EXPIRED_TEXT : undefined} onClick={() => openDetailExport(pendingDetail)}>按原操作重试</Button>)}
-        </span>}
+        </span>}>
+        <p>{request}{pendingDetail?.request.masked !== undefined && ` · 用户编码${pendingDetail.request.masked ? "脱敏" : "完整"}`}{outcome.at !== undefined && <> · <span className="rd-keep"><ListTime value={outcome.at} /> 提交（{businessZone().label}）</span></>}</p>
+        <p>{replayRejected || (status === "EXPIRED" || pendingDetail && isRetryExpired(pendingDetail)
+          ? RETRY_EXPIRED_TEXT
+          : status === "PENDING" || status === "GENERATING"
+            ? <>资金明细正在生成，请稍后点「查询原操作」。</>
+          : outcome.reportId
+            ? <>已创建（报表号 {outcome.reportId}），还没读到能不能下载。点「查询原操作」再查，不会重新提交。</>
+            : <>可能已经提交。按原操作重试会发同一份申请，不会重复导出。</>)}</p>
+        {detailQueryLine(pendingDetail?.reportId, false)}
       </Notice>
     );
   })();
 
   // 报告已就绪，但任务记录没写明模式或和申请不符：写清报告号和原因，只给只读的「查询原操作」（OP-93 第 3 项）；冲突时文件被挡。
+  // 冲突写清申请和系统给的各是什么、没交付、要文件重新导出（OP-153：原任务一直挡着，新建导出不挡）。按钮放提示条的操作位。
   const modeReviewNotice = detailModeReview?.masking && (() => {
     const record = detailModeReview;
     const conflict = record.masking!.maskingStatus === "conflict";
+    const requested = record.request.masked === false ? "完整" : "脱敏";
+    const returned = record.masking!.maskingPolicy === "NONE" ? "完整" : record.masking!.maskingPolicy === "MASKED" ? "脱敏" : undefined;
     return (
-      <Notice tone="warn" title={conflict ? "资金明细的模式和申请不符" : "资金明细已生成，没确认是不是完整的"} actionBelow>
-        <p>{record.request.timeRange.replace("/", " 至 ")} · {record.request.fields.split(",").length} 列 · 报表号 {record.reportId} · 申请的用户编码{record.request.masked === false ? "完整" : "脱敏"}</p>
-        <p>{record.masking!.downloadBlocked ? "文件已被挡下，不能下载。" : conflict ? "任务记录的模式和申请对不上，核对前不能下载。" : "任务记录没写用户编码是完整还是脱敏，核对前不能下载。"}点「查询原操作」再读一次，不会重新提交。</p>
-        <span className="rd-toolbar">
-          <Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(record)}>查询原操作</Button>
-        </span>
+      <Notice tone="warn" title={conflict ? "资金明细的模式和申请不符" : "资金明细已生成，没确认是不是完整的"} actionBelow
+        action={<Button size="sm" loading={detailExporting} disabledReason={canQueryDetail ? undefined : formatAdminApiError("L3_DETAIL_QUERY_PERMISSION", "L3_DETAIL_QUERY_PERMISSION")} onClick={() => void queryDetail(record)}>查询原操作</Button>}>
+        <p>{record.request.timeRange.replace("/", " 至 ")} · {record.request.fields.split(",").length} 列 · 报表号 {record.reportId} · 申请的用户编码{requested}</p>
+        <p>{conflict
+          ? <>申请的用户编码是{requested}，{returned ? `系统给的是${returned}` : "系统给的模式和申请不一样"}，文件没有交付，这份不能下载。<span className="rd-keep">要文件请重新导出。</span>「查询原操作」只读这一份，不会重新提交。</>
+          : "任务记录没写用户编码是完整还是脱敏，核对前不能下载。点「查询原操作」再读一次，不会重新提交。"}</p>
+        {detailQueryLine(record.reportId, true)}
       </Notice>
     );
   })();

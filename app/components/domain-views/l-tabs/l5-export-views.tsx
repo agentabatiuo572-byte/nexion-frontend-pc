@@ -5,7 +5,7 @@
  * 新建导出三张卡里的去向行、字段脱敏对照表、导出记录表。只排版，不发请求、不判权限。
  */
 import type { ReactNode } from "react";
-import { CircleHelp, Clock3, Hourglass, LockKeyhole, LockKeyholeOpen, type LucideIcon } from "lucide-react";
+import { CircleHelp, Clock3, Hourglass, LockKeyhole, LockKeyholeOpen, TriangleAlert, type LucideIcon } from "lucide-react";
 import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
@@ -42,10 +42,10 @@ function typeKey(task: LExportTask) {
 }
 
 /** 任务叫什么：财务汇总里含隐私的是「财务报表」申请的脱敏资金明细（和 L3 同名）。 */
-export function taskTitle(task: LExportTask, typeText: (value: string) => string) {
+export function taskTitle(task: LExportTask, typeText: (value: string) => string, unconfirmed?: boolean) {
   const key = typeKey(task);
-  // 记录写明完整或历史明文的不叫脱敏；没写模式的照旧叫「脱敏资金明细」（OP-121、PCM-11）。
-  if (key === "FINANCE_AGG" && task.pii) return task.maskingPolicy === "NONE" || task.maskingPolicy === "DECRYPTED" ? "资金明细" : "脱敏资金明细";
+  // 记录写明完整或历史明文的不叫脱敏；没写模式的照旧叫「脱敏资金明细」（OP-121、PCM-11）；模式没确认、被挡着的不写死脱敏。
+  if (key === "FINANCE_AGG" && task.pii) return unconfirmed || task.maskingPolicy === "NONE" || task.maskingPolicy === "DECRYPTED" ? "资金明细" : "脱敏资金明细";
   return TYPE_NAME[key] ?? typeText(task.type);
 }
 
@@ -104,14 +104,17 @@ export function taskStatus(task: LExportTask): { label: string; tone: StateTone;
   return STATUS[task.st] ?? { label: "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
 }
 
-export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTask; unknown?: boolean; held?: boolean; rerun?: RerunOutcome }) {
+export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTask; unknown?: boolean; held?: "MASKING_CONFLICT" | "MASKING_UNCONFIRMED"; rerun?: RerunOutcome }) {
   // 资金明细重新发起还没核对完：列表的状态不作数，只写这条重新发起的结果（和页面上方那一行同名，DT-14）。
   if (rerun) return <span className="l5-status">{rerun === "MASKING_CONFLICT"
-    ? <StatusTag tone="warn" explain={`重新发起后，系统给的模式和原申请不一样，文件没有交付；这份任务不能下载，要文件请到「${pageName(SOURCE_PAGE.FINANCE_AGG, "财务报表")}」再导出。`}>模式不符</StatusTag>
+    ? <StatusTag tone="warn" icon={TriangleAlert} explain={`重新发起后，系统给的模式和原申请不一样，文件没有交付；这份任务不能下载，要文件请到「${pageName(SOURCE_PAGE.FINANCE_AGG, "财务报表")}」再导出。`}>模式不符</StatusTag>
     : <StatusTag tone="warn" icon={CircleHelp} explain="重新发起时没收到确定结果，文件模式还没核对，暂不能下载。先在页面上方查询原操作。">结果未知</StatusTag>}</span>;
-  // 文件在、但模式没核对上（冲突或没确认）：不写「可下载」，原因写在这一行的操作列。
+  // 模式不符：和重新发起那种同一个标签（DT-14），下一步写在这一行的操作列（OP-153）。
+  if (held === "MASKING_CONFLICT") return <span className="l5-status"><StatusTag tone="warn" icon={TriangleAlert}
+    explain={`系统给的模式和申请不一样，文件没有交付；这份任务不能下载，要文件请到「${pageName(SOURCE_PAGE[typeKey(task)] ?? SOURCE_PAGE.FINANCE_AGG, "财务报表")}」再导出。`}>模式不符</StatusTag></span>;
+  // 文件在、但模式没确认：不写「可下载」，原因写在这一行的操作列。
   const status = held && task.st === "READY"
-    ? { tone: "neutral" as const, icon: Clock3, label: "已生成", explain: "文件已生成，但完整还是脱敏没核对上，暂不能下载；原因写在这一行的操作列。" }
+    ? { tone: "neutral" as const, icon: Clock3, label: "已生成", explain: "文件已生成，但没确认是完整还是脱敏，暂不能下载；原因写在这一行的操作列。" }
     : taskStatus(task);
   return (
     <span className="l5-status">
@@ -141,9 +144,9 @@ export type L5RecoveryItem = {
 type RerunOutcome = NonNullable<ReturnType<typeof financeRerunState>>["outcome"];
 const POLICY_TEXT: Record<NonNullable<LExportTask["maskingPolicy"]>, string> = { MASKED: "脱敏", NONE: "完整", PARTIAL: "部分脱敏", DECRYPTED: "明文" };
 
-/** 资金明细重新发起时冻结的申请模式；旧记录没有可确认的模式时写「模式未知」，不拿列表的模式盖掉。 */
+/** 资金明细重新发起时冻结的申请模式；旧记录没存模式的跟名字写「申请脱敏」：升级前的导出一律脱敏（OP-121、PCM-11），不拿列表的模式盖掉。 */
 export function requestedPolicyText(policy: LExportTask["maskingPolicy"]) {
-  return policy ? `申请${POLICY_TEXT[policy]}` : "模式未知";
+  return `申请${POLICY_TEXT[policy ?? "MASKED"]}`;
 }
 
 const UNKNOWN_HELP = <>
@@ -174,7 +177,7 @@ export function L5RecoveryNotice({ rows }: { rows: L5RecoveryItem[] }) {
               <span className="l5-recovery-time"><ListTime value={row.submittedAt} /> 重新发起</span>
               {/* 模式不符排在过期、被拒和查询结果前面：那几种说的入口这一行都没有了（OP-153）。 */}
               <span className="l5-recovery-state">{conflict
-                ? <StatusTag tone="warn" explain={row.status ? `最近一次查询：${row.status}。模式不符不会因此解除。` : undefined}>模式不符</StatusTag>
+                ? <StatusTag tone="warn" icon={TriangleAlert} explain={row.status ? `最近一次查询：${row.status}。模式不符不会因此解除。` : undefined}>模式不符</StatusTag>
                 : row.expired
                   ? <StatusTag tone="neutral" icon={Hourglass} explain="已超过 24 小时，不能再重试，请到「操作记录与审批」核对。">已过期</StatusTag>
                   : <StatusTag tone="warn" icon={CircleHelp} explain={row.explanation}>{row.status ?? "结果未知"}</StatusTag>}</span>

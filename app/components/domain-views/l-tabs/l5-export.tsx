@@ -447,7 +447,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilterStatus(""); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;
   // 要了完整的 8 类账单却不是完整文件：成功提示之后留一条（OP-81、ST-57）。
   const ledgerFallback = ledgerMaskingResult?.maskingFallback && (
-    <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务号" confirmedMasked={ledgerMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setLedgerMaskingResult(undefined)} />
+    <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务编号" confirmedMasked={ledgerMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setLedgerMaskingResult(undefined)} />
   );
   const outcomeNotice = outcome && (() => {
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
@@ -680,7 +680,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       setLedgerMaskingResult(result);
       ledgerReasonDraft.current = undefined;
       // 按这次回来的实际模式写；要了完整却没确认时不说「已隐藏」也不说完整，页面上另有一条提示（OP-83）。
-      toast(result.maskingPolicy === "NONE" ? "8 类账单明细已下载（最多 10 万行，用户编码和业务号是完整的）"
+      toast(result.maskingPolicy === "NONE" ? "8 类账单明细已下载（最多 10 万行，用户编码和业务编号是完整的）"
         : masked === false && result.maskingPolicy !== "MASKED" ? "8 类账单明细已下载（最多 10 万行）" : "8 类账单明细已下载（最多 10 万行，已隐藏隐私）");
     } catch (error) {
       if (isUnmaskedFinanceExportForbidden(error) && isCurrent()) {
@@ -698,7 +698,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const requestLedgerDownload = () => { const choice = canSelectMasking ? createMaskingChoice() : undefined; ctx.openActionConfirm({ briefKind: "export",
     action: choice ? "导出八类账单明细" : "导出八类账单脱敏明细",
     title: "导出 8 类账单明细",
-    detail: choice ? <>导出 8 类账单，最多 10 万行，留导出记录。</> : <>导出 8 类账单；用户编号会隐藏部分字符，最多 10 万行，导出原因和范围都有记录。</>,
+    detail: choice ? <>导出 8 类账单，最多 10 万行，留导出记录。</> : <>导出 8 类账单；用户编码会隐藏部分字符，最多 10 万行，导出原因和范围都有记录。</>,
     effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
     statedBrief: {
       impact: "马上生成并下载一个 CSV 文件，不进任务列表，也没有下载链接；不改余额和账单。",
@@ -710,12 +710,12 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         {choice ? <>
           <Fact k="文件"><MaskingText choice={choice}
             full={<>d4-bills.csv，11 列<Explain label="11 列是什么" content="账单号、用户编码、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></>}
-            masked={<>d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编号（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></>} /></Fact>
-          <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务号写原值，不导出昵称、备注"
-            masked={<>用户编号只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></>} /></Fact>
+            masked={<>d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编码（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></>} /></Fact>
+          <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务编号写原值，不导出昵称、备注"
+            masked={<>用户编码只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></>} /></Fact>
         </> : <>
-          <Fact k="文件">d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编号（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></Fact>
-          <Fact k="脱敏" tone="warn">用户编号只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></Fact>
+          <Fact k="文件">d4-bills-masked.csv，11 列<Explain label="11 列是什么" content="账单号、用户编码（脱敏）、类型、子类型、资产、方向、金额、变动后余额、状态、业务编号、创建时间。金额是原币原值，不换算、不舍入。" /></Fact>
+          <Fact k="脱敏" tone="warn">用户编码只留首 1 位和末 2 位<Explain label="脱敏到什么程度" content="2 位以内的编号整个写成 **。业务编号里代表这位用户的那段同样隐藏，其余部分和账单号原样；不导出昵称、备注。" /></Fact>
         </>}
         <Fact k="上限">最多 100,000 行，超过会被拒</Fact>
         <Fact k="怎么拿到">浏览器直接下载，不进任务列表，也没有下载链接</Fact>
@@ -729,7 +729,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     businessForm: choice && {
       kind: "multi-field",
       fields: [{
-        key: "masked", label: "用户编码和业务号", inputKind: "select", segments: true, wide: true,
+        key: "masked", label: "用户编码和业务编号", inputKind: "select", segments: true, wide: true,
         options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
         warning: (value) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
       }],
@@ -867,7 +867,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const createPanel = (
     <div ref={createRef} className="l5-anchor">
       <Panel title={<span tabIndex={-1} data-l5-focus="">新建导出</span>} explainLabel="新建导出" icon={FilePlus2} sub="三种出口，去向不同"
-        explain={<><p>汇总和当前披露快照生成后进上面的任务列表，直接可下载；8 类账单确认后浏览器直接下载，不进任务列表。三种都要填理由并写进记录。</p><p>{canSelectMasking ? "8 类账单可以选完整或脱敏，脱敏时隐藏用户编号，业务编号里代表这位用户的那段也隐藏，其余原样。" : "8 类账单隐藏用户编号，业务编号里代表这位用户的那段也隐藏，其余原样。"}</p><p>资金明细在 {linkTo(L3_PAGE, "财务报表")} 提交，团队关系明细在 {linkTo(L4_PAGE, "设备、任务与团队报表")} 提交，提交后都能在任务列表下载。</p></>}>
+        explain={<><p>汇总和当前披露快照生成后进上面的任务列表，直接可下载；8 类账单确认后浏览器直接下载，不进任务列表。三种都要填理由并写进记录。</p><p>{canSelectMasking ? "8 类账单可以选完整或脱敏，脱敏时隐藏用户编码，业务编号里代表这位用户的那段也隐藏，其余原样。" : "8 类账单隐藏用户编码，业务编号里代表这位用户的那段也隐藏，其余原样。"}</p><p>资金明细在 {linkTo(L3_PAGE, "财务报表")} 提交，团队关系明细在 {linkTo(L4_PAGE, "设备、任务与团队报表")} 提交，提交后都能在任务列表下载。</p></>}>
         <div className="l5-create">
           <article className="l5-create-card" aria-labelledby="l5-create-agg">
             <div className="l5-create-head"><IconTile tone="role-2" icon={FileSpreadsheet} size={28} /><h3 id="l5-create-agg">汇总数据</h3><Explain label="汇总数据是什么" content="关键指标、转化与留存、财务、运营四类汇总，不含个人信息。创建那一刻取数，以后下载还是那一刻的数。" /></div>
@@ -899,7 +899,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
             {ctx.canGenerateRegulatory && <div className="l5-create-foot"><Button icon={<ScrollText size={14} aria-hidden />} disabledReason={regulatoryBlocked} onClick={requestRegulatoryReport}>生成当前披露快照</Button></div>}
           </article>
           <article className="l5-create-card" aria-labelledby="l5-create-ledger">
-            <div className="l5-create-head"><IconTile tone="role-1" icon={ReceiptText} size={28} /><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>用户编号只保留首尾字符，业务编号里代表这位用户的那段也一样；不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
+            <div className="l5-create-head"><IconTile tone="role-1" icon={ReceiptText} size={28} /><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>{canSelectMasking ? "可以选完整或脱敏，默认完整：完整时用户编码和业务编号写原值；脱敏时用户编码只保留首尾字符，业务编号里代表这位用户的那段也一样。" : "用户编码只保留首尾字符，业务编号里代表这位用户的那段也一样。"}不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
             <RouteFacts rows={[["进任务列表", "不进"], ["拿到文件", "确认后直接下载 CSV，最多 10 万行", true]]} />
             {ctx.canExportLedger && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
             {ctx.canExportLedger && <div className="l5-create-foot"><Button icon={<ReceiptText size={14} aria-hidden />} disabledReason={createBlocked} loading={ledgerExporting} loadingText="正在导出…" onClick={requestLedgerDownload}>导出 8 类账单明细</Button></div>}
@@ -1073,7 +1073,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         explain="已生成、有文件的任务。链接只给你用，签发后 24 小时内有效。点这格只看已就绪的任务（含没有文件的）。"
         onOpen={toggleReadyFilter} openLabel={`可下载 ${L5_STATS.ready} 份，点击只看已就绪`} selected={filterStatus === "READY"} selectedText="已筛选" aria-pressed={filterStatus === "READY"} />
       <Stat icon={LockKeyhole} tone="role-3" label="含隐私任务" value={String(L5_STATS.sensitive)} unit="份"
-        explain="文件里有用户编码这类个人信息（资金明细、团队树）。只有超级管理员能选完整，其他角色导出的都是脱敏的。" />
+        explain="文件里有用户编码这类个人信息（资金明细、团队关系明细）。系统开放完整导出后，只有超级管理员能选完整，其他角色导出的都是脱敏的。" />
       <Stat icon={Files} tone="role-other" label="累计导出任务" value={String(L5_STATS.total)} unit="份"
         explain="六类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" />
     </StatBand>
@@ -1092,7 +1092,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     // 有下载或重新发起、但这个账号现在不能做：写为什么（停用的上一行已写）。
     const blockedVerb = acts.includes("download") ? acts.includes("retry") ? "下载或重新发起" : "下载" : acts.includes("retry") ? "重新发起" : undefined;
     const accessBlock = availability.access && taskAccessBlock(t);
-    if (t.supported && accessBlock && blockedVerb) out.push(<span key="access" className="l5-weak">{accessText[accessBlock](blockedVerb)}</span>);
+    // 模式不符：原任务一直挡着，下一步是到来源页再导出一份（OP-153）。
+    if (t.supported && accessBlock && blockedVerb) out.push(<span key="access" className="l5-weak">{accessText[accessBlock](blockedVerb)}{accessBlock === "MASKING_CONFLICT" && `，要文件请到「${isNetworkTree(t) ? pageName(L4_PAGE, "设备、任务与团队报表") : l3Name}」再导出`}</span>);
     // 资金明细重新发起还没核对完：下载收起，就地写原因和下一步（OP-126）；权限原因优先，和 download.reason 同一顺序。
     if (t.supported && !accessBlock && availability.financeRerunBlock && effActs(t).includes("download")) out.push(
       <span key="rerun" className="l5-weak">{availability.financeRerun?.outcome === "MASKING_CONFLICT" ? `重新发起后模式不符，要文件请到「${l3Name}」再导出` : "重新发起结果未知，先在页面上方查询原操作"}</span>,
@@ -1134,14 +1135,17 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                 {listState === "ready" && visibleTasks.map((t) => {
                   // 资金明细重新发起还没核对完：名字和模式按冻结的申请写，列表上的模式不作数（和页面上方那一行同名）。
                   const rerun = taskActionAvailability(t).financeRerun;
-                  const title = rerun ? taskTitle({ ...t, maskingPolicy: rerun.requestedPolicy }, exportTypeText) : taskTitle(t, exportTypeText);
+                  // 创建后被挡的（模式没确认或不符）：模式没确认的名字和模式列都不写死脱敏（DT-14）。
+                  const block = taskActionAvailability(t).access;
+                  const held = block === "MASKING_CONFLICT" || block === "MASKING_UNCONFIRMED" ? block : undefined;
+                  const title = rerun ? taskTitle({ ...t, maskingPolicy: rerun.requestedPolicy }, exportTypeText) : taskTitle(t, exportTypeText, held === "MASKING_UNCONFIRMED");
                   return (
                     <Tr key={t.id}>
                       <Td><Cell main={title} sub={<span data-mono="">{t.id}</span>} title={`${title} · ${t.id} · ${taskSource(t)}`} /></Td>
                       <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
-                      <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${rerun ? requestedPolicyText(rerun.requestedPolicy) : taskMaskText(t)}`} title={fieldsText(t)} /></Td>
+                      <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${rerun ? requestedPolicyText(rerun.requestedPolicy) : held === "MASKING_UNCONFIRMED" ? "模式未确认" : taskMaskText(t)}`} title={fieldsText(t)} /></Td>
                       <Td align="right"><Cell num main={rowsText(t.rows)} /></Td>
-                      <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} rerun={rerun?.outcome} held={!!taskActionAvailability(t).access && ["MASKING_CONFLICT", "MASKING_UNCONFIRMED"].includes(taskAccessBlock(t) ?? "")} /></Td>
+                      <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} rerun={rerun?.outcome} held={held} /></Td>
                       <Td align="right" sticky="end" data-fit="">{rowActions(t)}</Td>
                     </Tr>
                   );

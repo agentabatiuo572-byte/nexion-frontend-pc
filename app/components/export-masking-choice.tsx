@@ -7,7 +7,7 @@
  */
 import { useSyncExternalStore, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
-import { Button, Notice } from "@/app/components/rd";
+import { Button, Notice, StatusTag } from "@/app/components/rd";
 import "./export-masking-choice.css";
 
 /** 确认框的事实块在打开时就定下了：随选择变的那一行和单选组读同一份选择。onChange 接各页已有的 setter。 */
@@ -50,10 +50,15 @@ export function MaskingText({ choice, full, masked }: { choice: MaskingChoice; f
 }
 
 export const FULL_EXPORT_WARNING = "文件含用户隐私，注意保管，不要外传。";
+/** 客服工作台导出的是客户：客服域叫「客户」（TX-03），只这一处换说法。 */
+export const M1_FULL_EXPORT_WARNING = "文件含客户隐私，注意保管，不要外传。";
+
+/** 申请脱敏、系统给了完整、文件没交付：客服工作台导出记录、抽屉头和导出结果同一个标签（警示色加警示图标，DT-14）。 */
+export const MASKING_CONFLICT_TAG = <StatusTag tone="warn" icon={TriangleAlert}>模式不符</StatusTag>;
 
 /** 受控的单选组：legend 写会变成完整值的那几列。 */
-export function ExportMaskingRadios({ name, legend, masked, onChange, disabled }: {
-  name: string; legend: ReactNode; masked: boolean; onChange: (masked: boolean) => void; disabled?: boolean;
+export function ExportMaskingRadios({ name, legend, masked, onChange, disabled, warning = FULL_EXPORT_WARNING }: {
+  name: string; legend: ReactNode; masked: boolean; onChange: (masked: boolean) => void; disabled?: boolean; warning?: string;
 }) {
   const note = `${name}-full-note`;
   return (
@@ -71,7 +76,7 @@ export function ExportMaskingRadios({ name, legend, masked, onChange, disabled }
         </div>
       </div>
       {/* 选了完整的后果跟在这一组下面，橙黄带图标（VS-103、VS-107）；哪几列是完整值已写在事实和 legend 里。 */}
-      {!masked && <p id={note} className="export-masking-warn"><TriangleAlert size={14} aria-hidden />{FULL_EXPORT_WARNING}</p>}
+      {!masked && <p id={note} className="export-masking-warn"><TriangleAlert size={14} aria-hidden />{warning}</p>}
     </fieldset>
   );
 }

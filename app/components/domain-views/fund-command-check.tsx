@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, type ReactNode } from "react";
-import { CheckCircle2, ChevronRight, SearchCheck, X } from "lucide-react";
+import { CheckCircle2, ChevronRight, SearchCheck, X, type LucideIcon } from "lucide-react";
 import { Button, Check, Explain, Fact, Facts, Field, IconButton, Input, IrreversibleTag, Modal, Notice, Segments, StatusTag, Textarea, type StateTone } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -44,7 +44,7 @@ export type FundRecoveryRow = {
   /** 这个账号能不能核查结案；不传时按记录本身（fundInvestigationAccess）判断。没有资金原记录的页面自己传。 */
   canClose?: boolean;
   /** 页面自己的状态（待审批、直接保存查不了等），优先于查询结果；more 是展开后的说明（同一档和共用的一样，见 processedStatus）。 */
-  status?: { tone: StateTone; label: string; line: string; more?: string };
+  status?: { tone: StateTone; label: string; line: string; more?: string; icon?: LucideIcon };
   actions: ReactNode;
   /** 展开后显示：这条记录特有的事实（金额、改动、页面的读回说明等）。 */
   detail?: ReactNode;
@@ -52,7 +52,8 @@ export type FundRecoveryRow = {
   copy?: FundCheckCopy;
 };
 
-type Shown = { tone: StateTone; label: string; line: string; more?: string };
+/** icon 不传时照标签默认的图标；页面自带状态（如导出模式不符）要警示图标时传。 */
+type Shown = { tone: StateTone; label: string; line: string; more?: string; icon?: LucideIcon };
 /** 24 小时内按原操作重试：后台对还在执行的返回「处理中」、对结果未知的返回「结果未知」，都不会再执行一次，也拿不到新结果。 */
 export const PROCESSING_LINE = "过一会儿再查询；现在重试不会重复执行，也拿不到新结果。";
 export const UNKNOWN_LINE = "系统也没有结果，重试也拿不到新结果；请按证据核查结案。";
@@ -165,7 +166,7 @@ function RecoveryRow({ row, zoned }: { row: FundRecoveryRow; zoned: boolean }) {
       <button type="button" className="fund-row-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
         <ChevronRight className="fund-row-chevron" size={14} aria-hidden /><span className="fund-row-title" ref={fullTitle}>{row.title}</span>
       </button>
-      <StatusTag tone={view.tone}>{view.label}</StatusTag>
+      <StatusTag tone={view.tone} icon={view.icon}>{view.label}</StatusTag>
       {/* 提交时间常显在结论句前面（OP-93 第 1 项），写法同共用恢复条；一个分句整段换行，不折出孤字。 */}
       <span className="fund-row-text"><SentLine createdAt={row.createdAt} line={view.line} /></span>
       <span className="fund-row-actions">{row.actions}</span>

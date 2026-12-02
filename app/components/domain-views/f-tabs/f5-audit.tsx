@@ -561,7 +561,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
         {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
         <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
-          : originalFull ? `16 列，${userText(false)}` : "16 列，用户编号只留后 4 位，单号保留"}</Fact>
+          : originalFull ? `16 列，${userText(false)}` : "16 列，用户编码只留后 4 位，单号保留"}</Fact>
         <Fact k="下载">核对完整后马上下载，不生成下载链接</Fact>
         <Fact k="留痕">每生成一次记一条审计</Fact>
       </Facts>,
@@ -620,7 +620,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     const change = saved?.row && ["freeze", "unlock", "unfreeze", "reverse"].includes(saved.action) ? `${statusName(saved.row.status)} → ${statusName(nextStatus)}`
       : saved?.action === "reissue" ? "每笔生成一条新记录，原记录保持已冲正"
         : saved?.action === "suspend" || saved?.action === "resume" ? `${((spec?.command.params.kinds ?? []) as string[]).map(kindName).join("、")} → ${saved.action === "suspend" ? "暂停中" : "恢复"}`
-          : request ? `金额偏离 ${saved?.sigma ?? "—"} → ${request.commissionAnomalySigma}；层比例 ${saved?.ratio ?? "—"}% → ${request.layerRatioAnomalyPct}%` : "原请求不完整，只能查询原操作。";
+          : request ? `金额偏离 ${saved?.sigma ?? "—"} → ${request.commissionAnomalySigma}；层比例 ${saved?.ratio ?? "—"}% → ${request.layerRatioAnomalyPct}%` : "原操作没存完整，只能查询原操作。";
     return { key: original.commandKey,
       name: saved?.name ?? spec?.action ?? (record.kind === "anomaly" ? "调整异常预警标准" : "奖励处置"),
       change: `${change}${!ticket && record.kind === "proposal" && record.original.received ? " · 原申请建过单，批没批准还没查到" : ""}`,
@@ -639,7 +639,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     key: originalExport.commandKey, name: "导出筛选结果", submittedAt: originalExport.createdAt, exportOperation: true,
     state: originalExport.replayRejection ? "rejected" : isRetryExpired(originalExport) ? "expired" : "unknown",
     // 三种情况各写一句下一步：被拒先核实再解除，过期去核对，其余可以按原操作重试（OP-152、OP-153）。
-    change: !originalExport.f5ExportRequest ? "原请求不完整，请在操作记录与审批核对。"
+    change: !originalExport.f5ExportRequest ? "原操作没存完整，请到「操作记录与审批」核对。"
       : originalExport.replayRejection ? `${replayRejectedFact(originalExport.replayRejection)}${RETRY_REJECTED_NEXT}`
       : isRetryExpired(originalExport) ? `原筛选条件和理由已保留。${RETRY_EXPIRED_TEXT}`
       : "原筛选条件和理由已保留，点「查看原操作」按原操作重试。",
