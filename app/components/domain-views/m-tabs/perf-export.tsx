@@ -14,7 +14,7 @@ import { Button, Decision, Explain, Fact, Facts, Field, Fold, InlineRetry, Modal
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { businessZone } from "@/lib/admin/business-time";
 import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
-import { exportPreviewChanged, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
+import { exportPreviewChanged, isExportPermissionDenied, isExportUnmaskedForbidden, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import "./m1-export.css";
 
@@ -45,6 +45,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const [scope, setScope] = useState("");
   const [items, setItems] = useState<ExportItem[]>([]);
   const [selected, setSelected] = useState<ExportType[]>([]);
+  const [masked, setMasked] = useState(false);
   /** 勾着时没加载出来、后来取消勾选的项：写「这次不导出」。 */
   const [dropped, setDropped] = useState<ExportType[]>([]);
   const [result, setResult] = useState<ExportSubmitted[] | null>(null);
@@ -55,6 +56,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const [versionChanged, setVersionChanged] = useState(false);
   const [confirmationRevision, setConfirmationRevision] = useState(0);
   const unknown = !!original;
+  const canSelectMasking = !unknown && data?.canSelectMasking === true && selected.includes("CUSTOMER_DETAIL");
   const expired = useExportClock([original]) >= (original?.expiresAt ?? Infinity);
   const [lookupText, setLookupText] = useState<string | null>(null);
   const [querying, setQuerying] = useState(false);
@@ -83,7 +85,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     setLoadError("");
     setPreview("checking");
     const generation = ++checkGeneration.current;
-    ports.open(initial).then(next => {
+    ports.open(initial, masked).then(next => {
       if (generation !== checkGeneration.current) return;
       applyData(next);
     }, error => {
@@ -104,7 +106,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   };
 
   /** 重新检查这几项（只读）。只认最后一次检查的结果；没查到的这一项写没加载出来。 */
-  const recheck = (types: readonly ExportType[], next = { month, scope }, edited = false) => {
+  const recheck = (types: readonly ExportType[], next = { month, scope }, edited = false, nextMasked = masked) => {
     if (edited) editedConditions.current = true;
     // 换了条件或重新检查后，「这次没有提交」那句只说上一次，不再挂着。
     setVersionChanged(false);
@@ -115,17 +117,33 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     setItems(rows => rows.filter(row => permitted?.includes(row.type)).map(row => ({
       ...row, columns: { total: 0, summary: "", groups: [] }, check: { state: "checking" },
     })));
-    ports.check({ month: next.month, scope: next.scope, types: [...types] }, editedConditions.current).then(found => {
+    ports.check({
+      month: next.month, scope: next.scope, types: [...types],
+      masked: data?.canSelectMasking && types.includes("CUSTOMER_DETAIL") ? nextMasked : undefined,
+    }, editedConditions.current).then(found => {
       if (generation !== checkGeneration.current) return;
       setItems(found.items);
-      setData(previous => previous && { ...previous, asOf: found.asOf, blocked: found.blocked, restoration: found.restoration });
+      setData(previous => previous && {
+        ...previous, asOf: found.asOf, blocked: found.blocked, restoration: found.restoration, canSelectMasking: found.canSelectMasking,
+      });
       setPreview("ready");
     }, error => {
       if (generation !== checkGeneration.current || isSupportSessionExpired(error)) return;
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
+      if (isExportUnmaskedForbidden(error)) {
+        setData(previous => previous && { ...previous, canSelectMasking: false });
+        void ports.maskingOptions().then(canSelectMasking => {
+          if (generation === checkGeneration.current) setData(previous => previous && { ...previous, canSelectMasking });
+        });
+      }
       setPreview("failed");
       setItems(rows => rows.map(row => ({ ...row, check: { state: "failed", text: "没加载出来。" } })));
     });
+  };
+  const changeMasking = (value: boolean) => {
+    if (!canSelectMasking || value === masked) return;
+    setMasked(value);
+    recheck(selected, { month, scope }, false, value);
   };
   const toggle = (item: ExportItem) => {
     const on = selected.includes(item.type);

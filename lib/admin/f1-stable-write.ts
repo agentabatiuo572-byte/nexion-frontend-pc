@@ -37,7 +37,7 @@ export interface FDirectAttempt extends SlotAttemptRecord, FReconfirmationLink {
   f4Snapshot?: F4ConfirmationSnapshot;
   f5Snapshot?: F5ConfirmationSnapshot;
   f5Request?: { commissionAnomalySigma: number; layerRatioAnomalyPct: number; reason: string; operator: string };
-  f5ExportRequest?: { filters: F5CommissionQuery; reason: string };
+  f5ExportRequest?: { filters: F5CommissionQuery; reason: string; masked?: boolean };
 }
 
 export const f3DirectSlot = (adminId: number | undefined, key: F3PayoutControlKey) => `${adminId}:f3-config:${key}`;
