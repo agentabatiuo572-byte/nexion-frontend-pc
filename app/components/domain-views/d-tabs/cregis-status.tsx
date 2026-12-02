@@ -7,7 +7,7 @@ import {
   PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
-import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand } from "@/lib/admin/d-client";
+import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, d1ReviewCommandRecoveryState, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand } from "@/lib/admin/d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useReach } from "@/lib/nav/use-reach";
@@ -15,9 +15,10 @@ import Link from "next/link";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { exceptionObject, getCregisUser, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
+import { exceptionObject, getCregisUser, isExceptionId, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
+import { recoveryNext } from "@/lib/admin/recovery-next";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
 import { CregisExceptionOperations, type ClaimSource, type RecoveredChallenge } from "./cregis-exceptions";
@@ -695,6 +696,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       && authorities.includes("finance_d1_read") : refund ? canRefund : canManage;
     const restriction = cregisTrc20ReplayBlock(record, data?.switchCases, autoReplayPolicy);
     const replayable = d1CommandReplayable(record.path) && !restriction;
+    const reviewRecovery = d1ReviewCommandRecoveryState(record.commandKey);
     return {
       key: record.commandKey,
       label: preparation ? `${record.path.endsWith("/decision") ? exceptionObject(JSON.parse(record.body)).decision === "CANCEL" ? "取消" : "复核" : "新建"} ${record.preparationNetwork ?? "BEP20"} 资金准备单` : cregisCommandLabel(record.path),
@@ -703,7 +705,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       onlyCheck: restriction ? trc20ReplayReason(record, restriction) : undefined,
       hint: restriction ? null : (replayable ? "现在的值只能参考；按原操作重试不会重复执行。"
         : "这项操作不能按原操作重试。重新读取只显示现在的状态，记录保留到关掉标签页。"),
-      blocked: record.expiresAt <= Date.now() ? D1_COMMAND_EXPIRED_TEXT : canRetry ? undefined : "这个账号没有这项权限",
+      blocked: record.expiresAt <= Date.now() ? D1_COMMAND_EXPIRED_TEXT : !canRetry ? "这个账号没有这项权限"
+        : reviewRecovery ? recoveryNext(reviewRecovery).block : undefined,
       auditHref: "/platform/audit?domain=D",
       verify: () => verifyCregisCommand(record),
       retry: replayable ? async () => {
@@ -802,7 +805,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     });
   };
   const openReviewCase = (row: ExceptionRow) => setReview({ cid: String(row.cid), network: reportedReviewNetwork(row), caseRow: row });
-  const manualReviewBlock = readBlock ?? (/^[1-9]\d{0,18}$/.test(manualCid) ? undefined : "先填 CID，只能是数字");
+  const manualReviewBlock = readBlock ?? (isExceptionId(manualCid) ? undefined
+    : /^[1-9]\d{18,}$/.test(manualCid) ? "CID 超出有效号码范围" : "先填 CID，只能是数字");
   const openManualReview = () => {
     if (!manualReviewBlock) setReview({ cid: manualCid });
   };
