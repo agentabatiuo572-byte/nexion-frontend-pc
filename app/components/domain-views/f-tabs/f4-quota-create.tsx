@@ -13,7 +13,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fConfirmRecovery } from "./f-recovery-state";
 import { fetchE1Products } from "@/lib/admin/e1-client";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
-import { Explain, Fact, Facts, Notice, StatusTag } from "@/app/components/rd";
+import { BlockState, Explain, Fact, Facts, Notice, StatusTag } from "@/app/components/rd";
 import { OperationConfirmModal } from "../design-kit";
 import type { F4LeadershipPoolOverview } from "@/lib/admin/f1-client";
 import { count } from "./f4-shared";
@@ -68,6 +68,7 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
   const draftValues = quotaValues(draft);
   const canReadCatalog = ctx.can("device_e1_read");
   const [catalog, setCatalog] = useState<QuotaCatalog>({ status: "loading" });
+  const [catalogRead, setCatalogRead] = useState(0);
   useEffect(() => {
     if (original || !canReadCatalog) return;
     let active = true;
@@ -76,7 +77,7 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
       if (active) setCatalog({ status: "error", message: displayAdminReadError(error) });
     });
     return () => { active = false; };
-  }, [original, canReadCatalog]);
+  }, [original, canReadCatalog, catalogRead]);
   const products = canReadCatalog && catalog.status === "ready" ? catalog.products : [];
   const skuOptions = products.filter(sku => sku.status === "on" && sku.publishBlocked === false && sku.price > 0
     && (sku.inventoryMode === "UNLIMITED" || Number(sku.stock) > 0)).map(sku => sku.id);
@@ -95,8 +96,9 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
     ? "原商品当前不能新建名额档位，请核对商品和名额列表。" : undefined;
   const catalogBlock = !canReadCatalog ? "需要商品查看权限才能选商品，请联系管理员开通"
     : catalog.status === "loading" ? "正在加载商品目录…"
-    : catalog.status === "error" ? catalog.message
     : !skuOptions.length ? "没有符合条件的在售商品，请到「商品管理与上架条件」核对。" : undefined;
+  // 目录没读到：框里放错误卡和「重试」（ST-34、ST-35），确认按钮只禁用；不往下落到「没有在售商品」那几句。
+  const catalogFailed = !original && canReadCatalog && catalog.status === "error";
   return (
     <OperationConfirmModal briefKind="config"
       action="购机名额 · 新建档位" title="新建购机名额档位"
@@ -106,7 +108,8 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
         <Fact k="谁来批">{`${APPROVER}，不能是提交人`}</Fact>
         <Fact k="需有权限">{fApprovalPermissionText(F_APPROVAL_PERMISSION_NAMES.network_f4_write)}</Fact>
       </Facts>}
-      content={skuOptions.length > 0 && takenNames.length > 0 ? <Notice tone="neutral" title="一个商品只能有一个名额档位">{`${takenNames.length} 个商品已有档位。`}<span className="rd-keep">要改，到它那一行点「调额度」。</span><Explain label="已有档位的商品" content={takenNames.join("、")} /></Notice> : undefined}
+      content={catalogFailed && catalog.status === "error" ? <BlockState state="error" title="商品目录加载失败" detail={catalog.message} onRetry={() => setCatalogRead(read => read + 1)} />
+        : skuOptions.length > 0 && takenNames.length > 0 ? <Notice tone="neutral" title="一个商品只能有一个名额档位">{`${takenNames.length} 个商品已有档位。`}<span className="rd-keep">要改，到它那一行点「调额度」。</span><Explain label="已有档位的商品" content={takenNames.join("、")} /></Notice> : undefined}
       getPendingReason={() => record()?.request?.reason}
       getPendingBusinessValue={() => quotaValues(record() ?? original) ?? draftValues}
       getPendingRecovery={() => {
@@ -115,7 +118,8 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
           if (await ctx.recoverF4({ kind: "proposal", original: saved }, "query")) onClose();
         });
       }}
-      blockedReason={original ? undefined : catalogBlock ?? draftBlocked ?? (!free.length ? pendingSkus.size ? "可选商品有原操作待核对，请从原操作记录继续。" : "在售商品都已经有名额档位" : undefined)}
+      buttonDisabledReason={catalogFailed ? "商品目录没读到，重试成功后再选商品" : undefined}
+      blockedReason={original || catalogFailed ? undefined : catalogBlock ?? draftBlocked ?? (!free.length ? pendingSkus.size ? "可选商品有原操作待核对，请从原操作记录继续。" : "在售商品都已经有名额档位" : undefined)}
       statedBrief={(values) => ({
         impact: values.productNo && WHOLE.test((values.monthlyQuota ?? "").trim())
           ? `批准后 ${skuLabels[values.productNo] ?? values.productNo} 每月最多卖 ${count(Number(values.monthlyQuota))} 台，${conditionText(values)}；批准前照常卖，不受限制。`
