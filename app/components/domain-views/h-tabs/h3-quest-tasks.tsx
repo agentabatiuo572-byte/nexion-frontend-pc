@@ -546,7 +546,9 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       blockedReason,
       requiresProductActionTargets: h3RouteNeedsProductTargets(code, bv.actionRoute.trim()),
       coverageLead: "新建带奖励的任务是放大方向，要另一位超级管理员批准",
-      amplifies: true,
+      // 只有奖励大于 0 走审批、是放大方向；奖励 0 直接建，不显示放大说明（OP-53、OP-55）。
+      amplifies: approval,
+      reasonPlaceholder: "写清调整原因和依据",
       run: async (reason) => {
         if (!bv) return;
         const missionCode = String(bv.missionCode || "").trim();
@@ -753,7 +755,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: enabling ? "启用后之后的用户会拿到这个任务。" : "停用后之后的用户拿不到这个任务；已经拿到的照旧。", check: "核对任务和完成条件；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: targetStatus === "active" ? "确认启用" : "确认停用",
       run: async (reason) => {
         if (enabling && taskKind === "MISSION" && task.missionNames != null && !confirmation.current?.commandKey) {
@@ -789,7 +791,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "归档是终态，不能恢复成启用或停用。", check: "确认不再需要这个任务；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: "确认归档",
       run: async (reason) => {
         await runWrite({ store: "mission", path: `/quest-events/tasks/${encodeURIComponent(taskCode)}/archive`, method: "POST", target: taskCode,
@@ -816,7 +818,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只删任务定义；已发出的任务、记录和审计都不删。", check: "确认是要永久从列表删掉；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: "确认删除",
       run: async (reason) => {
         await runWrite({ store: "mission", path: `/quest-events/tasks/${encodeURIComponent(taskCode)}`, method: "DELETE", target: taskCode,
@@ -858,7 +860,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只改以后的任务怎么算完成，不改已经发出的任务。", check: "核对条件和对应任务；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: nextEnabled ? "确认启用" : "确认停用",
       run: async (reason) => {
         await runWrite({ store: "binding", path: `/quest-events/bindings/${encodeURIComponent(binding.bindingCode)}`, method: "PATCH", target: binding.bindingCode,
@@ -1044,7 +1046,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只删现在的设置；历史和已发出任务里的条件不删。", check: "只想暂时不算用「停用」；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: "确认删除",
       run: async (reason) => {
         await runWrite({ store: "binding", path: `/quest-events/bindings/${encodeURIComponent(binding.bindingCode)}`, method: "DELETE", target: binding.bindingCode,

@@ -3036,7 +3036,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   H3_BINDING_TARGET_NOT_ACTIVATABLE: "对应任务不存在、已归档或不能发布，本次未修改；请核查真实任务后选择可发布的任务。",
   H3_BINDING_EVENT_ALREADY_MAPPED: "同一用户操作和完成归属已有启用的完成条件；请先核对原条件，不能重复绑定。",
   H3_ACTIVE_DAY_ONE_BINDING_REQUIRED: "这是已启用新手任务的最后一条启用条件，不能停用、删除或移走；请先维护其他有效条件。",
-  MISSION_CODE_INVALID: "任务编号须为2–64位英文、数字、下划线或短横线；请核对后提交。",
+  MISSION_CODE_INVALID: "任务编号须为2–64位字母、数字、下划线或连字符；请核对后提交。",
   MISSION_ALREADY_EXISTS: "任务编号已存在，本次未新建；请核对任务目录或换一个编号。",
   MISSION_TYPE_UNSUPPORTED: "当前不能新建这种任务类型；只能新建新手任务、每周一档或每周二档任务。",
   MISSION_CODE_RESERVED_FOR_DAY_ONE: "这个编号留给新手任务使用，不能用于每周任务；请换一个编号。",
