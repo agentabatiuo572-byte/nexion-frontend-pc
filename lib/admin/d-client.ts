@@ -6,7 +6,7 @@ import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
-import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner } from "@/lib/admin/pending-mutation-store";
+import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { currentRecoveryActor } from "./abe-recovery-access";
@@ -761,6 +761,19 @@ function hasD1ReviewRejection(record: PersistedPendingMutation): record is Persi
   return !!operation && !!record.reviewRejection && isD1ReviewReceiptRejection(operation, record.reviewRejection) && hasD1ReviewRequestBody(record);
 }
 
+function clearD1RejectedReviewDrafts(command: PersistedPendingMutation, authEpoch: number) {
+  const operation = d1ReviewOperation(command.path);
+  if (!operation || authEpoch !== adminAuthLifecycleEpoch()
+    || !isPendingCommandOwnedBy(command) || !canRecoverD1Review(command)) return;
+  const object = d1CommandObject(command.path, command.body);
+  for (const draft of mutationJournal.list()) {
+    if (draft.commandKey !== command.commandKey && hasD1ReviewRejection(draft)
+      && d1ReviewOperation(draft.path) === operation && d1CommandObject(draft.path, draft.body) === object) {
+      mutationJournal.forget(draft.fingerprint, draft.commandKey);
+    }
+  }
+}
+
 /** The original path, body and key for reconfirmation and evidence. These rows cannot be replayed. */
 export function listD1RejectedReviewCommands(): Array<D1PendingCommand & { reviewRejection: D1ReviewRejection }> {
   return mutationJournal.list().filter(hasD1ReviewRejection).filter(canRecoverD1Review)
@@ -843,7 +856,9 @@ export async function readD1ReviewCommandResult(commandKey: string): Promise<D1R
     }
     return d1Invalid("reviewCommandStatus");
   });
-  if (original?.conclusion === "succeeded") d1ReviewRecovery.settleFromQuery(record, original.conclusion);
+  if (original?.conclusion === "succeeded" && d1ReviewRecovery.settleFromQuery(record, original.conclusion)) {
+    clearD1RejectedReviewDrafts(record, authEpoch);
+  }
   if (original?.conclusion === "rejected") {
     assertD1BankManualAuthEpoch(authEpoch);
     if (!canRecoverD1Review(record) || d1ReviewRecovery.state(record).conclusion !== "rejected") return;
@@ -978,6 +993,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     : undefined;
   const d1Write = isD1Write(base, path) && method !== "GET";
   const preparationWrite = d1Write && D1_PREPARATION_WRITE_PATH.test(path);
+  let reviewCommand: PersistedPendingMutation | undefined;
   if (mutationFingerprint) {
     const previous = pendingMutations.list().find(value => value.commandKey === (init?.idempotencyKey ?? pendingKeyBeforeRequest));
     if (previous && previous.expiresAt <= Date.now()) {
@@ -1039,6 +1055,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
         if (!pendingKeyBeforeRequest && !init?.idempotencyKey) pendingMutations.forget(mutationFingerprint, commandKey);
         throw new Error("浏览器无法保存这次操作的记录，没有提交。请允许浏览器存储后重试。");
       }
+      if (reviewOperation) reviewCommand = findD1PendingReviewCommand(commandKey);
     }
   }
   let response: Response;
@@ -1111,6 +1128,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   if (reviewOperation && commandKey) {
     readWriteResult(commandKey, () => parseD1ReviewReceipt(result.data, reviewOperation, path,
       typeof init?.body === "string" ? init.body : ""));
+    if (reviewCommand) clearD1RejectedReviewDrafts(reviewCommand, requestEpoch);
   }
   if (preparationWrite && commandKey) {
     const plan = result.data as Record<string, unknown> | undefined;
