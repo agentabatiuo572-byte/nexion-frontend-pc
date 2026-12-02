@@ -92,7 +92,7 @@ export function LongValue({ value, label, kind, tip }: { value: string; label: s
   return (
     <span className="d1-long-value">
       {keep ? <><span title={value} aria-hidden>{longText(value, kind)}</span><span className="rd-sr-only">{value}</span></> : <span>{value}</span>}
-      <IconButton aria-label={copied || (tip ? `复制${label} ${value}` : `复制${label}`)} onClick={() => {
+      <IconButton aria-label={tip ? `${copied || `复制${label}`} ${value}` : copied || `复制${label}`} onClick={() => {
         if (!navigator.clipboard) { setCopied("复制失败，请从提示里手动选择"); return; }
         void navigator.clipboard.writeText(value).then(() => setCopied(`已复制${label}`), () => setCopied("复制失败，请从提示里手动选择"));
       }}><Copy size={14} aria-hidden /></IconButton>
