@@ -845,11 +845,12 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     const refusal = formatAdminApiError(record.reviewRejection.message, "后台没有说明原因");
     const draft: ReviewDraft = { label, refusal, reason: typeof original.reason === "string" ? original.reason : "",
       decision: original.decision === "APPROVE" || original.decision === "REJECT" ? original.decision : undefined };
-    const block = readBlock ?? (caseId && !caseRow ? `工单 #${caseId} 已不在待复核列表里，可能已经处理完，刷新后再看` : undefined);
+    const block = readBlock ?? (caseId && !caseRow ? `工单 #${caseId} 不在已加载的待复核工单里，可能已经处理完；刷新或加载更早工单后再看` : undefined);
     return {
       key: record.commandKey, caseId, cid: String(original.cid), draft,
       label: caseId ? `${label} · 工单 #${caseId}` : `${label} · CID ${text(original.cid)}`,
-      text: `查到原操作当时被后台拒绝：${refusal} 记录已解除，原理由已保留。重新核对最新证据后再确认，会用新的操作编号提交。`,
+      // 业务阻断的原因常显在行里，不只放在按钮悬停上（OP-126）。
+      text: `查到原操作当时被后台拒绝：${refusal} 记录已解除，原理由已保留。${block ? `现在不能重新核对：${block}。` : "重新核对最新证据后再确认，会用新的操作编号提交。"}`,
       action: <Button size="sm" disabledReason={block} onClick={() => setReview(caseRow
         ? { cid: String(caseRow.cid), network: reportedReviewNetwork(caseRow), caseRow, draft }
         : { cid: String(original.cid), network, draft })}>重新核对</Button>,
