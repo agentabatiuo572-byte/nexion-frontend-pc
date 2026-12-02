@@ -219,7 +219,7 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
             <p>设备订单里已付款且已完成的金额，减去退款，按付款时间算，不含团队奖励。退款算回原来付款的那一期，所以过去的数字可能变小。</p>
             <p>客单价是销售额除以订单数，全额退款的订单不算一单。</p>
           </>}
-          href={link("/devices/orders")}
+          href={reach("/devices/orders", "device_e4_read") ? "/devices/orders" : undefined}
           openLabel="查看订单进度"
           {...common}
         />

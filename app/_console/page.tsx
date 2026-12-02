@@ -77,7 +77,7 @@ export default function CommandCenter() {
   const [exportConfirm, setExportConfirm] = useState<{ adminId: number; snapshotJson: string } | null>(null);
   const canExport = session?.role === "superadmin" && session.authorities.includes("overview_b0_export");
   const pendingExport = session ? pendingB0Export(session.adminId) : undefined;
-  const blocks = useMemo(() => b0Blocks(session?.authorities ?? []), [session?.authorities]);
+  const blocks = useMemo(() => b0Blocks(session?.authorities ?? [], session?.role ?? ""), [session?.authorities, session?.role]);
   const reach = useReach();
   const canShowBankReview = blocks.bankManualReview && reach(B0_BANK_REVIEW_PATH);
 
