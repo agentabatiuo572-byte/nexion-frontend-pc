@@ -341,6 +341,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const pendingFeeReason = pendingFee ? `已有待复核的手续费调整 #${label(pendingFee.id)}，复核或拒绝后才能再改` : undefined;
   const feePending = d1PendingObjectReason(`/cregis${feeCasesPath}`);
   const feeReason = feePending ?? pendingFeeReason;
+  // 这一块有结果未知的操作（配置或某条申请的复核）时摘要写出来、默认展开，原因不藏在收起的区块里（OP-126）。
+  const feeUnknown = !!feePending || policyCases.some(row => !!d1PendingObjectReason(`/cregis${feeCasesPath}/${row.id}/decision`));
   const configureFeeBlock = feePending ?? readBlock ?? (errors.feeCases ? "申请列表没读到，刷新后再试" : pendingFeeReason);
   const sameSource = (row: ExceptionRecord) => !!claim && row.sourceType === claim.sourceType && row.sourceId === claim.sourceId;
   // FAILED_NO_TRANSFER keeps its reservation until the existing refund is re-proposed.
@@ -359,8 +361,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       {!policy ? <Fold title="退款手续费" icon={Receipt} tone="role-4" alert alertTone="danger" summary="读取失败" defaultOpen
         explain="异常入金原路退款时扣多少费用。读不到时原路退款先不能提交，认领照常。">
         <BlockState state="error" compact title="退款手续费加载失败" detail={errors.fee} onRetry={() => void refresh()} />
-      </Fold> : <Fold title="退款手续费" icon={Receipt} tone="role-4" alert={policy.mode === "UNCONFIGURED" || policyWaiting.length > 0 || !!errors.feeCases} defaultOpen={policyWaiting.length > 0}
-        summary={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}${policyWaiting.length ? `，${policyWaiting.length} 个提案待复核` : ""}`}
+      </Fold> : <Fold title="退款手续费" icon={Receipt} tone="role-4" alert={policy.mode === "UNCONFIGURED" || policyWaiting.length > 0 || !!errors.feeCases || feeUnknown} defaultOpen={policyWaiting.length > 0 || feeUnknown}
+        summary={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}${policyWaiting.length ? `，${policyWaiting.length} 个提案待复核` : ""}${feeUnknown ? "，上次操作结果未知" : ""}`}
         explain="异常入金原路退款时扣多少费用。另一位管理员复核后生效，只对新工单；待配置时不能退款。">
         <div className="rd-stack">
           {errors.feeCases && <BlockState state="error" compact title="费用规则提案加载失败" detail={errors.feeCases} onRetry={() => void refresh()} />}
