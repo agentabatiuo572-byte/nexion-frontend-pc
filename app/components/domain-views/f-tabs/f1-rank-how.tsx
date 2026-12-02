@@ -244,7 +244,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   const publishBlocked = busyReason ?? (hasChanges || builtIn ? "先保存草稿，发布只发已保存的内容"
     : legacyAt ? "草稿里有旧变量，移除并保存后才能发布"
       : baseStatus !== "DRAFT" ? "这一版已经发布；改动并保存草稿后才能再发布" : undefined);
-  const previewTag = unknown ? <StatusTag tone="warn" icon={CircleHelp}>保存结果未知</StatusTag>
+  const previewTag = unknown ? <StatusTag tone="neutral">保存结果未知</StatusTag>
     : hasChanges ? <StatusTag tone="neutral">没保存，App 看不到</StatusTag>
       : builtIn ? <StatusTag tone="neutral">还没保存过</StatusTag>
         : baseStatus === "DRAFT" ? <StatusTag tone="neutral">草稿，App 还看不到</StatusTag>
