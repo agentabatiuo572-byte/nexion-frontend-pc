@@ -256,8 +256,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const waiting = page.records.filter(row => {
       if (kind === "incident") {
         // 已冲正且无欠款时，RESTORE 要等原入金恢复的证据；仍待解冻的事件要计入。
+        // 已读到同事件待复核的处置提案（比如已冲正事件的还原提案）也算待处理，和提案折叠一致（F12）。
         return ["INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row))
-          || (Array.isArray(row.allowedActions) && row.allowedActions.includes("UNFREEZE"));
+          || (Array.isArray(row.allowedActions) && row.allowedActions.includes("UNFREEZE"))
+          || reorgCases.records.some(proposal => stateOf(proposal) === "MAKER_DONE" && String(proposal.incidentId) === String(row.id));
       }
       return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
     }).length;
