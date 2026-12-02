@@ -170,6 +170,12 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
     }
     return { original };
   });
+  // Keep the operator's input if the last read changes the baseline of an open layer editor.
+  const latestLayerEditor = confirm && /^f-config:F\.unilevel\.(?:nex\.)?L[1-7]$/.test(confirm.slot)
+    ? f2ConfigDraftEditor(ctx, confirm.slot) : undefined;
+  const activeConfirm = confirm && latestLayerEditor?.edit
+    ? { ...latestLayerEditor, draft: confirm.draft, edit: { ...latestLayerEditor.edit, initialValue: confirm.edit?.initialValue } }
+    : confirm;
   return (
     <div className="f2-page">
       <PageHeader pageId="F2" title="团队奖励设置" summary="好友和好友的好友买设备时，奖励怎么一层层分上去。"
@@ -205,7 +211,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           </div>
         </div>
       </div></div>
-      {confirm && <F2ConfirmModal key={confirm.draft?.commandKey ?? confirm.slot} spec={confirm} ctx={ctx} coverage={coverage} toast={ctx.toast} onClose={() => setConfirm(null)} />}
+      {activeConfirm && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast} onClose={() => setConfirm(null)} />}
     </div>
   );
 }

@@ -18,7 +18,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { OperationConfirmModal, useToast, useDomainNav } from "./design-kit";
+import { compareEditDecimals, OperationConfirmModal, useToast, useDomainNav } from "./design-kit";
 import { fDirectSettledText, fProposalEndText } from "./f-tabs/f-release";
 import { isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { F4_POOL_RATIO_INVALID, F4_PAYOUT_POOL_UNCONFIGURED, f4PeriodPrize, f4PoolRatio, f4MoneyAmplifies, f4MonthlyCap, f4PoolRatioIncreases } from "@/lib/admin/f4-money";
@@ -82,6 +82,7 @@ import { rewardKind } from "./f-tabs/f1-shared";
 import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_CLAWBACK, F1_VOUCHER_REVERSE_KEEP } from "@/lib/admin/config-help/f1-voucher";
 import { RdPage } from "@/app/components/rd";
 import { F2Page } from "./f-tabs/f2-page";
+import { F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
 
 import { F3Binary } from "./f-tabs/f3-binary";
 import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
@@ -1041,14 +1042,22 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const ambassadorId = key.match(/^F\.ambassador\.(\d+)\.status$/)?.[1];
     if (ambassadorId && value === "approved" && expectedMaterialRevision === undefined) throw new Error("缺少材料版本，请重新打开申请核对后提交。");
     const usdtLevel = key.match(/^F\.unilevel\.(L[2-7])$/)?.[1];
-    const currentUsdt = usdtLevel ? f2Overview?.unilevel.find((row) => row.l === usdtLevel)?.usdtText : undefined;
+    const nexLevel = key.match(/^F\.unilevel\.nex\.(L[1-7])$/)?.[1];
+    const layer = usdtLevel ?? nexLevel;
+    const latestRates = layer ? await fetchF2RatesOverview() : undefined;
+    const latestLayer = latestRates?.unilevel.find(row => row.l === layer);
+    const currentRate = usdtLevel ? latestLayer?.usdtText : latestLayer?.nexText;
+    const rateChange = currentRate == null ? undefined : compareEditDecimals(value, currentRate);
+    if (rateChange === 0 && latestRates) {
+      if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Overview(latestRates);
+      throw new Error(F2_RATE_UNCHANGED);
+    }
     // F2 548c8078 always parses percentage points. Keep '%' for older percentRatio
     // backends too; both persist the same ratio without changing the entered text.
     const commandValue = usdtLevel ? `${value}%` : value;
-    const nexLevel = key.match(/^F\.unilevel\.nex\.(L[1-7])$/)?.[1];
     const beforeF1 = f1Overview?.configValues[key] ?? (key === "F.vrank.titles" ? "{}" : undefined);
-    const beforeF2 = nexLevel ? f2Overview?.unilevel.find(row => row.l === nexLevel)?.nexText
-      : f2Overview?.configValues[key];
+    const beforeF2 = !layer ? f2Overview?.configValues[key]
+      : currentRate != null && usdtLevel ? `${currentRate}%` : currentRate;
     const f4Snapshot = f4Submission.current ?? mc?.f4Snapshot;
     const beforeF4Overview = f4Snapshot?.overview ?? f4Overview;
     let beforeF4: string | undefined;
@@ -1064,13 +1073,11 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       else if (key.startsWith("F.quota.usage.")) beforeF4 = beforeF4Overview.quotaUsages.find(row => key === `F.quota.usage.${row.id}.status`)?.status;
       else if (key === "F.leaderboard.paused") beforeF4 = beforeF4Overview.leaderboardPaused === undefined ? undefined : beforeF4Overview.leaderboardPaused ? "on" : "off";
     }
-    // Match dd6c94ea: USDT compares percentage points; UVT compares coefficients.
-    const rateAmplifies = usdtLevel && currentUsdt != null ? Number(value) > Number(currentUsdt)
-      : nexLevel && beforeF2 != null ? Number(value) > Number(beforeF2) : undefined;
+    const rateAmplifies = rateChange === undefined ? undefined : rateChange > 0;
     await proposeStable(`f-config:${key}`, JSON.stringify(expectedMaterialRevision === undefined ? [commandValue, reason] : [commandValue, reason, expectedMaterialRevision]), {
       action: ambassadorId ? `${value === "approved" ? "批准" : "驳回"}大使申请 #${ambassadorId}` : `${def.action} · ${key}`,
       obj: ambassadorId ?? key,
-      before: sourceDomain === "F4" ? beforeF4 ?? "—" : sourceDomain === "F1" ? beforeF1 ?? "—" : usdtLevel ? currentUsdt != null ? `${currentUsdt}%` : "—" : sourceDomain === "F2" && beforeF2 != null && beforeF2 !== "__UNCONFIGURED__" ? String(beforeF2) : "—",
+      before: sourceDomain === "F4" ? beforeF4 ?? "—" : sourceDomain === "F1" ? beforeF1 ?? "—" : sourceDomain === "F2" && beforeF2 != null && beforeF2 !== "__UNCONFIGURED__" ? beforeF2 : "—",
       after: commandValue,
       type: op === "f_unilevel_rule" && rateAmplifies !== undefined ? rateAmplifies ? "fund" : "param"
         : ambassadorId && value === "approved" ? "fund" : def.type === "fund" ? "fund" : "param",
