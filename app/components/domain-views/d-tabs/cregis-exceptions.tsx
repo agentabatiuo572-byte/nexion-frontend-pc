@@ -263,8 +263,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "拒绝退款", title: "拒绝退款", confirmLabel: "确认拒绝", path, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts: decisionFacts,
           detail: "", completion: "拒绝后不退款，这笔入金留在异常里。" }) });
       }
-      if (stateOf(row) === "MAKER_DONE" && own) actions.push({ key: "cancel", label: "取消提案", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "取消退款提案", title: "取消退款提案", confirmLabel: "确认取消", path, body: { expectedVersion: exceptionVersion(row.version), decision: "CANCEL" }, facts,
-        detail: "取消尚未批准的原退款提案并释放其资金占用。", completion: "取消尚未批准的原退款提案并释放其资金占用。" }) });
+      if (stateOf(row) === "MAKER_DONE" && own) actions.push({ key: "cancel", label: "撤回提案", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "撤回退款提案", title: "撤回退款提案", confirmLabel: "确认撤回", path, body: { expectedVersion: exceptionVersion(row.version), decision: "CANCEL" }, facts,
+        detail: "撤回尚未批准的原退款提案并释放其资金占用。", completion: "撤回尚未批准的原退款提案并释放其资金占用。" }) });
       if (stateOf(row) === "UNKNOWN" && !row.providerCid) actions.push({ key: "recover", label: "核对原单 CID", primary: true, run: () => recover(row, path) });
       if (stateOf(row) === "FAILED_NO_TRANSFER") actions.push({ key: "retry", label: "重新提案", primary: true, run: () => confirm({ kind: "funds", action: "重新提交退款审核", title: "重新提交退款审核", confirmLabel: "提交审批", path, body: { expectedVersion: exceptionVersion(row.version) }, facts,
         detail: "仅在原单已确认未转出后申请新工单，仍须另一位管理员重新复核。" }) });
