@@ -43,8 +43,8 @@ function typeKey(task: LExportTask) {
 /** 任务叫什么：财务汇总里含隐私的是「财务报表」申请的脱敏资金明细（和 L3 同名）。 */
 export function taskTitle(task: LExportTask, typeText: (value: string) => string) {
   const key = typeKey(task);
-  // 只有记录写明脱敏的才叫「脱敏资金明细」；完整和历史明文不叫脱敏（OP-121、PCM-11）。
-  if (key === "FINANCE_AGG" && task.pii) return task.maskingPolicy === "MASKED" || task.maskingPolicy === "PARTIAL" ? "脱敏资金明细" : "资金明细";
+  // 记录写明完整或历史明文的不叫脱敏；没写模式的照旧叫「脱敏资金明细」（OP-121、PCM-11）。
+  if (key === "FINANCE_AGG" && task.pii) return task.maskingPolicy === "NONE" || task.maskingPolicy === "DECRYPTED" ? "资金明细" : "脱敏资金明细";
   return TYPE_NAME[key] ?? typeText(task.type);
 }
 
