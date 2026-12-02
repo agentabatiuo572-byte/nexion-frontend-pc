@@ -46,6 +46,8 @@ function WithReason({ reason, id, children }: { reason: ReactNode; id?: string; 
   // 键盘 Tab 打开的提示不接指针：盖住旁边的按钮时，鼠标点下去落在按钮上，一次点中（BUG-885、AD-043），提示照样留到焦点离开或按 Esc。
   // 指针移到这个按钮上就按悬停算，提示可以移上去不消失（WCAG 1.4.13）。鼠标点按钮带来的聚焦不算键盘。
   const [viaKeyboard, setViaKeyboard] = useState(false);
+  // 已经悬停打开的提示，再 Tab 到这个按钮时仍按悬停算，指针还能停在提示上。
+  const tipOpen = useRef(false);
   // 底栏里朝左开时，气泡放在这一组按钮左边的空白处，不盖住紧挨着的「取消」。
   // 这一组按渲染出来的按钮算：同一行、和左边那个按钮相隔不到 24px 的连成一组；偏移是本按钮到组左边的距离。
   const [groupOffset, setGroupOffset] = useState(0);
@@ -62,8 +64,8 @@ function WithReason({ reason, id, children }: { reason: ReactNode; id?: string; 
   };
   return (
     <Tooltip.Provider delayDuration={100}>
-      <Tooltip.Root onOpenChange={measureGroup}>
-        <Tooltip.Trigger asChild ref={trigger} onFocus={(event) => setViaKeyboard(event.currentTarget.matches(":focus-visible"))}
+      <Tooltip.Root onOpenChange={(open) => { tipOpen.current = open; measureGroup(open); }}>
+        <Tooltip.Trigger asChild ref={trigger} onFocus={(event) => { if (!tipOpen.current) setViaKeyboard(event.currentTarget.matches(":focus-visible")); }}
           onPointerMove={(event) => { if (event.pointerType !== "touch") setViaKeyboard(false); }}>{children}</Tooltip.Trigger>
         <Tooltip.Portal>
           <Tooltip.Content id={id} className="rd-tip" data-keyboard={viaKeyboard ? "" : undefined} side={side} align={align} sideOffset={side === "left" ? 8 + groupOffset : 6} collisionPadding={12}>{reason}</Tooltip.Content>

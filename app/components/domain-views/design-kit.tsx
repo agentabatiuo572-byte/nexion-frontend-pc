@@ -4178,7 +4178,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       // 没权限再填也没用：提示、关框、重读权限（OP-81、OP-132）。
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
-        if (!error.review?.preserveReason) setReason("");
+        // 能「加载最新」的冲突先锁住原理由，读到最新后再清（OP-97 第 4 步、OP-99）；读失败时原文还在。
+        if (!error.review) setReason("");
         setReadConflict(error);
         if (!error.review) setSubmitError(displayAdminReadError(error));
         return;
@@ -4212,11 +4213,11 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     if (!readConflict?.review || readingConflict) return;
     setReadingConflict(true);
     setSubmitError(null);
-    try { if (await readConflict.review.readLatest()) setReadConflict(null); }
+    try { if (await readConflict.review.readLatest()) { if (!readConflict.review.preserveReason) setReason(""); setReadConflict(null); } }
     catch (error) {
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
-        if (!error.review?.preserveReason) setReason("");
+        if (!error.review) setReason("");
         setReadConflict(error);
         if (error.review) return;
       }
@@ -4464,7 +4465,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
               ) : (
                 <input {...control} className="rd-input" aria-label="目标新值" type="text" disabled={formLocked} value={newVal} onChange={(e) => changeReviewedValue(e.target.value)} onBlur={() => setEditLeft(true)} placeholder="输入新值" />
               )}
-              {spec.emptyOption && <Chip tab sel={emptyChosen} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
+              {spec.emptyOption && <Chip tab sel={emptyChosen} disabled={formLocked} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
             </>}
           </DiffField>
         </div>
@@ -4507,7 +4508,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
                 style={{ maxWidth: compareEdit ? 140 : 240 }}
               />
               {comparisonUnit && <span className="muted tiny" id={unitDescriptionId}>{comparisonUnit}</span>}
-              {spec.emptyOption && <Chip tab sel={emptyChosen} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
+              {spec.emptyOption && <Chip tab sel={emptyChosen} disabled={formLocked} onClick={() => { setEmptyChosen(!emptyChosen); setNewVal(""); setNumberBad(false); }}>{spec.emptyOption}</Chip>}
             </div>
           )}
           {showEditError && !editValueOk && !retryApproval && kind === "number" && (newVal || numberBad) && !(surface && sameAsCurrent) && (

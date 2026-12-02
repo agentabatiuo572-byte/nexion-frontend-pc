@@ -146,6 +146,8 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
   const ref = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
   const [focused, setFocused] = useState(false);
+  /** Esc 或点外面收起后，这次聚焦不再显示；焦点离开再回来才重新显示（WCAG 1.4.13 可关闭，CP-45）。 */
+  const [dismissed, setDismissed] = useState(false);
   /** 格子里自己有按钮或链接时，焦点落在它上面就显示全文，格子不再多一个 Tab 停靠点。 */
   const [ownControl, setOwnControl] = useState(false);
   useEffect(() => {
@@ -162,7 +164,7 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
   }, [title, main, sub]);
   const cell = (
     <span ref={ref} className="rd-cell" data-mono={mono ? "" : undefined} data-num={num ? "" : undefined} data-full={full ? "" : undefined} title={title}
-      tabIndex={cut && !ownControl ? 0 : undefined} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+      tabIndex={cut && !ownControl ? 0 : undefined} onFocus={() => { setFocused(true); setDismissed(false); }} onBlur={() => setFocused(false)}>
       <span className="rd-cell-main">{main}</span>
       {sub !== undefined && sub !== null && <span className="rd-cell-sub">{sub}</span>}
     </span>
@@ -170,7 +172,7 @@ export function Cell({ main, sub, mono, num, title, full }: { main: ReactNode; s
   if (!title) return cell;
   return (
     <Tooltip.Provider>
-      <Tooltip.Root open={cut && focused}>
+      <Tooltip.Root open={cut && focused && !dismissed} onOpenChange={(open) => { if (!open) setDismissed(true); }}>
         {/* 这个提示只跟焦点开。指针移过格子不走 Radix 的悬停计时：不然 700ms 后它会发「有提示打开」的广播，把格子里按钮悬停开着的提示关掉（BUG-885 复现位，WCAG 1.4.13）。 */}
         <Tooltip.Trigger asChild onPointerMove={(event) => event.preventDefault()}>{cell}</Tooltip.Trigger>
         {/* 格子提示只跟焦点开（鼠标走原生 title），按键盘提示处理、不接指针：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。 */}
