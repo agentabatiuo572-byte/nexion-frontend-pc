@@ -1,5 +1,7 @@
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 
 const EXPORT_MASKING_KINDS = [
   "A2_AUDIT",
@@ -20,9 +22,26 @@ function isExportMaskingKind(value: unknown): value is ExportMaskingKind {
   return typeof value === "string" && knownKinds.has(value);
 }
 
+export function captureAdminExportSession() {
+  const { session, authEpoch } = useAdminAuth.getState();
+  const lifecycleEpoch = adminAuthLifecycleEpoch();
+  return () => {
+    const current = useAdminAuth.getState();
+    return !!session && current.isAuthenticated && adminAuthActivityAllowed()
+      && current.session?.adminId === session.adminId && current.session.username === session.username
+      && current.authEpoch === authEpoch && adminAuthLifecycleEpoch() === lifecycleEpoch;
+  };
+}
+
+export function assertAdminExportSession(isCurrent: () => boolean) {
+  if (!isCurrent()) throw new AdminAuthEpochChangedError();
+}
+
 /** Only an HTTP 404 means an older backend. Other failures reject the read. */
 export async function fetchExportMaskingOptions(): Promise<ReadonlySet<ExportMaskingKind>> {
+  const isCurrent = captureAdminExportSession();
   const response = await guardedFetch("/api/admin/exports/masking-options", { cache: "no-store" });
+  assertAdminExportSession(isCurrent);
   if (response.status === 404) return new Set();
 
   const result = await response.json().catch(() => null) as {
@@ -30,6 +49,7 @@ export async function fetchExportMaskingOptions(): Promise<ReadonlySet<ExportMas
     message?: unknown;
     data?: { selectable?: unknown };
   } | null;
+  assertAdminExportSession(isCurrent);
   if (!response.ok || (typeof result?.code === "number" && result.code !== 0)) {
     const message = typeof result?.message === "string" ? result.message : undefined;
     const status = response.ok ? result?.code : response.status;

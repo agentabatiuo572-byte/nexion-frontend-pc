@@ -1,6 +1,7 @@
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
-import { parseExportMaskingHeader } from "@/lib/admin/export-masking";
+import { assertAdminExportSession, captureAdminExportSession, parseExportMaskingHeader } from "@/lib/admin/export-masking";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import { auditActionFieldLabel } from "./audit-action-names";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { H2_BUY_LIST_ACTION } from "./h2-trial-purchase";
@@ -1361,6 +1362,7 @@ export async function createA2OperationProposal(input: {
  * 没发出去或没读到回复、5xx、幂等处理中算结果未知（A2OutcomeUncertainError，原号保留）；带原因码的 4xx 是明确拒绝。
  */
 export async function exportA2Audit(reason: string, filter: Record<string, unknown>, commandKey?: string, masked?: boolean, canDeliver?: () => boolean) {
+  const isCurrent = captureAdminExportSession();
   const key = commandKey ?? idempotencyKey("a2-audit-export");
   let response: Response;
   try {
@@ -1373,6 +1375,11 @@ export async function exportA2Audit(reason: string, filter: Record<string, unkno
   } catch (error) {
     if (commandKey) throw new A2OutcomeUncertainError(error instanceof Error ? error.message : "A2_REQUEST_OUTCOME_UNKNOWN", commandKey);
     throw error;
+  }
+  if (response.status === 401) {
+    assertAdminExportSession(isCurrent);
+    resetAdminSession();
+    throw new AdminAuthEpochChangedError();
   }
   const contentType = response.headers.get("Content-Type")?.split(";")[0]?.trim();
   if (!response.ok || (contentType !== "text/csv" && contentType !== "application/vnd.ms-excel")) {
