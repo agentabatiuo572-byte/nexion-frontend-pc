@@ -39,8 +39,8 @@ import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { B_DASHBOARD_READ_AUTHORITIES } from "@/lib/admin/shell-authorities";
 import {
-  canManageD7Approval, checkWithdrawalApprovalCommand, configApprovalOriginalInput, pendingConfigApproval, useWithdrawalApprovals,
-  releaseConfigApproval, releaseRejectedWithdrawalApproval, submitWithdrawalConfigApproval, withdrawalApprovalDisabledReason,
+  canManageD7Approval, canReleaseExpiredWithdrawalApproval, checkWithdrawalApprovalCommand, configApprovalOriginalInput, pendingConfigApproval, useWithdrawalApprovals,
+  releaseConfigApproval, releaseWithdrawalApproval, submitWithdrawalConfigApproval, withdrawalApprovalDisabledReason,
   withdrawalApprovalReplayQueryBlock, withdrawalApprovalLookupStatus, lookupWithdrawalApproval, type WithdrawalProposalLookup,
   withdrawalDirectRecoveryStatus, withdrawalReplayQueryBlock, rememberWithdrawalProcessing,
   WITHDRAWAL_COMMAND_PROCESSING, WITHDRAWAL_CONFIG_READ_FAILED, WITHDRAWAL_REPLAY_RESEND,
@@ -636,7 +636,8 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     if (!releasing) return;
     // Local release only; evidence-based closure is the separate 核查结案 entry.
     if (releasing.kind === "approval") {
-      if (!session || !releaseRejectedWithdrawalApproval("D7", session.adminId, releasing.commandKey)) return;
+      const key = releasing.commandKey;
+      if (!session || !releaseWithdrawalApproval("D7", session.adminId, key, proposalLookups[key], investigationResults[key], !!recovering)) return;
     } else directCommands.forget(releasing.record.fingerprint, releasing.record.commandKey);
     syncPending(); setReleasing(null);
     toast("已解除本页这条原操作记录；系统里原操作的结果和锁定不变", "success");
@@ -755,6 +756,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     const expired = isRetryExpired(approval);
     const confirmed = approval.withdrawalSubmissionConfirmed;
     const outcome = investigationResults[approval.commandKey];
+    const canReleaseExpired = canQueryOriginal && canReleaseExpiredWithdrawalApproval(approval, proposalLookups[approval.commandKey], outcome, !!recovering);
     const retryDisabled = retryApprovalBlock(approval, authorities);
     let original: FundRecoveryRow["tech"];
     try {
@@ -775,7 +777,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
           onCheck={() => void lookupApproval()} onClose={() => setClosing(true)} />}
         {!expired && !confirmed && <Button size="sm" disabled={!!recovering} disabledReason={retryDisabled} loading={recovering === "approval-retry"}
           onClick={() => void retryApproval()}>按原操作重试</Button>}
-        {!confirmed && approval.replayRejection && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ kind: "approval", commandKey: approval.commandKey })}>核实后解除</Button>}
+        {!confirmed && (approval.replayRejection || canReleaseExpired) && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ kind: "approval", commandKey: approval.commandKey })}>核实后解除</Button>}
       </>,
       detail: <>
         <p>{confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
