@@ -1027,14 +1027,18 @@ function backendCode(error: unknown) {
   return error instanceof Error && "backendMessage" in error && typeof error.backendMessage === "string" ? error.backendMessage : "";
 }
 
-function quotaApprovalConflictText(ticket: A2OperationRow, cause: unknown): string | undefined {
+const F4_QUOTA_APPROVAL_CONFLICT = "额度已经变了，这次没有批准。到「奖励池、名额与排行榜」核对现在的额度，再从列表驳回这条申请。";
+// Keep the rejection across A2 navigation until the browser reloads.
+const quotaApprovalConflicts = new Map<string, string>();
+
+function quotaApprovalConflictText(ticket: Pick<TicketIdentity, "operationCode" | "obj">, cause: unknown): string | undefined {
   if (ticket.operationCode !== "f_ui_config" || !(cause instanceof Error)
     || backendCode(cause) !== "HARDWARE_QUOTA_TIER_STALE_OR_MISSING"
     || !("httpStatus" in cause) || cause.httpStatus !== 409 || !("apiCode" in cause) || cause.apiCode !== 409) return;
   const quotaCode = /^F\.quota\.tier\.(.+)\.monthlyQuota$/.exec(ticket.obj)?.[1];
   if (!quotaCode) return;
   const conflict = readF4QuotaApprovalConflict("details" in cause ? cause.details : undefined, quotaCode);
-  if (!conflict) return displayAdminError(cause);
+  if (!conflict) return F4_QUOTA_APPROVAL_CONFLICT;
   const { expectedMonthlyQuota, requestedMonthlyQuota, latest } = conflict;
   if (!latest) return "这档额度已经不存在，这次没有批准。驳回这条申请。";
   const { monthlyQuota, current } = latest;
@@ -1044,7 +1048,7 @@ function quotaApprovalConflictText(ticket: A2OperationRow, cause: unknown): stri
   if (requestedMonthlyQuota > monthlyQuota && requestedMonthlyQuota < current) {
     return `本月已用 ${count(current)} 台，比申请调到的 ${count(requestedMonthlyQuota)} 台还多，这次没有批准。驳回这条申请，请申请人按现在的用量重新提。`;
   }
-  return displayAdminError(cause);
+  return F4_QUOTA_APPROVAL_CONFLICT;
 }
 
 /**
@@ -1241,20 +1245,20 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const oldPayoutTickets = useRef(new Set<string>());
   const refusedPayoutReasons = useRef(new Map<string, string>());
   const e1CoverageRefusalReasons = useRef(new Map<string, string>());
-  const [, redrawPayoutBlocks] = useState(0);
+  const [, redrawApprovalBlocks] = useState(0);
   useEffect(() => {
     try {
       const ids: unknown = JSON.parse(sessionStorage.getItem(F4_OLD_PAYOUT_TICKETS) ?? "[]");
       if (Array.isArray(ids)) {
         ids.filter((id): id is string => typeof id === "string").forEach(id => oldPayoutTickets.current.add(id));
-        redrawPayoutBlocks(value => value + 1);
+        redrawApprovalBlocks(value => value + 1);
       }
     } catch { /* The current tab can still retain new refusals in memory. */ }
   }, []);
   const rememberOldPayout = (ticketId: string) => {
     oldPayoutTickets.current.add(ticketId);
     try { sessionStorage.setItem(F4_OLD_PAYOUT_TICKETS, JSON.stringify([...oldPayoutTickets.current])); } catch { /* In-memory block remains. */ }
-    redrawPayoutBlocks(value => value + 1);
+    redrawApprovalBlocks(value => value + 1);
   };
   const legacyPayoutRefusal = (kind: A2DecisionKind, id: string, op: string | undefined, code: string | undefined) => {
     if (kind !== "approve" || op !== "f4_leaderboard_period_payout" || code !== "F4_LEADERBOARD_PAYOUT_REVIEW_REQUIRED") return false;
@@ -1773,7 +1777,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       ?? overview.operationHistory.find(item => item.id === id && item.st === status && isSponsorTicket(item))?.sponsorChangeSnapshot;
 
   const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator, refreshFailure?: RefreshDecisionFailure) => {
-    if (kind === "approve" && oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
+    if (kind === "approve") {
+      const quotaConflict = quotaApprovalConflicts.get(w.id);
+      if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
+      if (oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
+    }
     let businessResult: F4ApprovalBusinessResult | undefined;
     let receiptBusinessResult: F4ApprovalBusinessResult | undefined;
     let sponsorStale: string | undefined;
@@ -1790,6 +1798,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       try { return await approveA2Operation(w.id, reason, key, w.operationCode, w.createRequestId); }
       catch (cause) {
         if (sponsorApproval && backendCode(cause) === "SPONSOR_CHANGE_STALE") return null;
+        const quotaConflict = quotaApprovalConflictText(w, cause);
+        if (quotaConflict) {
+          quotaApprovalConflicts.set(w.id, quotaConflict);
+          redrawApprovalBlocks(value => value + 1);
+        }
         legacyPayoutRefusal(kind, w.id, w.operationCode, backendCode(cause));
         throw cause;
       }
@@ -2000,6 +2013,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     });
     if (next.kind === "expired") return RETRY_EXPIRED;
     if (!canOfferRetry(record)) return RETRY_NO_PERMISSION;
+    const quotaConflict = record.kind === "approve" ? quotaApprovalConflicts.get(record.target) : undefined;
+    if (quotaConflict) return quotaConflict;
     if (record.kind === "approve" && oldPayoutTickets.current.has(record.target)) return F4_PAYOUT_REVIEW_REQUIRED;
     if (record.kind === "withdraw" && record.operationCode === "f_vrank_override" && !record.action && !recordTicket(record)) {
       return "这条旧记录缺少原动作，请先核对原审批单。";
@@ -2055,7 +2070,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (isPermissionDenied(cause)) announcePermissionDenied();
       const code = backendCode(cause);
       const approvalReason = cause instanceof F4ApprovalBlockedError ? `${f4ResultReason(cause.result)}，批准没有执行`
-        : record.kind === "approve" ? approvalRefusedText(record.operationCode ?? recordTicket(record)?.operationCode, code) : undefined;
+        : record.kind === "approve" ? quotaApprovalConflicts.get(record.target) ?? approvalRefusedText(record.operationCode ?? recordTicket(record)?.operationCode, code) : undefined;
       const why = (approvalReason
         ?? (record.kind === "approve" || record.kind === "reject" ? decisionDeniedText(record.kind, cause, true) : undefined) ?? displayAdminError(cause)).replace(/[。.]$/, "");
       if (!a2Commands.list().some(row => row.commandKey === record.commandKey)) {
@@ -2151,6 +2166,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     if (kind === "approve" && (w.phoneCalibrationError || w.ambassadorMaterialError)) return w.phoneCalibrationError ?? w.ambassadorMaterialError;
     if (kind === "approve" && isSponsorTicket(w) && !w.sponsorChangeSnapshot?.preview.advisor) return "这张审批单的变更内容加载失败，请刷新后再看。";
     if (!canDecide(w, kind)) return (kind === "approve" ? w.approveDeniedMessage : w.rejectDeniedMessage) ?? NO_DECIDE;
+    const quotaConflict = kind === "approve" ? quotaApprovalConflicts.get(w.id) : undefined;
+    if (quotaConflict) return quotaConflict;
     if (kind === "approve" && w.operationCode === D5_APPROVAL_OP) {
       const block = d5Trc20ApprovalBlock(w.before, w.after);
       if (block) return d5Trc20Reason(block, false);
@@ -2550,7 +2567,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           }
         } catch (cause) {
           if (e1CoverageRefused) return false;
-          const quotaConflict = quotaApprovalConflictText(w, cause);
+          const quotaConflict = quotaApprovalConflicts.get(w.id);
           if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
           const code = cause instanceof F4ApprovalBlockedError ? cause.result.reasonCode : backendCode(cause);
           if (f4Payout && (code === "F4_LEADERBOARD_PAUSED" || code === "COVERAGE_BELOW_REDLINE")) {
@@ -2999,16 +3016,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   const { action: name, object } = approvalTitleParts(w);
                   // 和首页、消息中心同一个判断（approvalChangeSummary）；objectText 认不出时原样返回系统键（current、配置键），这种不写。
                   const showObject = approvalShownObject(w);
+                  const quotaConflict = canDecide(w, "approve") ? quotaApprovalConflicts.get(w.id) : undefined;
                   return (
                     <Tr key={w.id} selected={w.id === ticketId} onOpen={() => { if (!submitting) setTicketId(w.id); }}>
                       <Td sticky="start"><Cell main={name} sub={showObject ? object : undefined} title={`${name}\n对象：${object || "—"}\n${w.id} · ${bizTime(w.rawTs, w.ts)}（${zone}）${isH7VoucherApproval(w.operationCode) ? `\n谁能批准：${approvalExecutorLabel(w)}` : ""}`} /></Td>
                       <Td><Cell main={change.main} sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
-                      <Td fit={!showActions}><Cell main={markers(w)} sub={w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
-                        : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined}
-                        title={w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
-                          : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined} /></Td>
+                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ?? (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
+                        : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
+                        title={quotaConflict ?? (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
+                          : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
                       {showActions && <Td sticky="end" fit><span className="rd-row-actions">{rowActions(w)}</span></Td>}
                     </Tr>
                   );
@@ -3217,7 +3235,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     : shown.retiredOperation ? RETIRED_OPERATION_COPY
       : shown.phoneCalibrationError ?? shown.ambassadorMaterialError
         ?? (isMine(shown) ? OWN_TICKET_REASON : !shownCanApprove ? shown.approveDeniedMessage ?? NO_DECIDE
-          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : shownD5Block ?? h5ApproveBlock(shown)));
+          : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? h5ApproveBlock(shown)));
   const shownK1 = shown ? k1TicketView(shown) : undefined;
   const shownA1Impact = shown ? a1StatusImpact(shown) : undefined;
   const shownTitle = shown ? approvalTitleParts(shown) : undefined;
