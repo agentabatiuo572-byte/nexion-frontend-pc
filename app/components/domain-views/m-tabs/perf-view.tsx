@@ -145,8 +145,8 @@ export type ExportDialogData = {
 } & Partial<ExportPreviewMasking>;
 export type ExportQuery = { month: string; scope: string; types: ExportType[] };
 export type ExportPreviewQuery = ExportQuery & { masked?: boolean };
-export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost" | "masking">
-  & { canDownload?: boolean; maskingFallback?: boolean; maskingConflict?: boolean };
+export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost" | "masking" | "maskingConflict">
+  & { canDownload?: boolean; maskingFallback?: boolean };
 
 export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED" | "EXPIRED";
 /** 导出记录里的一条。scope、month、rows 为 null 时这些现在看不到（申请人已没有这个范围）。 */
@@ -159,6 +159,7 @@ export type ExportTask = {
   coverage: string | null; requestReason: string; requestedAt: string;
   state: ExportTaskState;
   masking?: ExportMasking;
+  maskingConflict?: boolean;
   /** 批准或驳回的人、时间、理由。 */
   decidedBy?: string; decidedAt?: string; decidedAtRaw?: number; decisionReason?: string;
   /** 已生成但现在不能下载、批准后生成失败这类原因。 */
@@ -167,6 +168,7 @@ export type ExportTask = {
   /** 申请人已没有这个范围（6l）。 */
   scopeLost?: boolean;
 };
+export const EXPORT_TASK_MASKING_CONFLICT = { maskingConflict: true, masking: undefined, canDownload: false } as const;
 /** 提交没收到结果时记下的原操作（OP-91–96）。 */
 export type ExportOriginal = { operationId: string; createdAt: number; expiresAt: number };
 export type ExportSelection = {
@@ -199,7 +201,7 @@ export type SubmitLookup = (
 
 export type ExportDownload =
   | { kind: "downloaded" }
-  | { kind: "expired" | "forbidden" | "retry" | "unconfirmed"; task?: ExportTask; permissionDenied?: boolean | "EXPORT_UNMASKED_FORBIDDEN"; sessionExpired?: boolean };
+  | { kind: "expired" | "forbidden" | "retry" | "unconfirmed" | "masking-conflict"; task?: ExportTask; permissionDenied?: boolean | "EXPORT_UNMASKED_FORBIDDEN"; sessionExpired?: boolean };
 
 export interface PerfExportPorts {
   persona: ExportPersona;
@@ -212,6 +214,7 @@ export interface PerfExportPorts {
   subscribePending(update: () => void): () => void;
   lookupSubmit(): Promise<SubmitLookup>;
   tasks(page: number, pageSize: number, signal?: AbortSignal): Promise<{ rows: ExportTask[]; total: number }>;
+  /** Read-only task read-back, including conflicts attached to archived submissions. */
   task(taskId: string): Promise<ExportTask>;
   downloadBlock(taskId: string): "MASKING_CONFLICT" | undefined;
   download(taskId: string): Promise<ExportDownload>;
@@ -248,6 +251,7 @@ export function exportDownloadMessage(kind: Exclude<ExportDownload["kind"], "dow
   switch (kind) {
     case "expired": return "文件已过保留期，不能重新获取。";
     case "forbidden": return "你现在没有这份文件的下载权限。";
+    case "masking-conflict": return "文件模式和申请不符，不能下载";
     case "retry": return "可重新获取同一份文件的下载链接。";
     case "unconfirmed": return "暂时无法确认文件状态，请重新读取导出记录。";
   }

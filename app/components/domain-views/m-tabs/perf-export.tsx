@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Decision, Explain, Fact, Facts, Field, Fold, InlineRetry, Modal, Notice, Select, StatusTag, CheckGroup } from "@/app/components/rd";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { businessZone } from "@/lib/admin/business-time";
-import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
+import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, EXPORT_TASK_MASKING_CONFLICT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
 import { exportPreviewChanged, isExportPermissionDenied, isExportUnmaskedForbidden, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
@@ -180,6 +180,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
           ...row, ...outcome.task, state: outcome.task?.state ?? (outcome.kind === "expired" ? "EXPIRED" : row.state),
           canDownload: outcome.kind === "unconfirmed" ? outcome.task?.canDownload : outcome.kind === "retry",
           rows: outcome.task ? outcome.task.rows : outcome.kind === "forbidden" ? null : row.rows,
+          ...(outcome.kind === "masking-conflict" ? EXPORT_TASK_MASKING_CONFLICT : {}),
         }) ?? null);
       });
     };
