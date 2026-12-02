@@ -143,6 +143,7 @@ interface BackendOverview {
   currentNexPrice?: RawNumber;
   stats?: BackendStats | null;
   params?: BackendParam[] | null;
+  showcaseParam?: BackendParam | null;
   dividend?: BackendDividend | null;
   emissionGate?: { configKey?: string | null; open?: boolean | string | null; owner?: string | null } | null;
   market?: BackendMarket | null;
@@ -453,6 +454,12 @@ function normalizeOverview(data: BackendOverview | null | undefined): G4Overview
   const totalSlots = toNumber(stats.totalSlots);
   const tierPayloadPresent = data?.tiers !== undefined && data?.tiers !== null;
   const tiers = normalizeTiers(data?.tiers, sold);
+  const params = data?.params ?? [];
+  const showcaseParam = data?.showcaseParam;
+  const paramRows = showcaseParam?.key === "showcaseEnabled"
+      && (showcaseParam.value === "true" || showcaseParam.value === "false")
+      && !params.some(param => param.key === showcaseParam.key)
+    ? [...params, showcaseParam] : params;
   return {
     readAt: Date.now(),
     stats: {
@@ -472,7 +479,7 @@ function normalizeOverview(data: BackendOverview | null | undefined): G4Overview
         royaltyPct: toNumber(secondary.royaltyPct),
       },
     },
-    params: (data?.params ?? []).map((param) => ({
+    params: paramRows.map((param) => ({
       key: asText(param.key, "unknown"),
       configKey: asText(param.configKey),
       name: asText(param.name, asText(param.key, "参数")),

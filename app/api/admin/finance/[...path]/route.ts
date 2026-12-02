@@ -26,8 +26,8 @@ function backendPath(parts: string[]) {
     return `/api/admin/finance/${parts[0]}`;
   }
   if (parts[0] === "purchase-payment-records" && /^[A-Za-z0-9_-]{1,100}$/.test(parts[1] ?? "")
-    && (parts.length === 2 || parts.length === 3 && parts[2] === "revalidate-deliver")) {
-    return `/api/admin/finance/purchase-payment-records/${parts[1]}${parts.length === 3 ? "/revalidate-deliver" : ""}`;
+    && (parts.length === 2 || parts.length === 3 && ["revalidate-deliver", "refund-closeout"].includes(parts[2]))) {
+    return `/api/admin/finance/${parts.join("/")}`;
   }
   const exceptionRoute = cregisExceptionRoute(parts);
   if (exceptionRoute) return exceptionRoute.path;

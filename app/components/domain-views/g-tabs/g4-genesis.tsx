@@ -1218,7 +1218,7 @@ function G4GenesisPage() {
       statedBrief: { impact: "只改 App 上创世节点商城入口显不显示，不改任何资产和规则。", check: "理由写清依据或工单号。" },
       run: async (reason) => {
         await mutate("param:showcaseEnabled", () => updateG4GenesisParam(
-          "showcaseEnabled", String(next), reason, OPERATOR(),
+          "showcaseEnabled", String(next), reason, OPERATOR(), undefined, showcaseEnabledParam.value,
         ), next ? "创世节点商城入口已显示" : "创世节点商城入口已隐藏");
       },
     });

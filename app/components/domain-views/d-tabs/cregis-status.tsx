@@ -25,9 +25,9 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
-import { LongValue, PendingNotices, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, longText, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, d1UserLabel, useAdvisorColumn } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 type NetworkFields = { network?: unknown; chainId?: unknown; chain_id?: unknown };
@@ -249,8 +249,8 @@ function reportedReviewNetwork(row: ExceptionRow) {
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
-/** 表格里的长地址、哈希只写头尾，全文在悬停和详情里。 */
-const shortHash = (value: unknown) => { const full = text(value); return full.length > 18 ? `${full.slice(0, 10)}…${full.slice(-6)}` : full; };
+/** 表格里的地址、哈希按 TX-29 省略（地址前 6 后 4，哈希前 8 后 6），全文在悬停和详情里。 */
+const shortLong = (value: unknown, kind: "address" | "hash") => longText(text(value), kind);
 const time = (value: unknown) => formatBusinessTimeCompact(typeof value === "string" ? value : undefined, "—");
 const isMaker = (row: ExceptionRow, adminId: unknown) => String(row.makerId) === String(adminId);
 
@@ -369,9 +369,9 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
         <D1UserBlock row={row} href={userHref(row)} />
         <Fold inset title="链上交易" summary={`确认数 ${row.confirmations}`}>
           <KeyValues rows={[
-            { key: "tx", label: "交易哈希", value: row.txid, mono: true },
+            { key: "tx", label: "交易哈希", value: <LongValue value={row.txid} kind="hash" label="交易哈希" />, mono: true },
             { key: "log", label: "日志序号", value: row.logIndex },
-            { key: "addr", label: "收款地址", value: row.address, mono: true },
+            { key: "addr", label: "收款地址", value: <LongValue value={row.address} kind="address" label="收款地址" />, mono: true },
             { key: "found", label: `发现（${zone}）`, value: time(row.createdAt) },
             { key: "credit", label: `入账（${zone}）`, value: row.creditedAt ? time(row.creditedAt) : "尚未入账" },
           ]} />
@@ -396,9 +396,9 @@ function exceptionEntries(data: CregisExceptions): ExceptionEntry[] {
 
 function entryObject(entry: ExceptionEntry) {
   const row = entry.row;
-  if (entry.queue === "uncertainAddresses") return { main: shortHash(row.address), full: text(row.address), sub: `地址 #${text(row.id)}` };
-  if (row.cid != null) return { main: `CID ${text(row.cid)}`, full: text(row.txid), sub: <span data-mono>{shortHash(row.txid)}</span> };
-  return { main: shortHash(row.txid), full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
+  if (entry.queue === "uncertainAddresses") return { main: shortLong(row.address, "address"), cell: <LongValue value={text(row.address)} kind="address" label="地址" tip />, full: text(row.address), sub: `地址 #${text(row.id)}` };
+  if (row.cid != null) return { main: `CID ${text(row.cid)}`, cell: `CID ${text(row.cid)}`, full: text(row.txid), sub: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip /> };
+  return { main: shortLong(row.txid, "hash"), cell: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip />, full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
 }
 const entryAmount = (row: ExceptionRow) => row.grossAmount ?? row.rawAmount;
 const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries" ? "处理失败" : entry.queue === "pendingDeliveries" ? "等待处理"
@@ -921,7 +921,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                     const user = getCregisUser(item.row);
                     return <Tr key={item.key} selected={item.key === entryKey} onOpen={() => setEntryKey(item.key)}>
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
-                      <Td><Cell mono main={object.main} sub={object.sub} title={object.full} /></Td>
+                      <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
                       <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))}
@@ -1113,7 +1113,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 {/* 类型写中文；编号和原始证据收进提示，不在表里放 key=value（DP-30、DT-17）。 */}
                 <Td><Cell main={<>{ALERT_KIND[text(row.kind)] ?? "其他告警"}<Explain label="告警证据" content={<><p>类型编号 {text(row.kind)}</p><p>{text(row.evidence)}</p></>} /></>} /></Td>
                 {/* 时间并进对象一格：抽屉里三列放得下，不横滚（DT-17）。 */}
-                <Td><Cell mono main={object.length > 22 ? `${object.slice(0, 10)}…${object.slice(-8)}` : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
+                <Td><Cell mono main={row.txid != null ? shortLong(object, "hash") : row.address != null ? shortLong(object, "address") : object} sub={<>{rowNetwork(row) && <>{rowNetwork(row)} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
               </tr>;
             })}</tbody>
           </Table>}
@@ -1144,10 +1144,10 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         <Fold inset title="记录" summary={entryObject(entry).main}>
           <KeyValues rows={[
             { key: "id", label: "编号", value: `#${text(entry.row.id)}` },
-            ...(entry.row.cid != null ? [{ key: "cid", label: "CID", value: text(entry.row.cid), mono: true }] : []),
-            ...(entry.row.txid != null ? [{ key: "tx", label: "交易哈希", value: <LongValue value={text(entry.row.txid)} label="交易哈希" />, mono: true }] : []),
+            ...(entry.row.cid != null ? [{ key: "cid", label: "CID", value: <LongValue value={text(entry.row.cid)} kind="whole" label="CID" />, mono: true }] : []),
+            ...(entry.row.txid != null ? [{ key: "tx", label: "交易哈希", value: <LongValue value={text(entry.row.txid)} kind="hash" label="交易哈希" />, mono: true }] : []),
             ...(entry.row.logIndex != null ? [{ key: "log", label: "日志序号", value: text(entry.row.logIndex) }] : []),
-            ...(entry.row.address != null ? [{ key: "addr", label: "地址", value: <LongValue value={text(entry.row.address)} label="地址" />, mono: true }] : []),
+            ...(entry.row.address != null ? [{ key: "addr", label: "地址", value: <LongValue value={text(entry.row.address)} kind="address" label="地址" />, mono: true }] : []),
             ...(entry.row.ageSeconds != null ? [{ key: "age", label: "已等待", value: `${text(entry.row.ageSeconds)} 秒` }] : []),
             ...(entry.row.lastError != null || entry.row.last_error != null ? [{ key: "err", label: "错误记录", value: <>{ADMIN_ERROR_MESSAGES[text(entry.row.lastError ?? entry.row.last_error)] ?? "有错误记录，原因待核对"}<Explain label="错误码" content={`错误码 ${text(entry.row.lastError ?? entry.row.last_error)}`} /></> }] : []),
             { key: "time", label: `时间（${zone}）`, value: time(entry.row.createdAt ?? entry.row.checkedAt) },
@@ -1161,8 +1161,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
               { key: "resolution-state", label: "结案状态", value: proposal?.status ? ADDRESS_RESOLUTION_LABEL[proposal.status] : resolution.eligible ? "未申请" : "等待系统核验" },
               ...(proposal?.caseId ? [{ key: "resolution-case", label: "结案单", value: `#${proposal.caseId}` }] : []),
               ...(proposal?.outcome ? [{ key: "resolution-outcome", label: "核实结果", value: ADDRESS_OUTCOME_LABEL[proposal.outcome] }] : []),
-              ...(canResolveAddress && proposal?.confirmedAddress ? [{ key: "resolution-address", label: "收款地址", value: <LongValue value={proposal.confirmedAddress} label="收款地址" />, mono: true }] : []),
-              ...(canResolveAddress && proposal?.evidenceReference ? [{ key: "resolution-evidence", label: "核实凭证", value: <LongValue value={proposal.evidenceReference} label="核实凭证" /> }] : []),
+              ...(canResolveAddress && proposal?.confirmedAddress ? [{ key: "resolution-address", label: "收款地址", value: <LongValue value={proposal.confirmedAddress} kind="address" label="收款地址" />, mono: true }] : []),
+              ...(canResolveAddress && proposal?.evidenceReference ? [{ key: "resolution-evidence", label: "核实凭证", value: <LongValue value={proposal.evidenceReference} kind="whole" label="核实凭证" /> }] : []),
               ...(canResolveAddress && proposal?.makerReason ? [{ key: "resolution-maker", label: "申请说明", value: proposal.makerReason }] : []),
               ...(canResolveAddress && proposal?.checkerReason ? [{ key: "resolution-checker", label: "复核说明", value: proposal.checkerReason }] : []),
             ]} />}
@@ -1269,8 +1269,8 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
     <Fact k="毛额">{usdt(text(caseRow.grossAmount))} USDT</Fact>
     {shownNetwork && <Fact k="网络">{networkLabel}</Fact>}
     <Fact k="用户">{caseUser ? <D1UserText row={caseUser} /> : "—"}</Fact>
-    <Fact k="地址">{text(caseRow.address)}</Fact>
-    <Fact k="交易">{text(caseRow.txid)}</Fact>
+    <Fact k="地址">{caseRow.address ? <LongValue value={String(caseRow.address)} kind="address" label="地址" /> : "—"}</Fact>
+    <Fact k="交易哈希">{caseRow.txid ? <LongValue value={String(caseRow.txid)} kind="hash" label="交易哈希" /> : "—"}</Fact>
     <Fact k="发起理由">{text(caseRow.reason)}</Fact>
   </Facts>;
   return <Drawer open onClose={onClose} title={caseRow ? "入金复核工单" : "入金复核"} sub={`CID ${cid}`} icon={ShieldCheck} tone="role-2" busy={busy}
@@ -1284,7 +1284,7 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
         primary={<Button variant="primary" disabledReason={decideBlock} onClick={() => confirm({ kind: "funds",
           action: `复核入账 CID ${cid}`, title: `复核入账 · CID ${cid}`, confirmLabel: "确认复核", danger: true,
           effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>, facts: caseFacts,
-          detail: `交易 ${text(caseRow.txid)}，毛额 ${amount(caseRow.grossAmount)} USDT，净入账 ${amount(caseRow.proposedNetAmount)} USDT 给用户 ${caseUser ? d1UserLabel(caseUser) : "—"}。请独立核对地址、发起理由与证据。`,
+          detail: "请独立核对地址、发起理由与证据。",
           completion: "确认后立即把净额入账到用户钱包，不能撤销。",
           path: `/cregis/review-cases/${text(caseRow.id)}/decision`, body: { expectedVersion: caseRow.version, decision: "APPROVE" } })}>复核入账</Button>} />
       : <Decision note={proposeBlock}
@@ -1307,12 +1307,12 @@ function ReviewDrawer({ cid, network, caseRow, canManage, adminId, busy, readBlo
     {user && <D1UserBlock row={user} href={userHref(user)} />}
     {(evidence || caseRow) && <Fold inset title="链上证据" summary={`确认数 ${text(evidence?.confirmations ?? caseRow?.confirmations)}`}>
       <KeyValues rows={[
-        { key: "tx", label: "交易哈希", value: <LongValue value={text(evidence?.txid ?? caseRow?.txid)} label="交易哈希" />, mono: true },
+        { key: "tx", label: "交易哈希", value: <LongValue value={text(evidence?.txid ?? caseRow?.txid)} kind="hash" label="交易哈希" />, mono: true },
         { key: "log", label: "日志序号", value: text(evidence?.logIndex ?? caseRow?.logIndex) },
-        { key: "addr", label: "地址", value: <LongValue value={text(evidence?.address ?? caseRow?.address)} label="地址" />, mono: true },
+        { key: "addr", label: "地址", value: <LongValue value={text(evidence?.address ?? caseRow?.address)} kind="address" label="地址" />, mono: true },
         { key: "blockNumber", label: "区块号", value: text(evidence?.blockNumber ?? caseRow?.blockNumber) },
-        { key: "blockHash", label: "区块哈希", value: evidence?.blockHash != null ? <LongValue value={text(evidence.blockHash)} label="区块哈希" /> : caseRow?.blockHash != null ? <LongValue value={text(caseRow.blockHash)} label="区块哈希" /> : "刷新证据后显示", mono: true },
-        { key: "hash", label: "证据摘要", value: <LongValue value={text(evidence?.evidenceHash ?? caseRow?.evidenceHash)} label="证据摘要" />, mono: true },
+        { key: "blockHash", label: "区块哈希", value: evidence?.blockHash != null ? <LongValue value={text(evidence.blockHash)} kind="hash" label="区块哈希" /> : caseRow?.blockHash != null ? <LongValue value={text(caseRow.blockHash)} kind="hash" label="区块哈希" /> : "刷新证据后显示", mono: true },
+        { key: "hash", label: "证据摘要", value: <LongValue value={text(evidence?.evidenceHash ?? caseRow?.evidenceHash)} kind="hash" label="证据摘要" />, mono: true },
       ]} />
     </Fold>}
   </Drawer>;

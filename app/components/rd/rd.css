@@ -283,7 +283,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-pop-rows dt { color: var(--rd-text-3); white-space: nowrap; }
 .rd-pop-rows dd { margin: 0; color: var(--rd-text-2); overflow-wrap: anywhere; }
 .rd-pop-rows dd b { font-weight: 500; color: var(--rd-text); }
-.rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }  /* 提示里的完整哈希、地址是一整串，不断开会伸出提示框和窗口（TX-29） */
 .rd-cell-tip { white-space: pre-line; }
 
 /* ── 页内页签 ── */

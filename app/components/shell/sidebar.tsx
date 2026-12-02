@@ -11,7 +11,7 @@ import { usePathname } from "next/navigation";
 import type { SupportPendingCount } from "./use-service-badges";
 import { PanelLeftClose, PanelLeftOpen, LayoutGrid } from "lucide-react";
 import { canAccessResolvedPath, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
-import { b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
+import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useAdminUi } from "@/lib/store/admin-ui";
 import { IconTile } from "@/app/components/rd/icon-tile";
@@ -92,13 +92,15 @@ export function Sidebar({
       clearTimeout(t2);
     };
   }, [pathname]);
-  const authorities = useAdminAuth((s) => s.session?.authorities) ?? [];
+  const session = useAdminAuth((s) => s.session);
+  const authorities = session?.authorities ?? [];
   const toggleGroup = useAdminUi((s) => s.toggleGroup);
   const setExpanded = useAdminUi((s) => s.setExpanded);
   const setSidebar = useAdminUi((s) => s.setSidebar);
   const toggleSidebar = useAdminUi((s) => s.toggleSidebar);
   const visibleL2Count = domains.reduce((total, domain) => total + domain.l2.length, 0);
-  const showHomeEntry = b0HasAnyBlock(b0Blocks(authorities, role));
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
+  const showHomeEntry = b0HasAnyBlock(blocks);
   const serviceBadgePath = canAccessResolvedPath(domains, "/service/sessions") ? "/service/sessions" : "/service/overview";
   const badges: Record<string, number | "—"> = servicePending ? { [serviceBadgePath]: servicePending } : {};
 
