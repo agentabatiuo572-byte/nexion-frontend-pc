@@ -5,9 +5,9 @@
  * 只收集表单值，去完成页面按当前任务编号与读模型候选校验；
  * 点「下一步」后由页面打开确认框写理由，提交内容仍由页面原来的 run 拼出。
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ListChecks } from "lucide-react";
-import { Button, Decision, Drawer, Field, InlineRetry, Input, Modal, Notice, NumberInput, SearchSelect, Select, StatusTag } from "@/app/components/rd";
+import { Button, Decision, Drawer, Field, InlineRetry, Input, Notice, NumberInput, SearchSelect, Select, StatusTag } from "@/app/components/rd";
 import { PreviewTarget, TASK_CATEGORY_LABELS, TASK_CATEGORY_OPTIONS, amountText } from "./h3-quest-parts";
 import { h3ActionRoutes, h3RouteNeedsProductTargets } from "@/lib/admin/config-help/h3-task";
 import { h3MissionCreationRefusal, type H3ProductActionTarget } from "@/lib/admin/h3-contract";
@@ -35,12 +35,12 @@ function missionFormErrors(state: H3MissionForm, missionType: string, rewardErro
   const e: Record<string, string> = {};
   const code = state.missionCode?.trim() ?? "";
   if (!code) e.missionCode = "请填写任务编号";
-  else if (!/^[A-Za-z0-9_-]{2,64}$/.test(code)) e.missionCode = displayAdminError("MISSION_CODE_INVALID");
+  else if (!/^[A-Za-z0-9_-]{2,64}$/.test(code)) e.missionCode = "要填 2–64 位字母、数字、下划线或连字符";
   const refusal = h3MissionCreationRefusal(missionType, code);
   if (refusal) e.missionCode = displayAdminError(new Error(refusal));
   const name = state.missionName?.trim() ?? "";
   if (!name) e.missionName = "请填写任务名称";
-  else if (name.length > 128) e.missionName = displayAdminError("VALUE_TOO_LONG");
+  else if (name.length > 128) e.missionName = `最多 128 字，现在 ${name.length} 字`;
   if (rewardError) e.rewardPoints = rewardError;
   if (!state.category?.trim()) e.category = "请选择任务类别";
   if (routeError) e.actionRoute = routeError;
@@ -91,29 +91,39 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
   const missing = Object.values(errors);
   const dirty = JSON.stringify(value) !== JSON.stringify(MISSION_FORM_INITIAL);
   const set = (key: string, next: string) => setValue((state) => ({ ...state, [key]: next }));
-  const close = () => { if (dirty) setLeaving(true); else onClose(); };
+  const close = () => { if (leaving) setLeaving(false); else if (dirty) setLeaving(true); else onClose(); };
   const review = () => { setAttempted(true); if (!readFailed && missing.length === 0 && reward !== null) onReview(value, reward); };
+  const reviewBlock = readFailed ? "最新数据读到后才能继续" : missing.length ? missing.join("；") : undefined;
   const subject = SUBJECT_TEXT[missionType];
   const needsApproval = reward !== null && reward > 0;
+  // 换成离开提示（或换回表单）时，按下的按钮没了：焦点放回抽屉，不落到页面上（OP-46）。
+  useEffect(() => {
+    if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-h3-mission-drawer]")?.focus();
+  }, [leaving]);
   return (
     <>
-      <Drawer open wide onClose={close} title={`新建${subject}`} sub="建好后是已停用" icon={ListChecks} tone="role-4"
-        explain="左边填，右边看它在 App 上的样子。点「下一步」后核对、写理由再提交。建好的任务先是已停用，要先在「完成条件」里绑定用户做了什么算完成，再启用。"
+      <Drawer open wide onClose={close} data-h3-mission-drawer="" title={leaving ? "填写的内容还没提交" : `新建${subject}`} sub={leaving ? undefined : "建好后是已停用"} icon={ListChecks} tone="role-4"
+        explain={leaving ? undefined : "左边填，右边看它在 App 上的样子。点「下一步」后核对、写理由再提交。建好的任务先是已停用，要先在「完成条件」里绑定用户做了什么算完成，再启用。"}
         // 没填好时「下一步」禁用，原因只放按钮提示；点一下把各项错误亮在字段下（OP-15、OP-126），底栏不再重复列一遍。
-        footer={<Decision
-          primary={<Button variant="primary" disabledReason={readFailed ? "最新数据读到后才能继续" : missing.length ? missing.join("；") : undefined}
-            onBlockedClick={() => setAttempted(true)} onClick={review}>下一步：核对并提交</Button>}
-          others={<Button onClick={close}>取消</Button>} />}>
-        <div className="rd-split h3-form-split" data-detail="" data-preview="">
+        // 有填写时关闭先问：继续编辑、放弃、或沿原来的核对确认链提交；保存动作按路径命名（OP-29）。
+        footer={leaving
+          ? <Decision others={<><Button onClick={() => setLeaving(false)}>继续编辑</Button><Button variant="danger-outline" onClick={onClose}>放弃改动并返回</Button></>}
+            primary={<Button variant="primary" disabledReason={reviewBlock} onBlockedClick={() => { setLeaving(false); setAttempted(true); }}
+              onClick={() => { setLeaving(false); review(); }}>{needsApproval ? "提交审批后继续" : "保存并立即生效"}</Button>} />
+          : <Decision
+            primary={<Button variant="primary" disabledReason={reviewBlock}
+              onBlockedClick={() => setAttempted(true)} onClick={review}>下一步：核对并提交</Button>}
+            others={<Button onClick={close}>取消</Button>} />}>
+        {leaving ? <p>放弃后，这次填的内容不保存，也不会新建任务。</p> : <div className="rd-split h3-form-split" data-detail="" data-preview="">
           <div className="h3-form">
             {readFailed && <Notice tone="warn" title="最新数据没读到"
               action={<Button size="sm" loading={readFailed.retrying} loadingText="重试中…" onClick={readFailed.onRetry}>重试</Button>}>
               填的内容还在，读到以后才能继续。
             </Notice>}
-            <Field label="任务编号" required hint="英文和数字" error={shown.missionCode ?? (creationRefusal ? displayAdminError(new Error(creationRefusal)) : undefined)}>
+            <Field label="任务编号" required hint="2–64 位字母、数字、下划线或连字符" error={shown.missionCode ?? (creationRefusal ? displayAdminError(new Error(creationRefusal)) : undefined)}>
               {(control) => <Input {...control} value={value.missionCode ?? ""} placeholder="如 dayOne-visit-earn" onBlur={leave("missionCode")} onChange={(event) => set("missionCode", event.target.value)} />}
             </Field>
-            <Field label="任务名称" required help="各语言名称建好后在任务详情里填，启用前英文和运营区域语言要填齐" error={shown.missionName}>
+            <Field label="任务名称" required hint="最多 128 字" help="各语言名称建好后在任务详情里填，启用前英文和运营区域语言要填齐" error={shown.missionName}>
               {(control) => <Input {...control} value={value.missionName ?? ""} placeholder="如 Visit earnings page" onBlur={leave("missionName")} onChange={(event) => set("missionName", event.target.value)} />}
             </Field>
             <Field label="奖励" required hint="非负整数" error={shown.rewardPoints}
@@ -161,14 +171,8 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
             </dl>
             {missionType === "DAY_ONE" && needsApproval && <Notice tone="neutral">奖励大于 0 要提交审批，另一位超级管理员批准后才建。</Notice>}
           </aside>
-        </div>
+        </div>}
       </Drawer>
-      {leaving && (
-        <Modal title="放弃这次填写？" onClose={() => setLeaving(false)}
-          footer={<><Button onClick={() => setLeaving(false)}>继续填写</Button><Button variant="danger" onClick={() => { setLeaving(false); onClose(); }}>放弃</Button></>}>
-          <p>填写的内容不会保存。</p>
-        </Modal>
-      )}
     </>
   );
 }

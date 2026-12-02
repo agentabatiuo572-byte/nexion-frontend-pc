@@ -545,7 +545,9 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       blockedReason,
       requiresProductActionTargets: h3RouteNeedsProductTargets(code, bv.actionRoute.trim()),
       coverageLead: "新建带奖励的任务是放大方向，要另一位超级管理员批准",
-      amplifies: true,
+      // 只有奖励大于 0 走审批、是放大方向；奖励 0 直接建，不显示放大说明（OP-53、OP-55）。
+      amplifies: approval,
+      reasonPlaceholder: "写清调整原因和依据",
       run: async (reason) => {
         if (!bv) return;
         const missionCode = String(bv.missionCode || "").trim();

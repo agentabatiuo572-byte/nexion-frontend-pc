@@ -519,6 +519,21 @@ export type PreviewTask = {
 };
 export type PreviewLocale = "zh" | "en" | "vi";
 
+/** 预览金额按 App 首页每周任务的写法（App lib/amount-display.ts 的 formatAmount）：四舍五入到两位小数，不加千分位（mulDecimal 带的千分位先去掉）。只改显示，按字符串算不丢精度。 */
+function appAmount(value: string) {
+  const match = value.trim().replace(/,/g, "").match(/^(\d+)(?:\.(\d*))?$/);
+  if (!match) return value;
+  const [, whole, fraction = ""] = match;
+  const digits = (whole + fraction.slice(0, 2).padEnd(2, "0")).split("").map(Number);
+  if ((fraction[2] ?? "0") >= "5") {
+    let at = digits.length - 1;
+    while (at >= 0 && digits[at] === 9) { digits[at] = 0; at -= 1; }
+    if (at < 0) digits.unshift(1); else digits[at] += 1;
+  }
+  const text = digits.join("").replace(/^0+(?=\d{3})/, "");
+  return `${text.slice(0, -2)}.${text.slice(-2)}`;
+}
+
 function previewName(task: PreviewTask, locale: PreviewLocale) {
   // 后端回退顺序：请求的语言 → 英文 → 原名（AppGrowthEngagementService.questState）。
   return task.names[locale] || task.names.en || task.source;
@@ -549,7 +564,7 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
             <p>按现在已启用的任务和现在的设置画，示意{kind === "dayOne" ? "之后注册的用户" : "下一次发布的每周任务"}会看到什么；已经发给用户的那一份不变。</p>
             <p>没填某种语言的名称时，App 先用英文，再用原名，不自动翻译。</p>
             <p>每个任务下的「跳到…」只在后台显示，App 上没有。</p>
-            {kind === "weekly" && <p>App 首页只显示排在最前面的一个一档任务；金额在 App 里会取整显示，实际到账按冻结倍率算，最多保留 6 位小数。</p>}
+            {kind === "weekly" && <p>App 首页只显示排在最前面的一个一档任务；金额在 App 里四舍五入到两位小数显示，实际到账按冻结倍率算，最多保留 6 位小数。</p>}
           </>} />
         </span>
         <Segments label="预览语言" value={locale} onChange={setLocale} items={[
@@ -567,7 +582,7 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
               <div className="h3-phone-hero">
                 <span className="h3-phone-cat">{TASK_CATEGORY_LABELS[hero.category] ?? "其他"}</span>
                 <b>{previewName(hero, locale)}</b>
-                <span className="h3-phone-reward">{hero.reward == null ? "—" : `+${hero.reward} UVT`}</span>
+                <span className="h3-phone-reward">{hero.reward == null ? "—" : `+${appAmount(hero.reward)} UVT`}</span>
                 {/* 和 App 首页一档卡一样：目标打不开时按钮写不可完成、去掉箭头，奖励照常显示（weekly-quest-hero.vue）。 */}
                 {hero.targetUnavailable
                   ? <span className="h3-phone-go" data-off="">该任务对应业务已暂停，暂不可完成</span>
@@ -584,7 +599,7 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
                     {/* App 列表在目标打不开时只写原因，不显示类别；留空位保持网格对齐。 */}
                     {task.targetUnavailable ? <span aria-hidden="true" /> : <span className="h3-phone-cat">{TASK_CATEGORY_LABELS[task.category] ?? "其他"}</span>}
                     <span className="h3-phone-name">{previewName(task, locale)}</span>
-                    {!task.targetUnavailable && task.reward !== undefined && <span className="h3-phone-reward">{task.reward == null ? "—" : `+${task.reward}`}</span>}
+                    {!task.targetUnavailable && task.reward !== undefined && <span className="h3-phone-reward">{task.reward == null ? "—" : `+${appAmount(task.reward)}`}</span>}
                     {!task.targetUnavailable && <span className="h3-phone-go" aria-hidden="true">›</span>}
                     {task.targetUnavailable && <span className="h3-phone-off">该任务当前未开放</span>}
                     <PreviewTarget label={task.routeLabel} unavailable={task.targetUnavailable} missionCode={task.key} />
