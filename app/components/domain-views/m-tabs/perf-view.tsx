@@ -199,7 +199,7 @@ export type SubmitLookup = (
 
 export type ExportDownload =
   | { kind: "downloaded" }
-  | { kind: "expired" | "forbidden" | "retry" | "unconfirmed"; task?: ExportTask; permissionDenied?: boolean; sessionExpired?: boolean };
+  | { kind: "expired" | "forbidden" | "retry" | "unconfirmed"; task?: ExportTask; permissionDenied?: boolean | "EXPORT_UNMASKED_FORBIDDEN"; sessionExpired?: boolean };
 
 export interface PerfExportPorts {
   persona: ExportPersona;

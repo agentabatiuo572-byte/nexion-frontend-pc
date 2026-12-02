@@ -70,9 +70,9 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const checkGeneration = useRef(0);
   const editedConditions = useRef(false);
   const zone = businessZone().label;
-  const permissionLost = () => {
+  const permissionLost = (refreshShell = true) => {
     checkGeneration.current++;
-    announcePermissionDenied();
+    if (refreshShell) announcePermissionDenied();
     onClose();
     ports.invalidateAccess();
   };
@@ -94,6 +94,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       applyData(next);
     }, error => {
       if (generation !== checkGeneration.current || isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
+      if (isExportUnmaskedForbidden(error)) { permissionLost(false); return; }
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       setLoadError(displayAdminReadError(error)); setPreview("failed");
     });
@@ -131,10 +132,8 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       setPreview("ready");
     }, error => {
       if (generation !== checkGeneration.current || isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
+      if (isExportUnmaskedForbidden(error)) { permissionLost(false); return; }
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
-      if (isExportUnmaskedForbidden(error)) {
-        setData(previous => previous && { ...previous, canSelectMasking: false, previewMasked: undefined });
-      }
       setPreview("failed");
       setItems(rows => rows.map(row => ({ ...row, check: { state: "failed", text: "没加载出来。" } })));
     });
@@ -175,7 +174,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       const generation = checkGeneration.current;
       void ports.download(taskId).then(outcome => {
         if (generation !== checkGeneration.current || outcome.kind === "downloaded" || outcome.sessionExpired) return;
-        if (outcome.permissionDenied) { permissionLost(); return; }
+        if (outcome.permissionDenied) { permissionLost(outcome.permissionDenied === true); return; }
         setDownloadFailed({ taskId, outcome });
         setResult(rows => rows?.map(row => row.taskId !== taskId ? row : {
           ...row, ...outcome.task, state: outcome.task?.state ?? (outcome.kind === "expired" ? "EXPIRED" : row.state),
@@ -388,6 +387,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         setResult(await ports.submit({ month, scope, types: selected, masked: previewMasked }, reason));
       } catch (error) {
         if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
+        if (isExportUnmaskedForbidden(error)) { permissionLost(false); return; }
         if (isExportPermissionDenied(error)) {
           ports.invalidateAccess();
           throw error;
