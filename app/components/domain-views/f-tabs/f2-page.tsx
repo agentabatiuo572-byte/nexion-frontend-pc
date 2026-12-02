@@ -13,7 +13,7 @@ import { parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-dept
 import { f2ProposalAuthority, F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type FDomainAttempt } from "@/lib/admin/f2-approval";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
-import type { DirectReferralUpdate } from "@/lib/admin/direct-referral-policy";
+import { rebaseDirectReferralDraft, validateDirectReferralUpdate, type DirectReferralUpdate } from "@/lib/admin/direct-referral-policy";
 import { emptyF2BootstrapDraft, type F2BootstrapDraft } from "./f2-bootstrap";
 import { F2DirectPolicy } from "./f2-direct-policy";
 import { f2ConfigDraftEditor, f2PartnerDraftValues, F2Layers, F2Legacy, F2Limits, F2Partner, F2Who } from "./f2-rates";
@@ -29,7 +29,11 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
   const [bootDraft, setBootDraft] = useState<F2BootstrapDraft | null>(null);
   const [directDraft, setDirectDraft] = useState<{ original: FDomainAttempt; value: DirectReferralUpdate }>();
   useEffect(() => {
-    setConfirm(current => current && ctx.f2ProposalRecord(current.slot) && !ctx.f2ProposalRecord(current.slot)?.ticket ? current : null);
+    setConfirm(current => {
+      if (!current || current.conflictReview) return current;
+      const original = ctx.f2ProposalRecord(current.slot);
+      return original && !original.ticket ? current : null;
+    });
   }, [ctx.f2ReadEpoch]);
 
   const [legacyOpen, setLegacyOpen] = useState(false);
@@ -123,21 +127,11 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       const baseline = "f2DirectBaseline" in original ? original.f2DirectBaseline : undefined;
       if (!("inputFingerprint" in original) || !baseline || !policy?.sevenLayerEnabled || !params.purchaseSplit || !params.deviceEarning) return { original };
       const desired = params as unknown as DirectReferralUpdate;
-      const rebaseRule = <T extends object>(before: T, wanted: T, latest: T) => {
-        const next = { ...latest };
-        for (const key of Object.keys(latest) as (keyof T)[]) {
-          const value = wanted[key], old = before[key];
-          if (value !== undefined && !Object.is(value, old)
-            && !(typeof value === "string" && typeof old === "string" && compareDecimal(value, old) === 0)) next[key] = value;
-        }
-        return next;
-      };
+      if (validateDirectReferralUpdate(desired)) return { original };
+      const value = rebaseDirectReferralDraft(baseline, desired, policy);
+      if (!value) return { original };
       return { original, edit: () => {
-        setDirectDraft({ original, value: {
-          schemaVersion: 2, expectedVersion: policy.policyVersion, expectedSevenLayerRevision: policy.sevenLayerRevision,
-          purchaseSplit: rebaseRule(baseline.purchaseSplit, desired.purchaseSplit, policy.purchaseSplit),
-          deviceEarning: rebaseRule(baseline.deviceEarning, desired.deviceEarning, policy.deviceEarning),
-        } });
+        setDirectDraft({ original, value });
         nav.select("friend");
       } };
     }

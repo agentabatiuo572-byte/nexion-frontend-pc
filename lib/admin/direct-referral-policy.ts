@@ -44,6 +44,52 @@ export interface DirectReferralUpdate {
   deviceEarning: DirectReferralRule;
 }
 
+type DirectReferralFields = Pick<DirectReferralUpdate, "purchaseSplit" | "deviceEarning">;
+
+export const directReferralVersionMatches = (policy: DirectReferralPolicy, draft: DirectReferralUpdate) =>
+  policy.policyVersion === draft.expectedVersion && policy.sevenLayerRevision === draft.expectedSevenLayerRevision;
+
+export class F2DirectPolicyReadRequired extends Error {
+  constructor(readonly conflict: "DIRECT_REFERRAL_VERSION_CONFLICT" | "SEVEN_LAYER_REVISION_CONFLICT" | null, message: string) {
+    super(message);
+  }
+}
+
+export function directReferralDraftOf(policy: DirectReferralPolicy): DirectReferralUpdate {
+  return {
+    schemaVersion: 2, expectedVersion: policy.policyVersion, expectedSevenLayerRevision: policy.sevenLayerRevision,
+    purchaseSplit: { ...policy.purchaseSplit }, deviceEarning: { ...policy.deviceEarning },
+  };
+}
+
+function equalRuleValue(left: unknown, right: unknown) {
+  if (left === right) return true;
+  if (typeof left !== "string" || typeof right !== "string") return false;
+  const a = f4Decimal(left), b = f4Decimal(right);
+  return a !== null && b !== null && compareDecimal(a, b) === 0;
+}
+
+function changedRuleKeys<T extends object>(before: T, after: T) {
+  return (Object.keys(after) as (keyof T)[]).filter(key => after[key] !== undefined && !equalRuleValue(before[key], after[key]));
+}
+
+export function directReferralHasChanges(before: DirectReferralFields, after: DirectReferralFields) {
+  return changedRuleKeys(before.purchaseSplit, after.purchaseSplit).length > 0
+    || changedRuleKeys(before.deviceEarning, after.deviceEarning).length > 0;
+}
+
+export function rebaseDirectReferralDraft(before: DirectReferralFields, draft: DirectReferralUpdate, latest: DirectReferralPolicy) {
+  const rebuilt = directReferralDraftOf(latest);
+  const deviceEdits = changedRuleKeys(before.deviceEarning, draft.deviceEarning);
+  if (deviceEdits.includes("level2RatePct") && latest.deviceEarning.level2RatePct === undefined) return null;
+  const apply = <T extends object>(target: T, source: T, keys: (keyof T)[]) => {
+    for (const key of keys) target[key] = source[key];
+  };
+  apply(rebuilt.purchaseSplit, draft.purchaseSplit, changedRuleKeys(before.purchaseSplit, draft.purchaseSplit));
+  apply(rebuilt.deviceEarning, draft.deviceEarning, deviceEdits);
+  return rebuilt;
+}
+
 export function validateDirectReferralUpdate(value: DirectReferralUpdate): string | null {
   if (value.schemaVersion !== 2 || "purchase" in value) return "页面版本已更新，请刷新后重试。";
   if (!Number.isSafeInteger(value.expectedVersion) || value.expectedVersion < 0) return "设置版本有误，请刷新后重试。";
