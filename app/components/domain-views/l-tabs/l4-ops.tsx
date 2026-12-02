@@ -69,6 +69,11 @@ type TreeFailure = { reportId: string; scope: string; depth: number; reason?: st
 
 const phaseText = (phase: L4OperationsQuery["phase"], names: Record<string, string> = {}) => (phase === "ALL" ? "全部阶段" : names[phase] ? `${phase} ${names[phase]}` : phase);
 
+const treeHasModeConflict = (record: PendingL4NetworkExport) =>
+  record.result?.downloadBlocked === true || record.result?.maskingStatus === "conflict";
+const treeBlocksCreation = (record: PendingL4NetworkExport) =>
+  !treeHasModeConflict(record) && (record.result?.status !== "PENDING_CONFIRM" || record.reportStatus !== undefined);
+
 export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
   const session = useAdminAuth(state => state.session);
@@ -82,14 +87,16 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const release = useExportReplayRelease(l4NetworkCommands, ctx.toast);
   const ownedTreeRecords = () => l4NetworkCommands.list().filter(record => record.owner === owner);
   const syncTree = () => setTreeRecords(ownedTreeRecords());
-  const pendingTree = treeRecords.find(record => record.result?.status !== "PENDING_CONFIRM" || record.reportStatus);
-  const legacyPendingTree = treeRecords.findLast(record => record.result?.status === "PENDING_CONFIRM" && !record.reportStatus);
+  const activeTree = treeRecords.find(treeBlocksCreation);
+  const treeConflicts = treeRecords.filter(treeHasModeConflict);
+  const pendingTree = activeTree ?? treeConflicts.at(-1);
+  const legacyPendingTree = treeRecords.findLast(record => record.result?.status === "PENDING_CONFIRM" && !record.reportStatus && !treeHasModeConflict(record));
   useEffect(() => { syncTree(); }, [owner]);
   useEffect(() => {
-    if (!pendingTree || isRetryExpired(pendingTree)) return;
-    const timer = setTimeout(syncTree, pendingTree.expiresAt - Date.now());
+    if (!activeTree || isRetryExpired(activeTree)) return;
+    const timer = setTimeout(syncTree, activeTree.expiresAt - Date.now());
     return () => clearTimeout(timer);
-  }, [pendingTree]);
+  }, [activeTree]);
   const [phaseNames, setPhaseNames] = useState<Record<string, string>>({});
   const canReadPhaseNames = session?.role?.toLowerCase() === "superadmin" || session?.authorities.includes("growth_h1_read") === true;
   useEffect(() => {
@@ -302,6 +309,10 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       if (result.rowCount !== record.result.rowCount || record.result.status === "READY" && result.status === "PENDING_CONFIRM") {
         throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
+      if (treeHasModeConflict(record)) {
+        await latestContext.current.reloadBi?.();
+        return;
+      }
       if (result.status === "FAILED") {
         settleTreeFailure(record, result);
         await latestContext.current.reloadBi?.();
@@ -334,7 +345,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const treeGrantMaskingStatus = treeGrant?.maskingStatus;
   const treeReportMaskingStatus = pendingTree?.result?.maskingStatus;
   const treeDownloadBlocked = pendingTree?.result?.downloadBlocked === true;
-  const treeSubmissionBlocked = !!pendingTree;
+  const treeSubmissionBlocked = !!activeTree;
   const treeStatusBlock = (record: PendingL4NetworkExport) => record.reportStatus === "EXPIRED" ? RETRY_EXPIRED_TEXT
     : record.reportStatus ? "团队关系明细正在生成，请稍后点「查询报表」。" : undefined;
   const treeRecoveryBlocked = pendingTree && !pendingTree.result && isRetryExpired(pendingTree) ? RETRY_EXPIRED_TEXT
@@ -342,7 +353,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
 
   const requestNetworkTreeExport = (original?: PendingL4NetworkExport) => {
     if (treeExportingRef.current || !ctx.canExportNetworkTree) return;
-    if (original ? treeRecoveryBlocked || original.replayRejection
+    if (original ? treeHasModeConflict(original) || treeRecoveryBlocked || original.replayRejection
       : treeSubmissionBlocked || !data || ctx.biLoading || ctx.biError || !queryMatchesData || query.period === "custom" || data.liveFacts.teamRelationships <= 0) return;
     const now = Date.now();
     if (treeLastSuccessAtRef.current && now - treeLastSuccessAtRef.current < 2_000) return;
@@ -459,13 +470,14 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         const records = ownedTreeRecords();
         const isReplay = !!attemptedKey;
         let record = attemptedKey ? records.find(item => item.commandKey === attemptedKey)
-          : records.find(item => item.result?.status !== "PENDING_CONFIRM" || item.reportStatus);
+          : records.find(treeBlocksCreation);
         if (attemptedKey) {
           if (!record || record.commandKey !== attemptedKey) {
             ctx.closeActionConfirm?.();
             throw new Error(formatAdminApiError("L4_TREE_ALREADY_SETTLED", "L4_TREE_ALREADY_SETTLED"));
           }
           if (!record.result && isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
+          if (treeHasModeConflict(record)) throw new Error(formatAdminApiError("L4_TREE_FILE_INVALID", "L4_TREE_FILE_INVALID"));
           if (record.replayRejection) throw new Error(RETRY_REJECTED_TEXT);
           const statusBlock = treeStatusBlock(record);
           if (statusBlock) throw new Error(statusBlock);
@@ -604,7 +616,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   );
 
   /* ---------------- 导出结果条（只管显示） ---------------- */
-  const outcomeNotice = outcome && !pendingTree && (() => {
+  const outcomeNotice = outcome && !activeTree && (() => {
     const close = <Button size="sm" onClick={() => setOutcome(null)}>知道了</Button>;
     if (outcome.kind === "agg-done") return (
       <Notice tone="ok" title="已生成运营汇总" action={close}>
@@ -637,12 +649,13 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   );
   const treeRecoveryNotice = (record: PendingL4NetworkExport) => {
     const report = record.result;
-    const legacy = report?.status === "PENDING_CONFIRM" && !record.reportStatus;
+    const modeConflict = treeHasModeConflict(record);
+    const legacy = report?.status === "PENDING_CONFIRM" && !record.reportStatus && !modeConflict;
     const grant = legacy ? undefined : treeGrant;
     const grantUnknown = Boolean(grant && !grant.downloadToken);
     const expired = !report && isRetryExpired(record);
-    const statusBlock = treeStatusBlock(record);
-    const replayRejected = replayRejectionText(record);
+    const statusBlock = modeConflict ? undefined : treeStatusBlock(record);
+    const replayRejected = modeConflict ? undefined : replayRejectionText(record);
     // 文件被挡、生成或签发记录的模式没确认或和申请不符：不说「可以下载」，不给「只下载」，只留「查询报表」读同一份。
     const modeIssue = legacy || !report || statusBlock || replayRejected ? undefined
       : treeDownloadBlocked ? "blocked"

@@ -86,6 +86,9 @@ type ExportOutcome =
   | { kind: "summary-done" | "summary-unknown" }
   | { kind: "detail-submitted" | "detail-ready" | "detail-created" | "detail-unknown" | "detail-failed" | "detail-no-file"; range: string; fields: number; recipient: string; ticket: string; at?: number; reportId?: string; reason?: string };
 
+const detailHasModeConflict = (record: PendingL3Detail) =>
+  !!record.reportId && (record.masking?.downloadBlocked === true || record.masking?.maskingStatus === "conflict");
+
 export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; summary: string }) {
   const reach = useReach();
   const session = useAdminAuth(state => state.session);
@@ -100,17 +103,20 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const [customTo, setCustomTo] = useState(ctx.l3Query?.to ?? defaultCustomRange.to);
   const exportingRef = useRef(false);
   const detailExportingRef = useRef(false);
-  const [pendingDetail, setPendingDetail] = useState<PendingL3Detail | null>(null);
+  const [detailRecords, setDetailRecords] = useState<PendingL3Detail[]>([]);
+  const pendingDetail = detailRecords.find(record => !detailHasModeConflict(record));
+  const detailConflicts = detailRecords.filter(detailHasModeConflict);
   const detailMaskingResult = pendingDetail?.masking ?? lastDetailMaskingResult;
   const detailModeReview = pendingDetail?.reportId && !pendingDetail.reportStatus
-    && pendingDetail.masking && pendingDetail.masking.maskingStatus !== "confirmed" ? pendingDetail : undefined;
+    && pendingDetail.masking && pendingDetail.masking.maskingStatus !== "confirmed" ? pendingDetail : detailConflicts.at(-1);
   const [detailDraft, setDetailDraft] = useState<PendingL3Detail | null>(null);
   const [exporting, setExporting] = useState(false);
   const [detailExporting, setDetailExporting] = useState(false);
   const release = useExportReplayRelease(l3DetailCommands, ctx.toast);
   // 只管显示：导出后页面上方的结果条。不参与请求。
   const [outcome, setOutcome] = useState<ExportOutcome | null>(null);
-  const syncDetail = () => setPendingDetail(l3DetailCommands.list().find(record => record.owner === owner) ?? null);
+  const ownedDetailRecords = () => l3DetailCommands.list().filter(record => record.owner === owner);
+  const syncDetail = () => setDetailRecords(ownedDetailRecords());
   useEffect(() => { syncDetail(); }, [owner]);
   useEffect(() => {
     if (!pendingDetail || isRetryExpired(pendingDetail)) return;
@@ -138,6 +144,10 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   const periodLabel = String(data?.periodLabel ?? "当前周期");
 
   const settleDetail = async (record: PendingL3Detail, receipt: L3DetailReceipt) => {
+    if (detailHasModeConflict(record)) {
+      await ctx.reloadBi?.();
+      return;
+    }
     const masking = mergeL3DetailMasking(record.masking, receipt, record.request.masked);
     setDetailMaskingResult(masking);
     if (receipt.status === "PENDING" || receipt.status === "GENERATING" || receipt.status === "EXPIRED") {
@@ -240,7 +250,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
 
   const openDetailExport = (original?: PendingL3Detail) => {
     if (detailExportingRef.current || !ctx.canExportFinanceDetail) return;
-    if (original ? isRetryExpired(original) || original.reportId !== undefined || original.replayRejection : !detailExportable || pendingDetail !== null) return;
+    if (original ? isRetryExpired(original) || original.reportId !== undefined || original.replayRejection : !detailExportable || pendingDetail) return;
     const [requestFrom, requestTo] = original ? original.request.timeRange.split("/") : [periodFrom, periodTo];
     const savedInputs = original?.request ?? (detailDraft?.owner === owner ? detailDraft.request : undefined);
     const allFields = savedInputs?.fields ?? FINANCE_DETAIL_FIELDS.join(",");
@@ -248,6 +258,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     const choice = !original && canSelectMasking ? createMaskingChoice() : undefined;
     const originalFull = original?.request.masked === false;
     const userCodeField = FINANCE_DETAIL_FIELDS[1];
+    const pendingCreation = () => ownedDetailRecords().find(record => !detailHasModeConflict(record));
     ctx.openActionConfirm({ briefKind: "export",
       title: choice || originalFull ? "导出资金明细" : "导出脱敏资金明细",
       action: choice || originalFull ? "申请导出资金明细" : "申请导出脱敏资金明细",
@@ -275,9 +286,9 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       initialReason: savedInputs?.reason,
       reasonMin: 8,
       reasonMax: 200,
-      getPendingReason: () => l3DetailCommands.list().find(record => record.owner === owner)?.request.reason,
+      getPendingReason: () => pendingCreation()?.request.reason,
       getPendingBusinessValue: () => {
-        const request = l3DetailCommands.list().find(record => record.owner === owner)?.request;
+        const request = pendingCreation()?.request;
         return request ? { fields: request.fields, recipient: request.recipient, ticket: request.ticket,
           ...(request.masked === undefined ? {} : { masked: String(request.masked) }) } : undefined;
       },
@@ -331,7 +342,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           || !(auth.role?.toLowerCase() === "superadmin" || auth.authorities.includes("bi_l3_export_detail"))) {
           throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
         }
-        let record = l3DetailCommands.list().find(item => item.owner === owner);
+        let record = pendingCreation();
         if (original) {
           if (!record || record.commandKey !== original.commandKey) {
             ctx.closeActionConfirm?.();
@@ -475,7 +486,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     />
   );
 
-  const shownOutcome: ExportOutcome | null = detailModeReview ? null : pendingDetail ? {
+  const shownOutcome: ExportOutcome | null = pendingDetail && detailModeReview === pendingDetail ? null : pendingDetail ? {
     kind: "detail-unknown",
     range: pendingDetail.request.timeRange.replace("/", " 至 "),
     fields: pendingDetail.request.fields.split(",").length,
