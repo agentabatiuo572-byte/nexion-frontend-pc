@@ -185,7 +185,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
 
   const howSave = pendingF1RankHow(owner);
   if (howSave && !isF1RankHowInFlight(owner)) rows.push({
-    key: howSave.commandKey, name: `App 等级说明 · ${howSave.document.status === "PUBLISHED" ? "保存并发布" : "保存草稿"}`,
+    key: howSave.commandKey, name: `App 等级说明 · ${howSave.document.status === "PUBLISHED" ? "发布" : "保存草稿"}`,
     // 1024 下这格窄：版本号和「· N 种语言」各自整段换行，不留两个字的孤行。
     change: <KeepText text={`版本号 ${howSave.document.version || "—"} · ${Object.keys(howSave.document.locales).length} 种语言`} phrases={[`版本号 ${howSave.document.version || "—"}`, `· ${Object.keys(howSave.document.locales).length} 种语言`]} />,
     submittedAt: howSave.createdAt, state: isRetryExpired(howSave) ? "expired" : "unknown", direct: true,
