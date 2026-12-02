@@ -15,7 +15,7 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import type { OperatorBriefKind } from "../design-kit";
+import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
 import { LongValue, d1MakerLabel, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -38,6 +38,11 @@ const feePolicyChanged = (row: ExceptionRecord, policy: ExceptionRecord) =>
   typeof row.expectedPolicyVersion === "number" && row.expectedPolicyVersion !== policy.version;
 const isMaker = (row: ExceptionRecord, adminId: unknown) => String(row.makerId) === String(adminId);
 const FEE_POLICY_STALE = "手续费规则在这条申请之后改过，这条申请已过期；请拒绝它，需要时重新申请";
+const feeFormValues = (policy: ExceptionRecord) => ({
+  mode: String(policy.mode),
+  fee: policy.mode === "FIXED_USDT" ? String(policy.feeUsdt ?? "0") : "0",
+});
+type FeeFormValues = ReturnType<typeof feeFormValues>;
 
 /** 认领或退款的来源：低额入金（EVENT）、未归属链上入金（OBSERVATION）。 */
 export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean; user: CregisUser | null };
@@ -125,6 +130,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const activeRetries = useRef(new Set<ReadSection>());
   const [retrying, setRetrying] = useState<ReadonlySet<ReadSection>>(() => new Set());
   const mutationLock = useRef(false);
+  const feeFormKey = useRef(0);
   const userHref = useD1UserDetailHref();
   /** 四张表各自决定出不出「专属客服」列，只看这张表里有用户的行（没有用户的行不算旧后端）。 */
   const usersOf = (page: ExceptionPage) => page.records.map(getCregisUser).filter(user => user !== null);
@@ -174,7 +180,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const scope = scopeFor(true, path.startsWith("/refunds")); scope.assertOwner();
     if (mutationLock.current) throw new Error("上一项操作仍在处理，请先核对结果");
     mutationLock.current = true; setBusy(true);
-    let feeConflict: "approval" | "pending" | "policy" | undefined;
+    let feeConflict: "approval" | "pending" | undefined;
     let refreshed: Awaited<ReturnType<typeof refresh>>;
     try {
       await exceptionCommand(path, body, scope, relatedObject); scope.assertOwner();
@@ -184,9 +190,6 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       } else if (failure instanceof DRequestError && failure.status === 409
         && path === "/refunds/fee-policy/cases" && failure.reasonCode === "CREGIS_REFUND_POLICY_CASE_PENDING") {
         feeConflict = "pending";
-      } else if (failure instanceof DRequestError && path === "/refunds/fee-policy/cases" && failure.reasonCode === "CREGIS_REFUND_STATE_CONFLICT") {
-        // 规则版本已变：共用错误句写的是退款工单，这里按手续费规则说（DT-14）。
-        feeConflict = "policy";
       } else {
         throw failure;
       }
@@ -202,9 +205,6 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         disabledReason: "已有待复核的手续费调整，等那一条处理完再改",
         renderNotice: () => <Notice tone="warn">已有待复核的手续费调整，这次没有提交；{refreshNote}</Notice>,
       });
-    }
-    if (feeConflict === "policy") {
-      throw new ConfirmReadConflict(undefined, "手续费规则已经变了，这次没有提交；" + (refreshed ? "页面已刷新，请看最新规则后再改" : "页面没刷新成功，请手动刷新后核对"), true);
     }
     if (feeConflict === "approval") {
       const proposal = refreshed?.cases.find(row => row.id === feeApprovalCaseId);
@@ -241,14 +241,53 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     finally { if (owns()) setBusy(false); }
   };
   const feeCasesPath = "/refunds/fee-policy/cases";
-  const configureFee = () => openActionConfirm({ briefKind: "config", action: "提议异常退款费用规则", title: "配置退款手续费", confirmLabel: "提交审批", effect: approval,
-    completionCopy: "提案提交后，须由另一位管理员复核才生效", detail: "另一位管理员复核后仅对新工单生效，已有工单保留原毛额、费用与净额快照。",
-    reasonMin: 10, reasonMax: 200, businessForm: { kind: "multi-field", requireAnyChange: true, fields: [
-      { key: "mode", label: "退款费用方式", inputKind: "select", current: String(policy?.mode ?? "UNCONFIGURED"), options: Object.keys(MODE), optionLabels: MODE, required: true, showDiff: true, help: `现在：${MODE[String(policy?.mode ?? "UNCONFIGURED")]}` },
-      { key: "fee", label: "固定扣费（USDT）", current: policy?.mode === "FIXED_USDT" ? String(policy.feeUsdt ?? "0") : "0", inputKind: "text", help: policy?.mode === "FIXED_USDT" ? `现在 ${amountDisplay(String(policy.feeUsdt ?? "0"))} USDT` : "现在不扣固定费", visibleWhen: { key: "mode", equals: "FIXED_USDT" }, pattern: "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", required: true },
-    ] }, run: (reason, _value, form) => mutate(feeCasesPath, { expectedVersion: exceptionVersion(policy?.version),
-      mode: form?.mode, feeUsdt: exceptionFee(form?.mode ?? "", form?.fee ?? ""), reason }),
-  });
+  const openFeeForm = (base: ExceptionRecord, review?: { before: FeeFormValues; draft: FeeFormValues }) => {
+    const current = feeFormValues(base);
+    openActionConfirm({
+      formKey: ++feeFormKey.current,
+      briefKind: "config", action: "提议异常退款费用规则", title: "配置退款手续费", confirmLabel: "提交审批", effect: approval,
+      completionCopy: "提案提交后，须由另一位管理员复核才生效", detail: "另一位管理员复核后仅对新工单生效，已有工单保留原毛额、费用与净额快照。",
+      reasonMin: 10, reasonMax: 200, businessForm: { kind: "multi-field", requireAnyChange: true, fields: [
+        { key: "mode", label: "退款费用方式", inputKind: "select", current: current.mode, options: Object.keys(MODE), optionLabels: MODE, required: true, showDiff: true, help: `现在：${MODE[current.mode]}` },
+        { key: "fee", label: "固定扣费（USDT）", current: current.fee, inputKind: "text", help: current.mode === "FIXED_USDT" ? `现在 ${amountDisplay(current.fee)} USDT` : "现在不扣固定费", visibleWhen: { key: "mode", equals: "FIXED_USDT" }, pattern: "^(0|[1-9][0-9]{0,11})(\\.[0-9]{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", required: true },
+      ] },
+      getPendingBusinessValue: review ? () => review.draft : undefined,
+      facts: review && <Facts>
+        <Fact k="现在的退款费用方式"><Change from={MODE[review.before.mode]} to={MODE[current.mode]} /></Fact>
+        <Fact k="现在的固定扣费（USDT）"><Change from={amountDisplay(review.before.fee)} to={amountDisplay(current.fee)} /></Fact>
+      </Facts>,
+      run: async (reason, _value, form) => {
+        const mode = form?.mode ?? "";
+        const fee = exceptionFee(mode, form?.fee ?? "");
+        try {
+          await mutate(feeCasesPath, { expectedVersion: exceptionVersion(base.version), mode, feeUsdt: fee, reason });
+        } catch (failure) {
+          if (!(failure instanceof DRequestError) || failure.status !== 409 || failure.reasonCode !== "CREGIS_REFUND_STATE_CONFLICT") throw failure;
+          throw new ConfirmReadConflict({
+            preserveReason: true,
+            renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>加载最新</Button>}>
+              手续费规则已经被别人改过，这次没有提交。
+            </Notice>,
+            readLatest: async () => {
+              const scope = scopeFor(true, true);
+              const latest = await readRefundFeePolicy(scope);
+              scope.assertOwner();
+              const next = feeFormValues(latest);
+              const draft = {
+                mode: mode === current.mode ? next.mode : mode,
+                fee: mode === "FIXED_USDT" && compareEditDecimals(fee, current.fee) !== 0 ? fee : next.fee,
+              };
+              setData(previous => ({ ...previous, fee: latest }));
+              setErrors(previous => ({ ...previous, fee: undefined }));
+              openFeeForm(latest, { before: current, draft });
+              return false;
+            },
+          });
+        }
+      },
+    });
+  };
+  const configureFee = () => { if (policy) openFeeForm(policy); };
   const recover = (row: ExceptionRecord, path: string) => openActionConfirm({ briefKind: "record", action: "核对并恢复原退款单 CID", title: "核对原单 CID", confirmLabel: "确认核对", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     completionCopy: "只核对原退款单，不重新发送退款", detail: "只核对原业务号、返款地址及净额，不重新发送退款。",
     facts: <Facts><Fact k="退款工单"><span data-mono>#{label(row.id)}</span></Fact><Fact k="原转出地址">{long(row.returnAddress, "address", "原转出地址")}</Fact><Fact k="净额">{amount(row.netAmount)} USDT</Fact></Facts>,
