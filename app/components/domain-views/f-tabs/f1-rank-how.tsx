@@ -103,7 +103,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   const [saving, setSaving] = useState(false);
   const baselineStale = useRef(false);
   const preserveDraft = useRef(false);
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (notice?: string) => {
     if (!canRead) return;
     setLoading(true); setError(null);
     const original = session ? pendingF1RankHow(session.adminId) : undefined;
@@ -122,6 +122,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
         setError(CONFLICT);
       } else {
         setDocument(value); setBaseline(value); setLocale(Object.keys(value.locales)[0] ?? "en"); setReason("");
+        if (notice) setError(notice);
       }
     } catch (cause) {
       if (!preserveDraft.current) { setDocument(null); setBaseline(null); }
@@ -205,9 +206,11 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
       else setConfirmError(displayAdminError(cause));
       setRecovery({ unknown: unknownOutcome, comparison: null });
       if (conflict) {
-        baselineStale.current = true;
-        preserveDraft.current = true;
-        await refresh();
+        const keepEdits = confirm === "save";
+        baselineStale.current = keepEdits;
+        preserveDraft.current = keepEdits;
+        if (!keepEdits) { setDocument(null); setBaseline(null); }
+        await refresh(keepEdits ? undefined : "等级说明已更新，请核对刚读到的最新内容。");
       }
     }
     finally { setSaving(false); onPendingChange(); }
