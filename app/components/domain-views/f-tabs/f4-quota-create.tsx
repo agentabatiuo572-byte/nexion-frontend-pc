@@ -23,6 +23,8 @@ export const QUOTA_CREATE_TAKEN = "这个商品已经有名额档位，不能再
 const APPROVER = "另一位超级管理员";
 const MODE_LABELS: Record<string, string> = { ALL: "两项都要满足", EITHER: "满足一项就行" };
 const WHOLE = /^(?:0|[1-9]\d{0,11})$/;
+type QuotaCatalog = { status: "loading" } | { status: "error"; message: string }
+  | { status: "ready"; products: Awaited<ReturnType<typeof fetchE1Products>>["skus"] };
 
 function issue(values: Record<string, string>): { field: string; message: string } | undefined {
   if (!values.productNo) return { field: "productNo", message: "请选择商品" };
@@ -64,16 +66,18 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
   const frozenValues = quotaValues(record() ?? original);
   const frozenProduct = frozenValues?.productNo;
   const draftValues = quotaValues(draft);
-  const [products, setProducts] = useState<Awaited<ReturnType<typeof fetchE1Products>>["skus"]>([]);
-  const [catalogError, setCatalogError] = useState<string>();
+  const canReadCatalog = ctx.can("device_e1_read");
+  const [catalog, setCatalog] = useState<QuotaCatalog>({ status: "loading" });
   useEffect(() => {
-    if (original) return;
+    if (original || !canReadCatalog) return;
     let active = true;
-    void fetchE1Products().then(({ skus }) => { if (active) setProducts(skus); }).catch(error => {
-      if (active) setCatalogError(displayAdminReadError(error));
+    setCatalog({ status: "loading" });
+    void fetchE1Products().then(({ skus }) => { if (active) setCatalog({ status: "ready", products: skus }); }).catch(error => {
+      if (active) setCatalog({ status: "error", message: displayAdminReadError(error) });
     });
     return () => { active = false; };
-  }, [original]);
+  }, [original, canReadCatalog]);
+  const products = canReadCatalog && catalog.status === "ready" ? catalog.products : [];
   const skuOptions = products.filter(sku => sku.status === "on" && sku.publishBlocked === false && sku.price > 0
     && (sku.inventoryMode === "UNLIMITED" || Number(sku.stock) > 0)).map(sku => sku.id);
   const skuLabels = Object.fromEntries(products.map(sku => [sku.id, sku.name]));
@@ -87,9 +91,12 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
   const fixedProduct = frozenProduct ?? draftValues?.productNo;
   const free = fixedProduct ? [fixedProduct] : eligible;
   const takenNames = (data?.quotaRows ?? []).filter(row => row.productNo).map(row => skuLabels[row.productNo] ?? row.name ?? row.productNo);
-  const noSkus = !skuOptions.length;
   const draftBlocked = draftValues && !eligible.includes(draftValues.productNo)
     ? "原商品当前不能新建名额档位，请核对商品和名额列表。" : undefined;
+  const catalogBlock = !canReadCatalog ? "需要商品查看权限才能选商品，请联系管理员开通"
+    : catalog.status === "loading" ? "正在加载商品目录…"
+    : catalog.status === "error" ? catalog.message
+    : !skuOptions.length ? "没有符合条件的在售商品，请到「商品管理与上架条件」核对。" : undefined;
   return (
     <OperationConfirmModal briefKind="config"
       action="购机名额 · 新建档位" title="新建购机名额档位"
@@ -99,7 +106,7 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
         <Fact k="谁来批">{`${APPROVER}，不能是提交人`}</Fact>
         <Fact k="需有权限">{fApprovalPermissionText(F_APPROVAL_PERMISSION_NAMES.network_f4_write)}</Fact>
       </Facts>}
-      content={!noSkus && takenNames.length > 0 ? <Notice tone="neutral" title="一个商品只能有一个名额档位">{`${takenNames.length} 个商品已有档位。`}<span className="rd-keep">要改，到它那一行点「调额度」。</span><Explain label="已有档位的商品" content={takenNames.join("、")} /></Notice> : undefined}
+      content={skuOptions.length > 0 && takenNames.length > 0 ? <Notice tone="neutral" title="一个商品只能有一个名额档位">{`${takenNames.length} 个商品已有档位。`}<span className="rd-keep">要改，到它那一行点「调额度」。</span><Explain label="已有档位的商品" content={takenNames.join("、")} /></Notice> : undefined}
       getPendingReason={() => record()?.request?.reason}
       getPendingBusinessValue={() => quotaValues(record() ?? original) ?? draftValues}
       getPendingRecovery={() => {
@@ -108,7 +115,7 @@ export function F4QuotaCreate({ data, ctx, onClose, original, draft }: { data?: 
           if (await ctx.recoverF4({ kind: "proposal", original: saved }, "query")) onClose();
         });
       }}
-      blockedReason={original ? undefined : draftBlocked ?? (catalogError ? !ctx.can("device_e1_read") ? "需要商品查看权限才能选商品，请联系管理员开通" : catalogError : (noSkus ? "商品清单没读到，暂时选不了商品；刷新这页后再试" : !free.length ? pendingSkus.size ? "可选商品有原操作待核对，请从原操作记录继续。" : "在售商品都已经有名额档位" : undefined))}
+      blockedReason={original ? undefined : catalogBlock ?? draftBlocked ?? (!free.length ? pendingSkus.size ? "可选商品有原操作待核对，请从原操作记录继续。" : "在售商品都已经有名额档位" : undefined)}
       statedBrief={(values) => ({
         impact: values.productNo && WHOLE.test((values.monthlyQuota ?? "").trim())
           ? `批准后 ${skuLabels[values.productNo] ?? values.productNo} 每月最多卖 ${count(Number(values.monthlyQuota))} 台，${conditionText(values)}；批准前照常卖，不受限制。`
