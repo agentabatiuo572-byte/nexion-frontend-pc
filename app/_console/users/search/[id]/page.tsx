@@ -1513,7 +1513,14 @@ export default function UserDetailPage() {
   ].filter((value) => !!value).slice(0, 4) as { label: string; value: string; unit: string; tone: "role-1" | "role-2" | "role-3" | "role-4"; icon: typeof Wallet; group: string; anchor?: string; explain?: ReactNode; sub?: ReactNode }[];
 
   const inKpi = (label: string) => kpis.some((kpi) => kpi.label === label);
-  const openCases = asNumber(detail.risk?.openCaseCount);
+  const casesSource = detail.risk?.casesSourceStatus;
+  const showRiskCases = casesSource === "READY" || casesSource === "UNAVAILABLE"
+    || (casesSource === undefined && detail.risk?.cases !== undefined);
+  const reportedCaseCount = asNumber(detail.risk?.openCaseCount, NaN);
+  // Older C1 replies collapse an unreadable case source to an empty list. A nonempty legacy list still proves a read.
+  const riskCasesRead = casesSource === "READY" || (casesSource === undefined && asArray(detail.risk?.cases).length > 0);
+  const openCases = riskCasesRead && Number.isSafeInteger(reportedCaseCount) && reportedCaseCount >= 0 ? reportedCaseCount : null;
+  const riskCasesOpen = openCases !== null && openCases > 0;
   // 风险档以后端的档为准：客服只拿到档、没有分数，也要算（R04）。
   const riskHigh = riskAuthorityReady && riskTone === "danger";
   // 数字在下面的区块里，这里只写有什么事，不重复（DP-61）。
@@ -1524,7 +1531,7 @@ export default function UserDetailPage() {
     paymentSecurity.pending && { key: "release", text: "有一笔解除结果未知", go: () => locate("security"), goLabel: "查看安全信息" },
     unfinishedRevokes.length > 0 && { key: "revoke", text: "有已解绑的卡仍可能被扣款", danger: true, go: () => locate("security", "hub-payment-methods"), goLabel: "查看支付方式" },
     riskHigh && { key: "risk", text: "风险档是高风险", danger: true },
-    openCases > 0 && { key: "cases", text: "有未关闭的风险案件" },
+    riskCasesOpen && { key: "cases", text: "有未关闭的风险案件" },
     withdrawalExceptions > 0 && { key: "withdrawal", text: "有提现异常", danger: true, go: () => locate("funds", "hub-withdrawal"), goLabel: "查看提现记录" },
     withdrawalsWaiting > 0 && { key: "waiting", text: "有提现等待处理", go: () => locate("funds", "hub-withdrawal"), goLabel: "查看提现记录" },
     deviceExceptions > 0 && { key: "device", text: "有设备异常", go: () => locate("devices", "hub-devices"), goLabel: "查看设备明细" },
@@ -1543,11 +1550,13 @@ export default function UserDetailPage() {
     recordsFailed && "记录",
     detail.financial?.totalsStatus === "ERROR" && "累计金额",
     detail.risk && !riskAuthorityReady && !supportScope && "风险分",
+    showRiskCases && openCases === null && "风险案件",
   ].filter((value): value is string => !!value);
   const paymentScopeNote = paymentSecurityPort && paymentSecurity.state === "denied" ? "支付安全无权限，不在本次核对范围。" : "";
   const checked = [
     "账户状态",
-    detail.risk && (detail.risk.cases !== undefined ? "风险档和最近 20 条风险案件" : "风险档"),
+    riskAuthorityReady && "风险档",
+    openCases !== null && "最近 20 条风险案件",
     detail.sessions && !securityUnread && "账号锁定",
     paymentSecurityPort && (paymentSecurity.state === "clear" || paymentSecurity.state === "exception") && "支付安全",
     !supportScope && "全部支付方式的撤销状态",
@@ -1569,13 +1578,13 @@ export default function UserDetailPage() {
   const unreadCount = unreadable.length > 0 ? `${unreadable.length} 组资料加载失败` : "";
   // 最重要的两件写出来，其余写数量（DP-10）；危险的排在前面。
   const issueText = [issues.slice(0, 2).map((issue) => issue.text).join("，") + (issues.length > 2 ? `，还有 ${issues.length - 2} 件` : ""), unreadText, paymentScopeNote].filter(Boolean).join("；");
-  const scopeNote = `这个账号看不到的区块不在内${detail.risk?.cases !== undefined ? "，风险案件读取失败时也显示 0" : ""}`;
+  const scopeNote = "这个账号看不到的区块不在内";
   const checkedExplain = <p>核对了：{checked.join("、")}。{scopeNote}。</p>;
   const pendingCount = pendingCommands.length + corrections.length;
   const conclusion = nonActive
     ? <Conclusion state={status === "BANNED" ? "danger" : "warn"} lead icon={ShieldAlert} hint={issueText || undefined} explain={checkedExplain} action={c2Link}>账户状态：{statusLabel(status)}，提现和交易可能受限。</Conclusion>
     : issues.length > 0
-      ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} explain={checkedExplain} action={firstGo ? <Button onClick={firstGo}>{firstIssue?.goLabel}</Button> :(riskHigh || openCases > 0) ? k4Link : undefined}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
+      ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} explain={checkedExplain} action={firstGo ? <Button onClick={firstGo}>{firstIssue?.goLabel}</Button> : (riskHigh || riskCasesOpen) ? k4Link : undefined}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
       : status === "UNKNOWN"
         ? <Conclusion state="unknown" hint={[unreadText, paymentScopeNote].filter(Boolean).join("；") || undefined} explain={checkedExplain}>账户状态未确认，暂时无法判断</Conclusion>
         : unreadable.length > 0
@@ -1887,8 +1896,8 @@ export default function UserDetailPage() {
             // 低风险是默认状态：和 C1 列表一样安静的灰字加图标、不加粗，颜色留给中、高风险（VS-21、层级表修订第 5 条）。
             ? <span key="score" className="c1-risk-calm"><StatusTag tone="neutral" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
             : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag> : riskBand] as const] : []),
-          ...(detail.risk?.flags !== undefined ? [["风险标记", riskFlags(detail.risk.flags, detail.risk.cases !== undefined)] as const] : []),
-          ...(detail.risk?.cases !== undefined ? [[<>风险案件<Explain label="风险案件的口径" content="按最近 20 条案件算。案件读取失败时也显示 0，这个数不能证明没有案件。" /></>, `${numberLabel(detail.risk.openCaseCount)} 个未关闭`] as const] : []),
+          ...(detail.risk?.flags !== undefined ? [["风险标记", riskFlags(detail.risk.flags, showRiskCases || casesSource === "HIDDEN")] as const] : []),
+          ...(showRiskCases ? [[<>风险案件<Explain label="风险案件的口径" content={openCases === null ? "最近 20 条风险案件暂时无法确认。" : "未关闭的案件数按最近 20 条案件计算。"} /></>, openCases === null ? "—" : `${numberLabel(openCases)} 个未关闭`] as const] : []),
           ...(detail.financial || showFundSummary ? [
             ["UVT 余额", newFunds && !fundRead?.absent
               ? fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN" ? "无权限" : amountText(fundUvt?.available, "UVT")
