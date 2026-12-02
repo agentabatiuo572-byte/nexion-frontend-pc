@@ -36,9 +36,9 @@ export function Explain({ label, content, rows, side, align, children }: { label
   useEffect(() => clear, []);
   useEffect(() => {
     if (!open) return;
-    // 滚动和缩放即收起（CP-45「迁移后必须保留」），气泡自己里面的滚动不算。
+    // 滚动和缩放即收起（CP-45「迁移后必须保留」）。只算会带动图标的滚动（页面或图标所在的容器）：气泡里面、聊天列表这类别的容器自己滚动不算。
     const hide = (event: Event) => {
-      if (event.target instanceof Node && bubble.current?.contains(event.target)) return;
+      if (event.type === "scroll" && !(event.target instanceof Node && trigger.current && event.target.contains(trigger.current))) return;
       clear(); pinned.current = false; quietClose.current = true; setOpen(false);
     };
     const viewport = window.visualViewport;
