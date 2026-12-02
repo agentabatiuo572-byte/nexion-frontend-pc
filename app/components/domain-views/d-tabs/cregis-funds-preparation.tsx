@@ -201,8 +201,8 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         : <div className="rd-stack">
           <p className="rd-note">只保存准备单和复核意见，不会转出资金。</p>
           <ConfigList label="准备地址">
-            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<LongValue value={config.platformAddress} kind="address" label="Cregis 归集钱包地址" />} />
-            <ConfigRow name={`平台收款钱包（${network}）`} value={<LongValue value={config.counterpartyAddress} kind="address" label="平台收款钱包地址" />} />
+            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<LongValue value={config.platformAddress} kind="wallet-summary" label="Cregis 归集钱包地址" />} />
+            <ConfigRow name={`平台收款钱包（${network}）`} value={<LongValue value={config.counterpartyAddress} kind="wallet-summary" label="平台收款钱包地址" />} />
           </ConfigList>
           {records.length === 0 ? <p className="rd-note">暂无准备单</p> : <Table label="准备记录 · 不代表已转账">
             <thead><tr><Th>准备单 · 业务参考</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>

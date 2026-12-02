@@ -31,14 +31,17 @@ export function f1ProposalAuthority(spec: ProposeSpec) {
   return spec.obj === "F.vrank.permanent" ? "network_f1_permanent_protection" : "network_f1_write";
 }
 
-export function isV8Promotion(spec: ProposeSpec | undefined) {
-  return spec?.command.op === "f_vrank_override" && spec.command.params.targetV === "V8" && spec.command.params.direction === "promote";
+export function canProposeF1RankOverride(authorities: readonly string[]) {
+  // A2 rejects delegated proposal creators for f_vrank_override, including V8 promotions.
+  return authorities.includes("network_f1_read") && authorities.includes("network_f1_promote_user")
+    && authorities.includes("platform_a2_write");
 }
 
 export function canSendF1Proposal(spec: ProposeSpec, authorities: readonly string[]) {
+  if (spec.command.op === "f_vrank_override") return canProposeF1RankOverride(authorities);
   return authorities.includes(f1ProposalAuthority(spec))
     && (spec.command.op === "f1_rank_policy_change" || authorities.includes("platform_a2_write")
-      || !isV8Promotion(spec) && authorities.includes("platform_a2_proposal_create"));
+      || authorities.includes("platform_a2_proposal_create"));
 }
 
 export const F1_PROPOSAL_LOOKUP_FIRST = "结果未知，可能已经建了审批单。请先查询原操作。";

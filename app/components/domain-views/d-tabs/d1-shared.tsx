@@ -78,13 +78,18 @@ export const zoneLabel = () => businessZone().label;
 
 /** 长值的种类（05 TX-29）：address 链上地址前 6 后 4；hash 交易哈希前 8 后 6，区块哈希、证据摘要也是哈希，同样写；
  * whole 不省略，只给复制：收款服务 CID 最长 19 位放得下（TX-29），凭证编号照单号完整写（TX-28）。 */
-export type LongValueKind = "address" | "hash" | "whole";
-const LONG_KEEP: Record<LongValueKind, readonly [number, number] | null> = { address: [6, 4], hash: [8, 6], whole: null };
+export type LongValueKind = "address" | "hash" | "whole" | "wallet-summary";
+const LONG_KEEP: Record<LongValueKind, readonly [number, number] | null> = { address: [6, 4], hash: [8, 6], whole: null, "wallet-summary": [6, 8] };
 
 /** 按种类省略后的文字（TX-29），表格格子和 LongValue 共用同一个长度；不比省略后长的值原样返回。 */
 export function longText(value: string, kind: LongValueKind): string {
   const keep = LONG_KEEP[kind];
-  return !keep || value.length <= keep[0] + keep[1] + 1 ? value : `${value.slice(0, keep[0])}…${value.slice(-keep[1])}`;
+  if (!keep) return value;
+  const separator = kind === "wallet-summary" ? "****" : "…";
+  const prefixLength = keep[0] + (kind === "wallet-summary" && /^0x/i.test(value) ? 2 : 0);
+  return value.length <= prefixLength + keep[1] + separator.length
+    ? value
+    : `${value.slice(0, prefixLength)}${separator}${value.slice(-keep[1])}`;
 }
 
 /** 地址、哈希这类长值：中间省略，悬停看全值，旁边能复制完整值（TX-29）；截断只在显示，提交和查询照旧用完整值。
@@ -92,11 +97,11 @@ export function longText(value: string, kind: LongValueKind): string {
  * tip：表格格子和记录列表里传，复制按钮的提示带上全值，键盘 Tab 到复制按钮就能看到全值（ST-04、CP-35），格子不多一个 Tab 停靠点。 */
 export function LongValue({ value, label, kind, tip }: { value: string; label: string; kind: LongValueKind; tip?: boolean }) {
   const [copied, setCopied] = useState("");
-  const keep = LONG_KEEP[kind];
-  if (value === "—" || keep && value.length <= keep[0] + keep[1] + 1) return <>{value}</>;
+  const display = longText(value, kind);
+  if (value === "—" || kind !== "whole" && display === value) return <>{value}</>;
   return (
     <span className="d1-long-value">
-      {keep ? <><span title={value} aria-hidden>{longText(value, kind)}</span><span className="rd-sr-only">{value}</span></> : <span>{value}</span>}
+      {kind !== "whole" ? <><span title={value} aria-hidden>{display}</span><span className="rd-sr-only">{value}</span></> : <span>{value}</span>}
       <IconButton aria-label={tip ? `${copied || `复制${label}`} ${value}` : copied || `复制${label}`} onClick={() => {
         if (!navigator.clipboard) { setCopied("复制失败，请从提示里手动选择"); return; }
         void navigator.clipboard.writeText(value).then(() => setCopied(`已复制${label}`), () => setCopied("复制失败，请从提示里手动选择"));
