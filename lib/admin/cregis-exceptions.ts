@@ -8,6 +8,15 @@ export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void
 
 export const REFUND_FEE_MODE: Record<string, string> = { UNCONFIGURED: "待配置（禁止退款）", PLATFORM_PAYS: "全额退回，平台承担网络费", FIXED_USDT: "扣除固定 USDT 费用" };
 export const EXCEPTION_STATE: Record<string, string> = { MAKER_DONE: "等待另一位管理员复核", PROPOSED: "等待另一位管理员复核", APPROVED: "已批准，等待发送", SUBMITTING: "发送请求处理中", UNKNOWN: "结果未知，保留原单核查", SENT: "已取得收款服务订单，等待链确认", COMPLETED: "处置完成", RESOLVED: "处置完成", REJECTED: "已拒绝", CANCELLED: "已取消", FAILED_NO_TRANSFER: "确认未转出，可重新提案", REVERSED: "已冲正", DEBT_OPEN: "尚有欠款", OPEN: "等待处置", RELEASED: "本事件已释放", RESTORED: "原入金已恢复" };
+/** 退款手续费申请是审批单，状态用审批单标签（05 TX-32）；其余照异常工单的叫法。 */
+export function feeApprovalStateLabel(state: string): string {
+  switch (state) {
+    case "MAKER_DONE": return "待审批";
+    case "RESOLVED": return "已批准";
+    case "REJECTED": return "已驳回";
+    default: return Object.hasOwn(EXCEPTION_STATE, state) ? EXCEPTION_STATE[state] : "状态未知";
+  }
+}
 Object.assign(EXCEPTION_STATE, { CREDITED: "认领已入账", INVESTIGATING: "调查中", REVERSED_DEBT: "已冲正，尚有欠款", REPROPOSED: "已生成新的复核提案", CANCELLED_LATE_EVIDENCE: "原单证据变化，已撤销此提案" });
 
 const EXCEPTION_USER_FIELDS: Readonly<Record<string, string | undefined>> = {

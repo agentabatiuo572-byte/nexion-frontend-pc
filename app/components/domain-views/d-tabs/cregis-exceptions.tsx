@@ -12,7 +12,7 @@ import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/a
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { EXCEPTION_STATE as STATE, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
@@ -31,14 +31,6 @@ const amount = (value: unknown) => value == null || value === "" ? "—" : amoun
 /** 地址、哈希按 TX-29 省略、能复制；没有值写「—」，事实区照常弱化。 */
 const long = (value: unknown, kind: LongValueKind, name: string) => value == null || value === "" ? "—" : <LongValue value={String(value)} kind={kind} label={name} />;
 const stateOf = (row: ExceptionRecord) => String(row.state ?? row.status);
-function feeApprovalStateLabel(state: string): string {
-  switch (state) {
-    case "MAKER_DONE": return "待审批";
-    case "RESOLVED": return "已批准";
-    case "REJECTED": return "已驳回";
-    default: return Object.hasOwn(STATE, state) ? STATE[state] : "状态未知";
-  }
-}
 const stateTone = (row: ExceptionRecord): StateTone => ["MAKER_DONE", "PROPOSED", "OPEN", "UNKNOWN", "DEBT_OPEN", "FAILED_NO_TRANSFER", "INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row)) ? "warn"
   : ["COMPLETED", "RESOLVED", "CREDITED", "REVERSED", "RELEASED", "RESTORED"].includes(stateOf(row)) ? "ok" : ["REJECTED", "CANCELLED", "CANCELLED_LATE_EVIDENCE"].includes(stateOf(row)) ? "done" : "progress";
 const waitsReview = (row: ExceptionRecord) => ["MAKER_DONE", "PROPOSED"].includes(stateOf(row));

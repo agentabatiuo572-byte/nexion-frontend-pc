@@ -2,7 +2,7 @@ import type { D1PendingCommand } from "@/lib/admin/d-client";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { AUTO_STATES, autoForwardPage, autoForwardStatus } from "@/lib/admin/cregis-auto-forward";
 import {
-  EXCEPTION_STATE, REFUND_FEE_MODE, exceptionList, exceptionRead, readRefundFeeCases, readRefundFeePolicy,
+  EXCEPTION_STATE, REFUND_FEE_MODE, exceptionList, feeApprovalStateLabel, exceptionRead, readRefundFeeCases, readRefundFeePolicy,
   type ExceptionPage, type ExceptionRecord,
 } from "@/lib/admin/cregis-exceptions";
 import { amountDisplay } from "@/lib/format";
@@ -56,7 +56,7 @@ export function cregisExceptionReader(record: D1PendingCommand): (() => Promise<
   const feeCase = /^\/refunds\/fee-policy\/cases\/(\d+)\/decision$/.exec(path);
   if (feeCase) return async () => {
     const row = (await readRefundFeeCases(scope)).find(item => String(item.id) === feeCase[1]);
-    return row ? `读取结果：费用规则提案 #${row.id} 现在是「${state(row)}」，拟改为「${fee(row)}」。${kept}`
+    return row ? `读取结果：费用规则提案 #${row.id} 现在是「${feeApprovalStateLabel(String(row.state ?? row.status))}」，拟改为「${fee(row)}」。${kept}`
       : `读取结果：费用规则提案列表里没找到 #${feeCase[1]}，请到操作记录核对；记录继续保留。`;
   };
   const network = new URLSearchParams(query).get("network") ?? "BEP20";
