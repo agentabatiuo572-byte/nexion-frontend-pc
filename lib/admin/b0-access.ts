@@ -4,7 +4,7 @@
  */
 export const B0_BANK_REVIEW_PATH = "/finance/recon";
 
-export function b0Blocks(authorities: readonly string[]) {
+export function b0Blocks(authorities: readonly string[], role: string) {
   const has = (code: string) => authorities.includes(code);
   return {
     fund: has("overview_b1_read"),
@@ -13,7 +13,8 @@ export function b0Blocks(authorities: readonly string[]) {
     withdrawals: has("finance_d2_read"),
     approvals: has("platform_a2_read"),
     support: has("service_m1_read") || has("service_m3_read"),
-    sales: has("bi_l3_read") || has("device_e4_read") || has("overview_b0_sales_read"),
+    // 客服的订单进度读权只看本人范围内的订单，不带出全平台销售额（后端 B184）。
+    sales: has("bi_l3_read") || has("overview_b0_sales_read") || (has("device_e4_read") && role !== "support"),
     moneyFlows: has("finance_d1_read") || has("finance_d2_read"),
     deposits: has("finance_d1_read"),
     netDeposits: has("finance_d1_read") && has("finance_d2_read"),

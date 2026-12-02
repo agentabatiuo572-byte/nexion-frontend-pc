@@ -273,7 +273,7 @@ export function TopBar({
     >
       <div className="admin-topbar-location flex min-w-0 flex-1 items-center gap-4">
         <Breadcrumb />
-        <SearchBox domains={domains} showHome={b0HasAnyBlock(b0Blocks(authorities))} />
+        <SearchBox domains={domains} showHome={b0HasAnyBlock(b0Blocks(authorities, role))} />
       </div>
       <div className="admin-topbar-actions flex shrink-0 items-center gap-2 whitespace-nowrap">
         {!supportOnly && canReadBDomain && <CoveragePill enabled />}

@@ -608,7 +608,7 @@ export function defaultConsolePath(role: AdminRole, domains: NavDomain[], author
       if (page) return page.path;
     }
   }
-  if (b0HasDailyWork(b0Blocks(authorities), canAccessResolvedPath(domains, B0_BANK_REVIEW_PATH))) return "/";
+  if (b0HasDailyWork(b0Blocks(authorities, role), canAccessResolvedPath(domains, B0_BANK_REVIEW_PATH))) return "/";
   const platform = domains.find(domain => domain.code === "A");
   // Keep the previous landing priority for the shipped platform order.
   if (platform?.landingSortOrder !== undefined
