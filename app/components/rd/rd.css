@@ -141,7 +141,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-stat { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 0 1 auto; }
 /* 顶对齐：说明折成两行时标签和数字仍和邻格齐平；图标底对准数字那一行。 */
 .rd-stat > .rd-tile { margin-top: 24px; }
-.rd-stat[data-lead] > .rd-tile { margin-top: 22px; }
+.rd-stat[data-lead] > .rd-tile { margin-top: 26px; }
 .rd-stat-label { display: flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .rd-stat-label > .rd-explain { height: var(--rd-lh-aux); }
 .rd-stat-value { margin-top: 4px; font-variant-numeric: tabular-nums; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--tone, var(--rd-text)); white-space: nowrap; }
@@ -164,7 +164,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 @media (hover: hover) and (pointer: fine) { .rd-stat-hit:hover { background: var(--rd-hover); } }
 .rd-stat:has(> .rd-stat-hit) > :not(.rd-stat-hit) { position: relative; pointer-events: none; }
 .rd-stat:has(> .rd-stat-hit) :is(.rd-explain, button:not(.rd-stat-hit), a:not(.rd-stat-hit)) { pointer-events: auto; }
-.rd-stat[data-lead] .rd-stat-value { margin-top: 0; font-size: var(--rd-text-key); line-height: var(--rd-lh-key); font-variant-numeric: normal; }
+.rd-stat[data-lead] .rd-stat-value { font-size: var(--rd-text-key); line-height: var(--rd-lh-key); font-variant-numeric: normal; }
 /* 内容区窄（1024 开侧栏）时：有关键数字的，它独占一行，其余排在下面；没有的，四个才两两一行，不让第四个孤零零掉到第二行。 */
 @container (max-width: 900px) {
   .rd-stats:has(> .rd-stat:nth-child(4)):not(:has(> .rd-stat[data-lead])) > .rd-stat[data-cp] { flex: 1 1 calc(50% - 24px); }
