@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleMinus, Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
 import {
   BlockState, Button, Cell, Decision, DiffList, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, KeyValues,
-  Modal, Notice, NumberInput, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
+  Modal, Notice, NumberInput, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -473,7 +473,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         {method === "HDPAY_BANK" ? <>
           <Fact k="应付越南盾" unit="₫">{current.amountVnd ? vnd(current.amountVnd) : "尚未提供"}</Fact>
           <Fact k="支付商单号">{current.providerReference || "尚未提供"}</Fact>
-        </> : arrival && <Fact k="原到账"><span data-mono><LongValue value={arrival.txid} label="交易号" /></span> · 日志序号 {arrival.log_index} · {usdt(arrival.amount)} USDT</Fact>}
+        </> : arrival && <Fact k="原到账"><span data-mono><LongValue value={arrival.txid} kind="hash" label="交易号" /></span> · 日志序号 {arrival.log_index} · {usdt(arrival.amount)} USDT</Fact>}
         <Fact k="现在状态">{shownStateText(current)}</Fact>
       </Facts>,
       detail: method === "HDPAY_BANK" ? "会向支付商重查这笔原付款单：退款状态是已退款，单号和越南盾金额都对上才结案。"
@@ -544,15 +544,12 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         ]} />
       </Fold>
       {r.arrivals && <Fold inset title="链上到账" summary={r.arrivals.length ? `${r.arrivals.length} 笔` : "还没有链上到账记录"}>
-        {r.arrivals.length === 0 ? <p className="rd-note">还没有链上到账记录。</p> : <Table label="链上到账">
-          <thead><tr><Th>交易号</Th><Th align="right">到账（USDT）</Th><Th align="right">确认数</Th><Th>核对结果</Th></tr></thead>
-          <tbody>{r.arrivals.map(row => <tr key={`${row.txid}:${row.log_index}`}>
-            <Td><Cell mono main={<LongValue value={row.txid} label="交易号" />} sub={<>日志序号 {row.log_index} · 区块号 {row.block_number} · 区块哈希 <span data-mono><LongValue value={row.block_hash} label="区块哈希" /></span></>} /></Td>
-            <Td align="right"><Cell num main={usdt(row.amount)} /></Td>
-            <Td align="right"><Cell num main={row.confirmations} /></Td>
-            <Td><Cell main={row.status === "CONFIRMED" ? "已核对" : row.status === "MANUAL_REVIEW" ? "需人工处理" : "待确认"} /></Td>
-          </tr>)}</tbody>
-        </Table>}
+        {r.arrivals.length === 0 ? <p className="rd-note">还没有链上到账记录。</p> : <RecordList label="链上到账" records={r.arrivals.map(row => ({
+          id: `${row.txid}:${row.log_index}`, value: usdt(row.amount), unit: "USDT",
+          status: row.status === "CONFIRMED" ? <StatusTag tone="ok">已核对</StatusTag> : row.status === "MANUAL_REVIEW" ? <StatusTag tone="warn">需人工处理</StatusTag> : <StatusTag tone="progress">待确认</StatusTag>,
+          // 抽屉里成组的到账用记录列表（CP-46 之二、VS-109）：交易号和日志序号一行，区块号、区块哈希和确认数一行，两个哈希都能悬停、Tab 到复制看全值、复制全值。
+          object: <span className="d1-arrival-ids"><span>交易号 <LongValue value={row.txid} kind="hash" label="交易号" tip /> · 日志序号 {row.log_index}</span><span>区块号 {row.block_number} · 区块哈希 <LongValue value={row.block_hash} kind="hash" label="区块哈希" tip /> · 确认数 {row.confirmations}</span></span>,
+        }))} />}
       </Fold>}
       {r.refundReceipt && <Fold inset title="退款记录" summary={`${time(r.refundReceipt.closedAt)} 结案`}>
         <KeyValues rows={[
@@ -560,11 +557,11 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
           ...(r.refundReceipt.channel === "HDPAY" ? [
             { key: "provider", label: "支付商单号", value: r.refundReceipt.providerOrderId, mono: true },
           ] : [
-            { key: "txid", label: "退款交易号", value: <LongValue value={r.refundReceipt.txid} label="退款交易号" />, mono: true, sub: `日志序号 ${r.refundReceipt.logIndex} · 区块号 ${r.refundReceipt.blockNumber}` },
-            { key: "block", label: "区块哈希", value: <LongValue value={r.refundReceipt.blockHash} label="区块哈希" />, mono: true },
-            { key: "from", label: "退款转出地址", value: <LongValue value={r.refundReceipt.fromAddress} label="退款转出地址" />, mono: true },
-            { key: "to", label: "退回地址", value: <LongValue value={r.refundReceipt.toAddress} label="退回地址" />, mono: true },
-            { key: "arrival", label: "对应原到账", value: <LongValue value={r.refundReceipt.arrivalTxid} label="原到账交易号" />, mono: true, sub: `日志序号 ${r.refundReceipt.arrivalLogIndex}` },
+            { key: "txid", label: "退款交易号", value: <LongValue value={r.refundReceipt.txid} kind="hash" label="退款交易号" />, mono: true, sub: `日志序号 ${r.refundReceipt.logIndex} · 区块号 ${r.refundReceipt.blockNumber}` },
+            { key: "block", label: "区块哈希", value: <LongValue value={r.refundReceipt.blockHash} kind="hash" label="区块哈希" />, mono: true },
+            { key: "from", label: "退款转出地址", value: <LongValue value={r.refundReceipt.fromAddress} kind="address" label="退款转出地址" />, mono: true },
+            { key: "to", label: "退回地址", value: <LongValue value={r.refundReceipt.toAddress} kind="address" label="退回地址" />, mono: true },
+            { key: "arrival", label: "对应原到账", value: <LongValue value={r.refundReceipt.arrivalTxid} kind="hash" label="原到账交易号" />, mono: true, sub: `日志序号 ${r.refundReceipt.arrivalLogIndex}` },
           ]),
           { key: "closed", label: `结案时间（${zoneLabel()}）`, value: time(r.refundReceipt.closedAt) },
           { key: "admin", label: "结案管理员编号", value: r.refundReceipt.adminId, mono: true },

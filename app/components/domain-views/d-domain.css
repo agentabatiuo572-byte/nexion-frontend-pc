@@ -274,3 +274,11 @@
 .d1-mono { font-family: var(--rd-font-mono); }
 /* 用户信息没读到时跟在系统编号后面的那句：弱文字，字号跟所在的值 */
 .d1-unreadable { color: var(--rd-text-3); }
+
+/* 地址、哈希这类长值（LongValue，05 TX-29）：中间省略的值跟所在位置的字号、颜色和字重走（键值和确认框里是值，VS-54、VS-100），
+   只换等宽字体（VS-52）；复制按钮 24，紧跟在值后面，不把行撑高。 */
+.d1-long-value { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: top; font-family: var(--rd-font-mono); }
+.d1-long-value > span:not(.rd-sr-only) { min-width: 0; overflow-wrap: anywhere; }
+.d1-long-value > .rd-iconbtn { flex: none; width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); margin-block: -3px; }
+/* 付款详情「链上到账」记录列表的第二行：交易号一行，区块一行，两行都在弱文字里，复制按钮不被切 */
+.d1-arrival-ids { display: grid; gap: var(--rd-space-1); }
