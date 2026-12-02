@@ -1213,14 +1213,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               {/* 最大的数写这次实际导出多少（VS-102），符合条件的人数放下一行。 */}
               <Fact k="导出条数" lead unit="条">{countText(EXPORT_MAX_ROWS)}</Fact>
               <Fact k="符合条件">{countText(dialog.total)} 条</Fact>
-              <Fact k="导出上限" tone="warn">只导出最新注册的 {countText(EXPORT_MAX_ROWS)} 条，其余请缩小范围</Fact>
+              <Fact k="导出上限" tone="warn">超过上限，只导出最新注册的，其余请缩小范围</Fact>
             </> : dialog.mode === "new" ? <>
               <Fact k="名单条数" lead unit="条">{countText(dialog.total)}</Fact>
               {/* 每次导出都写行数上限（TX-18），不只在超出时写。 */}
-              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条，超过只导出最新注册的 {countText(EXPORT_MAX_ROWS)} 条</Fact>
-            </> : pending && (
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条，超过只导出最新注册的</Fact>
+            </> : pending && <>
               <Fact k="发起时间">{businessStamp(pending.createdAt)}（{businessZone().label}）</Fact>
-            )}
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
+            </>}
             <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
               {exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}).map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
             </Fact>
