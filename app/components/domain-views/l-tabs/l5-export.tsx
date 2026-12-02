@@ -292,6 +292,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (!task.supported || policy === "DECRYPTED") return "RETIRED";
     if (!canAccessBiReportType(undefined, current.authorities, task.reportType, task.pii)) return "EXPORT_PERMISSION_REQUIRED";
     if (task.pii && policy === "NONE" && current.role.toLowerCase() !== "superadmin") return "SUPERADMIN_REQUIRED";
+    const downloadMasking = taskDownloadMasking[task.id];
+    if (downloadMasking === "conflict") return "MASKING_CONFLICT";
     if (isFinanceDetailTask(task)) {
       const retained = l3DetailCommands.list().find(record => record.owner === owner && record.reportId === task.id)?.masking;
       if (retained?.downloadBlocked || retained?.maskingStatus === "conflict") return "MASKING_CONFLICT";
@@ -301,6 +303,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       if (modeBlock === "conflict") return "MASKING_CONFLICT";
       if (modeBlock === "unconfirmed" || !isL4NetworkMaskingPolicy(policy)) return "MASKING_UNCONFIRMED";
     } else if (task.pii && policy === undefined) return "MASKING_UNCONFIRMED";
+    if (downloadMasking === "unconfirmed") return "MASKING_UNCONFIRMED";
   };
   /** 行上不能下载、不能重新发起时常显的一句（OP-126）；每个原因都要有一句，少了 tsc 报错。 */
   const accessText: Record<NonNullable<ReturnType<typeof taskAccessBlock>>, (verb: string) => string> = {
@@ -322,7 +325,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       ?? (!task.acts.includes("download") ? "TASK_STATE" : grant && !grant.downloadToken ? "GRANT_UNKNOWN" : undefined);
     const maskingStatus = access === "MASKING_CONFLICT" || financeRerunBlock === "MASKING_CONFLICT" ? "conflict"
       : access === "MASKING_UNCONFIRMED" ? "unconfirmed"
-      : grant?.maskingStatus ?? taskDownloadMasking[task.id];
+      : grant?.maskingStatus;
     const rerunBlock = access ?? financeRerunBlock ?? snapshotBlock ?? (!task.acts.includes("retry") ? "TASK_STATE"
       : pendingCommands.some(record => record.task.id === task.id) ? "RERUN_PENDING" : undefined);
     return {

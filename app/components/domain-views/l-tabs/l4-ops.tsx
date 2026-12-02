@@ -484,7 +484,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             throw new Error(formatAdminApiError("L4_TREE_ALREADY_SETTLED", "L4_TREE_ALREADY_SETTLED"));
           }
           if (!record.result && isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
-          if (treeHasModeConflict(record)) throw new Error(formatAdminApiError("L4_TREE_FILE_INVALID", "L4_TREE_FILE_INVALID"));
+          if (treeHasModeConflict(record)) throw new Error(formatAdminApiError("L4_TREE_MASKING_CONFLICT", "L4_TREE_MASKING_CONFLICT"));
           if (record.replayRejection) throw new Error(RETRY_REJECTED_TEXT);
           const statusBlock = treeStatusBlock(record);
           if (statusBlock) throw new Error(statusBlock);
