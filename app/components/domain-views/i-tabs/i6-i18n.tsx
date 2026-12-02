@@ -352,8 +352,6 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       }
     } catch {
       setCourseApprovals("error");
-      // 课程和范围的队列都来自本次读取；按原号查到的待批和本地恢复记录另有来源。
-      setRangeApprovals([]);
       if (rangeRecord && rangeTicket && rangeTicket.status !== "pending") await finishRangeTicket(rangeRecord, rangeTicket);
     }
     const closedCommands = results.flatMap((result, index) => result.status === "fulfilled" && result.value && result.value.status !== "pending" ? [records[index].commandKey] : []);
