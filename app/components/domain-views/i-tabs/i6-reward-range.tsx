@@ -71,9 +71,6 @@ export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没�
 /** 收到建单回执、按原号还没读到票时框里的提示（F04）：不说「不确定建了没有」。 */
 export const RANGE_SUBMITTED_UNREAD_TEXT = "已提交，审批状态还没查到。点「查询原操作」看状态，不会建第二张单。";
 export const RANGE_UNKNOWN_PROPOSAL_TEXT = "没收到结果，不确定审批单建了没有。先点「查询原操作」；没查到再点「按原操作重试」，不会建第二张单。";
-/** 按原操作重试的确认框（直接修改，没画；标题写对象，decisions-boards-9 #3）。 */
-export const RANGE_RETRY_TITLE = `按原操作重试：${RANGE_DIRECT_ACTION}`;
-export const RANGE_RETRY_DETAIL = "按原内容再发一次修改，不会改两次。";
 /** 结果未知、按原操作重试时理由框下的一句（V02）：重发的事已在提示条里说过，这里只说理由。 */
 export const RANGE_RETRY_REASON_TEXT = "理由沿用原操作。";
 
@@ -168,8 +165,8 @@ const RECEIPT: Record<"rejected" | "withdrawn" | "review-rejected" | "expired", 
 const RECORDS_HREF = "/platform/audit?domain=I&tab=records";
 /** 这一行要不要把面板图标底换成橙黄：结果未知、超过 24 小时才算（V06）。 */
 export const rangeRowNeedsAttention = (row: RangeRow) => ["unknown-direct", "expired-direct", "unknown-proposal"].includes(row.kind);
-export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, retryBlocked, onQuery, onRetry, onRelease, onReadjust, onDismiss, onContinue, onDiscard }: {
-  canReadA2: boolean; auditHref: string; busy: boolean; retryBlocked?: string;
+export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy, retryBlocked, directRetryError, onQuery, onRetry, onRelease, onReadjust, onDismiss, onContinue, onDiscard }: {
+  canReadA2: boolean; auditHref: string; busy: boolean; retryBlocked?: string; directRetryError?: string;
   onQuery: (row: RangeRow) => void; onRetry: (row: RangeRow) => void; onRelease: (row: RangeRow) => void; onReadjust: (row: RangeRow) => void; onDismiss: (row: RangeRow) => void;
   onContinue: (row: RangeRow) => void; onDiscard: (row: RangeRow) => void;
 }): ReactNode[] {
@@ -188,7 +185,7 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
           : canReadA2 && <Link className="rd-link" href={RECORDS_HREF} prefetch={false}>去操作记录与审批 →</Link>}
         <VerifiedReleaseButton disabled={busy} onClick={() => onRelease(row)} />
       </span>
-      <span className="i6-pending-note">{RETRY_REJECTED_NEXT} <TechInfo commandKey={row.commandKey} /></span>
+      <span className="i6-pending-note">{row.kind !== "unknown-proposal" && directRetryError && `${directRetryError} `}{RETRY_REJECTED_NEXT} <TechInfo commandKey={row.commandKey} /></span>
     </li>;
     switch (row.kind) {
       case "pending": return row.submitted ? <li key={key} role="status">
@@ -209,8 +206,8 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
         <span className="i6-pending-what">{RANGE_DIRECT_ACTION}</span>
         {change()}
         <span className="i6-pending-at">{row.at} 提交</span>
-        <span className="i6-pending-act"><Button size="sm" disabled={busy} disabledReason={retryBlocked} onClick={() => onRetry(row)}>按原操作重试</Button></span>
-        <span className="i6-pending-note">没收到结果，不确定改了没有。点「按原操作重试」会原样再发一次，不会改两次。 <TechInfo commandKey={row.commandKey} /></span>
+        <span className="i6-pending-act"><Button size="sm" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : retryBlocked} onClick={() => onRetry(row)}>按原操作重试</Button></span>
+        <span className="i6-pending-note">{(busy ? undefined : retryBlocked) ?? directRetryError ?? RANGE_UNKNOWN_DIRECT_TEXT} <TechInfo commandKey={row.commandKey} /></span>
       </li>;
       case "expired-direct": return <li key={key} role="status">
         <StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag>
@@ -413,6 +410,7 @@ export type RangeCourseNotice =
   | { kind: "online"; reward: string; next: RangeValue; canAct: boolean }
   | { kind: "draft"; reward: string; next: RangeValue; canAct: boolean }
   | { kind: "version-draft"; version: string; reward: string; next: RangeValue; canAct: boolean }
+  | { kind: "changed-draft"; version: string; reward: string; next: RangeValue; canEdit: boolean }
   | { kind: "unmatched" }
   | { kind: "moved"; version: string; reward: string; listed: string; next: RangeValue }
   /** 清单之后这门课变了、仍不在新范围里（F05）：按现在的内容处理，底栏照常给编辑或调奖励。 */
@@ -431,10 +429,15 @@ export function RangeCourseNoticeBar({ notice, rewardBlocked, onAdjustReward, on
       {notice.canAct ? `这门草稿课学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。改好奖励保存草稿后，再回来提交范围。`
         : `这门草稿课学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。请有课程编辑权限的人改奖励。`}
     </Notice>;
-    case "version-draft": return <Notice tone="warn" action={notice.canAct ? <Button size="sm" onClick={onEditVersion}>编辑版本草稿</Button> : undefined}>
-      {notice.canAct ? `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。改好后保存，再回来提交范围。`
-        : `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。请有课程编辑权限的人改奖励。`}
-    </Notice>;
+    case "changed-draft":
+    case "version-draft": {
+      const canEdit = notice.kind === "changed-draft" ? notice.canEdit : notice.canAct;
+      const outside = `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。`;
+      return <Notice tone="warn" action={notice.kind === "version-draft" && notice.canAct ? <Button size="sm" onClick={onEditVersion}>编辑版本草稿</Button> : undefined}>
+        {notice.kind === "changed-draft" && "这门课已变化："}
+        {canEdit ? `${outside}改好后保存，再回来提交范围。` : `${outside}请有课程编辑权限的人改奖励。`}
+      </Notice>;
+    }
     case "moved": return <Notice tone="warn">这门课已变化：线上已换成 {notice.version}（{amountDisplay(notice.reward)} UVT），已在拟改的 {range} 里。回范围抽屉重新提交即可；下面的 {notice.listed} 是历史版本，只供核对。</Notice>;
     case "changed": return <Notice tone="warn">这门课已变化：现在是 {notice.version}，学完发 {amountDisplay(notice.reward)} UVT，仍不在新范围 {range} 里。按现在的内容调好奖励，再回来提交范围。</Notice>;
   }
