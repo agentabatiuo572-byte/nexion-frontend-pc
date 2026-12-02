@@ -211,6 +211,8 @@
 /* 专属客服名的前段在共用件里一直可收窄（support-advisor-view.css），这里只管用户列。放不下时专属客服（次要）先让出宽度，用户昵称（主）尽量完整（ST-76）。 */
 .rd-table.c1-list[data-tight] td.c1-col-advisor > .rd-cell { max-width: 160px; }
 .rd-table.c1-list[data-tight] td.c1-col-user .rd-cell-main { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+/* 用户（主档）比专属客服先拿宽度：放不下时用户格按昵称全文占宽（最多 160），专属客服再分剩下的，「UVEL 0001」这类区分用的尾号不丢（评分表 17、31）。 */
+.rd-table.c1-list[data-tight] td.c1-col-user > .rd-cell { width: max-content; max-width: 160px; }
 /* 加了列放不下（data-tight）时，两个资金列表头的单位折到第二行（ST-76：表头第二行只写单位），省出的宽度给用户和专属客服；放得下时仍是一行。 */
 .rd-table.c1-list[data-tight] .c1-th-two { display: inline-flex; flex-direction: column; align-items: flex-end; }
 .rd-table.c1-list[data-tight] th .rd-th-inner:has(.c1-th-two) { align-items: flex-start; }
@@ -263,6 +265,8 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .rd-modal .rd-check-group.c1-export-phone input[type="radio"].rd-check:checked { background: transparent; }
 .rd-modal .rd-check-group.c1-export-phone input[type="radio"].rd-check:checked::after { top: 3px; left: 3px; width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--rd-brand-ink); transform: none; }
 .rd-modal .rd-check-group.c1-export-phone input[type="radio"].rd-check:disabled:checked::after { background: var(--rd-text-disabled); }
+/* 两个选项紧挨成一组（亲密性、CP-59），不按两列等分网格拉开。 */
+.rd-modal .rd-check-group.c1-export-phone .rd-check-grid { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 
 /* 修改邀请人弹窗和审批单详情里的影响块（boards 05b、06；层级表第 4 节）。只用 --rd-* 令牌，两套主题都成立。 */
 .c1sp-who [data-mono], .c1sp-code { font-family: var(--rd-font-mono, ui-monospace, monospace); }

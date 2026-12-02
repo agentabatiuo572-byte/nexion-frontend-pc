@@ -408,7 +408,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const [pending, setPending] = useState<StoredExport | null>(null);
   const pendingExportAdvisorColumns = typeof pending?.advisorColumns === "boolean" ? pending.advisorColumns : undefined;
-  void pendingExportAdvisorColumns;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
   const [exportMasked, setExportMasked] = useState(true);
@@ -607,7 +606,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setDialog({ mode: "pending" });
       return;
     }
-    setExportMasked(true);
+    setExportMasked(exportOptions?.maskingSelectable !== true);
     setMaskingFallback(false);
     setReason("");
     setDialog({ mode: "new", query: exportQueryOf(applied), total });
@@ -863,8 +862,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 导出内容（OP-116、B180）：新导出按这次的选择，原操作按当时存下的选择（旧记录没存，按脱敏重试）。
   const exportPhoneMasked = dialog?.mode === "pending" ? pending?.masked ?? true : exportOptions?.maskingSelectable === true ? exportMasked : true;
   // 列数和后端一致：权限范围的 15 / 9 列，带专属客服两列时再加 2（超管 17、客服主管 11）。旧后端（没有 exportOptions）照旧写「脱敏 CSV」。
+  // 原操作只看当时存下的客服两列（pendingExportAdvisorColumns），不看现在的列表；升级前的旧记录没存（undefined），不承诺列数：
+  // 重试带原号，后端生成过就取回那份文件，没生成过才按原筛选现在生成（OpsUserService.exportProfileExcel 的 idempotencyService.execute）。
+  const exportAdvisorColumns = dialog?.mode === "pending" ? pendingExportAdvisorColumns : exportOptions?.advisorColumns;
   const exportFile = !exportOptions ? (fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV")
-    : `${(fullExport ? 15 : 9) + (exportOptions.advisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
+    : exportAdvisorColumns === undefined ? "按原操作导出，生成过的取回当时那份文件"
+    : `${(fullExport ? 15 : 9) + (exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport ? (canOpenDetail ? undefined : "你的账号不能打开用户详情")
     : `你只能查看；导出名单需要「导出脱敏用户清单」权限${canOpenDetail ? "" : "；你的账号不能打开用户详情"}`;
@@ -1208,13 +1211,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             {/* 两件事各一行，520 宽的框里一句话折行会剩下「出过。」这类孤字。 */}
             <Fact k="导出内容">
               {exportFile}
-              {exportOptions?.advisorColumns && <><br />专属客服昵称和账号各一列</>}
+              {exportAdvisorColumns && <><br />专属客服昵称和账号各一列</>}
               <br />{exportPhoneMasked ? "手机号只显示脱敏号" : "手机号是完整号码"}
             </Fact>
             <Fact k="去向">浏览器直接下载</Fact>
             <Fact k="记录">名单生成时记入操作记录。<br />浏览器没存下文件也算导出过。</Fact>
           </Facts>
-          {/* 只有超管能选（exportOptions.maskingSelectable，B180），默认脱敏；不能选时不出这一组（CP-59 单选，fieldset + legend）。 */}
+          {/* 只有超管能选（exportOptions.maskingSelectable，B180），每次打开新导出默认「完整号码」，可改选「脱敏」；不能选的角色和旧后端不出这一组、一律脱敏（CP-59 单选，fieldset + legend）。 */}
           {dialog.mode === "new" && exportOptions?.maskingSelectable === true && (
             <fieldset className="rd-check-group c1-export-phone">
               <legend>手机号</legend>

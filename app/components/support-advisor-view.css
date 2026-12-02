@@ -5,13 +5,15 @@
 /* 「名字 · 账号」：账号是次要档，13、弱色、400（ST-76、VS-53；页头的值是 500，这里压回 400）。 */
 .sa-account { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); white-space: pre; }
 .sa-none { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
-.sa-source { font-weight: 400; }
+.sa-source { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }  /* 页头「（来源）」和账号同为辅助档（ST-76） */
 /*
- * 表格里：名字先省略（中间省略，留最后一个词），账号尽量完整。名字前段和账号都按字可断、只显示一行（line-clamp），
- * 这样它们不撑大这一列的最小宽度（ST-75）；名字前段的收缩权重远大于账号，放不下时先收名字，名字收到一个字再收账号。
+ * 表格里：名字先收（中间省略，留最后一个词），收到最小（2em，露一个字加完整的省略号）后才收账号末尾；本来就不到 2em 的短名字不省略（组件里判断）。
+ * 名字前段从 2em 起伸展到全文（flex-basis 2em、grow、max-width: max-content），账号按全文占位、只有它会收缩：
+ * 名字前段到了 2em 才轮到账号，账号不会在名字还能收时先被切一个像素。两段都按字可断、只显示一行（line-clamp），
+ * 不撑大这一列的最小宽度（ST-75）。
  */
 .sa-name[data-clip] { display: flex; align-items: baseline; min-width: 0; }
-.sa-name[data-clip] .sa-head { flex: 0 1000 auto; min-width: 1.5em; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+.sa-name[data-clip] .sa-head { flex: 1 1 2em; min-width: 2em; max-width: max-content; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 .sa-name[data-clip] .sa-tail { flex: none; white-space: pre; }
 .sa-name[data-clip] .sa-account { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: pre-wrap; word-break: break-all; overflow: hidden; }
 

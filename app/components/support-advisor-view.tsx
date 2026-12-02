@@ -19,22 +19,27 @@ export function advisorFullText(name: string, account?: string | null) {
 
 /**
  * 「名字 · 账号」一行：账号接在名字后面，是次要档（13、弱色、400，ST-76）。名字和账号相同（客服没设昵称）、旧后端没给账号时只写名字。
- * clip：表格里用，外层 Cell 的 title 传 advisorFullText。名字放不下时先省略名字（中间省略，留最后一个词，Ng…Hương），账号尽量完整；
- * 省略的那段带 rd-cell-clip，Cell 量得到，悬停和聚焦看全文（ST-04）。
+ * clip：表格里用，外层 Cell 的 title 传 advisorFullText。放不下时先省略名字（中间省略，留最后一个词，Ng…Hương），名字收到一个字后才省略账号末尾；
+ * 名字前段和账号都带 rd-cell-clip，哪一段被省略 Cell 都量得到，格子能聚焦，悬停和聚焦看全文（ST-04、CP-35）。
  */
 export function AdvisorName({ name, account, clip }: { name: string; account?: string | null; clip?: boolean }) {
   const label = advisorLabel(name, account);
   const shown = advisorAccountShown(label, account);
   const cut = clip ? label.lastIndexOf(" ") : -1;
+  const head = cut > 0 ? label.slice(0, cut) : label;
+  const headClass = shortHead(head) ? "sa-tail" : "sa-head rd-cell-clip";
   return (
     <span className="sa-name" data-clip={clip ? "" : undefined}>
       {cut > 0
-        ? <><span className="sa-head rd-cell-clip">{label.slice(0, cut)}{"\u00a0"}</span><span className="sa-tail">{label.slice(cut + 1)}</span></>
-        : clip ? <span className="sa-head rd-cell-clip">{label}</span> : label}
-      {shown && <span className="sa-account"> · {shown}</span>}
+        ? <><span className={headClass}>{head}{"\u00a0"}</span><span className="sa-tail">{label.slice(cut + 1)}</span></>
+        : clip ? <span className={headClass}>{label}</span> : label}
+      {shown && <span className={clip ? "sa-account rd-cell-clip" : "sa-account"}> · {shown}</span>}
     </span>
   );
 }
+
+/** 名字前段估算不到最小宽 2em（「一个字 + 省略号」，汉字按 1em、其他按 0.6em 算，即两个汉字、三个字母以内）就写全不省略：省不出地方，只会剩半个省略号（阿‥）。 */
+const shortHead = (text: string) => [...text].reduce((width, char) => width + ((char.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.6), 0) <= 2;
 
 /** 没有专属客服：表格里次要档弱色（同 C1、D4）。 */
 export function AdvisorNone() {

@@ -5,7 +5,7 @@ import { useRef } from "react";
 import { Cell, Explain, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
-import { AdvisorName, advisorFullText } from "@/app/components/support-advisor-view";
+import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 
 /** D1 四个列表和四个抽屉共用的用户格、专属客服列和抽屉用户块（B178），USDT 异常处理也用（B179）。键不存在 = 旧后端，照旧只写用户号。
@@ -60,7 +60,7 @@ export function D1AdvisorTh({ account }: { account?: boolean }) {
  *  悬停和聚焦看全文（ST-75、ST-04）。name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「暂无专属客服」（TX-31）。 */
 export function D1AdvisorCell({ name, account }: { name?: string | null; account?: string | null }) {
   if (name === undefined) return <Cell main={<NoNick />} />;
-  if (!name) return <Cell main={<span className="d1-aux">暂无专属客服</span>} />;
+  if (!name) return <Cell main={<AdvisorNone />} />;
   return <Cell title={advisorFullText(name, account)} main={<AdvisorName clip name={name} account={account} />} />;
 }
 
@@ -80,7 +80,7 @@ export function D1UserText({ row }: { row: D1UserRow }) {
   return <>{nick ? `${operatorNicknameText(nick)} ` : ""}<span className="d1-mono" data-mono>{row.userNo}</span></>;
 }
 
-/** 抽屉用户块：标题行右侧「查看用户详情」（VS-06），头像 + 昵称 / 用户编码 · 专属客服。 */
+/** 抽屉用户块：标题行右侧「查看用户详情」（VS-06），头像 + 昵称 / 用户编码 / 专属客服（单起一行：标签弱、名字正文色、账号弱，ST-76）。 */
 export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
   return <section className="d1-user-block" aria-label="用户">
     <div className="d1-user-block-head">
@@ -95,7 +95,10 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
         {/* 昵称和第二行同一块：昵称是文字本身，第二行是块里的说明（同判断要点的值和原因），不是两个独立块。 */}
         <span className="d1-user-block-text">{nickOf(row) ? operatorNicknameText(nickOf(row)!) : <NoNick />}
           <span className="d1-user-block-sub"><span data-mono>{row.userNo}</span>
-            {row.supportAdvisorName !== undefined && <> · {row.supportAdvisorName ? <>专属客服 <AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></> : "暂无专属客服"}</>}</span>
+            {/* 专属客服在编码下面单起一行，放在同一个第二行块里（不是并排的独立块）；名字折行时留在标签右边。 */}
+            {row.supportAdvisorName !== undefined && <span className="d1-user-block-advisor">{row.supportAdvisorName
+              ? <><span className="d1-user-block-label">专属客服</span><AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></>
+              : <AdvisorNone />}</span>}</span>
         </span>
       </div>}
   </section>;
