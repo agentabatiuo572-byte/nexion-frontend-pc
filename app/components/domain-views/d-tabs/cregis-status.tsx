@@ -268,17 +268,20 @@ function reportedReviewNetwork(row: ExceptionRow) {
   if (row.network == null && row.chainId == null && row.chain_id == null) return undefined;
   return rowNetwork(row);
 }
+// 原因后面写去哪解决（OP-126）：系统配置网页上开不了，只引导核对配置；自动入账和分网络开关在「收款与出款开关」走审批。TRC20 暂未开放，不引导开通。
 function reviewCreditBlock(report: CregisExceptions | null, network?: FundsNetwork | null) {
   if (!report) return undefined;
-  if (report.mode.toUpperCase() !== "PROVIDER") return availabilityText("NOT_CONFIGURED");
+  const config = "网页上不能自行打开，请核对收款配置，或联系负责收款配置的人";
+  if (report.mode.toUpperCase() !== "PROVIDER") return `收款服务没有接入，${config}`;
   const gate = report.provisionGate;
   if (gate.state === "BLOCKED") return availabilityText("RISK_HOLD");
-  if (!report.depositCreditEnabled || gate.state !== "IDLE" || !gate.creditEnabled) {
-    return availabilityText("GLOBAL_SWITCH_OFF");
-  }
+  if (!report.depositCreditEnabled) return `系统配置没有开启充值入账，${config}`;
+  if (!gate.creditEnabled) return "自动入账已关闭，到「充值与地址设置 › 收款与出款开关」在 BEP20 或 ERC20 点「申请恢复」提交审批";
+  if (gate.state !== "IDLE") return "到「充值与地址设置」核对收款开关";
   // 人工复核已有入金只检查该网络的充值开关，不依赖新地址分配开关。
   const selected = report.networkSwitches?.find(row => row.network === network);
-  return selected?.depositEnabled === false ? availabilityText("NETWORK_SWITCH_OFF") : undefined;
+  if (selected?.depositEnabled !== false) return undefined;
+  return network === "TRC20" ? "TRC20 充值暂未开放" : `${network} 充值开关已关闭，到「充值与地址设置 › 收款与出款开关」在 ${network} 一行点「调整」提交审批`;
 }
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
