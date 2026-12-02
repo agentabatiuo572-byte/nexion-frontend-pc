@@ -1000,10 +1000,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         if (lookup.state === "found") { applyApproval(lookup.result); return; }
         // 这一路的结果单独记：没查成时行上常显原因，查无才和通用核查一起算「没有查到」。
         setProposalLookups(current => ({ ...current, [key]: lookup }));
-        if (lookup.state === "failed") {
-          if (loosenPending.withdrawalSubmissionConfirmed) note(key, `原审批单加载失败：${lookup.reason}。稍后再点「查询原操作」。`);
-          return;
-        }
+        if (lookup.state === "failed") return;
         if (!loosenPending.withdrawalSubmissionConfirmed) note(key, loosenPending.expiresAt <= Date.now()
           ? "原审批申请已过期，还没查到结果。请到操作记录核对，不要重复提交。" : "暂未查到原审批单，可稍后再查。");
         return true;
@@ -1246,9 +1243,14 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     { id: "phase", label: "运营阶段" },
   ];
   const nav = useSectionNav(sections, { ready: !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
-  const approvalLine = (row: typeof pendingApproval[number]) => row.operator && row.ts
-    ? `审批单 ${row.id} · ${row.operator} · ${row.rawTs ? `${formatBusinessTimeCompact(row.rawTs, row.ts)}（${zone}）` : row.ts}提交`
-    : `审批单 ${row.id}`;
+  const approvalLine = (row: typeof pendingApproval[number]) => {
+    if (!row.operator) return `审批单 ${row.id}`;
+    const raw = row.rawTs;
+    const missing = raw == null || (typeof raw === "string" && !raw.trim());
+    const stamp = formatBusinessTimeCompact(raw, "");
+    const submittedAt = missing ? "—" : stamp ? `${stamp}（${zone}）提交` : "时间待核验";
+    return `审批单 ${row.id} · ${row.operator} · ${submittedAt}`;
+  };
   const queueReadNotice = canQuery && (approvals.queueState === "failed" || approvals.queueRetrying) && (
     <Notice tone="neutral" title="待批列表加载失败" action={<InlineRetry onRetry={() => void loadApprovals()} retrying={approvals.queueRetrying} />}>{approvals.queueError}{auditLink && <> {auditLink}</>}</Notice>
   );

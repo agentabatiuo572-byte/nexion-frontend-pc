@@ -660,10 +660,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       }
       // 这一路的结果单独记：没查成时行上常显原因，查无才和通用核查一起算「没有查到」。
       setProposalLookups(current => ({ ...current, [key]: lookup }));
-      if (lookup.state === "failed") {
-        if (approval.withdrawalSubmissionConfirmed) note(key, `原审批单加载失败：${lookup.reason}。稍后再点「查询原操作」。`);
-        return;
-      }
+      if (lookup.state === "failed") return;
       if (!approval.withdrawalSubmissionConfirmed) note(key, isRetryExpired(approval)
         ? `暂时没查到原审批单，不代表没有提交。${canReachAudit ? "请到「操作记录与审批」核对，不要重复提交。" : "核对后交财务负责人处理，不要重复提交。"}`
         : "没有查到原审批单，原记录继续保留。");
