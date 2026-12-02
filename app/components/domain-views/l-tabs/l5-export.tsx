@@ -473,14 +473,12 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   };
   const releaseTaskAfterReview = (record: PendingL5Task, label: string) => {
     const isCurrent = captureFinanceExportSession();
-    const hasConflict = financeRerunState(record)?.outcome === "MASKING_CONFLICT";
     release.ask(record, `重新发起「${label}」`, saved => {
       rerunReasons.current[saved.task.id] = saved.request.reason;
       setRecoveryQuery(saved.commandKey);
       syncCommands();
     }, record.task.id, saved => {
       if (!isCurrent() || actionBusy.current || saved.owner !== owner) return false;
-      if (hasConflict) return financeRerunState(saved)?.outcome === "MASKING_CONFLICT";
       return !!saved.replayRejection && !taskAccessBlock(saved.task) && financeRecoveryState(saved)?.block !== "MASKING_CONFLICT";
     });
   };
@@ -601,7 +599,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           }
           setTaskPage({ source: data, status: filterStatus, pageNum: taskPageNum, page });
         }
-        // A recorded masking conflict is cleared only by verified local release.
+        // Keep the original mode attached to this snapshot even when the command is settled.
         if (record.rerunMaskingConflict) return;
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
@@ -634,7 +632,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const query = recoveryQueries[record.commandKey];
     const rejected = query === "rejected" || query === "rejected-needs-check";
     const replayRejected = !!record.replayRejection;
-    const canRelease = authActive && (financeRerun?.outcome === "MASKING_CONFLICT" || canWrite && replayRejected);
+    const canRelease = authActive && canWrite && replayRejected;
+    const canOpenAudit = financeRerun?.outcome !== "MASKING_CONFLICT" && rejected && reach(AUDIT_PAGE, "platform_a2_read");
     const label = taskTitle(record.task, exportTypeText);
     return {
       key: record.commandKey, reportId: record.task.id, title: label, submittedAt: record.createdAt,
@@ -645,7 +644,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         ? `后台拒绝了原操作。${expired ? `${RETRY_EXPIRED_TEXT} ` : ""}请核实原操作结果。` : undefined,
       actions: <>
         {canRead && <Button size="sm" loading={busyTask === record.task.id} onClick={() => void queryTask(record)}>查询原操作</Button>}
-        {rejected && reach(AUDIT_PAGE, "platform_a2_read") && <Link className="rd-link" href={`${AUDIT_PAGE}?domain=L`}>到操作记录与审批核对</Link>}
+        {canOpenAudit && <Link className="rd-link" href={`${AUDIT_PAGE}?domain=L`}>到操作记录与审批核对</Link>}
         {!expired && canWrite && !replayRejected && <Button size="sm" disabled={busyTask === record.task.id} disabledReason={replayBlock(record)}
           onClick={() => void sendTaskRerun(record.task, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
         {canRelease && <VerifiedReleaseButton disabled={busyTask !== null} onClick={() => releaseTaskAfterReview(record, label)} />}
