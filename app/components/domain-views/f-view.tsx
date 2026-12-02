@@ -1643,7 +1643,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     recoverF5,
     refreshF5,
     f5ExportBlocked,
-    exportF5Commissions: async (query, reason, originalKey, onRemember) => submitF5Export(session?.adminId, query, reason, f5ExportBlocked, originalKey, onRemember),
+    exportF5Commissions: async (query, reason, originalKey, onRemember, masked) => submitF5Export(session?.adminId, query, reason, f5ExportBlocked, originalKey, onRemember, masked),
     updateF5Config: async (key, value, reason, expectedVersion) => {
       await proposeFConfig("F5", key, value, reason, expectedVersion);
     },

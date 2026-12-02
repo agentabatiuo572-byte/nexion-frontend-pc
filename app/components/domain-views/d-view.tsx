@@ -30,6 +30,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
   const ctx = {
     toast: setToast,
     openActionConfirm: setActionConfirm,
+    closeExportConfirmation: () => setActionConfirm(null),
     openConfirm: setCf,
   } as DCtx;
 

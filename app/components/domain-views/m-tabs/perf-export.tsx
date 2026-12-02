@@ -13,10 +13,12 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Decision, Explain, Fact, Facts, Field, Fold, InlineRetry, Modal, Notice, Select, StatusTag, CheckGroup } from "@/app/components/rd";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { businessZone } from "@/lib/admin/business-time";
-import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
-import { exportPreviewChanged, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
+import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, EXPORT_TASK_MASKING_CONFLICT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
+import { exportPreviewChanged, isExportPermissionDenied, isExportUnmaskedForbidden, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import "./m1-export.css";
+import { ExportMaskingRadios, M1_FULL_EXPORT_WARNING, MASKING_CONFLICT_TAG, maskingFallbackCopy, maskingLabel } from "@/app/components/export-masking-choice";
 
 const num = (n: number) => n.toLocaleString("en-US");
 const DETAIL_TYPES: readonly ExportType[] = ["CUSTOMER_DETAIL", "TRANSACTION_DETAIL"];
@@ -45,6 +47,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const [scope, setScope] = useState("");
   const [items, setItems] = useState<ExportItem[]>([]);
   const [selected, setSelected] = useState<ExportType[]>([]);
+  const [masked, setMasked] = useState(false);
   /** 勾着时没加载出来、后来取消勾选的项：写「这次不导出」。 */
   const [dropped, setDropped] = useState<ExportType[]>([]);
   const [result, setResult] = useState<ExportSubmitted[] | null>(null);
@@ -55,6 +58,8 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const [versionChanged, setVersionChanged] = useState(false);
   const [confirmationRevision, setConfirmationRevision] = useState(0);
   const unknown = !!original;
+  const canSelectMasking = !unknown && data?.canSelectMasking === true && selected.includes("CUSTOMER_DETAIL");
+  const previewMasked = data?.previewMasked;
   const expired = useExportClock([original]) >= (original?.expiresAt ?? Infinity);
   const [lookupText, setLookupText] = useState<string | null>(null);
   const [querying, setQuerying] = useState(false);
@@ -65,15 +70,16 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const checkGeneration = useRef(0);
   const editedConditions = useRef(false);
   const zone = businessZone().label;
-  const permissionLost = () => {
+  const permissionLost = (refreshShell = true) => {
     checkGeneration.current++;
-    announcePermissionDenied();
+    if (refreshShell) announcePermissionDenied();
     onClose();
     ports.invalidateAccess();
   };
 
   const applyData = (next: ExportDialogData) => {
     setData(next); setMonth(next.month); setScope(next.scope); setItems(next.items); setSelected(next.selected);
+    if (next.recoveredMasked !== undefined) setMasked(next.recoveredMasked);
     setLoadError(""); setPreview("ready");
   };
 
@@ -83,11 +89,12 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     setLoadError("");
     setPreview("checking");
     const generation = ++checkGeneration.current;
-    ports.open(initial).then(next => {
+    ports.open(initial, masked).then(next => {
       if (generation !== checkGeneration.current) return;
       applyData(next);
     }, error => {
-      if (generation !== checkGeneration.current || isSupportSessionExpired(error)) return;
+      if (generation !== checkGeneration.current || isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
+      if (isExportUnmaskedForbidden(error)) { permissionLost(false); return; }
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       setLoadError(displayAdminReadError(error)); setPreview("failed");
     });
@@ -104,7 +111,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   };
 
   /** 重新检查这几项（只读）。只认最后一次检查的结果；没查到的这一项写没加载出来。 */
-  const recheck = (types: readonly ExportType[], next = { month, scope }, edited = false) => {
+  const recheck = (types: readonly ExportType[], next = { month, scope }, edited = false, nextMasked = masked) => {
     if (edited) editedConditions.current = true;
     // 换了条件或重新检查后，「这次没有提交」那句只说上一次，不再挂着。
     setVersionChanged(false);
@@ -115,17 +122,26 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     setItems(rows => rows.filter(row => permitted?.includes(row.type)).map(row => ({
       ...row, columns: { total: 0, summary: "", groups: [] }, check: { state: "checking" },
     })));
-    ports.check({ month: next.month, scope: next.scope, types: [...types] }, editedConditions.current).then(found => {
+    ports.check({ month: next.month, scope: next.scope, types: [...types], masked: nextMasked }, editedConditions.current).then(found => {
       if (generation !== checkGeneration.current) return;
       setItems(found.items);
-      setData(previous => previous && { ...previous, asOf: found.asOf, blocked: found.blocked, restoration: found.restoration });
+      setData(previous => previous && {
+        ...previous, asOf: found.asOf, blocked: found.blocked, restoration: found.restoration,
+        canSelectMasking: found.canSelectMasking, previewMasked: found.previewMasked,
+      });
       setPreview("ready");
     }, error => {
-      if (generation !== checkGeneration.current || isSupportSessionExpired(error)) return;
+      if (generation !== checkGeneration.current || isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
+      if (isExportUnmaskedForbidden(error)) { permissionLost(false); return; }
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       setPreview("failed");
       setItems(rows => rows.map(row => ({ ...row, check: { state: "failed", text: "没加载出来。" } })));
     });
+  };
+  const changeMasking = (value: boolean) => {
+    if (!canSelectMasking || value === masked) return;
+    setMasked(value);
+    recheck(selected, { month, scope }, false, value);
   };
   const toggle = (item: ExportItem) => {
     const on = selected.includes(item.type);
@@ -158,12 +174,13 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       const generation = checkGeneration.current;
       void ports.download(taskId).then(outcome => {
         if (generation !== checkGeneration.current || outcome.kind === "downloaded" || outcome.sessionExpired) return;
-        if (outcome.permissionDenied) { permissionLost(); return; }
+        if (outcome.permissionDenied) { permissionLost(outcome.permissionDenied === true); return; }
         setDownloadFailed({ taskId, outcome });
         setResult(rows => rows?.map(row => row.taskId !== taskId ? row : {
           ...row, ...outcome.task, state: outcome.task?.state ?? (outcome.kind === "expired" ? "EXPIRED" : row.state),
           canDownload: outcome.kind === "unconfirmed" ? outcome.task?.canDownload : outcome.kind === "retry",
           rows: outcome.task ? outcome.task.rows : outcome.kind === "forbidden" ? null : row.rows,
+          ...(outcome.kind === "masking-conflict" ? EXPORT_TASK_MASKING_CONFLICT : {}),
         }) ?? null);
       });
     };
@@ -174,13 +191,26 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
         <Fact k="月份">{resultMonth}</Fact>
       </Facts>
       {found && <Notice tone="ok">{exportReceiptSummary(result)}</Notice>}
-      {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.outcome.kind === "retry" && <Button size="sm" onClick={() => download(downloadFailed.taskId)}>重新获取下载链接</Button>}>{exportDownloadMessage(downloadFailed.outcome.kind)}</Notice>}
+      {(() => {
+        // 要了完整的客户明细却不是完整文件：和其他导出同一句（OP-121、PRD 通则「核对实际结果」）。
+        const fallback = result.find(row => row.maskingFallback);
+        if (!fallback) return null;
+        const copy = maskingFallbackCopy("客户明细", "客户昵称", fallback.masking === "MASKED");
+        return <Notice tone="warn" title={copy.title}>{copy.text}</Notice>;
+      })()}
+      {/* 模式不符：写清申请和文件各是什么、没有交付、去哪看这条任务；行上已写「文件模式和申请不符」，这里不重复（B186 补充 §5、OP-153）。 */}
+      {downloadFailed && <Notice tone="warn" title="下载没有完成" actionBelow action={downloadFailed.outcome.kind === "retry" && <Button size="sm" onClick={() => download(downloadFailed.taskId)}>重新获取下载链接</Button>}>{downloadFailed.outcome.kind === "masking-conflict"
+        ? "申请的客户昵称是脱敏，文件却是完整的，没有交付。到「导出记录」看这条任务，要文件请重新导出。"
+        : exportDownloadMessage(downloadFailed.outcome.kind)}</Notice>}
       <ul className="m1-export-results">{result.map(row => {
         const status = exportStatus(row);
         return <li key={row.taskId} className="m1-export-result">
         <div className="m1-export-result-main">
-          <div className="m1-export-result-head"><span className="m1-export-result-name">{EXPORT_LABEL[row.type]}</span><StatusTag tone={status.tone}>{status.label}</StatusTag></div>
-          <div className="m1-export-result-sub">{row.state === "READY" && row.canDownload ? `${row.rows === null ? "—" : num(row.rows)} 行 · CSV` : status.line}</div>
+          <div className="m1-export-result-head"><span className="m1-export-result-name">{EXPORT_LABEL[row.type]}</span>{row.maskingConflict ? MASKING_CONFLICT_TAG : <StatusTag tone={status.tone}>{status.label}</StatusTag>}</div>
+          {/* 申请脱敏、文件却是完整的：写明不能下载，查询原操作在导出记录的待确认区（B186 补充 §5）。 */}
+          <div className="m1-export-result-sub">{row.maskingConflict ? "文件模式和申请不符，不能下载" : row.state === "READY" && row.canDownload ? `${row.rows === null ? "—" : num(row.rows)} 行 · CSV` : status.line}
+            {/* 客户明细写实际模式：按回执，没有就写「—」。 */}
+            {row.type === "CUSTOMER_DETAIL" && !row.scopeLost && row.masking && ` · 客户昵称${maskingLabel(row.masking)}`}</div>
         </div>
         {row.state === "READY" && row.canDownload && downloadFailed?.taskId !== row.taskId && <Button size="sm" onClick={() => download(row.taskId)}>下载</Button>}
       </li>;
@@ -266,7 +296,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
           setFound(true);
           setResult(outcome.rows);
         }, error => {
-          if (isSupportSessionExpired(error)) return;
+          if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
           if (isExportPermissionDenied(error)) { permissionLost(); return; }
           setLookupText(original?.acceptedRequestId ? "这次查询没连上，暂时无法核对当前可见结果。" : "这次查询没连上，原操作还没确定。稍后再点「查询原操作」。");
         }).finally(() => setQuerying(false));
@@ -335,6 +365,13 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
           </div>;
         })}</div>
       </CheckGroup>
+      {/* 只有超级管理员、勾了客户明细时出（OP-121）；默认完整，改选会重新检查这次的导出内容。 */}
+      {canSelectMasking && !unknown && selected.includes("CUSTOMER_DETAIL") && <ExportMaskingRadios name="m-export-masking" warning={M1_FULL_EXPORT_WARNING}
+        legend={data.recoveredMasked === undefined ? "客户明细的客户昵称" : `客户明细的客户昵称（原申请选的${data.recoveredMasked ? "脱敏" : "完整"}）`} masked={masked} onChange={changeMasking} />}
+      {/* 原操作只读写当时的选择；升级前的记录没存，那时一律脱敏。 */}
+      {unknown && original?.selection.types.includes("CUSTOMER_DETAIL") && (
+        <p className="m1-export-fixed"><span><em>客户昵称</em>{original.selection.masked === false ? "完整" : "脱敏"}</span></p>
+      )}
     </div>;
 
   const effect = hasSummary || hasDetail ? <StatusTag tone="progress" filled>立即生成</StatusTag> : undefined;
@@ -351,9 +388,10 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     onConfirm={async reason => {
       setVersionChanged(false);
       try {
-        setResult(await ports.submit({ month, scope, types: selected }, reason));
+        setResult(await ports.submit({ month, scope, types: selected, masked: previewMasked }, reason));
       } catch (error) {
-        if (isSupportSessionExpired(error)) return;
+        if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
+        if (isExportUnmaskedForbidden(error)) { permissionLost(false); return; }
         if (isExportPermissionDenied(error)) {
           ports.invalidateAccess();
           throw error;

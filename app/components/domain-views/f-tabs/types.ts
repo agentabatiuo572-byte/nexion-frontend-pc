@@ -45,6 +45,7 @@ import type {
   F4AmbassadorPolicyUpdate,
   F5CommissionAuditOverview,
   F5CommissionQuery,
+  F5ExportReceipt,
 } from "@/lib/admin/f1-client";
 
 /**
@@ -288,8 +289,8 @@ export interface FViewCtx {
   exportF5Commissions: (
     query: F5CommissionQuery,
     reason: string,
-    originalKey?: string, onRemember?: (key: string | undefined) => void,
-  ) => Promise<{ rowCount: number; filename: string; sha256: string }>;
+    originalKey?: string, onRemember?: (key: string | undefined) => void, masked?: boolean,
+  ) => Promise<F5ExportReceipt>;
   updateF5Config: (key: string, value: string, reason: string, expectedVersion: number) => Promise<void>;
   reverseF5Commission: (commissionId: string, refundRef: string, reason: string) => Promise<void>;
   reissueF5Commissions: (commissionIds: string[], reason: string) => Promise<void>;

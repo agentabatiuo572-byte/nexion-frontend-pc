@@ -9,7 +9,39 @@ export type PendingL5Task = PendingMutationRecord & {
   request: L5TaskActionRequest;
   task: LExportTask;
   commandOrigin?: FundCommandOrigin;
+  rerunMaskingConflict?: NonNullable<LExportTask["maskingPolicy"]>;
 };
+
+export const isFinanceDetailTask = (task: LExportTask) => task.pii && task.reportType.trim().toUpperCase() === "FINANCE_AGG";
+
+export function taskMaskingPolicy(task: LExportTask) {
+  return task.maskingPolicy ?? (task.mask === "masked" ? "MASKED" : task.mask === "partial" ? "PARTIAL" : task.mask === "decrypted" ? "DECRYPTED" : undefined);
+}
+
+export function financeRerunMaskingConflict(original: LExportTask, current: LExportTask) {
+  const expected = taskMaskingPolicy(original);
+  const actual = taskMaskingPolicy(current);
+  return (expected === "MASKED" || expected === "NONE") && actual !== expected ? actual : undefined;
+}
+
+export function financeRerunState(record: PendingL5Task | undefined, current?: LExportTask) {
+  if (!record || !isFinanceDetailTask(record.task)) return;
+  const requestedPolicy = taskMaskingPolicy(record.task);
+  const conflict = record.rerunMaskingConflict ?? (current && financeRerunMaskingConflict(record.task, current));
+  return {
+    block: conflict ? "MASKING_CONFLICT" as const : "RERUN_PENDING" as const,
+    outcome: record.rerunMaskingConflict ? "MASKING_CONFLICT" as const : "RESULT_UNKNOWN" as const,
+    requestedPolicy: requestedPolicy === "MASKED" || requestedPolicy === "NONE" ? requestedPolicy : undefined,
+  };
+}
+
+export function matchesFinanceRerunSnapshot(original: LExportTask, current: LExportTask) {
+  const expected = taskMaskingPolicy(original);
+  return (expected === "MASKED" || expected === "NONE") && taskMaskingPolicy(current) === expected
+    && current.id === original.id && isFinanceDetailTask(current) && current.supported
+    && current.st === "READY" && current.snapshotAvailable && original.snapshotAvailable
+    && current.scope === original.scope && current.fields === original.fields && current.rows === original.rows;
+}
 
 export function lReportReadAuthority(reportType: string) {
   const authorities = { KPI_SERIES: "bi_l1_read", FUNNEL_COHORT: "bi_l2_read", FINANCE_AGG: "bi_l3_read", OPERATIONS_AGG: "bi_l4_read", NETWORK_TREE: "bi_l4_read", REGULATORY: "bi_l5_read" } as const;
@@ -33,7 +65,7 @@ export async function queryL5TaskCommand(record: PendingL5Task, evidence?: FundC
 }
 
 // The exact body and its original task facts belong to one store, including
-// expired evidence. Reading a current task never settles an earlier command.
+// expired evidence. A task read on its own never settles an earlier command.
 export const l5TaskCommands = createPendingMutationStore<PendingL5Task>({
   storageKey: "nexion-admin-l5-task-commands-v1",
   retainExpiredRecords: true,
@@ -52,6 +84,7 @@ export const l5TaskCommands = createPendingMutationStore<PendingL5Task>({
       && typeof task.pii === "boolean" && typeof task.supported === "boolean"
       && typeof task.snapshotAvailable === "boolean"
       && ["masked", "partial", "decrypted", "—"].includes(task.mask)
+      && (record.rerunMaskingConflict === undefined || ["MASKED", "NONE", "PARTIAL", "DECRYPTED"].includes(record.rerunMaskingConflict))
       && Array.isArray(task.acts) && task.acts.every(action => ["approve", "download", "retry"].includes(action))
       && record.fingerprint === JSON.stringify({ reportId: task.id, action: record.action, request })
       && (record.commandOrigin === undefined || !!lReportReadAuthority(task.reportType)

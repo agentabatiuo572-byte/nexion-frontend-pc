@@ -602,6 +602,7 @@
 .l5-page .l5-recovery-time, .l5-page .l5-recovery-zone { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .l5-page .l5-recovery-zone { margin: var(--rd-space-2) 0 0; }
 .l5-page .l5-recovery-actions { display: inline-flex; flex-wrap: wrap; gap: var(--rd-space-2); justify-content: flex-end; }
+.l5-page .l5-recovery-line { grid-column: 1 / -1; margin: 0; color: var(--rd-text-2); }
 @media (max-width: 1279px) {
   .l5-page .l5-recovery li { grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content; }
   .l5-page .l5-recovery-state { grid-column: 3; grid-row: 1; justify-self: end; }

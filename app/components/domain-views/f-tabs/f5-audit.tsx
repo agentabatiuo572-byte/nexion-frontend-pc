@@ -15,19 +15,23 @@ import {
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery } from "@/lib/admin/f1-client";
+import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
+import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
-import { f5ExportRecovery, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { assertAdminExportSession, captureAdminExportSession, fetchExportMaskingOptions } from "@/lib/admin/export-masking";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
 import { isPreviousMonthSalaryClaim } from "@/lib/admin/business-calendar-client";
 import { displayAdminError } from "@/lib/admin/error-messages";
-import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { replayRejectedFact, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import {
   APPROVER, KIND_LABELS, STATUS_BY_LABEL, STATUS_META, StatusBadge, amountText, approvalTag, approverText, deviceEarningSource, isFriend, isGrouped, kindCountLabel, knownRejection,
   reissueOutcome, rawTime, statusName, timeText, userCode, zoneNote, F5ConfirmHost, Money, F5RecoveryNotice, type F5Confirm, type F5RecoveryRow,
@@ -100,6 +104,37 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const anomalyDrafts = useFReconfirmations("f5-anomaly");
   const [, refreshExport] = useState(0);
   const originalExport = pendingF5Export();
+  const isSuperadmin = useAdminAuth(({ session }) => session?.role === "superadmin");
+  const maskingOwner = useAdminAuth(({ session, authEpoch, isAuthenticated, logoutPending, logoutUnknown }) =>
+    isAuthenticated && !logoutPending && !logoutUnknown && session && !session.passwordChangeRequired
+      && session.authorities.includes("network_f5_export") ? `${session.adminId}:${authEpoch}` : undefined);
+  const [maskingOptions, setMaskingOptions] = useState<{ owner: string; selectable: boolean }>();
+  const [maskingRevision, setMaskingRevision] = useState(0);
+  const [exportMaskingRefreshing, setExportMaskingRefreshing] = useState(false);
+  const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
+  const canSelectExportMasking = !originalExport && isSuperadmin && !!maskingOwner
+    && maskingOptions?.owner === maskingOwner && maskingOptions.selectable;
+  const exportMaskingAvailable = useRef(canSelectExportMasking);
+  exportMaskingAvailable.current = canSelectExportMasking;
+  // 结果未知后框里只能按原操作重试，发的是存下的原请求：框里当时的选择改成只读（OP-94）；明确被拒、记录清掉后再放开。
+  const exportChoice = useRef<MaskingChoice>(undefined);
+  const exportOutcomeOpen = !!originalExport;
+  useEffect(() => { exportChoice.current?.setLocked(exportOutcomeOpen); }, [exportOutcomeOpen]);
+  useEffect(() => {
+    if (!maskingOwner) {
+      setExportMaskingRefreshing(false);
+      return;
+    }
+    let current = true;
+    void fetchExportMaskingOptions().then(options => {
+      if (current) setMaskingOptions({ owner: maskingOwner, selectable: options.has("F5_COMMISSIONS") });
+    }, () => {
+      if (current) setMaskingOptions(undefined);
+    }).finally(() => {
+      if (current) setExportMaskingRefreshing(false);
+    });
+    return () => { current = false; };
+  }, [maskingOwner, maskingRevision]);
   const tabIds = useTabIds();
   const { f5Overview: data, f5AppliedQuery, f5NextQuery, f5AppendError, f5Loading: loading, f5Error: error } = ctx;
   const draftReadContext = useRef({ confirm, data });
@@ -108,6 +143,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const reissueAvailable = canReissue && !error && !!data;
   const busyText = "奖励记录正在更新";
   const exportBlockedReason = ctx.f5ExportBlocked(f5AppliedQuery ?? {});
+  // 完整导出被拒后正在重读能不能选完整：读完前不能新开导出，要说出来（ST-57）。
+  const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在重新读取导出权限，读完才能新开导出" : undefined);
   const events = useMemo(() => data?.commissionEvents ?? [], [data]);
   const selectedRows = useMemo(
     () => events.filter((row) => selected.includes(row.id)),
@@ -484,9 +521,24 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     });
   };
 
+  const refreshExportMaskingAfterDenial = () => {
+    exportMaskingAvailable.current = false;
+    setMaskingOptions(undefined);
+    setExportMaskingRefreshing(true);
+    setMaskingRevision(value => value + 1);
+    announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+  };
+
   const exportAllFiltered = (original = pendingF5Export()) => {
     const filters = original ? original.f5ExportRequest?.filters : f5AppliedQuery;
-    if (!filters || !original && exportBlockedReason) return;
+    if (!filters || !original && (exportBlockedReason || exportMaskingRefreshing)) return;
+    const isCurrent = captureAdminExportSession();
+    setExportReceipt(undefined);
+    // 超级管理员新开导出默认完整（OP-121）；原操作只读写当时的选择，升级前的记录没存，那时一律脱敏。
+    const choice = !original && canSelectExportMasking ? createMaskingChoice() : undefined;
+    exportChoice.current = choice;
+    const originalFull = original?.f5ExportRequest?.masked === false;
+    const userText = (masked: boolean) => masked ? "获奖、来源用户只留后 4 位，单号保留" : "获奖、来源用户写完整编码，单号保留";
     const scope = [
       filters.kind ? kindName(filters.kind) : "",
       filters.currency ?? "",
@@ -502,23 +554,48 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
         load({ ...filters, cursor: undefined, limit: "20" });
       },
-      effect: <StatusTag tone="neutral">只生成文件，不改数据</StatusTag>,
+      // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
+      effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
       completionCopy: "不改奖励和余额，提交后直接生成文件。",
-      statedBrief: { impact: "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
+      statedBrief: { impact: choice || originalFull ? "按已应用且读取成功的筛选条件导出全部匹配的记录" : "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
       detail: "导出符合筛选的全部奖励记录。",
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
         <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔</Fact>
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
-        <Fact k="内容">12 列，用户编号只留后 4 位，单号保留</Fact>
+        {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
+        <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
+          : originalFull ? `16 列，${userText(false)}` : "16 列，用户编码只留后 4 位，单号保留"}</Fact>
         <Fact k="下载">核对完整后马上下载，不生成下载链接</Fact>
         <Fact k="留痕">每生成一次记一条审计</Fact>
       </Facts>,
+      content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
+        if (!isCurrent()) return;
+        const isReplay = commandKey !== undefined;
+        if (!isReplay) {
+          const { session } = useAdminAuth.getState();
+          if (!session?.authorities.includes("network_f5_export")) {
+            announcePermissionDenied();
+            return;
+          }
+          if (choice && (!exportMaskingAvailable.current || session.role !== "superadmin")) {
+            refreshExportMaskingAfterDenial();
+            return;
+          }
+        }
         try {
-          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; });
+          const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, isReplay ? undefined : choice?.get());
+          assertAdminExportSession(isCurrent);
+          setExportReceipt(receipt);
           ctx.toast(`已下载 ${receipt.filename} · 共 ${receipt.rowCount} 行`);
+        } catch (error) {
+          if (isCurrent() && isF5UnmaskedExportForbidden(error)) {
+            refreshExportMaskingAfterDenial();
+            return;
+          }
+          throw error;
         } finally { refreshExport(value => value + 1); }
       },
     });
@@ -548,7 +625,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     const change = saved?.row && ["freeze", "unlock", "unfreeze", "reverse"].includes(saved.action) ? `${statusName(saved.row.status)} → ${statusName(nextStatus)}`
       : saved?.action === "reissue" ? "每笔生成一条新记录，原记录保持已冲正"
         : saved?.action === "suspend" || saved?.action === "resume" ? `${((spec?.command.params.kinds ?? []) as string[]).map(kindName).join("、")} → ${saved.action === "suspend" ? "暂停中" : "恢复"}`
-          : request ? `金额偏离 ${saved?.sigma ?? "—"} → ${request.commissionAnomalySigma}；层比例 ${saved?.ratio ?? "—"}% → ${request.layerRatioAnomalyPct}%` : "原请求不完整，只能查询原操作。";
+          : request ? `金额偏离 ${saved?.sigma ?? "—"} → ${request.commissionAnomalySigma}；层比例 ${saved?.ratio ?? "—"}% → ${request.layerRatioAnomalyPct}%` : "原操作没存完整，只能查询原操作。";
     return { key: original.commandKey,
       name: saved?.name ?? spec?.action ?? (record.kind === "anomaly" ? "调整异常预警标准" : "奖励处置"),
       change: `${change}${!ticket && record.kind === "proposal" && record.original.received ? " · 原申请建过单，批没批准还没查到" : ""}`,
@@ -565,8 +642,12 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   });
   if (originalExport) recoveryRows.push({
     key: originalExport.commandKey, name: "导出筛选结果", submittedAt: originalExport.createdAt, exportOperation: true,
-    state: isRetryExpired(originalExport) ? "expired" : "unknown",
-    change: originalExport.f5ExportRequest ? "原筛选条件和理由已保留。" : "原请求不完整，请在操作记录与审批核对。",
+    state: originalExport.replayRejection ? "rejected" : isRetryExpired(originalExport) ? "expired" : "unknown",
+    // 三种情况各写一句下一步：被拒先核实再解除，过期去核对，其余可以按原操作重试（OP-152、OP-153）。
+    change: !originalExport.f5ExportRequest ? "原操作没存完整，请到「操作记录与审批」核对。"
+      : originalExport.replayRejection ? `${replayRejectedFact(originalExport.replayRejection)}${RETRY_REJECTED_NEXT}`
+      : isRetryExpired(originalExport) ? `原筛选条件和理由已保留。${RETRY_EXPIRED_TEXT}`
+      : "原筛选条件和理由已保留，点「查看原操作」按原操作重试。",
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}
       {originalExport.replayRejection && <FReleaseButton label="导出筛选结果" toast={ctx.toast} onRelease={async () => {
@@ -766,14 +847,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
       </FilterBar>
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
-        sub={[recordCounts, canExport ? exportBlockedReason : undefined].filter(Boolean).join(" · ") || undefined}
+        sub={[recordCounts, canExport ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
           <p>按上面的筛选查，一批 20 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
           <p>同一个结算组的 USDT 和 UVT 两笔，左边用竖线连在一起。结算时间是这笔最后一次变动的时间，不一定是发奖的时刻。</p>
           <p>导出使用已应用且读取成功的筛选条件，包含全部匹配记录。</p>
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}
         </>}
-        actions={canExport ? <Button size="sm" icon={<Download size={14} aria-hidden />} disabled={!!exportBlockedReason || !!originalExport} onClick={() => exportAllFiltered()}>导出筛选结果</Button> : undefined}>
+        actions={canExport ? <Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button> : undefined}>
         {reissueAvailable && selectedRows.length > 0 && (
           <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint="只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。">
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>
@@ -846,6 +927,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         readOnly={anyWrite ? undefined : "你只能查看；处置奖励需要对应的处置权限"} />
       {conclusion()}
       <F5RecoveryNotice rows={recoveryRows} />
+      {exportReceipt?.maskingFallback && (
+        <ExportMaskingFallbackNotice what="奖励记录" columns="用户编码" confirmedMasked={exportReceipt.masking === "MASKED"} onDismiss={() => setExportReceipt(undefined)} />
+      )}
       {ctx.f5AnomalyAppliedUnread && <Notice tone="warn" title="异常标准已写入，最新状态暂时读不到"
         action={<Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(applied)}>重试读取</Button>} />}
       {/* 审批进度没读全：和 F2 的审批读取警示一个样子，一行，不挡下面的业务概览。 */}

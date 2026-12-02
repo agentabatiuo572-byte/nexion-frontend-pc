@@ -5,6 +5,9 @@ import { formatAdminApiError, guardedFetch, rawFetch } from "@/lib/admin/error-m
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { F1OutcomeUncertainError, f1StableWrite } from "@/lib/admin/f1-stable-write";
 import { verifyF5CsvArtifact } from "@/lib/admin/f5-export-verifier";
+import { parseExportMaskingHeader, type ExportMasking } from "@/lib/admin/export-masking";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { parseDirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import type { OpsVRankRewardItem, VRankRewardType } from "@/lib/admin/platform-types";
 import type { F1PolicyValues } from "./f1-policy-change";
@@ -2453,34 +2456,49 @@ export interface F5ExportReceipt {
   rowCount: number;
   byteSize: number;
   sha256: string;
-  redacted: true;
+  redacted: boolean;
   filename: string;
+  masking?: ExportMasking;
+  maskingFallback: boolean;
 }
 
 /**
- * Downloads the server-canonical full result set for the active filters. The browser verifies
+ * Downloads the server-canonical result set for the active filters, redacted by default. The browser verifies
  * size, checksum, BOM/header and row count before exposing the artifact to the operator.
  */
 export async function downloadF5RedactedCsv(
   filters: F5CommissionQuery,
   reason: string,
   commandKey: string,
+  masked?: boolean,
 ): Promise<F5ExportReceipt> {
+  const { session, authEpoch } = useAdminAuth.getState();
+  const requestEpoch = adminAuthLifecycleEpoch();
+  const requireCurrentSession = () => {
+    const auth = useAdminAuth.getState();
+    if (!session || !auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown
+      || auth.session?.adminId !== session.adminId || auth.authEpoch !== authEpoch
+      || adminAuthLifecycleEpoch() !== requestEpoch || !adminAuthActivityAllowed()) {
+      throw new AdminAuthEpochChangedError();
+    }
+  };
+  requireCurrentSession();
   let response: Response;
   try {
     response = await guardedFetch("/api/admin/teams/commissions/export", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": commandKey },
-      body: JSON.stringify({ ...filters, reason }),
+      body: JSON.stringify({ ...filters, reason, masked }),
       cache: "no-store",
     });
   } catch {
+    requireCurrentSession();
     throw new F1OutcomeUncertainError(
       formatAdminApiError(undefined, "F1_REQUEST_OUTCOME_UNKNOWN"), commandKey,
     );
   }
 
-  if (isAdminAuthFailure(response.status)) resetAdminSession();
+  requireCurrentSession();
   if (!response.ok) {
     let message: string | undefined;
     try {
@@ -2488,6 +2506,8 @@ export async function downloadF5RedactedCsv(
     } catch {
       // handled as a stable generic error below
     }
+    requireCurrentSession();
+    if (isAdminAuthFailure(response.status)) resetAdminSession();
     if (outcomeStaysUnknown(response.status)) {
       throw new F1OutcomeUncertainError(
         formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`), commandKey,
@@ -2502,20 +2522,25 @@ export async function downloadF5RedactedCsv(
   const rowCount = Number(response.headers.get("X-Export-Row-Count"));
   const byteSize = Number(response.headers.get("X-Export-Byte-Size"));
   const expectedSha = response.headers.get("X-Export-Sha256")?.trim().toLowerCase() ?? "";
-  const redacted = response.headers.get("X-Export-Redacted") === "true";
+  const redactedHeader = response.headers.get("X-Export-Redacted");
+  const redacted = redactedHeader === "true" ? true : redactedHeader === "false" ? false : undefined;
+  const masking = parseExportMaskingHeader(response.headers);
   const filename = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), "");
-  const content = await response.arrayBuffer();
+  let content: ArrayBuffer;
   let actualSha: string;
   try {
+    content = await response.arrayBuffer();
     ({ sha256: actualSha } = await verifyF5CsvArtifact(content, {
-      exportId, rowCount, byteSize, expectedSha, redacted, filename,
-    }));
+      exportId, rowCount, byteSize, expectedSha, redacted, masking, filename,
+    }, masked));
   } catch {
+    requireCurrentSession();
     throw new F1OutcomeUncertainError(
       formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey,
     );
   }
 
+  requireCurrentSession();
   const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
   const href = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -2525,7 +2550,10 @@ export async function downloadF5RedactedCsv(
   link.click();
   link.remove();
   URL.revokeObjectURL(href);
-  return { exportId, rowCount, byteSize, sha256: actualSha, redacted: true, filename };
+  return {
+    exportId, rowCount, byteSize, sha256: actualSha, redacted: redacted === true, filename, masking,
+    maskingFallback: masked === false && masking !== "NONE",
+  };
 }
 
 export type F5CommissionReverseReceipt = Record<string, unknown> & F5RecoveryAmounts;

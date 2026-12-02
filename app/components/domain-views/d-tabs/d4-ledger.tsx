@@ -14,6 +14,7 @@ import {
   useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
+import { captureFinanceExportSession, isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import {
   downloadD4BillsCsv,
@@ -32,6 +33,8 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { d4SubtypeCode, formatD4Remark, formatD4Subtype } from "@/lib/admin/d4-ledger-display";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
+import { defaultFinanceExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { createMaskingChoice, ExportMaskingFallbackNotice, FULL_EXPORT_WARNING, MaskingText } from "@/app/components/export-masking-choice";
 
 const BILL_TYPES: ReadonlyArray<readonly [D4BillType | "", string]> = [
   ["", "全部"],
@@ -217,6 +220,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const canGlobalRead = isSuperAdmin || authorities.includes("finance_d4_read");
   const canUserRead = canGlobalRead || authorities.includes("finance_d4_user_read");
   const canExport = isSuperAdmin || authorities.includes("finance_d4_export");
+  const { canSelectMasking, readMaskingChoice, refreshMaskingOptions } = useFinanceExportMasking(canExport && session ? String(session.adminId) : undefined, "D4_BILLS");
+  const exportReasonDraft = useRef<{ owner: string; reason: string }>(undefined);
+  const [exportMaskingResult, setExportMaskingResult] = useState<Awaited<ReturnType<typeof downloadD4BillsCsv>>>();
   const tabIds = useTabIds();
 
   const [view, setView] = useState<View>(initial.view);
@@ -473,47 +479,77 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     else setUserReload((value) => value + 1);
   };
 
-  // A failed export rejects into the confirm dialog, which stays open with the reason; the loaded bills are unaffected.
+  // Only the masking permission refusal invalidates this confirmation.
   const exportApplied: Applied = canGlobalRead ? applied
     : { userId: selectedUserId ?? undefined, keyword: "", status: "", from: applied.from, to: applied.to };
-  const exportCsv = async (reason: string) => {
+  const exportCsv = async (reason: string, masked?: boolean) => {
     const current = useAdminAuth.getState().session;
+    const isCurrent = captureFinanceExportSession();
     const globalRead = current?.role === "superadmin" || current?.authorities.includes("finance_d4_read");
     if (!current || current.adminId !== session?.adminId
       || !(current.role === "superadmin" || current.authorities.includes("finance_d4_export"))
       || (canGlobalRead ? !globalRead : !selectedUserId || !canUserRead
         || !current.authorities.includes("finance_d4_user_read") && !globalRead)) throw new Error("ADMIN_PERMISSION_DENIED");
-    await downloadD4BillsCsv(
-      canGlobalRead ? { type, ...applied, bizNo: exactBizNo, keyword: exactBizNo ? undefined : applied.keyword }
-        : { userId: selectedUserId!, from: applied.from, to: applied.to },
-      reason,
-    );
+    setExportMaskingResult(undefined);
+    try {
+      setExportMaskingResult(await downloadD4BillsCsv(
+        canGlobalRead ? { type, ...applied, bizNo: exactBizNo, keyword: exactBizNo ? undefined : applied.keyword }
+          : { userId: selectedUserId!, from: applied.from, to: applied.to },
+        reason, masked,
+      ));
+    } catch (error) {
+      if (isUnmaskedFinanceExportForbidden(error) && isCurrent()) {
+        exportReasonDraft.current = { owner: `${current.adminId}:${current.username}`, reason };
+        ctx.closeExportConfirmation?.();
+        refreshMaskingOptions(isCurrent);
+      }
+      throw error;
+    }
+    exportReasonDraft.current = undefined;
     ctx.toast("账单 CSV 已下载", "success");
   };
-  const requestExport = () => ctx.openActionConfirm({ briefKind: "export",
+  // 超级管理员每次新开都默认完整（OP-121）：选择是确认框业务表单的 masked 字段，事实行跟着它写；不能选时不加表单，框和原来一样。
+  const requestExport = () => { const choice = canSelectMasking ? createMaskingChoice() : undefined; ctx.openActionConfirm({ briefKind: "export",
     action: "导出账单明细",
     title: "导出账单",
     detail: null,
     facts: (
       <Facts>
-        {canGlobalRead && <Fact k="账单条数" lead unit="条">{bills.total.toLocaleString("en-US")}</Fact>}
+        {/* 导出框没有关键数字（VS-102）：条数是普通的一行。 */}
+        {canGlobalRead && <Fact k="账单条数">{bills.total.toLocaleString("en-US")} 条</Fact>}
         <Fact k="范围">{appliedConditions(exportApplied, canGlobalRead ? type : "", canGlobalRead ? bizNo : "")}</Fact>
+        <Fact k="上限">最多 100,000 行，超过请缩小时间范围</Fact>
         <Fact k="去向">浏览器直接下载</Fact>
-        <Fact k="隐藏内容">不含昵称和备注，用户编码只留首尾</Fact>
+        {choice
+          ? <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务编号写原值，不含昵称和备注" masked="不含昵称和备注；用户编码只留首尾，业务编号里代表用户的那段也隐藏" /></Fact>
+          : <Fact k="隐藏内容">不含昵称和备注；用户编码只留首尾，业务编号里代表用户的那段也隐藏</Fact>}
       </Facts>
     ),
+    businessForm: choice && {
+      kind: "multi-field",
+      fields: [{
+        key: "masked", label: "用户编码和业务编号", inputKind: "select", segments: true, wide: true,
+        options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+        warning: (value) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+      }],
+      onFieldChange: (key, next) => { if (key === "masked") choice.set(next.masked === "true"); return next; },
+    },
     statedBrief: { impact: "这次导出记入操作记录。", check: "核对导出内容，理由写明导出依据或工单号。" },
     effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     confirmLabel: "确认导出",
-    run: (reason) => exportCsv(reason),
-  });
+    initialReason: exportReasonDraft.current?.owner === `${session?.adminId}:${session?.username}` ? exportReasonDraft.current.reason : undefined,
+    run: (reason, _newValue, businessValue) => exportCsv(reason, readMaskingChoice(businessValue?.masked)),
+  }); };
+  const userExportEmpty = !canGlobalRead && userData?.ledger.total === 0;
+  const emptyExportReason = "当前条件下没有账单，不用导出";
   const exportBlocked = !canGlobalRead ? !selectedUserId ? "还没选用户"
     : userLoading ? "账单还在读取，读完再导出"
-      : userError || !userData ? "账单加载失败，暂不能导出" : undefined
+      : userError || !userData ? "账单加载失败，暂不能导出"
+        : userExportEmpty ? emptyExportReason : undefined
     : loading ? "账单还在读取，读完再导出"
       : error ? "账单加载失败，暂不能导出"
         : filterProblem ? "查询条件有误，改好后再导出"
-          : bills.total === 0 ? "当前条件下没有账单，不用导出"
+          : bills.total === 0 ? emptyExportReason
             : bills.total > MAX_ROWS ? "超过 10 万条，缩小时间范围后再导出" : undefined;
 
   const copyBizNo = (value: string) => {
@@ -920,6 +956,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
 
   return <>
     {header}
+    {exportMaskingResult?.maskingFallback && (
+      <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务编号" confirmedMasked={exportMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setExportMaskingResult(undefined)} />
+    )}
     {canGlobalRead ? <>
       <PageTabs ids={tabIds} label="账本内容" value={tab} onChange={setView}
         items={[{ value: "all", label: "全平台账单" }, { value: "user", label: "按用户查账单" }]} />

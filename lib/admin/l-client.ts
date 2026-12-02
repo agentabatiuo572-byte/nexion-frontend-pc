@@ -1,4 +1,6 @@
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isIdempotencyOutcomeOpen, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import {
@@ -7,7 +9,9 @@ import {
 } from "@/lib/admin/l6-runtime-state";
 import { assertL3FinanceContract, assertL3TreasurySnapshot } from "@/lib/admin/l3-finance-contract";
 import { assertL5OverviewContract, assertL5ReportContract, assertL5TaskPageContract, CURRENT_L5_REPORT_TYPES } from "@/lib/admin/l5-overview-contract";
-import type { L3DetailRequest } from "./l3-detail-export";
+import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
+import type { ExportMasking } from "./export-masking";
+import type { L3DetailMasking, L3DetailRequest } from "./l3-detail-export";
 
 type ApiResult<T> = {
   code?: number;
@@ -32,7 +36,7 @@ export type LReportView = {
   fields: string;
   rowCount: number;
   containsPii: boolean;
-  maskingPolicy: string;
+  maskingPolicy: LReportMaskingPolicy | undefined;
   status: string;
   note?: string;
   lastAction?: string;
@@ -52,6 +56,7 @@ export type LExportTask = {
   fields: string;
   pii: boolean;
   mask: "masked" | "partial" | "decrypted" | "—";
+  maskingPolicy?: LReportMaskingPolicy;
   rows: string;
   st: string;
   chain: string;
@@ -105,12 +110,18 @@ export type LRegulatoryReportInput = {
   ticket: string;
 };
 
+export type LNetworkMaskingPolicy = "PARTIAL" | "NONE";
+type LReportMaskingPolicy = ExportMasking | "PARTIAL" | "DECRYPTED";
+
 export type LNetworkTreeExportResult = {
   reportId: string;
   status: "PENDING_CONFIRM" | "READY" | "FAILED";
   reason?: string;
   rowCount: number;
-  maskingPolicy: string;
+  maskingPolicy: LNetworkMaskingPolicy | undefined;
+  maskingStatus?: FinanceMaskingStatus;
+  maskingFallback?: boolean;
+  downloadBlocked?: true;
   containsPii: boolean;
   downloadTtlHours: number;
 };
@@ -140,6 +151,7 @@ export type LExportAuditRow = {
   rows: string | number;
   pii: boolean;
   mask: "masked" | "partial" | "decrypted" | "—";
+  maskingPolicy?: LReportMaskingPolicy;
   chain: string;
   dl: string;
 };
@@ -148,13 +160,13 @@ export type LBiActions = {
   createReport: (input: LReportCreateInput, reason: string, idempotencyKey?: string, operator?: string) => Promise<void>;
   createRegulatoryReport: (input: LRegulatoryReportInput, reason: string, idempotencyKey?: string) => Promise<void>;
   createNetworkTreeExport: (
-    query: { period: "day" | "week" | "month"; depth: number },
+    query: { period: "day" | "week" | "month"; depth: number; masked?: boolean },
     reason: string,
     idempotencyKey: string,
   ) => Promise<LNetworkTreeExportResult>;
   reportAction: (reportId: string, action: "rerun" | "download", reason: string, includeSensitive?: boolean) => Promise<void>;
   downloadToken: (reportId: string) => Promise<Record<string, unknown>>;
-  downloadReport: (reportId: string) => Promise<{ blob: Blob; fileName: string }>;
+  downloadReport: (reportId: string, expectedPolicy?: ExportMasking) => Promise<{ blob: Blob; fileName: string }>;
   updateExportParam: (key: string, value: string, reason: string) => Promise<void>;
   updateRegulatorySchedule: (value: string, reason: string) => Promise<void>;
   createRegulatoryTemplate: (name: string, reason: string) => Promise<void>;
@@ -190,6 +202,12 @@ function reportCreationStatus(response: Response, payload: ApiResult<unknown>): 
   throw new LOutcomeUnknownError();
 }
 
+function checkBiExportSession(response: Response, isCurrent: () => boolean) {
+  if (response.status !== 401 && response.headers.get("X-Nexion-Admin-Auth-Stale") !== "1") return;
+  if (response.status === 401 && isCurrent()) resetAdminSession();
+  throw new AdminAuthEpochChangedError();
+}
+
 async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -200,6 +218,9 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const isNetworkGrant = /^\/exports\/L4TREE-[A-Z0-9]{8}\/download-token$/.test(path);
   const needsWriteReceipt = isReportCreation || isNetworkGrant;
   const isDownloadGrant = /^\/exports\/[^/]+\/download-token$/.test(path);
+  const isExport = isReportCreation || isDownloadGrant || path.startsWith("/reports?")
+    || path.startsWith("/reports/") || (path.startsWith("/export/") && init?.method !== "PATCH");
+  const exportSession = isExport ? captureFinanceExportSession() : undefined;
   const operation = needsWriteReceipt || isDownloadGrant || init?.method && init.method !== "GET" ? "write" : "read";
   let res: Response;
   try {
@@ -208,6 +229,7 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     // A lost response does not settle creation; the operator chooses recovery.
     throw networkFailure(needsWriteReceipt);
   }
+  if (exportSession) checkBiExportSession(res, exportSession);
   if (needsWriteReceipt && (res.status >= 500 || res.headers.get("X-Nexion-Upstream-Outcome") === "unknown")) throw networkFailure(true);
   let payload: ApiResult<T> = {};
   try {
@@ -278,7 +300,7 @@ function normalizeReport(row: Record<string, unknown>): LReportView {
     fields: str(row.fields),
     rowCount: num(row.rowCount),
     containsPii: bool(row.containsPii),
-    maskingPolicy: str(row.maskingPolicy, "NONE"),
+    maskingPolicy: normalizeReportMaskingPolicy(row.maskingPolicy),
     status: str(row.status, "GENERATING").toUpperCase(),
     note: str(row.note),
     lastAction: str(row.lastAction),
@@ -305,12 +327,17 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
 
 function reportToTask(report: LReportView): LExportTask {
   const status = report.status.toUpperCase();
-  const mask = report.maskingPolicy.toUpperCase();
   const normalizedType = report.type.trim().toUpperCase();
-  const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number]);
-  const acts: LExportTask["acts"] = !supported ? []
+  const policy = report.maskingPolicy;
+  const networkTree = normalizedType === "NETWORK_TREE";
+  const mask = !networkTree || isL4NetworkMaskingPolicy(policy) || policy === "DECRYPTED" ? policy : undefined;
+  const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number])
+    && status !== "PENDING_SPLIT_CONFIRM" && mask !== "DECRYPTED"
+    && report.lastAction !== "B173_SNAPSHOT_RETIRED" && report.reason !== "BI_REPORT_LEGACY_SNAPSHOT_RETIRED"
+    && (mask !== "NONE" || !report.containsPii || normalizedType === "FINANCE_AGG" || normalizedType === "NETWORK_TREE");
+  const acts: LExportTask["acts"] = !supported || (networkTree && !isL4NetworkMaskingPolicy(mask)) ? []
     : status === "READY" && report.snapshotAvailable ? ["download"]
-      : normalizedType !== "NETWORK_TREE" && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
+      : !networkTree && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
         : [];
   const explanation = status === "FAILED" && report.reason
     ? formatAdminApiError(report.reason, "生成失败")
@@ -325,6 +352,7 @@ function reportToTask(report: LReportView): LExportTask {
     fields: report.fields,
     pii: report.containsPii,
     mask: mask === "MASKED" ? "masked" : mask === "PARTIAL" ? "partial" : mask === "DECRYPTED" ? "decrypted" : "—",
+    maskingPolicy: mask,
     rows: formatRows(report.rowCount),
     st: status,
     chain: explanation || "后台生成",
@@ -332,6 +360,11 @@ function reportToTask(report: LReportView): LExportTask {
     lastActionAt: report.lastActionAt,
     requestedAt: report.requestedAt,
   };
+}
+
+function normalizeReportMaskingPolicy(value: unknown): LReportMaskingPolicy | undefined {
+  const policy = normalizeFinanceMaskingPolicy(value);
+  if (policy === "NONE" || policy === "MASKED" || policy === "PARTIAL" || policy === "DECRYPTED") return policy;
 }
 
 function normalizeL5(raw: unknown) {
@@ -543,7 +576,9 @@ export async function downloadL6Behavior(input: L6BehaviorQuery & { reason: stri
   const query = l6Query(input);
   if (input.sortDir) query.set("sortDir", input.sortDir);
   query.set("reason", input.reason.trim());
+  const isCurrent = captureFinanceExportSession();
   const res = await guardedFetch(`/api/admin/bi/export/behavior?${query.toString()}`, { cache: "no-store" });
+  checkBiExportSession(res, isCurrent);
   const contentType = res.headers.get("Content-Type") || "";
   if (!res.ok || contentType.includes("application/json")) {
     const payload = (await res.json().catch(() => null)) as ApiResult<unknown> | null;
@@ -758,23 +793,38 @@ async function fetchL3FinanceOverview(query?: L3FinanceQuery): Promise<LBiData> 
   return { l3 };
 }
 
-export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8): Promise<AdminPage<LExportTask>> {
+export async function fetchL5ExportTasks(status = "", pageNum = 1, pageSize = 8, type?: string): Promise<AdminPage<LExportTask>> {
   const query = new URLSearchParams({
     pageNum: String(pageNum),
     pageSize: String(pageSize),
   });
   if (status.trim()) query.set("status", status.trim());
+  if (type) query.set("type", type);
   const result = await apiRequest<unknown>(`/reports?${query.toString()}`);
   let raw: Record<string, unknown>;
   try { raw = assertL5TaskPageContract(result); }
   catch { throw new Error(formatAdminApiError("L5_TASK_RESPONSE_INVALID", "L5_TASK_RESPONSE_INVALID")); }
-  const page = raw as unknown as AdminPage<LReportView>;
+  const page = normalizePage(raw, normalizeReport);
   return {
     total: page.total,
     pageNum: page.pageNum,
     pageSize: page.pageSize,
     records: page.records.map(reportToTask),
   };
+}
+
+/** The list has no report-ID filter. A successful rerun moves the original snapshot into READY. */
+export async function findL5ReadyFinanceTaskInList(reportId: string): Promise<LExportTask | undefined> {
+  const isCurrent = captureFinanceExportSession();
+  const pageSize = 100;
+  let lastPage = 1;
+  for (let pageNum = 1; pageNum <= lastPage; pageNum++) {
+    const page = await fetchL5ExportTasks("READY", pageNum, pageSize, "FINANCE_AGG");
+    assertFinanceExportSession(isCurrent);
+    const task = page.records.find(record => record.id === reportId);
+    if (task) return task;
+    if (pageNum === 1) lastPage = Math.ceil(page.total / page.pageSize);
+  }
 }
 
 /** Current task data is for comparison, never a receipt for an earlier action. */
@@ -787,8 +837,17 @@ export async function fetchL5ExportTask(reportId: string): Promise<LExportTask> 
   return reportToTask(normalizeReport(raw));
 }
 
+export class L5TaskRerunMaskingConflictError extends OutcomeUnknownError {
+  constructor(readonly actualPolicy: LReportMaskingPolicy) {
+    super(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
+  }
+}
+
 /** L5 sends the stored body once; retries belong to its persisted recovery path. */
-export async function submitL5TaskRerun(reportId: string, request: L5TaskActionRequest, commandKey: string): Promise<void> {
+export async function submitL5TaskRerun(
+  reportId: string, request: L5TaskActionRequest, commandKey: string, expectedPolicy?: LReportMaskingPolicy,
+): Promise<void> {
+  const isCurrent = captureFinanceExportSession();
   let response: Response;
   try {
     response = await guardedFetch(`/api/admin/bi/reports/${encodeURIComponent(reportId)}/rerun`, {
@@ -799,6 +858,7 @@ export async function submitL5TaskRerun(reportId: string, request: L5TaskActionR
   } catch {
     throw new OutcomeUnknownError(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
   }
+  checkBiExportSession(response, isCurrent);
   const raw: unknown = await response.json().catch(() => null);
   const payload = rec(raw);
   const apiCode = typeof payload.code === "number" ? payload.code : undefined;
@@ -813,32 +873,56 @@ export async function submitL5TaskRerun(reportId: string, request: L5TaskActionR
     });
   }
   const receipt = rec(payload.data);
-  if (payload.code !== 0 || receipt.reportId !== reportId || receipt.action !== "RERUN"
-    || !["READY", "PENDING_CONFIRM"].includes(String(receipt.status))
-    || typeof receipt.containsPii !== "boolean" || !["NONE", "MASKED", "PARTIAL", "DECRYPTED"].includes(String(receipt.maskingPolicy))
+  const policy = normalizeReportMaskingPolicy(receipt.maskingPolicy);
+  const sameRerun = payload.code === 0 && receipt.reportId === reportId && receipt.action === "RERUN"
+    && ["READY", "PENDING_CONFIRM"].includes(String(receipt.status));
+  if (sameRerun && request.includeSensitive && receipt.containsPii === true
+    && (expectedPolicy === "MASKED" || expectedPolicy === "NONE") && policy && policy !== expectedPolicy) {
+    throw new L5TaskRerunMaskingConflictError(policy);
+  }
+  if (!sameRerun
+    || typeof receipt.containsPii !== "boolean" || !policy || policy === "DECRYPTED"
+    || (expectedPolicy !== undefined && (policy !== expectedPolicy || receipt.containsPii !== request.includeSensitive))
+    || (receipt.containsPii === true && policy === "NONE" && expectedPolicy !== "NONE")
     || receipt.status === "PENDING_CONFIRM" && !receipt.containsPii
-    || reportId.startsWith("L4TREE-") && (receipt.containsPii !== true || receipt.maskingPolicy !== "PARTIAL")) {
+    || reportId.startsWith("L4TREE-") && (receipt.containsPii !== true
+      || expectedPolicy === undefined && policy !== "PARTIAL")) {
     throw new OutcomeUnknownError(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
   }
 }
 
 export async function fetchL5ExportAudits(limit = 50): Promise<LExportAuditRow[]> {
-  return apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
+  const records = await apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
+  return records.map(row => ({
+    ...row,
+    mask: normalizeReportMaskingPolicy(row.mask) === "NONE" ? "—" : row.mask,
+    maskingPolicy: normalizeReportMaskingPolicy(row.maskingPolicy ?? row.mask),
+  }));
 }
 
-export type L3DetailReceipt = { reportId: string; status: string; snapshotAvailable?: boolean; reason?: string; replayed?: boolean };
+export type L3DetailReceipt = L3DetailMasking & {
+  reportId: string; status: string; snapshotAvailable?: boolean; reason?: string; replayed?: boolean;
+};
 
-function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailReceipt {
+function l3DetailReceipt(value: unknown, request: L3DetailRequest, creation?: { maskingPolicy: unknown }): L3DetailReceipt {
   const report = rec(value);
   if (typeof report.reportId !== "string" || !/^EXP-[A-Z0-9]{8}$/.test(report.reportId)
-    || report.type !== "FINANCE_AGG" || report.containsPii !== true || report.maskingPolicy !== "MASKED"
+    || report.type !== "FINANCE_AGG" || report.containsPii !== true
     || report.cycle !== request.timeRange || report.fields !== request.fields
     || typeof report.status !== "string"
     || (report.status === "READY" && typeof report.snapshotAvailable !== "boolean")
     || !["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM", "PENDING", "GENERATING", "READY", "EXPIRED", "FAILED"].includes(report.status)) {
     throw new Error(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
   }
+  const policy = normalizeFinanceMaskingPolicy(report.maskingPolicy);
+  const outerPolicy = normalizeFinanceMaskingPolicy(creation?.maskingPolicy);
+  const policies = [policy, outerPolicy];
+  const downloadBlocked = policies.includes("DECRYPTED") || (request.masked !== false && policies.includes("NONE"))
+    || report.status === "PENDING_SPLIT_CONFIRM" || report.lastAction === "B173_SNAPSHOT_RETIRED" || report.reason === "BI_REPORT_LEGACY_SNAPSHOT_RETIRED";
+  const conflict = downloadBlocked || (Boolean(policy && outerPolicy) && policy !== outerPolicy);
+  const maskingPolicy = !conflict && (!creation || policy === outerPolicy) && (policy === "MASKED" || policy === "NONE") ? policy : undefined;
   return { reportId: report.reportId, status: report.status,
+    ...financeExportMaskingResult(request.masked, maskingPolicy, conflict ? "conflict" : undefined), downloadBlocked,
     snapshotAvailable: typeof report.snapshotAvailable === "boolean" ? report.snapshotAvailable : undefined,
     reason: typeof report.reason === "string" ? report.reason : undefined };
 }
@@ -851,7 +935,9 @@ export async function submitL3FinanceDetail(request: L3DetailRequest, commandKey
     body: JSON.stringify(request),
   });
   try {
-    return l3DetailReceipt(data?.created, request);
+    const created = rec(data?.created);
+    if (data?.reportId !== undefined && data.reportId !== created.reportId) throw new Error("L3_DETAIL_RECEIPT_INVALID");
+    return { ...l3DetailReceipt(created, request, { maskingPolicy: data?.maskingPolicy }), replayed: data?.replayed === true };
   } catch {
     // A malformed success receipt cannot settle a command which may have committed.
     throw new LOutcomeUnknownError(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
@@ -862,6 +948,17 @@ export async function fetchL3FinanceDetail(reportId: string, request: L3DetailRe
   const report = l3DetailReceipt(await apiRequest<unknown>(`/export/${encodeURIComponent(reportId)}`), request);
   if (report.reportId !== reportId) throw new Error(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
   return report;
+}
+
+export function mergeL3DetailMasking(previous: L3DetailMasking | undefined, receipt: L3DetailReceipt, masked?: boolean): L3DetailMasking {
+  const downloadBlocked = receipt.downloadBlocked || previous?.downloadBlocked === true;
+  const priorPolicy = previous?.maskingPolicy;
+  const conflictingRead = priorPolicy !== undefined && receipt.maskingPolicy !== undefined && priorPolicy !== receipt.maskingPolicy;
+  const maskingStatus = downloadBlocked || conflictingRead ? "conflict" : receipt.maskingStatus;
+  return {
+    ...financeExportMaskingResult(masked, priorPolicy ?? receipt.maskingPolicy, maskingStatus),
+    downloadBlocked,
+  };
 }
 
 async function regulatoryRequest<T>(path: string, init?: RequestInit): Promise<T> {
@@ -924,23 +1021,36 @@ function filenameFromDisposition(disposition: string | null, fallback: string) {
   return ascii?.[1] ? ascii[1] : fallback;
 }
 
-async function downloadReportFile(reportId: string, savedToken?: string) {
+async function downloadReportFile(reportId: string, savedToken?: string, expectedPolicy?: ExportMasking) {
   const issued = savedToken ? undefined : await apiRequest<Record<string, unknown>>(`/exports/${encodeURIComponent(reportId)}/download-token`);
+  if (expectedPolicy) {
+    const issuedPolicy = normalizeReportMaskingPolicy(issued?.maskingPolicy);
+    if (issued?.reportId !== reportId || issued.containsPii !== true || issuedPolicy !== expectedPolicy) {
+      const status = issued?.reportId === reportId && issued.containsPii === true && !issuedPolicy ? "unconfirmed" : "conflict";
+      const code = status === "conflict" ? "L5_DOWNLOAD_MASKING_CONFLICT" : "L5_DOWNLOAD_MASKING_UNCONFIRMED";
+      throw new FinanceExportModeError(status, formatAdminApiError(code, code));
+    }
+  }
   const token = savedToken ?? (typeof issued?.downloadToken === "string" ? issued.downloadToken : "");
   if (!token) throw new Error("下载链接签发失败 · 请重新尝试");
   const query = new URLSearchParams({ token });
+  const isCurrent = captureFinanceExportSession();
   try {
     const res = await guardedFetch(`/api/admin/bi/exports/${encodeURIComponent(reportId)}/download?${query.toString()}`, { cache: "no-store" });
+    checkBiExportSession(res, isCurrent);
     const contentType = res.headers.get("Content-Type") || "";
     if (!res.ok || contentType.includes("application/json")) {
       const payload = (await res.json().catch(() => null)) as ApiResult<unknown> | null;
-      throw new Error(formatAdminApiError(payload?.message, `BI_DOWNLOAD_${res.status}`, "read"));
+      throw Object.assign(new Error(formatAdminApiError(payload?.message, `BI_DOWNLOAD_${res.status}`, "read")), {
+        status: res.status, reasonCode: payload?.message,
+      });
     }
     return {
       blob: await res.blob(),
       fileName: filenameFromDisposition(res.headers.get("Content-Disposition"), `${reportId}.csv`),
     };
   } catch (error) {
+    if (error instanceof AdminAuthEpochChangedError || isUnmaskedFinanceExportForbidden(error)) throw error;
     throw new Error(displayAdminReadError(error));
   }
 }
@@ -952,18 +1062,36 @@ export type L4NetworkReportReceipt = Omit<LNetworkTreeExportResult, "status"> & 
   status: LNetworkTreeExportResult["status"] | "PENDING" | "GENERATING" | "EXPIRED";
 };
 
-export async function fetchL4NetworkReport(reportId: string, request: { period: string; depth: number }): Promise<L4NetworkReportReceipt> {
+export function isL4NetworkMaskingPolicy(value: unknown): value is LNetworkMaskingPolicy {
+  return value === "PARTIAL" || value === "NONE";
+}
+
+function l4NetworkMasking(value: unknown, masked: boolean | undefined) {
+  const policy = normalizeFinanceMaskingPolicy(value);
+  if (policy === "DECRYPTED") return undefined;
+  const downloadBlocked: true | undefined = policy === "NONE" && masked !== false ? true : undefined;
+  return {
+    ...financeExportMaskingResult(masked, isL4NetworkMaskingPolicy(policy) ? policy : undefined, downloadBlocked ? "conflict" : undefined),
+    downloadBlocked,
+  };
+}
+
+export async function fetchL4NetworkReport(
+  reportId: string, request: { period: string; depth: number; masked?: boolean },
+): Promise<L4NetworkReportReceipt> {
   const report = rec(await apiRequest<unknown>(`/export/${encodeURIComponent(reportId)}`));
+  const masking = l4NetworkMasking(report.status === "FAILED" ? undefined : report.maskingPolicy, request.masked);
   if (report.reportId !== reportId || report.type !== "NETWORK_TREE" || report.format !== "CSV"
     || report.scope !== `period=${request.period};depth=${request.depth}`
     || (report.status !== "PENDING_CONFIRM" && report.status !== "READY" && report.status !== "FAILED"
       && report.status !== "PENDING" && report.status !== "GENERATING" && report.status !== "EXPIRED")
-    || report.containsPii !== true || report.maskingPolicy !== "PARTIAL"
+    || report.containsPii !== true || !masking
     || typeof report.snapshotAvailable !== "boolean" || (["READY", "PENDING_CONFIRM"].includes(report.status) && !report.snapshotAvailable)
     || typeof report.rowCount !== "number" || !Number.isSafeInteger(report.rowCount) || report.rowCount <= 0 || report.rowCount > 100_000) {
     throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
   }
-  return { reportId, status: report.status, rowCount: report.rowCount, containsPii: true, maskingPolicy: "PARTIAL",
+  return { reportId, status: report.status, rowCount: report.rowCount, containsPii: true,
+    ...masking,
     downloadTtlHours: 24, reason: typeof report.reason === "string" ? report.reason : undefined };
 }
 
@@ -1012,6 +1140,7 @@ export const lBiActions: LBiActions = {
       detail: "tree",
       depth: String(query.depth),
     });
+    if (query.masked !== undefined) params.set("masked", String(query.masked));
     return apiRequest<unknown>(`/export/network?${params.toString()}`, {
       method: "GET",
       headers: {
@@ -1020,16 +1149,17 @@ export const lBiActions: LBiActions = {
       },
     }).then((value) => {
       const result = rec(value);
+      const masking = l4NetworkMasking(result.status === "FAILED" ? undefined : result.maskingPolicy, query.masked);
       // exportNetworkTreeOnce returns these fields, not an A2 proposal envelope.
       if (typeof result.reportId !== "string" || !/^L4TREE-[A-Z0-9]{8}$/.test(result.reportId)
         || (result.status !== "READY" && result.status !== "PENDING_CONFIRM" && result.status !== "FAILED")
         || result.scope !== `period=${query.period};depth=${query.depth}`
         || typeof result.rowCount !== "number" || !Number.isSafeInteger(result.rowCount) || result.rowCount <= 0 || result.rowCount > 100_000
-        || result.maskingPolicy !== "PARTIAL" || result.containsPii !== true || result.downloadTtlHours !== 24) {
+        || !masking || result.containsPii !== true || result.downloadTtlHours !== 24) {
         throw new LOutcomeUnknownError(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
       return { reportId: result.reportId, status: result.status, rowCount: result.rowCount,
-        maskingPolicy: result.maskingPolicy, containsPii: result.containsPii, downloadTtlHours: result.downloadTtlHours,
+        ...masking, containsPii: result.containsPii, downloadTtlHours: result.downloadTtlHours,
         reason: result.status === "FAILED" ? str(result.reason) : undefined };
     });
   },
@@ -1038,7 +1168,7 @@ export const lBiActions: LBiActions = {
     body: JSON.stringify(withReason({ includeSensitive, includeDecrypted: false }, reason)),
   }).then(() => undefined),
   downloadToken: (reportId) => apiRequest(`/exports/${encodeURIComponent(reportId)}/download-token`),
-  downloadReport: downloadReportFile,
+  downloadReport: (reportId, expectedPolicy) => downloadReportFile(reportId, undefined, expectedPolicy),
   updateExportParam: (key, value, reason) => apiRequest(`/export/params/${encodeURIComponent(key)}`, {
     method: "PATCH",
     body: JSON.stringify(withReason({ value }, reason)),

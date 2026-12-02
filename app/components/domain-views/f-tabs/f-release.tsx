@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Button, ReleaseModal } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 
-export const RELEASE_EXPLAIN = "原请求重试已被拒绝。请先核实原操作结果。解除只清本标签页的记录，不发送请求，也不进入操作记录。";
+export const RELEASE_EXPLAIN = "按原操作重试已被拒绝。请先核实原操作的结果。解除只清本标签页的记录，不重发，也不进操作记录。";
 
 export function FReleaseButton({ label, onRelease, toast }: { label: ReactNode; onRelease: () => Promise<unknown>; toast: (message: string) => void }) {
   const [open, setOpen] = useState(false);

@@ -5,6 +5,8 @@ import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChange
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
+import { parseExportMaskingHeader } from "@/lib/admin/export-masking";
+import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
 import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
@@ -3098,22 +3100,30 @@ export async function fetchD4RunningBalance(
 export async function downloadD4BillsCsv(
   params: Omit<D4BillQuery, "pageNum" | "pageSize">,
   reason: string,
+  masked?: boolean,
 ) {
-  const response = await guardedFetch(`/api/admin/bills/export${buildQuery({ ...params, reason })}`, { cache: "no-store" });
+  const isCurrent = captureFinanceExportSession();
+  assertFinanceExportSession(isCurrent);
+  const response = await guardedFetch(`/api/admin/bills/export${buildQuery({ ...params, reason, masked: masked === undefined ? undefined : String(masked) })}`, { cache: "no-store" });
   const contentType = response.headers.get("Content-Type") || "";
   if (!response.ok || !contentType.toLowerCase().includes("text/csv")) {
     const result = (await response.json().catch(() => null)) as ApiResult<unknown> | null;
+    assertFinanceExportSession(isCurrent);
     if (isAdminAuthFailure(response.status, result?.message)) resetAdminSession();
-    throw new Error(formatAdminApiError(result?.message, `D4_EXPORT_FAILED_${response.status}`));
+    throw new DRequestError(formatAdminApiError(result?.message, `D4_EXPORT_FAILED_${response.status}`), response.status, result?.code, result?.message);
   }
+  const maskingPolicy = parseExportMaskingHeader(response.headers);
+  if (masked !== false && maskingPolicy === "NONE") throw new Error(formatAdminApiError(undefined, "D4_EXPORT_MASKING_MISMATCH"));
   const blob = await response.blob();
-  const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), "d4-bills-masked.csv");
+  assertFinanceExportSession(isCurrent);
+  const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), maskingPolicy === "NONE" ? "d4-bills.csv" : "d4-bills-masked.csv");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
   link.click();
   URL.revokeObjectURL(url);
+  return financeExportMaskingResult(masked, maskingPolicy);
 }
 
 export async function fetchD5WithdrawalParams() {

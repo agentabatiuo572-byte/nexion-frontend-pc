@@ -1,9 +1,12 @@
+import type { ExportMasking } from "./export-masking";
+
 export interface F5CsvArtifactMetadata {
   exportId: string;
   rowCount: number;
   byteSize: number;
   expectedSha: string;
-  redacted: boolean;
+  redacted: boolean | undefined;
+  masking?: ExportMasking;
   filename: string;
 }
 
@@ -18,11 +21,14 @@ const unreadable = (): Error => new Error("F5_EXPORT_ARTIFACT_UNREADABLE");
 export async function verifyF5CsvArtifact(
   content: ArrayBuffer,
   metadata: F5CsvArtifactMetadata,
+  masked?: boolean,
 ): Promise<VerifiedF5CsvArtifact> {
-  const { exportId, rowCount, byteSize, expectedSha, redacted, filename } = metadata;
+  const { exportId, rowCount, byteSize, expectedSha, redacted, masking, filename } = metadata;
   if (!exportId || !Number.isSafeInteger(rowCount) || rowCount < 0
     || !Number.isSafeInteger(byteSize) || byteSize !== content.byteLength
-    || !/^[a-f0-9]{64}$/.test(expectedSha) || !redacted || !filename.endsWith(".csv")
+    || !/^[a-f0-9]{64}$/.test(expectedSha) || !filename.endsWith(".csv")
+    || redacted === undefined || (masked !== false && !redacted)
+    || (masking !== undefined && redacted !== (masking === "MASKED"))
     || !globalThis.crypto?.subtle) {
     throw unreadable();
   }

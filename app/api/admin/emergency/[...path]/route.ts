@@ -57,6 +57,10 @@ async function proxy(request: Request, context: RouteContext) {
     if (upstreamOutcome) {
       responseHeaders.set("X-Nexion-Upstream-Outcome", upstreamOutcome);
     }
+    const exportMasking = upstream.headers.get("X-Export-Masking");
+    if (targetPath === "/api/admin/emergency/tamper/reports" && exportMasking) {
+      responseHeaders.set("X-Export-Masking", exportMasking);
+    }
     return new Response(await upstream.text(), {
       status: upstream.status,
       headers: responseHeaders,
