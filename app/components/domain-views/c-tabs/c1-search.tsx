@@ -589,6 +589,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const pendingNeedsRisk = !!pending && (present(pending.query.riskBand) || present(pending.query.riskMin));
   const retryMaskingBlock = pending?.masked === false
     ? listLoading ? "名单还在读取，读完再导出"
+      // 这次没读到列表，就没读到现在的能力，不拿上次读到的放行完整手机号（ST-34）。
+      : listError ? "用户列表加载失败，列表重新加载成功后再重试"
       : exportOptions?.maskingSelectable !== true ? "这个账号现在不能导出完整手机号，不能按原样重试" : undefined
     : undefined;
   const retryBlocked = !pending ? undefined
@@ -1229,7 +1231,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <div className="rd-stack">
           {dialogNotice && !retryBlockedByMasking ? <Notice tone={dialogNotice.tone} title={dialogNotice.title}><KeepText text={dialogNotice.text} /></Notice>
             // 不能重试的原因写在框里，不只藏在灰按钮的悬停里（建议 3）。
-            : dialog.mode === "pending" && retryBlocked && <Notice tone="warn" title="不能再重试"><KeepText text={`${retryBlocked}。`} /></Notice>}
+            : dialog.mode === "pending" && retryBlocked && <Notice tone="warn" title={retryBlockedByMasking && (listLoading || listError) ? "暂时不能重试" : "不能再重试"}><KeepText text={`${retryBlocked}。`} /></Notice>}
           <Facts>
             {dialog.mode === "new" && dialog.total > EXPORT_MAX_ROWS ? <>
               {/* 最大的数写这次实际导出多少（VS-102），符合条件的人数放下一行。 */}
