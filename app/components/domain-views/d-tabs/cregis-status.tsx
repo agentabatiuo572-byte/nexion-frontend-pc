@@ -268,6 +268,18 @@ function reportedReviewNetwork(row: ExceptionRow) {
   if (row.network == null && row.chainId == null && row.chain_id == null) return undefined;
   return rowNetwork(row);
 }
+function reviewCreditBlock(report: CregisExceptions | null, network?: FundsNetwork | null) {
+  if (!report) return undefined;
+  if (report.mode.toUpperCase() !== "PROVIDER") return availabilityText("NOT_CONFIGURED");
+  const gate = report.provisionGate;
+  if (gate.state === "BLOCKED") return availabilityText("RISK_HOLD");
+  if (!report.depositCreditEnabled || gate.state !== "IDLE" || !gate.creditEnabled) {
+    return availabilityText("GLOBAL_SWITCH_OFF");
+  }
+  // 人工复核已有入金只检查该网络的充值开关，不依赖新地址分配开关。
+  const selected = report.networkSwitches?.find(row => row.network === network);
+  return selected?.depositEnabled === false ? availabilityText("NETWORK_SWITCH_OFF") : undefined;
+}
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
@@ -626,6 +638,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   const userHref = useD1UserDetailHref();
   const reviewCases = [...(data?.reviewCases ?? []), ...extraReviewCases];
   const openCases = reviewCases.filter(row => row.status === "MAKER_DONE" || row.status == null);
+  // CID 在同一项目内唯一，用原十进制字符串匹配已加载的工单。
+  const findOpenReviewCase = (cid: string) => openCases.find(row => row.id != null && String(row.cid) === cid);
   const reviewAdvisor = useAdvisorColumn(openCases.map(getCregisUser).filter(user => user !== null));
 
   if (!canRead) return <BlockState state="denied" title="无权限访问" detail="这个账号没有 USDT 收款的读取权限。" />;
@@ -905,6 +919,11 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
   });
   // 新的在前：同一工单或 CID 取最近一次被拒的原输入。
   const draftFor = (cid: string, caseId?: string) => rejectedRows.find(row => caseId ? row.caseId === caseId : !row.caseId && row.cid === cid)?.draft;
+  const existingCase = review && !review.caseRow ? findOpenReviewCase(review.cid) : undefined;
+  const drawerReview = existingCase ? {
+    cid: String(existingCase.cid), network: reportedReviewNetwork(existingCase), caseRow: existingCase,
+    draft: draftFor(String(existingCase.cid), String(existingCase.id)),
+  } : review;
   const manualReviewBlock = readBlock ?? (isExceptionId(manualCid) ? undefined
     : /^[1-9]\d{18,}$/.test(manualCid) ? "CID 超出有效号码范围" : "先填 CID，只能是数字");
   const openManualReview = () => {
@@ -1281,7 +1300,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       </>}
     </Drawer>
 
-    {review && <ReviewDrawer {...review} canManage={canManage} adminId={session?.adminId} busy={busy} readBlock={readBlock}
+    {drawerReview && <ReviewDrawer key={drawerReview.caseRow ? `case-${drawerReview.caseRow.id}` : `deposit-${drawerReview.cid}`}
+      {...drawerReview} report={data} canManage={canManage} adminId={session?.adminId} busy={busy} readBlock={readBlock}
       onClose={() => setReview(null)} confirm={confirmCommand} approval={approval} />}
   </>;
 }
@@ -1339,8 +1359,8 @@ function parseReviewEvidence(value: unknown, cid: string, network?: FundsNetwork
 const reviewProposalPath = (network?: string | null) => `/cregis/review-cases${network ? `?network=${network}` : ""}`;
 
 /** 入金复核：按 CID 核验证据，有已知网络时一起传；工单由另一位管理员复核入账或拒绝（D1-A30～A32）。 */
-function ReviewDrawer({ cid, network, caseRow, draft, canManage, adminId, busy, readBlock, onClose, confirm, approval }: ReviewTarget & {
-  canManage: boolean; adminId?: number; busy: boolean; readBlock?: string;
+function ReviewDrawer({ cid, network, caseRow, draft, report, canManage, adminId, busy, readBlock, onClose, confirm, approval }: ReviewTarget & {
+  report: CregisExceptions | null; canManage: boolean; adminId?: number; busy: boolean; readBlock?: string;
   onClose: () => void; confirm: ConfirmFn; approval: ReactNode;
 }) {
   const userHref = useD1UserDetailHref();
@@ -1367,7 +1387,8 @@ function ReviewDrawer({ cid, network, caseRow, draft, canManage, adminId, busy, 
   const sameEvidence = !!evidence && !!caseRow && evidence.evidenceHash === caseRow.evidenceHash;
   const proposeBlock = readBlock ?? d1PendingObjectReason(proposalPath, { cid }) ?? (loading ? "正在核验证据" : !evidence ? "证据没读到，先点「刷新证据」" : undefined);
   const rejectBlock = own ? "这是你发起的，需要另一位管理员处理" : readBlock ?? (caseRow ? d1PendingObjectReason(`/cregis/review-cases/${text(caseRow.id)}/decision`) : undefined);
-  const decideBlock = rejectBlock ?? (loading ? "正在核验证据" : !evidence ? "先点「刷新证据」" : !sameEvidence ? "证据和发起时不一致，不能复核" : undefined);
+  const decideBlock = rejectBlock ?? reviewCreditBlock(report, network ?? evidence?.network)
+    ?? (loading ? "正在核验证据" : !evidence ? "先点「刷新证据」" : !sameEvidence ? "证据和发起时不一致，不能复核" : undefined);
   const net = caseRow?.proposedNetAmount ?? evidence?.proposedNetAmount;
   // 工单的用户取工单行的（同原来的 caseRow.userId ?? evidence.userId）；确认框只写工单行的用户。
   const caseUser = getCregisUser(caseRow);
