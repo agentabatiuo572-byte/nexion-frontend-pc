@@ -888,6 +888,22 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-check-summary { font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
 .rd-check-group > .rd-form-help { margin-top: 4px; }
 .rd-check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 20px; margin-top: 12px; }
+/* 提交业务操作时的单选（CP-59）：字段名和别的字段一样，选项挨着排成一行；原生单选画成圆框、选中是实心点。
+   选择器写长是为了压过上面勾选框的 :is(...) 规则（含确认框里的 .field 旧规则）。 */
+.rd-radio-group { display: grid; gap: 8px; align-content: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rd-radio-group > legend { float: left; width: 100%; padding: 0; }  /* float 让 legend 成为网格里的一项，和 .rd-form-field 的标签到控件一样由 gap 隔 8px */
+.rd-radio-options { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check { border-radius: 50%; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:checked { background: transparent; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:checked::after { top: 3px; left: 3px; width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--rd-brand-ink); transform: none; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:disabled:checked::after { background: var(--rd-text-disabled); }
+/* 一项都没选时，浏览器把整组单选都算成 :indeterminate，不能套上面勾选框的半选样子；悬停和禁用照常。 */
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:indeterminate:not(:disabled) { background: transparent; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:indeterminate:not(:disabled):not(:hover) { border-color: var(--rd-control-line); }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:indeterminate::after { content: none; }
+/* 值合法但要留意的一句：橙黄、带三角图标（VS-103、VS-107）。 */
+.rd-field-warning { display: flex; align-items: flex-start; gap: 4px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-warn); }
+.rd-field-warning > svg { flex: none; margin-top: calc((var(--rd-lh-aux) - 14px) / 2); }
 
 /* ── 差异对比（CP-48、VS-103）：现在值弱一档，改后的值用进行中蓝（还没生效），后果用状态色 ── */
 .rd-diff { display: grid; gap: var(--rd-space-2); min-width: 0; }  /* 行和「其余不变」折叠是两块，至少 8px（08 DT-25） */

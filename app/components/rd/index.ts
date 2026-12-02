@@ -12,7 +12,7 @@ export { ControlCard, ControlGrid } from "./control-card";
 export { ConfigList, ConfigRow } from "./config-list";
 export { DiffField, DiffList, type DiffRow } from "./diff-list";
 export { Explain, type ExplainRow } from "./explain";
-export { Check, CheckGroup, Field, type FieldControlProps } from "./field";
+export { Check, CheckGroup, Field, FieldWarning, RadioGroup, type FieldControlProps } from "./field";
 export { Change, Fact, Facts } from "./facts";
 export { FilterBar, FilterField, Input, Textarea } from "./filter-bar";
 export { Fold } from "./fold";
