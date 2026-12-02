@@ -471,6 +471,19 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     l5TaskCommands.remember(record.fingerprint, record.commandKey, { ...record, rerunMaskingConflict: policy });
     syncCommands();
   };
+  const releaseTaskAfterReview = (record: PendingL5Task, label: string) => {
+    const isCurrent = captureFinanceExportSession();
+    const hasConflict = financeRerunState(record)?.outcome === "MASKING_CONFLICT";
+    release.ask(record, `重新发起「${label}」`, saved => {
+      rerunReasons.current[saved.task.id] = saved.request.reason;
+      setRecoveryQuery(saved.commandKey);
+      syncCommands();
+    }, record.task.id, saved => {
+      if (!isCurrent() || actionBusy.current || saved.owner !== owner) return false;
+      if (hasConflict) return financeRerunState(saved)?.outcome === "MASKING_CONFLICT";
+      return !!saved.replayRejection && !taskAccessBlock(saved.task) && financeRecoveryState(saved)?.block !== "MASKING_CONFLICT";
+    });
+  };
   const sendTaskRerun = async (task: LExportTask, reason: string, original?: PendingL5Task) => {
     if (actionBusy.current) throw new Error(formatAdminApiError("L5_TASK_BUSY", "L5_TASK_BUSY"));
     const isCurrent = captureFinanceExportSession();
@@ -588,6 +601,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           }
           setTaskPage({ source: data, status: filterStatus, pageNum: taskPageNum, page });
         }
+        // A recorded masking conflict is cleared only by verified local release.
+        if (record.rerunMaskingConflict) return;
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
         const status = rolledBack ? "CONFIRMED_NOT_EXECUTED" : receipt?.originalStatus;
@@ -619,6 +634,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const query = recoveryQueries[record.commandKey];
     const rejected = query === "rejected" || query === "rejected-needs-check";
     const replayRejected = !!record.replayRejection;
+    const canRelease = authActive && (financeRerun?.outcome === "MASKING_CONFLICT" || canWrite && replayRejected);
     const label = taskTitle(record.task, exportTypeText);
     return {
       key: record.commandKey, reportId: record.task.id, title: label, submittedAt: record.createdAt,
@@ -632,11 +648,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         {rejected && reach(AUDIT_PAGE, "platform_a2_read") && <Link className="rd-link" href={`${AUDIT_PAGE}?domain=L`}>到操作记录与审批核对</Link>}
         {!expired && canWrite && !replayRejected && <Button size="sm" disabled={busyTask === record.task.id} disabledReason={replayBlock(record)}
           onClick={() => void sendTaskRerun(record.task, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
-        {canWrite && replayRejected && <VerifiedReleaseButton disabled={busyTask !== null} onClick={() => release.ask(record, `重新发起「${label}」`, saved => {
-          rerunReasons.current[saved.task.id] = saved.request.reason;
-          setRecoveryQuery(saved.commandKey);
-          syncCommands();
-        }, record.task.id)} />}
+        {canRelease && <VerifiedReleaseButton disabled={busyTask !== null} onClick={() => releaseTaskAfterReview(record, label)} />}
       </>,
     };
   });
@@ -971,6 +983,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const financePolicy = isFinanceDetailTask(t) && (policy === "MASKED" || policy === "NONE") ? policy : undefined;
     let file: { blob: Blob; fileName: string } | undefined;
     try {
+      if (financePolicy) {
+        const detail = await fetchL5ExportTask(t.id);
+        assertFinanceExportSession(isCurrent);
+        if (financeRerunMaskingConflict(t, detail)) {
+          throw new FinanceExportModeError("conflict", formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
+        }
+        if (!matchesFinanceRerunSnapshot(t, detail)) {
+          throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
+        }
+      }
       file = isNetworkTree(t)
         ? await downloadL4NetworkSnapshot(t.id, isL4NetworkMaskingPolicy(policy) ? policy : undefined)
         : await ctx.biActions?.downloadReport(t.id, financePolicy);

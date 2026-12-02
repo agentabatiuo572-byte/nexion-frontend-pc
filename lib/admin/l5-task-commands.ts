@@ -30,6 +30,7 @@ export function financeRerunState(record: PendingL5Task | undefined, current?: L
   const conflict = record.rerunMaskingConflict ?? (current && financeRerunMaskingConflict(record.task, current));
   return {
     block: conflict ? "MASKING_CONFLICT" as const : "RERUN_PENDING" as const,
+    outcome: record.rerunMaskingConflict ? "MASKING_CONFLICT" as const : "RESULT_UNKNOWN" as const,
     requestedPolicy: requestedPolicy === "MASKED" || requestedPolicy === "NONE" ? requestedPolicy : undefined,
   };
 }
