@@ -16,9 +16,9 @@ import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exce
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, usdt, zoneLabel } from "./d1-shared";
+import { LongValue, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, d1UserLabel, useAdvisorColumn } from "./d1-user";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { amountDisplay } from "@/lib/format";
 
@@ -30,6 +30,8 @@ Object.assign(STATE, { CREDITED: "认领已入账", INVESTIGATING: "调查中", 
 const label = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
+/** 地址、哈希按 TX-29 省略、能复制；没有值写「—」，事实区照常弱化。 */
+const long = (value: unknown, kind: LongValueKind, name: string) => value == null || value === "" ? "—" : <LongValue value={String(value)} kind={kind} label={name} />;
 const stateOf = (row: ExceptionRecord) => String(row.state ?? row.status);
 const stateTone = (row: ExceptionRecord): StateTone => ["MAKER_DONE", "PROPOSED", "OPEN", "UNKNOWN", "DEBT_OPEN", "FAILED_NO_TRANSFER", "INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row)) ? "warn"
   : ["COMPLETED", "RESOLVED", "CREDITED", "REVERSED", "RELEASED", "RESTORED"].includes(stateOf(row)) ? "ok" : ["REJECTED", "CANCELLED", "CANCELLED_LATE_EVIDENCE"].includes(stateOf(row)) ? "done" : "progress";
@@ -45,16 +47,16 @@ const CASE_TITLE: Record<CaseKind, string> = { claim: "认领工单", refund: "�
 const CASE_AMOUNT_KEYS = new Set(["gross", "fee", "net", "debt"]);
 function caseRows(row: ExceptionRecord): KeyValueRow[] {
   const userId = row.d1User === undefined ? row.userId ?? row.targetUserId ?? row.claimantUserId : row.d1User?.userId;
-  const facts: Array<[string, string, unknown, boolean?]> = [
+  const facts: Array<[string, string, unknown, LongValueKind?]> = [
     ["user", "用户", userId],
     ["gross", "毛额（USDT）", row.grossAmount], ["fee", "费用（USDT）", row.feeAmount], ["net", "净额（USDT）", row.netAmount],
-    ["return", "原转出地址", row.returnAddress, true], ["cid", "收款服务订单编号", row.providerCid, true],
-    ["debt", "待追偿（USDT）", row.outstandingDebt], ["evidence", "证据摘要", row.evidenceHash, true], ["reason", "理由", row.reason], ["error", "待核查原因", row.lastError],
+    ["return", "原转出地址", row.returnAddress, "address"], ["cid", "收款服务订单编号", row.providerCid, "whole"],
+    ["debt", "待追偿（USDT）", row.outstandingDebt], ["evidence", "证据摘要", row.evidenceHash, "hash"], ["reason", "理由", row.reason], ["error", "待核查原因", row.lastError],
   ];
-  return facts.filter(([, , value], index) => index < 4 || value != null && value !== "").map(([key, name, value, mono]) => ({ key, label: name,
+  return facts.filter(([, , value], index) => index < 4 || value != null && value !== "").map(([key, name, value, kind]) => ({ key, label: name,
     // 毛额、费用、净额、待追偿四格按全站金额写法；ID、地址、证据、理由照原文（F06）。
     // 有用户信息时写「昵称 用户编码」（D1UserText），旧后端照旧写系统编号，没有用户写「—」。
-    value: key === "user" && row.d1User ? <D1UserText row={row.d1User} /> : key === "error" ? ADMIN_ERROR_MESSAGES[String(value)] ?? `原因待核对（${label(value)}）` : mono && value != null ? <LongValue value={label(value)} label={name} /> : CASE_AMOUNT_KEYS.has(key) ? amount(value) : label(value), mono: mono && value != null }));
+    value: key === "user" && row.d1User ? <D1UserText row={row.d1User} /> : key === "error" ? ADMIN_ERROR_MESSAGES[String(value)] ?? `原因待核对（${label(value)}）` : kind && value != null ? <LongValue value={label(value)} kind={kind} label={name} /> : CASE_AMOUNT_KEYS.has(key) ? amount(value) : label(value), mono: !!kind && value != null }));
 }
 
 type OperationsProps = {
@@ -178,7 +180,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   });
   const recover = (row: ExceptionRecord) => openActionConfirm({ briefKind: "record", action: "核对并恢复原退款单 CID", title: "核对原单 CID", confirmLabel: "确认核对", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     completionCopy: "只核对原退款单，不重新发送退款", detail: "只核对原业务号、返款地址及净额，不重新发送退款。",
-    facts: <Facts><Fact k="退款工单">#{label(row.id)}</Fact><Fact k="原转出地址"><span data-mono="">{label(row.returnAddress)}</span></Fact><Fact k="净额">{amount(row.netAmount)} USDT</Fact></Facts>,
+    facts: <Facts><Fact k="退款工单">#{label(row.id)}</Fact><Fact k="原转出地址">{long(row.returnAddress, "address", "原转出地址")}</Fact><Fact k="净额">{amount(row.netAmount)} USDT</Fact></Facts>,
     reasonMin: 10, reasonMax: 200, businessForm: { kind: "multi-field", fields: [{ key: "cid", label: "收款服务原单 CID", inputKind: "text", required: true, pattern: "^[1-9][0-9]{0,18}$", patternMessage: "CID 只能是数字", maxLength: 19 }] },
     run: (reason, _v, form) => mutate(`/refunds/cases/${exceptionId(row.id)}/recover`, { expectedVersion: exceptionVersion(row.version), providerCid: exceptionId(form?.cid), reason }),
   });
@@ -190,8 +192,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       const incidentUser = getCregisUser(row);
       confirm({ kind: action === "UNFREEZE" ? "security" : "funds", action: ACTION[action], title: ACTION[action], confirmLabel: "提交审批", path: `/reorg/incidents/${exceptionId(row.id)}/proposals`,
         body: { action, expectedVersion: exceptionVersion(row.version), evidenceHash: proof.evidenceHash },
-        facts: <Facts><Fact k="原净入账" lead tone="role-1" unit="USDT">{amount(row.netAmount)}</Fact><Fact k="用户">{incidentUser ? <D1UserText row={incidentUser} /> : "—"}</Fact><Fact k="待追偿">{amount(row.outstandingDebt)} USDT</Fact><Fact k="证据">{label(proof.evidenceHash)}</Fact></Facts>,
-        detail: `用户 ${incidentUser ? d1UserLabel(incidentUser) : "—"}，原净入账 ${amount(row.netAmount)} USDT，待追偿 ${amount(row.outstandingDebt)} USDT。证据 ${label(proof.evidenceHash)}。只处置本事件，不自动重开资金开关。` });
+        facts: <Facts><Fact k="原净入账" lead tone="role-1" unit="USDT">{amount(row.netAmount)}</Fact><Fact k="用户">{incidentUser ? <D1UserText row={incidentUser} /> : "—"}</Fact><Fact k="待追偿">{amount(row.outstandingDebt)} USDT</Fact><Fact k="证据摘要">{long(proof.evidenceHash, "hash", "证据摘要")}</Fact></Facts>,
+        // 执行摘要的说明只写事实区没写的（VS-105）：用户、金额、证据摘要都在上面。
+        detail: "只处置本事件，不自动重开资金开关。" });
     } catch (failure) { if (owns()) setError(displayAdminError(failure)); }
     finally { if (owns()) setBusy(false); }
   };
@@ -207,20 +210,19 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const actions: { key: string; label: string; danger?: boolean; primary?: boolean; run: () => void }[] = [];
     if (kind === "claim" && canManage && waitsReview(row) && !own) {
       const target = getCregisUser(row);
-      const targetText = target ? d1UserLabel(target) : "—";
-      const facts = <Facts>{net}<Fact k="目标用户">{target ? <D1UserText row={target} /> : "—"}</Fact><Fact k="证据">{label(row.evidenceHash)}</Fact></Facts>;
+      const facts = <Facts>{net}<Fact k="目标用户">{target ? <D1UserText row={target} /> : "—"}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></Facts>;
       actions.push({ key: "approve", label: "复核认领", primary: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "复核认领入账", title: "复核认领入账", confirmLabel: "确认复核", path: `/exception-claims/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
-        detail: `目标用户 ${targetText}，净额 ${amount(row.netAmount)} USDT，证据 ${label(row.evidenceHash)}。系统将再次独立核验原资金及钱包归属。`, completion: "确认后系统再次核验归属，通过后净额入账到目标用户钱包，不能撤销。" }) });
+        detail: "系统将再次独立核验原资金及钱包归属。", completion: "确认后系统再次核验归属，通过后净额入账到目标用户钱包，不能撤销。" }) });
       actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝认领", title: "拒绝认领", confirmLabel: "确认拒绝", path: `/exception-claims/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
-        detail: `目标用户 ${targetText}，净额 ${amount(row.netAmount)} USDT。`, completion: "拒绝后这笔入金留在异常里，不入账。" }) });
+        detail: "", completion: "拒绝后这笔入金留在异常里，不入账。" }) });
     }
     if (kind === "refund" && canRefund) {
-      const facts = <Facts>{net}<Fact k="原转出地址"><span data-mono="">{label(row.returnAddress)}</span></Fact><Fact k="毛额">{amount(row.grossAmount)} USDT</Fact><Fact k="费用">{amount(row.feeAmount)} USDT</Fact><Fact k="证据">{label(row.evidenceHash)}</Fact></Facts>;
+      const facts = <Facts>{net}<Fact k="原转出地址">{long(row.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(row.grossAmount)} USDT</Fact><Fact k="费用">{amount(row.feeAmount)} USDT</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></Facts>;
       if (waitsReview(row) && !own) {
         actions.push({ key: "approve", label: "复核退款", primary: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "复核链上原路退款", title: "复核原路退款", confirmLabel: "确认复核", path: `/refunds/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
-          detail: `原地址 ${label(row.returnAddress)}，毛额 ${amount(row.grossAmount)}，费用 ${amount(row.feeAmount)}，实退 ${amount(row.netAmount)} USDT。证据 ${label(row.evidenceHash)}。`, completion: "确认后按净额原路退回到原转出地址，钱转出后不能撤销。" }) });
+          detail: "", completion: "确认后按净额原路退回到原转出地址，钱转出后不能撤销。" }) });
         actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "拒绝退款", title: "拒绝退款", confirmLabel: "确认拒绝", path: `/refunds/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
-          detail: `原地址 ${label(row.returnAddress)}，实退 ${amount(row.netAmount)} USDT。`, completion: "拒绝后不退款，这笔入金留在异常里。" }) });
+          detail: "", completion: "拒绝后不退款，这笔入金留在异常里。" }) });
       }
       if (stateOf(row) === "MAKER_DONE" && own) actions.push({ key: "cancel", label: "取消提案", danger: true, run: () => confirm({ kind: "funds", review: true, danger: true, action: "取消退款提案", title: "取消退款提案", confirmLabel: "确认取消", path: `/refunds/cases/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "CANCEL" }, facts,
         detail: "取消尚未批准的原退款提案并释放其资金占用。", completion: "取消尚未批准的原退款提案并释放其资金占用。" }) });
@@ -235,12 +237,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     if (kind === "reorg" && canManage && waitsReview(row) && !own) {
       // 复核框和发起框看到的一样：有净额写净额，写清是哪位用户（OP-47、OP-69）。
       const reorgUser = getCregisUser(row);
-      const reorgUserText = reorgUser ? d1UserLabel(reorgUser) : "—";
-      const facts = <Facts>{row.netAmount != null && net}<Fact k="事件">{label(row.incidentId)}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据">{label(row.evidenceHash)}</Fact></Facts>;
+      const facts = <Facts>{row.netAmount != null && net}<Fact k="事件">{label(row.incidentId)}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact></Facts>;
       actions.push({ key: "approve", label: "复核处置", primary: true, run: () => confirm({ kind: row.action === "UNFREEZE" ? "security" : "funds", review: true, danger: true, action: `复核：${ACTION[String(row.action)] ?? "重组处置"}`, title: "复核重组处置", confirmLabel: "确认复核", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
-        detail: `事件 ${label(row.incidentId)}，用户 ${reorgUserText}，${ACTION[String(row.action)] ?? label(row.action)}，证据 ${label(row.evidenceHash)}。只处置本事件，其他冻结和资金开关保持原规则。` }) });
+        detail: "只处置本事件，其他冻结和资金开关保持原规则。" }) });
       actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝重组处置", title: "拒绝重组处置", confirmLabel: "确认拒绝", path: `/reorg/proposals/${exceptionId(row.id)}/decision`, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
-        detail: `事件 ${label(row.incidentId)}，用户 ${reorgUserText}，${ACTION[String(row.action)] ?? label(row.action)}。`, completion: "拒绝后这次处置不执行，事件保持原样。" }) });
+        detail: "", completion: "拒绝后这次处置不执行，事件保持原样。" }) });
     }
     const note = waitsReview(row) && own ? "你发起的，等另一位管理员复核" : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined;
     return { actions, note };
@@ -343,7 +344,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       scopeFor={scopeFor} owns={owns} busy={busy} onClose={onClaimClose}
       onPropose={(intent, body, facts) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
         path: intent === "CLAIM_CREDIT" ? "/exception-claims" : "/refunds/cases", body, facts,
-        detail: `证据 ${label(body.evidenceHash)}。另一位管理员须独立复核后才会执行。`, completion: "提交后需另一位管理员复核才执行。" })} />}
+        detail: "", completion: "提交后需另一位管理员复核才执行。" })} />}
   </>;
 }
 
@@ -423,7 +424,7 @@ function ClaimDrawer({ source, sources, policyMode, canRefund, scopeFor, owns, b
       explain="由原转出钱包签名证明归属。交易所或合约不能提供该证明时，保留待核查并联系原平台补证；公开交易哈希不能代替签名。"
       primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(intent, {
         challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(intent === "CLAIM_CREDIT" ? { targetUserId: exceptionId(userId) } : {}), evidenceHash: evidence.evidenceHash,
-      }, <Facts><Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact><Fact k="来源">{source.title}</Fact><Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact><Fact k="证据">{label(evidence.evidenceHash)}</Fact></Facts>)}>提交处置提案</Button>} />}>
+      }, <Facts><Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact><Fact k="来源">{source.title}</Fact><Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact><Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact></Facts>)}>提交处置提案</Button>} />}>
     <Steps label="认领或退款进度" items={[
       { label: "选方式", state: step > 0 ? "done" : "current" },
       { label: "生成签名原文", state: step > 0 ? "done" : "todo" },

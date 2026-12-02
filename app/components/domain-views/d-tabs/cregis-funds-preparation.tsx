@@ -151,7 +151,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       const target = kind === "COLLECTION" ? config!.platformAddress : config!.counterpartyAddress;
       openActionConfirm({ briefKind: "record", action: "创建资金准备单", title: "创建资金准备单", confirmLabel: "确认创建",
         effect: <StatusTag tone="neutral" filled>只保存准备记录</StatusTag>,
-        facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(body.amountUsdt)}</Fact><Fact k="类型">{kindLabel(kind)}</Fact><Fact k="网络">{network}</Fact><Fact k="来源"><LongValue value={body.sourceAddress} label="来源地址" /></Fact><Fact k="接收"><LongValue value={target} label="接收地址" /></Fact><Fact k="业务参考">{snapshot.businessReference}</Fact></Facts>,
+        facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(body.amountUsdt)}</Fact><Fact k="类型">{kindLabel(kind)}</Fact><Fact k="网络">{network}</Fact><Fact k="来源"><LongValue value={body.sourceAddress} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={target} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{snapshot.businessReference}</Fact></Facts>,
         detail: `${network} · 提交后等另一位管理员复核；真实转账须另行授权，在收款服务后台执行。`,
         reasonMin: 10, reasonMax: 300, completionCopy: "不发送资金。", run: async reason => { await command("/plans", { ...snapshot, reason }, network); setCreating(false); } });
     } catch (failure) { setFormError((failure as Error).message); }
@@ -163,7 +163,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
     const held = d1PendingObjectReason(`/cregis${ROOT}/plans/${String(row.planNo)}/decision`); if (held) { setError(held); return; }
     openActionConfirm({ briefKind: "record", action: decision === "REVIEW" ? "复核准备单" : "取消准备单", title: decision === "REVIEW" ? "复核准备单" : "取消准备单",
       confirmLabel: decision === "REVIEW" ? "确认复核" : "确认取消", effect: <StatusTag tone="neutral" filled>不转账</StatusTag>,
-      facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(String(row.amountUsdt))}</Fact><Fact k="类型">{kindLabel(row.kind)}</Fact><Fact k="网络">{planNetwork}</Fact><Fact k="来源"><LongValue value={String(row.sourceAddress)} label="来源地址" /></Fact><Fact k="接收"><LongValue value={String(row.targetAddress)} label="接收地址" /></Fact><Fact k="业务参考">{String(row.businessReference)}</Fact></Facts>,
+      facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(String(row.amountUsdt))}</Fact><Fact k="类型">{kindLabel(row.kind)}</Fact><Fact k="网络">{planNetwork}</Fact><Fact k="来源"><LongValue value={String(row.sourceAddress)} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={String(row.targetAddress)} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{String(row.businessReference)}</Fact></Facts>,
       detail: decision === "REVIEW" ? `${planNetwork} · 核对金额、地址和业务参考与原业务单一致；真实转账须另行授权，在收款服务后台执行。` : `${planNetwork} · 准备单改为已取消，没有资金需要撤回。`,
       reasonMin: 10, reasonMax: 300, completionCopy: decision === "REVIEW" ? "复核只确认准备信息，仍不转账" : "取消后这张准备单不能再复核",
       run: reason => command(`/plans/${row.planNo}/decision`, { expectedVersion: row.version, decision, reason }, planNetwork) });
@@ -262,8 +262,8 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         <Fold inset title="原单和地址" summary={String(plan.businessReference)}>
           <KeyValues rows={[
             { key: "ref", label: "业务参考", value: String(plan.businessReference) },
-            { key: "from", label: "来源", value: <LongValue value={String(plan.sourceAddress)} label="来源地址" />, mono: true },
-            { key: "to", label: "接收", value: <LongValue value={String(plan.targetAddress)} label="接收地址" />, mono: true },
+            { key: "from", label: "来源", value: <LongValue value={String(plan.sourceAddress)} kind="address" label="来源地址" />, mono: true },
+            { key: "to", label: "接收", value: <LongValue value={String(plan.targetAddress)} kind="address" label="接收地址" />, mono: true },
           ]} />
         </Fold>
       </>}
