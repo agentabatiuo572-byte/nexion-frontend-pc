@@ -284,6 +284,13 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             wide: true,
             explain: "默认九项全选，至少留一项；文件里的列按你选的顺序排。",
           },
+          // PRD §5：只有选了用户编码这一列，完整才有区别；没选时照样提交选择，提示两种内容一样。
+          ...(choice ? [{
+            key: "masked", label: "用户编码", inputKind: "select" as const, segments: true, wide: true,
+            options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+            warning: (value: Record<string, string>) => !String(value.fields ?? "").split(",").includes(userCodeField) ? "没选用户编码这一列，完整和脱敏导出的内容一样。"
+              : value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+          }] : []),
           {
             key: "recipient",
             label: "使用人",
@@ -300,13 +307,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             required: true,
             explain: "对应的工单号，会记进操作记录。",
           },
-          // PRD §5：只有选了用户编码这一列，完整才有区别；没选时照样提交选择，提示两种内容一样。
-          ...(choice ? [{
-            key: "masked", label: "用户编码", inputKind: "select" as const, segments: true, wide: true,
-            options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
-            warning: (value: Record<string, string>) => !String(value.fields ?? "").split(",").includes(userCodeField) ? "没选用户编码这一列，完整和脱敏导出的内容一样。"
-              : value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
-          }] : []),
         ],
         ...(choice ? { onFieldChange: (key: string, next: Record<string, string>) => { if (key === "masked") choice.set(next.masked === "true"); return next; } } : {}),
       },
