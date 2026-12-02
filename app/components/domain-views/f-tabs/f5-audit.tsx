@@ -24,6 +24,7 @@ import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } 
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { fetchExportMaskingOptions } from "@/lib/admin/export-masking";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
@@ -108,6 +109,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       && session.authorities.includes("network_f5_export") ? `${session.adminId}:${authEpoch}` : undefined);
   const [maskingOptions, setMaskingOptions] = useState<{ owner: string; selectable: boolean }>();
   const [maskingRevision, setMaskingRevision] = useState(0);
+  const [exportMaskingRefreshing, setExportMaskingRefreshing] = useState(false);
   const [exportMasked, setExportMasked] = useState(false);
   const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
   const canSelectExportMasking = !originalExport && !!maskingOwner
@@ -120,12 +122,17 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const exportOutcomeOpen = !!originalExport;
   useEffect(() => { exportChoice.current?.setLocked(exportOutcomeOpen); }, [exportOutcomeOpen]);
   useEffect(() => {
-    if (!maskingOwner) return;
+    if (!maskingOwner) {
+      setExportMaskingRefreshing(false);
+      return;
+    }
     let current = true;
     void fetchExportMaskingOptions().then(options => {
       if (current) setMaskingOptions({ owner: maskingOwner, selectable: options.has("F5_COMMISSIONS") });
     }, () => {
       if (current) setMaskingOptions(undefined);
+    }).finally(() => {
+      if (current) setExportMaskingRefreshing(false);
     });
     return () => { current = false; };
   }, [maskingOwner, maskingRevision]);
@@ -510,7 +517,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
 
   const exportAllFiltered = (original = pendingF5Export()) => {
     const filters = original ? original.f5ExportRequest?.filters : f5AppliedQuery;
-    if (!filters || !original && exportBlockedReason) return;
+    if (!filters || !original && (exportBlockedReason || exportMaskingRefreshing)) return;
     if (!original) setExportMasked(false);
     setExportReceipt(undefined);
     // 超级管理员新开导出默认完整（OP-121）；原操作只读写当时的选择，升级前的记录没存，那时一律脱敏。
@@ -552,6 +559,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
         const requestEpoch = adminAuthLifecycleEpoch();
+        const isReplay = commandKey !== undefined;
         try {
           const receipt = await ctx.exportF5Commissions(filters, reason, commandKey, key => { commandKey = key; }, requestedExportMasking.current);
           if (requestEpoch !== adminAuthLifecycleEpoch() || !adminAuthActivityAllowed()) throw new AdminAuthEpochChangedError();
@@ -561,6 +569,11 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
           if (requestEpoch === adminAuthLifecycleEpoch() && adminAuthActivityAllowed() && isF5UnmaskedExportForbidden(error)) {
             setMaskingOptions(undefined);
             setMaskingRevision(value => value + 1);
+            if (!isReplay) {
+              setExportMaskingRefreshing(true);
+              announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+              return;
+            }
           }
           throw error;
         } finally { refreshExport(value => value + 1); }
