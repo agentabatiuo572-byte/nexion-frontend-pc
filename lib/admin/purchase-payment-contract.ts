@@ -9,6 +9,19 @@ export type PurchasePaymentChannel = { paymentMethod: PurchasePaymentMethod; con
 export type PurchasePaymentConstraints = { ratePct: { min: string; max: string; scale: 2 }; feeUsdt: { min: string; max: string; scale: 2 }; minTopupPrincipal: { min: string; max: string; integer: true } };
 export type PurchasePaymentPolicy = { version: number; channels: PurchasePaymentChannel[]; constraints?: PurchasePaymentConstraints };
 export type PurchasePaymentArrival = { txid: string; log_index: number; amount: string; block_number: number; block_hash: string; confirmations: number; status: string };
+type PurchasePaymentUsdtMethod = Exclude<PurchasePaymentMethod, "HDPAY_BANK">;
+const refundChainIds = { CREGIS_USDT_BSC: "2510", CREGIS_USDT_ERC20: "60", CREGIS_USDT_TRC20: "195" } as const;
+export type PurchasePaymentRefundCloseoutInput =
+  | { paymentMethod: "HDPAY_BANK"; refundTxid?: never; refundLogIndex?: never }
+  | { paymentMethod: PurchasePaymentUsdtMethod; refundTxid: string; refundLogIndex: number };
+
+type RefundReceiptDetails = { amount: string; closedAt: string; reason: string; adminId: string };
+export type PurchasePaymentRefundReceipt = RefundReceiptDetails & (
+  | { channel: "HDPAY"; currency: "VND"; providerOrderId: string; providerStatus: 4 }
+  | { channel: "CREGIS"; currency: "USDT"; chainId: typeof refundChainIds[PurchasePaymentUsdtMethod];
+    txid: string; logIndex: number; blockNumber: number; blockHash: string;
+    fromAddress: string; toAddress: string; arrivalTxid: string; arrivalLogIndex: number }
+);
 export type PurchasePaymentRecord = D1UserIdentity & {
   intentNo: string; userId: string; kind: string; paymentMethod: PurchasePaymentMethod; status: PurchasePaymentState;
   subtotalUsdt: string; channelFeeUsdt: string; networkConfirmFeeUsdt: string; totalUsdt: string;
@@ -16,6 +29,12 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   providerReference?: string | null; providerActualFeeUsdt?: string | null; receipt?: Record<string, unknown> | null;
   businessAmountUsdt?: string; roundingAdjustmentUsdt?: string; amountVnd?: string | null; fxRateVndPerUsdt?: string | null;
   fulfilmentStatus?: "NOT_DELIVERED" | "DELIVERED"; arrivals?: PurchasePaymentArrival[];
+  refundStatus?: "REFUNDED" | null; refundReceipt?: PurchasePaymentRefundReceipt | null;
+};
+export type PurchasePaymentRefundCloseoutRecord = PurchasePaymentRecord & {
+  status: "MANUAL_REVIEW"; reason: "PAYMENT_REFUNDED_REVIEW"; version: number;
+  fulfilmentStatus: "NOT_DELIVERED"; receipt?: null;
+  refundStatus: "REFUNDED"; refundReceipt: PurchasePaymentRefundReceipt;
 };
 export type PurchasePaymentPage = { items: PurchasePaymentRecord[]; total: number; pageNum: number; pageSize: number };
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -25,6 +44,34 @@ const optionalText = (value: unknown) => value === null || typeof value === "str
 export const purchasePaymentDecimal = (value: unknown): value is string => typeof value === "string" && /^(0|[1-9]\d*)(\.\d{1,2})?$/.test(value);
 export const purchaseTopupMinimum = (value: unknown): value is string => typeof value === "string" && /^[1-9]\d*$/.test(value);
 const exactAmount = (value: unknown): value is string => typeof value === "string" && /^(0|[1-9]\d*)(\.\d{1,18})?$/.test(value);
+export function normalizePurchasePaymentRefundTxid(value: unknown, paymentMethod: PurchasePaymentUsdtMethod): string | undefined {
+  const txid = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (paymentMethod === "CREGIS_USDT_TRC20") return /^[0-9a-f]{64}$/.test(txid) ? txid : undefined;
+  return /^(0x)?[0-9a-f]{64}$/.test(txid) ? `0x${txid.replace(/^0x/, "")}` : undefined;
+}
+// Jackson 接口只接受非负 Java Integer，0 是合法日志索引。
+export const validPurchasePaymentRefundLogIndex = (value: unknown): value is number => integer(value) && value <= 2_147_483_647;
+
+function validRefundReceipt(raw: unknown, paymentMethod: PurchasePaymentMethod): raw is PurchasePaymentRefundReceipt {
+  if (!object(raw) || !text(raw.closedAt) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(raw.closedAt)
+    || !Number.isFinite(Date.parse(raw.closedAt))
+    || !text(raw.reason) || raw.reason.length < 10 || raw.reason.length > 300
+    || !text(raw.adminId) || !/^[1-9]\d*$/.test(raw.adminId)) return false;
+  if (paymentMethod === "HDPAY_BANK") {
+    // HDPAY 的金额和整数 VND 报价一致时，仍可能保留小数尾零。
+    return raw.channel === "HDPAY" && raw.currency === "VND" && raw.providerStatus === 4
+      && text(raw.providerOrderId) && !!raw.providerOrderId.trim()
+      && text(raw.amount) && /^[1-9]\d*(\.0+)?$/.test(raw.amount);
+  }
+  const address = paymentMethod === "CREGIS_USDT_TRC20" ? /^T[1-9A-HJ-NP-Za-km-z]{33}$/ : /^0x[0-9a-f]{40}$/i;
+  return raw.channel === "CREGIS" && raw.currency === "USDT" && raw.chainId === refundChainIds[paymentMethod]
+    && exactAmount(raw.amount) && /[1-9]/.test(raw.amount)
+    && !!normalizePurchasePaymentRefundTxid(raw.txid, paymentMethod) && validPurchasePaymentRefundLogIndex(raw.logIndex)
+    && integer(raw.blockNumber) && !!normalizePurchasePaymentRefundTxid(raw.blockHash, paymentMethod)
+    && text(raw.fromAddress) && address.test(raw.fromAddress) && text(raw.toAddress) && address.test(raw.toAddress)
+    && !!normalizePurchasePaymentRefundTxid(raw.arrivalTxid, paymentMethod) && validPurchasePaymentRefundLogIndex(raw.arrivalLogIndex);
+}
+
 export const purchaseWasDelivered = (record: PurchasePaymentRecord) => record.fulfilmentStatus === "DELIVERED" || record.status === "DELIVERED";
 export function purchaseMoney(value: string) { const [whole, fraction = ""] = value.split("."); return `${whole}.${fraction.padEnd(2, "0")}`; }
 const cents = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0")); };
@@ -69,6 +116,8 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.fxRateVndPerUsdt !== undefined && raw.fxRateVndPerUsdt !== null && (!exactAmount(raw.fxRateVndPerUsdt) || Number(raw.fxRateVndPerUsdt) <= 0)
     || raw.receipt !== undefined && raw.receipt !== null && !object(raw.receipt)
     || raw.fulfilmentStatus !== undefined && !["NOT_DELIVERED", "DELIVERED"].includes(String(raw.fulfilmentStatus))
+    || raw.refundStatus != null && raw.refundStatus !== "REFUNDED"
+    || raw.refundReceipt != null && !validRefundReceipt(raw.refundReceipt, raw.paymentMethod as PurchasePaymentMethod)
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
       || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
   return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
