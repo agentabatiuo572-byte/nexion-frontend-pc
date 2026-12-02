@@ -71,6 +71,8 @@ export const RANGE_CONFLICT_TEXT = "单课奖励范围刚被别人改过，这�
 /** 放宽申请结果未知、直接修改结果未知时框里的提示（03 ⑤⑥），由共用确认框的结果未知分支显示。 */
 export const RANGE_RETRY_CONFLICT_TEXT = "单课奖励范围已变化，按原操作重试被拒绝。请核对原操作的结果，再到「待处理的课程操作」点「核实后解除」。";
 export const RANGE_UNKNOWN_DIRECT_TEXT = "没收到结果，不确定改了没有。点「按原操作重试」会原样再发一次，不会改两次。";
+/** 直接修改按原操作重发后结果仍未知（OP-93、OP-95 乙档）：说清这次已发出、还没确认、下一步，行面不和点之前一样。 */
+export const rangeRetryUnknownText = (canReadA2: boolean) => `已按原操作重发，结果还是没确认。可以再点「按原操作重试」，不会改两次${canReadA2 ? "；也可以到操作记录与审批核对" : ""}。`;
 /** 收到建单回执、按原号还没读到票时框里的提示（F04）：不说「不确定建了没有」。 */
 export const RANGE_SUBMITTED_UNREAD_TEXT = "已提交，审批状态还没查到。点「查询原操作」看状态，不会建第二张单。";
 export const RANGE_UNKNOWN_PROPOSAL_TEXT = "没收到结果，不确定审批单建了没有。先点「查询原操作」；没查到再点「按原操作重试」，不会建第二张单。";
@@ -442,7 +444,8 @@ export function RangeCourseNoticeBar({ notice, rewardBlocked, onAdjustReward, on
       const outside = `${notice.version} 版本草稿学完发 ${amountDisplay(notice.reward)} UVT，不在新范围 ${range} 里。`;
       return <Notice tone="warn" action={notice.kind === "version-draft" && notice.canAct ? <Button size="sm" onClick={onEditVersion}>编辑版本草稿</Button> : undefined}>
         {notice.kind === "changed-draft" && "这门课已变化："}
-        {canEdit ? `${outside}改好后保存，再回来提交范围。` : `${outside}请有课程编辑权限的人改奖励。`}
+        {/* 换版后的草稿没有直达按钮，课程详情停在「版本」页签，出口写那一行的按钮（OP-126）。 */}
+        {!canEdit ? `${outside}请有课程编辑权限的人改奖励。` : notice.kind === "changed-draft" ? `${outside}在下面「版本」里点「编辑草稿」改好，再回来提交范围。` : `${outside}改好后保存，再回来提交范围。`}
       </Notice>;
     }
     case "moved": return <Notice tone="warn">这门课已变化：线上已换成 {notice.version}（{amountDisplay(notice.reward)} UVT），已在拟改的 {range} 里。回范围抽屉重新提交即可；下面的 {notice.listed} 是历史版本，只供核对。</Notice>;
