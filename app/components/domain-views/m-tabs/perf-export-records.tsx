@@ -258,7 +258,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
           </Tr></thead><tbody>{rows.map(task => {
             const status = exportStatus(task);
             return <Tr key={task.taskId} selected={openId === task.taskId} onOpen={refreshing ? undefined : () => setOpenId(task.taskId)}>
-              <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称{maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
+              <Td><Cell main={task.type === "CUSTOMER_DETAIL" ? <>{EXPORT_LABEL[task.type]}<span className="rd-weak"> · 昵称 {maskingLabel(task.masking)}</span></> : EXPORT_LABEL[task.type]} sub={<span data-mono="">编号 {task.taskId}</span>} /></Td>
               <Td>{task.scopeLost ? "—" : <Cell main={task.scope ?? "—"} sub={task.month ?? "—"} />}</Td>
               <Td><Cell main={<StatusTag tone={status.tone}>{status.label}</StatusTag>} sub={status.line} /></Td>
               <Td><span className="sa-nowrap"><ListTime value={task.requestedAt} /></span></Td>
