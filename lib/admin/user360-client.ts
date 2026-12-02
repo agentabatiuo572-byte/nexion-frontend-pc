@@ -462,6 +462,7 @@ export interface User360Section {
   members?: JsonRecord[] | null;
   onlineCount?: number | string | null;
   openCaseCount?: number | string | null;
+  casesSourceStatus?: "READY" | "UNAVAILABLE" | "HIDDEN";
   orders?: JsonRecord[] | null;
   pendingPushCount?: number | string | null;
   requestedUsd?: number | string | null;
