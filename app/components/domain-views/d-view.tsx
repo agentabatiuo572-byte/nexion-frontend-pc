@@ -30,6 +30,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
   const ctx = {
     toast: setToast,
     openActionConfirm: setActionConfirm,
+    closeExportConfirmation: () => setActionConfirm(null),
     openConfirm: setCf,
   } as DCtx;
 
@@ -81,6 +82,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
           confirmTone={mc.confirmTone}
           coverageLead={mc.coverageLead}
           reasonPlaceholder={mc.reasonPlaceholder}
+          initialReason={mc.initialReason}
           onBusinessSelectionChange={mc.onBusinessSelectionChange}
           onClose={() => setActionConfirm(null)}
           onConfirm={async (reason, newValue, businessValue) => {

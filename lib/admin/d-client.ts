@@ -6,7 +6,7 @@ import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { parseExportMaskingHeader } from "@/lib/admin/export-masking";
-import { financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
+import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createPendingMutationStore, hasPersistedPendingCommandOwner } from "@/lib/admin/pending-mutation-store";
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
@@ -2824,6 +2824,8 @@ export async function downloadD4BillsCsv(
   reason: string,
   masked?: boolean,
 ) {
+  const isCurrent = captureFinanceExportSession();
+  assertFinanceExportSession(isCurrent);
   const response = await guardedFetch(`/api/admin/bills/export${buildQuery({ ...params, reason, masked: masked === undefined ? undefined : String(masked) })}`, { cache: "no-store" });
   const contentType = response.headers.get("Content-Type") || "";
   if (!response.ok || !contentType.toLowerCase().includes("text/csv")) {
@@ -2834,6 +2836,7 @@ export async function downloadD4BillsCsv(
   const maskingPolicy = parseExportMaskingHeader(response.headers);
   if (masked !== false && maskingPolicy === "NONE") throw new Error(formatAdminApiError(undefined, "D4_EXPORT_MASKING_MISMATCH"));
   const blob = await response.blob();
+  assertFinanceExportSession(isCurrent);
   const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), maskingPolicy === "NONE" ? "d4-bills.csv" : "d4-bills-masked.csv");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

@@ -6,5 +6,6 @@ export type { ActionConfirmReq, ConfirmReq, ConfirmChip } from "../k-tabs/types"
 export type DCtx = {
   toast: (s: string, kind?: ToastKind) => void;
   openActionConfirm: (req: ActionConfirmReq) => void;
+  closeExportConfirmation?: () => void;
   openConfirm: (req: ConfirmReq) => void;
 };
