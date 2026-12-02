@@ -82,7 +82,7 @@ function rewardLabel(reward: F1PolicyReward | undefined, ctx: FViewCtx) {
   return f1RewardPolicyLabel({ id: "", type: reward.type, amountText: reward.amount, voucherId: reward.voucherId, skuId: reward.skuId, custom: reward.custom }, ctx);
 }
 
-export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continueOrdinary }: { ctx: FViewCtx; onOpenPolicy: (editor: F1PolicyEditor, draft?: F1PolicyDraft) => void; onRankHowChecked: () => void; continueOrdinary: (record: FDomainAttempt) => void }) {
+export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continueOrdinary, policyLock }: { ctx: FViewCtx; onOpenPolicy: (editor: F1PolicyEditor, draft?: F1PolicyDraft) => void; onRankHowChecked: () => void; continueOrdinary: (record: FDomainAttempt) => void; policyLock: (rank: string) => string | undefined }) {
   const proposalDrafts = useFReconfirmations("F1");
   const policyDrafts = useFReconfirmations("f1-policy");
   const session = useAdminAuth((state) => state.session);
@@ -168,14 +168,12 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
         if (source.field === "purchaseL1Rate" || source.field === "purchaseL2Rate") form.value = ratePct(source.row[source.field]) ?? "";
         return form;
       };
-      const writable = ready && !!latest && session.authorities.includes("network_f1_write")
-        && !ctx.f1ApprovalRanks.includes(editor.row.v)
-        && !listF1PolicyOperations(owner).some(item => item.fingerprint === record.fingerprint);
+      const writable = ready && !!latest && session.authorities.includes("network_f1_write");
       const field = editor.field;
       const name = `${editor.row.v} · ${field ? isF1BenefitField(field) ? F1_BENEFIT_NAMES[field] : CONDITION_NAME[field] : "晋级奖励"}`;
       const change = field ? thresholdText(field, original.form.value) : rewardLabel(original.values.reward, ctx);
       rows.push({ key: record.commandKey, name, change, submittedAt: record.createdAt, state: "settled", direct: !original.approval,
-        actions: writable && latest ? <Button size="sm" onClick={() => onOpenPolicy(latest, {
+        actions: writable && latest ? <Button size="sm" disabledReason={policyLock(editor.row.v)} onClick={() => onOpenPolicy(latest, {
           record, form: rebaseFValues(initial(editor), original.form, initial(latest), (a, b, key) =>
             a.trim() === b.trim() || (key === "value" || key === "amount") && compareDecimal(a, b) === 0),
         })}>继续修改</Button> : "请核对当前等级、奖励和操作权限",
