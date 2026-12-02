@@ -821,7 +821,7 @@ function G3MarketEditor() {
     <PageHeader pageId="G3" title="UVT 价格管理"
       summary="安排 UVT 每天的价格，需要时暂停或固定某一天。"
       actions={overview ? <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button> : undefined}
-      meta={overview ? "打开时读取，不自动刷新" : undefined}
+      meta={overview ? "打开时加载，不自动刷新" : undefined}
       readOnly={overview && !canWriteAny ? "你只能查看；这个账号没有修改价格计划和运行方式的权限。" : undefined} />
   );
 

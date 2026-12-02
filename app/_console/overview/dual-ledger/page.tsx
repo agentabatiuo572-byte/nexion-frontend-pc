@@ -1074,7 +1074,7 @@ export default function DualLedgerPage() {
   }
   return (
     <RdPage className="b1-page">
-      {header(<>数据时间 <ListTime value={generatedAt} />（{businessZone().label}） · 打开页面和写入后读取<Explain label="数据时间说明" content="上面的储备、应付款、覆盖率和告警是同一次读取。差额走势是另一次读取，时间写在那一块里；写入后两块都会重读。" /></>, headerActions, readOnly)}
+      {header(<>数据时间 <ListTime value={generatedAt} />（{businessZone().label}） · 打开页面和写入后加载<Explain label="数据时间说明" content="上面的储备、应付款、覆盖率和告警是同一次加载。差额走势是另一次加载，时间写在那一块里；写入后两块都会重读。" /></>, headerActions, readOnly)}
       {warningNotice}
       {discardRecovery.dialog}
       <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}

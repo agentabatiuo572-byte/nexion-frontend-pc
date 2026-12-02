@@ -622,7 +622,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       title="签到与UVT奖励"
       summary="看签到情况和用户签到拿多少，维护签到和奖励规则。"
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 读取（${businessZone().label}）· 打开时读取`}</span>
+        <span>{`${businessClock(readAt)} 加载（${businessZone().label}）· 打开时加载`}</span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
       </span> : undefined}
       readOnly={!anyWrite ? "你只能查看；改签到规则、奖励和里程碑要有这页的修改权限。" : undefined}

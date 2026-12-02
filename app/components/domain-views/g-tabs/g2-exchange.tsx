@@ -712,7 +712,7 @@ function G2ExchangePage() {
     <PageHeader pageId="G2" title="兑换额度与规则"
       summary="管 UVT 和 USDT 兑换的额度、手续费和排队。"
       actions={pauseAction || undefined}
-      meta={overview ? "打开时读取，不自动刷新；改完按保存后的结果刷新" : undefined}
+      meta={overview ? "打开时加载，不自动刷新；改完按保存后的结果刷新" : undefined}
       readOnly={overview && !canWriteAny ? "你只能查看；这个账号没有修改兑换参数、暂停兑换或处理排队的权限。" : undefined} />
   );
 

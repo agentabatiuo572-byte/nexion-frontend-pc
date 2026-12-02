@@ -709,7 +709,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       title="代金券"
       summary="看券的投放和使用，新增、编辑、暂停或投放。"
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 读取（${businessZone().label}）· 打开时读取`}</span>
+        <span>{`${businessClock(readAt)} 加载（${businessZone().label}）· 打开时加载`}</span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refreshPage}>刷新</Button>
       </span> : undefined}
       actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blockNew()} onClick={openAdd}>新增代金券</Button> : undefined}

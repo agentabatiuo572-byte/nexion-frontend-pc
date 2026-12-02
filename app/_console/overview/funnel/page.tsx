@@ -375,7 +375,7 @@ export default function FunnelPage() {
       action={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>}
       onClear={() => { setExportError(""); setFilters({ cohort: ALL, phase: ALL, ref: ALL }); }}
       canClear={filtered}
-      sort={<span className="rd-filter-result">不自动刷新<Explain label="读取方式说明" content="改筛选或换走势的步骤会立即重新读取，读取时先显示上一次的结果。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}>
+      sort={<span className="rd-filter-result">不自动刷新<Explain label="加载方式说明" content="改筛选或换走势的步骤会立即重新加载，加载时先显示上一次的结果。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}>
       <FilterField label="注册批次">
         <Select aria-label="注册批次" value={isAll(filters.cohort) ? "" : filters.cohort} onChange={setFilter("cohort")}
           options={[{ value: "", label: "全部批次" }, ...options.cohorts.map((value) => ({ value, label: value === "SYSTEM" ? "系统默认" : value }))]} />

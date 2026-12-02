@@ -548,7 +548,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     conditionText: dimension.conditionText, cond: dimension.conditionText, action: dimension.action, act: dimension.action,
     priority: dimension.priority!, version: dimension.version!, state: "active", builtIn: false });
   return <div className="k3-page">
-    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `读取于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
+    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
       readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "当前账号只能查看这页" : undefined}
       actions={canRead && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
         <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setQuery({ section: "hits" })}><History size={14} />触发记录</Button>

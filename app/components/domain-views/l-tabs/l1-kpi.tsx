@@ -1106,8 +1106,8 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
         actions={exporting.button}
         meta={<span className="rd-toolbar">
           {asOfText
-            ? <span>数据截至 <ListTime value={data?.observationAsOf} />（{businessZone().label}）<Explain label="数据时间说明" content="只算这个时间之前发生的事。打开时读取，不自动刷新；点「刷新」算到最新。" /></span>
-            : readAt && <span>{readAt} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开时读取，不自动刷新；点「刷新」重读。" /></span>}
+            ? <span>数据截至 <ListTime value={data?.observationAsOf} />（{businessZone().label}）<Explain label="数据时间说明" content="只算这个时间之前发生的事。打开时加载，不自动刷新；点「刷新」算到最新。" /></span>
+            : readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开时加载，不自动刷新；点「刷新」重读。" /></span>}
           <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => reloadKpi({ ...applied, asOf: undefined })}>刷新</Button>
         </span>}
         readOnly={ctx.canExport ? undefined : "只能查看，导出需报表管理权限"}

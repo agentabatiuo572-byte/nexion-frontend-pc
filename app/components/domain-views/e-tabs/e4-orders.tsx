@@ -197,7 +197,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
     <PageHeader pageId="E4" title="订单进度" summary={<AutoGloss>查设备订单到哪一步，处理交付、失败和退款。</AutoGloss>}
       guideExtra={<section className="rd-guide-section"><h3>退款规则</h3><ol>{REFUND_RULES.map((group) => <li key={group.title}><b>{group.title}</b><ol>{group.rules.map((rule) => <li key={rule}>{rule}</li>)}</ol></li>)}</ol></section>}
       meta={<span className="rd-toolbar">
-        <span>{ctx.e4ReadAt ? `${ctx.e4ReadAt} 读取（${businessZone().label}）· ` : ""}切回这页时自动读取</span>
+        <span>{ctx.e4ReadAt ? `${ctx.e4ReadAt} 加载（${businessZone().label}）· ` : ""}切回这页时自动加载</span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshE4()}>刷新</Button>
       </span>}
       readOnly={ctx.canWriteE4 || ctx.canRefundE4 ? undefined : "你只能查看；处理订单需要对应的修改权限"} />
