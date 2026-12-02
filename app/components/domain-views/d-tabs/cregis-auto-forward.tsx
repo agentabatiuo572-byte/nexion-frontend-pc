@@ -10,7 +10,7 @@ import { exceptionRead,exceptionList,exceptionCommand,exceptionId,exceptionVersi
 import { d1PendingObjectReason } from "@/lib/admin/d-client";
 import { autoForwardStatus,autoForwardPage,AUTO_STATES,AUTO_ERRORS,type AutoNetwork } from "@/lib/admin/cregis-auto-forward";
 import { autoForwardFlagOn, opensTrc20AutoForward, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
-import { SwitchTag, usdt } from "./d1-shared";
+import { LongValue, SwitchTag, usdt } from "./d1-shared";
 import type { DCtx } from "./types";
 type Props={canManage:boolean;openActionConfirm:DCtx["openActionConfirm"];onChanged?:()=>void};
 const ROOT="/auto-forward",EMPTY:ExceptionPage={records:[],hasMore:false,nextBeforeId:null};
@@ -158,7 +158,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
       :!status?<BlockState retryKey="cregis-auto-forward-158" state="error" title="自动资金流程状态加载失败" detail={statusError} onRetry={()=>void loadStatus()}/>
         :<>
           {/* 实际发送状态和「不能新开」分两行写：TRC20 开着的照常发送，通道暂未开放只管能不能开（F04）。 */}
-          <p className="rd-note">{network} · {status.executionEnabled?"自动发送已开放":status.configured?"新转账未开放":trc20?"地址未配置":"地址待配置"}</p>
+          <p className="rd-note">{network} · {status.executionEnabled?"自动发送已开放":status.configured?"新转账未开放":"地址未配置"}</p>
           {trc20&&<p className="rd-note">{`TRC20 ${TRC20_CLOSED}：${trc20On?"开着的归集和转出开关只能关，不能新开":"不能开启"}。`}</p>}
           {trc20On&&trc20KeepOn&&<Notice tone="warn" title="当前不发送自动转账">{`${trc20Cause}。仍可提交两项都关的提案，保留任一项开着的会被拒绝；「暂停本网络自动资金流程」和下面的自动任务核对一直可用。`}</Notice>}
           {!trc20&&!status.configured&&<Notice tone="warn">地址与运行权限核实后才能启用。</Notice>}
@@ -177,8 +177,8 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
             <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开启":"关闭"}</SwitchTag>}
               action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
             <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开启":"关闭"}</SwitchTag>}/>
-            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={<span data-mono="">{String(status.platformAddress??"待配置")}</span>}/>
-            <ConfigRow name="平台收款钱包" value={<span data-mono="">{String(status.counterpartyAddress??"待配置")}</span>}/>
+            <ConfigRow name="Cregis 归集钱包 / 转出来源" value={status.platformAddress==null?"未配置":<LongValue value={String(status.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>}/>
+            <ConfigRow name="平台收款钱包" value={status.counterpartyAddress==null?"未配置":<LongValue value={String(status.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>}/>
             <ConfigRow name="处理范围" value={status.startEventId===null?"尚未首次启用，不会处理历史充值。":"仅处理首次启用水位之后的充值事件。"}/>
           </ConfigList>
         </>}
@@ -210,13 +210,13 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
         ]}/>
         <Fold inset title="原单和地址" summary={`付款业务号 ${String(task.paymentKey)}`}>
           <KeyValues rows={[
-            {key:"from",label:"来源",value:String(task.sourceAddress),mono:true},
-            {key:"platform",label:"Cregis 归集钱包",value:String(task.platformAddress),mono:true},
-            {key:"to",label:"平台收款钱包",value:String(task.counterpartyAddress),mono:true},
-            {key:"ccid",label:"归集 CID",value:String(task.collectionCid??"未取得"),mono:true},
-            {key:"pcid",label:"付款 CID",value:String(task.paymentCid??"未取得"),mono:true},
-            ...(task.collectionTxid?[{key:"ctx",label:"归集交易",value:String(task.collectionTxid),mono:true}]:[]),
-            ...(task.paymentTxid?[{key:"ptx",label:"付款交易",value:String(task.paymentTxid),mono:true}]:[]),
+            {key:"from",label:"来源",value:<LongValue value={String(task.sourceAddress)} kind="address" label="来源地址"/>,mono:true},
+            {key:"platform",label:"Cregis 归集钱包",value:<LongValue value={String(task.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>,mono:true},
+            {key:"to",label:"平台收款钱包",value:<LongValue value={String(task.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>,mono:true},
+            {key:"ccid",label:"归集 CID",value:task.collectionCid==null?"未取得":<LongValue value={String(task.collectionCid)} kind="whole" label="归集 CID" />,mono:true},
+            {key:"pcid",label:"付款 CID",value:task.paymentCid==null?"未取得":<LongValue value={String(task.paymentCid)} kind="whole" label="付款 CID" />,mono:true},
+            ...(task.collectionTxid?[{key:"ctx",label:"归集交易",value:<LongValue value={String(task.collectionTxid)} kind="hash" label="归集交易哈希"/>,mono:true}]:[]),
+            ...(task.paymentTxid?[{key:"ptx",label:"付款交易",value:<LongValue value={String(task.paymentTxid)} kind="hash" label="付款交易哈希"/>,mono:true}]:[]),
           ]}/>
         </Fold>
       </>}
