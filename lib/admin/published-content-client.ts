@@ -24,6 +24,13 @@ function normalize(raw: unknown): PublishedContentDocument {
   if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("PUBLISHED_CONTENT_RESPONSE_INVALID");
   return { version: row.version, status: row.status as PublishedContentDocument["status"], locales: row.locales as Record<string, Record<string, unknown>>, revision, hasPublishedVersion: row.hasPublishedVersion === true || row.status === "PUBLISHED", source: typeof row.source === "string" ? row.source : undefined, configKey: typeof row.configKey === "string" ? row.configKey : undefined };
 }
+
+function normalizeRankHow(raw: unknown): PublishedContentDocument {
+  const row = raw as { revision?: unknown } | null;
+  if (row?.revision != null && typeof row.revision !== "number") throw new Error("PUBLISHED_CONTENT_RESPONSE_INVALID");
+  return normalize(raw);
+}
+
 function normalizeHow(raw: unknown): PublishedHowContentDocument {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("HOW_CONTENT_RESPONSE_INVALID");
   const row = raw as Record<string, unknown>;
@@ -35,8 +42,17 @@ function normalizeHow(raw: unknown): PublishedHowContentDocument {
 
 export async function fetchDeveloperDocsAdmin() { return normalize(await request<unknown>("/api/admin/developer/docs")); }
 export async function updateDeveloperDocsAdmin(document: Pick<PublishedContentDocument, "version" | "status" | "locales" | "revision">, reason: string) { return normalize(await request<unknown>("/api/admin/developer/docs", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...document, expectedRevision: document.revision, revision: undefined, reason }) })); }
-export async function fetchRankHowPolicyAdmin() { return normalize(await request<unknown>("/api/admin/teams/rank-policy")); }
-export async function updateRankHowPolicyAdmin(document: Pick<PublishedContentDocument, "version" | "status" | "locales" | "revision">, reason: string) { return normalize(await request<unknown>("/api/admin/teams/rank-policy", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...document, expectedRevision: document.revision, revision: undefined, reason }) })); }
+export async function fetchRankHowPolicyAdmin() { return normalizeRankHow(await request<unknown>("/api/admin/teams/rank-policy")); }
+export async function updateRankHowPolicyAdmin(
+  { version, status, locales, revision }: Pick<PublishedContentDocument, "version" | "status" | "locales" | "revision">,
+  reason: string,
+) {
+  return normalizeRankHow(await request<unknown>("/api/admin/teams/rank-policy", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version, status, locales, expectedRevision: revision, reason }),
+  }));
+}
 export async function fetchHowContentAdmin() { return normalizeHow(await request<unknown>("/api/admin/content/how-it-works")); }
 export async function fetchPrivacyPolicyAdmin() { return normalize(await request<unknown>("/api/admin/content/privacy-policy")); }
 export async function updatePrivacyPolicyAdmin(document: Pick<PublishedContentDocument, "version" | "status" | "locales" | "revision">, reason: string) { return normalize(await request<unknown>("/api/admin/content/privacy-policy", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...document, expectedRevision: document.revision, revision: undefined, reason }) })); }
