@@ -17,7 +17,7 @@ import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
 type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip: string };
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */
 const STATUS_VIEW: Record<string, StatusView> = {
-  ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。" },
+  ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。不用处理。" },
   FROZEN: { label: "冻结", tone: "warn", icon: Snowflake, tip: "冻结：不能登录 App，待处理的提现一起冻结。原因和处理到「账户操作」看。" },
   RESTRICTED: { label: "受限", tone: "warn", icon: Lock, tip: "受限：部分功能受限。原因和处理到用户详情、「账户操作」看。" },
   BANNED: { label: "封禁", tone: "danger", icon: OctagonX, tip: "封禁：账户已封禁。原因和处理到用户详情、「账户操作」看。" },
@@ -26,7 +26,7 @@ const STATUS_VIEW: Record<string, StatusView> = {
 const STATUS_UNKNOWN: StatusView = { label: "状态未知", tone: "warn", icon: CircleHelp, tip: "状态未知：暂时无法确认账户状态。到用户详情核对。" };
 export const statusView = (value: unknown) => STATUS_VIEW[String(value ?? "").toUpperCase()] ?? STATUS_UNKNOWN;
 
-/** 「状态 · 等级」一格：状态图标（可聚焦，悬停看意思）+「L1 · V2」（普通档）。 */
+/** 「状态 · 等级」一格：状态图标（悬停、点击或 Enter 看意思）+「L1 · V2」（普通档）。 */
 export function StatusLevelCell({ status, level }: { status: unknown; level: string }) {
   const view = statusView(status);
   const Icon = view.icon;
