@@ -2181,7 +2181,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
         else if (result) toast(`已确认：${record.label}，${f4ApprovalResultText(result)}`, result.status === "NOT_EXECUTED" ? "info" : "success");
         else if (f4Payout) toast(`已确认：${record.target} 已批准，${F4_RESULT_UNREADABLE}`, "info");
-        else if (record.kind !== "export" && record.kind !== "retention") toast(`已确认：${record.label}${sealed ? "，这版已封存" : "已生效"}`, "success");
+        // 决定类和「查询原操作」同一句「已确认：单号 已批准」：批准不等于生效，草稿批准后只建草稿、排程到点才生效（OP-61、DT-13）。
+        else if (isDecisionKind(record.kind)) toast(`${DECISION_DONE(DECISION_VERB[record.kind], record.target)}${sealed ? "，这版已封存" : ""}`, "success");
+        else if (record.kind !== "export" && record.kind !== "retention") toast(`已确认：${record.label}已生效`, "success");
       } else notePending(record, "重试的结果仍然未知，原记录继续保留。");
     } catch (cause) {
       if (record.kind === "export") {
