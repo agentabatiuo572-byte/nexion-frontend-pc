@@ -2068,7 +2068,25 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
             const chosen = value[f.key] ?? (f.mustChoose ? "" : f.options?.[0]) ?? "";
             const typed = searchTyping[f.key];
             const optionText = (option: string) => f.optionLabels?.[option] ?? option;
-            if (f.inputKind === "multi-select") return <div key={f.key} style={f.wide ? { gridColumn: "1 / -1" } : undefined}>{multiSelect(f.key, f.label, f.options ?? [], `multi-select-${f.key}`, f.optionLabels, f.searchable, f.current, f.showDiff)}</div>;
+            // 要搜索、要看增删的长列表（CP-58，如国家）仍用 multiSelect；固定的几项是勾选组（CP-59）。取值照旧按勾选先后用逗号连起来。
+            if (f.inputKind === "multi-select" && (f.searchable || f.showDiff)) return <div key={f.key} style={f.wide ? { gridColumn: "1 / -1" } : undefined}>{multiSelect(f.key, f.label, f.options ?? [], `multi-select-${f.key}`, f.optionLabels, f.searchable, f.current, f.showDiff)}</div>;
+            if (f.inputKind === "multi-select") {
+              const picked = (value[f.key] ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+              const options = f.options ?? [];
+              return (
+                <div key={f.key} className="rd-form-field" style={span} data-proof={`multi-select-${f.key}`}>
+                  <RdCheckGroup legend={<span>{f.label}{f.required !== false ? <span className="rd-form-required" aria-hidden="true">*</span> : <span className="rd-form-hint">选填</span>}</span>}
+                    explain={f.explain} help={options.length === 0 ? "当前没有可选项" : help}>
+                    {options.map((option) => (
+                      <RdCheck key={option} label={f.optionLabels?.[option] ?? option} checked={picked.includes(option)}
+                        onChange={() => set(f.key, (picked.includes(option) ? picked.filter((item) => item !== option) : [...picked, option]).join(","))} />
+                    ))}
+                  </RdCheckGroup>
+                  {warning && <RdFieldWarning>{warning}</RdFieldWarning>}
+                  {error && <div role="alert" className="rd-form-error">{error}</div>}
+                </div>
+              );
+            }
             if (f.inputKind === "checkbox") return (
               <div key={f.key} className="rd-form-field" style={span}>
                 <RdCheck id={id} label={<>{f.label}{f.required === false && <span className="rd-form-hint">选填</span>}</>} explain={f.explain} help={help} required={f.required !== false} aria-required={f.required !== false} aria-invalid={error ? true : undefined} checked={value[f.key] === "true"} onChange={(e) => set(f.key, e.target.checked ? "true" : "")} />
