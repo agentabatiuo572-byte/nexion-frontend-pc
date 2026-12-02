@@ -48,6 +48,8 @@ import {
   type LRegulatoryOptions,
 } from "@/lib/admin/l-client";
 import { downloadD4BillsCsv } from "@/lib/admin/d-client";
+import { isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
+import { financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { LCtx } from "./types";
@@ -222,6 +224,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const [taskLoading, setTaskLoading] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [ledgerExporting, setLedgerExporting] = useState(false);
+  const [ledgerMaskingResult, setLedgerMaskingResult] = useState<Awaited<ReturnType<typeof downloadD4BillsCsv>>>();
   const [regulatoryOptions, setRegulatoryOptions] = useState<LRegulatoryOptions | null>(null);
   const [regulatoryLoading, setRegulatoryLoading] = useState(false);
   const [regulatoryError, setRegulatoryError] = useState<string | null>(null);
@@ -237,6 +240,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const listRef = useRef<HTMLDivElement>(null);
   const session = useAdminAuth((state) => state.session);
   const owner = session ? String(session.adminId) : "";
+  const { canSelectMasking, refreshMaskingOptions } = useFinanceExportMasking(owner, "D4_BILLS");
   const currentContext = useRef(ctx);
   currentContext.current = ctx;
   const actionBusy = useRef(false);
@@ -389,7 +393,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const sendTaskRerun = async (task: LExportTask, reason: string, original?: PendingL5Task) => {
     if (actionBusy.current) throw new Error(formatAdminApiError("L5_TASK_BUSY", "L5_TASK_BUSY"));
     const auth = useAdminAuth.getState().session;
-    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, task.reportType, task.pii)) {
+    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, task.reportType, task.pii)
+      || task.pii && task.maskingPolicy === "NONE" && auth.role?.toLowerCase() !== "superadmin") {
       throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
     }
     let record = l5TaskCommands.list().find(item => item.owner === owner && item.task.id === task.id);
@@ -426,11 +431,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setBusyTask(task.id);
     try {
       try {
-        await submitL5TaskRerun(record.task.id, record.request, record.commandKey);
+        const expectedPolicy = record.task.maskingPolicy ?? (record.task.mask === "masked" ? "MASKED" : record.task.mask === "partial" ? "PARTIAL" : undefined);
+        await submitL5TaskRerun(record.task.id, record.request, record.commandKey, expectedPolicy);
       } catch (error) {
+        const modeForbidden = isUnmaskedFinanceExportForbidden(error);
+        if (modeForbidden) refreshMaskingOptions();
         const failure = error as { httpStatus?: number; apiCode?: number; reasonCode?: string };
-        const rejected = original || isNetworkTree(task) ? isExplicitRejection(error)
-          : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode);
+        const rejected = modeForbidden || (original || isNetworkTree(task) ? isExplicitRejection(error)
+          : !failure.reasonCode?.startsWith("IDEMPOTENCY_") && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode));
         if (rejected) {
           if (original) l5TaskCommands.markReplayRejected(record.fingerprint, record.commandKey, displayAdminError(error));
           else l5TaskCommands.forget(record.fingerprint, record.commandKey);
@@ -524,12 +532,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   });
   const recoveryIds = new Set(recoveryRows.map((row) => row.reportId));
 
-  const downloadLedger = async (reason: string) => {
+  const downloadLedger = async (reason: string, masked?: boolean) => {
     requireNewExport("ledger");
     setLedgerExporting(true);
+    setLedgerMaskingResult(undefined);
     try {
-      await downloadD4BillsCsv({}, reason);
+      setLedgerMaskingResult(await downloadD4BillsCsv({}, reason, masked));
       toast("8 类账单明细已下载（最多 10 万行，已隐藏隐私）");
+    } catch (error) {
+      if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions();
+      throw error;
     } finally {
       setLedgerExporting(false);
     }
@@ -558,7 +570,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     reasonPlaceholder: "写这份账单给谁、做什么用，例如：月度对账工单号",
     reasonMin: 8,
     reasonMax: 200,
-    run: (reason) => downloadLedger(reason),
+    run: (reason, _newValue, businessValue) => downloadLedger(reason, financeExportMaskingChoice(canSelectMasking, businessValue?.masked)),
   });
   const newExport = () => ctx.openActionConfirm({ briefKind: "export",
     action: "导出汇总数据",
@@ -810,10 +822,20 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const l3Name = pageName(L3_PAGE, "财务报表");
   const downloadTask = async (t: LExportTask) => {
     const auth = useAdminAuth.getState().session;
-    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, t.reportType, t.pii)) {
+    if (!auth || String(auth.adminId) !== owner || !canAccessBiReportType(auth.role, auth.authorities, t.reportType, t.pii)
+      || t.pii && t.maskingPolicy === "NONE" && auth.role?.toLowerCase() !== "superadmin") {
       throw new Error(formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED"));
     }
-    const file = isNetworkTree(t) ? await downloadL4NetworkSnapshot(t.id) : await ctx.biActions?.downloadReport(t.id);
+    const policy = t.maskingPolicy;
+    let file: Awaited<ReturnType<typeof downloadL4NetworkSnapshot>> | undefined;
+    try {
+      file = isNetworkTree(t)
+        ? await downloadL4NetworkSnapshot(t.id, policy === "DECRYPTED" ? undefined : policy)
+        : await ctx.biActions?.downloadReport(t.id, t.pii && policy === "NONE" ? policy : undefined);
+    } catch (error) {
+      if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions();
+      throw error;
+    }
     if (!file || !file.blob.type.toLowerCase().includes("text/csv")) throw new Error(formatAdminApiError("L5_DOWNLOAD_RESPONSE_INVALID", "L5_DOWNLOAD_RESPONSE_INVALID"));
     downloadBlob(file.blob, file.fileName);
     toast(`${t.id} 开始下载`);

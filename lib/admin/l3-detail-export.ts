@@ -9,11 +9,12 @@ export type L3DetailRequest = {
   timeRange: string;
   fields: string;
   piiLevel: "HIGH_PII";
-  maskPolicy: "MASKED";
+  maskPolicy: "MASKED" | "NONE";
   recipient: string;
   ticket: string;
   reason: string;
   operator: string;
+  masked?: boolean;
 };
 
 export type PendingL3Detail = PendingMutationRecord & {
@@ -32,7 +33,9 @@ export const l3DetailCommands = createPendingMutationStore<PendingL3Detail>({
     const request = record.request;
     return typeof record.owner === "string" && record.owner.length > 0
       && !!request && typeof request === "object" && !Array.isArray(request)
-      && request.exportType === "财务资金明细" && request.piiLevel === "HIGH_PII" && request.maskPolicy === "MASKED"
+      && request.exportType === "财务资金明细" && request.piiLevel === "HIGH_PII"
+      && (request.masked === undefined || typeof request.masked === "boolean")
+      && request.maskPolicy === (request.masked === false ? "NONE" : "MASKED")
       && typeof request.timeRange === "string" && /^\d{4}-\d{2}-\d{2}\/\d{4}-\d{2}-\d{2}$/.test(request.timeRange)
       && typeof request.fields === "string" && request.fields.length > 0
       && request.fields.split(",").every(field => L3_FINANCE_DETAIL_FIELDS.includes(field as typeof L3_FINANCE_DETAIL_FIELDS[number]))

@@ -14,6 +14,7 @@ import {
   useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import {
   downloadD4BillsCsv,
@@ -32,6 +33,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { d4SubtypeCode, formatD4Remark, formatD4Subtype } from "@/lib/admin/d4-ledger-display";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
+import { financeExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
 
 const BILL_TYPES: ReadonlyArray<readonly [D4BillType | "", string]> = [
   ["", "全部"],
@@ -217,6 +219,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const canGlobalRead = isSuperAdmin || authorities.includes("finance_d4_read");
   const canUserRead = canGlobalRead || authorities.includes("finance_d4_user_read");
   const canExport = isSuperAdmin || authorities.includes("finance_d4_export");
+  const { canSelectMasking, refreshMaskingOptions } = useFinanceExportMasking(canExport && session ? String(session.adminId) : undefined, "D4_BILLS");
+  const [exportMaskingResult, setExportMaskingResult] = useState<Awaited<ReturnType<typeof downloadD4BillsCsv>>>();
   const tabIds = useTabIds();
 
   const [view, setView] = useState<View>(initial.view);
@@ -476,18 +480,24 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   // A failed export rejects into the confirm dialog, which stays open with the reason; the loaded bills are unaffected.
   const exportApplied: Applied = canGlobalRead ? applied
     : { userId: selectedUserId ?? undefined, keyword: "", status: "", from: applied.from, to: applied.to };
-  const exportCsv = async (reason: string) => {
+  const exportCsv = async (reason: string, masked?: boolean) => {
     const current = useAdminAuth.getState().session;
     const globalRead = current?.role === "superadmin" || current?.authorities.includes("finance_d4_read");
     if (!current || current.adminId !== session?.adminId
       || !(current.role === "superadmin" || current.authorities.includes("finance_d4_export"))
       || (canGlobalRead ? !globalRead : !selectedUserId || !canUserRead
         || !current.authorities.includes("finance_d4_user_read") && !globalRead)) throw new Error("ADMIN_PERMISSION_DENIED");
-    await downloadD4BillsCsv(
-      canGlobalRead ? { type, ...applied, bizNo: exactBizNo, keyword: exactBizNo ? undefined : applied.keyword }
-        : { userId: selectedUserId!, from: applied.from, to: applied.to },
-      reason,
-    );
+    setExportMaskingResult(undefined);
+    try {
+      setExportMaskingResult(await downloadD4BillsCsv(
+        canGlobalRead ? { type, ...applied, bizNo: exactBizNo, keyword: exactBizNo ? undefined : applied.keyword }
+          : { userId: selectedUserId!, from: applied.from, to: applied.to },
+        reason, masked,
+      ));
+    } catch (error) {
+      if (isUnmaskedFinanceExportForbidden(error)) refreshMaskingOptions();
+      throw error;
+    }
     ctx.toast("账单 CSV 已下载", "success");
   };
   const requestExport = () => ctx.openActionConfirm({ briefKind: "export",
@@ -505,7 +515,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     statedBrief: { impact: "这次导出记入操作记录。", check: "核对导出内容，理由写明导出依据或工单号。" },
     effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     confirmLabel: "确认导出",
-    run: (reason) => exportCsv(reason),
+    run: (reason, _newValue, businessValue) => exportCsv(reason, financeExportMaskingChoice(canSelectMasking, businessValue?.masked)),
   });
   const exportBlocked = !canGlobalRead ? !selectedUserId ? "还没选用户"
     : userLoading ? "账单还在读取，读完再导出"
