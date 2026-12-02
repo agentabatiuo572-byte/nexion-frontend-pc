@@ -15,7 +15,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchRankHowPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
-import { pendingF1RankHow, publishF1RankHowDraft, queryF1RankHow, readF1RankHowDraftForPublish, saveF1RankHowDraft, type F1RankHowComparison } from "@/lib/admin/f1-rank-how-save";
+import { pendingF1RankHow, publishF1RankHowDraft, queryF1RankHow, rankHowAppUsesDefault, readF1RankHowDraftForPublish, saveF1RankHowDraft, type F1RankHowComparison } from "@/lib/admin/f1-rank-how-save";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import type { F1VRankRow } from "@/lib/admin/f1-client";
 
@@ -232,7 +232,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   /* 操作栏：左边一句现在的状态，右边「保存草稿」「发布」，位置不变只变能不能点（OP-126）。修订号 0 是内置默认内容，保存过草稿才能发布。 */
   const builtIn = baseline?.revision === 0;
   const legacyAt = baseline && baseStatus === "DRAFT" && !builtIn ? rankHowPublishIssue(baseline) : undefined;
-  const appReads = baseline?.hasPublishedVersion ? "仍是上一次发布的版本" : "是内置默认说明";
+  const appReads = baseline && rankHowAppUsesDefault(baseline) ? "是内置默认说明" : "仍是上一次发布的版本";
   const busyReason = unknown ? "保存结果未知，请先重新读取核对" : loading ? "正在加载" : undefined;
   const barNote = unknown ? undefined
     : hasChanges ? "有没保存的改动。保存草稿不改 App 正在读的版本，保存后才能发布。"
@@ -275,7 +275,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
 
   return (
     <Panel data-testid={`published-content-${KIND}`} title="App 等级说明" icon={BookOpenText} tone="role-4"
-      sub={document ? (document.hasPublishedVersion ? "App 读的是最近一次发布的版本" : "还没发布过，App 读的是内置默认说明") : undefined}
+      sub={baseline ? (rankHowAppUsesDefault(baseline) ? "还没发布过，App 读的是内置默认说明" : "App 读的是最近一次发布的版本") : undefined}
       explain="App「等级怎么升」页面的说明文字，按语言分开写。保存草稿不替换 App 正在读的版本；发布只发已保存的草稿，App 下一次读取成功就换成新内容，缺用户的语言或缺固定段落时可能显示不全。都直接生效，不走审批。"
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void (unknown ? checkOriginal() : refresh())}>刷新</Button>}>
       {unknown && <Notice tone="warn" title="保存结果未知" actionBelow
@@ -383,7 +383,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
               {confirmError && <Notice tone="danger" title="没发布成功">{confirmError}</Notice>}
               <Facts>
                 <Fact k="发布的草稿">{`版本 ${readback.saved.version.trim() || "—"} · ${localeNames(readback.saved)}`}</Fact>
-                <Fact k="App 上"><Change from={readback.saved.hasPublishedVersion ? "上一次发布的版本" : "内置默认说明"} to="这份草稿" /></Fact>
+                <Fact k="App 上"><Change from={rankHowAppUsesDefault(readback.saved) ? "内置默认说明" : "上一次发布的版本"} to="这份草稿" /></Fact>
                 {readback.state === "reading" ? <Fact k="读回核对">正在读回已保存的草稿</Fact>
                   : readback.state === "matched" ? <Fact k="读回核对" tone="ok">{`刚读回的草稿和保存的一致 · 修订号 ${readback.current.revision}`}</Fact>
                     : readback.state === "changed" ? <Fact k="读回核对" tone="warn">{readback.current.revision !== readback.saved.revision ? `修订号对不上：${readback.saved.revision} → ${readback.current.revision}` : `修订号 ${readback.current.revision} 相同，内容对不上`}</Fact>
