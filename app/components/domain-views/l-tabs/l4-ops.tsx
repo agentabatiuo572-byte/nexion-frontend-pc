@@ -301,23 +301,25 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       if (result.rowCount !== record.result.rowCount || record.result.status === "READY" && result.status === "PENDING_CONFIRM") {
         throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
-      if (result.status === "FAILED") {
+      const priorPolicy = record.result.maskingPolicy;
+      const downloadBlocked = record.result.downloadBlocked || result.downloadBlocked;
+      const conflict = downloadBlocked || (!!priorPolicy && !!result.maskingPolicy && result.maskingPolicy !== priorPolicy);
+      const masking = financeExportMaskingResult(record.request.masked, downloadBlocked ? "NONE" : priorPolicy ?? result.maskingPolicy,
+        conflict ? "conflict" : result.maskingStatus);
+      if (result.status === "FAILED" && masking.maskingStatus === "confirmed") {
         settleTreeFailure(record, { ...result, status: "FAILED" });
         await latestContext.current.reloadBi?.();
         return;
       }
       if (result.status === "EXPIRED" || result.status === "PENDING" || result.status === "GENERATING") {
-        saveTree({ ...record, reportStatus: result.status });
+        saveTree({ ...record, result: { ...record.result, ...masking, downloadBlocked }, reportStatus: result.status });
         return;
       }
-      const priorPolicy = record.result.maskingPolicy;
-      const conflict = !!priorPolicy && !!result.maskingPolicy && result.maskingPolicy !== priorPolicy;
-      const masking = financeExportMaskingResult(record.request.masked, priorPolicy ?? result.maskingPolicy,
-        conflict ? "conflict" : result.maskingStatus);
-      saveTree({ ...record, result: { ...result, ...masking, status: result.status }, reportStatus: undefined });
+      saveTree({ ...record, result: { ...result, ...masking, downloadBlocked, status: result.status }, reportStatus: undefined });
       // The snapshot read does not prove the outcome of a lost grant response.
       // Keep that stage and its evidence; never issue a token from this query.
       await latestContext.current.reloadBi?.();
+      if (masking.maskingStatus !== "confirmed") return;
       ctx.toast(result.status === "PENDING_CONFIRM" ? "已提交，系统升级后自动变成可下载" : `已重新读取报表 ${result.reportId}：已就绪，${count(result.rowCount)} 行`, "success");
     } catch (error) {
       ctx.toast(displayAdminReadError(error), "error");
@@ -330,6 +332,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
   const treeGrant = pendingTree?.result ? l4NetworkGrantRecovery(pendingTree.result.reportId) : undefined;
   const treeGrantMaskingStatus = treeGrant?.maskingStatus;
   const treeReportMaskingStatus = pendingTree?.result?.maskingStatus;
+  const treeDownloadBlocked = pendingTree?.result?.downloadBlocked === true;
   const treeSubmissionBlocked = !!pendingTree;
   const treeStatusBlock = (record: PendingL4NetworkExport) => record.reportStatus === "EXPIRED" ? RETRY_EXPIRED_TEXT
     : record.reportStatus ? "团队关系明细正在生成，请稍后点「查询报表」。" : undefined;
@@ -495,7 +498,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
               throw error;
             }
             if (!isCurrent()) return;
-            if (result.status === "FAILED") {
+            if (result.status === "FAILED" && result.maskingStatus === "confirmed") {
               settleTreeFailure(record, result);
               ctx.closeActionConfirm?.();
               await latestContext.current.reloadBi?.();
@@ -503,6 +506,10 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
             }
             record = saveTree({ ...record, result });
             setTreeDraft(null);
+            if (result.maskingStatus !== "confirmed") {
+              ctx.closeActionConfirm?.();
+              return;
+            }
           }
           if (record.result?.status === "PENDING_CONFIRM") {
             // 页面上方的旧回执条已经写了这句，不再弹短提示（ST-57）。

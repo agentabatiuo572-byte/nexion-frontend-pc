@@ -30,13 +30,14 @@ import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
 import { RETRY_REJECTED_LABEL, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { VerifiedReleaseButton } from "../verified-release";
 import { useExportReplayRelease } from "./use-export-replay-release";
-import { downloadL4NetworkSnapshot, l4NetworkGrantRecovery } from "@/lib/admin/l4-network-export";
+import { downloadL4NetworkSnapshot, l4NetworkDownloadModeBlock, l4NetworkGrantRecovery } from "@/lib/admin/l4-network-export";
 import { toast as notify } from "@/lib/store/ui";
 import { num, rec, rows, str } from "./live-data";
 import {
   fetchL5ExportAudits,
   fetchL5ExportTasks,
   fetchL5RegulatoryOptions,
+  isL4NetworkMaskingPolicy,
   isLOutcomeUnknownError,
   createL5SummaryReport,
   lBiActions,
@@ -279,6 +280,10 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       const retained = l3DetailCommands.list().find(record => record.owner === owner && record.reportId === task.id)?.masking;
       if (retained?.downloadBlocked || retained?.maskingStatus === "conflict") return "MASKING_CONFLICT";
       if (retained?.maskingStatus === "unconfirmed" || policy !== "NONE" && policy !== "MASKED") return "MASKING_UNCONFIRMED";
+    } else if (isNetworkTree(task)) {
+      const modeBlock = l4NetworkDownloadModeBlock(task.id);
+      if (modeBlock === "conflict") return "MASKING_CONFLICT";
+      if (modeBlock === "unconfirmed" || !isL4NetworkMaskingPolicy(policy)) return "MASKING_UNCONFIRMED";
     } else if (task.pii && policy === undefined) return "MASKING_UNCONFIRMED";
   };
   const taskActionAvailability = (task: LExportTask) => {
@@ -286,12 +291,14 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const grant = isNetworkTree(task) && task.acts.includes("download") ? l4NetworkGrantRecovery(task.id) : undefined;
     const snapshotBlock = task.snapshotAvailable ? undefined : "NO_SNAPSHOT";
     const downloadBlock = access ?? snapshotBlock ?? (!task.acts.includes("download") ? "TASK_STATE" : grant && !grant.downloadToken ? "GRANT_UNKNOWN" : undefined);
+    const maskingStatus = access === "MASKING_CONFLICT" ? "conflict" : access === "MASKING_UNCONFIRMED" ? "unconfirmed"
+      : grant?.maskingStatus ?? taskDownloadMasking[task.id];
     const rerunBlock = access ?? snapshotBlock ?? (!task.acts.includes("retry") ? "TASK_STATE"
       : pendingCommands.some(record => record.task.id === task.id) ? "RERUN_PENDING" : undefined);
     return {
       access,
       grant,
-      download: { allowed: downloadBlock === undefined, reason: downloadBlock, maskingStatus: grant?.maskingStatus ?? taskDownloadMasking[task.id] },
+      download: { allowed: downloadBlock === undefined, reason: downloadBlock, maskingStatus },
       rerun: { allowed: rerunBlock === undefined, reason: rerunBlock },
     };
   };
@@ -883,7 +890,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     let file: { blob: Blob; fileName: string } | undefined;
     try {
       file = isNetworkTree(t)
-        ? await downloadL4NetworkSnapshot(t.id, policy === "DECRYPTED" ? undefined : policy)
+        ? await downloadL4NetworkSnapshot(t.id, isL4NetworkMaskingPolicy(policy) ? policy : undefined)
         : await ctx.biActions?.downloadReport(t.id, financePolicy);
     } catch (error) {
       if (isCurrent()) {

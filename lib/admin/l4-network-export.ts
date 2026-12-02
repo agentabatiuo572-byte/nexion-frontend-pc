@@ -41,15 +41,20 @@ export const l4NetworkCommands = createPendingMutationStore<PendingL4NetworkExpo
       && Number.isSafeInteger(record.relationships) && record.relationships >= 0
       && (result === undefined || !!result && typeof result === "object" && !Array.isArray(result)
         && typeof result.reportId === "string" && /^L4TREE-[A-Z0-9]{8}$/.test(result.reportId)
-        && (result.status === "READY" || result.status === "PENDING_CONFIRM")
+        && (result.status === "READY" || result.status === "PENDING_CONFIRM"
+          || result.status === "FAILED" && (result.maskingStatus === "unconfirmed" || result.maskingStatus === "conflict"))
         && Number.isSafeInteger(result.rowCount) && result.rowCount > 0
         && result.rowCount <= 100_000 && result.containsPii === true
-        && isL4NetworkMaskingPolicy(result.maskingPolicy, request.masked) && result.downloadTtlHours === 24)
+        && (result.maskingPolicy === undefined || isL4NetworkMaskingPolicy(result.maskingPolicy))
+        && (result.downloadBlocked === undefined
+          ? result.maskingPolicy !== "NONE" || request.masked === false
+          : result.downloadBlocked === true && request.masked !== false && result.maskingPolicy === "NONE" && result.maskingStatus === "conflict")
+        && result.downloadTtlHours === 24)
       && (record.grantRequested === undefined || typeof record.grantRequested === "boolean")
       && (result?.maskingStatus === undefined || ["confirmed", "unconfirmed", "conflict"].includes(result.maskingStatus))
       && (record.reportStatus === undefined || !!result && ["PENDING", "GENERATING", "EXPIRED"].includes(record.reportStatus))
       && (record.downloadToken === undefined || typeof record.downloadToken === "string" && record.downloadToken.length > 0)
-      && (!record.grantRequested || result?.status === "READY")
+      && (!record.grantRequested || result?.status === "READY" || result?.status === "FAILED")
       && (record.downloadToken === undefined || record.grantRequested === true);
   },
 });
@@ -78,8 +83,21 @@ const grants = createPendingMutationStore<NetworkGrant>({
     && (record.downloadToken === undefined || typeof record.downloadToken === "string" && record.downloadToken.length > 0)
     && (record.tokenExpiresAt === undefined || !!record.downloadToken && Number.isFinite(record.tokenExpiresAt))
     && (record.maskingStatus === undefined || !!record.downloadToken && ["confirmed", "unconfirmed", "conflict"].includes(record.maskingStatus))
-    && (record.grantPolicy === undefined || ["NONE", "MASKED", "PARTIAL"].includes(record.grantPolicy)),
+    && (record.grantPolicy === undefined || isL4NetworkMaskingPolicy(record.grantPolicy)),
 });
+
+function networkCommandForReport(reportId: string) {
+  return l4NetworkCommands.list().find(record => record.result?.reportId === reportId);
+}
+
+function networkModeBlock(result: LNetworkTreeExportResult | undefined) {
+  if (result?.downloadBlocked || result?.maskingStatus === "conflict") return "conflict";
+  if (result?.maskingStatus === "unconfirmed") return "unconfirmed";
+}
+
+export function l4NetworkDownloadModeBlock(reportId: string) {
+  return networkModeBlock(networkCommandForReport(reportId)?.result);
+}
 
 export function l4NetworkGrantRecovery(reportId: string): NetworkGrant | undefined {
   const legacy = l4NetworkCommands.list().find(record => record.result?.reportId === reportId && record.grantRequested);
@@ -93,7 +111,9 @@ const modeError = (status: "unconfirmed" | "conflict") => new FinanceExportModeE
 export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: LNetworkMaskingPolicy) {
   const isCurrent = captureFinanceExportSession();
   assertFinanceExportSession(isCurrent);
-  const original = l4NetworkCommands.list().find(record => record.result?.reportId === reportId);
+  const original = networkCommandForReport(reportId);
+  const modeBlock = networkModeBlock(original?.result);
+  if (modeBlock) throw modeError(modeBlock);
   let expectedPolicy = original?.result?.maskingPolicy ?? taskPolicy;
   if (taskPolicy && expectedPolicy !== taskPolicy) throw modeError("conflict");
   let priorGrant = l4NetworkGrantRecovery(reportId);
@@ -111,16 +131,15 @@ export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: L
     priorGrant = undefined;
   }
 
-  if (!expectedPolicy || (original?.result?.maskingStatus && original.result.maskingStatus !== "confirmed")
-    || (priorGrant?.maskingStatus && priorGrant.maskingStatus !== "confirmed")) {
+  if (!expectedPolicy || (priorGrant?.maskingStatus && priorGrant.maskingStatus !== "confirmed")) {
     const report = await fetchL5ExportTask(reportId).catch(() => undefined);
     assertFinanceExportSession(isCurrent);
     if (!report) throw modeError("unconfirmed");
     const actual = report.maskingPolicy;
-    const masked = original ? original.request.masked : expectedPolicy === "NONE" ? false : true;
     if (!report.supported || !report.pii || report.reportType.trim().toUpperCase() !== "NETWORK_TREE" || report.st !== "READY" || !report.snapshotAvailable
-      || (expectedPolicy && actual !== expectedPolicy) || (actual && !isL4NetworkMaskingPolicy(actual, masked))) throw modeError("conflict");
-    if (actual !== "PARTIAL" && actual !== "MASKED" && actual !== "NONE") throw modeError("unconfirmed");
+      || (original && report.scope !== `period=${original.request.period};depth=${original.request.depth}`)) throw modeError("conflict");
+    if (!isL4NetworkMaskingPolicy(actual)) throw modeError("unconfirmed");
+    if ((expectedPolicy && actual !== expectedPolicy) || (original && original.request.masked !== false && actual === "NONE")) throw modeError("conflict");
     expectedPolicy = actual;
     // A received but unverified token is never used. Verify the existing snapshot before replacing it.
     if (priorGrant?.maskingStatus && priorGrant.maskingStatus !== "confirmed") {
@@ -157,7 +176,7 @@ export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: L
     assertFinanceExportSession(isCurrent);
     if (typeof grant.downloadToken !== "string" || !grant.downloadToken) throw new LOutcomeUnknownError(downloadError("L4_TREE_GRANT_UNKNOWN"));
     const policy = normalizeFinanceMaskingPolicy(grant.maskingPolicy);
-    const grantPolicy = policy === "NONE" || policy === "MASKED" || policy === "PARTIAL" ? policy : undefined;
+    const grantPolicy = isL4NetworkMaskingPolicy(policy) ? policy : undefined;
     const maskingStatus = grant.reportId !== reportId || grant.containsPii !== true || policy === "DECRYPTED"
       || (grantPolicy && grantPolicy !== expectedPolicy) ? "conflict" : grantPolicy ? "confirmed" : "unconfirmed";
     token = grant.downloadToken;

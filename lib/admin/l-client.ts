@@ -108,8 +108,8 @@ export type LRegulatoryReportInput = {
   ticket: string;
 };
 
-export type LNetworkMaskingPolicy = ExportMasking | "PARTIAL";
-type LReportMaskingPolicy = LNetworkMaskingPolicy | "DECRYPTED";
+export type LNetworkMaskingPolicy = "PARTIAL" | "NONE";
+type LReportMaskingPolicy = ExportMasking | "PARTIAL" | "DECRYPTED";
 
 export type LNetworkTreeExportResult = {
   reportId: string;
@@ -119,6 +119,7 @@ export type LNetworkTreeExportResult = {
   maskingPolicy: LNetworkMaskingPolicy | undefined;
   maskingStatus?: FinanceMaskingStatus;
   maskingFallback?: boolean;
+  downloadBlocked?: true;
   containsPii: boolean;
   downloadTtlHours: number;
 };
@@ -287,7 +288,7 @@ function normalizeReport(row: Record<string, unknown>): LReportView {
     fields: str(row.fields),
     rowCount: num(row.rowCount),
     containsPii: bool(row.containsPii),
-    maskingPolicy: str(row.maskingPolicy, "NONE"),
+    maskingPolicy: str(row.maskingPolicy),
     status: str(row.status, "GENERATING").toUpperCase(),
     note: str(row.note),
     lastAction: str(row.lastAction),
@@ -314,15 +315,17 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
 
 function reportToTask(report: LReportView): LExportTask {
   const status = report.status.toUpperCase();
-  const mask = normalizeReportMaskingPolicy(report.maskingPolicy);
   const normalizedType = report.type.trim().toUpperCase();
+  const policy = normalizeReportMaskingPolicy(report.maskingPolicy);
+  const networkTree = normalizedType === "NETWORK_TREE";
+  const mask = !networkTree || isL4NetworkMaskingPolicy(policy) || policy === "DECRYPTED" ? policy : undefined;
   const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number])
     && status !== "PENDING_SPLIT_CONFIRM" && mask !== "DECRYPTED"
     && report.lastAction !== "B173_SNAPSHOT_RETIRED" && report.reason !== "BI_REPORT_LEGACY_SNAPSHOT_RETIRED"
     && (mask !== "NONE" || !report.containsPii || normalizedType === "FINANCE_AGG" || normalizedType === "NETWORK_TREE");
-  const acts: LExportTask["acts"] = !supported ? []
+  const acts: LExportTask["acts"] = !supported || (networkTree && !isL4NetworkMaskingPolicy(mask)) ? []
     : status === "READY" && report.snapshotAvailable ? ["download"]
-      : normalizedType !== "NETWORK_TREE" && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
+      : !networkTree && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
         : [];
   const explanation = status === "FAILED" && report.reason
     ? formatAdminApiError(report.reason, "生成失败")
@@ -859,7 +862,7 @@ export type L3DetailReceipt = L3DetailMasking & {
   reportId: string; status: string; snapshotAvailable?: boolean; reason?: string; replayed?: boolean;
 };
 
-function l3DetailReceipt(value: unknown, request: L3DetailRequest, outerPolicy?: unknown): L3DetailReceipt {
+function l3DetailReceipt(value: unknown, request: L3DetailRequest, creation?: { maskingPolicy: unknown }): L3DetailReceipt {
   const report = rec(value);
   if (typeof report.reportId !== "string" || !/^EXP-[A-Z0-9]{8}$/.test(report.reportId)
     || report.type !== "FINANCE_AGG" || report.containsPii !== true
@@ -869,12 +872,13 @@ function l3DetailReceipt(value: unknown, request: L3DetailRequest, outerPolicy?:
     || !["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM", "PENDING", "GENERATING", "READY", "EXPIRED", "FAILED"].includes(report.status)) {
     throw new Error(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
   }
-  const policies = [outerPolicy, report.maskingPolicy].filter(value => value !== undefined).map(normalizeFinanceMaskingPolicy);
-  const [policy, nested] = policies;
+  const policy = normalizeFinanceMaskingPolicy(report.maskingPolicy);
+  const outerPolicy = normalizeFinanceMaskingPolicy(creation?.maskingPolicy);
+  const policies = [policy, outerPolicy];
   const downloadBlocked = policies.includes("DECRYPTED") || (request.masked !== false && policies.includes("NONE"))
     || report.status === "PENDING_SPLIT_CONFIRM" || report.lastAction === "B173_SNAPSHOT_RETIRED" || report.reason === "BI_REPORT_LEGACY_SNAPSHOT_RETIRED";
-  const conflict = downloadBlocked || (nested !== undefined && policy !== nested);
-  const maskingPolicy = !conflict && (policy === "MASKED" || policy === "NONE") ? policy : undefined;
+  const conflict = downloadBlocked || (Boolean(policy && outerPolicy) && policy !== outerPolicy);
+  const maskingPolicy = !conflict && (!creation || policy === outerPolicy) && (policy === "MASKED" || policy === "NONE") ? policy : undefined;
   return { reportId: report.reportId, status: report.status,
     ...financeExportMaskingResult(request.masked, maskingPolicy, conflict ? "conflict" : undefined), downloadBlocked,
     snapshotAvailable: typeof report.snapshotAvailable === "boolean" ? report.snapshotAvailable : undefined,
@@ -891,7 +895,7 @@ export async function submitL3FinanceDetail(request: L3DetailRequest, commandKey
   try {
     const created = rec(data?.created);
     if (data?.reportId !== undefined && data.reportId !== created.reportId) throw new Error("L3_DETAIL_RECEIPT_INVALID");
-    return { ...l3DetailReceipt(created, request, data?.maskingPolicy), replayed: data?.replayed === true };
+    return { ...l3DetailReceipt(created, request, { maskingPolicy: data?.maskingPolicy }), replayed: data?.replayed === true };
   } catch {
     // A malformed success receipt cannot settle a command which may have committed.
     throw new LOutcomeUnknownError(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
@@ -1013,15 +1017,18 @@ export type L4NetworkReportReceipt = Omit<LNetworkTreeExportResult, "status"> & 
   status: LNetworkTreeExportResult["status"] | "PENDING" | "GENERATING" | "EXPIRED";
 };
 
-export function isL4NetworkMaskingPolicy(value: unknown, masked: boolean | undefined): value is LNetworkMaskingPolicy | undefined {
-  return value === "PARTIAL" || masked !== undefined && value === "MASKED"
-    || masked === false && (value === "NONE" || value === undefined);
+export function isL4NetworkMaskingPolicy(value: unknown): value is LNetworkMaskingPolicy {
+  return value === "PARTIAL" || value === "NONE";
 }
 
 function l4NetworkMasking(value: unknown, masked: boolean | undefined) {
   const policy = normalizeFinanceMaskingPolicy(value);
-  if (isL4NetworkMaskingPolicy(policy, masked)) return financeExportMaskingResult(masked, policy);
-  if (masked === false && policy !== "DECRYPTED") return financeExportMaskingResult<LNetworkMaskingPolicy>(masked, undefined);
+  if (policy === "DECRYPTED") return undefined;
+  const downloadBlocked: true | undefined = policy === "NONE" && masked !== false ? true : undefined;
+  return {
+    ...financeExportMaskingResult(masked, isL4NetworkMaskingPolicy(policy) ? policy : undefined, downloadBlocked ? "conflict" : undefined),
+    downloadBlocked,
+  };
 }
 
 export async function fetchL4NetworkReport(

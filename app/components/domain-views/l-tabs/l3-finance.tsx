@@ -146,7 +146,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       syncDetail();
       return;
     }
-    if (receipt.status === "READY" && (receipt.snapshotAvailable || masking.downloadBlocked) && masking.maskingStatus !== "confirmed") {
+    if (receipt.status === "READY" && masking.maskingStatus !== "confirmed") {
       l3DetailCommands.remember(record.fingerprint, record.commandKey, {
         owner: record.owner, request: record.request, reportId: receipt.reportId, masking,
       });
