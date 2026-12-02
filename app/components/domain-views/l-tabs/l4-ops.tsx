@@ -24,7 +24,7 @@ import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation
 import { replayRejectionText, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { VerifiedReleaseButton } from "../verified-release";
 import { useExportReplayRelease } from "./use-export-replay-release";
-import { downloadL4NetworkSnapshot, isL4NetworkDurable, l4NetworkCommands, l4NetworkGrantRecovery, networkReasonLength, type PendingL4NetworkExport } from "@/lib/admin/l4-network-export";
+import { downloadL4NetworkSnapshot, isL4NetworkDurable, l4NetworkCommands, l4NetworkDownloadModeBlock, l4NetworkGrantRecovery, networkReasonLength, type PendingL4NetworkExport } from "@/lib/admin/l4-network-export";
 import { fetchH1Phases } from "@/lib/admin/h-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { assertFinanceExportSession, captureFinanceExportSession, isUnmaskedFinanceExportForbidden, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
@@ -70,7 +70,7 @@ type TreeFailure = { reportId: string; scope: string; depth: number; reason?: st
 const phaseText = (phase: L4OperationsQuery["phase"], names: Record<string, string> = {}) => (phase === "ALL" ? "全部阶段" : names[phase] ? `${phase} ${names[phase]}` : phase);
 
 const treeHasModeConflict = (record: PendingL4NetworkExport) =>
-  record.result?.downloadBlocked === true || record.result?.maskingStatus === "conflict";
+  !!record.result && l4NetworkDownloadModeBlock(record.result.reportId) === "conflict";
 const treeBlocksCreation = (record: PendingL4NetworkExport) =>
   !treeHasModeConflict(record) && (record.result?.status !== "PENDING_CONFIRM" || record.reportStatus !== undefined);
 
@@ -659,7 +659,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
     // 文件被挡、生成或签发记录的模式没确认或和申请不符：不说「可以下载」，不给「只下载」，只留「查询报表」读同一份。
     const modeIssue = legacy || !report || statusBlock || replayRejected ? undefined
       : treeDownloadBlocked ? "blocked"
-        : treeReportMaskingStatus === "conflict" || treeGrantMaskingStatus === "conflict" ? "conflict"
+        : modeConflict ? "conflict"
           : treeReportMaskingStatus === "unconfirmed" || treeGrantMaskingStatus === "unconfirmed" ? "unconfirmed" : undefined;
     return (
       <Notice tone={legacy ? "neutral" : "warn"} title={legacy ? "已提交，系统升级后自动变成可下载" : !report || statusBlock ? "团队关系明细导出结果未知"
