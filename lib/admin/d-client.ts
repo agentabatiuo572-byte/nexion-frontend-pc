@@ -747,9 +747,18 @@ function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1R
     || (operation === "review-propose" ? message === "CREGIS_REVIEW_CASE_EXISTS" : message === "CREGIS_REVIEW_VERSION_CHANGED"));
 }
 
+function hasD1ReviewRequestBody(record: PersistedPendingMutation): boolean {
+  try {
+    d1Object(JSON.parse(record.body), "reviewCommandBody");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function hasD1ReviewRejection(record: PersistedPendingMutation): record is PersistedPendingMutation & { reviewRejection: D1ReviewRejection } {
   const operation = record.base === "finance" && record.method === "POST" && d1ReviewOperation(record.path);
-  return !!operation && !!record.reviewRejection && isD1ReviewReceiptRejection(operation, record.reviewRejection);
+  return !!operation && !!record.reviewRejection && isD1ReviewReceiptRejection(operation, record.reviewRejection) && hasD1ReviewRequestBody(record);
 }
 
 /** The original path, body and key for reconfirmation and evidence. These rows cannot be replayed. */
@@ -823,7 +832,8 @@ export async function readD1ReviewCommandResult(commandKey: string): Promise<D1R
         d1Invalid("reviewCommandError");
       }
       const rejection = { code: refusal.code, message: d1String(refusal.message, "reviewCommandError") };
-      return { status, result, error: rejection, conclusion: isD1ReviewReceiptRejection(operation, rejection) ? "rejected" : "unknown" };
+      const canReconfirm = isD1ReviewReceiptRejection(operation, rejection) && hasD1ReviewRequestBody(saved);
+      return { status, result, error: rejection, conclusion: canReconfirm ? "rejected" : "unknown" };
     }
     if (error !== undefined) d1Invalid("reviewCommandResult");
     if (status === "NOT_FOUND") return { status, result, conclusion: "not-found" };
