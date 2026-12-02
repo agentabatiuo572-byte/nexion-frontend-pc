@@ -24,6 +24,17 @@ export function financeRerunMaskingConflict(original: LExportTask, current: LExp
   return (expected === "MASKED" || expected === "NONE") && actual !== expected ? actual : undefined;
 }
 
+export function financeRerunState(record: PendingL5Task | undefined, current?: LExportTask) {
+  if (!record || !isFinanceDetailTask(record.task)) return;
+  const requestedPolicy = taskMaskingPolicy(record.task);
+  const conflict = record.rerunMaskingConflict ?? (current && financeRerunMaskingConflict(record.task, current));
+  return {
+    block: conflict ? "MASKING_CONFLICT" as const : "RERUN_PENDING" as const,
+    outcome: record.rerunMaskingConflict ? "MASKING_CONFLICT" as const : "RESULT_UNKNOWN" as const,
+    requestedPolicy: requestedPolicy === "MASKED" || requestedPolicy === "NONE" ? requestedPolicy : undefined,
+  };
+}
+
 export function matchesFinanceRerunSnapshot(original: LExportTask, current: LExportTask) {
   const expected = taskMaskingPolicy(original);
   return (expected === "MASKED" || expected === "NONE") && taskMaskingPolicy(current) === expected

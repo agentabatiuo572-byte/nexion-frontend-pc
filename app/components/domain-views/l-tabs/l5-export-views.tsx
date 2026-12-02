@@ -9,6 +9,7 @@ import { CircleHelp, Clock3, Hourglass, LockKeyhole, LockKeyholeOpen, type Lucid
 import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
+import type { financeRerunState } from "@/lib/admin/l5-task-commands";
 import { businessListTime, businessZone, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 
@@ -127,6 +128,7 @@ export type L5RecoveryItem = {
   expired?: boolean;
   status?: string;
   explanation?: string;
+  financeRerun?: ReturnType<typeof financeRerunState>;
   actions: ReactNode;
 };
 

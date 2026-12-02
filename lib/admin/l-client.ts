@@ -822,6 +822,12 @@ export async function fetchL5ExportTask(reportId: string): Promise<LExportTask> 
   return reportToTask(normalizeReport(raw));
 }
 
+export class L5TaskRerunMaskingConflictError extends OutcomeUnknownError {
+  constructor(readonly actualPolicy: LReportMaskingPolicy) {
+    super(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
+  }
+}
+
 /** L5 sends the stored body once; retries belong to its persisted recovery path. */
 export async function submitL5TaskRerun(
   reportId: string, request: L5TaskActionRequest, commandKey: string, expectedPolicy?: LReportMaskingPolicy,
@@ -853,8 +859,13 @@ export async function submitL5TaskRerun(
   }
   const receipt = rec(payload.data);
   const policy = normalizeReportMaskingPolicy(receipt.maskingPolicy);
-  if (payload.code !== 0 || receipt.reportId !== reportId || receipt.action !== "RERUN"
-    || !["READY", "PENDING_CONFIRM"].includes(String(receipt.status))
+  const sameRerun = payload.code === 0 && receipt.reportId === reportId && receipt.action === "RERUN"
+    && ["READY", "PENDING_CONFIRM"].includes(String(receipt.status));
+  if (sameRerun && request.includeSensitive && receipt.containsPii === true
+    && (expectedPolicy === "MASKED" || expectedPolicy === "NONE") && policy && policy !== expectedPolicy) {
+    throw new L5TaskRerunMaskingConflictError(policy);
+  }
+  if (!sameRerun
     || typeof receipt.containsPii !== "boolean" || !policy || policy === "DECRYPTED"
     || (expectedPolicy !== undefined && (policy !== expectedPolicy || receipt.containsPii !== request.includeSensitive))
     || (receipt.containsPii === true && policy === "NONE" && expectedPolicy !== "NONE")

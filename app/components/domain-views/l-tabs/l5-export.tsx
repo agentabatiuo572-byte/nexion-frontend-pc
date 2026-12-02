@@ -25,7 +25,7 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import {
-  financeRerunMaskingConflict, isFinanceDetailTask, l5TaskCommands, l5TaskCommandOrigin, lReportReadAuthority,
+  financeRerunMaskingConflict, financeRerunState, isFinanceDetailTask, l5TaskCommands, l5TaskCommandOrigin, lReportReadAuthority,
   matchesFinanceRerunSnapshot, queryL5TaskCommand, taskMaskingPolicy, type PendingL5Task,
 } from "@/lib/admin/l5-task-commands";
 import { fundCommandCanConcludeRejected, fundCommandResult } from "@/lib/admin/fund-command-investigation";
@@ -44,6 +44,7 @@ import {
   isL4NetworkMaskingPolicy,
   isLOutcomeUnknownError,
   createL5SummaryReport,
+  L5TaskRerunMaskingConflictError,
   lBiActions,
   submitL5TaskRerun,
   type AdminPage,
@@ -170,6 +171,7 @@ const L5_TASK_FILTERS = [
   { value: "GENERATING", label: "生成中" },
   { value: "READY", label: "已就绪" },
 ] as const;
+const L5_TASK_PAGE_SIZE = 8;
 type L5TaskFilter = typeof L5_TASK_FILTERS[number]["value"];
 const isNetworkTree = (task: LExportTask) => task.reportType.trim().toUpperCase() === "NETWORK_TREE";
 /** 团队关系明细的列名按文件里的叫法翻：V-Rank 是会员等级，团队GMV 是关系记录上的累计量，不是已支付成交额；部分脱敏另有一行写。 */
@@ -302,21 +304,20 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const access = taskAccessBlock(task);
     const grant = isNetworkTree(task) && task.acts.includes("download") ? l4NetworkGrantRecovery(task.id) : undefined;
     const snapshotBlock = task.snapshotAvailable ? undefined : "NO_SNAPSHOT";
-    const financeRerun = l5TaskCommands.list().find(record =>
-      record.owner === owner && record.task.id === task.id && isFinanceDetailTask(record.task));
-    const financeRerunBlock = financeRerun
-      ? (financeRerun.rerunMaskingConflict || financeRerunMaskingConflict(financeRerun.task, task) ? "MASKING_CONFLICT" : "RERUN_PENDING")
-      : undefined;
+    const financeRerun = financeRerunState(l5TaskCommands.list().find(record =>
+      record.owner === owner && record.task.id === task.id), task);
+    const financeRerunBlock = financeRerun?.block;
     const downloadBlock = access ?? financeRerunBlock ?? snapshotBlock
       ?? (!task.acts.includes("download") ? "TASK_STATE" : grant && !grant.downloadToken ? "GRANT_UNKNOWN" : undefined);
     const maskingStatus = access === "MASKING_CONFLICT" || financeRerunBlock === "MASKING_CONFLICT" ? "conflict"
       : access === "MASKING_UNCONFIRMED" ? "unconfirmed"
       : grant?.maskingStatus ?? taskDownloadMasking[task.id];
-    const rerunBlock = access ?? snapshotBlock ?? (!task.acts.includes("retry") ? "TASK_STATE"
+    const rerunBlock = access ?? financeRerunBlock ?? snapshotBlock ?? (!task.acts.includes("retry") ? "TASK_STATE"
       : pendingCommands.some(record => record.task.id === task.id) ? "RERUN_PENDING" : undefined);
     return {
       access,
       grant,
+      financeRerun,
       financeRerunBlock,
       download: { allowed: downloadBlock === undefined, reason: downloadBlock, maskingStatus },
       rerun: { allowed: rerunBlock === undefined, reason: rerunBlock },
@@ -341,6 +342,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskPage = taskPageResult && taskPageResult.source === data
     && taskPageResult.status === filterStatus && taskPageResult.pageNum === taskPageNum
     ? taskPageResult.page : null;
+  const financeRecoveryState = (record: PendingL5Task) => financeRerunState(
+    record, taskPage?.records.find(task => task.id === record.task.id),
+  );
   useEffect(() => {
     if (!data) {
       setTaskPage(null);
@@ -351,7 +355,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setTaskPage(null);
     setTaskLoading(true);
     setTaskError(null);
-    fetchL5ExportTasks(filterStatus, taskPageNum, 8)
+    fetchL5ExportTasks(filterStatus, taskPageNum, L5_TASK_PAGE_SIZE)
       .then((page) => {
         if (!alive) return;
         const clampedPage = clampL5Page(taskPageNum, page.total, page.pageSize);
@@ -453,7 +457,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   })();
   const replayBlock = (record: PendingL5Task) => {
     if (taskAccessBlock(record.task)) return formatAdminApiError("PERMISSION_DENIED", "PERMISSION_DENIED");
-    if (record.rerunMaskingConflict) return formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED");
+    if (financeRecoveryState(record)?.block === "MASKING_CONFLICT") return formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED");
     if (isRetryExpired(record)) return RETRY_EXPIRED_TEXT;
     if (record.replayRejection) return RETRY_REJECTED_TEXT;
     const authority = lReportReadAuthority(record.task.reportType);
@@ -461,6 +465,24 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (!authority || !useAdminAuth.getState().session?.authorities.includes(authority)
       || (query !== "not-found" && query !== "rejected")) return RETRY_QUERY_REQUIRED;
     return undefined;
+  };
+  const rememberRerunMaskingConflict = (record: PendingL5Task, policy: PendingL5Task["rerunMaskingConflict"]) => {
+    if (!policy || record.rerunMaskingConflict) return;
+    l5TaskCommands.remember(record.fingerprint, record.commandKey, { ...record, rerunMaskingConflict: policy });
+    syncCommands();
+  };
+  const releaseTaskAfterReview = (record: PendingL5Task, label: string) => {
+    const isCurrent = captureFinanceExportSession();
+    const hasConflict = financeRerunState(record)?.outcome === "MASKING_CONFLICT";
+    release.ask(record, `重新发起「${label}」`, saved => {
+      rerunReasons.current[saved.task.id] = saved.request.reason;
+      setRecoveryQuery(saved.commandKey);
+      syncCommands();
+    }, record.task.id, saved => {
+      if (!isCurrent() || actionBusy.current || saved.owner !== owner) return false;
+      if (hasConflict) return financeRerunState(saved)?.outcome === "MASKING_CONFLICT";
+      return !!saved.replayRejection && !taskAccessBlock(saved.task) && financeRecoveryState(saved)?.block !== "MASKING_CONFLICT";
+    });
   };
   const sendTaskRerun = async (task: LExportTask, reason: string, original?: PendingL5Task) => {
     if (actionBusy.current) throw new Error(formatAdminApiError("L5_TASK_BUSY", "L5_TASK_BUSY"));
@@ -505,6 +527,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         await submitL5TaskRerun(record.task.id, record.request, record.commandKey, expectedPolicy);
       } catch (error) {
         if (!isCurrent()) return;
+        if (error instanceof L5TaskRerunMaskingConflictError && isFinanceDetailTask(record.task)) {
+          rememberRerunMaskingConflict(record, error.actualPolicy);
+        }
         const modeForbidden = isUnmaskedFinanceExportForbidden(error);
         if (modeForbidden) {
           ctx.closeActionConfirm?.();
@@ -560,16 +585,24 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         if (fundCommandResult(receipt) === "SUCCEEDED" && isFinanceDetailTask(record.task)) {
           const task = await fetchL5ExportTask(record.task.id);
           if (!isCurrent()) return;
-          const conflict = financeRerunMaskingConflict(record.task, task);
-          if (conflict) {
-            l5TaskCommands.remember(record.fingerprint, record.commandKey, { ...record, rerunMaskingConflict: conflict });
-            syncCommands();
-          }
-          if (!matchesFinanceRerunSnapshot(record.task, task)) {
+          rememberRerunMaskingConflict(record, financeRerunMaskingConflict(record.task, task));
+          if (!data || !matchesFinanceRerunSnapshot(record.task, task)) {
             setRecoveryQuery(record.commandKey, "unresolved");
             return;
           }
+          // A matching detail alone cannot clear the record while the list still disagrees.
+          const page = await fetchL5ExportTasks(filterStatus, taskPageNum, L5_TASK_PAGE_SIZE);
+          if (!isCurrent()) return;
+          const listedTask = page.records.find(item => item.id === record.task.id);
+          if (listedTask) rememberRerunMaskingConflict(record, financeRerunMaskingConflict(record.task, listedTask));
+          if (!listedTask || !matchesFinanceRerunSnapshot(record.task, listedTask)) {
+            setRecoveryQuery(record.commandKey, "unresolved");
+            return;
+          }
+          setTaskPage({ source: data, status: filterStatus, pageNum: taskPageNum, page });
         }
+        // A recorded masking conflict is cleared only by verified local release.
+        if (record.rerunMaskingConflict) return;
         l5TaskCommands.forget(record.fingerprint, record.commandKey);
         syncCommands(); refreshRequired.current = true; ctx.closeActionConfirm?.();
         const status = rolledBack ? "CONFIRMED_NOT_EXECUTED" : receipt?.originalStatus;
@@ -596,13 +629,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const expired = isRetryExpired(record);
     const authority = lReportReadAuthority(record.task.reportType);
     const canRead = authActive && !!authority && session?.authorities.includes(authority);
-    const canWrite = taskAccessBlock(record.task) === undefined && !record.rerunMaskingConflict;
+    const financeRerun = financeRecoveryState(record);
+    const canWrite = taskAccessBlock(record.task) === undefined && financeRerun?.block !== "MASKING_CONFLICT";
     const query = recoveryQueries[record.commandKey];
     const rejected = query === "rejected" || query === "rejected-needs-check";
     const replayRejected = !!record.replayRejection;
+    const canRelease = authActive && (financeRerun?.outcome === "MASKING_CONFLICT" || canWrite && replayRejected);
     const label = taskTitle(record.task, exportTypeText);
     return {
       key: record.commandKey, reportId: record.task.id, title: label, submittedAt: record.createdAt,
+      financeRerun,
       expired: expired && !rejected && !replayRejected,
       status: replayRejected ? RETRY_REJECTED_LABEL : query ? QUERY_STATUS[query] : undefined,
       explanation: replayRejected ? `${record.replayRejection} ${RETRY_REJECTED_TEXT}` : rejected
@@ -612,11 +648,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         {rejected && reach(AUDIT_PAGE, "platform_a2_read") && <Link className="rd-link" href={`${AUDIT_PAGE}?domain=L`}>到操作记录与审批核对</Link>}
         {!expired && canWrite && !replayRejected && <Button size="sm" disabled={busyTask === record.task.id} disabledReason={replayBlock(record)}
           onClick={() => void sendTaskRerun(record.task, record.request.reason, record).catch(error => toast(displayAdminError(error), "error"))}>按原操作重试</Button>}
-        {canWrite && replayRejected && <VerifiedReleaseButton disabled={busyTask !== null} onClick={() => release.ask(record, `重新发起「${label}」`, saved => {
-          rerunReasons.current[saved.task.id] = saved.request.reason;
-          setRecoveryQuery(saved.commandKey);
-          syncCommands();
-        }, record.task.id)} />}
+        {canRelease && <VerifiedReleaseButton disabled={busyTask !== null} onClick={() => releaseTaskAfterReview(record, label)} />}
       </>,
     };
   });
@@ -895,7 +927,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const effSt = (t: LExportTask): string => t.st.toUpperCase();
   const effActs = (t: LExportTask): LExportTask["acts"] => t.acts;
   const visibleTasks = EXPORT_TASKS;
-  const taskPageSize = taskPage?.pageSize ?? 8;
+  const taskPageSize = taskPage?.pageSize ?? L5_TASK_PAGE_SIZE;
   const taskTotal = taskPage?.total ?? visibleTasks.length;
   const taskPages = l5PageCount(taskTotal, taskPageSize);
   // 重新发起由操作者填理由（OP-115 L5-A05），理由原样传进请求；结果未知后「按原操作重试」沿用已存的那条命令，不再问理由（OP-94）。
@@ -951,6 +983,16 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     const financePolicy = isFinanceDetailTask(t) && (policy === "MASKED" || policy === "NONE") ? policy : undefined;
     let file: { blob: Blob; fileName: string } | undefined;
     try {
+      if (financePolicy) {
+        const detail = await fetchL5ExportTask(t.id);
+        assertFinanceExportSession(isCurrent);
+        if (financeRerunMaskingConflict(t, detail)) {
+          throw new FinanceExportModeError("conflict", formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
+        }
+        if (!matchesFinanceRerunSnapshot(t, detail)) {
+          throw new Error(formatAdminApiError("L5_TASK_STATE_CHANGED", "L5_TASK_STATE_CHANGED"));
+        }
+      }
       file = isNetworkTree(t)
         ? await downloadL4NetworkSnapshot(t.id, isL4NetworkMaskingPolicy(policy) ? policy : undefined)
         : await ctx.biActions?.downloadReport(t.id, financePolicy);
