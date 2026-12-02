@@ -10,7 +10,7 @@ import {
   BlockState, Button, Change, ChartLegend, ColumnChart, Conclusion, ConfigList, ConfigRow, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
   SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds,
 } from "@/app/components/rd";
-import { OperationConfirmModal, usePendingReplayDeadline } from "../design-kit";
+import { OperationConfirmModal, usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { useVerifiedRelease, VerifiedReleaseButton, rejectedTag } from "../verified-release";
 import {
   fetchH5CheckIn,
@@ -23,6 +23,7 @@ import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -30,6 +31,7 @@ import { businessClock, businessStamp, businessZone } from "@/lib/admin/business
 import { useReach } from "@/lib/nav/use-reach";
 import type { ActionConfirmReq, HCtx } from "./types";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
+import { H4_MISSING_ORIGINAL, h4ReadConflict, H4StaleNote } from "./h4-legacy-parts";
 import { EARN_CREATE_TARGET, earnCreateRequest } from "./h5-earn-create";
 import {
   CheckInStrip, H5RecoveryNotice, MilestoneTrack, acknowledgedTag, amountText, countText, dayNumber, expiredTag, legacyRewardName, pendingTag,
@@ -94,7 +96,7 @@ function ruleValueText(rule: CheckInRule) {
   return copy.unit === "%" ? `${cur}%` : `${cur} ${copy.unit}`;
 }
 
-type H5Confirm = ActionConfirmReq & { target: string; commandKey?: string; original?: H5PendingCommand; confirmLabelForValue?: (value?: string) => string; directionOf?: (values: Record<string, string>) => "approval" | "direct" | null };
+type H5Confirm = ActionConfirmReq & { target: string; commandKey?: string; original?: H5PendingCommand; conflict?: Pick<H5Change, "name" | "before" | "after">; confirmLabelForValue?: (value?: string) => string; directionOf?: (values: Record<string, string>) => "approval" | "direct" | null };
 
 type Tab = "rules" | "streak" | "power" | "earn" | "idle";
 
@@ -118,7 +120,17 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
   const fresh = useRef(false);
   const confirmation = useRef(mc);
   confirmation.current = mc;
-  const conflictDraft = useHConflictDraft(!loading && !error && fresh.current);
+  const conflictDraft = useHConflictDraft(!loading && !error && fresh.current, {
+    readConflict: afterRead => h4ReadConflict(async () => {
+      const request = confirmation.current;
+      await reload(true);
+      const found = await afterRead(() => {
+        setStale(request?.conflict ? { ...request.conflict, reopened: true } : null);
+        setMc(current => current === request ? null : current);
+      });
+      if (!found) throw new ConfirmReadConflict(undefined, H4_MISSING_ORIGINAL, true);
+    }),
+  });
   const [approvalLabel, setApprovalLabel] = useState(false);
   // 成长权益这一笔的方向，填了有效新值才有（OP-19、OP-25）。
   const [powerDirection, setPowerDirection] = useState<"approval" | "direct" | null>(null);
@@ -127,13 +139,16 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       toast("请先在页面上方核对原操作并成功刷新签到数据，再发起新的修改。");
       return;
     }
-    const next = conflictDraft.action(req, () => !!mutations.record(req.target)), values = next.getPendingBusinessValue?.();
+    const reopened = conflictDraft.reopenedAfterConflict, facts = req.facts;
+    // 别人先改过、读取最新后重开：框里也说清现在值已换成最新、理由要重填（OP-97）。
+    const shown: H5Confirm = reopened ? { ...req, facts: (value?: string, businessValue?: BusinessFormValue) => <><H4StaleNote />{typeof facts === "function" ? facts(value, businessValue) : facts}</> } : req;
+    const next = conflictDraft.action(shown, () => !!mutations.record(req.target)), values = next.getPendingBusinessValue?.();
     setApprovalLabel(next.businessForm?.kind === "multi-field" && values ? next.businessForm.amplifies?.(values) ?? false : false);
     setPowerDirection(values && next.directionOf ? next.directionOf(values) : null);
     setMc(next);
   };
 
-  const reload = async () => {
+  const reload = async (reportConflictError = false) => {
     fresh.current = false;
     setLoading(true);
     try {
@@ -143,6 +158,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       setError(null);
     } catch (err) {
       setError(displayAdminReadError(err));
+      if (reportConflictError) throw err;
     } finally {
       setLoading(false);
     }
@@ -156,12 +172,14 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
   const verifiedRelease = useVerifiedRelease(toast);
   usePendingReplayDeadline(nextRecoveryDeadline(mutations.records));
   // 保存被「别人先改过」拒绝：页面已重读，留住这次要改的内容给运营对照。
-  const [stale, setStale] = useState<{ name: string; before: string; after: string } | null>(null);
+  const [stale, setStale] = useState<{ name: string; before: string; after: string; reopened?: boolean } | null>(null);
   const runChange = async (change: Parameters<typeof mutations.run>[0]) => {
     const request = confirmation.current;
     try { await mutations.run(change, commandKey => { if (request) request.commandKey = commandKey; }); setStale(null); } catch (error) {
       if (isHGrowthReadConflict(error)) {
-        setStale({ name: change.name, before: change.before, after: change.after });
+        fresh.current = false;
+        if (request) request.conflict = { name: change.name, before: change.before, after: change.after };
+        setStale(null);
       }
       throw error;
     }
@@ -595,7 +613,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
   );
   const staleNotice = stale && <Notice tone="warn" title={`没有保存：「${stale.name}」已被别人改过`}
     action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
-    {`你打开时是 ${shownReward(stale.before)}，要改成 ${shownReward(stale.after)}。${error || !model ? "最新值没读到；重试读取成功后，会带着你填的内容重新打开。" : "已读到最新值，你填的还在，核对后再提交。"}`}
+    {`你打开时是 ${shownReward(stale.before)}，要改成 ${shownReward(stale.after)}。${stale.reopened ? "已读到最新值，确认框带着你填的内容重新打开了，理由要重填。" : loading ? "正在读取最新值。" : error || !model ? "最新值没读到，请点「刷新」重新读取。" : "页面已换成最新值；还要改请重新点「调整」核对。"}`}
   </Notice>;
 
   const header = (
@@ -651,7 +669,14 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       coverageLead={mc.coverageLead}
       coverageCheck={mc.coverageCheck}
       reasonPlaceholder={mc.reasonPlaceholder}
-      onClose={() => setMc(current => current === mc ? null : current)}
+      onClose={() => {
+        if (confirmation.current !== mc) return;
+        setMc(current => current === mc ? null : current);
+        if (mc.conflict && !fresh.current) {
+          setStale({ ...mc.conflict, reopened: false });
+          void reload();
+        }
+      }}
       onConfirm={async (reason, newValue, businessValue) => {
         try {
           const original = mutations.record(mc.target);
