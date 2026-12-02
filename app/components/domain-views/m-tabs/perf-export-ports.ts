@@ -9,7 +9,7 @@ import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { businessStamp } from "@/lib/admin/business-time";
 import { isSupportSessionExpired, parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "@/lib/admin/m-support-client";
 import { MContentReadError } from "@/lib/admin/m-support-read-contract";
-import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { performanceEnum as enumeration, performanceInstant as instant, performanceInteger as integer, performanceList as array, performanceMalformed as invalid, performanceObject as object, performanceText as text, performanceWindow, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
 import { PERFORMANCE_EXPORT_SUMMARY as SUMMARY, PERFORMANCE_EXPORT_DETAIL as DETAIL } from "@/lib/admin/support-performance-contract";
@@ -18,6 +18,7 @@ import { roleLabel } from "@/lib/nav/console-nav";
 import { EXPORT_TYPES, ExportOutcomeUnknownError, type ExportCheck, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportDraft, type ExportConditionDifference, type ExportSelection, type ExportVisibleReceipt, type ExportOriginal, type ExportPreviewQuery, type ExportQuery, type ExportSubmitted, type ExportTask, type ExportType, type PerfExportPorts, type SubmitLookup } from "./perf-view";
 
 const PATH = "/support-workbench/performance-exports";
+const SUBMIT_SLOT = "submit";
 const TYPES = { SUMMARY, CUSTOMER_DETAIL: DETAIL, TRANSACTION_DETAIL: DETAIL } as const;
 const GRAIN = { SUMMARY: "一位客服在一个组一个月一行", CUSTOMER_DETAIL: "一位客户在一位客服名下一个月一行", TRANSACTION_DETAIL: "一笔入金、提现或参考交易一行" };
 const namePending = (adminId: string) => `账号 ${adminId}（姓名待补）`;
@@ -47,6 +48,7 @@ type SavedSubmit = PendingMutationRecord & {
   body: SubmitBody;
   selection: ExportQuery;
   acceptedRequestId?: string;
+  customerTaskId?: string;
   maskingConflict?: { requestId: string; taskId: string; masking: "NONE" };
 };
 const store = createPendingMutationStore<SavedSubmit>({
@@ -297,6 +299,11 @@ function restoredDraft(row: SavedSubmit): ExportDraft {
 }
 const updateOriginal = (row: SavedSubmit) => { store.remember(row.fingerprint, row.commandKey, row); notifyPending(); };
 const forget = (row: SavedSubmit) => { store.forget(row.fingerprint, row.commandKey); notifyPending(); };
+function settleOriginal(row: SavedSubmit) {
+  // Keep the frozen request for task read-back without occupying the pending submit slot.
+  if (row.customerTaskId) updateOriginal({ ...row, fingerprint: "accepted-customer-task" });
+  else forget(row);
+}
 const save = (slot: string, extra: PendingMutationExtra<SavedSubmit>) => {
   if (store.get(slot)) throw new ExportOutcomeUnknownError("请先查询原操作。");
   const key = crypto.randomUUID();
@@ -475,8 +482,8 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   let lastVisible: (ExportVisibleReceipt & { operationId: string }) | undefined;
   const readOriginalScopeLabel = async (selection: Selection, signal?: AbortSignal) =>
     originalScopeLabel(await read("/options", parseOptions, signal), selection, operator.authorities);
-  const mySubmit = () => operatorCurrent() ? store.list()[0] : undefined;
-  const savedConflict = (commandKey: string) => store.list().find(row => row.commandKey === commandKey)?.maskingConflict;
+  const mySubmit = () => operatorCurrent() ? store.list().find(row => row.fingerprint === SUBMIT_SLOT) : undefined;
+  const savedSubmit = (commandKey: string) => store.list().find(row => row.commandKey === commandKey);
   const downloadBlock = (taskId: string) =>
     operatorCurrent() && store.list().some(row => row.maskingConflict?.taskId === taskId) ? "MASKING_CONFLICT" as const : undefined;
   const parseTaskResponse = taskParser(operator);
@@ -504,14 +511,12 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     });
     return { requestId, rows };
   };
-  const retainMaskingConflict = (record: SavedSubmit, requestId: string, rows: ExportSubmitted[]) => {
-    const retained = savedConflict(record.commandKey);
-    if (retained) return retained;
-    const row = rows.find(item => item.maskingConflict);
-    if (!row) return undefined;
-    const conflict = { requestId, taskId: row.taskId, masking: "NONE" as const };
-    updateOriginal({ ...record, acceptedRequestId: requestId, maskingConflict: conflict });
-    return conflict;
+  const linkCustomerTask = (record: SavedSubmit, requestId: string, rows: ExportSubmitted[]) => {
+    const task = rows.find(item => item.type === "CUSTOMER_DETAIL");
+    if (!task || record.maskingConflict) return record;
+    if (!task.maskingConflict && record.customerTaskId === task.taskId && record.acceptedRequestId === requestId) return record;
+    const maskingConflict = task.maskingConflict ? { requestId, taskId: task.taskId, masking: "NONE" as const } : undefined;
+    return { ...record, acceptedRequestId: requestId, customerTaskId: task.taskId, maskingConflict };
   };
   const terminalWithoutDownload = ({ state }: Pick<ExportTask, "state">) =>
     state === "FAILED" || state === "EXPIRED" || state === "REJECTED" || state === "WITHDRAWN";
@@ -520,11 +525,24 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     return read(`/${id(taskId)}`, value => {
       const task = parseTask(value);
       if (task.taskId !== taskId) invalid("export.taskIdentity");
+      if (task.mine && task.type === "CUSTOMER_DETAIL" && object(value).masking === "NONE") {
+        const original = store.list().find(row => row.customerTaskId === taskId);
+        if (original?.acceptedRequestId && original.body.masked !== false) {
+          if (!original.maskingConflict) updateOriginal({
+            ...original, maskingConflict: { requestId: original.acceptedRequestId, taskId, masking: "NONE" },
+          });
+          return { ...task, canDownload: false };
+        }
+      }
       return task;
     }, undefined, requireCurrentResponse);
   };
   const requireCurrentMasking = (revision: number | undefined) => {
     if (revision !== undefined && revision !== maskingOptions.revision()) throw new Error("重新检查导出内容后再提交。");
+  };
+  const refreshAfterUnmaskedDenial = () => {
+    void maskingOptions.read(true);
+    announcePermissionDenied();
   };
   const postPreview = async (selection: Selection, revision: number | undefined) => {
     requireCurrentOperator();
@@ -533,7 +551,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       return await post("/preview", selection, parsePreview, undefined, AbortSignal.timeout(READ_LIMIT_MS), requireCurrentResponse);
     } catch (error) {
       requireCurrentOperator();
-      if (isExportUnmaskedForbidden(error)) void maskingOptions.read(true);
+      if (isExportUnmaskedForbidden(error)) refreshAfterUnmaskedDenial();
       throw error;
     }
   };
@@ -574,11 +592,13 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     return batch;
   };
   const settleSubmission = (record: SavedSubmit, { requestId, rows }: ReturnType<typeof submittedBatch>) => {
-    const conflict = retainMaskingConflict(record, requestId, rows);
+    const linked = linkCustomerTask(savedSubmit(record.commandKey) ?? record, requestId, rows);
+    const conflict = linked.maskingConflict;
     if (!conflict) {
-      forget(record);
+      settleOriginal(linked);
       return rows;
     }
+    updateOriginal(linked);
     return rows.map(row => row.taskId === conflict.taskId ? { ...row, canDownload: false, maskingConflict: true } : row);
   };
   const deliverSubmit = async (record: SavedSubmit) => {
@@ -592,7 +612,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       if (isSupportSessionExpired(error)) throw error;
       if (isExportUnmaskedForbidden(error)) {
         forget(record);
-        void maskingOptions.read(true);
+        refreshAfterUnmaskedDenial();
         throw error;
       }
       if (exportPreviewChanged(error)) {
@@ -691,7 +711,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       requireCurrentMasking(latest.maskingRevision);
       const body = { ...latest.payload, previewVersion: latest.preview.version, reason };
       latest = undefined;
-      const key = save("submit", { action: "SUBMIT", body, selection: query });
+      const key = save(SUBMIT_SLOT, { action: "SUBMIT", body, selection: query });
       const drafts = draftsFor(operator);
       if (drafts) delete drafts.submit;
       const record = store.list().find(row => row.commandKey === key);
@@ -742,7 +762,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           requireCurrentOperator();
           const rows = [submittedTask(task, { maskingConflict: true })];
           if (!terminalWithoutDownload(task)) return keepVisibleReceipt(requestId, rows, originalView);
-          forget(original);
+          settleOriginal(original);
           return { kind: "matched", rows, originalView };
         }
         const found = await receipt("/command-receipt", original.commandKey, requireCurrentResponse);
@@ -753,19 +773,23 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           if (visibleTypes.size !== rows.length || rows.some(row => !original.body.types.includes(row.type))) {
             return { kind: "pending", expired: isRetryExpired(original) };
           }
-          const retained = retainMaskingConflict(original, requestId, rows);
+          const saved = savedSubmit(original.commandKey) ?? original;
+          const linked = linkCustomerTask(saved, requestId, rows);
+          if (linked !== saved) updateOriginal(linked);
           const originalView = rows.length > 0 && rows.every(row => !row.scopeLost) ? await verifyOriginal() : undefined;
           requireCurrentOperator();
-          const conflict = retained ?? savedConflict(original.commandKey);
+          const current = savedSubmit(original.commandKey) ?? linked;
+          const conflict = current.maskingConflict;
           if (conflict) {
             const task = rows.find(row => row.taskId === conflict.taskId);
+            if (task) { task.canDownload = false; task.maskingConflict = true; }
             if (!task || !terminalWithoutDownload(task)) return keepVisibleReceipt(conflict.requestId, rows, originalView);
           }
           if (visibleTypes.size < original.body.types.length) {
-            if (!conflict && original.acceptedRequestId !== requestId) updateOriginal({ ...original, acceptedRequestId: requestId });
+            if (!conflict && current.acceptedRequestId !== requestId) updateOriginal({ ...current, acceptedRequestId: requestId });
             return keepVisibleReceipt(requestId, rows, originalView);
           }
-          forget(original);
+          settleOriginal(current);
           return { kind: "matched", rows, originalView };
         }
         if (found.status === "FAILED" || found.status === "CONFIRMED_NOT_EXECUTED") {
@@ -815,8 +839,8 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         if (isSupportSessionExpired(error)) return { kind: "unconfirmed", sessionExpired: true } as const;
         if (isExportPermissionDenied(error)) return { kind: "forbidden", permissionDenied: true } as const;
         if (isExportUnmaskedForbidden(error)) {
-          void maskingOptions.read(true);
-          return { kind: "forbidden" } as const;
+          refreshAfterUnmaskedDenial();
+          return { kind: "forbidden", permissionDenied: "EXPORT_UNMASKED_FORBIDDEN" } as const;
         }
         if (!(error instanceof SupportClientError || error instanceof MContentReadError)) return undefined;
         const status = apiStatus(error), code = error.backendMessage;

@@ -98,9 +98,9 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   const clearPrivateRead = () => {
     setRows(null); setDetail(null); setOpenId(null); setDownloadFailed(null);
   };
-  const permissionLost = () => {
+  const permissionLost = (refreshShell = true) => {
     clearPrivateRead();
-    announcePermissionDenied();
+    if (refreshShell) announcePermissionDenied();
     ports.invalidateAccess();
   };
   const forgetTaskRead = (taskId: string) => {
@@ -162,7 +162,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
     setDownloadFailed(null);
     void ports.download(task.taskId).then(outcome => {
       if (outcome.kind === "downloaded" || outcome.sessionExpired) return;
-      if (outcome.permissionDenied) { permissionLost(); return; }
+      if (outcome.permissionDenied) { permissionLost(outcome.permissionDenied === true); return; }
       setDownloadFailed({ taskId: task.taskId, outcome });
       setRows(list => list?.flatMap(row => row.taskId !== task.taskId ? [row] : outcome.task ? [outcome.task] : []) ?? null);
       if (outcome.task) {
