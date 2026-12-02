@@ -33,10 +33,14 @@ function readMissionReward(input = ""): { value: number | null; error?: string }
 
 function missionFormErrors(state: H3MissionForm, missionType: string, rewardError?: string, routeError?: string): Record<string, string> {
   const e: Record<string, string> = {};
-  if (!state.missionCode?.trim()) e.missionCode = "请填写任务编号";
-  const refusal = h3MissionCreationRefusal(missionType, state.missionCode?.trim() ?? "");
+  const code = state.missionCode?.trim() ?? "";
+  if (!code) e.missionCode = "请填写任务编号";
+  else if (!/^[A-Za-z0-9_-]{2,64}$/.test(code)) e.missionCode = displayAdminError("MISSION_CODE_INVALID");
+  const refusal = h3MissionCreationRefusal(missionType, code);
   if (refusal) e.missionCode = displayAdminError(new Error(refusal));
-  if (!state.missionName?.trim()) e.missionName = "请填写任务名称";
+  const name = state.missionName?.trim() ?? "";
+  if (!name) e.missionName = "请填写任务名称";
+  else if (name.length > 128) e.missionName = displayAdminError("VALUE_TOO_LONG");
   if (rewardError) e.rewardPoints = rewardError;
   if (!state.category?.trim()) e.category = "请选择任务类别";
   if (routeError) e.actionRoute = routeError;
