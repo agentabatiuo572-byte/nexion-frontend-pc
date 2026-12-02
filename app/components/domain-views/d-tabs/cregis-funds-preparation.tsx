@@ -11,6 +11,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
 import { LongValue, usdt, zoneLabel } from "./d1-shared";
+import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
@@ -21,6 +22,14 @@ const configurationTitle = (network: PreparationNetwork) => `${network} 收款�
 const configurationRequired = (failure: unknown) => failure instanceof DRequestError && failure.status === 503
   && failure.reasonCode === "CREGIS_PREPARATION_CONFIGURATION_REQUIRED";
 const kindLabel = (kind: unknown) => kind === "COLLECTION" ? "归集到 Cregis 准备" : "Cregis 转平台收款钱包准备";
+/** 下拉选项只能放文字：地址前 6 后 4（TX-29；选项里没法悬停和复制，创建准备单的确认框里悬停看全文、可复制）。
+ *  用户编码在前、昵称在后：选择框收起时放不下，省略的是昵称，编码一直看得全（ST-04）。没有昵称只写编码；旧后端照旧「用户 6」；用户信息没读到时说一句。 */
+const sourceUser = (row: PreparationConfig["sources"][number]) => {
+  const user = row.d1User;
+  if (!user || user.userNo === undefined) return `用户 ${row.userId}${user?.unreadable ? "（用户信息加载失败）" : ""}`;
+  const nick = user.nickname?.trim();
+  return nick ? `${user.userNo} ${operatorNicknameText(nick)}` : user.userNo;
+};
 const planTone = (state: unknown): StateTone => state === "DRAFT" ? "warn" : state === "REVIEWED" ? "ok" : "done";
 type Props = { canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; onChanged?: () => void; reloadKey?: number };
 
@@ -219,7 +228,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
           ? <p className="rd-note">当前没有已分配且可用于准备的充值子地址。</p>
           : <Field label="来源子地址" required>
             <Select aria-label="归集到 Cregis 来源子地址" value={source} disabled={busy} onChange={value => edit(() => setSource(value))} placeholder="请选择" required
-              options={[{ value: "", label: "请选择" }, ...config.sources.map(row => ({ value: row.address, label: `${row.address} · 用户 ${row.userId}` }))]} />
+              options={[{ value: "", label: "请选择" }, ...config.sources.map(row => ({ value: row.address, label: `${row.address.slice(0, 6)}…${row.address.slice(-4)} · ${sourceUser(row)}` }))]} />
           </Field>)}
         <Field label="金额" required hint="USDT，最多六位小数" error={amountIssue}>
           <Input aria-label="准备金额 USDT" value={amount} inputMode="decimal" disabled={busy} onChange={event => edit(() => setAmount(event.target.value.trim()))} />

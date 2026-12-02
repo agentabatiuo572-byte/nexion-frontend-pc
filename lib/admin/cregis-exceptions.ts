@@ -1,8 +1,42 @@
 import { financeAdminRequest } from "./d-client";
+import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 
-export type ExceptionRecord = Record<string, unknown>;
+export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
+export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
+
+const EXCEPTION_USER_FIELDS: Readonly<Record<string, string | undefined>> = {
+  "/exception-claims": "targetUserId",
+  "/refunds/cases": "claimantUserId",
+  "/reorg/incidents": "userId",
+  "/reorg/proposals": "userId",
+};
+
+/** unreadable 为 true 时只提供系统编号，供调用处标明这行身份读取失败。 */
+export function getCregisUser(row: Pick<ExceptionRecord, "d1User"> | null | undefined): CregisUser | null {
+  return row?.d1User ?? null;
+}
+
+export function parseCregisUser(
+  row: Record<string, unknown>,
+  userId: unknown,
+  invalid: () => never,
+  identityFailure: "fail-read" | "mark-unreadable" = "fail-read",
+): CregisUser | null {
+  if (userId == null) {
+    if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName].some(value => value != null)) return invalid();
+    return null;
+  }
+  const id = typeof userId === "number" && Number.isSafeInteger(userId) ? String(userId) : userId;
+  if (typeof id !== "string" || !/^[1-9]\d*$/.test(id)) return invalid();
+  try {
+    return { userId: id, ...parseD1UserIdentity(row, id, invalid) };
+  } catch (error) {
+    if (identityFailure === "fail-read") throw error;
+    return { userId: id, unreadable: true };
+  }
+}
 
 export function exceptionChallengeId(value: unknown): string {
   if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value))
@@ -10,9 +44,13 @@ export function exceptionChallengeId(value: unknown): string {
   return value;
 }
 
+export function isExceptionId(value: unknown): value is string {
+  return typeof value === "string" && /^[1-9][0-9]{0,18}$/.test(value)
+    && BigInt(value) <= BigInt("9223372036854775807");
+}
+
 export function exceptionId(value: unknown): string {
-  if (typeof value !== "string" || !/^[1-9][0-9]{0,18}$/.test(value)
-      || BigInt(value) > BigInt("9223372036854775807")) throw new Error("记录编号无效，请刷新后重试");
+  if (!isExceptionId(value)) throw new Error("记录编号无效，请刷新后重试");
   return value;
 }
 
@@ -21,15 +59,20 @@ export function exceptionObject(value: unknown): ExceptionRecord {
   return value as ExceptionRecord;
 }
 
-export function exceptionPage(value: unknown): ExceptionPage {
+export function exceptionPage(value: unknown, userField?: string): ExceptionPage {
   const row = exceptionObject(value);
+  const invalid = () => { throw new Error("异常资金列表读取异常"); };
   if (!Array.isArray(row.records) || typeof row.hasMore !== "boolean"
-      || !(row.nextBeforeId === null || typeof row.nextBeforeId === "string")) throw new Error("异常资金列表读取异常");
+      || !(row.nextBeforeId === null || typeof row.nextBeforeId === "string")) return invalid();
   const records = row.records.map(exceptionObject);
   records.forEach(record => exceptionId(record.id));
   if (row.hasMore && (records.length === 0 || exceptionId(row.nextBeforeId) !== records.at(-1)?.id))
     throw new Error("异常资金分页读取异常");
-  return { records, hasMore: row.hasMore, nextBeforeId: row.nextBeforeId as string | null };
+  return {
+    records: userField ? records.map(record => ({ ...record, d1User: parseCregisUser(record, record[userField], invalid) })) : records,
+    hasMore: row.hasMore,
+    nextBeforeId: row.nextBeforeId as string | null,
+  };
 }
 
 export function exceptionVersion(value: unknown): number {
@@ -55,7 +98,7 @@ export async function exceptionList(path: string, beforeId?: string, scope?: Exc
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}${path.includes("?")?"&":"?"}limit=20&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, { bankManualAuthEpoch: scope?.authEpoch });
   scope?.assertOwner();
-  return exceptionPage(response);
+  return exceptionPage(response, EXCEPTION_USER_FIELDS[path.split("?")[0]]);
 }
 
 /** The existing financial client persists the same command key for unknown outcomes and reloads. */
