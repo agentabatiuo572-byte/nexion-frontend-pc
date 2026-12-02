@@ -1,11 +1,12 @@
 import { createPendingMutationStore, type PendingMutationRecord } from "./pending-mutation-store";
 import { visibleReasonLength } from "./a2-client";
 import { parseBusinessTime } from "./business-time";
-import { downloadL4NetworkFile, lBiActions, LOutcomeUnknownError, type LNetworkTreeExportResult } from "./l-client";
+import { downloadL4NetworkFile, isL4NetworkMaskingPolicy, lBiActions, LOutcomeUnknownError, type LNetworkMaskingPolicy, type LNetworkTreeExportResult } from "./l-client";
+import { isUnmaskedFinanceExportForbidden } from "./finance-export-masking";
 import { formatAdminApiError } from "./error-messages";
 import { isExplicitRejection } from "./explicit-rejection";
 
-export type L4NetworkRequest = { period: "day" | "week" | "month"; depth: number; reason: string };
+export type L4NetworkRequest = { period: "day" | "week" | "month"; depth: number; reason: string; masked?: boolean };
 export type PendingL4NetworkExport = PendingMutationRecord & {
   owner: string;
   request: L4NetworkRequest;
@@ -34,6 +35,7 @@ export const l4NetworkCommands = createPendingMutationStore<PendingL4NetworkExpo
       && ["day", "week", "month"].includes(request.period)
       && Number.isInteger(request.depth) && request.depth >= 1 && request.depth <= 10
       && typeof request.reason === "string" && request.reason.trim().length > 0
+      && (request.masked === undefined || typeof request.masked === "boolean")
       && record.fingerprint === JSON.stringify(request)
       && typeof record.scope === "string" && record.scope.length > 0
       && Number.isSafeInteger(record.relationships) && record.relationships >= 0
@@ -42,7 +44,7 @@ export const l4NetworkCommands = createPendingMutationStore<PendingL4NetworkExpo
         && (result.status === "READY" || result.status === "PENDING_CONFIRM")
         && Number.isSafeInteger(result.rowCount) && result.rowCount > 0
         && result.rowCount <= 100_000 && result.containsPii === true
-        && result.maskingPolicy === "PARTIAL" && result.downloadTtlHours === 24)
+        && isL4NetworkMaskingPolicy(result.maskingPolicy, request.masked) && result.downloadTtlHours === 24)
       && (record.grantRequested === undefined || typeof record.grantRequested === "boolean")
       && (record.reportStatus === undefined || !!result && ["PENDING", "GENERATING", "EXPIRED"].includes(record.reportStatus))
       && (record.downloadToken === undefined || typeof record.downloadToken === "string" && record.downloadToken.length > 0)
@@ -78,8 +80,9 @@ export function l4NetworkGrantRecovery(reportId: string): NetworkGrant | undefin
 const downloadError = (code: string) => formatAdminApiError(code, code);
 
 /** L4 and L5 share the grant attempt, including old L4 records. The endpoint has no idempotency key. */
-export async function downloadL4NetworkSnapshot(reportId: string) {
+export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: LNetworkMaskingPolicy) {
   const original = l4NetworkCommands.list().find(record => record.result?.reportId === reportId);
+  const expectedPolicy = original?.result?.maskingPolicy ?? taskPolicy;
   let priorGrant = l4NetworkGrantRecovery(reportId);
   if (priorGrant && !priorGrant.downloadToken) throw new Error(downloadError("L4_TREE_GRANT_UNKNOWN"));
   if (priorGrant && Date.now() >= (priorGrant.tokenExpiresAt ?? priorGrant.expiresAt)) {
@@ -109,15 +112,18 @@ export async function downloadL4NetworkSnapshot(reportId: string) {
     let expiry: number | undefined;
     try {
       const grant = await lBiActions.downloadToken(reportId);
+      const grantPolicy = grant.maskingPolicy ?? undefined;
       if (grant.reportId !== reportId || typeof grant.downloadToken !== "string" || !grant.downloadToken
-        || grant.maskingPolicy !== "PARTIAL" || grant.containsPii !== true) {
+        || grant.containsPii !== true
+        || (expectedPolicy ? grantPolicy !== expectedPolicy
+          : !isL4NetworkMaskingPolicy(grantPolicy, original?.request.masked))) {
         throw new LOutcomeUnknownError(downloadError("L4_TREE_GRANT_UNKNOWN"));
       }
       token = grant.downloadToken;
       const expiresAt = typeof grant.expiresAt === "string" ? parseBusinessTime(grant.expiresAt) : NaN;
       if (Number.isFinite(expiresAt)) expiry = expiresAt;
     } catch (error) {
-      if (isExplicitRejection(error)) {
+      if (isUnmaskedFinanceExportForbidden(error) || isExplicitRejection(error)) {
         grants.forget(reportId, key);
         throw error;
       }

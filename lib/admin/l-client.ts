@@ -7,6 +7,8 @@ import {
 } from "@/lib/admin/l6-runtime-state";
 import { assertL3FinanceContract, assertL3TreasurySnapshot } from "@/lib/admin/l3-finance-contract";
 import { assertL5OverviewContract, assertL5ReportContract, assertL5TaskPageContract, CURRENT_L5_REPORT_TYPES } from "@/lib/admin/l5-overview-contract";
+import { financeExportMaskingResult, isUnmaskedFinanceExportForbidden } from "./finance-export-masking";
+import type { ExportMasking } from "./export-masking";
 import type { L3DetailRequest } from "./l3-detail-export";
 
 type ApiResult<T> = {
@@ -52,6 +54,7 @@ export type LExportTask = {
   fields: string;
   pii: boolean;
   mask: "masked" | "partial" | "decrypted" | "—";
+  maskingPolicy?: LReportMaskingPolicy;
   rows: string;
   st: string;
   chain: string;
@@ -105,12 +108,16 @@ export type LRegulatoryReportInput = {
   ticket: string;
 };
 
+export type LNetworkMaskingPolicy = ExportMasking | "PARTIAL";
+type LReportMaskingPolicy = LNetworkMaskingPolicy | "DECRYPTED";
+
 export type LNetworkTreeExportResult = {
   reportId: string;
   status: "PENDING_CONFIRM" | "READY" | "FAILED";
   reason?: string;
   rowCount: number;
-  maskingPolicy: string;
+  maskingPolicy: LNetworkMaskingPolicy | undefined;
+  maskingFallback?: boolean;
   containsPii: boolean;
   downloadTtlHours: number;
 };
@@ -140,6 +147,7 @@ export type LExportAuditRow = {
   rows: string | number;
   pii: boolean;
   mask: "masked" | "partial" | "decrypted" | "—";
+  maskingPolicy?: LReportMaskingPolicy;
   chain: string;
   dl: string;
 };
@@ -148,13 +156,13 @@ export type LBiActions = {
   createReport: (input: LReportCreateInput, reason: string, idempotencyKey?: string, operator?: string) => Promise<void>;
   createRegulatoryReport: (input: LRegulatoryReportInput, reason: string, idempotencyKey?: string) => Promise<void>;
   createNetworkTreeExport: (
-    query: { period: "day" | "week" | "month"; depth: number },
+    query: { period: "day" | "week" | "month"; depth: number; masked?: boolean },
     reason: string,
     idempotencyKey: string,
   ) => Promise<LNetworkTreeExportResult>;
   reportAction: (reportId: string, action: "rerun" | "download", reason: string, includeSensitive?: boolean) => Promise<void>;
   downloadToken: (reportId: string) => Promise<Record<string, unknown>>;
-  downloadReport: (reportId: string) => Promise<{ blob: Blob; fileName: string }>;
+  downloadReport: (reportId: string, expectedPolicy?: ExportMasking) => Promise<{ blob: Blob; fileName: string }>;
   updateExportParam: (key: string, value: string, reason: string) => Promise<void>;
   updateRegulatorySchedule: (value: string, reason: string) => Promise<void>;
   createRegulatoryTemplate: (name: string, reason: string) => Promise<void>;
@@ -305,9 +313,12 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
 
 function reportToTask(report: LReportView): LExportTask {
   const status = report.status.toUpperCase();
-  const mask = report.maskingPolicy.toUpperCase();
+  const mask = normalizeReportMaskingPolicy(report.maskingPolicy);
   const normalizedType = report.type.trim().toUpperCase();
-  const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number]);
+  const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number])
+    && status !== "PENDING_SPLIT_CONFIRM" && mask !== "DECRYPTED"
+    && report.lastAction !== "B173_SNAPSHOT_RETIRED" && report.reason !== "BI_REPORT_LEGACY_SNAPSHOT_RETIRED"
+    && (mask !== "NONE" || !report.containsPii || normalizedType === "FINANCE_AGG" || normalizedType === "NETWORK_TREE");
   const acts: LExportTask["acts"] = !supported ? []
     : status === "READY" && report.snapshotAvailable ? ["download"]
       : normalizedType !== "NETWORK_TREE" && (status === "EXPIRED" || status === "FAILED") && report.snapshotAvailable ? ["retry"]
@@ -325,6 +336,7 @@ function reportToTask(report: LReportView): LExportTask {
     fields: report.fields,
     pii: report.containsPii,
     mask: mask === "MASKED" ? "masked" : mask === "PARTIAL" ? "partial" : mask === "DECRYPTED" ? "decrypted" : "—",
+    maskingPolicy: mask,
     rows: formatRows(report.rowCount),
     st: status,
     chain: explanation || "后台生成",
@@ -332,6 +344,11 @@ function reportToTask(report: LReportView): LExportTask {
     lastActionAt: report.lastActionAt,
     requestedAt: report.requestedAt,
   };
+}
+
+function normalizeReportMaskingPolicy(value: unknown): LReportMaskingPolicy | undefined {
+  const policy = typeof value === "string" ? value.trim().toUpperCase() : undefined;
+  if (policy === "NONE" || policy === "MASKED" || policy === "PARTIAL" || policy === "DECRYPTED") return policy;
 }
 
 function normalizeL5(raw: unknown) {
@@ -788,7 +805,9 @@ export async function fetchL5ExportTask(reportId: string): Promise<LExportTask> 
 }
 
 /** L5 sends the stored body once; retries belong to its persisted recovery path. */
-export async function submitL5TaskRerun(reportId: string, request: L5TaskActionRequest, commandKey: string): Promise<void> {
+export async function submitL5TaskRerun(
+  reportId: string, request: L5TaskActionRequest, commandKey: string, expectedPolicy?: LReportMaskingPolicy,
+): Promise<void> {
   let response: Response;
   try {
     response = await guardedFetch(`/api/admin/bi/reports/${encodeURIComponent(reportId)}/rerun`, {
@@ -813,25 +832,39 @@ export async function submitL5TaskRerun(reportId: string, request: L5TaskActionR
     });
   }
   const receipt = rec(payload.data);
+  const policy = normalizeReportMaskingPolicy(receipt.maskingPolicy);
   if (payload.code !== 0 || receipt.reportId !== reportId || receipt.action !== "RERUN"
     || !["READY", "PENDING_CONFIRM"].includes(String(receipt.status))
-    || typeof receipt.containsPii !== "boolean" || !["NONE", "MASKED", "PARTIAL", "DECRYPTED"].includes(String(receipt.maskingPolicy))
+    || typeof receipt.containsPii !== "boolean" || !policy || policy === "DECRYPTED"
+    || (expectedPolicy !== undefined && (policy !== expectedPolicy || receipt.containsPii !== request.includeSensitive))
+    || (receipt.containsPii === true && policy === "NONE" && expectedPolicy !== "NONE")
     || receipt.status === "PENDING_CONFIRM" && !receipt.containsPii
-    || reportId.startsWith("L4TREE-") && (receipt.containsPii !== true || receipt.maskingPolicy !== "PARTIAL")) {
+    || reportId.startsWith("L4TREE-") && (receipt.containsPii !== true
+      || expectedPolicy === undefined && policy !== "PARTIAL")) {
     throw new OutcomeUnknownError(formatAdminApiError("L5_TASK_OUTCOME_UNKNOWN", "L5_TASK_OUTCOME_UNKNOWN"));
   }
 }
 
 export async function fetchL5ExportAudits(limit = 50): Promise<LExportAuditRow[]> {
-  return apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
+  const records = await apiRequest<LExportAuditRow[]>(`/export/audit?limit=${Math.max(1, Math.min(limit, 100))}`);
+  return records.map(row => ({
+    ...row,
+    mask: normalizeReportMaskingPolicy(row.mask) === "NONE" ? "—" : row.mask,
+    maskingPolicy: normalizeReportMaskingPolicy(row.maskingPolicy ?? row.mask),
+  }));
 }
 
-export type L3DetailReceipt = { reportId: string; status: string; snapshotAvailable?: boolean; reason?: string; replayed?: boolean };
+export type L3DetailReceipt = {
+  reportId: string; status: string; snapshotAvailable?: boolean; reason?: string; replayed?: boolean;
+  maskingPolicy: ExportMasking | undefined; maskingFallback: boolean;
+};
 
 function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailReceipt {
   const report = rec(value);
+  const maskingPolicy = report.maskingPolicy ?? undefined;
   if (typeof report.reportId !== "string" || !/^EXP-[A-Z0-9]{8}$/.test(report.reportId)
-    || report.type !== "FINANCE_AGG" || report.containsPii !== true || report.maskingPolicy !== "MASKED"
+    || report.type !== "FINANCE_AGG" || report.containsPii !== true
+    || !(maskingPolicy === "MASKED" || request.masked === false && (maskingPolicy === "NONE" || maskingPolicy === undefined))
     || report.cycle !== request.timeRange || report.fields !== request.fields
     || typeof report.status !== "string"
     || (report.status === "READY" && typeof report.snapshotAvailable !== "boolean")
@@ -839,6 +872,7 @@ function l3DetailReceipt(value: unknown, request: L3DetailRequest): L3DetailRece
     throw new Error(formatAdminApiError("L3_DETAIL_RECEIPT_INVALID", "L3_DETAIL_RECEIPT_INVALID"));
   }
   return { reportId: report.reportId, status: report.status,
+    ...financeExportMaskingResult(request.masked, maskingPolicy),
     snapshotAvailable: typeof report.snapshotAvailable === "boolean" ? report.snapshotAvailable : undefined,
     reason: typeof report.reason === "string" ? report.reason : undefined };
 }
@@ -924,8 +958,11 @@ function filenameFromDisposition(disposition: string | null, fallback: string) {
   return ascii?.[1] ? ascii[1] : fallback;
 }
 
-async function downloadReportFile(reportId: string, savedToken?: string) {
+async function downloadReportFile(reportId: string, savedToken?: string, expectedPolicy?: ExportMasking) {
   const issued = savedToken ? undefined : await apiRequest<Record<string, unknown>>(`/exports/${encodeURIComponent(reportId)}/download-token`);
+  if (expectedPolicy && (issued?.reportId !== reportId || issued.maskingPolicy !== expectedPolicy || issued.containsPii !== true)) {
+    throw new Error(formatAdminApiError("L5_DOWNLOAD_RESPONSE_INVALID", "L5_DOWNLOAD_RESPONSE_INVALID"));
+  }
   const token = savedToken ?? (typeof issued?.downloadToken === "string" ? issued.downloadToken : "");
   if (!token) throw new Error("下载链接签发失败 · 请重新尝试");
   const query = new URLSearchParams({ token });
@@ -934,13 +971,16 @@ async function downloadReportFile(reportId: string, savedToken?: string) {
     const contentType = res.headers.get("Content-Type") || "";
     if (!res.ok || contentType.includes("application/json")) {
       const payload = (await res.json().catch(() => null)) as ApiResult<unknown> | null;
-      throw new Error(formatAdminApiError(payload?.message, `BI_DOWNLOAD_${res.status}`, "read"));
+      throw Object.assign(new Error(formatAdminApiError(payload?.message, `BI_DOWNLOAD_${res.status}`, "read")), {
+        status: res.status, reasonCode: payload?.message,
+      });
     }
     return {
       blob: await res.blob(),
       fileName: filenameFromDisposition(res.headers.get("Content-Disposition"), `${reportId}.csv`),
     };
   } catch (error) {
+    if (isUnmaskedFinanceExportForbidden(error)) throw error;
     throw new Error(displayAdminReadError(error));
   }
 }
@@ -952,18 +992,27 @@ export type L4NetworkReportReceipt = Omit<LNetworkTreeExportResult, "status"> & 
   status: LNetworkTreeExportResult["status"] | "PENDING" | "GENERATING" | "EXPIRED";
 };
 
-export async function fetchL4NetworkReport(reportId: string, request: { period: string; depth: number }): Promise<L4NetworkReportReceipt> {
+export function isL4NetworkMaskingPolicy(value: unknown, masked: boolean | undefined): value is LNetworkMaskingPolicy | undefined {
+  return value === "PARTIAL" || masked !== undefined && value === "MASKED"
+    || masked === false && (value === "NONE" || value === undefined);
+}
+
+export async function fetchL4NetworkReport(
+  reportId: string, request: { period: string; depth: number; masked?: boolean },
+): Promise<L4NetworkReportReceipt> {
   const report = rec(await apiRequest<unknown>(`/export/${encodeURIComponent(reportId)}`));
+  const maskingPolicy = report.maskingPolicy ?? undefined;
   if (report.reportId !== reportId || report.type !== "NETWORK_TREE" || report.format !== "CSV"
     || report.scope !== `period=${request.period};depth=${request.depth}`
     || (report.status !== "PENDING_CONFIRM" && report.status !== "READY" && report.status !== "FAILED"
       && report.status !== "PENDING" && report.status !== "GENERATING" && report.status !== "EXPIRED")
-    || report.containsPii !== true || report.maskingPolicy !== "PARTIAL"
+    || report.containsPii !== true || !isL4NetworkMaskingPolicy(maskingPolicy, request.masked)
     || typeof report.snapshotAvailable !== "boolean" || (["READY", "PENDING_CONFIRM"].includes(report.status) && !report.snapshotAvailable)
     || typeof report.rowCount !== "number" || !Number.isSafeInteger(report.rowCount) || report.rowCount <= 0 || report.rowCount > 100_000) {
     throw new Error(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
   }
-  return { reportId, status: report.status, rowCount: report.rowCount, containsPii: true, maskingPolicy: "PARTIAL",
+  return { reportId, status: report.status, rowCount: report.rowCount, containsPii: true,
+    ...financeExportMaskingResult(request.masked, maskingPolicy),
     downloadTtlHours: 24, reason: typeof report.reason === "string" ? report.reason : undefined };
 }
 
@@ -1012,6 +1061,7 @@ export const lBiActions: LBiActions = {
       detail: "tree",
       depth: String(query.depth),
     });
+    if (query.masked !== undefined) params.set("masked", String(query.masked));
     return apiRequest<unknown>(`/export/network?${params.toString()}`, {
       method: "GET",
       headers: {
@@ -1020,16 +1070,17 @@ export const lBiActions: LBiActions = {
       },
     }).then((value) => {
       const result = rec(value);
+      const maskingPolicy = result.maskingPolicy ?? undefined;
       // exportNetworkTreeOnce returns these fields, not an A2 proposal envelope.
       if (typeof result.reportId !== "string" || !/^L4TREE-[A-Z0-9]{8}$/.test(result.reportId)
         || (result.status !== "READY" && result.status !== "PENDING_CONFIRM" && result.status !== "FAILED")
         || result.scope !== `period=${query.period};depth=${query.depth}`
         || typeof result.rowCount !== "number" || !Number.isSafeInteger(result.rowCount) || result.rowCount <= 0 || result.rowCount > 100_000
-        || result.maskingPolicy !== "PARTIAL" || result.containsPii !== true || result.downloadTtlHours !== 24) {
+        || !isL4NetworkMaskingPolicy(maskingPolicy, query.masked) || result.containsPii !== true || result.downloadTtlHours !== 24) {
         throw new LOutcomeUnknownError(formatAdminApiError("L4_TREE_RECEIPT_INVALID", "L4_TREE_RECEIPT_INVALID"));
       }
       return { reportId: result.reportId, status: result.status, rowCount: result.rowCount,
-        maskingPolicy: result.maskingPolicy, containsPii: result.containsPii, downloadTtlHours: result.downloadTtlHours,
+        ...financeExportMaskingResult(query.masked, maskingPolicy), containsPii: result.containsPii, downloadTtlHours: result.downloadTtlHours,
         reason: result.status === "FAILED" ? str(result.reason) : undefined };
     });
   },
@@ -1038,7 +1089,7 @@ export const lBiActions: LBiActions = {
     body: JSON.stringify(withReason({ includeSensitive, includeDecrypted: false }, reason)),
   }).then(() => undefined),
   downloadToken: (reportId) => apiRequest(`/exports/${encodeURIComponent(reportId)}/download-token`),
-  downloadReport: downloadReportFile,
+  downloadReport: (reportId, expectedPolicy) => downloadReportFile(reportId, undefined, expectedPolicy),
   updateExportParam: (key, value, reason) => apiRequest(`/export/params/${encodeURIComponent(key)}`, {
     method: "PATCH",
     body: JSON.stringify(withReason({ value }, reason)),
