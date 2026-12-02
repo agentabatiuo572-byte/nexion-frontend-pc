@@ -53,6 +53,7 @@ const VOUCHER_TITLE = { get current() { return document.querySelector<HTMLElemen
 type OpsVoucher = H7Voucher;
 
 const LOCAL_PENDING = "这张券有结果未知的删除或作废申请，先处理页面上方的提醒";
+const VOUCHER_NOT_IN_LATEST_LIST = "最新列表中找不到这张券。";
 
 type Filter = "all" | "active" | "paused";
 type View = "cards" | "table";
@@ -62,7 +63,7 @@ type FormState = {
   value: H7FormValue;
   key: number;
   commandKey?: string;
-  conflict?: boolean;
+  conflict?: "stale" | "missing" | "missing-confirmed";
   conflictError?: string;
   mergeReport?: ReturnType<typeof rebaseVoucherForm>["report"];
   recoveryNote?: string;
@@ -237,11 +238,20 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       return { conclusion: "unknown" };
     });
   };
-  const readLatest = async (editor: FormState) => {
+  const readLatest = async (editor: FormState, missing = editor.conflict === "missing"): Promise<boolean> => {
     const payload = await reload();
     const latest = payload?.vouchers.find(voucher => voucher.id === editor.voucher?.id);
     if (!latest || !editor.voucher) {
-      const detail = payload ? "最新列表中找不到这张券。" : "最新代金券加载失败，请再点「读取最新」。";
+      const detail = payload ? VOUCHER_NOT_IN_LATEST_LIST : "最新代金券加载失败，请再点「读取最新」。";
+      if (missing && payload) {
+        setForm(current => current?.key === editor.key ? { ...current, conflict: "missing-confirmed", conflictError: undefined } : current);
+        // 保留确认框的理由和抽屉草稿，确认按钮继续由确认框的冲突状态阻断。
+        throw new ConfirmReadConflict({
+          readLatest: () => readLatest(editor, true),
+          renderNotice: () => <Notice tone="warn">{detail}</Notice>,
+          disabledReason: detail,
+        }, "VOUCHER_NOT_FOUND");
+      }
       setForm(current => current?.key === editor.key ? { ...current, conflictError: detail } : current);
       throw new Error(detail);
     }
@@ -250,17 +260,20 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       if (!current || current.key !== editor.key) return current;
       const merged = rebaseVoucherForm(editor.baseline, current.value, editor.voucher!, baseline, latest);
       return { ...current, voucher: latest, baseline, value: merged.value, mergeReport: merged.report,
-        conflict: false, conflictError: undefined };
+        conflict: undefined, conflictError: undefined };
     });
     openActionConfirm(null);
     return true;
   };
-  const formConflict = (editor: FormState) => {
-    setForm(current => current?.key === editor.key ? { ...current, conflict: true } : current);
+  const formConflict = (editor: FormState, code: "H7_VOUCHER_STALE" | "VOUCHER_NOT_FOUND" = "H7_VOUCHER_STALE") => {
+    const missing = code === "VOUCHER_NOT_FOUND";
+    setForm(current => current?.key === editor.key ? { ...current, conflict: missing ? "missing" : "stale" } : current);
     return new ConfirmReadConflict({
-      readLatest: () => readLatest(editor),
-      renderNotice: action => <H4StaleNote readLatest={action} />,
-    }, "H7_VOUCHER_STALE");
+      readLatest: () => readLatest(editor, missing),
+      renderNotice: action => missing
+        ? <Notice tone="warn" action={<Button size="sm" onClick={action}>读取最新</Button>}>{displayAdminError(code)}</Notice>
+        : <H4StaleNote readLatest={action} />,
+    }, code);
   };
   // 暂停、投放被「别人先改过」挡下：确认框不关，框里说明并给「读取最新」，已填的理由先留着（OP-81、OP-97）。
   // 读到后按最新状态重新核对：已是目标状态、券已不在或已不能做这个动作就只留提示和「取消」；仍可操作时用最新版本重建这个框（理由此时清空），并列出别人改了什么。
@@ -295,6 +308,10 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       await sendH7VoucherMutation(record, recovering);
     } catch (cause) {
       if (formWrite && editor) {
+        if (!recovering && record.context.kind === "update" && cause instanceof Error
+          && "reasonCode" in cause && cause.reasonCode === "VOUCHER_NOT_FOUND") {
+          throw formConflict(editor, cause.reasonCode);
+        }
         if (!recovering && isHGrowthReadConflict(cause)) throw formConflict(editor);
         if (!recovering && directRecord(record.voucherId)) {
           setForm(current => current?.key === editor.key ? { ...current, commandKey: record.commandKey } : current);
@@ -697,7 +714,9 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
     />
   );
 
+  const formConflictPending = form?.conflict === "stale" || form?.conflict === "missing";
   const formBlocked = form && (pendingForm ? "原操作结果未知，请先处理原操作。"
+    : form.conflict === "missing-confirmed" ? VOUCHER_NOT_IN_LATEST_LIST
     : form.conflict ? "请先读取最新代金券。" : blockNew(form.voucher?.id)
       ?? (!dirty && form.voucher ? "还没有改动" : undefined));
   const reviewForm = (after?: () => void) => {
@@ -712,13 +731,13 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       recovery={pendingForm && <H7RecoveryNotice title="原操作结果未知" rows={[directRecoveryRow(pendingForm, form)]}
         explain={H7_DIRECT_RETRY_COPY}
         link={canAudit ? <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link> : undefined} />}
-      conflict={form.conflict ? () => void readLatest(form).catch(() => {}) : undefined}
+      conflict={formConflictPending ? () => void readLatest(form).catch(() => {}) : undefined}
       reading={loading}
       mergeReport={form.conflict || error || form.conflictError || pendingForm ? undefined : form.mergeReport}
-      readFailed={error || form.conflictError ? { retrying: loading,
-        title: error ? "最新代金券加载失败" : "最新列表中找不到这张券",
+      readFailed={error || form.conflictError || form.conflict === "missing" ? { retrying: loading,
+        title: error ? "最新代金券加载失败" : form.conflictError ? "最新列表中找不到这张券" : displayAdminError("VOUCHER_NOT_FOUND"),
         detail: error ?? "",
-        onRetry: () => form.conflict ? void readLatest(form).catch(() => {}) : void reload() } : undefined}
+        onRetry: () => formConflictPending ? void readLatest(form).catch(() => {}) : void reload() } : undefined}
       onChange={value => setForm(current => current?.key === form.key ? { ...current, value } : current)}
       onClose={guard.askClose}
       onReview={reviewForm} />
