@@ -686,6 +686,8 @@ export function d1CommandObject(path: string, body = "") {
   if (route === "/cregis/review-cases" && parsed.cid != null) return `${route}|cid=${String(parsed.cid)}`;
   if (route.startsWith("/cregis/address-resolutions/")) return route.split("/").slice(0, 4).join("/");
   const ids = D1_IDENTITY_FIELDS.flatMap(field => {
+    // 核对自动任务时 CID 是待绑定的输入，任务由路径编号和网络确定。
+    if (field === "cid" && /^\/cregis\/auto-forward\/tasks\/\d+\/recover$/.test(route)) return [];
     const value = params.get(field) ?? parsed[field];
     return value === undefined || value === null || value === "" ? [] : [`${field}=${String(value)}`];
   });

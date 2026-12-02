@@ -87,9 +87,11 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const approvalBlock=pendingOn&&status.runtimeApproved===false?"本环境的运行总开关没开，开启类提案现在复核不会通过"
     :trc20Opens?TRC20_CLOSED:trc20&&pendingOn
       ?trc20TargetOnBlock&&`${trc20CauseShort??trc20TargetOnBlock}：留着开启项的提案不能复核通过`:undefined;
+  const policyPending = (action: string) => d1PendingObjectReason(`/cregis${ROOT}/policy${networkQuery}`, { action });
+  const taskPending = (id: string) => d1PendingObjectReason(`/cregis${ROOT}/tasks/${id}/recover${networkQuery}`);
   const policy=(action:"PROPOSE"|"APPROVE"|"CANCEL"|"PAUSE")=>{
     try{assertOwner(true);if(!status)throw new Error("请刷新配置");
-      const held=d1PendingObjectReason(`/cregis${ROOT}/policy${networkQuery}`,{action});if(held)throw new Error(held);
+      const held=policyPending(action);if(held)throw new Error(held);
       const current=status,expectedVersion=exceptionVersion(current.version);
       const title=action==="PAUSE"?"暂停本网络自动资金流程":action==="PROPOSE"?"调整自动流程开关":action==="APPROVE"?"复核自动流程开关":"取消自动流程开关提案";
       const pendingFacts=<Facts>
@@ -124,7 +126,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   };
   const recover=(row:ExceptionRecord,retry:boolean)=>{
     try{assertOwner(true);const id=exceptionId(row.id);
-      const held=d1PendingObjectReason(`/cregis${ROOT}/tasks/${id}/recover${networkQuery}`);if(held)throw new Error(held);
+      const held=taskPending(id);if(held)throw new Error(held);
       const stage=String(row.state).startsWith("COLLECTION")?"COLLECTION":"PAYMENT",expectedVersion=exceptionVersion(row.version);
       openActionConfirm({ briefKind: retry ? "funds" : "record",action:retry?"申请重试明确拒绝的自动任务":"核对自动任务原 CID",title:retry?"申请重试明确拒绝的任务":"核对原 CID",
         confirmLabel:retry?"提交申请":"确认核对",effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,
@@ -144,7 +146,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const block=statusLoading?"正在加载最新数据":busy?"正在提交":undefined;
   const taskBlock=tasksLoading?"正在加载最新数据":busy?"正在提交":undefined;
   const trc20Off=trc20&&status?.collectionEnabled!==true&&status?.paymentEnabled!==true;
-  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??d1PendingObjectReason(`/cregis${ROOT}/policy${networkQuery}`,{action:"PROPOSE"})??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?"有待复核的提案，先复核或取消":undefined);
+  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??policyPending("PROPOSE")??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?"有待复核的提案，先复核或取消":undefined);
   const records=page.records,index=records.findIndex(row=>String(row.id)===selected),task=index>=0?records[index]:null;
   const taskActions=(row:ExceptionRecord)=>{
     const state=String(row.state),stage=state.startsWith("COLLECTION")?"collection":"payment";
@@ -157,7 +159,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
     explain={`充值核实入账 → 自动归集到 Cregis（充值全额）→ 链上确认 → 自动 Cregis 转平台收款钱包（用户入账净额）。充值手续费留在 Cregis 归集钱包，${String(status?.gasSymbol??({BEP20:"BNB",ERC20:"ETH",TRC20:"TRX"}[network]))} 链上手续费由平台另付；不重复入账或扣用户余额。仅处理首次启用水位之后的充值事件，暂停和恢复不会重置水位；已发送单在关闭后仍继续只读核对。`}
     actions={<>
       <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden/>} loading={statusLoading||tasksLoading} disabled={busy} onClick={()=>void refresh()}>刷新</Button>
-      {canWrite&&status&&<Button size="sm" variant="danger-outline" disabledReason={block} onClick={()=>policy("PAUSE")}>暂停本网络自动资金流程</Button>}
+      {canWrite&&status&&<Button size="sm" variant="danger-outline" disabledReason={policyPending("PAUSE") ?? block} onClick={()=>policy("PAUSE")}>暂停本网络自动资金流程</Button>}
     </>}>
     <div className="rd-stack">
     <Segments label="自动资金流程网络" value={network} onChange={onNetworkChange} items={(["BEP20","ERC20","TRC20"] as const).map(value=>({value,label:value}))}/>
@@ -174,8 +176,8 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
           {!trc20&&!status.runtimeApproved&&<Notice tone="neutral" title="当前不发送自动转账">本环境的运行总开关没开（BEP20、ERC20、TRC20 共用一个）。启用前须确认收款服务的自动审批/签名及套餐权益、绑定钱包和 {String(status.gasSymbol)} 手续费安排，再由技术负责人在部署配置里打开总开关，并由另一位管理员复核下面的归集和转出开关。</Notice>}
           {status.makerId!==null&&<Notice tone="progress" title="有一个开关提案待复核"
             action={canWrite?<>
-              <Button size="sm" disabledReason={String(status.makerId)===String(owner)?"发起人不能复核自己的提案":approvalBlock??block} onClick={()=>policy("APPROVE")}>复核自动流程开关</Button>
-              <Button size="sm" variant="ghost" disabledReason={block} onClick={()=>policy("CANCEL")}>取消自动流程开关提案</Button>
+              <Button size="sm" disabledReason={String(status.makerId)===String(owner)?"发起人不能复核自己的提案":approvalBlock??policyPending("APPROVE")??block} onClick={()=>policy("APPROVE")}>复核自动流程开关</Button>
+              <Button size="sm" variant="ghost" disabledReason={policyPending("CANCEL") ?? block} onClick={()=>policy("CANCEL")}>取消自动流程开关提案</Button>
             </>:undefined}>
             待复核提案：归集 {autoForwardFlagOn(status.pendingCollection)?"开":"关"} · 付款 {autoForwardFlagOn(status.pendingPayment)?"开":"关"} · 发起人 {d1MakerLabel(status.makerName,String(status.makerId),String(status.makerId)===String(owner))} · 理由 {String(status.reason)}{trc20Opens?` · TRC20 ${TRC20_CLOSED}，不能复核通过`:approvalBlock&&` · ${approvalBlock}`}
           </Notice>}
@@ -201,7 +203,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
                 <Td><Cell mono main={`任务 ${id}`} sub={`充值事件 ${String(row.eventId)}`}/></Td>
                 <Td align="right"><Cell num main={usdt(String(row.grossAmount))} sub={`转入净额 ${usdt(String(row.netAmount))}`}/></Td>
                 <Td><Cell main={<StatusTag tone={taskTone(state)}>{AUTO_STATES[state]??"状态未知"}</StatusTag>} sub={row.lastError?AUTO_ERRORS[String(row.lastError)]??"任务条件待核实，请联系管理员":undefined}/></Td>
-                <Td sticky="end" align="right">{actions[0]?<Button size="sm" disabledReason={taskBlock} onClick={actions[0].run}>{actions[0].label}</Button>:<Button size="sm" variant="ghost" onClick={()=>setSelected(id)}>查看详情</Button>}</Td>
+                <Td sticky="end" align="right">{actions[0]?<Button size="sm" disabledReason={taskPending(id) ?? taskBlock} onClick={actions[0].run}>{actions[0].label}</Button>:<Button size="sm" variant="ghost" onClick={()=>setSelected(id)}>查看详情</Button>}</Td>
               </Tr>;})}</tbody>
             </Table>}
             {moreError&&<Notice tone="warn">{moreError}</Notice>}
@@ -211,7 +213,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
     </div>
     <Drawer open={!!task} onClose={()=>setSelected(null)} title="自动任务" sub={task?`任务 ${String(task.id)}`:undefined} icon={ArrowRightLeft} tone="role-2" busy={busy}
       nav={{hasPrev:index>0,hasNext:index>=0&&index<records.length-1,onPrev:()=>setSelected(String(records[index-1]?.id??selected)),onNext:()=>setSelected(String(records[index+1]?.id??selected))}}
-      footer={task&&(()=>{const actions=taskActions(task);return actions.length?<Decision note={taskBlock} primary={actions.map((action,i)=><Button key={action.key} variant={i===0?"primary":"secondary"} disabledReason={taskBlock} onClick={action.run}>{action.label}</Button>)}/>:undefined;})()}>
+      footer={task&&(()=>{const actions=taskActions(task), reason=taskPending(String(task.id)) ?? taskBlock;return actions.length?<Decision note={reason} primary={actions.map((action,i)=><Button key={action.key} variant={i===0?"primary":"secondary"} disabledReason={reason} onClick={action.run}>{action.label}</Button>)}/>:undefined;})()}>
       {task&&<>
         <JudgmentPoints rows={[
           {label:"状态",state:taskTone(String(task.state))==="progress"?undefined:taskTone(String(task.state)),value:AUTO_STATES[String(task.state)]??"状态未知",reason:task.lastError?AUTO_ERRORS[String(task.lastError)]??"任务条件待核实，请联系管理员":undefined},

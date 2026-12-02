@@ -14,7 +14,7 @@ import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
-import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, SwitchTag, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
   D1_COMMAND_EXPIRED_TEXT,
@@ -251,7 +251,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   onLedgerCount: (count: D1Count) => void; onLedgerActivity: (lines: D1Activity) => void;
   usdt: React.ReactNode;
 }) {
-  const { toast, openActionConfirm } = ctx;
+  const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
   const isSuper = session?.role === "superadmin" || session?.role === "super";
@@ -536,12 +536,22 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     release: () => releaseD1PendingCommand(command.commandKey),
     after: () => { void refreshAfterWrite(); setBankKey(value => value + 1); },
   });
-  const bankItems: D1PendingItem[] = [
-    ...bankPending.map(command => ({ ...pendingItem({ ...command, method: "POST", body: "" }, () => retryD1PendingBankOrderCommand(command.commandKey), canBankReconcile), hint: command.commandOrigin ? "结论以查询原操作为准，下面列表的订单和钱包只能参考。按原操作重试不会重复入账。" : "升级前留下的记录，查不了原结果。先在下面的列表核对订单和用户钱包；按原操作重试不会重复入账。" })),
-    ...bankSettingsPending.map(command => pendingItem(command, () => command.path === "/vietqr/config" ? retryD1PendingCommand(command.commandKey) : retryD1PendingTopupCommand(command.commandKey),
-      command.path === "/vietqr/config" ? canManageBankConfig : canManageChannels)),
-  ];
-  const ledgerItems = ledgerPending.map(command => pendingItem(command, () => retryD1PendingTopupCommand(command.commandKey), canReconcile));
+  const manualBankItem = (command: (typeof bankPending)[number]) => ({
+    ...pendingItem({ ...command, method: "POST", body: "" }, () => retryD1PendingBankOrderCommand(command.commandKey), canBankReconcile),
+    hint: command.commandOrigin ? "结论以查询原操作为准，下面列表的订单和钱包只能参考。按原操作重试不会重复入账。" : "升级前留下的记录，查不了原结果。先在下面的列表核对订单和用户钱包；按原操作重试不会重复入账。",
+  });
+  const settingsItem = (command: D1PendingCommand) => pendingItem(command,
+    () => command.path === "/vietqr/config" ? retryD1PendingCommand(command.commandKey) : retryD1PendingTopupCommand(command.commandKey),
+    command.path === "/vietqr/config" ? canManageBankConfig : canManageChannels);
+  const ledgerItem = (command: D1PendingCommand) => pendingItem(command, () => retryD1PendingTopupCommand(command.commandKey), canReconcile);
+  const bankItems = [...bankPending.map(manualBankItem), ...bankSettingsPending.map(settingsItem)];
+  const ledgerItems = ledgerPending.map(ledgerItem);
+  const openActionConfirm = withD1Recovery(ctx.openActionConfirm, key => {
+    const manual = listD1PendingBankOrderCommands().find(item => item.commandKey === key);
+    if (manual) return manualBankItem(manual);
+    const record = listD1PendingCommands().find(item => item.commandKey === key);
+    return record && (record.path.startsWith("/topup/reconciliation/") ? ledgerItem(record) : settingsItem(record));
+  });
 
   const readingReason = overviewLoading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const bankChannels = (overview?.channels ?? []).filter((channel) => ["vietqr", "hdpay"].includes(channel.code));

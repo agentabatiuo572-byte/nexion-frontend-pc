@@ -16,6 +16,7 @@ import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, fundRecoveryStat
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
 
 export type D1Section = "payments" | "bank" | "usdt" | "ledger";
@@ -140,6 +141,26 @@ export type D1PendingItem = {
 
 const unknownOutcome = (error: unknown) => isDOutcomeUnknownError(error)
   || (typeof error === "object" && error !== null && (error as { unknownOutcome?: unknown }).unknownOutcome === true);
+
+/** 结果未知时按这条原命令在页首的实际入口提示，按钮的权限、时限和重试限制由面板条目决定。 */
+export function withD1Recovery(
+  open: DCtx["openActionConfirm"],
+  findItem: (commandKey?: string) => D1PendingItem | undefined,
+): DCtx["openActionConfirm"] {
+  return request => open({ ...request, run: async (...args) => {
+    try {
+      return await request.run(...args);
+    } catch (error) {
+      if (error instanceof Error && unknownOutcome(error)) {
+        const item = findItem(isDOutcomeUnknownError(error) ? error.commandKey : undefined);
+        error.message = !item?.verify ? "结果未知，可能已经生效。不要重复操作，到操作记录与审批核对。"
+          : item.retry && !item.blocked ? "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。"
+          : "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，再到操作记录与审批看它执行没有。";
+      }
+      throw error;
+    }
+  } });
+}
 
 /**
  * 面板问号里的说明：带原请求出处的记录先查询原操作、过了时限核查结案；
