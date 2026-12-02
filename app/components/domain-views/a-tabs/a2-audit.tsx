@@ -1927,14 +1927,15 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (!afterRefusedRetry) decisionRetryRefusals.current.delete(record.commandKey);
       // 过了 24 小时，查无也不能重试：这句换成过期那句（OP-153）。
       notePending(record, check === "notFound" && isRetryExpired(record) ? RETRY_EXPIRED
-        : DECISION_CHECK[check].text!(DECISION_VERB[kind], decisionRetryRefusals.current.has(record.commandKey)), check);
+        : DECISION_CHECK[check].text!(DECISION_VERB[kind], decisionRetryRefusals.current.has(record.commandKey)
+          || (check === "notFound" && !canOfferRetry(record))), check);
     }
     await refreshAfterWrite();
     return receipt;
   };
 
   /** 重试也是写操作，按这个账号现在的权限判断，和原入口一样（OP-124）。读回核对不受影响。 */
-  const canRetry = (record: A2PendingCommand) => {
+  const canOfferRetry = (record: A2PendingCommand) => {
     if (!isPendingCommandOwnedBy(record)) return false;
     if (isRetiredExportApproval(record.operationCode)
       || main?.operationQueue.some(w => w.id === record.target && isRetiredExportApproval(w.operationCode))) return false;
@@ -1944,9 +1945,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (queued) return canWithdraw(queued);
       // 单子不在队列里时按保存的动作认；旧记录没存动作的改级单分不清是不是 V8 晋升，先查询，读回后再重试。
       if (record.operationCode !== "f_vrank_override") return canPropose;
-      return !!record.action && (isV8PromotionAction(record.operationCode, record.action) ? canMakeV8 : canPropose);
+      if (!record.action) return canMakeV8 || canPropose;
+      return isV8PromotionAction(record.operationCode, record.action) ? canMakeV8 : canPropose;
     }
-    if (record.kind === "approve" && oldPayoutTickets.current.has(record.target)) return false;
     if (record.kind === "param" || record.kind === "retention") return canWrite;
     if (record.kind === "export") return canExport;
     const queued = recordTicket(record);
@@ -1976,7 +1977,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       replayBlock: isDecisionKind(record.kind) && !notFound ? "needs-not-found" : undefined,
     });
     if (next.kind === "expired") return RETRY_EXPIRED;
-    if (!canRetry(record)) return RETRY_NO_PERMISSION;
+    if (!canOfferRetry(record)) return RETRY_NO_PERMISSION;
+    if (record.kind === "approve" && oldPayoutTickets.current.has(record.target)) return F4_PAYOUT_REVIEW_REQUIRED;
+    if (record.kind === "withdraw" && record.operationCode === "f_vrank_override" && !record.action && !recordTicket(record)) {
+      return "这条旧记录缺少原动作，请先核对原审批单。";
+    }
     const d5Block = d5RetryBlock(record);
     if (d5Block) return d5Block;
     const amount = retryAmount(record);
@@ -2847,19 +2852,22 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const amount = retryAmount(record);
     const note = pendingNotes[record.commandKey];
     const check = note?.check ? DECISION_CHECK[note.check] : undefined;
+    const showRetry = canOfferRetry(record);
     const sealed = record.kind === "approve" && (record.operationCode === "i5_disclosure_publish" || record.operationCode === "i4_disclosure_publish");
     const d5Block = d5RetryBlock(record);
+    const recoveryHint = showRetry ? RECOVERY_HINT[record.kind] : "可在「操作记录」里按单号核对。";
+    const nextStep = showRetry && d5Block ? `${d5Block}。点「查询原操作」看这次批准执行没有，或点「在操作记录里查看」。` : recoveryHint;
     return {
       key: record.fingerprint, object: record.label, createdAt: record.createdAt,
       tag: <StatusTag tone="warn">结果未知</StatusTag>,
-      line: `${sealed ? "这版可能已经封存" : "可能已经生效"}。${expired ? RETRY_EXPIRED : d5Block ? `${d5Block}。点「查询原操作」看这次批准执行没有，或点「在操作记录里查看」。` : RECOVERY_HINT[record.kind]}`,
+      line: `${sealed ? "这版可能已经封存" : "可能已经生效"}。${expired ? RETRY_EXPIRED : nextStep}`,
       result: note ? { tag: check ? <StatusTag tone={check.tone} icon={check.icon}>{check.label}</StatusTag> : <StatusTag tone="warn">结果未知</StatusTag>, line: note.text } : undefined,
       // 查询的回答已在 result 里替换这一行的结论；noteKey 只让回答变了时自动展开，不在展开内容里再写一遍。
       note: !note && record.monthlyTargetRefusal ? `按原操作重试被拒：${record.monthlyTargetRefusal.text}。` : undefined,
       noteKey: note?.text,
       actions: <>
         <Button size="sm" disabled={!!submitting} onClick={() => void verifyPending(record)}>{record.kind === "param" ? "读取当前值" : record.kind === "retention" ? "读取最近清理" : "查询原操作"}</Button>
-        <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>
+        {showRetry && <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>}
         {retryRejected.includes(record.commandKey) && <Button size="sm" disabled={!!submitting} onClick={() => setReleasing(record)}>核实后解除</Button>}
       </>,
       detail: <>
