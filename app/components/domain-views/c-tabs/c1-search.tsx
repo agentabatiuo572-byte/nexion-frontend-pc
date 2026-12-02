@@ -412,6 +412,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
   const [exportMasked, setExportMasked] = useState(true);
   const [maskingFallback, setMaskingFallback] = useState(false);
+  const [unmaskedDenied, setUnmaskedDenied] = useState(false);
   const [reason, setReason] = useState("");
   const [reasonTouched, setReasonTouched] = useState(false);
   // 后端说理由不合格时理由框也标出来，改了就收起。
@@ -608,6 +609,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     setExportMasked(exportOptions?.maskingSelectable !== true);
     setMaskingFallback(false);
+    setUnmaskedDenied(false);
     setReason("");
     setDialog({ mode: "new", query: exportQueryOf(applied), total });
   };
@@ -643,6 +645,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const handleUnmaskedExportDenial = (error: unknown) => {
     if (!(error instanceof UsersRequestError) || error.status !== 403 || error.code !== "C1_EXPORT_UNMASKED_FORBIDDEN") return false;
     announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+    setUnmaskedDenied(true);
     setDialog(null);
     setReason("");
     setReasonTouched(false);
@@ -898,6 +901,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     {maskingFallback && (
       <Notice tone="warn" title="这次导出的仍是脱敏名单" action={<Button size="sm" onClick={() => setMaskingFallback(false)}>知道了</Button>}>
         系统还不支持导出完整手机号。
+      </Notice>
+    )}
+    {/* 要完整手机号被拒（403）：框已关，外壳提示几秒就消失，失败留一条常驻的（OP-81），点「知道了」或再开导出时收起。 */}
+    {unmaskedDenied && (
+      <Notice tone="danger" title="名单没有导出" action={<Button size="sm" onClick={() => setUnmaskedDenied(false)}>知道了</Button>}>
+        只有超级管理员能导出完整手机号，这次没有导出。
       </Notice>
     )}
 
