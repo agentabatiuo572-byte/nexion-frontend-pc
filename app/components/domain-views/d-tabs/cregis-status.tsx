@@ -396,9 +396,9 @@ function exceptionEntries(data: CregisExceptions): ExceptionEntry[] {
 
 function entryObject(entry: ExceptionEntry) {
   const row = entry.row;
-  if (entry.queue === "uncertainAddresses") return { main: shortLong(row.address, "address"), full: text(row.address), sub: `地址 #${text(row.id)}` };
-  if (row.cid != null) return { main: `CID ${text(row.cid)}`, full: text(row.txid), sub: <span data-mono>{shortLong(row.txid, "hash")}</span> };
-  return { main: shortLong(row.txid, "hash"), full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
+  if (entry.queue === "uncertainAddresses") return { main: shortLong(row.address, "address"), cell: <LongValue value={text(row.address)} kind="address" label="地址" tip />, full: text(row.address), sub: `地址 #${text(row.id)}` };
+  if (row.cid != null) return { main: `CID ${text(row.cid)}`, cell: `CID ${text(row.cid)}`, full: text(row.txid), sub: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip /> };
+  return { main: shortLong(row.txid, "hash"), cell: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip />, full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
 }
 const entryAmount = (row: ExceptionRow) => row.grossAmount ?? row.rawAmount;
 const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries" ? "处理失败" : entry.queue === "pendingDeliveries" ? "等待处理"
@@ -921,7 +921,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                     const user = getCregisUser(item.row);
                     return <Tr key={item.key} selected={item.key === entryKey} onOpen={() => setEntryKey(item.key)}>
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
-                      <Td><Cell mono main={object.main} sub={object.sub} title={object.full} /></Td>
+                      <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
                       <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))}
@@ -1144,7 +1144,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         <Fold inset title="记录" summary={entryObject(entry).main}>
           <KeyValues rows={[
             { key: "id", label: "编号", value: `#${text(entry.row.id)}` },
-            ...(entry.row.cid != null ? [{ key: "cid", label: "CID", value: text(entry.row.cid), mono: true }] : []),
+            ...(entry.row.cid != null ? [{ key: "cid", label: "CID", value: <LongValue value={text(entry.row.cid)} kind="whole" label="CID" />, mono: true }] : []),
             ...(entry.row.txid != null ? [{ key: "tx", label: "交易哈希", value: <LongValue value={text(entry.row.txid)} kind="hash" label="交易哈希" />, mono: true }] : []),
             ...(entry.row.logIndex != null ? [{ key: "log", label: "日志序号", value: text(entry.row.logIndex) }] : []),
             ...(entry.row.address != null ? [{ key: "addr", label: "地址", value: <LongValue value={text(entry.row.address)} kind="address" label="地址" />, mono: true }] : []),

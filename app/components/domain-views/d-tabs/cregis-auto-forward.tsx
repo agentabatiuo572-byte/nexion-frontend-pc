@@ -213,8 +213,8 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
             {key:"from",label:"来源",value:<LongValue value={String(task.sourceAddress)} kind="address" label="来源地址"/>,mono:true},
             {key:"platform",label:"Cregis 归集钱包",value:<LongValue value={String(task.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>,mono:true},
             {key:"to",label:"平台收款钱包",value:<LongValue value={String(task.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>,mono:true},
-            {key:"ccid",label:"归集 CID",value:String(task.collectionCid??"未取得"),mono:true},
-            {key:"pcid",label:"付款 CID",value:String(task.paymentCid??"未取得"),mono:true},
+            {key:"ccid",label:"归集 CID",value:task.collectionCid==null?"未取得":<LongValue value={String(task.collectionCid)} kind="whole" label="归集 CID" />,mono:true},
+            {key:"pcid",label:"付款 CID",value:task.paymentCid==null?"未取得":<LongValue value={String(task.paymentCid)} kind="whole" label="付款 CID" />,mono:true},
             ...(task.collectionTxid?[{key:"ctx",label:"归集交易",value:<LongValue value={String(task.collectionTxid)} kind="hash" label="归集交易哈希"/>,mono:true}]:[]),
             ...(task.paymentTxid?[{key:"ptx",label:"付款交易",value:<LongValue value={String(task.paymentTxid)} kind="hash" label="付款交易哈希"/>,mono:true}]:[]),
           ]}/>

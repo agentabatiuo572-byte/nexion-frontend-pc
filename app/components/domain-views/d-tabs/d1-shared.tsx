@@ -83,15 +83,16 @@ export function longText(value: string, kind: LongValueKind): string {
 }
 
 /** 地址、哈希这类长值：中间省略，悬停看全值，旁边能复制完整值（TX-29）；截断只在显示，提交和查询照旧用完整值。
- * 字号、颜色跟所在的值走（键值和确认框里是值的写法，VS-54、VS-100），只换等宽字体（VS-52）。不比省略后长的值（含「—」）原样写。 */
-export function LongValue({ value, label, kind }: { value: string; label: string; kind: LongValueKind }) {
+ * 字号、颜色跟所在的值走（键值和确认框里是值的写法，VS-54、VS-100），只换等宽字体（VS-52）。不比省略后长的值（含「—」）原样写。
+ * tip：表格格子和记录列表里传，复制按钮的提示带上全值，键盘 Tab 到复制按钮就能看到全值（ST-04、CP-35），格子不多一个 Tab 停靠点。 */
+export function LongValue({ value, label, kind, tip }: { value: string; label: string; kind: LongValueKind; tip?: boolean }) {
   const [copied, setCopied] = useState("");
   const keep = LONG_KEEP[kind];
   if (value === "—" || keep && value.length <= keep[0] + keep[1] + 1) return <>{value}</>;
   return (
     <span className="d1-long-value">
       {keep ? <><span title={value} aria-hidden>{longText(value, kind)}</span><span className="rd-sr-only">{value}</span></> : <span>{value}</span>}
-      <IconButton aria-label={copied || `复制${label}`} onClick={() => {
+      <IconButton aria-label={copied || (tip ? `复制${label} ${value}` : `复制${label}`)} onClick={() => {
         if (!navigator.clipboard) { setCopied("复制失败，请从提示里手动选择"); return; }
         void navigator.clipboard.writeText(value).then(() => setCopied(`已复制${label}`), () => setCopied("复制失败，请从提示里手动选择"));
       }}><Copy size={14} aria-hidden /></IconButton>

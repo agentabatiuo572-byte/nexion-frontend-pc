@@ -280,5 +280,5 @@
 .d1-long-value { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: top; font-family: var(--rd-font-mono); }
 .d1-long-value > span:not(.rd-sr-only) { min-width: 0; overflow-wrap: anywhere; }
 .d1-long-value > .rd-iconbtn { flex: none; width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); margin-block: -3px; }
-/* 表格第二行里带复制的长值（区块哈希）另起一行：第二行不折行，和日志序号、区块号挤一行会被切掉 */
-.d1-long-line { display: block; }
+/* 付款详情「链上到账」记录列表的第二行：交易号一行，区块一行，两行都在弱文字里，复制按钮不被切 */
+.d1-arrival-ids { display: grid; gap: var(--rd-space-1); }
