@@ -725,7 +725,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             onClick={() => { recover(); }}>查询原操作</Button>
           {canRetryH8RewardCommand(record) && (record.kind === "settlement" ? canSettle : canWrite)
             && <Button size="sm" onClick={() => recover()}>按原操作重试</Button>}
-          {record.replayRejection && <Button size="sm" variant="ghost" onClick={() => setReleasing(record)}>核实后解除</Button>}
+          {record.replayRejection && <Button size="sm" onClick={() => setReleasing(record)}>核实后解除</Button>}
           {/* 已提交审批的不加去审批页的链接（OP-152）：参数申请和在等批的结算都不显示。 */}
           {record.kind !== "param-approval" && record.ticket?.status !== "pending" && reach("/platform/audit", "platform_a2_read")
             && <Link className="rd-link" href="/platform/audit" prefetch={false}>到操作记录与审批核对</Link>}

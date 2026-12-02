@@ -293,7 +293,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
           {canQuery && <Button size="sm" loading={querying} loadingText="查询中…" disabled={saving} onClick={() => void checkPending()}>查询原操作</Button>}
           {!retryExpired && !replayRefused && <Button size="sm" variant={command.canReplay ? "primary" : "secondary"} disabled={saving} disabledReason={replayReason} onClick={restore}>按原操作重试</Button>}
           {loadExpired && <Button size="sm" variant="primary" loading={saving && !querying} loadingText="提交中…" disabled={saving} onClick={() => void reloadAfterExpiry()}>加载最新内容</Button>}
-          {replayRefused && canRelease && <Button size="sm" variant="ghost" disabled={saving} onClick={event => openRelease(event.currentTarget)}>核实后解除</Button>}
+          {replayRefused && canRelease && <Button size="sm" disabled={saving} onClick={event => openRelease(event.currentTarget)}>核实后解除</Button>}
         </>,
       }]} />}
       {retry && releasing && canRelease && <MReleaseModal returnFocus={returnFocus} target={{ action: "保存新用户欢迎语", object: changeText, createdAt: retry.createdAt, rejection: command.recoveryState?.replayRejection }}

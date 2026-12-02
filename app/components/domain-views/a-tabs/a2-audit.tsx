@@ -3059,7 +3059,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         <Button size="sm" disabled={!!submitting} onClick={() => void verifyPending(record)}>{record.kind === "param" ? "读取当前值" : record.kind === "retention" ? "读取最近清理" : "查询原操作"}</Button>
         {/* 导出过期或重试被拒后不能再重试：收起，不留灰按钮（和 J3 一样，OP-93 第 7 项）；下一步写在这一行。 */}
         {showRetry && exportState !== "expired" && exportState !== "rejected" && <Button size="sm" disabled={!!submitting} disabledReason={retryBlock(record)} onClick={() => void retryPending(record)}>按原操作重试</Button>}
-        {retryRejected.includes(record.commandKey) && <Button size="sm" variant="ghost" disabled={!!submitting} onClick={() => setReleasing(record)}>核实后解除</Button>}
+        {retryRejected.includes(record.commandKey) && <Button size="sm" disabled={!!submitting} onClick={() => setReleasing(record)}>核实后解除</Button>}
       </>,
       detail: <>
         <p>理由：{record.reason}</p>
