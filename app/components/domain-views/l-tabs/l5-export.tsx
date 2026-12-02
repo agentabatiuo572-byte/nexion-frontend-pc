@@ -539,6 +539,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         if (!isCurrent()) return;
         if (error instanceof L5TaskRerunMaskingConflictError && isFinanceDetailTask(record.task)) {
           rememberRerunMaskingConflict(record, error.actualPolicy);
+          ctx.closeActionConfirm?.();
+          return;
         }
         const modeForbidden = isUnmaskedFinanceExportForbidden(error);
         if (modeForbidden) {

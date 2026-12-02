@@ -91,13 +91,15 @@ function networkCommandForReport(reportId: string) {
   return l4NetworkCommands.list().find(record => record.result?.reportId === reportId);
 }
 
-function networkModeBlock(result: LNetworkTreeExportResult | undefined) {
-  if (result?.downloadBlocked || result?.maskingStatus === "conflict") return "conflict";
+function networkModeBlock(reportId: string, result: LNetworkTreeExportResult | undefined) {
+  // A conflicting grant is evidence about the report, even after the token expires.
+  if (result?.downloadBlocked || result?.maskingStatus === "conflict"
+    || grants.list().some(grant => grant.fingerprint === reportId && grant.maskingStatus === "conflict")) return "conflict";
   if (result?.maskingStatus === "unconfirmed") return "unconfirmed";
 }
 
 export function l4NetworkDownloadModeBlock(reportId: string) {
-  return networkModeBlock(networkCommandForReport(reportId)?.result);
+  return networkModeBlock(reportId, networkCommandForReport(reportId)?.result);
 }
 
 export function l4NetworkGrantRecovery(reportId: string): NetworkGrant | undefined {
@@ -113,7 +115,7 @@ export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: L
   const isCurrent = captureFinanceExportSession();
   assertFinanceExportSession(isCurrent);
   const original = networkCommandForReport(reportId);
-  const modeBlock = networkModeBlock(original?.result);
+  const modeBlock = networkModeBlock(reportId, original?.result);
   if (modeBlock) throw modeError(modeBlock);
   let expectedPolicy = original?.result?.maskingPolicy ?? taskPolicy;
   if (taskPolicy && expectedPolicy !== taskPolicy) throw modeError("conflict");
