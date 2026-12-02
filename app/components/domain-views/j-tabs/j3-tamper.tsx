@@ -29,11 +29,11 @@ import {
 import { fetchExportMaskingOptions, type ExportMasking } from "@/lib/admin/export-masking";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { checkFundCommand, fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
-import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
+import { FundRecoveryPanel, fundRecoveryStatus, type FundRecoveryRow } from "../fund-command-check";
 import { rejectedTag, replayRejectedStatus, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { frozenNextStep, frozenTitle, RETRY_REJECTED_STATUS, RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText } from "@/app/components/export-masking-choice";
-import { SettledLine, receiptFact } from "../recovery-panel";
+import { SettledLine, receiptFact, recoveryTitle } from "../recovery-panel";
 import { CommandClosureModal, } from "../e-tabs/e-command-check";
 import { SETTLED_OTHER, SETTLED_TEXT, processedStatus } from "./j-recovery-copy";
 import type { J3PendingCommand, TamperAccount, TamperAlertConfig, TamperOverview, TamperReport } from "@/lib/admin/j-client";
@@ -232,7 +232,10 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       report = await send();
     } catch (error) {
       if (!isExportSessionCurrent()) return;
-      if (error instanceof J3ReportMaskingConflictError) return;
+      if (error instanceof J3ReportMaskingConflictError) {
+        toast("文件模式和申请不符，这份报表没有交付。原操作留在页面上方，核对后解除。", "warn");
+        return;
+      }
       if (isJ3ExportMaskingForbidden(error)) {
         exportMaskingAvailable.current = false;
         setExportMaskingCapability(undefined);
@@ -274,10 +277,12 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     if (!original) return;
     const getSnapshot = () => getJ3ReportReleaseSnapshot(original);
     if (!getSnapshot()) return;
+    const conflict = !!original.maskingConflict;
     release.ask({
       operation: "导出篡改拦截报表",
-      target: WINDOW_TEXT[original.input.window],
-      targetLabel: "时间范围",
+      target: conflict ? `${WINDOW_TEXT[original.input.window]}，用户编号脱敏` : WINDOW_TEXT[original.input.window],
+      targetLabel: conflict ? "申请的报表" : "时间范围",
+      maskingConflict: conflict,
       canReadAudit: !!originalReportAuditHref,
       createdAt: original.createdAt,
       getSnapshot,
@@ -410,7 +415,10 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
 
   const exportDisabledReason = exporting ? undefined
     : retryableReport ? undefined
-      : originalReport ? "导出有一次结果未知，先到页面上方处理"
+      : originalReport?.maskingConflict ? "上次导出的文件模式和申请不符，先在页面上方核对后解除"
+        : originalReportRecovery?.replayRejection ? "上次导出重试被拒绝，先在页面上方核实后解除"
+          : originalReportRecovery?.expired ? "上次导出已超过 24 小时、结果没确认，请到「操作记录与审批」核对"
+            : originalReport ? "导出有一次结果未知，先到页面上方处理"
         : !data || exportMaskingRefreshing || ctx.contentLoading || ctx.contentError ? "数据还没读到，读到后才能导出"
           : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? `${WINDOW_TEXT[window]}没有拦截记录，不用导出空报表` : undefined;
 
@@ -480,6 +488,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   // 第一次提交还在路上时不出这一行；只有按原操作重试时行上才显示进行中。
   if (originalReport && originalReportRecovery && (!exporting || originalReportRecovery.busy)) {
     const state = originalReportRecovery;
+    const conflict = !!originalReport.maskingConflict;
     recoveryRows.push({
       key: originalReport.commandKey,
       title: `导出篡改拦截报表 · ${WINDOW_TEXT[originalReport.input.window]}`,
@@ -487,30 +496,37 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       expired: state.expired,
       canRetry: canExport && !originalReportRetryBlocked,
       canQuery: false,
-      status: state.replayRejection ? RETRY_REJECTED_STATUS
+      // 文件模式和申请不符：结果已知、没有交付，不能重试，核对后解除；和是否过期无关，排在最前。
+      status: conflict ? { tone: "warn", label: "模式不符", line: "申请脱敏，没有交付；不能按原操作重试，核对后解除。" }
+        : state.replayRejection ? RETRY_REJECTED_STATUS
         : state.expired ? { tone: "neutral", label: "已过期", line: RETRY_EXPIRED_TEXT }
           : state.busy ? { tone: "progress", label: "正在重试", line: "正按原编号重发，等这次的结果。" }
             : !canExport ? { tone: "warn", label: "结果未知", line: "可能已经生成；这个账号不能导出，请有导出权限的人按原操作重试。" }
               : state.replayBlock ? { tone: "warn", label: "结果未知", line: "浏览器里的原操作不完整，不能重试，请到「操作记录与审批」核对。" }
                 : { tone: "warn", label: "结果未知", line: "可能已经生成。按原操作重试用原编号重发，不会再生成一份。" },
       actions: <>
-        {canExport && !state.replayRejection && !state.expired && <Button size="sm" loading={state.busy === "replay"} loadingText="重试中…"
+        {canExport && !conflict && !state.replayRejection && !state.expired && <Button size="sm" loading={state.busy === "replay"} loadingText="重试中…"
           disabledReason={state.replayBlock && !state.busy ? "浏览器里的原操作不完整，不能重试" : undefined} onClick={retryOriginalReport}>按原操作重试</Button>}
-        {state.replayRejection && <VerifiedReleaseButton disabled={!!state.busy} onClick={releaseOriginalReport} />}
+        {(conflict || state.replayRejection) && <VerifiedReleaseButton disabled={!!state.busy} onClick={releaseOriginalReport} />}
       </>,
       detail: <>
-        <p>导出内容：{originalReport.input.masked === false ? "告警账户的用户编号是完整值" : "用户编号已脱敏"}</p>
+        <p>{conflict ? "申请的内容：用户编号脱敏" : `导出内容：${originalReport.input.masked === false ? "告警账户的用户编号是完整值" : "用户编号已脱敏"}`}</p>
         <p>理由：{originalReport.input.reason}</p>
       </>,
       tech: [{ k: "操作编号", v: originalReport.commandKey }, { k: "操作人", v: originalReport.input.operator }],
     });
   }
   const recoveryAuditHref = originalReport ? originalReportAuditHref : saved?.legacy && reach("/platform/audit", "platform_a2_read") ? "/platform/audit?domain=J" : undefined;
+  // 报表模式不符不是「结果未知」：面板标题另写；同时有告警设置那一行时，它照面板的默认分法写（还没结案三档，其余算结果未知）。
+  const configLabel = saved && originalReport?.maskingConflict && recoveryRows.length > 1 ? fundRecoveryStatus(recoveryRows[0]).label : undefined;
+  const recoveryHeading = !originalReport?.maskingConflict || !recoveryRows.some(row => row.key === originalReport.commandKey) ? undefined
+    : [configLabel === undefined ? "" : ["后台拒绝", "已处理", "记为失败"].includes(configLabel) ? recoveryTitle(0, 0, 0, 1) : recoveryTitle(1),
+      "1 项导出文件模式和申请不符"].filter(Boolean).join("，");
 
   const savedNotice = <>
     {settled.map((item) => <SettledLine key={item.key} label={item.label} text={SETTLED_TEXT[item.status] ?? SETTLED_OTHER}
       onDismiss={() => setSettled((current) => current.filter((row) => row.key !== item.key))} />)}
-    <FundRecoveryPanel rows={recoveryRows} link={recoveryAuditHref ? <Link className="rd-link" href={recoveryAuditHref}>到操作记录与审批核对</Link> : undefined} />
+    <FundRecoveryPanel rows={recoveryRows} heading={recoveryHeading} link={recoveryAuditHref ? <Link className="rd-link" href={recoveryAuditHref}>到操作记录与审批核对</Link> : undefined} />
     {closing && command && record && <CommandClosureModal label="修改告警设置" commandKey={command.commandKey} createdAt={command.createdAt} offer={eCommandClosureOffer(outcome, isRetryExpired(command))}
       facts={<>
         <Fact k="改动">{savedChange(saved!)}</Fact>

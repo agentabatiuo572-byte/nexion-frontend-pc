@@ -9,7 +9,7 @@ import { CircleHelp, Clock3, Hourglass, LockKeyhole, LockKeyholeOpen, type Lucid
 import { ListTime, Cell, Explain, IconTile, Notice, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { LExportAuditRow, LExportTask } from "@/lib/admin/l-client";
-import { businessListTime, businessZone } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 
 /* ---------------- 名字和来源（只换显示，reportType 原样） ---------------- */
@@ -193,9 +193,14 @@ export function MaskRuleTable({ rules }: { rules: MaskRule[] }) {
 
 /* ---------------- 导出记录（只读，最近 50 条） ---------------- */
 
-/** 导出记录是列表：短格式到分钟，悬停看完整时间；时区由面板标明（TX-26、ST-76）。认不出的原样写。 */
+/** 导出记录保留完整日期和来源精度，时区写在表头（TX-34、L5-C01）。 */
 function auditTime(ts: string) {
-  return businessListTime(ts).iso ? <ListTime value={ts} /> : ts;
+  const time = businessListTime(ts);
+  if (!time.iso) return ts;
+  const label = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}/.test(ts)
+    ? formatBusinessTimeFull(ts, time.full)
+    : time.full;
+  return <time className="rd-list-time" dateTime={time.iso} title={label}>{label}</time>;
 }
 
 export function AuditTable({ rows, loading, error }: { rows: LExportAuditRow[]; loading: boolean; error: string | null }) {
