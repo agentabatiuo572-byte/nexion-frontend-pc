@@ -6,6 +6,8 @@ import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outco
 import { F1OutcomeUncertainError, f1StableWrite } from "@/lib/admin/f1-stable-write";
 import { verifyF5CsvArtifact } from "@/lib/admin/f5-export-verifier";
 import { parseExportMaskingHeader, type ExportMasking } from "@/lib/admin/export-masking";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { parseDirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import type { OpsVRankRewardItem, VRankRewardType } from "@/lib/admin/platform-types";
 import type { F1PolicyValues } from "./f1-policy-change";
@@ -2465,6 +2467,17 @@ export async function downloadF5RedactedCsv(
   commandKey: string,
   masked?: boolean,
 ): Promise<F5ExportReceipt> {
+  const { session, authEpoch } = useAdminAuth.getState();
+  const requestEpoch = adminAuthLifecycleEpoch();
+  const requireCurrentSession = () => {
+    const auth = useAdminAuth.getState();
+    if (!session || !auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown
+      || auth.session?.adminId !== session.adminId || auth.authEpoch !== authEpoch
+      || adminAuthLifecycleEpoch() !== requestEpoch || !adminAuthActivityAllowed()) {
+      throw new AdminAuthEpochChangedError();
+    }
+  };
+  requireCurrentSession();
   let response: Response;
   try {
     response = await guardedFetch("/api/admin/teams/commissions/export", {
@@ -2474,12 +2487,13 @@ export async function downloadF5RedactedCsv(
       cache: "no-store",
     });
   } catch {
+    requireCurrentSession();
     throw new F1OutcomeUncertainError(
       formatAdminApiError(undefined, "F1_REQUEST_OUTCOME_UNKNOWN"), commandKey,
     );
   }
 
-  if (isAdminAuthFailure(response.status)) resetAdminSession();
+  requireCurrentSession();
   if (!response.ok) {
     let message: string | undefined;
     try {
@@ -2487,6 +2501,8 @@ export async function downloadF5RedactedCsv(
     } catch {
       // handled as a stable generic error below
     }
+    requireCurrentSession();
+    if (isAdminAuthFailure(response.status)) resetAdminSession();
     if (outcomeStaysUnknown(response.status)) {
       throw new F1OutcomeUncertainError(
         formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`), commandKey,
@@ -2513,11 +2529,13 @@ export async function downloadF5RedactedCsv(
       exportId, rowCount, byteSize, expectedSha, redacted, masking, filename,
     }, masked));
   } catch {
+    requireCurrentSession();
     throw new F1OutcomeUncertainError(
       formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey,
     );
   }
 
+  requireCurrentSession();
   const blob = new Blob([content], { type: "text/csv;charset=utf-8" });
   const href = URL.createObjectURL(blob);
   const link = document.createElement("a");

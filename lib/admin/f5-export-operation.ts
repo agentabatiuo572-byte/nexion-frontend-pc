@@ -1,4 +1,5 @@
 import { createA2CommandKey } from "./a2-client";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "./auth-lifecycle";
 import { explicitRejectionCode } from "./explicit-rejection";
 import { downloadF5RedactedCsv, type F5CommissionQuery } from "./f1-client";
 import { fDirectCommands } from "./f1-stable-write";
@@ -44,6 +45,12 @@ export function f5ExportReadBlock(filters: F5CommissionQuery, read: { query?: F5
 export async function submitF5Export(adminId: number | undefined, query: F5CommissionQuery, reason: string,
   blocked: (filters: F5CommissionQuery) => string | undefined, originalKey?: string, onRemember?: (key: string | undefined) => void, masked?: boolean) {
   if (!canExport(adminId)) throw new Error("ADMIN_PERMISSION_DENIED");
+  const requestEpoch = adminAuthLifecycleEpoch();
+  const sessionCurrent = () => requestEpoch === adminAuthLifecycleEpoch() && adminAuthActivityAllowed();
+  const settle = (original: NonNullable<ReturnType<typeof pendingF5Export>>) => {
+    if (!sessionCurrent()) throw new AdminAuthEpochChangedError();
+    f5ExportRecovery.settleAcknowledged(original);
+  };
   const original = pendingF5Export();
   if (original) {
     if (originalKey !== original.commandKey) throw new Error("PENDING_REPLAY_BLOCKED");
@@ -53,7 +60,7 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
       if (issue) throw new Error(issue);
       return downloadF5RedactedCsv(request.filters, request.reason, record.commandKey, request.masked);
     });
-    f5ExportRecovery.settleAcknowledged(original);
+    settle(original);
     return result;
   }
   if (originalKey) throw new Error("PENDING_REPLAY_BLOCKED");
@@ -73,10 +80,10 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
   onRemember?.(key);
   try {
     const result = await downloadF5RedactedCsv(filters, reason, key, masked);
-    f5ExportRecovery.settleAcknowledged(saved);
+    settle(saved);
     return result;
   } catch (error) {
-    if (exportRejectionCode(error)) {
+    if (sessionCurrent() && exportRejectionCode(error)) {
       fDirectCommands.forget(slot, key);
       onRemember?.(undefined);
     }

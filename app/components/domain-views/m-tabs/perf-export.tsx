@@ -16,6 +16,7 @@ import { businessZone } from "@/lib/admin/business-time";
 import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, ExportOutcomeUnknownError, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportItem, type ExportSubmitted, type ExportType, type PerfExportPorts } from "./perf-view";
 import { exportPreviewChanged, isExportPermissionDenied, isExportUnmaskedForbidden, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import "./m1-export.css";
 
 const num = (n: number) => n.toLocaleString("en-US");
@@ -57,6 +58,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
   const [confirmationRevision, setConfirmationRevision] = useState(0);
   const unknown = !!original;
   const canSelectMasking = !unknown && data?.canSelectMasking === true && selected.includes("CUSTOMER_DETAIL");
+  const previewMasked = data?.previewMasked;
   const expired = useExportClock([original]) >= (original?.expiresAt ?? Infinity);
   const [lookupText, setLookupText] = useState<string | null>(null);
   const [querying, setQuerying] = useState(false);
@@ -76,6 +78,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
 
   const applyData = (next: ExportDialogData) => {
     setData(next); setMonth(next.month); setScope(next.scope); setItems(next.items); setSelected(next.selected);
+    if (next.recoveredMasked !== undefined) setMasked(next.recoveredMasked);
     setLoadError(""); setPreview("ready");
   };
 
@@ -89,7 +92,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
       if (generation !== checkGeneration.current) return;
       applyData(next);
     }, error => {
-      if (generation !== checkGeneration.current || isSupportSessionExpired(error)) return;
+      if (generation !== checkGeneration.current || isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       setLoadError(displayAdminReadError(error)); setPreview("failed");
     });
@@ -117,24 +120,19 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     setItems(rows => rows.filter(row => permitted?.includes(row.type)).map(row => ({
       ...row, columns: { total: 0, summary: "", groups: [] }, check: { state: "checking" },
     })));
-    ports.check({
-      month: next.month, scope: next.scope, types: [...types],
-      masked: data?.canSelectMasking && types.includes("CUSTOMER_DETAIL") ? nextMasked : undefined,
-    }, editedConditions.current).then(found => {
+    ports.check({ month: next.month, scope: next.scope, types: [...types], masked: nextMasked }, editedConditions.current).then(found => {
       if (generation !== checkGeneration.current) return;
       setItems(found.items);
       setData(previous => previous && {
-        ...previous, asOf: found.asOf, blocked: found.blocked, restoration: found.restoration, canSelectMasking: found.canSelectMasking,
+        ...previous, asOf: found.asOf, blocked: found.blocked, restoration: found.restoration,
+        canSelectMasking: found.canSelectMasking, previewMasked: found.previewMasked,
       });
       setPreview("ready");
     }, error => {
-      if (generation !== checkGeneration.current || isSupportSessionExpired(error)) return;
+      if (generation !== checkGeneration.current || isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
       if (isExportUnmaskedForbidden(error)) {
-        setData(previous => previous && { ...previous, canSelectMasking: false });
-        void ports.maskingOptions().then(canSelectMasking => {
-          if (generation === checkGeneration.current) setData(previous => previous && { ...previous, canSelectMasking });
-        });
+        setData(previous => previous && { ...previous, canSelectMasking: false, previewMasked: undefined });
       }
       setPreview("failed");
       setItems(rows => rows.map(row => ({ ...row, check: { state: "failed", text: "没加载出来。" } })));
@@ -284,7 +282,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
           setFound(true);
           setResult(outcome.rows);
         }, error => {
-          if (isSupportSessionExpired(error)) return;
+          if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
           if (isExportPermissionDenied(error)) { permissionLost(); return; }
           setLookupText(original?.acceptedRequestId ? "这次查询没连上，暂时无法核对当前可见结果。" : "这次查询没连上，原操作还没确定。稍后再点「查询原操作」。");
         }).finally(() => setQuerying(false));
@@ -369,9 +367,9 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
     onConfirm={async reason => {
       setVersionChanged(false);
       try {
-        setResult(await ports.submit({ month, scope, types: selected }, reason));
+        setResult(await ports.submit({ month, scope, types: selected, masked: previewMasked }, reason));
       } catch (error) {
-        if (isSupportSessionExpired(error)) return;
+        if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;
         if (isExportPermissionDenied(error)) {
           ports.invalidateAccess();
           throw error;

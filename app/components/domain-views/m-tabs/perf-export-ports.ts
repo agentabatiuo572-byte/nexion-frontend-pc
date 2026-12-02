@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useMemo, useState } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { guardedFetch } from "@/lib/admin/error-messages";
 import { fetchExportMaskingOptions } from "@/lib/admin/export-masking";
+import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { businessStamp } from "@/lib/admin/business-time";
 import { isSupportSessionExpired, parseSupportApiEnvelope, readSupportResponseText, SupportClientError, supportRequest } from "@/lib/admin/m-support-client";
@@ -38,6 +39,8 @@ type Operator = { id: string; epoch: number; name: string; authorities: readonly
 type Selection = ExportSelection;
 type Scope = Selection["scope"];
 type ScopeChoice = { scope: Scope; label: string; types: ExportType[] };
+type MaskingCapability = { revision: number; selectable: boolean };
+type MaskingOptions = { revision: () => number; read: (refresh?: boolean) => Promise<MaskingCapability> };
 type SubmitBody = Selection & { previewVersion: string; reason: string };
 type SavedSubmit = PendingMutationRecord & { action: "SUBMIT"; body: SubmitBody; selection: ExportQuery; acceptedRequestId?: string };
 const store = createPendingMutationStore<SavedSubmit>({
@@ -55,10 +58,14 @@ const pendingListeners = new Set<() => void>();
 const notifyPending = () => pendingListeners.forEach(update => update());
 
 let recovered: { owner: string; submit?: ExportDraft } | undefined;
-function draftsFor(operator: Operator) {
+function isCurrentOperator(operator: Operator) {
   const auth = useAdminAuth.getState();
-  if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown
-    || String(auth.session?.adminId) !== operator.id || auth.authEpoch !== operator.epoch) return undefined;
+  return auth.isAuthenticated && !auth.logoutPending && !auth.logoutUnknown
+    && String(auth.session?.adminId) === operator.id && auth.authEpoch === operator.epoch;
+}
+
+function draftsFor(operator: Operator) {
+  if (!isCurrentOperator(operator)) return undefined;
   const owner = `${operator.id}:${operator.epoch}`;
   if (recovered?.owner !== owner) recovered = { owner };
   return recovered;
@@ -86,14 +93,16 @@ const id = (value: unknown) => {
 };
 /** 导出的读取有时限：一处一直不回，按读取失败处理，不挡住别处已经读到的内容。 */
 const READ_LIMIT_MS = 30_000;
-const read = <T>(path: string, parse: (value: unknown) => T, signal?: AbortSignal) => supportRequest(`${PATH}${path}`, parse, {
-  signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) : AbortSignal.timeout(READ_LIMIT_MS),
+const read = <T>(path: string, parse: (value: unknown) => T, signal?: AbortSignal, transformResponseText?: (value: string) => string) => supportRequest(`${PATH}${path}`, parse, {
+  signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(READ_LIMIT_MS)]) : AbortSignal.timeout(READ_LIMIT_MS), transformResponseText,
 });
-const post = <T>(path: string, body: object | undefined, parse: (value: unknown) => T, key?: string, signal?: AbortSignal) => supportRequest(`${PATH}${path}`, parse, {
+const post = <T>(path: string, body: object | undefined, parse: (value: unknown) => T, key?: string, signal?: AbortSignal, transformResponseText?: (value: string) => string) => supportRequest(`${PATH}${path}`, parse, {
   method: "POST", body: body === undefined ? undefined : JSON.stringify(body), preserveUnknownOutcome: key !== undefined,
-  headers: key === undefined ? undefined : { "Idempotency-Key": key }, signal,
+  headers: key === undefined ? undefined : { "Idempotency-Key": key }, signal, transformResponseText,
 });
-const receipt = (path: string, key: string) => supportRequest(`${PATH}${path}`, object, { headers: { "Idempotency-Key": key }, signal: AbortSignal.timeout(READ_LIMIT_MS) });
+const receipt = (path: string, key: string, transformResponseText?: (value: string) => string) => supportRequest(`${PATH}${path}`, object, {
+  headers: { "Idempotency-Key": key }, signal: AbortSignal.timeout(READ_LIMIT_MS), transformResponseText,
+});
 
 function columns(value: unknown, type: ExportType): ExportColumns {
   const labels = value == null ? [] : array(value, text);
@@ -274,7 +283,7 @@ function taskParser(operator: Operator) {
 const uncheckedItems = (types: readonly ExportType[]) => types.map(type => ({
   type, grain: GRAIN[type], limit: 0, columns: columns(null, type), check: { state: "unchecked" as const },
 }));
-const fingerprint = (query: ExportQuery) => JSON.stringify([query.month, query.scope, [...query.types].sort()]);
+const fingerprint = (query: ExportPreviewQuery) => JSON.stringify([query.month, query.scope, [...query.types].sort(), query.masked ?? null]);
 const originalFields = (row: SavedSubmit) => ({ operationId: row.commandKey, createdAt: row.createdAt, expiresAt: row.expiresAt });
 function restoredDraft(row: SavedSubmit): ExportDraft {
   const { month, scope, types, reason, masked } = row.body;
@@ -371,24 +380,30 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0)
   const canRequest = !!session && (session.authorities.includes(SUMMARY) || session.authorities.includes(DETAIL));
   const name = session?.operator || session?.username || "";
   const maskingOwner = authorized && session?.authorities.includes(DETAIL) ? `${session.adminId}:${epoch}` : undefined;
-  const maskingOptions = useMemo(() => {
-    let options: Promise<boolean> | undefined;
-    return (refresh = false) => {
-      if (!maskingOwner) return Promise.resolve(false);
-      if (refresh || !options) {
+  const maskingOptions = useMemo<MaskingOptions>(() => {
+    let revision = 0;
+    let options: Promise<MaskingCapability> | undefined;
+    return {
+      revision: () => revision,
+      read(refresh = false) {
+        if (!maskingOwner) return Promise.resolve({ revision, selectable: false });
+        if (!refresh && options) return options;
+        const requestRevision = ++revision;
         let timeout: ReturnType<typeof setTimeout>;
         options = Promise.race([
-          fetchExportMaskingOptions().then(result => result.has("M_PERFORMANCE_CUSTOMER_DETAIL"), () => false),
-          new Promise<boolean>(resolve => { timeout = setTimeout(resolve, READ_LIMIT_MS, false); }),
-        ]).finally(() => clearTimeout(timeout));
-      }
-      return options;
+          fetchExportMaskingOptions().then(result => result.has("M_PERFORMANCE_CUSTOMER_DETAIL"), () => undefined),
+          new Promise<undefined>(resolve => { timeout = setTimeout(resolve, READ_LIMIT_MS, undefined); }),
+        ]).then(selectable => {
+          if (selectable === undefined && revision === requestRevision) options = undefined;
+          return { revision: requestRevision, selectable: selectable === true };
+        }).finally(() => clearTimeout(timeout));
+        return options;
+      },
     };
   }, [maskingOwner]);
   useEffect(() => {
     const controller = new AbortController();
     if (!authorized || !canRequest) return;
-    void maskingOptions();
     const signal = controller.signal;
     void Promise.allSettled([
       // 选项只决定能不能发起导出，和导出记录分别读取。
@@ -401,7 +416,7 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0)
       setAccess({ key, options: exportOptions, canReadMine: keepMineView(mine), mineTotal });
     });
     return () => controller.abort();
-  }, [authorized, canRequest, key, maskingOptions]);
+  }, [authorized, canRequest, key]);
   const retryMineView = useEffectEvent(async (signal: AbortSignal) => {
     if (access?.key !== key || !access.canReadMine || access.mineTotal !== undefined) return;
     const [mine] = await Promise.allSettled([readMineTotal(signal)]);
@@ -436,9 +451,18 @@ export function usePerformanceExportPorts(scopeRevision = 0, recordsRefresh = 0)
 }
 
 function exportPorts(operator: Operator, invalidateAccess: () => void, updateOptions: (options: Options) => void,
-  updateMineTotal: (total: number) => void, maskingOptions: (refresh?: boolean) => Promise<boolean>): Omit<PerfExportPorts, "persona"> {
+  updateMineTotal: (total: number) => void, maskingOptions: MaskingOptions): Omit<PerfExportPorts, "persona"> {
+  const requestEpoch = adminAuthLifecycleEpoch();
+  const operatorCurrent = () => isCurrentOperator(operator) && requestEpoch === adminAuthLifecycleEpoch() && adminAuthActivityAllowed();
+  const requireCurrentOperator = () => {
+    if (!operatorCurrent()) throw new AdminAuthEpochChangedError();
+  };
+  const requireCurrentResponse = (value: string) => {
+    requireCurrentOperator();
+    return value;
+  };
   let choices = new Map<string, ScopeChoice>();
-  let latest: { id: string; payload: Selection; preview: Preview } | undefined;
+  let latest: { id: string; payload: Selection; preview: Preview; maskingRevision?: number } | undefined;
   let previewSequence = 0;
   let months: string[] = [];
   let restoration: { kind: "conditions-changed"; differences: ExportConditionDifference[] } | undefined;
@@ -454,43 +478,65 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       if (!task.mine) invalid("export.batchOwner");
       // A legacy PENDING_APPROVAL item is still a confirmed submission.
       const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking } = task;
-      const maskingFallback = type === "CUSTOMER_DETAIL" && !scopeLost && masked === false && masking !== "NONE";
-      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking, maskingFallback };
+      const visibleCustomerDetail = type === "CUSTOMER_DETAIL" && !scopeLost;
+      const maskingFallback = visibleCustomerDetail && masked === false && masking !== "NONE";
+      const maskingConflict = visibleCustomerDetail && masked !== false && masking === "NONE";
+      return { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking, maskingFallback, maskingConflict };
     });
     return { requestId, rows };
   };
-  const mySubmit = () => store.list()[0];
-  const readTask = (taskId: string) => read(`/${id(taskId)}`, value => {
-    const task = parseTask(value);
-    if (task.taskId !== taskId) invalid("export.taskIdentity");
-    return task;
-  });
-  const postPreview = (selection: Selection) => post("/preview", selection, parsePreview, undefined, AbortSignal.timeout(READ_LIMIT_MS)).catch(error => {
-    if (isExportUnmaskedForbidden(error)) void maskingOptions(true);
-    throw error;
-  });
+  const mySubmit = () => operatorCurrent() ? store.list()[0] : undefined;
+  const readTask = (taskId: string) => {
+    requireCurrentOperator();
+    return read(`/${id(taskId)}`, value => {
+      const task = parseTask(value);
+      if (task.taskId !== taskId) invalid("export.taskIdentity");
+      return task;
+    }, undefined, requireCurrentResponse);
+  };
+  const requireCurrentMasking = (revision: number | undefined) => {
+    if (revision !== undefined && revision !== maskingOptions.revision()) throw new Error("重新检查导出内容后再提交。");
+  };
+  const postPreview = async (selection: Selection, revision: number | undefined) => {
+    requireCurrentOperator();
+    requireCurrentMasking(revision);
+    try {
+      return await post("/preview", selection, parsePreview, undefined, AbortSignal.timeout(READ_LIMIT_MS), requireCurrentResponse);
+    } catch (error) {
+      requireCurrentOperator();
+      if (isExportUnmaskedForbidden(error)) void maskingOptions.read(true);
+      throw error;
+    }
+  };
   const requestPreview = async (query: ExportPreviewQuery, includeOthers = false) => {
     const sequence = ++previewSequence;
     latest = undefined;
     const choice = choices.get(query.scope);
     if (!choice || query.types.some(type => !choice.types.includes(type))) invalid("export.scope");
-    const masked = query.masked !== undefined && query.types.includes("CUSTOMER_DETAIL") && await maskingOptions() ? query.masked : undefined;
+    requireCurrentOperator();
+    const capability = query.types.includes("CUSTOMER_DETAIL") ? await maskingOptions.read() : undefined;
+    const masked = capability?.selectable ? query.masked ?? false : undefined;
     const selection: Selection = { month: query.month, scope: choice.scope, types: EXPORT_TYPES.filter(type => query.types.includes(type)), masked };
     const catalog = includeOthers && selection.types.length !== choice.types.length
       ? { ...selection, types: choice.types } : selection;
     // 预检只读，和其他读取一样有时限；提交导出不加。
-    const display = await postPreview(catalog);
+    const display = await postPreview(catalog, capability?.revision);
     if (display.items.some(item => item.reasons.includes("PERMISSION_DENIED"))) throw new Error("ADMIN_PERMISSION_DENIED");
-    const accepted = selection.types.length && catalog !== selection ? await postPreview(selection) : display;
+    const accepted = selection.types.length && catalog !== selection ? await postPreview(selection, capability?.revision) : display;
     if (accepted.items.some(item => item.reasons.includes("PERMISSION_DENIED"))) throw new Error("ADMIN_PERMISSION_DENIED");
     for (const [request, response] of [[catalog, display], [selection.types.length ? selection : catalog, accepted]] as const) {
       if (response.scope.kind !== request.scope.kind || JSON.stringify(array(response.scope.groupIds, id).sort()) !== JSON.stringify([...(request.scope.groupIds ?? [])].sort())
         || (response.window && response.window.month !== request.month)
         || JSON.stringify(response.items.map(item => item.type).sort()) !== JSON.stringify([...request.types].sort())) invalid("export.previewSelection");
     }
-    if (sequence === previewSequence && selection.types.length) latest = { id: fingerprint(query), payload: selection, preview: accepted };
+    requireCurrentOperator();
+    requireCurrentMasking(capability?.revision);
+    if (sequence === previewSequence && selection.types.length) {
+      latest = { id: fingerprint({ ...query, masked }), payload: selection, preview: accepted, maskingRevision: capability?.revision };
+    }
     const sameWindow = display.window && accepted.window ? samePerformanceWindow(display.window, accepted.window) : display.window === accepted.window;
-    return { ...accepted, items: display.items.map(item => accepted.items.find(other => other.type === item.type)
+    return { ...accepted, canSelectMasking: capability?.selectable ?? false, previewMasked: masked,
+      items: display.items.map(item => accepted.items.find(other => other.type === item.type)
       ?? (sameWindow ? item : { ...item, check: { state: "failed" as const, text: "这一版数据变了，重新检查后再提交。" } })) };
   };
   const submittedRows = (value: unknown, { types, masked }: Selection) => {
@@ -500,14 +546,17 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   };
   const deliverSubmit = async (record: SavedSubmit) => {
     try {
-      const result = await post("", record.body, value => submittedRows(value, record.body), record.commandKey);
+      requireCurrentOperator();
+      const result = await post("", record.body, value => submittedRows(value, record.body), record.commandKey, undefined, requireCurrentResponse);
+      requireCurrentOperator();
       forget(record);
       return result;
     } catch (error) {
+      requireCurrentOperator();
       if (isSupportSessionExpired(error)) throw error;
       if (isExportUnmaskedForbidden(error)) {
         forget(record);
-        void maskingOptions(true);
+        void maskingOptions.read(true);
         throw error;
       }
       if (exportPreviewChanged(error)) {
@@ -516,9 +565,11 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       } else if (outcomeUnknown(error)) {
         let result: ExportSubmitted[] | undefined;
         try {
-          const found = await receipt("/command-receipt", record.commandKey);
+          const found = await receipt("/command-receipt", record.commandKey, requireCurrentResponse);
+          requireCurrentOperator();
           if (found.status === "SUCCEEDED") result = submittedRows(found.batch, record.body);
         } catch (lookupError) {
+          requireCurrentOperator();
           if (isSupportSessionExpired(lookupError)) throw lookupError;
         }
         if (result) {
@@ -533,19 +584,21 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   };
   return {
     invalidateAccess,
-    maskingOptions: () => maskingOptions(),
     async open(initial, masked = false) {
+      requireCurrentOperator();
+      previewSequence++;
       latest = undefined;
-      const options = await read("/options", parseOptions);
+      const options = await read("/options", parseOptions, undefined, requireCurrentResponse);
+      requireCurrentOperator();
       updateOptions(options);
       choices = exportChoices(options, operator.authorities);
       months = options.months.map(month => month.value);
       restoration = undefined;
       const original = mySubmit();
       if (original) return originalDialog(options, original, operator, choices);
-      const canSelectMasking = await maskingOptions();
       const retained = draftsFor(operator)?.submit;
       const draft = retained && visibleOriginalScope(options, retained.selection, operator.authorities) ? retained : undefined;
+      const recoveredMasked = draft?.selection.types.includes("CUSTOMER_DETAIL") ? draft.selection.masked ?? true : undefined;
       const differences: ExportConditionDifference[] = [];
       if (draft) {
         const approved = choices.get(draft.query.scope);
@@ -572,29 +625,37 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       const selected = differences.some(diff => diff.field === "types") ? []
         : draft?.selection.types ?? (types.includes("SUMMARY") ? ["SUMMARY" as const] : []);
       const preview = !restoration && month && scope && types.length
-        ? await requestPreview({ month, scope, types: selected, masked: canSelectMasking ? masked : undefined }, true) : undefined;
+        ? await requestPreview({ month, scope, types: selected, masked: recoveredMasked ?? masked }, true) : undefined;
       return {
         ...exportDialogCatalog(options, choices, operator.name), month, scope,
         asOf: preview?.window ? businessStamp(Date.parse(preview.window.asOf)) : "—",
         items: preview?.items ?? uncheckedItems(restoration ? types : []),
         selected: draft ? selected : selected.filter(type => preview?.items.some(item => item.type === type && !["empty", "stale", "unavailable"].includes(item.check.state))),
-        blocked: exportAvailability(options).exportBlocked ?? previewBlocked(preview), restoration, recoveredReason: draft?.reason, canSelectMasking,
+        blocked: exportAvailability(options).exportBlocked ?? previewBlocked(preview), restoration, recoveredReason: draft?.reason,
+        recoveredMasked, canSelectMasking: preview?.canSelectMasking, previewMasked: preview?.previewMasked,
       };
     },
     async check(query, edited) {
+      requireCurrentOperator();
       const types = choices.get(query.scope)?.types ?? [];
       if (restoration && (!edited || !months.includes(query.month) || !query.types.length || query.types.some(type => !types.includes(type)))) {
+        previewSequence++;
         latest = undefined;
-        return { items: uncheckedItems(types), asOf: "—", restoration, canSelectMasking: await maskingOptions() };
+        return { items: uncheckedItems(types), asOf: "—", restoration };
       }
       const preview = await requestPreview(query, true);
       restoration = undefined;
-      return { items: preview.items, asOf: preview.window ? businessStamp(Date.parse(preview.window.asOf)) : "—", blocked: previewBlocked(preview), canSelectMasking: await maskingOptions() };
+      return {
+        items: preview.items, asOf: preview.window ? businessStamp(Date.parse(preview.window.asOf)) : "—", blocked: previewBlocked(preview),
+        canSelectMasking: preview.canSelectMasking, previewMasked: preview.previewMasked,
+      };
     },
     async submit(query, reason) {
+      requireCurrentOperator();
       const original = mySubmit();
       if (original) throw new ExportOutcomeUnknownError("请先查询原操作。");
       if (restoration || !latest || latest.id !== fingerprint(query) || !latest.preview.window || latest.preview.items.some(item => item.check.state !== "ok" || item.check.rows === null)) throw new Error("重新检查导出内容后再提交。");
+      requireCurrentMasking(latest.maskingRevision);
       const body = { ...latest.payload, previewVersion: latest.preview.version, reason };
       latest = undefined;
       const key = save("submit", { action: "SUBMIT", body, selection: query });
@@ -616,21 +677,27 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       return () => { pendingListeners.delete(update); };
     },
     async lookupSubmit(): Promise<SubmitLookup> {
+      requireCurrentOperator();
       const original = mySubmit();
       if (!original) return { kind: "missing" };
       const previous = lastVisible?.operationId === original.commandKey ? lastVisible : undefined;
       const verifyOriginal = async () => {
+        requireCurrentOperator();
         try {
           // 回执已经到手，核对原范围只等一小会儿：没等到就按没核实处理（原填写内容继续遮着），结果和下载照常给。
-          const data = originalDialog(await read("/options", parseOptions, AbortSignal.timeout(8_000)), original, operator);
+          const options = await read("/options", parseOptions, AbortSignal.timeout(8_000), requireCurrentResponse);
+          requireCurrentOperator();
+          const data = originalDialog(options, original, operator);
           return data.originalHidden ? undefined : data;
         } catch (error) {
+          requireCurrentOperator();
           if (isSupportSessionExpired(error)) throw error;
           return undefined;
         }
       };
       try {
-        const found = await receipt("/command-receipt", original.commandKey);
+        const found = await receipt("/command-receipt", original.commandKey, requireCurrentResponse);
+        requireCurrentOperator();
         if (found.status === "SUCCEEDED") {
           const { requestId, rows } = parseBatch(found.batch, original.body.masked);
           const visibleTypes = new Set(rows.map(row => row.type));
@@ -638,6 +705,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
             return { kind: "pending", expired: isRetryExpired(original) };
           }
           const originalView = rows.length > 0 && rows.every(row => !row.scopeLost) ? await verifyOriginal() : undefined;
+          requireCurrentOperator();
           if (visibleTypes.size < original.body.types.length) {
             if (original.acceptedRequestId !== requestId) updateOriginal({ ...original, acceptedRequestId: requestId });
             const checkedAt = Date.now();
@@ -652,6 +720,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           const drafts = draftsFor(operator);
           if (drafts) drafts.submit = draft;
           const originalView = await verifyOriginal();
+          requireCurrentOperator();
           forget(original);
           return { kind: "cleared", originalView };
         }
@@ -660,6 +729,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         return { kind: "pending", expired: isRetryExpired(original), originalView,
           previous: originalView ? previous : undefined };
       } catch (error) {
+        requireCurrentOperator();
         if (isSupportSessionExpired(error)) throw error;
         if (isExportPermissionDenied(error)) {
           lastVisible = undefined;
@@ -680,6 +750,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     },
     task: readTask,
     async download(taskId): Promise<ExportDownload> {
+      const abandonedDownload = { kind: "unconfirmed", sessionExpired: true } as const;
       const unavailable = (task: ExportTask): ExportDownload | undefined => {
         if (task.state === "EXPIRED") return { kind: "expired", task };
         if (task.state !== "READY") return { kind: "unconfirmed", task };
@@ -689,7 +760,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         if (isSupportSessionExpired(error)) return { kind: "unconfirmed", sessionExpired: true } as const;
         if (isExportPermissionDenied(error)) return { kind: "forbidden", permissionDenied: true } as const;
         if (isExportUnmaskedForbidden(error)) {
-          void maskingOptions(true);
+          void maskingOptions.read(true);
           return { kind: "forbidden" } as const;
         }
         if (!(error instanceof SupportClientError || error instanceof MContentReadError)) return undefined;
@@ -700,31 +771,40 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       };
       try {
         const task = await readTask(taskId);
+        requireCurrentOperator();
         const blocked = unavailable(task);
         if (blocked) return blocked;
         const token = await post(`/${id(taskId)}/download-token`, undefined, value => {
           const row = object(value); instant(row.expiresAt); return text(row.token);
-        });
+        }, undefined, undefined, requireCurrentResponse);
+        requireCurrentOperator();
         const response = await guardedFetch(`/api/admin/content${PATH}/${taskId}/file`, { headers: { "X-Download-Token": token }, cache: "no-store", credentials: "same-origin" });
+        requireCurrentOperator();
         if (!response.ok || response.headers.get("Content-Type")?.split(";")[0] !== "text/csv") {
-          parseSupportApiEnvelope(response.status, await readSupportResponseText(response), false);
+          const responseText = await readSupportResponseText(response);
+          requireCurrentOperator();
+          parseSupportApiEnvelope(response.status, responseText, false);
           throw new Error("下载没有完成。");
         }
         const fileName = fileNameFromContentDisposition(response.headers.get("Content-Disposition"), `performance-${taskId}.csv`);
         const blob = await response.blob();
+        requireCurrentOperator();
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url; link.download = fileName; link.click();
         setTimeout(() => URL.revokeObjectURL(url), 0);
         return { kind: "downloaded" };
       } catch (error) {
+        if (!operatorCurrent()) return abandonedDownload;
         const blocked = readFailure(error);
         if (blocked && ("sessionExpired" in blocked || "permissionDenied" in blocked)) return blocked;
         try {
           const task = await readTask(taskId);
+          requireCurrentOperator();
           if (blocked) return { ...blocked, task: { ...task, state: blocked.kind === "expired" ? "EXPIRED" : task.state, canDownload: false } };
           return unavailable(task) ?? { kind: "retry", task };
         } catch (readError) {
+          if (!operatorCurrent()) return abandonedDownload;
           return readFailure(readError) ?? blocked ?? { kind: "unconfirmed" };
         }
       }

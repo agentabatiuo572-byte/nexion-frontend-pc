@@ -122,6 +122,7 @@ export type ExportCheck =
 export type ExportItem = { type: ExportType; grain: string; limit: number; columns: ExportColumns; check: ExportCheck; anonymous?: boolean };
 export type ExportChoice = { value: string; label: string };
 /** 导出确认框要的全部内容。月份、范围只有一个合法选项时写成只读值。 */
+type ExportPreviewMasking = { canSelectMasking: boolean; previewMasked?: boolean };
 export type ExportDialogData = {
   months: ExportChoice[]; month: string; since: string;
   scopes: (ExportChoice & { types: ExportType[] })[]; scope: string;
@@ -139,13 +140,13 @@ export type ExportDialogData = {
   recoveredReason?: string;
   catalogState: "ready" | "no-months";
   restoration?: { kind: "conditions-changed"; differences: ExportConditionDifference[] };
-  canSelectMasking?: boolean;
+  recoveredMasked?: boolean;
   minReasonChars: number; maxReasonChars: number;
-};
+} & Partial<ExportPreviewMasking>;
 export type ExportQuery = { month: string; scope: string; types: ExportType[] };
 export type ExportPreviewQuery = ExportQuery & { masked?: boolean };
 export type ExportSubmitted = Pick<ExportTask, "type" | "taskId" | "state" | "rows" | "mine" | "decidedBy" | "decidedAt" | "decidedAtRaw" | "failure" | "scopeLost" | "masking">
-  & { canDownload?: boolean; maskingFallback?: boolean };
+  & { canDownload?: boolean; maskingFallback?: boolean; maskingConflict?: boolean };
 
 export type ExportTaskState = "PENDING_GENERATION" | "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "READY" | "FAILED" | "EXPIRED";
 /** 导出记录里的一条。scope、month、rows 为 null 时这些现在看不到（申请人已没有这个范围）。 */
@@ -203,10 +204,9 @@ export type ExportDownload =
 export interface PerfExportPorts {
   persona: ExportPersona;
   invalidateAccess(): void;
-  maskingOptions(): Promise<boolean>;
   open(initial?: { month?: string; scope?: string }, masked?: boolean): Promise<ExportDialogData>;
-  check(query: ExportPreviewQuery, edited?: boolean): Promise<Pick<ExportDialogData, "items" | "asOf" | "blocked" | "restoration" | "canSelectMasking">>;
-  submit(query: ExportQuery, reason: string): Promise<ExportSubmitted[]>;
+  check(query: ExportPreviewQuery, edited?: boolean): Promise<Pick<ExportDialogData, "items" | "asOf" | "blocked" | "restoration" | "canSelectMasking" | "previewMasked">>;
+  submit(query: ExportPreviewQuery, reason: string): Promise<ExportSubmitted[]>;
   pendingSubmit(): PendingSubmit | undefined;
   canShowOriginalSubmit(selection: ExportSelection, signal: AbortSignal): Promise<boolean>;
   subscribePending(update: () => void): () => void;
