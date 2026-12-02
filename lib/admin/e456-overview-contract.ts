@@ -1,6 +1,12 @@
 import { parsePhonePolicy, type PhonePolicy } from "./phone-replacement-contract.ts";
 type UnknownRecord = Record<string, unknown>;
 
+export interface E4OrderIdentity {
+  nickname?: string | null;
+  supportAdvisorName?: string | null;
+  supportAdvisorAccount?: string | null;
+}
+
 function object(value: unknown, message: string): UnknownRecord {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(message);
   return value as UnknownRecord;
@@ -31,12 +37,26 @@ function nonNegativeInteger(value: unknown, message: string, minimum = 0) {
   return parsed;
 }
 
+export function validateE4OrderIdentity(value: unknown, message: string) {
+  const row = object(value, message);
+  const hasAdvisorName = Object.hasOwn(row, "supportAdvisorName");
+  const hasAdvisorAccount = Object.hasOwn(row, "supportAdvisorAccount");
+  if (hasAdvisorName !== hasAdvisorAccount
+      || (hasAdvisorName && (row.supportAdvisorName === null) !== (row.supportAdvisorAccount === null))) {
+    throw new Error(message);
+  }
+  for (const key of ["nickname", "supportAdvisorName", "supportAdvisorAccount"] as const) {
+    if (Object.hasOwn(row, key) && row[key] !== null) text(row[key], message, true);
+  }
+}
+
 function validateE4Order(value: unknown, message: string) {
   const row = object(value, message);
   text(row.orderNo, message);
   text(row.userNo, message);
   if (row.amount != null) finiteNumber(row.amount, message);
   if (row.state != null) text(row.state, message);
+  validateE4OrderIdentity(row, message);
 }
 
 export function parseE4OrderPage<T = UnknownRecord>(raw: unknown): T {

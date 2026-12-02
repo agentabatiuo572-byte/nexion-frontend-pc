@@ -26,6 +26,8 @@ export function parseCregisUser(
 ): CregisUser | null {
   if (userId == null) {
     if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName].some(value => value != null)) return invalid();
+    if (Object.hasOwn(row, "supportAdvisorAccount")
+        && (row.supportAdvisorAccount !== null || row.supportAdvisorName !== null)) return invalid();
     return null;
   }
   const id = typeof userId === "number" && Number.isSafeInteger(userId) ? String(userId) : userId;

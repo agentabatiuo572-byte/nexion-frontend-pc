@@ -421,7 +421,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
           setRecord(previous => {
             if (previous?.intentNo !== next.intentNo || previous.userId !== next.userId) return next;
             const identity = Object.fromEntries(
-              (["userNo", "nickname", "avatarRef", "supportAdvisorName"] as const)
+              (["userNo", "nickname", "avatarRef", "supportAdvisorName", "supportAdvisorAccount"] as const)
                 .filter(key => Object.hasOwn(previous, key))
                 .map(key => [key, previous[key]]),
             );
