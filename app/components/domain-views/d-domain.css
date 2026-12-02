@@ -280,3 +280,5 @@
 .d1-long-value { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: top; font-family: var(--rd-font-mono); }
 .d1-long-value > span:not(.rd-sr-only) { min-width: 0; overflow-wrap: anywhere; }
 .d1-long-value > .rd-iconbtn { flex: none; width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); margin-block: -3px; }
+/* 表格第二行里带复制的长值（区块哈希）另起一行：第二行不折行，和日志序号、区块号挤一行会被切掉 */
+.d1-long-line { display: block; }
