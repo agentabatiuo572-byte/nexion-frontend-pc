@@ -640,16 +640,22 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     ctx.toast(`名单已生成，已发起下载 · ${file.fileName}`, "success");
   };
 
-  const refreshExportOptionsAfterRejection = (error: unknown) => {
-    if (!(error instanceof UsersRequestError) || error.status !== 403 || error.code !== "C1_EXPORT_UNMASKED_FORBIDDEN") return;
+  const handleUnmaskedExportDenial = (error: unknown) => {
+    if (!(error instanceof UsersRequestError) || error.status !== 403 || error.code !== "C1_EXPORT_UNMASKED_FORBIDDEN") return false;
+    announcePermissionDenied("EXPORT_UNMASKED_FORBIDDEN");
+    setDialog(null);
+    setReason("");
+    setReasonTouched(false);
+    setReasonRejected("");
     listRequest.current += 1;
     setLastExportOptions(null);
     setListReload((value) => value + 1);
+    return true;
   };
 
   /**
    * 新导出：先把原操作存进会话存储，存不下就不发（OP-92）。这时不能有别的原操作，有就转去原操作，不覆盖（F01）。
-   * 明确拒绝丢掉这次的编号，框不关、理由留着；结果未知留着原操作，框转成原操作的样子（OP-93）。
+   * 明确拒绝丢掉这次的编号，权限拒绝关框（OP-132）；结果未知留着原操作，框转成原操作的样子（OP-93）。
    */
   const runNewExport = async () => {
     if (dialog?.mode !== "new" || exporting || throttled()) return;
@@ -679,10 +685,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     try {
       await send({ commandKey, ...record });
     } catch (error) {
-      refreshExportOptionsAfterRejection(error);
       if (exportRejected(error)) {
         exportStore.forget(scope, commandKey);
         syncPending();
+        if (handleUnmaskedExportDenial(error)) return;
         if (isPermissionDenied(error)) {
           announcePermissionDenied();
           setDialog(null);
@@ -728,7 +734,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     try {
       await send({ ...pending, masked: pending.masked ?? true });
     } catch (error) {
-      refreshExportOptionsAfterRejection(error);
+      // 重试的 403 只说明本次重试被拒，原操作仍待确认（OP-93）。
+      if (handleUnmaskedExportDenial(error)) return;
       if (isPermissionDenied(error)) announcePermissionDenied();
       const verdict = retryVerdict(error);
       setRetryRejected(verdict);
