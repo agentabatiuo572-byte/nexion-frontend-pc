@@ -5,6 +5,7 @@ import { downloadL4NetworkFile, fetchL5ExportTask, isL4NetworkMaskingPolicy, lBi
 import { assertFinanceExportSession, captureFinanceExportSession, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
 import { formatAdminApiError } from "./error-messages";
 import { isExplicitRejection } from "./explicit-rejection";
+import { announcePermissionDenied } from "./operation-confirm-error";
 
 export type L4NetworkRequest = { period: "day" | "week" | "month"; depth: number; reason: string; masked?: boolean };
 export type PendingL4NetworkExport = PendingMutationRecord & {
@@ -167,8 +168,11 @@ export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: L
       grant = await lBiActions.downloadToken(reportId);
     } catch (error) {
       assertFinanceExportSession(isCurrent);
-      if (isUnmaskedFinanceExportForbidden(error) || isExplicitRejection(error)) {
+      const failure = error as { status?: number; reasonCode?: string } | null;
+      const permissionDenied = failure?.status === 403 && failure.reasonCode === "PERMISSION_DENIED";
+      if (permissionDenied || isUnmaskedFinanceExportForbidden(error) || isExplicitRejection(error)) {
         grants.forget(reportId, key);
+        if (permissionDenied) announcePermissionDenied(failure.reasonCode);
         throw error;
       }
       throw new LOutcomeUnknownError(downloadError("L4_TREE_GRANT_UNKNOWN"));

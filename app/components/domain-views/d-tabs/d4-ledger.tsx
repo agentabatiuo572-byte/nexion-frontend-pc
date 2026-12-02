@@ -538,13 +538,16 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     initialReason: exportReasonDraft.current?.owner === `${session?.adminId}:${session?.username}` ? exportReasonDraft.current.reason : undefined,
     run: (reason, _newValue, businessValue) => exportCsv(reason, readMaskingChoice(businessValue?.masked)),
   }); };
+  const userExportEmpty = !canGlobalRead && userData?.ledger.total === 0;
+  const emptyExportReason = "当前条件下没有账单，不用导出";
   const exportBlocked = !canGlobalRead ? !selectedUserId ? "还没选用户"
     : userLoading ? "账单还在读取，读完再导出"
-      : userError || !userData ? "账单加载失败，暂不能导出" : undefined
+      : userError || !userData ? "账单加载失败，暂不能导出"
+        : userExportEmpty ? emptyExportReason : undefined
     : loading ? "账单还在读取，读完再导出"
       : error ? "账单加载失败，暂不能导出"
         : filterProblem ? "查询条件有误，改好后再导出"
-          : bills.total === 0 ? "当前条件下没有账单，不用导出"
+          : bills.total === 0 ? emptyExportReason
             : bills.total > MAX_ROWS ? "超过 10 万条，缩小时间范围后再导出" : undefined;
 
   const copyBizNo = (value: string) => {

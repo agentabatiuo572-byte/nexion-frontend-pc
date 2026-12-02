@@ -182,7 +182,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       await settleDetail(record, receipt);
     } catch (error) {
       // A failed read (including not found) is not a verdict on the original create.
-      ctx.toast(displayAdminReadError(error), "error");
+      if (isCurrent()) ctx.toast(displayAdminReadError(error), "error");
     } finally {
       detailExportingRef.current = false;
       setDetailExporting(false);
@@ -384,8 +384,9 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
           try {
             receipt = await submitL3FinanceDetail(record.request, record.commandKey);
           } catch (error) {
+            if (!isCurrent()) return;
             const modeForbidden = isUnmaskedFinanceExportForbidden(error);
-            if (modeForbidden && isCurrent()) {
+            if (modeForbidden) {
               setDetailDraft(record);
               ctx.closeActionConfirm?.();
               refreshMaskingOptions(isCurrent);
@@ -422,7 +423,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
               receipt = await fetchL3FinanceDetail(receipt.reportId, record.request);
               if (!isCurrent()) return;
             } catch (error) {
-              ctx.toast(displayAdminReadError(error), "error");
+              if (isCurrent()) ctx.toast(displayAdminReadError(error), "error");
               return;
             }
           }
