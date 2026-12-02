@@ -212,7 +212,7 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   const draftReward = typeof mc?.courseRange === "object" ? mc.courseRange.draftReward : undefined;
   const draftRangeProblem = draftReward?.trim() && courseRange && !mc?.getPendingRecovery?.()
     && (i6DecimalCompare(draftReward, courseRange.min) === -1 || i6DecimalCompare(draftReward, courseRange.max) === 1)
-    ? `课程奖励须在 ${courseRange.min}–${courseRange.max} UVT 范围内，请回去修改奖励。` : undefined;
+    ? `课程奖励须在 ${courseRange.min}–${courseRange.max} UVT 范围内，请修改奖励。` : undefined;
   const edit = mc?.courseRange === "reward" && mc.edit && courseRange ? {
     ...mc.edit, min: Number(courseRange.min), max: Number(courseRange.max), hint: `${courseRange.min}–${courseRange.max} UVT/人`,
     validate: (value: string) => i6DecimalCompare(value, courseRange.min) === -1 || i6DecimalCompare(value, courseRange.max) === 1

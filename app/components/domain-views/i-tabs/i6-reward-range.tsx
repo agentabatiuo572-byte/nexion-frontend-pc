@@ -33,19 +33,21 @@ export type RangeCardState =
   | { kind: "read-failed"; canAdjust: boolean };
 /** 待处理面板里范围的一行（01 A～E-2、回执；04 ⑦）。 */
 export type RangeRow =
-  | { kind: "pending"; from: RangeValue; to: RangeValue; at: string; mine?: boolean; submitted?: boolean }
-  | { kind: "unknown-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string; rejected?: boolean }
-  | { kind: "expired-direct"; from: RangeValue; to: RangeValue; at: string; commandKey: string; rejected?: boolean }
+  /** at：行里的提交时间，页面传 ListTime（悬停看完整时间，TX-26）；旧回执只有格式化文字时传文字。 */
+  | { kind: "pending"; from: RangeValue; to: RangeValue; at: ReactNode; mine?: boolean; submitted?: boolean }
+  | { kind: "unknown-direct"; from: RangeValue; to: RangeValue; at: ReactNode; commandKey: string; rejected?: boolean }
+  | { kind: "expired-direct"; from: RangeValue; to: RangeValue; at: ReactNode; commandKey: string; rejected?: boolean }
   /** expired：过了 24 小时不能再重发；releasable：过期后按原号明确查无，可以核实后解除（OP-153）。 */
-  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: string; commandKey: string; queried: boolean; rejected?: boolean; expired?: boolean; releasable?: boolean }
-  | { kind: "receipt"; status: "rejected" | "withdrawn" | "review-rejected" | "expired"; from: RangeValue; to: RangeValue; at: string; note: string }
+  | { kind: "unknown-proposal"; from: RangeValue; to: RangeValue; at: ReactNode; commandKey: string; queried: boolean; rejected?: boolean; expired?: boolean; releasable?: boolean }
+  | { kind: "receipt"; status: "rejected" | "withdrawn" | "review-rejected" | "expired"; from: RangeValue; to: RangeValue; at: ReactNode; note: string }
   /** missing：从清单打开的课已不在课程列表里（F05），说明写在这一行，不只靠会消失的提示条。 */
-  | { kind: "draft-kept"; from: RangeValue; to: RangeValue; at: string; outside: number; missing?: string };
+  | { kind: "draft-kept"; from: RangeValue; to: RangeValue; at: ReactNode; outside: number; missing?: string };
 export type OutsideCourse = { courseId: string; title: string; version: string; rewardNex: string };
 /** 抽屉里的提示（02 ⑥⑦、04 ①-2 ② ⑧、05 ②～④）。 */
 export type RangeDrawerNotice =
   | { kind: "no-proposal-permission" }
-  | { kind: "locked"; unverified?: boolean }
+  /** covered：确认框叠在上面、已写了锁的原因，抽屉里不再重复，但提交照样禁用。 */
+  | { kind: "locked"; unverified?: boolean; covered?: boolean }
   | { kind: "outside"; courses: OutsideCourse[] }
   | { kind: "outside-missing" }
   | { kind: "returned-unchanged"; current: RangeValue }
@@ -54,7 +56,8 @@ export type RangeDirection = "same" | "tighten" | "widen" | "mixed";
 export type RangeDraft = { min: string; max: string; touched: boolean; notices: RangeDrawerNotice[] };
 export type RewardRangeView = { card: RangeCardState; rows: RangeRow[] };
 
-export const RANGE_LOCK_UNVERIFIED = "可能还有一张范围审批在等，刷新页面核对；没有审批查看权限请找有权限的人核对。";
+/** 服务端说范围被锁、却不知道是哪张单：有审批查看权时出口是待处理面板的「刷新审批进度」（重读队列后核对锁），没有时只能请人核对。 */
+export const rangeLockUnverifiedText = (canReadA2: boolean) => canReadA2 ? "可能还有一张范围审批在等，点「刷新审批进度」核对。" : "可能还有一张范围审批在等，请有审批查看权限的人核对进度。";
 export const RANGE_NAME = "单课奖励范围";
 export const RANGE_DIRECT_ACTION = "调整单课奖励范围";
 export const RANGE_PROPOSAL_ACTION = "放宽单课奖励范围";
@@ -252,7 +255,7 @@ export function rangePendingRows(rows: RangeRow[], { canReadA2, auditHref, busy,
           <Button size="sm" onClick={() => onContinue(row)}>继续修改</Button>
           <Button size="sm" variant="ghost" onClick={() => onDiscard(row)}>放弃这份草稿</Button>
         </span>
-        <span className="i6-pending-note">{row.missing ? `「${row.missing}」已不在课程列表里。处理完其他课点「继续修改」，会重新加载范围再核对。` : `有 ${row.outside} 门课超出新范围。处理完点「继续修改」，会重新加载范围再核对。`}</span>
+        <span className="i6-pending-note">{row.missing ? `「${row.missing}」已不在课程列表里。点「继续修改」重新加载范围并核对。` : `有 ${row.outside} 门课超出新范围。处理完点「继续修改」，会重新加载范围再核对。`}</span>
       </li>;
     }
   });
@@ -283,8 +286,10 @@ const rebuiltText = (notice: Extract<RangeDrawerNotice, { kind: "rebuilt" }>, dr
     ? <><p>你改的{keptSide} {kept} 留着，{other}。</p><p>现在{keptSide}是放宽，要审批；理由要重新填。</p></>
     : <p>你改的{keptSide} {kept} 留着，{other}。理由要重新填。</p>;
 };
-export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2, auditHref, blockedReason, readOnly, retryRange, retrying, onChange, onClose, onSubmit, onOpenCourse }: {
+export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2, auditHref, blockedReason, readOnly, retryRange, retrying, onRefreshApprovals, onChange, onClose, onSubmit, onOpenCourse }: {
   open: boolean; current: RangeValue; draft: RangeDraft; blockedReason?: string; readOnly?: boolean; retryRange?: () => void; retrying?: boolean; canPropose: boolean; canReadA2: boolean; auditHref: string;
+  /** 没有票号的锁：有审批查看权时就地给「刷新审批进度」，和待处理面板同一个动作。 */
+  onRefreshApprovals: () => void;
   onChange: (next: RangeDraft) => void; onClose: () => void; onSubmit: (direction: RangeDirection) => void; onOpenCourse: (course: OutsideCourse) => void;
 }) {
   const problems = rangeProblems(draft);
@@ -300,8 +305,10 @@ export function RewardRangeDrawer({ open, current, draft, canPropose, canReadA2,
   const notice = (item: RangeDrawerNotice, index: number) => {
     switch (item.kind) {
       case "no-proposal-permission": return <Notice key={index} tone="neutral">放宽要「提交审批」权限，这个账号没有；只收紧可以直接改。</Notice>;
-      case "locked": return <Notice key={index} tone="warn" action={canReadA2 ? <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link> : undefined}>
-        <p>{item.unverified ? RANGE_LOCK_UNVERIFIED : "在等审批，批准、驳回或撤回后才能改。"}</p>{!item.unverified && !canReadA2 && <p>请有审批查看权限的人核对进度。</p>}
+      // 出口放在句子下面，长句占满整行，不绕着链接折行（VS-105、DT-09）。
+      case "locked": return item.covered ? null : <Notice key={index} tone="warn" actionBelow
+        action={!canReadA2 ? undefined : item.unverified ? <Button size="sm" onClick={onRefreshApprovals}>刷新审批进度</Button> : <Link className="rd-link" href={auditHref} prefetch={false}>去操作记录与审批 →</Link>}>
+        <p>{item.unverified ? rangeLockUnverifiedText(canReadA2) : "在等审批，批准、驳回或撤回后才能改。"}</p>{!item.unverified && !canReadA2 && <p>请有审批查看权限的人核对进度。</p>}
       </Notice>;
       case "outside": {
         const courses = new Set(item.courses.map((course) => course.courseId)).size;
