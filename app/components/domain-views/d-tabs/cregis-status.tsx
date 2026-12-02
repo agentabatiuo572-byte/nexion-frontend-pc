@@ -810,6 +810,9 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     return null;
   };
   const proposal = resolution?.proposal;
+  const resolutionMaker = canResolveAddress && proposal?.makerId != null
+    ? d1MakerLabel(proposal.makerName, text(proposal.makerId), proposal.makerId === String(adminId))
+    : undefined;
   const pendingResolution = proposal?.status === "MAKER_DONE" && proposal.caseId;
   const decisionPath = `${resolutionPath}/${proposal?.caseId}/decision`;
   const resolutionBusy = readBlock ?? (busy || loading ? "正在刷新，请稍后操作" : undefined);
@@ -840,6 +843,8 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       <Fact k="地址编号">#{addressId}</Fact>
       <Fact k="结案单">#{proposal?.caseId}</Fact>
       {proposal?.outcome && <Fact k="核实结果">{ADDRESS_OUTCOME_LABEL[proposal.outcome]}</Fact>}
+      {resolutionMaker && <Fact k="发起人">{resolutionMaker}</Fact>}
+      {proposal?.makerReason && <Fact k="申请说明">{proposal.makerReason}</Fact>}
     </Facts>;
     confirmCommand({
       kind: "record", title: approve ? "通过地址结案" : "拒绝地址结案", detail: "请核对详情里的凭证和核实结果。",
@@ -886,6 +891,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     : [MODE_TEXT[data.mode] ?? "接入模式未知", ...pools.map(({ network, pool }) => pool?.available ? `${network} 可分配 ${pool.unassigned}` : pool || !data.addressPools ? `${network} 不可用` : `${network} 未配置`)].join(" · ");
   const reconLatest = (network: FundsNetwork) => data?.reconcileRuns?.find((row) => row.status === "COMPLETE" && rowNetwork(row) === network)?.completedAt;
   const switchCases = data?.switchCases?.filter((row) => row.status === "MAKER_DONE") ?? [];
+  const pendingPayout = switchCases.find(row => row.network == null);
   const exceptionsCountText = countText(count);
   const zone = zoneLabel();
 
@@ -1020,12 +1026,12 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           </div>}
           {openCases.length === 0 ? <p className="rd-note">现在没有待复核的入金工单。</p> : <Table label="入金复核工单" className="d-num-gap">
             <thead><tr><Th>工单 · CID</Th><Th icon={User} tone="users">用户</Th>{reviewAdvisor && <D1AdvisorTh />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
-            <tbody>{openCases.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
+            <tbody>{openCases.map(row => { const user = getCregisUser(row); const own = isMaker(row, session?.adminId); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
               <Td><Cell mono main={`#${text(row.id)}`} sub={`CID ${text(row.cid)}`} /></Td>
               <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
               {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} /></Td>}
               <Td align="right"><Cell num main={usdt(text(row.proposedNetAmount))} sub={`毛额 ${usdt(text(row.grossAmount))}`} /></Td>
-              <Td><Cell main={d1MakerLabel(row.makerName, text(row.makerId))} sub={isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
+              <Td><Cell main={d1MakerLabel(row.makerName, text(row.makerId))} sub={own ? "你发起的" : undefined} title={d1MakerLabel(row.makerName, text(row.makerId), own)} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
             </Tr>; })}</tbody>
           </Table>}
@@ -1098,10 +1104,10 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
               <ConfigRow name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效" effect="不会直接放行任何提现；开启后仍须满足收款服务、对账、风险和单笔审核条件。不恢复充值，也不修改分网络提现许可"
                 note={payoutCapabilityText(data).replace(/。$/, "")}
                 value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, "未知")}</SwitchTag>}
-                action={canManage ? <Button size="sm" disabledReason={proposalBlock} onClick={() => confirmCommand({ kind: "config",
+                action={canManage ? <Button size="sm" disabledReason={proposalBlock ?? (pendingPayout ? `已有待复核的出款总闸申请 #${text(pendingPayout.id)}，先复核或拒绝它` : undefined)} onClick={() => confirmCommand({ kind: "config",
                   action: "提交全局链上出款审批", title: "调整全局链上出款总闸", confirmLabel: "提交审批", effect: approval,
-                  detail: "BEP20 / ERC20 / TRC20 三网共用这个总闸，不恢复充值。分网络提现许可另在「USDT 提现参数」设置；开启后仍看收款服务、对账、风险和单笔审核。",
-                  completion: "复核时条件不满足会被拒绝。不会直接放行任何提现。",
+                  detail: "开启后仍看收款服务、对账、风险和单笔审核。",
+                  completion: "三网共用这个总闸，不恢复充值，分网络提现许可另在「USDT 提现参数」设置。复核时条件不满足会被拒绝，不会直接放行任何提现。",
                   path: "/cregis/switch-cases", body: { expectedVersion: gate?.version }, content: gate?.payoutEnabled ? undefined : trc20GateNotice,
                   edit: { kind: "select", label: "全局链上出款", current: String(Boolean(gate?.payoutEnabled)), options: ["true", "false"], optionLabels: { true: "开", false: "关" },
                     disallowCurrent: !globalPaused, amplifiesWhen: { from: "false", to: "true" }, hint: payoutCapabilityText(data), submitEditValue: true },
@@ -1120,11 +1126,12 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 const decisionBusy = switchPending.some(record => record.path === `/cregis/switch-cases/${text(row.id)}/decision`) ? "上次复核结果未知，先在上方核对" : readBlock;
                 const currentSwitch = row.network ? data.networkSwitches?.find(item => item.network === row.network)?.depositEnabled : gate?.payoutEnabled;
                 const maker = d1MakerLabel(row.makerName, text(row.makerId));
+                const makerLine = `发起人 ${d1MakerLabel(row.makerName, text(row.makerId), own)}`;
                 const facts = <Facts><Fact k="提案">#{text(row.id)}</Fact>
                   <Fact k={row.network ? `${network} 充值` : "全局链上出款"}><Change from={currentSwitch == null ? "现在读不到" : `现在${currentSwitch ? "开" : "关"}`} to={row.network ? (row.creditEnabled ? "开" : "关") : onOff(row.payoutEnabled)} /></Fact>
                   <Fact k="发起人">{maker}</Fact><Fact k="发起理由">{text(row.reason)}</Fact></Facts>;
                 return <tr key={String(row.id)}>
-                  <Td><Cell mono main={`#${text(row.id)}`} sub={`发起人 ${d1MakerLabel(row.makerName, text(row.makerId), own)}`} /></Td>
+                  <Td><Cell mono main={`#${text(row.id)}`} sub={makerLine} title={makerLine} /></Td>
                   <Td><Cell main={target} sub={closed ? `${TRC20_CLOSED}，不能复核通过` : stale ? "配置版本已变，请拒绝后重新申请" : undefined} /></Td>
                   <Td><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
                   {canManage && <Td sticky="end" align="right"><span className="rd-row-actions">
@@ -1238,6 +1245,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
               ...(proposal?.outcome ? [{ key: "resolution-outcome", label: "核实结果", value: ADDRESS_OUTCOME_LABEL[proposal.outcome] }] : []),
               ...(canResolveAddress && proposal?.confirmedAddress ? [{ key: "resolution-address", label: "收款地址", value: <LongValue value={proposal.confirmedAddress} kind="address" label="收款地址" />, mono: true }] : []),
               ...(canResolveAddress && proposal?.evidenceReference ? [{ key: "resolution-evidence", label: "核实凭证", value: <LongValue value={proposal.evidenceReference} kind="whole" label="核实凭证" /> }] : []),
+              ...(resolutionMaker ? [{ key: "resolution-initiator", label: "发起人", value: resolutionMaker }] : []),
               ...(canResolveAddress && proposal?.makerReason ? [{ key: "resolution-maker", label: "申请说明", value: proposal.makerReason }] : []),
               ...(canResolveAddress && proposal?.checkerReason ? [{ key: "resolution-checker", label: "复核说明", value: proposal.checkerReason }] : []),
             ]} />}
@@ -1346,6 +1354,7 @@ function ReviewDrawer({ cid, network, caseRow, draft, canManage, adminId, busy, 
     <Fact k="用户">{caseUser ? <D1UserText row={caseUser} /> : "—"}</Fact>
     <Fact k="地址">{caseRow.address ? <LongValue value={String(caseRow.address)} kind="address" label="地址" /> : "—"}</Fact>
     <Fact k="交易哈希">{caseRow.txid ? <LongValue value={String(caseRow.txid)} kind="hash" label="交易哈希" /> : "—"}</Fact>
+    <Fact k="发起人">{d1MakerLabel(caseRow.makerName, `管理员 ${text(caseRow.makerId)}`, own)}</Fact>
     <Fact k="发起理由">{text(caseRow.reason)}</Fact>
   </Facts>;
   return <Drawer open onClose={onClose} title={caseRow ? "入金复核工单" : "入金复核"} sub={`CID ${cid}`} icon={ShieldCheck} tone="role-2" busy={busy}
