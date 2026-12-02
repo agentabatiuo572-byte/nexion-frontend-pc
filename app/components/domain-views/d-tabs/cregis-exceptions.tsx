@@ -174,7 +174,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const scope = scopeFor(true, path.startsWith("/refunds")); scope.assertOwner();
     if (mutationLock.current) throw new Error("上一项操作仍在处理，请先核对结果");
     mutationLock.current = true; setBusy(true);
-    let feeConflict: "approval" | "pending" | undefined;
+    let feeConflict: "approval" | "pending" | "policy" | undefined;
     let refreshed: Awaited<ReturnType<typeof refresh>>;
     try {
       await exceptionCommand(path, body, scope, relatedObject); scope.assertOwner();
@@ -184,6 +184,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       } else if (failure instanceof DRequestError && failure.status === 409
         && path === "/refunds/fee-policy/cases" && failure.reasonCode === "CREGIS_REFUND_POLICY_CASE_PENDING") {
         feeConflict = "pending";
+      } else if (failure instanceof DRequestError && path === "/refunds/fee-policy/cases" && failure.reasonCode === "CREGIS_REFUND_STATE_CONFLICT") {
+        // 规则版本已变：共用错误句写的是退款工单，这里按手续费规则说（DT-14）。
+        feeConflict = "policy";
       } else {
         throw failure;
       }
@@ -199,6 +202,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         disabledReason: "已有待复核的手续费调整，等那一条处理完再改",
         renderNotice: () => <Notice tone="warn">已有待复核的手续费调整，这次没有提交；{refreshNote}</Notice>,
       });
+    }
+    if (feeConflict === "policy") {
+      throw new ConfirmReadConflict(undefined, "手续费规则已经变了，这次没有提交；" + (refreshed ? "页面已刷新，请看最新规则后再改" : "页面没刷新成功，请手动刷新后核对"), true);
     }
     if (feeConflict === "approval") {
       const proposal = refreshed?.cases.find(row => row.id === feeApprovalCaseId);
