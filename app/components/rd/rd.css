@@ -80,7 +80,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 
 /* ── 焦点（CP-05）── */
 .rd-btn:focus-visible, .rd-iconbtn:focus-visible, .rd-link:focus-visible, .rd-tab:focus-visible, .rd-seg:focus-visible,
-.rd-fold > summary:focus-visible, .rd-explain:focus-visible, .rd-select:focus-visible, .rd-input:focus-visible,
+.rd-fold > summary:focus-visible, .rd-explain:focus-visible, .rd-pop:focus-visible, .rd-select:focus-visible, .rd-input:focus-visible,
 .rd-table-scroll:focus-visible, .rd-chip-x:focus-visible, .rd-col-option input:focus-visible, .rd-guide-entry:focus-visible,
 .rd-check:focus-visible, .rd-menu-item:focus-visible {
   outline: 2px solid var(--rd-focus); outline-offset: 2px;
