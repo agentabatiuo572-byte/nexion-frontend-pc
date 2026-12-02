@@ -6,7 +6,7 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, JudgmentPoints, KeyValues,
+  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
   Notice, PageHeader, PageTabs, Pager, Panel, Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
@@ -110,16 +110,20 @@ const VIETQR_ACTION_EVIDENCE_FIELD = {
 /**
  * 人工确认入账框里的兑付覆盖率（OP-47、BUG-875）：现值和入账后的估算，和 C3 批准框同一写法。
  * 只供参考，不挡入账；读不到写原因，不写 0（0 是读到的真实值）。框关了就停止读取。
+ * 读取失败时这一行给 InlineRetry，只重读覆盖率，框里已填的参考号、时间、回单和理由都留着。
  */
 function ManualCreditCoverage({ order }: { order: D1BankOrder }) {
   const [coverage, setCoverage] = useState<D1BankManualCreditCoverage | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
-    void readD1BankManualCreditCoverage(order, controller.signal).then(setCoverage, () => {
-      if (!controller.signal.aborted) setCoverage({ status: "error", currentPct: null, projectedPct: null });
+    const settle = (next: D1BankManualCreditCoverage) => { setCoverage(next); setRetrying(false); };
+    void readD1BankManualCreditCoverage(order, controller.signal).then(settle, () => {
+      if (!controller.signal.aborted) settle({ status: "error", currentPct: null, projectedPct: null });
     });
     return () => controller.abort();
-  }, [order]);
+  }, [order, attempt]);
   const pct = (value: number) => `${value.toFixed(1)}%`;
   const now = coverage?.currentPct ?? null, after = coverage?.projectedPct ?? null;
   return (
@@ -132,7 +136,7 @@ function ManualCreditCoverage({ order }: { order: D1BankOrder }) {
           : coverage.status === "current-only" && now !== null ? `${pct(now)}，后台还没给入账后的估算`
             : coverage.status === "forbidden" ? "没有查看兑付覆盖率的权限"
               : coverage.status === "unavailable" ? "暂时读不到：资产估值不可靠"
-                : "读取失败，关掉确认框重新打开可再读"}
+                : <>读取失败 · <InlineRetry label="重新读取" retrying={retrying} onRetry={() => { setRetrying(true); setAttempt(value => value + 1); }} /></>}
     </Fact>
   );
 }
