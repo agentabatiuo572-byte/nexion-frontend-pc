@@ -239,6 +239,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
   const [businessValues, setBusinessValues] = useState<Record<string, string>>({});
   const [mediaSending, setMediaSending] = useState("");
   const [edit, setEdit] = useState<E1EditRequest | null>(null);
+  const editorRefreshGuard = useRef<((refresh: () => void) => void) | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [checkingReceipts, setCheckingReceipts] = useState(false);
   const [pending, setPending] = useState<E1Pending[]>([]);
@@ -420,6 +421,11 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     try { await Promise.all(waitingReceipts.map(row => refreshReceipt(row))); }
     finally { setCheckingReceipts(false); }
     return reloadCatalog(pageSources);
+  };
+  const requestHeaderRefresh = () => {
+    const refresh = () => { void refreshFromHeader(); };
+    if (editorRefreshGuard.current) editorRefreshGuard.current(refresh);
+    else refresh();
   };
   // 进入页面（含整页刷新）时，本机记下的待审批单按原号读一次：审批已结束的不再显示待审批、不再锁商品（02 OP-63）。
   // 页头「刷新」原本就会读；这里只补进入页面这一次，等 syncPending 把本机记录放进 receipts 后再读，还在等批准的不逐条提示。
@@ -975,14 +981,14 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     } : undefined,
   }}><RdPage className="e1-page">
     {discardRecovery.dialog}
-    <PageHeader pageId="E1" title="商品管理与上架条件" meta={!canRead ? "未读取目录" : error ? undefined : readAt ? <>{readAt} 读取<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : "正在加载目录"} readOnly={!canWrite ? "当前账号只读" : undefined} actions={<>{onOpenHosting && <Button id="e1-hosting-entry" icon={<Server size={14} aria-hidden />} onClick={onOpenHosting}>托管机房</Button>}<E1OwnCreateQuery /><Button icon={<RefreshCw size={14} />} disabled={refreshInProgress} loading={refreshInProgress} onClick={() => void refreshFromHeader()}>刷新</Button>{onOpenSeries && <Button id="e1-series-entry" onClick={onOpenSeries}>系列管理</Button>}{canWrite && <Button variant="primary" disabledReason={skuReadBlock || (edit ? "请先完成当前商品草稿" : undefined)} onClick={() => openSku()}>+ 新增商品</Button>}</>} />
+    <PageHeader pageId="E1" title="商品管理与上架条件" meta={!canRead ? "未读取目录" : error ? undefined : readAt ? <>{readAt} 读取<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></> : "正在加载目录"} readOnly={!canWrite ? "当前账号只读" : undefined} actions={<>{onOpenHosting && <Button id="e1-hosting-entry" icon={<Server size={14} aria-hidden />} onClick={onOpenHosting}>托管机房</Button>}<E1OwnCreateQuery /><Button id="e1-header-refresh" icon={<RefreshCw size={14} />} disabled={refreshInProgress} loading={refreshInProgress} onClick={requestHeaderRefresh}>刷新</Button>{onOpenSeries && <Button id="e1-series-entry" onClick={onOpenSeries}>系列管理</Button>}{canWrite && <Button variant="primary" disabledReason={skuReadBlock || (edit ? "请先完成当前商品草稿" : undefined)} onClick={() => openSku()}>+ 新增商品</Button>}</>} />
     {!canRead ? <BlockState state="denied" title="没有商品目录读取权限" /> : <>
       {receipt && error && <Notice tone="warn" title="申请已提交，目录暂时读不到"><p>{receipt.obj} · 审批单 {receipt.id}</p></Notice>}
       <RecoveryPanel tone={recovery.length === waitingReceipts.length + approvedCreates.length && !uncheckedReceipts ? "progress" : "warn"} title={recoveryTitle(unknownCount, waitingReceipts.length - uncheckedReceipts, endedCount, 0, uncheckedReceipts)} label="商品管理的修改"
         explain="有结论前，这些对象不能提交新修改。点行首的箭头看说明和原请求。" foot={canOpenAudit ? <Link className="rd-link" href="/platform/audit">到操作记录与审批核对</Link> : undefined} items={recovery} />
       <E1Catalog ctx={ctx} detailId={productDetailId} onDetailChange={setProductDetailId} />
     </>}
-    <E1Editor request={edit} seriesCatalog={products?.seriesCatalog} gates={gates} currentPhaseId={currentPhase.phaseId} writable={canWrite && !editorReadBlock} writeBlockedReason={editorReadBlock} currentSku={currentSku} onClose={() => { setEdit(null); setSkuConflict(null); }} busy={editorBusy} toast={toast} onMediaChange={key => { setMediaSending(key ?? ""); syncPending(); }} onRevisionAccepted={() => { setSkuConflict(null); setAttemptKey(""); }} onReview={review => { setAttemptKey(""); setConfirmation({ ...review, briefKind: "config", name: `${review.beforeSku ? "编辑" : "新增"}商品 · ${review.sku.name}`, op: "sku-save", gates, isNew: !review.beforeSku }); }} />
+    <E1Editor request={edit} refreshGuard={editorRefreshGuard} seriesCatalog={products?.seriesCatalog} gates={gates} currentPhaseId={currentPhase.phaseId} writable={canWrite && !editorReadBlock} writeBlockedReason={editorReadBlock} currentSku={currentSku} onClose={() => { setEdit(null); setSkuConflict(null); }} busy={editorBusy} toast={toast} onMediaChange={key => { setMediaSending(key ?? ""); syncPending(); }} onRevisionAccepted={() => { setSkuConflict(null); setAttemptKey(""); }} onReview={review => { setAttemptKey(""); setConfirmation({ ...review, briefKind: "config", name: `${review.beforeSku ? "编辑" : "新增"}商品 · ${review.sku.name}`, op: "sku-save", gates, isNew: !review.beforeSku }); }} />
     {mc && <OperationConfirmModal action={mc.name} title={mc.title ?? mc.name.split(" · ")[0]} briefKind={mc.briefKind} detail={mc.detail ?? "核对完整变更，批准后生效。"} edit={mc.edit} businessForm={mc.businessForm?.kind === "multi-field" ? { ...mc.businessForm, onFieldChange: (key, next) => { const value = mc.businessForm?.kind === "multi-field" && mc.businessForm.onFieldChange ? mc.businessForm.onFieldChange(key, next) : next; setBusinessValues(value); setRefused(null); return value; } } : mc.businessForm}
       amplifies={!!mc.amplify} reasonMin={8} reasonMax={200} completionCopy={approvalText(mc.op)} confirmLabel="提交审批" confirmTone={["sku-delete", "phase-archive", "generation-gate-archive"].includes(mc.op) ? "danger" : "primary"}
       effect={<StatusTag tone="progress" filled explain={approvalText(mc.op)}>批准后生效</StatusTag>}
