@@ -501,6 +501,8 @@
 .mdom .msg-script { font-family: var(--m-mono); font-size: 11px; color: var(--m-wait); background: var(--m-wait-soft); padding: 1px 6px; border-radius: 5px; }
 .mdom .msg-bubble { position: relative; font-size: 14px; line-height: 1.5; padding: 8px 56px 8px 13px; border-radius: 14px; word-break: break-word; max-width: 100%; }
 .mdom .msg-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 停靠会话窗窄：气泡折行时各行排匀，末行不只剩一两个字（BUG-699）；pretty 仍会留两个字。只管停靠窗，会话页不动。 */
+.mdom .m-dock-panel .msg-bubble { text-wrap: balance; }
 .mdom .msg-bubble.agent { background: linear-gradient(180deg, color-mix(in srgb, var(--m-bubble-agent) 21%, transparent), color-mix(in srgb, var(--m-bubble-agent) 13%, transparent)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--m-bubble-agent) 40%, transparent); box-shadow: inset 0 0 12px color-mix(in srgb, var(--m-bubble-agent) 18%, transparent), 0 0 14px color-mix(in srgb, var(--m-bubble-agent) 16%, transparent); border-bottom-right-radius: 5px; }
 .mdom .msg-bubble.user { background: linear-gradient(180deg, color-mix(in srgb, var(--m-bubble-neutral) 7.5%, transparent), color-mix(in srgb, var(--m-bubble-neutral) 4.5%, transparent)); color: var(--ink); border: 1px solid color-mix(in srgb, var(--m-bubble-neutral) 13%, transparent); box-shadow: inset 0 0 10px color-mix(in srgb, var(--m-bubble-neutral) 5%, transparent), 0 0 12px color-mix(in srgb, var(--m-bubble-neutral) 3.5%, transparent); border-bottom-left-radius: 5px; }
 .mdom .msg-time { position: absolute; right: 11px; bottom: 6px; font-size: 10.5px; line-height: 1; color: var(--ink-4); white-space: nowrap; }
