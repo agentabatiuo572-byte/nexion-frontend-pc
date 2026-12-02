@@ -10,7 +10,7 @@ import { DOutcomeUnknownError, DRequestError, d1PendingObjectReason, financeAdmi
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
-import { LongValue, usdt, zoneLabel } from "./d1-shared";
+import { LongValue, d1MakerLabel, usdt, zoneLabel } from "./d1-shared";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
@@ -163,7 +163,10 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
     const held = d1PendingObjectReason(`/cregis${ROOT}/plans/${String(row.planNo)}/decision`); if (held) { setError(held); return; }
     openActionConfirm({ briefKind: "record", action: decision === "REVIEW" ? "复核准备单" : "取消准备单", title: decision === "REVIEW" ? "复核准备单" : "取消准备单",
       confirmLabel: decision === "REVIEW" ? "确认复核" : "确认取消", effect: <StatusTag tone="neutral" filled>不转账</StatusTag>,
-      facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(String(row.amountUsdt))}</Fact><Fact k="类型">{kindLabel(row.kind)}</Fact><Fact k="网络">{planNetwork}</Fact><Fact k="来源"><LongValue value={String(row.sourceAddress)} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={String(row.targetAddress)} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{String(row.businessReference)}</Fact></Facts>,
+      facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(String(row.amountUsdt))}</Fact><Fact k="类型">{kindLabel(row.kind)}</Fact><Fact k="网络">{planNetwork}</Fact><Fact k="来源"><LongValue value={String(row.sourceAddress)} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={String(row.targetAddress)} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{String(row.businessReference)}</Fact>
+        <Fact k="发起人">{d1MakerLabel(row.makerName, String(row.makerId ?? "—"), String(row.makerId) === String(owner))}</Fact>
+        <Fact k="发起理由">{String(row.reason ?? "—")}</Fact>
+      </Facts>,
       detail: decision === "REVIEW" ? `${planNetwork} · 核对金额、地址和业务参考与原业务单一致；真实转账须另行授权，在收款服务后台执行。` : `${planNetwork} · 准备单改为已取消，没有资金需要撤回。`,
       reasonMin: 10, reasonMax: 300, completionCopy: decision === "REVIEW" ? "复核只确认准备信息，仍不转账" : "取消后这张准备单不能再复核",
       run: reason => command(`/plans/${row.planNo}/decision`, { expectedVersion: row.version, decision, reason }, planNetwork) });
@@ -256,6 +259,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         <JudgmentPoints rows={[
           { label: "金额", value: `${usdt(String(plan.amountUsdt))} USDT`, reason: kindLabel(plan.kind) },
           { label: "状态", state: planTone(plan.state) === "done" ? undefined : planTone(plan.state), value: PREPARATION_STATE[String(plan.state)] ?? "状态未知" },
+          { label: "发起人", value: d1MakerLabel(plan.makerName, String(plan.makerId ?? "—"), String(plan.makerId) === String(owner)) },
           { label: "发起理由", value: String(plan.reason), reason: plan.decisionReason ? `复核/取消理由：${String(plan.decisionReason)}` : undefined },
         ]} />
         {/* 和自动任务抽屉一个样子：地址收进折叠，长地址写前后几位加复制（对齐原则、DT-09）。 */}

@@ -55,6 +55,10 @@ export const countText = (count: D1Count): number | string | undefined =>
 /** 这个区有哪些别的区该知道的事：没保存的修改、结果未知、待审批。 */
 export type D1Activity = readonly string[];
 
+export function d1MakerLabel(name: string | null | undefined, fallback: string, own = false): string {
+  return `${name ?? fallback}${own ? "（你）" : ""}`;
+}
+
 /** USDT 金额按全站写法（amountDisplay）：千分位，后端给的十进制照写、去掉末尾 0，整数不写小数点，不舍入；数字保留原来的上限 6 位。 */
 export function usdt(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
