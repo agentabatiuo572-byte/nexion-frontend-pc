@@ -4497,7 +4497,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {/* 核对只读不写：读不到用读取的说法和区块错误（标题 + 原因 + 重试），不说「结果未知、可能已生效」（OP-84，复审 V02）。 */}
       {review && editReview?.kind === "error" && !editReview.rejected && <RdBlockState state="error" title={review.readFailTitle ?? "预览没读到"} detail={editReview.message} onRetry={() => void loadEditReview(editReview.attempt)} />}
       {review && editReview?.kind === "conflict" && review.conflictNote(() => void loadEditReview({ refresh: true }))}
-      {review && editReview?.kind !== "conflict" && reopened && review.conflictNote()}
+      {/* 读到最新成功之后才说「已换成最新」；再次冲突待读、读取中、读失败时不说（ST-36，BUG-890 复审 F01）。 */}
+      {review && !editConflict && reopened && review.conflictNote()}
       {spec && !(surface && !compareEdit) && (
         <div className={compareEdit ? "field tint" : "field"}>
           {!compareEdit && <span className="bf-legend">{spec.label ?? "新值"}{spec.current ? <> · 当前 <span className="mono">{spec.optionLabels?.[spec.current] ?? spec.current}</span></> : null}</span>}
