@@ -254,7 +254,7 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
           />
           {surface && req.reason && policyReady && <span className="rd-reason-count">{reasonLength}/{reasonMax}</span>}
         </div>
-        {req.reason && policyReady && (surface ? !reasonOk && (attempted || reasonLeft) : true) && (
+        {req.reason && policyReady && (surface ? !reasonOk && !readConflict && (attempted || reasonLeft) : true) && (
           <div className={surface ? "rd-form-error" : "tiny k-confirm-count"} data-ok={reasonOk ? "" : undefined}>{reasonShort}</div>
         )}
       </div>

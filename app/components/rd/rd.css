@@ -284,6 +284,8 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-pop-rows dd { margin: 0; color: var(--rd-text-2); overflow-wrap: anywhere; }
 .rd-pop-rows dd b { font-weight: 500; color: var(--rd-text); }
 .rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }  /* 提示里的完整哈希、地址是一整串，不断开会伸出提示框和窗口（TX-29） */
+/* 按钮提示由键盘 Tab 打开时不接指针，连同 Radix 的定位外壳：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。悬停打开的照常能移上去（WCAG 1.4.13）。 */
+.rd-tip[data-keyboard], [data-radix-popper-content-wrapper]:has(> .rd-tip[data-keyboard]) { pointer-events: none; }
 .rd-cell-tip { white-space: pre-line; }
 
 /* ── 页内页签 ── */
