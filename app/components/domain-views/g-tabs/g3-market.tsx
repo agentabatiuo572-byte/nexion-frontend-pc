@@ -73,6 +73,13 @@ type G3ConfirmReq = {
 
 /** Object states use the authoritative GET when present, plus saved unknown commands. */
 export type G3ObjectState = { kind: "unknown" | "approval" | "locked"; detail: ReactNode; verification: "current" | "last-observation"; observedAt: number };
+
+type ApprovalObservation = { verifiedAt?: number; lookupNote?: string };
+
+function isCurrentApproval(observation?: ApprovalObservation) {
+  return observation?.verifiedAt !== undefined && !observation.lookupNote;
+}
+
 const TUNING_RULE = "开发环境以外不能人工改上涨概率和直接改现价：直接保存、提交审批和批准都会被拒。";
 const FIELD_NAME: Record<G3CurveField, string> = { targetPrice: "目标价", pumpProbability: "上涨概率", volatilityPct: "波动幅度" };
 /** 已停用的三个单独设置（后端 cb7fe037）。七天计划里每天的波动幅度不在内。 */
@@ -373,7 +380,7 @@ function G3MarketEditor() {
   const [marketConfirm, setMarketConfirm] = useState<G3ReviewedChange | null>(null);
   const [confirm, openActionConfirm] = useState<G3ConfirmReq | null>(null);
   const [commandVersion, setCommandVersion] = useState(0);
-  const [verifiedApprovals, setVerifiedApprovals] = useState<Record<string, number>>({});
+  const [approvalObservations, setApprovalObservations] = useState<Record<string, ApprovalObservation>>({});
   const [observedStates, setObservedStates] = useState<Partial<Record<string, G3ObjectState>>>({});
   const [MANUAL_TUNING, setManualTuning] = useState<"unknown" | "forbidden" | "allowed">("unknown");
   const [overview, setOverviewState] = useState<G3Overview | null>(null);
@@ -382,9 +389,10 @@ function G3MarketEditor() {
   usePendingReplayDeadline(Number.isFinite(nextRejectionDeadline) ? nextRejectionDeadline : undefined);
   const OBJECT_STATES = { ...observedStates };
   for (const row of commandRows) {
+    const approval = approvalObservations[row.commandKey];
     OBJECT_STATES[g3MarketObjectKey(row.change)] = row.ticketId
       ? { kind: "approval", detail: `原审批单 ${row.ticketId} 在等另一位超级管理员批准，批准前不生效。`,
-        verification: verifiedApprovals[row.commandKey] === undefined ? "last-observation" : "current", observedAt: verifiedApprovals[row.commandKey] ?? row.createdAt }
+        verification: isCurrentApproval(approval) ? "current" : "last-observation", observedAt: approval?.verifiedAt ?? row.createdAt }
       : { kind: "unknown", detail: g3ReplayRejection(row) ?? (row.request.kind === "approval"
         ? "提交时没收到确定结果，可能已提交审批。打开这一项查询原操作，24 小时内也可以按原操作重试。"
         : "提交时没收到确定结果，可能已经生效。点「查看原操作」读取当前配置核对，24 小时内也可以按原操作重试。"), verification: "current", observedAt: row.createdAt };
@@ -490,14 +498,26 @@ function G3MarketEditor() {
 
   const refreshKnownApprovals = useCallback(async (commandKey?: string) => {
     if (adminId === undefined) return;
-    setVerifiedApprovals(previous => commandKey ? Object.fromEntries(Object.entries(previous).filter(([key]) => key !== commandKey)) : {});
     const results = await refreshG3MarketApprovals(adminId, commandKey);
-    const pending = results.filter(({ ticket }) => ticket.status === "pending");
-    setVerifiedApprovals(previous => ({ ...previous, ...Object.fromEntries(pending.map(({ key }) => [key, Date.now()])) }));
-    const notices = results.filter(({ ticket }) => commandKey || ticket.status !== "pending");
-    if (notices.length) toast(notices.map(({ ticket }) => g3ApprovalAcknowledgement(ticket)).join(" "));
+    const verifiedAt = Date.now();
+    setApprovalObservations(previous => {
+      const next = { ...previous };
+      for (const result of results) {
+        const { key } = result;
+        if (result.state === "found") {
+          if (result.ticket.status === "pending") next[key] = { verifiedAt };
+          else delete next[key];
+        } else {
+          const lookupNote = result.state === "missing" ? displayAdminReadError("A2_PROPOSAL_NOT_FOUND") : `审批单查询失败。${result.reason}`;
+          next[key] = { ...next[key], lookupNote };
+        }
+      }
+      return next;
+    });
+    const notices = results.flatMap(result => result.state === "found" && (commandKey || result.ticket.status !== "pending") ? [result.ticket] : []);
+    if (notices.length) toast(notices.map(g3ApprovalAcknowledgement).join(" "));
     syncCommands();
-    if (commandKey && notices.some(({ ticket }) => ticket.status !== "pending")) void readOverview();
+    if (commandKey && notices.some(ticket => ticket.status !== "pending")) void readOverview();
   }, [adminId, readOverview, syncCommands, toast]);
   useEffect(() => { void refreshKnownApprovals(); }, [refreshKnownApprovals]);
 
@@ -547,7 +567,7 @@ function G3MarketEditor() {
       if (!result) return false;
       if (!result.active) {
         openActionConfirm(null);
-        if (result.ticketKey) setVerifiedApprovals(keys => ({ ...keys, [result.ticketKey!]: Date.now() }));
+        if (result.ticketKey) setApprovalObservations(keys => ({ ...keys, [result.ticketKey!]: { verifiedAt: Date.now() } }));
         toast(result.acknowledgement);
         setRereadPending(true); void reload(true);
         return true;
@@ -609,17 +629,21 @@ function G3MarketEditor() {
       return value;
     };
     const rejection = g3ReplayRejection(row);
+    const approval = approvalObservations[row.commandKey];
+    const approvalCurrent = isCurrentApproval(approval);
+    const observedAt = approval?.verifiedAt ?? row.createdAt;
+    const note = row.ticketId ? approval?.lookupNote : rejection && `${rejection}${Date.now() >= row.expiresAt ? ` ${RETRY_EXPIRED_TEXT}` : ""}`;
     return {
       key: row.commandKey, name, submittedAt: row.createdAt, ticket: row.ticketId ?? undefined,
-      state: row.ticketId ? verifiedApprovals[row.commandKey] === undefined ? "last-observation" : "approval" : rejection ? "replay-rejected" : "unknown",
+      state: row.ticketId ? approvalCurrent ? "approval" : "last-observation" : rejection ? "replay-rejected" : "unknown",
       change: <><Change from={show(change.current)} to={show(row.value)} />
-        {rejection && <span className="rd-note"> · {rejection}{Date.now() >= row.expiresAt && ` ${RETRY_EXPIRED_TEXT}`}</span>}</>,
+        {note && <span className="rd-note"> · {note}</span>}</>,
       tech: rejection ? <TechInfo commandKey={row.commandKey} /> : undefined,
       tag: row.ticketId
-        ? verifiedApprovals[row.commandKey] === undefined
-          ? <ObjectTag state={{ kind: "approval", verification: "last-observation", observedAt: row.createdAt,
-              detail: `上次看到时，原审批单 ${row.ticketId} 在等另一位超级管理员批准；现在的进度点「查询原操作」核对。` }} />
-          : pendingTag("这次申请批准前不生效。")
+        ? approvalCurrent
+          ? pendingTag("这次申请批准前不生效。")
+          : <ObjectTag state={{ kind: "approval", verification: "last-observation", observedAt,
+              detail: `上次看到时（${businessStamp(observedAt)}，${businessZone().label}），原审批单 ${row.ticketId} 在等另一位超级管理员批准；现在的进度点「查询原操作」核对。` }} />
         : rejection ? rejectedTag() : g3MarketCommandExpired(row) ? expiredTag(row.request.kind)
           : unknownTag(row.request.kind === "approval" ? "approval" : "direct"),
       actions: row.ticketId
@@ -638,8 +662,8 @@ function G3MarketEditor() {
         </>,
     };
   });
-  // 这次读回在等批的审批单才算「在等审批」；只剩上次观察（查询中、查询失败）的算「审批进度待核对」。
-  const uncheckedCount = commandRows.filter((row) => row.ticketId && verifiedApprovals[row.commandKey] === undefined).length;
+  // 只有当前已核实的待批单才算「在等审批」，上次观察算「审批进度待核对」。
+  const uncheckedCount = commandRows.filter(row => row.ticketId && !isCurrentApproval(approvalObservations[row.commandKey])).length;
   const recoveryNotice = <GRecoveryNotice label="价格的原操作" rows={recoveryRows}
     title={recoveryTitle(commandRows.filter((row) => !row.ticketId).length, commandRows.filter((row) => row.ticketId).length - uncheckedCount, 0, 0, uncheckedCount)}
     lead={commandRows.every((row) => row.ticketId)
@@ -720,7 +744,7 @@ function G3MarketEditor() {
           if (result.active) reconcileObservedAfterSave(marketConfirm);
           // The write receipt may have unavailable readings; reload the editor baseline separately.
           setRereadPending(true);
-          if (result.ticketKey) setVerifiedApprovals(keys => ({ ...keys, [result.ticketKey!]: Date.now() }));
+          if (result.ticketKey) setApprovalObservations(keys => ({ ...keys, [result.ticketKey!]: { verifiedAt: Date.now() } }));
           toast(result.active && result.recovered ? REREAD_TEXT : result.acknowledgement);
           void reload(true);
         }} />}

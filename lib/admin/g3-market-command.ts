@@ -1,10 +1,10 @@
 import {
-  A2OutcomeUncertainError, createA2CommandKey, createA2OperationProposal,
+  A2OutcomeUncertainError, A2ProposalReceiptIncompleteError, createA2CommandKey, createA2OperationProposal,
   fetchA2ProposalByKey, type A2OperationRow,
 } from "./a2-client";
 import { createPendingMutationStore, type PendingMutationRecord } from "./pending-mutation-store";
 import { explicitRejectionCode } from "./explicit-rejection";
-import { displayAdminError } from "./error-messages";
+import { displayAdminError, displayAdminReadError } from "./error-messages";
 import {
   g3LegacyCommands, g3OverrideWriteRefusal, submitG3MarketCommand,
   type G3CurveField, type G3ReadOverview, type G3OverrideKey, type serializeG3Frames,
@@ -225,15 +225,29 @@ export function g3MarketFailureCode(error: unknown): string {
   return error && typeof error === "object" && "backendMessage" in error ? String(error.backendMessage ?? "") : "";
 }
 
+type G3ApprovalLookup = { key: string } & (
+  | { state: "found"; ticket: G3ApprovalTicket }
+  | { state: "missing" }
+  | { state: "failed"; reason: string }
+);
+
 /** Refresh the original maker's saved tickets; object locks come separately from the GET projection. */
 export async function refreshG3MarketApprovals(adminId: number, commandKey?: string) {
   const rows = listG3MarketCommands(adminId).filter(row => row.ticketId && (!commandKey || row.commandKey === commandKey));
-  const results = await Promise.allSettled(rows.map(async row => {
-    const ticket = await fetchA2ProposalByKey(row.commandKey, true, "a");
-    if (ticket && ticket.status !== "pending") commands.forget(row.fingerprint, row.commandKey);
-    return ticket ? { key: row.commandKey, ticket } : undefined;
+  return Promise.all(rows.map(async (row): Promise<G3ApprovalLookup> => {
+    const key = row.commandKey;
+    try {
+      const ticket = await fetchA2ProposalByKey(key, true, "a");
+      if (!ticket) return { key, state: "missing" };
+      if (ticket.status !== "pending") commands.forget(row.fingerprint, key);
+      return { key, state: "found", ticket };
+    } catch (cause) {
+      const reason = cause instanceof A2ProposalReceiptIncompleteError
+        ? "收到的数据不完整，已停止显示。"
+        : displayAdminReadError(cause);
+      return { key, state: "failed", reason };
+    }
   }));
-  return results.flatMap(result => result.status === "fulfilled" && result.value ? [result.value] : []);
 }
 
 /** Every new request is saved before sending; recovery uses only that saved request. */
