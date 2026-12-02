@@ -7,12 +7,12 @@ import {
   PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
-import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, d1ReviewCommandRecoveryState, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand } from "@/lib/admin/d-client";
+import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, d1ReviewCommandRecoveryState, readD1ReviewCommandResult, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand } from "@/lib/admin/d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
-import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { exceptionObject, getCregisUser, isExceptionId, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
@@ -703,12 +703,30 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       createdAt: record.createdAt,
       // 只能核对的原因写在行上（onlyCheck），展开后不再重复。
       onlyCheck: restriction ? trc20ReplayReason(record, restriction) : undefined,
-      hint: restriction ? null : (replayable ? "现在的值只能参考；按原操作重试不会重复执行。"
+      hint: restriction ? null : reviewRecovery ? "结论以查询原操作为准，现在的值只能参考；明确查不到才能按原操作重试，不会重复执行。"
+        : (replayable ? "现在的值只能参考；按原操作重试不会重复执行。"
         : "这项操作不能按原操作重试。重新读取只显示现在的状态，记录保留到关掉标签页。"),
       blocked: record.expiresAt <= Date.now() ? D1_COMMAND_EXPIRED_TEXT : !canRetry ? "这个账号没有这项权限"
         : reviewRecovery ? recoveryNext(reviewRecovery).block : undefined,
       auditHref: "/platform/audit?domain=D",
       verify: () => verifyCregisCommand(record),
+      queryOriginal: reviewRecovery ? async () => {
+        const found = await readD1ReviewCommandResult(record.commandKey);
+        if (found?.status === "SUCCEEDED") {
+          const done = found.result.status === "MAKER_DONE" ? "入金复核已提交，等另一位管理员复核" : found.result.status === "RESOLVED" ? "复核已通过" : "复核已驳回";
+          return { settled: true, line: `原操作已执行：工单 #${found.result.caseId} ${done}。记录已解除，不要再做一次。` };
+        }
+        if (found?.status === "NOT_FOUND") {
+          const next = recoveryNext(d1ReviewCommandRecoveryState(record.commandKey) ?? reviewRecovery);
+          return { line: `按原号没有查到这次操作，后台没有执行。${next.canRetry ? "可以按原操作重试，不会重复执行。" : next.block}` };
+        }
+        if (found?.status === "FAILED" && found.error) {
+          return { line: `原操作返回错误：${formatAdminApiError(found.error.message, "后台没有说明原因")} 看不出有没有改动，记录继续保留，到操作记录与审批核对。` };
+        }
+        if (found?.status === "PROCESSING") return { line: "原操作还在执行，记录继续保留，稍后再查。" };
+        if (found?.status === "MISMATCH") return { line: "按原号查到的操作和这条记录对不上，记录继续保留，到操作记录与审批核对。" };
+        return { line: found ? "查询没有得到确定结果，记录继续保留，到操作记录与审批核对。" : "这次查询没有得出结论，记录继续保留，可以再查一次。" };
+      } : undefined,
       retry: replayable ? async () => {
         setBusy(true);
         try {
