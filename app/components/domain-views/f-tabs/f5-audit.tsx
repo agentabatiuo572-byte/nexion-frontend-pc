@@ -20,7 +20,7 @@ import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
-import { canRetryF5Proposal, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
+import { canRetryF5Proposal, f5OriginalCommissionOverlaps, f5PendingCommissionOverlaps, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { assertAdminExportSession, captureAdminExportSession, fetchExportMaskingOptions } from "@/lib/admin/export-masking";
@@ -664,13 +664,13 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     actions: <Button size="sm" onClick={() => { void ctx.refreshF5(applied); }}>查询原操作</Button>,
   })));
 
-  const blockedRecord = (row: F5CommissionEvent) => {
+  const approvalTickets = [...ctx.f5ApprovalRows, ...ctx.f5Proposals.flatMap(original => original.ticket ? [original.ticket] : [])];
+  const blockedRecord = (row: F5CommissionEvent, compareGroup = true) => {
     if (loading) return busyText;
     if (error) return "奖励记录未成功读取，重试后才能处理";
-    const pending = [...ctx.f5ApprovalRows, ...ctx.f5Proposals.flatMap(original => original.ticket ? [original.ticket] : [])]
-      .some(ticket => ticket.status === "pending" && (ticket.obj === row.auditKey || ticket.obj.split(",").includes(row.id)));
-    const retained = ctx.f5Proposals.some(original => original.f5Snapshot?.row?.id === row.id
-      || original.f5Snapshot?.rows?.some(item => item.id === row.id));
+    const target = compareGroup ? row : { id: row.id, auditKey: row.auditKey };
+    const pending = approvalTickets.some(ticket => f5PendingCommissionOverlaps(ticket, target, events, ctx.f5Proposals));
+    const retained = ctx.f5Proposals.some(original => f5OriginalCommissionOverlaps(original, target, events));
     return pending ? "这个对象已有待审批的申请，批准、驳回或撤回后再操作。" : retained ? "请先查询保存的原操作。" : undefined;
   };
   const rowActions = (row: F5CommissionEvent): F5RowAction[] => {
@@ -680,7 +680,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     if (canFreeze && row.status === "frozen") list.push({ key: "unfreeze", label: "解冻", onSelect: () => dispose("unfreeze", row) });
     if (canSuspend && suspendableKinds.includes(row.kind)) list.push({ key: "suspend", label: "暂停此类奖励", onSelect: () => suspend(row) });
     if (canReverse && (row.canReverse === true || !SETTLED.includes(row.status))) list.push({ key: "reverse", label: "冲正", danger: true, disabledReason: knownRejection(row, "reverse"), onSelect: () => reverse(row) });
-    return list.map(item => ({ ...item, disabledReason: blockedRecord(row) ?? item.disabledReason }));
+    return list.map(item => ({ ...item, disabledReason: blockedRecord(row, item.key !== "suspend") ?? item.disabledReason }));
   };
 
   for (const { original } of anomalyDrafts) {
@@ -858,7 +858,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         {reissueAvailable && selectedRows.length > 0 && (
           <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint="只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。">
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>
-            <Button size="sm" variant="primary" disabledReason={reissueLimitReason(selectedRows.length) ?? selectedRows.map(blockedRecord).find(Boolean)} onClick={() => reissue()}>批量补发</Button>
+            <Button size="sm" variant="primary" disabledReason={reissueLimitReason(selectedRows.length) ?? selectedRows.map(row => blockedRecord(row)).find(Boolean)} onClick={() => reissue()}>批量补发</Button>
           </BatchBar>
         )}
           <Table label="奖励流水" className="f5-table f5-record-table" aria-busy={loading} data-select={canReissue ? "" : undefined} data-actions={rowWrite ? "" : undefined}>
