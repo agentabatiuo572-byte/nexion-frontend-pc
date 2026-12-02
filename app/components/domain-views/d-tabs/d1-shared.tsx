@@ -144,27 +144,32 @@ export type D1PendingItem = {
 const unknownOutcome = (error: unknown) => isDOutcomeUnknownError(error)
   || (typeof error === "object" && error !== null && (error as { unknownOutcome?: unknown }).unknownOutcome === true);
 
-/** 结果未知时按这条原命令在页首的实际入口提示，按钮的权限、时限和重试限制由面板条目决定。 */
+/** 结果未知后冻结当前确认框，后续按页首这条原命令的恢复入口处理。 */
 export function withD1Recovery(
   open: DCtx["openActionConfirm"],
   findItem: (commandKey?: string) => D1PendingItem | undefined,
 ): DCtx["openActionConfirm"] {
-  return request => open({ ...request, run: async (...args) => {
-    try {
-      return await request.run(...args);
-    } catch (error) {
-      if (error instanceof Error && unknownOutcome(error)) {
-        const item = findItem(isDOutcomeUnknownError(error) ? error.commandKey : undefined);
-        const queryBlock = d1RetryQueryBlock(item?.record);
-        if (queryBlock) open({ ...request, buttonDisabledReason: queryBlock });
-        error.message = item?.record ? "结果未知，可能已经生效。关闭后到页面上方「查询原操作」核对；查不到时再「按原操作重试」。"
-          : !item?.verify || item.summaryOnly ? "结果未知，可能已经生效。不要重复操作，到操作记录与审批核对。"
-          : item.retry && !item.blocked ? "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。"
-          : "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，再到操作记录与审批看它执行没有。";
+  return request => {
+    let unresolved: Error | undefined;
+    const run: typeof request.run = async (...args) => {
+      if (unresolved) throw unresolved;
+      try {
+        return await request.run(...args);
+      } catch (error) {
+        if (error instanceof Error && unknownOutcome(error)) {
+          unresolved = error;
+          const item = findItem(isDOutcomeUnknownError(error) ? error.commandKey : undefined);
+          error.message = item?.record || item?.queryOriginal ? "结果未知，可能已经生效。关闭后到页面上方「查询原操作」核对；查不到时再「按原操作重试」。"
+            : !item?.verify || item.summaryOnly ? "结果未知，可能已经生效。不要重复操作，到操作记录与审批核对。"
+            : item.retry && !item.blocked ? "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。"
+            : "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，再到操作记录与审批看它执行没有。";
+          open({ ...request, run, buttonDisabledReason: "结果未知，先关闭这个框，到页面上方核对" });
+        }
+        throw error;
       }
-      throw error;
-    }
-  } });
+    };
+    open({ ...request, run });
+  };
 }
 
 /**
