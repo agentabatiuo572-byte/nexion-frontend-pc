@@ -15,7 +15,7 @@ import Link from "next/link";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { exceptionObject, getCregisUser, isExceptionId, parseCregisUser, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
+import { exceptionMakerRecord, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName, type ExceptionRecord } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import { recoveryNext } from "@/lib/admin/recovery-next";
@@ -27,7 +27,7 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
-import { LongValue, PendingNotices, longText, SwitchTag, countText, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, longText, SwitchTag, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -42,6 +42,7 @@ type AddressResolution = {
     status?: "MAKER_DONE" | "RESOLVED" | "REJECTED";
     outcome?: AddressOutcome;
     makerId?: string;
+    makerName?: string | null;
     checkerId?: string;
     confirmedAddress?: string;
     evidenceReference?: string;
@@ -49,6 +50,18 @@ type AddressResolution = {
     checkerReason?: string;
   };
 };
+
+function parseAddressResolution(value: unknown): AddressResolution {
+  const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+  const row = value as Record<string, unknown>;
+  const proposal = row.proposal;
+  if (typeof row.eligible !== "boolean" || !proposal || typeof proposal !== "object" || Array.isArray(proposal)) return invalid();
+  const { makerName: rawName, ...record } = proposal as Record<string, unknown>;
+  const makerName = parseCregisMakerName(rawName, invalid);
+  return { eligible: row.eligible, proposal: { ...record, ...(makerName === undefined ? {} : { makerName }) } };
+}
+
 const ADDRESS_OUTCOME_LABEL = { NO_ADDRESS: "确认未建成", ADDRESS_CREATED: "确认已建成" };
 const ADDRESS_RESOLUTION_LABEL = { MAKER_DONE: "待复核", RESOLVED: "已结案", REJECTED: "已拒绝" };
 type FundsNetwork = "BEP20" | "ERC20" | "TRC20";
@@ -122,7 +135,7 @@ function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   if (!Array.isArray(value)) return invalid();
   return value.map(item => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return invalid();
-    const row = item as Record<string, unknown>;
+    const row = exceptionMakerRecord(item);
     return { ...row, d1User: parseCregisUser(row, row.userId, invalid, "mark-unreadable") };
   });
 }
@@ -176,11 +189,15 @@ function parseExceptions(value: unknown): CregisExceptions {
     }
   }
   const data = value as CregisExceptions;
+  if (data.switchCases !== undefined && !Array.isArray(data.switchCases)) {
+    throw new Error("收到的数据不完整，已停止显示");
+  }
   return {
     ...data,
     uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
     heldDeposits: parseExceptionUserRows(data.heldDeposits),
     ...(data.reviewCases === undefined ? {} : { reviewCases: parseExceptionUserRows(data.reviewCases) }),
+    ...(data.switchCases === undefined ? {} : { switchCases: data.switchCases.map(exceptionMakerRecord) }),
   };
 }
 
@@ -518,9 +535,9 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
     const controller = new AbortController();
     const authEpoch = adminAuthLifecycleEpoch();
     const read = { path: resolutionPath, source: data, adminId, canResolve: canResolveAddress, reload: resolutionReload };
-    void financeAdminRequest<AddressResolution>(resolutionPath, { signal: controller.signal, bankManualAuthEpoch: authEpoch })
-      .then(value => {
-        if (!controller.signal.aborted && authEpoch === adminAuthLifecycleEpoch()) setResolutionRead({ ...read, value });
+    void financeAdminRequest<unknown>(resolutionPath, { signal: controller.signal, bankManualAuthEpoch: authEpoch })
+      .then(response => {
+        if (!controller.signal.aborted && authEpoch === adminAuthLifecycleEpoch()) setResolutionRead({ ...read, value: parseAddressResolution(response) });
       })
       .catch(failure => {
         if (!controller.signal.aborted && authEpoch === adminAuthLifecycleEpoch()) setResolutionRead({ ...read, error: displayAdminReadError(failure) });
@@ -1008,7 +1025,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
               <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
               {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} /></Td>}
               <Td align="right"><Cell num main={usdt(text(row.proposedNetAmount))} sub={`毛额 ${usdt(text(row.grossAmount))}`} /></Td>
-              <Td><Cell main={text(row.makerId)} sub={isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
+              <Td><Cell main={d1MakerLabel(row.makerName, text(row.makerId))} sub={isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
             </Tr>; })}</tbody>
           </Table>}
@@ -1102,16 +1119,17 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 const closed = row.network === "TRC20" && !!row.creditEnabled;
                 const decisionBusy = switchPending.some(record => record.path === `/cregis/switch-cases/${text(row.id)}/decision`) ? "上次复核结果未知，先在上方核对" : readBlock;
                 const currentSwitch = row.network ? data.networkSwitches?.find(item => item.network === row.network)?.depositEnabled : gate?.payoutEnabled;
+                const maker = d1MakerLabel(row.makerName, text(row.makerId));
                 const facts = <Facts><Fact k="提案">#{text(row.id)}</Fact>
                   <Fact k={row.network ? `${network} 充值` : "全局链上出款"}><Change from={currentSwitch == null ? "现在读不到" : `现在${currentSwitch ? "开" : "关"}`} to={row.network ? (row.creditEnabled ? "开" : "关") : onOff(row.payoutEnabled)} /></Fact>
-                  <Fact k="发起人">{text(row.makerId)}</Fact><Fact k="发起理由">{text(row.reason)}</Fact></Facts>;
+                  <Fact k="发起人">{maker}</Fact><Fact k="发起理由">{text(row.reason)}</Fact></Facts>;
                 return <tr key={String(row.id)}>
-                  <Td><Cell mono main={`#${text(row.id)}`} sub={`发起人 ${text(row.makerId)}${own ? "（你）" : ""}`} /></Td>
+                  <Td><Cell mono main={`#${text(row.id)}`} sub={`发起人 ${d1MakerLabel(row.makerName, text(row.makerId), own)}`} /></Td>
                   <Td><Cell main={target} sub={closed ? `${TRC20_CLOSED}，不能复核通过` : stale ? "配置版本已变，请拒绝后重新申请" : undefined} /></Td>
                   <Td><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
                   {canManage && <Td sticky="end" align="right"><span className="rd-row-actions">
                     <Button size="sm" disabledReason={own ? "这是你发起的，需要另一位管理员处理" : closed ? TRC20_CLOSED : stale ? "配置版本已变，请拒绝后重新申请" : decisionBusy} onClick={() => confirmCommand({ kind: "config", action: `复核 ${network} 提案 #${text(row.id)}`, title: "复核通过开关提案", confirmLabel: "确认通过", effect: now, facts,
-                      detail: `${target}；发起人 ${text(row.makerId)}；理由 ${text(row.reason)}。按当前条件核验后生效。`, completion: "复核通过后立即按提案生效。复核时条件不满足会被拒绝。",
+                      detail: `${target}；发起人 ${maker}；理由 ${text(row.reason)}。按当前条件核验后生效。`, completion: "复核通过后立即按提案生效。复核时条件不满足会被拒绝。",
                       content: !row.network && (row.payoutEnabled === true || row.payoutEnabled === 1) ? trc20GateNotice : undefined,
                       path: `/cregis/switch-cases/${text(row.id)}/decision`, body: { decision: "APPROVE" } })}>复核通过</Button>
                     <MoreMenu label="更多操作" items={[{ key: "reject", label: "拒绝", danger: true, disabledReason: own ? "这是你发起的，需要另一位管理员处理" : decisionBusy, onSelect: () => confirmCommand({ kind: "record", action: `拒绝 ${network} 提案 #${text(row.id)}`, title: "拒绝开关提案", confirmLabel: "确认拒绝", effect: now, facts,
@@ -1362,7 +1380,7 @@ function ReviewDrawer({ cid, network, caseRow, draft, canManage, adminId, busy, 
       { label: "证据", state: !evidence ? "warn" : evidence.providerMatched && evidence.chainMatched ? undefined : "danger",
         value: error ? "—" : !evidence ? (caseRow ? "还没刷新证据" : "正在核验") : `收款服务${evidence.providerMatched ? "匹配" : "未匹配"} · 链上${evidence.chainMatched ? "匹配" : "未匹配"}`,
         reason: evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
-      ...(caseRow ? [{ label: "发起", value: `管理员 ${text(caseRow.makerId)}${own ? "（你）" : ""}`, reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
+      ...(caseRow ? [{ label: "发起", value: d1MakerLabel(caseRow.makerName, `管理员 ${text(caseRow.makerId)}`, own), reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
     ]} />
     {user && <D1UserBlock row={user} href={userHref(user)} />}
     {(evidence || caseRow) && <Fold inset title="链上证据" summary={`确认数 ${text(evidence?.confirmations ?? caseRow?.confirmations)}`}>

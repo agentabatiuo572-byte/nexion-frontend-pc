@@ -1,4 +1,4 @@
-import { exceptionObject, exceptionVersion, type ExceptionPage } from "./cregis-exceptions";
+import { exceptionMakerRecord, exceptionVersion, type ExceptionPage } from "./cregis-exceptions";
 export type AutoNetwork="BEP20"|"ERC20"|"TRC20";
 const CHAIN:Record<AutoNetwork,string>={BEP20:"2510",ERC20:"60",TRC20:"195"};
 export const AUTO_STATES: Record<string,string> = {
@@ -17,7 +17,7 @@ export const AUTO_ERRORS: Record<string,string> = {
   CREGIS_AUTO_CALLBACK_QUERY_REQUIRED:"已收到验签回调，等待供应商与链上核实",
 };
 export function autoForwardStatus(value: unknown,network:AutoNetwork="BEP20") {
-  const row={...exceptionObject(value)};exceptionVersion(row.version);
+  const row={...exceptionMakerRecord(value)};exceptionVersion(row.version);
   for(const field of ["makerId","startEventId","pendingCollection","pendingPayment","reason","proposedAt"])row[field]??=null;
   if(row.network==null&&network==="BEP20")row.network="BEP20";
   if(row.configured==null&&network==="BEP20")row.configured=true;

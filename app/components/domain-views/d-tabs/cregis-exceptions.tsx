@@ -11,12 +11,12 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, financeAdminRequest } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
+import { exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionMakerRecord, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
   type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
+import { LongValue, d1MakerLabel, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -123,7 +123,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }),
       financeAdminRequest<unknown>("/cregis/refunds/fee-policy/cases", { bankManualAuthEpoch: scope.authEpoch }).then(value => {
         if (!Array.isArray(value)) throw new Error("退款费用规则的审批单读取异常");
-        return value.map(exceptionObject);
+        return value.map(exceptionMakerRecord);
       }),
       exceptionList("/refunds/cases", undefined, scope), exceptionList("/exception-claims", undefined, scope),
       exceptionList("/reorg/incidents", undefined, scope), exceptionList("/reorg/proposals", undefined, scope),
@@ -319,9 +319,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
               const facts = <Facts>
                 <Fact k="费用方式"><Change from={MODE[String(policy.mode)]} to={MODE[String(row.mode)]} /></Fact>
                 <Fact k="固定费"><Change from={`${policy.mode === "FIXED_USDT" ? amount(policy.feeUsdt) : "0"} USDT`} to={`${amount(row.feeUsdt)} USDT`} /></Fact>
-                <Fact k="发起人">{label(row.makerId)}</Fact></Facts>;
+                <Fact k="发起人">{d1MakerLabel(row.makerName, label(row.makerId))}</Fact></Facts>;
               return <tr key={label(row.id)}>
-                <Td><Cell mono main={`#${label(row.id)}`} sub={`发起人 ${label(row.makerId)}${own ? "（你）" : ""}`} /></Td>
+                <Td><Cell mono main={`#${label(row.id)}`} sub={`发起人 ${d1MakerLabel(row.makerName, label(row.makerId), own)}`} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
                 <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} /></Td>
                 <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">等另一位管理员复核</span> : <span className="rd-row-actions">
@@ -343,7 +343,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)} />}>
       {openedRow && <>
         <JudgmentPoints rows={[
-          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${label(openedRow.makerId)}${isMaker(openedRow, session?.adminId) ? "（你）" : ""}` : undefined },
+          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
           ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对", reason: `错误码 ${label(openedRow.lastError)}` }] : []),
         ]} />
