@@ -1105,7 +1105,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     if (acts.includes("download") && canAccessTask) out.push(
       <Button key="download" size="sm" icon={<Download size={14} aria-hidden />} loading={busy} loadingText="正在下载…"
         disabledReason={grant && !grant.downloadToken ? formatAdminApiError("L4_TREE_GRANT_UNKNOWN", "L4_TREE_GRANT_UNKNOWN") : undefined}
-        onClick={() => { setBusyTask(t.id); void downloadTask(t).catch((error) => toast(error instanceof Error ? displayAdminError(error) : "下载失败")).finally(() => setBusyTask(null)); }}>下载</Button>,
+        onClick={() => { setBusyTask(t.id); void downloadTask(t).catch((error) => toast(error instanceof Error ? displayAdminError(error) : "下载失败",
+          // 模式不符是没有交付（错误），没确认是这次没下、稍后再试（提醒），CP-70。其余照旧按文字判断。
+          error instanceof FinanceExportModeError ? error.maskingStatus === "conflict" ? "error" : "warn" : undefined)).finally(() => setBusyTask(null)); }}>下载</Button>,
     );
     if (acts.includes("retry") && canAccessTask) out.push(
       <Button key="retry" size="sm" icon={<RotateCcw size={14} aria-hidden />} loading={busy} loadingText="正在发起…"

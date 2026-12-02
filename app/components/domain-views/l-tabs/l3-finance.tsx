@@ -306,7 +306,6 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       },
       businessForm: {
         kind: "multi-field",
-        hint: "至少选一列。",
         fields: [
           {
             key: "fields",
@@ -318,6 +317,8 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             ...(choice || originalFull ? { optionLabels: { [userCodeField]: "用户编码" } } : {}),
             required: true,
             wide: true,
+            // 写在勾选组下面，不放到表单底部（离这一组太远）。
+            help: "至少选一列。",
             explain: "默认九项全选，至少留一项；文件里的列按你选的顺序排。",
           },
           // PRD §5：只有选了用户编码这一列，完整才有区别；没选时照样提交选择，提示两种内容一样。
