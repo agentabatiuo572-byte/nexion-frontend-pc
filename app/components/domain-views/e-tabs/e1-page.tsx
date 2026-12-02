@@ -404,7 +404,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
       setReceipts(rows => rows.map(row => row.id === receipt.id ? { ...row, status: result.status } : row));
       if (result.status !== "pending" && receipt.status === "pending") {
         void reloadCatalog(proposalSources(receipt), { readback: receipt });
-        toast(endToast(receipt.action, receipt.id, result.status));
+        toast(endToast(receipt.action, receipt.id, result.status), undefined, receipt.id);
       }
     } catch (failure) {
       setReceipts(rows => rows.map(row => row.id === receipt.id ? { ...row,
@@ -668,7 +668,8 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
         return result?.conclusion;
       }
       setNotes(n => ({ ...n, [record.commandKey]: `审批单 ${row.id} · ${RECEIPT_STATUS[row.status] ?? "状态待核实"}` }));
-      if (row.status !== "pending" || announcePending) toast(row.status === "pending" ? `查到了审批单 ${row.id}，还在等批准` : endToast(full?.spec.action ?? "原操作", row.id, row.status));
+      if (row.status !== "pending") toast(endToast(full?.spec.action ?? "原操作", row.id, row.status), undefined, row.id);
+      else if (announcePending) toast(`查到了审批单 ${row.id}，还在等批准`);
       if (full) {
         const spec = full.spec;
         if (result?.create) {

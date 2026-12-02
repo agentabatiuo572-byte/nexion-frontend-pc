@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Clock3, HelpCircle, Hourglass, Pencil, RefreshCw, Server, ShieldAlert, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, Check, Conclusion, Decision, DiffList, Drawer, Fact, Facts, Fold, Input, Notice, NumberInput, PageHeader, Panel,
@@ -467,15 +468,15 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
 
 type Area = "catalog" | "hosting" | "series";
 
-/** E1 路由下的两个视图：商品管理与上架条件（默认）、托管机房（页头按钮进入）。用网址里的 area=hosting 记住当前视图。 */
+/** E1 路由默认显示商品管理，用网址里的 area 直达托管机房或系列管理。 */
 export function E1Area() {
   const canRead = useAdminAuth(s => s.session?.authorities.includes("device_e1_read") ?? false);
-  const [area, setArea] = useState<Area>("catalog");
+  const searchParams = useSearchParams();
+  const [area, setArea] = useState<Area>(() => {
+    const initialArea = searchParams.get("area");
+    return initialArea === "hosting" || initialArea === "series" ? initialArea : "catalog";
+  });
   const [focusTo, setFocusTo] = useState<string | null>(null);
-  useEffect(() => {
-    const area = new URLSearchParams(window.location.search).get("area");
-    if (area === "hosting" || area === "series") setArea(area);
-  }, []);
   useEffect(() => { if (focusTo) { document.getElementById(focusTo)?.focus(); setFocusTo(null); } }, [focusTo, area]);
   const change = (next: Area) => {
     setArea(next);
