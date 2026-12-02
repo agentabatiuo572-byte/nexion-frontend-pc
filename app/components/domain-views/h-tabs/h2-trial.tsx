@@ -1275,7 +1275,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       {loading
         ? <Conclusion state="unknown">{READING}</Conclusion>
         : issues.length === 0 && pending.length === 0 && legacyApprovals.length === 0 && (buyInvalid || buyPending || buyReplayConflict)
-          ? <Conclusion state={buyInvalid ? "unknown" : "warn"}>{buyInvalid ? "试用正常开放；其他可购买设备暂时无法判断" : buyPending ? "试用正常开放；其他可购买设备有一次修改结果未知" : "试用正常开放；其他可购买设备要读取最新后再调整"}</Conclusion>
+          ? buyInvalid && <Conclusion state="unknown">试用正常开放；其他可购买设备暂时无法判断</Conclusion>
         : issues.length === 0 && pending.length === 0 && legacyApprovals.length === 0 && <Conclusion state="ok">{Number(stats.activeSessions) > 0 ? "试用正常开放，进行中的试用由系统自动结束，没有要处理的事" : "试用正常开放，没有要处理的事"}</Conclusion>}
 
       {issues.map((issue) => <Notice key={issue.key} tone={issue.tone} title={issue.title}>{issue.body}</Notice>)}

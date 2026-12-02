@@ -859,7 +859,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只改以后的任务怎么算完成，不改已经发出的任务。", check: "核对条件和对应任务；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: nextEnabled ? "确认启用" : "确认停用",
       run: async (reason) => {
         await runWrite({ store: "binding", path: `/quest-events/bindings/${encodeURIComponent(binding.bindingCode)}`, method: "PATCH", target: binding.bindingCode,
@@ -1045,7 +1045,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       </Facts>,
       statedBrief: { impact: "只删现在的设置；历史和已发出任务里的条件不删。", check: "只想暂时不算用「停用」；理由写清依据。" },
       reason: true,
-      reasonPlaceholder: "例如：工单号、调整依据",
+      reasonPlaceholder: "写清调整原因和依据",
       okLabel: "确认删除",
       run: async (reason) => {
         await runWrite({ store: "binding", path: `/quest-events/bindings/${encodeURIComponent(binding.bindingCode)}`, method: "DELETE", target: binding.bindingCode,
