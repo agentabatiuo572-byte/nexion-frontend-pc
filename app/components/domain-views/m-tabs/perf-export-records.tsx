@@ -10,7 +10,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ExportAuditLink } from "./perf-export";
 import { maskingLabel } from "@/app/components/export-masking-choice";
-import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportSubmitted, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
+import { EXPORT_LABEL, EXPORT_PARTIAL_RECEIPT, EXPORT_TASK_MASKING_CONFLICT, exportDownloadMessage, exportVisibleReceiptSummary, exportPreviousReceipt, exportReceiptSummary, exportStatus, type ExportDownload, type ExportSubmitted, type ExportTask, type PendingSubmit, type PerfExportPorts } from "./perf-view";
 import { exportTaskHidden, isExportPermissionDenied, useExportClock } from "./perf-export-ports";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
@@ -81,11 +81,22 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   }, [visibilityRead]);
 
   useEffect(() => {
-    const sync = () => setPendingSubmit(ports.pendingSubmit());
+    const applyConflict = (task: ExportTask) => task.type === "CUSTOMER_DETAIL" && task.mine && !task.maskingConflict
+      && ports.downloadBlock(task.taskId) === "MASKING_CONFLICT" ? { ...task, ...EXPORT_TASK_MASKING_CONFLICT } : task;
+    const sync = () => {
+      setPendingSubmit(ports.pendingSubmit());
+      setRows(current => current?.map(applyConflict) ?? null);
+      setDetail(current => current && applyConflict(current));
+      setDownloadFailed(current => {
+        if (current?.outcome.kind !== "retry" || ports.downloadBlock(current.taskId) !== "MASKING_CONFLICT") return current;
+        const task = current.outcome.task;
+        return { taskId: current.taskId, outcome: { kind: "masking-conflict", task: task && applyConflict(task) } };
+      });
+    };
     const unsubscribe = ports.subscribePending(sync);
     sync();
     return unsubscribe;
-  }, [ports.pendingSubmit, ports.subscribePending]);
+  }, [ports.pendingSubmit, ports.subscribePending, ports.downloadBlock]);
   useEffect(() => {
     if (!canReadList) return;
     const url = new URL(window.location.href);

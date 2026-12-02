@@ -15,7 +15,7 @@ import { performanceEnum as enumeration, performanceInstant as instant, performa
 import { PERFORMANCE_EXPORT_SUMMARY as SUMMARY, PERFORMANCE_EXPORT_DETAIL as DETAIL } from "@/lib/admin/support-performance-contract";
 import { normalizeSessionRole } from "@/lib/admin/session-role";
 import { roleLabel } from "@/lib/nav/console-nav";
-import { EXPORT_TYPES, ExportOutcomeUnknownError, type ExportCheck, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportDraft, type ExportConditionDifference, type ExportSelection, type ExportVisibleReceipt, type ExportOriginal, type ExportPreviewQuery, type ExportQuery, type ExportSubmitted, type ExportTask, type ExportType, type PerfExportPorts, type SubmitLookup } from "./perf-view";
+import { EXPORT_TASK_MASKING_CONFLICT, EXPORT_TYPES, ExportOutcomeUnknownError, type ExportCheck, type ExportColumns, type ExportDialogData, type ExportDownload, type ExportDraft, type ExportConditionDifference, type ExportSelection, type ExportVisibleReceipt, type ExportOriginal, type ExportPreviewQuery, type ExportQuery, type ExportSubmitted, type ExportTask, type ExportType, type PerfExportPorts, type SubmitLookup } from "./perf-view";
 
 const PATH = "/support-workbench/performance-exports";
 const SUBMIT_SLOT = "submit";
@@ -487,26 +487,33 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   const downloadBlock = (taskId: string) =>
     operatorCurrent() && store.list().some(row => row.maskingConflict?.taskId === taskId) ? "MASKING_CONFLICT" as const : undefined;
   const parseTaskResponse = taskParser(operator);
-  const parseTask = (value: unknown) => {
-    const task = parseTaskResponse(value);
-    return downloadBlock(task.taskId) ? { ...task, canDownload: false } : task;
+  const reconcileTaskMasking = (task: ExportTask, responseMasking: unknown): ExportTask => {
+    if (!task.mine || task.type !== "CUSTOMER_DETAIL") return task;
+    const original = store.list().find(row => row.customerTaskId === task.taskId || row.maskingConflict?.taskId === task.taskId);
+    if (original?.maskingConflict?.taskId === task.taskId) return { ...task, ...EXPORT_TASK_MASKING_CONFLICT };
+    if (responseMasking !== "NONE" || !original?.acceptedRequestId || original.body.masked === false) return task;
+    updateOriginal({
+      ...original,
+      maskingConflict: { requestId: original.acceptedRequestId, taskId: task.taskId, masking: "NONE" },
+    });
+    return { ...task, ...EXPORT_TASK_MASKING_CONFLICT };
   };
   const submittedTask = (task: ExportTask, masking: Pick<ExportSubmitted, "maskingConflict" | "maskingFallback">): ExportSubmitted => {
     const { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking: actual } = task;
-    return { type, taskId, state, rows, canDownload: canDownload && !masking.maskingConflict, mine, decidedBy, decidedAt, decidedAtRaw,
-      failure, scopeLost, masking: actual, ...masking };
+    const result = { type, taskId, state, rows, canDownload, mine, decidedBy, decidedAt, decidedAtRaw, failure, scopeLost, masking: actual, ...masking };
+    return masking.maskingConflict ? { ...result, ...EXPORT_TASK_MASKING_CONFLICT } : result;
   };
   const parseBatch = (value: unknown, masked?: boolean): { requestId: string; rows: ExportSubmitted[] } => {
     const row = object(value);
     const requestId = id(row.requestId);
     const rows = array(row.items, value => {
-      const task = parseTask(value);
+      const task = parseTaskResponse(value);
       if (!task.mine) invalid("export.batchOwner");
       // A legacy PENDING_APPROVAL item is still a confirmed submission.
       const customerDetail = task.type === "CUSTOMER_DETAIL";
       return submittedTask(task, {
         maskingFallback: customerDetail && !task.scopeLost && masked === false && task.masking !== "NONE",
-        maskingConflict: customerDetail && masked !== false && object(value).masking === "NONE",
+        maskingConflict: customerDetail && (masked !== false && object(value).masking === "NONE" || downloadBlock(task.taskId) === "MASKING_CONFLICT"),
       });
     });
     return { requestId, rows };
@@ -523,18 +530,9 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
   const readTask = (taskId: string) => {
     requireCurrentOperator();
     return read(`/${id(taskId)}`, value => {
-      const task = parseTask(value);
+      const task = parseTaskResponse(value);
       if (task.taskId !== taskId) invalid("export.taskIdentity");
-      if (task.mine && task.type === "CUSTOMER_DETAIL" && object(value).masking === "NONE") {
-        const original = store.list().find(row => row.customerTaskId === taskId);
-        if (original?.acceptedRequestId && original.body.masked !== false) {
-          if (!original.maskingConflict) updateOriginal({
-            ...original, maskingConflict: { requestId: original.acceptedRequestId, taskId, masking: "NONE" },
-          });
-          return { ...task, canDownload: false };
-        }
-      }
-      return task;
+      return reconcileTaskMasking(task, object(value).masking);
     }, undefined, requireCurrentResponse);
   };
   const requireCurrentMasking = (revision: number | undefined) => {
@@ -599,7 +597,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
       return rows;
     }
     updateOriginal(linked);
-    return rows.map(row => row.taskId === conflict.taskId ? { ...row, canDownload: false, maskingConflict: true } : row);
+    return rows.map(row => row.taskId === conflict.taskId ? { ...row, ...EXPORT_TASK_MASKING_CONFLICT } : row);
   };
   const deliverSubmit = async (record: SavedSubmit) => {
     try {
@@ -782,7 +780,7 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
           const conflict = current.maskingConflict;
           if (conflict) {
             const task = rows.find(row => row.taskId === conflict.taskId);
-            if (task) { task.canDownload = false; task.maskingConflict = true; }
+            if (task) Object.assign(task, EXPORT_TASK_MASKING_CONFLICT);
             if (!task || !terminalWithoutDownload(task)) return keepVisibleReceipt(conflict.requestId, rows, originalView);
           }
           if (visibleTypes.size < original.body.types.length) {
@@ -815,12 +813,16 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         return { kind: "check-failed" };
       }
     },
-    tasks(page, pageSize, signal) {
+    async tasks(page, pageSize, signal) {
+      requireCurrentOperator();
       return read(`?view=MINE&pageNum=${page}&pageSize=${pageSize}`, value => {
+        signal?.throwIfAborted();
         const row = object(value);
         if (integer(row.pageNum) !== page || integer(row.pageSize) !== pageSize) invalid("export.taskPage");
-        return { rows: array(row.records, parseTask), total: integer(row.total) };
-      }, signal).then(result => {
+        const total = integer(row.total);
+        const records = array(row.records, value => ({ task: parseTaskResponse(value), masking: object(value).masking }));
+        return { rows: records.map(({ task, masking }) => reconcileTaskMasking(task, masking)), total };
+      }, signal, requireCurrentResponse).then(result => {
         if (!signal?.aborted) updateMineTotal(result.total);
         return result;
       });
@@ -829,10 +831,14 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
     downloadBlock,
     async download(taskId): Promise<ExportDownload> {
       const abandonedDownload = { kind: "unconfirmed", sessionExpired: true } as const;
+      const maskingConflict = (task?: ExportTask) => downloadBlock(taskId)
+        ? { kind: "masking-conflict" as const, task: task && { ...task, ...EXPORT_TASK_MASKING_CONFLICT } }
+        : undefined;
       const unavailable = (task: ExportTask): ExportDownload | undefined => {
+        const conflict = maskingConflict(task);
+        if (conflict) return conflict;
         if (task.state === "EXPIRED") return { kind: "expired", task };
         if (task.state !== "READY") return { kind: "unconfirmed", task };
-        if (downloadBlock(taskId)) return { kind: "forbidden", task: { ...task, canDownload: false } };
         if (!task.canDownload) return { kind: "forbidden", task };
       };
       const readFailure = (error: unknown) => {
@@ -884,11 +890,13 @@ function exportPorts(operator: Operator, invalidateAccess: () => void, updateOpt
         try {
           const task = await readTask(taskId);
           requireCurrentOperator();
+          const conflict = maskingConflict(task);
+          if (conflict) return conflict;
           if (blocked) return { ...blocked, task: { ...task, state: blocked.kind === "expired" ? "EXPIRED" : task.state, canDownload: false } };
           return unavailable(task) ?? { kind: "retry", task };
         } catch (readError) {
           if (!operatorCurrent()) return abandonedDownload;
-          return readFailure(readError) ?? blocked ?? { kind: "unconfirmed" };
+          return readFailure(readError) ?? maskingConflict() ?? blocked ?? { kind: "unconfirmed" };
         }
       }
     },
