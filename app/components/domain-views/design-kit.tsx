@@ -3796,6 +3796,29 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
       : detail
         ? "明细数据 · 行数随时间范围增长，超过 100 万行会自动拆分"
         : "汇总数据 · 约数千行";
+    const estNote = aggregateOnly
+      ? <>只导出汇总数据，不含用户明细。确认后即可下载。</>
+      : <>预计行数：{estRows} · 含敏感字段：{hasPII ? "是（需额外确认）" : "否"}</>;
+    // 改版页面：字段用 rd 的 Field 和控件画，取值、data-proof 与旧画法相同；不写「导出设置」小标题，框的标题已经说了（VS-104、FP-7）。
+    if (surface) return (
+      <div className="rd-business-form" data-business-form="export-wizard">
+        <div className="rd-form-grid" data-cols="2" data-dense="">
+          {select("exportType", "导出类型", spec.exportTypes ?? ["账单 CSV", "漏斗序列", "财务报表", "运营报表", "监管报告"], undefined, undefined, undefined, undefined, true)}
+          {kpiRange ? select("window", "关键指标时间范围", Object.keys(L5_KPI_WINDOWS), L5_KPI_WINDOWS, undefined, undefined, undefined, true)
+            : input("timeRange", "时间范围", "如 2026-W17 ~ W22 / 2026-05", "text", undefined, true)}
+          {kpiRange && value.window === "custom" && <>
+            <RdField label={`开始日期（${businessZone().label}）`} required>{(control) => <RdInput {...control} type="date" value={value.from ?? ""} max={value.to || l5BusinessToday()} onChange={(event) => set("from", event.target.value)} />}</RdField>
+            <RdField label={`结束日期（${businessZone().label}）`} required>{(control) => <RdInput {...control} type="date" value={value.to ?? ""} min={value.from || undefined} max={l5BusinessToday()} onChange={(event) => set("to", event.target.value)} />}</RdField>
+          </>}
+          {input("fields", aggregateOnly ? "汇总字段" : "导出字段", aggregateOnly ? "如 用户数、订单数、完成率" : "如 user_id, amount（留空则导出全部字段）", "text", undefined, true)}
+          {select("piiLevel", aggregateOnly ? "数据范围" : "个人隐私信息范围", spec.piiLevels ?? ["无 PII", "低(脱敏 ID)", "高(含手机 / 地址)"], undefined, undefined, undefined, undefined, true)}
+          {select("maskPolicy", "隐私保护方式", spec.maskPolicies ?? ["默认脱敏", "字段掩码", "解密(强操作确认)"], undefined, undefined, undefined, undefined, true)}
+          {input("recipient", "接收人 / 用途", aggregateOnly ? "如 周报分析" : "如 合规-王 / 监管报送", "text", undefined, true)}
+          <div style={{ gridColumn: "1 / -1" }}>{input("ticket", aggregateOnly ? "业务依据 / 工单" : "关联工单", aggregateOnly ? "如 BI-WEEKLY-202607" : "如 REG-20260618-001", "text", undefined, true)}</div>
+        </div>
+        <p className="rd-note" data-proof="export-est">{estNote}</p>
+      </div>
+    );
     return (
       <div className="field" data-business-form="export-wizard">
         <span className="bf-legend">导出设置</span>
@@ -3815,11 +3838,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
         <div style={{ marginTop: 10 }}>
           {input("ticket", aggregateOnly ? "业务依据 / 工单" : "关联工单", aggregateOnly ? "如 BI-WEEKLY-202607" : "如 REG-20260618-001")}
         </div>
-        <div className="tint tiny" data-proof="export-est" style={{ marginTop: 8 }}>
-          {aggregateOnly
-            ? <>只导出汇总数据，不含用户明细。确认后即可下载。</>
-            : <>预计行数：{estRows} · 含敏感字段：{hasPII ? "是（需额外确认）" : "否"}</>}
-        </div>
+        <div className="tint tiny" data-proof="export-est" style={{ marginTop: 8 }}>{estNote}</div>
       </div>
     );
   }
