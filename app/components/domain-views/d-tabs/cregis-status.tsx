@@ -19,6 +19,7 @@ import { exceptionObject, getCregisUser, isExceptionId, parseCregisUser, type Ex
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import { recoveryNext } from "@/lib/admin/recovery-next";
+import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import type { OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
 import { CregisExceptionOperations, type ClaimSource, type RecoveredChallenge } from "./cregis-exceptions";
@@ -721,8 +722,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
           return { line: `按原号没有查到这次操作。${next.canRetry ? "可以按原操作重试，不会重复执行。" : next.block}` };
         }
         if (found?.status === "FAILED" && found.error) {
-          // 原键回包里的 error 是原请求当时的回应：带原因码的 4xx 算后台拒绝（同 isExplicitRejection 的口径），其余仍是未知（OP-93、OP-96）。
-          const refused = found.error.code < 500 && ![401, 403, 408, 425, 429].includes(found.error.code);
+          const refused = isExplicitRejection({ status: found.error.code, reasonCode: found.error.message });
           return { line: refused ? `查到原操作当时被后台拒绝：${formatAdminApiError(found.error.message, "后台没有说明原因")} 记录继续保留，到操作记录与审批核对。`
             : "查到原操作当时没有拿到明确结果，现在仍算结果未知，记录继续保留，到操作记录与审批核对。" };
         }
