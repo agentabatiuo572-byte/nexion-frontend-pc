@@ -110,7 +110,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
         detail:action==="PAUSE"?"停止本网络新的自动资金流程，原单仍继续只读核对。":action==="PROPOSE"?trc20?`TRC20 ${TRC20_CLOSED}，只能关掉开着的开关，不能新开。`:"开启还要本环境的运行总开关已打开。":`理由 ${String(current.reason)}`,
         completionCopy:action==="PAUSE"?"确认后立即停止本网络新的自动资金流程，已发送的原单继续只读核对。"
           :action==="PROPOSE"?"复核通过后，本网络之后的入账按所选开关自动归集、转入；已发送的原单照旧只读核对。"
-            :action==="APPROVE"?"复核通过后按新开关生效，本网络之后的入账照新开关处理。":"取消后这个提案作废，开关保持现在的样子。",
+            :action==="APPROVE"?"复核通过后按新开关生效，本网络之后的入账照新开关处理。":`${String(current.makerId)===String(owner)?"撤回":"取消"}后这个提案作废，开关保持现在的样子。`,
         businessForm:action==="PROPOSE"?{kind:"multi-field",requireAnyChange:true,
           feedback:trc20&&trc20TargetOnBlock?form=>{const message=proposalReadiness(form.collect==="true",form.pay==="true");return {message:message??"",invalid:!!message,live:true};}:undefined,
           fields:[
@@ -150,7 +150,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const trc20Off=trc20&&status?.collectionEnabled!==true&&status?.paymentEnabled!==true;
   const pendingProposal = policyPending("PROPOSE");
   const pendingApproval = policyPending("APPROVE");
-  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??pendingProposal??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?"有待复核的提案，先复核或取消":undefined);
+  const proposeBlock=block??(trc20Off?TRC20_CLOSED:undefined)??pendingProposal??(!trc20?readinessBlock:undefined)??(status?.makerId!==null?(String(status?.makerId)===String(owner)?"你的提案还在待复核，先撤回或等另一位管理员复核":"有待复核的提案，先复核或取消"):undefined);
   const records=page.records,index=records.findIndex(row=>String(row.id)===selected),task=index>=0?records[index]:null;
   const taskActions=(row:ExceptionRecord)=>{
     const state=String(row.state),stage=state.startsWith("COLLECTION")?"collection":"payment";

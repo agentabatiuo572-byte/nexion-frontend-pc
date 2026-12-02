@@ -1160,7 +1160,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
                 note={payoutCapabilityText(data).replace(/。$/, "")}
                 // 有同对象待复核申请时，原因常显在值旁边（OP-126）；note 只进说明气泡。
                 sub={pendingPayoutReason}
-                value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, "未知")}</SwitchTag>}
+                value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
                 action={canManage ? <Button size="sm" disabledReason={proposalBlock ?? pendingPayoutReason} onClick={() => confirmCommand({ kind: "config",
                   action: "提交全局链上出款审批", title: "调整全局链上出款总闸", confirmLabel: "提交审批", effect: approval,
                   detail: "开启后仍看收款服务、对账、风险和单笔审核。",
