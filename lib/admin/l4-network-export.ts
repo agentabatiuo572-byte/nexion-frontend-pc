@@ -108,7 +108,8 @@ export function l4NetworkGrantRecovery(reportId: string): NetworkGrant | undefin
 }
 
 const downloadError = (code: string) => formatAdminApiError(code, code);
-const modeError = (status: "unconfirmed" | "conflict") => new FinanceExportModeError(status, downloadError("L4_TREE_FILE_INVALID"));
+const modeError = (status: "unconfirmed" | "conflict") => new FinanceExportModeError(status,
+  downloadError(status === "conflict" ? "L4_TREE_MASKING_CONFLICT" : "L4_TREE_MASKING_UNCONFIRMED"));
 
 /** L4 and L5 share the grant attempt, including old L4 records. The endpoint has no idempotency key. */
 export async function downloadL4NetworkSnapshot(reportId: string, taskPolicy?: LNetworkMaskingPolicy) {
