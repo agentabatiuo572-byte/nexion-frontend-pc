@@ -3708,6 +3708,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   C1_JOINED_DATE_INVALID: "注册日期格式无效，请重新选择。",
   C1_EXPORT_REASON_INVALID: "操作理由要 8–200 字，不能以 { 或 [ 开头，也不能带网址。",
   C1_EXPORT_ACTOR_REQUIRED: "只有后台运营账号能导出名单，请重新登录后再试。",
+  C1_EXPORT_UNMASKED_FORBIDDEN: "只有超级管理员能导出完整手机号，这次没有导出。",
   SUPPORT_EXPORT_SCOPE_CHANGED: "服务范围在导出时变了，这次没有导出，请重新发起。",
   USERS_ROUTE_NOT_FOUND: "用户接口地址无效，请联系值班人员。",
   IDEMPOTENCY_SCOPE_TOO_LONG: "操作标识过长，这次没有处理；请刷新页面后重新发起。",

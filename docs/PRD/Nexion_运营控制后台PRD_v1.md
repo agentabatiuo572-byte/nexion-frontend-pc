@@ -2011,7 +2011,7 @@ C1 没有业务杠杆设置，也没有「11 卡 ON/OFF」运营配置入口。�
 
 **⑦ 风控 & 联动**
 - **画像聚合各域 server 权威数据(server-canonical)**:画像每个卡片的数字均由所属域服务端权威提供——KYC 来自 C4(§3.14)、风险分来自 K4(§3.14)、账本来自 D4、提现史来自 D2、资产来自 §12.1 server 真值(`cumulativeDepositUsdt` server-canonical,经 C1⑤ 聚合端点 `GET /api/admin/users/profiles/:userKey/360` 读取,不调用户端 `GET /api/users/me`,保持 admin / 用户端 API 隔离);C1 聚合层**不本地计算、不缓存为权威**,任何 client / admin 前端不得据 localStorage 推断(§9.11d.2:`useApp` 余额、`useWalletPairing` KYC、`useSecurity` 2FA 客户端均可篡改,真值在 server)。
-- **PII 脱敏 + 审计可见范围受限(§2.4.3)**:手机号 / 钱包地址等 PII 在检索、展示、导出三处一律脱敏(hash / 掩码);**事件与属性中禁放原始 PII**(§2.4.3);敏感查看产审计事件,只读审计角色的可见明文范围按 RBAC 进一步收窄。
+- **PII 脱敏与审计可见范围**：检索和展示中的手机号、钱包地址等 PII 采用哈希或掩码。导出手机号默认脱敏，只有超级管理员可选择完整手机号，详见[专项规则](C1-D2-专属客服账号与导出脱敏-20261202.md)。其余隐私字段沿用原脱敏规则。**事件与属性中禁放原始 PII**（§2.4.3）。敏感查看产生审计事件，只读审计角色的可见明文范围按 RBAC 进一步收窄。
 - **处置范围**:C1 是态势 + 跳转面,账户、资产、安全处置经对应子模块确认弹窗;用户详情自有的写操作见 ⑤ 上方「写操作（现行界面）」。
 - **跨模块联动**:C1 是 C2–C6 / D2 / D4 / E / F 等处置面的统一入口;从画像任一卡下钻,处置权与审计落目标域。
 
@@ -2021,7 +2021,7 @@ C1 没有业务杠杆设置，也没有「11 卡 ON/OFF」运营配置入口。�
 - **消费(聚合画像,各域 server-authoritative)**:`auth.register_completed`(身份 + cohort)、`kyc.express_verified`(C4 KYC 态)、`risk.score_updated`(K4 风险分)、`earnings.credited` / `commission.paid` / `withdraw.*`(D4 账本 + D2 提现史)、`trial.*`(H2 试用态)等——C1 聚合这些事件的**当前快照视图**,不作为任一事件的权威产生方。
 - **产生(admin 审计)**:
   - `admin.user_profile_viewed` — 触发点:查看含 KYC / 风险分 / 资产明细的敏感画像;属性:`target_user_id / viewer_operator / viewer_role / cards_viewed / ts`;喂 A2 审计 + L5 合规取证。
-  - `admin.user_list_exported` — 触发点:脱敏 CSV 名单生成并记录导出;属性:`filter_hash(检索条件 hash,不含 PII 明文) / row_count / exporter_operator / exporter_role / ts`;喂 A2 审计 + L5 监管报告。
+  - `admin.user_list_exported` 在脱敏或完整手机号 CSV 名单生成并记录导出时产生。属性包括 `filter_hash`（检索条件的哈希）、`row_count`、`exporter_operator`、`exporter_role`、`ts` 和 `masked`（布尔值，记录该文件实际是否脱敏）。事件及属性遵守 §2.4.3 的原始 PII 约束，用于 A2 审计和 L5 监管报告。
   - 上列 admin 事件须经 A4 schema registry 注册(归入 §2.4.5 ⑥ admin family)。
 - **喂给**:A2 审计日志(敏感查看留痕)、L5 监管 / 合规报告。**C1 不喂任何资金 / KPI 看板**(聚合视图,非数据源)。
 
