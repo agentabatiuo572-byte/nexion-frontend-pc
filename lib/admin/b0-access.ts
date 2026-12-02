@@ -1,10 +1,16 @@
 /**
  * 今日概览各块要的读权限（B0 重构说明 5.7）。没有权限的块不出现，也不发请求。
- * 只判断读权限。目标页是否可达由调用方判断（X03）。
+ * 客服待跟进同时需要客服读取范围与可达的工作台（X03）。
  */
 export const B0_BANK_REVIEW_PATH = "/finance/recon";
+export const B0_SUPPORT_TODO_PATH = "/service/overview";
 
-export function b0Blocks(authorities: readonly string[], role: string) {
+export function b0Blocks(
+  authorities: readonly string[],
+  role: string,
+  supportOverviewReachable: boolean,
+  supportReadModes?: readonly string[],
+) {
   const has = (code: string) => authorities.includes(code);
   return {
     fund: has("overview_b1_read"),
@@ -12,7 +18,8 @@ export function b0Blocks(authorities: readonly string[], role: string) {
     j1: has("emergency_j1_read"),
     withdrawals: has("finance_d2_read"),
     approvals: has("platform_a2_read"),
-    support: has("service_m1_read") || has("service_m3_read"),
+    support: supportOverviewReachable && Boolean(supportReadModes?.length)
+      && (has("service_m1_read") || has("service_m3_read")),
     // 客服的订单进度读权按客服范围看订单（后端 B183），不带出全平台销售额（后端 B184）。
     sales: has("bi_l3_read") || has("overview_b0_sales_read") || (has("device_e4_read") && role !== "support"),
     moneyFlows: has("finance_d1_read") || has("finance_d2_read"),
