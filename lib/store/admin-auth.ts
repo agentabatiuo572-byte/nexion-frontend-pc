@@ -16,6 +16,7 @@ export interface AdminSession {
   username: string;
   operator: string;
   role: AdminRole;
+  roleCode?: string;
   authorities: string[];
   supportReadModes?: SupportReadMode[];
   /** Effective nx_admin_role_menu codes from the authenticated session. */

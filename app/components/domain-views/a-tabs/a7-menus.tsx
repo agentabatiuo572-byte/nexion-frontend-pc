@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, EyeOff, FolderTree, History, Hourglass, LayoutList, Minus, PanelLeft, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
 import {
@@ -14,23 +14,29 @@ import { OperationConfirmModal, useToast, type OperatorBriefKind } from "@/app/c
 import "../a-domain.css";
 import { PlatformMutationReadbackError } from "@/lib/admin/platform-contracts";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { useRbacCommands, type A7Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { a7Recovery, a7RequiresSuperAdmin, useRbacCommands, type A7Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
+import { rebaseRecoveryFields, recoveryQueryConclusion, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
-import { canInvestigateECommand, eCommandSettled } from "@/lib/admin/e-command-investigation";
+import { canInvestigateECommand, eCommandResult, eCommandSettled } from "@/lib/admin/e-command-investigation";
 import { FundClosureModal } from "../fund-command-check";
 import { eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
-import { TechInfo, receiptFact } from "../recovery-panel";
-import { rbacClosureConclusions, rbacOutcomeView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { TechInfo, pendingReplayReason, receiptFact } from "../recovery-panel";
+import { rbacClosureConclusions, rbacPendingConfirmation, rbacRecoveryView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
+import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { businessZone } from "@/lib/admin/business-time";
 import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 import {
   ListTime,
-  BlockState, Button, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, Input, Notice, NumberInput,
-  PageHeader, Panel, RdPage, Segments, Select, StatusTag,
+  BlockState, Button, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FieldWarning, Input, Notice, NumberInput,
+  PageHeader, Panel, RdPage, SearchSelect, Segments, Select, StatusTag,
 } from "@/app/components/rd";
 
-type FormMode = { kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode } | null;
+type FormMode = ({ kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode }) & {
+  draft?: { record: RbacCommand; values: MenuFormValues };
+} | null;
 type ConfirmReq = {
   briefKind: OperatorBriefKind;
   /** 记进操作记录的名字，和改版前一样。 */
@@ -44,6 +50,7 @@ type ConfirmReq = {
   facts: ReactNode;
   content?: ReactNode;
   blockedReason?: string;
+  initialReason?: string;
   run: (reason: string) => Promise<void>;
   getRecord: () => RbacCommand | undefined;
 };
@@ -51,6 +58,22 @@ type ConfirmReq = {
 const directTag = () => <StatusTag tone="progress" filled explain="填写理由并确认后立即生效，不走审批，保留操作记录。">立即生效</StatusTag>;
 const ROUTE_HELP = "后台页面的地址，要和已上线页面的地址一模一样，比如 /platform/roles。对不上时这个菜单不会出现在左侧导航里；这里不会生成新页面。";
 const ICON_HELP = "导航图标是固定的，改这里不会换。";
+const PAGE_PICK_HELP = "只能选已上线的页面，这里不会生成新页面。";
+
+/** 已上线的页面：和左侧导航、导航预览同一份登记（CONSOLE_NAV），二级菜单的地址只能从这里选（PCN-13）。 */
+const ONLINE_PAGES = new Map(CONSOLE_NAV.flatMap((domain) => domain.l2.map((item) => [item.path, { domain, item }] as const)));
+const onlinePageText = (path: string) => {
+  const page = ONLINE_PAGES.get(path);
+  return page ? `${page.item.name} · ${path}` : path;
+};
+
+function submenuRouteProblem(path: string, parentCode: string | undefined, menuCode: string, originalPath?: string) {
+  if (path === originalPath) return;
+  const page = ONLINE_PAGES.get(path);
+  if (!page) return { kind: "unlisted", message: path ? "这个地址没有上线，请改选一个已上线的页面。" : "请选择一个已上线的页面。" } as const;
+  if (page.domain.code !== parentCode) return { kind: "mismatch", message: `这个页面在「${page.domain.name}」下，和上一级对不上。` } as const;
+  if (page.item.id !== menuCode) return { kind: "mismatch", message: `这个页面的编号是 ${page.item.id}，和菜单标识对不上。` } as const;
+}
 
 function menuReferenceProblem(node: A7MenuTreeNode) {
   if (node.activePermissionCount !== undefined && node.activePermissionCount > 0) return "MENU_NODE_HAS_PERMISSIONS";
@@ -116,13 +139,21 @@ function navStateOf(node: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, pr
 /** A7 菜单管理：左边菜单树，右边选中节点的详情和动作，下面是左侧导航的预览。写操作都直接执行，要填理由。 */
 export default function A7Menus() {
   const [, setToast] = useToast();
+  const verifiedRelease = useVerifiedRelease(setToast);
+  const discardRecovery = useRecoveryDraftDiscard();
   const operator = useAdminAuth((s) => s.operator || s.session?.operator || s.session?.username || "");
   const role = useAdminAuth((s) => s.session?.role ?? s.role);
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
-  const canWrite = role === "super" || role === "superadmin" || authorities.includes("platform_a7_write");
+  const isSuperAdmin = role === "super" || role === "superadmin";
+  const hasWriteAuthority = authorities.includes("platform_a7_write");
+  const canWrite = isSuperAdmin || hasWriteAuthority;
+  const hasWriteForRecord = (record: RbacCommand) => hasWriteAuthority && (isSuperAdmin || !a7RequiresSuperAdmin(record.original));
+  const writeForbidden = displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"));
+  const unknownMessage = displayAdminError(new Error("A7_MUTATION_OUTCOME_UNKNOWN"));
   const canClose = canInvestigateECommand("platform_a7_read");
   const actorId = useAdminAuth((s) => s.session?.adminId);
   const commands = useRbacCommands("a7", actorId);
+  useSyncExternalStore(a7Recovery.subscribe, a7Recovery.getRevision, () => 0);
   const [overview, setOverview] = useState<A7MenuOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -190,13 +221,14 @@ export default function A7Menus() {
     requestAnimationFrame(() => document.getElementById("a7-node-detail")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   };
 
-  const requireActor = (writing = false) => {
+  const requireActor = (original?: A7Original) => {
     const auth = useAdminAuth.getState(), session = auth.session;
     if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown || !session || session.adminId !== actorId || session.passwordChangeRequired) throw new Error("RBAC_SESSION_CHANGED");
-    if (writing && !session.authorities.includes("platform_a7_write")) throw new Error("RBAC_OPERATION_FORBIDDEN");
+    const isSuper = session.role === "super" || session.role === "superadmin";
+    if (original && (!session.authorities.includes("platform_a7_write") || (a7RequiresSuperAdmin(original) && !isSuper))) throw new Error("RBAC_OPERATION_FORBIDDEN");
   };
   const requireNew = (original: A7Original) => {
-    requireActor(true);
+    requireActor(original);
     const current = freshOverview.current;
     if (busy.current || !current) throw new Error("RBAC_FRESH_READ_REQUIRED");
     if (commands.blocked(original)) throw new Error("RBAC_ORIGINAL_UNRESOLVED");
@@ -215,32 +247,45 @@ export default function A7Menus() {
       if (problem) throw new Error(problem);
     }
   };
+  const settleOriginal = (record: RbacCommand, notExecuted: boolean) => {
+    freshOverview.current = null;
+    setConfirmReq(null); setMode(null);
+    if (notExecuted) commands.preserveDraft(record);
+    else commands.forget(record);
+  };
   const queryOriginal = async (record: RbacCommand) => {
     requireActor();
-    const state = await commands.queryReceipt(record).catch(() => null);
+    const result = await a7Recovery.query(record, async (original) => {
+      const state = await commands.queryReceipt(original).catch(() => "ERROR" as const);
+      requireActor();
+      // UNKNOWN also covers governed nonexecution; expired failures need server-owned rollback proof.
+      const receipt = state === "REJECTED" || state === "UNKNOWN" || state === "FAILED" && isRetryExpired(original)
+        ? await commands.queryInvestigation(original).catch(() => undefined) : undefined;
+      return { state, receipt, conclusion: recoveryQueryConclusion(state) };
+    });
+    if (!result) return;
     requireActor();
-    // UNKNOWN also covers governed nonexecution; expired failures need server-owned rollback proof.
-    const receipt = state === "REJECTED" || state === "UNKNOWN" || state === "FAILED" && isRetryExpired(record)
-      ? await commands.queryInvestigation(record).catch(() => undefined) : undefined;
-    requireActor();
+    const { state, receipt } = result;
     const concluded = !!receipt && eCommandSettled(receipt);
-    const settled = state === "SUCCEEDED" || state === "FAILED" && !receipt || concluded;
-    if (settled) {
-      freshOverview.current = null;
-      setConfirmReq(null); setMode(null);
-      commands.forget(record);
-    } else setOutcomes(all => ({ ...all, [record.commandKey]: { state: state ?? "ERROR", receipt } }));
+    const notExecuted = state === "NOT_EXECUTED" || state === "FAILED" && !receipt
+      || concluded && eCommandResult(receipt!) !== "SUCCEEDED";
+    const settled = !commands.saved(record.commandKey)?.replayRejection && (state === "SUCCEEDED" || notExecuted || concluded);
+    if (settled) settleOriginal(record, notExecuted);
+    else setOutcomes(all => ({ ...all, [record.commandKey]: { state, receipt } }));
     if (!await refresh()) throw new Error("RBAC_FRESH_READ_REQUIRED");
     requireActor();
     if (settled) setToast(concluded ? rbacSettledText(receipt!) : state === "SUCCEEDED" ? record.original.kind === "a7-delete" ? "查到原结果：已删除。" : "查到原结果：已保存。"
       : "查到原结果：没有执行，记录已解除。");
   };
-  const openOperation = (original: A7Original, view: Omit<ConfirmReq, "run" | "getRecord">, recovery?: RbacCommand, rechecked = false) => {
-    let blockedReason: string | undefined;
-    if (!recovery) {
-      try { requireNew(original); }
-      catch (error) { if (!rechecked) { setToast(displayAdminError(error)); return; } blockedReason = displayAdminError(error); }
-    }
+  const openOperation = (original: A7Original, view: Omit<ConfirmReq, "run" | "getRecord">, recovery?: RbacCommand, rechecked = false, draft?: RbacCommand) => {
+    let blockedReason = view.blockedReason;
+    try {
+      if (recovery) {
+        requireActor(original);
+        const reason = pendingReplayReason(a7Recovery.state(recovery), writeForbidden);
+        if (reason) throw new Error(reason);
+      } else requireNew(original);
+    } catch (error) { if (!rechecked) { setToast(displayAdminError(error)); return; } blockedReason = displayAdminError(error); }
     let saved = recovery;
     let stale = false;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
@@ -254,18 +299,19 @@ export default function A7Menus() {
       }
       const parent = latest.tree.find(root => root.id === node.parentId);
       busy.current = false;
-      if (original.kind === "a7-delete") openDelete(node, parent, undefined, true);
+      if (original.kind === "a7-delete") openDelete(node, parent, undefined, true, draft);
       else {
-        setMode(current => current?.kind === "update" ? { kind: "update", node } : current);
+        setMode(current => current?.kind === "update" ? { ...current, node } : current);
         const [, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, {
           menuCode: node.menuCode, menuName: original.input.menuNameZh ?? original.input.menuName ?? "", parentCode: parent?.menuCode ?? "",
           routePath: original.input.routePath ?? "", icon: original.input.icon ?? "", sortOrder: original.input.sortOrder ?? node.sortOrder, status: original.input.status ?? node.status,
         });
-        openOperation({ ...original, node, parent, input: { ...original.input, expectedVersion: node.version } }, { briefKind: "config", action, detail, ...view }, undefined, true);
+        openOperation({ ...original, node, parent, input: { ...original.input, expectedVersion: node.version } }, { briefKind: "config", action, detail, ...view }, undefined, true, draft);
       }
     };
-    setConfirmReq({ ...view, blockedReason, getRecord, run: async (reason) => {
+    setConfirmReq({ ...view, blockedReason, initialReason: draft?.reason, getRecord, run: async (reason) => {
       try {
+        requireActor(original);
         if (stale) { await rereadBaseline(); throw new Error("RBAC_CONFLICT_RECHECK_REQUIRED"); }
         if (saved && !getRecord()) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
         const retry = !!saved;
@@ -274,17 +320,22 @@ export default function A7Menus() {
           requireNew(original);
           saved = commands.capture(original, reason, operator, String(view.action), original.kind === "a7-create" ? original.input.menuCode : original.node.menuCode);
         }
-        requireActor(true);
         if (busy.current) throw new Error("RBAC_OPERATION_BUSY");
         busy.current = true;
         if (retry) { freshOverview.current = null; setMode(null); }
         try {
-          try { await commands.send(saved, retry); }
+          const record = saved;
+          try {
+            await sendRecoveredDraft(() => commands.send(record, retry),
+              () => !!commands.saved(record.commandKey), draft && (() => commands.forget(draft)));
+          }
           catch (error) {
-            if (!retry && !commands.saved(saved.commandKey) && (error as { reasonCode?: string }).reasonCode === "MENU_VERSION_STALE") {
+            const current = commands.saved(saved.commandKey);
+            if (!retry && !current && (error as { reasonCode?: string }).reasonCode === "MENU_VERSION_STALE") {
               stale = true; freshOverview.current = null;
               await rereadBaseline().catch(cause => setToast(displayAdminReadError(cause)));
-            } else if (retry && !commands.saved(saved.commandKey)) { setConfirmReq(null); setMode(null); await refresh(); }
+            } else if (retry && !current) { setConfirmReq(null); setMode(null); await refresh(); }
+            else if (retry && current?.replayRejection) await refresh(true);
             throw error;
           }
           requireActor();
@@ -293,12 +344,15 @@ export default function A7Menus() {
           if (!await refresh()) { setToast(new PlatformMutationReadbackError(new Error("RBAC_FRESH_READ_REQUIRED")).message); return; }
           setToast(original.kind === "a7-delete" ? "已删除" : "已保存");
         } finally { busy.current = false; }
-      } catch (error) { setToast(displayAdminError(error)); throw error; }
+      } catch (error) {
+        if (!isPermissionDenied(error)) setToast(displayAdminError(error));
+        throw error;
+      }
       finally { if (!recovery && saved && !commands.saved(saved.commandKey)) saved = undefined; }
     } });
   };
 
-  const openDelete = (n: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, recovery?: RbacCommand, rechecked = false) => {
+  const openDelete = (n: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, recovery?: RbacCommand, rechecked = false, draft?: RbacCommand) => {
     const name = n.menuNameZh || n.menuName;
     openOperation({ kind: "a7-delete", node: n, parent }, { briefKind: "config",
       action: `删除菜单 · ${name}`,
@@ -331,7 +385,63 @@ export default function A7Menus() {
           <p>挂着启用的权限或有角色勾了它时，删除会被拒绝；角色的勾选到「角色管理」取消。</p>
         </Notice>
       ) : undefined,
-    }, recovery, rechecked);
+    }, recovery, rechecked, draft);
+  };
+
+  const openRecoveredDraft = async (record: RbacCommand) => {
+    const original = record.original;
+    if (!record.verifiedNotExecuted || mode || confirmReq || busy.current
+      || original.kind !== "a7-create" && original.kind !== "a7-update" && original.kind !== "a7-delete") return;
+    try {
+      requireActor(original);
+      const latest = await refresh(true);
+      requireActor(original);
+      if (!latest) throw new Error("RBAC_FRESH_READ_REQUIRED");
+      if (original.kind === "a7-create") {
+        const input = original.input;
+        const parent = latest.tree.find(node => node.menuCode === input.parentCode);
+        const values = normalizeMenuForm({
+          menuCode: input.menuCode, menuName: input.menuNameZh ?? input.menuName, parentCode: input.parentCode ?? "",
+          routePath: input.routePath ?? "", icon: input.icon ?? "", sortOrder: input.sortOrder ?? 0, status: 1,
+        });
+        if (values.parentCode && submenuRouteProblem(values.routePath, values.parentCode, values.menuCode)) {
+          setMode({ kind: "create", parent, draft: { record, values } });
+          return;
+        }
+        const [, action, detail, view] = menuFormConfirmation({ kind: "create", parent }, latest.tree, values);
+        openOperation({ ...original, parent }, { briefKind: "config", action, detail, ...view }, undefined, false, record);
+        return;
+      }
+      const node = latest.tree.flatMap(root => [root, ...root.children]).find(node => node.id === original.node.id);
+      if (!node) throw new Error("MENU_NODE_NOT_FOUND");
+      const parent = latest.tree.find(root => root.id === node.parentId);
+      setSelectedId(node.id);
+      if (original.kind === "a7-delete") { openDelete(node, parent, undefined, false, record); return; }
+
+      const fields = (menu: A7MenuTreeNode) => ({
+        menuName: menu.menuNameZh || menu.menuName, routePath: menu.routePath,
+        icon: menu.icon, sortOrder: menu.sortOrder, status: menu.status,
+      });
+      const input = original.input;
+      const before = fields(original.node);
+      const current = fields(node);
+      const recovered = rebaseRecoveryFields(before, {
+        menuName: input.menuNameZh ?? input.menuName ?? before.menuName,
+        routePath: input.routePath ?? before.routePath, icon: input.icon ?? before.icon,
+        sortOrder: input.sortOrder ?? before.sortOrder, status: input.status ?? before.status,
+      }, current);
+      const values = normalizeMenuForm({
+        menuCode: node.menuCode, parentCode: parent?.menuCode ?? "", ...recovered,
+      });
+      if (node.parentId != null && submenuRouteProblem(values.routePath, parent?.menuCode, node.menuCode, node.routePath)) {
+        setMode({ kind: "update", node, draft: { record, values } });
+        return;
+      }
+      const [payload, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, values);
+      const blockedReason = JSON.stringify(recovered) === JSON.stringify(current) ? "和当前值一样，没有改动" : undefined;
+      openOperation({ kind: "a7-update", node, parent, input: payload as A7MenuUpdateInput },
+        { briefKind: "config", action, detail, ...view, blockedReason }, undefined, false, record);
+    } catch (error) { setToast(displayAdminError(error)); }
   };
 
   // 恢复区「按原操作重试」接这里：打开原操作的确认框，按原操作重发。
@@ -349,6 +459,16 @@ export default function A7Menus() {
       openOperation(original, { briefKind: "config", action, detail, ...view }, record);
     }
   };
+  const releaseOriginal = (record: RbacCommand) => verifiedRelease.ask({
+    operation: record.name, target: record.change, createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
+    getSnapshot: a7Recovery.releaseSnapshot(record),
+    release: () => {
+      requireActor();
+      const released = a7Recovery.releaseRejectedReplay(record);
+      if (released) commands.sync();
+      return released;
+    },
+  });
   const readReason = loading || !overview || loadError ? displayAdminError(new Error("RBAC_FRESH_READ_REQUIRED")) : undefined;
   const nodeReason = readReason ?? (selected && commands.blocked({ kind: "a7-delete", node: selected.node }) ? displayAdminError(new Error("RBAC_ORIGINAL_UNRESOLVED")) : undefined);
   const recoveryRecord = confirmReq?.getRecord();
@@ -376,17 +496,21 @@ export default function A7Menus() {
   return (
     <RdPage className="adom a7-page">
       <PageHeader pageId="A7" title="菜单管理" summary="管左侧导航怎么分组、排序和显示。"
-        actions={canWrite ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
+        actions={isSuperAdmin ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
         readOnly={canWrite ? undefined : "只读：可以查看菜单树，不能修改"} />
       {conclusion}
 
       {commands.records.length > 0 && (
-        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
+        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => record.verifiedNotExecuted || record.replayRejection || outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
           <ul className="a7-recovery" aria-label="结果未知的菜单原操作">
             {commands.records.map((record) => {
-              const expired = isRetryExpired(record);
+              const draft = record.verifiedNotExecuted;
+              const state = a7Recovery.state(record);
+              const { expired, replayBlock, replayRejection, busy: recoveryBusy } = state;
               const outcome = outcomes[record.commandKey];
-              const shown = outcome && rbacOutcomeView(outcome, { expired, canRetry: canWrite, canClose: canClose });
+              const canRetry = !replayBlock;
+              const shown = rbacRecoveryView(outcome, state, canClose);
+              const writeReason = hasWriteForRecord(record) ? undefined : writeForbidden;
               const conclusions = rbacClosureConclusions(outcome, expired);
               // The existing form consumes the exact requestable conclusions, including rollback candidates.
               const closable = canClose && conclusions.length > 0;
@@ -395,15 +519,22 @@ export default function A7Menus() {
                   <span className="a7-recovery-name">{record.name}</span>
                   <span className="a7-recovery-change" data-mono>{record.change}</span>
                   <span className="a7-recovery-time"><ListTime value={record.createdAt} /> 提交</span>
-                  {shown ? <StatusTag tone={shown.tone} explain={shown.more}>{shown.label}</StatusTag> : expired
+                  {draft ? <StatusTag tone="neutral" explain={writeReason}>未执行</StatusTag>
+                    : shown ? <StatusTag tone={shown.tone} explain={shown.more ?? writeReason}>{shown.label}</StatusTag> : expired
                     ? <StatusTag tone="neutral" icon={Hourglass} explain="超过 24 小时，不能再重试，仍可以查询原操作。">已过期</StatusTag>
-                    : <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。">结果未知</StatusTag>}
+                    : <StatusTag tone="warn" icon={CircleHelp} explain={writeReason ?? unknownMessage}>结果未知</StatusTag>}
                   <span className="a7-recovery-actions">
-                    <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
-                    {closable && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
-                    {!expired && <Button variant="ghost" disabledReason={canWrite ? undefined : displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"))} onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+                    {draft ? <>
+                      {!writeReason && <Button variant="ghost" disabled={!!(mode || confirmReq) || loading} onClick={() => void openRecoveredDraft(record)}>重新确认</Button>}
+                      <Button variant="ghost" onClick={() => discardRecovery.ask(() => commands.forget(record))}>放弃这份草稿</Button>
+                    </> : <>
+                      <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
+                      {closable && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
+                      {canRetry && <Button variant="ghost" onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+                      {replayRejection && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
+                    </>}
                   </span>
-                  {shown && <span className="a7-recovery-line" role="status">{shown.line} <TechInfo commandKey={record.commandKey} receipt={outcome?.receipt} /></span>}
+                  {!draft && shown && <span className="a7-recovery-line" role="status">{shown.line} <TechInfo commandKey={record.commandKey} receipt={outcome?.receipt} /></span>}
                 </li>
               );
             })}
@@ -419,7 +550,7 @@ export default function A7Menus() {
             actions={parents.length > 0 ? <Button variant="ghost" onClick={() => setExpanded(allOpen ? new Set() : new Set(parents))}>{allOpen ? "全部收起" : "全部展开"}</Button> : undefined}>
             {loading ? <BlockState state="loading" title="正在加载…" />
               : loadError ? <BlockState state="error" title="菜单列表加载失败，请重试。" detail={readDetail} onRetry={() => void refresh()} />
-              : tree.length === 0 ? <BlockState state="empty" title="暂无菜单" detail={canWrite ? "点页头「新建一级菜单」开始。" : undefined} />
+              : tree.length === 0 ? <BlockState state="empty" title="暂无菜单" detail={isSuperAdmin ? "点页头「新建一级菜单」开始。" : undefined} />
               : (
                 <div className="a7-tree" role="list" aria-label="菜单树">
                   {tree.map((node) => (
@@ -433,7 +564,7 @@ export default function A7Menus() {
           <div className="a7-side">
             <div id="a7-node-detail" className="a7-detail-col">
               {selected ? (
-                <NodeDetail node={selected.node} parent={selected.parent} canWrite={canWrite} nav={navStateOf(selected.node, selected.parent, preview)} reach={reach}
+                <NodeDetail node={selected.node} parent={selected.parent} canWrite={canWrite} isSuperAdmin={isSuperAdmin} nav={navStateOf(selected.node, selected.parent, preview)} reach={reach}
                   writeReason={nodeReason}
                   onCreate={() => setMode({ kind: "create", parent: selected.node })}
                   onEdit={() => setMode({ kind: "update", node: selected.node })}
@@ -455,6 +586,7 @@ export default function A7Menus() {
         <MenuFormDrawer
           mode={mode}
           tree={tree}
+          isSuperAdmin={isSuperAdmin}
           onClose={() => setMode(null)}
           onSubmit={(payload, action, detail, view) => {
             const submittedMode = mode;
@@ -462,7 +594,7 @@ export default function A7Menus() {
               parent: tree.find(node => node.menuCode === (payload as A7MenuCreateInput).parentCode) }
               : { kind: "a7-update", node: submittedMode.node, input: payload as A7MenuUpdateInput,
                 parent: tree.find(node => node.id === submittedMode.node.parentId) };
-            openOperation(original, { briefKind: "config", action, detail, ...view });
+            openOperation(original, { briefKind: "config", action, detail, ...view }, undefined, false, submittedMode.draft?.record);
           }}
         />
       )}
@@ -481,23 +613,27 @@ export default function A7Menus() {
             requireActor();
             setClosing(null);
             if (!next || !eCommandSettled(next)) { setOutcomes(all => ({ ...all, [record.commandKey]: { state: next?.businessState === "PROCESSING" ? "PROCESSING" : next?.businessState === "REJECTED" ? "REJECTED" : "UNKNOWN", receipt: next } })); return; }
-            freshOverview.current = null;
-            setConfirmReq(null); setMode(null);
-            commands.forget(record);
+            settleOriginal(record, eCommandResult(next) !== "SUCCEEDED");
             setToast(rbacSettledText(next), "success");
             if (!await refresh()) setToast(new PlatformMutationReadbackError(new Error("RBAC_FRESH_READ_REQUIRED")).message);
           }} />;
       })()}
 
+      {verifiedRelease.dialog}
+      {discardRecovery.dialog}
+
       {confirmReq && (
         <OperationConfirmModal briefKind={confirmReq.briefKind}
-          initialReason={recoveryRecord?.reason} getPendingReason={() => confirmReq.getRecord()?.reason}
+          initialReason={recoveryRecord?.reason ?? confirmReq.initialReason} getPendingReason={() => confirmReq.getRecord()?.reason}
           blockedReason={!recoveryRecord ? confirmReq.blockedReason ?? readReason : undefined}
-          inlineApproval={{ resolve: () => undefined, pending: !!recoveryRecord, initialRecovery: "retry",
-            expired: !!recoveryRecord && isRetryExpired(recoveryRecord),
-            expiredRequestRecovery: recoveryRecord && isRetryExpired(recoveryRecord) ? "query" : undefined,
-            disabledReason: recoveryRecord && !authorities.includes("platform_a7_write") ? displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN")) : undefined,
-            recover: async () => { const record = confirmReq.getRecord(); if (record) await queryOriginal(record); return true; } }}
+          getPendingRecovery={() => {
+            const record = confirmReq.getRecord();
+            if (!record) return;
+            const state = a7Recovery.state(record);
+            const shown = rbacRecoveryView(outcomes[record.commandKey], state, canClose);
+            return rbacPendingConfirmation(state, shown, () => queryOriginal(record), unknownMessage,
+              writeForbidden, hasWriteForRecord(record) ? undefined : writeForbidden);
+          }}
           action={confirmReq.action}
           title={confirmReq.title}
           detail={confirmReq.detail}
@@ -570,10 +706,11 @@ function MenuRow({ node, depth, expanded, onToggle, selectedId, onPick, preview,
   );
 }
 
-function NodeDetail({ node, parent, canWrite, writeReason, nav, reach, onCreate, onEdit, onDelete }: {
+function NodeDetail({ node, parent, canWrite, isSuperAdmin, writeReason, nav, reach, onCreate, onEdit, onDelete }: {
   node: A7MenuTreeNode;
   parent?: A7MenuTreeNode;
   canWrite: boolean;
+  isSuperAdmin: boolean;
   writeReason?: string;
   nav: NavState;
   reach: (href: string) => boolean;
@@ -614,11 +751,13 @@ function NodeDetail({ node, parent, canWrite, writeReason, nav, reach, onCreate,
         </dl>
         {canWrite && (
           <div className="a7-actions">
-            <Button variant="primary" disabledReason={writeReason} aria-label={`编辑 ${targetName}`} onClick={onEdit}><Pencil size={14} aria-hidden />编辑</Button>
+            {(!isDomain || isSuperAdmin) && <Button variant="primary" disabledReason={writeReason} aria-label={`编辑 ${targetName}`} onClick={onEdit}><Pencil size={14} aria-hidden />编辑</Button>}
             {isDomain && <Button variant="secondary" disabledReason={writeReason ?? (node.status !== 1 ? displayAdminError(new Error("PARENT_MENU_NOT_FOUND")) : undefined)} aria-label={`为 ${targetName} 新建下级菜单`} onClick={onCreate}><Plus size={14} aria-hidden />新建下级菜单</Button>}
-            <Button variant="danger-outline" disabledReason={writeReason ?? (node.children.length ? displayAdminError(new Error("MENU_NODE_HAS_CHILDREN")) : referenceProblem ? referenceBlockText(node, "删除") : undefined)} aria-label={`删除 ${targetName}`} onClick={onDelete}><Trash2 size={14} aria-hidden />删除</Button>
-            {node.children.length > 0 ? <span className="a7-note"><TriangleAlert size={14} aria-hidden />还有 {node.children.length} 个下级菜单，删除会被拒绝</span>
-              : referenceProblem && <span className="a7-note"><TriangleAlert size={14} aria-hidden />{referenceBlockText(node, "删除")}</span>}
+            {isSuperAdmin && <>
+              <Button variant="danger-outline" disabledReason={writeReason ?? (node.children.length ? displayAdminError(new Error("MENU_NODE_HAS_CHILDREN")) : referenceProblem ? referenceBlockText(node, "删除") : undefined)} aria-label={`删除 ${targetName}`} onClick={onDelete}><Trash2 size={14} aria-hidden />删除</Button>
+              {node.children.length > 0 ? <span className="a7-note"><TriangleAlert size={14} aria-hidden />还有 {node.children.length} 个下级菜单，删除会被拒绝</span>
+                : referenceProblem && <span className="a7-note"><TriangleAlert size={14} aria-hidden />{referenceBlockText(node, "删除")}</span>}
+            </>}
           </div>
         )}
         {reach("/platform/roles") && <p className="a7-muted">给角色勾菜单：<Link className="rd-link" href="/platform/roles">角色管理</Link></p>}
@@ -669,13 +808,27 @@ type ConfirmView = Pick<ConfirmReq, "title" | "effect" | "confirmLabel" | "state
 type FieldKey = "code" | "name" | "route" | "sort";
 
 type MenuFormValues = { menuCode: string; menuName: string; parentCode: string; routePath: string; icon: string; sortOrder: number; status: number };
-function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNode[], { menuCode, menuName, parentCode, routePath, icon, sortOrder, status }: MenuFormValues) {
+function normalizeMenuForm(values: MenuFormValues): MenuFormValues {
+  return { ...values, menuCode: values.menuCode.trim().toUpperCase(), menuName: values.menuName.trim(),
+    parentCode: values.parentCode.trim(), routePath: values.routePath.trim(), icon: values.icon.trim() };
+}
+
+/** Blank route and icon are omitted from the update, which keeps their stored values. */
+function hasMenuEdits(node: A7MenuTreeNode, values: MenuFormValues) {
+  return values.menuName !== (node.menuNameZh ?? node.menuName).trim()
+    || (values.routePath || node.routePath) !== node.routePath
+    || (values.icon || node.icon) !== node.icon
+    || values.sortOrder !== node.sortOrder || values.status !== node.status;
+}
+
+function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNode[], values: MenuFormValues) {
+  const { menuCode, menuName } = values;
+  const { menuCode: normalizedCode, menuName: normalizedName, parentCode, routePath: normalizedRoute, icon, sortOrder, status } = normalizeMenuForm(values);
   const isCreate = mode.kind === "create";
   const existing = isCreate ? null : mode.node;
-  const normalizedCode = menuCode.trim().toUpperCase(), normalizedName = menuName.trim(), normalizedRoute = routePath.trim();
   const existingParent = existing ? tree.find((root) => root.children.some((child) => child.id === existing.id)) : undefined;
     if (isCreate) {
-      const payload: A7MenuCreateInput = { menuCode: normalizedCode, menuName: normalizedName, menuNameZh: normalizedName, parentCode: parentCode.trim() || undefined, routePath: normalizedRoute || undefined, icon: icon.trim() || undefined, sortOrder };
+      const payload: A7MenuCreateInput = { menuCode: normalizedCode, menuName: normalizedName, menuNameZh: normalizedName, parentCode: parentCode || undefined, routePath: normalizedRoute || undefined, icon: icon || undefined, sortOrder };
       const parent = tree.find((node) => node.menuCode === parentCode);
       return [payload, `新建菜单 · ${menuName}`, <>新建菜单 <b>{menuName}</b>（<span data-mono>{menuCode}</span>）。</>, {
         title: `新建菜单「${normalizedName}」`,
@@ -690,7 +843,7 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
           <Fact k="名称">{normalizedName}</Fact>
           <Fact k="位置">{parent ? `${menuNameText(parent)} 下的页面` : "一级菜单"}</Fact>
           <Fact k="页面地址">{normalizedRoute ? <span data-mono>{normalizedRoute}</span> : "—"}</Fact>
-          <Fact k="图标名称">{icon.trim() ? <span data-mono>{icon.trim()}</span> : "—"}</Fact>
+          <Fact k="图标名称">{icon ? <span data-mono>{icon}</span> : "—"}</Fact>
           <Fact k="排序">{sortOrder}</Fact>
         </Facts>,
         content: parent && parent.status !== 1 ? (
@@ -698,10 +851,10 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
         ) : undefined,
       }] as const;
     } else if (existing) {
-      const payload: A7MenuUpdateInput = { menuName: normalizedName, menuNameZh: normalizedName, routePath: normalizedRoute || undefined, icon: icon.trim() || undefined, sortOrder, status, expectedVersion: existing.version };
+      const payload: A7MenuUpdateInput = { menuName: normalizedName, menuNameZh: normalizedName, routePath: normalizedRoute || undefined, icon: icon || undefined, sortOrder, status, expectedVersion: existing.version };
       const oldName = existing.menuNameZh || existing.menuName;
       const routeCleared = !normalizedRoute && Boolean(existing.routePath);
-      const iconCleared = !icon.trim() && Boolean(existing.icon);
+      const iconCleared = !icon && Boolean(existing.icon);
       const routeChanged = Boolean(normalizedRoute) && normalizedRoute !== existing.routePath;
       const stopping = existing.status === 1 && status === 0;
       const starting = existing.status !== 1 && status === 1;
@@ -712,7 +865,8 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
         </Notice>);
       if (starting && existingParent && existingParent.status !== 1) notes.push(
         <Notice key="start" tone="danger" title="上一级菜单已停用"><p>要先启用上一级「{menuNameText(existingParent)}」，这次提交会被拒绝。</p></Notice>);
-      if (routeChanged) notes.push(
+      // 二级菜单的新地址只能从已上线页面里选、且对得上，这句只对手填地址的一级菜单成立。
+      if (routeChanged && existing.parentId == null) notes.push(
         <Notice key="route" tone="warn" title="改了页面地址">
           <p>新地址和已上线页面对不上时，菜单从导航消失，不会生成页面。</p>
         </Notice>);
@@ -734,7 +888,7 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
             : routeChanged ? <Fact k="页面地址"><Change from={existing.routePath || "—"} to={normalizedRoute} /></Fact> : null}
           {iconCleared
             ? <Fact k="图标名称" tone="warn">留空不会清掉原图标名 {existing.icon}</Fact>
-            : icon.trim() && icon.trim() !== existing.icon ? <Fact k="图标名称"><Change from={existing.icon || "—"} to={icon.trim()} /></Fact> : null}
+            : icon && icon !== existing.icon ? <Fact k="图标名称"><Change from={existing.icon || "—"} to={icon} /></Fact> : null}
           {sortOrder !== existing.sortOrder && <Fact k="排序"><Change from={existing.sortOrder} to={sortOrder} /></Fact>}
           <Fact k="状态">{status !== existing.status ? <Change from={existing.status === 1 ? "已启用" : "已停用"} to={status === 1 ? "已启用" : "已停用"} /> : status === 1 ? "已启用（不变）" : "已停用（不变）"}</Fact>
         </Facts>,
@@ -744,21 +898,29 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
   throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
 }
 
-function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
-  mode: { kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode };
+function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
+  mode: Exclude<FormMode, null>;
   tree: A7MenuTreeNode[];
+  isSuperAdmin: boolean;
   onClose: () => void;
   onSubmit: (payload: A7MenuCreateInput | A7MenuUpdateInput, action: ReactNode, detail: ReactNode, view: ConfirmView) => void;
 }) {
   const isCreate = mode.kind === "create";
   const existing = isCreate ? null : mode.node;
-  const [menuCode, setMenuCode] = useState(existing?.menuCode ?? "");
-  const [menuName, setMenuName] = useState(existing?.menuNameZh ?? existing?.menuName ?? "");
-  const [parentCode, setParentCode] = useState(isCreate ? mode.parent?.menuCode ?? "" : "");
-  const [routePath, setRoutePath] = useState(existing?.routePath ?? "");
-  const [icon, setIcon] = useState(existing?.icon ?? "");
-  const [sortOrder, setSortOrder] = useState(existing?.sortOrder ?? 0);
-  const [status, setStatus] = useState(existing?.status ?? 1);
+  const initial = mode.draft?.values;
+  const [menuCode, setMenuCode] = useState(initial?.menuCode ?? existing?.menuCode ?? "");
+  const [menuName, setMenuName] = useState(initial?.menuName ?? existing?.menuNameZh ?? existing?.menuName ?? "");
+  const [parentCode, setParentCode] = useState(initial?.parentCode ?? (isCreate ? mode.parent?.menuCode ?? "" : ""));
+  const isChild = isCreate ? Boolean(parentCode) : existing?.parentId != null;
+  const originalRoute = existing?.routePath ?? "";
+  const [routePath, setRoutePath] = useState(initial?.routePath ?? originalRoute);
+  /** 页面地址框里正在打的字；没在打字时为 null，框里显示已选页面。 */
+  const [routeTyping, setRouteTyping] = useState<string | null>(null);
+  /** 离开过页面地址框，或点过被拦的「下一步」：之后地址不合格就写在字段下（OP-15 刚打开不报，离开后报）。 */
+  const [routeLeft, setRouteLeft] = useState(Boolean(mode.draft));  // 草稿因地址不合格才回到表单，一打开就写原因
+  const [icon, setIcon] = useState(initial?.icon ?? existing?.icon ?? "");
+  const [sortOrder, setSortOrder] = useState(initial?.sortOrder ?? existing?.sortOrder ?? 0);
+  const [status, setStatus] = useState(initial?.status ?? existing?.status ?? 1);
   const [validationError, setValidationError] = useState("");
   // 只决定错误写在哪个框下面；校验规则和原文不变。
   const [errorField, setErrorField] = useState<FieldKey | null>(null);
@@ -766,12 +928,22 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
 
   const existingParent = existing ? tree.find((root) => root.children.some((child) => child.id === existing.id)) : undefined;
   const referenceProblem = existing && status === 0 ? menuReferenceProblem(existing) : undefined;
+  // 二级菜单新建或改了地址时，只能是已上线的页面，并且和上一级、菜单标识对得上（和 navStateOf 同一判定），对不上导航不显示。
+  // 编辑时地址没动，原地址哪怕没上线也照常能存，只在字段下提醒。一级菜单的地址仍按原样手填。
+  const values = { menuCode, menuName, parentCode, routePath, icon, sortOrder, status };
+  const normalized = normalizeMenuForm(values);
+  const routeChanged = isCreate || normalized.routePath !== originalRoute;
+  const routeProblem = isChild ? submenuRouteProblem(normalized.routePath, isCreate ? normalized.parentCode : existingParent?.menuCode,
+    existing?.menuCode ?? normalized.menuCode, existing?.routePath) : undefined;
+  const routeMismatch = routeProblem?.kind === "mismatch" ? routeProblem.message : undefined;
+  // 新建或改了地址而地址还不合格时，「下一步」不可点，原因写在按钮提示里（OP-126）；地址没动的旧记录 routeProblem 为空，不拦。
+  const routeBlock = routeProblem ? (routeProblem.kind === "unlisted" ? "先选一个已上线的页面" : "先改好页面地址") : undefined;
+  const staleKept = isChild && !routeChanged && Boolean(originalRoute) && !ONLINE_PAGES.has(originalRoute);
+  const noChanges = existing && isChild && !routeProblem && !hasMenuEdits(existing, normalized);
 
   const submit = () => {
-    if (referenceProblem) return;
-    const normalizedCode = menuCode.trim().toUpperCase();
-    const normalizedName = menuName.trim();
-    const normalizedRoute = routePath.trim();
+    if (referenceProblem || noChanges) return;
+    const { menuCode: normalizedCode, menuName: normalizedName, routePath: normalizedRoute } = normalized;
     if (isCreate && !/^[A-Z][A-Z0-9_]{0,63}$/.test(normalizedCode)) {
       fail("code", "菜单编码需以大写字母开头，只能包含大写字母、数字和下划线，最长 64 位。");
       return;
@@ -780,7 +952,12 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
       fail("name", "菜单名称不能为空，且不能超过 64 个字符。");
       return;
     }
-    if (normalizedRoute && !/^\/[A-Za-z0-9/_-]*$/.test(normalizedRoute)) {
+    if (routeProblem?.kind === "unlisted") {
+      fail("route", routeProblem.message);
+      return;
+    }
+    if (routeMismatch) return;
+    if (!isChild && normalizedRoute && !/^\/[A-Za-z0-9/_-]*$/.test(normalizedRoute)) {
       fail("route", "页面地址须以 / 开头，只能包含字母、数字、/、_ 或 -。");
       return;
     }
@@ -790,7 +967,7 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
     }
     setValidationError("");
     setErrorField(null);
-    const [payload, action, detailNode, view] = menuFormConfirmation(mode, tree, { menuCode, menuName, parentCode, routePath, icon, sortOrder, status });
+    const [payload, action, detailNode, view] = menuFormConfirmation(mode, tree, values);
     onSubmit(payload, action, detailNode, view);
   };
 
@@ -799,7 +976,16 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
     .filter((node) => node.parentId == null && node.status === 1 && node.menuCode !== existing?.menuCode)
     .map((node) => ({ code: node.menuCode, label: `${menuNameText(node)} (${node.menuCode})`, stopped: node.status !== 1 }));
   const pickedParent = parentOptions.find((option) => option.code === parentCode);
+  const parentChoices = parentOptions.map((o) => ({ value: o.code, label: o.stopped ? `${o.label} · 已停用` : o.label }));
+  if (isSuperAdmin) parentChoices.unshift({ value: "", label: "（一级菜单）" });
   const err = (field: FieldKey) => (errorField === field ? validationError : undefined);
+  const parentDomain = isCreate ? parentCode : existingParent?.menuCode;
+  const routeQuery = routeTyping?.trim().toLowerCase() ?? "";
+  // 上一级对应的那组排最前；按名称、编号或地址搜（ST-29）。
+  const routeOptions = [...ONLINE_PAGES.values()]
+    .filter(({ item }) => !routeQuery || [item.name, item.id, item.path].some((text) => text.toLowerCase().includes(routeQuery)))
+    .sort((a, b) => Number(b.domain.code === parentDomain) - Number(a.domain.code === parentDomain))
+    .map(({ domain, item }) => ({ value: item.path, label: item.name, extra: <span style={{ fontFamily: "var(--rd-font-mono)" }}>{item.id} · {item.path}</span>, group: domain.name }));
 
   return (
     <Drawer open
@@ -808,7 +994,8 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
       explain="填好后点「下一步：确认」，在确认框里核对并填理由。保存后直接生效，不走审批。"
       onClose={onClose}
       footer={<Decision others={<Button variant="secondary" onClick={onClose}>取消</Button>}
-        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : undefined} onClick={submit}>下一步：确认</Button>} />}
+        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeBlock ?? (noChanges ? "还没有改动" : undefined)}
+          onBlockedClick={() => setRouteLeft(true)} onClick={submit}>下一步：确认</Button>} />}
     >
       <div className="a7-form">
         <Field label="菜单标识" required={isCreate} hint={isCreate ? "最长 64 位" : "不能修改"} help={isCreate ? "大写字母开头，只用大写字母、数字和下划线。" : undefined} error={err("code")}
@@ -819,15 +1006,38 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
           {(control) => <Input {...control} value={menuName} onChange={(e) => setMenuName(e.target.value)} placeholder="如 角色管理" />}
         </Field>
         {isCreate && (
-          <Field label="上一级" help="不选就是一级菜单；最多两级。" error={pickedParent?.stopped ? "这个一级菜单已停用，选它会被拒绝" : undefined}>
-            {(control) => <Select {...control} aria-label="上一级" value={parentCode} onChange={setParentCode}
-              options={[{ value: "", label: "（一级菜单）" }, ...parentOptions.map((o) => ({ value: o.code, label: o.stopped ? `${o.label} · 已停用` : o.label }))]} />}
+          <Field label="上一级" help={isSuperAdmin ? "不选就是一级菜单；最多两级。" : undefined} error={pickedParent?.stopped ? "这个一级菜单已停用，选它会被拒绝" : undefined}>
+            {(control) => <Select {...control} aria-label="上一级" value={parentCode}
+              onChange={(next) => { if (Boolean(next) !== Boolean(parentCode)) { setRoutePath(""); setRouteTyping(null); } setParentCode(next); }}
+              options={parentChoices} />}
           </Field>
         )}
-        <Field label="页面地址" hint="以 / 开头" error={err("route")} explain={ROUTE_HELP}
-          help={!isCreate && existing?.routePath ? "只用字母、数字、/、_ 或 -。留空不会清掉原地址。" : "只用字母、数字、/、_ 或 -。填错时菜单不会出现在导航里，不会自动生成页面。"}>
-          {(control) => <Input {...control} value={routePath} onChange={(e) => setRoutePath(e.target.value)} placeholder="/platform/xxx" data-mono="" />}
-        </Field>
+        {isChild ? (
+          <Field label="页面地址" required error={err("route") ?? (routeLeft && routeProblem?.kind === "unlisted" ? routeProblem.message : undefined) ?? routeMismatch} explain={PAGE_PICK_HELP}>
+            {/* 框里显示的是已选页面时，点进去先全选，打字就替换它（同 H3「去完成」）。 */}
+            {(control) => <><div
+              onBlur={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setRouteLeft(true); }}
+              onFocus={(event) => { if (routeTyping === null && event.target instanceof HTMLInputElement) event.target.select(); }}
+              onClick={(event) => { if (routeTyping === null && event.target instanceof HTMLInputElement) event.target.select(); }}>
+              <SearchSelect {...control} aria-label="页面地址" aria-required placeholder="搜索页面名称、编号或地址"
+                value={routeTyping ?? (routePath ? onlinePageText(routePath) : "")}
+                onChange={(next) => { setRouteTyping(next); if (routePath) setRoutePath(""); }}
+                options={routeOptions} selected={routePath || undefined} empty="没有匹配的已上线页面"
+                onSelect={(next) => {
+                  setRouteTyping(null); setRoutePath(next);
+                  // 新建时带出这个页面的编号当菜单标识，导航按它找页面。
+                  if (isCreate) setMenuCode(ONLINE_PAGES.get(next)?.item.id ?? menuCode);
+                  if (errorField === "route") { setErrorField(null); setValidationError(""); }
+                }} />
+            </div>
+            {staleKept && <FieldWarning>原地址没有上线，导航不显示它；改选已上线页面后才显示。</FieldWarning>}</>}
+          </Field>
+        ) : (
+          <Field label="页面地址" hint="以 / 开头" error={err("route")} explain={ROUTE_HELP}
+            help={!isCreate && existing?.routePath ? "只用字母、数字、/、_ 或 -。留空不会清掉原地址。" : "只用字母、数字、/、_ 或 -。填错时菜单不会出现在导航里，不会自动生成页面。"}>
+            {(control) => <Input {...control} value={routePath} onChange={(e) => setRoutePath(e.target.value)} placeholder="/platform/xxx" data-mono="" />}
+          </Field>
+        )}
         <div className="rd-form-grid" data-cols="2" data-dense="">
           <Field label="图标名称" hint="最多 64 字" explain={ICON_HELP} help={!isCreate && existing?.icon ? "留空不会清掉原图标名。" : undefined}>
             {(control) => <Input {...control} value={icon} onChange={(e) => setIcon(e.target.value)} placeholder="shield-check" data-mono="" />}
