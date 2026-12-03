@@ -4,7 +4,7 @@
  * 全球网络：8 个中心的占比、延迟和吞吐。一张八行的对照表，每行带占比条，合计是不是 100% 写在表尾。
  * 和主配置同一个版本：单独保存只是把这一块的草稿合进已保存的全量值提交，不带别的块的草稿。
  */
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useState, type Ref, type RefObject } from "react";
 import { Globe2, RefreshCw } from "lucide-react";
 import { BlockState, Button, Change, Explain, Fact, Field, ListTime, Notice, NumberInput, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { parseGlobeDisplay, type GlobeDisplayConfig } from "@/lib/admin/globe-display-config";
@@ -13,6 +13,7 @@ import { pendingH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
 import type { HCtx } from "./types";
+import type { H9ModuleEditor } from "./h9-parts";
 import { businessZone } from "@/lib/admin/business-time";
 import { ConfirmFacts, ModuleToolbar, count, type AppDisplayRead } from "./h9-parts";
 
@@ -43,8 +44,9 @@ function draftsFrom(config: GlobeDisplayConfig): Draft {
     centers: config.centers.map(center => ({ id: center.id, sharePct: shareText(config, center), latencyMs: String(center.latencyMs) })) } as Draft;
 }
 
-export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue }: {
+export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue, onDirty, leaveEditor }: {
   ctx: HCtx; data: H9PublicStatsOverview; refreshing: boolean; onSaved: (next: H9PublicStatsOverview) => void;
+  onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
   /** App 此刻显示的数：各中心在线节点由服务端按 App 同一算法分好，这里只照写。 */
   appDisplay: AppDisplayRead;
   /** 只重读 App 显示的数，不重读主配置。 */
@@ -91,7 +93,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
     return rows;
   };
 
-  const save = () => {
+  const save = (afterSaved?: () => void) => {
     if (locked || conflict || !next || !dirty) return;
     const { registeredUsersAnchorAt: _anchor, ...current } = data.values;
     const rows = diffRows(next);
@@ -134,6 +136,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
             if (result.values.globeDisplay) accept(result.values.globeDisplay);
           }
           ctx.toast("全球网络展示已保存", "success");
+          afterSaved?.();
         } catch (cause) {
           onIssue(cause, change);
           if (!pendingH9Command("main")) {
@@ -147,6 +150,12 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
   };
 
   const saveBlock = blocked ? formatAdminApiError(pendingH9Command("main") ? "H9_ORIGINAL_UNRESOLVED" : "H9_CURRENT_READ_REQUIRED", "H9_SAVE_FAILED") : refreshing ? "正在加载最新数据，读完再保存" : saving ? "正在保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : shareError ? "8 个中心的占比合计要等于 100%" : !next ? "有填错的项，按提示改" : undefined;
+  useEffect(() => { onDirty(canWrite && dirty); }, [canWrite, dirty, onDirty]);
+  useImperativeHandle(leaveEditor, () => ({
+    save,
+    saveBlocked: saveBlock,
+    discard: () => { if (saved) accept(saved); },
+  }));
   const note = refreshing ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : shareError || !next ? "有要改的地方" : "有改动，还没保存";
   const jitter = draft ? h9DraftNumber(draft.latencyJitterMs) : Number.NaN;
   const shareGap = Number((100 - shareTotal).toFixed(2));
@@ -221,7 +230,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={saving || refreshing} onClick={async () => { const result = await onRefresh(); if (result?.values.globeDisplay) accept(result.values.globeDisplay); }}>刷新这一块</Button>
         {canWrite && <>
           <Button size="sm" disabled={!dirty || locked} onClick={() => saved && accept(saved)}>放弃改动</Button>
-          <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} onClick={save}>保存全球网络展示</Button>
+          <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} onClick={() => save()}>保存全球网络展示</Button>
         </>}
       </ModuleToolbar>
     </Panel>

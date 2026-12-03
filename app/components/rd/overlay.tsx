@@ -235,7 +235,7 @@ export interface DrawerNav {
   unavailable?: string;
 }
 
-export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-other", nav, footer, busy = false, wide = false, keepOnControls = false, children, onKeyDown, ...rest }: Omit<ComponentProps<typeof Dialog.Content>, "title"> & {
+export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-other", nav, footer, busy = false, wide = false, keepOnControls = false, children, onKeyDown, onPointerDownOutside, ...rest }: Omit<ComponentProps<typeof Dialog.Content>, "title"> & {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -281,6 +281,8 @@ export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-
             closedByOutsideClick.current = false;
           }}
           onPointerDownOutside={(event) => {
+            onPointerDownOutside?.(event);
+            if (event.defaultPrevented) return;
             const target = event.detail.originalEvent.target;
             if (busy || !dismissesDrawer(target) || keepOnControls && onPageControl(target)) event.preventDefault();
             else {

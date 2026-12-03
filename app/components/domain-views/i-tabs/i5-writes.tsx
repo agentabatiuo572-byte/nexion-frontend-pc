@@ -528,7 +528,7 @@ export function keepDraftForLeaveLink(event: CustomEvent<{ originalEvent: Event 
  * 有未保存内容时拦离开（OP-29）：侧栏、面包屑在点击捕获阶段拦截；命令面板走共用跳转请求；关窗口走浏览器提示；
  * 抽屉不挡列表，换草稿、新建、看别的版本要走 switcher，不能绕过这个框。
  */
-export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefObject<EditorSwitch | null>, hasUnsavedAfterSave?: () => boolean, preparingSave = false) {
+export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefObject<EditorSwitch | null>, hasUnsavedAfterSave?: () => boolean, preparingSave = false) {
   const [phase, setPhase] = useState<"editing" | "asking" | "saving">("editing");
   const asking = phase === "asking";
   const nextAction = useRef<(() => void) | null>(null);
@@ -541,6 +541,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
     setPhase("asking");
   }, { discard: close, getSave: () => save.current });
   useEffect(() => {
+    if (!switcher) return;
     switcher.current = { attempt: (next) => {
       if (asking || nextAction.current || preparingSave) return;
       if (dirty) { nextAction.current = next; setPhase("asking"); }
@@ -557,7 +558,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
     asking,
     keepDraftForLeaveLink,
     otherSaveBlocked: navigation.current?.saveBlocked,
-    registerSave: (action: LeaveSave) => { save.current = action; },
+    registerSave: (action: LeaveSave | undefined) => { save.current = action; },
     /** 普通关闭：只关这个编辑器，不带上次要去的地方。 */
     askClose: () => { if (asking || nextAction.current || preparingSave) return; if (dirty) setPhase("asking"); else close(); },
     stay,
@@ -595,22 +596,24 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
 }
 
 /** saveName 是保存按钮的完整名字（「保存并立即生效」这类不带「后继续」的，OP-29）；不传时是「{saveLabel}后继续」。 */
-export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继续`, saveBlocked, retainSave, onSave }: {
+export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继续`, saveBlocked, retainSave, description, discardName = "放弃改动并返回", onSave }: {
   guard: Pick<ReturnType<typeof useLeaveGuard>, "asking" | "stay" | "discard" | "startSave">
     & Partial<Pick<ReturnType<typeof useLeaveGuard>, "otherSaveBlocked" | "registerSave">>;
   saveLabel?: string; saveName?: string; saveBlocked?: string;
+  description?: string;
+  discardName?: string;
   /** The editor calls saved or cancel when its save continuation settles. */
   retainSave?: boolean;
-  onSave: (saved: LeaveSaveContinuation) => void;
+  onSave?: (saved: LeaveSaveContinuation) => void;
 }) {
-  guard.registerSave?.({ blocked: saveBlocked, run: onSave });
+  guard.registerSave?.(onSave ? { blocked: saveBlocked, run: onSave } : undefined);
   saveBlocked ??= guard.otherSaveBlocked;
   const stayButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   // 弹窗先聚焦外框，等它聚焦完再落到保存按钮；现在不能保存时落到「继续编辑」（CP-69）。
   useEffect(() => {
     if (!guard.asking) return;
-    const timer = window.setTimeout(() => (saveBlocked ? stayButton : saveButton).current?.focus(), 0);
+    const timer = window.setTimeout(() => (!onSave || saveBlocked ? stayButton : saveButton).current?.focus(), 0);
     return () => window.clearTimeout(timer);
     // 只在打开时定一次，之后焦点归操作人。
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -619,12 +622,12 @@ export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继�
   return (
     <Modal title="有未保存的修改" icon={ShieldCheck} onClose={guard.stay} footer={<>
       {/* 危险和主按钮分开放：放弃靠左，继续编辑和保存靠右，和决定区同一种排法（DP-40、VS-25、OP-150）。 */}
-      <Button className="rd-leave-discard" variant="danger-outline" onClick={guard.discard}>放弃改动并返回</Button>
+      <Button className="rd-leave-discard" variant="danger-outline" onClick={guard.discard}>{discardName}</Button>
       <Button ref={stayButton} onClick={guard.stay}>继续编辑</Button>
-      <Button ref={saveButton} variant="primary" disabledReason={saveBlocked} onClick={() => onSave(guard.startSave(retainSave))}>{saveName}</Button>
-    </>}><p>离开后这次的修改不会保留。</p>
+      {onSave && <Button ref={saveButton} variant="primary" disabledReason={saveBlocked} onClick={() => onSave(guard.startSave(retainSave))}>{saveName}</Button>}
+    </>}><p>{description ?? "离开后这次的修改不会保留。"}</p>
       {/* 保存按钮不能点时原因常显，不只放在悬停提示里（OP-126）。 */}
-      {saveBlocked && <Notice tone="warn">现在不能保存：{saveBlocked.replace(/[。.]$/, "")}。</Notice>}</Modal>
+      {onSave && saveBlocked && <Notice tone="warn">现在不能保存：{saveBlocked.replace(/[。.]$/, "")}。</Notice>}</Modal>
   );
 }
 

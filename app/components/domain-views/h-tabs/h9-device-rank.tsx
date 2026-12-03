@@ -4,7 +4,7 @@
  * 设备预估排名：独立的一套设置（自己的读取、版本和保存），和主配置的五块分开放，冲突和结果未知的提醒也分开。
  * 档位表一行一档，占比带比例条，合计是不是 100% 写在表尾。
  */
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type Ref } from "react";
 import { Plus, RefreshCw, Trophy } from "lucide-react";
 import { BlockState, Button, Change, Explain, Fact, Input, Notice, NumberInput, Panel, RatioBar, Segments, StatusTag, Table, TableMessage, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { fetchDeviceRankConfig, prepareDeviceRankConfig, updateDeviceRankConfig } from "@/lib/admin/device-rank-client";
@@ -20,7 +20,7 @@ import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
 import type { HCtx } from "./types";
 import type { RankSnapshot } from "./h9-overview";
-import { AppPreview, ConfirmFacts, H9RecoveryNotice, h9Status, ModuleToolbar, count, saveIssueKind, type SaveIssueKind } from "./h9-parts";
+import { AppPreview, ConfirmFacts, H9RecoveryNotice, h9Status, ModuleToolbar, count, saveIssueKind, type H9ModuleEditor, type SaveIssueKind } from "./h9-parts";
 
 const tierDrafts = (config: DeviceRankConfig): DeviceRankTierDraft[] => config.tiers.map((tier) => ({
   name: tier.name, sharePct: String(tier.sharePct), minTops: String(tier.minTops), maxTops: String(tier.maxTops),
@@ -28,7 +28,9 @@ const tierDrafts = (config: DeviceRankConfig): DeviceRankTierDraft[] => config.t
 
 const tierText = (tier: DeviceRankConfig["tiers"][number]) => `${tier.sharePct}% · ${count(tier.minTops)}–${count(tier.maxTops)} TOPS`;
 
-export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: RankSnapshot) => void }) {
+export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor }: {
+  ctx: HCtx; onData: (snapshot: RankSnapshot) => void; onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
+}) {
   const canWrite = ctx.can("growth_h9_write");
   const [, syncPending] = useReducer(n => n + 1, 0);
   const pending = pendingH9Command("rank");
@@ -75,7 +77,7 @@ export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: Ra
   const dirty = !!data && (enabled !== data.enabled || JSON.stringify(tiers) !== JSON.stringify(data.tiers));
   const locked = !canWrite || !data || loading || saving || conflict || !!pending;
   const change = (index: number, key: keyof DeviceRankTierDraft, value: string) => setRows((current) => current.map((row, i) => i === index ? { ...row, [key]: value } : row));
-  const save = () => {
+  const save = (afterSaved?: () => void) => {
     if (locked || !data || validation || !dirty) return;
     const submitted = { version: data.version, enabled, tiers };
     // 只比较占比和上下界（按顺序），不比较名称：和后端 sameDistribution 同一个口径，只用来写确认框里的一句。
@@ -130,6 +132,7 @@ export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: Ra
           if (recovering) { ctx.openActionConfirm(null); await load(); }
           else accept(saved);
           ctx.toast(`设备预估排名已保存 · 版本 v${saved.version}`, "success");
+          afterSaved?.();
         } catch (cause) {
           const unresolved = pendingH9Command("rank");
           const kind = unresolved ? "unknown" : saveIssueKind(cause, ["DEVICE_RANK_VERSION_CONFLICT"], recovering);
@@ -149,6 +152,12 @@ export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: Ra
   const shareTotal = tiers.reduce((sum, tier) => sum + (Number.isFinite(tier.sharePct) ? Math.round(tier.sharePct * 100) : 0), 0) / 100;
   const shareGap = Number((100 - shareTotal).toFixed(2));
   const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : loading ? "正在加载最新数据，读完再保存" : saving ? undefined : conflict ? issue?.kind === "conflict" ? "排名设置已被别人改过，先刷新这一块" : "这次保存没得到确定结果，先刷新这一块" : !dirty ? "没有改动" : validation || undefined;
+  useEffect(() => { onDirty(canWrite && dirty); }, [canWrite, dirty, onDirty]);
+  useImperativeHandle(leaveEditor, () => ({
+    save,
+    saveBlocked: saving ? "正在保存" : saveBlock,
+    discard: () => { if (data) accept(data); },
+  }));
   const note = loading ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : validation ? validation : "有改动，还没保存";
   const refresh = <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || saving} onClick={() => void load()}>刷新这一块</Button>;
 
@@ -266,7 +275,7 @@ export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: Ra
         {canWrite && data && <>
           <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={rows.length >= 20 ? "最多 20 档" : undefined} disabled={locked} onClick={() => setRows((current) => [...current, { name: "", sharePct: "", minTops: "", maxTops: "" }])}>添加档位</Button>
           <Button size="sm" disabled={locked || !dirty} onClick={() => data && accept(data)}>放弃改动</Button>
-          <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} disabled={!canWrite || !data} onClick={save}>保存设备预估排名</Button>
+          <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} disabled={!canWrite || !data} onClick={() => save()}>保存设备预估排名</Button>
         </>}
       </ModuleToolbar>
     </Panel>

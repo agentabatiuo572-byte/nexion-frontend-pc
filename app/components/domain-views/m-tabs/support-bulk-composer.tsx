@@ -13,6 +13,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { isSupportAccessFailure, isSupportWriteBeforeAuthFailure, refreshSupportAccess } from "@/lib/admin/support-self-session";
 import { mConversationObject } from "@/lib/admin/m-shared-write-recovery";
 import { Modal } from "../design-kit";
+import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
 import { BlockState, Button, Check, Explain, Fact, Facts, Field, Fold, Input, Notice, Pager, RecordList, Select, StatusTag, Steps, Table, Td, Textarea, Th, Tr } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
@@ -108,7 +109,12 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const selectionExpired=Boolean(selection&&Date.parse(selection.expiresAt)<=Date.now());
   const leaveSubmitBlocked=step===1?"名单还没确定":selectionExpired?"名单已过期，请返回选人重新核对":step===2?contentBlocked:undefined;
   // 选了「提交群发后继续」时记下原来的离开动作，提交成功拿到批次才做；没做成就作废。
-  const afterSubmit=useRef<{then:()=>void;returnTo:()=>HTMLElement|null}|null>(null);
+  const afterSubmit=useRef<{then:()=>void;returnTo:()=>HTMLElement|null;submitted?:boolean}|null>(null);
+  useNavigationLeaveGuard(scopeOwner===scopeKey&&(lost.length>0||busy||uploading), ({resume}) => {
+    const from=document.activeElement;
+    setLeaving({action:"放弃改动并返回",then:()=>{onClose();resume();},returnTo:()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current});
+    afterSubmit.current=null;
+  }, {allowOverModal:()=>!asking&&!busy&&!uploading&&!releaseView});
   // 下一次画完后焦点要去的地方（按顺序取第一个看得见、能用的）。
   const focusNext=useRef<(()=>(HTMLElement|null)[])|null>(null);
   // 问的时候焦点落在「提交群发后继续」，现在不能提交时落在「继续编辑」；继续编辑后回到点的那个按钮（CP-69、OP-46）。
@@ -116,7 +122,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   useLayoutEffect(()=>{const want=focusNext.current;if(!want)return;focusNext.current=null;mFocusTarget(...want())?.focus();});
   // 提交成功（拿到批次）才做原来的离开：关群发框或打开所选批次。第 3 步返回、取消、提交失败或结果未知时作废，留在群发框（OP-29）。
   useLayoutEffect(()=>{const next=afterSubmit.current;if(!next)return;
-    if(step===4&&job&&!pending){afterSubmit.current=null;focusNext.current=()=>[next.returnTo(),cancelButton.current];ctx.toast("已提交群发，结果在「圈选群发 › 已提交批次」查看。","success");next.then();return;}
+    if(step===4&&job&&!pending&&next.submitted){afterSubmit.current=null;focusNext.current=()=>[next.returnTo(),cancelButton.current];ctx.toast("已提交群发，结果在「圈选群发 › 已提交批次」查看。","success");next.then();return;}
     if(step!==3||submitFailed||(pending&&!busy))afterSubmit.current=null;
   },[step,job,pending,busy,submitFailed]);
   // 问的时候按 Esc 就是继续编辑（框填过内容时弹窗自己不接 Esc）；开着「提交群发后继续」的原因气泡时先交给气泡（CP-66）。
@@ -480,7 +486,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       if (block) { setError(block); return; }
       if(!recovered)submitted=true;
       const next=recovered?parseBulkJob(recovered.result):record.action&&record.batchId&&record.mutation?await supportEnhancements.bulkMutate(record.batchId,record.action,record.mutation,record.commandKey):await supportEnhancements.bulkCreate(record.payload,record.commandKey);
-      if(saved!==stamp.current)return;commands.forget(record.fingerprint,record.commandKey);setPending(null);setJob({...next,readAt:new Date().toISOString()});setRecoveryBatchId(null);setMutationFailure("");setStep(4);setHistoryOpen(false);setRecipientPage(1);setMutationAction(null);setMutationReason("");setResultRetry(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));
+      if(saved!==stamp.current)return;
+      if(!recover&&!record.action&&afterSubmit.current)afterSubmit.current.submitted=true;
+      commands.forget(record.fingerprint,record.commandKey);setPending(null);setJob({...next,readAt:new Date().toISOString()});setRecoveryBatchId(null);setMutationFailure("");setStep(4);setHistoryOpen(false);setRecipientPage(1);setMutationAction(null);setMutationReason("");setResultRetry(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));
     }catch(e){
       if(saved!==stamp.current)return;
       const status = e instanceof SupportClientError ? e.status === 200 ? e.apiCode : e.status : undefined;
