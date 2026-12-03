@@ -44,9 +44,10 @@ function draftsFrom(config: GlobeDisplayConfig): Draft {
     centers: config.centers.map(center => ({ id: center.id, sharePct: shareText(config, center), latencyMs: String(center.latencyMs) })) } as Draft;
 }
 
-export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue, onDirty, leaveEditor }: {
+export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue, onDirty, leaveEditor, requestRefresh }: {
   ctx: HCtx; data: H9PublicStatsOverview; refreshing: boolean; onSaved: (next: H9PublicStatsOverview) => void;
   onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
+  requestRefresh: (dirty: boolean, run: () => void) => void;
   /** App 此刻显示的数：各中心在线节点由服务端按 App 同一算法分好，这里只照写。 */
   appDisplay: AppDisplayRead;
   /** 只重读 App 显示的数，不重读主配置。 */
@@ -156,6 +157,9 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
     saveBlocked: saveBlock,
     discard: () => { if (saved) accept(saved); },
   }));
+  const refreshBlock = () => requestRefresh(dirty, () => {
+    void onRefresh().then(result => { if (result?.values.globeDisplay) accept(result.values.globeDisplay); });
+  });
   const note = refreshing ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : shareError || !next ? "有要改的地方" : "有改动，还没保存";
   const jitter = draft ? h9DraftNumber(draft.latencyJitterMs) : Number.NaN;
   const shareGap = Number((100 - shareTotal).toFixed(2));
@@ -177,7 +181,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         <p>App「全球网络」页的模拟展示。在线节点总数就是首页数字增长里的在线设备，进行中任务总数就是赚取页任务中心显示的全球作业数（从全球作业基座起算的展示数，不含真实作业），两项都按下面的占比分到 8 个中心。</p>
         <p>占比只决定这两个总数怎么分到 8 个中心，各中心加起来正好等于总数；每小时任务量和延迟按下面的参数模拟。这些都不是实测遥测。</p>
       </>}>
-      {conflict && <Notice tone="warn" title="这块已被别人改过" action={<Button size="sm" disabled={saving || refreshing} onClick={async () => { const result = await onRefresh(); if (result?.values.globeDisplay) accept(result.values.globeDisplay); }}>刷新这一块</Button>}>
+      {conflict && <Notice tone="warn" title="这块已被别人改过" action={<Button size="sm" disabled={saving || refreshing} onClick={refreshBlock}>刷新这一块</Button>}>
         你填的内容还在。刷新会读最新值并放弃这一块没保存的改动，再按最新值重新改。
       </Notice>}
       {!draft ? <Notice tone="warn" title="全球网络还没有配置">这一块暂时读不到，刷新后再看；仍没有就联系值班人员。</Notice> : <>
@@ -227,7 +231,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         {!next && !shareError && <Notice tone="warn">请检查填写范围、整数要求以及上下限顺序。</Notice>}
       </>}
       <ModuleToolbar note={note} tone={dirty && (!!shareError || !next) ? "warn" : undefined}>
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={saving || refreshing} onClick={async () => { const result = await onRefresh(); if (result?.values.globeDisplay) accept(result.values.globeDisplay); }}>刷新这一块</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={saving || refreshing} onClick={refreshBlock}>刷新这一块</Button>
         {canWrite && <>
           <Button size="sm" disabled={!dirty || locked} onClick={() => saved && accept(saved)}>放弃改动</Button>
           <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} onClick={() => save()}>保存全球网络展示</Button>

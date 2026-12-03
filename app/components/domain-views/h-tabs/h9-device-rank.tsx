@@ -28,8 +28,9 @@ const tierDrafts = (config: DeviceRankConfig): DeviceRankTierDraft[] => config.t
 
 const tierText = (tier: DeviceRankConfig["tiers"][number]) => `${tier.sharePct}% · ${count(tier.minTops)}–${count(tier.maxTops)} TOPS`;
 
-export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor }: {
+export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh }: {
   ctx: HCtx; onData: (snapshot: RankSnapshot) => void; onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
+  requestRefresh: (dirty: boolean, run: () => void) => void;
 }) {
   const canWrite = ctx.can("growth_h9_write");
   const [, syncPending] = useReducer(n => n + 1, 0);
@@ -159,7 +160,8 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor }: {
     discard: () => { if (data) accept(data); },
   }));
   const note = loading ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : validation ? validation : "有改动，还没保存";
-  const refresh = <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || saving} onClick={() => void load()}>刷新这一块</Button>;
+  const refreshBlock = () => requestRefresh(dirty, () => void load());
+  const refresh = <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || saving} onClick={refreshBlock}>刷新这一块</Button>;
 
   const recover = (record: H9Command) => {
     const original = record.original;
@@ -204,7 +206,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor }: {
             onClick={() => recover(pending)}>按原操作重试</Button>
         </> }]} />
     : issue?.kind === "conflict"
-      ? <Notice tone="warn" title="保存没成功：排名设置已被别人改过" action={<Button size="sm" disabled={loading} onClick={() => void load()}>刷新这一块</Button>}>这次没有保存。刷新读到最新值后再改，避免盖掉别人的设置。</Notice>
+      ? <Notice tone="warn" title="保存没成功：排名设置已被别人改过" action={<Button size="sm" disabled={loading} onClick={refreshBlock}>刷新这一块</Button>}>这次没有保存。刷新读到最新值后再改，避免盖掉别人的设置。</Notice>
       : issue?.kind === "rejected"
         ? <Notice tone="danger" title="保存被拒">{error} 这次没有保存，按原因改好后再保存。</Notice> : null;
 

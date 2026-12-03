@@ -296,6 +296,18 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const dirty = scalarModuleDirty(module);
   const dirtyModules = MODULES.filter(({ id }) => id === "rank" ? rankDirty : id === "globe" ? globeDirty : scalarModuleDirty(id));
   const otherModulesDirty = dirtyModules.some(({ id }) => id !== module);
+  const [refreshRequest, setRefreshRequest] = useState<{ module: H9Module; run: () => void }>();
+  const requestModuleRefresh = (target: H9Module, moduleDirty: boolean, run: () => void) => {
+    if (moduleDirty) setRefreshRequest({ module: target, run });
+    else run();
+  };
+  const refreshScalarModule = (target: H9Module) => {
+    requestModuleRefresh(target, target === "globe" ? globeDirty : scalarModuleDirty(target), () => {
+      void load(target).then(next => {
+        if (next && target === "globe") globeEditor.current?.discard();
+      });
+    });
+  };
   const leave = useLeaveGuard(canWrite && dirtyModules.length > 0, () => {
     if (data) setEditor(reconcileH9Editor(null, data.values, H9_FIELDS.map(field => field.key)));
     globeEditor.current?.discard();
@@ -581,10 +593,27 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const cards = <H9ModuleCards data={data} failed={!data && !loading} rank={rank} rankUnknown={!!rankPending} module={module} onSelect={setModule} ids={ids} readAt={readAt}
     appJobs={appData && appData.version === data?.version ? appData.activeJobsDisplay : undefined} />;
-  const rankPanel = <div key="rank" hidden={module !== "rank"} {...ids.panel("rank")}><H9DeviceRank ctx={ctx} onData={setRank} onDirty={setRankDirty} leaveEditor={rankEditor} /></div>;
+  const rankPanel = <div key="rank" hidden={module !== "rank"} {...ids.panel("rank")}><H9DeviceRank ctx={ctx} onData={setRank} onDirty={setRankDirty} leaveEditor={rankEditor} requestRefresh={(dirty, run) => requestModuleRefresh("rank", dirty, run)} /></div>;
   const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
   const standaloneEditor = module === "rank" ? rankEditor : module === "globe" ? globeEditor : undefined;
-  const leaveDialog = <LeaveDialog guard={leave} saveName="保存并立即生效"
+  const refreshEditor = refreshRequest?.module === "rank" ? rankEditor : refreshRequest?.module === "globe" ? globeEditor : undefined;
+  const leaveDialog = refreshRequest ? <LeaveDialog
+    intent="refresh"
+    guard={{
+      asking: true,
+      stay: () => setRefreshRequest(undefined),
+      discard: () => { setRefreshRequest(undefined); refreshRequest.run(); },
+      startSave: () => {
+        setRefreshRequest(undefined);
+        return Object.assign(refreshRequest.run, { cancel: () => {} });
+      },
+    }}
+    saveName="保存并立即生效"
+    saveBlocked={refreshEditor ? refreshEditor.current?.saveBlocked : saveBlock}
+    onSave={afterSaved => {
+      if (refreshEditor) refreshEditor.current?.save(afterSaved);
+      else save(undefined, afterSaved);
+    }} /> : <LeaveDialog guard={leave} saveName="保存并立即生效"
     description={otherModulesDirty ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined}
     saveBlocked={standaloneEditor ? standaloneEditor.current?.saveBlocked : saveBlock}
     onSave={otherModulesDirty ? undefined : afterSaved => {
@@ -643,14 +672,14 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   };
 
   const toolbar = (extra?: ReactNode) => <ModuleToolbar note={toolbarNote} tone={dirty && badCount ? "warn" : undefined}>
-    <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading} onClick={() => void load(module)}>刷新这一块</Button>
+    <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading} onClick={() => refreshScalarModule(module)}>刷新这一块</Button>
     {canWrite && extra}
     {canWrite && <Button size="sm" disabled={!dirty || !!pending || saving || loading || !!error} onClick={restoreCurrent}>放弃改动</Button>}
     {canWrite && <Button variant="primary" size="sm" disabledReason={saveBlock} onClick={() => save()}>保存变更</Button>}
   </ModuleToolbar>;
   const defaultsButton = <Button size="sm" disabled={loading || !!error || saving || !!pending} onClick={fillDefaults}>恢复默认</Button>;
 
-  const conflictNotice = conflict && <Notice tone="warn" title="这块已被别人改过" action={<Button size="sm" onClick={() => void load(module)}>刷新这一块</Button>}>
+  const conflictNotice = conflict && <Notice tone="warn" title="这块已被别人改过" action={<Button size="sm" onClick={() => refreshScalarModule(module)}>刷新这一块</Button>}>
     你填的内容还在。刷新会读最新值并放弃这一块没保存的改动，再按最新值重新改，避免盖掉别人的设置。
   </Notice>;
 
@@ -866,7 +895,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     {header}
     {recoveryNotice}
     {issue?.kind === "conflict" && !ctx.confirmOpen && <Notice tone="warn" title={`保存没成功：${moduleLabel(issue.module)}所在的主配置已被别人改过`}
-      action={<Button size="sm" onClick={() => { setModule(issue.module); void load(issue.module); }}>刷新这一块</Button>}>
+      action={<Button size="sm" onClick={() => { setModule(issue.module); refreshScalarModule(issue.module); }}>刷新这一块</Button>}>
       这次没有保存。刷新读到最新值后再改，避免盖掉别人的设置。
     </Notice>}
     {issue?.kind === "rejected" && !ctx.confirmOpen && <Notice tone="danger" title={`保存被拒：${moduleLabel(issue.module)}`}>{issue.message}{/没有保存/.test(issue.message) ? "" : " 这次没有保存，按原因改好后再保存。"}</Notice>}
@@ -881,7 +910,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     {networkModule}
     {jobsModule}
     <div hidden={module !== "globe"} {...ids.panel("globe")}>
-      <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onDirty={setGlobeDirty} leaveEditor={globeEditor} onSaved={next => {
+      <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onDirty={setGlobeDirty} leaveEditor={globeEditor} requestRefresh={(dirty, run) => requestModuleRefresh("globe", dirty, run)} onSaved={next => {
         setData(next); setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key))); setSaveError(null); setReadAt(Date.now());
       }} onRefresh={() => load("globe")} />
     </div>
