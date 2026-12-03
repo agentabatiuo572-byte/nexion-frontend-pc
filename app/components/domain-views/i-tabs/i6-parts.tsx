@@ -9,7 +9,7 @@ import { blankCopiedContentLanguage, englishCopyHint, fillBlankContentLanguage, 
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CircleSlash, EyeOff, Gem, GraduationCap, Plus, Rocket, Shield, Users, Zap, type LucideIcon } from "lucide-react";
-import { Button, Decision, Drawer, Field, InlineRetry, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
+import { Button, Decision, Drawer, Field, InlineRetry, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds, type DiffRow } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare } from "@/lib/admin/i6-amount";
 import { i6HasCopyText } from "@/lib/admin/i6-copy-quality";
@@ -130,6 +130,44 @@ export function mapCourseLanguages(form: CourseForm, required: readonly Operatin
     courseCopyKeys(form, lang).forEach((key, index) => { mapped[key] = values[index]; });
   }
   return mapped;
+}
+
+/**
+ * 改已有课程草稿时改了什么（OP-18、OP-49）：编辑抽屉按它判断有没有改动，确认框按它列前后值，两处同一份。
+ * 两边都按提交时的语言补齐、去掉首尾空白再比，没动过的表单一定相同；只列编辑抽屉里能改的项，值用抽屉里的叫法。
+ */
+export function courseDiffRows(spec: CourseSpec, form: CourseForm, required: readonly OperatingLanguageCode[]): DiffRow[] {
+  const before = mapCourseLanguages(courseFormState(spec), required, "submit");
+  const after = mapCourseLanguages(form, required, "submit");
+  const rows: DiffRow[] = [];
+  const add = (key: string, label: string, show: (value: string) => string) =>
+    rows.push({ key, label, before: show(before[key] ?? ""), after: show(after[key] ?? "") });
+  const text = (value: string) => trimStoredContent(value) || "—";
+  const named = (labels: Record<string, string>) => (value: string) => value ? labels[value] ?? value : "—";
+  for (const { key, label } of LANGS) {
+    add(`title${LANG_FIELD[key]}`, `${label}标题`, text);
+    add(`body${LANG_FIELD[key]}`, `${label}正文`, text);
+  }
+  const questions = Math.max(Number(before.quizCount || 0), Number(after.quizCount || 0));
+  for (let q = 0; q < questions; q += 1) {
+    const name = `第 ${q + 1} 题`;
+    add(`quiz.${q}.id`, `${name}标识`, text);
+    for (const { key, label } of LANGS) add(`quiz.${q}.question${LANG_FIELD[key]}`, `${name}${label}题干`, text);
+    const options = Math.max(Number(before[`quiz.${q}.optionCount`] || 0), Number(after[`quiz.${q}.optionCount`] || 0));
+    for (let o = 0; o < options; o += 1) {
+      for (const { key, label } of LANGS) add(`quiz.${q}.option.${o}.${key}`, `${name}选项 ${o + 1}（${label}）`, text);
+    }
+    add(`quiz.${q}.correctOptionIndex`, `${name}正确答案`, (value) => value.trim() ? `选项 ${Number(value) + 1}` : "—");
+  }
+  add("passScore", "及格分", (value) => value.trim() ? `${Number(value)} 分` : "—");
+  add("retries", "最多重试次数", (value) => value.trim() ? `${Number(value)} 次` : "—");
+  if (spec.mode === "version-create" || spec.mode === "version-edit") add("version", "版本号", text);
+  add("category", "分类", named(CATEGORY_LABEL));
+  add("format", "形式", named(FORMAT_LABEL));
+  add("difficulty", "难度", named(LEVEL_LABEL));
+  add("duration", "预计时长", durationText);
+  add("reward", "学完发", (value) => value.trim() ? `${uvtText(value)} UVT/人` : NO_REWARD);
+  return rows;
 }
 
 type Missing = { key: string; text: string; need?: boolean };
@@ -335,7 +373,10 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
     }));
   };
   const durations = DURATIONS.includes(form.duration) || !form.duration ? DURATIONS : [...DURATIONS, form.duration];
-  const blocked = rangeProblem ?? blockedText(missing);
+  // 改已有的草稿时没有改动不能保存（OP-18）；新建课程和新版本草稿不适用。
+  const unchanged = (spec.mode === "edit" || spec.mode === "version-edit")
+    && courseDiffRows(spec, form, requiredLanguages).every((row) => row.before === row.after);
+  const blocked = rangeProblem ?? blockedText(missing) ?? (unchanged ? "没有改动" : undefined);
   const save = () => onSave(form);
   return (
     <Drawer open={open} onClose={onClose} wide busy={busy} icon={GraduationCap} title={title} sub={sub}

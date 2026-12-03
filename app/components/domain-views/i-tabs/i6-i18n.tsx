@@ -1,5 +1,5 @@
 "use client";
-import { englishCopyHint, isEnglishCopy, mapSingleContentText } from "@/lib/admin/content-language-rules";
+import { englishCopyHint, isEnglishCopy, mapSingleContentText, trimStoredContent } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, INTERFACE_LANGUAGES, type InterfaceLanguageCode, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -14,7 +14,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Archive, BadgeCheck, BookOpen, CircleSlash, Clock3, CodeXml, Eye, EyeOff, FilePen, GraduationCap, History, Languages, ListChecks, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Star, Trash2, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { fetchI6LearningOverview, i6Recovery, i6RetryBlockedReason, pendingI6Commands, queryI6Receipt, retryI6Command, type I6Command, type I6CommandSnapshot, type I18nMessagePairView, type LearningQuizQuestionView, type LearningCourseVersionView, type LearningCourseView } from "@/lib/admin/i-client";
 import type { ActionConfirmReq, ConfirmReq, ICtx } from "./types";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
@@ -46,7 +46,7 @@ import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare, i6RewardChange }
 import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, rangeLockUnverifiedText, rangeRetryUnknownText, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_REASON_TEXT, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
 import { clearRangeLock, knownRangeLock, rememberPendingRangeTicket, rememberRangeLock, canProposeRange, canReleaseExpiredRange, pendingRangeCommand, queryRangeProposal, rangeCommandPermission, rangeRecovery, rangeTerminalInOverview, RangeRejectedError, releaseExpiredRange, releaseRejectedRange, retryRangeDirect, retryRangeProposal, settleRangeCommand, submitRangeDirect, submitRangeProposal, RANGE_OP, type RangeCommand, type RangeTicketResult } from "@/lib/admin/i6-reward-range-commands";
 import { ConflictBar } from "@/app/components/rd/conflict-bar";
-import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, mapCourseLanguages, durationText, NO_REWARD, nsLabel, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
+import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, courseDiffRows, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, mapCourseLanguages, durationText, NO_REWARD, nsLabel, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
 
 /** 查到原审批单时说结论：还在等批准，或已有结果、执行情况到操作记录看。 */
 const ticketText = (ticket: Pick<A2OperationRow, "status">) => ({
@@ -92,7 +92,7 @@ type Course = {
   rewardRaw: string | null;
 };
 type CopyEditor = { mode: "edit" | "fix"; issue?: IntegrityIssue; zh: string; vi: string; en: string; tried: boolean };
-type CourseEditorState = { courseId?: string; spec: CourseSpec; initial?: CourseForm; title: string; sub?: ReactNode; save: (form: CourseForm) => void };
+type CourseEditorState = { courseId?: string; spec: CourseSpec; initial?: CourseForm; title: string; sub?: ReactNode; save: (form: CourseForm, required: readonly OperatingLanguageCode[]) => void };
 
 const MSG_STATUS: Record<string, { text: string; tone: StateTone }> = {
   draft: { text: "草稿", tone: "neutral" }, published: { text: "已发布", tone: "ok" }, archived: { text: "已归档", tone: "done" },
@@ -1577,6 +1577,11 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     <Fact k="测验">{form.quizCount} 题 · {form.passScore} 分及格 · 可重试 {form.retries} 次</Fact>
   </Facts>;
   const draftEffect = <StatusTag tone="neutral" filled>只存草稿</StatusTag>;
+  /** 改已有草稿的确认框：先写是哪门课、哪一版，改了的项列前后值，没改的收进折叠（OP-49、VS-103）。 */
+  const courseEditFacts = (title: string, version: ReactNode, spec: CourseSpec, form: CourseForm, required: readonly OperatingLanguageCode[]) => <div className="rd-stack">
+    <Facts><Fact k="课程">{nexGridBrandText(title)}</Fact><Fact k="版本">{version}</Fact></Facts>
+    <DiffList rows={courseDiffRows(spec, form, required)} restTitle="其余内容" />
+  </div>;
   const courseSpec = (mode: CourseSpec["mode"], current?: CourseSpec["current"]): CourseSpec => ({
     mode, rewardMin: TUTORIAL_REWARD_RANGE?.min, rewardMax: TUTORIAL_REWARD_RANGE?.max, categories: courseCategories, formats: data?.formats, levels: data?.levels, current,
   });
@@ -1623,24 +1628,24 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     }, () => !draftKey || newCourseDrafts.get(owner, draftKey) === saved);
   };
 
-  const editCrsState = (c: Course, saved?: ReturnType<typeof courseDrafts.get>): CourseEditorState => ({ courseId: c.id, spec: courseSpec("edit", {
+  const editCrsState = (c: Course, saved?: ReturnType<typeof courseDrafts.get>): CourseEditorState => { const spec = courseSpec("edit", {
     slug: c.id, category: c.cat, format: c.format, difficulty: c.level, duration: c.duration, reward: c.rewardRaw,
     titleZh: c.titleZh, titleEn: c.titleEn, titleVi: c.titleVi, bodyZh: c.bodyZh, bodyEn: c.bodyEn, bodyVi: c.bodyVi,
     quizQuestions: c.quizQuestions, passScore: c.passScore, retryLimit: c.retryLimit,
     completionCondition: c.completionCondition, rewardEvent: c.rewardEvent,
-  }), title: "编辑课程草稿", sub: `${c.id} · ${c.v}`,
-  save: (form) => confirmI6(`course:${c.id}`, { briefKind: "config",
+  }); return { courseId: c.id, spec, title: "编辑课程草稿", sub: `${c.id} · ${c.v}`,
+  save: (form, required) => confirmI6(`course:${c.id}`, { briefKind: "config",
     action: <>编辑课程草稿 · {nexGridBrandText(c.title)}</>,
     title: "保存课程草稿",
     detail: <>只有草稿可以编辑；别人刚改过时，会先让你核对再保存。</>,
     effect: draftEffect,
     courseRange: { draftReward: form.reward }, confirmLabel: "保存草稿",
     statedBrief: { impact: "更新这门课的草稿，用户看不到。", check: "三种语言和测验核对过。" },
-    facts: courseDraftFacts(form, <Fact k="版本">{c.v}</Fact>),
+    facts: courseEditFacts(c.title, c.v, spec, form, required),
     amplifies: false,
     run: async (reason) => saveCourseDraft(actions.updateI7CourseDraft(c.id, await submittedCourse(courseSpec("edit"), form, c.revision), reason, { course: data?.courses.find(row => row.id === c.id) }), `${nexGridBrandText(c.title)} 草稿已更新`,
       () => courseDrafts.consume(session?.adminId, `course-draft:${c.id}`, saved)),
-  }) });
+  }) }; };
   const reopenedCourse = (key: string, spec: CourseSpec, revision?: number): CourseForm | undefined => {
     const saved = courseDrafts.get(session?.adminId, key);
     if (!saved) return;
@@ -1747,22 +1752,23 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     });
   };
 
-  const editCourseVersionState = (c: Course, row: LearningCourseVersionView, saved?: ReturnType<typeof courseDrafts.get>): CourseEditorState => ({
-    courseId: c.id, spec: courseSpec("version-edit", courseCurrent(c, row.version, row.payload)), title: "编辑版本草稿", sub: `${nexGridBrandText(c.title)} · ${row.version}`,
-    save: (form) => confirmI6(`course:${c.id}`, { briefKind: "config",
+  const editCourseVersionState = (c: Course, row: LearningCourseVersionView, saved?: ReturnType<typeof courseDrafts.get>): CourseEditorState => {
+    const spec = courseSpec("version-edit", courseCurrent(c, row.version, row.payload));
+    return { courseId: c.id, spec, title: "编辑版本草稿", sub: `${nexGridBrandText(c.title)} · ${row.version}`,
+    save: (form, required) => confirmI6(`course:${c.id}`, { briefKind: "config",
       action: <>编辑课程版本草稿 · {nexGridBrandText(c.title)} {row.version}</>,
       title: "保存版本草稿",
       detail: <>英文和运营区域语言的正文与测验须填写完整。别人刚改过时，会先让你核对再保存。</>,
       effect: draftEffect,
       courseRange: { draftReward: form.reward }, confirmLabel: "保存草稿",
       statedBrief: { impact: `更新 ${row.version} 草稿；线上版本不变。`, check: "三种语言和测验核对过。" },
-      facts: courseDraftFacts(form, <Fact k="版本">{row.version}（草稿）</Fact>),
+      facts: courseEditFacts(c.title, `${row.version}（草稿）`, spec, form, required),
       amplifies: false,
       run: async (reason) => saveCourseDraft(
         actions.updateI7CourseVersion(c.id, row.version, await submittedCourse(courseSpec("version-edit"), form, row.revision), reason, { courseVersion: row }), `${nexGridBrandText(c.title)} ${row.version} 草稿已更新`,
         () => courseDrafts.consume(session?.adminId, `version-draft:${c.id}:${row.version}`, saved)),
     }),
-  });
+  }; };
   const editCourseVersion = async (c: Course, row: LearningCourseVersionView) => {
     await editorOpening.run(`edit-course-version:${c.id}:${row.version}`, async () => {
       const required = await getRequiredContentLanguages();
@@ -2311,7 +2317,13 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     const smIssues = sm ? openIssues.filter((issue) => issue.cnt > 0 && issue.samples.includes(sm.messageKey)) : [];
     const compareTarget = messageVersions.find((row) => row.version === compareVersion);
     const editorMissing = copyEditor && sm ? copyFormMissing(sm.placeholders ?? [], copyEditor, requiredLanguages) : [];
-    const editorBlocked = blockedText(editorMissing);
+    // 没有改动不能保存（OP-18）。归档的词条要存一版草稿才回到草稿，原文照存也是一次改动，不拦。
+    const editorUnchanged = !!copyEditor && !!sm && sm.status !== "archived" && (() => {
+      const stored = mapSingleContentText({ zh: langValue(sm, "zh"), en: langValue(sm, "en"), vi: langValue(sm, "vi") }, requiredLanguages, "submit");
+      const submitted = mapSingleContentText(copyEditor, requiredLanguages, "submit");
+      return LANGS.every(({ key }) => trimStoredContent(stored[key]) === trimStoredContent(submitted[key]));
+    })();
+    const editorBlocked = blockedText(editorMissing) ?? (editorUnchanged ? "没有改动" : undefined);
     const startEdit = async (mode: CopyEditor["mode"], issue?: IntegrityIssue) => {
       const target = issue && !issue.samples.includes(sm?.messageKey ?? "")
         ? issue.samples.map(key => MESSAGES.find(message => message.messageKey === key)).find(Boolean)
@@ -2881,6 +2893,6 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       // 去处理课程时范围抽屉关上、拟改值留在待处理面板「草稿已保留」（04 ⑦），回来按 §3d N2 核对。
       onOpenCourse={(course) => void openRangeCourse(course)} />}
     <CourseEditor rangeProblem={rangeData === null ? "单课奖励范围没加载出来。" : rangeReadProblem} onRetryRange={retryRangeRead} retryingRange={contentLoading} open={!!courseEditor} requiredLanguages={requiredLanguages} spec={courseEditor ? { ...courseEditor.spec, rewardMin: rangeData?.min, rewardMax: rangeData?.max } : null} initial={courseEditor?.initial} title={courseEditor?.title ?? ""} sub={courseEditor?.sub}
-      onClose={() => setCourseEditor(null)} onSave={(form) => courseEditor?.save(form)} />
+      onClose={() => setCourseEditor(null)} onSave={(form) => courseEditor?.save(form, requiredLanguages)} />
   </>;
 }

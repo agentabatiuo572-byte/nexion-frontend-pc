@@ -617,12 +617,8 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   const adjustCap = (tier: TierK, cap: string, restored?: I3CapCommand) => openActionConfirm({ briefKind: "config",
     action: <>调整通知保留数量 · {I3_TIER_STATE[tier]?.[0] ?? "未知"}</>,
     title: `调整${I3_TIER_STATE[tier]?.[0] ?? "未知"}优先级保留上限`,
-    detail: (
-      <>
-        <span className="rd-keep">当前 <b>{cap}</b>。</span><span className="rd-keep">批准执行时按新上限立刻清理，未读的也删；</span><span className="rd-keep">调高不恢复已删的。</span>
-        {tier === "low" && <span className="rd-keep">低优先级超过 48 小时的也会删。</span>}
-      </>
-    ),
+    // 现在值在改值块里、清理后果在影响句里，说明只补低优先级的 48 小时规则（VS-105）。
+    detail: tier === "low" ? "低优先级超过 48 小时的也会删。" : "",
     effect: <StatusTag tone="progress" filled explain="另一位超级管理员在「操作记录与审批」批准后才执行；批准前上限不变。">批准后生效</StatusTag>,
     completionCopy: "另一位超级管理员在「操作记录与审批」批准后执行；批准前上限不变。",
     statedBrief: {
@@ -646,6 +642,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       min: 1,
       max: 10000,
       step: 1,
+      disallowCurrent: true,
       hint: "1–10000 的整数",
       preview: (value) => capPreview(tier, cap.match(/\d+/)?.[0] ?? "", value),
     },
