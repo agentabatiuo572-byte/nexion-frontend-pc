@@ -4,13 +4,14 @@ import { Clock3, Inbox, RefreshCw, ShieldCheck, Smartphone } from "lucide-react"
 import { ListTime, BlockState, Button, Cell, Change, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, IconButton, Input, Modal, Notice, Panel, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr } from "@/app/components/rd";
 import { focusFrame } from "@/app/components/rd/block-state";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { PhoneApiError, fetchPhoneOverview, fetchPhoneRequests, fetchPhoneHistory, fetchPhoneOperation, pendingPhoneCommands, modelLockCommandRecords, preparePhoneCommand, submitPhoneCommand, recoverPhoneCommand, type PendingPhoneCommand } from "@/lib/admin/phone-replacement-client";
 import { PHONE_GRANT, PHONE_REVOKE, phoneLabel, phoneStatusHint, phoneStatusLabel, phoneCommandAllowed, record, type PhoneBinding, type PhoneCommand, type PhoneOverview, type PhonePage, type PhoneRequest, type PhoneReceipt, type PhoneVerification } from "@/lib/admin/phone-replacement-contract";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { PhoneFacts, PhoneIdentifier, PhoneReceiptView, phoneTime } from "../phone-replacement-receipt";
+import { TechInfo } from "../recovery-panel";
 
 const historyReceiptTypes = ["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"];
 import { PhoneModelLockSection, type PhoneReadAccess, type UpdatePhoneReadAccess } from "./phone-model-lock-section";
@@ -403,6 +404,9 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
       {conflictInstall[0] !== conflictInstall[1] && <Fact k="绑定安装"><Change from={<span data-mono>{conflictInstall[0]}</span>} to={<span data-mono>{conflictInstall[1]}</span>} settled /></Fact>}
       {conflictTime[0] !== conflictTime[1] && <Fact k="最近绑定时间"><Change from={conflictTime[0]} to={conflictTime[1]} settled /></Fact>}
     </Facts>;
+    // 确认框里的对象写运营在申请记录里看到的申请号；撤销时写这条特批来自哪张申请（本页读到时）和特批号。内部的申请标识和绑定版本不常显（TX-16、OP-154）。
+    const confirmRequestId = confirm?.type === "PHONE_GRANT_REVOKE" ? activeGrant?.grantId === confirm.target ? activeGrant.requestId : undefined : confirm?.target;
+    const confirmRequest = confirmRequestId ? requests?.items.find(row => row.requestId === confirmRequestId) ?? (overview?.pendingRequest?.request.requestId === confirmRequestId ? overview.pendingRequest.request : undefined) : undefined;
     const confirmLabel = confirm?.type === "PHONE_VERIFY" ? "确认核实关联记录" : confirm?.type === "PHONE_REQUEST_CLOSE" ? "不予授予并关闭申请" : confirm?.type === "PHONE_GRANT_REVOKE" ? "确认撤销授权" : "确认一次授权";
     return <div ref={workspace} className="c5-phone-workspace" data-proof="c5-phone-replacement" aria-label="手机绑定与一次性特批">
       {error && <Notice tone="warn">{error}</Notice>}
@@ -465,9 +469,10 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
           {conflictDiff}
         </div>}
         {!conflictFinal && <>
-          <Facts><Fact k="用户">{userLabel}</Fact><Fact k="确认对象">{confirm.target}</Fact>{confirm.type === "PHONE_GRANT_ISSUE" && <><Fact k="目标安装">{selection?.targetInstallationId}</Fact><Fact k="绑定版本">{selection?.bindingVersion}</Fact><Fact k="次数豁免">{waiveCount ? "是" : "否"}</Fact><Fact k="间隔豁免">{waiveInterval ? "是" : "否"}</Fact><Fact k="有效范围">24 小时、一次使用，须用户回 App 主动确认</Fact></>}{confirm.type === "PHONE_VERIFY" && <Fact k="客服会话引用">{selection?.supportRef}</Fact>}</Facts>
+          <Facts><Fact k="用户">{userLabel}</Fact>{confirmRequest && <Fact k="申请号"><span data-mono>{confirmRequest.requestNo}</span></Fact>}{confirm.type === "PHONE_GRANT_REVOKE" && <><Fact k="特批号"><span data-mono>{confirm.target}</span></Fact>{activeGrant?.grantId === confirm.target && <Fact k={`有效期至（${businessZone().label}）`}>{phoneTime(activeGrant.expiresAt)}</Fact>}</>}{confirm.type === "PHONE_GRANT_ISSUE" && <><Fact k="目标安装"><span data-mono>{selection?.targetInstallationId}</span></Fact><Fact k="次数豁免">{waiveCount ? "是" : "否"}</Fact><Fact k="间隔豁免">{waiveInterval ? "是" : "否"}</Fact><Fact k="有效范围">24 小时、一次使用，须用户回 App 主动确认</Fact></>}{confirm.type === "PHONE_VERIFY" && <Fact k="客服会话引用">{selection?.supportRef}</Fact>}</Facts>
           <Notice tone="warn">{confirm.type === "PHONE_VERIFY" ? "请人工核对申请与关联客服会话。核实不会发送客服消息。" : confirm.type === "PHONE_REQUEST_CLOSE" ? "关闭申请后，不向此申请签发特批。" : confirm.type === "PHONE_GRANT_REVOKE" ? "仅撤销仍有效且未使用的授权，不能撤回已完成的换机。" : "仅豁免所选次数或间隔限制，不直接绑定或激活手机。"}</Notice>
           <Field label="操作理由" required hint="至少 8 字" error={reason && (reason.trim().length < 8 || reason.trim().length > 200) ? "请填写 8–200 字的理由" : undefined}><Textarea value={reason} disabled={busy || !!conflictBlock} onChange={event => setReason(event.target.value)} rows={3} count={`${reason.trim().length}/200`} /></Field><Check checked={confirmed} disabled={busy || !!conflictBlock} onChange={event => setConfirmed(event.target.checked)} label="我已核对用户、对象及上述影响，明确确认此操作" />
+          {confirm.type === "PHONE_GRANT_ISSUE" && selection && <TechInfo rows={[{ k: "绑定版本", v: selection.bindingVersion }]} />}
         </>}
         {confirmError && <Notice tone="danger" title="提交没有成功">{confirmError}</Notice>}
       </Modal>}
