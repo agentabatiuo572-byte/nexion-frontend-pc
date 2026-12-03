@@ -617,12 +617,12 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   const adjustCap = (tier: TierK, cap: string, restored?: I3CapCommand) => openActionConfirm({ briefKind: "config",
     action: <>调整通知保留数量 · {I3_TIER_STATE[tier]?.[0] ?? "未知"}</>,
     title: `调整${I3_TIER_STATE[tier]?.[0] ?? "未知"}优先级保留上限`,
-    // 现在值在改值块里、清理后果在影响句里，说明只补低优先级的 48 小时规则（VS-105）。
-    detail: tier === "low" ? "低优先级超过 48 小时的也会删。" : "",
+    // 现在值和本档调高调低的后果在改值块里；批准后清理对所有档位一起跑，范围和 48 小时规则写在常显的影响句里（VS-105）。
+    detail: "",
     effect: <StatusTag tone="progress" filled explain="另一位超级管理员在「操作记录与审批」批准后才执行；批准前上限不变。">批准后生效</StatusTag>,
     completionCopy: "另一位超级管理员在「操作记录与审批」批准后执行；批准前上限不变。",
     statedBrief: {
-      impact: "调低：批准执行时立刻删掉每位用户这一档超出上限的旧通知，未读的也删。调高：以后多留，已删的不恢复。",
+      impact: "批准执行时，按各档上限（这一档用新值）把所有用户的通知清理一遍，不只这一档：没锁定的档位超出上限的旧通知立刻删除，低优先级超过 48 小时的也删，未读的也删。",
       check: "会删多少条这页读不到。",
     },
     facts: (
@@ -1453,8 +1453,8 @@ function capPreview(tier: TierK, now: string, value: string): ReactNode {
   const current = Number(now);
   if (!value || !Number.isInteger(next) || !Number.isFinite(current)) return undefined;
   const name = `${TIER[tier].label}优先级`;
-  if (next < current) return `调低到 ${next} 条：批准执行时，每位用户的${name}通知只留最新 ${next} 条，多出的立刻删除，未读的也删。会删多少条这页读不到。`;
-  if (next > current) return `调高到 ${next} 条：以后每位用户多留一些；已经删掉的不会恢复。`;
+  if (next < current) return `调低到 ${next} 条：每位用户的${name}通知只留最新 ${next} 条，多出的在批准执行时删除。`;
+  if (next > current) return `调高到 ${next} 条：每位用户的${name}通知以后最多留 ${next} 条，已经删掉的不会恢复。`;
   return "和现在一样，提交会被拒绝。";
 }
 
