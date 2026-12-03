@@ -14,7 +14,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Archive, BadgeCheck, BookOpen, CircleSlash, Clock3, CodeXml, Eye, EyeOff, FilePen, GraduationCap, History, Languages, ListChecks, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Star, Trash2, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { fetchI6LearningOverview, i6Recovery, i6RetryBlockedReason, pendingI6Commands, queryI6Receipt, retryI6Command, type I6Command, type I6CommandSnapshot, type I18nMessagePairView, type LearningQuizQuestionView, type LearningCourseVersionView, type LearningCourseView } from "@/lib/admin/i-client";
 import type { ActionConfirmReq, ConfirmReq, ICtx } from "./types";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
@@ -110,6 +110,12 @@ const issueName = (issue: { code: string; kind: string }) => ISSUE_NAME[issue.co
 const approvalValue = (value: string) => (value.replace(/\bNEX\b/g, "UVT").replace(/ · published · /g, " 在线 · ").replace(/ · draft · /g, " 草稿 · ").replace(/ · ready · /g, " 草稿 · ").replace(/ · archived · /g, " 已下架 · "));
 const msgStatus = (status?: string) => MSG_STATUS[status ?? ""] ?? { text: "状态未知", tone: "warn" as StateTone };
 const langValue = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, lang: Lang) => message[lang] ?? "";
+/** 存三语草稿、保存修复的确认框：改了的语言列前后值，没改的收进折叠（OP-49、VS-103）。两边都按提交时的语言补齐、去掉首尾空白再比，和编辑抽屉判断「没有改动」同一口径。 */
+const copyDiffRows = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, form: Pick<CopyEditor, "zh" | "en" | "vi">, required: readonly OperatingLanguageCode[]): DiffRow[] => {
+  const stored = mapSingleContentText({ zh: langValue(message, "zh"), en: langValue(message, "en"), vi: langValue(message, "vi") }, required, "submit");
+  const submitted = mapSingleContentText(form, required, "submit");
+  return LANGS.map(({ key, label }) => ({ key, label, before: trimStoredContent(stored[key]) || "—", after: trimStoredContent(submitted[key]) || "—" }));
+};
 const missingLangs = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, required: readonly OperatingLanguageCode[]) =>
   LANGS.filter((item) => required.includes(item.key) && !i6HasCopyText(langValue(message, item.key)));
 const count = (value: number) => value.toLocaleString("en-US");
@@ -1181,8 +1187,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       confirmLabel: "保存草稿",
       facts: <div className="rd-stack">
         <Facts><Fact k="文案键">{selectedMessage.messageKey}</Fact><Fact k="基于">{selectedMessage.version} · {statusLabel(selectedMessage.status)}</Fact></Facts>
-        <CompareRows beforeLabel={`现在 ${selectedMessage.version}`} afterLabel="保存后的草稿"
-          rows={LANGS.map((item) => ({ key: item.key, label: item.label, before: langValue(selectedMessage, item.key), after: mapSingleContentText(form, requiredLanguages, "submit")[item.key] }))} />
+        <DiffList rows={copyDiffRows(selectedMessage, form, requiredLanguages)} restTitle="其余语言" />
       </div>,
       amplifies: false,
       run: async (reason) => {
@@ -1289,9 +1294,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       statedBrief: { impact: "存成草稿并重算这类问题，App 里的文字不变。", check: "核对修的是哪一条文案。" },
       confirmLabel: "保存修复",
       facts: selectedMessage && <div className="rd-stack">
-        <Facts><Fact k="问题">{issueName(issue)} · {count(issue.cnt)} 处</Fact><Fact k="修哪一条">{selectedMessage.messageKey}</Fact></Facts>
-        <CompareRows beforeLabel={`现在 ${selectedMessage.version}`} afterLabel="修复后的草稿"
-          rows={LANGS.map((item) => ({ key: item.key, label: item.label, before: langValue(selectedMessage, item.key), after: mapSingleContentText(form, requiredLanguages, "submit")[item.key] }))} />
+        <Facts><Fact k="问题">{issueName(issue)} · {count(issue.cnt)} 处</Fact><Fact k="修哪一条">{selectedMessage.messageKey}</Fact><Fact k="基于">{selectedMessage.version} · {statusLabel(selectedMessage.status)}</Fact></Facts>
+        <DiffList rows={copyDiffRows(selectedMessage, form, requiredLanguages)} restTitle="其余语言" />
       </div>,
       amplifies: false,
       run: async (reason) => {
