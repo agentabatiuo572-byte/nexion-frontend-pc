@@ -21,7 +21,7 @@ import { PromotionRefundImpact } from "../promotion-refund-impact";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
-import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope } from "../advisor-scope";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorScope } from "../advisor-scope";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
@@ -211,7 +211,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
         <span>{ctx.e4ReadAt ? `${ctx.e4ReadAt} 加载（${businessZone().label}）· ` : ""}切回这页时自动加载</span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshE4()}>刷新</Button>
       </span>}
-      readOnly={ctx.canWriteE4 || ctx.canRefundE4 ? undefined : "你只能查看；处理订单需要对应的修改权限"} />
+      readOnly={ctx.canWriteE4 || ctx.canRefundE4 ? undefined : scope ? scopeReadOnlyText(scope) : "你只能查看；处理订单需要对应的修改权限"} />
 
     <FundRecoveryPanel
       link={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=E">到操作记录与审批核对</Link> : undefined}
@@ -269,9 +269,9 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
 
     <StatBand label="订单汇总">
       <Stat tone="role-2" icon={Workflow} label="进行中订单" value={flowCount ?? "—"} unit={flowCount === undefined ? undefined : "单"}
-        sub={countState} explain="已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、下单日期和专属客服变，不随下方状态筛选变。" />
+        sub={countState} explain={`已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
       <Stat icon={AlertTriangle} iconTone={failedCount ? "danger" : undefined} tone={failedCount ? "danger" : undefined} label="失败订单" value={failedCount ?? "—"} unit={failedCount === undefined ? undefined : "单"}
-        sub={countState} explain="支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、下单日期和专属客服变，不随下方状态筛选变。" />
+        sub={countState} explain={`支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
     </StatBand>
 
     <FilterBar
