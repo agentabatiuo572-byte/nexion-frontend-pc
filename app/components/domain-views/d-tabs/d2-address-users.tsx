@@ -63,8 +63,10 @@ function BindingTag({ binding }: { binding: Binding }) {
 function RelationCell({ record }: { record: WithdrawalAddressUser }) {
   const bindings = addressBindings(record.relations);
   const [first, ...rest] = bindings;
-  const withdrawn = record.relations.some((relation) => relation.type === "WITHDRAWN");
-  const withdrawalText = withdrawn ? `提现 ${record.withdrawalCount} 笔，${PAID} ${record.paidWithdrawalCount} 笔` : "没向这个地址提现";
+  const withdrawnNetworks = [...new Set(record.relations.filter((relation) => relation.type === "WITHDRAWN").map((relation) => networkText(relation.network)))];
+  const withdrawn = withdrawnNetworks.length > 0;
+  // 提现关系也按网络给（B217 第 3 条），笔数后面写网络，只提现过、没绑定过的用户也能看到是哪条网络。
+  const withdrawalText = withdrawn ? `提现 ${record.withdrawalCount} 笔（${withdrawnNetworks.join("、")}），${PAID} ${record.paidWithdrawalCount} 笔` : "没向这个地址提现";
   const lastWithdrawal = withdrawn && record.lastWithdrawalAt ? `，最近 ${businessListTime(record.lastWithdrawalAt).short}` : "";
   return <Cell title={[...bindings.map(bindingText), withdrawn ? `向这个地址${withdrawalText}${lastWithdrawal}` : withdrawalText].join("\n")}
     main={first ? <span className="d2-addr-rel">
