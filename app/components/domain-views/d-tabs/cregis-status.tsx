@@ -1232,7 +1232,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
         sources={availableClaimSources}
         lowAmountReviewPending={!!(claim?.cid && findOpenReviewCase(claim.cid))}
         lowAmountLookupNote={reviewLookup?.source.kind === "low-amount"
-          ? reviewLookup.status === "searching" ? "正在查找待复核工单" : reviewLookup.message : undefined}
+          ? reviewLookup.status === "searching" ? "正在查找复核工单" : reviewLookup.message : undefined}
         lowAmountLookupBusy={reviewLookup?.source.kind === "low-amount" && reviewLookup.status === "searching"}
         onLowAmountReview={(source) => {
           if (!canManage || readBlock || !source.dust || !source.cid || !source.network) return;
