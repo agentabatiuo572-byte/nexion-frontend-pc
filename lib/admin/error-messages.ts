@@ -2355,6 +2355,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   B1_COVERAGE_REDLINE: "覆盖率没有达到资金红线或读取不可靠，本次按规则改发 UVT 安慰奖。",
   DAILY_BUDGET_EXHAUSTED: "今天剩余真钱奖预算不足，本次按规则改发 UVT 安慰奖；请核对预算和已发记录。",
   PROMOTION_PERMISSION_DENIED: "当前账号没有这项促销操作的权限，请核对对应动作授权；原操作记录继续保留供查询。",
+  PROMOTION_MAKER_CHECKER_REQUIRED: "本次操作未执行。请由未参与创建、编辑或提交这一版的另一位有权限的管理员审核。发布人不能是审核人。换人后仍无法操作，请联系值班人员核对操作记录。",
   PROMOTION_LIST_SNAPSHOT_UNAVAILABLE: "当前活动列表快照没有读到，请保留筛选条件并重新查询。",
   PROMOTION_INVENTORY_MODE_UNAVAILABLE: "赠品库存模式没有可靠读取，不能确认可发数量；请重新读取商品和库存。",
   PROMOTION_REPORT_GROUP_INVALID: "报表分组不符合要求，请选择设备、模板或受益角色后重新查询。",

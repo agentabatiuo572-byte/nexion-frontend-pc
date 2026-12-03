@@ -366,6 +366,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-timeline-content { min-width: 0; overflow-wrap: anywhere; }
 .rd-timeline-event, .rd-timeline-detail { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 400; color: var(--rd-text); }
 .rd-timeline-detail { color: var(--rd-text-2); }
+.rd-timeline-actor { color: var(--rd-text); }  /* 传了账号的操作人：名字用正文色，后面的账号是灰色小字（ST-76，同 AdvisorName 的「名字 · 账号」） */
 .rd-list-time { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }  /* 列表时间是次要信息：短格式、辅助字号、弱文字色（ST-76、TX-26） */
 .rd-list-time[data-primary] { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: inherit; }  /* 时间是这条记录的主键时用正文字号，颜色跟所在行（ST-76） */
 .rd-record-meta { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); margin-top: var(--rd-space-1); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); overflow-wrap: anywhere; }
