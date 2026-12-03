@@ -210,8 +210,9 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const currentRole = useAdminAuth((s) => s.session?.role ?? s.role);
   const currentAdminId = useAdminAuth((s) => s.session?.adminId ?? 0);
   const authorities = useAdminAuth((s) => s.session?.authorities);
+  const readModes = useAdminAuth((s) => s.session?.supportReadModes);
   const actorStamp = useAdminAuth((state) => `${adminShellSessionKey(state.session)}:${state.authEpoch}`);
-  const [managementScope, setManagementScope] = useState<{ actorStamp: string; mode: string } | null>(null);
+  const [managementScope, setManagementScope] = useState<{ actorStamp: string; mode: string; groupCount: number } | null>(null);
   const currentRoleKey = String(currentRole);
   const categories = parseParamArray<SessionCategory>(pget(CATEGORY_LIST_KEY), []).filter(category => category.type !== "support");
   const scripts = parseParamArray<AdvisorScript>(pget(SCRIPT_LIST_KEY), []);
@@ -267,27 +268,32 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const agentPageAvailable = Boolean(agentPageData) && !agentPageLoading && !agentPageError && hasM1ReadAuthority && pget("I.support.agentsAvailable") === "1";
   const hasM5WriteAuthority = isSuperAdmin || Boolean(authorities?.includes("service_m5_write"));
   const isContentOperator = currentRoleKey === "content";
-  const isSupportM5Supervisor = currentRoleKey === "support" && isSupportSupervisor(managementScope?.actorStamp === actorStamp ? managementScope.mode : null);
+  const confirmedScope = managementScope?.actorStamp === actorStamp ? managementScope : null;
+  const isSupportM5Supervisor = currentRoleKey === "support" && isSupportSupervisor(confirmedScope?.mode ?? null);
   const canManageM5Content = hasM5WriteAuthority && (isSuperAdmin || isContentOperator || isSupportM5Supervisor);
   const canManageM5Operations = hasM5WriteAuthority && (isSuperAdmin || isSupportM5Supervisor);
   const canManageSupportSeats = (isSuperAdmin || Boolean(authorities?.includes("service_m1_write")))
     && (isSuperAdmin || isSupportM5Supervisor);
+  const poolPathReachable = reach("/service/scripts") && reach("/service/overview", "service_m1_read") && readModes?.length !== 0;
+  const showPoolLink = poolPathReachable && (confirmedScope?.mode === "ALL"
+    || confirmedScope?.mode === "MANAGED" && (confirmedScope.groupCount > 0 || readModes?.includes("PERSONAL")));
+  const readManagementScope = hasM1ReadAuthority && currentRoleKey === "support" || Boolean(releasingBinding && poolPathReachable);
   const profileRestriction = (agent: MSupportAgent) => isSuperAdmin ? undefined
     : agent.adminId === currentAdminId ? displayAdminError(new Error("SUPPORT_SEAT_ASSIGNMENT_SELF_FORBIDDEN"))
       : agent.seatType === "MANAGER" ? displayAdminError(new Error("SUPPORT_SEAT_MANAGER_ASSIGNMENT_SUPER_ONLY")) : undefined;
   useEffect(() => {
     setManagementScope(null);
-    if (!hasM1ReadAuthority || currentRoleKey !== "support" || !currentAdminId) return;
+    if (!readManagementScope || !currentAdminId) return;
     const controller = new AbortController();
     supportAnalyticsClient.query({ view: "OVERVIEW", pageSize: 1, signal: controller.signal })
       .then((result) => {
         const current = useAdminAuth.getState();
         if (!controller.signal.aborted && actorStamp === `${adminShellSessionKey(current.session)}:${current.authEpoch}`)
-          setManagementScope({ actorStamp, mode: result.scopeSummary.mode });
+          setManagementScope({ actorStamp, mode: result.scopeSummary.mode, groupCount: result.scopeSummary.groups.length });
       })
       .catch(() => { /* A denied or unavailable scope grants no management qualification. */ });
     return () => controller.abort();
-  }, [actorStamp, hasM1ReadAuthority, currentRoleKey, currentAdminId]);
+  }, [actorStamp, readManagementScope, currentAdminId]);
   const sessionTemplatesAvailable = pget("I.session.templatesAvailable") === "1" && !needsRead && !ctx.contentLoading;
   const policyDisplay = (field: string) => sessionTemplatesAvailable && compactSupportBoardValue(pget(POLICY_KEY(field)), "count") !== "-" ? pget(POLICY_KEY(field)) : "-";
   // M-48: show delays in seconds ("1.5 秒"), not raw milliseconds.
@@ -917,7 +923,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     <>
       <M5PendingWrites rows={[...pendingRows, ...bindingRows]} />
       {releasingBinding && <MReleaseModal target={{ action: releasingBinding.name, object: releasingBinding.change, createdAt: releasingBinding.record.createdAt, rejection: releasingBinding.record.replayRejection }}
-        where="被拒说明不了原操作有没有生效。" next={reach("/service/overview", "service_m1_read") && <>还在等分配的客户可以手动分：<a className="rd-link" href="/service/overview?view=pool">到客服工作台「待分配」</a></>} onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
+        where="被拒说明不了原操作有没有生效。" next={showPoolLink && <>还在等分配的客户可以手动分：<a className="rd-link" href="/service/overview?view=pool">到客服工作台「待分配」</a></>} onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
           const released = ctx.releaseRejectedSharedWrite(releasingBinding.record);
           setReleasingBinding(undefined);
           // 旧绑定入口已下线：解除只清本标签页的记录，不说「可以重新提交」（OP-83、OP-152）。
