@@ -484,7 +484,8 @@ export default function A8Permissions() {
             ]} />
             <Facts>
               <Fact k="权限编码"><span data-mono>{detail.permissionCode}</span></Fact>
-              <Fact k="所属菜单">{menuPathText(detail)}</Fact>
+              {/* 所属菜单写真实绑定：没绑菜单时是后端的「未归类」，和模块筛选同一个说法，不写按权限码推出来的页面（B204 交付后自然一致）。 */}
+              <Fact k="所属菜单">{operatorCopyText(detail.menuCodePath)}</Fact>
               <Fact k="登记的资源路径"><span data-mono>{detail.resourcePath || "—"}</span></Fact>
             </Facts>
             <nav className="rd-links" aria-label="去别的页面">
