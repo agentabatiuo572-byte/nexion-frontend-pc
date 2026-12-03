@@ -416,7 +416,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       : isEnabled
         ? "批准前奖励保持关闭；批准时检查兑付覆盖率。"
         : "批准前沿用「先过风险检查再发」；批准时检查兑付覆盖率。";
-    const directCopy = autoSettle ? "关闭立即生效，生效时间不变。"
+    const directCopy = autoSettle ? "生效时间和奖励金额不变。"
       : isEnabled
       ? "生效时间不变；以后再启用，批准时改成那一刻。"
       : numeric ? "调低或不变：确认后立即保存。"
@@ -907,7 +907,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const originalUnknown = recoveryRows.filter(row => !row.settled && !row.waiting).length;
   const conclusion = coveragePause
     ? <Conclusion state="warn" icon={PauseCircle}
-        hint="覆盖率恢复后系统自动补发，暂停期间没有发出。"
+        hint="覆盖率恢复后系统自动补发，暂停期间没有多发。"
         explain="每轮发奖励前都查兑付覆盖率，不够就整批不发，约 10 分钟后再查。"
         action={coverageHref ? <Link className="rd-link" href="/overview/dual-ledger" prefetch={false}>去资金与应付款总览看覆盖率 →</Link> : undefined}>
         {coveragePause === "B1_COVERAGE_BELOW_REDLINE" ? "自动结算已暂停：兑付覆盖率低于红线" : "自动结算已暂停：兑付覆盖率读不到"}</Conclusion>
@@ -1030,7 +1030,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
       <Panel title="结算" icon={Route} tone="role-3" sub={`待结算 ${countText(pending)} 位`}
         explain="手动的批量和指定新人结算都要提交审批，另一位超级管理员批准后才发，不受 24 小时限制；同一时间只能有一张结算审批单。"
-        actions={canSettle ? <Button variant="primary" disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
+        actions={canSettle ? <Button variant={autoOn ? "secondary" : "primary"} disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
         <p className="h8-auto-run" aria-label="最近一轮自动结算">
           <span className="h8-auto-run-name">最近一轮自动结算</span>
           {!autoRun ? <span className="h8-muted">还没有自动结算过</span> : <>
