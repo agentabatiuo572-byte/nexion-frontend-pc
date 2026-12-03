@@ -135,6 +135,34 @@ function expectPattern(id, source, pattern, details, evidence) {
   if (!ok) failures.push(`${id}: ${details}`);
 }
 
+function pendingMigrationBody(id, source, file, pendingVariable) {
+  const control = source?.match(/^INSERT INTO nx_schema_migration_state \(migration_key, phase\)\s+VALUES \('([^']+)', '([^']+)'\)\s+ON DUPLICATE KEY UPDATE migration_key = migration_key;\s+SELECT phase = '([^']+)' INTO @(\w+)\s+FROM nx_schema_migration_state\s+WHERE migration_key = '([^']+)' FOR UPDATE;/m);
+  const [, insertedKey, initialPhase, guardPhase, variable, guardedKey] = control ?? [];
+  const key = path.basename(file, ".sql");
+  const ok = insertedKey === key && guardedKey === key && initialPhase === "PENDING"
+    && guardPhase === initialPhase && variable === pendingVariable;
+  const expected = `insert ${key} as 'PENDING', then read its phase = 'PENDING' into @${pendingVariable}`;
+  const details = control
+    ? `inserted ${insertedKey} as '${initialPhase}', guard reads ${guardedKey} with phase = '${guardPhase}' into @${variable}; expected to ${expected}`
+    : `missing ordered state insert and phase guard; expected to ${expected}`;
+  pushCheck(checks, id, ok, details, [file]);
+  if (!ok) {
+    failures.push(`${id}: ${details}`);
+    return null;
+  }
+  return source.slice(control.index + control[0].length);
+}
+
+function requireSqlStep(id, source, pattern, details, file) {
+  const match = source?.match(pattern);
+  pushCheck(checks, id, Boolean(match), details, [file]);
+  if (!match) {
+    failures.push(`${id}: ${details}`);
+    return null;
+  }
+  return source.slice(match.index + match[0].length);
+}
+
 const uniStaking = readIfExists(path.join(UNI_ROOT, "src", "store", "staking.ts"));
 // 2026-07-02 admin 4fdb080:g-tabs/data.ts(USDT_TIERS/GENESIS mock)随 server-canonical 化删除,
 // 原 if (adminG) 分支自此静默跳过——正是本文件自己警告的「空集全过」假绿形态。现改响亮真锚:
@@ -444,18 +472,21 @@ if (!uniPhase) {
   const seed = readIfExists(path.join(BACKEND_ROOT, seedPath));
   const revision = readIfExists(path.join(BACKEND_ROOT, revisionPath));
   const launch = readIfExists(path.join(BACKEND_ROOT, launchPath));
-  expectPattern("withdraw.backend.d5RevisionSeed", revision,
-    /^SELECT 'withdrawal\.d5\.version',\s*'\d+',\s*'NUMBER'/m,
-    "the startup revision migration must seed a numeric D5 version", [revisionPath]);
-  expectPattern("withdraw.backend.b142VersionRead", launch,
-    /^SELECT config_value INTO @b142_d5_version FROM nx_config_item\s+WHERE config_key = 'withdrawal\.d5\.version' AND status = 1 AND is_deleted = 0\s+AND @b142_pending FOR UPDATE;/m,
-    "B142 must read an active D5 version while the migration is pending", [launchPath]);
-  expectPattern("withdraw.backend.b142Open", launch,
+  const revisionPending = pendingMigrationBody("withdraw.backend.lc2Pending", revision, revisionPath, "lc2_fin_pending");
+  const afterRevisionSeed = requireSqlStep("withdraw.backend.d5RevisionSeed", revisionPending,
+    /^INSERT INTO nx_config_item \(config_key, config_value, value_type, config_group, visibility, remark\)\s+SELECT 'withdrawal\.d5\.version', '\d+', 'NUMBER', 'wallet', 'ADMIN', '[^']*'\s+WHERE @lc2_fin_pending\s+ON DUPLICATE KEY UPDATE config_key = nx_config_item\.config_key;/m,
+    "LC2 must seed a numeric D5 version under @lc2_fin_pending after reading its phase", revisionPath);
+  const launchPending = pendingMigrationBody("withdraw.backend.b142Pending", launch, launchPath, "b142_pending");
+  const afterVersionRead = requireSqlStep("withdraw.backend.b142VersionRead", launchPending,
+    /^SET @b142_d5_version = NULL;\s+SELECT config_value INTO @b142_d5_version FROM nx_config_item\s+WHERE config_key = 'withdrawal\.d5\.version' AND status = 1 AND is_deleted = 0\s+AND @b142_pending FOR UPDATE;/m,
+    "B142 must read an active D5 version under @b142_pending after reading its phase", launchPath);
+  const afterLaunchOpen = requireSqlStep("withdraw.backend.b142Open", afterVersionRead,
     /^SET @b142_d5_open = @b142_d5_version REGEXP '\^\[0-9\]\+\$' AND NOT EXISTS \(\s*SELECT 1 FROM nx_audit_object_lock\s+WHERE target_domain = 'D' AND target_type = 'withdrawal_limits'\s+AND target_id = 'current' AND is_deleted = 0\s*\);/m,
-    "B142 requires a valid D5 version and no active approval lock", [launchPath]);
+    "after reading the D5 version, B142 must require a valid version and no active approval lock", launchPath);
 
-  const launchFee = launch?.match(/^UPDATE nx_config_item SET config_value = '(\d+(?:\.\d+)?)'\s+WHERE @b142_d5_open AND config_key = 'withdrawal\.network_confirm_fee_usd\.erc20'\s+AND status = 1 AND is_deleted = 0 AND BINARY config_value = '(\d+(?:\.\d+)?)';/m);
-  if (!launchFee) failures.push(`withdraw.backend.confirmFee.erc20: missing B142 ERC20 assignment or old-value condition in ${launchPath}`);
+  const launchFee = afterLaunchOpen?.match(/^UPDATE nx_config_item SET config_value = '(\d+(?:\.\d+)?)'\s+WHERE @b142_d5_open AND config_key = 'withdrawal\.network_confirm_fee_usd\.erc20'\s+AND status = 1 AND is_deleted = 0 AND BINARY config_value = '(\d+(?:\.\d+)?)';/m);
+  if (!launchFee) failures.push(`withdraw.backend.confirmFee.erc20: cannot reach the B142 ERC20 assignment with its old-value condition in ${launchPath}`);
+  const launchApplies = ordered && afterRevisionSeed !== null && Boolean(launchFee);
   const seedInserts = /^INSERT INTO nx_config_item\s+\(config_key,config_value,value_type,config_group,visibility,remark,status,is_deleted\)\s+VALUES([\s\S]*?)\s+ON DUPLICATE KEY UPDATE/gm;
   const seedRows = [...(seed ?? "").matchAll(seedInserts)].map((entry) => entry[1]).join("\n");
   for (const network of ["trc20", "bep20", "erc20"]) {
@@ -463,12 +494,12 @@ if (!uniPhase) {
     let value = row?.[1] ?? null;
     const evidence = [seedPath];
     if (network === "erc20") {
-      evidence.push(launchPath);
+      evidence.push(startupPath, revisionPath, launchPath);
       // BINARY compares the stored string with the old value before applying the new one.
       if (launchFee && value !== launchFee[2]) {
         failures.push(`withdraw.backend.confirmFee.erc20: B142 requires old value ${launchFee[2]}, seed is ${value}`);
       }
-      value = launchFee && value === launchFee[2] ? launchFee[1] : null;
+      value = launchApplies && value === launchFee[2] ? launchFee[1] : null;
     }
     expectNumber(`withdraw.backend.confirmFee.${network}`, value === null ? null : numberFrom(value),
       wd.networkConfirmFeeUsd[network], evidence);
