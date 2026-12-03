@@ -391,6 +391,9 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f1-page .f1-recovery-time, .f1-page .f1-recovery-zone { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .f1-page .f1-recovery-zone { margin: var(--rd-space-2) 0 0; }
 .f1-page .f1-recovery-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--rd-space-2); }
+/* 查询、核对的结果另起一行写在这一条下面（和 F2 页首列表同样），长句不把按钮那一列撑宽、挤窄「改动」。 */
+.f1-page .f1-recovery-line { grid-column: 2 / -1; flex-basis: 100%; margin-top: -4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-danger); }
+.f1-page .f1-recovery-line[data-tone="warn"] { color: var(--rd-warn); }
 @container f1-recovery (max-width: 860px) {
   .f1-page .f1-recovery { display: flex; flex-direction: column; }
   .f1-page .f1-recovery li { display: flex; flex-wrap: wrap; align-items: center; }

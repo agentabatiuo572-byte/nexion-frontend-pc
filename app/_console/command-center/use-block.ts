@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { B0ReadError } from "@/lib/admin/b0-client";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 
-export type Block<T> = { data: T | null; error: string | null; loading: boolean; reload: () => void };
+export type Block<T> = { data: T | null; error: string | null; denied?: boolean; loading: boolean; reload: () => void };
 
 /**
  * 一块数据的读取。每块各自加载、各自报错，一块失败不挡别的块（5.6）。
@@ -21,8 +22,10 @@ export function useBlock<T>(load: () => Promise<T>, enabled: boolean, refreshKey
       (data) => { if (id === latest.current) setState({ data, error: null, loading: false }); },
       (cause: unknown) => {
         if (id !== latest.current) return;
-        if (isPermissionDenied(cause)) announcePermissionDenied();
-        setState({ data: null, error: displayAdminReadError(cause), loading: false });
+        const denied = isPermissionDenied(cause)
+          || cause instanceof B0ReadError && cause.httpStatus === 403 && !cause.reasonCode;
+        if (denied) announcePermissionDenied();
+        setState({ data: null, error: displayAdminReadError(cause), denied, loading: false });
       },
     );
   }, [load]);

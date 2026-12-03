@@ -482,6 +482,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
       result = await executeK3Command(record.request, record.commandKey);
     } catch (error) {
       const rejected = isExplicitRejection(error);
+      const denied = isPermissionDenied(error);
       const coverageRejected = rejected && error instanceof K1RequestError
         && (error.status === 503 && error.reasonCode === "K3_COVERAGE_UNAVAILABLE"
           || error.status === 422 && error.reasonCode === "COVERAGE_BELOW_REDLINE");
@@ -490,7 +491,8 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
       else commands.remember(record.fingerprint, record.commandKey, { ...record, rejected: retry && rejected, message });
       syncPending();
       if (retry && coverageRejected) ctx.toast(message);
-      if (!rejected) throw new K1OutcomeUncertainError(UNKNOWN_RESULT_TEXT, record.commandKey);
+      if (denied && retry) announcePermissionDenied();
+      if (!rejected && !denied) throw new K1OutcomeUncertainError(UNKNOWN_RESULT_TEXT, record.commandKey);
       throw error;
     } finally { inFlight.current = false; setBusyKey(null); }
     commands.forget(record.fingerprint, record.commandKey); syncPending(); setDraft(null);
@@ -549,7 +551,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     priority: dimension.priority!, version: dimension.version!, state: "active", builtIn: false });
   return <div className="k3-page">
     <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
-      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "当前账号只能查看这页" : undefined}
+      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；新建、修改、启停和归档规则需要「提现风险规则」的对应权限，请联系超级管理员开通" : undefined}
       actions={canRead && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
         <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setQuery({ section: "hits" })}><History size={14} />触发记录</Button>
         {canWrite && <Button disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}><Play size={14} />模拟运行（不影响线上）</Button>}
