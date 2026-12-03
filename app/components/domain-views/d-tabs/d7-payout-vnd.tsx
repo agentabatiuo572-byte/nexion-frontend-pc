@@ -63,7 +63,7 @@ const FORCE_PHRASE = "确认价格倒挂风险";
 /** 读取中不能依据旧数据写入（ST-32）。 */
 const READING = "正在加载最新数据，读完再操作";
 const LOCKED = "上一次提交的结果未知，处理完再改";
-const CONFLICT = "越南盾提现参数已被其他人员更新，当前输入已保留。请读取最新后重新核对。";
+const CONFLICT = "银行卡提现参数已被其他人员更新，当前输入已保留。请读取最新后重新核对。";
 /** 抽屉没有改动时，底部问号只写规则，不说哪条路（「写的必须是真的」）。 */
 const RULE = "有一项放宽，整组要另一位超级管理员批准，批准前参数不变；没有放宽的修改提交后立即生效。只影响之后的报价。";
 const COVERAGE_CHECK = "提交和批准时都会检查兑付覆盖率，低于红线或读不到时不能提交，也不能批准。";
@@ -416,7 +416,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     const request: ActionConfirmReq = {
       briefKind: "config",
       action: forceInverted && !amplifies ? "强制保存越南盾提现参数（价格倒挂）" : "调整越南盾提现参数",
-      title: forceInverted ? "强制保存倒挂的价格" : "修改越南盾提现参数",
+      title: forceInverted ? "强制保存倒挂的价格" : "修改银行卡提现参数",
       detail: <>
         <div>{amplifies ? `批准后所有参数一起生效（当前版本 v${base.version}）。` : `所有参数一起保存（版本 v${base.version} → v${base.version + 1}）。`}</div>
         {!amplifies && <div>这次没有放宽项，不用别人批准。</div>}
@@ -434,7 +434,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
         ? <><StatusTag tone="progress" filled explain={APPROVAL_NOTE}>批准后生效</StatusTag><StatusTag tone="warn" icon={LockOpen}>放宽</StatusTag></>
         : <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: amplifies ? undefined : "确认修改，立即生效",
-      confirmTone: forceInverted ? "danger" : undefined,
+      // 强制保存倒挂价也是改参数、能再改回来，不是动钱的最终确认：主按钮、灰图标底（VS-25、VS-101）。
       statedBrief: { impact: IMPACT, check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       reasonMin: 8,
       reasonMax: 200,
@@ -454,13 +454,13 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
           syncPending();
           closeAfterWrite();
           const latest = await reload(true);
-          toast(latest ? "越南盾提现参数已生效" : "越南盾提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
+          toast(latest ? "银行卡提现参数已生效" : "银行卡提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
           after?.();
         } catch (cause) {
           if (isA2OutcomeUncertainError(cause) || isDOutcomeUnknownError(cause)) {
             syncPending();
             closeAfterWrite();
-            toast("结果未知，不要重复提交。到页面上方查询原操作。", "warn");
+            toast("结果未知，不要重复提交。到「银行卡 · 提现」里查询原操作。", "warn");
             return;
           }
           const code = errorCode(cause);
@@ -500,7 +500,6 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       },
       remarkHint: "选填，不会保存",
       okLabel: "继续填写理由",
-      confirmTone: "danger",
       run: () => { window.setTimeout(() => submit(true), 0); },
     });
   };
@@ -888,7 +887,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     : draft.amplifies ? `只要有一项放宽，整组走审批。${APPROVAL_COPY}批准后${IMPACT}` : `没有放宽项，提交后立即生效。${IMPACT}`);
 
   const editor = <>
-      <Drawer open={!!editing} onClose={() => requestClose()} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
+      <Drawer open={!!editing} onClose={() => requestClose()} title="修改银行卡提现参数" icon={SlidersHorizontal} tone="role-4"
         onPointerDownOutside={event => {
           const target = event.detail.originalEvent.target;
           if (onChannels && target instanceof Element && target.closest("[data-d8-refresh]")) event.preventDefault();
@@ -901,7 +900,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
             danger={draft.inverted && canForce
               ? <Button variant="danger-outline" disabledReason={draft.forceBlock} onBlockedClick={attempt} onClick={startForcedSave}>强制保存（价格倒挂）</Button>
               : undefined}
-            others={<Button variant="ghost" disabledReason={draft.atDefaults ? "已经是默认值" : undefined} onClick={restoreDefaults}>恢复默认值</Button>}
+            others={<Button variant="ghost" disabledReason={draft.atDefaults ? "已经是默认值" : undefined} onClick={restoreDefaults}>恢复默认</Button>}
             primary={<Button variant="primary" disabledReason={draft.submitBlock} onBlockedClick={attempt} onClick={() => submit(false)}>提交修改</Button>}
           />
         )}>

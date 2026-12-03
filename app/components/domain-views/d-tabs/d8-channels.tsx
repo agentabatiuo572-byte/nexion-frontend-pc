@@ -722,7 +722,6 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const operatorLock = (withdrawal: boolean) => busyReason ?? (withdrawal && bankOpening
     ? "已有开启申请等批准，批准、驳回或撤回后才能再提交"
     : d1PendingObjectReason(withdrawal ? BANK_WITHDRAW_OPERATOR_PATH : BANK_ORDER_OPERATOR_PATH));
-  // D8-UI: 画板 12、13、16 的专用确认框待界面项处理；这里沿用现有确认框。
   const openBankSwitch = (withdrawal: boolean, current: { enabled: boolean; version: number }) => {
     const enabling = !current.enabled;
     const approval = withdrawal && enabling;
@@ -777,7 +776,6 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
 
   const cregisCommandBlock = (path: string) => busyReason
     ?? (cregisPending.some(row => row.path === path) ? D1_PENDING_OBJECT_TEXT : undefined);
-  // D8-UI: 画板 18–22b 的确认框与结果版面沿用现有确认框，专用版面留给界面项。
   const confirmCregis = (path: string, body: Record<string, unknown>, confirm: Omit<ActionConfirmReq, "run">, success: string, decisionId?: string) => {
     if (!manageCregis || !gateWritable || cregisCommandBlock(path)) return;
     const epoch = adminAuthLifecycleEpoch();

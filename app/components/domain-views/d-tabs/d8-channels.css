@@ -47,3 +47,6 @@
 .d8-brief-notes{ display:grid; gap:4px; }
 .d8-brief-notes b{ font-weight: var(--rd-weight-medium); color: var(--rd-text-2); margin-right:8px; }
 .d8-strong{ font-weight: var(--rd-weight-medium); color: var(--rd-text); }
+/* 结果未知面板：组里放不下四列，提交时间和下一步另起一行写全，不挤成一字一行（画板 32；同 M3 专属会话的写法） */
+.d8-tabpanel .fund-row-line{ grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 0; }
+.d8-tabpanel .fund-row-text{ grid-column: 1 / -1; grid-row: 2; padding-left: 18px; }

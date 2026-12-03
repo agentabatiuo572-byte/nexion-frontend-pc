@@ -355,6 +355,8 @@ const netKey = (net: Net) => `net.${net}`;
 const NET_LAST_OPEN = "这是 App、H5 能选的最后一条网络，关掉后 App、H5 用户不能发起 USDT 提现。";
 const NET_ALL_CLOSED = "提交后 App、H5 能选的 BEP20、ERC20 都关着，App、H5 用户不能发起 USDT 提现。";
 const NET_TRC20_STAYS = "TRC20 配置还开着，旧版本 App 可能仍会用它提现。";
+/** ⑥ 抽屉里 TRC20 的说法和通道管理页一致（视觉复查 ND5）。 */
+const TRC20_CLIENT = "客户端未开放";
 const TRC20_ROW_NOTE = `TRC20 ${TRC20_CLOSED}，这里不能开启。配置开着、实际可用时，旧版本 App 仍可能用它发起提现，已提交的 TRC20 提现照常走审核和打款；关掉后按「改了会怎样」处理`;
 const NET_PAUSE = "接打款服务时，关掉的网络上还没交给打款服务的提现也会暂停打款。";
 const NET_CLOSE_EFFECT = "关掉后用户不能再用这个网络发起提现。接打款服务时，这个网络上已提交、还没交给打款服务的提现也会暂停打款；已交给打款服务的继续查询核对。";
@@ -613,7 +615,7 @@ function D5NumberField({ item, value, showError, onChange, onBadInput, onLeave, 
     return <div data-d5-field={spec.key}><Field label={spec.label} help={`${now} · 这个账号没有这一项的修改权限，只能看。`}>{null}</Field></div>;
   }
   if (item.locked) {
-    return <div data-d5-field={spec.key}><Field label={spec.label} help={`${now} · ${TRC20_CLOSED}`}>
+    return <div data-d5-field={spec.key}><Field label={spec.label} help={`${now} · ${TRC20_CLIENT}`}>
       {(control) => <NumberInput {...control} aria-label={ariaLabel} unit={spec.unit} value={String(item.now)} disabled />}
     </Field></div>;
   }
@@ -1379,7 +1381,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         const state = view.states.find((item) => item.net === net)!;
         // TRC20 关着时两项都不能选；开着时「开启」是现值，可以选回来，不能从关变开。现状按后端实际状态写。
         const now = closed
-          ? !p.networkEnabled[net] ? `现在关闭 · ${TRC20_CLOSED}，不能开启`
+          ? !p.networkEnabled[net] ? `现在关闭 · ${TRC20_CLIENT}，不能开启`
             : state.usable === undefined ? `配置开启，实际状态暂未知：${view.reasonOf(state.code)}`
               : state.usable ? "现在开启 · 实际可用，旧版本 App 可能仍在用" : `现在开启 · 用不了：${view.reasonOf(state.code)}`
           : !p.networkEnabled[net] ? "现在关闭"
@@ -1392,7 +1394,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         return (
           <div key={net} data-d5-field={netKey(net)}>
             <Field label={<>{NET_LABEL[net]} 提现{changed && <> <DirectionTag loosens={next[net]} /></>}</>}
-              help={<><div>{now}</div>{closed && p.networkEnabled[net] && <div>{`${TRC20_CLOSED}，只能关闭`}</div>}{help && <div>{help}</div>}</>}>
+              help={<><div>{now}</div>{closed && p.networkEnabled[net] && <div>{`${TRC20_CLIENT}，只能关闭`}</div>}{help && <div>{help}</div>}</>}>
               {(control) => <Segments label={`${NET_LABEL[net]} 提现通道`} value={editing.draft[netKey(net)] ?? "off"} describedBy={control["aria-describedby"]}
                 items={[{ value: "on", label: "开启", disabled: closed && !p.networkEnabled[net] }, { value: "off", label: "关闭", disabled: closed && !p.networkEnabled[net] }]}
                 onChange={(value) => setEditing((current) => current && { ...current, draft: { ...current.draft, [netKey(net)]: value } })} />}
@@ -1455,8 +1457,8 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         tone={editing?.group === "limits" ? "role-4" : "role-2"}
         explain={editing && (editing.group === "limits"
           ? "这一组一起提交。只要有一项放宽，整组提交审批，另一位超级管理员批准前当前值不变；全部收紧时提交后立即生效。"
-          : editing.group === "network" ? `三个网络一起提交。开启算放宽，要提交审批；只关不开时提交后立即生效。TRC20 ${TRC20_CLOSED}，开着时只能关闭。`
-            : editing.group === "fee" ? `三个网络一起保存。任一网络调低，三个一起走审批。TRC20 ${TRC20_CLOSED}，保持现在的值。`
+          : editing.group === "network" ? `三个网络一起提交。开启算放宽，要提交审批；只关不开时提交后立即生效。TRC20 ${TRC20_CLIENT}，开着时只能关闭。`
+            : editing.group === "fee" ? `三个网络一起保存。任一网络调低，三个一起走审批。TRC20 ${TRC20_CLIENT}，保持现在的值。`
               : editing.group === "minimum" ? D5_PARAM_HELP.minUsdt.when : "调高算放宽，要提交审批；调低提交后立即生效。")}
         footer={editing && <Decision note={directionNote || undefined}
           others={editing.group === "fee" && <Button disabledReason={feeDefaultBlock}
