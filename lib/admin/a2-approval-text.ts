@@ -358,6 +358,8 @@ export function objectText(w: { action: string; obj: string; after?: string; obj
     if (name) return name;
   }
   if (w.objDisplayName && isGParamTicket(w)) return w.objDisplayName;
+  // 对象是系统键 current 时只写名称，不露 current（TX-05、DP-30）。
+  if (w.objDisplayName && w.obj === "current") return w.objDisplayName;
   if (w.objDisplayName) return a2ObjectText(w);
   if (w.operationCode === "k1_release_param") return K1_APPROVAL_PARAM_NAMES[w.obj] ?? w.obj;
   if (w.operationCode === "k1_earnings_release") return `收益记录 ${w.obj}`;

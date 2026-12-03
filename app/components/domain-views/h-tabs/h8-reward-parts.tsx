@@ -54,7 +54,7 @@ export function Amount({ value, unit, decimals }: { value: string | number | und
  * 看它能判断：用户说没收到新人礼时，卡在哪一步、该去哪查。
  */
 /** auto：自动结算关着、开着在发、开着但覆盖率暂停、开着但奖励停用。 */
-export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending: ReactNode; blocked: ReactNode; settled: ReactNode; mode: string; auto: "off" | "on" | "paused" | "disabled" }) {
+export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending: ReactNode; blocked: ReactNode; settled: ReactNode; mode: string; auto: "off" | "on" | "paused" | "disabled" | "off-disabled" }) {
   return (
     <ol className="h8-flow" aria-label="一笔奖励的去向">
       <li className="h8-flow-step">
@@ -92,14 +92,15 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             <Explain label="结算怎么发生" content={<>
               {/* 整条自动规则只在「自动结算」一项的问号里，这里只写现在的状态（DT-12）。 */}
               <p>{auto === "on" ? "自动结算开着：系统自动发，预计约 10 分钟一轮；规则看「自动结算」那一项的问号。"
-                : auto === "paused" ? "自动结算开着，但最近一轮因兑付覆盖率暂停，暂停期间不发。"
+                : auto === "paused" ? "自动结算开着，最近一轮因兑付覆盖率不够暂停；覆盖率恢复后下一轮会重查。"
                   : auto === "disabled" ? "自动结算开着，但奖励已停用，停用期间不发。"
+                  : auto === "off-disabled" ? "奖励已停用：停用期间不发，也不能提交手动结算。"
                     : "自动结算关着：要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后才发。"}</p>
               <p>手动结算不受 24 小时观察期限制，批准时按当时的名单发；奖励配置在这期间变了，要重新提交。</p>
             </>} />
           </span>
           {/* 一行写完，只在「·」处换行（visual-walk-policy 规则 4）。 */}
-          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "自动结算已暂停" : auto === "disabled" ? "奖励已停用" : "提交审批后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
+          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "自动结算已暂停" : auto === "disabled" || auto === "off-disabled" ? "奖励已停用，不发" : "提交审批后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
         </div>
       </li>
       <li className="h8-flow-step" data-split="">

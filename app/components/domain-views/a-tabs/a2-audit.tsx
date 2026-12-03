@@ -524,7 +524,7 @@ function coverageFacts(w: { operationCode?: string | null; obj?: string; after?:
   if (fund?.kind === "fConfig" && fund.spec?.loosen) return { lead: `这次${fund.spec.loosen}，会让平台多付钱`, check: fund.spec.payoutControlAmplification ? F3_PAYOUT_COVERAGE : "批准时先查兑付覆盖率：低于红线就不改，审批单留着待审批。" };
   // 后果写成和团队平衡奖励页确认框同一句。
   if (enablesAutoPayout(fund)) return { lead: "开启后系统按周期自动发钱", check: F3_PAYOUT_COVERAGE };
-  if (enablesAutoSettle(w)) return { lead: "开启后系统自动发奖励，不再逐批审批", check: "批准时先查兑付覆盖率：低于红线这张单驳回，自动结算仍关闭；读不到就不改，审批单留着待审批。" };
+  if (enablesAutoSettle(w)) return { lead: "开启后系统自动发奖励，不再逐批审批", check: "批准时先查兑付覆盖率：低于红线这张单驳回，自动结算仍关闭；暂时拿不到就不改，审批单留着待审批。" };
   if (fund?.kind === "f5Reissue") return { lead: "补发会给每笔生成一条新的应付奖励", check: "批准时先查兑付覆盖率，读不到或低于红线就不补，审批单留着待审批。" };
   if (w.operationCode === "f_seven_layer_activation" || w.operationCode === "f_direct_referral_policy") return { lead: undefined, check: F2_POLICY_COVERAGE };
   // OpsTeamService.initializeUnilevelRules：建规则前查兑付覆盖率，低于红线整单不执行。
@@ -2734,6 +2734,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             // The shared decision path has refreshed this ticket after the refusal.
             const rejected = ticketStatus(mainRef.current, w.id)?.status === "rejected";
             blockAfterWrite(rejected ? "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。"
+              : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
+            return false;
+          }
+          // 覆盖率暂时拿不到：后端不改，单子留着待审批（B214 §5）。同一刷新读到还在待审批才这样说，读失败时 mainRef 已清空，落到结果未知。
+          if (w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算" && code === "B1_COVERAGE_DATA_UNAVAILABLE") {
+            const stillPending = ticketStatus(mainRef.current, w.id)?.status === "pending";
+            blockAfterWrite(stillPending ? "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，覆盖率恢复后在这张单上再批。"
               : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
             return false;
           }
