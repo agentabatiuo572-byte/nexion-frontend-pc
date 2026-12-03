@@ -658,7 +658,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         initialValue: initialPicked,
         options: allowedRoles.map((role) => role.key),
         optionLabels: Object.fromEntries(allowedRoles.map((role) => [role.key, `${role.name}${role.key === op.role ? "（现在）" : ""}`])),
-        hint: governanceFrozen ? `有效的超级管理员只剩 ${effectiveSupers} 人，恢复期间只能提升为超级管理员。` : undefined,
+        hint: governanceFrozen ? "恢复期间只能把账号提升为超级管理员。" : undefined,
         validate: (picked) => picked === op.role ? "先选一个新角色" : undefined,
         preview: (picked) => {
           const notes = [
