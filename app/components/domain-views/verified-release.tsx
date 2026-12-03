@@ -43,7 +43,7 @@ export function useVerifiedRelease(toast: (message: string, kind?: "success" | "
   const [error, setError] = useState("");
   const close = () => { setCurrent(null); setError(""); };
   const changed = () => toast("这条记录刚有变化，没有解除，请看最新状态。", "warn");
-  /** 框开着时记录变了：框里说清，确认解除停用，关框后在页面上看最新状态。 */
+  /** 框开着时记录变了：框里说清（橙黄，是「刚被别人改过」不是失败，VS-107），确认解除停用，关框后在页面上看最新状态。 */
   const STALE = "这条记录刚有变化，没有解除。关掉这个框，看最新状态后再处理。";
   const footer = current && <>
     <Button onClick={close}>取消</Button>
@@ -66,7 +66,7 @@ export function useVerifiedRelease(toast: (message: string, kind?: "success" | "
     </Facts>
     <p><KeepText text={current.basisText ?? `${current.maskingConflict ? "文件模式和申请不符，系统没有交付这份文件" : current.expiredNotFound ? "原申请已超过 24 小时，按原操作编号没有查到审批单" : "重试被拒绝不等于原操作没生效"}，${current.canReadAudit === false ? "请有审批查看权限的人核对。" : "可以到操作记录与审批核对。"}`} /></p>
     <p><KeepText text="先核实原操作的结果再解除。解除只删掉本标签页里的这条记录：不撤销原操作，不进操作记录，也不算核查结案；重新提交时照常检查。" /></p>
-    {error && <Notice tone="danger">{error}</Notice>}
+    {error && <Notice tone={error === STALE ? "warn" : "danger"}>{error}</Notice>}
     <Check label="我已核实原操作的结果" checked={verified} onChange={(event) => setVerified(event.target.checked)} />
   </div>;
   return {
