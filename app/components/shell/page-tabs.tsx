@@ -8,7 +8,8 @@
  *
  * - 整栏是导航区，标签是链接，当前标签 aria-current="page"；不用 tablist（和页内页签 CP-23 分开）。
  * - 标签之间只有一个 Tab 停点：当前标签，没有当前标签时是固定标签；方向键、Home、End 移动，Enter 打开，Delete 关闭，Shift+F10 或菜单键打开菜单。
- * - × 不进 Tab 顺序；关闭回调返回 "done" 后组件按「焦点落点」挪焦点，返回 "cancelled"（离开确认里选了继续编辑）时不动，焦点由确认框还给触发它的控件。
+ * - × 不进 Tab 顺序；关闭回调返回 "done" 后组件按「焦点落点」挪焦点，返回 "cancelled"（离开确认里选了继续编辑）时不动，焦点由确认框还给触发它的控件；
+ *   从「已打开」里发起的，那一行已随列表收起，焦点回「已打开」按钮（OP-46）。
  * - 菜单和下拉在顶栏层（低于抽屉、弹窗、确认框），焦点离开或点外面就收起；悬停全文在悬停说明层（CP-12）。都挂在 body 上，不被横向滚动区裁切。
  */
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
@@ -312,12 +313,18 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
   }, [allOpen]);
   const allRect = allOpen ? allRef.current?.getBoundingClientRect() : undefined;
   const rootRect = allOpen ? rootRef.current?.getBoundingClientRect() : undefined;
-  const closeRow = async (tab: PageTabItem) => {
+  /** 「已打开」里切换或关闭被离开确认拦下、选了继续编辑：发起的那一行已随列表收起，焦点回「已打开」按钮（CP-92、OP-46）。
+   *  结果在确认框卸下之前就返回了，等下一帧框卸下再落；那一行还在（没弹确认、列表没收起）时焦点本来就在那里，不动。 */
+  const backToAll = (outcome: PageTabOutcome, from: HTMLElement) => {
+    if (outcome !== "cancelled") return;
+    window.requestAnimationFrame(() => { if (!from.isConnected) allRef.current?.focus(); });
+  };
+  const closeRow = async (tab: PageTabItem, from: HTMLElement) => {
     const index = tabs.findIndex((item) => item.key === tab.key);
     const lastClosable = rest.length === 1;
     const next = tabs[index + 1] ?? tabs[index - 1];
     const outcome = await onClose(tab.key);
-    if (outcome !== "done") return;
+    if (outcome !== "done") { backToAll(outcome, from); return; }
     if (lastClosable) {
       // 关到只剩固定标签：下拉收起，焦点到固定标签。
       setAllOpen(null);
@@ -451,7 +458,7 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
               return (
                 <li key={tab.key} className="rd-tabbar-row" data-tone={tab.tone} data-current={current ? "" : undefined}>
                   <button type="button" className="rd-tabbar-row-main" data-row={tab.key} aria-current={current ? "page" : undefined}
-                    onClick={() => { setAllOpen(null); onOpen(tab.key); }}>
+                    onClick={(event) => { const from = event.currentTarget; setAllOpen(null); void onOpen(tab.key).then((outcome) => backToAll(outcome, from)); }}>
                     <span className="rd-ptab-icon"><Icon size={14} aria-hidden /></span>
                     <span className="rd-tabbar-row-name">{fullName(tab)}</span>
                     {current && <span className="rd-tabbar-row-dot" aria-hidden />}
@@ -459,7 +466,7 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
                   </button>
                   {tab.pinned
                     ? <span className="rd-tabbar-row-pad" aria-hidden />
-                    : <button type="button" className="rd-ptab-x" aria-label={PAGE_TABS_TEXT.closeTab(fullName(tab))} onClick={() => void closeRow(tab)}><X size={14} aria-hidden /></button>}
+                    : <button type="button" className="rd-ptab-x" aria-label={PAGE_TABS_TEXT.closeTab(fullName(tab))} onClick={(event) => void closeRow(tab, event.currentTarget)}><X size={14} aria-hidden /></button>}
                 </li>
               );
             })}
