@@ -48,7 +48,8 @@ interface CregisSwitches {
   risk: { why: string } | null;
   pending: readonly PendingReview[];
 }
-interface BankSwitches { topupReady: boolean; withdraw: Sw; order: Sw; withdrawPending: { id: string; by: string; at: string } | null }
+/** orderReady：总览 bankOrder 的就绪结论。收款服务（AllPay 或 HDPay，按部署配置）未就绪是 provider，越南盾牌价读不到（FX_QUOTE_UNAVAILABLE）是 fx，读不到是 failed。 */
+interface BankSwitches { topupReady: boolean; withdraw: Sw; order: Sw; orderReady: "ready" | "provider" | "fx" | "failed"; withdrawPending: { id: string; by: string; at: string } | null }
 interface Deployment { j1: Sw; cregisMode: string; orderRoute: Sw; purchaseRoute: Sw; publicPayout: Sw; hdPayMode: string }
 interface LogRow { at: string; what: string; why: string; who: string; tone: StateTone; status: string }
 interface PendingSources {
@@ -245,10 +246,14 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     else wd = bankWithdrawWhy ? { tone: "warn", label: "不开放", sub: "开关开 · " + bankWithdrawWhy, group: "bank-withdraw" } : { tone: "ok", label: "开放", sub: "开关开", group: "bank-withdraw" };
     let ord: Cell;
     if (!d1) ord = noRead("bank-order");
-    else if (!bank) ord = { tone: "neutral", label: NA, sub: "开关" + NA, group: "bank-order", tip: NA_TIP };
+    else if (!bank) ord = { tone: "neutral", label: NA, sub: "开关" + NA, group: "bank-order", tip: NA_TIP + "收款服务是否就绪暂时读不到。" };
     else if (bank.order === "off") ord = { tone: "warn", label: "不开放", sub: "开关关", group: "bank-order" };
     else if (!purchase) ord = { tone: "neutral", label: NA, sub: "开关开", group: "bank-order", tip: NA_TIP };
-    else ord = bankFee ? { tone: "ok", label: "开放", sub: "开关开", group: "bank-order" } : { tone: "warn", label: "不开放", sub: "开关开 · 付款费用未配置", group: "bank-order" };
+    else if (!bankFee) ord = { tone: "warn", label: "不开放", sub: "开关开 · 付款费用未配置", group: "bank-order" };
+    else if (bank.orderReady === "failed") ord = { tone: "danger", label: "读取失败", sub: "开关开", group: "bank-order" };
+    else if (bank.orderReady === "provider") ord = { tone: "warn", label: "不开放", sub: "开关开 · 收款服务未就绪", group: "bank-order" };
+    else if (bank.orderReady === "fx") ord = { tone: "warn", label: "不开放", sub: "开关开 · 越南盾牌价读不到", group: "bank-order" };
+    else ord = { tone: "ok", label: "开放", sub: "开关开", group: "bank-order" };
     rows.push({ name: "银行卡", cells: [top, wd, ord] });
 
     for (const net of NETS) {
@@ -288,10 +293,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   // ---------- 分组提示（SectionNav「有异常」、页签计数）----------
   const usdtWithdrawAlert = NETS.some((net) => net !== "TRC20" && (() => { const state = withdrawNet(net); return !!state?.configured && state.usable !== true; })());
   const alerts: Record<GroupId, boolean> = {
-    "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed",
-    "bank-withdraw": d7Src.state === "failed" || !!bankWithdrawWhy || recovery.length > 0 || !!bankPending,
-    "bank-order": bankFeeMissing || purchaseSrc.state === "failed",
-    "usdt-switches": globalPaused || reviews.length > 0,
+    // 只标加载失败、结果未知和「开着但用户用不了」；待审批不在导航上标（共用 SectionNav 只有「有异常」），靠页签计数和分组里的状态表达。
+    "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed" || (topupSwitch === "on" && !!bank && !bank.topupReady),
+    "bank-withdraw": d7Src.state === "failed" || !!bankWithdrawWhy || recovery.length > 0,
+    "bank-order": bankFeeMissing || purchaseSrc.state === "failed" || (bank?.order === "on" && bank.orderReady !== "ready"),
+    "usdt-switches": globalPaused,
     "usdt-deposit": policySrc.state === "failed",
     "usdt-withdraw": d5Src.state === "failed" || usdtWithdrawAlert,
     "usdt-order": false,
@@ -587,7 +593,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
       <PageHeader pageId="D8" title="通道管理" summary="设置银行卡和 USDT 的充值、提现、订单付款通道。"
         meta={<span className="rd-toolbar"><span>{readAt} 读取（北京时间）<Explain label="读取时间的说明" content="打开和点「刷新」时各数据源一起读取，不自动刷新；某一块读不到时在那一块重试。" /></span>
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button></span>}
-        readOnly={manageAny ? undefined : "你只能查看；修改通道设置要有这页的修改权限。"} />
+        readOnly={manageAny ? undefined : "你只能查看；修改需要充值、提现或订单付款的配置权限"} />
       {noticeBlock}
       <PageTabs ids={tabIds} label="通道管理内容" value={current} onChange={select}
         items={tabs.map((value) => ({ value, label: TAB_NAME[value], count: value === "overview" || tabCount(value) === 0 ? undefined : tabCount(value), countTone: "warn" as const }))} />
@@ -612,7 +618,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
               <ConfigList label="相关开关">
                 {j1Row && <ConfigRow name="提现总开关" effect="关掉后不能发起新提现，还没交给打款服务的单暂停；已交出去的照常核对。" value={<ShownTag value={deployment?.j1 ?? "na"} />}
                   action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined} />}
-                <ConfigRow name="银行卡充值收款服务" value="服务商以部署配置为准" />
+                <ConfigRow name="银行卡收款服务（充值、订单付款）" value="服务商以部署配置为准" />
                 {deployRows.map(([name, value]) => <ConfigRow key={name} name={name} value={value ?? <StatusTag tone="neutral">{NA}</StatusTag>} />)}
               </ConfigList>
             </Fold>
