@@ -73,7 +73,7 @@ export class PromotionApiError extends Error {
     super(message); this.name = 'PromotionApiError'; this.status = status; this.apiCode = apiCode; this.fieldErrors = fieldErrors;
   }
 }
-export function promotionErrorMessage(code: string | undefined, status = 0): string {
+export function promotionErrorMessage(code: string | undefined, status = 0, path?: string): string {
   const key = code && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : undefined;
   if (status === 403) return '当前账户没有此操作权限，请返回或联系有权限的审核人员。';
   if (status === 503) return '活动服务暂时不可用，请稍后重试。';
@@ -85,6 +85,7 @@ export function promotionErrorMessage(code: string | undefined, status = 0): str
   if (key?.includes('REVISION') || key?.includes('VERSION_CONFLICT')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
   if (key === 'PROMOTION_RULE_IDENTITY_IMMUTABLE' || key === 'PROMOTION_REWARD_IDENTITY_IMMUTABLE') return '已有购买规则或奖励身份不能直接更换；请刷新草稿，移除原规则后添加新设备。历史累计仍保留。';
   if (key === 'PROMOTION_RULE_REPLACEMENT_RESETS_HISTORY') return '该设备已有历史规则，不能用新规则重置累计；请沿用原规则修改其他配置。';
+  if (key === 'PROMOTION_MAKER_CHECKER_REQUIRED' && path?.startsWith('/promotions/')) return formatAdminApiError(key, '');
   if (key?.includes('MAKER_CHECKER') || key?.includes('SAME_ACTOR')) return '此版本需要由另一名有权限的人员审核。';
   if (key?.includes('FIELD_INVALID')) return '部分配置尚未填写完整或格式不正确，请检查下方字段说明。';
   if (key?.includes('CONCURRENT_CHANGE')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
@@ -110,7 +111,7 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
     // Unreadable responses cannot prove whether a write committed.
     const field = /^PROMOTION_FIELD_INVALID:(\$\..+)$/.exec(body?.message ?? '')?.[1];
     const fieldErrors = body?.data?.fieldErrors ?? (field ? [{ field, reason: 'PROMOTION_FIELD_INVALID' }] : undefined);
-    const error = new PromotionApiError(promotionErrorMessage(field ? 'PROMOTION_FIELD_INVALID' : body?.message,response.status), body ? response.status : 0, body?.code, fieldErrors, body?.message);
+    const error = new PromotionApiError(promotionErrorMessage(field ? 'PROMOTION_FIELD_INVALID' : body?.message, response.status, path), body ? response.status : 0, body?.code, fieldErrors, body?.message);
     error.unknownOutcome = unknown; error.bodyUnreadable = body === null;
     throw error;
   }
