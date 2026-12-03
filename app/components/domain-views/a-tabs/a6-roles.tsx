@@ -863,7 +863,6 @@ export default function A6Roles() {
       {grantsOpen && detail && (
         <GrantsEditorDrawer detail={detail} menuTree={menuTree} allPerms={allPerms} onClose={() => setGrantsOpen(false)}
           onSubmit={(payload) => {
-            setGrantsOpen(false);
             openGrants({ kind: "a6-grants", role: detail, input: payload, bound: summary?.adminCount, menus: menuTree, permissions: allPerms });
           }} />
       )}
@@ -909,7 +908,8 @@ export default function A6Roles() {
           effect={confirmReq.effect} confirmLabel={confirmReq.confirmLabel} confirmTone={confirmReq.confirmTone}
           statedBrief={confirmReq.statedBrief} facts={confirmReq.facts} content={confirmReq.content}
           onClose={() => setConfirmReq(null)}
-          onConfirm={async (reason) => { await confirmReq.run(reason); setConfirmReq(null); }} />
+          // 改权限和菜单的抽屉留在确认框下面，取消回到抽屉（OP-31）；按下提交才收起，提交后的各种结果和原来一样只剩确认框。
+          onConfirm={async (reason) => { setGrantsOpen(false); await confirmReq.run(reason); setConfirmReq(null); }} />
       )}
     </RdPage>
   );
