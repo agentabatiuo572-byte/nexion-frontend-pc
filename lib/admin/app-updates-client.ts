@@ -12,6 +12,7 @@ export type Language = keyof typeof languages;
 export type Translations = Record<Language, string>;
 export type Action = "save" | "submit" | "withdraw" | "reject" | "approve" | "publish" | "restore";
 export type Stage = "idle" | "draft" | "pending" | "approved";
+const writeActions: readonly Action[] = ["save", "submit", "withdraw", "reject", "approve", "publish", "restore"];
 export interface Artifact {
   artifactId: string;
   versionName: string;
@@ -19,13 +20,19 @@ export interface Artifact {
   updateType: "package" | "resource";
   downloadUrl: string;
   sha256: string;
-  minNativeBuild?: number;
-  maxNativeBuild?: number;
+  minNativeBuild?: number | null;
+  maxNativeBuild?: number | null;
 }
 interface DraftContent { minBuild: number; notes: Translations; reasons: Translations }
 export type Draft = DraftContent & ({ artifactId: string } | { iosSigning: { versionName: string; latestBuild: number } });
 export interface Policy extends Artifact, DraftContent {
   releaseId: string;
+}
+
+export type VersionTarget = Pick<Policy, "versionName" | "latestBuild" | "updateType" | "minBuild" | "minNativeBuild" | "maxNativeBuild">;
+
+export function versionTarget({ versionName, latestBuild, updateType, minBuild, minNativeBuild, maxNativeBuild }: VersionTarget): VersionTarget {
+  return { versionName, latestBuild, updateType, minBuild, minNativeBuild, maxNativeBuild };
 }
 
 export function isSigningRelease(value: Pick<Artifact, "artifactId"> | null | undefined) {
@@ -45,7 +52,6 @@ export interface Snapshot {
 export interface PlatformUpdates extends Snapshot {
   platform: Platform;
   revision: number;
-  previous: Policy | null;
   canRestore: boolean;
   requestReason: string | null;
   artifacts: Artifact[];
@@ -63,6 +69,73 @@ export interface ActionBody {
   reason: string;
   policy?: Draft;
 }
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isBuild(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+}
+
+function isStage(value: unknown): value is Stage {
+  return value === "idle" || value === "draft" || value === "pending" || value === "approved";
+}
+
+function isAction(value: unknown): value is Action {
+  return typeof value === "string" && writeActions.includes(value as Action);
+}
+
+function isTranslations(value: unknown): value is Translations {
+  return isObject(value) && Object.keys(languages).every(language => typeof value[language] === "string");
+}
+
+function isBuildTarget(value: Record<string, unknown>): boolean {
+  return typeof value.versionName === "string" && value.versionName.trim() !== "" && isBuild(value.latestBuild)
+    && (value.updateType === "package" || (value.updateType === "resource"
+      && isBuild(value.minNativeBuild) && isBuild(value.maxNativeBuild) && value.minNativeBuild <= value.maxNativeBuild));
+}
+
+function isVersionTarget(value: unknown): value is VersionTarget {
+  return isObject(value) && isBuildTarget(value) && isBuild(value.latestBuild) && isBuild(value.minBuild) && value.minBuild <= value.latestBuild;
+}
+
+function isArtifact(value: unknown): value is Artifact {
+  return isObject(value) && isBuildTarget(value) && typeof value.artifactId === "string"
+    && typeof value.downloadUrl === "string" && typeof value.sha256 === "string";
+}
+
+function isPolicy(value: unknown): value is Policy {
+  return isObject(value) && isArtifact(value) && isVersionTarget(value) && typeof value.releaseId === "string"
+    && isTranslations(value.notes) && isTranslations(value.reasons);
+}
+
+function isSnapshot(value: unknown): value is Snapshot {
+  return isObject(value) && isStage(value.status) && typeof value.restoring === "boolean"
+    && (value.live === null || isPolicy(value.live)) && (value.candidate === null || isPolicy(value.candidate))
+    // Legacy snapshots may omit the split package/resource policies.
+    && ["previous", "livePackage", "liveResource", "previousPackage", "previousResource"].every(key =>
+      value[key] == null || isPolicy(value[key]));
+}
+
+function isHistoryEvent(value: unknown): value is PlatformUpdates["history"][number] {
+  return isObject(value) && isAction(value.action) && typeof value.actor === "string" && typeof value.reason === "string"
+    && typeof value.createdAt === "string" && isSnapshot(value.before) && isSnapshot(value.after);
+}
+
+function isPlatformUpdates(value: unknown, platform: Platform): value is PlatformUpdates {
+  return isObject(value) && isSnapshot(value) && value.platform === platform
+    && (value.status === "idle" || value.restoring || value.candidate !== null)
+    && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0
+    && typeof value.canRestore === "boolean" && (value.requestReason === null || typeof value.requestReason === "string")
+    && (value.iosSigningUrl == null || typeof value.iosSigningUrl === "string")
+    && ["autoPublishOnApproval", "androidPublishPush", "apkUploadEnabled", "iosSigningEntry"].every(key =>
+      value[key] === undefined || typeof value[key] === "boolean")
+    && Array.isArray(value.artifacts) && value.artifacts.every(isArtifact)
+    && Array.isArray(value.allowedActions) && value.allowedActions.every(isAction)
+    && Array.isArray(value.history) && value.history.every(isHistoryEvent);
+}
+
 export class UpdateError extends Error {
   constructor(message: string, readonly status: number, readonly rejected = false) { super(message); }
 }
@@ -124,28 +197,24 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
     throw new UpdateError(formatAdminApiError(result?.message, "版本策略读取或保存失败，请重新读取当前记录。", command ? "write" : "read"),
       response.status, rejected);
   }
-  const data: PlatformUpdates | undefined = result.data;
-  if (!data || data.platform !== platform || !Number.isSafeInteger(data.revision)
-    || !["idle", "draft", "pending", "approved"].includes(data.status)
-    || !Array.isArray(data.artifacts) || !Array.isArray(data.allowedActions) || !Array.isArray(data.history)) {
+  const data: unknown = result.data;
+  if (!isPlatformUpdates(data, platform)) {
     throw new UpdateError("服务端返回的版本记录不完整，请重新读取。", 502);
   }
   return data;
 }
 
-type AppVersionWrite = { platform: Platform; action: Action; body: ActionBody; publishesOnApproval: boolean };
-export type PendingAppVersionWrite = PendingMutationRecord & AppVersionWrite;
+type AppVersionWrite = { platform: Platform; action: Action; body: ActionBody; publishesOnApproval: boolean; targets: VersionTarget[] };
+export type PendingAppVersionWrite = PendingMutationRecord & Omit<AppVersionWrite, "targets"> & { targets?: VersionTarget[] };
 export const APP_VERSION_WRITE_BLOCKED = "该平台有操作结果待确认，请先处理原操作。";
-
-const writeActions: readonly Action[] = ["save", "submit", "withdraw", "reject", "approve", "publish", "restore"];
+export const APP_VERSION_RETRY_READ_BLOCKED = "该平台的版本记录未读取成功，请先重新读取记录。";
 const fingerprintFor = (platform: Platform) => `app-version:${platform}`;
 const slotFor = (adminId: number | undefined, platform: Platform) => `${adminId}:${platform}`;
 const writesInFlight = create<ReadonlySet<string>>(() => new Set());
 
 function isStoredDraft(draft: Draft | undefined): boolean {
   if (!draft || typeof draft !== "object" || !Number.isSafeInteger(draft.minBuild) || draft.minBuild < 1) return false;
-  if (!(Object.keys(languages) as Language[]).every(language =>
-    typeof draft.notes?.[language] === "string" && typeof draft.reasons?.[language] === "string")) return false;
+  if (!isTranslations(draft.notes) || !isTranslations(draft.reasons)) return false;
   return "iosSigning" in draft
     ? typeof draft.iosSigning?.versionName === "string" && Number.isSafeInteger(draft.iosSigning.latestBuild)
     : typeof draft.artifactId === "string" && draft.artifactId.length > 0;
@@ -157,8 +226,9 @@ const versionWrites = createPendingMutationStore<PendingAppVersionWrite>({
   // Keep the journal row and never use its default expiry as an A3 replay limit.
   retainExpiredRecords: true,
   isValidRecord: record => (record.platform === "android" || record.platform === "ios")
-    && record.fingerprint === fingerprintFor(record.platform) && writeActions.includes(record.action)
+    && record.fingerprint === fingerprintFor(record.platform) && isAction(record.action)
     && typeof record.publishesOnApproval === "boolean"
+    && (record.targets === undefined || (Array.isArray(record.targets) && record.targets.every(isVersionTarget)))
     && record.body?.requestId === record.commandKey && Number.isSafeInteger(record.body.revision)
     && record.body.revision >= 0 && typeof record.body.reason === "string"
     && (record.action === "save" ? isStoredDraft(record.body.policy) : record.body.policy === undefined),
@@ -196,7 +266,7 @@ export function canReplayAppVersionWrite(admin: AdminSession | null, record: Pen
     && canWriteAppVersionAction(admin, record);
 }
 
-export async function sendAppVersionWrite(input: AppVersionWrite | PendingAppVersionWrite) {
+export async function sendAppVersionWrite(input: AppVersionWrite | PendingAppVersionWrite, isPlatformReadReady?: (platform: Platform) => boolean) {
   const admin = activeAdmin();
   const platform = input.platform;
   const pending = pendingAppVersionWrite(platform);
@@ -204,6 +274,7 @@ export async function sendAppVersionWrite(input: AppVersionWrite | PendingAppVer
   if (replaying && (!pending || pending.commandKey !== input.commandKey || !canReplayAppVersionWrite(admin, pending))) {
     throw new Error("这条原操作当前不能重试，请核对版本记录。");
   }
+  if (replaying && !isPlatformReadReady?.(platform)) throw new Error(APP_VERSION_RETRY_READ_BLOCKED);
   if (!replaying && pending) throw new Error(APP_VERSION_WRITE_BLOCKED);
 
   const original = pending ?? input;
@@ -212,9 +283,9 @@ export async function sendAppVersionWrite(input: AppVersionWrite | PendingAppVer
   if (writesInFlight.getState().has(slot)) throw new Error("正在提交，请稍候。");
 
   const fingerprint = fingerprintFor(platform);
-  const { action, body, publishesOnApproval } = original;
+  const { action, body, publishesOnApproval, targets } = original;
   const commandKey = body.requestId;
-  if (!replaying) versionWrites.remember(fingerprint, commandKey, { platform, action, body, publishesOnApproval });
+  if (!replaying) versionWrites.remember(fingerprint, commandKey, { platform, action, body, publishesOnApproval, targets });
   if (!versionWrites.isDurablyStored(fingerprint, commandKey)) {
     if (!replaying) versionWrites.forget(fingerprint, commandKey);
     throw new Error("浏览器没能记下这次操作，这次没有发出。请恢复浏览器存储后再试。");
