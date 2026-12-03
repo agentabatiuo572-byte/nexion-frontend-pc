@@ -1,25 +1,10 @@
 #!/usr/bin/env node
-/**
- * A2 审计覆盖哨兵 —— 防「高敏操作不落真实后端 A2」及「即时执行动作误入待审批队列」回退。
- *
- * 缘起(2026-06-24):全 13 域审计发现两类坑:
- *   ① A2 审计页 a2-audit.tsx 只渲染静态种子 AUDIT_LOGS,从不订阅实时 usePlatformConfig().audit[],
- *      → 全后台高敏操作虽已 setParam/logAudit 落审计,却在 A2 页永远看不见(展示侧脱节)。
- *   ② 部分高敏写动作走后端 REST / 专用 CRUD(A 域账号治理、E 域订单/设备/E3 参数/上架门),
- *      onConfirm 漏补相邻 logAudit/setParam → 平台 A2 审计零写入(写入侧漏)。
- * 典型「修一处≠修全部」+「声明≠实现」(manifest storeAction 标 setParam,实现却是 REST)。
- *
- * 本哨兵不重做敏感度分类(那由域审计产出),只把已修的审计写入路径钉成机器门,防回退:
- *   A. a2-audit.tsx 必订阅实时 audit[](usePlatformConfig((s) => s.audit)),否则重连被回改回种子。
- *   B. a1-accounts.tsx:① 唯一写动作 chokepoint runMutation 内有集中 logAudit;
- *      ② 每个 runMutation 调用都传 audit 对象({ target: … })——防新增账号治理动作漏审计。
- *   C. e-view.tsx onConfirm 每个高敏 gap 分支(上架门 / 阶段 / 订单 / 设备 / E3 参数)必含 logAudit。
- * 注:360 HUB 用户详情页冻结/解冻是轻量快捷动作(confirm + per-user 审计),不进平台 A2;权威
- *     reason-required 冻结/解冻在 C2 账户操作页(操作确认 + logAudit admin.user_frozen),已覆盖平台 A2。
- */
+// 守住 PC 现行高敏动作的 A2 发起路径，以及明确要求直写或只读的入口。
+// E1、E4、H1 后端直写约束由 B195 跟进。
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripComments } from "./lib/strip-comments.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => {
@@ -32,6 +17,40 @@ const failures = [];
 const A2 = "app/components/domain-views/a-tabs/a2-audit.tsx";
 const A1 = "app/components/domain-views/a-tabs/a1-accounts.tsx";
 const EVIEW = "app/components/domain-views/e-view.tsx";
+const E1 = "app/components/domain-views/e-tabs/e1-page.tsx";
+const H1 = "app/components/domain-views/h-tabs/h1-phase.tsx";
+const I6 = "app/components/domain-views/i-tabs/i6-i18n.tsx";
+
+function requireSnippets(file, source, label, snippets) {
+  if (source == null) {
+    failures.push(`${file} 未找到`);
+    return;
+  }
+  for (const snippet of snippets) {
+    if (!source.includes(snippet)) failures.push(`${file}: ${label} 缺少 ${snippet}`);
+  }
+}
+
+const readCode = (file) => {
+  const source = read(file);
+  return source == null ? null : stripComments(source);
+};
+
+// 限定到组件内的处理函数，避免同页的其它动作替目标动作通过。
+function handler(source, name) {
+  const start = source.indexOf(`\n  const ${name} = `);
+  if (start < 0) return "";
+  const next = source.indexOf("\n  const ", start + 1);
+  return source.slice(start, next < 0 ? undefined : next);
+}
+
+function confirmationBranches(source) {
+  const starts = [...source.matchAll(/(?:if|else if) \(\(*mc\.op === "([^"]+)"/g)];
+  return new Map(starts.map((match, index) => [
+    match[1],
+    source.slice(match.index, starts[index + 1]?.index ?? match.index + 900),
+  ]));
+}
 
 // ── A. A2 审计页必须读取并处置真实后端工单 ──
 const a2 = read(A2);
@@ -43,60 +62,111 @@ else {
 }
 
 // ── B. A1 账号治理读取真实后端，并由统一执行入口承接高敏动作 ──
-const a1 = read(A1);
+const a1 = readCode(A1);
 if (a1 == null) failures.push(`${A1} 未找到`);
 else {
-  if (!a1.includes("fetchA1Overview")) failures.push(`${A1}: 未读取真实后端账号总览`);
-  if (!a1.includes("usePropose")) failures.push(`${A1}: 高敏账号动作未接统一执行入口`);
+  requireSnippets(A1, a1, "A1 账号治理", [
+    "await fetchA1Overview()",
+    "confirmRoleChange(roleTarget, picked)",
+    "onSubmit={(form) => editAccount(editAccountTarget, form)}",
+    "onSubmit={createAccount}",
+  ]);
+  requireSnippets(A1, handler(a1, "accountActions"), "A1 行操作", [
+    "onSelect: () => changeRole(op)", "onSelect: () => reset2fa(op)", "onSelect: () => kickAllSessions(op)",
+    "onSelect: () => disableAcct(op)", "onSelect: () => enableAcct(op)", "setEditAccountTarget(op)",
+  ]);
+  requireSnippets(A1, handler(a1, "propose"), "A1 统一提案", ['await submitRequest({ kind: "proposal", input: {', "command: spec.command"]);
+  requireSnippets(A1, handler(a1, "submitRequest"), "A1 提案发送", ["return executeOriginal(record, false)"]);
+  requireSnippets(A1, handler(a1, "executeOriginal"), "A1 提案执行入口", ["sendA1Pending(record)"]);
   const proposalCalls = [...a1.matchAll(/\b(?:void|await) propose\(toast, \{/g)].length;
   const proposalSources = count(a1, 'sourceDomain: "A1"');
   if (proposalCalls < 7 || proposalCalls !== proposalSources) {
     failures.push(`${A1}: A1 高敏动作数 ${proposalCalls} 与来源标记数 ${proposalSources} 不一致或少于 7,账号动作可能绕过 A2`);
   }
+  for (const [name, operation, ...direction] of [
+    ["confirmRoleChange", "a1_account_change_role"],
+    ["reset2fa", "a1_account_reset_2fa"],
+    ["editAccount", "a1_account_update_profile"],
+    ["disableAcct", "a1_account_status_update", 'status: "disabled"'],
+    ["enableAcct", "a1_account_status_update", 'status: "enabled"'],
+    ["kickAllSessions", "a1_account_force_logout"],
+    ["createAccount", "a1_account_create", "approval: true", 'await submitRequest({ kind: "create"'],
+  ]) {
+    requireSnippets(A1, handler(a1, name), name, [
+      `findHighOp("${operation}")`, "await propose(toast, {", 'sourceDomain: "A1"', ...direction,
+    ]);
+  }
 }
+const aView = "app/components/domain-views/a-view.tsx";
+requireSnippets(aView, readCode(aView), "A1 页面入口", ['tab === "A1" && <A1Accounts']);
+const a1Pending = "lib/admin/a1-pending.ts";
+requireSnippets(a1Pending, readCode(a1Pending), "A1 后端提案", [
+  'case "proposal": return { kind: "proposal" as const, ticket: await createA2OperationProposal(request.input, key, true, true)',
+]);
 
-// ── C. E 域高敏分支仍存在，并统一经过后端 A2 提案入口 ──
-const GAP_OPS = [
-  "param", "param-multi", "param-fixed",
-  "phase-save", "phase-archive",
-  "generation-gate-save", "generation-gate-force", "generation-gate-archive",
-  "order-state", "order-refund", "order-cancel", "order-terminal",
-  "device-activate", "device-deactivate",
+// ── C. E1 独立页面，E4 与其它 E 域分支仍在 E 域外壳内 ──
+const e1Ops = [
+  ["phase-save", ['op = mc.phaseId ? "e1_phase_patch" : "e1_phase_create"'], ["openPhaseEditor()", "openPhaseEditor(ph)"]],
+  ["phase-archive", ['op = "e1_phase_archive"'], ["archivePhase(ph)"]],
+  ["generation-gate-save", ['op = mc.generationGateId ? "e1_gate_patch" : "e1_gate_create"'], ["openGateEditor()", "openGateEditor(g)"]],
+  ["generation-gate-force", ['op = "e1_gate_field"', "forceUnlock"], ["genForceUnlock(g)", "genForceLock(g)"]],
+  ["generation-gate-archive", ['op = "e1_gate_archive"'], ["archiveGate(g)"]],
 ];
-const ev = read(EVIEW);
+const e4Ops = [
+  ["order-state", "e4_order_state"], ["order-refund", "e4_order_refund"],
+  ["order-cancel", "e4_order_cancel"], ["order-terminal", "e4_order_terminal"],
+];
+const legacyEOps = ["param", "param-multi", "param-fixed", "device-activate", "device-deactivate"];
+const ev = readCode(EVIEW);
 if (ev == null) failures.push(`${EVIEW} 未找到`);
 else {
   if (!ev.includes("usePropose")) failures.push(`${EVIEW}: E 域高敏动作未接统一提案入口`);
-  // 只取分支起点 `if (mc.op === "X"` / `} else if (mc.op === "X"`,排除 IS_PREVIEW 预览短路里的 (mc.op === …)。
-  const branchRe = /(?:if|else if) \(mc\.op === "([^"]+)"/g;
-  const marks = [];
-  for (const m of ev.matchAll(branchRe)) marks.push({ op: m[1], idx: m.index });
-  const branchOf = (op) => {
-    const i = marks.findIndex((x) => x.op === op);
-    if (i < 0) return null;
-    const start = marks[i].idx;
-    const end = i + 1 < marks.length ? marks[i + 1].idx : Math.min(ev.length, start + 900);
-    return ev.slice(start, end);
-  };
-  const e4Dispatcher = /const sendE4Proposal = async[\s\S]*?\n  \};/u.exec(ev)?.[0] ?? "";
-  const e4UsesA2 = ev.includes("const rawPropose = usePropose()") && e4Dispatcher.includes("await rawPropose(");
-  for (const op of GAP_OPS) {
-    const body = branchOf(op);
-    if (body == null) {
-      failures.push(`${EVIEW}: onConfirm 未找到 mc.op === "${op}" 分支(分支被删/改名?同步更新本哨兵 GAP_OPS)`);
-    } else if (!body.includes("propose(") && !body.includes("proposeParam(")
-      && !(op.startsWith("order-") && body.includes("sendE4Proposal(") && e4UsesA2)) {
+  requireSnippets(EVIEW, ev, "E1 / E4 页面入口", ['tab === "E1" ? <E1Area />', 'tab === "E4" && <E4Orders ctx={ctx}']);
+  const branches = confirmationBranches(ev.slice(ev.indexOf("<OperationConfirmModal")));
+  for (const op of legacyEOps) {
+    const body = branches.get(op);
+    if (!body?.includes("propose(") && !body?.includes("proposeParam(")) {
       failures.push(`${EVIEW}: onConfirm 分支 "${op}" 未进入后端 A2 提案入口`);
     }
   }
+  const e4Orders = "app/components/domain-views/e-tabs/e4-orders.tsx";
+  const orders = readCode(e4Orders);
+  for (const [op, command] of e4Ops) {
+    requireSnippets(e4Orders, orders, "E4 确认入口", [`op: "${op}"`]);
+    requireSnippets(EVIEW, branches.get(op) ?? "", `onConfirm 分支 "${op}"`, [
+      `findHighOp("${command}")`, "await sendE4Proposal({", 'sourceDomain: "E4"', "command: def.buildCommand(",
+    ]);
+  }
+  requireSnippets(EVIEW, handler(ev, "sendE4Proposal"), "E4 后端提案", [": await createA2OperationProposal(request, key, true, true)"]);
+}
+const e1Host = "app/components/domain-views/e-tabs/hosting-centers.tsx";
+requireSnippets(e1Host, readCode(e1Host), "E1 页面入口", ["<E1Page onOpenHosting="]);
+const e1Source = readCode(E1);
+if (e1Source == null) failures.push(`${E1} 未找到`);
+else {
+  const e1 = e1Source.slice(e1Source.indexOf("export function E1Page("));
+  requireSnippets(E1, e1, "E1 确认入口", [
+    "openActionConfirm: openConfirm", "<E1Catalog ctx={ctx}", "<OperationConfirmModal action={mc.name}", "await confirm(...args)",
+  ]);
+  const confirm = handler(e1, "confirm");
+  const branches = confirmationBranches(confirm);
+  const e1Catalog = "app/components/domain-views/e-tabs/e1-catalog.tsx";
+  const catalog = readCode(e1Catalog);
+  for (const [op, commands, actions] of e1Ops) {
+    requireSnippets(e1Catalog, catalog, `E1 动作 "${op}"`, [`op: "${op}"`, ...actions]);
+    requireSnippets(E1, branches.get(op) ?? "", `onConfirm 分支 "${op}"`, commands);
+  }
+  requireSnippets(E1, confirm, "E1 确认后发起提案", [
+    "const def = findHighOp(op)", "await submit({ action: mc.name", 'sourceDomain: "E1"', "command: def.buildCommand(context)",
+  ]);
+  requireSnippets(E1, handler(e1, "submit"), "E1 提案发送", ["() => send(replacement, false)"]);
+  requireSnippets(E1, handler(e1, "send"), "E1 后端提案", [
+    "return createA2OperationProposal({", "command: spec.command", "post(record)",
+  ]);
 }
 
 // ── D. 焦点动作接真实 A2；J1 即时关停，恢复走 A2 ──
 const J1_IMMEDIATE = "app/components/domain-views/j-tabs/j1-killswitch.tsx";
-const PENDING_FOCAL = [
-  "app/components/domain-views/h-tabs/h1-phase.tsx",
-  "app/components/domain-views/i-tabs/i6-i18n.tsx",
-];
 const j1 = read(J1_IMMEDIATE);
 if (j1 == null) {
   failures.push(`${J1_IMMEDIATE} 未找到`);
@@ -109,14 +179,80 @@ if (j1 == null) {
     failures.push(`${J1_IMMEDIATE}: J1 恢复应提交 A2 并可按原命令号核对`);
   }
 }
-for (const f of PENDING_FOCAL) {
-  const src = read(f);
-  if (src == null) {
-    failures.push(`${f} 未找到(焦点动作文件移动?同步本哨兵 PENDING_FOCAL)`);
-  } else if (!src.includes("usePropose")) {
-    failures.push(`${f}: 焦点高敏动作未接 usePropose —— 该域动作不再按执行门槛分流入 pending`);
-  }
+
+const hView = "app/components/domain-views/h-view.tsx";
+requireSnippets(hView, readCode(hView), "H1 页面入口", ['tab === "H1" && <H1Phase']);
+const h1 = readCode(H1);
+if (h1 == null) failures.push(`${H1} 未找到`);
+else {
+  requireSnippets(H1, h1, "H1 确认入口", [
+    "onClick={() => openDial(row,", "onClick={() => openControl(control)}", "onClick={() => openRevoke(row)}", "await confirm.run(reason,",
+  ]);
+  requireSnippets(H1, handler(h1, "openDial"), "H1 月参数方向分流", [
+    "const amplified = amplifies(dial.key,", 'const request = amplified ? proposal("h1_phase_dial",',
+    ": patch(dial.key,", "await submit(scope,", "[request]",
+  ]);
+  requireSnippets(H1, handler(h1, "openControl"), "H1 阶段控制提案", [
+    "await submit(scope,", '[proposal("h1_phase_control",',
+  ]);
+  requireSnippets(H1, handler(h1, "openRevoke"), "H1 撤销覆盖提案", [
+    "run: async (reason) => submit(scope,", '[proposal("h1_phase_override",',
+  ]);
+  requireSnippets(H1, handler(h1, "proposal"), "H1 提案请求", ['return h1Request("proposal",']);
+  requireSnippets(H1, handler(h1, "submit"), "H1 提案发送", ["await afterWrite(row)"]);
+  requireSnippets(H1, handler(h1, "afterWrite"), "H1 执行入口", ["await executeH1(row,"]);
 }
+const h1Mutations = "lib/admin/h1-mutations.ts";
+requireSnippets(h1Mutations, readCode(h1Mutations), "H1 后端提案与直写", [
+  'if (request.kind === "proposal") {', "await createA2OperationProposal(input, request.commandKey, true)",
+  "await sendH1StoredPatch(request.path, request.body, request.commandKey)",
+]);
+
+const iView = "app/components/domain-views/i-view.tsx";
+requireSnippets(iView, readCode(iView), "I6 页面入口", ["<I6I18n key={scopeKey}"]);
+const i6 = readCode(I6);
+if (i6 == null) failures.push(`${I6} 未找到`);
+else {
+  requireSnippets(I6, i6, "I6 确认入口", [
+    "onClick={() => pubCrs(c)}", "onClick={() => adjRwd(c)}",
+    "onClick={() => publishCourseVersion(versionCourse, row)}", "onClick={() => rollbackCourseVersion(versionCourse, row)}",
+    'activateCourse(c, "first_publish", reason, target)', 'activateCourse(c, "version_publish", reason, row)',
+    'activateCourse(c, "version_rollback", reason, row)', "onSubmit={submitRange}",
+  ]);
+  requireSnippets(I6, handler(i6, "activateCourse"), "I6 正奖励课程激活提案", [
+    'const rawReward = independent ? target.payload.rewardNex : target.rewardNex',
+    "if (Number(rawReward) > 0) {",
+    'await submitHIRewardCommand(scope, { kind: "proposal", input: hiRewardProposal(session, `i7_course_${kind}`',
+  ]);
+  requireSnippets(I6, handler(i6, "adjRwd"), "I6 线上课程调奖提案", [
+    'hiRewardProposal(session, "i7_course_reward_adjust"',
+    'return submitHIRewardCommand(hiCourseRewardScope(c.id), { kind: "proposal"',
+  ]);
+  requireSnippets(I6, handler(i6, "submitRange"), "I6 奖励范围方向分流", [
+    'const approval = direction === "widen" || direction === "mixed"',
+    "if (approval) { await proposed(await submitRangeProposal(",
+    "await submitRangeDirect(from, next, opened.revision, reason)",
+  ]);
+}
+const i6Course = "lib/admin/hi-reward-commands.ts";
+requireSnippets(i6Course, readCode(i6Course), "I6 课程后端提案", [
+  'if (payload.kind === "proposal" && payload.input.command.domain === "I") {',
+  "await sendI6CourseProposal(draft, false)",
+  'await guardedFetch("/api/admin/platform/audit/operations", { method: "POST"',
+]);
+const i6Range = "lib/admin/i6-reward-range-commands.ts";
+requireSnippets(i6Range, readCode(i6Range), "I6 奖励范围后端提案与直写", [
+  'RANGE_OP = "i7_course_reward_range_adjust"', 'const record = save("proposal", from, to, expectedRevision, reason)',
+  "await sendProposal(record, false)", "const envelope = await send(record, retry)",
+  'const direct = record.kind === "direct"',
+  'await guardedFetch(direct ? "/api/admin/content/i18n-learning/reward-range" : "/api/admin/platform/audit/operations", {',
+  'method: direct ? "PATCH" : "POST"',
+]);
+const a2Client = "lib/admin/a2-client.ts";
+requireSnippets(a2Client, readCode(a2Client), "共用后端提案端点", [
+  'await a2Request<BackendTicket>("/operations", {\n    method: "POST"',
+  "await guardedFetch(`/api/admin/platform/audit${path}`",
+]);
 
 const g1 = read("app/components/domain-views/g-tabs/g1-staking.tsx");
 if (g1 == null) {
@@ -157,9 +293,10 @@ const result = {
   checked: {
     a2BackendWorkflow: A2,
     a1BackendWorkflow: A1,
-    eviewGapBranches: `${EVIEW} (${GAP_OPS.length} ops)`,
+    eviewGapBranches: `${EVIEW} (${legacyEOps.length + e4Ops.length} ops)`,
+    e1GapBranches: `${E1} (${e1Ops.length} ops)`,
     focalProposalCardinality: "A1 >= 7, G1 retired-readonly (0 write commands), D2 immediate-with-required-audit, D2 approve coverage gate",
-    pendingRealtime: `${A2} backend tickets + J1 restore + ${PENDING_FOCAL.length} 焦点域 usePropose`,
+    pendingRealtime: `${A2} backend tickets + J1 restore + H1 / I6 proposals`,
   },
   failureCount: failures.length,
   failures,
