@@ -216,7 +216,8 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
           <span className="f1-recovery-change">{row.change}</span>
           <span className="f1-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
           <span>{stateTag(row.state, !!row.direct, !!row.canRetryProposal, !!row.vrank)}</span>
-          <span className="f1-recovery-actions">{row.actions}{row.state === "expired" && <span>{RETRY_EXPIRED_TEXT}</span>}{queryErrors[row.key] && <span className="f1-more-error" data-tone={queryErrors[row.key]!.tone} role="alert">{queryErrors[row.key]!.text}</span>}</span>
+          <span className="f1-recovery-actions">{row.actions}{row.state === "expired" && <span>{RETRY_EXPIRED_TEXT}</span>}</span>
+          {queryErrors[row.key] && <span className="f1-recovery-line" data-tone={queryErrors[row.key]!.tone} role="alert">{queryErrors[row.key]!.text}</span>}
         </li>)}
       </ul>}
       {rows.some((row) => row.submittedAt !== undefined) && <p className="f1-recovery-zone">提交时间为{businessZone().label}</p>}

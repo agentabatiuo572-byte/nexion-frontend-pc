@@ -1790,7 +1790,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           {shownReadAt && <span>加载于 {shownReadAt}（{businessZone().label}）· 手动刷新<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
         </span>}
         actions={!(tab === "earnings" ? protectedEntriesError : overviewFailed) ? <Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); }}>刷新</Button> : undefined}
-        readOnly={anyWrite ? undefined : "你只能查看；处置和调整需要多账户风险排查的操作权限，请联系超级管理员开通"} />
+        readOnly={anyWrite ? undefined : "你只能查看；处置和调整需要「多账户风险排查」的操作权限，请联系超级管理员开通"} />
 
       {focusClusterId && (
         <Notice tone={focusLookupState === "not-found" || focusLookupState === "error" ? "warn" : focusLookupState === "found" ? "ok" : "progress"}
