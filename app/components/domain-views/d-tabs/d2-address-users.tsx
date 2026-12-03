@@ -6,8 +6,8 @@
  */
 import { useRef, useState } from "react";
 import { Search, Users } from "lucide-react";
-import { BlockState, Button, Cell, Drawer, FilterBar, FilterField, Input, KeyValues, Pager, Stat, StatBand, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
-import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { BlockState, Button, Cell, Drawer, FilterBar, FilterField, Input, KeyValues, ListTime, Pager, Stat, StatBand, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { DRequestError } from "@/lib/admin/d-client";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { LongValue } from "./d1-shared";
@@ -46,7 +46,6 @@ const FORMAT_ISSUE = "地址格式不对：要填完整的 BEP20、ERC20 地址�
 
 /** 只认完整地址，不做模糊查（B217 第 2 条）。 */
 const addressValid = (value: string) => EVM.test(value) || TRON.test(value);
-const shortTime = (value?: string | null) => (value ? formatBusinessTimeCompact(value, "时间待核验") : "—");
 
 type Lookup =
   | { state: "idle" }
@@ -67,7 +66,8 @@ function BindingCell({ relations }: { relations: readonly AddressRelation[] }) {
       {pending && <StatusTag tone="progress">换绑生效中</StatusTag>}
       {previous && <StatusTag tone="neutral">以前绑定</StatusTag>}
     </span>}
-    sub={pending ? `${shown.network} · ${shortTime(current!.effectiveAt)} 生效` : `${shown.network} · ${shortTime(shown.at)}`} />;
+    // 列表里的时间用短写法，今年不写年份，悬停看完整时间（TX-26）。
+    sub={pending ? <>{shown.network} · <ListTime value={current!.effectiveAt} /> 生效</> : <>{shown.network} · <ListTime value={shown.at} /></>} />;
 }
 
 export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilterUser }: {
@@ -148,7 +148,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                     <Td className="d1-col-advisor"><D1AdvisorCell name={record.supportAdvisorName} account={record.supportAdvisorAccount} /></Td>
                     <Td><BindingCell relations={record.relations} /></Td>
                     <Td>{record.withdrawalCount > 0
-                      ? <Cell main={`${record.withdrawalCount} 笔，成功 ${record.paidWithdrawalCount} 笔`} sub={`最近 ${shortTime(record.lastWithdrawalAt)}`} />
+                      ? <Cell main={`${record.withdrawalCount} 笔，成功 ${record.paidWithdrawalCount} 笔`} sub={<>最近 <ListTime value={record.lastWithdrawalAt} /></>} />
                       : <Cell main={<span className="rd-note">没提现过</span>} />}</Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => onFilterUser(record.userNo)}>只看这个用户的提现</Button></Td>
                   </Tr>)}
