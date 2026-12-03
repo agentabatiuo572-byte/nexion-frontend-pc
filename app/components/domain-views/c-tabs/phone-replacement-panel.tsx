@@ -365,22 +365,24 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
     const activeGrant = overview?.eligibility.grant ?? overview?.pendingRequest?.grant;
     const grantInputBlock = grantRequirements(overview, selection, verification, owner, waiveCount, waiveInterval);
     const grantBlock = blocked ? "先完成当前操作或查询原操作" : grantInputBlock;
-    const conflictBlock = bindingConflict && (bindingConflict.latest ? bindingConflict.latest.block : bindingConflict.readError ? "最新的绑定和申请没读到，先重试" : "先加载最新的绑定和申请");
+    const conflictBlock = bindingConflict && (bindingConflict.latest ? bindingConflict.latest.block : bindingConflict.readError ? "最新的绑定和申请加载失败，先重试" : "先加载最新的绑定和申请");
     // 绑定冲突在同一个确认框里走完（OP-97）：读到最新、原申请已不能签时，框里只留结论、差异和「取消」，不再画过期的对象和理由框。
     const conflictFinal = !!bindingConflict?.latest?.block;
     const conflictReading = !!bindingConflict && !bindingConflict.latest && busy;
     const conflictPhase = !bindingConflict ? "" : bindingConflict.latest ? conflictFinal ? "final" : "latest" : bindingConflict.readError ? "failed" : conflictReading ? "reading" : "conflict";
     const conflictBox = useRef<HTMLDivElement>(null);
+    // 原申请已不能签时，页上的签发按钮跟着收起，关框后焦点交给下一步要按的「选择换机申请」（OP-46）。
+    const pickRequest = useRef<HTMLButtonElement>(null);
     // 冲突出现、读失败、读到最新时，焦点交给框里的这一块：确认按钮换成不可点、「加载最新」读完卸下，焦点都不能掉出框（OP-46）。读取中焦点留在转圈的按钮上。
     useEffect(() => { if (conflictPhase && conflictPhase !== "reading") conflictBox.current?.focus(); }, [conflictPhase]);
     // 框里冲突这一块的话：先说这次没有签发，读到最新后说能不能接着签、下一步去哪（OP-97、OP-152）。「被别人改过」用橙黄，不用红（VS-107）。
     const conflictView = bindingConflict && (!bindingConflict.latest
         ? bindingConflict.readError
-            ? { title: "最新的绑定和申请没读到", body: bindingConflict.readError, action: "重试" }
+            ? { title: "最新的绑定和申请加载失败", body: bindingConflict.readError, action: "重试" }
             : { title: "手机绑定已变化，这次没有签发", body: "先加载最新的绑定和申请，再决定是否签发。", action: "加载最新" }
         : !bindingConflict.latest.block ? { title: "原申请仍可签发", body: "请按最新的绑定重新核对，重新填写理由并勾选确认。" }
         : bindingConflict.latest.requestUsable ? { title: "还不能签发", body: `${bindingConflict.latest.block}。取消后在页面上处理，再重新签发。` }
-        : { title: bindingConflict.latest.block, body: "取消后点「选择换机申请」另选待处理的申请，先核实关联记录再签发。" });
+        : { title: bindingConflict.latest.block, body: "取消后点「选择换机申请」另选申请，核实关联记录后再签发。" });
     // 读到最新后别人改了什么：已经生效的变化，新值用正文色（Change settled），只列变了的绑定项。
     const conflictLatest = bindingConflict?.latest;
     const conflictInstall = bindingConflict && conflictLatest ? [bindingConflict.originalBinding.installationId, conflictLatest.binding?.installationId ?? "尚未绑定手机"] : [];
@@ -391,7 +393,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
       <Fact k="原申请"><span data-mono>{bindingConflict.originalRequest.requestNo}</span></Fact>
       <Fact k="申请状态">{conflictStatus[0] === conflictStatus[1] ? conflictStatus[1] : <Change from={conflictStatus[0]} to={conflictStatus[1]} settled />}</Fact>
       {conflictInstall[0] !== conflictInstall[1] && <Fact k="绑定安装"><Change from={<span data-mono>{conflictInstall[0]}</span>} to={<span data-mono>{conflictInstall[1]}</span>} settled /></Fact>}
-      {conflictTime[0] !== conflictTime[1] && <Fact k={`最近绑定时间（${businessZone().label}）`}><Change from={conflictTime[0]} to={conflictTime[1]} settled /></Fact>}
+      {conflictTime[0] !== conflictTime[1] && <Fact k={conflictFinal ? "最近绑定时间" : `最近绑定时间（${businessZone().label}）`}><Change from={conflictTime[0]} to={conflictTime[1]} settled /></Fact>}
     </Facts>;
     const confirmLabel = confirm?.type === "PHONE_VERIFY" ? "确认核实关联记录" : confirm?.type === "PHONE_REQUEST_CLOSE" ? "不予授予并关闭申请" : confirm?.type === "PHONE_GRANT_REVOKE" ? "确认撤销授权" : "确认一次授权";
     return <div className="c5-phone-workspace" data-proof="c5-phone-replacement" aria-label="手机绑定与一次性特批">
@@ -420,7 +422,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         </>}
       </Panel>
       {!denied && overview && <>
-        <Panel aria-label="待处理换机申请" title="当前换机申请" icon={Inbox} sub={selection?.requestNo} actions={<Button size="sm" disabled={busy || loading || !!confirm} onClick={() => setDetail(detail === "requests" ? "" : "requests")}>选择换机申请</Button>}>
+        <Panel aria-label="待处理换机申请" title="当前换机申请" icon={Inbox} sub={selection?.requestNo} actions={<Button ref={pickRequest} size="sm" disabled={busy || loading || !!confirm} onClick={() => setDetail(detail === "requests" ? "" : "requests")}>选择换机申请</Button>}>
           {!selection ? <BlockState state="empty" title="暂无选中的换机申请" detail="可从申请记录选择一条，核对后再处置。" /> : <>
             <Facts><Fact k="目标安装"><span data-mono>{selection.targetInstallationId}</span></Fact><Fact k="申请状态"><StatusTag tone={selection.status === "PENDING" ? "warn" : "done"} explain={phoneStatusHint(selection.status)}>{phoneStatusLabel(selection.status)}</StatusTag></Fact><Fact k="客服关联">{phoneLabel(selection.supportLinkStatus)}</Fact><Fact k="客服会话引用">{selection.supportRef ?? "未关联"}</Fact><Fact k="申请到期">{phoneTime(selection.expiresAt)}</Fact></Facts>
             {canGrant && <>
@@ -449,7 +451,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         {overview && <Fold title="换机规则与登录设备" summary={`策略版本 ${overview.eligibility.policy.policyVersion ?? "待核实"}`}><Panel plain title="当前换机规则"><PhoneFacts value={overview.eligibility.policy} /></Panel><Panel plain title="登录设备">{overview.sessions.length ? overview.sessions.map((row, index) => <Fold key={index} title={row.sessionGroup === "APP" ? "手机应用" : "网页版"} summary={`${row.sessionCount} 条登录记录`}><Facts><Fact k="设备标识">{row.installationId || "未提供"}</Fact><Fact k="最近活跃">{formatBusinessTimeCompact(row.lastActiveAt)}</Fact><Fact k="应用版本">{row.appSessionVersion ?? "不适用"}</Fact><Fact k="手机执行">{row.executionSupported ? "支持" : "不支持"}</Fact></Facts></Fold>) : <BlockState state="empty" title="暂无有效登录记录" />}</Panel></Fold>}
         {(canGrant || canRevoke) && <Fold title="查询此前操作结果" summary="操作号或原操作标识" explain="只读查询，不会重新提交。可能查到其他用户的结果，须按申请号或特批号核对。"><div className="c5-query-grid"><Field label="查询方式"><Select aria-label="查询方式" value={lookupMode} onChange={setLookupMode} options={[{ value: "id", label: "操作号" }, { value: "key", label: "原操作标识" }]} /></Field>{lookupMode === "key" && <Field label="操作类型"><Select aria-label="操作类型" value={lookupType} onChange={value => setLookupType(value as PhoneCommand)} options={(["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"] as PhoneCommand[]).filter(value => phoneCommandAllowed(value, rights)).map(value => ({ value, label: phoneLabel(value) }))} /></Field>}<Field label={lookupMode === "id" ? "原操作号" : "当前操作者的原操作标识"}><Input aria-label="原操作查询标识" value={lookup} maxLength={128} onChange={event => setLookup(event.target.value)} /></Field></div><div className="rd-toolbar" data-end=""><Button disabledReason={busy ? "正在查询" : !lookup.trim() ? "填写原操作号或原操作标识" : undefined} onClick={() => void query()}>只读查询</Button></div></Fold>}
       </>}
-      {active && confirm && <Modal title={confirm.label} icon={ShieldCheck} tone={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "neutral"} sub={conflictFinal ? undefined : <StatusTag tone="progress" filled>立即生效</StatusTag>} busy={busy} inputScope={conflictPhase === "latest" || conflictPhase === "final" ? conflictPhase : undefined} onClose={closeConfirmation} footer={<Decision others={<Button disabled={busy} onClick={closeConfirmation}>取消</Button>} primary={!conflictFinal && <Button variant={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "primary"} loading={busy} disabledReason={conflictBlock || (confirm.type === "PHONE_GRANT_ISSUE" ? grantInputBlock : undefined) || (reason.trim().length < 8 || reason.trim().length > 200 ? "填写 8–200 字的理由" : !confirmed ? "先核对对象与操作影响" : undefined)} onClick={() => void submit()}>{confirmLabel}</Button>} />}>
+      {active && confirm && <Modal title={confirm.label} icon={ShieldCheck} tone={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "neutral"} sub={conflictFinal ? businessZoneText() : <StatusTag tone="progress" filled>立即生效</StatusTag>} busy={busy} returnFocus={conflictFinal ? () => pickRequest.current : undefined} inputScope={conflictPhase === "latest" || conflictPhase === "final" ? conflictPhase : undefined} onClose={closeConfirmation} footer={<Decision others={<Button disabled={busy} onClick={closeConfirmation}>取消</Button>} primary={!conflictFinal && <Button variant={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "primary"} loading={busy} disabledReason={conflictBlock || (confirm.type === "PHONE_GRANT_ISSUE" ? grantInputBlock : undefined) || (reason.trim().length < 8 || reason.trim().length > 200 ? "填写 8–200 字的理由" : !confirmed ? "先核对对象与操作影响" : undefined)} onClick={() => void submit()}>{confirmLabel}</Button>} />}>
         {conflictView && <div ref={conflictBox} tabIndex={-1} className="rd-stack c5-binding-conflict">
           <div className="rd-confirm-alert" role="alert"><Notice tone="warn" title={conflictView.title} action={conflictView.action && <Button size="sm" loading={conflictReading} onClick={() => void reloadBindingConflict()}>{conflictView.action}</Button>}>{conflictView.body}</Notice></div>
           {conflictDiff}
