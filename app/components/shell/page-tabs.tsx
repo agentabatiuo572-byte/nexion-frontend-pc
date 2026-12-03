@@ -74,13 +74,13 @@ export interface PageTabsProps {
   /** 当前标签；直接打开无权页面时没有当前标签。 */
   currentKey?: string;
   /** 点标签、「已打开」里点一行：打开它记住的网址。链接点击若已被离开保护接走，不会再调用。 */
-  onOpen: (key: string) => void;
+  onOpen: (key: string) => Promise<PageTabOutcome>;
   onClose: (key: string) => Promise<PageTabOutcome>;
   onCloseOthers: (key: string) => Promise<PageTabOutcome>;
   onCloseRight: (key: string) => Promise<PageTabOutcome>;
   onCloseAll: (key: string) => Promise<PageTabOutcome>;
   /** 只对当前标签：在同一网址重新打开这页。 */
-  onRefresh: (key: string) => void;
+  onRefresh: (key: string) => Promise<PageTabOutcome>;
 }
 
 const fullName = (tab: PageTabItem) => (tab.code ? `${tab.label} · ${tab.code}` : tab.label);

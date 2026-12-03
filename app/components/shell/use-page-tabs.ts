@@ -19,7 +19,7 @@ const HOME_LABEL = "今日概览";
 
 type View = { adminId: number; href: string; key?: string; previousKey?: string };
 let view: View | undefined;
-let closing: { adminId: number; source: string; target: string; remove: string[]; finish: (outcome: PageTabOutcome) => void } | undefined;
+let pendingNavigation: { adminId: number; sourceHref: string; target: string; remove: string[]; finish: (outcome: PageTabOutcome) => void } | undefined;
 
 const address = () => window.location.pathname + window.location.search + window.location.hash;
 
@@ -103,12 +103,12 @@ export function usePageTabs({
     const previous = view?.adminId === adminId ? view : undefined;
     const entering = previous?.key === undefined || tabPath(previous.href) !== pathname;
     if (entering) scroll.remember(false);
-    if (closing && closing.adminId !== adminId) {
-      closing.finish("cancelled");
-      closing = undefined;
+    if (pendingNavigation && pendingNavigation.adminId !== adminId) {
+      pendingNavigation.finish("cancelled");
+      pendingNavigation = undefined;
     }
-    const operation = closing?.source !== pathname ? closing : undefined;
-    if (operation) closing = undefined;
+    const operation = pendingNavigation?.sourceHref !== href ? pendingNavigation : undefined;
+    if (operation) pendingNavigation = undefined;
 
     updatePageTabRecord(adminId, (old) => {
       let next = operation?.target === pathname ? old.filter(item => !operation.remove.includes(item.key)) : old;
@@ -183,8 +183,8 @@ export function usePageTabs({
       // the source's approved close and the destination's confirmed session.
       if (!usePageTabRecord.getState().account) {
         view = undefined;
-        closing?.finish("cancelled");
-        closing = undefined;
+        pendingNavigation?.finish("cancelled");
+        pendingNavigation = undefined;
       }
       currentAddress.current = undefined;
       return;
@@ -245,32 +245,34 @@ export function usePageTabs({
   const ordered = fixed ? [fixed, ...tabs.filter(tab => tab !== fixed)] : tabs;
   const currentKey = tabs.find(tab => tabPath(tab.href) === pathname)?.key;
   const closable = ordered.filter(tab => !tab.pinned).map(tab => tab.key);
+  const navigate = (target: PageTabItem, remove: string[] = []): Promise<PageTabOutcome> => {
+    if (adminId === undefined) return Promise.resolve("cancelled");
+    const sourceHref = address();
+    if (sourceHref === target.href) return Promise.resolve("done");
+    return new Promise(finish => {
+      requestPageDeparture(replace => {
+        scroll.remember();
+        pendingNavigation?.finish("cancelled");
+        pendingNavigation = { adminId, sourceHref, target: tabPath(target.href), remove, finish };
+        pageNavigation(router, target.href)(replace);
+      }, "leave", () => finish("cancelled"));
+    });
+  };
+
   const close = (remove: string[], target?: PageTabItem): Promise<PageTabOutcome> => {
     if (adminId === undefined || !remove.length) return Promise.resolve("cancelled");
     if (!currentKey || !remove.includes(currentKey)) {
       updatePageTabRecord(adminId, entries => entries.filter(entry => !remove.includes(entry.key)));
       return Promise.resolve("done");
     }
-    if (!target) return Promise.resolve("cancelled");
-    return new Promise(finish => {
-      requestPageDeparture(replace => {
-        scroll.remember();
-        closing?.finish("cancelled");
-        closing = { adminId, source: pathname, target: tabPath(target.href), remove, finish };
-        pageNavigation(router, target.href)(replace);
-      }, "leave", () => finish("cancelled"));
-    });
+    return target ? navigate(target, remove) : Promise.resolve("cancelled");
   };
 
   const props: PageTabsProps = {
     tabs: ordered, currentKey,
     onOpen: key => {
       const tab = ordered.find(item => item.key === key);
-      if (!tab || tab.href === address()) return;
-      requestPageDeparture(replace => {
-        scroll.remember();
-        pageNavigation(router, tab.href)(replace);
-      }, "leave");
+      return tab ? navigate(tab) : Promise.resolve("cancelled");
     },
     onClose: key => {
       const index = ordered.findIndex(tab => tab.key === key && !tab.pinned);
@@ -280,12 +282,15 @@ export function usePageTabs({
     onCloseRight: key => close(ordered.slice(ordered.findIndex(tab => tab.key === key) + 1).filter(tab => !tab.pinned).map(tab => tab.key), ordered.find(tab => tab.key === key)),
     onCloseAll: () => close(closable, fixed),
     onRefresh: key => {
-      if (key !== currentKey) return;
-      requestPageRefresh(() => {
-        scroll.remember();
-        if (currentAddress.current) currentAddress.current.scroll = main.current?.scrollTop;
-        setReopening(key);
-        setReloadRevision(old => old + 1);
+      if (key !== currentKey) return Promise.resolve("cancelled");
+      return new Promise(finish => {
+        requestPageRefresh(() => {
+          scroll.remember();
+          if (currentAddress.current) currentAddress.current.scroll = main.current?.scrollTop;
+          setReopening(key);
+          setReloadRevision(old => old + 1);
+          finish("done");
+        }, () => finish("cancelled"));
       });
     },
   };

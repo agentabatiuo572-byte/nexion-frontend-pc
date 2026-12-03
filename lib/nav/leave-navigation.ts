@@ -33,8 +33,8 @@ export function pageNavigation(router: PageRouter, path: string): PageNavigation
 }
 
 /** 标签菜单「刷新」：有未保存修改时先走这页的离开确认，用刷新的说法（OP-29、OP-30）。 */
-export function requestPageRefresh(refresh: () => void) {
-  requestPageDeparture(() => refresh(), "refresh");
+export function requestPageRefresh(refresh: () => void, cancel?: () => void) {
+  requestPageDeparture(() => refresh(), "refresh", cancel);
 }
 
 export function requestPageDeparture(navigate: PageNavigation, intent: LeaveIntent, cancel?: () => void) {
