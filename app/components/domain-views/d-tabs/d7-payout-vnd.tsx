@@ -20,7 +20,7 @@ import {
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
-import { businessClock, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessStamp, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { PAYOUT_VND_HELP, PAYOUT_VND_SOURCE_HELP } from "@/lib/admin/config-help/d7-payout-vnd";
 import { DOutcomeUnknownError, DRequestError, isDOutcomeUnknownError } from "@/lib/admin/d-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -211,6 +211,8 @@ function valuesSummary(values: PayoutVndValues) {
 type Editing = {
   /** 打开抽屉时的生效版本；读取最新后换成最新版本。 */
   base: PayoutVndConfig;
+  /** base 加载的时刻：确认框写预计卖出价按什么时候的基准价算（F01）。 */
+  baseReadAt: number;
   drafts: Drafts;
   bad: Key[];
   touched: Key[];
@@ -314,7 +316,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   };
 
   const draft = editing && (() => {
-    const { base } = editing;
+    const { base, baseReadAt } = editing;
     const { values, errors } = parseDrafts(editing.drafts, editing.bad);
     const changed = KEYS.filter((key) => values[key] !== base[key]);
     const errorCount = Object.keys(errors).length;
@@ -336,14 +338,14 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     const submitBlock = shared ?? (inverted ? (canForce ? "价格倒挂，默认不能保存" : "价格倒挂，默认不能保存。强制保存只有超级管理员能做") : approvalReason);
     const forceBlock = shared ?? approvalReason;
     const atDefaults = editing.bad.length === 0 && KEYS.every((key) => values[key] === base.defaults[key]);
-    return { base, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
+    return { base, baseReadAt, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
   })();
   const dirty = !!editing && (editing.bad.length > 0 || (draft?.changed.length ?? 0) > 0);
   useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ then: resume, intent }));
 
   // 抽屉不挡背景，「修改参数」开着时还能点到：已在编辑就不重建，草稿留着（F5）。
   const openEditor = () => {
-    if (config && !editing) setEditing({ base: config, drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
+    if (config && !editing) setEditing({ base: config, baseReadAt: readAt ?? Date.now(), drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
   };
   /** 抽屉有改动时，点关闭、点外面、按 Esc 或刷新都先问（OP-29）。 */
   const requestClose = (then?: () => void, intent?: LeaveIntent) => {
@@ -389,6 +391,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       return {
         ...current,
         base: latest,
+        baseReadAt: Date.now(),
         drafts: Object.fromEntries(KEYS.map((key) => [key, mine(key) ? current.drafts[key] : String(latest[key])])) as Drafts,
         bad: current.bad.filter(mine),
         conflict: false,
@@ -409,10 +412,14 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   /** after：离开确认里选了「保存」时，成功后接着做原来要做的事（关抽屉、刷新、跳转）。 */
   const submit = (forceInverted: boolean, after?: () => void) => {
     if (!session || !draft || draft.submitBlock && !(forceInverted && !draft.forceBlock)) return;
-    const { base, values, changed, amplifies, rates, live } = draft;
+    const { base, baseReadAt, values, changed, amplifies, rates, live } = draft;
     const pendingTicket = approvals.pendingOnTighten;
     const rows: DiffRow[] = KEYS.map((key) => ({ key, label: PAYOUT_VND_FIELDS[key].label, before: valueText(key, base[key]), after: valueText(key, values[key]) }));
-    if (changed.includes("sellSpreadPct") && rates) rows.splice(1, 0, { key: "sell", label: "卖出价", before: vnd(live.sell), after: vnd(rates.sell) });
+    // 卖出价跟着基准价走，保存的只是点差：写清按什么时候加载的基准价算（F01、TX-26）。
+    if (changed.includes("sellSpreadPct") && rates) rows.splice(1, 0, {
+      key: "sell", label: "预计卖出价", before: vnd(live.sell), after: vnd(rates.sell),
+      sub: `按 ${businessStamp(baseReadAt)}（${zone}）加载的基准价 ${plain(base.baseRateVndPerUsdt)} ${RATE_UNIT} 算；基准价变了，卖出价跟着变`,
+    });
     if (forceInverted) {
       // 风险写在改动的那一行下面，不另铺横幅（VS-103）；卖出点差没变（买入点差在汇率设置改成 0）时挂在第一项改动上。
       const target = rows.find((row) => row.key === "sell") ?? rows.find((row) => row.before !== row.after);
