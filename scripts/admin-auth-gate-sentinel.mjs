@@ -23,8 +23,6 @@ const API_ROOT = join(ROOT, "app", "api");
 const GUARD_MODULE = "lib/admin/require-password-change-cleared.ts";
 const ERROR_MESSAGES = "lib/admin/error-messages.ts";
 
-const TOKEN_READ = /\.get\s*\(\s*ADMIN_TOKEN_COOKIE\s*\)\s*\??\.\s*value\b/;
-
 /**
  * 基数台账:接上闸门的路由数不得低于此基线。
  * 「遍历现存成员」的判据看不见被删掉的成员 —— 删路由导致基数下降时必须在这里同步下调并写明理由。
@@ -71,48 +69,57 @@ function awaitsCookies(node) {
     && node.expression.arguments.length === 0;
 }
 
+function readsFullToken(node) {
+  return ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
+    && node.expression.name.text === "get" && node.arguments.some((argument) =>
+      ts.isIdentifier(argument) && argument.text === "ADMIN_TOKEN_COOKIE");
+}
+
 function guardWiring(rel, source) {
   const tree = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest);
   let called = false;
   let returned = false;
   let tokenBeforeReturn = false;
 
-  function visit(node) {
-    if (ts.isBlock(node)) {
-      const cookieBindings = new Set();
-      const guardResults = new Set();
-      let blocked = false;
-      for (const statement of node.statements) {
-        if (ts.isVariableStatement(statement)) {
-          for (const { name, initializer } of statement.declarationList.declarations) {
-            if (!ts.isIdentifier(name) || !initializer) continue;
-            if (awaitsCookies(initializer)) cookieBindings.add(name.text);
-            if (ts.isCallExpression(initializer) && ts.isIdentifier(initializer.expression)
-              && initializer.expression.text === "requirePasswordChangeCleared" && initializer.arguments.length === 1) {
-              const argument = initializer.arguments[0];
-              if (awaitsCookies(argument) || (ts.isIdentifier(argument) && cookieBindings.has(argument.text))) {
-                called = true;
-                guardResults.add(name.text);
-              }
+  function visit(node, blocked = false) {
+    if (!blocked && readsFullToken(node)) tokenBeforeReturn = true;
+    if (!ts.isBlock(node)) {
+      ts.forEachChild(node, (child) => visit(child, blocked && !ts.isFunctionLike(node)));
+      return;
+    }
+
+    const cookieBindings = new Set();
+    const guardResults = new Set();
+    for (const statement of node.statements) {
+      // A branch inherits earlier guards. A guard inside that branch cannot protect the outer path.
+      visit(statement, blocked);
+      if (ts.isVariableStatement(statement)) {
+        for (const { name, initializer } of statement.declarationList.declarations) {
+          if (!ts.isIdentifier(name) || !initializer) continue;
+          if (awaitsCookies(initializer)) cookieBindings.add(name.text);
+          if (ts.isCallExpression(initializer) && ts.isIdentifier(initializer.expression)
+            && initializer.expression.text === "requirePasswordChangeCleared" && initializer.arguments.length === 1) {
+            const argument = initializer.arguments[0];
+            if (awaitsCookies(argument) || (ts.isIdentifier(argument) && cookieBindings.has(argument.text))) {
+              called = true;
+              guardResults.add(name.text);
             }
-            if (TOKEN_READ.test(initializer.getText(tree)) && !blocked) tokenBeforeReturn = true;
           }
         }
-        if (!ts.isIfStatement(statement) || !ts.isIdentifier(statement.expression)) continue;
-        const name = statement.expression.text;
-        if (!guardResults.has(name)) continue;
-        const branch = statement.thenStatement;
-        const first = ts.isBlock(branch) ? branch.statements[0] : branch;
-        if (!first || !ts.isReturnStatement(first)) continue;
-        const response = first.expression?.getText(tree).replace(/\s+/g, "");
-        // The SSE HEAD preflight returns only the guard's status.
-        if (response === name || response === `newResponse(null,{status:${name}.status})`) {
-          blocked = true;
-          returned = true;
-        }
+      }
+      if (!ts.isIfStatement(statement) || !ts.isIdentifier(statement.expression)) continue;
+      const name = statement.expression.text;
+      if (!guardResults.has(name)) continue;
+      const branch = statement.thenStatement;
+      const first = ts.isBlock(branch) ? branch.statements[0] : branch;
+      if (!first || !ts.isReturnStatement(first)) continue;
+      const response = first.expression?.getText(tree).replace(/\s+/g, "");
+      // The SSE HEAD preflight returns only the guard's status.
+      if (response === name || response === `newResponse(null,{status:${name}.status})`) {
+        blocked = true;
+        returned = true;
       }
     }
-    ts.forEachChild(node, visit);
   }
   visit(tree);
   return { called, returned, tokenBeforeReturn };
