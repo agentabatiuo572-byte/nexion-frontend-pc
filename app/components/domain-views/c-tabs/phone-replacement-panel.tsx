@@ -213,7 +213,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         setWaiveCount(false);
         setWaiveInterval(false);
         void load();
-        setError(bindingConflict);
+        setError("绑定已变化，已重新读取最新绑定，请重新核对后再签发。");
     }
     async function submit() {
         if (mutation.current || !confirm || bindingConflict || !confirmed || reason.trim().length < 8 || reason.trim().length > 200 || !overview || !phoneCommandAllowed(confirm.type, rights))
@@ -248,7 +248,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             // 明确拒绝：原命令已放下，框不关、输入保留。401/403 照旧关框清理；其余（结果未知等）转待核实条。
             if (live.current && confirm.type === "PHONE_GRANT_ISSUE" && failure instanceof PhoneApiError && failure.status === 409 && failure.reasonCode === "BINDING_VERSION_CHANGED" && isExplicitRejection(failure)) {
                 syncPending();
-                setBindingConflict(displayAdminError(failure));
+                setBindingConflict("绑定已变化，这次没有签发。关闭这个框会自动读取最新绑定，再重新核对。");
             }
             else if (live.current && isExplicitRejection(failure) && !(failure instanceof PhoneApiError && [401, 403].includes(failure.status))) {
                 syncPending();
