@@ -4,6 +4,7 @@ import { RefreshCw, ShieldAlert } from "lucide-react";
 import { ListTime, BlockState, Button, Cell, Conclusion, FilterBar, FilterField, IconButton, Input, Panel, Pager, Select, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZoneText } from "@/lib/admin/business-time";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchPaymentSecurityRecords, paymentSecurityPorts, type PendingPaymentRelease } from "@/lib/admin/payment-password-client";
 import type { PaymentSecurityPage, PaymentSecurityRecord } from "@/lib/admin/payment-password-contract";
 import { PaymentSecurityDetail, PaymentSecurityState } from "./payment-security-card";
@@ -22,7 +23,7 @@ export function PaymentSecurityList({ recovery, onRecoveryClose, onRecordChange 
     if (scoped) { setLoading(false); setData(null); return; }
     const id = ++generation.current; setLoading(true); setError(""); setData(null);
     try { const next = await fetchPaymentSecurityRecords({ ...query, state: query.state === "ALL" ? "" : query.state, pageNum, pageSize }); if (id === generation.current) setData(next); }
-    catch (failure) { if (id === generation.current) setError(failure instanceof Error ? failure.message : "支付异常列表未确认，请重试。"); }
+    catch (failure) { if (id === generation.current) setError(displayAdminReadError(failure)); }
     finally { if (id === generation.current) setLoading(false); }
   }, [query, pageNum, pageSize, epoch, scoped]);
   useEffect(() => { void load(); const refresh = () => { void load(); }; window.addEventListener("nexion-payment-security-updated", refresh); return () => { generation.current++; window.removeEventListener("nexion-payment-security-updated", refresh); }; }, [load]);

@@ -16,7 +16,7 @@ import type { FundInvestigationOutcome } from "@/lib/admin/fund-command-investig
 import { FundClosureModal, settledText } from "../fund-command-check";
 import { TechInfo, receiptFact, receiptOf } from "../recovery-panel";
 import { DIRECT_RECOVERY_INTRO, CLOSURE_KEPT_TEXT } from "../direct-recovery-copy";
-import { displayAdminError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
 import type { HCtx } from "./types";
 import type { RankSnapshot } from "./h9-overview";
@@ -64,7 +64,7 @@ export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: Ra
       syncPending();
     }
     try { accept(await fetchDeviceRankConfig()); }
-    catch (cause) { setData(null); setError(cause instanceof Error ? cause.message : "配置读取失败，请重试。"); onData({ state: "failed" }); }
+    catch (cause) { setData(null); setError(displayAdminReadError(cause)); onData({ state: "failed" }); }
     finally { setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

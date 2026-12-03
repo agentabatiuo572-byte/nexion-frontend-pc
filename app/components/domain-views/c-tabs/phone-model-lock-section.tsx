@@ -10,6 +10,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { PhoneIdentifier, phoneTime } from "../phone-replacement-receipt";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 
 function state(lock: PhoneModelLock) {
   return lock.released ? "已解除，待重新校准" : lock.held ? "换报机型或芯片被拦截" : lock.releasable ? "已锁定" : "未锁定";
@@ -57,7 +58,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
       setRecords(modelLockCommandRecords(owner, userId)); onPendingChange?.();
       return next;
     }
-    catch (failure) { if (live.current && id === generation.current) { setReadError(failure instanceof Error ? failure.message : "查询暂不可用，请稍后重试。"); if (failure instanceof PhoneApiError && [401, 403].includes(failure.status)) { setDenied(true); setTarget(null); setDetail(null); announcePermissionDenied(); } } return null; }
+    catch (failure) { if (live.current && id === generation.current) { setReadError(displayAdminReadError(failure)); if (failure instanceof PhoneApiError && [401, 403].includes(failure.status)) { setDenied(true); setTarget(null); setDetail(null); announcePermissionDenied(); } } return null; }
     finally { if (live.current && id === generation.current) setLoading(false); }
   }, [userId, owner, onPendingChange]);
   useEffect(() => { live.current = true; void load(); return () => { live.current = false; generation.current++; }; }, [load]);
@@ -125,7 +126,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
     } catch (failure) { if (live.current) {
       if (retry && modelLockCommandRecords(owner, userId).some(original => original.commandKey === row.commandKey && original.rejection)) await load();
       if (!live.current) return;
-      setError(failure instanceof Error ? failure.message : "原解除结果未知，记录继续保留，请稍后再查。"); if (failure instanceof PhoneApiError && [401, 403].includes(failure.status)) { setDenied(true); setTarget(null); setDetail(null); announcePermissionDenied(); } } }
+      setError(displayAdminError(failure)); if (failure instanceof PhoneApiError && [401, 403].includes(failure.status)) { setDenied(true); setTarget(null); setDetail(null); announcePermissionDenied(); } } }
     finally { mutation.current = false; onBusyChange?.(false); if (live.current) { setBusy(false); setRecords(modelLockCommandRecords(owner, userId)); onPendingChange?.(); } }
   };
   return <Panel aria-label="手机机型锁" title="手机机型锁" icon={LockKeyhole} explain="每台手机首次校准后锁定机型。仅核实用户确实换机后解除；随后由用户在 App 重新校准锁定新机型。" actions={<IconButton aria-label="刷新手机机型锁" disabled={busy || loading || !!targetId} onClick={() => void load()}><RefreshCw size={16} /></IconButton>} flush>
