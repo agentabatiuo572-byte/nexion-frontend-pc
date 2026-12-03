@@ -279,38 +279,43 @@ function isFinalRecoveryNarrative(receiver) {
     && tried.length === 1 && /^await\s+recoverRejectedCommand\(/.test(tried[0].getText());
 }
 
-function messageReceiver(expr) {
-  while (ts.isParenthesizedExpression(expr) || ts.isBinaryExpression(expr)) {
-    expr = ts.isParenthesizedExpression(expr) ? expr.expression : expr.left;
-  }
-  if (ts.isPropertyAccessExpression(expr) && expr.name.text === "message" && ts.isIdentifier(expr.expression)) {
-    return expr.expression;
-  }
-  if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.arguments.length) {
-    const imported = namedImport(expr.expression.text, expr.getSourceFile());
-    if (imported?.from === "lib/admin/error-messages" && imported.name === "formatAdminApiError") {
-      // This transport formatter can return the original string unchanged.
-      return messageReceiver(expr.arguments[0]);
-    }
-  }
-}
-
-function rendersUnpreparedReceipt(expr) {
-  if (ts.isParenthesizedExpression(expr)) return rendersUnpreparedReceipt(expr.expression);
-  if (ts.isConditionalExpression(expr)) {
-    return rendersUnpreparedReceipt(expr.whenTrue) || rendersUnpreparedReceipt(expr.whenFalse);
+function displaysMessage(expr, matchesReceiver, followValueBranches = false) {
+  const follow = (part) => displaysMessage(part, matchesReceiver, followValueBranches);
+  const followStringPart = (part) => displaysMessage(part, matchesReceiver, true);
+  if (ts.isParenthesizedExpression(expr)) return follow(expr.expression);
+  if (followValueBranches && ts.isConditionalExpression(expr)) {
+    return follow(expr.whenTrue) || follow(expr.whenFalse);
   }
   if (ts.isBinaryExpression(expr)) {
     const operator = expr.operatorToken.kind;
-    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return rendersUnpreparedReceipt(expr.right);
-    if ([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.PlusToken].includes(operator)) {
-      return rendersUnpreparedReceipt(expr.left) || rendersUnpreparedReceipt(expr.right);
-    }
+    if (operator === ts.SyntaxKind.PlusToken) return followStringPart(expr.left) || followStringPart(expr.right);
+    // Keep the existing sink checks outside concatenations. JSX receipt checks already follow value branches.
+    if (!followValueBranches) return follow(expr.left);
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return follow(expr.right);
+    if (operator === ts.SyntaxKind.QuestionQuestionToken || operator === ts.SyntaxKind.BarBarToken) return follow(expr.left) || follow(expr.right);
     return false;
   }
-  if (ts.isTemplateExpression(expr)) return expr.templateSpans.some(({ expression }) => rendersUnpreparedReceipt(expression));
-  const receiver = messageReceiver(expr);
-  return !!receiver && receiptMessageIsPrepared(valueOf(receiver)) === false;
+  if (ts.isTemplateExpression(expr)) {
+    return expr.templateSpans.some(({ expression }) => followStringPart(expression));
+  }
+  if (ts.isPropertyAccessExpression(expr) && expr.name.text === "message" && ts.isIdentifier(expr.expression)) {
+    return matchesReceiver(expr.expression);
+  }
+  if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.arguments.length) {
+    const imported = namedImport(expr.expression.text, expr.getSourceFile());
+    // This transport formatter can return raw input. The display formatters stop the walk.
+    if (imported?.from === "lib/admin/error-messages" && imported.name === "formatAdminApiError") {
+      return follow(expr.arguments[0]);
+    }
+  }
+  return false;
+}
+
+function isLocalValidationMessage(receiver) {
+  const error = localDeclaration(receiver.text, receiver)?.initializer;
+  if (!error || !ts.isNewExpression(error) || !ts.isIdentifier(error.expression) || error.expression.text !== "Error") return false;
+  const message = error.arguments?.[0];
+  return !!message && ts.isStringLiteralLike(message) && preparedText(message);
 }
 
 function checksErrorInstance(expr) {
@@ -341,17 +346,16 @@ function checkMessageFlows(rel, tree, lines) {
     if (ts.isCallExpression(node) && DISPLAY_SINK.test(calledName(node.expression) ?? "") && node.arguments.length) {
       let argument = node.arguments[0];
       while (ts.isParenthesizedExpression(argument)) argument = argument.expression;
-      const receiver = messageReceiver(argument);
-      const ternaryReceiver = ts.isConditionalExpression(argument) && checksErrorInstance(argument.condition)
-        && messageReceiver(argument.whenTrue);
-      if (ternaryReceiver && sameIdentifier(ternaryReceiver, argument.condition.left)
-        || receiver && !resultHasPreparedMessage(receiver) && receiptMessageIsPrepared(valueOf(receiver)) !== true
-        && !isPendingReceiptMessage(receiver) && !isFinalRecoveryNarrative(receiver)) {
+      const narrowedRawMessage = ts.isConditionalExpression(argument) && checksErrorInstance(argument.condition)
+        && displaysMessage(argument.whenTrue, (receiver) => sameIdentifier(receiver, argument.condition.left));
+      if (narrowedRawMessage || displaysMessage(argument, (receiver) => !isLocalValidationMessage(receiver)
+        && !resultHasPreparedMessage(receiver) && receiptMessageIsPrepared(valueOf(receiver)) !== true
+        && !isPendingReceiptMessage(receiver) && !isFinalRecoveryNarrative(receiver))) {
         report("C 裸 message 上屏", node, "未过展示边界,改用 displayAdminError(x)");
       }
     }
     if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
-      && rendersUnpreparedReceipt(node.expression)) {
+      && displaysMessage(node.expression, (receiver) => receiptMessageIsPrepared(valueOf(receiver)) === false, true)) {
       report("C 裸 message 上屏", node, "回执消息直接渲染,改用 displayAdminError(x)");
     }
     if (ts.isConditionalExpression(node) && checksErrorInstance(node.condition) && /\.message\b/.test(node.whenTrue.getText(tree))
