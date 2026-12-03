@@ -2180,8 +2180,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const request = record.sharedWrite;
     const path = request?.path ?? "";
     if (path.endsWith("/status") || record.fingerprint.startsWith("cmd|m3:close:")) return "标记已解决";
-    if (path.endsWith("/archive") && request && sharedWriteBody(request.body)?.archived === false) return "撤销归档";
-    if (path.includes("/archive") || record.fingerprint.startsWith("cmd|m3:archive:")) return "归档会话";
+    if (path === "/conversations/archive/batch") return "归档会话";
+    if (path.endsWith("/archive") || record.fingerprint.startsWith("cmd|m3:archive:")) {
+      const archived = request ? sharedWriteBody(request.body)?.archived : undefined;
+      const direction = !request ? /^cmd\|m3:archive:.+:\d+:(true|false)$/.exec(record.fingerprint)?.[1] : undefined;
+      if (archived === false || direction === "false") return "撤销归档";
+      if (archived === true || direction === "true") return "归档会话";
+      return "归档状态变更";
+    }
     const removing = request ? request.method === "DELETE" : /^m3direct\|m3:remove-/.test(record.fingerprint);
     if (path.includes("/customer-tags") || /^m3direct\|m3:(?:add|remove)-tag:/.test(record.fingerprint)) {
       const tag = request && sharedWriteBody(request.body)?.tag;
