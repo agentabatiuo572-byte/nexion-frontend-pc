@@ -373,7 +373,7 @@
         "a6-grants": {
           "sources": [
             {"type": "pc-runtime", "file": "app/_console/platform/roles/page.tsx", "positivePatterns": ["return <A6Roles />;"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a6-roles.tsx", "positivePatterns": ["onClick=\\{onGrants\\}", "openGrants\\(\\{ kind: \"a6-grants\", role: detail, input: payload", "await commands\\.send\\(record, retry\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a6-roles.tsx", "positivePatterns": ["onClick=\\{onGrants\\}", "openGrants\\(\\{ kind: \"a6-grants\", role: detail, input: grantsEditor\\.input", "await commands\\.send\\(record, retry\\)"]},
             {"type": "pc-runtime", "file": "lib/admin/a6a7-mutations.ts", "positivePatterns": ["case \"a6-grants\": return \\{ path: `/roles/\\$\\{original\\.role\\.id\\}/grants`, method: \"PUT\"", "await guardedFetch\\(`/api/admin/platform\\$\\{request\\.path\\}`, \\{ method: request\\.method, body: record\\.body", "\\[\"a6-status\", \"a6-delete\", \"a6-grants\"\\]\\.includes\\(original\\.kind\\)", "checkTicket\\(original, result\\.data\\)"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/platform/web/OpsPlatformRoleController.java", "positivePatterns": ["@PutMapping\\(\"/\\{roleId\\}/grants\"\\)"]}
           ]

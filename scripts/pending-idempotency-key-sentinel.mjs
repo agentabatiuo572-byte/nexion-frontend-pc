@@ -188,6 +188,7 @@ const KNOWN = {
   "app/components/domain-views/a-tabs/a2-f5-current.tsx#readings": { verdict: "not-idempotency", reason: "F5 当前读数缓存，按读取世代回填" },
   "app/components/domain-views/a-tabs/a6-grants.tsx#DOMAIN_ICON": { verdict: "not-idempotency", reason: "导航域图标映射" },
   "app/components/domain-views/a-tabs/a7-menus.tsx#DOMAIN_ICON": { verdict: "not-idempotency", reason: "菜单域图标映射" },
+  "app/components/domain-views/a-tabs/a7-menus.tsx#ONLINE_PAGES": { verdict: "not-idempotency", reason: "已上线页面地址表,由 CONSOLE_NAV 静态生成、只读,不存命令状态" },
   "app/components/domain-views/e-tabs/e6-mutations.tsx#editors": { verdict: "not-idempotency", reason: "编辑器开关和重开回调，写命令由 E6 共享存储管理" },
   "app/components/domain-views/e-tabs/product-series.tsx#checkingCommand": { verdict: "not-idempotency", reason: "抑制同一编号并发查询，原申请由 operations 持久保存" },
   "app/components/domain-views/h-tabs/h3-quest-tasks.tsx#recoveryDrafts": { verdict: "not-idempotency", reason: "供重新确认的草稿，未决原请求由 H3 共享命令表恢复" },
@@ -221,8 +222,6 @@ const KNOWN = {
   "app/components/domain-views/m-tabs/m1-overview.tsx#pendingCommandRef": { verdict: "not-idempotency", reason: "弹窗冻结输入与逻辑槽标识；实际 HTTP 键由 m-view 的共享 mCommands 按含版本的 value/reason 跨刷新恢复，真实 writer/sink 回归覆盖同输入保号与版本变更换号" },
   // ---- not-idempotency:不是命令号容器 ----
   "lib/admin/pending-mutation-store.ts#slotStores": { verdict: "not-idempotency", reason: "按 storageKey 复用槽位存储实例,不存命令号;命令号仍在 sessionStorage,刷新后实例重建" },
-  "app/components/domain-views/m-view.tsx#pendingMCommandMetadata": { verdict: "not-idempotency", reason: "只缓存弹窗回显的动作名/理由文案,丢了不会重复入账" },
-  "app/components/domain-views/m-view.tsx#pendingMCommandBaselines": { verdict: "not-idempotency", reason: "只缓存调参前基线用于 diff 展示,丢了只是少一段回显" },
   "app/components/domain-views/m-tabs/m5-scripts.tsx#pendingReplyTemplateDraftIds": { verdict: "not-idempotency", reason: "话术草稿的本地临时 id,非 Idempotency-Key,不入后端去重" },
   "lib/admin/registry/index.ts#BY_PATH": { verdict: "not-idempotency", reason: "registry 路由→模块的派生只读索引,进程内重建即可" },
   "app/components/domain-views/m-tabs/support-avatar.tsx#missing": { verdict: "not-idempotency", reason: "M-5:头像 GET 返回 404 后的短期负缓存(带 TTL),避免重复请求不存在的头像;不是写命令号,丢了只是多发一次 GET" },
