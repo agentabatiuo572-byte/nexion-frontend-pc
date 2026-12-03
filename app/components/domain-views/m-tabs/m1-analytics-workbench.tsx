@@ -481,11 +481,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     try { saved = JSON.parse(sessionStorage.getItem(SESSION_RETURN_KEY) ?? "null"); } catch { return null; }
     return saved?.adminId === adminId && saved?.query?.view === "CUSTOMERS" ? saved.query : null;
   });
-  useEffect(() => {
-    if (todoActive || new URLSearchParams(window.location.search).get("restore") !== "customers") return;
-    const url = new URL(window.location.href); url.searchParams.delete("restore"); window.history.replaceState(null, "", url);
-    try { sessionStorage.removeItem(SESSION_RETURN_KEY); } catch { /* nothing left to clear */ }
-  }, []);
   const managementReturnQuery = useRef<AnalyticsQueryState | null>(sessionReturn);
   const managementCustomerGroup = useRef<string | null>(null);
   const [keyword, setKeyword] = useState(sessionReturn?.keyword ?? "");
@@ -502,9 +497,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   useEffect(() => { if (!todoActive) clearSessionFeedback(); }, [queryState, section, todoActive]);
   // 9) A saved group that is no longer in this operator's scope is not widened silently.
   const [restoreNotice, setRestoreNotice] = useState("");
-  const [customerRestoreNeedsGroup, setCustomerRestoreNeedsGroup] = useState(false);
-  const waitingForCustomerGroup = customerRestoreNeedsGroup && queryState.view === "CUSTOMERS";
-  useEffect(() => { setRestoreNotice(""); }, [queryState.groupId, section]);
+  const [unavailableGroupId, setUnavailableGroupId] = useState<string>();
+  const waitingForGroup = unavailableGroupId !== undefined;
+  useEffect(() => { if (!waitingForGroup) setRestoreNotice(""); }, [queryState.groupId, section]);
   const controllerRef = useRef<AbortController | null>(null), scopeControllerRef = useRef<AbortController | null>(null), generation = useRef(0);
   const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse } | null>(null);
   const isPersonal = scope?.scopeSummary.mode === "PERSONAL";
@@ -607,12 +602,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         setQueryState(nextQuery);
         return;
       }
-      const groupId = remembered && next.scopeSummary.mode !== "PERSONAL" && next.scopeSummary.groups.some(group => group.groupId === String(remembered.groupId)) ? remembered.groupId : undefined;
-      if (remembered && remembered === sessionReturn && remembered.groupId !== undefined && groupId === undefined) {
-        setCustomerRestoreNeedsGroup(true);
-        setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
-      }
+      const requestedGroup = remembered ? remembered.groupId : params.get("groupId");
+      const personal = next.scopeSummary.mode === "PERSONAL";
+      const groupId = requestedGroup && !personal && next.scopeSummary.groups.some(group => group.groupId === String(requestedGroup)) ? requestedGroup : undefined;
       if (customerGroup && String(groupId) !== customerGroup) throw new SupportClientError(403, undefined, undefined);
+      const lostGroupId = requestedGroup && groupId === undefined && (!remembered || remembered === sessionReturn) ? String(requestedGroup) : undefined;
       const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const, agentId }) };
       if (!remembered) {
         if (next.generation !== "LEGACY" && restored.view === "OVERVIEW" && agentId === undefined) restored.basis = "PERIOD_EVENT";
@@ -624,11 +618,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           Object.assign(changes, { [key === "dataset" ? "view" : key]: value });
         }
         if (next.scopeSummary.mode === "PERSONAL" && (changes.view === "AGENTS" || changes.view === "OVERVIEW")) changes.view = "CUSTOMERS";
-        const requestedGroup = params.get("groupId");
-        if (requestedGroup && next.scopeSummary.mode !== "PERSONAL") {
-          if (next.scopeSummary.groups.some(g => g.groupId === requestedGroup)) changes.groupId = requestedGroup;
-          else setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
-        }
+        if (groupId !== undefined) changes.groupId = groupId;
         const month = params.get("month"); if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) changes.month = month;
         Object.assign(restored, changeAnalyticsQuery(restored, changes));
         const sortKey = params.get("sortKey");
@@ -639,7 +629,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       }
       if (remembered && remembered.view === restored.view && restored.basis !== "CURRENT_ASSET" && (remembered.sortKey !== "PERFORMANCE_AMOUNT" || next.generation === "READY")) restored.sortKey = remembered.sortKey;
       if (remembered === sessionReturn && sessionReturn && restored.groupId === sessionReturn.groupId && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
-      const personal = next.scopeSummary.mode === "PERSONAL";
+      if (lostGroupId !== undefined) {
+        setUnavailableGroupId(lostGroupId);
+        setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
+      }
+      if (params.get("restore") === "customers") {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("restore");
+        if (lostGroupId !== undefined) url.searchParams.set("groupId", lostGroupId);
+        window.history.replaceState(null, "", url);
+        try { sessionStorage.removeItem(SESSION_RETURN_KEY); } catch { /* nothing left to clear */ }
+      }
       if (agentId !== undefined) setSection("stats");
       else if (!remembered) {
         const tab = entryTab(personal, next.scopeSummary.mode === "MANAGED" && Boolean(readModes?.includes("PERSONAL")), false);
@@ -668,7 +668,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [queryState, todoActive]);
   useEffect(() => {
-    if (!showStatistics || waitingForCustomerGroup) { entryStatistics.current = null; return; }
+    if (!showStatistics || waitingForGroup) { entryStatistics.current = null; return; }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     setData(null); setProfileId(null); setError(""); setLoading(true); setCancelled(false);
@@ -693,7 +693,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) { setScope(null); setScopeDenied(true); }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, waitingForCustomerGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar]);
+  }, [showStatistics, waitingForGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
@@ -740,8 +740,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     setQueryState(previous => changeAnalyticsQuery(previous, basis ? { ...changes, basis } : changes));
   };
   const selectGroup = (value: string) => {
-    if (customerRestoreNeedsGroup) {
-      setCustomerRestoreNeedsGroup(false);
+    if (waitingForGroup) {
+      setUnavailableGroupId(undefined);
       setRestoreNotice("");
     }
     change({ groupId: value === "all" ? undefined : value });
@@ -836,11 +836,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const url = new URL(window.location.href);
     const tab = section === "exports" ? "exports" : isPersonal ? section === "stats" ? "my-data" : personalView === "customers" ? "my-customers" : "home" : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section;
     if (!restoreExports.current) url.searchParams.set("view", tab);
-    const fields = { dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
+    const fields = { dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: unavailableGroupId ?? queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
     for (const [key, value] of Object.entries(fields)) { if (key === "filter" && section !== "stats") continue; if (value === undefined) url.searchParams.delete(key); else url.searchParams.set(key, String(value)); }
     window.history.replaceState(null, "", url);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
-  }, [scope, noScopedContent, section, todoActive, personalView, isPersonal, queryState, adminId, exportsPorts]);
+  }, [scope, noScopedContent, section, todoActive, personalView, isPersonal, queryState, unavailableGroupId, adminId, exportsPorts]);
   useLayoutEffect(() => {
     if ((!scope && !canManageTodo) || !pendingTabFocus.current) return;
     document.getElementById(tabIds.tab(pendingTabFocus.current))?.focus();
@@ -1088,7 +1088,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       onPage={number => { if (events.version) setEventPage({ number, version: events.version }); }}
       onClose={closeEvents} />}
     {showStatistics && <Panel className="sa-stats" icon={currentTab === "customers" ? Users : BarChart3} tone="role-1" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
-      sub={<>{waitingForCustomerGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</>}
+      sub={<>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</>}
       explain={isPersonal ? <><p>你现在名下的客户。累计业绩额是这位客户自 2026-11-20 22:57 起的入金减提现。</p><p>{caption}。统计约每分钟更新一次，刷新读最近算好的一版。</p></>
         : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>统计约每分钟更新一次，刷新读最近算好的一版。</p></>
           : <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。</p><p>别的组不在这里。</p><p>未分配和归属未知的业绩只有超级管理员能看。</p></>
@@ -1109,7 +1109,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         {["CUSTOMERS", "ACTIVITY"].includes(queryState.view) && <><AnalyticsSelect label="首充状态" value={queryState.firstState ?? "ALL"} options={queryState.basis === "CURRENT_ASSET" ? [FIRST_OPTIONS[0]] : FIRST_OPTIONS} onChange={value => { const found = FIRST_OPTIONS.find(x => x.value === value); if (found) change({ firstState: found.value }); }} /></>}
 </>}>
         {/* 负责组是范围控件：放在筛选条同一行最左（ST-15、ST-16）。 */}
-        {!isPersonal && <FilterField label="负责组"><Select aria-label="负责组范围" value={waitingForCustomerGroup ? "" : String(queryState.groupId ?? "all")} placeholder="—" onChange={selectGroup} options={[{ value: "all", label: mode === "ALL" ? "全部获准范围" : "全部负责组" }, ...groups.map(g => ({ value: g.groupId, label: g.name || "组名未同步" }))]} /></FilterField>}
+        {!isPersonal && <FilterField label="负责组"><Select aria-label="负责组范围" value={waitingForGroup ? "" : String(queryState.groupId ?? "all")} placeholder="—" onChange={selectGroup} options={[{ value: "all", label: mode === "ALL" ? "全部获准范围" : "全部负责组" }, ...groups.map(g => ({ value: g.groupId, label: g.name || "组名未同步" }))]} /></FilterField>}
         {queryState.view === "OVERVIEW" && <>{basisField}{queryState.basis === "PERIOD_EVENT" && monthField}</>}
         {queryState.view !== "OVERVIEW" && <FilterField label={isPersonal || queryState.view !== "AGENTS" ? "客户" : "客服"} grow><Input value={keyword} maxLength={200} onChange={event => setKeyword(event.target.value)} placeholder={isPersonal || queryState.view !== "AGENTS" ? "客户名称或用户编码" : "客服名称"} aria-label={isPersonal || queryState.view !== "AGENTS" ? "查询客户名称或用户编码" : "查询客服名称"} /></FilterField>}
         {["CUSTOMERS", "ACTIVITY"].includes(queryState.view) && <AnalyticsSelect label="服务状态" value={queryState.filter ?? "ALL"} options={isPersonal ? PERSONAL_FILTER_OPTIONS : FILTER_OPTIONS} onChange={value => change({ filter: value as AnalyticsQueryState["filter"] })} />}

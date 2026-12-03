@@ -187,7 +187,7 @@ export function NotificationBell() {
     });
   }
   const alerts = [...j1Alerts, ...bAlerts].filter((a) => a.level !== "low");
-  const badge = alerts.length + (pendingOperations?.length ?? 0);
+  const badge = alerts.length + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
   return (
     <>
       <button
@@ -202,7 +202,7 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      <NotificationDrawer open={open} alerts={alerts} alertsLoading={bDomain.loading && !bDomain.hasData} pendingOperations={pendingOperations}
+      <NotificationDrawer open={open} alerts={alerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
         a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
         a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />
     </>
@@ -213,6 +213,7 @@ function NotificationDrawer({
   open,
   alerts,
   alertsLoading,
+  canReadA2,
   pendingOperations,
   a2WaitingForFirstRead,
   a2Error,
@@ -223,6 +224,7 @@ function NotificationDrawer({
   open: boolean;
   alerts: ShellAlert[];
   alertsLoading: boolean;
+  canReadA2: boolean;
   pendingOperations: A2OperationRow[] | null;
   a2WaitingForFirstRead: boolean;
   a2Error: string | null;
@@ -239,7 +241,7 @@ function NotificationDrawer({
       open={open}
       onClose={onClose}
       title="告警和待审批的申请"
-      sub={`${alerts.length} 条告警 · ${pendingOperations?.length ?? "—"} 项待审批`}
+      sub={`${alerts.length} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}`}
       aria-label="告警和待审批的申请"
       footer={canOpenAudit ? (
         <Link href="/platform/audit" prefetch={false} onClick={onClose} className="rd-btn rd-alert-cta" data-variant="primary">
@@ -267,32 +269,33 @@ function NotificationDrawer({
         })}
       </div>
 
-      {/* 待确认的操作 */}
-      <h3 className="rd-alert-heading">待审批的申请</h3>
-      <div className="rd-alert-list">
-        {a2Error && (
-          <AlertRow tone="danger" onClose={onClose}>
-            <span className="min-w-0 flex-1">
-              <span className="rd-alert-text">待审批操作加载失败</span>
-              <span className="rd-alert-note">{a2Error}{" "}<InlineRetry onRetry={onRetryA2} retrying={a2Loading} /></span>
-            </span>
-          </AlertRow>
-        )}
-        {a2WaitingForFirstRead && <div className="rd-alert-empty">正在加载告警…</div>}
-        {pendingOperations?.length === 0 && <div className="rd-alert-empty">现在没有待审批的申请。</div>}
-        {pendingOperations?.map((a) => {
-          const operationRole = roleForA2Operation(a);
-          return (
-            <AlertRow key={a.id} href={canOpenAudit ? "/platform/audit" : undefined} onClose={onClose}>
+      {canReadA2 && <>
+        <h3 className="rd-alert-heading">待审批的申请</h3>
+        <div className="rd-alert-list">
+          {a2Error && (
+            <AlertRow tone="danger" onClose={onClose}>
               <span className="min-w-0 flex-1">
-                <span className="rd-alert-text">{approvalActionName(a)}</span>
-                <span className="rd-alert-note">{approvalChangeSummary(a)}</span>
+                <span className="rd-alert-text">待审批操作加载失败</span>
+                <span className="rd-alert-note">{a2Error}{" "}<InlineRetry onRetry={onRetryA2} retrying={a2Loading} /></span>
               </span>
-              {operationRole && <span className="rd-role">{roleLabel(operationRole)}</span>}
             </AlertRow>
-          );
-        })}
-      </div>
+          )}
+          {a2WaitingForFirstRead && <div className="rd-alert-empty">正在加载告警…</div>}
+          {pendingOperations?.length === 0 && <div className="rd-alert-empty">现在没有待审批的申请。</div>}
+          {pendingOperations?.map((a) => {
+            const operationRole = roleForA2Operation(a);
+            return (
+              <AlertRow key={a.id} href={canOpenAudit ? "/platform/audit" : undefined} onClose={onClose}>
+                <span className="min-w-0 flex-1">
+                  <span className="rd-alert-text">{approvalActionName(a)}</span>
+                  <span className="rd-alert-note">{approvalChangeSummary(a)}</span>
+                </span>
+                {operationRole && <span className="rd-role">{roleLabel(operationRole)}</span>}
+              </AlertRow>
+            );
+          })}
+        </div>
+      </>}
     </Drawer>
   );
 }

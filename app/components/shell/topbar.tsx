@@ -6,8 +6,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Gauge, Headset, LogOut, Search, UserRound, UserRoundPen } from "lucide-react";
 import dynamic from "next/dynamic";
-import { canAccessResolvedPath, roleLabel, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
+import { canAccessResolvedPath, findByPath, roleLabel, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
 import { isCommandPaletteBlockedByModal } from "@/lib/nav/leave-navigation";
+import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { Breadcrumb } from "./breadcrumb";
 import { UtcClock } from "./utc-clock";
@@ -157,9 +158,12 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
   );
 }
 
-// 常驻兑付覆盖率(设计稿 topbar coverage pill)— 任何页都可见的平台健康度,点击进双账本。
-function CoveragePill({ enabled }: { enabled: boolean }) {
+const COVERAGE_PATH = "/overview/dual-ledger";
+
+// 顶栏兑付覆盖率；目标页可达时可打开双账本。
+function CoveragePill({ enabled, destinationName }: { enabled: boolean; destinationName?: string }) {
   const bDomain = useBDomainDashboard(enabled);
+  const reach = useReach();
   const cov = bDomain.ledger.coverageRatio;
   const redline = bDomain.ledger.redlinePct;
   const healthy = bDomain.ledger.healthyPct;
@@ -174,19 +178,26 @@ function CoveragePill({ enabled }: { enabled: boolean }) {
         : "ok";
   const label = unavailable ? "—" : fmtPct(cov);
   const statusLabel = bDomain.loading && !bDomain.hasData ? "正在加载" : unavailable ? "暂不可用" : label;
-  return (
-    <Link
-      href="/overview/dual-ledger"
-      prefetch={false}
-      title={unavailable ? "兑付覆盖率暂不可用，点击查看资金与应付款总览" : "兑付覆盖率 = 可用储备 ÷ 应付款，点击查看资金与应付款总览"}
-      aria-label={`兑付覆盖率：${statusLabel}，查看资金与应付款总览`}
-      className="admin-topbar-coverage rd-top-item inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
-      data-tone={zone}
-      data-zone={zone}
-    >
+  const title = unavailable ? "兑付覆盖率暂不可用" : "兑付覆盖率 = 可用储备 ÷ 应付款";
+  const pillProps = {
+    className: "admin-topbar-coverage rd-top-item inline-flex shrink-0 items-center gap-2 whitespace-nowrap",
+    "data-tone": zone,
+    "data-zone": zone,
+  };
+  const content = (
+    <>
       <span className="admin-topbar-coverage-label hidden xl:inline">兑付覆盖率</span>
       <Gauge className="admin-topbar-coverage-icon" size={17} aria-hidden />
       <span className="admin-topbar-coverage-value font-mono-tabular">{label}</span>
+    </>
+  );
+  if (!reach(COVERAGE_PATH) || !destinationName) return <span {...pillProps} title={title}>{content}</span>;
+  return (
+    <Link {...pillProps} href={COVERAGE_PATH} prefetch={false}
+      title={`${title}，点击查看${destinationName}`}
+      aria-label={`兑付覆盖率：${statusLabel}，查看${destinationName}`}
+    >
+      {content}
     </Link>
   );
 }
@@ -266,6 +277,7 @@ export function TopBar({
   const adminId = session?.adminId;
   const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
   const canReadBDomain = B_DASHBOARD_READ_AUTHORITIES.every((authority) => authorities.includes(authority));
+  const coverageDestinationName = findByPath(COVERAGE_PATH, domains)?.l2.name;
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = canAccessResolvedPath(domains, "/service/overview") ? servicePending : undefined;
   return (
@@ -278,7 +290,7 @@ export function TopBar({
         <SearchBox domains={domains} showHome={b0HasAnyBlock(blocks)} />
       </div>
       <div className="admin-topbar-actions flex shrink-0 items-center gap-2 whitespace-nowrap">
-        {!supportOnly && canReadBDomain && <CoveragePill enabled />}
+        {!supportOnly && canReadBDomain && <CoveragePill enabled destinationName={coverageDestinationName} />}
         <span className="admin-topbar-clock hidden xl:block"><UtcClock /></span>
         <ThemeToggle adminId={adminId} />
         {sessionsReachable || pending ? <SupportInboxPill pending={pending} sessionsReachable={sessionsReachable} /> : null}
