@@ -469,6 +469,8 @@ export default function A6Roles() {
     let saved = recovery;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
     setConfirmReq({ ...view, getRecord, matchesCommand: key => saved?.commandKey === key, run: async (reason) => {
+      // 改权限和菜单的抽屉留在确认框下面，取消回到抽屉（OP-31）；从抽屉来的这一次按下提交才收起，提交后的各种结果和原来一样只剩确认框。
+      if (original.kind === "a6-grants" && !recovery && !draft) setGrantsOpen(false);
       try {
         if (view.blockedReason) throw new Error(view.blockedReason);
         if (saved && !getRecord()) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
@@ -554,7 +556,7 @@ export default function A6Roles() {
       title: `改「${d.roleName}」的权限和菜单`,
       detail: <>改角色 <b>{d.roleName}</b>（<span data-mono>{d.roleCode}</span>）的权限和菜单：权限 {permBefore}→{payload.permissionCodes.length} · 菜单 {menuBefore}→{payload.menuIds.length}。</>,
       effect: approvalTag("批准前这个角色的权限和菜单都不变。"),
-      confirmLabel: "提交授权审批",
+      confirmLabel: "提交审批",
       blockedReason: draft && nothing ? "当前授权已包含这份草稿的改动" : undefined,
       statedBrief: {
         impact: `批准后整组替换，绑定它的${bound === undefined ? "" : ` ${bound} 个`}账号按新的权限和菜单使用。`,
@@ -863,7 +865,6 @@ export default function A6Roles() {
       {grantsOpen && detail && (
         <GrantsEditorDrawer detail={detail} menuTree={menuTree} allPerms={allPerms} onClose={() => setGrantsOpen(false)}
           onSubmit={(payload) => {
-            setGrantsOpen(false);
             openGrants({ kind: "a6-grants", role: detail, input: payload, bound: summary?.adminCount, menus: menuTree, permissions: allPerms });
           }} />
       )}
