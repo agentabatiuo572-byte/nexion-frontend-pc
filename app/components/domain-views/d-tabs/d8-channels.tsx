@@ -1061,9 +1061,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
                   : trc ? <StatusTag tone="warn">开 · 客户端未开放</StatusTag>
                     : state.usable === true ? <StatusTag tone="ok">开 · 用户能用</StatusTag>
                       : state.usable === undefined ? <StatusTag tone="neutral" icon={CircleHelp}>开 · 实际状态暂未知</StatusTag>
-                        : <StatusTag tone="warn">{"开 · 用户现在用不了：" + state.reason}</StatusTag>;
+                        : <StatusTag tone="warn">开 · 用户现在用不了</StatusTag>;
                 return <ConfigRow key={net} id={"d8-row-withdraw-" + net} name={net + " 提现"} {...D5_PARAM_HELP.networkEnabled} value={value}
-                  sub={trc ? (on ? "只能关闭" : "客户端未开放，不能开启") : !trc && on && state.usable === undefined ? state.reason : undefined}
+                  sub={trc ? (on ? "只能关闭" : "客户端未开放，不能开启") : !trc && on && state.usable !== true ? state.reason : undefined}
                   action={can("finance_d5_fee_write") && !(trc && !on) ? <RowAction label={on ? "关闭" : "开启"} disabledReason={d5Controls?.editBlock("network")} onClick={() => d5Controls?.openEditor("network", "net." + netKey(net))} /> : undefined} />;
               })}
               <ConfigRow id="d8-row-withdraw-fees" name="网络确认费" {...D5_PARAM_HELP.networkConfirmFeeUsd}
