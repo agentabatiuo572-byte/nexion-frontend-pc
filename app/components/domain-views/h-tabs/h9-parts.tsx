@@ -1,7 +1,9 @@
 "use client";
 
+import type { PageDeparture } from "@/lib/nav/leave-navigation";
+
 export type H9ModuleEditor = {
-  save: (afterSaved?: () => void) => void;
+  save: (afterSaved?: PageDeparture) => void;
   saveBlocked?: string;
   discard: () => void;
 };

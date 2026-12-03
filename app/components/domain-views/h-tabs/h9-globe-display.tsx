@@ -12,6 +12,7 @@ import { prepareH9PublicStats, updateH9PublicStats, type H9PublicStatsOverview }
 import { pendingH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
+import { departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import type { HCtx } from "./types";
 import type { H9ModuleEditor } from "./h9-parts";
 import { businessZone } from "@/lib/admin/business-time";
@@ -94,8 +95,9 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
     return rows;
   };
 
-  const save = (afterSaved?: () => void) => {
-    if (locked || conflict || !next || !dirty) return;
+  const save = (afterSaved?: PageDeparture) => {
+    const departure = departureAfterSave(afterSaved);
+    if (locked || conflict || !next || !dirty) { departure.cancel(); return; }
     const { registeredUsersAnchorAt: _anchor, ...current } = data.values;
     const rows = diffRows(next);
     const changed = rows.filter(row => row.before !== row.after);
@@ -115,18 +117,19 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         <Fact k="操作记录">记一条高风险操作记录（不走审批）</Fact>
       </>} />,
       detail: "只用于模拟展示，不改变真实设备、任务、收益或资金。别的块没保存的草稿不会带上。",
+      onDismiss: departure.cancel,
       run: async reason => {
         const recovering = !!command && pendingH9Command("main")?.commandKey === command.commandKey;
-        if (!recovering && !ready.current) throw new Error("H9_CURRENT_READ_REQUIRED");
-        command ??= prepareH9PublicStats({ ...current, globeDisplay: next }, data, reason, {
-          module: "globe", title: "保存全球网络", action: "保存全球网络展示",
-          objectLabel: `全球网络${sharesSupported ? "（占比、" : "（"}每小时任务量与延迟）`,
-          impact: "保存后 App 全球网络页按新的占比、延迟和吞吐模拟展示；首页数字、注册人数和设备排名不变。", change,
-          rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
-        });
-        ready.current = false;
-        setSaving(true);
+        if (!recovering && !ready.current) { departure.cancel(); throw new Error("H9_CURRENT_READ_REQUIRED"); }
         try {
+          command ??= prepareH9PublicStats({ ...current, globeDisplay: next }, data, reason, {
+            module: "globe", title: "保存全球网络", action: "保存全球网络展示",
+            objectLabel: `全球网络${sharesSupported ? "（占比、" : "（"}每小时任务量与延迟）`,
+            impact: "保存后 App 全球网络页按新的占比、延迟和吞吐模拟展示；首页数字、注册人数和设备排名不变。", change,
+            rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
+          });
+          ready.current = false;
+          setSaving(true);
           const result = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
@@ -137,8 +140,10 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
             if (result.values.globeDisplay) accept(result.values.globeDisplay);
           }
           ctx.toast("全球网络展示已保存", "success");
-          afterSaved?.();
+          departure.complete();
         } catch (cause) {
+          departure.cancel();
+          if (!command) throw cause;
           onIssue(cause, change);
           if (!pendingH9Command("main")) {
             command = undefined;

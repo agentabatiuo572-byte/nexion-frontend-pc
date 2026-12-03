@@ -15,6 +15,7 @@ import { RefreshCw, SlidersHorizontal, Smartphone, TableProperties } from "lucid
 import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, ListTime, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
 import { PaginationExemption } from "../design-kit";
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
   H9_FIELDS,
@@ -381,8 +382,9 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         : <>只改月增长率不重置推算起点，会按原起点重算整段。</>}
     </Notice> : null;
 
-  const save = (enabled?: boolean, afterSaved?: () => void) => {
-    if (!canWrite || !ready.current || !data || !nextValues) return;
+  const save = (enabled?: boolean, afterSaved?: PageDeparture) => {
+    const departure = departureAfterSave(afterSaved);
+    if (!canWrite || !ready.current || !data || !nextValues) { departure.cancel(); return; }
     const submitted = { ...nextValues, homeDisplayEnabled: enabled ?? data.values.homeDisplayEnabled };
     // 完整原请求在确认提交时创建一次；未知后只恢复该记录，不按草稿或理由变化换号。
     const rows: DiffRow[] = H9_FIELDS
@@ -473,20 +475,24 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       //    向运营承诺一道根本没跑的资金闸。
       reasonMin: 8,
       reasonMax: 200,
+      onDismiss: departure.cancel,
       run: async (reason) => {
         const recovering = !!command && pendingH9Command("main")?.commandKey === command.commandKey;
-        if (!recovering && (!ready.current || data.version !== currentVersion.current)) throw new Error("H9_CURRENT_READ_REQUIRED");
-        command ??= prepareH9PublicStats(submitted, data, reason, {
-          module, title, action: `保存${label}`, impact: impactText, change: change || title,
-          rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
-          extraFacts: [
-            ...(toggled && dirty ? [{ label: "一起保存", value: `首页填写中的 ${rows.length - 1} 项改动` }] : []),
-            ...(module === "network" && memberModels?.resets ? [{ label: "推算起点", before: businessStamp(data.values.registeredUsersAnchorAt), after: "保存时刻" }] : []),
-          ],
-        });
-        ready.current = false;
-        setSaving(true);
+        if (!recovering && (!ready.current || data.version !== currentVersion.current)) {
+          departure.cancel();
+          throw new Error("H9_CURRENT_READ_REQUIRED");
+        }
         try {
+          command ??= prepareH9PublicStats(submitted, data, reason, {
+            module, title, action: `保存${label}`, impact: impactText, change: change || title,
+            rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
+            extraFacts: [
+              ...(toggled && dirty ? [{ label: "一起保存", value: `首页填写中的 ${rows.length - 1} 项改动` }] : []),
+              ...(module === "network" && memberModels?.resets ? [{ label: "推算起点", before: businessStamp(data.values.registeredUsersAnchorAt), after: "保存时刻" }] : []),
+            ],
+          });
+          ready.current = false;
+          setSaving(true);
           const saved = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
@@ -498,8 +504,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           }
           setSaveError(null);
           ctx.toast(`${label}已保存，主配置 v${saved.version}`, "success");
-          afterSaved?.();
+          departure.complete();
         } catch (cause) {
+          departure.cancel();
+          if (!command) throw cause;
           const unresolved = pendingH9Command("main");
           const message = displayAdminError(cause instanceof Error ? cause : new Error("H9_SAVE_FAILED"));
           const kind = unresolved ? "unknown" : saveIssueKind(cause, ["H9_CONFIG_VERSION_CONFLICT"], recovering);
@@ -598,6 +606,11 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
   const standaloneEditor = module === "rank" ? rankEditor : module === "globe" ? globeEditor : undefined;
   const refreshEditor = refreshRequest?.module === "rank" ? rankEditor : refreshRequest?.module === "globe" ? globeEditor : undefined;
+  const saveModule = (editor: typeof standaloneEditor, afterSaved: PageDeparture) => {
+    if (!editor) save(undefined, afterSaved);
+    else if (editor.current) editor.current.save(afterSaved);
+    else cancelPageDeparture(afterSaved);
+  };
   const leaveDialog = refreshRequest ? <LeaveDialog
     intent="refresh"
     guard={{
@@ -611,16 +624,14 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     }}
     saveName="保存并立即生效"
     saveBlocked={refreshEditor ? refreshEditor.current?.saveBlocked : saveBlock}
-    onSave={afterSaved => {
-      if (refreshEditor) refreshEditor.current?.save(afterSaved);
-      else save(undefined, afterSaved);
-    }} /> : <LeaveDialog guard={leave} saveName="保存并立即生效"
+    onSave={afterSaved => saveModule(refreshEditor, afterSaved)} /> : <LeaveDialog guard={leave} saveName="保存并立即生效"
     description={otherModulesDirty ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined}
     saveBlocked={standaloneEditor ? standaloneEditor.current?.saveBlocked : saveBlock}
     onSave={currentModuleDirty ? afterSaved => {
-      const resume = otherModulesDirty ? undefined : afterSaved;
-      if (standaloneEditor) standaloneEditor.current?.save(resume);
-      else save(undefined, resume);
+      const resume = otherModulesDirty
+        ? Object.assign(() => cancelPageDeparture(afterSaved), { cancel: afterSaved.cancel })
+        : afterSaved;
+      saveModule(standaloneEditor, resume);
     } : undefined} />;
 
   if (!data || !drafts) {
