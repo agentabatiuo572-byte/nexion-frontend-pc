@@ -200,19 +200,19 @@ function SearchBox({ domains, showHome }: { domains: NavDomain[]; showHome: bool
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (isCommandPaletteBlockedByModal()) return;
-        setOpen((o) => !o);
+        if (!open && isCommandPaletteBlockedByModal()) return;
+        setOpen(!open);
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, []);
+  }, [open]);
   return (
     <>
       <button
         ref={triggerRef}
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => { if (!isCommandPaletteBlockedByModal()) setOpen(true); }}
         aria-label="打开查找功能页面"
         aria-keyshortcuts="Meta+K Control+K"
         className="admin-topbar-search rd-top-item inline-flex shrink-0 items-center gap-2 text-left"
