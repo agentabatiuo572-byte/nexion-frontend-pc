@@ -96,10 +96,10 @@ export function DeviceRightsSummary({ rights }: {rights: RewardDisclosure['devic
         ['收回方式', rights?.revocationMode === 'REVOKE_IF_UNUSED' ? '未使用可收回' : rights?.revocationMode === 'MANUAL_IF_USED' ? '使用后人工处理' : '未确认']
     ]}/>;
 }
-/** 状态色：要人处理的（待审批、暂停、结果未知、人工审阅、追回待处理）用警示，已批准和成功类用正常（和 A2 审批单同色），失败用危险，自动过程用进行，结束类用灰。 */
+/** 状态色：要人处理的（待审批、已批准待发布、暂停、结果未知、人工审阅、追回待处理）用警示，失败用危险，自动过程用进行，结束类用灰。 */
 const TAG_TONE: Record<string, StateTone> = { ACTIVE: 'ok', ISSUED: 'ok', SUCCEEDED: 'ok', COMPLETE: 'ok', PUBLISHED: 'ok', MATCHED: 'ok', ELIGIBLE: 'ok', AVAILABLE: 'ok',
     SCHEDULED: 'progress', PENDING: 'progress', READY: 'progress', PROCESSING: 'progress',
-    PAUSED: 'warn', OUTCOME_UNKNOWN: 'warn', MANUAL_REVIEW: 'warn', REVERSAL_PENDING: 'warn', PENDING_APPROVAL: 'warn', APPROVED: 'ok', DELAYED: 'warn', UNKNOWN: 'warn', SHORTAGE: 'warn',
+    PAUSED: 'warn', OUTCOME_UNKNOWN: 'warn', MANUAL_REVIEW: 'warn', REVERSAL_PENDING: 'warn', PENDING_APPROVAL: 'warn', APPROVED: 'warn', DELAYED: 'warn', UNKNOWN: 'warn', SHORTAGE: 'warn',
     RETRYABLE_FAILED: 'danger', FAILED: 'danger',
     ENDED: 'done', ARCHIVED: 'done', REVERSED: 'done', CANCELLED: 'done', CANCELED: 'done', REVOKED: 'done', UNAVAILABLE: 'done' };
 export const stateTone = (value: string, label?: string): StateTone => value === 'APPROVED' && label === '已批准' ? 'ok' : TAG_TONE[value] ?? 'neutral';
