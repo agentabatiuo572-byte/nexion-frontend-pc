@@ -532,9 +532,12 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           sub={spillOn ? "自动分组已启用" : "自动分组已关闭"}
           explain="最近 7 天结算时自动补进 A 组或 B 组的成员数，按分组时间算；不含手动分组。" />
       </StatBand>
+      </>}
 
+      {/* 全平台封顶有自己的读取和失败状态：放在总览的加载和失败分支外面，总览读不到时不跟着卸载（ST-30、ST-40）。 */}
       <F3PeriodOverview ctx={ctx} />
 
+      {!showReadState && <>
       <Panel title="平衡奖励怎么算" icon={Scale} tone="role-4" sub="按现在的设置"
         explain="用现在的设置画：门槛、比例、周期和全平台封顶比例在下面「结算设置」改，每日上限跟随运营阶段设置。改了只影响之后的结算，已经记账的不重算。">
         <F3RuleFlow rule={rule} capAction={capAction} />
