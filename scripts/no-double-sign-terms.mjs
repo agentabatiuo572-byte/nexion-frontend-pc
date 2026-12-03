@@ -10,6 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKIP = new Set(["node_modules", ".next", ".git", ".trash", ".claude", "screenshots", "videos", "traces", "docs"]);
 const CODE_EXT = new Set([".ts", ".tsx", ".mjs", ".json"]);
 const TEXT_EXT = new Set([".sh", ".html"]);
+const INLINE_TAGS = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "code", "del", "em", "i", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var"]);
 
 const retiredSymbol = /\b(?:MakerChecker\w*|ApprovalInbox\w*|ApprovalTicket)\b/;
 const retiredRoute = /(?:^|[/"'`\s])(?:maker-checker|approval-inbox)(?=$|[./?"'`\s])|\/api\/admin\/approvals(?=$|[/?#"'\s])/i;
@@ -33,9 +34,21 @@ function walk(dir) {
   return files;
 }
 
+// Keep separate blocks and unknown expressions apart. Inline markup and JSX comments do not break a sentence.
+function* jsxTextParts(children) {
+  for (const child of children) {
+    if (ts.isJsxText(child)) yield child;
+    else if (ts.isJsxFragment(child) || (
+      ts.isJsxElement(child) && ts.isIdentifier(child.openingElement.tagName)
+      && INLINE_TAGS.has(child.openingElement.tagName.text)
+    )) yield* jsxTextParts(child.children);
+    else if (!ts.isJsxExpression(child) || child.expression) yield null;
+  }
+}
+
 function scanSource(file, source) {
   const hits = new Set();
-  if (!retiredSymbol.test(source) && !retiredRoute.test(source) && !retiredCopy.test(source) && !retiredWorkflow(source)) return hits;
+  if (!file.endsWith(".tsx") && !retiredSymbol.test(source) && !retiredRoute.test(source) && !retiredCopy.test(source) && !retiredWorkflow(source)) return hits;
   const lines = source.split(/\r?\n/);
   const report = (kind, line) => hits.add(`FAIL [${kind}] ${file}:${line + 1}: ${lines[line].trim()}`);
 
@@ -55,8 +68,27 @@ function scanSource(file, source) {
   }
 
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const inspectAdjacentJsxText = (children) => {
+    let parts = [];
+    const inspect = () => {
+      if (parts.length > 1 && !parts.some((part) => retiredWorkflow(part.text))) {
+        const joined = parts.map((part) => part.text.replace(/[ \t]*\r?\n[ \t]*/g, "")).join("");
+        if (retiredWorkflow(joined)) {
+          report("旧流程文案", tree.getLineAndCharacterOfPosition(parts[0].getStart(tree)).line);
+        }
+      }
+      parts = [];
+    };
+    for (const part of jsxTextParts(children)) {
+      if (part) parts.push(part);
+      else inspect();
+    }
+    inspect();
+  };
   const visit = (node) => {
-    if (ts.isIdentifier(node) && retiredSymbol.test(node.text)) {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      inspectAdjacentJsxText(node.children);
+    } else if (ts.isIdentifier(node) && retiredSymbol.test(node.text)) {
       report("旧组件或端点", tree.getLineAndCharacterOfPosition(node.getStart(tree)).line);
     } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) {
       const position = ts.isJsxText(node) ? node.getFullStart() : node.getStart(tree);
