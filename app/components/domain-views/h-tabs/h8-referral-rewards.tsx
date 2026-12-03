@@ -659,9 +659,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           : "批准执行时逐项核对；不符合就不发"}</Fact>}
         {targeted ? null
           : <>
-            {/* 结谁、结的顺序各一条（量尺 D9：一条 Fact 只放一件事）；理由框打开仍要露出来（D8）；每位金额、最多几位、谁来批不删。 */}
+            {/* 结谁、结算顺序各一条（量尺 D9：一条 Fact 只放一件事）；理由框打开仍要露出来（D8）；每位金额、最多几位、谁来批不删。 */}
             <Fact k="批准时结谁">按那时的名单（上次读取时 {countText(pendingNow)} 位）</Fact>
-            <Fact k="结的顺序">先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结</Fact>
+            <Fact k="结算顺序">先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结</Fact>
           </>}
         {originalSummary ? <Fact k="原结算说明">{originalSummary}</Fact> : <>
           <Fact k="每位新人">{amounts.newcomer}</Fact>
@@ -955,7 +955,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     : !data.enabled
       ? <Conclusion state="neutral" icon={Power}
           hint={canWrite ? "要恢复发奖励，点「开关和发放方式」里的「启用」提交审批。" : undefined}
-          explain="停用期间 App 不显示奖励金额，新的结算不发，待结算照常统计。停用本身不挡已冻结的新人礼解冻：首笔实付后，满足原礼包的解冻条件就解冻。">
+          explain="停用期间 App 不显示奖励金额，新的结算不发，待结算照常统计。停用本身不挡已冻结的新人礼解冻：首笔实付后，满足原礼包的解冻条件才解冻。">
           {autoOn ? "奖励已停用：自动结算也暂停，不发新的奖励" : "奖励已停用：新注册的不发新人礼，邀请人也不发奖励"}</Conclusion>
       : allZero
         ? pending > 0
@@ -1032,7 +1032,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             <ConfigRow name="奖励开关"
               what="同时管新的结算和 App 上显示的奖励金额"
               when={`启用要${APPROVER}批准；停用确认后立即生效`}
-              effect="停用后 App 不再显示奖励金额，新的结算不再发；停用本身不挡已冻结的新人礼解冻，首笔实付后满足原礼包的解冻条件就解冻"
+              effect="停用后 App 不再显示奖励金额，新的结算不再发；停用本身不挡已冻结的新人礼解冻，首笔实付后满足原礼包的解冻条件才解冻"
               value={<span className="h8-row-value">{data.enabled
                 ? <StatusTag tone="ok" icon={Check}>已启用</StatusTag>
                 : <StatusTag tone="neutral" icon={Power}>已停用</StatusTag>}{recoveryByKey.enabled}</span>}
