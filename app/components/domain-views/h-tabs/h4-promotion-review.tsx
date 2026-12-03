@@ -269,7 +269,7 @@ function actionFacts(action: string, activity: Promotion, candidate: Version | n
     const rows: Record<string, Array<[string, ReactNode]>> = {
         submit: [['提交后', '候选不能再编辑，要改先撤回；线上版本照常运行'], ['谁来审核', `${REVIEWER}；创建、编辑或提交过这一版的人不能审核`]],
         withdraw: [['撤回后', '候选回到草稿，原批准清除；线上版本和原订单不变']],
-        approve: [['审核通过后', '候选变成「已批准」，不发布、不替换线上版本'], ['谁来发布', `${PUBLISHER}；审核人不能发布`]],
+        approve: [['审核通过后', '候选变成「已批准」'], ['谁来发布', `${PUBLISHER}；审核人不能发布`]],
         reject: [['驳回后', '候选退回草稿，驳回理由留在审核记录；线上版本不受影响']],
         publish: [['从什么时候生效', activity.state === 'PAUSED' ? '活动现在暂停中：发布后仍暂停，恢复后才投放新版本' : startsLater ? `到 ${formatTime(draft?.startsAt, zone)}（${zoneLabel(zone)}）开始，之前是待开始` : '确认后立即进行中'], ['对哪些人', `符合候选 v${candidate?.version ?? '—'} 人群条件的用户：${audience}`], ['预算从哪出', `这个活动自己的预算：${budgets}。预算不能低于已占用，否则发布被拒`], ['已有订单', '按下单时的版本和原付款截止履行，不改'], ['谁不能发布', '审核这个候选的人']],
         pause: [['用户看到的', 'App 活动列表和首页不再出现；已有详情链接仍能打开，但不能新领'], ['已预留的', '订单在原付款截止前仍可付款，已成立的奖励照常发放']],
