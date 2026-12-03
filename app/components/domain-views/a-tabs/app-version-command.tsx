@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { PackageCheck, ShieldCheck } from "lucide-react";
 import { Button, Change, Fact, Facts, Field, Fold, Input, Modal, Notice, Segments, Select, StatusTag, Textarea } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
-import { eligibleArtifacts, isSigningRelease, languages, livePolicies, platforms, requestUpdates, targetPolicies, UpdateError, type Action, type ActionBody, type Artifact, type Draft, type Language, type PlatformUpdates, type Policy } from "@/lib/admin/app-updates-client";
+import { canReplayAppVersionWrite, eligibleArtifacts, isAppVersionPermissionError, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, sendAppVersionWrite, targetPolicies, UpdateError, type Action, type ActionBody, type Artifact, type Draft, type Language, type PendingAppVersionWrite, type PlatformUpdates, type Policy } from "@/lib/admin/app-updates-client";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
 
 export const languageOptions = (Object.keys(languages) as Language[]).map(value => ({ value, label: languages[value] }));
@@ -12,8 +13,14 @@ export const actionNames: Record<Action, string> = {
   save: "保存草稿", submit: "提交审批", withdraw: "撤回申请", reject: "驳回申请", approve: "批准申请", publish: "发布已批准版本", restore: "恢复上一策略",
 };
 const outcomes: Record<Action, string> = {
-  save: "已保存草稿", submit: "已提交独立审批", withdraw: "已撤回申请", reject: "已驳回申请", approve: "审批已通过，等待发布", publish: "策略已发布", restore: "已提交恢复审批",
+  save: "已保存草稿", submit: "已提交，等待审批后执行", withdraw: "已撤回申请", reject: "已驳回申请", approve: "审批已通过，等待发布", publish: "策略已发布", restore: "已提交，等待审批后执行",
 };
+export function appVersionOutcome(action: Action, publishesOnApproval: boolean) {
+  return action === "approve" && publishesOnApproval ? "审批通过，iOS TEST 版本已发布" : outcomes[action];
+}
+
+export const APP_VERSION_RETRY_EXPLAIN = "按原操作重试会重新发送原请求，系统会用原操作编号防止重复执行。";
+
 const effects: Record<Exclude<Action, "save">, string> = {
   submit: "提交后冻结本次草稿，由未参与编辑或提交的另一位管理员审核。",
   withdraw: "撤回后退出待审，线上策略继续生效。",
@@ -51,9 +58,10 @@ function artifactName(item: Artifact) {
   return `${item.versionName} · 构建 ${item.latestBuild} · ${isSigningRelease(item) ? "超级签" : item.updateType === "package" ? "官方整包" : "资源包"}`;
 }
 
-export function AppVersionCommand({ state, action, language, selectedArtifact, onClose, onReload, onSaved }: {
-  state: PlatformUpdates; action: Action; language: Language; selectedArtifact?: string; onClose: () => void; onReload: () => void; onSaved: (value: PlatformUpdates) => void;
+export function AppVersionCommand({ state, action, pending, language, selectedArtifact, onClose, onReload, onSaved }: {
+  state: PlatformUpdates; action: Action; pending?: PendingAppVersionWrite; language: Language; selectedArtifact?: string; onClose: () => void; onReload: () => void; onSaved: (value: PlatformUpdates) => void;
 }) {
+  const session = useAdminAuth(s => s.session);
   const approvingRelease = action === "approve" && state.autoPublishOnApproval === true;
   const publishingWithPush = action === "publish" && state.androidPublishPush === true;
   const editing = state.status === "draft" ? state.candidate : null;
@@ -77,9 +85,9 @@ export function AppVersionCommand({ state, action, language, selectedArtifact, o
   const [conflict, setConflict] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
-  const attempt = useRef<ActionBody | null>(null);
   const inFlight = useRef(false);
   const locked = busy || uncertain || conflict;
+  const canRetry = !!pending && canReplayAppVersionWrite(session, pending);
   const artifact = artifacts.find(item => item.artifactId === artifactId);
   const signing = canUseSigning && releaseSource === "signing";
   const resource = !signing && artifact?.updateType === "resource";
@@ -100,9 +108,11 @@ export function AppVersionCommand({ state, action, language, selectedArtifact, o
   };
 
   async function send() {
-    if (inFlight.current || conflict) return;
-    let body = attempt.current;
-    if (!body) {
+    if (inFlight.current || conflict || (uncertain && !canRetry)) return;
+    const original = uncertain ? pending : undefined;
+    let body: ActionBody;
+    if (original) body = original.body;
+    else {
       let policy: Draft | undefined;
       if (saving) {
         if (signing) {
@@ -126,32 +136,37 @@ export function AppVersionCommand({ state, action, language, selectedArtifact, o
         setError("请填写 8 至 200 字的操作理由。"); return;
       }
       body = { revision: state.revision, requestId: crypto.randomUUID(), reason: reason.trim(), ...(policy && { policy }) };
-      attempt.current = body;
     }
     inFlight.current = true;
     setBusy(true); setError("");
     try {
-      const saved = await requestUpdates(state.platform, { action, body });
-      toast.success(approvingRelease ? "审批通过，iOS TEST 版本已发布" : publishingWithPush ? "版本已发布，已安排更新通知" : outcomes[action]); onSaved(saved);
+      const publishesOnApproval = original?.publishesOnApproval ?? (state.autoPublishOnApproval === true);
+      const saved = await sendAppVersionWrite(original ?? { platform: state.platform, action, body, publishesOnApproval });
+      if (useAdminAuth.getState().session?.adminId !== session?.adminId) return;
+      toast.success(!original && publishingWithPush ? "版本已发布，已安排更新通知" : appVersionOutcome(action, publishesOnApproval));
+      onSaved(saved);
     } catch (cause) {
-      const known = cause instanceof UpdateError && cause.status >= 400 && cause.status < 500;
-      if (known) {
-        attempt.current = null; setUncertain(false);
-        setConflict(cause.status === 409 || cause.status === 403 || cause.status === 401);
-      } else setUncertain(true);
+      if (useAdminAuth.getState().session?.adminId !== session?.adminId) return;
+      if (isAppVersionPermissionError(cause)) { onClose(); return; }
+      const stillPending = pendingAppVersionWrite(state.platform)?.commandKey === body.requestId;
+      setUncertain(stillPending);
+      setConflict(!stillPending && cause instanceof UpdateError && cause.rejected && cause.status === 409);
       setError(displayAdminError(cause));
     } finally { inFlight.current = false; setBusy(false); }
   }
 
   const feedback = <>
-    {error && <Notice tone="danger" title={error}>{uncertain ? "尚未确认结果。可以用同一请求重试，也可重新读取发布记录。" : conflict ? "请重新读取记录，核对当前状态和权限。" : undefined}</Notice>}
+    {error && <Notice tone="danger" title={error}>{uncertain ? pending?.replayRejection
+      ? "按原操作重试已被拒绝。请先核实原操作的结果。"
+      : `尚未确认结果。${canRetry ? APP_VERSION_RETRY_EXPLAIN : ""}重新读取记录只刷新当前版本记录。`
+      : conflict ? "请重新读取记录，核对当前状态和权限。" : undefined}</Notice>}
     {discard && <Notice tone="warn" title="修改尚未保存，是否放弃？" />}
   </>;
   const footer = discard ? <>
     <Button onClick={() => setDiscard(false)}>继续编辑</Button><Button onClick={onClose}>放弃修改</Button>
   </> : <>
     <Button onClick={close} disabled={busy}>{uncertain || conflict ? "重新读取记录" : "取消"}</Button>
-    {!conflict && <Button variant="primary" loading={busy} onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? (publishingWithPush ? "确认发布并推送" : "确认发布") : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
+    {!conflict && (!uncertain || canRetry) && <Button variant="primary" loading={busy} onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? (publishingWithPush ? "确认发布并推送" : "确认发布") : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
   </>;
   if (saving) return <Modal className="av-editor" title={title} icon={PackageCheck} sub={`${platforms[state.platform]} · 版本草稿`} onClose={close} dirty={dirty} busy={busy} footer={footer}>
     <div className="rd-form-stack" onChange={() => setDirty(true)}>
