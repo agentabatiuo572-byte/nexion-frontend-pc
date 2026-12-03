@@ -8,6 +8,8 @@ export function cregisExceptionRoute(parts: string[]): { path: string; methods: 
     [new RegExp(`^cregis/address-resolutions/${id}$`), ["GET", "HEAD", "POST"]],
     [new RegExp(`^cregis/address-resolutions/${id}/${id}/decision$`), ["POST"]],
     [/^cregis\/commands\/address-resolution-(propose|decision)$/, ["GET", "HEAD"]],
+    [/^cregis\/commands\/review-(propose|decision)$/, ["GET", "HEAD"]],
+    [new RegExp(`^cregis/low-amount-target/${id}$`), ["GET", "HEAD"]],
     [/^cregis\/auto-forward\/status$/, ["GET", "HEAD"]],
     [/^cregis\/auto-forward\/tasks$/, ["GET", "HEAD"]],
     [/^cregis\/auto-forward\/policy$/, ["POST"]],

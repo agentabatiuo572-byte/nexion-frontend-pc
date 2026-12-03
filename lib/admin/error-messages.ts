@@ -872,6 +872,8 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   CREGIS_REVIEW_VERSION_CHANGED: "工单已被处理或更新，请刷新后核对。",
   CREGIS_REVIEW_EVENT_CHANGED: "这笔入金已不在待人工复核状态，请刷新异常列表。",
   CREGIS_REVIEW_CASE_EXISTS: "这笔入金已有复核工单，请在「入金复核工单」里处理。",
+  CREGIS_LOW_AMOUNT_REVIEW_INELIGIBLE: "这笔款不符合低额充值人工入账条件，请核对原充值规则和扣费后的净额。",
+  CREGIS_REVIEW_MAKER_FINANCE_REQUIRED: "发起人已不具备 D1 财务权限。请驳回工单，再由有权限的财务重新发起。",
   CREGIS_REVIEW_EVENT_MISSING: "找不到这个 CID 对应的入金，请核对 CID。",
   CREGIS_REVIEW_PREFLIGHT_UNAVAILABLE: "暂时无法核验收款服务和链上证据，请稍后重试。",
   CREGIS_SWITCH_CONFIG_INVALID: "没有接入收款服务，开关不能修改。",
