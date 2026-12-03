@@ -99,7 +99,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             </>} />
           </span>
           {/* 一行写完，只在「·」处换行（visual-walk-policy 规则 4）。 */}
-          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "自动结算已暂停" : auto === "disabled" ? "奖励已停用" : "提交审批，批准后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
+          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "自动结算已暂停" : auto === "disabled" ? "奖励已停用" : "提交审批后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
         </div>
       </li>
       <li className="h8-flow-step" data-split="">

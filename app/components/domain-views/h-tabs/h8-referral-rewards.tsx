@@ -653,15 +653,15 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           : "批准执行时逐项核对；不符合就不发"}</Fact>}
         {targeted ? null
           : <>
-            <Fact k="上次读取时待结算">{countText(pendingNow)} 位</Fact>
-            <Fact k="批准时结谁">按那时的名单，批准前新符合条件的也算；先结现行生效区间，再结之前各生效区间，三项都是 0 的区间不结，同一区间按注册先后</Fact>
+            {/* 合并成一行，理由框打开就露出来（量尺 D8）；每位金额、最多几位、谁来批不删。 */}
+            <Fact k="批准时结谁">按那时的名单（上次读取时 {countText(pendingNow)} 位）；先结现行生效区间，同一区间按注册先后</Fact>
           </>}
         {originalSummary ? <Fact k="原结算说明">{originalSummary}</Fact> : <>
           <Fact k="每位新人">{amounts.newcomer}</Fact>
           <Fact k="每位邀请人">{amounts.inviter}</Fact>
           {!targeted && value && <Fact k="这一批最多发出">金额无法预估，{SETTLEMENT_INTERVAL_AMOUNT}</Fact>}
         </>}
-        {!checked && <Fact k="会冻结的">注册时标了首购冻结的，新人礼冻结到首笔实付订单；有几位页面算不出</Fact>}
+        {!checked && <Fact k="会冻结的">标了首购冻结的，新人礼冻结到首笔实付订单</Fact>}
         <Fact k="钱从哪出">{amounts.releaseOnly ? "来自原礼包的冻结记录，解冻后记进新人的钱包和资金账本" : "平台出钱，进新人和邀请人的钱包，记进资金账本"}</Fact>
         <Fact k="谁来批">{APPROVER}，需有{fApprovalPermissionText(H8_SETTLEMENT_APPROVAL_PERMISSION)}</Fact>
         {proposeBlock && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，提交会被拒绝；请有权限的同事发起</Fact>}
@@ -1114,7 +1114,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                     : <span className="h8-batch">
                       <span>{row.frozenCount == null ? "冻结份数未记录" : row.frozenCount === 0 ? "没有冻结" : `冻结 ${countText(row.frozenCount)} 份`}</span>
                       {/* 名字后紧跟登录账号，弱灰小字，不截断、不悬停；没给账号只写名字（B219、copy-rules）。 */}
-                      <small className="h8-who">{row.approverName ?? "未记录"}{row.approverAccount && <span className="h8-acct">{row.approverAccount}</span>} 批准 · {row.proposerName ?? "未记录"}{row.proposerAccount && <span className="h8-acct">{row.proposerAccount}</span>} 发起</small>
+                      <small className="h8-who">{row.approverName ?? "未记录"}{row.approverAccount && <span className="h8-acct">{row.approverAccount}</span>} 批准</small>
+                      <small className="h8-who">{row.proposerName ?? "未记录"}{row.proposerAccount && <span className="h8-acct">{row.proposerAccount}</span>} 发起</small>
                     </span>}</Td>
                 <Td><span className="h8-batch"><StatusTag tone="done" icon={Check}>{row.status === "SETTLED" ? "已结算" : "—"}</StatusTag><small>{row.trigger === "AUTO" ? "自动结算" : "手动结算"}</small></span></Td>
               </Tr>

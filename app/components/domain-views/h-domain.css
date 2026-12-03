@@ -228,16 +228,16 @@
 .h8-records { table-layout: fixed; width: 100%; }
 .h8-col-no { width: 15%; }
 .h8-col-user { width: 9%; }
-.h8-col-gift { width: 17%; }
+.h8-col-gift { width: 14%; }
 .h8-col-invite { width: 11%; }
 .h8-col-time { width: 12%; }
-.h8-col-batch { width: 18%; }
+.h8-col-batch { width: 21%; }
 .h8-col-state { width: 9%; }
 .h8-batch { display: flex; flex-direction: column; min-width: 0; }
 .h8-batch > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h8-batch small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .h8-batch > .h8-who { overflow: visible; white-space: normal; overflow-wrap: anywhere; color: var(--rd-text-2); }
-.h8-acct { margin-left: 4px; color: var(--rd-text-3); }
+.h8-acct { margin-left: 4px; color: var(--rd-text-3); white-space: nowrap; }
 .h8-no { display: flex; min-width: 0; font-family: var(--rd-font-mono); }
 .h8-no-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h8-no-tail { flex: none; white-space: nowrap; }
