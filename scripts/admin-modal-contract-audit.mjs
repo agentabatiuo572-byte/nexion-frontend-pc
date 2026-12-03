@@ -29,7 +29,7 @@ const required = [
     file: "app/components/domain-views/a-tabs/a1-accounts.tsx",
     snippets: [
       "confirmRoleChange(op, op.role)",
-      /edit: \{\s*kind: "select",\s*current: op\.role,/,
+      /businessForm: \{\s*kind: "multi-field",[\s\S]*?key: "role", label: "新角色", inputKind: "select", current: initialPicked,/,
       'openOperation((picked = "") => ({ kind: "role", account: op, picked })',
       'data-proof="role-perm-diff-confirm"',
       "permissionDiff",
@@ -40,7 +40,7 @@ const required = [
     file: "app/components/domain-views/a-tabs/a1-accounts.tsx",
     label: "A1 改角色确认框里选角色",
     snippets: [
-      'validate: (picked) => picked === op.role ? "先选一个新角色" : undefined,',
+      'if (picked === op.role) return { message: "先选一个新角色", invalid: true, field: "role" };',
       "options: allowedRoles.map((role) => role.key),",
       "run: async (reason, picked) => {",
       "const change = picked ? changes[picked] : undefined;",

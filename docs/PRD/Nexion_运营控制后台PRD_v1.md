@@ -165,7 +165,7 @@
 | W01 / 正常新建 | 超管 + `platform_a1_write`（非恢复期） | 直接 `POST /accounts`，生成 20 位一次性临时密码（仅本次抽屉显示），enabled，默认 `support`（可显式置空 `unassigned`）；`support` 原子建 `SERVICE` 资格/未分组成员/客服档案（不授主管、不自动绑客户） |
 | W02 / 恢复期新建超管 | 有效 super < 2 + 超管 + `platform_a1_write` + `platform_a2_write` | A2 `a1_account_create` 提案，另一位超管批准后创建；不回放临时密码，需批准后另行重置密码交付 |
 | W03 / 修改资料 | `platform_a1_write` + `platform_a2_write`（非恢复期） | A2 `a1_account_update_profile` 提案（仅列真正变化的字段及中文前后值）；批准核账号版本、用户名/邮箱唯一及头像，**改登录名撤全会话**，其余资料不撤 |
-| W04 / 变更角色 | `platform_a1_account_role_change` + `platform_a2_write`（两角色权限已读全） | A2 `a1_account_change_role` 提案；批准改主角色、清旧权限缓存，不主动踢出会话；转出 `support/super` 前须交接并移除独立资格 |
+| W04 / 变更角色 | `platform_a1_account_role_change` + `platform_a2_write`（两角色权限已读全） | 一个确认框完成：框里下拉选新角色（默认现在的角色），同框看权限变化（多出、少掉的项数和明细，多出时提醒确认确实需要），填理由后提交 A2 `a1_account_change_role` 提案；选回现在的角色不能提交。批准改主角色、清旧权限缓存，不主动踢出会话；转出 `support/super` 前须交接并移除独立资格 |
 | W05 / 重置两步验证 | `platform_a1_account_2fa_reset` + `platform_a2_write`（已绑定、非恢复、保 2 人底线） | A2 `a1_account_reset_2fa` 提案；批准清 MFA 密钥与 `boundAt`、撤全会话，下次重新绑定（核验方式/时间/工单拼入 reason） |
 | W06 / 重置密码 | 超管 + `platform_a1_account_password_reset`（非恢复期） | 直接 `POST /password/reset`，生成 20 位临时密码、置 `PASSWORD_CHANGE_REQUIRED`、撤全会话，MFA 不变 |
 | W07–W08 / 停用与启用 | `platform_a1_account_disable` + `platform_a2_write` | A2 `a1_account_status_update` 提案；停用撤全会话、禁登录，保角色及普通 SERVICE 绑定（本人停用须另一超管批且保 2 人底线；主管须先交接）；启用不自动恢复已撤资格；恢复期仅准启用已绑 MFA 的 super |

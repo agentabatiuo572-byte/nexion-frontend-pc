@@ -208,6 +208,9 @@
 .a1-page .a1-role-list-title[data-tone="gain"]::before { background: var(--rd-warn); }
 .a1-page .a1-role-list-title[data-tone="loss"]::before { background: var(--rd-done); }
 .a1-page .a1-role-lists .a1-perm-pages { padding-left: 0; }
+.a1-role-pending { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }  /* 改角色确认框里还没选新角色时，「权限变化」占位的那句弱一档（VS-11） */
+.a1-role-effect { display: grid; align-content: start; gap: var(--rd-space-1); min-height: calc(2 * var(--rd-lh-aux) + var(--rd-space-1)); margin-top: var(--rd-space-2); }  /* 改角色确认框：风险句和批准时的影响固定占两行，选哪个角色下拉都不挪 */
+.a1-role-effect > p { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
 /* 新建、编辑抽屉 */
 .a1-page .a1-step-title { display: flex; align-items: center; gap: var(--rd-space-2); margin: var(--rd-space-2) 0 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-text); }

@@ -4,7 +4,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { KeyRound, LogOut, PencilLine, RefreshCw, ShieldCheck, ShieldPlus, ShieldUser, UserCog, UserMinus, UserPlus, Users, MonitorSmartphone, ClipboardCheck, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
-import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, Fold, Input, MoreMenu, Notice, PageHeader, Pager, Panel, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
+import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, MoreMenu, Notice, PageHeader, Pager, Panel, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
 import { readAdminSessionBaseline } from "@/lib/admin/session-baseline";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -29,7 +29,7 @@ import { fetchA8PermissionDetail } from "@/lib/admin/a8-client";
 import { groupPendingCommands, isQualificationPending, qualificationRecovery } from "@/lib/admin/support-group-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import type { ACtx, ActionConfirmReq } from "./types";
+import type { A4ActionConfirmReq, ACtx } from "./types";
 import { usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { pendingReplayReason, recoveryTitle } from "../recovery-panel";
 import { RETRY_EXPIRED_TEXT, type PendingRecoveryConclusion } from "@/lib/admin/pending-mutation-store";
@@ -583,7 +583,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     return "proposed" as const;
   };
   // 改角色的新角色在确认框里选：intent 传函数时按提交时选的值生成，存下的原操作和以前一样（BUG-918）。
-  const openOperation = (intentFor: A1Intent | ((value?: string) => A1Intent), spec: ActionConfirmReq) => {
+  const openOperation = (intentFor: A1Intent | ((value?: string) => A1Intent), spec: A4ActionConfirmReq) => {
     const original = restoring.current;
     const snapshot = original?.snapshot ?? { roles, codes: permissionCodesByRole, permissionReady: permissionDiffReady, effectiveSupers };
     let saved = original;
@@ -642,6 +642,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const viewRoles = restoring.current?.snapshot.roles ?? roles;
     const displayName = operatorDisplayName(op);
     const displayLabel = operatorDisplayLabel(op);
+    const currentName = roleName(viewRoles, op.role);
     const allowedRoles = governanceFrozen ? roleOptions.filter((role) => role.key === op.role || role.key === "super") : roleOptions;
     // 打开时把每个能选的角色的增减算好：恢复原操作时 codesOf 按提交那一刻的权限快照算，渲染时那份快照已经不在 restoring 里。
     const changes = Object.fromEntries(allowedRoles.map((role) => {
@@ -653,47 +654,60 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation((picked = "") => ({ kind: "role", account: op, picked }), { briefKind: "security",
       action: `变更角色 · ${displayName}`,
       title: `改角色 · ${displayName}`,
-      detail: `${displayLabel}现在是${roleName(viewRoles, op.role)}。`,
+      detail: `${displayLabel}现在是${currentName}。`,
+      icon: "sliders",
       amplifies: false,
       effect: approvalTag("批准前角色和权限不变。"),
       confirmLabel: "提交审批",
-      edit: {
-        kind: "select",
-        current: op.role,
-        displayCurrent: roleName(viewRoles, op.role),
-        initialValue: initialPicked,
-        options: allowedRoles.map((role) => role.key),
-        optionLabels: Object.fromEntries(allowedRoles.map((role) => [role.key, `${role.name}${role.key === op.role ? "（现在）" : ""}`])),
+      // 角色有十来个，新角色用下拉选（CP-57），默认选中现在的角色；选回现在的角色时确认不可用，原因进按钮提示。
+      businessForm: {
+        kind: "multi-field",
         hint: governanceFrozen ? "恢复期间只能把账号提升为超级管理员。" : undefined,
-        validate: (picked) => picked === op.role ? "先选一个新角色" : undefined,
-        preview: (picked) => {
-          const notes = [
-            picked === "unassigned" && "批准后这个账号没有任何权限和菜单",
-            picked !== "support" && picked !== "super" && "批准时会移除客服资格，名下还有客户或组成员时会被拒绝",
-          ].filter(Boolean);
-          return notes.length ? `改成${roleName(viewRoles, picked)}：${notes.join("；")}。` : undefined;
+        // 批准时的影响不写在下拉下面：写在事实块里固定高度的一块，下拉的位置不随选的角色变（BUG-918）。
+        feedback: ({ role: picked = op.role }) => {
+          if (picked === op.role) return { message: "先选一个新角色", invalid: true, field: "role" };
+          return { message: "", invalid: false };
         },
+        fields: [{
+          key: "role", label: "新角色", inputKind: "select", current: initialPicked,
+          options: allowedRoles.map((role) => role.key),
+          optionLabels: Object.fromEntries(allowedRoles.map((role) => [role.key, `${role.name}${role.key === op.role ? "（现在）" : ""}`])),
+        }],
       },
-      // 没选新角色、选回现在的角色时 picked 是 undefined：只写账号和谁来批，不写假的变化。
-      facts: (picked) => {
+      // 没选新角色时「角色」只写现在的，「权限变化」和明细折叠也占着位置，选了以后只换内容，下拉不往下挪（BUG-918）。
+      facts: (_value, form) => {
+        const picked = form?.role && form.role !== op.role ? form.role : undefined;
         const change = picked ? changes[picked] : undefined;
+        const effect = picked && [
+          picked === "unassigned" && "批准后这个账号没有任何权限和菜单",
+          picked !== "support" && picked !== "super" && "批准时会移除客服资格，名下还有客户或组成员时会被拒绝",
+        ].filter(Boolean).join("；");
         return (
           <>
             <Facts>
               <Fact k="账号">{displayLabel}</Fact>
-              {change && <Fact k="权限变化" tone={change.diff.gained > 0 ? "warn" : undefined}>多出 {change.diff.gained} 项{change.riskyGained > 0 ? `（${change.riskyGained} 项高风险）· ` : " · "}少掉 {change.diff.lost} 项</Fact>}
+              <Fact k="角色">{picked ? <Change from={currentName} to={roleName(viewRoles, picked)} /> : currentName}</Fact>
               {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_role_change)}
+              <Fact k="权限变化" tone={change && change.diff.gained > 0 ? "warn" : undefined}>
+                {change ? <>多出 {change.diff.gained} 项{change.riskyGained > 0 ? `（${change.riskyGained} 项高风险）· ` : " · "}少掉 {change.diff.lost} 项</>
+                  : <span className="a1-role-pending">选了新角色后显示</span>}
+              </Fact>
             </Facts>
-            {change && (
-              <Fold inset title="多出和少掉的权限" summary={`改前 ${change.beforeSize} 项 → 改后 ${change.afterSize} 项`} explain={HIGH_RISK_EXPLAIN}>
+            {/* 紧跟「权限变化」：多出权限时的风险句（没有多出不出）和批准时的影响。这块选之前就占着两行，选哪个角色高度都不变，下面的下拉不挪（BUG-918）。 */}
+            <div className="a1-role-effect">
+              {change && change.diff.gained > 0 && <FieldWarning>多出的权限批准后马上能用，请确认这个人确实需要。</FieldWarning>}
+              {effect && <p>{effect}。</p>}
+            </div>
+            <Fold inset title="多出和少掉的权限" summary={change ? `改前 ${change.beforeSize} 项 → 改后 ${change.afterSize} 项` : "还没选新角色"} explain={HIGH_RISK_EXPLAIN}>
+              {change ? (
                 <div className="a1-page a1-sheet">
                   <div className="a1-role-lists" data-proof="role-perm-diff-confirm">
                     <section aria-label="多出的权限"><h4 className="a1-role-list-title" data-tone="gain">多出的权限<span>{change.gainedCodes.length} 项</span></h4><PermGroups codes={change.gainedCodes} label="多出的权限" tone="gain" markRisk empty="没有多出的权限" /></section>
                     <section aria-label="少掉的权限"><h4 className="a1-role-list-title" data-tone="loss">少掉的权限<span>{change.lostCodes.length} 项</span></h4><PermGroups codes={change.lostCodes} label="少掉的权限" tone="loss" markRisk empty="没有少掉的权限" /></section>
                   </div>
                 </div>
-              </Fold>
-            )}
+              ) : <p>选了新角色后，这里分两列列出多出和少掉的权限。</p>}
+            </Fold>
           </>
         );
       },

@@ -139,6 +139,7 @@ export function ADomainView({ meta }: { meta: DomainViewMeta }) {
           getPendingBusinessValue={actionConfirmReq.getPendingBusinessValue}
           approval={actionConfirmReq.approval}
           inlineApproval={actionConfirmReq.inlineApproval}
+          icon={actionConfirmReq.icon}
           onClose={() => setActionConfirm(null)}
           onConfirm={async (reason, newValue, businessValue) => {
             const result = await actionConfirmReq.run(reason, newValue, businessValue);
