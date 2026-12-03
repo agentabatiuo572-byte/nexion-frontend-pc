@@ -12,10 +12,10 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleHelp, PowerOff, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
 import {
-  BlockState, Button, Change, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
+  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
 } from "@/app/components/rd";
-import { fetchD1TopupOverview, fetchD5WithdrawalParams, financeAdminRequest, loadD1VietQrOverview, type D5Params } from "@/lib/admin/d-client";
+import { fetchD1TopupOverview, fetchD5WithdrawalParams, financeAdminRequest, loadD1VietQrOverview, updateD1TopupChannelEnabled, updateD1VietQrConfig, type D5Params } from "@/lib/admin/d-client";
 import { loadPayoutVndConfig } from "@/lib/admin/payout-vnd-client";
 import { derivePayoutVndRates, vndText, type PayoutVndConfig } from "@/lib/admin/payout-vnd-contract";
 import { parseDepositPolicy, type DepositPolicy } from "@/lib/admin/cregis-deposit-policy";
@@ -25,10 +25,10 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchPurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
-import type { PurchasePaymentChannel, PurchasePaymentMethod, PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
+import { fetchPurchasePaymentPolicy, updatePurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
+import { validPurchaseChannel, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
-import { usdt, writeParams } from "./d1-shared";
+import { usdt, withD1Recovery, writeParams } from "./d1-shared";
 import type { DCtx } from "./types";
 
 type Tab = "overview" | "bank" | "usdt";
@@ -50,7 +50,8 @@ interface CregisSwitches {
 }
 /** orderReady：总览 bankOrder 的就绪结论。收款服务（AllPay 或 HDPay，按部署配置）未就绪是 provider，越南盾牌价读不到（FX_QUOTE_UNAVAILABLE）是 fx，读不到是 failed。 */
 interface BankSwitches { topupReady: boolean; withdraw: Sw; order: Sw; orderReady: "ready" | "provider" | "fx" | "failed"; withdrawPending: { id: string; by: string; at: string } | null }
-interface Deployment { j1: Sw; cregisMode: string; orderRoute: Sw; purchaseRoute: Sw; publicPayout: Sw; hdPayMode: string }
+/** receivingProvider：银行卡收款服务商（充值和订单付款共用，按部署配置）。// D8-E: B222 总览读接口 deployment 里返回 HDPAY 或 ALLPAY。 */
+interface Deployment { j1: Sw; cregisMode: string; orderRoute: Sw; purchaseRoute: Sw; publicPayout: Sw; hdPayMode: string; receivingProvider: "HDPAY" | "ALLPAY" }
 interface LogRow { at: string; what: string; why: string; who: string; tone: StateTone; status: string }
 interface PendingSources {
   cregis: CregisSwitches | null; bank: BankSwitches | null; deployment: Deployment | null;
@@ -133,9 +134,9 @@ function SourceValue<T>({ src, children }: { src: Src<T>; children: (data: T) =>
 }
 
 /** 行上的写入口：只摆位置和样子，打开哪个框由下一项接。 */
-function RowAction({ label, variant = "secondary", size = "sm", disabledReason }: { label: string; variant?: "primary" | "secondary" | "danger-outline"; size?: "sm" | "md"; disabledReason?: string }) {
-  // D8-dlg: 点击打开对应的修改框、确认框或复核框。
-  return <Button size={size} variant={variant} disabledReason={disabledReason}>{label}</Button>;
+function RowAction({ label, variant = "secondary", size = "sm", disabledReason, onClick }: { label: string; variant?: "primary" | "secondary" | "danger-outline"; size?: "sm" | "md"; disabledReason?: string; onClick?: () => void }) {
+  // 没传 onClick 的入口还没接框（// D8-E: 见各行注释）。
+  return <Button size={size} variant={variant} disabledReason={disabledReason} onClick={onClick}>{label}</Button>;
 }
 
 interface Cell { tone: StateTone; label: string; sub?: string; group: string; tip?: string; noperm?: boolean; flip?: boolean }
@@ -156,7 +157,6 @@ function OverviewCell({ cell, onJump }: { cell: Cell; onJump: (id: string) => vo
 }
 
 export function D8Channels({ ctx }: { ctx: DCtx }) {
-  void ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = useMemo(() => session?.authorities ?? [], [session]);
   const can = useCallback((authority: string) => authorities.includes(authority), [authorities]);
@@ -193,6 +193,119 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const tabIds = useTabIds();
   const refresh = () => { setTick((value) => value + 1); setReadAt(businessClock(Date.now())); };
 
+  // ---------- 搬来的写入口：框照 D1 原框（d1-recon.tsx toggleChannel、editPerTxLimit），请求用同一个 d-client 函数、同一组参数 ----------
+  const operator = session?.operator || session?.username || "";
+  const [busy, setBusy] = useState(false);
+  const busyReason = busy ? "正在提交" : undefined;
+  // 结果未知时框冻结；原命令记在 d-client 的 D1 待确认存储里（和 D1 页同一份），D1 页上方照常列出恢复入口。
+  // D8-E: D8 页上方的恢复面板（查询原操作、按原操作重试）由下一阶段接，接上后这里的 findItem 返回那一条。
+  const openD1Confirm = withD1Recovery(ctx.openActionConfirm, () => undefined);
+  const writeD1 = async (task: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await task();
+      ctx.toast(ok, "success");
+    } finally {
+      setBusy(false);
+      refresh();
+    }
+  };
+  /** D8-10：关闭、开启银行卡充值（写操作合同 1）。action 沿用 D1 记进操作记录的名字。 */
+  const openTopupToggle = (channel: { code: string; enabled: boolean }) => {
+    const stopping = channel.enabled;
+    openD1Confirm({ briefKind: "record",
+      action: `${stopping ? "停用" : "启用"}充值渠道 · 银行卡支付`,
+      title: stopping ? "关闭银行卡充值" : "开启银行卡充值",
+      confirmLabel: stopping ? "确认关闭" : "确认开启",
+      reasonMin: 8, reasonMax: 200,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      facts: <Facts><Fact k="通道">银行卡充值</Fact><Fact k="状态"><Change from={stopping ? "开" : "关"} to={stopping ? "关" : "开"} /></Fact></Facts>,
+      detail: "只影响之后的新交易。",
+      completionCopy: stopping ? "App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。" : "App 充值页重新显示银行卡支付，只影响新充值。",
+      run: (reason) => writeD1(() => updateD1TopupChannelEnabled(channel.code, !channel.enabled, channel.enabled, reason, operator), stopping ? "银行卡充值已关闭" : "银行卡充值已开启"),
+    });
+  };
+  /**
+   * D8-17、D8-26：一种付款方式的付款费用（写操作合同 3）。请求和 D1 付款手续费只改这一行时相同：
+   * 行按读到的对象展开再改值（键的顺序不变），银行卡网络费固定 "0"，USDT 行的最低充值金额是 ⑤ 的只读镜像。
+   */
+  const openFeeEdit = (policy: PurchasePaymentPolicy, current: PurchasePaymentChannel) => {
+    const owner = session?.adminId;
+    if (owner == null) return;
+    const bank = current.paymentMethod === "HDPAY_BANK";
+    const third = bank ? "minTopupPrincipal" as const : "networkConfirmFeeUsdt" as const;
+    const label = { channelFeeRatePct: "手续费比例", channelFeeFixed: "每笔固定费", minTopupPrincipal: "最低充值金额", networkConfirmFeeUsdt: "网络费" };
+    const unit = { channelFeeRatePct: "%", channelFeeFixed: "USDT", minTopupPrincipal: "USDT", networkConfirmFeeUsdt: "USDT" };
+    const keys = ["channelFeeRatePct", "channelFeeFixed", third] as const;
+    const c = policy.constraints;
+    const range = (key: typeof keys[number]) => key === "channelFeeRatePct" ? c?.ratePct : key === "minTopupPrincipal" ? c?.minTopupPrincipal : c?.feeUsdt;
+    const nextRow = (value: Record<string, string>) => {
+      const row = { ...current, channelFeeRatePct: (value.channelFeeRatePct ?? "").trim(), channelFeeFixed: (value.channelFeeFixed ?? "").trim(),
+        [third]: (value[third] ?? "").trim() };
+      const { configured: _configured, ...input } = { ...row, networkConfirmFeeUsdt: bank ? "0" : row.networkConfirmFeeUsdt ?? "" };
+      return input;
+    };
+    const shown = (raw: string | null | undefined, key: typeof keys[number]) => raw == null || raw === "" ? "未配置" : key === "channelFeeRatePct" ? ratePct(raw) : amount(raw);
+    const name = bank ? "银行卡" : "USDT（" + (NETS.find((net) => PAY_METHOD[net] === current.paymentMethod) ?? "") + "）";
+    openD1Confirm({ briefKind: "config",
+      action: "修改付款手续费",
+      title: bank ? "修改银行卡付款费用" : "修改付款手续费",
+      confirmLabel: "确认保存",
+      reasonMin: 10, reasonMax: 200,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      detail: bank ? "新手续费只用于之后发起的付款，已下单的按原费用。" : "只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。",
+      completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
+      facts: (_value, business) => {
+        const value = business ?? {};
+        const rows = keys.map((key) => ({ key, label: label[key], before: current.configured || key === "minTopupPrincipal" ? shown(current[key], key) : "未配置", after: (value[key] ?? "").trim() ? shown(value[key], key) : shown(current[key], key) }));
+        return <>
+          <Facts>
+            <Fact k="付款方式">{name}</Fact>
+            {bank ? <Fact k="网络费">不收</Fact> : policy && <Fact k="最低充值金额">{amount(current.minTopupPrincipal)}</Fact>}
+          </Facts>
+          <DiffList rows={rows} restTitle="没改的项" />
+        </>;
+      },
+      businessForm: { kind: "multi-field",
+        hint: bank ? "没配置的付款方式，付款弹窗里不显示。全部填 0 表示这种付款方式免费。" : undefined,
+        requireAnyChange: (value) => keys.some((key) => (value[key] ?? "").trim() !== (current[key] ?? "")),
+        fields: keys.map((key) => {
+          const limit = range(key);
+          return { key, label: label[key] + "（" + unit[key] + "）", inputKind: "number" as const, current: current[key] ?? "", required: true,
+            min: limit ? Number(limit.min) : undefined, max: limit ? Number(limit.max) : undefined, step: key === "minTopupPrincipal" ? 1 : 0.01 };
+        }) },
+      run: (reason, _value, business) => {
+        const input = nextRow(business ?? {});
+        if (!validPurchaseChannel(input, policy.constraints)) throw new Error("费用不在允许范围内，请检查后再提交");
+        return writeD1(() => updatePurchasePaymentPolicy(owner, policy.version, [input], reason), "已保存。新手续费只用于之后发起的付款，已下单的按原费用。");
+      },
+    });
+  };
+  /** D8-11：调整银行卡充值单笔上限（写操作合同 2）。银行卡支付参数整组提交，其他字段按读到的值原样带上。 */
+  const openPerTxLimit = (config: Awaited<ReturnType<typeof loadD1VietQrOverview>>["config"]) => {
+    const current = config.perTxLimitUsd;
+    openD1Confirm({ briefKind: "config",
+      action: "调整银行卡支付参数 · 单笔上限",
+      title: "调整银行卡充值单笔上限",
+      confirmLabel: "确认调整",
+      reasonMin: 8, reasonMax: 200,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      detail: "银行卡支付参数要整组提交，这次只改单笔上限，其他参数按读到的值原样提交。",
+      completionCopy: "只对之后的新付款单生效，已下的付款单按原上限。",
+      edit: { kind: "number", current: String(current), unit: "USDT", min: 100, max: 10_000, step: 1, disallowCurrent: true, hint: "100–10,000 的整数",
+        preview: (value) => /^\d+$/.test(value) ? `改成 ${Number(value).toLocaleString("en-US")}：用户一笔最多充 ${Number(value).toLocaleString("en-US")} USDT。` : undefined },
+      run: (reason, value) => {
+        const next = Number(value);
+        if (!Number.isInteger(next) || next < 100 || next > 10_000) throw new Error("单笔上限须为范围内的整数");
+        const { toleranceVnd, graceMinutes, trc20Confirmations, erc20Confirmations, bep20Confirmations, rotationStrategy, version } = config;
+        return writeD1(
+          () => updateD1VietQrConfig({ toleranceVnd, graceMinutes, perTxLimitUsd: next, trc20Confirmations, erc20Confirmations, bep20Confirmations, rotationStrategy, version }, reason, operator),
+          "单笔上限已更新",
+        );
+      },
+    });
+  };
+
   const manageAny = ["finance_d1_channel_manage", "finance_d1_bank_config_manage", "finance_d1_fx_manage", "finance_d5_fee_write", "finance_d5_daily_limit_write", "finance_d7_manage", "finance_d7_channel_toggle"].some(can);
   const manageCregis = can("finance_d1_channel_manage");
   const d7Data = d7Src.state === "ready" ? d7Src.data : null;
@@ -210,6 +323,13 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const bankPending = bank?.withdrawPending ?? null;
   const reviews = cregis?.pending ?? [];
   const canAudit = reach("/platform/audit", "platform_a2_read");
+  // 收款服务那一行：服务商名和就绪写在一行（「AllPay · 未就绪」），不另起一行。服务商名读不到时写「未提供」，不默认写 HDPay。
+  // D8-E: B222 接上后按总览读取的结果分：读取失败写「读取失败」，没有 finance_d1_read 写「· 无权限」。
+  const providerValue = (ready: "ready" | "notReady" | null): ReactNode => {
+    if (!deployment) return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
+    const name = deployment.receivingProvider === "ALLPAY" ? "AllPay" : "HDPay";
+    return ready === "notReady" ? <StatusTag tone="warn">{name + " · 未就绪"}</StatusTag> : ready === "ready" ? <StatusTag tone="ok">{name + " · 已就绪"}</StatusTag> : name;
+  };
 
   // ---------- 开关显示值（紧急停用后各位分开读：restored 是已单独恢复的位；风控只关全局位）----------
   const killed = !!cregis?.kill, risk = !!cregis?.risk, globalPaused = killed || risk;
@@ -337,10 +457,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
         <ConfigList label="银行卡 · 充值">
           <ConfigRow name="银行卡充值" effect="App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。"
             value={<SourceValue src={topupSrc}>{() => <ShownTag value={topupSwitch ?? "na"} />}</SourceValue>}
-            action={can("finance_d1_channel_manage") && topupSwitch ? <RowAction label={topupSwitch === "on" ? "关闭" : "开启"} /> : undefined} />
+            action={can("finance_d1_channel_manage") && vietQrChannel ? <RowAction label={vietQrChannel.enabled ? "关闭" : "开启"} disabledReason={busyReason} onClick={() => openTopupToggle(vietQrChannel)} /> : undefined} />
+          <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bank ? (bank.topupReady ? "ready" : "notReady") : null)} />
           <ConfigRow name="单笔上限" when="只对之后的新付款单生效，已下的付款单按原上限。"
             value={<SourceValue src={vietQrSrc}>{(data) => amount(data.config.perTxLimitUsd)}</SourceValue>}
-            action={can("finance_d1_bank_config_manage") && vietQrSrc.state === "ready" ? <RowAction label="调整" /> : undefined} />
+            action={can("finance_d1_bank_config_manage") && vietQrSrc.state === "ready" ? <RowAction label="调整" disabledReason={busyReason} onClick={() => openPerTxLimit(vietQrSrc.data.config)} /> : undefined} />
           <ConfigRow name="最低充值金额" note="在「银行卡 · 订单付款」的付款费用里设置，和 USDT 充值规则无关。"
             value={<SourceValue src={purchaseSrc}>{() => bankFee ? amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
             action={can("finance_d1_fx_manage") ? jumpLink("bank-order", "去调整 →") : undefined} />
@@ -418,10 +539,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
               note={bank ? undefined : NA_SWITCH} value={<ShownTag value={bank?.order ?? "na"} />}
               sub={bank ? "通道总览：" + rows[0].cells[2].label : undefined}
               action={bank && can("finance_d1_channel_manage") ? <RowAction label={bank.order === "on" ? "关闭" : "开启"} /> : undefined} />
+            <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bank ? (bank.orderReady === "provider" ? "notReady" : "ready") : null)} />
             <ConfigRow name="银行卡付款费用" what="按手续费收取，不收网络费，不需要支付密码。"
               value={<SourceValue src={purchaseSrc}>{() => bankFee ? "手续费比例 " + ratePct(bankFee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(bankFee.channelFeeFixed ?? "0") + " · 最低充值金额 " + amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
               sub={bankFeeMissing ? "用户付款时看不到" : undefined}
-              action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" /> : undefined} />
+              action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={busyReason} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === "HDPAY_BANK"); if (row) openFeeEdit(purchase, row); }} /> : undefined} />
           </ConfigList>
         </Panel>
       );
@@ -531,7 +653,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
               return <ConfigRow key={net} name={"USDT（" + net + "）"}
                 value={<SourceValue src={purchaseSrc}>{() => fee ? "手续费比例 " + ratePct(fee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(fee.channelFeeFixed ?? "0") + " · 网络费 " + amount(fee.networkConfirmFeeUsdt ?? "0") : <StatusTag tone={net === "TRC20" ? "neutral" : "warn"}>未配置</StatusTag>}</SourceValue>}
                 sub={net === "TRC20" ? "客户端未开放" : undefined}
-                action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" /> : undefined} />;
+                action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={busyReason} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === PAY_METHOD[net]); if (row) openFeeEdit(purchase, row); }} /> : undefined} />;
             })}
           </ConfigList>
         </div>
