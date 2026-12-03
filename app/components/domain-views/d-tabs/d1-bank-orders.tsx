@@ -14,6 +14,7 @@ import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
 
 const ORDER_STATUS: Record<string, string> = {
   CREATING: "创建中", AWAITING_PAYMENT: "待付款", UNKNOWN: "结果未知",
@@ -95,6 +96,13 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const [selected, setSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
   const requestId = useRef(0), countId = useRef(0);
+  // 客服视图（B215）不读待核对数量，不提示待核对。
+  const scope = useSupportScope();
+  const scoped = scope !== null;
+  // 创建日期和专属客服（B216）。
+  // LOGIC-PLACEHOLDER(advscope): bankScope.applied 的 from / to / advisor 还没带进 fetchD1BankOrders，接线时作为 createdFrom、createdTo、supportAdminId 传。
+  const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, scope !== "personal");
+  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
   const load = useCallback(async () => {
     const authEpoch = adminAuthLifecycleEpoch();
     const current = ++requestId.current;
@@ -109,7 +117,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
     } catch (failure) {
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setError(displayAdminReadError(failure));
     } finally { if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setLoading(false); }
-  }, [status, query, pageNum, pageSize]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, query, pageNum, pageSize, bankScope.key]);
   // 全量待办不受列表关键词和分页影响；三种旧状态扣掉与本地待人工的交集。
   const loadCounts = useCallback(async () => {
     const authEpoch = adminAuthLifecycleEpoch();
@@ -130,7 +139,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
     }
   }, []);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, refreshKey]);
-  useEffect(() => { void loadCounts(); return () => { countId.current++; }; }, [loadCounts, refreshKey]);
+  useEffect(() => { if (!scoped) void loadCounts(); return () => { countId.current++; }; }, [loadCounts, refreshKey, scoped]);
   useEffect(() => {
     onCount(reviewCounts === null || allManualReviewCount === undefined ? undefined
       : reviewCounts === "failed" || allManualReviewCount === "failed" ? "failed"
@@ -138,12 +147,15 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   }, [onCount, reviewCounts, allManualReviewCount]);
   useEffect(() => { writeParams({ bankStatus: status === "MANUAL_REVIEW" ? null : status || null, bankSettlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : null, bankQ: query || null, bankPage: pageNum > 1 ? pageNum : null, bankPageSize: pageSize !== 20 ? pageSize : null }); }, [status, query, pageNum, pageSize]);
 
-  const submit = () => { setPageNum(1); if (query === keyword.trim() && pageNum === 1) void load(); else setQuery(keyword.trim()); };
+  const submit = () => {
+    if (!bankScope.submit()) return;
+    setPageNum(1); if (query === keyword.trim() && pageNum === 1) void load(); else setQuery(keyword.trim());
+  };
   const records = data?.records ?? [];
   const index = records.findIndex(order => order.intentNo === selected);
   const current = index >= 0 ? records[index] : null;
   const reviewing = reviewCounts && reviewCounts !== "failed" ? [...BANK_REVIEW_STATUSES.filter(value => reviewCounts.byStatus[value] > 0), ...(reviewCounts.manual > 0 ? ["MANUAL_REVIEW"] : [])] : [];
-  const filtered = status !== "" || query !== "";
+  const filtered = status !== "" || query !== "" || bankScope.narrows;
   const advisor = useAdvisorColumn(records);
   const columns = 6 + (advisor ? 1 : 0);
   const zone = zoneLabel();
@@ -159,16 +171,23 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
         groups={STATUS_GROUPS.map(group => ({ label: group.label, options: group.statuses.map(value => ({ value, label: ORDER_STATUS[value] })) }))} /></FilterField>}
       onSubmit={submit}
       querying={loading}
-      onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setPageNum(1); }}
-      canClear={filtered || keyword !== ""}
-      result={data && filtered ? `当前筛选 ${data.total} 张` : undefined}
+      onClear={() => { setStatus(""); setKeyword(""); setQuery(""); bankScope.clear(); setPageNum(1); }}
+      canClear={filtered || keyword !== "" || bankScope.changed}
+      more={<>
+        <ScopeDateField filter={bankScope} dateLabel="创建日期" />
+        {scope !== "personal" && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+      </>}
+      moreCount={bankScope.count}
+      applied={scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } }))}
+      result={bankScope.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
+      notice={bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : undefined}
     >
       <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
     </FilterBar>
     <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
       sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）· 到账时间为越南时间</> : undefined}
       explain="包含所有状态的订单。订单数不等于实际收款，收到多少、入账多少看「实际收款」列。"
-      actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void load(); void loadCounts(); void onRefreshOverview(); }}>刷新</Button>}>
+      actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void load(); if (!scoped) { void loadCounts(); void onRefreshOverview(); } }}>刷新</Button>}>
       <Table label="银行卡支付订单" aria-busy={loading}>
         <thead><tr>
           <Th sticky="start">付款单</Th>
@@ -219,7 +238,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           { label: "附言", value: current.memoCode || "—" },
           { label: "状态", state: orderTone(current) === "progress" ? undefined : orderTone(current), value: orderStatusText(current.status), reason: `原订单 ${originalOrderStatusText(current.intentStatus)} · 本地 ${settlementStatusText(current.settlementStatus)}` },
           ...(credited(current) ? [{ label: "入账", state: "ok" as const, value: `${usdt(current.creditedUsdt)} USDT`, reason: confirmationSourceText(current.confirmationSource) }]
-            : actions.canManage ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以人工入账，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
+            // 客服视图只读，不提示做不了的事（ST-39）。
+            : actions.canManage || scoped ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以人工入账，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
         ]} />
         <D1UserBlock row={current} href={userHref(current)} />
         <Fold inset title="支付商与确认" summary={providerStatusText(current.providerStatus)}>
