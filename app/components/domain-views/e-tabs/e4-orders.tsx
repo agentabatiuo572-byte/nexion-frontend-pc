@@ -655,7 +655,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
             ? e4Detail.history.map((item) => <Facts key={item.createdAt}>
               <Fact k="状态变化">{stateLabel(item.fromState)} → {stateLabel(item.toState)}</Fact>
               <Fact k="时间"><span title={formatBusinessTimeFull(item.createdAt, "") || undefined}>{formatBusinessTimeCompact(item.createdAt, "—")}（{businessZone().label}）</span></Fact>
-              <Fact k="操作人">{maskAuditActor(operatorOrderHistoryActor(item.operator))}</Fact>
+              <Fact k="操作者">{maskAuditActor(operatorOrderHistoryActor(item.operator))}</Fact>
               {item.reason && <Fact k="原因">{operatorOrderHistoryReason(item.reason, e4Detail.paymentMethod)}</Fact>}
             </Facts>)
             : <Timeline label="订单状态轨迹" entries={e4Detail.history.map((item, position) => ({

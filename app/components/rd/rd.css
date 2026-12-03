@@ -678,6 +678,7 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-confirm-alert .rd-notice { padding: 8px 16px; border-radius: var(--rd-radius-control); }
 .rd-confirm-edit { display: grid; gap: var(--rd-space-3); }  /* 核对后上面是「现在 → 改后」，下面是填的原文 */
 .rd-confirm-edit .chip.tab { min-height: var(--rd-control-h-sm); padding: 0 12px; font-size: var(--rd-text-body); }
+.rd-modal.rd-confirm :is(.chip.tab, [role="radiogroup"]):focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }  /* 选项组用键盘走，焦点要看得见（CP-05、VS-75） */
 .rd-recipients { display: grid; gap: 8px; max-height: 200px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .rd-modal.rd-confirm .alertbar.danger .ico { background: var(--rd-danger-tile); color: var(--rd-danger-tile-ink); }
 .rd-modal.rd-confirm .alertbar.warn .ico { background: var(--rd-warn-tile); color: var(--rd-warn-tile-ink); }

@@ -379,9 +379,14 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     try { setWheelDailyUsage(await fetchH4WheelDailyUsage()); }
     catch (cause) { setWheelDailyUsageError(displayAdminReadError(cause)); }
   };
-  const [model, setModel] = useState<Model | null>(null);
+  const [overview, setOverview] = useState<{ data: Model; owner: number | undefined; readAt: number } | null>(null);
+  const snapshot = overview && overview.owner === adminId ? overview : null;
+  const model = snapshot?.data ?? null;
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<{ message: string; inRecovery: boolean } | null>(null);
+  const error = readError?.message;
+  const retainedOverview = readError?.inRecovery ? snapshot : null;
+  const overviewWriteBlock = loading || error ? ADMIN_ERROR_MESSAGES.H4_REFRESH_REQUIRED : undefined;
   const conflictDraft = useHConflictDraft(!loading && !error && h4ReadVersion("overview") !== undefined, {
     readConflict: (afterRead, kind, req, key) => h4ReadConflict(async () => {
       const latest = await reload();
@@ -399,6 +404,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const [lookupKey, setLookupKey] = useState("");
   /** 原操作已被拒绝或未执行、却接不回编辑的（多是没有修改权限）：这一行留着终态和原因，点「知道了」才收起（OP-81、ST-57）。 */
   const [heldRejections, setHeldRejections] = useState<ReadonlySet<string>>(() => new Set());
+  const [rejectionReadErrors, setRejectionReadErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** 已经写进拒绝行里的这次读错：同一件事只说一处，不再弹会消失的提示（ST-57、VS-105）。 */
+  const inlineReadErrors = useRef(new WeakSet<object>());
   /** 被「别人先改过」拒绝后，页面已重读；这条提醒留到运营关掉或下次提交。只决定显示。 */
   const [stale, setStale] = useState<string | null>(null);
   const [rules, setRules] = useState<EventRuleView[] | null>(null);
@@ -438,7 +446,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     } catch { setH4Approvals("error"); }
   };
   const overviewRequest = useRef(0);
-  /** 最近一次总览读取失败的原因：reload 把原因写到页面后只返回 false，框里要用同一个原因（ST-34、TX-14）。 */
+  /** 保存原始读取错误供发起重读的确认框或恢复行使用。 */
   const overviewError = useRef<unknown>(null);
   useEffect(() => {
     void reload();
@@ -452,17 +460,18 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     markH4Read("overview", false);
     overviewError.current = null;
     setLoading(true);
+    const owner = useAdminAuth.getState().session?.adminId;
     try {
-      const owner = useAdminAuth.getState().session?.adminId;
       const [result, required] = await Promise.all([fetchH3QuestEvents("events"), getRequiredContentLanguages()]);
       if (request !== overviewRequest.current || owner !== useAdminAuth.getState().session?.adminId) return false;
       const next = result as Model;
+      const readAt = Date.now();
       const applyOverview = () => {
         currentLanguages.current = required;
         setRequiredLanguages(required);
-        setModel(next);
+        setOverview({ data: next, owner, readAt });
         setLoading(false);
-        setError(null);
+        setReadError(null);
         markH4Read("overview", true);
       };
       // Recovery reopens an action registered by the render of this exact model.
@@ -470,7 +479,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       else applyOverview();
       return next;
     } catch (err) {
-      if (request === overviewRequest.current) { overviewError.current = err; setError(displayAdminReadError(err)); }
+      if (request === overviewRequest.current && owner === useAdminAuth.getState().session?.adminId) {
+        overviewError.current = err;
+        const inRecovery = beforeRestore && !isPermissionDenied(err);
+        setReadError({ message: displayAdminReadError(err), inRecovery });
+      }
       return false;
     } finally {
       if (request === overviewRequest.current) setLoading(false);
@@ -1359,7 +1372,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const rejectionText = (rejection: PendingConfirmRejected, readOnly: boolean) => {
     const code = rejection.reasonCode;
     if (!code) return displayAdminError(rejection);
-    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作员修改，本次未覆盖。"
+    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作者修改，本次未覆盖。"
       : readOnly && code === "RAFFLE_CONFIG_STALE" ? "这一期的配置已变化。"
       : ADMIN_ERROR_MESSAGES[code] ? displayAdminError(rejection) : "";
     return `原操作已被拒绝，你填的内容没有提交。${cause ? `原因：${cause}` : ""}`;
@@ -1390,7 +1403,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const lookupH4Command = async (record: H4Command) => {
     setLookupKey(record.commandKey);
     try { await lookupOriginal(record); }
-    catch (cause) { toast(displayAdminReadError(cause), "warn"); }
+    catch (cause) { if (!(cause instanceof Object && inlineReadErrors.current.has(cause))) toast(displayAdminReadError(cause), "warn"); }
     finally { setLookupKey(""); }
   };
   const retryUpload = async (record: H4Command) => {
@@ -1399,6 +1412,27 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     try { await retryH4Command(record); }
     catch (cause) { toast(displayAdminError(cause), "warn"); }
     finally { setLookupKey(""); }
+  };
+  const readForRejectedCommand = async <T,>(commandKey: string, read: () => Promise<T>): Promise<T> => {
+    const setReadError = (message?: string) => setRejectionReadErrors(previous => {
+      if (previous.get(commandKey) === message) return previous;
+      const next = new Map(previous);
+      if (message === undefined) next.delete(commandKey);
+      else next.set(commandKey, message);
+      return next;
+    });
+    try {
+      const result = await read();
+      setReadError();
+      return result;
+    } catch (cause) {
+      // 明确无权走权限出口（OP-132），不当普通读错留在行上。
+      if (isPermissionDenied(cause)) { setReadError(); announcePermissionDenied(); throw cause; }
+      const shown = cause instanceof ConfirmReadConflict && cause.final ? undefined : displayAdminReadError(cause);
+      setReadError(shown);
+      if (shown !== undefined && cause instanceof Object) inlineReadErrors.current.add(cause);
+      throw cause;
+    }
   };
   const recoverRejectedCommand = async (record: H4Command, cause: PendingConfirmRejected) => {
     if ("proposal" in record.request) return;
@@ -1413,7 +1447,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     if (area === "event-rules" || area === "genesis-raffle") {
       const opener = area === "event-rules" ? reopenRule.current : reopenRaffle.current;
       if (!opener) return;
-      const restore = await opener(record, cause);
+      const restore = await readForRejectedCommand(record.commandKey, () => opener(record, cause));
       if (anotherConfirmOpen(record)) return;
       if (!restore) {
         closeRecovery(record);
@@ -1428,8 +1462,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       });
       return;
     }
-    const overview = await reload(false, true);
-    if (!overview) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
+    const overview = await readForRejectedCommand(record.commandKey, async () => {
+      const latest = await reload(false, true);
+      if (!latest) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
+      return latest;
+    });
     if (anotherConfirmOpen(record)) return;
     const id = target ?? String(group === "wheel-guards" ? body.guardKey : group === "wheel-tiers" ? body.tierName : body.id);
     const objectLabel = overviewObjectLabel(overview, group, id);
@@ -1539,7 +1576,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         const lookup = state === "PROCESSING" || state === "NOT_FOUND" ? unsettledLookupStatus(state, expired)
           : state === "FAILED" ? { tone: "neutral" as const, label: "记为失败", line: "系统记录这次失败了，到操作记录与审批核对后再决定要不要重新发起。" }
           : state === "UNKNOWN" ? { tone: "warn" as const, label: "仍未知", line: "系统也没有结果，重试也拿不到新结果；到操作记录与审批核对。" } : undefined;
-        return <li key={record.commandKey}>
+        return <li key={record.commandKey} data-recovery-read-error={rejection ? rejectionReadErrors.get(record.commandKey) : undefined}>
           <span className="h4-pending-what"><b>{subject}</b>{hiCommandChange(record) && <span className="h4-pending-change">{hiCommandChange(record)}</span>}</span>
           <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
           {record.approvalTicket ? <StatusTag tone={pending ? "warn" : "done"}>{h4TicketResult(record.approvalTicket)}</StatusTag> : pending ? pendingTag(subject) : rejection ? <StatusTag tone="warn">{record.rejectedReceipt?.state === "REJECTED" ? "已拒绝" : "未执行"}</StatusTag> : record.replayRejection ? rejectedTag() : lookup ? <StatusTag tone={lookup.tone}>{lookup.label}</StatusTag> : expired ? expiredTag() : media ? <StatusTag tone="warn">结果未知</StatusTag> : unknownTag("proposal" in record.request ? "approval" : "direct")}
@@ -1556,6 +1593,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             })} />}
           </span>
           {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection, held && !canModuleWrite)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
+          {/* 这次重读的错误单独一行，和上面原操作的拒绝原因分开（OP-82、OP-84、ST-34）；重读成功后这一行就没了。 */}
+          {rejection && rejectionReadErrors.get(record.commandKey) && <span className="h4-pending-note h4-pending-read-error"><CircleAlert size={14} aria-hidden />{`最新状态加载失败 · ${rejectionReadErrors.get(record.commandKey)}`}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
         </li>;
       })}
@@ -1636,7 +1675,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const eventMenu = (event: LegacyEvent): MoreMenuItem[] => {
     const life = lifecycleOf(event, requiredLanguages);
     const ended = life.key === "ended";
-    const lockedReason = h4ApprovalLockedReason(hiEventScope(event.id));
+    const lockedReason = overviewWriteBlock ?? h4ApprovalLockedReason(hiEventScope(event.id));
     const wheelEvent = text(event.kind).toLowerCase() === "wheel";
     return [
       ...(!wheelEvent ? [{ key: "reward", label: "修改奖励", disabledReason: !canModuleWrite ? "没有修改既有活动的权限" : rules === null ? "玩法规则没读到，判断不了改奖励的后果。到「玩法与抽奖」刷新「七类玩法」后再改。" : ended ? "已结束的活动不能改奖励" : lockedReason, onSelect: conflictDraft.register(JSON.stringify(["openEventReward:1", event.id]), () => openEventReward(event)) }]
@@ -1650,7 +1689,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const eventPrimary = (event: LegacyEvent) => {
     const life = lifecycleOf(event, requiredLanguages);
     if (life.key === "ended") return null;
-    if (event.state === "upcoming") return <Button size="sm" disabledReason={!canModuleWrite ? "没有修改既有活动的权限" : h4ApprovalLockedReason(hiEventScope(event.id))} onClick={conflictDraft.register(JSON.stringify(["openEventStatus:2", event.id]), () => openEventStatus(event, "ongoing"))}>开放</Button>;
+    if (event.state === "upcoming") return <Button size="sm" disabledReason={!canModuleWrite ? "没有修改既有活动的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(hiEventScope(event.id))} onClick={conflictDraft.register(JSON.stringify(["openEventStatus:2", event.id]), () => openEventStatus(event, "ongoing"))}>开放</Button>;
     return null;
   };
   const contentEvent = contentId ? events.find((event) => event.id === contentId) : undefined;
@@ -1676,7 +1715,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   return <div className="h4l">
     {recovery}
     {release.dialog}
-    {overviewReady ? <>
+    {overviewReady || retainedOverview ? <>
+    {retainedOverview && <Notice tone="warn" title={<>以下是 <time dateTime={new Date(retainedOverview.readAt).toISOString()}>{businessStamp(retainedOverview.readAt)}（{businessZone().label}）</time> 读取的数据，刷新失败</>} />}
     {conclusion}
     <StatBand label="既有活动与转盘的关键数">
       <Stat label="进行中的既有活动" value={h4Stats.ongoing == null ? "—" : numericValue(h4Stats.ongoing)} unit="个" icon={CircleDot} tone="role-3" sub={`主推：${text(h4Stats.featuredEv, "--") === "--" ? "—" : text(h4Stats.featuredEv)} · 限地区 ${regionRestricted == null ? "未知" : `${numericValue(regionRestricted)} 个`}`} explain={<><p>按活动存的状态数「进行中」的个数（不看删除状态）。</p><p>限地区：正在生效的玩法活动里，限了国家，或关联的促销只卖给部分市场的，一个活动只算一次。{regionRestricted == null ? "系统这次没算出来，不是 0。" : ""}紧急处理去「紧急停用开关」。</p></>} />
@@ -1695,7 +1735,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     <div hidden={sub !== "events"} className="h4-tabpanel">
       <Panel id="h4l-events" title="既有活动" icon={Gift} tone="role-3" sub={`共 ${events.length} 个`}
         explain={<><p>平台内置的运营活动，一张卡一个：名称和说明、奖励、地区、时间、参与情况。卡底部改各语言的文字，右下角开放、结束、主推和删除。</p><p>同时只能有一个进行中的主推活动。时间来自「七类玩法」里这个活动的开放时间。</p></>}
-        actions={<Button icon={<Plus size={14} aria-hidden />} loading={loadingCreateCandidates} disabledReason={!canModuleWrite ? "没有新建既有活动的权限" : undefined} onClick={() => void openCreateEvent()}>新建既有活动</Button>}>
+        actions={<Button icon={<Plus size={14} aria-hidden />} loading={loadingCreateCandidates} disabledReason={!canModuleWrite ? "没有新建既有活动的权限" : overviewWriteBlock} onClick={() => void openCreateEvent()}>新建既有活动</Button>}>
         {events.length === 0 ? <BlockState state="empty" title="还没有既有活动" detail="点右上角「新建既有活动」登记一个。" />
           : <div className="h4-cards">{events.map((event) => <EventCard key={event.id} event={event}
             en={{ name: localizedValue(event.id, "name", "en"), description: localizedValue(event.id, "description", "en"), rewardName: localizedValue(event.id, "rewardName", "en") }}
@@ -1715,12 +1755,12 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       <H4GenesisRaffle ctx={ctx} readback={raffleReadback} onApprovalCompleted={reloadH4Approvals} confirmRecovery={confirmRecovery} reopenRejected={reopenRaffle} readSaved={readSavedRaffles} />
     </div>
 
-    {overviewReady && <>
+    {(overviewReady || retainedOverview) && <>
     <div hidden={sub !== "wheel"} className="h4-tabpanel">
       <Panel id="h4l-wheel" title="转盘奖池" icon={Disc3} tone="role-1" sub={`${tiers.length} 档 · 合计 ${percentText(probabilitySum)}%`}
         explain={<><p>每日免费抽奖和签到满 30 天的加抽共用这个奖池。真钱档概率调高，用户中真钱的次数变多，平台多付。</p><p>下面有一项不满足，App 整个转盘都抽不了：</p>
           <ul className="h4l-explain-list"><li>2–12 档</li><li>奖型只有 UVT、USDT、代金券</li><li>概率合计正好 100%</li><li>至少一档不发真钱的 UVT 安慰奖</li></ul></>}
-        actions={<>{wheelPending && pendingTag("转盘奖池")}<Button variant="primary" disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openWheelProbabilities:1"]), openWheelProbabilities)}>调整概率</Button><Button icon={<Plus size={14} aria-hidden />} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelTier:1"]), openCreateWheelTier)}>新建奖项</Button></>}>
+        actions={<>{wheelPending && pendingTag("转盘奖池")}<Button variant="primary" disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openWheelProbabilities:1"]), openWheelProbabilities)}>调整概率</Button><Button icon={<Plus size={14} aria-hidden />} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelTier:1"]), openCreateWheelTier)}>新建奖项</Button></>}>
         {wheelBroken && <Notice tone="danger" title="抽不了的原因">
           {[pointsTiers.length ? `${pointsTiers.map((tier) => text(tier.tier)).join("、")} 是积分奖型，已停用：点「退役」后补足概率。` : "",
             probabilityOk ? "" : `概率合计 ${percentText(probabilitySum)}%，要在「调整概率」里补到 100%。`].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
@@ -1757,10 +1797,10 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
                     <RatioBar compact quiet label={`${text(tier.tier)} 今天已用`} value={Math.min(used, stock)} total={stock} tone={used >= stock ? "warn" : "role-2"} valueText={`已用 ${used} 次，库存 ${stock} 次`} /></span>;
                 })()}</Td>
                 <Td sticky="end" data-fit=""><span className="h4-row h4l-ops">{wheelPointsTier(tier)
-                  ? <Button size="sm" variant="danger-outline" aria-label={`退役 ${text(tier.tier)}（${name.text}）`} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openRetirePointsTier:1", tier.tier]), () => openRetirePointsTier(tier))}>退役</Button>
+                  ? <Button size="sm" variant="danger-outline" aria-label={`退役 ${text(tier.tier)}（${name.text}）`} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openRetirePointsTier:1", tier.tier]), () => openRetirePointsTier(tier))}>退役</Button>
                   : <>
-                    <Button size="sm" aria-label={`编辑 ${text(tier.tier)}（${name.text}）`} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : wheelLegacyNexTier(tier) ? "这一档存的是旧奖型，整档保存会把奖型改掉；要改只能调概率。" : h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openEditWheelTier:1", tier.tier]), () => openEditWheelTier(tier))}>编辑</Button>
-                    <Button size="sm" icon={<Trash2 size={13} aria-hidden />} aria-label={`删除 ${text(tier.tier)}（${name.text}）`} disabledReason={numericValue(tier.prob) !== 0 ? "先把概率调成 0%" : !canWheelWrite ? "没有修改转盘奖池的权限" : h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openDeleteWheelTier:1", tier.tier]), () => openDeleteWheelTier(tier))}>删除</Button>
+                    <Button size="sm" aria-label={`编辑 ${text(tier.tier)}（${name.text}）`} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : wheelLegacyNexTier(tier) ? "这一档存的是旧奖型，整档保存会把奖型改掉；要改只能调概率。" : overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openEditWheelTier:1", tier.tier]), () => openEditWheelTier(tier))}>编辑</Button>
+                    <Button size="sm" icon={<Trash2 size={13} aria-hidden />} aria-label={`删除 ${text(tier.tier)}（${name.text}）`} disabledReason={numericValue(tier.prob) !== 0 ? "先把概率调成 0%" : !canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openDeleteWheelTier:1", tier.tier]), () => openDeleteWheelTier(tier))}>删除</Button>
                   </>}</span></Td>
               </Tr>;
             })}</tbody>
@@ -1803,15 +1843,15 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       </Panel>
       <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={`${guards.length} 条`}
         explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
-        actions={<Button icon={<Plus size={14} aria-hidden />} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : undefined} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), openCreateWheelGuard)}>新建护栏</Button>}>
+        actions={<Button icon={<Plus size={14} aria-hidden />} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), openCreateWheelGuard)}>新建护栏</Button>}>
         {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时真钱奖一律改发 UVT 安慰奖。" /> : <div className="h4l-guards">
           {kill && <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value={killState ? "开" : "关"} valueTone={killState ? "ok" : "danger"}
             sub={killState ? "抽中 USDT 按预算和覆盖率发真钱" : "抽中 USDT 改发 UVT 安慰奖"}
             explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
-            action={<Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button>} />}
+            action={<Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button>} />}
           {budget && <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value={<><span className="h4-num">{amountText(budgetNumber(text(budget.value, "")))}</span><small>USDT / 天</small></>}
             explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
-            action={<Button size="sm" disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button>}>
+            action={<Button size="sm" disabledReason={!canWheelWrite ? "没有修改转盘奖池的权限" : overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button>}>
             <div className="h4l-usage">
               {Number(budgetText) > 0 && <RatioBar label="今天已发占每日预算" quiet tone={budgetSpent ? "warn" : "role-1"} state={usedPayout === null ? wheelDailyUsageError ? "empty" : "loading" : "ready"}
                 value={usedPayout === null ? 0 : Math.min(Number(usedPayout), Number(budgetText))} total={Number(budgetText)} valueText={`今天已发 ${usedPayout ?? "—"} USDT，预算 ${budgetText} USDT`} />}
@@ -1828,7 +1868,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
 
     <Drawer open={!!contentEvent} onClose={() => setContentId(null)} title="App 上的文字" sub={contentEvent?.id}
       explain={`改一格保存一格，App 下次读取就用新内容，不用发布。开放活动、首次开启玩法前要填齐${requiredText}的${contentFieldsText(contentEvent?.appUsesAuthoredRewardName)}${optionalText ? `，${optionalText}可以不填` : ""}；已开放的活动照常进行，没填的格 App 用英文或原文${contentEvent?.appUsesAuthoredRewardName === undefined ? "，有玩法规则的活动奖项名没填时显示规则摘要" : ""}。`}>
-      {contentEvent && <EventPreview canEdit={canModuleWrite} requiredLanguages={requiredLanguages} copyReadiness={contentEvent.copyReadiness} requiresAll={allLocalesRequired(contentEvent)} opened={contentEvent.state !== "upcoming"} rewardFromRule={rewardFromRule(contentEvent)} authored={contentEvent.appUsesAuthoredRewardName} appNames={contentEvent.appRewardNames} lockedReason={h4ApprovalLockedReason(hiEventScope(contentEvent.id))}
+      {contentEvent && <EventPreview canEdit={canModuleWrite} requiredLanguages={requiredLanguages} copyReadiness={contentEvent.copyReadiness} requiresAll={allLocalesRequired(contentEvent)} opened={contentEvent.state !== "upcoming"} rewardFromRule={rewardFromRule(contentEvent)} authored={contentEvent.appUsesAuthoredRewardName} appNames={contentEvent.appRewardNames} lockedReason={overviewWriteBlock ?? h4ApprovalLockedReason(hiEventScope(contentEvent.id))}
         names={Object.fromEntries((["zh", "en", "vi"] as const).map((locale) => [locale, { name: localizedValue(contentEvent.id, "name", locale), description: localizedValue(contentEvent.id, "description", locale), rewardName: localizedValue(contentEvent.id, "rewardName", locale) }])) as Record<LocaleCode, Record<"name" | "description" | "rewardName", string>>}
         original={{ name: text(contentEvent.name, ""), description: text(contentEvent.description, ""), rewardName: text(contentEvent.rewardName, "") }}
         onEdit={(field, locale) => registerLocalized(contentEvent, field, locale)} />}

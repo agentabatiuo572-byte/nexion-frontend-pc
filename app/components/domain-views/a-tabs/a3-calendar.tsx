@@ -266,7 +266,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
 
     <Fold title="版本记录" icon={History} tone="role-other" summary={`${history.length} 条 · 最新在上 · 时间按${zoneText}`} explain="已撤销的安排不在这里显示。">
       <Table label="业务时区版本记录">
-        <thead><tr><Th>适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作人</Th><Th>理由</Th></tr></thead>
+        <thead><tr><Th>适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作者</Th><Th>理由</Th></tr></thead>
         <tbody>
           {[...history].reverse().map((row) => {
             const current = TRACKS.some((track) => currentOf(track.key)?.id === row.id);

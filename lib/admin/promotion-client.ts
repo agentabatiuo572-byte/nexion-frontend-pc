@@ -4,7 +4,7 @@ import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "./outcome-cl
 import { isExplicitRejection } from "./explicit-rejection";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { createPendingMutationStore, hasPersistedPendingCommandOwner, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from './pending-mutation-store.ts';
-import type { CommandReceipt, Draft, DraftLocalizedText, LocalizedText, Policy, PolicyContent, Promotion, PublishAction, Version, VersionPage } from './promotion-types.ts';
+import type { CommandReceipt, Draft, DraftLocalizedText, LocalizedText, Policy, PolicyContent, Promotion, PublishAction, Version, VersionPage, VersionReviewBlockCode } from './promotion-types.ts';
 import { PROMOTION_POLICY_TEXT_FIELDS } from './promotion-form.ts';
 import { OPERATING_LANGUAGE_CODES } from './platform-experience-client.ts';
 
@@ -104,14 +104,24 @@ export function promotionFieldLabel(path: string): string {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-function isOptionalAdminIdentity(value: unknown): boolean {
+function isOptionalAdminIdentity(value: unknown, allowNullFields = true): boolean {
   return value == null || isRecord(value)
     && typeof value.id === 'number' && Number.isSafeInteger(value.id) && value.id > 0
-    && (value.displayName === null || typeof value.displayName === 'string')
-    && (value.username === null || typeof value.username === 'string');
+    && (typeof value.displayName === 'string' || allowNullFields && value.displayName === null)
+    && (typeof value.username === 'string' || allowNullFields && value.username === null);
 }
-function validateVersionActors(version: unknown) {
-  if (!isRecord(version) || !isOptionalAdminIdentity(version.approvedByAdmin) || !isOptionalAdminIdentity(version.publishedByAdmin)) {
+const REVIEW_BLOCK_CODES: ReadonlySet<unknown> = new Set<VersionReviewBlockCode>([
+  'PROMOTION_MAKER_CHECKER_REQUIRED',
+  'PROMOTION_SUPER_ADMIN_REQUIRED',
+  'PROMOTION_PERMISSION_DENIED',
+  'PROMOTION_VERSION_STATE_INVALID',
+]);
+function validateVersionProjection(version: unknown) {
+  if (!isRecord(version)
+    || !isOptionalAdminIdentity(version.approvedByAdmin, false) || !isOptionalAdminIdentity(version.publishedByAdmin, false)
+    || typeof version.canReview !== 'boolean' || typeof version.canWithdraw !== 'boolean'
+    || (version.canReview ? version.reviewBlockCode !== null : !REVIEW_BLOCK_CODES.has(version.reviewBlockCode))
+    || ((version.canReview || version.canWithdraw) && version.state !== 'PENDING_APPROVAL')) {
     throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
   }
 }
@@ -153,11 +163,11 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
     }
   } else if (/^\/promotions\/[^/]+\/versions$/.test(path)) {
     if (!isRecord(data) || !Array.isArray(data.items)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
-    for (const version of data.items) validateVersionActors(version);
+    for (const version of data.items) validateVersionProjection(version);
   } else if (/^\/promotions\/[^/]+\/versions\/[0-9]+$/.test(path)) {
-    validateVersionActors(data);
+    validateVersionProjection(data);
   } else if (/^\/promotions\/[^/]+$/.test(path) && isRecord(data) && data.current != null) {
-    validateVersionActors(data.current);
+    validateVersionProjection(data.current);
   }
   return body.data;
 }

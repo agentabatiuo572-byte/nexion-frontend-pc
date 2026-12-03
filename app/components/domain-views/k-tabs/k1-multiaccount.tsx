@@ -19,7 +19,7 @@ import { ListTime, KeepText,
 import { fetchK1MultiAccountOverview, K1OutcomeUncertainError, K1RequestError, K1_RELEASE_MODE_VALUES, K1_RELEASE_PARAM_LIMITS, newK1CommandKey, updateK1RegistrationParam } from "@/lib/admin/k-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied, missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { A2OutcomeUncertainError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
 import { checkK1ApprovalTicket, isK1ApprovalState, k1EarningsReleaseProposal, k1ReleaseParamProposal, parseK1ReleaseTicketBefore, type K1ApprovalState } from "@/lib/admin/k1-risk-approval";
@@ -608,6 +608,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const [protectedEntries, setProtectedEntries] = useState<K1ProtectedEntry[]>([]);
   const [protectedEntriesLoading, setProtectedEntriesLoading] = useState(true);
   const [protectedEntriesError, setProtectedEntriesError] = useState<string | null>(null);
+  // 点「人工放行」先读这笔的最新金额；没读到时留在这一行，不只给提示条（OP-82）。下次点放行时清掉。
+  const [releaseReadFailure, setReleaseReadFailure] = useState<{ entryNo: string; text: string } | null>(null);
   const [whitelistDraft, setWhitelistDraft] = useState<WhitelistDraft | null>(null);
   const [readingLatest, setReadingLatest] = useState(false);
   const [draftSubmitting, setDraftSubmitting] = useState<"param" | "weight" | "whitelist" | "release" | "note" | null>(null);
@@ -1307,7 +1309,9 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   /** 四种处置的确认框内容，changed 是读取最新后别人改了什么。 */
   const clusterConfirm = (action: K1ClusterAction, c: K1Cluster, changed?: string): Omit<ActionConfirmReq, "run"> & { label: string } => {
-    const common = { effect: APPROVAL_EFFECT, confirmLabel: "提交审批", reasonPlaceholder: RISK_REASON_PLACEHOLDER, reasonMax: 200 };
+    const permissions = { flag: "标记可疑账户组", freeze: "冻结关联账户", release: "解除误判", clear: "判定为正常" };
+    const common = { effect: APPROVAL_EFFECT, confirmLabel: "提交审批", reasonPlaceholder: RISK_REASON_PLACEHOLDER, reasonMax: 200,
+      permissionDeniedDetail: missingPermissionText(permissions[action], "发起审批") };
     if (action === "flag") {
       const label = `标记可疑账户组 · ${c.id}`;
       return { ...common, label, action: label, title: "标记可疑账户组", briefKind: "judgment",
@@ -1397,6 +1401,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   const releaseProtectedEntry = async (selected: K1ProtectedEntry, approvalRequired = false, initialReason?: string) => {
     const revision = ++releaseConfirmRevision.current;
+    if (!approvalRequired) setReleaseReadFailure(null);
     let entries: K1ProtectedEntry[];
     try {
       entries = await ctx.actions.fetchK1ProtectedEntries(selected.userId);
@@ -1404,7 +1409,10 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       if (revision !== releaseConfirmRevision.current) return;
       // 没权限的照原样交给框和提示；其余读不到的，说清这次什么都没提交。
       if (approvalRequired) throw isPermissionDenied(cause) ? cause : new Error("没读到这笔的最新金额，还没提交审批。理由已保留，稍后再试。");
-      ctx.toast(isPermissionDenied(cause) ? displayAdminError(cause) : "没读到这笔的最新金额，没有打开放行，稍后再试。", "warn");
+      if (isPermissionDenied(cause)) {
+        announcePermissionDenied();
+        setReleaseReadFailure({ entryNo: selected.entryNo, text: "这个账号现在没有读取这笔收益的权限，没有打开放行；请联系超级管理员开通。" });
+      } else setReleaseReadFailure({ entryNo: selected.entryNo, text: `没读到这笔的最新金额，没有打开放行，可以再点「人工放行」重读 · ${readFailureText(cause)}` });
       return;
     }
     const latest = entries.find(row => row.entryNo === selected.entryNo && row.userId === selected.userId);
@@ -1421,6 +1429,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     const before = netAmountText(selected), after = netAmountText(entry);
     const changed = before !== after || selected.asset !== entry.asset ? `${before} ${nexGridBrandText(selected.asset)}` : undefined;
     ctx.openActionConfirm({ briefKind: "funds",
+      permissionDeniedDetail: approvalRequired ? missingPermissionText("人工放行收益", "发起审批") : missingPermissionText("人工放行收益"),
       formKey: revision,
       initialReason,
       action: `人工放行收益 · ${entry.entryNo}`,
@@ -1505,7 +1514,9 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       }
       // 没权限再填也没用：提示、关框、重读权限（OP-81、OP-132）。
       if (isPermissionDenied(error)) {
-        announcePermissionDenied();
+        announcePermissionDenied(record.approval
+          ? missingPermissionText("收益审核规则调整", "发起审批")
+          : missingPermissionText(kind === "release" ? "收益审核规则调整" : "多账户风险排查操作"));
         close();
         return;
       }
@@ -1598,6 +1609,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   const rmWl = (cidr: string) => {
     ctx.openActionConfirm({ briefKind: "config",
+      permissionDeniedDetail: missingPermissionText("多账户风险排查操作"),
       action: `移出允许名单 · ${cidr}`,
       title: "移出允许名单",
       facts: <Facts><Fact k="网段"><span data-mono="">{cidr}</span></Fact></Facts>,
@@ -1677,7 +1689,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   const overviewState = (
     overviewFailed
-      ? <BlockState state="error" title={tab === "rules" ? "规则和名单读取失败" : "账户组读取失败"} detail={`${readFailureText(ctx.contentError)}为避免误操作，已隐藏数据和操作按钮。`} onRetry={reloadOverview} retrying={ctx.contentLoading} />
+      ? <BlockState state="error" title={tab === "rules" ? "规则和名单读取失败" : "账户组读取失败"} detail={readFailureText(ctx.contentError)} onRetry={reloadOverview} retrying={ctx.contentLoading} />
       : <BlockState state="loading" title="多账户风险数据加载中" detail="请稍候" />
   );
 
@@ -1784,7 +1796,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           {shownReadAt && <span>加载于 {shownReadAt}（{businessZone().label}）· 手动刷新<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
         </span>}
         actions={!(tab === "earnings" ? protectedEntriesError : overviewFailed) ? <Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); }}>刷新</Button> : undefined}
-        readOnly={anyWrite ? undefined : "你只能查看；处置和调整需要风控权限"} />
+        readOnly={anyWrite ? undefined : "你只能查看；处置和调整需要「多账户风险排查」的操作权限，请联系超级管理员开通"} />
 
       {focusClusterId && (
         <Notice tone={focusLookupState === "not-found" || focusLookupState === "error" ? "warn" : focusLookupState === "found" ? "ok" : "progress"}
@@ -1851,7 +1863,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               <p><KeepText text={expired ? EXPIRED_TEXT : `${RECOVERY_HINT[record.kind]}${rejected ? "" : blocked ?? ""}`} /></p>
               {note && !status?.line.includes(note) && <p><KeepText text={note} /></p>}
             </>,
-            tech: approval ? approval.pendingTicketId ? `审批单 ${approval.pendingTicketId}` : undefined : `操作人 ${record.operator} ｜ 理由 ${record.reason}` };
+            tech: approval ? approval.pendingTicketId ? `审批单 ${approval.pendingTicketId}` : undefined : `操作者 ${record.operator} ｜ 理由 ${record.reason}` };
         })} />
 
       <PageTabs ids={tabIds} label="多账户风险排查内容" value={tab} onChange={setTab} items={[
@@ -1964,7 +1976,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                       return <Cell num full main={`${netAmountText(entry)} ${nexGridBrandText(entry.asset)}`}
                         sub={split ? `原 ${exactAmountText(split.gross)} · 已追回 ${exactAmountText(split.recovered)}` : undefined} />;
                     })()}</Td>
-                    <Td align="right">{canRelease && <Button size="sm" disabledReason={blockedBy("entry", entry.entryNo, protectedEntriesLoading) ?? (overviewFailed ? "风险数据读取失败，恢复后才能放行" : undefined)} onClick={() => releaseProtectedEntry(entry)}>人工放行</Button>}</Td>
+                    <Td align="right">{canRelease && <Button size="sm" disabledReason={blockedBy("entry", entry.entryNo, protectedEntriesLoading) ?? (overviewFailed ? "风险数据读取失败，恢复后才能放行" : undefined)} onClick={() => releaseProtectedEntry(entry)}>人工放行</Button>}
+                      {releaseReadFailure?.entryNo === entry.entryNo && <span className="k1-release-failed" role="alert">{releaseReadFailure.text}</span>}</Td>
                   </Tr>
                 ))}
                 {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={6} role="status">当前没有待审核或已锁定的收益。</TableMessage>}
@@ -1998,6 +2011,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                   {overviewReady.registrationParams.map((param) => <ConfigRow key={param.key} name={param.name} what={h5ParamDesc(param.desc, param.unit)} value={h5ParamValue(param.value, param.unit)}
                     action={param.writable ? paramAction(param.name, blockedBy("param", param.key), () => ctx.openActionConfirm({
                       briefKind: "config", action: `调整${param.name}`, title: `调整 ${param.name}`, detail: "",
+                      permissionDeniedDetail: missingPermissionText("注册防刷与新人礼修改"),
                       statedBrief: { impact: `${h5ParamDesc(param.desc, param.unit)}。`, check: "核对参数、当前值和新值，理由写明调整依据。" },
                       edit: param.unit === "0/1"
                         ? { kind: "select", current: param.value, initialValue: paramDrafts.get(ownerId, `registration-param|${param.key}`), options: ["1", "0"], optionLabels: H5_SWITCH_LABELS, disallowCurrent: true }

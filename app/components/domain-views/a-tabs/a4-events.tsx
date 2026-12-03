@@ -1242,7 +1242,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     const expired = isRetryExpired(record);
     const canRetry = canRetryRecord(record);
     if ("error" in outcome) return outcome.error === ADMIN_ERROR_MESSAGES.COMMAND_INVESTIGATION_FORBIDDEN
-      ? { tone: "danger", label: "没有查询权限", line: "请原操作人或有调查权限的超级管理员查询。" }
+      ? { tone: "danger", label: "没有查询权限", line: "请原操作者或有调查权限的超级管理员查询。" }
       : { tone: "danger", label: "查询失败", line: "这不代表没执行，记录保留，稍后再查。" };
     const receipt = outcome.receipt;
     if (!receipt) return { tone: "warn", label: "没有查到", line: expired ? "查不到不等于没执行，到操作记录与审批核对，不要另清理一次。" : "查不到不等于没执行；按原操作重试不会重复清理。" };

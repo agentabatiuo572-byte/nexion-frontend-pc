@@ -148,7 +148,7 @@ export function F5SuspensionList({ rows, canSuspend, onResume }: { rows: readonl
         <p>恢复后，没有其他冻结条件的好友奖励回到冷却中；其他类型已冻结的记录不会自动解冻，要逐笔解冻；以前暂停时清掉了到期时间的旧记录不能解冻。</p>
       </>}>
       <Table label="暂停名单" className="f5-table f5-suspension-table">
-        <thead><tr><Th>用户</Th><Th>暂停的奖励</Th><Th>原因</Th><Th>操作人</Th><Th>暂停时间</Th>{canSuspend && <Th sticky="end">操作</Th>}</tr></thead>
+        <thead><tr><Th>用户</Th><Th>暂停的奖励</Th><Th>原因</Th><Th>操作者</Th><Th>暂停时间</Th>{canSuspend && <Th sticky="end">操作</Th>}</tr></thead>
         <tbody>
           {rows.length === 0 ? <TableMessage columns={canSuspend ? 6 : 5} role="status">没有暂停中的奖励</TableMessage>
             : rows.map((item) => (
