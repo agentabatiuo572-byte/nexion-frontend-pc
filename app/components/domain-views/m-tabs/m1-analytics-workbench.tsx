@@ -502,6 +502,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   useEffect(() => { if (!todoActive) clearSessionFeedback(); }, [queryState, section, todoActive]);
   // 9) A saved group that is no longer in this operator's scope is not widened silently.
   const [restoreNotice, setRestoreNotice] = useState("");
+  const [customerRestoreNeedsGroup, setCustomerRestoreNeedsGroup] = useState(false);
+  const waitingForCustomerGroup = customerRestoreNeedsGroup && queryState.view === "CUSTOMERS";
   useEffect(() => { setRestoreNotice(""); }, [queryState.groupId, section]);
   const controllerRef = useRef<AbortController | null>(null), scopeControllerRef = useRef<AbortController | null>(null), generation = useRef(0);
   const entryStatistics = useRef<{ query: string; data: SupportAnalyticsResponse } | null>(null);
@@ -606,7 +608,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         return;
       }
       const groupId = remembered && next.scopeSummary.mode !== "PERSONAL" && next.scopeSummary.groups.some(group => group.groupId === String(remembered.groupId)) ? remembered.groupId : undefined;
-      if (remembered && remembered === sessionReturn && remembered.groupId !== undefined && groupId === undefined) setRestoreNotice("原来选的分组已不在你的负责范围，下面显示的是全部负责组。请重新选择分组。");
+      if (remembered && remembered === sessionReturn && remembered.groupId !== undefined && groupId === undefined) {
+        setCustomerRestoreNeedsGroup(true);
+        setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
+      }
       if (customerGroup && String(groupId) !== customerGroup) throw new SupportClientError(403, undefined, undefined);
       const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const, agentId }) };
       if (!remembered) {
@@ -663,7 +668,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [queryState, todoActive]);
   useEffect(() => {
-    if (!showStatistics) { entryStatistics.current = null; return; }
+    if (!showStatistics || waitingForCustomerGroup) { entryStatistics.current = null; return; }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     setData(null); setProfileId(null); setError(""); setLoading(true); setCancelled(false);
@@ -688,7 +693,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) { setScope(null); setScopeDenied(true); }
     }).finally(() => { if (!controller.signal.aborted && current === generation.current) setLoading(false); });
     return () => { controller.abort(); generation.current++; };
-  }, [showStatistics, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar]);
+  }, [showStatistics, waitingForCustomerGroup, queryState, retry, scope?.scopeSummary.mode, scope?.generation, statisticsCalendar]);
   useEffect(() => {
     const origin = personalPeriod?.performance;
     const period = origin?.period?.totals;
@@ -733,6 +738,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const basis = scope?.generation !== "LEGACY" && changes.basis === undefined
       ? changes.view === "OVERVIEW" ? "PERIOD_EVENT" : changes.view === "AGENTS" ? "CURRENT_CUSTOMER_HISTORY" : undefined : undefined;
     setQueryState(previous => changeAnalyticsQuery(previous, basis ? { ...changes, basis } : changes));
+  };
+  const selectGroup = (value: string) => {
+    if (customerRestoreNeedsGroup) {
+      setCustomerRestoreNeedsGroup(false);
+      setRestoreNotice("");
+    }
+    change({ groupId: value === "all" ? undefined : value });
   };
   function refreshScope(invalidated = false, targeted = false) {
     setAgentDrawerStatus(null);
@@ -1076,7 +1088,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       onPage={number => { if (events.version) setEventPage({ number, version: events.version }); }}
       onClose={closeEvents} />}
     {showStatistics && <Panel className="sa-stats" icon={currentTab === "customers" ? Users : BarChart3} tone="role-1" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
-      sub={<>{selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</>}
+      sub={<>{waitingForCustomerGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</>}
       explain={isPersonal ? <><p>你现在名下的客户。累计业绩额是这位客户自 2026-11-20 22:57 起的入金减提现。</p><p>{caption}。统计约每分钟更新一次，刷新读最近算好的一版。</p></>
         : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>统计约每分钟更新一次，刷新读最近算好的一版。</p></>
           : <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。</p><p>别的组不在这里。</p><p>未分配和归属未知的业绩只有超级管理员能看。</p></>
@@ -1097,7 +1109,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         {["CUSTOMERS", "ACTIVITY"].includes(queryState.view) && <><AnalyticsSelect label="首充状态" value={queryState.firstState ?? "ALL"} options={queryState.basis === "CURRENT_ASSET" ? [FIRST_OPTIONS[0]] : FIRST_OPTIONS} onChange={value => { const found = FIRST_OPTIONS.find(x => x.value === value); if (found) change({ firstState: found.value }); }} /></>}
 </>}>
         {/* 负责组是范围控件：放在筛选条同一行最左（ST-15、ST-16）。 */}
-        {!isPersonal && <FilterField label="负责组"><Select aria-label="负责组范围" value={String(queryState.groupId ?? "")} onChange={value => change({ groupId: value || undefined })} options={[{ value: "", label: mode === "ALL" ? "全部获准范围" : "全部负责组" }, ...groups.map(g => ({ value: g.groupId, label: g.name || "组名未同步" }))]} /></FilterField>}
+        {!isPersonal && <FilterField label="负责组"><Select aria-label="负责组范围" value={waitingForCustomerGroup ? "" : String(queryState.groupId ?? "all")} placeholder="—" onChange={selectGroup} options={[{ value: "all", label: mode === "ALL" ? "全部获准范围" : "全部负责组" }, ...groups.map(g => ({ value: g.groupId, label: g.name || "组名未同步" }))]} /></FilterField>}
         {queryState.view === "OVERVIEW" && <>{basisField}{queryState.basis === "PERIOD_EVENT" && monthField}</>}
         {queryState.view !== "OVERVIEW" && <FilterField label={isPersonal || queryState.view !== "AGENTS" ? "客户" : "客服"} grow><Input value={keyword} maxLength={200} onChange={event => setKeyword(event.target.value)} placeholder={isPersonal || queryState.view !== "AGENTS" ? "客户名称或用户编码" : "客服名称"} aria-label={isPersonal || queryState.view !== "AGENTS" ? "查询客户名称或用户编码" : "查询客服名称"} /></FilterField>}
         {["CUSTOMERS", "ACTIVITY"].includes(queryState.view) && <AnalyticsSelect label="服务状态" value={queryState.filter ?? "ALL"} options={isPersonal ? PERSONAL_FILTER_OPTIONS : FILTER_OPTIONS} onChange={value => change({ filter: value as AnalyticsQueryState["filter"] })} />}
