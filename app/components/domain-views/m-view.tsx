@@ -28,12 +28,15 @@ import {
   fetchMContentData,
   readSupportKnowledge,
   readSupportTemplates,
+  createMContentActions,
   mContentActions,
+  replayMContentWriteRequest,
+  sendMContentWriteRequest,
   type MContentData,
   type MLoadConfigWrite,
 } from "@/lib/admin/m-client";
 import { RETRY_EXPIRED_TEXT, isRetryExpired } from "@/lib/admin/pending-mutation-store";
-import { mCommands } from "@/lib/admin/m-pending-commands";
+import { mCommands, type MSharedWriteRequest } from "@/lib/admin/m-pending-commands";
 import { MDomainLoadCoordinator } from "@/lib/admin/m-content-load-coordinator";
 import { shouldStartM3ConversationRecovery } from "@/lib/admin/m-conversation-recovery-gate";
 import { failClosedSupportAgentsAfterReload, preserveVerifiedSupportAgentsDuringReload } from "@/lib/admin/m-progressive-support-state";
@@ -66,6 +69,8 @@ const M5Page = dynamic(() => import("./m-tabs/m5-page").then(m => m.M5Page), { l
 const commandSlot = (commandFingerprint: string) => `cmd|${commandFingerprint}`;
 const directWriteSlot = (fingerprint: string) => `m3direct|${fingerprint}`;
 const M_WRITE_STORAGE_ERROR = "A3_ORIGINAL_STORAGE_FAILED";
+const M_WRITE_INCOMPLETE_ERROR = "F4_PROPOSAL_ORIGINAL_INCOMPLETE";
+class UnsentMWriteError extends Error {}
 
 // 持续接待 dock 跨 M 子页 UI 态(只保留组件内存,切页不挂断)。
 const DOCK_CONVO_KEY = "I.session.convos";
@@ -425,11 +430,6 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     () => ({ ...uiParams, ...legacyParams }),
     [uiParams, legacyParams],
   );
-  // Preserve the key for the same logical command until the backend confirms success.
-  // 命令号本身走 mCommands(sessionStorage);下面两张只缓存回显文案与 diff 基线,
-  // 丢了不会重复入账,且 baselines 装的是整份 MContentData —— 刻意不持久化。
-  const pendingMCommandMetadata = useRef(new Map<string, { action?: string; reason?: string }>());
-  const pendingMCommandBaselines = useRef(new Map<string, { legacyParams: Record<string, string>; data: MContentData | null }>());
   const m3WriteQualifiedRef = useRef({ authEpoch, adminId: session?.adminId, qualified: false });
   const superOperator = session?.role === "super" || session?.role === "superadmin";
   m3WriteQualifiedRef.current = { authEpoch, adminId: session?.adminId, qualified: Boolean(session?.adminId
@@ -460,63 +460,67 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const requestedFingerprint = meta?.commandKey ?? fingerprint;
       const closeMatch = key === "I.session.convos" ? /^m3:close:(.+):(\d+)$/.exec(requestedFingerprint) : null;
       const confirming = closeMatch ? actionConfirmRunRef.current : null;
+      const reportFailure = (message: string, rejected = false): false => {
+        if (meta?.onFailure && !(rejected && confirming)) meta.onFailure(message);
+        else setToast(message, rejected ? "error" : "warn");
+        return false;
+      };
       const records = mCommands.list();
       // Resolve an earlier end command before accepting a later version of that same conversation.
       const attempt = records.filter((record) => record.fingerprint === commandSlot(requestedFingerprint)
         || Boolean(closeMatch && /^cmd\|m3:close:(.+):\d+$/.exec(record.fingerprint)?.[1] === closeMatch[1]))
         .sort((left, right) => left.createdAt - right.createdAt)[0];
-      const commandFingerprint = attempt?.fingerprint.slice("cmd|".length) ?? requestedFingerprint;
-      const idempotencyKey = attempt?.commandKey
+      const original = attempt ?? (meta?.idempotencyKey
+        ? records.find((record) => record.commandKey === meta.idempotencyKey)
+        : records.find((record) => record.paramFingerprint === fingerprint));
+      const idempotencyKey = original?.commandKey
         ?? meta?.idempotencyKey
-        ?? records.find((record) => record.paramFingerprint === fingerprint)?.commandKey
         ?? `m-${Date.now()}-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
-      if (attempt && isRetryExpired(attempt)) {
-        if (meta?.onFailure) meta.onFailure(RETRY_EXPIRED_TEXT); else setToast(RETRY_EXPIRED_TEXT, "warn");
-        return false;
-      }
-      const stableValue = attempt?.value ?? value;
-      // Legacy paramFingerprint can contain a later retry's input, not the original wire reason.
-      const closeReason = attempt ? attempt.closeReason : meta?.reason;
-      const closeBaseline = closeMatch ? originalM3CloseBaseline(commandFingerprint, stableValue) : undefined;
-      if (closeMatch && (attempt && attempt.value === undefined || !closeBaseline || closeReason === undefined)) {
-        setToast("原会话结束请求的版本或理由无法核对，请保留原操作并核对结果。", "warn");
-        return false;
-      }
-      const savedMetadata = pendingMCommandMetadata.current.get(commandFingerprint) ?? { action: meta?.action, reason: meta?.reason };
-      const stableMetadata = closeMatch ? { ...savedMetadata, reason: closeReason } : savedMetadata;
-      const savedBaseline = pendingMCommandBaselines.current.get(commandFingerprint) ?? { legacyParams, data: safeMData };
-      const stableBaseline = closeBaseline
-        ? { ...savedBaseline, legacyParams: { ...savedBaseline.legacyParams, [key]: closeBaseline } }
-        : savedBaseline;
-      const slot = commandSlot(commandFingerprint);
-      const savedRecord = records.find((record) => record.commandKey === idempotencyKey);
-      // A legacy same-parameter retry can reuse a key from another slot. Check the original before moving it.
-      if (!savedRecord || (savedRecord.fingerprint !== slot && mCommands.isDurablyStored(savedRecord.fingerprint, idempotencyKey))) {
-        mCommands.remember(slot, idempotencyKey, { value: stableValue, paramFingerprint: attempt?.paramFingerprint ?? fingerprint, ...(closeMatch ? { closeReason: reasonOf(stableMetadata) } : {}) });
-      }
-      if (!mCommands.isDurablyStored(slot, idempotencyKey)) {
-        if (!savedRecord) mCommands.forget(slot, idempotencyKey);
-        const message = displayAdminError(M_WRITE_STORAGE_ERROR);
-        if (meta?.onFailure) meta.onFailure(message);
-        else if (actionConfirmRunRef.current) throw new Error(M_WRITE_STORAGE_ERROR);
-        else setToast(message, "warn");
-        return false;
-      }
-      pendingMCommandMetadata.current.set(commandFingerprint, stableMetadata);
-      pendingMCommandBaselines.current.set(commandFingerprint, stableBaseline);
+      const requestedSlot = commandSlot(requestedFingerprint);
+      const slot = original?.fingerprint ?? requestedSlot;
+      if (original && isRetryExpired(original)) return reportFailure(RETRY_EXPIRED_TEXT);
       let writeConfirmed = false;
       try {
-        const backendResult = await applyMBackendWrite(key, stableValue, stableBaseline.legacyParams, stableBaseline.data, { ...meta, ...stableMetadata, idempotencyKey });
+        let backendResult: unknown;
+        if (original) {
+          const request = original.sharedWrite;
+          if (!isMSharedWriteRequest(request, key)) return reportFailure(displayAdminError(M_WRITE_INCOMPLETE_ERROR));
+          if (request.customerId) {
+            try { await verifyMConversationOwner(request.customerId, session?.adminId); }
+            catch (error) { return reportFailure(displayAdminError(error)); }
+            if (isRetryExpired(original)) return reportFailure(RETRY_EXPIRED_TEXT);
+          }
+          if (useAdminAuth.getState().authEpoch !== authEpoch) return reportFailure(displayAdminError("ADMIN_AUTH_REQUIRED"));
+          if (!mCommands.isDurablyStored(slot, idempotencyKey)) return reportFailure(displayAdminError(M_WRITE_STORAGE_ERROR));
+          backendResult = await replayMContentWriteRequest(request, idempotencyKey);
+        } else {
+          const closeBaseline = closeMatch ? originalM3CloseBaseline(requestedFingerprint, value) : undefined;
+          if (closeMatch && (!closeBaseline || meta?.reason === undefined)) {
+            return reportFailure("原会话结束请求的版本或理由无法核对，请保留原操作并核对结果。");
+          }
+          let customerId: string | null = null;
+          const writeActions = createMContentActions(async <T,>(path: string, init?: RequestInit) => {
+            const request = { key, path, method: init?.method, body: init?.body, customerId };
+            if (!isMSharedWriteRequest(request, key)) throw new UnsentMWriteError(M_WRITE_INCOMPLETE_ERROR);
+            if (useAdminAuth.getState().authEpoch !== authEpoch) throw new UnsentMWriteError("ADMIN_AUTH_REQUIRED");
+            mCommands.remember(slot, idempotencyKey, { paramFingerprint: fingerprint, sharedWrite: request });
+            if (!mCommands.isDurablyStored(slot, idempotencyKey)) {
+              mCommands.forget(slot, idempotencyKey);
+              throw new UnsentMWriteError(M_WRITE_STORAGE_ERROR);
+            }
+            return sendMContentWriteRequest<T>(request, idempotencyKey);
+          });
+          const baseline = closeBaseline ? { ...legacyParams, [key]: closeBaseline } : legacyParams;
+          backendResult = await applyMBackendWrite(key, value, baseline, safeMData, { ...meta, idempotencyKey }, writeActions, (id) => { customerId = id; });
+        }
         writeConfirmed = true;
         if (key === "I.session.convos" || key === "I.session.archiveBatch.__create") {
           lastOperationNotice = { adminId: session?.adminId, text: closeMatch ? "会话已标记为已解决。" : `${meta?.action || "会话操作"}已完成。`, tone: "progress" };
           setOperationNotice(lastOperationNotice);
         }
         await reloadMContent();
-        mCommands.forget(commandSlot(commandFingerprint));
-        pendingMCommandMetadata.current.delete(commandFingerprint);
-        pendingMCommandBaselines.current.delete(commandFingerprint);
-        if (commandFingerprint !== requestedFingerprint) {
+        mCommands.forget(slot, idempotencyKey);
+        if (closeMatch && attempt && slot !== requestedSlot) {
           if (confirming) setActionConfirm((current) => current === confirming ? null : current);
           setToast("原会话结束操作已确认，请刷新后重新确认当前会话。", "info");
           return false;
@@ -524,11 +528,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         meta?.onBackendResult?.(backendResult);
         return true;
       } catch (error) {
+        if (error instanceof UnsentMWriteError) return reportFailure(displayAdminError(error));
         const rejected = !writeConfirmed && explicitMContentRejectionCode(error) !== undefined;
         if (rejected) {
-          mCommands.forget(commandSlot(commandFingerprint), idempotencyKey);
-          pendingMCommandMetadata.current.delete(commandFingerprint);
-          pendingMCommandBaselines.current.delete(commandFingerprint);
+          mCommands.forget(slot, idempotencyKey);
           if (confirming) setActionConfirm((current) => current === confirming ? null : current);
         }
         await reloadMContent();
@@ -540,9 +543,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         // client 已接咽喉,英文网络错误不再到达;按原压制意图改判「咽喉网络中文」,命中仍不附加 detail。
         const detail = message.includes("网络连接失败或系统暂时连不上") ? "" : ` · ${message}`;
         const failure = rejected ? rejectionMessage : `结果未知${detail.replace(/。$/, "")}。再点确认会按原操作重试`;
-        if (meta?.onFailure && !(rejected && confirming)) meta.onFailure(failure);
-        else setToast(failure, rejected ? "error" : "warn");
-        return false;
+        return reportFailure(failure, rejected);
       }
     },
     [legacyParams, safeMData, reloadMContent, setToast, session?.adminId, authEpoch],
@@ -848,6 +849,19 @@ function parseRecord<T>(raw: string | undefined): T | null {
   }
 }
 
+function isMSharedWriteRequest(value: unknown, key: string): value is MSharedWriteRequest {
+  if (!value || typeof value !== "object") return false;
+  const { key: savedKey, path, method, body, customerId } = value as Partial<MSharedWriteRequest>;
+  if (savedKey !== key || typeof path !== "string"
+    || !/^\/(?:tickets|conversations|support-agents|session-templates)(?:\/[^/?#\\]+)*$/.test(path)
+    || path.split("/").some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))
+    || (method !== "POST" && method !== "PATCH" && method !== "DELETE") || typeof body !== "string") return false;
+  if (key === "I.session.convos" ? typeof customerId !== "string" || !customerId : customerId !== null) return false;
+  const fields = parseRecord<{ reason?: string; operator?: string }>(body);
+  return typeof fields?.reason === "string" && !!fields.reason.trim()
+    && typeof fields.operator === "string" && !!fields.operator.trim();
+}
+
 function isMUiKey(key: string) {
   return key === DOCK_LAST_KEY || key === DOCK_OPEN_KEY || key === DOCK_OFF_KEY;
 }
@@ -886,6 +900,7 @@ async function writeTicketRows(
   prev: SupportTicket[],
   next: SupportTicket[],
   reason: string,
+  actions: typeof mContentActions,
   action?: string,
   data?: MContentData | null,
   idempotencyKey?: string,
@@ -900,7 +915,7 @@ async function writeTicketRows(
     if (fromConvo?.[1]) {
       const sourceConversation = data?.conversations.find((conversation) => conversation.id === fromConvo[1]);
       if (!sourceConversation) throw new Error("M3_TICKET_CONVERSION_SNAPSHOT_MISSING");
-      await mContentActions.convertConversationToTicket(
+      await actions.convertConversationToTicket(
         fromConvo[1],
         {
           category: added.category,
@@ -916,7 +931,7 @@ async function writeTicketRows(
       );
       return;
     }
-    await mContentActions.createTicket(
+    await actions.createTicket(
       {
         userId: added.userId,
         category: added.category,
@@ -938,15 +953,15 @@ async function writeTicketRows(
   if (!before) return;
   const newMessage = row.messages.length > before.messages.length ? row.messages[row.messages.length - 1] : null;
   if (newMessage?.author === "agent") {
-    await mContentActions.replyTicket(row.id, newMessage.body, before.status, before.version, reason, idempotencyKey);
+    await actions.replyTicket(row.id, newMessage.body, before.status, before.version, reason, idempotencyKey);
     return;
   }
   if (row.status !== before.status) {
-    await mContentActions.updateTicketStatus(row.id, row.status, before.status, before.version, reason, idempotencyKey);
+    await actions.updateTicketStatus(row.id, row.status, before.status, before.version, reason, idempotencyKey);
     return;
   }
   if (row.priority !== before.priority) {
-    await mContentActions.updateTicketPriority(row.id, row.priority, before.status, before.version, reason, idempotencyKey);
+    await actions.updateTicketPriority(row.id, row.priority, before.status, before.version, reason, idempotencyKey);
     return;
   }
   if (row.ownerAdminId !== before.ownerAdminId) {
@@ -954,7 +969,7 @@ async function writeTicketRows(
     if (typeof nextOwnerAdminId !== "number" || !Number.isSafeInteger(nextOwnerAdminId) || nextOwnerAdminId <= 0) {
       throw new Error("M2_TICKET_ASSIGNEE_ID_MISSING");
     }
-    await mContentActions.assignTicket(
+    await actions.assignTicket(
       row.id,
       row.owner,
       nextOwnerAdminId,
@@ -966,7 +981,7 @@ async function writeTicketRows(
     return;
   }
   if (Boolean(row.archived) !== Boolean(before.archived)) {
-    await mContentActions.archiveTicket(
+    await actions.archiveTicket(
       row.id,
       Boolean(row.archived),
       before.status,
@@ -977,7 +992,7 @@ async function writeTicketRows(
     return;
   }
   if (action?.includes("conversation_from_ticket")) return;
-  await mContentActions.replyTicket(
+  await actions.replyTicket(
     row.id,
     "工单信息已同步更新",
     before.status,
@@ -987,7 +1002,16 @@ async function writeTicketRows(
   );
 }
 
-async function writeConversationRows(prev: SessionConvo[], next: SessionConvo[], reason: string, action?: string, data?: MContentData | null, idempotencyKey?: string) {
+async function verifyMConversationOwner(customerId: string, adminId?: number) {
+  const owner = await supportClient.customerDetail(customerId);
+  if (!adminId || owner.agentAdminId !== adminId || !owner.assignmentId) throw new Error("客户归属已变化，请刷新后重试");
+  return owner.assignmentId;
+}
+
+async function writeConversationRows(
+  prev: SessionConvo[], next: SessionConvo[], reason: string, idempotencyKey: string | undefined,
+  actions: typeof mContentActions, setCustomerId: (id: string) => void,
+) {
   const added = addedRow(prev, next);
   if (added) {
     throw new Error("请从本人客户详情发起新会话，当前入口不能指定专属客服");
@@ -1001,8 +1025,8 @@ async function writeConversationRows(prev: SessionConvo[], next: SessionConvo[],
   if (!before.customerId || !currentAdminId || before.ownerAdminId !== currentAdminId) {
     throw new Error("当前账号不是该客户的专属客服，不能执行对客操作");
   }
-  const owner = await supportClient.customerDetail(before.customerId);
-  if (owner.agentAdminId !== currentAdminId || !owner.assignmentId) throw new Error("客户归属已变化，请刷新后重试");
+  const assignmentId = await verifyMConversationOwner(before.customerId, currentAdminId);
+  setCustomerId(before.customerId);
 
   if (!before.transfer && row.transfer) {
     throw new Error("请由客服主管使用正式转绑入口");
@@ -1019,22 +1043,22 @@ async function writeConversationRows(prev: SessionConvo[], next: SessionConvo[],
     if (!newMessage.clientMessageId) throw new Error("消息缺少稳定提交编号，请保留草稿重试");
     if (newMessage.kind === "IMAGE" && !newMessage.attachmentId) throw new Error("图片尚未上传成功");
     const body = newMessage.ctaHref ? `${newMessage.text} ${newMessage.ctaHref}` : newMessage.text;
-    await mContentActions.replyConversation(row.id, body, before.status, before.version, reason, idempotencyKey, {
+    await actions.replyConversation(row.id, body, before.status, before.version, reason, idempotencyKey, {
       kind: newMessage.kind,
       attachmentId: newMessage.attachmentId,
       intent: newMessage.intent,
       clientMessageId: newMessage.clientMessageId,
       replyTargets: newMessage.replyTargets,
-      expectedAssignmentId: owner.assignmentId,
+      expectedAssignmentId: assignmentId,
     });
     return;
   }
   if (row.status !== before.status) {
-    await mContentActions.updateConversationStatus(row.id, row.status, before.status, before.version, reason, idempotencyKey);
+    await actions.updateConversationStatus(row.id, row.status, before.status, before.version, reason, idempotencyKey);
     return;
   }
   if (Boolean(row.archived) !== Boolean(before.archived)) {
-    await mContentActions.archiveConversation(row.id, Boolean(row.archived), before.status, before.version, reason, idempotencyKey);
+    await actions.archiveConversation(row.id, Boolean(row.archived), before.status, before.version, reason, idempotencyKey);
     return;
   }
   // 客户标签(customTags)与备注(notes)走 ctx.addCustomerTag/addCustomerNote 专用端点持久化,
@@ -1058,10 +1082,12 @@ async function applyMBackendWrite(
   value: string,
   legacyParams: Record<string, string>,
   data: MContentData | null,
-  meta?: { action?: string; reason?: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; onFailure?: (message: string) => void },
+  meta: { action?: string; reason?: string; idempotencyKey: string },
+  actions: typeof mContentActions,
+  setCustomerId: (id: string) => void,
 ) {
   const reason = reasonOf(meta);
-  const idempotencyKey = meta?.idempotencyKey;
+  const { action, idempotencyKey } = meta;
   if (key === "I.session.ticket.__create") {
     const payload = parseRecord<{
       conversationNo?: string;
@@ -1074,7 +1100,7 @@ async function applyMBackendWrite(
       expectedVersion?: number;
     }>(value);
     if (!payload?.conversationNo || !payload.category || !payload.priority || !payload.title || !payload.expectedStatus || !Number.isSafeInteger(payload.expectedVersion)) throw new Error("M3_TICKET_CONVERSION_PAYLOAD_INVALID");
-    return await mContentActions.convertConversationToTicket(payload.conversationNo, {
+    return await actions.convertConversationToTicket(payload.conversationNo, {
       category: payload.category,
       priority: payload.priority,
       title: payload.title,
@@ -1087,12 +1113,12 @@ async function applyMBackendWrite(
   if (key === "I.session.archiveBatch.__create") {
     const payload = parseRecord<{ conversationNos?: string[]; expectedVersions?: Record<string, number> }>(value);
     if (!payload?.conversationNos?.length || !payload.expectedVersions || payload.conversationNos.some((id) => !Number.isSafeInteger(payload.expectedVersions?.[id]))) throw new Error("M3_ARCHIVE_BATCH_PAYLOAD_INVALID");
-    await mContentActions.archiveConversations(payload.conversationNos, payload.expectedVersions, reason, idempotencyKey);
+    await actions.archiveConversations(payload.conversationNos, payload.expectedVersions, reason, idempotencyKey);
     return;
   }
   if (key === "I.support.load.__bulk") {
     const payload = parseRecord<MLoadConfigWrite>(value);
-    if (payload) await mContentActions.updateLoadConfig(payload, reason, idempotencyKey);
+    if (payload) await actions.updateLoadConfig(payload, reason, idempotencyKey);
     return;
   }
   if (key === "I.support.load.__rebalance") {
@@ -1100,7 +1126,7 @@ async function applyMBackendWrite(
     if (!payload || !Array.isArray(payload.rows) || !Number.isSafeInteger(payload.expectedVersion) || payload.expectedVersion! < 0) {
       throw new Error("M_LOAD_REBALANCE_PAYLOAD_INVALID");
     }
-    await mContentActions.rebalanceLoad(payload.rows, payload.expectedVersion!, reason, idempotencyKey);
+    await actions.rebalanceLoad(payload.rows, payload.expectedVersion!, reason, idempotencyKey);
     return;
   }
   if (key === "I.support.agentProfile.__update") {
@@ -1116,7 +1142,7 @@ async function applyMBackendWrite(
       expectedVersion?: number;
     }>(value);
     if (payload?.adminId && Number.isSafeInteger(payload.expectedVersion)) {
-      await mContentActions.updateSupportAgentProfile(payload.adminId, { ...payload, expectedVersion: payload.expectedVersion! }, reason, idempotencyKey);
+      await actions.updateSupportAgentProfile(payload.adminId, { ...payload, expectedVersion: payload.expectedVersion! }, reason, idempotencyKey);
     }
     return;
   }
@@ -1127,12 +1153,12 @@ async function applyMBackendWrite(
       : payload?.userId
         ? [payload.userId]
         : [];
-    if (payload?.adminId && userIds.length > 0) await mContentActions.assignAdvisorUsers(payload.adminId, userIds, reason, idempotencyKey);
+    if (payload?.adminId && userIds.length > 0) await actions.assignAdvisorUsers(payload.adminId, userIds, reason, idempotencyKey);
     return;
   }
   if (key === "I.support.advisorAssignment.__delete") {
     const payload = parseRecord<{ adminId?: number; assignmentId?: number }>(value);
-    if (payload?.adminId && payload.assignmentId) await mContentActions.deactivateAdvisorAssignment(payload.adminId, payload.assignmentId, reason, idempotencyKey);
+    if (payload?.adminId && payload.assignmentId) await actions.deactivateAdvisorAssignment(payload.adminId, payload.assignmentId, reason, idempotencyKey);
     return;
   }
   if (key.startsWith("I.support.load.")) {
@@ -1141,7 +1167,7 @@ async function applyMBackendWrite(
     if (field === "autoBalance" || field === "quietHourBalance") (payload[field] as boolean) = value === "1";
     else if (field === "defaultCap" || field === "burstCap" || field === "warnPct") (payload[field] as number) = Number(value);
     else if (field === "overflowQueue") payload.overflowQueue = value;
-    await mContentActions.updateLoadConfig(payload, reason, idempotencyKey);
+    await actions.updateLoadConfig(payload, reason, idempotencyKey);
     return;
   }
   const agentMatch = key.match(/^I\.support\.agent\.(.+)\.(cap|busy)$/);
@@ -1152,7 +1178,7 @@ async function applyMBackendWrite(
     payload.agentState = { ...payload.agentState, [id]: { ...(payload.agentState[id] ?? { cap: payload.defaultCap, busy: false }) } };
     if (field === "cap") payload.agentState[id].cap = Number(value);
     else payload.agentState[id].busy = value === "1";
-    await mContentActions.updateLoadConfig(payload, reason, idempotencyKey);
+    await actions.updateLoadConfig(payload, reason, idempotencyKey);
     return;
   }
   if (key === "I.support.tickets") {
@@ -1160,7 +1186,8 @@ async function applyMBackendWrite(
       parseRows<SupportTicket>(legacyParams[key]),
       parseRows<SupportTicket>(value),
       reason,
-      meta?.action,
+      actions,
+      action,
       data,
       idempotencyKey,
     );
@@ -1181,7 +1208,7 @@ async function applyMBackendWrite(
       || !Number.isSafeInteger(payload.expectedVersion)
       || Number(payload.expectedVersion) < 0
     ) throw new Error("M2_TICKET_ESCALATION_PAYLOAD_INVALID");
-    await mContentActions.escalateTicket(
+    await actions.escalateTicket(
       payload.ticketNo,
       { ownerAgentId: payload.ownerAgentId, ownerAgentName: payload.ownerAgentName || "客服台" },
       payload.expectedStatus,
@@ -1205,7 +1232,7 @@ async function applyMBackendWrite(
       || !Number.isSafeInteger(payload.expectedVersion)
       || Number(payload.expectedVersion) < 0
     ) throw new Error("M2_TICKET_INTERNAL_NOTE_PAYLOAD_INVALID");
-    await mContentActions.addInternalNote(
+    await actions.addInternalNote(
       payload.ticketNo,
       payload.body.trim(),
       payload.expectedStatus,
@@ -1216,22 +1243,22 @@ async function applyMBackendWrite(
     return;
   }
   if (key === "I.session.convos") {
-    return writeConversationRows(parseRows<SessionConvo>(legacyParams[key]), parseRows<SessionConvo>(value), reason, meta?.action, data, idempotencyKey);
+    return writeConversationRows(parseRows<SessionConvo>(legacyParams[key]), parseRows<SessionConvo>(value), reason, idempotencyKey, actions, setCustomerId);
   }
   const catMatch = key.match(/^I\.session\.cat\.(.+)\.enabled$/);
   if (catMatch) {
     if (catMatch[1] === "support") throw new Error("历史兼容项不能单独启停，请使用专属客服开关");
-    await mContentActions.updateCategory(catMatch[1] as SessionType, value === "on", legacyParams[key] === "on", reason, idempotencyKey);
+    await actions.updateCategory(catMatch[1] as SessionType, value === "on", legacyParams[key] === "on", reason, idempotencyKey);
     return;
   }
   const policyMatch = key.match(/^I\.session\.advisor\.policy\.(.+)$/);
   if (policyMatch) {
-    await mContentActions.updateAdvisorPolicy(policyMatch[1], value, legacyParams[key] ?? "", reason, idempotencyKey);
+    await actions.updateAdvisorPolicy(policyMatch[1], value, legacyParams[key] ?? "", reason, idempotencyKey);
     return;
   }
   const workbenchPolicyMatch = key.match(/^I\.session\.workbench\.(.+)$/);
   if (workbenchPolicyMatch) {
-    await mContentActions.updateWorkbenchPolicy(workbenchPolicyMatch[1], value, legacyParams[key] ?? "", reason, idempotencyKey);
+    await actions.updateWorkbenchPolicy(workbenchPolicyMatch[1], value, legacyParams[key] ?? "", reason, idempotencyKey);
     return;
   }
   if (key === "I.session.script.__create") {
@@ -1241,7 +1268,7 @@ async function applyMBackendWrite(
       if (!audience) {
         throw new Error("请选择可用受众");
       }
-      await mContentActions.createScript(
+      await actions.createScript(
         {
           scriptGroup: payload.scriptGroup || "开场",
           text: payload.text,
@@ -1259,26 +1286,26 @@ async function applyMBackendWrite(
   if (scriptStatusMatch) {
     const nextStatus = value === "archived" ? "archived" : value === "published" ? "published" : "draft";
     const expectedStatus = templateStatus(legacyParams[key]);
-    await mContentActions.updateScriptStatus(scriptStatusMatch[1], nextStatus, expectedStatus, reason, idempotencyKey);
+    await actions.updateScriptStatus(scriptStatusMatch[1], nextStatus, expectedStatus, reason, idempotencyKey);
     return;
   }
   const scriptAudienceMatch = key.match(/^I\.session\.script\.(.+)\.audience$/);
   if (scriptAudienceMatch) {
-    await mContentActions.updateScriptAudience(scriptAudienceMatch[1], value, legacyParams[key] ?? "", reason, idempotencyKey);
+    await actions.updateScriptAudience(scriptAudienceMatch[1], value, legacyParams[key] ?? "", reason, idempotencyKey);
     return;
   }
   const tplStatusMatch = key.match(/^I\.session\.tpl\.(.+)\.status$/);
   if (tplStatusMatch) {
     const nextStatus = value === "archived" ? "archived" : value === "published" ? "published" : "draft";
     const expectedStatus = templateStatus(legacyParams[key]);
-    await mContentActions.updateReplyTemplateStatus(tplStatusMatch[1], nextStatus, expectedStatus, reason, idempotencyKey);
+    await actions.updateReplyTemplateStatus(tplStatusMatch[1], nextStatus, expectedStatus, reason, idempotencyKey);
     return;
   }
   if (key === "I.session.replyTemplates") {
     const prev = parseRows<SessionReplyTpl>(legacyParams[key]);
     const next = parseRows<SessionReplyTpl>(value);
     const added = addedRow(prev, next);
-    if (added) await mContentActions.createReplyTemplate({ type: added.type, text: added.text, status: added.status }, reason, idempotencyKey);
+    if (added) await actions.createReplyTemplate({ type: added.type, text: added.text, status: added.status }, reason, idempotencyKey);
     return;
   }
   throw new Error(`M_BACKEND_ROUTE_MISSING:${key}`);
