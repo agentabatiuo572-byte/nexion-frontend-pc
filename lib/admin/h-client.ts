@@ -881,6 +881,8 @@ interface H8SettlementSnapshotRow {
 
 export interface H8SettlementRow extends H8SettlementSnapshotRow {
   trigger: "AUTO" | "MANUAL";
+  proposerAccount?: string | null;
+  approverAccount?: string | null;
 }
 
 export interface H8SettlementEligibility {
@@ -1153,7 +1155,7 @@ function parseH8AutoSettle(value: unknown, pending: number): H8AutoSettleOvervie
   return h8Invalid("autoSettle.lastRun.statusOrReason");
 }
 
-function parseH8CurrentRewardSnapshot(root: Record<string, unknown>): H8ReferralRewardOverview {
+function parseH8CurrentRewardSnapshot(root: Record<string, unknown>, readAccounts: boolean): H8ReferralRewardOverview {
   const snapshot = parseH8RewardSnapshotBase(root);
   const autoSettleEnabled = h8Record(root.params, "params")["autoSettle.enabled"];
   if (typeof autoSettleEnabled !== "boolean") h8Invalid("params.autoSettle.enabled");
@@ -1164,7 +1166,13 @@ function parseH8CurrentRewardSnapshot(root: Record<string, unknown>): H8Referral
     const { trigger } = row;
     if (trigger !== "AUTO" && trigger !== "MANUAL") h8Invalid(`${field}.trigger`);
     if (trigger === "AUTO" && (row.proposerName !== null || row.approverName !== null)) h8Invalid(`${field}.autoActors`);
-    return { ...parseH8SettlementRow(row, field), trigger };
+    const settlement: H8SettlementRow = { ...parseH8SettlementRow(row, field), trigger };
+    if (!readAccounts) return settlement;
+    const { proposerAccount, approverAccount } = row;
+    if (trigger === "AUTO" && (proposerAccount != null || approverAccount != null)) h8Invalid(`${field}.autoActors`);
+    if (proposerAccount != null && typeof proposerAccount !== "string") h8Invalid(`${field}.proposerAccount`);
+    if (approverAccount != null && typeof approverAccount !== "string") h8Invalid(`${field}.approverAccount`);
+    return { ...settlement, proposerAccount, approverAccount };
   });
   return { ...snapshot, params: { ...snapshot.params, "autoSettle.enabled": autoSettleEnabled }, recentSettlements, autoSettle };
 }
@@ -1172,7 +1180,7 @@ function parseH8CurrentRewardSnapshot(root: Record<string, unknown>): H8Referral
 /** Historical originals preserve their snapshot and do not require fields introduced by B214. */
 export function parseH8RewardSnapshot(value: unknown): H8RewardSnapshot {
   const root = h8Record(value, "root");
-  if ("autoSettle" in root || "autoSettle.enabled" in h8Record(root.params, "params")) return parseH8CurrentRewardSnapshot(root);
+  if ("autoSettle" in root || "autoSettle.enabled" in h8Record(root.params, "params")) return parseH8CurrentRewardSnapshot(root, false);
   return {
     ...parseH8RewardSnapshotBase(root),
     recentSettlements: h8SettlementRows(root).map((value, index) => {
@@ -1183,7 +1191,7 @@ export function parseH8RewardSnapshot(value: unknown): H8RewardSnapshot {
 }
 
 export function parseH8ReferralRewardOverview(value: unknown): H8ReferralRewardOverview {
-  const overview = parseH8CurrentRewardSnapshot(h8Record(value, "root"));
+  const overview = parseH8CurrentRewardSnapshot(h8Record(value, "root"), true);
   h8EffectiveAt(overview.effectiveAt);
   return overview;
 }

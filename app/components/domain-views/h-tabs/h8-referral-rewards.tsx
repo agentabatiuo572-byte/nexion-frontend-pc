@@ -450,7 +450,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     const autoSettleImpact = enabling ? "开启后，系统约每 10 分钟给注册满 24 小时、仍符合条件的新人发奖励。"
       : "关闭后系统不再自动结算，等待结算的新人要手动提交结算审批。";
     openConfirm({ commandKey: pending?.commandKey, rebaseValue: fixedValue, briefKind: "config",
-      action: autoSettle ? autoSettleAction : isEnabled ? enabling ? "启用新人礼与邀请奖励" : "停用新人礼与邀请奖励" : `调整邀请奖励 · ${param.label}`,
+      action: autoSettle ? (enabling ? "开启自动结算" : "关闭自动结算")
+        : isEnabled ? (enabling ? "启用新人礼与邀请奖励" : "停用新人礼与邀请奖励") : `调整邀请奖励 · ${param.label}`,
       title: autoSettle ? autoSettleAction : isEnabled ? enabling ? "启用新人礼与邀请奖励" : "停用新人礼与邀请奖励" : `调整${paramTitle(param)}`,
       detail: autoSettle ? autoSettleImpact
         : isEnabled
