@@ -21,7 +21,7 @@ import { PromotionRefundImpact } from "../promotion-refund-impact";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
-import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem } from "../advisor-scope";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
@@ -157,10 +157,8 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const [closing, setClosing] = useState<E4PendingCommand | null>(null);
   const columns = useTableColumns("e4-orders", ORDER_COLUMNS);
   // 下单日期和专属客服（B216）：放「更多筛选」，点「查询」才生效；普通客服不显示专属客服（B215）。
-  // LOGIC-PLACEHOLDER(advscope): orderScope.applied 的 from / to / advisor 还没带进 E4 订单列表和状态数量的读取（e-view.tsx 的 E4 查询），接线时作为 createdFrom、createdTo、supportAdminId 传，条件变了回第 1 页重读。
-  const scope = useSupportScope();
-  const orderScope = useScopeFilter({ from: "createdFrom", to: "createdTo", advisor: "supportAdminId" }, scope !== "personal");
-  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
+  const { e4Scope: orderScope, e4Advisors } = ctx;
+  const { enabled: advisorEnabled, options: advisorOptions, retry: retryAdvisorOptions } = e4Advisors;
   const currentGroup = ORDER_STATE_GROUPS.find((group) => group.value === query.group);
   // 数量只写在汇总和流程表里，分段不再带数（DP-61）。
   const segments: SegmentItem<E4Query["group"]>[] = [
@@ -279,17 +277,23 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
             : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
         </FilterField>
         <ScopeDateField filter={orderScope} dateLabel="下单日期" />
-        {scope !== "personal" && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {advisorEnabled && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={(query.state ? 1 : 0) + orderScope.count}
-      applied={[...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []), ...scopeChips(orderScope, "下单日期", advisorOptions)]}
+      applied={[...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []), ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
+        ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
+      }))]}
       // 搜索词照旧边输边查；下单日期和专属客服点「查询」才生效。
-      onSubmit={() => { if (orderScope.submit() && !orderScope.changed) void ctx.refreshE4(); }}
+      onSubmit={() => {
+        if (!orderScope.submit()) return;
+        if (orderScope.changed || query.page !== 1) ctx.updateE4Query({ page: 1 });
+        else void ctx.refreshE4();
+      }}
       querying={loading}
       onClear={clearFilters}
       canClear={hasConditions || orderScope.changed}
       result={orderScope.changed ? "条件未应用" : undefined}
-      notice={orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : undefined}
+      notice={orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>

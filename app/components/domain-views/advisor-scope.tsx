@@ -2,24 +2,24 @@
 
 /**
  * 客服只看自己客户的单（B215）和时间、专属客服两个筛选（B216），D1、D2、E4 共用的界面件。
- *
- * 带 LOGIC-PLACEHOLDER(advscope) 的是占位：接线 worker 换成真实的范围判断和读取，界面不用再改。
- * 占位的默认值让现有角色（财务、超管）看到的页面和改动前一样：不是客服视图；客服名单按后端交付前的样子写读取失败。
- * 筛选的值只记在页面和网址里，还没有带进列表请求（见各列表的 LOGIC-PLACEHOLDER）。
  */
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { Explain, FilterField, InlineRetry, Input, Select, type SelectOption } from "@/app/components/rd";
+import { advisorScopeCapabilities } from "@/lib/admin/advisor-scope-access";
+import type { AdvisorOrderFilters, SupportAdminIdFilter } from "@/lib/admin/advisor-order-filters";
 import { businessOffsetMinutes, businessZone } from "@/lib/admin/business-time";
+import { fetchSupportAdvisorOptions, type SupportAdvisorOption } from "@/lib/admin/support-advisor-options-client";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 
 /** personal：普通客服，只看本人名下的客户；managed：主管，看负责分组的客户和本人名下的客户（B215 第 2 条）。 */
 export type SupportScope = "personal" | "managed";
 
-/**
- * LOGIC-PLACEHOLDER(advscope): 接 B215 第 1、2 条的客服范围判断（同 B183 currentSupportReader：有 SUPPORT、没有超管角色），
- * 普通客服回 "personal"，负责分组的主管回 "managed"，其他账号回 null。现在一律 null，页面照财务、超管的样子显示。
- */
-export function useSupportScope(): SupportScope | null {
-  return null;
+export function useAdvisorScope() {
+  const session = useAdminAuth((state) => state.session);
+  const capabilities = advisorScopeCapabilities(session);
+  const scope: SupportScope | null = capabilities.scope === "MANAGED" ? "managed"
+    : capabilities.scope === "PERSONAL" ? "personal" : null;
+  return { ...capabilities, scope };
 }
 
 /** 页头只读那一句：沿用「你只能查看；…」（OP-125、PG-18），后半句写列表的范围（ST-07）。 */
@@ -33,31 +33,39 @@ export function scopeCountText(scope: SupportScope) {
 }
 
 /** 专属客服候选的一项，形状照 B216 第 4 条。 */
-export interface AdvisorOption { adminId: number; name: string; account: string; active: boolean }
 export type AdvisorOptions =
   | { state: "loading" }
   | { state: "failed"; reason: string }
-  | { state: "ready"; items: readonly AdvisorOption[]; allowUnbound: boolean };
+  | { state: "ready"; items: readonly SupportAdvisorOption[]; allowUnbound: boolean };
 
 /** 「暂无专属客服」的值，原样传给后端 supportAdminId（B216 第 2 条）。名字和列表格里的 AdvisorNone 一致（DT-14）。 */
 export const ADVISOR_NONE = "NONE";
 
-/**
- * LOGIC-PLACEHOLDER(advscope): 接 B216 第 4 条 GET /api/admin/support-advisor-options（有 D1、D2、E4 任一读权即可读），
- * 回包 { items: [{ adminId, name, account, active }], allowUnbound } 按名字排好。读取中回 loading，失败回 failed 和原因，
- * retry 重读。现在后端还没有这个接口，固定写读取失败（B216「前端状态」）；retry 只走一遍读取中再回到失败。
- */
-export function useAdvisorOptions(enabled: boolean): { options: AdvisorOptions; retry: () => void } {
-  const [options, setOptions] = useState<AdvisorOptions>({ state: "failed", reason: "客服名单读不到" });
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const retry = () => {
+const LOADING_OPTIONS: AdvisorOptions = { state: "loading" };
+
+export function useAdvisorOptions(enabled: boolean, allowUnbound: boolean) {
+  const [options, setOptions] = useState<AdvisorOptions>(LOADING_OPTIONS);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
     if (!enabled) return;
-    setOptions({ state: "loading" });
-    timer.current = window.setTimeout(() => setOptions({ state: "failed", reason: "客服名单读不到" }), 400);
+    let active = true;
+    void fetchSupportAdvisorOptions().then(
+      (response) => {
+        if (active) setOptions({ state: "ready", items: response.items, allowUnbound: allowUnbound && response.allowUnbound });
+      },
+      () => {
+        if (active) setOptions({ state: "failed", reason: "客服名单读不到" });
+      },
+    );
+    return () => { active = false; };
+  }, [enabled, allowUnbound, attempt]);
+  const retry = () => {
+    setOptions(LOADING_OPTIONS);
+    setAttempt((value) => value + 1);
   };
-  return { options, retry };
+  return { enabled, options, retry };
 }
+export type AdvisorOptionsState = ReturnType<typeof useAdvisorOptions>;
 
 /** 越南日历的一天 YYYY-MM-DD（和 D2 提交日期同一个校验）。 */
 export function isBusinessDay(value: string) {
@@ -67,7 +75,8 @@ export function isBusinessDay(value: string) {
 }
 
 const reversed = (from: string, to: string) => from !== "" && to !== "" && from > to;
-const advisorValid = (value: string) => value === ADVISOR_NONE || /^[1-9]\d{0,18}$/.test(value);
+const advisorId = (value: string): SupportAdminIdFilter | undefined => value === ADVISOR_NONE ? value : value ? Number(value) : undefined;
+const advisorValid = (value: string) => value === ADVISOR_NONE || (/^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)));
 
 function urlParam(name: string | undefined) {
   if (!name || typeof window === "undefined") return "";
@@ -86,31 +95,51 @@ const EMPTY: ScopeFilterValue = { from: "", to: "", advisor: "" };
 
 /**
  * 一张表的时间范围和专属客服：草稿和已应用分开（ST-18），点「查询」才生效（ST-16），写进网址（ST-23）。
- * names.from / names.to 不传时只管专属客服（D2 已有自己的提交日期）。advisorShown 为 false（普通客服）时专属客服不生效、不写网址。
+ * names.from / names.to 不传时只管专属客服（D2 已有自己的提交日期）。
  */
-export function useScopeFilter(names: { from?: string; to?: string; advisor: string }, advisorShown: boolean) {
-  const [applied, setApplied] = useState<ScopeFilterValue>(() => {
+export function useScopeFilter(names: { from?: string; to?: string; advisor: string }, advisors: AdvisorOptionsState, active = true) {
+  const [saved, setApplied] = useState<ScopeFilterValue>(() => {
     const from = isBusinessDay(urlParam(names.from)) ? urlParam(names.from) : "";
     const to = isBusinessDay(urlParam(names.to)) ? urlParam(names.to) : "";
-    const advisor = advisorShown && advisorValid(urlParam(names.advisor)) ? urlParam(names.advisor) : "";
+    const advisor = urlParam(names.advisor);
     // 网址参数不合法时回默认值，不筛空页面（ST-26）。
     return reversed(from, to) ? { from: "", to: "", advisor } : { from, to, advisor };
   });
-  const [draft, setDraft] = useState<ScopeFilterValue>(applied);
+  const [draft, setDraft] = useState<ScopeFilterValue>(saved);
   const [dateError, setDateError] = useState<"invalid" | "incomplete" | null>(null);
   const [revision, setRevision] = useState(0);
+  const [advisorReset, setAdvisorReset] = useState(false);
+  const options = advisors.options;
+  const waitingForAdvisor = advisors.enabled && !!saved.advisor && advisorValid(saved.advisor) && options.state === "loading";
+  const allowsAdvisor = (value: string) => advisors.enabled && options.state === "ready"
+    && (value === ADVISOR_NONE ? options.allowUnbound : options.items.some((item) => String(item.adminId) === value));
+  const allowedAdvisor = allowsAdvisor(saved.advisor);
+  const dropAdvisor = !!saved.advisor && !waitingForAdvisor && !allowedAdvisor;
+  const advisor = allowedAdvisor ? saved.advisor : "";
+  const { from, to } = saved;
+  const applied = { from, to, advisor };
+  const params = useMemo<AdvisorOrderFilters>(() => ({
+    createdFrom: from || undefined,
+    createdTo: to || undefined,
+    supportAdminId: advisorId(advisor),
+  }), [from, to, advisor]);
   useEffect(() => {
-    writeUrl({ ...(names.from ? { [names.from]: applied.from } : {}), ...(names.to ? { [names.to]: applied.to } : {}), [names.advisor]: applied.advisor });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applied]);
+    if (!active) return;
+    if (dropAdvisor) {
+      setAdvisorReset(true);
+      setApplied((current) => ({ ...current, advisor: "" }));
+      setDraft((current) => current.advisor === saved.advisor ? { ...current, advisor: "" } : current);
+    }
+    writeUrl({ ...(names.from ? { [names.from]: from } : {}), ...(names.to ? { [names.to]: to } : {}), [names.advisor]: waitingForAdvisor ? saved.advisor : advisor });
+  }, [active, names.from, names.to, names.advisor, from, to, saved.advisor, advisor, waitingForAdvisor, dropAdvisor]);
   const resetDates = () => { setDateError(null); setRevision((value) => value + 1); };
   // 去掉一个条件只动这一项：已应用的其余条件不变，另一项没点「查询」的草稿也不顺带生效（ST-18）。
   const remove = (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); setApplied((current) => ({ ...current, ...patch })); };
   return {
-    applied, draft, dateError, revision, hasDates: !!names.from,
-    /** 应用过的条件，翻页、统计都只用它（ST-18）；变了就回第 1 页、从头读。 */
-    key: `${applied.from}|${applied.to}|${applied.advisor}`,
-    changed: draft.from !== applied.from || draft.to !== applied.to || draft.advisor !== applied.advisor,
+    applied, params, draft, draftAdvisorId: allowsAdvisor(draft.advisor) ? advisorId(draft.advisor) : undefined,
+    dateError, revision, waitingForAdvisor, hasDates: !!names.from,
+    urlNotice: advisorReset ? "无效筛选已恢复为默认值" : undefined,
+    changed: draft.from !== from || draft.to !== to || draft.advisor !== saved.advisor,
     count: (applied.from || applied.to ? 1 : 0) + (applied.advisor ? 1 : 0),
     narrows: !!(applied.from || applied.to || applied.advisor),
     setDraft: (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); if ("from" in patch || "to" in patch) setDateError(null); },
@@ -125,10 +154,11 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
       if (dateError === "incomplete") return false;
       setDateError(bad ? "invalid" : null);
       if (bad) return false;
+      setAdvisorReset(false);
       setApplied(draft);
       return true;
     },
-    clear: () => { resetDates(); setDraft(EMPTY); setApplied(EMPTY); },
+    clear: () => { resetDates(); setAdvisorReset(false); setDraft(EMPTY); setApplied(EMPTY); },
     clearDates: () => { resetDates(); remove({ from: "", to: "" }); },
     clearAdvisor: () => remove({ advisor: "" }),
   };
@@ -149,7 +179,7 @@ export function scopeDateProblem(filter: ScopeFilter, dateLabel: string) {
   return filter.dateError === "incomplete" ? `${dateLabel}没填完整。` : `${dateLabel}有误：开始日期不能晚于结束日期。`;
 }
 
-function advisorLabel(item: AdvisorOption) {
+function advisorLabel(item: SupportAdvisorOption) {
   return `${item.name} · ${item.account}${item.active ? "" : "（已停用）"}`;
 }
 

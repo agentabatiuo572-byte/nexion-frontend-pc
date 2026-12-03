@@ -2031,6 +2031,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   WITHDRAWAL_ROLE_NOT_ALLOWED: "当前账号无权执行这项提现操作，请联系有权限的管理员处理。",
   WITHDRAWAL_FREEZE_LIFECYCLE_REQUIRED: "请填写责任人并核对冻结期限。固定期限的复查时间允许相差一天，自定复查须在未来 1–365 天内。无限期冻结仅适用于 USDT 提现，无需填写复查时间。",
   WITHDRAWAL_DELAY_LIFECYCLE_REQUIRED: "延迟信息不符合要求。请填写责任人、1–45 天的等待天数，并将未来复查日设在所选期限前后一天内。",
+  WITHDRAWAL_ADDRESS_INVALID: "地址格式不对，请输入完整的 BEP20、ERC20 或 TRC20 地址。",
   WITHDRAWAL_ADDRESS_CONFIRMATION_REQUIRED: "请先勾选「我已核对地址与风险信息」，再提交大额放行。",
   WITHDRAWAL_FUNDS_CONFIRMATION_REQUIRED: "请先勾选「我已核实钱没有打出去」，再提交手动退款。",
   WITHDRAWAL_FROZEN_BY_C2_USER_STATUS: "该用户账户已冻结，本次未处理提现。请到「账户操作」核对冻结原因，需要解冻时由有权限的管理员处理。",

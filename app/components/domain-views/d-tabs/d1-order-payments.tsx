@@ -21,7 +21,7 @@ import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, v
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
-import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 
 const methodText: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "银行卡支付", CREGIS_USDT_BSC: "USDT（BEP20）", CREGIS_USDT_ERC20: "USDT（ERC20）", CREGIS_USDT_TRC20: "USDT（TRC20）" };
 const methodNote: Record<PurchasePaymentMethod, string> = { HDPAY_BANK: "按手续费收取，不收网络费，不需要支付密码。", CREGIS_USDT_BSC: "按手续费和网络费收取，不需要支付密码。", CREGIS_USDT_ERC20: "以太坊网络费较高，单独设置，不需要支付密码。", CREGIS_USDT_TRC20: "TRON 网络，按手续费和网络费收取，不需要支付密码。" };
@@ -129,22 +129,21 @@ function feeIssue(field: FeeField, value: string | null, policy: PurchasePayment
     ? undefined : `填 ${range.min}–${Number(range.max).toLocaleString("en-US")}，最多两位小数`;
 }
 
-export function D1OrderPayments({ ctx, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
+export function D1OrderPayments({ ctx, advisors, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; advisors: AdvisorOptionsState; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
   const session = useAdminAuth(s => s.session), epoch = useAdminAuth(s => s.authEpoch);
   if (!session || !allowed("finance_d1_read")) return null;
-  return <Workspace key={`${session.adminId}:${epoch}`} ctx={ctx} owner={session.adminId} epoch={epoch} onCount={onCount} onActivity={onActivity} onUnconfigured={onUnconfigured} reloadTick={reloadTick} />;
+  return <Workspace key={`${session.adminId}:${epoch}`} ctx={ctx} advisors={advisors} owner={session.adminId} epoch={epoch} onCount={onCount} onActivity={onActivity} onUnconfigured={onUnconfigured} reloadTick={reloadTick} />;
 }
 
-function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; owner: number; epoch: number; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
+function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfigured, reloadTick }: { ctx: DCtx; advisors: AdvisorOptionsState; owner: number; epoch: number; onCount: (count: D1Count) => void; onActivity: (lines: D1Activity) => void; onUnconfigured: (count: number) => void; reloadTick: number }) {
   const reach = useReach();
   const userHref = useD1UserDetailHref();
   // 客服视图（B215）：只留付款记录和详情，不读手续费和需人工处理的数，不显示结果未知的操作。
-  const scope = useSupportScope();
-  const scoped = scope !== null;
+  const { d1d2ReadOnly: scoped } = useAdvisorScope();
   // 创建日期和专属客服（B216）。
-  // LOGIC-PLACEHOLDER(advscope): paymentScope.applied 的 from / to / advisor 还没带进 fetchPurchasePaymentRecords，接线时作为 createdFrom、createdTo、supportAdminId 传。
-  const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, scope !== "personal");
-  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
+  const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors);
+  const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
+  const { params: paymentFilters, waitingForAdvisor: paymentWaiting, narrows: paymentFiltered } = paymentScope;
   const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null), [draft, setDraft] = useState<PurchasePaymentChannel[]>([]);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
   const [status, setStatus] = useState(() => readParam("paymentStatus", [...STATE_GROUPS.flatMap(group => group.states)]) ?? "");
@@ -166,22 +165,33 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
     finally { if (owns() && sequence === policySequence.current) setPolicyLoading(false); }
   }, [owns]);
   const loadRecords = useCallback(async () => {
+    if (paymentWaiting) return;
     const sequence = ++recordSequence.current; setRecordsLoading(true); setRecordsError(""); setRecords(null);
-    try { const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize: PAGE_SIZE }); if (owns() && sequence === recordSequence.current) setRecords(next); }
+    try {
+      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize: PAGE_SIZE, ...paymentFilters });
+      if (owns() && sequence === recordSequence.current) {
+        const lastPage = Math.max(1, Math.ceil(next.total / PAGE_SIZE));
+        if (page > lastPage) setPage(lastPage);
+        else setRecords(next);
+      }
+    }
     catch (failure) { if (owns() && sequence === recordSequence.current) setRecordsError(message(failure)); }
     finally { if (owns() && sequence === recordSequence.current) setRecordsLoading(false); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, method, page, owns, paymentScope.key]);
-  // 要处理的数：需人工处理的总数，不跟筛选走（需求第 28 条）。
+  }, [status, method, page, owns, paymentFilters, paymentWaiting]);
+  const countMethod = paymentFiltered ? method : "";
   const loadCount = useCallback(async () => {
+    if (scoped || paymentWaiting) return;
     const sequence = ++countSequence.current; setManualCount(undefined);
-    try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: "", pageNum: 1, pageSize: 1 }); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
+    try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: countMethod, pageNum: 1, pageSize: 1, ...paymentFilters }); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
     catch { if (owns() && sequence === countSequence.current) setManualCount("failed"); }
-  }, [owns]);
-  useEffect(() => { live.current = true; syncPending(); if (!scoped) { void loadPolicy(); void loadCount(); } return () => { live.current = false; policySequence.current++; recordSequence.current++; countSequence.current++; }; }, [loadPolicy, loadCount, syncPending, scoped]);
-  useEffect(() => { void loadRecords(); }, [loadRecords]);
-  const firstTick = useRef(reloadTick);
-  useEffect(() => { if (reloadTick !== firstTick.current) { if (!scoped) void loadCount(); void loadRecords(); } }, [reloadTick, loadCount, loadRecords, scoped]);
+  }, [owns, scoped, countMethod, paymentFilters, paymentWaiting]);
+  useEffect(() => {
+    live.current = true;
+    if (!scoped) { syncPending(); void loadPolicy(); }
+    return () => { live.current = false; policySequence.current++; };
+  }, [loadPolicy, syncPending, scoped]);
+  useEffect(() => { void loadCount(); return () => { countSequence.current++; }; }, [loadCount, reloadTick]);
+  useEffect(() => { void loadRecords(); return () => { recordSequence.current++; }; }, [loadRecords, reloadTick]);
   useEffect(() => { onCount(manualCount); }, [onCount, manualCount]);
   useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null }); }, [status, method, page]);
 
@@ -189,7 +199,7 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
   const changedChannels = draft.filter(row => JSON.stringify(policy?.channels.find(item => item.paymentMethod === row.paymentMethod)) !== JSON.stringify(row)).map(channelInput);
   const valid = !!policy?.constraints && changedChannels.length > 0 && changedChannels.every(row => validPurchaseChannel(row, policy.constraints));
   const changed = changedChannels.length > 0;
-  const canEdit = allowed("finance_d1_fx_manage");
+  const canEdit = !scoped && allowed("finance_d1_fx_manage");
   // TRC20 的占位行不计入待配置数，兼容旧响应缺少该行。
   const missingMethods = policy ? purchasePaymentMethods.filter(method => !policy.channels.some(row => row.paymentMethod === method)) : [];
   const unconfigured = (policy?.channels.filter(row => !row.configured && row.paymentMethod !== CLOSED_METHOD).length ?? 0) + missingMethods.filter(method => method !== CLOSED_METHOD).length;
@@ -315,16 +325,16 @@ function Workspace({ ctx, owner, epoch, onCount, onActivity, onUnconfigured, rel
       </>}
       more={<>
         <ScopeDateField filter={paymentScope} dateLabel="创建日期" />
-        {scope !== "personal" && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {advisors.enabled && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={paymentScope.count}
-      onSubmit={() => { if (!paymentScope.submit()) return; if (page === 1) void loadRecords(); else setPage(1); }}
+      onSubmit={() => { if (!paymentScope.submit()) return; if (page === 1 && !paymentScope.changed) void loadRecords(); else setPage(1); }}
       querying={recordsLoading}
       onClear={clearFilters}
       canClear={filtered || paymentScope.changed}
       applied={scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
       result={paymentScope.changed ? "条件未应用" : undefined}
-      notice={paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : undefined}
+      notice={paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice}
     />
     <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={recordsLoading} onClick={() => { void loadRecords(); if (!scoped) void loadCount(); }}>刷新</Button>}>
@@ -457,7 +467,8 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   const firstTick = useRef(reloadTick);
   useEffect(() => { if (reloadTick !== firstTick.current) void load(); }, [reloadTick, load]);
   // 客服视图只读（B215 第 5 条），不出核对和结案。
-  const canReconcile = useSupportScope() === null && allowed("finance_d1_bank_reconcile");
+  const { d1d2ReadOnly: scoped } = useAdvisorScope();
+  const canReconcile = !scoped && allowed("finance_d1_bank_reconcile");
   const block = loading ? "正在加载最新数据" : busy ? "正在提交" : error ? "这笔付款读取失败，刷新后再试" : revalidateBlock(record, pending);
   function revalidate() {
     if (!record || block || !intentNo || !canReconcile) return;
@@ -540,7 +551,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       } });
   }
   const r = record;
-  const auditReachable = reach("/platform/audit", "platform_a2_read") && !!intentNo;
+  const auditReachable = !scoped && reach("/platform/audit", "platform_a2_read") && !!intentNo;
   return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-2" busy={busy} nav={nav}
     footer={<Decision
       note={canReconcile ? block : undefined}

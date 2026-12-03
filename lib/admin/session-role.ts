@@ -22,7 +22,8 @@ export type SupportReadMode = "ALL" | "MANAGED" | "PERSONAL";
 /** In D1/D2/E4, MANAGED includes the supervisor's own bound customers (B215/B216). */
 export type SupportReaderScope = Exclude<SupportReadMode, "ALL">;
 
-export function isSupportScopedReader(role: string | undefined, modes?: readonly string[]): boolean {
+export function isSupportScopedReader(role: string | undefined, modes?: readonly string[], scopedReader?: boolean): boolean {
+  if (scopedReader !== undefined) return scopedReader;
   const normalized = normalizeSessionRole(role).toLowerCase();
   if (normalized === "superadmin" || normalized === "super" || modes?.includes("ALL")) return false;
   // The session shows one role. MANAGED/PERSONAL also establish SUPPORT membership
@@ -30,8 +31,8 @@ export function isSupportScopedReader(role: string | undefined, modes?: readonly
   return normalized === "support" || Boolean(modes?.includes("MANAGED") || modes?.includes("PERSONAL"));
 }
 
-export function supportReaderScope(role: string | undefined, modes?: readonly string[]): SupportReaderScope | null {
-  if (!isSupportScopedReader(role, modes)) return null;
+export function supportReaderScope(role: string | undefined, modes?: readonly string[], scopedReader?: boolean): SupportReaderScope | null {
+  if (!isSupportScopedReader(role, modes, scopedReader)) return null;
   return modes?.includes("MANAGED") ? "MANAGED" : "PERSONAL";
 }
 
@@ -42,6 +43,11 @@ export function normalizeSupportReadModes(value: unknown): SupportReadMode[] | u
     throw new Error("ADMIN_SESSION_INVALID");
   }
   return modes.filter(mode => value.includes(mode));
+}
+
+export function normalizeSupportScopedReader(value: unknown): boolean | undefined {
+  if (value === undefined || typeof value === "boolean") return value;
+  throw new Error("ADMIN_SESSION_INVALID");
 }
 
 export function supportIdentityLabel(role: string, modes?: readonly SupportReadMode[]): string | undefined {

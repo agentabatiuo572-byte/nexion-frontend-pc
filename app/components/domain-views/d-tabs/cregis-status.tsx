@@ -6,9 +6,9 @@ import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
   PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
 } from "@/app/components/rd";
-import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import type { StateTone } from "@/app/components/rd";
-import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, d1ReviewCommandRecoveryState, readD1ReviewCommandResult, listD1RejectedReviewCommands, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand, type D1RelatedObject, type D1ReviewReceipt } from "@/lib/admin/d-client";
+import { D1_COMMAND_EXPIRED_TEXT, d1CommandReplayable, d1PendingObjectReason, d1ReviewCommandRecoveryState, readD1ReviewCommandResult, listD1RejectedReviewCommands, fetchD1CregisDeposits, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1PendingCommand, type D1RelatedObject, type D1ReviewReceipt } from "@/lib/admin/d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useReach } from "@/lib/nav/use-reach";
@@ -347,25 +347,27 @@ const depositNetSub = (row: DepositRow) => row.creditedAt ? `${frozenAfterCredit
 const depositTone = (row: DepositRow): StateTone => row.status === "CREDITED" && row.depositNo ? "ok" : row.status.endsWith("HOLD") || row.status === "REORG_INVESTIGATING" || row.status === "CREDITED" ? "warn" : "progress";
 
 /** USDT 入金记录。客服视图（B215）只留这张表和它的详情，D1 直接挂它。 */
-export function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
+export function CregisDepositHistory({ advisors, reloadKey }: { advisors: AdvisorOptionsState; reloadKey: number }) {
   const [page, setPage] = useState<DepositPage | null>(null);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [reading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
   const requestId = useRef(0);
-  const scope = useSupportScope();
+  const { scope } = useAdvisorScope();
   // 发现日期和专属客服（B216）。游标列表：条件变了从头读（beforeId=0），不接着旧游标翻。
-  // LOGIC-PLACEHOLDER(advscope): depositScope.applied 的 from / to / advisor 还没带进 /cregis/deposits，接线时作为 createdFrom、createdTo、supportAdminId 传，「加载更早记录」也带上同样的条件。
-  const depositScope = useScopeFilter({ from: "depositFrom", to: "depositTo", advisor: "depositAdvisor" }, scope !== "personal");
-  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
+  const depositScope = useScopeFilter({ from: "depositFrom", to: "depositTo", advisor: "depositAdvisor" }, advisors);
+  const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
+  const { params: depositFilters, waitingForAdvisor: depositWaiting } = depositScope;
+  const loading = reading || depositWaiting;
   const load = useCallback(async (beforeId = "0") => {
+    if (depositWaiting) return;
     const current = ++requestId.current;
     setLoading(true);
     setError("");
     if (beforeId === "0") setPage(null);
     try {
-      const next = parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits?beforeId=${encodeURIComponent(beforeId)}&limit=20`));
+      const next = parseDepositPage(await fetchD1CregisDeposits({ beforeId, ...depositFilters }));
       if (current === requestId.current) setPage((previous) => beforeId !== "0" && previous
         ? { ...next, items: [...previous.items, ...next.items] } : next);
     } catch (failure) {
@@ -373,8 +375,8 @@ export function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
     } finally {
       if (current === requestId.current) setLoading(false);
     }
-  }, []);
-  useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey, depositScope.key]);
+  }, [depositFilters, depositWaiting]);
+  useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
   const items = page?.items ?? [];
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
@@ -385,7 +387,7 @@ export function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
     <FilterBar
       more={<>
         <ScopeDateField filter={depositScope} dateLabel="发现日期" />
-        {scope !== "personal" && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {advisors.enabled && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={depositScope.count}
       onSubmit={() => { if (depositScope.submit() && !depositScope.changed) void load(); }}
@@ -394,7 +396,7 @@ export function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
       canClear={depositScope.narrows || depositScope.changed}
       applied={scopeChips(depositScope, "发现日期", advisorOptions)}
       result={depositScope.changed ? "条件未应用" : undefined}
-      notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : undefined}
+      notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
     />
     <Panel flush icon={Inbox} tone="role-2" title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录；入账时扣手续费、生成充值单。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>}>
@@ -485,8 +487,9 @@ function entryGuide(entry: ExceptionEntry): string {
   return "";
 }
 
-export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: {
+export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, reloadTick }: {
   ctx: DCtx;
+  advisors: AdvisorOptionsState;
   onCount: (count: D1Count) => void;
   onActivity: (lines: D1Activity) => void;
   onAlert: (alert: boolean) => void;
@@ -1185,7 +1188,7 @@ export function CregisStatus({ ctx, onCount, onActivity, onAlert, reloadTick }: 
       { value: "settings", label: "充值与地址设置" },
       { value: "funds", label: "归集与转入" },
     ]} />
-    <div {...subIds.panel("records")} hidden={sub !== "records"} className="rd-tab-pane"><CregisDepositHistory reloadKey={childKey} /></div>
+    <div {...subIds.panel("records")} hidden={sub !== "records"} className="rd-tab-pane"><CregisDepositHistory advisors={advisors} reloadKey={childKey} /></div>
 
     <div {...subIds.panel("exceptions")} hidden={sub !== "exceptions"} className="rd-tab-pane">
       <Panel flush icon={AlertTriangle} tone="warn" title="异常" sub={data ? `共 ${entries.length} 条，其中 ${entries.length - counted} 条系统处理中` : undefined}

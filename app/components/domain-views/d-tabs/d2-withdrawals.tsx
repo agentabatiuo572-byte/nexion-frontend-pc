@@ -22,6 +22,7 @@ import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
 import { createPendingMutationStore, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { checkFundCommand, fundCommandOrigin, fundCommandSettled, fundCommandBatchResolved, fundInvestigationAccess, type FundCommandOrigin, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, closureKnown, type FundRecoveryRow, type FundSettled } from "../fund-command-check";
+import type { SupportAdminIdFilter } from "@/lib/admin/advisor-order-filters";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { bankEvidenceLabels, bankEvidenceTime } from "@/lib/admin/bank-payout-evidence";
@@ -53,7 +54,7 @@ import {
 } from "@/lib/admin/d-client";
 import type { BusinessFormSpec, BusinessFormValue } from "../design-kit";
 import type { ActionConfirmReq, DCtx } from "./types";
-import { ScopeAdvisorField, scopeChips, scopeReadOnlyText, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
+import { ScopeAdvisorField, scopeChips, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter } from "../advisor-scope";
 import { D2AddressUsers } from "./d2-address-users";
 const OPERATOR = currentAdminOperator;
 const ACTION_AUTHORITY: Record<D2ReviewAction, string> = {
@@ -717,10 +718,10 @@ function filtersOf(query: D2Query): D2Filters {
 }
 
 /** 网址参数不合法时回默认值，不筛空页面（ST-26）。 */
-function queryFromUrl(params: { get: (name: string) => string | null } | null): D2Query {
+function queryFromUrl(params: { get: (name: string) => string | null } | null, defaultGroup: D2Group): D2Query {
   const read = (name: string) => params?.get(name)?.trim() ?? "";
   const groupParam = read("group");
-  const group: D2Group = groupParam === "all" || STATUS_GROUPS.some((item) => item.value === groupParam) ? groupParam as D2Group : DEFAULT_QUERY.group;
+  const group: D2Group = groupParam === "all" || STATUS_GROUPS.some((item) => item.value === groupParam) ? groupParam as D2Group : defaultGroup;
   const page = Number(read("page"));
   const pageSize = Number(read("pageSize"));
   const amount = (name: string) => AMOUNT_PATTERN.test(read(name)) ? read(name) : "";
@@ -749,10 +750,10 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null): 
 }
 
 /** 查询状态写网址，替换方式，不加浏览器历史（ST-23）。只动这页的参数，默认值不写。 */
-function writeQueryToUrl(query: D2Query, rule: string) {
+function writeQueryToUrl(query: D2Query, rule: string, defaultGroup: D2Group) {
   const params = new URLSearchParams(window.location.search);
   const entries: [string, string | number, string | number][] = [
-    ["group", query.group, DEFAULT_QUERY.group], ["status", query.status, ""], ["q", query.keyword, ""],
+    ["group", query.group, defaultGroup], ["status", query.status, ""], ["q", query.keyword, ""],
     ["minAmount", query.minAmount, ""], ["maxAmount", query.maxAmount, ""], ["minRiskScore", query.minRiskScore, ""],
     ["ipSegment", query.ipSegment, ""], ["rule", rule, ""], ["sort", query.sortBy, DEFAULT_QUERY.sortBy],
     ["dir", query.sortDirection, DEFAULT_QUERY.sortDirection], ["page", query.page, 1], ["pageSize", query.pageSize, DEFAULT_QUERY.pageSize],
@@ -784,18 +785,18 @@ function compareRows(left: D2Withdrawal, right: D2Withdrawal, sortBy: string, so
 }
 
 /** 接口的 status 只收一个值。看整组时按状态分别取到当前页为止，合并排序后切出这一页，总数相加。 */
-async function fetchQueue(query: D2Query): Promise<PageResult<D2Withdrawal>> {
+async function fetchQueue(query: D2Query, supportAdminId?: SupportAdminIdFilter): Promise<PageResult<D2Withdrawal>> {
   const filters = filtersOf(query);
   const statuses = query.status ? [query.status] : query.group === "all" ? [] : groupStatuses(query.group);
   if (statuses.length <= 1) {
-    return fetchD2Withdrawals({ ...filters, status: statuses[0] ?? "", pageNum: query.page, pageSize: query.pageSize });
+    return fetchD2Withdrawals({ ...filters, status: statuses[0] ?? "", pageNum: query.page, pageSize: query.pageSize, supportAdminId });
   }
   const needed = query.page * query.pageSize;
   const chunk = Math.min(needed, 100);
   const parts = await Promise.all(statuses.map(async (status) => {
     const records: D2Withdrawal[] = [];
     for (let pageNum = 1; ; pageNum += 1) {
-      const result = await fetchD2Withdrawals({ ...filters, status, pageNum, pageSize: chunk });
+      const result = await fetchD2Withdrawals({ ...filters, status, pageNum, pageSize: chunk, supportAdminId });
       records.push(...result.records);
       if (result.records.length === 0 || records.length >= Math.min(needed, result.total)) return { total: result.total, records };
     }
@@ -952,18 +953,25 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
-  /** 客服视图（B215）：只看、只看自己客户的单。范围判断是占位，见 advisor-scope.tsx。 */
-  const scope = useSupportScope();
-  const scoped = scope !== null;
+  const { scope, d2, d1d2ReadOnly: scoped, advisorFilter: advisorCapabilities } = useAdvisorScope();
+  const defaultGroup = scoped ? "all" : DEFAULT_QUERY.group;
   const searchParams = useSearchParams();
   // query 是已应用的条件；draft 是输入框里的草稿，点「查询」才生效（ST-18）。
-  const [query, setQuery] = useState<D2Query>(() => queryFromUrl(searchParams));
+  const [query, setQuery] = useState<D2Query>(() => queryFromUrl(searchParams, defaultGroup));
   const [draft, setDraft] = useState<D2Filters>(() => filtersOf(query));
   const [ruleFilter, setRuleFilter] = useState(() => searchParams?.get("rule")?.trim() ?? "");
   // 专属客服筛选（B216）：普通客服不显示。和提交日期一样点「查询」才生效，写进网址 supportAdminId。
-  // LOGIC-PLACEHOLDER(advscope): 已应用的 advisorFilter.applied.advisor 还没带进 fetchQueue 和 loadCounts，接线时作为 supportAdminId 传给每个状态的读取，并在它变了时回第 1 页重读。
-  const advisorFilter = useScopeFilter({ advisor: "supportAdminId" }, scope !== "personal");
-  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
+  const advisors = useAdvisorOptions(advisorCapabilities.d2, advisorCapabilities.allowUnbound);
+  const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
+  const advisorFilter = useScopeFilter({ advisor: "supportAdminId" }, advisors);
+  const { params: { supportAdminId }, waitingForAdvisor } = advisorFilter;
+  const { keyword, minAmount, maxAmount, minRiskScore, ipSegment, createdFrom, createdTo } = query;
+  const countFilters = useMemo(() => ({
+    keyword, minAmount, maxAmount, minRiskScore, ipSegment, createdFrom, createdTo, supportAdminId,
+  }), [keyword, minAmount, maxAmount, minRiskScore, ipSegment, createdFrom, createdTo, supportAdminId]);
+  const hasCountFilters = Object.values(countFilters).some(Boolean);
+  const currentFilters = useRef({ countFilters, hasCountFilters, waitingForAdvisor });
+  currentFilters.current = { countFilters, hasCountFilters, waitingForAdvisor };
   const [addressOpen, setAddressOpen] = useState(false);
   const [riskDropped, setRiskDropped] = useState("");
   const [amountRangeInvalid, setAmountRangeInvalid] = useState(false);
@@ -975,6 +983,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [d5, setD5] = useState<D5Params | null>(null);
   const [statusCounts, setStatusCounts] = useState<Record<string, number> | null>(null);
   const [countsFailed, setCountsFailed] = useState(false);
+  const [platformTodo, setPlatformTodo] = useState<number>();
+  const [platformTodoFailed, setPlatformTodoFailed] = useState(false);
   /** 分组数量读到的时刻（业务时区时分），读不到时为空。 */
   const [countsReadAt, setCountsReadAt] = useState("");
   /** 提现总开关。null 是还没读到；读不到写 unknown，放行时后端还会再查。 */
@@ -1007,7 +1017,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [detailError, setDetailError] = useState("");
   /** 单调递增请求号:并发 load 时只有最后一发的响应可以落地,旧响应不许覆盖新筛选结果。 */
   const requestSeq = useRef(0);
-  const loadedSubmission = useRef<D2Query | null>(null);
+  const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter } | null>(null);
   const countSeq = useRef(0);
   /** 详情抽屉同样只接受最后一次请求；关闭抽屉会主动让在途响应失效。 */
   const detailRequestSeq = useRef(0);
@@ -1065,7 +1075,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const syncPending = () => setPendingCommands(pendingKeys.list().filter((record) => record.kind));
 
-  const load = async (next = queryRef.current, submit = false) => {
+  const load = async (next = queryRef.current, submitted?: { advisor?: SupportAdminIdFilter; applyAdvisor: () => boolean }) => {
+    if (currentFilters.current.waitingForAdvisor) return;
+    const advisor = submitted ? submitted.advisor : currentFilters.current.countFilters.supportAdminId;
     const seq = ++requestSeq.current;
     let dateRejected = false;
     // 翻页、切状态或操作后的刷新按上次生效的值查，输入框改回这个值，不再留着被拒绝的数。
@@ -1077,7 +1089,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setWritesEnabled(false);
     try {
       const [nextRows, nextD5] = await Promise.all([
-        fetchQueue(next),
+        fetchQueue(next, advisor),
         canReadD5 ? fetchD5WithdrawalParams() : null,
       ]);
       if (seq !== requestSeq.current) return;
@@ -1109,8 +1121,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       // 过期响应连 loading 都不许收:新请求仍在飞,收了会假装「加载完成」。
       if (seq === requestSeq.current) {
         // 只有日期校验通过才更新已应用条件，保留被拒绝的草稿和上次结果（ST-19）。
-        if (submit && !dateRejected) {
-          loadedSubmission.current = next;
+        if (submitted && !dateRejected) {
+          loadedSubmission.current = { query: next, advisor };
+          submitted.applyAdvisor();
           setQuery(next);
         }
         setLoading(false);
@@ -1118,24 +1131,39 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     }
   };
 
-  /** 三组的数量。接口没有按组计数，按 13 个状态各取总数，不跟筛选走，读不到写「—」，不挡列表和操作。 */
-  const loadCounts = async () => {
+  /** 状态分组数量和列表共用已应用条件，页头的全平台待办独立读取。 */
+  const loadCounts = () => {
+    const { countFilters: filters, hasCountFilters: filtered, waitingForAdvisor: waiting } = currentFilters.current;
+    if (waiting) return;
     const seq = ++countSeq.current;
-    try {
-      const pages = await Promise.all(ALL_STATUSES.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })));
-      if (seq !== countSeq.current) return;
-      setStatusCounts(Object.fromEntries(ALL_STATUSES.map((status, index) => [status, pages[index].total])));
-      setCountsFailed(false);
-      setCountsReadAt(businessClock(Date.now()));
-    } catch {
-      if (seq !== countSeq.current) return;
-      setStatusCounts(null);
-      setCountsFailed(true);
-      setCountsReadAt("");
-    }
+    setStatusCounts(null);
+    setCountsReadAt("");
+    setCountsFailed(false);
+    const queue = Promise.all(ALL_STATUSES.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1, ...filters })))
+      .then((pages) => {
+        if (seq !== countSeq.current) return;
+        setStatusCounts(Object.fromEntries(ALL_STATUSES.map((status, index) => [status, pages[index].total])));
+        setCountsReadAt(businessClock(Date.now()));
+      }, () => {
+        if (seq === countSeq.current) setCountsFailed(true);
+      });
+    if (scoped || !filtered) return queue;
+
+    const summary = Promise.all(groupStatuses("todo").map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })))
+      .then((pages) => {
+        if (seq !== countSeq.current) return;
+        setPlatformTodo(pages.reduce((total, page) => total + page.total, 0));
+        setPlatformTodoFailed(false);
+      }, () => {
+        if (seq !== countSeq.current) return;
+        setPlatformTodo(undefined);
+        setPlatformTodoFailed(true);
+      });
+    return Promise.all([queue, summary]);
   };
 
   const loadGate = async () => {
+    if (scoped) return;
     let gate: "open" | "closed" | "unknown";
     try {
       gate = await fetchWithdrawalGateOpen() ? "open" : "closed";
@@ -1150,15 +1178,25 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const refresh = () => Promise.all([load(), loadCounts(), scoped ? undefined : loadGate()]);
 
   useEffect(() => {
-    if (query !== loadedSubmission.current) void load(query);
+    const submitted = loadedSubmission.current;
+    if (query !== submitted?.query || supportAdminId !== submitted.advisor) void load(query);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [query]);
-  useEffect(() => { void loadCounts(); if (!scoped) void loadGate(); syncPending(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
-  useEffect(() => { writeQueryToUrl(query, ruleFilter); }, [query, ruleFilter]);
+  }, [query, supportAdminId, waitingForAdvisor]);
+  useEffect(() => {
+    void loadCounts();
+    return () => { countSeq.current += 1; };
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [countFilters, waitingForAdvisor]);
+  useEffect(() => {
+    if (!scoped) { void loadGate(); syncPending(); }
+    return () => { requestSeq.current += 1; detailRequestSeq.current += 1; };
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, []);
+  useEffect(() => { writeQueryToUrl(query, ruleFilter, defaultGroup); }, [query, ruleFilter, defaultGroup]);
   // 后端只在私有 dev 注册此能力；公网及生产构建不应探测不存在的接口。
   const developmentCapabilitiesProbed = useRef(false);
   useEffect(() => {
-    if (process.env.NODE_ENV !== "development"
+    if (scoped || process.env.NODE_ENV !== "development"
         || !["localhost", "127.0.0.1", "::1"].includes(window.location.hostname)
         || !detail || developmentCapabilitiesProbed.current) return;
     developmentCapabilitiesProbed.current = true;
@@ -1167,7 +1205,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       .then((capabilities) => { if (active) setDevelopmentCapabilities(capabilities); })
       .catch(() => { if (active) setDevelopmentCapabilities(null); });
     return () => { active = false; };
-  }, [detail]);
+  }, [detail, scoped]);
 
   const visibleRows = useMemo(() => {
     const rule = ruleFilter.trim().toLowerCase();
@@ -1472,8 +1510,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setAmountRangeInvalid(invalidRange);
     setDateError(invalidDates ? "invalid" : null);
     if (!invalidRange && !invalidDates) {
-      advisorFilter.submit();
-      void load({ ...query, ...draft, page: 1 }, true);
+      void load({ ...query, ...draft, page: 1 }, { advisor: advisorFilter.draftAdvisorId, applyAdvisor: advisorFilter.submit });
     }
   };
 
@@ -1505,7 +1542,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setAmountRangeInvalid(false);
     setAmountBad({ min: false, max: false });
     resetDateInputs();
-    setQuery((current) => ({ ...DEFAULT_QUERY, pageSize: current.pageSize }));
+    setQuery((current) => ({ ...DEFAULT_QUERY, group: defaultGroup, pageSize: current.pageSize }));
   };
 
   const setPage = (page: number) => setQuery((current) => ({ ...current, page }));
@@ -1724,7 +1761,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   }
 
   const groupCount = (group: D2Group) => statusCounts ? groupStatuses(group).reduce((sum, status) => sum + (statusCounts[status] ?? 0), 0) : undefined;
-  const todoCount = groupCount("todo");
+  const todoCount = hasCountFilters ? platformTodo : groupCount("todo");
   const segments: SegmentItem<D2Group>[] = [
     ...STATUS_GROUPS.map((group) => ({ value: group.value, label: group.label, tone: group.tone, count: groupCount(group.value) })),
     { value: "all", label: "全部", count: groupCount("all") },
@@ -1746,7 +1783,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { key: "ip", label: query.ipSegment && `IP 段 ${query.ipSegment}`, patch: { ipSegment: "" } },
     { key: "sort", label: (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection) && "已改排序", patch: { sortBy: DEFAULT_FILTERS.sortBy, sortDirection: DEFAULT_FILTERS.sortDirection } },
   ].filter((chip) => chip.label).map((chip) => ({ key: chip.key, label: chip.label as string, onRemove: () => applyFilters(chip.patch) }));
-  const withAdvisor = [...conditionChips, ...scopeChips(advisorFilter, "", advisorOptions)];
+  const withAdvisor = [...conditionChips, ...scopeChips(advisorFilter, "", advisorOptions).map((chip) => ({
+    ...chip, onRemove: () => { chip.onRemove(); setPage(1); },
+  }))];
   const appliedChips = ruleFilter ? [...withAdvisor, { key: "rule", label: `触发规则：${ruleFilter}（只筛当前页）`, onRemove: () => setRuleFilter("") }] : withAdvisor;
   const moreCount = [query.createdFrom || query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment, ruleFilter].filter(Boolean).length
     + (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection ? 1 : 0) + advisorFilter.count;
@@ -1763,7 +1802,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       ? "提交日期有误：开始日期不能晚于结束日期。" : ADMIN_ERROR_MESSAGES[DATE_RANGE_INVALID];
   const amountFormatProblem = amountBad.min || amountBad.max ? `${amountBad.min && amountBad.max ? "最低金额和最高金额" : amountBad.min ? "最低金额" : "最高金额"}要填 0 或正数。` : "";
   const rangeProblems = `${amountFormatProblem}${amountRangeInvalid ? "最低金额不能大于最高金额。" : ""}${dateError ? dateProblem : ""}`;
-  const filterNotice = rangeProblems ? `${rangeProblems}这次没有查询。` : riskNotice || undefined;
+  const filterNotice = rangeProblems ? `${rangeProblems}这次没有查询。` : riskNotice || advisorFilter.urlNotice;
   // 筛「冻结」时的去向说明不是填错，不占筛选条的提示位（ST-19），写在筛选条下面。
   const frozenNote = query.status === "FROZEN" ? "ERC20 丢失链上确认的单也按冻结处理，要在「打款异常，需人工核对」里查看。" : undefined;
   // 列表时间比越南时间快（北京时间快 60 分钟）时，越南时间晚上提交的单在列表里是第二天；慢时，凌晨提交的单是前一天。
@@ -1858,7 +1897,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   return <>
     <PageHeader pageId="D2" title="提现审核" summary={<AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
-      actions={<Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
+      actions={d2.addressUsers && <Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
       meta={<span className="rd-toolbar">
         <span>
           {readAt && <>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />{scoped ? "" : " · "}</>}
@@ -1884,7 +1923,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         ? <button type="button" className="rd-link" onClick={() => setBatchResult({ action: settledBatches[item.key], result: item.batch! })}>查看逐笔结果</button> : null} />}
 
     {!scoped && <StatBand label="提现汇总">
-      <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={countsFailed ? "数量暂时读不到" : undefined}
+      <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={(hasCountFilters ? platformTodoFailed : countsFailed) ? "数量暂时读不到" : undefined}
         explain="待审核、冻结、审核拒绝、地址无效、打款失败、打款异常的全部笔数，不随下方筛选变。" />
       <Stat icon={Flag} iconTone="warn" label="高优先队列" value={resultsUnavailable ? "—" : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length} unit={resultsUnavailable ? undefined : "笔"}
         explain="只算当前页里风险列是「高优先」或「加强审核」的笔数，按风险分自动分配，和金额大小无关。" />
@@ -1911,7 +1950,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       onSubmit={submitQuery}
       querying={loading}
       onClear={clearAllFilters}
-      canClear={hasConditions || query.group !== DEFAULT_QUERY.group}
+      canClear={hasConditions || query.group !== defaultGroup}
       moreCount={moreCount}
       onClearMore={resetAdvancedFilters}
       more={<>
@@ -1925,7 +1964,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               onChange={(event) => { setDraft({ ...draft, createdTo: event.target.value }); setDateError(null); }} />
           </span>
         </FilterField>
-        {scope !== "personal" && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {advisors.enabled && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
         <FilterField label="金额（USDT）">
           <span className="rd-filter-range">
             <Input aria-label="最低金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.min || undefined} type="number" min="0" step="any" placeholder="下限" value={draft.minAmount} onInvalid={handleInvalidAmount("min")} onChange={(event) => { setDraft({ ...draft, minAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, min: false })); }} />
@@ -2050,9 +2089,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       {!error && rows.total > 0 && <Pager label="提现单" sizeLabel="提现队列" total={rows.total} page={query.page} pageSize={query.pageSize} sizes={PAGE_SIZES} loading={loading} onPage={setPage} onPageSize={setPageSize} />}
     </Panel>
 
-    <D2StatusFlow />
+    {!scoped && <D2StatusFlow />}
 
-    <D2AddressUsers open={addressOpen} onClose={() => setAddressOpen(false)} scope={scope} canReadUserDetail={canReadUserDetail}
+    <D2AddressUsers open={d2.addressUsers && addressOpen} onClose={() => setAddressOpen(false)} scope={scope} canReadUserDetail={canReadUserDetail}
       // 这个用户的提现可能都已结束：先切到「全部」再按用户编号查，免得在「要处理」里看到空表。
       onFilterUser={(userNo) => { setAddressOpen(false); setGroup("all"); applyFilters({ keyword: userNo }); }} />
 
@@ -2069,7 +2108,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {(["UNFREEZE", "APPROVE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
         </>} />}>
       {shown && <>
-        {pendingCommands.some((record) => record.nos.includes(shown.withdrawalNo)) && <Notice tone="warn">这笔有结果未知的操作，不要重复处理。状态变了也不算有了结果。到页面上方查询原操作。</Notice>}
+        {!scoped && pendingCommands.some((record) => record.nos.includes(shown.withdrawalNo)) && <Notice tone="warn">这笔有结果未知的操作，不要重复处理。状态变了也不算有了结果。到页面上方查询原操作。</Notice>}
         {detailError && <Notice tone="danger" title="详情读取失败" action={<Button size="sm" onClick={() => void openDetail(shown)}>重试</Button>}>{detailError}</Notice>}
         <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading} rows={judgment} />
         <Fold inset title="风险规则" summary={ruleCount ? `${ruleCount} 条命中` : "没有命中"} alert={ruleCount > 0} icon={Shield} tone="risk">
@@ -2184,10 +2223,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       </>}
     </Drawer>
 
-    {closing && <FundClosureModal label={closing.label} createdAt={closing.createdAt} known={closureKnown(investigationResults[closing.commandKey])} facts={<Fact k="涉及提现单">{closing.nos.length === 1 ? closing.nos[0] : `${closing.nos.length} 笔`}</Fact>}
+    {!scoped && closing && <FundClosureModal label={closing.label} createdAt={closing.createdAt} known={closureKnown(investigationResults[closing.commandKey])} facts={<Fact k="涉及提现单">{closing.nos.length === 1 ? closing.nos[0] : `${closing.nos.length} 笔`}</Fact>}
       onClose={() => setClosing(null)} onSubmit={async evidence => { await checkInvestigation(closing, evidence); setClosing(null); }} />}
 
-    {batchResult && <Modal title={`批量${actionLabel(batchResult.action)}结果`} icon={ClipboardList} onClose={() => setBatchResult(null)} footer={<Button variant="primary" onClick={() => setBatchResult(null)}>知道了</Button>}>
+    {!scoped && batchResult && <Modal title={`批量${actionLabel(batchResult.action)}结果`} icon={ClipboardList} onClose={() => setBatchResult(null)} footer={<Button variant="primary" onClick={() => setBatchResult(null)}>知道了</Button>}>
       {batchResult.result.accepted.length === 0 && <Notice tone="warn">这批没有一笔{actionLabel(batchResult.action)}成功{batchResult.result.conflicts.length > 0 ? `，${batchResult.result.conflicts.length} 笔未执行` : ""}{batchResult.result.rejected.length > 0 ? `，${batchResult.result.rejected.length} 笔转单笔人工审核` : ""}。</Notice>}
       {batchResult.result.batchId && <Facts>
         <Fact k="批次">{batchResult.result.batchId}</Fact>

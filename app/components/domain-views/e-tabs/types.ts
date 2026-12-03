@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { OperatorBriefKind, BusinessFormSpec, EditSpec } from "../design-kit";
+import type { AdvisorOptionsState, ScopeFilter } from "../advisor-scope";
 import type { E4Query } from "./data";
 import type { E1BundleDiscount, E1GenerationGateData, E1GenerationGateInput, E1InvalidSku } from "@/lib/admin/e1-client";
 import type { E2OnboardingYieldConfig, E2PhoneTier, E2YieldComparison } from "@/lib/admin/e2-client";
@@ -157,6 +158,8 @@ export interface EViewCtx {
   e4Counts: Record<string, number> | null;
   e4CountsFailed: boolean;
   e4ReadAt: string;
+  e4Scope: ScopeFilter;
+  e4Advisors: AdvisorOptionsState;
   updateE4Query: (patch: Partial<Omit<E4Query, "keyword">>) => void;
   setE4KeywordInput: (keyword: string) => void;
   clearE4Filters: () => void;

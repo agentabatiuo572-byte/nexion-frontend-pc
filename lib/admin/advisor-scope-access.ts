@@ -2,9 +2,9 @@ import { supportReaderScope } from "./session-role";
 import type { AdminSession } from "@/lib/store/admin-auth";
 
 export function advisorScopeCapabilities(
-  session: Pick<AdminSession, "role" | "supportReadModes" | "authorities"> | null | undefined,
+  session: Pick<AdminSession, "role" | "supportReadModes" | "supportScopedReader" | "authorities"> | null | undefined,
 ) {
-  const scope = supportReaderScope(session?.role, session?.supportReadModes);
+  const scope = supportReaderScope(session?.role, session?.supportReadModes, session?.supportScopedReader);
   const canReadD1 = session?.authorities.includes("finance_d1_read") ?? false;
   const canReadD2 = session?.authorities.includes("finance_d2_read") ?? false;
   const canReadE4 = session?.authorities.includes("device_e4_read") ?? false;

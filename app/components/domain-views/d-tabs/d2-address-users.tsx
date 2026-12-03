@@ -4,57 +4,29 @@
  * D2「按提现地址查用户」抽屉（B217）：输完整地址，看这个地址关联了几个用户，分现在绑定、以前绑定、提现过。
  * 地址只在抽屉里，不写进网址（ST-24）；改了输入就清掉上次的结果（ST-18、ST-29）；迟到的响应丢掉（ST-27）。
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search, Users } from "lucide-react";
 import { BlockState, Button, Cell, Drawer, FilterBar, FilterField, Input, KeyValues, ListTime, Pager, Stat, StatBand, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
-import { DRequestError } from "@/lib/admin/d-client";
+import { DRequestError, fetchD2WithdrawalAddressUsers } from "@/lib/admin/d-client";
+import { validateWithdrawalAddress, type WithdrawalAddressRelation, type WithdrawalAddressUsersPage } from "@/lib/admin/withdrawal-address";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { LongValue } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserCell } from "./d1-user";
 import { scopeCountText, type SupportScope } from "../advisor-scope";
 import "./d2-address-users.css";
 
-/** 回包形状照 B217 第 4 条。 */
-export type AddressRelationType = "CURRENT" | "PREVIOUS" | "WITHDRAWN";
-export interface AddressRelation { type: AddressRelationType; network: string; at: string; effectiveAt?: string | null }
-export interface AddressUserRecord {
-  userId: number; userNo: string; nickname: string | null; avatarRef: string | null;
-  supportAdvisorName: string | null; supportAdvisorAccount: string | null;
-  relations: AddressRelation[]; withdrawalCount: number; paidWithdrawalCount: number; lastWithdrawalAt: string | null;
-}
-export interface AddressUsersPage {
-  address: string; networks: string[]; userCount: number; counts: { current: number; previous: number; withdrawn: number };
-  records: AddressUserRecord[]; total: number; pageNum: number; pageSize: number;
-}
-
-/**
- * LOGIC-PLACEHOLDER(advscope): 接 B217 GET /api/admin/finance/withdrawals/address-users?address=&pageNum=&pageSize=
- * （要 finance_d2_read；代理路由 app/api/admin/finance/[...path]/route.ts 要放行这条 GET；回包按上面的类型校验一次）。
- * 422 WITHDRAWAL_ADDRESS_INVALID 抛 DRequestError，页面按「格式不对」显示；其余失败按读取失败。
- * 现在后端还没有这个接口，固定按读取失败（B217「前端状态」）。
- */
-async function fetchAddressUsers(address: string, pageNum: number, pageSize: number): Promise<AddressUsersPage> {
-  void address; void pageNum; void pageSize;
-  throw new Error("暂时查不了，请稍后重试");
-}
-
 const PAGE_SIZES = [20, 50] as const;
-const EVM = /^0x[0-9a-fA-F]{40}$/;
-const TRON = /^T[1-9A-HJ-NP-Za-km-z]{33}$/;
 const FORMAT_ISSUE = "地址格式不对：要填完整的 BEP20、ERC20 地址（0x 开头，共 42 位）或 TRC20 地址（T 开头，共 34 位）。";
-
-/** 只认完整地址，不做模糊查（B217 第 2 条）。 */
-const addressValid = (value: string) => EVM.test(value) || TRON.test(value);
 
 type Lookup =
   | { state: "idle" }
   | { state: "loading"; address: string }
-  | { state: "failed"; address: string; reason: string }
-  | { state: "done"; page: AddressUsersPage };
+  | { state: "failed"; address: string; pageNum: number; pageSize: number; reason: string }
+  | { state: "done"; page: WithdrawalAddressUsersPage };
 
 /** 绑定一格两行（DP-13、04 CP-35 每格最多两行）：第一行是关系标签，第二行网络和时间；换绑还没生效的也算现在绑定，写生效时间（B217 第 3 条）。 */
-function BindingCell({ relations }: { relations: readonly AddressRelation[] }) {
+function BindingCell({ relations }: { relations: readonly WithdrawalAddressRelation[] }) {
   const current = relations.find((relation) => relation.type === "CURRENT");
   const previous = relations.find((relation) => relation.type === "PREVIOUS");
   if (!current && !previous) return <Cell main={<span className="rd-note">没绑定过</span>} />;
@@ -78,31 +50,34 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
   const [lookup, setLookup] = useState<Lookup>({ state: "idle" });
   const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
   const seq = useRef(0);
+  useEffect(() => () => { seq.current += 1; }, []);
 
   const run = async (address: string, pageNum: number, size = pageSize) => {
     const current = ++seq.current;
     setLookup({ state: "loading", address });
     try {
-      const page = await fetchAddressUsers(address, pageNum, size);
-      if (current === seq.current) setLookup({ state: "done", page });
+      const page = await fetchD2WithdrawalAddressUsers({ address, pageNum, pageSize: size });
+      if (current !== seq.current) return;
+      const lastPage = Math.max(1, Math.ceil(page.total / page.pageSize));
+      if (page.pageNum > lastPage) { void run(address, lastPage, size); return; }
+      setLookup({ state: "done", page });
     } catch (failure) {
       if (current !== seq.current) return;
       if (failure instanceof DRequestError && failure.reasonCode === "WITHDRAWAL_ADDRESS_INVALID") { setIssue("format"); setLookup({ state: "idle" }); return; }
-      setLookup({ state: "failed", address, reason: displayAdminReadError(failure) });
+      setLookup({ state: "failed", address, pageNum, pageSize: size, reason: displayAdminReadError(failure) });
     }
   };
   const submit = () => {
-    const address = input.trim();
-    if (!address) { setIssue("empty"); return; }
-    if (!addressValid(address)) { setIssue("format"); return; }
+    const address = validateWithdrawalAddress(input);
+    if (!address.ok) { setIssue(address.reason === "ADDRESS_REQUIRED" ? "empty" : "format"); return; }
     setIssue(null);
-    void run(address, 1);
+    void run(address.address, 1);
   };
   const change = (value: string) => {
     setInput(value);
     setIssue(null);
     // 输入一变就清掉上次的结果，不能对着旧地址的名单看（ST-18）。
-    if (lookup.state !== "idle" && value.trim() !== (lookup.state === "done" ? lookup.page.address : lookup.address)) { seq.current += 1; setLookup({ state: "idle" }); }
+    if (lookup.state !== "idle" && value !== input) { seq.current += 1; setLookup({ state: "idle" }); }
   };
 
   const page = lookup.state === "done" ? lookup.page : null;
@@ -118,7 +93,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
 
     {lookup.state === "idle" ? <BlockState state="empty" title="输入完整地址后点「查询」" />
       : lookup.state === "loading" ? <BlockState state="loading" title="正在加载…" />
-        : lookup.state === "failed" ? <BlockState state="error" title="关联用户加载失败" detail={lookup.reason} onRetry={() => void run(lookup.address, 1)} />
+        : lookup.state === "failed" ? <BlockState state="error" title="关联用户加载失败" detail={lookup.reason} onRetry={() => void run(lookup.address, lookup.pageNum, lookup.pageSize)} />
           : page && page.userCount === 0 ? <BlockState state="empty" title="没有关联的用户"
             detail={`没有用户现在绑定、以前绑定或向这个地址提现过${scope ? `（${scopeCountText(scope)}）` : ""}。`} />
             : page && <div className="rd-stack">
@@ -143,14 +118,14 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                 </tr></thead>
                 <tbody>
                   {page.records.map((record) => <Tr key={record.userId}>
-                    <Td sticky="start"><D1UserCell row={{ userId: record.userId, userNo: record.userNo, nickname: record.nickname, avatarRef: record.avatarRef }}
-                      href={canReadUserDetail ? `/users/search/${encodeURIComponent(record.userNo)}` : undefined} /></Td>
+                    <Td sticky="start"><D1UserCell row={{ userId: record.userId, userNo: record.userNo ?? undefined, nickname: record.nickname, avatarRef: record.avatarRef }}
+                      href={canReadUserDetail && record.userNo ? `/users/search/${encodeURIComponent(record.userNo)}` : undefined} /></Td>
                     <Td className="d1-col-advisor"><D1AdvisorCell name={record.supportAdvisorName} account={record.supportAdvisorAccount} /></Td>
                     <Td><BindingCell relations={record.relations} /></Td>
-                    <Td>{record.withdrawalCount > 0
+                    <Td>{record.relations.some((relation) => relation.type === "WITHDRAWN")
                       ? <Cell main={`${record.withdrawalCount} 笔，成功 ${record.paidWithdrawalCount} 笔`} sub={<>最近 <ListTime value={record.lastWithdrawalAt} /></>} />
                       : <Cell main={<span className="rd-note">没提现过</span>} />}</Td>
-                    <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => onFilterUser(record.userNo)}>只看这个用户的提现</Button></Td>
+                    <Td sticky="end" align="right">{record.userNo && <Button size="sm" variant="ghost" onClick={() => { if (record.userNo) onFilterUser(record.userNo); }}>只看这个用户的提现</Button>}</Td>
                   </Tr>)}
                 </tbody>
               </Table>

@@ -1,5 +1,5 @@
 import type { AdminSession } from "@/lib/store/admin-auth";
-import { normalizeSessionRole } from "@/lib/admin/session-role";
+import { normalizeSessionRole, supportReaderScope } from "@/lib/admin/session-role";
 
 export const B_DASHBOARD_READ_AUTHORITIES = [
   "overview_b1_read",
@@ -29,6 +29,7 @@ export function adminShellSessionKey(session: AdminSession | null, authEpoch = 0
   const authorities = [...session.authorities].sort().join(",");
   const menuCodes = session.menuCodes === undefined ? "unknown" : [...session.menuCodes].sort().join(",");
   const supportModes = session.supportReadModes === undefined ? "unknown" : [...session.supportReadModes].sort().join(",");
+  const supportScope = supportReaderScope(session.role, session.supportReadModes, session.supportScopedReader);
   const menuNodes = session.menuNodes === undefined ? "unknown" : JSON.stringify(session.menuNodes);
-  return `${authEpoch}|${session.adminId}|${session.role}|${authorities}|${menuCodes}|${supportModes}|${menuNodes}`;
+  return `${authEpoch}|${session.adminId}|${session.role}|${authorities}|${menuCodes}|${supportModes}|${supportScope}|${menuNodes}`;
 }
