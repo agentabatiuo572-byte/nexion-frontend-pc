@@ -3666,6 +3666,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   A6_ROLE_GRANTS_NOT_PERSISTED: "授权没能完整保存，这次没有生效，角色的权限和菜单保持原样。请重新读取后再提交，反复出现请联系值班人员。",
   A7_OVERVIEW_CONTRACT_INVALID: "菜单树返回的数据不完整或统计不一致，请重新读取；持续失败请联系值班人员。",
   A7_MUTATION_RESPONSE_INVALID: "菜单保存结果没读全，结果未知；原请求已保留，请核对。",
+  A7_MUTATION_OUTCOME_UNKNOWN: "结果未知：可能已经生效。请查询原操作，原请求已保留。",
   A6_PROPOSAL_RECEIPT_MISMATCH: "返回的审批单和原角色或原操作对不上，请保留原请求并查询，不要重新提交。",
   A6_PROPOSAL_STATUS_UNKNOWN: "原申请的当前审批状态还没查到，请保留原记录并稍后查询。",
   A6_ORIGINAL_PROPOSAL_NOT_FOUND: "没查到这次的审批单，原记录仍保留；请稍后再查，或在 24 小时内按原操作重试。",
