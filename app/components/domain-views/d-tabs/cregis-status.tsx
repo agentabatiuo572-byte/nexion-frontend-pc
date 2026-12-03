@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BellRing, CircleMinus, Clock, Coins, FileSearch, Inbox, MapPin, Power, RefreshCw, ShieldAlert, ShieldCheck, ToggleRight, User, Wallet, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, MapPin, Power, RefreshCw, ShieldAlert, ShieldCheck, ToggleRight, User, Wallet, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
   PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
@@ -78,7 +78,6 @@ type ReviewLookupSource =
 type ReviewLookupRequest = { target: ReviewTarget; source: ReviewLookupSource };
 type ReviewLookupState = ReviewLookupRequest & ({ status: "searching" } | { status: "failed"; message: string });
 const FUNDS_NETWORKS: FundsNetwork[] = ["BEP20", "ERC20", "TRC20"];
-const networkName = { BEP20: "BNB Smart Chain", ERC20: "Ethereum", TRC20: "TRON" };
 type NetworkSwitch = { network: FundsNetwork; depositEnabled: boolean; version: number;
   depositAvailable: boolean; addressAvailable: boolean; depositDisabledReason: string | null };
 const availabilityText = (reason: string | null) => ({ NETWORK_SWITCH_OFF: "该网络开关已关闭", GLOBAL_SWITCH_OFF: "全局开关已关闭",
@@ -738,9 +737,6 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     : busy ? "正在提交" : !data ? "收款状态没读到，刷新后再试" : undefined;
   const gate = data?.provisionGate;
   const emergencyBlock = readBlock ?? (data?.mode !== "PROVIDER" ? "没有接入收款服务，没有可关闭的开关。" : gate?.version == null ? "开关状态读不到，刷新后再试。" : undefined);
-  const switchBlock = readBlock ?? (data?.mode !== "PROVIDER" ? "没有接入收款服务，开关不能修改。" : gate?.version == null ? "开关状态读不到，刷新后再试。" : undefined);
-  const proposalBlock = switchBlock ?? (switchPending.some(record => record.path === "/cregis/switch-cases") ? "上一个开关提案结果未知，先在上方核对" : undefined);
-  const globalPaused = !!gate && (gate.state !== "IDLE" || !gate.assignEnabled || !gate.creditEnabled);
   const switchState = (value: unknown): StateTone => gate?.state === "BLOCKED" ? "danger" : value ? "ok" : "neutral";
   const readRecoverySummary = async () => {
     const next = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions"));
@@ -1095,6 +1091,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const reconLatest = (network: FundsNetwork) => data?.reconcileRuns?.find((row) => row.status === "COMPLETE" && rowNetwork(row) === network)?.completedAt;
   const switchCases = data?.switchCases?.filter((row) => row.status === "MAKER_DONE") ?? [];
   const pendingPayout = switchCases.find(row => row.network == null);
+  const toD8 = <Link className="rd-link" href="/finance/channels?tab=usdt" prefetch={false}>去通道管理调整 →</Link>;
   const pendingPayoutReason = pendingPayout ? `已有待复核的出款总闸申请 #${text(pendingPayout.id)}，复核或拒绝后才能再改` : undefined;
   const exceptionsCountText = countText(count);
   const zone = zoneLabel();
@@ -1269,69 +1266,26 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       <CregisDepositPolicy key={`policy-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onActivityChange={setProposalActivity} />
       <CregisPoolPolicy key={`pool-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending}
         trc20DepositOn={data?.networkSwitches?.some(row => row.network === "TRC20" && row.depositEnabled) === true} />
-      <Panel icon={Power} tone="role-4" title="收款与出款开关"
+      <Panel icon={Power} tone="role-4" title="收款与出款开关" sub="已搬到通道管理，这里只读"
         explain={<><p>BEP20、ERC20 各有一个充值开关，选目标状态后提交审批，另一位管理员复核后生效。关闭一条网络会停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验，其他网络不受影响。TRC20 通道暂未开放，开关开着时只能关闭。</p><p>全局链上出款总闸是三条网共用的出款上限。BEP20、ERC20 分别是否允许提现，在「USDT 提现参数」设置。</p></>}
         actions={reach("/finance/params", "finance_d5_read") ? <Link className="rd-link" href="/finance/params">前往 USDT 提现参数</Link> : undefined}>
         {!data ? <BlockState state={loading ? "loading" : "error"} compact title={loading ? "正在加载开关…" : "开关读取失败"} onRetry={loading ? undefined : () => void refresh()} />
           : <div className="rd-stack">
-            {!data.networkSwitches ? <Notice tone="warn">读不到分网络充值开关，当前不能修改。请刷新后再试。</Notice>
-              : <Table label="分网络充值开关">
-                <thead><tr><Th>网络</Th><Th>充值开关</Th><Th>实际开放情况</Th>{canManage && <Th sticky="end" align="right">操作</Th>}</tr></thead>
-                <tbody>{FUNDS_NETWORKS.map(network => {
+            {/* 分网络充值开关和全局链上出款总闸已搬到通道管理 ④，这里只读（画板 D8-40c）；待复核申请、紧急停用留在这里。// D8-E: 到 ④ 的深链由下一阶段接。 */}
+            {!data.networkSwitches ? <Notice tone="warn">读不到分网络充值开关。请刷新后再试。</Notice>
+              : <ConfigList label="收款与出款开关">
+                {FUNDS_NETWORKS.map(network => {
                   const row = data.networkSwitches!.find(item => item.network === network);
-                  if (!row) return <tr key={network}>
-                    <Td><Cell main={network} sub={networkName[network]} /></Td>
-                    {/* 解析时 BEP20、ERC20 必须有，缺的只会是 TRC20：通道暂未开放，不提示去配置。 */}
-                    <Td><Cell main="尚未配置" /></Td>
-                    <Td><Cell main={<StatusTag tone="neutral" icon={CircleMinus}>{TRC20_CLOSED}</StatusTag>} /></Td>
-                    {canManage && <Td sticky="end" align="right"><Button size="sm" variant="secondary" disabledReason={TRC20_CLOSED}>调整</Button></Td>}
-                  </tr>;
-                  const waiting = switchCases.some(item => item.network === row.network);
-                  // TRC20 通道暂未开放（产品 2026-11-23）：开着时只能关，关着时不能动；申请恢复就是打开，一律不能点。
-                  const closed = row.network === "TRC20";
-                  const block = closed && !row.depositEnabled ? TRC20_CLOSED : waiting ? "待另一位管理员复核" : proposalBlock;
-                  const restoreBlock = closed ? TRC20_CLOSED : block;
-                  const proposal = (target: boolean, restoring: boolean) => confirmCommand({ kind: "config",
-                    action: `提交 ${row.network} 充值${restoring ? "恢复" : "开关"}审批`, title: restoring ? `恢复 ${row.network} 充值` : `调整 ${row.network} 充值开关`, confirmLabel: "提交审批", effect: approval,
-                    facts: <Facts><Fact k="网络">{row.network}</Fact>{restoring && <Fact k="充值开关"><Change from={row.depositEnabled ? "开" : "关"} to="开（申请恢复）" /></Fact>}<Fact k="实际开放情况">{row.depositAvailable ? (row.addressAvailable ? "已开放" : "已开放 · 地址准备中") : availabilityText(row.depositDisabledReason)}</Fact>
-                      {closed && <Fact k="用户入口">App、H5 已不给用户选 TRC20；关掉后旧版本 App 也不能再用 TRC20 充值</Fact>}</Facts>,
-                    detail: restoring ? "当前全局暂停，本次只申请恢复所选网络充值；其他网络充值继续保持暂停，不会恢复出款总闸。"
-                      : row.depositEnabled ? "关闭后这条网停止地址分配、链上直付新下单，也不再自动入账；原交易继续核验。" : "开启后这条网恢复地址分配、链上直付新下单，也恢复自动入账；能不能用仍看收款服务和全局开关。",
-                    // 关或开这条网的后果常显在框顶（OP-47、OP-48），执行摘要里保留明细；开着的只能选关，关着的只能选开。
-                    completion: `${restoring ? "只恢复这条网络的充值，其他网络和出款总闸保持现状。"
-                      : row.depositEnabled ? "生效后停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验；其他网络的充值开关不变。"
-                        : "生效后这条网重新开放地址分配、链上直付新下单和自动入账，实际能不能用仍看「实际开放情况」；其他网络的充值开关不变。"}`,
-                    path: "/cregis/switch-cases", body: { network: row.network, expectedVersion: gate?.version, expectedNetworkVersion: row.version, ...(restoring ? { depositEnabled: target } : {}) },
-                    edit: restoring ? undefined : { kind: "select", label: `${row.network} 充值`, current: String(row.depositEnabled), options: ["true", "false"], optionLabels: { true: "开", false: "关" },
-                      disallowCurrent: true, amplifiesWhen: { from: "false", to: "true" }, submitEditValue: true },
-                    toBody: restoring ? undefined : (_form, value) => ({ depositEnabled: value === "true" }) });
-                  return <tr key={row.network}>
-                    <Td><Cell main={row.network} sub={networkName[row.network]} /></Td>
-                    {/* 配置开关、服务实际开放、App 和 H5 的入口分开写：「通道暂未开放」只管这页能不能开（F04）。 */}
-                    <Td><Cell main={<SwitchTag on={row.depositEnabled}>{row.depositEnabled ? "开启" : "关闭"}</SwitchTag>} sub={[waiting ? "有提案待复核" : undefined, closed ? `${TRC20_CLOSED}，${row.depositEnabled ? "只能关闭" : "不能开启"}` : undefined].filter(Boolean).join(" · ") || undefined} /></Td>
-                    <Td><Cell main={row.depositAvailable ? (row.addressAvailable ? "已开放" : "已开放 · 地址准备中") : <StatusTag tone="warn">{availabilityText(row.depositDisabledReason)}</StatusTag>} sub={closed && row.depositAvailable ? "App、H5 不给选，旧版本 App 仍可能用" : undefined} /></Td>
-                    {canManage && <Td sticky="end" align="right"><span className="rd-row-actions">
-                      {globalPaused && <Button size="sm" disabledReason={restoreBlock} onClick={() => proposal(true, true)}>申请恢复</Button>}
-                      <Button size="sm" variant={globalPaused ? "ghost" : "secondary"} disabledReason={block} onClick={() => proposal(row.depositEnabled, false)}>调整</Button>
-                    </span></Td>}
-                  </tr>;
-                })}</tbody>
-              </Table>}
-            <ConfigList label="全局链上出款总闸">
-              <ConfigRow name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效" effect="不会直接放行任何提现；开启后仍须满足收款服务、对账、风险和单笔审核条件。不恢复充值，也不修改分网络提现许可"
-                note={payoutCapabilityText(data).replace(/。$/, "")}
-                // 有同对象待复核申请时，原因常显在值旁边（OP-126）；note 只进说明气泡。
-                sub={pendingPayoutReason}
-                value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
-                action={canManage ? <Button size="sm" disabledReason={proposalBlock ?? pendingPayoutReason} onClick={() => confirmCommand({ kind: "config",
-                  action: "提交全局链上出款审批", title: "调整全局链上出款总闸", confirmLabel: "提交审批", effect: approval,
-                  detail: "开启后仍看收款服务、对账、风险和单笔审核。",
-                  completion: "三网共用这个总闸，不恢复充值，分网络提现许可另在「USDT 提现参数」设置。复核时条件不满足会被拒绝，不会直接放行任何提现。",
-                  path: "/cregis/switch-cases", body: { expectedVersion: gate?.version }, content: gate?.payoutEnabled ? undefined : trc20GateNotice,
-                  edit: { kind: "select", label: "全局链上出款", current: String(Boolean(gate?.payoutEnabled)), options: ["true", "false"], optionLabels: { true: "开", false: "关" },
-                    disallowCurrent: !globalPaused, amplifiesWhen: { from: "false", to: "true" }, hint: payoutCapabilityText(data), submitEditValue: true },
-                  toBody: (_form, value) => ({ payoutEnabled: value === "true" }) })}>调整</Button> : undefined} />
-            </ConfigList>
+                  const waiting = switchCases.some(item => item.network === network);
+                  return <ConfigRow key={network} name={`${network} 充值`}
+                    value={!row ? "尚未配置" : <SwitchTag on={row.depositEnabled}>{row.depositEnabled ? "开" : "关"}</SwitchTag>}
+                    sub={[waiting ? "有提案待复核" : undefined, network === "TRC20" ? "客户端未开放" : undefined].filter(Boolean).join(" · ") || undefined}
+                    action={toD8} />;
+                })}
+                <ConfigRow name="全局链上出款总闸" note={payoutCapabilityText(data).replace(/。$/, "")} sub={pendingPayoutReason}
+                  value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
+                  action={toD8} />
+              </ConfigList>}
             {switchCases.length > 0 && <Fold inset title="待复核申请" summary={`${switchCases.length} 个提案待复核`} alert defaultOpen>
               <Table label="待复核申请">
               <thead><tr><Th>提案</Th><Th>改成</Th><Th>发起理由</Th>{canManage && <Th sticky="end" align="right">操作</Th>}</tr></thead>

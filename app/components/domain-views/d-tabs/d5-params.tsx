@@ -1337,13 +1337,15 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     ? (describedBy: string | undefined) => <Button size="sm" aria-label={editTitle(label)} aria-describedby={describedBy} disabledReason={blocked ?? entryBlock(group, p)} onClick={() => openDrawer(group, focus)}>调整</Button>
     : undefined;
   const H = D5_PARAM_HELP;
-  const numRow = (key: LimitsKey) => {
+  // 提现网络、网络确认费、UVT 抵扣率、最低提现额已搬到通道管理 ⑥，这里只读（画板 D8-41）。// D8-E: 到 ⑥ 那一行的深链、canWriteAny 去掉 finance_d5_fee_write 由下一阶段接。
+  const toD8 = <Link className="rd-link" href="/finance/channels?tab=usdt" prefetch={false}>去通道管理调整 →</Link>;
+  const numRow = (key: LimitsKey, moved?: boolean) => {
     const help = H[key];
     const spec = SPECS[key];
     const value = spec.current(p);
     return <ConfigRow key={key} name={help.label} what={help.what} when={help.when} where={help.where} effect={help.effect} note={"note" in help ? help.note : undefined}
       value={!Number.isFinite(value) ? "待核实" : key === "smallAmountThresholdUsd" && value === 0 ? "0 USDT（已关闭）" : spec.show(value)}
-      action={Number.isFinite(value) && can(spec.authority) ? action("limits", help.label, key) : undefined} />;
+      action={moved ? toD8 : Number.isFinite(value) && can(spec.authority) ? action("limits", help.label, key) : undefined} />;
   };
   // 一个网络一行：配置和用户能不能用写在一个标签里；用不了的原因跟在后面，整体原因已在结论句说过的不再写（DT-12）。
   const netRow = ({ net, configured, usable, code }: ReturnType<typeof networkView>["states"][number]) => {
@@ -1369,7 +1371,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       : usable === false ? (networks.outage && networks.shared ? undefined : networks.reasonOf(code))
         : usable === undefined ? networks.reasonOf(code) : undefined;
     return <ConfigRow key={net} name={`${NET_LABEL[net]} 提现`} explainLabel={`${NET_LABEL[net]} 提现`} what={help.what} when={help.when} where={closed ? "App、H5 当前版本不给用户选 TRC20" : help.where}
-      effect={help.effect} note={closed ? TRC20_ROW_NOTE : help.note} value={tag} sub={reason} action={action("network", `${NET_LABEL[net]} 提现`, netKey(net), closed && !p.networkEnabled[net] ? TRC20_CLOSED : undefined)} />;
+      effect={help.effect} note={closed ? TRC20_ROW_NOTE : help.note} value={tag} sub={reason} action={toD8} />;
   };
   const phaseSummary = `${p.currentPhase} · 第 ${p.currentMonth} 月 · 到账审查窗口 ${p.cooldownDays} 天 · 加强合规审查${p.complianceHoldEnabled ? "开启" : "关闭"}`;
   // 三个网络共用后端合规规则；大额门槛未读到时不猜。
@@ -1488,14 +1490,13 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
                 <ConfigList label="额度和时效">
                   {numRow("dailyLimitCount")}
                   {numRow("maxBalanceRatio")}
-                  {numRow("minUsdt")}
                   {numRow("smallAmountThresholdUsd")}
                   {numRow("payoutSlaHours")}
                 </ConfigList>
                 <div className="rd-config-group d5-address-protection">
                   <h3 className="rd-config-group-title">提现地址保护</h3>
                   <ConfigList label="提现地址保护">
-                    {ADDRESS_PROTECTION_FIELDS.map(numRow)}
+                    {ADDRESS_PROTECTION_FIELDS.map((key) => numRow(key))}
                   </ConfigList>
                 </div>
               </Panel>
@@ -1503,16 +1504,17 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
 
             <div id={nav.anchor("network")}>
               <Panel title={<span tabIndex={-1} data-section-focus="">网络和费用</span>} explainLabel="网络和费用" icon={Network} tone="role-2"
-                explain="这一组管用户能用哪些网络、每笔收多少费。三个网络一起改。"
+                explain="这一组管用户能用哪些网络、每笔收多少费。三个网络一起改。" sub="已搬到通道管理，这里只读"
                 actions={networks.known && networks.blocked.length > 0 && !networks.outage ? reconLink : undefined}>
                 {/* 提现开关关着时用户能不能用已经确定（都用不了），网络都关着时也没有「开启」可说，这两种不再提示读不到。 */}
                 <ConfigList label="网络和费用">
                   {networks.states.map(netRow)}
                   <ConfigRow name={H.networkConfirmFeeUsd.label} what={H.networkConfirmFeeUsd.what} when={H.networkConfirmFeeUsd.when} where={H.networkConfirmFeeUsd.where}
                     effect={H.networkConfirmFeeUsd.effect} note={`默认 ${OPEN_NETS.map((net) => `${NET_LABEL[net]} ${usd(D5_NETWORK_CONFIRM_FEE_DEFAULT[net])}`).join("、")}，在调整抽屉里可以恢复默认。TRC20 ${TRC20_CLOSED}，不能改`}
-                    value={NETWORKS.map((net) => `${NET_LABEL[net]}\u00a0${usd(p.networkConfirmFeeUsd[net]).replace(" ", "\u00a0")}`).join("、")} action={action("fee", "网络确认费")} />
+                    value={NETWORKS.map((net) => `${NET_LABEL[net]}\u00a0${usd(p.networkConfirmFeeUsd[net]).replace(" ", "\u00a0")}`).join("、")} action={toD8} />
                   <ConfigRow name={H.nexFeeOffsetRate.label} what={H.nexFeeOffsetRate.what} when={H.nexFeeOffsetRate.when} where={H.nexFeeOffsetRate.where}
-                    effect={H.nexFeeOffsetRate.effect} value={SPECS.nexFeeOffsetRate.show(p.nexFeeOffsetRate)} action={action("nex", "UVT 抵扣率")} />
+                    effect={H.nexFeeOffsetRate.effect} value={SPECS.nexFeeOffsetRate.show(p.nexFeeOffsetRate)} action={toD8} />
+                  {numRow("minUsdt", true)}
                 </ConfigList>
               </Panel>
             </div>
