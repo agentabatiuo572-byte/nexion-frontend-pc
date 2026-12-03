@@ -326,8 +326,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   // 收款服务那一行：服务商名和就绪写在一行（「AllPay · 未就绪」），不另起一行。服务商名读不到时写「未提供」，不默认写 HDPay。
   // D8-E: B222 接上后按总览读取的结果分：读取失败写「读取失败」，没有 finance_d1_read 写「· 无权限」。
   const providerValue = (ready: "ready" | "notReady" | null): ReactNode => {
-    if (!deployment) return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
-    const name = deployment.receivingProvider === "ALLPAY" ? "AllPay" : "HDPay";
+    const name = deployment?.receivingProvider === "ALLPAY" ? "AllPay" : deployment?.receivingProvider === "HDPAY" ? "HDPay" : null;
+    if (!name) return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
     return ready === "notReady" ? <StatusTag tone="warn">{name + " · 未就绪"}</StatusTag> : ready === "ready" ? <StatusTag tone="ok">{name + " · 已就绪"}</StatusTag> : name;
   };
 
