@@ -156,7 +156,7 @@ export function Dialog({ title, children, onClose, footer, wide = false, drawer 
     return <Modal title={title} sub={sub} tone={danger ? 'danger' : 'neutral'} wide={wide} busy={busy} onClose={onClose} footer={foot}><div className="h4-dialog-body">{children}</div></Modal>;
 }
 export const PROMOTION_COMMAND_PERMISSIONS: Record<string, string> = {createPromotion: 'edit', saveDraft: 'edit', copyPromotion: 'edit', createDraftVersion: 'edit', submitPromotion: 'submit', withdrawPromotion: 'submit', approvePromotion: 'approve', rejectPromotion: 'approve', publishPromotion: 'publish', pausePromotion: 'pause', resumePromotion: 'pause', endPromotion: 'end', archivePromotion: 'archive', deletePromotion: 'archive', retryReward: 'reward_retry', reconcileReward: 'reward_reconcile', cancelReward: 'reward_cancel', reverseReward: 'reward_reverse', resolveReward: 'reward_resolve', createExport: 'metrics_export', createPolicy: 'policy_write', approvePolicy: 'policy_approve', revokePolicy: 'policy_approve'};
-export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onReload, onVersionConflict, conflictReview, writeAllowed, blockedReason, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {
+export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onSaveInterrupted, onReload, onVersionConflict, conflictReview, writeAllowed, blockedReason, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {
     title: string;
     intent: Omit<PromotionCommandIntent, 'body'>;
     body: Record<string, unknown>;
@@ -165,6 +165,7 @@ export function ConfirmCommand({ title, intent, body, prepareBody, children, onC
     onClose: () => void;
     onSettled?: () => void;
     onSuccess: (result: CommandReceipt, isCurrent: () => boolean) => void | Promise<void>;
+    onSaveInterrupted?: () => void;
     /** 读到最新后返回给运营看的对比；编辑器的对比由 conflictReview.view 自己画，这里返回 null。 */
     onReload?: () => Promise<ReactNode>;
     onVersionConflict?: (error: PromotionApiError) => void;
@@ -236,6 +237,7 @@ export function ConfirmCommand({ title, intent, body, prepareBody, children, onC
         await complete(result, !!record);
     }
     catch (e) {
+        onSaveInterrupted?.();
         setError(e);
         const originalRejected = !!record && !pendingPromotionCommands().some(r => r.commandKey === record.commandKey);
         if (originalRejected) {
