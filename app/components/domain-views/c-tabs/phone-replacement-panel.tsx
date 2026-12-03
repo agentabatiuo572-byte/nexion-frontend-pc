@@ -115,7 +115,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
                 return;
             }
             const heading = workspace.current?.querySelector<HTMLElement>('[aria-label="手机机型锁"] > .rd-panel-head > .rd-panel-title');
-            if (heading && focusFrame(heading)) heading.scrollIntoView({ block: "nearest" });
+            if (heading && focusFrame(heading)) heading.closest<HTMLElement>('[aria-label="手机机型锁"]')?.scrollIntoView({ block: "nearest" });
         }
         onModelLocksOpened();
     }, [active, detail, modelLocksDenied, onModelLocksOpened]);
@@ -469,7 +469,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
           {conflictDiff}
         </div>}
         {!conflictFinal && <>
-          <Facts><Fact k="用户">{userLabel}</Fact>{confirmRequest && <Fact k="申请号"><span data-mono>{confirmRequest.requestNo}</span></Fact>}{confirm.type === "PHONE_GRANT_REVOKE" && <><Fact k="特批号"><span data-mono>{confirm.target}</span></Fact>{activeGrant?.grantId === confirm.target && <Fact k={`有效期至（${businessZone().label}）`}>{phoneTime(activeGrant.expiresAt)}</Fact>}</>}{confirm.type === "PHONE_GRANT_ISSUE" && <><Fact k="目标安装"><span data-mono>{selection?.targetInstallationId}</span></Fact><Fact k="次数豁免">{waiveCount ? "是" : "否"}</Fact><Fact k="间隔豁免">{waiveInterval ? "是" : "否"}</Fact><Fact k="有效范围">24 小时、一次使用，须用户回 App 主动确认</Fact></>}{confirm.type === "PHONE_VERIFY" && <Fact k="客服会话引用">{selection?.supportRef}</Fact>}</Facts>
+          <Facts><Fact k="用户">{userLabel}</Fact>{confirmRequest && <Fact k="申请号"><span data-mono>{confirmRequest.requestNo}</span></Fact>}{confirm.type === "PHONE_GRANT_REVOKE" && <><Fact k="特批号"><span data-mono>{confirm.target}</span></Fact>{activeGrant?.grantId === confirm.target && <Fact k="有效期至">{phoneTime(activeGrant.expiresAt)}（{businessZone().label}）</Fact>}</>}{confirm.type === "PHONE_GRANT_ISSUE" && <><Fact k="目标安装"><span data-mono>{selection?.targetInstallationId}</span></Fact><Fact k="次数豁免">{waiveCount ? "是" : "否"}</Fact><Fact k="间隔豁免">{waiveInterval ? "是" : "否"}</Fact><Fact k="有效范围">24 小时、一次使用，须用户回 App 主动确认</Fact></>}{confirm.type === "PHONE_VERIFY" && <Fact k="客服会话引用">{selection?.supportRef}</Fact>}</Facts>
           <Notice tone="warn">{confirm.type === "PHONE_VERIFY" ? "请人工核对申请与关联客服会话。核实不会发送客服消息。" : confirm.type === "PHONE_REQUEST_CLOSE" ? "关闭申请后，不向此申请签发特批。" : confirm.type === "PHONE_GRANT_REVOKE" ? "仅撤销仍有效且未使用的授权，不能撤回已完成的换机。" : "仅豁免所选次数或间隔限制，不直接绑定或激活手机。"}</Notice>
           <Field label="操作理由" required hint="至少 8 字" error={reason && (reason.trim().length < 8 || reason.trim().length > 200) ? "请填写 8–200 字的理由" : undefined}><Textarea value={reason} disabled={busy || !!conflictBlock} onChange={event => setReason(event.target.value)} rows={3} count={`${reason.trim().length}/200`} /></Field><Check checked={confirmed} disabled={busy || !!conflictBlock} onChange={event => setConfirmed(event.target.checked)} label="我已核对用户、对象及上述影响，明确确认此操作" />
           {confirm.type === "PHONE_GRANT_ISSUE" && selection && <TechInfo rows={[{ k: "绑定版本", v: selection.bindingVersion }]} />}
