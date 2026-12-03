@@ -33,6 +33,8 @@
 .rd-side-name { color: var(--rd-text); font-size: 15px; letter-spacing: .08em; }
 .rd-side-role { color: var(--rd-text-3); }
 .rd-side-nav { padding-block: 8px; }
+/* 导航放不下时整列滚动，「今日概览」和组标题保持原高，不被压扁（PG-05、CP-16）。 */
+.rd-side-nav > * { flex-shrink: 0; }
 .rd-side-foot { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; }
 .rd-side-count { color: var(--rd-text-3); font-size: 11px; }
 
