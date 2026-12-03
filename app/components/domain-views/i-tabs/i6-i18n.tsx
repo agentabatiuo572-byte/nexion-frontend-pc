@@ -93,6 +93,13 @@ type Course = {
 };
 type CopyEditor = { mode: "edit" | "fix"; issue?: IntegrityIssue; zh: string; vi: string; en: string; tried: boolean };
 type CourseEditorState = { courseId?: string; spec: CourseSpec; initial?: CourseForm; title: string; sub?: ReactNode; save: (form: CourseForm, required: readonly OperatingLanguageCode[]) => void };
+type CourseDraftEdit = { spec: CourseSpec; form: CourseForm; required: readonly OperatingLanguageCode[] };
+
+function rebaseCourseForm(before: CourseForm, intended: CourseForm, latest: CourseForm) {
+  const fields = new Set([...Object.keys(before), ...Object.keys(intended), ...Object.keys(latest)]);
+  const extend = (form: CourseForm) => Object.fromEntries([...fields].map(field => [field, form[field] ?? ""]));
+  return rebaseTerminalDraft(extend(before), extend({ ...intended, version: before.version }), extend(latest));
+}
 
 const MSG_STATUS: Record<string, { text: string; tone: StateTone }> = {
   draft: { text: "草稿", tone: "neutral" }, published: { text: "已发布", tone: "ok" }, archived: { text: "已归档", tone: "done" },
@@ -258,7 +265,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const conflictReview = useIConflictReview<{
     overview: Awaited<ReturnType<typeof fetchI6LearningOverview>>;
     versions?: LearningCourseVersionView[]; messages?: I18nMessagePairView[];
-  }, { scope: string; reason: string; value?: string; form?: Record<string, string> }>();
+  }, { scope: string; reason: string; courseDraft?: CourseDraftEdit }>();
   const conflictView = useIConflictView(conflictReview.review);
   /** 核对冲突后重开确认框时带回的理由和新值，只用一次。 */
   const prefill = useRef<{ scope: string; reason: string; value?: string } | null>(null);
@@ -503,7 +510,10 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     finally { setLookupKey(""); updateRecovery(value => value + 1); }
   };
   /** The first request owns its original confirmation; a retry never re-enters the editable callback. */
-  const confirmI6 = (scope: string, request: ActionConfirmReq, versions?: LearningCourseVersionView[]) => {
+  const confirmI6 = (scope: string, request: ActionConfirmReq, { versions, courseDraft }: {
+    versions?: LearningCourseVersionView[];
+    courseDraft?: CourseDraftEdit;
+  } = {}) => {
     const blocked = newWriteProblem(scope);
     if (blocked) { toast(blocked, "warn"); return; }
     const openedData = latest.current.content.i18nLearning;
@@ -569,7 +579,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           original = key ? pendingI6Commands().find(row => row.commandKey === key) : undefined;
           proposal = key ? pendingHIRewardCommands().find(row => row.commandKey === key) : undefined;
           if (proposal?.receiptKnown) approvalQuery.fail(proposal.commandKey, error);
-          if (!original && !proposal && await conflictReview.reject(error, { scope, reason, value, form }, async () => {
+          if (!original && !proposal && await conflictReview.reject(error, { scope, reason, courseDraft }, async () => {
             const overview = await fetchI6LearningOverview();
             const versions = scope.startsWith("course:") && overview.courses.some(course => course.id === scope.slice(7))
               ? await actions.fetchI7CourseVersions(scope.slice(7)) : undefined;
@@ -625,7 +635,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const MESSAGES = data?.messages ?? [];
   const INTEGRITY_ISSUES: IntegrityIssue[] = data?.integrityIssues ?? [];
   const HARDCODED_FINDINGS: HardcodedFinding[] = data?.hardcodedFindings ?? [];
-  const COURSES: Course[] = (data?.courses ?? []).map((c) => ({
+  const toCourse = (c: LearningCourseView): Course => ({
     id: c.id,
     title: c.titleZh || c.title,
     cat: c.category,
@@ -651,7 +661,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     completionCondition: c.completionCondition ?? undefined,
     rewardEvent: c.rewardEvent ?? undefined,
     revision: c.revision,
-  }));
+  });
+  const COURSES = (data?.courses ?? []).map(toCourse);
   const TUTORIAL_REWARD_RANGE = data?.rewardRange ?? undefined;
   /* ============ 单课奖励范围（B154） ============ */
   // 概览里的范围已在边界按精确十进制读好（i6-learning-contract parseI6RewardRange）；null 是范围数据读不出来，缺 revision 是旧后端。
@@ -1663,7 +1674,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     amplifies: false,
     run: async (reason) => saveCourseDraft(actions.updateI7CourseDraft(c.id, await submittedCourse(courseSpec("edit"), form, c.revision), reason, { course: data?.courses.find(row => row.id === c.id) }), `${nexGridBrandText(c.title)} 草稿已更新`,
       () => courseDrafts.consume(session?.adminId, `course-draft:${c.id}`, saved)),
-  }) }; };
+  }, { courseDraft: { spec, form, required } }) }; };
   const reopenedCourse = (key: string, spec: CourseSpec, revision?: number): CourseForm | undefined => {
     const saved = courseDrafts.get(session?.adminId, key);
     if (!saved) return;
@@ -1673,14 +1684,10 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       toast("原草稿缺少可核对的修改前内容，请在最新课程上重新选择拟改项。", "warn");
       return;
     }
-    const before = saved.before;
-    const intended: CourseForm = { ...saved.desired, version: latest.version };
-    const fields = new Set([...Object.keys(before), ...Object.keys(intended), ...Object.keys(latest)]);
-    const extend = (form: CourseForm) => Object.fromEntries([...fields].map(field => [field, form[field] ?? ""]));
-    const changes = rebaseTerminalDraft(extend(before), extend(intended), extend(latest));
+    const changes = rebaseCourseForm(saved.before, saved.desired, latest);
     const quiz = (field: string) => field.startsWith("quiz.") || ["quizCount", "passScore", "retries", "completionCond", "rewardEvent"].includes(field);
     const mustChooseQuiz = changes.others.map(String).some(quiz) && changes.mine.map(String).some(quiz);
-    if (mustChooseQuiz) for (const field of fields) if (quiz(field)) changes.value[field] = latest[field] ?? "";
+    if (mustChooseQuiz) for (const field of Object.keys(changes.value)) if (quiz(field)) changes.value[field] = latest[field] ?? "";
     const labels: Record<string, string> = { titleZh: "中文标题", titleEn: "英文标题", titleVi: "越南语标题", bodyZh: "中文正文",
       bodyEn: "英文正文", bodyVi: "越南语正文", category: "分类", format: "形式", difficulty: "难度", reward: "奖励", duration: "时长", version: "版本" };
     const describe = (keys: string[]) => [...new Set(keys.map(field => quiz(field) ? "测验与发奖" : labels[field] ?? field))].join("、");
@@ -1786,7 +1793,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       run: async (reason) => saveCourseDraft(
         actions.updateI7CourseVersion(c.id, row.version, await submittedCourse(spec, { ...form, version: row.version }, row.revision), reason, { courseVersion: row }), `${nexGridBrandText(c.title)} ${row.version} 草稿已更新`,
         () => courseDrafts.consume(session?.adminId, `version-draft:${c.id}:${row.version}`, saved)),
-    }),
+    }, { courseDraft: { spec, form, required } }),
   }; };
   const editCourseVersion = async (c: Course, row: LearningCourseVersionView) => {
     await editorOpening.run(`edit-course-version:${c.id}:${row.version}`, async () => {
@@ -1810,7 +1817,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     facts: <Facts><Fact k="课程">{nexGridBrandText(c.title)}</Fact><Fact k="版本">{row.version}（草稿）</Fact></Facts>,
     amplifies: false,
     run: (reason) => runBackend(actions.deleteI7CourseVersion(c.id, row.version, reason), `${row.version} 草稿已删除`),
-  }, courseVersions);
+  }, { versions: courseVersions });
 
   const versionTarget = (row: LearningCourseVersionView) => ({
     version: row.version, reward: row.payload.rewardNex, title: row.payload.titleZh as string,
@@ -1995,17 +2002,26 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       if (op === "course-draft" || op === "version-draft") {
         const version = op === "version-draft" ? rejected?.version : undefined;
         const nowVersion = version ? conflict.latest?.versions?.find((row) => row.version === version) : undefined;
-        const base: Record<string, unknown> | undefined = version ? nowVersion?.payload : now;
         if (!gone && conflict.latest && version && nowVersion?.status !== "DRAFT") gone = `${version} 已经不是草稿了，不能再改。`;
         if (!gone && conflict.latest && !version && now && !["draft", "ready"].includes(now.status)) gone = `这门课现在是 ${state(now)}，不能再改草稿。`;
-        columns = ["现在", "你填的"];
+        const draft = conflict.requested.courseDraft;
+        if (now && draft && !gone) {
+          const current = toCourse(now);
+          const key = version ? `version-draft:${id}:${version}` : `course-draft:${id}`;
+          const saved = courseDrafts.get(session?.adminId, key);
+          const fresh = nowVersion ? editCourseVersionState(current, nowVersion, saved) : editCrsState(current, saved);
+          const before = mapCourseLanguages(courseFormState(draft.spec), draft.required, "edit");
+          const latestForm = mapCourseLanguages(courseFormState(fresh.spec), draft.required, "edit");
+          const { value: initial } = rebaseCourseForm(before, draft.form, latestForm);
+          rows = courseDiffRows(draft.spec, courseFormState(fresh.spec, "stored"), draft.required)
+            .map(row => conflictRow(String(row.label ?? row.key), row.before, row.after));
+          rebuild = () => {
+            prefill.current = null;
+            setCourseEditor({ ...fresh, initial });
+          };
+        }
         rebuildLabel = "按最新的重新填写";
-        rows = courseContentRows(base, input);
         note = "保存会用你填的整份内容替换现在的草稿；别人改的要留，先在编辑框里补上。";
-        rebuild = course && (!version || nowVersion) ? () => carry() ?? setCourseEditor((current) => {
-          const fresh = version ? editCourseVersionState(course, nowVersion!) : editCrsState(course);
-          return current ? fresh : { ...fresh, initial: courseFormState({ ...fresh.spec, current: courseCurrent(course, version ?? course.v, input) }) };
-        }) : undefined;
       } else if (op.startsWith("i7_course_") || ["course-publish", "version-publish", "version-rollback"].includes(op)) {
         const adjust = op === "i7_course_reward_adjust";
         const firstPublish = op === "i7_course_first_publish" || op === "course-publish";

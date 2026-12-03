@@ -352,12 +352,15 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
   useEffect(() => {
     if (!spec) return;
     setForm(mapCourseLanguages(initial ?? courseFormState(spec), requiredLanguages, "edit"));
+    // 冲突重开会显式传入合并后的草稿；普通读回只改变 spec，不重置输入。
+  }, [initial, specKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!specKey) return;
     setTab("body");
     setLang("zh");
     setTried(false);
     setRetryTouched(false);
-    // 换了编辑对象才重置；同一对象的 spec 引用变化不清掉已填内容。
-  }, [specKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [specKey]);
   const completed = useMemo(() => mapCourseLanguages(form, requiredLanguages, "submit"), [form, requiredLanguages]);
   const missing = useMemo(() => spec ? courseFormMissing(spec, completed) : [], [spec, completed]);
   if (!spec) return null;
