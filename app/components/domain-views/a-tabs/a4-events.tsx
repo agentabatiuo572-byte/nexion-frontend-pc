@@ -1231,7 +1231,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         if (current.status !== "DEAD" || current.deliveryStatus !== "DEAD") throw new Error("A4_ORIGINAL_RESULT_MISMATCH");
         redriveAuditedH3DeadEvent(undefined, current, record);
       }
-    } catch (error) { setDraftErrors(all => ({ ...all, [record.commandKey]: `重新确认没有成功：${displayAdminError(error)}` })); }
+    } catch (error) { setDraftErrors(all => ({ ...all, [record.commandKey]: `重新确认没有成功：${displayAdminReadError(error)}` })); }
   };
   // 按原号查到结论的（清理，以及有原请求出处的其余三类）写在这一行；句子和资金页、J2 的定稿一致。
   const canCloseRetention = canInvestigateECommand("platform_a4_read");
