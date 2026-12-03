@@ -135,7 +135,7 @@ export function H9DeviceRank({ ctx, onData }: { ctx: HCtx; onData: (snapshot: Ra
           const kind = unresolved ? "unknown" : saveIssueKind(cause, ["DEVICE_RANK_VERSION_CONFLICT"], recovering);
           setConflict(kind === "conflict");
           setIssue({ kind, change: changeText, at: command.createdAt });
-          setError(cause instanceof Error ? cause.message : "保存没有得到确定结果。");
+          setError(displayAdminError(cause));
           if (!unresolved) {
             command = undefined;
             if (recovering) { ctx.openActionConfirm(null); await load(); }

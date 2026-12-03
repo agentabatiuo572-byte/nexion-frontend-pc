@@ -7,6 +7,7 @@
 import { CircleCheck, CircleHelp, Hourglass, UserCheck } from "lucide-react";
 import { BlockState, Button, Cell, Panel, StatusTag, Table, TableLoading, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
+import { displayAdminError } from "@/lib/admin/error-messages";
 import { fmtNum } from "@/lib/format";
 import type { FViewCtx } from "./types";
 import type { F1VRankRow } from "@/lib/admin/f1-client";
@@ -63,7 +64,7 @@ export function F1V8Review({ ctx, state, v8, canApprove, onApprove }: {
                     ? <Cell main={<StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。先查询原操作；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>}
                       sub={unknownOverrides.get(row.userId)?.params.targetV === "V8" && unknownOverrides.get(row.userId)?.params.direction === "promote"
                         ? <Button size="sm" onClick={() => onApprove(row, true)}>查看原操作</Button>
-                        : <Button size="sm" onClick={() => void ctx.recoverF1(`f-vrank-override:${row.userId}`, "query").catch(error => ctx.toast(error instanceof Error ? error.message : "原结果没读到"))}>查询原操作</Button>} />
+                        : <Button size="sm" onClick={() => void ctx.recoverF1(`f-vrank-override:${row.userId}`, "query").catch(error => ctx.toast(displayAdminError(error)))}>查询原操作</Button>} />
                     : row.pendingV8Proposal
                     ? <Cell main={<StatusTag tone="progress" icon={Hourglass}>待审批</StatusTag>}
                       sub={row.pendingV8ProposalCreatedAt ? <span className="f5-sans">已提交 <ListTime value={row.pendingV8ProposalCreatedAt} /></span> : undefined} />

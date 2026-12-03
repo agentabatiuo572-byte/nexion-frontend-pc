@@ -651,7 +651,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}
       {originalExport.replayRejection && <FReleaseButton label="导出筛选结果" toast={ctx.toast} onRelease={async () => {
-        if (!f5ExportRecovery.releaseRejectedReplay(originalExport)) throw new Error("PENDING_REPLAY_BLOCKED");
+        if (!f5ExportRecovery.releaseRejectedReplay(originalExport)) throw new Error("PENDING_RELEASE_BLOCKED");
         refreshExport(value => value + 1);
       }} />}
     </>,

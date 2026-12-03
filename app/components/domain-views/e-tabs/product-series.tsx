@@ -32,6 +32,8 @@ const errors: Record<string, string> = {
   PRODUCT_SERIES_DUPLICATE_NAME: "已有同名系列，或系列数量已达上限。",
   PRODUCT_SERIES_REVISION_CONFLICT: "系列清单已有更新，请刷新后重新核对。",
   PRODUCT_SERIES_FAMILY_LOCKED: "系列的产能与任务规则创建后不能更改。",
+  // accept() 查到的审批单不是这次的系列修改时抛；A2 读不出回包时抛的是带中文的 A2OutcomeUncertainError，不会落到这里。
+  A2_RESPONSE_UNREADABLE: "按原操作查到的审批单不是这次的系列修改，原记录已保留；请到「操作记录与审批」核对。",
 };
 function seriesError(cause: unknown) {
   const message = cause instanceof Error ? cause.message : "";
