@@ -17,7 +17,7 @@ import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
+import { normalizePurchasePaymentRefundTxid, purchaseMoney, purchasePaymentDecimal, purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
@@ -94,11 +94,14 @@ const feeFields = (method: PurchasePaymentMethod) => FEE_FIELDS.filter(field =>
   !(field === "networkConfirmFeeUsdt" && method === "HDPAY_BANK") && !(field === "minTopupPrincipal" && method !== "HDPAY_BANK"));
 const feeValue = (value: string | null, field: FeeField) => value == null ? "未配置" : `${usdt(value)} ${feeUnit[field]}`;
 const POLICY_CONFLICT = "手续费已被别人改过，本次没有保存。";
+const sameFee = (field: FeeField, left: string | null, right: string | null) => left === right || (
+  field !== "minTopupPrincipal" && purchasePaymentDecimal(left) && purchasePaymentDecimal(right) && purchaseMoney(left) === purchaseMoney(right)
+);
 
 function editedChannels(policy: PurchasePaymentPolicy, draft: PurchasePaymentChannel[]) {
   return draft.filter(row => {
     const saved = policy.channels.find(item => item.paymentMethod === row.paymentMethod);
-    return saved && row.paymentMethod !== CLOSED_METHOD && feeFields(row.paymentMethod).some(field => row[field] !== saved[field]);
+    return saved && row.paymentMethod !== CLOSED_METHOD && feeFields(row.paymentMethod).some(field => !sameFee(field, row[field], saved[field]));
   }).map(channelInput);
 }
 const allowed = (authority: string) => { const session = useAdminAuth.getState().session; return !!session && (session.authorities.includes(authority) || ["superadmin", "super"].includes(session.role)); };
@@ -292,8 +295,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         if (!before) return { ...row };
         const next = { ...row };
         for (const field of feeFields(row.paymentMethod)) {
-          if (row[field] !== before[field]) moved.push(`${methodText[row.paymentMethod]} · ${feeLabel[field]} ${feeValue(before[field], field)} → ${feeValue(row[field], field)}`);
-          if (mine && mine[field] !== before[field]) Object.assign(next, { [field]: mine[field] });
+          if (!sameFee(field, row[field], before[field])) moved.push(`${methodText[row.paymentMethod]} · ${feeLabel[field]} ${feeValue(before[field], field)} → ${feeValue(row[field], field)}`);
+          if (mine && !sameFee(field, mine[field], before[field])) Object.assign(next, { [field]: mine[field] });
         }
         return next;
       });
@@ -473,13 +476,14 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                       return <Td key={field} align={canEdit && policy.constraints ? "left" : "right"}><Cell main={<>{usdt(saved.minTopupPrincipal)} <Explain label="USDT 最低充值金额在哪改" content="USDT 的最低充值金额在「USDT 充值 › 充值与地址设置」改。" /></>} /></Td>;
                     }
                     if (!canEdit || !policy.constraints) return <Td key={field} align="right"><Cell num main={saved[field] == null ? "未配置" : usdt(saved[field])} /></Td>;
-                    const issue = touched || row[field] !== saved[field] ? issues[rowIndex]?.[field] : undefined;
+                    const edited = !sameFee(field, row[field], saved[field]);
+                    const issue = touched || edited ? issues[rowIndex]?.[field] : undefined;
                     return <Td key={field}>
                       <NumberInput aria-label={`${methodText[row.paymentMethod]}${feeLabel[field]}`} aria-invalid={issue ? true : undefined} unit={feeUnit[field]} inputMode={field === "minTopupPrincipal" ? "numeric" : "decimal"}
                         placeholder="未配置" step={field === "minTopupPrincipal" ? 1 : 0.01} value={row[field] ?? ""} disabled={closed || busy || policyPending || policyLoading}
                         onChange={event => { const next = event.target.value; setDraft(current => current.map(item => item.paymentMethod === row.paymentMethod ? { ...item, [field]: next === "" && !saved.configured && field !== "minTopupPrincipal" ? null : next } : item)); }} />
                       {issue ? <div className="rd-form-error" role="alert">{issue}</div>
-                        : row[field] !== saved[field] && <div className="rd-note">现在 {saved[field] == null ? "未配置" : usdt(saved[field])}</div>}
+                        : edited && <div className="rd-note">现在 {saved[field] == null ? "未配置" : usdt(saved[field])}</div>}
                     </Td>;
                   })}
                 </tr>;
