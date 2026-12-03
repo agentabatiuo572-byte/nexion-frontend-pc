@@ -416,7 +416,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     detail: <>只有已归档、且没有任何披露版本用到的适用范围可以删除。</>,
     confirmTone: "danger",
     effect: irreversibleApproval,
-    confirmLabel: "提交删除审批",
+    confirmLabel: "提交审批",
     statedBrief: { impact: `批准后这个适用范围从目录删除，代码 ${item.code} 不能再次使用。`, check: "确认这个适用范围不再需要，理由写清依据或工单号。" },
     facts: <Facts><Fact k="适用范围">{item.code} · {item.name}</Fact><Fact k="状态">{statusZh(item.status)}</Fact></Facts>,
     run: async (reason) => {
