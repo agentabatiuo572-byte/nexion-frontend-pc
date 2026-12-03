@@ -1523,7 +1523,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const lockSummary = baselineCurrent("lock_short_cnt") && baselineCurrent("lock_short_min") ? `连续输错 ${baselineCurrent("lock_short_cnt")} 次锁 ${baselineCurrent("lock_short_min")} 分钟` : "锁定规则没有读到";
   const pending = stats?.pendingAcctTickets;
 
-  const creations = pendingOperations.filter(record => record.intent.kind === "create");
+  const creations = recoveryOperations.filter(record => record.intent.kind === "create");
   const conclusion = !stats
     ? { state: "warn" as const, text: "账号统计没有读到，有效的超级管理员人数这部分没有判断", hint: "点「刷新」重读。" }
     : governanceFrozen
