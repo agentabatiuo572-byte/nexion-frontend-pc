@@ -7,6 +7,7 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRememberedMenuHref } from "./console-menu";
 import { usePathname } from "next/navigation";
 import type { SupportPendingCount } from "./use-service-badges";
 import { PanelLeftClose, PanelLeftOpen, LayoutGrid } from "lucide-react";
@@ -49,6 +50,7 @@ export function Sidebar({
   onMobileOpenChange?: (open: boolean) => void;
 }) {
   const pathname = usePathname();
+  const savedHref = useRememberedMenuHref();
   const navRef = useRef<HTMLElement>(null);
   // 用户主动滚动(wheel/touch)时记录 nav scrollTop;Next.js 导航 scroll-to-top 是 programmatic,
   // 不走 onWheel,故不会被覆盖。pathname 变后双 rAF 等 Next.js 滚完再恢复,避免点后排菜单后侧栏跳回顶。
@@ -145,7 +147,7 @@ export function Sidebar({
           if (collapsed) {
             return (
               <Link
-                href="/"
+                href={savedHref("/")}
                 prefetch={false}
                 onClick={() => setExpanded([])}
                 title="今日概览"
@@ -159,7 +161,7 @@ export function Sidebar({
           }
           return (
             <Link
-              href="/"
+              href={savedHref("/")}
               prefetch={false}
               onClick={() => setExpanded([])}
               className="rd-nav-item"

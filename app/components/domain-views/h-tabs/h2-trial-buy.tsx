@@ -4,6 +4,7 @@
  * 免费试用设置 ·「可购买设备」分区（PLAN 第三节，画板 01–11）：用户除了自己领的试用设备，还能用试用抵扣金买哪些设备。
  * 后台只保存「其他可购买设备」；读取结果里没有这块数据时整块不显示，页面和以前一样。
  */
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { CircleDot, Coins, Eye, EyeOff, Info, Package, PackageX, Plus, SlidersHorizontal, X } from "lucide-react";
@@ -334,7 +335,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
 
   const dirty = !!draftBase && changed;
   const leaveThen = useCallback((next: () => void) => {
-    if (leaving || ctx.currentActionConfirm()) return;
+    if (leaving || ctx.currentActionConfirm()) { cancelPageDeparture(next); return; }
     afterLeave.current = next;
     setLeaving(true);
   }, [ctx, leaving]);
@@ -347,7 +348,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     setEdits(Object.fromEntries(items.map((item) => [item.productNo, editFrom(item.pricing ?? FOLLOW_ALL)]))); setEditing([]); setTouched([]);
   };
   const closeDrawer = () => { afterLeave.current = undefined; setLeaving(false); setDraftBase(undefined); };
-  const continueEditing = () => { afterLeave.current = undefined; setLeaving(false); };
+  const continueEditing = () => { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; setLeaving(false); };
   // 关闭、Esc、点抽屉外、取消：有改动先问（OP-29）。
   const leaveDrawer = () => { if (leaving) continueEditing(); else if (changed) { afterLeave.current = undefined; setLeaving(true); } else closeDrawer(); };
   const discard = () => { const next = afterLeave.current; closeDrawer(); next?.(); };
@@ -509,11 +510,13 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         });
       }
       if (outcome.kind === "rejected") {
+        cancelPageDeparture(afterLeave.current);
         const message = buyListRejection(outcome, base.items, added);
         setRejected(message);
         throw rejection(message);
       }
       if (outcome.kind === "unknown") {
+        cancelPageDeparture(afterLeave.current);
         closeDrawer();
         ctx.toast(UNKNOWN_TOAST, "warn");
         return;
@@ -561,6 +564,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
 
   replayReview.current = ({ before, added, removed, wanted }, latest, defaults, targetNo) => {
     const review = rebaseBuyEdits(latest, before, added, removed, wanted);
+    cancelPageDeparture(afterLeave.current);
     afterLeave.current = undefined;
     setLeaving(false);
     setLastReason("");
@@ -577,7 +581,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
 
   const openConfirm = () => {
     if (!canWrite || !draftBase || draftBlock) return;
-    if (!leaving) afterLeave.current = undefined;
+    if (!leaving) { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; }
     setLeaving(false);
     const wanted = pricing ? Object.fromEntries(picked.map((no) => [no, wantedOf(no)])) : undefined;
     if (list && list.version !== draftBase.version) {

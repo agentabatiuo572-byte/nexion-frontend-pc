@@ -1,4 +1,5 @@
 "use client";
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { warrantyMonths } from "@/lib/admin/warranty-months";
 import { Boxes, ImageIcon } from "lucide-react";
@@ -241,8 +242,8 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.nonce, actor, canReadE2, refreshPreview]);
   const guardActive = !!request && (dirty || mediaBusy || !!mediaPending || busy);
-  useNavigationLeaveGuard(guardActive, ({ resume }) => {
-    if (busy || mediaBusy || uploadBusy.current || leave || leaveResume.current) return;
+  useNavigationLeaveGuard(guardActive, ({ resume, cancel }) => {
+    if (busy || mediaBusy || uploadBusy.current || leave || leaveResume.current) { cancel(); return; }
     leaveResume.current = resume;
     setLeave("leave");
   });
@@ -441,8 +442,8 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
     return true;
   };
   const review = () => { reviewDraft(form, original, media); };
-  const stay = () => { leaveResume.current = undefined; setLeave(null); };
-  const discard = () => { const resume = leaveResume.current; stay(); onClose(); resume?.(); };
+  const stay = () => { cancelPageDeparture(leaveResume.current); leaveResume.current = undefined; setLeave(null); };
+  const discard = () => { const resume = leaveResume.current; leaveResume.current = undefined; setLeave(null); onClose(); resume?.(); };
   const close = () => { if (busy || mediaBusy) return; if (dirty) setLeave("leave"); else onClose(); };
   const copyErrors = productCopyErrors(form, draft);
   const displaySoldBaseError = displayControlsSupported ? validateSkuDisplaySoldBase(form.displaySoldBase) : undefined;

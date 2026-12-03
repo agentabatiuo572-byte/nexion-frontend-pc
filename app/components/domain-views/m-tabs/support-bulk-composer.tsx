@@ -100,7 +100,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   // 离开会丢的：名单、推荐、图片、理由。文案和用途存在本标签页（nexion-bulk-draft），关了还在；原操作待确认、已在看结果时没有要丢的。
   const lost=pending||step===4?[]:[...(selected.size||selection?["已选客户"]:[]),...(choice?[choice.kind==="SKU"?"推荐商品":"页面链接"]:[]),...(image?["图片"]:[]),...(reason.trim()?["操作理由"]:[])];
   // 有要丢的内容时先在同一个框里问（OP-29；框上不再叠框，PG-38）：继续编辑、放弃改动，或走原来的提交路径「提交群发后继续」。
-  const [leaving,setLeaving]=useState<{action:string;then:()=>void;returnTo:()=>HTMLElement|null}|null>(null);
+  const [leaving,setLeaving]=useState<{action:string;then:()=>void;cancel?:()=>void;returnTo:()=>HTMLElement|null}|null>(null);
   const asking=lost.length?leaving:null;
   const stayButton=useRef<HTMLButtonElement>(null),submitButton=useRef<HTMLButtonElement>(null),cancelButton=useRef<HTMLButtonElement>(null),reasonRef=useRef<HTMLTextAreaElement>(null),wasAsking=useRef<typeof asking>(null);
   // 内容不全时不能进第 3 步；「下一步：确认名单」和离开提示的「提交群发后继续」用同一个原因。
@@ -109,10 +109,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const selectionExpired=Boolean(selection&&Date.parse(selection.expiresAt)<=Date.now());
   const leaveSubmitBlocked=step===1?"名单还没确定":selectionExpired?"名单已过期，请返回选人重新核对":step===2?contentBlocked:undefined;
   // 选了「提交群发后继续」时记下原来的离开动作，提交成功拿到批次才做；没做成就作废。
-  const afterSubmit=useRef<{then:()=>void;returnTo:()=>HTMLElement|null;submitted?:boolean}|null>(null);
-  useNavigationLeaveGuard(scopeOwner===scopeKey&&(lost.length>0||busy||uploading), ({resume}) => {
+  const afterSubmit=useRef<{then:()=>void;cancel?:()=>void;returnTo:()=>HTMLElement|null;submitted?:boolean}|null>(null);
+  useNavigationLeaveGuard(scopeOwner===scopeKey&&(lost.length>0||busy||uploading), ({resume,cancel}) => {
     const from=document.activeElement;
-    setLeaving({action:"放弃改动并返回",then:()=>{onClose();resume();},returnTo:()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current});
+    setLeaving({action:"放弃改动并返回",then:()=>{onClose();resume();},cancel,returnTo:()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current});
+    afterSubmit.current?.cancel?.();
     afterSubmit.current=null;
   }, {allowOverModal:()=>!asking&&!busy&&!uploading&&!releaseView});
   // 下一次画完后焦点要去的地方（按顺序取第一个看得见、能用的）。
@@ -123,10 +124,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   // 提交成功（拿到批次）才做原来的离开：关群发框或打开所选批次。第 3 步返回、取消、提交失败或结果未知时作废，留在群发框（OP-29）。
   useLayoutEffect(()=>{const next=afterSubmit.current;if(!next)return;
     if(step===4&&job&&!pending&&next.submitted){afterSubmit.current=null;focusNext.current=()=>[next.returnTo(),cancelButton.current];ctx.toast("已提交群发，结果在「圈选群发 › 已提交批次」查看。","success");next.then();return;}
-    if(step!==3||submitFailed||(pending&&!busy))afterSubmit.current=null;
+    if(step!==3||submitFailed||(pending&&!busy)){next.cancel?.();afterSubmit.current=null;}
   },[step,job,pending,busy,submitFailed]);
   // 问的时候按 Esc 就是继续编辑（框填过内容时弹窗自己不接 Esc）；开着「提交群发后继续」的原因气泡时先交给气泡（CP-66）。
-  useEffect(()=>{if(!asking)return;const esc=(event:KeyboardEvent)=>{if(event.key!=="Escape"||event.isComposing||document.querySelector('[data-radix-popper-content-wrapper] > :not([data-state="closed"])'))return;event.preventDefault();event.stopPropagation();setLeaving(null);};window.addEventListener("keydown",esc,true);return()=>window.removeEventListener("keydown",esc,true);},[asking]);
+  const cancelLeave=()=>{asking?.cancel?.();setLeaving(null);};
+  useEffect(()=>{if(!asking)return;const esc=(event:KeyboardEvent)=>{if(event.key!=="Escape"||event.isComposing||document.querySelector('[data-radix-popper-content-wrapper] > :not([data-state="closed"])'))return;event.preventDefault();event.stopPropagation();cancelLeave();};window.addEventListener("keydown",esc,true);return()=>window.removeEventListener("keydown",esc,true);},[asking]);
   // 解除内容打开时焦点进这块；取消回到点的「核实后解除」，解除后那个按钮不在了，交给「取消」（OP-46）。
   useLayoutEffect(()=>{const before=wasReleasing.current;wasReleasing.current=releaseOpen;if(releaseOpen&&!before)releaseBox.current?.focus();else if(!releaseOpen&&before)mFocusTarget(releaseFrom.current,cancelButton.current)?.focus();},[releaseOpen]);
   // 原操作已不在待核实（换了身份、查到了结论）就收起解除内容，不留着旧的。
@@ -535,10 +537,10 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   // 名单读取失败时名单区自己写错误卡和「重试」（ST-34、ST-35），框顶不再重复同一句（DT-12）；名单区看不见时仍写在框顶。
   const listFailed=step===1&&!createBlocked&&!historyOpen&&previewList!=="selected"&&!query&&Boolean(error)&&!previewDenied;
   const leave=(action:string,then:()=>void,returnTo:()=>HTMLElement|null)=>{afterSubmit.current=null;if(!lost.length){then();return;}setLeaving({action,then,returnTo});};
-  const requestClose=()=>{if(releaseView){releaseView.cancel();return;}if(asking){setLeaving(null);return;}if(picking){closePicker.current?.();return;}const from=document.activeElement;leave("放弃改动并返回",onClose,()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current);};
+  const requestClose=()=>{if(releaseView){releaseView.cancel();return;}if(asking){cancelLeave();return;}if(picking){closePicker.current?.();return;}const from=document.activeElement;leave("放弃改动并返回",onClose,()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current);};
   // 提交群发后继续：收起提示和已提交批次，第 2 步进第 3 步（同「下一步：确认名单」），焦点落到操作理由。
-  const submitThenLeave=()=>{if(!asking)return;afterSubmit.current={then:asking.then,returnTo:asking.returnTo};focusNext.current=()=>[reasonRef.current];wasAsking.current=null;setLeaving(null);setHistoryOpen(false);if(step===2){setStep(3);setAck(false);setPreviewList("included");}};
-  const leaveFooter=asking&&<><Button className="rd-leave-discard" variant="danger-outline" onClick={()=>{const then=asking.then;wasAsking.current=null;setLeaving(null);then();}}>{asking.action}</Button><Button ref={stayButton} onClick={()=>setLeaving(null)}>继续编辑</Button><Button ref={submitButton} variant="primary" disabledReason={leaveSubmitBlocked} onClick={submitThenLeave}>提交群发后继续</Button></>;
+  const submitThenLeave=()=>{if(!asking)return;afterSubmit.current={then:asking.then,cancel:asking.cancel,returnTo:asking.returnTo};focusNext.current=()=>[reasonRef.current];wasAsking.current=null;setLeaving(null);setHistoryOpen(false);if(step===2){setStep(3);setAck(false);setPreviewList("included");}};
+  const leaveFooter=asking&&<><Button className="rd-leave-discard" variant="danger-outline" onClick={()=>{const then=asking.then;wasAsking.current=null;setLeaving(null);then();}}>{asking.action}</Button><Button ref={stayButton} onClick={cancelLeave}>继续编辑</Button><Button ref={submitButton} variant="primary" disabledReason={leaveSubmitBlocked} onClick={submitThenLeave}>提交群发后继续</Button></>;
   return <><Modal title={releaseView?"解除原操作记录":asking?"有未保存的修改":"圈选客户群发"} icon={releaseView||asking?"shield":"users"} wide busy={busy||uploading} dirty={releaseView?releaseVerified:!asking&&!picking&&lost.length>0} inputScope={releaseView?"release":"compose"} onClose={requestClose} footer={releaseView?releaseView.footer:asking?leaveFooter:<div className="m-admin-toolbar"><Button ref={cancelButton} disabled={busy||uploading} disabledReason={uploading?"图片正在上传，上传完再关闭":undefined} onClick={requestClose}>{step===4?"知道了":"取消"}</Button>{!historyOpen&&<>{step>1&&step<4&&!pending&&!picking&&<Button disabled={busy} disabledReason={uploading?"图片正在上传，上传完再返回":undefined} onClick={()=>setStep(n=>n-1)}>上一步</Button>}{step===1&&!createBlocked&&<Button variant="primary" disabledReason={!selected.size?"先勾选客户":undefined} disabled={busy||previewDenied||Boolean(pending)} onClick={()=>void freeze()}>{busy?"核对名单…":"下一步：编写内容"}</Button>}{step===2&&!picking&&<Button variant="primary" disabledReason={contentBlocked} onClick={()=>{setStep(3);setAck(false);setPreviewList("included");}}>下一步：确认名单</Button>}{step===3&&!pending&&<Button variant="primary" disabled={busy} disabledReason={!ready&&!busy?(selectionExpired?"名单已过期，请返回选人重新核对":"先写操作理由并勾选核对"):undefined} onClick={()=>void submit()}>{busy?"提交中…":"确认提交群发"}</Button>}</>}{pending&&notReceived&&!isRetryExpired(pending)&&!pending.readOnlyRecovery&&!pending.replayRejection&&<Button disabled={busy} disabledReason={retryRecipientBlock} onClick={()=>void submit(true,true)}>按原操作重试</Button>}{pending&&<Button variant="primary" disabled={busy} onClick={()=>void submit(true)}>查询原操作</Button>}</div>}>
     {releaseView&&<section ref={releaseBox} className="m-bulk-release" tabIndex={-1} aria-label="解除原操作记录" onInput={e=>e.stopPropagation()}>{releaseView.body}{releaseEscHint&&<p className="rd-note" role="status">已勾选核实，按 Esc 不会返回；要返回请点「取消」。</p>}</section>}{asking&&<p>{lost.join("、")}不会保留{text.trim()?"；文案留在本标签页，下次打开还在":""}。</p>}{asking&&leaveSubmitBlocked&&<Notice tone="warn">现在不能提交：{leaveSubmitBlocked}。</Notice>}<div hidden={Boolean(asking||releaseView)}><div className="ui-support-workflow ui-support-contact-picker rd-stack"><Steps label="群发步骤" items={["圈选客户","编写内容","确认提交","逐客结果"].map((title,index) => ({ label: title, state: step > index + 1 ? "done" as const : step === index + 1 ? submitFailed && step === 3 ? "failed" as const : "current" as const : "todo" as const }))}/><p className="rd-sr-only" role="status">第 {step} 步：{["","圈选客户","编写内容","确认提交","逐客结果"][step]}</p>{error&&!listFailed&&!(pending&&isRetryExpired(pending)&&error===RETRY_EXPIRED_TEXT)&&<Notice tone={pending?"warn":"danger"}>{error}</Notice>}{uploadPending && !uploading && <Notice tone="warn">原图片上传结果未知。请选择同一张图片后按原操作重试；超过图片有效期或 24 小时，请联系管理员核对。</Notice>}
     <div className="m-bulk-steps rd-stack" hidden={historyOpen}>

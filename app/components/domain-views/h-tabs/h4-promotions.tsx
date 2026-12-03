@@ -203,7 +203,7 @@ export default function H4Promotions({ ctx, legacy }: {
         </div>
     </>;
     return edit.provide(<div className="h4-page" data-promotion-screen={screen}>
-    <PageHeader pageId="H4" title={heading[0]} summary={heading[1]} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
+    <PageHeader pageId="H4" useMenuName={screen === "list"} title={heading[0]} summary={heading[1]} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
         actions={<>{screen !== 'list' && can('growth_promotion_policy_read') && catalog.data && <Button onClick={() => setPoliciesOpen(true)}>政策与原业务协议</Button>}{screen === 'list' && listTab === 'promotions' && <Button variant="primary" icon={<Plus size={14} aria-hidden/>} disabledReason={!can('growth_promotion_edit') ? '没有新建活动的权限' : !catalog.data ? '活动目录还没读到' : undefined} onClick={() => setCreating(true)}>新建活动</Button>}</>}/>
     {screen !== 'list' && activity?.deleted && <Notice tone="warn" title="活动已删除">活动配置仅供历史查阅，不能编辑、复制、试算或重新发布。历史订单和奖励继续履行，仍可查看奖励台账与活动效果。</Notice>}
     <PendingList items={pendingItems} onOpen={setPending}/>

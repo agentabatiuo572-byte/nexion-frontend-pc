@@ -73,14 +73,14 @@ function RoleSwitcher({ role, operator }: { role: AdminRole; operator: string })
     beginLogout();
     try {
       await requestAdminLogout();
-      signOut();
+      signOut(true);
     } catch {
       beginLogoutVerification();
       try {
         const auth = await currentAdminSession();
         if (auth) cancelLogout("退出未完成，请重试");
         else {
-          signOut();
+          signOut(true);
         }
       } catch {
         failLogoutUnknown("退出结果暂无法确认，已停止进入后台");
@@ -274,7 +274,7 @@ export function TopBar({
       style={{ height: "var(--admin-topbar-h)" }}
     >
       <div className="admin-topbar-location flex min-w-0 flex-1 items-center gap-4">
-        <Breadcrumb />
+        <Breadcrumb domains={domains} />
         <SearchBox domains={domains} showHome={b0HasAnyBlock(blocks)} />
       </div>
       <div className="admin-topbar-actions flex shrink-0 items-center gap-2 whitespace-nowrap">

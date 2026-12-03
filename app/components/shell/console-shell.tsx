@@ -23,7 +23,7 @@ import { requestAdminLogout } from "@/lib/admin/logout-request";
 import { ADMIN_SESSION_EXPIRED_EVENT, resetAdminSession } from "@/lib/admin/auth-session";
 import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import { B5_PATH } from "@/lib/admin/risk-feed";
-import { ALL_L2, canAccessResolvedPath, defaultConsolePath, isRedesignedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findByPath, isRedesignedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
@@ -31,7 +31,9 @@ import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { PageTransition } from "./page-transition";
 import { PageTabs } from "./page-tabs";
-import { usePageTabsPlaceholderProps } from "./page-tabs-placeholder";
+import { isPageTabPath, PageTabDetailRead, usePageTabs } from "./use-page-tabs";
+import { ConsoleMenuContext } from "./console-menu";
+import { tabPath } from "@/lib/nav/page-tab-record";
 import { LoginGate } from "./login-gate";
 import { ServicePendingCount, useServicePendingCount } from "./use-service-badges";
 import { Button } from "@/app/components/rd/button";
@@ -92,16 +94,15 @@ function AdminSessionRecoveryGate({ onRetry, onLogout, noAccess = false, error }
 }
 
 /** 直接打开无权页面时主区显示这个，外壳和菜单都还在（PG-22、CP-73）。业务内容不挂载，也就不发请求。 */
-function AdminNoAccessPage({ pathname, landingPath }: { pathname: string; landingPath: string }) {
+function AdminNoAccessPage({ pathname, landingPath, pageName }: { pathname: string; landingPath: string; pageName?: string }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   useEffect(() => titleRef.current?.focus(), [pathname]);
-  const page = ALL_L2.find((item) => pathname === item.path || pathname.startsWith(`${item.path}/`));
   return (
     <RdPage>
       <div className="rd-no-access">
         <span className="rd-no-access-icon"><ShieldOff size={20} aria-hidden /></span>
         <h1 ref={titleRef} tabIndex={-1}>没有这个页面的查看权限</h1>
-        <p>你的账号没有开通{page ? `「${page.name}」` : "这个页面"}，要用这页请联系超级管理员。</p>
+        <p>你的账号没有开通{pageName ? `「${pageName}」` : "这个页面"}，要用这页请联系超级管理员。</p>
         <Link className="rd-btn" data-variant="primary" data-size="md" href={landingPath} prefetch={false}><span className="rd-btn-face">返回有权限的页面</span></Link>
       </div>
     </RdPage>
@@ -146,7 +147,8 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     update(); media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
-  const pathname = usePathname();
+  const pathname = tabPath(usePathname() ?? "/");
+  const main = useRef<HTMLElement>(null);
   useEffect(() => setMobileNavOpen(false), [pathname]);
   const router = useRouter();
 
@@ -202,7 +204,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         confirmAdminSession(auth);
         setBootstrapState("authenticated");
       } else {
-        signOut();
+        signOut(useAdminAuth.getState().logoutUnknown);
         setBootstrapState("anonymous");
       }
     } catch {
@@ -221,12 +223,12 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     auth.beginLogout();
     try {
       await requestAdminLogout();
-      signOut();
+      signOut(true);
     } catch {
       auth.beginLogoutVerification();
       try {
         if (await currentAdminSession()) auth.cancelLogout("退出未完成，请重试。");
-        else signOut();
+        else signOut(true);
       } catch {
         auth.failLogoutUnknown("退出结果暂无法确认，请重新校验登录状态。");
       }
@@ -419,13 +421,15 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes, session?.supportScopedReader);
   // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
   const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
-  const canStayHome = !justLoggedIn && b0HasAnyBlock(blocks);
+  const canSeeHome = b0HasAnyBlock(blocks);
+  const canStayHome = !justLoggedIn && canSeeHome;
   const shouldRedirectHome = pathname === "/" && landingPath !== null && landingPath !== "/" && !canStayHome;
   const denied = !canAccessResolvedPath(domains, pathname)
     || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;
   const redirecting = isAuthenticated && landingPath !== null && shouldRedirectHome;
-  // PLACEHOLDER(tabs-logic): 标签的数据和回调，Codex 接真实逻辑时换掉这一行。
-  const pageTabs = usePageTabsPlaceholderProps({ domains, landingPath: landingPath ?? "/", denied });
+  const confirmedAccount = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown ? session?.adminId : undefined;
+  const pageTabs = usePageTabs({ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied, main });
+  const menu = findByPath(pathname, domains)?.l2;
 
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || landingPath === null) return;
@@ -441,6 +445,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     shouldRedirectHome,
   ]);
 
+  if (!isPageTabPath(pathname)) return <>{children}</>;
   if (logoutPending) return <AdminLogoutGate />;
   if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
   if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
@@ -452,9 +457,9 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   if (redirecting) return <AdminRouteRedirectGate />;
 
   return (
-    <>
+    <ConsoleMenuContext.Provider value={{ current: menu, rememberedHrefs: pageTabs.rememberedHrefs }}>
     <div
-      key={sessionKey}
+      key={session?.adminId}
       className="grid h-screen w-screen overflow-clip"
       data-royalty-shell={pathname === "/network/royalty" ? "" : undefined}
       style={{
@@ -486,9 +491,10 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
         />
       </div>
       <div style={{ gridColumn: 2, gridRow: 2, minWidth: 0 }}>
-        <PageTabs {...pageTabs} />
+        <PageTabs {...pageTabs.props} />
       </div>
       <main
+        ref={main}
         className={legacyPage && !denied ? "rd-legacy" : undefined}
         data-theme={legacyPage && !denied ? "dark" : undefined}
         style={{
@@ -506,13 +512,19 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
           <ServicePendingCount.Provider value={servicePending}>
-            <PageTransition><Fragment key={zoneKey}>{denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} /> : children}</Fragment></PageTransition>
+            <PageTransition>
+              <Fragment key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}`}>
+                <PageTabDetailRead.Provider value={pageTabs.detailRead}>
+                  {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes)} /> : children}
+                </PageTabDetailRead.Provider>
+              </Fragment>
+            </PageTransition>
           </ServicePendingCount.Provider>
         </div>
       </main>
     </div>
-    {/* 放在 key 外面：权限一变上面整棵重挂，提示要留着。 */}
+    {/* 独立于业务内容，权限变化和页面重开后仍保留提示。 */}
     <PermissionDeniedToast />
-    </>
+    </ConsoleMenuContext.Provider>
   );
 }

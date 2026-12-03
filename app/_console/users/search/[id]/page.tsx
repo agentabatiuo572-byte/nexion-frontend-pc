@@ -5,7 +5,9 @@
  * 读取范围分开：客服走 support-workbench，隐藏处理入口和写动作，支付安全解除是唯一例外（W05）。
  * 页面只消费后端聚合的 360 画像和操作接口，缺的区块不显示，权限裁剪不靠前端补造（C1-P10）。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
+import { tabPath } from "@/lib/nav/page-tab-record";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Cpu, FileClock, Lock, Network, RefreshCcw, ShieldAlert, ShieldCheck, Snowflake, UserCog, UsersRound, Wallet, type LucideIcon } from "lucide-react";
@@ -969,6 +971,16 @@ export default function UserDetailPage() {
   const userNo = asText(profile?.userNo ?? summary.userNo);
   const nickname = asText(profile?.nickname, "用户详情");
   const displayNickname = userNicknameText(nickname, profile?.phoneMasked);
+  const reportTabRead = useContext(PageTabDetailRead);
+  useEffect(() => {
+    if (!pathname) return;
+    const path = tabPath(pathname);
+    if (detailKey !== readKey || loading) reportTabRead(path, { state: "loading" });
+    else if (denied) reportTabRead(path, { state: "denied" });
+    else if (error || !profile || !c3UserId) reportTabRead(path, { state: "error" });
+    else reportTabRead(path, { state: "ready", objectId: c3UserId, code: userNo,
+      nickname: profile.nickname?.trim() ? displayNickname : undefined });
+  }, [pathname, detailKey, readKey, loading, denied, error, c3UserId, userNo, profile, displayNickname, reportTabRead]);
   const hasDetail = detail !== null;
   const staleWriteReason = detailKey === readKey && hasDetail && referralError ? STALE_PROFILE_WRITE_BLOCK : undefined;
   // 挡不挡写和原来一样（资料旧了或推荐团队在重读）；只有原因的说法按在途与否换（R30）。

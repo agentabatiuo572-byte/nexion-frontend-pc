@@ -1086,7 +1086,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       explain={hidden.length ? <><p>{hidden.length > 1 ? "你的账号看不到这几列，已隐藏：" : "你的账号看不到这一列，已隐藏："}</p><p>{hidden.join("、")}</p></> : undefined}
       actions={<ColumnPicker columns={pickerColumns} />}>
       {/* C1 这张表列多：单元格用紧凑档（6/5），1440 不横滚（ST-03、ST-75）；字号按 ST-76 主次分档。 */}
-      <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} density="compact" className="c1-list">
+      <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={listLoading || overviewLoading ? "" : undefined} density="compact" className="c1-list">
         <thead><tr>{gapped("th", [
           <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
           <Th key="status" className="c1-col-short">状态 · 等级</Th>,

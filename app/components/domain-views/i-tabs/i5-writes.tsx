@@ -26,7 +26,7 @@ import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { updatePrivacyPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
 import { usePropose } from "@/lib/admin/use-propose";
 import { useReach } from "@/lib/nav/use-reach";
-import { pageNavigation, registerNavigationGuard, type LeaveIntent, type PageNavigation } from "@/lib/nav/leave-navigation";
+import { pageNavigation, registerNavigationGuard, type LeaveIntent, type PageDeparture, type PageNavigation } from "@/lib/nav/leave-navigation";
 import type { ActionConfirmReq, ICtx } from "./types";
 import type { LegacyHistoryCursor } from "@/lib/nav/legacy-history";
 import { canInvestigateECommand, eCommandClosureOffer, eCommandSettled, type ECommandEvidence } from "@/lib/admin/e-command-investigation";
@@ -220,7 +220,8 @@ type BrowserNavigation = EventTarget & {
 };
 type LeaveSave = { blocked?: string; run: (saved: () => void) => void };
 type LeaveDecision = {
-  resume: () => void;
+  resume: PageDeparture;
+  cancel: () => void;
   discardOthers: () => void;
   saveOthers: (saved: () => void) => void;
   saveBlocked?: string;
@@ -241,10 +242,11 @@ function leaveModalBlocksNavigation(editor = [...leaveEditors].at(-1)) {
   return !!editor && !!document.querySelector('.rd-modal[data-state="open"]') && !editor.allowOverModal?.();
 }
 
-function askToLeave(resume: () => void, intent?: LeaveIntent) {
+function askToLeave(resume: () => void, intent?: LeaveIntent, cancel = () => {}) {
   const editors = [...leaveEditors];
   const editor = editors.pop();
-  if (!editor || leaveModalBlocksNavigation(editor)) return;
+  if (!editor) { resume(); return; }
+  if (leaveModalBlocksNavigation(editor)) { cancel(); return; }
   const saves = editors.flatMap(other => other.getSave?.() ?? []);
   const saveNext = (index: number, saved: () => void) => {
     const save = saves[index];
@@ -252,7 +254,8 @@ function askToLeave(resume: () => void, intent?: LeaveIntent) {
     else saved();
   };
   editor.ask({
-    resume,
+    resume: Object.assign(resume, { cancel }),
+    cancel,
     discardOthers: () => editors.forEach(other => other.discard?.()),
     saveOthers: saved => saveNext(0, saved),
     saveBlocked: saves.find(save => save.blocked)?.blocked,
@@ -491,7 +494,11 @@ function guardNavigation(router: ReturnType<typeof useRouter>) {
     nexionHistoryCursor?: LegacyHistoryCursor;
   };
   const stopHistory = navigation ? guardHistory(navigation) : nexionHistoryCursor && guardLegacyHistory(nexionHistoryCursor);
-  const ask = (navigate: PageNavigation, intent?: LeaveIntent) => askToLeave(() => resumePageNavigation(navigate), intent);
+  const ask = (navigate: PageNavigation, intent?: LeaveIntent, cancel?: () => void) =>
+    askToLeave(() => {
+      if (intent === "refresh") navigate();
+      else resumePageNavigation(navigate);
+    }, intent, cancel);
   const unregister = registerNavigationGuard(ask, leaveModalBlocksNavigation);
   const intercept = (event: MouseEvent) => {
     const link = leaveLink(event);
@@ -537,7 +544,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
   const navigation = useRef<LeaveDecision | null>(null);
   const save = useRef<LeaveSave | undefined>(undefined);
   useNavigationLeaveGuard(dirty || preparingSave || phase === "saving", decision => {
-    if (asking || nextAction.current || preparingSave) return;
+    if (asking || nextAction.current || preparingSave) { decision.cancel(); return; }
     navigation.current = decision;
     nextAction.current = decision.resume;
     setPhase("asking");
@@ -551,11 +558,12 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
     } };
     return () => { switcher.current = null; };
   }, [asking, dirty, close, preparingSave, switcher]);
-  const stay = () => {
+  const resetDecision = () => {
     navigation.current = null;
     nextAction.current = null;
     setPhase("editing");
   };
+  const stay = () => { navigation.current?.cancel(); resetDecision(); };
   return {
     asking,
     keepDraftForLeaveLink,
@@ -568,7 +576,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
     discard: () => {
       const next = nextAction.current;
       navigation.current?.discardOthers();
-      stay();
+      resetDecision();
       close();
       next?.();
     },
@@ -578,8 +586,11 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
       const decision = navigation.current;
       const ownsTarget = retainSave && next !== null;
       if (ownsTarget) setPhase("saving");
-      else stay();
-      const cancel = () => { if (ownsTarget && nextAction.current === next) stay(); };
+      else resetDecision();
+      const cancel = () => {
+        decision?.cancel();
+        if (ownsTarget && nextAction.current === next) resetDecision();
+      };
       const saved = () => {
         if (ownsTarget && nextAction.current !== next) return;
         // 保存成功后另一份草稿还没存（A3 两类内容）：不直接走，重新问一次（A3QI-F03）。
@@ -589,7 +600,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
           setPhase("asking");
           return;
         }
-        const continueNavigation = () => { cancel(); next?.(); };
+        const continueNavigation = () => { if (ownsTarget) resetDecision(); next?.(); };
         if (decision) decision.saveOthers(continueNavigation);
         else continueNavigation();
       };

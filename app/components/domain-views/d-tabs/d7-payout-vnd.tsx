@@ -1,4 +1,5 @@
 "use client";
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal, currentRecoveryActor } from "@/lib/admin/abe-recovery-access";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -396,6 +397,8 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       };
     });
   };
+
+  const cancelLeave = () => { cancelPageDeparture(leaving?.then); setLeaving(null); };
 
   const closeAfterWrite = () => {
     setLeaving(null);
@@ -1045,8 +1048,8 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       </Drawer>
 
       {leaving && draft && (
-        <Modal title="还有没提交的修改" icon={PencilLine} onClose={() => setLeaving(null)} footer={<>
-          <Button onClick={() => setLeaving(null)}>继续编辑</Button>
+        <Modal title="还有没提交的修改" icon={PencilLine} onClose={cancelLeave} footer={<>
+          <Button onClick={cancelLeave}>继续编辑</Button>
           <Button onClick={() => { const then = leaving.then; setLeaving(null); setEditing(null); then?.(); }}>放弃改动</Button>
           <Button variant="primary" disabledReason={draft.submitBlock} onClick={() => { const then = leaving.then; setLeaving(null); submit(false, then); }}>
             {draft.amplifies ? "提交审批后继续" : "保存并立即生效"}
