@@ -259,6 +259,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const { toast } = ctx;
   const leaveGuard = useH4EditGuard();
   const adminId = useAdminAuth(state => state.session?.adminId);
+  const canReadPromotion = useAdminAuth(state => state.session?.authorities.includes("growth_promotion_read"));
   const release = useVerifiedRelease(toast);
   const activeRecovery = useRef<{ key: string; request: ActionConfirmReq } | null>(null);
   const ownsRetry = (record: H4Command) => activeRecovery.current?.key === record.commandKey
@@ -1544,7 +1545,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     activeRecovery.current = { key: record.commandKey, request };
     ctx.openActionConfirm(request);
   };
-  const hiRecords = pendingH4Commands().filter(r => !r.asset && (!r.acknowledged || "proposal" in r.request));
+  const hiRecords = pendingH4Commands().filter(r => (canReadPromotion || !isH4MediaCommand(r)) && !r.asset && (!r.acknowledged || "proposal" in r.request));
   const nextExpiry = hiRecords.filter(record => !isRetryExpired(record)).reduce((at, record) => Math.min(at, record.expiresAt), Infinity);
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
@@ -1556,7 +1557,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const waiting = hiRecords.filter(pendingTicket).length;
   const known = hiRecords.filter(record => record.rejectedReceipt || record.approvalTicket && record.approvalTicket.status !== "pending").length;
   const unknownCount = hiRecords.length - waiting - known;
-  const confirmed = confirmedH4Saves();
+  const confirmed = confirmedH4Saves().filter(record => canReadPromotion || !isH4MediaCommand(record));
   const released = h4ReleasedReads();
   const raffleChecks = confirmed.filter(h4RaffleSaveNeedsVerification);
   const savedUnread = confirmed.filter(record => !h4RaffleSaveNeedsVerification(record));

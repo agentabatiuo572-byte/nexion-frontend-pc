@@ -6,7 +6,7 @@ import type { HCtx } from './types';
 import type { Catalog, CommandReceipt, Promotion, PromotionListItem, PromotionPage, Template } from '@/lib/admin/promotion-types';
 import { pendingPromotionCommands, promotionRead, type PendingPromotion } from '@/lib/admin/promotion-client';
 import { isDeletablePromotion, promotionDeleteBody } from '@/lib/admin/activity-delete';
-import { pendingH4Commands, h4CommandHasPendingTicket, recoveredH4Uploads, acknowledgeH4Upload, type H4Command } from '@/lib/admin/h4-mutations';
+import { pendingH4Commands, h4CommandHasPendingTicket, isH4MediaCommand, recoveredH4Uploads, acknowledgeH4Upload, type H4Command } from '@/lib/admin/h4-mutations';
 import { displayAdminError } from '@/lib/admin/error-messages';
 import { emptyDraft, dateInput, utcInput } from '@/lib/admin/promotion-form';
 import { useAdminAuth } from '@/lib/store/admin-auth';
@@ -56,7 +56,7 @@ export default function H4Promotions({ ctx, legacy }: {
     const [filters, setFilters] = useState({ query: '', category: '', template: '', state: '', from: '', to: '', timezone: 'Asia/Tokyo', sort: 'UPDATED_DESC' }), [query, setQuery] = useState<Record<string, string | number>>({ limit: 20 }), [previous, setPrevious] = useState<Array<Record<string, string | number>>>([]);
     const [discardedEditor, setDiscardedEditor] = useState(0);
     const [selectedTab, setSelectedTab] = useState<ListTab | null>(null), tabIds = useTabIds();
-    const canReadPromotion = ctx.can('growth_promotion_read');
+    const canReadPromotion = session?.authorities.includes('growth_promotion_read') ?? false;
     const canReadLegacy = ctx.can('growth_h4_read');
     const canReadTab = (value: ListTab) => {
         if (value.startsWith('legacy-')) return canReadLegacy;
@@ -152,11 +152,12 @@ export default function H4Promotions({ ctx, legacy }: {
         finally { setDeleteLoading(false); }
     };
     const afterDelete = (result: CommandReceipt, isCurrent: () => boolean) => { setDeletedId(result.targetId); setNotice('活动已删除，历史订单、奖励与操作记录保留。'); reloadList(); if (!isCurrent()) return; setDeleting(null); setActivity(null); setActivityError(null); navigate('list', ''); };
-    const pendingItems = pendingPromotionCommands();
-    const legacyUnknown = pendingH4Commands().filter(r => !r.asset && !r.rejectedReceipt && !r.approvalTicket
+    const pendingItems = canReadPromotion ? pendingPromotionCommands() : [];
+    const visibleH4Commands = pendingH4Commands().filter(record => canReadPromotion || !isH4MediaCommand(record));
+    const legacyUnknown = visibleH4Commands.filter(r => !r.asset && !r.rejectedReceipt && !r.approvalTicket
         && (!r.acknowledged || "proposal" in r.request) && !h4CommandHasPendingTicket(r.commandKey)).length;
-    const uploadUnknown = pendingH4Commands().filter(r => !r.asset && r.scope.includes('/h4_media/')).length;
-    const recoveredUploads = recoveredH4Uploads();
+    const uploadUnknown = visibleH4Commands.filter(r => !r.asset && r.scope.includes('/h4_media/')).length;
+    const recoveredUploads = canReadPromotion ? recoveredH4Uploads() : [];
     const uploadFile = (record: H4Command) => { try { const b = JSON.parse('body' in record.request ? record.request.body : '{}'); return { name: String(b.fileName ?? '—'), size: typeof b.size === 'number' ? `${(b.size / 1048576).toFixed(2)} MB` : '' }; } catch { return { name: '—', size: '' }; } };
     const activityName = (activityId: string) => list.data?.items.find(item => item.activityId === activityId)?.name || (activity?.activityId === activityId ? activity.name : '') || '原活动';
     const acknowledgeUpload = (record: H4Command) => { void acknowledgeH4Upload(record).catch(cause => setNotice(displayAdminError(cause))); };
@@ -245,7 +246,7 @@ export default function H4Promotions({ ctx, legacy }: {
     {template && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title={`新建${TEMPLATE_LABELS[template]}`} confirmLabel="创建草稿" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'createPromotion', targetId: 'promotions', path: '/promotions', method: 'POST' }} body={{ draft: emptyDraft(template) }} onClose={() => setTemplate(null)} onSettled={() => setCreating(false)} onSuccess={afterCreate}><Summary rows={[['模板', TEMPLATE_LABELS[template]], ['类别', template === 'DIRECT_REFERRAL' ? '邀请推广' : '促销'], ['创建后', '进入四步填写的第一步']]}/><OldNotice title="创建部分草稿">先创建可继续配置的活动，尚未提交审核或对外开放。</OldNotice></ConfirmCommand>}
     {deleting && <ConfirmCommand writeAllowed={can('growth_promotion_archive') && isDeletablePromotion(deleting)} danger confirmLabel="删除活动" sub={<IrreversibleTag/>} title={`删除活动 · ${deleting.name || deleting.activityId}`} intent={{ operation: 'deletePromotion', targetId: deleting.activityId, path: `/promotions/${encodeURIComponent(deleting.activityId)}/delete`, method: 'POST' }} body={promotionDeleteBody(deleting)} onClose={() => setDeleting(null)} onSuccess={afterDelete}><Summary rows={[['活动', deleting.name || deleting.activityId], ['当前状态', labelState(deleting.state)], ['候选版本', deleting.draftVersion ? `v${deleting.draftVersion}` : '无'], ['未完成奖励', deleting.impact.unfulfilledRewards]]}/><OldNotice title="删除后移出活动中心" kind="warn">仅草稿或已结束活动可以删除。历史订单、奖励权益和操作记录继续保留；系统内置的五种模板不受影响。删除后仍可通过历史活动详情处理奖励与查看效果。</OldNotice><p className="h4-lede">和「归档」不同：归档要求没有在途奖励、留在列表里可查；删除后列表里不再出现，也不能再编辑、复制或发布。</p></ConfirmCommand>}
     {copy && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title="复制为新活动" confirmLabel="复制为新活动" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'copyPromotion', targetId: copy.activityId, path: `/promotions/${copy.activityId}/copies`, method: 'POST' }} body={{ expectedRevision: copy.revision, evidenceRefs: [] }} onClose={() => setCopy(null)} onSuccess={afterCreate}><Summary rows={[['原活动', copy.name || copy.activityId], ['复制内容', '当前配置'], ['不复制', '审批、累计使用量、订单']]}/><OldNotice title="仅复制配置">原活动 {copy.name || copy.activityId} 的审批、累计使用量与订单不会转到新活动。</OldNotice></ConfirmCommand>}
-    {pending && <ConfirmCommand writeAllowed={!!PROMOTION_COMMAND_PERMISSIONS[pending.operation] && canPromotionAction('growth_promotion_'+PROMOTION_COMMAND_PERMISSIONS[pending.operation])} title="查询原操作" intent={pending} body={pending.body as Record<string, unknown>} onClose={() => setPending(null)} onSuccess={async (result, isCurrent) => { setNotice('原操作已确认成功，正在更新活动资料。');
+    {canReadPromotion && pending && <ConfirmCommand writeAllowed={!!PROMOTION_COMMAND_PERMISSIONS[pending.operation] && canPromotionAction('growth_promotion_'+PROMOTION_COMMAND_PERMISSIONS[pending.operation])} title="查询原操作" intent={pending} body={pending.body as Record<string, unknown>} onClose={() => setPending(null)} onSuccess={async (result, isCurrent) => { setNotice('原操作已确认成功，正在更新活动资料。');
         const hasOtherOperation = () => { const current = ongoing.current; return !!(current.creating || current.template || current.copy || current.deleting || current.policiesOpen || current.screen === 'edit'); };
         if ((pending.operation === 'createPromotion' || pending.operation === 'copyPromotion') && !hasOtherOperation()) {
             await afterCreate(result, () => isCurrent() && !hasOtherOperation());
