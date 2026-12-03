@@ -158,7 +158,8 @@ export default function A6Roles() {
   const [permissionCatalogReady, setPermissionCatalogReady] = useState(false);
   // 只用来在按钮上写清为什么打不开授权；读取和提示照旧。
   const [catalogFailed, setCatalogFailed] = useState<string | null>(null);
-  const [formMode, setFormMode] = useState<{ kind: "create" } | { kind: "update" } | null>(null);
+  // draft：确认框打开时新建、编辑角色的框先收起，取消后带着填好的内容回来（OP-31；弹窗上不叠弹窗，PG-38）。
+  const [formMode, setFormMode] = useState<{ kind: "create" | "update"; draft?: RoleFormDraft } | null>(null);
   const discardRecovery = useRecoveryDraftDiscard();
   const [grantsOpen, setGrantsOpen] = useState(false);
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null);
@@ -469,8 +470,9 @@ export default function A6Roles() {
     let saved = recovery;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
     setConfirmReq({ ...view, getRecord, matchesCommand: key => saved?.commandKey === key, run: async (reason) => {
-      // 改权限和菜单的抽屉留在确认框下面，取消回到抽屉（OP-31）；从抽屉来的这一次按下提交才收起，提交后的各种结果和原来一样只剩确认框。
+      // 改权限和菜单的抽屉、新建和编辑角色的框留在确认框下面，取消回到原处（OP-31）；从它们来的这一次按下提交才收起，提交后的各种结果和原来一样只剩确认框。
       if (original.kind === "a6-grants" && !recovery && !draft) setGrantsOpen(false);
+      if ((original.kind === "a6-create" || original.kind === "a6-update") && !recovery && !draft) setFormMode(null);
       try {
         if (view.blockedReason) throw new Error(view.blockedReason);
         if (saved && !getRecord()) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
@@ -497,7 +499,7 @@ export default function A6Roles() {
       title: `${actionLabel}角色「${d.roleName}」`,
       detail: <>{actionLabel}角色 <b>{d.roleName}</b>（<span data-mono>{d.roleCode}</span>）。</>,
       effect: approvalTag(nextStatus === 0 ? "批准前角色照常生效。" : "批准前角色保持停用。"),
-      confirmLabel: `提交${actionLabel}审批`,
+      confirmLabel: "提交审批",
       statedBrief: nextStatus === 0
         ? { impact: bound === 0
               ? "批准后角色停用，授权保留，重新启用后恢复。"
@@ -521,7 +523,7 @@ export default function A6Roles() {
       title: `删除角色「${d.roleName}」`,
       detail: <>删除角色 <b>{d.roleName}</b>（<span data-mono>{d.roleCode}</span>）。</>,
       effect: <>{approvalTag("批准前角色和绑定都不变。")}<IrreversibleTag>批准后不能撤销</IrreversibleTag></>,
-      confirmLabel: "提交删除审批",
+      confirmLabel: "提交审批",
       confirmTone: "danger",
       statedBrief: {
         impact: bound !== undefined && bound > 0
@@ -852,10 +854,10 @@ export default function A6Roles() {
         </div>
       </div>
 
-      {formMode && (
-        <RoleFormModal mode={formMode} detail={detail} onClose={() => setFormMode(null)}
-          onSubmit={(payload, action, detailNode, confirmView) => {
-            setFormMode(null);
+      {formMode && !confirmReq && (
+        <RoleFormModal mode={formMode} detail={detail} initial={formMode.draft} onClose={() => setFormMode(null)}
+          onSubmit={(payload, action, detailNode, confirmView, draft) => {
+            setFormMode({ kind: formMode.kind, draft });
             const original: A6Original = formMode.kind === "create" ? { kind: "a6-create", input: payload as A6RoleCreateInput }
               : { kind: "a6-update", role: detail!, input: payload as A6RoleUpdateInput };
             openOperation(original, { briefKind: "config", action, detail: detailNode, ...confirmView });
@@ -1123,6 +1125,7 @@ function SavedCheck({ desired, detail, approved, permByCode, menuById, onRetry }
 }
 
 type ConfirmView = Pick<ConfirmReq, "title" | "effect" | "confirmLabel" | "statedBrief" | "facts">;
+type RoleFormDraft = { roleCode: string; roleName: string; remark: string };
 
 function roleFormConfirmation(isCreate: boolean, detail: A6RoleDetail | null, roleCode: string, roleName: string, remark: string) {
   const clearsRemark = !isCreate && Boolean(detail?.remark) && !remark.trim();
@@ -1170,16 +1173,18 @@ function roleFormConfirmation(isCreate: boolean, detail: A6RoleDetail | null, ro
     }
 }
 
-function RoleFormModal({ mode, detail, onClose, onSubmit }: {
-  mode: { kind: "create" } | { kind: "update" };
+function RoleFormModal({ mode, detail, initial, onClose, onSubmit }: {
+  mode: { kind: "create" | "update" };
   detail: A6RoleDetail | null;
+  /** 确认框取消后带回来的已填内容。 */
+  initial?: RoleFormDraft;
   onClose: () => void;
-  onSubmit: (payload: A6RoleCreateInput | A6RoleUpdateInput, action: ReactNode, detailNode: ReactNode, view: ConfirmView) => void;
+  onSubmit: (payload: A6RoleCreateInput | A6RoleUpdateInput, action: ReactNode, detailNode: ReactNode, view: ConfirmView, draft: RoleFormDraft) => void;
 }) {
   const isCreate = mode.kind === "create";
-  const [roleCode, setRoleCode] = useState(isCreate ? "" : detail?.roleCode ?? "");
-  const [roleName, setRoleName] = useState(isCreate ? "" : detail?.roleName ?? "");
-  const [remark, setRemark] = useState(isCreate ? "" : detail?.remark ?? "");
+  const [roleCode, setRoleCode] = useState(initial?.roleCode ?? (isCreate ? "" : detail?.roleCode ?? ""));
+  const [roleName, setRoleName] = useState(initial?.roleName ?? (isCreate ? "" : detail?.roleName ?? ""));
+  const [remark, setRemark] = useState(initial?.remark ?? (isCreate ? "" : detail?.remark ?? ""));
   const [tried, setTried] = useState(false);
   const codeMissing = isCreate && !roleCode.trim();
   const nameMissing = !roleName.trim();
@@ -1191,13 +1196,13 @@ function RoleFormModal({ mode, detail, onClose, onSubmit }: {
     if (isCreate && !roleCode.trim()) return;
     if (!roleName.trim()) return;
     const [payload, action, detailNode, view] = roleFormConfirmation(isCreate, detail, roleCode, roleName, remark);
-    onSubmit(payload, action, detailNode, view);
+    onSubmit(payload, action, detailNode, view, { roleCode, roleName, remark });
   };
 
   return (
     <Modal title={isCreate ? "新建角色" : "编辑名称和备注"} icon={isCreate ? Plus : ListTree} sub={isCreate ? directTag() : <>{directTag()}<StatusTag tone="neutral" icon={Minus}>不改权限和菜单</StatusTag></>}
       onClose={onClose} dirty={dirty}
-      footer={<><Button variant="secondary" onClick={onClose}>取消</Button><Button variant="primary" onClick={submit}>下一步：确认</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>取消</Button><Button variant="primary" disabledReason={!isCreate && !dirty ? "还没有改动" : undefined} onClick={submit}>下一步：确认</Button></>}>
       <Field label="角色标识" required={isCreate} help={isCreate ? "大写字母开头，只用大写字母、数字和下划线，3–64 位。" : "不能修改。"}
         error={tried && codeMissing ? "填写角色标识" : undefined}
         explain={isCreate ? "建好后不能改。不能用 8 个内置角色的标识，也不能和现有角色重复。用过又删除的标识会恢复成原来那个角色，旧的授权和绑定全部清空。" : undefined}>
@@ -1206,7 +1211,7 @@ function RoleFormModal({ mode, detail, onClose, onSubmit }: {
       <Field label="名称" required help="最多 64 字。" error={tried && nameMissing ? "填写名称" : undefined}>
         {(control) => <Input {...control} value={roleName} onChange={(e) => setRoleName(e.target.value)} placeholder="如 内容编辑员" />}
       </Field>
-      <Field label="备注" help={clearsRemark ? "留空保存会清空原备注。" : "最多 255 字。"}>
+      <Field label="备注" hint="选填" help={clearsRemark ? "留空保存会清空原备注。" : "最多 255 字。"}>
         {(control) => <Textarea {...control} rows={2} value={remark} onChange={(e) => setRemark(e.target.value)} placeholder="这个角色负责什么" />}
       </Field>
     </Modal>
