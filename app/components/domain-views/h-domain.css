@@ -186,6 +186,8 @@
 
 /* 开关和发放方式 */
 .h8-row-value { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.h8-row-note { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.h8-row-note[data-tone="warn"] { color: var(--rd-warn); }
 .h8-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .h8-time small { margin-left: 8px; }
 
@@ -199,6 +201,7 @@
 .h8-flow-sub, .h8-flow-branch, .h8-flow-lanes { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .h8-flow-branch, .h8-flow-lanes { display: flex; flex-direction: column; gap: 2px; }
 .h8-flow b { font-weight: var(--rd-weight-medium); color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.h8-flow-oneline > span { white-space: nowrap; }
 @container hdom (max-width: 900px) {
   .h8-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 20px; }
   .h8-flow-step:nth-child(3)::before { display: none; }
@@ -213,7 +216,8 @@
 .h8-target-check { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .h8-settle-foot > p { margin: 0; }
 .h8-latest { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
-.h8-auto-run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 16px; color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.h8-auto-run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 16px; color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.h8-auto-run-values { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .h8-auto-run-name { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .h8-auto-run-time { display: inline-flex; align-items: baseline; gap: 4px; }
 .h8-auto-run-time small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
@@ -232,6 +236,8 @@
 .h8-batch { display: flex; flex-direction: column; min-width: 0; }
 .h8-batch > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h8-batch small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.h8-batch > .h8-who { overflow: visible; white-space: normal; overflow-wrap: anywhere; color: var(--rd-text-2); }
+.h8-acct { margin-left: 4px; color: var(--rd-text-3); }
 .h8-no { display: flex; min-width: 0; font-family: var(--rd-font-mono); }
 .h8-no-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h8-no-tail { flex: none; white-space: nowrap; }
