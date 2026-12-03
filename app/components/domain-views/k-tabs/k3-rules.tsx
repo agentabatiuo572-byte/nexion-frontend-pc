@@ -749,6 +749,16 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const close = () => leaving ? setLeaving(null) : pending || !dirty ? onClose() : setLeaving({});
   const discard = () => { onClose(); leaving?.resume?.(); };
   const disabledReason = pending ? "原操作结果未知，内容已锁定；请关闭后查询原操作或按原操作重试" : rule && editableReason(rule) ? editableReason(rule) : conflict ? "请先读取最新版本并重新核对" : !policy ? policyError ?? "正在加载理由规则" : Object.values(issues).find(Boolean) ?? reasonError ?? (draft.kind === "edit" && !changed ? "条件、命中处置和优先级都没有改动" : draft.kind === "edit" && loosensRule(rule!, originalValue, value) ? coverageBlock(coverage, canReadCoverage) : undefined);
+  const leaveStay = useRef<HTMLButtonElement>(null);
+  const leaveSave = useRef<HTMLButtonElement>(null);
+  // 和共用离开框一样：换成离开确认时焦点落到保存，现在不能保存时落到「继续编辑」（CP-69）。
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => (disabledReason ? leaveStay : leaveSave).current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+    // 只在换成离开确认时定一次，之后焦点归操作人。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
   const effect = draft.kind === "create" ? CREATE_EFFECT : rule!.state === "active" ? ACTIVE_EFFECT : rule!.state === "draft" ? "仍为草稿，启用后才参与检查。" : "仍为已停用，重新启用后才参与检查。";
   const save = async () => {
     if (busy || disabledReason) return;
@@ -765,7 +775,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   return <Modal title={leaving ? "有未保存的修改" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={leaving ? ShieldCheck : SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
     sub={!leaving && <StatusTag tone={draft.kind === "create" || rule?.state !== "active" ? "neutral" : "progress"} filled>{draft.kind === "create" ? "保存为草稿" : rule?.state === "active" ? "直接生效" : "保持当前状态"}</StatusTag>}
     onClose={close}
-    footer={leaving ? <><Button className="rd-leave-discard" variant="danger-outline" disabled={busy} onClick={discard}>{leaveRefresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button><Button disabled={busy} onClick={() => setLeaving(null)}>继续编辑</Button><Button variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => void save()}>{draft.kind === "create" || rule?.state === "draft" ? "保存草稿后继续" : rule?.state === "active" ? "保存并立即生效" : "保存修改后继续"}</Button></>
+    footer={leaving ? <><Button className="rd-leave-discard" variant="danger-outline" disabled={busy} onClick={discard}>{leaveRefresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button><Button ref={leaveStay} disabled={busy} onClick={() => setLeaving(null)}>继续编辑</Button><Button ref={leaveSave} variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => void save()}>{draft.kind === "create" || rule?.state === "draft" ? "保存草稿后继续" : rule?.state === "active" ? "保存并立即生效" : "保存修改后继续"}</Button></>
       : <TipSide side="top"><Button disabled={busy} onClick={close}>取消</Button><Button variant="primary" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿" : "保存规则修改"}</Button></TipSide>}>
     {leaving ? <><p>{leaveRefresh ? "刷新后这次的修改不会保留。" : "离开后这次的修改不会保留。"}</p>{disabledReason && <Notice tone="warn">现在不能保存：{disabledReason.replace(/[。.]$/, "")}。</Notice>}</> : <div className="k3-editor-content">
       {draft.kind === "create" ? <Facts><Fact k="规则类型">{dimension}</Fact><Fact k="拟建条件">{condition ? conditionDisplay(condition) : "待填写条件"}</Fact><Fact k="命中处置">{value.action}</Fact><Fact k="优先级">{value.priority}</Fact></Facts>
