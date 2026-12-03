@@ -668,10 +668,16 @@
       "actionEvidence": {
         "updateDualLedgerThresholds": {
           "sources": [
-            {"type": "pc-runtime", "file": "app/_console/overview/dual-ledger/page.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openThreshold\\(\\)\\}", "executeB1Command\\(saved, !!current\\.original\\)", "if \\(redline < current\\.baseline\\.redlinePct\\) \\{", "await submitThresholdApproval\\(reason, form\\)", "await submitB1ThresholdApproval\\(session"]},
+            {"type": "pc-runtime", "file": "app/_console/overview/dual-ledger/page.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openThreshold\\(\\)\\}", "executeB1Command\\(saved, !!current\\.original\\)", "if \\(redline < current\\.baseline\\.redlinePct\\) \\{", "await submitThresholdApproval\\(reason, form\\)", "await submitB1ThresholdApproval\\(session", "if \\(redline < current\\.baseline\\.redlinePct\\) \\{[^}]+await submitThresholdApproval\\(reason, form\\);\\s*return;\\s*\\}"]},
             {"type": "pc-runtime", "file": "lib/admin/b1-commands.ts", "positivePatterns": ["\"/dual-ledger/thresholds\"", "method: record\\.kind === \"threshold\" \\? \"PATCH\" : \"POST\"", "await guardedFetch\\(`/api/admin/treasury\\$\\{path\\}`, \\{"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/treasury/web/OpsTreasuryController.java", "positivePatterns": ["@PatchMapping\\(\"/dual-ledger/thresholds\"\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/withdrawal-config-approval.ts", "positivePatterns": ["op: \"b1_coverage_thresholds\"", "await createA2OperationProposal\\("]}
+            {"type": "pc-runtime", "file": "lib/admin/withdrawal-config-approval.ts", "positivePatterns": ["return submitThresholdApproval\\(\"B1\", session, values, reason, readActive, mode, facts, draftKey\\);", "B1: \\{ domain: \"B\", op: \"b1_coverage_thresholds\""]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/treasury/application/TreasuryThresholdApproval.java", "positivePatterns": ["private static final String B1 = \"b1_coverage_thresholds\";", "^\\s*if \\(B1\\.equals\\(command\\.op\\(\\)\\)\\) \\{\\s*\\n[ \\t]*var request = b1Request\\(command, reason\\);\\s*\\n[ \\t]*return treasury\\.executeApprovedThresholds\\(ctx\\.idempotencyKey\\(\\), request, request\\.expectedVersion\\(\\)\\);\\s*\\n[ \\t]*\\}"]}
+          ]
+        },
+        "submitB1B5ThresholdApproval": {
+          "sources": [
+            {"type": "pc-runtime", "file": "lib/admin/withdrawal-config-approval.ts", "positivePatterns": ["^\\s*if \\(mode !== \"query\"\\) \\{\\s*\\n[ \\t]*const post = \\(saved: ConfigAttempt\\) => \\{\\s*\\n[ \\t]*const request = source === \"B1\" \\? saved\\.b1Request : saved\\.b5Request;\\s*\\n[ \\t]*if \\(!request\\) throw new Error\\(\"原审批内容不完整，请到操作记录核对。\"\\);\\s*\\n[ \\t]*return createA2OperationProposal\\(request, saved\\.commandKey, true\\);\\s*\\n[ \\t]*\\};", "await \\(mode === \"retry\" \\? bThresholdRecovery\\.replay\\(saved, post\\) : post\\(saved\\)\\);"]}
           ]
         }
       }
@@ -1121,17 +1127,19 @@
         "updateD1TopupChannelEnabled": {
           "mount": "D1",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d1-recon.tsx", "positivePatterns": ["onClick=\\{\\(\\) => toggleChannel\\(channel\\)\\}", "=> write\\(\\(\\) => updateD1TopupChannelEnabled\\(channel\\.code, !channel\\.enabled, channel\\.enabled, reason, operator\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/d-client.ts", "positivePatterns": ["/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/enabled`, \\{\\s*method: \"PATCH\""]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/web/OpsFinanceController.java", "positivePatterns": ["@PatchMapping\\(\"/topup/channels/\\{channelCode\\}/enabled\"\\)"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d1-recon.tsx", "positivePatterns": ["onClick=\\{\\(\\) => toggleChannel\\(channel\\)\\}", "=> write\\(\\(\\) => updateD1TopupChannelEnabled\\(channel\\.code, !channel\\.enabled, channel\\.enabled, reason, operator\\)", "const stopping = channel\\.enabled;", "<Change from=\\{stopping \\? \"启用\" : \"停用\"\\}"]},
+            {"type": "pc-runtime", "file": "lib/admin/d-client.ts", "positivePatterns": ["/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/enabled`, \\{\\s*method: \"PATCH\"", "/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/enabled`, \\{\\s*method: \"PATCH\",\\s*body: JSON\\.stringify\\(\\{ enabled, expectedValue: String\\(expectedValue\\), reason, operator \\}\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/web/OpsFinanceController.java", "positivePatterns": ["@PatchMapping\\(\"/topup/channels/\\{channelCode\\}/enabled\"\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/application/OpsFinanceService.java", "positivePatterns": ["^\\s*String before = configValueForUpdate\\(configKey, String\\.valueOf\\(channel\\.defaultEnabled\\(\\)\\)\\);\\s*\\n[ \\t]*if \\(!sameBoolean\\(before, request\\.expectedValue\\(\\)\\)\\) \\{\\s*\\n[ \\t]*return ApiResult\\.fail\\(OpsErrorCode\\.INVALID_STATE_TRANSITION\\.httpStatus\\(\\), \"CONFIG_VERSION_CONFLICT\"\\);\\s*\\n[ \\t]*\\}\\s*\\n[ \\t]*configFacade\\.upsertAdminValue\\(configKey, String\\.valueOf\\(request\\.enabled\\(\\)\\), \"BOOLEAN\", TOPUP_CONFIG_GROUP, \"D1 topup channel enabled\"\\);"]}
           ]
         },
         "updateD1TopupChannelMax": {
           "mount": "D1",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d1-recon.tsx", "positivePatterns": ["onClick=\\{\\(\\) => updateChannelMax\\(channel\\)\\}", "=> write\\(\\(\\) => updateD1TopupChannelMax\\(channel\\.code, Number\\(value\\), current, reason, operator\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/d-client.ts", "positivePatterns": ["/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/max-amount`, \\{\\s*method: \"PATCH\""]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/web/OpsFinanceController.java", "positivePatterns": ["@PatchMapping\\(\"/topup/channels/\\{channelCode\\}/max-amount\"\\)"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d1-recon.tsx", "positivePatterns": ["onClick=\\{\\(\\) => updateChannelMax\\(channel\\)\\}", "=> write\\(\\(\\) => updateD1TopupChannelMax\\(channel\\.code, Number\\(value\\), current, reason, operator\\)", "const current = channel\\.maxAmountValue;", "current: String\\(current\\), unit: \"USD\""]},
+            {"type": "pc-runtime", "file": "lib/admin/d-client.ts", "positivePatterns": ["/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/max-amount`, \\{\\s*method: \"PATCH\"", "/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/max-amount`, \\{\\s*method: \"PATCH\",\\s*body: JSON\\.stringify\\(\\{ numericValue, unit: \"USD\", expectedValue: String\\(expectedValue\\), reason, operator \\}\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/web/OpsFinanceController.java", "positivePatterns": ["@PatchMapping\\(\"/topup/channels/\\{channelCode\\}/max-amount\"\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/application/OpsFinanceService.java", "positivePatterns": ["return updateTopupChannelText\\(channelCode, \"max_amount\", \"D1_TOPUP_CHANNEL_MAX_CHANGED\", idempotencyKey, request\\);", "String before = configValueForUpdate\\(configKey, fallback\\.toPlainString\\(\\)\\);\\s*if \\(!sameDecimal\\(before, request\\.expectedValue\\(\\)\\)\\) \\{\\s*return ApiResult\\.fail\\(OpsErrorCode\\.INVALID_STATE_TRANSITION\\.httpStatus\\(\\), \"CONFIG_VERSION_CONFLICT\"\\);\\s*\\}\\s*BigDecimal next = new BigDecimal\\(value\\.value\\(\\)\\);[\\s\\S]*?configFacade\\.upsertAdminValue\\(configKey, value\\.value\\(\\), \"NUMBER\""]}
           ]
         }
       }
@@ -1393,17 +1401,19 @@
         "taskPool.create": {
           "mount": "E2",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e2-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openEditor\\(\"create\", null\\)\\}", "onSubmit=\\{submitEditor\\}", "kind: \"create\", method: \"POST\", path: taskPoolTaskPath\\(pool\\.code\\)", "await sendTaskPoolCommand\\(request\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/task-pool-client.ts", "positivePatterns": ["const collection = `/task-pools/\\$\\{encodeURIComponent\\(code\\)\\}/tasks`", "await request\\(command\\.path, command\\.method, command\\.body\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/TaskPoolController.java", "positivePatterns": ["@PostMapping\\(\"/task-pools/\\{code\\}/tasks\"\\)"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e2-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openEditor\\(\"create\", null\\)\\}", "onSubmit=\\{submitEditor\\}", "kind: \"create\", method: \"POST\", path: taskPoolTaskPath\\(pool\\.code\\)", "await sendTaskPoolCommand\\(request\\)", "if \\(record\\) \\{ syncPending\\(\\); await send\\(record, false\\); return; \\}", "body: \\{ \\.\\.\\.common, enabled: state\\.draft\\.enabled \\}"]},
+            {"type": "pc-runtime", "file": "lib/admin/task-pool-client.ts", "positivePatterns": ["const collection = `/task-pools/\\$\\{encodeURIComponent\\(code\\)\\}/tasks`", "await request\\(command\\.path, command\\.method, command\\.body\\)", "return taskTypeId === undefined \\? collection : `\\$\\{collection\\}/\\$\\{encodeURIComponent\\(taskTypeId\\)\\}`;"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/TaskPoolController.java", "positivePatterns": ["@PostMapping\\(\"/task-pools/\\{code\\}/tasks\"\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e2-task-editor.tsx", "positivePatterns": ["if \\(!confirmBlock\\) void onSubmit\\(state\\);"]}
           ]
         },
         "taskPool.update": {
           "mount": "E2",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e2-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openEditor\\(\"update\", row\\)\\}", "onSubmit=\\{submitEditor\\}", "kind: \"update\", method: \"POST\", path: taskPoolTaskPath\\(pool\\.code, state\\.task\\.taskTypeId\\)", "await sendTaskPoolCommand\\(request\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/task-pool-client.ts", "positivePatterns": ["const collection = `/task-pools/\\$\\{encodeURIComponent\\(code\\)\\}/tasks`", "await request\\(command\\.path, command\\.method, command\\.body\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/TaskPoolController.java", "positivePatterns": ["@PostMapping\\(\"/task-pools/\\{code\\}/tasks/\\{taskTypeId\\}\"\\)"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e2-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openEditor\\(\"update\", row\\)\\}", "onSubmit=\\{submitEditor\\}", "kind: \"update\", method: \"POST\", path: taskPoolTaskPath\\(pool\\.code, state\\.task\\.taskTypeId\\)", "await sendTaskPoolCommand\\(request\\)", "if \\(record\\) \\{ syncPending\\(\\); await send\\(record, false\\); return; \\}", "body: \\{ \\.\\.\\.common, expectedVersion: state\\.task\\.version \\}"]},
+            {"type": "pc-runtime", "file": "lib/admin/task-pool-client.ts", "positivePatterns": ["const collection = `/task-pools/\\$\\{encodeURIComponent\\(code\\)\\}/tasks`", "await request\\(command\\.path, command\\.method, command\\.body\\)", "return taskTypeId === undefined \\? collection : `\\$\\{collection\\}/\\$\\{encodeURIComponent\\(taskTypeId\\)\\}`;"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/TaskPoolController.java", "positivePatterns": ["@PostMapping\\(\"/task-pools/\\{code\\}/tasks/\\{taskTypeId\\}\"\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e2-task-editor.tsx", "positivePatterns": ["if \\(!confirmBlock\\) void onSubmit\\(state\\);"]}
           ]
         },
         "e2_phone_tier": {
@@ -1413,6 +1423,31 @@
             {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/phone-tasks-section.tsx", "positivePatterns": ["onClick=\\{\\(\\)=>setEdit\\(\\{tier:t,field\\}\\)\\}", "findHighOp\\(\"e2_phone_tier\"\\)", "await m\\.proposal\\(scope,\"tiers\",", "command:def\\.buildCommand\\(params\\)"]},
             {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e6-mutations.tsx", "positivePatterns": ["await (?:createA2OperationProposal|submitE6Proposal)\\("]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/OpsDeviceService.java", "positivePatterns": ["case \"e2_phone_tier\" ->"]}
+          ]
+        },
+        "e2_task_create": {
+          "mount": "E6",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e6-compute-config.tsx", "positivePatterns": ["\\{\\.\\.\\.ids\\.panel\\(\"tasks\"\\)\\} hidden=\\{tab!==\"tasks\"\\} className=\"e6-tab\"><PhoneTasksSection ctx=\\{ctx\\}/>"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/phone-tasks-section.tsx", "positivePatterns": ["onClick=\\{\\(\\)=>open\\(null\\)\\}", "const def = findHighOp\\(task \\? \"e2_task_update\" : \"e2_task_create\"\\)!;", "setConfirm\\(\\{ scope: task \\? \"task:\" \\+ task\\.id : \"task:create\","]},
+            {"type": "pc-runtime", "file": "lib/admin/high-ops-registry.ts", "positivePatterns": ["buildCommand: \\(ctx\\) => \\(\\{ domain: \"E\", op: \"e2_task_create\",\\s*params: \\{ poolCode: \"PHONE\",[^}]+simulation: ctx\\.simulation"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/OpsDeviceService.java", "positivePatterns": ["case \"e2_task_create\" -> \\{[^}]+return createTask\\(idem, req\\);"]}
+          ]
+        },
+        "e2_task_update": {
+          "mount": "E6",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e6-compute-config.tsx", "positivePatterns": ["\\{\\.\\.\\.ids\\.panel\\(\"tasks\"\\)\\} hidden=\\{tab!==\"tasks\"\\} className=\"e6-tab\"><PhoneTasksSection ctx=\\{ctx\\}/>"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/phone-tasks-section.tsx", "positivePatterns": ["onClick=\\{\\(\\)=>open\\(t\\)\\}", "const def = findHighOp\\(task \\? \"e2_task_update\" : \"e2_task_create\"\\)!;", "setConfirm\\(\\{ scope: task \\? \"task:\" \\+ task\\.id : \"task:create\","]},
+            {"type": "pc-runtime", "file": "lib/admin/high-ops-registry.ts", "positivePatterns": ["buildCommand: \\(ctx\\) => \\(\\{ domain: \"E\", op: \"e2_task_update\",\\s*params: \\{ poolCode: \"PHONE\",[^}]+simulation: ctx\\.simulation"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/OpsDeviceService.java", "positivePatterns": ["case \"e2_task_update\" -> \\{[^}]+return updateTask\\(str\\(p, \"taskId\"\\), idem, req\\);"]}
+          ]
+        },
+        "submitPhoneTaskChange": {
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/phone-tasks-section.tsx", "positivePatterns": ["\\{form && <Drawer open title=\\{task\\?\"编辑手机任务\":\"新增手机任务\"\\}", "onClick=\\{submitForm\\}", "simulation: \\{ durationSeconds, enabled: previous\\?\\.enabled \\?\\? form\\.enabled, expectedVersion: form\\.version \\}", "\\{confirm && <E6ConfirmModal scope=\\{confirm\\.scope\\}", "onClose=\\{\\(\\)=>setConfirm\\(null\\)\\} onConfirm=\\{async reason=>\\{", "^\\s*const def=findHighOp\\(confirm\\.op\\)!;", "await m\\.proposal\\(confirm\\.scope,\"tasks\",\\{action:confirm\\.action,obj:confirm\\.name,beforeValue:confirm\\.before,afterValue:confirm\\.after,type:confirm\\.amplifies\\?\"fund\":def\\.type,amplifies:confirm\\.amplifies,reason,sourceDomain:\"E6\",command:def\\.buildCommand\\(confirm\\.params\\),target:confirm\\.target\\}\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e6-confirm-modal.tsx", "positivePatterns": ["else await props\\.onConfirm\\(\\.\\.\\.args\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e6-mutations.tsx", "positivePatterns": ["return start\\(scope, section, input\\.action, \\{ kind: \"proposal\", evidence, input: \\{ \\.\\.\\.input", "return sendRecoveredDraft\\(\\(\\) => send\\(saved, false\\), \\(\\) => commands\\.isDurablyStored\\(fingerprint, commandKey\\)", "^\\s*if \\(record\\.payload\\.kind === \"proposal\"\\) \\{\\s*\\n[ \\t]*const ticket = await createA2OperationProposal\\(record\\.payload\\.input, record\\.commandKey, true\\);"]}
           ]
         }
       }
@@ -1889,21 +1924,47 @@
       "view": "g-tabs/g3-market.tsx",
       "batch": "P1",
       "actionEvidence": {
-        "saveG3Curve": {
-          "mount": "G3",
-          "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openCurveCellMc\\(dayIndex, field\\)\\}", "setMarketConfirm\\(\\{ action: \"curve-cell\"", "executeG3MarketChange\\(session, change, value, reason, mode, false, runtimeApproval"]},
-            {"type": "pc-runtime", "file": "lib/admin/g3-market-command.ts", "positivePatterns": ["path: \"/nex/curve\", method: \"PUT\"", "await submitG3MarketCommand\\(command\\.request\\.path", "op: \"g3_market_policy_change\"", "await createA2OperationProposal\\(command\\.request\\.input, key, true, runtimeProposal\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/market/web/OpsNexMarketController.java", "positivePatterns": ["@PutMapping\\(\"/curve\"\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/market/application/G3MarketApproval.java", "positivePatterns": ["OP = \"g3_market_policy_change\""]}
-          ]
-        },
         "saveG3CurveControl": {
           "mount": "G3",
           "sources": [
             {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openCurveCtlMc\\(item\\.key, operatorCopyText\\(item\\.name\\), ctlVals\\[item\\.key\\] \\|\\| item\\.value\\)\\}", "action: \"control\"", "executeG3MarketChange\\(session, change, value, reason, mode, false, runtimeApproval"]},
             {"type": "pc-runtime", "file": "lib/admin/g3-market-command.ts", "positivePatterns": ["change\\.action === \"control\" \\? `/nex/curve/controls/\\$\\{change\\.key\\}`", "await submitG3MarketCommand\\(command\\.request\\.path"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/market/web/OpsNexMarketController.java", "positivePatterns": ["@PatchMapping\\(\"/curve/controls/\\{controlKey\\}\"\\)"]}
+          ]
+        },
+        "saveG3TargetPrice": {
+          "mount": "G3",
+          "sources": [
+            {"type": "pc-runtime", "file": "lib/admin/g3-market-command.ts", "positivePatterns": ["path: \"/nex/curve\", method: \"PUT\"", "await submitG3MarketCommand\\(command\\.request\\.path", "op: \"g3_market_policy_change\"", "await createA2OperationProposal\\(command\\.request\\.input, key, true, runtimeProposal\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/market/web/OpsNexMarketController.java", "positivePatterns": ["@PutMapping\\(\"/curve\"\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/market/application/G3MarketApproval.java", "positivePatterns": ["OP = \"g3_market_policy_change\""]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["\\{planTable\\}", "<tbody>\\{dayRows\\}</tbody>", "\\(\\[\"targetPrice\"\\] as const\\)\\.map\\(\\(field\\) =>[\\s\\S]{0,1600}\\{canEdit && <IconButton [^\\n]+onClick=\\{\\(\\) => openCurveCellMc\\(dayIndex, field\\)\\}"]}
+          ]
+        },
+        "saveG3PumpProbability": {
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["\\{weekTable\\(\"pumpProbability\"\\)\\}", "const probabilityTuningBlocked = environmentBlocks\\.pumpProbability \\? G3_TUNING_FORBIDDEN : undefined;", ": \\(allowed\\(curveAuthority\\(field\\)\\) \\|\\| hasRecovery\\([^\\n]+\\)\\) && <IconButton[^\\n]+\\? probabilityTuningBlocked : undefined\\)\\} onClick=\\{\\(\\) => openCurveCellMc\\(dayIndex, field\\)\\}"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/market/application/OpsNexMarketService.java", "positivePatterns": ["^\\s*if \\(curveFieldChanged\\(before, frames, \"pumpProbability\"\\)\\) \\{\\s*\\n[ \\t]*ApiResult<Map<String, Object>> permission = requirePermission\\(\"finprod_g3_curve_pump_prob_write\"\\);\\s*\\n[ \\t]*if \\(permission != null\\) return permission;\\s*\\n[ \\t]*if \\(!manualTuningAllowed\\) return ApiResult\\.fail\\(422, MANUAL_TUNING_FORBIDDEN\\);\\s*\\n[ \\t]*\\}"]}
+          ]
+        },
+        "saveG3Schedule": {
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["^\\s*if \\(key === \"schedule\"\\) \\{\\s*\\n[ \\t]*setMarketConfirm\\(\\{ action: \"schedule\", current: scheduleControl\\?\\.rawValue \\?\\? \\(scheduleMissing \\? \"\" : current\\), expectedRevision: overview\\.scheduleRevision \\?\\? \"\" \\}\\);", "onClick=\\{\\(\\) => openCurveCtlMc\\(item\\.key, operatorCopyText\\(item\\.name\\), ctlVals\\[item\\.key\\] \\|\\| item\\.value\\)\\}"]},
+            {"type": "pc-runtime", "file": "lib/admin/g3-market-command.ts", "positivePatterns": ["^\\s*const initial = change\\.action === \"schedule\";\\s*\\n[ \\t]*const policy = runtimeApproval\\?\\.action \\?\\? \\(initial \\? \"initial-schedule\" : change\\.action\\);", "const values = \\{ action: policy, value, expectedRevision,", "request = \\{ kind: \"direct\", path: change\\.action === \"schedule\" \\? \"/nex/curve/controls/schedule\""]}
+          ]
+        },
+        "submitReviewedMarketChange": {
+          "mount": "G3",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["\\{header\\}\\s*\\{confirmationPanels\\}\\s*\\{error && !confirm && !UNKNOWN_TEXT\\.test\\(error\\)", "\\{marketConfirm && session && <G3MarketConfirm session=\\{session\\} epoch=\\{epoch\\} requested=\\{marketConfirm\\}[\\s\\S]{0,800}environmentBlocked=\\{marketConfirm\\.action === \"current-price\" \\? environmentBlocks\\.currentPrice\\s*: marketConfirm\\.action === \"curve-cell\" && marketConfirm\\.field === \"pumpProbability\" && environmentBlocks\\.pumpProbability\\}", "^\\s*if \\(field === \"targetPrice\" \\|\\| field === \"pumpProbability\"\\) \\{\\s*\\n[ \\t]*setMarketConfirm\\(\\{ action: \"curve-cell\", dayIndex, field, current,\\s*\\n[ \\t]*expectedRevision: overview\\.curveRevision \\?\\? \"\", expectedFrames: serializeG3Frames\\(overview\\.frames\\) \\}\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market-confirm.tsx", "positivePatterns": ["onConfirm=\\{\\(reason, value\\) => execute\\(\"submit\", reason, value \\?\\? \"\"\\)\\.then\\(\\(\\) => undefined\\)\\}", "^\\s*const result = await executeG3MarketChange\\(session, change, value, reason, mode, forceApproval\\);"]},
+            {"type": "pc-runtime", "file": "lib/admin/g3-market-command.ts", "positivePatterns": ["const approval = runtimeApproval \\|\\| forceApproval \\|\\| g3MarketRequiresApproval\\(change, value\\);", "^\\s*return change\\.action === \"schedule\" \\? change\\.current === \"\"\\s*\\n[ \\t]*: change\\.action === \"current-price\" \\|\\| change\\.action === \"curve-cell\" && change\\.field !== \"volatilityPct\"\\s*\\n[ \\t]*\\? Number\\(value\\) > Number\\(change\\.current\\) : false;", "target\\[change\\.field\\] = value;", "command: \\{ domain: \"G\", op: \"g3_market_policy_change\", params: \\{ values \\} \\}, target,", "^\\s*if \\(command\\.request\\.kind === \"approval\"\\) \\{\\s*\\n[ \\t]*const ticket = await createA2OperationProposal\\(command\\.request\\.input, key, true, runtimeProposal\\);", "const active = await submitG3MarketCommand\\(command\\.request\\.path, command\\.request\\.method, command\\.request\\.body, key\\);"]}
+          ]
+        },
+        "recoverRetiredWeeklyVolatility": {
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/g-tabs/g3-market.tsx", "positivePatterns": ["\\{weekTable\\(\"volatilityPct\"\\)\\}", "\\{field === \"volatilityPct\"\\s*\\? hasRecovery\\(\\x60weekly:D[^\\n]+\\) && <Button[^\\n]+onClick=\\{\\(\\) => openCurveCellMc\\(dayIndex, field\\)\\}", "\\} else openDirect\\(\\{ action: \"curve-cell\", dayIndex, field, current, expectedFrames: serializeG3Frames\\(overview\\.frames\\) \\}\\);"]},
+            {"type": "pc-runtime", "file": "lib/admin/g3-market-command.ts", "positivePatterns": ["if \\(change\\.action === \"curve-cell\" && change\\.field === \"volatilityPct\"\\) return \"RETIRED_FEATURE\";", "\\bif \\(!command\\) \\{[\\s\\S]{0,420}const refusal = g3MarketWriteRefusal\\(change\\);\\s*if \\(refusal\\) throw new Error\\(refusal\\);"]}
           ]
         }
       }
@@ -2038,9 +2099,10 @@
         "editH1MonthDial": {
           "mount": "H1",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h1-phase.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openDial\\(row,", "const request = amplified \\? proposal\\(\"h1_phase_dial\",", "/phases/months/\\$\\{row\\.month\\}/dials/\\$\\{dial\\.key\\}", "await executeH1\\(row"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h1-phase.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openDial\\(row,", "const request = amplified \\? proposal\\(\"h1_phase_dial\",", "/phases/months/\\$\\{row\\.month\\}/dials/\\$\\{dial\\.key\\}", "await executeH1\\(row", "const scope = `dial:\\$\\{row\\.month\\}:\\$\\{dial\\.key\\}`;", "`/phases/months/\\$\\{row\\.month\\}/dials/\\$\\{dial\\.key\\}`\\);\\s*await submit\\(scope,\\s*label,\\s*before,\\s*value,\\s*reason,\\s*\\[request\\]\\);", "syncPending\\(\\); await afterWrite\\(row\\);", "\\{confirm && <OperationConfirmModal \\{\\.\\.\\.confirm\\}", "^\\s*await confirm\\.run\\(reason,\\s*\\n[ \\t]*value,\\s*\\n[ \\t]*form\\);"]},
             {"type": "pc-runtime", "file": "lib/admin/h1-mutations.ts", "positivePatterns": ["await createA2OperationProposal\\(input, request\\.commandKey, true\\)", "await sendH1StoredPatch\\(request\\.path, request\\.body, request\\.commandKey\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/phases/months/\\{month\\}/dials/\\{dialKey\\}\"\\)"]}
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/phases/months/\\{month\\}/dials/\\{dialKey\\}\"\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/application/OpsGrowthService.java", "positivePatterns": ["case \"h1_phase_dial\" -> \\{[^}]*return updatePhaseMonthDial\\(idem, month == null \\? 0 : month, str\\(p, \"dialKey\"\\), req\\);"]}
           ]
         }
       }
@@ -2187,7 +2249,7 @@
         "editH5StreakMilestone": {
           "mount": "H5",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openStreak\\(milestone\\)", "direct: \\{ path: `/check-in/streak-milestones/\\$\\{milestone\\.id\\}`", "proposal\\(\"h5_streak_milestone\"", "await mutations\\.run\\(change"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openStreak\\(milestone\\)", "direct: \\{ path: `/check-in/streak-milestones/\\$\\{milestone\\.id\\}`", "proposal\\(\"h5_streak_milestone\"", "await mutations\\.run\\(change", "await runChange\\(\\{ target, action: `连签里程碑 · \\$\\{milestone\\.day\\}`[\\s\\S]{0,400}direct: \\{ path: [`\"]/check-in/streak-milestones/\\$\\{milestone\\.id\\}"]},
             {"type": "pc-runtime", "file": "lib/admin/use-h5-mutations.ts", "positivePatterns": ["await growthRequest\\(request\\.path, \\{ method: \"PATCH\", body: request\\.body", "await createA2OperationProposal\\("]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/check-in/streak-milestones/\\{milestoneId\\}\"\\)"]}
           ]
@@ -2195,7 +2257,7 @@
         "editH5PowerUp": {
           "mount": "H5",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openPowerUp\\(powerUp\\)", "direct: \\{ path: `/check-in/power-ups/\\$\\{powerUp\\.id\\}/config`", "proposal\\(\"h5_power_up_config\"", "await mutations\\.run\\(change"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openPowerUp\\(powerUp\\)", "direct: \\{ path: `/check-in/power-ups/\\$\\{powerUp\\.id\\}/config`", "proposal\\(\"h5_power_up_config\"", "await mutations\\.run\\(change", "await runChange\\(\\{ target, action: `连续签到成长奖励 · \\$\\{name\\}`[\\s\\S]{0,400}direct: \\{ path: [`\"]/check-in/power-ups/\\$\\{powerUp\\.id\\}/config"]},
             {"type": "pc-runtime", "file": "lib/admin/use-h5-mutations.ts", "positivePatterns": ["await growthRequest\\(request\\.path, \\{ method: \"PATCH\", body: request\\.body", "await createA2OperationProposal\\("]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/check-in/power-ups/\\{powerUpId\\}/config\"\\)"]}
           ]
@@ -2203,7 +2265,7 @@
         "editH5EarnMilestone": {
           "mount": "H5",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openEarn\\(milestone\\)", "direct: \\{ path: `/earn-milestones/\\$\\{encodeURIComponent\\(milestone\\.key\\)\\}`", "proposal\\(\"h5_earn_milestone\"", "await mutations\\.run\\(change"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openEarn\\(milestone\\)", "direct: \\{ path: `/earn-milestones/\\$\\{encodeURIComponent\\(milestone\\.key\\)\\}`", "proposal\\(\"h5_earn_milestone\"", "await mutations\\.run\\(change", "await runChange\\(\\{ target, action: `收益里程碑 · \\$\\{milestone\\.threshold\\} USDT`[\\s\\S]{0,400}direct: \\{ path: [`\"]/earn-milestones/\\$\\{encodeURIComponent\\(milestone\\.key\\)\\}"]},
             {"type": "pc-runtime", "file": "lib/admin/use-h5-mutations.ts", "positivePatterns": ["await growthRequest\\(request\\.path, \\{ method: \"PATCH\", body: request\\.body", "await createA2OperationProposal\\("]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/earn-milestones/\\{milestoneKey\\}\"\\)"]}
           ]
@@ -2211,9 +2273,16 @@
         "editH5EarnTickInterval": {
           "mount": "H5",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openTick\\(\\)", "direct: \\{ path: \"/earn-milestones/tick-interval\"", "await mutations\\.run\\(change"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["onClick=\\{conflictDraft\\.register\\([^\\n]*\\(\\) => openTick\\(\\)", "direct: \\{ path: \"/earn-milestones/tick-interval\"", "await mutations\\.run\\(change", "await runChange\\(\\{ target, action: \"收益里程碑触发检查间隔\"[\\s\\S]{0,400}direct: \\{ path: [`\"]/earn-milestones/tick-interval", "editValue: value, approvalRequired: false,"]},
             {"type": "pc-runtime", "file": "lib/admin/use-h5-mutations.ts", "positivePatterns": ["await growthRequest\\(request\\.path, \\{ method: \"PATCH\", body: request\\.body"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/earn-milestones/tick-interval\"\\)"]}
+          ]
+        },
+        "submitH5MilestoneChange": {
+          "mount": "H5",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h5-daily-milestones.tsx", "positivePatterns": ["\\{panes\\[tab\\]\\}\\s*</div>\\s*</div>\\s*\\{confirmModal\\}\\s*\\{verifiedRelease\\.dialog\\}", "const confirmModal = mc && \\(", "^\\s*const original = mutations\\.record\\(mc\\.target\\);\\s*\\n[ \\t]*if \\(original\\) await mutations\\.retry\\(original\\);\\s*\\n[ \\t]*else if \\(mc\\.original\\) throw new Error\\(\"原操作已处理，请刷新后重新操作。\"\\);\\s*\\n[ \\t]*else await mc\\.run\\(reason, newValue, businessValue\\);", "try \\{ await mutations\\.run\\(change, commandKey => \\{ if \\(request\\) request\\.commandKey = commandKey; \\}\\);", "ctx\\.openConfirm\\(hApprovalReconfirm\\(err,"]},
+            {"type": "pc-runtime", "file": "lib/admin/use-h5-mutations.ts", "positivePatterns": ["^\\s*const original = create\\(change\\.approvalRequired\\);\\s*\\n[ \\t]*onCommand\\?\\.\\(original\\.commandKey\\);\\s*\\n[ \\t]*await finishSubmission\\(await send\\(original, false, reloadOnConflict\\), false\\);", "^\\s*: approval && proposal \\? \\{ kind: \"approval\", body: proposal \\}\\s*\\n[ \\t]*: change\\.direct \\? \\{ kind: \"direct\", path: change\\.direct\\.path, body: JSON\\.stringify\\(\\{ \\.\\.\\.change\\.direct\\.body, reason: change\\.reason, operator: actor\\.operator \\|\\| actor\\.username \\}\\) \\}", "receipt = await createA2OperationProposal\\(request\\.body, original\\.commandKey, true\\);", "result = await growthRequest\\(request\\.path, \\{ method: \"PATCH\", body: request\\.body, headers: \\{ \"Idempotency-Key\": original\\.commandKey \\} \\}", "if \\(!change\\.approvalRequired && proposal && firstRejection\\(error\\) && \\(e\\.reasonCode \\?\\? e\\.backendMessage\\) === \"H5_APPROVAL_REQUIRED\"\\) \\{"]}
           ]
         }
       }
@@ -3054,7 +3123,6 @@
           "mount": "A1",
           "sources": [
             {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a1-accounts.tsx", "positivePatterns": ["onSelect: \\(\\) => setQualificationTarget\\(\\{ id: op\\.id, kind: \"SERVICE\" \\}", "<SupportQualificationEditor adminId=\\{qualificationTarget\\.id\\} kind=\\{qualificationTarget\\.kind\\}"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m1-group-management.tsx", "positivePatterns": ["onClick=\\{\\(\\) => void submit\\(\\)\\}", "supportGroupClient\\.setSupportQualification\\(original\\.intent\\.targetId, original\\.intent\\.payload, original\\.commandKey, controller\\.signal\\)"]},
             {"type": "pc-runtime", "file": "lib/admin/support-group-client.ts", "positivePatterns": ["supportRequest\\(`/support-agents/\\$\\{target\\}/qualification`,", "supportJson\\(\"PATCH\""]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/OpsSupportAgentController.java", "positivePatterns": ["@PatchMapping\\(\"/\\{adminId\\}/qualification\"\\)"]}
           ]
@@ -3063,9 +3131,14 @@
           "mount": "A1",
           "sources": [
             {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a1-accounts.tsx", "positivePatterns": ["onSelect: \\(\\) => setQualificationTarget\\(\\{ id: op\\.id, kind: \"SUPERVISOR\" \\}", "<SupportQualificationEditor adminId=\\{qualificationTarget\\.id\\} kind=\\{qualificationTarget\\.kind\\}"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m1-group-management.tsx", "positivePatterns": ["onClick=\\{\\(\\) => void submit\\(\\)\\}", "supportGroupClient\\.setSupportQualification\\(original\\.intent\\.targetId, original\\.intent\\.payload, original\\.commandKey, controller\\.signal\\)"]},
             {"type": "pc-runtime", "file": "lib/admin/support-group-client.ts", "positivePatterns": ["supportRequest\\(`/support-agents/\\$\\{target\\}/qualification`,", "supportJson\\(\"PATCH\""]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/OpsSupportAgentController.java", "positivePatterns": ["@PatchMapping\\(\"/\\{adminId\\}/qualification\"\\)"]}
+          ]
+        },
+        "submitSupportQualification": {
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m1-group-management.tsx", "positivePatterns": ["disabledReason=\\{busy \\? undefined : blockedReason\\} onClick=\\{\\(\\) => void submit\\(\\)\\}", "const intent: QualificationPending\\[\"intent\"\\] = \\{ kind: \"QUALIFICATION\", targetId: adminId, payload: \\{ qualificationKind: kind, state, expectedQualificationVersion: observedVersion\\(fact\\), expectedAccountVersion: accountVersion\\(data\\.accountVersion\\), reason: qualifiedReason\\.normalized \\} \\};", "supportGroupClient\\.setSupportQualification\\(original\\.intent\\.targetId, original\\.intent\\.payload, original\\.commandKey, controller\\.signal\\)", "await \\(retry \\? qualificationRecovery\\.replay\\(saved, send\\) : send\\(saved\\)\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a1-accounts.tsx", "positivePatterns": ["<SupportQualificationEditor adminId=\\{qualificationTarget\\.id\\} kind=\\{qualificationTarget\\.kind\\}"]}
           ]
         }
       }
@@ -3225,9 +3298,10 @@
         "publishOrUnpublishKnowledgeFaq": {
           "mount": "M4",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-sla.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openStatus\\(f\\)\\}", "commitM4Write\\(buildM4FaqCommand\\(status === \"published\" \\? \"publish\" : \"unpublish\", row, before", "else await sendM4FaqCommand\\(command, commandKey\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-sla.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openStatus\\(f\\)\\}", "commitM4Write\\(buildM4FaqCommand\\(status === \"published\" \\? \"publish\" : \"unpublish\", row, before", "else await sendM4FaqCommand\\(command, commandKey\\)", "\\{statusTarget && !releasing && <M4StatusConfirm faq=\\{statusTarget\\}[\\s\\S]{0,1150}onConfirm=\\{async \\(\\) => \\{\\s*setStatusFailure\\(null\\);\\s*if \\(await changeFaqStatus\\(statusTarget\\.id, statusTarget\\.status === \"draft\" \\? \"published\" : \"draft\", setStatusFailure\\)\\) setStatusTarget\\(null\\);"]},
             {"type": "pc-runtime", "file": "lib/admin/m-client.ts", "positivePatterns": ["const path = `/knowledge/faqs\\$\\{before \\? `/\\$\\{encodeURIComponent\\(before\\.id\\)\\}` : \"\"\\}`", "method: kind === \"create\" \\? \"POST\" : kind === \"delete\" \\? \"DELETE\" : \"PATCH\"", "path: statusOnly && kind !== \"delete\" \\? `\\$\\{path\\}/status` : path", "apiRequest<unknown>\\(command\\.request\\.path, \\{ method: command\\.request\\.method, body: command\\.request\\.body"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/OpsSupportKnowledgeController.java", "positivePatterns": ["@PatchMapping\\(\"/faqs/\\{faqId\\}/status\"\\)"]}
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/OpsSupportKnowledgeController.java", "positivePatterns": ["@PatchMapping\\(\"/faqs/\\{faqId\\}/status\"\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-views.tsx", "positivePatterns": ["disabledReason=\\{busy \\? undefined : disabledReason\\} onClick=\\{onConfirm\\}"]}
           ]
         },
         "deleteKnowledgeFaq": {
@@ -3236,6 +3310,12 @@
             {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-sla.tsx", "positivePatterns": ["onSelect: \\(\\) => requestDeleteFaq\\(f\\)", "commitM4Write\\(buildM4FaqCommand\\(\"delete\", faq, faq, reason, actorId\\)", "else await sendM4FaqCommand\\(command, commandKey\\)"]},
             {"type": "pc-runtime", "file": "lib/admin/m-client.ts", "positivePatterns": ["const path = `/knowledge/faqs\\$\\{before \\? `/\\$\\{encodeURIComponent\\(before\\.id\\)\\}` : \"\"\\}`", "method: kind === \"create\" \\? \"POST\" : kind === \"delete\" \\? \"DELETE\" : \"PATCH\"", "path: statusOnly && kind !== \"delete\" \\? `\\$\\{path\\}/status` : path", "apiRequest<unknown>\\(command\\.request\\.path, \\{ method: command\\.request\\.method, body: command\\.request\\.body"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/OpsSupportKnowledgeController.java", "positivePatterns": ["@DeleteMapping\\(\"/faqs/\\{faqId\\}\"\\)"]}
+          ]
+        },
+        "submitKnowledgeFaqForm": {
+          "mount": "M4",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-sla.tsx", "positivePatterns": ["\\{\\(showAddFaq \\|\\| editFaq\\) && !releasing && <FaqModal[^\\n]*\\bonSave=\\{saveFaq\\} /\\>\\}", "onClick=\\{save\\}", "void onSave\\(\\{ category, surface, language, sortOrder, question, answer, status, reason \\},", "await commitM4Write\\(command,"]}
           ]
         }
       }
@@ -3620,12 +3700,13 @@
       "actionEvidence": {
         "saveRiskPressureThresholds": {
           "sources": [
-            {"type": "pc-runtime", "file": "app/_console/overview/risk-radar/page.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openThreshold\\(\\)\\}", "kind: \"threshold\", method: \"PUT\", path: \"/api/admin/risk/bankrun-thresholds\"", "executeB5Command\\(saved, !!thresholdOriginal\\)", "onClick=\\{\\(\\) => void submitThreshold\\(\\)\\}", "if \\(requiresApproval\\) \\{", "await submitB5ThresholdApproval\\(session, pendingApproval\\?\\.values \\?\\?", "previewB5Thresholds\\(yellowPct, redPct, thresholdVersion\\)", "await recordB5Triage\\(dimension, target, operator, commandKey\\)"]},
+            {"type": "pc-runtime", "file": "app/_console/overview/risk-radar/page.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openThreshold\\(\\)\\}", "kind: \"threshold\", method: \"PUT\", path: \"/api/admin/risk/bankrun-thresholds\"", "executeB5Command\\(saved, !!thresholdOriginal\\)", "onClick=\\{\\(\\) => void submitThreshold\\(\\)\\}", "if \\(requiresApproval\\) \\{", "await submitB5ThresholdApproval\\(session, pendingApproval\\?\\.values \\?\\?", "previewB5Thresholds\\(yellowPct, redPct, thresholdVersion\\)", "await recordB5Triage\\(dimension, target, operator, commandKey\\)", "^\\s*const requiresApproval = !thresholdOriginal && \\(!!pendingApproval \\|\\| !!threshold && redPct > threshold\\.redPct\\);", "^\\s*const previewKey = thresholdValid && !staleThreshold && !radar\\.loading && thresholdVersion !== undefined && radar\\.data\\s*\\n[ \\t]*\\? JSON\\.stringify\\(\\[yellowPct, redPct, thresholdVersion, radar\\.data\\.generatedAt\\]\\)\\s*\\n[ \\t]*: \"\";\\s*\\n[ \\t]*const currentPreview = preview\\?\\.key === previewKey \\? preview : null;\\s*\\n[ \\t]*const previewReady = !!currentPreview && !previewError;", "^\\s*const canSubmitThreshold = canThreshold && !!session && !savingThreshold && !lookupOnly && \\(thresholdNext\\s*\\n[ \\t]*\\? thresholdNext\\.canRetry\\s*\\n[ \\t]*: approvalRecovery \\|\\| \\(!newWriteBlocked && !pendingApproval && !pendingWrites\\.some\\(record => record\\.fingerprint === THRESHOLD_SLOT\\) && thresholdChanged && reasonValid && previewReady\\)\\);", "^\\s*const submitThreshold = async \\(recover = false\\) => \\{\\s*\\n[ \\t]*if \\(recover\\) \\{ await queryApproval\\(\\); return; \\}\\s*\\n[ \\t]*if \\(!session \\|\\| !threshold \\|\\| !canSubmitThreshold\\) return;", "^\\s*if \\(requiresApproval\\) \\{\\s*\\n[ \\t]*const result = await submitB5ThresholdApproval\\(session, pendingApproval\\?\\.values \\?\\? \\{ expectedVersion: threshold\\.version, yellowPct, redPct \\},\\s*\\n[ \\t]*pendingApproval\\?\\.reason \\?\\? thresholdReason, fetchB5Radar, pendingApproval \\? \"retry\" : \"new\", facts, thresholdDraftKey\\);", "if \\(alive\\) setPreview\\(\\{ ratio24h, light, readAt: new Date\\(\\)\\.toISOString\\(\\), key: previewKey \\}\\);"]},
             {"type": "pc-runtime", "file": "lib/admin/b5-commands.ts", "positivePatterns": ["await sendB5StoredWrite\\(record\\.path, record\\.method, record\\.body, record\\.commandKey\\)", "next\\.bankrun\\.version === input\\.expectedVersion \\+ 1"]},
-            {"type": "pc-runtime", "file": "lib/admin/b5-client.ts", "positivePatterns": ["export async function sendB5StoredWrite\\([\\s\\S]{0,500}return request\\(endpoint,"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/risk/web/OpsRiskRadarController.java", "positivePatterns": ["@PutMapping\\(\"/bankrun-thresholds\"\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/withdrawal-config-approval.ts", "positivePatterns": ["op: \"b5_bankrun_thresholds\"", "await createA2OperationProposal\\("]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/treasury/application/TreasuryThresholdApproval.java", "positivePatterns": ["B5 = \"b5_bankrun_thresholds\""]}
+            {"type": "pc-runtime", "file": "lib/admin/b5-client.ts", "positivePatterns": ["export async function sendB5StoredWrite\\([\\s\\S]{0,500}return request\\(endpoint,", "const B5_THRESHOLD_PREVIEW_ENDPOINT = \"/api/admin/risk/bankrun-thresholds/preview\";", "^\\s*const value = row\\(await request<unknown>\\(B5_THRESHOLD_PREVIEW_ENDPOINT, \\{\\s*\\n[ \\t]*method: \"POST\",\\s*\\n[ \\t]*headers: \\{ \"Content-Type\": \"application/json\" \\},\\s*\\n[ \\t]*body: JSON\\.stringify\\(\\{ yellowPct, redPct, expectedVersion \\}\\),", "if \\(version !== expectedVersion \\|\\|"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/risk/web/OpsRiskRadarController.java", "positivePatterns": ["@PutMapping\\(\"/bankrun-thresholds\"\\)", "@PostMapping\\(\"/bankrun-thresholds/preview\"\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/treasury/application/TreasuryThresholdApproval.java", "positivePatterns": ["B5 = \"b5_bankrun_thresholds\"", "return radar\\.replayThresholdApproval\\(request\\(command, reason, B5BankRunThresholdRequest\\.class\\)\\);"]},
+            {"type": "pc-runtime", "file": "lib/admin/withdrawal-config-approval.ts", "positivePatterns": ["return submitThresholdApproval\\(\"B5\", session, values, reason, readActive, mode, facts, draftKey\\);", "B5: \\{ domain: \"B\", op: \"b5_bankrun_thresholds\""]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/risk/application/OpsRiskRadarService.java", "positivePatterns": ["requireExpectedVersion\\(request\\.expectedVersion\\(\\), currentVersion\\);"]}
           ]
         }
       }
@@ -3941,7 +4022,9 @@
           "sources": [
             {"type": "pc-runtime", "file": "app/components/domain-views/f-tabs/f4-ops.tsx", "positivePatterns": ["<F4Leaderboard ctx=\\{ctx\\} data=\\{data\\}"]},
             {"type": "pc-runtime", "file": "app/components/domain-views/f-tabs/f4-leaderboard.tsx", "positivePatterns": ["action: \"F\\.leaderboard\\.minComputePoints\"", "minPointsText\\(current!\\.minComputePoints\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/team/domain/LeaderboardComputePoints.java", "positivePatterns": ["CONFIG_KEY = \"team\\.ui\\.F\\.leaderboard\\.minComputePoints\";"]}
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/team/domain/LeaderboardComputePoints.java", "positivePatterns": ["CONFIG_KEY = \"team\\.ui\\.F\\.leaderboard\\.minComputePoints\";"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/team/application/LeadershipPoolService.java", "positivePatterns": ["BigDecimal minPoints = LeaderboardComputePoints\\.minimum\\(\\s*configFacade\\.activeValue\\(LeaderboardComputePoints\\.CONFIG_KEY\\)\\.orElse\\(null\\)\\);\\s*int topN = switch \\(period\\) \\{[^}]+\\};\\s*List<Map<String, Object>> candidates = commissionRepository\\.leaderboardCandidates\\(\\s*period, fromInclusive, toExclusive, minPoints, topN\\);", "BigDecimal minPoints = LeaderboardComputePoints\\.minimum\\(\\s*configFacade\\.activeValue\\(LeaderboardComputePoints\\.CONFIG_KEY\\)\\.orElse\\(null\\)\\);\\s*int topN = switch \\(period\\.period\\(\\)\\) \\{[\\s\\S]*?\\n[ \\t]*List<Map<String, Object>> candidates = commissionRepository\\.leaderboardCandidates\\(\\s*period\\.period\\(\\), period\\.from\\(\\), period\\.to\\(\\), minPoints, topN\\);"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/team/infrastructure/MybatisTeamCommissionRepository.java", "positivePatterns": ["return mapper\\.leaderboardCandidatesByPeriod\\(\\s*period, fromInclusive, toExclusive, minComputePoints,"]}
           ]
         }
       }
@@ -4012,11 +4095,14 @@
           "mount": "F5",
           "sources": [
             {"type": "pc-runtime", "file": "app/components/domain-views/f-view.tsx", "positivePatterns": ["exportF5Commissions: async \\(query, reason, originalKey, onRemember, masked\\) => submitF5Export\\("]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/f-tabs/f5-audit.tsx", "positivePatterns": ["onClick=\\{\\(\\) => exportAllFiltered\\(\\)\\}", "await ctx\\.exportF5Commissions\\(filters, reason, commandKey, key => \\{ commandKey = key; \\}, isReplay \\? undefined : choice\\?\\.get\\(\\)\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/f5-export-operation.ts", "positivePatterns": ["await downloadF5RedactedCsv\\(filters, reason, key, masked\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/f1-client.ts", "positivePatterns": ["guardedFetch\\(\"/api/admin/teams/commissions/export\", \\{\\s*method: \"POST\"", "JSON\\.stringify\\(\\{ \\.\\.\\.filters, reason, masked \\}\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/f-tabs/f5-audit.tsx", "positivePatterns": ["onClick=\\{\\(\\) => exportAllFiltered\\(\\)\\}", "await ctx\\.exportF5Commissions\\(filters, reason, commandKey, key => \\{ commandKey = key; \\}, isReplay \\? undefined : choice\\?\\.get\\(\\)\\)", "^\\s*const canSelectExportMasking = !originalExport && isSuperadmin && !!maskingOwner\\s*\\n[ \\t]*&& maskingOptions\\?\\.owner === maskingOwner && maskingOptions\\.selectable;", "options\\.has\\(\"F5_COMMISSIONS\"\\)", "session\\.authorities\\.includes\\(\"network_f5_export\"\\) \\?", "if \\(choice && \\(!exportMaskingAvailable\\.current \\|\\| session\\.role !== \"superadmin\"\\)\\) \\{", "exportChoice\\.current\\?\\.setLocked\\(exportOutcomeOpen\\);", "confirmedMasked=\\{exportReceipt\\.masking === \"MASKED\"\\}", "const choice = !original && canSelectExportMasking \\? createMaskingChoice\\(\\) : undefined;", "const originalFull = original\\?\\.f5ExportRequest\\?\\.masked === false;"]},
+            {"type": "pc-runtime", "file": "lib/admin/f5-export-operation.ts", "positivePatterns": ["await downloadF5RedactedCsv\\(filters, reason, key, masked\\)", "if \\(originalKey !== original\\.commandKey\\) throw new Error\\(\"PENDING_REPLAY_BLOCKED\"\\);", "^\\s*const result = await f5ExportRecovery\\.replay\\(original, record => \\{\\s*\\n[ \\t]*const request = record\\.f5ExportRequest!;\\s*\\n[ \\t]*const issue = blocked\\(request\\.filters\\);\\s*\\n[ \\t]*if \\(issue\\) throw new Error\\(issue\\);\\s*\\n[ \\t]*return downloadF5RedactedCsv\\(request\\.filters, request\\.reason, record\\.commandKey, request\\.masked\\);", "f5ExportRequest: \\{ filters, reason, masked \\},", "if \\(!saved \\|\\| saved\\.commandKey !== key \\|\\| !fDirectCommands\\.isDurablyStored\\(slot, key\\)\\) \\{"]},
+            {"type": "pc-runtime", "file": "lib/admin/f1-client.ts", "positivePatterns": ["guardedFetch\\(\"/api/admin/teams/commissions/export\", \\{\\s*method: \"POST\"", "JSON\\.stringify\\(\\{ \\.\\.\\.filters, reason, masked \\}\\)", "^\\s*const redactedHeader = response\\.headers\\.get\\(\"X-Export-Redacted\"\\);\\s*\\n[ \\t]*const redacted = redactedHeader === \"true\" \\? true : redactedHeader === \"false\" \\? false : undefined;\\s*\\n[ \\t]*const masking = parseExportMaskingHeader\\(response\\.headers\\);", "\\(\\{ sha256: actualSha \\} = await verifyF5CsvArtifact\\(content, \\{\\s*exportId, rowCount, byteSize, expectedSha, redacted, masking, filename,\\s*\\}, masked\\)\\);[\\s\\S]{0,600}\\blink\\.click\\(\\);", "maskingFallback: masked === false && masking !== \"NONE\","]},
             {"type": "pc-runtime", "file": "app/api/admin/teams/[...path]/route.ts", "positivePatterns": ["/api/admin/commissions/\\$\\{parts\\[1\\]\\}"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/team/web/F5CommissionController.java", "positivePatterns": ["@PostMapping\\(\"/commissions/export\"\\)", "boolean masked = !Boolean\\.FALSE\\.equals\\(payload\\.masked\\(\\)\\);"]}
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/team/web/F5CommissionController.java", "positivePatterns": ["@PostMapping\\(\"/commissions/export\"\\)", "boolean masked = !Boolean\\.FALSE\\.equals\\(payload\\.masked\\(\\)\\);"]},
+            {"type": "pc-runtime", "file": "app/components/export-masking-choice.tsx", "positivePatterns": ["^\\s*export function createMaskingChoice\\(onChange\\?: \\(masked: boolean\\) => void\\): MaskingChoice \\{\\s*\\n[ \\t]*let masked = false;"]},
+            {"type": "pc-runtime", "file": "lib/admin/f5-export-verifier.ts", "positivePatterns": ["^\\s*\\|\\| redacted === undefined \\|\\| \\(masked !== false && !redacted\\)\\s*\\n[ \\t]*\\|\\| \\(masking !== undefined && redacted !== \\(masking === \"MASKED\"\\)\\)", "byteSize !== content\\.byteLength", "await crypto\\.subtle\\.digest\\(\"SHA-256\", content\\)", "^\\s*if \\(actualSha !== expectedSha\\s*\\n[ \\t]*\\|\\| !csv\\.startsWith\\(\"\\\\uFEFF\\\\\"commissionId\\\\\"\"\\)\\s*\\n[ \\t]*\\|\\| Math\\.max\\(0, lines\\.length - 1\\) !== rowCount\\) \\{"]},
+            {"type": "pc-runtime", "file": "lib/admin/export-masking.ts", "positivePatterns": ["if \\(response\\.status === 404\\) return new Set\\(\\);", "return masking === \"MASKED\" \\|\\| masking === \"NONE\" \\? masking : undefined;"]}
           ]
         }
       }
@@ -4062,9 +4148,10 @@
         "setVoucherState": {
           "mount": "H7",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h7-voucher-config.tsx", "positivePatterns": ["openToggle\\(latest\\)", "run: \\(reason\\) => runDirect\\(\\{ kind: \"status\"", "await executeDirect\\(createH7VoucherMutation\\(session!, context, next, reason\\), false, editor, after\\)", "await sendH7VoucherMutation\\(record, recovering\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/h7-voucher-mutation.ts", "positivePatterns": ["context\\.kind === \"create\" \\? \"/vouchers\"", "context\\.kind === \"create\" \\? \"POST\" : \"PATCH\"", "await growthRequest<Record<string, unknown>>\\(record\\.request\\.path, \\{", "method: record\\.request\\.method, body: record\\.request\\.body"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/vouchers/\\{voucherId\\}/status\"\\)"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h7-voucher-config.tsx", "positivePatterns": ["openToggle\\(latest\\)", "run: \\(reason\\) => runDirect\\(\\{ kind: \"status\"", "await executeDirect\\(createH7VoucherMutation\\(session!, context, next, reason\\), false, editor, after\\)", "await sendH7VoucherMutation\\(record, recovering\\)", "onClick=\\{\\(\\) => withLatestVoucher\\(v\\.id, latest => \\{\\s*if \\(latest\\.status !== v\\.status\\)[^\\n]+\\s*openToggle\\(latest\\);", "run: \\(reason\\) => runDirect\\(\\{ kind: \"status\", voucher: v, skuLabels: restored\\?\\.context\\.skuLabels \\?\\? skuLabels \\}, v, reason\\),", "currentData\\.current\\.find\\(v => v\\.id === next\\.id\\)\\?\\.version !== context\\.voucher\\.version"]},
+            {"type": "pc-runtime", "file": "lib/admin/h7-voucher-mutation.ts", "positivePatterns": ["context\\.kind === \"create\" \\? \"/vouchers\"", "context\\.kind === \"create\" \\? \"POST\" : \"PATCH\"", "await growthRequest<Record<string, unknown>>\\(record\\.request\\.path, \\{", "method: record\\.request\\.method, body: record\\.request\\.body", "const status = context\\.kind === \"status\" \\? context\\.voucher\\.status === \"active\" \\? \"paused\" : \"active\" : undefined;", "^\\s*const body = context\\.kind === \"status\"\\s*\\n[ \\t]*\\? \\{ key: \"status\", value: status, reason, operator, expectedValue: String\\(context\\.voucher\\.version\\) \\}\\s*\\n[ \\t]*: \\{ \\.\\.\\.voucherInput, \\.\\.\\.\\(context\\.kind === \"update\" \\? \\{ expectedVersion: context\\.voucher\\.version \\} : \\{\\}\\), reason, operator \\};", "^\\s*request: \\{ path: context\\.kind === \"create\" \\? \"/vouchers\" : `/vouchers/\\$\\{encodeURIComponent\\(voucher\\.id\\)\\}\\$\\{context\\.kind === \"status\" \\? \"/status\" : \"\"\\}`,\\s*\\n[ \\t]*method: context\\.kind === \"create\" \\? \"POST\" : \"PATCH\", body: JSON\\.stringify\\(body\\) \\},"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PatchMapping\\(\"/vouchers/\\{voucherId\\}/status\"\\)"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/application/OpsGrowthService.java", "positivePatterns": ["expectedVoucherVersion\\(request\\.expectedValue\\(\\)\\)", "updateStatus\\([^,]+, status, expectedVersion,"]}
           ]
         }
       }
@@ -4231,9 +4318,14 @@
         "createH3Mission": {
           "mount": "H3",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-quest-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openMission\\(\\{ type: \"DAY_ONE\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T1\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T2\" \\}\\)\\}", "await runWrite\\(\\{ store: \"mission\", path: \"/quest-events/missions\", method: \"POST\"", "await mutations\\.run\\(\\{ \\.\\.\\.write, change: \\{ target: write\\.target"]},
-            {"type": "pc-runtime", "file": "lib/admin/use-h3-mutations.ts", "positivePatterns": ["await growthRequest<Record<string, unknown>>\\(r\\.request\\.path, \\{ method: r\\.request\\.method, body: r\\.request\\.body"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PostMapping\\(\"/quest-events/missions\"\\)"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-quest-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openMission\\(\\{ type: \"DAY_ONE\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T1\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T2\" \\}\\)\\}", "await runWrite\\(\\{ store: \"mission\", path: \"/quest-events/missions\", method: \"POST\"", "await mutations\\.run\\(\\{ \\.\\.\\.write, change: \\{ target: write\\.target", "const missionDrawer = creating && <H3MissionFormDrawer", "onReview=\\{\\(bv, reward\\) => runCreateMission\\(creating,[^\\n]+, bv, reward\\)\\}", "\\{missionDrawer\\}[\\s\\S]{0,750}\\{confirmModal\\}", "const approval = reward > 0;", "body: \\{ missionCode, missionName, missionType, rewardPoints: reward, category: bv\\.category\\.trim\\(\\), actionRoute: bv\\.actionRoute\\.trim\\(\\) \\}", "^\\s*onConfirm=\\{async \\(reason, newValue, businessValue\\) => \\{\\s*\\n[ \\t]*try \\{\\s*\\n[ \\t]*await mc\\.run\\(reason, newValue, businessValue\\);", "^\\s*if \\(error instanceof HApprovalRequired\\) \\{\\s*\\n[ \\t]*const \\{ write, reason: kept \\} = error\\.input as \\{ write: H3Write; reason: string \\};\\s*\\n[ \\t]*setMc\\(null\\);", "shellCtx\\.openConfirm\\(hApprovalReconfirm\\(error,"]},
+            {"type": "pc-runtime", "file": "lib/admin/use-h3-mutations.ts", "positivePatterns": ["await growthRequest<Record<string, unknown>>\\(r\\.request\\.path, \\{ method: r\\.request\\.method, body: r\\.request\\.body", "const op = write\\.regionParams \\? \"h3_weekly_region_policy\" : write\\.configKey \\? \"h3_quest_config\" : \"h3_mission_create\";", "request: p \\? \\{ kind: \"approval\", body: p \\} : \\{ kind: \"direct\", path: write\\.path, method: write\\.method, body: JSON\\.stringify\\(\\{ \\.\\.\\.write\\.body, reason, operator \\}\\) \\}", "write\\.path === \"/quest-events/missions\" && Number\\(write\\.body\\.rewardPoints\\) > 0\\);", "^\\s*const original = create\\(approval\\);\\s*\\n[ \\t]*onCommand\\?\\.\\(original\\.commandKey\\);\\s*\\n[ \\t]*try \\{ await send\\(original, false\\); \\} catch \\(error\\) \\{", "^\\s*if \\(r\\.request\\.kind === \"approval\"\\) \\{\\s*\\n[ \\t]*const receipt = await createA2OperationProposal\\(r\\.request\\.body, r\\.commandKey, true\\);\\s*\\n[ \\t]*checkTicket\\(r, receipt\\);\\s*\\n[ \\t]*\\} else \\{\\s*\\n[ \\t]*const result = await growthRequest<Record<string, unknown>>\\(r\\.request\\.path, \\{ method: r\\.request\\.method, body: r\\.request\\.body, headers: \\{ \"Idempotency-Key\": r\\.commandKey \\} \\}, undefined, true\\);", "if \\(!approval && firstRejection\\(error\\) && code === \"H3_APPROVAL_REQUIRED\" && \\(write\\.configKey \\|\\| write\\.path === \"/quest-events/missions\"\\)\\) throw new HApprovalRequired\\(\\(error as Error\\)\\.message, \\{ write, reason \\}, \\(\\) => run\\(write, reason, true, onCommand\\)\\);"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PostMapping\\(\"/quest-events/missions\"\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-mission-form.tsx", "positivePatterns": ["onClick=\\{review\\}", "if \\(!readFailed && missing\\.length === 0 && reward !== null\\) onReview\\(value, reward\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h-approval-reconfirm.tsx", "positivePatterns": ["freezePendingInput: true", "initialReason: look\\.reason", "okLabel: \"提交审批\"", "result = await error\\.confirm\\(\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-view.tsx", "positivePatterns": ["openConfirm: setCf", "\\{cf && <KConfirmModal key=\\{cf\\.formKey\\} req=\\{cf\\}"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/k-tabs/confirm-modal.tsx", "positivePatterns": ["await req\\.run\\("]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/application/H3GrowthApproval.java", "positivePatterns": ["CREATE = \"h3_mission_create\"", "if \\(CREATE\\.equals\\(command\\.op\\(\\)\\)\\) \\{[^}]*commands\\.execute\\(\"H3\", \"MISSION_CREATE\",[\\s\\S]{0,250}growth\\.executeApprovedH3Mission\\("]}
           ]
         }
       }
@@ -4376,7 +4468,7 @@
       "id": "OPS-E-20",
       "domain": "E",
       "object": "Trade-in 生产订单链(E3)",
-      "action": "App 使用服务端容量报价和提交；满槽普通购买支持入仓",
+      "action": "新购满槽时使用正常购买入仓；旧容量替换只按原命令恢复",
       "status": "built",
       "view": "e-tabs/e3-lifecycle.tsx",
       "batch": "done",
@@ -4415,13 +4507,31 @@
       ],
       "note": "Production：UniApp 仅接受服务端 CAPACITY_AVAILABLE/NO_ACTIVE_DEVICE/REPLACE_REQUIRED 三分支，并以服务端 quote/sourceDevice 上下文提交；未知、拒绝或恢复态不会降级为本地成功。",
       "actionEvidence": {
-        "useCapacityTradeInQuote": {
+        "quoteNewDevicePurchase": {
           "sources": [
             {"type": "uniapp-runtime", "file": "src/pages.json", "positivePatterns": ["\"path\": \"pages/store/checkout\""]},
-            {"type": "uniapp-runtime", "file": "src/pages/store/checkout.vue", "positivePatterns": ["deviceE3Api\\.eligibility\\(p\\.id\\), deviceE3Api\\.capacityQuote\\(p\\.id\\)"]},
-            {"type": "uniapp-runtime", "file": "src/api/device-e3-api.ts", "positivePatterns": ["return capacityQuote\\(await client\\.request<unknown>\\(\\{", "path: \"/api/app/trade-in/capacity-quote\""]},
+            {"type": "uniapp-runtime", "file": "src/pages/store/checkout.vue", "positivePatterns": ["deviceE3Api\\.eligibility\\(p\\.id\\), deviceE3Api\\.capacityQuote\\(p\\.id\\)", "\\bif \\(checkoutFullSlots\\.value\\) \\{\\s*const accepted = await confirmInventoryPlacement\\(t\\.value, \\{ count: 1, full: true \\}, \"order\", dialogOwner\\);[\\s\\S]{0,480}\\n[ \\t]*await submitRemoteOrder\\(\\);"]},
+            {"type": "uniapp-runtime", "file": "src/api/device-e3-api.ts", "positivePatterns": ["return capacityQuote\\(await client\\.request<unknown>\\(\\{", "path: \"/api/app/trade-in/capacity-quote\"", "^\\s*\\} else if \\(decision === \"INVENTORY_ONLY\"\\) \\{\\s*\\n[ \\t]*if \\(parsed\\.sourceDeviceId !== null \\|\\| parsed\\.assignableSlots !== 0\\) return invalid\\(\\);"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/AppTradeinController.java", "positivePatterns": ["@PostMapping\\(\"/api/app/trade-in/capacity-quote\"\\)"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/AppTradeinService.java", "positivePatterns": ["\\bINVENTORY_ONLY\\b"]}
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/AppTradeinService.java", "positivePatterns": ["^\\s*Long userId, AppCapacityReplaceQuoteRequest request\\) \\{\\s*\\n[ \\t]*return externalCapacityQuote\\(userId, request, false, false, null\\);", "^\\s*int assignableSlots = \\(int\\) Math\\.max\\(0, slotCap - \\(long\\) activeDevices - reserved - trial\\);\\s*\\n[ \\t]*String decision = assignableSlots == 0 \\? \"INVENTORY_ONLY\" : \"CAPACITY_AVAILABLE\";\\s*\\n[ \\t]*if \\(assignableSlots == 0 && legacyReplacement\\) \\{", "decision, activeDevices, slotCap, assignableSlots,"]}
+          ]
+        },
+        "resumeLegacyCapacityReplacement": {
+          "sources": [
+            {"type": "uniapp-runtime", "file": "src/components/tradein-sheets.vue", "positivePatterns": ["let original=readCapacityPending\\(scope\\.accountKey, props\\.checkoutCapacityTarget \\?\\? undefined\\);", "^\\s*result = await readPaymentCommand\\(apiClient, kind, original\\.key\\);", "^\\s*capacityResumeKey\\.value = result\\.status === 'NOT_SEEN' && result\\.canResumeSameKey \\? original\\.key : null;\\s*\\n[ \\t]*if \\(result\\.status==='SUCCEEDED'\\) receipt=original\\.operation==='replace'\\s*\\n[ \\t]*\\?parseCanonicalTradeinResult\\(result\\.receipt\\):parseCanonicalCapacityKeepResult\\(result\\.receipt\\);", "else if \\(!capacityResumeAllowed\\.value \\|\\| !allowOriginalResume\\) return;", "if \\(effectiveOperation === \"replace\" && \\(!frozen \\|\\| !allowOriginalResume \\|\\| refused\\)\\) return;", "^\\s*if \\(walletAccess\\(\\)\\.status !== \"ready\"\\) return null;\\s*\\n[ \\t]*const key = command\\.key;\\s*\\n[ \\t]*if \\(effectiveOperation === \"keep\"\\) return deviceE3Api\\.replayCapacityKeep\\(target, key, payable, authorization\\);\\s*\\n[ \\t]*try \\{\\s*\\n[ \\t]*return await deviceE3Api\\.capacityReplace\\(frozen!\\.sourceDeviceId!,target,key,frozen!,authorization\\);", "if \\(!original && operation === \"keep\"\\) \\{", "if \\(!original\\) throw new Error\\(\"CAPACITY_ORIGINAL_UNRESOLVED\"\\);", "const command = original;", "&& readCapacityPending\\(scope\\.accountKey\\)\\?\\.key === command\\.key;"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/auth/application/AppPaymentPasswordService.java", "positivePatterns": ["^\\s*Map<String,Object> row=repo\\.command\\(userId,kind,key,false\\);\\s*\\n[ \\t]*if \\(!digest\\.equals\\(row\\.get\\(\"request_hash\"\\)\\)\\) throw new BizException\\(409,\"PAYMENT_COMMAND_INPUT_CHANGED\"\\);\\s*\\n[ \\t]*if \\(row\\.get\\(\"response_json\"\\)!=null\\) return \\(ApiResult<T>\\) readCommandReceipt\\(userId, kind, key, row\\.get\\(\"response_json\"\\)\\);"]}
+          ]
+        },
+        "rejectNewCapacityReplacement": {
+          "sources": [
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/auth/application/AppPaymentPasswordService.java", "positivePatterns": ["^\\s*Map<String,Object> legacy=legacyScope==null \\? null : repo\\.legacy\\(legacyScope,key\\);\\s*\\n[ \\t]*if \\(\"capacity-replace\"\\.equals\\(kind\\) && legacy==null && repo\\.command\\(userId,kind,key,false\\)==null\\) \\{\\s*\\n[ \\t]*throw new BizException\\(409,\"CAPACITY_REPLACEMENT_PURCHASE_RETIRED\"\\);\\s*\\n[ \\t]*\\}\\s*\\n[ \\t]*if \\(!proofChange\\) repo\\.ensure\\(userId\\);\\s*\\n[ \\t]*repo\\.insertCommand\\(userId,kind,key,digest,clock\\.millis\\(\\)\\);"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/purchase/PurchasePaymentService.java", "positivePatterns": ["^\\s*if \\(\"CAPACITY_REPLACE\"\\.equals\\(kind\\)\\) throw new BizException\\(409,\"CAPACITY_REPLACEMENT_PURCHASE_RETIRED\"\\);\\s*\\n[ \\t]*return writeTx\\(\\(\\)->\\{"]}
+          ]
+        },
+        "checkLegacyReplacementQuote": {
+          "sources": [
+            {"type": "uniapp-runtime", "file": "src/api/device-e3-api.ts", "positivePatterns": ["^\\s*if \\(expectedQuote\\.decision !== \"REPLACE_REQUIRED\"\\s*\\n[ \\t]*\\|\\| expectedQuote\\.sourceDeviceId !== sourceDeviceId\\s*\\n[ \\t]*\\|\\| expectedQuote\\.targetProductNo !== targetProductNo\\s*\\n[ \\t]*\\|\\| expectedQuote\\.decisionSource !== \"server\"\\) \\{", "^\\s*sourceDeviceId: integer\\(sourceDeviceId, 1\\),\\s*\\n[ \\t]*targetProductNo: validTargetNo\\(targetProductNo\\),\\s*\\n[ \\t]*expectedPayableUsdt: number\\(expectedQuote\\.payableUsdt\\),\\s*\\n[ \\t]*\\},\\s*\\n[ \\t]*idempotencyKey: key,"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/AppTradeinService.java", "positivePatterns": ["^\\s*AppCapacityReplaceQuoteResponse quote = evaluateCapacity\\(userId, request\\.targetProductNo\\(\\), true, true, reservation\\);\\s*\\n[ \\t]*if \\(!\"REPLACE_REQUIRED\"\\.equals\\(quote\\.decision\\(\\)\\) \\|\\| quote\\.sourceDeviceId\\(\\) == null\\) \\{\\s*\\n[ \\t]*throw new BizException\\(409, \"CAPACITY_REPLACEMENT_NOT_REQUIRED\"\\);\\s*\\n[ \\t]*\\}\\s*\\n[ \\t]*if \\(!quote\\.sourceDeviceId\\(\\)\\.equals\\(request\\.sourceDeviceId\\(\\)\\)\\) \\{\\s*\\n[ \\t]*throw new BizException\\(409, \"CAPACITY_REPLACEMENT_SOURCE_CHANGED\"\\);\\s*\\n[ \\t]*\\}\\s*\\n[ \\t]*if \\(request\\.expectedPayableUsdt\\(\\) == null\\s*\\n[ \\t]*\\|\\| money\\(request\\.expectedPayableUsdt\\(\\)\\)\\.compareTo\\(quote\\.payableUsdt\\(\\)\\) != 0\\) \\{\\s*\\n[ \\t]*throw new BizException\\(409, \"CAPACITY_REPLACEMENT_QUOTE_CHANGED\"\\);\\s*\\n[ \\t]*\\}\\s*\\n[ \\t]*if \\(VerifiedPurchasePayment\\.active\\(\\)\\) VerifiedPurchasePayment\\.require\\(userId,quote\\.payableUsdt\\(\\)\\);"]}
           ]
         }
       }
@@ -4591,8 +4701,8 @@
         "saveFaqContentAndStatus": {
           "mount": "M4",
           "sources": [
-            {"type": "pc-runtime", "file": "lib/admin/m-client.ts", "positivePatterns": ["const statusOnly = !!before && row\\.status !== before\\.status && row\\.category === before\\.category && row\\.question === before\\.question", "const body = kind === \"delete\" \\? expectation : statusOnly \\? \\{ status: row\\.status, \\.\\.\\.expectation \\} : \\{ \\.\\.\\.payload, \\.\\.\\.expectation \\};", "path: statusOnly && kind !== \"delete\" \\? `\\$\\{path\\}/status` : path", "apiRequest<unknown>\\(command\\.request\\.path, \\{ method: command\\.request\\.method, body: command\\.request\\.body"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/application/OpsSupportKnowledgeService.java", "positivePatterns": ["\\bexpectedVersion\\("]}
+            {"type": "pc-runtime", "file": "lib/admin/m-client.ts", "positivePatterns": ["^\\s*const payload = \\{ category: row\\.category, question: row\\.question, answer: row\\.answer, status: row\\.status, surface: row\\.surface, language: row\\.language, sortOrder: row\\.sortOrder \\};\\s*\\n[ \\t]*const statusOnly = !!before && row\\.status !== before\\.status && row\\.category === before\\.category && row\\.question === before\\.question\\s*\\n[ \\t]*&& row\\.answer === before\\.answer && row\\.surface === before\\.surface && row\\.language === before\\.language && row\\.sortOrder === before\\.sortOrder;\\s*\\n[ \\t]*const expectation = before \\? \\{ expectedStatus: before\\.status, expectedVersion: before\\.version \\} : \\{\\};\\s*\\n[ \\t]*const body = kind === \"delete\" \\? expectation : statusOnly \\? \\{ status: row\\.status, \\.\\.\\.expectation \\} : \\{ \\.\\.\\.payload, \\.\\.\\.expectation \\};\\s*\\n[ \\t]*const request: M4FaqCommand\\[\"request\"\\] = \\{ method: kind === \"create\" \\? \"POST\" : kind === \"delete\" \\? \"DELETE\" : \"PATCH\", path: statusOnly && kind !== \"delete\" \\? `\\$\\{path\\}/status` : path, body: JSON\\.stringify\\(withReason\\(body, reason\\)\\) \\};", "await apiRequest<unknown>\\(command\\.request\\.path, \\{ method: command\\.request\\.method, body: command\\.request\\.body, headers: \\{ \"Idempotency-Key\": commandKey \\} \\}\\);"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/application/OpsSupportKnowledgeService.java", "positivePatterns": ["updateFaqCas\\(\\s*current\\.id\\(\\), normalizeFaqRequest\\(request\\), request\\.expectedStatus\\(\\), request\\.expectedVersion\\(\\), LocalDateTime\\.now\\(clock\\)\\)", "updateFaqStatusCas\\(\\s*current\\.id\\(\\), target, request\\.expectedStatus\\(\\), request\\.expectedVersion\\(\\), LocalDateTime\\.now\\(clock\\)\\)"]}
           ]
         }
       }
@@ -5113,11 +5223,12 @@
             {"type": "uniapp-runtime", "file": "src/pages.json", "positivePatterns": ["\"path\": \"pages/missions/missions\""]},
             {"type": "uniapp-runtime", "file": "src/pages/missions/missions.vue", "positivePatterns": ["<WeeklyQuestList /></view>"]},
             {"type": "uniapp-runtime", "file": "src/components/home/weekly-quest-list.vue", "positivePatterns": ["useWeeklyQuest\\(", "await wq\\.claim\\(q\\)"]},
-            {"type": "uniapp-runtime", "file": "src/store/weekly-quest.ts", "positivePatterns": ["await questApi\\.claim\\(quest\\.questCode, key, quest\\.instanceKey\\)", "row\\.questCode === quest\\.questCode && row\\.instanceKey === quest\\.instanceKey"]},
-            {"type": "uniapp-runtime", "file": "src/store/quest.ts", "positivePatterns": ["readQuestState\\(useLocaleStore\\(\\)\\.code, force\\)"]},
+            {"type": "uniapp-runtime", "file": "src/store/weekly-quest.ts", "positivePatterns": ["await questApi\\.claim\\(quest\\.questCode, key, quest\\.instanceKey\\)", "row\\.questCode === quest\\.questCode && row\\.instanceKey === quest\\.instanceKey", "function bindAccount\\(accountKey: string, source: SharedQuestRead\\) \\{", "^\\s*accountKeyValue = accountKey\\.trim\\(\\)\\.toLowerCase\\(\\) \\|\\| \"default\";\\s*\\n[ \\t]*questRead\\.value = source;", "^\\s*const readBack = await questRead\\.value\\?\\.readRemoteSnapshot\\(\\);\\s*\\n[ \\t]*if \\(!isCurrentRequest\\(\\)\\) return false;\\s*\\n[ \\t]*const authoritative = readBack\\?\\.quests\\.find\\(\\(row\\) =>\\s*\\n[ \\t]*row\\.questCode === quest\\.questCode && row\\.instanceKey === quest\\.instanceKey\\);\\s*\\n[ \\t]*if \\(!authoritative \\|\\| authoritative\\.status !== \"CLAIMED\"\\) \\{"]},
+            {"type": "uniapp-runtime", "file": "src/store/quest.ts", "positivePatterns": ["readQuestState\\(useLocaleStore\\(\\)\\.code, force\\)", "^\\s*const isCurrentRequest = \\(\\) => epoch === accountEpoch && requestSequence === refreshSequence\\s*\\n[ \\t]*&& scope\\.accountKey === boundKey && remoteAccountScope\\.isCurrent\\(scope\\);", "^\\s*const snapshot = await readQuestState\\(useLocaleStore\\(\\)\\.code, force\\);\\s*\\n[ \\t]*if \\(!isCurrentRequest\\(\\)\\) return null;"]},
             {"type": "uniapp-runtime", "file": "src/lib/quest-state-read.ts", "positivePatterns": ["return runPassiveTabRead\\(RESOURCE, \\(\\) => questApi\\.state\\(locale\\), \\{ locale \\}\\);"]},
             {"type": "uniapp-runtime", "file": "src/api/quest-api.ts", "positivePatterns": ["path: `/api/quests/state\\?locale=\\$\\{encodeURIComponent\\(serverLanguage\\(locale\\)\\)\\}`", "path: `/api/quests/\\$\\{encodeURIComponent\\(required\\(questCode, \"QUEST_CODE_REQUIRED\"\\)\\)\\}/claim`"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/AppGrowthEngagementController.java", "positivePatterns": ["@GetMapping\\(\"/api/quests/state\"\\)", "@PostMapping\\(\"/api/quests/\\{questCode\\}/claim\"\\)"]}
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/AppGrowthEngagementController.java", "positivePatterns": ["@GetMapping\\(\"/api/quests/state\"\\)", "@PostMapping\\(\"/api/quests/\\{questCode\\}/claim\"\\)"]},
+            {"type": "uniapp-runtime", "file": "src/lib/account-scope.ts", "positivePatterns": ["^\\s*const quest = useQuest\\(\\);\\s*\\n[ \\t]*quest\\.bindAccount\\(accountKey\\);\\s*\\n[ \\t]*useWeeklyQuest\\(\\)\\.bindAccount\\(accountKey, quest\\);"]}
           ]
         }
       }
