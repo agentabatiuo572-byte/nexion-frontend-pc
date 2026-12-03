@@ -15,8 +15,8 @@
   border-radius: var(--rd-radius-panel); background: var(--rd-panel);
 }
 :root[data-theme="light"] .m3s-stage { box-shadow: inset 0 0 0 1px var(--rd-line); }
-/* 页头、结论和提醒占多少高度都行，三栏吃掉剩下的。顶栏 56 加上下边距。 */
-.rd-page:has(> .m3s-stage) { height: calc(100dvh - 104px); }
+/* 页头、结论和提醒占多少高度都行，三栏吃掉剩下的。主区高度：视口减顶栏、页面标签行和上下边距。 */
+.rd-page:has(> .m3s-stage) { height: calc(100dvh - var(--admin-topbar-h) - var(--admin-tabbar-h) - 2 * var(--admin-gutter)); }
 /* 工作区要高：结论只留一行的高度（DP-10）。 */
 .rd-page:has(> .m3s-stage) > .rd-conclusion { padding-block: var(--rd-space-2); }
 .m3s-inbox, .m3s-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
