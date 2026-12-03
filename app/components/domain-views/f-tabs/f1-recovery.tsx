@@ -22,7 +22,7 @@ import { isF1RankHowInFlight, pendingF1RankHow, queryF1RankHow } from "@/lib/adm
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { f1RewardPolicyLabel } from "./f1-policy-confirm";
 import { FReleaseButton } from "./f-release";
-import { fQueryLine, type FQueryLine } from "./f-recovery-state";
+import { F1_RANK_HOW_MATCHED_PENDING_TEXT, fQueryLine, type FQueryLine } from "./f-recovery-state";
 import { SUPER_APPROVER, VRANK_APPROVER } from "./f1-shared";
 import type { FViewCtx } from "./types";
 
@@ -191,8 +191,8 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
     change: <KeepText text={`版本号 ${howSave.document.version || "—"} · ${Object.keys(howSave.document.locales).length} 种语言`} phrases={[`版本号 ${howSave.document.version || "—"}`, `· ${Object.keys(howSave.document.locales).length} 种语言`]} />,
     submittedAt: howSave.createdAt, state: isRetryExpired(howSave) ? "expired" : "unknown", direct: true,
     actions: <Button size="sm" onClick={() => { setQueryErrors(all => ({ ...all, [howSave.commandKey]: undefined })); void queryF1RankHow(owner).then((result) => {
-      // 四项都对上、原记录已解除才报核对成功；对不上时原操作仍未知，结论和下一步留在这一行（OP-81、OP-93、ST-57）。
       if (!result.matched) setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: "和原提交对不上，保存结果仍未知；到「操作记录与审批」核对。", tone: "warn" } }));
+      else if (pendingF1RankHow(owner)?.commandKey === howSave.commandKey) setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: F1_RANK_HOW_MATCHED_PENDING_TEXT, tone: "warn" } }));
       else if (!pendingF1RankHow(owner)) toast("已核对：现在的等级说明就是原提交的内容");
       onRankHowChecked();
     }, (error) => setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: `重新读取没有成功：${displayAdminReadError(error)}` } }))); }}>重新读取核对</Button>,

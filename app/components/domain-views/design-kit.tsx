@@ -612,6 +612,7 @@ export type PendingConfirmRecovery = {
   expiresAt: number;
   blockedReason?: string;
   query?: () => Promise<void>;
+  queryErrorMessage?: (error: unknown) => string;
   queryOnly?: boolean;
   queryLabel?: string;
   statusText?: string;
@@ -4253,7 +4254,9 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
         setSubmitError(inlineApproval.readbackNote ?? null);
       }
     } catch (error) {
-      setSubmitError(isA2OutcomeUncertainError(error) ? (getPendingRecovery?.() && error.queryMessage || error.message) : operationConfirmErrorMessage(error));
+      const recovery = getPendingRecovery?.();
+      setSubmitError(recovery?.queryErrorMessage?.(error)
+        ?? (isA2OutcomeUncertainError(error) ? (recovery && error.queryMessage || error.message) : operationConfirmErrorMessage(error)));
     } finally {
       setSubmitting(false);
     }
@@ -4278,7 +4281,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
           setReason(pendingRecovery.preserveReasonOnRejection ? reason : "");
           setSubmitError(displayAdminError(error));
         }
-      } else if (!closeOnPermissionDenied(error)) setSubmitError(displayAdminReadError(error));
+      } else if (!closeOnPermissionDenied(error)) setSubmitError(pendingRecovery.queryErrorMessage?.(error) ?? displayAdminReadError(error));
     }
     finally { setPendingReason(getPendingReason?.()); setReadingConflict(false); }
   };

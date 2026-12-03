@@ -5,7 +5,7 @@
  * 样子照门槛修改框 F1PolicyConfirm：标题写动作和对象，标题下的生效标签跟填的方向变，影响一句，相邻等级和人数，
  * 放大方向才出覆盖率提示，「现在 → 改后」，理由。
  */
-import { fConfirmRecovery } from "./f-recovery-state";
+import { fConfirmRecovery, fQueryLine } from "./f-recovery-state";
 import { useState } from "react";
 import { CircleHelp, Clock3, Lock, LockOpen, Zap } from "lucide-react";
 import { Change, DiffField, Fact, Facts, NumberInput, StatusTag } from "@/app/components/rd";
@@ -175,7 +175,7 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
     coverage={ctx.f1BenefitCoverage}
     getPendingReason={() => pending()?.original.reason}
     getPendingBusinessValue={() => pending()?.original.form ?? draft?.form}
-    getPendingRecovery={() => { const record = pending(); return record && fConfirmRecovery(f1PolicyRecovery, record, () => submit("lookup")); }}
+    getPendingRecovery={() => { const record = pending(); return record && fConfirmRecovery(f1PolicyRecovery, record, () => submit("lookup"), fQueryLine); }}
     businessFormRevision={revision}
     coverageLead={isRate(field) ? "调高会让平台多付好友购买奖励" : "调高会让平台多付月薪"}
     reasonPlaceholder="写清调整原因和依据"

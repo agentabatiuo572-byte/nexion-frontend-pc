@@ -18,6 +18,7 @@ import { fetchRankHowPolicyAdmin, type PublishedContentDocument } from "@/lib/ad
 import { pendingF1RankHow, publishF1RankHowDraft, queryF1RankHow, rankHowAppUsesDefault, readF1RankHowDraftForPublish, saveF1RankHowDraft, type F1RankHowComparison } from "@/lib/admin/f1-rank-how-save";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import type { F1VRankRow } from "@/lib/admin/f1-client";
+import { F1_RANK_HOW_MATCHED_PENDING_TEXT } from "./f-recovery-state";
 
 type Row = Record<string, unknown>;
 function row(value: unknown): Row { return value && typeof value === "object" && !Array.isArray(value) ? value as Row : {}; }
@@ -95,7 +96,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   const [newLocale, setNewLocale] = useState("");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [recovery, setRecovery] = useState<{ unknown: boolean; comparison: F1RankHowComparison | null }>(() => ({
+  const [recovery, setRecovery] = useState<{ unknown: boolean; comparison: F1RankHowComparison | null; matched?: boolean }>(() => ({
     unknown: session ? !!pendingF1RankHow(session.adminId) : false, comparison: null,
   }));
   const { unknown } = recovery;
@@ -143,15 +144,15 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   const checkOriginal = async () => {
     if (!session || loading) return;
     setLoading(true); setError(null);
-    setRecovery(current => ({ ...current, comparison: null }));
+    setRecovery(current => ({ unknown: current.unknown, comparison: null }));
     try {
       const result = await queryF1RankHow(session.adminId);
-      if (result.matched) {
+      if (result.matched && !pendingF1RankHow(session.adminId)) {
         preserveDraft.current = false; baselineStale.current = false;
         setDocument(result.current); setBaseline(result.current); setReason(""); setRecovery({ unknown: false, comparison: null });
         toast(`已核对：原内容已保存，修订号 ${result.current.revision}`);
       } else {
-        setRecovery({ unknown: true, comparison: result.comparison });
+        setRecovery({ unknown: true, comparison: result.comparison, matched: result.matched });
       }
     } catch (cause) { setError(displayAdminError(cause)); }
     finally { setLoading(false); onPendingChange(); }
@@ -281,7 +282,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void (unknown ? checkOriginal() : refresh())}>刷新</Button>}>
       {unknown && <Notice tone="warn" title="保存结果未知" actionBelow
         action={<Button size="sm" loading={loading} onClick={() => void checkOriginal()}>重新读取核对</Button>}>
-        {comparison
+        {recovery.matched ? <p>{F1_RANK_HOW_MATCHED_PENDING_TEXT}</p> : comparison
           ? <p>{`现在的内容和原提交对不上：修订号应为 ${comparison.revision.expected}，实际是 ${comparison.revision.current}，内容${comparison.contentMatches ? "相同" : "不同"}。请到操作记录与审批核对。`}</p>
           : <p>提交时没收到确定结果，可能已经保存。不能按原操作重发，先刷新核对；你填的内容还在下面。</p>}
       </Notice>}

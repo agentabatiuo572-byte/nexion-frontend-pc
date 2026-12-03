@@ -259,6 +259,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f1PayoutGeneration = useRef(0);
   const f2Generation = useRef(0);
   const f3Generation = useRef(0);
+  const f3QueueGeneration = useRef(0);
   const f4Generation = useRef(0);
   const f5Generation = useRef(0);
   useEffect(() => {
@@ -271,7 +272,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       f1PayoutGeneration.current += 1;
     }
     if (tab !== "F2") { f2Generation.current += 1; f2PolicyGeneration.current += 1; f2RangeGeneration.current += 1; }
-    if (tab !== "F3") f3Generation.current += 1;
+    if (tab !== "F3") { f3Generation.current += 1; f3QueueGeneration.current += 1; }
     if (tab !== "F4") f4Generation.current += 1;
     if (tab !== "F5") {
       f5Generation.current += 1;
@@ -284,6 +285,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f1PayoutGeneration.current += 1;
     f2Generation.current += 1;
     f3Generation.current += 1;
+    f3QueueGeneration.current += 1;
     f4Generation.current += 1;
     f5Generation.current += 1;
   }, []);
@@ -491,10 +493,32 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (tab === "F2") void refreshF2();
   }, [refreshF2, tab]);
 
-  const refreshF3 = useCallback(async (skipKey?: string, scope: "page" | "overview" | "overview-and-approvals" = "page") => {
+  const applyF3Queue = useCallback((owner: number | undefined, queue: PromiseSettledResult<Awaited<ReturnType<typeof fetchA2Overview>> | null>, originals: A2OperationRow[], queueOnly = false) => {
+    const audit = queue.status === "fulfilled" ? queue.value : null;
+    const queueError = queue.status === "rejected" ? displayAdminReadError(queue.reason)
+      : !audit ? "当前账号读不到审批队列。" : audit.operationQueueInvalidCount ? "审批队列返回不完整。" : undefined;
+    const received = audit?.operationQueue ?? [];
+    const observed = queueOnly ? [...originals, ...received] : [...received, ...originals];
+    const prior = queueError && f3Queue.current.owner === owner ? f3Queue.current.rows : [];
+    const rows = [...new Map([...prior, ...observed].map(row => [row.id, row])).values()];
+    f3Queue.current = { owner, rows, error: queueError };
+    setF3ApprovalRows(rows);
+  }, []);
+
+  const refreshF3Approvals = async () => {
+    const request = ++f3QueueGeneration.current;
+    const owner = useAdminAuth.getState().session?.adminId;
+    const [queue] = await Promise.allSettled([canReadA2 ? fetchA2Overview({}, true) : Promise.resolve(null)]);
+    if (request !== f3QueueGeneration.current || owner !== useAdminAuth.getState().session?.adminId) return;
+    const originals = owner === undefined ? [] : listF3Proposals(owner).flatMap(row => row.ticket ? [row.ticket] : []);
+    applyF3Queue(owner, queue, originals, true);
+  };
+
+  const refreshF3 = useCallback(async (skipKey?: string, scope: "page" | "overview" = "page") => {
     const request = ++f3Generation.current;
     const owner = useAdminAuth.getState().session?.adminId;
     const overviewOnly = scope === "overview";
+    const queueRequest = overviewOnly ? undefined : ++f3QueueGeneration.current;
     setF3Loading(true);
     setF3Error(null);
     if (scope === "page") setF3PeriodRefreshKey(key => key + 1);
@@ -515,14 +539,9 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (overview.status === "fulfilled") setF3Overview(overview.value as F3BinaryOverview);
     else { setF3Overview(null); setF3Error(errorMessage(overview.reason)); }
     if (overviewOnly) { setF3Loading(false); return; }
-    const audit = queue.status === "fulfilled" ? queue.value : null;
-    const queueError = queue.status === "rejected" ? displayAdminReadError(queue.reason)
-      : !audit ? "当前账号读不到审批队列。" : audit.operationQueueInvalidCount ? "审批队列返回不完整。" : undefined;
-    const observed = [...(audit?.operationQueue ?? []), ...lookups.flatMap(row => row.status === "fulfilled" && row.value ? [row.value] : [])];
-    const prior = queueError && f3Queue.current.owner === owner ? f3Queue.current.rows : [];
-    const rows = [...new Map([...prior, ...observed].map(row => [row.id, row])).values()];
-    f3Queue.current = { owner, rows, error: queueError };
-    setF3ApprovalRows(rows);
+    if (queueRequest === f3QueueGeneration.current) {
+      applyF3Queue(owner, queue, lookups.flatMap(row => row.status === "fulfilled" && row.value ? [row.value] : []));
+    }
     if (owner !== undefined) {
       const retained = listF3Proposals(owner);
       setF3Proposals(retained);
@@ -530,7 +549,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       setActionConfirm(current => current?.f3RecoveryKey && !retained.some(row => row.commandKey === current.f3RecoveryKey) ? null : current);
     }
     setF3Loading(false);
-  }, [canReadA2, session?.adminId]);
+  }, [applyF3Queue, canReadA2, session?.adminId]);
 
   useEffect(() => {
     if (tab === "F3") void refreshF3();
@@ -1535,7 +1554,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f3Error,
     f3ApprovalReadError: f3Queue.current.owner === session?.adminId ? f3Queue.current.error : undefined,
     retryF3Overview: () => refreshF3(undefined, "overview"),
-    retryF3Approvals: () => refreshF3(undefined, "overview-and-approvals"),
+    retryF3Approvals: refreshF3Approvals,
     getF3PayoutControlPending, submitF3PayoutControl, recoverF3PayoutControl,
     updateF3Config: async (key, value, reason, amplifies, snapshot) => {
       if (isF3PayoutControlKey(key)) await submitF3PayoutControl(key, value, reason, snapshot);

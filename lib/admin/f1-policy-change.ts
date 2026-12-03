@@ -1,7 +1,7 @@
 import { acknowledgeFReconfirmation, settleFReconfirmation, type FReconfirmationLink } from "./f-reconfirmation";
 import { activeRecoveryActor } from "./f-proposal-recovery";
 import { fDirectReceiptConclusion } from "./f-direct-recovery";
-import { A2OutcomeUncertainError, A2ProposalReceiptIncompleteError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
+import { A2OutcomeUncertainError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
 import { createPendingMutationStore, createPendingRecovery, type PendingMutationRecord } from "./pending-mutation-store";
 import { fetchF1VRankOverview, writeF1VRankPolicy, type F1VRankRow } from "./f1-client";
 import { isF1OutcomeUncertainError } from "./f1-stable-write";
@@ -280,6 +280,7 @@ export async function submitF1Policy(
   }
   const record = () => attempts.list().find(item => item.commandKey === key)!;
   let posting = false;
+  let readingProposal = false;
   let acknowledgement: string;
   if (mode === "submit") inFlight.add(key);
   try {
@@ -299,13 +300,16 @@ export async function submitF1Policy(
         check(receipt);
       }
       const query = await f1PolicyRecovery.query(record(), async saved => {
+        readingProposal = true;
         const ticket = await fetchA2ProposalByKey(saved.commandKey, true, "f");
+        readingProposal = false;
         if (!activeRecoveryActor(session.adminId, "network_f1_read")) throw new Error("ADMIN_PERMISSION_DENIED");
         if (!ticket && (saved.received || saved.ticket)) throw new A2OutcomeUncertainError("原申请建过单，批没批准还没查到，请继续查询。", key);
         if (ticket) check(ticket);
         return { ticket, conclusion: !ticket ? "not-found" as const : ticket.status === "pending" ? "unknown" as const
           : ticket.status === "approved" ? "succeeded" as const : ticket.status === "rejected" ? "rejected" as const : "not-executed" as const };
       });
+      readingProposal = false;
       if (!query) throw new Error("PENDING_QUERY_UNAVAILABLE");
       if (!query.ticket) return null;
       const { ticket } = query;
@@ -352,9 +356,12 @@ export async function submitF1Policy(
       acknowledgement = original.editor.action === "threshold" ? isF1BenefitField(original.editor.field) ? "等级权益已更新，立即生效" : "晋升条件已更新，下一轮评估使用新值" : original.editor.action === "reward_remove" ? "奖励已移除，历史发放记录保留" : "奖励模板已更新，后续发放使用新值";
     }
   } catch (error) {
-    if (mode === "lookup" && error instanceof A2ProposalReceiptIncompleteError) throw error;
-    const saved = record();
     const failure = error as { status?: number; httpStatus?: number; apiCode?: number; backendMessage?: string };
+    // A lookup transport failure says nothing about the original submission. A missing
+    // known ticket or a ticket mismatch is still an unresolved outcome after a read.
+    if (mode === "lookup" && readingProposal && failure?.backendMessage !== "OPERATION_RESULT_UNKNOWN"
+        && failure?.backendMessage !== "A2_MAKER_ID_UNVERIFIED") throw error;
+    const saved = record();
     const rejected = posting && !previous && !isA2OutcomeUncertainError(error) && !isF1OutcomeUncertainError(error)
       && !failure.backendMessage?.startsWith("IDEMPOTENCY_")
       && isDeterministicRejection(failure.httpStatus ?? failure.status ?? 0, failure.apiCode);

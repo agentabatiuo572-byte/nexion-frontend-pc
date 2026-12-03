@@ -11,6 +11,7 @@ export type RecoveryStateSource<T extends PendingMutationRecord> = {
 };
 
 export type FQueryLine = { text: string; tone?: "warn" };
+export const F1_RANK_HOW_MATCHED_PENDING_TEXT = "当前四项相符，请到「操作记录与审批」核对。";
 
 /**
  * 「查询原操作」只发读取：没读到用读取口吻（OP-84、TX-14）。读到了、还没有结论时，原操作仍未知已经写在状态标签上，
@@ -28,11 +29,12 @@ export function pendingConfirmError(error: unknown) {
   return isA2OutcomeUncertainError(error) ? new OutcomeUnknownError(error.message) : error;
 }
 
-export function fConfirmRecovery<T extends PendingMutationRecord>(source: RecoveryStateSource<T>, original: T, query?: () => Promise<unknown>): PendingConfirmRecovery {
+export function fConfirmRecovery<T extends PendingMutationRecord>(source: RecoveryStateSource<T>, original: T, query?: () => Promise<unknown>, describeQueryError?: typeof fQueryLine): PendingConfirmRecovery {
   const state = source.state(original);
   return {
     state, expiresAt: state.expiresAt, subscribe: source.subscribe, getRevision: source.getRevision,
     query: query && (async () => { await query(); }),
+    queryErrorMessage: describeQueryError && ((error) => describeQueryError(error).text),
     blockedReason: state.replayBlock === "expired" ? RETRY_EXPIRED_TEXT
       : state.replayBlock === "replay-rejected" ? "原请求重试已被拒绝，请核实原操作结果。"
         : state.replayBlock === "needs-not-found" ? "请先查询原操作，明确查不到后才能按原操作重试。"

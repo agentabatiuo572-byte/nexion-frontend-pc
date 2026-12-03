@@ -10,8 +10,6 @@ import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fProposalEndText } from "./f-release";
 import { useEffect, useRef, type ReactNode } from "react";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
-import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { displayAdminError } from "@/lib/admin/error-messages";
 import type { FViewCtx } from "./types";
 import { ColumnChart, Explain, Fact, Facts, Change } from "@/app/components/rd";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
@@ -216,8 +214,6 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
         } catch (error) {
           if (error instanceof Error && error.message === F2_RATE_UNCHANGED) return;
           if (isA2OutcomeUncertainError(error)) throw new Error("申请结果未知，请先查询原操作。");
-          // Keep the reviewed input and the actual rejection on this F2 surface.
-          if (isPermissionDenied(error)) throw new Error(`提交失败：${displayAdminError(error)}`);
           throw error;
         }
         if (spec.done) toast(spec.done);
