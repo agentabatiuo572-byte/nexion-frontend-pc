@@ -4,6 +4,18 @@ export type PageDeparture = (() => void) & { cancel?: () => void };
 export function cancelPageDeparture(resume?: PageDeparture | null) {
   resume?.cancel?.();
 }
+
+export function departureAfterSave(resume?: PageDeparture | null) {
+  const take = () => {
+    const departure = resume;
+    resume = undefined;
+    return departure;
+  };
+  return {
+    complete: () => take()?.(),
+    cancel: () => cancelPageDeparture(take()),
+  };
+}
 /** 离开确认按触发写：导航离开写「放弃改动并离开」，刷新写「放弃改动并刷新」（OP-29 增补）。 */
 export type LeaveIntent = "leave" | "refresh";
 type NavigationGuard = (navigate: PageNavigation, intent?: LeaveIntent, cancel?: () => void) => void;

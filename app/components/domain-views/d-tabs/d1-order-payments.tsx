@@ -4,6 +4,7 @@ import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
@@ -306,7 +307,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     } finally { if (owns()) setPolicyLoading(false); }
   }
 
-  function openPolicyConfirm(currentPolicy: PurchasePaymentPolicy, input: PurchasePaymentChannel[], afterSaved?: () => void, review?: string) {
+  function openPolicyConfirm(currentPolicy: PurchasePaymentPolicy, input: PurchasePaymentChannel[], afterSaved?: PageDeparture, review?: string) {
+    const departure = departureAfterSave(afterSaved);
     const edits = editedChannels(currentPolicy, input);
     const constraints = currentPolicy.constraints;
     const channels = edits.filter(row => validPurchaseChannel(row, constraints)).map(({ configured: _configured, ...row }) => row);
@@ -324,16 +326,21 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       detail: "新手续费只用于之后发起的付款，已下单的按原费用。",
       content: <>{review && <Notice tone="warn">{review}</Notice>}<DiffList rows={rows} restTitle="没改的项" /></>,
       completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
+      onDismiss: departure.cancel,
       run: async reason => {
-        if (blockedReason || mutation.current || !owns()) throw new Error("页面状态已变化，请刷新后重试。");
+        if (blockedReason || mutation.current || !owns()) {
+          departure.cancel();
+          throw new Error("页面状态已变化，请刷新后重试。");
+        }
         mutation.current = true; setBusy(true); setNotice("");
         try {
           await updatePurchasePaymentPolicy(owner, currentPolicy.version, channels, reason);
-          if (!owns()) return;
+          if (!owns()) { departure.cancel(); return; }
           ctx.toast("已保存。新手续费只用于之后发起的付款，已下单的按原费用。", "success");
           await loadPolicy();
-          afterSaved?.();
+          departure.complete();
         } catch (failure) {
+          departure.cancel();
           if (owns() && failure instanceof PurchasePaymentApiError && failure.reasonCode === "PURCHASE_PAYMENT_POLICY_VERSION_CONFLICT") {
             setPolicyConflict(true);
             setNotice(POLICY_CONFLICT);
@@ -341,7 +348,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
               renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>{POLICY_CONFLICT}</Notice>,
               readLatest: async () => {
                 const result = await rereadPolicy(currentPolicy, input);
-                if (result) openPolicyConfirm(result.latest, result.merged, afterSaved, result.review);
+                if (result) openPolicyConfirm(result.latest, result.merged, undefined, result.review);
                 return true;
               },
             });
@@ -352,8 +359,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       } });
   }
 
-  function savePolicy(afterSaved?: () => void) {
-    if (!policy || !valid || policyPending || policyConflict || busy || !canEdit) return;
+  function savePolicy(afterSaved?: PageDeparture) {
+    if (!policy || !valid || policyPending || policyConflict || busy || !canEdit) { cancelPageDeparture(afterSaved); return; }
     openPolicyConfirm(policy, draft, afterSaved);
   }
 

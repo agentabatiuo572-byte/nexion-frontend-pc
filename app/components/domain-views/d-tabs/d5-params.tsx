@@ -1,6 +1,7 @@
 "use client";
 
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -864,8 +865,9 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   };
 
   /** 抽屉「提交修改」：方向已经定了，最终确认只填理由。 */
-  const confirmEdit = (afterSaved?: () => void) => {
-    if (!editing || !params || !session || !evaluation?.changes) return;
+  const confirmEdit = (afterSaved?: PageDeparture) => {
+    if (!editing || !params || !session || !evaluation?.changes) { cancelPageDeparture(afterSaved); return; }
+    const departure = departureAfterSave(afterSaved);
     const { group } = editing;
     const changes = evaluation.changes;
     const loosens = evaluation.loosens;
@@ -896,24 +898,27 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       completionCopy: loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。",
       statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       blockedReason: blockedReason ?? (loosens ? proposeBlock : undefined),
+      onDismiss: departure.cancel,
       run: async (reason) => {
         try {
           if (loosens) {
             const result = await submitWithdrawalConfigApproval("D5", session, d5WithdrawalLimitsValues(changes, p.version), reason);
             if (result) applyApproval(result);
             closeDrawer();
-            if (result) afterSaved?.();
+            if (result) departure.complete();
+            else departure.cancel();
             return;
           }
           const outcome = await sendTighten({ label: `调整提现参数 · ${label}`, changes, expectedVersion: p.version, reason, operator: OPERATOR(),
             ...(changes.networkConfirmFeeUsd ? { trc20FeeBefore: p.networkConfirmFeeUsd.trc20 } : {}) });
           closeDrawer();
-          if (outcome === "unknown") { toast(UNKNOWN_TOAST, "warn"); return; }
+          if (outcome === "unknown") { departure.cancel(); toast(UNKNOWN_TOAST, "warn"); return; }
           // 写入后另读一次当前配置（OP-86）；读不到时仍说已生效，页面给「重试」（OP-87）。
           const latest = await load(true);
           toast(latest ? `${GROUP_TITLE[group]}已生效` : `${GROUP_TITLE[group]}已生效，最新参数暂时没读到`, latest ? "success" : "warn");
-          afterSaved?.();
+          departure.complete();
         } catch (cause) {
+          departure.cancel();
           syncPending();
           if (loosens && isA2OutcomeUncertainError(cause)) {
             closeDrawer();

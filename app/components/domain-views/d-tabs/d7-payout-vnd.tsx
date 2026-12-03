@@ -1,5 +1,5 @@
 "use client";
-import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal, currentRecoveryActor } from "@/lib/admin/abe-recovery-access";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -407,8 +407,9 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   };
 
   /** after：离开确认里选了「保存」时，成功后接着做原来要做的事（关抽屉、刷新、跳转）。 */
-  const submit = (forceInverted: boolean, after?: () => void) => {
-    if (!session || !draft || draft.submitBlock && !(forceInverted && !draft.forceBlock)) return;
+  const submit = (forceInverted: boolean, after?: PageDeparture) => {
+    if (!session || !draft || draft.submitBlock && !(forceInverted && !draft.forceBlock)) { cancelPageDeparture(after); return; }
+    const departure = departureAfterSave(after);
     const { base, values, changed, amplifies, rates, live } = draft;
     const pendingTicket = approvals.pendingOnTighten;
     const rows: DiffRow[] = KEYS.map((key) => ({ key, label: PAYOUT_VND_FIELDS[key].label, before: valueText(key, base[key]), after: valueText(key, values[key]) }));
@@ -446,13 +447,15 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       reasonPlaceholder: "例如：调价依据、审批或工单号",
       // 生效方式在标题下的标签上，批准说明在标签的提示里，摘要只写影响，不再重复。
       completionCopy: amplifies ? APPROVAL_COPY : undefined,
+      onDismiss: departure.cancel,
       run: async (reason) => {
         try {
           if (amplifies) {
             const result = await submitWithdrawalConfigApproval("D7", session, { ...values, expectedVersion: base.version, forceInverted }, reason);
             if (result) applyApproval(result);
             closeAfterWrite();
-            if (result) after?.();
+            if (result) departure.complete();
+            else departure.cancel();
             return;
           }
           const key = newCommandKey();
@@ -469,7 +472,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
             // 写入后另读一次当前配置（OP-86）；读不到时仍说已生效，页面给「重试」（OP-87）。
             const latest = await reload(true);
             toast(latest ? "越南盾提现参数已生效" : "越南盾提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
-            after?.();
+            departure.complete();
           } catch (cause) {
             // 确定被拒才丢号；结果未知保号，转成页面上方的待确认（OP-93）。
             const rejected = isExplicitRejection(cause);
@@ -479,6 +482,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
             throw new DOutcomeUnknownError(key);
           }
         } catch (cause) {
+          departure.cancel();
           if (isA2OutcomeUncertainError(cause) || isDOutcomeUnknownError(cause)) {
             syncPending();
             closeAfterWrite();
