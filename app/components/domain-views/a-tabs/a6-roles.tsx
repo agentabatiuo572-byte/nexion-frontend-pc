@@ -771,7 +771,7 @@ export default function A6Roles() {
   useSyncExternalStore(a6Recovery.subscribe, a6Recovery.getRevision, () => 0);
   const canClose = canInvestigateECommand("platform_a6_read");
   const unknownMessage = displayAdminError(new Error("RBAC_MUTATION_OUTCOME_UNKNOWN"));
-  const writeForbidden = displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"));
+  const writeForbidden = displayAdminError(new Error("RBAC_RECOVERY_FORBIDDEN"));
   const writeReasonFor = (record: RbacCommand) => authorities.includes(rbacAuthority(record.original)) ? undefined : writeForbidden;
   const unknownRows: UnknownRow[] = commands.records.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
     const state = a6Recovery.state(record);

@@ -214,7 +214,7 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
   const requireOriginalActor = (record: RbacCommand, writing = false) => {
     const auth = useAdminAuth.getState(), session = auth.session;
     if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown || !session || session.passwordChangeRequired || session.adminId !== record.actorId) throw new Error("RBAC_SESSION_CHANGED");
-    if (writing && !session.authorities.includes(rbacAuthority(record.original))) throw new Error("RBAC_OPERATION_FORBIDDEN");
+    if (writing && !session.authorities.includes(rbacAuthority(record.original))) throw new Error("RBAC_RECOVERY_FORBIDDEN");
   };
   const queryProposal = async (record: RbacCommand) => {
     requireOriginalActor(record);

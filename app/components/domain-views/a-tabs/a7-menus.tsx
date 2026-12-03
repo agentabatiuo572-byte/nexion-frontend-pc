@@ -148,7 +148,7 @@ export default function A7Menus() {
   const hasWriteAuthority = authorities.includes("platform_a7_write");
   const canWrite = isSuperAdmin || hasWriteAuthority;
   const hasWriteForRecord = (record: RbacCommand) => hasWriteAuthority && (isSuperAdmin || !a7RequiresSuperAdmin(record.original));
-  const writeForbidden = displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"));
+  const writeForbidden = displayAdminError(new Error("RBAC_RECOVERY_FORBIDDEN"));
   const unknownMessage = displayAdminError(new Error("A7_MUTATION_OUTCOME_UNKNOWN"));
   const canClose = canInvestigateECommand("platform_a7_read");
   const actorId = useAdminAuth((s) => s.session?.adminId);
