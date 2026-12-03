@@ -190,7 +190,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const canWrite = isSuperadmin || !!session?.authorities.includes("growth_h8_write");
   const canSettle = isSuperadmin || !!session?.authorities.includes("growth_h8_settle");
   const drafts = useFReconfirmations("H8");
-  const approvalQueue = useRef<{ owner?: number; pending: boolean; error?: string }>({ pending: false });
+  const approvalQueue = useRef<{ owner?: number; pending: boolean; manualSettlementPending?: boolean; error?: string }>({ pending: false });
   const [data, setData] = useState<H8ReferralRewardOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -251,7 +251,11 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         const prior = approvalQueue.current;
         const pending = !!observed?.operationQueue.some(row => row.status === "pending" && row.operationCode === "h8_reward_param_change")
           || (!!error && prior.owner === actor?.adminId && prior.pending);
-        approvalQueue.current = { owner: actor?.adminId, error, pending };
+        // Both settlement operations use the same server-defined H/referral_settlement_batch/pending lock.
+        const hasManualSettlement = observed?.operationQueue.some(row => row.status === "pending"
+          && (row.operationCode === "h8_referral_settlement" || row.operationCode === "h8_referral_settlement_user"));
+        const manualSettlementPending = hasManualSettlement === true ? true : error ? undefined : false;
+        approvalQueue.current = { owner: actor?.adminId, error, pending, manualSettlementPending };
       }
       setData((current) => append && current ? {
         ...next,
@@ -293,6 +297,10 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const tightenWarning = pendingPolicy ? "这次收紧会让待批的放宽单失效。"
     : queueError ? "可能存在待批单，读不到审批队列。" : undefined;
   const settlementBlocked = commands.find(record => record.kind === "settlement");
+  const queuedManualSettlement = queue.owner === session?.adminId ? queue.manualSettlementPending : undefined;
+  // Confirmation copy can distinguish a pending ticket from an unresolved original or unreadable queue.
+  const pendingManualSettlement = settlementBlocked?.ticket?.status === "pending" || queuedManualSettlement === true
+    ? true : settlementBlocked && !settlementBlocked.ticket ? undefined : queuedManualSettlement;
   const settlementPermission = !!session?.authorities.some(code => code === "platform_a2_proposal_create" || code === "platform_a2_write");
   const settleWriteBlock = settlementBlocked ? isRetryExpired(settlementBlocked) ? RETRY_EXPIRED_TEXT : "有一笔结算原操作结果未知，请先查询原操作。"
     : !settlementPermission ? "当前账号没有提交审批的权限。" : undefined;
@@ -470,7 +478,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {toggle && enabling && <Fact k="谁能批准">{APPROVER}（需有审批批准权限）</Fact>}
         {autoSettle && <Fact k="等待结算的新人">{enabling ? `${pendingCount} 位，批准后满 24 小时的陆续发出` : `${pendingCount} 位，之后要手动提交结算审批`}</Fact>}
         {autoSettle && enabling && !snapshot.enabled && <Fact k="奖励开关" tone="warn">现在停用，奖励启用前自动结算也不发</Fact>}
-        {isEnabled && !enabling && !pending && tightenWarning && <Fact k={pendingPolicy ? "已有待批" : "审批队列"} tone="warn">{tightenWarning}</Fact>}
+        {toggle && !enabling && !pending && tightenWarning && <Fact k={pendingPolicy ? "已有待批" : "审批队列"} tone="warn">{tightenWarning}</Fact>}
         {isEnabled && !enabling && <Fact k="App 和结算">App 不再显示奖励金额；新的结算不再发</Fact>}
         {isEnabled && !enabling && <Fact k="已冻结的新人礼">首笔实付订单后照常解冻</Fact>}
         {isEnabled && <Fact k="生效时间">{enabling ? <Change from={gateNow} to="批准那一刻" /> : `不变：${gateNow}`}</Fact>}
