@@ -289,9 +289,13 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={orderScope.count}
-      applied={scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
-        ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
-      }))}
+      // 搜索框里可能是还没查的草稿，已生效的搜索词在条件条上写出来，可以单独移除（ST-15、ST-18，同 D2）。
+      applied={[
+        ...(query.keyword ? [{ key: "keyword", label: `订单 / 用户 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
+        ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
+          ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
+        })),
+      ]}
       onSubmit={() => {
         if (delivered && !orderScope.submit()) return;
         const keyword = ctx.e4KeywordInput.trim();
