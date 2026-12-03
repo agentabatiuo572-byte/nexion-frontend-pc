@@ -2329,7 +2329,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" verb="发出" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
             explain={pendingHelp} items={pendingItems} /></div>}
         {sharedWriteItems.length > 0 && <div ref={sharedPanelRef} className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
-            explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。" note={sharedWriteLocks ? "有结论前，相关会话暂停发消息、标记已解决、归档和改客户标签备注。" : undefined} items={sharedWriteItems} /></div>}
+            explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。" note={sharedWriteLocks ? "处理完这些记录前，相关会话暂停发消息、标记已解决、归档和改客户标签备注。" : undefined} items={sharedWriteItems} /></div>}
         {recoveryError && <div className="m3s-pending"><Notice tone={recoveryError.startsWith("查到了") ? "neutral" : "warn"} action={<Button size="sm" onClick={() => setRecoveryError("")}>知道了</Button>}>{recoveryError}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
           {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
@@ -2496,7 +2496,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             <div className="m3s-input"><Textarea aria-label="输入会话消息" value={draft} disabled readOnly /><Button variant="primary" disabled icon={<SendHorizontal size={16} />}>发送</Button></div>
             {draft.trim() && <p className="m3s-aux">草稿已保留，恢复后可以继续发送。</p>}
           </>}
-          {lockShown && <Notice tone="warn" action={<Button size="sm" onClick={showLockedOperation}>去看原操作</Button>}>{lockReason}{sharedWriteBlock ? "有结论前，这段会话不能发消息、标记已解决或归档。" : "有结论前，不能给这位客户发消息。"}</Notice>}
+          {lockShown && <Notice tone="warn" action={<Button size="sm" onClick={showLockedOperation}>去看原操作</Button>}>{lockReason}{sharedWriteBlock ? "处理完原操作前，这段会话不能发消息、标记已解决或归档。" : "处理完原操作前，不能给这位客户发消息。"}</Notice>}
           {!busy && otherSends.filter(entry => originalCustomer(entry.locator) === targetCustomer).map(entry => <Notice key={entry.row.commandKey} tone="warn" action={<Button size="sm" onClick={() => openOtherSend(entry)}>返回原会话</Button>}>这位客户的另一条消息发送结果未知，先回原会话处理。</Notice>)}
           {(failedNotice || !busy && (pending || firstPending)) && <Notice tone={pending || firstPending || sendError.includes("未知") ? "warn" : "danger"}
             actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}

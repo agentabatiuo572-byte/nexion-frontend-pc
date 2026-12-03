@@ -917,7 +917,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     <>
       <M5PendingWrites rows={[...pendingRows, ...bindingRows]} />
       {releasingBinding && <MReleaseModal target={{ action: releasingBinding.name, object: releasingBinding.change, createdAt: releasingBinding.record.createdAt, rejection: releasingBinding.record.replayRejection }}
-        where={<>被拒说明不了原操作有没有生效。{reach("/service/overview", "service_m1_read") && <>还在等分配的客户可以手动分：<a className="rd-link" href="/service/overview?view=pool">到客服工作台「待分配」</a></>}</>} onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
+        where="被拒说明不了原操作有没有生效。" next={reach("/service/overview", "service_m1_read") && <>还在等分配的客户可以手动分：<a className="rd-link" href="/service/overview?view=pool">到客服工作台「待分配」</a></>} onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
           const released = ctx.releaseRejectedSharedWrite(releasingBinding.record);
           setReleasingBinding(undefined);
           // 旧绑定入口已下线：解除只清本标签页的记录，不说「可以重新提交」（OP-83、OP-152）。

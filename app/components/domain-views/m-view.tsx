@@ -74,6 +74,8 @@ const directWriteSlot = (fingerprint: string) => `m3direct|${fingerprint}`;
 const M_WRITE_INCOMPLETE_ERROR = "F4_PROPOSAL_ORIGINAL_INCOMPLETE";
 const M_WRITE_REPLAY_REJECTED = "按原操作重试已被拒绝。原操作结果仍需核实。";
 const M_WRITE_NOT_EXECUTED = "原操作没有生效。";
+/** 确认框里查到原操作没生效：记录已清，原理由还在框里（OP-93 第 5 步、OP-152）。 */
+const M_WRITE_NOT_EXECUTED_CONFIRM = "原操作没有生效，记录已解除，可以重新确认。";
 const M_WRITE_READBACK = "原操作结果未知，请到操作记录与审批核对。";
 class UnsentMWriteError extends Error {
   constructor(message: string, readonly blocked = false) { super(message); }
@@ -800,7 +802,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       query: state.capability === "receipt" ? async () => {
         const outcome = await ctx.querySharedWrite(record);
         if (outcome === "succeeded") ctx.closeActionConfirm?.(mc);
-        if (outcome === "not-executed") throw new PendingConfirmRejected(M_WRITE_NOT_EXECUTED);
+        if (outcome === "not-executed") throw new PendingConfirmRejected(M_WRITE_NOT_EXECUTED_CONFIRM);
       } : undefined,
     };
   };
@@ -904,7 +906,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
           getPendingReason={tab === "M3" ? getM3PendingReason : tab === "M4" || tab === "M5" ? mc.getPendingReason : undefined}
           getPendingRecovery={tab === "M3" ? getM3PendingRecovery : tab === "M4" ? mc.getPendingRecovery : undefined}
           initialReason={tab === "M3" ? failedConfirmDraft?.reason : tab === "M4" || tab === "M5" ? mc.initialReason : undefined}
-          initialRejection={failedConfirmDraft ? new PendingConfirmRejected(M_WRITE_NOT_EXECUTED) : undefined}
+          initialRejection={failedConfirmDraft ? new PendingConfirmRejected(M_WRITE_NOT_EXECUTED_CONFIRM) : undefined}
           returnFocus={tab === "M4" ? mc.returnFocus : undefined}
           title={mc.title}
           detail={mc.detail}

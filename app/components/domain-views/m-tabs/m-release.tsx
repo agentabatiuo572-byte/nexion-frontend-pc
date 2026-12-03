@@ -34,10 +34,12 @@ export function mFocusTarget(...targets: (HTMLElement | null | undefined)[]) {
     && !target.matches(":disabled, [aria-disabled=true]")) ?? null;
 }
 
-export function MReleaseModal({ target, where, onCancel, onConfirm, returnFocus }: {
+export function MReleaseModal({ target, where, next, onCancel, onConfirm, returnFocus }: {
   target: MReleaseTarget;
   /** 先到哪里核实，一句话。 */
   where: ReactNode;
+  /** 解除后可以去哪继续，一句话；不传时不显示。 */
+  next?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
   returnFocus?: () => HTMLElement | null;
@@ -59,6 +61,7 @@ export function MReleaseModal({ target, where, onCancel, onConfirm, returnFocus 
         </Facts>
         <p><KeepText text="先核实原操作的结果再解除。解除只删掉本标签页里的这条记录：不撤销原操作，不进操作记录，也不算核查结案；重新提交时照常检查。" /></p>
         <p>{where} <MAuditLink /></p>
+        {next && <p>{next}</p>}
         <Check label="我已核实原操作的结果" checked={checked} onChange={(event) => setChecked(event.target.checked)} />
       </div>
     </Modal>
