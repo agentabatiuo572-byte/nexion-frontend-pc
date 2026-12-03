@@ -92,7 +92,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             <Explain label="结算怎么发生" content={<>
               {/* 整条自动规则只在「自动结算」一项的问号里，这里只写现在的状态（DT-12）。 */}
               <p>{auto === "on" ? "自动结算开着：系统自动发，预计约 10 分钟一轮；规则看「自动结算」那一项的问号。"
-                : auto === "paused" ? "自动结算开着，最近一轮因兑付覆盖率不够暂停；覆盖率恢复后下一轮会重查。"
+                : auto === "paused" ? "自动结算开着，最近一轮因兑付覆盖率没发完；下一轮会重查，覆盖率够了才接着发。"
                   : auto === "disabled" ? "自动结算开着，但奖励已停用，停用期间不发。"
                   : auto === "off-disabled" ? "奖励已停用：停用期间不发，也不能提交手动结算。"
                     : "自动结算关着：要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后才发。"}</p>
@@ -100,7 +100,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             </>} />
           </span>
           {/* 一行写完，只在「·」处换行（visual-walk-policy 规则 4）。 */}
-          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "自动结算已暂停" : auto === "disabled" || auto === "off-disabled" ? "奖励已停用，不发" : "提交审批后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
+          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "最近一轮没发完" : auto === "disabled" || auto === "off-disabled" ? "奖励已停用，不发" : "提交审批后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
         </div>
       </li>
       <li className="h8-flow-step" data-split="">
@@ -114,7 +114,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             </>} />
           </span>
           <span className="h8-flow-lanes">
-            <span>首购冻结的：先冻结 → 首笔实付订单后解冻</span>
+            <span>首购冻结的：先冻结 → 首笔实付后，满足条件才解冻</span>
             <span>其余：进钱包，按收益规则分可提现、待审核或锁定</span>
           </span>
         </div>

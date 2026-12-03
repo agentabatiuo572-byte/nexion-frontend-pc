@@ -112,7 +112,7 @@ const ELIGIBILITY_REASON: Record<string, { tone: StateTone; tag: string; text: s
   ALREADY_SETTLED: { tone: "done", tag: "已结算", text: "已结算过，不会再发一份" },
   DISABLED: { tone: "warn", tag: "不能结", text: "奖励已停用" },
   NOT_CONFIGURED: { tone: "warn", tag: "不能结", text: "三项奖励金额都是 0" },
-  USER_NOT_FOUND: { tone: "warn", tag: "不能结", text: "查不到这个用户编号" },
+  USER_NOT_FOUND: { tone: "warn", tag: "不能结", text: "查不到这个系统编号" },
   USER_NOT_ACTIVE: { tone: "warn", tag: "不能结", text: "账户不在正常状态" },
   REGISTERED_BEFORE_EFFECTIVE_AT: { tone: "warn", tag: "不能结", text: "注册早于生效时间" },
   WALLET_MISSING: { tone: "warn", tag: "不能结", text: "还没有钱包" },
@@ -646,7 +646,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const checked = readData ? eligibilityView(snapshot, readData) : null;
       return <Facts>
         {targeted
-          ? <Fact k="新人用户编号">{invitedUserId}</Fact>
+          ? <Fact k="新人系统编号">{invitedUserId}</Fact>
           : <Fact k="这一批最多" lead unit={value ? "位新人" : undefined}>{value ? countText(limit) : "—"}</Fact>}
         {targeted
           ? <Fact k="这位新人">{checked
@@ -687,7 +687,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const { amounts, originalSummary } = settlementReview();
       if (amounts.releaseOnly) return {
         impact: "批准时复核解冻资格和兑付覆盖率。通过后只按原礼包冻结记录里的金额解冻，不发新奖励。",
-        check: "核对新人编号和原礼包冻结记录；理由写清结算依据或工单号。",
+        check: "核对新人系统编号和原礼包冻结记录；理由写清结算依据或工单号。",
       };
       if (originalSummary) return { impact: "批准时按原申请复核结算资格。", check: "核对原结算说明和操作理由。" };
       return {
@@ -896,7 +896,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const targetUserId = Number(invitedUserIdInput.trim());
   const targetUserValid = /^[1-9]\d*$/.test(invitedUserIdInput.trim()) && Number.isSafeInteger(targetUserId);
   const targetBlock = settleWriteBlock ?? freshBlocked ?? (!data.enabled ? "奖励已停用，不能结算"
-    : !targetUserValid ? "先填一个正确的新人用户编号" : settlementEligibilityBlock(data, readSettlementEligibility(targetUserId, eligibility)));
+    : !targetUserValid ? "先填一个正确的新人系统编号" : settlementEligibilityBlock(data, readSettlementEligibility(targetUserId, eligibility)));
   const submitTarget = conflictDraft.register("settle:target", () => settle(targetUserId));
   const zone = businessZone().label;
   const effectiveAtText = formatBusinessTimeCompact(data.effectiveAt, "—");
@@ -911,14 +911,13 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const coveragePause = data.enabled && autoOn && autoRun?.status === "BLOCKED" && autoRun.reason !== "REFERRAL_REWARD_DISABLED" ? autoRun.reason : undefined;
   const coverageHref = reach("/overview/dual-ledger");
   const manualHint = canSettle ? canWrite ? "点「结算」里的「批量结算」提交审批，或开启自动结算。" : `点「结算」里的「批量结算」提交审批，${APPROVER}批准后才发。` : "结算要由有邀请奖励结算权限的同事发起。";
-  // 发放时间只写「预计」，不承诺哪一轮发（用户 12-03）。整条自动规则只在「自动结算」一项的问号和「这页怎么用」（DT-12）。
-  const autoHint = observing >= pending ? "都在 24 小时观察期，预计注册满 24 小时后发。"
-    : observing > 0 ? `其中 ${countText(observing)} 位在 24 小时观察期，预计期满后发；其余 ${countText(pending - observing)} 位预计约 10 分钟一轮陆续发出。`
-      : "预计约 10 分钟一轮陆续发出。";
   const autoExplain = "24 小时观察期从注册算起，给风控留时间；不想等可以手动结算，同样要审批。";
   const autoReason = (reason?: string) => reason === "B1_COVERAGE_BELOW_REDLINE" ? "兑付覆盖率低于红线" : reason === "B1_COVERAGE_DATA_UNAVAILABLE" ? "暂时拿不到兑付覆盖率" : "奖励已停用";
   // 开关行和第 3 步跟着首屏：覆盖率暂停、奖励停用时自动结算开着也不发（DT-13）。
   const autoState = !autoOn ? "off" as const : coveragePause ? "paused" as const : !data.enabled ? "disabled" as const : "on" as const;
+  // 发放时间只写「预计」，不承诺哪一轮发（用户 12-03）。观察期人数是数据，写在「等待结算」的副行；横幅第二行只放建议（CP-40、CP-90、VS-23）。
+  const observingSub = autoState !== "on" || observing <= 0 ? undefined
+    : observing >= pending ? "都在 24 小时观察期，预计期满后发" : `其中 ${countText(observing)} 位在 24 小时观察期，预计期满后发`;
   // 第 3 步以奖励总开关为准：停用时不管自动开关都写「奖励已停用，不发」（R-F08）。
   const flowState = !autoOn && !data.enabled ? "off-disabled" as const : autoState;
   const latest = data.recentSettlements[0];
@@ -948,10 +947,10 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             : "修改或结算申请还没处理完"}</Conclusion>
     : coveragePause
     ? <Conclusion state="warn" icon={PauseCircle}
-        hint="不用重新开启；覆盖率恢复后下一轮会重查，接着发仍符合条件的新人。"
+        hint="不用重新开启；下一轮会重查，覆盖率够了才接着发。"
         explain="兑付覆盖率不够时这一批不发，之前发出的不收回。"
         action={coverageHref ? <Link className="rd-link" href="/overview/dual-ledger" prefetch={false}>去资金与应付款总览 →</Link> : undefined}>
-        {`自动结算已暂停：${businessListTime(autoRun!.at).short}（${zone}）那一轮${autoReason(coveragePause)}`}</Conclusion>
+        {`最近一轮没发完：${businessListTime(autoRun!.at).short}（${zone}）那一轮${autoReason(coveragePause)}`}</Conclusion>
     : !data.enabled
       ? <Conclusion state="neutral" icon={Power}
           hint={canWrite ? "要恢复发奖励，点「开关和发放方式」里的「启用」提交审批。" : undefined}
@@ -960,7 +959,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       : allZero
         ? pending > 0
           ? autoOn
-            ? <Conclusion state="progress" icon={Clock3} hint={autoHint}
+            ? <Conclusion state="progress" icon={Clock3}
                 explain="生效时间起注册的新人不发奖励；等待结算的是之前生效区间里注册的，按各人生效区间的金额发。">
                 奖励开着，现行三项都是 0；等待结算的按之前的金额自动发</Conclusion>
             : <Conclusion state="warn" icon={ListChecks} hint={manualHint}
@@ -970,7 +969,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               explain="生效时间起注册的新人不发奖励。之前生效区间里注册、还没结算的，仍按各人生效区间的金额结。">奖励开着，但现行三项金额都是 0，新注册的不发</Conclusion>
         : pending > 0
           ? autoOn
-            ? <Conclusion state="progress" icon={Clock3} hint={autoHint} explain={autoExplain}>奖励开着，等待结算的新人由系统自动发</Conclusion>
+            ? <Conclusion state="progress" icon={Clock3} explain={autoExplain}>奖励开着，等待结算的新人由系统自动发</Conclusion>
             : <Conclusion state="warn" icon={ListChecks} hint={manualHint}
                 explain="自动结算关着，要手动提交结算审批。批准时按那一刻的名单发，人数可能和现在不同。">
                 奖励开着，等待结算的新人要手动结算</Conclusion>
@@ -1011,7 +1010,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         action={<Button size="sm" disabled={loading} onClick={() => void load()}>重试读取</Button>}>{queueError}</Notice>}
 
       <StatBand fit label="结算情况">
-        <Stat lead icon={UserPlus} tone="role-3" label="等待结算" value={countText(pending)} unit="位"
+        <Stat lead icon={UserPlus} tone="role-3" label="等待结算" value={countText(pending)} unit="位" sub={observingSub}
           explain="已开钱包、还没结算、也没被风控拦下的新人，有没有邀请人都算：现行生效时间起注册的，加上之前各生效区间里注册的；三项都是 0 时注册的不算。奖励停用时照样统计，但不能结算。" />
         <Stat icon={ShieldAlert} tone="role-3" label="被风控拦下" value={countText(data.blockedByK2)} unit="位"
           explain={<>
@@ -1045,7 +1044,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               value={<span className="h8-row-value">{autoOn
                 ? <StatusTag tone={autoState === "on" ? "ok" : "neutral"} icon={Check}>开</StatusTag>
                 : <StatusTag tone="neutral" icon={Power}>关</StatusTag>}
-                {autoState === "paused" && <span className="h8-row-note" data-tone="warn">最近一轮已暂停</span>}
+                {autoState === "on" && <span className="h8-row-note">预计约 10 分钟一轮</span>}
+                {autoState === "paused" && <span className="h8-row-note" data-tone="warn">最近一轮没发完</span>}
                 {autoState === "disabled" && <span className="h8-row-note">奖励已停用，不发</span>}
                 {recoveryByKey["autoSettle.enabled"]}</span>}
               action={canWrite ? (describedBy) => <Button size="sm" aria-label={autoOn ? "关闭自动结算" : "开启自动结算"} aria-describedby={describedBy}
@@ -1076,14 +1076,17 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             <span className="h8-auto-run-time" title={`${formatBusinessTimeCompact(autoRun.at, "—")}（${zone}）`}><ListTime value={autoRun.at} /><small>{zone}</small></span>
             {autoRun.status === "COMPLETED"
               ? <span>{autoRun.settled > 0 || autoRun.skipped > 0 ? <>已结算 <b>{countText(autoRun.settled)}</b> 位</> : "没有可结算的新人"}</span>
-              // 那一轮因奖励停用没发、现在奖励已启用：写成过去的事，不用「已暂停」标签和颜色（ND1）。
-              : autoRun.reason === "REFERRAL_REWARD_DISABLED" && data.enabled
-                ? <span className="h8-muted">{autoRun.settled > 0 ? `那一轮奖励停用，停用前已结算 ${countText(autoRun.settled)} 位` : "那一轮奖励停用，没发"}</span>
-              : !autoOn
-                ? <span className="h8-muted">那一轮暂停了：{autoReason(autoRun.reason)}{autoRun.settled > 0 && `，暂停前已结算 ${countText(autoRun.settled)} 位`}</span>
+              // 那一轮的原因已不是现在的状态（自动已关；奖励停用那一轮、现在已启用；覆盖率那一轮、之后奖励又停用）：写成过去的事，弱灰，不用标签和颜色（ND1、F01）。
+              : !autoOn || (autoRun.reason === "REFERRAL_REWARD_DISABLED") === data.enabled
+                ? <span className="h8-muted">{autoRun.reason === "REFERRAL_REWARD_DISABLED"
+                  ? autoRun.settled > 0 ? `那一轮奖励停用，停用前已结算 ${countText(autoRun.settled)} 位` : "那一轮奖励停用，没发"
+                  : `那一轮${autoReason(autoRun.reason)}，${autoRun.settled > 0 ? `只结算了 ${countText(autoRun.settled)} 位` : "没发"}`}</span>
+                // 覆盖率不够是那一轮的结果，不写成现在停着（F01）；奖励停用那一轮、现在仍停用的照旧写「已暂停」。
                 : <span className="h8-auto-run-state">
-                  <StatusTag tone={autoRun.reason === "REFERRAL_REWARD_DISABLED" ? "neutral" : "warn"} icon={PauseCircle}>已暂停</StatusTag>
-                  {(runReasonShown || autoRun.settled > 0) && <span>{runReasonShown && autoReason(autoRun.reason)}{autoRun.settled > 0 && <>{runReasonShown && "，"}暂停前已结算 <b>{countText(autoRun.settled)}</b> 位</>}</span>}
+                  {autoRun.reason === "REFERRAL_REWARD_DISABLED"
+                    ? <StatusTag tone="neutral" icon={PauseCircle}>已暂停</StatusTag>
+                    : <StatusTag tone="warn" icon={PauseCircle}>没发完</StatusTag>}
+                  {(runReasonShown || autoRun.settled > 0) && <span>{runReasonShown && autoReason(autoRun.reason)}{autoRun.settled > 0 && <>{runReasonShown && "，"}{autoRun.reason === "REFERRAL_REWARD_DISABLED" ? "暂停前已结算" : "已结算"} <b>{countText(autoRun.settled)}</b> 位</>}</span>}
                 </span>}
             {autoRun.skipped > 0 && <span className="h8-muted">{countText(autoRun.skipped)} 位没结算成<Explain label="没结算成是什么" content={autoOn ? "这一轮选到了、但没结算成的人数。自动结算开着、到时仍符合条件的，之后的轮次会再试。" : "这一轮选到了、但没结算成的人数。自动结算已关，要手动结算。"} /></span>}
           </>}
@@ -1094,7 +1097,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           {canSettle ? (
             <form className="h8-target" onSubmit={(event) => { event.preventDefault(); if (!targetBlock) submitTarget(); }}>
               <Field label="给指定新人结算" explain="只结算这一位：不符合条件就不发，也不会改发给别人；不受 24 小时观察期限制。已结算、礼包还冻结又已有首笔实付订单的，这次只复核原礼包，满足解冻条件才解冻。">
-                {(control) => <Input {...control} inputMode="numeric" placeholder="新人用户编号" aria-label="指定结算的新人用户编号"
+                {(control) => <Input {...control} inputMode="numeric" placeholder="新人系统编号" aria-label="指定结算的新人系统编号"
                   value={invitedUserIdInput} onChange={(event) => setInvitedUserIdInput(event.target.value)} />}
               </Field>
               <Button type="submit" disabledReason={targetBlock}>给这位新人结算</Button>
@@ -1138,7 +1141,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             ))}
             {!data.recentSettlements.length && <TableMessage columns={8}>{pending > 0
               ? !data.enabled ? `还没有结算记录。有 ${countText(pending)} 位等待结算，奖励停用期间不能结算。`
-                : autoOn ? coveragePause ? `还没有结算记录。有 ${countText(pending)} 位等待结算，最近一轮自动结算暂停了。` : `还没有结算记录。有 ${countText(pending)} 位等待结算，预计由系统自动结算。`
+                : autoOn ? coveragePause ? `还没有结算记录。有 ${countText(pending)} 位等待结算，最近一轮自动结算没发完。` : `还没有结算记录。有 ${countText(pending)} 位等待结算，预计由系统自动结算。`
                 : canSettle ? `还没有结算记录。有 ${countText(pending)} 位等待结算，可以在上面「结算」里提交批量结算审批。`
                   : `还没有结算记录。有 ${countText(pending)} 位等待结算，要由有结算权限的同事发起。`
               : "还没有结算记录，也没有等待结算的注册。"}</TableMessage>}
