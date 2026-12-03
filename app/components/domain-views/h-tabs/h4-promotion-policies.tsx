@@ -10,6 +10,7 @@ import { promotionRead } from '@/lib/admin/promotion-client';
 import { fetchA2Overview } from '@/lib/admin/a2-client';
 import { Button, ConfirmCommand, DeviceRightsSummary, Dialog, Field, Loading, Notice, ReadError, Summary, Table, Tag, labelState, text, useRead } from './h4-promotion-ui';
 import { ScrollText } from 'lucide-react';
+import { AdvisorName } from '@/app/components/support-advisor-view';
 import { BlockState, Check, Fold, ListTime, Panel, StatusTag } from '@/app/components/rd';
 import { businessZone } from '@/lib/admin/business-time';
 const KINDS: Record<PolicyContent['kind'], string> = { FIRST_PURCHASE: '首购认定', DEVICE_AUDIENCE: '设备参与资格', DEVICE_RIGHTS: '赠品设备权益', ASSET: '奖励到账与可用条件', SETTLEMENT: '订单结算', STACKING: '优惠叠加', REFUND: '售后追回', QUOTE: '报价期限', AUTHORIZATION: '审核发布授权' };
@@ -98,7 +99,7 @@ export function PromotionPolicyDetails({policy: selected, catalog}: {policy: Pol
     const content = <Summary rows={Object.entries(selected.content).filter(([k]) => !['executorCode', 'kind', 'approvalCapability', 'publishCapability'].includes(k)).map(([key, value]) => [FIELD_LABELS[key] || '合同约束', <>{typeof value === 'object' && value !== null ? 'zh' in value ? text(value as {
             zh: string;
         }) : 'resourceId' in value ? contractTitle(value as NativeRef) : Array.isArray(value) ? value.map(v => VALUE_LABELS[String(v)] || nexGridBrandText(String(v))).join('、') : '已绑定' : typeof value === 'boolean' ? value ? '是' : '否' : VALUE_LABELS[String(value)] || nexGridBrandText(String(value))}{execution && key === 'insufficientRecovery' && <span className="h4-dim">（存档写法，实际见上）</span>}</>] as [string, ReactNode])}/>;
-    return <><Summary rows={[['批准状态', <Tag value={selected.state} label={selected.state === 'APPROVED' ? '已批准' : undefined}/>], ['批准人', selected.approvedByAdmin?.displayName || selected.approvedByAdmin?.username || (selected.approvedBy ? `管理员编号 ${selected.approvedBy}` : selected.state === 'DRAFT' ? '尚未批准' : '没有记录批准人')], ['批准依据', selected.approvalRef || (selected.state === 'DRAFT' ? '尚未批准' : '没有记录')]]}/>{execution ? <>
+    return <><Summary rows={[['批准状态', <Tag value={selected.state} label={selected.state === 'APPROVED' ? '已批准' : undefined}/>], ['批准人', selected.approvedByAdmin && (selected.approvedByAdmin.displayName || selected.approvedByAdmin.username) ? <AdvisorName name={selected.approvedByAdmin.displayName ?? ''} account={selected.approvedByAdmin.username}/> : selected.approvedBy ? `管理员编号 ${selected.approvedBy}` : selected.state === 'DRAFT' ? '尚未批准' : '没有记录批准人'], ['批准依据', selected.approvalRef || (selected.state === 'DRAFT' ? '尚未批准' : '没有记录')]]}/>{execution ? <>
         <RefundExecution execution={execution}/>
         <section className="h4-policy-part" aria-label="政策原文">
             <header><h3>政策原文 <StatusTag tone="neutral">存档</StatusTag></h3><p>这一版存下的原文，批准和引用都按它核对。</p></header>

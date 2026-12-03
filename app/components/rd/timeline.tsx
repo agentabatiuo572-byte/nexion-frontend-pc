@@ -14,6 +14,10 @@ export interface TimelineEntry {
   id: string;
   action: ReactNode;
   actor: string;
+  /** 操作人的登录账号，接在名字后面写「名字 · 账号」；和名字相同时不传。同样在这里打码。 */
+  account?: string;
+  /** 操作人是当前登录的人：在名字和账号后面加「（你）」。 */
+  self?: boolean;
   at: string;
   /** Source text without enough information to identify an instant. */
   atLabel?: string;
@@ -43,7 +47,7 @@ export function Timeline({ entries, label = "操作记录", precision = "minute"
                 : precision === "second"
                 ? <time dateTime={entry.at}>{formatBusinessTimeFull(entry.at)}{entry === zoned && `（${zone.label}）`}</time>
                 : <span><ListTime value={entry.at} />{entry === zoned && `（${zone.label}）`}</span>}
-              <span>{maskAuditActor(entry.actor)}</span>
+              <span>{maskAuditActor(entry.actor)}{entry.account && ` · ${maskAuditActor(entry.account)}`}{entry.self && "（你）"}</span>
               {entry.role && <span>{entry.role}</span>}
               {entry.ip && <span>{entry.ip}</span>}
             </div>
