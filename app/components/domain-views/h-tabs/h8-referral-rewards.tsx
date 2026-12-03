@@ -64,7 +64,7 @@ const LOCK_MODE_LABELS: Record<string, string> = {
 const ENABLED_PARAM = { key: "enabled", label: "邀请奖励", unit: "", kind: "select", options: ["已停用", "已启用"] } as const;
 const AUTO_SETTLE_PARAM = { key: "autoSettle.enabled", label: "自动结算", unit: "", kind: "select" } as const;
 const ENABLED_LABELS: Record<string, string> = { false: "已停用", true: "已启用" };
-const AUTO_SETTLE_LABELS: Record<string, string> = { false: "已关闭", true: "已开启" };
+const AUTO_SETTLE_LABELS: Record<string, string> = { false: "关", true: "开" };
 const POLICY_PARAMS = [ENABLED_PARAM, AUTO_SETTLE_PARAM, ...PARAMS] as const;
 type H8Param = (typeof POLICY_PARAMS)[number];
 type AmountParam = Extract<H8Param, { kind: "number" }>;
@@ -907,13 +907,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   // 和原操作提醒的标题同一个分法：在等审批的单独算，其余没结论的是结果未知。已有结论的审批单查到时就清掉或留作「未执行」草稿，草稿不挡修改，不进这句。
   const originalWaiting = recoveryRows.filter(row => row.waiting).length;
   const originalUnknown = recoveryRows.filter(row => !row.settled && !row.waiting).length;
-  const conclusion = coveragePause
-    ? <Conclusion state="warn" icon={PauseCircle}
-        hint="覆盖率恢复后系统自动补发，暂停期间没有多发。"
-        explain="每轮发奖励前都查兑付覆盖率，不够就整批不发，约 10 分钟后再查。"
-        action={coverageHref ? <Link className="rd-link" href="/overview/dual-ledger" prefetch={false}>去资金与应付款总览看覆盖率 →</Link> : undefined}>
-        {coveragePause === "B1_COVERAGE_BELOW_REDLINE" ? "自动结算已暂停：兑付覆盖率低于红线" : "自动结算已暂停：兑付覆盖率读不到"}</Conclusion>
-    : originalWaiting + originalUnknown > 0
+  const conclusion = originalWaiting + originalUnknown > 0
     ? <Conclusion state="warn" icon={Hourglass}
         hint={!originalUnknown ? `等${APPROVER}在「操作记录与审批」批准，批准前不生效。`
           : !originalWaiting ? "在下面逐条查询原操作，有结论后再改这一项。"
@@ -921,6 +915,12 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {!originalUnknown ? "有修改或结算申请在等审批"
           : !originalWaiting ? "有修改或结算申请结果未知"
             : "修改或结算申请还没处理完"}</Conclusion>
+    : coveragePause
+    ? <Conclusion state="warn" icon={PauseCircle}
+        hint="覆盖率恢复后系统自动补发，暂停期间没有多发。"
+        explain="每轮发奖励前都查兑付覆盖率，不够就整批不发，约 10 分钟后再查。"
+        action={coverageHref ? <Link className="rd-link" href="/overview/dual-ledger" prefetch={false}>去资金与应付款总览看覆盖率 →</Link> : undefined}>
+        {coveragePause === "B1_COVERAGE_BELOW_REDLINE" ? "自动结算已暂停：兑付覆盖率低于红线" : "自动结算已暂停：兑付覆盖率读不到"}</Conclusion>
     : !data.enabled
       ? <Conclusion state="neutral" icon={Power}
           hint={canWrite ? "要恢复发奖励，点「开关和发放方式」里的「启用」提交审批。" : undefined}
@@ -1012,8 +1012,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               when={`开启要${APPROVER}批准，提交和批准时都查兑付覆盖率；关闭确认后立即生效`}
               effect="开着时系统约每 10 分钟发一次，只发注册满 24 小时、仍符合条件的新人；关了只能手动结算；奖励开关停用时它也不发"
               value={<span className="h8-row-value">{autoOn
-                ? <StatusTag tone="ok" icon={Check}>已开启</StatusTag>
-                : <StatusTag tone="neutral" icon={Power}>已关闭</StatusTag>}{recoveryByKey["autoSettle.enabled"]}</span>}
+                ? <StatusTag tone="ok" icon={Check}>开</StatusTag>
+                : <StatusTag tone="neutral" icon={Power}>关</StatusTag>}{recoveryByKey["autoSettle.enabled"]}</span>}
               action={canWrite ? (describedBy) => <Button size="sm" aria-label={autoOn ? "关闭自动结算" : "开启自动结算"} aria-describedby={describedBy}
                 disabledReason={policyBlocked ?? freshBlocked ?? (queueError && !autoOn ? QUEUE_UNREAD : undefined)} onClick={conflictDraft.register("param:autoSettle", () => editParam(AUTO_SETTLE_PARAM, String(!autoOn)))}>{autoOn ? "关闭" : "开启"}</Button> : undefined} />
             <ConfigRow name="发放方式"
@@ -1032,8 +1032,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
       <Panel title="结算" icon={Route} tone="role-3" sub={`待结算 ${countText(pending)} 位`}
         explain="手动的批量和指定新人结算都要提交审批，另一位超级管理员批准后才发，不受 24 小时限制；同一时间只能有一张结算审批单。"
-        actions={canSettle ? <Button variant={autoOn ? "secondary" : "primary"} disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
-        <p className="h8-auto-run" aria-label="最近一轮自动结算">
+        actions={canSettle ? <Button variant="primary" disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
+        <div className="h8-auto-run" aria-label="最近一轮自动结算">
           <span className="h8-auto-run-name">最近一轮自动结算</span>
           {!autoRun ? <span className="h8-muted">还没有自动结算过</span> : <>
             <span className="h8-auto-run-time" title={`${formatBusinessTimeCompact(autoRun.at, "—")}（${zone}）`}><ListTime value={autoRun.at} /><small>{zone}</small></span>
@@ -1046,7 +1046,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               </span>}
             {autoRun.skipped > 0 && <span className="h8-muted">{countText(autoRun.skipped)} 位没结成<Explain label="没结成是什么" content="这一轮选中了、但没有结算成的人数；还在等待结算的，下一轮会再试。" /></span>}
           </>}
-        </p>
+        </div>
         <RewardFlow pending={`${countText(pending)} 位`} blocked={`${countText(data.blockedByK2)} 位`} settled={`${countText(data.settled)} 位`} mode={modeLabel} auto={autoOn} />
         <div className="h8-settle-foot">
           {canSettle ? (
