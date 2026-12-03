@@ -77,23 +77,74 @@ export async function queryF5Proposal(adminId: number, original: FDomainAttempt)
   }, (record, ticket) => fCommands.remember(record.fingerprint, record.commandKey, { ...record, f5TicketId: ticket.id, received: true, ticket, absent: false }));
 }
 
-export function f5Targets(spec: ProposeSpec) {
+function f5Targets(spec: ProposeSpec) {
   return spec.targets ?? (spec.target ? [spec.target] : []);
 }
 
-export function f5ProposalOverlaps(original: FDomainAttempt, spec: ProposeSpec) {
-  if (!original.spec) return original.fingerprint === "f5-reissue" && spec.command.op === "f5_commission_reissue"
-    || original.fingerprint === `f-config:${spec.obj}` || original.fingerprint === `f5-reverse:${spec.obj}`
-    || original.fingerprint === `f5-suspension:${spec.command.params.userId}`;
-  return f5Targets(original.spec).some(left => f5Targets(spec).some(right => left.domain === right.domain && left.type === right.type && left.id === right.id));
+type F5CommissionRef = Pick<F5CommissionEvent, "id"> & Partial<Pick<F5CommissionEvent, "kind" | "settlementNo" | "auditKey">>;
+
+function sameF5Commission(left: F5CommissionRef, right: F5CommissionRef) {
+  return left.id === right.id || (
+    (left.kind === "direct_purchase" || left.kind === "direct_device_earning") && left.kind === right.kind
+    && typeof left.settlementNo === "string" && left.settlementNo.startsWith("DR-") && left.settlementNo.length > 3
+    && left.settlementNo === right.settlementNo
+  );
 }
 
-export async function sendF5Proposal(adminId: number, slot: string, spec?: ProposeSpec, snapshot?: F5ConfirmationSnapshot) {
+function f5SnapshotRows(snapshot?: F5ConfirmationSnapshot) {
+  return snapshot?.rows ?? (snapshot?.row ? [snapshot.row] : []);
+}
+
+function f5CommissionRef(id: string, events: readonly F5CommissionEvent[], savedRows: readonly F5CommissionEvent[]): F5CommissionRef {
+  return events.find(row => row.id === id) ?? savedRows.find(row => row.id === id) ?? { id };
+}
+
+export function f5ProposalCommissionRows(spec: ProposeSpec, snapshot: F5ConfirmationSnapshot | undefined, events: readonly F5CommissionEvent[]) {
+  const savedRows = f5SnapshotRows(snapshot);
+  return f5Targets(spec).filter(target => target.domain === "F" && target.type === "commission_event")
+    .map(target => f5CommissionRef(target.id, events, savedRows));
+}
+
+function f5OriginalCommissionRows(original: FDomainAttempt, events: readonly F5CommissionEvent[]) {
+  if (original.spec) return f5ProposalCommissionRows(original.spec, original.f5Snapshot, events);
+  return original.f5Snapshot?.action === "suspend" ? [] : f5SnapshotRows(original.f5Snapshot);
+}
+
+export function f5OriginalCommissionOverlaps(original: FDomainAttempt, row: F5CommissionRef, events: readonly F5CommissionEvent[]) {
+  return f5SnapshotRows(original.f5Snapshot).some(saved => saved.id === row.id)
+    || f5OriginalCommissionRows(original, events).some(saved => sameF5Commission(row, saved));
+}
+
+export function f5PendingCommissionOverlaps(ticket: A2OperationRow, row: F5CommissionRef, events: readonly F5CommissionEvent[], originals: readonly FDomainAttempt[]) {
+  if (ticket.status !== "pending") return false;
+  const statusId = /^F\.commission\.(CM-\d+)\.status$/.exec(ticket.obj)?.[1];
+  const ids = (statusId ?? ticket.obj).split(",");
+  if (ticket.obj === row.auditKey || ids.includes(row.id)) return true;
+  if (!["f_commission_status", "f5_commission_reverse", "f5_commission_reissue"].includes(ticket.operationCode ?? "")) return false;
+  // A2 exposes the selected event IDs, while F5 reads and the original snapshot carry the group number.
+  const saved = originals.find(original => original.ticket?.id === ticket.id || original.f5TicketId === ticket.id);
+  const savedRows = f5SnapshotRows(saved?.f5Snapshot);
+  return ids.some(id => sameF5Commission(row, f5CommissionRef(id, events, savedRows)));
+}
+
+export function f5ProposalOverlaps(original: FDomainAttempt, spec: ProposeSpec, snapshot: F5ConfirmationSnapshot | undefined, events: readonly F5CommissionEvent[]) {
+  const exact = original.spec
+    ? f5Targets(original.spec).some(left => f5Targets(spec).some(right => left.domain === right.domain && left.type === right.type && left.id === right.id))
+    : original.fingerprint === "f5-reissue" && spec.command.op === "f5_commission_reissue"
+      || original.fingerprint === `f-config:${spec.obj}` || original.fingerprint === `f5-reverse:${spec.obj}`
+      || original.fingerprint === `f5-suspension:${spec.command.params.userId}`;
+  if (exact) return true;
+  const targets = f5ProposalCommissionRows(spec, snapshot, events);
+  return targets.length > 0 && f5OriginalCommissionRows(original, events).some(left => targets.some(right => sameF5Commission(left, right)));
+}
+
+export async function sendF5Proposal(adminId: number, slot: string, spec?: ProposeSpec, snapshot?: F5ConfirmationSnapshot, events: readonly F5CommissionEvent[] = []) {
   const current = actor(adminId);
-  let original = listF5Proposals(adminId).find(row => row.fingerprint === slot);
+  const originals = listF5Proposals(adminId);
+  let original = originals.find(row => row.fingerprint === slot);
   const recovering = !spec;
   if (spec) {
-    const conflict = original ?? listF5Proposals(adminId).find(row => f5ProposalOverlaps(row, spec));
+    const conflict = original ?? originals.find(row => f5ProposalOverlaps(row, spec, snapshot, events));
     if (conflict) throw new A2OutcomeUncertainError("请先查询保存的原操作。", conflict.commandKey);
   }
   const intent = spec ?? original?.spec;

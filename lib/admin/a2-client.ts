@@ -1,4 +1,7 @@
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { assertAdminExportSession, captureAdminExportSession, parseExportMaskingHeader } from "@/lib/admin/export-masking";
+import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import { auditActionFieldLabel } from "./audit-action-names";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { H2_BUY_LIST_ACTION } from "./h2-trial-purchase";
@@ -498,6 +501,25 @@ function readRoleGrantsDiff(value: unknown): A2RoleGrantsDiff | null {
 
 function isSnapshotRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const isQuotaCount = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+
+/** B190 returns an authoritative overview in the approval error's details. */
+export function readF4QuotaApprovalConflict(details: unknown, quotaCode: string) {
+  if (!isSnapshotRecord(details) || !isSnapshotRecord(details.conflict)) return undefined;
+  const { conflict, quotaRows } = details;
+  const { expectedMonthlyQuota, requestedMonthlyQuota } = conflict;
+  if (conflict.quotaCode !== quotaCode || conflict.authoritativeReread !== true
+    || !isQuotaCount(expectedMonthlyQuota) || !isQuotaCount(requestedMonthlyQuota)
+    || !Array.isArray(quotaRows) || !quotaRows.every((row: unknown): row is Record<string, unknown> =>
+      isSnapshotRecord(row) && typeof row.quotaCode === "string" && !!row.quotaCode.trim())) return undefined;
+  const row = quotaRows.find(row => row.quotaCode === quotaCode);
+  if (!row) return { expectedMonthlyQuota, requestedMonthlyQuota, latest: null };
+  const { monthlyQuota, current } = row;
+  if (!isQuotaCount(monthlyQuota) || !isQuotaCount(current)) return undefined;
+  return { expectedMonthlyQuota, requestedMonthlyQuota, latest: { monthlyQuota, current } };
 }
 
 function readH3MissionTarget(value: unknown): A2OperationRow["missionTarget"] {
@@ -1358,24 +1380,32 @@ export async function createA2OperationProposal(input: {
  * 导出也是带命令号的写操作（后端按命令号存导出结果和这次导出的记录）。传了 commandKey 时失败按和其他写操作同一口径分：
  * 没发出去或没读到回复、5xx、幂等处理中算结果未知（A2OutcomeUncertainError，原号保留）；带原因码的 4xx 是明确拒绝。
  */
-export async function exportA2Audit(reason: string, filter: Record<string, unknown>, commandKey?: string) {
+export async function exportA2Audit(reason: string, filter: Record<string, unknown>, commandKey?: string, masked?: boolean, canDeliver?: () => boolean) {
+  const isCurrent = captureAdminExportSession();
   const key = commandKey ?? idempotencyKey("a2-audit-export");
   let response: Response;
   try {
     response = await guardedFetch("/api/admin/platform/audit/exports", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Idempotency-Key": key },
-      body: JSON.stringify({ reason, filter }),
+      body: JSON.stringify({ reason, filter, masked }),
       cache: "no-store",
     });
   } catch (error) {
     if (commandKey) throw new A2OutcomeUncertainError(error instanceof Error ? error.message : "A2_REQUEST_OUTCOME_UNKNOWN", commandKey);
     throw error;
   }
+  if (response.status === 401) {
+    assertAdminExportSession(isCurrent);
+    resetAdminSession();
+    throw new AdminAuthEpochChangedError();
+  }
   const contentType = response.headers.get("Content-Type")?.split(";")[0]?.trim();
   if (!response.ok || (contentType !== "text/csv" && contentType !== "application/vnd.ms-excel")) {
     const result = (await response.json().catch(() => null)) as ApiResult<unknown> | null;
-    if (commandKey && (!result || isIdempotencyOutcomeOpen(result.message) || outcomeStaysUnknown(response.status, result.code)
+    const maskingForbidden = response.status === 403 && result?.message === "EXPORT_UNMASKED_FORBIDDEN";
+    if (commandKey && !maskingForbidden && (!result || response.status === 408 || result.code === 408
+      || isIdempotencyOutcomeOpen(result.message) || outcomeStaysUnknown(response.status, result.code)
       || response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown")) {
       throw new A2OutcomeUncertainError(formatAdminApiError(result?.message, `A2_REQUEST_OUTCOME_UNKNOWN_${response.status}`), commandKey);
     }
@@ -1383,6 +1413,12 @@ export async function exportA2Audit(reason: string, filter: Record<string, unkno
       status: response.ok && typeof result?.code === "number" ? result.code : response.status,
       backendMessage: result?.message,
     });
+  }
+  const masking = parseExportMaskingHeader(response.headers);
+  if (masked !== false && masking === "NONE") {
+    // A complete file cannot be used as the receipt for an export requested in masked mode.
+    if (commandKey) throw new A2OutcomeUncertainError("A2_RESPONSE_UNREADABLE", commandKey);
+    throw new Error("A2_RESPONSE_UNREADABLE");
   }
   const blob = await response.blob().catch((error: unknown) => {
     if (commandKey) throw new A2OutcomeUncertainError(error instanceof Error ? error.message : "A2_RESPONSE_UNREADABLE", commandKey);
@@ -1393,8 +1429,9 @@ export async function exportA2Audit(reason: string, filter: Record<string, unkno
     response.headers.get("Content-Disposition"),
     `a2-audit-${Date.now()}.${extension}`,
   );
+  if (canDeliver && !canDeliver()) throw new AdminAuthEpochChangedError();
   downloadBlob(blob, fileName);
-  return { fileName, size: blob.size };
+  return { fileName, size: blob.size, masking };
 }
 
 export async function updateA2MechanismParam(paramKey: string, value: string, reason: string, commandKey?: string) {

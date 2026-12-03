@@ -10,16 +10,23 @@ export function useExportReplayRelease<T extends PendingMutationRecord>(
   const verified = useVerifiedRelease(toast);
   return {
     dialog: verified.dialog,
-    ask(record: T, operation: ReactNode, onRelease: (released: T) => void, target?: ReactNode) {
-      const current = () => store.list().find(item => item.commandKey === record.commandKey && item.replayRejection);
+    ask(
+      record: T, operation: ReactNode, onRelease: (released: T) => void, target?: ReactNode,
+      canRelease: (saved: T) => boolean = saved => !!saved.replayRejection,
+    ) {
+      const current = () => store.list().find(item => item.commandKey === record.commandKey && item.fingerprint === record.fingerprint);
+      const releasable = () => {
+        const saved = current();
+        return saved && canRelease(saved) ? saved : undefined;
+      };
       verified.ask({
         operation, target, createdAt: record.createdAt,
         getSnapshot: () => {
-          const saved = current();
+          const saved = releasable();
           return saved ? JSON.stringify(saved) : undefined;
         },
         release: () => {
-          const saved = current();
+          const saved = releasable();
           if (!saved) return false;
           store.forget(saved.fingerprint, saved.commandKey);
           if (current()) return false;

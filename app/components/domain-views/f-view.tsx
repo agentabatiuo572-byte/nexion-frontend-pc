@@ -4,7 +4,8 @@ import { rebaseFValues } from "@/lib/admin/f-reconfirmation";
 import { fConfirmRecovery, pendingConfirmError } from "./f-tabs/f-recovery-state";
 import { fBatchIssueText } from "./f-tabs/f-batch-names";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 /**
  * F 分销与团队 — 设计稿 design_handoff_f_domain 内容视图(F1–F5)。
  * 标签:F1 团队等级晋升 / F2 网络版税费率 / F3 左右团队业绩结算 / F4 池·配额·大使·榜 / F5 佣金记录核对。
@@ -18,7 +19,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { OperationConfirmModal, useToast, useDomainNav } from "./design-kit";
+import { compareEditDecimals, OperationConfirmModal, useToast, useDomainNav } from "./design-kit";
 import { fDirectSettledText, fProposalEndText } from "./f-tabs/f-release";
 import { isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { F4_POOL_RATIO_INVALID, F4_PAYOUT_POOL_UNCONFIGURED, f4PeriodPrize, f4PoolRatio, f4MoneyAmplifies, f4MonthlyCap, f4PoolRatioIncreases } from "@/lib/admin/f4-money";
@@ -64,7 +65,7 @@ import { isF3PayoutControlKey, planF3PayoutControl, type F3PayoutControlKey } fr
 import { listF1Proposals, queryF1Proposal, releaseF1Proposal, sendF1Proposal } from "@/lib/admin/f1-approval";
 import { f4ProposalRecovery, F4_POLICY_SLOT, f4PendingFor, f4PolicySpec, listF4Proposals, matchesF4Confirmation, queryF4Proposal, sendF4Proposal, type F4ConfirmationSnapshot } from "@/lib/admin/f4-approval";
 import { f4PolicyRecovery, listF4PolicyWrites, queryF4Policy, sendF4Policy } from "@/lib/admin/f4-policy-write";
-import { f5ConfirmationSlot, listF5Proposals, queryF5Proposal, releaseF5Proposal, sendF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
+import { f5ConfirmationSlot, f5PendingCommissionOverlaps, f5ProposalCommissionRows, listF5Proposals, queryF5Proposal, releaseF5Proposal, sendF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { f5AnomalyChanged, f5AnomalyRecovery, F5_ANOMALY_UNCHANGED, listF5AnomalyWrites, queryF5Anomaly, sendF5Anomaly } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportReadBlock, submitF5Export } from "@/lib/admin/f5-export-operation";
 import { F1OutcomeUncertainError, isF1OutcomeUncertainError, type FDirectAttempt } from "@/lib/admin/f1-stable-write";
@@ -82,6 +83,7 @@ import { rewardKind } from "./f-tabs/f1-shared";
 import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_CLAWBACK, F1_VOUCHER_REVERSE_KEEP } from "@/lib/admin/config-help/f1-voucher";
 import { RdPage } from "@/app/components/rd";
 import { F2Page } from "./f-tabs/f2-page";
+import { F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
 
 import { F3Binary } from "./f-tabs/f3-binary";
 import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
@@ -89,7 +91,7 @@ import { equalF4PolicyValue, f4PolicyValues } from "./f-tabs/f4-policy-confirm";
 import { F4Ops } from "./f-tabs/f4-ops";
 import { F5Audit } from "./f-tabs/f5-audit";
 import { operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
-import { directReferralAmplifies, directReferralSplitIssue, directReferralSummary, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
+import { directReferralAmplifies, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import { F1_EMPTY_SALARY_FILTERS } from "@/lib/admin/f-overview-contract";
 import { f2RankPurchaseRange } from "@/lib/admin/f1-rank-benefit";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
@@ -470,7 +472,10 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
         if (receipts.some((row, index) => row.status === "rejected" && observed[index].ticket)) setF2ActivationPendingError("审批进度没读到");
         setF2Proposals(listF2Proposals(session.adminId));
       }
-      return policy.status === "fulfilled" ? policy.value : null;
+      const latest = policy.status === "fulfilled" ? policy.value : null;
+      return latest && overview.status === "fulfilled"
+        && (overview.value.sevenLayerRevision === null || overview.value.sevenLayerRevision === latest.sevenLayerRevision)
+        ? latest : null;
     } catch (error) {
       if (request !== f2Generation.current) return null;
       setF2Overview(null);
@@ -886,15 +891,16 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const owner = useAdminAuth.getState().session?.adminId;
     if (owner === undefined || owner !== session?.adminId) throw new Error("ADMIN_PERMISSION_DENIED");
     if (!f5Page || f5Loading || f5Error) throw new Error("F5_CURRENT_DATA_REQUIRED");
-    const pending = f5ApprovalRows.filter(row => row.status === "pending").some(row => {
-      const obj = row.operationCode === "f_commission_status" ? row.obj.match(/^F\.commission\.(CM-\d+)\.status$/)?.[1] : row.obj;
-      return spec.command.op === "f5_commission_suspension" ? row.operationCode === spec.command.op && row.obj === spec.obj
-        : spec.command.op === "f5_commission_reissue" ? String(obj).split(",").some(id => (spec.command.params.commissionIds as string[]).includes(id))
-          : String(obj).split(",").includes(spec.target?.id ?? "");
-    });
+    const events = f5Page.overview.commissionEvents;
+    const snapshot = f5Submission.current;
+    const targets = f5ProposalCommissionRows(spec, snapshot, events);
+    const originals = listF5Proposals(owner);
+    const pending = f5ApprovalRows.some(row => spec.command.op === "f5_commission_suspension"
+      ? row.status === "pending" && row.operationCode === spec.command.op && row.obj === spec.obj
+      : targets.some(target => f5PendingCommissionOverlaps(row, target, events, originals)));
     if (pending) throw new Error("OBJECT_ALREADY_PENDING");
     try {
-      const ticket = await sendF5Proposal(owner, slot, spec, f5Submission.current);
+      const ticket = await sendF5Proposal(owner, slot, spec, snapshot, events);
       setF5ApprovalRows(rows => [...rows.filter(row => row.id !== ticket.id), ticket]);
     } finally { setF5Proposals(listF5Proposals(owner)); }
   };
@@ -1041,14 +1047,22 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const ambassadorId = key.match(/^F\.ambassador\.(\d+)\.status$/)?.[1];
     if (ambassadorId && value === "approved" && expectedMaterialRevision === undefined) throw new Error("缺少材料版本，请重新打开申请核对后提交。");
     const usdtLevel = key.match(/^F\.unilevel\.(L[2-7])$/)?.[1];
-    const currentUsdt = usdtLevel ? f2Overview?.unilevel.find((row) => row.l === usdtLevel)?.usdtText : undefined;
+    const nexLevel = key.match(/^F\.unilevel\.nex\.(L[1-7])$/)?.[1];
+    const layer = usdtLevel ?? nexLevel;
+    const latestRates = layer ? await fetchF2RatesOverview() : undefined;
+    const latestLayer = latestRates?.unilevel.find(row => row.l === layer);
+    const currentRate = usdtLevel ? latestLayer?.usdtText : latestLayer?.nexText;
+    const rateChange = currentRate == null ? undefined : compareEditDecimals(value, currentRate);
+    if (rateChange === 0 && latestRates) {
+      if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Overview(latestRates);
+      throw new Error(F2_RATE_UNCHANGED);
+    }
     // F2 548c8078 always parses percentage points. Keep '%' for older percentRatio
     // backends too; both persist the same ratio without changing the entered text.
     const commandValue = usdtLevel ? `${value}%` : value;
-    const nexLevel = key.match(/^F\.unilevel\.nex\.(L[1-7])$/)?.[1];
     const beforeF1 = f1Overview?.configValues[key] ?? (key === "F.vrank.titles" ? "{}" : undefined);
-    const beforeF2 = nexLevel ? f2Overview?.unilevel.find(row => row.l === nexLevel)?.nexText
-      : f2Overview?.configValues[key];
+    const beforeF2 = !layer ? f2Overview?.configValues[key]
+      : currentRate != null && usdtLevel ? `${currentRate}%` : currentRate;
     const f4Snapshot = f4Submission.current ?? mc?.f4Snapshot;
     const beforeF4Overview = f4Snapshot?.overview ?? f4Overview;
     let beforeF4: string | undefined;
@@ -1064,13 +1078,11 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       else if (key.startsWith("F.quota.usage.")) beforeF4 = beforeF4Overview.quotaUsages.find(row => key === `F.quota.usage.${row.id}.status`)?.status;
       else if (key === "F.leaderboard.paused") beforeF4 = beforeF4Overview.leaderboardPaused === undefined ? undefined : beforeF4Overview.leaderboardPaused ? "on" : "off";
     }
-    // Match dd6c94ea: USDT compares percentage points; UVT compares coefficients.
-    const rateAmplifies = usdtLevel && currentUsdt != null ? Number(value) > Number(currentUsdt)
-      : nexLevel && beforeF2 != null ? Number(value) > Number(beforeF2) : undefined;
+    const rateAmplifies = rateChange === undefined ? undefined : rateChange > 0;
     await proposeStable(`f-config:${key}`, JSON.stringify(expectedMaterialRevision === undefined ? [commandValue, reason] : [commandValue, reason, expectedMaterialRevision]), {
       action: ambassadorId ? `${value === "approved" ? "批准" : "驳回"}大使申请 #${ambassadorId}` : `${def.action} · ${key}`,
       obj: ambassadorId ?? key,
-      before: sourceDomain === "F4" ? beforeF4 ?? "—" : sourceDomain === "F1" ? beforeF1 ?? "—" : usdtLevel ? currentUsdt != null ? `${currentUsdt}%` : "—" : sourceDomain === "F2" && beforeF2 != null && beforeF2 !== "__UNCONFIGURED__" ? String(beforeF2) : "—",
+      before: sourceDomain === "F4" ? beforeF4 ?? "—" : sourceDomain === "F1" ? beforeF1 ?? "—" : sourceDomain === "F2" && beforeF2 != null && beforeF2 !== "__UNCONFIGURED__" ? beforeF2 : "—",
       after: commandValue,
       type: op === "f_unilevel_rule" && rateAmplifies !== undefined ? rateAmplifies ? "fund" : "param"
         : ambassadorId && value === "approved" ? "fund" : def.type === "fund" ? "fund" : "param",
@@ -1434,23 +1446,51 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       await refreshF2();
     },
     updateF2DirectPolicy: async (policy, reason) => {
+      const requireWriter = () => {
+        const auth = useAdminAuth.getState();
+        if (!auth.isAuthenticated || auth.logoutPending || !auth.session || auth.session.adminId !== session?.adminId
+          || !auth.session.authorities.includes("network_f2_royalty_rate")
+          || !auth.session.authorities.some(authority => authority === "platform_a2_proposal_create" || authority === "platform_a2_write")) {
+          throw new Error("ADMIN_PERMISSION_DENIED");
+        }
+      };
+      requireWriter();
       const invalid = validateDirectReferralUpdate(policy);
       if (invalid) throw new Error(invalid);
-      const current = await fetchF2DirectReferralPolicy();
-      setF2DirectPolicy(current);
-      if (current.policyVersion !== policy.expectedVersion || current.sevenLayerRevision !== policy.expectedSevenLayerRevision) throw new Error("好友奖励或团队购买奖励规则已被修改，请刷新后再确认（已填写的内容会保留）。");
+      let current;
+      try { current = await fetchF2DirectReferralPolicy(); }
+      catch (error) {
+        throw new F2DirectPolicyReadRequired(null, displayAdminReadError(error));
+      }
+      requireWriter();
+      if (!directReferralVersionMatches(current, policy)) {
+        const code = current.policyVersion !== policy.expectedVersion ? "DIRECT_REFERRAL_VERSION_CONFLICT" : "SEVEN_LAYER_REVISION_CONFLICT";
+        throw new F2DirectPolicyReadRequired(code, ADMIN_ERROR_MESSAGES[code]);
+      }
+      if (!current.sevenLayerEnabled) throw new Error("SEVEN_LAYER_NOT_ACTIVE");
+      if (!directReferralHasChanges(current, policy)) throw new Error(F2_RATE_UNCHANGED);
       const splitIssue = directReferralSplitIssue(current, policy);
       if (splitIssue) throw new Error(splitIssue);
       const def = findHighOp("f_direct_referral_policy");
       if (!def) throw new Error("F_OP_NOT_FOUND:f_direct_referral_policy");
-      await sendF2(F2_POLICY_SLOT, {
-        action: def.action, obj: "current",
-        before: `当前政策版本 ${current.policyVersion}，团队购买奖励规则版本 ${current.sevenLayerRevision}；${directReferralSummary(current)}；原 L1 UVT 系数 ${current.sevenLayerReference.legacyNexPerUsd ?? "未配置"}`,
-        after: `${directReferralSummary(policy)}；审批通过后立即对新来源生效`,
-        type: "fund", amplifies: directReferralAmplifies(current, policy),
-        gate: { roles: [] }, gateLabel: def.gateLabel, reason, sourceDomain: "F2",
-        command: def.buildCommand({ ...policy }), target: def.buildTarget({}),
-      }, false, { purchaseSplit: current.purchaseSplit, deviceEarning: current.deviceEarning });
+      try {
+        await sendF2(F2_POLICY_SLOT, {
+          action: def.action, obj: "current",
+          before: `当前政策版本 ${current.policyVersion}，团队购买奖励规则版本 ${current.sevenLayerRevision}；${directReferralSummary(current)}；原 L1 UVT 系数 ${current.sevenLayerReference.legacyNexPerUsd ?? "未配置"}`,
+          after: `${directReferralSummary(policy)}；审批通过后立即对新来源生效`,
+          type: "fund", amplifies: directReferralAmplifies(current, policy),
+          gate: { roles: [] }, gateLabel: def.gateLabel, reason, sourceDomain: "F2",
+          command: def.buildCommand({ ...policy }), target: def.buildTarget({}),
+        }, false, { purchaseSplit: current.purchaseSplit, deviceEarning: current.deviceEarning });
+      } catch (error) {
+        const failure = error as { httpStatus?: number; apiCode?: number; backendMessage?: string };
+        const code = failure.backendMessage;
+        if ((code === "DIRECT_REFERRAL_VERSION_CONFLICT" || code === "SEVEN_LAYER_REVISION_CONFLICT")
+          && isDeterministicRejection(failure.httpStatus ?? 0, failure.apiCode)) {
+          throw new F2DirectPolicyReadRequired(code, ADMIN_ERROR_MESSAGES[code]);
+        }
+        throw error;
+      }
     },
     f2Unilevel: f2Overview?.unilevel ?? [],
     f2RateTiers: f2Overview?.rateTiers ?? [],
@@ -1604,7 +1644,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     recoverF5,
     refreshF5,
     f5ExportBlocked,
-    exportF5Commissions: async (query, reason, originalKey, onRemember) => submitF5Export(session?.adminId, query, reason, f5ExportBlocked, originalKey, onRemember),
+    exportF5Commissions: async (query, reason, originalKey, onRemember, masked) => submitF5Export(session?.adminId, query, reason, f5ExportBlocked, originalKey, onRemember, masked),
     updateF5Config: async (key, value, reason, expectedVersion) => {
       await proposeFConfig("F5", key, value, reason, expectedVersion);
     },

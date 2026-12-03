@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSettled, type FundCommandEvidence, type FundCommandInvestigation, type FundCommandOrigin, type FundInvestigationOutcome } from "./fund-command-investigation";
+import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSettled, fundInvestigationAccess, type FundCommandEvidence, type FundCommandInvestigation, type FundCommandOrigin, type FundInvestigationOutcome } from "./fund-command-investigation";
 import {
   A2OutcomeUncertainError,
   A2ProposalReceiptIncompleteError,
@@ -13,7 +13,7 @@ import {
 import { explicitRejectionCode, isExplicitRejection } from "./explicit-rejection";
 import { isPermissionDenied } from "./operation-confirm-error";
 import { isBCommandRejection } from "./b-command-rejection";
-import { createPendingMutationStore, createPendingRecovery, type PendingMutationRecord, type PendingMutationStore, type PendingRecoveryState } from "./pending-mutation-store";
+import { createPendingMutationStore, createPendingRecovery, isRetryExpired, type PendingMutationRecord, type PendingMutationStore, type PendingRecoveryState } from "./pending-mutation-store";
 import { canCreateRecoveryProposal, canReadOwnRecoveryProposal, currentRecoveryActor, sendRecoveredDraft } from "./abe-recovery-access";
 import { roleLabel } from "@/lib/nav/console-nav";
 import type { AdminSession } from "@/lib/store/admin-auth";
@@ -284,7 +284,7 @@ export function pendingConfigApproval(sourceDomain: keyof typeof commands, admin
   return attempts.list().find((record) => record.fingerprint === slot);
 }
 
-/** 按原操作重试被明确拒绝、人核实过结果后解除本页的锁。不发请求，只删这一条原命令（OP-153）。 */
+/** 只删当前标签页这一条原命令。 */
 export function releaseConfigApproval(sourceDomain: keyof typeof commands, adminId: string | number, commandKey: string, scope?: ApprovalScope) {
   attempts.forget(approvalSlot(sourceDomain, adminId, scope), commandKey);
 }
@@ -300,9 +300,16 @@ export function releaseRejectedG4FirstDividend(adminId: number, commandKey: stri
   return !pendingConfigApproval("G4", adminId);
 }
 
-export function releaseRejectedWithdrawalApproval(sourceDomain: WithdrawalApprovalSource, adminId: number, commandKey: string) {
+export function releaseWithdrawalApproval(sourceDomain: WithdrawalApprovalSource, adminId: number, commandKey: string,
+  proposal: WithdrawalProposalLookup | undefined, outcome: FundInvestigationOutcome | undefined, busy: boolean,
+) {
   const record = pendingConfigApproval(sourceDomain, adminId);
-  if (record?.commandKey !== commandKey || record.withdrawalSubmissionConfirmed || !record.replayRejection) return false;
+  if (record?.commandKey !== commandKey || record.withdrawalSubmissionConfirmed) return false;
+  if (!record.replayRejection) {
+    const actor = currentRecoveryActor(adminId);
+    if (!actor || !canReadOwnRecoveryProposal(actor.authorities)
+      || !canReleaseExpiredWithdrawalApproval(record, proposal, outcome, busy)) return false;
+  }
   releaseConfigApproval(sourceDomain, adminId, commandKey);
   return true;
 }
@@ -392,7 +399,20 @@ export function withdrawalDirectRecoveryStatus(outcome: FundInvestigationOutcome
 }
 
 /** 「查询原操作」里按原号查审批单这一路的结论，和通用核查分开记：查无，或没查成（带原因）。 */
-export type WithdrawalProposalLookup = { state: "missing" } | { state: "failed"; reason: string };
+export type WithdrawalProposalLookup = { state: "missing"; commandKey: string; checkedAt: number } | { state: "failed"; reason: string };
+
+/** OP-153：过期后的严格查无才可解除。通用核查可读时，须先排除仍未了结或已建单的回执。 */
+export function canReleaseExpiredWithdrawalApproval(record: ConfigAttempt, proposal: WithdrawalProposalLookup | undefined,
+  outcome: FundInvestigationOutcome | undefined, busy: boolean,
+) {
+  if (busy || record.withdrawalSubmissionConfirmed || record.withdrawalStillProcessing || !isRetryExpired(record)
+    || proposal?.state !== "missing" || proposal.commandKey !== record.commandKey || proposal.checkedAt < record.expiresAt) return false;
+  if (!outcome) return !fundInvestigationAccess(record).canRead;
+  if ("error" in outcome) return false;
+  const { receipt } = outcome;
+  // 建单命令记为失败不与查无冲突。解除的依据仍是过期后的原号查单。
+  return receipt === null || receipt.originalStatus === "FAILED" && receipt.investigation?.conclusion !== "SUCCEEDED";
+}
 
 /** 只读：按原号查本人的放宽单。查到就解除本页记录；查无、读取失败、回包不完整或对不上原申请都留着记录，没查成的原因交给页面常显（ST-34、ST-37）。 */
 export async function lookupWithdrawalApproval(source: WithdrawalApprovalSource, session: AdminSession) {
@@ -409,7 +429,7 @@ export async function lookupWithdrawalApproval(source: WithdrawalApprovalSource,
         : displayAdminReadError(cause).replace(/[。！]+$/, "");
     return { state: "failed", reason } as const;
   }
-  if (!ticket) return { state: "missing" } as const;
+  if (!ticket) return { state: "missing", commandKey: previous.commandKey, checkedAt: Date.now() } as const;
   attempts.forget(previous.fingerprint, previous.commandKey);
   return { state: "found", result: { ticket, commandKey: previous.commandKey, acknowledgement: `已找到原审批单 ${ticket.id} · ${TICKET_STATUS_TEXT[ticket.status]}` } } as const;
 }

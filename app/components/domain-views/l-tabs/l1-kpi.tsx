@@ -672,7 +672,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
             reloadKpi({ window: next, granularity: applied.granularity, ...appliedSlices });
           }}
         />
-        <Explain label="注册时间的说明" content="选的是用户的注册时间：「近 7 天」看的是近 7 天注册的用户，每个批次是同一周或同一月注册的人。" />
+        <Explain label="注册时间的说明" content="按用户的注册时间选：「近 7 天」是近 7 天注册的用户，每个批次是同一周或同一月注册的人。" />
         {switchingTo && <span className="rd-note" role="status">正在按{GROUP_NAME[switchingTo]}重算…</span>}
       </>}
       more={<>
@@ -695,7 +695,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
       canClear={!refreshing && (hasSlice(applied) || draftChanged)}
       sort={<div className="rd-filter-end">
         <Button onClick={saveView}>保存为视图</Button>
-        <Explain label="保存为视图存什么" content="只存在这台电脑的浏览器里。统计规则与目标值只读，这里只把分组、注册时间、切片和显示方式存下来，不保存数据、权限或业务状态，也不用确认。" />
+        <Explain label="保存为视图存什么" content="只存在这台电脑的浏览器里，不用确认。统计规则与目标值只读，这里只存分组、注册时间、切片和显示方式，不存数据、权限或业务状态。" />
       </div>}
       result={draftChanged ? "条件未应用" : undefined}
       applied={SLICES.filter((key) => applied[key]).map((key) => ({ key, label: `${SLICE_NAME[key]} ${applied[key]}`, onRemove: () => removeSlice(key) }))}
@@ -1106,8 +1106,8 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
         actions={exporting.button}
         meta={<span className="rd-toolbar">
           {asOfText
-            ? <span>数据截至 <ListTime value={data?.observationAsOf} />（{businessZone().label}）<Explain label="数据时间说明" content="只算这个时间之前发生的事。打开时读取，不自动刷新；点「刷新」算到最新。" /></span>
-            : readAt && <span>{readAt} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开时读取，不自动刷新；点「刷新」重读。" /></span>}
+            ? <span>数据截至 <ListTime value={data?.observationAsOf} />（{businessZone().label}）<Explain label="数据时间说明" content="只算这个时间之前发生的事。打开时加载，不自动刷新；点「刷新」算到最新。" /></span>
+            : readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开时加载，不自动刷新；点「刷新」重读。" /></span>}
           <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => reloadKpi({ ...applied, asOf: undefined })}>刷新</Button>
         </span>}
         readOnly={ctx.canExport ? undefined : "只能查看，导出需报表管理权限"}

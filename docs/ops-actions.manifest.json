@@ -59,7 +59,7 @@
     "G4": ["OPS-G-07", "OPS-G-08", "OPS-G-12", "OPS-G-13", "OPS-G-15", "OPS-G-16"],
     "G7": ["OPS-G-10"],
     "H1": ["OPS-H-01", "OPS-H-02"],
-    "H2": ["OPS-H-03", "OPS-H-04", "OPS-H-19"],
+    "H2": ["OPS-H-03", "OPS-H-04", "OPS-H-19", "OPS-H-22"],
     "H3": ["OPS-H-05", "OPS-H-12", "OPS-H-14", "OPS-H-20"],
     "H4": ["OPS-H-06", "OPS-H-07", "OPS-H-15"],
     "H5": ["OPS-H-08"],
@@ -1388,7 +1388,7 @@
       "status": "built",
       "view": "h-view.tsx",
       "batch": "P1",
-      "restAction": "updateH2TrialParam"
+      "restActions": ["updateH2TrialParam", "fetchH2TrialParamReceipt"]
     },
     {
       "id": "OPS-H-04",
@@ -1401,6 +1401,31 @@
       "restActions": [
         "h2_trial_cancel"
       ]
+    },
+    {
+      "id": "OPS-H-22",
+      "domain": "H",
+      "object": "其他可购买设备",
+      "action": "以读取版本和操作理由整份替换试用可购买设备清单及逐款优惠",
+      "status": "built",
+      "view": "h-tabs/h2-trial.tsx",
+      "batch": "P1",
+      "restAction": "updateH2TrialBuyList",
+      "runtimeEvidence": [
+        {
+          "type": "pc-runtime",
+          "file": "lib/admin/h-client.ts",
+          "positivePatterns": ["growthRequest<unknown>\\(H2_BUY_LIST_PATH", "isBuyListReceipt\\(receipt, input\\)"],
+          "negativePatterns": ["if \\(!isBuyListReceipt\\(receipt, input\\)\\) return \\{ kind: \"saved\""]
+        },
+        {
+          "type": "pc-runtime",
+          "file": "app/components/domain-views/h-tabs/h2-trial.tsx",
+          "positivePatterns": ["return items === undefined \\? \\{ productNos, \\.\\.\\.confirmation \\} : \\{ items, \\.\\.\\.confirmation \\}", "updateH2TrialBuyList\\(buyListWrite\\(record\\)\\)"],
+          "negativePatterns": ["updateH2TrialBuyList\\(draft\\)"]
+        }
+      ],
+      "note": "B90-BE-01、B125：GET /trials 带 purchaseOptionsPricing=true 时读取清单逐款优惠；PUT /trials/purchase-options 只发送 items、version、reason、requestNo、confirmedActorId，核对回执顺序、版本和逐款优惠。无标识和旧待确认命令使用 productNos 格式，核对顺序和版本。直接生效，结果未知时原样重试。审计含清单变更和逐款明细。"
     },
     {
       "id": "OPS-H-05",

@@ -39,6 +39,17 @@ export interface UserPage<T> {
   records: T[];
 }
 
+export interface UserProfileExportOptions {
+  advisorColumns: boolean;
+  maskingSelectable: boolean;
+}
+
+export interface UserProfilesPage extends UserPage<User360Profile> {
+  exportOptions?: UserProfileExportOptions;
+}
+
+export type UserProfileExportMasking = "MASKED" | "NONE";
+
 export interface UserProfileQuery {
   keyword?: string;
   status?: string;
@@ -462,6 +473,7 @@ export interface User360Section {
   members?: JsonRecord[] | null;
   onlineCount?: number | string | null;
   openCaseCount?: number | string | null;
+  casesSourceStatus?: "READY" | "UNAVAILABLE" | "HIDDEN";
   orders?: JsonRecord[] | null;
   pendingPushCount?: number | string | null;
   requestedUsd?: number | string | null;
@@ -1052,11 +1064,11 @@ export async function fetchUserAccountActionContext(userKey: string) {
   return usersRequest<UserAccountActionContext>(`/account-actions/accounts/${encodeURIComponent(userKey)}/context`);
 }
 
-export async function fetchUserProfilesPage(query: UserProfileQuery = {}) {
+export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promise<UserProfilesPage> {
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 50;
   const { usdtMin, usdtMax, nexMin, nexMax, ...rest } = query;
-  const page = await usersRequest<PageResult<User360Profile>>(`/profiles${queryString({
+  const page = await usersRequest<PageResult<User360Profile> & { exportOptions?: unknown }>(`/profiles${queryString({
     ...rest,
     walletUsdtMin: usdtMin,
     walletUsdtMax: usdtMax,
@@ -1066,6 +1078,14 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}) {
     pageSize,
   })}`);
   const normalized = normalizePage(page, pageNum, pageSize);
+  let exportOptions: UserProfileExportOptions | undefined;
+  if (Object.hasOwn(page, "exportOptions")) {
+    const options = page.exportOptions;
+    if (!isJsonRecord(options) || typeof options.advisorColumns !== "boolean" || typeof options.maskingSelectable !== "boolean") {
+      throw new Error("AUTHORITATIVE_PAGE_INVALID:exportOptions");
+    }
+    exportOptions = { advisorColumns: options.advisorColumns, maskingSelectable: options.maskingSelectable };
+  }
   const records = normalized.records.map(profile => {
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
     return {
@@ -1077,7 +1097,7 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}) {
       ...(profile && Object.hasOwn(profile, "lastLoginIp") ? { lastLoginIp: readLastLoginIp(profile.lastLoginIp) } : {}),
     };
   });
-  return { ...normalized, records };
+  return { ...normalized, records, exportOptions };
 }
 
 function filenameFromDisposition(disposition: string | null, fallback: string) {
@@ -1097,6 +1117,7 @@ export async function exportUserProfilesCsv(
   query: UserProfileQuery = {},
   exportKey: string,
   reason: string,
+  masked: boolean,
   operator = currentAdminOperator(),
 ) {
   const { usdtMin, usdtMax, nexMin, nexMax, ...rest } = query;
@@ -1113,6 +1134,7 @@ export async function exportUserProfilesCsv(
       walletNexMin: nexMin,
       walletNexMax: nexMax,
       reason: reason.trim(),
+      masked,
       operator,
     }),
     cache: "no-store",
@@ -1132,12 +1154,15 @@ export async function exportUserProfilesCsv(
     );
   }
 
+  const maskingHeader = response.headers.get("X-Export-Masking");
+  const masking: UserProfileExportMasking | undefined = maskingHeader === "MASKED" || maskingHeader === "NONE" ? maskingHeader : undefined;
   return {
     blob: await response.blob(),
     fileName: filenameFromDisposition(
       response.headers.get("Content-Disposition"),
       `c1-masked-users-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}.csv`,
     ),
+    masking,
   };
 }
 

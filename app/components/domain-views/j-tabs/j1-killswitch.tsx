@@ -467,7 +467,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     <PageHeader pageId="J1" title="紧急停用开关"
       summary={<AutoGloss>关停立即生效，恢复要另一位超级管理员批准。</AutoGloss>}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动更新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动更新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
         {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
       </span>}
       readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? <>你只能查看 <Explain label="只读说明" content="关停、恢复和改参数需要紧急停用开关的操作权限，请联系超级管理员。" /></> : undefined}

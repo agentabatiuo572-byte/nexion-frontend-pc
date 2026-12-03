@@ -10,7 +10,10 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
+import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
+import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
+import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 
 const ORDER_STATUS: Record<string, string> = {
   CREATING: "创建中", AWAITING_PAYMENT: "待付款", UNKNOWN: "结果未知",
@@ -90,13 +93,14 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const [error, setError] = useState("");
   const [reviewCounts, setReviewCounts] = useState<{ byStatus: Record<string, number>; manual: number; nonManual: number } | "failed" | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
+  const userHref = useD1UserDetailHref();
   const requestId = useRef(0), countId = useRef(0);
   const load = useCallback(async () => {
     const authEpoch = adminAuthLifecycleEpoch();
     const current = ++requestId.current;
     setLoading(true); setError(""); setData(null);
     try {
-      const next = await fetchD1BankOrders({ paymentRail: "HDPAY", status: status === "MANUAL_REVIEW" ? undefined : status, settlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : undefined, keyword: query, pageNum, pageSize }, authEpoch);
+      const next = await fetchD1BankOrders({ paymentRail: "HDPAY", status: status === "MANUAL_REVIEW" ? undefined : status, settlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : undefined, keyword: d1UserIdFromInput(query) ?? query, pageNum, pageSize }, authEpoch);
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (pageNum > lastPage) setPageNum(lastPage);
@@ -140,7 +144,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const current = index >= 0 ? records[index] : null;
   const reviewing = reviewCounts && reviewCounts !== "failed" ? [...BANK_REVIEW_STATUSES.filter(value => reviewCounts.byStatus[value] > 0), ...(reviewCounts.manual > 0 ? ["MANUAL_REVIEW"] : [])] : [];
   const filtered = status !== "" || query !== "";
-  const columns = 5;
+  const advisor = useAdvisorColumn(records);
+  const columns = 6 + (advisor ? 1 : 0);
   const zone = zoneLabel();
   return <>
     {reviewing.length > 0 && !(reviewing as readonly string[]).includes(status) && (
@@ -158,7 +163,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       canClear={filtered || keyword !== ""}
       result={data && filtered ? `当前筛选 ${data.total} 张` : undefined}
     >
-      <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户或附言" placeholder="付款单 / 用户 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
     </FilterBar>
     <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
       sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）· 到账时间为越南时间</> : undefined}
@@ -166,7 +171,9 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void load(); void loadCounts(); void onRefreshOverview(); }}>刷新</Button>}>
       <Table label="银行卡支付订单" aria-busy={loading}>
         <thead><tr>
-          <Th sticky="start">付款单 · 用户</Th>
+          <Th sticky="start">付款单</Th>
+          <Th icon={User} tone="users">用户</Th>
+          {advisor && <D1AdvisorTh account={advisor === "account"} />}
           <Th align="right" icon={Coins} tone="money">应付（₫）</Th>
           <Th align="right">实际收款（₫）</Th>
           <Th>状态</Th>
@@ -180,7 +187,9 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                   const done = credited(order);
                   const block = creditBlock(order, actions);
                   return <Tr key={order.intentNo} selected={order.intentNo === selected} onOpen={() => setSelected(order.intentNo)}>
-                    <Td sticky="start"><Cell mono full main={order.intentNo} sub={`用户 ${order.userId}`} /></Td>
+                    <Td sticky="start"><Cell mono full main={order.intentNo} /></Td>
+                    <Td><D1UserCell row={order} href={userHref(order)} /></Td>
+                    {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} /></Td>}
                     <Td align="right"><Cell num main={vnd(order.payableVnd)} sub={`申请 ${usdt(order.requestedUsdt)} USDT`} /></Td>
                     <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : vnd(order.receivedVnd)} sub={done ? `入账 ${usdt(order.creditedUsdt)} USDT` : order.receivedVnd === null ? "还没收到" : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
                     <Td><Cell main={<StatusTag tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : providerStatusText(order.providerStatus)} /></Td>
@@ -207,11 +216,12 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           { label: "应付", icon: Coins, tone: "money", value: `${vnd(current.payableVnd)} ₫`, reason: `申请 ${usdt(current.requestedUsdt)} USDT · 锁价 1 USDT = ${vnd(current.lockedFxRateVndPerUsdt)} ₫` },
           { label: "实际收款", state: current.receivedVnd !== null && current.payableVnd !== null && current.receivedVnd !== current.payableVnd ? "warn" : undefined,
             value: current.receivedVnd === null ? "还没收到" : `${vnd(current.receivedVnd)} ₫`, reason: current.receivedVnd === null ? undefined : `到账 ${businessListTime(current.receivedAt, BANK_RECEIPT_ZONE).full}（越南时间）` },
-          { label: "用户", icon: User, tone: "users", value: String(current.userId), reason: `附言 ${current.memoCode || "—"}` },
+          { label: "附言", value: current.memoCode || "—" },
           { label: "状态", state: orderTone(current) === "progress" ? undefined : orderTone(current), value: orderStatusText(current.status), reason: `原订单 ${originalOrderStatusText(current.intentStatus)} · 本地 ${settlementStatusText(current.settlementStatus)}` },
           ...(credited(current) ? [{ label: "入账", state: "ok" as const, value: `${usdt(current.creditedUsdt)} USDT`, reason: confirmationSourceText(current.confirmationSource) }]
             : actions.canManage ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以人工入账，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
         ]} />
+        <D1UserBlock row={current} href={userHref(current)} />
         <Fold inset title="支付商与确认" summary={providerStatusText(current.providerStatus)}>
           <KeyValues rows={[
             { key: "submit", label: "提交", value: submissionStatusText(current.submissionStatus) },

@@ -1032,7 +1032,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     <PageHeader pageId="I2" title="消息推送" summary="管发到 App 消息通知里的业务推送。"
       readOnly={!canWriteI2 ? "你只能查看；改频道、模板、概率和事件要有这页的修改权限。" : undefined}
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 读取（${businessZone().label}）`}</span>
+        <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={() => void actions.reloadIContent()}>刷新</Button>
       </span> : undefined}
       actions={canWriteI2 ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={editorOpening.blocked ?? lockReason("channel-create")} onClick={() => openNewNova()}>新增频道</Button> : undefined} />

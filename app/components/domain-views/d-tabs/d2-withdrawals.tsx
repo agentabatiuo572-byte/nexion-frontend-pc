@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
+import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import {
   BatchBar, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, Stat, StatBand, StatusTag, Table, Timeline,
@@ -220,23 +221,34 @@ function hitRulesText(row: D2Withdrawal) {
 const REJECT_REASON_LABELS: Record<string, string> = { RISK_HIT: "触发风控规则", ADDRESS_RISK: "地址风险", DATA_MISMATCH: "资料不符", USER_CANCELLED: "用户申诉撤回", OTHER: "其他" };
 
 /** 后端把审核表单拼在说明后面：{说明} | code=… | period=… | owner=…。运营看白话，原始串放第三层。 */
-function reviewNoteText(value?: string) {
+function reviewNoteText(value?: string, omitPeriod = false) {
   const [note, ...fields] = (value ?? "").split(" | ");
   const facts = fields.flatMap((field) => {
     const separator = field.indexOf("=");
     const key = field.slice(0, separator), fact = field.slice(separator + 1);
     if (key === "code") return [`拒绝原因：${REJECT_REASON_LABELS[fact] ?? "未知"}`];
     if (key === "holdDays") return [`等待 ${fact} 天`];
-    if (key === "period") return [`冻结期限：${freezePeriodLabel(fact)}`];
+    if (key === "period") return omitPeriod ? [] : [`冻结期限：${freezePeriodLabel(fact)}`];
     if (key === "owner") return [`责任人：${fact}`];
     return [];
   });
   return [note, ...facts].join("；");
 }
 
+const INDEFINITE_FREEZE = "INDEFINITE";
+const INDEFINITE_FREEZE_LABEL = "无限期冻结";
+
+function isIndefinitelyFrozen(row: D2Withdrawal): boolean {
+  return row.status.toUpperCase() === "FROZEN" && row.freezePeriod.toUpperCase() === INDEFINITE_FREEZE;
+}
+
 function lifecycleSummary(row: D2Withdrawal) {
   if (erc20ConfirmationLost(row)) return "链上确认已丢失，资金保持冻结并继续占用提现额度，禁止退款，需核对链上结果。";
-  const reason = operationalText(reviewNoteText(row.failureReason));
+  const indefinite = isIndefinitelyFrozen(row);
+  const reason = operationalText(reviewNoteText(row.failureReason, indefinite));
+  if (indefinite) {
+    return reason === "—" ? INDEFINITE_FREEZE_LABEL : `${INDEFINITE_FREEZE_LABEL} · ${reason}`;
+  }
   if (reason !== "—") return reason;
   if (["EXTENDED_HOLD", "DELAYED"].includes(row.status.toUpperCase())) return "等待复查时间，到期后系统自动处理";
   if (row.status.toUpperCase() === "FROZEN") return "资金已冻结，解冻或到复查时间后回到待审核";
@@ -296,6 +308,7 @@ function userStatusLabel(value?: string) {
 const H1_RHYTHM = /^H1:M([1-9]\d*):(P[1-6])$/;
 
 function freezePeriodLabel(value?: string) {
+  if (value?.toUpperCase() === INDEFINITE_FREEZE) return INDEFINITE_FREEZE_LABEL;
   const rhythm = H1_RHYTHM.exec(value ?? "");
   if (rhythm) return `按申请时的运营阶段（第 ${rhythm[1]} 月 · ${rhythm[2]}）`;
   return ({ "7D": "7 天", "14D": "14 天", "30D": "30 天", "45D": "45 天", LONG_TERM: "自定复查（到期回待审核）", SEVEN_DAYS: "7 天", K3_DELAY_ONCE: "到期复核后再延迟一次（以复查时间为准）" } as Record<string, string>)[value?.toUpperCase() ?? ""] ?? (value ? "未知" : "—");
@@ -343,6 +356,10 @@ function isCregisWithdrawal(row: D2Withdrawal): boolean {
   return ["USDT-BEP20", "BEP20", "USDT-ERC20", "ERC20", "USDT-TRC20", "TRC20"].includes(row.chain);
 }
 
+function supportsIndefiniteFreeze(row: D2Withdrawal): boolean {
+  return row.chain.startsWith("USDT-") && isCregisWithdrawal(row);
+}
+
 function actionCandidates(row: D2Withdrawal, cregis?: D2CregisPayout | null): D2ReviewAction[] {
   const status = row.status.toUpperCase();
   if (erc20ConfirmationLost(row)) return [];
@@ -369,7 +386,7 @@ const D2_BRANCHES: { from: string[]; trigger: string; to: string[]; note: string
   { from: ["EXTENDED_HOLD"], trigger: "等到复查时间", to: ["REVIEW_PENDING", "REVIEW_PASSED", "FROZEN"], note: "人工延迟的回到待审核。系统冷却的重新检查，通过就放行，否则转待审核、冻结或再延迟一次。不用操作" },
   { from: ["REVIEW_PENDING", "REVIEW_PASSED", "PROCESSING"], trigger: "点「冻结」", to: ["FROZEN"], note: "打款前都可以冻结" },
   { from: ["FROZEN"], trigger: "点「解冻」", to: ["REVIEW_PENDING"], note: "回到待审核重新决定" },
-  { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "到时间系统自动送回待审核，不用操作" },
+  { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "有复查时间的冻结单到期自动回到待审核" },
   { from: ["REVIEW_PENDING"], trigger: "点「拒绝并退款」", to: ["REFUNDED"], note: "要选拒绝原因分类，申请金额全额退回用户余额" },
   { from: ["SENT"], trigger: "收到打款结果", to: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], note: "按银行或链上的结果处理，结果不明时继续核对" },
   { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅历史遗留记录；提交前先确认钱没有打出去" },
@@ -476,6 +493,11 @@ const REVIEW_BRIEF: Record<D2ReviewAction, { impact: string; check: string }> = 
   REFUND: { impact: "申请金额全额退回用户余额，手续费不扣。", check: "先到打款方和账单确认钱没有打出去，理由写清依据或工单号。" },
 };
 
+const INDEFINITE_FREEZE_BRIEF = {
+  impact: "冻结资金、不会打款，需手动解冻后回到待审核。",
+  check: "核对冻结期限和责任人，理由写清依据或工单号。",
+};
+
 /** 确认框常显的「能否撤销」（OP-47）。拒绝和退款收不回来，写成标题下的「不能撤销」标签，不写这一行（VS-106）。 */
 const REVIEW_UNDO: Partial<Record<D2ReviewAction, string>> = {
   APPROVE: "打款前可以冻结，打款后不能撤销",
@@ -515,6 +537,7 @@ const HOLD_DAYS_ISSUE = "等待天数要是 1–45 的整数";
 function reviewTimeIssue(action: D2ReviewAction, value: BusinessFormValue) {
   // 等待天数自己的错写在字段下面，这里不重复。
   if (!value.reviewAt || (action === "DELAY" && !HOLD_DAYS.test(value.holdDays ?? ""))) return undefined;
+  if (action === "FREEZE" && value.period === INDEFINITE_FREEZE) return undefined;
   const holdDays = Number(value.holdDays);
   const reviewAt = parseBusinessTime(value.reviewAt.length === 16 ? `${value.reviewAt}:00` : value.reviewAt);
   if (!Number.isFinite(reviewAt) || reviewAt <= Date.now()) return "复查时间须在未来，请调整。";
@@ -525,7 +548,7 @@ function reviewTimeIssue(action: D2ReviewAction, value: BusinessFormValue) {
   return Math.abs(days - expectedDays) > 1 ? "复查时间和所选期限相差超过一天，请调整。" : undefined;
 }
 
-function actionBusinessForm(action: D2ReviewAction, addressVerificationRequired = false): BusinessFormSpec | undefined {
+function actionBusinessForm(action: D2ReviewAction, addressVerificationRequired = false, allowIndefiniteFreeze = false): BusinessFormSpec | undefined {
   if (action === "REJECT") return {
     kind: "multi-field", title: "", fields: [
       { key: "reasonCode", label: "拒绝原因分类", inputKind: "select", required: true, options: ["RISK_HIT", "ADDRESS_RISK", "DATA_MISMATCH", "USER_CANCELLED", "OTHER"], mustChoose: true, optionLabels: REJECT_REASON_LABELS },
@@ -550,9 +573,13 @@ function actionBusinessForm(action: D2ReviewAction, addressVerificationRequired 
       fields: [
         ...(action === "DELAY"
           ? [{ key: "holdDays", label: "等待天数", inputKind: "number" as const, required: true, wide: true, current: "7", pattern: HOLD_DAYS.source, patternMessage: HOLD_DAYS_ISSUE, help: "1–45 天" }]
-          : [{ key: "period", label: "冻结期限", inputKind: "select" as const, required: true, wide: true, options: ["7d", "14d", "30d", "45d", "LONG_TERM"], optionLabels: { "7d": "7 天", "14d": "14 天", "30d": "30 天", "45d": "45 天", LONG_TERM: "自定复查（到期回待审核）" } }]),
+          : [{
+              key: "period", label: "冻结期限", inputKind: "select" as const, required: true, wide: true,
+              options: ["7d", "14d", "30d", "45d", "LONG_TERM", ...(allowIndefiniteFreeze ? [INDEFINITE_FREEZE] : [])],
+              optionLabels: { "7d": "7 天", "14d": "14 天", "30d": "30 天", "45d": "45 天", LONG_TERM: "自定复查（到期回待审核）", [INDEFINITE_FREEZE]: INDEFINITE_FREEZE_LABEL },
+            }]),
         { key: "owner", label: "责任人", required: true, current: OPERATOR() },
-        { key: "reviewAt", label: "复查时间", inputKind: "datetime-local", required: true, current: reviewAtAfter(7), help: "北京时间 UTC+8", explain: REVIEW_TIME_EXPLAIN[action] },
+        { key: "reviewAt", label: "复查时间", inputKind: "datetime-local", required: true, current: reviewAtAfter(7), help: "北京时间 UTC+8", explain: REVIEW_TIME_EXPLAIN[action], hiddenWhen: { key: "period", equals: INDEFINITE_FREEZE } },
       ],
     };
   }
@@ -577,7 +604,7 @@ function businessInput(value?: BusinessFormValue): D2ReviewInput {
     holdDays: raw.holdDays === undefined ? undefined : Number(raw.holdDays),
     period: typeof raw.period === "string" ? raw.period : undefined,
     owner: typeof raw.owner === "string" ? raw.owner : undefined,
-    reviewAt: typeof raw.reviewAt === "string" && raw.reviewAt ? raw.reviewAt : undefined,
+    reviewAt: raw.period !== INDEFINITE_FREEZE && typeof raw.reviewAt === "string" && raw.reviewAt ? raw.reviewAt : undefined,
     fundsVerified: raw.fundsVerified === true || raw.fundsVerified === "true",
     addressVerified: raw.addressVerified === true || raw.addressVerified === "true",
   };
@@ -783,6 +810,8 @@ async function fetchQueue(query: D2Query): Promise<PageResult<D2Withdrawal>> {
 const QUEUE_COLUMNS: readonly TableColumn[] = [
   { key: "no", label: "提现单 · 时间", locked: "第一列不能关" },
   { key: "user", label: "用户" },
+  // 专属客服（B181）：回包带这两个键才出列和列选项；键一直留在这里，免得读到数据前把用户关掉这列的选择当成坏记录清掉（同 C1）。
+  { key: "advisor", label: "专属客服" },
   { key: "amount", label: "金额" },
   { key: "risk", label: "风险", locked: "风险要一直看得到" },
   { key: "status", label: "状态", locked: "状态要一直看得到" },
@@ -1255,17 +1284,18 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const reviewRequest = (row: D2Withdrawal, action: D2ReviewAction, addressVerificationRequired = false): ActionConfirmReq => {
     const label = actionLabel(action);
     const brief = REVIEW_BRIEF[action];
+    const allowIndefiniteFreeze = action === "FREEZE" && supportsIndefiniteFreeze(row);
     return {
       briefKind: "funds",
       action: `${label}提现 · ${row.withdrawalNo}`,
       title: REVIEW_TITLE[action],
       detail: `当前 ${statusLabel(row.status)}；账户 ${userStatusLabel(row.userStatus)}。${action === "APPROVE" ? (row.chain === "BANK-VND" ? "确认后立即放行，由 HDPay 打款，打款成功才算完成。" : "确认后立即放行，钱从储备中扣除。提交时系统会再查一次覆盖率，低于红线不会放行。") : action === "REJECT" ? "确认后立即拒绝并退款。" : "确认后立即生效。"}`,
-      businessForm: actionBusinessForm(action, addressVerificationRequired),
+      businessForm: actionBusinessForm(action, addressVerificationRequired, allowIndefiniteFreeze),
       facts: reviewFacts(row, action, bankDetail?.withdrawalNo === row.withdrawalNo ? bankDetail : null, coverageFacts()),
       reasonMin: 8,
       reasonMax: 200,
-      completionCopy: brief.impact,
-      statedBrief: brief,
+      completionCopy: allowIndefiniteFreeze ? undefined : brief.impact,
+      statedBrief: allowIndefiniteFreeze ? (value) => value.period === INDEFINITE_FREEZE ? INDEFINITE_FREEZE_BRIEF : brief : brief,
       effect: reviewEffect(action),
       confirmLabel: `确认${label}`,
       confirmTone: action === "APPROVE" || action === "REJECT" || action === "REFUND" ? "danger" : undefined,
@@ -1500,11 +1530,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const sum = (rows: D2Withdrawal[]) => rows.reduce((total, row) => total + row.amount, 0);
     const manualText = !approve ? undefined : threshold === null ? "大额会转单笔人工审核，不会批量放行" : manual.length ? `${manual.length} 笔共 ${money(sum(manual))} 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行` : undefined;
     const batchImpact = REVIEW_BRIEF[action].impact.replace("这笔提现", "这些提现").replace("这笔", "这些单");
+    const batchBrief = { impact: batchImpact, check: REVIEW_BRIEF[action].check };
+    const allowIndefiniteFreeze = action === "FREEZE" && targets.every(supportsIndefiniteFreeze);
     return { briefKind: "funds",
       action: `批量执行 · ${actionLabel(action)}`,
       title: `批量${REVIEW_TITLE[action]}`,
       detail: `将对 ${ids.length} 笔提现执行${actionLabel(action)}（不符合条件的已自动排除）。${action === "REJECT" ? "完成后为已退款。" : ""}提交后看批量结果。`,
-      businessForm: actionBusinessForm(action),
+      businessForm: actionBusinessForm(action, false, allowIndefiniteFreeze),
       facts: <>
         <Facts>
           <Fact k={manual.length ? "这次放行金额" : "合计金额"} lead tone="role-1" unit="USDT">{amountText(sum(targets) - sum(manual))}</Fact>
@@ -1525,8 +1557,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       </>,
       reasonMin: 8,
       reasonMax: 200,
-      completionCopy: batchImpact,
-      statedBrief: { impact: batchImpact, check: REVIEW_BRIEF[action].check },
+      completionCopy: allowIndefiniteFreeze ? undefined : batchImpact,
+      statedBrief: allowIndefiniteFreeze ? (value) => value.period === INDEFINITE_FREEZE ? INDEFINITE_FREEZE_BRIEF : batchBrief : batchBrief,
       effect: reviewEffect(action),
       confirmLabel: `确认批量${actionLabel(action)}`,
       confirmTone: action === "APPROVE" || action === "REJECT" ? "danger" : undefined,
@@ -1780,7 +1812,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const legacyAuditTimes = auditEntries.some(entry => entry.atLabel);
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
 
-  const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key)).length + (showSelection ? 1 : 0);
+  // 当前页有一行带专属客服的键就是新后端（B181），整列出现；旧后端整列不出，列选择里也不列（同 C1、D4）。
+  const advisorData = rows.records.some((row) => row.supportAdvisorName !== undefined);
+  const advisorVisible = advisorData && columns.isVisible("advisor");
+  const pickerColumns = { ...columns, all: columns.all.filter((column) => column.key !== "advisor" || advisorData) };
+  const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key) && (column.key !== "advisor" || advisorData)).length + (showSelection ? 1 : 0);
   const copyNo = (value: string) => {
     void navigator.clipboard?.writeText(value).then(() => toast("已复制提现单号", "success"), () => toast("复制失败，请手动选择单号", "error"));
   };
@@ -1805,7 +1841,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     <PageHeader pageId="D2" title="提现审核" summary={<AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
       meta={<span className="rd-toolbar">
         <span>
-          {readAt && <>{`${readAt} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /> ·{" "}</>}
+          {readAt && <>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /> ·{" "}</>}
           <Explain label="到账时限怎么算" content="按「USDT 提现参数」现在的设置；已提交的提现按提交时的时限。">到账时限 {canReadD5 ? (resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`) : "无权限"}</Explain>
         </span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>
@@ -1842,7 +1878,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       scope={<>
         <span className="d2-segs">
           <Segments label="提现状态分组" value={query.group} items={segments} onChange={setGroup} />
-          <Explain label="分组数量的说明" content={`数量是全部的，不随筛选变。${countsReadAt ? `${countsReadAt} 读取（${businessZone().label}）。` : ""}`} />
+          <Explain label="分组数量的说明" content={`数量是全部的，不随筛选变。${countsReadAt ? `${countsReadAt} 加载（${businessZone().label}）。` : ""}`} />
         </span>
         <FilterField>
           {currentGroup
@@ -1893,7 +1929,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       actions={<>
         {showSelection && <Select aria-label="批量操作" value={batchAction} onChange={(value) => setBatchAction(value as D2BatchAction | "")} placeholder="选择批量操作"
           options={[{ value: "", label: "选择批量操作" }, ...BATCH_ACTIONS.filter((action) => hasAuthority(ACTION_AUTHORITY[action])).map((action) => ({ value: action, label: roleBlock(action) ? `${actionLabel(action)}（需${ACTION_ROLE[action]}）` : action === "APPROVE" && !canReadD5 ? `${actionLabel(action)}（无额度权限）` : actionLabel(action), disabled: !availableBatchActions.includes(action) }))]} />}
-        <ColumnPicker columns={columns} />
+        <ColumnPicker columns={pickerColumns} />
       </>}>
       {showSelection && (batchAction || selected.size > 0) && (
         <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${submittableRows.length} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
@@ -1906,6 +1942,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {showSelection && <col className="d2-col-select" />}
           <col className="d2-col-no" />
           {columns.isVisible("user") && <col className="d2-col-user" />}
+          {advisorVisible && <col className="d2-col-advisor" />}
           {columns.isVisible("amount") && <col className="d2-col-amount" />}
           <col className="d2-col-risk" />
           <col />
@@ -1919,6 +1956,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {showSelection && <Th control><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
           <Th sticky="start">提现单 · 时间（{businessZone().label}）</Th>
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
+          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></Th>}
           {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
           <Th icon={Shield} tone="risk">风险</Th>
           <Th>状态</Th>
@@ -1962,10 +2000,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
-                      {columns.isVisible("user") && <Td><Cell main={operatorNicknameText(row.nickname)} sub={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(row.userNo)}`}>{row.userNo}</Link> : row.userNo} /></Td>}
+                      {columns.isVisible("user") && <Td><Cell title={row.nickname.trim() ? `${operatorNicknameText(row.nickname.trim())} · ${row.userNo}` : undefined}
+                        main={row.nickname.trim() ? operatorNicknameText(row.nickname.trim()) : <span className="rd-weak">—</span>}
+                        sub={canReadUserDetail ? <Link className="rd-link" data-mono="" href={`/users/search/${encodeURIComponent(row.userNo)}`}>{row.userNo}</Link> : <span data-mono>{row.userNo}</span>} /></Td>}
+                      {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
+                        ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
+                        : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={amountText(row.amount)} sub={`${row.chain === "BANK-VND" ? "兑换" : "到账"} ${amountText(row.netReceive)}`} /></Td>}
                       <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={hitCount ? reviewBasis : undefined} /></Td>
-                      <Td><Cell main={<StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{bankStatusLabel(row)}</StatusTag>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSummary(row)} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycleSummary(row)} /></Td>
+                      <Td className="d2-status-cell"><Cell main={<StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{bankStatusLabel(row)}</StatusTag>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSummary(row)} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycleSummary(row)} /></Td>
                       {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡 · HDPay" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={amountText(row.actualFee)} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
                       {columns.isVisible("account") && <Td><Cell main={`账户 ${userStatusLabel(row.userStatus)}`} sub={`近 24h ${row.withdrawalCount24h} 笔 · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`} /></Td>}
@@ -1987,7 +2030,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     <D2StatusFlow />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
-      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
+      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && <Decision note={decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND") : undefined}
@@ -2067,7 +2110,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         <Fold inset title="收款与用户信息" summary={`账户${userStatusLabel(shown.userStatus)}，24h 第 ${shown.withdrawalCount24h} 笔`} icon={User} tone="users">
           <Facts>
             <Fact k="用户编号">{canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(shown.userNo)}`}>{shown.userNo}</Link> : shown.userNo}</Fact>
-            <Fact k="昵称">{operatorNicknameText(shown.nickname)}</Fact>
+            <Fact k="昵称">{shown.nickname.trim() ? operatorNicknameText(shown.nickname.trim()) : <span className="rd-weak">—</span>}</Fact>
+            {/* 专属客服（B181）不回答「这笔要不要处理」，不进判断要点（DP-16），和用户资料放一起；旧后端没有这两个键时不写。 */}
+            {shown.supportAdvisorName !== undefined && <Fact k="专属客服">{shown.supportAdvisorName || shown.supportAdvisorAccount
+              ? <AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />
+              : <span className="rd-weak">暂无专属客服</span>}</Fact>}
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号">{shown.phoneMasked || "未展示手机号"}</Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>

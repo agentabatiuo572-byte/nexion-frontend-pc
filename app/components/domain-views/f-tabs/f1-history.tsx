@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { ArrowRight, Cpu, History, ReceiptText, RotateCcw, Undo2, UserCog } from "lucide-react";
 import {
-  Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
+  BlockState, Button, Cell, Change, Drawer, Fact, Facts, FilterBar, FilterField, Fold, Input, KeyValues, Panel, Select, StatusTag, Table, TableLoading,
   TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -65,7 +65,8 @@ export function F1PromotionHistory({ ctx, rows, canPromote, onOverride }: { ctx:
     <Panel title="晋升记录" icon={History} tone="role-3" flush
       sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.promotionTotal.toLocaleString("en-US")} 条`}
       explain="自动评估和人工调整都会留一条；按记录先后倒序，每次读 100 条。自动评估每次最多升一级、最高到 V7，V8 由运营审核后人工升级；人工调整可以一次跨几级。"
-      actions={canPromote ? <Button size="sm" icon={<UserCog size={14} aria-hidden />} onClick={onOverride}>人工调整等级</Button> : undefined}>
+      actions={canPromote ? <Button size="sm" icon={<UserCog size={14} aria-hidden />}
+        disabledReason={ctx.f1Loading || ctx.f1Error ? "请先成功重新读取会员等级。" : undefined} onClick={onOverride}>人工调整等级</Button> : undefined}>
       <Table label="晋升记录" className="f1-table">
         <colgroup><col className="f1-col-user" /><col className="f1-col-change" /><col className="f1-col-way" /><col className="f1-col-reason" /><col className="f1-col-time" /></colgroup>
         <thead><tr><Th>用户</Th><Th>等级变化</Th><Th>方式</Th><Th>触发原因</Th><Th>时间（{businessZone().label}）</Th></tr></thead>
@@ -197,6 +198,11 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
   const [filters, setFilters] = useState(EMPTY_PAYOUT);
   const [applied, setApplied] = useState(EMPTY_PAYOUT);
   const [openId, setOpenId] = useState<string | null>(null);
+  const readPayouts = (criteria: typeof applied, cursor?: string) => void ctx.queryPayouts({
+    ...criteria, userId: teamUserId(criteria.userId) ?? criteria.userId.trim(), cursor,
+  }, Boolean(cursor));
+  // An append failure retains its cursor. A first-page failure clears it.
+  const retryPayoutRead = () => readPayouts(applied, ctx.payoutNextCursor || undefined);
   const clearPayouts = () => { setFilters(EMPTY_PAYOUT); setApplied(EMPTY_PAYOUT); void ctx.queryPayouts(EMPTY_PAYOUT); };
   const set = (key: keyof typeof filters, value: string) => setFilters((current) => ({ ...current, [key]: value }));
   const records = ctx.payoutRecords;
@@ -222,7 +228,7 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
 
   return (
     <>
-      <FilterBar onSubmit={() => { setApplied(filters); void ctx.queryPayouts({ ...filters, userId: teamUserId(filters.userId) ?? filters.userId.trim() }); }} querying={ctx.f1PayoutLoading}
+      <FilterBar onSubmit={() => { setApplied(filters); readPayouts(filters); }} querying={ctx.f1PayoutLoading}
         canClear={hasFilter(filters) || hasFilter(applied)} onClear={clearPayouts}
         more={<FilterField label="奖励类型"><Select aria-label="奖励类型" value={filters.type} onChange={(value) => set("type", value)}
           options={[{ value: "", label: "全部奖励" }, ...PAYOUT_TYPES.map((item) => ({ value: item.value, label: item.label }))]} /></FilterField>}
@@ -234,13 +240,13 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
           options={[{ value: "", label: "全部状态" }, ...Object.entries(PAYOUT_STATUS).map(([value, item]) => ({ value, label: item.label }))]} /></FilterField>
       </FilterBar>
     <Panel title="奖励发放记录" icon={ReceiptText} tone="role-2" flush
-      sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.payoutTotal.toLocaleString("en-US")} 条`}
+      sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.f1PayoutError && !ctx.payoutNextCursor ? "—" : ctx.payoutTotal.toLocaleString("en-US")} 条`}
       explain="每次有人升级、按模板发出的每一项奖励各一条。已冲正的可以重发，已发放、已重发、待发放的可以冲正，都要提交审批；发放失败的这页没有重试入口。">
       <Table label="奖励发放记录" className="f1-table">
         <colgroup><col className="f1-col-payout" /><col className="f1-col-reward" /><col className="f1-col-status" /><col className="f1-col-time" />{canAct && <col className="f1-col-act" />}</colgroup>
         <thead><tr><Th>发放单</Th><Th>等级 · 奖励</Th><Th>状态</Th><Th>时间（{businessZone().label}）</Th>{canAct && <Th align="right" sticky="end">操作</Th>}</tr></thead>
         <tbody>
-          {ctx.f1PayoutError ? <TableMessage columns={cols} role="alert">发放记录读取失败 · {ctx.f1PayoutError}</TableMessage>
+          {ctx.f1PayoutError && records.length === 0 ? <TableMessage columns={cols} role="alert"><BlockState retryKey="f1-payouts" state="error" title="发放记录加载失败" detail={ctx.f1PayoutError} onRetry={retryPayoutRead} retrying={ctx.f1PayoutLoading} /></TableMessage>
             : records.length === 0 ? ctx.f1PayoutLoading ? <TableLoading columns={cols} /> : hasFilter(applied) ? <TableMessage columns={cols}>没有符合条件的发放记录 <Button size="sm" onClick={clearPayouts}>清除筛选</Button></TableMessage>
               : <TableMessage columns={cols}>还没有发放记录；配了晋级奖励、有人升级后，每一项奖励各记一条</TableMessage>
               : records.map((record) => {
@@ -258,8 +264,9 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
               })}
         </tbody>
       </Table>
-      {ctx.payoutNextCursor && <div className="f1-more">
-        <Button size="sm" loading={ctx.f1PayoutLoading} onClick={() => void ctx.queryPayouts({ ...applied, userId: teamUserId(applied.userId) ?? applied.userId.trim(), cursor: ctx.payoutNextCursor }, true)}>加载更早记录</Button>
+      {records.length > 0 && (ctx.payoutNextCursor || ctx.f1PayoutError) && <div className="f1-more">
+        {ctx.f1PayoutError && <span className="f1-more-error" role="alert">下一批读取失败 · {ctx.f1PayoutError}</span>}
+        <Button size="sm" loading={ctx.f1PayoutLoading} onClick={retryPayoutRead}>{ctx.f1PayoutError ? "重试" : "加载更早记录"}</Button>
       </div>}
       <Drawer open={!!current} onClose={() => setOpenId(null)} title="奖励发放" sub={current?.payoutId}
         nav={{ onPrev: () => setOpenId(records[at - 1]?.payoutId ?? null), onNext: () => setOpenId(records[at + 1]?.payoutId ?? null), hasPrev: at > 0, hasNext: at >= 0 && at < records.length - 1 }}

@@ -14,6 +14,7 @@ import {
   useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
+import { captureFinanceExportSession, isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import {
   downloadD4BillsCsv,
@@ -32,6 +33,8 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { d4SubtypeCode, formatD4Remark, formatD4Subtype } from "@/lib/admin/d4-ledger-display";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
+import { defaultFinanceExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
+import { createMaskingChoice, ExportMaskingFallbackNotice, FULL_EXPORT_WARNING, MaskingText } from "@/app/components/export-masking-choice";
 
 const BILL_TYPES: ReadonlyArray<readonly [D4BillType | "", string]> = [
   ["", "全部"],
@@ -114,11 +117,19 @@ function signedDiff(value: string) {
   return text === "0" || text.startsWith("-") ? text : `+${text}`;
 }
 
-/** 长账单号中间省略（Carbon 的中间截断）：有「:」分段时留开头 6 个字和最后一段（同一单的净额、网络费分得开），没有时留开头 10 个字和末 6 位。全文在悬停和抽屉里。 */
+/**
+ * 长账单号中间省略（Carbon 的中间截断）：末尾全大写的英文业务段（「:USDT:NETWORK_FEE」「:PAYOUT:USDT:REFUND」）不上屏（TX-05），
+ * 同一单的净额、网络费靠同一行的明细分开；剩下的单号长于 22 个字时留开头 10 个字和末 6 位。全文在悬停和抽屉里。
+ */
 function shortBillNo(value: string) {
-  if (value.length <= 22) return value;
-  const cut = value.lastIndexOf(":");
-  return cut > 6 ? `${value.slice(0, 6)}…${value.slice(cut)}` : `${value.slice(0, 10)}…${value.slice(-6)}`;
+  const base = value.replace(/(?::[A-Z][A-Z_]*)+$/, "") || value;
+  return base.length <= 22 ? base : `${base.slice(0, 10)}…${base.slice(-6)}`;
+}
+
+/** 类型和明细同名（充值 · 充值）时只写类型，明细有自己的信息才写。 */
+function billDetail(row: Pick<D4Bill, "billType" | "subtype">) {
+  const detail = formatD4Subtype(row.subtype);
+  return detail === BILL_TYPE_LABELS[row.billType] ? "" : detail;
 }
 
 /** 抽屉里的账单号全文：在「:」后允许换行，「NETWORK_FEE」这类一段不被拆开。 */
@@ -217,6 +228,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const canGlobalRead = isSuperAdmin || authorities.includes("finance_d4_read");
   const canUserRead = canGlobalRead || authorities.includes("finance_d4_user_read");
   const canExport = isSuperAdmin || authorities.includes("finance_d4_export");
+  const { canSelectMasking, readMaskingChoice, refreshMaskingOptions } = useFinanceExportMasking(canExport && session ? String(session.adminId) : undefined, "D4_BILLS");
+  const exportReasonDraft = useRef<{ owner: string; reason: string }>(undefined);
+  const [exportMaskingResult, setExportMaskingResult] = useState<Awaited<ReturnType<typeof downloadD4BillsCsv>>>();
   const tabIds = useTabIds();
 
   const [view, setView] = useState<View>(initial.view);
@@ -473,47 +487,77 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     else setUserReload((value) => value + 1);
   };
 
-  // A failed export rejects into the confirm dialog, which stays open with the reason; the loaded bills are unaffected.
+  // Only the masking permission refusal invalidates this confirmation.
   const exportApplied: Applied = canGlobalRead ? applied
     : { userId: selectedUserId ?? undefined, keyword: "", status: "", from: applied.from, to: applied.to };
-  const exportCsv = async (reason: string) => {
+  const exportCsv = async (reason: string, masked?: boolean) => {
     const current = useAdminAuth.getState().session;
+    const isCurrent = captureFinanceExportSession();
     const globalRead = current?.role === "superadmin" || current?.authorities.includes("finance_d4_read");
     if (!current || current.adminId !== session?.adminId
       || !(current.role === "superadmin" || current.authorities.includes("finance_d4_export"))
       || (canGlobalRead ? !globalRead : !selectedUserId || !canUserRead
         || !current.authorities.includes("finance_d4_user_read") && !globalRead)) throw new Error("ADMIN_PERMISSION_DENIED");
-    await downloadD4BillsCsv(
-      canGlobalRead ? { type, ...applied, bizNo: exactBizNo, keyword: exactBizNo ? undefined : applied.keyword }
-        : { userId: selectedUserId!, from: applied.from, to: applied.to },
-      reason,
-    );
+    setExportMaskingResult(undefined);
+    try {
+      setExportMaskingResult(await downloadD4BillsCsv(
+        canGlobalRead ? { type, ...applied, bizNo: exactBizNo, keyword: exactBizNo ? undefined : applied.keyword }
+          : { userId: selectedUserId!, from: applied.from, to: applied.to },
+        reason, masked,
+      ));
+    } catch (error) {
+      if (isUnmaskedFinanceExportForbidden(error) && isCurrent()) {
+        exportReasonDraft.current = { owner: `${current.adminId}:${current.username}`, reason };
+        ctx.closeExportConfirmation?.();
+        refreshMaskingOptions(isCurrent);
+      }
+      throw error;
+    }
+    exportReasonDraft.current = undefined;
     ctx.toast("账单 CSV 已下载", "success");
   };
-  const requestExport = () => ctx.openActionConfirm({ briefKind: "export",
+  // 超级管理员每次新开都默认完整（OP-121）：选择是确认框业务表单的 masked 字段，事实行跟着它写；不能选时不加表单，框和原来一样。
+  const requestExport = () => { const choice = canSelectMasking ? createMaskingChoice() : undefined; ctx.openActionConfirm({ briefKind: "export",
     action: "导出账单明细",
     title: "导出账单",
     detail: null,
     facts: (
       <Facts>
-        {canGlobalRead && <Fact k="账单条数" lead unit="条">{bills.total.toLocaleString("en-US")}</Fact>}
+        {/* 导出框没有关键数字（VS-102）：条数是普通的一行。 */}
+        {canGlobalRead && <Fact k="账单条数">{bills.total.toLocaleString("en-US")} 条</Fact>}
         <Fact k="范围">{appliedConditions(exportApplied, canGlobalRead ? type : "", canGlobalRead ? bizNo : "")}</Fact>
+        <Fact k="上限">最多 100,000 行，超过请缩小时间范围</Fact>
         <Fact k="去向">浏览器直接下载</Fact>
-        <Fact k="隐藏内容">不含昵称和备注，用户编码只留首尾</Fact>
+        {choice
+          ? <Fact k="导出内容"><MaskingText choice={choice} full="用户编码和业务编号写原值，不含昵称和备注" masked="不含昵称和备注；用户编码只留首尾，业务编号里代表用户的那段也隐藏" /></Fact>
+          : <Fact k="隐藏内容">不含昵称和备注；用户编码只留首尾，业务编号里代表用户的那段也隐藏</Fact>}
       </Facts>
     ),
+    businessForm: choice && {
+      kind: "multi-field",
+      fields: [{
+        key: "masked", label: "用户编码和业务编号", inputKind: "select", segments: true, wide: true,
+        options: ["true", defaultFinanceExportMaskingChoice], optionLabels: { true: "脱敏", [defaultFinanceExportMaskingChoice]: "完整" }, current: defaultFinanceExportMaskingChoice,
+        warning: (value) => value.masked === defaultFinanceExportMaskingChoice ? FULL_EXPORT_WARNING : undefined,
+      }],
+      onFieldChange: (key, next) => { if (key === "masked") choice.set(next.masked === "true"); return next; },
+    },
     statedBrief: { impact: "这次导出记入操作记录。", check: "核对导出内容，理由写明导出依据或工单号。" },
     effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
     confirmLabel: "确认导出",
-    run: (reason) => exportCsv(reason),
-  });
+    initialReason: exportReasonDraft.current?.owner === `${session?.adminId}:${session?.username}` ? exportReasonDraft.current.reason : undefined,
+    run: (reason, _newValue, businessValue) => exportCsv(reason, readMaskingChoice(businessValue?.masked)),
+  }); };
+  const userExportEmpty = !canGlobalRead && userData?.ledger.total === 0;
+  const emptyExportReason = "当前条件下没有账单，不用导出";
   const exportBlocked = !canGlobalRead ? !selectedUserId ? "还没选用户"
     : userLoading ? "账单还在读取，读完再导出"
-      : userError || !userData ? "账单加载失败，暂不能导出" : undefined
+      : userError || !userData ? "账单加载失败，暂不能导出"
+        : userExportEmpty ? emptyExportReason : undefined
     : loading ? "账单还在读取，读完再导出"
       : error ? "账单加载失败，暂不能导出"
         : filterProblem ? "查询条件有误，改好后再导出"
-          : bills.total === 0 ? "当前条件下没有账单，不用导出"
+          : bills.total === 0 ? emptyExportReason
             : bills.total > MAX_ROWS ? "超过 10 万条，缩小时间范围后再导出" : undefined;
 
   const copyBizNo = (value: string) => {
@@ -571,13 +615,13 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       guideExtra={canGlobalRead ? undefined : <p>你的账号只能按用户查账单，「全平台账单」相关的步骤不适用。</p>}
       meta={canUserRead ? (
         <span className="rd-toolbar">
-          <span>{readAt && `${businessClock(readAt)} 读取（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
+          <span>{readAt && `${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={tab === "all" ? loading : userLoading} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
       readOnly={canUserRead && !canGlobalRead ? "你只能按用户查账单，不能查看全平台账单。" : undefined}
       actions={canExport && (tab === "all" || !canGlobalRead)
-        ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={requestExport}>导出 CSV</Button>
+        ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={requestExport}>导出账单</Button>
         : undefined} />
   );
 
@@ -710,8 +754,10 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
         <tbody>
           {loading ? <TableLoading columns={columnCount} rows={Math.min(pageSize, 10)} />
             : error ? (
-              <TableMessage columns={columnCount} role="alert">
-                <span data-proof="d4-fail-closed">全平台账单读取失败，不显示旧数据：{error}</span> <Button size="sm" onClick={() => setBillsReload((value) => value + 1)}>重试</Button>
+              <TableMessage columns={columnCount}>
+                <div data-proof="d4-fail-closed">
+                  <BlockState state="error" title="全平台账单加载失败" detail={error} onRetry={() => setBillsReload((value) => value + 1)} />
+                </div>
               </TableMessage>
             )
               : bills.records.length === 0 ? (
@@ -734,7 +780,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                         : <Cell main={<span className="d4-aux">暂无专属客服</span>} />}</Td>,
                       // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500（ST-76，hierarchy 修订 5）。
                       <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
-                      <Td key="type" className="d4-col-type"><Cell title={`${BILL_TYPE_LABELS[row.billType]} · ${formatD4Subtype(row.subtype)}`} main={BILL_TYPE_LABELS[row.billType]} sub={<span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{formatD4Subtype(row.subtype)}</span>} /></Td>,
+                      <Td key="type" className="d4-col-type"><Cell title={[BILL_TYPE_LABELS[row.billType], billDetail(row)].filter(Boolean).join(" · ")} main={BILL_TYPE_LABELS[row.billType]} sub={billDetail(row) ? <span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{billDetail(row)}</span> : undefined} /></Td>,
                       <Td key="amount" align="right"><Cell num main={money(signed(row), row.asset, true)} sub={`余 ${amountText(row.balanceAfter)} ${unit(row.asset)}`} /></Td>,
                       <Td key="time"><Cell num main={<ListTime value={row.createdAt} />} /></Td>,
                       columns.isVisible("remark") && <Td key="remark" className="d4-col-remark"><Cell title={remark.label} main={remark.label} /></Td>,
@@ -775,7 +821,12 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       <Conclusion state={breakCount > 0 ? "danger" : nothingToCheck ? "neutral" : "ok"} lead={breakCount > 0} icon={breakCount > 0 ? undefined : nothingToCheck ? Info : CheckCircle2}
         explain={running.reconciliationScope === "HISTORICAL_RANGE"
           ? <><p>历史时段不与当前钱包对比。</p><p>{running.reconciliationNote}</p></>
-          : "按币种带入开始时间前最后一笔已结算余额，逐笔核对区间内已结算账单，再拿期末余额与当前钱包比。区间没有新账单时，期末沿用已提供的期初余额。未结算账单不参与。"}
+          : <>
+            <p>期初：各币种开始时间前的最后已结算余额。</p>
+            <p>逐笔：只核对已结算的账单，未结算的不算。</p>
+            <p>钱包：查到现在时，再拿期末余额和钱包比。</p>
+            <p>区间没有新账单时，期末沿用期初。</p>
+          </>}
         hint={conclusionHint || undefined}
         action={breakCount > 0 && reach("/users/assets", "user_c3_read") ? <Link className="rd-link" href="/users/assets" prefetch={false}>余额与资产调整</Link> : undefined}>
         {breakCount > 0
@@ -794,7 +845,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     return [pending && `含处理中 ${pending} 条`, other && `含失败或取消 ${other} 条`].filter(Boolean).join("，") || undefined;
   };
   const userPane = <>
-    <FilterBar onSubmit={openUser} action={<Button type="submit" disabled={userLoading}>加载账户</Button>}
+    <FilterBar onSubmit={openUser} action={<Button type="submit" disabled={userLoading}>查询</Button>}
       result={userDraftChanged ? "条件未应用" : undefined} notice={userRefused}>
       <FilterField grow><Input ref={userInputRef} autoFocus={!selectedUserId} aria-label="按用户查账单的用户编码或系统编号" aria-invalid={userProblem?.kind === "user" || undefined} placeholder="用户编码或系统编号" value={userInput} onChange={(event) => setUserInput(event.target.value)} /></FilterField>
       <span className="rd-filter-group">
@@ -809,11 +860,11 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     </FilterBar>
     {/* 用户账单结果区：加载、失败、读到三种状态都在这一层里，重试时焦点落在这里，不落到整页或带筛选栏的整个页签（BUG-710 F03）。 */}
     <div className="rd-tab-stack" data-d4-user-result="">
-    {!selectedUserId ? <BlockState state="empty" title="还没选用户" detail="输入用户编码或系统编号，点「加载账户」。" />
-      : userError?.notFound ? <BlockState state="empty" title={`没有找到用户 ${userCode(selectedUserId)}`} detail="检查用户编码或系统编号，改好后点「加载账户」。" />
+    {!selectedUserId ? <BlockState state="empty" title="还没选用户" detail="输入用户编码或系统编号，点「查询」。" />
+      : userError?.notFound ? <BlockState state="empty" title={`没有找到用户 ${userCode(selectedUserId)}`} detail="检查用户编码或系统编号，改好后点「查询」。" />
       : userError ? (
         <div data-proof="d4-fail-closed">
-          <BlockState state="error" title="用户账单加载失败，不显示旧数据" detail={userError.message} onRetry={() => setUserReload((value) => value + 1)} />
+          <BlockState state="error" title="用户账单加载失败" detail={userError.message} onRetry={() => setUserReload((value) => value + 1)} />
         </div>
       )
         : !userData || !running ? <>
@@ -854,9 +905,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Table label="余额核对" data-tight="" className="d4-checks d4-gapped">
               <thead><tr>{gapped("th", [
                 <Th key="bill">账单</Th>,
+                <Th key="result">核对结果</Th>,
                 <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
                 <Th key="balance" align="right">变动后余额</Th>,
-                <Th key="result">核对结果</Th>,
                 <Th key="time">时间</Th>,
               ])}</tr></thead>
               <tbody>
@@ -865,16 +916,16 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   : pageChecks.map((row) => (
                     <Tr key={row.bill.id} selected={detail?.tab === "user" && detail.id === row.bill.id} mark={row.breakDetected ? "danger" : undefined} onOpen={() => openDetail("user", row.bill.id)}>
                       {gapped("td", [
-                      // 账单格两行对调（hierarchy 3b）：第 1 行类型 · 明细（普通），第 2 行单号（次要、等宽、中间省略）。
-                      <Td key="bill"><Cell title={row.bill.bizNo} main={<span title={d4SubtypeCode(row.bill.subtype) ? `业务类型原值 ${d4SubtypeCode(row.bill.subtype)}` : undefined}>{BILL_TYPE_LABELS[row.bill.billType]} · {formatD4Subtype(row.bill.subtype)}</span>} sub={<span data-mono>{shortBillNo(row.bill.bizNo)}</span>} /></Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset)} /></Td>,
-                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true)}
-                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter)} ${unit(row.bill.asset)}` : undefined} /></Td>,
+                      // 账单格两行对调（hierarchy 3b）：第 1 行类型 · 明细（普通，同名只写类型），第 2 行单号（次要、等宽、中间省略）。核对结果是状态，排在金额前（ST-01）。
+                      <Td key="bill"><Cell title={row.bill.bizNo} main={<span title={d4SubtypeCode(row.bill.subtype) ? `业务类型原值 ${d4SubtypeCode(row.bill.subtype)}` : undefined}>{[BILL_TYPE_LABELS[row.bill.billType], billDetail(row.bill)].filter(Boolean).join(" · ")}</span>} sub={<span data-mono>{shortBillNo(row.bill.bizNo)}</span>} /></Td>,
                       <Td key="result">{row.breakDetected
                         ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {signedDiff(row.difference)} {unit(row.bill.asset)}</span>} />
                         : row.settlementBucket === "UNSETTLED"
                           ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
                           : <span className="d4-tag" data-quiet="" data-weak=""><StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag></span>}</Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset)} /></Td>,
+                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true)}
+                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter)} ${unit(row.bill.asset)}` : undefined} /></Td>,
                       <Td key="time"><Cell num main={<ListTime value={row.bill.createdAt} />} /></Td>,
                       ])}
                     </Tr>
@@ -920,6 +971,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
 
   return <>
     {header}
+    {exportMaskingResult?.maskingFallback && (
+      <ExportMaskingFallbackNotice what="账单" columns="用户编码和业务编号" confirmedMasked={exportMaskingResult.maskingPolicy === "MASKED"} onDismiss={() => setExportMaskingResult(undefined)} />
+    )}
     {canGlobalRead ? <>
       <PageTabs ids={tabIds} label="账本内容" value={tab} onChange={setView}
         items={[{ value: "all", label: "全平台账单" }, { value: "user", label: "按用户查账单" }]} />

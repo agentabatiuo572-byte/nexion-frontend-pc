@@ -27,7 +27,7 @@ const cardState = (block: Block<unknown>) => (block.data !== null ? "ready" : bl
 const countRow = (k: string, block: Block<number>) => ({ k, v: block.error ? <>暂时读不到<Explain label={`${k}为什么读不到`} content={block.error} /> · <InlineRetry onRetry={block.reload} /></> : block.data === null ? "…" : `${fmtNum(block.data)} 笔` });
 /** 后端这一期没有返回这一块：账号没有这一项的读取权限，不是 0。 */
 const DENIED = <>没有查看权限<Explain label="为什么没有" content="你的账号没有这一项的查看权限。需要看，请管理员在「运营账号与权限」里开通。" /></>;
-const REFUND_UNKNOWN = "这段时间有退款单查不到实际退了多少，所以先不算销售额。到「订单进度」查这些订单。";
+const REFUND_UNKNOWN = "这段时间有退款单查不到实际退了多少，所以先不算销售额。";
 /** 设备、兑换排队、奖励待结算是读取时的存量，不随时段变：对比行开头标「当前」，不和「昨日同时段」混看（不写「实时」，ST-48）。 */
 const NOW = <span className="cc-now">当前</span>;
 
@@ -103,8 +103,10 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
     : !previous ? "累计，不对比"
       : unavailable ? <>{previous}暂时算不出{unavailable}</>
         : text === null ? undefined : `${previous} ${text}`;
+  const canReachOrderProgress = reach("/devices/orders", "device_e4_read");
+  const refundUnknown = REFUND_UNKNOWN + (canReachOrderProgress ? "到「订单进度」查这些订单。" : "请有权限的同事核对退款单。");
   const moneyCompare = (block: typeof deposits, value: (text: string) => string = usdtText) => compareWith(block?.previousAmountUsdt == null ? null : value(block.previousAmountUsdt),
-    block?.previousUnavailableReason ? <Explain label="上一期为什么算不出" content={REFUND_UNKNOWN} /> : undefined);
+    block?.previousUnavailableReason ? <Explain label="上一期为什么算不出" content={refundUnknown} /> : undefined);
   const long = PERIODS.some(({ value }) => Object.values(business.data?.[value].blocks ?? {}).some(block => "amountUsdt" in block && (block.amountUsdt ? moneyText(block.amountUsdt).length : 0) >= LONG));
   // 卡要显示：有权限，而且读到的这一期里有这一块；读到了却没有这一块时写没有查看权限，不当 0。
   const denied = (block: unknown) => Boolean(summary) && block === undefined;
@@ -134,7 +136,7 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
       title="经营数据"
       explain={switchable
         ? <>
-          <p>今日、本周、本月从这一期第一天 0 点算到现在，和上一期同样长的一段比{summary?.comparison ? `，这次比的是 ${formatBusinessTimeCompact(summary.comparison.from)} 到 ${formatBusinessTimeCompact(summary.comparison.toExclusive)}` : "，比如今天 0 点到 14:20 比昨天 0 点到 14:20"}。不算百分比，数字大小不分好坏。</p>
+          <p>今日、本周、本月从这一期第一天 0 点算到现在，和上一期同样长的一段比{summary?.comparison ? `，这次比的是 ${formatBusinessTimeCompact(summary.comparison.from)} 到 ${formatBusinessTimeCompact(summary.comparison.toExclusive)}` : "，比如今天 0 点到 14:20 比昨天 0 点到 14:20"}。不算百分比，也不分好坏。</p>
           <p>「全部」从统计起点算到最近一次按天汇总，不对比。测试账号都不算在内。</p>
         </>
         : blocks.exchangeQueue || reward ? "这里显示读取时的数量，不随时段变。"
@@ -208,7 +210,7 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
           value={!summary ? "" : sale?.amountUsdt != null ? moneyText(sale.amountUsdt) : "—"}
           unit="USDT"
           compare={denied(sale) ? DENIED
-            : sale && !sale.available ? <>暂时算不出<Explain label="为什么算不出" content={REFUND_UNKNOWN} /></>
+            : sale && !sale.available ? <>暂时算不出<Explain label="为什么算不出" content={refundUnknown} /></>
               : moneyCompare(sale)}
           rows={sale?.breakdown ? [
             { k: "订单", v: `${fmtNum(sale.breakdown.orderCount as number)} 单` },
@@ -217,9 +219,9 @@ export function BusinessPanel({ blocks, period: chosen, onPeriodChange, business
           ] : []}
           explain={<>
             <p>设备订单里已付款且已完成的金额，减去退款，按付款时间算，不含团队奖励。退款算回原来付款的那一期，所以过去的数字可能变小。</p>
-            <p>客单价是销售额除以订单数，全额退款的订单不算一单。</p>
+            <p>客单价是销售额除以订单数，全额退款的不算。</p>
           </>}
-          href={link("/devices/orders")}
+          href={canReachOrderProgress ? "/devices/orders" : undefined}
           openLabel="查看订单进度"
           {...common}
         />

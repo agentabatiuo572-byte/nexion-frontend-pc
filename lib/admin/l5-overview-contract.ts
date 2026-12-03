@@ -87,7 +87,8 @@ function validateReport(value: unknown, index: number) {
   text(report.fields, `${path}.fields`);
   count(report.rowCount, `${path}.rowCount`);
   bool(report.containsPii, `${path}.containsPii`);
-  if (!MASKING_POLICIES.has(text(report.maskingPolicy, `${path}.maskingPolicy`).toUpperCase())) {
+  // The network task keeps its verified facts even when its mode cannot be confirmed.
+  if (type !== "NETWORK_TREE" && !MASKING_POLICIES.has(text(report.maskingPolicy, `${path}.maskingPolicy`).toUpperCase())) {
     invalid(`${path}.maskingPolicy`);
   }
   if (!REPORT_STATUSES.has(text(report.status, `${path}.status`).toUpperCase())) {

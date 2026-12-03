@@ -700,7 +700,7 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
       {canInvestigateECommand("service_m4_read") && eCommandClosureOffer(outcomes[record.commandKey], isRetryExpired(record)).conclusions.length > 0 && <Button size="sm" variant="danger-outline" disabled={writePending || Boolean(state.busy)} onClick={() => setClosing(record)}>核查结案</Button>}
       {record.faq && canWriteM4 && !state.expired && !state.replayRejection && <Button size="sm" disabled={writePending}
         disabledReason={writePending ? undefined : faqRecoveryBindings(record).blockedReason} onClick={() => restore(record)}>按原操作重试</Button>}
-      {state.replayRejection && canQueryM4 && <Button size="sm" variant="ghost" disabled={writePending || Boolean(state.busy)} onClick={() => openRelease(record)}>核实后解除</Button>}
+      {state.replayRejection && canQueryM4 && <Button size="sm" disabled={writePending || Boolean(state.busy)} onClick={() => openRelease(record)}>核实后解除</Button>}
     </> };
   });
   const draftRows = reconfirmations.flatMap<M4PendingRow>(record => {
@@ -788,7 +788,7 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
       {loading ? <Conclusion state="unknown">正在加载问答…</Conclusion>
         : failed ? <div className="m4-health" data-module-health-state="error"><Conclusion state="unknown" action={<Button size="sm" onClick={() => void readCurrent()}>重试</Button>}
             hint={<>{knowledgeRead.kind === "failed" ? knowledgeRead.reason : pget("I.support.knowledgeError")} 暂时不能新建和修改。{loadError && "客服中心的其他数据也没同步成功。"}</>}
-            explain="问答和旧的工单处理时限数据是一起读的，其中一份读不全，问答就显示不了。点「重试」只重读知识库。">问答加载失败</Conclusion></div>
+            explain="问答和旧的工单处理时限数据一起读，一份读不全问答就显示不了。点「重试」只重读知识库。">问答加载失败</Conclusion></div>
           : visibleFaqs.length === 0 ? <Conclusion state="neutral" icon={BookOpenText} hint={canEdit ? "点右上角「新建问答」写第一条。" : undefined}>还没有问答</Conclusion>
             : unreachable.length > 0
               ? <Conclusion state="warn" hint="可以筛「显示位置」和「语言」找到它们。"
@@ -803,12 +803,12 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
           explain="知识库里全部问答，含草稿；不随下面的筛选变。" />
         <Stat icon={CheckCircle2} tone="role-2" label="已发布" value={knowledgeAvailable ? published.length : "—"} unit={knowledgeAvailable ? "条" : undefined}
           sub={knowledgeAvailable && published.length > 0 ? [...byLanguage.map((row) => `${row.name} ${row.count}`), ...(otherLanguage ? [`其他 ${otherLanguage}`] : [])].join(" · ") : undefined}
-          explain="在线上的问答，按语言分。点这一格只看已发布的。"
+          explain="在线上的问答，按语言分。点这一格，下面只列已发布的。"
           onOpen={knowledgeAvailable && (published.length > 0 || statusFilter === "published") ? () => toggleStatus("published") : undefined} openLabel="只看已发布的问答"
           selected={statusFilter === "published"} selectedText="已筛选" aria-pressed={statusFilter === "published"} />
         <Stat icon={FilePen} tone="role-2" label="草稿" value={knowledgeAvailable ? drafts : "—"} unit={knowledgeAvailable ? "条" : undefined}
           sub={knowledgeAvailable && drafts > 0 ? "用户看不到" : undefined}
-          explain="只在后台，用户和客服都读不到。点这一格只看草稿。"
+          explain="只在后台，用户和客服都读不到。点这一格，下面只列草稿。"
           onOpen={knowledgeAvailable && (drafts > 0 || statusFilter === "draft") ? () => toggleStatus("draft") : undefined} openLabel="只看草稿"
           selected={statusFilter === "draft"} selectedText="已筛选" aria-pressed={statusFilter === "draft"} />
       </StatBand>
@@ -846,7 +846,7 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
           <thead><tr>
             <Th>问题</Th>
             <Th className="m4-col-cat">分类</Th>
-            <Th className="m4-col-who"><Explain label="给谁看怎么算" content="显示位置加语言。帮助中心的问答给 App 里界面是这个语言的用户看；中文问答客服回复时也能查到。Nova 智能问答已下线，放在那里的用户看不到。">给谁看</Explain></Th>
+            <Th className="m4-col-who"><Explain label="给谁看怎么算" content="显示位置加语言。帮助中心的问答给 App 界面用这个语言的用户看；中文问答客服回复时也能查。Nova 智能问答已下线，放在那里用户看不到。">给谁看</Explain></Th>
             <Th className="m4-col-state">状态</Th>
             <Th className="m4-col-sort" align="right">排序</Th>
             <Th className="m4-col-upd">最近更新</Th>

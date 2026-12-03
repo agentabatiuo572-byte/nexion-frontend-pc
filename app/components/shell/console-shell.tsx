@@ -21,7 +21,7 @@ import { PERMISSION_DENIED_EVENT, PERMISSION_DENIED_TEXT } from "@/lib/admin/ope
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { requestAdminLogout } from "@/lib/admin/logout-request";
 import { ADMIN_SESSION_EXPIRED_EVENT, resetAdminSession } from "@/lib/admin/auth-session";
-import { b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
+import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import { B5_PATH } from "@/lib/admin/risk-feed";
 import { ALL_L2, canAccessResolvedPath, defaultConsolePath, isRedesignedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
@@ -413,9 +413,10 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     authorities: session?.authorities ?? [],
     supportReadModes: session?.supportReadModes,
   }), [role, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes]);
-  const landingPath = defaultConsolePath(role, domains, authorities);
+  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes);
   // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
-  const canStayHome = !justLoggedIn && b0HasAnyBlock(b0Blocks(authorities));
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
+  const canStayHome = !justLoggedIn && b0HasAnyBlock(blocks);
   const shouldRedirectHome = pathname === "/" && landingPath !== null && landingPath !== "/" && !canStayHome;
   const denied = !canAccessResolvedPath(domains, pathname)
     || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;

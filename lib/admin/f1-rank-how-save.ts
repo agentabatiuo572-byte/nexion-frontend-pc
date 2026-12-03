@@ -1,4 +1,4 @@
-import { createA2CommandKey } from "./a2-client";
+import { createA2CommandKey, visibleReasonLength } from "./a2-client";
 import { createPendingMutationStore, createPendingRecovery, type PendingMutationRecord } from "./pending-mutation-store";
 import { fetchRankHowPolicyAdmin, updateRankHowPolicyAdmin, type PublishedContentDocument } from "./published-content-client";
 import { isDeterministicRejection, OutcomeUnknownError } from "./outcome-classification";
@@ -32,8 +32,53 @@ export interface F1RankHowComparison {
 // Object order in a JSON object is irrelevant; array order and every submitted field are preserved.
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (value !== null && typeof value === "object") return `{${Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(",")}}`;
+  if (value !== null && typeof value === "object") {
+    const fields = value as Record<string, unknown>;
+    return `{${Object.keys(fields).sort().map(key => `${JSON.stringify(key)}:${canonical(fields[key])}`).join(",")}}`;
+  }
   return JSON.stringify(value);
+}
+
+function savedDraftIdentity(document: PublishedContentDocument) {
+  if (document.status !== "DRAFT" || !Number.isSafeInteger(document.revision) || document.revision <= 0) return;
+  return canonical([document.revision, document.version, document.locales]);
+}
+
+// The confirmation must use the unchanged document returned by the admin GET.
+const publishReadbacks = new WeakMap<PublishedContentDocument, { adminId: number; identity: string }>();
+
+export async function readF1RankHowDraftForPublish(
+  adminId: number, saved: PublishedContentDocument,
+): Promise<{ matched: boolean; current: PublishedContentDocument }> {
+  if (useAdminAuth.getState().session?.adminId !== adminId) throw new Error("ADMIN_PERMISSION_DENIED");
+  const savedIdentity = savedDraftIdentity(saved);
+  const current = await fetchRankHowPolicyAdmin();
+  const identity = savedDraftIdentity(current);
+  const matched = identity !== undefined && identity === savedIdentity;
+  if (matched) publishReadbacks.set(current, { adminId, identity });
+  return { matched, current };
+}
+
+export function saveF1RankHowDraft(
+  adminId: number, document: PublishedContentDocument, reason: string,
+): Promise<PublishedContentDocument> {
+  return writeF1RankHow(adminId, { ...document, status: "DRAFT" }, reason);
+}
+
+export async function publishF1RankHowDraft(
+  adminId: number, saved: PublishedContentDocument, readback: PublishedContentDocument, reason: string,
+): Promise<PublishedContentDocument> {
+  const verified = publishReadbacks.get(readback);
+  const identity = savedDraftIdentity(readback);
+  if (!verified || verified.adminId !== adminId || verified.identity !== identity || identity !== savedDraftIdentity(saved)) {
+    throw new Error("草稿核对已失效，请关闭确认框后重新读取草稿。");
+  }
+  return writeF1RankHow(adminId, { ...readback, status: "PUBLISHED" }, reason);
+}
+
+export function rankHowAppUsesDefault(document: PublishedContentDocument): boolean {
+  return document.revision === 0 || document.publicSource === "DEFAULT"
+    || (document.status !== "PUBLISHED" && !document.hasPublishedVersion);
 }
 
 export async function queryF1RankHow(adminId: number) {
@@ -56,21 +101,23 @@ export async function queryF1RankHow(adminId: number) {
   return result;
 }
 
-
 /** This endpoint has CAS but no command deduplication. There is deliberately no retry API. */
-export async function saveF1RankHow(adminId: number, document: PublishedContentDocument, reason: string) {
+async function writeF1RankHow(adminId: number, document: PublishedContentDocument, reason: string) {
   const current = useAdminAuth.getState().session;
   if (current?.adminId !== adminId || !current.authorities.includes("network_f1_write")) throw new Error("ADMIN_PERMISSION_DENIED");
   if (pendingF1RankHow(adminId)) throw new OutcomeUnknownError("保存结果未知，请先重新读取核对。");
+  const trimmedReason = reason.trim();
+  const reasonLength = visibleReasonLength(trimmedReason);
+  if (reasonLength < 8 || reasonLength > 200) throw new Error("操作理由需为 8–200 个可见字符。");
   const fingerprint = `${adminId}:F1:rank-how`, key = createA2CommandKey("f1-rank-how-evidence");
-  saves.remember(fingerprint, key, { adminId, document, reason });
+  saves.remember(fingerprint, key, { adminId, document, reason: trimmedReason });
   if (!saves.isDurablyStored(fingerprint, key)) {
     saves.forget(fingerprint, key);
     throw new Error("浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。");
   }
   inFlight.add(adminId);
   try {
-    const value = await updateRankHowPolicyAdmin(document, reason);
+    const value = await updateRankHowPolicyAdmin(document, trimmedReason);
     if (value.revision !== document.revision + 1 || value.version !== document.version.trim()
         || value.status !== document.status || canonical(value.locales) !== canonical(document.locales)) {
       throw new OutcomeUnknownError("保存后返回的内容和提交的对不上，请重新读取核对。");

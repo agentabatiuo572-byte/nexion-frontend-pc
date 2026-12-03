@@ -43,7 +43,7 @@ import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type T
 import { useEditorOpening } from "@/lib/admin/use-editor-opening";
 import { useReach } from "@/lib/nav/use-reach";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare, i6RewardChange } from "@/lib/admin/i6-amount";
-import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, RANGE_LOCK_UNVERIFIED, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_DETAIL, RANGE_RETRY_REASON_TEXT, RANGE_RETRY_TITLE, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
+import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, rangeLockUnverifiedText, rangeRetryUnknownText, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_REASON_TEXT, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
 import { clearRangeLock, knownRangeLock, rememberPendingRangeTicket, rememberRangeLock, canProposeRange, canReleaseExpiredRange, pendingRangeCommand, queryRangeProposal, rangeCommandPermission, rangeRecovery, rangeTerminalInOverview, RangeRejectedError, releaseExpiredRange, releaseRejectedRange, retryRangeDirect, retryRangeProposal, settleRangeCommand, submitRangeDirect, submitRangeProposal, RANGE_OP, type RangeCommand, type RangeTicketResult } from "@/lib/admin/i6-reward-range-commands";
 import { ConflictBar } from "@/app/components/rd/conflict-bar";
 import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, mapCourseLanguages, durationText, NO_REWARD, nsLabel, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
@@ -67,6 +67,8 @@ const listStamp = (full: string) => full.startsWith(`${businessDay().slice(0, 4)
 /** 提示条里的审批单号整体不断行（V01）：只在显示时加不换行的连接符，单号本身不变。 */
 const ticketNoBreak = (id: string) => `审\u2060批\u2060单\u00a0${id.replace(/-/g, "-\u2060")}`;
 const COURSE_APPROVAL_OPS = new Set(["i7_course_first_publish", "i7_course_version_publish", "i7_course_version_rollback", "i7_course_reward_adjust"]);
+const COURSE_APPROVALS_READ_FAILED = "审批进度读取失败";
+const COURSE_APPROVALS_REFRESH_NEXT = "请点「刷新审批进度」重试。";
 /** 有奖励的课程激活和调奖：后端要另一位超级管理员，并有审批批准权限（A:124、G:717）。 */
 const APPROVER = "另一位超级管理员";
 
@@ -259,6 +261,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const canReadA2 = isSuperadmin || !!session?.authorities.includes("platform_a2_read");
   // 已建成、等别人批的课程审批单只在审批中心里；这里读一次，在课程区常显哪门课在等批。
   const [courseApprovals, setCourseApprovals] = useState<A2OperationRow[] | "error" | null>(null);
+  const courseApprovalsFailed = canReadA2 && courseApprovals === "error";
   const [lookupKey, setLookupKey] = useState("");
   useSyncExternalStore(i6Recovery.subscribe, i6Recovery.getRevision, i6Recovery.getRevision);
   useSyncExternalStore(i6CourseRecovery.subscribe, i6CourseRecovery.getRevision, i6CourseRecovery.getRevision);
@@ -652,6 +655,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const rangeOpened = useRef<{ min: string; max: string; revision: number } | null>(null);
   const rangeCurrent = rangeData?.revision !== undefined && rangeOpened.current && rangeDraft ? { min: rangeOpened.current.min, max: rangeOpened.current.max } : rewardRange;
   const [rangeBusy, setRangeBusy] = useState(false);
+  const [rangeDirectRetryError, setRangeDirectRetryError] = useState<{ commandKey: string; message: string } | null>(null);
   const [rangeReadbackFailed, setRangeReadbackFailed] = useState(false);
   /** 服务端已告知范围被待批单锁住（OBJECT_LOCKED_BY_A2 / OBJECT_ALREADY_PENDING）：锁挂在范围对象上，有票号核对终态，无票号核对当前队列（OP-64、R2-01）。 */
   const rangeLock = knownRangeLock();
@@ -668,7 +672,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const [rangeApprovals, setRangeApprovals] = useState<A2OperationRow[]>([]);
   // 审批终态回执只在本标签页（「知道了」只收起本标签页）。
   /** 回执说明的「范围还是 a–b」按显示时读到的当前范围写，存的只是后半句。 */
-  type RangeReceipt = Omit<Extract<RangeRow, { kind: "receipt" }>, "note"> & { owner?: number; id: string; detail: string; withRange: boolean };
+  /** at：处理时刻（毫秒）；本标签页里旧版存下的回执是格式化好的文字。 */
+  type RangeReceipt = Omit<Extract<RangeRow, { kind: "receipt" }>, "note" | "at"> & { at: number | string; owner?: number; id: string; detail: string; withRange: boolean };
   const [rangeReceipts, setRangeReceipts] = useState<RangeReceipt[]>([]);
   useEffect(() => {
     try { const saved = JSON.parse(window.sessionStorage.getItem(RANGE_RECEIPTS_KEY) ?? "[]"); if (Array.isArray(saved)) setRangeReceipts(saved); } catch { /* 本标签页存不了就只留在内存里 */ }
@@ -680,7 +685,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     setRangeReceipts(next);
     try { window.sessionStorage.setItem(RANGE_RECEIPTS_KEY, JSON.stringify(next)); } catch { /* 同上 */ }
   };
-  const [rangeKept, setRangeKept] = useState<{ draft: RangeDraft; opened: { min: string; max: string; revision: number }; outside: number; at: string; reason?: string; missing?: string } | null>(null);
+  const [rangeKept, setRangeKept] = useState<{ draft: RangeDraft; opened: { min: string; max: string; revision: number }; outside: number; at: number; reason?: string; missing?: string } | null>(null);
   const rangeTo = (text: string): RangeValue | undefined => {
     const match = /^\s*([\d.eE+]+)\s*[–-]\s*([\d.eE+]+)\s*UVT\s*$/.exec(text);
     const min = match ? i6Amount(match[1]) : undefined, max = match ? i6Amount(match[2]) : undefined;
@@ -695,7 +700,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       : ticket.approvalFailureReason ? `复核未通过：${displayAdminError(new Error(ticket.approvalFailureReason))}`
       : handled ? `${ticket.status === "withdrawn" ? "撤回理由" : "驳回理由"}：${handled}` : "当前看不到处理原因。";
     return { kind: "receipt", id: ticket.id, owner: record.owner, from: record.from, to: record.to, detail, withRange: ticket.approvalFailureReason !== "LEARNING_COURSE_REVISION_CONFLICT",
-      status: ticket.approvalFailureReason ? "review-rejected" : ticket.status, at: businessStamp(Date.now()) };
+      status: ticket.approvalFailureReason ? "review-rejected" : ticket.status, at: Date.now() };
   };
   const finishRangeConfirmation = (record: RangeCommand) => {
     if (rangeConfirmKey.current !== record.commandKey) return;
@@ -901,44 +906,37 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     openActionConfirm(confirmation);
   };
   /** 锁的说明：有审批查看权时用锁的原句；没有时给能做到的下一步（F03）。 */
-  const rangeLockText = () => !knownRangeLock()?.ticketId ? RANGE_LOCK_UNVERIFIED : rangeCanReadA2 ? "在等审批，批准、驳回或撤回后才能改。" : "在等审批，批准、驳回或撤回后才能改。请有审批查看权限的人核对进度。";
+  const rangeLockText = () => !knownRangeLock()?.ticketId ? rangeLockUnverifiedText(rangeCanReadA2) : rangeCanReadA2 ? "在等审批，批准、驳回或撤回后才能改。" : "在等审批，批准、驳回或撤回后才能改。请有审批查看权限的人核对进度。";
   /** 按原操作重试：原 key、原 body、原理由（OP-94）。放宽要先明确查不到原票（OP-93）。 */
-  const retryRangeRow = (record: RangeCommand) => {
-    if (record.kind === "proposal") {
-      const blocked = rangeRetryBlocked(record);
-      if (blocked) { toast(blocked, "warn"); return; }
-      setRangeBusy(true);
-      void retryRangeProposal(record).then(async ({ ticket }) => {
-        if (ticket.status === "pending") { toast(`已提交，等待审批后执行 · ${ticketNoBreak(ticket.id)}`); return reloadCourseApprovals(); }
-        const overview = canReadA2 ? await fetchA2Overview().catch(() => undefined) : undefined;
-        return finishRangeTicket(record, ticket, overview?.operationHistory.find(row => row.id === ticket.id));
-      }).catch(error => toast(error instanceof RangeRejectedError && error.code === "LEARNING_COURSE_REVISION_CONFLICT" ? RANGE_RETRY_CONFLICT_TEXT : displayAdminError(error), "warn"))
-        .finally(() => setRangeBusy(false));
+  const retryRangeRow = async (record: RangeCommand) => {
+    if (rangeBusy) return;
+    const blocked = rangeRetryBlocked(record);
+    if (blocked) {
+      if (record.kind === "proposal") toast(blocked, "warn");
       return;
     }
-    if (rangeRetryBlocked(record)) return;
-    const confirmation: ActionConfirmReq = { briefKind: "config", action: RANGE_DIRECT_ACTION, title: RANGE_RETRY_TITLE, detail: RANGE_RETRY_DETAIL,
-      facts: <Facts><Fact k={RANGE_NAME} unit="UVT"><Change from={rangeText(record.from)} to={rangeText(record.to)} /></Fact></Facts>,
-      statedBrief: { impact: `之后课程奖励只能填 ${rangeText(record.to)} UVT。`, check: "" }, confirmLabel: "按原操作重试",
-      getPendingReason: () => pendingRangeCommand()?.commandKey === record.commandKey ? record.reason : undefined,
-      getPendingRecovery: () => rangePendingRecovery(pendingRangeCommand() ?? record),
-      run: async () => {
-        const blocked = rangeRetryBlocked(record);
-        if (blocked) throw new Error(blocked);
-        try { await retryRangeDirect(record); }
-        catch (error) {
-          if (error instanceof Error && /Outcome(Uncertain|Unknown)Error$/.test(error.name)) throw error;
-          if (!pendingRangeCommand()) ctx.closeActionConfirm(confirmation);
-          // 范围的版本冲突用范围的说法，不用课程草稿那句（PLAN §3c #10）。
-          throw new Error(error instanceof RangeRejectedError && error.code === "LEARNING_COURSE_REVISION_CONFLICT" ? RANGE_RETRY_CONFLICT_TEXT : displayAdminError(error));
-        }
+    setRangeBusy(true);
+    if (record.kind === "direct") setRangeDirectRetryError(null);
+    try {
+      if (record.kind === "direct") {
+        await retryRangeDirect(record);
         await afterRangeDirect(record.to);
-      },
-    };
-    rangeGateShown.current = undefined;
-    rangeConfirmKey.current = record.commandKey;
-    rangeConfirmRef.current = confirmation;
-    openActionConfirm(confirmation);
+        return;
+      }
+      const { ticket } = await retryRangeProposal(record);
+      if (ticket.status === "pending") {
+        toast(`已提交，等待审批后执行 · ${ticketNoBreak(ticket.id)}`);
+        await reloadCourseApprovals();
+        return;
+      }
+      const overview = canReadA2 ? await fetchA2Overview().catch(() => undefined) : undefined;
+      await finishRangeTicket(record, ticket, overview?.operationHistory.find(row => row.id === ticket.id));
+    } catch (error) {
+      const message = error instanceof RangeRejectedError && error.code === "LEARNING_COURSE_REVISION_CONFLICT" ? RANGE_RETRY_CONFLICT_TEXT : displayAdminError(error);
+      if (record.kind === "proposal") toast(message, "warn");
+      // 原样重发又没拿到结果：不吞掉，行里写这次已发出、仍未确认和下一步（OP-93、OP-95）。
+      else setRangeDirectRetryError({ commandKey: record.commandKey, message: isOutcomeUnknownError(error) ? rangeRetryUnknownText(rangeCanReadA2) : message });
+    } finally { setRangeBusy(false); }
   };
   /** 「继续修改」：先比打开时的快照，revision 变了按冲突重建，没变提示后再提交（§3d N2）。 */
   const continueRange = async () => {
@@ -963,7 +961,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     const draft = rangeDraftRef.current, opened = rangeOpened.current;
     if (draft && opened) {
       const listed = draft.notices.find((item): item is Extract<RangeDrawerNotice, { kind: "outside" }> => item.kind === "outside");
-      setRangeKept({ draft: { ...draft, notices: [] }, opened, outside: listed ? new Set(listed.courses.map(row => row.courseId)).size : 0, at: businessStamp(Date.now()), reason: rangeReasonRef.current });
+      setRangeKept({ draft: { ...draft, notices: [] }, opened, outside: listed ? new Set(listed.courses.map(row => row.courseId)).size : 0, at: Date.now(), reason: rangeReasonRef.current });
     }
     setRangeDraft(null);
     setRangeCourse(null);
@@ -1000,9 +998,14 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     else if (!mainMatch && !draftMatch.length && main.rewardNex !== null && !inside(main.rewardNex))
       notice = { kind: "changed", version: main.version, reward: main.rewardNex, listed: course.version, next };
     else if (!mainMatch && !draftMatch.length && main.status === "published" && main.rewardNex !== null && main.version !== course.version
-      && versions.some(row => row.status === "SUPERSEDED" && same(row.version, row.payload.rewardNex)))
-      notice = { kind: "moved", version: main.version, reward: main.rewardNex, listed: course.version, next };
-    else notice = { kind: "unmatched" };
+      && versions.some(row => row.status === "SUPERSEDED" && same(row.version, row.payload.rewardNex))) {
+      // 清单里的旧版已换下，但未发布草稿也会挡住收紧。保留版本页供核对。
+      const outsideDraft = versions.find(row => row.status === "DRAFT" && !inside(row.payload.rewardNex));
+      const draftReward = outsideDraft?.payload.rewardNex;
+      notice = outsideDraft && typeof draftReward === "string"
+        ? { kind: "changed-draft", version: outsideDraft.version, reward: draftReward, next, canEdit: canWriteI7 }
+        : { kind: "moved", version: main.version, reward: main.rewardNex, listed: course.version, next };
+    } else notice = { kind: "unmatched" };
     setVersionCourseId(course.courseId);
     setCourseTab("canAct" in notice ? "content" : "versions");
     setRangeCourse({ courseId: course.courseId, overview, versions, notice, matchedDraft: notice?.kind === "version-draft" ? draftMatch[0] : undefined });
@@ -1013,16 +1016,22 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const ownSubmitted = rangeRecord?.kind === "proposal" && !!rangeRecord.receiptKnown && !ownPending;
   const rangeExpired = !!rangeRecord && isRetryExpired(rangeRecord);
   const rangeReleasable = !!rangeRecord && canReleaseExpiredRange(rangeRecord);
-  const rangeRejected = !!rangeRecord && !!rangeRecovery.state(rangeRecord).replayRejection;
+  const rangeRejection = rangeRecord && rangeRecovery.state(rangeRecord).replayRejection;
+  const rangeRejected = !!rangeRejection;
+  const directRetryError = rangeRecord?.kind === "direct"
+    ? rangeDirectRetryError?.commandKey === rangeRecord.commandKey ? rangeDirectRetryError.message
+      : rangeRejection === "LEARNING_COURSE_REVISION_CONFLICT" ? RANGE_RETRY_CONFLICT_TEXT
+      : rangeRejection ? displayAdminError(rangeRejection) : undefined
+    : undefined;
   const otherPending = rangeApprovals.filter(row => row.id !== rangeRecord?.ticketId);
   const rangeRows: RangeRow[] = [
-    ...(rangeRecord?.kind === "direct" ? [{ kind: isRetryExpired(rangeRecord) ? "expired-direct" as const : "unknown-direct" as const, from: rangeRecord.from, to: rangeRecord.to, at: listStamp(businessStamp(rangeRecord.createdAt)), commandKey: rangeRecord.commandKey, rejected: rangeRejected }] : []),
-    ...(rangeRecord?.kind === "proposal" && !rangeRecord.receiptKnown ? [{ kind: "unknown-proposal" as const, from: rangeRecord.from, to: rangeRecord.to, at: listStamp(businessStamp(rangeRecord.createdAt)), commandKey: rangeRecord.commandKey, queried: rangeRecovery.state(rangeRecord).conclusion === "not-found", rejected: rangeRejected, expired: rangeExpired, releasable: rangeReleasable }] : []),
-    ...(rangeRecord && (ownPending || ownSubmitted) ? [{ kind: "pending" as const, from: rangeRecord.from, to: rangeRecord.to, at: listStamp(businessStamp(rangeRecord.createdAt)), mine: true, submitted: ownSubmitted }] : []),
-    ...otherPending.flatMap(row => { const from = rangeTo(row.before), to = rangeTo(row.after); return from && to ? [{ kind: "pending" as const, from, to, at: row.rawTs ? listStamp(formatBusinessTimeCompact(row.rawTs, row.ts)) : row.ts, mine: row.mine }] : []; }),
-    ...rangeReceipts.filter(row => row.owner === undefined || row.owner === session?.adminId).map(({ detail, withRange, ...row }) => ({ ...row, at: listStamp(row.at),
+    ...(rangeRecord?.kind === "direct" ? [{ kind: isRetryExpired(rangeRecord) ? "expired-direct" as const : "unknown-direct" as const, from: rangeRecord.from, to: rangeRecord.to, at: <ListTime value={rangeRecord.createdAt} />, commandKey: rangeRecord.commandKey, rejected: rangeRejected }] : []),
+    ...(rangeRecord?.kind === "proposal" && !rangeRecord.receiptKnown ? [{ kind: "unknown-proposal" as const, from: rangeRecord.from, to: rangeRecord.to, at: <ListTime value={rangeRecord.createdAt} />, commandKey: rangeRecord.commandKey, queried: rangeRecovery.state(rangeRecord).conclusion === "not-found", rejected: rangeRejected, expired: rangeExpired, releasable: rangeReleasable }] : []),
+    ...(rangeRecord && (ownPending || ownSubmitted) ? [{ kind: "pending" as const, from: rangeRecord.from, to: rangeRecord.to, at: <ListTime value={rangeRecord.createdAt} />, mine: true, submitted: ownSubmitted }] : []),
+    ...otherPending.flatMap(row => { const from = rangeTo(row.before), to = rangeTo(row.after); return from && to ? [{ kind: "pending" as const, from, to, at: row.rawTs ? <ListTime value={row.rawTs} /> : row.ts, mine: row.mine }] : []; }),
+    ...rangeReceipts.filter(row => row.owner === undefined || row.owner === session?.adminId).map(({ detail, withRange, ...row }) => ({ ...row, at: typeof row.at === "number" ? <ListTime value={row.at} /> : listStamp(row.at),
       note: `${withRange && rangeData ? `没有执行，范围还是 ${rangeText(rangeData)} UVT。` : "没有执行。"}${detail}` })),
-    ...(rangeKept ? [{ kind: "draft-kept" as const, from: { min: rangeKept.opened.min, max: rangeKept.opened.max }, to: { min: rangeKept.draft.min.trim(), max: rangeKept.draft.max.trim() }, at: listStamp(rangeKept.at), outside: rangeKept.outside, missing: rangeKept.missing }] : []),
+    ...(rangeKept ? [{ kind: "draft-kept" as const, from: { min: rangeKept.opened.min, max: rangeKept.opened.max }, to: { min: rangeKept.draft.min.trim(), max: rangeKept.draft.max.trim() }, at: <ListTime value={rangeKept.at} />, outside: rangeKept.outside, missing: rangeKept.missing }] : []),
   ];
   const pendingRow = rangeRows.find((row): row is Extract<RangeRow, { kind: "pending" }> => row.kind === "pending");
   const pendingTo = pendingRow?.to;
@@ -1047,12 +1056,14 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     : { kind: "editable", blockedReason: rangeBlocked };
   const rangeView = { card: rangeCard, rows: rangeRows };
   // 抽屉里的提示：缺提案权时说明缺哪项（§3c #9）；有待批单时提前说明被锁（§3 #4、OP-64）。
+  const rangeConfirmOpen = !!rangeConfirmRef.current && ctx.activeActionConfirm === rangeConfirmRef.current;
   const rangeDrawerDraft = rangeDraft && (() => {
     const problems = rangeProblems(rangeDraft);
     const direction = problems.any ? "same" : rangeDirection(rangeCurrent, rangeDraft);
     const extra: RangeDrawerNotice[] = [
       ...(!rangeCanPropose && (direction === "widen" || direction === "mixed") ? [{ kind: "no-proposal-permission" as const }] : []),
-      ...((pendingTo || rangeLock) && !rangeDraft.notices.some(item => item.kind === "locked") ? [{ kind: "locked" as const, unverified: !!rangeLock && !rangeLock.ticketId && !pendingTo }] : []),
+      // 确认框叠在抽屉上时，锁的原因只写在最上层的确认框里，抽屉不再重复（VS-105、DT-12）。
+      ...((pendingTo || rangeLock) && !rangeDraft.notices.some(item => item.kind === "locked") ? [{ kind: "locked" as const, unverified: !!rangeLock && !rangeLock.ticketId && !pendingTo, covered: rangeConfirmOpen && !!rangeLock }] : []),
     ];
     return extra.length ? { ...rangeDraft, notices: [...extra, ...rangeDraft.notices] } : rangeDraft;
   })();
@@ -1561,7 +1572,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const courseDraftFacts = (form: CourseForm, extra?: ReactNode) => <Facts>
     <Fact k="课程">{nexGridBrandText(form.titleZh || form.titleEn || "—")}</Fact>
     {extra}
-    {form.reward?.trim() ? <Fact k="学完发" lead unit="UVT/人">{uvtText(form.reward)}</Fact> : <Fact k="学完发" lead>{NO_REWARD}</Fact>}
+    {/* 只存草稿不动钱，奖励是普通的值，不做关键数字（VS-102）。 */}
+    {form.reward?.trim() ? <Fact k="学完发" unit="UVT/人">{uvtText(form.reward)}</Fact> : <Fact k="学完发">{NO_REWARD}</Fact>}
     <Fact k="测验">{form.quizCount} 题 · {form.passScore} 分及格 · 可重试 {form.retries} 次</Fact>
   </Facts>;
   const draftEffect = <StatusTag tone="neutral" filled>只存草稿</StatusTag>;
@@ -2138,8 +2150,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
         const approvals = courseApprovalRows;
         const drafts = newCourseDrafts.entries(session?.adminId);
         const dismissReceipt = (row: RangeRow) => saveReceipts(rangeReceiptsRef.current.filter(item => !("id" in row) || item.id !== row.id));
-        const rangeItems = rangePendingRows(rangeView.rows, { canReadA2: rangeCanReadA2, auditHref: "/platform/audit?domain=I&tab=pending", busy: rangeBusy, retryBlocked: rangeRecord ? rangeRetryBlocked(rangeRecord) : undefined,
-          onQuery: () => { if (rangeRecord) void queryRangeOriginal(rangeRecord); }, onRetry: () => { if (rangeRecord) retryRangeRow(rangeRecord); },
+        const rangeItems = rangePendingRows(rangeView.rows, { canReadA2: rangeCanReadA2, auditHref: "/platform/audit?domain=I&tab=pending", busy: rangeBusy, retryBlocked: rangeRecord ? rangeRetryBlocked(rangeRecord) : undefined, directRetryError,
+          onQuery: () => { if (rangeRecord) void queryRangeOriginal(rangeRecord); }, onRetry: () => { if (rangeRecord) void retryRangeRow(rangeRecord); },
           // 重试被明确拒绝后，核实原操作的结果再解除本标签页的这条记录（OP-93 第 8 条），和课程行同一个确认框。
           // 重试被明确拒绝（OP-93 第 8 条），或过期后按原号明确查无（OP-153）：核实后解除本标签页的这条记录，和课程行同一个确认框。
           onRelease: () => { if (!rangeRecord) return; const record = rangeRecord; const expiredNotFound = canReleaseExpiredRange(record);
@@ -2149,9 +2161,9 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
             release: () => { try { return expiredNotFound ? releaseExpiredRange(record) : releaseRejectedRange(record); } finally { updateRecovery(value => value + 1); } } }); },
           onReadjust: (row) => { dismissReceipt(row); openRangeDrawer(); }, onDismiss: dismissReceipt,
           onContinue: () => void continueRange(), onDiscard: () => { setRangeKept(null); setRangeCourse(null); } });
-        if (!records.length && !approvals.length && !ordinaryItems.length && !drafts.length && !rangeItems.length && courseApprovals !== "error") return null;
+        if (!records.length && !approvals.length && !ordinaryItems.length && !drafts.length && !rangeItems.length && !courseApprovalsFailed) return null;
         // 图标底跟最重的一行：有结果未知或超过 24 小时才橙黄，只有待审批、回执和草稿时中性（V06）。
-        const attention = rangeView.rows.some(rangeRowNeedsAttention) || records.some(record => record.ticketStatus !== "pending") || ordinaryItems.length > 0 || courseApprovals === "error";
+        const attention = rangeView.rows.some(rangeRowNeedsAttention) || records.some(record => record.ticketStatus !== "pending") || ordinaryItems.length > 0 || courseApprovalsFailed;
         const courseTitle = (id: string) => nexGridBrandText(allCourses.find((course) => course.id === id)?.title ?? id);
         const subject = (record: HIRewardCommand) => record.payload.kind === "proposal"
           ? `${record.payload.input.action.split(" · ")[0]} · ${courseTitle(record.payload.input.obj)} ${String(record.payload.input.command.params.version ?? "")}`.trim()
@@ -2225,12 +2237,12 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   newCourseDrafts.consume(owner, key, draft);
                 })}>放弃这份草稿</Button></span>
             </li>)];
-        return <Panel title="待处理的课程操作" icon={attention ? TriangleAlert : Clock3} tone={attention ? "warn" : "neutral"} sub={`${rows.length} 项 · 时间为${businessZone().label}`}
+        return <Panel title="待处理的课程操作" icon={attention ? TriangleAlert : Clock3} tone={attention ? "warn" : "neutral"} sub={`${courseApprovalsFailed ? "" : `${rows.length} 项 · `}时间为${businessZone().label}`}
           explain={<><p>有奖励的课程发布、发布新版本、回滚和调奖，都要另一位超级管理员批准；批准前课程不变。</p><p>发布、回滚在等批准时，这门课不能再提交发布或回滚；调奖单独审批，不受它拦。两张都批准时，后执行的那张可能因课程已变而失败。</p><p>{ordinaryExplain}</p></>}
           actions={canReadA2 && <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reloadCourseApprovals()}>刷新审批进度</Button>}>
           <ul className="i6-pending" aria-label="待处理的课程操作">
             {recoveryAll ? rows : rows.slice(0, 3)}
-            {courseApprovals === "error" && <li><Notice tone="danger">审批进度读取失败，请点「刷新审批进度」重试。</Notice></li>}
+            {courseApprovalsFailed && <li><Notice tone="danger">{COURSE_APPROVALS_READ_FAILED}，{COURSE_APPROVALS_REFRESH_NEXT}</Notice></li>}
           </ul>
           {recoveryMore(rows.length)}
         </Panel>;
@@ -2574,16 +2586,21 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const weekly = operatorCopyText(I6_STATS.weeklyNexPayout);
   // 原精度文本只加千分位、补到两位，不舍入；不是数字时照原文显示。
   const weeklyValue = (raw => i6Amount(raw) === undefined ? raw : uvtText(raw))(weekly.replace(/\s*UVT$/, ""));
-  const unknownCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && !record.receiptKnown).length + ordinaryRecords.length + rangeView.rows.filter(rangeRowNeedsAttention).length;
+  const rangeUnknownCount = rangeView.rows.filter(rangeRowNeedsAttention).length;
+  const unknownCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && !record.receiptKnown).length + ordinaryRecords.length + rangeUnknownCount;
   const submittedCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && record.receiptKnown).length + Number(ownSubmitted);
   const rangePending = rangeView.rows.some((row) => row.kind === "pending" && !row.submitted);
-  // 只有范围直接修改待核对时，结论写这一行上真有的下一步（F21、OP-95）：没过期按原操作重试；重试被拒核实后解除；过期人工核对。
-  const onlyRangeDirect = rangeRecord?.kind === "direct" && unknownCount === rangeView.rows.filter(rangeRowNeedsAttention).length;
-  const rangeDirectNext = rangeRejected ? "在下面「待处理的课程操作」里核对原操作的结果，再点「核实后解除」"
-    : rangeExpired ? rangeCanReadA2 ? "已超过 24 小时，不能再重试，到「操作记录与审批」核对" : "已超过 24 小时，不能再重试，请有审批查看权限的人核对"
-    : "在下面「待处理的课程操作」里点「按原操作重试」";
   const pendingCourseCount = new Set([...courseApprovalRows.map(row => row.obj), ...courseRecords.filter(record => record.ticketStatus === "pending")
     .map(record => record.payload.kind === "proposal" ? record.payload.input.obj : "")].filter(Boolean)).size;
+  // 结论给范围行实际能走的下一步。多个待处理项有不同动作时，按各行的提示核对（OP-152、OP-153）。
+  const rangeReleaseNext = "在下面「待处理的课程操作」里核对原操作的结果，再点「核实后解除」";
+  const rangeDirectNext = rangeRejected ? rangeReleaseNext
+    : rangeExpired ? rangeCanReadA2 ? "已超过 24 小时，不能再重试，到「操作记录与审批」核对" : "已超过 24 小时，不能再重试，请有审批查看权限的人核对"
+    : "在下面「待处理的课程操作」里点「按原操作重试」";
+  const rangeNext = rangeReleasable ? rangeReleaseNext : rangeRecord?.kind === "direct" ? rangeDirectNext : undefined;
+  const hasOtherPending = unknownCount > rangeUnknownCount || submittedCount > 0 || pendingCourseCount > 0 || rangePending;
+  const unknownNext = !rangeNext ? "在下面「待处理的课程操作」里先查询原操作"
+    : hasOtherPending ? "在下面「待处理的课程操作」里按每条记录上的提示核对" : rangeNext;
   /**
    * App 给英语、越南语用户读课时的取法：越南语缺的格用英文；标题、正文、每道题的题干和
    * 至少两个、和中文一样多的选项都读得到才显示，读不到整门课不显示。中文缺格也用英文。
@@ -2616,9 +2633,11 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
   const hiddenCount = allCourses.filter(c => appHidden(c).length > 0).length;
   const conclusion = unknownCount > 0
-    ? { state: "warn" as const, text: `${count(unknownCount)} 个课程操作结果未知，先核对`, hint: onlyRangeDirect ? rangeDirectNext : "在下面「待处理的课程操作」里先查询原操作" }
+    ? { state: "warn" as const, text: `${count(unknownCount)} 个课程操作结果未知，先核对`, hint: unknownNext }
     : submittedCount > 0
       ? { state: "neutral" as const, text: `${count(submittedCount)} 张课程申请已提交，审批状态还没查到`, hint: "在下面点「查询原操作」再查" }
+    : courseApprovalsFailed
+      ? { state: "unknown" as const, text: COURSE_APPROVALS_READ_FAILED, hint: COURSE_APPROVALS_REFRESH_NEXT }
     : pendingCourseCount > 0 || rangePending
       ? { state: "neutral" as const, text: pendingCourseCount > 0 && rangePending ? `${count(pendingCourseCount)} 门课和单课奖励范围在等${APPROVER}批准` : rangePending ? `单课奖励范围在等${APPROVER}批准` : `${count(pendingCourseCount)} 门课在等${APPROVER}批准`, hint: counts.draft ? `另有 ${count(counts.draft)} 门草稿没发布` : undefined }
       : hiddenCount > 0
@@ -2673,7 +2692,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
 
   return <>
-    <Conclusion state={conclusion.state} icon={conclusion.state === "ok" ? BadgeCheck : conclusion.state === "warn" ? TriangleAlert : GraduationCap} hint={conclusion.hint}>{conclusion.text}</Conclusion>
+    <Conclusion state={conclusion.state} icon={conclusion.state === "ok" ? BadgeCheck : conclusion.state === "warn" ? TriangleAlert : conclusion.state === "unknown" ? undefined : GraduationCap} hint={conclusion.hint}>{conclusion.text}</Conclusion>
     {conflictUi}
     {courseRecovery}
     {ordinaryClosure}{recoveryDialogs}
@@ -2857,7 +2876,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     </Drawer>
 
     {rangeDrawerDraft && <RewardRangeDrawer open current={rangeCurrent} draft={rangeDrawerDraft} canPropose={rangeCanPropose} canReadA2={rangeCanReadA2} auditHref="/platform/audit?domain=I&tab=pending"
-      readOnly={!!rangeData && rangeData.revision === undefined} blockedReason={rangeEditProblem} retryRange={rangeReadProblem ? retryRangeRead : undefined} retrying={contentLoading} onChange={(next) => setRangeDraft({ ...next, notices: next.notices.filter(item => item.kind !== "no-proposal-permission" && item.kind !== "locked") })}
+      readOnly={!!rangeData && rangeData.revision === undefined} blockedReason={rangeEditProblem} retryRange={rangeReadProblem ? retryRangeRead : undefined} retrying={contentLoading} onRefreshApprovals={() => void reloadCourseApprovals()} onChange={(next) => setRangeDraft({ ...next, notices: next.notices.filter(item => item.kind !== "no-proposal-permission" && item.kind !== "locked") })}
       onClose={() => { setRangeDraft(null); rangeOpened.current = null; }} onSubmit={submitRange}
       // 去处理课程时范围抽屉关上、拟改值留在待处理面板「草稿已保留」（04 ⑦），回来按 §3d N2 核对。
       onOpenCourse={(course) => void openRangeCourse(course)} />}

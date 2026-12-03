@@ -128,7 +128,7 @@ export function TransferPendingNotes({ onOpen }: { onOpen: (customerId: string) 
       line: view.line,
       actions: !submitting && <>
         <Button type="button" size="sm" icon={<SearchCheck size={14} aria-hidden />} data-transfer-customer={record.payload.customers[0].id} onClick={() => onOpen(record.payload.customers[0].id)}>查询原操作</Button>
-        {state.replayRejection && canQuery && <Button type="button" size="sm" variant="ghost" disabled={Boolean(state.busy)} onClick={event => { releaseOpener.current = event.currentTarget; setReleasing(record); }}>核实后解除</Button>}
+        {state.replayRejection && canQuery && <Button type="button" size="sm" disabled={Boolean(state.busy)} onClick={event => { releaseOpener.current = event.currentTarget; setReleasing(record); }}>核实后解除</Button>}
       </>,
       detail: <>
         <p>{record.fromName ?? "原专属客服"} → {record.targetName ?? "目标专属客服"}；原理由已保留。</p>

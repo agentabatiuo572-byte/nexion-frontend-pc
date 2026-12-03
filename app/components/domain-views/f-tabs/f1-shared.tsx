@@ -119,7 +119,7 @@ export type F1Confirm = {
   briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind);
   detail: ReactNode;
   effect?: ReactNode;
-  facts?: ReactNode | ((value?: string) => ReactNode);
+  facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode);
   content?: ReactNode;
   statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue) => { impact: string; check: string });
   amplify?: boolean;

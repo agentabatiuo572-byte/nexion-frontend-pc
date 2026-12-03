@@ -39,13 +39,14 @@ import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { B_DASHBOARD_READ_AUTHORITIES } from "@/lib/admin/shell-authorities";
 import {
-  canManageD7Approval, checkWithdrawalApprovalCommand, configApprovalOriginalInput, pendingConfigApproval, useWithdrawalApprovals,
-  releaseConfigApproval, releaseRejectedWithdrawalApproval, submitWithdrawalConfigApproval, withdrawalApprovalDisabledReason,
+  canManageD7Approval, canReleaseExpiredWithdrawalApproval, checkWithdrawalApprovalCommand, configApprovalOriginalInput, pendingConfigApproval, useWithdrawalApprovals,
+  releaseConfigApproval, releaseWithdrawalApproval, submitWithdrawalConfigApproval, withdrawalApprovalDisabledReason,
   withdrawalApprovalReplayQueryBlock, withdrawalApprovalLookupStatus, lookupWithdrawalApproval, type WithdrawalProposalLookup,
   withdrawalDirectRecoveryStatus, withdrawalReplayQueryBlock, rememberWithdrawalProcessing,
   WITHDRAWAL_COMMAND_PROCESSING, WITHDRAWAL_CONFIG_READ_FAILED, WITHDRAWAL_REPLAY_RESEND,
   type WithdrawalReplayObservation, type WithdrawalApprovalReceipt,
 } from "@/lib/admin/withdrawal-config-approval";
+import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
@@ -636,7 +637,8 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     if (!releasing) return;
     // Local release only; evidence-based closure is the separate 核查结案 entry.
     if (releasing.kind === "approval") {
-      if (!session || !releaseRejectedWithdrawalApproval("D7", session.adminId, releasing.commandKey)) return;
+      const key = releasing.commandKey;
+      if (!session || !releaseWithdrawalApproval("D7", session.adminId, key, proposalLookups[key], investigationResults[key], !!recovering)) return;
     } else directCommands.forget(releasing.record.fingerprint, releasing.record.commandKey);
     syncPending(); setReleasing(null);
     toast("已解除本页这条原操作记录；系统里原操作的结果和锁定不变", "success");
@@ -659,10 +661,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       }
       // 这一路的结果单独记：没查成时行上常显原因，查无才和通用核查一起算「没有查到」。
       setProposalLookups(current => ({ ...current, [key]: lookup }));
-      if (lookup.state === "failed") {
-        if (approval.withdrawalSubmissionConfirmed) note(key, `原审批单加载失败：${lookup.reason}。稍后再点「查询原操作」。`);
-        return;
-      }
+      if (lookup.state === "failed") return;
       if (!approval.withdrawalSubmissionConfirmed) note(key, isRetryExpired(approval)
         ? `暂时没查到原审批单，不代表没有提交。${canReachAudit ? "请到「操作记录与审批」核对，不要重复提交。" : "核对后交财务负责人处理，不要重复提交。"}`
         : "没有查到原审批单，原记录继续保留。");
@@ -731,8 +730,11 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     // 查到记为失败时，「可能已经生效」不再写。
     const processing = record.withdrawalStillProcessing;
     const failed = !!outcome && "receipt" in outcome && outcome.receipt?.originalStatus === "FAILED";
+    // 按原号查无、已能重试：按钮所在主行就说清重试是重发原内容（共用面板的查无句只叫人去核对，这里局部覆盖）。
+    const resendReady = !expired && !retryBlock && !processing && !!outcome && "receipt" in outcome && outcome.receipt === null;
     return { key: record.commandKey, title: "参数修改", record: target, outcome, createdAt: record.createdAt, expired, canRetry: !expired && !retryBlock && !processing,
-      status: withdrawalDirectRecoveryStatus(outcome, { canInvestigate, expired, processing, retryDisabled: retryBlock }),
+      status: resendReady ? { tone: "warn", label: "没有查到", line: `查不到不等于没执行；${WITHDRAWAL_REPLAY_RESEND}` }
+        : withdrawalDirectRecoveryStatus(outcome, { canInvestigate, expired, processing, retryDisabled: retryBlock }),
       actions: <>
         <FundCheckButtons record={target} outcome={investigationResults[record.commandKey]} expired={expired} busy={!!recovering} checking={recovering === `verify:${record.commandKey}`}
           onCheck={() => void verifyDirect(record)} onClose={() => setDirectClosing(record)} />
@@ -740,7 +742,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         {record.replayRejection && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ kind: "direct", record })}>核实后解除</Button>}
       </>,
       detail: <>
-        <p>{failed ? "" : "可能已经生效，"}这组参数有结果前不能再改。{expired ? outcome ? "" : expiredNext(target) : canInvestigate && !retryBlock && !processing ? WITHDRAWAL_REPLAY_RESEND : ""}</p>
+        <p>{failed ? "" : "可能已经生效，"}这组参数有结果前不能再改。{expired ? outcome ? "" : expiredNext(target) : canInvestigate && !retryBlock && !processing && !resendReady ? WITHDRAWAL_REPLAY_RESEND : ""}</p>
         {notes[record.commandKey] && <p>{notes[record.commandKey]}</p>}
       </>,
       tech: [
@@ -755,6 +757,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     const expired = isRetryExpired(approval);
     const confirmed = approval.withdrawalSubmissionConfirmed;
     const outcome = investigationResults[approval.commandKey];
+    const canReleaseExpired = canQueryOriginal && canReleaseExpiredWithdrawalApproval(approval, proposalLookups[approval.commandKey], outcome, !!recovering);
     const retryDisabled = retryApprovalBlock(approval, authorities);
     let original: FundRecoveryRow["tech"];
     try {
@@ -766,6 +769,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     return { key: approval.commandKey, title: "放宽提交", record: approval, outcome, createdAt: approval.createdAt, expired, canRetry: !expired && !confirmed && !retryDisabled,
       canQuery: canQueryOriginal, copy: { missingOrigin: "只能查审批单进度，查不了更细的执行结果。" },
       status: confirmed ? withdrawalApprovalLookupStatus(proposalLookups[approval.commandKey], undefined, expired, true)
+        : canReleaseExpired ? { tone: "warn", label: "已过期", line: EXPIRED_PROPOSAL_NOT_FOUND_LINE }
         : withdrawalApprovalLookupStatus(proposalLookups[approval.commandKey], outcome, expired)
         ?? (approval.withdrawalStillProcessing ? WITHDRAWAL_COMMAND_PROCESSING
           : !expired && !canQueryOriginal ? { tone: "warn", label: "结果未知", line: "这个账号查不了原审批单，请有权限的同事核对。" }
@@ -775,14 +779,16 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
           onCheck={() => void lookupApproval()} onClose={() => setClosing(true)} />}
         {!expired && !confirmed && <Button size="sm" disabled={!!recovering} disabledReason={retryDisabled} loading={recovering === "approval-retry"}
           onClick={() => void retryApproval()}>按原操作重试</Button>}
-        {!confirmed && approval.replayRejection && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ kind: "approval", commandKey: approval.commandKey })}>核实后解除</Button>}
+        {!confirmed && (approval.replayRejection || canReleaseExpired) && <Button size="sm" disabled={!!recovering} onClick={() => setReleasing({ kind: "approval", commandKey: approval.commandKey })}>核实后解除</Button>}
       </>,
       detail: <>
         <p>{confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
+          // 过期后按原号确认没有建单：只说没建成和怎么解除，未决时的风险说明和结案指引不再写（OP-153）。
+          : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本标签页这条记录，解除后才能再改这组参数。"
           : <>可能已生成审批单，这组参数有结果前不能再改。{expired && !outcome && (canQueryOriginal ? expiredNext(approval) : EXPIRED_NO_QUERY)}</>}</p>
         {!expired && approvalBlocked && <p>{approvalBlocked}</p>}
         {approval.replayRejection && <p>重试没有成功：{reasonOf(displayAdminError(new Error(approval.replayRejection)))}。 {canReachAudit ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
-        {notes[approval.commandKey] && <p>{notes[approval.commandKey]}</p>}
+        {notes[approval.commandKey] && !canReleaseExpired && <p>{notes[approval.commandKey]}</p>}
       </>,
       tech: original };
   })();
@@ -821,7 +827,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       summary={<AutoGloss>设置银行卡提现的报价、手续费和单笔限额。</AutoGloss>}
       guideExtra={guideExtra}
       meta={<span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)} 读取（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动刷新。" /></span>
+        <span>{readAt && `${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
       readOnly={canManage ? undefined : "当前账号只能查看这页"}

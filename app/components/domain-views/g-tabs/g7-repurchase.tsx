@@ -527,7 +527,7 @@ function G7RepurchasePage() {
   const header = (
     <PageHeader pageId="G7" title="锁定计划"
       summary="App 入口目前不开放；这页维护规则、查看历史订单。"
-      meta={overview ? "打开时读取，不自动刷新；改完按保存后的结果刷新" : undefined}
+      meta={overview ? "打开时加载，不自动刷新；改完按保存后的结果刷新" : undefined}
       readOnly={overview && !canWriteAny ? "你只能查看；这个账号没有修改锁定计划参数的权限。" : undefined} />
   );
 

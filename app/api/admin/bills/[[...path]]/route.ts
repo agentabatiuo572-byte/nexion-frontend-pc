@@ -36,6 +36,8 @@ export async function GET(request: Request, context: RouteContext) {
     });
     const disposition = upstream.headers.get("Content-Disposition");
     if (disposition) headers.set("Content-Disposition", disposition);
+    const masking = upstream.headers.get("X-Export-Masking");
+    if (masking) headers.set("X-Export-Masking", masking);
     return new Response(await upstream.arrayBuffer(), { status: upstream.status, headers });
   } catch {
     return Response.json({ code: 503, message: "BILLS_BACKEND_UNAVAILABLE", data: null }, { status: 503 });

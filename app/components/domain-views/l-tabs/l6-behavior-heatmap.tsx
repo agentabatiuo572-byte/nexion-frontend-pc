@@ -294,7 +294,7 @@ export function L6BehaviorHeatmap({ ctx, title, summary }: { ctx: LCtx; title: R
       summary={summary}
       actions={actions}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开时读取，不自动刷新；点「刷新」重读。" /></span>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开时加载，不自动刷新；点「刷新」重读。" /></span>}
         <Button variant="ghost" size="sm" loading={parentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
       readOnly={!ctx.canExport ? "当前角色只有查看权限，不能导出" : undefined}

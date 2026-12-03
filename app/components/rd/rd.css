@@ -79,8 +79,8 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-page h1, .rd-page h2, .rd-page h3 { margin: 0; }
 
 /* ── 焦点（CP-05）── */
-.rd-btn:focus-visible, .rd-iconbtn:focus-visible, .rd-link:focus-visible, .rd-tab:focus-visible, .rd-seg:focus-visible,
-.rd-fold > summary:focus-visible, .rd-explain:focus-visible, .rd-select:focus-visible, .rd-input:focus-visible,
+.rd-btn:focus-visible, .rd-iconbtn:focus-visible, .rd-link:focus-visible, .rd-tab:focus-visible, .rd-seg:focus-visible, .rd-segs:focus-visible,
+.rd-fold > summary:focus-visible, .rd-explain:focus-visible, .rd-pop:focus-visible, .rd-select:focus-visible, .rd-input:focus-visible,
 .rd-table-scroll:focus-visible, .rd-chip-x:focus-visible, .rd-col-option input:focus-visible, .rd-guide-entry:focus-visible,
 .rd-check:focus-visible, .rd-menu-item:focus-visible {
   outline: 2px solid var(--rd-focus); outline-offset: 2px;
@@ -141,7 +141,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-stat { display: flex; align-items: flex-start; gap: 12px; min-width: 0; flex: 0 1 auto; }
 /* 顶对齐：说明折成两行时标签和数字仍和邻格齐平；图标底对准数字那一行。 */
 .rd-stat > .rd-tile { margin-top: 24px; }
-.rd-stat[data-lead] > .rd-tile { margin-top: 22px; }
+.rd-stat[data-lead] > .rd-tile { margin-top: 26px; }
 .rd-stat-label { display: flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .rd-stat-label > .rd-explain { height: var(--rd-lh-aux); }
 .rd-stat-value { margin-top: 4px; font-variant-numeric: tabular-nums; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--tone, var(--rd-text)); white-space: nowrap; }
@@ -164,7 +164,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 @media (hover: hover) and (pointer: fine) { .rd-stat-hit:hover { background: var(--rd-hover); } }
 .rd-stat:has(> .rd-stat-hit) > :not(.rd-stat-hit) { position: relative; pointer-events: none; }
 .rd-stat:has(> .rd-stat-hit) :is(.rd-explain, button:not(.rd-stat-hit), a:not(.rd-stat-hit)) { pointer-events: auto; }
-.rd-stat[data-lead] .rd-stat-value { margin-top: 0; font-size: var(--rd-text-key); line-height: var(--rd-lh-key); font-variant-numeric: normal; }
+.rd-stat[data-lead] .rd-stat-value { font-size: var(--rd-text-key); line-height: var(--rd-lh-key); font-variant-numeric: normal; }
 /* 内容区窄（1024 开侧栏）时：有关键数字的，它独占一行，其余排在下面；没有的，四个才两两一行，不让第四个孤零零掉到第二行。 */
 @container (max-width: 900px) {
   .rd-stats:has(> .rd-stat:nth-child(4)):not(:has(> .rd-stat[data-lead])) > .rd-stat[data-cp] { flex: 1 1 calc(50% - 24px); }
@@ -275,7 +275,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-explain[data-term] { min-width: 0; height: auto; border-radius: 0; border-bottom: 1px dashed var(--rd-text-3); vertical-align: baseline; cursor: help; }
 .rd-explain-mark { flex: none; color: var(--rd-text-3); opacity: .8; }
 .rd-explain:hover .rd-explain-mark, .rd-explain:focus-visible .rd-explain-mark, .rd-explain[data-state="open"] .rd-explain-mark { color: var(--rd-text-2); opacity: 1; }
-.rd-pop { z-index: var(--rd-z-pop); max-width: 340px; padding: 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); text-wrap: balance; }  /* 气泡里的句子各行长短拉平，最后一行不只剩一两个字；一行的标签不受影响 */
+.rd-pop { z-index: var(--rd-z-pop); max-width: 340px; padding: 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }  /* 正文写满行宽再换行，不拉平行长（VS-105、08 DT-09）；末行孤字靠缩短文字或 .rd-keep 解决 */
 .rd-pop p { margin: 0; }
 .rd-pop p + p { margin-top: 8px; }
 .rd-pop-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; margin: 0; }
@@ -283,7 +283,10 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-pop-rows dt { color: var(--rd-text-3); white-space: nowrap; }
 .rd-pop-rows dd { margin: 0; color: var(--rd-text-2); overflow-wrap: anywhere; }
 .rd-pop-rows dd b { font-weight: 500; color: var(--rd-text); }
-.rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }  /* 提示里的完整哈希、地址是一整串，不断开会伸出提示框和窗口（TX-29） */
+/* 按钮提示由键盘 Tab 打开时不接指针，连同 Radix 的定位外壳：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。悬停打开的照常能移上去（WCAG 1.4.13）。 */
+/* 弹窗开着时 Radix 会在提示上写行内 pointer-events: auto，这里要压过它。 */
+.rd-tip[data-keyboard], [data-radix-popper-content-wrapper]:has(> .rd-tip[data-keyboard]) { pointer-events: none !important; }
 .rd-cell-tip { white-space: pre-line; }
 
 /* ── 页内页签 ── */
@@ -687,7 +690,7 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-points { display: grid; gap: 2px; }
 .rd-points-title { margin-bottom: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .rd-point { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 4px 0; }  /* 和 Fact 同一条值线 */
-.rd-point-label { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); color: var(--rd-text-3); }
+.rd-point-label { display: inline-flex; align-self: start; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); color: var(--rd-text-3); }  /* 值占两行时字段名和第一行对齐，不落在中间 */
 .rd-point-label svg { color: var(--tone); }
 .rd-points:has(.rd-point-label svg) .rd-point-label:not(:has(svg))::before { content: ""; flex: none; width: 13px; }  /* 有的行带图标时，不带的留出位置，标签文字一条线 */
 .rd-point-value { color: var(--rd-text); font-weight: 500; overflow-wrap: anywhere; }
@@ -888,9 +891,25 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-check-summary { font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
 .rd-check-group > .rd-form-help { margin-top: 4px; }
 .rd-check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 20px; margin-top: 12px; }
+/* 提交业务操作时的单选（CP-59）：字段名和别的字段一样，选项挨着排成一行；原生单选画成圆框、选中是实心点。
+   选择器写长是为了压过上面勾选框的 :is(...) 规则（含确认框里的 .field 旧规则）。 */
+.rd-radio-group { display: grid; gap: 8px; align-content: start; min-width: 0; margin: 0; padding: 0; border: 0; }
+.rd-radio-group > legend { float: left; width: 100%; padding: 0; }  /* float 让 legend 成为网格里的一项，和 .rd-form-field 的标签到控件一样由 gap 隔 8px */
+.rd-radio-options { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check { border-radius: 50%; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:checked { background: transparent; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:checked::after { top: 3px; left: 3px; width: 8px; height: 8px; border: 0; border-radius: 50%; background: var(--rd-brand-ink); transform: none; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:disabled:checked::after { background: var(--rd-text-disabled); }
+/* 一项都没选时，浏览器把整组单选都算成 :indeterminate，不能套上面勾选框的半选样子；悬停和禁用照常。 */
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:indeterminate:not(:disabled) { background: transparent; }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:indeterminate:not(:disabled):not(:hover) { border-color: var(--rd-control-line); }
+.rd-radio-group .rd-radio-options .rd-check-item input[type="radio"].rd-check:indeterminate::after { content: none; }
+/* 值合法但要留意的一句：橙黄、带三角图标（VS-103、VS-107）。 */
+.rd-field-warning { display: flex; align-items: flex-start; gap: 4px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-warn); }
+.rd-field-warning > svg { flex: none; margin-top: calc((var(--rd-lh-aux) - 14px) / 2); }
 
 /* ── 差异对比（CP-48、VS-103）：现在值弱一档，改后的值用进行中蓝（还没生效），后果用状态色 ── */
-.rd-diff { display: grid; gap: 4px; min-width: 0; }
+.rd-diff { display: grid; gap: var(--rd-space-2); min-width: 0; }  /* 行和「其余不变」折叠是两块，至少 8px（08 DT-25） */
 .rd-diff-rows { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, max-content) 14px minmax(0, max-content); column-gap: 8px; margin: 0; padding: 0; list-style: none; }
 .rd-diff-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 4px 0; }
 .rd-diff-name { min-width: 0; padding-right: 8px; color: var(--rd-text); overflow-wrap: anywhere; }
@@ -1478,7 +1497,6 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 /* 小工具类 */
 .rd-contents { display: contents; }
 .rd-pre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.rd-pop .rd-pre { text-wrap: wrap; }  /* 气泡里的原文（用户详情「原始操作内容」）按原样换行，不拉平行长（VS-85） */
 .rd-thumb { display: block; max-width: 180px; max-height: 150px; }
 .rd-input-counted { padding-right: 64px; }  /* 框角写字数时给数字留位 */
 .rd-graph-label { font-size: 11px; }  /* 关系图的节点文字，画布按比例缩放 */
@@ -1516,6 +1534,10 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-icon-cell[data-tone="weak"] { --tone: var(--rd-text-3); }
 .rd-icon-cell[data-open] { cursor: pointer; color: var(--rd-text-2); box-shadow: inset 0 -1px 0 currentColor; border-radius: 0; }
 .rd-icon-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+/* 不能打开的图标格：图标就是解释的入口（Explain），样子仍是图标格：不加正文词的虚线、不加问号；指针写「帮助」，焦点环由 .rd-explain 画在 22px 的方块外。 */
+.rd-icon-cell-tip { display: inline-flex; }
+.rd-icon-cell-tip > .rd-explain[data-term] { border-bottom: 0; border-radius: var(--rd-radius-tag, 4px); vertical-align: middle; }
+.rd-icon-cell-tip .rd-icon-cell { cursor: help; }
 
 /* 列间隙的空格子：宽度由 useEvenGaps 写进 --tbl-gap；量自然宽时表格按内容收紧。
    空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */

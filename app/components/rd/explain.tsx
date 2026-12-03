@@ -29,9 +29,24 @@ export function Explain({ label, content, rows, side, align, children }: { label
   const pinned = useRef(false);
   /** 点击或键盘打开的，关掉后焦点回到图标；悬停打开的不动焦点（CP-45）。pinned 在关的时候先被清掉，所以单独记。 */
   const focusBack = useRef(false);
+  /** Esc 或滚动缩放收起时由这里把焦点还给图标（不滚动页面）；Radix 自己还焦点会在点过图标后漏掉、或把滚走的页面拉回（F06、F07）。 */
+  const quietClose = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const clear = () => window.clearTimeout(timer.current);
   useEffect(() => clear, []);
+  useEffect(() => {
+    if (!open) return;
+    // 滚动和缩放即收起（CP-45「迁移后必须保留」）。只算会带动图标的滚动（页面或图标所在的容器）：气泡里面、聊天列表这类别的容器自己滚动不算。
+    const hide = (event: Event) => {
+      if (event.type === "scroll" && !(event.target instanceof Node && trigger.current && event.target.contains(trigger.current))) return;
+      clear(); pinned.current = false; quietClose.current = true; setOpen(false);
+    };
+    const viewport = window.visualViewport;
+    window.addEventListener("scroll", hide, { capture: true, passive: true });
+    window.addEventListener("resize", hide);
+    viewport?.addEventListener("resize", hide);
+    return () => { window.removeEventListener("scroll", hide, { capture: true }); window.removeEventListener("resize", hide); viewport?.removeEventListener("resize", hide); };
+  }, [open]);
   useLayoutEffect(() => {
     if (!open) return;
     const owner = trigger.current?.closest<HTMLElement>(".rd-form-field");
@@ -69,14 +84,24 @@ export function Explain({ label, content, rows, side, align, children }: { label
           event.preventDefault();
           clear();
           if (open && pinned.current) { pinned.current = false; setOpen(false); }
-          else { pinned.current = true; focusBack.current = true; setOpen(true); }
+          else {
+            // 悬停已经打开的，点一下钉住时同样把焦点交给气泡（CP-45）；没打开的由 onOpenAutoFocus 交。
+            if (open) bubble.current?.focus({ preventScroll: true });
+            pinned.current = true; focusBack.current = true; setOpen(true);
+          }
         }}
       >
         {children ?? <CircleHelp className="rd-explain-mark" size={14} strokeWidth={1.75} aria-hidden />}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content ref={bubble} className="rd-pop" side={field ? fieldPlacement.side : side} align={align} style={field ? { maxWidth: fieldPlacement.maxWidth } : undefined} sideOffset={6} collisionPadding={12} {...hover} onOpenAutoFocus={(event) => { if (!pinned.current) event.preventDefault(); }}
-          onCloseAutoFocus={(event) => { if (!focusBack.current) event.preventDefault(); focusBack.current = false; }}>
+          onEscapeKeyDown={() => { quietClose.current = true; }}
+          onCloseAutoFocus={(event) => {
+            const back = focusBack.current, quiet = quietClose.current;
+            focusBack.current = false; quietClose.current = false;
+            if (!back) { event.preventDefault(); return; }
+            if (quiet) { event.preventDefault(); trigger.current?.focus({ preventScroll: true }); }
+          }}>
           {content}
           {shown.length > 0 && (
             <dl className="rd-pop-rows" data-after={content ? "" : undefined}>

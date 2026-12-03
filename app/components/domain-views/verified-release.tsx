@@ -17,6 +17,8 @@ export const replayRejectedStatus = (rejected: boolean, outcome?: FundInvestigat
 type Release = {
   operation: ReactNode;
   expiredNotFound?: boolean;
+  /** J3 报表：文件模式和申请不符、没有交付，核实后解除（不是重试被拒）。 */
+  maskingConflict?: boolean;
   canReadAudit?: boolean;
   /** 对象和改动；操作名里已经写了对象时不传。 */
   target?: ReactNode;
@@ -28,9 +30,9 @@ type Release = {
   release: () => boolean | void | "pending";
 };
 
-/** 恢复行上的「核实后解除」：和「查询原操作」排在一起、放最后，弱一档。 */
+/** 恢复行上的「核实后解除」：和「查询原操作」排在一起、放最后，行操作用次要小号（CP-28）。 */
 export function VerifiedReleaseButton({ disabled, onClick }: { disabled?: boolean; onClick: () => void }) {
-  return <Button size="sm" variant="ghost" disabled={disabled} onClick={onClick}>核实后解除</Button>;
+  return <Button size="sm" disabled={disabled} onClick={onClick}>核实后解除</Button>;
 }
 
 /** 重试被明确拒绝后的本地人工解除（OP-93 第 8 条）：写清是哪一条，勾选已核实才能确认；不发请求。 */
@@ -58,8 +60,8 @@ export function useVerifiedRelease(toast: (message: string, kind?: "success" | "
       {current.target && <Fact k={current.targetLabel ?? "对象"}>{current.target}</Fact>}
       <Fact k="发出时间">{`${businessStamp(current.createdAt)}（${businessZone().label}）`}</Fact>
     </Facts>
-    <p><KeepText text={`${current.expiredNotFound ? "原申请已超过 24 小时，按原操作编号没有查到审批单" : "重试被拒绝不等于原操作没生效"}，${current.canReadAudit === false ? "请有审批查看权限的人核对。" : "可以到操作记录与审批核对。"}`} /></p>
-    <p><KeepText text="先核对原操作的结果再解除。解除只删掉本标签页里的这条记录：不撤销原操作，不进操作记录，也不算核查结案；重新提交时照常检查。" /></p>
+    <p><KeepText text={`${current.maskingConflict ? "文件模式和申请不符，系统没有交付这份文件" : current.expiredNotFound ? "原申请已超过 24 小时，按原操作编号没有查到审批单" : "重试被拒绝不等于原操作没生效"}，${current.canReadAudit === false ? "请有审批查看权限的人核对。" : "可以到操作记录与审批核对。"}`} /></p>
+    <p><KeepText text="先核实原操作的结果再解除。解除只删掉本标签页里的这条记录：不撤销原操作，不进操作记录，也不算核查结案；重新提交时照常检查。" /></p>
     <Check label="我已核实原操作的结果" checked={verified} onChange={(event) => setVerified(event.target.checked)} />
   </div>;
   return {

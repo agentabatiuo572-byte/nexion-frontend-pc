@@ -359,7 +359,7 @@ export default function FunnelPage() {
   const exportBlocked = !data ? (error ? "读取失败，重新读取后再导出" : "正在加载，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
   const headerActions = canExport ? (
     <span className="b3-pair" data-pair="">
-      <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四个步骤的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
+      <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四步的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
       <Button icon={<Download size={14} aria-hidden />} loading={exporting} disabledReason={exporting ? undefined : exportBlocked} onClick={() => void exportCohort()}>导出 CSV</Button>
     </span>
   ) : undefined;
@@ -375,7 +375,7 @@ export default function FunnelPage() {
       action={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>}
       onClear={() => { setExportError(""); setFilters({ cohort: ALL, phase: ALL, ref: ALL }); }}
       canClear={filtered}
-      sort={<span className="rd-filter-result">不自动刷新<Explain label="读取方式说明" content="改筛选或换走势的步骤会立即重新读取，读取时先显示上一次的结果。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}>
+      sort={<span className="rd-filter-result">不自动刷新<Explain label="加载方式说明" content="改筛选或换走势的步骤会立即重新加载，加载时先显示上一次的结果。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}>
       <FilterField label="注册批次">
         <Select aria-label="注册批次" value={isAll(filters.cohort) ? "" : filters.cohort} onChange={setFilter("cohort")}
           options={[{ value: "", label: "全部批次" }, ...options.cohorts.map((value) => ({ value, label: value === "SYSTEM" ? "系统默认" : value }))]} />

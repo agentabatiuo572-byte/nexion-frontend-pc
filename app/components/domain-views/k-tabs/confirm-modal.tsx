@@ -84,7 +84,8 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
         return;
       }
       if (cause instanceof ConfirmReadConflict) {
-        if (!cause.review?.preserveReason) setReason("");
+        // 能「加载最新」的冲突先锁住原理由，读到最新后再清（OP-97 第 4 步、OP-99）。
+        if (!cause.review) setReason("");
         setReadConflict(cause);
         if (!cause.review) setError(displayAdminReadError(cause));
         return;
@@ -104,12 +105,12 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
     if (!readConflict?.review || readingConflict) return;
     setReadingConflict(true);
     setError(null);
-    try { if (await readConflict.review.readLatest()) setReadConflict(null); }
+    try { if (await readConflict.review.readLatest()) { if (!readConflict.review.preserveReason) setReason(""); setReadConflict(null); } }
     catch (cause) {
       if (isPermissionDenied(cause)) { announcePermissionDenied(); onClose(); }
       else {
         if (cause instanceof ConfirmReadConflict) {
-          if (!cause.review?.preserveReason) setReason("");
+          if (!cause.review) setReason("");
           setReadConflict(cause);
           if (cause.review) return;
         }
@@ -125,7 +126,8 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
     try { await pendingRecovery.query(); }
     catch (cause) {
       if (cause instanceof ConfirmReadConflict) {
-        setReason(""); setReadConflict(cause);
+        setReason(cause.review ? reason : "");
+        setReadConflict(cause);
         if (!cause.review) setError(displayAdminError(cause));
       } else if (cause instanceof PendingConfirmRejected) {
         setReason(""); setError(displayAdminError(cause));
@@ -254,7 +256,7 @@ export function KConfirmModal({ req, onClose }: { req: ConfirmReq; onClose: () =
           />
           {surface && req.reason && policyReady && <span className="rd-reason-count">{reasonLength}/{reasonMax}</span>}
         </div>
-        {req.reason && policyReady && (surface ? !reasonOk && (attempted || reasonLeft) : true) && (
+        {req.reason && policyReady && (surface ? !reasonOk && !readConflict && (attempted || reasonLeft) : true) && (
           <div className={surface ? "rd-form-error" : "tiny k-confirm-count"} data-ok={reasonOk ? "" : undefined}>{reasonShort}</div>
         )}
       </div>

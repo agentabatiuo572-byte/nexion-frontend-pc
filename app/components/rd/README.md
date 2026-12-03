@@ -35,7 +35,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 | 区块标题、统计数字前的图标 | `IconTile`，`Panel`、`Stat` 传 `icon` 就有 | `icon-tile.tsx` |
 | 切不同内容 | `PageTabs`，整组放在一条底槽里；`useTabIds` 一处给 id，内容包 `role="tabpanel"`，页签和面板互相指向；`count` 写页签里要处理的数，0 弱化，读不到传「—」，数到上限传「50+」这类文字；数字只是数量、不是待办时传 `countTone: "neutral"`（中性色）；页签里面再分一层传 `level={2}`，下划线式（Ant Design Tabs 默认），和外层的底色块分得开 | `tabs.tsx` |
 | 筛同一张表、切时间窗 | `Segments`，整组放在一条底槽里，选中项是控件灰底 | `tabs.tsx` |
-| 表单里二选一、三选一（放在 `Field` 里，自带底槽和抬起的选中项） | `Segments` | `tabs.tsx` |
+| 提交业务操作时填的二选一、三选一 | `RadioGroup`（fieldset + legend + 原生单选，CP-59），字段名、必填星号、`help`、`error` 和 `Field` 一样；选项下要人留意的一句放 `FieldWarning` | `field.tsx` |
 | 次要内容收起来 | `Fold`，`summary` 必填；区块的「查看…」传 `actions` 放标题行右侧，每块最多一个；这组怎么算传 `explain`，不在折叠里铺长段落 | `fold.tsx` |
 | 看板里要处理的事 | `TodoList`、`TodoItem`，读不到用 `TodoFailed`；目标页不可达时不传 `href`，这一行照样提醒，不能点、没有箭头，`sub` 写该找谁 | `todo-list.tsx` |
 | 一块内容读取中、失败、空 | `BlockState`，折叠摘要里的失败传 `compact` 一行写完，重试是文字链；一个数字或一行读不到用 `InlineRetry`，同一个样子。重读时「重试」写「重试中…」、`aria-busy`，用 `aria-disabled` 不用原生 `disabled`，焦点留着；读完仍失败焦点回「重试」，读到了焦点交给 `afterRetryFocus` 指的标题；不传、或重读时这一块被换成别的占位，焦点交给还挂着的最近一层外框（`tabIndex=-1`），不掉到页面上。页面重读时最好让失败块留在原处写「重试中…」，别换成骨架。`InlineRetry` 的 `blocked` 是别的原因暂时不能点，文字不变 | `block-state.tsx` |
@@ -84,7 +84,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 | 几条线比走势，或要画目标线、事件线 | `TrendLines`，目标线传 `marks`，事件线传 `event` | `chart.tsx` |
 | 表格里看走向 | `Sparkline`，至少两个点才传，数值要在别处读到 | `chart.tsx` |
 | 并排两块 | `.rd-split` 放两个 `Panel`。看板里对等的两块等高，`data-even` 再等宽；左边选一行右边看详情的主从结构传 `data-detail`，高度跟内容走；左边填表、右边随填随算结果（余额调整的「批准后会怎样」）传 `data-detail` 加 `data-preview`，起始宽度 420、300，1024 也并排，结果不落到提交按钮下面，右栏高度跟内容走。放不下时按内容折成上下排，不写窗口宽度；主从结构给明细面板 `id`，点行后 `scrollIntoView` | `rd.css` |
-| 表单字段、勾选 | `Field`、`Check`、`CheckGroup`；页面上常驻表单的说明传 `explain`（标签旁的提示图标），填错的提示和描边在页面、弹窗、抽屉里都是橙黄（VS-107），修改框和抽屉里填写时要看的「怎么填」传 `help`；范围、字数传 `hint`，跟在字段名后面。rd 控件直接放就接上 `id` 和错误，别的控件用函数子项 | `field.tsx` |
+| 表单字段、勾选、单选 | `Field`、`Check`、`CheckGroup`、`RadioGroup`；值合法但要留意的一句用 `FieldWarning`（橙黄带图标，不挡提交）；页面上常驻表单的说明传 `explain`（标签旁的提示图标），填错的提示和描边在页面、弹窗、抽屉里都是橙黄（VS-107），修改框和抽屉里填写时要看的「怎么填」传 `help`；范围、字数传 `hint`，跟在字段名后面。rd 控件直接放就接上 `id` 和错误，别的控件用函数子项 | `field.tsx` |
 | 名称和值成对 | `KeyValues`；名称的解释传 `explain`，`sub` 只放数据 | `key-values.tsx` |
 | 一块内容的加载、空、失败、无权限 | `BlockState` | `block-state.tsx` |
 | 页内提示：待生效、结果未知、只读说明 | `Notice` | `block-state.tsx` |

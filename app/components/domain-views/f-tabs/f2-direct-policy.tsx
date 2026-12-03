@@ -2,28 +2,24 @@
 
 /**
  * F2 好友奖励政策：好友购买奖励的币种拆分和好友设备收益奖励是一组，一起提交审批、一起生效。
- * 草稿只在内存；放弃修改并刷新成功才重填。提交前重读政策核对两个版本，逻辑照旧。
+ * 草稿的编辑底稿随确认保留，直到显式读回成功。
  */
 import { F_APPROVAL_PERMISSION_NAMES, fApprovalPermissionText } from "@/lib/admin/f-approval-names";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Clock3, HandCoins, ShoppingCart, Smartphone } from "lucide-react";
-import { BlockState, Button, DiffList, Explain, Field, Notice, NumberInput, Panel, RatioBar, Segments, StatusTag, type DiffRow } from "@/app/components/rd";
+import { BlockState, Button, ConflictBar, DiffList, Explain, Field, Notice, NumberInput, Panel, RatioBar, Segments, StatusTag, type DiffRow } from "@/app/components/rd";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
-import { directReferralAmplifies, directReferralSplitIssue, directReferralSummary, validateDirectReferralUpdate, type DirectReferralPolicy, type DirectReferralUpdate } from "@/lib/admin/direct-referral-policy";
+import { directReferralAmplifies, directReferralDraftOf, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, rebaseDirectReferralDraft, validateDirectReferralUpdate, type DirectReferralPolicy, type DirectReferralUpdate } from "@/lib/admin/direct-referral-policy";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { Fact, Facts, f2Ranked, num, rangeText, type F2Confirm } from "./f2-shared";
+import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { stamp } from "./f2-shared";
 import type { FViewCtx } from "./types";
 import "./f2-direct-policy.css";
-
-const draftOf = (policy: DirectReferralPolicy): DirectReferralUpdate => ({
-  schemaVersion: 2, expectedVersion: policy.policyVersion, expectedSevenLayerRevision: policy.sevenLayerRevision,
-  purchaseSplit: { ...policy.purchaseSplit }, deviceEarning: { ...policy.deviceEarning },
-});
 
 const pct = (value: number) => Number.isFinite(value) ? `${num(value)}%` : "未填";
 const onOff = (on: boolean, off = "停用") => on ? "启用" : off;
@@ -45,9 +41,12 @@ function impactOf(before: DirectReferralPolicy, after: DirectReferralUpdate, spl
   return parts.join("；");
 }
 
-export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewCtx; openConfirm: (spec: F2Confirm) => void; continuation?: { original: FDomainAttempt; value: DirectReferralUpdate } }) {
+export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewCtx; openConfirm: (spec: F2Confirm | null) => void; continuation?: { original: FDomainAttempt; value: DirectReferralUpdate } }) {
   const policy = ctx.f2DirectPolicy;
-  const [draft, setDraft] = useState<DirectReferralUpdate | null>(() => continuation?.value ?? (policy ? draftOf(policy) : null));
+  const [baseline, setBaseline] = useState(policy);
+  const [draft, setDraft] = useState<DirectReferralUpdate | null>(() => continuation?.value ?? (policy ? directReferralDraftOf(policy) : null));
+  const [conflict, setConflict] = useState<F2DirectPolicyReadRequired>();
+  const [previous, setPrevious] = useState<DirectReferralPolicy>();
   const level2Now = policy?.deviceEarning.level2RatePct;
   const hasLevel2 = level2Now !== undefined;
   const level2 = draft?.deviceEarning.level2RatePct;
@@ -56,36 +55,73 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
   const range = ranked ? ctx.f2RankPurchaseRange : undefined;
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
   const submitted = !!ctx.f2PendingFor("f-direct-referral-policy");
-  useEffect(() => { if (!draft && policy) setDraft(draftOf(policy)); }, [draft, policy]);
+  useEffect(() => {
+    if (!draft && policy) {
+      setBaseline(policy);
+      setDraft(directReferralDraftOf(policy));
+    }
+  }, [draft, policy]);
   const allowed = ctx.can("network_f2_royalty_rate");
-  const busy = ctx.f2DirectPolicyLoading;
-  const stale = !!draft && !!policy && (draft.expectedVersion !== policy.policyVersion || draft.expectedSevenLayerRevision !== policy.sevenLayerRevision || (ctx.f2SevenLayerRevision !== null && ctx.f2SevenLayerRevision !== policy.sevenLayerRevision));
+  const canPropose = ctx.can("platform_a2_proposal_create") || ctx.can("platform_a2_write");
+  const busy = ctx.f2DirectPolicyLoading || ctx.f2Loading;
+  const stale = !!draft && !!policy && (!directReferralVersionMatches(policy, draft)
+    || (ctx.f2SevenLayerRevision !== null && ctx.f2SevenLayerRevision !== policy.sevenLayerRevision));
   const invalid = draft && policy ? validateDirectReferralUpdate(draft) || directReferralSplitIssue(policy, draft) : null;
-  const deviceChanged = !!draft && !!policy && (level2Changed
-    || JSON.stringify({ ...draft.deviceEarning, level2RatePct: undefined }) !== JSON.stringify({ ...policy.deviceEarning, level2RatePct: undefined }));
-  const changed = !!draft && !!policy && (JSON.stringify(draft.purchaseSplit) !== JSON.stringify(policy.purchaseSplit) || deviceChanged);
-  const disabled = !!ctx.f2WriteBlocked("f-direct-referral-policy") || !allowed || busy || !!ctx.f2DirectPolicyError || !policy || !draft || stale || !policy.sevenLayerEnabled;
+  const changed = !!draft && !!policy && directReferralHasChanges(policy, draft);
+  const disabled = !!ctx.f2WriteBlocked("f-direct-referral-policy") || !allowed || !canPropose || busy || !!ctx.f2DirectPolicyError
+    || !policy || !draft || !baseline || !!conflict || stale || !policy.sevenLayerEnabled;
   const reset = async () => {
     const latest = await ctx.refreshF2();
-    if (latest) setDraft(draftOf(latest));
+    if (!latest) return;
+    setBaseline(latest);
+    setDraft(directReferralDraftOf(latest));
+    setPrevious(undefined);
+    setConflict(undefined);
+  };
+  const readLatest = async (opened: DirectReferralPolicy, value: DirectReferralUpdate, code?: F2DirectPolicyReadRequired["conflict"]) => {
+    const owner = useAdminAuth.getState().session?.adminId;
+    const latest = await ctx.refreshF2();
+    if (!latest || owner === undefined || useAdminAuth.getState().session?.adminId !== owner
+      || (code === "DIRECT_REFERRAL_VERSION_CONFLICT" && latest.policyVersion <= value.expectedVersion)
+      || (code === "SEVEN_LAYER_REVISION_CONFLICT" && latest.sevenLayerRevision <= value.expectedSevenLayerRevision)) {
+      throw new Error("DIRECT_REFERRAL_POLICY_INVALID");
+    }
+    const merged = rebaseDirectReferralDraft(opened, value, latest);
+    if (!merged) throw new Error("DIRECT_REFERRAL_POLICY_INVALID");
+    setPrevious(opened);
+    setBaseline(latest);
+    setDraft(merged);
+    setConflict(undefined);
   };
   const ref = policy?.sevenLayerReference;
-  const rows = (before: DirectReferralUpdate | DirectReferralPolicy, after: DirectReferralUpdate): DiffRow[] => [
-    { key: "split", label: "好友购买奖励 · 币种拆分", before: onOff(before.purchaseSplit.enabled), after: onOff(after.purchaseSplit.enabled),
-      note: before.purchaseSplit.enabled && !after.purchaseSplit.enabled ? `关闭后好友购买奖励改回全额发 USDT，另按旧系数加发 UVT；USDT 占比增加 ${100 - before.purchaseSplit.usdtSharePct} 个百分点。` : undefined },
-    { key: "splitUsdt", label: "好友购买奖励 · USDT / UVT", before: `${pct(before.purchaseSplit.usdtSharePct)} / ${pct(100 - before.purchaseSplit.usdtSharePct)}`, after: `${pct(after.purchaseSplit.usdtSharePct)} / ${pct(100 - after.purchaseSplit.usdtSharePct)}` },
-    { key: "device", label: "好友设备收益奖励", before: onOff(before.deviceEarning.enabled), after: onOff(after.deviceEarning.enabled) },
-    { key: "deviceTotal", label: hasLevel2 ? "好友设备收益奖励 · 一级比例" : "好友设备收益奖励 · 总比例", before: pct(before.deviceEarning.totalRatePct), after: pct(after.deviceEarning.totalRatePct) },
-    ...(hasLevel2 ? [{ key: "deviceL2", label: "好友设备收益奖励 · 二级比例", before: `${before.deviceEarning.level2RatePct}%`, after: `${after.deviceEarning.level2RatePct}%` }] : []),
-    { key: "deviceUsdt", label: "好友设备收益奖励 · USDT / UVT", before: `${pct(before.deviceEarning.usdtSharePct)} / ${pct(100 - before.deviceEarning.usdtSharePct)}`, after: `${pct(after.deviceEarning.usdtSharePct)} / ${pct(100 - after.deviceEarning.usdtSharePct)}` },
-    { key: "deviceCool", label: "好友设备收益奖励 · 冷却", before: `${before.deviceEarning.coolingDays} 天`, after: `${after.deviceEarning.coolingDays} 天` },
-  ];
+  const rows = (before: DirectReferralPolicy, after: DirectReferralUpdate | DirectReferralPolicy): DiffRow[] => {
+    const l2 = (value?: string) => value === undefined ? "—" : `${num(f4Decimal(value) ?? value)}%`;
+    return [
+      { key: "split", label: "好友购买奖励 · 币种拆分", before: onOff(before.purchaseSplit.enabled), after: onOff(after.purchaseSplit.enabled),
+        note: before.purchaseSplit.enabled && !after.purchaseSplit.enabled ? `关闭后好友购买奖励改回全额发 USDT，另按旧系数加发 UVT；USDT 占比增加 ${100 - before.purchaseSplit.usdtSharePct} 个百分点。` : undefined },
+      { key: "splitUsdt", label: "好友购买奖励 · USDT / UVT", before: `${pct(before.purchaseSplit.usdtSharePct)} / ${pct(100 - before.purchaseSplit.usdtSharePct)}`, after: `${pct(after.purchaseSplit.usdtSharePct)} / ${pct(100 - after.purchaseSplit.usdtSharePct)}` },
+      { key: "device", label: "好友设备收益奖励", before: onOff(before.deviceEarning.enabled), after: onOff(after.deviceEarning.enabled) },
+      { key: "deviceTotal", label: hasLevel2 ? "好友设备收益奖励 · 一级比例" : "好友设备收益奖励 · 总比例", before: pct(before.deviceEarning.totalRatePct), after: pct(after.deviceEarning.totalRatePct) },
+      ...(before.deviceEarning.level2RatePct !== undefined || after.deviceEarning.level2RatePct !== undefined
+        ? [{ key: "deviceL2", label: "好友设备收益奖励 · 二级比例", before: l2(before.deviceEarning.level2RatePct), after: l2(after.deviceEarning.level2RatePct) }] : []),
+      { key: "deviceUsdt", label: "好友设备收益奖励 · USDT / UVT", before: `${pct(before.deviceEarning.usdtSharePct)} / ${pct(100 - before.deviceEarning.usdtSharePct)}`, after: `${pct(after.deviceEarning.usdtSharePct)} / ${pct(100 - after.deviceEarning.usdtSharePct)}` },
+      { key: "deviceCool", label: "好友设备收益奖励 · 冷却", before: `${before.deviceEarning.coolingDays} 天`, after: `${after.deviceEarning.coolingDays} 天` },
+    ];
+  };
+  const changes = baseline && previous ? [
+    ...rows(previous, baseline),
+    { key: "purchaseCooling", label: "购买冷却", before: num(previous.sevenLayerReference.coolingDays), after: num(baseline.sevenLayerReference.coolingDays) },
+    { key: "legacyNex", label: "第 1 层另发 UVT", before: num(previous.sevenLayerReference.legacyNexPerUsd), after: num(baseline.sevenLayerReference.legacyNexPerUsd) },
+    { key: "baseRate", label: "第 1 层比例", before: num(previous.sevenLayerReference.baseRatePct), after: num(baseline.sevenLayerReference.baseRatePct) },
+    { key: "policyVersion", label: "好友奖励政策版本", before: String(previous.policyVersion), after: String(baseline.policyVersion) },
+    { key: "sevenLayerRevision", label: "团队购买奖励规则版本", before: String(previous.sevenLayerRevision), after: String(baseline.sevenLayerRevision) },
+  ].filter(row => row.before !== row.after) : [];
   const submit = () => {
-    if (disabled || !draft || !policy || invalid || !changed) return;
+    if (disabled || !draft || !policy || !baseline || invalid || !changed) return;
     const value = structuredClone(draft), reference = policy.sevenLayerReference, l2After = value.deviceEarning.level2RatePct;
     const splitChanged = JSON.stringify(value.purchaseSplit) !== JSON.stringify(policy.purchaseSplit);
     const amplify = directReferralAmplifies(policy, value);
-    openConfirm({
+    const spec: F2Confirm = {
       draft: continuation?.original,
       slot: "f-direct-referral-policy",
       action: "好友奖励设置整组调整", title: "提交好友奖励政策", briefKind: "config", amplify, icon: "sliders", dialogClassName: "f2-confirm",
@@ -100,20 +136,32 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
       </Facts>,
       content: <div className="rd-stack">
         <DiffList rows={rows(policy, value)} restTitle="其余设置" />
-        {level2Changed && <p className="f2-diff-note">{value.deviceEarning.enabled && Number(l2After) > 0 ? `改后：好友的好友的设备每产生 100 USDT 收益，平台另给 ${l2After} USDT 等值，拆法和一级一样。` : !value.deviceEarning.enabled ? `好友设备收益奖励${policy.deviceEarning.enabled ? "改后停用" : "仍停用"}，二级比例 ${l2After}% 在启用后才发。` : "改后：好友的好友的设备收益不再另发奖励。"}</p>}
+        {level2Changed && <p className="f2-diff-note">{!(Number(l2After) > 0) ? "改后二级为 0：好友的好友的设备收益不另发奖励。" : value.deviceEarning.enabled ? `改后：好友的好友的设备每产生 100 USDT 收益，平台另给 ${l2After} USDT 等值，拆法和一级一样。` : `好友设备收益奖励${policy.deviceEarning.enabled ? "改后停用" : "仍停用"}，停用期间二级不发；启用后按 ${l2After}% 发。`}</p>}
       </div>,
       statedBrief: { impact: `另一位超级管理员批准后，${impactOf(policy, value, splitChanged)}；批准前按原政策执行，已经算好的不变。`, check: amplify ? "提交时和批准时各查一次兑付覆盖率，低于红线不能提交、批准时也不会执行；提交前重读政策，已被别人改过就不提交。" : "提交前重读一次政策，已被别人改过就不提交；批准时再核对一次。" },
       detail: `修改前：${directReferralSummary(policy)}。修改后：${directReferralSummary(value)}。（政策版本 ${policy.policyVersion}）`,
       coverageCheck: "提交时和批准时各查一次兑付覆盖率，低于红线不能提交、批准时也不会执行。", coverageLead: "这次修改会让平台多付好友奖励",
-      submit: (reason) => ctx.updateF2DirectPolicy(value, reason),
-    });
+      submit: async (reason) => {
+        try { await ctx.updateF2DirectPolicy(value, reason); }
+        catch (error) {
+          if (!(error instanceof F2DirectPolicyReadRequired)) throw error;
+          setConflict(error);
+          openConfirm({ ...spec, conflictReview: <ConflictBar message={error.message} onRead={async () => {
+            await readLatest(baseline, value, error.conflict);
+            openConfirm(null);
+          }} /> });
+          throw error;
+        }
+      },
+    };
+    openConfirm(spec);
   };
   const setRule = <K extends "purchaseSplit" | "deviceEarning">(key: K, patch: Partial<DirectReferralUpdate[K]>) => draft && setDraft({ ...draft, [key]: { ...draft[key], ...patch } });
   const numberOf = (raw: string) => raw === "" ? NaN : Number(raw);
   const lock = disabled || submitted;
   const lockReason = ctx.f2WriteBlocked("f-direct-referral-policy") ?? (!allowed ? "只能查看：改好友奖励政策需有「团队奖励比例」权限"
-    : busy ? "正在加载" : ctx.f2DirectPolicyError ? "政策没读到，先刷新" : !policy?.sevenLayerEnabled ? "整体结算启用后才能改"
-      : stale ? "政策刚被别人改过，先放弃修改并刷新" : submitted ? "已提交，等另一位超级管理员批准" : invalid ?? (!changed ? "还没有改动" : undefined));
+    : !canPropose ? ADMIN_ERROR_MESSAGES.ADMIN_PERMISSION_DENIED : busy ? "正在加载" : ctx.f2DirectPolicyError ? "政策没读到，先刷新" : !policy?.sevenLayerEnabled ? "整体结算启用后才能改"
+      : (stale || conflict) ? ADMIN_ERROR_MESSAGES.DIRECT_REFERRAL_VERSION_CONFLICT : submitted ? "已提交，等另一位超级管理员批准" : invalid ?? (!changed ? "还没有改动" : undefined));
 
   const share = (key: "purchaseSplit" | "deviceEarning", label: string) => draft && <>
     <div className="f2-pair">
@@ -146,7 +194,11 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
               {policy && !policy.sevenLayerEnabled && <Notice tone="neutral" title="整体结算启用后才能改">现在只能查看；启用后刷新页面即可修改。</Notice>}
               {policy && !policy.configured && <Notice tone="neutral" title="还没设置">下面的数字是默认占位，不代表正在生效；好友购买奖励现在不拆分，按第 1 层的 UVT 系数仍可能另发 UVT。</Notice>}
               {policy?.nexUsdtPrice === null && <Notice tone="warn" title="UVT 价格读不到">开了拆分的奖励，USDT 和 UVT 会一起等价格恢复后再算，不会先发 USDT。</Notice>}
-              {stale && <Notice tone="warn" title="政策刚被别人改过">你填的内容还在。点「放弃修改并刷新」读最新的政策后重新填写。</Notice>}
+              {(stale || conflict) && baseline && draft && <Notice tone="warn">
+                <ConflictBar message={conflict?.message ?? ADMIN_ERROR_MESSAGES.DIRECT_REFERRAL_VERSION_CONFLICT}
+                  onRead={() => readLatest(baseline, draft, conflict?.conflict)} />
+              </Notice>}
+              {changes.length > 0 && <DiffList rows={changes} restTitle="其余设置" />}
               {submitted && <Notice tone="warn" title={<>已提交，等另一位超级管理员批准<StatusTag tone="warn" icon={Clock3}>待审批</StatusTag></>}
                 action={ctx.can("platform_a2_read") ? <Link className="rd-link" href="/platform/audit">去操作记录与审批查看 →</Link> : undefined}>
                 批准前仍按原政策执行，批准后点页头「刷新」看新政策。这组在批准前锁住。

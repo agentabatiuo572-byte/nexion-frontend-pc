@@ -18,6 +18,7 @@ import { f5ProposalRecovery, type F5ConfirmationSnapshot } from "@/lib/admin/f5-
 import { f5AnomalyRecovery } from "@/lib/admin/f5-anomaly-write";
 import { f5ExportRecovery, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { RETRY_REJECTED_STATUS } from "@/lib/admin/retry-rejected";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { F5CommissionEvent, F5CommissionQuery } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
@@ -294,7 +295,8 @@ export type F5RecoveryRow = {
   change: ReactNode;
   /** 本机保存原请求的时间（毫秒）。 */
   submittedAt?: number;
-  state: "unknown" | "pending" | "expired" | "settled";
+  /** rejected：按原编号重试被后端明确拒绝，要核实后解除（OP-152）。 */
+  state: "unknown" | "rejected" | "pending" | "expired" | "settled";
   /** 直接保存（异常预警标准）：没有审批单，提示不能说审批单。 */
   direct?: boolean;
   exportOperation?: boolean;
@@ -307,16 +309,17 @@ export function F5RecoveryNotice({ rows }: { rows: readonly F5RecoveryRow[] }) {
   const timed = rows.some((row) => row.submittedAt !== undefined);
   const tag = ({ state, direct, exportOperation }: F5RecoveryRow) => state === "unknown"
     ? <StatusTag tone="warn" icon={CircleHelp} explain={exportOperation
-      ? "提交时没收到下载结果。原请求保存完整时，24 小时内可按原操作重试。"
+      ? "提交时没收到下载结果。原操作保存完整时，24 小时内可以按原操作重试。"
       : direct
-      ? "提交时没收到结果。先核对原操作回执；明确查无后，才可以在 24 小时内按原操作重试。"
-      : "提交时没收到结果，可能已经建了审批单。先查询原操作；24 小时内也可以按原操作重试，系统认得出是同一次提交，不会建第二张。"}>结果未知</StatusTag>
+      ? "提交时没收到结果。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试。"
+      : "提交时没收到结果，可能已经建了审批单。先查询原操作；明确查不到后，才可以在 24 小时内按原操作重试，不会建第二张。"}>结果未知</StatusTag>
+    : state === "rejected" ? <StatusTag tone={RETRY_REJECTED_STATUS.tone} icon={CircleSlash}>{RETRY_REJECTED_STATUS.label}</StatusTag>
     : state === "settled" ? <StatusTag tone="neutral">未执行</StatusTag>
     : state === "pending"
       ? <StatusTag tone="warn" icon={Clock3} explain={`等${APPROVER}在「操作记录与审批」批准。批准前这笔奖励不变，同一对象不能再提交别的处置。`}>待审批</StatusTag>
       : <StatusTag tone="neutral" icon={Hourglass} explain={RETRY_EXPIRED_TEXT}>已过期</StatusTag>;
   return (
-    <Notice tone="warn" title={<>{recoveryTitle(rows.filter((row) => row.state === "unknown" || row.state === "expired").length, rows.filter((row) => row.state === "pending").length, rows.filter((row) => row.state === "settled").length)}<Explain label="原操作怎么处理" content="这里列还没处理完的处置：结果未知的、在等审批的、确认没执行的。有结论前不要换个办法重做同一件事。" /></>}>
+    <Notice tone="warn" title={<>{recoveryTitle(rows.filter((row) => row.state === "unknown" || row.state === "rejected" || row.state === "expired").length, rows.filter((row) => row.state === "pending").length, rows.filter((row) => row.state === "settled").length)}<Explain label="原操作怎么处理" content="这里列还没处理完的处置：结果未知的、在等审批的、确认没执行的。有结论前不要换个办法重做同一件事。" /></>}>
       <ul className="f5-recovery" aria-label="还没处理完的处置">
         {rows.map((row) => (
           <li key={row.key} data-recovery-state={row.state}>

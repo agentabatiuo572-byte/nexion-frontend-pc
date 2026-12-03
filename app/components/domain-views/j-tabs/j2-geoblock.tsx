@@ -423,7 +423,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
       summary="按来访地区封锁 App，或只拦资金和奖励类操作。"
       actions={actionsSlot}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 读取（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时读取，不自动更新；改完会自动重读一次。" /></span>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动更新；改完会自动重读一次。" /></span>}
         {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
       </span>}
       readOnly={readOnly ? <>你只能查看 <Explain label="只读说明" content="改名单、改入口规则、切换识别源和应急批量封锁各要对应的权限，请联系超级管理员。" /></> : undefined}

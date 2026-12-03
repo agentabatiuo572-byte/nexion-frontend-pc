@@ -78,6 +78,7 @@ export function Stat({ label, value, unit, sub, tone, icon, iconTone, lead, expl
 }) {
   const zero = typeof value === "number" ? value === 0 : typeof value === "string" && ZERO.test(value.trim());
   const words = !zero && typeof value === "string" && !/\d/.test(value);
+  const showUnit = unit && !(typeof value === "string" && value.trim() === "—");
   const big = lead && !zero && !words;
   const now = selected && selectedText ? <span className="rd-stat-now">{selectedText}</span> : null;
   return (
@@ -92,7 +93,7 @@ export function Stat({ label, value, unit, sub, tone, icon, iconTone, lead, expl
           {explain && <Explain label={typeof label === "string" ? `${label}的口径` : "数字口径"} content={explain} side="top" align="start" />}
           {!head && now}
         </div>
-        <div className="rd-stat-value" data-tone={tone} data-zero={zero ? "" : undefined} data-words={words ? "" : undefined}>{value}{unit && <span className="rd-stat-unit">{unit}</span>}</div>
+        <div className="rd-stat-value" data-tone={tone} data-zero={zero ? "" : undefined} data-words={words ? "" : undefined}>{value}{showUnit && <span className="rd-stat-unit">{unit}</span>}</div>
         {sub && <div className="rd-stat-sub">{sub}</div>}
       </div>
       {children && <div className="rd-stat-extra">{children}</div>}

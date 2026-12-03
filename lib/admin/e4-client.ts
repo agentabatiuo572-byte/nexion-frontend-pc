@@ -1,5 +1,5 @@
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
-import { parseE4OrderPage } from "@/lib/admin/e456-overview-contract";
+import { parseE4OrderPage, validateE4OrderIdentity, type E4OrderIdentity } from "@/lib/admin/e456-overview-contract";
 import { operatorSkuLabel } from "@/lib/admin/e-operator-display";
 import { parseE4MoneyJson, readE4Money } from "./e4-refund-amount";
 
@@ -9,7 +9,7 @@ export interface E4PendingApproval {
   submittedAt: string | null;
 }
 
-export interface E4Order {
+export interface E4Order extends E4OrderIdentity {
   id: string;
   user: string;
   sku: string;
@@ -35,7 +35,7 @@ interface PageResult<T> {
   records?: T[] | null;
 }
 
-interface BackendOrder {
+interface BackendOrder extends E4OrderIdentity {
   orderNo: string;
   userNo: string;
   skuId?: string | null;
@@ -235,6 +235,9 @@ function fromOrder(order: BackendOrder): E4Order {
   return {
     id: order.orderNo,
     user: order.userNo,
+    nickname: order.nickname,
+    supportAdvisorName: order.supportAdvisorName,
+    supportAdvisorAccount: order.supportAdvisorAccount,
     sku: operatorSkuLabel(order).replace(/×(\d+)/gu, " × $1"),
     amt: readE4Money(order.amount),
     refundAmountUsdt: readE4Money(order.refundAmountUsdt),
@@ -285,6 +288,7 @@ export async function fetchE4Orders(query: E4OrderQuery = {}) {
 
 export async function fetchE4OrderDetail(orderId: string): Promise<E4OrderDetail> {
   const detail = await e4Request<BackendOrderDetail>(`/orders/${encodeURIComponent(orderId)}`);
+  validateE4OrderIdentity(detail.order, "E4_ORDER_DETAIL_CONTRACT_INVALID");
   // 成功响应中的运行态也可能未知，不能用金额解析的旧默认值 0 掩盖它。
   let refundImpact: E4RefundImpact | null = null;
   if (detail.refundImpact != null) {

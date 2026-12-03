@@ -134,7 +134,7 @@ export function mapCourseLanguages(form: CourseForm, required: readonly Operatin
 
 type Missing = { key: string; text: string; need?: boolean };
 function courseRewardRangeError(spec: CourseSpec): string {
-  return `课程奖励须在 ${spec.rewardMin}–${spec.rewardMax} UVT 范围内，请填写有效金额后提交。`;
+  return `课程奖励须在 ${spec.rewardMin}–${spec.rewardMax} UVT 范围内，请修改奖励。`;
 }
 
 function courseRewardPrecisionError(value: string | undefined): string | undefined {

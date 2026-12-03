@@ -16,8 +16,8 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canSendF1Proposal, canRetryF1Proposal, f1ProposalRecovery, F1_PROPOSAL_LOOKUP_FIRST, isF1PayoutSlot } from "@/lib/admin/f1-approval";
-import { canRetryF1PolicyProposal, f1ConditionLabels, formatF1ExactAmount, isF1PolicyInFlight, f1PolicyInitialForm, originalF1Policy, listF1PolicyOperations, queryF1PolicyOperation, releaseF1PolicyProposal, type F1PolicyEditor, type F1PolicyDraft, type F1PolicyReward } from "@/lib/admin/f1-policy-change";
-import { compareDecimal, F1_BENEFIT_NAMES, isF1BenefitField, ratePct } from "@/lib/admin/f1-rank-benefit";
+import { canRetryF1PolicyProposal, f1ConditionLabels, formatF1ExactAmount, isF1PolicyInFlight, f1PolicyInitialForm, f1PolicyEdits, equalF1PolicyValue, originalF1Policy, listF1PolicyOperations, queryF1PolicyOperation, releaseF1PolicyProposal, type F1PolicyEditor, type F1PolicyDraft, type F1PolicyReward } from "@/lib/admin/f1-policy-change";
+import { F1_BENEFIT_NAMES, isF1BenefitField, ratePct } from "@/lib/admin/f1-rank-benefit";
 import { isF1RankHowInFlight, pendingF1RankHow, queryF1RankHow } from "@/lib/admin/f1-rank-how-save";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { f1RewardPolicyLabel } from "./f1-policy-confirm";
@@ -82,7 +82,7 @@ function rewardLabel(reward: F1PolicyReward | undefined, ctx: FViewCtx) {
   return f1RewardPolicyLabel({ id: "", type: reward.type, amountText: reward.amount, voucherId: reward.voucherId, skuId: reward.skuId, custom: reward.custom }, ctx);
 }
 
-export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continueOrdinary }: { ctx: FViewCtx; onOpenPolicy: (editor: F1PolicyEditor, draft?: F1PolicyDraft) => void; onRankHowChecked: () => void; continueOrdinary: (record: FDomainAttempt) => void }) {
+export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continueOrdinary, policyLock }: { ctx: FViewCtx; onOpenPolicy: (editor: F1PolicyEditor, draft?: F1PolicyDraft) => void; onRankHowChecked: () => void; continueOrdinary: (record: FDomainAttempt) => void; policyLock: (rank: string) => string | undefined }) {
   const proposalDrafts = useFReconfirmations("F1");
   const policyDrafts = useFReconfirmations("f1-policy");
   const session = useAdminAuth((state) => state.session);
@@ -168,16 +168,13 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
         if (source.field === "purchaseL1Rate" || source.field === "purchaseL2Rate") form.value = ratePct(source.row[source.field]) ?? "";
         return form;
       };
-      const writable = ready && !!latest && session.authorities.includes("network_f1_write")
-        && !ctx.f1ApprovalRanks.includes(editor.row.v)
-        && !listF1PolicyOperations(owner).some(item => item.fingerprint === record.fingerprint);
+      const writable = ready && !!latest && session.authorities.includes("network_f1_write");
       const field = editor.field;
       const name = `${editor.row.v} · ${field ? isF1BenefitField(field) ? F1_BENEFIT_NAMES[field] : CONDITION_NAME[field] : "晋级奖励"}`;
       const change = field ? thresholdText(field, original.form.value) : rewardLabel(original.values.reward, ctx);
       rows.push({ key: record.commandKey, name, change, submittedAt: record.createdAt, state: "settled", direct: !original.approval,
-        actions: writable && latest ? <Button size="sm" onClick={() => onOpenPolicy(latest, {
-          record, form: rebaseFValues(initial(editor), original.form, initial(latest), (a, b, key) =>
-            a.trim() === b.trim() || (key === "value" || key === "amount") && compareDecimal(a, b) === 0),
+        actions: writable && latest ? <Button size="sm" disabledReason={policyLock(editor.row.v)} onClick={() => onOpenPolicy(latest, {
+          record, form: rebaseFValues(initial(editor), f1PolicyEdits(editor, original.form), initial(latest), equalF1PolicyValue),
         })}>继续修改</Button> : "请核对当前等级、奖励和操作权限",
       });
     } catch { policyBroken = true; }
@@ -185,7 +182,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
 
   const howSave = pendingF1RankHow(owner);
   if (howSave && !isF1RankHowInFlight(owner)) rows.push({
-    key: howSave.commandKey, name: `App 等级说明 · ${howSave.document.status === "PUBLISHED" ? "保存并发布" : "保存草稿"}`,
+    key: howSave.commandKey, name: `App 等级说明 · ${howSave.document.status === "PUBLISHED" ? "发布" : "保存草稿"}`,
     // 1024 下这格窄：版本号和「· N 种语言」各自整段换行，不留两个字的孤行。
     change: <KeepText text={`版本号 ${howSave.document.version || "—"} · ${Object.keys(howSave.document.locales).length} 种语言`} phrases={[`版本号 ${howSave.document.version || "—"}`, `· ${Object.keys(howSave.document.locales).length} 种语言`]} />,
     submittedAt: howSave.createdAt, state: isRetryExpired(howSave) ? "expired" : "unknown", direct: true,

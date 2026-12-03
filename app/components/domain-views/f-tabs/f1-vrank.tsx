@@ -22,6 +22,7 @@ import {
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
+import { canProposeF1RankOverride } from "@/lib/admin/f1-approval";
 import { f1ConditionLabels, listF1PolicyOperations, pendingF1Policy, type F1ConditionField, type F1PolicyDraft, type F1PolicyEditor } from "@/lib/admin/f1-policy-change";
 import { fetchUserProfilesPage } from "@/lib/admin/user360-client";
 import { isF1BenefitField } from "@/lib/admin/f1-rank-benefit";
@@ -76,7 +77,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const owner = useAdminAuth((state) => state.session?.adminId);
   const canWrite = ctx.can("network_f1_write");
   const canProtect = ctx.can("network_f1_permanent_protection");
-  const canPromote = ctx.can("network_f1_promote_user");
+  const canPromote = useAdminAuth(({ session }) => !!session && canProposeF1RankOverride(session.authorities));
   const canReissue = ctx.can("network_f1_reward_reissue");
   const canReverse = ctx.can("network_f1_reward_reverse");
   const ids = useTabIds();
@@ -90,10 +91,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const settledPolicies = useFReconfirmations("f1-policy");
   const [confirm, setConfirm] = useState<F1Confirm | null>(null);
   const v8Review = ctx.v8Review;
-  const canApproveV8 = useAdminAuth(({ session }) => !!session
-    && session.authorities.includes("network_f1_promote_user")
-    && session.authorities.includes("platform_a2_write"));
-  const canWithdrawV8 = useAdminAuth(({ session }) => !!session && canApproveV8
+  const canWithdrawV8 = useAdminAuth(({ session }) => !!session && canPromote
     && canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit"));
   const salaryPresent = ctx.f1SalaryFieldPresent === true;
   const salaryTabAvailable = ctx.f1SalaryFieldPresent !== false;
@@ -129,6 +127,10 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     ...ctx.f1ApprovalRanks,
     ...policyOperations.filter(record => record.ticket?.status === "pending").map(record => record.original.values.rank),
   ]);
+  const rowPending = (rank: string) => policyOperations.filter(item => !item.ticket && item.original.values.rank === rank).length;
+  const policyLock = (rank: string) => pendingApprovalRanks.has(rank) ? "等审批结果：批准、驳回或撤回后再改"
+    : ctx.f1Loading || ctx.f1Error ? "请先成功重新读取会员等级。"
+    : rowPending(rank) ? "这一级有结果未知的原操作，请先查询原操作。" : undefined;
   const readOnly = !(canWrite || canProtect || canPromote || canReissue || canReverse)
     ? "你只能查看；这个账号没有修改等级、发起审批或处理奖励的权限。" : undefined;
   const header = (
@@ -214,7 +216,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       openTitles(original, rebaseFValues(before, intended, latest, (a, b) => a.trim() === b.trim()));
     }
   }
-  const recovery = <F1RecoveryNotice ctx={ctx} continueOrdinary={continueOrdinary}
+  const recovery = <F1RecoveryNotice ctx={ctx} continueOrdinary={continueOrdinary} policyLock={policyLock}
     onOpenPolicy={(editor, draft) => { setPolicyDraft(draft); setPolicyEditor(editor); }}
     onRankHowChecked={() => setHowEpoch((value) => value + 1)} />;
 
@@ -271,6 +273,8 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     { value: "howto" as const, label: "App 等级说明" },
   ];
   const v8Ready = typeof v8Count === "number" && v8Count > 0 && view !== "v8";
+  const membershipError = ctx.f1Error && <Notice tone="danger" title="会员等级加载失败"
+    action={<Button size="sm" onClick={() => void ctx.refreshF1Membership()}>重试</Button>}>{ctx.f1Error}</Notice>;
 
   const tabBar = <>
     <div className="f1-tabs-row"><PageTabs label="团队等级晋升" value={view} items={tabs} onChange={setView} ids={ids} /></div>
@@ -291,12 +295,12 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
             <Panel title="九级阶梯"><BlockState state="empty" title="还没有建立会员等级" detail="有修改权限的同事可以发起首次配置，另一位超级管理员批准后这里才会出现九级。" /></Panel></>;
     if (!ctx.f1Error && !ctx.f1Loading) return <div className="f1-page">{header}{body}{dialogs}</div>;
     return <div className="f1-page">{header}
-      {view === "v8" || view === "salary" ? recovery : null}
+      {view === "v8" || view === "salary" || view === "promotions" ? recovery : null}
       {tabBar}
       <div {...ids.panel(view)} className="f1-view">
-        {view === "v8" && v8Review ? <F1V8Review ctx={ctx} state={v8Review} v8={undefined} canApprove={canApproveV8} onApprove={openV8Approve} />
+        {view === "v8" && v8Review ? <F1V8Review ctx={ctx} state={v8Review} v8={undefined} canApprove={canPromote} onApprove={openV8Approve} />
           : view === "salary" ? <F1SalaryClaims ctx={ctx} rows={rows} />
-            : view === "promotions" ? <F1PromotionHistory ctx={ctx} rows={rows} canPromote={false} onOverride={() => {}} />
+            : view === "promotions" ? <>{membershipError}<F1PromotionHistory ctx={ctx} rows={rows} canPromote={false} onOverride={() => {}} /></>
               : view === "payouts" ? <F1PayoutHistory ctx={ctx} rows={rows} canReissue={false} canReverse={false} openConfirm={setConfirm} />
                 : view === "howto" ? <F1RankHow key={howEpoch} ladder={rows} toast={ctx.toast} onPendingChange={() => setRecoveryEpoch(value => value + 1)} /> : body}
       </div>
@@ -334,8 +338,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     try { return pendingF1Policy(owner, { ...editor, valuation: ctx.f1RewardValuation }) ?? undefined; }
     catch { return undefined; }
   };
-  const rowPending = (row: F1VRankRow) => policyOperations.filter(item => !item.ticket && item.original.values.rank === row.v).length;
-  const pendingByRow = Object.fromEntries(rows.map((row) => [row.v, rowPending(row)]));
+  const pendingByRow = Object.fromEntries(rows.map((row) => [row.v, rowPending(row.v)]));
   const pendingTotal = Object.values(pendingByRow).reduce((sum, n) => sum + n, 0);
   const openOriginals = pendingTotal + ctx.f1Proposals.filter((item) => item.ticket?.status !== "pending").length + (owner !== undefined && pendingF1RankHow(owner) ? 1 : 0);
 
@@ -433,10 +436,10 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
 
   const openThreshold = (row: F1VRankRow, field: F1ConditionField) => setPolicyEditor({ row, action: "threshold", field, valuation: ctx.f1RewardValuation });
   const detail = <RankDetail row={selected} rows={rows} ctx={ctx} rewards={rewardsOf(selected.v)} title={titlesByLevel[selected.v] && titlesByLevel[selected.v] !== selected.v ? titlesByLevel[selected.v] : ""}
-    panel={ladderIds.panel(selected.v)} canWrite={canWrite} pendingOf={pendingOf} hasPendingApproval={pendingApprovalRanks.has(selected.v)} hasUnknownOperation={rowPending(selected) > 0}
+    panel={ladderIds.panel(selected.v)} canWrite={canWrite} pendingOf={pendingOf} hasPendingApproval={pendingApprovalRanks.has(selected.v)} lock={policyLock(selected.v)}
     onThreshold={openThreshold} onBenefit={(field) => setPolicyEditor({ row: selected, action: "threshold", field, valuation: ctx.f1RewardValuation })}
     onGoV8={v8Review ? () => setView("v8") : undefined} salaryPresent={salaryPresent}
-    onReward={(action, reward) => setPolicyEditor({ row: selected, action, reward, valuation: ctx.f1RewardValuation })}
+    onReward={(action, reward, recoveryCommandKey) => setPolicyEditor({ row: selected, action, reward, valuation: ctx.f1RewardValuation, recoveryCommandKey })}
     />;
 
   const leadership = ctx.leadership;
@@ -535,11 +538,25 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
 
   const skipsOverrideCoverage = (values: BusinessFormValue) => values.targetV === "V8" && values.direction === "promote";
   const openOverride = (draft?: FDomainAttempt, initial?: BusinessFormValue) => {
+    if (!canPromote || ctx.f1Loading || ctx.f1Error) return;
     overrideRead.current += 1;
     const fixedUser = draft && initial?.userId;
     const fixedDirection = draft && initial?.direction;
     let currentRank: string | undefined;
     const proposalSlot = (values?: BusinessFormValue) => `f-vrank-override:${fixedUser ?? values?.userId?.trim() ?? ""}`;
+    const v7 = rows.find((row) => row.v === "V7"), v8 = rows.find((row) => row.v === "V8");
+    // 读到现在是 V7、选了升到 V8 时，和 V8 审核通过框一样列好友购买奖和月薪的前后值；这页读不到的写未知（ST-45），批准框按冻结的 V7 读数显示（OP-69）。
+    const rankFacts = (rankText: string, rank?: string) => (_value?: string, values?: BusinessFormValue) => {
+      const rankFact = <Fact k="现在的等级">{rankText}</Fact>;
+      if (rank !== "V7" || values?.targetV !== "V8" || values.direction !== "promote") return <Facts>{rankFact}</Facts>;
+      const ratesKnown = [v7?.purchaseL1Rate, v8?.purchaseL1Rate, v7?.purchaseL2Rate, v8?.purchaseL2Rate].every((value) => ratePct(value));
+      const salaryKnown = !!v7?.monthlySalaryUsdt?.trim() && !!v8?.monthlySalaryUsdt?.trim();
+      return <Facts>
+        <V8PromotionFacts v7={v7} v8={v8}>{rankFact}</V8PromotionFacts>
+        {!ratesKnown && <Fact k="好友购买奖励">未知</Fact>}
+        {!salaryKnown && <Fact k="月薪">未知</Fact>}
+      </Facts>;
+    };
     /** 读到了现在的等级，就当场挡住同级和方向相反的目标；没读到由批准时核对。 */
     const rankIssue = (values: BusinessFormValue) => {
       if (values.direction === "rollback" && values.targetV === "V8") return "V8 是最高等级，不能降级到 V8。";
@@ -555,7 +572,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       const userId = values.userId?.trim() ?? "";
       currentRank = undefined;
       const readable = /^[1-9]\d*$/.test(userId) && Number.isSafeInteger(Number(userId)) && ctx.can("user_c1_read");
-      setConfirm(current => current?.proposalSlot === proposalSlot ? { ...current, facts: <Facts><Fact k="现在的等级">{readable ? "正在加载…" : "这页读不到；批准时按当时的等级核对方向"}</Fact></Facts> } : current);
+      setConfirm(current => current?.proposalSlot === proposalSlot ? { ...current, facts: rankFacts(readable ? "正在加载…" : "这页读不到；批准时按当时的等级核对方向") } : current);
       let rank: string | undefined;
       if (readable) {
         try {
@@ -568,7 +585,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       if (overrideRead.current === request) {
         currentRank = rank;
         setConfirm(current => current?.proposalSlot === proposalSlot ? { ...current,
-          facts: <Facts><Fact k="现在的等级">{rank ?? "这页读不到；批准时按当时的等级核对方向"}</Fact></Facts>,
+          facts: rankFacts(rank ?? "这页读不到；批准时按当时的等级核对方向", rank),
         } : current);
       }
     };
@@ -582,7 +599,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       effect: <StatusTag tone="progress" filled explain={`${VRANK_APPROVER}（还要有审批批准权限）在「操作记录与审批」批准后才执行；批准前这位用户的等级不变。`}>批准后生效</StatusTag>,
       coverageLead: "升级会按目标等级的奖励模板发奖，可能让平台多付钱",
       coverageCheck: "批准执行时按目标等级发奖励，发资金奖励前检查兑付覆盖率。",
-      facts: <Facts><Fact k="现在的等级">这页读不到；批准时按当时的等级核对方向</Fact></Facts>,
+      facts: rankFacts("这页读不到；批准时按当时的等级核对方向"),
       statedBrief: (value) => {
         if (!value.direction || !value.targetV) return {
           impact: "先选调整方向和目标等级，选好后这里写批准后会怎样。",
@@ -652,9 +669,9 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
           {ctx.f1Error && <Notice tone="danger" title="刚才重新读取失败，下面是上一次读到的内容" action={<Button size="sm" onClick={() => void ctx.refreshF1Membership()}>重试</Button>}>{ctx.f1Error}</Notice>}
           {ladder}{detail}{shared}
         </>}
-        {view === "v8" && v8Review && <F1V8Review ctx={ctx} state={v8Review} v8={rows.find((row) => row.v === "V8")} canApprove={canApproveV8} onApprove={openV8Approve} />}
+        {view === "v8" && v8Review && <F1V8Review ctx={ctx} state={v8Review} v8={rows.find((row) => row.v === "V8")} canApprove={canPromote} onApprove={openV8Approve} />}
         {view === "salary" && <F1SalaryClaims ctx={ctx} rows={rows} />}
-        {view === "promotions" && <F1PromotionHistory ctx={ctx} rows={rows} canPromote={canPromote} onOverride={() => openOverride()} />}
+        {view === "promotions" && <>{membershipError}<F1PromotionHistory ctx={ctx} rows={rows} canPromote={canPromote} onOverride={() => openOverride()} /></>}
         {view === "payouts" && <F1PayoutHistory ctx={ctx} rows={rows} canReissue={canReissue} canReverse={canReverse} openConfirm={setConfirm} />}
         {view === "howto" && <F1RankHow key={howEpoch} ladder={rows} toast={ctx.toast} onPendingChange={() => setRecoveryEpoch(value => value + 1)} />}
       </div>
@@ -665,7 +682,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
 }
 
 /** 选中一级的详情：上排晋升条件 | 等级权益，下排晋级奖励 | 这一级的其他设置（画板 A1、A5）。 */
-function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf, hasPendingApproval, hasUnknownOperation, onThreshold, onBenefit, onReward, onGoV8, salaryPresent }: {
+function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf, hasPendingApproval, lock, onThreshold, onBenefit, onReward, onGoV8, salaryPresent }: {
   row: F1VRankRow;
   rows: F1VRankRow[];
   ctx: FViewCtx;
@@ -673,12 +690,12 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
   title: string;
   panel: { id: string; role: "tabpanel"; "aria-labelledby": string };
   canWrite: boolean;
-  pendingOf: (editor: Omit<F1PolicyEditor, "valuation">) => unknown;
+  pendingOf: (editor: Omit<F1PolicyEditor, "valuation">) => ReturnType<typeof pendingF1Policy>;
   hasPendingApproval: boolean;
-  hasUnknownOperation: boolean;
+  lock?: string;
   onThreshold: (row: F1VRankRow, field: F1ConditionField) => void;
   onBenefit: (field: F1BenefitField) => void;
-  onReward: (action: "reward_add" | "reward_update" | "reward_remove", reward?: OpsVRankRewardItem) => void;
+  onReward: (action: "reward_add" | "reward_update" | "reward_remove", reward?: OpsVRankRewardItem, recoveryCommandKey?: string) => void;
   onGoV8?: () => void;
   salaryPresent: boolean;
 }) {
@@ -691,12 +708,6 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
   const canOpenA2 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/platform/audit"));
   const legCount = row.legCount ?? "0";
   const legBroken = Number(legCount) > 0 && (row.legRank ?? "NONE") === "NONE";
-  // 这一级有待审批单：条件、权益、晋级奖励同一个审批锁，按钮都禁用并写原因（B83 同一套锁）。
-  const lock = hasPendingApproval ? "等审批结果：批准、驳回或撤回后再改"
-    : ctx.f1Loading || ctx.f1Error ? "请先成功重新读取会员等级。"
-    : hasUnknownOperation
-      ? "这一级有结果未知的原操作，请先查询原操作。" : undefined;
-
   const single = (field: "selfBuy" | "teamGv" | "directRefs", source: F1VRankRow | undefined) => {
     const raw = source?.[field];
     if (raw === undefined) return undefined;
@@ -724,7 +735,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
     );
   };
   const numeric = (raw: string | undefined) => raw !== undefined && /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : 0;
-  const unknownTag = <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。点「查看原操作」查询或按原操作重试。">结果未知</StatusTag>;
+  const unknownTag = <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果，可能已经生效或已建审批单。点「查看原操作」先查询；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>;
   const evalWhen = top ? "保存后，之后评估时按新值判断谁进「V8 审核」名单；不会自动升到 V8，不重算已有等级。" : "保存后，之后每次评估用户时按新值算；不重算已有等级，不补发历史奖励。";
   const needCount = [row.selfBuy, row.teamGv, row.directRefs, legCount].filter((raw) => raw !== undefined && raw !== "0").length;
 
@@ -868,7 +879,8 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
                 const text = rewardText(item, ctx);
                 const stale = (item.type === "voucher" && item.voucherId && !ctx.voucherOptions.includes(item.voucherId))
                   || (item.type === "sku" && item.skuId && !ctx.skuOptions.includes(item.skuId));
-                const pending = pendingOf({ row, action: "reward_update", reward: item }) ?? pendingOf({ row, action: "reward_remove", reward: item });
+                const pendingUpdate = pendingOf({ row, action: "reward_update", reward: item });
+                const pendingRemove = pendingOf({ row, action: "reward_remove", reward: item });
                 return (
                   <li key={item.id} className="f1-reward" data-kind={kind}>
                     <span className="f1-reward-icon" aria-hidden><Icon size={16} /></span>
@@ -877,12 +889,12 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
                       <span className="f1-reward-kind">
                         {REWARD_KIND[kind].name} · 发给晋级本人
                         {stale && <StatusTag tone="warn" icon={TriangleAlert} explain="它已不在现在可发的券或商品里（停用、过期、发完或下架）。升到这一级时可能发不出；编辑时要重新选。">现在不可发</StatusTag>}
-                        {pending ? <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果。点「查看原操作」查询或按原操作重试。">结果未知</StatusTag> : null}
+                        {(pendingUpdate || pendingRemove) && <StatusTag tone="warn" icon={CircleHelp} explain="提交时没收到确定结果。点「查看原操作」先查询；明确查不到后，才可以按原操作重试。">结果未知</StatusTag>}
                       </span>
                     </span>
-                    {canWrite && <span className="f1-row-actions">
-                      <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} disabledReason={pending ? undefined : lock} aria-label={`编辑 ${row.v} 奖励 ${rewardLine(item, ctx)}`} onClick={() => onReward("reward_update", item)}>编辑</Button>
-                      <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} disabledReason={pending ? undefined : lock} aria-label={`移除 ${row.v} 奖励 ${rewardLine(item, ctx)}`} onClick={() => onReward("reward_remove", item)}>移除</Button>
+                    {(canWrite || pendingUpdate || pendingRemove) && <span className="f1-row-actions">
+                      {(canWrite || pendingUpdate) && <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} disabledReason={pendingUpdate ? undefined : lock} aria-label={`${pendingUpdate ? "查看原操作：编辑" : "编辑"} ${row.v} 奖励 ${rewardLine(item, ctx)}`} onClick={() => onReward("reward_update", item, pendingUpdate?.commandKey)}>{pendingUpdate ? "查看原操作" : "编辑"}</Button>}
+                      {(canWrite || pendingRemove) && <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} disabledReason={pendingRemove ? undefined : lock} aria-label={`${pendingRemove ? "查看原操作：移除" : "移除"} ${row.v} 奖励 ${rewardLine(item, ctx)}`} onClick={() => onReward("reward_remove", item, pendingRemove?.commandKey)}>{pendingRemove ? "查看原操作" : "移除"}</Button>}
                     </span>}
                   </li>
                 );

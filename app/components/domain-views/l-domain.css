@@ -515,6 +515,8 @@
 :is(.l3-page, .l4-page) .rd-filter-group > label { white-space: nowrap; }
 .l3-page .l3-toolbar-end { margin-left: auto; }
 .l3-page .l3-actions > .l3-pair:last-child > .rd-explain:last-child { margin-right: -3px; }
+/* 「导出资金明细」框：九个短列名最多排三列，少占两行，打开就看得到理由框（CP-68）；框窄时退回两列、一列。40px 是两道列间距。 */
+.l3-page [data-proof="multi-select-fields"] .rd-check-grid { grid-template-columns: repeat(auto-fill, minmax(max(136px, calc((100% - 40px) / 3)), 1fr)); }
 /* ======================= L4 设备、任务与团队报表（改版，rd） =======================
    只放这页自己的排法，颜色、字号、间距都取 --rd-* 令牌。 */
 .l4-page .l4-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--rd-space-2) var(--rd-space-4); }
@@ -602,6 +604,7 @@
 .l5-page .l5-recovery-time, .l5-page .l5-recovery-zone { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .l5-page .l5-recovery-zone { margin: var(--rd-space-2) 0 0; }
 .l5-page .l5-recovery-actions { display: inline-flex; flex-wrap: wrap; gap: var(--rd-space-2); justify-content: flex-end; }
+.l5-page .l5-recovery-line { grid-column: 1 / -1; margin: 0; color: var(--rd-text-2); }
 @media (max-width: 1279px) {
   .l5-page .l5-recovery li { grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content; }
   .l5-page .l5-recovery-state { grid-column: 3; grid-row: 1; justify-self: end; }

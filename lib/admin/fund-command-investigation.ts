@@ -11,6 +11,10 @@ export type FundCommandOrigin = Omit<ECommandLocator, "commandKey"> & {
 };
 export type FundCommandRecord = PendingMutationRecord & { commandOrigin?: FundCommandOrigin };
 export type FundInvestigationOutcome = { receipt: ECommandInvestigation | null } | { error: string };
+/** D1 原样重试只接受本条命令最近一次明确查无的结果。无出处的旧记录沿用原恢复能力。 */
+export function d1RetryQueryBlock(record?: FundCommandRecord, missingCommandKey?: string) {
+  return record?.commandOrigin && record.commandKey !== missingCommandKey ? "先查询原操作，查不到再重试" : undefined;
+}
 export type FundInvestigationAccess = {
   canRead: boolean; canSubmit: boolean; requiredRole: "superadmin";
   requiredAuthorities: string[]; proposalReadAnyOf?: string[]; unavailableReason?: "MISSING_ORIGIN" | "UNSUPPORTED_SCOPE";

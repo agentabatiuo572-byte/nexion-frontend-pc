@@ -227,7 +227,7 @@ function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | n
   return (
     <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
       meta={head && <span className="rd-toolbar">
-        {head.readAt && <span>{head.readAt} 读取（{businessZone().label}）{tab === "disclosure" && "· 每 10 秒更新"}</span>}
+        {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" && "· 每 10 秒更新"}</span>}
         {!head.failed && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>}
       </span>} />
   );
