@@ -913,9 +913,9 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-diff-rows { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, max-content) 14px minmax(0, max-content); column-gap: 8px; margin: 0; padding: 0; list-style: none; }
 .rd-diff-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; padding: 4px 0; }
 .rd-diff-name { min-width: 0; padding-right: 8px; color: var(--rd-text); overflow-wrap: anywhere; }
-.rd-diff-before { color: var(--rd-text-3); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rd-diff-before { color: var(--rd-text-3); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: pre-wrap; }  /* 值里的换行和连续空格照原样显示，前后两列才看得出只改了空白 */
 .rd-diff-arrow { display: inline-flex; align-self: center; color: var(--rd-text-3); }
-.rd-diff-after { color: var(--rd-progress); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rd-diff-after { color: var(--rd-progress); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: pre-wrap; }
 .rd-diff-note { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 4px; margin-top: 4px; color: var(--tone); }
 .rd-diff-note svg { flex: none; margin-top: 4px; }
 .rd-diff-sub { grid-column: 1 / -1; margin-top: 2px; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-text-3); }
@@ -924,6 +924,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-diff-rest > div { display: flex; justify-content: space-between; gap: 16px; }
 .rd-diff-rest dt { min-width: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); color: var(--rd-text-3); }
 .rd-diff-rest dd { margin: 0; color: var(--rd-text-2); text-align: right; }
+.rd-diff-rest:not([data-rich]) dd { white-space: pre-wrap; }  /* 文字值保留换行和连续空格；分段的值（display）自己排 */
 .rd-diff-rest[data-rich] dt { flex: none; white-space: nowrap; }  /* 分段的值：名称不折行，值按段换行（display） */
 .rd-diff-rest[data-rich] dd { min-width: 0; }
 .rd-diff .rd-fold[data-inset] > summary { min-height: var(--rd-control-h); padding-top: 4px; padding-bottom: 4px; }
