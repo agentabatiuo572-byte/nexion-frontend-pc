@@ -29,7 +29,7 @@ export function adminShellSessionKey(session: AdminSession | null, authEpoch = 0
   const authorities = [...session.authorities].sort().join(",");
   const menuCodes = session.menuCodes === undefined ? "unknown" : [...session.menuCodes].sort().join(",");
   const supportModes = session.supportReadModes === undefined ? "unknown" : [...session.supportReadModes].sort().join(",");
-  const supportScope = supportReaderScope(session.role, session.supportReadModes, session.supportScopedReader);
+  const supportScope = supportReaderScope(session.supportScopedReader, session.supportReadModes);
   const menuNodes = session.menuNodes === undefined ? "unknown" : JSON.stringify(session.menuNodes);
   return `${authEpoch}|${session.adminId}|${session.role}|${authorities}|${menuCodes}|${supportModes}|${supportScope}|${menuNodes}`;
 }

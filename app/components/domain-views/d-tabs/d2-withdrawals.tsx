@@ -961,17 +961,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [draft, setDraft] = useState<D2Filters>(() => filtersOf(query));
   const [ruleFilter, setRuleFilter] = useState(() => searchParams?.get("rule")?.trim() ?? "");
   // 专属客服筛选（B216）：普通客服不显示。和提交日期一样点「查询」才生效，写进网址 supportAdminId。
-  const advisors = useAdvisorOptions(advisorCapabilities.d2, advisorCapabilities.allowUnbound);
+  const advisors = useAdvisorOptions(advisorCapabilities.canReadOptions, advisorCapabilities.d2, advisorCapabilities.allowUnbound);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   const advisorFilter = useScopeFilter({ advisor: "supportAdminId" }, advisors);
-  const { params: { supportAdminId }, waitingForAdvisor } = advisorFilter;
-  const { keyword, minAmount, maxAmount, minRiskScore, ipSegment, createdFrom, createdTo } = query;
-  const countFilters = useMemo(() => ({
-    keyword, minAmount, maxAmount, minRiskScore, ipSegment, createdFrom, createdTo, supportAdminId,
-  }), [keyword, minAmount, maxAmount, minRiskScore, ipSegment, createdFrom, createdTo, supportAdminId]);
-  const hasCountFilters = Object.values(countFilters).some(Boolean);
-  const currentFilters = useRef({ countFilters, hasCountFilters, waitingForAdvisor });
-  currentFilters.current = { countFilters, hasCountFilters, waitingForAdvisor };
+  const { params: { supportAdminId }, waitingForDelivery } = advisorFilter;
+  const advisorRead = useRef({ supportAdminId, waitingForDelivery });
+  advisorRead.current = { supportAdminId, waitingForDelivery };
   const [addressOpen, setAddressOpen] = useState(false);
   const [riskDropped, setRiskDropped] = useState("");
   const [amountRangeInvalid, setAmountRangeInvalid] = useState(false);
@@ -983,8 +978,6 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [d5, setD5] = useState<D5Params | null>(null);
   const [statusCounts, setStatusCounts] = useState<Record<string, number> | null>(null);
   const [countsFailed, setCountsFailed] = useState(false);
-  const [platformTodo, setPlatformTodo] = useState<number>();
-  const [platformTodoFailed, setPlatformTodoFailed] = useState(false);
   /** 分组数量读到的时刻（业务时区时分），读不到时为空。 */
   const [countsReadAt, setCountsReadAt] = useState("");
   /** 提现总开关。null 是还没读到；读不到写 unknown，放行时后端还会再查。 */
@@ -1076,8 +1069,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const syncPending = () => setPendingCommands(pendingKeys.list().filter((record) => record.kind));
 
   const load = async (next = queryRef.current, submitted?: { advisor?: SupportAdminIdFilter; applyAdvisor: () => boolean }) => {
-    if (currentFilters.current.waitingForAdvisor) return;
-    const advisor = submitted ? submitted.advisor : currentFilters.current.countFilters.supportAdminId;
+    if (advisorRead.current.waitingForDelivery) return;
+    const advisor = submitted ? submitted.advisor : advisorRead.current.supportAdminId;
     const seq = ++requestSeq.current;
     let dateRejected = false;
     // 翻页、切状态或操作后的刷新按上次生效的值查，输入框改回这个值，不再留着被拒绝的数。
@@ -1131,35 +1124,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     }
   };
 
-  /** 状态分组数量和列表共用已应用条件，页头的全平台待办独立读取。 */
-  const loadCounts = () => {
-    const { countFilters: filters, hasCountFilters: filtered, waitingForAdvisor: waiting } = currentFilters.current;
-    if (waiting) return;
+  /** 13 个状态按账号可读范围取全量总数，独立于列表筛选（PG-30）。 */
+  const loadCounts = async () => {
     const seq = ++countSeq.current;
-    setStatusCounts(null);
-    setCountsReadAt("");
-    setCountsFailed(false);
-    const queue = Promise.all(ALL_STATUSES.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1, ...filters })))
-      .then((pages) => {
-        if (seq !== countSeq.current) return;
-        setStatusCounts(Object.fromEntries(ALL_STATUSES.map((status, index) => [status, pages[index].total])));
-        setCountsReadAt(businessClock(Date.now()));
-      }, () => {
-        if (seq === countSeq.current) setCountsFailed(true);
-      });
-    if (scoped || !filtered) return queue;
-
-    const summary = Promise.all(groupStatuses("todo").map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })))
-      .then((pages) => {
-        if (seq !== countSeq.current) return;
-        setPlatformTodo(pages.reduce((total, page) => total + page.total, 0));
-        setPlatformTodoFailed(false);
-      }, () => {
-        if (seq !== countSeq.current) return;
-        setPlatformTodo(undefined);
-        setPlatformTodoFailed(true);
-      });
-    return Promise.all([queue, summary]);
+    try {
+      const pages = await Promise.all(ALL_STATUSES.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })));
+      if (seq !== countSeq.current) return;
+      setStatusCounts(Object.fromEntries(ALL_STATUSES.map((status, index) => [status, pages[index].total])));
+      setCountsFailed(false);
+      setCountsReadAt(businessClock(Date.now()));
+    } catch {
+      if (seq !== countSeq.current) return;
+      setStatusCounts(null);
+      setCountsFailed(true);
+      setCountsReadAt("");
+    }
   };
 
   const loadGate = async () => {
@@ -1181,15 +1160,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const submitted = loadedSubmission.current;
     if (query !== submitted?.query || supportAdminId !== submitted.advisor) void load(query);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [query, supportAdminId, waitingForAdvisor]);
+  }, [query, supportAdminId, waitingForDelivery]);
   useEffect(() => {
     void loadCounts();
-    return () => { countSeq.current += 1; };
-    /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [countFilters, waitingForAdvisor]);
-  useEffect(() => {
     if (!scoped) { void loadGate(); syncPending(); }
-    return () => { requestSeq.current += 1; detailRequestSeq.current += 1; };
+    return () => { requestSeq.current += 1; countSeq.current += 1; detailRequestSeq.current += 1; };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, []);
   useEffect(() => { writeQueryToUrl(query, ruleFilter, defaultGroup); }, [query, ruleFilter, defaultGroup]);
@@ -1761,7 +1736,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   }
 
   const groupCount = (group: D2Group) => statusCounts ? groupStatuses(group).reduce((sum, status) => sum + (statusCounts[status] ?? 0), 0) : undefined;
-  const todoCount = hasCountFilters ? platformTodo : groupCount("todo");
+  const todoCount = groupCount("todo");
   const segments: SegmentItem<D2Group>[] = [
     ...STATUS_GROUPS.map((group) => ({ value: group.value, label: group.label, tone: group.tone, count: groupCount(group.value) })),
     { value: "all", label: "全部", count: groupCount("all") },
@@ -1923,7 +1898,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         ? <button type="button" className="rd-link" onClick={() => setBatchResult({ action: settledBatches[item.key], result: item.batch! })}>查看逐笔结果</button> : null} />}
 
     {!scoped && <StatBand label="提现汇总">
-      <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={(hasCountFilters ? platformTodoFailed : countsFailed) ? "数量暂时读不到" : undefined}
+      <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={countsFailed ? "数量暂时读不到" : undefined}
         explain="待审核、冻结、审核拒绝、地址无效、打款失败、打款异常的全部笔数，不随下方筛选变。" />
       <Stat icon={Flag} iconTone="warn" label="高优先队列" value={resultsUnavailable ? "—" : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length} unit={resultsUnavailable ? undefined : "笔"}
         explain="只算当前页里风险列是「高优先」或「加强审核」的笔数，按风险分自动分配，和金额大小无关。" />
@@ -1964,7 +1939,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               onChange={(event) => { setDraft({ ...draft, createdTo: event.target.value }); setDateError(null); }} />
           </span>
         </FilterField>
-        {advisors.enabled && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {advisors.showAdvisor && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
         <FilterField label="金额（USDT）">
           <span className="rd-filter-range">
             <Input aria-label="最低金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.min || undefined} type="number" min="0" step="any" placeholder="下限" value={draft.minAmount} onInvalid={handleInvalidAmount("min")} onChange={(event) => { setDraft({ ...draft, minAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, min: false })); }} />

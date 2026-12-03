@@ -88,7 +88,7 @@ export type B0BusinessSummary = {
 export async function fetchB0BusinessSummary(period: B0SummaryPeriod, registrationGranularity: "day" | "week" | "month" = "day"): Promise<B0BusinessSummary> {
   const epoch = adminAuthLifecycleEpoch();
   const session = useAdminAuth.getState().session;
-  const supportScoped = isSupportScopedReader(session?.role, session?.supportReadModes);
+  const supportScoped = isSupportScopedReader(session?.supportScopedReader);
   const raw = await read(`/api/admin/overview/business-summary?period=${period}&registrationGranularity=${registrationGranularity}`, true);
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   const row = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : invalid("object");

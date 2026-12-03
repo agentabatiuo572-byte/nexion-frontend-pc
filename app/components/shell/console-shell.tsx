@@ -413,9 +413,9 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     authorities: session?.authorities ?? [],
     supportReadModes: session?.supportReadModes,
   }), [role, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes]);
-  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes);
+  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes, session?.supportScopedReader);
   // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
   const canStayHome = !justLoggedIn && b0HasAnyBlock(blocks);
   const shouldRedirectHome = pathname === "/" && landingPath !== null && landingPath !== "/" && !canStayHome;
   const denied = !canAccessResolvedPath(domains, pathname)

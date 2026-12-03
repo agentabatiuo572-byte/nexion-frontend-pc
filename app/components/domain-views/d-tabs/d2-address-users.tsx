@@ -18,9 +18,12 @@ import "./d2-address-users.css";
 
 const PAGE_SIZES = [20, 50] as const;
 const FORMAT_ISSUE = "地址格式不对：要填完整的 BEP20、ERC20 地址（0x 开头，共 42 位）或 TRC20 地址（T 开头，共 34 位）。";
+// UI-TODO(advscope): 暂未开通状态的样子和文字
+const LOOKUP_UNAVAILABLE = "按提现地址查用户暂未开通。";
 
 type Lookup =
   | { state: "idle" }
+  | { state: "unavailable" }
   | { state: "loading"; address: string }
   | { state: "failed"; address: string; pageNum: number; pageSize: number; reason: string }
   | { state: "done"; page: WithdrawalAddressUsersPage };
@@ -53,6 +56,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
   useEffect(() => () => { seq.current += 1; }, []);
 
   const run = async (address: string, pageNum: number, size = pageSize) => {
+    if (lookup.state === "unavailable") return;
     const current = ++seq.current;
     setLookup({ state: "loading", address });
     try {
@@ -62,8 +66,19 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
       if (page.pageNum > lastPage) { void run(address, lastPage, size); return; }
       setLookup({ state: "done", page });
     } catch (failure) {
+      // 未开通是接口状态，即使地址已经改过，本页也停止反查。
+      if (failure instanceof DRequestError
+          && (failure.status === 404 || (failure.status === 403 && failure.reasonCode === "ADMIN_RBAC_RULE_MISSING"))) {
+        seq.current += 1;
+        setLookup({ state: "unavailable" });
+        return;
+      }
       if (current !== seq.current) return;
-      if (failure instanceof DRequestError && failure.reasonCode === "WITHDRAWAL_ADDRESS_INVALID") { setIssue("format"); setLookup({ state: "idle" }); return; }
+      if (failure instanceof DRequestError && failure.status === 422 && failure.reasonCode === "WITHDRAWAL_ADDRESS_INVALID") {
+        setIssue("format");
+        setLookup({ state: "idle" });
+        return;
+      }
       setLookup({ state: "failed", address, pageNum, pageSize: size, reason: displayAdminReadError(failure) });
     }
   };
@@ -77,7 +92,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
     setInput(value);
     setIssue(null);
     // 输入一变就清掉上次的结果，不能对着旧地址的名单看（ST-18）。
-    if (lookup.state !== "idle" && value !== input) { seq.current += 1; setLookup({ state: "idle" }); }
+    if (lookup.state !== "idle" && lookup.state !== "unavailable" && value !== input) { seq.current += 1; setLookup({ state: "idle" }); }
   };
 
   const page = lookup.state === "done" ? lookup.page : null;
@@ -85,7 +100,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
 
   return <Drawer wide open={open} onClose={onClose} title="按提现地址查用户" icon={Search} tone="role-3"
     explain="看一个提现地址关联了几个用户，用来发现几个账号共用同一个地址。">
-    <FilterBar onSubmit={submit} querying={lookup.state === "loading"}
+    <FilterBar onSubmit={submit} querying={lookup.state === "loading" || lookup.state === "unavailable"}
       notice={issue === "empty" ? "先输入完整地址。这次没有查询。" : issue === "format" ? `${FORMAT_ISSUE}这次没有查询。` : undefined}>
       <FilterField grow><Input aria-label="提现地址" aria-invalid={issue ? true : undefined} data-mono="" spellCheck={false} autoComplete="off"
         placeholder="完整的 BEP20、ERC20 或 TRC20 地址" value={input} onChange={(event) => change(event.target.value)} /></FilterField>
@@ -93,7 +108,9 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
 
     {lookup.state === "idle" ? <BlockState state="empty" title="输入完整地址后点「查询」" />
       : lookup.state === "loading" ? <BlockState state="loading" title="正在加载…" />
-        : lookup.state === "failed" ? <BlockState state="error" title="关联用户加载失败" detail={lookup.reason} onRetry={() => void run(lookup.address, lookup.pageNum, lookup.pageSize)} />
+        : lookup.state === "failed" || lookup.state === "unavailable" ? <BlockState state="error" title="关联用户加载失败"
+          detail={lookup.state === "unavailable" ? LOOKUP_UNAVAILABLE : lookup.reason}
+          onRetry={lookup.state === "failed" ? () => void run(lookup.address, lookup.pageNum, lookup.pageSize) : undefined} />
           : page && page.userCount === 0 ? <BlockState state="empty" title="没有关联的用户"
             detail={`没有用户现在绑定、以前绑定或向这个地址提现过${scope ? `（${scopeCountText(scope)}）` : ""}。`} />
             : page && <div className="rd-stack">

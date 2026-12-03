@@ -143,7 +143,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   // 创建日期和专属客服（B216）。
   const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
-  const { params: paymentFilters, waitingForAdvisor: paymentWaiting, narrows: paymentFiltered } = paymentScope;
+  const { params: paymentFilters, waitingForDelivery: paymentWaiting } = paymentScope;
   const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null), [draft, setDraft] = useState<PurchasePaymentChannel[]>([]);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
   const [status, setStatus] = useState(() => readParam("paymentStatus", [...STATE_GROUPS.flatMap(group => group.states)]) ?? "");
@@ -178,13 +178,13 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     catch (failure) { if (owns() && sequence === recordSequence.current) setRecordsError(message(failure)); }
     finally { if (owns() && sequence === recordSequence.current) setRecordsLoading(false); }
   }, [status, method, page, owns, paymentFilters, paymentWaiting]);
-  const countMethod = paymentFiltered ? method : "";
+  // 待人工处理是全量口径，和付款列表的筛选独立。
   const loadCount = useCallback(async () => {
-    if (scoped || paymentWaiting) return;
+    if (scoped) return;
     const sequence = ++countSequence.current; setManualCount(undefined);
-    try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: countMethod, pageNum: 1, pageSize: 1, ...paymentFilters }); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
+    try { const next = await fetchPurchasePaymentRecords({ status: "MANUAL_REVIEW", paymentMethod: "", pageNum: 1, pageSize: 1 }); if (owns() && sequence === countSequence.current) setManualCount({ n: next.total }); }
     catch { if (owns() && sequence === countSequence.current) setManualCount("failed"); }
-  }, [owns, scoped, countMethod, paymentFilters, paymentWaiting]);
+  }, [owns, scoped]);
   useEffect(() => {
     live.current = true;
     if (!scoped) { syncPending(); void loadPolicy(); }
@@ -323,14 +323,14 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         <FilterField><Select aria-label="付款状态" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[{ value: "", label: "全部状态" }]} groups={statusOptions} /></FilterField>
         <FilterField><Select aria-label="付款方式" value={method} onChange={value => { setMethod(value); setPage(1); }} options={[{ value: "", label: "全部方式" }, ...purchasePaymentMethods.map(value => ({ value, label: methodText[value] }))]} /></FilterField>
       </>}
-      more={<>
-        <ScopeDateField filter={paymentScope} dateLabel="创建日期" />
-        {advisors.enabled && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+      more={(advisors.delivered || advisors.showAdvisor) && <>
+        {advisors.delivered && <ScopeDateField filter={paymentScope} dateLabel="创建日期" />}
+        {advisors.showAdvisor && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={paymentScope.count}
-      onSubmit={() => { if (!paymentScope.submit()) return; if (page === 1 && !paymentScope.changed) void loadRecords(); else setPage(1); }}
+      onSubmit={advisors.delivered ? () => { if (!paymentScope.submit()) return; if (page === 1 && !paymentScope.changed) void loadRecords(); else setPage(1); } : undefined}
       querying={recordsLoading}
-      onClear={clearFilters}
+      onClear={advisors.delivered ? clearFilters : undefined}
       canClear={filtered || paymentScope.changed}
       applied={scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
       result={paymentScope.changed ? "条件未应用" : undefined}

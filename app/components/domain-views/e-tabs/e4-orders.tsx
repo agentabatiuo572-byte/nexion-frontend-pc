@@ -158,7 +158,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const columns = useTableColumns("e4-orders", ORDER_COLUMNS);
   // 下单日期和专属客服（B216）：放「更多筛选」，点「查询」才生效；普通客服不显示专属客服（B215）。
   const { e4Scope: orderScope, e4Advisors } = ctx;
-  const { enabled: advisorEnabled, options: advisorOptions, retry: retryAdvisorOptions } = e4Advisors;
+  const { showAdvisor, delivered, options: advisorOptions, retry: retryAdvisorOptions } = e4Advisors;
   const currentGroup = ORDER_STATE_GROUPS.find((group) => group.value === query.group);
   // 数量只写在汇总和流程表里，分段不再带数（DP-61）。
   const segments: SegmentItem<E4Query["group"]>[] = [
@@ -276,19 +276,19 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
             ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
             : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
         </FilterField>
-        <ScopeDateField filter={orderScope} dateLabel="下单日期" />
-        {advisorEnabled && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期" />}
+        {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={(query.state ? 1 : 0) + orderScope.count}
       applied={[...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []), ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
         ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
       }))]}
       // 搜索词照旧边输边查；下单日期和专属客服点「查询」才生效。
-      onSubmit={() => {
+      onSubmit={delivered ? () => {
         if (!orderScope.submit()) return;
         if (orderScope.changed || query.page !== 1) ctx.updateE4Query({ page: 1 });
         else void ctx.refreshE4();
-      }}
+      } : undefined}
       querying={loading}
       onClear={clearFilters}
       canClear={hasConditions || orderScope.changed}

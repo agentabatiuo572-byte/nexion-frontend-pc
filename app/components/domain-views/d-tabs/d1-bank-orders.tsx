@@ -102,7 +102,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   // 创建日期和专属客服（B216）。
   const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
-  const { params: bankFilters, waitingForAdvisor: bankWaiting, narrows: bankFiltered } = bankScope;
+  const { params: bankFilters, waitingForDelivery: bankWaiting } = bankScope;
   const loading = reading || bankWaiting;
   const requestedKeyword = d1UserIdFromInput(query) ?? query;
   const load = useCallback(async () => {
@@ -121,17 +121,16 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setError(displayAdminReadError(failure));
     } finally { if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setLoading(false); }
   }, [status, requestedKeyword, pageNum, pageSize, bankFilters, bankWaiting]);
-  // 三种旧状态扣掉与本地待人工的交集。
-  const countKeyword = bankFiltered ? requestedKeyword : undefined;
+  // 全量待办独立于列表筛选，三种旧状态扣掉与本地待人工的交集。
   const loadCounts = useCallback(async () => {
-    if (scoped || bankWaiting) return;
+    if (scoped) return;
     const authEpoch = adminAuthLifecycleEpoch();
     const current = ++countId.current;
     setReviewCounts(null);
     try {
       const [pages, all] = await Promise.all([
-        Promise.all(BANK_REVIEW_STATUSES.map(value => fetchD1BankOrders({ paymentRail: "HDPAY", status: value, pageNum: 1, pageSize: 1, ...bankFilters, keyword: countKeyword }, authEpoch))),
-        fetchD1BankOrders({ paymentRail: "HDPAY", pageNum: 1, pageSize: 1, ...bankFilters, keyword: countKeyword }, authEpoch),
+        Promise.all(BANK_REVIEW_STATUSES.map(value => fetchD1BankOrders({ paymentRail: "HDPAY", status: value, pageNum: 1, pageSize: 1 }, authEpoch))),
+        fetchD1BankOrders({ paymentRail: "HDPAY", pageNum: 1, pageSize: 1 }, authEpoch),
       ]);
       if (authEpoch === adminAuthLifecycleEpoch() && current === countId.current) setReviewCounts({
         byStatus: Object.fromEntries(BANK_REVIEW_STATUSES.map((value, index) => [value, pages[index].total])),
@@ -141,16 +140,14 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
     } catch {
       if (authEpoch === adminAuthLifecycleEpoch() && current === countId.current) setReviewCounts("failed");
     }
-  }, [bankFilters, bankWaiting, countKeyword, scoped]);
+  }, [scoped]);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, refreshKey]);
   useEffect(() => { if (!scoped) void loadCounts(); return () => { countId.current++; }; }, [loadCounts, refreshKey, scoped]);
   useEffect(() => {
-    if (!bankFiltered && allManualReviewCount === undefined) { onCount(undefined); return; }
-    if (reviewCounts === "failed") { onCount("failed"); return; }
-    const manual = bankFiltered ? reviewCounts?.manual : allManualReviewCount;
-    onCount(reviewCounts === null || manual === undefined ? undefined
-      : manual === "failed" ? "failed" : { n: manual + reviewCounts.nonManual });
-  }, [onCount, reviewCounts, allManualReviewCount, bankFiltered]);
+    onCount(reviewCounts === null || allManualReviewCount === undefined ? undefined
+      : reviewCounts === "failed" || allManualReviewCount === "failed" ? "failed"
+        : { n: allManualReviewCount + reviewCounts.nonManual });
+  }, [onCount, reviewCounts, allManualReviewCount]);
   useEffect(() => { writeParams({ bankStatus: status === "MANUAL_REVIEW" ? null : status || null, bankSettlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : null, bankQ: query || null, bankPage: pageNum > 1 ? pageNum : null, bankPageSize: pageSize !== 20 ? pageSize : null }); }, [status, query, pageNum, pageSize]);
 
   const submit = () => {
@@ -181,9 +178,9 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       querying={loading}
       onClear={clearFilters}
       canClear={filtered || keyword !== "" || bankScope.changed}
-      more={<>
-        <ScopeDateField filter={bankScope} dateLabel="创建日期" />
-        {advisors.enabled && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+      more={(advisors.delivered || advisors.showAdvisor) && <>
+        {advisors.delivered && <ScopeDateField filter={bankScope} dateLabel="创建日期" />}
+        {advisors.showAdvisor && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={bankScope.count}
       applied={scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } }))}

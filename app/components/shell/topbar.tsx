@@ -264,7 +264,7 @@ export function TopBar({
   const supportOnly = role === "support";
   const session = useAdminAuth((s) => s.session);
   const adminId = session?.adminId;
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
   const canReadBDomain = B_DASHBOARD_READ_AUTHORITIES.every((authority) => authorities.includes(authority));
   const sessionsReachable = canAccessResolvedPath(domains, "/service/sessions");
   const pending = canAccessResolvedPath(domains, "/service/overview") ? servicePending : undefined;

@@ -32,7 +32,7 @@ function parseAdvisorOptions(value: unknown): SupportAdvisorOptions {
   return { items: options, allowUnbound };
 }
 
-export async function fetchSupportAdvisorOptions(): Promise<SupportAdvisorOptions> {
+export async function fetchSupportAdvisorOptions(): Promise<SupportAdvisorOptions | null> {
   const epoch = adminAuthLifecycleEpoch();
   const response = await guardedFetch("/api/admin/support-advisor-options", {
     cache: "no-store",
@@ -41,6 +41,7 @@ export async function fetchSupportAdvisorOptions(): Promise<SupportAdvisorOption
   const result = await response.json().catch(() => null) as { code?: number; message?: string; data?: unknown } | null;
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   if (isAdminAuthFailure(response.status, result?.message)) resetAdminSession();
+  if (response.status === 404 || (response.status === 403 && result?.message === "ADMIN_RBAC_RULE_MISSING")) return null;
   if (!response.ok || result?.code !== 0) {
     throw new Error(formatAdminApiError(result?.message, `SUPPORT_ADVISOR_OPTIONS_FAILED_${response.status}`, "read"));
   }

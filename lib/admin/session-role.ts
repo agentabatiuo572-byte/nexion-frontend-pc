@@ -22,17 +22,12 @@ export type SupportReadMode = "ALL" | "MANAGED" | "PERSONAL";
 /** In D1/D2/E4, MANAGED includes the supervisor's own bound customers (B215/B216). */
 export type SupportReaderScope = Exclude<SupportReadMode, "ALL">;
 
-export function isSupportScopedReader(role: string | undefined, modes?: readonly string[], scopedReader?: boolean): boolean {
-  if (scopedReader !== undefined) return scopedReader;
-  const normalized = normalizeSessionRole(role).toLowerCase();
-  if (normalized === "superadmin" || normalized === "super" || modes?.includes("ALL")) return false;
-  // The session shows one role. MANAGED/PERSONAL also establish SUPPORT membership
-  // when a qualified account has a different primary role.
-  return normalized === "support" || Boolean(modes?.includes("MANAGED") || modes?.includes("PERSONAL"));
+export function isSupportScopedReader(scopedReader?: boolean): boolean {
+  return scopedReader === true;
 }
 
-export function supportReaderScope(role: string | undefined, modes?: readonly string[], scopedReader?: boolean): SupportReaderScope | null {
-  if (!isSupportScopedReader(role, modes, scopedReader)) return null;
+export function supportReaderScope(scopedReader?: boolean, modes?: readonly string[]): SupportReaderScope | null {
+  if (!isSupportScopedReader(scopedReader)) return null;
   return modes?.includes("MANAGED") ? "MANAGED" : "PERSONAL";
 }
 

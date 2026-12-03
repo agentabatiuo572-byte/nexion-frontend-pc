@@ -358,7 +358,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   // 发现日期和专属客服（B216）。游标列表：条件变了从头读（beforeId=0），不接着旧游标翻。
   const depositScope = useScopeFilter({ from: "depositFrom", to: "depositTo", advisor: "depositAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
-  const { params: depositFilters, waitingForAdvisor: depositWaiting } = depositScope;
+  const { params: depositFilters, waitingForDelivery: depositWaiting } = depositScope;
   const loading = reading || depositWaiting;
   const load = useCallback(async (beforeId = "0") => {
     if (depositWaiting) return;
@@ -384,20 +384,20 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
   return <>
-    <FilterBar
+    {(advisors.delivered || advisors.showAdvisor) && <FilterBar
       more={<>
-        <ScopeDateField filter={depositScope} dateLabel="发现日期" />
-        {advisors.enabled && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        {advisors.delivered && <ScopeDateField filter={depositScope} dateLabel="发现日期" />}
+        {advisors.showAdvisor && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={depositScope.count}
-      onSubmit={() => { if (depositScope.submit() && !depositScope.changed) void load(); }}
+      onSubmit={advisors.delivered ? () => { if (depositScope.submit() && !depositScope.changed) void load(); } : undefined}
       querying={loading}
-      onClear={depositScope.clear}
+      onClear={advisors.delivered ? depositScope.clear : undefined}
       canClear={depositScope.narrows || depositScope.changed}
       applied={scopeChips(depositScope, "发现日期", advisorOptions)}
       result={depositScope.changed ? "条件未应用" : undefined}
       notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
-    />
+    />}
     <Panel flush icon={Inbox} tone="role-2" title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录；入账时扣手续费、生成充值单。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>}>
       <Table label="USDT 入金记录" aria-busy={loading}>

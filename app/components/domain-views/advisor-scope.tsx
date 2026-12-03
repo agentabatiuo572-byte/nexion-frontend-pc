@@ -35,6 +35,7 @@ export function scopeCountText(scope: SupportScope) {
 /** 专属客服候选的一项，形状照 B216 第 4 条。 */
 export type AdvisorOptions =
   | { state: "loading" }
+  | { state: "unavailable" }
   | { state: "failed"; reason: string }
   | { state: "ready"; items: readonly SupportAdvisorOption[]; allowUnbound: boolean };
 
@@ -42,28 +43,34 @@ export type AdvisorOptions =
 export const ADVISOR_NONE = "NONE";
 
 const LOADING_OPTIONS: AdvisorOptions = { state: "loading" };
+const UNAVAILABLE_OPTIONS: AdvisorOptions = { state: "unavailable" };
 
-export function useAdvisorOptions(enabled: boolean, allowUnbound: boolean) {
+export function useAdvisorOptions(canReadOptions: boolean, canFilter: boolean, allowUnbound: boolean) {
   const [options, setOptions] = useState<AdvisorOptions>(LOADING_OPTIONS);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!enabled) return;
+    if (!canReadOptions) return;
     let active = true;
     void fetchSupportAdvisorOptions().then(
       (response) => {
-        if (active) setOptions({ state: "ready", items: response.items, allowUnbound: allowUnbound && response.allowUnbound });
+        if (active) setOptions(response
+          ? { state: "ready", items: response.items, allowUnbound: allowUnbound && response.allowUnbound }
+          : UNAVAILABLE_OPTIONS);
       },
       () => {
         if (active) setOptions({ state: "failed", reason: "客服名单读不到" });
       },
     );
     return () => { active = false; };
-  }, [enabled, allowUnbound, attempt]);
+  }, [canReadOptions, allowUnbound, attempt]);
   const retry = () => {
     setOptions(LOADING_OPTIONS);
     setAttempt((value) => value + 1);
   };
-  return { enabled, options, retry };
+  const current = canReadOptions ? options : UNAVAILABLE_OPTIONS;
+  const delivered = current.state === "ready";
+  const showAdvisor = canFilter && (delivered || current.state === "failed" || (current.state === "loading" && attempt > 0));
+  return { options: current, retry, delivered, canFilter, showAdvisor };
 }
 export type AdvisorOptionsState = ReturnType<typeof useAdvisorOptions>;
 
@@ -109,14 +116,21 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
   const [dateError, setDateError] = useState<"invalid" | "incomplete" | null>(null);
   const [revision, setRevision] = useState(0);
   const [advisorReset, setAdvisorReset] = useState(false);
-  const options = advisors.options;
-  const waitingForAdvisor = advisors.enabled && !!saved.advisor && advisorValid(saved.advisor) && options.state === "loading";
-  const allowsAdvisor = (value: string) => advisors.enabled && options.state === "ready"
+  const { options, delivered, canFilter } = advisors;
+  const pendingAdvisor = canFilter && advisorValid(saved.advisor);
+  const waitingForDelivery = options.state === "loading" && !!(saved.from || saved.to || pendingAdvisor);
+  const allowsAdvisor = (value: string) => canFilter && options.state === "ready"
     && (value === ADVISOR_NONE ? options.allowUnbound : options.items.some((item) => String(item.adminId) === value));
-  const allowedAdvisor = allowsAdvisor(saved.advisor);
-  const dropAdvisor = !!saved.advisor && !waitingForAdvisor && !allowedAdvisor;
-  const advisor = allowedAdvisor ? saved.advisor : "";
-  const { from, to } = saved;
+  const advisor = allowsAdvisor(saved.advisor) ? saved.advisor : "";
+  const from = delivered ? saved.from : "";
+  const to = delivered ? saved.to : "";
+  const keepDates = options.state !== "unavailable";
+  const keepAdvisor = delivered ? !!advisor : options.state !== "unavailable" && pendingAdvisor;
+  const urlFrom = keepDates ? saved.from : "";
+  const urlTo = keepDates ? saved.to : "";
+  const urlAdvisor = keepAdvisor ? saved.advisor : "";
+  const dropDates = !keepDates && !!(saved.from || saved.to);
+  const dropAdvisor = !keepAdvisor && !!saved.advisor;
   const applied = { from, to, advisor };
   const params = useMemo<AdvisorOrderFilters>(() => ({
     createdFrom: from || undefined,
@@ -125,21 +139,22 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
   }), [from, to, advisor]);
   useEffect(() => {
     if (!active) return;
-    if (dropAdvisor) {
-      setAdvisorReset(true);
-      setApplied((current) => ({ ...current, advisor: "" }));
-      setDraft((current) => current.advisor === saved.advisor ? { ...current, advisor: "" } : current);
+    if (dropDates || dropAdvisor) {
+      if (delivered && dropAdvisor) setAdvisorReset(true);
+      const patch = { ...(dropDates ? { from: "", to: "" } : {}), ...(dropAdvisor ? { advisor: "" } : {}) };
+      setApplied((current) => ({ ...current, ...patch }));
+      setDraft((current) => ({ ...current, ...patch }));
     }
-    writeUrl({ ...(names.from ? { [names.from]: from } : {}), ...(names.to ? { [names.to]: to } : {}), [names.advisor]: waitingForAdvisor ? saved.advisor : advisor });
-  }, [active, names.from, names.to, names.advisor, from, to, saved.advisor, advisor, waitingForAdvisor, dropAdvisor]);
+    writeUrl({ ...(names.from ? { [names.from]: urlFrom } : {}), ...(names.to ? { [names.to]: urlTo } : {}), [names.advisor]: urlAdvisor });
+  }, [active, delivered, names.from, names.to, names.advisor, urlFrom, urlTo, urlAdvisor, dropDates, dropAdvisor]);
   const resetDates = () => { setDateError(null); setRevision((value) => value + 1); };
   // 去掉一个条件只动这一项：已应用的其余条件不变，另一项没点「查询」的草稿也不顺带生效（ST-18）。
   const remove = (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); setApplied((current) => ({ ...current, ...patch })); };
   return {
     applied, params, draft, draftAdvisorId: allowsAdvisor(draft.advisor) ? advisorId(draft.advisor) : undefined,
-    dateError, revision, waitingForAdvisor, hasDates: !!names.from,
+    dateError, revision, waitingForDelivery, hasDates: !!names.from,
     urlNotice: advisorReset ? "无效筛选已恢复为默认值" : undefined,
-    changed: draft.from !== from || draft.to !== to || draft.advisor !== saved.advisor,
+    changed: delivered && (draft.from !== from || draft.to !== to || draft.advisor !== advisor),
     count: (applied.from || applied.to ? 1 : 0) + (applied.advisor ? 1 : 0),
     narrows: !!(applied.from || applied.to || applied.advisor),
     setDraft: (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); if ("from" in patch || "to" in patch) setDateError(null); },

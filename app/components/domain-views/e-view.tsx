@@ -386,9 +386,9 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const [e4Total, setE4Total] = useState(0);
   const [e4Query, setE4Query] = useState<E4Query>(() => e4QueryFromUrl(searchParams));
   const { advisorFilter: advisorCapabilities } = useAdvisorScope();
-  const e4Advisors = useAdvisorOptions(tab === "E4" && advisorCapabilities.e4, advisorCapabilities.allowUnbound);
+  const e4Advisors = useAdvisorOptions(tab === "E4" && advisorCapabilities.canReadOptions, advisorCapabilities.e4, advisorCapabilities.allowUnbound);
   const e4Scope = useScopeFilter({ from: "createdFrom", to: "createdTo", advisor: "supportAdminId" }, e4Advisors, tab === "E4");
-  const { params: e4Filters, waitingForAdvisor: e4WaitingForAdvisor } = e4Scope;
+  const { params: e4Filters, waitingForDelivery: e4WaitingForDelivery } = e4Scope;
   const [e4KeywordInput, setE4KeywordInput] = useState(e4Query.keyword);
   const [e4Counts, setE4Counts] = useState<Record<string, number> | null>(null);
   const [e4CountsFailed, setE4CountsFailed] = useState(false);
@@ -412,7 +412,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   useEffect(() => { if (tab === "E4") writeE4QueryToUrl(e4Query); }, [tab, e4Query]);
   // silent 是切回页面时的后台重读：不换成骨架屏，抽屉和高亮行不动。失败照样清掉旧数据（E4-S02）。
   const readE4List = useCallback(async (silent = false) => {
-    if (e4WaitingForAdvisor) return;
+    if (e4WaitingForDelivery) return;
     const seq = ++e4ListSeq.current;
     setE4Reading(true);
     if (!silent) setE4Loading(true);
@@ -440,7 +440,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
         setE4Reading(false);
       }
     }
-  }, [e4Query, e4Filters, e4WaitingForAdvisor]);
+  }, [e4Query, e4Filters, e4WaitingForDelivery]);
   /** 列表或开着的详情在读、读失败时事实不是最新的，抽屉和确认框都不能提交（OP-150）。 */
   const e4ReadBlock = e4Reading || e4DetailReading ? "正在加载最新订单状态，读完才能操作"
     : e4Error ? "订单列表读取失败，重试成功后才能操作"
@@ -450,7 +450,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   /** 汇总和流程表的数量。接口没有按组计数，11 个状态各按已应用条件取总数，读不到写「—」，不挡列表和操作。
    *  换条件时先清掉旧数，新数读齐前不能当当前范围显示；切回页面的后台重读范围没变，读齐再换。 */
   const readE4Counts = useCallback(async (silent = false) => {
-    if (e4WaitingForAdvisor) return;
+    if (e4WaitingForDelivery) return;
     const seq = ++e4CountSeq.current;
     if (!silent) {
       setE4Counts(null);
@@ -466,7 +466,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       setE4Counts(null);
       setE4CountsFailed(true);
     }
-  }, [e4Query.keyword, e4Filters, e4WaitingForAdvisor]);
+  }, [e4Query.keyword, e4Filters, e4WaitingForDelivery]);
   const currentE4Read = useRef({ readE4List, readE4Counts });
   currentE4Read.current = { readE4List, readE4Counts };
   const refreshE4 = useCallback(() => {

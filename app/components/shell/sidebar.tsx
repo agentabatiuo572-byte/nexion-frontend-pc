@@ -99,7 +99,7 @@ export function Sidebar({
   const setSidebar = useAdminUi((s) => s.setSidebar);
   const toggleSidebar = useAdminUi((s) => s.toggleSidebar);
   const visibleL2Count = domains.reduce((total, domain) => total + domain.l2.length, 0);
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
   const showHomeEntry = b0HasAnyBlock(blocks);
   const serviceBadgePath = canAccessResolvedPath(domains, "/service/sessions") ? "/service/sessions" : "/service/overview";
   const badges: Record<string, number | "—"> = servicePending ? { [serviceBadgePath]: servicePending } : {};

@@ -12,9 +12,10 @@ export function b0Blocks(
   role: string,
   supportOverviewReachable: boolean,
   supportReadModes?: readonly string[],
+  supportScopedReader?: boolean,
 ) {
   const has = (code: string) => authorities.includes(code);
-  const supportScoped = isSupportScopedReader(role, supportReadModes);
+  const supportScoped = isSupportScopedReader(supportScopedReader);
   const d1 = !supportScoped && has("finance_d1_read");
   const d2 = !supportScoped && has("finance_d2_read");
   return {

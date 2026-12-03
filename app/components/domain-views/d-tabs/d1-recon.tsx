@@ -211,7 +211,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const isSuper = session?.role === "superadmin" || session?.role === "super";
   const { scope, d1, d1d2ReadOnly: scoped, advisorFilter } = useAdvisorScope();
   const canRead = d1.orderPayments || (!scoped && isSuper);
-  const advisors = useAdvisorOptions(canRead && advisorFilter.d1, advisorFilter.allowUnbound);
+  const advisors = useAdvisorOptions(canRead && advisorFilter.canReadOptions, advisorFilter.d1, advisorFilter.allowUnbound);
   const canWriteAny = !scoped && (isSuper || ["finance_d1_fx_manage", "finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile", "finance_d1_bank_config_manage"].some(code => authorities.includes(code)));
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
@@ -314,7 +314,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   // 充值流水的时间（提交日期）和专属客服（B216）。
   const flowScope = useScopeFilter({ from: "flowFrom", to: "flowTo", advisor: "flowAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
-  const { params: flowFilters, waitingForAdvisor: flowWaiting } = flowScope;
+  const { params: flowFilters, waitingForDelivery: flowWaiting } = flowScope;
   const [overview, setOverview] = useState<D1Overview | null>(null);
   const [overviewError, setOverviewError] = useState("");
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -737,9 +737,9 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         querying={flowsLoading}
         onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setUserInput(""); setUserQuery(""); flowScope.clear(); setPage(1); }}
         canClear={status !== "" || query !== "" || keyword !== "" || userInput !== "" || userQuery !== "" || flowScope.narrows || flowScope.changed}
-        more={<>
-          <ScopeDateField filter={flowScope} dateLabel="提交日期" />
-          {advisors.enabled && <ScopeAdvisorField filter={flowScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        more={(advisors.delivered || advisors.showAdvisor) && <>
+          {advisors.delivered && <ScopeDateField filter={flowScope} dateLabel="提交日期" />}
+          {advisors.showAdvisor && <ScopeAdvisorField filter={flowScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
         </>}
         moreCount={flowScope.count}
         applied={scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
