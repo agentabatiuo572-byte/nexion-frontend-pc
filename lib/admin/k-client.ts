@@ -66,7 +66,7 @@ export class K1OutcomeUncertainError extends Error {
 
 /** 后端明确拒绝。409 的具体原因由 reasonCode 区分（审批、对象锁或版本冲突）。 */
 export class K1RequestError extends Error {
-  constructor(message: string, readonly status: number, readonly reasonCode?: string) {
+  constructor(message: string, readonly status: number, readonly reasonCode?: string, readonly apiCode?: number) {
     super(message);
     this.name = "K1RequestError";
   }
@@ -112,11 +112,11 @@ async function apiRequest<T>(path: string, init?: RiskRequestInit): Promise<T> {
     throw new K1OutcomeUncertainError(formatAdminApiError(payload.message, "RISK_REQUEST_OUTCOME_UNKNOWN"), commandKey);
   }
   if (!res.ok || (payload.code !== undefined && payload.code >= 400)) {
-    const status = (isK1ApprovalWrite || path.startsWith("/arbitrage/") || path.startsWith("/scoring/")) && res.ok && payload.code && payload.code >= 400 && payload.code < 500 ? payload.code : res.status;
-    const failure = new K1RequestError(formatAdminApiError(payload.message, `RISK_API_${res.status}`, isWrite ? "write" : "read"), status, payload.message);
+    const status = res.ok && payload.code !== undefined && payload.code >= 400 ? payload.code : res.status;
+    const failure = new K1RequestError(formatAdminApiError(payload.message, `RISK_API_${res.status}`, isWrite ? "write" : "read"), status, payload.message, payload.code);
     // General 5xx remain unknown; the shared verdict recognises only K3's exact
     // write-before-mutation 503. Upstream unknown signals have already taken precedence.
-    if (isWrite && outcomeStaysUnknown(res.status, payload.code) && !isExplicitRejection(failure)) {
+    if (isWrite && outcomeStaysUnknown(status, payload.code) && !isExplicitRejection(failure)) {
       throw new K1OutcomeUncertainError(
         formatAdminApiError(payload.message, `RISK_REQUEST_OUTCOME_UNKNOWN_${res.status}`), commandKey);
     }

@@ -205,7 +205,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
     const poolResult = poolSequence.current === poolSerial ? levels : null;
     const taskResult = taskSequence.current === taskSerial ? list : null;
     const permissionFailure = [poolResult, taskResult].some(result => result?.status === "rejected"
-      && (isPermissionDenied(result.reason) || result.reason instanceof TaskPoolApiError && [401, 403].includes(result.reason.status ?? result.reason.httpStatus ?? 0)));
+      && isPermissionDenied(result.reason));
     if (permissionFailure) {
       setDenied(true); setPools({ state: "error", data: [], error: "这个账号没有这项读取权限" });
       setTasks({ state: "error", data: { records: [], total: 0 }, error: "这个账号没有这项读取权限" });
@@ -420,6 +420,17 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       if (edit) finishEditor();
     } catch (error) {
       const code = error instanceof TaskPoolApiError ? error.reasonCode : "";
+      if (isPermissionDenied(error)) {
+        // Losing permission cannot establish what happened to a stored command.
+        syncPending();
+        setOutcomes(old => { const next = { ...old }; delete next[record.commandKey]; return next; });
+        setRejected(old => old.filter(key => key !== record.commandKey));
+        afterEditorLeave.current = null;
+        if (edit) setEditor(null);
+        else setDialog(null);
+        announcePermissionDenied();
+        return;
+      }
       const explicit = isExplicitRejection(error) && code !== "TASK_POOL_IDEMPOTENCY_CONFLICT" && !code.startsWith("IDEMPOTENCY_");
       const firstRejection = !retry && explicit;
       if (firstRejection) {
@@ -449,11 +460,6 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
         else setRejected(old => old.filter(key => key !== record.commandKey));
       }
       if (!edit) setDialogErrorCode(code);
-      if (isPermissionDenied(error) || error instanceof TaskPoolApiError && [401, 403].includes(error.status ?? error.httpStatus ?? 0)) {
-        announcePermissionDenied();
-        if (edit) { afterEditorLeave.current = null; setEditor(null); }
-        else if (!firstRejection) setDialog(null);
-      }
     } finally {
       busy.current = false; setSaving(false);
       if (edit) setEditor(old => old && { ...old, saving: false });
@@ -488,7 +494,10 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       }
       e2Commands.forget(fingerprint, state.key);
     } catch (error) {
-      if (isPermissionDenied(error)) announcePermissionDenied();
+      if (isPermissionDenied(error)) {
+        announcePermissionDenied(); afterEditorLeave.current = null; setEditor(null);
+        return;
+      }
     }
     setEditor(old => old && { ...old, outcome: { kind: "rejected", message: "浏览器存不下这次操作，没有提交。" } });
   }
@@ -504,9 +513,9 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       if (!latest.baseReward) throw new Error(MISSING_TASK_WEIGHT);
       setEditor(applyLatestE2Task(state, latest, state.pool));
     } catch (error) {
-      if (isPermissionDenied(error) || error instanceof TaskPoolApiError && [401, 403].includes(error.status ?? error.httpStatus ?? 0)) {
+      if (isPermissionDenied(error)) {
         announcePermissionDenied(); afterEditorLeave.current = null; setEditor(null);
-      } else setEditor({ ...state, saving: false, outcome: { kind: "conflict", message: displayAdminReadError(error) } });
+      } else setEditor({ ...state, saving: false, outcome: { kind: "conflict", message: taskPoolReadError(error) } });
     } finally { busy.current = false; }
   }
   async function submit() {
