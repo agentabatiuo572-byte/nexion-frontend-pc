@@ -654,6 +654,7 @@ export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
   "REFERRAL_REWARD_PARAM_UPDATE_REJECTED": "拒绝新人邀请奖励参数修改",
   "REFERRAL_REWARD_SETTLED": "结算新人邀请奖励",
   "REFERRAL_REWARD_SETTLEMENT_RUN": "运行新人邀请奖励结算",
+  "REFERRAL_REWARD_AUTO_SETTLEMENT_RUN": "自动运行新人邀请奖励结算",
   "REFERRAL_REWARD_SETTLEMENT_RUN_REJECTED": "拒绝新人邀请奖励结算批次",
   "SIMULATED_DEVICE_DEACTIVATE_PENDING": "用户设备停用中",
   "SUPPORT_ASSIGNMENT_CHANGED": "分配专属客服",

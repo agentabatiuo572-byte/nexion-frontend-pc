@@ -213,6 +213,12 @@
 .h8-target-check { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .h8-settle-foot > p { margin: 0; }
 .h8-latest { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
+.h8-auto-run { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 16px; color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.h8-auto-run-name { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.h8-auto-run-time { display: inline-flex; align-items: baseline; gap: 4px; }
+.h8-auto-run-time small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.h8-auto-run-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.h8-auto-run b { font-weight: 500; }
 
 /* 结算记录 */
 .h8-records { table-layout: fixed; width: 100%; }

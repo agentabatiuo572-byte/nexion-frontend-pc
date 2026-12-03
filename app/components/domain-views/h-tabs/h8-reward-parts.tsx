@@ -53,7 +53,7 @@ export function Amount({ value, unit, decimals }: { value: string | number | und
  * 一笔奖励的去向：注册 → 风控筛选 → 结算审批 → 进钱包或先冻结。
  * 看它能判断：用户说没收到新人礼时，卡在哪一步、该去哪查。
  */
-export function RewardFlow({ pending, blocked, settled, mode }: { pending: ReactNode; blocked: ReactNode; settled: ReactNode; mode: string }) {
+export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending: ReactNode; blocked: ReactNode; settled: ReactNode; mode: string; auto: boolean }) {
   return (
     <ol className="h8-flow" aria-label="一笔奖励的去向">
       <li className="h8-flow-step">
@@ -89,11 +89,13 @@ export function RewardFlow({ pending, blocked, settled, mode }: { pending: React
         <div className="h8-flow-body">
           <span className="h8-flow-title">结算
             <Explain label="结算怎么发生" content={<>
-              <p>不会自动结算。要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后才发。</p>
-              <p>批准时按当时的名单发：先结现行生效区间，再结之前各生效区间，三项都是 0 的区间不结，同一区间按注册先后；奖励配置在这期间变了，要重新提交。</p>
+              <p>{auto
+                ? "自动结算开着：系统约每 10 分钟发一轮，只发注册满 24 小时、仍符合条件的新人；兑付覆盖率不够时暂停，恢复后补发。"
+                : "自动结算关着：要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后才发。"}</p>
+              <p>手动结算不受 24 小时限制，批准时按当时的名单发：先结现行生效区间，再结之前各生效区间，三项都是 0 的区间不结，同一区间按注册先后；奖励配置在这期间变了，要重新提交。</p>
             </>} />
           </span>
-          <span className="h8-flow-sub">提交审批，批准后发 · 已结算 <b>{settled}</b></span>
+          <span className="h8-flow-sub">{auto ? "系统自动发，注册满 24 小时" : "提交审批，批准后发"} · 已结算 <b>{settled}</b></span>
         </div>
       </li>
       <li className="h8-flow-step" data-split="">

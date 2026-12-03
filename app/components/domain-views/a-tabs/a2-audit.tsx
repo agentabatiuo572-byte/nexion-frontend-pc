@@ -2729,7 +2729,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           if (w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算" && code === "B1_COVERAGE_BELOW_REDLINE") {
             // The shared decision path has refreshed this ticket after the refusal.
             const rejected = ticketStatus(mainRef.current, w.id)?.status === "rejected";
-            blockAfterWrite(rejected ? "兑付覆盖率低于红线，这张单已驳回。请发起人重新提交。"
+            blockAfterWrite(rejected ? "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。"
               : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
             return false;
           }
