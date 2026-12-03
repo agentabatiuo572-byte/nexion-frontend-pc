@@ -466,6 +466,7 @@ export default function A7Menus() {
         <MenuFormDrawer
           mode={mode}
           tree={tree}
+          isSuperAdmin={isSuperAdmin}
           onClose={() => setMode(null)}
           onSubmit={(payload, action, detail, view) => {
             const submittedMode = mode;
@@ -758,9 +759,10 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
   throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
 }
 
-function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
+function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   mode: { kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode };
   tree: A7MenuTreeNode[];
+  isSuperAdmin: boolean;
   onClose: () => void;
   onSubmit: (payload: A7MenuCreateInput | A7MenuUpdateInput, action: ReactNode, detail: ReactNode, view: ConfirmView) => void;
 }) {
@@ -813,6 +815,8 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
     .filter((node) => node.parentId == null && node.status === 1 && node.menuCode !== existing?.menuCode)
     .map((node) => ({ code: node.menuCode, label: `${menuNameText(node)} (${node.menuCode})`, stopped: node.status !== 1 }));
   const pickedParent = parentOptions.find((option) => option.code === parentCode);
+  const parentChoices = parentOptions.map((o) => ({ value: o.code, label: o.stopped ? `${o.label} · 已停用` : o.label }));
+  if (isSuperAdmin) parentChoices.unshift({ value: "", label: "（一级菜单）" });
   const err = (field: FieldKey) => (errorField === field ? validationError : undefined);
 
   return (
@@ -833,9 +837,9 @@ function MenuFormDrawer({ mode, tree, onClose, onSubmit }: {
           {(control) => <Input {...control} value={menuName} onChange={(e) => setMenuName(e.target.value)} placeholder="如 角色管理" />}
         </Field>
         {isCreate && (
-          <Field label="上一级" help="不选就是一级菜单；最多两级。" error={pickedParent?.stopped ? "这个一级菜单已停用，选它会被拒绝" : undefined}>
+          <Field label="上一级" help={isSuperAdmin ? "不选就是一级菜单；最多两级。" : undefined} error={pickedParent?.stopped ? "这个一级菜单已停用，选它会被拒绝" : undefined}>
             {(control) => <Select {...control} aria-label="上一级" value={parentCode} onChange={setParentCode}
-              options={[{ value: "", label: "（一级菜单）" }, ...parentOptions.map((o) => ({ value: o.code, label: o.stopped ? `${o.label} · 已停用` : o.label }))]} />}
+              options={parentChoices} />}
           </Field>
         )}
         <Field label="页面地址" hint="以 / 开头" error={err("route")} explain={ROUTE_HELP}
