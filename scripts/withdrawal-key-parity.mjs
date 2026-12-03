@@ -1,27 +1,17 @@
 #!/usr/bin/env node
 /**
- * 提现单主键字段名 parity 门 —— 线上真名只有一个,PRD 不许把它漂回旧名。
- *
- * why(2026-08-11):后台 PRD 把提现单主键写成 `withdrawalId`,而 admin 实现一直是
- * `withdrawalNo`,错了很久没人发现。当轮手工改完 18 处,但**没有任何机器判据锁住它** ——
- * 下一个写新章节的人,或者把刻意保留的例外当笔误"修正"的人,都会让它静默漂回去。
- *
- * 🔴 判据是**构造性**的,不是黑名单:
- *   真名从 admin 实现里抠出来(唯一权威),PRD 里凡是主键那一族的名字,都必须落进
- *   「主键真名 / 批量入参真名 / conflicts 成员真名 / 明确的否定式说明」四类之一,否则红。
- *   ——不是「禁止出现 withdrawalId」。新变体(withdrawalNos、withdrawalNo 复数化…)
- *   不用补正则就会被抓,而例外靠**结构特征**(批量端点上下文 / conflicts 上下文 /
- *   否定词窗口)识别,不硬编码行号。
- *
- * 🔴 扫描面是**整棵权威 PC PRD 树**,不是三份点名的文档:消费面是开放集合,只锁点名的
- *   那几份必复发。
+ * D2 提现字段契约门。核对后端、PC 实际收发字段和每张 PRD 面的
+ * 单笔主键、批量入参及逐笔冲突标识和原因。整棵非快照文档树
+ * 的错名仍逐处检查，允许有明确语境的兼容字段和旧名说明。
  *
  * 用法:node scripts/withdrawal-key-parity.mjs
  */
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveNexionPrdRoot } from "./lib/nexion-workspace-paths.mjs";
+import ts from "typescript";
+import { resolveNexionBackendRoot, resolveNexionPrdRoot } from "./lib/nexion-workspace-paths.mjs";
+import { stripComments } from "./lib/strip-comments.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN_ROOT = path.resolve(HERE, "..");
@@ -31,70 +21,327 @@ const D_CLIENT = path.resolve(
     || path.join(ADMIN_ROOT, "lib", "admin", "d-client.ts"),
 );
 
-let PRD_ROOT;
+let PRD_ROOT, BACKEND_ROOT;
 try {
   PRD_ROOT = resolveNexionPrdRoot({ adminRoot: ADMIN_ROOT });
+  BACKEND_ROOT = resolveNexionBackendRoot({ adminRoot: ADMIN_ROOT });
 } catch (e) {
-  // 缺工作区文档面 = 判据无法执行。verify 用这句话的特征把本齿标成 SKIPPED 并继续
-  //(不是放宽:跳过会进收尾台账,且退出码非零 —— 单跑时它就是失败)。
+  // verify uses the resolver diagnostics to identify a missing checkout.
   console.error(`❌ ${e.message}`);
   process.exit(1);
 }
 
 const fail = [];
-const client = fs.readFileSync(D_CLIENT, "utf8");
+const KEY = "withdrawalNo";
+const BATCH_PARAM = "withdrawalIds";
+const CONFLICT_MEMBER = "withdrawalId";
+const CONFLICT_REASON = "reason";
+const CONFLICT_FIELDS = new Set([CONFLICT_MEMBER, CONFLICT_REASON]);
+const D_CLIENT_REL = path.relative(ADMIN_ROOT, D_CLIENT);
+const RECEIPT_CLIENT_REL = "lib/admin/e-command-investigation.ts";
+const BE_PACKAGE = path.join(BACKEND_ROOT, "src/main/java/ffdd/opsconsole");
 
-/** 从 TS interface 抠字段名(照抄 PRD/specs/wd01-contract-parity.mjs 的同名函数)。 */
-function interfaceFields(src, name) {
-  const m = src.match(new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`));
-  if (!m) throw new Error(`未找到 interface ${name} —— d-client 结构变了,本门判据失效`);
-  return m[1].split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith("//") && !l.startsWith("*") && !l.startsWith("/*"))
-    .map((l) => l.match(/^([A-Za-z_][A-Za-z0-9_]*)\??\s*:/))
-    .filter(Boolean).map((m2) => m2[1]);
+function readBackend(file) {
+  return stripComments(fs.readFileSync(path.join(BE_PACKAGE, file), "utf8"));
 }
 
-/** 规格里某节的正文(到下一个同级或更高级标题为止)。同上,照抄参照实现。 */
-function section(md, heading) {
-  const i = md.indexOf(heading);
-  if (i < 0) throw new Error(`规格里未找到小节「${heading}」`);
-  const rest = md.slice(i + heading.length);
-  const next = rest.search(/\n#{2,4} /);
-  return next < 0 ? rest : rest.slice(0, next);
+function check(condition, source, message) {
+  if (!condition) fail.push(`${source} ${message}`);
 }
 
-/**
- * 该节里有没有**以 name 起头的表格行**。
- * 🔴 不能用 `includes`:散文里顺嘴提一句就会让它假绿(参照实现的红测实测记录)。
- */
-function hasRow(sec, name) {
-  return new RegExp(`^\\|\\s*\`?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\`?\\s*\\|`, "m").test(sec);
+function sameFields(actual, expected) {
+  return actual.length === expected.size && actual.every(name => expected.has(name))
+    && new Set(actual).size === expected.size;
 }
 
-// ── 单一真理源:三个线上真名全部从 admin 实现里派生,不在这里写死 ──────────────
-//
-// 🔴 主键不能靠「名字长得像」去猜:D2Withdrawal 里 `withdrawal*` 开头的字段有好几个
-//   (withdrawalCount24h / withdrawalHistory),挑名字必然挑错(写这道门时第一版就栽在这)。
-//   改用主键的**定义性质**:线上用哪个值寻址单笔,哪个就是主键 —— 即单笔详情端点的路径参数。
-const detailFn = client.match(
-  /export async function fetchD2WithdrawalDetail\((\w+):\s*string\)[\s\S]{0,240}?`\/withdrawals\/\$\{encodeURIComponent\((\w+)\)\}`/,
-);
-const KEY = detailFn && detailFn[1] === detailFn[2] ? detailFn[1] : null;
-const d2Fields = interfaceFields(client, "D2Withdrawal");
-const batchSig = client.match(/export async function reviewD2WithdrawalsBatch\(([\s\S]*?)\)\s*\{/);
-const BATCH_PARAM = batchSig?.[1].match(/(withdrawal[A-Za-z0-9]*)\s*:\s*string\[\]/)?.[1];
-const CONFLICT_MEMBER = client.match(/conflicts:\s*Array<\{\s*(withdrawal[A-Za-z0-9]*)\s*:/)?.[1];
-
-// ── 已知答案探针:判据本身得先能用,抠不出东西就直接作废,不许往下报绿 ──────────
-// 主键还要在 D2Withdrawal 里真有这个字段 —— 两条独立性质(寻址用它 + 载荷带它)同时成立,
-// 才算抠对了;只改其中一处(比如只把 interface 字段改名)也会在这里红。
-if (d2Fields.length < 10 || !KEY || !d2Fields.includes(KEY) || !BATCH_PARAM || !CONFLICT_MEMBER) {
-  console.error("❌ 探针失效:没能从 d-client.ts 抠出三个真名,以下结论作废");
-  console.error(`   单笔寻址参数 ${KEY} / D2Withdrawal ${d2Fields.length} 字段(含该参数:${d2Fields.includes(KEY)})`
-    + ` / 批量入参 ${BATCH_PARAM} / conflicts 成员 ${CONFLICT_MEMBER}`);
-  process.exit(1);
+function readTs(file) {
+  return ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
 }
+
+function findNodes(root, matches) {
+  const results = [];
+  function visit(node) {
+    if (matches(node)) results.push(node);
+    ts.forEachChild(node, visit);
+  }
+  if (root) visit(root);
+  return results;
+}
+
+const one = (nodes) => nodes.length === 1 ? nodes[0] : undefined;
+const identifier = (node) => node && ts.isIdentifier(node) ? node.text : undefined;
+const literal = (node) => node && ts.isStringLiteralLike(node) ? node.text : undefined;
+const nameOf = (node) => node && ts.isComputedPropertyName(node)
+  ? literal(node.expression) : identifier(node) ?? literal(node);
+const functionNamed = (source, name) => source.statements.find(node => ts.isFunctionDeclaration(node) && identifier(node.name) === name);
+const callNamed = (root, name) => one(findNodes(root, node => ts.isCallExpression(node) && identifier(node.expression) === name));
+
+function member(node) {
+  if (node && ts.isPropertyAccessExpression(node)) return { receiver: node.expression, name: node.name.text };
+  if (node && ts.isElementAccessExpression(node)) return { receiver: node.expression, name: literal(node.argumentExpression) };
+  return {};
+}
+
+function callMember(root, receiverName, method) {
+  return one(findNodes(root, node => {
+    if (!ts.isCallExpression(node)) return false;
+    const access = member(node.expression);
+    return access.name === method && identifier(access.receiver) === receiverName;
+  }));
+}
+
+function objectValue(node, key) {
+  if (!node || !ts.isObjectLiteralExpression(node)) return;
+  const property = one(node.properties.filter(item => nameOf(item.name) === key));
+  if (property && ts.isPropertyAssignment(property)) return property.initializer;
+  if (property && ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
+function returnedValue(body) {
+  if (!body || !ts.isBlock(body)) return body;
+  return one(body.statements.filter(ts.isReturnStatement))?.expression;
+}
+
+function boundResult(call) {
+  const parent = call?.parent;
+  const consumer = parent && ts.isAwaitExpression(parent) ? parent.parent : undefined;
+  return consumer && ts.isVariableDeclaration(consumer) ? identifier(consumer.name) : undefined;
+}
+
+function decodedString(node, receiverName) {
+  if (!node || !ts.isCallExpression(node) || identifier(node.expression) !== "d2String") return;
+  const access = member(node.arguments[0]);
+  if (receiverName && identifier(access.receiver) === receiverName) return access.name;
+}
+
+function requestRoute(request, fn, prefix) {
+  const base = literal(request?.arguments[0]);
+  const url = request?.arguments[1];
+  if (!base || !url || !prefix) return;
+  if (ts.isStringLiteralLike(url)) return prefix + base + url.text;
+  if (!ts.isTemplateExpression(url) || url.templateSpans.length !== 1) return;
+  const [span] = url.templateSpans;
+  const encoder = span.expression;
+  const target = fn?.parameters[0]?.name;
+  if (!ts.isCallExpression(encoder) || identifier(encoder.expression) !== "encodeURIComponent"
+    || !identifier(target) || identifier(encoder.arguments[0]) !== identifier(target)) return;
+  return prefix + base + url.head.text + "{key}" + span.literal.text;
+}
+
+function javaMethod(code, name) {
+  return code.match(new RegExp(`^    (?:public|private) [^\\n]+\\b${name}\\s*\\(([\\s\\S]*?)^    \\}`, "m"))?.[1] ?? "";
+}
+
+function javaRecordFields(code, recordName, type) {
+  const header = code.match(new RegExp(`\\brecord ${recordName}\\s*\\(([\\s\\S]*?)\\)\\s*\\{`))?.[1] ?? "";
+  return [...header.matchAll(new RegExp(
+    `(?:^|,)\\s*(?:@JsonProperty\\(\\s*(?:value\\s*=\\s*)?"(\\w+)"\\s*\\)\\s*)?${type}\\s+(\\w+)\\s*(?=,|$)`, "g",
+  ))].map(([, wireName, localName]) => ({ wireName: wireName ?? localName, localName }));
+}
+
+function javaRoute(controller, method, verb, single = false) {
+  // Nearest Spring mapping on the specific controller method. A renamed Java
+  // parameter may still bind the same path variable via an explicit annotation.
+  const mappings = [...controller.matchAll(/@(Get|Post|Put|Patch|Delete)Mapping\("([^"]+)"\)([\s\S]*?)(?=@(?:Get|Post|Put|Patch|Delete)Mapping|$)/g)];
+  const mapping = mappings.find(([, , , body]) => javaMethod(body, method));
+  if (!mapping || mapping[1] !== verb) return;
+  const [, , route, methodCode] = mapping;
+  if (!single) return route;
+  const placeholder = /\{(\w+)\}/.exec(route)?.[1];
+  const binding = javaMethod(methodCode, method).match(/@PathVariable\s*(?:\(\s*(?:(?:name|value)\s*=\s*)?"(\w+)"\s*\)\s*)?String\s+(\w+)/);
+  if (placeholder && placeholder === (binding?.[1] ?? binding?.[2])) return route.replace(`{${placeholder}}`, "{key}");
+}
+
+function conflictWriters(code, receiver) {
+  if (!receiver) return [];
+  return [...code.matchAll(new RegExp(`\\b${receiver}\\.add\\(\\s*Map\\.of\\(([\\s\\S]*?)\\)\\s*\\);\\s*`, "g"))]
+    .map(([, args]) => args.split(",").map(arg => arg.trim()));
+}
+
+const controllerRel = "finance/web/OpsFinanceController.java";
+const orderViewRel = "finance/domain/WithdrawalOrderView.java";
+const detailViewRel = "finance/dto/WithdrawalReviewView.java";
+const batchDtoRel = "finance/dto/WithdrawalBatchReviewRequest.java";
+const financeRel = "finance/application/OpsFinanceService.java";
+const investigationRel = "shared/idempotency/AdminCommandInvestigationService.java";
+const controller = readBackend(controllerRel);
+const bePrefix = readBackend("common/api/OpsAdminApi.java").match(/\bADMIN_PREFIX\s*=\s*"([^"]+)"/)?.[1];
+const beBase = controller.match(/@RequestMapping\(OpsAdminApi\.ADMIN_PREFIX\s*\+\s*"([^"]+)"\)/)?.[1];
+const beDetailPath = javaRoute(controller, "withdrawalDetail", "Get", true);
+const beReviewPath = javaRoute(controller, "reviewWithdrawal", "Post", true);
+const beBatchPath = javaRoute(controller, "reviewWithdrawalsBatch", "Post");
+const beRoute = (route) => bePrefix && beBase && route ? bePrefix + beBase + route : undefined;
+check(beRoute(beDetailPath) && beRoute(beReviewPath) && beRoute(beBatchPath), controllerRel,
+  "缺少实际 D2 单笔详情 GET、审核 POST 或批量 POST 绑定");
+
+const beOrderFields = javaRecordFields(readBackend(orderViewRel), "WithdrawalOrderView", "String");
+const beDetailFields = readBackend(detailViewRel).match(/record WithdrawalReviewView\s*\(([\s\S]*?)\)\s*\{/m)?.[1] ?? "";
+check(one(beOrderFields.filter(field => field.wireName === KEY))
+  && /(?:^|,)\s*@JsonUnwrapped\s+WithdrawalOrderView\s+\w+/.test(beDetailFields)
+  && /ApiResult<WithdrawalReviewView>\s+withdrawalDetail\(/.test(controller)
+  && /ApiResult<WithdrawalOrderView>\s+reviewWithdrawal\(/.test(controller), orderViewRel,
+  `和 ${detailViewRel} 必须在 D2 单笔回包顶层输出 ${KEY}`);
+
+const beBatchArray = one(javaRecordFields(readBackend(batchDtoRel), "WithdrawalBatchReviewRequest", "List\\s*<\\s*String\\s*>"));
+const finance = readBackend(financeRel);
+check(beBatchArray?.wireName === BATCH_PARAM
+  && new RegExp(`\\bWithdrawalBatchReviewRequest\\s+(\\w+)\\)\\s*\\{[\\s\\S]*?\\1\\.${beBatchArray.localName}\\(\\)\\.stream\\(`)
+  .test(javaMethod(finance, "reviewWithdrawalsBatch"))
+  && /@RequestBody(?:\([^)]*\))?\s+WithdrawalBatchReviewRequest\s+\w+/.test(javaMethod(controller, "reviewWithdrawalsBatch")), batchDtoRel,
+  `和批量控制器、执行入口必须按 ${BATCH_PARAM} 接收提现单号数组`);
+
+const beBatchResult = javaMethod(finance, "executeD2Batch");
+const conflictCollection = beBatchResult.match(/\b\w+\.put\("conflicts",\s*(\w+)\);/)?.[1];
+// Derive the current withdrawal from the input loop, then check each known
+// rejection branch. All three writers use strings for both JSON fields.
+const batchItem = beBatchResult.match(/\bList<String>\s+(\w+)\s*\)\s*\{[\s\S]*?\bfor\s*\(String\s+(\w+)\s*:\s*\1\s*\)\s*\{/)?.[2];
+const locked = beBatchResult.match(/\bif\s*\(isWithdrawalLockedByA2\(\s*(\w+)\s*\)\)\s*\{([^{}]*)\}/);
+const missing = beBatchResult.match(/\bWithdrawalOrderView\s+(\w+)\s*=\s*withdrawalRepository\.findByWithdrawalNo\(\s*(\w+)\s*\)\.orElse\(null\);\s*if\s*\(\1\s*==\s*null\)\s*\{([^{}]*)\}/);
+const rejected = beBatchResult.match(/\bApiResult<WithdrawalOrderView>\s+(\w+)\s*=\s*executeD2Review\(\s*(\w+)\s*,[^;]*;\s*if\s*\(\1\.getCode\(\)\s*==\s*0\)\s*\{[^{}]*\}\s*else\s*\{([^{}]*)\}/);
+const conflictBranches = [
+  ["A2 对象锁", locked?.[1], locked?.[2], '"OBJECT_LOCKED_BY_A2"'],
+  ["提现单查无", missing?.[2], missing?.[3], '"WITHDRAWAL_NOT_FOUND"'],
+  ["单笔审核拒绝", rejected?.[2], rejected?.[3], rejected && `${rejected[1]}.getMessage()`],
+];
+
+check(conflictWriters(beBatchResult, conflictCollection).length === conflictBranches.length,
+  financeRel, "executeD2Batch 的 conflicts 写入须对应三个已核对的拒绝分支");
+for (const [branch, target, body, expectedReason] of conflictBranches) {
+  const source = `${financeRel}#executeD2Batch ${branch}分支`;
+  const args = one(conflictWriters(body ?? "", conflictCollection));
+  const fields = args?.filter((_, i) => i % 2 === 0).map(arg => /^"(\w+)"$/.exec(arg)?.[1]) ?? [];
+  if (!args || args.length !== CONFLICT_FIELDS.size * 2 || !sameFields(fields, CONFLICT_FIELDS)) {
+    check(false, source, `conflicts 输出必须包含 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}`);
+    continue;
+  }
+  const id = args[fields.indexOf(CONFLICT_MEMBER) * 2 + 1];
+  const reason = args[fields.indexOf(CONFLICT_REASON) * 2 + 1];
+  check(batchItem && target === batchItem && id === batchItem, source,
+    `conflicts.${CONFLICT_MEMBER} 应取本次处理的单号 ${batchItem ?? "（无法识别）"}，当前为 ${id}`);
+  check(expectedReason && reason === expectedReason, source,
+    `conflicts.${CONFLICT_REASON} 应取 ${expectedReason ?? "该笔审核的拒绝原因"}，当前为 ${reason}`);
+}
+
+const investigation = readBackend(investigationRel);
+const beProjection = javaMethod(investigation, "batchSplit");
+const projectionCollection = beProjection.match(/\b\w+\.put\("conflicts",\s*(\w+)\);/)?.[1];
+const projectionWriters = conflictWriters(beProjection, projectionCollection);
+const projectionItem = beProjection.match(/for\s*\(var\s+(\w+)\s*:\s*\w+\.path\("conflicts"\)\)/)?.[1];
+check(/record Receipt\([\s\S]*?Map<String,\s*Object>\s+batch\s*,/.test(investigation)
+  && /\bbatchSplit\(/.test(javaMethod(investigation, "receipt"))
+  && projectionItem && projectionWriters.length && projectionWriters.every(args => {
+    const fields = args.filter((_, i) => i % 2 === 0).map(arg => /^"(\w+)"$/.exec(arg)?.[1]);
+    return args.length === CONFLICT_FIELDS.size * 2 && sameFields(fields, CONFLICT_FIELDS)
+      && fields.every((field, i) => args[i * 2 + 1] === `${projectionItem}.path("${field}").asText()`);
+  }), investigationRel, `D2 原命令回执批量冲突投影必须同名读写 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}`);
+
+const client = readTs(D_CLIENT);
+const detailFn = functionNamed(client, "fetchD2WithdrawalDetail");
+const reviewFn = functionNamed(client, "reviewD2Withdrawal");
+const batchFn = functionNamed(client, "reviewD2WithdrawalsBatch");
+const pcDetail = callNamed(detailFn, "apiRequest");
+const pcReview = callNamed(reviewFn, "apiRequest");
+const pcBatch = callNamed(batchFn, "apiRequest");
+
+const transport = functionNamed(client, "apiRequest");
+const sender = one(findNodes(transport, node => ts.isVariableDeclaration(node)
+  && node.initializer && ts.isConditionalExpression(node.initializer)
+  && identifier(node.initializer.whenTrue) === "fetchAdminReadWithLocalAuth"
+  && identifier(node.initializer.whenFalse) === "guardedFetch"));
+const senderName = identifier(sender?.name);
+const sendUrl = senderName ? callNamed(transport, senderName)?.arguments[0] : undefined;
+const routingParams = transport?.parameters.slice(0, 2).map(param => identifier(param.name));
+const pcPrefix = sendUrl && ts.isTemplateExpression(sendUrl) && sendUrl.templateSpans.length === 2
+  && sendUrl.templateSpans.every((span, i) => identifier(span.expression) === routingParams[i] && span.literal.text === "")
+  ? sendUrl.head.text : undefined;
+for (const [fn, call, expectedVerb, backendPath] of [
+  [detailFn, pcDetail, "GET", beRoute(beDetailPath)],
+  [reviewFn, pcReview, "POST", beRoute(beReviewPath)],
+  [batchFn, pcBatch, "POST", beRoute(beBatchPath)],
+]) {
+  const route = requestRoute(call, fn, pcPrefix);
+  const options = call?.arguments[2];
+  const method = options ? literal(objectValue(options, "method")) : "GET";
+  check(route && route === backendPath && method === expectedVerb, D_CLIENT_REL,
+    `${fn?.name?.text ?? "D2 请求"} 路径或方法不符后端：PC ${method ?? "无法识别"} ${route ?? "无法识别"}，后端 ${expectedVerb} ${backendPath ?? "无法识别"}`);
+}
+
+const normalizer = functionNamed(client, "normalizeWithdrawal");
+const resultName = identifier(returnedValue(normalizer?.body));
+const result = resultName && one(findNodes(normalizer,
+  node => ts.isVariableDeclaration(node) && identifier(node.name) === resultName))?.initializer;
+const withdrawalRow = boundDecoderInput(normalizer, identifier(normalizer?.parameters[0]?.name));
+const observedKey = decodedString(objectValue(result, KEY), withdrawalRow);
+check(observedKey === KEY, D_CLIENT_REL,
+  `normalizeWithdrawal 单笔回包应读取 ${KEY}，当前读取 ${observedKey ?? "无法识别"}`);
+const detailDecoder = callNamed(detailFn, "normalizeWithdrawal")?.arguments[0];
+const reviewDecoder = callNamed(reviewFn, "normalizeWithdrawal")?.arguments[0];
+check(detailDecoder && ts.isAwaitExpression(detailDecoder) && detailDecoder.expression === pcDetail
+  && boundResult(pcReview) && identifier(reviewDecoder) === boundResult(pcReview), D_CLIENT_REL,
+  "单笔详情及审核回包必须经过 normalizeWithdrawal");
+
+function boundDecoderInput(root, inputName) {
+  if (!inputName) return;
+  const call = one(findNodes(root, node => ts.isCallExpression(node) && identifier(node.expression) === "d2Object"
+    && identifier(node.arguments[0]) === inputName && ts.isVariableDeclaration(node.parent)));
+  return identifier(call?.parent.name);
+}
+
+const jsonBody = objectValue(pcBatch?.arguments[2], "body");
+const serializer = jsonBody && ts.isCallExpression(jsonBody) ? member(jsonBody.expression) : {};
+const batchBody = serializer.name === "stringify" && identifier(serializer.receiver) === "JSON"
+  ? jsonBody.arguments[0] : undefined;
+const serializedArray = identifier(objectValue(batchBody, BATCH_PARAM));
+const arrayParameter = one(batchFn?.parameters.filter(param => param.type && ts.isArrayTypeNode(param.type)
+  && param.type.elementType.kind === ts.SyntaxKind.StringKeyword) ?? []);
+check(serializedArray && serializedArray === identifier(arrayParameter?.name), D_CLIENT_REL,
+  `reviewD2WithdrawalsBatch 必须将提现单号数组序列化为 ${BATCH_PARAM}`);
+
+const batchDecoder = callNamed(batchFn, "readWriteResult")?.arguments[1];
+const batchReturn = batchDecoder && ts.isArrowFunction(batchDecoder) ? returnedValue(batchDecoder.body) : undefined;
+const pcBatchRow = boundDecoderInput(batchDecoder, boundResult(pcBatch));
+const normalConflicts = objectValue(batchReturn, "conflicts");
+const mapAccess = normalConflicts && ts.isCallExpression(normalConflicts) ? member(normalConflicts.expression) : {};
+const conflictArray = member(mapAccess.receiver);
+const decodeConflict = mapAccess.name === "map" && conflictArray.name === "conflicts"
+  && pcBatchRow && identifier(conflictArray.receiver) === pcBatchRow ? normalConflicts.arguments[0] : undefined;
+const conflictResult = decodeConflict && ts.isArrowFunction(decodeConflict) ? returnedValue(decodeConflict.body) : undefined;
+const conflictRow = boundDecoderInput(decodeConflict, identifier(decodeConflict?.parameters[0]?.name));
+for (const field of CONFLICT_FIELDS) {
+  const observed = decodedString(objectValue(conflictResult, field), conflictRow);
+  check(observed === field, D_CLIENT_REL,
+    `reviewD2WithdrawalsBatch 的 conflicts 回包应读取 ${field}，当前读取 ${observed ?? "无法识别"}`);
+}
+
+const receiptClient = readTs(path.join(ADMIN_ROOT, RECEIPT_CLIENT_REL));
+const receipt = functionNamed(receiptClient, "parseReceipt");
+const receiptValue = identifier(receipt?.parameters[0]?.name);
+const receiptRow = one(findNodes(receipt, node => ts.isVariableDeclaration(node) && node.initializer
+  && ts.isAsExpression(node.initializer) && identifier(node.initializer.expression) === receiptValue));
+const receiptRowName = identifier(receiptRow?.name);
+const batchProperty = one(findNodes(receipt, node => ts.isVariableDeclaration(node)
+  && node.initializer && ts.isAsExpression(node.initializer) && member(node.initializer.expression).name === "batch"
+  && receiptRowName && identifier(member(node.initializer.expression).receiver) === receiptRowName));
+const batchName = identifier(batchProperty?.name);
+const pcProjectionArray = findNodes(receipt, node => {
+  if (!batchName || !ts.isCallExpression(node)) return false;
+  const method = member(node.expression);
+  const list = member(method.receiver);
+  return list.name === "conflicts" && identifier(list.receiver) === batchName
+    && ["some", "map"].includes(method.name);
+});
+const guard = one(pcProjectionArray.filter(call => member(call.expression).name === "some"))?.arguments[0];
+const mapper = one(pcProjectionArray.filter(call => member(call.expression).name === "map"))?.arguments[0];
+const guardItem = guard && ts.isArrowFunction(guard) ? identifier(guard.parameters[0]?.name) : undefined;
+const trimmedFields = findNodes(guard, node => ts.isCallExpression(node) && member(node.expression).name === "trim")
+  .map(call => member(member(call.expression).receiver)).filter(access => identifier(access.receiver) === guardItem).map(access => access.name);
+const checkedTypes = findNodes(guard, node => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
+  && ts.isTypeOfExpression(node.left) && literal(node.right) === "string")
+  .map(node => member(node.left.expression)).filter(access => identifier(access.receiver) === guardItem).map(access => access.name);
+const mappedReceiptKey = mapper && ts.isArrowFunction(mapper) ? member(returnedValue(mapper.body)) : {};
+check(batchProperty && guardItem && sameFields(checkedTypes, CONFLICT_FIELDS) && sameFields(trimmedFields, CONFLICT_FIELDS)
+  && mappedReceiptKey.name === CONFLICT_MEMBER && identifier(mappedReceiptKey.receiver) === identifier(mapper.parameters[0]?.name),
+  RECEIPT_CLIENT_REL, `parseReceipt 的 batch.conflicts 必须校验 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}，并按 ${CONFLICT_MEMBER} 核对批次成员`);
 
 /**
  * 主键族 = 三个真名的后缀 + 各自的单复数近似拼写。
@@ -139,10 +386,10 @@ if (probeGood !== "key" || probeBad !== null) {
 }
 
 /**
- * 两个合法例外的**逐处**校验(不是"放行区",是"必须正好是这个名字")。
+ * 逐处核对批量入参的数组形状与冲突对象的成员名。
  * 🔴 只靠 token 分类不够:把 `conflicts[].withdrawalId` 改成 `conflicts[].withdrawalNo`,
  *   token 变成主键真名就被放行了 —— 而它恰恰是错的(那是批量端点自有真名)。所以这两个
- *   形状单独按**结构**抓出来逐个比对,名字同样派生自 d-client.ts。
+ *   形状单独按**结构**抓出来逐个比对。
  */
 const CONFLICT_SHAPE = /conflicts\[\]\.([A-Za-z0-9_]+)/g;
 const ARRAY_PARAM_SHAPE = /(withdrawal[A-Za-z0-9]*)\s*:\s*\[\s*\]/g;
@@ -175,32 +422,63 @@ const FACES = [
   ...(samePath(PRD_ROOT, DOCS_PRD_ROOT) ? [] : [{ label: "admin 仓镜像", dir: DOCS_PRD_ROOT }]),
 ];
 
-// ── 基数台账:门集体对「删除」向是盲的,所以主键点数量单独设地板 ────────────────
-// 地板取当前权威 PC PRD 的裁决基线(合计 19 = 15+2+2),不追平当前实测值:实测只会
-// 越写越多,地板管的是"只减不增的那一侧"。真要下调必须改这里 —— 那就是一次显式决定。
-const KEY_FLOOR = [
-  ["Nexion_运营控制后台PRD_v1.md", 15],
-  ["Nexion_运营后台_交互与确认机制改写SPEC.md", 2],
-  ["Nexion_运营控制后台_开发落地规格.md", 2],
+// 按 D2 正文中声明的用途查找，允许正文搬家或删掉别处的重复用词。
+const D2_MAIN = /^#{1,6}\s+[^\n]*\[D2\]\s+提现审核\s*$/;
+const D2_INTERACTION = /^#{1,6}\s+[^\n]*\bD2\s+提现放行/;
+const D2_RECEIPT = /^#{1,6}\s+[^\n]*\bD2\s+完整性/;
+const DECLARATIONS = [
+  ["单笔主键", /单笔主键\s*(?:为|是|=|：|:)\s*(\w+)/g, KEY],
+  ["批量入参", /批量(?:接口)?入参\s*(?:保持|为|：|:)\s*(\w+)\s*:\s*\[\s*\]/g, BATCH_PARAM],
+  ["冲突标识", /冲突回传\s*(?:保持|为|：|:)\s*conflicts\[\]\.(\w+)/g, CONFLICT_MEMBER],
 ];
+
+function recordDeclarations(section, line, location, found) {
+  const text = line.replace(/[`*]/g, "");
+  if (section === "main") {
+    for (const [role, pattern, expected] of DECLARATIONS) {
+      for (const [, field] of text.matchAll(pattern)) {
+        if (field === expected) found.add(role);
+        else fail.push(`${location} D2 ${role}声明为 \`${field}\`，应为 \`${expected}\``);
+      }
+    }
+  } else if (section === "interaction" && /^\s*(?:Follow-up\s+\d+\s*·\s*)?批量明细\s*[:：]/.test(text)) {
+    for (const [, field] of text.matchAll(CONFLICT_SHAPE)) {
+      if (field === CONFLICT_REASON) found.add("冲突原因");
+    }
+  } else if (section === "receipt" && /^D2 数据投影/.test(text)) {
+    const projection = text.match(/conflicts\s*:\s*\{([^}]+)\}\s*\[\]/)?.[1] ?? "";
+    const fields = new Set(projection.split(",").map(field => field.trim()));
+    if (fields.size !== CONFLICT_FIELDS.size || ![...CONFLICT_FIELDS].every(field => fields.has(field))) {
+      fail.push(`${location} D2 冲突投影必须同时声明 \`${CONFLICT_MEMBER}\` 和 \`${CONFLICT_REASON}\``);
+    } else found.add("冲突原因");
+  }
+}
 
 const files = FACES.flatMap(({ label, dir }) => walk(dir).map((abs) => ({ abs, label, dir })));
 const tally = { key: 0, batch: 0, conflict: 0, note: 0 };
-const perFileKey = new Map();
 const perFace = new Map(FACES.map((f) => [f.label, 0]));
-// 两个例外的声明**每张面各自**都要有:镜像丢了它,下次拿镜像当底稿同步回去就把例外带走了
-//(红测实测:只按总数判时,删掉工作区那份,镜像那份会把门顶绿)。
-const conflictShapes = new Map(FACES.map((f) => [f.label, 0]));
-const arrayShapes = new Map(FACES.map((f) => [f.label, 0]));
+const declarations = new Map(FACES.map((f) => [f.label, new Set()]));
 let hitFiles = 0, tokens = 0;
 
 for (const { abs, label, dir } of files) {
   perFace.set(label, perFace.get(label) + 1);
   const rel = `${label}:${path.relative(dir, abs).replace(/\\/g, "/")}`;
   const lines = fs.readFileSync(abs, "utf8").split(/\r?\n/);
-  let fileTokens = 0, fileKey = 0;
+  let fileTokens = 0;
+  let section = null;
+  let sectionLevel = 0;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
+    const heading = line.match(/^(#{1,6}) /)?.[1].length;
+    if (heading) {
+      const next = D2_MAIN.test(line) ? "main" : D2_INTERACTION.test(line) ? "interaction" : D2_RECEIPT.test(line) ? "receipt" : null;
+      if (next || heading <= sectionLevel) {
+        section = next;
+        sectionLevel = heading;
+      }
+    }
+    const location = `${rel}:${i + 1}`;
+    if (section) recordDeclarations(section, line, location, declarations.get(label));
     TOKEN.lastIndex = 0;
     let m;
     while ((m = TOKEN.exec(line)) !== null) {
@@ -209,29 +487,25 @@ for (const { abs, label, dir } of files) {
       const verdict = classify(line, m[0], m.index);
       if (verdict) {
         tally[verdict] += 1;
-        if (verdict === "key") fileKey += 1;
         continue;
       }
-      fail.push(`${rel}:${i + 1} 用 \`${m[0]}\` 指代提现单主键,线上真名是 \`${KEY}\``
+      fail.push(`${location} 用 \`${m[0]}\` 指代提现单主键,线上真名是 \`${KEY}\``
         + `(要保留旧名请写成否定式说明,或落进批量端点 / conflicts 结构)`);
     }
     CONFLICT_SHAPE.lastIndex = 0;
     while ((m = CONFLICT_SHAPE.exec(line)) !== null) {
-      conflictShapes.set(label, conflictShapes.get(label) + 1);
-      if (m[1] !== CONFLICT_MEMBER) {
-        fail.push(`${rel}:${i + 1} 冲突回传项写成 \`conflicts[].${m[1]}\`,实现真名是 \`${CONFLICT_MEMBER}\``);
+      if (!CONFLICT_FIELDS.has(m[1])) {
+        fail.push(`${location} 冲突回传项写成 \`conflicts[].${m[1]}\`，实现成员为 \`${CONFLICT_MEMBER}\` 和 \`${CONFLICT_REASON}\``);
       }
     }
     ARRAY_PARAM_SHAPE.lastIndex = 0;
     while ((m = ARRAY_PARAM_SHAPE.exec(line)) !== null) {
-      arrayShapes.set(label, arrayShapes.get(label) + 1);
       if (m[1] !== BATCH_PARAM) {
-        fail.push(`${rel}:${i + 1} 批量入参数组写成 \`${m[1]}:[]\`,实现真名是 \`${BATCH_PARAM}\``);
+        fail.push(`${location} 批量入参数组写成 \`${m[1]}:[]\`,实现真名是 \`${BATCH_PARAM}\``);
       }
     }
   }
   if (fileTokens > 0) hitFiles += 1;
-  perFileKey.set(`${label}:${path.relative(dir, abs).replace(/\\/g, "/")}`, fileKey);
 }
 
 // ── 禁空集假绿:扫不到东西一律不许当通过 ──────────────────────────────────────
@@ -239,37 +513,9 @@ for (const [label, n] of perFace) if (n === 0) fail.push(`「${label}」这张�
 if (tokens === 0) fail.push("整棵 PRD 树里一个主键族 token 都没命中 —— 判据失效,不是通过");
 if (tally.key === 0) fail.push(`一处 \`${KEY}\` 都没有 —— 主键真名在文档里已彻底消失`);
 
-// ── 基数地板:删掉主键行时,只有它会响 ────────────────────────────────────────
-for (const { label } of FACES) {
-  for (const [name, floor] of KEY_FLOOR) {
-    const hits = perFileKey.get(`${label}:${name}`);
-    if (hits === undefined) fail.push(`${label} 基数台账里的 ${name} 不存在 —— 改名/搬走了就同步改台账`);
-    else if (hits < floor) fail.push(`${label}:${name} 的 \`${KEY}\` 只剩 ${hits} 处,低于台账基数 ${floor} —— 有主键行被删了`);
-  }
-}
-
-// ── 两个合法例外必须仍然在场:整段删掉 = 悄悄撤销"它们不是笔误"这条结论 ─────────
-for (const label of perFace.keys()) {
-  if (conflictShapes.get(label) === 0) fail.push(`「${label}」里没有 \`conflicts[].${CONFLICT_MEMBER}\` —— 冲突回传项真名的声明被删了`);
-  if (arrayShapes.get(label) === 0) fail.push(`「${label}」里没有 \`${BATCH_PARAM}:[]\` —— 批量入参真名的声明被删了`);
-}
-
-// ── 结构锚:主键宣告删了就等于把这次决议撤销。按内容找,不按行号 ───────────────────
-//
-// 🔴 判据是**邻近**不是"同一行":后台 PRD 有 612 字符的表格行,三个词在同一行里各据一方
-//   也算命中 —— 红测实测把宣告那句整个改掉,门照样绿(同一行另一处「单笔主键」把它顶了)。
-//   宣告是一句话,就按一句话的距离量。
-const near = (hay, needle, at, span) => hay.slice(Math.max(0, at - span), at + span).includes(needle);
-for (const { label, dir } of FACES) {
-  const file = path.join(dir, "Nexion_运营控制后台PRD_v1.md");
-  if (!fs.existsSync(file)) { fail.push(`${label} 的后台 PRD 不在(${file})—— 判据失效`); continue; }
-  const src = fs.readFileSync(file, "utf8");
-  let declared = false;
-  for (let at = src.indexOf("单笔主键"); at >= 0; at = src.indexOf("单笔主键", at + 1)) {
-    if (near(src, KEY, at, 160) && near(src, "d-client.ts", at, 240)) { declared = true; break; }
-  }
-  if (!declared) {
-    fail.push(`${label} 的后台 PRD 里找不到主键宣告行(须邻近写明「单笔主键」+ \`${KEY}\` + \`d-client.ts\`)`);
+for (const [label, found] of declarations) {
+  for (const [role, , expected] of [...DECLARATIONS, ["冲突原因", null, CONFLICT_REASON]]) {
+    if (!found.has(role)) fail.push(`「${label}」D2 契约缺少${role}声明 \`${expected}\``);
   }
 }
 
@@ -279,10 +525,9 @@ if (fail.length) {
   process.exit(1);
 }
 console.log(`✅ 提现单主键 parity 通过 —— 线上真名 \`${KEY}\``
-  + `(批量入参 \`${BATCH_PARAM}\` / 冲突项 \`conflicts[].${CONFLICT_MEMBER}\`,三名均派生自 d-client.ts)`);
+  + `(批量入参 \`${BATCH_PARAM}\` / 冲突项 \`conflicts[].${CONFLICT_MEMBER}\`、\`conflicts[].${CONFLICT_REASON}\`)`);
 console.log(`   扫描 ${files.length} 份文档(${[...perFace].map(([l, n]) => `${l} ${n}`).join(" + ")}),`
   + `其中 ${hitFiles} 份命中主键族,共 ${tokens} 处:`
   + ` 主键点 ${tally.key} · 批量入参 ${tally.batch} · conflicts 成员 ${tally.conflict} · 否定式说明 ${tally.note}`);
-console.log(`   合法例外逐处核对(每张面各自须有):`
-  + [...perFace.keys()].map((l) => `${l} conflicts ${conflictShapes.get(l)} / 数组入参 ${arrayShapes.get(l)}`).join(" · "));
-console.log(`   基数台账:${FACES.flatMap(({ label }) => KEY_FLOOR.map(([n, f]) => `${label}:${n.replace(/\.md$/, "")} ${perFileKey.get(`${label}:${n}`)}/${f}`)).join(" · ")}`);
+console.log(`   D2 语义声明:`
+  + [...declarations].map(([label, found]) => `${label} ${[...found].join(" / ")}`).join(" · "));

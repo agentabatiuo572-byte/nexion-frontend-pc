@@ -36,6 +36,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SCAN_DIRS = ["app", "lib"];
 const SHARED_STORE = "lib/admin/pending-mutation-store.ts";
 const EXECUTOR_MODULE = "lib/admin/stable-mutation.ts";
+const VIEWS = "app/components/domain-views";
 
 /** 已迁到共享 store 的文件:必须仍 import 它,且不得再出现裸内存态幂等键。 */
 const MIGRATED = [
@@ -45,9 +46,6 @@ const MIGRATED = [
   // Order-payment policy and revalidation retain immutable owner/payload/key after unknown outcomes; same-key retry is time bounded.
   "lib/admin/purchase-payment-client.ts",
   // These callers keep durable attempts and release them only after their authoritative readback.
-  "lib/admin/device-rank-client.ts",
-  "lib/admin/event-rules-client.ts",
-  "lib/admin/genesis-raffle-client.ts",
   "app/components/domain-views/d-tabs/cregis-deposit-policy.tsx",
   "app/components/domain-views/j-tabs/j1-killswitch.tsx",
   // Phone operations retain original payload/key after expiry for GET-only recovery.
@@ -75,15 +73,8 @@ const MIGRATED = [
   "lib/admin/h2-trial-approval.ts",
   "lib/admin/h7-voucher-approval.ts",
   "lib/admin/session-revocation-approval.ts",
-  "lib/admin/e5-stable-device-command.ts",
-  "lib/admin/g2-client.ts",
   "lib/admin/g3-client.ts",
   "lib/admin/g3-market-command.ts",
-  "lib/admin/g4-client.ts",
-  "lib/admin/g7-client.ts",
-  // H9:失败横幅向运营承诺「原样重试用的是同一个幂等键」,而旧实现每点一次保存都现铸一个新键
-  //(模块级 `let commandSeq` 计数器,连刷新都撑不过)。承诺与实现必须同真同假 —— 这一行焊住实现侧。
-  "lib/admin/h9-client.ts",
   // J1/J2/J4 emergency writes retain their command key after an outcome-unknown refresh retry.
   "lib/admin/j-client.ts",
   "app/components/domain-views/c-tabs/c3-adjust.tsx",
@@ -92,7 +83,6 @@ const MIGRATED = [
   // A3：参数写入在结果未知时必须保留同一幂等键，刷新后仍可安全重试。
   "lib/admin/a3-mutations.ts",
   "lib/admin/c5-security-commands.ts",
-  "app/components/domain-views/c-tabs/c6-regrisk.tsx",
   // C1：导出名单结果未知时保留原命令号、条件和理由，刷新后按原操作重试。
   "app/components/domain-views/c-tabs/c1-search.tsx",
   "app/components/domain-views/d-tabs/d2-withdrawals.tsx",
@@ -106,18 +96,14 @@ const MIGRATED = [
   "app/components/domain-views/d-tabs/d6-fx.tsx",
   // 资金储备和旧「可用资金与应付款」共用的注入、导出命令表，只建一份。
   "lib/admin/treasury-commands.ts",
-  "app/components/domain-views/f-view.tsx",
   // F2 lifecycle retains the complete original proposal for explicit unknown-result recovery.
   "lib/admin/f2-activation-attempt.ts",
-  "app/components/domain-views/i-tabs/i3-campaign.tsx",
-  "app/components/domain-views/i-tabs/i4-trust.tsx",
   // I5 三个页签的写入路：结果未知时保留完整原操作，刷新后仍能原样重试。
   "app/components/domain-views/i-tabs/i5-writes.tsx",
   "app/components/domain-views/j-tabs/j3-tamper.tsx",
   "app/components/domain-views/k-tabs/k1-multiaccount.tsx",
   "app/components/domain-views/k-tabs/k2-arbitrage.tsx",
   "app/components/domain-views/k-tabs/k3-rules.tsx",
-  "app/components/domain-views/k-tabs/k4-scoring.tsx",
   "app/components/domain-views/e-view.tsx",
   "app/components/domain-views/a-tabs/a9-developer-access.tsx",
   // C1 account-deletion review commands keep the same key for uncertain POST results.
@@ -125,8 +111,6 @@ const MIGRATED = [
   // A3 structured experience config keeps the same key for uncertain CAS updates.
   "lib/admin/platform-experience-client.ts",
   "app/components/domain-views/h-tabs/h2-trial.tsx",
-  "app/components/domain-views/h-tabs/h8-referral-rewards.tsx",
-  "app/components/domain-views/m-view.tsx",
   // S5a maintenance, pool assignment and rule CAS retain command keys across retries.
   "app/components/domain-views/m-tabs/m1-personal-workbench.tsx",
   // Transfer keeps number, target and reason until the original command is confirmed.
@@ -138,14 +122,56 @@ const MIGRATED = [
   "app/components/domain-views/m-tabs/m3-dedicated-chat.tsx",
   "app/components/domain-views/m-tabs/m5-service-rules.tsx",
   "app/components/domain-views/m-tabs/m5-welcome-message.tsx",
-  // Account creation, bulk and random retain immutable pending commands across refresh.
-  "app/components/domain-views/a-tabs/a1-accounts.tsx",
   "app/components/domain-views/m-tabs/support-bulk-composer.tsx",
   "app/components/domain-views/m-tabs/support-random-assignment.tsx",
-  "app/_console/overview/funnel/page.tsx",
-  // B2 page removed by SPM-01; D3 above retains both original stores and slots.
-  "app/_console/overview/risk-radar/page.tsx",
   "app/_console/users/search/[id]/page.tsx",
+  // A3 App version writes are shared by the confirmation dialog and the platform recovery entry.
+  "lib/admin/app-updates-client.ts",
+  // 现行命令持有者（独立模块、页面内的 store 和 hook）。
+  "app/components/domain-views/c-tabs/c2-actions.tsx",
+  "app/components/domain-views/e-tabs/e1-state.ts",
+  "app/components/domain-views/e-tabs/e2-pending.ts",
+  "app/components/domain-views/e-tabs/e3-proposals.ts",
+  "app/components/domain-views/e-tabs/hosting-centers.tsx",
+  "app/components/domain-views/e-tabs/product-series.tsx",
+  "app/components/domain-views/f-tabs/f4-ambassador-materials.tsx",
+  "app/components/domain-views/g-tabs/g4-tier-confirm.tsx",
+  "app/components/domain-views/m-tabs/m-message-journal.ts",
+  "app/components/domain-views/m-tabs/perf-export-ports.ts",
+  "lib/admin/a1-pending.ts",
+  "lib/admin/a4-mutations.ts",
+  "lib/admin/a6a7-mutations.ts",
+  "lib/admin/b0-export-client.ts",
+  "lib/admin/b1-commands.ts",
+  "lib/admin/b5-commands.ts",
+  "lib/admin/c1-sponsor-change.ts",
+  "lib/admin/c6-regrisk-commands.ts",
+  "lib/admin/e-domain-commands.ts",
+  "lib/admin/e5-command.ts",
+  "lib/admin/e6-command.ts",
+  "lib/admin/f-reconfirmation.ts",
+  "lib/admin/f1-rank-how-save.ts",
+  "lib/admin/f2-approval.ts",
+  "lib/admin/f3-placements-client.ts",
+  "lib/admin/g2-exchange-command.ts",
+  "lib/admin/g4-direct-command.ts",
+  "lib/admin/g7-direct-command.ts",
+  "lib/admin/h1-mutations.ts",
+  "lib/admin/h4-command-store.ts",
+  "lib/admin/h7-voucher-mutation.ts",
+  "lib/admin/h8-reward-mutation.ts",
+  "lib/admin/h9-command.ts",
+  "lib/admin/i3-cap-commands.ts",
+  "lib/admin/i4-document-commands.ts",
+  "lib/admin/i4-section-commands.ts",
+  "lib/admin/i6-reward-range-commands.ts",
+  "lib/admin/k4-command.ts",
+  "lib/admin/l3-detail-export.ts",
+  "lib/admin/l4-network-export.ts",
+  "lib/admin/l5-task-commands.ts",
+  "lib/admin/m-pending-commands.ts",
+  "lib/admin/use-g-param-approval.ts",
+  "lib/admin/use-h5-mutations.ts",
 ];
 
 /**
@@ -155,12 +181,46 @@ const MIGRATED = [
  * key = `<相对路径>#<标识符>`(**不写行号**:并发改动会漂移)。
  */
 const KNOWN = {
-  "app/components/domain-views/m-view.tsx#detailReads": { verdict: "not-idempotency", reason: "SSE 消息触发的只读会话详情 GET 合流表，只保存 again 标记并在读取后删除；不包含写命令号或写载荷，刷新仅多发 GET" },
+  "app/components/domain-views/a-tabs/a2-audit.tsx#refusedPayoutReasons": { verdict: "not-idempotency", reason: "发放审批明确拒绝后供再次确认的理由草稿，原决定仍由 a2Commands 保存" },
+  "app/components/domain-views/a-tabs/a2-audit.tsx#e1CoverageRefusalReasons": { verdict: "not-idempotency", reason: "覆盖率明确拒绝后供核查的理由草稿，原决定仍由 a2Commands 保存" },
+  "app/components/domain-views/a-tabs/a2-audit.tsx#decisionRetryRefusals": { verdict: "not-idempotency", reason: "按已有编号缓存重试拒绝提示，原决定仍由 a2Commands 保存" },
+  "app/components/domain-views/a-tabs/a2-audit.tsx#quotaApprovalConflicts": { verdict: "not-idempotency", reason: "按审批票缓存已读额度冲突原因，原决定仍由 a2Commands 保存" },
+  "app/components/domain-views/a-tabs/a2-f5-current.tsx#readings": { verdict: "not-idempotency", reason: "F5 当前读数缓存，按读取世代回填" },
+  "app/components/domain-views/a-tabs/a6-grants.tsx#DOMAIN_ICON": { verdict: "not-idempotency", reason: "导航域图标映射" },
+  "app/components/domain-views/a-tabs/a7-menus.tsx#DOMAIN_ICON": { verdict: "not-idempotency", reason: "菜单域图标映射" },
+  "app/components/domain-views/e-tabs/e6-mutations.tsx#editors": { verdict: "not-idempotency", reason: "编辑器开关和重开回调，写命令由 E6 共享存储管理" },
+  "app/components/domain-views/e-tabs/product-series.tsx#checkingCommand": { verdict: "not-idempotency", reason: "抑制同一编号并发查询，原申请由 operations 持久保存" },
+  "app/components/domain-views/h-tabs/h3-quest-tasks.tsx#recoveryDrafts": { verdict: "not-idempotency", reason: "供重新确认的草稿，未决原请求由 H3 共享命令表恢复" },
+  "app/components/domain-views/h-tabs/h4-edit-guard.tsx#editors": { verdict: "not-idempotency", reason: "未保存编辑器及其离开回调" },
+  "app/components/domain-views/i-tabs/i3-campaign.tsx#capDrafts": { verdict: "not-idempotency", reason: "已结案后的上限填写草稿，原提案由 i3-cap-commands 管理" },
+  "app/components/domain-views/i-tabs/i4-trust.tsx#materialReads": { verdict: "not-idempotency", reason: "PDF 核查读请求的互斥表，原上传由 i4-document-commands 管理" },
+  "app/components/domain-views/j-tabs/j4-sop.tsx#executionDrafts": { verdict: "not-idempotency", reason: "已核对结论后的依据和触发背景草稿，原请求由 j-client 保存" },
+  "app/components/domain-views/l-tabs/l2-funnel-views.tsx#LANGUAGE_NAME": { verdict: "not-idempotency", reason: "语言列和图表名称映射" },
+  "app/components/domain-views/l-tabs/l2-scope-text.ts#LANGUAGE_NAME": { verdict: "not-idempotency", reason: "筛选摘要语言名称映射" },
+  "app/components/domain-views/m-tabs/m1-analytics-workbench.tsx#pendingTabFocus": { verdict: "not-idempotency", reason: "切换页签后恢复焦点的标记" },
+  "app/components/domain-views/m-tabs/m1-customer-transfer.tsx#transferNotes": { verdict: "not-idempotency", reason: "查询转绑结果的反馈文字，原操作由 transferCommands 管理" },
+  "app/components/domain-views/m-tabs/m1-personal-workbench.tsx#failedMaintenance": { verdict: "not-idempotency", reason: "明确未执行后回填的理由草稿，待确认命令由 maintenanceCommands 管理" },
+  "app/components/domain-views/m-tabs/m1-personal-workbench.tsx#latestDetailSuccess": { verdict: "not-idempotency", reason: "详情读回代次，防止旧响应覆盖新数据" },
+  "app/components/domain-views/m-tabs/m3-dedicated-chat.tsx#flights": { verdict: "not-idempotency", reason: "发送互斥、临时附件和既有编号引用，原消息由 m-message-journal 持久保存" },
+  "app/components/domain-views/m-tabs/m4-kb-sla.tsx#continuedCommand": { verdict: "not-idempotency", reason: "标记正在继续填写的已结案 FAQ 草稿，未知写入从 mCommands 恢复" },
+  "app/components/domain-views/m-view.tsx#customerReads": { verdict: "not-idempotency", reason: "按客户合流在途会话详情 GET" },
+  "lib/admin/c1-sponsor-change.ts#knownSponsorTickets": { verdict: "not-idempotency", reason: "已读 A2 票据和对象缓存，未决原提案由 sponsorCommands 管理" },
+  "lib/admin/c1-sponsor-change.ts#pending": { verdict: "not-idempotency", reason: "单次 A2 队列 GET 按票号建立的投影索引" },
+  "lib/admin/error-messages.ts#READ_ERRORS_BY_WRITE_MESSAGE": { verdict: "not-idempotency", reason: "读取错误文案查表" },
+  "lib/admin/funnel-conversion.ts#FUNNEL_EVENT_NAMES": { verdict: "not-idempotency", reason: "漏斗事件名映射" },
+  "lib/admin/h4-mutations.ts#fresh": { verdict: "not-idempotency", reason: "当前读取代次和新鲜度" },
+  "lib/admin/h4-mutations.ts#observations": { verdict: "not-idempotency", reason: "已读审批票投影，未决原请求由 h4CommandStores 保留" },
+  "lib/admin/h4-mutations.ts#receiptStates": { verdict: "not-idempotency", reason: "回查展示状态，未决原请求由 h4CommandStores 保留" },
+  "lib/admin/ops-dashboard-client.ts#ACCOUNT_ALERT_TITLES": { verdict: "not-idempotency", reason: "账户安全告警标题查表" },
+  "lib/admin/retry-rejected.ts#REPLAY_REJECTED_FACTS": { verdict: "not-idempotency", reason: "重试拒绝原因文案查表" },
+  "lib/admin/use-h-conflict-draft.ts#openers": { verdict: "not-idempotency", reason: "按对象索引重开确认框的回调" },
+  "lib/admin/use-h3-mutations.ts#confirmedTickets": { verdict: "not-idempotency", reason: "已核实的审批票投影，原请求由 h3CommandStorage 保存" },
+  "lib/admin/use-h3-mutations.ts#approvedReads": { verdict: "not-idempotency", reason: "已批准记录的读请求代次" },
+  "lib/admin/use-terminal-drafts.ts#drafts": { verdict: "not-idempotency", reason: "确证未执行后按对象回填重新确认的草稿" },
+  "lib/store/ui.ts#toastTimers": { verdict: "not-idempotency", reason: "提示条寿命定时器" },
   "app/components/domain-views/m-tabs/m1-overview.tsx#pendingCommandRef": { verdict: "not-idempotency", reason: "弹窗冻结输入与逻辑槽标识；实际 HTTP 键由 m-view 的共享 mCommands 按含版本的 value/reason 跨刷新恢复，真实 writer/sink 回归覆盖同输入保号与版本变更换号" },
-  "app/components/domain-views/a-tabs/a4-events.tsx#redriveCommandRef": { verdict: "not-idempotency", reason: "确认框回显缓存；实际 HTTP 命令号由 a4-redrive-command 的共享持久槽位解析，真实模块刷新回归验证同号重试" },
   // ---- not-idempotency:不是命令号容器 ----
   "lib/admin/pending-mutation-store.ts#slotStores": { verdict: "not-idempotency", reason: "按 storageKey 复用槽位存储实例,不存命令号;命令号仍在 sessionStorage,刷新后实例重建" },
-  "app/components/domain-views/h-tabs/h2-trial.tsx#pendingBySession": { verdict: "not-idempotency", reason: "从共享持久记录按试用编号派生的当次渲染索引；提交和原键恢复都由 h2-trial-approval 读取持久存储" },
   "app/components/domain-views/m-view.tsx#pendingMCommandMetadata": { verdict: "not-idempotency", reason: "只缓存弹窗回显的动作名/理由文案,丢了不会重复入账" },
   "app/components/domain-views/m-view.tsx#pendingMCommandBaselines": { verdict: "not-idempotency", reason: "只缓存调参前基线用于 diff 展示,丢了只是少一段回显" },
   "app/components/domain-views/m-tabs/m5-scripts.tsx#pendingReplyTemplateDraftIds": { verdict: "not-idempotency", reason: "话术草稿的本地临时 id,非 Idempotency-Key,不入后端去重" },
@@ -190,20 +250,46 @@ const EXPORTED_PENDING_STORES = {
   "lib/admin/support-group-client.ts#groupPendingCommands": {
     consumer: "app/components/domain-views/m-tabs/m1-group-management.tsx",
   },
+  "lib/admin/f1-stable-write.ts#fDirectCommands": {
+    consumer: "lib/admin/f5-export-operation.ts",
+  },
+  "lib/admin/f2-activation-attempt.ts#f2ActivationAttempts": {
+    consumer: "lib/admin/f2-approval.ts",
+    // F2 shares cleanup and durable readback between the activation and the other proposal stores.
+    receiver: {
+      selection: /\bconst storeFor = \(slot: string\) => slot === F2_ACTIVATION_SLOT \? f2ActivationAttempts : fCommands;/,
+      pattern: "\\bstoreFor\\([^()]+\\)",
+    },
+  },
+  "lib/admin/m-pending-commands.ts#mCommands": {
+    consumer: `${VIEWS}/m-view.tsx`,
+    methods: ["remember", "forget"],
+  },
+  [`${VIEWS}/e-tabs/e1-state.ts#e1Commands`]: { consumer: `${VIEWS}/e-tabs/e1-page.tsx` },
+  [`${VIEWS}/e-tabs/e1-state.ts#e1MonthlyCommands`]: {
+    consumer: `${VIEWS}/e-tabs/e1-page.tsx`,
+    methods: ["remember", "isDurablyStored"],
+    receiver: {
+      selection: /\bconst store = record\.fingerprint\.startsWith\("sku\|"\) \? e1MonthlyCommands : e1Commands;/,
+      pattern: "\\bstore",
+    },
+  },
+  [`${VIEWS}/e-tabs/e1-state.ts#e1MediaCommands`]: { consumer: `${VIEWS}/e-tabs/e1-editor.tsx` },
+  [`${VIEWS}/e-tabs/e2-pending.ts#e2Commands`]: { consumer: `${VIEWS}/e-tabs/e2-tasks.tsx` },
+  "lib/admin/e6-command.ts#e6Commands": { consumer: `${VIEWS}/e-tabs/e6-mutations.tsx`, alias: "commands" },
+  "lib/admin/k4-command.ts#k4Commands": { consumer: `${VIEWS}/k-tabs/k4-scoring.tsx` },
+  "lib/admin/l3-detail-export.ts#l3DetailCommands": { consumer: `${VIEWS}/l-tabs/l3-finance.tsx` },
+  "lib/admin/l5-task-commands.ts#l5TaskCommands": { consumer: `${VIEWS}/l-tabs/l5-export.tsx` },
 };
-function pendingStoreCallCode(rel, ident, producerCode) {
-  const binding = EXPORTED_PENDING_STORES[`${rel}#${ident}`];
-  if (!binding) return producerCode;
-  const escaped = ident.replace(/\$/g, "\\$");
-  if (!new RegExp(`export\\s+const\\s+${escaped}\\s*=\\s*createPendingMutationStore\\b`).test(producerCode)) return "";
+function exportedStoreCallCode(rel, ident, producerCode, binding, factory) {
+  if (!new RegExp(`export\\s+const\\s+${escapeRegex(ident)}\\s*=\\s*${factory}\\b`).test(producerCode)) return "";
   const consumer = path.join(ROOT, binding.consumer);
-  if (!fs.existsSync(consumer)) return "";
-  const consumerCode = stripComments(fs.readFileSync(consumer, "utf8"));
-  if (!runtimeBindings(consumerCode, consumer, rel).has(ident)) return "";
+  const consumerCode = readCode(binding.consumer);
+  if (!runtimeBindings(consumerCode, consumer, rel, binding.alias && [ident, binding.alias]).has(binding.alias ?? ident)) return "";
   return consumerCode;
 }
 
-function runtimeBindings(code, fromFile, targetRel) {
+function runtimeBindings(code, fromFile, targetRel, explicitAlias) {
   const target = path.join(ROOT, targetRel).replace(/\.tsx?$/, "");
   const bindings = new Set();
   for (const match of code.matchAll(/import\s+(type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
@@ -216,12 +302,88 @@ function runtimeBindings(code, fromFile, targetRel) {
     if (resolved.replace(/\.tsx?$/, "") !== target) continue;
     for (const raw of clause.split(",")) {
       const part = raw.trim();
+      if (explicitAlias) {
+        const [imported, local] = explicitAlias.map(escapeRegex);
+        if (new RegExp(`^${imported}\\s+as\\s+${local}$`).test(part)) bindings.add(explicitAlias[1]);
+      }
       if (!part || /^type\b/.test(part) || /\bas\b/.test(part)) continue;
       if (/^[A-Za-z_$][\w$]*$/.test(part)) bindings.add(part);
     }
   }
   return bindings;
 }
+
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const hasCall = (code, name) => new RegExp(`(?:^|[^\\w$.]|\\.\\.\\.)${escapeRegex(name)}\\s*\\(`).test(code);
+function stripSourceComments(source) {
+  // A route glob in a full-line comment must not open a block that eats the code
+  // through the next real block comment (h-client's H3 mission store).
+  return stripComments(source.replace(/^[ \t]*\/\/[^\r\n]*/gm, line => line.replace(/\/\*/g, "  ")));
+}
+function readCode(rel) {
+  const file = path.join(ROOT, rel);
+  return fs.existsSync(file) ? stripSourceComments(fs.readFileSync(file, "utf8")) : "";
+}
+
+function requireCalls(rel, code, calls, context) {
+  for (const call of calls) {
+    if (!hasCall(code, call)) failures.push(`${rel} ${context}缺少 ${call}( 调用`);
+  }
+}
+
+// The old entry points still delegate writes to these modules. Check the exact import
+// and its invocation separately from the checks on the storage owner.
+const DELEGATED_CALLS = [
+  ["lib/admin/device-rank-client.ts", "lib/admin/h9-command.ts", ["createH9Command", "sendH9Command"]],
+  ["lib/admin/h9-client.ts", "lib/admin/h9-command.ts", ["createH9Command", "sendH9Command"]],
+  ["lib/admin/event-rules-client.ts", "lib/admin/h4-mutations.ts", ["h4CommandRequest"]],
+  ["lib/admin/genesis-raffle-client.ts", "lib/admin/h4-mutations.ts", ["h4CommandRequest"]],
+  ["lib/admin/g4-client.ts", "lib/admin/g4-direct-command.ts", ["executeG4DirectCommand"]],
+  ["lib/admin/g7-client.ts", "lib/admin/g7-direct-command.ts", ["executeG7DirectCommand"]],
+  [`${VIEWS}/a-tabs/a1-accounts.tsx`, "lib/admin/a1-pending.ts", ["sendA1Pending", "a1PendingCommands.list"]],
+  [`${VIEWS}/a-tabs/a7-menus.tsx`, "lib/admin/a6a7-mutations.ts", ["useRbacCommands"]],
+  [`${VIEWS}/c-tabs/c6-regrisk.tsx`, "lib/admin/c6-regrisk-commands.ts", ["pendingC6Commands", "submitC6Command"]],
+  [`${VIEWS}/f-view.tsx`, "lib/admin/f2-approval.ts", ["sendF2Proposal"]],
+  [`${VIEWS}/h-tabs/h8-referral-rewards.tsx`, "lib/admin/h8-reward-mutation.ts", ["pendingH8RewardCommands", "sendH8RewardCommand"]],
+  [`${VIEWS}/i-tabs/i3-campaign.tsx`, "lib/admin/i3-cap-commands.ts", ["pendingI3CapCommands", "proposeI3Cap"]],
+  [`${VIEWS}/i-tabs/i4-trust.tsx`, "lib/admin/i4-section-commands.ts", ["pendingI4SectionCommands", "proposeI4Section"]],
+  [`${VIEWS}/i-tabs/i4-documents.tsx`, "lib/admin/i4-document-commands.ts", ["pendingI4DocumentCommands", "submitI4Document"]],
+  [`${VIEWS}/k-tabs/k4-scoring.tsx`, "lib/admin/k4-command.ts", ["saveK4Operation", "k4Commands.list"]],
+  [`${VIEWS}/j-tabs/j3-tamper.tsx`, "lib/admin/j-client.ts", ["getJ3PendingCommand", "retryJ3Command"]],
+  ["app/_console/overview/risk-radar/page.tsx", "lib/admin/b5-commands.ts", ["pendingB5Commands", "executeB5Command"]],
+  [`${VIEWS}/a-tabs/app-version-command.tsx`, "lib/admin/app-updates-client.ts", ["pendingAppVersionWrite", "sendAppVersionWrite"]],
+  [`${VIEWS}/a-tabs/app-version-manager.tsx`, "lib/admin/app-updates-client.ts", ["pendingAppVersionWrite", "sendAppVersionWrite", "releaseAppVersionWrite"]],
+  ["lib/admin/use-h3-mutations.ts", "lib/admin/h-client.ts",
+    ["h3CommandStorage.list", "h3CommandStorage.remember", "h3CommandStorage.durable", "h3CommandStorage.forget"]],
+];
+
+// Slot wrappers delegate resolve/forget to the same backing instance. Exported
+// wrappers must retain those calls at the actual consumer, including the two
+// explicit aliases in the E domain.
+const SLOT_WRAPPERS = {
+  "lib/admin/f1-stable-write.ts#commandAttempts": { backing: "fDirectCommands" },
+  "lib/admin/f2-approval.ts#commandAttempts": { backing: "fCommands", consumer: `${VIEWS}/f-view.tsx` },
+  "lib/admin/e-domain-commands.ts#eDomainCommandAttempts": {
+    backing: "eDomainLegacyCommands", consumer: `${VIEWS}/e-view.tsx`, alias: "commandAttempts",
+  },
+  "lib/admin/e-domain-commands.ts#e5LegacyCommandAttempts": {
+    backing: "e5LegacyCommands", consumer: "lib/admin/e5-stable-device-command.ts", alias: "commandAttempts",
+  },
+};
+
+const H3_STORES = {
+  config: "h3ConfigCommands",
+  mission: "h3MissionCommands",
+  binding: "h3BindingCommands",
+  region: "h3WeeklyRegionProposals",
+};
+const M5_HOOK = "lib/admin/use-m5-management-command.ts";
+const M5_STORES = {
+  [`${VIEWS}/m-tabs/m5-service-rules.tsx`]: "ruleCommands",
+  [`${VIEWS}/m-tabs/m5-welcome-message.tsx`]: "welcomeCommands",
+};
+const J3_COMPAT = `${VIEWS}/j-tabs/j3-tamper.tsx#commandAttempt`;
+const RBAC_STORES = ["a6Commands", "a7Commands"];
 
 /** 顶层逗号拆实参(括号 / 方括号 / 花括号内的逗号不算)。容尾逗号与折行 —— 二者都是合法排版。 */
 function splitArgs(raw) {
@@ -294,7 +456,7 @@ for (const file of files) {
   const rel = path.relative(ROOT, file).split(path.sep).join("/");
   // 扫描面同样剥注释:注释掉的 `const pendingFoo = new Map()` 不是运行时容器,
   // 却会逼台账为一段死代码常驻一行(判据 2 的反向噪声)。真容器不可能活在注释里。
-  const src = stripComments(fs.readFileSync(file, "utf8"));
+  const src = stripSourceComments(fs.readFileSync(file, "utf8"));
   for (const { kind, re, identMustMatch } of PATTERNS) {
     re.lastIndex = 0;
     let match;
@@ -322,12 +484,12 @@ if (hits.size === 0) failures.push("候选命中为 0:判据已失效(存量台�
   //   成百上千条注释原样留在 code 里 = 全线走私放行。第二处(带 2 后缀)就是为此存在的。
   // 探针名刻意**互不为子串**(headLine / tailLine,不是 x / x2)—— 用 includes 判定时
   // `x2` 里含着 `x`,两条分支会串味,红是红了却报错原因(本轮红测实测抓到)。
-  const probe = 'const a = 1;\r\n// const headLineSmuggle = createSlotAttemptStore({ storageKey: "x" });\r\n'
+  const probe = 'const a = 1;\r\n// /route/* const headLineSmuggle = createSlotAttemptStore({ storageKey: "x" });\r\n'
     + 'const b = 2;\r\n// const tailLineSmuggle = createSlotAttemptStore({ storageKey: "x2" });\r\n'
     + 'const url = "https://nexion.example/pending-mutation-store";\r\n'
     + '/* const headBlockSmuggle = createPendingMutationStore({ storageKey: "y" }); */\r\n'
     + 'const c = 3;\r\n/* const tailBlockSmuggle = createPendingMutationStore({ storageKey: "y2" }); */\r\n';
-  const stripped = stripComments(probe);
+  const stripped = stripSourceComments(probe);
   if (stripped.includes("headLineSmuggle")) {
     failures.push("剥注释器对 CRLF 行注释失效 → 所有结构判据都可被「声明挪进注释」走私(须为 /gm 形式)");
   } else if (stripped.includes("tailLineSmuggle")) {
@@ -341,6 +503,7 @@ if (hits.size === 0) failures.push("候选命中为 0:判据已失效(存量台�
   if (!stripped.includes("https://nexion.example/pending-mutation-store")) {
     failures.push("剥注释器误伤 :// 协议串(丢了 (^|[^:]) 守卫)→ 正常代码被当注释吃掉,判据会误红");
   }
+  if (!stripped.includes("const b = 2;")) failures.push("行注释内的路由通配符被当作块注释开头，误删了后续代码");
   // html 分支只有 uni-storage-key-sentinel 的 .vue 面用,那边没有自检 —— 摘掉它三门全绿,
   // 所以由本门代管(共享 lib 的每一半都得有人钉,2026-08-06 独立验收 P2)。
   if (stripComments("<!-- <template>x</template> -->keep", { html: true }).includes("<template>")) {
@@ -365,13 +528,14 @@ for (const key of Object.keys(KNOWN)) {
 //   直接 —— import 共享 store 并 create{PendingMutation,SlotAttempt}Store;
 //   间接 —— 给 createStableMutationExecutor 传非空 storageKey 或当前文件创建的持久化 store。
 let storeIdents = 0; // 判据 3b 实际核过调用点的标识符数(0 = 判据失效,PASS 必打样本量)
+const checkedStores = new Set();
 for (const rel of MIGRATED) {
   const full = path.join(ROOT, rel);
   if (!fs.existsSync(full)) { failures.push(`MIGRATED 文件缺失:${rel}`); continue; }
   // 🔴 本块**全部**判据打在剥注释正文 `code` 上(2026-08-06 硬化;上一版只有 3b 剥了):
   //   `inlineMint( // was: h9Attempts.resolve(` —— 真实调用已回退成内联铸号、同行注释残留旧
   //   调用文本,不剥就假绿。同族走私还有「把 import / executor 调用整行挪进注释」。
-  const code = stripComments(fs.readFileSync(full, "utf8"));
+  const code = readCode(rel);
   // 🔴 判「绑定去向」,不判「名字出现过」(2026-08-06 独立验收 3×P0)。
   //   上一版只要求「花括号里出现过这个符号 + 路径含这段子串」,三条路全通,且 tsc 与迁移契约
   //   测试一并骗过:① `{ X as _unused }` + 同文件另写一个同名本地桩接管全部调用点;
@@ -391,7 +555,7 @@ for (const rel of MIGRATED) {
     ? [...code.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*createStableMutationExecutor\s*\(([^)]*)\)/g)]
     : [];
   const persistentStores = storeBindings.has("createPendingMutationStore")
-    ? [...code.matchAll(/^\s*const\s+([A-Za-z_$][\w$]*)\s*=\s*createPendingMutationStore\s*(?:<[^>]*>)?\s*\(\s*\{\s*storageKey:\s*([^,}\n]+)/gm)]
+    ? [...code.matchAll(/^\s*(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*=\s*createPendingMutationStore\s*(?:<[^>]*>)?\s*\(\s*\{\s*storageKey:\s*([^,}\n]+)/gm)]
         .filter(([, , key]) => nonEmptyStringLiteral(key.trim(), code)).map(([, name]) => name)
     : [];
   for (const [, ident, argsRaw] of executorSites) {
@@ -421,38 +585,170 @@ for (const rel of MIGRATED) {
   //   命令号式(createPendingMutationStore)至少要有一次方法调用(纯悬空 const 即红)。
   // ponytail: resolve 出来的键是否真塞进了 Idempotency-Key 头,静态 regex 判不了 ——
   //           那半步靠评审;这里守「接线没被拆」。
-  for (const match of code.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*createSlotAttemptStore\s*\(/g)) {
-    const ident = match[1];
-    const escaped = ident.replace(/\$/g, "\\$");
+  for (const [, ident] of code.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*createSlotAttemptStore\s*\(/g)) {
     storeIdents += 1;
-    if (!new RegExp(`${escaped}\\.resolve\\s*\\(`).test(code)) {
+    const key = `${rel}#${ident}`;
+    checkedStores.add(key);
+    const wrapper = SLOT_WRAPPERS[key];
+    if (wrapper && (!storeBindings.has("createSlotAttemptStore")
+      || !new RegExp(`\\b${escapeRegex(ident)}\\s*=\\s*createSlotAttemptStore\\s*\\(\\s*(?:\\{[^{}]*\\}|\\w+)\\s*,\\s*${escapeRegex(wrapper.backing)}\\s*\\)`).test(code))) {
+      failures.push(`${key} 未将 ${wrapper.backing} 交给共享槽位存储`);
+    }
+    const callCode = wrapper?.consumer
+      ? exportedStoreCallCode(rel, ident, code, wrapper, "createSlotAttemptStore") : code;
+    const bound = wrapper?.alias ?? ident;
+    if (key === J3_COMPAT) {
+      if (!hasCall(callCode, `${bound}.list`) || hasCall(callCode, `${bound}.resolve`)) {
+        failures.push(`${key} 只用于查询、核实后清除旧记录；现行写入由 j-client 持有`);
+      }
+    } else if (!hasCall(callCode, `${bound}.resolve`)) {
       failures.push(`${rel} 的槽位存储 ${ident} 创建后没有任何 .resolve( 调用 → 命令号已回退成调用点现铸,悬空 const 掩护着假绿`);
     }
-    if (!new RegExp(`${escaped}\\.forget\\s*\\(`).test(code)) {
+    if (!hasCall(callCode, `${bound}.forget`)) {
       failures.push(`${rel} 的槽位存储 ${ident} 没有任何 .forget( 调用 → 命令成功后永不收敛,下次会复用已被后端消费的旧号`);
     }
   }
-  for (const match of code.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*createPendingMutationStore\s*(?:<[^>]*>)?\s*\(/g)) {
-    const ident = match[1];
-    const escaped = ident.replace(/\$/g, "\\$");
+  for (const [, ident] of code.matchAll(/(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*createPendingMutationStore\s*(?:<[^>]*>)?\s*\(/g)) {
     storeIdents += 1;
-    const callCode = pendingStoreCallCode(rel, ident, code);
-    if (EXPORTED_PENDING_STORES[`${rel}#${ident}`]) {
+    const key = `${rel}#${ident}`;
+    checkedStores.add(key);
+    const binding = EXPORTED_PENDING_STORES[key];
+    const callCode = binding ? exportedStoreCallCode(rel, ident, code, binding, "createPendingMutationStore") : code;
+    const isRbac = rel === "lib/admin/a6a7-mutations.ts" && RBAC_STORES.includes(ident);
+    const bound = binding?.alias ?? (isRbac ? "commands" : ident);
+    if (binding) {
       if (!callCode) failures.push(`${rel} 的导出存储 ${ident} 缺少真实消费方的精确运行期绑定`);
-      for (const method of ["remember", "forget", "isDurablyStored"])
-        if (!new RegExp(`${escaped}\\.${method}\\s*\\(`).test(callCode)) failures.push(`${rel} 的导出存储 ${ident} 消费方缺少 .${method}( 调用`);
+      const receiver = binding.receiver;
+      for (const method of binding.methods ?? ["remember", "forget", "isDurablyStored"]) {
+        const viaReceiver = receiver?.selection.test(callCode)
+          && new RegExp(`${receiver.pattern}\\.${method}\\s*\\(`).test(callCode);
+        if (!hasCall(callCode, `${bound}.${method}`) && !viaReceiver) {
+          failures.push(`${rel} 的导出存储 ${ident} 消费方缺少 .${method}( 调用`);
+        }
+      }
+    }
+    const h3Member = rel === "lib/admin/h-client.ts" && Object.entries(H3_STORES).find(([, store]) => store === ident)?.[0];
+    if (h3Member) {
+      // The adapter indexes this exact instance by command family and is checked below.
+      if (!new RegExp(`\\bconst h3Stores\\s*=\\s*\\{[^}]*\\b${h3Member}:\\s*${ident}\\b`).test(code)) {
+        failures.push(`${key} 未接入 H3 命令表的 ${h3Member} 槽位`);
+      }
+      if (h3Member === "config") continue; // The other instances also have direct callers.
+    }
+    const slotWrapper = Object.entries(SLOT_WRAPPERS).find(([wrapperKey, wrapper]) =>
+      wrapperKey.startsWith(`${rel}#`) && wrapper.backing === ident);
+    if (!binding && slotWrapper) continue; // Backing argument and resolve/forget checked on this wrapper above.
+    const viaExecutor = persistentStores.includes(ident) && executorSites.some(([, , args]) => splitArgs(args)[1] === ident);
+    const viaM5Hook = M5_STORES[rel] === ident;
+    if (viaM5Hook) {
+      if (!runtimeBindings(code, full, M5_HOOK).has("useM5ManagementCommand")
+        || !new RegExp(`\\buseM5ManagementCommand\\s*\\(\\s*\\{\\s*store:\\s*${ident}\\b`).test(code)) {
+        failures.push(`${key} 未交给 useM5ManagementCommand 的 store 实参`);
+      }
     }
     // 🔴 必须**取号**(get / list),不是「调过任意一个方法」(2026-08-06 第四轮验收 P1-E)。
     //   只要求「有方法调用」时,把所有 .get( 删光、只留 remember/forget,门照样绿 ——
     //   而没有取号就等于每次提交现铸新号,整套持久化被一行改动废掉,零红灯。
-    if (!new RegExp(`${escaped}\\.(?:get|list)\\s*\\(`).test(callCode)) {
+    if (!hasCall(callCode, `${bound}.get`) && !hasCall(callCode, `${bound}.list`)) {
       failures.push(`${rel} 的命令号存储 ${ident} 没有任何 .get( / .list( 取号调用`
         + ` → 每次提交都现铸新号,持久化形同虚设(只写不读等于没迁)`);
     }
-    if (!new RegExp(`${escaped}\\.(?:remember|forget)\\s*\\(`).test(callCode)) {
+    if (!binding && !viaExecutor && !viaM5Hook && !hasCall(callCode, `${bound}.remember`) && !hasCall(callCode, `${bound}.forget`)) {
       failures.push(`${rel} 的命令号存储 ${ident} 既不 remember 也不 forget → 号永远不落库或永不收敛`);
     }
   }
+}
+
+for (const key of [
+  ...Object.keys(EXPORTED_PENDING_STORES), ...Object.keys(SLOT_WRAPPERS), J3_COMPAT,
+  ...Object.values(H3_STORES).map(ident => `lib/admin/h-client.ts#${ident}`),
+  ...Object.entries(M5_STORES).map(([rel, ident]) => `${rel}#${ident}`),
+  ...RBAC_STORES.map(ident => `lib/admin/a6a7-mutations.ts#${ident}`),
+  "lib/admin/g3-client.ts#g3LegacyCommands",
+  "lib/admin/app-updates-client.ts#versionWrites",
+]) {
+  if (!checkedStores.has(key)) failures.push(`${key} 已登记的命令存储没有真实构造`);
+}
+
+for (const [consumer, owner, calls] of DELEGATED_CALLS) {
+  const code = readCode(consumer);
+  const bindings = runtimeBindings(code, path.join(ROOT, consumer), owner);
+  for (const name of new Set(calls.map(call => call.split(".")[0]))) {
+    if (!bindings.has(name)) failures.push(`${consumer} 缺少来自 ${owner} 的运行期绑定 ${name}`);
+  }
+  requireCalls(consumer, code, calls, "命令入口");
+}
+
+const rbacOwner = "lib/admin/a6a7-mutations.ts";
+const rbacCode = readCode(rbacOwner);
+if (!/\bconst commands\s*=\s*domain === "a6"\s*\? a6Commands\s*:\s*a7Commands\b/.test(rbacCode)) {
+  failures.push(`${rbacOwner} 未按 A6/A7 域选择对应的原命令存储`);
+}
+requireCalls(rbacOwner, rbacCode, ["commands.list", "commands.remember", "commands.isDurablyStored", "commands.forget"], "角色和菜单写入");
+
+const e1Owner = `${VIEWS}/e-tabs/e1-state.ts`;
+if (!/\(row\.fingerprint\.startsWith\("sku\|"\)\s*\? e1MonthlyCommands\s*:\s*e1Commands\)\.forget\(/.test(readCode(e1Owner))) {
+  failures.push(`${e1Owner} 缺少按原记录来源清除 E1 命令的调用`);
+}
+
+const g2Exports = readCode("lib/admin/g2-client.ts").match(/export\s*\{([^}]+)\}\s*from\s*["']\.\/g2-exchange-command(?:\.ts)?["']/)?.[1];
+const g2Bindings = new Set(g2Exports?.split(",").map(name => name.trim()));
+for (const name of ["cancelG2ExchangeQueueOrder", "pendingG2QueueBatch", "processG2ExchangeQueue",
+  "recoverG2ExchangeQueue", "updateG2ExchangeParam", "updateG2ExchangeSwapStatus"]) {
+  if (!g2Bindings.has(name)) failures.push(`lib/admin/g2-client.ts 未继续从 G2 命令模块导出 ${name}`);
+}
+
+// S33 removed the B3 save-view action. The page still has a read-only export.
+if (/\bsaveB3View\b/.test(readCode("app/_console/overview/funnel/page.tsx"))) {
+  failures.push("app/_console/overview/funnel/page.tsx 重新引用了 S33 已退役的 saveB3View");
+}
+
+const h3Adapter = readCode("lib/admin/h-client.ts").split("export const h3CommandStorage = {")[1]?.split(/\n};/)[0] ?? "";
+if (!/Object\.entries\(h3Stores\)\.flatMap\(\(\[store, commands\]\) => commands\.list\(/.test(h3Adapter)) {
+  failures.push("lib/admin/h-client.ts H3 适配器缺少按动作族读取原记录");
+}
+requireCalls("lib/admin/h-client.ts", h3Adapter,
+  ["h3Stores[store].remember", "h3Stores[store].isDurablyStored", "h3Stores[store].forget"], "H3 适配器");
+
+const h4Owner = "lib/admin/h4-command-store.ts";
+const h4Consumers = "lib/admin/h4-mutations.ts";
+const h4OwnerCode = readCode(h4Owner);
+const h4Entries = h4OwnerCode.split("export const h4CommandStores = {")[1]?.split(/\n};/)[0] ?? "";
+for (const name of ["direct", "hi", "rule", "raffle", "delete"]) {
+  if (!new RegExp(`\\b${name}:\\s*createPendingMutationStore<H4StoredCommand>\\s*\\(\\s*\\{\\s*storageKey:\\s*["'][^"']+["']`).test(h4Entries)) {
+    failures.push(`${h4Owner} 的 H4 命令表缺少 ${name} 持久化实例`);
+  } else storeIdents += 1;
+}
+const h4Code = readCode(h4Consumers);
+if (!runtimeBindings(h4Code, path.join(ROOT, h4Consumers), h4Owner).has("h4CommandStores")
+  || !/const storage = h4CommandStores\[r\.store\]/.test(h4Code)
+  || !/Object\.entries\(h4CommandStores\)\.flatMap\(\(\[store, storage\]\) => storage\.list\(/.test(h4Code)) {
+  failures.push(`${h4Consumers} 未通过 H4 命令表读回和定位原记录`);
+}
+requireCalls(h4Consumers, h4Code, ["storage.remember", "storage.isDurablyStored", "h4CommandStores[r.store].forget"], "H4 命令表");
+
+requireCalls(EXECUTOR_MODULE, readCode(EXECUTOR_MODULE), ["pendingKeys.get", "pendingKeys.remember", "pendingKeys.forget"], "共享执行器");
+const m5Code = readCode(M5_HOOK);
+if (!/const\s*\{\s*store\s*\}\s*=\s*options\b/.test(m5Code)) {
+  failures.push(`${M5_HOOK} 未使用调用方的 store 实参`);
+}
+requireCalls(M5_HOOK, m5Code, ["store.list", "store.remember", "store.isDurablyStored", "store.forget"], "M5 命令 hook");
+
+// A3 stores the immutable request before the first POST and checks the same
+// fingerprint/key before both the first send and replay. A mere method mention
+// elsewhere (for example release cleanup) cannot satisfy this check.
+const a3Code = readCode("lib/admin/app-updates-client.ts");
+const a3Send = a3Code.split("export async function sendAppVersionWrite(")[1]?.split(/\nexport /)[0] ?? "";
+const a3Post = a3Send.search(/await requestUpdates\(platform,\s*\{\s*action,\s*body\s*\}\)/);
+const a3BeforePost = a3Post < 0 ? "" : a3Send.slice(0, a3Post);
+const a3Remember = /if\s*\(!replaying\)\s*versionWrites\.remember\(fingerprint,\s*commandKey,\s*\{\s*platform,\s*action,\s*body,\s*publishesOnApproval,\s*targets\s*\}\);/.exec(a3BeforePost);
+if (!a3Remember) failures.push("A3 lib/admin/app-updates-client.ts#sendAppVersionWrite 缺少首发 POST 前保存原命令的 versionWrites.remember 调用");
+if (!/if\s*\(!versionWrites\.isDurablyStored\(fingerprint,\s*commandKey\)\)\s*\{\s*(?:if\s*\(!replaying\)\s*versionWrites\.forget\(fingerprint,\s*commandKey\);\s*)?throw\b/
+  .test(a3BeforePost.slice(a3Remember ? a3Remember.index + a3Remember[0].length : 0))) {
+  failures.push("A3 lib/admin/app-updates-client.ts#sendAppVersionWrite 缺少 POST 前拒绝未落盘原命令的 versionWrites.isDurablyStored 检查");
+}
+if (a3Post < 0 || !/await requestUpdates\(platform,\s*\{\s*action,\s*body\s*\}\);\s*versionWrites\.forget\(fingerprint,\s*commandKey\)/.test(a3Send)) {
+  failures.push("A3 lib/admin/app-updates-client.ts#sendAppVersionWrite 缺少发送成功后清除同一原命令的调用");
 }
 
 // 判据 5:台账必须**盖住全部真实用店面**(2026-08-06 补,独立验收 P2「台账静默缩短」同族)。
@@ -465,7 +761,7 @@ for (const rel of MIGRATED) {
     .map((file) => path.relative(ROOT, file).split(path.sep).join("/"))
     .filter((rel) => rel !== SHARED_STORE && !ledger.has(rel))
     .filter((rel) => {
-      const code = stripComments(fs.readFileSync(path.join(ROOT, rel), "utf8"));
+      const code = readCode(rel);
       const storeSide = runtimeBindings(code, path.join(ROOT, rel), SHARED_STORE);
       // 只认**建店**函数:模块还导出 clearPendingCommandRecords 之类的工具(auth-session 就只用它),
       // 那些文件自己不持有命令号,不该被要求进台账 —— 本轮红测实测抓到的误伤。
@@ -480,9 +776,7 @@ for (const rel of MIGRATED) {
 
 // 判据 4:共享 store 必须真的落 sessionStorage 且带 TTL(防「迁了个空壳」)。
 // 同样剥注释:store 头部注释里就写着 sessionStorage / TTL / 24h,读原文等于永远命中自己的文档。
-const storeSrc = fs.existsSync(path.join(ROOT, SHARED_STORE))
-  ? stripComments(fs.readFileSync(path.join(ROOT, SHARED_STORE), "utf8"))
-  : "";
+const storeSrc = readCode(SHARED_STORE);
 if (!storeSrc) failures.push(`共享 store 不存在:${SHARED_STORE}`);
 else {
   // 🔴 必须钉**记录表**那次写入(带 storageKey),不能只看有没有 sessionStorage.setItem:
