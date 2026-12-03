@@ -10,6 +10,7 @@ import { useState, type ReactNode } from "react";
 import { FilePen, FlaskConical, MapPin, Plus, Trash2, Trophy } from "lucide-react";
 import { Button, Cell, Decision, Drawer, Explain, Fact, Facts, Field, IconButton, Input, Modal, MoreMenu, Notice, NumberInput, Panel, RatioBar, ScaleBar, Segments, Select, StatusTag, Table, Td, Textarea, Th, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
+import { LeaveDialog } from "./i5-writes";
 import { englishCopyHint, isEnglishCopy, mapSingleContentText } from "@/lib/admin/content-language-rules";
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { i6CopyQualityIssues } from "@/lib/admin/i6-copy-quality";
@@ -501,14 +502,8 @@ export function CopyEditorDrawer({ spec, title, sub, basedOn, stale, liveVersion
           </Field>
         </div>
       </Drawer>
-      {leaving && (
-        <Modal title="放弃没保存的修改？" icon={FilePen} onClose={() => setLeaving(false)} footer={<>
-          <Button onClick={() => setLeaving(false)}>继续编辑</Button>
-          <Button variant="primary" onClick={onClose}>放弃修改</Button>
-        </>}>
-          <p>关掉后，这次填的内容不会保留。</p>
-        </Modal>
-      )}
+      {/* 关抽屉：和离开同一个框，只问放弃还是继续（OP-29、CP-69）。 */}
+      <LeaveDialog guard={{ asking: leaving, stay: () => setLeaving(false), discard: onClose, startSave: () => () => {} }} />
     </>
   );
 }
