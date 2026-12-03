@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bot, History, Layers3, PackageCheck, RefreshCw, Smartphone } from "lucide-react";
 import { BlockState, Button, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { APP_VERSION_RETRY_READ_BLOCKED, APP_VERSION_WRITE_BLOCKED, canReplayAppVersionWrite, eligibleArtifacts, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, releaseAppVersionWrite, requestUpdates, sendAppVersionWrite, targetPolicies, useAppVersionWriteBusy, type Action, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Snapshot, type VersionWriteTargets } from "@/lib/admin/app-updates-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -223,7 +223,7 @@ export function AppVersionManager() {
         if (result.status === "fulfilled") {
           data[key] = result.value;
           ready.add(key);
-        } else failures[key] = displayAdminError(result.reason);
+        } else failures[key] = displayAdminReadError(result.reason);
       });
       // Preserve a write response that arrived after this refresh cleared the old views.
       setRecords(newer => ({ ...data, ...newer })); setErrors(failures); setLoading(false);

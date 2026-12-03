@@ -3679,7 +3679,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   A6_CATALOG_REQUIRED: "菜单或权限目录尚未完整读取，请重新读取后再改授权。",
   AUDITOR_READ_ONLY: "审计角色只能保留查看权限；请取消修改和敏感权限后再提交。",
   RBAC_SESSION_CHANGED: "登录身份已变化或当前会话不可用，请重新登录原账号后查询原操作。",
-  RBAC_OPERATION_FORBIDDEN: "当前账号没有这项操作的修改权限；请核对授权，已有原请求请继续保留。",
+  RBAC_OPERATION_FORBIDDEN: "当前账号没有这项操作的修改权限，不能重试；请让有这项权限的管理员查询和处理，原记录继续保留。",
   RBAC_OPERATION_BUSY: "正在提交原操作，请稍候再处理。",
   RBAC_FRESH_READ_REQUIRED: "当前数据尚未重新读取成功，请先重试读取，再发起新修改。",
   RBAC_ORIGINAL_UNRESOLVED: "这个对象还有未了结的原操作，请先查询原操作或恢复原请求。",
@@ -4142,6 +4142,7 @@ const NETWORK_FAILED_WRITE = ADMIN_ERROR_MESSAGES.NETWORK_FAILURE;
 const HAS_CJK_RE = /[一-鿿]/;
 
 const ADMIN_READ_ERROR_MESSAGES: Record<string, string> = {
+  NETWORK_FAILURE: "网络连接失败，没有读到数据，请检查网络后重试。",
   RESOURCE_NOT_FOUND: "这项内容暂时找不到，请重新读取；一直找不到请联系值班人员。",
   REQUEST_PARAMETER_INVALID: "查询条件格式不符，请调整后重新读取。",
   METHOD_NOT_ALLOWED: "此入口暂时无法读取数据，请联系值班人员。",
