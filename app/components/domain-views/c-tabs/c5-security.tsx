@@ -296,7 +296,11 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
         ...(policyPending && (tab !== "payment" || params?.get("paymentTab") === "exceptions") ? [{ key: "payment-policy", title: "支付密码规则调整结果未知", action: <Button size="sm" onClick={() => setUrl({ tab: "payment", paymentTab: "policy" })}>查询原操作</Button>, meta: "原调整记录已保留，请先核对结果。" }] : []),
         ...paymentRecords.map(row => ({ key: row.commandKey, title: `支付密码解除${row.rejection ? "已拒绝" : "结果未知"} · ${row.userId === userId ? userLabel(selectedUser) : `user:${row.userId}`}`, action: <Button size="sm" onClick={() => { setPaymentRecovery(row); setUrl({ tab: "payment", paymentTab: "exceptions" }); }}>查询原操作</Button>, meta: <>原记录 {row.recordId} · {row.rejection ? "已保留拒绝详情。" : "只能查询原操作。"}</> })),
         ...((phonePending.length > 0 || modelPending.length > 0) && tab !== "phone" ? [{ key: "phone", title: `手机处置结果未知 · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>查询原操作</Button>, meta: <>{phonePending.length + modelPending.length} 项操作结果未知，先查询原操作。</> }] : []),
-        ...((modelReceiptDenied || modelRecords.some(row => row.rejection)) && tab !== "phone" ? [{ key: "model-rejection", title: modelReceiptDenied ? "原解除记录已保留" : `机型锁解除已拒绝 · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>查看原解除记录</Button>, meta: modelReceiptDenied ? null : "已保留拒绝详情。" }] : []),
+        // 回执读不到的原解除只说记录还在、详情读不到（中性，不露原理由）；还有读得到的拒绝记录时先说拒绝。
+        ...((modelReceiptDenied || modelRecords.some(row => row.rejection)) && tab !== "phone" ? [(() => {
+          const rejected = modelRecords.some(row => row.rejection && !phoneReadAccess.deniedModelReceipts.has(row.commandKey));
+          return { key: "model-rejection", title: `${rejected ? "机型锁解除已拒绝" : "原解除记录已保留"} · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>{rejected ? "查看原解除记录" : "查看手机换机"}</Button>, meta: rejected ? "已保留拒绝详情。" : "结果详情现在读不到。" };
+        })()] : []),
       ];
       const hasRejections = commandRecords.some(row => row.rejection) || paymentRecords.some(row => row.rejection) || items.some(item => item.key === "model-rejection");
       const itemLabel = hasRejections ? "操作记录" : "结果未知的操作";

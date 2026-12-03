@@ -150,7 +150,7 @@ export function parsePhoneReceipt(value: unknown): PhoneReceipt {
         || !["PENDING", "SUCCEEDED", "FAILED"].includes(String(value.status)) || !safeInteger(value.submittedAt)
         || !(value.completedAt === null || safeInteger(value.completedAt))
         || !(value.originalResult === null || record(value.originalResult)) || !(value.currentResource === null || record(value.currentResource)))
-        throw new Error("收到的数据不完整，已停止显示。");
+        throw new Error("收到的数据不完整，已停止显示。请重新查询。");
     return value as unknown as PhoneReceipt;
 }
 export function parsePhoneOverview(value: unknown): PhoneOverview {

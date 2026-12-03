@@ -11,7 +11,7 @@ class PhoneOutcomeUnknownError extends PhoneApiError {
     constructor(status: number, reasonCode = "") { super("提交结果暂不确定，请查询原操作，不要重新提交。", status, true, {}, reasonCode); }
 }
 class PhoneReadResponseError extends PhoneApiError {
-    constructor() { super("收到的数据不完整，已停止显示。", 502); }
+    constructor() { super("收到的数据不完整，已停止显示。请重新查询。", 502); }
 }
 async function request(path: string, body?: unknown, key?: string): Promise<unknown> {
     let response: Response;
@@ -21,7 +21,7 @@ async function request(path: string, body?: unknown, key?: string): Promise<unkn
             ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     }
     catch {
-        throw new PhoneApiError(body === undefined ? "查询暂不可用，请稍后重试。" : "提交结果暂不确定，请查询原操作，不要重新提交。", 0, body !== undefined);
+        throw new PhoneApiError(body === undefined ? "网络连接失败，请检查网络后重试。" : "提交结果暂不确定，请查询原操作，不要重新提交。", 0, body !== undefined);
     }
     const result: unknown = await response.json().catch(() => null);
     // classification-ok: Validate the API envelope grammar; failure classification below uses the shared predicate.

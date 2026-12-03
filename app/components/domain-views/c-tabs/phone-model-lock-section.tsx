@@ -208,6 +208,8 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, rea
             {row.rejection && <VerifiedReleaseButton disabled={loading || busy} onClick={() => askRelease(row)} />}
           </>}
         </>}>
+          {/* 回执读不到：刚被拒时上方已有原因，这里不再说一遍（VS-105）。 */}
+          {deniedReceipts.has(row.commandKey) && !error && <p>结果详情现在读不到。</p>}
           {retryBlock && <p>{retryBlock}</p>}
           {canReadOriginal && <Fold title="查看原解除记录" summary={<>{row.installationId} · <ListTime value={row.createdAt} /></>}>
             <Facts><Fact k="原安装">{row.installationId}</Fact><Fact k="原机型">{row.lock.lockedModel ?? "—"}</Fact><Fact k="原芯片">{row.lock.lockedChip ?? "—"}</Fact><Fact k="原版本">{row.body.expectedRevision}</Fact><Fact k="原理由">{row.body.reason}</Fact><Fact k="操作编号">{row.commandKey}</Fact>{row.rejection && <Fact k="拒绝原因">{row.rejection}{row.rejectionCode && <> · <span data-mono>{row.rejectionCode}</span></>}</Fact>}<Fact k="恢复方式">{row.rejection ? "重试被拒绝，原请求已保留" : !row.receiptSupported ? "早期版本留下的记录，查不了原结果，只能读取现在的值核对，不能重试" : row.expiresAt <= Date.now() ? "已过 24 小时，保留记录，只查询原操作" : "按原操作重试或查原解除结果"}</Fact></Facts>
