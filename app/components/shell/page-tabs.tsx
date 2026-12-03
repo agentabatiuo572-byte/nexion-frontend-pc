@@ -40,7 +40,7 @@ export const PAGE_TABS_TEXT = {
   /** 详情标签的类型名：固定，不跟菜单改名（PG-12 增补）。 */
   userDetail: "用户详情",
   customerProfile: "完整客户档案",
-  /** 提示条（文案表第五节），用现有的轻提示，宽于 640 时一行写完。 */
+  /** 提示条（文案表第五节），用现有的轻提示，放得下就一行，长页面名放不下时换行。 */
   limitClosed: (full: string) => `页面标签已满 10 个，已关闭最久没看的「${full}」`,
   revoked: (page: string) => `当前账号已没有「${page}」的查看权限，标签已关闭`,
   revokedMany: (first: string, n: number) => `当前账号已没有「${first}」等 ${n} 个页面的查看权限，这些标签已关闭`,

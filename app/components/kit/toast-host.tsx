@@ -53,22 +53,23 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.98 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className={dialogId ? "pointer-events-auto flex items-start gap-2.5 rounded-[12px] p-3" : "pointer-events-auto flex items-start gap-2.5 rounded-[8px] px-3 py-[9px]"}
+              className={dialogId ? "pointer-events-auto flex items-start gap-2.5 rounded-[12px] p-3" : "pointer-events-auto flex items-start gap-2.5 rounded-[8px] px-3 py-2"}
               style={{
-                background: "var(--v5-surface)",
-                border: "1px solid var(--v5-border-strong)",
+                background: "var(--rd-panel)",
+                border: "1px solid var(--rd-line-strong)",
                 boxShadow: "var(--rd-shadow-float)",
-                // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字，宽于 640 时一行写完。
+                // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字：放得下就一行，长页面名放不下时换行，全名和关闭按钮都看得到。
                 width: dialogId || t.oneLine ? undefined : "min(420px, calc(100vw - 40px))",
               }}
             >
-              <Icon size={17} style={{ color: c, marginTop: 1 }} />
+              {/* 文字是给人读的句子，标题和说明都用正文 14 / 22；说明用次文字色（VS-50、VS-51）。 */}
+              <Icon size={17} style={{ color: c, marginTop: 2.5 }} />
               <div className="flex-1">
-                <p className={t.oneLine ? "text-[13px] font-medium min-[641px]:whitespace-nowrap" : "text-[13px] font-medium"} style={{ color: "var(--v5-ink)" }}>
+                <p className="font-medium" style={{ color: "var(--rd-text)", fontSize: "var(--rd-text-body)", lineHeight: "var(--rd-lh-body)" }}>
                   {t.title}
                 </p>
                 {t.description && (
-                  <p className="mt-0.5 text-[12px]" style={{ color: "var(--v5-ink-3)" }}>
+                  <p className="mt-1" style={{ color: "var(--rd-text-2)", fontSize: "var(--rd-text-body)", lineHeight: "var(--rd-lh-body)" }}>
                     {t.description}
                   </p>
                 )}
@@ -77,8 +78,8 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
                 type="button"
                 onClick={() => dismiss(t.id)}
                 aria-label="关闭"
-                className="shrink-0 rounded-[6px] p-0.5 transition-colors hover:bg-[var(--v5-surface-2)]"
-                style={{ color: "var(--v5-ink-4)" }}
+                className="shrink-0 rounded-[6px] p-0.5 transition-colors hover:bg-[var(--rd-panel-inner)]"
+                style={{ color: "var(--rd-text-3)", marginTop: 2 }}
               >
                 <X size={14} />
               </button>

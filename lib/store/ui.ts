@@ -16,7 +16,7 @@ export interface Toast {
   title: string;
   description?: string;
   durationMs: number;
-  /** 宽度跟着文字，宽于 640 时一行写完（页面标签的满额和撤权提示）。 */
+  /** 宽度跟着文字，放得下就一行，放不下再换行（页面标签的满额和撤权提示）。 */
   oneLine?: boolean;
 }
 

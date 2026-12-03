@@ -962,16 +962,8 @@ export function D3Treasury() {
 
       <LeaveDialog guard={leave} saveLabel="保存预测设置" saveBlocked={loading ? "正在刷新，稍等" : previewLoading ? "正在核对影响，稍等" : draft?.forecastWindow === "90d" ? FORECAST_90D_BLOCK : undefined} onSave={(saved) => void saveConfig(saved)} />
 
-      {refreshAsk && (
-        <Modal
-          title="有未保存的修改，刷新后会丢失"
-          icon={ShieldCheck}
-          onClose={() => setRefreshAsk(false)}
-          footer={<><Button onClick={() => setRefreshAsk(false)}>继续编辑</Button><Button onClick={() => { setRefreshAsk(false); reloadAll(); }}>放弃修改并刷新</Button></>}
-        >
-          <p>「预测设置」里的修改还没保存。</p>
-        </Modal>
-      )}
+      {/* 页头刷新：和离开同一个框，只问放弃还是继续（OP-29、OP-30、CP-69）。 */}
+      <LeaveDialog guard={{ asking: refreshAsk, stay: () => setRefreshAsk(false), discard: () => { setRefreshAsk(false); reloadAll(); }, startSave: () => () => {} }} intent="refresh" />
       {toastNode}
     </RdPage>
   );
