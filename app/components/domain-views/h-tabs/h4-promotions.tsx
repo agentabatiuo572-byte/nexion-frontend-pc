@@ -84,7 +84,13 @@ export default function H4Promotions({ ctx, legacy }: {
         }
         return ctx.can(capability);
     }, [ctx.can, session]);
-    const can = useCallback((capability: string) => canPromotionAction(capability) && (screen === 'list' || !activity?.deleted || capability.endsWith('_read') || capability.startsWith('growth_promotion_reward_') || capability === 'growth_promotion_metrics_export') && (capability.endsWith('_read') || (!catalog.loading && !catalog.error && (screen === 'list' ? !list.loading && !list.error : !activityBusy && !activityError))), [canPromotionAction, activity?.deleted, catalog.loading, catalog.error, activityBusy, activityError, screen, list.loading, list.error]);
+    const can = useCallback((capability: string) => {
+        // Candidate review and withdrawal combine the exact grant with per-version eligibility.
+        const granted = capability === 'growth_promotion_approve' || capability === 'growth_promotion_submit'
+            ? session?.authorities.includes(capability)
+            : canPromotionAction(capability);
+        return !!granted && (screen === 'list' || !activity?.deleted || capability.endsWith('_read') || capability.startsWith('growth_promotion_reward_') || capability === 'growth_promotion_metrics_export') && (capability.endsWith('_read') || (!catalog.loading && !catalog.error && (screen === 'list' ? !list.loading && !list.error : !activityBusy && !activityError)));
+    }, [session, canPromotionAction, activity?.deleted, catalog.loading, catalog.error, activityBusy, activityError, screen, list.loading, list.error]);
     // 页面一级的离开守卫：换页签、换页面都先处理正在改的抽屉（OP-29）。
     const edit = useH4EditHost(!!ctx.confirmOpen);
     const navigate = (next: Screen, target = id) => edit.attempt(() => { setScreen(next); setId(target); const url = new URL(location.href); if (next === 'list') {

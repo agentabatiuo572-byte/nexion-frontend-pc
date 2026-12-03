@@ -73,13 +73,16 @@ export function promotionDraftEditBlock(
 ): { reason: string; next?: 'detail' | 'review'; transient?: true } | undefined {
     if (item.deleted) return { reason: '活动已删除' };
     if (!canEditNow) return { reason: '活动资料尚未就绪', transient: true };
-    if (item.state === 'ENDED' || item.state === 'ARCHIVED') {
-        return { reason: `${labelState(item.state)}，不能再改版` };
-    }
+    const terminalReason = promotionTerminalReason(item.state);
+    if (terminalReason) return { reason: terminalReason };
     if (item.draftVersion === null) return { reason: '没有候选版本，先到详情创建改版草稿', next: 'detail' };
     if (candidateState === 'APPROVED') return { reason: '候选已批准，不能再改；发布后才能准备新版本', next: 'review' };
     if (candidateState === 'PENDING_APPROVAL') return { reason: '候选待审批，提交人撤回后才能编辑', next: 'review' };
     if (candidateState !== 'DRAFT') return { reason: '活动资料尚未就绪', transient: true };
+}
+
+export function promotionTerminalReason(state: PromotionListItem['state']) {
+    return state === 'ENDED' || state === 'ARCHIVED' ? `${labelState(state)}，不能再改版` : undefined;
 }
 
 /** 「编辑草稿」被业务状态挡住时常显的一行（OP-126）：原因写在按钮旁，能去处理的地方给「去试算、审核与发布 →」（TX-07 写进去后的页面名）。读数没就绪这种一会儿就好的，只放按钮的悬停（transient）。 */
