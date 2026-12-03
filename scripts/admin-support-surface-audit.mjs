@@ -96,29 +96,67 @@ function hasServiceRulesMount(source) {
   const page = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "M5Page");
   if (!page?.body) return false;
 
-  function containsServiceRules(node) {
+  const declarations = page.body.statements.filter(ts.isVariableStatement)
+    .flatMap(statement => [...statement.declarationList.declarations]);
+  const initializer = name => declarations.find(declaration => declaration.name.getText(tree) === name)?.initializer;
+  if (!/^permission\s*!==\s*["']agent["']$/.test(initializer("manager")?.getText(tree) ?? "")) return false;
+  const realTabState = declarations.some(declaration => /^\[\s*tab\s*,\s*setTab\s*\]$/.test(declaration.name.getText(tree))
+    && declaration.initializer && ts.isCallExpression(declaration.initializer)
+    && declaration.initializer.expression.getText(tree) === "useState");
+  const shownTab = initializer("shownTab");
+  const followsSelectedTab = shownTab?.getText(tree) === "tab"
+    || shownTab && ts.isConditionalExpression(shownTab)
+    && ts.isBinaryExpression(shownTab.condition)
+    && shownTab.condition.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    && shownTab.condition.left.getText(tree) === "!manager"
+    && shownTab.whenFalse.getText(tree) === "tab";
+
+  // Evaluate only the known permission and selection checks for a manager on the rules tab.
+  function rulesCondition(node) {
+    if (!node) return undefined;
+    if (ts.isParenthesizedExpression(node)) return rulesCondition(node.expression);
+    const condition = node.getText(tree);
+    if (condition === "manager") return true;
+    if (condition === "!manager") return false;
+    const selection = condition.match(/^(tab|shownTab)\s*(===|!==)\s*["']rules["']$/);
+    if (selection && realTabState && (selection[1] === "tab" || followsSelectedTab)) return selection[2] === "===";
+    return undefined;
+  }
+
+  function visit(node, inRulesPanel = false, managerGuard = false) {
+    if (!node) return false;
+    if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) {
+      return visit(node.expression, inRulesPanel, managerGuard);
+    }
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      return rulesCondition(node.left) === true
+        && visit(node.right, inRulesPanel, managerGuard || /^\(*\s*manager\s*\)*$/.test(node.left.getText(tree)));
+    }
+    if (ts.isJsxFragment(node)) return node.children.some(child => visit(child, inRulesPanel, managerGuard));
+    if (!ts.isJsxElement(node) && !ts.isJsxSelfClosingElement(node)) return false;
+
     const opening = ts.isJsxElement(node) ? node.openingElement : node;
-    if ((ts.isJsxOpeningElement(opening) || ts.isJsxSelfClosingElement(opening))
-      && opening.tagName.getText(tree) === "M5ServiceRules") {
-      return opening.attributes.properties.some(attribute => ts.isJsxAttribute(attribute)
+    const attributes = opening.attributes.properties;
+    const hidden = attributes.find(attribute => ts.isJsxAttribute(attribute) && attribute.name.getText(tree) === "hidden");
+    if (hidden && (!hidden.initializer || !ts.isJsxExpression(hidden.initializer)
+      || (hidden.initializer.expression?.kind !== ts.SyntaxKind.FalseKeyword
+        && rulesCondition(hidden.initializer.expression) !== false))) return false;
+
+    const rulesPanel = inRulesPanel || attributes.some(attribute => ts.isJsxSpreadAttribute(attribute)
+      && /^ids\.panel\(\s*["']rules["']\s*\)$/.test(attribute.expression.getText(tree)));
+    if (opening.tagName.getText(tree) === "M5ServiceRules") {
+      return managerGuard && rulesPanel && attributes.some(attribute => ts.isJsxAttribute(attribute)
         && attribute.name.getText(tree) === "permission"
         && attribute.initializer && ts.isJsxExpression(attribute.initializer)
         && attribute.initializer.expression?.getText(tree) === "permission");
     }
-    return (ts.isJsxElement(node) || ts.isJsxFragment(node)) && node.children.some(containsServiceRules);
+    return ts.isJsxElement(node) && node.children.some(child => visit(child, rulesPanel, managerGuard));
   }
 
-  function visit(node) {
-    if (ts.isBinaryExpression(node) && ts.isJsxExpression(node.parent)
-      && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
-      && node.left.getText(tree) === "manager" && ts.isJsxElement(node.right)
-      && node.right.openingElement.attributes.properties.some(attribute => ts.isJsxSpreadAttribute(attribute)
-        && /^ids\.panel\(\s*["']rules["']\s*\)$/.test(attribute.expression.getText(tree)))) {
-      return node.right.children.some(containsServiceRules) || undefined;
-    }
-    return ts.forEachChild(node, visit);
-  }
-  return Boolean(ts.forEachChild(page.body, visit));
+  const returned = page.body.statements.find(ts.isReturnStatement)?.expression;
+  const rendered = returned && ts.isCallExpression(returned) && returned.expression.getText(tree) === "edit.provide"
+    ? returned.arguments[0] : returned;
+  return visit(rendered);
 }
 
 export function auditSupportSurface(sources) {
