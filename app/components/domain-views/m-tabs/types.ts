@@ -29,8 +29,8 @@ export type MCtx = {
   /** notice 是权限失效时给人看的话，放在这页顶部，不随会话和本组件重置。 */
   invalidateScope: (conversationNo?: string, customerId?: string, notice?: SupportScopeNotice, changedAssignmentKey?: string) => void;
   scopeNotice?: { text: string; dismiss: () => void };
-  /** 这类操作有没有过了 24 小时重试时限的待确认记录（OP-96）。 */
-  commandExpired: (part: string) => boolean;
+  /** 原操作重试被拒绝或已过期时，给现有确认框提供禁用原因。 */
+  commandReplayBlockReason: (prefix: string) => string | undefined;
   addCustomerTag: (convoId: string, tag: string) => Promise<boolean>;
   removeCustomerTag: (convoId: string, tag: string) => Promise<boolean>;
   addCustomerNote: (convoId: string, text: string) => Promise<boolean>;
