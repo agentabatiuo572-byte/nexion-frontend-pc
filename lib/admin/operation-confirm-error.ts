@@ -12,9 +12,16 @@ export const PERMISSION_DENIED_TEXT = "这个账号没有这项权限";
 /** 权限层拒绝优先按错误码识别。旧客户端只返回译文时保留原判断（OP-132）。 */
 export function isPermissionDenied(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  const { reasonCode, backendMessage } = error as Error & { reasonCode?: string; backendMessage?: string };
-  const code = reasonCode || backendMessage;
-  return code ? PERMISSION_DENIED_CODES.has(code)
+  const { reasonCode, backendMessage, apiCode, code } = error as Error & {
+    reasonCode?: string;
+    backendMessage?: string;
+    apiCode?: number;
+    code?: number;
+  };
+  const reason = reasonCode || backendMessage;
+  // 方法级权限拒绝由业务码和后端原文共同标识。
+  if ((apiCode ?? code) === 403 && reason === "无权限访问") return true;
+  return reason ? PERMISSION_DENIED_CODES.has(reason)
     : PERMISSION_DENIED_CODES.has(error.message) || PERMISSION_DENIED_MESSAGES.has(error.message);
 }
 

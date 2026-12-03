@@ -1,6 +1,5 @@
 const BUILTIN_ROLE_ALIASES: Record<string, string> = {
   SUPER_ADMIN: "superadmin",
-  SUPERADMIN: "superadmin",
   CONFIG_ADMIN: "config",
   CONFIG: "config",
   FINANCE: "finance",
