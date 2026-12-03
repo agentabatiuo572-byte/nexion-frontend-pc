@@ -177,6 +177,7 @@ function checkTicket(original: Original, value: unknown): asserts value is RbacT
 export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined) {
   const commands = domain === "a6" ? a6Commands : a7Commands;
   const [records, setRecords] = useState<RbacCommand[]>([]);
+  const [firstSendKey, setFirstSendKey] = useState<string>();
   const list = useCallback(() => commands.list().filter(record => record.actorId === actorId && record.original.kind.startsWith(`${domain}-`)), [commands, actorId, domain]);
   const sync = useCallback(() => setRecords(list()), [list]);
   useEffect(sync, [sync]);
@@ -329,8 +330,12 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
       throw error instanceof OutcomeUnknownError ? error : new OutcomeUnknownError(unknownCode, { cause: error });
     }
   };
-  const send = (record: RbacCommand, retry: boolean) => retry
-    ? (domain === "a6" ? a6Recovery : a7Recovery).replay(record, original => sendOriginal(original, true)).finally(sync)
-    : sendOriginal(record, false);
-  return { records, sync, saved, blocked, capture, send, queryProposal, queryReceipt, queryInvestigation, forget, observe, preserveDraft };
+  const send = (record: RbacCommand, retry: boolean) => {
+    if (retry) return (domain === "a6" ? a6Recovery : a7Recovery).replay(record, original => sendOriginal(original, true)).finally(sync);
+    // Keep the durable record available to the object lock while the first request is pending.
+    setFirstSendKey(record.commandKey);
+    return sendOriginal(record, false).finally(() => setFirstSendKey(undefined));
+  };
+  const recoveryRecords = records.filter(record => record.commandKey !== firstSendKey);
+  return { records, recoveryRecords, sync, saved, blocked, capture, send, queryProposal, queryReceipt, queryInvestigation, forget, observe, preserveDraft };
 }

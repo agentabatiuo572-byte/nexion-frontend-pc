@@ -774,7 +774,7 @@ export default function A6Roles() {
   const writeForbidden = displayAdminError(new Error("RBAC_RECOVERY_FORBIDDEN"));
   const replayUnavailable = displayAdminError(new Error("RBAC_RECOVERY_REPLAY_UNAVAILABLE"));
   const writeReasonFor = (record: RbacCommand) => authorities.includes(rbacAuthority(record.original)) ? undefined : writeForbidden;
-  const unknownRows: UnknownRow[] = commands.records.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
+  const unknownRows: UnknownRow[] = commands.recoveryRecords.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
     const state = a6Recovery.state(record);
     const { expired, replayBlock, replayRejection, busy: recoveryBusy } = state;
     const outcome = outcomes[record.commandKey];
