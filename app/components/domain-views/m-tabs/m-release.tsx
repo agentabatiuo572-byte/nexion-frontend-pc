@@ -22,11 +22,14 @@ export type MReleaseTarget = {
   rejection?: string;
 };
 
+export function useMAuditHref() {
+  const reach = useReach();
+  return reach("/platform/audit", "platform_a2_read") ? "/platform/audit" : undefined;
+}
+
 /** 去操作记录与审批的链接；没有查看权限时不显示（ST-58）。 */
 export function MAuditLink() {
-  const reach = useReach();
-  return reach("/platform/audit", "platform_a2_read")
-    ? <Link className="rd-link" href="/platform/audit" prefetch={false}>到操作记录与审批核对</Link> : null;
+  return useMAuditHref() ? <Link className="rd-link" href="/platform/audit" prefetch={false}>到操作记录与审批核对</Link> : null;
 }
 
 export function mFocusTarget(...targets: (HTMLElement | null | undefined)[]) {
