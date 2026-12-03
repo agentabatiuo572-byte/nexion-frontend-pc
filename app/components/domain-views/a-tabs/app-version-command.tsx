@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { PackageCheck, ShieldCheck } from "lucide-react";
 import { Button, Change, Fact, Facts, Field, Fold, Input, Modal, Notice, Segments, Select, StatusTag, Textarea } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
-import { canReplayAppVersionWrite, eligibleArtifacts, isAppVersionPermissionError, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, requestUpdates, sendAppVersionWrite, targetPolicies, UpdateError, versionTarget, type Action, type ActionBody, type Artifact, type Draft, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Policy, type VersionTarget } from "@/lib/admin/app-updates-client";
+import { canReplayAppVersionWrite, eligibleArtifacts, isAppVersionPermissionError, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, requestUpdates, restoreOutcomes, sendAppVersionWrite, targetPolicies, UpdateError, versionTarget, type Action, type ActionBody, type Artifact, type Draft, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Policy, type VersionTarget, type VersionWriteTargets } from "@/lib/admin/app-updates-client";
 import { rebaseTerminalDraft } from "@/lib/admin/use-terminal-drafts";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
@@ -74,6 +74,13 @@ function draftFields(state: PlatformUpdates) {
   };
 }
 
+type PackageDraftConflict = {
+  selection: Pick<ReturnType<typeof draftFields>, "releaseSource" | "artifactId" | "signingVersion" | "signingBuild">;
+  minimumChanged: boolean;
+  reasonsChanged: Language[];
+  keep: boolean;
+};
+
 function commandPolicies(state: PlatformUpdates, action: Action) {
   if (action === "restore" || state.restoring) {
     const { package: fullPackage, resource } = targetPolicies(state, true);
@@ -115,6 +122,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [review, setReview] = useState<string>();
+  const [packageConflict, setPackageConflict] = useState<PackageDraftConflict>();
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -123,10 +131,12 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   const inFlight = useRef(false);
   const locked = busy || uncertain || conflict;
   const canRetry = !!pending && canReplayAppVersionWrite(session, pending);
-  const newActionBlocked = state.allowedActions.includes(action) ? undefined : "最新版本记录已不允许此操作。";
   const artifact = artifacts.find(item => item.artifactId === artifactId);
   const signing = canUseSigning && releaseSource === "signing";
   const resource = !signing && artifact?.updateType === "resource";
+  const packageDecision = packageConflict && (!packageConflict.keep || resource) ? packageConflict : undefined;
+  const packageBlock = packageDecision ? "日常更新不适用你修改的整包字段，请先选择保留或放弃这些改动。" : undefined;
+  const newActionBlocked = state.allowedActions.includes(action) ? packageBlock : "最新版本记录已不允许此操作。";
   const latest = signing ? Number(signingBuild) : artifact?.latestBuild;
   const min = resource ? 1 : Number(minimum);
   const needsReasons = min > 1;
@@ -147,7 +157,8 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
     if (inFlight.current || conflict || (uncertain ? !canRetry || !!replayReadBlock : !!newActionBlocked)) return;
     const original = uncertain ? pending : undefined;
     let body: ActionBody;
-    let targets = commandPolicies(state, action).map(versionTarget);
+    let targets: VersionWriteTargets = action === "restore" || (action === "publish" && state.restoring)
+      ? restoreOutcomes(state) : commandPolicies(state, action).map(versionTarget);
     if (original) body = original.body;
     else {
       let policy: Draft | undefined;
@@ -212,6 +223,15 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
         const form = rebaseTerminalDraft(baseline, { releaseSource, signingVersion, signingBuild, artifactId, minimum, notes, reasons }, latestFields);
         const nextNotes = rebaseTerminalDraft(baseline.notes, notes, latestFields.notes);
         const nextReasons = rebaseTerminalDraft(baseline.reasons, reasons, latestFields.reasons);
+        const mergedSigning = latest.iosSigningEntry && latest.iosSigningUrl && form.value.releaseSource === "signing";
+        const mergedArtifact = latest.artifacts.find(item => item.artifactId === form.value.artifactId);
+        const minimumChanged = form.mine.includes("minimum");
+        if (!resource && !mergedSigning && mergedArtifact?.updateType === "resource" && (minimumChanged || nextReasons.mine.length > 0)) {
+          setPackageConflict({
+            selection: { releaseSource: signing ? "signing" : "catalog", artifactId, signingVersion, signingBuild },
+            minimumChanged, reasonsChanged: nextReasons.mine, keep: false,
+          });
+        }
         const labels = {
           releaseSource: "发布来源", signingVersion: "版本号", signingBuild: "实际构建号", artifactId: "已核实的构建产物",
           minimum: "最低支持构建号",
@@ -261,12 +281,45 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
     }
   }
 
+  function keepPackageDraft() {
+    if (!packageDecision || inFlight.current) return;
+    if (!signing && artifact?.updateType !== "package") {
+      const selection = packageDecision.selection;
+      setReleaseSource(selection.releaseSource);
+      setArtifactId(selection.artifactId);
+      setSigningVersion(selection.signingVersion);
+      setSigningBuild(selection.signingBuild);
+    }
+    setPackageConflict({ ...packageDecision, keep: true });
+    setError("");
+    setDirty(true);
+  }
+
+  function discardPackageDraft() {
+    if (!packageDecision || inFlight.current) return;
+    setMinimum(baseline.minimum);
+    setReasons(baseline.reasons);
+    setPackageConflict(undefined);
+    setError("");
+    setDirty(releaseSource !== baseline.releaseSource || artifactId !== baseline.artifactId
+      || signingVersion !== baseline.signingVersion || signingBuild !== baseline.signingBuild
+      || languageOptions.some(({ value }) => notes[value] !== baseline.notes[value]));
+  }
+
   const feedback = <>
     {error && <Notice tone="danger" title={error}>{uncertain ? pending?.replayRejection
       ? "按原操作重试已被拒绝。请先核实原操作的结果。"
       : `尚未确认结果。${canRetry ? APP_VERSION_RETRY_EXPLAIN : ""}重新读取记录只刷新当前版本记录。`
       : conflict ? "请重新读取记录，核对当前状态和权限。" : undefined}</Notice>}
-    {!error && review !== undefined && <Notice tone="warn" title="已重新读取记录">{review}{newActionBlocked ?? "请核对当前内容后再提交。"}</Notice>}
+    {(!error || packageDecision) && review !== undefined && <Notice tone="warn" title="已重新读取记录" actionBelow={!!packageDecision}
+      action={packageDecision && <>
+        <Button size="sm" disabled={busy} onClick={keepPackageDraft}>保留整包改动</Button>
+        <Button size="sm" disabled={busy} onClick={discardPackageDraft}>放弃这些字段</Button>
+      </>}>
+      {review}{newActionBlocked ?? "请核对当前内容后再提交。"}
+      {packageDecision?.minimumChanged && <p>最低支持构建号的拟改值为 {minimum}。日常更新固定为 1。</p>}
+      {packageDecision?.reasonsChanged.map(key => <p key={key}>必须更新的原因 · {languages[key]} 拟改为「{reasons[key] || "未填写"}」。日常更新不使用此字段。</p>)}
+    </Notice>}
     {discard && <Notice tone="warn" title="修改尚未保存，是否放弃？" />}
   </>;
   const footer = discard ? <>

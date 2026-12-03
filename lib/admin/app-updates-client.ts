@@ -30,6 +30,8 @@ export interface Policy extends Artifact, DraftContent {
 }
 
 export type VersionTarget = Pick<Policy, "versionName" | "latestBuild" | "updateType" | "minBuild" | "minNativeBuild" | "maxNativeBuild">;
+type RestoreOutcome = { effect: "keep" | "restore" | "stop"; target: VersionTarget } | { effect: "inactive" };
+export type VersionWriteTargets = VersionTarget[] | Record<Artifact["updateType"], RestoreOutcome>;
 
 export function versionTarget({ versionName, latestBuild, updateType, minBuild, minNativeBuild, maxNativeBuild }: VersionTarget): VersionTarget {
   return { versionName, latestBuild, updateType, minBuild, minNativeBuild, maxNativeBuild };
@@ -100,6 +102,16 @@ function isVersionTarget(value: unknown): value is VersionTarget {
   return isObject(value) && isBuildTarget(value) && isBuild(value.latestBuild) && isBuild(value.minBuild) && value.minBuild <= value.latestBuild;
 }
 
+function isRestoreOutcome(value: unknown, kind: Artifact["updateType"]): value is RestoreOutcome {
+  return isObject(value) && (value.effect === "inactive" || ((value.effect === "keep" || value.effect === "restore" || value.effect === "stop")
+    && isVersionTarget(value.target) && value.target.updateType === kind));
+}
+
+function isVersionWriteTargets(value: unknown): value is VersionWriteTargets {
+  if (Array.isArray(value)) return value.every(isVersionTarget);
+  return isObject(value) && isRestoreOutcome(value.package, "package") && isRestoreOutcome(value.resource, "resource");
+}
+
 function isArtifact(value: unknown): value is Artifact {
   return isObject(value) && isBuildTarget(value) && typeof value.artifactId === "string"
     && typeof value.downloadUrl === "string" && typeof value.sha256 === "string";
@@ -161,6 +173,18 @@ export function targetPolicies(state: Snapshot, restoring = state.restoring) {
   return current;
 }
 
+export function restoreOutcomes(state: Snapshot): Record<Artifact["updateType"], RestoreOutcome> {
+  const live = livePolicies(state);
+  const previous = targetPolicies(state, true);
+  function outcome(kind: Artifact["updateType"]): RestoreOutcome {
+    const target = previous[kind], current = live[kind];
+    if (target) return { effect: target.releaseId === current?.releaseId ? "keep" : "restore", target: versionTarget(target) };
+    if (current) return { effect: "stop", target: versionTarget(current) };
+    return { effect: "inactive" };
+  }
+  return { package: outcome("package"), resource: outcome("resource") };
+}
+
 export function eligibleArtifacts(state: PlatformUpdates) {
   const live = livePolicies(state);
   return state.artifacts.filter(item => item.latestBuild > (live[item.updateType]?.latestBuild ?? 0));
@@ -204,8 +228,8 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
   return data;
 }
 
-type AppVersionWrite = { platform: Platform; action: Action; body: ActionBody; publishesOnApproval: boolean; targets: VersionTarget[] };
-export type PendingAppVersionWrite = PendingMutationRecord & Omit<AppVersionWrite, "targets"> & { targets?: VersionTarget[] };
+type AppVersionWrite = { platform: Platform; action: Action; body: ActionBody; publishesOnApproval: boolean; targets: VersionWriteTargets };
+export type PendingAppVersionWrite = PendingMutationRecord & Omit<AppVersionWrite, "targets"> & { targets?: VersionWriteTargets };
 export const APP_VERSION_WRITE_BLOCKED = "该平台有操作结果待确认，请先处理原操作。";
 export const APP_VERSION_RETRY_READ_BLOCKED = "该平台的版本记录未读取成功，请先重新读取记录。";
 const fingerprintFor = (platform: Platform) => `app-version:${platform}`;
@@ -228,7 +252,7 @@ const versionWrites = createPendingMutationStore<PendingAppVersionWrite>({
   isValidRecord: record => (record.platform === "android" || record.platform === "ios")
     && record.fingerprint === fingerprintFor(record.platform) && isAction(record.action)
     && typeof record.publishesOnApproval === "boolean"
-    && (record.targets === undefined || (Array.isArray(record.targets) && record.targets.every(isVersionTarget)))
+    && (record.targets === undefined || isVersionWriteTargets(record.targets))
     && record.body?.requestId === record.commandKey && Number.isSafeInteger(record.body.revision)
     && record.body.revision >= 0 && typeof record.body.reason === "string"
     && (record.action === "save" ? isStoredDraft(record.body.policy) : record.body.policy === undefined),
