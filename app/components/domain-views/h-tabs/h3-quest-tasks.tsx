@@ -1187,7 +1187,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const recovery = recoveryRows.length > 0 && (
     <Notice tone="warn" title={<>{recoveryHeading}<Explain label="原操作怎么处理" content={<>
       <p>结果未知：提交时没收到确定结果，可能已经生效。审批申请先查询原操作，明确查不到才能重试。直接修改的「按原操作重试」会重新发送一次。过了 24 小时只能查询。</p>
-      <p>重试被拒绝：核实原操作的结果后可以解除，只清这个标签页里的记录。</p>
+      <p>重试被拒绝：核实原操作的结果后可以解除，只清这个浏览器标签页里的记录。</p>
       <p>待审批、已建单：申请已经建好，点「查询原操作」看审批进度，不会重发。</p>
       <p>结果确认之前，这页不能再改同一项。</p>
     </>} /></>}>

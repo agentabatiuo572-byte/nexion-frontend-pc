@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleMinus, Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
 import {
   BlockState, Button, Cell, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, JudgmentPoints, KeyValues,
-  Modal, Notice, NumberInput, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
+  Notice, NumberInput, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -508,12 +508,9 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     </Fold>}
 
     <LeaveDialog guard={leave} saveName="保存并立即生效" saveBlocked={saveBlock} onSave={savePolicy} />
-    {refreshAsk && (
-      <Modal title="有未保存的修改，刷新后会丢失" onClose={() => setRefreshAsk(false)}
-        footer={<><Button onClick={() => setRefreshAsk(false)}>继续编辑</Button><Button variant="danger" onClick={doRefreshPolicy}>放弃修改并刷新</Button></>}>
-        <p className="rd-note">没保存：{changedChannels.map(row => methodText[row.paymentMethod]).join("、")}。刷新会读取最新的手续费，这些修改不再保留。</p>
-      </Modal>
-    )}
+    {/* 页头刷新：和离开同一个框，只问放弃还是继续（OP-29、OP-30、CP-69）。 */}
+    <LeaveDialog guard={{ asking: refreshAsk, stay: () => setRefreshAsk(false), discard: doRefreshPolicy, startSave: () => () => {} }} intent="refresh"
+      description={`刷新后${changedChannels.map(row => methodText[row.paymentMethod]).join("、")}的修改不会保留。`} />
 
     <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick}
       pending={!!selected && pending.some(row => row.scope === selected)}

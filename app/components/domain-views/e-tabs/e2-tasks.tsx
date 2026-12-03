@@ -24,6 +24,7 @@ import { Select, useReleaseCheck } from "@/app/components/rd";
 import type { EViewCtx } from "./types";
 import { useConsoleMenuTitle } from "@/app/components/shell/console-menu";
 import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 import { FIXED_DEVICE_LEVELS } from "./task-type-policy";
 import { checkE2Command, e2CommandLabel, e2Commands, e2CommandSettled, type E2Pending } from "./e2-pending";
 import { canInvestigateECommand, eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
@@ -282,18 +283,18 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
   }, []);
 
   const menuTitle = useConsoleMenuTitle("E2");
-  const leaveEditorThen = useCallback((next: () => void) => {
+  const leaveEditorThen = useCallback((next: () => void, intent: LeaveIntent = "leave") => {
     if (busy.current || afterEditorLeave.current || (editor && editor.step !== "form")) { cancelPageDeparture(next); return; }
     if (editorDirty) {
       afterEditorLeave.current = next;
-      setEditor(current => current && { ...current, step: "leaving" });
+      setEditor(current => current && { ...current, step: "leaving", leaveIntent: intent });
     } else {
       setEditor(null);
       next();
     }
   }, [editor?.step, editorDirty]);
   // 浏览器后退和点链接一样先问（OP-29）。
-  useNavigationLeaveGuard(editorDirty, ({ resume }) => leaveEditorThen(resume), { pathOnly: true });
+  useNavigationLeaveGuard(editorDirty, ({ resume, intent }) => leaveEditorThen(resume, intent), { pathOnly: true });
 
   function cancelEditorLeave() {
     cancelPageDeparture(afterEditorLeave.current);
@@ -604,7 +605,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       meta={pools.state === "loading" || readingTasks ? "正在加载…" : readAt ? `${businessClock(readAt)} 加载 · ${businessZoneText()}` : `尚未成功加载 · ${businessZoneText()}`}
       readOnly={!ctx.canWriteE2 ? "你只能查看；修改任务池需要编辑权限，请联系超级管理员开通" : undefined}
       actions={<Button icon={<RefreshCw size={16} />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
-        onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query)); else void refresh(query); }}>刷新</Button>} />
+        onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query), "refresh"); else void refresh(query); }}>刷新</Button>} />
     <Conclusion state={pools.state !== "ready" ? "unknown" : noCandidates > 0 || emptyLevels.length === FIXED_DEVICE_LEVELS.length ? "warn" : emptyLevels.length ? "neutral" : "ok"}
       explain="按同一次读取的四个等级联合判断：商品所有已发布等级都没有启用任务，才计入没有候选的商品。草稿不计入，不代表当前单已停止。"
       action={pools.state === "ready" && emptyLevels.length > 0 && emptyLevels[0].code !== query.code ? <Button size="sm" data-e2-switch-pool onClick={() => selectPool(emptyLevels[0].code)}>查看 {emptyLevels[0].code} {emptyLevels[0].name}</Button> : undefined}>{conclusion}</Conclusion>

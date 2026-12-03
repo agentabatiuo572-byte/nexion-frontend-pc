@@ -20,7 +20,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { fmtConfigPct } from "@/lib/format";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, Zap, type LucideIcon } from "lucide-react";
 import {
   BlockState,
   Button,
@@ -38,7 +38,6 @@ import {
   Fold,
   InlineRetry,
   KeepText,
-  Modal,
   Notice,
   NumberInput,
   PageHeader,
@@ -1147,7 +1146,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         </>,
         detail: <>
           <p>{`改动：${loosenRecord.values ? describeChanges(loosenRecord.values) : "原内容读不到"}。${confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
-            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本标签页这条记录。"
+            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本浏览器标签页这条记录。"
             : "审批单可能已经提交，批准前现在的值不变。有结果前不能再提交放宽，收紧照常。"}`}</p>
           {expiredNote && <p>{expiredNote}</p>}
           {loosenRecord.replayRejection && <p>重试没有成功：{errorText(new Error(loosenRecord.replayRejection))} {reach("/platform/audit", "platform_a2_read") ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
@@ -1217,7 +1216,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         <ul>
           <li>能改：{writableNames}。</li>
           <li>{proposeBlock ? "只能收紧。放宽要提交审批，这个账号缺少发起审批的权限。" : "收紧提交后立即生效；放宽提交审批，另一位超级管理员批准后生效。"}</li>
-          <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到全部等批准的放宽：这个标签页里提交的放宽单在这页核对，其他的请有权限的同事核对。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
+          <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到全部等批准的放宽：这个浏览器标签页里提交的放宽单在这页核对，其他的请有权限的同事核对。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
         </ul>
       ) : <p>你只能查看，修改要有这页的修改权限。</p>}
       <h3>以前页头的说明</h3>
@@ -1570,12 +1569,8 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
 
       <LeaveDialog guard={leave} saveName={evaluation?.loosens ? "提交审批后继续" : "保存并立即生效"}
         saveBlocked={submitBlock || undefined} onSave={confirmEdit} />
-      {leaveAsk && (
-        <Modal title="有未保存的修改" icon={ShieldCheck} onClose={() => setLeaveAsk(false)} footer={<>
-          <Button onClick={() => setLeaveAsk(false)}>继续编辑</Button>
-          <Button variant="danger-outline" onClick={() => { closeDrawer(); reloadAll(); }}>放弃改动并刷新</Button>
-        </>}><p>刷新会读最新的值，这次填的内容不会保留。</p></Modal>
-      )}
+      <LeaveDialog guard={{ asking: leaveAsk, stay: () => setLeaveAsk(false), startSave: () => () => {},
+        discard: () => { closeDrawer(); reloadAll(); } }} intent="refresh" />
       {releaseModal}
     </>
   );

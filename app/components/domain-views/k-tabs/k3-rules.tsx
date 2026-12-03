@@ -2,6 +2,7 @@
 
 import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -689,7 +690,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     {inspecting && <Modal title="原操作技术信息" onClose={() => setInspecting(null)} footer={<><Button onClick={() => setInspecting(null)}>关闭</Button>
       <Button onClick={() => void navigator.clipboard.writeText(JSON.stringify(isSavedCommand(inspecting) ? { commandKey: inspecting.commandKey, ...inspecting.request } : inspecting, null, 2)).then(() => ctx.toast("原请求技术信息已复制", "success")).catch(() => ctx.toast("复制失败，请手动复制", "error"))}>复制技术信息</Button></>}>
       <pre className="k3-request">{JSON.stringify(isSavedCommand(inspecting) ? { commandKey: inspecting.commandKey, ...inspecting.request } : inspecting, null, 2)}</pre>
-      <p>保留这次实际使用的方法、路径、原请求内容与操作编号。本地记录属于本标签页，不提供跨设备恢复。</p>
+      <p>保留这次实际使用的方法、路径、原请求内容与操作编号。本地记录属于本浏览器标签页，不提供跨设备恢复。</p>
       {reach("/platform/audit") ? <p><Link className="rd-link" href="/platform/audit">操作记录与审批</Link></p> : <p>请有权限的风控或超级管理员核对原操作。</p>}
     </Modal>}
     {releasing && <Modal title="解除原操作记录" icon={ShieldCheck} onClose={() => setReleasing(null)} dirty={releaseVerified}
@@ -721,7 +722,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState<{ resume?: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ resume?: () => void; intent?: LeaveIntent } | null>(null);
   const resumeAfterSave = useRef<(() => void) | undefined>(undefined);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   useEffect(() => {
@@ -747,9 +748,10 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const changed = draft.kind === "create" ? hasDraftChanges : condition !== buildK3Condition(k3KindFromDimension(dimension), originalValue)
     || actionFromBusinessValue(value) !== rule!.action || priorityFromBusinessValue(value) !== rule!.priority;
   const dirty = hasDraftChanges || reason.length > 0;
-  useNavigationLeaveGuard(dirty, ({ resume }) => {
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => {
+    cancelPageDeparture(resumeAfterSave.current);
     resumeAfterSave.current = undefined;
-    setLeaving({ resume });
+    setLeaving({ resume, intent });
   }, {
     allowOverModal: () => !leaving && !busy && !pending,
   });
@@ -762,6 +764,16 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   };
   const discard = () => { onClose(); leaving?.resume?.(); };
   const disabledReason = pending ? "原操作结果未知，内容已锁定；请关闭后查询原操作或按原操作重试" : rule && editableReason(rule) ? editableReason(rule) : conflict ? "请先读取最新版本并重新核对" : !policy ? policyError ?? "正在加载理由规则" : Object.values(issues).find(Boolean) ?? reasonError ?? (draft.kind === "edit" && !changed ? "条件、命中处置和优先级都没有改动" : draft.kind === "edit" && loosensRule(rule!, originalValue, value) ? coverageBlock(coverage, canReadCoverage) : undefined);
+  const leaveStay = useRef<HTMLButtonElement>(null);
+  const leaveSave = useRef<HTMLButtonElement>(null);
+  // 和共用离开框一样：换成离开确认时焦点落到保存，现在不能保存时落到「继续编辑」（CP-69）。
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => (disabledReason ? leaveStay : leaveSave).current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+    // 只在换成离开确认时定一次，之后焦点归操作人。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
   const effect = draft.kind === "create" ? CREATE_EFFECT : rule!.state === "active" ? ACTIVE_EFFECT : rule!.state === "draft" ? "仍为草稿，启用后才参与检查。" : "仍为已停用，重新启用后才参与检查。";
   const save = async () => {
     if (busy || disabledReason) return;
@@ -776,12 +788,14 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
       if (cause instanceof K1RequestError && cause.status === 409 && isExplicitRejection(cause)) setConflict(true);
     } finally { setBusy(false); }
   };
-  return <Modal title={leaving ? "放弃未保存的规则改动" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
+  // 编辑框是弹窗，离开确认不叠第二层，在框里换成和共用离开框一样的说法和排法（PG-38、OP-29、CP-69）。
+  const leaveRefresh = leaving?.intent === "refresh";
+  return <Modal title={leaving ? "有未保存的修改" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={leaving ? ShieldCheck : SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
     sub={!leaving && <StatusTag tone={draft.kind === "create" || rule?.state !== "active" ? "neutral" : "progress"} filled>{draft.kind === "create" ? "保存为草稿" : rule?.state === "active" ? "直接生效" : "保持当前状态"}</StatusTag>}
     onClose={close}
-    footer={leaving ? <><Button disabled={busy} onClick={cancelLeave}>继续编辑</Button><Button disabled={busy} onClick={discard}>放弃改动并返回</Button><Button variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => { resumeAfterSave.current = leaving.resume; setLeaving(null); }}>{draft.kind === "create" ? "保存草稿后继续" : "保存修改后继续"}</Button></>
+    footer={leaving ? <><Button className="rd-leave-discard" variant="danger-outline" disabled={busy} onClick={discard}>{leaveRefresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button><Button ref={leaveStay} disabled={busy} onClick={cancelLeave}>继续编辑</Button><Button ref={leaveSave} variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => { resumeAfterSave.current = leaving.resume; setLeaving(null); }}>{draft.kind === "create" || rule?.state === "draft" ? "保存草稿后继续" : rule?.state === "active" ? "保存并立即生效" : "保存修改后继续"}</Button></>
       : <TipSide side="top"><Button disabled={busy} onClick={close}>取消</Button><Button variant="primary" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿" : "保存规则修改"}</Button></TipSide>}>
-    {leaving ? <p>这次填写的条件和操作理由还没有保存。可以继续编辑、放弃改动，或沿原提交路径保存。</p> : <div className="k3-editor-content">
+    {leaving ? <><p>{leaveRefresh ? "刷新后这次的修改不会保留。" : "离开后这次的修改不会保留。"}</p>{disabledReason && <Notice tone="warn">现在不能保存：{disabledReason.replace(/[。.]$/, "")}。</Notice>}</> : <div className="k3-editor-content">
       {draft.kind === "create" ? <Facts><Fact k="规则类型">{dimension}</Fact><Fact k="拟建条件">{condition ? conditionDisplay(condition) : "待填写条件"}</Fact><Fact k="命中处置">{value.action}</Fact><Fact k="优先级">{value.priority}</Fact></Facts>
         : <><Facts><Fact k="规则">{rule!.ruleId}</Fact><Fact k="维度 / 版本">{dimensionLabel(rule!.dimension)} / v{rule!.version}</Fact></Facts><DiffList emptyNote="" rows={[
           { key: "condition", label: "条件", before: conditionCopy(rule!), after: condition ? conditionCopy({ dimension, conditionText: condition }) : "待填写条件" }, { key: "action", label: "命中处置", before: ACTION_LABELS[rule!.action], after: value.action }, { key: "priority", label: "优先级", before: String(rule!.priority), after: value.priority },

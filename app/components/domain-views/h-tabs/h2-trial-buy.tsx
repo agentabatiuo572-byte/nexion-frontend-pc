@@ -17,7 +17,8 @@ import { buyProductReason, changedGroups, FOLLOW_ALL, LISTING_BLOCKED, readH2Buy
 import { isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import type { useReach } from "@/lib/nav/use-reach";
 import type { HCtx } from "./types";
-import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import { LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 import { customText, defaultDiscount, defaultEarly, editErrors, editFrom, GROUP_NAME, groupAfter, groupBefore, PricingCell, PricingEditor, PricingGroups, PricingHeadExplain, pricingLine, pricingOf, type PricingDefaults, type PricingEdit, type PricingField } from "./h2-trial-pricing";
 
 export type BuyListDraft = Pick<BuyListWrite, "version" | "reason"> & {
@@ -291,7 +292,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   reading: boolean;
   reach: ReturnType<typeof useReach>;
   /** 抽屉里有没保存的改动时是一个「先问再做」，页头刷新走它（OP-30）；没有改动时是 null。 */
-  leaveGuard: RefObject<((next: () => void) => void) | null>;
+  leaveGuard: RefObject<((next: () => void, intent?: LeaveIntent) => void) | null>;
   replayReview: RefObject<ReviewBuyReplay | null>;
   /** 读取带「支持按设备优惠」标识时传三项默认值：显示「优惠」列和单独设置。不传时和以前完全一样。 */
   pricing?: PricingDefaults;
@@ -307,7 +308,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   const focusEditor = useRef<string>(undefined);
   const [lastReason, setLastReason] = useState("");
   const [rejected, setRejected] = useState<string>();
-  const [leaving, setLeaving] = useState(false);
+  // 在问离开时是为什么问：离开或刷新（OP-29 增补）。
+  const [leaving, setLeaving] = useState<LeaveIntent | null>(null);
   const afterLeave = useRef<() => void>(undefined);
   const formSequence = useRef(0);
   const items = list ? byPrice(list.items) : [];
@@ -334,31 +336,29 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   const draftBlock = blocked ?? (invalidPicked ? INVALID_PICKED : errorCount ? invalidText(errorCount) : changed ? undefined : pricing ? PRICED.noChanges : NO_CHANGES);
 
   const dirty = !!draftBase && changed;
-  const leaveThen = useCallback((next: () => void) => {
+  const leaveThen = useCallback((next: () => void, intent: LeaveIntent = "leave") => {
     if (leaving || ctx.currentActionConfirm()) { cancelPageDeparture(next); return; }
     afterLeave.current = next;
-    setLeaving(true);
+    setLeaving(intent);
   }, [ctx, leaving]);
   // 浏览器后退和换页一样先问（OP-29）。
-  useNavigationLeaveGuard(dirty, ({ resume }) => leaveThen(resume), { pathOnly: true });
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => leaveThen(resume, intent), { pathOnly: true });
   const openDrawer = () => {
     // 抽屉开着时「调整」仍可用键盘点到：有改动先问，不重置勾选。
-    if (dirty) { afterLeave.current = undefined; setLeaving(true); return; }
+    if (dirty) { afterLeave.current = undefined; setLeaving("leave"); return; }
     setPicked(items.map((item) => item.productNo)); setLastReason(""); setRejected(undefined); setDraftBase(list);
     setEdits(Object.fromEntries(items.map((item) => [item.productNo, editFrom(item.pricing ?? FOLLOW_ALL)]))); setEditing([]); setTouched([]);
   };
-  const closeDrawer = () => { afterLeave.current = undefined; setLeaving(false); setDraftBase(undefined); };
-  const continueEditing = () => { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; setLeaving(false); };
+  const closeDrawer = () => { afterLeave.current = undefined; setLeaving(null); setDraftBase(undefined); };
+  const continueEditing = () => { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; setLeaving(null); };
   // 关闭、Esc、点抽屉外、取消：有改动先问（OP-29）。
-  const leaveDrawer = () => { if (leaving) continueEditing(); else if (changed) { afterLeave.current = undefined; setLeaving(true); } else closeDrawer(); };
+  const leaveDrawer = () => { if (leaving) continueEditing(); else if (changed) { afterLeave.current = undefined; setLeaving("leave"); } else closeDrawer(); };
   const discard = () => { const next = afterLeave.current; closeDrawer(); next?.(); };
   useEffect(() => {
     if (!dirty) return;
     leaveGuard.current = leaveThen;
     return () => { leaveGuard.current = null; };
   }, [dirty, leaveGuard, leaveThen]);
-  // 换成离开提示时，原来聚焦的勾选框没了。
-  useEffect(refocusDrawer, [leaving]);
   const toggle = (no: string, on: boolean) => {
     setPicked((current) => on ? [...current, no] : current.filter((item) => item !== no));
     // 加入设备时就能同时设它的优惠（PLAN 三.2）：新勾上的款展开编辑区，两组先跟随默认。
@@ -566,7 +566,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     const review = rebaseBuyEdits(latest, before, added, removed, wanted);
     cancelPageDeparture(afterLeave.current);
     afterLeave.current = undefined;
-    setLeaving(false);
+    setLeaving(null);
     setLastReason("");
     setRejected(undefined);
     setDraftBase(review.base);
@@ -582,7 +582,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   const openConfirm = () => {
     if (!canWrite || !draftBase || draftBlock) return;
     if (!leaving) { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; }
-    setLeaving(false);
+    setLeaving(null);
     const wanted = pricing ? Object.fromEntries(picked.map((no) => [no, wantedOf(no)])) : undefined;
     if (list && list.version !== draftBase.version) {
       replayReview.current?.({ before: draftBase.items, added: candidates.filter((item) => added.includes(item.productNo)), removed, wanted }, list, pricing, trialTargetNo);
@@ -649,22 +649,11 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
           // 这几处自己会先问，不再走「点抽屉外」，免得两次提示互相抵消（触屏上点外部在 click 之后才到）。
           if (dirty && target instanceof Element && target.closest("[data-h2-editor-leave], a[href]")) event.preventDefault();
         }}
-        title={leaving ? (pricing ? "改动还没保存" : "清单改动还没保存") : "调整其他可购买设备"} sub="保存后立即生效" icon={SlidersHorizontal} tone="neutral"
-        footer={leaving
-          ? <Decision note={note}
-            others={<><Button size="md" onClick={continueEditing}>继续编辑</Button><Button variant="danger-outline" size="md" onClick={discard}>放弃改动并返回</Button></>}
-            primary={<TipSide side="top" align="end"><Button variant="primary" size="md" disabledReason={!blocked && !invalidPicked && errorCount ? leaveInvalidText(errorCount) : draftBlock} onClick={openConfirm}>保存并立即生效</Button></TipSide>} />
-          : <Decision note={note}
+        title="调整其他可购买设备" sub="保存后立即生效" icon={SlidersHorizontal} tone="neutral"
+        footer={<Decision note={note}
             others={<Button size="md" onClick={leaveDrawer}>取消</Button>}
             primary={<TipSide side="top" align="end"><Button variant="primary" size="md" disabledReason={draftBlock} onClick={openConfirm}>下一步：核对并保存</Button></TipSide>} />}>
-        {leaving ? <div className="rd-stack">
-          <p>{pricing ? "放弃后，这次的改动不保存，清单和优惠保持原样。" : "放弃后，这次的勾选不保存，清单保持原样。"}</p>
-          <Facts>
-            {added.length > 0 && <Fact k="新增">{candidates.filter((item) => added.includes(item.productNo)).map(productName).join("、")}</Fact>}
-            {removed.length > 0 && <Fact k="移除">{removed.map(productName).join("、")}</Fact>}
-            {repriced.length > 0 && <Fact k="改优惠">{repriced.map(productName).join("、")}</Fact>}
-          </Facts>
-        </div> : <div className="h2-buy-form">
+        <div className="h2-buy-form">
           <div className="h2-buy-checks">
             <CheckGroup summary={`候选 ${candidates.length} 款`}
               legend={<>其他可购买设备<Explain label="其他可购买设备的说明" side="bottom" align="start" content={<><p>能勾的：在售 · 通过上架条件 · 售价大于 0 · 实体设备或云份额</p><p>开没开「允许试用」都不影响。</p></>} /></>}>
@@ -717,8 +706,11 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
             </CheckGroup>
           </div>
           <Notice tone="neutral">{pricing ? PRICED.money : MONEY_LINE}</Notice>
-        </div>}
+        </div>
       </Drawer>
+      {/* 离开确认叠在抽屉上，勾选和优惠留着；继续编辑回到抽屉（OP-29、OP-31、CP-69）。 */}
+      <LeaveDialog guard={{ asking: !!leaving, stay: continueEditing, discard, startSave: () => () => {} }} intent={leaving ?? undefined}
+        saveName="保存并立即生效" saveBlocked={!blocked && !invalidPicked && errorCount ? leaveInvalidText(errorCount) : draftBlock} onSave={() => openConfirm()} />
     </>
   );
 }

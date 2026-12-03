@@ -62,7 +62,7 @@ export function MReleaseModal({ target, where, next, onCancel, onConfirm, return
           <Fact k="发出时间">{businessStamp(target.createdAt)}（{businessZone().label}）</Fact>
           {reason && <Fact k="拒绝原因">{reason}</Fact>}
         </Facts>
-        <p><KeepText text="先核实原操作的结果再解除。解除只删掉本标签页里的这条记录：不撤销原操作，不进操作记录，也不算核查结案；重新提交时照常检查。" /></p>
+        <p><KeepText text="先核实原操作的结果再解除。解除只删掉本浏览器标签页里的这条记录：不撤销原操作，不进操作记录，也不算核查结案；重新提交时照常检查。" /></p>
         <p>{where} <MAuditLink /></p>
         {next && <p>{next}</p>}
         <Check label="我已核实原操作的结果" checked={checked} onChange={(event) => setChecked(event.target.checked)} />

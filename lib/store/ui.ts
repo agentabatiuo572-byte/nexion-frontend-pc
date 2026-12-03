@@ -64,7 +64,8 @@ export const useUI = create<UIStore>((set, get) => ({
       for (const old of get().toasts) if (old.key === t.key) get().dismissToast(old.id);
     }
     const id = `tst-${++toastSeq}`;
-    const durationMs = t.durationMs ?? 3000;
+    // 错误多留 1.5 秒（CP-70：toast.error 4.5 秒）；0 是不自动消失。
+    const durationMs = t.durationMs ?? (t.kind === "error" ? 4500 : 3000);
     set((s) => ({ toasts: [...s.toasts, { ...t, id, durationMs }] }));
     if (durationMs > 0) {
       toastTimers.set(id, setTimeout(() => get().dismissToast(id), durationMs));
