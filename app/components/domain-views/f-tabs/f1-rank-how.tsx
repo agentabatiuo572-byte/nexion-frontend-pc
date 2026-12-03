@@ -3,7 +3,7 @@
 /**
  * F1 的「App 等级说明」：左边编辑、右边看 App 上的样子。保存草稿和发布是两个动作（BUG-724，02 OP-24、OP-26）：
  * 编辑中的内容只能存成草稿；发布只发已保存的草稿，打开发布框时先读回核对，一致才能确认。
- * 读、写和共用的 PublishedContentEditor（kind="rankHow"）一样：GET/PUT /api/admin/teams/rank-policy；
+ * 读、写和共用的 PublishedContentEditor（kind="rankHow"）一样：GET /api/admin/teams/rank-policy、PUT /api/admin/teams/rank-policy；
  * 已保存的草稿里有旧规则变量时不能发布，草稿仍可保存。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
