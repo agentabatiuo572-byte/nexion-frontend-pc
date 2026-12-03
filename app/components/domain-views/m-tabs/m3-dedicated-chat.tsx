@@ -11,7 +11,7 @@ import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fac
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
-import { isLegacyM3SharedWrite, m3SharedWriteDraftKey, mConversationObject, mSharedWriteNext, sharedWriteBody } from "@/lib/admin/m-shared-write-recovery";
+import { isLegacyM3SharedWrite, m3SharedWriteDraftKey, mAnnotationObject, mConversationObject, mSharedWriteNext, sharedWriteBody } from "@/lib/admin/m-shared-write-recovery";
 import type { MCommandRecord } from "@/lib/admin/m-pending-commands";
 import { subscribeAdminRealtime, getAdminRealtimeSnapshot, watchAdminConversation, sendAdminTyping } from "@/lib/admin/admin-conversation-realtime";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -2219,8 +2219,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const sharedWriteLocks = sharedWrites.some(({ failed }) => !failed);
   // 被锁的会话旁常显原因和去原操作的入口（OP-126）；发送框因此停用，原因只在这里写一次。
   const lockReason = sharedWriteBlock ?? sendWriteBlock;
-  const lockObjects = [...(selectedConversationId ? [selectedConversationId] : []), ...closedReplyTargets.map(target => target.conversationNo)].map(mConversationObject);
-  const lockKey = lockReason ? sharedWrites.find(({ objects, failed }) => !failed && objects.some(object => lockObjects.includes(object)))?.record.commandKey : undefined;
+  const lockObjects = [...[...(selectedConversationId ? [selectedConversationId] : []), ...closedReplyTargets.map(target => target.conversationNo)].map(mConversationObject),
+    ...(selected?.customerId ? [mAnnotationObject(String(selected.customerId))] : [])];
+  const lockKey = sharedWrites.find(({ objects, failed }) => !failed && objects.some(object => lockObjects.includes(object)))?.record.commandKey;
+  // 批量归档：被原操作锁住的客户勾不上，第一条原因在批量条下常显（OP-126、OP-100）。
+  const lockedArchiveRows = archiveMode ? filtered.filter(row => canWriteM3 && row.ownerAdminId === adminId && !row.archived && !row.pendingReplyCount && archiveMemberBlock(archiveMembers(row))) : [];
+  const archiveLockNote = lockedArchiveRows.length ? `其中 ${lockedArchiveRows.length} 位客户暂时不能勾选：${archiveMemberBlock(archiveMembers(lockedArchiveRows[0]))}` : archiveBatchBlock;
   const lockShown = Boolean(lockReason && selected && (composerMode === "write" || writable && actsAsAdvisor || hold?.state === "MINE"));
   const showLockedOperation = () => {
     setScreen("list");
@@ -2325,6 +2329,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             {moreTabs.length > 0 && <div className="m3s-more" data-on={moreOn ? "" : undefined}><Select aria-label="更多状态" required placeholder="更多" value={moreOn ? listTab : ""} onChange={value => changeTab(value as ListTab)} options={moreTabs.map(item => ({ value: item.value, label: <>{item.label}{item.count !== undefined && ` ${item.count}`}</> }))} /></div>}
           </div>
           {archiveMode && <div className="m3s-batch"><span role="status">已选 {archiveIds.size} 位客户</span><Button size="sm" disabled={!archiveIds.size || actionChecking} disabledReason={archiveBatchBlock} onClick={() => void archiveBatch()}>归档已选 {archiveIds.size}</Button><Button size="sm" variant="ghost" onClick={() => { setArchiveMode(false); setArchiveIds(new Set()); }}>取消</Button></div>}
+          {archiveMode && archiveLockNote && <p className="m3s-aux" role="status">{archiveLockNote}</p>}
         </header>
         {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" verb="发出" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
             explain={pendingHelp} items={pendingItems} /></div>}
@@ -2519,7 +2524,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
 
       <aside className="m3s-profile" aria-label="客户资料">
         <div className="m3s-profile-narrow"><h2>客户资料</h2><Button size="sm" onClick={() => setScreen("chat")}>返回会话</Button></div>
-        {selectedUnbound ? <BlockState state="empty" title="待分配专属客服，还没有维护状态。" /> : profileCustomerId ? <M3CustomerProfile key={`${authEpoch}:${profileCustomerId}`} ctx={ctx} customerId={profileCustomerId} source="M3" openRequest={profileOpen} transferEntry={!canReviewAll || canTransfer} conversation={selected ?? undefined} scopeVersion={profileScopeRevision} messageError={conversationError} onRetryMessages={() => { void messagePages.retry(); }} onHistory={no => { if (visible.some(convo => convo.id === no)) select(no); }} /> : !conversationsAvailable || reviewScopeError ? <p className="m3s-blank">读不到客户资料</p> : <BlockState state="empty" title={requestedCustomerId ? "客户归属尚未核对，资料暂时加载不出来。" : "选择客户后查看资料。"} />}
+        {selectedUnbound ? <BlockState state="empty" title="待分配专属客服，还没有维护状态。" /> : profileCustomerId ? <M3CustomerProfile key={`${authEpoch}:${profileCustomerId}`} ctx={ctx} customerId={profileCustomerId} source="M3" onShowLockedOperation={showLockedOperation} openRequest={profileOpen} transferEntry={!canReviewAll || canTransfer} conversation={selected ?? undefined} scopeVersion={profileScopeRevision} messageError={conversationError} onRetryMessages={() => { void messagePages.retry(); }} onHistory={no => { if (visible.some(convo => convo.id === no)) select(no); }} /> : !conversationsAvailable || reviewScopeError ? <p className="m3s-blank">读不到客户资料</p> : <BlockState state="empty" title={requestedCustomerId ? "客户归属尚未核对，资料暂时加载不出来。" : "选择客户后查看资料。"} />}
       </aside>
       {assignOpen && canAssign && selected?.customerId && <AssignAdvisorDialog key={`${scopeIdentity}:${selected.customerId}`} adminId={adminId} canWrite={canWriteAssignment} customerId={String(selected.customerId)} customerName={title} onClose={() => setAssignOpen(false)} onAssigned={name => { setAssignOpen(false); setActionError(""); setActionResult(`已确认原分配，专属客服为 ${name}。`); void ctx.refreshConversations().catch(() => setActionResult(`已确认原分配，专属客服为 ${name}。会话刷新失败，请刷新会话核对。`)); }} />}
       {bulkOpen && <SupportBulkComposer ctx={ctx} createBlocked={baseBlocked ?? noOwnCustomers} onClose={() => { setBulkOpen(false); setEntryCheck(value => value + 1); }} />}
