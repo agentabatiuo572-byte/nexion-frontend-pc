@@ -31,7 +31,7 @@ export function amountText(value: string | number | null | undefined, _whole = f
     return /^-?\d+(\.\d+)?$/.test(raw) ? amountDisplay(raw) : raw;
 }
 export const TEMPLATE_LABELS = { SKU_GIFT: '单设备赠礼', FIRST_PURCHASE: '首购礼', DIRECT_REFERRAL: '直邀首购双向礼', MULTI_PRODUCT: '多型号组合', REPURCHASE: '复购召回' } as const;
-const STATES: Record<string, string> = { DRAFT: '草稿', SCHEDULED: '待开始', ACTIVE: '进行中', PAUSED: '暂停新预留', ENDED: '已结束', ARCHIVED: '已归档', PENDING_APPROVAL: '待审核', APPROVED: '已审核待发布', PUBLISHED: '已发布', PENDING: '待发放', READY: '待执行', PROCESSING: '处理中', ISSUED: '已发放', RETRYABLE_FAILED: '可重试失败', OUTCOME_UNKNOWN: '结果未知', REVERSAL_PENDING: '追回待处理', REVERSED: '已冲正', CANCELED: '已取消', CANCELLED: '已取消', MANUAL_REVIEW: '人工审阅', MATCHED: '符合条件', REJECTED: '不符合', UNKNOWN: '未知', COMPLETE: '完整', UNAVAILABLE: '不可用', DELAYED: '延迟', ELIGIBLE: '符合条件', INELIGIBLE: '不符合', AVAILABLE: '可用', SHORTAGE: '不足', BUYER: '购买者', DIRECT_INVITER: '直接邀请人', SUCCEEDED: '成功', FAILED: '失败', NOT_FOUND: '未查到原操作', REVOKED: '已撤销' };
+const STATES: Record<string, string> = { DRAFT: '草稿', SCHEDULED: '待开始', ACTIVE: '进行中', PAUSED: '暂停新预留', ENDED: '已结束', ARCHIVED: '已归档', PENDING_APPROVAL: '待审批', APPROVED: '已批准', PUBLISHED: '已发布', PENDING: '待发放', READY: '待执行', PROCESSING: '处理中', ISSUED: '已发放', RETRYABLE_FAILED: '可重试失败', OUTCOME_UNKNOWN: '结果未知', REVERSAL_PENDING: '追回待处理', REVERSED: '已冲正', CANCELED: '已取消', CANCELLED: '已取消', MANUAL_REVIEW: '人工审阅', MATCHED: '符合条件', REJECTED: '不符合', UNKNOWN: '未知', COMPLETE: '完整', UNAVAILABLE: '不可用', DELAYED: '延迟', ELIGIBLE: '符合条件', INELIGIBLE: '不符合', AVAILABLE: '可用', SHORTAGE: '不足', BUYER: '购买者', DIRECT_INVITER: '直接邀请人', SUCCEEDED: '成功', FAILED: '失败', NOT_FOUND: '未查到原操作', REVOKED: '已撤销' };
 export const labelState = (value: string) => STATES[value] || '状态未知';
 export const promotionAssetText = (asset: string) => asset === 'DISCOUNT_USDT' ? '订单立减（USDT）' : nexGridBrandText(asset);
 export const rewardText = (r: DraftRewardSpec | RewardSpec | null | undefined, deviceName?: string | null) => !r ? '未配置' : r.type === 'DEVICE' ? `${(deviceName || '设备赠礼')} × ${r.quantity ?? '未配置'}` : r.type === 'DISCOUNT_USDT' ? `订单立减 ${r.amount == null ? '未配置' : amountText(r.amount)} USDT` : `${r.amount == null ? '未配置' : amountText(r.amount)} ${nexGridBrandText(r.type)}`;
@@ -96,10 +96,10 @@ export function DeviceRightsSummary({ rights }: {rights: RewardDisclosure['devic
         ['收回方式', rights?.revocationMode === 'REVOKE_IF_UNUSED' ? '未使用可收回' : rights?.revocationMode === 'MANUAL_IF_USED' ? '使用后人工处理' : '未确认']
     ]}/>;
 }
-/** 状态色：要人处理的（待审核、待发布、暂停、结果未知、人工审阅、追回待处理）用警示，失败用危险，自动过程用进行，结束类用灰。 */
+/** 状态色：要人处理的（待审批、暂停、结果未知、人工审阅、追回待处理）用警示，已批准和成功类用正常（和 A2 审批单同色），失败用危险，自动过程用进行，结束类用灰。 */
 const TAG_TONE: Record<string, StateTone> = { ACTIVE: 'ok', ISSUED: 'ok', SUCCEEDED: 'ok', COMPLETE: 'ok', PUBLISHED: 'ok', MATCHED: 'ok', ELIGIBLE: 'ok', AVAILABLE: 'ok',
     SCHEDULED: 'progress', PENDING: 'progress', READY: 'progress', PROCESSING: 'progress',
-    PAUSED: 'warn', OUTCOME_UNKNOWN: 'warn', MANUAL_REVIEW: 'warn', REVERSAL_PENDING: 'warn', PENDING_APPROVAL: 'warn', APPROVED: 'warn', DELAYED: 'warn', UNKNOWN: 'warn', SHORTAGE: 'warn',
+    PAUSED: 'warn', OUTCOME_UNKNOWN: 'warn', MANUAL_REVIEW: 'warn', REVERSAL_PENDING: 'warn', PENDING_APPROVAL: 'warn', APPROVED: 'ok', DELAYED: 'warn', UNKNOWN: 'warn', SHORTAGE: 'warn',
     RETRYABLE_FAILED: 'danger', FAILED: 'danger',
     ENDED: 'done', ARCHIVED: 'done', REVERSED: 'done', CANCELLED: 'done', CANCELED: 'done', REVOKED: 'done', UNAVAILABLE: 'done' };
 export const stateTone = (value: string, label?: string): StateTone => value === 'APPROVED' && label === '已批准' ? 'ok' : TAG_TONE[value] ?? 'neutral';
@@ -156,7 +156,7 @@ export function Dialog({ title, children, onClose, footer, wide = false, drawer 
     return <Modal title={title} sub={sub} tone={danger ? 'danger' : 'neutral'} wide={wide} busy={busy} onClose={onClose} footer={foot}><div className="h4-dialog-body">{children}</div></Modal>;
 }
 export const PROMOTION_COMMAND_PERMISSIONS: Record<string, string> = {createPromotion: 'edit', saveDraft: 'edit', copyPromotion: 'edit', createDraftVersion: 'edit', submitPromotion: 'submit', withdrawPromotion: 'submit', approvePromotion: 'approve', rejectPromotion: 'approve', publishPromotion: 'publish', pausePromotion: 'pause', resumePromotion: 'pause', endPromotion: 'end', archivePromotion: 'archive', deletePromotion: 'archive', retryReward: 'reward_retry', reconcileReward: 'reward_reconcile', cancelReward: 'reward_cancel', reverseReward: 'reward_reverse', resolveReward: 'reward_resolve', createExport: 'metrics_export', createPolicy: 'policy_write', approvePolicy: 'policy_approve', revokePolicy: 'policy_approve'};
-export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onReload, onVersionConflict, conflictReview, writeAllowed, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {
+export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onReload, onVersionConflict, conflictReview, writeAllowed, blockedReason, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {
     title: string;
     intent: Omit<PromotionCommandIntent, 'body'>;
     body: Record<string, unknown>;
@@ -172,6 +172,8 @@ export function ConfirmCommand({ title, intent, body, prepareBody, children, onC
     /** view 画核对前、核对后两种样子；final 表示读到的最新状态已经不能再提交，不再给「重新加载并核对」。 */
     conflictReview?: { reloadNeeded: boolean; view: ReactNode; final?: boolean; error: unknown };
     writeAllowed: boolean;
+    /** 不能提交时框里写的具体原因（如本人是这一版的审核人）；不传时写通用的一句。只管文字，能不能提交仍看 writeAllowed。 */
+    blockedReason?: ReactNode;
     evidenceOptions?: Array<{
         value: string;
         label: string;
@@ -303,6 +305,6 @@ export function ConfirmCommand({ title, intent, body, prepareBody, children, onC
     <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}>{children}</fieldset>
     <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}><RdField label="操作理由" required hint={policy.data ? `至少 ${policy.data.minChars} 字` : '正在加载理由要求'}>{control => <Textarea {...control} value={reason} onChange={e => setReason(e.target.value)} maxLength={policy.data?.maxChars} count={policy.data ? `${reasonLength}/${policy.data.maxChars}` : undefined}/>}</RdField>{evidenceOptions.length > 0 && <fieldset className="h4-fieldset h4-evidence"><legend className="rd-form-label">关联证据{requireEvidence ? <span className="rd-form-required" aria-hidden>*</span> : null}</legend>{evidenceOptions.map(option => <RdCheck key={option.value} label={option.label} checked={evidence.includes(option.value)} onChange={e => setEvidence(e.target.checked ? [...evidence, option.value] : evidence.filter(x => x !== option.value))}/>)}</fieldset>}</fieldset>
     {requireEvidence && evidenceMode === 'upload' && <fieldset className="h4-fieldset" disabled={busy || !!record || !writeAllowed}>{evidenceNote}<BusinessFormBlock spec={{ kind: 'multi-field', title: '上传处置证据', fields: [{ key: 'evidenceAssetId', label: '关联证据图片', inputKind: 'asset-upload', required: true, wide: true, uploadDomain: 'growth', uploadUsage: 'promotion-evidence', uploadTarget, help: '上传可核验的关联凭据，上传成功后才允许提交。' }] }} value={upload} onChange={v => { setUpload(v); setEvidence(v.evidenceAssetId ? [v.evidenceAssetId] : []); }} onUploadStateChange={(_, state) => setUploadState(state)}/></fieldset>}
-    {!writeAllowed && !(conflictReview?.final || reviewed && !locked) && <RdNotice tone="warn" title="当前操作已停用">没有这项操作的权限，或需要的数据没读到，现在不能提交。已填的内容和操作记录都保留，查询原操作不受影响。</RdNotice>}{!!policy.error && <ReadError target="操作理由要求" error={policy.error} retry={policy.reload}/>}{!!visibleError && !conflictExplains && <RdNotice tone="danger" title="操作尚未完成">{displayAdminError(visibleError)}{visibleError instanceof PromotionApiError&&visibleError.fieldErrors.map((f,i)=><p key={i} className="h4-input-error">{promotionFieldLabel(f.field)}：未填写完整或不符合当前约束。</p>)}</RdNotice>}{visibleNote && <RdNotice tone="neutral" title="查询结果">{visibleNote}</RdNotice>}<span hidden>{version}</span>
+    {!writeAllowed && !(conflictReview?.final || reviewed && !locked) && <RdNotice tone="warn" title="当前操作已停用">{blockedReason ?? '没有这项操作的权限，或需要的数据没读到，现在不能提交。'}已填的内容和操作记录都保留，查询原操作不受影响。</RdNotice>}{!!policy.error && <ReadError target="操作理由要求" error={policy.error} retry={policy.reload}/>}{!!visibleError && !conflictExplains && <RdNotice tone="danger" title="操作尚未完成">{displayAdminError(visibleError)}{visibleError instanceof PromotionApiError&&visibleError.fieldErrors.map((f,i)=><p key={i} className="h4-input-error">{promotionFieldLabel(f.field)}：未填写完整或不符合当前约束。</p>)}</RdNotice>}{visibleNote && <RdNotice tone="neutral" title="查询结果">{visibleNote}</RdNotice>}<span hidden>{version}</span>
   </Dialog>;
 }
