@@ -501,10 +501,10 @@ export default function A7Menus() {
         readOnly={canWrite ? undefined : "只读：可以查看菜单树，不能修改"} />
       {conclusion}
 
-      {commands.records.length > 0 && (
-        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => record.verifiedNotExecuted || record.replayRejection || outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
+      {commands.recoveryRecords.length > 0 && (
+        <Notice tone="warn" title={`${commands.recoveryRecords.length} 个菜单原操作${commands.recoveryRecords.some(record => record.verifiedNotExecuted || record.replayRejection || outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
           <ul className="a7-recovery" aria-label="结果未知的菜单原操作">
-            {commands.records.map((record) => {
+            {commands.recoveryRecords.map((record) => {
               const draft = record.verifiedNotExecuted;
               const state = a7Recovery.state(record);
               const { expired, replayBlock, replayRejection, busy: recoveryBusy } = state;
