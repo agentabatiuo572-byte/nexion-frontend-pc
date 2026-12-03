@@ -268,15 +268,15 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     <PageHeader pageId="D1" title="充值与收款对账" summary="核对订单付款和充值，处理没对上的钱。"
       meta={<span className="rd-toolbar">
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
-      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "你只能查看；处理充值和对账需要对应的财务权限"} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "没有修改权限时，这页只能查看。"} />
     {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
     {!scoped && conclusion}
     {!scoped && <CrossAreaNotice rows={crossRows} onGo={select} />}
     <PageTabs ids={tabIds} label="充值与收款对账分区" value={section} onChange={select}
       items={D1_SECTIONS.map(key => ({ value: key, count: scoped ? undefined : countText(counts[key]),
         // 有未解除告警时页签上标出来；告警不加进数字（产品已定，告警可能和异常是同一件事）。
-        // 客服视图的这一区只有充值流水，没有对账（B215）。
-        label: scoped && key === "ledger" ? "充值流水" : key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
+        // 客服视图的这两区只有列表：充值流水没有对账，USDT 只有入金记录（B215）。
+        label: scoped && key === "ledger" ? "充值流水" : scoped && key === "usdt" ? "USDT 入金" : key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
     <div {...tabIds.panel("payments")} hidden={section !== "payments"} className="rd-tab-pane">
       <D1OrderPayments ctx={ctx} onCount={report.payments.count} onActivity={report.payments.activity} onUnconfigured={setUnconfiguredFees} reloadTick={reloadTick} />
     </div>

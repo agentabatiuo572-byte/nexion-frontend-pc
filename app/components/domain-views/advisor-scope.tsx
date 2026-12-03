@@ -24,12 +24,12 @@ export function useSupportScope(): SupportScope | null {
 
 /** 页头只读那一句：沿用「你只能查看；…」（OP-125、PG-18），后半句写列表的范围（ST-07）。 */
 export function scopeReadOnlyText(scope: SupportScope) {
-  return scope === "personal" ? "你只能查看；只显示你名下客户的单" : "你只能查看；只显示你负责分组和你名下客户的单";
+  return scope === "personal" ? "你只能查看；只显示你名下客户的单" : "你只能查看；只显示你负责分组的客户和你名下客户的单";
 }
 
 /** 地址查询的结果只算范围内的客户（B217 第 5 条）。 */
 export function scopeCountText(scope: SupportScope) {
-  return scope === "personal" ? "只算你名下的客户" : "只算你负责分组和你名下的客户";
+  return scope === "personal" ? "只算你名下的客户" : "只算你负责分组的客户和你名下的客户";
 }
 
 /** 专属客服候选的一项，形状照 B216 第 4 条。 */
@@ -39,7 +39,7 @@ export type AdvisorOptions =
   | { state: "failed"; reason: string }
   | { state: "ready"; items: readonly AdvisorOption[]; allowUnbound: boolean };
 
-/** 「没有专属客服」的值，原样传给后端 supportAdminId（B216 第 2 条）。 */
+/** 「暂无专属客服」的值，原样传给后端 supportAdminId（B216 第 2 条）。名字和列表格里的 AdvisorNone 一致（DT-14）。 */
 export const ADVISOR_NONE = "NONE";
 
 /**
@@ -104,7 +104,8 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applied]);
   const resetDates = () => { setDateError(null); setRevision((value) => value + 1); };
-  const apply = (next: ScopeFilterValue) => { setDraft(next); setApplied(next); };
+  // 去掉一个条件只动这一项：已应用的其余条件不变，另一项没点「查询」的草稿也不顺带生效（ST-18）。
+  const remove = (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); setApplied((current) => ({ ...current, ...patch })); };
   return {
     applied, draft, dateError, revision, hasDates: !!names.from,
     /** 应用过的条件，翻页、统计都只用它（ST-18）；变了就回第 1 页、从头读。 */
@@ -127,9 +128,9 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
       setApplied(draft);
       return true;
     },
-    clear: () => { resetDates(); apply(EMPTY); },
-    clearDates: () => { resetDates(); apply({ ...draft, from: "", to: "" }); },
-    clearAdvisor: () => apply({ ...draft, advisor: "" }),
+    clear: () => { resetDates(); setDraft(EMPTY); setApplied(EMPTY); },
+    clearDates: () => { resetDates(); remove({ from: "", to: "" }); },
+    clearAdvisor: () => remove({ advisor: "" }),
   };
 }
 export type ScopeFilter = ReturnType<typeof useScopeFilter>;
@@ -159,7 +160,7 @@ export function scopeChips(filter: ScopeFilter, dateLabel: string, options: Advi
   const picked = options.state === "ready" ? options.items.find((item) => String(item.adminId) === advisor) : undefined;
   return [
     ...(filter.hasDates && range ? [{ key: "scope-date", label: `${dateLabel}${range}（越南时间）`, onRemove: filter.clearDates }] : []),
-    ...(advisor ? [{ key: "scope-advisor", label: advisor === ADVISOR_NONE ? "没有专属客服" : picked ? `专属客服：${advisorLabel(picked)}` : "已按专属客服筛选", onRemove: filter.clearAdvisor }] : []),
+    ...(advisor ? [{ key: "scope-advisor", label: advisor === ADVISOR_NONE ? "暂无专属客服" : picked ? `专属客服：${advisorLabel(picked)}` : "已按专属客服筛选", onRemove: filter.clearAdvisor }] : []),
   ];
 }
 
@@ -178,12 +179,12 @@ export function ScopeDateField({ filter, dateLabel }: { filter: ScopeFilter; dat
 }
 
 /**
- * 专属客服：默认「全部客服」（ST-21）；只给非客服账号「没有专属客服」；资格已停用、还有客户的写「已停用」。
+ * 专属客服：默认「全部客服」（ST-21）；只给非客服账号「暂无专属客服」；资格已停用、还有客户的写「已停用」。
  * 名单读取中下拉不可用；读不到时这个筛选不可用并写原因，别的筛选照常（ST-40）。普通客服不渲染它。
  */
 export function ScopeAdvisorField({ filter, options, onRetry }: { filter: ScopeFilter; options: AdvisorOptions; onRetry: () => void }) {
   const items: SelectOption[] = [{ value: "", label: "全部客服" },
-    ...(options.state === "ready" && options.allowUnbound ? [{ value: ADVISOR_NONE, label: "没有专属客服" }] : []),
+    ...(options.state === "ready" && options.allowUnbound ? [{ value: ADVISOR_NONE, label: "暂无专属客服" }] : []),
     ...(options.state === "ready" ? options.items.map((item) => ({ value: String(item.adminId), label: advisorLabel(item) })) : [])];
   const note: ReactNode = options.state === "loading" ? <span className="rd-note">正在加载客服名单…</span>
     : options.state === "failed" ? <span className="rd-note" role="status">{options.reason}，暂时不能按客服筛选 <InlineRetry onRetry={onRetry} /></span> : null;
