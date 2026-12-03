@@ -85,7 +85,9 @@ const MODE_HELP: Record<string, string> = {
 };
 /** 带菜单名的这一段整段换行，不在名字中间断开，也不把「的。」甩到下一行。 */
 const K2_NAME = ["账户或账户组被标记、冻结的，", "账户或账户组被标记或冻结的、", "在「异常套利与刷量排查」被拦截新人礼的。", "在「异常套利与刷量排查」被拦截新人礼的"];
-const modeHelp = (mode: string | undefined) => mode && MODE_HELP[mode] ? <KeepText text={MODE_HELP[mode]} phrases={K2_NAME} /> : undefined;
+// 发放方式说明的末句接在菜单名后面：菜单名和末句各自整段换行，末行不剩「不发。」两个字。
+const MODE_KEEP = ["账户或账户组被标记或冻结的、", "在「异常套利与刷量排查」", "被拦截新人礼的也不发。", "被拦截新人礼的照样不发。"];
+const modeHelp = (mode: string | undefined) => mode && MODE_HELP[mode] ? <KeepText text={MODE_HELP[mode]} phrases={MODE_KEEP} /> : undefined;
 
 /** 指定新人的结算条件（e6d5bdca 资格读取）：一句结论 + 批准后会怎样。读到的空值写未知，不推断。 */
 type EligibilityRead = { id: number; state: "loading" } | { id: number; state: "ready"; data: H8SettlementEligibility } | { id: number; state: "error"; message: string };
@@ -637,7 +639,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {targeted ? null
           : <>
             <Fact k="上次读取时待结算">{countText(pendingNow)} 位</Fact>
-            <Fact k="批准时结谁">按那时的名单，批准前新符合条件的也算；先结现行生效区间，再结之前各生效区间，三项都是 0 的区间不结；同一区间按注册先后</Fact>
+            <Fact k="批准时结谁">按那时的名单，批准前新符合条件的也算；先结现行生效区间，再结之前各生效区间，三项都是 0 的区间不结，同一区间按注册先后</Fact>
           </>}
         {originalSummary ? <Fact k="原结算说明">{originalSummary}</Fact> : <>
           <Fact k="每位新人">{amounts.newcomer}</Fact>
