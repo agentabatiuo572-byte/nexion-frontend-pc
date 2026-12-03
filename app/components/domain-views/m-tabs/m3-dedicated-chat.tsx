@@ -6,7 +6,7 @@ import { customerConversations, replyTimeout } from "@/lib/admin/customer-conver
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
-import { Bell, BellOff, Check as CheckIcon, Clock3, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
+import { Bell, BellOff, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
 import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
@@ -23,7 +23,7 @@ import { userNicknameText } from "@/lib/admin/brand-copy";
 import { supportClient, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
 import { fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
 import { businessClock, businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
-import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
+import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isPendingCommandOwnedBy, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { shouldSendOnEnter } from "@/lib/keyboard-submit";
 import type { ConversationWriteState, SessionConvo, SessionMsg } from "./data";
 import type { MCtx } from "./types";
@@ -38,6 +38,7 @@ import { AssignAdvisorDialog, hasPendingFirstAssignment } from "./m3-assign-advi
 import { setSupportAlertPrefs, useSupportAlertPrefs } from "@/lib/admin/support-alerts";
 import { legacySupportDestination, supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { businessResultUnavailableText, RecoveryPanel, type RecoveryItem } from "../recovery-panel";
+import { MAuditLink, useMAuditHref } from "./m-release";
 import { m1CustomerCode } from "./m1-customer-code";
 import { scopedDraftSlot, identifySavedCustomer, supportLengthHint, blocksNewSend, failedDraftCopies, closeFailedDraft, restoreFailedDraft, SUPPORT_MESSAGE_MAX_LENGTH, refusedMessage, firstPendingKey, originalCustomerId, parseConversations, redactCustomerSends, sendJournal, pendingMessages, pendingSendCustomers, readSavedSends, recoveryKey, rememberPending, replySlot, useSendJournalRevision, validCustomerId, type MessageLocator, type Pending, type SavedSend, type StoredMessage } from "./m-message-journal";
 export { validCustomerId } from "./m-message-journal";
@@ -277,22 +278,33 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const adminId = session?.adminId ?? 0;
   const scopeIdentity = `${authEpoch}:${adminId}`;
+  const auditHref = useMAuditHref();
   const [reviewScope, setReviewScope] = useState<{ identity: string; mode: SupportReadMode } | null>(null);
   const [reviewScopeError, setReviewScopeError] = useState("");
-  const [scopeDenied, setScopeDenied] = useState(false);
+  const [deniedScopeIdentity, setDeniedScopeIdentity] = useState<string | null>(null);
+  const scopeDenied = deniedScopeIdentity === scopeIdentity;
   const [scopeRetry, setScopeRetry] = useState(0);
   const reviewGeneration = useRef(0);
   useEffect(() => {
     const controller = new AbortController(), generation = ++reviewGeneration.current;
-    setReviewScope(null); setReviewScopeError(""); setScopeDenied(false);
+    setReviewScope(null); setReviewScopeError("");
     if (adminId) void supportClient.overview({ signal: controller.signal }).then(({ scope }) => {
       if (controller.signal.aborted || generation !== reviewGeneration.current || scope.actorId !== adminId) return;
+      setDeniedScopeIdentity(null);
       setReviewScope({ identity: scopeIdentity, mode: scope.mode });
-    }).catch((cause: unknown) => { if (!controller.signal.aborted && generation === reviewGeneration.current) { setReviewScope(null); if (cause instanceof SupportClientError && cause.status === 403) setScopeDenied(true); else setReviewScopeError(displayAdminReadError(cause)); } });
+    }).catch((cause: unknown) => {
+      if (controller.signal.aborted || generation !== reviewGeneration.current) return;
+      setReviewScope(null);
+      if (cause instanceof SupportClientError && (cause.status === 403 || cause.apiCode === 403)) setDeniedScopeIdentity(scopeIdentity);
+      else setReviewScopeError(displayAdminReadError(cause));
+    });
     const invalidate = () => { controller.abort(); reviewGeneration.current++; setReviewScope(null); setScopeRetry(value => value + 1); };
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => { controller.abort(); reviewGeneration.current++; window.removeEventListener("support-scope-invalidated", invalidate); };
   }, [adminId, scopeIdentity, scopeRetry]);
+  useLayoutEffect(() => {
+    if (scopeDenied && ctx.actionConfirm) ctx.closeActionConfirm?.(ctx.actionConfirm);
+  }, [scopeDenied, ctx]);
   const canWriteM3 = session?.role === "super" || session?.role === "superadmin" || Boolean(session?.authorities?.includes("service_m3_write"));
   const searchParams = useSearchParams();
   const linkedConversationNo = searchParams.get("conversationNo") || null;
@@ -2118,6 +2130,29 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (box.top < list.top) rows.scrollTop -= list.top - box.top;
     else if (box.bottom > list.bottom) rows.scrollTop += box.bottom - list.bottom;
   }, [selected?.id, listTab, query, listRows.length]);
+  const sharedWrites = ctx.sharedWriteRecoveries();
+  // 整页拒绝时不把原始单据或普通恢复行交给无权页（OP-132、ST-38）。
+  const deniedRecovery = scopeDenied ? {
+    commandKeys: !canQueryMessages ? [] : [...new Set([
+      ...recoveries.filter(({ row }) => isPendingCommandOwnedBy(row, adminId)).map(({ row }) => row.commandKey),
+      ...sharedWrites.filter(({ record, objects, failed }) => !failed && isPendingCommandOwnedBy(record, adminId)
+        && objects.some(path => path.startsWith("/conversations/"))).map(({ record }) => record.commandKey),
+    ])],
+    auditHref,
+  } : null;
+  if (deniedRecovery) return <>
+    <PageHeader pageId="M3" title="专属会话" summary={summary} back={back} />
+    <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
+    {/* 本人还没结果的原操作：只给编号和这个账号能去的核查处，不露客户、内容和重试（OP-132、OP-154、ST-58）。 */}
+    {deniedRecovery.commandKeys.length > 0 && <Notice tone="warn" title={`你有 ${deniedRecovery.commandKeys.length} 项操作结果未知`}>
+      <p>{deniedRecovery.auditHref ? <>本页查不了这些操作的结果。<MAuditLink /></> : "本页查不了这些操作的结果，请联系管理员核对。"}</p>
+      <Fold inset title="技术信息" summary={deniedRecovery.commandKeys.length > 1 ? `${deniedRecovery.commandKeys.length} 个操作编号` : "操作编号"}>
+        <Facts>{deniedRecovery.commandKeys.map(key => <Fact key={key} k="操作编号"><span data-mono>{key}</span>
+          <IconButton aria-label="复制操作编号" onClick={() => void navigator.clipboard?.writeText(key).then(() => ctx.toast("已复制", "success"), () => ctx.toast("复制失败，请手动选中复制", "error"))}><Copy size={14} /></IconButton></Fact>)}</Facts>
+      </Fold>
+    </Notice>}
+  </>;
+
   const changeTab = (value: ListTab) => {
     setListTab(value);
     const url = new URL(window.location.href);
@@ -2158,7 +2193,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   };
   const sendTech = (key: string) => <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{key}</span></Fact></Facts></Fold>;
   const isRedacted = (entry: SavedSend) => entry.dock?.readOnlyRecovery || entry.row.fingerprint === recoveryKey(adminId, entry.row.commandKey);
-  const lookupReason = scopeDenied ? "当前账号看不到客户会话。" : qualificationUnknown ? "当前可见范围没读到，请重试。" : "读不到会话。";
+  const lookupReason = qualificationUnknown ? "当前可见范围没读到，请重试。" : "读不到会话。";
   const pendingHelp = [
     "发出后没收到明确结果的消息，查清前不能再给同一位客户发。",
     recoveries.some(entry => entry.first || entry.reply) && `「只能查询结果」：${lookupReason}`,
@@ -2202,7 +2237,6 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     getSnapshot: () => ctx.sharedWriteReleaseSnapshot(record),
     release: () => ctx.releaseSharedWrite(record),
   });
-  const sharedWrites = ctx.sharedWriteRecoveries();
   const sharedWriteItems: RecoveryItem[] = sharedWrites.flatMap(({ record, objects, state, queryError, failed }) => {
     const conversations = objects.flatMap(object => object.startsWith("/conversations/") ? [decodeURIComponent(object.slice("/conversations/".length))] : []);
     if (!conversations.length) return [];
@@ -2210,8 +2244,10 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const target = conversations.length === 1 ? conversationLabel(conversations[0]) : `${conversationLabel(conversations[0])} 等 ${conversations.length} 段会话`;
     const legacy = isLegacyM3SharedWrite(record);
     const next = mSharedWriteNext(record, canWriteM3, state);
+    // 乙档（标签、备注）只能原样重发：能重试时行上就写明不会重复执行（OP-95）；甲档和旧记录的说法不变。
+    const resend = !failed && !state.busy && state.capability === "replay" && next.canRetry;
     const view = failed ? { tone: "danger" as const, label: "操作未完成", line: `原操作没有生效。重新${operation}时原理由还在。` }
-      : mRecoveryView(state, { last: queryError ?? (state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
+      : mRecoveryView(state, { last: queryError ?? (resend ? "原操作结果未知，可按原操作重试，不会重复执行。" : state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
     const line = !failed && next.kind === "unavailable" && !queryError ? next.block : view.line;
     return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: !failed && record.replayRejection ? rejectedTag() : <StatusTag tone={view.tone}>{view.label}</StatusTag>, line: `原操作：${operation}。${line}`,
       tech: <Fold inset title="技术信息" summary="操作编号和会话编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact><Fact k="会话编号"><span data-mono>{conversations.join("、")}</span></Fact></Facts></Fold>,
@@ -2281,13 +2317,6 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // 计数口径进结论句尾的问号，第二行只写还有谁要处理（VS-23）。
   const countExplain = "左侧菜单「客服中心」里的数字含待回复、首次联系和到期待维护的客户；这里只数当前范围的待回复。";
   const guideRole = !canWriteM3 ? "当前账号只能查看会话，不能发消息。" : scopeMode === "ALL" ? "当前账号是超级管理员：能看全部客户。别人没在接待时，可以用你自己的名字回复，不能记为联系维护；能修改超时策略。" : scopeMode === "MANAGED" ? "当前账号是客服主管：「我的客户」是你本人的客户，「组内其他客户」是负责组中除你本人名下以外的客户。别人没在接待时，可以用你自己的名字回复组内客户，不能记为联系维护；超时策略只能看。" : "当前账号是专属客服：只看得到、只能回复自己的客户；超时策略只能看。";
-
-  // 菜单能进但不在客服范围内：后端拒绝的是这个账号，不是服务坏了（ST-38）。
-  if (scopeDenied && !recoveries.length) return <>
-    <PageHeader pageId="M3" title="专属会话" summary={summary} back={back} />
-    {banner}
-    <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
-  </>;
 
   return <>
     {holdEndRelease.dialog}

@@ -80,7 +80,7 @@ export function fundReadBlock(record: FundCommandRecord) {
   const authorities = useAdminAuth.getState().session?.authorities ?? [];
   if (record.commandOrigin && !authorities.includes(record.commandOrigin.readAuthority)) return "这个账号没有这页的查看权限，查不了原结果";
   if (access.proposalReadAnyOf && !access.proposalReadAnyOf.some(code => authorities.includes(code))) return "这个账号没有「操作记录与审批」的查看权限，查不了原结果";
-  return "只有原操作人或有调查权限的超级管理员能查询";
+  return "只有原操作者或有调查权限的超级管理员能查询";
 }
 
 /** 一条记录现在的标签和那句话；没有用这个面板的页面（A3）也用它，同一个状态一个说法。 */
@@ -103,8 +103,8 @@ function shown(row: Pick<FundRecoveryRow, "record" | "outcome" | "expired" | "ca
   if (!outcome) return row.expired
     ? { tone: "warn", label: "已过期", line: canQuery ? "超过 24 小时不能再重试，先查询原操作。" : `超过 24 小时不能再重试，到${where}核对。` }
     : { tone: "warn", label: "结果未知", line: canQuery ? `${maybe}，先查询原操作。` : block ? `${block}。` : `${maybe}，这个账号查不了原结果，到${where}核对。` };
-  if ("error" in outcome) return lookupStatus(row.expired, /只有原操作人或有调查权限/.test(outcome.error)
-    ? { tone: "danger", label: "没有查询权限", line: "请原操作人或有调查权限的超级管理员查询。" }
+  if ("error" in outcome) return lookupStatus(row.expired, /只有原操作者或有调查权限/.test(outcome.error)
+    ? { tone: "danger", label: "没有查询权限", line: "请原操作者或有调查权限的超级管理员查询。" }
     : { tone: "danger", label: "查询失败", line: "这不代表没执行，记录保留，稍后再查。" });
   const receipt = outcome.receipt;
   if (!receipt) return unsettledLookupStatus("NOT_FOUND", row.expired, where);

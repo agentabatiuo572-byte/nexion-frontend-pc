@@ -12,26 +12,33 @@ export const PERMISSION_DENIED_TEXT = "这个账号没有这项权限";
 /** 权限层拒绝优先按错误码识别。旧客户端只返回译文时保留原判断（OP-132）。 */
 export function isPermissionDenied(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  const { reasonCode, backendMessage, apiCode, code } = error as Error & {
+  const { reasonCode, backendMessage, apiCode, code, status, httpStatus } = error as Error & {
     reasonCode?: string;
     backendMessage?: string;
     apiCode?: number;
     code?: number;
+    status?: number;
+    httpStatus?: number;
   };
   const reason = reasonCode || backendMessage;
   // 方法级权限拒绝由业务码和后端原文共同标识。
   if ((apiCode ?? code) === 403 && reason === "无权限访问") return true;
+  if ((httpStatus ?? status) === 403 && (!reason || reason === "无权限访问")) return true;
   return reason ? PERMISSION_DENIED_CODES.has(reason)
     : PERMISSION_DENIED_CODES.has(error.message) || PERMISSION_DENIED_MESSAGES.has(error.message);
 }
 
 /**
  * 外壳重读权限，页面上的按钮随之收起；框由调用方关。
- * detail 二选一：读取时整页被拒传当前页路径（页面已写没有权限，外壳不再弹提示）；
- * 写操作被拒传原因码（如账号不符），外壳按原因提示。都不传时提示「这个账号没有这项权限」。
+ * 整页被拒传当前路径；区块已就地提示时传 { silent: true }，仍重读权限。
+ * 写操作被拒可以传权限说明或原因码，未提供说明时用通用提示。
  */
-export function announcePermissionDenied(detail?: string) {
+export function announcePermissionDenied(detail?: string | { silent: true }) {
   window.dispatchEvent(new CustomEvent(PERMISSION_DENIED_EVENT, { detail }));
+}
+
+export function missingPermissionText(...permissions: string[]): string {
+  return `缺${permissions.map(permission => `「${permission}」`).join("和")}权限，请联系超级管理员开通。`;
 }
 
 /** 各域「结果未知」错误族(A2/K1/K6/F1/H8…)统一鸭型:name 以 OutcomeUncertainError 结尾 + 携带命令号。 */

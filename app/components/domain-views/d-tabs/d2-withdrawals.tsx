@@ -1832,7 +1832,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         <Button size="sm" disabled={!!submitting} disabledReason={expired ? RETRY_EXPIRED : canRetry(record) ? undefined : RETRY_NO_PERMISSION} onClick={() => void retryPending(record)}>按原操作重试</Button>
       </>,
       detail: <>{RECOVERY_HINT[record.kind] && <p>{RECOVERY_HINT[record.kind]}</p>}{pendingNotes[record.fingerprint] && <p>{pendingNotes[record.fingerprint]}</p>}</>,
-      tech: `操作人 ${record.operator} ｜ 理由 ${record.reason}`,
+      tech: `操作者 ${record.operator} ｜ 理由 ${record.reason}`,
       copy: { unsupported: record.kind === "cregis" ? "Cregis 打款恢复查不了原结果，到 Cregis 核对这笔打款。" : "银行查单查不了原结果，到 HDPay 核对这笔打款。" } };
   });
   const auditLink = reach("/platform/audit", "platform_a2_read") && <Link className="rd-link" href={`/platform/audit?domain=D${pendingCommands.length === 1 ? `&object=${encodeURIComponent(pendingCommands[0].nos[0])}` : ""}`}>到操作记录与审批核对</Link>;
@@ -2149,8 +2149,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {(shown.failureReason || shown.statusHistory) && <RawRecord label="查看状态历史原文" content={<div className="rd-stack"><p>{shown.failureReason || "—"}</p><p>{shown.statusHistory || "—"}</p></div>} />}
         </Fold>
         <Fold inset title="操作记录" summary={`${auditEntries.length} 条操作${legacyAuditTimes ? " · 北京时间" : ""}`} icon={ClipboardList}
-          explain={legacyAuditTimes ? "旧记录只有操作和月日时分（北京时间，没有年份），照原样显示，顺序和原记录一样。操作人和完整时间到操作记录与审批核对。"
-            : "按时间从新到旧，悬停看完整时间。操作人到操作记录与审批核对。"}>
+          explain={legacyAuditTimes ? "旧记录只有操作和月日时分（北京时间，没有年份），照原样显示，顺序和原记录一样。操作者和完整时间到操作记录与审批核对。"
+            : "按时间从新到旧，悬停看完整时间。操作者到操作记录与审批核对。"}>
           <Timeline label="操作记录" entries={auditEntries} preserveOrder />
           {shown.auditTrail && <RawRecord label="查看操作记录原文" content={shown.auditTrail} />}
         </Fold>

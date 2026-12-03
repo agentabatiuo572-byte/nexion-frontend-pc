@@ -40,7 +40,10 @@ function confirmationFacts(userLabel: string, lock: PhoneModelLock, conflictBase
   </Facts>;
 }
 
-export function PhoneModelLockSection({ userId, userCode, userLabel, rights, active = true, onPendingChange, onBusyChange }: { active?: boolean; userId: string; userCode: string; userLabel: string; rights: string[]; onPendingChange?: () => void; onBusyChange?: (busy: boolean) => void }) {
+export type PhoneReadAccess = { phoneDenied: boolean; modelLocksDenied: boolean; deniedModelReceipts: ReadonlySet<string> };
+export type UpdatePhoneReadAccess = (update: (current: PhoneReadAccess) => PhoneReadAccess) => void;
+
+export function PhoneModelLockSection({ userId, userCode, userLabel, rights, readAccess, setReadAccess, active = true, onPendingChange, onBusyChange }: { active?: boolean; userId: string; userCode: string; userLabel: string; rights: string[]; readAccess: PhoneReadAccess; setReadAccess: UpdatePhoneReadAccess; onPendingChange?: () => void; onBusyChange?: (busy: boolean) => void }) {
   const owner = useAdminAuth(value => value.session?.adminId ?? 0);
   const [locks, setLocks] = useState<PhoneModelLock[] | null>(null), [error, setError] = useState(""), [message, setMessage] = useState("");
   const [pendingAll, setPendingAll] = useState(false);
@@ -49,30 +52,30 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
   const [readError, setReadError] = useState<{ detail: string; denied: boolean } | null>(null);
   const [confirmationRound, setConfirmationRound] = useState(0);
   const [conflictBaseline, setConflictBaseline] = useState<PhoneModelLock | null>(null);
-  const [denied, setDenied] = useState(false);
   const [writeDenied, setWriteDenied] = useState(false);
-  const [deniedReceipts, setDeniedReceipts] = useState<Set<string>>(() => new Set());
   const [notFoundKey, setNotFoundKey] = useState<string | null>(null);
   const verifiedRelease = useVerifiedRelease((text, kind) => (kind === "warn" ? setError : setMessage)(text));
   const [records, setRecords] = useState(() => modelLockCommandRecords(owner, userId));
   const live = useRef(true), generation = useRef(0), mutation = useRef(false);
+  const { modelLocksDenied: denied, deniedModelReceipts: deniedReceipts } = readAccess;
   const canReadLocks = !denied && locks !== null;
   const canRelease = !writeDenied && rights.includes(PHONE_GRANT);
   const clearReadAccess = useCallback(() => {
-    setDenied(true);
+    setReadAccess(current => current.modelLocksDenied ? current : { ...current, modelLocksDenied: true });
     setLocks(null);
     setTarget(null);
     setDetail(null);
     setConflictBaseline(null);
     setNotFoundKey(null);
     setMessage("");
-  }, []);
+  }, [setReadAccess]);
   const load = useCallback(async () => {
     const id = ++generation.current; setLoading(true); setReadError(null); setError(""); setLocks(null);
     try {
       const next = await fetchPhoneModelLocks(userId);
       if (!live.current || id !== generation.current) return null;
-      setDenied(false); setLocks(next); settleReturnedModelLockCommands(owner, userId);
+      setReadAccess(current => current.modelLocksDenied ? { ...current, modelLocksDenied: false } : current);
+      setLocks(next); settleReturnedModelLockCommands(owner, userId);
       setRecords(modelLockCommandRecords(owner, userId)); onPendingChange?.();
       return next;
     }
@@ -89,12 +92,12 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
       return null;
     }
     finally { if (live.current && id === generation.current) setLoading(false); }
-  }, [userId, owner, onPendingChange, clearReadAccess]);
+  }, [userId, owner, onPendingChange, clearReadAccess, setReadAccess]);
   useEffect(() => { live.current = true; void load(); return () => { live.current = false; generation.current++; }; }, [load]);
   const handleAccessDenial = async (failure: PhoneApiError, operation: "query" | "write", receiptKey?: string) => {
     if (operation === "query" && failure.status === 403 && failure.reasonCode === "PHONE_MODEL_LOCK_RELEASE_RECEIPT_FORBIDDEN" && receiptKey) {
       // The receipt endpoint has already checked that the customer is readable before returning this code.
-      setDeniedReceipts(keys => new Set(keys).add(receiptKey));
+      setReadAccess(current => ({ ...current, deniedModelReceipts: new Set(current.deniedModelReceipts).add(receiptKey) }));
       setError(displayAdminReadError(failure));
       announcePermissionDenied();
       return;
@@ -197,7 +200,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
         const canReadOriginal = canReadLocks && !deniedReceipts.has(row.commandKey);
         // 没查到「明确查不到」前不能重试：原因常显在这条提示里，按钮提示写同一句（OP-126，同页支付安全的写法）。
         const retryBlock = canReadOriginal && row.receiptSupported && canRelease && !row.returned && !row.rejection && row.expiresAt > Date.now() && notFoundKey !== row.commandKey ? "先查询原操作，明确查不到后才能重试。" : undefined;
-        return <Notice key={row.commandKey} tone="warn" title={row.rejection ? "机型锁解除重试被拒绝" : "机型锁解除结果未知"} action={<>
+        return <Notice key={row.commandKey} tone="warn" title={deniedReceipts.has(row.commandKey) ? "原解除记录已保留" : row.rejection ? "机型锁解除重试被拒绝" : "机型锁解除结果未知"} action={<>
           {!row.rejection && <Button size="sm" disabled={loading || busy} onClick={async () => { if (await load()) setMessage("已读取现在的值。现在的状态说明不了原解除有没有执行，记录继续保留。"); }}>读取现在的值</Button>}
           {canReadOriginal && row.receiptSupported && <>
             <Button size="sm" disabled={loading || busy} onClick={() => void recover(row, false)}>查询原操作</Button>
@@ -205,6 +208,8 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
             {row.rejection && <VerifiedReleaseButton disabled={loading || busy} onClick={() => askRelease(row)} />}
           </>}
         </>}>
+          {/* 回执读不到：刚被拒时上方已有原因，这里不再说一遍（VS-105）。 */}
+          {deniedReceipts.has(row.commandKey) && !error && <p>结果详情现在读不到。</p>}
           {retryBlock && <p>{retryBlock}</p>}
           {canReadOriginal && <Fold title="查看原解除记录" summary={<>{row.installationId} · <ListTime value={row.createdAt} /></>}>
             <Facts><Fact k="原安装">{row.installationId}</Fact><Fact k="原机型">{row.lock.lockedModel ?? "—"}</Fact><Fact k="原芯片">{row.lock.lockedChip ?? "—"}</Fact><Fact k="原版本">{row.body.expectedRevision}</Fact><Fact k="原理由">{row.body.reason}</Fact><Fact k="操作编号">{row.commandKey}</Fact>{row.rejection && <Fact k="拒绝原因">{row.rejection}{row.rejectionCode && <> · <span data-mono>{row.rejectionCode}</span></>}</Fact>}<Fact k="恢复方式">{row.rejection ? "重试被拒绝，原请求已保留" : !row.receiptSupported ? "早期版本留下的记录，查不了原结果，只能读取现在的值核对，不能重试" : row.expiresAt <= Date.now() ? "已过 24 小时，保留记录，只查询原操作" : "按原操作重试或查原解除结果"}</Fact></Facts>

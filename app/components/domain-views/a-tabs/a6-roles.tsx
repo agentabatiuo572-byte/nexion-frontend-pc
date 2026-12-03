@@ -147,6 +147,15 @@ const approverFacts = (permission: string) => <>
   <Fact k="需有权限">{aApprovalPermissionText(permission)}</Fact>
 </>;
 const roleFact = (name: string, code: string) => <Fact k="角色">{name} <span className="a6-code" data-mono>{code}</span></Fact>;
+// 编辑角色写真实的变化（DT-14、OP-49）：改了名称写前后名称，只改备注写备注改了还是清空了。
+const describeUpdate = ({ role, input }: Extract<A6Original, { kind: "a6-update" }>) => {
+  const nextName = (input.roleName ?? role.roleName).trim();
+  const remark = (role.remark ?? "").trim(), nextRemark = (input.remark ?? role.remark ?? "").trim();
+  const remarkChange = nextRemark === remark ? "" : nextRemark ? "备注已修改" : "备注已清空";
+  return [nextName === role.roleName ? role.roleName : `${role.roleName} → ${nextName}`, remarkChange].filter(Boolean).join(" · ");
+};
+// 已存的旧记录里 change 是按旧写法存的：显示时编辑角色从原操作重新推，存储和原请求不动。
+const shownChange = (record: RbacCommand) => record.original.kind === "a6-update" ? describeUpdate(record.original) : record.change;
 const describeOriginal = (original: A6Original) => original.kind === "a6-create" ? original.input.roleCode
   : original.kind === "a6-update" ? `${original.role.roleName} → ${original.input.roleName ?? original.role.roleName}`
     : original.kind === "a6-status" ? `${original.role.status === 1 ? "已启用" : "已停用"} → ${original.status === 1 ? "已启用" : "已停用"}`
@@ -699,7 +708,7 @@ export default function A6Roles() {
   const releaseOriginal = (record: RbacCommand) => {
     const expiredNotFound = !!expiredProposalMiss(record);
     verifiedRelease.ask({
-      operation: record.name, target: record.change, createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
+      operation: record.name, target: shownChange(record), createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
       expiredNotFound,
       getSnapshot: expiredNotFound ? () => expiredProposalMiss(record) : a6Recovery.releaseSnapshot(record),
       release: () => {
@@ -774,7 +783,7 @@ export default function A6Roles() {
   const writeForbidden = displayAdminError(new Error("RBAC_RECOVERY_FORBIDDEN"));
   const replayUnavailable = displayAdminError(new Error("RBAC_RECOVERY_REPLAY_UNAVAILABLE"));
   const writeReasonFor = (record: RbacCommand) => authorities.includes(rbacAuthority(record.original)) ? undefined : writeForbidden;
-  const unknownRows: UnknownRow[] = commands.records.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
+  const unknownRows: UnknownRow[] = commands.recoveryRecords.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
     const state = a6Recovery.state(record);
     const { expired, replayBlock, replayRejection, busy: recoveryBusy } = state;
     const outcome = outcomes[record.commandKey];
@@ -782,7 +791,7 @@ export default function A6Roles() {
     const expiredNotFound = !!expiredProposalMiss(record);
     const writeReason = writeReasonFor(record);
     return {
-      key: record.commandKey, name: record.name, change: record.change, submittedAt: record.createdAt,
+      key: record.commandKey, name: record.name, change: shownChange(record), submittedAt: record.createdAt,
       line: expiredNotFound ? EXPIRED_PROPOSAL_NOT_FOUND_LINE : expired && !replayRejection ? RETRY_EXPIRED_TEXT : (shown?.line ?? writeReason),
       receipt: outcome?.receipt,
       tag: shown ? <StatusTag tone={shown.tone} explain={shown.more ?? writeReason}>{shown.label}</StatusTag> : expired
@@ -797,7 +806,7 @@ export default function A6Roles() {
     };
   });
   for (const draft of commands.records.filter(record => record.verifiedNotExecuted)) unknownRows.push({
-    key: draft.commandKey, name: draft.name, change: draft.change, submittedAt: draft.createdAt,
+    key: draft.commandKey, name: draft.name, change: shownChange(draft), submittedAt: draft.createdAt,
     tag: <StatusTag tone="neutral">未执行</StatusTag>,
     actions: <><Button variant="ghost" disabled={!!(formMode || grantsEditor || confirmReq) || loading} onClick={() => void openRecoveredDraft(draft)}>重新确认</Button>
       <Button variant="ghost" onClick={() => discardRecovery.ask(() => commands.forget(draft))}>放弃这份草稿</Button></>,
@@ -808,7 +817,7 @@ export default function A6Roles() {
     if (!evidence || record.verifiedNotExecuted || !("role" in original)) return [];
     return [{ ticket: evidence.id, status: record.ticket?.status, roleId: original.role.id, roleCode: original.role.roleCode, roleName: original.role.roleName,
       label: original.kind === "a6-status" ? `${original.status === 1 ? "启用" : "停用"}角色` : original.kind === "a6-delete" ? "删除角色" : "改权限和菜单",
-      change: record.change, at: record.createdAt, desired: original.kind === "a6-grants" ? original.input : undefined }];
+      change: shownChange(record), at: record.createdAt, desired: original.kind === "a6-grants" ? original.input : undefined }];
   });
   const recoveryRecord = confirmReq?.getRecord();
 
@@ -966,7 +975,7 @@ export default function A6Roles() {
 
       {closing && <FundClosureModal label={closing.name} createdAt={closing.createdAt}
         offer={eCommandClosureRequests(outcomes[closing.commandKey]?.receipt, isRetryExpired(closing))}
-        facts={<><Fact k="角色">{closing.change}</Fact><Fact k="系统记录">{receiptFact(outcomes[closing.commandKey]?.receipt ?? null, "记录保留")}</Fact></>}
+        facts={<><Fact k="角色">{shownChange(closing)}</Fact><Fact k="系统记录">{receiptFact(outcomes[closing.commandKey]?.receipt ?? null, "记录保留")}</Fact></>}
         onClose={() => setClosing(null)} onSubmit={async evidence => {
           const record = closing;
           const next = await commands.queryInvestigation(record, evidence);

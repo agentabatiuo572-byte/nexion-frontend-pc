@@ -934,7 +934,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
           : retryBlocked ? <><KeepText text={retryBlockedByMasking ? `${retryBlocked}，` : "你的账号现在没有风险读权，不能按原操作重试，"} /><span className="rd-keep">请到{auditLink}核对。</span></>
             : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>;
-      const exportTech = pending && <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作人", v: pending.operator }, { k: "理由", v: pending.reason }]} />;
+      const exportTech = pending && <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作者", v: pending.operator }, { k: "理由", v: pending.reason }]} />;
       const bars = sponsorPending.map(item => (
         <SponsorPendingBar key={item.record.commandKey} record={item.record} phase={item.phase} ticketId={item.ticketId} row={grouped}
           querying={item.querying} retrying={item.retrying} canRetry={canChangeInviter && !sponsorUnavailable}

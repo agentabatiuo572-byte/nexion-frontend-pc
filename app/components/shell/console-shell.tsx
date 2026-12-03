@@ -110,11 +110,12 @@ function AdminNoAccessPage({ pathname, landingPath }: { pathname: string; landin
 function PermissionDeniedToast() {
   useEffect(() => {
     const onDenied = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail?.silent === true) return;
       useUI.getState().dismissTimedToasts();
       const detail = event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : undefined;
       // 读取时被拒、这一页整页换成无权限页的（事件带的就是当前页）：页面已经写了没有权限，不再弹同一句（DT-12）。
       if (detail === window.location.pathname) return;
-      // 写操作被拒时事件带原因码（如账号不符），按原因说明；带的是别的页面路径时用通用的无权限句。
+      // 写操作被拒时显示调用方提供的权限说明或原因；路径仍使用通用提示。
       toast.warn(detail && !detail.startsWith("/") ? displayAdminError(detail) : PERMISSION_DENIED_TEXT);
     };
     window.addEventListener(PERMISSION_DENIED_EVENT, onDenied);
@@ -322,7 +323,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       void refreshSession();
     };
     const onDenied = (event: Event) => {
-      if (event instanceof CustomEvent && typeof event.detail === "string") {
+      if (event instanceof CustomEvent && typeof event.detail === "string" && event.detail.startsWith("/")) {
         setReadDenied({ pathname: event.detail, authEpoch });
         // A second denial after remount waits for the usual focus or interval refresh.
         if (event.detail === B5_PATH) {

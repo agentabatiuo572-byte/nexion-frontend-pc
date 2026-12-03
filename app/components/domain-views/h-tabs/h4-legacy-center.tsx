@@ -399,6 +399,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const [lookupKey, setLookupKey] = useState("");
   /** 原操作已被拒绝或未执行、却接不回编辑的（多是没有修改权限）：这一行留着终态和原因，点「知道了」才收起（OP-81、ST-57）。 */
   const [heldRejections, setHeldRejections] = useState<ReadonlySet<string>>(() => new Set());
+  const [rejectionReadErrors, setRejectionReadErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
+  /** 已经写进拒绝行里的这次读错：同一件事只说一处，不再弹会消失的提示（ST-57、VS-105）。 */
+  const inlineReadErrors = useRef(new WeakSet<object>());
   /** 被「别人先改过」拒绝后，页面已重读；这条提醒留到运营关掉或下次提交。只决定显示。 */
   const [stale, setStale] = useState<string | null>(null);
   const [rules, setRules] = useState<EventRuleView[] | null>(null);
@@ -1359,7 +1362,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const rejectionText = (rejection: PendingConfirmRejected, readOnly: boolean) => {
     const code = rejection.reasonCode;
     if (!code) return displayAdminError(rejection);
-    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作员修改，本次未覆盖。"
+    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作者修改，本次未覆盖。"
       : readOnly && code === "RAFFLE_CONFIG_STALE" ? "这一期的配置已变化。"
       : ADMIN_ERROR_MESSAGES[code] ? displayAdminError(rejection) : "";
     return `原操作已被拒绝，你填的内容没有提交。${cause ? `原因：${cause}` : ""}`;
@@ -1390,7 +1393,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const lookupH4Command = async (record: H4Command) => {
     setLookupKey(record.commandKey);
     try { await lookupOriginal(record); }
-    catch (cause) { toast(displayAdminReadError(cause), "warn"); }
+    catch (cause) { if (!(cause instanceof Object && inlineReadErrors.current.has(cause))) toast(displayAdminReadError(cause), "warn"); }
     finally { setLookupKey(""); }
   };
   const retryUpload = async (record: H4Command) => {
@@ -1399,6 +1402,27 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     try { await retryH4Command(record); }
     catch (cause) { toast(displayAdminError(cause), "warn"); }
     finally { setLookupKey(""); }
+  };
+  const readForRejectedCommand = async <T,>(commandKey: string, read: () => Promise<T>): Promise<T> => {
+    const setReadError = (message?: string) => setRejectionReadErrors(previous => {
+      if (previous.get(commandKey) === message) return previous;
+      const next = new Map(previous);
+      if (message === undefined) next.delete(commandKey);
+      else next.set(commandKey, message);
+      return next;
+    });
+    try {
+      const result = await read();
+      setReadError();
+      return result;
+    } catch (cause) {
+      // 明确无权走权限出口（OP-132），不当普通读错留在行上。
+      if (isPermissionDenied(cause)) { setReadError(); announcePermissionDenied(); throw cause; }
+      const shown = cause instanceof ConfirmReadConflict && cause.final ? undefined : displayAdminReadError(cause);
+      setReadError(shown);
+      if (shown !== undefined && cause instanceof Object) inlineReadErrors.current.add(cause);
+      throw cause;
+    }
   };
   const recoverRejectedCommand = async (record: H4Command, cause: PendingConfirmRejected) => {
     if ("proposal" in record.request) return;
@@ -1413,7 +1437,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     if (area === "event-rules" || area === "genesis-raffle") {
       const opener = area === "event-rules" ? reopenRule.current : reopenRaffle.current;
       if (!opener) return;
-      const restore = await opener(record, cause);
+      const restore = await readForRejectedCommand(record.commandKey, () => opener(record, cause));
       if (anotherConfirmOpen(record)) return;
       if (!restore) {
         closeRecovery(record);
@@ -1428,8 +1452,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       });
       return;
     }
-    const overview = await reload(false, true);
-    if (!overview) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
+    const overview = await readForRejectedCommand(record.commandKey, async () => {
+      const latest = await reload(false, true);
+      if (!latest) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
+      return latest;
+    });
     if (anotherConfirmOpen(record)) return;
     const id = target ?? String(group === "wheel-guards" ? body.guardKey : group === "wheel-tiers" ? body.tierName : body.id);
     const objectLabel = overviewObjectLabel(overview, group, id);
@@ -1539,7 +1566,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         const lookup = state === "PROCESSING" || state === "NOT_FOUND" ? unsettledLookupStatus(state, expired)
           : state === "FAILED" ? { tone: "neutral" as const, label: "记为失败", line: "系统记录这次失败了，到操作记录与审批核对后再决定要不要重新发起。" }
           : state === "UNKNOWN" ? { tone: "warn" as const, label: "仍未知", line: "系统也没有结果，重试也拿不到新结果；到操作记录与审批核对。" } : undefined;
-        return <li key={record.commandKey}>
+        return <li key={record.commandKey} data-recovery-read-error={rejection ? rejectionReadErrors.get(record.commandKey) : undefined}>
           <span className="h4-pending-what"><b>{subject}</b>{hiCommandChange(record) && <span className="h4-pending-change">{hiCommandChange(record)}</span>}</span>
           <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
           {record.approvalTicket ? <StatusTag tone={pending ? "warn" : "done"}>{h4TicketResult(record.approvalTicket)}</StatusTag> : pending ? pendingTag(subject) : rejection ? <StatusTag tone="warn">{record.rejectedReceipt?.state === "REJECTED" ? "已拒绝" : "未执行"}</StatusTag> : record.replayRejection ? rejectedTag() : lookup ? <StatusTag tone={lookup.tone}>{lookup.label}</StatusTag> : expired ? expiredTag() : media ? <StatusTag tone="warn">结果未知</StatusTag> : unknownTag("proposal" in record.request ? "approval" : "direct")}
@@ -1556,6 +1583,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             })} />}
           </span>
           {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection, held && !canModuleWrite)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
+          {/* 这次重读的错误单独一行，和上面原操作的拒绝原因分开（OP-82、OP-84、ST-34）；重读成功后这一行就没了。 */}
+          {rejection && rejectionReadErrors.get(record.commandKey) && <span className="h4-pending-note h4-pending-read-error"><CircleAlert size={14} aria-hidden />{`最新状态加载失败 · ${rejectionReadErrors.get(record.commandKey)}`}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
         </li>;
       })}

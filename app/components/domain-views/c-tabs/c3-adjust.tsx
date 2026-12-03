@@ -1451,9 +1451,9 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
           {canReadAudit ? <> <Link className="rd-link" href="/platform/audit" prefetch={false}>到操作记录与审批按单号核对</Link></> : <KeepText text={`${AUDIT_ELSEWHERE}。`} />}
         </p>,
         // 技术信息和商品管理、设备管理等页同一种样子：底部折叠，摘要不露编号（OP-154、DT-22）。
-        tech: <Fold inset title="技术信息" summary="操作编号、操作人和理由"><Facts>
+        tech: <Fold inset title="技术信息" summary="操作编号、操作者和理由"><Facts>
           <Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact>
-          <Fact k="操作人">{record.operator}</Fact>
+          <Fact k="操作者">{record.operator}</Fact>
           <Fact k="理由">{record.reason ?? record.input?.reason}</Fact>
         </Facts></Fold>,
       };

@@ -1510,7 +1510,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   /** 结果未知的记录收成一个面板：每条一行，通用说明只在标题问号里说一次；按钮和可用条件照旧。 */
   const techRows = (record: { commandKey: string; operator: string; reason: string }) => <p><Explain label="这次操作的技术信息" rows={[
     { k: "操作编号", v: <span data-mono>{record.commandKey}</span> },
-    { k: "操作人", v: record.operator },
+    { k: "操作者", v: record.operator },
     { k: "理由", v: record.reason },
   ]}>技术信息</Explain></p>;
   const recoveryItems: RecoveryItem[] = [
@@ -1657,7 +1657,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
               <Th icon={User} tone="users">账户</Th>
               {frozenView ? <>
                 <Th>冻结来源 · 原因</Th>
-                <Th>冻结时间 · 操作人</Th>
+                <Th>冻结时间 · 操作者</Th>
                 <Th align="right"><Explain label="一起冻结的提现怎么算" content="因为这次账户冻结一起停住的提现单。恢复账户时一起恢复，之后按原来的提现流程处理。">一起冻结的提现</Explain></Th>
               </> : <Th>账户状态</Th>}
               <Th>注册时间</Th>
@@ -1861,7 +1861,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
             <Facts>
               <Fact k="来源单号">{fact?.freezeSourceRef ? <span data-mono>{text(fact.freezeSourceRef)}</span> : "—"}</Fact>
               <Fact k="原因">{freezeReasonText(fact)}</Fact>
-              <Fact k="操作人">{text(fact?.freezeOperator)}</Fact>
+              <Fact k="操作者">{text(fact?.freezeOperator)}</Fact>
               <Fact k="冻结时间">{timeText(fact?.frozenAt)}</Fact>
             </Facts>
           </Panel>

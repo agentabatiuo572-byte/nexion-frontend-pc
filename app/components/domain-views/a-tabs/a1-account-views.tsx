@@ -4,7 +4,7 @@
  * A1 运营账号与权限的界面件：详情抽屉、新建和编辑抽屉、临时密码结果、改角色的权限对照、原操作提醒。
  * 只负责排版：数据、权限判断和提交都由 a1-accounts.tsx 传进来，这里不发请求、不改请求内容。
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, CircleHelp, Clock3, Copy, Hourglass, KeyRound, MonitorSmartphone, PencilLine, UserCog, UserPlus, UserRound } from "lucide-react";
 import { ListTime, Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
 import { domainOfPermission, pageLabelFromCode } from "@/lib/admin/perm-domain";
@@ -327,59 +327,6 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
       </Fold>
       </div>
     </Drawer>
-  );
-}
-
-/* ---------- 改角色：选新角色并对照权限 ---------- */
-
-export function RoleChangeModal({ account, roles, options, codesByRole, effectiveSupers, recovery, initialRole, onClose, onNext }: {
-  account: A1Operator;
-  roles: A1RoleDefinition[];
-  options: { key: string; name: string; scope?: string }[];
-  codesByRole: Record<string, string[]>;
-  effectiveSupers: number;
-  recovery: boolean;
-  initialRole?: string;
-  onClose: () => void;
-  onNext: (role: string) => void;
-}) {
-  const [picked, setPicked] = useState(initialRole && options.some(role => role.key === initialRole) ? initialRole : account.role);
-  const codesOf = (role: string) => role === "unassigned" || !role ? [] : codesByRole[role] ?? [];
-  const before = useMemo(() => new Set(codesOf(account.role)), [account.role, codesByRole]);
-  const after = useMemo(() => new Set(codesOf(picked)), [picked, codesByRole]);
-  const gained = [...after].filter((code) => !before.has(code));
-  const lost = [...before].filter((code) => !after.has(code));
-  const changed = picked !== account.role;
-  const blocked = !changed ? "先选一个和现在不同的角色" : null;
-  return (
-    <Modal wide className="a1-role-modal" title="改角色" icon={UserCog} sub={approvalTag("批准前角色和权限不变。")} onClose={onClose} dirty={changed}
-      footer={<Decision others={<Button onClick={onClose}>取消</Button>} primary={<Button variant="primary" disabledReason={blocked ?? undefined} onClick={() => onNext(picked)}>下一步：填写理由</Button>} />}>
-      <div className="a1-page a1-sheet">
-      <Facts>
-        <Fact k="账号">{operatorDisplayLabel(account)}</Fact>
-        <Fact k="现在的角色">{roleName(roles, account.role)} · {permSummary(account.role === "unassigned" ? [] : codesByRole[account.role] ?? null)}</Fact>
-        <Fact k="有效的超级管理员">{effectiveSupers} 人，至少保留 2 人</Fact>
-      </Facts>
-      <Field label="新角色" required explain={recovery ? "恢复期间只能把账号提升为超级管理员。" : "选好后下面对照改前改后的权限；角色能做什么在「角色管理」设置。"}>
-        {(control) => <Select {...control} aria-label="新角色" value={picked} onChange={setPicked}
-          options={options.map((role) => ({ value: role.key, label: `${role.name}${role.key === account.role ? "（现在）" : ""}` }))} />}
-      </Field>
-      {changed && (
-        <div className="a1-role-diff" data-proof="role-perm-diff">
-          <div className="a1-role-compare" aria-label="改前改后的权限数">
-            <div><span className="a1-role-compare-k">改之前 · {roleName(roles, account.role)}</span><strong>{before.size}</strong><span className="a1-role-compare-u">项权限</span></div>
-            <ArrowRight size={18} aria-hidden className="a1-role-compare-arrow" />
-            <div><span className="a1-role-compare-k">改之后 · {roleName(roles, picked)}</span><strong>{after.size}</strong><span className="a1-role-compare-u">项权限</span></div>
-          </div>
-          {gained.length > 0 && <Notice tone="warn" title={`权限变多：批准后多出 ${gained.length} 项${gained.filter(isHighRiskCode).length ? `，其中 ${gained.filter(isHighRiskCode).length} 项高风险` : ""}`}>多出的权限批准后马上能用，请确认这个人确实需要。<Explain label="高风险的说明" content={HIGH_RISK_EXPLAIN} /></Notice>}
-          <div className="a1-role-lists">
-            <section aria-label="多出的权限"><h4 className="a1-role-list-title" data-tone="gain">多出的权限<span>{gained.length} 项</span></h4><PermGroups codes={gained} label="多出的权限" tone="gain" markRisk empty="没有多出的权限" /></section>
-            <section aria-label="少掉的权限"><h4 className="a1-role-list-title" data-tone="loss">少掉的权限<span>{lost.length} 项</span></h4><PermGroups codes={lost} label="少掉的权限" tone="loss" markRisk empty="没有少掉的权限" /></section>
-          </div>
-        </div>
-      )}
-      </div>
-    </Modal>
   );
 }
 

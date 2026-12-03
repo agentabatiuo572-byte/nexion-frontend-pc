@@ -31,6 +31,9 @@
 .h4-page .h4-pending-when { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 /* 查询后的说明单起一行，按钮留在第一行行尾（和 I3 同一状态一样） */
 .h4-page .h4-pending-note { grid-column: 1 / -1; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
+/* 拒绝行里这次重读的错误：和原拒绝原因分两行，图标橙黄、字用正文色，一眼分得出哪句是这次的。 */
+.h4-page .h4-pending-read-error { display: flex; gap: 6px; align-items: flex-start; color: var(--rd-text); }
+.h4-page .h4-pending-read-error svg { flex: none; margin-top: 2px; color: var(--rd-warn); }
 
 /* 等你处理 */
 .h4-page .h4-todo { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -58,8 +61,13 @@
 .h4-page .h4-budget-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .h4-page .h4-budget-left { white-space: nowrap; }
 .h4-page .h4-budget-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px 24px; }
-.h4-page .h4-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--rd-line); margin-top: auto; }
+.h4-page .h4-card-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--rd-line); margin-top: auto; }
 .h4-page .h4-card-actions { display: inline-flex; gap: 8px; align-items: center; }
+/* 「编辑草稿」被业务状态挡住时的原因：常显在按钮旁（OP-126），卡片里占满一行（VS-105），正文字号次文字色（VS-51）。 */
+.h4-page .h4-edit-reason { display: flex; gap: 6px; align-items: flex-start; margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.h4-page .h4-edit-reason svg { flex: none; margin-top: 4px; color: var(--rd-text-3); }
+.h4-page .h4-edit-reason .rd-link-button { margin-left: 8px; }
+.h4-page .h4-card-foot .h4-edit-reason { flex: 1 0 100%; }
 .h4-page .h4-unresolved { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; font: inherit; font-size: var(--rd-text-body); color: var(--rd-text-2); cursor: pointer; }
 .h4-page .h4-unresolved[data-tone="warn"] { color: var(--rd-warn); }
 .h4-page .h4-unresolved:hover:enabled { text-decoration: underline; }
