@@ -12,6 +12,7 @@ import Link from "next/link";
 import { CircleCheck, CircleHelp, Clock3, Hourglass, PauseCircle, Power, PowerOff, TriangleAlert } from "lucide-react";
 import { Button, Explain, Notice, Panel, StatusTag, ListTime } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a2ActionText } from "@/lib/admin/operator-copy";
 import { Change, Fact, Facts, LAYERS, f2Ranked, layerRate, num, type F2Confirm } from "./f2-shared";
 import { stamp } from "./f2-shared";
@@ -206,6 +207,10 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
       else if (ticket.status === "pending") note({ tone: "warn", text: "审批单已建，在等批准；批准前不生效。" });
       else ctx.toast(fProposalEndText(ticket.status));
     } catch (cause) {
+      if (isPermissionDenied(cause)) {
+        announcePermissionDenied();
+        return;
+      }
       const text = cause instanceof Error && cause.name.endsWith("OutcomeUncertainError") ? displayAdminError("F2_PROPOSAL_OUTCOME_UNKNOWN") : displayAdminError(cause);
       if (!query) setError({ query, text });
       else note(cause instanceof Error && cause.message === "F2_PROPOSAL_STATUS_UNAVAILABLE" ? { tone: "warn", text: F_PROPOSAL_CREATED_LINE } : { tone: "danger", text: `查询没有成功：${text}` });
