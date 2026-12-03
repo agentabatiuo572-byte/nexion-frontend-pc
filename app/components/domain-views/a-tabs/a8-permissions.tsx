@@ -475,7 +475,7 @@ export default function A8Permissions() {
           : detailLoading || !detail ? <BlockState state="loading" title="正在加载权限详情…" /> : (
           <>
             <JudgmentPoints rows={[
-              { label: "允许做什么", value: <span className="a8-allow"><TypeTag type={detail.permType} />{detail.description ? operatorCopyText(detail.description) : menuPathText(detail)}</span> },
+              { label: "允许做什么", value: <span className="a8-allow"><TypeTag type={detail.permType} />{detail.description ? operatorCopyText(detail.menuCodePath === "未归类" ? detail.description.replace("「未归类」", `「${menuPathText(detail)}」`) : detail.description) : menuPathText(detail)}</span> },
               { label: "资金风险", value: detail.amplifies ? <StatusTag tone="warn" icon={Coins} explain={AMPLIFIES_EXPLAIN}>可能多付钱</StatusTag> : "没有标记", state: detail.amplifies ? "warn" : undefined },
               // 角色授权在重读：不拿旧授权说「没有角色」，先用这次详情读到的启用角色数（RF02 / R2F02）。
               { label: "已绑定角色", value: rolesReady && !matrixLoading && unreadableRoles.length === 0
