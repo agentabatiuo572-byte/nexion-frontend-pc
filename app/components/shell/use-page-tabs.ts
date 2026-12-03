@@ -136,7 +136,8 @@ export function usePageTabs({
         if (page) next.unshift({ key: landingPath, href: landingPath, label: page.label, seen: 0 });
       }
 
-      let current = next.find(entry => tabPath(entry.href) === pathname);
+      let current = next.find(entry => tabPath(entry.href) === pathname)
+        ?? next.find(entry => entry.key === pathname || entry.detailAliases?.includes(pathname));
       const page = !denied && landingPath && tabAllowed(pathname, domains, canSeeHome || landingPath === "/") ? describe(pathname, domains) : undefined;
       if (current && !entering && current.href !== href) {
         current.href = href;
@@ -209,7 +210,7 @@ export function usePageTabs({
       let target = current;
       if (read.state === "ready") {
         const kind = detailTabType(readPath);
-        const match = entries.find(entry => entry !== current && detailTabType(entry.key) === kind && entry.objectId === read.objectId);
+        const match = entries.find(entry => entry !== current && detailTabType(tabPath(entry.href)) === kind && entry.objectId === read.objectId);
         if (match) {
           next = entries.filter(entry => entry !== current);
           target = match;
@@ -217,6 +218,10 @@ export function usePageTabs({
       }
       const updated: PageTabRecord = {
         ...target, href: current.href, seen: current.seen, scroll: current.scroll, read: read.state,
+        detailAliases: target === current ? current.detailAliases : [...new Set([
+          ...target.detailAliases ?? [], tabPath(target.href),
+          ...current.detailAliases ?? [], tabPath(current.href),
+        ])],
         objectId: read.state === "ready" ? read.objectId : current.objectId,
         code: read.state === "ready" ? tabUserCode(read.code) : undefined,
         nickname: read.state === "ready" ? read.nickname : undefined,

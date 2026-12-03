@@ -5,6 +5,7 @@ export const PAGE_TAB_STORAGE_KEY = "nexion-console-page-tabs";
 export type PageTabRecord = {
   key: string;
   href: string;
+  detailAliases?: string[];
   label: string;
   seen: number;
   scroll?: number;
@@ -29,12 +30,16 @@ export const tabUserCode = (value: string | undefined) => value && /^U\d{8,19}$/
 function isPageTabRecord(value: unknown): value is PageTabRecord {
   if (!value || typeof value !== "object") return false;
   const row = value as Partial<PageTabRecord>;
+  const { href } = row;
   return typeof row.key === "string" && row.key.startsWith("/") && !row.key.startsWith("//")
-    && typeof row.href === "string" && row.href.startsWith("/") && !row.href.startsWith("//")
-    && !row.href.includes("\\")
+    && typeof href === "string" && href.startsWith("/") && !href.startsWith("//")
+    && !href.includes("\\")
     && typeof row.label === "string" && typeof row.seen === "number" && Number.isFinite(row.seen)
     && (row.scroll === undefined || Number.isFinite(row.scroll) && row.scroll >= 0)
     && (row.objectId === undefined || typeof row.objectId === "string")
+    && (row.detailAliases === undefined || Array.isArray(row.detailAliases)
+      && !!detailTabType(tabPath(href)) && row.detailAliases.every(alias => typeof alias === "string"
+        && detailTabType(alias) === detailTabType(tabPath(href))))
     && (row.read === undefined || row.read === "loading" || row.read === "ready" || row.read === "error");
 }
 
