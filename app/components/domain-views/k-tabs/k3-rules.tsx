@@ -482,6 +482,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
       result = await executeK3Command(record.request, record.commandKey);
     } catch (error) {
       const rejected = isExplicitRejection(error);
+      const denied = isPermissionDenied(error);
       const coverageRejected = rejected && error instanceof K1RequestError
         && (error.status === 503 && error.reasonCode === "K3_COVERAGE_UNAVAILABLE"
           || error.status === 422 && error.reasonCode === "COVERAGE_BELOW_REDLINE");
@@ -490,7 +491,8 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
       else commands.remember(record.fingerprint, record.commandKey, { ...record, rejected: retry && rejected, message });
       syncPending();
       if (retry && coverageRejected) ctx.toast(message);
-      if (!rejected) throw new K1OutcomeUncertainError(UNKNOWN_RESULT_TEXT, record.commandKey);
+      if (denied && retry) announcePermissionDenied();
+      if (!rejected && !denied) throw new K1OutcomeUncertainError(UNKNOWN_RESULT_TEXT, record.commandKey);
       throw error;
     } finally { inFlight.current = false; setBusyKey(null); }
     commands.forget(record.fingerprint, record.commandKey); syncPending(); setDraft(null);

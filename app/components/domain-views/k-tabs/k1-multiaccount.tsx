@@ -1404,7 +1404,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       if (revision !== releaseConfirmRevision.current) return;
       // 没权限的照原样交给框和提示；其余读不到的，说清这次什么都没提交。
       if (approvalRequired) throw isPermissionDenied(cause) ? cause : new Error("没读到这笔的最新金额，还没提交审批。理由已保留，稍后再试。");
-      ctx.toast(isPermissionDenied(cause) ? displayAdminError(cause) : "没读到这笔的最新金额，没有打开放行，稍后再试。", "warn");
+      if (isPermissionDenied(cause)) announcePermissionDenied();
+      else ctx.toast("没读到这笔的最新金额，没有打开放行，稍后再试。", "warn");
       return;
     }
     const latest = entries.find(row => row.entryNo === selected.entryNo && row.userId === selected.userId);

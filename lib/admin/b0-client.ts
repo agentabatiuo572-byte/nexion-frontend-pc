@@ -8,18 +8,23 @@ import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session"
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { finiteDashboardNumber } from "@/lib/admin/dashboard-number";
 import type { KpiTrendPoint } from "@/lib/admin/kpi-trend";
-import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 
 type ApiResult<T> = { code: number; message?: string; data?: T };
 type Row = Record<string, unknown>;
+
+export class B0ReadError extends Error {
+  constructor(message: string, readonly httpStatus: number, readonly apiCode?: number, readonly reasonCode?: string) {
+    super(message);
+  }
+}
 
 async function read(endpoint: string, exactMoney = false): Promise<Row> {
   const response = await guardedFetch(endpoint, { cache: "no-store" });
   const result = (await (exactMoney ? response.text().then(text => JSON.parse(text.replace(/("(?:amountUsdt|previousAmountUsdt|bep20Usdt|erc20Usdt|trc20Usdt|bankUsdt|externalDirectUsdt|legacyCardUsdt|otherUsdt|usdt|vndPrincipalUsdt|feesUsdt|grossUsdt|refundsUsdt|averageOrderUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"'))) : response.json()).catch(() => null)) as ApiResult<Row> | null;
   if (!response.ok || !result || result.code !== 0 || !result.data) {
     if (isAdminAuthFailure(response.status, result?.message)) resetAdminSession();
-    if (response.status === 403) announcePermissionDenied();
-    throw new Error(formatAdminApiError(result?.message, `B0_LOAD_FAILED_${response.status}`, "read"));
+    throw new B0ReadError(formatAdminApiError(result?.message, `B0_LOAD_FAILED_${response.status}`, "read"),
+      response.status, result?.code, result?.message);
   }
   return result.data;
 }
