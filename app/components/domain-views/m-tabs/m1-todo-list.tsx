@@ -5,11 +5,14 @@
  * 只管样子：数据、筛选条件、翻页和动作都由挂载处（m1-todo-tab.tsx）传进来，这里不发请求。
  */
 import type { ReactNode } from "react";
-import { Clock3, Info, MessageSquare, UserRound, Users } from "lucide-react";
+import { Clock3, Hourglass, Info, MessageSquare, UserRound, Users } from "lucide-react";
 import { ListTime, BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, Notice, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { durationText } from "./m1-live-service";
 import { SupportAvatar } from "./support-avatar";
+import { gapped, useEvenGaps } from "../even-gaps";
+import { AdvisorName, advisorFullText } from "@/app/components/support-advisor-view";
+import { InviterCell, type InviterView } from "@/app/components/invitation/invitation-view";
 
 /** 待办原因筛选：全部待办和三种原因，取值就是接口的 filter。 */
 import { TODO_PAGE_SIZES, type TodoFilter } from "@/lib/admin/support-todo-route";
@@ -20,6 +23,10 @@ export type TodoRow = {
   name: string;
   avatarPath?: string;
   agentName: string | null;
+  /** 专属客服的登录账号（B200），接在名字后面弱化写；后端没给时 null，只写名字。 */
+  agentAccount: string | null;
+  /** 邀请人：名单每行都带，没读到时 undefined，格子写「—」。 */
+  inviter: InviterView | undefined;
   waitingReply: boolean;
   pendingReplyCount: number;
   waitingReplySinceAt: string | null;
@@ -55,32 +62,38 @@ const FILTER_ITEMS: { value: TodoFilter; label: string }[] = [
   { value: "DUE", label: "待维护" },
 ];
 
-function since(from: string | null, to: string): string | null {
-  return from === null ? null : durationText(parseBusinessTime(to) - parseBusinessTime(from));
+/** 列表里的短时长（用户 2026-12-03：沙漏加短时长，不写一段话）：不满 1 小时「N分」，不满 2 天「N小时M分」，其余「N天M小时」。 */
+function shortDuration(ms: number): string {
+  const minutes = Math.max(1, Math.round(Math.abs(ms) / 60000));
+  if (minutes < 60) return minutes + "分";
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? hours + "小时" + (minutes % 60 ? minutes % 60 + "分" : "") : Math.floor(hours / 24) + "天" + (hours % 24 ? hours % 24 + "小时" : "");
 }
-/** 一行的原因：只有待回复写「等了」，首次待联系写「已分配」，待维护写「超期」；首次待联系和待维护起点相同时合写一次。 */
-export function todoReasons(row: TodoRow): { key: keyof typeof REASON_ICON; text: string }[] {
-  const parts: { key: keyof typeof REASON_ICON; text: string }[] = [];
-  if (row.waitingReply) {
-    const waited = since(row.waitingReplySinceAt, row.evaluatedAt);
-    parts.push({ key: "WAITING_REPLY", text: "待回复 " + row.pendingReplyCount + " 条" + (waited ? " · 等了 " + waited : "") });
-  }
+/** label 是看得见的字；srLabel 只给读屏和悬停（待回复只写图标和条数，用户 2026-12-03）。 */
+type TodoReasonPart = { key: keyof typeof REASON_ICON; label: string; srLabel?: string; time: { short: string; full: string; verb: string } | null };
+/** 时长：沙漏后面的短写；悬停和读屏是全文（「等了 2 小时 18 分钟」，TX-27）。 */
+function since(from: string | null, to: string, verb: string): TodoReasonPart["time"] {
+  if (from === null) return null;
+  const ms = parseBusinessTime(to) - parseBusinessTime(from);
+  return { short: shortDuration(ms), full: verb + " " + durationText(ms), verb };
+}
+/** 一行的原因：待回复的时长是等了多久，首次待联系是已分配多久，待维护是超期多久；首次待联系和待维护起点相同时合写一次。 */
+export function todoReasons(row: TodoRow): TodoReasonPart[] {
+  const parts: TodoReasonPart[] = [];
+  if (row.waitingReply) parts.push({ key: "WAITING_REPLY", label: row.pendingReplyCount + "条", srLabel: "待回复", time: since(row.waitingReplySinceAt, row.evaluatedAt, "等了") });
   const sameStart = row.firstContact && row.due && row.firstContactSinceAt !== null && row.firstContactSinceAt === row.maintenanceDueAt;
-  if (row.firstContact) {
-    const assigned = since(row.firstContactSinceAt, row.evaluatedAt);
-    parts.push({ key: "FIRST_CONTACT", text: (sameStart ? "首次待联系、待维护" : "首次待联系") + (assigned ? " · 已分配 " + assigned : "") });
-  }
-  if (row.due && !sameStart) {
-    const overdue = since(row.maintenanceDueAt, row.evaluatedAt);
-    parts.push({ key: "DUE", text: "待维护" + (overdue ? " · 超期 " + overdue : "") });
-  }
+  if (row.firstContact) parts.push({ key: "FIRST_CONTACT", label: sameStart ? "首次待联系、待维护" : "首次待联系", time: since(row.firstContactSinceAt, row.evaluatedAt, "已分配") });
+  if (row.due && !sameStart) parts.push({ key: "DUE", label: "待维护", time: since(row.maintenanceDueAt, row.evaluatedAt, "超期") });
   return parts;
 }
 /** 原因格：待回复是要先处理的，用橙黄；其余灰字加图标。名单只剩待回复时它也灰（VS-21）。 */
 export function TodoReasons({ row, quietReply = false }: { row: TodoRow; quietReply?: boolean }) {
   return <span className="m1-todo-reasons">{todoReasons(row).map(part => {
     const Icon = REASON_ICON[part.key];
-    return <span key={part.key} className="m1-todo-reason" data-tone={part.key === "WAITING_REPLY" && !quietReply ? "warn" : undefined}><Icon size={14} strokeWidth={1.9} aria-hidden />{part.text}</span>;
+    return <span key={part.key} className="m1-todo-reason" data-tone={part.key === "WAITING_REPLY" && !quietReply ? "warn" : undefined}>
+      <span className="m1-todo-reason-label" title={part.srLabel ? part.srLabel + " " + part.label : undefined}><Icon size={14} strokeWidth={1.9} aria-hidden />{part.srLabel && <span className="rd-sr-only">{part.srLabel}</span>}{part.label}</span>
+      {part.time && <span className="m1-todo-wait" title={part.time.full}><Hourglass size={13} strokeWidth={1.9} aria-hidden /><span className="rd-sr-only">{part.time.verb}</span>{part.time.short}</span>}
+    </span>;
   })}</span>;
 }
 const asOf = (value: string) => <>截至 <ListTime value={value} />（{businessZone().label}）</>;
@@ -159,6 +172,8 @@ export function M1TodoPanel(props: TodoPanelProps) {
   const agents = optionsOf(props.agentOptions, "全部客服");
   const kept = read.state === "loading" ? props.keptTotal : undefined;
   const list = ready && ready.rows.length > 0 ? { rows: ready.rows, total: ready.total } : kept ? { rows: null, total: kept } : null;
+  // 列宽和间隙（ST-75）：各列收到内容宽，余下的宽度平分到列间隙；表出现、换行数据时重新量。
+  useEvenGaps("m1-todo-table", [list?.rows, list === null]);
   const sub = <>{scopeText(props.scope)}{ready && ready.rows.length > 0 && <>{filter === "WAITING_REPLY" ? "" : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
   return <Panel className="m1-todo" icon={Users} tone="role-3" title="待跟进客户" sub={sub} explainLabel="待跟进客户的说明"
     explain="一位客户只算一次、占一行。不带筛选时和今日概览用同一范围，各自刷新。待回复的排在前面。">
@@ -188,16 +203,23 @@ export function M1TodoPanel(props: TodoPanelProps) {
       ? <BlockState state="empty" title="没有符合条件的待跟进客户" detail={<>{props.appliedKeyword ? "关键词没有匹配的客户，换个关键词再查。" : "换个待办原因或客服再看。"}<span className="m1-todo-empty-action"><Button size="sm" onClick={props.onClear}>清除筛选</Button></span></>} />
       : props.noGroups ? <TodoNoGroups /> : <BlockState state="empty" title="暂无待跟进客户" detail="客户发来消息、新分给专属客服或到了维护时间，会出现在这里。" />)}
     {list && <>
-      <Table label="待跟进客户" className="m1-todo-table" aria-busy={list.rows === null || undefined}>
-        <colgroup><col /><col /><col /><col /><col /></colgroup>
-        <thead><Tr><Th>客户</Th><Th>负责客服</Th><Th><span className="m1-todo-th">待办原因<Explain label="待办原因的说明" content="待回复写等了多久，从最早一条没回的消息算；首次待联系写分给专属客服多久；待维护写超期多久。都算到「截至」的时间。" /></span></Th><Th>上次登录</Th><Th sticky="end">操作</Th></Tr></thead>
-        <tbody>{list.rows === null ? <TableLoading columns={5} rows={Math.min(props.pageSize, 10)} /> : list.rows.map(row => <Tr key={row.customerId} selected={row.customerId === props.selectedId} onOpen={() => props.onProfile(row)}>
-          <Td><span className="m1-todo-customer"><SupportAvatar name={row.name} path={row.avatarPath} size={28} /><Cell title={row.name + " · " + row.customerCode} main={row.name} sub={<span className="m-user-code">{row.customerCode}</span>} /></span></Td>
-          <Td><span className="m1-todo-nowrap">{row.agentName ?? "—"}</span></Td>
-          <Td><TodoReasons row={row} quietReply={filter === "WAITING_REPLY"} /></Td>
-          <Td><span className="m1-todo-nowrap"><ListTime value={row.lastLoginAt} /></span></Td>
-          <Td sticky="end" data-fit=""><TodoRowActions row={row} access={props.access} checking={props.checkingId === row.customerId} refreshing={props.querying} onStart={() => props.onStart(row)} onRead={() => props.onRead(row)} onProfile={() => props.onProfile(row)} /></Td>
-        </Tr>)}</tbody>
+      <Table id="m1-todo-table" label="待跟进客户" className="m1-todo-table" aria-busy={list.rows === null || undefined}>
+        <thead><Tr>{gapped("th", [
+          <Th key="customer">客户</Th>,
+          <Th key="agent">专属客服</Th>,
+          <Th key="inviter">邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>,
+          <Th key="reasons" className="m1-todo-col-reasons"><span className="m1-todo-th">待办原因<Explain label="待办原因的说明" content="对话图标后面是没回的消息条数。沙漏后面是时长：待回复是等了多久，从最早一条没回的消息算；首次待联系是分给专属客服多久；待维护是超期多久。都算到「截至」的时间，悬停看全文。" /></span></Th>,
+          <Th key="login">上次登录</Th>,
+          <Th key="action" sticky="end">操作</Th>,
+        ])}</Tr></thead>
+        <tbody>{list.rows === null ? <TableLoading columns={11} rows={Math.min(props.pageSize, 10)} /> : list.rows.map(row => <Tr key={row.customerId} selected={row.customerId === props.selectedId} onOpen={() => props.onProfile(row)}>{gapped("td", [
+          <Td key="customer"><span className="m1-todo-customer"><SupportAvatar name={row.name} path={row.avatarPath} size={28} /><Cell title={row.name + " · " + row.customerCode} main={row.name} sub={<span className="m-user-code">{row.customerCode}</span>} /></span></Td>,
+          <Td key="agent" className="m1-todo-col-agent">{row.agentName ? <Cell title={advisorFullText(row.agentName, row.agentAccount)} main={<AdvisorName clip name={row.agentName} account={row.agentAccount} />} /> : <span className="rd-weak">—</span>}</Td>,
+          <Td key="inviter" className="m1-todo-col-inviter"><InviterCell view={row.inviter} /></Td>,
+          <Td key="reasons" className="m1-todo-col-reasons"><TodoReasons row={row} quietReply={filter === "WAITING_REPLY"} /></Td>,
+          <Td key="login"><ListTime value={row.lastLoginAt} /></Td>,
+          <Td key="action" sticky="end" data-fit=""><TodoRowActions row={row} access={props.access} checking={props.checkingId === row.customerId} refreshing={props.querying} onStart={() => props.onStart(row)} onRead={() => props.onRead(row)} onProfile={() => props.onProfile(row)} /></Td>,
+        ])}</Tr>)}</tbody>
       </Table>
       <Pager label="待跟进客户" total={list.total} page={props.page} pageSize={props.pageSize} sizes={TODO_PAGE_SIZES} loading={props.querying} onPage={props.onPage} onPageSize={props.onPageSize} />
     </>}

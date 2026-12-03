@@ -213,24 +213,36 @@
 .m1-todo .rd-filter-more { background: var(--rd-panel-inner); }
 .m1-todo-more-note { grid-column: 1 / -1; margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
-/* 五列：客户、负责客服、待办原因、上次登录、操作；操作列只占按钮宽（data-fit），原因列吃掉剩下的宽度，两组原因在 1440 一行放下。 */
-.m1-todo-table col:nth-child(1) { width: 148px; }
-.m1-todo-table col:nth-child(2) { width: 112px; }
-.m1-todo-table col:nth-child(4) { width: 152px; }
+/*
+ * 六列：客户、负责客服、邀请人、待办原因、上次登录、操作。列宽和间隙（ST-75）：各列不折行、收到内容宽；
+ * 名字类列（客户、负责客服「名字 · 账号」、邀请人）按内容展开到全文，到上限才省略，悬停看全文；
+ * 余下的宽度由 useEvenGaps 平分到列间隙，不再由一列吃掉（even-gaps.tsx）。放不下时只有待办原因整段换行（每格最多两行，ST-04）。
+ */
+.rd-table.m1-todo-table > * > tr > :is(th, td):not(.tbl-gap):not(.m1-todo-col-reasons) { white-space: nowrap; }
+.rd-table.m1-todo-table tbody td:nth-child(even) .rd-skeleton { visibility: hidden; }  /* 加载占位不画在列间隙里 */
+.rd-table.m1-todo-table td.m1-todo-col-agent > .rd-cell { width: max-content; max-width: 240px; }
+.rd-table.m1-todo-table td.m1-todo-col-inviter > .rd-cell { max-width: 200px; }
+/* 放不下（data-tight，useEvenGaps 按不设上限的自然宽判断）：名字类列先让宽，长名字省略、悬停看全文，待办原因拿到两段一行的宽度，三种原因也不超过两行（ST-04），表格不横向滚动。 */
+.rd-table.m1-todo-table[data-tight] .m1-todo-customer .rd-cell { max-width: 140px; }
+.rd-table.m1-todo-table[data-tight] td.m1-todo-col-agent > .rd-cell { max-width: 180px; }
+.rd-table.m1-todo-table[data-tight] td.m1-todo-col-inviter > .rd-cell { max-width: 128px; }
 .m1-todo-th { display: inline-flex; align-items: center; gap: 4px; }
 /* 「条件未应用」排在「查询」右边，和筛选条里其余结果文字同一档（ST-18）；和按钮同高，字和按钮上的字对齐。 */
-.m1-todo-nowrap { white-space: nowrap; }
 
 .m1-todo-customer { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .m1-todo-customer > span:last-child { display: flex; flex-direction: column; min-width: 0; }
-.m1-todo-customer .rd-cell { max-width: 96px; }  /* 列宽 148 减格子内边距、头像和间距：长名字在列里省略，不把待办原因挤成两行（ST-04） */
+.m1-todo-customer .rd-cell { max-width: 240px; }  /* 名字宽够时写全，更长的省略，悬停看全文（ST-04） */
 .m1-todo-customer .m-user-code { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
 /* 原因格：一种原因一段，段内不折行，放不下时整段换到下一行。 */
 .m1-todo-reasons { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .m1-todo-reason { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; color: var(--rd-text-2); }
 .m1-todo-reason[data-tone="warn"] { color: var(--rd-warn); }
-.m1-todo-reason > svg { flex: none; }
+.m1-todo-reason-label { display: inline-flex; align-items: center; gap: 4px; }
+.m1-todo-reason-label > svg { flex: none; }
+/* 时长：沙漏加短写，跟在原因后面，和原因同色（ST-76 次要信息变短不删，全文在悬停里）。 */
+.m1-todo-wait { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.m1-todo-wait > svg { flex: none; }
 
 .m1-todo-actions { display: inline-flex; justify-content: flex-end; gap: 8px; white-space: nowrap; }
 .m1-todo-empty-action { display: block; margin-top: 8px; }
