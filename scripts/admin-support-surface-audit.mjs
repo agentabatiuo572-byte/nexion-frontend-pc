@@ -91,6 +91,36 @@ export function auditReplyTimeoutBoundary({ timeoutStatus = "", idleScheduler = 
   return failures;
 }
 
+function hasServiceRulesMount(source) {
+  const tree = ts.createSourceFile("m5-page.tsx", stripComments(source), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const page = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "M5Page");
+  if (!page?.body) return false;
+
+  function containsServiceRules(node) {
+    const opening = ts.isJsxElement(node) ? node.openingElement : node;
+    if ((ts.isJsxOpeningElement(opening) || ts.isJsxSelfClosingElement(opening))
+      && opening.tagName.getText(tree) === "M5ServiceRules") {
+      return opening.attributes.properties.some(attribute => ts.isJsxAttribute(attribute)
+        && attribute.name.getText(tree) === "permission"
+        && attribute.initializer && ts.isJsxExpression(attribute.initializer)
+        && attribute.initializer.expression?.getText(tree) === "permission");
+    }
+    return (ts.isJsxElement(node) || ts.isJsxFragment(node)) && node.children.some(containsServiceRules);
+  }
+
+  function visit(node) {
+    if (ts.isBinaryExpression(node) && ts.isJsxExpression(node.parent)
+      && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+      && node.left.getText(tree) === "manager" && ts.isJsxElement(node.right)
+      && node.right.openingElement.attributes.properties.some(attribute => ts.isJsxSpreadAttribute(attribute)
+        && /^ids\.panel\(\s*["']rules["']\s*\)$/.test(attribute.expression.getText(tree)))) {
+      return node.right.children.some(containsServiceRules) || undefined;
+    }
+    return ts.forEachChild(node, visit);
+  }
+  return Boolean(ts.forEachChild(page.body, visit));
+}
+
 export function auditSupportSurface(sources) {
   const callable = (source, name, owner) => {
     const tree = ts.createSourceFile("support.ts", source ?? "", ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -118,7 +148,8 @@ export function auditSupportSurface(sources) {
   function check(key, required, forbidden = []) {
     const source = sources[key] ?? "";
     if (!source) { failures.push(key + ": required source missing"); return; }
-    for (const regex of required) if (!regex.test(source)) failures.push(key + ": missing " + regex);
+    const code = stripComments(source);
+    for (const regex of required) if (!regex.test(code)) failures.push(key + ": missing " + regex);
     for (const regex of forbidden) if (regex.test(source)) failures.push(key + ": retired or unsafe contract " + regex);
   }
   const expectedRoutes = ["/service/overview", "/service/sessions", "/service/leaderboard", "/service/kb-sla", "/service/scripts"];
@@ -136,8 +167,10 @@ export function auditSupportSurface(sources) {
   ], [/<M2Tickets\b/, /from\s*["'][^"']*m2-tickets["']/]);
   check("serviceRulesPage", [
     /import \{ M5ServiceRules\b[^\r\n]*from "\.\/m5-service-rules"/,
-    /manager && <div \{\.\.\.ids\.panel\("rules"\)\}[\s\S]*?<M5ServiceRules\b[^\r\n]*\spermission=\{permission\}/,
   ]);
+  if (!hasServiceRulesMount(sources.serviceRulesPage ?? "")) {
+    failures.push("serviceRulesPage: M5ServiceRules must be mounted in the M5 allocation rules panel");
+  }
   check("dispatch", [/M:\s*MDomainView/, /meta\.l2Id\s*===\s*"M6"[\s\S]{0,60}<M6Leaderboard/]);
   check("chat", [
     /supportClient\.sendConversationReply\(record\.conversationId,\s*input,\s*record\.key\)/,
