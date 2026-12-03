@@ -17,6 +17,7 @@
  */
 import type { DCtx } from "../d-tabs/types";
 import type { Dispatch, SetStateAction } from "react";
+import type { IconName } from "../design-kit";
 
 export type { ActionConfirmReq, ConfirmReq, ConfirmChip } from "../k-tabs/types";
 
@@ -25,6 +26,8 @@ export type A4ActionConfirmReq = Parameters<DCtx["openActionConfirm"]>[0] & {
   requiresH5ApprovalCoverage?: boolean;
   approvalWriteBlock?: string;
   buttonDisabledReason?: string;
+  /** 标题前的图标：不传时改值框用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。 */
+  icon?: IconName;
 };
 export type ACtx = Omit<DCtx, "openActionConfirm"> & {
   openActionConfirm: Dispatch<SetStateAction<A4ActionConfirmReq | null>>;

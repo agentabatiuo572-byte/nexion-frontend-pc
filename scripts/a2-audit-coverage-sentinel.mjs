@@ -69,7 +69,7 @@ if (a1 == null) failures.push(`${A1} 未找到`);
 else {
   requireSnippets(A1, a1, "A1 账号治理", [
     "await fetchA1Overview()",
-    "confirmRoleChange(roleTarget, picked)",
+    "confirmRoleChange(op, op.role)",
     "onSubmit={(form) => editAccount(editAccountTarget, form)}",
     "onSubmit={createAccount}",
   ]);
