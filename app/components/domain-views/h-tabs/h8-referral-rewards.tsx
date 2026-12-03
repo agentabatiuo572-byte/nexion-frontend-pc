@@ -1054,7 +1054,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       <Panel title="结算" icon={Route} tone="role-3" sub={`待结算 ${countText(pending)} 位`}
         explain="手动的批量和指定新人结算都要提交审批，另一位超级管理员批准后才发，不受 24 小时观察期限制；同一时间只能有一张结算审批单。"
         // 自动结算在发时，手动批量只是补充，用次按钮（V NEEDS DECISION 9，H8 重构说明里记了这个例外）。
-        actions={canSettle ? <Button variant={autoState === "on" ? "secondary" : "primary"} disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
+        actions={canSettle ? <Button variant={autoOn && data.enabled ? "secondary" : "primary"} disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
         {/* 自动关、也没跑过时不显示；首屏已在说覆盖率暂停时只写时间和标签；自动关后留下的暂停结果写成过去时、不用注意色（DP-05、DT-12、DT-13）。名称到值 4、值之间 8（VS-65）。 */}
         {(autoOn || autoRun) && <div className="h8-auto-run" aria-label="最近一轮自动结算">
           <span className="h8-auto-run-name">最近一轮自动结算</span>
