@@ -1,7 +1,7 @@
 import { acknowledgeFReconfirmation, settleFReconfirmation, type FReconfirmationLink } from "./f-reconfirmation";
 import { activeRecoveryActor } from "./f-proposal-recovery";
 import { fDirectReceiptConclusion } from "./f-direct-recovery";
-import { A2OutcomeUncertainError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
+import { A2OutcomeUncertainError, A2ProposalReceiptIncompleteError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
 import { createPendingMutationStore, createPendingRecovery, type PendingMutationRecord } from "./pending-mutation-store";
 import { fetchF1VRankOverview, writeF1VRankPolicy, type F1VRankRow } from "./f1-client";
 import { isF1OutcomeUncertainError } from "./f1-stable-write";
@@ -352,6 +352,7 @@ export async function submitF1Policy(
       acknowledgement = original.editor.action === "threshold" ? isF1BenefitField(original.editor.field) ? "等级权益已更新，立即生效" : "晋升条件已更新，下一轮评估使用新值" : original.editor.action === "reward_remove" ? "奖励已移除，历史发放记录保留" : "奖励模板已更新，后续发放使用新值";
     }
   } catch (error) {
+    if (mode === "lookup" && error instanceof A2ProposalReceiptIncompleteError) throw error;
     const saved = record();
     const failure = error as { status?: number; httpStatus?: number; apiCode?: number; backendMessage?: string };
     const rejected = posting && !previous && !isA2OutcomeUncertainError(error) && !isF1OutcomeUncertainError(error)

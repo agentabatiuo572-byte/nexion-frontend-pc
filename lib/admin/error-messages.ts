@@ -4190,6 +4190,9 @@ export function supportContractReadError(error: unknown): string | undefined {
 // 兜底取中性文案(不说「检查输入」):到这里的多是环境/协议类失败,不该归因运营输入。
 /** 读取失败用这个：不说「结果未知」「不要重复提交」，这些话只给写操作（TX-14）。 */
 export function displayAdminReadError(error: unknown): string {
+  if (error instanceof Error && error.name === "A2ProposalReceiptIncompleteError") {
+    return "审批记录没读全，请稍后再查。";
+  }
   const shown = displayAdminError(error);
   const readMessage = READ_ERRORS_BY_WRITE_MESSAGE.get(shown);
   if (readMessage) return readMessage;

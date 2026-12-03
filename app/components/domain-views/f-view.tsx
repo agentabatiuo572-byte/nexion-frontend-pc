@@ -220,6 +220,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [f3ConfigWrites, setF3ConfigWrites] = useState<FDirectAttempt[]>([]);
   const [f3Overview, setF3Overview] = useState<F3BinaryOverview | null>(null);
   const [f3Loading, setF3Loading] = useState(tab === "F3");
+  const [f3PeriodRefreshKey, setF3PeriodRefreshKey] = useState(0);
   const [f3Error, setF3Error] = useState<string | null>(null);
   const [f4Overview, setF4Overview] = useState<F4LeadershipPoolOverview | null>(null);
   const [f4VoteProjection, setF4VoteProjection] = useState<F4VoteProjectionRead>({ status: "idle" });
@@ -490,24 +491,30 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (tab === "F2") void refreshF2();
   }, [refreshF2, tab]);
 
-  const refreshF3 = useCallback(async (skipKey?: string) => {
+  const refreshF3 = useCallback(async (skipKey?: string, scope: "page" | "overview" | "overview-and-approvals" = "page") => {
     const request = ++f3Generation.current;
     const owner = useAdminAuth.getState().session?.adminId;
+    const overviewOnly = scope === "overview";
     setF3Loading(true);
     setF3Error(null);
-    const originals = owner === undefined ? [] : listF3Proposals(owner);
-    setF3Proposals(originals);
-    setF3ConfigWrites(owner === undefined ? [] : listF3ConfigWrites(owner));
+    if (scope === "page") setF3PeriodRefreshKey(key => key + 1);
+    const originals = overviewOnly || owner === undefined ? [] : listF3Proposals(owner);
+    const writes = overviewOnly || owner === undefined ? [] : listF3ConfigWrites(owner);
+    if (!overviewOnly) {
+      setF3Proposals(originals);
+      setF3ConfigWrites(writes);
+    }
     const [overview, queue, , ...lookups] = await Promise.allSettled([
       fetchF3BinaryOverview(),
-      canReadA2 ? fetchA2Overview({}, true) : Promise.resolve(null),
-      Promise.allSettled(owner === undefined ? [] : listF3ConfigWrites(owner).filter(row => row.commandKey !== skipKey && row.f3Request)
-        .map(row => queryF3ConfigWrite(owner, row.f3Request!.key))),
+      !overviewOnly && canReadA2 ? fetchA2Overview({}, true) : Promise.resolve(null),
+      Promise.allSettled(writes.filter(row => row.commandKey !== skipKey && row.f3Request)
+        .map(row => queryF3ConfigWrite(owner!, row.f3Request!.key))),
       ...originals.filter(row => row.commandKey !== skipKey).map(row => queryF3Proposal(owner!, row)),
     ]);
     if (request !== f3Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
     if (overview.status === "fulfilled") setF3Overview(overview.value as F3BinaryOverview);
     else { setF3Overview(null); setF3Error(errorMessage(overview.reason)); }
+    if (overviewOnly) { setF3Loading(false); return; }
     const audit = queue.status === "fulfilled" ? queue.value : null;
     const queueError = queue.status === "rejected" ? displayAdminReadError(queue.reason)
       : !audit ? "当前账号读不到审批队列。" : audit.operationQueueInvalidCount ? "审批队列返回不完整。" : undefined;
@@ -1524,9 +1531,11 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f3AutoPlacement7dCount: f3Overview?.autoPlacement7dCount ?? 0,
     f3DailyMatchUsd: f3Overview?.dailyMatchUsd ?? 0,
     f3Loading,
+    f3PeriodRefreshKey,
     f3Error,
     f3ApprovalReadError: f3Queue.current.owner === session?.adminId ? f3Queue.current.error : undefined,
-    refreshF3,
+    retryF3Overview: () => refreshF3(undefined, "overview"),
+    retryF3Approvals: () => refreshF3(undefined, "overview-and-approvals"),
     getF3PayoutControlPending, submitF3PayoutControl, recoverF3PayoutControl,
     updateF3Config: async (key, value, reason, amplifies, snapshot) => {
       if (isF3PayoutControlKey(key)) await submitF3PayoutControl(key, value, reason, snapshot);

@@ -145,10 +145,10 @@ const JOBS_REASON: Record<string, string> = {
 function centsAmount(cents: number) {
   return `${Math.floor(cents / 100).toLocaleString("en-US")}.${String(cents % 100).padStart(2, "0")}`;
 }
-/** App 示意卡下的一行：读到时写取样时间，读不到写原因和上面显示的是什么。 */
-function AppSample({ read, found, fallback }: { read: AppDisplayRead; found: boolean; fallback: "设定值" | "推算" }) {
+/** App 示意卡下的一行：读到时写取样时间，读不到写原因和上面显示的是什么；没读到时原因常显，「重试」只重读 App 显示的数（ST-34、ST-40）。 */
+function AppSample({ read, found, fallback, onRetry, retryKey }: { read: AppDisplayRead; found: boolean; fallback: "设定值" | "推算"; onRetry: () => void; retryKey: string }) {
   if (read.state === "loading") return <p className="h9-chart-note">正在加载 App 显示的数…</p>;
-  if (read.state === "error") return <p className="h9-chart-note">App 显示的数没读到，上面是{fallback}<Explain label="失败原因" content={read.message} /></p>;
+  if (read.state === "error") return <BlockState compact state="error" title={`App 显示的数加载失败，上面是${fallback}`} detail={read.message} onRetry={onRetry} retryKey={retryKey} />;
   if (found) return <p className="h9-chart-note">App 显示的数 · 取样 <ListTime value={read.data.capturedAt} />（{businessZone().label}）{read.data.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}</p>;
   const reason = fallback === "设定值" ? APP_DISPLAY_REASON[read.data.reason ?? ""] ?? "原因不明" : "这个数现在算不出";
   return <p className="h9-chart-note">App 显示的数读不到：{reason}，上面是{fallback}</p>;
@@ -180,6 +180,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const [readAt, setReadAt] = useState(0);
   /** App 此刻实际显示的数（5f8f1053 app-display），跟着每次主配置读取重读；读不到不拿设定值冒充。 */
   const [appDisplay, setAppDisplay] = useState<AppDisplayRead>({ state: "loading" });
+  /** 只重读 App 显示的数，不重读主配置（ST-35）。 */
+  const [appAttempt, rereadApp] = useReducer(n => n + 1, 0);
   useEffect(() => {
     if (!readAt) return;
     const controller = new AbortController();
@@ -187,7 +189,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     fetchH9AppDisplay(controller.signal).then((value) => { if (!controller.signal.aborted) setAppDisplay({ state: "ready", data: value }); })
       .catch((cause) => { if (!controller.signal.aborted) setAppDisplay({ state: "error", message: displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")) }); });
     return () => controller.abort();
-  }, [readAt]);
+  }, [readAt, appAttempt]);
   const appData = appDisplay.state === "ready" ? appDisplay.data : null;
   /** 正式环境是 App 首页同一来源的进行中作业数；测试环境是任务目录的种类数，不是正在跑的任务。 */
   const jobsName = appData?.sourceEnvironment === "SANDBOX" ? "任务种类数" : "进行中作业数";
@@ -665,7 +667,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         <AppNumber label={<>{shown ? "累计已发放 · App 显示" : "累计已发放 · 设定值"}<Explain label="累计已发放的单位" content={shown ? APP_PAID_NOTE : PAID_UNIT_NOTE} /></>}
           value={shown ? `$${centsAmount(shown.paidCents)}` : paid(values.homePaidCurrent)} sub={shown ? `设定值 ${paid(values.homePaidCurrent)}` : undefined} />
       </AppPreview>
-      <AppSample read={appDisplay} found={!!shown} fallback="设定值" />
+      <AppSample read={appDisplay} found={!!shown} fallback="设定值" onRetry={rereadApp} retryKey="h9-app-display-setting" />
       {growthChart("online")}
       {growthChart("paid")}
     </Panel>
@@ -705,7 +707,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           ? <AppNumber label="注册用户 · App 显示" value={count(appMembers)} unit="人" sub={members == null ? undefined : `按参数推算约 ${count(members)} 人`} />
           : <AppNumber label="注册用户 · 推算约" value={members == null ? "—" : count(members)} unit={members == null ? undefined : "人"} empty={members == null} />}
       </AppPreview>
-      <AppSample read={appDisplay} found={appMembers != null} fallback="推算" />
+      <AppSample read={appDisplay} found={appMembers != null} fallback="推算" onRetry={rereadApp} retryKey="h9-app-display-estimate" />
       <div className="h9-chart">
         <p className="h9-chart-title">接下来 30 天</p>
         <TrendLines label="接下来 30 天注册人数推算" ticks={DAY_LABELS} height={140} format={(value) => `${count(value)} 人`} axisFormat={axisShort("人")}
@@ -759,7 +761,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
             : appJobs === null ? JOBS_REASON[jobsReason ?? ""] ?? "原因不明" : undefined} />
       </AppPreview>
       {appDisplay.state === "loading" ? <p className="h9-chart-note">正在加载 App 显示的数…</p>
-        : appDisplay.state === "error" ? <p className="h9-chart-note">App 显示的数没读到<Explain label="失败原因" content={appDisplay.message} /></p>
+        : appDisplay.state === "error" ? <BlockState compact state="error" title="App 显示的数加载失败" detail={appDisplay.message} onRetry={rereadApp} retryKey="h9-app-display-jobs" />
           : appJobs === undefined ? <p className="h9-chart-note">App 显示的作业数现在没有</p>
             : <p className="h9-chart-note">{appJobs === null ? "App 显示的数读不到" : "App 显示的数"} · 取样 <ListTime value={appDisplay.data.capturedAt} />（{businessZone().label}）</p>}
     </Panel>
@@ -856,7 +858,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     {networkModule}
     {jobsModule}
     <div hidden={module !== "globe"} {...ids.panel("globe")}>
-      <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onSaved={next => {
+      <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onSaved={next => {
         setData(next); setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key))); setSaveError(null); setReadAt(Date.now());
       }} onRefresh={() => load("globe")} />
     </div>

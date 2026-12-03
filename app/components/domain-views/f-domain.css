@@ -910,6 +910,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f5-page .f5-recovery-time { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .f5-page .f5-recovery-actions { display: inline-flex; gap: 8px; }
 .f5-page .f5-recovery-error { grid-column: 2 / -1; color: var(--rd-danger); font-size: var(--rd-text-body); }
+.f5-page .f5-recovery-error[data-tone="warn"] { color: var(--rd-warn); }
 .f5-page .f5-recovery-zone { margin: 4px 0 0; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 
 /* 抽屉：这一笔是怎么来的 */
@@ -991,6 +992,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f1-page .f1-salary-table .f1-col-time { padding-left: 40px; }
 /* 加载更多失败：已有的行留着，原因写在按钮旁（ST-10）。 */
 .f1-page .f1-more-error { margin-right: 8px; color: var(--rd-danger); font-size: var(--rd-text-body); }
+.f1-page .f1-more-error[data-tone="warn"] { color: var(--rd-warn); }  /* 原操作仍未知、核对对不上：结果未知用橙黄，不用失败红（VS-107） */
 /* 修改框的关键信息两项一行，名称在上、值在下，铺满这一块（DT-27）；单数时最后一项占满一行。 */
 .rd-modal.f1-policy-confirm .rd-modal-body .rd-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 .rd-modal.f1-policy-confirm .rd-fact { grid-template-columns: minmax(0, 1fr); gap: 2px; }

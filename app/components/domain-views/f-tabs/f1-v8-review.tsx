@@ -8,11 +8,11 @@ import { useState } from "react";
 import { CircleCheck, CircleHelp, Hourglass, UserCheck } from "lucide-react";
 import { BlockState, Button, Cell, Panel, StatusTag, Table, TableLoading, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
-import { displayAdminError } from "@/lib/admin/error-messages";
 import { fmtNum } from "@/lib/format";
 import type { FViewCtx } from "./types";
 import type { F1VRankRow } from "@/lib/admin/f1-client";
 import type { F1V8Candidate, F1V8ReviewState } from "./f1-rank-types";
+import { fQueryLine, type FQueryLine } from "./f-recovery-state";
 
 const num = (raw: string) => /^\d+$/.test(raw.trim()) ? fmtNum(Number(raw)) : raw.trim() || "—";
 
@@ -25,7 +25,7 @@ export function F1V8Review({ ctx, state, v8, canApprove, onApprove }: {
 }) {
   const rows = state.items;
   /** 查询原操作没成功：原因常显在这一格（OP-82、ST-57），下次查询前清掉。 */
-  const [queryErrors, setQueryErrors] = useState<Record<string, string>>({});
+  const [queryErrors, setQueryErrors] = useState<Record<string, FQueryLine | undefined>>({});
   const unknownOverrides = new Map(ctx.f1Proposals.flatMap(row => !row.ticket && row.fingerprint.startsWith("f-vrank-override:")
     ? [[row.fingerprint.slice("f-vrank-override:".length), row.spec?.command] as const] : []));
   const sent = rows.filter((row) => row.pendingV8Proposal).length;
@@ -69,10 +69,10 @@ export function F1V8Review({ ctx, state, v8, canApprove, onApprove }: {
                         ? <Button size="sm" onClick={() => onApprove(row, true)}>查看原操作</Button>
                         : <>
                           <Button size="sm" onClick={() => {
-                            setQueryErrors(all => ({ ...all, [row.userId]: "" }));
-                            void ctx.recoverF1(`f-vrank-override:${row.userId}`, "query").catch(error => setQueryErrors(all => ({ ...all, [row.userId]: displayAdminError(error) })));
+                            setQueryErrors(all => ({ ...all, [row.userId]: undefined }));
+                            void ctx.recoverF1(`f-vrank-override:${row.userId}`, "query").catch(error => setQueryErrors(all => ({ ...all, [row.userId]: fQueryLine(error) })));
                           }}>查询原操作</Button>
-                          {queryErrors[row.userId] && <span className="f1-more-error" role="alert">查询没有成功：{queryErrors[row.userId]}</span>}
+                          {queryErrors[row.userId] && <span className="f1-more-error" data-tone={queryErrors[row.userId]!.tone} role="alert">{queryErrors[row.userId]!.text}</span>}
                         </>} />
                     : row.pendingV8Proposal
                     ? <Cell main={<StatusTag tone="progress" icon={Hourglass}>待审批</StatusTag>}

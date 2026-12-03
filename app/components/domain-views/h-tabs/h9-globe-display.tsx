@@ -6,7 +6,7 @@
  */
 import { useEffect, useState, type RefObject } from "react";
 import { Globe2, RefreshCw } from "lucide-react";
-import { Button, Change, Explain, Fact, Field, ListTime, Notice, NumberInput, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
+import { BlockState, Button, Change, Explain, Fact, Field, ListTime, Notice, NumberInput, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { parseGlobeDisplay, type GlobeDisplayConfig } from "@/lib/admin/globe-display-config";
 import { prepareH9PublicStats, updateH9PublicStats, type H9PublicStatsOverview } from "@/lib/admin/h9-client";
 import { pendingH9Command, type H9Command } from "@/lib/admin/h9-command";
@@ -43,10 +43,12 @@ function draftsFrom(config: GlobeDisplayConfig): Draft {
     centers: config.centers.map(center => ({ id: center.id, sharePct: shareText(config, center), latencyMs: String(center.latencyMs) })) } as Draft;
 }
 
-export function H9GlobeDisplay({ ctx, data, appDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue }: {
+export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue }: {
   ctx: HCtx; data: H9PublicStatsOverview; refreshing: boolean; onSaved: (next: H9PublicStatsOverview) => void;
   /** App 此刻显示的数：各中心在线节点由服务端按 App 同一算法分好，这里只照写。 */
   appDisplay: AppDisplayRead;
+  /** 只重读 App 显示的数，不重读主配置。 */
+  onRetryAppDisplay: () => void;
   blocked: boolean; ready: RefObject<boolean>; onPending: () => void;
   onRefresh: () => Promise<H9PublicStatsOverview | undefined>;
   /** 保存没得到明确结果时交给页面，写进页面上方的提醒。 */
@@ -155,7 +157,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, refreshing, blocked, rea
   const nodesTotal = centerNodes && app?.homeDisplay ? app.homeDisplay.onlineDevices : null;
   const nodesReason = app?.unavailable.find(item => item.field === "centerNodes[].onlineNodes")?.reason;
   const nodesNote = appDisplay.state === "loading" ? "正在加载 App 显示的在线节点…"
-    : appDisplay.state === "error" ? <>App 显示的在线节点没读到<Explain label="失败原因" content={appDisplay.message} /></>
+    : appDisplay.state === "error" ? undefined
       : app!.centerNodesSource === undefined ? "各中心的在线节点现在没有"
         : nodesTotal == null ? `App 显示的在线节点读不到：${CENTER_REASON[nodesReason ?? ""] ?? "原因不明"}`
           : <>App 显示的在线节点 · 取样 <ListTime value={app!.capturedAt} />（{businessZone().label}）{app!.sourceEnvironment === "SANDBOX" ? " · 测试环境" : ""}</>;
@@ -209,7 +211,9 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, refreshing, blocked, rea
             </Tr>
           </tbody>
         </Table>
-        <p className="h9-chart-note">{nodesNote}</p>
+        {appDisplay.state === "error"
+          ? <BlockState compact state="error" title="App 显示的在线节点加载失败" detail={appDisplay.message} onRetry={onRetryAppDisplay} retryKey="h9-app-display-globe" />
+          : <p className="h9-chart-note">{nodesNote}</p>}
         <p className="h9-band-rule">占比 0–100%、最多两位小数，8 个中心合计 100%；基础延迟 0–60,000 的整数毫秒。</p>
         {!next && !shareError && <Notice tone="warn">请检查填写范围、整数要求以及上下限顺序。</Notice>}
       </>}
