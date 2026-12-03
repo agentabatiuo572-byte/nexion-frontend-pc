@@ -702,7 +702,7 @@ export function d1CommandObject(path: string, body = "", related?: D1RelatedObje
   const [route, query = ""] = path.split("?");
   const params = new URLSearchParams(query);
   const parsed = body ? commandBody(body) : {};
-  if (SOURCE_WRITES.has(route)) {
+  if (SOURCE_WRITES.has(route) || (route === "/cregis/review-cases" && params.get("lowAmount") === "true")) {
     const source = related && "sourceId" in related ? related : parsed;
     if (source.sourceType && source.sourceId) return `/cregis/exception-source/${source.sourceType}/${source.sourceId}`;
   }
@@ -778,8 +778,10 @@ function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1R
   if (!isExplicitRejection({ status: code, reasonCode: message })) return false;
   // CregisDepositReviewService throws these before mutation or inside the rolled-back review transaction.
   if (code === 400) return message === "CREGIS_REVIEW_REASON_REQUIRED" || (operation === "review-propose"
-    ? message === "CREGIS_REVIEW_EVIDENCE_INVALID" : message === "CREGIS_REVIEW_REQUEST_INVALID");
+    ? message === "CREGIS_REVIEW_EVIDENCE_INVALID" || message === "CREGIS_REVIEW_REQUEST_INVALID" : message === "CREGIS_REVIEW_REQUEST_INVALID");
+  if (code === 403 && message === "CREGIS_REVIEW_MAKER_FINANCE_REQUIRED") return true;
   return code === 409 && (message === "CREGIS_REVIEW_EVIDENCE_CHANGED" || message === "CREGIS_REVIEW_EVENT_CHANGED"
+    || message === "CREGIS_EXCEPTION_SOURCE_OCCUPIED" || message === "CREGIS_LOW_AMOUNT_REVIEW_INELIGIBLE" || message === "OBJECT_LOCKED_BY_A2"
     || (operation === "review-propose" ? message === "CREGIS_REVIEW_CASE_EXISTS" : message === "CREGIS_REVIEW_VERSION_CHANGED"));
 }
 
