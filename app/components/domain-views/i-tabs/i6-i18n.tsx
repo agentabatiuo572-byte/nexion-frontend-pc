@@ -2021,7 +2021,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           };
         }
         rebuildLabel = "按最新的重新填写";
-        note = "保存会用你填的整份内容替换现在的草稿；别人改的要留，先在编辑框里补上。";
+        note = "按最新的重新填写：别人改的会留下，只换上你改过的项；同一项两人都改了以你填的为准。理由要重新填。";
       } else if (op.startsWith("i7_course_") || ["course-publish", "version-publish", "version-rollback"].includes(op)) {
         const adjust = op === "i7_course_reward_adjust";
         const firstPublish = op === "i7_course_first_publish" || op === "course-publish";

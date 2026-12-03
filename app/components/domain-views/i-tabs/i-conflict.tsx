@@ -84,7 +84,7 @@ export function IConflictModal({ review, subject, lead = "别人先改了，这�
               ? <Notice tone="warn">{gone}</Notice>
               : rows.length > 0 && <>
                 <p className="i-conflict-sum">{shown.length > 0 ? <><b>{shown.length} 项不一样</b>{same > 0 && `，另有 ${same} 项相同没列出`}</> : "逐项比过，两边一样。"}</p>
-                {shown.length > 0 && <Table label="最新的和你的对照" className="i-conflict-table">
+                {shown.length > 0 && <Table label={`${columns[0]}和${columns[1]}对照`} className="i-conflict-table">
                   <thead><tr><Th>项目</Th>{head(0)}{head(1)}</tr></thead>
                   <tbody>
                     {shown.map((row, index) => <Fragment key={`${row.group ?? ""}:${row.label}:${row.hint ?? ""}`}>
