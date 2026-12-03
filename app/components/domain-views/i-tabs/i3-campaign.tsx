@@ -1453,8 +1453,8 @@ function capPreview(tier: TierK, now: string, value: string): ReactNode {
   const current = Number(now);
   if (!value || !Number.isInteger(next) || !Number.isFinite(current)) return undefined;
   const name = `${TIER[tier].label}优先级`;
-  if (next < current) return `调低到 ${next} 条：每位用户的${name}通知只留最新 ${next} 条，多出的在批准执行时删除。`;
-  if (next > current) return `调高到 ${next} 条：每位用户的${name}通知以后最多留 ${next} 条，已经删掉的不会恢复。`;
+  if (next < current) return `调低到 ${next} 条：每位用户的${name}通知（收益通知另算）只留最新 ${next} 条，多出的在批准执行时删除。`;
+  if (next > current) return `调高到 ${next} 条：每位用户的${name}通知（收益通知另算）以后最多留 ${next} 条，已经删掉的不会恢复。`;
   return "和现在一样，提交会被拒绝。";
 }
 

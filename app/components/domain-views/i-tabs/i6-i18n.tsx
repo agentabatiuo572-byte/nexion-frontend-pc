@@ -1318,7 +1318,9 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
         }, reason), (result) => {
           const repairedCount = result.repairedCount
             ?? Number(issue.samples.includes(messageKey) && !result.samples.includes(messageKey));
-          return `${issueName(issue)} ${repairedCount} 处已修复 · 重新检查后确认`;
+          // 已有线上版本时后端按线上版本计数，修复存成草稿要发布后才生效，这时计数恒为 0。
+          return repairedCount > 0 ? `${issueName(issue)} ${repairedCount} 处已修复 · 重新检查后确认`
+            : `${issueName(issue)} 已存为草稿，发布后修复生效`;
         }).then(() => setCopyEditor(null));
       },
     });
