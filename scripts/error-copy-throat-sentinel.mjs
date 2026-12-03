@@ -203,7 +203,7 @@ function preparedText(expr) {
   if (!ts.isCallExpression(expr) || !ts.isIdentifier(expr.expression)) return false;
   const imported = namedImport(expr.expression.text, expr.getSourceFile());
   return imported?.from === "lib/admin/error-messages"
-    && ["displayAdminError", "displayAdminReadError", "formatAdminApiError"].includes(imported.name);
+    && ["displayAdminError", "displayAdminReadError"].includes(imported.name);
 }
 
 function resultHasPreparedMessage(receiver) {
@@ -233,6 +233,17 @@ function sameIdentifier(left, right) {
   return !!left && !!right && ts.isIdentifier(left) && ts.isIdentifier(right) && left.text === right.text;
 }
 
+function receiptMessageIsPrepared(expr) {
+  // A stored rejection uses `receipt && h4ReceiptRejection(receipt)` in the recovery list.
+  if (expr && ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) expr = expr.right;
+  if (!expr || !ts.isCallExpression(expr) || !ts.isIdentifier(expr.expression)) return;
+  const imported = namedImport(expr.expression.text, expr.getSourceFile());
+  if (imported?.from !== "lib/admin/h4-mutations" || imported.name !== "h4ReceiptRejection") return;
+  const results = returnsFrom(valueOf(expr.expression)).filter(Boolean);
+  return results.length > 0 && results.every((result) => ts.isNewExpression(result)
+    && calledName(result.expression) === "PendingConfirmRejected" && preparedText(result.arguments?.[0]));
+}
+
 function isPendingReceiptMessage(receiver) {
   const fn = ancestor(receiver, ts.isFunctionLike);
   const owner = fn?.parent;
@@ -251,13 +262,7 @@ function isPendingReceiptMessage(receiver) {
   const callsArePrepared = references.every((reference) => {
     const call = reference.parent;
     const argument = ts.isCallExpression(call) && call.expression === reference && call.arguments[index];
-    const init = argument && ts.isIdentifier(argument) && valueOf(argument);
-    if (!init || !ts.isCallExpression(init) || !ts.isIdentifier(init.expression)) return false;
-    const imported = namedImport(init.expression.text, init.getSourceFile());
-    if (imported?.from !== "lib/admin/h4-mutations" || imported.name !== "h4ReceiptRejection") return false;
-    const results = returnsFrom(valueOf(init.expression)).filter(Boolean);
-    return results.length > 0 && results.every((result) => ts.isNewExpression(result)
-      && calledName(result.expression) === "PendingConfirmRejected" && preparedText(result.arguments?.[0]));
+    return argument && ts.isIdentifier(argument) && receiptMessageIsPrepared(valueOf(argument)) === true;
   });
   return references.length > 0 && callsArePrepared;
 }
@@ -281,6 +286,31 @@ function messageReceiver(expr) {
   if (ts.isPropertyAccessExpression(expr) && expr.name.text === "message" && ts.isIdentifier(expr.expression)) {
     return expr.expression;
   }
+  if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) && expr.arguments.length) {
+    const imported = namedImport(expr.expression.text, expr.getSourceFile());
+    if (imported?.from === "lib/admin/error-messages" && imported.name === "formatAdminApiError") {
+      // This transport formatter can return the original string unchanged.
+      return messageReceiver(expr.arguments[0]);
+    }
+  }
+}
+
+function rendersUnpreparedReceipt(expr) {
+  if (ts.isParenthesizedExpression(expr)) return rendersUnpreparedReceipt(expr.expression);
+  if (ts.isConditionalExpression(expr)) {
+    return rendersUnpreparedReceipt(expr.whenTrue) || rendersUnpreparedReceipt(expr.whenFalse);
+  }
+  if (ts.isBinaryExpression(expr)) {
+    const operator = expr.operatorToken.kind;
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken) return rendersUnpreparedReceipt(expr.right);
+    if ([ts.SyntaxKind.QuestionQuestionToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.PlusToken].includes(operator)) {
+      return rendersUnpreparedReceipt(expr.left) || rendersUnpreparedReceipt(expr.right);
+    }
+    return false;
+  }
+  if (ts.isTemplateExpression(expr)) return expr.templateSpans.some(({ expression }) => rendersUnpreparedReceipt(expression));
+  const receiver = messageReceiver(expr);
+  return !!receiver && receiptMessageIsPrepared(valueOf(receiver)) === false;
 }
 
 function checksErrorInstance(expr) {
@@ -315,9 +345,14 @@ function checkMessageFlows(rel, tree, lines) {
       const ternaryReceiver = ts.isConditionalExpression(argument) && checksErrorInstance(argument.condition)
         && messageReceiver(argument.whenTrue);
       if (ternaryReceiver && sameIdentifier(ternaryReceiver, argument.condition.left)
-        || receiver && !resultHasPreparedMessage(receiver) && !isPendingReceiptMessage(receiver) && !isFinalRecoveryNarrative(receiver)) {
+        || receiver && !resultHasPreparedMessage(receiver) && receiptMessageIsPrepared(valueOf(receiver)) !== true
+        && !isPendingReceiptMessage(receiver) && !isFinalRecoveryNarrative(receiver)) {
         report("C 裸 message 上屏", node, "未过展示边界,改用 displayAdminError(x)");
       }
+    }
+    if (ts.isJsxExpression(node) && node.expression && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))
+      && rendersUnpreparedReceipt(node.expression)) {
+      report("C 裸 message 上屏", node, "回执消息直接渲染,改用 displayAdminError(x)");
     }
     if (ts.isConditionalExpression(node) && checksErrorInstance(node.condition) && /\.message\b/.test(node.whenTrue.getText(tree))
       && ts.isStringLiteral(node.whenFalse) && /^[A-Z][A-Z0-9_]*$/.test(node.whenFalse.text)
