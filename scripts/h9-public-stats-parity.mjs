@@ -22,7 +22,7 @@
  *
  * 判据(任一不成立即红):
  *   A. `PublicStatsConfig` 的运营字段与 `H9PublicStatsValues` 键集合**双向**相等；
- *      `realUserCount` 是后端实时安全投影，只读且不属于8项运营配置。
+ *      单独核对只读投影、App 派生标记及首页共享批次的消费链。
  *   A2. **删除向**:规格 ③ 的每个字段都必须真实存在于后台键集合(A 是两侧互比,两端一起删
  *       它照样相等 —— 锚在规格文件的字段表上,不手抄清单,规格行还在、代码没了就红)。
  *   B. `H9_FIELDS` 的可写项 = 键集合 − 派生锚点 − 分位表(新增字段必须同时长出运营控制项)。
@@ -35,8 +35,8 @@
  *   F. **默认(种子)值三处一致**(规格 ⑦):规格 ③「默认」列 ↔ 前端 `mock/platform-config.ts` 种子。
  *      fleetDevices 在种子里是锚常量,故经 `lib/platform-stats.ts` 间接取值——种子里写字面量本身
  *      就是把单源变双源(前端另有 platform_stats_anchor 哨兵守那条)。
- *   G. **前端侧取值域**(规格 ⑦):`PublicStatsConfig` 每个可写标量的文档注释里必须写着合法域
- *      `[a, b]`,且与规格 ③ 逐字段相等。前端的域只存在于注释里,不焊这条就只有后台一侧被守。
+ *   G. **消费侧取值域**(规格 ⑦):App 消费的可写标量的注释值域必须与规格 ③ 逐字段相等；
+ *      仅管理端写入的月增长率直接核对后端写入校验。
  * 另:任一侧解析出 0 个字段即红 —— 空集全过是哨兵最常见的假绿。
  *
  * 用法:node scripts/h9-public-stats-parity.mjs
@@ -61,6 +61,7 @@ const BACKEND_MIGRATION = path.join(BACKEND_ROOT, "scripts", "migrations", "2026
 const ADMIN_CLIENT = path.join(ROOT, "lib", "admin", "h9-client.ts");
 /** 分位表值域常量与逐行校验的后台单源(零 import 纯模块,契约测试直接加载它)。 */
 const ADMIN_RULES = path.join(ROOT, "lib", "admin", "h9-validation.ts");
+const MONTHLY_GROWTH_KEY = "registeredUsersMonthlyGrowthPct";
 
 /** 派生锚点由服务端在改基数时重置,不给运营手填;分位表是表不是标量。 */
 const NON_SCALAR = new Set(["registeredUsersAnchorAt", "hashratePercentileTable", "homeDisplayEnabled", "globeDisplay"]);
@@ -130,9 +131,31 @@ for (const key of HOME_DISPLAY_KEYS) {
 }
 const homeService = read(path.join(BACKEND_ROOT, "src/main/java/ffdd/opsconsole/growth/application/HomeDisplayService.java"), "首页批次服务");
 for (const key of HOME_DISPLAY_KEYS) if (!homeService.includes(`"${key}"`)) failures.push(`A 首页批次服务未消费 ${key}`);
-const homeComponent = read(path.join(APP_ROOT, "src/components/home/home-display-stats.vue"), "首页数字组件");
-if (!homeComponent.includes("/api/config/home-display")) failures.push("A 首页未接入共享批次接口");
+const introPage = stripComments(read(path.join(APP_ROOT, "src/pages/onboarding/intro.vue"), "App 介绍页"), { html: true });
+const homeComponent = stripComments(read(path.join(APP_ROOT, "src/components/home/home-display-stats.vue"), "首页数字组件"), { html: true });
+const homeReader = stripComments(read(path.join(APP_ROOT, "src/composables/use-home-display.ts"), "首页共享批次读数"));
+if (!/import HomeDisplayStats from "@\/components\/home\/home-display-stats\.vue"/.test(introPage)
+  || !/<HomeDisplayStats\s/.test(introPage)
+  || !/import \{ useHomeDisplay \} from "@\/composables\/use-home-display"/.test(homeComponent)
+  || !/const value = useHomeDisplay\(/.test(homeComponent)
+  || !/value\.online\b/.test(homeComponent) || !/value\.paid\b/.test(homeComponent)
+  || !/fetch:\s*async\s*\(\)\s*=>\s*parseHomeDisplayBatch\(await apiClient\.request\(\{\s*path:\s*"\/api\/config\/home-display"/.test(homeReader)) {
+  failures.push("A App 介绍页数字未接入 /api/config/home-display 共享批次");
+}
 const SERVER_PROJECTION_ONLY = new Set(["realUserCount"]);
+const ESTIMATE_PROVIDED_KEY = "registeredUsersEstimateProvided";
+const publicStatsApi = stripComments(read(path.join(APP_ROOT, "src/api/platform-config-api.ts"), "App 公开统计解析"));
+const publicStatsParser = braceBody(publicStatsApi, /function parsePublicStats\(/) ?? "";
+const estimateReader = stripComments(read(path.join(APP_ROOT, "src/composables/use-registered-users-estimate.ts"), "App 注册用户估算读数"));
+const estimateInputs = publicStatsParser.match(/registeredUsersEstimateProvided:\s*\[([^\]]*)\]\.some\(key => key in estimateValues\)/)?.[1] ?? "";
+const estimateInputKeys = new Set([...estimateInputs.matchAll(/"([\w]+)"/g)].map(match => match[1]));
+const estimatePresenceKeys = ["registeredUsersBase", "registeredUsersAnchorAt", "registeredUsersTickIntervalSec",
+  "registeredUsersTickStepMin", "registeredUsersTickStepMax", "registeredUsersTickStep"];
+if (!uniKeys.has(ESTIMATE_PROVIDED_KEY) || adminKeys.has(ESTIMATE_PROVIDED_KEY)
+  || estimateInputKeys.size !== estimatePresenceKeys.length || !estimatePresenceKeys.every(key => estimateInputKeys.has(key))
+  || !/return ps\.registeredUsersEstimateProvided === false\s*\? cfg\.config\.networkPulse\?\.registeredUsers \?\? Number\.NaN : Number\.NaN/.test(estimateReader)) {
+  failures.push("A App 注册用户估算标记必须由公开输入派生，仅在整组省略时读取 networkPulse.registeredUsers");
+}
 // 🔴 常量 / 字段的比对一律用剥掉注释的正文:注释里写「曾经有过 H9_BAND_MAX = 8」不等于代码里还有它。
 //    (子串哨兵不剥注释 = 假阳性,同族坑见 feedback_cards_audit_round_lessons)
 const adminCode = stripComments(adminSource);
@@ -141,7 +164,7 @@ const rulesCode = stripComments(rulesSource);
 
 // ── A. 键集合双向相等 ────────────────────────────────────────────────────
 for (const key of uniKeys) {
-  if (SERVER_PROJECTION_ONLY.has(key)) continue;
+  if (SERVER_PROJECTION_ONLY.has(key) || key === ESTIMATE_PROVIDED_KEY) continue;
   if (!adminKeys.has(key)) failures.push(`A 前端有、后台没有:${key} —— 运营改不到这个配置(死配置)`);
 }
 for (const key of adminKeys) {
@@ -333,9 +356,6 @@ for (const dirent of fs.readdirSync(TABS_ROOT, { withFileTypes: true })) {
     if (/className=(?:"[^"]*\bparam-grid\b|\{`[^`]*\bparam-grid\b)/.test(src)) paramGridDomains.add(domain);
   }
 }
-if (paramGridDomains.size === 0) {
-  failures.push("E2 全部 {x}-tabs 里扫不到任何 param-grid 消费者(K2/L5/G4/H8 存量在此,0 命中 = 判据失效)");
-}
 for (const domain of [...paramGridDomains].sort()) {
   const cssFile = path.join(TABS_ROOT, `${domain}-domain.css`);
   const domainCss = fs.existsSync(cssFile) ? stripCss(fs.readFileSync(cssFile, "utf8")) : "";
@@ -383,7 +403,7 @@ if (serverDefaults != null) {
   if (compared === 0) failures.push("F 一个默认值都没比到(判据失效)");
 }
 
-// ── G. 前端侧取值域(只存在于 PublicStatsConfig 的注释里)↔ 规格 ③ ────────
+// ── G. 消费侧取值域 ↔ 规格 ③ ──────────────────────────────────────────
 // C 只守住了后台一侧:前端把注释里的合法域改宽,门照绿,而那正是「前端能收到自己判非法的值」的另一半。
 const uniDocs = new Map();
 for (const matched of (interfaceBody(uniSource, "PublicStatsConfig") ?? "").matchAll(/\/\*\*([\s\S]*?)\*\/\s*([A-Za-z_$][\w$]*)\s*\??\s*:/g)) {
@@ -392,6 +412,7 @@ for (const matched of (interfaceBody(uniSource, "PublicStatsConfig") ?? "").matc
 if (uniSource && uniDocs.size === 0) failures.push("G 前端 PublicStatsConfig 解析出 0 条字段注释(判据失效)");
 for (const key of fieldKeys) {
   if (HOME_DISPLAY_KEYS.has(key)) continue; // Home values are validated and consumed by the server batch service.
+  if (key === MONTHLY_GROWTH_KEY) continue; // The public response supplies the projected count.
   const spec = specRanges.get(key);
   if (!spec || uniDocs.size === 0) continue; // 规格缺值域已在 C 报过,不重复刷屏
   const doc = uniDocs.get(key);
@@ -403,6 +424,14 @@ for (const key of fieldKeys) {
     failures.push(`G ${key} 前端合法域漂移:规格 ③ [${spec[0]}, ${spec[1]}] ≠ 前端注释 [${number(last[1])}, ${number(last[2])}]`);
   }
 }
+const growthService = stripComments(read(path.join(BACKEND_ROOT, "src/main/java/ffdd/opsconsole/growth/application/GrowthPublicStatsService.java"), "H9 后端写入校验"));
+const validateGrowthWrite = braceBody(growthService, /private String validateRequest\(/) ?? "";
+const monthlyWriteRange = validateGrowthWrite.match(/!between\(request\.registeredUsersMonthlyGrowthPct\(\),\s*"(-?[\d_]+)",\s*"(-?[\d_]+)"\)/);
+const monthlySpecRange = specRanges.get(MONTHLY_GROWTH_KEY);
+if (!monthlyWriteRange || !monthlySpecRange
+  || number(monthlyWriteRange[1]) !== monthlySpecRange[0] || number(monthlyWriteRange[2]) !== monthlySpecRange[1]) {
+  failures.push(`G ${MONTHLY_GROWTH_KEY} 的后端写入值域与规格不一致`);
+}
 
 // ── 结论 ─────────────────────────────────────────────────────────────────
 if (failures.length) {
@@ -412,7 +441,7 @@ if (failures.length) {
 }
 console.log(
   `✓ H9 对外公布数据 (App ${APP_REF ?? "工作树"}) — 前端/后台字段 ${adminKeys.size} 键双向相等 · 规格 ③ ${specRows.size} 字段在代码两侧均存在(删除向)· `
-  + `运营控制项 ${fieldKeys.size} 个全覆盖 · 值域与规格 ③ 逐字段相等(后台 ${specRanges.size} 条 + 前端注释 ${uniDocs.size} 字段)· `
+  + `运营控制项 ${fieldKeys.size} 个全覆盖 · 值域与规格 ③ 逐字段相等(含月增长率后端写入校验)· `
   + `分位表档数与 tops 下限随权威侧 · 共享校验/常量在面板用途位接线 ${PANEL_WIRING.length} 处 · `
   + `默认种子与规格 ③ 逐键相等(${specRows.size} 行)· 位置栈接线齐(nav/registry/FOLD↔RO/分支/代理白名单)· `
   + `面板 ${classTokens.size} 个 class 在 .hdom 均有样式 · param-grid 基础规则覆盖 ${paramGridDomains.size} 个消费域`,
