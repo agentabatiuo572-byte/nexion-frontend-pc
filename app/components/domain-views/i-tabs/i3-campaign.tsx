@@ -622,7 +622,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
     effect: <StatusTag tone="progress" filled explain="另一位超级管理员在「操作记录与审批」批准后才执行；批准前上限不变。">批准后生效</StatusTag>,
     completionCopy: "另一位超级管理员在「操作记录与审批」批准后执行；批准前上限不变。",
     statedBrief: {
-      impact: "批准执行时，按各档上限（这一档用新值）把所有用户的通知清理一遍，不只这一档：没锁定的档位超出上限的旧通知立刻删除，低优先级超过 48 小时的也删，未读的也删。",
+      impact: "批准执行时，按各档上限（这一档用新值）把所有用户的通知清理一遍，不只这一档：没锁定的档位超出上限的旧通知立刻删除，低优先级超过 48 小时的也删，未读的也删。收益通知不按档位上限删：收益到账每人另外只留最新 30 条，收益提醒也不按 48 小时删。",
       check: "会删多少条这页读不到。",
     },
     facts: (
