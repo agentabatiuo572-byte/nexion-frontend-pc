@@ -8,6 +8,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import { SupportAvatar } from "../m-tabs/support-avatar";
+import { useAdvisorScope } from "../advisor-scope";
 
 /** D1 四个列表和四个抽屉共用的用户格、专属客服列和抽屉用户块（B178），USDT 异常处理也用（B179）。键不存在 = 旧后端，照旧只写用户号。
  *  unreadable：这一行的用户信息读出来不对，只剩系统编号（cregis-exceptions.ts），照旧后端的样子写编号，旁边说一句没读到。 */
@@ -32,11 +33,13 @@ function UserAvatar({ row, size }: { row: D1UserRow; size: number }) {
 const hasAdvisor = (rows: readonly D1UserIdentity[]) => rows.some((row) => row.supportAdvisorName !== undefined);
 
 /** 列表读取时行会先清空：沿用上一次有行时的结论，表头不在每次刷新、筛选、翻页时少一列再多一列。
- *  false：旧后端，不出这一列；"name"：只给客服名字（B178、B179）；"account"：名字带客服账号（B181），表头问号多说一句账号。 */
+ *  false：旧后端，不出这一列；"name"：只给客服名字（B178、B179）；"account"：名字带客服账号（B181），表头问号多说一句账号。
+ *  本人范围的客服，列表里都是自己的客户，不出这一列（F10，同 D2）；主管照出。 */
 export function useAdvisorColumn(rows: readonly D1UserIdentity[]) {
+  const { scope } = useAdvisorScope();
   const shown = useRef<false | "name" | "account">(false);
   if (rows.length) shown.current = !hasAdvisor(rows) ? false : rows.some((row) => row.supportAdvisorAccount !== undefined) ? "account" : "name";
-  return shown.current;
+  return scope === "personal" ? false : shown.current;
 }
 
 /** 列表用户格：头像 + 昵称（主）/ 用户编码（次，等宽，能进用户详情时可点，同 D2）。row 为 null：这一行没有用户，写弱化的「—」。 */
@@ -78,6 +81,8 @@ export function D1UserText({ row }: { row: D1UserRow }) {
 
 /** 抽屉用户块：标题行右侧「查看用户详情」（VS-06），头像 + 昵称 / 用户编码 / 专属客服（单起一行：标签弱、名字正文色、账号弱，ST-76）。 */
 export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
+  // 本人范围的客服不写专属客服这一行（同列表）。
+  const { scope } = useAdvisorScope();
   return <section className="d1-user-block" aria-label="用户">
     <div className="d1-user-block-head">
       <h3 className="d1-user-block-title">用户</h3>
@@ -92,7 +97,7 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
         <span className="d1-user-block-text">{nickOf(row) ? operatorNicknameText(nickOf(row)!) : <NoNick />}
           <span className="d1-user-block-sub"><span data-mono>{row.userNo}</span>
             {/* 专属客服在编码下面单起一行，放在同一个第二行块里（不是并排的独立块）；名字折行时留在标签右边。 */}
-            {row.supportAdvisorName !== undefined && <span className="d1-user-block-advisor">{row.supportAdvisorName
+            {scope !== "personal" && row.supportAdvisorName !== undefined && <span className="d1-user-block-advisor">{row.supportAdvisorName
               ? <><span className="d1-user-block-label">专属客服</span><AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></>
               : <AdvisorNone />}</span>}</span>
         </span>

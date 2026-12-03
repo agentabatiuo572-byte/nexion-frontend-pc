@@ -21,7 +21,7 @@ import { PromotionRefundImpact } from "../promotion-refund-impact";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
-import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem } from "../advisor-scope";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope } from "../advisor-scope";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
@@ -158,6 +158,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const [releasing, setReleasing] = useState<E4PendingCommand | null>(null);
   const [closing, setClosing] = useState<E4PendingCommand | null>(null);
   const columns = useTableColumns("e4-orders", ORDER_COLUMNS);
+  const { scope } = useAdvisorScope();
   // 下单日期和专属客服（B216）：放「更多筛选」，点「查询」才生效；普通客服不显示专属客服（B215）。
   const { e4Scope: orderScope, e4Advisors } = ctx;
   const { showAdvisor, delivered, options: advisorOptions, retry: retryAdvisorOptions } = e4Advisors;
@@ -194,9 +195,10 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const activeAmount = activeMicro === null ? null : `${activeMicro / BigInt(1000000)}.${String(activeMicro % BigInt(1000000)).padStart(6, "0")}`;
   // 当前页有一行带专属客服的键就是新后端（B182），整列出现，列选择里才有这一项；旧后端整列不出（同 D2）。
   // 读取失败时行会清空：沿用上一次有行时的结论，表头不忽多忽少（同 D1）。
+  // 本人范围的客服，列表里都是自己的客户，不出专属客服列，列选择里也不列（F10，同 D2）；主管照出。
   const advisorSeen = useRef(false);
   if (orders.length) advisorSeen.current = orders.some((order) => order.supportAdvisorName !== undefined);
-  const advisorData = advisorSeen.current;
+  const advisorData = scope !== "personal" && advisorSeen.current;
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const pickerColumns = { ...columns, all: columns.all.filter((column) => column.key !== "advisor" || advisorData) };
   const tableColumns = ORDER_COLUMNS.filter((column) => columns.isVisible(column.key) && (column.key !== "advisor" || advisorData)).length;
@@ -390,6 +392,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
 
 function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   const reach = useReach();
+  const { scope } = useAdvisorScope();
   const [infoOpen, setInfoOpen] = useState(false);
   const { orders, selOrder, e4Detail, e4DetailLoading, e4DetailError, canWriteE4, canRefundE4, openActionConfirm, toast } = ctx;
   const o = selOrder && (orders.find((order) => order.id === selOrder.id) ?? selOrder);
@@ -628,8 +631,8 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           <Fact k="托管机房标签">{o.dc}</Fact>
           <Fact k="下单时间">{o.orderedAt ? <span title={formatBusinessTimeFull(o.orderedAt, "") || undefined}>{formatBusinessTimeCompact(o.orderedAt, "—")}（{businessZone().label}）</span> : "—"}</Fact>
           {e4Detail && !finalized && !refundableState && <Fact k="兑付覆盖率">{coverageText}</Fact>}
-          {/* 专属客服（B182）不回答「这单下一步做什么」，不进判断要点（DP-16）；旧后端没有这两个键时不写。 */}
-          {o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount
+          {/* 专属客服（B182）不回答「这单下一步做什么」，不进判断要点（DP-16）；旧后端没有这两个键时不写；本人范围的客服不写（同列表）。 */}
+          {scope !== "personal" && o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount
             ? <AdvisorName name={o.supportAdvisorName ?? ""} account={o.supportAdvisorAccount} />
             : <span className="rd-weak">暂无专属客服</span>}</Fact>}
         </Facts>
