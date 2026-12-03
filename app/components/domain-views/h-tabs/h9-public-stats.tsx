@@ -295,6 +295,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   };
   const dirty = scalarModuleDirty(module);
   const dirtyModules = MODULES.filter(({ id }) => id === "rank" ? rankDirty : id === "globe" ? globeDirty : scalarModuleDirty(id));
+  const currentModuleDirty = dirtyModules.some(({ id }) => id === module);
   const otherModulesDirty = dirtyModules.some(({ id }) => id !== module);
   const leave = useLeaveGuard(canWrite && dirtyModules.length > 0, () => {
     if (data) setEditor(reconcileH9Editor(null, data.values, H9_FIELDS.map(field => field.key)));
@@ -588,10 +589,11 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     description={otherModulesDirty ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined}
     discardName={otherModulesDirty ? "放弃改动并离开" : undefined}
     saveBlocked={standaloneEditor ? standaloneEditor.current?.saveBlocked : saveBlock}
-    onSave={otherModulesDirty ? undefined : afterSaved => {
-      if (standaloneEditor) standaloneEditor.current?.save(afterSaved);
-      else save(undefined, afterSaved);
-    }} />;
+    onSave={currentModuleDirty ? afterSaved => {
+      const resume = otherModulesDirty ? undefined : afterSaved;
+      if (standaloneEditor) standaloneEditor.current?.save(resume);
+      else save(undefined, resume);
+    } : undefined} />;
 
   if (!data || !drafts) {
     return <div className="h9-page">
