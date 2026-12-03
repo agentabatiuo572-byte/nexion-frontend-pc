@@ -13,7 +13,7 @@ import type { StateTone } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { CregisStatus } from "./cregis-status";
+import { CregisDepositHistory, CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
 import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
@@ -50,6 +50,8 @@ import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
+import { getSupportReaderGuide } from "@/lib/admin/page-guides";
 
 const depositChannelText = (value: string) => ({vietqr:"银行卡支付",bank:"银行转账",card:"国际卡刷卡",trc20:"USDT（TRC20）",bep20:"USDT（BEP20）",erc20:"USDT（ERC20）",hdpay:"银行卡支付",cregis:"USDT 链上充值"} as Record<string,string>)[value.toLowerCase()] ?? value;
 const FLOW_TABS = [
@@ -59,6 +61,8 @@ const FLOW_TABS = [
   ["abnormal", "异常"],
 ] as const;
 const FLOW_SIZES = [10, 20, 50] as const;
+/** 客服只读打开时页头写他能做的事，不提处理（PG-14、B215）。 */
+const SUPPORT_SUMMARY = "查看客户的订单付款和充值记录。";
 
 const time = (value?: string | null) => formatBusinessTimeCompact(value, "—");
 
@@ -208,8 +212,10 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
   const isSuper = session?.role === "superadmin" || session?.role === "super";
-  const canRead = isSuper || authorities.includes("finance_d1_read");
-  const canWriteAny = isSuper || ["finance_d1_fx_manage", "finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile", "finance_d1_bank_config_manage"].some(code => authorities.includes(code));
+  const { scope, d1, d1d2ReadOnly: scoped, advisorFilter } = useAdvisorScope();
+  const canRead = d1.orderPayments || (!scoped && isSuper);
+  const advisors = useAdvisorOptions(canRead && advisorFilter.canReadOptions, advisorFilter.d1, advisorFilter.allowUnbound);
+  const canWriteAny = !scoped && (isSuper || ["finance_d1_fx_manage", "finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile", "finance_d1_bank_config_manage"].some(code => authorities.includes(code)));
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
@@ -222,10 +228,15 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     activity: (lines: D1Activity) => setActivity(current => current[key].join("|") === lines.join("|") ? current : { ...current, [key]: lines }),
   }])) as Record<D1Section, { count: (count: D1Count) => void; activity: (lines: D1Activity) => void }>, []);
   const select = (next: D1Section) => { setSection(next); writeParams({ tab: next }); };
+  useEffect(() => {
+    if (!canRead) return;
+    if (readParam("tab") !== null && !readParam("tab", D1_SECTIONS)) writeParams({ tab: section });
+    if (scoped) writeParams({ sub: null });
+  }, [canRead, scoped, section]);
 
   if (!canRead) {
     return <>
-      <PageHeader pageId="D1" title="充值与收款对账" summary="核对订单付款和充值，处理没对上的钱。" />
+      <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"} />
       <BlockState state="denied" title="无权限访问" detail="这个账号没有这页的读取权限，需要时联系超级管理员。" />
     </>;
   }
@@ -261,30 +272,33 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const crossRows = D1_SECTIONS.filter(key => key !== section && activity[key].length > 0).map(key => ({ section: key, lines: activity[key] }));
 
   return <>
-    <PageHeader pageId="D1" title="充值与收款对账" summary="核对订单付款和充值，处理没对上的钱。"
+    <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
+      guideContent={scope ? getSupportReaderGuide("D1") : undefined}
       meta={<span className="rd-toolbar">
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
-      readOnly={canWriteAny ? undefined : "没有修改权限时，这页只能查看。"} />
-    {conclusion}
-    <CrossAreaNotice rows={crossRows} onGo={select} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "没有修改权限时，这页只能查看。"} />
+    {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
+    {!scoped && conclusion}
+    {!scoped && <CrossAreaNotice rows={crossRows} onGo={select} />}
     <PageTabs ids={tabIds} label="充值与收款对账分区" value={section} onChange={select}
-      items={D1_SECTIONS.map(key => ({ value: key, count: countText(counts[key]),
+      items={D1_SECTIONS.map(key => ({ value: key, count: scoped ? undefined : countText(counts[key]),
         // 有未解除告警时页签上标出来；告警不加进数字（产品已定，告警可能和异常是同一件事）。
-        label: key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
+        // 客服视图的这两区只有列表：充值流水没有对账，USDT 只有入金记录（B215）。
+        label: scoped && key === "ledger" ? "充值流水" : key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
     <div {...tabIds.panel("payments")} hidden={section !== "payments"} className="rd-tab-pane">
-      <D1OrderPayments ctx={ctx} onCount={report.payments.count} onActivity={report.payments.activity} onUnconfigured={setUnconfiguredFees} reloadTick={reloadTick} />
+      <D1OrderPayments ctx={ctx} advisors={advisors} onCount={report.payments.count} onActivity={report.payments.activity} onUnconfigured={setUnconfiguredFees} reloadTick={reloadTick} />
     </div>
-    <RechargeAreas ctx={ctx} section={section} tabIds={tabIds} onGo={select} reloadTick={reloadTick}
+    <RechargeAreas ctx={ctx} advisors={advisors} section={section} tabIds={tabIds} onGo={select} reloadTick={reloadTick}
       onBankCount={report.bank.count} onBankActivity={report.bank.activity}
       onLedgerCount={report.ledger.count} onLedgerActivity={report.ledger.activity}
-      usdt={<CregisStatus ctx={ctx} onCount={report.usdt.count} onActivity={report.usdt.activity} onAlert={setUsdtAlert} reloadTick={reloadTick} />} />
+      usdt={scoped ? <CregisDepositHistory advisors={advisors} reloadKey={reloadTick} /> : <CregisStatus ctx={ctx} advisors={advisors} onCount={report.usdt.count} onActivity={report.usdt.activity} onAlert={setUsdtAlert} reloadTick={reloadTick} />} />
   </>;
 }
 
 type TabIdsLike = ReturnType<typeof useTabIds>;
 
-function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, onBankActivity, onLedgerCount, onLedgerActivity, usdt: usdtArea }: {
-  ctx: DCtx; section: D1Section; tabIds: TabIdsLike; onGo: (section: D1Section) => void; reloadTick: number;
+function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBankCount, onBankActivity, onLedgerCount, onLedgerActivity, usdt: usdtArea }: {
+  ctx: DCtx; advisors: AdvisorOptionsState; section: D1Section; tabIds: TabIdsLike; onGo: (section: D1Section) => void; reloadTick: number;
   onBankCount: (count: D1Count) => void; onBankActivity: (lines: D1Activity) => void;
   onLedgerCount: (count: D1Count) => void; onLedgerActivity: (lines: D1Activity) => void;
   usdt: React.ReactNode;
@@ -294,10 +308,17 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const authorities = session?.authorities ?? [];
   const isSuper = session?.role === "superadmin" || session?.role === "super";
   const operator = session?.operator || session?.username || "";
-  const canManageChannels = isSuper || authorities.includes("finance_d1_channel_manage");
-  const canReconcile = isSuper || authorities.includes("finance_d1_reconcile");
-  const canBankReconcile = isSuper || authorities.includes("finance_d1_bank_reconcile");
-  const canManageBankConfig = isSuper || authorities.includes("finance_d1_bank_config_manage");
+  const { d1, d1d2ReadOnly: scoped } = useAdvisorScope();
+  const platformData = d1.platformData || (!scoped && isSuper);
+  // 客服视图只读（B215 第 5 条）：写入口一律不开。
+  const canManageChannels = !scoped && (isSuper || authorities.includes("finance_d1_channel_manage"));
+  const canReconcile = !scoped && (isSuper || authorities.includes("finance_d1_reconcile"));
+  const canBankReconcile = !scoped && (isSuper || authorities.includes("finance_d1_bank_reconcile"));
+  const canManageBankConfig = !scoped && (isSuper || authorities.includes("finance_d1_bank_config_manage"));
+  // 充值流水的时间（提交日期）和专属客服（B216）。
+  const flowScope = useScopeFilter({ from: "flowFrom", to: "flowTo", advisor: "flowAdvisor" }, advisors);
+  const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
+  const { params: flowFilters, waitingForDelivery: flowWaiting } = flowScope;
   const [overview, setOverview] = useState<D1Overview | null>(null);
   const [overviewError, setOverviewError] = useState("");
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -305,7 +326,8 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const [vietQrError, setVietQrError] = useState("");
   const [flows, setFlows] = useState<PageResult<D1DepositFlow> | null>(null);
   const [flowsError, setFlowsError] = useState("");
-  const [flowsLoading, setFlowsLoading] = useState(true);
+  const [flowsReading, setFlowsLoading] = useState(true);
+  const flowsLoading = flowsReading || flowWaiting;
   const [status, setStatus] = useState(() => readParam("flowStatus", FLOW_TABS.map(([key]) => key)) ?? "");
   const [keyword, setKeyword] = useState(() => readParam("flowQ") ?? "");
   const [query, setQuery] = useState(() => readParam("flowQ") ?? "");
@@ -316,7 +338,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   const [pageSize, setPageSize] = useState(() => Number(readParam("flowPageSize", FLOW_SIZES.map(String)) ?? 10));
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
-  const [bankPending, setBankPending] = useState(listD1PendingBankOrderCommands);
+  const [bankPending, setBankPending] = useState(() => scoped ? [] : listD1PendingBankOrderCommands());
   usePendingReplayDeadline(nextRecoveryDeadline([...pending, ...bankPending]));
   const [bankKey, setBankKey] = useState(0);
   const [flowSelected, setFlowSelected] = useState<string | null>(null);
@@ -330,6 +352,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
   }, []);
 
   const loadOverview = useCallback(async () => {
+    if (!platformData) return;
     const current = ++overviewSeq.current;
     setOverviewLoading(true); setOverviewError(""); setVietQrError("");
     syncPending();
@@ -340,25 +363,37 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
     if (nextVietQr.status === "fulfilled") setVietQr(nextVietQr.value);
     else { setVietQr(null); setVietQrError(displayAdminReadError(nextVietQr.reason)); }
     setOverviewLoading(false);
-  }, [syncPending]);
+  }, [platformData, syncPending]);
 
   const loadFlows = useCallback(async () => {
+    if (flowWaiting) return;
     const current = ++flowSeq.current;
     setFlowsLoading(true); setFlowsError("");
     try {
-      const next = await fetchD1TopupFlows({ status, keyword: query, userId: userQuery || undefined, pageNum: page, pageSize });
-      if (current === flowSeq.current) setFlows(next);
+      const next = await fetchD1TopupFlows({ status, keyword: query, userId: userQuery || undefined, pageNum: page, pageSize, ...flowFilters });
+      if (current === flowSeq.current) {
+        const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
+        if (page > lastPage) setPage(lastPage);
+        else setFlows(next);
+      }
     } catch (err) {
       if (current === flowSeq.current) { setFlows(null); setFlowsError(displayAdminReadError(err)); }
     } finally {
       if (current === flowSeq.current) setFlowsLoading(false);
     }
-  }, [status, query, userQuery, page, pageSize]);
+  }, [status, query, userQuery, page, pageSize, flowFilters, flowWaiting]);
 
-  useEffect(() => { void loadOverview(); return () => { overviewSeq.current++; }; }, [loadOverview]);
+  // 客服视图不读平台概览和银行卡参数（B215 第 4 条；/vietqr/overview 的读取还会顺带做全局过期和关闭）。
+  useEffect(() => { if (!scoped) void loadOverview(); return () => { overviewSeq.current++; }; }, [loadOverview, scoped]);
   useEffect(() => { void loadFlows(); return () => { flowSeq.current++; }; }, [loadFlows]);
-  const firstTick = useRef(reloadTick);
-  useEffect(() => { if (reloadTick !== firstTick.current) { void loadOverview(); void loadFlows(); setBankKey(value => value + 1); } }, [reloadTick, loadOverview, loadFlows]);
+  const lastReloadTick = useRef(reloadTick);
+  useEffect(() => {
+    if (reloadTick === lastReloadTick.current) return;
+    lastReloadTick.current = reloadTick;
+    void loadOverview();
+    void loadFlows();
+    setBankKey(value => value + 1);
+  }, [reloadTick, loadOverview, loadFlows]);
   useEffect(() => { writeParams({ flowStatus: status || null, flowQ: query || null, flowUser: userQuery || null, flowPage: page > 1 ? page : null, flowPageSize: pageSize !== 10 ? pageSize : null }); }, [status, query, userQuery, page, pageSize]);
   const trimmedUserInput = userInput.trim();
   const nextUser = d1UserIdFromInput(trimmedUserInput) ?? "";
@@ -617,14 +652,14 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
 
   return <>
     <div {...tabIds.panel("bank")} hidden={section !== "bank"} className="rd-tab-pane">
-      <PendingNotices items={bankItems} disabled={busy} />
-      <D1BankOrders canManage={canBankReconcile} busyReason={busy ? "正在提交" : undefined} onCount={onBankCount}
-        allManualReviewCount={overviewLoading ? undefined : overview ? overview.bankManualReviewCount : "failed"}
+      {!scoped && <PendingNotices items={bankItems} disabled={busy} />}
+      <D1BankOrders advisors={advisors} canManage={canBankReconcile} busyReason={busy ? "正在提交" : undefined} onCount={onBankCount}
+        allManualReviewCount={scoped ? undefined : overviewLoading ? undefined : overview ? overview.bankManualReviewCount : "failed"}
         onRefreshOverview={loadOverview}
         refreshKey={`${vietQr?.asOf ?? ""}:${bankKey}`}
         blocked={(order) => bankPending.some(command => command.path === `/vietqr/orders/${order.intentNo}/manual-credit`)}
         onManualCredit={(order, onSettled) => openBankManualCredit(order, async () => { await Promise.all([onSettled(), loadOverview()]); })} />
-      <Fold title="银行卡支付设置" icon={Settings2} tone="role-4" summary={bankSummary}
+      {!scoped && <Fold title="银行卡支付设置" icon={Settings2} tone="role-4" summary={bankSummary}
         alert={!!overviewError || !!vietQrError || bankChannels.some(channel => !channel.enabled)} alertTone={overviewError || vietQrError ? "danger" : "warn"}>
         {overviewError && <BlockState state="error" compact title="充值通道加载失败" detail={overviewError} onRetry={() => void loadOverview()} />}
         {vietQrError && <BlockState state="error" compact title="银行卡支付参数加载失败" detail={vietQrError} onRetry={() => void loadOverview()} />}
@@ -653,19 +688,20 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
             value="在「USDT 充值」看" sub="BEP20、ERC20、TRC20"
             action={<Button size="sm" onClick={() => onGo("usdt")}>查看实际状态</Button>} />
         </ConfigList>
-      </Fold>
+      </Fold>}
     </div>
 
     <div {...tabIds.panel("usdt")} hidden={section !== "usdt"} className="rd-tab-pane">{usdtArea}</div>
 
     <div {...tabIds.panel("ledger")} hidden={section !== "ledger"} className="rd-tab-pane">
-      <PendingNotices items={ledgerItems} disabled={busy} />
-      {overview && !overview.historicalBackfillComplete && (
+      {!scoped && <PendingNotices items={ledgerItems} disabled={busy} />}
+      {/* 今日入账、对账差异是平台数据，客服视图不显示（B215 第 4 条）。 */}
+      {!scoped && overview && !overview.historicalBackfillComplete && (
         <Notice tone="warn" title="历史充值累计数不完整">
           部分历史账目尚未核清，共 {overview.historicalBackfillAnomalyCount} 条（手续费 {overview.feeEvidenceAnomalyCount} 条，储备 {overview.treasuryReserveAnomalyCount} 条）。
         </Notice>
       )}
-      {overviewError && !overview
+      {scoped ? null : overviewError && !overview
         ? <BlockState state="error" title="今日入账和对账差异加载失败" detail={overviewError} onRetry={() => void loadOverview()} />
         : <StatBand label="今日充值">
           <Stat tone="role-1" icon={Coins} label="今日入账" value={overview ? usdt(overview.ledgerTotal) : "—"} unit={overview ? "USDT" : undefined}
@@ -677,7 +713,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
           <Stat tone={hasDiff ? "warn" : undefined} icon={ArrowLeftRight} label="差异金额" value={overview && reconRows.length ? usdt(overview.diffAmount) : "—"} unit={overview && reconRows.length ? "USDT" : undefined}
             explain="还没挂账的通道里，支付商金额减平台金额的合计。" />
         </StatBand>}
-      <Fold title="对账差异" icon={Scale} tone="role-2" summary={reconSummary} alert={hasDiff} open={reconOpen ?? hasDiff} onOpenChange={setReconOpen}
+      {!scoped && <Fold title="对账差异" icon={Scale} tone="role-2" summary={reconSummary} alert={hasDiff} open={reconOpen ?? hasDiff} onOpenChange={setReconOpen}
         explain="支付商记录和平台账目按通道比对，今天的数。有数据后会自动对比；没有数据不代表已经对上。">
         {overviewLoading && !overview ? <BlockState state="loading" title="正在加载对账差异…" />
           : !overview ? <BlockState state="error" title="对账差异加载失败" detail={overviewError} onRetry={() => void loadOverview()} />
@@ -694,23 +730,33 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
                     : <span className="rd-note">—</span>}</Td>}
                 </tr>)}</tbody>
               </Table>}
-      </Fold>
+      </Fold>}
       <FilterBar
         scope={<Segments label="充值流水状态" value={status} onChange={(key) => { setStatus(key); setPage(1); }} items={FLOW_TABS.map(([value, label]) => ({ value, label }))} />}
         onSubmit={() => {
           if (userIssue) { setUserRefused(true); return; }
-          if (page === 1 && query === keyword.trim() && userQuery === nextUser) void loadFlows(); else { setPage(1); setQuery(keyword.trim()); setUserQuery(nextUser); }
+          if (!flowScope.submit()) return;
+          if (page === 1 && !flowScope.changed && query === keyword.trim() && userQuery === nextUser) void loadFlows();
+          else { setPage(1); setQuery(keyword.trim()); setUserQuery(nextUser); }
         }}
         querying={flowsLoading}
-        onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setUserInput(""); setUserQuery(""); setPage(1); }}
-        canClear={status !== "" || query !== "" || keyword !== "" || userInput !== "" || userQuery !== ""}
-        notice={userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : undefined}
+        onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setUserInput(""); setUserQuery(""); flowScope.clear(); setPage(1); }}
+        canClear={status !== "" || query !== "" || keyword !== "" || userInput !== "" || userQuery !== "" || flowScope.narrows || flowScope.changed}
+        more={(advisors.delivered || advisors.showAdvisor) && <>
+          {advisors.delivered && <ScopeDateField filter={flowScope} dateLabel="提交日期" />}
+          {advisors.showAdvisor && <ScopeAdvisorField filter={flowScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        </>}
+        moreCount={flowScope.count}
+        applied={scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
+        result={flowScope.changed ? "条件未应用" : undefined}
+        notice={userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}`
+          : flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice}
       >
         <FilterField><Input data-search id="d1-flow-user" aria-label="用户编码或系统编号" size={18} placeholder="用户编码或系统编号" aria-invalid={userRefused && userIssue ? true : undefined} title={userIssue} value={userInput} onChange={(e) => { setUserInput(e.target.value); setUserRefused(false); }} /></FilterField>
         <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
       </FilterBar>
       <Panel flush icon={FileText} tone="role-2" title="充值流水" explain="链上充值单、历史支付记录和国际卡记录。银行卡支付的订单不在这张表，在「银行卡充值」里看。金额按每一行自己的币种写，不折算。"
-        actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={flowsLoading} onClick={() => { void loadFlows(); void loadOverview(); }}>刷新</Button>}>
+        actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={flowsLoading} onClick={() => { void loadFlows(); if (!scoped) void loadOverview(); }}>刷新</Button>}>
         <Table label="充值流水" aria-busy={flowsLoading}>
           <thead><tr>
             <Th sticky="start">充值单 · 提交时间（{zone}）</Th>
@@ -724,7 +770,7 @@ function RechargeAreas({ ctx, section, tabIds, onGo, reloadTick, onBankCount, on
           <tbody>
             {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
               : flowsError ? <TableMessage columns={flowColumns} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
-                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || userQuery ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
+                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || userQuery || flowScope.narrows ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                     <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>

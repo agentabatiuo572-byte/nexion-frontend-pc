@@ -2,6 +2,7 @@ import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { parseE4OrderPage, validateE4OrderIdentity, type E4OrderIdentity } from "@/lib/admin/e456-overview-contract";
 import { operatorSkuLabel } from "@/lib/admin/e-operator-display";
 import { parseE4MoneyJson, readE4Money } from "./e4-refund-amount";
+import { appendAdvisorOrderFilters, type AdvisorOrderFilters } from "./advisor-order-filters";
 
 export interface E4PendingApproval {
   action: string | null;
@@ -51,7 +52,7 @@ interface BackendOrder extends E4OrderIdentity {
   pendingApproval?: E4PendingApproval | null;
 }
 
-export interface E4OrderQuery {
+export interface E4OrderQuery extends AdvisorOrderFilters {
   state?: string;
   keyword?: string;
   pageNum?: number;
@@ -227,6 +228,7 @@ function queryString(query: E4OrderQuery) {
   if (query.keyword?.trim()) params.set("keyword", query.keyword.trim());
   params.set("pageNum", String(query.pageNum ?? 1));
   params.set("pageSize", String(query.pageSize ?? 10));
+  appendAdvisorOrderFilters(params, query);
   const raw = params.toString();
   return raw ? `?${raw}` : "";
 }
@@ -262,12 +264,15 @@ export async function fetchE4OrderPage(query: E4OrderQuery = {}): Promise<E4Orde
 }
 
 /** 接口的 state 只收一个值。看整组时按状态分别取到当前页为止，按下单时间合并后切出这一页，总数相加（ST-68）。 */
-export async function fetchE4OrderGroupPage(states: readonly string[], query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize">> & { keyword: string }): Promise<E4OrderPage> {
+export async function fetchE4OrderGroupPage(
+  states: readonly string[],
+  query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize" | "keyword">> & AdvisorOrderFilters,
+): Promise<E4OrderPage> {
   const needed = query.pageNum * query.pageSize;
   const parts = await Promise.all(states.map(async (state) => {
     const records: E4Order[] = [];
     for (let pageNum = 1; ; pageNum += 1) {
-      const result = await fetchE4OrderPage({ state, keyword: query.keyword, pageNum, pageSize: Math.min(needed, 100) });
+      const result = await fetchE4OrderPage({ ...query, state, pageNum, pageSize: Math.min(needed, 100) });
       records.push(...result.records);
       if (result.records.length === 0 || records.length >= Math.min(needed, result.total)) return { total: result.total, records };
     }

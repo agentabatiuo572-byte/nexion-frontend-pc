@@ -202,7 +202,7 @@ export function M6Leaderboard() {
   const board = query.board, ready = !!data;
   const denied = !allowed || deniedIdentity === identity;
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
-  const landing = session ? defaultConsolePath(session.role, domains, session.authorities) : null;
+  const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
   const reload = () => { if (allowed) { rejectedVersion.current = undefined; setDeniedIdentity(undefined); resetFirstPage("正在重新加载…"); } };
   /** 读取失败后的重试：按现在已应用的查询和页码再读一次；只有榜单版本已更新（409）才回第一页重读（ST-35、BUG-650）。 */
   const retry = () => { if (!allowed) return; if (conflict) reload(); else { setNotice(undefined); setRefresh(value => value + 1); } };

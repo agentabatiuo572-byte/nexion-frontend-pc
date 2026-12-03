@@ -1,7 +1,7 @@
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import type { AdminRole } from "@/lib/nav/console-nav";
 import type { AdminSession } from "@/lib/store/admin-auth";
-import { normalizeEffectiveMenuNodes, normalizeEffectiveMenus, normalizeSessionRole, normalizeSupportReadModes } from "@/lib/admin/session-role";
+import { normalizeEffectiveMenuNodes, normalizeEffectiveMenus, normalizeSessionRole, normalizeSupportReadModes, normalizeSupportScopedReader } from "@/lib/admin/session-role";
 import { authoritativeAdminSessionPayload } from "@/lib/admin/session-response";
 import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/auth-lifecycle";
 import { withAdminAuthDeadline } from "@/lib/admin/auth-deadline";
@@ -23,6 +23,7 @@ interface LoginPayload {
     roleCode?: string;
     authorities?: string[];
     supportReadModes?: unknown;
+    supportScopedReader?: unknown;
     effectiveMenus?: string[];
     menuCodes?: string[];
     effectiveMenuNodes?: unknown[];
@@ -187,6 +188,7 @@ function normalizeLoginPayload(payload: LoginPayload): LoginResult {
       roleCode: payload.session.roleCode,
       authorities: payload.session.authorities ?? [],
       supportReadModes: normalizeSupportReadModes(payload.session.supportReadModes),
+      supportScopedReader: normalizeSupportScopedReader(payload.session.supportScopedReader),
       menuCodes: normalizeEffectiveMenus(payload.session),
       menuNodes: normalizeEffectiveMenuNodes(payload.session),
       passwordChangeRequired: Boolean(payload.session.passwordChangeRequired),

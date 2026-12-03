@@ -19,6 +19,12 @@ import type { PreparationNetwork } from "./cregis-funds-preparation";
 import { recoveryNext } from "./recovery-next";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget } from "./trc20-closed";
 import { FX_SPREAD_MAX } from "./payout-vnd-contract";
+import type { AdvisorOrderFilters } from "./advisor-order-filters";
+import { parseBusinessTime } from "./business-time";
+import {
+  validateWithdrawalAddress,
+  type WithdrawalAddressNetwork, type WithdrawalAddressRelation, type WithdrawalAddressUser, type WithdrawalAddressUsersPage,
+} from "./withdrawal-address";
 
 interface ApiResult<T> {
   code: number;
@@ -2541,15 +2547,28 @@ export async function retryD1PendingTopupCommand(commandKey: string, missingComm
 }
 
 /** userId 按用户号精确筛（后端 user_id =）；keyword 只模糊匹配单号、凭证和币种，不能用来找人。按发起时间倒序。 */
-export async function fetchD1TopupFlows(params: { status?: string; userId?: string | number; keyword?: string; pageNum?: number; pageSize?: number }) {
+export async function fetchD1TopupFlows(
+  params: { status?: string; userId?: string | number; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
+) {
   return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`));
 }
 
 /** localReadAuth 只给人工入账的结果核对用：登录失效时就地退出、保留待确认记录。普通列表和计数走统一退出（ST-47）。 */
-export async function fetchD1BankOrders(params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number }, bankManualAuthEpoch = adminAuthLifecycleEpoch(), localReadAuth = false) {
+export async function fetchD1BankOrders(
+  params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
+  bankManualAuthEpoch = adminAuthLifecycleEpoch(),
+  localReadAuth = false,
+) {
   const page = requireD1BankOrdersPage(await apiRequest<unknown>("finance", `/vietqr/orders${buildQuery(params)}`, { bankManualAuthEpoch, localBankReadAuth: localReadAuth }));
   assertD1BankManualAuthEpoch(bankManualAuthEpoch);
   return page;
+}
+
+/** Keep the existing cursor defaults and let the caller reuse the Cregis deposit page parser. */
+export function fetchD1CregisDeposits(
+  { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters = {},
+): Promise<unknown> {
+  return financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`);
 }
 
 /** Coverage percentages for the selected order. Only the legacy fallback issues a GET. */
@@ -2683,8 +2702,98 @@ export async function writeoffD1Reconciliation(channelCode: string, method: "CON
   }));
 }
 
-export async function fetchD2Withdrawals(params: { status?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string; ipSegment?: string; sortBy?: string; sortDirection?: string; createdFrom?: string; createdTo?: string; pageNum?: number; pageSize?: number }) {
+export async function fetchD2Withdrawals(
+  params: {
+    status?: string; userId?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
+    ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number;
+  } & AdvisorOrderFilters,
+) {
   return normalizeD2Page(await apiRequest<unknown>("finance", `/withdrawals${buildQuery(params)}`));
+}
+
+function withdrawalAddressNetwork(value: unknown): WithdrawalAddressNetwork {
+  if (typeof value !== "string" || !/^(?:USDT-)?(?:BEP20|ERC20|TRC20)$/.test(value)) d2Invalid("addressUsers.network");
+  return value as WithdrawalAddressNetwork;
+}
+
+function withdrawalAddressTime(value: unknown): string {
+  if (typeof value !== "string" || !Number.isFinite(parseBusinessTime(value))) d2Invalid("addressUsers.time");
+  return value;
+}
+
+function parseWithdrawalAddressUser(value: unknown): WithdrawalAddressUser {
+  const row = d2Object(value, "addressUsers.record");
+  const userId = typeof row.userId === "number" && Number.isSafeInteger(row.userId) ? String(row.userId) : row.userId;
+  if (typeof userId !== "string" || !/^[1-9]\d{0,18}$/.test(userId)) d2Invalid("addressUsers.userId");
+  const nullableText = (field: string) => {
+    const text = row[field];
+    if (text !== null && typeof text !== "string") d2Invalid(`addressUsers.${field}`);
+    return text;
+  };
+  if (!Array.isArray(row.relations) || !row.relations.length) d2Invalid("addressUsers.relations");
+  const relations = row.relations.map((value): WithdrawalAddressRelation => {
+    const { type, network, at, effectiveAt } = d2Object(value, "addressUsers.relation");
+    if (type !== "CURRENT" && type !== "PREVIOUS" && type !== "WITHDRAWN") d2Invalid("addressUsers.relation.type");
+    return {
+      type,
+      network: withdrawalAddressNetwork(network),
+      at: withdrawalAddressTime(at),
+      ...(effectiveAt === undefined ? {} : { effectiveAt: effectiveAt === null ? null : withdrawalAddressTime(effectiveAt) }),
+    };
+  });
+  const withdrawalCount = d2Integer(row.withdrawalCount, "addressUsers.withdrawalCount");
+  const paidWithdrawalCount = d2Integer(row.paidWithdrawalCount, "addressUsers.paidWithdrawalCount");
+  const lastWithdrawalAt = row.lastWithdrawalAt === null ? null : withdrawalAddressTime(row.lastWithdrawalAt);
+  const withdrawn = relations.some(({ type }) => type === "WITHDRAWN");
+  if (paidWithdrawalCount > withdrawalCount || withdrawn !== (withdrawalCount > 0)
+    || withdrawn !== (lastWithdrawalAt !== null)) d2Invalid("addressUsers.withdrawalFacts");
+  return {
+    userId,
+    userNo: nullableText("userNo"),
+    nickname: nullableText("nickname"),
+    avatarRef: nullableText("avatarRef"),
+    supportAdvisorName: nullableText("supportAdvisorName"),
+    supportAdvisorAccount: nullableText("supportAdvisorAccount"),
+    relations,
+    withdrawalCount,
+    paidWithdrawalCount,
+    lastWithdrawalAt,
+  };
+}
+
+function parseWithdrawalAddressUsers(value: unknown, requestedAddress: string): WithdrawalAddressUsersPage {
+  const row = d2Object(value, "addressUsers");
+  const address = d2String(row.address, "addressUsers.address");
+  const echo = validateWithdrawalAddress(address);
+  if (!echo.ok || echo.address !== requestedAddress) d2Invalid("addressUsers.address");
+  if (!Array.isArray(row.networks) || !Array.isArray(row.records)) d2Invalid("addressUsers.collections");
+  const networks = row.networks.map(withdrawalAddressNetwork);
+  const counts = d2Object(row.counts, "addressUsers.counts");
+  const current = d2Integer(counts.current, "addressUsers.counts.current");
+  const previous = d2Integer(counts.previous, "addressUsers.counts.previous");
+  const withdrawn = d2Integer(counts.withdrawn, "addressUsers.counts.withdrawn");
+  const userCount = d2Integer(row.userCount, "addressUsers.userCount");
+  const total = d2Integer(row.total, "addressUsers.total");
+  const pageNum = d2Integer(row.pageNum, "addressUsers.pageNum", 1);
+  const pageSize = d2Integer(row.pageSize, "addressUsers.pageSize", 1);
+  const records = row.records.map(parseWithdrawalAddressUser);
+  if (total !== userCount || records.length > Math.min(pageSize, total)
+    || new Set(records.map(({ userId }) => userId)).size !== records.length
+    || Math.max(current, previous, withdrawn) > userCount || current + previous + withdrawn < userCount) {
+    d2Invalid("addressUsers.counts");
+  }
+  return { address: echo.address, networks, userCount, counts: { current, previous, withdrawn }, records, total, pageNum, pageSize };
+}
+
+export async function fetchD2WithdrawalAddressUsers(
+  { address, pageNum, pageSize }: { address: string; pageNum: number; pageSize: number },
+): Promise<WithdrawalAddressUsersPage> {
+  const epoch = adminAuthLifecycleEpoch();
+  const page = await financeAdminRequest<unknown>(`/withdrawals/address-users${buildQuery({
+    address, pageNum, pageSize,
+  })}`);
+  if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
+  return parseWithdrawalAddressUsers(page, address);
 }
 
 export async function fetchD2WithdrawalDetail(withdrawalNo: string) {

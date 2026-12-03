@@ -1,0 +1,6 @@
+/* 日期、专属客服放在筛选主条上时（一张表筛选不超过 3 个，ST-15）：不加上方标签，和主条上别的控件一样高、一样对齐（rubric 28）；日期名和时区写在框前（ST-20）。 */
+.scope-inline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.scope-inline > .rd-filter-range { flex: none; }
+.scope-inline > .rd-filter-range > .rd-input { flex: none; width: 140px; }
+.scope-inline-name { flex: none; color: var(--rd-text-3); white-space: nowrap; }
+.scope-inline > .rd-note { white-space: nowrap; }

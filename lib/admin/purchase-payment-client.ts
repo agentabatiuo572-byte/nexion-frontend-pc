@@ -13,6 +13,7 @@ import {
 } from "@/lib/admin/purchase-payment-contract";
 import { d1RetryQueryBlock, fundCommandOrigin, type FundCommandRecord } from "@/lib/admin/fund-command-investigation";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED } from "./trc20-closed";
+import { appendAdvisorOrderFilters, type AdvisorOrderFilters } from "./advisor-order-filters";
 
 const base = "/api/admin/finance";
 /** reasonCode 是后端给的拒绝原因码；只有带原因码的 4xx 才算后端明确拒绝（OP-153）。 */
@@ -47,7 +48,14 @@ async function request(path: string, method = "GET", body?: unknown, key?: strin
 }
 export const fetchPurchasePaymentPolicy = async () => parsePurchasePaymentPolicy(await request("/purchase-payment-policy"));
 export const fetchPurchasePaymentRecord = async (intentNo: string) => parsePurchasePaymentRecord(await request(`/purchase-payment-records/${encodeURIComponent(intentNo)}`), intentNo);
-export async function fetchPurchasePaymentRecords(query: { status: string; paymentMethod: string; pageNum: number; pageSize: number }) { return parsePurchasePaymentPage(await request(`/purchase-payment-records?${new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]))}`)); }
+export async function fetchPurchasePaymentRecords(
+  query: { status: string; paymentMethod: string; pageNum: number; pageSize: number } & AdvisorOrderFilters,
+) {
+  const { createdFrom, createdTo, supportAdminId, ...legacyQuery } = query;
+  const params = new URLSearchParams(Object.entries(legacyQuery).map(([key, value]) => [key, String(value)]));
+  appendAdvisorOrderFilters(params, { createdFrom, createdTo, supportAdminId });
+  return parsePurchasePaymentPage(await request(`/purchase-payment-records?${params}`));
+}
 export type PendingPurchasePayment = FundCommandRecord & {
   owner: number; scope: string; path: string; method: "PATCH" | "POST"; body: Record<string, unknown>;
   refundPaymentMethod?: PurchasePaymentMethod;
