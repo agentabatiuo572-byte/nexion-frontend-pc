@@ -168,8 +168,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   // 以下只管界面：列表筛选、改角色的第一步、临时密码来自新建还是重置。
   const [filter, setFilter] = useState<ListFilter>("all");
   const [roleTarget, setRoleTarget] = useState<A1Operator | null>(null);
-  // 改角色框里选好的角色：确认框打开时框先收起，取消后带着它回来（OP-31；弹窗上不叠弹窗，PG-38）。
-  const [roleDraft, setRoleDraft] = useState<string>();
   const [passwordFromCreate, setPasswordFromCreate] = useState(false);
   const [recheckIntent, setRecheckIntent] = useState<A1Intent | null>(null);
   const needsRecheck = useRef(false);
@@ -628,7 +626,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const clearRoleEditor = () => {
     setRoleTarget(null);
     setRecoveredRole(undefined);
-    setRoleDraft(undefined);
   };
 
   const changeRole = (op: A1Operator) => {
@@ -637,7 +634,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       toast(blocked);
       return;
     }
-    setRoleDraft(undefined);
     setRoleTarget(op);
   };
 
@@ -1695,12 +1691,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           onRevokeSession={(sessionId) => revokeOneSession(detailAccount, sessionId)}
         />
       )}
-      {roleTarget && !ctx.actionConfirmOpen && (
+      {/* 确认框叠在这个框上，框留在下面：取消回到框里，选好的角色还在（OP-31）；提交成功两层一起关，结果未知、没有权限时只留确认框。 */}
+      {roleTarget && (
         <RoleChangeModal key={recoveredRole?.accountId === roleTarget.id ? recoveredRole.commandKey : roleTarget.id} account={roleTarget} roles={roles} codesByRole={permissionCodesByRole} effectiveSupers={effectiveSupers} recovery={governanceFrozen}
           options={governanceFrozen ? roleOptions.filter((role) => role.key === roleTarget.role || role.key === "super") : roleOptions}
-          initialRole={recoveredRole?.accountId === roleTarget.id ? recoveredRole.picked : roleDraft}
-          focusNext={roleDraft !== undefined && recoveredRole?.accountId !== roleTarget.id}
-          onClose={clearRoleEditor} onNext={(picked) => { setRecoveredRole(undefined); setRoleDraft(picked); confirmRoleChange(roleTarget, picked); }} />
+          initialRole={recoveredRole?.accountId === roleTarget.id ? recoveredRole.picked : undefined}
+          onClose={clearRoleEditor} onNext={(picked) => confirmRoleChange(roleTarget, picked)} />
       )}
       {editAccountTarget && (
         <EditAccountDrawer
