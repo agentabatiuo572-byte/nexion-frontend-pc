@@ -21,17 +21,19 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { a6Recovery, a6GrantsProblem, rbacAuthority, rbacProposal, useRbacCommands, type A6Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
 import { rebaseRecoveryFields, rebaseRecoverySet, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { canInvestigateECommand, eCommandClosureRequests, eCommandSettled, type ECommandInvestigation } from "@/lib/admin/e-command-investigation";
-import { rbacClosureConclusions, rbacOutcomeView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { rbacClosureConclusions, rbacOutcomeView, rbacRejectedReplayView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { FundClosureModal } from "../fund-command-check";
 import { TechInfo, receiptFact } from "../recovery-panel";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
+import { businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import {
   ListTime,
   BarList, BlockState, Button, Change, Conclusion, Explain, Fact, Facts, Field, Fold, IconTile, Input, IrreversibleTag, Modal, Notice,
-  PageHeader, Panel, RdPage, ReleaseModal, StatusTag, Textarea,
+  PageHeader, Panel, RdPage, StatusTag, Textarea,
 } from "@/app/components/rd";
 import {
   AMPLIFIES_EXPLAIN, GrantsEditorDrawer, MenuChangeList, MismatchNotice, PermChangeList, SENSITIVE_EXPLAIN, flattenMenus, grantMismatch, setDiff,
@@ -131,6 +133,7 @@ const describeOriginal = (original: A6Original) => original.kind === "a6-create"
 
 export default function A6Roles() {
   const [, setToast] = useToast();
+  const verifiedRelease = useVerifiedRelease(setToast);
   const searchParams = useSearchParams();
   const roleIds = searchParams.getAll("roleId");
   const requestedId = roleIds.length === 1 && /^[1-9]\d*$/.test(roleIds[0]) ? Number(roleIds[0]) : NaN;
@@ -164,7 +167,6 @@ export default function A6Roles() {
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null);
   const [recheckOriginal, setRecheckOriginal] = useState<A6Original | null>(null);
   const [closing, setClosing] = useState<RbacCommand | null>(null);
-  const [releasing, setReleasing] = useState<RbacCommand | null>(null);
   /** 查询原操作后记录还保留时，这一行写查到了什么；重试或解除后不再用。 */
   const [outcomes, setOutcomes] = useState<Record<string, RbacOutcome>>({});
   const editingRef = useRef(false);
@@ -324,7 +326,6 @@ export default function A6Roles() {
   };
   const closeOriginalView = (record: RbacCommand) => {
     setConfirmReq(current => current?.matchesCommand(record.commandKey) ? null : current);
-    setReleasing(current => current?.commandKey === record.commandKey ? null : current);
   };
   const readAfterOriginal = async (record: RbacCommand) => {
     const next = await refreshOverview();
@@ -370,6 +371,11 @@ export default function A6Roles() {
     if (proposal) commands.observe(record, ticket);
     const keep = (outcome: RbacOutcome) => setOutcomes(all => ({ ...all, [record.commandKey]: outcome }));
     if (!ticket) {
+      if (commands.saved(record.commandKey)?.replayRejection) {
+        const status = result.conclusion === "not-found" ? "NOT_FOUND" : "ERROR";
+        keep({ state: state ?? status, receipt });
+        return false;
+      }
       if (receipt && eCommandSettled(receipt)) {
         settleOriginal(record, receipt.originalStatus !== "SUCCEEDED" && receipt.originalStatus !== "CONFIRMED_SUCCEEDED");
         await readAfterOriginal(record);
@@ -619,6 +625,16 @@ export default function A6Roles() {
   const restoreOriginal = (record: RbacCommand) => {
     if (record.original.kind.startsWith("a6-")) showOriginal(record.original as A6Original, record);
   };
+  const releaseOriginal = (record: RbacCommand) => verifiedRelease.ask({
+    operation: record.name, target: record.change, createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
+    getSnapshot: a6Recovery.releaseSnapshot(record),
+    release: () => {
+      requireActor();
+      const released = a6Recovery.releaseRejectedReplay(record);
+      if (released) commands.sync();
+      return released;
+    },
+  });
   const openRecoveredDraft = async (record: RbacCommand) => {
     if (!record.verifiedNotExecuted || editingRef.current || busy.current) return;
     const original = record.original as A6Original;
@@ -679,26 +695,27 @@ export default function A6Roles() {
   useSyncExternalStore(a6Recovery.subscribe, a6Recovery.getRevision, () => 0);
   const replayBlock = (record: RbacCommand) => {
     const state = a6Recovery.state(record);
-    return state.expired ? RETRY_EXPIRED_TEXT
+    return state.replayRejection ? RETRY_REJECTED_TEXT : state.expired ? RETRY_EXPIRED_TEXT
       : state.replayBlock ? "先查询原操作，查不到才能重试" : undefined;
   };
   const unknownRows: UnknownRow[] = commands.records.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
-    const expired = isRetryExpired(record);
+    const { expired, replayRejection, busy: recoveryBusy } = a6Recovery.state(record);
     const original = record.original;
     const outcome = outcomes[record.commandKey];
-    const shown = outcome && rbacOutcomeView(outcome, { expired, canRetry: !replayBlock(record), canClose: canInvestigateECommand("platform_a6_read") });
-    const releasable = !!a6Recovery.state(record).replayRejection;
+    const canClose = canInvestigateECommand("platform_a6_read");
+    const shown = replayRejection ? rbacRejectedReplayView(outcome, { expired, canClose })
+      : outcome && rbacOutcomeView(outcome, { expired, canRetry: !replayBlock(record), canClose });
     return {
       key: record.commandKey, name: record.name, change: record.change, submittedAt: record.createdAt,
-      line: expired ? RETRY_EXPIRED_TEXT : shown?.line, receipt: outcome?.receipt,
+      line: expired && !replayRejection ? RETRY_EXPIRED_TEXT : shown?.line, receipt: outcome?.receipt,
       tag: shown ? <StatusTag tone={shown.tone} explain={shown.more}>{shown.label}</StatusTag> : expired
         ? <StatusTag tone="neutral" icon={Hourglass} explain={RETRY_EXPIRED_TEXT}>已过期</StatusTag>
         : <StatusTag tone="warn" icon={CircleHelp} explain={rbacProposal(original) ? "没收到确定结果，可能已建审批单。24 小时内可以按原操作重试，不会建第二张。" : "没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。"}>结果未知</StatusTag>,
       actions: <>
         <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
-        {canInvestigateECommand("platform_a6_read") && rbacClosureConclusions(outcome, expired).length > 0 && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
-        {!expired && <Button variant="ghost" disabledReason={replayBlock(record)} onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
-        {releasable && <Button variant="ghost" onClick={() => setReleasing(record)}>核实后解除</Button>}
+        {canClose && rbacClosureConclusions(outcome, expired).length > 0 && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
+        {!expired && !replayRejection && <Button variant="ghost" disabledReason={replayBlock(record)} onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+        {replayRejection && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
       </>,
     };
   });
@@ -720,6 +737,7 @@ export default function A6Roles() {
   const recovery: InlineOperationApproval | undefined = confirmReq ? {
     resolve: () => undefined, pending: !!recoveryRecord, initialRecovery: "retry", expired: !!recoveryRecord && isRetryExpired(recoveryRecord),
     expiredRequestRecovery: recoveryRecord && isRetryExpired(recoveryRecord) ? "query" : undefined,
+    queryOnly: !!recoveryRecord?.replayRejection,
     disabledReason: recoveryRecord && !authorities.includes(rbacAuthority(recoveryRecord.original)) ? displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN")) : undefined,
     recover: async () => { const record = confirmReq.getRecord(); if (record) await queryOriginal(record); return true; },
   } : undefined;
@@ -868,14 +886,7 @@ export default function A6Roles() {
           }} />
       )}
 
-      {releasing && (
-        <ReleaseModal label={<>{releasing.name}<br />{businessStamp(releasing.createdAt)} 提交</>}
-          onCancel={() => setReleasing(null)}
-          onConfirm={() => {
-            if (!a6Recovery.releaseRejectedReplay(releasing)) throw new Error("RBAC_ORIGINAL_UNRESOLVED");
-            commands.sync(); setReleasing(null); setToast("已解除原操作记录", "success");
-          }} />
-      )}
+      {verifiedRelease.dialog}
 
       {closing && <FundClosureModal label={closing.name} createdAt={closing.createdAt}
         offer={eCommandClosureRequests(outcomes[closing.commandKey]?.receipt, isRetryExpired(closing))}

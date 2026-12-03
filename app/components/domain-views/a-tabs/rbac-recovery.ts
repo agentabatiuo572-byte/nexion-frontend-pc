@@ -1,5 +1,6 @@
 import type { StateTone } from "@/app/components/rd";
 import type { DirectCommandReceiptState } from "@/lib/admin/direct-command-receipt";
+import { RETRY_REJECTED_STATUS } from "@/lib/admin/retry-rejected";
 import { eCommandCanConcludeRejected, eCommandClosureRequests, type ECommandEvidence, type ECommandInvestigation } from "@/lib/admin/e-command-investigation";
 import { SETTLED_REJECTED, closureLine, foundReceiptNext, receiptExplain, rejectedStatus } from "../recovery-panel";
 
@@ -8,14 +9,29 @@ import { SETTLED_REJECTED, closureLine, foundReceiptNext, receiptExplain, reject
  * state 是最小状态（ERROR＝这次没查成）；receipt 是被拒时再读的详细结果，没读到是 undefined。
  */
 export type RbacOutcome = { state: DirectCommandReceiptState | "ERROR"; receipt?: ECommandInvestigation | null };
+type RbacOutcomeView = { tone: StateTone; label: string; line: string; more?: string };
 
 /** Available requests, not a guarantee of closure: only the server can verify the rollback marker. */
 export function rbacClosureConclusions(outcome: RbacOutcome | undefined, expired: boolean): ECommandEvidence["conclusion"][] {
   return eCommandClosureRequests(outcome?.receipt, expired).conclusions;
 }
 
+export function rbacRejectedReplayView(outcome: RbacOutcome | undefined, { expired, canClose }: { expired: boolean; canClose: boolean }): RbacOutcomeView {
+  if (!outcome) return RETRY_REJECTED_STATUS;
+  const { state, receipt } = outcome;
+  if (state === "SUCCEEDED" || receipt?.originalStatus === "CONFIRMED_SUCCEEDED") {
+    return { ...RETRY_REJECTED_STATUS, line: `已查到原回执，后台已处理，业务结果待核对。${RETRY_REJECTED_STATUS.line}` };
+  }
+  if (state === "FAILED" || state === "NOT_EXECUTED" || receipt?.originalStatus === "CONFIRMED_NOT_EXECUTED") {
+    const label = state === "FAILED" ? "记为失败" : "未执行";
+    return { ...RETRY_REJECTED_STATUS, line: `${label}。${RETRY_REJECTED_STATUS.line}` };
+  }
+  const observed = rbacOutcomeView(outcome, { expired, canRetry: false, canClose, queryBeforeRetry: true });
+  return { ...observed, line: `${observed.line}${RETRY_REJECTED_STATUS.line}` };
+}
+
 /** 这一行的标签和一句话。句子沿用共用恢复面板定稿的说法（rejectedStatus、A4 同类行）。 */
-export function rbacOutcomeView(outcome: RbacOutcome, { expired, canRetry, canClose, queryBeforeRetry = false }: { expired: boolean; canRetry: boolean; canClose: boolean; queryBeforeRetry?: boolean }): { tone: StateTone; label: string; line: string; more?: string } {
+export function rbacOutcomeView(outcome: RbacOutcome, { expired, canRetry, canClose, queryBeforeRetry = false }: { expired: boolean; canRetry: boolean; canClose: boolean; queryBeforeRetry?: boolean }): RbacOutcomeView {
   const { state, receipt } = outcome;
   const checkAgain = "这不代表没执行，记录保留，稍后再查。";
   if (state === "REJECTED") {

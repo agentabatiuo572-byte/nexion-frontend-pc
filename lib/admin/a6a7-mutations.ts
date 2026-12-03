@@ -7,7 +7,7 @@ import { newA7IdempotencyKey, type A7MenuCreateInput, type A7MenuTreeNode, type 
 import type { A8Permission } from "./a8-client";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session";
 import { guardedFetch } from "./error-messages";
-import { explicitRejectionCode, isExplicitRejection } from "./explicit-rejection";
+import { explicitRejectionCode } from "./explicit-rejection";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError } from "./outcome-classification";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, type PendingMutationRecord } from "./pending-mutation-store";
 import { normalizeA6Detail, normalizeA8Permission } from "./rbac-contracts";
@@ -153,6 +153,7 @@ export const a7Recovery = createPendingRecovery(a7Commands, {
 export const a6Recovery = createPendingRecovery(a6Commands, {
   capability: () => "receipt",
   explicitRejectionCode: replayRejectionCode,
+  hasApproval: record => !!(record.ticket || record.receipt),
   canReplay: record => {
     const rights = currentRecoveryActor(record.actorId)?.authorities ?? [];
     return !record.verifiedNotExecuted && !record.ticket && !record.receipt && !record.directRejection && rights.includes("platform_a6_read")
@@ -314,10 +315,13 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
     } catch (error) {
       const failure = error as { status?: number; apiCode?: number; reasonCode?: string };
       // Reason policy is checked before idempotency replay. A changed minimum cannot settle the original result.
-      const reasonRecheck = retry && /^REASON_TOO_SHORT_MIN_[1-9][0-9]*$/.test(failure.reasonCode ?? "");
-      const rejected = retry ? !reasonRecheck && isExplicitRejection(error)
+      const rejected = retry ? !!replayRejectionCode(error)
         : !isIdempotencyOutcomeOpen(failure.reasonCode) && isDeterministicRejection(failure.status ?? 0, failure.apiCode);
-      if (rejected) { if (!retry || domain !== "a6") forget(record); throw error; }
+      if (rejected) {
+        // The replay wrapper marks a retained record; only a first refusal can discard it here.
+        if (!retry) forget(record);
+        throw error;
+      }
       sync();
       throw error instanceof OutcomeUnknownError ? error : new OutcomeUnknownError(unknownCode, { cause: error });
     }

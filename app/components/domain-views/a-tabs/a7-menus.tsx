@@ -21,7 +21,8 @@ import { canInvestigateECommand, eCommandSettled } from "@/lib/admin/e-command-i
 import { FundClosureModal } from "../fund-command-check";
 import { eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 import { TechInfo, pendingReplayReason, receiptFact } from "../recovery-panel";
-import { rbacClosureConclusions, rbacOutcomeView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { rbacClosureConclusions, rbacOutcomeView, rbacRejectedReplayView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { businessZone } from "@/lib/admin/business-time";
 import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
@@ -117,6 +118,7 @@ function navStateOf(node: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, pr
 /** A7 菜单管理：左边菜单树，右边选中节点的详情和动作，下面是左侧导航的预览。写操作都直接执行，要填理由。 */
 export default function A7Menus() {
   const [, setToast] = useToast();
+  const verifiedRelease = useVerifiedRelease(setToast);
   const operator = useAdminAuth((s) => s.operator || s.session?.operator || s.session?.username || "");
   const role = useAdminAuth((s) => s.session?.role ?? s.role);
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
@@ -236,7 +238,7 @@ export default function A7Menus() {
     requireActor();
     const { state, receipt } = result;
     const concluded = !!receipt && eCommandSettled(receipt);
-    const settled = state === "SUCCEEDED" || state === "FAILED" && !receipt || concluded;
+    const settled = !commands.saved(record.commandKey)?.replayRejection && (state === "SUCCEEDED" || state === "FAILED" && !receipt || concluded);
     if (settled) {
       freshOverview.current = null;
       setConfirmReq(null); setMode(null);
@@ -296,10 +298,12 @@ export default function A7Menus() {
         try {
           try { await commands.send(saved, retry); }
           catch (error) {
-            if (!retry && !commands.saved(saved.commandKey) && (error as { reasonCode?: string }).reasonCode === "MENU_VERSION_STALE") {
+            const current = commands.saved(saved.commandKey);
+            if (!retry && !current && (error as { reasonCode?: string }).reasonCode === "MENU_VERSION_STALE") {
               stale = true; freshOverview.current = null;
               await rereadBaseline().catch(cause => setToast(displayAdminReadError(cause)));
-            } else if (retry && !commands.saved(saved.commandKey)) { setConfirmReq(null); setMode(null); await refresh(); }
+            } else if (retry && !current) { setConfirmReq(null); setMode(null); await refresh(); }
+            else if (retry && current?.replayRejection) await refresh(true);
             throw error;
           }
           requireActor();
@@ -364,6 +368,16 @@ export default function A7Menus() {
       openOperation(original, { briefKind: "config", action, detail, ...view }, record);
     }
   };
+  const releaseOriginal = (record: RbacCommand) => verifiedRelease.ask({
+    operation: record.name, target: record.change, createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
+    getSnapshot: a7Recovery.releaseSnapshot(record),
+    release: () => {
+      requireActor();
+      const released = a7Recovery.releaseRejectedReplay(record);
+      if (released) commands.sync();
+      return released;
+    },
+  });
   const readReason = loading || !overview || loadError ? displayAdminError(new Error("RBAC_FRESH_READ_REQUIRED")) : undefined;
   const nodeReason = readReason ?? (selected && commands.blocked({ kind: "a7-delete", node: selected.node }) ? displayAdminError(new Error("RBAC_ORIGINAL_UNRESOLVED")) : undefined);
   const recoveryRecord = confirmReq?.getRecord();
@@ -397,13 +411,14 @@ export default function A7Menus() {
       {conclusion}
 
       {commands.records.length > 0 && (
-        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
+        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => record.replayRejection || outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
           <ul className="a7-recovery" aria-label="结果未知的菜单原操作">
             {commands.records.map((record) => {
-              const { expired, replayBlock } = a7Recovery.state(record);
+              const { expired, replayBlock, replayRejection, busy: recoveryBusy } = a7Recovery.state(record);
               const outcome = outcomes[record.commandKey];
               const canRetry = !replayBlock;
-              const shown = outcome && rbacOutcomeView(outcome, { expired, canRetry, canClose, queryBeforeRetry: true });
+              const shown = replayRejection ? rbacRejectedReplayView(outcome, { expired, canClose })
+                : outcome && rbacOutcomeView(outcome, { expired, canRetry, canClose, queryBeforeRetry: true });
               const writeReason = hasWriteForRecord(record) ? undefined : writeForbidden;
               const conclusions = rbacClosureConclusions(outcome, expired);
               // The existing form consumes the exact requestable conclusions, including rollback candidates.
@@ -420,6 +435,7 @@ export default function A7Menus() {
                     <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
                     {closable && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
                     {canRetry && <Button variant="ghost" onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+                    {replayRejection && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
                   </span>
                   {shown && <span className="a7-recovery-line" role="status">{shown.line} <TechInfo commandKey={record.commandKey} receipt={outcome?.receipt} /></span>}
                 </li>
@@ -507,6 +523,8 @@ export default function A7Menus() {
             if (!await refresh()) setToast(new PlatformMutationReadbackError(new Error("RBAC_FRESH_READ_REQUIRED")).message);
           }} />;
       })()}
+
+      {verifiedRelease.dialog}
 
       {confirmReq && (
         <OperationConfirmModal briefKind={confirmReq.briefKind}
