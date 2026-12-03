@@ -137,10 +137,17 @@ const homeReader = stripComments(read(path.join(APP_ROOT, "src/composables/use-h
 if (!/import HomeDisplayStats from "@\/components\/home\/home-display-stats\.vue"/.test(introPage)
   || !/<HomeDisplayStats\s/.test(introPage)
   || !/import \{ useHomeDisplay \} from "@\/composables\/use-home-display"/.test(homeComponent)
-  || !/const value = useHomeDisplay\(/.test(homeComponent)
   || !/value\.online\b/.test(homeComponent) || !/value\.paid\b/.test(homeComponent)
   || !/fetch:\s*async\s*\(\)\s*=>\s*parseHomeDisplayBatch\(await apiClient\.request\(\{\s*path:\s*"\/api\/config\/home-display"/.test(homeReader)) {
   failures.push("A App 介绍页数字未接入 /api/config/home-display 共享批次");
+}
+if (!/<HomeDisplayStats\b[^<>]*\s:active\s*=\s*"statsActive"/.test(introPage)
+  || !/import\s*\{\s*onShow\s*,\s*onHide\s*\}\s*from\s*"@dcloudio\/uni-app"/.test(introPage)
+  || !/const\s+statsActive\s*=\s*ref\(\s*true\s*\)/.test(introPage)
+  || !/onShow\(\s*\(\)\s*=>\s*\{\s*statsActive\.value\s*=\s*true;?\s*\}\s*\)/.test(introPage)
+  || !/onHide\(\s*\(\)\s*=>\s*\{\s*statsActive\.value\s*=\s*false;?\s*\}\s*\)/.test(introPage)
+  || !/const\s+value\s*=\s*useHomeDisplay\(\s*\(\)\s*=>\s*props\.active\s*\)/.test(homeComponent)) {
+  failures.push("A App 介绍页共享批次消费者未接入前台生命周期，须随页面显示和隐藏启停");
 }
 const SERVER_PROJECTION_ONLY = new Set(["realUserCount"]);
 const ESTIMATE_PROVIDED_KEY = "registeredUsersEstimateProvided";
