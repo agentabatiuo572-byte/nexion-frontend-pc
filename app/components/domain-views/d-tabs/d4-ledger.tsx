@@ -285,12 +285,12 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const exactBizNo = bizNo && applied.keyword === bizNo ? bizNo : undefined;
 
   useEffect(() => {
+    const requestId = ++billsRequest.current;
     if (!canGlobalRead) {
       setBills(EMPTY_PAGE);
       setLoading(false);
       return;
     }
-    const requestId = ++billsRequest.current;
     setLoading(true);
     setError("");
     setDetail((current) => (current?.tab === "all" ? null : current));
@@ -311,13 +311,19 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     void fetchD4Bills(query).then((next) => {
       if (requestId !== billsRequest.current) return;
       setBills(next);
+      const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > lastPage) {
+        // ST-13: read the last available page before declaring the list ready.
+        setPage(lastPage);
+        return;
+      }
       setBillsReadAt(Date.now());
+      setLoading(false);
     }).catch((reason) => {
       if (requestId !== billsRequest.current) return;
       setBills(EMPTY_PAGE);
       setError(reason instanceof Error ? displayAdminReadError(reason) : "资金账单加载失败");
-    }).finally(() => {
-      if (requestId === billsRequest.current) setLoading(false);
+      setLoading(false);
     });
   }, [applied, canGlobalRead, exactBizNo, page, pageSize, billsReload, type]);
 

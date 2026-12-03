@@ -36,7 +36,6 @@ const LEDGER = {
   "PATCH /api/admin/devices/compute-config/params/{paramKey}":
     "route: app/api/admin/devices/[...path]/route.ts(isComputeConfigParam 分支)",
   "/api/admin/growth/*": "route: app/api/admin/growth/[...path]/route.ts(H 域族引用,非单一 endpoint)",
-  "/api/admin/growth": "route: app/api/admin/growth/[...path]/route.ts(错误字典注释指认 GROWTH_* 机器码的铸码处,域前缀)",
   "/api/admin/growth/public-stats":
     "route: app/api/admin/growth/[...path]/route.ts(public-stats 已在白名单;上游 nexion-backend 是否已实现该端点未核实 —— h9-client.ts 头注释的 A/B 待决即此事)",
   "/api/admin/risk/*": "route: app/api/admin/risk/[...path]/route.ts(K 域族引用,非单一 endpoint)",
@@ -44,8 +43,11 @@ const LEDGER = {
   "/api/admin/market/nex/curve": "route: app/api/admin/market/[...path]/route.ts:27",
   "/api/admin/market/nex/genesis": "route: app/api/admin/market/[...path]/route.ts:57",
   "/api/admin/market/nex/repurchase": "route: app/api/admin/market/[...path]/route.ts:33",
+  "GET /api/admin/market/staking": "route: app/api/admin/market/[...path]/route.ts(staking 概览)",
   "/api/admin/teams/leadership-pool": "route: app/api/admin/teams/[...path]/route.ts",
-  "/api/admin/treasury/b-domain": "route: app/api/admin/treasury/[...path]/route.ts",
+  "GET /api/admin/teams/rank-policy": "route: app/api/admin/teams/[...path]/route.ts(rank-policy)",
+  "PUT /api/admin/teams/rank-policy": "route: app/api/admin/teams/[...path]/route.ts(rank-policy)",
+  "/api/admin/treasury/growth-flow-history": "route: app/api/admin/treasury/[...path]/route.ts(growth-flow-history)",
   "/api/admin/platform/audit/retention-preview":
     "route: app/api/admin/platform/[...path]/route.ts(audit 分支白名单;上游 nexion-backend 的 OpsAuditController#retentionPreview 已实现 —— zentao #201 就是本路由漏放行该子路径)",
   "/api/admin/users/profiles": "route: app/api/admin/users/[...path]/route.ts",
@@ -97,8 +99,8 @@ function markCommentLines(lines) {
   return out;
 }
 
-/** `.` 不进路径(注释里常跟字段访问);`,` 进,支持 `{a,b}` 并列写法 */
-const CITE = /(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(\/api\/[A-Za-z0-9_:{},*|/?=&…-]*)/g;
+/** 路径须独立出现或接在 HTTP origin 后，不能从 src/api/... 之类的文件引用中截取。 */
+const CITE = /(?:\b(GET|POST|PUT|PATCH|DELETE)\s+)?(?<![\w./@-])(?:https?:\/\/[A-Za-z0-9.:[\]-]+)?(\/api\/[A-Za-z0-9_:{},*|/?=&…-]*)/g;
 
 /** 归一:去 query string / 句读尾巴 / 尾斜杠;必须还剩至少一个 segment */
 function normalizePath(raw) {

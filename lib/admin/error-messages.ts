@@ -1,7 +1,7 @@
 import { LEGACY_SKU_MODEL_UNRECOGNIZED_REASON } from "./device-monthly-target.ts";
 import { eventRuleMissingLabel } from "./event-rule-form.ts";
 import { SKU_TAGLINE_VI_HAN_ERROR } from "./e1-product-copy.ts";
-import { SPONSOR_FIND_REJECT } from "./c1-sponsor-contract";
+import { SPONSOR_FIND_REJECT } from "./c1-sponsor-contract.ts";
 
 /** APP_TEXT_CHINESE_NOT_ALLOWED 回来的字段写成运营认得的名字；认不出的只写通用那句。 */
 const APP_TEXT_FIELD_LABELS: Record<string, string> = {

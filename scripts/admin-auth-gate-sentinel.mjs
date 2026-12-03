@@ -16,15 +16,12 @@
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 
 const ROOT = process.cwd();
 const API_ROOT = join(ROOT, "app", "api");
 const GUARD_MODULE = "lib/admin/require-password-change-cleared.ts";
 const ERROR_MESSAGES = "lib/admin/error-messages.ts";
-
-const GUARD_CALL = "requirePasswordChangeCleared(await cookies())";
-const GUARD_RETURN = "if (passwordChangeBlocked) return passwordChangeBlocked;";
-const TOKEN_READ = "ADMIN_TOKEN_COOKIE)?.value";
 
 /**
  * 基数台账:接上闸门的路由数不得低于此基线。
@@ -66,6 +63,80 @@ function walk(dir, out = []) {
   return out;
 }
 
+function awaitsCookies(node) {
+  return ts.isAwaitExpression(node) && ts.isCallExpression(node.expression)
+    && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "cookies"
+    && node.expression.arguments.length === 0;
+}
+
+function readsFullToken(node) {
+  if (!ts.isCallExpression(node)) return false;
+  const access = node.expression;
+  if (ts.isIdentifier(access)) return access.text === "readAdminAccessToken";
+  const method = ts.isPropertyAccessExpression(access) ? access.name.text
+    : ts.isElementAccessExpression(access) && ts.isStringLiteral(access.argumentExpression) ? access.argumentExpression.text
+    : undefined;
+  if (!["get", "getAll", "has"].includes(method)) return false;
+
+  // RequestCookies accepts the name directly, or a cookie object for get/getAll.
+  let key = node.arguments[0];
+  if (key && ts.isObjectLiteralExpression(key)) {
+    key = key.properties.find((prop) => ts.isPropertyAssignment(prop)
+      && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) && prop.name.text === "name")?.initializer;
+  }
+  return !!key && ts.isIdentifier(key) && key.text === "ADMIN_TOKEN_COOKIE";
+}
+
+function guardWiring(rel, source) {
+  const tree = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest);
+  let called = false;
+  let returned = false;
+  let tokenBeforeReturn = false;
+
+  function visit(node, blocked = false) {
+    if (!blocked && readsFullToken(node)) tokenBeforeReturn = true;
+    if (!ts.isBlock(node)) {
+      ts.forEachChild(node, (child) => visit(child, blocked && !ts.isFunctionLike(node)));
+      return;
+    }
+
+    const cookieBindings = new Set();
+    const guardResults = new Set();
+    for (const statement of node.statements) {
+      // A branch inherits earlier guards. A guard inside that branch cannot protect the outer path.
+      visit(statement, blocked);
+      if (ts.isVariableStatement(statement)) {
+        for (const { name, initializer } of statement.declarationList.declarations) {
+          if (!ts.isIdentifier(name) || !initializer) continue;
+          if (awaitsCookies(initializer)) cookieBindings.add(name.text);
+          if (ts.isCallExpression(initializer) && ts.isIdentifier(initializer.expression)
+            && initializer.expression.text === "requirePasswordChangeCleared" && initializer.arguments.length === 1) {
+            const argument = initializer.arguments[0];
+            if (awaitsCookies(argument) || (ts.isIdentifier(argument) && cookieBindings.has(argument.text))) {
+              called = true;
+              guardResults.add(name.text);
+            }
+          }
+        }
+      }
+      if (!ts.isIfStatement(statement) || !ts.isIdentifier(statement.expression)) continue;
+      const name = statement.expression.text;
+      if (!guardResults.has(name)) continue;
+      const branch = statement.thenStatement;
+      const first = ts.isBlock(branch) ? branch.statements[0] : branch;
+      if (!first || !ts.isReturnStatement(first)) continue;
+      const response = first.expression?.getText(tree).replace(/\s+/g, "");
+      // The SSE HEAD preflight returns only the guard's status.
+      if (response === name || response === `newResponse(null,{status:${name}.status})`) {
+        blocked = true;
+        returned = true;
+      }
+    }
+  }
+  visit(tree);
+  return { called, returned, tokenBeforeReturn };
+}
+
 if (!existsSync(API_ROOT)) {
   console.error("admin auth gate sentinel FAILED: app/api 不存在,判据无从执行。");
   process.exit(1);
@@ -91,27 +162,26 @@ if (routes.length === 0) {
 let guardedCount = 0;
 for (const rel of routes) {
   const source = readFileSync(join(ROOT, rel), "utf8");
-  const wired = source.includes(GUARD_CALL);
+  const { called, returned, tokenBeforeReturn } = guardWiring(rel, source);
   const exemptReason = EXEMPT[rel];
 
   if (exemptReason) {
-    if (wired) {
+    if (called) {
       fail(`${rel}:登记在豁免台账里却又接了闸门,台账与代码矛盾,请更新台账。`);
     }
     continue;
   }
 
-  if (!wired) {
+  if (!called) {
     fail(`${rel}:业务代理路由未接 requirePasswordChangeCleared —— 要么接上闸门,要么在 scripts/admin-auth-gate-sentinel.mjs 的 EXEMPT 台账里登记理由。`);
     continue;
   }
-  if (!source.includes(GUARD_RETURN)) {
-    fail(`${rel}:调用了闸门却没有 "${GUARD_RETURN}",判定结果被丢弃(声明 ≠ 消费)。`);
+  if (!returned) {
+    fail(`${rel}:调用了闸门却没有按同一个结果提前 return,判定结果被丢弃(声明 ≠ 消费)。`);
     continue;
   }
-  const tokenAt = source.indexOf(TOKEN_READ);
-  if (tokenAt >= 0 && source.indexOf(GUARD_CALL) > tokenAt) {
-    fail(`${rel}:闸门接在了读取 token 之后,改密态仍会先拿到 401 而不是明确原因。`);
+  if (tokenBeforeReturn) {
+    fail(`${rel}:读取全权 token 前没有 return 闸门结果,改密态无法保证先返回明确原因。`);
     continue;
   }
   guardedCount += 1;
