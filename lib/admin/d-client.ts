@@ -2704,7 +2704,7 @@ export async function writeoffD1Reconciliation(channelCode: string, method: "CON
 
 export async function fetchD2Withdrawals(
   params: {
-    status?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
+    status?: string; userId?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
     ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number;
   } & AdvisorOrderFilters,
 ) {
@@ -2782,20 +2782,18 @@ function parseWithdrawalAddressUsers(value: unknown, requestedAddress: string): 
     || Math.max(current, previous, withdrawn) > userCount || current + previous + withdrawn < userCount) {
     d2Invalid("addressUsers.counts");
   }
-  return { address, networks, userCount, counts: { current, previous, withdrawn }, records, total, pageNum, pageSize };
+  return { address: echo.address, networks, userCount, counts: { current, previous, withdrawn }, records, total, pageNum, pageSize };
 }
 
 export async function fetchD2WithdrawalAddressUsers(
   { address, pageNum, pageSize }: { address: string; pageNum: number; pageSize: number },
 ): Promise<WithdrawalAddressUsersPage> {
-  const input = validateWithdrawalAddress(address);
-  if (!input.ok) throw new Error(input.reason);
   const epoch = adminAuthLifecycleEpoch();
   const page = await financeAdminRequest<unknown>(`/withdrawals/address-users${buildQuery({
-    address: input.address, pageNum, pageSize,
+    address, pageNum, pageSize,
   })}`);
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
-  return parseWithdrawalAddressUsers(page, input.address);
+  return parseWithdrawalAddressUsers(page, address);
 }
 
 export async function fetchD2WithdrawalDetail(withdrawalNo: string) {

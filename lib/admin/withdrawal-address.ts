@@ -5,7 +5,7 @@ export type WithdrawalAddressInput =
 export function validateWithdrawalAddress(input: string): WithdrawalAddressInput {
   const address = input.trim();
   if (!address) return { ok: false, reason: "ADDRESS_REQUIRED" };
-  if (/^0x[0-9a-fA-F]{40}$/.test(address)) return { ok: true, network: "EVM", address: address.toLowerCase() };
+  if (/^0x[0-9a-f]{40}$/i.test(address)) return { ok: true, network: "EVM", address: address.toLowerCase() };
   if (/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) return { ok: true, network: "TRC20", address };
   return { ok: false, reason: "WITHDRAWAL_ADDRESS_INVALID" };
 }

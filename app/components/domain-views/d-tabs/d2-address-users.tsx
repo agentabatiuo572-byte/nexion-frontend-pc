@@ -24,16 +24,24 @@ const LOOKUP_UNAVAILABLE = "按提现地址查用户暂未开通。";
 type Lookup =
   | { state: "idle" }
   | { state: "unavailable" }
-  | { state: "loading"; address: string }
+  | { state: "loading"; previousPage?: WithdrawalAddressUsersPage }
   | { state: "failed"; address: string; pageNum: number; pageSize: number; reason: string }
   | { state: "done"; page: WithdrawalAddressUsersPage };
 
-/** 绑定一格两行（DP-13、04 CP-35 每格最多两行）：第一行是关系标签，第二行网络和时间；换绑还没生效的也算现在绑定，写生效时间（B217 第 3 条）。 */
-function BindingCell({ relations }: { relations: readonly WithdrawalAddressRelation[] }) {
-  const current = relations.find((relation) => relation.type === "CURRENT");
-  const previous = relations.find((relation) => relation.type === "PREVIOUS");
+function addressBindings(relations: readonly WithdrawalAddressRelation[]) {
+  const now = Date.now();
+  const currentBindings = relations.filter((relation) => relation.type === "CURRENT").map((relation) => ({
+    ...relation,
+    pending: !!relation.effectiveAt && parseBusinessTime(relation.effectiveAt) > now,
+  }));
+  const previousBindings = relations.filter((relation) => relation.type === "PREVIOUS");
+  return { currentBindings, previousBindings };
+}
+
+/** 绑定一格两行（DP-13、CP-35）：这里仍显示原摘要，逐网络数据由 addressBindings 保留。 */
+function BindingCell({ currentBindings: [current], previousBindings: [previous] }: ReturnType<typeof addressBindings>) {
   if (!current && !previous) return <Cell main={<span className="rd-note">没绑定过</span>} />;
-  const pending = !!current?.effectiveAt && parseBusinessTime(current.effectiveAt) > Date.now();
+  const pending = current?.pending;
   const shown = current ?? previous!;
   return <Cell
     main={<span className="d2-addr-tags">
@@ -46,7 +54,7 @@ function BindingCell({ relations }: { relations: readonly WithdrawalAddressRelat
 }
 
 export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilterUser }: {
-  open: boolean; onClose: () => void; scope: SupportScope | null; canReadUserDetail: boolean; onFilterUser: (userNo: string) => void;
+  open: boolean; onClose: () => void; scope: SupportScope | null; canReadUserDetail: boolean; onFilterUser: (userId: string) => void;
 }) {
   const [input, setInput] = useState("");
   const [issue, setIssue] = useState<"empty" | "format" | null>(null);
@@ -55,15 +63,15 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
   const seq = useRef(0);
   useEffect(() => () => { seq.current += 1; }, []);
 
-  const run = async (address: string, pageNum: number, size = pageSize) => {
+  const run = async (address: string, pageNum: number, size = pageSize, previousPage?: WithdrawalAddressUsersPage) => {
     if (lookup.state === "unavailable") return;
     const current = ++seq.current;
-    setLookup({ state: "loading", address });
+    setLookup({ state: "loading", previousPage });
     try {
       const page = await fetchD2WithdrawalAddressUsers({ address, pageNum, pageSize: size });
       if (current !== seq.current) return;
       const lastPage = Math.max(1, Math.ceil(page.total / page.pageSize));
-      if (page.pageNum > lastPage) { void run(address, lastPage, size); return; }
+      if (page.pageNum > lastPage) { void run(address, lastPage, size, previousPage); return; }
       setLookup({ state: "done", page });
     } catch (failure) {
       // 未开通是接口状态，即使地址已经改过，本页也停止反查。
@@ -95,59 +103,62 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
     if (lookup.state !== "idle" && lookup.state !== "unavailable" && value !== input) { seq.current += 1; setLookup({ state: "idle" }); }
   };
 
-  const page = lookup.state === "done" ? lookup.page : null;
+  const loading = lookup.state === "loading";
+  const page = lookup.state === "done" ? lookup.page : lookup.state === "loading" ? lookup.previousPage : undefined;
   const zone = businessZone().label;
 
   return <Drawer wide open={open} onClose={onClose} title="按提现地址查用户" icon={Search} tone="role-3"
     explain="看一个提现地址关联了几个用户，用来发现几个账号共用同一个地址。">
-    <FilterBar onSubmit={submit} querying={lookup.state === "loading" || lookup.state === "unavailable"}
+    <FilterBar onSubmit={submit} querying={loading || lookup.state === "unavailable"}
       notice={issue === "empty" ? "先输入完整地址。这次没有查询。" : issue === "format" ? `${FORMAT_ISSUE}这次没有查询。` : undefined}>
       <FilterField grow><Input aria-label="提现地址" aria-invalid={issue ? true : undefined} data-mono="" spellCheck={false} autoComplete="off"
         placeholder="完整的 BEP20、ERC20 或 TRC20 地址" value={input} onChange={(event) => change(event.target.value)} /></FilterField>
     </FilterBar>
 
     {lookup.state === "idle" ? <BlockState state="empty" title="输入完整地址后点「查询」" />
-      : lookup.state === "loading" ? <BlockState state="loading" title="正在加载…" />
+      : loading && !page ? <BlockState state="loading" title="正在加载…" />
         : lookup.state === "failed" || lookup.state === "unavailable" ? <BlockState state="error" title="关联用户加载失败"
           detail={lookup.state === "unavailable" ? LOOKUP_UNAVAILABLE : lookup.reason}
           onRetry={lookup.state === "failed" ? () => void run(lookup.address, lookup.pageNum, lookup.pageSize) : undefined} />
           : page && page.userCount === 0 ? <BlockState state="empty" title="没有关联的用户"
             detail={`没有用户现在绑定、以前绑定或向这个地址提现过${scope ? `（${scopeCountText(scope)}）` : ""}。`} />
             : page && <div className="rd-stack">
-              <KeyValues rows={[
-                { key: "address", label: "地址", value: <LongValue value={page.address} kind="address" label="地址" />, sub: page.networks.join("、") || undefined },
-                ...(scope ? [{ key: "scope", label: "范围", value: scopeCountText(scope) }] : []),
-              ]} />
-              <StatBand label="关联用户" fit>
-                <Stat lead tone="role-3" icon={Users} label="关联用户" value={page.userCount} unit="人"
-                  explain="一个用户有几种关系也只算一次。BEP20 和 ERC20 的同一个地址是同一个钱包，两条网络合起来算，不分大小写；TRC20 地址区分大小写。" />
-                <Stat label="现在绑定" value={page.counts.current} unit="人" explain="换绑后还没到生效时间的也算现在绑定。" />
-                <Stat label="以前绑定" value={page.counts.previous} unit="人" />
-                <Stat label="提现过" value={page.counts.withdrawn} unit="人" explain="向这个地址提交过提现的用户，任何状态都算。" />
-              </StatBand>
-              <Table label="关联用户">
-                <thead><tr>
-                  <Th sticky="start">用户</Th>
-                  <D1AdvisorTh account />
-                  <Th>绑定（{zone}）</Th>
-                  <Th>提现</Th>
-                  <Th sticky="end" align="right">操作</Th>
-                </tr></thead>
-                <tbody>
-                  {page.records.map((record) => <Tr key={record.userId}>
-                    <Td sticky="start"><D1UserCell row={{ userId: record.userId, userNo: record.userNo ?? undefined, nickname: record.nickname, avatarRef: record.avatarRef }}
-                      href={canReadUserDetail && record.userNo ? `/users/search/${encodeURIComponent(record.userNo)}` : undefined} /></Td>
-                    <Td className="d1-col-advisor"><D1AdvisorCell name={record.supportAdvisorName} account={record.supportAdvisorAccount} /></Td>
-                    <Td><BindingCell relations={record.relations} /></Td>
-                    <Td>{record.relations.some((relation) => relation.type === "WITHDRAWN")
-                      ? <Cell main={`${record.withdrawalCount} 笔，成功 ${record.paidWithdrawalCount} 笔`} sub={<>最近 <ListTime value={record.lastWithdrawalAt} /></>} />
-                      : <Cell main={<span className="rd-note">没提现过</span>} />}</Td>
-                    <Td sticky="end" align="right">{record.userNo && <Button size="sm" variant="ghost" onClick={() => { if (record.userNo) onFilterUser(record.userNo); }}>只看这个用户的提现</Button>}</Td>
-                  </Tr>)}
-                </tbody>
-              </Table>
-              {page.total > 0 && <Pager label="关联用户" total={page.total} page={page.pageNum} pageSize={pageSize} sizes={PAGE_SIZES}
-                onPage={(next) => void run(page.address, next)} onPageSize={(size) => { setPageSize(size); void run(page.address, 1, size); }} />}
+              {loading ? <BlockState state="loading" title="正在加载…" /> : <>
+                <KeyValues rows={[
+                  { key: "address", label: "地址", value: <LongValue value={page.address} kind="address" label="地址" />, sub: page.networks.join("、") || undefined },
+                  ...(scope ? [{ key: "scope", label: "范围", value: scopeCountText(scope) }] : []),
+                ]} />
+                <StatBand label="关联用户" fit>
+                  <Stat lead tone="role-3" icon={Users} label="关联用户" value={page.userCount} unit="人"
+                    explain="一个用户有几种关系也只算一次。BEP20 和 ERC20 的同一个地址是同一个钱包，两条网络合起来算，不分大小写；TRC20 地址区分大小写。" />
+                  <Stat label="现在绑定" value={page.counts.current} unit="人" explain="换绑后还没到生效时间的也算现在绑定。" />
+                  <Stat label="以前绑定" value={page.counts.previous} unit="人" />
+                  <Stat label="提现过" value={page.counts.withdrawn} unit="人" explain="向这个地址提交过提现的用户，任何状态都算。" />
+                </StatBand>
+                <Table label="关联用户">
+                  <thead><tr>
+                    <Th sticky="start">用户</Th>
+                    <D1AdvisorTh account />
+                    <Th>绑定（{zone}）</Th>
+                    <Th>提现</Th>
+                    <Th sticky="end" align="right">操作</Th>
+                  </tr></thead>
+                  <tbody>
+                    {page.records.map((record) => <Tr key={record.userId}>
+                      <Td sticky="start"><D1UserCell row={{ userId: record.userId, userNo: record.userNo ?? undefined, nickname: record.nickname, avatarRef: record.avatarRef }}
+                        href={canReadUserDetail && record.userNo ? `/users/search/${encodeURIComponent(record.userNo)}` : undefined} /></Td>
+                      <Td className="d1-col-advisor"><D1AdvisorCell name={record.supportAdvisorName} account={record.supportAdvisorAccount} /></Td>
+                      <Td><BindingCell {...addressBindings(record.relations)} /></Td>
+                      <Td>{record.relations.some((relation) => relation.type === "WITHDRAWN")
+                        ? <Cell main={`${record.withdrawalCount} 笔，成功 ${record.paidWithdrawalCount} 笔`} sub={<>最近 <ListTime value={record.lastWithdrawalAt} /></>} />
+                        : <Cell main={<span className="rd-note">没提现过</span>} />}</Td>
+                      <Td sticky="end" align="right">{record.userNo && <Button size="sm" variant="ghost" onClick={() => onFilterUser(record.userId)}>只看这个用户的提现</Button>}</Td>
+                    </Tr>)}
+                  </tbody>
+                </Table>
+              </>}
+              {page.total > 0 && <Pager label="关联用户" total={page.total} page={page.pageNum} pageSize={page.pageSize} sizes={PAGE_SIZES} loading={loading}
+                onPage={(next) => void run(page.address, next, page.pageSize, page)} onPageSize={(size) => { setPageSize(size); void run(page.address, 1, size, page); }} />}
             </div>}
   </Drawer>;
 }

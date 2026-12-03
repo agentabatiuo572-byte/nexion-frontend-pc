@@ -692,10 +692,10 @@ interface D2Filters {
   /** 提交日期，越南时间的业务日 YYYY-MM-DD，起止两天都含；只填一个就只限这一头。 */
   createdFrom: string; createdTo: string;
 }
-interface D2Query extends D2Filters { group: D2Group; status: string; page: number; pageSize: number }
+interface D2Query extends D2Filters { group: D2Group; status: string; page: number; pageSize: number; userId: string }
 
 const DEFAULT_FILTERS: D2Filters = { keyword: "", minAmount: "", maxAmount: "", minRiskScore: "", ipSegment: "", sortBy: "createdAt", sortDirection: "desc", createdFrom: "", createdTo: "" };
-const DEFAULT_QUERY: D2Query = { ...DEFAULT_FILTERS, group: "todo", status: "", page: 1, pageSize: 10 };
+const DEFAULT_QUERY: D2Query = { ...DEFAULT_FILTERS, group: "todo", status: "", page: 1, pageSize: 10, userId: "" };
 const PAGE_SIZES = [10, 20, 50] as const;
 const SORT_FIELDS = ["createdAt", "amount", "riskScore", "status"];
 const AMOUNT_PATTERN = /^\d+(\.\d+)?$/;
@@ -732,10 +732,12 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
   const createdFrom = date("createdFrom");
   const createdTo = date("createdTo");
   const reversedDates = isReversedDateRange(createdFrom, createdTo);
+  const userId = read("userId");
   return {
     group,
     status: groupStatuses(group).includes(read("status")) ? read("status") : "",
     keyword: read("q"),
+    userId: /^[1-9]\d{0,18}$/.test(userId) && (userId.length < 19 || userId <= "9223372036854775807") ? userId : "",
     minAmount: amount("minAmount"),
     maxAmount: amount("maxAmount"),
     minRiskScore: riskScoreIsValid(read("minRiskScore")) ? read("minRiskScore") : "",
@@ -754,6 +756,7 @@ function writeQueryToUrl(query: D2Query, rule: string, defaultGroup: D2Group) {
   const params = new URLSearchParams(window.location.search);
   const entries: [string, string | number, string | number][] = [
     ["group", query.group, defaultGroup], ["status", query.status, ""], ["q", query.keyword, ""],
+    ["userId", query.userId, ""],
     ["minAmount", query.minAmount, ""], ["maxAmount", query.maxAmount, ""], ["minRiskScore", query.minRiskScore, ""],
     ["ipSegment", query.ipSegment, ""], ["rule", rule, ""], ["sort", query.sortBy, DEFAULT_QUERY.sortBy],
     ["dir", query.sortDirection, DEFAULT_QUERY.sortDirection], ["page", query.page, 1], ["pageSize", query.pageSize, DEFAULT_QUERY.pageSize],
@@ -786,7 +789,7 @@ function compareRows(left: D2Withdrawal, right: D2Withdrawal, sortBy: string, so
 
 /** 接口的 status 只收一个值。看整组时按状态分别取到当前页为止，合并排序后切出这一页，总数相加。 */
 async function fetchQueue(query: D2Query, supportAdminId?: SupportAdminIdFilter): Promise<PageResult<D2Withdrawal>> {
-  const filters = filtersOf(query);
+  const filters = { ...filtersOf(query), userId: query.userId };
   const statuses = query.status ? [query.status] : query.group === "all" ? [] : groupStatuses(query.group);
   if (statuses.length <= 1) {
     return fetchD2Withdrawals({ ...filters, status: statuses[0] ?? "", pageNum: query.page, pageSize: query.pageSize, supportAdminId });
@@ -1510,15 +1513,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     applyFilters({ createdFrom: "", createdTo: "", minAmount: "", maxAmount: "", minRiskScore: "", ipSegment: "", sortBy: "createdAt", sortDirection: "desc" });
   };
 
-  const clearAllFilters = () => {
+  const resetFilters = (group: D2Group, userId = "") => {
     setRuleFilter("");
     advisorFilter.clear();
     setDraft(DEFAULT_FILTERS);
     setAmountRangeInvalid(false);
     setAmountBad({ min: false, max: false });
     resetDateInputs();
-    setQuery((current) => ({ ...DEFAULT_QUERY, group: defaultGroup, pageSize: current.pageSize }));
+    setQuery((current) => ({ ...DEFAULT_QUERY, group, pageSize: current.pageSize, userId }));
   };
+  const clearAllFilters = () => resetFilters(defaultGroup);
 
   const setPage = (page: number) => setQuery((current) => ({ ...current, page }));
   const setPageSize = (pageSize: number) => setQuery((current) => ({ ...current, pageSize, page: 1 }));
@@ -1758,6 +1762,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { key: "ip", label: query.ipSegment && `IP 段 ${query.ipSegment}`, patch: { ipSegment: "" } },
     { key: "sort", label: (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection) && "已改排序", patch: { sortBy: DEFAULT_FILTERS.sortBy, sortDirection: DEFAULT_FILTERS.sortDirection } },
   ].filter((chip) => chip.label).map((chip) => ({ key: chip.key, label: chip.label as string, onRemove: () => applyFilters(chip.patch) }));
+  if (query.userId) conditionChips.push({
+    key: "userId",
+    label: `提现单 / 用户：U${query.userId.padStart(8, "0")}`,
+    onRemove: () => setQuery((current) => ({ ...current, userId: "", page: 1 })),
+  });
   const withAdvisor = [...conditionChips, ...scopeChips(advisorFilter, "", advisorOptions).map((chip) => ({
     ...chip, onRemove: () => { chip.onRemove(); setPage(1); },
   }))];
@@ -1766,7 +1775,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     + (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection ? 1 : 0) + advisorFilter.count;
   const hasConditions = appliedChips.length > 0 || query.status !== "";
   // 空列表的说法只看真正缩小结果的条件；排序、只筛当前页的触发规则不算（ST-33）。
-  const narrowsResults = query.status !== "" || advisorFilter.narrows || [query.keyword, query.createdFrom, query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment].some(Boolean);
+  const narrowsResults = query.status !== "" || advisorFilter.narrows || [query.userId, query.keyword, query.createdFrom, query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment].some(Boolean);
   const draftChanged = advisorFilter.changed || (Object.keys(DEFAULT_FILTERS) as (keyof D2Filters)[]).some((key) => draft[key] !== query[key]);
 
   const riskNotice = !riskScoreIsValid(draft.minRiskScore)
@@ -2067,8 +2076,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     {!scoped && <D2StatusFlow />}
 
     <D2AddressUsers open={d2.addressUsers && addressOpen} onClose={() => setAddressOpen(false)} scope={scope} canReadUserDetail={canReadUserDetail}
-      // 这个用户的提现可能都已结束：先切到「全部」再按用户编号查，免得在「要处理」里看到空表。
-      onFilterUser={(userNo) => { setAddressOpen(false); setGroup("all"); applyFilters({ keyword: userNo }); }} />
+      onFilterUser={(userId) => { setAddressOpen(false); resetFilters("all", userId); }} />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
       sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}

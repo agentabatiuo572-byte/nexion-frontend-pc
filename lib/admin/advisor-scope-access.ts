@@ -22,16 +22,10 @@ export function advisorScopeCapabilities(
     scope,
     d1: {
       orderPayments: canReadD1,
-      bankOrders: canReadD1,
-      topupFlows: canReadD1,
-      usdtDeposits: canReadD1,
       platformData: canReadD1 && scope === null,
     },
     d2: {
-      list: canReadD2,
-      detail: canReadD2,
       addressUsers: canReadD2,
-      platformData: canReadD2 && scope === null,
     },
     // Apply this restriction on top of the page's existing precise action permissions.
     d1d2ReadOnly: scope !== null,

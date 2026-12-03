@@ -106,8 +106,10 @@ const EMPTY: ScopeFilterValue = { from: "", to: "", advisor: "" };
  */
 export function useScopeFilter(names: { from?: string; to?: string; advisor: string }, advisors: AdvisorOptionsState, active = true) {
   const [saved, setApplied] = useState<ScopeFilterValue>(() => {
-    const from = isBusinessDay(urlParam(names.from)) ? urlParam(names.from) : "";
-    const to = isBusinessDay(urlParam(names.to)) ? urlParam(names.to) : "";
+    const rawFrom = urlParam(names.from);
+    const rawTo = urlParam(names.to);
+    const from = isBusinessDay(rawFrom) ? rawFrom : "";
+    const to = isBusinessDay(rawTo) ? rawTo : "";
     const advisor = urlParam(names.advisor);
     // 网址参数不合法时回默认值，不筛空页面（ST-26）。
     return reversed(from, to) ? { from: "", to: "", advisor } : { from, to, advisor };

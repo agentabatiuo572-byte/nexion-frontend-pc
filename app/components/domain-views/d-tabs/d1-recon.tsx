@@ -322,7 +322,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const [vietQrError, setVietQrError] = useState("");
   const [flows, setFlows] = useState<PageResult<D1DepositFlow> | null>(null);
   const [flowsError, setFlowsError] = useState("");
-  const [flowsLoading, setFlowsLoading] = useState(true);
+  const [flowsReading, setFlowsLoading] = useState(true);
+  const flowsLoading = flowsReading || flowWaiting;
   const [status, setStatus] = useState(() => readParam("flowStatus", FLOW_TABS.map(([key]) => key)) ?? "");
   const [keyword, setKeyword] = useState(() => readParam("flowQ") ?? "");
   const [query, setQuery] = useState(() => readParam("flowQ") ?? "");
