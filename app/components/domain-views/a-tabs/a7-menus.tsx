@@ -865,7 +865,8 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
         </Notice>);
       if (starting && existingParent && existingParent.status !== 1) notes.push(
         <Notice key="start" tone="danger" title="上一级菜单已停用"><p>要先启用上一级「{menuNameText(existingParent)}」，这次提交会被拒绝。</p></Notice>);
-      if (routeChanged) notes.push(
+      // 二级菜单的新地址只能从已上线页面里选、且对得上，这句只对手填地址的一级菜单成立。
+      if (routeChanged && existing.parentId == null) notes.push(
         <Notice key="route" tone="warn" title="改了页面地址">
           <p>新地址和已上线页面对不上时，菜单从导航消失，不会生成页面。</p>
         </Notice>);
@@ -916,7 +917,7 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   /** 页面地址框里正在打的字；没在打字时为 null，框里显示已选页面。 */
   const [routeTyping, setRouteTyping] = useState<string | null>(null);
   /** 离开过页面地址框，或点过被拦的「下一步」：之后地址不合格就写在字段下（OP-15 刚打开不报，离开后报）。 */
-  const [routeLeft, setRouteLeft] = useState(false);
+  const [routeLeft, setRouteLeft] = useState(Boolean(mode.draft));  // 草稿因地址不合格才回到表单，一打开就写原因
   const [icon, setIcon] = useState(initial?.icon ?? existing?.icon ?? "");
   const [sortOrder, setSortOrder] = useState(initial?.sortOrder ?? existing?.sortOrder ?? 0);
   const [status, setStatus] = useState(initial?.status ?? existing?.status ?? 1);
