@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Ban, CheckCircle2, CircleHelp, Clock3, Hourglass, KeyRound, ListTree, Minus, Plus, ShieldCheck, TriangleAlert, Undo2, UserCog, Users, XCircle, type LucideIcon } from "lucide-react";
 import {
   fetchA6RolesOverview, fetchA6RoleDetail,
-  type A6RoleOverview, type A6RoleDetail, type A6RoleCreateInput, type A6RoleUpdateInput, type A6RoleSummary,
+  type A6RoleOverview, type A6RoleDetail, type A6RoleCreateInput, type A6RoleUpdateInput, type A6RoleSummary, type A6GrantsRequest,
 } from "@/lib/admin/a6-client";
 import { fetchA7MenusOverview, type A7MenuTreeNode } from "@/lib/admin/a7-client";
 import { A_APPROVAL_PERMISSION_NAMES, aApprovalPermissionText } from "@/lib/admin/a-approval-names";
@@ -19,6 +19,8 @@ import { OperationConfirmModal, useToast, type InlineOperationApproval, type Ope
 import { buildRoleMetadataPayload, PlatformMutationReadbackError } from "@/lib/admin/platform-contracts";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { a6Recovery, a6GrantsProblem, rbacAuthority, rbacProposal, useRbacCommands, type A6Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
 import { rebaseRecoveryFields, rebaseRecoverySet, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -37,6 +39,25 @@ import {
 import {
   AMPLIFIES_EXPLAIN, GrantsEditorDrawer, MenuChangeList, MismatchNotice, PermChangeList, SENSITIVE_EXPLAIN, flattenMenus, grantMismatch, setDiff,
 } from "./a6-grants";
+
+type GrantsOriginal = Extract<A6Original, { kind: "a6-grants" }>;
+type GrantsEditor = {
+  input: A6GrantsRequest;
+  previousRole?: A6RoleDetail;
+  reloadConflict?: () => Promise<void>;
+};
+
+const GRANTS_STALE = "这个角色的权限和菜单已被别人改过，这次没有生效。";
+
+function rebaseGrants(original: GrantsOriginal, latest: A6RoleDetail): A6GrantsRequest {
+  const { role, input } = original;
+  return {
+    expectedPermissionCodes: latest.permissionCodes,
+    expectedMenuIds: latest.menuIds,
+    permissionCodes: rebaseRecoverySet(input.expectedPermissionCodes ?? role.permissionCodes, input.permissionCodes, latest.permissionCodes),
+    menuIds: rebaseRecoverySet(input.expectedMenuIds ?? role.menuIds, input.menuIds, latest.menuIds),
+  };
+}
 
 type ConfirmReq = {
   briefKind: OperatorBriefKind;
@@ -162,7 +183,7 @@ export default function A6Roles() {
   // draft：确认框打开时新建、编辑角色的框先收起，取消后带着填好的内容回来（OP-31；弹窗上不叠弹窗，PG-38）。
   const [formMode, setFormMode] = useState<{ kind: "create" | "update"; draft?: RoleFormDraft } | null>(null);
   const discardRecovery = useRecoveryDraftDiscard();
-  const [grantsOpen, setGrantsOpen] = useState(false);
+  const [grantsEditor, setGrantsEditor] = useState<GrantsEditor | null>(null);
   const [confirmReq, setConfirmReq] = useState<ConfirmReq | null>(null);
   const [recheckOriginal, setRecheckOriginal] = useState<A6Original | null>(null);
   const [closing, setClosing] = useState<RbacCommand | null>(null);
@@ -170,7 +191,7 @@ export default function A6Roles() {
   /** 查询原操作后记录还保留时，这一行写查到了什么；重试或解除后不再用。 */
   const [outcomes, setOutcomes] = useState<Record<string, RbacOutcome>>({});
   const editingRef = useRef(false);
-  editingRef.current = !!(formMode || grantsOpen || confirmReq);
+  editingRef.current = !!(formMode || grantsEditor || confirmReq);
   const selectedRoleRef = useRef(selectedId);
   selectedRoleRef.current = selectedId;
   const freshOverview = useRef<A6RoleOverview | null>(null);
@@ -309,15 +330,15 @@ export default function A6Roles() {
   const reloadCurrent = async (roleId = selectedId, keepConfirmation = false) => {
     freshDetail.current = null;
     if (!keepConfirmation) {
-      setFormMode(null); setGrantsOpen(false); setConfirmReq(null);
+      setFormMode(null); setGrantsEditor(null); setConfirmReq(null);
     }
     // The grants drawer holds the original selections and needs its detail to stay mounted.
-    if (!keepConfirmation || (!formMode && !grantsOpen)) setDetail(null);
+    if (!keepConfirmation || (!formMode && !grantsEditor)) setDetail(null);
     const next = await refreshOverview();
     if (!next) throw new Error("RBAC_FRESH_READ_REQUIRED");
     if (roleId == null) return;
     if (!next.roles.some(role => role.id === roleId)) {
-      setFormMode(null); setGrantsOpen(false); setDetail(null);
+      setFormMode(null); setGrantsEditor(null); setDetail(null);
       setSelectedId(null); setConfirmReq(null); setRecheckOriginal(null); needsRecheck.current = false; return;
     }
     setSelectedId(roleId);
@@ -423,7 +444,7 @@ export default function A6Roles() {
     if (announce && !readbackFailed) setToast(displayAdminReadError(new Error(`A6_PROPOSAL_${ticket.status.toUpperCase()}`)));
     return { ticket, readbackFailed };
   };
-  const executeOriginal = async (record: RbacCommand, retry: boolean, clearEditor?: () => void) => {
+  const executeOriginal = async (record: RbacCommand, retry: boolean, clearEditor: () => void, draft?: RbacCommand) => {
     if (!record.original.kind.startsWith("a6-")) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
     const original = record.original as A6Original;
     const current = commands.saved(record.commandKey);
@@ -436,6 +457,9 @@ export default function A6Roles() {
       try { result = await commands.send(record, retry); }
       catch (error) {
         if (!commands.saved(record.commandKey)) {
+          if (!retry && original.kind === "a6-grants" && explicitRejectionCode(error) === "ROLE_GRANTS_STALE") {
+            throw grantsReadConflict(original, draft);
+          }
           if (retry) closeOriginalView(record);
           else { needsRecheck.current = true; setRecheckOriginal(original); }
           const reads = await Promise.allSettled([
@@ -447,7 +471,7 @@ export default function A6Roles() {
         throw error;
       }
       requireActor();
-      clearEditor?.();
+      clearEditor();
       if (result.kind === "proposal") {
         // The retained POST receipt may predate approval. Only GET by the original key determines today's status.
         try {
@@ -470,13 +494,13 @@ export default function A6Roles() {
   const openOperation = (original: A6Original, view: Omit<ConfirmReq, "run" | "getRecord" | "matchesCommand">, recovery?: RbacCommand, draft?: RbacCommand) => {
     if (!recovery) {
       try { requireNew(original); }
-      catch (error) { setToast(displayAdminError(error)); return; }
+      catch (error) { setToast(displayAdminError(error)); return false; }
     }
     let saved = recovery;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
     const clearEditor = () => {
       if (recovery || draft) return;
-      if (original.kind === "a6-grants") setGrantsOpen(false);
+      if (original.kind === "a6-grants") setGrantsEditor(null);
       if (original.kind === "a6-create" || original.kind === "a6-update") setFormMode(null);
     };
     setConfirmReq({ ...view, getRecord, matchesCommand: key => saved?.commandKey === key, run: async (reason) => {
@@ -490,15 +514,17 @@ export default function A6Roles() {
           saved = commands.capture(original, reason, operator, String(view.action), describeOriginal(original));
         }
         const record = getRecord() ?? saved;
-        await sendRecoveredDraft(() => executeOriginal(record, retry, clearEditor),
+        await sendRecoveredDraft(() => executeOriginal(record, retry, clearEditor, draft),
           () => !!commands.saved(record.commandKey), draft && (() => commands.forget(draft)));
       } catch (error) {
+        if (error instanceof ConfirmReadConflict) throw error;
         if (isPermissionDenied(error) || getRecord()) clearEditor();
         setToast(displayAdminError(error));
         throw error;
       }
       finally { if (!recovery && saved && !commands.saved(saved.commandKey)) saved = undefined; }
     } });
+    return true;
   };
 
   const openStatus = (original: Extract<A6Original, { kind: "a6-status" }>, recovery?: RbacCommand, draft?: RbacCommand) => {
@@ -551,7 +577,7 @@ export default function A6Roles() {
     }, recovery, draft);
   };
 
-  const openGrants = (original: Extract<A6Original, { kind: "a6-grants" }>, recovery?: RbacCommand, previousRole?: A6RoleDetail, draft?: RbacCommand) => {
+  const openGrants = (original: GrantsOriginal, recovery?: RbacCommand, previousRole?: A6RoleDetail, draft?: RbacCommand) => {
     const d = original.role, payload = original.input, bound = original.bound;
     const permBefore = d.permissionCodes.length, menuBefore = d.menuIds.length;
     const permByCode = new Map(original.permissions.map(perm => [perm.permissionCode, perm]));
@@ -564,13 +590,13 @@ export default function A6Roles() {
     const addedAmplifies = permDiff.added.filter((code) => permByCode.get(code)?.amplifies === 1).length;
     const nothing = permDiff.added.length + permDiff.removed.length + menuDiff.added.length + menuDiff.removed.length === 0;
     const mismatch = grantMismatch(payload.permissionCodes, payload.menuIds, permByCode, menuById);
-    openOperation(original, { briefKind: "security",
+    return openOperation(original, { briefKind: "security",
       action: `改角色授权 · ${d.roleName}`,
       title: `改「${d.roleName}」的权限和菜单`,
       detail: <>改角色 <b>{d.roleName}</b>（<span data-mono>{d.roleCode}</span>）的权限和菜单：权限 {permBefore}→{payload.permissionCodes.length} · 菜单 {menuBefore}→{payload.menuIds.length}。</>,
       effect: approvalTag("批准前这个角色的权限和菜单都不变。"),
       confirmLabel: "提交审批",
-      blockedReason: draft && nothing ? "当前授权已包含这份草稿的改动" : undefined,
+      blockedReason: (draft || previousRole) && nothing ? "当前授权已包含这份草稿的改动" : undefined,
       statedBrief: {
         impact: `批准后整组替换，绑定它的${bound === undefined ? "" : ` ${bound} 个`}账号按新的权限和菜单使用。`,
         check: "其他角色给的权限不受影响；左侧菜单要等账号重新读取登录信息才更新。核对加了和去掉的，特别是敏感操作。",
@@ -591,7 +617,7 @@ export default function A6Roles() {
           {d.roleCode === "SUPER_ADMIN" && (
             <Notice tone="danger" title="超级管理员角色的授权不能修改，提交会被拒绝" />
           )}
-          {nothing && <Notice tone="neutral" title="权限和菜单都没有改动"><p>{draft ? "当前授权已包含这份草稿的改动。" : "照样会建一张审批单，批准后内容不变。"}</p></Notice>}
+          {nothing && <Notice tone="neutral" title="权限和菜单都没有改动"><p>{draft || previousRole ? "当前授权已包含这份草稿的改动。" : "照样会建一张审批单，批准后内容不变。"}</p></Notice>}
           {othersPerm && othersMenu && (othersPerm.added.length + othersPerm.removed.length + othersMenu.added.length + othersMenu.removed.length > 0) &&
             <Fold inset title="别人改了什么" summary="核对权限和菜单变化">
               <PermChangeList codes={othersPerm.added} permByCode={permByCode} kind="add" />
@@ -617,6 +643,29 @@ export default function A6Roles() {
         </div>
       ),
     }, recovery, draft);
+  };
+
+  const grantsReadConflict = (original: GrantsOriginal, draft?: RbacCommand) => {
+    const readLatest = async () => {
+      requireActor(original, true);
+      const role = await fetchA6RoleDetail(original.role.id);
+      requireActor(original, true);
+      const input = rebaseGrants(original, role);
+      freshDetail.current = role;
+      setDetail(role);
+      setDetailError(null);
+      setGrantsEditor(editor => editor && { input, previousRole: original.role });
+      return { ...original, role, input };
+    };
+    setGrantsEditor(editor => editor && { ...editor, reloadConflict: async () => { await readLatest(); } });
+    return new ConfirmReadConflict({
+      readLatest: async () => {
+        const next = await readLatest();
+        if (!openGrants(next, undefined, original.role, draft)) setConfirmReq(null);
+        return true;
+      },
+      renderNotice: load => <Notice tone="warn" action={<Button size="sm" onClick={load}>加载最新</Button>}>{GRANTS_STALE}</Notice>,
+    }, "ROLE_GRANTS_STALE");
   };
 
   const showOriginal = (original: A6Original, record?: RbacCommand, draft?: RbacCommand) => {
@@ -652,12 +701,8 @@ export default function A6Roles() {
         let next: A6Original;
         if (original.kind === "a6-grants") {
           if (!catalogsReady) throw new Error("A6_CATALOG_REQUIRED");
-          const beforePermissions = original.input.expectedPermissionCodes ?? original.role.permissionCodes;
-          const beforeMenus = original.input.expectedMenuIds ?? original.role.menuIds;
           next = { ...original, role, bound: summary.adminCount, menus: menuTree, permissions: allPerms,
-            input: { ...original.input, expectedPermissionCodes: role.permissionCodes, expectedMenuIds: role.menuIds,
-              permissionCodes: rebaseRecoverySet(beforePermissions, original.input.permissionCodes, role.permissionCodes),
-              menuIds: rebaseRecoverySet(beforeMenus, original.input.menuIds, role.menuIds) } };
+            input: rebaseGrants(original, role) };
         } else if (original.kind === "a6-update") {
           next = { ...original, role, input: rebaseRecoveryFields(
             { roleName: original.role.roleName, remark: original.role.remark ?? "" }, original.input,
@@ -720,7 +765,7 @@ export default function A6Roles() {
   for (const draft of commands.records.filter(record => record.verifiedNotExecuted)) unknownRows.push({
     key: draft.commandKey, name: draft.name, change: draft.change, submittedAt: draft.createdAt,
     tag: <StatusTag tone="neutral">未执行</StatusTag>,
-    actions: <><Button variant="ghost" disabled={!!(formMode || grantsOpen || confirmReq) || loading} onClick={() => void openRecoveredDraft(draft)}>重新确认</Button>
+    actions: <><Button variant="ghost" disabled={!!(formMode || grantsEditor || confirmReq) || loading} onClick={() => void openRecoveredDraft(draft)}>重新确认</Button>
       <Button variant="ghost" onClick={() => discardRecovery.ask(() => commands.forget(draft))}>放弃这份草稿</Button></>,
   });
   const submitted: Submitted[] = commands.records.flatMap(record => {
@@ -856,7 +901,10 @@ export default function A6Roles() {
                 catalogsReady={catalogsReady} catalogFailed={catalogFailed} permByCode={permByCode} menuById={menuById}
                 reach={reach}
                 onEdit={() => setFormMode({ kind: "update" })}
-                onGrants={() => setGrantsOpen(true)}
+                onGrants={() => setGrantsEditor({ input: {
+                  expectedPermissionCodes: detail.permissionCodes, expectedMenuIds: detail.menuIds,
+                  permissionCodes: detail.permissionCodes, menuIds: detail.menuIds,
+                } })}
                 onStatus={() => openStatus({ kind: "a6-status", role: detail, status: detail.status === 1 ? 0 : 1, bound: summary?.adminCount })}
                 onDelete={() => openDelete({ kind: "a6-delete", role: detail, bound: summary?.adminCount })}
                 onBuiltinDelete={() => setToast("内置角色不可删除")} />
@@ -875,10 +923,14 @@ export default function A6Roles() {
           }} />
       )}
 
-      {grantsOpen && detail && (
-        <GrantsEditorDrawer detail={detail} menuTree={menuTree} allPerms={allPerms} onClose={() => setGrantsOpen(false)}
-          onSubmit={(payload) => {
-            openGrants({ kind: "a6-grants", role: detail, input: payload, bound: summary?.adminCount, menus: menuTree, permissions: allPerms });
+      {grantsEditor && detail && (
+        <GrantsEditorDrawer detail={detail} menuTree={menuTree} allPerms={allPerms} onClose={() => setGrantsEditor(null)}
+          input={grantsEditor.input}
+          conflict={grantsEditor.reloadConflict && { message: GRANTS_STALE, readLatest: grantsEditor.reloadConflict }}
+          onChange={change => setGrantsEditor(editor => editor && !editor.reloadConflict ? { ...editor, input: { ...editor.input, ...change } } : editor)}
+          onSubmit={() => {
+            if (grantsEditor.reloadConflict) return;
+            openGrants({ kind: "a6-grants", role: detail, input: grantsEditor.input, bound: summary?.adminCount, menus: menuTree, permissions: allPerms }, undefined, grantsEditor.previousRole);
           }} />
       )}
 
