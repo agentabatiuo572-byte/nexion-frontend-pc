@@ -9,7 +9,6 @@ import { PROMOTION_RECEIPT_ADVANCED, PromotionApiError, acknowledgePromotionComm
 import { PromotionRecheck } from './h4-promotion-conflict';
 import { promotionDraftChanges } from '@/lib/admin/promotion-conflict';
 import { useAdminAuth } from '@/lib/store/admin-auth';
-import { advisorAccountShown } from '@/lib/admin/support-advisor-contract';
 import type { AdminSimulation, Catalog, CommandReceipt, Item, Promotion, Version, VersionPage } from '@/lib/admin/promotion-types';
 import { limitText, PROMOTION_LANGUAGE_LABELS, promotionPublicMissing, promotionPublicText } from '@/lib/admin/promotion-form';
 import { PromotionBannerPreview } from './h4-promotion-banner';
@@ -237,14 +236,16 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
     {reservations && <Dialog title="原订单预留" wide onClose={() => setReservations(false)} sub={`${impact.reservedOrders.length} 单 · 关闭不释放订单`}><Table headers={['订单', '锁定版本', '原付款截止', '预留奖励']} rows={impact.reservedOrders.map(r => [<span className="h4-mono">{r.orderNo}</span>, `v${r.version}`, formatTime(r.payBy, zone), r.reservedRewards])}/>{!impact.reservedOrders.length && <BlockState state="empty" title="没有在途预留"/>}</Dialog>}
   </>;
 }
-/** 操作人写完整名字和账号（「名字 · 账号」，名字为空只写账号一次，账号不打码）；后端没给身份时退回「管理员编号 X」；本人在后面加「（你）」。 */
+/** 操作人写完整名字和账号（「名字 · 账号」，名字为空或和账号相同只写账号一次，账号不打码）；后端没给身份时退回「管理员编号 X」；本人在后面加「（你）」。没有操作人写「—」，照普通记录。 */
 function versionActor(version: Version, adminId: number | undefined) {
     const published = version.publishedBy || version.publishedByAdmin;
     const identity = published ? version.publishedByAdmin : version.approvedByAdmin;
     const actorId = published ? version.publishedBy : version.approvedBy;
+    if (!identity && !actorId) return { actor: '—' };
+    const account = identity?.username?.trim() || undefined;
     const name = identity?.displayName?.trim() || '';
-    const actor = name || (identity?.username ? '' : actorId ? `管理员编号 ${actorId}` : '—');
-    return { actor, account: advisorAccountShown(name, identity?.username), self: adminId !== undefined && String(identity?.id ?? actorId) === String(adminId) };
+    const actor = name && name !== account ? name : account ? '' : actorId ? `管理员编号 ${actorId}` : '—';
+    return { actor, account, self: adminId !== undefined && String(identity?.id ?? actorId) === String(adminId) };
 }
 
 const CONFIRM_LABELS: Record<string, string> = { submit: '提交审核', withdraw: '撤回审核', approve: '审核通过', reject: '驳回', publish: '发布', pause: '暂停新预留', resume: '恢复新预留', end: '终止活动', archive: '归档活动', 'draft-versions': '创建改版草稿', copies: '复制为新活动' };
