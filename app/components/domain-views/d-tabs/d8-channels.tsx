@@ -22,7 +22,7 @@ import { parseDepositPolicy, type DepositPolicy } from "@/lib/admin/cregis-depos
 import { PAYOUT_VND_HELP } from "@/lib/admin/config-help/d7-payout-vnd";
 import { D5_NETWORK_BLOCK_REASON, D5_NETWORK_BLOCK_UNKNOWN, D5_PARAM_HELP } from "@/lib/admin/config-help/d5-withdrawal";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
-import { businessClock } from "@/lib/admin/business-time";
+import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import { fetchPurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
@@ -86,6 +86,8 @@ const NA_SWITCH = "系统暂未提供这个开关，不代表关闭。";
 const FOLLOW_TIP = "跟随 USDT 充值：普通订单和三类购买都先充值再用余额付，开不开看这条网的 USDT 充值。";
 const num = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 const pct = (value: number) => num(value) + "%";
+/** 后端给的费率是十进制字符串（如 "0.00"）：去掉末尾的 0，不舍入（TX-20）。 */
+const ratePct = (value: string) => (value.includes(".") ? value.replace(/\.?0+$/, "") : value) + "%";
 const amount = (value: number | string) => usdt(value) + " USDT";
 const netKey = (net: Net) => net.toLowerCase() as "bep20" | "erc20" | "trc20";
 const PAY_METHOD: Record<Net, PurchasePaymentMethod> = { BEP20: "CREGIS_USDT_BSC", ERC20: "CREGIS_USDT_ERC20", TRC20: "CREGIS_USDT_TRC20" };
@@ -397,7 +399,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
                 </div>
                 <PriceRow config={d7Data} />
                 {manageAny && reach("/finance/params", "finance_d5_read") && <div className="d8-exit"><span>提现次数、比例和到账时效在「提现规则」里设置。</span><Link className="rd-link" href="/finance/params">去提现规则 →</Link></div>}
-                <Fold title="版本与来源" summary={"版本 v" + d7Data.version + " · " + d7Data.effectiveAt + "（北京时间）生效"} inset>
+                <Fold title="版本与来源" summary={"版本 v" + d7Data.version + " · " + formatBusinessTimeCompact(d7Data.effectiveAt, "—") + "（北京时间）生效"} inset>
                   <ConfigList label="版本与来源">
                     <ConfigRow name="基准价" what="越南盾基准汇率" when="跟随「汇率设置」" value={num(d7Data.baseRateVndPerUsdt) + " ₫/USDT"} action={manageAny ? fxLink("去修改 →") : undefined} />
                     <ConfigRow name="买入点差" what="买入价比基准价高多少" when="跟随「汇率设置」" value={pct(d7Data.buySpreadPct)} action={manageAny ? fxLink("去修改 →") : undefined} />
@@ -417,7 +419,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
               sub={bank ? "通道总览：" + rows[0].cells[2].label : undefined}
               action={bank && can("finance_d1_channel_manage") ? <RowAction label={bank.order === "on" ? "关闭" : "开启"} /> : undefined} />
             <ConfigRow name="银行卡付款费用" what="按手续费收取，不收网络费，不需要支付密码。"
-              value={<SourceValue src={purchaseSrc}>{() => bankFee ? "手续费比例 " + bankFee.channelFeeRatePct + "% · 每笔固定费 " + amount(bankFee.channelFeeFixed ?? "0") + " · 最低充值金额 " + amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
+              value={<SourceValue src={purchaseSrc}>{() => bankFee ? "手续费比例 " + ratePct(bankFee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(bankFee.channelFeeFixed ?? "0") + " · 最低充值金额 " + amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
               sub={bankFeeMissing ? "用户付款时看不到" : undefined}
               action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" /> : undefined} />
           </ConfigList>
@@ -527,7 +529,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
             {NETS.map((net) => {
               const fee = payChannel(PAY_METHOD[net]);
               return <ConfigRow key={net} name={"USDT（" + net + "）"}
-                value={<SourceValue src={purchaseSrc}>{() => fee ? "手续费比例 " + fee.channelFeeRatePct + "% · 每笔固定费 " + amount(fee.channelFeeFixed ?? "0") + " · 网络费 " + amount(fee.networkConfirmFeeUsdt ?? "0") : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
+                value={<SourceValue src={purchaseSrc}>{() => fee ? "手续费比例 " + ratePct(fee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(fee.channelFeeFixed ?? "0") + " · 网络费 " + amount(fee.networkConfirmFeeUsdt ?? "0") : <StatusTag tone={net === "TRC20" ? "neutral" : "warn"}>未配置</StatusTag>}</SourceValue>}
                 sub={net === "TRC20" ? "客户端未开放" : undefined}
                 action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" /> : undefined} />;
             })}

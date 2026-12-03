@@ -28,6 +28,11 @@
 .d8-price-row > div{ display:grid; gap:4px; }
 .d8-price-k{ display:flex; gap:4px; align-items:center; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .d8-price-v{ color: var(--rd-text); font-variant-numeric: tabular-nums; white-space:nowrap; }
+/* 没有动作的配置行：值占用空着的动作列，阻断原因一行写得下（VS-105 说明占满所在区域，不在窄列里折） */
+.d8-tabpanel .rd-config-row:has(> .rd-config-action:empty) > .rd-config-value{ grid-column: 2 / -1; }
+.d8-tabpanel .rd-config-row:has(> .rd-config-action:empty) > .rd-config-action{ display:none; }
+/* 行上的跨页链接不在 88px 的动作列里折行，贴右边线 */
+.d8-tabpanel .rd-config-action .rd-link{ white-space:nowrap; }
 .d8-value-line{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }
 .d8-now{ color: var(--rd-text-2); }
 .d8-log-what{ display:block; }
