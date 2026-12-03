@@ -30,7 +30,6 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
   return (
     <div
       className={dialogId ? "rd-dialog-feedback flex flex-col gap-2" : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"}
-      role="status"
       style={dialogId ? undefined : {
         zIndex: "var(--admin-z-toast)",
         top: 8,
@@ -45,6 +44,8 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
           return (
             <motion.div
               key={t.id}
+              // 每条自己播报：错误立刻打断（alert），其余礼貌播报（status）（CP-70）。
+              role={t.kind === "error" ? "alert" : "status"}
               onMouseEnter={() => pause(t.id)}
               onMouseLeave={() => resume(t.id)}
               layout
@@ -56,7 +57,7 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
               style={{
                 background: "var(--v5-surface)",
                 border: "1px solid var(--v5-border-strong)",
-                boxShadow: "var(--v5-card-shadow-lift-strong)",
+                boxShadow: "var(--rd-shadow-float)",
                 // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字，宽于 640 时一行写完。
                 width: dialogId || t.oneLine ? undefined : "min(420px, calc(100vw - 40px))",
               }}
