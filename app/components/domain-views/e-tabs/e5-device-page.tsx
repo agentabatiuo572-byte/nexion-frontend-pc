@@ -30,15 +30,22 @@ interface Query { keyword: string; userId: string; simState: string; source: str
 const PAGE_SIZES = [10, 20, 50];
 const DEFAULT_QUERY: Query = { keyword: "", userId: "", simState: "all", source: "all", productCode: "all", pageNum: 1, pageSize: 10 };
 function readQuery(params: URLSearchParams): Query {
+  const pageNum = params.get("pageNum")?.trim() ?? String(DEFAULT_QUERY.pageNum);
+  const pageSize = params.get("pageSize")?.trim() ?? String(DEFAULT_QUERY.pageSize);
   const query: Query = {
     keyword: params.get("keyword") ?? DEFAULT_QUERY.keyword,
-    userId: params.get("userId") ?? DEFAULT_QUERY.userId,
+    userId: params.get("userId")?.trim() ?? DEFAULT_QUERY.userId,
     simState: params.get("simState") ?? DEFAULT_QUERY.simState,
     source: params.get("source") ?? DEFAULT_QUERY.source,
     productCode: params.get("productCode") ?? DEFAULT_QUERY.productCode,
-    pageNum: Number(params.get("pageNum") ?? DEFAULT_QUERY.pageNum),
-    pageSize: Number(params.get("pageSize") ?? DEFAULT_QUERY.pageSize),
+    pageNum: Number(pageNum),
+    pageSize: Number(pageSize),
   };
+  if (params.has("userId") && (!/^[1-9]\d{0,18}$/.test(query.userId)
+    || (query.userId.length === 19 && query.userId > "9223372036854775807"))) {
+    query.userId = DEFAULT_QUERY.userId;
+    params.delete("userId");
+  }
   if (query.simState !== DEFAULT_QUERY.simState && !Object.hasOwn(E5_STATES, query.simState)) {
     query.simState = DEFAULT_QUERY.simState;
     params.delete("simState");
@@ -47,11 +54,11 @@ function readQuery(params: URLSearchParams): Query {
     query.source = DEFAULT_QUERY.source;
     params.delete("source");
   }
-  if (!Number.isSafeInteger(query.pageNum) || query.pageNum < 1) {
+  if (!/^\d+$/.test(pageNum) || !Number.isSafeInteger(query.pageNum) || query.pageNum < 1) {
     query.pageNum = DEFAULT_QUERY.pageNum;
     params.delete("pageNum");
   }
-  if (!PAGE_SIZES.includes(query.pageSize)) {
+  if (!/^\d+$/.test(pageSize) || !PAGE_SIZES.includes(query.pageSize)) {
     query.pageSize = DEFAULT_QUERY.pageSize;
     params.delete("pageSize");
   }
@@ -173,13 +180,31 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     const id = ++request.current;
     setReadingCurrent(true);
     if (!preserveScreen) { setLoading(true); setError(""); setRows([]); }
-    try { const result = await fetchE5Devices(query); if (request.current !== id) return; setError(""); setRows(result.records); setTotal(result.total); setReadAt(Date.now()); setSelectedId(current => result.records.some(row => row.deviceId === current) ? current : null); return result.records; }
+    try {
+      const result = await fetchE5Devices(query);
+      if (request.current !== id) return;
+      const lastPage = Math.max(1, Math.ceil(result.total / query.pageSize));
+      setError("");
+      setTotal(result.total);
+      if (query.pageNum > lastPage) {
+        // Keep the read pending while the corrected query loads.
+        request.current++;
+        setLoading(true);
+        setRows([]);
+        change({ pageNum: lastPage });
+        return;
+      }
+      setRows(result.records);
+      setReadAt(Date.now());
+      setSelectedId(current => result.records.some(row => row.deviceId === current) ? current : null);
+      return result.records;
+    }
     catch (cause) { if (cause instanceof Error && "status" in cause && (cause.status === 401 || cause.status === 403)) announcePermissionDenied(); if (request.current === id) {
       if (!preserveScreen) { setRows([]); setTotal(0); setSelectedId(null); }
       setError(`${successMessage ? `${successMessage}，最新设备状态暂时读不到。` : ""}${displayAdminReadError(cause)}`);
     } }
     finally { if (request.current === id) { setLoading(false); setReadingCurrent(false); } }
-  }, [ready, ctx.canReadE5, query]);
+  }, [ready, ctx.canReadE5, query, change]);
   const readOverview = useCallback(async () => {
     if (!ctx.canReadE5) return;
     const id = ++overviewRequest.current; setOverviewLoading(true); setOverview(null); setOverviewError("");
