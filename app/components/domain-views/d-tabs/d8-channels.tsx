@@ -25,6 +25,8 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
+import { fetchPurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
+import type { PurchasePaymentChannel, PurchasePaymentMethod, PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { usdt, writeParams } from "./d1-shared";
 import type { DCtx } from "./types";
@@ -47,21 +49,19 @@ interface CregisSwitches {
   pending: readonly PendingReview[];
 }
 interface BankSwitches { topupReady: boolean; withdraw: Sw; order: Sw; withdrawPending: { id: string; by: string; at: string } | null }
-interface OrderFee { ratePct: number; fixedUsd: number; netUsd?: number }
-interface OrderPolicy { bank: (OrderFee & { minTopupUsd: number }) | null; usdt: Record<Net, OrderFee | null> }
 interface Deployment { j1: Sw; cregisMode: string; orderRoute: Sw; purchaseRoute: Sw; publicPayout: Sw; hdPayMode: string }
 interface LogRow { at: string; what: string; why: string; who: string; tone: StateTone; status: string }
 interface PendingSources {
-  cregis: CregisSwitches | null; bank: BankSwitches | null; orderPolicy: OrderPolicy | null; deployment: Deployment | null;
+  cregis: CregisSwitches | null; bank: BankSwitches | null; deployment: Deployment | null;
   logs: Record<"bank" | "usdt", readonly LogRow[]> | null; recovery: readonly FundRecoveryRow[];
 }
 
 // D8-E: 这些来源还没有读取：Cregis 开关、紧急停用、风控暂停和页内复核单（cregis-status.tsx 内联读取），
-// B205、B206 开关和银行卡充值就绪（GET /finance/channels/overview），订单付款政策（③⑦ 费用、① 最低充值），
+// B205、B206 开关和银行卡充值就绪（GET /finance/channels/overview），
 // 部署镜像和 J1（同一总览接口的 j1、deployment），修改记录（审计和提案），D7 结果未知（d7-payout-vnd 的本地记录和处理函数）。
 // 接线后在这里返回读到的值；界面已按字段画好。
 function readPendingSources(): PendingSources {
-  return { cregis: null, bank: null, orderPolicy: null, deployment: null, logs: null, recovery: [] };
+  return { cregis: null, bank: null, deployment: null, logs: null, recovery: [] };
 }
 
 const NETS: readonly Net[] = ["BEP20", "ERC20", "TRC20"];
@@ -87,6 +87,7 @@ const num = (value: number) => value.toLocaleString("en-US", { maximumFractionDi
 const pct = (value: number) => num(value) + "%";
 const amount = (value: number | string) => usdt(value) + " USDT";
 const netKey = (net: Net) => net.toLowerCase() as "bep20" | "erc20" | "trc20";
+const PAY_METHOD: Record<Net, PurchasePaymentMethod> = { BEP20: "CREGIS_USDT_BSC", ERC20: "CREGIS_USDT_ERC20", TRC20: "CREGIS_USDT_TRC20" };
 
 function useSource<T>(allowed: boolean, read: () => Promise<T>, tick: number): [Src<T>, () => void] {
   const [src, setSrc] = useState<Src<T>>({ state: allowed ? "loading" : "noperm" });
@@ -136,13 +137,13 @@ function RowAction({ label, variant = "secondary", size = "sm", disabledReason }
 
 interface Cell { tone: StateTone; label: string; sub?: string; group: string; tip?: string; noperm?: boolean; flip?: boolean }
 
-function OverviewCell({ cell }: { cell: Cell }) {
+function OverviewCell({ cell, onJump }: { cell: Cell; onJump: (id: string) => void }) {
   if (cell.noperm) return <span className="d8-weak">· 无权限</span>;
   const tag = <StatusTag tone={cell.tone}>{cell.label}</StatusTag>;
   const second = cell.flip ? tag : cell.sub;
   return (
     <span className="d8-cell">
-      <Link className="d8-cell-link" href={sectionHref(cell.group)} scroll={false}>
+      <Link className="d8-cell-link" href={sectionHref(cell.group)} scroll={false} onClick={() => onJump(cell.group)}>
         <span className="d8-cell-main">{cell.flip ? cell.sub : tag}</span>
         {second && <span className="d8-cell-sub">{second}</span>}
       </Link>
@@ -166,7 +167,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const [topupSrc] = useSource(d1, fetchD1TopupOverview, tick);
   const [vietQrSrc] = useSource(d1, () => loadD1VietQrOverview("inflight"), tick);
   const [policySrc, retryPolicy] = useSource<DepositPolicy>(d1, async () => parseDepositPolicy(await financeAdminRequest<unknown>("/cregis/deposit-policy")), tick);
-  const { cregis, bank, orderPolicy, deployment, logs, recovery } = readPendingSources();
+  const [purchaseSrc] = useSource<PurchasePaymentPolicy>(d1, fetchPurchasePaymentPolicy, tick);
+  const { cregis, bank, deployment, logs, recovery } = readPendingSources();
 
   // 页签跟着地址栏走：总览格和提示里的链接只改 ?tab= 和 ?section=（PG-31、PG-33）。
   const search = useSearchParams();
@@ -175,6 +177,16 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const asked = (TABS as readonly string[]).includes(askedTab ?? "") ? askedTab as Tab : tabOfSection(search.get("section")) ?? "overview";
   const current: Tab = tabs.includes(asked) ? asked : tabs[0] ?? "overview";
   const select = (next: Tab) => writeParams({ tab: next, section: null });
+  // 页内链接（总览格、提示、「去调整 →」、紧停条）改了 ?section= 之后滚到那一块；SectionNav 只在打开时按地址定位一次。
+  const [jump, setJump] = useState<string | null>(() => search.get("section"));
+  useEffect(() => {
+    if (!jump) return;
+    const target = document.getElementById("section-" + jump);
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    setJump(null);
+  }, [jump, current]);
+  const jumpLink = (id: string, label: string) => <Link className="rd-link" href={sectionHref(id)} scroll={false} onClick={() => setJump(id)}>{label}</Link>;
   const tabIds = useTabIds();
   const refresh = () => { setTick((value) => value + 1); setReadAt(businessClock(Date.now())); };
 
@@ -182,9 +194,14 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const manageCregis = can("finance_d1_channel_manage");
   const d7Data = d7Src.state === "ready" ? d7Src.data : null;
   const d5Data = d5Src.state === "ready" ? d5Src.data : null;
-  const bankTopupChannels = topupSrc.state === "ready" ? topupSrc.data.channels.filter((channel) => ["vietqr", "hdpay"].includes(channel.code)) : [];
-  const topupSwitch: Sw | null = bankTopupChannels.length ? (bankTopupChannels.some((channel) => channel.enabled) ? "on" : "off") : null;
+  // ① 的开关是 topup/overview 里 vietqr 的运营值（重构说明「读的数据」①；hdpay 只是兼容标签）。
+  const vietQrChannel = topupSrc.state === "ready" ? topupSrc.data.channels.find((channel) => channel.code === "vietqr") ?? null : null;
+  const topupSwitch: Sw | null = vietQrChannel ? (vietQrChannel.enabled ? "on" : "off") : null;
   const policy = policySrc.state === "ready" ? policySrc.data : null;
+  const purchase = purchaseSrc.state === "ready" ? purchaseSrc.data : null;
+  const payChannel = (method: PurchasePaymentMethod): PurchasePaymentChannel | null => purchase?.channels.find((row) => row.paymentMethod === method && row.configured) ?? null;
+  const bankFee = payChannel("HDPAY_BANK");
+  const bankFeeMissing = !!purchase && !bankFee;
   const hdpayNotReady = !!d7Data && !d7Data.providerReady;
   const j1Off = deployment?.j1 === "off" && can("emergency_j1_read");
   const bankPending = bank?.withdrawPending ?? null;
@@ -230,8 +247,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     if (!d1) ord = noRead("bank-order");
     else if (!bank) ord = { tone: "neutral", label: NA, sub: "开关" + NA, group: "bank-order", tip: NA_TIP };
     else if (bank.order === "off") ord = { tone: "warn", label: "不开放", sub: "开关关", group: "bank-order" };
-    else if (!orderPolicy) ord = { tone: "neutral", label: NA, sub: "开关开", group: "bank-order", tip: NA_TIP };
-    else ord = orderPolicy.bank ? { tone: "ok", label: "开放", sub: "开关开", group: "bank-order" } : { tone: "warn", label: "不开放", sub: "开关开 · 付款费用未配置", group: "bank-order" };
+    else if (!purchase) ord = { tone: "neutral", label: NA, sub: "开关开", group: "bank-order", tip: NA_TIP };
+    else ord = bankFee ? { tone: "ok", label: "开放", sub: "开关开", group: "bank-order" } : { tone: "warn", label: "不开放", sub: "开关开 · 付款费用未配置", group: "bank-order" };
     rows.push({ name: "银行卡", cells: [top, wd, ord] });
 
     for (const net of NETS) {
@@ -273,14 +290,15 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const alerts: Record<GroupId, boolean> = {
     "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed",
     "bank-withdraw": d7Src.state === "failed" || !!bankWithdrawWhy || recovery.length > 0 || !!bankPending,
-    "bank-order": !!orderPolicy && !orderPolicy.bank,
+    "bank-order": bankFeeMissing || purchaseSrc.state === "failed",
     "usdt-switches": globalPaused || reviews.length > 0,
     "usdt-deposit": policySrc.state === "failed",
     "usdt-withdraw": d5Src.state === "failed" || usdtWithdrawAlert,
     "usdt-order": false,
   };
   const visibleGroups = GROUPS.filter((group) => group.id === "bank-withdraw" ? d7 : group.id === "usdt-withdraw" ? d5 : d1);
-  const tabCount = (value: Tab) => visibleGroups.filter((group) => group.tab === value && alerts[group.id]).length;
+  // 页签名后的数是要人处理的事：银行卡是结果未知和开启待审批，USDT 是待复核申请（图板 d8Main counts）。
+  const tabCount = (value: Tab) => value === "bank" ? (d7 ? recovery.length + (bankPending ? 1 : 0) : 0) : value === "usdt" ? (d1 ? reviews.length : 0) : 0;
 
   // ---------- 页级提示（PG-52、OP-74：应急在前，资金其次；只指向分组，原因留在分组里）----------
   const notices: { tone: "danger" | "warn"; title: string; text?: string; href: string; goText: string; go: boolean }[] = [];
@@ -291,11 +309,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   }
   if (j1Off) notices.push({ tone: "warn", title: "提现总开关关着", text: "用户现在不能发起任何提现，银行卡和 USDT 都一样。", href: "/emergency/kill-switch", goText: "去紧急停用开关 →", go: reach("/emergency/kill-switch", "emergency_j1_read") });
   if (hdpayNotReady) notices.push({ tone: "warn", title: "HDPay 设置不可用", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
-  if (d1 && orderPolicy && !orderPolicy.bank) notices.push({ tone: "warn", title: "银行卡付款费用未配置", text: "没配置的付款方式，付款弹窗里不显示。", href: sectionHref("bank-order"), goText: "查看银行卡 · 订单付款", go: true });
+  if (d1 && bankFeeMissing) notices.push({ tone: "warn", title: "银行卡付款费用未配置", text: "没配置的付款方式，付款弹窗里不显示。", href: sectionHref("bank-order"), goText: "查看银行卡 · 订单付款", go: true });
   if (d7 && recovery.length) notices.push({ tone: "warn", title: recovery.length + " 项操作结果未知", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
   if (d7 && bankPending) notices.push({ tone: "warn", title: "开启银行卡提现待审批", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
   if (d1 && reviews.length) notices.push({ tone: "warn", title: "有 " + reviews.length + " 个开关申请待另一位管理员复核", href: sectionHref("usdt-switches"), goText: "查看待复核申请", go: true });
-  const noticeLink = (item: (typeof notices)[number]) => item.go ? <Link className="rd-link" href={item.href} scroll={false}>{item.goText}</Link> : null;
+  const noticeLink = (item: (typeof notices)[number]) => !item.go ? null : item.href.startsWith("?") ? <Link className="rd-link" href={item.href} scroll={false} onClick={() => setJump(new URLSearchParams(item.href).get("section"))}>{item.goText}</Link> : <Link className="rd-link" href={item.href}>{item.goText}</Link>;
   const noticeBlock = notices.length === 0 ? null : notices.length === 1
     ? <Notice tone={notices[0].tone} title={notices[0].title} action={noticeLink(notices[0])}>{notices[0].text}</Notice>
     : <Notice tone={notices.some((item) => item.tone === "danger") ? "danger" : "warn"} title={"有 " + notices.length + " 件事要注意"}>
@@ -316,8 +334,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
             value={<SourceValue src={vietQrSrc}>{(data) => amount(data.config.perTxLimitUsd)}</SourceValue>}
             action={can("finance_d1_bank_config_manage") && vietQrSrc.state === "ready" ? <RowAction label="调整" /> : undefined} />
           <ConfigRow name="最低充值金额" note="在「银行卡 · 订单付款」的付款费用里设置，和 USDT 充值规则无关。"
-            value={orderPolicy?.bank ? amount(orderPolicy.bank.minTopupUsd) : <StatusTag tone={orderPolicy ? "warn" : "neutral"}>{orderPolicy ? "未配置" : NA}</StatusTag>}
-            action={<Link className="rd-link" href={sectionHref("bank-order")} scroll={false}>去调整 →</Link>} />
+            value={<SourceValue src={purchaseSrc}>{() => bankFee ? amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
+            action={can("finance_d1_fx_manage") ? jumpLink("bank-order", "去调整 →") : undefined} />
           <ConfigRow name="买入价" what="基准价 ×（1 + 买入点差），取整到十位。在「汇率设置」修改。"
             value={<SourceValue src={d7Src}>{(data) => vndText(derivePayoutVndRates(data).buy) + " ₫/USDT"}</SourceValue>}
             action={manageAny ? fxLink("去汇率设置 →") : undefined} />
@@ -385,7 +403,6 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
       );
     },
     "bank-order": () => {
-      const fee = orderPolicy?.bank ?? null;
       return (
         <Panel title="银行卡 · 订单付款" icon={ShoppingCart} tone="role-2" sub="立即生效" explain="买设备时用银行卡付款。关闭和改费用都立即生效。">
           <ConfigList label="银行卡 · 订单付款">
@@ -394,9 +411,9 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
               sub={bank ? "通道总览：" + rows[0].cells[2].label : undefined}
               action={bank && can("finance_d1_channel_manage") ? <RowAction label={bank.order === "on" ? "关闭" : "开启"} /> : undefined} />
             <ConfigRow name="银行卡付款费用" what="按手续费收取，不收网络费，不需要支付密码。"
-              value={fee ? "手续费比例 " + pct(fee.ratePct) + " · 每笔固定费 " + amount(fee.fixedUsd) + " · 最低充值金额 " + amount(fee.minTopupUsd) : <StatusTag tone={orderPolicy ? "warn" : "neutral"}>{orderPolicy ? "未配置" : NA}</StatusTag>}
-              sub={orderPolicy && !fee ? "用户付款时看不到" : undefined}
-              action={orderPolicy && can("finance_d1_channel_manage") ? <RowAction label="调整" /> : undefined} />
+              value={<SourceValue src={purchaseSrc}>{() => bankFee ? "手续费比例 " + bankFee.channelFeeRatePct + "% · 每笔固定费 " + amount(bankFee.channelFeeFixed ?? "0") + " · 最低充值金额 " + amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
+              sub={bankFeeMissing ? "用户付款时看不到" : undefined}
+              action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" /> : undefined} />
           </ConfigList>
         </Panel>
       );
@@ -502,11 +519,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
             {policy && <span className="d8-subnote">{"最低充值金额跟着「USDT · 充值规则」：" + amount(policy.minDepositUsdt)}</span>}</h3>
           <ConfigList label="付款手续费">
             {NETS.map((net) => {
-              const fee = orderPolicy?.usdt[net] ?? null;
+              const fee = payChannel(PAY_METHOD[net]);
               return <ConfigRow key={net} name={"USDT（" + net + "）"}
-                value={fee ? "手续费比例 " + pct(fee.ratePct) + " · 每笔固定费 " + amount(fee.fixedUsd) + (fee.netUsd !== undefined ? " · 网络费 " + amount(fee.netUsd) : "") : <StatusTag tone={orderPolicy ? "warn" : "neutral"}>{orderPolicy ? "未配置" : NA}</StatusTag>}
+                value={<SourceValue src={purchaseSrc}>{() => fee ? "手续费比例 " + fee.channelFeeRatePct + "% · 每笔固定费 " + amount(fee.channelFeeFixed ?? "0") + " · 网络费 " + amount(fee.networkConfirmFeeUsdt ?? "0") : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
                 sub={net === "TRC20" ? "客户端未开放" : undefined}
-                action={orderPolicy && net !== "TRC20" && can("finance_d1_channel_manage") ? <RowAction label="调整" /> : undefined} />;
+                action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" /> : undefined} />;
             })}
           </ConfigList>
         </div>
@@ -522,7 +539,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
         <span className="d8-kill-title">USDT 紧急停用</span>
         <Explain label="USDT 紧急停用的说明" content="将停用 USDT 收款与出款。银行卡各项开关维持当前设置。已取得、尚未提交的银行卡提现报价可能需要重报。" side="bottom" align="start" />
         <span className="d8-kill-spacer" />
-        {globalPaused && manageCregis && <Link className="rd-link" href={sectionHref("usdt-switches")} scroll={false}>去收款与出款开关 →</Link>}
+        {globalPaused && manageCregis && jumpLink("usdt-switches", "去收款与出款开关 →")}
         {anyOn && manageCregis && <RowAction label="紧急停用 USDT" variant="danger-outline" size="md" />}
       </div>
       <div className="d8-kill-items">
@@ -538,10 +555,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const tabGroups = visibleGroups.filter((group) => group.tab === current);
   const navItems: SectionNavItem[] = tabGroups.map((group) => ({ id: group.id, label: group.label, alert: alerts[group.id] || undefined }));
   const tabLogs = current === "overview" ? [] : logs?.[current] ?? [];
-  const logFold = current !== "overview" ? (
+  // 修改记录来自操作记录与审批：没有 A2 读权的人不显示（图板 34：只读角色没有修改记录）。
+  const logFold = current !== "overview" && canAudit ? (
     <div id={"section-" + current + "-log"}>
       <Fold title="修改记录" summary={logs ? "最近 " + tabLogs.length + " 条" : NA}
-        actions={canAudit ? <Link className="rd-link" href="/platform/audit?domain=D">去操作记录与审批 →</Link> : undefined}>
+        actions={<Link className="rd-link" href="/platform/audit?domain=D">去操作记录与审批 →</Link>}>
         {!logs ? <p className="d8-weak">系统暂未提供这一组的修改记录。</p> : (
           <Table label="修改记录" density="compact">
             <colgroup><col style={{ width: "16%" }} /><col style={{ width: "52%" }} /><col style={{ width: "16%" }} /><col style={{ width: "16%" }} /></colgroup>
@@ -583,7 +601,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
                 {visibleRows.map((row) => (
                   <tr key={row.name}>
                     <Td><span className="d8-rowname">{row.name}</span></Td>
-                    {row.cells.map((cell, index) => <Td key={index}><OverviewCell cell={cell} /></Td>)}
+                    {row.cells.map((cell, index) => <Td key={index}><OverviewCell cell={cell} onJump={setJump} /></Td>)}
                   </tr>
                 ))}
               </tbody>
