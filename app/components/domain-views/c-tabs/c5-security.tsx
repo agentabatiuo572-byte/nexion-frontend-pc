@@ -87,6 +87,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const [paymentRecovery, setPaymentRecovery] = useState<PendingPaymentRelease | null>(null);
   const [shownPaymentRecord, setShownPaymentRecord] = useState<string | null>(null);
   const [phoneReadByAccount, setPhoneReadByAccount] = useState<Record<string, PhoneReadAccess>>({});
+  const [modelLocksTarget, setModelLocksTarget] = useState<string | null>(null);
   const generation = useRef(0), selectedRef = useRef(focus), mutation = useRef(false);
   selectedRef.current = focus;
   const ids = useTabIds();
@@ -101,7 +102,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     if (window.location.hash === "#payment-password-panels") { setUrl({ tab: "payment" }, "#payment-password-panels"); }
   }, []);
   useEffect(() => { if (tab === "payment" && !loading && window.location.hash === "#payment-password-panels") document.getElementById("payment-password-panels")?.scrollIntoView({ block: "start" }); }, [tab, loading]);
-  useEffect(() => { setShownSession(null); setShownLock(null); setProfile(null); setOverview(null); setPage(1); }, [focus, epoch]);
+  useEffect(() => { setShownSession(null); setShownLock(null); setProfile(null); setOverview(null); setPage(1); setModelLocksTarget(null); }, [focus, epoch]);
   const load = useCallback(async () => {
     setShownLock(null); setLocksOpen(false);
     if (!canRead) { setOverview(null); setLoading(false); return false; }
@@ -129,6 +130,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   }, [lookup, userPage, userSize, userRetry, epoch, canRead, canFind]);
   const selectedUser = overview?.selectedUser ?? null, userId = userIdOf(selectedUser);
   const phoneReadKey = `${owner}:${userId}`;
+  const modelLocksOpened = useCallback(() => setModelLocksTarget(null), []);
   const phoneReadAccess = phoneReadByAccount[phoneReadKey] ?? initialPhoneReadAccess;
   const setPhoneReadAccess = useCallback<UpdatePhoneReadAccess>((update) => {
     setPhoneReadByAccount(accounts => {
@@ -299,7 +301,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
         // 回执读不到的原解除只说记录还在、详情读不到（中性，不露原理由）；还有读得到的拒绝记录时先说拒绝。
         ...((modelReceiptDenied || modelRecords.some(row => row.rejection)) && tab !== "phone" ? [(() => {
           const rejected = modelRecords.some(row => row.rejection && !phoneReadAccess.deniedModelReceipts.has(row.commandKey));
-          return { key: "model-rejection", title: `${rejected ? "机型锁解除已拒绝" : "原解除记录已保留"} · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>{rejected ? "查看原解除记录" : "查看手机换机"}</Button>, meta: rejected ? "已保留拒绝详情。" : "结果详情现在读不到。" };
+          return { key: "model-rejection", title: `${rejected ? "机型锁解除已拒绝" : "原解除记录已保留"} · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => { setModelLocksTarget(phoneReadKey); setUrl({ tab: "phone" }); }}>{rejected ? "查看原解除记录" : "查看手机换机"}</Button>, meta: rejected ? "已保留拒绝详情。" : "结果详情现在读不到。" };
         })()] : []),
       ];
       const hasRejections = commandRecords.some(row => row.rejection) || paymentRecords.some(row => row.rejection) || items.some(item => item.key === "model-rejection");
@@ -327,7 +329,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       </>}
       {tab === "credentials" && <Panel title="登录安全与更换手机号限制" icon={KeyRound} explain="更换登录手机号与更换手机设备分开统计。发现登录凭证复用时，系统会撤销相关登录会话。">{loading ? <BlockState state="loading" title="正在加载规则…" /> : !credentials.length ? <BlockState state="error" title="当前规则尚未确认" onRetry={() => void load()} /> : <ConfigList label="登录与改号规则">{credentials.map(param => <ConfigRow key={text(param.key)} name={text(param.name)} {...PARAM_HELP[text(param.key)]} note={text(param.note)} value={text(param.value)} sub={param.readOnly ? "只能查看" : undefined} action={canConfig && !param.readOnly ? <Button size="sm" disabledReason={busy ? "正在提交" : pending.some(row => row.kind === "credential" || !isCompleteC5Command(row)) ? "先核对原规则调整结果" : count(param.version) === null ? "规则版本未读取" : undefined} onClick={() => adjust(param)}>调整</Button> : undefined} />)}</ConfigList>}</Panel>}
       <div hidden={tab !== "payment"}><PaymentPasswordPanel key={`payment:${owner}:${epoch}`} userId={userId || null} userLabel={userLabel(selectedUser)} active={tab === "payment"} recovery={paymentRecovery?.owner === owner ? paymentRecovery : null} onRecoveryClose={() => setPaymentRecovery(null)} onRecordChange={setShownPaymentRecord} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
-      <div hidden={tab !== "phone"}><PhoneReplacementPanel active={tab === "phone"} userCode={text(selectedUser?.userNo, "")} key={`phone:${owner}:${epoch}:${userId}`} userId={userId || null} userLabel={userLabel(selectedUser)} readAccess={phoneReadAccess} setReadAccess={setPhoneReadAccess} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
+      <div hidden={tab !== "phone"}><PhoneReplacementPanel active={tab === "phone"} userCode={text(selectedUser?.userNo, "")} key={`phone:${owner}:${epoch}:${userId}`} userId={userId || null} userLabel={userLabel(selectedUser)} readAccess={phoneReadAccess} setReadAccess={setPhoneReadAccess} onModelLocksOpened={modelLocksTarget === phoneReadKey ? modelLocksOpened : undefined} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
     </div>
     {picker && <Drawer open onClose={() => setPicker(false)} title="更换用户" icon={UserRound}><div className="c5-search"><Input data-search aria-label="搜索用户" value={lookup} onChange={event => clearSelection(event.target.value)} placeholder="用户编码 / 昵称 / 推荐码 / 手机号" /><Explain label="搜索用户的说明" rows={[{ k: "手机号", v: "原始手机号只用于本地转换，不会发送" }]} /></div>{userTable}</Drawer>}
     {tab === "security" && selectedSession && <Drawer open onClose={() => setShownSession(null)} title="登录设备详情" sub={maskSessionId(text(selectedSession.refreshTokenId))} icon={MonitorSmartphone} nav={{ hasPrev: sessions.indexOf(selectedSession) > 0, hasNext: sessions.indexOf(selectedSession) < sessions.length - 1, onPrev: () => setShownSession(text(sessions[sessions.indexOf(selectedSession) - 1]?.refreshTokenId)), onNext: () => setShownSession(text(sessions[sessions.indexOf(selectedSession) + 1]?.refreshTokenId)) }} footer={<Decision primary={canRevokeOne && <Button variant="danger-outline" disabledReason={userBlocked(userId) ?? (selectedSession.status !== "ACTIVE" ? "只有活跃设备可以退出" : undefined)} onClick={() => selectedUser && begin("revoke-one", selectedUser, selectedSession)}>退出该设备</Button>} />}>
