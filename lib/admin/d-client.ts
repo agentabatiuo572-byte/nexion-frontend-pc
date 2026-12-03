@@ -2361,7 +2361,7 @@ export const D5_PAYOUT_SLA_HOURS_MAX = 168;
 export const D5_ADDRESS_CHANGE_COOLDOWN_DAYS_MAX = 365;
 export const D5_ADDRESS_EFFECTIVE_DELAY_HOURS_MAX = D5_ADDRESS_CHANGE_COOLDOWN_DAYS_MAX * 24;
 /** FEAT-WD02 三网络确认费默认值，仅用于恢复默认按钮；读取缺失时必须失败关闭。 */
-export const D5_NETWORK_CONFIRM_FEE_DEFAULT = { trc20: 1, bep20: 1, erc20: 5 } as const;
+export const D5_NETWORK_CONFIRM_FEE_DEFAULT = { trc20: 1, bep20: 1, erc20: 1 } as const;
 /** FEAT-WD02 网络确认费值域上限(USD)。uniapp isNetworkFeeConfigUsable pin 同数字系(26→false / 30→invalid 两侧固定靶)。 */
 export const D5_NETWORK_CONFIRM_FEE_MAX = 25;
 
