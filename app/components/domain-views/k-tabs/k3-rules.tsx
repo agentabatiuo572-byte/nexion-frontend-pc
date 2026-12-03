@@ -718,6 +718,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState<{ resume?: () => void } | null>(null);
+  const resumeAfterSave = useRef<(() => void) | undefined>(undefined);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   useEffect(() => {
     let live = true;
@@ -742,17 +743,27 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const changed = draft.kind === "create" ? hasDraftChanges : condition !== buildK3Condition(k3KindFromDimension(dimension), originalValue)
     || actionFromBusinessValue(value) !== rule!.action || priorityFromBusinessValue(value) !== rule!.priority;
   const dirty = hasDraftChanges || reason.length > 0;
-  useNavigationLeaveGuard(dirty, ({ resume }) => setLeaving({ resume }), {
+  useNavigationLeaveGuard(dirty, ({ resume }) => {
+    resumeAfterSave.current = undefined;
+    setLeaving({ resume });
+  }, {
     allowOverModal: () => !leaving && !busy && !pending,
   });
-  const close = () => leaving ? setLeaving(null) : pending || !dirty ? onClose() : setLeaving({});
+  const close = () => {
+    resumeAfterSave.current = undefined;
+    if (leaving) setLeaving(null);
+    else if (pending || !dirty) onClose();
+    else setLeaving({});
+  };
   const discard = () => { onClose(); leaving?.resume?.(); };
   const disabledReason = pending ? "原操作结果未知，内容已锁定；请关闭后查询原操作或按原操作重试" : rule && editableReason(rule) ? editableReason(rule) : conflict ? "请先读取最新版本并重新核对" : !policy ? policyError ?? "正在加载理由规则" : Object.values(issues).find(Boolean) ?? reasonError ?? (draft.kind === "edit" && !changed ? "条件、命中处置和优先级都没有改动" : draft.kind === "edit" && loosensRule(rule!, originalValue, value) ? coverageBlock(coverage, canReadCoverage) : undefined);
   const effect = draft.kind === "create" ? CREATE_EFFECT : rule!.state === "active" ? ACTIVE_EFFECT : rule!.state === "draft" ? "仍为草稿，启用后才参与检查。" : "仍为已停用，重新启用后才参与检查。";
   const save = async () => {
     if (busy || disabledReason) return;
+    const resume = resumeAfterSave.current;
+    resumeAfterSave.current = undefined;
     setBusy(true); setError(null);
-    try { await onSubmit(reason.trim(), value, rule); leaving?.resume?.(); }
+    try { await onSubmit(reason.trim(), value, rule); resume?.(); }
     catch (cause) {
       if (isPermissionDenied(cause)) { announcePermissionDenied(missingPermissionText(WRITE_PERMISSION[draft.kind])); onClose(); return; }
       setLeaving(null); setError(errorText(cause));
@@ -762,7 +773,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   return <Modal title={leaving ? "放弃未保存的规则改动" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
     sub={!leaving && <StatusTag tone={draft.kind === "create" || rule?.state !== "active" ? "neutral" : "progress"} filled>{draft.kind === "create" ? "保存为草稿" : rule?.state === "active" ? "直接生效" : "保持当前状态"}</StatusTag>}
     onClose={close}
-    footer={leaving ? <><Button disabled={busy} onClick={() => setLeaving(null)}>继续编辑</Button><Button disabled={busy} onClick={discard}>放弃改动并返回</Button><Button variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿后继续" : "保存修改后继续"}</Button></>
+    footer={leaving ? <><Button disabled={busy} onClick={close}>继续编辑</Button><Button disabled={busy} onClick={discard}>放弃改动并返回</Button><Button variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => { resumeAfterSave.current = leaving.resume; setLeaving(null); }}>{draft.kind === "create" ? "保存草稿后继续" : "保存修改后继续"}</Button></>
       : <TipSide side="top"><Button disabled={busy} onClick={close}>取消</Button><Button variant="primary" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿" : "保存规则修改"}</Button></TipSide>}>
     {leaving ? <p>这次填写的条件和操作理由还没有保存。可以继续编辑、放弃改动，或沿原提交路径保存。</p> : <div className="k3-editor-content">
       {draft.kind === "create" ? <Facts><Fact k="规则类型">{dimension}</Fact><Fact k="拟建条件">{condition ? conditionDisplay(condition) : "待填写条件"}</Fact><Fact k="命中处置">{value.action}</Fact><Fact k="优先级">{value.priority}</Fact></Facts>
