@@ -150,11 +150,11 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
       if (result.matched && !pendingF1RankHow(session.adminId)) {
         preserveDraft.current = false; baselineStale.current = false;
         setDocument(result.current); setBaseline(result.current); setReason(""); setRecovery({ unknown: false, comparison: null });
-        toast(`已核对：原内容已保存，修订号 ${result.current.revision}`);
+        toast("已核对：现在的等级说明就是原提交的内容");
       } else {
         setRecovery({ unknown: true, comparison: result.comparison, matched: result.matched });
       }
-    } catch (cause) { setError(displayAdminError(cause)); }
+    } catch (cause) { setError(`这次没读到现在的等级说明，原提交仍待核对，可以再读一次 · ${displayAdminReadError(cause)}`); }
     finally { setLoading(false); onPendingChange(); }
   };
   const locked = saving || unknown || loading;
@@ -280,10 +280,10 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
       sub={baseline ? (rankHowAppUsesDefault(baseline) ? "还没发布过，App 读的是内置默认说明" : "App 读的是最近一次发布的版本") : undefined}
       explain="App「等级怎么升」页面的说明文字，按语言分开写。保存草稿不替换 App 正在读的版本；发布只发已保存的草稿，App 下一次读取成功就换成新内容，缺用户的语言或缺固定段落时可能显示不全。都直接生效，不走审批。"
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void (unknown ? checkOriginal() : refresh())}>刷新</Button>}>
-      {unknown && <Notice tone="warn" title="保存结果未知" actionBelow
+      {unknown && <Notice tone="warn" title={recovery.matched ? "内容和原提交相符" : "保存结果未知"} actionBelow
         action={<Button size="sm" loading={loading} onClick={() => void checkOriginal()}>重新读取核对</Button>}>
         {recovery.matched ? <p>{F1_RANK_HOW_MATCHED_PENDING_TEXT}</p> : comparison
-          ? <p>{`现在的内容和原提交对不上：修订号应为 ${comparison.revision.expected}，实际是 ${comparison.revision.current}，内容${comparison.contentMatches ? "相同" : "不同"}。请到操作记录与审批核对。`}</p>
+          ? <p>{`现在的内容和原提交对不上：${[!comparison.version.matches && "版本", !comparison.status.matches && "状态", !comparison.contentMatches && "各语言内容", !comparison.revision.matches && "保存次数"].filter(Boolean).join("、")}不同。请到「操作记录与审批」核对。`}</p>
           : <p>提交时没收到确定结果，可能已经保存。不能按原操作重发，先刷新核对；你填的内容还在下面。</p>}
       </Notice>}
       {preserveDraft.current && document && baseline && (() => {

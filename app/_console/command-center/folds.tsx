@@ -21,7 +21,6 @@ import { rollupKpiPassState } from "@/lib/admin/dashboard-number";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
-import { PERMISSION_DENIED_TEXT } from "@/lib/admin/operation-confirm-error";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { fmtAmount, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { PERIODS, usdtText } from "./period";
@@ -370,7 +369,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
         <section aria-label="今日提现">
           <h3 className="cc-sub">今日提现申请</h3>
           {redemption.error ? <BlockState retryKey="folds-370" compact state={redemption.denied ? "denied" : "error"}
-            title={redemption.denied ? PERMISSION_DENIED_TEXT : "今日提现加载失败"} detail={redemption.denied ? undefined : redemption.error}
+            title={redemption.denied ? "没有查看权限" : "今日提现加载失败"} detail={redemption.denied ? "看今日提现要有「财务报表」的查看权限，请超级管理员在「运营账号与权限」里开通。" : redemption.error}
             onRetry={redemption.denied ? undefined : redemption.reload} retrying={redemption.loading} />
             : !redemption.data ? <BlockState compact state="loading" title="正在加载…" />
               : <p className="cc-line">提交 {fmtNum(redemption.data.submitted)} 笔，完成 {fmtNum(redemption.data.confirmed)} 笔，拒绝 {fmtNum(redemption.data.rejected)} 笔{redemption.data.averageLatencyHours == null ? "" : `，平均到账 ${redemption.data.averageLatencyHours} 小时`}</p>}
@@ -515,7 +514,7 @@ export function KpiFold({ refreshKey, reach, open, onOpenChange }: FoldProps & {
   const unknownKpis = effective.filter((kpi) => !kpi.smallSample && kpi.pass === null);
   const smallKpis = effective.filter((kpi) => kpi.smallSample);
   const passedKpis = effective.filter((kpi) => kpi.pass === true);
-  const summary = kpis.denied ? PERMISSION_DENIED_TEXT : kpis.error ? "读取失败"
+  const summary = kpis.denied ? "没有查看权限" : kpis.error ? "读取失败"
     : !opened ? "点开看哪些目标没达到"
       : !kpis.data ? "正在加载…"
         : rows.length === 0 ? "关键指标暂无数据"
@@ -534,7 +533,7 @@ export function KpiFold({ refreshKey, reach, open, onOpenChange }: FoldProps & {
     <Fold title="关键指标" summary={summary} icon={Target} tone="role-3" open={open} onOpenChange={onOpenChange}
       actions={<FoldLink reach={reach} href="/analytics/kpi">查看关键指标</FoldLink>}>
       {opened && (kpis.error ? <BlockState compact state={kpis.denied ? "denied" : "error"}
-        title={kpis.denied ? PERMISSION_DENIED_TEXT : "关键指标加载失败"} detail={kpis.denied ? undefined : kpis.error}
+        title={kpis.denied ? "看关键指标要有「关键指标」的查看权限" : "关键指标加载失败"} detail={kpis.denied ? "请超级管理员在「运营账号与权限」里开通。" : kpis.error}
         onRetry={kpis.denied ? undefined : kpis.reload} retrying={kpis.loading} />
         : !kpis.data ? <BlockState compact state="loading" title="正在加载…" />
           : rows.length === 0 ? <BlockState state="empty" title="关键指标暂无数据" />

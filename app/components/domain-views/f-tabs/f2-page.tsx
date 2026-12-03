@@ -174,7 +174,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
     <div className="f2-page">
       <PageHeader pageId="F2" title="团队奖励设置" summary="好友和好友的好友买设备时，奖励怎么一层层分上去。"
         actions={<Button loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>}
-        readOnly={canWrite ? undefined : "只能查看：这个账号没有修改团队奖励的权限"} />
+        readOnly={canWrite ? undefined : "你只能查看；修改需要「团队奖励比例」或「团队奖励规则」权限，请联系超级管理员开通"} />
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />

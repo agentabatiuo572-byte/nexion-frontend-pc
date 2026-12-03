@@ -312,7 +312,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
   const readingTasks = tasks.state === "loading" || lastQuery.current !== JSON.stringify(query);
   const fresh = pools.state === "ready" && !readingTasks && tasks.state === "ready" && !!pool;
   const locked = pending.some(record => record.pool.code === query.code);
-  const writeBlock = !ctx.canWriteE2 ? "只读，你只能查看任务池" : locked ? "这个等级有结果未知的操作，请先查看原操作"
+  const writeBlock = !ctx.canWriteE2 ? "你只能查看；修改任务池需要编辑权限" : locked ? "这个等级有结果未知的操作，请先查看原操作"
     : !fresh ? "请先重新读取任务等级和任务列表" : undefined;
   const totalRemaining = 300 - (pool?.taskCount ?? 0);
   const enabledRemaining = 200 - (pool?.enabledCount ?? 0);
@@ -588,11 +588,11 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
   const originalRejected = !!dialog?.original && rejected.includes(dialog.original.commandKey);
   const editorOriginal = editor?.outcome.kind === "unknown" ? pending.find(record => record.commandKey === editor.key) : undefined;
 
-  if (!ctx.canReadE2 || denied) return <><BlockState state="denied" title="无权限访问" detail="这个账号没有任务池读取权限，请从侧栏返回有权查看的页面。" /><Button onClick={() => window.history.back()}>返回</Button></>;
+  if (!ctx.canReadE2 || denied) return <><BlockState state="denied" title="无权限访问" detail="这个账号没有任务池的读取权限，需要时请超级管理员开通；现在可以从侧栏去有权查看的页面。" /><Button onClick={() => window.history.back()}>返回</Button></>;
   return <>
     <PageHeader pageId="E2" title={<>任务池<Explain label="任务池的说明" content="补充和修改商城任务，查看等级和停用影响。" /></>}
       meta={pools.state === "loading" || readingTasks ? "正在加载…" : readAt ? `${businessClock(readAt)} 加载 · ${businessZoneText()}` : `尚未成功加载 · ${businessZoneText()}`}
-      readOnly={!ctx.canWriteE2 ? "只读，你只能查看任务池" : undefined}
+      readOnly={!ctx.canWriteE2 ? "你只能查看；修改任务池需要编辑权限，请联系超级管理员开通" : undefined}
       actions={<Button icon={<RefreshCw size={16} />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
         onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query)); else void refresh(query); }}>刷新</Button>} />
     <Conclusion state={pools.state !== "ready" ? "unknown" : noCandidates > 0 || emptyLevels.length === FIXED_DEVICE_LEVELS.length ? "warn" : emptyLevels.length ? "neutral" : "ok"}

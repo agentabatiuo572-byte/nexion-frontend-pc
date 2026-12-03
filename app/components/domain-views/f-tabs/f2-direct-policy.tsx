@@ -159,7 +159,7 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
   const setRule = <K extends "purchaseSplit" | "deviceEarning">(key: K, patch: Partial<DirectReferralUpdate[K]>) => draft && setDraft({ ...draft, [key]: { ...draft[key], ...patch } });
   const numberOf = (raw: string) => raw === "" ? NaN : Number(raw);
   const lock = disabled || submitted;
-  const lockReason = ctx.f2WriteBlocked("f-direct-referral-policy") ?? (!allowed ? "只能查看：改好友奖励政策需有「团队奖励比例」权限"
+  const lockReason = ctx.f2WriteBlocked("f-direct-referral-policy") ?? (!allowed ? "你只能查看；修改好友奖励政策需要「团队奖励比例」权限"
     : !canPropose ? ADMIN_ERROR_MESSAGES.ADMIN_PERMISSION_DENIED : busy ? "正在加载" : ctx.f2DirectPolicyError ? "政策没读到，先刷新" : !policy?.sevenLayerEnabled ? "整体结算启用后才能改"
       : (stale || conflict) ? ADMIN_ERROR_MESSAGES.DIRECT_REFERRAL_VERSION_CONFLICT : submitted ? "已提交，等另一位超级管理员批准" : invalid ?? (!changed ? "还没有改动" : undefined));
 
@@ -190,7 +190,7 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
             <div className="f2-policy-notes">
               {ctx.f2DirectPolicyError && <Notice tone="danger" title="好友奖励政策没读到"
                 action={<Button size="sm" loading={busy} onClick={() => void ctx.refreshF2DirectPolicy()}>重试</Button>}>{ctx.f2DirectPolicyError} 已填的内容还在，可以刷新重试。</Notice>}
-              {!allowed && <Notice tone="neutral" title="只能查看">改好友奖励政策需有「团队奖励比例」权限。</Notice>}
+              {!allowed && <Notice tone="neutral" title="只能查看">修改好友奖励政策需要「团队奖励比例」权限，请联系超级管理员开通。</Notice>}
               {policy && !policy.sevenLayerEnabled && <Notice tone="neutral" title="整体结算启用后才能改">现在只能查看；启用后刷新页面即可修改。</Notice>}
               {policy && !policy.configured && <Notice tone="neutral" title="还没设置">下面的数字是默认占位，不代表正在生效；好友购买奖励现在不拆分，按第 1 层的 UVT 系数仍可能另发 UVT。</Notice>}
               {policy?.nexUsdtPrice === null && <Notice tone="warn" title="UVT 价格读不到">开了拆分的奖励，USDT 和 UVT 会一起等价格恢复后再算，不会先发 USDT。</Notice>}

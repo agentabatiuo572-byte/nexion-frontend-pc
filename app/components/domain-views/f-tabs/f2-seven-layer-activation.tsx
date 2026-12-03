@@ -16,7 +16,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { a2ActionText } from "@/lib/admin/operator-copy";
 import { Change, Fact, Facts, LAYERS, f2Ranked, layerRate, num, type F2Confirm } from "./f2-shared";
 import { stamp } from "./f2-shared";
-import { F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type F2Proposal, type F2Recovery } from "@/lib/admin/f2-approval";
+import { F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, f2ProposalAuthority, type F2Proposal, type F2Recovery } from "@/lib/admin/f2-approval";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { f2BootstrapUsesRank, f2PctSum, parseF2BootstrapAfter } from "./f2-bootstrap-ticket";
 import { businessZone } from "@/lib/admin/business-time";
@@ -127,7 +127,7 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
               : state === "off" ? "七层结算还没启用：新订单按原来的规则结算，下表的比例启用后才生效。"
                 : "新订单的奖励先不算；冷却、退款、解锁照常。"}
           </p>}
-          {!allowed && <p className="f2-settle-note">只能查看：申请启用、暂停、恢复需有「团队奖励规则」和「发起审批」权限。</p>}
+          {!allowed && <p className="f2-settle-note">你只能查看；申请启用、暂停、恢复需要「团队奖励规则」和「发起审批」权限，请联系超级管理员开通。</p>}
         </div>
         {state === "off" && <ActivationChecks ctx={ctx} rows={checks} />}
       </div>
@@ -209,6 +209,9 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
     } catch (cause) {
       if (isPermissionDenied(cause)) {
         announcePermissionDenied();
+        // 提示条一会儿就消失：这一行留一句缺什么权限、找谁（ST-39、ST-57），原操作还没有结论。
+        note({ tone: "danger", text: query ? "这个账号现在没有查看审批单的权限，原操作仍待核对；请联系超级管理员开通。"
+          : `这个账号现在不能按原操作重试：需要「${f2ProposalAuthority(attempt.fingerprint) === "network_f2_royalty_rate" ? "团队奖励比例" : "团队奖励规则"}」和「发起审批」权限，请联系超级管理员开通。原操作仍待核对。` });
         return;
       }
       const text = cause instanceof Error && cause.name.endsWith("OutcomeUncertainError") ? displayAdminError("F2_PROPOSAL_OUTCOME_UNKNOWN") : displayAdminError(cause);

@@ -22,7 +22,7 @@ import { isF1RankHowInFlight, pendingF1RankHow, queryF1RankHow } from "@/lib/adm
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { f1RewardPolicyLabel } from "./f1-policy-confirm";
 import { FReleaseButton } from "./f-release";
-import { F1_RANK_HOW_MATCHED_PENDING_TEXT, fQueryLine, type FQueryLine } from "./f-recovery-state";
+import { F1_RANK_HOW_MATCHED_PENDING_TEXT, f1QueryLine, type FQueryLine } from "./f-recovery-state";
 import { SUPER_APPROVER, VRANK_APPROVER } from "./f1-shared";
 import type { FViewCtx } from "./types";
 
@@ -92,7 +92,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
   const [retryError, setRetryError] = useState<string | null>(null);
   /** 查询原操作没成功：原因常显在这一行（OP-82、ST-57），下次查询前清掉。 */
   const [queryErrors, setQueryErrors] = useState<Record<string, FQueryLine | undefined>>({});
-  const queryFailed = (key: string) => (error: unknown) => setQueryErrors(all => ({ ...all, [key]: fQueryLine(error) }));
+  const queryFailed = (key: string) => (error: unknown) => setQueryErrors(all => ({ ...all, [key]: f1QueryLine(error) }));
   usePendingReplayDeadline(retrying?.original.expiresAt);
   useSyncExternalStore(f1ProposalRecovery.subscribe, f1ProposalRecovery.getRevision, f1ProposalRecovery.getRevision);
   if (!session) return null;
@@ -195,7 +195,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
       else if (pendingF1RankHow(owner)?.commandKey === howSave.commandKey) setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: F1_RANK_HOW_MATCHED_PENDING_TEXT, tone: "warn" } }));
       else if (!pendingF1RankHow(owner)) toast("已核对：现在的等级说明就是原提交的内容");
       onRankHowChecked();
-    }, (error) => setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: `重新读取没有成功：${displayAdminReadError(error)}` } }))); }}>重新读取核对</Button>,
+    }, (error) => setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: `这次没读到现在的等级说明，原提交仍待核对，可以再读一次 · ${displayAdminReadError(error)}` } }))); }}>重新读取核对</Button>,
   });
 
   if (!rows.length && !policyBroken) return null;

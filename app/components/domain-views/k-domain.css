@@ -558,3 +558,5 @@
 /* 改分记录里「还没有评分 → N 分」一行放得下（k-domain.css 给这一列 132）。 */
 .k4-overrides.k4-overrides th:nth-child(2), .k4-overrides.k4-overrides td:nth-child(2) { width: 168px; }
 .k4-overrides .k4-change { flex-wrap: nowrap; }
+/* 「人工放行」读最新金额没读到：原因留在这一行按钮下面（OP-82），读取失败用红（VS-107）。 */
+.k1-release-failed { display: block; max-width: 280px; margin: 4px 0 0 auto; text-align: right; white-space: normal; color: var(--rd-danger); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
