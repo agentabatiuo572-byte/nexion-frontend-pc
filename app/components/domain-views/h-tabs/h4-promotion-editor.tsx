@@ -201,6 +201,7 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const blocked = deleted || latestState?.deleted ? { reason: '这个活动已被删除', next: '你填的不会保存；点「不保存，返回活动」离开。' } : !latestState || reviewCanSave ? undefined
         : latestState.state === 'ENDED' || latestState.state === 'ARCHIVED' ? { reason: `活动${labelState(latestState.state)}`, next: '你填的不会保存；点「不保存，返回活动」看现在的情况。' }
         : !reviewedVersion || reviewedVersion.version !== version.version || latestState.draftVersion !== version.version ? { reason: '你编辑的这一版已经发布，或换成了新的改版草稿', next: '回到活动，打开现在的草稿再改。' }
+        : reviewedVersion.state === 'APPROVED' ? { reason: '已批准的候选不能修改', next: '发布后可准备新版本；先点「不保存，返回活动」。' }
         : { reason: `这一版现在是「${labelState(reviewedVersion.state)}」，不能再改`, next: '撤回审核后才能再编辑；先点「不保存，返回活动」。' };
     const conflictView = conflict && <PromotionSaveConflict stage={blocked ? 'blocked' : !latestState ? 'locked' : 'reviewed'} blocked={blocked} changes={changes} opened={version.draft} latest={reviewedVersion?.draft} mine={draft} catalog={catalog}/>;
     useEffect(() => {

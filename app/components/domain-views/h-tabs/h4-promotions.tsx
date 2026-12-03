@@ -153,7 +153,7 @@ export default function H4Promotions({ ctx, legacy }: {
     ];
     const submitFilters = () => { const q: Record<string, string | number> = { limit: 20, query: filters.query, category: filters.category, template: filters.template, state: filters.state, sort: filters.sort }; if (filters.from && filters.to)
         Object.assign(q, { from: filters.from, to: filters.to, timezone: filters.timezone }); setQuery(q); setPrevious([]); };
-    const editReason = (p: PromotionListItem) => !can('growth_promotion_edit') ? '没有编辑权限' : p.draftVersionState !== 'DRAFT' ? (p.draftVersion ? `候选 v${p.draftVersion} ${labelState(p.draftVersionState || 'DRAFT')}，撤回后才能编辑` : '没有候选草稿，先在详情里创建改版草稿') : undefined;
+    const editReason = (p: PromotionListItem) => !can('growth_promotion_edit') ? '没有编辑权限' : p.draftVersionState === 'APPROVED' ? '已批准的候选不能修改，发布后可准备新版本' : p.draftVersionState !== 'DRAFT' ? (p.draftVersion ? `候选 v${p.draftVersion} ${labelState(p.draftVersionState || 'DRAFT')}，撤回后才能编辑` : '没有候选草稿，先在详情里创建改版草稿') : undefined;
     const rewardsReason = can('growth_promotion_reward_read') ? undefined : '没有查看奖励的权限';
     const moreItems = (p: PromotionListItem): MoreMenuItem[] => [
         { key: 'rewards', label: '奖励台账', disabledReason: rewardsReason, onSelect: () => navigate('rewards', p.activityId) },
