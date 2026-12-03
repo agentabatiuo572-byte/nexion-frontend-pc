@@ -115,26 +115,26 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
     || authorities.includes("platform_a2_proposal_create");
   const canRestore = authorities.includes("emergency_j1_gate_resume");
   const reach = useReach();
-  const [scene, setScene] = useState("全部");
+  const [sceneFilter, setScene] = useState<string | null>(null);
+  const scene = sceneFilter ?? "全部";
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [traceExecution, setTraceExecution] = useState<SopExecution | null>(null);
   const [editor, setEditor] = useState<EditorSpec | null>(null);
   const [prepare, setPrepare] = useState<{ playbook: Playbook; emergency: boolean; draft: ExecuteDraft; resumed?: Pick<ExecuteDraft, "triggerBasis" | "triggerContext"> } | null>(null);
   const [readAt, setReadAt] = useState("");
-  const sceneLocationReady = useRef(false);
-  useEffect(() => {
-    if (!sceneLocationReady.current) {
-      sceneLocationReady.current = true;
-      const initial = new URL(window.location.href).searchParams.get("j4Scene");
-      if (initial) setScene(initial);
-      return;
-    }
-    const url = new URL(window.location.href);
-    if (scene === "全部") url.searchParams.delete("j4Scene");
-    else url.searchParams.set("j4Scene", scene);
-    window.history.replaceState(window.history.state, "", url);
-  }, [scene]);
   const data = emergency.sop;
+  useEffect(() => {
+    if (!data || sceneFilter !== null) return;
+    const initial = new URLSearchParams(window.location.search).get("j4Scene");
+    setScene(initial && data.scenes.includes(initial) ? initial : "全部");
+  }, [data, sceneFilter]);
+  useEffect(() => {
+    if (sceneFilter === null) return;
+    const url = new URL(window.location.href);
+    if (sceneFilter === "全部") url.searchParams.delete("j4Scene");
+    else url.searchParams.set("j4Scene", sceneFilter);
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [sceneFilter]);
   useEffect(() => {
     if (data) setReadAt(businessClock(Date.now()));
   }, [data]);

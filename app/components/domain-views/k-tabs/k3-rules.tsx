@@ -383,12 +383,12 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
   const hitPage = readPage(params.get("hitPage"));
   const hitPageSize = readSize(params.get("hitPageSize"), true);
   const hitAction = (["all", "delay", "freeze", "manual"] as const).find((value) => value === params.get("hitAction")) ?? "all";
-  const hitsOpen = params.get("section") === "hits";
+  const [hitsOpen, setHitsOpen] = useState(false);
   const query = { withdrawRules: { rulePageNum: rulePage, rulePageSize, hitPageNum: hitPage, hitPageSize, hitAction } };
-  const setQuery = (values: Record<string, string | number | null>) => {
+  const setQuery = (values: Record<string, string | number>) => {
     const next = new URLSearchParams(params.toString());
-    Object.entries(values).forEach(([key, value]) => value === null ? next.delete(key) : next.set(key, String(value)));
-    router.push(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
+    Object.entries(values).forEach(([key, value]) => next.set(key, String(value)));
+    router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
   };
   const [readAt, setReadAt] = useState<number | null>(null);
   const [lastRulePage, setLastRulePage] = useState<{ total: number; pageNum: number; pageSize: number } | null>(null);
@@ -464,14 +464,17 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     setDraft({ kind, rule, initialDimension });
   };
   useEffect(() => {
-    if (!overview || ctx.contentLoading) return;
-    const ruleActual = Math.max(1, Math.ceil(overview.rules.total / rulePageSize));
-    const hitActual = Math.max(1, Math.ceil(overview.hits.total / hitPageSize));
-    if (rulePage > ruleActual || hitPage > hitActual) {
-      const next = new URLSearchParams(params.toString());
+    const current = params.toString();
+    const next = new URLSearchParams(current);
+    if (next.get("section") === "hits") next.delete("section");
+    if (overview && !ctx.contentLoading) {
+      const ruleActual = Math.max(1, Math.ceil(overview.rules.total / rulePageSize));
+      const hitActual = Math.max(1, Math.ceil(overview.hits.total / hitPageSize));
       if (rulePage > ruleActual) next.set("rulePage", String(ruleActual));
       if (hitPage > hitActual) next.set("hitPage", String(hitActual));
-      router.replace(`${pathname}?${next}`, { scroll: false });
+    }
+    if (next.toString() !== current) {
+      router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
     }
   }, [overview, ctx.contentLoading, rulePage, rulePageSize, hitPage, hitPageSize, pathname, router, params]);
   const showActions = canWrite || rules.some((rule) => (canToggle && (rule.state === "active" || (rule.action !== "pass" && ["draft", "paused"].includes(rule.state)))) || (canArchive && rule.state === "paused"));
@@ -567,7 +570,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
       readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；新建、修改、启停和归档规则需要「提现风险规则」的对应权限，请联系超级管理员开通" : undefined}
       actions={!readDenied && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
-        <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setQuery({ section: "hits" })}><History size={14} />触发记录</Button>
+        <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setHitsOpen(true)}><History size={14} />触发记录</Button>
         {canWrite && <Button disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}><Play size={14} />模拟运行（不影响线上）</Button>}
         {canCreate && <Button variant="primary" disabledReason={blocked("create")} onClick={() => openWrite("create")}><Plus size={14} />新建规则</Button>}</>} />
     {pending.map((record) => {
@@ -639,7 +642,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
         </Fold>
         <div className="rd-links">{[["提现审核", "/finance/withdrawals"], ["USDT 提现参数", "/finance/params"], ["多账户风险排查", "/risk/multi-account"], ["操作记录与审批", "/platform/audit"]].map(([label, href]) => reach(href) && <Link key={href} href={href}>{label}</Link>)}</div>
       </>}
-    <Drawer open={hitsOpen && !readDenied} onClose={() => { setHitDetail(null); setQuery({ section: null }); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
+    <Drawer open={hitsOpen && !readDenied} onClose={() => { setHitDetail(null); setHitsOpen(false); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
       {!healthy ? <BlockState state={ctx.contentError ? "error" : "loading"} title={ctx.contentError ? "触发记录读取失败" : "正在加载触发记录"} detail={readError} onRetry={ctx.contentError ? () => void reload().catch(() => undefined) : undefined} /> : <>
         <Panel title="历史命中处置分布" plain explain="累计现存的全部命中记录，没有时间筛选、不随下方动作筛选改变；不是全部提现的放行率。"><Distribution rows={overview!.routeCounts} total={overview!.routeTotal} /></Panel>
         <div className="k3-hit-filters"><Segments label="命中处置筛选" value={hitAction} items={[{ value: "all", label: "全部" }, { value: "delay", label: "延迟" }, { value: "freeze", label: "冻结" }, { value: "manual", label: "转人工" }]} onChange={(value) => setQuery({ hitPage: 1, hitAction: value })} />
