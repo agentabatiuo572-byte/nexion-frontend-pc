@@ -290,7 +290,7 @@ export default function G4AdminOperations({ ctx, refreshVersion = 0, blocked = f
         {simulationAction || <span />}
       </div>}
       <Table label="模拟成交记录" className="g4x-sim-table">
-        <thead><tr><Th>编号</Th><Th>方向</Th><Th align="right">数量</Th><Th align="right">单价（USDT）</Th><Th align="right">金额（USDT）</Th><Th>类型</Th><Th>操作人</Th>{canWrite && <Th align="right">动作</Th>}</tr></thead>
+        <thead><tr><Th>编号</Th><Th>方向</Th><Th align="right">数量</Th><Th align="right">单价（USDT）</Th><Th align="right">金额（USDT）</Th><Th>类型</Th><Th>操作者</Th>{canWrite && <Th align="right">动作</Th>}</tr></thead>
         <tbody>
           {data.simulations.map((row) => <tr key={row.id}>
             <Td><Cell main={<span data-mono>{row.simulationNo}</span>} title={row.simulationNo} /></Td>

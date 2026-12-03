@@ -421,7 +421,7 @@ export function M1Overview({ ctx }: { ctx: MCtx }) {
       </div>
 
       <p className="dim2" style={{ fontSize: 12, lineHeight: 1.6, margin: 0 }}>
-        <b style={{ color: "var(--ink-3)", fontWeight: 500 }}>使用说明</b>:概况数字和 处理时限进度仅用于查看;进入客服工单或会话台处理用户问题。只有超级管理员或客服主管能调整客服与负载策略,所有调整都会记录操作人和理由。
+        <b style={{ color: "var(--ink-3)", fontWeight: 500 }}>使用说明</b>:概况数字和 处理时限进度仅用于查看;进入客服工单或会话台处理用户问题。只有超级管理员或客服主管能调整客服与负载策略,所有调整都会记录操作者和理由。
       </p>
 
       {showLoad && loadCfg && <LoadConfigModal ctx={ctx} loadCfg={loadCfg} rows={loadRows} onClose={() => setShowLoad(false)} />}

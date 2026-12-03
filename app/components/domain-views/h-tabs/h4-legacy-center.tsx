@@ -1359,7 +1359,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const rejectionText = (rejection: PendingConfirmRejected, readOnly: boolean) => {
     const code = rejection.reasonCode;
     if (!code) return displayAdminError(rejection);
-    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作员修改，本次未覆盖。"
+    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作者修改，本次未覆盖。"
       : readOnly && code === "RAFFLE_CONFIG_STALE" ? "这一期的配置已变化。"
       : ADMIN_ERROR_MESSAGES[code] ? displayAdminError(rejection) : "";
     return `原操作已被拒绝，你填的内容没有提交。${cause ? `原因：${cause}` : ""}`;

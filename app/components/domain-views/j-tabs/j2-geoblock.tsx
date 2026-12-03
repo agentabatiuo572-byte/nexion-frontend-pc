@@ -1162,13 +1162,13 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
   const changesFold = (
     <Fold title="最近修改" icon={History} tone="role-other"
       summary={latest ? <>最近 {count(data.recentChanges.length)} 条 · 最新 <ListTime value={latest.createdAt} />{latest.operator ? ` ${latest.operator}` : ""}</> : "还没有修改记录"}
-      explain="只列最近 8 条成功的修改，被拒的不列；每条记下操作人、理由和修改前后的内容，不能改。完整记录在「操作记录与审批」。"
+      explain="只列最近 8 条成功的修改，被拒的不列；每条记下操作者、理由和修改前后的内容，不能改。完整记录在「操作记录与审批」。"
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J" prefetch={false}>查看操作记录与审批</Link> : undefined}>
       {data.recentChanges.length === 0
         ? <BlockState state="empty" compact title="还没有修改记录" detail="名单、入口规则、识别源改过之后在这里列出。" />
         : <>
           <Table label="最近修改" className="j2-change-table">
-            <thead><tr><Th>时间</Th><Th>操作人</Th><Th>改了什么</Th><Th>改动</Th><Th>理由</Th></tr></thead>
+            <thead><tr><Th>时间</Th><Th>操作者</Th><Th>改了什么</Th><Th>改动</Th><Th>理由</Th></tr></thead>
             <tbody>
               {data.recentChanges.map((change, index) => {
                 const diff = auditChange(change, countryNames, edgeSourceLabels);
