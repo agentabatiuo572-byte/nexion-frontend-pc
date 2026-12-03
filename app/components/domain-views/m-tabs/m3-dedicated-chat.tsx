@@ -6,7 +6,7 @@ import { customerConversations, replyTimeout } from "@/lib/admin/customer-conver
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
-import { Bell, BellOff, Check as CheckIcon, Clock3, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
+import { Bell, BellOff, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
 import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
@@ -38,7 +38,7 @@ import { AssignAdvisorDialog, hasPendingFirstAssignment } from "./m3-assign-advi
 import { setSupportAlertPrefs, useSupportAlertPrefs } from "@/lib/admin/support-alerts";
 import { legacySupportDestination, supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { businessResultUnavailableText, RecoveryPanel, type RecoveryItem } from "../recovery-panel";
-import { useMAuditHref } from "./m-release";
+import { MAuditLink, useMAuditHref } from "./m-release";
 import { m1CustomerCode } from "./m1-customer-code";
 import { scopedDraftSlot, identifySavedCustomer, supportLengthHint, blocksNewSend, failedDraftCopies, closeFailedDraft, restoreFailedDraft, SUPPORT_MESSAGE_MAX_LENGTH, refusedMessage, firstPendingKey, originalCustomerId, parseConversations, redactCustomerSends, sendJournal, pendingMessages, pendingSendCustomers, readSavedSends, recoveryKey, rememberPending, replySlot, useSendJournalRevision, validCustomerId, type MessageLocator, type Pending, type SavedSend, type StoredMessage } from "./m-message-journal";
 export { validCustomerId } from "./m-message-journal";
@@ -2144,6 +2144,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     <PageHeader pageId="M3" title="专属会话" summary={summary} back={back} />
     {banner}
     <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
+    {/* 本人还没结果的原操作：只给编号和这个账号能去的核查处，不露客户、内容和重试（OP-132、OP-154、ST-58）。 */}
+    {deniedRecovery.commandKeys.length > 0 && <Notice tone="warn" title={`你有 ${deniedRecovery.commandKeys.length} 项操作结果未知`}>
+      <p>{deniedRecovery.auditHref ? <>本页查不了这些操作的结果。<MAuditLink /></> : "本页查不了这些操作的结果，请联系管理员核对。"}</p>
+      <Fold inset title="技术信息" summary={deniedRecovery.commandKeys.length > 1 ? `${deniedRecovery.commandKeys.length} 个操作编号` : "操作编号"}>
+        <Facts>{deniedRecovery.commandKeys.map(key => <Fact key={key} k="操作编号"><span data-mono>{key}</span>
+          <IconButton aria-label="复制操作编号" onClick={() => void navigator.clipboard?.writeText(key).then(() => ctx.toast("已复制", "success"), () => ctx.toast("复制失败，请手动选中复制", "error"))}><Copy size={14} /></IconButton></Fact>)}</Facts>
+      </Fold>
+    </Notice>}
   </>;
 
   const changeTab = (value: ListTab) => {
@@ -2240,7 +2248,10 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const view = failed ? { tone: "danger" as const, label: "操作未完成", line: `原操作没有生效。重新${operation}时原理由还在。` }
       : mRecoveryView(state, { last: queryError ?? (state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
     const line = !failed && next.kind === "unavailable" && !queryError ? next.block : view.line;
+    // 乙档（标签、备注）只能原样重发：能重试时在展开处写明用原编号原内容、不会重复执行（OP-95）；收件箱一栏窄，不加长行上那句。甲档和旧记录的说法不变。
+    const resend = !failed && !state.busy && state.capability === "replay" && next.canRetry;
     return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: !failed && record.replayRejection ? rejectedTag() : <StatusTag tone={view.tone}>{view.label}</StatusTag>, line: `原操作：${operation}。${line}`,
+      detail: resend && <p>「按原操作重试」会用原操作编号和原内容重发，不会重复执行。</p>,
       tech: <Fold inset title="技术信息" summary="操作编号和会话编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact><Fact k="会话编号"><span data-mono>{conversations.join("、")}</span></Fact></Facts></Fold>,
       actions: !failed && <>
         {state.capability === "receipt" && <Button size="sm" disabled={!!state.busy} onClick={() => void ctx.querySharedWrite(record)}>查询原操作</Button>}
