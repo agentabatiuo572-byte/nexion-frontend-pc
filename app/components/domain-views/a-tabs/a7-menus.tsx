@@ -30,7 +30,7 @@ import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDom
 import { useReach } from "@/lib/nav/use-reach";
 import {
   ListTime,
-  BlockState, Button, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, Input, Notice, NumberInput,
+  BlockState, Button, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FieldWarning, Input, Notice, NumberInput,
   PageHeader, Panel, RdPage, SearchSelect, Segments, Select, StatusTag,
 } from "@/app/components/rd";
 
@@ -876,9 +876,8 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   const [menuName, setMenuName] = useState(existing?.menuNameZh ?? existing?.menuName ?? "");
   const [parentCode, setParentCode] = useState(isCreate ? mode.parent?.menuCode ?? "" : "");
   const isChild = isCreate ? Boolean(parentCode) : existing?.parentId != null;
-  // 二级菜单的旧地址没上线时不放进选择框，要求改选；一级菜单的地址仍按原样手填。
-  const staleRoute = !isCreate && existing?.parentId != null && existing.routePath && !ONLINE_PAGES.has(existing.routePath) ? existing.routePath : "";
-  const [routePath, setRoutePath] = useState(staleRoute ? "" : existing?.routePath ?? "");
+  const originalRoute = existing?.routePath ?? "";
+  const [routePath, setRoutePath] = useState(originalRoute);
   /** 页面地址框里正在打的字；没在打字时为 null，框里显示已选页面。 */
   const [routeTyping, setRouteTyping] = useState<string | null>(null);
   const [icon, setIcon] = useState(existing?.icon ?? "");
@@ -891,6 +890,17 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
 
   const existingParent = existing ? tree.find((root) => root.children.some((child) => child.id === existing.id)) : undefined;
   const referenceProblem = existing && status === 0 ? menuReferenceProblem(existing) : undefined;
+  // 二级菜单新建或改了地址时，只能是已上线的页面，并且和上一级、菜单标识对得上（和 navStateOf 同一判定），对不上导航不显示。
+  // 编辑时地址没动，原地址哪怕没上线也照常能存，只在字段下提醒。一级菜单的地址仍按原样手填。
+  const routeChanged = isCreate || routePath.trim() !== originalRoute;
+  const pickedPage = ONLINE_PAGES.get(routePath.trim());
+  const matchCode = isCreate ? menuCode.trim().toUpperCase() : existing?.menuCode;
+  const matchParent = isCreate ? parentCode : existingParent?.menuCode;
+  const routeMismatch = isChild && routeChanged && pickedPage
+    ? pickedPage.domain.code !== matchParent ? `这个页面在「${pickedPage.domain.name}」下，和上一级对不上。`
+      : pickedPage.item.id !== matchCode ? `这个页面的编号是 ${pickedPage.item.id}，和菜单标识对不上。` : undefined
+    : undefined;
+  const staleKept = isChild && !routeChanged && Boolean(originalRoute) && !ONLINE_PAGES.has(originalRoute);
 
   const submit = () => {
     if (referenceProblem) return;
@@ -905,10 +915,11 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
       fail("name", "菜单名称不能为空，且不能超过 64 个字符。");
       return;
     }
-    if (isChild && !ONLINE_PAGES.has(normalizedRoute)) {
+    if (isChild && routeChanged && !ONLINE_PAGES.has(normalizedRoute)) {
       fail("route", normalizedRoute ? "这个地址没有上线，请改选一个已上线的页面。" : "请选择一个已上线的页面。");
       return;
     }
+    if (routeMismatch) return;
     if (!isChild && normalizedRoute && !/^\/[A-Za-z0-9/_-]*$/.test(normalizedRoute)) {
       fail("route", "页面地址须以 / 开头，只能包含字母、数字、/、_ 或 -。");
       return;
@@ -931,14 +942,13 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   const parentChoices = parentOptions.map((o) => ({ value: o.code, label: o.stopped ? `${o.label} · 已停用` : o.label }));
   if (isSuperAdmin) parentChoices.unshift({ value: "", label: "（一级菜单）" });
   const err = (field: FieldKey) => (errorField === field ? validationError : undefined);
-  const routeBlock = staleRoute && !routePath ? `原地址没有上线，请改选：${staleRoute}` : undefined;
   const parentDomain = isCreate ? parentCode : existingParent?.menuCode;
   const routeQuery = routeTyping?.trim().toLowerCase() ?? "";
   // 上一级对应的那组排最前；按名称、编号或地址搜（ST-29）。
   const routeOptions = [...ONLINE_PAGES.values()]
     .filter(({ item }) => !routeQuery || [item.name, item.id, item.path].some((text) => text.toLowerCase().includes(routeQuery)))
     .sort((a, b) => Number(b.domain.code === parentDomain) - Number(a.domain.code === parentDomain))
-    .map(({ domain, item }) => ({ value: item.path, label: item.name, extra: <span data-mono="">{item.id} · {item.path}</span>, group: domain.name }));
+    .map(({ domain, item }) => ({ value: item.path, label: item.name, extra: <span style={{ fontFamily: "var(--rd-font-mono)" }}>{item.id} · {item.path}</span>, group: domain.name }));
 
   return (
     <Drawer open
@@ -947,7 +957,7 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
       explain="填好后点「下一步：确认」，在确认框里核对并填理由。保存后直接生效，不走审批。"
       onClose={onClose}
       footer={<Decision others={<Button variant="secondary" onClick={onClose}>取消</Button>}
-        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeBlock ? "原地址没有上线，先改选页面地址" : undefined} onClick={submit}>下一步：确认</Button>} />}
+        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeMismatch ? "先改好页面地址" : undefined} onClick={submit}>下一步：确认</Button>} />}
     >
       <div className="a7-form">
         <Field label="菜单标识" required={isCreate} hint={isCreate ? "最长 64 位" : "不能修改"} help={isCreate ? "大写字母开头，只用大写字母、数字和下划线。" : undefined} error={err("code")}
@@ -965,17 +975,23 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
           </Field>
         )}
         {isChild ? (
-          <Field label="页面地址" required error={err("route") ?? routeBlock} explain={PAGE_PICK_HELP}>
+          <Field label="页面地址" required error={err("route") ?? routeMismatch} explain={PAGE_PICK_HELP}>
             {/* 框里显示的是已选页面时，点进去先全选，打字就替换它（同 H3「去完成」）。 */}
-            {(control) => <div
+            {(control) => <><div
               onFocus={(event) => { if (routeTyping === null && event.target instanceof HTMLInputElement) event.target.select(); }}
               onClick={(event) => { if (routeTyping === null && event.target instanceof HTMLInputElement) event.target.select(); }}>
               <SearchSelect {...control} aria-label="页面地址" aria-required placeholder="搜索页面名称、编号或地址"
                 value={routeTyping ?? (routePath ? onlinePageText(routePath) : "")}
                 onChange={(next) => { setRouteTyping(next); if (routePath) setRoutePath(""); }}
                 options={routeOptions} selected={routePath || undefined} empty="没有匹配的已上线页面"
-                onSelect={(next) => { setRouteTyping(null); setRoutePath(next); }} />
-            </div>}
+                onSelect={(next) => {
+                  setRouteTyping(null); setRoutePath(next);
+                  // 新建时带出这个页面的编号当菜单标识，导航按它找页面。
+                  if (isCreate) setMenuCode(ONLINE_PAGES.get(next)?.item.id ?? menuCode);
+                  if (errorField === "route") { setErrorField(null); setValidationError(""); }
+                }} />
+            </div>
+            {staleKept && <FieldWarning>原地址没有上线，导航不显示它；改选已上线页面后才显示。</FieldWarning>}</>}
           </Field>
         ) : (
           <Field label="页面地址" hint="以 / 开头" error={err("route")} explain={ROUTE_HELP}
