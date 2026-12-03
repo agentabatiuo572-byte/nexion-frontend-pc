@@ -197,6 +197,7 @@ export async function fetchPhoneModelLocks(userId: string): Promise<PhoneModelLo
 export interface PendingModelLockCommand extends PendingMutationRecord {
     owner: number; userId: string; installationId: string; label?: string; userNo?: string; lock: PhoneModelLock; returned?: boolean;
     receiptSupported?: true;
+    receiptReadDenied?: true;
     rejection?: string;
     rejectionCode?: string;
     path: string; body: { reason: string; confirmed: true; expectedRevision: number };
@@ -231,7 +232,7 @@ export async function submitModelLockCommand(owner: number, userId: string, lock
 
 export async function retryModelLockCommand(row: PendingModelLockCommand): Promise<PhoneModelLock> {
     const saved = modelLockCommandRecords(row.owner, row.userId).find(original => original.commandKey === row.commandKey);
-    if (!saved?.receiptSupported || saved.expiresAt <= Date.now() || saved.returned || saved.rejection) throw new Error("这条原记录不能重发，请查询原解除结果或读回核对。");
+    if (!saved?.receiptSupported || saved.receiptReadDenied || saved.expiresAt <= Date.now() || saved.returned || saved.rejection) throw new Error("这条原记录不能重发，请查询原解除结果或读回核对。");
     let result: PhoneModelLock;
     try {
         result = await sendModelLockCommand(saved);
@@ -253,6 +254,10 @@ async function sendModelLockCommand(row: Omit<PendingModelLockCommand, "createdA
 
 export function forgetModelLockCommand(row: PendingModelLockCommand) { modelCommands.forget(row.fingerprint, row.commandKey); }
 
+export function isModelLockReceiptDenied(failure: unknown): boolean {
+    return failure instanceof PhoneApiError && failure.status === 403 && failure.reasonCode === "PHONE_MODEL_LOCK_RELEASE_RECEIPT_FORBIDDEN";
+}
+
 export async function recoverModelLockCommand(row: PendingModelLockCommand): Promise<"succeeded" | "not-executed" | "not-found" | "unknown"> {
     if (!row.receiptSupported) throw new Error("这条原记录来自早期版本，查不了原结果，只能读取现在的安装状态，原记录继续保留。");
     let value: unknown;
@@ -260,6 +265,7 @@ export async function recoverModelLockCommand(row: PendingModelLockCommand): Pro
         value = await request(`${row.path.replace(/\/release$/, "/release-receipt")}?${new URLSearchParams({ commandKey: row.commandKey })}`);
     } catch (failure) {
         if (failure instanceof PhoneApiError && failure.status === 404 && failure.reasonCode === "PHONE_MODEL_LOCK_RELEASE_NOT_FOUND") return "not-found";
+        if (isModelLockReceiptDenied(failure)) modelCommands.updateMetadata(row.fingerprint, row.commandKey, { receiptReadDenied: true });
         throw failure;
     }
     if (!record(value) || value.commandKey !== row.commandKey || String(value.userId) !== row.userId
@@ -267,6 +273,9 @@ export async function recoverModelLockCommand(row: PendingModelLockCommand): Pro
     if (["FAILED", "CONFIRMED_NOT_EXECUTED"].includes(value.status)) {
         modelCommands.forget(row.fingerprint, row.commandKey);
         return "not-executed";
+    }
+    if (row.receiptReadDenied && (value.status === "PROCESSING" || value.status === "UNKNOWN") && value.response === null) {
+        modelCommands.updateMetadata(row.fingerprint, row.commandKey, { receiptReadDenied: undefined });
     }
     if (!["SUCCEEDED", "CONFIRMED_SUCCEEDED"].includes(value.status)) return "unknown";
     const result = parseModelLock(value.response);

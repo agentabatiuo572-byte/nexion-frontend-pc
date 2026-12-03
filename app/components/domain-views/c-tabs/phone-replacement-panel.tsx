@@ -417,7 +417,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
       </Notice>}
       {/* 明细收起时的入口：读得到的原记录先说结果未知或已拒绝；只剩回执读不到的，只说记录还在、详情读不到，不露原理由（C5 重构说明「2026-11-12 后端同步」：403 保留记录、收起原理由）。 */}
       {detail !== "models" && modelRecords.length > 0 && (() => {
-        const readable = modelRecords.filter(row => !readAccess.deniedModelReceipts.has(row.commandKey));
+        const readable = modelRecords.filter(row => !row.receiptReadDenied);
         return <Notice tone="warn" title={readable.some(row => !row.rejection) ? "机型锁解除结果未知" : readable.length ? "机型锁解除已拒绝" : "原解除记录已保留"} action={<Button size="sm" onClick={() => setDetail("models")}>查看手机机型锁</Button>}>{readable.length ? "原解除记录已保留，请展开核对原解除结果。" : "结果详情现在读不到，可以查看机型锁现在的值。"}</Notice>;
       })()}
       <Panel title="手机绑定与换机条件" icon={Smartphone} sub={businessZoneText()} explain="处理更换手机设备的申请，与更改登录手机号分开统计。特批只放宽次数或间隔，仍由用户回 App 主动确认。" actions={<IconButton aria-label="刷新手机绑定与换机申请" disabled={busy || loading || !!confirm || denied} onClick={() => { void load(); void loadHistory(); }}><RefreshCw size={16} /></IconButton>}>

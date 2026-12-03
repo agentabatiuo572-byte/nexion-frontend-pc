@@ -57,7 +57,7 @@ async function privacySafeUserLookup(keyword: string) {
   return { keyword };
 }
 
-const initialPhoneReadAccess: PhoneReadAccess = { phoneDenied: false, modelLocksDenied: false, deniedModelReceipts: new Set() };
+const initialPhoneReadAccess: PhoneReadAccess = { phoneDenied: false, modelLocksDenied: false };
 
 export function C5Security({ ctx }: { ctx: CCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
@@ -162,8 +162,8 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     && !(tab === "payment" && (params?.get("paymentTab") !== "exceptions" ? !row.rejection && row.userId === userId : row.recordId === shownPaymentRecord))) : [];
   const phonePending = owner && userId && !phoneReadAccess.phoneDenied ? pendingPhoneCommands(owner, userId) : [];
   const modelRecords = owner && userId && !phoneReadAccess.phoneDenied && !phoneReadAccess.modelLocksDenied ? modelLockCommandRecords(owner, userId) : [];
-  const modelReceiptDenied = modelRecords.some(row => phoneReadAccess.deniedModelReceipts.has(row.commandKey));
-  const modelPending = modelRecords.filter(row => !row.rejection && !phoneReadAccess.deniedModelReceipts.has(row.commandKey));
+  const modelReceiptDenied = modelRecords.some(row => row.receiptReadDenied);
+  const modelPending = modelRecords.filter(row => !row.rejection && !row.receiptReadDenied);
   const userBlocked = (id: string) => busy ? "正在提交，请稍候" : pending.some(row => !isCompleteC5Command(row) || row.userId === id) || logoutPending.some(row => row.userId === id) ? "此用户有结果未知的原操作，请先核对" : undefined;
   const sessions = overview?.sessions?.records ?? [], selectedSession = sessions.find(row => row.refreshTokenId === shownSession);
   const lockedUsers = overview?.lockedUsers ?? [], credentials = overview?.credentialParams ?? [];
@@ -300,7 +300,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
         ...((phonePending.length > 0 || modelPending.length > 0) && tab !== "phone" ? [{ key: "phone", title: `手机处置结果未知 · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>查询原操作</Button>, meta: <>{phonePending.length + modelPending.length} 项操作结果未知，先查询原操作。</> }] : []),
         // 回执读不到的原解除只说记录还在、详情读不到（中性，不露原理由）；还有读得到的拒绝记录时先说拒绝。
         ...((modelReceiptDenied || modelRecords.some(row => row.rejection)) && tab !== "phone" ? [(() => {
-          const rejected = modelRecords.some(row => row.rejection && !phoneReadAccess.deniedModelReceipts.has(row.commandKey));
+          const rejected = modelRecords.some(row => row.rejection && !row.receiptReadDenied);
           return { key: "model-rejection", title: `${rejected ? "机型锁解除已拒绝" : "原解除记录已保留"} · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => { setModelLocksTarget(phoneReadKey); setUrl({ tab: "phone" }); }}>{rejected ? "查看原解除记录" : "查看手机机型锁"}</Button>, meta: rejected ? "已保留拒绝详情。" : "结果详情现在读不到。" };
         })()] : []),
       ];
