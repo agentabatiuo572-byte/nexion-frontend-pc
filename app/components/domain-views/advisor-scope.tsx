@@ -48,13 +48,13 @@ export const ADVISOR_NONE = "NONE";
  * retry 重读。现在后端还没有这个接口，固定写读取失败（B216「前端状态」）；retry 只走一遍读取中再回到失败。
  */
 export function useAdvisorOptions(enabled: boolean): { options: AdvisorOptions; retry: () => void } {
-  const [options, setOptions] = useState<AdvisorOptions>({ state: "failed", reason: "客服名单暂时读不到" });
+  const [options, setOptions] = useState<AdvisorOptions>({ state: "failed", reason: "客服名单读不到" });
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const retry = () => {
     if (!enabled) return;
     setOptions({ state: "loading" });
-    timer.current = window.setTimeout(() => setOptions({ state: "failed", reason: "客服名单暂时读不到" }), 400);
+    timer.current = window.setTimeout(() => setOptions({ state: "failed", reason: "客服名单读不到" }), 400);
   };
   return { options, retry };
 }
@@ -187,7 +187,7 @@ export function ScopeAdvisorField({ filter, options, onRetry }: { filter: ScopeF
     ...(options.state === "ready" && options.allowUnbound ? [{ value: ADVISOR_NONE, label: "暂无专属客服" }] : []),
     ...(options.state === "ready" ? options.items.map((item) => ({ value: String(item.adminId), label: advisorLabel(item) })) : [])];
   const note: ReactNode = options.state === "loading" ? <span className="rd-note">正在加载客服名单…</span>
-    : options.state === "failed" ? <span className="rd-note" role="status">{options.reason}，暂时不能按客服筛选 <InlineRetry onRetry={onRetry} /></span> : null;
+    : options.state === "failed" ? <span className="rd-note" role="status">{options.reason}，暂时不能选 <InlineRetry onRetry={onRetry} /></span> : null;
   return <FilterField label={<span>专属客服<Explain label="专属客服筛选的说明" content="按客户现在的专属客服筛，客户换过客服的，以前的单也跟着现在的客服走。" /></span>}>
     <Select aria-label="专属客服" value={options.state === "ready" ? filter.draft.advisor : ""} disabled={options.state !== "ready"}
       onChange={(advisor) => filter.setDraft({ advisor })} options={items} />

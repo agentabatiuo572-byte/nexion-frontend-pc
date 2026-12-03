@@ -53,7 +53,7 @@ type Lookup =
   | { state: "failed"; address: string; reason: string }
   | { state: "done"; page: AddressUsersPage };
 
-/** 绑定一格两行（PG-43）：第一行是关系标签，第二行网络和时间；换绑还没生效的也算现在绑定，写生效时间（B217 第 3 条）。 */
+/** 绑定一格两行（DP-13、04 CP-35 每格最多两行）：第一行是关系标签，第二行网络和时间；换绑还没生效的也算现在绑定，写生效时间（B217 第 3 条）。 */
 function BindingCell({ relations }: { relations: readonly AddressRelation[] }) {
   const current = relations.find((relation) => relation.type === "CURRENT");
   const previous = relations.find((relation) => relation.type === "PREVIOUS");

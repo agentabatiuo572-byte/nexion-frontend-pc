@@ -1,2 +1,2 @@
-/* D2「按提现地址查用户」：一格里几个关系标签排一行（PG-43 每格最多两行）。 */
+/* D2「按提现地址查用户」：一格里几个关系标签排一行（DP-13 每格最多两行）。 */
 .d2-addr-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
