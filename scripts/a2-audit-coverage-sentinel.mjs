@@ -27,7 +27,9 @@ function requireSnippets(file, source, label, snippets) {
     return;
   }
   for (const snippet of snippets) {
-    if (!source.includes(snippet)) failures.push(`${file}: ${label} 缺少 ${snippet}`);
+    if (!(typeof snippet === "string" ? source.includes(snippet) : snippet.test(source))) {
+      failures.push(`${file}: ${label} 缺少 ${snippet}`);
+    }
   }
 }
 
@@ -104,7 +106,7 @@ requireSnippets(a1Pending, readCode(a1Pending), "A1 后端提案", [
   'case "proposal": return { kind: "proposal" as const, ticket: await createA2OperationProposal(request.input, key, true, true)',
 ]);
 
-// ── C. E1 独立页面，E4 与其它 E 域分支仍在 E 域外壳内 ──
+// ── C. E1、E5、E6 独立页面；E3、E4 通过 E 域外壳确认 ──
 const e1Ops = [
   ["phase-save", ['op = mc.phaseId ? "e1_phase_patch" : "e1_phase_create"'], ["openPhaseEditor()", "openPhaseEditor(ph)"]],
   ["phase-archive", ['op = "e1_phase_archive"'], ["archivePhase(ph)"]],
@@ -116,19 +118,27 @@ const e4Ops = [
   ["order-state", "e4_order_state"], ["order-refund", "e4_order_refund"],
   ["order-cancel", "e4_order_cancel"], ["order-terminal", "e4_order_terminal"],
 ];
-const legacyEOps = ["param", "param-multi", "param-fixed", "device-activate", "device-deactivate"];
 const ev = readCode(EVIEW);
 if (ev == null) failures.push(`${EVIEW} 未找到`);
 else {
   if (!ev.includes("usePropose")) failures.push(`${EVIEW}: E 域高敏动作未接统一提案入口`);
-  requireSnippets(EVIEW, ev, "E1 / E4 页面入口", ['tab === "E1" ? <E1Area />', 'tab === "E4" && <E4Orders ctx={ctx}']);
+  requireSnippets(EVIEW, ev, "E 域页面入口", [
+    'tab === "E1" ? <E1Area />', 'tab === "E3" && <E3Lifecycle ctx={ctx}', 'tab === "E4" && <E4Orders ctx={ctx}',
+    'tab === "E5" && <E5Ops ctx={ctx}', 'tab === "E6" && <E6ComputeConfigComp ctx={ctx}',
+  ]);
   const branches = confirmationBranches(ev.slice(ev.indexOf("<OperationConfirmModal")));
-  for (const op of legacyEOps) {
-    const body = branches.get(op);
-    if (!body?.includes("propose(") && !body?.includes("proposeParam(")) {
-      failures.push(`${EVIEW}: onConfirm 分支 "${op}" 未进入后端 A2 提案入口`);
-    }
-  }
+  // param-fixed 与两个旧 E5 操作分支已无入口。现行 E5 的确认分流在 E5DeviceActions。
+  requireSnippets(EVIEW, branches.get("param") ?? "", "E3 单项确认", ["await proposeParam(mc.paramKey, v, before, reason"]);
+  requireSnippets(EVIEW, branches.get("param-multi") ?? "", "E3 批量配置确认", [
+    'findHighOp(isE6Batch ? "e6_compute_config_batch" : "e3_config_batch")', "await propose(ctx.toast, {",
+    'sourceDomain: isE6Batch ? "E6" : "E3"', "command: def.buildCommand({ values })",
+  ]);
+  requireSnippets(EVIEW, handler(ev, "proposeParam"), "E3 单项配置提案", [
+    "if (isE3ParamKey(paramKey))", 'findHighOp("e3_config")', "command: def.buildCommand({ key: paramKey, value: canonicalValue })",
+  ]);
+  requireSnippets(EVIEW, handler(ev, "propose"), "E3 后端提案入口", [
+    'if (spec.sourceDomain === "E3")', "await e3Proposals.submit(spec, { ...e3Params })",
+  ]);
   const e4Orders = "app/components/domain-views/e-tabs/e4-orders.tsx";
   const orders = readCode(e4Orders);
   for (const [op, command] of e4Ops) {
@@ -137,8 +147,90 @@ else {
       `findHighOp("${command}")`, "await sendE4Proposal({", 'sourceDomain: "E4"', "command: def.buildCommand(",
     ]);
   }
-  requireSnippets(EVIEW, handler(ev, "sendE4Proposal"), "E4 后端提案", [": await createA2OperationProposal(request, key, true, true)"]);
+  requireSnippets(e4Orders, orders, "E4 实退金额字段", [
+    "<E4OrderDrawer ctx={ctx}", 'const amountField = { key: "refundAmountUsdt"',
+    'e4RefundAmountError(value.refundAmountUsdt ?? "", o.amt)',
+    /businessForm: channel\s+\? \{ kind: "multi-field", fields: \[amountField, reasonField\], feedback: amountFeedback \}\s+: \{ kind: "multi-field", [^\n]+fields: \[\s+amountField,/,
+  ]);
+  requireSnippets(EVIEW, ev, "E4 确认传入表单值", [
+    "businessForm={mc.businessForm}", "onConfirm={async (reason, newValue, businessValue) => {",
+  ]);
+  requireSnippets(EVIEW, branches.get("order-refund") ?? "", "E4 实退金额提案", [
+    'const refundAmountUsdt = businessValue?.refundAmountUsdt ?? ""',
+    "e4RefundAmountError(refundAmountUsdt, mc.refundFacts?.originalAmountUsdt ?? null)",
+    "command: def.buildCommand({ orderNo: mc.orderId, refundChannel, refundReasonCode, refundAmountUsdt })",
+  ]);
+  requireSnippets(EVIEW, handler(ev, "sendE4Proposal"), "E4 后端提案", [
+    "const request = retained ? retained.request : {",
+    "command: spec.command", "spec, request,",
+    "createA2OperationProposal(original.request!, original.commandKey, true, true)",
+    ": await createA2OperationProposal(request, key, true, true)",
+  ]);
 }
+const e3Lifecycle = "app/components/domain-views/e-tabs/e3-lifecycle.tsx";
+requireSnippets(e3Lifecycle, readCode(e3Lifecycle), "E3 单项与批量修改入口", [
+  "ctx.openActionConfirm(spec)", 'const single = (s: Single) => open({', 'op: "param", paramKey: s.key',
+  'const multi = (m: Multi) => open({', 'op: "param-multi"',
+  'action={adjust(["E.device.capacity.floorPct"], () => single(',
+  'action={adjust(["E.device.stageEarlyEnd", "E.device.stageMidEnd", "E.device.cycleMonths"], () => multi(',
+]);
+const e3Proposals = "app/components/domain-views/e-tabs/e3-proposals.ts";
+requireSnippets(e3Proposals, readCode(e3Proposals), "E3 后端提案", [
+  "await send(record, false)", "createA2OperationProposal(original.input, original.commandKey, true)",
+]);
+const e4Registry = "lib/admin/high-ops-registry.ts";
+requireSnippets(e4Registry, readCode(e4Registry), "E4 命令保留实退金额", [
+  /buildCommand: \(ctx\) => \(\{ domain: "E", op: "e4_order_refund",\s+params: \{[^\n]*\n\s+\.\.\.\(ctx\.refundAmountUsdt === undefined \? \{\} : \{ refundAmountUsdt: String\(ctx\.refundAmountUsdt\) \}\)/,
+]);
+const confirmKit = "app/components/domain-views/design-kit.tsx";
+requireSnippets(confirmKit, readCode(confirmKit), "E4 共用表单传值", [
+  "<BusinessFormBlock spec={activeBusinessForm} value={businessValue} attempted={attempted} onChange={setBusinessValue}",
+  "activeBusinessForm ? businessValue : undefined",
+]);
+
+const e5Ops = "app/components/domain-views/e-tabs/e5-ops.tsx";
+requireSnippets(e5Ops, readCode(e5Ops), "E5 设备页入口", ["return <E5DevicePage ctx={ctx} />"]);
+const e5Page = "app/components/domain-views/e-tabs/e5-device-page.tsx";
+requireSnippets(e5Page, readCode(e5Page), "E5 设备操作入口", [
+  "<E5CommandScope ctx={ctx} refresh={refresh} readBack={readBack}",
+  "<E5DeviceActions device={d} ctx={ctx} />", "<E5DeviceActions device={selected} ctx={ctx} inline />",
+]);
+const e5Actions = "app/components/domain-views/e-tabs/e5-device-actions.tsx";
+requireSnippets(e5Actions, readCode(e5Actions), "E5 确认与提案、直发分流", [
+  "onSelect: () => setAction(intent)", "items={options}", "onClick={option.onSelect}",
+  'add("activate",', 'add("force-activate",', 'add("deactivate",', 'add("unbind",', 'add(d.pausedReason ? "resume" : "pause",',
+  "{action && <OperationConfirmModal",
+  'if (action === "force-activate" || action === "unbind") {',
+  'findHighOp(action === "unbind" ? "e5_device_unbind" : "e5_device_force_activate")',
+  'path = "/api/admin/platform/audit/operations";',
+  "command: def.buildCommand({ deviceId: d.deviceId })",
+  'path = action === "pause" || action === "resume" ? `/api/admin/devices/batch/${action}` : `/api/admin/devices/${d.deviceId}/${action}`;',
+  'path, method: "POST", body: JSON.stringify(body)', "() => state.execute(record, false)", "await sendE5Command(record, retry)",
+]);
+const e5Command = "lib/admin/e5-command.ts";
+requireSnippets(e5Command, readCode(e5Command), "E5 原请求发送", [
+  "if (!retry) return sendOriginal(record, false)", "await guardedFetch(record.path, {",
+  "method: record.method, body: record.body,",
+]);
+
+const e6Config = "app/components/domain-views/e-tabs/e6-compute-config.tsx";
+requireSnippets(e6Config, readCode(e6Config), "E6 在役单项与批量确认", [
+  "<PhoneReplacementPolicyPanel configReadFailed=", "<E6Estimates ctx={ctx}",
+  "onClick={()=>setEdit({key:e6YieldKey(p.key)", "{edit&&<E6ConfirmModal",
+  'findHighOp("e6_compute_config")!,params={paramKey:edit.key,value}',
+  'await m.proposal(scope,"calibration",', "command:def.buildCommand(params)",
+]);
+const e6Mutations = "app/components/domain-views/e-tabs/e6-mutations.tsx";
+requireSnippets(e6Mutations, readCode(e6Mutations), "E6 单项配置后端提案", [
+  'return start(scope, section, input.action, { kind: "proposal"', "await sendOriginal(original, false)",
+  "await createA2OperationProposal(record.payload.input, record.commandKey, true)",
+]);
+const e6Policy = "app/components/domain-views/e-tabs/phone-replacement-policy-panel.tsx";
+requireSnippets(e6Policy, readCode(e6Policy), "E6 批量配置后端提案", [
+  "onClick={preview}", "onConfirm={submit}", 'findHighOp("e6_compute_config_batch")',
+  "command: def.buildCommand({ values: confirm.values, expectedPolicyVersion: confirm.version })",
+  "await createA2OperationProposal(input, key, true)",
+]);
 const e1Host = "app/components/domain-views/e-tabs/hosting-centers.tsx";
 requireSnippets(e1Host, readCode(e1Host), "E1 页面入口", ["<E1Page onOpenHosting="]);
 const e1Source = readCode(E1);
@@ -188,7 +280,13 @@ else {
   requireSnippets(H1, h1, "H1 确认入口", [
     "onClick={() => openDial(row,", "onClick={() => openControl(control)}", "onClick={() => openRevoke(row)}", "await confirm.run(reason,",
   ]);
+  requireSnippets(H1, h1, "H1 到账审查窗口放大方向", [
+    'return key === "withdrawCooldownDays" ? Number(after) < Number(before) : Number(after) > Number(before)',
+  ]);
   requireSnippets(H1, handler(h1, "openDial"), "H1 月参数方向分流", [
+    "const before = text(row.dials[dial.key])",
+    /const approvalFor = \(value: string\) => amplifies\(dial.key,\s+before,\s+value\)/,
+    /approvalFor\(value\),/,
     "const amplified = amplifies(dial.key,", 'const request = amplified ? proposal("h1_phase_dial",',
     ": patch(dial.key,", "await submit(scope,", "[request]",
   ]);
@@ -217,7 +315,7 @@ else {
     "onClick={() => pubCrs(c)}", "onClick={() => adjRwd(c)}",
     "onClick={() => publishCourseVersion(versionCourse, row)}", "onClick={() => rollbackCourseVersion(versionCourse, row)}",
     'activateCourse(c, "first_publish", reason, target)', 'activateCourse(c, "version_publish", reason, row)',
-    'activateCourse(c, "version_rollback", reason, row)', "onSubmit={submitRange}",
+    'activateCourse(c, "version_rollback", reason, row)', "<RewardRangeDrawer open current={rangeCurrent} draft={rangeDrawerDraft}", "onSubmit={submitRange}",
   ]);
   requireSnippets(I6, handler(i6, "activateCourse"), "I6 正奖励课程激活提案", [
     'const rawReward = independent ? target.payload.rewardNex : target.rewardNex',
@@ -234,6 +332,17 @@ else {
     "await submitRangeDirect(from, next, opened.revision, reason)",
   ]);
 }
+const i6RangeDrawer = "app/components/domain-views/i-tabs/i6-reward-range.tsx";
+requireSnippets(i6RangeDrawer, readCode(i6RangeDrawer), "I6 精确范围方向与按钮", [
+  "const SCALE = 6", 'const [whole, fraction = ""] = value.trim().split(".")',
+  'return BigInt(whole || "0") * BigInt(`1${"0".repeat(SCALE)}`) + BigInt((fraction + "0".repeat(SCALE)).slice(0, SCALE) || "0")',
+  "const x = scaled(a); const y = scaled(b); return x === y ? 0 : x < y ? -1 : 1",
+  "const low = cmp(next.min.trim(), current.min)", "const high = cmp(next.max.trim(), current.max)",
+  "const widen = low < 0 || high > 0", "const tighten = low > 0 || high < 0",
+  'return widen && tighten ? "mixed" : widen ? "widen" : tighten ? "tighten" : "same"',
+  'const direction = problems.any ? "same" : rangeDirection(current, draft)',
+  'const needsApproval = direction === "widen" || direction === "mixed"', "onSubmit(direction);",
+]);
 const i6Course = "lib/admin/hi-reward-commands.ts";
 requireSnippets(i6Course, readCode(i6Course), "I6 课程后端提案", [
   'if (payload.kind === "proposal" && payload.input.command.domain === "I") {',
@@ -250,8 +359,8 @@ requireSnippets(i6Range, readCode(i6Range), "I6 奖励范围后端提案与直�
 ]);
 const a2Client = "lib/admin/a2-client.ts";
 requireSnippets(a2Client, readCode(a2Client), "共用后端提案端点", [
-  'await a2Request<BackendTicket>("/operations", {\n    method: "POST"',
-  "await guardedFetch(`/api/admin/platform/audit${path}`",
+  /await a2Request<BackendTicket>\("\/operations", \{\s+method: "POST",[\s\S]*?body: JSON\.stringify\(input\)/,
+  /await guardedFetch\(`\/api\/admin\/platform\/audit\$\{path\}`, \{\s+\.\.\.init,/,
 ]);
 
 const g1 = read("app/components/domain-views/g-tabs/g1-staking.tsx");
@@ -293,8 +402,10 @@ const result = {
   checked: {
     a2BackendWorkflow: A2,
     a1BackendWorkflow: A1,
-    eviewGapBranches: `${EVIEW} (${legacyEOps.length + e4Ops.length} ops)`,
+    eviewGapBranches: `${EVIEW} (E3 单项及批量、E4 ${e4Ops.length} 项)`,
     e1GapBranches: `${E1} (${e1Ops.length} ops)`,
+    e5DeviceWorkflow: e5Actions,
+    e6ConfigWorkflow: `${e6Config} + ${e6Policy}`,
     focalProposalCardinality: "A1 >= 7, G1 retired-readonly (0 write commands), D2 immediate-with-required-audit, D2 approve coverage gate",
     pendingRealtime: `${A2} backend tickets + J1 restore + H1 / I6 proposals`,
   },
