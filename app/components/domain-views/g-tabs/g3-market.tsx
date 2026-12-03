@@ -698,7 +698,7 @@ function G3MarketEditor() {
         ? "重试被拒的记录继续保留。核实原操作的结果后，可以解除这条记录。"
         : "点「查询原操作」或「查看原操作」核对；没有审批单的原操作 24 小时内也可以按原操作重试。有结论之前不要换个值重新提交。"}
     explain={<>
-      <p>这里列本标签页尚未确认的申请和修改。用每条记录的按钮核对，原值和理由会保留。{commandRows.some(row => !row.ticketId && !row.replayRejection && !g3MarketCommandExpired(row)) && "符合条件的记录可以按原操作重试。"}</p>
+      <p>这里列本浏览器标签页尚未确认的申请和修改。用每条记录的按钮核对，原值和理由会保留。{commandRows.some(row => !row.ticketId && !row.replayRejection && !g3MarketCommandExpired(row)) && "符合条件的记录可以按原操作重试。"}</p>
       <p>表里同一项也带着标记。别人提交的审批单不在这里，要到「操作记录与审批」看。</p>
     </>} />;
   const pendingDirect = confirm && session ? pendingG3MarketCommand(session.adminId, confirm.change) : undefined;
