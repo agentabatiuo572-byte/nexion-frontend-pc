@@ -931,7 +931,7 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   const parentChoices = parentOptions.map((o) => ({ value: o.code, label: o.stopped ? `${o.label} · 已停用` : o.label }));
   if (isSuperAdmin) parentChoices.unshift({ value: "", label: "（一级菜单）" });
   const err = (field: FieldKey) => (errorField === field ? validationError : undefined);
-  const routeBlock = staleRoute && !routePath ? `原地址 ${staleRoute} 没有上线，请改选一个已上线的页面。` : undefined;
+  const routeBlock = staleRoute && !routePath ? `原地址没有上线，请改选：${staleRoute}` : undefined;
   const parentDomain = isCreate ? parentCode : existingParent?.menuCode;
   const routeQuery = routeTyping?.trim().toLowerCase() ?? "";
   // 上一级对应的那组排最前；按名称、编号或地址搜（ST-29）。
