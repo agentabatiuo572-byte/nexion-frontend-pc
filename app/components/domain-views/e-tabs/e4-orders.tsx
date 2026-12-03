@@ -21,6 +21,7 @@ import { PromotionRefundImpact } from "../promotion-refund-impact";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
+import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
@@ -155,6 +156,11 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const [releasing, setReleasing] = useState<E4PendingCommand | null>(null);
   const [closing, setClosing] = useState<E4PendingCommand | null>(null);
   const columns = useTableColumns("e4-orders", ORDER_COLUMNS);
+  // 下单日期和专属客服（B216）：放「更多筛选」，点「查询」才生效；普通客服不显示专属客服（B215）。
+  // LOGIC-PLACEHOLDER(advscope): orderScope.applied 的 from / to / advisor 还没带进 E4 订单列表和状态数量的读取（e-view.tsx 的 E4 查询），接线时作为 createdFrom、createdTo、supportAdminId 传，条件变了回第 1 页重读。
+  const scope = useSupportScope();
+  const orderScope = useScopeFilter({ from: "createdFrom", to: "createdTo", advisor: "supportAdminId" }, scope !== "personal");
+  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
   const currentGroup = ORDER_STATE_GROUPS.find((group) => group.value === query.group);
   // 数量只写在汇总和流程表里，分段不再带数（DP-61）。
   const segments: SegmentItem<E4Query["group"]>[] = [
@@ -176,7 +182,8 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const failedCount = countOf(FAILED_STATES);
   const countState = ctx.e4CountsFailed ? "数量暂时读不到" : counts ? undefined : "读取中";
   const activated = orders.filter((order) => ctx.orderState(order) === "activated");
-  const hasConditions = query.group !== "all" || query.state !== "" || ctx.e4KeywordInput !== "";
+  const hasConditions = query.group !== "all" || query.state !== "" || ctx.e4KeywordInput !== "" || orderScope.narrows;
+  const clearFilters = () => { orderScope.clear(); ctx.clearE4Filters(); };
   // 小数相加有浮点尾巴（0.1 + 0.2），收回到原始金额的位数再显示。toFixed 最多 100 位。
   const activeMicro = activated.some(order => order.amt === null) ? null : activated.reduce((sum, order) => {
     const [whole, fraction = ""] = order.amt!.split(".");
@@ -265,15 +272,24 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
 
     <FilterBar
       scope={<Segments label="订单状态分组" value={query.group} items={segments} onChange={(group) => ctx.updateE4Query({ group, state: "" })} />}
-      more={<FilterField label="细分状态">
-        {currentGroup
-          ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
-          : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
-      </FilterField>}
-      moreCount={query.state ? 1 : 0}
-      applied={query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : undefined}
-      onClear={ctx.clearE4Filters}
-      canClear={hasConditions}
+      more={<>
+        <FilterField label="细分状态">
+          {currentGroup
+            ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
+            : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
+        </FilterField>
+        <ScopeDateField filter={orderScope} dateLabel="下单日期" />
+        {scope !== "personal" && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+      </>}
+      moreCount={(query.state ? 1 : 0) + orderScope.count}
+      applied={[...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []), ...scopeChips(orderScope, "下单日期", advisorOptions)]}
+      // 搜索词照旧边输边查；下单日期和专属客服点「查询」才生效。
+      onSubmit={() => { if (orderScope.submit() && !orderScope.changed) void ctx.refreshE4(); }}
+      querying={loading}
+      onClear={clearFilters}
+      canClear={hasConditions || orderScope.changed}
+      result={orderScope.changed ? "条件未应用" : undefined}
+      notice={orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : undefined}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>
@@ -294,7 +310,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
           {loading ? <TableLoading columns={tableColumns} rows={Math.min(query.pageSize, 10)} />
             : error ? <TableMessage columns={tableColumns} role="alert">订单加载失败：{error} <Button size="sm" onClick={() => void ctx.refreshE4()}>重试</Button></TableMessage>
               : orders.length === 0 ? <TableMessage columns={tableColumns} role="status">
-                {hasConditions ? <>{query.keyword ? "没有符合条件的订单" : "这个状态下没有订单"} <Button size="sm" onClick={ctx.clearE4Filters}>清除筛选</Button></> : "暂无订单"}
+                {hasConditions ? <>{query.keyword || orderScope.narrows ? "没有符合条件的订单" : "这个状态下没有订单"} <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无订单"}
               </TableMessage>
                 : orders.map((order) => {
                   const state = ctx.orderState(order);
