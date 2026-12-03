@@ -70,9 +70,21 @@ function awaitsCookies(node) {
 }
 
 function readsFullToken(node) {
-  return ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
-    && node.expression.name.text === "get" && node.arguments.some((argument) =>
-      ts.isIdentifier(argument) && argument.text === "ADMIN_TOKEN_COOKIE");
+  if (!ts.isCallExpression(node)) return false;
+  const access = node.expression;
+  if (ts.isIdentifier(access)) return access.text === "readAdminAccessToken";
+  const method = ts.isPropertyAccessExpression(access) ? access.name.text
+    : ts.isElementAccessExpression(access) && ts.isStringLiteral(access.argumentExpression) ? access.argumentExpression.text
+    : undefined;
+  if (!["get", "getAll", "has"].includes(method)) return false;
+
+  // RequestCookies accepts the name directly, or a cookie object for get/getAll.
+  let key = node.arguments[0];
+  if (key && ts.isObjectLiteralExpression(key)) {
+    key = key.properties.find((prop) => ts.isPropertyAssignment(prop)
+      && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) && prop.name.text === "name")?.initializer;
+  }
+  return !!key && ts.isIdentifier(key) && key.text === "ADMIN_TOKEN_COOKIE";
 }
 
 function guardWiring(rel, source) {
