@@ -11,7 +11,7 @@ import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fac
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
-import { recoveryNext } from "@/lib/admin/recovery-next";
+import { isLegacyM3SharedWrite, m3SharedWriteDraftKey, mConversationObject, mSharedWriteNext, sharedWriteBody } from "@/lib/admin/m-shared-write-recovery";
 import type { MCommandRecord } from "@/lib/admin/m-pending-commands";
 import { subscribeAdminRealtime, getAdminRealtimeSnapshot, watchAdminConversation, sendAdminTyping } from "@/lib/admin/admin-conversation-realtime";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -698,6 +698,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const activeCustomerRef = useRef(targetCustomer);
   activeCustomerRef.current = targetCustomer;
   const selectedConversationId = selected?.id;
+  const conversationWriteBlock = (id: string) => ctx.sharedWriteBlockReason(mConversationObject(id));
+  const sharedWriteBlock = selectedConversationId ? conversationWriteBlock(selectedConversationId) : undefined;
   const activeConversationRef = useRef(selectedConversationId);
   activeConversationRef.current = selectedConversationId;
   const customerSends = savedSends.filter(entry => targetCustomer && originalCustomer(entry.locator) === targetCustomer);
@@ -793,9 +795,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const ownReplyInFlight = Boolean(activeEntry?.reply?.draftDetached && awaitingFirstResponse(activeEntry));
   const composerAuthorized = replyAuthority && !recoveryBlocksTarget && !otherReplyBlocksTarget && Boolean(replyTargetsKey) && metaTarget === replyTargetsKey;
   const writable = composerAuthorized && closedCandidatesReady;
+  const replyWriteBlock = () => ctx.sharedWriteBlockReason(...[
+    ...(selectedConversationId ? [selectedConversationId] : []),
+    ...closedReplyTargets.map(target => target.conversationNo),
+  ].map(mConversationObject));
+  const sendWriteBlock = replyWriteBlock();
   const editable = selected
-    ? composerAuthorized && privateContentReady && (!activeEntry || ownReplyInFlight)
-    : writable && !busy && !firstPending;
+    ? composerAuthorized && privateContentReady && (!activeEntry || ownReplyInFlight) && !sendWriteBlock
+    : writable && !busy && !firstPending && !sendWriteBlock;
   // 没有本人客户、没有可分配的客服时入口直接禁用，不打开弹窗再说做不了。读不到不拦，弹窗里有失败和重试。
   // 结果跟着已有的更新走：会话快照、名册变了，或切回这个页面，都重读一次（ST-54）。
   useEffect(() => {
@@ -1384,6 +1391,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   };
   const send = (kind: Pending["kind"], recovery?: "query" | "retry") => {
     if (!targetCustomer || Boolean(recovery) !== Boolean(activeEntry) || recovery === "retry" && (!canRetryActiveSend || sendRetryQueryBlock)) return;
+    const blocking = recovery !== "query" && replyWriteBlock();
+    if (blocking) { setSendError(blocking); return; }
     return runCustomerCommand(targetCustomer, activeKey, flight => sendMessage(kind, recovery, flight));
   };
   const sendMessage = async (kind: Pending["kind"], recovery: "query" | "retry" | undefined, flight: SendFlight) => {
@@ -1490,6 +1499,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         if (!due) return;
       }
       if (!retryFirst && !mayCapture()) return;
+      const blocking = (retryFirst?.replyTargets ?? closedReplyTargets).map(target => conversationWriteBlock(target.conversationNo)).find(Boolean) ?? replyWriteBlock();
+      if (blocking) { setSendError(blocking); return; }
       const record = retryFirst ?? { key: newKey(), clientMessageId: crypto.randomUUID(), body: draft.trim(), draftSlot: targetKey, originalDraft: draft !== draft.trim() ? draft : undefined, intent, customerId, assignmentId: firstDetail!.assignmentId!, version: firstDetail!.version, replyTargets: closedReplyTargets };
       const slot = firstPendingKey(adminId, record.customerId);
       flight.commandKey = record.key;
@@ -1559,6 +1570,9 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (identityRef.current !== identity) return;
     if (!retry && intent === "MAINTENANCE" && !await maintenanceStillDue(String(selected.customerId))) return;
     if (!retry && !mayCapture()) return;
+    const sentTargets = activeEntry?.dockInput?.replyTargets ?? retry?.message.replyTargets ?? closedReplyTargets;
+    const blocking = ctx.sharedWriteBlockReason(mConversationObject(selected.id), ...sentTargets.map(target => mConversationObject(target.conversationNo)));
+    if (blocking) { setSendError(blocking); return; }
     const record = retry ?? (() => {
       const replyTargets = [
         ...(currentReplyTarget && (intent === "SERVICE" || includeCurrentReply) ? [currentReplyTarget] : []),
@@ -1646,6 +1660,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   };
   const uploadImage = async () => {
     if (!attachment || !writable || busy || !selected?.customerId || !currentProfileDetail?.assignmentId || attachment.state === "ready") return;
+    const blocking = replyWriteBlock();
+    if (blocking) { setSendError(blocking); return; }
     const current = attachment;
     const controller = new AbortController();
     uploadControllerRef.current = controller;
@@ -1708,12 +1724,13 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     return ok;
   };
   const closeConversation = async () => {
-    if (!selected?.detailReady || !writable || pending || firstPending || !await checkActionReady(selected)) return;
+    if (!selected?.detailReady || !writable || pending || firstPending || conversationWriteBlock(selected.id) || !await checkActionReady(selected)) return;
     const conversation = selected;
     const requestStamp=identityRef.current;
     ctx.openActionConfirm({
       action: `结束服务会话 ${conversation.id}`,
       title: "标记已解决",
+      m3DraftKey: m3SharedWriteDraftKey(`${mConversationObject(conversation.id)}/status`, [conversation.id]),
       briefKind: "conversation",
       detail: "这段会话变成已解决，接待随之结束。客户再发消息，对话会重新打开，专属客服不变。",
       statedBrief: { impact: "这段会话变成已解决，接待随之结束。客户再发消息，对话会重新打开，专属客服不变。", check: "确认客户的问题处理完了，理由写清依据或工单号。" },
@@ -1777,11 +1794,13 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       ?? records.find(record => !record.sessionRef
         && !(isLaterReception(record) && holdEndLookups[record.commandKey]?.kind === "not-found"));
   const blockedEnd = blockingEndRecord(sessionEndRecoveries);
-  const canRetryEnd = (record: SessionEndRecord) => canEndHold && Boolean(record.sessionRef && record.sessionRef === hold?.sessionRef)
+  const canRetryEnd = (record: SessionEndRecord) => !sharedWriteBlock && canEndHold && Boolean(record.sessionRef && record.sessionRef === hold?.sessionRef)
     && !record.rejection && !isRetryExpired(record) && holdEndLookups[record.commandKey]?.kind === "not-found";
 
   const runHoldEnd = async (mode: "start" | "query" | "retry", original?: SessionEndRecord) => {
     if (!holdCustomer || holdEnding) return;
+    const blocking = mode !== "query" && selected && conversationWriteBlock(selected.id);
+    if (blocking) { setActionError(blocking); return; }
     const saved = readSessionEndRecords(adminId, holdCustomer);
     const task = { stamp: identityRef.current, customerId: holdCustomer };
     let command = saved.find(record => record.commandKey === original?.commandKey);
@@ -1911,31 +1930,47 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     setDrafts(old=>({...old,[targetKey]:draft.slice(0,start)+text+draft.slice(end)}));
     requestAnimationFrame(()=>{composerRef.current?.focus();composerRef.current?.setSelectionRange(start+text.length,start+text.length);});
   };
+  const archiveMembers = (conversation: SessionConvo) => conversation.archived ? [conversation]
+    : visible.filter(row => row.customerId === conversation.customerId && !row.archived);
+  const archiveMemberBlock = (members: readonly SessionConvo[]) =>
+    ctx.sharedWriteBlockReason(...members.map(row => mConversationObject(row.id)));
+  const canSelectArchive = (conversation: SessionConvo) => canWriteM3 && conversation.ownerAdminId === adminId
+    && !conversation.archived && !conversation.pendingReplyCount && !archiveMemberBlock(archiveMembers(conversation));
+  const selectedArchiveRows = customerRows.filter(row => archiveIds.has(row.id));
+  const archiveBatchMembers = visible.filter(row => selectedArchiveRows.some(customer => customer.customerId === row.customerId)
+    && !row.archived && row.ownerAdminId === adminId);
+  const archiveBatchBlock = archiveMemberBlock(archiveBatchMembers);
+  const archiveBatchPath = "/conversations/archive/batch";
   const archiveOne = async (conversation: SessionConvo) => {
-    if(!canWriteM3||conversation.ownerAdminId!==adminId||pending||firstPending||!await checkActionReady(conversation))return;
+    if (!canWriteM3 || conversation.ownerAdminId !== adminId || pending || firstPending) return;
+    const members = archiveMembers(conversation);
+    const blocking = archiveMemberBlock(members);
+    if (blocking) { setActionError(blocking); return; }
+    if (!await checkActionReady(conversation)) return;
     if (!conversation.archived) {
-      const members = visible.filter(row=>row.customerId===conversation.customerId && !row.archived);
       for (const row of members) if (!await checkActionReady(row)) return;
       const stamp=identityRef.current, commandKey=newKey();
       const payload={conversationNos:members.map(row=>row.id),expectedVersions:Object.fromEntries(members.map(row=>[row.id,row.version]))};
-      ctx.openActionConfirm({action:"归档客户对话",briefKind:"conversation",detail:"归档此客户的全部历史会话。未处理的客户消息不能归档。",statedBrief:{impact:`这位客户的 ${members.length} 段会话从收件箱收起，消息和专属客服都不变。客户再发消息，对话会自动回到收件箱。`,check:"核对客户，有未回复的消息不能归档，理由写清依据或工单号。"},facts:<Facts><Fact k="客户">{title}</Fact><Fact k="会话数">{members.length} 段</Fact></Facts>,effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,confirmLabel:"确认归档",reasonMin:8,reasonMax:200,run:reason=>confirmWrite("I.session.archiveBatch.__create",JSON.stringify(payload),{action:"归档客户对话",reason,commandKey},stamp)});
+      ctx.openActionConfirm({action:"归档客户对话",m3DraftKey:m3SharedWriteDraftKey(archiveBatchPath,payload.conversationNos),briefKind:"conversation",detail:"归档此客户的全部历史会话。未处理的客户消息不能归档。",statedBrief:{impact:`这位客户的 ${members.length} 段会话从收件箱收起，消息和专属客服都不变。客户再发消息，对话会自动回到收件箱。`,check:"核对客户，有未回复的消息不能归档，理由写清依据或工单号。"},facts:<Facts><Fact k="客户">{title}</Fact><Fact k="会话数">{members.length} 段</Fact></Facts>,effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,confirmLabel:"确认归档",reasonMin:8,reasonMax:200,run:reason=>confirmWrite("I.session.archiveBatch.__create",JSON.stringify(payload),{action:"归档客户对话",reason,commandKey},stamp)});
       return;
     }
     const requestStamp=identityRef.current;
-    ctx.openActionConfirm({action:conversation.archived?"撤销归档":"归档会话",briefKind:"conversation",detail:`会话 ${conversation.id}；只是从列表里归档，会话、消息和归属都不变。`,statedBrief:{impact:conversation.archived?"这段会话回到收件箱，消息和专属客服都不变。":"这段会话从收件箱收起，消息和专属客服都不变。客户再发消息，对话会自动回到收件箱。",check:"核对客户和会话，理由写清依据或工单号。"},facts:<Facts><Fact k="客户">{title}</Fact><Fact k="会话编号"><span data-mono="">{conversation.id}</span></Fact></Facts>,effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,confirmLabel:conversation.archived?"确认撤销归档":"确认归档",blockedReason:ctx.commandReplayBlockReason(`m3:archive:${conversation.id}:`),reasonMin:8,reasonMax:200,run:reason=>confirmWrite(CONVO_KEY,JSON.stringify(all.map(c=>c.id===conversation.id?{...c,archived:!conversation.archived}:c)),{action:"修改会话归档",reason,commandKey:`m3:archive:${conversation.id}:${conversation.version}:${!conversation.archived}`},requestStamp)});
+    ctx.openActionConfirm({action:conversation.archived?"撤销归档":"归档会话",m3DraftKey:m3SharedWriteDraftKey(`${mConversationObject(conversation.id)}/archive`,[conversation.id],!conversation.archived),briefKind:"conversation",detail:`会话 ${conversation.id}；只是从列表里归档，会话、消息和归属都不变。`,statedBrief:{impact:conversation.archived?"这段会话回到收件箱，消息和专属客服都不变。":"这段会话从收件箱收起，消息和专属客服都不变。客户再发消息，对话会自动回到收件箱。",check:"核对客户和会话，理由写清依据或工单号。"},facts:<Facts><Fact k="客户">{title}</Fact><Fact k="会话编号"><span data-mono="">{conversation.id}</span></Fact></Facts>,effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,confirmLabel:conversation.archived?"确认撤销归档":"确认归档",blockedReason:ctx.commandReplayBlockReason(`m3:archive:${conversation.id}:`),reasonMin:8,reasonMax:200,run:reason=>confirmWrite(CONVO_KEY,JSON.stringify(all.map(c=>c.id===conversation.id?{...c,archived:!conversation.archived}:c)),{action:"修改会话归档",reason,commandKey:`m3:archive:${conversation.id}:${conversation.version}:${!conversation.archived}`},requestStamp)});
   };
   const archiveBatch = async () => {
     if(!archiveIds.size||actionChecking)return;
-    const selectedCustomers=customerRows.filter(row=>archiveIds.has(row.id));
+    const selectedCustomers=selectedArchiveRows;
     const lockedCustomers = pendingSendCustomers(adminId, visible);
     if (selectedCustomers.some(row => blocksNewSend(lockedCustomers, customerIdOf(row)))) { setActionError(MESSAGE_UNKNOWN); return; }
-    const chosen=visible.filter(c=>selectedCustomers.some(row=>row.customerId===c.customerId)&&!c.archived&&c.ownerAdminId===adminId);
+    const chosen=archiveBatchMembers;
+    const blocking = archiveMemberBlock(chosen);
+    if (blocking) { setActionError(blocking); return; }
     if(selectedCustomers.length!==archiveIds.size){setActionError("所选会话范围已变化，请重新圈选。");return;}
     for(const c of chosen)if(!await checkActionReady(c))return;
     const payload={conversationNos:chosen.map(c=>c.id),expectedVersions:Object.fromEntries(chosen.map(c=>[c.id,c.version]))};
     const key=newKey();
     const requestStamp=identityRef.current;
-    ctx.openActionConfirm({action:"批量归档",briefKind:"conversation",detail:`确认归档 ${new Set(chosen.map(customerIdOf)).size} 位客户的全部对话。未处理客户消息不能归档。`,statedBrief:{impact:`${new Set(chosen.map(customerIdOf)).size} 位客户的全部对话从收件箱收起，消息和专属客服都不变。客户再发消息，对话会自动回到收件箱。`,check:"核对名单，有未回复消息的客户不能归档，理由写清依据或工单号。"},facts:<RecordList label="归档客户" records={selectedCustomers.map(row => ({ id: customerIdOf(row), value: rowName(row), reference: `U${customerIdOf(row).padStart(8, "0")}` }))} />,effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,confirmLabel:"确认批量归档",reasonMin:8,reasonMax:200,run:async reason=>{const ok=await confirmWrite("I.session.archiveBatch.__create",JSON.stringify(payload),{action:"批量归档已选会话",reason,commandKey:key},requestStamp);if(ok)setArchiveIds(new Set());return ok;}});
+    ctx.openActionConfirm({action:"批量归档",m3DraftKey:m3SharedWriteDraftKey(archiveBatchPath,payload.conversationNos),briefKind:"conversation",detail:`确认归档 ${new Set(chosen.map(customerIdOf)).size} 位客户的全部对话。未处理客户消息不能归档。`,statedBrief:{impact:`${new Set(chosen.map(customerIdOf)).size} 位客户的全部对话从收件箱收起，消息和专属客服都不变。客户再发消息，对话会自动回到收件箱。`,check:"核对名单，有未回复消息的客户不能归档，理由写清依据或工单号。"},facts:<RecordList label="归档客户" records={selectedCustomers.map(row => ({ id: customerIdOf(row), value: rowName(row), reference: `U${customerIdOf(row).padStart(8, "0")}` }))} />,effect:<StatusTag tone="progress" filled>立即生效</StatusTag>,confirmLabel:"确认批量归档",reasonMin:8,reasonMax:200,run:async reason=>{const ok=await confirmWrite("I.session.archiveBatch.__create",JSON.stringify(payload),{action:"批量归档已选会话",reason,commandKey:key},requestStamp);if(ok)setArchiveIds(new Set());return ok;}});
     setArchiveMode(false);
   };
   const canReadTimeout = Boolean(session?.authorities?.includes("service_m3_read"));
@@ -2140,32 +2175,42 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   ];
   // 会话可能已不在当前列表里，共用写入在原有恢复区按命令号核对。
   const conversationLabel = (no: string) => { const convo = all.find(row => row.id === no); return convo ? rowName(convo) : `会话 ${no}`; };
-  const sharedWriteName = ({ path, body }: NonNullable<MCommandRecord["sharedWrite"]>) => path.endsWith("/status") ? "标记已解决"
-    : path.endsWith("/archive") && (JSON.parse(body) as { archived?: boolean }).archived === false ? "撤销归档" : path.includes("/archive") ? "归档会话" : "会话操作";
-  const askSharedRelease = (record: MCommandRecord, operation: string, target: string) => holdEndRelease.ask({
+  const sharedWriteName = (record: MCommandRecord) => {
+    const request = record.sharedWrite;
+    const path = request?.path ?? "";
+    if (path.endsWith("/status") || record.fingerprint.startsWith("cmd|m3:close:")) return "标记已解决";
+    if (path.endsWith("/archive") && request && sharedWriteBody(request.body)?.archived === false) return "撤销归档";
+    if (path.includes("/archive") || record.fingerprint.startsWith("cmd|m3:archive:")) return "归档会话";
+    if (path.endsWith("/customer-tags") || /^m3direct\|m3:(?:add|remove)-tag:/.test(record.fingerprint)) return "客户标签";
+    if (path.includes("/customer-notes") || /^m3direct\|m3:(?:add|remove)-note:/.test(record.fingerprint)) return "客户备注";
+    return "会话操作";
+  };
+  const askSharedRelease = (record: MCommandRecord, operation: string, target: string, legacy: boolean) => holdEndRelease.ask({
     operation, target, createdAt: record.createdAt,
-    getSnapshot: () => {
-      const saved = ctx.sharedWriteRecoveries().find(entry => entry.record.commandKey === record.commandKey && entry.record.replayRejection)?.record;
-      return saved ? JSON.stringify(saved) : undefined;
-    },
-    release: () => ctx.releaseRejectedSharedWrite(record),
+    basisText: legacy ? "旧记录缺原请求，不能重试。请到操作记录与审批核对。" : undefined,
+    getSnapshot: () => ctx.sharedWriteReleaseSnapshot(record),
+    release: () => ctx.releaseSharedWrite(record),
   });
-  const sharedWriteItems: RecoveryItem[] = ctx.sharedWriteRecoveries().flatMap(({ record, objects, state, queryError }) => {
+  const sharedWrites = ctx.sharedWriteRecoveries();
+  const sharedWriteItems: RecoveryItem[] = sharedWrites.flatMap(({ record, objects, state, queryError, failed }) => {
     const conversations = objects.flatMap(object => object.startsWith("/conversations/") ? [decodeURIComponent(object.slice("/conversations/".length))] : []);
-    if (!record.sharedWrite || !conversations.length) return [];
-    const operation = sharedWriteName(record.sharedWrite);
+    if (!conversations.length) return [];
+    const operation = sharedWriteName(record);
     const target = conversations.length === 1 ? conversationLabel(conversations[0]) : `${conversationLabel(conversations[0])} 等 ${conversations.length} 段会话`;
-    const view = mRecoveryView(state, { last: queryError });
-    return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: record.replayRejection ? rejectedTag() : <StatusTag tone={view.tone}>{view.label}</StatusTag>, line: `原操作：${operation}。${view.line}`,
+    const legacy = isLegacyM3SharedWrite(record);
+    const next = mSharedWriteNext(record, canWriteM3, state);
+    const view = failed ? { tone: "danger" as const, label: "操作未完成", line: "原操作没有生效。" }
+      : mRecoveryView(state, { last: queryError ?? (state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
+    const line = !failed && next.kind === "unavailable" && !queryError ? next.block : view.line;
+    return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: !failed && record.replayRejection ? rejectedTag() : <StatusTag tone={view.tone}>{view.label}</StatusTag>, line: `原操作：${operation}。${line}`,
       tech: <Fold inset title="技术信息" summary="操作编号和会话编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact><Fact k="会话编号"><span data-mono>{conversations.join("、")}</span></Fact></Facts></Fold>,
-      actions: <>
+      actions: !failed && <>
         {state.capability === "receipt" && <Button size="sm" disabled={!!state.busy} onClick={() => void ctx.querySharedWrite(record)}>查询原操作</Button>}
-        {canWriteM3 && recoveryNext(state).canRetry && <Button size="sm" onClick={() => void ctx.retrySharedWrite(record)}>按原操作重试</Button>}
-        {record.replayRejection && <VerifiedReleaseButton disabled={!!state.busy} onClick={() => askSharedRelease(record, operation, target)} />}
+        {next.canRetry && <Button size="sm" onClick={() => void ctx.retrySharedWrite(record)}>按原操作重试</Button>}
+        {(legacy || record.replayRejection) && <VerifiedReleaseButton disabled={!!state.busy} onClick={() => askSharedRelease(record, operation, target, legacy)} />}
       </> }];
   });
-  // 发送前按同一套对象拦住；入口先禁用并写原因（OP-126、OP-93 第 2 条）。
-  const sharedWriteBlock = selected ? ctx.sharedWriteBlockReason(`/conversations/${encodeURIComponent(selected.id)}`) : undefined;
+  const sharedWriteHasFailure = sharedWrites.some(({ failed }) => failed);
   const lengthHint = composerMode === "write" && !pending && !firstPending ? supportLengthHint(draft) : null;
   // 原文另存了一份时，没发出和原因并进那块原文里说，不再单独出一条红色提示。
   const failedPrefix = failedCopy && sendFeedback?.commandKey === failedCopy.commandKey ? [MESSAGE_FAILED, MESSAGE_FAILED_UNCHECKED].find(text => sendError.startsWith(text)) : undefined;
@@ -2188,14 +2233,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const scopeWord = reviewing ? teamWord : "你的客户";
   const chatMenu: MoreMenuItem[] = [
     ...(profileCustomerId && !selectedUnbound ? [{ key: "profile", label: "在本页展开资料", onSelect: () => setProfileOpen(value => value + 1) }] : []),
-    ...(selected && canWriteM3 && selected.ownerAdminId === adminId ? [{ key: "archive", label: selected.archived ? "撤销归档" : "归档", disabledReason: actionChecking ? "正在核对客户归属…" : sharedWriteBlock ?? (!selected.archived && allReplyTargets.length ? "客户还有消息没回，先回复才能归档" : undefined), onSelect: () => void archiveOne(selected) }] : []),
+    ...(selected && canWriteM3 && selected.ownerAdminId === adminId ? [{ key: "archive", label: selected.archived ? "撤销归档" : "归档", disabledReason: actionChecking ? "正在核对客户归属…" : sharedWriteBlock ?? archiveMemberBlock(archiveMembers(selected)) ?? (!selected.archived && allReplyTargets.length ? "客户还有消息没回，先回复才能归档" : undefined), onSelect: () => void archiveOne(selected) }] : []),
     ...(canReviewAll && selected?.customerId ? selectedUnbound
       ? [{ key: "pool", label: "前往待绑定客户池", onSelect: () => window.location.assign("/service/overview?view=pool") }]
       : canTransfer ? [{ key: "transfer", label: "正式转绑客户", onSelect: () => window.location.assign(`/service/overview?customerId=${encodeURIComponent(selected.customerId!)}&action=transfer`) }] : [] : []),
   ];
   const inboxMenu: MoreMenuItem[] = [
     { key: "timeout", label: "超时策略", disabledReason: canReadTimeout ? undefined : "需要会话查看权限", onSelect: () => void openTimeout() },
-    { key: "archive", label: "批量归档", disabledReason: !canWriteM3 ? "当前账号只能查看会话" : !filtered.some(row => row.ownerAdminId === adminId && !row.archived && !row.pendingReplyCount) ? "这个列表里没有能归档的客户：只能归档本人客户，有待回复的要先回复" : undefined, onSelect: () => setArchiveMode(true) },
+    { key: "archive", label: "批量归档", disabledReason: !canWriteM3 ? "当前账号只能查看会话" : !filtered.some(canSelectArchive) ? filtered.map(row => archiveMemberBlock(archiveMembers(row))).find(Boolean) ?? "这个列表里没有能归档的客户：只能归档本人客户，有待回复的要先回复" : undefined, onSelect: () => setArchiveMode(true) },
   ];
   const alertsOn = alertPrefs.sound || alertPrefs.desktop;
   const baseBlocked = !canWriteM3 ? "当前账号只能查看会话" : readDenied ? "当前账号看不到客户会话" : qualificationUnknown ? reviewScopeError ? "当前可见范围没读到，重试后再操作" : "正在确认你的专属客服身份" : undefined;
@@ -2259,11 +2304,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             <Segments label="会话状态筛选" value={listTab} onChange={changeTab} items={frontTabs} />
             {moreTabs.length > 0 && <div className="m3s-more" data-on={moreOn ? "" : undefined}><Select aria-label="更多状态" required placeholder="更多" value={moreOn ? listTab : ""} onChange={value => changeTab(value as ListTab)} options={moreTabs.map(item => ({ value: item.value, label: <>{item.label}{item.count !== undefined && ` ${item.count}`}</> }))} /></div>}
           </div>
-          {archiveMode && <div className="m3s-batch"><span role="status">已选 {archiveIds.size} 位客户</span><Button size="sm" disabled={!archiveIds.size || actionChecking} onClick={() => void archiveBatch()}>归档已选 {archiveIds.size}</Button><Button size="sm" variant="ghost" onClick={() => { setArchiveMode(false); setArchiveIds(new Set()); }}>取消</Button></div>}
+          {archiveMode && <div className="m3s-batch"><span role="status">已选 {archiveIds.size} 位客户</span><Button size="sm" disabled={!archiveIds.size || actionChecking} disabledReason={archiveBatchBlock} onClick={() => void archiveBatch()}>归档已选 {archiveIds.size}</Button><Button size="sm" variant="ghost" onClick={() => { setArchiveMode(false); setArchiveIds(new Set()); }}>取消</Button></div>}
         </header>
         {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" verb="发出" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
             explain={pendingHelp} items={pendingItems} /></div>}
-        {sharedWriteItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="结果未知的会话操作" title={`${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
+        {sharedWriteItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
             explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。有结论前这段会话不能再标记已解决或归档。" items={sharedWriteItems} /></div>}
         {recoveryError && <div className="m3s-pending"><Notice tone={recoveryError.startsWith("查到了") ? "neutral" : "warn"} action={<Button size="sm" onClick={() => setRecoveryError("")}>知道了</Button>}>{recoveryError}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
@@ -2290,7 +2335,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             const fullPreview = kind === "IMAGE" || kind === "SKU" || kind === "LINK" ? undefined : message?.text || convo.lastPreview || undefined;
             const previewId = `m3s-preview-${convo.id}`;
             return <div key={convo.id} className="m3s-row-wrap">
-              {archiveMode && <label className="m3s-row-check" title={`选择会话 ${convo.id}`}><Checkbox aria-label={`选择会话 ${convo.id}`} checked={archiveIds.has(convo.id)} disabled={!canWriteM3 || convo.ownerAdminId !== adminId || convo.archived || Boolean(convo.pendingReplyCount)} onChange={e => setArchiveIds(old => { const next = new Set(old); if (e.target.checked) next.add(convo.id); else next.delete(convo.id); return next; })} /></label>}
+              {archiveMode && <label className="m3s-row-check" title={archiveMemberBlock(archiveMembers(convo)) ?? `选择会话 ${convo.id}`}><Checkbox aria-label={`选择会话 ${convo.id}`} checked={archiveIds.has(convo.id)} disabled={!archiveIds.has(convo.id) && !canSelectArchive(convo)} onChange={e => setArchiveIds(old => { const next = new Set(old); if (e.target.checked) next.add(convo.id); else next.delete(convo.id); return next; })} /></label>}
               <div className="m3s-row" data-on={active ? "" : undefined}>
                 <FocusFullText text={fullPreview} clipped={button => button.parentElement?.querySelector(".m3s-row-preview")}><button type="button" className="m3s-row-hit" aria-label={`${name}，${timeoutLabel || replyLabel}`} aria-describedby={previewId} aria-current={active ? "true" : undefined} title={`${fullPreview ? `${fullPreview}\n` : ""}${origin}${replyLabel} · 当前专属客服：${ownerLabel(convo.owner)} · 会话 ${convo.id}`} onClick={() => select(convo.id)} /></FocusFullText>
                 <SupportAvatar name={userNicknameText(convo.customer || convo.profile?.nickname || "客户", convo.profile?.phone)} path={convo.customerAvatarRef ?? undefined} size={36} />
@@ -2323,7 +2368,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             {canContinueConversation && selected?.status !== "open" && <Button size="sm" title="重新核对当前专属客服归属，继续当前对话" onClick={continueClosed}>{selected?.writeState?.writableConversationNo ? "打开当前会话" : "发起会话"}</Button>}
             {writable && actsAsAdvisor && selected && <Button size="sm" disabled={actionChecking} disabledReason={sharedWriteBlock ?? (currentReplyTarget ? "客户还有消息没回，先回复才能标记已解决" : undefined)} icon={<CheckIcon size={14} />} onClick={closeConversation}>标记已解决</Button>}
             {session?.authorities.includes("service_m3_write") && hold?.state === "MINE" && !actsAsAdvisor && <Button size="sm" loading={holdEnding}
-              disabledReason={blockedEnd ? blockedEnd.rejection ? RETRY_REJECTED_TEXT : "原操作结果待确认，请先查询原操作" : !canEndHold ? "正在核对当前接待" : undefined}
+              disabledReason={sharedWriteBlock ?? (blockedEnd ? blockedEnd.rejection ? RETRY_REJECTED_TEXT : "原操作结果待确认，请先查询原操作" : !canEndHold ? "正在核对当前接待" : undefined)}
               loadingText="正在结束…" icon={<Square size={14} />} onClick={() => void runHoldEnd("start")}>结束会话</Button>}
             {chatMenu.length > 0 && <MoreMenu items={chatMenu} />}
           </div>
@@ -2412,13 +2457,13 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             {privateContentReady && targetKey && attachment && <div className="m3s-upload">
               <img src={attachment.url} alt="待发送图片预览" />
               <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。" /></span></div>
-              <Button size="sm" disabled={!writable || busy || attachment.state === "uploading" || attachment.state === "ready"} onClick={() => void uploadImage()}>{attachment.state === "error" ? "重试上传" : "上传图片"}</Button>
-              <Button size="sm" variant="primary" disabled={!writable || busy || Boolean(activeEntry) || attachment.state !== "ready"} onClick={() => void send("IMAGE")}>发送图片</Button>
+              <Button size="sm" disabled={!writable || busy || attachment.state === "uploading" || attachment.state === "ready"} disabledReason={sendWriteBlock} onClick={() => void uploadImage()}>{attachment.state === "error" ? "重试上传" : "上传图片"}</Button>
+              <Button size="sm" variant="primary" disabled={!writable || busy || Boolean(activeEntry) || attachment.state !== "ready"} disabledReason={sendWriteBlock} onClick={() => void send("IMAGE")}>发送图片</Button>
               <Button size="sm" variant="ghost" aria-label="移除待发送图片" onClick={() => clearAttachment()}>移除</Button>
             </div>}
             <div className="m3s-input">
               <Textarea ref={composerRef} aria-label="输入会话消息" placeholder="输入消息，回车发送，Shift+回车 换行" value={draft} disabled={!editable} onChange={(event) => { setDrafts((old) => ({ ...old, [targetKey]: event.target.value })); sendAdminTyping(writable && Boolean(event.target.value.trim())); }} onBlur={() => sendAdminTyping(false)} onKeyDown={(event) => { if (shouldSendOnEnter(event)) { event.preventDefault(); void send(contentChoice?.kind ?? "TEXT"); } }} />
-              <Button variant="primary" loading={busy} loadingText="发送中…" icon={<SendHorizontal size={16} />} disabled={!writable || Boolean(pending || firstPending) || !draft.trim()} onClick={() => void send(contentChoice?.kind ?? "TEXT")}>{contentChoice?.kind === "SKU" ? "发送商品" : contentChoice?.kind === "LINK" ? "发送链接" : "发送"}</Button>
+              <Button variant="primary" loading={busy} loadingText="发送中…" icon={<SendHorizontal size={16} />} disabled={!writable || Boolean(pending || firstPending) || !draft.trim()} disabledReason={sendWriteBlock} onClick={() => void send(contentChoice?.kind ?? "TEXT")}>{contentChoice?.kind === "SKU" ? "发送商品" : contentChoice?.kind === "LINK" ? "发送链接" : "发送"}</Button>
             </div>
             {lengthHint && <p className="m3s-count" data-over={lengthHint.over ? "" : undefined} role={lengthHint.over ? "alert" : "status"}>{lengthHint.text}</p>}
             {(checkingOwner || presence?.typing) && <p className="m3s-aux" role="status">{checkingOwner ? "正在核对客户归属，核对完才能发送…" : "对方正在输入…"}</p>}
@@ -2436,7 +2481,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}
             action={<>{sendError.startsWith("消息已发送") && <Button size="sm" onClick={() => void ctx.refreshConversations().then(() => setSendError("")).catch(() => setSendError("消息已发送，但会话列表刷新失败。请稍后再试。"))}>刷新会话</Button>}
               {(pending || firstPending) && <Button size="sm" disabled={busy} onClick={() => void send(pending?.kind ?? "TEXT", "query")}>查询原操作</Button>}
-              {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendRetryExpired ? RETRY_EXPIRED_TEXT : sendRetryQueryBlock} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原操作重试</Button>}
+              {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendWriteBlock ?? (sendRetryExpired ? RETRY_EXPIRED_TEXT : sendRetryQueryBlock)} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原操作重试</Button>}
             </>}>
             {!busy && (pending || firstPending) && (!sendError || sendError === MESSAGE_UNKNOWN)
               ? !canRetryActiveSend ? "只能查询结果" : sendRetryExpired ? "超过 24 小时不能再重试，先查询原操作。" : MESSAGE_UNKNOWN_NEXT
