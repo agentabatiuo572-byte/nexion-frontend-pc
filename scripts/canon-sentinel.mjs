@@ -3,11 +3,10 @@
  * L3d/L5 canon-number sentinel.
  *
  * Reads docs/remediation/canon-numbers.json, then extracts the same business
- * constants from Admin and UniApp sources. The gate fails on numeric drift,
+ * constants from Admin, UniApp and backend sources. The gate fails on numeric drift,
  * so a display copy update cannot silently fork core economics.
  *
- * 2026-06-26: H5 reference workspace retired; only Admin + UniApp ends are
- * checked (formerly tri-end).
+ * 2026-06-26: H5 reference workspace retired.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -242,48 +241,72 @@ if (!uniGenesis) {
 }
 
 const uniLifecycle = readIfExists(path.join(UNI_ROOT, "src", "store", "device-lifecycle.ts"));
-// 2026-07-02 admin 4fdb080「remove ops console mock data paths」:E 域参数改 server-canonical
-//(nexion-backend + MySQL 经 e3-client 真接口下发),e-tabs/data.ts 的 E_PARAM_DEFAULTS mock
-// 常量删除,本仓不再持有这批数字的权威副本。哨兵随架构降档:改锚本仓仅存的运行时展示层字面量
-// —— e3-lifecycle.tsx 的曲线兜底值 num(pE(key), fallback) 与调参弹窗 placeholder。它们是运营者
-// 实际看到的默认数字,漂移同样 fork 经济学;E3 键接线完整性另由 capacity-ladder-sentinel 把门。
-const adminE3 = readIfExists(path.join(ROOT, "app", "components", "domain-views", "e-tabs", "e3-lifecycle.tsx")) ?? "";
-// 注:两个 helper 只对 key 里的「.」做转义(键恒为点分字母数字);若未来 key 含其它正则元字符须改通用转义。
-const adminFallback = (key) => {
-  const match = adminE3.match(new RegExp(`num\\(pE\\("${key.replaceAll(".", "\\.")}"\\),\\s*(-?[0-9.]+)\\)`));
-  return match ? numberFrom(match[1]) : null;
-};
+const adminE3Path = "app/components/domain-views/e-tabs/e3-lifecycle.tsx";
+const adminE3 = readIfExists(path.join(ROOT, adminE3Path)) ?? "";
+// 置换阶梯仍有调参弹窗 placeholder。E3 产能数字以服务端配置为准。
 const adminPlaceholder = (key) => {
   const match = adminE3.match(new RegExp(`paramKey:\\s*"${key.replaceAll(".", "\\.")}"[^}]*placeholder:\\s*"(-?[0-9.]+)"`));
   return match ? numberFrom(match[1]) : null;
 };
-const pctOrNull = (value) => (value === null ? null : value / 100);
+const capacityMigrationPath = "scripts/migrations/20261120_lc_e3_capacity_defaults.sql";
+const capacityMigration = readIfExists(path.join(BACKEND_ROOT, capacityMigrationPath));
+const capacityDefaults = capacityMigration?.match(/FROM\s*\(([\s\S]*?)\)\s+defaults\b/)?.[1] ?? "";
+const adminE3ClientPath = "lib/admin/e3-client.ts";
+const adminE3Client = readIfExists(path.join(ROOT, adminE3ClientPath)) ?? "";
+const adminCapacityKeys = extractRecord(adminE3Client, "BACKEND_TO_FRONTEND_KEY") ?? "";
+const lifecyclePhases = [
+  ["early", "capacityBand1DeltaPct", "E.device.capacity.band1DeltaPct", "early"],
+  ["middle", "capacityBand2DeltaPct", "E.device.capacity.band2DeltaPct", "mid"],
+  ["late", "capacityBand3DeltaPct", "E.device.capacity.band3DeltaPct", "null"],
+];
+const lifecycleCanon = canon.deviceLifecycle.degradationPerMonth;
+if (Object.keys(lifecycleCanon).length !== lifecyclePhases.length) {
+  failures.push("lifecycle canon must contain the three server phases: early, middle, late");
+}
+for (const [name, serverKey, adminKey, expected] of [
+  ...lifecyclePhases.map(([phase, serverKey, adminKey]) => [phase, serverKey, adminKey, lifecycleCanon[phase]]),
+  ["minEfficiency", "capacityFloorPct", "E.device.capacity.floorPct", canon.deviceLifecycle.minEfficiency],
+]) {
+  const row = capacityDefaults.match(new RegExp(`\\bSELECT\\s+'${serverKey}'(?:\\s+AS\\s+config_key)?,\\s*'(-?\\d+(?:\\.\\d+)?)'(?:\\s+AS\\s+config_value)?,\\s*'NUMBER'`));
+  expectNumber(`lifecycle.backend.${name}`, row ? numberFrom(row[1]) / 100 : null, expected,
+    [`../nexion-backend/${capacityMigrationPath}`]);
+  const mapping = new RegExp(`\\b${serverKey}:\\s*"${adminKey.replaceAll(".", "\\.")}"`);
+  const wired = mapping.test(adminCapacityKeys) && adminE3.includes(`"${adminKey}"`);
+  pushCheck(checks, `lifecycle.admin.${name}`, wired, `${serverKey} → ${adminKey}`,
+    [adminE3ClientPath, adminE3Path]);
+  if (!wired) failures.push(`lifecycle.admin.${name}: missing ${serverKey} → ${adminKey} in the E3 control surface`);
+}
+expectPattern("lifecycle.admin.bandRead", adminE3,
+  /const key = \x60E\.device\.capacity\.band\$\{band\}DeltaPct\x60[\s\S]{0,350}signed\(pE\(key\)\)/,
+  "E3 must render the live values for the three capacity bands", [adminE3Path]);
+expectPattern("lifecycle.admin.floorRead", adminE3, /const floor = pE\("E\.device\.capacity\.floorPct"\)/,
+  "E3 must read the live capacity floor", [adminE3Path]);
 if (!uniLifecycle) {
   failures.push("sibling UniApp lifecycle source missing; cannot prove lifecycle canon");
 } else {
-  // FEAT-DEV01 (2026-07-06): uniapp refactored the degradation constants into
-  // the TASK_CAPACITY_BANDS literal (same numbers, task-capacity narrative).
-  // Band order maps onto early/middle/late; a band-count change must update
-  // canon-numbers.json + this mapping in the same commit.
-  const uniBandRe = /\{\s*throughMonth:\s*(?:\d+|null)\s*,\s*monthlyDeltaPct:\s*(-?\d+(?:\.\d+)?)\s*\}/g;
-  const uniBands = [...uniLifecycle.matchAll(uniBandRe)].map((m) => Number(m[1]) / 100);
-  const lifecyclePhases = Object.entries(canon.deviceLifecycle.degradationPerMonth);
+  // App installs the server curve over its initial local values.
+  const uniLifecyclePath = "../Nexion-uniapp/src/store/device-lifecycle.ts";
+  const installer = uniLifecycle.match(/^export function installCanonicalLifecycleConfig\b[\s\S]*?^\}/m)?.[0] ?? "";
+  const installedBands = installer.match(/const bands\s*=\s*\[([\s\S]*?)\];[\s\S]*?TASK_CAPACITY_BANDS\s*=\s*bands;/)?.[1] ?? "";
+  const uniBandRe = /\{\s*throughMonth:\s*(early|mid|null)\s*,\s*monthlyDeltaPct:\s*requiredNumber\(config,\s*"(\w+)"\)\s*\}/g;
+  const uniBands = [...installedBands.matchAll(uniBandRe)];
   if (uniBands.length !== lifecyclePhases.length) {
-    failures.push(`lifecycle.uni band count ${uniBands.length} ≠ canon phase count ${lifecyclePhases.length} (../Nexion-uniapp/src/store/device-lifecycle.ts)`);
+    failures.push(`lifecycle.uni installed band count ${uniBands.length} ≠ canon phase count ${lifecyclePhases.length} (${uniLifecyclePath})`);
   } else {
-    lifecyclePhases.forEach(([phase, expected], i) => {
-      expectNumber(`lifecycle.uni.${phase}`, uniBands[i] ?? null, expected, ["../Nexion-uniapp/src/store/device-lifecycle.ts"]);
+    lifecyclePhases.forEach(([phase, serverKey, , throughMonth], i) => {
+      const [, actualMonth, actualKey] = uniBands[i];
+      const wired = actualMonth === throughMonth && actualKey === serverKey;
+      const details = `${actualMonth}/${actualKey} expected ${throughMonth}/${serverKey}`;
+      pushCheck(checks, `lifecycle.uni.${phase}`, wired, details, [uniLifecyclePath]);
+      if (!wired) failures.push(`lifecycle.uni.${phase}: ${details}`);
     });
   }
+  const uniAppStore = readIfExists(path.join(UNI_ROOT, "src", "store", "app.ts"));
+  expectPattern("lifecycle.uni.installServerCurve", uniAppStore,
+    /\binstallCanonicalLifecycleConfig\(fleet\.capacitySchedule\)/,
+    "the remote fleet must install the server capacity schedule", ["../Nexion-uniapp/src/store/app.ts"]);
   const uniFloorMatch = uniLifecycle.match(/CAPACITY_FLOOR\s*=\s*(\d+(?:\.\d+)?)/);
   expectNumber("lifecycle.uni.minEfficiency", uniFloorMatch ? Number(uniFloorMatch[1]) : null, canon.deviceLifecycle.minEfficiency, ["../Nexion-uniapp/src/store/device-lifecycle.ts"]);
-
-  // FEAT-DEV01 (2026-07-06): admin 参数键改任务产能口径(数值不变);server-canonical 化后数值
-  // 锚 e3-lifecycle.tsx 的曲线兜底字面量(后端缺值时运营端实际渲染的默认曲线,单位 %)。
-  expectNumber("lifecycle.admin.minEfficiency", pctOrNull(adminFallback("E.device.capacity.floorPct")), canon.deviceLifecycle.minEfficiency, ["app/components/domain-views/e-tabs/e3-lifecycle.tsx"]);
-  expectNumber("lifecycle.admin.degradeEarly", pctOrNull(adminFallback("E.device.capacity.band1DeltaPct")), canon.deviceLifecycle.degradationPerMonth.early, ["app/components/domain-views/e-tabs/e3-lifecycle.tsx"]);
-  expectNumber("lifecycle.admin.degradeMiddle", pctOrNull(adminFallback("E.device.capacity.band2DeltaPct")), canon.deviceLifecycle.degradationPerMonth.middle, ["app/components/domain-views/e-tabs/e3-lifecycle.tsx"]);
-  expectNumber("lifecycle.admin.degradeLate", pctOrNull(adminFallback("E.device.capacity.band3DeltaPct")), canon.deviceLifecycle.degradationPerMonth.late, ["app/components/domain-views/e-tabs/e3-lifecycle.tsx"]);
 
   // FEAT-DEV01 新防线:新机补贴天数三端 + 豁免集(uniapp 字面量 ↔ canon ↔ admin applyTo)镜像。
   const uniSubsidyMatch = uniLifecycle.match(/SUBSIDY_DAYS\s*=\s*(\d+)/);
@@ -363,8 +386,8 @@ if (!uniProducts) {
 // 单源:canon.withdrawal ↔ uniapp product-phase.PHASES(offset)/真实 withdrawal policy 契约
 // ↔ backend 增量迁移(confirm fee) ↔ admin d-client D5_NETWORK_CONFIRM_FEE_DEFAULT。
 const uniPhase = readIfExists(path.join(UNI_ROOT, "src", "store", "product-phase.ts"));
-const uniWithdrawalApi = readIfExists(path.join(UNI_ROOT, "src", "api", "withdrawal-api.ts"));
-const hardBlockerMigration = readIfExists(path.join(BACKEND_ROOT, "scripts", "migrations", "20260807_nexion_hard_blockers.sql"));
+const withdrawalApiPath = "src/api/withdrawal-api.ts";
+const uniWithdrawalApi = readIfExists(path.join(UNI_ROOT, withdrawalApiPath));
 const adminDClient = readIfExists(path.join(ROOT, "lib", "admin", "d-client.ts")) ?? "";
 const wd = canon.withdrawal || {};
 if (!uniPhase) {
@@ -384,14 +407,71 @@ if (!uniPhase) {
   for (const [phase, offset] of Object.entries(uniOffsetByPhase)) {
     expectNumber(`withdraw.uni.offset.${phase}`, offset, wd.nexFeeOffsetRateUSDPerNex, ["../Nexion-uniapp/src/store/product-phase.ts"]);
   }
-  // UniApp 只消费真实 policy，不再保留本地确认费种子；数值默认由后端迁移与 canon 对账。
-  if (!uniWithdrawalApi || !uniWithdrawalApi.includes('path: "/api/withdrawals/policy"')) {
-    failures.push("uniapp withdrawal policy client missing; cannot prove networkConfirmFeeUsd is server-canonical");
-  }
+  // 提现页使用 policy 下发的费用。离线兼容值不参与上线默认值对账。
+  const withdrawalApiEvidence = [`../Nexion-uniapp/${withdrawalApiPath}`];
+  const policyRequest = /const policyPath\s*=\s*"\/api\/withdrawals\/policy";[\s\S]*?const policy\s*=\s*shareRead\(async path => parsePolicy\(await client\.request\(\{ method: "GET", path \}\)\)\);[\s\S]*?policy:\s*\(\)\s*=>\s*policy\(policyPath\)/;
+  expectPattern("withdraw.uni.policyRequest", uniWithdrawalApi, policyRequest,
+    "withdrawalApi.policy must read GET /api/withdrawals/policy and parse the response", withdrawalApiEvidence);
+  const policyFees = /const networkFees\s*=\s*record\(row\?\.networkConfirmFeeUsd\);\s*const trc20\s*=\s*number\(networkFees\?\.trc20\);\s*const bep20\s*=\s*number\(networkFees\?\.bep20\);\s*const erc20\s*=\s*number\(networkFees\?\.erc20\);[\s\S]*?networkConfirmFeeUsd:\s*\{ trc20, bep20, erc20 \}/;
+  expectPattern("withdraw.uni.policyFees", uniWithdrawalApi, policyFees,
+    "parsePolicy must return all three network fees from the response", withdrawalApiEvidence);
+  const withdrawalPagePath = "src/pages/me/wallet-withdraw.vue";
+  const withdrawalPage = readIfExists(path.join(UNI_ROOT, withdrawalPagePath));
+  expectPattern("withdraw.uni.policyFeeRead", withdrawalPage,
+    /const policy = await withdrawalApi\.policy\(\);[\s\S]*?withdrawalPolicy\.value = policy;[\s\S]*?policy\.networkConfirmFeeUsd\[NETWORK_FEE_KEY\[network\.value\]\]/,
+    "the withdrawal page must use the policy fee for the selected network", [`../Nexion-uniapp/${withdrawalPagePath}`]);
+
+  // Normal fresh install: the fee seed and active D5 revision precede the B142 cutover.
+  const startupPath = "scripts/apply_startup_schema_migrations.ps1";
+  const seedName = "20260807_nexion_hard_blockers.sql";
+  const revisionName = "20261121_lc2_fin.sql";
+  const launchName = "20261127_b142_finance_launch_defaults.sql";
+  const seedPath = `scripts/migrations/${seedName}`;
+  const revisionPath = `scripts/migrations/${revisionName}`;
+  const launchPath = `scripts/migrations/${launchName}`;
+  const startup = readIfExists(path.join(BACKEND_ROOT, startupPath));
+  const migrationList = startup?.match(/^\$migrations\s*=\s*@\(([\s\S]*?)^\)/m)?.[1] ?? "";
+  const registered = [...migrationList.matchAll(/^\s*\(Join-Path \$root "scripts\\migrations\\([^"]+\.sql)"\),?\s*$/gm)]
+    .map((entry) => entry[1]);
+  const seedIndex = registered.indexOf(seedName);
+  const revisionIndex = registered.indexOf(revisionName);
+  const launchIndex = registered.indexOf(launchName);
+  const ordered = seedIndex >= 0 && revisionIndex > seedIndex && launchIndex > revisionIndex;
+  const migrationOrder = `startup must register ${seedName}, ${revisionName}, then ${launchName}`;
+  pushCheck(checks, "withdraw.backend.migrationOrder", ordered, migrationOrder, [startupPath]);
+  if (!ordered) failures.push(`withdraw.backend.migrationOrder: ${migrationOrder}`);
+
+  const seed = readIfExists(path.join(BACKEND_ROOT, seedPath));
+  const revision = readIfExists(path.join(BACKEND_ROOT, revisionPath));
+  const launch = readIfExists(path.join(BACKEND_ROOT, launchPath));
+  expectPattern("withdraw.backend.d5RevisionSeed", revision,
+    /^SELECT 'withdrawal\.d5\.version',\s*'\d+',\s*'NUMBER'/m,
+    "the startup revision migration must seed a numeric D5 version", [revisionPath]);
+  expectPattern("withdraw.backend.b142VersionRead", launch,
+    /^SELECT config_value INTO @b142_d5_version FROM nx_config_item\s+WHERE config_key = 'withdrawal\.d5\.version' AND status = 1 AND is_deleted = 0\s+AND @b142_pending FOR UPDATE;/m,
+    "B142 must read an active D5 version while the migration is pending", [launchPath]);
+  expectPattern("withdraw.backend.b142Open", launch,
+    /^SET @b142_d5_open = @b142_d5_version REGEXP '\^\[0-9\]\+\$' AND NOT EXISTS \(\s*SELECT 1 FROM nx_audit_object_lock\s+WHERE target_domain = 'D' AND target_type = 'withdrawal_limits'\s+AND target_id = 'current' AND is_deleted = 0\s*\);/m,
+    "B142 requires a valid D5 version and no active approval lock", [launchPath]);
+
+  const launchFee = launch?.match(/^UPDATE nx_config_item SET config_value = '(\d+(?:\.\d+)?)'\s+WHERE @b142_d5_open AND config_key = 'withdrawal\.network_confirm_fee_usd\.erc20'\s+AND status = 1 AND is_deleted = 0 AND BINARY config_value = '(\d+(?:\.\d+)?)';/m);
+  if (!launchFee) failures.push(`withdraw.backend.confirmFee.erc20: missing B142 ERC20 assignment or old-value condition in ${launchPath}`);
+  const seedInserts = /^INSERT INTO nx_config_item\s+\(config_key,config_value,value_type,config_group,visibility,remark,status,is_deleted\)\s+VALUES([\s\S]*?)\s+ON DUPLICATE KEY UPDATE/gm;
+  const seedRows = [...(seed ?? "").matchAll(seedInserts)].map((entry) => entry[1]).join("\n");
   for (const network of ["trc20", "bep20", "erc20"]) {
-    const row = hardBlockerMigration?.match(new RegExp(`withdrawal\\.network_confirm_fee_usd\\.${network}',\\s*'([\\d.]+)'`));
-    expectNumber(`withdraw.backend.confirmFee.${network}`, row ? numberFrom(row[1]) : null,
-      wd.networkConfirmFeeUsd[network], ["../nexion-backend/scripts/migrations/20260807_nexion_hard_blockers.sql"]);
+    const row = seedRows.match(new RegExp(`^\\s*\\('withdrawal\\.network_confirm_fee_usd\\.${network}',\\s*'(\\d+(?:\\.\\d+)?)',\\s*'NUMBER',\\s*'wallet',\\s*'ADMIN',\\s*'[^']*',\\s*1,\\s*0\\)`, "m"));
+    let value = row?.[1] ?? null;
+    const evidence = [seedPath];
+    if (network === "erc20") {
+      evidence.push(launchPath);
+      // BINARY compares the stored string with the old value before applying the new one.
+      if (launchFee && value !== launchFee[2]) {
+        failures.push(`withdraw.backend.confirmFee.erc20: B142 requires old value ${launchFee[2]}, seed is ${value}`);
+      }
+      value = launchFee && value === launchFee[2] ? launchFee[1] : null;
+    }
+    expectNumber(`withdraw.backend.confirmFee.${network}`, value === null ? null : numberFrom(value),
+      wd.networkConfirmFeeUsd[network], evidence);
   }
   // admin D5 兜底种子(d-client D5_NETWORK_CONFIRM_FEE_DEFAULT)↔ canon 三键
   const adminSeed = adminDClient.match(/D5_NETWORK_CONFIRM_FEE_DEFAULT = \{ trc20: ([\d.]+), bep20: ([\d.]+), erc20: ([\d.]+) \}/);
@@ -414,14 +494,15 @@ if (uniPhase) {
   expectNumber("earlyAccess.uni.leadDays", uniLead === null ? null : Number(uniLead), ea.leadDays, ["../Nexion-uniapp/src/store/product-phase.ts"]);
   // 2026-07-02 4fdb080 server-canonical 化:enabled/leadDays 默认值随 E_PARAM_DEFAULTS 离仓。
   // enabled 值检查退役(uni 侧 TRADEIN_EARLY_ACCESS.enabled 在上方仍锚 canon);admin 侧改验
-  //「控制面可表达 canon」:canon.leadDays 必须同时是 e1-catalog 下拉可选项和 e-view 白名单成员,
+  //「控制面可表达 canon」:canon.leadDays 必须同时是 e1-catalog 下拉可选项和 e1-page 提交白名单成员,
   // 防 canon 演化出运营控制面选不出来的值。
   const adminE1Catalog = readIfExists(path.join(ROOT, "app", "components", "domain-views", "e-tabs", "e1-catalog.tsx")) ?? "";
-  const adminEView = readIfExists(path.join(ROOT, "app", "components", "domain-views", "e-view.tsx")) ?? "";
+  const adminE1Page = readIfExists(path.join(ROOT, "app", "components", "domain-views", "e-tabs", "e1-page.tsx")) ?? "";
   const leadOptions = [...(adminE1Catalog.match(/key:\s*"leadDays"[^}]*options:\s*\[([^\]]*)\]/)?.[1] ?? "").matchAll(/"(\d+)"/g)].map((m) => Number(m[1]));
-  const leadAllowlist = ((adminEView.match(/!\[([0-9,\s]+)\]\.includes\(leadDays\)/)?.[1] ?? "").match(/\d+/g) ?? []).map(Number);
+  const earlySubmit = adminE1Page.match(/else if \(mc\.op === "early-access" && business && earlyReady\) \{([\s\S]*?)\n\s*\} else/)?.[1] ?? "";
+  const leadAllowlist = [...(earlySubmit.match(/!\[([^\]]*)\]\.includes\(business\.leadDays\)/)?.[1] ?? "").matchAll(/"(\d+)"/g)].map((m) => Number(m[1]));
   const leadOffered = leadOptions.includes(ea.leadDays) && leadAllowlist.includes(ea.leadDays);
-  pushCheck(checks, "earlyAccess.admin.leadDaysOffered", leadOffered, `canon ${ea.leadDays} · options=[${leadOptions.join(",")}] · allow=[${leadAllowlist.join(",")}]`, ["app/components/domain-views/e-tabs/e1-catalog.tsx", "app/components/domain-views/e-view.tsx"]);
+  pushCheck(checks, "earlyAccess.admin.leadDaysOffered", leadOffered, `canon ${ea.leadDays} · options=[${leadOptions.join(",")}] · allow=[${leadAllowlist.join(",")}]`, ["app/components/domain-views/e-tabs/e1-catalog.tsx", "app/components/domain-views/e-tabs/e1-page.tsx"]);
   if (!leadOffered) failures.push(`earlyAccess.admin.leadDaysOffered: canon leadDays ${ea.leadDays} 不在 admin 控制面(options=[${leadOptions.join(",")}] allow=[${leadAllowlist.join(",")}])`);
 }
 
