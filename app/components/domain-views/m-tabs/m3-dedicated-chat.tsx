@@ -295,7 +295,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     }).catch((cause: unknown) => {
       if (controller.signal.aborted || generation !== reviewGeneration.current) return;
       setReviewScope(null);
-      if (cause instanceof SupportClientError && cause.status === 403) setDeniedScopeIdentity(scopeIdentity);
+      if (cause instanceof SupportClientError && (cause.status === 403 || cause.apiCode === 403)) setDeniedScopeIdentity(scopeIdentity);
       else setReviewScopeError(displayAdminReadError(cause));
     });
     const invalidate = () => { controller.abort(); reviewGeneration.current++; setReviewScope(null); setScopeRetry(value => value + 1); };
@@ -2142,7 +2142,6 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   } : null;
   if (deniedRecovery) return <>
     <PageHeader pageId="M3" title="专属会话" summary={summary} back={back} />
-    {banner}
     <BlockState state="denied" title="当前账号看不到客户会话" detail="这页只给客服、客服主管和超级管理员用。需要查看会话，请联系管理员调整账号。" />
     {/* 本人还没结果的原操作：只给编号和这个账号能去的核查处，不露客户、内容和重试（OP-132、OP-154、ST-58）。 */}
     {deniedRecovery.commandKeys.length > 0 && <Notice tone="warn" title={`你有 ${deniedRecovery.commandKeys.length} 项操作结果未知`}>
@@ -2245,13 +2244,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const target = conversations.length === 1 ? conversationLabel(conversations[0]) : `${conversationLabel(conversations[0])} 等 ${conversations.length} 段会话`;
     const legacy = isLegacyM3SharedWrite(record);
     const next = mSharedWriteNext(record, canWriteM3, state);
-    const view = failed ? { tone: "danger" as const, label: "操作未完成", line: `原操作没有生效。重新${operation}时原理由还在。` }
-      : mRecoveryView(state, { last: queryError ?? (state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
-    const line = !failed && next.kind === "unavailable" && !queryError ? next.block : view.line;
-    // 乙档（标签、备注）只能原样重发：能重试时在展开处写明用原编号原内容、不会重复执行（OP-95）；收件箱一栏窄，不加长行上那句。甲档和旧记录的说法不变。
+    // 乙档（标签、备注）只能原样重发：能重试时行上就写明不会重复执行（OP-95）；甲档和旧记录的说法不变。
     const resend = !failed && !state.busy && state.capability === "replay" && next.canRetry;
+    const view = failed ? { tone: "danger" as const, label: "操作未完成", line: `原操作没有生效。重新${operation}时原理由还在。` }
+      : mRecoveryView(state, { last: queryError ?? (resend ? "原操作结果未知，可按原操作重试，不会重复执行。" : state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
+    const line = !failed && next.kind === "unavailable" && !queryError ? next.block : view.line;
     return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: !failed && record.replayRejection ? rejectedTag() : <StatusTag tone={view.tone}>{view.label}</StatusTag>, line: `原操作：${operation}。${line}`,
-      detail: resend && <p>「按原操作重试」会用原操作编号和原内容重发，不会重复执行。</p>,
       tech: <Fold inset title="技术信息" summary="操作编号和会话编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact><Fact k="会话编号"><span data-mono>{conversations.join("、")}</span></Fact></Facts></Fold>,
       actions: !failed && <>
         {state.capability === "receipt" && <Button size="sm" disabled={!!state.busy} onClick={() => void ctx.querySharedWrite(record)}>查询原操作</Button>}
