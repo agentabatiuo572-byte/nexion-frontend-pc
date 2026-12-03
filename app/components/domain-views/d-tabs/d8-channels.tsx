@@ -10,7 +10,7 @@ import "./d8-channels.css";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, CircleHelp, PowerOff, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
 import {
   BlockState, Button, Change, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
@@ -110,11 +110,11 @@ function useSource<T>(allowed: boolean, read: () => Promise<T>, tick: number): [
 function ShownTag({ value }: { value: Shown }) {
   switch (value) {
     case "on": return <StatusTag tone="ok">开</StatusTag>;
-    case "off": return <StatusTag tone="neutral">关</StatusTag>;
+    case "off": return <StatusTag tone="neutral" icon={PowerOff}>关</StatusTag>;
     case "killed": return <StatusTag tone="danger">关 · 已紧急停用</StatusTag>;
     case "onPaused": return <StatusTag tone="warn">开 · 全局暂停</StatusTag>;
     case "riskOff": return <StatusTag tone="danger">关 · 风控暂停</StatusTag>;
-    default: return <StatusTag tone="neutral">{NA}</StatusTag>;
+    default: return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
   }
 }
 
@@ -142,7 +142,7 @@ interface Cell { tone: StateTone; label: string; sub?: string; group: string; ti
 
 function OverviewCell({ cell, onJump }: { cell: Cell; onJump: (id: string) => void }) {
   if (cell.noperm) return <span className="d8-weak">· 无权限</span>;
-  const tag = <StatusTag tone={cell.tone}>{cell.label}</StatusTag>;
+  const tag = <StatusTag tone={cell.tone} icon={cell.label === NA ? CircleHelp : undefined}>{cell.label}</StatusTag>;
   const second = cell.flip ? tag : cell.sub;
   return (
     <span className="d8-cell">
@@ -254,7 +254,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     else if (!bankFee) ord = { tone: "warn", label: "不开放", sub: "开关开 · 付款费用未配置", group: "bank-order" };
     else if (bank.orderReady === "failed") ord = { tone: "danger", label: "读取失败", sub: "开关开", group: "bank-order" };
     else if (bank.orderReady === "provider") ord = { tone: "warn", label: "不开放", sub: "开关开 · 收款服务未就绪", group: "bank-order" };
-    else if (bank.orderReady === "fx") ord = { tone: "warn", label: "不开放", sub: "开关开 · 越南盾牌价读不到", group: "bank-order" };
+    else if (bank.orderReady === "fx") ord = { tone: "warn", label: "不开放", sub: "开关开 · 越南盾汇率不可用", group: "bank-order" };
     else ord = { tone: "ok", label: "开放", sub: "开关开", group: "bank-order" };
     rows.push({ name: "银行卡", cells: [top, wd, ord] });
 
@@ -295,11 +295,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   // ---------- 分组提示（SectionNav「有异常」、页签计数）----------
   const usdtWithdrawAlert = NETS.some((net) => net !== "TRC20" && (() => { const state = withdrawNet(net); return !!state?.configured && state.usable !== true; })());
   const alerts: Record<GroupId, boolean> = {
-    // 只标加载失败、结果未知和「开着但用户用不了」；待审批不在导航上标（共用 SectionNav 只有「有异常」），靠页签计数和分组里的状态表达。
+    // 组内有待处理或异常时标出来（CP-91）：加载失败、结果未知、「开着但用户用不了」、待审批和待复核申请。共用 SectionNav 只有一个标记，不另写「待审批」。
     "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed" || (topupSwitch === "on" && !!bank && !bank.topupReady),
-    "bank-withdraw": d7Src.state === "failed" || !!bankWithdrawWhy || recovery.length > 0,
+    "bank-withdraw": d7Src.state === "failed" || !!bankWithdrawWhy || recovery.length > 0 || !!bankPending,
     "bank-order": bankFeeMissing || purchaseSrc.state === "failed" || (bank?.order === "on" && bank.orderReady !== "ready"),
-    "usdt-switches": globalPaused,
+    "usdt-switches": globalPaused || reviews.length > 0,
     "usdt-deposit": policySrc.state === "failed",
     "usdt-withdraw": d5Src.state === "failed" || usdtWithdrawAlert,
     "usdt-order": false,
@@ -496,13 +496,13 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
                 const trc = net === "TRC20";
                 const state = withdrawNet(net)!;
                 const on = state.configured;
-                const value = !on ? <StatusTag tone="neutral">关</StatusTag>
-                  : trc ? <StatusTag tone="warn">开 · 用户现在用不了：客户端未开放</StatusTag>
+                const value = !on ? <StatusTag tone="neutral" icon={PowerOff}>关</StatusTag>
+                  : trc ? <StatusTag tone="warn">开 · 客户端未开放</StatusTag>
                     : state.usable === true ? <StatusTag tone="ok">开 · 用户能用</StatusTag>
-                      : state.usable === undefined ? <StatusTag tone="neutral">开 · 实际状态暂未知</StatusTag>
+                      : state.usable === undefined ? <StatusTag tone="neutral" icon={CircleHelp}>开 · 实际状态暂未知</StatusTag>
                         : <StatusTag tone="warn">{"开 · 用户现在用不了：" + state.reason}</StatusTag>;
                 return <ConfigRow key={net} name={net + " 提现"} {...D5_PARAM_HELP.networkEnabled} value={value}
-                  sub={trc ? (on ? "客户端未开放，只能关闭" : "客户端未开放，不能开启") : !trc && on && state.usable === undefined ? state.reason : undefined}
+                  sub={trc ? (on ? "只能关闭" : "客户端未开放，不能开启") : !trc && on && state.usable === undefined ? state.reason : undefined}
                   action={can("finance_d5_fee_write") && !(trc && !on) ? <RowAction label={on ? "关闭" : "开启"} /> : undefined} />;
               })}
               <ConfigRow name="网络确认费" {...D5_PARAM_HELP.networkConfirmFeeUsd}
@@ -519,8 +519,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     "usdt-order": () => (
       <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain="订单 USDT 付款是先充值再用余额付，跟随 USDT 充值网络开关。">
         <ConfigList label="付款路线">
-          <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={deployment ? (deployment.orderRoute === "on" ? "先充值再用余额付" : "直付") : <StatusTag tone="neutral">{NA}</StatusTag>} />
-          <ConfigRow name="三类购买" note="付款路线是部署设置，这里只读。" value={deployment ? (deployment.purchaseRoute === "on" ? "先充值再用余额付" : "直付") : <StatusTag tone="neutral">{NA}</StatusTag>} sub="试用转正、以旧换新、保留旧机购机" />
+          <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={deployment ? (deployment.orderRoute === "on" ? "先充值再用余额付" : "直付") : <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>} />
+          <ConfigRow name="三类购买" note="付款路线是部署设置，这里只读。" value={deployment ? (deployment.purchaseRoute === "on" ? "先充值再用余额付" : "直付") : <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>} sub="试用转正、以旧换新、保留旧机购机" />
         </ConfigList>
         <div className="d8-block">
           <h3 className="d8-subhead">付款手续费<Explain label="付款手续费的说明" content="只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。" side="bottom" align="start" />
@@ -621,7 +621,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
                 {j1Row && <ConfigRow name="提现总开关" effect="关掉后不能发起新提现，还没交给打款服务的单暂停；已交出去的照常核对。" value={<ShownTag value={deployment?.j1 ?? "na"} />}
                   action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined} />}
                 <ConfigRow name="银行卡收款服务（充值、订单付款）" value="服务商以部署配置为准" />
-                {deployRows.map(([name, value]) => <ConfigRow key={name} name={name} value={value ?? <StatusTag tone="neutral">{NA}</StatusTag>} />)}
+                {deployRows.map(([name, value]) => <ConfigRow key={name} name={name} value={value ?? <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>} />)}
               </ConfigList>
             </Fold>
           </div>
