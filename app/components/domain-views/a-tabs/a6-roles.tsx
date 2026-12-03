@@ -18,6 +18,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal, useToast, type InlineOperationApproval, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import { buildRoleMetadataPayload, PlatformMutationReadbackError } from "@/lib/admin/platform-contracts";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a6Recovery, a6GrantsProblem, rbacAuthority, rbacProposal, useRbacCommands, type A6Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
 import { rebaseRecoveryFields, rebaseRecoverySet, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -307,13 +308,16 @@ export default function A6Roles() {
   };
   const reloadCurrent = async (roleId = selectedId, keepConfirmation = false) => {
     freshDetail.current = null;
-    setFormMode(null); setGrantsOpen(false);
-    if (!keepConfirmation) setConfirmReq(null);
-    setDetail(null);
+    if (!keepConfirmation) {
+      setFormMode(null); setGrantsOpen(false); setConfirmReq(null);
+    }
+    // The grants drawer holds the original selections and needs its detail to stay mounted.
+    if (!keepConfirmation || (!formMode && !grantsOpen)) setDetail(null);
     const next = await refreshOverview();
     if (!next) throw new Error("RBAC_FRESH_READ_REQUIRED");
     if (roleId == null) return;
     if (!next.roles.some(role => role.id === roleId)) {
+      setFormMode(null); setGrantsOpen(false); setDetail(null);
       setSelectedId(null); setConfirmReq(null); setRecheckOriginal(null); needsRecheck.current = false; return;
     }
     setSelectedId(roleId);
@@ -419,7 +423,7 @@ export default function A6Roles() {
     if (announce && !readbackFailed) setToast(displayAdminReadError(new Error(`A6_PROPOSAL_${ticket.status.toUpperCase()}`)));
     return { ticket, readbackFailed };
   };
-  const executeOriginal = async (record: RbacCommand, retry: boolean) => {
+  const executeOriginal = async (record: RbacCommand, retry: boolean, clearEditor?: () => void) => {
     if (!record.original.kind.startsWith("a6-")) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
     const original = record.original as A6Original;
     const current = commands.saved(record.commandKey);
@@ -443,6 +447,7 @@ export default function A6Roles() {
         throw error;
       }
       requireActor();
+      clearEditor?.();
       if (result.kind === "proposal") {
         // The retained POST receipt may predate approval. Only GET by the original key determines today's status.
         try {
@@ -469,10 +474,12 @@ export default function A6Roles() {
     }
     let saved = recovery;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
+    const clearEditor = () => {
+      if (recovery || draft) return;
+      if (original.kind === "a6-grants") setGrantsOpen(false);
+      if (original.kind === "a6-create" || original.kind === "a6-update") setFormMode(null);
+    };
     setConfirmReq({ ...view, getRecord, matchesCommand: key => saved?.commandKey === key, run: async (reason) => {
-      // 改权限和菜单的抽屉、新建和编辑角色的框留在确认框下面，取消回到原处（OP-31）；从它们来的这一次按下提交才收起，提交后的各种结果和原来一样只剩确认框。
-      if (original.kind === "a6-grants" && !recovery && !draft) setGrantsOpen(false);
-      if ((original.kind === "a6-create" || original.kind === "a6-update") && !recovery && !draft) setFormMode(null);
       try {
         if (view.blockedReason) throw new Error(view.blockedReason);
         if (saved && !getRecord()) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
@@ -483,9 +490,13 @@ export default function A6Roles() {
           saved = commands.capture(original, reason, operator, String(view.action), describeOriginal(original));
         }
         const record = getRecord() ?? saved;
-        await sendRecoveredDraft(() => executeOriginal(record, retry),
+        await sendRecoveredDraft(() => executeOriginal(record, retry, clearEditor),
           () => !!commands.saved(record.commandKey), draft && (() => commands.forget(draft)));
-      } catch (error) { setToast(displayAdminError(error)); throw error; }
+      } catch (error) {
+        if (isPermissionDenied(error) || getRecord()) clearEditor();
+        setToast(displayAdminError(error));
+        throw error;
+      }
       finally { if (!recovery && saved && !commands.saved(saved.commandKey)) saved = undefined; }
     } });
   };
@@ -1188,13 +1199,15 @@ function RoleFormModal({ mode, detail, initial, onClose, onSubmit }: {
   const [tried, setTried] = useState(false);
   const codeMissing = isCreate && !roleCode.trim();
   const nameMissing = !roleName.trim();
-  const dirty = isCreate ? Boolean(roleCode || roleName || remark) : roleName !== (detail?.roleName ?? "") || remark !== (detail?.remark ?? "");
+  const nextMetadata = buildRoleMetadataPayload(roleName, remark);
+  const currentMetadata = buildRoleMetadataPayload(detail?.roleName ?? "", detail?.remark ?? "");
+  const dirty = isCreate ? Boolean(roleCode || roleName || remark)
+    : nextMetadata.roleName !== currentMetadata.roleName || nextMetadata.remark !== currentMetadata.remark;
   const clearsRemark = !isCreate && Boolean(detail?.remark) && !remark.trim();
 
   const submit = () => {
     setTried(true);
-    if (isCreate && !roleCode.trim()) return;
-    if (!roleName.trim()) return;
+    if (codeMissing || nameMissing || (!isCreate && !dirty)) return;
     const [payload, action, detailNode, view] = roleFormConfirmation(isCreate, detail, roleCode, roleName, remark);
     onSubmit(payload, action, detailNode, view, { roleCode, roleName, remark });
   };
