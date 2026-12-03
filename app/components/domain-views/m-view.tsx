@@ -65,6 +65,7 @@ const M5Page = dynamic(() => import("./m-tabs/m5-page").then(m => m.M5Page), { l
  */
 const commandSlot = (commandFingerprint: string) => `cmd|${commandFingerprint}`;
 const directWriteSlot = (fingerprint: string) => `m3direct|${fingerprint}`;
+const M_WRITE_STORAGE_ERROR = "A3_ORIGINAL_STORAGE_FAILED";
 
 // 持续接待 dock 跨 M 子页 UI 态(只保留组件内存,切页不挂断)。
 const DOCK_CONVO_KEY = "I.session.convos";
@@ -487,7 +488,20 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const stableBaseline = closeBaseline
         ? { ...savedBaseline, legacyParams: { ...savedBaseline.legacyParams, [key]: closeBaseline } }
         : savedBaseline;
-      mCommands.remember(commandSlot(commandFingerprint), idempotencyKey, { value: stableValue, paramFingerprint: attempt?.paramFingerprint ?? fingerprint, ...(closeMatch ? { closeReason: reasonOf(stableMetadata) } : {}) });
+      const slot = commandSlot(commandFingerprint);
+      const savedRecord = records.find((record) => record.commandKey === idempotencyKey);
+      // A legacy same-parameter retry can reuse a key from another slot. Check the original before moving it.
+      if (!savedRecord || (savedRecord.fingerprint !== slot && mCommands.isDurablyStored(savedRecord.fingerprint, idempotencyKey))) {
+        mCommands.remember(slot, idempotencyKey, { value: stableValue, paramFingerprint: attempt?.paramFingerprint ?? fingerprint, ...(closeMatch ? { closeReason: reasonOf(stableMetadata) } : {}) });
+      }
+      if (!mCommands.isDurablyStored(slot, idempotencyKey)) {
+        if (!savedRecord) mCommands.forget(slot, idempotencyKey);
+        const message = displayAdminError(M_WRITE_STORAGE_ERROR);
+        if (meta?.onFailure) meta.onFailure(message);
+        else if (actionConfirmRunRef.current) throw new Error(M_WRITE_STORAGE_ERROR);
+        else setToast(message, "warn");
+        return false;
+      }
       pendingMCommandMetadata.current.set(commandFingerprint, stableMetadata);
       pendingMCommandBaselines.current.set(commandFingerprint, stableBaseline);
       let writeConfirmed = false;
@@ -551,7 +565,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       return false;
     }
     const originalValue = original ? original.value : value;
-    mCommands.remember(slot, idempotencyKey, { value: originalValue });
+    if (!original) mCommands.remember(slot, idempotencyKey, { value: originalValue });
+    if (!mCommands.isDurablyStored(slot, idempotencyKey)) {
+      if (!original) mCommands.forget(slot, idempotencyKey);
+      if (!onFailure) throw new Error(M_WRITE_STORAGE_ERROR);
+      onFailure(displayAdminError(M_WRITE_STORAGE_ERROR));
+      return false;
+    }
     const usingOriginalReason = Boolean(original && value !== undefined && value !== originalValue);
     if (usingOriginalReason) setToast("正在核对原删除请求，继续使用原提交理由。", "info");
     try {
