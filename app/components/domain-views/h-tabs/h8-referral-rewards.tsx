@@ -492,7 +492,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {autoSettle && enabling && !snapshot.enabled && <Fact k="奖励开关" tone="warn">现在停用</Fact>}
         {toggle && !enabling && !pending && tightenWarning && <Fact k={pendingPolicy ? "已有待批" : "审批列表"} tone="warn">{tightenWarning}</Fact>}
         {isEnabled && !enabling && <Fact k="App 和结算">App 不再显示奖励金额；新的结算不再发</Fact>}
-        {isEnabled && !enabling && <Fact k="已冻结的新人礼">停用不挡解冻：首笔实付后满足原礼包的解冻条件才解冻</Fact>}
+        {isEnabled && !enabling && <Fact k="已冻结的新人礼">停用不挡解冻：首笔实付后满足原解冻条件才解冻</Fact>}
         {isEnabled && <Fact k="生效时间">{enabling ? <Change from={gateNow} to="批准那一刻" /> : `不变：${gateNow}`}</Fact>}
         {isEnabled && <Fact k="等结算的注册">{enabling
           ? resetFact("批准")
@@ -659,8 +659,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           : "批准执行时逐项核对；不符合就不发"}</Fact>}
         {targeted ? null
           : <>
-            {/* 合并成一行，理由框打开就露出来（量尺 D8）；每位金额、最多几位、谁来批不删。 */}
-            <Fact k="批准时结谁">按那时的名单（上次读取时 {countText(pendingNow)} 位）；先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结</Fact>
+            {/* 结谁、结的顺序各一条（量尺 D9：一条 Fact 只放一件事）；理由框打开仍要露出来（D8）；每位金额、最多几位、谁来批不删。 */}
+            <Fact k="批准时结谁">按那时的名单（上次读取时 {countText(pendingNow)} 位）</Fact>
+            <Fact k="结的顺序">先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结</Fact>
           </>}
         {originalSummary ? <Fact k="原结算说明">{originalSummary}</Fact> : <>
           <Fact k="每位新人">{amounts.newcomer}</Fact>
