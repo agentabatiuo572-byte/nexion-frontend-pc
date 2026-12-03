@@ -83,6 +83,18 @@ function commandParts(record: CregisReplayRecord) {
   return { path, body, network: new URLSearchParams(query).get("network") ?? body.network };
 }
 
+/** 受限的原请求只能核对，恢复面板按查询状态补充下一步。 */
+export function trc20ReplayReason(record: CregisReplayRecord, restriction: string) {
+  const { path, body } = commandParts(record);
+  const decision = path.startsWith("/cregis/switch-cases/");
+  const approve = decision || body.action === "APPROVE";
+  const what = path === "/cregis/addresses/provision" ? "原请求会补一个 TRC20 收款地址"
+    : `原请求会${approve ? "复核通过" : "提交"}打开 TRC20 ${path.startsWith("/cregis/switch-cases") ? "充值" : "自动资金流程"}的提案`;
+  return restriction === TRC20_CLOSED ? `${what}，TRC20 ${TRC20_CLOSED}，不能按原操作重试`
+    : decision ? "读不到原提案，核对不了这次复核会不会打开 TRC20 充值，暂不能按原操作重试"
+      : "TRC20 自动资金流程的设置读不到或已经变了，核对不了原请求会不会打开它，暂不能按原操作重试";
+}
+
 /** An approval replays the server's stored target, which is absent from the decision body. */
 function cregisReplayTarget({ path, body, network }: ReturnType<typeof commandParts>) {
   const switchCase = body.decision === "APPROVE" ? /^\/cregis\/switch-cases\/([1-9]\d*)\/decision$/.exec(path)?.[1] : undefined;

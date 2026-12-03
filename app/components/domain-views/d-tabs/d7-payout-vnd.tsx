@@ -193,14 +193,33 @@ type Editing = {
   othersFrom?: PayoutVndConfig;
 };
 
+function rebaseDraft(current: Editing | null, latest: PayoutVndConfig) {
+  if (!current) return current;
+  if (!current.conflict && latest.version === current.base.version) return { ...current, base: latest };
+  const mine = (key: Key) => current.bad.includes(key) || current.drafts[key].trim() === "" || Number(current.drafts[key]) !== current.base[key];
+  return {
+    ...current,
+    base: latest,
+    drafts: Object.fromEntries(KEYS.map((key) => [key, mine(key) ? current.drafts[key] : String(latest[key])])) as Drafts,
+    bad: current.bad.filter(mine),
+    conflict: false,
+    rereadError: undefined,
+    others: KEYS.filter((key) => latest[key] !== current.base[key]),
+    othersFrom: current.base,
+  };
+}
+
 export type D7ChannelControls = {
   data: PayoutVndConfig | null;
   loading: boolean;
   error?: string;
   refresh: () => void;
   openEditor: () => void;
+  guardLink: (href: string) => (event: MouseEvent) => void;
   editBlock?: string;
   recoveryRows: readonly FundRecoveryRow[];
+  settled: readonly FundSettled[];
+  dismissSettled: (key: string) => void;
   approvalNotices: ReactNode;
 };
 
@@ -235,7 +254,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ message: string; code?: string } | null>(null);
   const readSeq = useRef(0);
-  const approvals = useWithdrawalApprovals("D7", session?.adminId, authorities);
+  const approvals = useWithdrawalApprovals("D7", session?.adminId, authorities, refreshTick);
   const { loadQueue, queueKnown, rows: queueRows, queueState } = approvals;
   const [direct, setDirect] = useState<DirectRecord[]>([]);
   const [approval, setApproval] = useState<ReturnType<typeof pendingConfigApproval>>();
@@ -258,6 +277,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
   useEffect(() => syncPending(), [syncPending]);
 
   /** 请求带序号，旧响应不覆盖新数据。资金页读取失败不保留旧值（ST-36，和汇率设置一样）。 */
+  const onChannels = !!channelView;
   const reload = useCallback(async (afterApproval = false) => {
     const seq = ++readSeq.current;
     setLoading(true);
@@ -265,6 +285,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       const next = await loadPayoutVndConfig();
       if (seq !== readSeq.current) return null;
       setConfig(next);
+      if (onChannels) setEditing(current => rebaseDraft(current, next));
       setReadAt(Date.now());
       setLoadError(null);
       return next;
@@ -277,7 +298,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     } finally {
       if (seq === readSeq.current) setLoading(false);
     }
-  }, []);
+  }, [onChannels]);
 
   useEffect(() => {
     void reload();
@@ -311,7 +332,8 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     const amplifies = errorCount === 0 && amplification(base, values);
     const coverageLow = !!coverage && coverage.coverageRatio < coverage.redlinePct;
     // 「提交修改」的禁用原因，从上往下取第一条（5.1）。
-    const shared = editing.conflict ? "先读取最新数据再提交"
+    const shared = onChannels && (loading || !config) ? loadError?.message ?? READING
+      : editing.conflict ? "先读取最新数据再提交"
       : changed.length === 0 ? "没有改动"
       : errorCount > 0 ? `有 ${errorCount} 项要修改`
       : undefined;
@@ -342,7 +364,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       void bDomain.reload(true);
       approvals.refreshApprovals();
     };
-    if (editing) requestClose(run);
+    if (editing && !onChannels) requestClose(run);
     else run();
   };
   /** 页内的跳转链接也先问，选了放弃或保存成功后再走（F5）。 */
@@ -370,17 +392,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     setEditing((current) => {
       if (!current) return current;
       if (!latest) return { ...current, rereadError: "读取失败，没有拿到最新数据。稍后再点「读取最新」。" };
-      const mine = (key: Key) => current.bad.includes(key) || current.drafts[key].trim() === "" || Number(current.drafts[key]) !== current.base[key];
-      return {
-        ...current,
-        base: latest,
-        drafts: Object.fromEntries(KEYS.map((key) => [key, mine(key) ? current.drafts[key] : String(latest[key])])) as Drafts,
-        bad: current.bad.filter(mine),
-        conflict: false,
-        rereadError: undefined,
-        others: KEYS.filter((key) => latest[key] !== current.base[key]),
-        othersFrom: current.base,
-      };
+      return rebaseDraft(current, latest);
     });
   };
 
@@ -764,8 +776,9 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       </>,
       tech: original };
   })();
+  const dismissSettled = (key: string) => setSettled(current => current.filter(item => item.key !== key));
   const pendingPanel = <FundRecoveryPanel rows={[...directRows, ...(approvalRow ? [approvalRow] : [])]} link={auditLink || undefined}
-    settled={settled} onDismissSettled={key => setSettled(current => current.filter(item => item.key !== key))} />;
+    settled={settled} onDismissSettled={dismissSettled} />;
   const releaseModal = <>
     {releasing && <ReleaseModal label={releasing.kind === "approval" ? "放宽提交" : "参数修改"} onCancel={() => setReleasing(null)} onConfirm={releasePending}
       explain={releasing.kind === "approval" ? canReachAudit ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT : "重试被拒说明不了原操作的结果，先查询原操作。解除后原操作不再重试。"} />}
@@ -876,6 +889,10 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
 
   const editor = <>
       <Drawer open={!!editing} onClose={() => requestClose()} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
+        onPointerDownOutside={event => {
+          const target = event.detail.originalEvent.target;
+          if (onChannels && target instanceof Element && target.closest("[data-d8-refresh]")) event.preventDefault();
+        }}
         sub={draft && `当前版本 v${draft.base.version}`}
         footer={draft && (
           <Decision
@@ -942,8 +959,9 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       )}
   </>;
   if (channelView) return <>
-    {channelView({ data: config, loading, error: loadError?.message, refresh, openEditor, editBlock,
+    {channelView({ data: config, loading, error: loadError?.message, refresh, openEditor, guardLink: guard, editBlock,
       recoveryRows: [...directRows, ...(approvalRow ? [approvalRow] : [])],
+      settled, dismissSettled,
       approvalNotices: <>{queuePanel}{ownApprovalNotice}{queueReadNotice}</>,
     })}
     {editor}

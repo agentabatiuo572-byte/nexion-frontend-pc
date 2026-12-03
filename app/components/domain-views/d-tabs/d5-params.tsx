@@ -411,6 +411,27 @@ function draftOf(group: Group, p: D5ParamData): Draft {
   return Object.fromEntries(configuredFields(group, p).map((key) => [key, String(SPECS[key].current(p))]));
 }
 
+function rebaseDraft(current: Editing | null, latest: D5ParamData) {
+  if (!current || current.base.version === latest.version) return current;
+  const before = draftOf(current.group, current.base);
+  const after = draftOf(current.group, latest);
+  const mine = (key: string) => {
+    const value = current.draft[key];
+    return current.bad[key] || value !== undefined && (current.group === "network" || !value.trim()
+      ? value !== before[key] : Number(value) !== Number(before[key]));
+  };
+  const draft = Object.fromEntries(Object.entries(after).map(([key, value]) => [key, mine(key) ? current.draft[key] : value]));
+  const moved = evaluate({ ...current, draft: after, bad: {} }, current.base, () => true).rows.filter((row) => row.before !== row.after);
+  return {
+    ...current,
+    draft,
+    base: latest,
+    conflict: moved.length
+      ? <>别人刚改过：{moved.map((row) => `${row.label} ${row.before} → ${row.after}`).join("；")}。你改的项还在，其余已换成最新值，核对后重新提交。</>
+      : <>别人刚改过提现参数的其他项，核对后重新提交。</>,
+  };
+}
+
 type NumEval = { spec: NumSpec; text: string; now: number; value?: number; error?: string; changed: boolean; loosens: boolean; writable: boolean; locked?: boolean };
 
 /** 一条命令的草稿算出来的东西：每项的对错和方向、要提交的改动、前后值。 */
@@ -688,7 +709,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   const [error, setError] = useState("");
   const [readAt, setReadAt] = useState("");
   const requestId = useRef(0);
-  const approvals = useWithdrawalApprovals("D5", session?.adminId, authorities);
+  const approvals = useWithdrawalApprovals("D5", session?.adminId, authorities, refreshTick);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [leaveAsk, setLeaveAsk] = useState<false | "close" | "refresh">(false);
   const [phaseOpen, setPhaseOpen] = useState(false);
@@ -716,6 +737,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   }, []);
 
   // 刷新时清空并显示加载，失败不留旧值（D5-S04，失败关闭）。
+  const onChannels = !!channelView;
   const load = useCallback(async (afterApproval = false) => {
     const id = ++requestId.current;
     setLoading(true);
@@ -725,6 +747,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       const next = await fetchD5WithdrawalParams();
       if (id === requestId.current) {
         setParams(next);
+        if (onChannels) setEditing(current => rebaseDraft(current, next));
         setReadAt(businessClock(Date.now()));
       }
       return next;
@@ -734,7 +757,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [onChannels]);
 
   useEffect(() => {
     void load();
@@ -788,6 +811,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   const askClose = () => { if (dirty) setLeaveAsk("close"); else closeDrawer(); };
   // 刷新拿到的是新版本，抽屉里的草稿按旧值填的，不能带过去：有改动先问，再关抽屉重读（F06、D5-S04）。
   const refresh = () => {
+    if (onChannels) { reloadAll(); return; }
     if (editing && dirty) { setLeaveAsk("refresh"); return; }
     closeDrawer();
     reloadAll();
@@ -799,26 +823,6 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   });
 
   /** 版本冲突：最新值换进来，自己改过的项留着，其余跟最新值走，抽屉顶部写别人改了什么（OP-97）。 */
-  const takeLatest = (latest: D5ParamData) => {
-    setEditing((current) => {
-      if (!current) return current;
-      const before = draftOf(current.group, current.base);
-      const after = draftOf(current.group, latest);
-      const draft = Object.fromEntries(Object.entries(after).map(([key, value]) => [
-        key, current.draft[key] !== undefined && current.draft[key] !== before[key] ? current.draft[key] : value,
-      ]));
-      const moved = evaluate({ ...current, draft: after }, current.base, () => true).rows.filter((row) => row.before !== row.after);
-      return {
-        ...current,
-        draft,
-        base: latest,
-        conflict: moved.length
-          ? <>别人刚改过：{moved.map((row) => `${row.label} ${row.before} → ${row.after}`).join("；")}。你改的项还在，其余已换成最新值，核对后重新提交。</>
-          : <>别人刚改过提现参数的其他项，核对后重新提交。</>,
-      };
-    });
-  };
-
   const sendTighten = async (...args: Parameters<typeof sendD5Tighten>) => {
     try { return await sendD5Tighten(...args); }
     finally { syncPending(); }
@@ -826,7 +830,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
 
   /** 抽屉「提交修改」：方向已经定了，最终确认只填理由。 */
   const confirmEdit = () => {
-    if (!editing || !params || !session || !evaluation?.changes) return;
+    if (!editing || !params || loading || !session || !evaluation?.changes) return;
     const { group } = editing;
     const changes = evaluation.changes;
     const loosens = evaluation.loosens;
@@ -885,7 +889,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
             const latest = await fetchD5WithdrawalParams().catch(() => null);
             if (latest) {
               applySnapshot(latest);
-              takeLatest(latest);
+              setEditing(current => rebaseDraft(current, latest));
             }
             open(latest ?? p, latest
               ? "别人刚改过提现参数，这次没有提交。取消回到抽屉，核对最新值后重新提交。"
@@ -1235,13 +1239,14 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     {editor}
     {releaseModal}
   </>;
-  if (channelView && !params) return renderChannel();
+  const p = params ?? (channelView ? editing?.base : undefined);
+  if (channelView && !p) return renderChannel();
 
-  if (loading && !params) {
+  if (loading && !p) {
     return <>{header}{pendingNotices}{queueNoticeOutsideConfig}{queueReadNotice}<BlockState state="loading" title="正在加载…" />{releaseModal}</>;
   }
 
-  if (!params) {
+  if (!p) {
     return <>
       {header}
       {pendingNotices}
@@ -1253,8 +1258,6 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       {releaseModal}
     </>;
   }
-
-  const p = params;
 
   // 一句话结论：从上往下取第一条成立的（重构说明 3.2）。比较用接口原值。
   const coverageText = `兑付覆盖率 ${pct(p.coverageRatio)}，红线 ${fmtConfigPct(p.redlinePct)}`;
@@ -1420,13 +1423,13 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     return <D5NumberField {...fieldProps("nexFeeOffsetRate")} aria-label="UVT 抵扣率目标值" />;
   })();
 
-  const submitBlock = editing && evaluation && (
+  const submitBlock = !params ? error || "正在加载…" : editing && evaluation && (
     tightenPending.length ? TIGHTEN_LOCK
       : evaluation.changedCount === 0 ? "没有改动"
         : evaluation.issues ? `有 ${evaluation.issues} 项要修改`
           : evaluation.loosens && loosenBlock ? loosenBlock
             : undefined);
-  const feeDefaultBlock = editing?.group === "fee" ? (
+  const feeDefaultBlock = !params ? submitBlock : editing?.group === "fee" ? (
     OPEN_NETS.every((net) => Number(editing.draft[`fee.${net}`]) === D5_NETWORK_CONFIRM_FEE_DEFAULT[net]) && !editing.bad["fee.bep20"] && !editing.bad["fee.erc20"]
       ? "已经是默认值"
       : loosenBlock && OPEN_NETS.some((net) => D5_NETWORK_CONFIRM_FEE_DEFAULT[net] < p.networkConfirmFeeUsd[net]) ? `默认值比现在低，算放宽。${loosenBlock}` : undefined
@@ -1445,6 +1448,10 @@ export function D5Params({ ctx, channelView, refreshTick }: {
 
   const editor = <>
       <Drawer open={!!editing} onClose={askClose} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
+        onPointerDownOutside={event => {
+          const target = event.detail.originalEvent.target;
+          if (onChannels && target instanceof Element && target.closest("[data-d8-refresh]")) event.preventDefault();
+        }}
         tone={editing?.group === "limits" ? "role-4" : "role-2"}
         explain={editing && (editing.group === "limits"
           ? "这一组一起提交。只要有一项放宽，整组提交审批，另一位超级管理员批准前当前值不变；全部收紧时提交后立即生效。"
@@ -1457,7 +1464,8 @@ export function D5Params({ ctx, channelView, refreshTick }: {
           primary={<Button variant="primary" disabledReason={submitBlock || undefined}
             onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={confirmEdit}>提交修改</Button>} />}>
         {editing?.conflict && <Notice tone="warn">{editing.conflict}</Notice>}
-        {drawerBody}
+        {params ? drawerBody : loading ? <BlockState state="loading" title="正在加载…" />
+          : <BlockState state="error" title="提现参数加载失败" detail={error} onRetry={refresh} />}
       </Drawer>
 
       {leaveAsk && (

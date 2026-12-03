@@ -721,12 +721,18 @@ function a1StatusImpact(w: A2OperationRow) {
   return undefined;
 }
 
+/** B212：三网范围来自这张单冻结的票面，旧 BEP20 票沿用原值。 */
+function isSharedCregisDepositTicket(w: A2OperationRow) {
+  return w.operationCode === "d_cregis_deposit_policy"
+    && w.before.startsWith("BEP20、ERC20、TRC20 共用") && w.after.startsWith("BEP20、ERC20、TRC20 共用");
+}
+
 function approvalTiming(w: A2OperationRow) {
   const coverageMode = approvalCoverageMode(w);
   if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) {
     return { tag: "通过覆盖率检查后执行", impact: "批准后开启银行卡提现。", note: "批准前银行卡提现保持关。", drawer: approvalCoverageCopy(w) };
   }
-  if (w.operationCode === "d_cregis_deposit_policy") return { tag: "批准后生效",
+  if (isSharedCregisDepositTicket(w)) return { tag: "批准后生效",
     impact: "BEP20、ERC20、TRC20 三个网络共用这三项，三项一起提交审批。",
     drawer: "三个网络共用这三项，批准前当前规则不变。已发现的交易保留原规则。" };
   if (w.operationCode === "e1_sku_create") {
@@ -2558,7 +2564,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 一行放得下（必须改 14）；时点只写在「生效时间」一处（建议 8）。
     // 摘要标题行只放得下 20 字左右，长了会折出孤字（D10）；细节写在「说明」和事实区。
     const impact = v8Promotion ? "立即升到 V8，首次到达按配置发奖。"
-      : scheduled || monthlyTargetChange(w) || w.operationCode === "e1_sku_create" || w.operationCode === BANK_WITHDRAW_ENABLE_OP || w.operationCode === "d_cregis_deposit_policy" ? timing.impact
+      : scheduled || monthlyTargetChange(w) || w.operationCode === "e1_sku_create" || w.operationCode === BANK_WITHDRAW_ENABLE_OP || isSharedCregisDepositTicket(w) ? timing.impact
       : j4 ? "逐步执行，失败时可能只执行了一部分。"
         : coverageMode === "onApproval" ? "先查兑付覆盖率，够了才执行，不够不动。"
           : g3 ? "按生效时间执行，改线上配置。"

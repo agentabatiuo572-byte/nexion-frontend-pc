@@ -41,6 +41,7 @@
     "D4": ["OPS-D-06"],
     "D5": ["OPS-D-07", "OPS-D-19"],
     "D6": ["OPS-D-20"],
+    "D7": ["OPS-D-18", "OPS-D-22"],
     "D8": ["OPS-D-07", "OPS-D-08", "OPS-D-16", "OPS-D-17", "OPS-D-18", "OPS-D-22", "OPS-D-31", "OPS-D-32", "OPS-D-33", "OPS-D-34"],
     "E1": ["OPS-E-04", "OPS-E-03", "OPS-E-21"],
     "E2": ["OPS-E-10", "OPS-E-17", "OPS-E-18"],
@@ -1347,7 +1348,7 @@
       "object": "法币提现参数(D7)",
       "action": "查看接入状态",
       "status": "readonly",
-      "view": "d-tabs/d7-payout-vnd.tsx",
+      "view": "d-tabs/d8-channels.tsx",
       "batch": "P0",
       "reason": "真实银行账号和供应商属于外部投产数据；PC 开发验收允许使用显式 Mock/Test Fixture，真实出款能力不在本动作内"
     },
@@ -1357,7 +1358,7 @@
       "object": "法币提现通道",
       "action": "查看 HDPay 代付共享配置可用状态",
       "status": "readonly",
-      "view": "d-tabs/d7-payout-vnd.tsx",
+      "view": "d-tabs/d8-channels.tsx",
       "batch": "done",
       "reason": "D8 ② 只读展示 HDPay 共享配置可用状态；配置已就绪不等于供应商探测或到账证明。独立准入开关见 OPS-D-31，参数写入见 OPS-D-18"
     },
@@ -3882,7 +3883,7 @@
       "object": "越南法币真实出款(D7)",
       "action": "接真实银行/供应商、出款订单、账本与回调状态机",
       "status": "built",
-      "view": "d-tabs/d7-payout-vnd.tsx",
+      "view": "d-tabs/d8-channels.tsx",
       "batch": "done",
       "restActions": [],
       "note": "HDPay 银行提现已接入报价、审核、订单、账本与回调处理；真实出款仍须完成商户权限、回调配置、供应商语义确认及授权验收。供应商未就绪时失败关闭，不提供 Mock 订单或回调入口"

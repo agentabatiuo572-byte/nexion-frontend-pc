@@ -141,6 +141,8 @@ export type D1PendingItem = {
   summaryOnly?: boolean;
   /** 按原操作重发。后端不按命令号去重的操作不给：再发可能再执行一次，只能读回核对（OP-94）。 */
   retry?: (missingCommandKey?: string) => Promise<unknown>;
+  /** 有可核实的原提案结论时复用本地解除框。 */
+  releaseExplanation?: string;
   /** 原样重试被明确拒绝后，人核实过原操作再放开本页的锁，不发请求。 */
   release: () => void;
   after: () => void;
@@ -164,7 +166,8 @@ export function withD1Recovery(
         if (error instanceof Error && unknownOutcome(error)) {
           unresolved = error;
           const item = findItem(isDOutcomeUnknownError(error) ? error.commandKey : undefined);
-          error.message = item?.record || item?.queryOriginal ? "结果未知，可能已经生效。关闭后到页面上方「查询原操作」核对；查不到时再「按原操作重试」。"
+          error.message = item?.onlyCheck ? item.onlyCheck
+            : item?.record || item?.queryOriginal ? "结果未知，可能已经生效。关闭后到页面上方「查询原操作」核对；查不到时再「按原操作重试」。"
             : !item?.verify || item.summaryOnly ? "结果未知，可能已经生效。不要重复操作，到操作记录与审批核对。"
             : item.retry && !item.blocked ? "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，或「按原操作重试」。"
             : "结果未知，可能已经生效。关闭后到页面上方「读取现在的值」核对，再到操作记录与审批看它执行没有。";
@@ -316,8 +319,8 @@ export function PendingNotices({ items, disabled, concluded = [] }: { items: rea
             key: item.key, object: item.label, createdAt: item.createdAt,
             tag: <StatusTag tone={showRefused ? "danger" : status?.tone ?? "warn"}>{showRefused ? "重试被拒绝" : status?.label ?? (item.expired ? "已过期" : "结果未知")}</StatusTag>,
             // 没有「按原操作重试」的记录（这类操作不能重发，或被业务规则挡住）：查到已处理时不叫人去重试。
-            line: showRefused ? rejectedLine : item.onlyCheck ? onlyCheckLine(item, item.onlyCheck, status)
-              : (status?.label === "已处理" && (!item.retry || retryBlock) && !expired ? `后台已处理，看不出成没成；这条不能按原操作重试，${item.verify ? "读取现在的值后" : ""}到操作记录与审批核对。` : status?.line) ?? (item.retry ? item.expired ? "超过 24 小时不能再重试，到操作记录与审批核对。" : item.blocked ? `${item.blocked}。` : item.queryOriginal ? "可以按原操作重试，不会重复执行。" : "查不了原结果，先读取现在的值参考。" : "查不了原结果，也不能重试；现在的值只能参考。"),
+            line: item.releaseExplanation ?? (showRefused ? rejectedLine : item.onlyCheck ? onlyCheckLine(item, item.onlyCheck, status)
+              : (status?.label === "已处理" && (!item.retry || retryBlock) && !expired ? `后台已处理，看不出成没成；这条不能按原操作重试，${item.verify ? "读取现在的值后" : ""}到操作记录与审批核对。` : status?.line) ?? (item.retry ? item.expired ? "超过 24 小时不能再重试，到操作记录与审批核对。" : item.blocked ? `${item.blocked}。` : item.queryOriginal ? "可以按原操作重试，不会重复执行。" : "查不了原结果，先读取现在的值参考。" : "查不了原结果，也不能重试；现在的值只能参考。")),
             note: notes[item.key],
             actions: <>
               {item.record && <FundCheckButtons record={item.record} outcome={outcome} expired={expired} busy={disabled || !!running} checking={running === item.key}
@@ -325,7 +328,7 @@ export function PendingNotices({ items, disabled, concluded = [] }: { items: rea
               {item.queryOriginal && <Button size="sm" loading={running === `query:${item.key}`} disabled={disabled || (!!running && running !== `query:${item.key}`)} onClick={() => void query(item)}>查询原操作</Button>}
               {item.verify && <Button size="sm" disabled={disabled || !!running} onClick={() => void verify(item)}>读取现在的值</Button>}
               {item.retry && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
-              {refused && !canClose && !stillRunning && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
+              {(item.releaseExplanation || refused && !canClose && !stillRunning) && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <p><KeepText text="可能已经生效。" />{typeof hint === "string" ? <KeepText text={/[。；]$/.test(hint) ? hint : `${hint}。`} /> : hint}</p>,
             tech: <TechInfo commandKey={item.key} />,
@@ -333,7 +336,7 @@ export function PendingNotices({ items, disabled, concluded = [] }: { items: rea
         })} />
       {releasing && (
         <ReleaseModal label={releasing.label} onCancel={() => setReleasing(null)}
-          explain="重试被明确拒绝后，先到操作记录核实原操作。原操作的锁定不变。"
+          explain={releasing.releaseExplanation ?? "重试被明确拒绝后，先到操作记录核实原操作。原操作的锁定不变。"}
           onConfirm={() => { releasing.release(); setReleasing(null); releasing.after(); }} />
       )}
       {closing?.record && <FundClosureModal label={closing.label} createdAt={closing.createdAt}

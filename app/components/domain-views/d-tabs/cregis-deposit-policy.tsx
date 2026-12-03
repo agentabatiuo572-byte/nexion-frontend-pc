@@ -3,7 +3,7 @@
 import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 import { RefreshCw, Scale } from "lucide-react";
 import { BlockState, Button, ConfigList, ConfigRow, DiffList, Notice, Panel, StatusTag } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -13,6 +13,8 @@ import { businessStamp } from "@/lib/admin/business-time";
 import { usdt, zoneLabel } from "./d1-shared";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { displayAdminError } from "@/lib/admin/error-messages";
 
 /** 共同充值规则的批准人（决定 13）。 */
 const APPROVAL_TEXT = "超级管理员批准后生效，超级管理员发起的由另一位超级管理员批准。批准前当前规则不变。已发现的交易保留原规则。";
@@ -32,6 +34,7 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
   const reach = useReach();
   const controls = useCregisDepositPolicy({ owner, epoch, operator, canManage, onActivityChange, refreshTick });
   const { policy, pending, busy, loading, error, message, refresh, retryBlock, clear, check, retry } = controls;
+  const conflictDraft = useRef<Record<string, string> | undefined>(undefined);
   const canSubmit = canManage && canSubmitCregisDepositPolicy(useAdminAuth(state => state.session?.authorities ?? []));
   const audit = reach("/platform/audit", "platform_a2_read") && <Link className="rd-link" href="/platform/audit?domain=D">查看操作记录与审批</Link>;
   const recovery = <>
@@ -39,7 +42,7 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
         title={pending.terminal ? "原提案已结束" : pending.ticketId ? "提案待超级管理员批准" : "提案提交结果待核实"}
         action={<>
           <Button size="sm" disabled={busy} onClick={() => void check()}>查询原提案</Button>
-          {!pending.ticketId && !pending.terminal && canManage && <Button size="sm" disabled={busy} disabledReason={retryBlock ?? undefined} onClick={() => void retry()}>使用原请求重试</Button>}
+          {!pending.ticketId && !pending.terminal && canSubmit && <Button size="sm" disabled={busy} disabledReason={retryBlock ?? undefined} onClick={() => void retry()}>使用原请求重试</Button>}
           {pending.terminal && <Button size="sm" disabled={busy} onClick={clear}>核对完成，准备新变更</Button>}
         </>}>
         {businessStamp(pending.createdAt)}（{zoneLabel()}）提交。原提案：{pending.ticketId ?? "结果待核实"}。批准前当前规则不变。 {audit}
@@ -49,7 +52,22 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
       {message && <Notice tone="progress">{message}</Notice>}
   </>;
   if (channelView) return channelView({ ...controls, recovery, canSubmit,
-    openEditor: () => { if (policy && canSubmit && !pending && !busy && !loading) openDepositEditor(openActionConfirm, policy, controls.submit); },
+    openEditor: () => {
+      if (!policy || !canSubmit || pending || busy || loading) return;
+      const current = depositFields(policy);
+      openDepositEditor(openActionConfirm, policy, { ...current, ...conflictDraft.current }, async (snapshot, reason, form) => {
+        try {
+          await controls.submit(snapshot, reason, form);
+          conflictDraft.current = undefined;
+        } catch (error) {
+          if (!(error instanceof Error && "status" in error && error.status === 409
+            && "backendMessage" in error && error.backendMessage === "CREGIS_DEPOSIT_POLICY_VERSION_CONFLICT")) throw error;
+          conflictDraft.current = Object.fromEntries(Object.entries(form ?? {}).filter(([key, value]) => Number(value) !== Number(current[key])));
+          void refresh();
+          throw new ConfirmReadConflict(undefined, displayAdminError(error));
+        }
+      });
+    },
   });
   const toD8 = (row: string) => reach("/finance/channels", "finance_d1_read")
     ? <Link className="rd-link" href={financeChannelHref("usdt-deposit", row)} prefetch={false}>去通道管理 →</Link> : undefined;
@@ -74,12 +92,18 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
   </Panel>;
 }
 
-function openDepositEditor(openActionConfirm: DCtx["openActionConfirm"], current: Policy, submit: ReturnType<typeof useCregisDepositPolicy>["submit"]) {
+function depositFields(policy: Policy): Record<string, string> {
+  return { min: String(Number(policy.minDepositUsdt)), fee: policy.feeUsdt, confirmations: String(policy.confirmations) };
+}
+
+function openDepositEditor(openActionConfirm: DCtx["openActionConfirm"], current: Policy, draft: Record<string, string>,
+  submit: ReturnType<typeof useCregisDepositPolicy>["submit"]) {
     const minText = String(Number(current.minDepositUsdt));
     openActionConfirm({ briefKind: "config", action: "提交 USDT BEP20 / ERC20 / TRC20 共同充值规则", title: "调整共同充值规则", confirmLabel: "提交审批",
       effect: <StatusTag tone="progress" filled>超级管理员批准后生效</StatusTag>,
       detail: `当前：最低 ${amountDisplay(current.minDepositUsdt)} USDT；手续费 ${amountDisplay(current.feeUsdt)} USDT；确认数 ${current.confirmations}；版本 ${current.version}。提交后需审批，批准前不生效。`,
       completionCopy: APPROVAL_TEXT,
+      getPendingBusinessValue: () => draft,
       reasonMin: 10, reasonMax: 200,
       businessForm: { kind: "multi-field", requireAnyChange: true,
         feedback: (form) => {

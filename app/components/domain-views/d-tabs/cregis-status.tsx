@@ -19,7 +19,7 @@ import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { exceptionId, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
-import { cregisTrc20ReplayBlock, needsCregisReplayTarget, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
+import { cregisTrc20ReplayBlock, needsCregisReplayTarget, trc20ReplayReason, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
 import { recoveryNext } from "@/lib/admin/recovery-next";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import type { OperatorBriefKind } from "../design-kit";
@@ -1325,18 +1325,6 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       {...drawerReview} report={data} canManage={canManage} adminId={session?.adminId} busy={busy} readBlock={readBlock}
       onClose={() => setReview(null)} confirm={confirmCommand} approval={approval} />}
   </>;
-}
-
-/** TRC20 挡住的原请求：写它会做什么、为什么只能核对。下一步由恢复面板按状态补在后面（OP-93、OP-126）。 */
-function trc20ReplayReason(record: { path: string; body: string }, restriction: string) {
-  const route = record.path.split("?")[0];
-  const decision = route.startsWith("/cregis/switch-cases/");
-  const approve = decision || exceptionObject(JSON.parse(record.body || "{}")).action === "APPROVE";
-  const what = route === "/cregis/addresses/provision" ? "原请求会补一个 TRC20 收款地址"
-    : `原请求会${approve ? "复核通过" : "提交"}打开 TRC20 ${route.startsWith("/cregis/switch-cases") ? "充值" : "自动资金流程"}的提案`;
-  return restriction === TRC20_CLOSED ? `${what}，TRC20 ${TRC20_CLOSED}，不能按原操作重试`
-    : decision ? "读不到原提案，核对不了这次复核会不会打开 TRC20 充值，暂不能按原操作重试"
-      : "TRC20 自动资金流程的设置读不到或已经变了，核对不了原请求会不会打开它，暂不能按原操作重试";
 }
 
 /** 写请求的名字，按路径认，不露路径（D1-A09）。 */

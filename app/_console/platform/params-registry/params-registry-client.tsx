@@ -262,11 +262,22 @@ export function PlatformParamsRegistry() {
   const channelTarget = (row: A5RegistryRow): { href: string; read: string } | undefined => {
     if (!["/finance/channels", "/finance/payout-vnd"].includes(row.ownerRoute)) return undefined;
     const key = row.canonicalKey;
+    const d1Channel = (section: string, target?: string) => ({ href: financeChannelHref(section, target), read: "finance_d1_read" });
     if (key === "finance.topup.channel.vietqr.enabled")
-      return { href: financeChannelHref("bank-topup", "topup-switch"), read: "finance_d1_read" };
+      return d1Channel("bank-topup", "topup-switch");
+    if (key === "finance.topup.channel.vietqr.per_tx_limit_usd")
+      return d1Channel("bank-topup", "topup-limit");
     if (key === "finance.purchase.payment.hdpay-bank.operator-enabled")
-      return { href: financeChannelHref("bank-order", "order-switch"), read: "finance_d1_read" };
-    if (key === "finance.payout.vnd.operator-enabled" || key.startsWith("finance.payout_vnd."))
+      return d1Channel("bank-order", "order-switch");
+    if (key === "finance.purchase.payment.policy.hdpay-bank")
+      return d1Channel("bank-order", "order-fees");
+    if (key === "finance.purchase.payment.policy.usdt")
+      return d1Channel("usdt-order");
+    const depositNet = /^finance\.cregis\.deposit\.(bep20|erc20|trc20)\.enabled$/.exec(key)?.[1];
+    if (depositNet) return d1Channel("usdt-switches", "cregis-" + depositNet.toUpperCase());
+    if (key === "finance.cregis.payout.enabled") return d1Channel("usdt-switches", "cregis-payout");
+    if (key === "finance.cregis.deposit.policy") return d1Channel("usdt-deposit");
+    if (row.ownerRoute === "/finance/payout-vnd" || key === "finance.payout.vnd.operator-enabled" || key.startsWith("finance.payout_vnd."))
       return { href: financeChannelHref("bank-withdraw"), read: "finance_d7_read" };
     const network = /^withdrawal\.(bep20|erc20|trc20)\.enabled$/.exec(key)?.[1];
     const withdrawalRow = network ? "withdraw-" + network.toUpperCase()
@@ -282,7 +293,8 @@ export function PlatformParamsRegistry() {
     const href = channel?.href ?? row.ownerRoute;
     const path = href.split(/[?#]/, 1)[0];
     if (!findByPath(path)) return <Cell title={name} main={name} sub="这一页还没有上线" />;
-    if (!reach(href, channel?.read)) return <Cell title={name} main={name} sub="你的账号进不去这一页" />;
+    if (path === "/finance/channels" && !channel || !reach(href, channel?.read))
+      return <Cell title={name} main={name} sub="你的账号进不去这一页" />;
     return (
       <Cell title={name} main={<Link className="rd-link a5-owner" href={href} prefetch={false} aria-label={ownerLinkAccessibleName(row)}>{name}</Link>}
         sub={row.canonicalKey === CONTINUITY_RETIRED_KEY ? "去那里只能查看" : undefined} />

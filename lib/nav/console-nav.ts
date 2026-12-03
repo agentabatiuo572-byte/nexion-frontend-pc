@@ -8,7 +8,7 @@
  * 路径用可读英文 slug(/finance/withdrawals),id(A1–L5)仅作展示 + verify 标签。
  * status: flagship=高保真已建 · scaffold=规格就绪待开发 · planned=规格撰写中。
  */
-import { D5_MENU_NAME, D6_MENU_NAME } from "./console-nav-labels";
+import { D5_MENU_NAME, D6_MENU_NAME, D7_MENU_NAME } from "./console-nav-labels";
 import type { LucideIcon } from "lucide-react";
 import {
   Settings,
@@ -132,6 +132,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "D4", name: "账本与账单核对", path: "/finance/ledger", prdAnchor: "D4", batch: "V1", status: "flagship" },
       { id: "D5", name: D5_MENU_NAME, path: "/finance/params", prdAnchor: "D5", batch: "V1", status: "flagship" },
       { id: "D6", name: D6_MENU_NAME, path: "/finance/fx-rate", prdAnchor: "D6", batch: "V1", status: "flagship" },
+      { id: "D7", name: D7_MENU_NAME, path: "/finance/payout-vnd", prdAnchor: "D7", batch: "V1", status: "flagship" },
       { id: "D8", name: "通道管理", path: "/finance/channels", prdAnchor: "D8", batch: "V1", status: "flagship" },
     ],
   },
@@ -489,6 +490,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     const staticOrder = new Map(domain.l2.map((item, index) => [item.id, index]));
     const l2 = domain.l2
       .filter((item) => item.id !== "M6" && allowed.has(item.id.toUpperCase()) && !readOnlyConfig.has(item.id)
+        && (item.id !== "D7" || snapshot.authorities?.includes("finance_d7_read") && (explicit !== undefined || nodes.has("D7")))
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "L5" || canReadL5)
