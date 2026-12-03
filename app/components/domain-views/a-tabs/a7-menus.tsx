@@ -915,6 +915,8 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   const [routePath, setRoutePath] = useState(initial?.routePath ?? originalRoute);
   /** 页面地址框里正在打的字；没在打字时为 null，框里显示已选页面。 */
   const [routeTyping, setRouteTyping] = useState<string | null>(null);
+  /** 离开过页面地址框，或点过被拦的「下一步」：之后地址不合格就写在字段下（OP-15 刚打开不报，离开后报）。 */
+  const [routeLeft, setRouteLeft] = useState(false);
   const [icon, setIcon] = useState(initial?.icon ?? existing?.icon ?? "");
   const [sortOrder, setSortOrder] = useState(initial?.sortOrder ?? existing?.sortOrder ?? 0);
   const [status, setStatus] = useState(initial?.status ?? existing?.status ?? 1);
@@ -933,6 +935,8 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   const routeProblem = isChild ? submenuRouteProblem(normalized.routePath, isCreate ? normalized.parentCode : existingParent?.menuCode,
     existing?.menuCode ?? normalized.menuCode, existing?.routePath) : undefined;
   const routeMismatch = routeProblem?.kind === "mismatch" ? routeProblem.message : undefined;
+  // 新建或改了地址而地址还不合格时，「下一步」不可点，原因写在按钮提示里（OP-126）；地址没动的旧记录 routeProblem 为空，不拦。
+  const routeBlock = routeProblem ? (routeProblem.kind === "unlisted" ? "先选一个已上线的页面" : "先改好页面地址") : undefined;
   const staleKept = isChild && !routeChanged && Boolean(originalRoute) && !ONLINE_PAGES.has(originalRoute);
   const noChanges = existing && isChild && !routeProblem && !hasMenuEdits(existing, normalized);
 
@@ -989,7 +993,8 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
       explain="填好后点「下一步：确认」，在确认框里核对并填理由。保存后直接生效，不走审批。"
       onClose={onClose}
       footer={<Decision others={<Button variant="secondary" onClick={onClose}>取消</Button>}
-        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeMismatch ? "先改好页面地址" : noChanges ? "还没有改动" : undefined} onClick={submit}>下一步：确认</Button>} />}
+        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeBlock ?? (noChanges ? "还没有改动" : undefined)}
+          onBlockedClick={() => setRouteLeft(true)} onClick={submit}>下一步：确认</Button>} />}
     >
       <div className="a7-form">
         <Field label="菜单标识" required={isCreate} hint={isCreate ? "最长 64 位" : "不能修改"} help={isCreate ? "大写字母开头，只用大写字母、数字和下划线。" : undefined} error={err("code")}
@@ -1007,9 +1012,10 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
           </Field>
         )}
         {isChild ? (
-          <Field label="页面地址" required error={err("route") ?? routeMismatch} explain={PAGE_PICK_HELP}>
+          <Field label="页面地址" required error={err("route") ?? (routeLeft && routeProblem?.kind === "unlisted" ? routeProblem.message : undefined) ?? routeMismatch} explain={PAGE_PICK_HELP}>
             {/* 框里显示的是已选页面时，点进去先全选，打字就替换它（同 H3「去完成」）。 */}
             {(control) => <><div
+              onBlur={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setRouteLeft(true); }}
               onFocus={(event) => { if (routeTyping === null && event.target instanceof HTMLInputElement) event.target.select(); }}
               onClick={(event) => { if (routeTyping === null && event.target instanceof HTMLInputElement) event.target.select(); }}>
               <SearchSelect {...control} aria-label="页面地址" aria-required placeholder="搜索页面名称、编号或地址"
