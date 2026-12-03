@@ -5,7 +5,7 @@ import { ArrowLeft, Bot, History, Layers3, PackageCheck, RefreshCw, Smartphone }
 import { BlockState, Button, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
-import { APP_VERSION_RETRY_READ_BLOCKED, APP_VERSION_WRITE_BLOCKED, canReplayAppVersionWrite, eligibleArtifacts, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, releaseAppVersionWrite, requestUpdates, sendAppVersionWrite, targetPolicies, useAppVersionWriteBusy, type Action, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Snapshot } from "@/lib/admin/app-updates-client";
+import { APP_VERSION_RETRY_READ_BLOCKED, APP_VERSION_WRITE_BLOCKED, canReplayAppVersionWrite, eligibleArtifacts, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, releaseAppVersionWrite, requestUpdates, sendAppVersionWrite, targetPolicies, useAppVersionWriteBusy, type Action, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Snapshot, type VersionWriteTargets } from "@/lib/admin/app-updates-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
 import { RecoveryPanel, TechInfo, recoveryTitle } from "../recovery-panel";
@@ -23,6 +23,22 @@ const platformKeys = Object.keys(platforms) as Platform[];
 function stage(state: Snapshot) {
   if (state.restoring) return `恢复策略 · ${stageNames[state.status]}`;
   return state.status === "idle" && state.live ? "已发布" : stageNames[state.status];
+}
+
+function recoveryTargetFacts(targets: VersionWriteTargets | undefined) {
+  if (!targets) return [];
+  if (Array.isArray(targets)) {
+    return targets.map(target => ({ key: target.updateType, name: versionTargetName(target), value: versionTargetRule(target) }));
+  }
+  return (["package", "resource"] as const).map(kind => {
+    const result = targets[kind];
+    const name = kind === "package" ? "官方整包" : "日常更新";
+    if (result.effect === "inactive") return { key: kind, name, value: "继续停用更新提示" };
+    const version = versionTargetName(result.target);
+    const value = result.effect === "stop" ? `${version} 的更新提示将停用`
+      : `${result.effect === "keep" ? "保留" : "恢复至"} ${version} · ${versionTargetRule(result.target)}`;
+    return { key: kind, name, value };
+  });
 }
 
 function Preview({ state, language }: { state: PlatformUpdates; language: Language }) {
@@ -223,8 +239,11 @@ export function AppVersionManager() {
   const state = records[platform];
   const canRetry = !!pending && canReplayAppVersionWrite(session, pending);
   const replayReadBlock = loading ? "正在读取该平台的版本记录，请稍候。" : !isPlatformReadReady(platform) ? APP_VERSION_RETRY_READ_BLOCKED : undefined;
-  const targetSummary = pending?.targets === undefined ? "原目标版本未记录"
-    : pending.targets.length ? pending.targets.map(target => `${versionTargetName(target)} · ${versionTargetRule(target)}`).join("、") : "恢复后停止显示更新提示";
+  const targets = pending?.targets;
+  const targetFacts = recoveryTargetFacts(targets);
+  const targetSummary = targets === undefined ? "原目标版本未记录" : Array.isArray(targets)
+    ? targetFacts.map(({ name, value }) => `${name} · ${value}`).join("、") || "恢复后停止显示更新提示"
+    : `发布恢复策略后，${targetFacts.map(({ name, value }) => `${name} ${value}`).join("，")}`;
   const onSaved = (value: PlatformUpdates) => setRecords(old => ({ ...old, [value.platform]: value }));
   const blockedReason = pending ? APP_VERSION_WRITE_BLOCKED : busy ? "正在提交，请稍候。" : undefined;
 
@@ -277,7 +296,7 @@ export function AppVersionManager() {
           {pending.replayRejection && <Button size="sm" onClick={() => setReleasing(pending)}>核实后解除</Button>}</>,
         detail: <Facts>
           {pending.body.reason && <Fact k="操作理由">{pending.body.reason}</Fact>}
-          {pending.targets?.map(target => <Fact key={target.updateType} k={versionTargetName(target)}>{versionTargetRule(target)}</Fact>)}
+          {targetFacts.map(({ key, name, value }) => <Fact key={key} k={name}>{value}</Fact>)}
         </Facts>,
         note: feedback?.commandKey === pending.commandKey ? feedback.message : pending.replayRejection,
         tech: <TechInfo commandKey={pending.commandKey} />,
