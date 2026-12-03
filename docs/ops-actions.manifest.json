@@ -3532,10 +3532,35 @@
       "view": "a-tabs/a7-menus.tsx",
       "batch": "done",
       "actionEvidence": {
+        "a7-require-super-admin": {
+          "sources": [
+            {"type": "pc-runtime", "file": "lib/admin/session-role.ts", "positivePatterns": ["^const BUILTIN_ROLE_ALIASES: Record<string, string> = \\{\\r?\\n[ \\t]*SUPER_ADMIN: \"superadmin\","]},
+            {"type": "pc-runtime", "file": "lib/admin/auth-client.ts", "positivePatterns": [
+              "^[ \\t]*role: normalizeAdminRole\\(payload\\.session\\.roleCode \\|\\| payload\\.session\\.role\\),",
+              "^[ \\t]*const legacySuperAdmin = roleCode === undefined && effectiveMenus === undefined\\r?\\n[ \\t]*&& effectiveMenuNodes === undefined && menuCodes === undefined && role === \"superadmin\";\\r?\\n[ \\t]*if \\(\\(result\\.session\\.role === \"superadmin\" \\|\\| result\\.session\\.role === \"super\"\\)\\r?\\n[ \\t]*&& roleCode !== \"SUPER_ADMIN\" && !legacySuperAdmin\\) result\\.session\\.role = \"auditor\";\\r?\\n[ \\t]*return result;[ \\t]*\\r?$"
+            ]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": [
+              "^[ \\t]*const role = useAdminAuth\\(\\(s\\) => s\\.session\\?\\.role \\?\\? s\\.role\\);\\r?\\n[ \\t]*const authorities = useAdminAuth\\(\\(s\\) => s\\.session\\?\\.authorities \\?\\? \\[\\]\\);\\r?\\n[ \\t]*const isSuperAdmin = role === \"super\" \\|\\| role === \"superadmin\";[ \\t]*\\r?$",
+              "^[ \\t]*actions=\\{isSuperAdmin \\? <Button\\b[^>\\r\\n]*\\bonClick=\\{\\(\\) => setMode\\(\\{ kind: \"create\" \\}\\)\\}>[^\\r\\n]*</Button> : undefined\\}",
+              "^[ \\t]*<NodeDetail node=\\{selected\\.node\\} parent=\\{selected\\.parent\\} canWrite=\\{canWrite\\} isSuperAdmin=\\{isSuperAdmin\\}[^\\r\\n]*\\r?\\n[ \\t]*writeReason=\\{nodeReason\\}\\r?\\n[ \\t]*onCreate=\\{\\(\\) => setMode\\(\\{ kind: \"create\", parent: selected\\.node \\}\\)\\}\\r?\\n[ \\t]*onEdit=\\{\\(\\) => setMode\\(\\{ kind: \"update\", node: selected\\.node \\}\\)\\}\\r?\\n[ \\t]*onDelete=\\{\\(\\) => openDelete\\(selected\\.node, selected\\.parent\\)\\} />[ \\t]*\\r?$",
+              "^[ \\t]*const isDomain = node\\.parentId == null;",
+              "^[ \\t]*\\{\\(!isDomain \\|\\| isSuperAdmin\\) && <Button\\b[^>\\r\\n]*\\bonClick=\\{onEdit\\}>[^\\r\\n]*</Button>\\}",
+              "^[ \\t]*\\{isSuperAdmin && <>\\r?\\n[ \\t]*<Button\\b[^>\\r\\n]*\\bonClick=\\{onDelete\\}>[^\\r\\n]*</Button>[ \\t]*\\r?$",
+              "^[ \\t]*<MenuFormDrawer\\r?\\n[ \\t]*mode=\\{mode\\}\\r?\\n[ \\t]*tree=\\{tree\\}\\r?\\n[ \\t]*isSuperAdmin=\\{isSuperAdmin\\}[ \\t]*\\r?$",
+              "^[ \\t]*if \\(isSuperAdmin\\) parentChoices\\.unshift\\(\\{ value: \"\", label: \"[^\"\\r\\n]+\" \\}\\);",
+              "^[ \\t]*options=\\{parentChoices\\} /\\>\\}",
+              "^[ \\t]*const isSuper = session\\.role === \"super\" \\|\\| session\\.role === \"superadmin\";\\r?\\n[ \\t]*if \\(original && \\(!session\\.authorities\\.includes\\(\"platform_a7_write\"\\) \\|\\| \\(a7RequiresSuperAdmin\\(original\\) && !isSuper\\)\\)\\) throw new Error\\(\"RBAC_OPERATION_FORBIDDEN\"\\);[ \\t]*\\r?$",
+              "^[ \\t]*setConfirmReq\\(\\{ \\.\\.\\.view, blockedReason, initialReason: draft\\?\\.reason, getRecord, run: async \\(reason\\) => \\{\\r?\\n[ \\t]*try \\{\\r?\\n[ \\t]*requireActor\\(original\\);[ \\t]*\\r?$"
+            ]},
+            {"type": "pc-runtime", "file": "lib/admin/a6a7-mutations.ts", "positivePatterns": [
+              "^[ \\t]*export function a7RequiresSuperAdmin\\(original: Original\\) \\{\\r?\\n[ \\t]*if \\(original\\.kind === \"a7-create\"\\) return !original\\.input\\.parentCode\\?\\.trim\\(\\);\\r?\\n[ \\t]*if \\(original\\.kind === \"a7-update\"\\) return original\\.node\\.parentId == null;\\r?\\n[ \\t]*return original\\.kind === \"a7-delete\";\\r?\\n[ \\t]*\\}[ \\t]*\\r?$"
+            ]}
+          ]
+        },
         "a7-create": {
           "sources": [
             {"type": "pc-runtime", "file": "app/_console/platform/menus/page.tsx", "positivePatterns": ["return <A7Menus />;"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": ["onClick=\\{\\(\\) => setMode\\(\\{ kind: \"create\" \\}\\)\\}", "\\? \\{ kind: \"a7-create\", input: payload", "await commands\\.send\\(saved, retry\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": ["onClick=\\{\\(\\) => setMode\\(\\{ kind: \"create\" \\}\\)\\}", "\\? \\{ kind: \"a7-create\", input: payload", "^[ \\t]*const record = saved;\\r?\\n[ \\t]*try \\{\\r?\\n[ \\t]*await sendRecoveredDraft\\(\\(\\) => commands\\.send\\(record, retry\\),"]},
             {"type": "pc-runtime", "file": "lib/admin/a6a7-mutations.ts", "positivePatterns": ["case \"a7-create\": return \\{ path: \"/menus\", method: \"POST\"", "await guardedFetch\\(`/api/admin/platform\\$\\{request\\.path\\}`, \\{ method: request\\.method, body: record\\.body"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/platform/web/OpsPlatformMenuController.java", "positivePatterns": ["@PostMapping\\s+"]}
           ]
@@ -3543,7 +3568,7 @@
         "a7-update": {
           "sources": [
             {"type": "pc-runtime", "file": "app/_console/platform/menus/page.tsx", "positivePatterns": ["return <A7Menus />;"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": ["onEdit=\\{\\(\\) => setMode\\(\\{ kind: \"update\", node: selected\\.node \\}\\)\\}", ": \\{ kind: \"a7-update\", node: submittedMode\\.node, input: payload", "await commands\\.send\\(saved, retry\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": ["onEdit=\\{\\(\\) => setMode\\(\\{ kind: \"update\", node: selected\\.node \\}\\)\\}", ": \\{ kind: \"a7-update\", node: submittedMode\\.node, input: payload", "^[ \\t]*const record = saved;\\r?\\n[ \\t]*try \\{\\r?\\n[ \\t]*await sendRecoveredDraft\\(\\(\\) => commands\\.send\\(record, retry\\),"]},
             {"type": "pc-runtime", "file": "lib/admin/a6a7-mutations.ts", "positivePatterns": ["case \"a7-update\": return \\{ path: `/menus/\\$\\{original\\.node\\.id\\}`, method: \"PATCH\"", "await guardedFetch\\(`/api/admin/platform\\$\\{request\\.path\\}`, \\{ method: request\\.method, body: record\\.body"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/platform/web/OpsPlatformMenuController.java", "positivePatterns": ["@PatchMapping\\(\"/\\{menuId\\}\"\\)"]}
           ]
@@ -3551,7 +3576,7 @@
         "a7-delete": {
           "sources": [
             {"type": "pc-runtime", "file": "app/_console/platform/menus/page.tsx", "positivePatterns": ["return <A7Menus />;"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": ["onDelete=\\{\\(\\) => openDelete\\(selected\\.node, selected\\.parent\\)\\}", "openOperation\\(\\{ kind: \"a7-delete\", node: n, parent \\}", "await commands\\.send\\(saved, retry\\)"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a7-menus.tsx", "positivePatterns": ["onDelete=\\{\\(\\) => openDelete\\(selected\\.node, selected\\.parent\\)\\}", "openOperation\\(\\{ kind: \"a7-delete\", node: n, parent \\}", "^[ \\t]*const record = saved;\\r?\\n[ \\t]*try \\{\\r?\\n[ \\t]*await sendRecoveredDraft\\(\\(\\) => commands\\.send\\(record, retry\\),"]},
             {"type": "pc-runtime", "file": "lib/admin/a6a7-mutations.ts", "positivePatterns": ["case \"a7-delete\": return \\{ path: `/menus/\\$\\{original\\.node\\.id\\}`, method: \"DELETE\"", "await guardedFetch\\(`/api/admin/platform\\$\\{request\\.path\\}`, \\{ method: request\\.method, body: record\\.body"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/platform/web/OpsPlatformMenuController.java", "positivePatterns": ["@DeleteMapping\\(\"/\\{menuId\\}\"\\)"]}
           ]
