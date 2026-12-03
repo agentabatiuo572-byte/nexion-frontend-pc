@@ -110,11 +110,19 @@ const issueName = (issue: { code: string; kind: string }) => ISSUE_NAME[issue.co
 const approvalValue = (value: string) => (value.replace(/\bNEX\b/g, "UVT").replace(/ · published · /g, " 在线 · ").replace(/ · draft · /g, " 草稿 · ").replace(/ · ready · /g, " 草稿 · ").replace(/ · archived · /g, " 已下架 · "));
 const msgStatus = (status?: string) => MSG_STATUS[status ?? ""] ?? { text: "状态未知", tone: "warn" as StateTone };
 const langValue = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, lang: Lang) => message[lang] ?? "";
-/** 存三语草稿、保存修复的确认框：改了的语言列前后值，没改的收进折叠（OP-49、VS-103）。两边都按提交时的语言补齐、去掉首尾空白再比，和编辑抽屉判断「没有改动」同一口径。 */
+/**
+ * 存三语草稿、保存修复的确认框：改了的语言列前后值，没改的收进折叠（OP-49、VS-103）。
+ * 「现在」写存着的值，「改后」写实际提交的值（选填语言空白时用英语补）；改没改按两边补齐后再比，和编辑抽屉判断「没有改动」同一口径。
+ */
 const copyDiffRows = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, form: Pick<CopyEditor, "zh" | "en" | "vi">, required: readonly OperatingLanguageCode[]): DiffRow[] => {
-  const stored = mapSingleContentText({ zh: langValue(message, "zh"), en: langValue(message, "en"), vi: langValue(message, "vi") }, required, "submit");
+  const stored = { zh: langValue(message, "zh"), en: langValue(message, "en"), vi: langValue(message, "vi") };
+  const filled = mapSingleContentText(stored, required, "submit");
   const submitted = mapSingleContentText(form, required, "submit");
-  return LANGS.map(({ key, label }) => ({ key, label, before: trimStoredContent(stored[key]) || "—", after: trimStoredContent(submitted[key]) || "—" }));
+  return LANGS.map(({ key, label }) => {
+    const now = trimStoredContent(stored[key]) || "—";
+    const same = trimStoredContent(filled[key]) === trimStoredContent(submitted[key]);
+    return { key, label, before: now, after: same ? now : trimStoredContent(submitted[key]) || "—" };
+  });
 };
 const missingLangs = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, required: readonly OperatingLanguageCode[]) =>
   LANGS.filter((item) => required.includes(item.key) && !i6HasCopyText(langValue(message, item.key)));
@@ -1187,7 +1195,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       confirmLabel: "保存草稿",
       facts: <div className="rd-stack">
         <Facts><Fact k="文案键">{selectedMessage.messageKey}</Fact><Fact k="基于">{selectedMessage.version} · {statusLabel(selectedMessage.status)}</Fact></Facts>
-        <DiffList rows={copyDiffRows(selectedMessage, form, requiredLanguages)} restTitle="其余语言" />
+        <DiffList rows={copyDiffRows(selectedMessage, form, requiredLanguages)} restTitle="其余语言"
+          emptyNote={selectedMessage.status === "archived" ? "三种语言都没改，保存后这条文案回到草稿。" : undefined} />
       </div>,
       amplifies: false,
       run: async (reason) => {
@@ -1269,8 +1278,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       confirmLabel: "回滚",
       facts: <div className="rd-stack">
         <Facts><Fact k="文案键">{message.messageKey}</Fact><Fact k="版本"><Change from={`${message.version}（现在）`} to={`新版本（复制 ${target.version}）`} /></Fact></Facts>
-        <CompareRows beforeLabel={`现在 ${message.version}`} afterLabel={`回滚后（${target.version} 的内容）`}
-          rows={LANGS.map((item) => ({ key: item.key, label: item.label, before: langValue(message, item.key), after: langValue(target, item.key) }))} />
+        <DiffList restTitle="其余语言" rows={LANGS.map(({ key, label }) => ({ key, label,
+          before: trimStoredContent(langValue(message, key)) || "—", after: trimStoredContent(langValue(target, key)) || "—" }))} />
       </div>,
       amplifies: false,
       run: (reason) => runBackend(actions.rollbackI6LocalizedMessage(

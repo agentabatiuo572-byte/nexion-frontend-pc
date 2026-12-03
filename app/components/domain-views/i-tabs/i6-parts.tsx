@@ -134,14 +134,18 @@ export function mapCourseLanguages(form: CourseForm, required: readonly Operatin
 
 /**
  * 改已有课程草稿时改了什么（OP-18、OP-49）：编辑抽屉按它判断有没有改动，确认框按它列前后值，两处同一份。
- * 两边都按提交时的语言补齐、去掉首尾空白再比，没动过的表单一定相同；只列编辑抽屉里能改的项，值用抽屉里的叫法。
+ * 改没改按两边补齐提交时的语言、去掉首尾空白再比，没动过的表单一定相同；「现在」写存着的值，「改后」写实际提交的值。
+ * 只列编辑抽屉里能改的项，值用抽屉里的叫法。
  */
 export function courseDiffRows(spec: CourseSpec, form: CourseForm, required: readonly OperatingLanguageCode[]): DiffRow[] {
-  const before = mapCourseLanguages(courseFormState(spec), required, "submit");
+  const stored = courseFormState(spec);
+  const before = mapCourseLanguages(stored, required, "submit");
   const after = mapCourseLanguages(form, required, "submit");
   const rows: DiffRow[] = [];
-  const add = (key: string, label: string, show: (value: string) => string) =>
-    rows.push({ key, label, before: show(before[key] ?? ""), after: show(after[key] ?? "") });
+  const add = (key: string, label: string, show: (value: string) => string) => {
+    const now = show(stored[key] ?? "");
+    rows.push({ key, label, before: now, after: show(before[key] ?? "") === show(after[key] ?? "") ? now : show(after[key] ?? "") });
+  };
   const text = (value: string) => trimStoredContent(value) || "—";
   const named = (labels: Record<string, string>) => (value: string) => value ? labels[value] ?? value : "—";
   for (const { key, label } of LANGS) {
