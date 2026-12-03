@@ -17,20 +17,51 @@ function assertContains(rel, needles, failures) {
   }
 }
 
-function findActiveSyntax(node, matches) {
+function staticTruthiness(node) {
+  if (ts.isParenthesizedExpression(node)) return staticTruthiness(node.expression);
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) return false;
+  if (ts.isStringLiteralLike(node)) return node.text.length > 0;
+  if (ts.isNumericLiteral(node)) return Number(node.text) !== 0;
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const operand = staticTruthiness(node.operand);
+    return operand === undefined ? undefined : !operand;
+  }
+  if (ts.isBinaryExpression(node)) {
+    const operator = node.operatorToken.kind;
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
+      const shortCircuit = operator === ts.SyntaxKind.BarBarToken;
+      const left = staticTruthiness(node.left);
+      if (left === shortCircuit) return left;
+      const right = staticTruthiness(node.right);
+      if (left !== undefined || right === shortCircuit) return right;
+    }
+  }
+}
+
+function findActiveSyntax(node, matches, rendered = false) {
   if (!node || ts.isFunctionLike(node)) return;
   if (matches(node)) return node;
+  const find = (child) => findActiveSyntax(child, matches, rendered);
   if (ts.isConditionalExpression(node)) {
-    if (node.condition.kind === ts.SyntaxKind.TrueKeyword) return findActiveSyntax(node.whenTrue, matches);
-    if (node.condition.kind === ts.SyntaxKind.FalseKeyword) return findActiveSyntax(node.whenFalse, matches);
+    const condition = staticTruthiness(node.condition);
+    if (condition !== undefined) return find(condition ? node.whenTrue : node.whenFalse);
   }
   if (ts.isIfStatement(node)) {
-    if (node.expression.kind === ts.SyntaxKind.TrueKeyword) return findActiveSyntax(node.thenStatement, matches);
-    if (node.expression.kind === ts.SyntaxKind.FalseKeyword) return findActiveSyntax(node.elseStatement, matches);
+    const condition = staticTruthiness(node.expression);
+    if (condition !== undefined) return find(condition ? node.thenStatement : node.elseStatement);
   }
-  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
-    && node.left.kind === ts.SyntaxKind.FalseKeyword) return;
-  return ts.forEachChild(node, (child) => findActiveSyntax(child, matches));
+  if (ts.isBinaryExpression(node)) {
+    const operator = node.operatorToken.kind;
+    if (operator === ts.SyntaxKind.AmpersandAmpersandToken || operator === ts.SyntaxKind.BarBarToken) {
+      const shortCircuit = operator === ts.SyntaxKind.BarBarToken;
+      // A truthy left operand of && can run a call, but its value cannot render.
+      const left = (!rendered || shortCircuit) ? find(node.left) : undefined;
+      if (left || staticTruthiness(node.left) === shortCircuit) return left;
+      return find(node.right);
+    }
+  }
+  return ts.forEachChild(node, find);
 }
 
 function variableDeclarations(block) {
@@ -69,9 +100,9 @@ const bindings = variableDeclarations(ledgerBody);
 const globalPane = bindings.find((declaration) => declaration.name.getText() === "globalPane")?.initializer;
 const mounted = ledgerBody?.statements.filter(ts.isReturnStatement).some((statement) =>
   findActiveSyntax(statement.expression, (node) => ts.isConditionalExpression(node)
-    && node.condition.getText() === 'tab === "all"' && node.whenTrue.getText() === "globalPane"));
+    && node.condition.getText() === 'tab === "all"' && node.whenTrue.getText() === "globalPane", true));
 const globalPager = findActiveSyntax(globalPane, (node) =>
-  (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText() === "Pager");
+  (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText() === "Pager", true);
 const pagerProp = (name) => globalPager?.attributes.properties.find((prop) =>
   ts.isJsxAttribute(prop) && prop.name.getText() === name)?.initializer;
 const label = pagerProp("label");
