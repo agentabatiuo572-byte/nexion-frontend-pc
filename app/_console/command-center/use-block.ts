@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { B0ReadError } from "@/lib/admin/b0-client";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 
@@ -22,9 +21,8 @@ export function useBlock<T>(load: () => Promise<T>, enabled: boolean, refreshKey
       (data) => { if (id === latest.current) setState({ data, error: null, loading: false }); },
       (cause: unknown) => {
         if (id !== latest.current) return;
-        const denied = isPermissionDenied(cause)
-          || cause instanceof B0ReadError && cause.httpStatus === 403 && !cause.reasonCode;
-        if (denied) announcePermissionDenied();
+        const denied = isPermissionDenied(cause);
+        if (denied) announcePermissionDenied({ silent: true });
         setState({ data: null, error: displayAdminReadError(cause), denied, loading: false });
       },
     );

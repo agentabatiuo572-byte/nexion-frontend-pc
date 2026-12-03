@@ -5,6 +5,7 @@ import type { BusinessFormSpec, BusinessFormValue, CoverageSnapshot, EditSpec, I
 import type { ToastKind } from "@/lib/store/ui";
 
 export type ActionConfirmReq = {
+  permissionDeniedDetail?: string;
   returnFocus?: () => HTMLElement | null;
   initialReason?: string;
   initialRejection?: ConfirmReadConflict | PendingConfirmRejected;
@@ -148,6 +149,7 @@ export type KCtx = {
   actions: KRiskActions;
   contentLoading: boolean;
   contentError: string | null;
+  k3ReadDenied: boolean;
   reloadKRisk: (query?: KRiskOverviewQuery) => Promise<MultiAccountOverview | void>;
   refreshK4Scoring: (query?: K4PaginationQuery) => Promise<ScoringOverview | void>;
 };

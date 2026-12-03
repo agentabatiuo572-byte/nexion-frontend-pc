@@ -12,7 +12,7 @@ import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { businessClock, businessStamp, businessZoneText } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied, missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { TASK_CLASSES, TASK_CLASS_LABELS } from "@/lib/admin/task-classes";
@@ -421,14 +421,15 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
     } catch (error) {
       const code = error instanceof TaskPoolApiError ? error.reasonCode : "";
       if (isPermissionDenied(error)) {
-        // Losing permission cannot establish what happened to a stored command.
+        // 首发被拒没有执行；重试被拒不能说明原操作的结果。
+        if (!retry) e2Commands.forget(record.fingerprint, record.commandKey);
         syncPending();
         setOutcomes(old => { const next = { ...old }; delete next[record.commandKey]; return next; });
         setRejected(old => old.filter(key => key !== record.commandKey));
         afterEditorLeave.current = null;
         if (edit) setEditor(null);
         else setDialog(null);
-        announcePermissionDenied();
+        announcePermissionDenied(missingPermissionText("任务池编辑"));
         return;
       }
       const explicit = isExplicitRejection(error) && code !== "TASK_POOL_IDEMPOTENCY_CONFLICT" && !code.startsWith("IDEMPOTENCY_");

@@ -4,12 +4,13 @@
  * F2 团队奖励设置的共用小件：层名、取值、示例金额、七层对比图、本页确认框。
  * 只排界面：读的数和提交函数都来自外壳 ctx，请求内容和判断照旧。
  */
-import { f2Recovery } from "@/lib/admin/f2-approval";
+import { f2ProposalAuthority, f2Recovery } from "@/lib/admin/f2-approval";
 import { fConfirmRecovery } from "./f-recovery-state";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fProposalEndText } from "./f-release";
 import { useEffect, useRef, type ReactNode } from "react";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
+import { missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import type { FViewCtx } from "./types";
 import { ColumnChart, Explain, Fact, Facts, Change } from "@/app/components/rd";
 import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
@@ -180,6 +181,7 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
   useEffect(() => { if (settled) onClose(); }, [settled, onClose]);
   return (
     <OperationConfirmModal briefKind={spec.briefKind} action={spec.action} title={spec.title} detail={spec.detail}
+      permissionDeniedDetail={missingPermissionText(f2ProposalAuthority(spec.slot) === "network_f2_royalty_rate" ? "团队奖励比例" : "团队奖励规则", "发起审批")}
       amplifies={spec.amplify} coverage={coverage} edit={spec.edit} businessForm={spec.businessForm}
       facts={spec.facts} content={spec.content} statedBrief={spec.statedBrief} effect={spec.effect} icon={spec.icon} className={spec.dialogClassName}
       completionCopy={spec.completionCopy} coverageCheck={spec.coverageCheck} coverageLead={spec.coverageLead}

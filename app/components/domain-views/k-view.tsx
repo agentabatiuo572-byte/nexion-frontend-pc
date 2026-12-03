@@ -11,6 +11,7 @@ import { OperationConfirmModal, useToast } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import { fetchK1MultiAccountOverview, fetchK2ArbitrageOverview, fetchK3WithdrawRuleOverview, fetchK4ScoringOverview, fetchKRiskOverviews, kRiskActions, type KRiskActions, type KRiskData, type KRiskOverviewQuery } from "@/lib/admin/k-client";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { KConfirmModal } from "./k-tabs/k-confirm-modal";
 import { K1MultiAccount } from "./k-tabs/k1-multiaccount";
 import { K2HeaderActions, K2Arbitrage } from "./k-tabs/k2-arbitrage";
@@ -29,7 +30,8 @@ export function KDomainView({ meta }: { meta: DomainViewMeta }) {
   const tab = useMemo(() => FOLD[meta.l2Id] ?? "K1", [meta.l2Id]);
   const [risk, setRisk] = useState<KRiskData>({});
   const [contentLoading, setContentLoading] = useState(true);
-  const [contentError, setContentError] = useState<string | null>(null);
+  const [contentFailure, setContentFailure] = useState<{ message: string; k3ReadDenied: boolean } | null>(null);
+  const contentError = contentFailure?.message ?? null;
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
   const [k2RereadPending, setK2RereadPending] = useState(false);
@@ -64,7 +66,7 @@ export function KDomainView({ meta }: { meta: DomainViewMeta }) {
   const reloadKRisk = useCallback(async (query?: KRiskOverviewQuery) => {
     const sequence = ++requestSequence.current;
     setContentLoading(true);
-    setContentError(null);
+    setContentFailure(null);
     if (query?.withdrawRules || tab === "K3") {
       setRisk((current) => ({ ...current, withdrawRules: undefined }));
     }
@@ -101,7 +103,9 @@ export function KDomainView({ meta }: { meta: DomainViewMeta }) {
         if (sequence === requestSequence.current) setRisk(next);
       }
     } catch (error) {
-      if (sequence === requestSequence.current) setContentError(errorText(error));
+      if (sequence === requestSequence.current) {
+        setContentFailure({ message: errorText(error), k3ReadDenied: tab === "K3" && isPermissionDenied(error) });
+      }
       throw error;
     } finally {
       if (sequence === requestSequence.current) setContentLoading(false);
@@ -135,6 +139,7 @@ export function KDomainView({ meta }: { meta: DomainViewMeta }) {
     actions,
     contentLoading,
     contentError,
+    k3ReadDenied: contentFailure?.k3ReadDenied ?? false,
     reloadKRisk,
     refreshK4Scoring,
   };
@@ -199,6 +204,7 @@ export function KDomainView({ meta }: { meta: DomainViewMeta }) {
           facts={mc.facts}
           coverageLead={mc.coverageLead}
           reasonPlaceholder={mc.reasonPlaceholder}
+          permissionDeniedDetail={mc.permissionDeniedDetail}
           onClose={() => setActionConfirm(null)}
           onConfirm={async (reason, newValue, businessValue) => { await mc.run(reason, newValue, businessValue); setActionConfirm((current) => current === mc ? null : current); }}
         />
