@@ -188,6 +188,8 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const dirty = !!conflict || bannerUploading || limitsFormatInvalid || JSON.stringify(draft) !== JSON.stringify(initialDraft);
     useNavigationLeaveGuard(dirty || saving, ({ resume, cancel, intent }) => {
         if (bannerUploading || saving || exitTarget) { cancel(); return; }
+        // 「角色与每单设置」开着时先关掉再问，模态不叠模态（PG-38、CP-66）：改的值已在草稿里，和点「返回预算与叠加」一样不丢；继续编辑后焦点由弹窗交回打开它的按钮。
+        setLimitsOpen(false);
         setExitTarget({ resume, intent });
     }, { allowOverModal: () => limitsOpen && !exitTarget && !saving });
     const localPreview = promotionPublicText(draft, requiredLanguages, 'submit');
