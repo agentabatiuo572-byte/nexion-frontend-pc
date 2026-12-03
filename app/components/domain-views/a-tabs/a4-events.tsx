@@ -150,6 +150,7 @@ export function A4Events({ ctx }: { ctx: ACtx }) {
   const commands = useA4Commands();
   const discardRecovery = useRecoveryDraftDiscard();
   const [querying, setQuerying] = useState<string | null>(null);
+  const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
   // 清理按原号查到的结论：只用来显示；记录解不解除由 queryA4RetentionCommand 按后端结论决定。
   const [retentionOutcomes, setRetentionOutcomes] = useState<Record<string, FundInvestigationOutcome>>({});
   const [retentionSettled, setRetentionSettled] = useState<{ key: string; label: string; retention: boolean; status: ECommandInvestigation["originalStatus"] }[]>([]);
@@ -1203,6 +1204,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
   const restoreDirectDraft = async (record: A4Command) => {
     if (directEditorBusy.current || !canRetryRecord(record) || commands.find(record.fingerprint)) return;
     const original = record.original;
+    setDraftErrors(all => ({ ...all, [record.commandKey]: "" }));
     try {
       const overview = await fetchA4Overview();
       if (directEditorBusy.current || commands.find(record.fingerprint)) return;
@@ -1229,7 +1231,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         if (current.status !== "DEAD" || current.deliveryStatus !== "DEAD") throw new Error("A4_ORIGINAL_RESULT_MISMATCH");
         redriveAuditedH3DeadEvent(undefined, current, record);
       }
-    } catch (error) { toast(displayAdminError(error)); }
+    } catch (error) { setDraftErrors(all => ({ ...all, [record.commandKey]: `重新确认没有成功：${displayAdminError(error)}` })); }
   };
   // 按原号查到结论的（清理，以及有原请求出处的其余三类）写在这一行；句子和资金页、J2 的定稿一致。
   const canCloseRetention = canInvestigateECommand("platform_a4_read");
@@ -1294,7 +1296,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
   }));
   for (const draft of commands.drafts) recoveryRows.push({
     key: draft.commandKey, name: draft.name, change: draft.change, submittedAt: draft.createdAt,
-    tag: <StatusTag tone="neutral">未执行</StatusTag>,
+    tag: <StatusTag tone="neutral">未执行</StatusTag>, line: draftErrors[draft.commandKey] || undefined,
     actions: <><Button size="sm" disabled={!canRetryRecord(draft) || directEditorBusy.current} onClick={() => void restoreDirectDraft(draft)}>重新确认</Button>
       <Button size="sm" onClick={() => discardRecovery.ask(() => commands.discardDraft(draft))}>放弃这份草稿</Button></>,
   });
