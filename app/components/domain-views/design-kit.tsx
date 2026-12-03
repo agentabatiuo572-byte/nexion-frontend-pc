@@ -7,9 +7,10 @@
  * 跨域跳转用 next/navigation。导航/外壳仍沿用本项目 shell。
  */
 import { businessZone } from "@/lib/admin/business-time";
-import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent } from "react";
+import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AutoGloss } from "@/app/components/kit/gloss";
+import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { announcePermissionDenied, isPermissionDenied, operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-error";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ConfirmReadConflict, PendingConfirmRejected } from "@/lib/admin/h-conflict-review";
@@ -116,14 +117,58 @@ export const CodeTag = ({ tone, title, children }: { tone?: string; title?: stri
   <span className={"code-tag " + (tone || "") + (title ? " has-tip" : "")} data-tip={title || undefined}>{children}</span>
 );
 
-export const Chip = ({ sel, tab, disabled, onClick, children }: { sel?: boolean; tab?: boolean; disabled?: boolean; onClick?: () => void; children: ReactNode }) => {
-  const className = "chip " + (tab ? "tab " : "") + (sel ? "sel" : "");
+/** tab：可点的标签，aria-pressed，给能同时开好几项的筛选和单个开关（CP-62）。radio：互斥组里的一项，外观和 tab 一样，放在 ChipRadioGroup 里。 */
+export const Chip = ({ sel, tab, radio, tabIndex, disabled, onClick, children }: { sel?: boolean; tab?: boolean; radio?: boolean; tabIndex?: number; disabled?: boolean; onClick?: () => void; children: ReactNode }) => {
+  const className = "chip " + (tab || radio ? "tab " : "") + (sel ? "sel" : "");
+  // aria-disabled 让弹窗不把点禁用项算成「填过」（overlay 的 notePick 只认 aria-disabled）。
+  if (radio) return <button type="button" className={className} role="radio" aria-checked={!!sel} aria-disabled={disabled || undefined} tabIndex={tabIndex} disabled={disabled} onClick={onClick}>{children}</button>;
   return tab ? (
     <button type="button" className={className} aria-pressed={!!sel} disabled={disabled} onClick={onClick}>{children}</button>
   ) : (
     <span className={className}>{children}</span>
   );
 };
+
+/**
+ * 只能选一个的几项（CP-59、CP-62）：外观是标签，语义是单选组，组名就是这一项可见的字段名。
+ * Tab 只停一站：选中的那项，没选或选中项不可用时停第一个可用项；方向键、Home、End 在可用项间移动并立即选中，禁用项跳过。
+ * 全部不可用时整组留一个停靠点，读屏走得到（同 rd 的 Segments）。
+ */
+function ChipRadioGroup({ id, label, labelledBy, describedBy, value, options, optionLabels, disabled, isDisabled, onChange }: {
+  id?: string;
+  label?: string;
+  labelledBy?: string;
+  describedBy?: string;
+  value: string;
+  options: readonly string[];
+  optionLabels?: Record<string, ReactNode>;
+  /** 表单锁定：整组不可用。 */
+  disabled?: boolean;
+  isDisabled?: (option: string) => boolean;
+  onChange: (value: string) => void;
+}) {
+  const groupRef = useRef<HTMLDivElement>(null);
+  const selectable = disabled ? [] : options.filter((option) => !isDisabled?.(option));
+  const allDisabled = options.length > 0 && selectable.length === 0;
+  const focusValue = selectable.includes(value) ? value : selectable[0];
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const next = nextTabValue(selectable, value, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    onChange(next);
+    groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[options.indexOf(next)]?.focus();
+  };
+  return (
+    <div ref={groupRef} id={id} className="row wrap" role="radiogroup" aria-label={label} aria-labelledby={labelledBy} aria-describedby={describedBy}
+      aria-disabled={allDisabled || undefined} tabIndex={allDisabled ? 0 : undefined} onKeyDown={onKeyDown} style={{ gap: 8 }}>
+      {options.map((option) => (
+        <Chip key={option} radio sel={value === option} tabIndex={option === focusValue ? 0 : -1} disabled={disabled || isDisabled?.(option)} onClick={() => onChange(option)}>
+          {optionLabels?.[option] ?? option}
+        </Chip>
+      ))}
+    </div>
+  );
+}
 
 export const Badge = ({ tone = "neutral", children }: { tone?: string; children: ReactNode }) => (
   <span className={"badge-s " + tone}>{children}</span>
@@ -4012,6 +4057,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reasonFieldId = useId();
   const comparisonValueId = useId();
   const comparisonUnitId = useId();
+  const optionLegendId = useId();
   const selectionRequestRef = useRef(0);
   // 提交失败的提示在正文最上方：长表单点完底栏按钮后它可能已滚出视野，出现时滚到看得见（已在视野里不动）。
   const submitAlertRef = useRef<HTMLDivElement>(null);
@@ -4037,6 +4083,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const isJ4Command = businessForm?.kind === "sop-authoring" || /应急剧本|应急预案|启动演练|回滚剧本|回滚预案/.test(actionText);
   const kind = spec?.kind ?? "text";
   const opts = spec?.options ?? (kind === "select" || kind === "toggle" ? ["开启", "关闭"] : []);
+  /** 改值这一项可见的字段名，也是选项组的组名。 */
+  const editFieldLabel = readyReview ? "你填的" : spec?.label ?? "改后";
   const decimalDirection = compareEditDecimals(newVal, spec?.current ?? "");
   const directionalAmplifies = typeof spec?.amplifiesWhen === "function"
     ? spec.amplifiesWhen(newVal)
@@ -4465,7 +4513,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             before={readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
             beforeLabel={staleOpenValues ? `${reopened ? "上次读到" : "打开时"}（已被改过）` : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
-            label={readyReview ? "你填的" : spec.label ?? "改后"}
+            label={editFieldLabel}
             size={kind === "number" ? "key" : "body"}
             stack={kind === "text" ? (spec.current?.length ?? 0) > 14 : kind !== "number" && opts.some((o) => { const text = spec.optionLabels?.[o] ?? o; return typeof text !== "string" || text.length > 10; })}
             hint={spec.hint}
@@ -4480,9 +4528,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
               : undefined}
           >
             {(control) => kind === "select" || kind === "toggle" ? (
-              <div id={control.id} className="row wrap" role="group" aria-label="目标新值" aria-describedby={control["aria-describedby"]} style={{ gap: 8 }}>
-                {opts.map((o) => <Chip key={o} tab sel={newVal === o} disabled={formLocked || spec.disabledOptions?.includes(o)} onClick={() => setNewVal(o)}>{spec.optionLabels?.[o] ?? o}</Chip>)}
-              </div>
+              <ChipRadioGroup id={control.id} label={editFieldLabel} describedBy={control["aria-describedby"]} value={newVal} options={opts} optionLabels={spec.optionLabels}
+                disabled={formLocked} isDisabled={(o) => !!spec.disabledOptions?.includes(o)} onChange={setNewVal} />
             ) : <>
               {kind === "number" ? (
                 <RdNumberInput {...control} key={emptyChosen ? "empty" : "value"} aria-label="目标新值" unit={spec.unit} min={spec.min} max={spec.max} step={spec.inputStep ?? spec.step} value={newVal} disabled={formLocked || emptyChosen} aria-invalid={showEditError && !editValueOk && (!!newVal || numberBad) ? true : undefined} onChange={(e) => setNewVal(e.target.value)} onInput={(e) => setNumberBad(e.currentTarget.validity.badInput)} onBlur={() => setEditLeft(true)} />
@@ -4502,11 +4549,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {review && !editConflict && reopened && review.conflictNote()}
       {spec && !(surface && !compareEdit) && (
         <div className={compareEdit ? "field tint" : "field"}>
-          {!compareEdit && <span className="bf-legend">{spec.label ?? "新值"}{spec.current ? <> · 当前 <span className="mono">{spec.optionLabels?.[spec.current] ?? spec.current}</span></> : null}</span>}
+          {!compareEdit && <span id={optionLegendId} className="bf-legend">{spec.label ?? "新值"}{spec.current ? <> · 当前 <span className="mono">{spec.optionLabels?.[spec.current] ?? spec.current}</span></> : null}</span>}
           {kind === "select" || kind === "toggle" ? (
-            <div className="row wrap" style={{ gap: 8 }}>
-              {opts.map((o) => <Chip key={o} tab sel={newVal === o} disabled={formLocked || spec.disabledOptions?.includes(o)} onClick={() => setNewVal(o)}>{spec.optionLabels?.[o] ?? o}</Chip>)}
-            </div>
+            <ChipRadioGroup label={compareEdit ? spec.label ?? "新值" : undefined} labelledBy={compareEdit ? undefined : optionLegendId} value={newVal} options={opts} optionLabels={spec.optionLabels}
+              disabled={formLocked} isDisabled={(o) => !!spec.disabledOptions?.includes(o)} onChange={setNewVal} />
           ) : (
             <div className={compareEdit ? "row wrap" : "row"} style={{ gap: 8, alignItems: "center" }}>
               {compareEdit && <span id={comparisonValueId} className="muted">当前{" "}
