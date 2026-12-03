@@ -28,8 +28,7 @@ assertContains("app/components/domain-views/design-kit.tsx", [
   "data-pagination-max-rows",
 ], failures);
 
-// 2026-08-03 追平 D 域 server-canonical 迁移:d2/d4 分页升级为服务端分页(page/pageSize 状态 + 上一页/下一页 + 服务端总数),
-// 客户端 useDataListPager/DataListPager 形态在这两页退役,改锚服务端分页三件套。
+// D2 服务端分页仍在页内实现。
 assertContains("app/components/domain-views/d-tabs/d2-withdrawals.tsx", [
   "setPageSize",
   "服务端分页总数",
@@ -37,11 +36,28 @@ assertContains("app/components/domain-views/d-tabs/d2-withdrawals.tsx", [
   "下一页",
 ], failures);
 
-assertContains("app/components/domain-views/d-tabs/d4-ledger.tsx", [
-  "setPageSize",
-  "服务端分页",
-  "上一页",
-  "下一页",
+// D4 全平台账单走 ST-08：共享 Pager 更新查询页码。余额核对是 ST-09，本地切片。
+const d4Path = "app/components/domain-views/d-tabs/d4-ledger.tsx";
+const d4 = read(d4Path);
+const globalPane = d4.match(/\bconst globalPane\s*=([\s\S]*?)\n  <\/>;/)?.[1] ?? "";
+const globalPager = globalPane.match(/<Pager\s+label="全平台账单"[\s\S]*?\/\s*>/)?.[0] ?? "";
+if (!/tab === "all"\s*\?\s*globalPane\s*:\s*userPane/.test(d4)
+  || !/\btotal=\{bills\.total\}/.test(globalPager)
+  || !/\bpage=\{page\}/.test(globalPager) || !/\bpageSize=\{pageSize\}/.test(globalPager)) {
+  failures.push(`${d4Path} missing shared Pager using server totals in the all-platform bills tab`);
+}
+const billsEffect = d4.match(/const query: D4BillQuery = \{([^}]+)\};\s*void fetchD4Bills\(query\)[\s\S]*?\n  \}, \[([^\]]+)\]\);/);
+const queryDependencies = billsEffect?.[2].split(",").map((item) => item.trim()) ?? [];
+if (!/\bonPage=\{setPage\}/.test(globalPager)
+  || !/\bconst \[page, setPage\] = useState\(/.test(d4)
+  || !billsEffect || !/\bpageNum:\s*page\s*,/.test(billsEffect[1]) || !/\bpageSize\s*,/.test(billsEffect[1])
+  || !queryDependencies.includes("page") || !queryDependencies.includes("pageSize")) {
+  failures.push(`${d4Path} all-platform bills Pager onPage must trigger fetchD4Bills with the new page`);
+}
+assertContains("app/components/rd/index.ts", ['export { Pager } from "./pager"'], failures);
+assertContains("app/components/rd/pager.tsx", [
+  "onClick={() => onPage(page - 1)}>上一页",
+  "onClick={() => onPage(page + 1)}>下一页",
 ], failures);
 
 assertContains("app/components/domain-views/g-tabs/g1-staking.tsx", [
