@@ -15,7 +15,7 @@ import {
   BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
 } from "@/app/components/rd";
-import { fetchD1TopupOverview, fetchD5WithdrawalParams, financeAdminRequest, loadD1VietQrOverview, updateD1TopupChannelEnabled, updateD1VietQrConfig, type D5Params } from "@/lib/admin/d-client";
+import { fetchD1TopupOverview, fetchD5WithdrawalParams, financeAdminRequest, loadD1VietQrOverview, d1PendingObjectReason, updateD1TopupChannelEnabled, updateD1VietQrConfig, type D5Params } from "@/lib/admin/d-client";
 import { loadPayoutVndConfig } from "@/lib/admin/payout-vnd-client";
 import { derivePayoutVndRates, vndText, type PayoutVndConfig } from "@/lib/admin/payout-vnd-contract";
 import { parseDepositPolicy, type DepositPolicy } from "@/lib/admin/cregis-deposit-policy";
@@ -25,7 +25,7 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchPurchasePaymentPolicy, updatePurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
+import { fetchPurchasePaymentPolicy, pendingPurchasePayments, updatePurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
 import { validPurchaseChannel, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { usdt, withD1Recovery, writeParams } from "./d1-shared";
@@ -197,6 +197,9 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const operator = session?.operator || session?.username || "";
   const [busy, setBusy] = useState(false);
   const busyReason = busy ? "正在提交" : undefined;
+  // 上次结果未知的对象先核对再改，和 D1 原入口同一判断（OP-126）。// D8-E: D8 自己的恢复面板接上后改成「先在本页上方核对」。
+  const d1Locked = (path: string) => busyReason ?? (d1PendingObjectReason(path) ? "这项上次的操作结果还没确认，先到「充值与收款对账」上方核对" : undefined);
+  const feeLocked = busyReason ?? (session?.adminId != null && pendingPurchasePayments(session.adminId).some((row) => row.scope === "policy") ? "上次保存结果未知，先到「充值与收款对账 › 订单付款」上方核对" : undefined);
   // 结果未知时框冻结；原命令记在 d-client 的 D1 待确认存储里（和 D1 页同一份），D1 页上方照常列出恢复入口。
   // D8-E: D8 页上方的恢复面板（查询原操作、按原操作重试）由下一阶段接，接上后这里的 findItem 返回那一条。
   const openD1Confirm = withD1Recovery(ctx.openActionConfirm, () => undefined);
@@ -457,11 +460,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
         <ConfigList label="银行卡 · 充值">
           <ConfigRow name="银行卡充值" effect="App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。"
             value={<SourceValue src={topupSrc}>{() => <ShownTag value={topupSwitch ?? "na"} />}</SourceValue>}
-            action={can("finance_d1_channel_manage") && vietQrChannel ? <RowAction label={vietQrChannel.enabled ? "关闭" : "开启"} disabledReason={busyReason} onClick={() => openTopupToggle(vietQrChannel)} /> : undefined} />
+            action={can("finance_d1_channel_manage") && vietQrChannel ? <RowAction label={vietQrChannel.enabled ? "关闭" : "开启"} disabledReason={d1Locked(`/topup/channels/${encodeURIComponent(vietQrChannel.code)}/enabled`)} onClick={() => openTopupToggle(vietQrChannel)} /> : undefined} />
           <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bank ? (bank.topupReady ? "ready" : "notReady") : null)} />
           <ConfigRow name="单笔上限" when="只对之后的新付款单生效，已下的付款单按原上限。"
             value={<SourceValue src={vietQrSrc}>{(data) => amount(data.config.perTxLimitUsd)}</SourceValue>}
-            action={can("finance_d1_bank_config_manage") && vietQrSrc.state === "ready" ? <RowAction label="调整" disabledReason={busyReason} onClick={() => openPerTxLimit(vietQrSrc.data.config)} /> : undefined} />
+            action={can("finance_d1_bank_config_manage") && vietQrSrc.state === "ready" ? <RowAction label="调整" disabledReason={d1Locked("/vietqr/config")} onClick={() => openPerTxLimit(vietQrSrc.data.config)} /> : undefined} />
           <ConfigRow name="最低充值金额" note="在「银行卡 · 订单付款」的付款费用里设置，和 USDT 充值规则无关。"
             value={<SourceValue src={purchaseSrc}>{() => bankFee ? amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
             action={can("finance_d1_fx_manage") ? jumpLink("bank-order", "去调整 →") : undefined} />
@@ -543,7 +546,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
             <ConfigRow name="银行卡付款费用" what="按手续费收取，不收网络费，不需要支付密码。"
               value={<SourceValue src={purchaseSrc}>{() => bankFee ? "手续费比例 " + ratePct(bankFee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(bankFee.channelFeeFixed ?? "0") + " · 最低充值金额 " + amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
               sub={bankFeeMissing ? "用户付款时看不到" : undefined}
-              action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={busyReason} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === "HDPAY_BANK"); if (row) openFeeEdit(purchase, row); }} /> : undefined} />
+              action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={feeLocked} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === "HDPAY_BANK"); if (row) openFeeEdit(purchase, row); }} /> : undefined} />
           </ConfigList>
         </Panel>
       );
@@ -653,7 +656,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
               return <ConfigRow key={net} name={"USDT（" + net + "）"}
                 value={<SourceValue src={purchaseSrc}>{() => fee ? "手续费比例 " + ratePct(fee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(fee.channelFeeFixed ?? "0") + " · 网络费 " + amount(fee.networkConfirmFeeUsdt ?? "0") : <StatusTag tone={net === "TRC20" ? "neutral" : "warn"}>未配置</StatusTag>}</SourceValue>}
                 sub={net === "TRC20" ? "客户端未开放" : undefined}
-                action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={busyReason} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === PAY_METHOD[net]); if (row) openFeeEdit(purchase, row); }} /> : undefined} />;
+                action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={feeLocked} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === PAY_METHOD[net]); if (row) openFeeEdit(purchase, row); }} /> : undefined} />;
             })}
           </ConfigList>
         </div>
