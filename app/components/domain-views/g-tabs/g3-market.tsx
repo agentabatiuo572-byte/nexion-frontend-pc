@@ -73,7 +73,7 @@ type G3ConfirmReq = {
 
 /** Object states use the authoritative GET when present, plus saved unknown commands. */
 export type G3ObjectState = { kind: "unknown" | "approval" | "locked"; detail: ReactNode; verification: "current" | "last-observation"; observedAt: number };
-const TUNING_RULE = "开发环境以外不能人工改上涨概率和直接改现价：直接保存、提交审批和批准都会被拒。";
+const PROBABILITY_TUNING_RULE = "上涨概率仅可在开发环境调整。";
 const FIELD_NAME: Record<G3CurveField, string> = { targetPrice: "目标价", pumpProbability: "上涨概率", volatilityPct: "波动幅度" };
 /** 已停用的三个单独设置（后端 cb7fe037）。七天计划里每天的波动幅度不在内。 */
 const RETIRED_OVERRIDE_NAME = { volatilityPct: "当前波动幅度", oracle: "价格来源", deviationPct: "偏离告警阈值" } as const;
@@ -375,7 +375,7 @@ function G3MarketEditor() {
   const [commandVersion, setCommandVersion] = useState(0);
   const [verifiedApprovals, setVerifiedApprovals] = useState<Record<string, number>>({});
   const [observedStates, setObservedStates] = useState<Partial<Record<string, G3ObjectState>>>({});
-  const [MANUAL_TUNING, setManualTuning] = useState<"unknown" | "forbidden" | "allowed">("unknown");
+  const [environmentBlocks, setEnvironmentBlocks] = useState({ currentPrice: false, pumpProbability: false });
   const [overview, setOverviewState] = useState<G3Overview | null>(null);
   const commandRows = useMemo(() => session ? listG3MarketCommands(session.adminId) : [], [session, commandVersion]);
   const nextRejectionDeadline = Math.min(...commandRows.filter(row => !row.ticketId && row.replayRejection && row.expiresAt > Date.now()).map(row => row.expiresAt));
@@ -416,7 +416,13 @@ function G3MarketEditor() {
   }, []);
   const onCommandFailure = (change: G3MarketChange, failure: unknown) => {
     const code = g3MarketFailureCode(failure);
-    if (code === G3_ENVIRONMENT_FORBIDDEN) setManualTuning("forbidden");
+    if (code === G3_ENVIRONMENT_FORBIDDEN) {
+      if (change.action === "current-price") {
+        setEnvironmentBlocks(blocks => ({ ...blocks, currentPrice: true }));
+      } else if (change.action === "curve-cell" && change.field === "pumpProbability") {
+        setEnvironmentBlocks(blocks => ({ ...blocks, pumpProbability: true }));
+      }
+    }
     if (code === "OBJECT_ALREADY_PENDING" || code === "OBJECT_LOCKED_BY_A2") {
       setObservedStates(states => ({ ...states, [g3MarketObjectKey(change)]: {
         kind: code === "OBJECT_ALREADY_PENDING" ? "approval" : "locked", detail: messageOf(failure), verification: "current", observedAt: Date.now(),
@@ -444,7 +450,14 @@ function G3MarketEditor() {
     setOverviewReadAt(Date.now());
     setOverviewError("");
     if (read.scheduleExecutionRead) setScheduleRead(read.scheduleExecutionRead);
-    if (read.environmentWriteState) setManualTuning(read.environmentWriteState.manualTuningAllowedByEnvironment ? "allowed" : "forbidden");
+    if (read.environmentWriteState) {
+      const { entries, manualTuningAllowedByEnvironment } = read.environmentWriteState;
+      const fallbackBlocked = !manualTuningAllowedByEnvironment;
+      setEnvironmentBlocks({
+        currentPrice: entries.find(entry => entry.operation === "g3_override" && entry.overrideKey === "currentPrice")?.environmentDisabled ?? fallbackBlocked,
+        pumpProbability: entries.find(entry => entry.operation === "g3_curve_update" && entry.field === "pumpProbability")?.environmentDisabled ?? fallbackBlocked,
+      });
+    }
   }, []);
   // 按原请求恢复成功后，手里的概览已经不是那次写入之后的状态；重读成功之前不能拿它当新修改的基准。
   const [rereadPending, setRereadPending] = useState(false);
@@ -711,7 +724,9 @@ function G3MarketEditor() {
         getReadBlockedReason={readBlockedReason}
         readCurrent={readCurrent}
         today={overview?.activeDayIndex} frames={overview?.frames ?? (marketConfirm.action === "curve-cell"
-          ? marketConfirm.expectedFrames.map(frame => ({ dayIndex: frame.dayIndex, targetPrice: Number(frame.targetPrice), pumpProbability: Number(frame.pumpProbability), volatilityPct: Number(frame.volatilityPct) })) : [])} tuning={MANUAL_TUNING}
+          ? marketConfirm.expectedFrames.map(frame => ({ dayIndex: frame.dayIndex, targetPrice: Number(frame.targetPrice), pumpProbability: Number(frame.pumpProbability), volatilityPct: Number(frame.volatilityPct) })) : [])}
+        environmentBlocked={marketConfirm.action === "current-price" ? environmentBlocks.currentPrice
+          : marketConfirm.action === "curve-cell" && marketConfirm.field === "pumpProbability" && environmentBlocks.pumpProbability}
         onStateChange={syncCommands} onFailure={onCommandFailure} onBusy={value => setBusyKey(value ? "market-confirm" : null)}
         onCurrent={() => { setRereadPending(true); void reload(true); }}
         onClose={() => setMarketConfirm(null)}
@@ -897,7 +912,8 @@ function G3MarketEditor() {
     ? { label: "自动推进未配置", detail: "请在「自动按日推进」补充配置。价格查看、修改和暂停仍可使用。", tone: "warn" }
     : deriveG3RuntimeStatus(paused, pinV);
   const ctlVals: Record<string, string> = { schedule: schedV, pin: pinV, loop: loopV };
-  const tuningBlocked = MANUAL_TUNING === "forbidden" ? G3_TUNING_FORBIDDEN : undefined;
+  const probabilityTuningBlocked = environmentBlocks.pumpProbability ? G3_TUNING_FORBIDDEN : undefined;
+  const priceTuningBlocked = environmentBlocks.currentPrice ? G3_TUNING_FORBIDDEN : undefined;
   // 现价和今天计划价对不上时，在现价旁写差多少、为什么。原因只写配置能说明的；说明不了的如实写「后端没给原因」。
   const gap = offPlan ? overview.currentPrice - todayTarget : 0;
   const gapText = offPlan ? `比 D${curDay} 计划价 ${price(todayTarget)} ${gap < 0 ? "低" : "高"} ${Math.abs(gap / todayTarget * 100).toFixed(2)}%` : "";
@@ -1036,7 +1052,7 @@ function G3MarketEditor() {
                   <span className="g3-num">{fieldText(field, frameValue(frame, field))}</span>
                   {field === "volatilityPct"
                     ? hasRecovery(`weekly:D${dayIndex + 1}:${field}`) && <Button size="sm" aria-label={`查询或重试 D${dayIndex + 1} 波动幅度的原操作`} disabledReason={lockReason(`weekly:D${dayIndex + 1}:${field}`)} onClick={() => openCurveCellMc(dayIndex, field)}>查询或重试</Button>
-                    : (allowed(curveAuthority(field)) || hasRecovery(`weekly:D${dayIndex + 1}:${field}`)) && <IconButton data-size="sm" aria-label={`修改 D${dayIndex + 1} ${FIELD_NAME[field]}`} disabledReason={lockReason(`weekly:D${dayIndex + 1}:${field}`) ?? (field === "pumpProbability" && !hasRecovery(`weekly:D${dayIndex + 1}:${field}`) ? tuningBlocked : undefined)} onClick={() => openCurveCellMc(dayIndex, field)}><Pencil size={13} aria-hidden /></IconButton>}
+                    : (allowed(curveAuthority(field)) || hasRecovery(`weekly:D${dayIndex + 1}:${field}`)) && <IconButton data-size="sm" aria-label={`修改 D${dayIndex + 1} ${FIELD_NAME[field]}`} disabledReason={lockReason(`weekly:D${dayIndex + 1}:${field}`) ?? (field === "pumpProbability" && !hasRecovery(`weekly:D${dayIndex + 1}:${field}`) ? probabilityTuningBlocked : undefined)} onClick={() => openCurveCellMc(dayIndex, field)}><Pencil size={13} aria-hidden /></IconButton>}
                 </span>
               </Td>
             );
@@ -1167,12 +1183,11 @@ function G3MarketEditor() {
             what="全站 UVT 现价，用户兑换按它成交"
             when="降低确认后立即发布；提高要另一位超级管理员批准后发布"
             effect="已完成的兑换不变；下次推进时被计划价替换（暂停或固定期间没有固定的到期时间）"
-            note={TUNING_RULE}
             value={<span className="g3-value">{priceMissing ? <StatusTag tone="warn" icon={TriangleAlert}>暂不可用</StatusTag> : `${price(overview.currentPrice)} USDT`}
               <ObjectTag state={OBJECT_STATES.currentPrice} />
-              {MANUAL_TUNING === "forbidden" && <StatusTag tone="neutral" icon={Lock}>当前环境不能改</StatusTag>}</span>}
+              {environmentBlocks.currentPrice && <StatusTag tone="neutral" icon={Lock}>当前环境不能改</StatusTag>}</span>}
             action={allowed("finprod_g3_override_price_write") || hasRecovery("currentPrice") ? (describedBy) => (
-              <Button size="sm" aria-describedby={describedBy} disabledReason={lockReason("currentPrice") ?? (hasRecovery("currentPrice") ? undefined : tuningBlocked ?? priceChangeBlocked)}
+              <Button size="sm" aria-describedby={describedBy} disabledReason={lockReason("currentPrice") ?? (hasRecovery("currentPrice") ? undefined : priceTuningBlocked ?? priceChangeBlocked)}
                 onClick={() => adj("currentPrice", "当前价格", rawValue(overview.currentPrice), "临时改价，下次自动切换时恢复计划值", true)}>调整</Button>
             ) : undefined} />
         </ConfigList>
@@ -1181,8 +1196,8 @@ function G3MarketEditor() {
       <Fold title="目前不生效的参数" icon={CircleHelp} tone="role-other"
         summary={`2 项目前不生效 · ${retiredRows.length + 1} 项已停用，不影响公布价和兑换`}
         explain="上涨概率和初始成本价能保存，但发布价格和兑换都不读它们，已提给技术同事接上或退役。已停用的不能再改。">
-        <div className="g3-subhead">七天上涨概率<span className="g3-subnote">目前不生效</span><Explain label="七天上涨概率" content={<><p>0.35 表示 35%。推进到这一天时写进当天配置；公布价直接用目标价，上涨概率目前不影响公布价。</p><p>提高要另一位超级管理员批准，降低直接保存。</p><p>{TUNING_RULE}</p></>} />
-          {MANUAL_TUNING === "forbidden" && <StatusTag tone="neutral" icon={Lock} explain={G3_TUNING_FORBIDDEN}>当前环境不能改</StatusTag>}</div>
+        <div className="g3-subhead">七天上涨概率<span className="g3-subnote">目前不生效</span><Explain label="七天上涨概率" content={<><p>0.35 表示 35%。推进到这一天时写进当天配置；公布价直接用目标价，上涨概率目前不影响公布价。</p><p>提高要另一位超级管理员批准，降低直接保存。</p><p>{PROBABILITY_TUNING_RULE}</p></>} />
+          {environmentBlocks.pumpProbability && <StatusTag tone="neutral" icon={Lock} explain={PROBABILITY_TUNING_RULE}>当前环境不能改</StatusTag>}</div>
         {weekTable("pumpProbability")}
         <ConfigList label="其他不生效的参数">
           <ConfigRow name="初始成本价" what="UVT 的初始成本价" effect="App 会收到这个值，但现在没有页面显示盈亏；不影响价格和兑换"

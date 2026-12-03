@@ -3094,7 +3094,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   B1_COVERAGE_UNRELIABLE: "当前兑付覆盖率暂时无法可靠计算，系统未放行这项操作。请先到「资金储备与应付款」核对资金数据，恢复后再提交。",
   G3_WEEKLY_CURVE_INVALID: "当前周价格曲线不完整或格式异常，暂时不能保存。请刷新「UVT价格管理」核对七天曲线；仍异常请联系值班人员修复配置后再试。",
   G3_POLICY_APPROVAL_REQUIRED: "这项调整需要另一位有审批权限的超级管理员批准。请关闭弹窗，刷新页面后重新提交审批。",
-  G3_MANUAL_TUNING_FORBIDDEN_IN_PRODUCTION: "没有执行：当前环境不允许人工改现价和上涨概率，这不是账号权限问题，换账号也一样。要调价请改七天计划的目标价。",
+  G3_MANUAL_TUNING_FORBIDDEN_IN_PRODUCTION: "当前环境不允许调整这项设置。",
   G3_STATE_CONFLICT: "这一项或七天计划已经改变，本次没有保存。请重新读取当前配置并核对后再修改。",
   G3_EXPECTED_CURVE_REQUIRED: "缺少提交前的完整七天计划，本次没有保存。请关闭弹窗，重新读取七天计划后再修改。",
   G3_EXPECTED_VALUE_REQUIRED: "缺少这一项的原值，本次没有保存。请关闭弹窗，重新读取当前配置后再修改。",

@@ -13,13 +13,7 @@ import { Fact, Facts, StatusTag } from "@/app/components/rd";
 import { OperationConfirmModal } from "../design-kit";
 import { amountDisplay } from "@/lib/format";
 
-/** 当前环境不允许人工调价时入口和确认框上的话：说清是环境规则，不是账号权限。 */
-export const G3_TUNING_FORBIDDEN = "当前环境不允许人工改现价和上涨概率，这不是账号权限问题，换账号也一样。要调价请改七天计划的目标价。";
-/**
- * 后端拒绝（403 G3_MANUAL_TUNING_FORBIDDEN_IN_PRODUCTION）时确认框里的话，界面已备好、等代码 worker 接：
- * 这条拒绝不能按「没有权限」关框，要留在框里用明确拒绝的红条显示这句，再把页面的 MANUAL_TUNING 置为 forbidden。
- */
-export const G3_TUNING_FORBIDDEN_REJECTED = "没有执行：当前环境不允许人工改现价和上涨概率，这不是账号权限问题，换账号也一样。要调价请改七天计划的目标价。";
+export const G3_TUNING_FORBIDDEN = "当前环境不允许调整这项设置。";
 export const G3_EXPIRED_DIRECT_READ = "原操作已过期，不能重发。请读取当前配置核对，原记录会保留。";
 export const G3_READBACK_NOTE = "已读到当前配置。仅凭现值不能确认原操作结果，原记录继续保留。";
 
@@ -32,10 +26,10 @@ function price(value: number) {
  * 提交、查询原审批单和按原操作重试统一走 executeG3MarketChange，保留原确认框：
  * 标题写动作和对象，标题下是生效方式，事实区随填写的新值说清生效方式、对兑换的影响和后端检查什么。
  */
-export function G3MarketConfirm({ session, epoch, requested, today, frames, tuning, newWriteBlockedReason, getReadBlockedReason, readCurrent, onClose, onDone, onStateChange, onFailure, onBusy, onCurrent }: {
+export function G3MarketConfirm({ session, epoch, requested, today, frames, environmentBlocked, newWriteBlockedReason, getReadBlockedReason, readCurrent, onClose, onDone, onStateChange, onFailure, onBusy, onCurrent }: {
   session: AdminSession; epoch: number; requested: G3ReviewedChange;
   /** 今天是第几天、七天计划与读取提供的环境能力。 */
-  today?: number; frames: G3CurveFrame[]; tuning: "unknown" | "forbidden" | "allowed";
+  today?: number; frames: G3CurveFrame[]; environmentBlocked: boolean;
   newWriteBlockedReason?: string;
   getReadBlockedReason: (change: G3MarketChange, value?: string, forceApproval?: boolean) => string | undefined;
   readCurrent: () => Promise<boolean>;
@@ -68,8 +62,6 @@ export function G3MarketConfirm({ session, epoch, requested, today, frames, tuni
     ? `确认后直接写进计划，推进到 ${day} 时按它发布。`
     : schedule ? "确认后保存，从下一次排程时刻起按新时间推进。"
     : "确认后立即发布新现价。";
-  const restricted = probability || change.action === "current-price";
-
   const effect = probability
     ? <StatusTag tone="neutral" icon={Info} explain="会写进当天配置，但公布价直接用目标价。">目前不生效</StatusTag>
     : change.action === "curve-cell"
@@ -95,7 +87,7 @@ export function G3MarketConfirm({ session, epoch, requested, today, frames, tuni
     if (change.action === "current-price") {
       return <Facts>
         <Fact k="提交时检查">{raising ? "按新价重估兑付覆盖率，低于红线拒绝" : decided ? "现价在你打开后变过就拒绝" : "提高按新价重估覆盖率；降低核对现价未变"}</Fact>
-        <Fact k="环境限制" tone="warn">开发环境以外一律不能直接改现价（含审批）</Fact>
+        {environmentBlocked && <Fact k="环境限制" tone="warn">{G3_TUNING_FORBIDDEN}</Fact>}
       </Facts>;
     }
     return <Facts>
@@ -166,7 +158,7 @@ export function G3MarketConfirm({ session, epoch, requested, today, frames, tuni
       : change.action === "current-price"
         ? { impact: "发布后新的兑换按新价成交，已完成的兑换不变；七天计划不变，下次推进时恢复计划价。", check: "核对新价和生效方式，理由写清为什么要应急改价。" }
         : { impact: "只改自动推进的时间，现价不当场变；同一个 UTC 日期最多推进一次。", check: "核对时刻和时区，理由写清依据或工单号。" }}
-    blockedReason={!pending ? newWriteBlockedReason ?? getReadBlockedReason(change) ?? (tuning === "forbidden" && restricted ? G3_TUNING_FORBIDDEN : undefined) : undefined}
+    blockedReason={!pending ? newWriteBlockedReason ?? getReadBlockedReason(change) ?? (environmentBlocked ? G3_TUNING_FORBIDDEN : undefined) : undefined}
     confirmLabel="确认修改"
     detail={<>
       当前 {before}{unit}。{schedule ? <>填写运行时间与时区，例如「每日 08:30 Asia/Shanghai 自动推进」（北京时间 08:30）。未填时区按 UTC。</> : <>提高走审批，降低直接保存。</>}

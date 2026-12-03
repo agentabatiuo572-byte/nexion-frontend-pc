@@ -275,7 +275,7 @@
 | W04 自动推进时间 | PATCH `/nex/curve/controls/schedule` 原 rawValue；首次走 initial-schedule 审批并携 scheduleRevision | 只配置排程、不当场改价；同一 UTC 日期最多推进一次。支持 `HH:mm ZoneId` 或后端 cron 格式，缺时区按 UTC。 |
 | W05 固定生效日 | PATCH controls/pin，原 expectedValue；提价改走 pin 审批，携 pinRevision | 目标价高于现价时，按拟发布价重估覆盖率并提交双人审批。批准前本次申请不改价格，批准时按当时曲线复核并发布该日目标价。等于或低于现价时直接发布该日目标价并停止自动推进。选不固定只清 pin，现价不变。 |
 | W06 D7 之后 | PATCH controls/loop，原 expectedValue | 保存不改现价；循环则 D7→D1，停在末值则后续推进仍用 D7，不等于 paused。 |
-| W07 应急现价 | PATCH `/nex/overrides/currentPrice` 原 expectedValue；提高走 current-price 审批并携 priceRevision | 仅 dev 允许。降低立即发布，提高批准后发布；七天计划不变，下一次实际发布帧才覆盖。新兑换在后端执行时取价，已完成成交不重算。 |
+| W07 应急现价 | PATCH `/nex/overrides/currentPrice` 原 expectedValue；提高走 current-price 审批并携 priceRevision | dev、prod 允许。降低立即发布，提高批准后发布；七天计划不变，下一次实际发布帧才覆盖。新兑换在后端执行时取价，已完成成交不重算。 |
 | W08 当前波动幅度 | PATCH overrides/volatilityPct，原 expectedValue | 保存配置；下一次 applyFrame 覆盖，目前不影响发布价。 |
 | W09 价格来源 | PATCH overrides/oracle，原协议值内部做市/外部喂价 | 真实超管且业务写权；只保存选项，目前没有外部拉价消费者。 |
 | W10 偏离告警阈值 | PATCH overrides/deviationPct，原 expectedValue | 保存直到再改；目前无比价或告警消费者。 |
