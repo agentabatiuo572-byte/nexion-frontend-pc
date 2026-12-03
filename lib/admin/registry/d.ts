@@ -41,4 +41,9 @@ export const DOMAIN_D: ModuleEntry[] = [
     summary: "设置银行卡提现的报价、手续费和单笔限额。",
     content: PORTED_EMPTY_CONTENT,
   },
+  {
+    path: "/finance/channels",
+    summary: "设置银行卡和 USDT 的充值、提现、订单付款通道。",
+    content: PORTED_EMPTY_CONTENT,
+  },
 ];

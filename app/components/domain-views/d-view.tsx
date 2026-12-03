@@ -13,11 +13,12 @@ import { D4Ledger } from "./d-tabs/d4-ledger";
 import { D5Params } from "./d-tabs/d5-params";
 import { D6Fx } from "./d-tabs/d6-fx";
 import { D7PayoutVnd } from "./d-tabs/d7-payout-vnd";
+import { D8Channels } from "./d-tabs/d8-channels";
 import type { ConfirmReq, DCtx, ActionConfirmReq } from "./d-tabs/types";
 
-const FOLD: Record<string, string> = { D1: "D1", D2: "D2", D3: "D3", D4: "D4", D5: "D5", D6: "D6", D7: "D7" };
+const FOLD: Record<string, string> = { D1: "D1", D2: "D2", D3: "D3", D4: "D4", D5: "D5", D6: "D6", D7: "D7", D8: "D8" };
 /** 已改版的页：包 RdPage，页头由页面自己写。 */
-const REDESIGNED = ["D1", "D2", "D4", "D5", "D6", "D7"];
+const REDESIGNED = ["D1", "D2", "D4", "D5", "D6", "D7", "D8"];
 
 
 export function DDomainView({ meta }: { meta: DomainViewMeta }) {
@@ -47,6 +48,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "D5" && <D5Params ctx={ctx} />}
       {tab === "D6" && <D6Fx ctx={ctx} />}
       {tab === "D7" && <D7PayoutVnd ctx={ctx} />}
+      {tab === "D8" && <D8Channels ctx={ctx} />}
 
       {mc && (
         <OperationConfirmModal key={mc.formKey} briefKind={mc.briefKind}

@@ -133,6 +133,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "D5", name: D5_MENU_NAME, path: "/finance/params", prdAnchor: "D5", batch: "V1", status: "flagship" },
       { id: "D6", name: D6_MENU_NAME, path: "/finance/fx-rate", prdAnchor: "D6", batch: "V1", status: "flagship" },
       { id: "D7", name: D7_MENU_NAME, path: "/finance/payout-vnd", prdAnchor: "D7", batch: "V1", status: "flagship" },
+      { id: "D8", name: "通道管理", path: "/finance/channels", prdAnchor: "D8", batch: "V1", status: "flagship" },
     ],
   },
   {
@@ -539,7 +540,7 @@ export function canAccessResolvedPath(domains: NavDomain[], pathname: string | n
 }
 
 /** 已按改版规范迁移的页面。浅色主题只对这些页的内容区生效，其余页的内容区保持深色，等迁移批次（06 VS-95）。 */
-export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals", "/finance/pool", "/devices/orders", "/growth/trial", "/analytics/kpi", "/analytics/financial", "/analytics/operations", "/analytics/behavior-heatmap", "/risk/multi-account", "/emergency/kill-switch", "/emergency/tamper", "/service/sessions", "/content/disclosures", "/finance/fx-rate", "/finance/payout-vnd", "/finance/recon", "/finance/params", "/finance/ledger", "/users/assets", "/users/search", "/users/actions", "/platform/audit", "/content/copy-ab", "/content/i18n", "/network/commissions", "/platform/rbac",
+export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals", "/finance/pool", "/devices/orders", "/growth/trial", "/analytics/kpi", "/analytics/financial", "/analytics/operations", "/analytics/behavior-heatmap", "/risk/multi-account", "/emergency/kill-switch", "/emergency/tamper", "/service/sessions", "/content/disclosures", "/finance/fx-rate", "/finance/payout-vnd", "/finance/channels", "/finance/recon", "/finance/params", "/finance/ledger", "/users/assets", "/users/search", "/users/actions", "/platform/audit", "/content/copy-ab", "/content/i18n", "/network/commissions", "/platform/rbac",
   "/growth/phase",
   "/content/notifications",
   "/content/trust",
