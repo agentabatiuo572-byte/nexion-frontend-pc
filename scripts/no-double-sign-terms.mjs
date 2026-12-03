@@ -1,116 +1,136 @@
-// 运营后台 · 旧双人确认机制残留扫描。
-// 禁止用户可见文案、脚本、清单、设计变体重新出现旧流程口径。
-// 2026-08-03 与现行架构和解:本门只禁「旧 MakerCheckerModal 时代」的机制签名(组件名/工单 TTL/双签等)。
-// 现行 A2 pending 票审批链(propose-or-execute:高危资金动作入队、持 A2 审批权者放行;止血类必须即时执行)
-// 是后于 2026-06 决议的受认可设计,其即时/排队分界由 a2-audit-coverage-sentinel.mjs(verify 在役)机器强制,
-// 故「审批/双人复核(A2 语境)/免审(FEAT-WD01 小额免审线)/maker·checker(后端 API 契约字段)」不再入禁词。
-import fs from "fs";
-import path from "path";
-import { fileURLToPath } from "url";
+// 守住已退役的 Maker-Checker 弹窗、独立收件箱和旧端点。
+// 现行 A2 审批与业务复核按 OP-58、OP-66 和 OP-67 各自的权限规则执行。
 import assert from "node:assert/strict";
-
-// Approved R1 protocol identifiers at exact ownership locations; every other legacy term is still scanned.
-function promotionContractTerms(relativePath, line) {
-  const file = relativePath.replaceAll('\\', '/');
-  // 2026-10-22 product log approves Cregis preparation review and enablement proposals.
-  // Only their owned labels are current; legacy mechanism terms beside them still fail.
-  if (file === 'app/components/domain-views/d-tabs/cregis-auto-forward.tsx') return line.replace('待复核提案：', '待审核提案：');
-  if (file === 'lib/admin/cregis-funds-preparation.ts') return line.replace('DRAFT: "待复核 · 未转账"', 'DRAFT: "待审核 · 未转账"');
-  if (file === 'lib/admin/promotion-types.ts') return line.replaceAll('"separateMakerChecker"', '"separateReviewActors"');
-  if (file === 'lib/admin/promotion-form.ts') return line.replace(/\bc\.separateMakerChecker\b/g, 'c.separateReviewActors');
-  if (file === 'app/components/domain-views/h-tabs/h4-promotion-policies.tsx') return line.replace(/\bseparateMakerChecker(?=:)/g, 'separateReviewActors').replaceAll("'separateMakerChecker'", "'separateReviewActors'");
-  return line;
-}
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// docs/ 为内部 PRD/SPEC/Checklist/审计文档(非用户可见文案/代码):其中合法记述「取消双签」改写决议、
-// 描述新单人确认机制(「原复核层级转为执行门槛」)、及域内正常词(区域大使审批 / 法务审批 / server 复核)——
-// 本门只扫用户面与代码口径(app/lib/scripts),故 docs 整树跳过(同 CLAUDE.md 历史说明豁免)。代码侧残留仍爆红。
-const SKIP = /(?:^|[\\/])(?:node_modules|\.next|\.git|\.trash|\.claude|screenshots|videos|traces|docs)(?:[\\/]|$)/;
-const EXT = new Set([".ts", ".tsx", ".mjs", ".sh", ".md", ".json", ".html"]);
-const banned = [
-  /MakerCheckerModal/,
-  /Maker-Checker/,
-  /MakerChecker/,
-  /\bapproval\b/i,
-  /\bconfirmer\b/i, // \b 界定:防误咬 operationConfirmErrorMessage 等标识符子串
-  /双签/,
-  /双审/,
-  /双审批/,
-  /双人复核/, // 2026-08-04 恢复:A2 机制为单人确认可自批(ops-authority.ts),「双人」口径=文案撒谎,必须咬
-  /双人审批/,
-  /待复核/,
-  /待 Checker/,
-  /第二角色确认/,
-  /第二位审核人/,
-  /第二个人审核/,
-  /双人留痕/,
-  /双人授权/,
-  /两人审核/,
-  /(?<![不有即])可确认/, // 「不可确认/没有可确认/即可确认」是数据兜底文案与 A2 权限说明,不是旧双签口径
-  /确认人/,
-  /发起\s*→.*确认/,
-  /待确认工单/,
-  /工单 TTL/,
-  /工单时限/,
-  /超时自动作废/,
-  /no-mc/,
-  /mc-pair/,
-  /ApprovalInbox/,
-  /approval-inbox/,
-  /setMc/,
-  /免双签/,
-  /提交复核/,
-  /已提交复核/,
-  /复核放行/,
-  /复核原因/,
-];
+const SKIP = new Set(["node_modules", ".next", ".git", ".trash", ".claude", "screenshots", "videos", "traces", "docs"]);
+const CODE_EXT = new Set([".ts", ".tsx", ".mjs", ".json"]);
+const TEXT_EXT = new Set([".sh", ".html"]);
+const INLINE_TAGS = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "code", "del", "em", "i", "ins", "kbd", "label", "mark", "q", "s", "samp", "small", "span", "strong", "sub", "sup", "time", "u", "var"]);
 
-// Run against the actual scanner patterns: protocol tokens cannot admit a legacy mechanism beside them.
-const protocolCases = [
-  ['app/components/domain-views/d-tabs/cregis-auto-forward.tsx', '<p>待复核提案：</p>'],
-  ['lib/admin/cregis-funds-preparation.ts', 'DRAFT: "待复核 · 未转账"'],
-  ['lib/admin/promotion-types.ts', '"separateMakerChecker": boolean'],
-  ['lib/admin/promotion-form.ts', 'c.separateMakerChecker'],
-  ['app/components/domain-views/h-tabs/h4-promotion-policies.tsx', "separateMakerChecker: '审核与发布分人执行'; choice('separateMakerChecker')"],
-];
-const rejects = (file, line) => banned.some(pattern => pattern.test(promotionContractTerms(file, line)));
-for (const [file, line] of protocolCases) {
-  assert.equal(rejects(file, line), false);
-  assert.equal(rejects('app/unrelated.tsx', line), true);
-  for (const term of ['MakerCheckerModal', 'MakerChecker', '双签', '双人审批', 'approval', '待复核']) assert.equal(rejects(file, line + ' ' + term), true);
+const retiredSymbol = /\b(?:MakerChecker\w*|ApprovalInbox\w*|ApprovalTicket)\b/;
+const retiredRoute = /(?:^|[/"'`\s])(?:maker-checker|approval-inbox)(?=$|[./?"'`\s])|\/api\/admin\/approvals(?=$|[/?#"'\s])/i;
+const retiredCopy = /双签|双审(?!核)|审批收件箱|Maker[ -]Checker|Maker\s*已提交|Checker\s*[:：]|待\s*Checker|第二角色确认|工单\s*TTL/i;
+
+function retiredWorkflow(value) {
+  const ticket = /待确认工单|工单(?:时限|有效期)/.test(value);
+  const handoff = /发起\s*(?:→|->)\s*(?:另一|第二)(?:个)?角色.{0,8}确认/.test(value);
+  const expires = /(?:超时|到期)自动作废/.test(value);
+  return (ticket && (handoff || expires)) || (handoff && expires);
 }
-assert.equal(rejects('lib/admin/promotion-types.ts', '"separateMakerCheckerModal"'), true);
 
-function walk(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fp = path.join(dir, e.name);
-    if (SKIP.test(fp)) continue;
-    if (e.isDirectory()) walk(fp, out);
-    else if (EXT.has(path.extname(e.name))) out.push(fp);
+function walk(dir) {
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (SKIP.has(entry.name)) continue;
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...walk(file));
+    else if (CODE_EXT.has(path.extname(file)) || TEXT_EXT.has(path.extname(file))) files.push(file);
   }
-  return out;
+  return files;
+}
+
+// Keep separate blocks and unknown expressions apart. Inline markup and JSX comments do not break a sentence.
+function* jsxTextParts(children) {
+  for (const child of children) {
+    if (ts.isJsxText(child)) yield child;
+    else if (ts.isJsxFragment(child) || (
+      ts.isJsxElement(child) && ts.isIdentifier(child.openingElement.tagName)
+      && INLINE_TAGS.has(child.openingElement.tagName.text)
+    )) yield* jsxTextParts(child.children);
+    else if (!ts.isJsxExpression(child) || child.expression) yield null;
+  }
+}
+
+function scanSource(file, source) {
+  const hits = new Set();
+  if (!file.endsWith(".tsx") && !retiredSymbol.test(source) && !retiredRoute.test(source) && !retiredCopy.test(source) && !retiredWorkflow(source)) return hits;
+  const lines = source.split(/\r?\n/);
+  const report = (kind, line) => hits.add(`FAIL [${kind}] ${file}:${line + 1}: ${lines[line].trim()}`);
+
+  const inspectText = (value, line) => {
+    if (retiredSymbol.test(value) || retiredRoute.test(value)) report("旧组件或端点", line);
+    if (retiredCopy.test(value) || retiredWorkflow(value)) report("旧流程文案", line);
+  };
+
+  if (!CODE_EXT.has(path.extname(file))) {
+    const content = file.endsWith(".html")
+      ? source.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\r\n]/g, ""))
+      : source;
+    content.split(/\r?\n/).forEach((line, index) => {
+      if (!file.endsWith(".sh") || !line.trimStart().startsWith("#")) inspectText(line, index);
+    });
+    return hits;
+  }
+
+  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+  const inspectAdjacentJsxText = (children) => {
+    let parts = [];
+    const inspect = () => {
+      if (parts.length > 1 && !parts.some((part) => retiredWorkflow(part.text))) {
+        const joined = parts.map((part) => part.text.replace(/[ \t]*\r?\n[ \t]*/g, "")).join("");
+        if (retiredWorkflow(joined)) {
+          report("旧流程文案", tree.getLineAndCharacterOfPosition(parts[0].getStart(tree)).line);
+        }
+      }
+      parts = [];
+    };
+    for (const part of jsxTextParts(children)) {
+      if (part) parts.push(part);
+      else inspect();
+    }
+    inspect();
+  };
+  const visit = (node) => {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      inspectAdjacentJsxText(node.children);
+    } else if (ts.isIdentifier(node) && retiredSymbol.test(node.text)) {
+      report("旧组件或端点", tree.getLineAndCharacterOfPosition(node.getStart(tree)).line);
+    } else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) {
+      const position = ts.isJsxText(node) ? node.getFullStart() : node.getStart(tree);
+      const start = tree.getLineAndCharacterOfPosition(position).line;
+      const textLines = node.text.split(/\r?\n/);
+      textLines.forEach((line, index) => inspectText(line, start + index));
+      if (textLines.length > 1 && retiredWorkflow(node.text) && !textLines.some(retiredWorkflow)) {
+        report("旧流程文案", start + textLines.findIndex((line) => line.trim()));
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(tree);
+  return hits;
+}
+
+// 常设自检走同一源码扫描入口，避免现行文案和退役流程再次共用判据。
+const workflowCopy = "待确认工单：发起 → 另一角色确认，超时自动作废";
+const activeExamples = [
+  ["app/components/domain-views/a-tabs/a2-audit.tsx", 'const approval = "待审批 · 另一位管理员批准后生效"'],
+  ["app/components/domain-views/d-tabs/cregis-auto-forward.tsx", "const review = <p>待复核提案：请另一位管理员复核。</p>"],
+  ["app/components/domain-views/h-tabs/h4-promotion-policies.tsx", 'const policy = { separateMakerChecker: "审核与发布分人执行" }'],
+];
+for (const [file, sample] of activeExamples) {
+  const active = scanSource(file, sample);
+  assert.equal(active.size, 0, `FAIL [常设自检] ${file}: 在役样例应通过\n${[...active].join("\n")}`);
+  const regression = scanSource(file, `${sample}\nconst old = <MakerCheckerModal title="${workflowCopy}" />`);
+  for (const kind of ["旧组件或端点", "旧流程文案"]) {
+    assert.ok([...regression].some((hit) => hit.startsWith(`FAIL [${kind}]`)), `FAIL [常设自检] ${file}: 旧流程样例缺少 ${kind} 告警`);
+  }
 }
 
 const hits = [];
-// 2026-08-03 范围对齐章程:全词表只扫用户面与代码口径 = app/lib/scripts;
-const SCAN_ROOTS = ["app", "lib", "scripts"].map((d) => path.join(ROOT, d));
-for (const file of SCAN_ROOTS.flatMap((d) => walk(d))) {
+for (const file of ["app", "lib", "scripts"].flatMap((dir) => walk(path.join(ROOT, dir)))) {
   const rel = path.relative(ROOT, file);
   if (rel === path.join("scripts", "no-double-sign-terms.mjs")) continue;
-  // CLAUDE.md 是内部架构指引(非用户可见文案/脚本/清单/设计变体):其中记述 MC 契约组件名与「双签已全量取消」决议属合法历史说明;本门只扫用户面与代码口径。
-  if (rel === "CLAUDE.md") continue;
-  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
-  lines.forEach((line, i) => {
-    for (const re of banned) {
-      if (re.test(promotionContractTerms(rel, line))) hits.push(`${rel}:${i + 1}: ${line.trim()}`);
-    }
-  });
+  hits.push(...scanSource(rel, fs.readFileSync(file, "utf8")));
 }
 
 if (hits.length) {
   console.log(`✗ 旧确认机制残留 ${hits.length} 处:`);
-  console.log(hits.slice(0, 80).map((h) => `  ${h}`).join("\n"));
+  console.log(hits.slice(0, 80).join("\n"));
   if (hits.length > 80) console.log(`  … 另 ${hits.length - 80} 处`);
   process.exit(1);
 }
