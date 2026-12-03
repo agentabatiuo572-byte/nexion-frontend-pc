@@ -183,6 +183,9 @@ const forbidden = [
   { file: "app/components/domain-views/i-tabs/i6-i18n.tsx", pattern: /newCrs\s*=\s*\(\)\s*=>\s*\n\s*openConfirm/, reason: "course create must use businessForm" },
   { file: "app/components/domain-views/e-view.tsx", pattern: /const delSku\s*=\s*async[\s\S]{0,260}confirm\(/, reason: "SKU delete must use operation modal with destructive-reason" },
   { file: "app/components/domain-views/e-view.tsx", pattern: /const delTask\s*=\s*async[\s\S]{0,260}confirm\(/, reason: "task down must use operation modal with destructive-reason" },
+  { file: "app/components/domain-views/e-tabs/e2-tasks.tsx", codeOnly: true, pattern: /\bctx\.delTask\s*\(/, reason: "E2 retired catalog delete cannot be mounted" },
+  { file: "app/components/domain-views/e-view.tsx", codeOnly: true, pattern: /\bconst\s+delTask\s*=|\bop\s*:\s*["']task-down["']/, reason: "E2 retired catalog delete cannot open a confirmation" },
+  { file: "app/components/domain-views/e-view.tsx", codeOnly: true, pattern: /\bfindHighOp\(\s*["']e2_task_delete["']\s*\)|\bop\s*:\s*["']e2_task_delete["']/, reason: "E2 retired catalog delete cannot send a write command" },
 ];
 
 const failures = [];
@@ -197,7 +200,8 @@ for (const item of required) {
 }
 
 for (const item of forbidden) {
-  const content = read(item.file);
+  const source = read(item.file);
+  const content = item.codeOnly ? stripComments(source) : source;
   if (item.pattern.test(content)) failures.push({ file: item.file, reason: item.reason });
 }
 
