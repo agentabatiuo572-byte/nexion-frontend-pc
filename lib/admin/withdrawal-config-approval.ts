@@ -840,3 +840,69 @@ export function submitWithdrawalConfigApproval(
 ) {
   return submitConfigApprovalTicket(source, session, values, reason, mode);
 }
+
+export const BANK_WITHDRAW_ENABLE_OP = "d7_payout_vnd_channel_enable";
+const BANK_WITHDRAW_ENABLE_ACTION = "开放银行卡提现";
+const bankWithdrawalSlot = (owner: number) => `D7|${owner}|bank-withdraw-channel`;
+
+export function pendingBankWithdrawalEnable(owner: number) {
+  return attempts.list().find(row => row.fingerprint === bankWithdrawalSlot(owner));
+}
+
+export function canProposeBankWithdrawalEnable(authorities: readonly string[]) {
+  return authorities.includes("finance_d7_channel_toggle") && authorities.includes("platform_a2_proposal_create");
+}
+
+export async function queryBankWithdrawalEnable(owner: number) {
+  const original = pendingBankWithdrawalEnable(owner);
+  if (!original) return null;
+  const ticket = await fetchA2ProposalByKey(original.commandKey, true, "a");
+  if (ticket && (!ticket.mine || ticket.obj !== "current" || ticket.operationCode !== BANK_WITHDRAW_ENABLE_OP)) {
+    throw new A2OutcomeUncertainError("查到的审批单和原申请对不上，请继续核对。", original.commandKey);
+  }
+  if (ticket && ticket.status !== "pending") attempts.forget(original.fingerprint, original.commandKey);
+  return ticket;
+}
+
+export async function submitBankWithdrawalEnable(session: AdminSession, expectedVersion: number, reason: string, missingCommandKey?: string) {
+  const actor = currentRecoveryActor(session.adminId);
+  if (!actor || !canProposeBankWithdrawalEnable(actor.authorities)) throw new Error("当前账号不能提交这项审批。");
+  const slot = bankWithdrawalSlot(session.adminId);
+  const original = pendingBankWithdrawalEnable(session.adminId);
+  if (original && (missingCommandKey !== original.commandKey || isRetryExpired(original) || original.withdrawalSubmissionConfirmed
+      || !attempts.isDurablyStored(slot, original.commandKey))) {
+    throw new Error("请先查询原提案。");
+  }
+  const key = original?.commandKey ?? createA2CommandKey(BANK_WITHDRAW_ENABLE_OP);
+  const proposal = original?.withdrawalRequest ?? {
+    action: BANK_WITHDRAW_ENABLE_ACTION, obj: "current", beforeValue: "关", afterValue: "开",
+    operator: actor.operator || actor.username, operatorRole: roleLabel(actor.role),
+    type: "fund" as const, amplifies: true, sos: false, roleGate: "超管", reason, sourceDomain: "D7",
+    command: { domain: "D", op: BANK_WITHDRAW_ENABLE_OP, params: { values: { enabled: true, expectedValue: false, expectedVersion } } },
+    target: { domain: "D", type: "payout_vnd_channel", id: "current" },
+  };
+  if (original ? !original.withdrawalRequest : !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    throw new Error("开关版本无效，请刷新后再试。");
+  }
+  if (!original) {
+    attempts.remember(slot, key, { input: JSON.stringify(proposal), withdrawalRequest: proposal,
+      commandOrigin: fundCommandOrigin("POST", "/api/admin/platform/audit/operations", "finance_d7_read") });
+    if (!attempts.isDurablyStored(slot, key)) {
+      attempts.forget(slot, key);
+      throw new Error("浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。");
+    }
+  }
+  try {
+    const ticket = await createA2OperationProposal(proposal, key, true);
+    if (!ticket.mine || ticket.obj !== "current" || ticket.operationCode !== BANK_WITHDRAW_ENABLE_OP) {
+      throw new A2OutcomeUncertainError("查到的审批单和原申请对不上，请继续核对。", key);
+    }
+    if (ticket.status === "pending") attempts.updateMetadata(slot, key, { withdrawalSubmissionConfirmed: true });
+    else attempts.forget(slot, key);
+    return ticket;
+  } catch (error) {
+    if (!original && isExplicitRejection(error)) attempts.forget(slot, key);
+    if (isExplicitRejection(error) || isPermissionDenied(error) || isA2OutcomeUncertainError(error)) throw error;
+    throw new A2OutcomeUncertainError("暂时无法查询原审批单。", key);
+  }
+}

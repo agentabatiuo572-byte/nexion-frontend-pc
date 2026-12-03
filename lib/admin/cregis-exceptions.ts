@@ -149,3 +149,115 @@ export async function exceptionCommand(path: string, body: ExceptionRecord, scop
   scope?.assertOwner();
   return exceptionObject(response);
 }
+
+export type NetworkFields = { network?: unknown; chainId?: unknown; chain_id?: unknown };
+export type ExceptionRow = ExceptionRecord & NetworkFields;
+export type FundsNetwork = "BEP20" | "ERC20" | "TRC20";
+export const FUNDS_NETWORKS: FundsNetwork[] = ["BEP20", "ERC20", "TRC20"];
+type NetworkSwitch = { network: FundsNetwork; depositEnabled: boolean; version: number;
+  depositAvailable: boolean; addressAvailable: boolean; depositDisabledReason: string | null };
+export const availabilityText = (reason: string | null) => ({ NETWORK_SWITCH_OFF: "该网络开关已关闭", GLOBAL_SWITCH_OFF: "全局开关已关闭",
+  NOT_CONFIGURED: "接入配置未就绪", RISK_HOLD: "风险暂停，请核对异常与告警", RECONCILIATION_REQUIRED: "需完成资金对账",
+  ADDRESS_POOL_EMPTY: "缺少可分配地址，已有地址按原状态处理", WITHDRAWAL_NETWORK_OFF: "请核对 D5 提现网络许可",
+  SWITCH_OFF: "全局出款开关已关闭", PAYOUT_ASSET_UNAVAILABLE: "收款服务未开通该网络出款",
+  PROVIDER_CAPABILITY_UNAVAILABLE: "暂时无法核实收款服务能力", ADDRESS_ASSET_UNAVAILABLE: "收款服务未开通该网络收款地址",
+  CHAIN_PROOF_UNAVAILABLE: "TRON 节点或收款服务暂时读不到" } as Record<string,string>)[reason ?? ""] ?? (reason ? "状态待核实，请刷新或查看异常" : "可用");
+export type AddressPool = { available: boolean; total: number; unassigned: number; assigned: number; verifying: number; unknown: number; limit: number; reserveTarget?: number; automatic?: boolean; queued?: number; lastError?: string | null; retryAfter?: number | null };
+export type CregisExceptions = {
+  mode: string;
+  depositEnabled: boolean;
+  depositCreditEnabled: boolean;
+  addressPool?: AddressPool;
+  addressPools?: Partial<Record<FundsNetwork, AddressPool>>;
+  networkSwitches?: NetworkSwitch[];
+  networkCapabilities?: Array<{ network: FundsNetwork; configured: boolean; enabled: boolean; disabledReason: string | null }>;
+  providerPayout?: { configured: boolean; enabled: boolean; disabledReason: string | null };
+  provisionGate: { state: string; updatedAt?: string; version?: number; switchReason?: string;
+    assignEnabled?: boolean | number; creditEnabled?: boolean | number; payoutEnabled?: boolean | number };
+  unresolvedExposureUsdt?: number | string;
+  openRiskAlertCount?: number;
+  pendingAcceptedDeliveries?: number;
+  pendingDeliveries: ExceptionRow[];
+  riskAlerts?: ExceptionRow[];
+  reconcileRuns?: ExceptionRow[];
+  reviewCases?: ExceptionRow[];
+  openReviewCaseCount?: number;
+  switchCases?: ExceptionRow[];
+  uncertainAddresses: ExceptionRow[];
+  heldDeposits: ExceptionRow[];
+  failedDeliveries: ExceptionRow[];
+  unattributed: ExceptionRow[];
+  providerMissing: ExceptionRow[];
+};
+
+const EXCEPTION_QUEUES = ["uncertainAddresses", "heldDeposits", "failedDeliveries", "pendingDeliveries", "unattributed", "providerMissing"] as const;
+export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
+  const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
+  if (!Array.isArray(value)) return invalid();
+  return value.map(item => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return invalid();
+    const row = exceptionMakerRecord(item);
+    return { ...row, d1User: parseCregisUser(row, row.userId, invalid, "mark-unreadable") };
+  });
+}
+
+export function parseExceptions(value: unknown): CregisExceptions {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("USDT 资金状态加载不完整，请刷新后再试");
+  const row = value as Record<string, unknown>;
+  const gate = row.provisionGate as Record<string, unknown> | undefined;
+  if (typeof row.mode !== "string" || typeof row.depositEnabled !== "boolean"
+      || typeof row.depositCreditEnabled !== "boolean" || !gate || typeof gate.state !== "string"
+      || EXCEPTION_QUEUES.some((key) => !Array.isArray(row[key]))) throw new Error("USDT 资金状态加载不完整，请刷新后再试");
+  const flags = [gate.assignEnabled, gate.creditEnabled, gate.payoutEnabled];
+  const unavailableGate = ["DISABLED", "MISSING"].includes(gate.state as string)
+    && flags.every((flag) => flag === undefined);
+  if (!unavailableGate && !flags
+      .every((flag) => flag === true || flag === false || flag === 0 || flag === 1)) {
+    throw new Error("USDT 资金开关状态加载不完整，请刷新后再试");
+  }
+  if (row.providerPayout !== undefined) {
+    const payout = row.providerPayout as Record<string, unknown> | null;
+    if (!payout || typeof payout !== "object" || Array.isArray(payout)
+        || typeof payout.configured !== "boolean" || typeof payout.enabled !== "boolean"
+        || !(payout.disabledReason === null || (typeof payout.disabledReason === "string" && payout.disabledReason.length > 0))
+        || (payout.enabled && (!payout.configured || payout.disabledReason !== null || !gate.payoutEnabled))) {
+      throw new Error("链上出款状态加载不完整，请刷新后再试");
+    }
+  }
+  if (row.networkCapabilities !== undefined && (!Array.isArray(row.networkCapabilities)
+      || row.networkCapabilities.some((capability, index, all) => !capability || !FUNDS_NETWORKS.includes(capability.network)
+        || all.findIndex(item => item.network === capability.network) !== index
+        || typeof capability.configured !== "boolean" || typeof capability.enabled !== "boolean"
+        || !(capability.disabledReason === null || typeof capability.disabledReason === "string")
+        || capability.enabled && (!capability.configured || capability.disabledReason !== null || !gate.payoutEnabled)))) {
+    throw new Error("各网络出款状态加载不完整，请刷新后再试");
+  }
+  if (row.networkSwitches !== undefined && (!Array.isArray(row.networkSwitches) || ![2, 3].includes(row.networkSwitches.length)
+      || !["BEP20", "ERC20"].every(network => (row.networkSwitches as NetworkSwitch[]).some(item => item?.network === network))
+      || row.networkSwitches.some((item, index, all) => !item || !FUNDS_NETWORKS.includes(item.network)
+        || all.findIndex(other => other.network === item.network) !== index || !Number.isSafeInteger(item.version) || item.version < 0
+        || [item.depositEnabled, item.depositAvailable, item.addressAvailable].some(value => typeof value !== "boolean")
+        || [item.depositDisabledReason].some(value => value !== null && (typeof value !== "string" || !value))
+        || item.depositAvailable !== (item.depositDisabledReason === null)
+        || item.depositAvailable && !item.depositEnabled)))
+    throw new Error("分网络资金开关加载不完整，请刷新后再试");
+  for (const pool of [row.addressPool, ...(row.addressPools ? Object.values(row.addressPools as Record<string, AddressPool>) : [])].filter(value => value !== undefined) as AddressPool[]) {
+    if (!pool || typeof pool.available !== "boolean" || [pool.total, pool.unassigned, pool.assigned, pool.verifying, pool.unknown, pool.limit]
+      .some((count) => !Number.isSafeInteger(count) || count < 0)
+      || (pool.limit > 0 && pool.total > pool.limit)
+      || pool.unassigned + pool.assigned + pool.verifying + pool.unknown > pool.total) {
+      throw new Error("地址池状态加载不完整，请刷新后再试");
+    }
+  }
+  const data = value as CregisExceptions;
+  if (data.switchCases !== undefined && !Array.isArray(data.switchCases)) {
+    throw new Error("收到的数据不完整，已停止显示");
+  }
+  return {
+    ...data,
+    uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
+    heldDeposits: parseExceptionUserRows(data.heldDeposits),
+    ...(data.reviewCases === undefined ? {} : { reviewCases: parseExceptionUserRows(data.reviewCases) }),
+    ...(data.switchCases === undefined ? {} : { switchCases: data.switchCases.map(exceptionMakerRecord) }),
+  };
+}

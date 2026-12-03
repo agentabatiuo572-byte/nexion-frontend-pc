@@ -35,13 +35,13 @@
     "C3": ["OPS-C-03", "OPS-C-21"],
     "C5": ["OPS-C-18", "OPS-C-37", "OPS-C-38"],
     "C6": ["OPS-C-20"],
-    "D1": ["OPS-D-04", "OPS-D-08", "OPS-D-21", "OPS-D-23", "OPS-D-24", "OPS-D-26", "OPS-D-28", "OPS-D-29", "OPS-D-30"],
+    "D1": ["OPS-D-04", "OPS-D-21", "OPS-D-23", "OPS-D-24", "OPS-D-26", "OPS-D-28", "OPS-D-29", "OPS-D-30"],
     "D2": ["OPS-D-10", "OPS-D-27"],
     "D3": ["OPS-D-09", "OPS-D-15", "OPS-D-25"],
     "D4": ["OPS-D-06"],
     "D5": ["OPS-D-07", "OPS-D-19"],
     "D6": ["OPS-D-20"],
-    "D7": ["OPS-D-18", "OPS-D-22"],
+    "D8": ["OPS-D-07", "OPS-D-08", "OPS-D-16", "OPS-D-17", "OPS-D-18", "OPS-D-22", "OPS-D-31", "OPS-D-32", "OPS-D-33", "OPS-D-34"],
     "E1": ["OPS-E-04", "OPS-E-03", "OPS-E-21"],
     "E2": ["OPS-E-10", "OPS-E-17", "OPS-E-18"],
     "E3": ["OPS-E-11", "OPS-E-19", "OPS-E-20"],
@@ -93,6 +93,10 @@
     "M6": ["OPS-M-31"]
   },
   "actionMounts": {
+    "D8": [
+      {"type": "pc-runtime", "file": "app/components/domain-views/d-view.tsx", "positivePatterns": ["<D8Channels ctx="]},
+      {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["/finance/channels"]}
+    ],
     "A1": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"A1\", [^\\n]+?path: \"/platform/rbac\""]},
       {"type": "pc-runtime", "file": "app/_console/[domain]/[module]/page.tsx", "positivePatterns": ["if \\(PORTED_DOMAINS\\.has\\(match\\.domain\\.code\\) \\|\\| PORTED_MODULES\\.has\\(match\\.l2\\.id\\)\\) \\{\\s*return \\(\\s*<DomainViewSwitch", "l2Id: match\\.l2\\.id"]},
@@ -284,6 +288,70 @@
     ]
   },
   "rows": [
+    {
+      "id": "OPS-D-31",
+      "domain": "D",
+      "object": "银行卡提现准入",
+      "action": "关闭直接写入，开启走审批",
+      "status": "pending",
+      "view": "d-tabs/d8-channels.tsx",
+      "batch": "P1",
+      "restActions": [
+        "updateBankOperatorSwitch",
+        "submitBankWithdrawalEnable"
+      ],
+      "note": "B205 关闭与启用提案已接线；本地授权账号和异人审批恢复仍待验证。保留 D7 技术就绪的共享配置。"
+    },
+    {
+      "id": "OPS-D-32",
+      "domain": "D",
+      "object": "银行卡订单付款准入",
+      "action": "双向写入、按原号查询",
+      "status": "built",
+      "view": "d-tabs/d8-channels.tsx",
+      "batch": "P1",
+      "restActions": [
+        "updateBankOperatorSwitch",
+        "retryBankOperatorCommand"
+      ],
+      "note": "B206 只写独立开关，版本和旧值保护。原回执按写作用域查询。"
+    },
+    {
+      "id": "OPS-D-33",
+      "domain": "D",
+      "object": "订单付款手续费、银行卡充值上限",
+      "action": "更新整行付款费率与 VietQR 单笔上限",
+      "status": "built",
+      "view": "d-tabs/d8-channels.tsx",
+      "batch": "P1",
+      "restActions": [
+        "updatePurchasePaymentPolicy",
+        "updateD1VietQrConfig"
+      ],
+      "actionEvidence": {
+        "updatePurchasePaymentPolicy": {
+          "mount": "D8",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d8-channels.tsx", "positivePatterns": ["updatePurchasePaymentPolicy\\(owner, policy\\.version, \\[input\\], reason\\)"]},
+            {"type": "pc-runtime", "file": "lib/admin/purchase-payment-client.ts", "positivePatterns": ["updatePurchasePaymentPolicy = [^\\n]+submit\\(owner, \"policy\", \"/purchase-payment-policy\", \"PATCH\", \\{ expectedVersion, channels, reason \\}\\)"]}
+          ]
+        }
+      },
+      "note": "付款手续费和最低额共享版本，VietQR 上限沿用 D1 配置命令。"
+    },
+    {
+      "id": "OPS-D-34",
+      "domain": "D",
+      "object": "USDT 收款与出款",
+      "action": "分网、全局出款、紧停与共同充值规则",
+      "status": "pending",
+      "view": "d-tabs/d8-channels.tsx",
+      "batch": "P1",
+      "restActions": [
+        "financeAdminRequest"
+      ],
+      "note": "复用 D1 业务复核与紧停原槽、共同充值规则 A2 原槽；待 PROVIDER 数据核对。"
+    },
     {
       "id": "OPS-M-31",
       "domain": "M",
@@ -1103,12 +1171,22 @@
       "id": "OPS-D-07",
       "domain": "D",
       "object": "提现参数",
-      "action": "调日限次数/余额上限/网络费(D5 owns;操作确认+放松方向B1红线核验)",
+      "action": "D5 额度与时效、D8 USDT 提现网络和费用（共享 CAS，放宽走审批）",
       "status": "built",
       "view": "d-tabs/d5-params.tsx",
       "batch": "P1",
       "note": "D.dailyLimitCount/D.balanceMaxRatio/D.networkFee;日限=次数制(旧金额制 withdrawDailyCapUSD 已废);冷却/提现惩罚费率移 OPS-D-14 只读(H1 派发)",
-      "restAction": "updateD5WithdrawalLimits"
+      "restActions": ["updateD5WithdrawalLimits", "sendD5Tighten"],
+      "actionEvidence": {
+        "updateD5WithdrawalLimits": {
+          "mount": "D8",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d8-channels.tsx", "positivePatterns": ["<D5Params ctx=\\{ctx\\} refreshTick=\\{tick\\} channelView=\\{withD7\\}"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d5-params.tsx", "positivePatterns": ["await sendTighten\\(\\{ label:", "return await sendD5Tighten\\(\\.\\.\\.args\\)"]},
+            {"type": "pc-runtime", "file": "lib/admin/d5-params-commands.ts", "positivePatterns": ["await updateD5WithdrawalLimits\\(record\\.changes, record\\.expectedVersion, record\\.reason, record\\.operator, key, retry\\)"]}
+          ]
+        }
+      }
     },
     {
       "id": "OPS-D-08",
@@ -1116,7 +1194,7 @@
       "object": "充值渠道",
       "action": "启用或停用充值渠道；调整单笔充值上限",
       "status": "built",
-      "view": "d-tabs/d1-recon.tsx",
+      "view": "d-tabs/d8-channels.tsx",
       "batch": "P1",
       "restActions": [
         "updateD1TopupChannelEnabled",
@@ -1125,18 +1203,18 @@
       "note": "当前只管理 vietqr/hdpay 渠道行；最低充值额与付款手续费由订单付款配置管理。",
       "actionEvidence": {
         "updateD1TopupChannelEnabled": {
-          "mount": "D1",
+          "mount": "D8",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d1-recon.tsx", "positivePatterns": ["onClick=\\{\\(\\) => toggleChannel\\(channel\\)\\}", "=> write\\(\\(\\) => updateD1TopupChannelEnabled\\(channel\\.code, !channel\\.enabled, channel\\.enabled, reason, operator\\)", "const stopping = channel\\.enabled;", "<Change from=\\{stopping \\? \"启用\" : \"停用\"\\}"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d8-channels.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openTopupToggle\\(vietQrChannel\\)\\}", "=> writeD1\\(\\(\\) => updateD1TopupChannelEnabled\\(channel\\.code, !channel\\.enabled, channel\\.enabled, reason, operator\\)", "const stopping = channel\\.enabled;", "<Change from=\\{stopping \\? \"开\" : \"关\"\\}"]},
             {"type": "pc-runtime", "file": "lib/admin/d-client.ts", "positivePatterns": ["/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/enabled`, \\{\\s*method: \"PATCH\"", "/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/enabled`, \\{\\s*method: \"PATCH\",\\s*body: JSON\\.stringify\\(\\{ enabled, expectedValue: String\\(expectedValue\\), reason, operator \\}\\)"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/web/OpsFinanceController.java", "positivePatterns": ["@PatchMapping\\(\"/topup/channels/\\{channelCode\\}/enabled\"\\)"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/application/OpsFinanceService.java", "positivePatterns": ["^\\s*String before = configValueForUpdate\\(configKey, String\\.valueOf\\(channel\\.defaultEnabled\\(\\)\\)\\);\\s*\\n[ \\t]*if \\(!sameBoolean\\(before, request\\.expectedValue\\(\\)\\)\\) \\{\\s*\\n[ \\t]*return ApiResult\\.fail\\(OpsErrorCode\\.INVALID_STATE_TRANSITION\\.httpStatus\\(\\), \"CONFIG_VERSION_CONFLICT\"\\);\\s*\\n[ \\t]*\\}\\s*\\n[ \\t]*configFacade\\.upsertAdminValue\\(configKey, String\\.valueOf\\(request\\.enabled\\(\\)\\), \"BOOLEAN\", TOPUP_CONFIG_GROUP, \"D1 topup channel enabled\"\\);"]}
           ]
         },
         "updateD1TopupChannelMax": {
-          "mount": "D1",
+          "mount": "D8",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d1-recon.tsx", "positivePatterns": ["onClick=\\{\\(\\) => updateChannelMax\\(channel\\)\\}", "=> write\\(\\(\\) => updateD1TopupChannelMax\\(channel\\.code, Number\\(value\\), current, reason, operator\\)", "const current = channel\\.maxAmountValue;", "current: String\\(current\\), unit: \"USD\""]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/d-tabs/d8-channels.tsx", "positivePatterns": ["onClick=\\{\\(\\) => updateChannelMax\\(channel\\)\\}", "=> writeD1\\(\\(\\) => updateD1TopupChannelMax\\(channel\\.code, Number\\(value\\), current, reason, operator\\)", "const current = channel\\.maxAmountValue;", "current: String\\(current\\), unit: \"USD\""]},
             {"type": "pc-runtime", "file": "lib/admin/d-client.ts", "positivePatterns": ["/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/max-amount`, \\{\\s*method: \"PATCH\"", "/topup/channels/\\$\\{encodeURIComponent\\(channelCode\\)\\}/max-amount`, \\{\\s*method: \"PATCH\",\\s*body: JSON\\.stringify\\(\\{ numericValue, unit: \"USD\", expectedValue: String\\(expectedValue\\), reason, operator \\}\\)"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/web/OpsFinanceController.java", "positivePatterns": ["@PatchMapping\\(\"/topup/channels/\\{channelCode\\}/max-amount\"\\)"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/finance/application/OpsFinanceService.java", "positivePatterns": ["return updateTopupChannelText\\(channelCode, \"max_amount\", \"D1_TOPUP_CHANNEL_MAX_CHANGED\", idempotencyKey, request\\);", "String before = configValueForUpdate\\(configKey, fallback\\.toPlainString\\(\\)\\);\\s*if \\(!sameDecimal\\(before, request\\.expectedValue\\(\\)\\)\\) \\{\\s*return ApiResult\\.fail\\(OpsErrorCode\\.INVALID_STATE_TRANSITION\\.httpStatus\\(\\), \"CONFIG_VERSION_CONFLICT\"\\);\\s*\\}\\s*BigDecimal next = new BigDecimal\\(value\\.value\\(\\)\\);[\\s\\S]*?configFacade\\.upsertAdminValue\\(configKey, value\\.value\\(\\), \"NUMBER\""]}
@@ -1281,7 +1359,7 @@
       "status": "readonly",
       "view": "d-tabs/d7-payout-vnd.tsx",
       "batch": "done",
-      "reason": "2026-09-16 用户决定取消独立代付通道开关，沿用 HDPay 共享配置；见 docs/changes/2026-09-16-hdpay-shared-config.md。D7 只读展示配置可用状态，旧切换接口返回 410；配置已就绪不等于供应商探测或到账证明。参数写入仍由 OPS-D-18 登记"
+      "reason": "D8 ② 只读展示 HDPay 共享配置可用状态；配置已就绪不等于供应商探测或到账证明。独立准入开关见 OPS-D-31，参数写入见 OPS-D-18"
     },
     {
       "id": "OPS-D-18",
@@ -1289,9 +1367,9 @@
       "object": "法币提现参数(D7)",
       "action": "整组调整 8 项报价/费率/限额参数",
       "status": "built",
-      "view": "d-tabs/d7-payout-vnd.tsx",
+      "view": "d-tabs/d8-channels.tsx",
       "batch": "done",
-      "restAction": "updatePayoutVndConfig",
+      "restActions": ["updatePayoutVndConfig", "sendD7Config"],
       "note": "服务端权威配置已具备整组 CAS、稳定幂等键、操作理由、B1 覆盖率护栏与 A2 审计；可用显式测试银行数据验收，不宣称真实出款供应商已接通"
     },
     {

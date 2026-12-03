@@ -3,6 +3,7 @@
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
+import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
@@ -320,7 +321,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       open={feeFoldOpen} onOpenChange={setFeeOpen}
       explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示这种付款方式免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，付款弹窗里不显示。</p><p>USDT 购买现在都先充值再用余额付，只收充值手续费；USDT 手续费只对以前建的付款单有效。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=D">修改历史</Link> : undefined}>
-      {/* 付款手续费已搬到通道管理 ③、⑦，这里只读（画板 D8-40a）。// D8-E: 到 ③/⑦ 那一行的深链、页头 canWriteAny 去掉 finance_d1_fx_manage 由下一阶段接。 */}
+      {/* D8-40a：付款手续费在 D8 修改。 */}
       {policyLoading && !policy ? <BlockState state="loading" title="正在加载付款手续费…" />
         : policyError ? <BlockState state="error" title="付款手续费加载失败" detail={policyError} onRetry={() => void loadPolicy()} />
           : policy && <ConfigList label="付款手续费">
@@ -331,7 +332,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
               return <ConfigRow key={method} name={methodText[method]}
                 value={!row ? "读不到这个渠道" : !row.configured && !closed ? <StatusTag tone="warn">未配置</StatusTag> : FEE_FIELDS.filter(field => !(field === "networkConfirmFeeUsdt" && method === "HDPAY_BANK")).map(fee).join(" · ")}
                 sub={closed ? TRC20_CLOSED : !row ? "用户付款时看不到；核对部署后刷新" : !row.configured ? "用户付款时看不到" : undefined}
-                action={closed ? undefined : <Link className="rd-link" href={method === "HDPAY_BANK" ? "/finance/channels?tab=bank" : "/finance/channels?tab=usdt"} prefetch={false}>去通道管理调整 →</Link>} />;
+                action={closed || !reach("/finance/channels", "finance_d1_read") ? undefined : <Link className="rd-link" href={method === "HDPAY_BANK" ? financeChannelHref("bank-order", "order-fees") : financeChannelHref("usdt-order", method)} prefetch={false}>去通道管理调整 →</Link>} />;
             })}
           </ConfigList>}
     </Fold>}

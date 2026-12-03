@@ -646,6 +646,10 @@ interface PersistedPendingMutation extends FundCommandRecord {
   relatedObject?: D1RelatedObject;
 }
 
+export const BANK_WITHDRAW_OPERATOR_PATH = "/payout-vnd/channel";
+export const BANK_ORDER_OPERATOR_PATH = "/purchase-payment-policy?section=operator";
+const bankOperatorAuthority = (path: string) => path === BANK_WITHDRAW_OPERATOR_PATH
+  ? "finance_d7_channel_toggle" : path === BANK_ORDER_OPERATOR_PATH ? "finance_d1_channel_manage" : undefined;
 const D1_CREGIS_SWITCH_PATH = /^\/cregis\/(?:switch-cases(?:\/[1-9]\d*\/decision)?|switches\/emergency-off)$/;
 const D1_PREPARATION_WRITE_PATH = /^\/cregis\/funds-preparation\/plans(?:\/[^/]+\/decision)?$/;
 
@@ -670,7 +674,7 @@ const pendingMutations = {
 };
 
 /** D1 的写请求：充值通道、对账核销、银行卡支付、USDT 收款。 */
-const isD1Write = (base: string, path: string) => base === "finance" && /^\/(topup|cregis|vietqr)\//.test(path);
+const isD1Write = (base: string, path: string) => base === "finance" && (/^\/(topup|cregis|vietqr)\//.test(path) || !!bankOperatorAuthority(path));
 
 /**
  * 只开放已逐项核对 origin/test@8e48596d、保留原结果的 Cregis 写接口。
@@ -967,6 +971,32 @@ export async function retryD1PendingCregisSwitchCommand(commandKey: string) {
   });
 }
 
+export function listPendingBankOperatorCommands(): D1PendingCommand[] {
+  return pendingMutations.list().filter(row => row.base === "finance" && row.method === "PATCH" && !!bankOperatorAuthority(row.path));
+}
+
+export async function retryBankOperatorCommand(key: string, missingCommandKey?: string) {
+  const pending = listPendingBankOperatorCommands().find(row => row.commandKey === key);
+  const authority = pending && bankOperatorAuthority(pending.path);
+  if (!pending || !authority || !useAdminAuth.getState().session?.authorities.includes(authority)
+    || !pendingMutations.isDurablyStored(pending.fingerprint, key)) {
+    throw new Error(D1_PENDING_OBJECT_TEXT);
+  }
+  return apiRequest("finance", pending.path, { method: "PATCH", body: pending.body, idempotencyPrefix: "bank-channel",
+    idempotencyKey: key, missingCommandKey });
+}
+
+export function updateBankOperatorSwitch(path: typeof BANK_WITHDRAW_OPERATOR_PATH | typeof BANK_ORDER_OPERATOR_PATH,
+  current: { enabled: boolean; version: number }, reason: string) {
+  const authority = bankOperatorAuthority(path);
+  if (!authority || !useAdminAuth.getState().session?.authorities.includes(authority)
+    || path === BANK_WITHDRAW_OPERATOR_PATH && !current.enabled || !Number.isSafeInteger(current.version) || current.version < 1) {
+    throw new Error("没有修改权限或开关版本无效，请刷新后再试。");
+  }
+  return apiRequest("finance", path, { method: "PATCH", idempotencyPrefix: "bank-channel",
+    body: JSON.stringify({ enabled: !current.enabled, expectedValue: current.enabled, expectedVersion: current.version, reason }) });
+}
+
 function nextId(prefix: string) {
   requestSeq = (requestSeq + 1) % 1_000_000;
   return `${prefix}-${Date.now()}-${requestSeq}`;
@@ -1094,6 +1124,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     headers.set("Idempotency-Key", commandKey);
     if (mutationFingerprint) {
       const previous = pendingMutations.list().find(value => value.commandKey === commandKey);
+      const bankOperator = base === "finance" && method === "PATCH" ? bankOperatorAuthority(path) : undefined;
       const investigationWrite = base === "finance" && (method === "PATCH" && (
         /^\/topup\/channels\/[^/]+\/(?:enabled|fee|min-amount|max-amount)$/.test(path) || path === "/vietqr/config")
         || method === "POST" && (/^\/topup\/reconciliation\/[^/]+\/writeoff$/.test(path)
@@ -1106,7 +1137,10 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
         relatedObject: previous ? previous.relatedObject : init.relatedObject,
         ...(init.preparationNetwork ? { preparationNetwork: init.preparationNetwork } : {}),
         // A retry keeps the first locator, including its absence on legacy records.
-        commandOrigin: previous ? previous.commandOrigin : investigationWrite
+        commandOrigin: previous ? previous.commandOrigin : bankOperator
+          ? { ...fundCommandOrigin("PATCH", `/api/admin/finance${path.split("?")[0]}`, path === BANK_WITHDRAW_OPERATOR_PATH ? "finance_d7_read" : "finance_d1_read"),
+            bankOperator: path === BANK_WITHDRAW_OPERATOR_PATH ? "withdrawal" : "order" }
+          : investigationWrite
           ? fundCommandOrigin(method as "PATCH" | "POST", `/api/admin/finance${path}`, "finance_d1_read") : undefined,
         ...(base === "finance" && method === "POST" && D1_CREGIS_SWITCH_PATH.test(path)
           ? { adminId: useAdminAuth.getState().session?.adminId } : {}),
@@ -1200,6 +1234,12 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     const planNo = path.split("/")[4];
     if (typeof plan?.planNo !== "string" || (planNo && plan.planNo !== planNo)
         || (!legacyReceipt && (plan.preparationNetwork !== network || plan.network !== network))) {
+      throw new DOutcomeUnknownError(commandKey);
+    }
+  }
+  if (base === "finance" && method === "PATCH" && bankOperatorAuthority(path) && commandKey) {
+    const next = result.data as { enabled?: unknown; version?: unknown } | null;
+    if (!next || next.enabled !== body?.enabled || typeof body?.expectedVersion !== "number" || next.version !== body.expectedVersion + 1) {
       throw new DOutcomeUnknownError(commandKey);
     }
   }

@@ -1,34 +1,44 @@
 "use client";
 
-/**
- * D8 通道管理（配置页 PG-46，三个页内页签 PG-31）：银行卡和 USDT 的充值、提现、订单付款通道集中在一页。
- * 这一版只搭界面：搬来的设置用原页面现有的读取函数（D7 loadPayoutVndConfig、D5 fetchD5WithdrawalParams、
- * D1 fetchD1TopupOverview / loadD1VietQrOverview、Cregis /cregis/deposit-policy）。还没有读取的数据在 readPendingSources
- * 一处返回「未提供」（// D8-E:），各状态的界面已按这些字段画好；写入口只摆位置（// D8-dlg:）。读不到来源的值写「未提供」，不写成关闭。
- */
 import "./d8-channels.css";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleHelp, PowerOff, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
 import {
-  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
+  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
 } from "@/app/components/rd";
-import { fetchD1TopupOverview, fetchD5WithdrawalParams, financeAdminRequest, loadD1VietQrOverview, d1PendingObjectReason, updateD1TopupChannelEnabled, updateD1VietQrConfig, type D5Params } from "@/lib/admin/d-client";
-import { loadPayoutVndConfig } from "@/lib/admin/payout-vnd-client";
+import {
+  BANK_ORDER_OPERATOR_PATH, BANK_WITHDRAW_OPERATOR_PATH, D1_PENDING_OBJECT_TEXT,
+  DOutcomeUnknownError, d1PendingObjectReason, fetchD1TopupOverview, financeAdminRequest, listD1PendingCommands, listD1PendingCregisSwitchCommands,
+  listPendingBankOperatorCommands, loadD1VietQrOverview, releaseD1PendingCommand, retryBankOperatorCommand, retryD1PendingCommand,
+  retryD1PendingCregisSwitchCommand, retryD1PendingTopupCommand, updateBankOperatorSwitch, updateD1TopupChannelEnabled, updateD1TopupChannelMax, updateD1VietQrConfig, type D5Params as D5ParamData,
+} from "@/lib/admin/d-client";
 import { derivePayoutVndRates, vndText, type PayoutVndConfig } from "@/lib/admin/payout-vnd-contract";
-import { parseDepositPolicy, type DepositPolicy } from "@/lib/admin/cregis-deposit-policy";
+import { PendingConfirmRejected } from "@/lib/admin/h-conflict-review";
+import { type DepositPolicy } from "@/lib/admin/cregis-deposit-policy";
 import { PAYOUT_VND_HELP } from "@/lib/admin/config-help/d7-payout-vnd";
 import { D5_NETWORK_BLOCK_REASON, D5_NETWORK_BLOCK_UNKNOWN, D5_PARAM_HELP } from "@/lib/admin/config-help/d5-withdrawal";
-import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { fetchA2Overview, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
+import { AUDIT_ACTION_NAMES } from "@/lib/admin/audit-action-names";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchPurchasePaymentPolicy, pendingPurchasePayments, updatePurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
+import { canRetryPurchasePayment, fetchPurchasePaymentPolicy, pendingPurchasePayments, PurchasePaymentApiError, releasePurchasePayment, retryPurchasePayment, updatePurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
 import { validPurchaseChannel, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
-import { usdt, withD1Recovery, writeParams } from "./d1-shared";
+import { PendingNotices, usdt, withD1Recovery, writeParams, type D1PendingItem } from "./d1-shared";
+import { CregisDepositPolicy, type CregisDepositControls } from "./cregis-deposit-policy";
+import { availabilityText, parseExceptions, type CregisExceptions, type ExceptionRow } from "@/lib/admin/cregis-exceptions";
+import { readFinanceChannelOverview, type ChannelField, type FinanceChannelCell } from "@/lib/admin/finance-channel-overview";
+import { canProposeBankWithdrawalEnable, pendingBankWithdrawalEnable, queryBankWithdrawalEnable, submitBankWithdrawalEnable } from "@/lib/admin/withdrawal-config-approval";
+import { canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
+import { useAdvisorScope } from "../advisor-scope";
+import { D5Params, type D5ChannelControls } from "./d5-params";
+import { D7PayoutVnd, type D7ChannelControls } from "./d7-payout-vnd";
 import type { DCtx } from "./types";
 
 type Tab = "overview" | "bank" | "usdt";
@@ -39,32 +49,57 @@ type Sw = "on" | "off";
 /** 开关显示值：紧急停用、风控暂停时和开关原值分开读（方案 2.1、412）。 */
 type Shown = Sw | "killed" | "onPaused" | "riskOff" | "na";
 
-interface PendingReview { id: string; obj: string; from: string; to: string; by: string; mine: boolean; at: string; reason: string }
-interface CregisSwitches {
-  dep: Record<Net, Sw>; payout: Sw; addr: Sw; credit: Sw;
-  /** Cregis 读到的每条网实际开放情况（depositAvailable/addressAvailable 的说明句）。 */
-  avail: Record<Net, string>;
-  kill: { restored: readonly (Net | "payout")[] } | null;
-  risk: { why: string } | null;
-  pending: readonly PendingReview[];
-}
-/** orderReady：总览 bankOrder 的就绪结论。收款服务（AllPay 或 HDPay，按部署配置）未就绪是 provider，越南盾牌价读不到（FX_QUOTE_UNAVAILABLE）是 fx，读不到是 failed。 */
-interface BankSwitches { topupReady: boolean; withdraw: Sw; order: Sw; orderReady: "ready" | "provider" | "fx" | "failed"; withdrawPending: { id: string; by: string; at: string } | null }
-/** receivingProvider：银行卡收款服务商（充值和订单付款共用，按部署配置）。// D8-E: B222 总览读接口 deployment 里返回 HDPAY 或 ALLPAY。 */
-interface Deployment { j1: Sw; cregisMode: string; orderRoute: Sw; purchaseRoute: Sw; publicPayout: Sw; hdPayMode: string; receivingProvider: "HDPAY" | "ALLPAY" }
-interface LogRow { at: string; what: string; why: string; who: string; tone: StateTone; status: string }
-interface PendingSources {
-  cregis: CregisSwitches | null; bank: BankSwitches | null; deployment: Deployment | null;
-  logs: Record<"bank" | "usdt", readonly LogRow[]> | null; recovery: readonly FundRecoveryRow[];
+interface PendingReview { id: string; obj: string; from: string; to: string; by: string; mine: boolean; at: string; reason: string; stale: boolean; trc20Enable: boolean }
+interface LogRow { id: string; at: string; what: string; why: string; who: string; tone: StateTone; status: string }
+
+const switchValue = (value: boolean | number | undefined): Shown =>
+  value === true || value === 1 ? "on" : value === false || value === 0 ? "off" : "na";
+
+function bankSwitch(cell?: FinanceChannelCell) {
+  const source = cell?.operatorSwitch;
+  return source?.state === "KNOWN" && source.version !== undefined && source.version >= 1
+    ? { enabled: source.value, version: source.version } : null;
 }
 
-// D8-E: 这些来源还没有读取：Cregis 开关、紧急停用、风控暂停和页内复核单（cregis-status.tsx 内联读取），
-// B205、B206 开关和银行卡充值就绪（GET /finance/channels/overview），
-// 部署镜像和 J1（同一总览接口的 j1、deployment），修改记录（审计和提案），D7 结果未知（d7-payout-vnd 的本地记录和处理函数）。
-// 接线后在这里返回读到的值；界面已按字段画好。
-function readPendingSources(): PendingSources {
-  return { cregis: null, bank: null, deployment: null, logs: null, recovery: [] };
+function switchCase(row: ExceptionRow, report: CregisExceptions, owner?: number): PendingReview | null {
+  if (row.status !== "MAKER_DONE" || !/^[1-9]\d*$/.test(String(row.id)) || !/^[1-9]\d*$/.test(String(row.makerId))) return null;
+  const network = report.networkSwitches?.find(item => item.network === row.network);
+  if (row.network && !network) return null;
+  const from = switchValue((network ? row.beforeDepositEnabled : row.beforePayoutEnabled) as number | boolean | undefined);
+  const to = switchValue((network ? row.creditEnabled : row.payoutEnabled) as number | boolean | undefined);
+  if (to === "na") return null;
+  const stale = row.expectedVersion !== report.provisionGate.version || !!network && network.version !== row.expectedNetworkVersion;
+  return { id: String(row.id), obj: network ? network.network + " 充值" : "全局链上出款总闸",
+    from: from === "on" ? "开" : from === "off" ? "关" : !network && !stale && report.provisionGate.payoutEnabled !== undefined
+      ? (report.provisionGate.payoutEnabled ? "开" : "关") : "—", to: to === "on" ? "开" : "关",
+    by: row.makerName ?? String(row.makerId), mine: String(row.makerId) === String(owner),
+    at: formatBusinessTimeCompact(typeof row.createdAt === "string" ? row.createdAt : undefined, "—"),
+    reason: typeof row.reason === "string" ? row.reason : "—", stale, trc20Enable: network?.network === "TRC20" && to === "on" };
 }
+
+const LOG_GROUPS = {
+  D1_TOPUP_CHANNEL_STATUS_CHANGED: "bank",
+  D1_TOPUP_CHANNEL_MAX_CHANGED: "bank",
+  VIETQR_CONFIG_UPDATED: "bank",
+  D7_CHANNEL_OPERATOR_UPDATED: "bank",
+  D7_PAYOUT_VND_CONFIG_UPDATED: "bank",
+  PURCHASE_BANK_CHANNEL_OPERATOR_UPDATED: "bank",
+  PURCHASE_PAYMENT_POLICY_UPDATE: "fees",
+  CREGIS_NETWORK_SWITCH_PROPOSED: "usdt",
+  CREGIS_PAYOUT_SWITCH_PROPOSED: "usdt",
+  CREGIS_SWITCH_APPROVE: "usdt",
+  CREGIS_SWITCH_REJECT: "usdt",
+  CREGIS_SWITCH_REJECTED: "usdt",
+  CREGIS_SWITCH_SHARED_RECOVERY: "usdt",
+  CREGIS_SWITCH_EMERGENCY_OFF: "usdt",
+  CREGIS_DEPOSIT_POLICY_UPDATE: "usdt",
+  D5_WITHDRAWAL_PARAM_CHANGED: "usdt",
+} as const;
+const APPROVAL_LOG_GROUPS = {
+  d7_payout_vnd_channel_enable: "bank", d7_payout_vnd_config: "bank",
+  d_cregis_deposit_policy: "usdt",
+} as const;
+const APPROVAL_LOG_ACTIONS = new Set(["A2_OPERATION_PROPOSED", "A2_OPERATION_APPROVED", "A2_OPERATION_REJECTED", "A2_OPERATION_WITHDRAWN", "A2_OPERATION_EXECUTED"]);
 
 const NETS: readonly Net[] = ["BEP20", "ERC20", "TRC20"];
 const TABS: readonly Tab[] = ["overview", "bank", "usdt"];
@@ -91,6 +126,10 @@ const pct = (value: number) => num(value) + "%";
 const ratePct = (value: string) => (value.includes(".") ? value.replace(/\.?0+$/, "") : value) + "%";
 const amount = (value: number | string) => usdt(value) + " USDT";
 const netKey = (net: Net) => net.toLowerCase() as "bep20" | "erc20" | "trc20";
+const CHANNEL_REASON: Record<string, string> = {
+  BANK_ROUTING_IDENTITY_UNVERIFIED: "打款服务未就绪", GLOBAL_SWITCH_OFF: "全局开关已关闭",
+  NOT_CONFIGURED: "接入配置未就绪", RISK_HOLD: "风险暂停，请核对异常与告警",
+};
 const PAY_METHOD: Record<Net, PurchasePaymentMethod> = { BEP20: "CREGIS_USDT_BSC", ERC20: "CREGIS_USDT_ERC20", TRC20: "CREGIS_USDT_TRC20" };
 
 function useSource<T>(allowed: boolean, read: () => Promise<T>, tick: number): [Src<T>, () => void] {
@@ -99,7 +138,7 @@ function useSource<T>(allowed: boolean, read: () => Promise<T>, tick: number): [
   useEffect(() => {
     if (!allowed) { setSrc({ state: "noperm" }); return; }
     let live = true;
-    setSrc((current) => current.state === "ready" ? current : { state: "loading" });
+    setSrc({ state: "loading" });
     read().then((data) => { if (live) setSrc({ state: "ready", data }); }, (error: unknown) => { if (live) setSrc({ state: "failed", error: displayAdminReadError(error) }); });
     return () => { live = false; };
     // read 每次渲染都是新函数；按权限、整页刷新和本块重试重读。
@@ -133,9 +172,7 @@ function SourceValue<T>({ src, children }: { src: Src<T>; children: (data: T) =>
   return <span className="d8-weak">· 无权限</span>;
 }
 
-/** 行上的写入口：只摆位置和样子，打开哪个框由下一项接。 */
 function RowAction({ label, variant = "secondary", size = "sm", disabledReason, onClick }: { label: string; variant?: "primary" | "secondary" | "danger-outline"; size?: "sm" | "md"; disabledReason?: string; onClick?: () => void }) {
-  // 没传 onClick 的入口还没接框（// D8-E: 见各行注释）。
   return <Button size={size} variant={variant} disabledReason={disabledReason} onClick={onClick}>{label}</Button>;
 }
 
@@ -158,59 +195,230 @@ function OverviewCell({ cell, onJump }: { cell: Cell; onJump: (id: string) => vo
 
 export function D8Channels({ ctx }: { ctx: DCtx }) {
   const session = useAdminAuth((state) => state.session);
+  const { d1d2ReadOnly } = useAdvisorScope();
+  const [tick, setTick] = useState(0);
+  const refresh = () => setTick((value) => value + 1);
+  const render = (d5?: D5ChannelControls, d7?: D7ChannelControls) => {
+    const content = (deposit?: CregisDepositControls) => <D8Content ctx={ctx} tick={tick} refreshSources={refresh}
+      d5Controls={d5} d7Controls={d7} depositControls={deposit} />;
+    return !d1d2ReadOnly && session?.authorities.includes("finance_d1_read")
+      ? <CregisDepositPolicy canManage={session.authorities.includes("finance_d1_channel_manage")} openActionConfirm={ctx.openActionConfirm}
+          refreshTick={tick} channelView={content} />
+      : content();
+  };
+  const withD7 = (d5?: D5ChannelControls) => session?.authorities.includes("finance_d7_read")
+    ? <D7PayoutVnd ctx={ctx} refreshTick={tick} channelView={(d7) => render(d5, d7)} />
+    : render(d5);
+  return session?.authorities.includes("finance_d5_read")
+    ? <D5Params ctx={ctx} refreshTick={tick} channelView={withD7} />
+    : withD7();
+}
+
+function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositControls }: {
+  ctx: DCtx;
+  tick: number;
+  refreshSources: () => void;
+  d5Controls?: D5ChannelControls;
+  d7Controls?: D7ChannelControls;
+  depositControls?: CregisDepositControls;
+}) {
+  const session = useAdminAuth((state) => state.session);
   const authorities = useMemo(() => session?.authorities ?? [], [session]);
   const can = useCallback((authority: string) => authorities.includes(authority), [authorities]);
   const reach = useReach();
-  const d1 = can("finance_d1_read"), d5 = can("finance_d5_read"), d7 = can("finance_d7_read");
-  const [tick, setTick] = useState(0);
+  const { d1d2ReadOnly } = useAdvisorScope();
+  const d1 = can("finance_d1_read") && !d1d2ReadOnly, d5 = can("finance_d5_read"), d7 = can("finance_d7_read");
   const [readAt, setReadAt] = useState(() => businessClock(Date.now()));
 
-  const [d7Src, retryD7] = useSource<PayoutVndConfig>(d7, loadPayoutVndConfig, tick);
-  const [d5Src, retryD5] = useSource<D5Params>(d5, fetchD5WithdrawalParams, tick);
+  const d7Src: Src<PayoutVndConfig> = d7Controls?.data ? { state: "ready", data: d7Controls.data }
+    : d7Controls?.loading ? { state: "loading" } : d7Controls ? { state: "failed", error: d7Controls.error ?? "读取失败" } : { state: "noperm" };
+  const d5Src: Src<D5ParamData> = d5Controls?.data ? { state: "ready", data: d5Controls.data }
+    : d5Controls?.loading ? { state: "loading" } : d5Controls ? { state: "failed", error: d5Controls.error } : { state: "noperm" };
   const [topupSrc] = useSource(d1, fetchD1TopupOverview, tick);
   const [vietQrSrc] = useSource(d1, () => loadD1VietQrOverview("inflight"), tick);
-  const [policySrc, retryPolicy] = useSource<DepositPolicy>(d1, async () => parseDepositPolicy(await financeAdminRequest<unknown>("/cregis/deposit-policy")), tick);
-  const [purchaseSrc] = useSource<PurchasePaymentPolicy>(d1, fetchPurchasePaymentPolicy, tick);
-  const { cregis, bank, deployment, logs, recovery } = readPendingSources();
+  const policySrc: Src<DepositPolicy> = !d1 || !depositControls ? { state: "noperm" } : depositControls.policy
+    ? { state: "ready", data: depositControls.policy } : depositControls.loading
+      ? { state: "loading" } : { state: "failed", error: depositControls.error };
+  const [purchaseSrc, retryPurchase] = useSource<PurchasePaymentPolicy>(d1, fetchPurchasePaymentPolicy, tick);
+  const [overviewSrc, retryOverview] = useSource(d1 || d5 || d7, readFinanceChannelOverview, tick);
+  const [cregisSrc, retryCregis] = useSource(d1, async () => parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions")), tick);
+  const overview = overviewSrc.state === "ready" ? overviewSrc.data : null;
+  const cregis = cregisSrc.state === "ready" ? cregisSrc.data : null;
+  const deployment = overview?.deployment;
+  const bankWithdraw = bankSwitch(overview?.rows.BANK?.withdrawal);
+  const bankOrder = bankSwitch(overview?.rows.BANK?.orderPayment);
+  const recovery = d7Controls?.recoveryRows ?? [];
+  const [logsSrc, retryLogs] = useSource(reach("/platform/audit", "platform_a2_read"), async () => {
+    const data = await fetchA2Overview({ domain: "D" });
+    return data.recentLogs;
+  }, tick);
+  const logs: Record<"bank" | "usdt", LogRow[]> | null = logsSrc.state === "ready" ? { bank: [], usdt: [] } : null;
+  if (logs && logsSrc.state === "ready") {
+    for (const row of logsSrc.data) {
+      const group = LOG_GROUPS[row.action as keyof typeof LOG_GROUPS]
+        ?? (APPROVAL_LOG_ACTIONS.has(row.action) ? APPROVAL_LOG_GROUPS[row.operationCode as keyof typeof APPROVAL_LOG_GROUPS] : undefined);
+      if (!group) continue;
+      if (row.action === "D5_WITHDRAWAL_PARAM_CHANGED" && !["networkEnabled", "networkConfirmFeeUsd", "withdrawal.nex_fee_offset_rate", "withdrawal.min_usdt"].includes(row.resourceId ?? "")) continue;
+      const fromD7 = row.action.startsWith("D7_") || row.operationCode?.startsWith("d7_");
+      if (fromD7 ? !d7 : row.action === "D5_WITHDRAWAL_PARAM_CHANGED" ? !d5 : !d1) continue;
+      const approval = row.action === "A2_OPERATION_PROPOSED";
+      const failure = row.result !== "SUCCESS";
+      const status = failure ? "失败" : approval ? "已提交"
+        : row.action === "A2_OPERATION_REJECTED" || row.action === "CREGIS_SWITCH_REJECT" ? "已驳回"
+          : row.action === "A2_OPERATION_WITHDRAWN" ? "已撤回" : row.action === "A2_OPERATION_APPROVED" ? "已批准" : "已生效";
+      const entry: LogRow = { id: row.id, at: row.ts, what: row.approvalAction || row.actionLabel || AUDIT_ACTION_NAMES[row.action] || row.obj,
+        why: row.reason, who: row.actor, tone: failure ? "danger" : approval ? "progress" : "neutral", status };
+      if (group === "fees") { logs.bank.push(entry); logs.usdt.push(entry); }
+      else logs[group].push(entry);
+    }
+  }
 
   // 页签跟着地址栏走：总览格和提示里的链接只改 ?tab= 和 ?section=（PG-31、PG-33）。
   const search = useSearchParams();
   const tabs = TABS.filter((value) => value === "overview" ? (d1 || d5 || d7) : value === "bank" ? (d1 || d7) : (d1 || d5));
   const askedTab = search.get("tab");
-  const asked = (TABS as readonly string[]).includes(askedTab ?? "") ? askedTab as Tab : tabOfSection(search.get("section")) ?? "overview";
+  const routeRow = search.get("row");
+  const asked = tabOfSection(search.get("section")) ?? ((TABS as readonly string[]).includes(askedTab ?? "") ? askedTab as Tab : "overview");
   const current: Tab = tabs.includes(asked) ? asked : tabs[0] ?? "overview";
   const select = (next: Tab) => writeParams({ tab: next, section: null });
   // 页内链接（总览格、提示、「去调整 →」、紧停条）改了 ?section= 之后滚到那一块；SectionNav 只在打开时按地址定位一次。
   const [jump, setJump] = useState<string | null>(() => search.get("section"));
+  const rowLocated = useRef<string | null>(null);
   useEffect(() => {
-    if (!jump) return;
+    if (!routeRow) { rowLocated.current = null; return; }
+    if (rowLocated.current === routeRow) return;
+    const target = document.getElementById("d8-row-" + routeRow);
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    rowLocated.current = routeRow;
+    setJump(null);
+  }, [routeRow, current, d5Src.state, d7Src.state, policySrc.state, purchaseSrc.state, cregisSrc.state]);
+  useEffect(() => {
+    if (!jump || routeRow && rowLocated.current === routeRow) return;
     const target = document.getElementById("section-" + jump);
     if (!target) return;
     target.scrollIntoView({ block: "start" });
     setJump(null);
-  }, [jump, current]);
+  }, [jump, current, routeRow]);
   const jumpLink = (id: string, label: string) => <Link className="rd-link" href={sectionHref(id)} scroll={false} onClick={() => setJump(id)}>{label}</Link>;
   const tabIds = useTabIds();
-  const refresh = () => { setTick((value) => value + 1); setReadAt(businessClock(Date.now())); };
+  const refresh = () => { refreshSources(); setReadAt(businessClock(Date.now())); };
 
   // ---------- 搬来的写入口：框照 D1 原框（d1-recon.tsx toggleChannel、editPerTxLimit），请求用同一个 d-client 函数、同一组参数 ----------
   const operator = session?.operator || session?.username || "";
   const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const feeFormSequence = useRef(0);
   const busyReason = busy ? "正在提交" : undefined;
-  // 上次结果未知的对象先核对再改，和 D1 原入口同一判断（OP-126）。// D8-E: D8 自己的恢复面板接上后改成「先在本页上方核对」。
-  const d1Locked = (path: string) => busyReason ?? (d1PendingObjectReason(path) ? "这项上次的操作结果还没确认，先到「充值与收款对账」上方核对" : undefined);
-  const feeLocked = busyReason ?? (session?.adminId != null && pendingPurchasePayments(session.adminId).some((row) => row.scope === "policy") ? "上次保存结果未知，先到「充值与收款对账 › 订单付款」上方核对" : undefined);
-  // 结果未知时框冻结；原命令记在 d-client 的 D1 待确认存储里（和 D1 页同一份），D1 页上方照常列出恢复入口。
-  // D8-E: D8 页上方的恢复面板（查询原操作、按原操作重试）由下一阶段接，接上后这里的 findItem 返回那一条。
-  const openD1Confirm = withD1Recovery(ctx.openActionConfirm, () => undefined);
-  const writeD1 = async (task: () => Promise<unknown>, ok: string) => {
+  const owner = session?.adminId;
+  const bankOpening = d7 && owner ? pendingBankWithdrawalEnable(owner) : undefined;
+  const [lastProposal, setLastProposal] = useState<{ key: string; missing: boolean; id?: string }>();
+  const proposalKey = bankOpening?.withdrawalSubmissionConfirmed ? bankOpening.commandKey : undefined;
+  useEffect(() => {
+    if (!owner || !proposalKey || !canReadOwnRecoveryProposal(authorities)) return;
+    let active = true;
+    void queryBankWithdrawalEnable(owner).then(ticket => {
+      if (active && ticket) setLastProposal({ key: proposalKey, missing: false, id: ticket.status === "pending" ? ticket.id : undefined });
+    }, () => {});
+    return () => { active = false; };
+  }, [owner, proposalKey, tick, authorities]);
+  const pendingBank = listPendingBankOperatorCommands();
+  const cregisPending = d1 ? listD1PendingCregisSwitchCommands() : [];
+  const settingsPending = d1 ? listD1PendingCommands().filter(row => row.path === "/vietqr/config" || /^\/topup\/channels\/(?:vietqr|hdpay)\/(?:enabled|max-amount)$/.test(row.path)) : [];
+  const purchasePending = d1 && owner ? pendingPurchasePayments(owner).filter(row => row.scope === "policy") : [];
+  const pendingHint = "结论以查询原操作为准，现在的值只能参考。按原操作重试不会重复执行。";
+  const auditHref = "/platform/audit?domain=D";
+  const retained = (row: { commandKey: string; createdAt: number; expiresAt: number }, label: string, permitted: boolean): D1PendingItem => ({
+    key: row.commandKey, createdAt: row.createdAt, label, hint: pendingHint, auditHref, after: refresh,
+    expired: Date.now() >= row.expiresAt, blocked: Date.now() >= row.expiresAt ? "已超过 24 小时，不能再按原操作重试，先查询原操作" : permitted ? undefined : "这个账号没有这项权限",
+    release: () => releaseD1PendingCommand(row.commandKey),
+  });
+  const topupItems = settingsPending.map(row => ({
+    ...retained(row, row.path === "/vietqr/config" || row.path.endsWith("/max-amount") ? "调整银行卡充值单笔上限" : "修改银行卡充值开关",
+      can(row.path === "/vietqr/config" ? "finance_d1_bank_config_manage" : "finance_d1_channel_manage")),
+    record: row.commandOrigin ? row : undefined,
+    retry: (missing?: string) => row.path === "/vietqr/config" ? retryD1PendingCommand(row.commandKey, missing) : retryD1PendingTopupCommand(row.commandKey, missing),
+    verify: async () => {
+      if (row.path === "/vietqr/config") return `读到：单笔上限现在是 ${amount((await loadD1VietQrOverview("inflight")).config.perTxLimitUsd)}。记录继续保留。`;
+      const channel = (await fetchD1TopupOverview()).channels.find(channel => channel.code === row.path.split("/")[3]);
+      return channel ? `读到：银行卡充值开关现在是「${channel.enabled ? "开" : "关"}」。记录继续保留。` : "暂时读不到银行卡充值开关。记录继续保留。";
+    },
+  }));
+  const feeItems = purchasePending.map(row => {
+    const canRetry = canRetryPurchasePayment(row);
+    return {
+      ...retained(row, "修改付款手续费", can("finance_d1_fx_manage")),
+      expired: !canRetry, blocked: !canRetry ? "已超过 10 分钟，不能再重试，先查询原操作" : can("finance_d1_fx_manage") ? undefined : "这个账号没有这项权限",
+      record: row.commandOrigin ? row : undefined,
+      retry: (missing?: string) => retryPurchasePayment(row, missing),
+      release: () => releasePurchasePayment(row),
+      verify: async () => `读到：手续费现在是第 ${(await fetchPurchasePaymentPolicy()).version} 版。记录继续保留。`,
+    };
+  });
+  const operatorItems = pendingBank.flatMap(row => {
+    const withdrawal = row.path === BANK_WITHDRAW_OPERATOR_PATH;
+    if (withdrawal ? !d7 : !d1) return [];
+    return [{
+      ...retained(row, withdrawal ? "关闭银行卡提现" : "修改订单银行卡付款开关",
+        can(withdrawal ? "finance_d7_channel_toggle" : "finance_d1_channel_manage")),
+      record: row,
+      retry: (missing?: string) => retryBankOperatorCommand(row.commandKey, missing),
+    }];
+  });
+  const verifyCregisSwitches = async () => {
+    const report = parseExceptions(await financeAdminRequest<unknown>("/cregis/exceptions"));
+    const payout = switchValue(report.provisionGate.payoutEnabled);
+    const pending = report.switchCases?.filter(item => item.status === "MAKER_DONE").length;
+    return `全局链上出款总闸：${payout === "na" ? "读取失败" : payout === "on" ? "开" : "关"}。待复核申请：${pending ?? "读取失败"}。记录继续保留。`;
+  };
+  const cregisItems = cregisPending.map(row => ({
+    ...retained(row, row.path.endsWith("emergency-off") ? "紧急停用 USDT" : row.path.endsWith("/decision") ? "复核开关申请" : "提交开关申请",
+      can("finance_d1_channel_manage")),
+    hint: "现在的值只能参考。按原操作重试不会重复执行。",
+    retry: () => retryD1PendingCregisSwitchCommand(row.commandKey),
+    verify: verifyCregisSwitches,
+  }));
+  const readBankProposal = (adminId: number, key: string) => async () => {
+    const ticket = await queryBankWithdrawalEnable(adminId);
+    setLastProposal({ key, missing: !ticket, id: ticket?.status === "pending" ? ticket.id : undefined });
+    return { line: ticket ? ticket.status === "pending" ? `已提交，等待审批后执行 · 审批单 ${ticket.id}`
+      : `开启申请 ${ticket.id} 已${{ approved: "批准", rejected: "驳回", withdrawn: "撤回", expired: "过期" }[ticket.status]}。`
+      : "暂未查到原提案。记录继续保留。" };
+  };
+  const bankProposalItems: D1PendingItem[] = bankOpening && owner ? [{
+    ...retained(bankOpening, "开启银行卡提现", canProposeBankWithdrawalEnable(authorities)),
+    hint: "先查询原提案。",
+    blocked: !canProposeBankWithdrawalEnable(authorities) ? "这个账号没有这项权限" : bankOpening.withdrawalSubmissionConfirmed
+      || lastProposal?.key !== bankOpening.commandKey || !lastProposal.missing ? "请先查询原提案。"
+        : Date.now() >= bankOpening.expiresAt ? "已超过 24 小时，不能再重试，先查询原操作" : undefined,
+    queryOriginal: canReadOwnRecoveryProposal(authorities) ? readBankProposal(owner, bankOpening.commandKey) : undefined,
+    retry: async () => { if (session) await submitBankWithdrawalEnable(session, 0, "", bankOpening.commandKey); },
+    release: () => {},
+  }] : [];
+  const d1Locked = (path: string) => busyReason ?? d1PendingObjectReason(path);
+  const feeLocked = busyReason ?? (purchasePending.length ? "上次保存结果未知，先在本页上方核对" : undefined);
+  const openD1Confirm = withD1Recovery(ctx.openActionConfirm, key => {
+    const row = [...listD1PendingCommands(), ...listPendingBankOperatorCommands(), ...listD1PendingCregisSwitchCommands()].find(item => item.commandKey === key);
+    if (row) return { ...retained(row, "", true), record: row.commandOrigin ? row : undefined,
+      verify: row.path.startsWith("/cregis/") ? verifyCregisSwitches : undefined,
+      retry: row.path.startsWith("/cregis/") ? () => retryD1PendingCregisSwitchCommand(row.commandKey) : undefined };
+    const opening = owner == null ? undefined : pendingBankWithdrawalEnable(owner);
+    if (owner != null && opening && opening.commandKey === key) return { ...retained(opening, "", true),
+      queryOriginal: canReadOwnRecoveryProposal(authorities) ? readBankProposal(owner, opening.commandKey) : undefined };
+    const fee = owner == null ? undefined : pendingPurchasePayments(owner).find(item => item.scope === "policy");
+    return fee ? { ...retained(fee, "", true), record: fee } : undefined;
+  });
+  const writeD1 = async (task: () => Promise<unknown>, ok: string | ((result: unknown) => string)) => {
+    if (writing.current) throw new Error("上一项操作还在处理，请稍后再试");
+    const epoch = adminAuthLifecycleEpoch();
+    writing.current = true;
     setBusy(true);
     try {
-      await task();
-      ctx.toast(ok, "success");
+      const result = await task();
+      if (epoch === adminAuthLifecycleEpoch()) ctx.toast(typeof ok === "string" ? ok : ok(result), "success");
     } finally {
-      setBusy(false);
-      refresh();
+      writing.current = false;
+      if (epoch === adminAuthLifecycleEpoch()) { setBusy(false); refresh(); }
     }
   };
   /** D8-10：关闭、开启银行卡充值（写操作合同 1）。action 沿用 D1 记进操作记录的名字。 */
@@ -232,7 +440,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
    * D8-17、D8-26：一种付款方式的付款费用（写操作合同 3）。请求和 D1 付款手续费只改这一行时相同：
    * 行按读到的对象展开再改值（键的顺序不变），银行卡网络费固定 "0"，USDT 行的最低充值金额是 ⑤ 的只读镜像。
    */
-  const openFeeEdit = (policy: PurchasePaymentPolicy, current: PurchasePaymentChannel) => {
+  const openFeeEdit = (policy: PurchasePaymentPolicy, current: PurchasePaymentChannel,
+    conflict?: { draft: Record<string, string>; before: PurchasePaymentChannel; message: string; blocked?: boolean }) => {
     const owner = session?.adminId;
     if (owner == null) return;
     const bank = current.paymentMethod === "HDPAY_BANK";
@@ -251,6 +460,10 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     const shown = (raw: string | null | undefined, key: typeof keys[number]) => raw == null || raw === "" ? "未配置" : key === "channelFeeRatePct" ? ratePct(raw) : amount(raw);
     const name = bank ? "银行卡" : "USDT（" + (NETS.find((net) => PAY_METHOD[net] === current.paymentMethod) ?? "") + "）";
     openD1Confirm({ briefKind: "config",
+      formKey: ++feeFormSequence.current,
+      getPendingBusinessValue: conflict ? () => conflict.draft : undefined,
+      initialRejection: conflict ? new PendingConfirmRejected(conflict.message) : undefined,
+      blockedReason: conflict?.blocked ? conflict.message : undefined,
       action: "修改付款手续费",
       title: bank ? "修改银行卡付款费用" : "修改付款手续费",
       confirmLabel: "确认保存",
@@ -260,7 +473,8 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
       completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
       facts: (_value, business) => {
         const value = business ?? {};
-        const rows = keys.map((key) => ({ key, label: label[key], before: current.configured || key === "minTopupPrincipal" ? shown(current[key], key) : "未配置", after: (value[key] ?? "").trim() ? shown(value[key], key) : shown(current[key], key) }));
+        const rows = keys.map((key) => ({ key, label: label[key], before: current.configured || key === "minTopupPrincipal" ? shown(current[key], key) : "未配置", after: (value[key] ?? "").trim() ? shown(value[key], key) : shown(current[key], key),
+          note: conflict && conflict.before[key] !== current[key] ? "别人已改：" + shown(conflict.before[key], key) + " → " + shown(current[key], key) : undefined }));
         return <div className="rd-stack">
           <Facts>
             <Fact k="付款方式">{name}</Fact>
@@ -277,13 +491,47 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
           return { key, label: label[key] + "（" + unit[key] + "）", inputKind: "number" as const, current: current[key] ?? "", required: true,
             min: limit ? Number(limit.min) : undefined, max: limit ? Number(limit.max) : undefined, step: key === "minTopupPrincipal" ? 1 : 0.01 };
         }) },
-      run: (reason, _value, business) => {
-        const input = nextRow(business ?? {});
+      run: async (reason, _value, business) => {
+        const draft = business ?? {};
+        const input = nextRow(draft);
         if (!validPurchaseChannel(input, policy.constraints)) throw new Error("费用不在允许范围内，请检查后再提交");
-        return writeD1(() => updatePurchasePaymentPolicy(owner, policy.version, [input], reason), "已保存。新手续费只用于之后发起的付款，已下单的按原费用。");
+        const epoch = adminAuthLifecycleEpoch();
+        try {
+          await writeD1(() => updatePurchasePaymentPolicy(owner, policy.version, [input], reason), "已保存。新手续费只用于之后发起的付款，已下单的按原费用。");
+        } catch (error) {
+          if (!(error instanceof PurchasePaymentApiError) || !["PURCHASE_PAYMENT_POLICY_VERSION_CONFLICT", "CREGIS_DEPOSIT_POLICY_A2_REQUIRED"].includes(error.reasonCode ?? "")) throw error;
+          const latest = await fetchPurchasePaymentPolicy().catch(() => null);
+          if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
+          const row = latest?.channels.find(item => item.paymentMethod === current.paymentMethod);
+          if (!latest || !row) {
+            openFeeEdit(policy, current, { draft, before: current, message: bank ? "银行卡付款费用加载失败" : "直付费用加载失败", blocked: true });
+            throw error;
+          }
+          const merged = Object.fromEntries(keys.map(key => [key, (draft[key] ?? "").trim() !== (current[key] ?? "") ? draft[key] : row[key] ?? ""]));
+          const message = !bank && row.minTopupPrincipal !== current.minTopupPrincipal ? "共同充值规则已更新。"
+            : "手续费已被别人改过，没有保存。你改过的项保留你的值，其余已换成最新。";
+          openFeeEdit(latest, row, { draft: merged, before: current, message });
+          throw error;
+        }
       },
     });
   };
+  const updateChannelMax = (channel: Awaited<ReturnType<typeof fetchD1TopupOverview>>["channels"][number]) => {
+    const current = channel.maxAmountValue;
+    if (current === null) return;
+    const name = channel.id;
+    openD1Confirm({ briefKind: "config",
+      action: `单笔上限调整 · ${name}`,
+      title: `调整${name}单笔上限`,
+      confirmLabel: "确认调整",
+      reasonMin: 8, reasonMax: 200,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      detail: "只影响之后的新交易。",
+      edit: { kind: "number", current: String(current), unit: "USD", min: 0.01, max: 100000, step: 0.01, disallowCurrent: true, hint: "0.01–100,000，最多两位小数" },
+      run: (reason, value) => writeD1(() => updateD1TopupChannelMax(channel.code, Number(value), current, reason, operator), `${name} 单笔上限已更新`),
+    });
+  };
+
   /** D8-11：调整银行卡充值单笔上限（写操作合同 2）。银行卡支付参数整组提交，其他字段按读到的值原样带上。 */
   const openPerTxLimit = (config: Awaited<ReturnType<typeof loadD1VietQrOverview>>["config"]) => {
     const current = config.perTxLimitUsd;
@@ -309,38 +557,176 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     });
   };
 
-  const manageAny = ["finance_d1_channel_manage", "finance_d1_bank_config_manage", "finance_d1_fx_manage", "finance_d5_fee_write", "finance_d5_daily_limit_write", "finance_d7_manage", "finance_d7_channel_toggle"].some(can);
-  const manageCregis = can("finance_d1_channel_manage");
+  const manageCregis = d1 && can("finance_d1_channel_manage");
+  const manageAny = manageCregis || d1 && ["finance_d1_bank_config_manage", "finance_d1_fx_manage"].some(can)
+    || d5 && ["finance_d5_fee_write", "finance_d5_daily_limit_write"].some(can)
+    || d7 && (can("finance_d7_manage") || can("finance_d7_channel_toggle"));
   const d7Data = d7Src.state === "ready" ? d7Src.data : null;
   const d5Data = d5Src.state === "ready" ? d5Src.data : null;
-  // ① 的开关是 topup/overview 里 vietqr 的运营值（重构说明「读的数据」①；hdpay 只是兼容标签）。
   const vietQrChannel = topupSrc.state === "ready" ? topupSrc.data.channels.find((channel) => channel.code === "vietqr") ?? null : null;
   const topupSwitch: Sw | null = vietQrChannel ? (vietQrChannel.enabled ? "on" : "off") : null;
   const policy = policySrc.state === "ready" ? policySrc.data : null;
   const purchase = purchaseSrc.state === "ready" ? purchaseSrc.data : null;
+  const previousPolicyVersion = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!policy) return;
+    const previous = previousPolicyVersion.current;
+    previousPolicyVersion.current = policy.version;
+    if (previous !== undefined && previous !== policy.version) retryPurchase();
+  }, [policy, retryPurchase]);
   const payChannel = (method: PurchasePaymentMethod): PurchasePaymentChannel | null => purchase?.channels.find((row) => row.paymentMethod === method && row.configured) ?? null;
   const bankFee = payChannel("HDPAY_BANK");
   const bankFeeMissing = !!purchase && !bankFee;
-  const hdpayNotReady = !!d7Data && !d7Data.providerReady;
-  const j1Off = deployment?.j1 === "off" && can("emergency_j1_read");
-  const bankPending = bank?.withdrawPending ?? null;
-  const reviews = cregis?.pending ?? [];
+  const walletFeesMissing = !!purchase && NETS.some(net => net !== "TRC20" && !payChannel(PAY_METHOD[net]));
+  const hdpayNotReady = d7Data?.providerStatusAvailable !== false && d7Data?.providerReady === false;
+  const j1 = can("emergency_j1_read") ? overview?.j1 : { state: "NO_ACCESS" } as const;
+  const j1Off = j1?.state === "KNOWN" && !j1.value;
+  const proposal = overview?.rows.BANK?.withdrawal.pendingProposal;
+  const ownTicket = bankOpening && lastProposal?.key === bankOpening.commandKey ? lastProposal.id : undefined;
+  const bankPending = d7 && proposal?.state === "PENDING" && proposal.source === "A2" && proposal.value ? proposal
+    : ownTicket ? { id: ownTicket } : null;
+  const reviews = cregis?.switchCases?.flatMap(row => {
+    const parsed = switchCase(row, cregis, session?.adminId);
+    return parsed ? [parsed] : [];
+  }) ?? [];
   const canAudit = reach("/platform/audit", "platform_a2_read");
-  // 收款服务那一行：服务商名和就绪写在一行（「AllPay · 未就绪」），不另起一行。服务商名读不到时写「未提供」，不默认写 HDPay。
-  // D8-E: B222 接上后按总览读取的结果分：读取失败写「读取失败」，没有 finance_d1_read 写「· 无权限」。
   const providerValue = (ready: "ready" | "notReady" | null): ReactNode => {
-    const name = deployment?.receivingProvider === "ALLPAY" ? "AllPay" : deployment?.receivingProvider === "HDPAY" ? "HDPay" : null;
-    if (!name) return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
+    const field = deployment?.receivingProvider;
+    if (!d1 || field?.state === "NO_ACCESS") return <span className="d8-weak">· 无权限</span>;
+    if (overviewSrc.state === "failed" || field?.state === "READ_FAILED") return <StatusTag tone="danger">读取失败</StatusTag>;
+    if (!field || field.state !== "KNOWN") return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
+    const name = field.value === "ALLPAY" ? "AllPay" : "HDPay";
     return ready === "notReady" ? <StatusTag tone="warn">{name + " · 未就绪"}</StatusTag> : ready === "ready" ? <StatusTag tone="ok">{name + " · 已就绪"}</StatusTag> : name;
   };
+  const contextualField = <T,>(field: ChannelField<T> | undefined, show: (value: T) => ReactNode) => {
+    if (field?.state === "NO_ACCESS") return <span className="d8-weak">· 无权限</span>;
+    if (overviewSrc.state === "failed" || field?.state === "READ_FAILED") return <StatusTag tone="danger">读取失败</StatusTag>;
+    if (overviewSrc.state === "loading") return <span className="d8-weak">正在加载…</span>;
+    return field?.state === "KNOWN" ? show(field.value) : <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
+  };
+  const gate = cregis?.provisionGate;
+  const networks = cregis?.networkSwitches;
+  const gateVersion = gate?.version;
+  const gateWritable = cregis?.mode === "PROVIDER" && typeof gateVersion === "number" && Number.isSafeInteger(gateVersion) && gateVersion >= 0;
+  const killed = gate?.state === "BLOCKED" && typeof gate.switchReason === "string" && gate.switchReason.startsWith("EMERGENCY:");
+  const risk = gate?.state === "BLOCKED" && !killed;
+  const globalPaused = gateWritable && !!gate && (gate.state === "BLOCKED" || switchValue(gate.assignEnabled) === "off" || switchValue(gate.creditEnabled) === "off");
+  const depShown = (net: Net): Shown => {
+    const row = networks?.find(item => item.network === net);
+    if (!row) return "na";
+    if (net !== "TRC20" && killed && !row.depositEnabled) return "killed";
+    if (net !== "TRC20" && globalPaused && row.depositEnabled) return "onPaused";
+    return switchValue(row.depositEnabled);
+  };
+  const gateShown = (value: Shown): Shown => value === "off" ? killed ? "killed" : risk ? "riskOff" : value : value;
+  const payoutConfigured = overview?.publicPayout.operatorSwitch;
+  const payoutShown = gateShown(switchValue(gate?.payoutEnabled ?? (payoutConfigured?.state === "KNOWN" ? payoutConfigured.value : undefined)));
+  const addrShown = gateShown(switchValue(gate?.assignEnabled));
+  const creditShown = gateShown(switchValue(gate?.creditEnabled));
 
-  // ---------- 开关显示值（紧急停用后各位分开读：restored 是已单独恢复的位；风控只关全局位）----------
-  const killed = !!cregis?.kill, risk = !!cregis?.risk, globalPaused = killed || risk;
-  const restored = cregis?.kill?.restored ?? [];
-  const depShown = (net: Net): Shown => !cregis ? "na" : killed && !restored.includes(net) ? (net === "TRC20" ? "off" : "killed") : risk && cregis.dep[net] === "on" ? "onPaused" : cregis.dep[net];
-  const payoutShown: Shown = !cregis ? "na" : killed && !restored.includes("payout") ? "killed" : cregis.payout;
-  const addrShown: Shown = !cregis ? "na" : killed ? "killed" : risk ? "riskOff" : cregis.addr;
-  const creditShown: Shown = !cregis ? "na" : killed ? "killed" : risk ? "riskOff" : cregis.credit;
+  const operatorLock = (withdrawal: boolean) => busyReason ?? (withdrawal && bankOpening
+    ? "已有开启申请等批准，批准、驳回或撤回后才能再提交"
+    : d1PendingObjectReason(withdrawal ? BANK_WITHDRAW_OPERATOR_PATH : BANK_ORDER_OPERATOR_PATH));
+  // D8-UI: 画板 12、13、16 的专用确认框待界面项处理；这里沿用现有确认框。
+  const openBankSwitch = (withdrawal: boolean, current: { enabled: boolean; version: number }) => {
+    const enabling = !current.enabled;
+    const approval = withdrawal && enabling;
+    if (operatorLock(withdrawal) || withdrawal && !can("finance_d7_channel_toggle") || !withdrawal && !manageCregis
+      || approval && !canProposeBankWithdrawalEnable(authorities) || approval && bankPending) return;
+    const name = withdrawal ? "银行卡提现" : "订单银行卡付款";
+    const title = (enabling ? "开启" : "关闭") + name;
+    const detail = approval
+      ? "提交后进审批，要另一位有审批权限和银行卡提现开关权限的超级管理员批准后才打开，你自己不能批；批准前银行卡提现保持关。"
+      : withdrawal ? "关掉后不能新报价；用户还没提交的报价能看、能放弃，不能首次提交。"
+        : enabling ? "之后四类购买的付款弹窗重新显示银行卡，可以新报价、新建付款单。"
+          : "关掉后四类购买的付款弹窗不显示银行卡，不能新报价、新建付款单；关闭前拿到的报价也不能首次建单。";
+    openD1Confirm({ briefKind: "config", title, action: title, detail,
+      reasonMin: 10, reasonMax: 200,
+      confirmLabel: approval ? "提交审批" : withdrawal ? "确认关闭，立即生效" : enabling ? "确认开启" : "确认关闭",
+      reasonPlaceholder: withdrawal ? "例如：资金会议决定、工单号" : undefined,
+      amplifies: approval, approval: approval ? { coverageCheckCopy: "只在批准时检查兑付覆盖率。" } : undefined,
+      effect: <StatusTag tone="progress" filled>{approval ? "另一位超级管理员批准后生效" : "立即生效"}</StatusTag>,
+      facts: <Facts><Fact k="通道">{name}</Fact><Fact k="状态"><Change from={enabling ? "关" : "开"} to={enabling ? "开" : "关"} /></Fact></Facts>,
+      completionCopy: approval ? "没就绪也能打开；打开后总览显示开关开、打款服务未就绪。" : withdrawal
+        ? "还没首次派发的提现停在派发前，原预留不动，审核和退回照常；已在派发、处理中的继续按原单号查，不重新派发。"
+        : enabling ? "开启不改付款费用；费用未配置时付款弹窗仍不显示银行卡。" : "在付款期限内照常付款和到账，重开同一收银台不受影响。",
+      run: async (reason) => {
+        if (approval && session) {
+          await writeD1(async () => {
+            const ticket = await submitBankWithdrawalEnable(session, current.version, reason).catch(error => {
+              if (isA2OutcomeUncertainError(error)) throw new DOutcomeUnknownError(error.commandKey);
+              throw error;
+            });
+            const original = pendingBankWithdrawalEnable(session.adminId);
+            if (original) setLastProposal({ key: original.commandKey, id: ticket.id, missing: false });
+            return ticket.id;
+          }, id => `已提交，等待审批后执行 · 审批单 ${id}`);
+        } else await writeD1(() => updateBankOperatorSwitch(withdrawal ? BANK_WITHDRAW_OPERATOR_PATH : BANK_ORDER_OPERATOR_PATH, current, reason),
+          `${name} 已${enabling ? "开启" : "关闭"}`);
+      },
+    });
+  };
+
+  const cregisCommandBlock = (path: string) => busyReason
+    ?? (cregisPending.some(row => row.path === path) ? D1_PENDING_OBJECT_TEXT : undefined);
+  // D8-UI: 画板 18–22b 的确认框与结果版面沿用现有确认框，专用版面留给界面项。
+  const confirmCregis = (path: string, body: Record<string, unknown>, confirm: Omit<Parameters<DCtx["openActionConfirm"]>[0], "run">, success: string) => {
+    if (!manageCregis || !gateWritable || cregisCommandBlock(path)) return;
+    const epoch = adminAuthLifecycleEpoch();
+    openD1Confirm({ ...confirm, reasonMin: 10, reasonMax: 200,
+      run: reason => {
+        if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
+        return writeD1(() => financeAdminRequest(path, { method: "POST", body: JSON.stringify({ ...body, reason }),
+          idempotencyPrefix: "cregis-ops", bankManualAuthEpoch: epoch }), success);
+      },
+    });
+  };
+  const approvalEffect = <StatusTag tone="progress" filled>另一位管理员复核后生效</StatusTag>;
+  const immediateEffect = <StatusTag tone="progress" filled>立即生效</StatusTag>;
+  const openCregisDeposit = (row: NonNullable<typeof networks>[number], restoring: boolean) => {
+    const target = restoring || !row.depositEnabled;
+    if (row.network === "TRC20" && target) return;
+    const detail = restoring ? "当前全局暂停，本次只申请恢复所选网络充值；其他网络充值继续保持暂停，不会恢复出款总闸。"
+      : row.depositEnabled ? "关闭后这条网停止地址分配、链上直付新下单，也不再自动入账；原交易继续核验。"
+        : "开启后这条网恢复地址分配、链上直付新下单，也恢复自动入账；能不能用仍看收款服务和全局开关。";
+    confirmCregis("/cregis/switch-cases", { network: row.network, expectedVersion: gateVersion, expectedNetworkVersion: row.version, depositEnabled: target }, {
+      briefKind: "config", action: `提交 ${row.network} 充值${restoring ? "恢复" : "开关"}审批`,
+      title: restoring ? `恢复 ${row.network} 充值` : `调整 ${row.network} 充值开关`,
+      confirmLabel: "提交审批", effect: approvalEffect, detail,
+      facts: <Facts><Fact k="网络">{row.network}</Fact><Fact k="实际开放情况">{row.depositAvailable
+        ? row.addressAvailable ? "已开放" : "已开放 · 地址准备中" : availabilityText(row.depositDisabledReason)}</Fact>
+        <Fact k={`${row.network} 充值`}><Change from={row.depositEnabled ? "开" : "关"} to={target ? "开" : "关"} /></Fact></Facts>,
+    }, "已提交，等待审批后执行");
+  };
+  const openCregisPayout = () => {
+    if (switchValue(gate?.payoutEnabled) === "na") return;
+    confirmCregis("/cregis/switch-cases", { expectedVersion: gateVersion, payoutEnabled: !gate?.payoutEnabled }, {
+      briefKind: "config", action: "提交全局链上出款审批", title: "调整全局链上出款总闸", confirmLabel: "提交审批", effect: approvalEffect,
+      detail: "开启后仍看收款服务、对账、风险和单笔审核。",
+      completionCopy: "三网共用这个总闸，不恢复充值，分网络提现许可另在「USDT 提现参数」设置。复核时条件不满足会被拒绝，不会直接放行任何提现。",
+      facts: <Facts><Fact k="全局链上出款"><Change from={gate?.payoutEnabled ? "开" : "关"} to={gate?.payoutEnabled ? "关" : "开"} /></Fact></Facts>,
+    }, "已提交，等待审批后执行");
+  };
+  const decideCregis = (item: PendingReview, decision: "APPROVE" | "REJECT") => {
+    const approve = decision === "APPROVE";
+    if (item.mine || approve && (item.stale || item.trc20Enable)) return;
+    confirmCregis(`/cregis/switch-cases/${item.id}/decision`, { decision }, {
+      briefKind: approve ? "config" : "record", action: `${approve ? "复核" : "拒绝"} ${item.obj} 提案 #${item.id}`,
+      title: approve ? "复核通过开关提案" : "拒绝开关提案", confirmLabel: approve ? "确认通过" : "确认拒绝", effect: immediateEffect,
+      detail: approve ? "复核通过后立即按提案生效。复核时条件不满足会被拒绝。" : "拒绝后提案结束，开关保持现状。",
+      facts: <Facts><Fact k="提案">#{item.id}</Fact><Fact k={item.obj}><Change from={item.from} to={item.to} /></Fact>
+        <Fact k="发起人">{item.by}</Fact><Fact k="发起理由">{item.reason}</Fact></Facts>,
+    }, "已提交");
+  };
+  const killImpact = "将停用 USDT 收款与出款。银行卡各项开关维持当前设置。已取得、尚未提交的银行卡提现报价可能需要重报。";
+  const openCregisEmergency = () => confirmCregis("/cregis/switches/emergency-off", { expectedVersion: gateVersion }, {
+    briefKind: "emergency", action: "紧急停用 BEP20、ERC20 与 TRC20", title: "紧急停用 USDT", confirmLabel: "确认紧急停用",
+    reasonPolicyOptional: true, confirmTone: "danger", effect: immediateEffect, detail: killImpact,
+    completionCopy: "确认后立即停止三网的地址分配、自动入账和新出款，继续接收回调并查询原单。旧申请失效，恢复要重新提交审批。",
+    facts: <Facts>{(networks ?? []).map(row => <Fact key={row.network} k={`${row.network} 充值`}>{row.depositEnabled ? <Change from="开" to="关" /> : "关（不变）"}</Fact>)}
+      {([["全局链上出款", payoutShown], ["地址分配", addrShown], ["自动入账", creditShown]] as const).map(([label, value]) =>
+        <Fact key={label} k={label}>{value === "on" ? <Change from="开" to="关" /> : value === "na" ? NA : "关（不变）"}</Fact>)}</Facts>,
+  }, "已提交");
 
   // USDT 提现的实际状态照 D5：networkStatus 的 network 是「USDT-BEP20」这样的写法（d5-params.tsx networkView）。
   const withdrawNet = (net: Net) => {
@@ -351,67 +737,59 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     const reason = (row?.disabledReason && D5_NETWORK_BLOCK_REASON[row.disabledReason]?.text) || D5_NETWORK_BLOCK_UNKNOWN;
     return { configured, usable, reason };
   };
-  const bankWithdrawWhy = [j1Off ? "提现总开关关着" : "", hdpayNotReady ? "打款服务未就绪" : ""].filter(Boolean).join("、");
-
-  // ---------- 总览格（方案 2.2：读不到写「读取失败」，没有来源写「未提供」，都不写成关闭）----------
-  const swText = (value: Sw | null) => value === null ? "开关" + NA : value === "on" ? "开关开" : "开关关";
-  const rows: { name: string; cells: Cell[] }[] = [];
-  {
-    const noRead = (group: GroupId): Cell => ({ noperm: true, tone: "neutral", label: "", group });
-    let top: Cell;
-    if (!d1) top = noRead("bank-topup");
-    else if (topupSrc.state === "failed") top = { tone: "danger", label: "读取失败", group: "bank-topup" };
-    else if (!bank || topupSwitch === null) top = { tone: "neutral", label: NA, sub: swText(topupSwitch), group: "bank-topup", tip: NA_TIP + "收款服务是否就绪暂时读不到。" };
-    else if (topupSwitch === "off") top = { tone: "warn", label: "不开放", sub: "开关关", group: "bank-topup" };
-    else top = bank.topupReady ? { tone: "ok", label: "开放", sub: "开关开", group: "bank-topup" } : { tone: "warn", label: "不开放", sub: "开关开 · 收款服务未就绪", group: "bank-topup" };
-    let wd: Cell;
-    if (!d7) wd = noRead("bank-withdraw");
-    else if (!bank) wd = { tone: "neutral", label: NA, sub: "开关" + NA + (bankWithdrawWhy ? " · " + bankWithdrawWhy : ""), group: "bank-withdraw", tip: NA_TIP };
-    else if (bank.withdraw === "off") wd = { tone: "warn", label: "不开放", sub: "开关关" + (bankPending ? " · 待审批：拟开启" : ""), group: "bank-withdraw", tip: bankPending ? "另一位超级管理员批准后生效；批准前按现在的值。" : undefined };
-    else wd = bankWithdrawWhy ? { tone: "warn", label: "不开放", sub: "开关开 · " + bankWithdrawWhy, group: "bank-withdraw" } : { tone: "ok", label: "开放", sub: "开关开", group: "bank-withdraw" };
-    let ord: Cell;
-    if (!d1) ord = noRead("bank-order");
-    else if (!bank) ord = { tone: "neutral", label: NA, sub: "开关" + NA, group: "bank-order", tip: NA_TIP + "收款服务是否就绪暂时读不到。" };
-    else if (bank.order === "off") ord = { tone: "warn", label: "不开放", sub: "开关关", group: "bank-order" };
-    else if (!purchase) ord = { tone: "neutral", label: NA, sub: "开关开", group: "bank-order", tip: NA_TIP };
-    else if (!bankFee) ord = { tone: "warn", label: "不开放", sub: "开关开 · 付款费用未配置", group: "bank-order" };
-    else if (bank.orderReady === "failed") ord = { tone: "danger", label: "读取失败", sub: "开关开", group: "bank-order" };
-    else if (bank.orderReady === "provider") ord = { tone: "warn", label: "不开放", sub: "开关开 · 收款服务未就绪", group: "bank-order" };
-    else if (bank.orderReady === "fx") ord = { tone: "warn", label: "不开放", sub: "开关开 · 越南盾汇率不可用", group: "bank-order" };
-    else ord = { tone: "ok", label: "开放", sub: "开关开", group: "bank-order" };
-    rows.push({ name: "银行卡", cells: [top, wd, ord] });
-
-    for (const net of NETS) {
+  const overviewCell = (cell: FinanceChannelCell | undefined, group: GroupId | "usdt-kill", raw?: Sw | null): Cell => {
+    const state = cell?.conclusion;
+    const sw = raw === undefined ? cell?.operatorSwitch : null;
+    const current = raw ?? (sw?.state === "KNOWN" ? (sw.value ? "on" : "off") : null);
+    const sub = current === "on" ? "开关开" : current === "off" ? "开关关" : undefined;
+    const reason = state?.reason;
+    const blocked = reason === "FX_QUOTE_UNAVAILABLE" ? "越南盾汇率不可用" :
+      reason === "HDPAY_CONFIGURATION_INCOMPLETE" || reason === "ALLPAY_CONFIGURATION_INCOMPLETE" ? "收款服务未就绪" :
+      reason === "BANK_WITHDRAWAL_CHANNEL_UNAVAILABLE" && current === "on" ? "打款服务未就绪" :
+      reason === "PURCHASE_PAYMENT_FEES_NOT_CONFIGURED" && current === "on" ? "付款费用未配置" :
+      reason === "WITHDRAWAL_KILL_SWITCH_DISABLED" && can("emergency_j1_read") ? "提现总开关关着" :
+      reason && (group === "usdt-switches" || group === "usdt-kill" ? availabilityText(reason)
+        : D5_NETWORK_BLOCK_REASON[reason]?.text ?? CHANNEL_REASON[reason]);
+    if (reason === "CLIENT_CHANNEL_NOT_OPEN") return { group, tone: "neutral", label: "客户端未开放", sub };
+    if (overviewSrc.state === "failed" || state?.state === "READ_FAILED" && reason !== "FX_QUOTE_UNAVAILABLE") return { group, tone: "danger", label: "读取失败", sub };
+    if (state?.state === "NO_ACCESS") return { group, tone: "neutral", label: "· 无权限", sub };
+    if (state?.state === "AVAILABLE") return { group, tone: "ok", label: "开放", sub };
+    if (state?.state === "UNAVAILABLE" || reason === "FX_QUOTE_UNAVAILABLE") return { group, tone: "warn", label: "不开放", sub: [sub, blocked].filter(Boolean).join(" · ") };
+    return { group, tone: "neutral", label: overviewSrc.state === "loading" ? "正在加载…" : NA, sub, tip: NA_TIP };
+  };
+  const noRead = (group: GroupId): Cell => ({ noperm: true, tone: "neutral", label: "", group });
+  const bankRow = overview?.rows.BANK;
+  const top = !d1 ? noRead("bank-topup") : overviewCell(bankRow?.deposit, "bank-topup", topupSwitch);
+  const wd = !d7 ? noRead("bank-withdraw") : overviewCell(bankRow?.withdrawal, "bank-withdraw");
+  if (bankPending && bankWithdraw?.enabled === false) {
+    wd.sub = [wd.sub, "待审批：拟开启"].filter(Boolean).join(" · ");
+    wd.tip = "另一位超级管理员批准后生效；批准前按现在的值。";
+  }
+  const ord = !d1 ? noRead("bank-order") : overviewCell(bankRow?.orderPayment, "bank-order");
+  const rows: { name: string; cells: Cell[] }[] = [{ name: "银行卡", cells: [top, wd, ord] }];
+  for (const net of NETS) {
+      const channel = overview?.rows[net];
       const trc = net === "TRC20";
-      const shown = depShown(net);
-      const raw: Sw | null = cregis ? cregis.dep[net] : null;
-      let dep: Cell;
-      if (!d1) dep = noRead("usdt-switches");
-      else if (trc) dep = { tone: "neutral", label: "客户端未开放", sub: swText(raw), group: killed ? "usdt-kill" : "usdt-switches" };
-      else if (shown === "na") dep = { tone: "neutral", label: NA, sub: swText(null), group: "usdt-switches", tip: NA_TIP };
-      else if (shown === "killed") dep = { tone: "warn", label: "不开放", sub: "开关关 · 已紧急停用", group: "usdt-kill" };
-      else if (shown === "onPaused") dep = { tone: "warn", label: "不开放", sub: "开关开 · 全局暂停", group: "usdt-kill" };
-      else dep = shown === "on" ? { tone: "ok", label: "开放", sub: "开关开", group: "usdt-switches" } : { tone: "warn", label: "不开放", sub: "开关关", group: "usdt-switches" };
+      const dep = !d1 ? noRead("usdt-switches") : overviewCell(channel?.deposit, killed ? "usdt-kill" : "usdt-switches");
       const review = reviews.find((item) => item.obj === net + " 充值");
       if (review && !dep.noperm) { dep.sub = (dep.sub ? dep.sub + " · " : "") + "待审批：拟" + (review.to === "关" ? "关闭" : "开启"); dep.tip = "另一位管理员复核后生效；复核前按现在的值。"; }
 
-      let wd2: Cell;
-      const state = withdrawNet(net);
-      if (!d5) wd2 = noRead("usdt-withdraw");
-      else if (d5Src.state === "failed") wd2 = { tone: "danger", label: "读取失败", group: "usdt-withdraw" };
-      else if (!state) wd2 = { tone: "neutral", label: "正在加载…", group: "usdt-withdraw" };
-      else if (trc) wd2 = { tone: "neutral", label: "客户端未开放", sub: state.configured ? "开关开" : "开关关", group: "usdt-withdraw" };
-      else if (!state.configured) wd2 = { tone: "warn", label: "不开放", sub: "开关关", group: "usdt-withdraw" };
-      else if (state.usable === undefined) wd2 = { tone: "neutral", label: "实际状态暂未知", sub: "开关开", group: "usdt-withdraw", tip: state.reason };
-      else wd2 = state.usable ? { tone: "ok", label: "开放", sub: "开关开", group: "usdt-withdraw" } : { tone: "warn", label: "不开放", sub: "开关开 · " + state.reason, group: "usdt-withdraw" };
-
+      const wd2 = !d5 ? noRead("usdt-withdraw") : overviewCell(channel?.withdrawal, "usdt-withdraw");
+      const wdProposal = channel?.withdrawal.pendingProposal;
+      if (d5 && wdProposal?.state === "PENDING") wd2.sub = [wd2.sub, wdProposal.value ? "待审批：拟开启" : "待审批：拟关闭"].filter(Boolean).join(" · ");
       let ord2: Cell;
       if (!d1) ord2 = noRead("usdt-order");
-      else if (!deployment) ord2 = { tone: "neutral", label: "付款路线未提供", sub: "普通订单、三类购买", group: "usdt-order", flip: true, tip: NA_TIP + "付款路线是部署设置，系统暂未提供。" };
       else if (trc) ord2 = { tone: "neutral", label: "跟随 USDT 充值 · 客户端未开放", sub: "普通订单、三类购买", group: "usdt-order", flip: true, tip: FOLLOW_TIP };
-      else ord2 = { tone: dep.tone, label: "跟随 USDT 充值 · " + dep.label, sub: "普通订单、三类购买", group: "usdt-order", flip: true, tip: FOLLOW_TIP };
+      else {
+        const actual = overviewCell(channel?.orderPayment, "usdt-order");
+        const follows = deployment?.orderUsdtTopupEnabled.state === "KNOWN" && deployment.orderUsdtTopupEnabled.value
+          && deployment.purchaseUsdtTopupEnabled.state === "KNOWN" && deployment.purchaseUsdtTopupEnabled.value;
+        // B208 supplies one combined conclusion. With distinct routes, leave the combined conclusion absent.
+        ord2 = { ...actual, tone: follows || actual.label === "读取失败" ? actual.tone : "neutral",
+          label: follows ? "跟随 USDT 充值 · " + actual.label : actual.label === "读取失败" ? actual.label : "付款路线未提供",
+          sub: "普通订单、三类购买", flip: true, tip: follows ? FOLLOW_TIP : NA_TIP };
+      }
       rows.push({ name: "USDT · " + net, cells: [dep, wd2, ord2] });
-    }
   }
   const visibleRows = rows.filter((row) => row.cells.some((cell) => !cell.noperm));
 
@@ -419,9 +797,9 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const usdtWithdrawAlert = NETS.some((net) => net !== "TRC20" && (() => { const state = withdrawNet(net); return !!state?.configured && state.usable !== true; })());
   const alerts: Record<GroupId, boolean> = {
     // 组内有待处理或异常时标出来（CP-91）：加载失败、结果未知、「开着但用户用不了」、待审批和待复核申请。共用 SectionNav 只有一个标记，不另写「待审批」。
-    "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed" || (topupSwitch === "on" && !!bank && !bank.topupReady),
-    "bank-withdraw": d7Src.state === "failed" || !!bankWithdrawWhy || recovery.length > 0 || !!bankPending,
-    "bank-order": bankFeeMissing || purchaseSrc.state === "failed" || (bank?.order === "on" && bank.orderReady !== "ready"),
+    "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed" || (topupSwitch === "on" && top.label === "不开放"),
+    "bank-withdraw": d7Src.state === "failed" || wd.label === "不开放" && bankWithdraw?.enabled === true || recovery.length > 0 || !!bankPending,
+    "bank-order": bankFeeMissing || purchaseSrc.state === "failed" || bankOrder?.enabled === true && ord.label !== "开放",
     "usdt-switches": globalPaused || reviews.length > 0,
     "usdt-deposit": policySrc.state === "failed",
     "usdt-withdraw": d5Src.state === "failed" || usdtWithdrawAlert,
@@ -440,8 +818,13 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   }
   if (j1Off) notices.push({ tone: "warn", title: "提现总开关关着", text: "用户现在不能发起任何提现，银行卡和 USDT 都一样。", href: "/emergency/kill-switch", goText: "去紧急停用开关 →", go: reach("/emergency/kill-switch", "emergency_j1_read") });
   if (hdpayNotReady) notices.push({ tone: "warn", title: "HDPay 设置不可用", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
+  if (d1 && walletFeesMissing) notices.push({ tone: "warn", title: "直付费用未配置", href: sectionHref("usdt-order"), goText: "查看 USDT · 订单付款", go: true });
   if (d1 && bankFeeMissing) notices.push({ tone: "warn", title: "银行卡付款费用未配置", text: "没配置的付款方式，付款弹窗里不显示。", href: sectionHref("bank-order"), goText: "查看银行卡 · 订单付款", go: true });
-  if (d7 && recovery.length) notices.push({ tone: "warn", title: recovery.length + " 项操作结果未知", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
+  const bankRecoveries = recovery.length + operatorItems.filter(item => item.record?.commandOrigin?.bankOperator === "withdrawal").length + (bankOpening && !bankOpening.withdrawalSubmissionConfirmed ? 1 : 0);
+  if (d7 && bankRecoveries) notices.push({ tone: "warn", title: bankRecoveries + " 项操作结果未知", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
+  if (d1 && topupItems.length) notices.push({ tone: "warn", title: topupItems.length + " 项操作结果未知", href: sectionHref("bank-topup"), goText: "查看银行卡 · 充值", go: true });
+  if (d1 && (feeItems.length || operatorItems.some(item => item.record?.commandOrigin?.bankOperator === "order"))) notices.push({ tone: "warn", title: "操作结果未知", href: sectionHref("bank-order"), goText: "查看银行卡 · 订单付款", go: true });
+  if (d1 && cregisItems.length) notices.push({ tone: "warn", title: cregisItems.length + " 项操作结果未知", href: sectionHref("usdt-switches"), goText: "查看收款与出款开关", go: true });
   if (d7 && bankPending) notices.push({ tone: "warn", title: "开启银行卡提现待审批", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
   if (d1 && reviews.length) notices.push({ tone: "warn", title: "有 " + reviews.length + " 个开关申请待另一位管理员复核", href: sectionHref("usdt-switches"), goText: "查看待复核申请", go: true });
   const noticeLink = (item: (typeof notices)[number]) => !item.go ? null : item.href.startsWith("?") ? <Link className="rd-link" href={item.href} scroll={false} onClick={() => setJump(new URLSearchParams(item.href).get("section"))}>{item.goText}</Link> : <Link className="rd-link" href={item.href}>{item.goText}</Link>;
@@ -457,12 +840,18 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
   const groupBody: Record<GroupId, () => ReactNode> = {
     "bank-topup": () => (
       <Panel title="银行卡 · 充值" icon={Landmark} tone="role-2" sub="立即生效" explain="App 充值页的银行卡支付。关闭和调整单笔上限都立即生效。">
+        <PendingNotices items={topupItems} disabled={busy} />
         <ConfigList label="银行卡 · 充值">
-          <ConfigRow name="银行卡充值" effect="App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。"
+          <ConfigRow id="d8-row-topup-switch" name="银行卡充值" effect="App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。"
             value={<SourceValue src={topupSrc}>{() => <ShownTag value={topupSwitch ?? "na"} />}</SourceValue>}
             action={can("finance_d1_channel_manage") && vietQrChannel ? <RowAction label={vietQrChannel.enabled ? "关闭" : "开启"} disabledReason={d1Locked(`/topup/channels/${encodeURIComponent(vietQrChannel.code)}/enabled`)} onClick={() => openTopupToggle(vietQrChannel)} /> : undefined} />
-          <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bank ? (bank.topupReady ? "ready" : "notReady") : null)} />
-          <ConfigRow name="单笔上限" when="只对之后的新付款单生效，已下的付款单按原上限。"
+          <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bankRow?.deposit.readiness.state === "KNOWN" ? bankRow.deposit.readiness.value ? "ready" : "notReady" : null)} />
+          {topupSrc.state === "ready" && topupSrc.data.channels
+            .filter(channel => ["vietqr", "hdpay"].includes(channel.code) && channel.maxAmountValue !== null)
+            .map(channel => <ConfigRow key={channel.code} name={`${channel.id}单笔上限`} what="这个通道一笔充值的上限" when="确认后立即生效，只影响新交易"
+              value={`${channel.maxAmountValue?.toLocaleString("en-US")} USD`}
+              action={can("finance_d1_channel_manage") ? <RowAction label="调整" disabledReason={d1Locked(`/topup/channels/${encodeURIComponent(channel.code)}/max-amount`)} onClick={() => updateChannelMax(channel)} /> : undefined} />)}
+          <ConfigRow id="d8-row-topup-limit" name="单笔上限" when="只对之后的新付款单生效，已下的付款单按原上限。"
             value={<SourceValue src={vietQrSrc}>{(data) => amount(data.config.perTxLimitUsd)}</SourceValue>}
             action={can("finance_d1_bank_config_manage") && vietQrSrc.state === "ready" ? <RowAction label="调整" disabledReason={d1Locked("/vietqr/config")} onClick={() => openPerTxLimit(vietQrSrc.data.config)} /> : undefined} />
           <ConfigRow name="最低充值金额" note="在「银行卡 · 订单付款」的付款费用里设置，和 USDT 充值规则无关。"
@@ -477,28 +866,37 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     "bank-withdraw": () => {
       const canEdit = can("finance_d7_manage");
       const canToggle = can("finance_d7_channel_toggle");
+      const bankOperatorRow = (
+        <ConfigRow name="银行卡提现" effect="关闭立即生效；开启要另一位超级管理员批准。关掉后不能新报价、不能首次提交，已提交还没派发的单停在派发前。"
+          note={bankWithdraw ? undefined : NA_SWITCH} value={contextualField(bankRow?.withdrawal.operatorSwitch, value => <ShownTag value={switchValue(value)} />)}
+          sub={bankPending ? "待审批：拟开启" : undefined}
+          action={bankWithdraw && canToggle && (bankWithdraw.enabled || canProposeBankWithdrawalEnable(authorities))
+            ? <RowAction label={bankWithdraw.enabled ? "关闭" : "开启"} disabledReason={bankPending ? "已有开启申请等批准，批准、驳回或撤回后才能再提交" : operatorLock(true)}
+                onClick={() => openBankSwitch(true, bankWithdraw)} /> : undefined} />
+      );
       return (
         <Panel title="银行卡 · 提现" icon={CreditCard} tone="role-2" sub={manageAny ? "关闭和收紧立即生效 · 开启和放宽要审批" : undefined}
           explain="8 项一起修改，只要有一项放宽，整组走审批。每项是什么、显示在哪，看名称旁的提示。"
-          actions={canEdit && d7Data ? <RowAction label="修改参数" /> : undefined}>
+          actions={canEdit && d7Data ? <RowAction label="修改参数" disabledReason={d7Controls?.editBlock} onClick={d7Controls?.openEditor} /> : undefined}>
+          <PendingNotices items={[...operatorItems.filter(item => item.record?.commandOrigin?.bankOperator === "withdrawal"), ...bankProposalItems]} disabled={busy} />
           {recovery.length > 0 && <FundRecoveryPanel rows={recovery} link={canAudit ? <Link className="rd-link" href="/platform/audit">到操作记录与审批核对</Link> : undefined} />}
+          {d7Controls?.approvalNotices}
+          {/* D8-UI: B208 只返回审批编号和拟改值，发起人及提交时间需要通过可见票据详情接入。 */}
           {bankPending && (
             <Notice tone="warn">
-              {"审批单 " + bankPending.id + " · " + bankPending.by + " · " + bankPending.at + "（北京时间）提交。"}
+              {"审批单 " + bankPending.id}
               <div className="d-proposal"><Facts><Fact k="银行卡提现"><Change from="关" to="开" /></Fact><Fact k="谁能批准">另一位有审批权限和银行卡提现开关权限的超级管理员</Fact></Facts></div>
-              {canAudit && <Link className="rd-link" href="/platform/audit?domain=D&object=bank-withdraw">到操作记录与审批查看</Link>}
+              {canAudit && <Link className="rd-link" href="/platform/audit?domain=D&tab=pending">到操作记录与审批查看</Link>}
             </Notice>
           )}
-          {d7Src.state === "failed" ? <BlockState state="error" title="提现参数加载失败" detail={d7Src.error} onRetry={retryD7} />
+          {!d7Data && <ConfigList label="银行卡 · 提现">{bankOperatorRow}</ConfigList>}
+          {d7Src.state === "failed" ? <BlockState state="error" title="提现参数加载失败" detail={d7Src.error} onRetry={d7Controls?.refresh} />
             : d7Src.state === "loading" ? <BlockState state="loading" title="正在加载…" />
               : d7Data && <>
                 <ConfigList label="银行卡 · 提现">
-                  <ConfigRow name="银行卡提现" effect="关闭立即生效；开启要另一位超级管理员批准。关掉后不能新报价、不能首次提交，已提交还没派发的单停在派发前。"
-                    note={bank ? undefined : NA_SWITCH} value={<ShownTag value={bank?.withdraw ?? "na"} />}
-                    sub={bankPending ? "待审批：拟开启" : undefined}
-                    action={bank && canToggle ? <RowAction label={bank.withdraw === "on" ? "关闭" : "开启"} disabledReason={bankPending ? "已有开启申请等批准，批准、驳回或撤回后才能再提交" : undefined} /> : undefined} />
+                  {bankOperatorRow}
                   <ConfigRow name="HDPay" note="已放行的提现暂时不会发给 HDPay。参数还能修改。"
-                    value={d7Data.providerReady ? <StatusTag tone="ok">已配置</StatusTag> : <StatusTag tone="warn">设置不可用</StatusTag>}
+                    value={!d7Data.providerStatusAvailable ? <StatusTag tone="danger">读取失败</StatusTag> : d7Data.providerReady ? <StatusTag tone="ok">已配置</StatusTag> : <StatusTag tone="warn">设置不可用</StatusTag>}
                     sub={hdpayNotReady ? "用户现在不能发起新的银行卡提现。请联系值班人员检查商户设置和服务状态。" : undefined} />
                 </ConfigList>
                 <div className="d8-subgrid">
@@ -537,13 +935,14 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     "bank-order": () => {
       return (
         <Panel title="银行卡 · 订单付款" icon={ShoppingCart} tone="role-2" sub="立即生效" explain="买设备时用银行卡付款。关闭和改费用都立即生效。">
+          <PendingNotices items={[...operatorItems.filter(item => item.record?.commandOrigin?.bankOperator === "order"), ...feeItems]} disabled={busy} />
           <ConfigList label="银行卡 · 订单付款">
-            <ConfigRow name="订单银行卡付款" effect={bank ? "关闭和开启都立即生效。关掉后四类购买不显示银行卡，不能新报价、新建付款单；已建的付款单在期限内照常付款。" : undefined}
-              note={bank ? undefined : NA_SWITCH} value={<ShownTag value={bank?.order ?? "na"} />}
-              sub={bank ? "通道总览：" + rows[0].cells[2].label : undefined}
-              action={bank && can("finance_d1_channel_manage") ? <RowAction label={bank.order === "on" ? "关闭" : "开启"} /> : undefined} />
-            <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bank ? (bank.orderReady === "provider" ? "notReady" : "ready") : null)} />
-            <ConfigRow name="银行卡付款费用" what="按手续费收取，不收网络费，不需要支付密码。"
+            <ConfigRow id="d8-row-order-switch" name="订单银行卡付款" effect={bankOrder ? "关闭和开启都立即生效。关掉后四类购买不显示银行卡，不能新报价、新建付款单；已建的付款单在期限内照常付款。" : undefined}
+              note={bankOrder ? undefined : NA_SWITCH} value={contextualField(bankRow?.orderPayment.operatorSwitch, value => <ShownTag value={switchValue(value)} />)}
+              sub={bankOrder ? "通道总览：" + ord.label : undefined}
+              action={bankOrder && manageCregis ? <RowAction label={bankOrder.enabled ? "关闭" : "开启"} disabledReason={operatorLock(false)} onClick={() => openBankSwitch(false, bankOrder)} /> : undefined} />
+            <ConfigRow name="收款服务" what="银行卡充值和订单付款用的收款服务商，按部署配置。" value={providerValue(bankRow?.orderPayment.readiness.state === "KNOWN" ? bankRow.orderPayment.readiness.value ? "ready" : "notReady" : null)} />
+            <ConfigRow id="d8-row-order-fees" name="银行卡付款费用" what="按手续费收取，不收网络费，不需要支付密码。"
               value={<SourceValue src={purchaseSrc}>{() => bankFee ? "手续费比例 " + ratePct(bankFee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(bankFee.channelFeeFixed ?? "0") + " · 最低充值金额 " + amount(bankFee.minTopupPrincipal) : <StatusTag tone="warn">未配置</StatusTag>}</SourceValue>}
               sub={bankFeeMissing ? "用户付款时看不到" : undefined}
               action={purchase && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={feeLocked} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === "HDPAY_BANK"); if (row) openFeeEdit(purchase, row); }} /> : undefined} />
@@ -554,32 +953,36 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     "usdt-switches": () => (
       <Panel title="USDT · 收款与出款开关" icon={Power} tone="role-4" sub="另一位管理员复核后生效"
         explain={<><p>BEP20、ERC20 各有一个充值开关，选目标状态后提交审批，另一位管理员复核后生效。关闭一条网络会停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验，其他网络不受影响。TRC20 通道暂未开放，开关开着时只能关闭。</p><p>全局链上出款总闸是三条网共用的出款上限。BEP20、ERC20 分别是否允许提现，在「USDT · 提现」设置。</p></>}>
+        <PendingNotices items={cregisItems} disabled={busy} />
+        {cregisSrc.state === "failed" && <BlockState state="error" title="USDT 资金状态加载失败" detail={cregisSrc.error} onRetry={retryCregis} />}
         <ConfigList label="USDT · 收款与出款开关">
           {NETS.map((net) => {
             const trc = net === "TRC20";
             const shown = depShown(net);
             const review = reviews.find((item) => item.obj === net + " 充值");
-            const paused = globalPaused && !restored.includes(net);
-            let action: ReactNode = undefined;
-            if (cregis && manageCregis) {
-              if (paused) action = trc ? undefined : <RowAction label="申请恢复" />;
-              else if (review) action = <RowAction label={cregis.dep[net] === "on" ? "关闭" : "开启"} disabledReason="待另一位管理员复核" />;
-              else if (!(trc && cregis.dep[net] !== "on")) action = <RowAction label={cregis.dep[net] === "on" ? "关闭" : "开启"} />;
-            }
-            const subs = [review ? "有申请待复核" : "", trc && cregis && !globalPaused ? (cregis.dep[net] === "on" ? "只能关闭" : "不能开启") : ""].filter(Boolean).join(" · ");
-            const avail = !cregis ? null : trc ? "客户端未开放" : paused ? "全局开关已关闭" : cregis.dep[net] !== "on" ? "该网络开关已关闭" : cregis.avail[net];
-            return <ConfigRow key={net} name={net + " 充值"} note={cregis ? undefined : NA_SWITCH}
-              value={<span className="d8-value-line"><ShownTag value={shown} />{avail && <span className="d8-now">{trc ? avail : "实际开放情况：" + avail}</span>}</span>}
+            const row = networks?.find(item => item.network === net);
+            const restoring = !!globalPaused && !trc;
+            const action = row && gateWritable && manageCregis && (!trc || row.depositEnabled)
+              ? <RowAction label={restoring ? "申请恢复" : row.depositEnabled ? "关闭" : "开启"}
+                  disabledReason={review ? "待另一位管理员复核" : cregisCommandBlock("/cregis/switch-cases")}
+                  onClick={() => openCregisDeposit(row, restoring)} /> : undefined;
+            const subs = [review ? "有申请待复核" : "", trc && row ? row.depositEnabled ? "只能关闭" : "不能开启" : ""].filter(Boolean).join(" · ");
+            const avail = row ? row.depositAvailable ? row.addressAvailable ? "已开放" : "已开放 · 地址准备中" : availabilityText(row.depositDisabledReason) : null;
+            return <ConfigRow key={net} id={"d8-row-cregis-" + net} name={net + " 充值"} note={networks ? undefined : NA_SWITCH}
+              value={<span className="d8-value-line"><ShownTag value={shown} />{avail && <span className="d8-now">{"实际开放情况：" + avail}</span>}</span>}
               sub={subs || (trc && !cregis ? "客户端未开放" : undefined)} action={action} />;
           })}
           <ConfigRow name="地址分配" note={cregis ? undefined : NA_SWITCH} value={<ShownTag value={addrShown} />} />
           <ConfigRow name="自动入账" note={cregis ? undefined : NA_SWITCH} value={<ShownTag value={creditShown} />} />
-          <ConfigRow name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效"
+          <ConfigRow id="d8-row-cregis-payout" name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效"
             effect="不会直接放行任何提现；开启后仍须满足收款服务、对账、风险和单笔审核条件。不恢复充值，也不修改分网络提现许可"
             note={!cregis ? NA_SWITCH : payoutShown === "on" ? "链上出款能力已启用，提现仍须通过原有资格、审核与链上确认" : "链上出款开关已关闭；开启须由另一位管理员复核"}
             value={<ShownTag value={payoutShown} />}
-            action={cregis && manageCregis ? <RowAction label={payoutShown === "killed" ? "申请恢复" : cregis.payout === "on" ? "关闭" : "开启"} /> : undefined} />
-          {cregis?.risk && <ConfigRow name="暂停原因" value={<StatusTag tone="warn">风控暂停</StatusTag>} sub={cregis.risk.why} />}
+            action={gateWritable && manageCregis && payoutShown !== "na"
+              ? <RowAction label={payoutShown === "on" ? "关闭" : globalPaused ? "申请恢复" : "开启"}
+                  disabledReason={reviews.some(item => item.obj === "全局链上出款总闸") ? "待另一位管理员复核" : cregisCommandBlock("/cregis/switch-cases")}
+                  onClick={openCregisPayout} /> : undefined} />
+          {risk && <ConfigRow name="暂停原因" value={<StatusTag tone="warn">风控暂停</StatusTag>} sub={availabilityText("RISK_HOLD")} />}
         </ConfigList>
         {reviews.length > 0 && (
           <Fold title="待复核申请" summary={reviews.length + " 个申请待复核"} inset defaultOpen alert>
@@ -590,7 +993,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
                   <span className="d8-pending-why">{"发起人 " + item.by + (item.mine ? "（你）" : "") + " · " + item.at + "（北京时间） · 发起理由：" + item.reason}</span>
                 </div>
                 <div className="d8-pending-acts">
-                  {item.mine ? <span className="d8-weak">等另一位管理员复核</span> : manageCregis && <><RowAction label="复核通过" variant="primary" /><RowAction label="更多操作" /></>}
+                  {item.mine ? <span className="d8-weak">等另一位管理员复核</span> : manageCregis && <><RowAction label="复核通过" variant="primary" disabledReason={item.trc20Enable ? "TRC20 客户端未开放"
+                    : item.stale ? "配置版本已变，请拒绝后重新申请" : cregisCommandBlock(`/cregis/switch-cases/${item.id}/decision`)}
+                    onClick={() => decideCregis(item, "APPROVE")} />
+                    <MoreMenu label="更多操作" items={[{ key: "reject", label: "拒绝", danger: true, disabledReason: cregisCommandBlock(`/cregis/switch-cases/${item.id}/decision`),
+                      onSelect: () => decideCregis(item, "REJECT") }]} /></>}
                 </div>
               </div>
             ))}
@@ -601,20 +1008,22 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     "usdt-deposit": () => (
       <Panel title="USDT · 充值规则" icon={Coins} tone="role-4" sub="超级管理员批准后生效"
         explain={<><p>三个网络共用这三项，三项一起提交审批。TRC20 客户端未开放。</p><p>超级管理员批准后生效，超级管理员发起的由另一位超级管理员批准。批准前当前规则不变。已发现的交易保留原规则。未入账交易仍须满足环境安全确认数下限，TRC20 还须通过固化区块核验。</p>{policy && <p>{"现在生效的是第 " + policy.version + " 版。"}</p>}</>}
-        actions={can("finance_d1_channel_manage") ? <RowAction label="调整" disabledReason={policySrc.state === "ready" ? undefined : "规则没读到，刷新后再试"} /> : undefined}>
-        {policySrc.state === "failed" ? <BlockState state="error" title="充值规则加载失败" detail={policySrc.error} onRetry={retryPolicy} />
+        actions={depositControls?.canSubmit ? <RowAction label="调整" disabledReason={depositControls.pending ? "已有提案待核实，请先查询原提案。" : policySrc.state === "ready" ? busyReason : "规则没读到，刷新后再试"} onClick={depositControls.openEditor} /> : undefined}>
+        {depositControls?.recovery}
+        {policySrc.state === "failed" ? <BlockState state="error" title="充值规则加载失败" detail={policySrc.error} onRetry={depositControls?.refresh} />
           : policySrc.state === "loading" ? <BlockState state="loading" title="正在加载…" />
             : policy && <ConfigList label="USDT · 充值规则">
-              <ConfigRow name="最低充值金额" what="USDT 充值的最低金额" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「最低充值」" effect="低于它的到账不自动入账" value={amount(policy.minDepositUsdt)} />
-              <ConfigRow name="固定手续费" what="USDT 充值每笔扣的手续费" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「手续费」" effect="改成 1：每笔到账少入 1 USDT" value={amount(policy.feeUsdt)} />
-              <ConfigRow name="链上确认数" what="到账前要等的区块确认数" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「确认数」" effect="调大：到账更慢" value={policy.confirmations + " 次"} />
+              <ConfigRow id="d8-row-deposit-minimum" name="最低充值金额" what="USDT 充值的最低金额" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「最低充值」" effect="低于它的到账不自动入账" value={amount(policy.minDepositUsdt)} />
+              <ConfigRow id="d8-row-deposit-fee" name="固定手续费" what="USDT 充值每笔扣的手续费" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「手续费」" effect="改成 1：每笔到账少入 1 USDT" value={amount(policy.feeUsdt)} />
+              <ConfigRow id="d8-row-deposit-confirmations" name="链上确认数" what="到账前要等的区块确认数" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「确认数」" effect="调大：到账更慢" value={policy.confirmations + " 次"} />
             </ConfigList>}
       </Panel>
     ),
     "usdt-withdraw": () => (
       <Panel title="USDT · 提现" icon={ArrowUpFromLine} tone="role-4" sub={manageAny ? "收紧立即生效 · 放宽要审批" : undefined}
         explain="放宽在提交和批准时各查一次兑付覆盖率，低于红线或读不到可靠结果都会被拒。收紧不查，提交后立即生效。">
-        {d5Src.state === "failed" ? <BlockState state="error" title="提现参数加载失败" detail={d5Src.error} onRetry={retryD5} />
+        {d5Controls?.recovery}
+        {d5Src.state === "failed" ? <BlockState state="error" title="提现参数加载失败" detail={d5Src.error} onRetry={d5Controls?.refresh} />
           : d5Src.state === "loading" ? <BlockState state="loading" title="正在加载…" />
             : d5Data && <ConfigList label="USDT · 提现">
               {NETS.map((net) => {
@@ -626,26 +1035,27 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
                     : state.usable === true ? <StatusTag tone="ok">开 · 用户能用</StatusTag>
                       : state.usable === undefined ? <StatusTag tone="neutral" icon={CircleHelp}>开 · 实际状态暂未知</StatusTag>
                         : <StatusTag tone="warn">{"开 · 用户现在用不了：" + state.reason}</StatusTag>;
-                return <ConfigRow key={net} name={net + " 提现"} {...D5_PARAM_HELP.networkEnabled} value={value}
+                return <ConfigRow key={net} id={"d8-row-withdraw-" + net} name={net + " 提现"} {...D5_PARAM_HELP.networkEnabled} value={value}
                   sub={trc ? (on ? "只能关闭" : "客户端未开放，不能开启") : !trc && on && state.usable === undefined ? state.reason : undefined}
-                  action={can("finance_d5_fee_write") && !(trc && !on) ? <RowAction label={on ? "关闭" : "开启"} /> : undefined} />;
+                  action={can("finance_d5_fee_write") && !(trc && !on) ? <RowAction label={on ? "关闭" : "开启"} disabledReason={d5Controls?.editBlock("network")} onClick={() => d5Controls?.openEditor("network", "net." + netKey(net))} /> : undefined} />;
               })}
-              <ConfigRow name="网络确认费" {...D5_PARAM_HELP.networkConfirmFeeUsd}
+              <ConfigRow id="d8-row-withdraw-fees" name="网络确认费" {...D5_PARAM_HELP.networkConfirmFeeUsd}
                 note="默认 BEP20 1 USDT、ERC20 5 USDT，在调整抽屉里可以恢复默认。TRC20 客户端未开放，不能改"
                 value={NETS.map((net) => net + " " + amount(d5Data.networkConfirmFeeUsd[netKey(net)])).join(" · ")}
-                action={can("finance_d5_fee_write") ? <RowAction label="调整" /> : undefined} />
-              <ConfigRow name="UVT 抵扣率" {...D5_PARAM_HELP.nexFeeOffsetRate} value={num(d5Data.nexFeeOffsetRate) + " USDT / UVT"}
-                action={can("finance_d5_fee_write") ? <RowAction label="调整" /> : undefined} />
-              <ConfigRow name="最低提现额" what="单笔链上提现的最低金额" when="调高立即生效，调低批准后生效；只影响新提现" where="App 和 H5 链上提现页的最低金额提示" effect="改成 25 后，25 USDT 起才符合最低金额要求"
-                value={amount(d5Data.minUsdt)} action={can("finance_d5_daily_limit_write") ? <RowAction label="调整" /> : undefined} />
+                action={can("finance_d5_fee_write") ? <RowAction label="调整" disabledReason={d5Controls?.editBlock("fee")} onClick={() => d5Controls?.openEditor("fee")} /> : undefined} />
+              <ConfigRow id="d8-row-withdraw-offset" name="UVT 抵扣率" {...D5_PARAM_HELP.nexFeeOffsetRate} value={num(d5Data.nexFeeOffsetRate) + " USDT / UVT"}
+                action={can("finance_d5_fee_write") ? <RowAction label="调整" disabledReason={d5Controls?.editBlock("nex")} onClick={() => d5Controls?.openEditor("nex")} /> : undefined} />
+              <ConfigRow id="d8-row-withdraw-minimum" name="最低提现额" what="单笔链上提现的最低金额" when="调高立即生效，调低批准后生效；只影响新提现" where="App 和 H5 链上提现页的最低金额提示" effect="改成 25 后，25 USDT 起才符合最低金额要求"
+                value={amount(d5Data.minUsdt)} action={can("finance_d5_daily_limit_write") ? <RowAction label="调整" disabledReason={d5Controls?.editBlock("minimum")} onClick={() => d5Controls?.openEditor("minimum")} /> : undefined} />
             </ConfigList>}
       </Panel>
     ),
     "usdt-order": () => (
       <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain="订单 USDT 付款是先充值再用余额付，跟随 USDT 充值网络开关。">
+        <PendingNotices items={feeItems} disabled={busy} />
         <ConfigList label="付款路线">
-          <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={deployment ? (deployment.orderRoute === "on" ? "先充值再用余额付" : "直付") : <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>} />
-          <ConfigRow name="三类购买" note="付款路线是部署设置，这里只读。" value={deployment ? (deployment.purchaseRoute === "on" ? "先充值再用余额付" : "直付") : <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>} sub="试用转正、以旧换新、保留旧机购机" />
+          <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={contextualField(deployment?.orderUsdtTopupEnabled, value => value ? "先充值再用余额付" : "直付")} />
+          <ConfigRow name="三类购买" note="付款路线是部署设置，这里只读。" value={contextualField(deployment?.purchaseUsdtTopupEnabled, value => value ? "先充值再用余额付" : "直付")} sub="试用转正、以旧换新、保留旧机购机" />
         </ConfigList>
         <div className="d8-block">
           <h3 className="d8-subhead">付款手续费<Explain label="付款手续费的说明" content="只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。" side="bottom" align="start" />
@@ -653,7 +1063,7 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
           <ConfigList label="付款手续费">
             {NETS.map((net) => {
               const fee = payChannel(PAY_METHOD[net]);
-              return <ConfigRow key={net} name={"USDT（" + net + "）"}
+              return <ConfigRow key={net} id={"d8-row-" + PAY_METHOD[net]} name={"USDT（" + net + "）"}
                 value={<SourceValue src={purchaseSrc}>{() => fee ? "手续费比例 " + ratePct(fee.channelFeeRatePct ?? "0") + " · 每笔固定费 " + amount(fee.channelFeeFixed ?? "0") + " · 网络费 " + amount(fee.networkConfirmFeeUsdt ?? "0") : <StatusTag tone={net === "TRC20" ? "neutral" : "warn"}>未配置</StatusTag>}</SourceValue>}
                 sub={net === "TRC20" ? "客户端未开放" : undefined}
                 action={purchase && net !== "TRC20" && can("finance_d1_fx_manage") ? <RowAction label="调整" disabledReason={feeLocked} onClick={() => { const row = purchase.channels.find((item) => item.paymentMethod === PAY_METHOD[net]); if (row) openFeeEdit(purchase, row); }} /> : undefined} />;
@@ -664,16 +1074,16 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     ),
   };
 
-  const anyOn = !!cregis && (NETS.some((net) => ["on", "onPaused"].includes(depShown(net))) || [payoutShown, addrShown, creditShown].includes("on"));
+  const anyOn = gateWritable && (NETS.some((net) => ["on", "onPaused"].includes(depShown(net))) || [payoutShown, addrShown, creditShown].includes("on"));
   const killBar = d1 && current === "usdt" ? (
     <section className="rd-panel d8-kill" id="section-usdt-kill" aria-label="USDT 紧急停用">
       <div className="d8-kill-head">
         <IconTile tone="role-other" icon={ShieldAlert} />
         <span className="d8-kill-title">USDT 紧急停用</span>
-        <Explain label="USDT 紧急停用的说明" content="将停用 USDT 收款与出款。银行卡各项开关维持当前设置。已取得、尚未提交的银行卡提现报价可能需要重报。" side="bottom" align="start" />
+        <Explain label="USDT 紧急停用的说明" content={killImpact} side="bottom" align="start" />
         <span className="d8-kill-spacer" />
         {globalPaused && manageCregis && jumpLink("usdt-switches", "去收款与出款开关 →")}
-        {anyOn && manageCregis && <RowAction label="紧急停用 USDT" variant="danger-outline" size="md" />}
+        {anyOn && manageCregis && <RowAction label="紧急停用 USDT" variant="danger-outline" size="md" disabledReason={cregisCommandBlock("/cregis/switches/emergency-off")} onClick={openCregisEmergency} />}
       </div>
       <div className="d8-kill-items">
         <span className="d8-kill-k">现在</span>
@@ -693,12 +1103,13 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
     <div id={"section-" + current + "-log"}>
       <Fold title="修改记录" summary={logs ? "最近 " + tabLogs.length + " 条" : NA}
         actions={<Link className="rd-link" href="/platform/audit?domain=D">去操作记录与审批 →</Link>}>
-        {!logs ? <p className="d8-weak">系统暂未提供这一组的修改记录。</p> : (
+        {logsSrc.state === "failed" ? <BlockState state="error" title="修改记录加载失败" detail={logsSrc.error} onRetry={retryLogs} />
+        : !logs ? <p className="d8-weak">系统暂未提供这一组的修改记录。</p> : (
           <Table label="修改记录" density="compact">
             <colgroup><col style={{ width: "16%" }} /><col style={{ width: "52%" }} /><col style={{ width: "16%" }} /><col style={{ width: "16%" }} /></colgroup>
             <thead><tr><Th>时间（北京时间）</Th><Th>内容</Th><Th>操作者</Th><Th>状态</Th></tr></thead>
             <tbody>{tabLogs.map((row) => (
-              <tr key={row.at + row.what}><Td>{row.at}</Td><Td><span className="d8-log-what">{row.what}</span><span className="d8-cell-sub">{"理由：" + row.why}</span></Td><Td>{row.who}</Td><Td><StatusTag tone={row.tone}>{row.status}</StatusTag></Td></tr>
+              <tr key={row.id}><Td>{row.at}</Td><Td><span className="d8-log-what">{row.what}</span><span className="d8-cell-sub">{"理由：" + row.why}</span></Td><Td>{row.who}</Td><Td><StatusTag tone={row.tone}>{row.status}</StatusTag></Td></tr>
             ))}</tbody>
           </Table>
         )}
@@ -708,11 +1119,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
 
   const j1Row = can("emergency_j1_read");
   const deployRows: [string, ReactNode][] = [
-    ["Cregis 接入模式", deployment?.cregisMode],
-    ["普通订单充值路由", deployment && <ShownTag value={deployment.orderRoute} />],
-    ["三类购买充值路由", deployment && <ShownTag value={deployment.purchaseRoute} />],
-    ["链上出款许可", deployment && <ShownTag value={deployment.publicPayout} />],
-    ["HDPay 接入模式", deployment?.hdPayMode],
+    ["Cregis 接入模式", contextualField(deployment?.cregisMode, value => value)],
+    ["普通订单充值路由", contextualField(deployment?.orderUsdtTopupEnabled, value => <ShownTag value={switchValue(value)} />)],
+    ["三类购买充值路由", contextualField(deployment?.purchaseUsdtTopupEnabled, value => <ShownTag value={switchValue(value)} />)],
+    ["链上出款许可", contextualField(deployment?.publicPayoutEnabled, value => <ShownTag value={switchValue(value)} />)],
+    ["HDPay 接入模式", contextualField(deployment?.hdPayMode, value => value)],
   ];
 
   return (
@@ -741,11 +1152,11 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
             </Table>
           </Panel>
           <div id="section-related">
-            <Fold title="相关开关" summary={(j1Row ? "提现总开关 " + (deployment ? (deployment.j1 === "on" ? "开" : "关") : NA) + " · " : "") + "6 项部署设置"} explain="部署设置，这里只读。">
+            <Fold title="相关开关" summary={(j1Row ? "提现总开关 " + (j1?.state === "KNOWN" ? (j1.value ? "开" : "关") : overviewSrc.state === "failed" || j1?.state === "READ_FAILED" ? "读取失败" : NA) + " · " : "") + "6 项部署设置"} explain="部署设置，这里只读。">
               <ConfigList label="相关开关">
-                {j1Row && <ConfigRow name="提现总开关" effect="关掉后不能发起新提现，还没交给打款服务的单暂停；已交出去的照常核对。" value={<ShownTag value={deployment?.j1 ?? "na"} />}
+                {j1Row && <ConfigRow name="提现总开关" effect="关掉后不能发起新提现，还没交给打款服务的单暂停；已交出去的照常核对。" value={contextualField(j1, value => <ShownTag value={switchValue(value)} />)}
                   action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined} />}
-                <ConfigRow name="银行卡收款服务（充值、订单付款）" value="服务商以部署配置为准" />
+                <ConfigRow name="银行卡收款服务（充值、订单付款）" value={providerValue(null)} />
                 {deployRows.map(([name, value]) => <ConfigRow key={name} name={name} value={value ?? <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>} />)}
               </ConfigList>
             </Fold>

@@ -2,7 +2,9 @@
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
+import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
+import { useReach } from "@/lib/nav/use-reach";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
@@ -34,7 +36,6 @@ import {
   retryD1PendingCommand,
   retryD1PendingTopupCommand,
   retryD1PendingBankOrderCommand,
-  updateD1TopupChannelMax,
   writeoffD1Reconciliation,
   type D1DepositFlow,
   type D1BankManualCreditCoverage,
@@ -214,7 +215,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const { scope, d1, d1d2ReadOnly: scoped, advisorFilter } = useAdvisorScope();
   const canRead = d1.orderPayments || (!scoped && isSuper);
   const advisors = useAdvisorOptions(canRead && advisorFilter.canReadOptions, advisorFilter.d1, advisorFilter.allowUnbound);
-  const canWriteAny = !scoped && (isSuper || ["finance_d1_fx_manage", "finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile", "finance_d1_bank_config_manage"].some(code => authorities.includes(code)));
+  const canWriteAny = !scoped && (isSuper || ["finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile"].some(code => authorities.includes(code)));
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
@@ -302,6 +303,9 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   onLedgerCount: (count: D1Count) => void; onLedgerActivity: (lines: D1Activity) => void;
   usdt: React.ReactNode;
 }) {
+  const reach = useReach();
+  const channelLink = (section: string, row: string) => reach("/finance/channels", "finance_d1_read") &&
+    <Link className="rd-link" href={financeChannelHref(section, row)} prefetch={false}>去通道管理调整 →</Link>;
   const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
@@ -484,23 +488,6 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   };
 
 
-  const updateChannelMax = (channel: D1Overview["channels"][number]) => {
-    const current = channel.maxAmountValue;
-    if (current === null) return;
-    const name = depositChannelText(channel.code) ?? channel.id;
-    openActionConfirm({ briefKind: "config",
-      action: `单笔上限调整 · ${name}`,
-      title: `调整${name}单笔上限`,
-      confirmLabel: "确认调整",
-      reasonMin: 8, reasonMax: 200,
-      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      detail: "只影响之后的新交易。",
-      edit: { kind: "number", current: String(current), unit: "USD", min: 0.01, max: 100000, step: 0.01, disallowCurrent: true, hint: "0.01–100,000，最多两位小数" },
-      run: (reason, value) => write(() => updateD1TopupChannelMax(channel.code, Number(value), current, reason, operator), `${name} 单笔上限已更新`),
-    });
-  };
-
-
   const writeoff = (row: D1ReconciliationRow) => {
     const name = depositChannelText(row.channel);
     openActionConfirm({ briefKind: "record",
@@ -621,26 +608,21 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         {overviewError && <BlockState state="error" compact title="充值通道加载失败" detail={overviewError} onRetry={() => void loadOverview()} />}
         {vietQrError && <BlockState state="error" compact title="银行卡支付参数加载失败" detail={vietQrError} onRetry={() => void loadOverview()} />}
         <ConfigList label="银行卡支付设置">
-          {/* 银行卡充值开关、单笔上限已搬到通道管理 ①，这里只读（画板 D8-40b）。// D8-E: 到 ① 那一行的深链、页头 canWriteAny 去掉 finance_d1_bank_config_manage 由下一阶段接。 */}
+          {/* D8-40b：银行卡充值通道设置在 D8 修改。 */}
           {bankChannels.map(channel => {
             const name = depositChannelText(channel.code) ?? channel.id;
             return <ConfigRow key={channel.code} name={name}
               what="银行卡充值入口开不开" where="App 充值页的银行卡支付入口"
               effect="关掉后 App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响"
               value={<SwitchTag on={channel.enabled}>{channel.enabled ? "开" : "关"}</SwitchTag>}
-              action={<Link className="rd-link" href="/finance/channels?tab=bank" prefetch={false}>去通道管理调整 →</Link>} />;
+              action={channelLink("bank-topup", "topup-switch")} />;
           })}
-          {bankChannels.filter(channel => channel.maxAmountValue !== null).map(channel => (
-            <ConfigRow key={`${channel.code}-max`} name={`${depositChannelText(channel.code)}单笔上限`} what="这个通道一笔充值的上限" when="确认后立即生效，只影响新交易"
-              value={`${(channel.maxAmountValue ?? 0).toLocaleString("en-US")} USD`}
-              action={canManageChannels ? <Button size="sm" disabledReason={readingReason ?? d1PendingObjectReason(`/topup/channels/${encodeURIComponent(channel.code)}/max-amount`)} onClick={() => updateChannelMax(channel)}>调整</Button> : undefined} />
-          ))}
           <ConfigRow name="单笔上限" what="银行卡充值一笔的上限" where="App 充值页 › 银行卡支付「单笔限额」"
             value={perTxLimit != null ? `${perTxLimit.toLocaleString("en-US")} USDT` : "—"}
-            action={<Link className="rd-link" href="/finance/channels?tab=bank" prefetch={false}>去通道管理调整 →</Link>} />
+            action={channelLink("bank-topup", "topup-limit")} />
           <ConfigRow name="最低充值金额" what="银行卡充值的最低金额" where="App 充值页 › 银行卡支付「单笔限额」" effect="只限制充值，不限制订单付款"
             value="在「银行卡 · 订单付款」的付款费用里设置"
-            action={<Link className="rd-link" href="/finance/channels?tab=bank" prefetch={false}>去通道管理调整 →</Link>} />
+            action={channelLink("bank-order", "order-fees")} />
           <ConfigRow name="USDT 链上充值" what="收款地址分配、入账和异常处理由 USDT 收款开关控制"
             value="在「USDT 充值」看" sub="BEP20、ERC20、TRC20"
             action={<Button size="sm" onClick={() => onGo("usdt")}>查看实际状态</Button>} />

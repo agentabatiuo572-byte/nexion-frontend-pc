@@ -161,6 +161,7 @@ export function resolveA2AuditDomain(
   const source = `${action} ${resourceType}`.toUpperCase();
   const prefixedDomain = source.match(/(?:^|[^A-Z])([A-M])(?:\d|_)/)?.[1];
   if (prefixedDomain) return prefixedDomain as A2AuditDomain;
+  if (["BANK_CHANNEL_OPERATOR", "PURCHASE_PAYMENT_POLICY", "CREGIS_SWITCH", "CREGIS_DEPOSIT_POLICY", "VIETQR_CONFIG"].includes(resourceType.toUpperCase())) return "D";
   if (source.includes("WITHDRAW") || source.includes("提现") || source.includes("账单")) return "D";
   if (source.includes("USER") || source.includes("账户") || source.includes("余额")) return "C";
   if (source.includes("PHASE")) return "H";

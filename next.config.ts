@@ -80,6 +80,11 @@ const nextConfig: NextConfig = {
   async redirects() {
     return [
       {
+        source: "/finance/payout-vnd",
+        destination: "/finance/channels?section=bank-withdraw",
+        permanent: false,
+      },
+      {
         source: "/overview/liquidity",
         destination: "/finance/pool?tab=due&maturity=7d",
         permanent: false,

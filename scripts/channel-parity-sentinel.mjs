@@ -35,7 +35,7 @@ const cardLifecycle = read(
   "Backend TopupCardLifecycleService.java",
 );
 const client = read(ROOT, "lib/admin/d-client.ts", "PC D1 client");
-const page = read(ROOT, "app/components/domain-views/d-tabs/d1-recon.tsx", "PC D1 page");
+const page = read(ROOT, "app/components/domain-views/d-tabs/d8-channels.tsx", "PC D8 page");
 const proxy = read(ROOT, "app/api/admin/finance/[...path]/route.ts", "PC finance proxy");
 
 for (const [network, fee] of [["usdt-trc20", 1], ["usdt-bep20", 1], ["usdt-erc20", 5]]) {

@@ -1,4 +1,5 @@
 "use client";
+import { BANK_WITHDRAW_ENABLE_OP } from "@/lib/admin/withdrawal-config-approval";
 import { approvalShownObject } from "@/lib/admin/a2-approval-summary";
 import {
   a2AccountStatusText, a2Pair, a2Shown, a2TicketKey, actionName, approvalActionName, approvalDisplayChanges, approvalQueueChange, approvalReviewValues, approvalTitleParts,
@@ -191,6 +192,7 @@ const RETRY_EXPIRED = "已超过 24 小时，不能再重试，请在「操作�
 const RETRY_NO_PERMISSION = "这个账号现在没有这项操作的权限，不能重试，请在「操作记录」里按操作编号核对。";
 
 function approvalCoverageCopy(w: A2OperationRow) {
+  if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "提交和批准时都比较开关原值和版本，批准时再看兑付覆盖率：版本已变或确定低于红线就拒绝；覆盖率暂时读不到就留着票、写明原因，读到后可以再批。";
   return w.ambassadorMaterialProposal?.applicationDecision === "APPROVE"
     ? "批准时系统会重新核对材料、核验结论、认可金额和兑付覆盖率；有一项不满足就不执行，审批单继续待处理，申请和预算额度不变。"
     : w.operationCode === "j1_gate_resume" ? J1_RESTORE_COVERAGE_COPY : isK1ClusterTicket(w) ? K1_CLUSTER_COVERAGE_COPY : COVERAGE_ON_APPROVAL_COPY;
@@ -231,6 +233,7 @@ const F4_SETTLEMENT_CONFIG_HOLD = "团队激励池设置不完整，补齐后再
 const F4_RESULT_UNREADABLE = "这次结果读不到，以操作记录为准";
 
 function approvalExecutorLabel(w: A2OperationRow) {
+  if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "另一位有审批权限和银行卡提现开关权限的超级管理员";
   if (isH7VoucherApproval(w.operationCode)) return `${H7_VOUCHER_APPROVER}（需要${H7_VOUCHER_APPROVAL_PERMISSIONS}）`;
   if (w.operationCode === "f_vrank_override") return "发起人以外、同时有 A2 批准权限和人工调级权限的管理员";
   if (ticketPermissionText(w) || isSponsorTicket(w)) return "另一位超级管理员";
@@ -282,7 +285,7 @@ function approvalCoverageMode(w: A2OperationRow) {
     const amplifies = h5PowerUpAmplifies(w);
     if (amplifies !== undefined) return amplifies ? "amplifies" : undefined;
   }
-  if (w.coverageCheckOnApproval) return "onApproval";
+  if (w.coverageCheckOnApproval || w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "onApproval";
   if (w.amplifies) return "amplifies";
 }
 
@@ -654,6 +657,7 @@ function g4ChangesSupply(w: Pick<A2OperationRow, "before" | "after">) {
 /** Presentation-only: retain existing backend-check notes without copying business permissions. */
 function decisionRule(w: TicketIdentity): DecisionRule {
   const code = w.operationCode ?? "";
+  if (code === BANK_WITHDRAW_ENABLE_OP || code === "d_cregis_deposit_policy") return {};
   if (["e1_hosting_centers_update", "h5_earn_milestone_create", "f4_quota_tier_create"].includes(code)) return {};
   if (["h1_phase_dial", "c2_session_revoke_all", "h5_power_up_config", "h5_earn_milestone", "h5_streak_milestone", "g2_exchange_param", "g7_repurchase_param", "g4_genesis_param", "e4_order_refund", "j1_gate_resume", "f5_commission_suspension", "h2_trial_charge"].includes(code)
     || !code && w.action.startsWith("强制登出 · ") || w.fundEffect === "ORDER_REFUND" || A4_REGISTRY_CODES.includes(code) || isH7VoucherApproval(code)
@@ -719,6 +723,12 @@ function a1StatusImpact(w: A2OperationRow) {
 
 function approvalTiming(w: A2OperationRow) {
   const coverageMode = approvalCoverageMode(w);
+  if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) {
+    return { tag: "通过覆盖率检查后执行", impact: "批准后开启银行卡提现。", note: "批准前银行卡提现保持关。", drawer: approvalCoverageCopy(w) };
+  }
+  if (w.operationCode === "d_cregis_deposit_policy") return { tag: "批准后生效",
+    impact: "BEP20、ERC20、TRC20 三个网络共用这三项，三项一起提交审批。",
+    drawer: "三个网络共用这三项，批准前当前规则不变。已发现的交易保留原规则。" };
   if (w.operationCode === "e1_sku_create") {
     const { status, unlisted } = e1CreateApprovalState(w);
     const impact = status === "on" ? "批准后创建并上架商品。"
@@ -2548,7 +2558,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     // 一行放得下（必须改 14）；时点只写在「生效时间」一处（建议 8）。
     // 摘要标题行只放得下 20 字左右，长了会折出孤字（D10）；细节写在「说明」和事实区。
     const impact = v8Promotion ? "立即升到 V8，首次到达按配置发奖。"
-      : scheduled || monthlyTargetChange(w) || w.operationCode === "e1_sku_create" ? timing.impact
+      : scheduled || monthlyTargetChange(w) || w.operationCode === "e1_sku_create" || w.operationCode === BANK_WITHDRAW_ENABLE_OP || w.operationCode === "d_cregis_deposit_policy" ? timing.impact
       : j4 ? "逐步执行，失败时可能只执行了一部分。"
         : coverageMode === "onApproval" ? "先查兑付覆盖率，够了才执行，不够不动。"
           : g3 ? "按生效时间执行，改线上配置。"

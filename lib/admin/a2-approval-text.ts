@@ -689,6 +689,11 @@ function fxApprovalNumber(value: unknown) {
 
 export function approvalDisplayChanges(ticket: ApprovalChangeValues, accountStatusText = a1ApprovalStatusText): WithdrawalProposalChanges | null | undefined {
   const { before, after, operationCode } = ticket;
+  if (operationCode === "d7_payout_vnd_channel_enable") {
+    const was = /^v(\d+) · 关闭$/.exec(before), next = /^v(\d+) · 开放$/.exec(after);
+    return was && next && Number(next[1]) === Number(was[1]) + 1
+      ? { facts: [{ key: "operatorEnabled", label: "银行卡提现", before: "关", after: "开" }], forced: false } : null;
+  }
   if (operationCode === "a1_account_status_update") {
     const from = accountStatusText(before), to = accountStatusText(after);
     return from && to ? { facts: [{ key: "accountStatus", label: "账号状态", before: from, after: to }], forced: false } : null;
