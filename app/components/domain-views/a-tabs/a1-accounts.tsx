@@ -141,6 +141,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const [perPage, setPerPage] = useState(10);
   const [naOpen, setNaOpen] = useState(false);
   const [accountOperations, setAccountOperations] = useState<A1Pending[]>([]);
+  const [firstSendKey, setFirstSendKey] = useState<string>();
   const reloadPending = () => setAccountOperations(a1PendingCommands.list().filter(r => r.actorId === useAdminAuth.getState().session?.adminId));
   useEffect(() => { setAccountOperations(a1PendingCommands.list().filter(r => r.actorId === currentAdminId)); }, [currentAdminId]);
   const pendingOperations = accountOperations.filter(record => !record.verifiedNotExecuted && !record.permissionVerificationPending);
@@ -500,6 +501,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     }
     if (!a1PendingCommands.isDurablyStored(record.fingerprint, record.commandKey)) throw new Error("A1_COMMAND_STORAGE_UNAVAILABLE");
     accountWriteInFlight.current = true;
+    if (!retry) setFirstSendKey(record.commandKey);
     setMutatingAction(record.request.kind === "proposal" ? record.request.input.action.replace(/ \(A1\)$/, "")
       : record.intent.kind === "create" ? "新建账号" : record.intent.kind === "password" ? "重置密码" : record.intent.kind === "session" ? "让这台设备下线" : "登记新权限");
     let result: Awaited<ReturnType<typeof sendA1Pending>>;
@@ -518,7 +520,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       reloadPending();
       if (isA1OutcomeUncertainError(error)) Object.assign(error, { confirmCopy: "结果未知，可能已经生效。原请求已保留，请查询原操作。" });
       throw error;
-    } finally { accountWriteInFlight.current = false; setMutatingAction(null); }
+    } finally {
+      accountWriteInFlight.current = false;
+      setMutatingAction(null);
+      if (!retry) setFirstSendKey(undefined);
+    }
     if (useAdminAuth.getState().session?.adminId !== record.actorId) throw new Error("A1_SESSION_CHANGED");
     if (result.kind === "proposal") {
       checkTicket(record, result.ticket);
@@ -1371,7 +1377,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       reloadPending();
     },
   });
-  const recoveryRows: A1RecoveryRow[] = pendingOperations.map(record => {
+  // The durable record still backs the write lock while its first request is pending.
+  const recoveryOperations = pendingOperations.filter(record => record.commandKey !== firstSendKey);
+  const recoveryRows: A1RecoveryRow[] = recoveryOperations.map(record => {
     const intent = record.intent, request = record.request;
     const recoveryState = a1Recovery.state(record);
     const { expired, capability, busy } = recoveryState;
@@ -1490,7 +1498,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </>,
     });
   }
-  const pendingCount = recoveryRows.filter(row => pendingOperations.some(record => record.commandKey === row.key && record.ticket?.status === "pending")).length;
+  const pendingCount = recoveryRows.filter(row => recoveryOperations.some(record => record.commandKey === row.key && record.ticket?.status === "pending")).length;
   const unknownCount = recoveryRows.length - pendingCount - availableDrafts.length - permissionVerifications.length;
   // 原操作未执行（留作草稿）、权限已登记（只差核对能不能看到）都已有结论，和其他页的恢复条一样算「已有结论」。
   const recovery = <><A1RecoveryNotice title={recoveryTitle(unknownCount, pendingCount, availableDrafts.length + permissionVerifications.length)} rows={recoveryRows} />
