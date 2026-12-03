@@ -15,15 +15,16 @@ import { fetchA8Permissions, type A8Permission } from "@/lib/admin/a8-client";
 import { domainOfPermission } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { OperationConfirmModal, useToast, type InlineOperationApproval, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
+import { OperationConfirmModal, useToast, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import { buildRoleMetadataPayload, PlatformMutationReadbackError } from "@/lib/admin/platform-contracts";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a6Recovery, a6GrantsProblem, rbacAuthority, rbacProposal, useRbacCommands, type A6Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
 import { rebaseRecoveryFields, rebaseRecoverySet, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
-import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { canInvestigateECommand, eCommandClosureRequests, eCommandSettled, type ECommandInvestigation } from "@/lib/admin/e-command-investigation";
-import { rbacClosureConclusions, rbacOutcomeView, rbacRejectedReplayView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { rbacClosureConclusions, rbacPendingConfirmation, rbacRecoveryView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { FundClosureModal } from "../fund-command-check";
 import { TechInfo, receiptFact } from "../recovery-panel";
@@ -352,8 +353,9 @@ export default function A6Roles() {
     queried.current.add(record.commandKey);
     const proposal = rbacProposal(record.original);
     const result = await a6Recovery.query(record, async original => {
-      const ticket = proposal ? await commands.queryProposal(original) : null;
+      const ticket = proposal ? await commands.queryProposal(original).catch(() => undefined) : null;
       requireActor();
+      if (ticket === undefined) return { ticket, state: null, receipt: undefined, conclusion: "unknown" } as const;
       const state = !ticket && (!proposal || original.original.kind === "a6-status" && !original.ticket && !original.receipt)
         ? await commands.queryReceipt(original).catch(() => null) : null;
       const receipt = state === "REJECTED" || state === "UNKNOWN" || state === "FAILED" && isRetryExpired(original)
@@ -368,7 +370,7 @@ export default function A6Roles() {
     });
     if (!result) return false;
     const { ticket, state, receipt } = result;
-    if (proposal) commands.observe(record, ticket);
+    if (proposal && ticket !== undefined) commands.observe(record, ticket);
     const keep = (outcome: RbacOutcome) => setOutcomes(all => ({ ...all, [record.commandKey]: outcome }));
     if (!ticket) {
       if (commands.saved(record.commandKey)?.replayRejection) {
@@ -398,18 +400,12 @@ export default function A6Roles() {
             : record.original.kind === "a6-status" ? `查到原结果：提交时角色已是「${record.original.status === 1 ? "启用" : "停用"}」，不用审批。` : "查到原结果：已保存。");
         return false;
       }
-      if (!proposal) {
-        keep({ state: state ?? "ERROR", receipt });
-        return false;
+      const fallback = result.conclusion === "not-found" ? "NOT_FOUND" : "ERROR";
+      keep({ state: state ?? fallback, receipt });
+      if (announce && (record.ticket || record.receipt)) {
+        setToast(displayAdminReadError(new Error(ticket === null ? "A6_ORIGINAL_PROPOSAL_NOT_FOUND" : "A6_ROLE_READBACK_FAILED")));
       }
-      if (record.original.kind === "a6-status" && (state === "PROCESSING" || receipt)) {
-        keep({ state: state ?? "ERROR", receipt });
-        return false;
-      }
-      // Start/stop without earlier ticket evidence also asked for the original result above.
-      setToast(record.original.kind === "a6-status" && !record.ticket && !record.receipt
-        ? "没查到审批单，也没查到原结果，原记录仍保留；请稍后再查，或在 24 小时内按原操作重试。"
-        : displayAdminReadError(new Error("A6_ORIGINAL_PROPOSAL_NOT_FOUND"))); return false;
+      return false;
     }
     closeOriginalView(record);
     // A terminal ticket is authoritative about the decision; the current grants still require a real GET.
@@ -487,7 +483,10 @@ export default function A6Roles() {
         const record = getRecord() ?? saved;
         await sendRecoveredDraft(() => executeOriginal(record, retry),
           () => !!commands.saved(record.commandKey), draft && (() => commands.forget(draft)));
-      } catch (error) { setToast(displayAdminError(error)); throw error; }
+      } catch (error) {
+        if (!isPermissionDenied(error)) setToast(displayAdminError(error));
+        throw error;
+      }
       finally { if (!recovery && saved && !commands.saved(saved.commandKey)) saved = undefined; }
     } });
   };
@@ -623,18 +622,39 @@ export default function A6Roles() {
     }
   };
   const restoreOriginal = (record: RbacCommand) => {
+    if (a6Recovery.state(record).replayBlock) return;
     if (record.original.kind.startsWith("a6-")) showOriginal(record.original as A6Original, record);
   };
-  const releaseOriginal = (record: RbacCommand) => verifiedRelease.ask({
-    operation: record.name, target: record.change, createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
-    getSnapshot: a6Recovery.releaseSnapshot(record),
-    release: () => {
-      requireActor();
-      const released = a6Recovery.releaseRejectedReplay(record);
-      if (released) commands.sync();
-      return released;
-    },
-  });
+  const expiredProposalMiss = (record: RbacCommand) => {
+    const current = commands.saved(record.commandKey);
+    if (!current || !rbacProposal(current.original) || current.ticket || current.receipt
+      || current.directRejection || current.verifiedNotExecuted || current.replayRejection) return;
+    // A status change can also return a direct receipt. Its query only yields
+    // "not-found" after both the proposal and direct receipt lookups miss.
+    const { expired, notFoundAt, busy } = a6Recovery.state(current);
+    if (expired && !busy && notFoundAt !== undefined && notFoundAt >= current.expiresAt) {
+      return JSON.stringify([current, notFoundAt]);
+    }
+  };
+  const releaseOriginal = (record: RbacCommand) => {
+    const expiredNotFound = !!expiredProposalMiss(record);
+    verifiedRelease.ask({
+      operation: record.name, target: record.change, createdAt: record.createdAt, canReadAudit: reach("/platform/audit"),
+      expiredNotFound,
+      getSnapshot: expiredNotFound ? () => expiredProposalMiss(record) : a6Recovery.releaseSnapshot(record),
+      release: () => {
+        requireActor();
+        if (expiredNotFound) {
+          if (!expiredProposalMiss(record)) return false;
+          commands.forget(record);
+          return true;
+        }
+        const released = a6Recovery.releaseRejectedReplay(record);
+        if (released) commands.sync();
+        return released;
+      },
+    });
+  };
   const openRecoveredDraft = async (record: RbacCommand) => {
     if (!record.verifiedNotExecuted || editingRef.current || busy.current) return;
     const original = record.original as A6Original;
@@ -693,29 +713,29 @@ export default function A6Roles() {
   const writeReason = readReason ?? (roleRecords.some(record => !record.ticket) ? displayAdminError(new Error("RBAC_ORIGINAL_UNRESOLVED")) : undefined);
   const approvalReason = writeReason ?? (roleRecords.some(record => record.ticket?.status === "pending") ? displayAdminError(new Error("OBJECT_ALREADY_PENDING")) : undefined);
   useSyncExternalStore(a6Recovery.subscribe, a6Recovery.getRevision, () => 0);
-  const replayBlock = (record: RbacCommand) => {
-    const state = a6Recovery.state(record);
-    return state.replayRejection ? RETRY_REJECTED_TEXT : state.expired ? RETRY_EXPIRED_TEXT
-      : state.replayBlock ? "先查询原操作，查不到才能重试" : undefined;
-  };
+  const canClose = canInvestigateECommand("platform_a6_read");
+  const unknownMessage = displayAdminError(new Error("RBAC_MUTATION_OUTCOME_UNKNOWN"));
+  const writeForbidden = displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"));
+  const writeReasonFor = (record: RbacCommand) => authorities.includes(rbacAuthority(record.original)) ? undefined : writeForbidden;
   const unknownRows: UnknownRow[] = commands.records.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
-    const { expired, replayRejection, busy: recoveryBusy } = a6Recovery.state(record);
-    const original = record.original;
+    const state = a6Recovery.state(record);
+    const { expired, replayBlock, replayRejection, busy: recoveryBusy } = state;
     const outcome = outcomes[record.commandKey];
-    const canClose = canInvestigateECommand("platform_a6_read");
-    const shown = replayRejection ? rbacRejectedReplayView(outcome, { expired, canClose })
-      : outcome && rbacOutcomeView(outcome, { expired, canRetry: !replayBlock(record), canClose });
+    const shown = rbacRecoveryView(outcome, state, canClose);
+    const expiredNotFound = !!expiredProposalMiss(record);
+    const writeReason = writeReasonFor(record);
     return {
       key: record.commandKey, name: record.name, change: record.change, submittedAt: record.createdAt,
-      line: expired && !replayRejection ? RETRY_EXPIRED_TEXT : shown?.line, receipt: outcome?.receipt,
-      tag: shown ? <StatusTag tone={shown.tone} explain={shown.more}>{shown.label}</StatusTag> : expired
+      line: expiredNotFound ? EXPIRED_PROPOSAL_NOT_FOUND_LINE : expired && !replayRejection ? RETRY_EXPIRED_TEXT : (shown?.line ?? writeReason),
+      receipt: outcome?.receipt,
+      tag: shown ? <StatusTag tone={shown.tone} explain={shown.more ?? writeReason}>{shown.label}</StatusTag> : expired
         ? <StatusTag tone="neutral" icon={Hourglass} explain={RETRY_EXPIRED_TEXT}>已过期</StatusTag>
-        : <StatusTag tone="warn" icon={CircleHelp} explain={rbacProposal(original) ? "没收到确定结果，可能已建审批单。24 小时内可以按原操作重试，不会建第二张。" : "没收到确定结果，可能已经生效。24 小时内可以按原操作重试，不会重复执行。"}>结果未知</StatusTag>,
+        : <StatusTag tone="warn" icon={CircleHelp} explain={writeReason ?? unknownMessage}>结果未知</StatusTag>,
       actions: <>
         <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
         {canClose && rbacClosureConclusions(outcome, expired).length > 0 && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
-        {!expired && !replayRejection && <Button variant="ghost" disabledReason={replayBlock(record)} onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
-        {replayRejection && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
+        {!replayBlock && <Button variant="ghost" onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+        {(replayRejection || expiredNotFound) && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
       </>,
     };
   });
@@ -734,13 +754,6 @@ export default function A6Roles() {
       change: record.change, at: record.createdAt, desired: original.kind === "a6-grants" ? original.input : undefined }];
   });
   const recoveryRecord = confirmReq?.getRecord();
-  const recovery: InlineOperationApproval | undefined = confirmReq ? {
-    resolve: () => undefined, pending: !!recoveryRecord, initialRecovery: "retry", expired: !!recoveryRecord && isRetryExpired(recoveryRecord),
-    expiredRequestRecovery: recoveryRecord && isRetryExpired(recoveryRecord) ? "query" : undefined,
-    queryOnly: !!recoveryRecord?.replayRejection,
-    disabledReason: recoveryRecord && !authorities.includes(rbacAuthority(recoveryRecord.original)) ? displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN")) : undefined,
-    recover: async () => { const record = confirmReq.getRecord(); if (record) await queryOriginal(record); return true; },
-  } : undefined;
 
   const header = (
     <PageHeader pageId="A6" title="角色管理" summary="设置每个角色能做的操作和能看的菜单。"
@@ -907,13 +920,14 @@ export default function A6Roles() {
 
       {confirmReq && (
         <OperationConfirmModal briefKind={confirmReq.briefKind}
-          initialReason={recoveryRecord?.reason} getPendingReason={() => confirmReq.getRecord()?.reason} inlineApproval={recovery}
+          initialReason={recoveryRecord?.reason} getPendingReason={() => confirmReq.getRecord()?.reason}
           getPendingRecovery={() => {
             const record = confirmReq.getRecord();
             if (!record) return;
             const state = a6Recovery.state(record);
-            return { state, expiresAt: state.expiresAt, blockedReason: replayBlock(record),
-              subscribe: a6Recovery.subscribe, getRevision: a6Recovery.getRevision };
+            const shown = rbacRecoveryView(outcomes[record.commandKey], state, canClose);
+            return rbacPendingConfirmation(state, shown, async () => { await queryOriginal(record); },
+              unknownMessage, writeForbidden, writeReasonFor(record));
           }}
           blockedReason={confirmReq.blockedReason ?? (!recoveryRecord ? readReason : undefined)}
           action={confirmReq.action} title={confirmReq.title} detail={confirmReq.detail}

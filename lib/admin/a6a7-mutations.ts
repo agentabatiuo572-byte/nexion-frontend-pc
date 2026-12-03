@@ -9,6 +9,7 @@ import { isAdminAuthFailure, resetAdminSession } from "./auth-session";
 import { guardedFetch } from "./error-messages";
 import { explicitRejectionCode } from "./explicit-rejection";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError } from "./outcome-classification";
+import { isPermissionDenied } from "./operation-confirm-error";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, type PendingMutationRecord } from "./pending-mutation-store";
 import { normalizeA6Detail, normalizeA8Permission } from "./rbac-contracts";
 import { useAdminAuth } from "../store/admin-auth";
@@ -146,7 +147,7 @@ export const a7Recovery = createPendingRecovery(a7Commands, {
     const actor = currentRecoveryActor(record.actorId);
     return !!actor && actor.authorities.includes("platform_a7_read") && actor.authorities.includes("platform_a7_write")
       && (!a7RequiresSuperAdmin(record.original) || actor.role === "super" || actor.role === "superadmin")
-      && !record.directRejection;
+      && !record.directRejection && !record.verifiedNotExecuted;
   },
 });
 
@@ -313,6 +314,8 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
       forget(record);
       return { kind: "direct" as const, roleId };
     } catch (error) {
+      // A permission refusal on replay says nothing about the original operation.
+      if (retry && isPermissionDenied(error)) throw error;
       const failure = error as { status?: number; apiCode?: number; reasonCode?: string };
       // Reason policy is checked before idempotency replay. A changed minimum cannot settle the original result.
       const rejected = retry ? !!replayRejectionCode(error)

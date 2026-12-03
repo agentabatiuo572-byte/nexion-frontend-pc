@@ -1,8 +1,10 @@
 import type { StateTone } from "@/app/components/rd";
 import type { DirectCommandReceiptState } from "@/lib/admin/direct-command-receipt";
+import type { PendingRecoveryState } from "@/lib/admin/pending-mutation-store";
 import { RETRY_REJECTED_STATUS } from "@/lib/admin/retry-rejected";
 import { eCommandCanConcludeRejected, eCommandClosureRequests, type ECommandEvidence, type ECommandInvestigation } from "@/lib/admin/e-command-investigation";
-import { SETTLED_REJECTED, closureLine, foundReceiptNext, receiptExplain, rejectedStatus } from "../recovery-panel";
+import type { PendingConfirmRecovery } from "../design-kit";
+import { SETTLED_REJECTED, closureLine, foundReceiptNext, pendingReplayReason, receiptExplain, rejectedStatus } from "../recovery-panel";
 
 /**
  * A6、A7 直写记录「查询原操作」后留在这一行的结论（记录还保留时）。
@@ -10,6 +12,25 @@ import { SETTLED_REJECTED, closureLine, foundReceiptNext, receiptExplain, reject
  */
 export type RbacOutcome = { state: DirectCommandReceiptState | "ERROR"; receipt?: ECommandInvestigation | null };
 type RbacOutcomeView = { tone: StateTone; label: string; line: string; more?: string };
+
+export function rbacRecoveryView(outcome: RbacOutcome | undefined, state: PendingRecoveryState, canClose: boolean) {
+  return state.replayRejection ? rbacRejectedReplayView(outcome, { expired: state.expired, canClose })
+    : outcome && rbacOutcomeView(outcome, { expired: state.expired, canRetry: !state.replayBlock, canClose, queryBeforeRetry: true });
+}
+
+/** Use the row's latest receipt and the same send gate in the existing confirmation. */
+export function rbacPendingConfirmation(
+  state: PendingRecoveryState, shown: RbacOutcomeView | undefined, query: () => Promise<void>,
+  initialMessage: string, unavailable: string, writeReason?: string,
+): PendingConfirmRecovery {
+  const blockedReason = pendingReplayReason(state, unavailable);
+  const detail = shown ? `${shown.label}。${shown.line}` : undefined;
+  return {
+    state, expiresAt: state.expiresAt, query, queryOnly: !!state.replayBlock, blockedReason,
+    statusText: [detail ?? blockedReason, writeReason].filter(Boolean).join(" ") || undefined,
+    outcomeMessage: shown ? undefined : initialMessage,
+  };
+}
 
 /** Available requests, not a guarantee of closure: only the server can verify the rollback marker. */
 export function rbacClosureConclusions(outcome: RbacOutcome | undefined, expired: boolean): ECommandEvidence["conclusion"][] {

@@ -14,14 +14,16 @@ import { OperationConfirmModal, useToast, type OperatorBriefKind } from "@/app/c
 import "../a-domain.css";
 import { PlatformMutationReadbackError } from "@/lib/admin/platform-contracts";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a7Recovery, a7RequiresSuperAdmin, useRbacCommands, type A7Original, type RbacCommand } from "@/lib/admin/a6a7-mutations";
-import { recoveryQueryConclusion } from "@/lib/admin/abe-recovery-access";
+import { rebaseRecoveryFields, recoveryQueryConclusion, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
-import { canInvestigateECommand, eCommandSettled } from "@/lib/admin/e-command-investigation";
+import { canInvestigateECommand, eCommandResult, eCommandSettled } from "@/lib/admin/e-command-investigation";
 import { FundClosureModal } from "../fund-command-check";
 import { eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 import { TechInfo, pendingReplayReason, receiptFact } from "../recovery-panel";
-import { rbacClosureConclusions, rbacOutcomeView, rbacRejectedReplayView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { rbacClosureConclusions, rbacPendingConfirmation, rbacRecoveryView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
+import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { businessZone } from "@/lib/admin/business-time";
 import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
@@ -46,6 +48,7 @@ type ConfirmReq = {
   facts: ReactNode;
   content?: ReactNode;
   blockedReason?: string;
+  initialReason?: string;
   run: (reason: string) => Promise<void>;
   getRecord: () => RbacCommand | undefined;
 };
@@ -119,6 +122,7 @@ function navStateOf(node: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, pr
 export default function A7Menus() {
   const [, setToast] = useToast();
   const verifiedRelease = useVerifiedRelease(setToast);
+  const discardRecovery = useRecoveryDraftDiscard();
   const operator = useAdminAuth((s) => s.operator || s.session?.operator || s.session?.username || "");
   const role = useAdminAuth((s) => s.session?.role ?? s.role);
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
@@ -127,6 +131,7 @@ export default function A7Menus() {
   const canWrite = isSuperAdmin || hasWriteAuthority;
   const hasWriteForRecord = (record: RbacCommand) => hasWriteAuthority && (isSuperAdmin || !a7RequiresSuperAdmin(record.original));
   const writeForbidden = displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"));
+  const unknownMessage = displayAdminError(new Error("A7_MUTATION_OUTCOME_UNKNOWN"));
   const canClose = canInvestigateECommand("platform_a7_read");
   const actorId = useAdminAuth((s) => s.session?.adminId);
   const commands = useRbacCommands("a7", actorId);
@@ -224,6 +229,12 @@ export default function A7Menus() {
       if (problem) throw new Error(problem);
     }
   };
+  const settleOriginal = (record: RbacCommand, notExecuted: boolean) => {
+    freshOverview.current = null;
+    setConfirmReq(null); setMode(null);
+    if (notExecuted) commands.preserveDraft(record);
+    else commands.forget(record);
+  };
   const queryOriginal = async (record: RbacCommand) => {
     requireActor();
     const result = await a7Recovery.query(record, async (original) => {
@@ -238,19 +249,18 @@ export default function A7Menus() {
     requireActor();
     const { state, receipt } = result;
     const concluded = !!receipt && eCommandSettled(receipt);
-    const settled = !commands.saved(record.commandKey)?.replayRejection && (state === "SUCCEEDED" || state === "FAILED" && !receipt || concluded);
-    if (settled) {
-      freshOverview.current = null;
-      setConfirmReq(null); setMode(null);
-      commands.forget(record);
-    } else setOutcomes(all => ({ ...all, [record.commandKey]: { state, receipt } }));
+    const notExecuted = state === "NOT_EXECUTED" || state === "FAILED" && !receipt
+      || concluded && eCommandResult(receipt!) !== "SUCCEEDED";
+    const settled = !commands.saved(record.commandKey)?.replayRejection && (state === "SUCCEEDED" || notExecuted || concluded);
+    if (settled) settleOriginal(record, notExecuted);
+    else setOutcomes(all => ({ ...all, [record.commandKey]: { state, receipt } }));
     if (!await refresh()) throw new Error("RBAC_FRESH_READ_REQUIRED");
     requireActor();
     if (settled) setToast(concluded ? rbacSettledText(receipt!) : state === "SUCCEEDED" ? record.original.kind === "a7-delete" ? "查到原结果：已删除。" : "查到原结果：已保存。"
       : "查到原结果：没有执行，记录已解除。");
   };
-  const openOperation = (original: A7Original, view: Omit<ConfirmReq, "run" | "getRecord">, recovery?: RbacCommand, rechecked = false) => {
-    let blockedReason: string | undefined;
+  const openOperation = (original: A7Original, view: Omit<ConfirmReq, "run" | "getRecord">, recovery?: RbacCommand, rechecked = false, draft?: RbacCommand) => {
+    let blockedReason = view.blockedReason;
     try {
       if (recovery) {
         requireActor(original);
@@ -271,17 +281,17 @@ export default function A7Menus() {
       }
       const parent = latest.tree.find(root => root.id === node.parentId);
       busy.current = false;
-      if (original.kind === "a7-delete") openDelete(node, parent, undefined, true);
+      if (original.kind === "a7-delete") openDelete(node, parent, undefined, true, draft);
       else {
         setMode(current => current?.kind === "update" ? { kind: "update", node } : current);
         const [, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, {
           menuCode: node.menuCode, menuName: original.input.menuNameZh ?? original.input.menuName ?? "", parentCode: parent?.menuCode ?? "",
           routePath: original.input.routePath ?? "", icon: original.input.icon ?? "", sortOrder: original.input.sortOrder ?? node.sortOrder, status: original.input.status ?? node.status,
         });
-        openOperation({ ...original, node, parent, input: { ...original.input, expectedVersion: node.version } }, { briefKind: "config", action, detail, ...view }, undefined, true);
+        openOperation({ ...original, node, parent, input: { ...original.input, expectedVersion: node.version } }, { briefKind: "config", action, detail, ...view }, undefined, true, draft);
       }
     };
-    setConfirmReq({ ...view, blockedReason, getRecord, run: async (reason) => {
+    setConfirmReq({ ...view, blockedReason, initialReason: draft?.reason, getRecord, run: async (reason) => {
       try {
         requireActor(original);
         if (stale) { await rereadBaseline(); throw new Error("RBAC_CONFLICT_RECHECK_REQUIRED"); }
@@ -296,7 +306,11 @@ export default function A7Menus() {
         busy.current = true;
         if (retry) { freshOverview.current = null; setMode(null); }
         try {
-          try { await commands.send(saved, retry); }
+          const record = saved;
+          try {
+            await sendRecoveredDraft(() => commands.send(record, retry),
+              () => !!commands.saved(record.commandKey), draft && (() => commands.forget(draft)));
+          }
           catch (error) {
             const current = commands.saved(saved.commandKey);
             if (!retry && !current && (error as { reasonCode?: string }).reasonCode === "MENU_VERSION_STALE") {
@@ -312,12 +326,15 @@ export default function A7Menus() {
           if (!await refresh()) { setToast(new PlatformMutationReadbackError(new Error("RBAC_FRESH_READ_REQUIRED")).message); return; }
           setToast(original.kind === "a7-delete" ? "已删除" : "已保存");
         } finally { busy.current = false; }
-      } catch (error) { setToast(displayAdminError(error)); throw error; }
+      } catch (error) {
+        if (!isPermissionDenied(error)) setToast(displayAdminError(error));
+        throw error;
+      }
       finally { if (!recovery && saved && !commands.saved(saved.commandKey)) saved = undefined; }
     } });
   };
 
-  const openDelete = (n: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, recovery?: RbacCommand, rechecked = false) => {
+  const openDelete = (n: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, recovery?: RbacCommand, rechecked = false, draft?: RbacCommand) => {
     const name = n.menuNameZh || n.menuName;
     openOperation({ kind: "a7-delete", node: n, parent }, { briefKind: "config",
       action: `删除菜单 · ${name}`,
@@ -350,7 +367,53 @@ export default function A7Menus() {
           <p>挂着启用的权限或有角色勾了它时，删除会被拒绝；角色的勾选到「角色管理」取消。</p>
         </Notice>
       ) : undefined,
-    }, recovery, rechecked);
+    }, recovery, rechecked, draft);
+  };
+
+  const openRecoveredDraft = async (record: RbacCommand) => {
+    const original = record.original;
+    if (!record.verifiedNotExecuted || mode || confirmReq || busy.current
+      || original.kind !== "a7-create" && original.kind !== "a7-update" && original.kind !== "a7-delete") return;
+    try {
+      requireActor(original);
+      const latest = await refresh(true);
+      requireActor(original);
+      if (!latest) throw new Error("RBAC_FRESH_READ_REQUIRED");
+      if (original.kind === "a7-create") {
+        const input = original.input;
+        const parent = latest.tree.find(node => node.menuCode === input.parentCode);
+        const [, action, detail, view] = menuFormConfirmation({ kind: "create", parent }, latest.tree, {
+          menuCode: input.menuCode, menuName: input.menuNameZh ?? input.menuName, parentCode: input.parentCode ?? "",
+          routePath: input.routePath ?? "", icon: input.icon ?? "", sortOrder: input.sortOrder ?? 0, status: 1,
+        });
+        openOperation({ ...original, parent }, { briefKind: "config", action, detail, ...view }, undefined, false, record);
+        return;
+      }
+      const node = latest.tree.flatMap(root => [root, ...root.children]).find(node => node.id === original.node.id);
+      if (!node) throw new Error("MENU_NODE_NOT_FOUND");
+      const parent = latest.tree.find(root => root.id === node.parentId);
+      setSelectedId(node.id);
+      if (original.kind === "a7-delete") { openDelete(node, parent, undefined, false, record); return; }
+
+      const fields = (menu: A7MenuTreeNode) => ({
+        menuName: menu.menuNameZh || menu.menuName, routePath: menu.routePath,
+        icon: menu.icon, sortOrder: menu.sortOrder, status: menu.status,
+      });
+      const input = original.input;
+      const before = fields(original.node);
+      const current = fields(node);
+      const recovered = rebaseRecoveryFields(before, {
+        menuName: input.menuNameZh ?? input.menuName ?? before.menuName,
+        routePath: input.routePath ?? before.routePath, icon: input.icon ?? before.icon,
+        sortOrder: input.sortOrder ?? before.sortOrder, status: input.status ?? before.status,
+      }, current);
+      const [payload, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, {
+        menuCode: node.menuCode, parentCode: parent?.menuCode ?? "", ...recovered,
+      });
+      const blockedReason = JSON.stringify(recovered) === JSON.stringify(current) ? "和当前值一样，没有改动" : undefined;
+      openOperation({ kind: "a7-update", node, parent, input: payload as A7MenuUpdateInput },
+        { briefKind: "config", action, detail, ...view, blockedReason }, undefined, false, record);
+    } catch (error) { setToast(displayAdminError(error)); }
   };
 
   // 恢复区「按原操作重试」接这里：打开原操作的确认框，按原操作重发。
@@ -381,7 +444,6 @@ export default function A7Menus() {
   const readReason = loading || !overview || loadError ? displayAdminError(new Error("RBAC_FRESH_READ_REQUIRED")) : undefined;
   const nodeReason = readReason ?? (selected && commands.blocked({ kind: "a7-delete", node: selected.node }) ? displayAdminError(new Error("RBAC_ORIGINAL_UNRESOLVED")) : undefined);
   const recoveryRecord = confirmReq?.getRecord();
-  const recoveryState = recoveryRecord && a7Recovery.state(recoveryRecord);
   // 读不到菜单只是没读到：写操作的兜底句「操作未完成…」不放进读取失败块，保存成功后重读失败时它会和「操作已提交成功」打架。
   const readDetail = loadError?.startsWith("操作未完成") ? undefined : loadError ?? undefined;
 
@@ -411,14 +473,15 @@ export default function A7Menus() {
       {conclusion}
 
       {commands.records.length > 0 && (
-        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => record.replayRejection || outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
+        <Notice tone="warn" title={`${commands.records.length} 个菜单原操作${commands.records.some(record => record.verifiedNotExecuted || record.replayRejection || outcomes[record.commandKey]) ? "要处理" : "结果未知"}`}>
           <ul className="a7-recovery" aria-label="结果未知的菜单原操作">
             {commands.records.map((record) => {
-              const { expired, replayBlock, replayRejection, busy: recoveryBusy } = a7Recovery.state(record);
+              const draft = record.verifiedNotExecuted;
+              const state = a7Recovery.state(record);
+              const { expired, replayBlock, replayRejection, busy: recoveryBusy } = state;
               const outcome = outcomes[record.commandKey];
               const canRetry = !replayBlock;
-              const shown = replayRejection ? rbacRejectedReplayView(outcome, { expired, canClose })
-                : outcome && rbacOutcomeView(outcome, { expired, canRetry, canClose, queryBeforeRetry: true });
+              const shown = rbacRecoveryView(outcome, state, canClose);
               const writeReason = hasWriteForRecord(record) ? undefined : writeForbidden;
               const conclusions = rbacClosureConclusions(outcome, expired);
               // The existing form consumes the exact requestable conclusions, including rollback candidates.
@@ -428,16 +491,22 @@ export default function A7Menus() {
                   <span className="a7-recovery-name">{record.name}</span>
                   <span className="a7-recovery-change" data-mono>{record.change}</span>
                   <span className="a7-recovery-time"><ListTime value={record.createdAt} /> 提交</span>
-                  {shown ? <StatusTag tone={shown.tone} explain={shown.more ?? writeReason}>{shown.label}</StatusTag> : expired
+                  {draft ? <StatusTag tone="neutral" explain={writeReason}>未执行</StatusTag>
+                    : shown ? <StatusTag tone={shown.tone} explain={shown.more ?? writeReason}>{shown.label}</StatusTag> : expired
                     ? <StatusTag tone="neutral" icon={Hourglass} explain="超过 24 小时，不能再重试，仍可以查询原操作。">已过期</StatusTag>
-                    : <StatusTag tone="warn" icon={CircleHelp} explain={writeReason ?? displayAdminError(new Error("A7_MUTATION_OUTCOME_UNKNOWN"))}>结果未知</StatusTag>}
+                    : <StatusTag tone="warn" icon={CircleHelp} explain={writeReason ?? unknownMessage}>结果未知</StatusTag>}
                   <span className="a7-recovery-actions">
-                    <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
-                    {closable && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
-                    {canRetry && <Button variant="ghost" onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
-                    {replayRejection && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
+                    {draft ? <>
+                      {!writeReason && <Button variant="ghost" disabled={!!(mode || confirmReq) || loading} onClick={() => void openRecoveredDraft(record)}>重新确认</Button>}
+                      <Button variant="ghost" onClick={() => discardRecovery.ask(() => commands.forget(record))}>放弃这份草稿</Button>
+                    </> : <>
+                      <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
+                      {closable && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
+                      {canRetry && <Button variant="ghost" onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+                      {replayRejection && <VerifiedReleaseButton disabled={!!recoveryBusy} onClick={() => releaseOriginal(record)} />}
+                    </>}
                   </span>
-                  {shown && <span className="a7-recovery-line" role="status">{shown.line} <TechInfo commandKey={record.commandKey} receipt={outcome?.receipt} /></span>}
+                  {!draft && shown && <span className="a7-recovery-line" role="status">{shown.line} <TechInfo commandKey={record.commandKey} receipt={outcome?.receipt} /></span>}
                 </li>
               );
             })}
@@ -516,26 +585,27 @@ export default function A7Menus() {
             requireActor();
             setClosing(null);
             if (!next || !eCommandSettled(next)) { setOutcomes(all => ({ ...all, [record.commandKey]: { state: next?.businessState === "PROCESSING" ? "PROCESSING" : next?.businessState === "REJECTED" ? "REJECTED" : "UNKNOWN", receipt: next } })); return; }
-            freshOverview.current = null;
-            setConfirmReq(null); setMode(null);
-            commands.forget(record);
+            settleOriginal(record, eCommandResult(next) !== "SUCCEEDED");
             setToast(rbacSettledText(next), "success");
             if (!await refresh()) setToast(new PlatformMutationReadbackError(new Error("RBAC_FRESH_READ_REQUIRED")).message);
           }} />;
       })()}
 
       {verifiedRelease.dialog}
+      {discardRecovery.dialog}
 
       {confirmReq && (
         <OperationConfirmModal briefKind={confirmReq.briefKind}
-          initialReason={recoveryRecord?.reason} getPendingReason={() => confirmReq.getRecord()?.reason}
+          initialReason={recoveryRecord?.reason ?? confirmReq.initialReason} getPendingReason={() => confirmReq.getRecord()?.reason}
           blockedReason={!recoveryRecord ? confirmReq.blockedReason ?? readReason : undefined}
-          inlineApproval={{ resolve: () => undefined, pending: !!recoveryRecord, initialRecovery: "retry",
-            expired: recoveryState?.expired,
-            expiredRequestRecovery: recoveryState?.expired ? "query" : undefined,
-            queryOnly: !!recoveryState?.replayBlock,
-            disabledReason: recoveryRecord && !hasWriteForRecord(recoveryRecord) ? writeForbidden : undefined,
-            recover: async () => { const record = confirmReq.getRecord(); if (record) await queryOriginal(record); return true; } }}
+          getPendingRecovery={() => {
+            const record = confirmReq.getRecord();
+            if (!record) return;
+            const state = a7Recovery.state(record);
+            const shown = rbacRecoveryView(outcomes[record.commandKey], state, canClose);
+            return rbacPendingConfirmation(state, shown, () => queryOriginal(record), unknownMessage,
+              writeForbidden, hasWriteForRecord(record) ? undefined : writeForbidden);
+          }}
           action={confirmReq.action}
           title={confirmReq.title}
           detail={confirmReq.detail}
