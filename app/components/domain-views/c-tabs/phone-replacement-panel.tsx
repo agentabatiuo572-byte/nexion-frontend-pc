@@ -6,27 +6,55 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { PhoneApiError, fetchPhoneOverview, fetchPhoneRequests, fetchPhoneHistory, fetchPhoneOperation, pendingPhoneCommands, modelLockCommandRecords, preparePhoneCommand, submitPhoneCommand, recoverPhoneCommand, type PendingPhoneCommand } from "@/lib/admin/phone-replacement-client";
-import { PHONE_GRANT, PHONE_REVOKE, phoneLabel, phoneStatusHint, phoneStatusLabel, phoneCommandAllowed, record, type PhoneCommand, type PhoneOverview, type PhonePage, type PhoneRequest, type PhoneReceipt, type PhoneVerification } from "@/lib/admin/phone-replacement-contract";
+import { PHONE_GRANT, PHONE_REVOKE, phoneLabel, phoneStatusHint, phoneStatusLabel, phoneCommandAllowed, record, type PhoneBinding, type PhoneCommand, type PhoneOverview, type PhonePage, type PhoneRequest, type PhoneReceipt, type PhoneVerification } from "@/lib/admin/phone-replacement-contract";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { PhoneFacts, PhoneIdentifier, PhoneReceiptView, phoneTime } from "../phone-replacement-receipt";
 
 const historyReceiptTypes = ["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"];
-import { PhoneModelLockSection } from "./phone-model-lock-section";
-export function PhoneReplacementPanel({ userId, userLabel, userCode, active = true, onPendingChange, onBusyChange }: {
+import { PhoneModelLockSection, type PhoneReadAccess, type UpdatePhoneReadAccess } from "./phone-model-lock-section";
+
+type BindingConflict = {
+    originalBinding: PhoneBinding;
+    originalRequest: PhoneRequest;
+    latest?: { binding: PhoneBinding | null; request?: PhoneRequest; block?: string };
+    readError?: string;
+};
+
+function isPendingPhoneRequest(request: PhoneRequest | undefined, overview: PhoneOverview | null): request is PhoneRequest {
+    return !!request && !!overview?.eligibility.binding && request.status === "PENDING"
+        && request.bindingVersion === overview.eligibility.binding.bindingVersion && request.expiresAt > overview.eligibility.serverNow;
+}
+
+function grantRequirements(overview: PhoneOverview | null, request: PhoneRequest | undefined, verification: PhoneVerification | null, owner: number, waiveCount: boolean, waiveInterval: boolean) {
+    if (!overview || !isPendingPhoneRequest(request, overview)) return "请选择有效的待处理申请";
+    if (request.supportLinkStatus !== "LINKED" || !request.supportRef || verification?.requestId !== request.requestId
+        || verification.supportRef !== request.supportRef || verification.verifiedBy !== owner) return "先核实本申请的关联客服记录";
+    if (!(waiveCount || waiveInterval)) return "至少选择一项豁免";
+    if (!overview.eligibility.historyComplete && !waiveCount) return "历史次数未知，须选择次数豁免";
+    if (overview.eligibility.binding?.changedAt == null && !waiveInterval) return "绑定时间未知，须选择间隔豁免";
+    if ((overview.eligibility.grant ?? overview.pendingRequest?.grant)?.status === "ACTIVE") return "已有有效特批，不能叠加";
+}
+
+function bindingDescription(binding: PhoneBinding | null) {
+    return binding ? `${binding.installationId} / ${binding.bindingVersion} / ${phoneTime(binding.changedAt)}` : "未绑定";
+}
+export function PhoneReplacementPanel({ userId, userLabel, userCode, active = true, readAccess, setReadAccess, onPendingChange, onBusyChange }: {
     onPendingChange?: () => void; onBusyChange?: (busy: boolean) => void;
     active?: boolean;
     userCode: string;
     userId: string | null;
     userLabel: string;
+    readAccess: PhoneReadAccess;
+    setReadAccess: UpdatePhoneReadAccess;
 }) {
     const session = useAdminAuth(s => s.session);
     const epoch = useAdminAuth(s => s.authEpoch);
     if (!session?.authorities.includes("user_c5_read")) return null;
     if (!userId) return <Panel title="手机绑定与换机特批" icon={Smartphone}><BlockState state="empty" title="先选择用户，再查看手机绑定与换机申请" /></Panel>;
-    return <AccountPhonePanel key={`${session.adminId}:${epoch}:${userId}`} active={active} userId={userId} userLabel={userLabel} userCode={userCode} owner={session.adminId} rights={session.authorities} onPendingChange={onPendingChange} onBusyChange={onBusyChange} />;
+    return <AccountPhonePanel key={`${session.adminId}:${epoch}:${userId}`} active={active} userId={userId} userLabel={userLabel} userCode={userCode} owner={session.adminId} rights={session.authorities} readAccess={readAccess} setReadAccess={setReadAccess} onPendingChange={onPendingChange} onBusyChange={onBusyChange} />;
 }
-function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights, onPendingChange, onBusyChange }: {
+function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights, readAccess, setReadAccess, onPendingChange, onBusyChange }: {
     onPendingChange?: () => void; onBusyChange?: (busy: boolean) => void;
     userCode: string;
     active: boolean;
@@ -34,6 +62,8 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
     userLabel: string;
     owner: number;
     rights: string[];
+    readAccess: PhoneReadAccess;
+    setReadAccess: UpdatePhoneReadAccess;
 }) {
     const canGrant = rights.includes(PHONE_GRANT), canRevoke = rights.includes(PHONE_REVOKE);
     const [overview, setOverview] = useState<PhoneOverview | null>(null);
@@ -57,7 +87,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
     const [confirmed, setConfirmed] = useState(false);
     /** 后端明确拒绝这次提交：原因写在确认框里，框不关，理由和勾选保留（OP-81、OP-82）。 */
     const [confirmError, setConfirmError] = useState("");
-    const [bindingConflict, setBindingConflict] = useState("");
+    const [bindingConflict, setBindingConflict] = useState<BindingConflict | null>(null);
     const [confirm, setConfirm] = useState<{
         type: PhoneCommand;
         target: string;
@@ -70,6 +100,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
     const [lookupType, setLookupType] = useState<PhoneCommand>(canGrant ? "PHONE_GRANT_ISSUE" : "PHONE_GRANT_REVOKE");
     const [lookupMode, setLookupMode] = useState("id");
     const live = useRef(true), mutation = useRef(false), generation = useRef(0), historyGeneration = useRef(0);
+    const requireRequestSelection = useRef(false);
     const [detail, setDetail] = useState<"" | "requests" | "models" | "history">("");
     const [historyRow, setHistoryRow] = useState<Record<string, unknown> | null>(null);
     const selection = requests?.items.find(row => row.requestId === selected) ?? (overview?.pendingRequest?.request.requestId === selected ? overview.pendingRequest.request : undefined);
@@ -80,6 +111,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             return;
         const accountUnavailable = accountRead && failure instanceof PhoneApiError && failure.status === 404;
         if (accountUnavailable || failure instanceof PhoneApiError && [401, 403].includes(failure.status)) {
+            if (accountRead) setReadAccess(current => current.phoneDenied ? current : { ...current, phoneDenied: true });
             generation.current++;
             historyGeneration.current++;
             if (failure instanceof PhoneApiError && failure.status === 403) announcePermissionDenied();
@@ -97,7 +129,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             setHistoryError("");
         }
         setError(accountUnavailable ? "当前账号不存在或不在可访问范围，请重新选择账号。" : failure instanceof Error ? (write ? displayAdminError : displayAdminReadError)(failure) : "请求未完成，请重新查询。");
-    }, []);
+    }, [setReadAccess]);
     const load = useCallback(async () => {
         const id = ++generation.current;
         setLoading(true);
@@ -109,9 +141,10 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             const [summary, rows] = await Promise.all([fetchPhoneOverview(userId), fetchPhoneRequests(userId, requestPage)]);
             if (!live.current || id !== generation.current)
                 return;
+            setReadAccess(current => current.phoneDenied ? { ...current, phoneDenied: false } : current);
             setOverview(summary);
             setRequests(rows);
-            setSelected(current => rows.items.some(r => r.requestId === current) ? current : summary.pendingRequest?.request.requestId ?? "");
+            setSelected(current => rows.items.some(r => r.requestId === current) || requireRequestSelection.current ? current : summary.pendingRequest?.request.requestId ?? "");
             syncPending();
         }
         catch (failure) {
@@ -122,7 +155,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             if (live.current && id === generation.current)
                 setLoading(false);
         }
-    }, [userId, requestPage, syncPending, fail]);
+    }, [userId, requestPage, syncPending, fail, setReadAccess]);
     const loadHistory = useCallback(async () => {
         const id = ++historyGeneration.current;
         setHistoryLoading(true);
@@ -201,24 +234,60 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         setConfirm({ type, target, label });
         setConfirmed(false);
         setConfirmError("");
-        setBindingConflict("");
+        setBindingConflict(null);
         setError("");
     }
     function closeConfirmation() {
         setConfirm(null);
         if (!bindingConflict) return;
-        setBindingConflict("");
+        setBindingConflict(null);
         setReason("");
         setConfirmed(false);
-        setWaiveCount(false);
-        setWaiveInterval(false);
-        void load();
-        setError("绑定已变化，已重新读取最新绑定，请重新核对后再签发。");
+        if (!bindingConflict.latest) void load();
+    }
+    async function reloadBindingConflict() {
+        if (!bindingConflict || bindingConflict.latest || mutation.current) return;
+        const conflict = bindingConflict;
+        const id = ++generation.current;
+        mutation.current = true;
+        setBusy(true);
+        setBindingConflict({ ...conflict, readError: undefined });
+        try {
+            const [summary, rows] = await Promise.all([fetchPhoneOverview(userId), fetchPhoneRequests(userId, requestPage)]);
+            if (!live.current || id !== generation.current) return;
+            const originalId = conflict.originalRequest.requestId;
+            const currentRequest = summary.pendingRequest?.request;
+            const request = rows.items.find(row => row.requestId === originalId) ?? (currentRequest?.requestId === originalId ? currentRequest : undefined);
+            const binding = summary.eligibility.binding;
+            // Evidence from the rejected attempt may only describe this same request and binding.
+            const stillApplicable = isPendingPhoneRequest(request, summary) && request.bindingVersion === conflict.originalRequest.bindingVersion
+                && request.targetInstallationId === conflict.originalRequest.targetInstallationId;
+            const block = !request ? "未读到原申请，不能签发。请重新选择有效申请并核实。"
+                : request.status === "STALE" || request.bindingVersion !== binding?.bindingVersion ? "原申请的绑定已变化，不能签发。请重新选择有效申请并核实。"
+                : !stillApplicable ? "原申请已不可签发。请重新选择有效申请并核实。"
+                : grantRequirements(summary, request, verification, owner, waiveCount, waiveInterval);
+            setOverview(summary);
+            setRequests(rows);
+            setReason("");
+            setConfirmed(false);
+            if (!stillApplicable || request.supportRef !== verification?.supportRef || request.supportLinkStatus !== "LINKED") setVerification(null);
+            setBindingConflict({ ...conflict, readError: undefined, latest: { binding, request, block } });
+        } catch (failure) {
+            if (!live.current || id !== generation.current) return;
+            if (failure instanceof PhoneApiError && [401, 403, 404].includes(failure.status)) {
+                fail(failure, true);
+                return;
+            }
+            setBindingConflict({ ...conflict, readError: displayAdminReadError(failure) });
+        } finally {
+            mutation.current = false;
+            if (live.current) setBusy(false);
+        }
     }
     async function submit() {
-        if (mutation.current || !confirm || bindingConflict || !confirmed || reason.trim().length < 8 || reason.trim().length > 200 || !overview || !phoneCommandAllowed(confirm.type, rights))
+        if (mutation.current || !confirm || conflictBlock || !confirmed || reason.trim().length < 8 || reason.trim().length > 200 || !overview || !phoneCommandAllowed(confirm.type, rights))
             return;
-        if (confirm.type === "PHONE_GRANT_ISSUE" && (!selection || !verification || verification.requestId !== selection.requestId || !(waiveCount || waiveInterval) || !overview.eligibility.historyComplete && !waiveCount || overview.eligibility.binding?.changedAt == null && !waiveInterval))
+        if (confirm.type === "PHONE_GRANT_ISSUE" && (selection?.requestId !== confirm.target || grantInputBlock))
             return;
         mutation.current = true;
         setBusy(true);
@@ -248,7 +317,8 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             // 明确拒绝：原命令已放下，框不关、输入保留。401/403 照旧关框清理；其余（结果未知等）转待核实条。
             if (live.current && confirm.type === "PHONE_GRANT_ISSUE" && failure instanceof PhoneApiError && failure.status === 409 && failure.reasonCode === "BINDING_VERSION_CHANGED" && isExplicitRejection(failure)) {
                 syncPending();
-                setBindingConflict("绑定已变化，这次没有签发。关闭这个框会自动读取最新绑定，再重新核对。");
+                requireRequestSelection.current = true;
+                setBindingConflict({ originalBinding: overview.eligibility.binding!, originalRequest: selection! });
             }
             else if (live.current && isExplicitRejection(failure) && !(failure instanceof PhoneApiError && [401, 403].includes(failure.status))) {
                 syncPending();
@@ -291,11 +361,13 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
                 setBusy(false);
         }
     }
-    const modelRecords = modelLockCommandRecords(owner, userId);
+    const modelRecords = denied || readAccess.phoneDenied || readAccess.modelLocksDenied ? [] : modelLockCommandRecords(owner, userId);
     const blocked = busy || loading || denied || !!confirm || pendingRows.length > 0;
-    const usableRequest = !!selection && selection.status === "PENDING" && !!overview && selection.expiresAt > overview.eligibility.serverNow;
+    const usableRequest = isPendingPhoneRequest(selection, overview);
     const activeGrant = overview?.eligibility.grant ?? overview?.pendingRequest?.grant;
-    const grantBlock = blocked ? "先完成当前操作或查询原操作" : !usableRequest ? "请选择有效的待处理申请" : verification?.requestId !== selected ? "先核实本申请的关联客服记录" : !(waiveCount || waiveInterval) ? "至少选择一项豁免" : !overview?.eligibility.historyComplete && !waiveCount ? "历史次数未知，须选择次数豁免" : overview.eligibility.binding?.changedAt == null && !waiveInterval ? "绑定时间未知，须选择间隔豁免" : activeGrant?.status === "ACTIVE" ? "已有有效特批，不能叠加" : undefined;
+    const grantInputBlock = grantRequirements(overview, selection, verification, owner, waiveCount, waiveInterval);
+    const grantBlock = blocked ? "先完成当前操作或查询原操作" : grantInputBlock;
+    const conflictBlock = bindingConflict && (bindingConflict.latest ? bindingConflict.latest.block : "先加载最新绑定和申请");
     const confirmLabel = confirm?.type === "PHONE_VERIFY" ? "确认核实关联记录" : confirm?.type === "PHONE_REQUEST_CLOSE" ? "不予授予并关闭申请" : confirm?.type === "PHONE_GRANT_REVOKE" ? "确认撤销授权" : "确认一次授权";
     return <div className="c5-phone-workspace" data-proof="c5-phone-replacement" aria-label="手机绑定与一次性特批">
       {error && <Notice tone="warn">{error}</Notice>}
@@ -304,7 +376,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         {pendingRows.filter(row => phoneCommandAllowed(row.type, rights)).map(row => <Fold key={row.commandKey} title={phoneLabel(row.type)} summary={<>{row.label ?? userLabel} · <ListTime value={row.createdAt} /></>}><Facts><Fact k="原确认对象">{row.target}</Fact><Fact k="原操作标识">{row.commandKey}</Fact><Fact k="恢复方式">{row.expiresAt <= Date.now() ? "已过 24 小时，保留记录，仅查询" : "只查询原操作，不重新提交"}</Fact></Facts><PhoneFacts value={row.body} /></Fold>)}
         {pendingRows.some(row => !phoneCommandAllowed(row.type, rights)) && <span>恢复原处置权限后查询，原记录继续保留。</span>}
       </Notice>}
-      {detail !== "models" && modelRecords.length > 0 && <Notice tone="warn" title={modelRecords.some(row => !row.rejection) ? "机型锁解除结果未知" : "机型锁解除已拒绝"} action={<Button size="sm" onClick={() => setDetail("models")}>查看原解除记录</Button>}>原解除记录已保留，请展开核对原解除结果。</Notice>}
+      {detail !== "models" && modelRecords.length > 0 && <Notice tone="warn" title={modelRecords.some(row => readAccess.deniedModelReceipts.has(row.commandKey)) ? "原解除记录已保留" : modelRecords.some(row => !row.rejection) ? "机型锁解除结果未知" : "机型锁解除已拒绝"} action={<Button size="sm" onClick={() => setDetail("models")}>查看原解除记录</Button>}>原解除记录已保留，请展开核对原解除结果。</Notice>}
       <Panel title="手机绑定与换机条件" icon={Smartphone} sub={businessZoneText()} explain="处理更换手机设备的申请，与更改登录手机号分开统计。特批只放宽次数或间隔，仍由用户回 App 主动确认。" actions={<IconButton aria-label="刷新手机绑定与换机申请" disabled={busy || loading || !!confirm || denied} onClick={() => { void load(); void loadHistory(); }}><RefreshCw size={16} /></IconButton>}>
         {denied ? <BlockState state="denied" title="暂时无法查看此用户" detail="请重新选择用户或登录后再试。" /> : loading ? <BlockState state="loading" title="正在加载手机与申请状态" /> : !overview ? <BlockState state="error" title="手机信息未能加载" onRetry={() => void load()} /> : <>
           <div className="c5-phone-summary">
@@ -340,7 +412,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
       {!denied && <>
         <div className="c5-detail-switch" aria-label="手机明细"><Button aria-pressed={detail === "requests"} onClick={() => setDetail(detail === "requests" ? "" : "requests")}>申请记录</Button><Button aria-pressed={detail === "models"} onClick={() => setDetail(detail === "models" ? "" : "models")}>手机机型锁</Button><Button aria-pressed={detail === "history"} onClick={() => setDetail(detail === "history" ? "" : "history")}>成功换机与特批历史</Button></div>
         {detail === "requests" && <Panel title="申请记录" sub={`第 ${requestPage} 页 · 每页 10 条 · ${businessZoneText()}`} flush><Table aria-label="换机申请" label="换机申请" className="c5-phone-requests"><thead><tr><Th>申请</Th><Th>目标安装</Th><Th>状态</Th><Th sticky="end">操作</Th></tr></thead><tbody>{loading ? <TableLoading columns={4} /> : requests?.items.map(row => <Tr key={row.requestId} selected={row.requestId === selected}><Td><Cell main={<PhoneIdentifier value={row.requestNo} />} sub={<ListTime value={row.createdAt} />} title={row.requestNo} /></Td><Td><Cell mono main={<PhoneIdentifier value={row.targetInstallationId} />} title={row.targetInstallationId} /></Td><Td><StatusTag tone={row.status === "PENDING" ? "warn" : "done"} explain={phoneStatusHint(row.status)}>{phoneStatusLabel(row.status)}</StatusTag></Td><Td sticky="end"><Button size="sm" disabled={blocked} onClick={() => { setSelected(row.requestId); setVerification(null); setWaiveCount(false); setWaiveInterval(false); setDetail(""); }}>选择申请</Button></Td></Tr>)}{!loading && !requests?.items.length && <TableMessage columns={4}>{error ? "申请尚未确认，请刷新" : "本页暂无换机申请"}</TableMessage>}</tbody></Table>{(requestPage > 1 || requests?.hasMore) && <div className="c5-pager"><span>第 {requestPage} 页</span><Button size="sm" disabled={blocked || requestPage === 1} onClick={() => setRequestPage(value => value - 1)}>上一页申请</Button><Button size="sm" disabled={blocked || !requests?.hasMore} onClick={() => setRequestPage(value => value + 1)}>下一页申请</Button></div>}</Panel>}
-        {detail === "models" && <PhoneModelLockSection active={active} userId={userId} userCode={userCode} userLabel={userLabel} rights={rights} onPendingChange={onPendingChange} onBusyChange={onBusyChange} />}
+        {detail === "models" && <PhoneModelLockSection active={active} userId={userId} userCode={userCode} userLabel={userLabel} rights={rights} readAccess={readAccess} setReadAccess={setReadAccess} onPendingChange={onPendingChange} onBusyChange={onBusyChange} />}
         {detail === "history" && <Panel aria-label="换机与处置历史" title="换机与处置历史" icon={Clock3} sub={businessZoneText()} actions={<Segments label="记录类型" value={kind} onChange={value => { setKind(value); setPage(1); }} items={[{ value: "SUCCESS", label: "成功换机" }, { value: "REQUEST", label: "申请记录" }, { value: "GRANT", label: "特批记录" }]} />} flush>
           {historyError && <BlockState state="error" title="历史记录未能读取" detail={historyError} onRetry={() => void loadHistory()} retryLabel="重试历史查询" />}
           <Table aria-label="换机历史" label="换机历史" className="c5-phone-history"><thead><tr><Th>记录</Th><Th>对象</Th><Th>状态</Th><Th sticky="end">操作</Th></tr></thead><tbody>{historyLoading ? <TableLoading columns={4} /> : history?.items.map((row, index) => { const objectId = kind === "SUCCESS" ? row.sourceId : row.targetInstallationId; return <Tr key={index} selected={historyRow === row} onOpen={() => setHistoryRow(row)}><Td><Cell main={<PhoneIdentifier value={String(row.requestNo ?? row.grantId ?? row.operationId ?? row.requestId ?? "换机记录")} />} sub={<ListTime value={row.createdAt ?? row.issuedAt ?? row.committedAt} />} title={String(row.requestNo ?? row.grantId ?? row.operationId ?? row.requestId ?? "")} /></Td><Td>{objectId != null && <Cell mono main={<PhoneIdentifier value={String(objectId)} />} title={String(objectId)} />}</Td><Td><StatusTag tone={row.status === "PENDING" ? "warn" : row.status === "ACTIVE" ? "ok" : "done"} explain={phoneStatusHint(row.status)}>{row.status ? phoneStatusLabel(row.status) : kind === "SUCCESS" ? "换机成功" : "未记录"}</StatusTag></Td><Td sticky="end"><Button size="sm" onClick={() => setHistoryRow(row)}>查看详情</Button></Td></Tr>; })}{!historyLoading && !history?.items.length && <TableMessage columns={4}>{historyError ? "历史记录尚未确认" : "本页暂无此类记录"}</TableMessage>}</tbody></Table>{(page > 1 || history?.hasMore) && <div className="c5-pager"><span>第 {page} 页 · 每页 10 条</span><Button size="sm" disabled={historyLoading || page === 1} onClick={() => setPage(value => value - 1)}>上一页历史</Button><Button size="sm" disabled={historyLoading || !history?.hasMore} onClick={() => setPage(value => value + 1)}>下一页历史</Button></div>}
@@ -348,11 +420,14 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         {overview && <Fold title="换机规则与登录设备" summary={`策略版本 ${overview.eligibility.policy.policyVersion ?? "待核实"}`}><Panel plain title="当前换机规则"><PhoneFacts value={overview.eligibility.policy} /></Panel><Panel plain title="登录设备">{overview.sessions.length ? overview.sessions.map((row, index) => <Fold key={index} title={row.sessionGroup === "APP" ? "手机应用" : "网页版"} summary={`${row.sessionCount} 条登录记录`}><Facts><Fact k="设备标识">{row.installationId || "未提供"}</Fact><Fact k="最近活跃">{formatBusinessTimeCompact(row.lastActiveAt)}</Fact><Fact k="应用版本">{row.appSessionVersion ?? "不适用"}</Fact><Fact k="手机执行">{row.executionSupported ? "支持" : "不支持"}</Fact></Facts></Fold>) : <BlockState state="empty" title="暂无有效登录记录" />}</Panel></Fold>}
         {(canGrant || canRevoke) && <Fold title="查询此前操作结果" summary="操作号或原操作标识" explain="只读查询，不会重新提交。可能查到其他用户的结果，须按申请号或特批号核对。"><div className="c5-query-grid"><Field label="查询方式"><Select aria-label="查询方式" value={lookupMode} onChange={setLookupMode} options={[{ value: "id", label: "操作号" }, { value: "key", label: "原操作标识" }]} /></Field>{lookupMode === "key" && <Field label="操作类型"><Select aria-label="操作类型" value={lookupType} onChange={value => setLookupType(value as PhoneCommand)} options={(["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"] as PhoneCommand[]).filter(value => phoneCommandAllowed(value, rights)).map(value => ({ value, label: phoneLabel(value) }))} /></Field>}<Field label={lookupMode === "id" ? "原操作号" : "当前操作者的原操作标识"}><Input aria-label="原操作查询标识" value={lookup} maxLength={128} onChange={event => setLookup(event.target.value)} /></Field></div><div className="rd-toolbar" data-end=""><Button disabledReason={busy ? "正在查询" : !lookup.trim() ? "填写原操作号或原操作标识" : undefined} onClick={() => void query()}>只读查询</Button></div></Fold>}
       </>}
-      {active && confirm && <Modal title={confirm.label} icon={ShieldCheck} tone={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "neutral"} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={busy} onClose={closeConfirmation} footer={<Decision others={<Button disabled={busy} onClick={closeConfirmation}>取消</Button>} primary={<Button variant={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "primary"} loading={busy} disabledReason={bindingConflict || (reason.trim().length < 8 || reason.trim().length > 200 ? "填写 8–200 字的理由" : !confirmed ? "先核对对象与操作影响" : undefined)} onClick={() => void submit()}>{confirmLabel}</Button>} />}>
+      {active && confirm && <Modal title={confirm.label} icon={ShieldCheck} tone={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "neutral"} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={busy} onClose={closeConfirmation} footer={<Decision others={<Button disabled={busy} onClick={closeConfirmation}>取消</Button>} primary={<Button variant={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "primary"} loading={busy} disabledReason={conflictBlock || (confirm.type === "PHONE_GRANT_ISSUE" ? grantInputBlock : undefined) || (reason.trim().length < 8 || reason.trim().length > 200 ? "填写 8–200 字的理由" : !confirmed ? "先核对对象与操作影响" : undefined)} onClick={() => void submit()}>{confirmLabel}</Button>} />}>
         <Facts><Fact k="用户">{userLabel}</Fact><Fact k="确认对象">{confirm.target}</Fact>{confirm.type === "PHONE_GRANT_ISSUE" && <><Fact k="目标安装">{selection?.targetInstallationId}</Fact><Fact k="绑定版本">{selection?.bindingVersion}</Fact><Fact k="次数豁免">{waiveCount ? "是" : "否"}</Fact><Fact k="间隔豁免">{waiveInterval ? "是" : "否"}</Fact><Fact k="有效范围">24 小时、一次使用，须用户回 App 主动确认</Fact></>}{confirm.type === "PHONE_VERIFY" && <Fact k="客服会话引用">{selection?.supportRef}</Fact>}</Facts>
         <Notice tone="warn">{confirm.type === "PHONE_VERIFY" ? "请人工核对申请与关联客服会话。核实不会发送客服消息。" : confirm.type === "PHONE_REQUEST_CLOSE" ? "关闭申请后，不向此申请签发特批。" : confirm.type === "PHONE_GRANT_REVOKE" ? "仅撤销仍有效且未使用的授权，不能撤回已完成的换机。" : "仅豁免所选次数或间隔限制，不直接绑定或激活手机。"}</Notice>
-        <Field label="操作理由" required hint="8–200 字" error={reason && (reason.trim().length < 8 || reason.trim().length > 200) ? "请填写 8–200 字的理由" : undefined}><Textarea value={reason} disabled={busy || !!bindingConflict} onChange={event => setReason(event.target.value)} rows={3} count={`${reason.trim().length}/200`} /></Field><Check checked={confirmed} disabled={busy || !!bindingConflict} onChange={event => setConfirmed(event.target.checked)} label="我已核对用户、对象及上述影响，明确确认此操作" />
-        {(bindingConflict || confirmError) && <Notice tone="danger" title="提交没有成功">{bindingConflict || confirmError}</Notice>}
+        <Field label="操作理由" required hint="8–200 字" error={reason && (reason.trim().length < 8 || reason.trim().length > 200) ? "请填写 8–200 字的理由" : undefined}><Textarea value={reason} disabled={busy || !!conflictBlock} onChange={event => setReason(event.target.value)} rows={3} count={`${reason.trim().length}/200`} /></Field><Check checked={confirmed} disabled={busy || !!conflictBlock} onChange={event => setConfirmed(event.target.checked)} label="我已核对用户、对象及上述影响，明确确认此操作" />
+        {(bindingConflict || confirmError) && <Notice tone="danger" title="提交没有成功" action={bindingConflict && !bindingConflict.latest && <Button size="sm" disabled={busy} onClick={() => void reloadBindingConflict()}>加载最新</Button>}>
+          {bindingConflict?.latest ? `原绑定 ${bindingDescription(bindingConflict.originalBinding)} → 当前绑定 ${bindingDescription(bindingConflict.latest.binding)}。原申请 ${bindingConflict.originalRequest.requestNo}：${phoneStatusLabel(bindingConflict.originalRequest.status)} → ${bindingConflict.latest.request ? phoneStatusLabel(bindingConflict.latest.request.status) : "未读到"}。${bindingConflict.latest.block ?? "请重新核对并确认。"}`
+              : bindingConflict ? bindingConflict.readError || "绑定已变化，这次没有签发。请加载最新绑定和申请。" : confirmError}
+        </Notice>}
       </Modal>}
       {active && historyRow && <Drawer open onClose={() => setHistoryRow(null)} title="换机历史详情" sub={businessZoneText()} icon={Clock3}><PhoneFacts value={historyRow} />{Array.isArray(historyRow.operations) && historyRow.operations.filter(record).map((operation, index) => <Fold key={index} title="关联原操作" summary={String(operation.operationId ?? "未记录")}><PhoneFacts value={operation} />{(canGrant || canRevoke) && typeof operation.operationId === "string" && historyReceiptTypes.includes(String(operation.commandType)) && <Button size="sm" onClick={() => { setHistoryRow(null); void query(String(operation.operationId)); }}>查看原操作结果</Button>}</Fold>)}{typeof historyRow.operationId === "string" && historyReceiptTypes.includes(String(historyRow.commandType)) && (canGrant || canRevoke) && <Button size="sm" onClick={() => { const id = String(historyRow.operationId); setHistoryRow(null); void query(id); }}>查看原操作结果</Button>}</Drawer>}
       {active && receipt && <Drawer open onClose={() => setReceipt(null)} title="原操作结果" sub={businessZoneText()} icon={ShieldCheck}>{receiptIndependent && <Notice tone="warn">这条结果可能属于其他账号，不代表当前选中的账号，请按申请号或特批号核对。</Notice>}<PhoneReceiptView receipt={receipt} /></Drawer>}

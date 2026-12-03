@@ -150,7 +150,7 @@ export function parsePhoneReceipt(value: unknown): PhoneReceipt {
         || !["PENDING", "SUCCEEDED", "FAILED"].includes(String(value.status)) || !safeInteger(value.submittedAt)
         || !(value.completedAt === null || safeInteger(value.completedAt))
         || !(value.originalResult === null || record(value.originalResult)) || !(value.currentResource === null || record(value.currentResource)))
-        throw new Error("操作结果未知，请继续查询原操作。");
+        throw new Error("收到的数据不完整，已停止显示。");
     return value as unknown as PhoneReceipt;
 }
 export function parsePhoneOverview(value: unknown): PhoneOverview {
@@ -160,7 +160,9 @@ export function parsePhoneOverview(value: unknown): PhoneOverview {
         || !safeInteger(value.eligibility.serverNow) || typeof value.eligibility.historyComplete !== "boolean"
         || typeof value.eligibility.canReplace !== "boolean"
         || ![value.eligibility.usedCount, value.eligibility.remainingCount].every(v => v === null || safeInteger(v))
-        || !(value.eligibility.binding === null || record(value.eligibility.binding) && safeInteger(value.eligibility.binding.bindingVersion))
+        || !(value.eligibility.binding === null || record(value.eligibility.binding) && safeInteger(value.eligibility.binding.bindingVersion)
+            && typeof value.eligibility.binding.installationId === "string" && !!value.eligibility.binding.installationId
+            && (value.eligibility.binding.changedAt === null || safeInteger(value.eligibility.binding.changedAt)))
         || !value.sessions.every(s => record(s) && ["APP", "H5"].includes(String(s.sessionGroup)) && typeof s.installationId === "string"
             && typeof s.executionSupported === "boolean" && safeInteger(s.sessionCount) && (s.appSessionVersion === null || safeInteger(s.appSessionVersion)))
         || !value.pendingOperations.every(o => record(o) && typeof o.operationId === "string" && typeof o.commandType === "string" && safeInteger(o.submittedAt))

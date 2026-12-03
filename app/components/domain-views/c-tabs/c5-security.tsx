@@ -23,6 +23,7 @@ import { pendingPaymentPolicy, paymentReleaseRecords, type PendingPaymentRelease
 import { pendingPhoneCommands, modelLockCommandRecords } from "@/lib/admin/phone-replacement-client";
 import { PaymentPasswordPanel } from "./payment-password-panel";
 import { PhoneReplacementPanel } from "./phone-replacement-panel";
+import type { PhoneReadAccess, UpdatePhoneReadAccess } from "./phone-model-lock-section";
 import type { CCtx } from "./types";
 
 const TABS = ["security", "credentials", "payment", "phone"] as const;
@@ -56,6 +57,8 @@ async function privacySafeUserLookup(keyword: string) {
   return { keyword };
 }
 
+const initialPhoneReadAccess: PhoneReadAccess = { phoneDenied: false, modelLocksDenied: false, deniedModelReceipts: new Set() };
+
 export function C5Security({ ctx }: { ctx: CCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   const rights = session?.authorities ?? [], owner = session?.adminId ?? 0;
@@ -83,6 +86,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const releaseCheck = useReleaseCheck(release && recovery?.commandKey);
   const [paymentRecovery, setPaymentRecovery] = useState<PendingPaymentRelease | null>(null);
   const [shownPaymentRecord, setShownPaymentRecord] = useState<string | null>(null);
+  const [phoneReadByAccount, setPhoneReadByAccount] = useState<Record<string, PhoneReadAccess>>({});
   const generation = useRef(0), selectedRef = useRef(focus), mutation = useRef(false);
   selectedRef.current = focus;
   const ids = useTabIds();
@@ -124,6 +128,15 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [lookup, userPage, userSize, userRetry, epoch, canRead, canFind]);
   const selectedUser = overview?.selectedUser ?? null, userId = userIdOf(selectedUser);
+  const phoneReadKey = `${owner}:${userId}`;
+  const phoneReadAccess = phoneReadByAccount[phoneReadKey] ?? initialPhoneReadAccess;
+  const setPhoneReadAccess = useCallback<UpdatePhoneReadAccess>((update) => {
+    setPhoneReadByAccount(accounts => {
+      const current = accounts[phoneReadKey] ?? initialPhoneReadAccess;
+      const next = update(current);
+      return next === current ? accounts : { ...accounts, [phoneReadKey]: next };
+    });
+  }, [phoneReadKey]);
   const selectedName = userNicknameText(text(selectedUser?.nickname ?? profile?.nickname, ""), profile?.phoneMasked);
   useEffect(() => {
     if (!userId || !canFind || profile && profile.userNo === selectedUser?.userNo) return;
@@ -145,8 +158,10 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const policyPending = owner ? pendingPaymentPolicy(owner) : null;
   const paymentRecords = owner && canRead ? paymentReleaseRecords(owner).filter(row => row.portKey === `global:${row.userId}`
     && !(tab === "payment" && (params?.get("paymentTab") !== "exceptions" ? !row.rejection && row.userId === userId : row.recordId === shownPaymentRecord))) : [];
-  const phonePending = owner && userId ? pendingPhoneCommands(owner, userId) : [], modelRecords = owner && userId ? modelLockCommandRecords(owner, userId) : [];
-  const modelPending = modelRecords.filter(row => !row.rejection);
+  const phonePending = owner && userId && !phoneReadAccess.phoneDenied ? pendingPhoneCommands(owner, userId) : [];
+  const modelRecords = owner && userId && !phoneReadAccess.phoneDenied && !phoneReadAccess.modelLocksDenied ? modelLockCommandRecords(owner, userId) : [];
+  const modelReceiptDenied = modelRecords.some(row => phoneReadAccess.deniedModelReceipts.has(row.commandKey));
+  const modelPending = modelRecords.filter(row => !row.rejection && !phoneReadAccess.deniedModelReceipts.has(row.commandKey));
   const userBlocked = (id: string) => busy ? "正在提交，请稍候" : pending.some(row => !isCompleteC5Command(row) || row.userId === id) || logoutPending.some(row => row.userId === id) ? "此用户有结果未知的原操作，请先核对" : undefined;
   const sessions = overview?.sessions?.records ?? [], selectedSession = sessions.find(row => row.refreshTokenId === shownSession);
   const lockedUsers = overview?.lockedUsers ?? [], credentials = overview?.credentialParams ?? [];
@@ -281,7 +296,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
         ...(policyPending && (tab !== "payment" || params?.get("paymentTab") === "exceptions") ? [{ key: "payment-policy", title: "支付密码规则调整结果未知", action: <Button size="sm" onClick={() => setUrl({ tab: "payment", paymentTab: "policy" })}>查询原操作</Button>, meta: "原调整记录已保留，请先核对结果。" }] : []),
         ...paymentRecords.map(row => ({ key: row.commandKey, title: `支付密码解除${row.rejection ? "已拒绝" : "结果未知"} · ${row.userId === userId ? userLabel(selectedUser) : `user:${row.userId}`}`, action: <Button size="sm" onClick={() => { setPaymentRecovery(row); setUrl({ tab: "payment", paymentTab: "exceptions" }); }}>查询原操作</Button>, meta: <>原记录 {row.recordId} · {row.rejection ? "已保留拒绝详情。" : "只能查询原操作。"}</> })),
         ...((phonePending.length > 0 || modelPending.length > 0) && tab !== "phone" ? [{ key: "phone", title: `手机处置结果未知 · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>查询原操作</Button>, meta: <>{phonePending.length + modelPending.length} 项操作结果未知，先查询原操作。</> }] : []),
-        ...(modelRecords.some(row => row.rejection) && tab !== "phone" ? [{ key: "model-rejection", title: `机型锁解除已拒绝 · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>查看原解除记录</Button>, meta: "已保留拒绝详情。" }] : []),
+        ...((modelReceiptDenied || modelRecords.some(row => row.rejection)) && tab !== "phone" ? [{ key: "model-rejection", title: modelReceiptDenied ? "原解除记录已保留" : `机型锁解除已拒绝 · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => setUrl({ tab: "phone" })}>查看原解除记录</Button>, meta: modelReceiptDenied ? null : "已保留拒绝详情。" }] : []),
       ];
       const hasRejections = commandRecords.some(row => row.rejection) || paymentRecords.some(row => row.rejection) || items.some(item => item.key === "model-rejection");
       const itemLabel = hasRejections ? "操作记录" : "结果未知的操作";
@@ -308,7 +323,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       </>}
       {tab === "credentials" && <Panel title="登录安全与更换手机号限制" icon={KeyRound} explain="更换登录手机号与更换手机设备分开统计。发现登录凭证复用时，系统会撤销相关登录会话。">{loading ? <BlockState state="loading" title="正在加载规则…" /> : !credentials.length ? <BlockState state="error" title="当前规则尚未确认" onRetry={() => void load()} /> : <ConfigList label="登录与改号规则">{credentials.map(param => <ConfigRow key={text(param.key)} name={text(param.name)} {...PARAM_HELP[text(param.key)]} note={text(param.note)} value={text(param.value)} sub={param.readOnly ? "只能查看" : undefined} action={canConfig && !param.readOnly ? <Button size="sm" disabledReason={busy ? "正在提交" : pending.some(row => row.kind === "credential" || !isCompleteC5Command(row)) ? "先核对原规则调整结果" : count(param.version) === null ? "规则版本未读取" : undefined} onClick={() => adjust(param)}>调整</Button> : undefined} />)}</ConfigList>}</Panel>}
       <div hidden={tab !== "payment"}><PaymentPasswordPanel key={`payment:${owner}:${epoch}`} userId={userId || null} userLabel={userLabel(selectedUser)} active={tab === "payment"} recovery={paymentRecovery?.owner === owner ? paymentRecovery : null} onRecoveryClose={() => setPaymentRecovery(null)} onRecordChange={setShownPaymentRecord} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
-      <div hidden={tab !== "phone"}><PhoneReplacementPanel active={tab === "phone"} userCode={text(selectedUser?.userNo, "")} key={`phone:${owner}:${epoch}:${userId}`} userId={userId || null} userLabel={userLabel(selectedUser)} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
+      <div hidden={tab !== "phone"}><PhoneReplacementPanel active={tab === "phone"} userCode={text(selectedUser?.userNo, "")} key={`phone:${owner}:${epoch}:${userId}`} userId={userId || null} userLabel={userLabel(selectedUser)} readAccess={phoneReadAccess} setReadAccess={setPhoneReadAccess} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
     </div>
     {picker && <Drawer open onClose={() => setPicker(false)} title="更换用户" icon={UserRound}><div className="c5-search"><Input data-search aria-label="搜索用户" value={lookup} onChange={event => clearSelection(event.target.value)} placeholder="用户编码 / 昵称 / 推荐码 / 手机号" /><Explain label="搜索用户的说明" rows={[{ k: "手机号", v: "原始手机号只用于本地转换，不会发送" }]} /></div>{userTable}</Drawer>}
     {tab === "security" && selectedSession && <Drawer open onClose={() => setShownSession(null)} title="登录设备详情" sub={maskSessionId(text(selectedSession.refreshTokenId))} icon={MonitorSmartphone} nav={{ hasPrev: sessions.indexOf(selectedSession) > 0, hasNext: sessions.indexOf(selectedSession) < sessions.length - 1, onPrev: () => setShownSession(text(sessions[sessions.indexOf(selectedSession) - 1]?.refreshTokenId)), onNext: () => setShownSession(text(sessions[sessions.indexOf(selectedSession) + 1]?.refreshTokenId)) }} footer={<Decision primary={canRevokeOne && <Button variant="danger-outline" disabledReason={userBlocked(userId) ?? (selectedSession.status !== "ACTIVE" ? "只有活跃设备可以退出" : undefined)} onClick={() => selectedUser && begin("revoke-one", selectedUser, selectedSession)}>退出该设备</Button>} />}>
