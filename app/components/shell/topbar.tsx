@@ -178,8 +178,8 @@ function CoveragePill({ enabled }: { enabled: boolean }) {
     <Link
       href="/overview/dual-ledger"
       prefetch={false}
-      title={unavailable ? "兑付覆盖率暂不可用，点击查看资金总览" : "兑付覆盖率 = 可用储备 ÷ 应付款，点击查看资金总览"}
-      aria-label={`兑付覆盖率：${statusLabel}，查看资金与应付款`}
+      title={unavailable ? "兑付覆盖率暂不可用，点击查看资金与应付款总览" : "兑付覆盖率 = 可用储备 ÷ 应付款，点击查看资金与应付款总览"}
+      aria-label={`兑付覆盖率：${statusLabel}，查看资金与应付款总览`}
       className="admin-topbar-coverage rd-top-item inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
       data-tone={zone}
       data-zone={zone}

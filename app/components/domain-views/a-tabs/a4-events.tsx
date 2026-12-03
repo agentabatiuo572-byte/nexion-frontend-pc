@@ -339,7 +339,7 @@ export function A4Events({ ctx }: { ctx: ACtx }) {
     detail: "按原操作重试被明确拒绝。",
     statedBrief: {
       impact: "核对原操作结果后，只解除这条本地记录。",
-      check: "只解除这个标签页里的记录，不发请求，也不进操作记录。",
+      check: "只解除这个浏览器标签页里的记录，不发请求，也不进操作记录。",
     },
     content: pendingRegistry ? <Facts>
       <Fact k="原申请">{REGISTRY_OP_TEXT[pendingRegistry.input.command.op] ?? "登记"}</Fact>

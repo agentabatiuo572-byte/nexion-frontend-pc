@@ -303,7 +303,7 @@ export function I3PendingCapNotice({ rows, link }: { rows: I3PendingCapRow[]; li
   return (
     <Notice tone="warn" title={<>{`${rows.length} 张保留上限申请等另一位批准`}<Explain label="等批准的申请" content={<>
       <p>批准前上限不变。批准后按新上限立刻清理一次。</p>
-      <p>这里只列你在这个标签页提交的申请；别人提交的到「操作记录与审批」看。</p>
+      <p>这里只列你在这个浏览器标签页提交的申请；别人提交的到「操作记录与审批」看。</p>
     </>} /></>} action={link}>
       <ul className="i3-recovery" aria-label="等批准的申请">
         {rows.map((row) => (

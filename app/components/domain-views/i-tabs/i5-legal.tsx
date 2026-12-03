@@ -370,7 +370,7 @@ function LegalEditor({ initial, latest, base, sectionsBlocked, canPublish, block
     form.sections.some((section) => !section.title.trim() || !section.body.trim()) && "条款段落",
   ].filter(Boolean);
   const unchanged = isNew && !!base && sameContent(form, base);
-  const saveBlocked = (readFailed ? "最新内容没读到，重新读取后再保存" : undefined) ?? blockedReason ?? (missing.length ? `还缺：${missing.join("、")}` : !dirty && !isNew ? "没有改动" : undefined);
+  const saveBlocked = (readFailed ? "最新内容没读到，刷新后再保存" : undefined) ?? blockedReason ?? (missing.length ? `还缺：${missing.join("、")}` : !dirty && !isNew ? "没有改动" : undefined);
   const publishBlocked = blockedReason ?? (isNew || dirty ? "先保存草稿，发布只发已保存的内容" : sectionsBlocked(form));
   const close = guard.askClose;
   return <>
@@ -380,7 +380,7 @@ function LegalEditor({ initial, latest, base, sectionsBlocked, canPublish, block
         <Button variant={canPublish ? "secondary" : "primary"} disabledReason={saveBlocked} onClick={() => onSave(form)}>保存草稿</Button>
       </>} primary={canPublish ? <Button variant="primary" disabledReason={publishBlocked} onClick={() => onPublish(form)}>发布</Button> : undefined} />}>
       <div className="rd-form-stack">
-        {readFailed && <Notice tone="warn" title="最新内容没读到" action={<Button size="sm" onClick={onRetryRead}>重新读取</Button>}>你的修改还在，读到后再保存。</Notice>}
+        {readFailed && <Notice tone="warn" title="最新内容没读到" action={<Button size="sm" onClick={onRetryRead}>刷新</Button>}>你的修改还在，读到后再保存。</Notice>}
         <MergeNotice report={merged} name={fieldName} />
         {isNew && base && (base.locale !== form.locale || base.jurisdiction !== form.jurisdiction) && <Notice tone="warn" title={`内容带入自 ${localeName(base.locale)} · ${base.jurisdiction} ${base.version}`}>这个范围还没有版本。改成这个范围要用的内容再保存。</Notice>}
         {isNew && !base && <Notice tone="warn" title="没有可以带入的版本">这个范围、英文和 GLOBAL 都没有已发布版本，只能写一节，不能增删节。</Notice>}

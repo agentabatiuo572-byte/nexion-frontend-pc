@@ -68,7 +68,7 @@ export function e5LegacyCommands(): { commandKey: string; fingerprint: string; c
     const raw = sessionStorage.getItem(key);
     if (!raw) continue;
     const table: unknown = JSON.parse(raw);
-    if (!table || typeof table !== "object" || Array.isArray(table)) throw new Error("旧操作记录无法读取，请保留本标签页并联系值班人员。");
+    if (!table || typeof table !== "object" || Array.isArray(table)) throw new Error("旧操作记录无法读取，请保留本浏览器标签页并联系值班人员。");
     for (const value of Object.values(table)) {
       if (!value || typeof value !== "object") continue;
       const row = value as Record<string, unknown>;
