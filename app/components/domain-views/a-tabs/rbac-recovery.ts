@@ -27,7 +27,7 @@ export function rbacPendingConfirmation(
   const detail = shown ? `${shown.label}。${shown.line}` : undefined;
   return {
     state, expiresAt: state.expiresAt, query, queryOnly: !!state.replayBlock, blockedReason,
-    statusText: [detail ?? blockedReason, writeReason].filter(Boolean).join(" ") || undefined,
+    statusText: [...new Set([detail ?? blockedReason, writeReason].filter(Boolean))].join(" ") || undefined,
     outcomeMessage: shown ? undefined : initialMessage,
   };
 }

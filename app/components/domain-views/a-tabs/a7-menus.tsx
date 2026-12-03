@@ -149,6 +149,7 @@ export default function A7Menus() {
   const canWrite = isSuperAdmin || hasWriteAuthority;
   const hasWriteForRecord = (record: RbacCommand) => hasWriteAuthority && (isSuperAdmin || !a7RequiresSuperAdmin(record.original));
   const writeForbidden = displayAdminError(new Error("RBAC_RECOVERY_FORBIDDEN"));
+  const replayUnavailable = displayAdminError(new Error("RBAC_RECOVERY_REPLAY_UNAVAILABLE"));
   const unknownMessage = displayAdminError(new Error("A7_MUTATION_OUTCOME_UNKNOWN"));
   const canClose = canInvestigateECommand("platform_a7_read");
   const actorId = useAdminAuth((s) => s.session?.adminId);
@@ -282,7 +283,7 @@ export default function A7Menus() {
     try {
       if (recovery) {
         requireActor(original);
-        const reason = pendingReplayReason(a7Recovery.state(recovery), writeForbidden);
+        const reason = pendingReplayReason(a7Recovery.state(recovery), replayUnavailable);
         if (reason) throw new Error(reason);
       } else requireNew(original);
     } catch (error) { if (!rechecked) { setToast(displayAdminError(error)); return; } blockedReason = displayAdminError(error); }
@@ -632,7 +633,7 @@ export default function A7Menus() {
             const state = a7Recovery.state(record);
             const shown = rbacRecoveryView(outcomes[record.commandKey], state, canClose);
             return rbacPendingConfirmation(state, shown, () => queryOriginal(record), unknownMessage,
-              writeForbidden, hasWriteForRecord(record) ? undefined : writeForbidden);
+              hasWriteForRecord(record) ? replayUnavailable : writeForbidden, hasWriteForRecord(record) ? undefined : writeForbidden);
           }}
           action={confirmReq.action}
           title={confirmReq.title}

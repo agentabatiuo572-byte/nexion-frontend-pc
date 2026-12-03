@@ -772,6 +772,7 @@ export default function A6Roles() {
   const canClose = canInvestigateECommand("platform_a6_read");
   const unknownMessage = displayAdminError(new Error("RBAC_MUTATION_OUTCOME_UNKNOWN"));
   const writeForbidden = displayAdminError(new Error("RBAC_RECOVERY_FORBIDDEN"));
+  const replayUnavailable = displayAdminError(new Error("RBAC_RECOVERY_REPLAY_UNAVAILABLE"));
   const writeReasonFor = (record: RbacCommand) => authorities.includes(rbacAuthority(record.original)) ? undefined : writeForbidden;
   const unknownRows: UnknownRow[] = commands.records.filter(record => !record.verifiedNotExecuted && !record.ticket && !record.receipt).map(record => {
     const state = a6Recovery.state(record);
@@ -989,7 +990,7 @@ export default function A6Roles() {
             const state = a6Recovery.state(record);
             const shown = rbacRecoveryView(outcomes[record.commandKey], state, canClose);
             return rbacPendingConfirmation(state, shown, async () => { await queryOriginal(record); },
-              unknownMessage, writeForbidden, writeReasonFor(record));
+              unknownMessage, writeReasonFor(record) ?? replayUnavailable, writeReasonFor(record));
           }}
           blockedReason={confirmReq.blockedReason ?? (!recoveryRecord ? readReason : undefined)}
           action={confirmReq.action} title={confirmReq.title} detail={confirmReq.detail}
