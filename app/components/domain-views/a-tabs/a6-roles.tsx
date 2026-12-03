@@ -554,7 +554,7 @@ export default function A6Roles() {
       title: `改「${d.roleName}」的权限和菜单`,
       detail: <>改角色 <b>{d.roleName}</b>（<span data-mono>{d.roleCode}</span>）的权限和菜单：权限 {permBefore}→{payload.permissionCodes.length} · 菜单 {menuBefore}→{payload.menuIds.length}。</>,
       effect: approvalTag("批准前这个角色的权限和菜单都不变。"),
-      confirmLabel: "提交授权审批",
+      confirmLabel: "提交审批",
       blockedReason: draft && nothing ? "当前授权已包含这份草稿的改动" : undefined,
       statedBrief: {
         impact: `批准后整组替换，绑定它的${bound === undefined ? "" : ` ${bound} 个`}账号按新的权限和菜单使用。`,
