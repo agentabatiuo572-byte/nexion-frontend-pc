@@ -44,7 +44,7 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
     onCandidateConflict: () => void;
     onCopyCreated: (receipt: CommandReceipt, isCurrent?: () => boolean) => Promise<void>;
     onEdit: () => void;
-    /** 「编辑草稿」被待审批、已批准挡住时，常显原因旁的「去试算与审核 →」。 */
+    /** 「编辑草稿」被待审批、已批准挡住时，常显原因旁的「去试算、审核与发布 →」。 */
     onReview: () => void;
     onRewards: () => void;
     onMetrics: () => void;

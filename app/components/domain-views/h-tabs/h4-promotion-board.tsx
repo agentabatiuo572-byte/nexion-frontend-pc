@@ -82,9 +82,9 @@ export function promotionDraftEditBlock(
     if (candidateState !== 'DRAFT') return { reason: '活动资料尚未就绪', transient: true };
 }
 
-/** 「编辑草稿」被业务状态挡住时常显的一行（OP-126）：原因写在按钮旁，能去处理的地方给「去试算与审核 →」。读数没就绪这种一会儿就好的，只放按钮的悬停（transient）。 */
+/** 「编辑草稿」被业务状态挡住时常显的一行（OP-126）：原因写在按钮旁，能去处理的地方给「去试算、审核与发布 →」（TX-07 写进去后的页面名）。读数没就绪这种一会儿就好的，只放按钮的悬停（transient）。 */
 export function DraftEditReason({ id, reason, onReview }: { id: string; reason: string; onReview?: () => void }) {
-    return <p className="h4-edit-reason"><Lock size={14} aria-hidden/><span><span id={id}>{reason}。</span>{onReview && <button type="button" className="rd-link rd-link-button" onClick={onReview}>去试算与审核 →</button>}</span></p>;
+    return <p className="h4-edit-reason"><Lock size={14} aria-hidden/><span><span id={id}>{reason}。</span>{onReview && <button type="button" className="rd-link rd-link-button" onClick={onReview}>去试算、审核与发布 →</button>}</span></p>;
 }
 
 export function PromotionCard({ item, catalog, onDetail, onEdit, onReview, onRewards, more, canEditDraft, canEditNow, rewardsDisabled, zone }: {
