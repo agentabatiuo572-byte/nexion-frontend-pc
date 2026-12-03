@@ -301,7 +301,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
         // 回执读不到的原解除只说记录还在、详情读不到（中性，不露原理由）；还有读得到的拒绝记录时先说拒绝。
         ...((modelReceiptDenied || modelRecords.some(row => row.rejection)) && tab !== "phone" ? [(() => {
           const rejected = modelRecords.some(row => row.rejection && !phoneReadAccess.deniedModelReceipts.has(row.commandKey));
-          return { key: "model-rejection", title: `${rejected ? "机型锁解除已拒绝" : "原解除记录已保留"} · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => { setModelLocksTarget(phoneReadKey); setUrl({ tab: "phone" }); }}>{rejected ? "查看原解除记录" : "查看手机换机"}</Button>, meta: rejected ? "已保留拒绝详情。" : "结果详情现在读不到。" };
+          return { key: "model-rejection", title: `${rejected ? "机型锁解除已拒绝" : "原解除记录已保留"} · ${userLabel(selectedUser)}`, action: <Button size="sm" onClick={() => { setModelLocksTarget(phoneReadKey); setUrl({ tab: "phone" }); }}>{rejected ? "查看原解除记录" : "查看手机机型锁"}</Button>, meta: rejected ? "已保留拒绝详情。" : "结果详情现在读不到。" };
         })()] : []),
       ];
       const hasRejections = commandRecords.some(row => row.rejection) || paymentRecords.some(row => row.rejection) || items.some(item => item.key === "model-rejection");
