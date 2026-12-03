@@ -26,6 +26,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 
 const ALL = "ALL";
+const URL_PHASE = /^P[1-6]$/;
 
 /** 后端给的已是百分数、一位小数；没有分母时是 null，写「暂无法计算」，不写 0。 */
 function pct(value: number | null) {
@@ -309,7 +310,8 @@ export default function FunnelPage() {
   useEffect(() => {
     const readUrl = () => {
       const params = new URLSearchParams(window.location.search);
-      setFilters({ cohort: params.get("cohort") || ALL, phase: params.get("phase")?.toUpperCase() || ALL, ref: params.get("ref") || ALL });
+      const phase = params.get("phase")?.toUpperCase() ?? "";
+      setFilters({ cohort: params.get("cohort") || ALL, phase: URL_PHASE.test(phase) ? phase : ALL, ref: params.get("ref") || ALL });
       setStage(params.get("stage")?.toLowerCase() || "purchase");
       setUrlReady(true);
     };
@@ -384,7 +386,7 @@ export default function FunnelPage() {
         <Select aria-label="运营阶段" value={isAll(filters.phase) ? "" : filters.phase} onChange={setFilter("phase")}
           options={[
             { value: "", label: "全部阶段" },
-            ...(/^P[1-6]$/.test(filters.phase) && !options.phases.includes(filters.phase) ? [{ value: filters.phase, label: filters.phase }] : []),
+            ...(URL_PHASE.test(filters.phase) && !options.phases.includes(filters.phase) ? [{ value: filters.phase, label: filters.phase }] : []),
             ...options.phases.map((value) => ({ value, label: phaseName(value) })),
           ]} />
       </FilterField>
