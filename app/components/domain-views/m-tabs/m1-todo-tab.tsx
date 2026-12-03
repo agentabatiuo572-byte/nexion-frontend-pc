@@ -5,6 +5,7 @@ import { supportClient, SupportClientError, isSupportSessionExpired, type Suppor
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { readTodoLocation, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
+import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
 import { M1TodoPanel, TodoHoldNotice, TodoProfileDrawer, type TodoAccess, type TodoConfigLink, type TodoListRead, type TodoOptions, type TodoRow, type TodoScope } from "./m1-todo-list";
@@ -21,6 +22,8 @@ function todoRowOf(row: SupportCustomer): TodoRow {
     name: operatorNicknameText(row.displayName || "") || code,
     avatarPath: row.customerAvatarRef ?? undefined,
     agentName: row.agentName ?? null,
+    agentAccount: row.agentAccount ?? null,
+    inviter: inviterView(row.inviter),
     waitingReply: row.waitingReply,
     pendingReplyCount: row.pendingReplyCount,
     waitingReplySinceAt: row.waitingReplySinceAt,

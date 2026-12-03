@@ -291,16 +291,16 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 
 /* ── 页内页签 ── */
 .rd-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
-/* 第一层页签放在一条底槽里（Ant Design Segmented）：面板底加一圈细线，地板上和面板里都看得出；整组 32 高，和输入框、按钮同高（VS-63）。只认 PageTabs 的 tablist，F4 拿 .rd-tabs 包卡片的不算 */
-.rd-tabs[role="tablist"]:not(.rd-tabs-sub) { gap: 2px; width: fit-content; max-width: 100%; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); }
-.rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: calc(var(--rd-control-h) - 4px); padding: 0 12px 0 16px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
-.rd-tab[aria-selected="true"] { background: var(--rd-selected); color: var(--rd-text); font-weight: 500; }
-.rd-tab[aria-selected="true"]::before { content: ""; position: absolute; top: 50%; left: 5px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--rd-brand-ink); }  /* 点放在留白里，不占宽度，切页签时后面的字不跳 */
+/* 第一层页签：凹下去的槽里一排按钮，选中的是凸起的按钮（上亮下暗的面、细边、轻投影、上沿高光，VS-74）。按钮和输入框同高 32（VS-63），槽四周留 3px。只认 PageTabs 的 tablist，F4 拿 .rd-tabs 包卡片的不算 */
+.rd-tabs[role="tablist"]:not(.rd-tabs-sub) { gap: 4px; width: fit-content; max-width: 100%; padding: 3px; border-radius: calc(var(--rd-radius-control) + 3px); background: var(--rd-tab-track); box-shadow: var(--rd-tab-track-shadow); }
+.rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: var(--rd-control-h); padding: 0 16px 0 22px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
+.rd-tab[aria-selected="true"] { background: var(--rd-tab-raised); box-shadow: var(--rd-tab-raised-shadow); color: var(--rd-text); font-weight: 500; }
+.rd-tab[aria-selected="true"]::before { content: ""; position: absolute; top: 50%; left: 9px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--rd-brand-ink); }  /* 点放在留白里，不占宽度，切页签时后面的字不跳 */
 .rd-tab:disabled { opacity: .45; cursor: not-allowed; }
 .rd-tab-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); color: var(--rd-warn); }
 .rd-tab-count[data-tone="neutral"] { color: var(--rd-text-2); }
 .rd-tab-count[data-zero] { color: var(--rd-text-3); }
-@media (hover: hover) and (pointer: fine) { .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: var(--rd-hover); color: var(--rd-text); } }
+@media (hover: hover) and (pointer: fine) { .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: var(--rd-tab-hover); color: var(--rd-text); } }
 /* 第二层页签：下划线式（Ant Design Tabs 默认 line），页签间距 32，整排下面一条细线，选中项 2px 品牌色下划线。 */
 .rd-tabs-sub { gap: 0 32px; box-shadow: inset 0 -1px 0 var(--rd-line); }
 .rd-tabs-sub .rd-tab { height: 40px; padding: 0; border-radius: 0; }

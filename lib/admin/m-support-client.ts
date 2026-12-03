@@ -54,6 +54,8 @@ export type SupportCustomer = {
   /** B153 本人客户表的资金块；旧后端和不带 includeFunds 的调用方没有这一项。 */
   funds?: SupportListFunds;
   agentName?: string;
+  /** B200：专属客服的登录账号；旧后端没有这一项。 */
+  agentAccount?: string;
   advisorAvatar?: {assetId:string;version:number};
   customerAvatarRef: string | null;
   accountState: "ACTIVE" | "DORMANT" | "UNKNOWN";
@@ -444,6 +446,7 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),
+    agentAccount: row.agentAccount==null?undefined:nonempty(row.agentAccount,"customer.agentAccount"),
     customerAvatarRef: row.customerAvatarRef==null?null:row.customerAvatarRef===`/api/admin/content/support-workbench/customers/${id(row.customerId, "customer.customerId")}/avatar`?row.customerAvatarRef:malformed("customer.customerAvatarRef"),
     advisorAvatar: row.advisorAvatar==null?undefined:(()=>{const avatar=object(row.advisorAvatar,"customer.avatar");return {assetId:nonempty(avatar.assetId,"avatar.assetId"),version:count(avatar.version,"avatar.version")};})(),
     accountState: enumValue(row.activityStatus, ["ACTIVE", "DORMANT", "UNKNOWN"] as const, "customer.activityStatus"),
