@@ -7,6 +7,7 @@ import { businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/busines
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { PhoneApiError, fetchPhoneOverview, fetchPhoneRequests, fetchPhoneHistory, fetchPhoneOperation, pendingPhoneCommands, modelLockCommandRecords, preparePhoneCommand, submitPhoneCommand, recoverPhoneCommand, type PendingPhoneCommand } from "@/lib/admin/phone-replacement-client";
 import { PHONE_GRANT, PHONE_REVOKE, phoneLabel, phoneStatusHint, phoneStatusLabel, phoneCommandAllowed, record, type PhoneCommand, type PhoneOverview, type PhonePage, type PhoneRequest, type PhoneReceipt, type PhoneVerification } from "@/lib/admin/phone-replacement-contract";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { PhoneFacts, PhoneIdentifier, PhoneReceiptView, phoneTime } from "../phone-replacement-receipt";
 
 const historyReceiptTypes = ["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"];
@@ -91,7 +92,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             setMessage("");
             setHistoryError("");
         }
-        setError(accountUnavailable ? "当前账号不存在或不在可访问范围，请重新选择账号。" : failure instanceof Error ? failure.message : "请求未完成，请重新查询。");
+        setError(accountUnavailable ? "当前账号不存在或不在可访问范围，请重新选择账号。" : failure instanceof Error ? displayAdminReadError(failure) : "请求未完成，请重新查询。");
     }, []);
     const load = useCallback(async () => {
         const id = ++generation.current;
@@ -130,7 +131,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         }
         catch (failure) {
             if (live.current && id === historyGeneration.current) {
-                setHistoryError(failure instanceof Error ? failure.message : "历史读取失败。");
+                setHistoryError(displayAdminReadError(failure));
                 if (failure instanceof PhoneApiError && [401, 403, 404].includes(failure.status))
                     fail(failure, true);
             }

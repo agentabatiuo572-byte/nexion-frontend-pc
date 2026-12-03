@@ -1,19 +1,37 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Button, ReleaseModal } from "@/app/components/rd";
+import { ShieldCheck } from "lucide-react";
+import { Button, Modal, Notice, ReleaseBody, useReleaseCheck } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 
 export const RELEASE_EXPLAIN = "按原操作重试已被拒绝。请先核实原操作的结果。解除只清本标签页的记录，不重发，也不进操作记录。";
 
+/** 和 ReleaseModal 同一个框，多了等结果：解除失败写在框里、框不关（OP-81、VS-107），解除成功关框后才轻提示。 */
 export function FReleaseButton({ label, onRelease, toast }: { label: ReactNode; onRelease: () => Promise<unknown>; toast: (message: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const check = useReleaseCheck(open);
+  const close = () => { setOpen(false); setError(""); };
+  const confirm = () => {
+    setBusy(true);
+    setError("");
+    void onRelease()
+      .then(() => { close(); toast("已解除原操作记录"); }, (cause) => setError(displayAdminError(cause)))
+      .finally(() => setBusy(false));
+  };
   return <>
     <Button size="sm" onClick={() => setOpen(true)}>核实后解除</Button>
-    {open && <ReleaseModal label={label} explain={RELEASE_EXPLAIN} onCancel={() => setOpen(false)} onConfirm={() => {
-      setOpen(false);
-      void onRelease().then(() => toast("已解除原操作记录"), (error) => toast(displayAdminError(error)));
-    }} />}
+    {open && <Modal title="解除原操作记录" icon={ShieldCheck} busy={busy} dirty={check.verified} onClose={close} footer={<>
+      <Button disabled={busy} onClick={close}>取消</Button>
+      <Button variant="primary" loading={busy} disabledReason={check.reason} onClick={confirm}>确认解除</Button>
+    </>}>
+      <ReleaseBody label={label} explain={RELEASE_EXPLAIN}>
+        {error && <Notice tone="danger">{error}</Notice>}
+        {check.check}
+      </ReleaseBody>
+    </Modal>}
   </>;
 }
 

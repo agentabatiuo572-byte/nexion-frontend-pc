@@ -14,7 +14,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { RefreshCw, SlidersHorizontal, Smartphone, TableProperties } from "lucide-react";
 import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, ListTime, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
 import { PaginationExemption } from "../design-kit";
-import { displayAdminError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
   H9_FIELDS,
   fetchH9AppDisplay,
@@ -185,7 +185,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     const controller = new AbortController();
     setAppDisplay({ state: "loading" });
     fetchH9AppDisplay(controller.signal).then((value) => { if (!controller.signal.aborted) setAppDisplay({ state: "ready", data: value }); })
-      .catch((cause) => { if (!controller.signal.aborted) setAppDisplay({ state: "error", message: formatAdminApiError(cause instanceof Error ? cause.message : null, "H9_DATA_LOAD_FAILED") }); });
+      .catch((cause) => { if (!controller.signal.aborted) setAppDisplay({ state: "error", message: displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")) }); });
     return () => controller.abort();
   }, [readAt]);
   const appData = appDisplay.state === "ready" ? appDisplay.data : null;
@@ -223,7 +223,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       return next;
     } catch (cause) {
       // 运营面只出中文:解析错 / 网络错的机器码都过一遍共享错误字典。
-      setError(formatAdminApiError(cause instanceof Error ? cause.message : null, "H9_DATA_LOAD_FAILED"));
+      setError(displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")));
     } finally {
       setLoading(false);
     }
@@ -472,7 +472,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           ctx.toast(`${label}已保存，主配置 v${saved.version}`, "success");
         } catch (cause) {
           const unresolved = pendingH9Command("main");
-          const message = formatAdminApiError(cause instanceof Error ? cause.message : null, "H9_SAVE_FAILED");
+          const message = displayAdminError(cause instanceof Error ? cause : new Error("H9_SAVE_FAILED"));
           const kind = unresolved ? "unknown" : saveIssueKind(cause, ["H9_CONFIG_VERSION_CONFLICT"], recovering);
           if (kind === "conflict") ready.current = false;
           setSaveError({ kind, message, module, change: change || title, at: command.createdAt });
@@ -488,7 +488,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   /** 全球网络保存没得到明确结果：和主配置同一个对象，写进同一条提醒。 */
   const onGlobeIssue = (cause: unknown, change: string) => {
-    const message = formatAdminApiError(cause instanceof Error ? cause.message : null, "H9_SAVE_FAILED");
+    const message = displayAdminError(cause instanceof Error ? cause : new Error("H9_SAVE_FAILED"));
     setSaveError({ kind: saveIssueKind(cause, ["H9_CONFIG_VERSION_CONFLICT"]), message, module: "globe", change, at: Date.now() });
   };
 

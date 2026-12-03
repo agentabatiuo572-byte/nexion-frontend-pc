@@ -10,7 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Gauge, Lock } from "lucide-react";
 import { BlockState, Cell, Explain, InlineRetry, Panel, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { useF3CurrentPeriod, type F3CurrentPeriodView, type F3LatestFrozenPeriodView } from "@/lib/admin/f3-current-period";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import type { FViewCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
 
@@ -156,8 +156,8 @@ export function F3PeriodOverview({ ctx }: { ctx: FViewCtx }) {
     return (
       <Panel title={title} icon={Gauge} tone="role-4" explain={explain}>
         {state.status === "loading" && <BlockState state="loading" title="正在加载本期和上期全平台封顶…" />}
-        {state.status === "error" && <BlockState state="error" title="本期和上期全平台封顶加载失败" detail={displayAdminError(state.error)} onRetry={reload} />}
-        {state.status === "invalid-response" && <BlockState state="error" title="本期和上期全平台封顶加载失败" detail={displayAdminError(undefined)} onRetry={reload} />}
+        {state.status === "error" && <BlockState state="error" title="本期和上期全平台封顶加载失败" detail={displayAdminReadError(state.error)} onRetry={reload} />}
+        {state.status === "invalid-response" && <BlockState state="error" title="本期和上期全平台封顶加载失败" detail={ADMIN_ERROR_MESSAGES.F3_CURRENT_PERIOD_INVALID_RESPONSE} onRetry={reload} />}
         {state.status === "forbidden" && <BlockState state="denied" title="没有查看权限" detail="这个账号不能查看团队平衡奖励的全平台封顶。" />}
         {state.status === "not-found" && <BlockState state="empty" title="系统版本还没有这项数据" detail="系统升级后，这里显示本期和上期的全平台封顶。" />}
       </Panel>

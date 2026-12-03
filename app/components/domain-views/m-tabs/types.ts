@@ -8,13 +8,18 @@
 
 export type { ActionConfirmReq, ConfirmReq, ConfirmChip } from "../k-tabs/types";
 import type { ToastKind } from "@/lib/store/ui";
+import type { MCommandRecord } from "@/lib/admin/m-pending-commands";
+import type { PendingRecoveryState } from "@/lib/admin/pending-mutation-store";
 
 export type SupportScopeNotice = string | { text: string; page: "M1" | "M3" };
+export type MWriteFailure = { kind: "failed" | "blocked" | "unknown"; message: string };
+export type MWriteFailureHandler = (message: string, failure: MWriteFailure) => void;
+export type MActionConfirmReq = import("../k-tabs/types").ActionConfirmReq & { m3DraftKey?: string };
 
 export type MCtx = {
   pget: (k: string) => string | undefined;
   params: Record<string, string>;
-  setParam: (k: string, v: string, meta: { action: string; reason: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; /** 传了就把失败原因交给调用方，写在确认框里，不弹 toast。 */ onFailure?: (message: string) => void }) => Promise<boolean>;
+  setParam: (k: string, v: string, meta: { action: string; reason: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; /** 传了就把失败原因交给调用方，写在确认框里，不弹 toast。 */ onFailure?: MWriteFailureHandler }) => Promise<boolean>;
   refreshConversations: (options?: { manualRetry?: true }) => Promise<void>;
   refreshConversation: (no: string, receipt?: unknown) => void;
   refreshContent: () => Promise<void>;
@@ -29,8 +34,17 @@ export type MCtx = {
   /** notice 是权限失效时给人看的话，放在这页顶部，不随会话和本组件重置。 */
   invalidateScope: (conversationNo?: string, customerId?: string, notice?: SupportScopeNotice, changedAssignmentKey?: string) => void;
   scopeNotice?: { text: string; dismiss: () => void };
-  /** 这类操作有没有过了 24 小时重试时限的待确认记录（OP-96）。 */
-  commandExpired: (part: string) => boolean;
+  /** 原操作重试被拒绝或已过期时，给现有确认框提供禁用原因。 */
+  commandReplayBlockReason: (prefix: string) => string | undefined;
+  sharedWriteRecoveries: () => { record: MCommandRecord; objects: string[]; state: PendingRecoveryState; queryError?: string; failed?: boolean }[];
+  sharedWriteBlockReason: (...paths: string[]) => string | undefined;
+  querySharedWrite: (record: MCommandRecord) => Promise<"succeeded" | "not-executed" | undefined>;
+  retrySharedWrite: (record: MCommandRecord, onFailure?: MWriteFailureHandler) => Promise<boolean>;
+  /** 核实后解除：只清这一条已标记拒绝的原记录，不发请求。记录已变化时返回 false。 */
+  sharedWriteReleaseSnapshot: (record: MCommandRecord) => string | undefined;
+  releaseSharedWrite: (record: MCommandRecord) => boolean;
+  releaseRejectedSharedWrite: (record: MCommandRecord) => boolean;
+  annotationReplayed?: MCommandRecord;
   addCustomerTag: (convoId: string, tag: string) => Promise<boolean>;
   removeCustomerTag: (convoId: string, tag: string) => Promise<boolean>;
   addCustomerNote: (convoId: string, text: string) => Promise<boolean>;
@@ -38,7 +52,7 @@ export type MCtx = {
   toast: (s: string, kind?: ToastKind) => void;
   /** M5 未绑定策略的「等待分配提醒」分钟数；未读到时按 5 分钟。 */
   unboundAlertMinutes?: number;
-  openActionConfirm: (req: import("../k-tabs/types").ActionConfirmReq & { briefKind: import("../design-kit").OperatorBriefKind }) => void;
+  openActionConfirm: (req: MActionConfirmReq & { briefKind: import("../design-kit").OperatorBriefKind }) => void;
   closeActionConfirm?: (request: import("../k-tabs/types").ActionConfirmReq) => void;
   actionConfirm?: import("../k-tabs/types").ActionConfirmReq | null;
   openConfirm: (req: import("../k-tabs/types").ConfirmReq) => void;

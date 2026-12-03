@@ -209,7 +209,9 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
       } else if (resending && isExplicitRejection(cause)) {
         remember({ ...receipt, status: "rejected", why: code ? HOSTING_ERRORS[code] ?? displayAdminError(cause) : displayAdminError(cause) });
         await reload();
-      } else setReceiptError(displayAdminError(cause));
+      } else setReceiptError(cause instanceof Error && cause.message === "A2_RESPONSE_UNREADABLE"
+        ? "按原操作查到的审批单不是这次的托管中心修改，原记录已保留；请到「操作记录与审批」核对。"
+        : displayAdminError(cause));
     } finally {
       setReceiptBusy(false);
     }

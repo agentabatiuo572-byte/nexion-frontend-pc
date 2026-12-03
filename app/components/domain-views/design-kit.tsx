@@ -617,6 +617,7 @@ export type PendingConfirmRecovery = {
   statusText?: string;
   /** 当前原操作的反馈；同一编号的后续回执可以更新它。 */
   outcomeMessage?: string;
+  preserveReasonOnRejection?: boolean;
   state?: PendingRecoveryState;
   subscribe?: (listener: () => void) => () => void;
   getRevision?: () => number;
@@ -4274,7 +4275,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
           setReason(reason);
           enterEditConflict();
         } else {
-          setReason("");
+          setReason(pendingRecovery.preserveReasonOnRejection ? reason : "");
           setSubmitError(displayAdminError(error));
         }
       } else if (!closeOnPermissionDenied(error)) setSubmitError(displayAdminReadError(error));

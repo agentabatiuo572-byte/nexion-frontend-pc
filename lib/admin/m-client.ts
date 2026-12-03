@@ -629,6 +629,26 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+export type MContentWriteRequest = {
+  path: string;
+  method: "POST" | "PATCH" | "DELETE";
+  body: string;
+};
+
+export function sendMContentWriteRequest<T>(request: MContentWriteRequest, commandKey: string): Promise<T> {
+  return apiRequest<T>(request.path, {
+    method: request.method,
+    headers: { "Idempotency-Key": commandKey },
+    body: request.body,
+  });
+}
+
+export async function replayMContentWriteRequest(request: MContentWriteRequest, commandKey: string) {
+  const result = await sendMContentWriteRequest<unknown>(request, commandKey);
+  const ticket = request.method === "POST" && /^\/conversations\/([^/]+)\/ticket$/.exec(request.path);
+  return ticket ? readMConversationTicketResult(result, decodeURIComponent(ticket[1])) : result;
+}
+
 export function parseMConversationTimeoutPolicy(value: unknown): ConversationTimeoutPolicy {
   const row = supportObject(value, "timeout.policy"), warnMinutes = parseSupportCount(row.warnMinutes, "warn"), closeMinutes = parseSupportCount(row.closeMinutes, "close");
   const sessionEndMinutes = row.sessionEndMinutes == null ? null : parseSupportCount(row.sessionEndMinutes, "sessionEnd");
@@ -2181,7 +2201,16 @@ export function agentIdForName(name: string, data?: MContentData | null) {
   return fallback || "agent";
 }
 
-export const mContentActions = {
+function readMConversationTicketResult(value: unknown, conversationNo: string) {
+  const result = supportObject(value, "conversation.ticketResult");
+  const created = result.ticket === undefined ? result : supportObject(supportObject(result.ticket, "conversation.ticketDetail").ticket, "conversation.ticket");
+  if (result.ticket !== undefined && (supportObject(result.conversation, "conversation.ticketSource").conversationNo !== conversationNo || created.sourceConversationNo !== conversationNo)) throw new Error("M3_TICKET_SOURCE_MISMATCH");
+  if (typeof created.ticketNo !== "string" || !created.ticketNo.trim()) throw new Error("M3_TICKET_RESULT_MALFORMED");
+  return { ticketNo: created.ticketNo };
+}
+
+const requestMContent = apiRequest;
+export const createMContentActions = (apiRequest = requestMContent) => ({
   updateLoadConfig(payload: MLoadConfigWrite, reason: string, idempotencyKey?: string) {
     return apiRequest<Record<string, unknown>>("/tickets/load-config", {
       method: "PATCH",
@@ -2417,13 +2446,7 @@ export const mContentActions = {
       method: "POST",
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
       body: JSON.stringify(withReason({ ...ticket, expectedStatus: toBackendConversationStatus(ticket.expectedStatus), category: ticket.category.toUpperCase(), priority: toBackendTicketPriority(ticket.priority) }, reason)),
-    }).then((value) => {
-      const result = supportObject(value, "conversation.ticketResult");
-      const created = result.ticket === undefined ? result : supportObject(supportObject(result.ticket, "conversation.ticketDetail").ticket, "conversation.ticket");
-      if (result.ticket !== undefined && (supportObject(result.conversation, "conversation.ticketSource").conversationNo !== conversationNo || created.sourceConversationNo !== conversationNo)) throw new Error("M3_TICKET_SOURCE_MISMATCH");
-      if (typeof created.ticketNo !== "string" || !created.ticketNo.trim()) throw new Error("M3_TICKET_RESULT_MALFORMED");
-      return { ticketNo: created.ticketNo };
-    });
+    }).then((value) => readMConversationTicketResult(value, conversationNo));
   },
   updateSupportAgentProfile(adminId: number, profile: {
     serviceTypes?: MSupportServiceType[];
@@ -2576,4 +2599,6 @@ export const mContentActions = {
       body: JSON.stringify(withReason({ status: nextStatus, expectedStatus }, reason)),
     });
   },
-};
+});
+
+export const mContentActions = createMContentActions();
