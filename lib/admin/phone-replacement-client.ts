@@ -10,6 +10,9 @@ export class PhoneApiError extends Error {
 class PhoneOutcomeUnknownError extends PhoneApiError {
     constructor(status: number, reasonCode = "") { super("提交结果暂不确定，请查询原操作，不要重新提交。", status, true, {}, reasonCode); }
 }
+class PhoneReadResponseError extends PhoneApiError {
+    constructor() { super("收到的数据不完整，已停止显示。请重新查询。", 502); }
+}
 async function request(path: string, body?: unknown, key?: string): Promise<unknown> {
     let response: Response;
     try {
@@ -18,7 +21,7 @@ async function request(path: string, body?: unknown, key?: string): Promise<unkn
             ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     }
     catch {
-        throw new PhoneApiError(body === undefined ? "查询暂不可用，请稍后重试。" : "提交结果暂不确定，请查询原操作，不要重新提交。", 0, body !== undefined);
+        throw new PhoneApiError(body === undefined ? "网络连接失败，请检查网络后重试。" : "提交结果暂不确定，请查询原操作，不要重新提交。", 0, body !== undefined);
     }
     const result: unknown = await response.json().catch(() => null);
     // classification-ok: Validate the API envelope grammar; failure classification below uses the shared predicate.
@@ -36,8 +39,10 @@ async function request(path: string, body?: unknown, key?: string): Promise<unkn
         throw new PhoneApiError(reason ?? phoneLabels[code] ?? formatAdminApiError(code, response.status === 403 ? "当前权限或账号范围不允许访问，请返回选择其他账号。"
                 : response.status === 401 ? "管理会话已失效，请重新登录。" : "请求未完成，请刷新后核实当前状态。", body === undefined ? "read" : "write"), response.ok && record(result) && typeof result.code === "number" ? result.code : response.status, false, record(data?.fieldErrors) ? data.fieldErrors as Record<string, string> : {}, code);
     }
-    if (result.data == null)
-        throw new PhoneApiError("返回内容不完整，请查询原操作。", 502, body !== undefined);
+    if (result.data == null) {
+        if (body !== undefined) throw new PhoneOutcomeUnknownError(502);
+        throw new PhoneReadResponseError();
+    }
     return result.data;
 }
 const accountPath = (userId: string) => {
@@ -75,7 +80,7 @@ export async function fetchPhoneOperation(input: {
 function verification(raw: unknown): PhoneVerification {
     if (!record(raw) || typeof raw.evidenceRef !== "string" || typeof raw.requestId !== "string" || typeof raw.supportRef !== "string"
         || typeof raw.verifiedBy !== "number" || typeof raw.verifiedAt !== "number")
-        throw new Error("核实结果未知，请查询原核实记录。");
+        throw new PhoneReadResponseError();
     return raw as unknown as PhoneVerification;
 }
 export interface PendingPhoneCommand extends PendingMutationRecord {

@@ -90,6 +90,8 @@
 
 /* C5: identity first, one current list, and four independent work areas. */
 .c5-workbench, .c5-phone-workspace, .c5-phone-receipt, .c5-payment-records { display: flex; flex-direction: column; gap: var(--rd-section-gap); min-width: 0; }
+/* 换机确认框里的绑定冲突块：焦点暂放在这里让读屏读出结论，它不是可操作的元素（OP-46）。 */
+.c5-binding-conflict:focus { outline: none; }
 .c5-workbench [hidden] { display: none !important; }
 .c5-payment [role="tabpanel"] > div:not([hidden]) { display: flex; flex-direction: column; gap: var(--rd-section-gap); }
 .c5-search { display: flex; align-items: center; gap: var(--rd-space-2); }
