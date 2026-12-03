@@ -251,7 +251,7 @@ export const CHANGE_LABELS: Record<string, string> = {
   lifecycle: "生命周期", supersededBy: "后继商品", tradeinDiscount: "换新折扣", unlockPhase: "解锁阶段",
   purchaseGate: "购买限制", imageAssetId: "产品图编号", imageObjectKey: "产品图存储位置", imagePreviewUrl: "产品图预览",
   tag: "商品标签", status: "商城状态", inventoryMode: "库存模式", expectedUpdatedAt: "修改前的更新时间",
-  updatedAt: "更新时间", trialEligible: "允许试用", productType: "商品类型", reason: "操作理由", operator: "操作人",
+  updatedAt: "更新时间", trialEligible: "允许试用", productType: "商品类型", reason: "操作理由", operator: "操作者",
   rankMin: "最低 V 等级", directsMin: "最低有效直接邀请", teamUsdtMin: "最低团队订单额", mode: "条件组合",
   activeDirectMin: "最低有效直接邀请", teamComputePointsMin: "最低团队算力点",
   enforce: "启用限制", quotaCap: "总配额", quotaSold: "已用配额", quotaPeriod: "配额周期",

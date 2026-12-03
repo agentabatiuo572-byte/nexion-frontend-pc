@@ -385,7 +385,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       const { record, store } = saved.legacy;
       setChecking(true);
       try {
-        if (record.commandOwnerId !== Number(adminId)) throw new Error("无法确认原操作人");
+        if (record.commandOwnerId !== Number(adminId)) throw new Error("无法确认原操作者");
         const receipt = await checkFundCommand({ ...record, commandOrigin: {
           originalMethod: "PUT", originalPath: "/api/admin/emergency/tamper/alert-config",
           originalAdminId: adminId, readAuthority: "emergency_j3_read",

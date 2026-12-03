@@ -822,7 +822,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       {maintenanceError ? <p role="alert">{maintenanceError}<Button size="sm" onClick={()=>setReload(n=>n+1)}>重试维护记录</Button></p> : !maintenance ? <p>正在加载…</p> : <>
         <Row numeric="count" label="维护执行次数" value={maintenance.totalExecutions}/><Row numeric="count" label="维护周期总数" value={maintenance.totalCycles}/>
         <Timeline label="维护记录" entries={[
-          ...maintenance.executions.map(r => ({ id: `execution:${r.id}`, action: "人工联系", actor: "操作人未提供", at: r.occurredAt })),
+          ...maintenance.executions.map(r => ({ id: `execution:${r.id}`, action: "人工联系", actor: "操作者未提供", at: r.occurredAt })),
           ...maintenance.cycles.map(r => ({ id: `cycle:${r.id}`, action: "维护周期开启", actor: "系统", at: r.occurredAt,
             detail: r.state === "SUCCEEDED" ? "成功周期" : r.state === "OPEN" ? "等待新的有效活动" : r.state === "STOPPED" ? "已停止" : r.state === "TRANSFERRED" ? "已正式转绑" : "未知", tone: r.state === "OPEN" ? "warn" as const : undefined })),
         ]} />

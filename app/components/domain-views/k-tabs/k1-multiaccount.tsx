@@ -1851,7 +1851,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               <p><KeepText text={expired ? EXPIRED_TEXT : `${RECOVERY_HINT[record.kind]}${rejected ? "" : blocked ?? ""}`} /></p>
               {note && !status?.line.includes(note) && <p><KeepText text={note} /></p>}
             </>,
-            tech: approval ? approval.pendingTicketId ? `审批单 ${approval.pendingTicketId}` : undefined : `操作人 ${record.operator} ｜ 理由 ${record.reason}` };
+            tech: approval ? approval.pendingTicketId ? `审批单 ${approval.pendingTicketId}` : undefined : `操作者 ${record.operator} ｜ 理由 ${record.reason}` };
         })} />
 
       <PageTabs ids={tabIds} label="多账户风险排查内容" value={tab} onChange={setTab} items={[

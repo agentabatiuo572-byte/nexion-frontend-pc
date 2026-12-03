@@ -1119,7 +1119,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
               explain={<><p>最多显示最近 20 次，按时间从新到旧；点一行看那一次的五维明细和理由。</p><p>时间为{businessZone().label}。</p></>}>
               {lookupUser.history.length === 0 ? <p className="k4-quiet">暂无历史评分。</p> : (
                 <Table label="最近评分记录" className="k4-score-history">
-                  <thead><tr><Th>时间</Th><Th>来源</Th><Th>规则版本</Th><Th align="right">系统评分 → 有效分</Th><Th>操作人</Th></tr></thead>
+                  <thead><tr><Th>时间</Th><Th>来源</Th><Th>规则版本</Th><Th align="right">系统评分 → 有效分</Th><Th>操作者</Th></tr></thead>
                   <tbody>
                     {lookupUser.history.map((row, index) => (
                       <Tr key={`${row.createdAt}-${row.modelVersion}-${index}`} selected={historyEntry === row} onOpen={() => setHistoryEntry(row)}>
@@ -1146,7 +1146,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
       </span> : undefined}
       flush>
       <Table label="手动改分记录" className="k4-overrides">
-        <thead><tr><Th>用户</Th><Th align="right">系统评分 → 改后</Th><Th>原因</Th><Th>操作人 · 时间</Th><Th>状态</Th>{canRecompute && <Th align="right">操作</Th>}</tr></thead>
+        <thead><tr><Th>用户</Th><Th align="right">系统评分 → 改后</Th><Th>原因</Th><Th>操作者 · 时间</Th><Th>状态</Th>{canRecompute && <Th align="right">操作</Th>}</tr></thead>
         <tbody>
           {overrides.length === 0 && <TableMessage columns={canRecompute ? 6 : 5}>暂无手动改分记录</TableMessage>}
           {overrides.map((row) => (
@@ -1242,7 +1242,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
           { label: "来源", value: SCORE_STATE_TEXT[historyEntry.scoreState] ?? "来源未知", state: historyEntry.scoreState === "manually-overridden" ? "warn" : undefined },
           { label: "有效分", value: `${historyEntry.effectiveScore} 分` },
           { label: "系统评分", value: `${historyEntry.modelScore} 分 · 规则版本 ${versionText(historyEntry.modelVersion)}` },
-          { label: "操作人", value: historyEntry.operator },
+          { label: "操作者", value: historyEntry.operator },
           { label: "理由", value: historyEntry.reason },
         ]} />
         <ContributionTable rows={historyEntry.contributions} total={historyEntry.modelScore} label="这次评分的五维贡献" />
