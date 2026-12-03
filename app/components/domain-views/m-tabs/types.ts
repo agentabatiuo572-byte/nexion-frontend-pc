@@ -9,13 +9,16 @@
 export type { ActionConfirmReq, ConfirmReq, ConfirmChip } from "../k-tabs/types";
 import type { ToastKind } from "@/lib/store/ui";
 import type { MCommandRecord } from "@/lib/admin/m-pending-commands";
+import type { PendingRecoveryState } from "@/lib/admin/pending-mutation-store";
 
 export type SupportScopeNotice = string | { text: string; page: "M1" | "M3" };
+export type MWriteFailure = { kind: "failed" | "blocked" | "unknown"; message: string };
+export type MWriteFailureHandler = (message: string, failure: MWriteFailure) => void;
 
 export type MCtx = {
   pget: (k: string) => string | undefined;
   params: Record<string, string>;
-  setParam: (k: string, v: string, meta: { action: string; reason: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; /** 传了就把失败原因交给调用方，写在确认框里，不弹 toast。 */ onFailure?: (message: string) => void }) => Promise<boolean>;
+  setParam: (k: string, v: string, meta: { action: string; reason: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; /** 传了就把失败原因交给调用方，写在确认框里，不弹 toast。 */ onFailure?: MWriteFailureHandler }) => Promise<boolean>;
   refreshConversations: (options?: { manualRetry?: true }) => Promise<void>;
   refreshConversation: (no: string, receipt?: unknown) => void;
   refreshContent: () => Promise<void>;
@@ -32,10 +35,10 @@ export type MCtx = {
   scopeNotice?: { text: string; dismiss: () => void };
   /** 原操作重试被拒绝或已过期时，给现有确认框提供禁用原因。 */
   commandReplayBlockReason: (prefix: string) => string | undefined;
-  /** 共用写入按原操作重试被明确拒绝、还没解除的记录（只有本人的），objects 是它锁住的对象（OP-93 第 2、8 条）。 */
-  rejectedSharedWrites: () => { record: MCommandRecord; objects: string[] }[];
-  /** 写这个地址会不会被上面某条记录锁住；和发送前的判断同一套对象。 */
-  sharedWriteLocked: (path: string) => boolean;
+  sharedWriteRecoveries: () => { record: MCommandRecord; objects: string[]; state: PendingRecoveryState; queryError?: string }[];
+  sharedWriteBlockReason: (path: string) => string | undefined;
+  querySharedWrite: (record: MCommandRecord) => Promise<"succeeded" | "not-executed" | undefined>;
+  retrySharedWrite: (record: MCommandRecord, onFailure?: MWriteFailureHandler) => Promise<boolean>;
   /** 核实后解除：只清这一条已标记拒绝的原记录，不发请求。记录已变化时返回 false。 */
   releaseRejectedSharedWrite: (record: MCommandRecord) => boolean;
   addCustomerTag: (convoId: string, tag: string) => Promise<boolean>;

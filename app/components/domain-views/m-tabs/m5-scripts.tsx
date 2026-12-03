@@ -18,6 +18,8 @@ import { ContentStatusTag, M5PendingWrites, type M5Tab } from "./m5-views";
 import { MAuditLink, MReleaseModal } from "./m-release";
 import { VerifiedReleaseButton } from "../verified-release";
 import { M_RELEASED_TEXT, mRecoveryView } from "@/lib/admin/m-recovery-copy";
+import { advisorAssignmentObject, sharedWriteBody } from "@/lib/admin/m-shared-write-recovery";
+import { recoveryNext } from "@/lib/admin/recovery-next";
 import { compactSupportBoardValue } from "./support-leaderboard";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { Icon, Modal, Toggle, type IconName } from "../design-kit";
@@ -45,7 +47,7 @@ import {
   type SessionReplyTpl,
   type SessionType,
 } from "./data";
-import type { ActionConfirmReq, MCtx } from "./types";
+import type { ActionConfirmReq, MCtx, MWriteFailure } from "./types";
 
 const CAT_KEY = (t: SessionType) => `I.session.cat.${t}.enabled`;
 const POLICY_KEY = (f: string) => `I.session.advisor.policy.${f}`;
@@ -887,8 +889,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {command && !isRetryExpired(record) && <Button size="sm" variant="primary" disabled={writePending || !canRetry(command)} onClick={() => recover(record)}>按原操作重试</Button>}
     </> };
   });
-  // 绑定、解绑专属客服按原操作重试被后台拒绝的记录（OP-93 第 8 条）。单独列出：并进 pendingCommands 会锁住整页。
-  const bindingRows = ctx.rejectedSharedWrites().flatMap(({ record, objects }) => {
+  // 绑定、解绑只在同一客服的绑定集合上锁。并进 pendingCommands 会锁住整页。
+  const bindingRows = ctx.sharedWriteRecoveries().flatMap(({ record, objects, state, queryError }) => {
     const write = record.sharedWrite;
     if (!write || !objects.some(object => /^\/support-agents\/[^/]+\/assignments$/.test(object))) return [];
     const [, , agentPart, , assignmentPart] = write.path.split("/");
@@ -898,11 +900,18 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     const assignment = unbind ? [...visibleAdvisorAssignments, ...advisorAssignments].find(row => String(row.id) === decodeURIComponent(assignmentPart)) : undefined;
     const name = unbind ? "解绑专属客服" : "绑定专属客服";
     const change = unbind ? `${agentName} · ${assignment ? `${assignment.nickname} ${assignment.userNo}` : "1 位用户"}`
-      : `${agentName} · ${(JSON.parse(write.body) as { userIds?: number[] }).userIds?.length ?? "—"} 位用户`;
-    const view = mRecoveryView({ capability: "replay", conclusion: "unknown", busy: undefined, expiresAt: record.expiresAt, expired: isRetryExpired(record), replayBlock: "replay-rejected", replayRejection: record.replayRejection });
+      : `${agentName} · ${sharedWriteBody(write.body)?.userIds?.length ?? "—"} 位用户`;
+    const view = mRecoveryView(state, { last: queryError ?? (!record.replayRejection && state.capability !== "receipt"
+      ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
     return [{ key: record.commandKey, name, change, submittedAt: record.createdAt, expired: isRetryExpired(record), status: view,
       note: <><KeepText text={view.line} /> <MAuditLink /></>,
-      actions: <VerifiedReleaseButton onClick={() => setReleasingBinding({ record, name, change })} /> }];
+      actions: <>
+        {state.capability === "receipt" && <Button size="sm" disabled={!!state.busy} onClick={() => void ctx.querySharedWrite(record)}>查询原操作</Button>}
+        {canManageSupportSeats && recoveryNext(state).canRetry && <Button size="sm" onClick={async () => {
+          if (await ctx.retrySharedWrite(record)) toast("原操作已确认成功。");
+        }}>按原操作重试</Button>}
+        {record.replayRejection && <VerifiedReleaseButton disabled={!!state.busy} onClick={() => setReleasingBinding({ record, name, change })} />}
+      </> }];
   });
   return (
     <>
@@ -1074,7 +1083,14 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState("");
+  const [saveError, setSaveError] = useState<MWriteFailure>();
+  const assignmentObject = advisorAssignmentObject(agent.adminId);
+  const pending = ctx.sharedWriteRecoveries().find(entry => entry.objects.includes(assignmentObject));
+  const binding = pending?.record.sharedWrite?.key === "I.support.advisorAssignment.__create" ? pending : undefined;
+  const frozen = binding?.record.sharedWrite ? sharedWriteBody(binding.record.sharedWrite.body) : undefined;
+  const blockReason = ctx.sharedWriteBlockReason(assignmentObject);
+  const outcomeUnknown = saveError?.kind === "unknown";
+  const inputsLocked = saving || !!blockReason || outcomeUnknown;
   const allActiveAssignments = useMemo(
     () => parseParamArray<MAdvisorAssignment>(ctx.pget(ASSIGNMENT_LIST_KEY), [])
       .filter((row) => row.status === "ACTIVE"),
@@ -1101,8 +1117,11 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
     const userId = userIdOf(user);
     return userId > 0 && !boundUserIds.has(userId);
   });
+  const originalIds = Array.isArray(frozen?.userIds) ? frozen.userIds : [];
+  const displayedUsers = binding ? originalIds.map(id => ({ id, user: [...selectedUsers, ...users].find(row => userIdOf(row) === id) }))
+    : bindableSelectedUsers.map(user => ({ id: userIdOf(user), user }));
   const reasonOk = reason.trim().length >= 8 && reason.trim().length <= 200;
-  const canSave = !saving && bindableSelectedUsers.length > 0 && reasonOk;
+  const canSave = !saving && (binding ? recoveryNext(binding.state).canRetry : !inputsLocked && bindableSelectedUsers.length > 0 && reasonOk);
 
   useEffect(() => {
     let alive = true;
@@ -1142,7 +1161,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
 
   const toggleUser = (user: MAdvisorBindingUser) => {
     const userId = userIdOf(user);
-    if (!userId || boundUserIds.has(userId)) return;
+    if (inputsLocked || !userId || boundUserIds.has(userId)) return;
     setSelectedUsers((prev) => {
       const exists = prev.some((row) => userIdOf(row) === userId);
       return exists ? prev.filter((row) => userIdOf(row) !== userId) : [...prev, user];
@@ -1151,19 +1170,18 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
 
   const save = async () => {
     if (!canSave) return;
-    const userIds = Array.from(new Set(bindableSelectedUsers.map(userIdOf).filter((userId) => userId > 0)));
+    const userIds = binding ? originalIds : Array.from(new Set(bindableSelectedUsers.map(userIdOf).filter((userId) => userId > 0)));
     if (userIds.length === 0) return;
     setSaving(true);
-    setSaveError("");
+    setSaveError(undefined);
+    const onFailure = (_message: string, failure: MWriteFailure) => setSaveError(failure);
     try {
-      const succeeded = await ctx.setParam("I.support.advisorAssignment.__create", JSON.stringify({
-        adminId: agent.adminId,
-        userIds,
-      }), {
-        action: "绑定专属客服",
-        reason: reason.trim(),
-        onFailure: setSaveError,
-      });
+      const succeeded = binding ? await ctx.retrySharedWrite(binding.record, onFailure)
+        : await ctx.setParam("I.support.advisorAssignment.__create", JSON.stringify({ adminId: agent.adminId, userIds }), {
+          action: "绑定专属客服",
+          reason: reason.trim(),
+          onFailure,
+        });
       if (succeeded) {
         ctx.toast(`${agent.name} 已绑定 ${userIds.length} 个用户`);
         onClose();
@@ -1172,6 +1190,8 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
       setSaving(false);
     }
   };
+  const pendingView = pending && mRecoveryView(pending.state, { last: pending.queryError });
+  const feedback = pendingView?.line ?? saveError?.message ?? blockReason;
 
   return (
     <Modal
@@ -1179,7 +1199,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
       icon="users"
       wide
       onClose={onClose}
-      footer={<><span className="sub">已选 {bindableSelectedUsers.length} 人</span><span style={{ flex: 1 }} /><button type="button" className="btn btn-sec btn-sm" disabled={saving} onClick={onClose}>取消</button><button type="button" data-proof="advisor-assignment-save" className="btn btn-pri btn-sm" disabled={!canSave} onClick={() => void save()}>{saving ? "绑定中..." : `绑定${canSave ? ` ${bindableSelectedUsers.length} 人` : " · 待补全"}`}</button></>}
+      footer={<><span className="sub">已选 {displayedUsers.length} 人</span><span style={{ flex: 1 }} /><button type="button" className="btn btn-sec btn-sm" disabled={saving} onClick={onClose}>取消</button><button type="button" data-proof="advisor-assignment-save" className="btn btn-pri btn-sm" disabled={!canSave} onClick={() => void save()}>{saving ? "绑定中..." : binding ? "按原操作重试" : `绑定${canSave ? ` ${displayedUsers.length} 人` : " · 待补全"}`}</button></>}
     >
       <div className="mcol m5-modal-grid" style={{ gap: 22 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -1197,20 +1217,21 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
           </label>
           <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
             <div className="sub" style={{ fontWeight: 600 }}>已选用户</div>
-            {bindableSelectedUsers.length === 0 ? (
+            {displayedUsers.length === 0 ? (
               <div className="itint" style={{ padding: "10px 12px" }}>从右侧搜索结果中多选用户。</div>
             ) : (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {bindableSelectedUsers.map((user) => (
+                {displayedUsers.map(({ id, user }) => (
                   <button
-                    key={`selected-${userNoOf(user)}-${userIdOf(user)}`}
+                    key={id}
                     type="button"
                     className="chip"
-                    onClick={() => toggleUser(user)}
+                    disabled={inputsLocked}
+                    onClick={() => { if (user) toggleUser(user); }}
                     title="移除已选用户"
                     style={{ height: 24, fontSize: 11.5 }}
                   >
-                    {userNoOf(user)} · {user.nickname || "未命名用户"}
+                    {user ? `${userNoOf(user)} · ${user.nickname || "未命名用户"}` : `用户 ${id}`}
                     <Icon name="x" size={12} />
                   </button>
                 ))}
@@ -1219,10 +1240,15 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
           </div>
           <label className="field" style={{ marginBottom: 0 }}>
             <span>绑定理由 <b style={{ color: "var(--danger)" }}>*</b></span>
-            <textarea className="fld m5-bind-reason" rows={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例：高价值用户进入专属客服服务名单，由客服主管分配跟进。" />
+            <textarea className="fld m5-bind-reason" rows={3} maxLength={200} disabled={inputsLocked} value={frozen?.reason ?? reason} onChange={(e) => setReason(e.target.value)} placeholder="例：高价值用户进入专属客服服务名单，由客服主管分配跟进。" />
             <span className="tiny" style={{ color: "var(--ink-4)", marginTop: 4 }}>理由需填写 8-200 字。</span>
           </label>
-          {saveError && <Notice tone={saveError.startsWith("结果未知") ? "warn" : "danger"}>{saveError}</Notice>}
+          {feedback && <Notice tone={pending || blockReason || saveError?.kind === "unknown" ? "warn" : "danger"}
+            action={pending?.state.capability === "receipt" ? <Button size="sm" disabled={saving || !!pending.state.busy} onClick={async () => {
+              const outcome = await ctx.querySharedWrite(pending.record);
+              if (outcome === "succeeded" && binding) onClose();
+              if (outcome === "not-executed") setSaveError({ kind: "failed", message: "原操作没有生效。" });
+            }}>查询原操作</Button> : undefined}>{feedback}</Notice>}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
           <div className="sub" style={{ fontWeight: 600 }}>可选用户</div>
@@ -1245,7 +1271,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
                 key={`${userNoOf(user)}-${id}`}
                 type="button"
                 data-proof="advisor-user-option"
-                disabled={alreadyBound}
+                disabled={inputsLocked || alreadyBound}
                 onClick={() => toggleUser(user)}
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 10, border: `1px solid ${checked ? "var(--m-hd-border)" : "var(--border)"}`, background: checked ? "var(--m-hd-soft)" : alreadyBound ? "var(--bg-2)" : "transparent", cursor: alreadyBound ? "not-allowed" : "pointer", textAlign: "left", fontFamily: "inherit", opacity: alreadyBound ? 0.62 : 1 }}
               >

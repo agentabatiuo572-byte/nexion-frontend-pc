@@ -6,7 +6,7 @@
  * 业务数据读写后端 content 接口;I.support.* / I.session.* 仅作为子组件视图态适配键。
  * MC 显式 edit 契约:调参传 edit、处置不传。MessageThread 共享组件复用于 M2/M3。
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -14,8 +14,8 @@ import { todoSessionReturnHref } from "@/lib/admin/support-todo-route";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { DomainModuleLoading } from "./domain-module-state";
 import "./m-domain.css";
-import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
-import { Icon, MessageThread, OperationConfirmModal, useToast, type ThreadMessage } from "./design-kit";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { Icon, MessageThread, OperationConfirmModal, usePendingReplayDeadline, useToast, type ThreadMessage } from "./design-kit";
 import { DomainHeader, type DomainViewMeta } from "./domain-header";
 import {
   agentIdForName,
@@ -35,8 +35,11 @@ import {
   type MContentData,
   type MLoadConfigWrite,
 } from "@/lib/admin/m-client";
-import { RETRY_EXPIRED_TEXT, isRetryExpired } from "@/lib/admin/pending-mutation-store";
-import { mCommands, type MCommandRecord, type MSharedWriteRequest } from "@/lib/admin/m-pending-commands";
+import { ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT, isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { mCommands } from "@/lib/admin/m-pending-commands";
+import { blockingSharedWrite, isMSharedWriteRequest, mSharedWriteRecovery, readMSharedWriteOutcome, sharedWriteObjects, verifyMSharedWriteResult } from "@/lib/admin/m-shared-write-recovery";
+import { recoveryNext } from "@/lib/admin/recovery-next";
+import { mQueryFailedText } from "@/lib/admin/m-recovery-copy";
 import { MDomainLoadCoordinator } from "@/lib/admin/m-content-load-coordinator";
 import { shouldStartM3ConversationRecovery } from "@/lib/admin/m-conversation-recovery-gate";
 import { failClosedSupportAgentsAfterReload, preserveVerifiedSupportAgentsDuringReload } from "@/lib/admin/m-progressive-support-state";
@@ -48,7 +51,7 @@ import { useSupportInboxAlerts } from "@/lib/admin/support-alerts";
 import { supportUnboundPolicyClient } from "@/lib/admin/m-support-client";
 import { STANDBY_POOL_LABEL, type AdvisorScript, type SessionConvo, type SessionMsg, type SessionReplyTpl, type SessionType, type SupportTicket, type SupportTicketCategory, type SupportTicketPriority } from "./m-tabs/data";
 import { MAvatar, ownerLabel } from "./m-tabs/hd-ui";
-import type { ConfirmReq, MCtx, ActionConfirmReq, SupportScopeNotice } from "./m-tabs/types";
+import type { ConfirmReq, MCtx, ActionConfirmReq, MWriteFailure, MWriteFailureHandler, SupportScopeNotice } from "./m-tabs/types";
 import { Button, Notice, PageHeader, RdPage } from "@/app/components/rd";
 import { shouldSendOnEnter } from "@/lib/keyboard-submit";
 import { supportClient, isSupportScopeDenial, supportAssignmentChanged, SupportClientError, agentSwitchText, type SupportMessageInput } from "@/lib/admin/m-support-client";
@@ -71,7 +74,9 @@ const directWriteSlot = (fingerprint: string) => `m3direct|${fingerprint}`;
 const M_WRITE_STORAGE_ERROR = "A3_ORIGINAL_STORAGE_FAILED";
 const M_WRITE_INCOMPLETE_ERROR = "F4_PROPOSAL_ORIGINAL_INCOMPLETE";
 const M_WRITE_REPLAY_REJECTED = "按原操作重试已被拒绝。原操作结果仍需核实。";
-class UnsentMWriteError extends Error {}
+class UnsentMWriteError extends Error {
+  constructor(message: string, readonly blocked = false) { super(message); }
+}
 
 // 持续接待 dock 跨 M 子页 UI 态(只保留组件内存,切页不挂断)。
 const DOCK_CONVO_KEY = "I.session.convos";
@@ -131,7 +136,11 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const fromList = tab === "M3" ? search.get("from") : null;
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   const [replayBlockedConfirm, setReplayBlockedConfirm] = useState<ActionConfirmReq | null>(null);
-  const [, setReleasedSharedWrites] = useState(0);
+  const [sharedWriteQueryErrors, setSharedWriteQueryErrors] = useState<Record<string, string>>({});
+  useSyncExternalStore(mSharedWriteRecovery.subscribe, mSharedWriteRecovery.getRevision, () => 0);
+  const nextSharedWriteDeadline = mCommands.list().filter(record => record.sharedWrite && !isRetryExpired(record))
+    .map(record => record.expiresAt).sort((left, right) => left - right)[0];
+  usePendingReplayDeadline(nextSharedWriteDeadline);
   const [faqDeleteBlock, setFaqDeleteBlock] = useState<string>();
   const actionConfirmRunRef = useRef<ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
@@ -440,7 +449,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     && (superOperator || !session?.authorities?.includes("service_m1_read") || safeMData?.supportAgentsAvailable)) };
 
   const runMWrite = useCallback(
-    async (key: string, value: string, meta?: { action?: string; reason?: string; idempotencyKey?: string; commandKey?: string; onBackendResult?: (result: unknown) => void; onFailure?: (message: string) => void }): Promise<boolean> => {
+    async (key: string, value: string, meta?: { action?: string; reason?: string; idempotencyKey?: string; commandKey?: string; replayKey?: string; onBackendResult?: (result: unknown) => void; onFailure?: MWriteFailureHandler }): Promise<boolean> => {
       if (isMUiKey(key)) {
         setUiParams((prev) => {
           const next = { ...prev, [key]: value };
@@ -464,23 +473,25 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const closeMatch = key === "I.session.convos" ? /^m3:close:(.+):(\d+)$/.exec(requestedFingerprint) : null;
       const activeConfirm = actionConfirmRunRef.current;
       const confirming = closeMatch ? activeConfirm : null;
-      const reportFailure = (message: string, rejected = false): false => {
-        if (meta?.onFailure && !(rejected && confirming)) meta.onFailure(message);
-        else setToast(message, rejected ? "error" : "warn");
+      const reportFailure = (message: string, kind: MWriteFailure["kind"] = "failed", closeOnRejection = false): false => {
+        if (meta?.onFailure && !(closeOnRejection && confirming)) meta.onFailure(message, { kind, message });
+        else setToast(message, kind === "failed" ? "error" : "warn");
         return false;
       };
       const reportReplayRejected = (): false => {
         if (activeConfirm) setReplayBlockedConfirm(activeConfirm);
-        return reportFailure(M_WRITE_REPLAY_REJECTED);
+        return reportFailure(M_WRITE_REPLAY_REJECTED, "blocked");
       };
       const records = mCommands.list();
       // Resolve an earlier end command before accepting a later version of that same conversation.
       const attempt = records.filter((record) => record.fingerprint === commandSlot(requestedFingerprint)
         || Boolean(closeMatch && /^cmd\|m3:close:(.+):\d+$/.exec(record.fingerprint)?.[1] === closeMatch[1]))
         .sort((left, right) => left.createdAt - right.createdAt)[0];
-      const original = attempt ?? (meta?.idempotencyKey
-        ? records.find((record) => record.commandKey === meta.idempotencyKey)
-        : records.find((record) => record.paramFingerprint === fingerprint));
+      const original = meta?.replayKey ? records.find((record) => record.commandKey === meta.replayKey)
+        : attempt ?? (meta?.idempotencyKey
+          ? records.find((record) => record.commandKey === meta.idempotencyKey)
+          : records.find((record) => record.paramFingerprint === fingerprint));
+      if (meta?.replayKey && !original) return reportFailure(displayAdminError("PENDING_QUERY_UNAVAILABLE"), "blocked");
       const idempotencyKey = original?.commandKey
         ?? meta?.idempotencyKey
         ?? `m-${Date.now()}-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
@@ -488,12 +499,18 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const slot = original?.fingerprint ?? requestedSlot;
       if (original?.replayRejection) return reportReplayRejected();
       if (original && isRetryExpired(original)) return reportFailure(RETRY_EXPIRED_TEXT);
+      let sent = false;
       let writeConfirmed = false;
       try {
         let backendResult: unknown;
         if (original) {
           const request = original.sharedWrite;
           if (!isMSharedWriteRequest(request, key)) return reportFailure(displayAdminError(M_WRITE_INCOMPLETE_ERROR));
+          if (key.startsWith("I.support.advisorAssignment.") && !superOperator && !session?.authorities?.includes("service_m1_write")) {
+            return reportFailure(displayAdminError("ADMIN_PERMISSION_DENIED"), "blocked");
+          }
+          const replay = recoveryNext(mSharedWriteRecovery.state(original));
+          if (!replay.canRetry) return reportFailure(replay.block, "blocked");
           if (request.customerId) {
             try { await verifyMConversationOwner(request.customerId, session?.adminId); }
             catch (error) { return reportFailure(displayAdminError(error)); }
@@ -501,8 +518,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
           }
           if (useAdminAuth.getState().authEpoch !== authEpoch) return reportFailure(displayAdminError("ADMIN_AUTH_REQUIRED"));
           if (!mCommands.isDurablyStored(slot, idempotencyKey)) return reportFailure(displayAdminError(M_WRITE_STORAGE_ERROR));
-          if (hasRejectedSharedWrite(request)) return reportReplayRejected();
-          backendResult = await replayMContentWriteRequest(request, idempotencyKey);
+          const blocking = blockingSharedWrite(request, idempotencyKey);
+          if (blocking) return reportFailure(blocking.replayRejection ? M_WRITE_REPLAY_REJECTED : ORIGINAL_UNKNOWN_TEXT, "blocked");
+          backendResult = await mSharedWriteRecovery.replay(original, async () => {
+            sent = true;
+            const result = await replayMContentWriteRequest(request, idempotencyKey);
+            verifyMSharedWriteResult(request, result);
+            return result;
+          });
         } else {
           const closeBaseline = closeMatch ? originalM3CloseBaseline(requestedFingerprint, value) : undefined;
           if (closeMatch && (!closeBaseline || meta?.reason === undefined)) {
@@ -513,16 +536,17 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
             const request = { key, path, method: init?.method, body: init?.body, customerId };
             if (!isMSharedWriteRequest(request, key)) throw new UnsentMWriteError(M_WRITE_INCOMPLETE_ERROR);
             if (useAdminAuth.getState().authEpoch !== authEpoch) throw new UnsentMWriteError("ADMIN_AUTH_REQUIRED");
-            if (hasRejectedSharedWrite(request)) {
-              if (activeConfirm) setReplayBlockedConfirm(activeConfirm);
-              throw new UnsentMWriteError(M_WRITE_REPLAY_REJECTED);
-            }
+            const blocking = blockingSharedWrite(request);
+            if (blocking) throw new UnsentMWriteError(blocking.replayRejection ? M_WRITE_REPLAY_REJECTED : ORIGINAL_UNKNOWN_TEXT, true);
             mCommands.remember(slot, idempotencyKey, { paramFingerprint: fingerprint, sharedWrite: request });
             if (!mCommands.isDurablyStored(slot, idempotencyKey)) {
               mCommands.forget(slot, idempotencyKey);
               throw new UnsentMWriteError(M_WRITE_STORAGE_ERROR);
             }
-            return sendMContentWriteRequest<T>(request, idempotencyKey);
+            sent = true;
+            const result = await sendMContentWriteRequest<T>(request, idempotencyKey);
+            verifyMSharedWriteResult(request, result);
+            return result;
           });
           const baseline = closeBaseline ? { ...legacyParams, [key]: closeBaseline } : legacyParams;
           backendResult = await applyMBackendWrite(key, value, baseline, safeMData, { ...meta, idempotencyKey }, writeActions, (id) => { customerId = id; });
@@ -533,7 +557,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
           setOperationNotice(lastOperationNotice);
         }
         await reloadMContent();
-        mCommands.forget(slot, idempotencyKey);
+        if (original) mSharedWriteRecovery.settleAcknowledged(original);
+        else mCommands.forget(slot, idempotencyKey);
         if (closeMatch && attempt && slot !== requestedSlot) {
           if (confirming) setActionConfirm((current) => current === confirming ? null : current);
           setToast("原会话结束操作已确认，请刷新后重新确认当前会话。", "info");
@@ -542,10 +567,9 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         meta?.onBackendResult?.(backendResult);
         return true;
       } catch (error) {
-        if (error instanceof UnsentMWriteError) return reportFailure(displayAdminError(error));
-        const rejectionCode = writeConfirmed ? undefined : explicitMContentRejectionCode(error);
+        if (error instanceof UnsentMWriteError) return reportFailure(displayAdminError(error), error.blocked ? "blocked" : "failed");
+        const rejectionCode = sent && !writeConfirmed ? explicitMContentRejectionCode(error) : undefined;
         if (rejectionCode && original) {
-          mCommands.markReplayRejected(slot, idempotencyKey, rejectionCode);
           await reloadMContent();
           return reportReplayRejected();
         }
@@ -557,14 +581,13 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         await reloadMContent();
         const message = m3Write && error instanceof MContentReadError && error.backendMessage === "ADMIN_AUTH_REQUIRED"
           ? "登录已失效，请重新登录。" : displayAdminError(error);
-        const rejectionMessage = `后台拒绝了这次操作：${message}`;
-        // client 已接咽喉,英文网络错误不再到达;按原压制意图改判「咽喉网络中文」,命中仍不附加 detail。
-        const detail = message.includes("网络连接失败或系统暂时连不上") ? "" : ` · ${message}`;
-        const failure = rejected ? rejectionMessage : `结果未知${detail.replace(/。$/, "")}。再点确认会按原操作重试`;
-        return reportFailure(failure, rejected);
+        if (!sent || rejected || writeConfirmed) return reportFailure(message, "failed", rejected);
+        const saved = mCommands.list().find(record => record.commandKey === idempotencyKey);
+        const queryable = saved && mSharedWriteRecovery.state(saved).capability === "receipt";
+        return reportFailure(queryable ? ORIGINAL_UNKNOWN_TEXT : "原操作结果未知，请到操作记录与审批核对。", "unknown");
       }
     },
-    [legacyParams, safeMData, reloadMContent, setToast, session?.adminId, authEpoch],
+    [legacyParams, safeMData, reloadMContent, setToast, session?.adminId, session?.authorities, superOperator, authEpoch],
   );
 
   const runM3DirectWrite = useCallback(async (
@@ -687,16 +710,31 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (records.some((record) => record.replayRejection)) return M_WRITE_REPLAY_REJECTED;
       return records.some(isRetryExpired) ? RETRY_EXPIRED_TEXT : undefined;
     },
-    rejectedSharedWrites: () => mCommands.list().flatMap((record) => record.replayRejection && isMSharedWriteRequest(record.sharedWrite, record.sharedWrite?.key ?? "")
-      ? [{ record, objects: sharedWriteObjects(record.sharedWrite) }] : []),
-    sharedWriteLocked: (path: string) => hasRejectedSharedWrite({ key: "", path, method: "PATCH", body: "", customerId: null }),
-    releaseRejectedSharedWrite: (record: MCommandRecord) => {
-      const saved = mCommands.list().find((row) => row.commandKey === record.commandKey && row.fingerprint === record.fingerprint);
-      if (!saved?.replayRejection || saved.createdAt !== record.createdAt) return false;
-      mCommands.forget(saved.fingerprint, saved.commandKey);
-      setReleasedSharedWrites((value) => value + 1);
-      return true;
+    sharedWriteRecoveries: () => mCommands.list().flatMap((record) => isMSharedWriteRequest(record.sharedWrite, record.sharedWrite?.key ?? "")
+      ? [{ record, objects: sharedWriteObjects(record.sharedWrite), state: mSharedWriteRecovery.state(record), queryError: sharedWriteQueryErrors[record.commandKey] }] : []),
+    sharedWriteBlockReason: (path: string) => {
+      const record = blockingSharedWrite({ path, body: "" });
+      return record?.replayRejection ? M_WRITE_REPLAY_REJECTED : record ? ORIGINAL_UNKNOWN_TEXT : undefined;
     },
+    querySharedWrite: async (record) => {
+      const state = mSharedWriteRecovery.state(record);
+      if (state.busy || state.capability !== "receipt") return;
+      const setQueryError = (message: string) => setSharedWriteQueryErrors((errors) => ({ ...errors, [record.commandKey]: message }));
+      setQueryError("");
+      try {
+        const result = await mSharedWriteRecovery.query(record, readMSharedWriteOutcome);
+        if (result?.conclusion !== "succeeded" && result?.conclusion !== "not-executed") return;
+        await reloadMContent();
+        const settled = mSharedWriteRecovery.settleFromQuery(record, result.conclusion);
+        if (settled) setToast(result.conclusion === "succeeded" ? "原操作已确认成功。" : "原操作没有生效。", result.conclusion === "succeeded" ? "success" : "info");
+        return settled ? result.conclusion : undefined;
+      } catch (error) {
+        setQueryError(mQueryFailedText(displayAdminReadError(error)));
+        return undefined;
+      }
+    },
+    retrySharedWrite: (record, onFailure) => runMWrite(record.sharedWrite?.key ?? "", "", { replayKey: record.commandKey, onFailure }),
+    releaseRejectedSharedWrite: (record) => mSharedWriteRecovery.releaseRejectedReplay(record),
     addCustomerTag,
     removeCustomerTag,
     addCustomerNote,
@@ -879,42 +917,6 @@ function parseRecord<T>(raw: string | undefined): T | null {
   } catch {
     return null;
   }
-}
-
-function isMSharedWriteRequest(value: unknown, key: string): value is MSharedWriteRequest {
-  if (!value || typeof value !== "object") return false;
-  const { key: savedKey, path, method, body, customerId } = value as Partial<MSharedWriteRequest>;
-  if (savedKey !== key || typeof path !== "string"
-    || !/^\/(?:tickets|conversations|support-agents|session-templates)(?:\/[^/?#\\]+)*$/.test(path)
-    || path.split("/").some((segment) => /^(?:\.|%2e){1,2}$/i.test(segment))
-    || (method !== "POST" && method !== "PATCH" && method !== "DELETE") || typeof body !== "string") return false;
-  if (key === "I.session.convos" ? typeof customerId !== "string" || !customerId : customerId !== null) return false;
-  const fields = parseRecord<{ reason?: string; operator?: string }>(body);
-  return typeof fields?.reason === "string" && !!fields.reason.trim()
-    && typeof fields.operator === "string" && !!fields.operator.trim();
-}
-
-function sharedWriteObjects({ path, body }: MSharedWriteRequest): string[] {
-  if (path === "/conversations/archive/batch") {
-    const conversationNos = parseRecord<{ conversationNos?: unknown }>(body)?.conversationNos;
-    return Array.isArray(conversationNos)
-      ? conversationNos.filter((no): no is string => typeof no === "string").map((no) => `/conversations/${encodeURIComponent(no)}`)
-      : [];
-  }
-  const [, collection, id, field] = path.split("/");
-  if (id && (collection === "conversations" || collection === "tickets")) return [`/${collection}/${id}`];
-  if (collection === "support-agents" && field === "assignments") return [`/${collection}/${id}/${field}`];
-  if (collection === "session-templates" && (id === "scripts" || id === "reply-templates") && field) {
-    return [`/${collection}/${id}/${field}`];
-  }
-  return [path];
-}
-
-function hasRejectedSharedWrite(request: MSharedWriteRequest): boolean {
-  const objects = new Set(sharedWriteObjects(request));
-  return mCommands.list().some(({ replayRejection, sharedWrite }) => !!replayRejection && !!sharedWrite
-    && isMSharedWriteRequest(sharedWrite, sharedWrite.key)
-    && sharedWriteObjects(sharedWrite).some((object) => objects.has(object)));
 }
 
 function isMUiKey(key: string) {
