@@ -464,7 +464,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         : isEnabled
         ? enabling
           ? "启用要提交审批；批准前奖励保持关闭，App 不显示奖励金额，也不发新的奖励。"
-          : "停用后 App 仍能分享邀请码，但不再显示奖励金额，也不再发新的奖励；已冻结的新人礼首笔实付后照常解冻。"
+          : "停用后 App 仍能分享邀请码。"
         : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低或不变直接保存。`
           : "改成「符合资格就直接发」要提交审批；改回「先过风险检查再发」直接保存。两种方式都保留首购冻结。",
       effect: toggle
@@ -483,7 +483,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {numeric && <Fact k="生效时间"><Change from={gateNow} to="保存或批准那一刻" /></Fact>}
         {numeric && <Fact k="等结算的注册">{resetFact()}</Fact>}
         {numeric && <Fact k="已结算和已冻结">金额不变</Fact>}
-        {toggle && enabling && <Fact k="谁来批">{APPROVER}，需有{aApprovalPermissionText()}</Fact>}
+        {toggle && enabling && <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText()}。`} /></Fact>}
         {autoSettle && <Fact k="等待结算的新人">{enabling
           ? snapshot.enabled ? `${pendingCount} 位，批准后注册满 24 小时的预计陆续发出` : `${pendingCount} 位，奖励启用后才发`
           : !snapshot.enabled ? `${pendingCount} 位，奖励停用期间不能结算`
@@ -492,7 +492,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {autoSettle && enabling && !snapshot.enabled && <Fact k="奖励开关" tone="warn">现在停用</Fact>}
         {toggle && !enabling && !pending && tightenWarning && <Fact k={pendingPolicy ? "已有待批" : "审批列表"} tone="warn">{tightenWarning}</Fact>}
         {isEnabled && !enabling && <Fact k="App 和结算">App 不再显示奖励金额；新的结算不再发</Fact>}
-        {isEnabled && !enabling && <Fact k="已冻结的新人礼">首笔实付订单后照常解冻</Fact>}
+        {isEnabled && !enabling && <Fact k="已冻结的新人礼">停用不挡解冻：首笔实付后满足原礼包的解冻条件才解冻</Fact>}
         {isEnabled && <Fact k="生效时间">{enabling ? <Change from={gateNow} to="批准那一刻" /> : `不变：${gateNow}`}</Fact>}
         {isEnabled && <Fact k="等结算的注册">{enabling
           ? resetFact("批准")
@@ -669,7 +669,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         </>}
         {!checked && <Fact k="会冻结的">标了首购冻结的，新人礼冻结到首笔实付订单</Fact>}
         <Fact k="钱从哪出">{amounts.releaseOnly ? "来自原礼包的冻结记录，解冻后记进新人的钱包和资金账本" : "平台出钱，进新人和邀请人的钱包，记进资金账本"}</Fact>
-        <Fact k="谁来批">{APPROVER}，需有{aApprovalPermissionText("新人礼与邀请奖励 · 真实钱包与资金台账发奖")}</Fact>
+        <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText("新人礼与邀请奖励 · 真实钱包与资金台账发奖")}。`} /></Fact>
         {proposeBlock && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，提交会被拒绝；请有权限的同事发起</Fact>}
       </Facts>;
     };
@@ -1075,6 +1075,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
             <span className="h8-auto-run-time" title={`${formatBusinessTimeCompact(autoRun.at, "—")}（${zone}）`}><ListTime value={autoRun.at} /><small>{zone}</small></span>
             {autoRun.status === "COMPLETED"
               ? <span>{autoRun.settled > 0 || autoRun.skipped > 0 ? <>已结算 <b>{countText(autoRun.settled)}</b> 位</> : "没有可结算的新人"}</span>
+              // 那一轮因奖励停用没发、现在奖励已启用：写成过去的事，不用「已暂停」标签和颜色（ND1）。
+              : autoRun.reason === "REFERRAL_REWARD_DISABLED" && data.enabled
+                ? <span className="h8-muted">{autoRun.settled > 0 ? `那一轮奖励停用，停用前已结算 ${countText(autoRun.settled)} 位` : "那一轮奖励停用，没发"}</span>
               : !autoOn
                 ? <span className="h8-muted">那一轮暂停了：{autoReason(autoRun.reason)}{autoRun.settled > 0 && `，暂停前已结算 ${countText(autoRun.settled)} 位`}</span>
                 : <span className="h8-auto-run-state">
