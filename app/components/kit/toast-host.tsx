@@ -58,14 +58,14 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
                 background: "var(--rd-panel)",
                 border: "1px solid var(--rd-line-strong)",
                 boxShadow: "var(--rd-shadow-float)",
-                // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字，宽于 640 时一行写完。
+                // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字：放得下就一行，长页面名放不下时换行，全名和关闭按钮都看得到。
                 width: dialogId || t.oneLine ? undefined : "min(420px, calc(100vw - 40px))",
               }}
             >
               {/* 文字是给人读的句子，标题和说明都用正文 14 / 22；说明用次文字色（VS-50、VS-51）。 */}
               <Icon size={17} style={{ color: c, marginTop: 2.5 }} />
               <div className="flex-1">
-                <p className={t.oneLine ? "font-medium min-[641px]:whitespace-nowrap" : "font-medium"} style={{ color: "var(--rd-text)", fontSize: "var(--rd-text-body)", lineHeight: "var(--rd-lh-body)" }}>
+                <p className="font-medium" style={{ color: "var(--rd-text)", fontSize: "var(--rd-text-body)", lineHeight: "var(--rd-lh-body)" }}>
                   {t.title}
                 </p>
                 {t.description && (
