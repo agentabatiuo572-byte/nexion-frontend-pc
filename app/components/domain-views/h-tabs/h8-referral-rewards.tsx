@@ -889,7 +889,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   // 最近一轮被覆盖率拦下才算暂停；奖励停用的那一轮看现在的奖励开关，不看历史。
   const coveragePause = data.enabled && autoOn && autoRun?.status === "BLOCKED" && autoRun.reason !== "REFERRAL_REWARD_DISABLED" ? autoRun.reason : undefined;
   const coverageHref = reach("/overview/dual-ledger");
-  const manualHint = canSettle ? `点「结算」里的「批量结算」提交审批，${APPROVER}批准后才发${canWrite ? "；也可以在「开关和发放方式」开启自动结算" : ""}。` : "结算要由有邀请奖励结算权限的同事发起。";
+  const manualHint = canSettle ? canWrite ? "点「结算」里的「批量结算」提交审批，或开启自动结算。" : `点「结算」里的「批量结算」提交审批，${APPROVER}批准后才发。` : "结算要由有邀请奖励结算权限的同事发起。";
   const autoHint = observing >= pending ? "都是注册未满 24 小时的，满了再发。"
     : observing > 0 ? `其中 ${countText(observing)} 位注册未满 24 小时，满了再发；其余 ${countText(pending - observing)} 位下一轮发。`
       : "下一轮发，系统约每 10 分钟一轮。";
