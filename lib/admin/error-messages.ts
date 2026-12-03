@@ -3986,7 +3986,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   PERMISSION_NOT_FOUND: "这项权限不存在或已停用，请重新读取权限清单后核对。",
   // 前端自己抛的码：句子按抛出处的事实写。读取类不写「结果未知」；会被 A2OutcomeUncertainError 包住的码要带「未确认」，A2 的专用句才不会多出括号说明。
   A2_TICKET_DECISION_CAPABILITY_INVALID: "收到的审批单信息不完整，已停止显示。请重新查询；一直这样请联系值班人员。",
-  A2_RESPONSE_UNREADABLE: "收到的结果无法使用，是否已生效还未确认；请到「操作记录与审批」核对。",
+  A2_RESPONSE_UNREADABLE: "收到的结果无法使用，是否已生效尚未确认；请到「操作记录与审批」核对。",
   A2_APPROVAL_QUEUE_INCOMPLETE: "收到的待审批列表不完整，已停止显示。请重试；一直这样请联系值班人员。",
   PENDING_REPLAY_BLOCKED: "还有没处理完的原操作，或原操作已不能重试，这次没有发出。请先查询原操作，按查到的结果处理。",
   PENDING_QUERY_UNAVAILABLE: "这条原操作刚有变化（可能已处理完，或正在查询、重试），这次没有查询。请看最新状态后再操作。",
@@ -3996,7 +3996,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   PRODUCT_SERIES_UNAVAILABLE: "系列清单暂时加载不出来，请刷新页面后重试。",
   E4_ORDER_AMOUNT_CONTRACT_INVALID: "收到的订单金额或退款金额格式不对，已停止显示。请重试；一直这样请联系值班人员。",
   EXPORT_MASKING_OPTIONS_RESPONSE_INVALID: "收到的导出脱敏选项不完整，已停止显示。请重试；一直这样请联系值班人员。",
-  F1_PROPOSAL_ORIGINAL_INCOMPLETE: "浏览器没能记下这次操作，这次没有发出。之前是否已建单还未确认，请先到「操作记录与审批」核对，再重新提交。",
+  F1_PROPOSAL_ORIGINAL_INCOMPLETE: "浏览器没能记下这次操作，这次没有发出。之前是否已建单尚未确认，请先到「操作记录与审批」核对，再重新提交。",
   F3_RESPONSE_INVALID: "收到的团队平衡奖励数据不完整，已停止显示。请重试；一直这样请联系值班人员。",
   F3_CURRENT_PERIOD_INVALID_RESPONSE: "收到的本期和上期全平台封顶数据不完整，已停止显示。请重试；一直这样请联系值班人员。",
   F4_PROPOSAL_UNRESOLVED: "区域大使申请规则还有一次修改尚未确认结果，这次没有提交。请先在「奖励池、名额与排行榜」查询原操作，处理完再申请。",
