@@ -3311,13 +3311,14 @@ export async function updateD5WithdrawalLimits(
   }
   // An older same-key receipt can succeed with the pre-minimum response shape.
   if (commandKey && data.minUsdt === undefined && changes.minUsdt === undefined) {
+    const advanced = (typeof data.version === "number" || typeof data.version === "string") && Number(data.version) === expectedVersion + 1;
+    if (advanced) return; // The caller reads current config separately and reports read failure (OP-87).
     try {
       const current = await fetchD5WithdrawalParams();
-      const advanced = (typeof data.version === "number" || typeof data.version === "string") && Number(data.version) === expectedVersion + 1;
       // A later read can include unrelated writes; compare the submitted fields to establish this change.
       const matches = Object.entries(changes).every(([field, value]) =>
         value === undefined || d5ChangeMatches(current[field as keyof D5OwnedChanges], value));
-      if (advanced || matches) return current;
+      if (matches) return current;
     } catch {
       // Missing readback leaves this legacy result unresolved.
     }
