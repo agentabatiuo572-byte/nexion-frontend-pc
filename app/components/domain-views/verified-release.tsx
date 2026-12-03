@@ -41,16 +41,17 @@ export function useVerifiedRelease(toast: (message: string, kind?: "success" | "
   const [verified, setVerified] = useState(false);
   const [error, setError] = useState("");
   const close = () => { setCurrent(null); setError(""); };
-  const CHANGED = "这条记录刚有变化，没有解除，请看最新状态。";
-  const changed = () => toast(CHANGED, "warn");
+  const changed = () => toast("这条记录刚有变化，没有解除，请看最新状态。", "warn");
+  /** 框开着时记录变了：框里说清，确认解除停用，关框后在页面上看最新状态。 */
+  const STALE = "这条记录刚有变化，没有解除。关掉这个框，看最新状态后再处理。";
   const footer = current && <>
     <Button onClick={close}>取消</Button>
-    <Button variant="primary" disabledReason={verified ? undefined : "请先勾选「我已核实原操作的结果」"} onClick={() => {
+    <Button variant="primary" disabledReason={error === STALE ? "记录刚有变化，请关掉这个框看最新状态" : verified ? undefined : "请先勾选「我已核实原操作的结果」"} onClick={() => {
       setError("");
       try {
-        if (current.snapshot !== current.getSnapshot()) { setError(CHANGED); return; }
+        if (current.snapshot !== current.getSnapshot()) { setError(STALE); return; }
         const released = current.release();
-        if (released === false) { setError(CHANGED); return; }
+        if (released === false) { setError(STALE); return; }
         close();
         if (released !== "pending") toast("已解除这条记录。", "success");
       } catch (cause) { setError(displayAdminError(cause)); }
