@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Rea
 import { RefreshCw, SlidersHorizontal, Smartphone, TableProperties } from "lucide-react";
 import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, ListTime, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
 import { PaginationExemption } from "../design-kit";
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
   H9_FIELDS,
@@ -43,8 +44,8 @@ import {
 import type { HCtx } from "./types";
 import { H9DeviceRank } from "./h9-device-rank";
 import { H9GlobeDisplay } from "./h9-globe-display";
-import { H9ModuleCards, moduleLabel, type H9Module, type RankSnapshot } from "./h9-overview";
-import { AppNumber, AppPreview, AuditFoot, type AppDisplayRead, axisShort, ConfirmFacts, PAID_UNIT, PAID_UNIT_NOTE, paid, DAY_LABELS, DAY_TICKS, H9RecoveryNotice, h9Status, HOUR_LABELS, HOUR_TICKS, ModuleToolbar, averageGain, count, memberSpread, membersAt, saveIssueKind, usd, usdApprox, usdProduct, type MemberModel, type SaveIssueKind } from "./h9-parts";
+import { H9ModuleCards, MODULES, moduleLabel, type H9Module, type RankSnapshot } from "./h9-overview";
+import { AppNumber, AppPreview, AuditFoot, type AppDisplayRead, axisShort, ConfirmFacts, PAID_UNIT, PAID_UNIT_NOTE, paid, DAY_LABELS, DAY_TICKS, H9RecoveryNotice, h9Status, HOUR_LABELS, HOUR_TICKS, ModuleToolbar, averageGain, count, memberSpread, membersAt, saveIssueKind, usd, usdApprox, usdProduct, type H9ModuleEditor, type MemberModel, type SaveIssueKind } from "./h9-parts";
 import { reconcileH9Editor, type H9EditorState } from "@/lib/admin/h9-module-drafts";
 import { canRetryH9Command, pendingH9Command, queryH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -172,6 +173,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const [saving, setSaving] = useState(false);
   const ready = useRef(false);
   const [rank, setRank] = useState<RankSnapshot>({ state: "loading" });
+  const [rankDirty, setRankDirty] = useState(false);
+  const [globeDirty, setGlobeDirty] = useState(false);
+  const rankEditor = useRef<H9ModuleEditor>(null);
+  const globeEditor = useRef<H9ModuleEditor>(null);
   const [data, setData] = useState<H9PublicStatsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -279,15 +284,23 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     } as H9EditableValues;
   }, [data, drafts, allValid, bands, module, jobsBaseSupported]);
 
-  const dirty = useMemo(() => {
+  const scalarModuleDirty = (id: H9Module) => {
     if (!data || !drafts) return false;
-    if (MODULE_KEYS[module].some(key => drafts[key].trim() !== h9DraftText(data.values[key]))) return true;
-    return module === "history" && (bands.length !== data.values.hashratePercentileTable.length
+    if (MODULE_KEYS[id].some(key => drafts[key].trim() !== h9DraftText(data.values[key]))) return true;
+    return id === "history" && (bands.length !== data.values.hashratePercentileTable.length
       || bands.some((row, index) => {
         const saved = data.values.hashratePercentileTable[index];
         return row.tops.trim() !== String(saved.tops) || row.cumPct.trim() !== String(saved.cumPct);
       }));
-  }, [data, drafts, bands, module]);
+  };
+  const dirty = scalarModuleDirty(module);
+  const dirtyModules = MODULES.filter(({ id }) => id === "rank" ? rankDirty : id === "globe" ? globeDirty : scalarModuleDirty(id));
+  const otherModulesDirty = dirtyModules.some(({ id }) => id !== module);
+  const leave = useLeaveGuard(canWrite && dirtyModules.length > 0, () => {
+    if (data) setEditor(reconcileH9Editor(null, data.values, H9_FIELDS.map(field => field.key)));
+    globeEditor.current?.discard();
+    rankEditor.current?.discard();
+  });
 
   /** 影响预览:同一组公式分别代入「当前值」与「保存后」,让运营直接看到差在哪。 */
   const impact = useMemo(() => {
@@ -355,7 +368,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         : <>只改月增长率不重置推算起点，会按原起点重算整段。</>}
     </Notice> : null;
 
-  const save = (enabled?: boolean) => {
+  const save = (enabled?: boolean, afterSaved?: () => void) => {
     if (!canWrite || !ready.current || !data || !nextValues) return;
     const submitted = { ...nextValues, homeDisplayEnabled: enabled ?? data.values.homeDisplayEnabled };
     // 完整原请求在确认提交时创建一次；未知后只恢复该记录，不按草稿或理由变化换号。
@@ -472,6 +485,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           }
           setSaveError(null);
           ctx.toast(`${label}已保存，主配置 v${saved.version}`, "success");
+          afterSaved?.();
         } catch (cause) {
           const unresolved = pendingH9Command("main");
           const message = displayAdminError(cause instanceof Error ? cause : new Error("H9_SAVE_FAILED"));
@@ -567,7 +581,16 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const cards = <H9ModuleCards data={data} failed={!data && !loading} rank={rank} rankUnknown={!!rankPending} module={module} onSelect={setModule} ids={ids} readAt={readAt}
     appJobs={appData && appData.version === data?.version ? appData.activeJobsDisplay : undefined} />;
-  const rankPanel = <div key="rank" hidden={module !== "rank"} {...ids.panel("rank")}><H9DeviceRank ctx={ctx} onData={setRank} /></div>;
+  const rankPanel = <div key="rank" hidden={module !== "rank"} {...ids.panel("rank")}><H9DeviceRank ctx={ctx} onData={setRank} onDirty={setRankDirty} leaveEditor={rankEditor} /></div>;
+  const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
+  const standaloneEditor = module === "rank" ? rankEditor : module === "globe" ? globeEditor : undefined;
+  const leaveDialog = <LeaveDialog guard={leave} saveName="保存并立即生效"
+    description={otherModulesDirty ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined}
+    saveBlocked={standaloneEditor ? standaloneEditor.current?.saveBlocked : saveBlock}
+    onSave={otherModulesDirty ? undefined : afterSaved => {
+      if (standaloneEditor) standaloneEditor.current?.save(afterSaved);
+      else save(undefined, afterSaved);
+    }} />;
 
   if (!data || !drafts) {
     return <div className="h9-page">
@@ -583,6 +606,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         <BlockState state={loading ? "loading" : "error"} title={loading ? "正在加载…" : `${moduleLabel(module)}暂时看不到`} detail={loading ? undefined : "主配置读到后才显示这一块；设备预估排名照常可用。"} />
       </div>}
       {rankPanel}
+      {leaveDialog}
     </div>;
   }
 
@@ -592,7 +616,6 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     (_, index) => bands[index]?.tops.trim() !== h9DraftText(values.hashratePercentileTable[index]?.tops) || bands[index]?.cumPct.trim() !== h9DraftText(values.hashratePercentileTable[index]?.cumPct)).filter(Boolean).length;
   const changedKeys = MODULE_KEYS[module].filter((key) => drafts[key].trim() !== h9DraftText(values[key]));
   const badCount = MODULE_KEYS[module].filter((key) => fieldErrors[key]).length + (module === "history" ? rowErrors.filter(Boolean).length + (bandCountError ? 1 : 0) : 0);
-  const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
   const toolbarNote = loading ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : badCount ? `有 ${badCount} 处要改` : `改了 ${changedKeys.length + changedBands || 1} 项，还没保存`;
 
   const renderField = (key: ScalarKey) => {
@@ -858,12 +881,13 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     {networkModule}
     {jobsModule}
     <div hidden={module !== "globe"} {...ids.panel("globe")}>
-      <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onSaved={next => {
+      <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onDirty={setGlobeDirty} leaveEditor={globeEditor} onSaved={next => {
         setData(next); setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key))); setSaveError(null); setReadAt(Date.now());
       }} onRefresh={() => load("globe")} />
     </div>
     {rankPanel}
     {historyModule}
+    {leaveDialog}
     <AuditFoot />
   </div>;
 }

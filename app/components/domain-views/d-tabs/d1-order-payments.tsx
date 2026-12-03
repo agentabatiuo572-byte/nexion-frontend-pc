@@ -1,5 +1,7 @@
 "use client";
 
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
+
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
@@ -261,7 +263,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     return row && pendingItem(row);
   });
 
-  function savePolicy() {
+  function savePolicy(afterSaved?: () => void) {
     if (!policy || !valid || !changed || policyPending || busy || !canEdit) return;
     const currentPolicy = policy, channels = changedChannels.filter(row => validPurchaseChannel(row, policy.constraints)).map(({ configured: _configured, ...row }) => row);
     const shown = (row: { paymentMethod: PurchasePaymentMethod } & Record<FeeField, string | null>, field: FeeField) =>
@@ -285,6 +287,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
           if (!owns()) return;
           ctx.toast("已保存。新手续费只用于之后发起的付款，已下单的按原费用。", "success");
           await loadPolicy();
+          afterSaved?.();
         } catch (failure) { if (owns()) { syncPending(); if ((failure as { status?: number }).status === 409) setNotice("手续费已被别人改过，没有保存。点「刷新」读取最新再改，你的修改还在框里。"); } throw failure; }
         finally { mutation.current = false; if (owns()) { syncPending(); setBusy(false); } }
       } });
@@ -304,6 +307,11 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     ? `${policy.channels.filter(row => row.paymentMethod !== CLOSED_METHOD).length + missingMethods.filter(method => method !== CLOSED_METHOD).length} 种付款方式${unconfigured ? `，${unconfigured} 种未配置 · 用户付款时看不到` : "，都已配置"}，${methodText[CLOSED_METHOD]}${TRC20_CLOSED}${changed ? "，有修改没保存" : ""}` : "—";
   const feeFoldOpen = feeOpen ?? (unconfigured > 0 || changed || !!policyError);
   const doRefreshPolicy = () => { setRefreshAsk(false); void loadPolicy(); };
+  const discardPolicy = () => {
+    setDraft(policy?.channels.map(row => ({ ...row })) ?? []);
+    setTouched(false);
+  };
+  const leave = useLeaveGuard(canEdit && changed, discardPolicy);
 
   const items = records?.items ?? [];
   const index = items.findIndex(row => row.intentNo === selected);
@@ -425,13 +433,14 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                 <Button variant="ghost" icon={<RefreshCw size={14} aria-hidden />} disabled={busy} loading={policyLoading} onClick={() => changed ? setRefreshAsk(true) : doRefreshPolicy()}>刷新</Button>
                 {canEdit && policy.constraints && <>
                   <Button disabled={busy || policyLoading || policyPending} disabledReason={changed ? undefined : "还没有修改"} onClick={() => { setDraft(policy.channels.map(row => ({ ...row }))); setTouched(false); }}>撤销修改</Button>
-                  <Button variant="primary" disabledReason={saveBlock} onBlockedClick={() => setTouched(true)} onClick={savePolicy}>保存修改</Button>
+                  <Button variant="primary" disabledReason={saveBlock} onBlockedClick={() => setTouched(true)} onClick={() => savePolicy()}>保存修改</Button>
                 </>}
               </span>
             </div>
           </div>}
     </Fold>}
 
+    <LeaveDialog guard={leave} saveName="保存并立即生效" saveBlocked={saveBlock} onSave={savePolicy} />
     {refreshAsk && (
       <Modal title="有未保存的修改，刷新后会丢失" onClose={() => setRefreshAsk(false)}
         footer={<><Button onClick={() => setRefreshAsk(false)}>继续编辑</Button><Button variant="danger" onClick={doRefreshPolicy}>放弃修改并刷新</Button></>}>

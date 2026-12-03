@@ -50,6 +50,7 @@ import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
+import { keepDraftForLeaveLink, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
 
 type Key = PayoutVndWritableField;
 type Drafts = Record<Key, string>;
@@ -336,6 +337,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     return { base, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
   })();
   const dirty = !!editing && (editing.bad.length > 0 || (draft?.changed.length ?? 0) > 0);
+  useNavigationLeaveGuard(dirty, ({ resume }) => setLeaving({ then: resume }));
 
   // 抽屉不挡背景，「修改参数」开着时还能点到：已在编辑就不重建，草稿留着（F5）。
   const openEditor = () => {
@@ -446,7 +448,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
             const result = await submitWithdrawalConfigApproval("D7", session, { ...values, expectedVersion: base.version, forceInverted }, reason);
             if (result) applyApproval(result);
             closeAfterWrite();
-            after?.();
+            if (result) after?.();
             return;
           }
           const key = newCommandKey();
@@ -988,7 +990,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         {canReachAudit && <Link className="rd-link" href="/platform/audit" prefetch={false} onClick={guard("/platform/audit")}>操作记录与审批</Link>}
       </nav>
 
-      <Drawer open={!!editing} onClose={() => requestClose()} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
+      <Drawer open={!!editing} onClose={() => requestClose()} onPointerDownOutside={keepDraftForLeaveLink} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
         sub={draft && `当前版本 v${draft.base.version}`}
         footer={draft && (
           <Decision

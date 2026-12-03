@@ -1,5 +1,11 @@
 "use client";
 
+export type H9ModuleEditor = {
+  save: (afterSaved?: () => void) => void;
+  saveBlocked?: string;
+  discard: () => void;
+};
+
 /**
  * 首页与网络展示设置（H9）的共用小件：数字写法、增长推算、App 示意框、保存结果提醒。
  * 只排版和按页面给的数现算，不发请求、不判权限、不改提交内容。

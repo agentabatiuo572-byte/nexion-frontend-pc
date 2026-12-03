@@ -1,4 +1,6 @@
 "use client";
+
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -802,7 +804,8 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   };
   const closeDrawer = () => { setEditing(null); setLeaveAsk(false); };
   const evaluation = editing && params ? evaluate(editing, params, can) : null;
-  const dirty = !!editing && JSON.stringify(editing.draft) !== JSON.stringify(draftOf(editing.group, editing.base));
+  const dirty = !!editing && (Object.values(editing.bad).some(Boolean) || JSON.stringify(editing.draft) !== JSON.stringify(draftOf(editing.group, editing.base)));
+  const leave = useLeaveGuard(dirty, closeDrawer);
   const askClose = () => { if (dirty) setLeaveAsk("close"); else closeDrawer(); };
   // 刷新拿到的是新版本，抽屉里的草稿按旧值填的，不能带过去：有改动先问，再关抽屉重读（F06、D5-S04）。
   const refresh = () => {
@@ -863,7 +866,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   };
 
   /** 抽屉「提交修改」：方向已经定了，最终确认只填理由。 */
-  const confirmEdit = () => {
+  const confirmEdit = (afterSaved?: () => void) => {
     if (!editing || !params || !session || !evaluation?.changes) return;
     const { group } = editing;
     const changes = evaluation.changes;
@@ -901,6 +904,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
             const result = await submitWithdrawalConfigApproval("D5", session, d5WithdrawalLimitsValues(changes, p.version), reason);
             if (result) applyApproval(result);
             closeDrawer();
+            if (result) afterSaved?.();
             return;
           }
           const outcome = await sendTighten({ label: `调整提现参数 · ${label}`, changes, expectedVersion: p.version, reason, operator: OPERATOR(),
@@ -910,6 +914,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
           // 写入后另读一次当前配置（OP-86）；读不到时仍说已生效，页面给「重试」（OP-87）。
           const latest = await load(true);
           toast(latest ? `${GROUP_TITLE[group]}已生效` : `${GROUP_TITLE[group]}已生效，最新参数暂时没读到`, latest ? "success" : "warn");
+          afterSaved?.();
         } catch (cause) {
           syncPending();
           if (loosens && isA2OutcomeUncertainError(cause)) {
@@ -1548,7 +1553,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         </div>
       </div>
 
-      <Drawer open={!!editing} onClose={askClose} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
+      <Drawer open={!!editing} onClose={askClose} onPointerDownOutside={leave.keepDraftForLeaveLink} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
         tone={editing?.group === "limits" ? "role-4" : "role-2"} 
         explain={editing && (editing.group === "limits"
           ? "这一组一起提交。只要有一项放宽，整组提交审批，另一位超级管理员批准前当前值不变；全部收紧时提交后立即生效。"
@@ -1559,11 +1564,13 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
           others={editing.group === "fee" && <Button disabledReason={feeDefaultBlock}
             onClick={() => setEditing((current) => current && { ...current, bad: {}, draft: { ...current.draft, ...Object.fromEntries(OPEN_NETS.map((net) => [`fee.${net}`, String(D5_NETWORK_CONFIRM_FEE_DEFAULT[net])])) } })}>恢复默认</Button>}
           primary={<Button variant="primary" disabledReason={submitBlock || undefined}
-            onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={confirmEdit}>提交修改</Button>} />}>
+            onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={() => confirmEdit()}>提交修改</Button>} />}>
         {editing?.conflict && <Notice tone="warn">{editing.conflict}</Notice>}
         {drawerBody}
       </Drawer>
 
+      <LeaveDialog guard={leave} saveName={evaluation?.loosens ? "提交审批后继续" : "保存并立即生效"}
+        saveBlocked={submitBlock || undefined} onSave={confirmEdit} />
       {leaveAsk && (
         <Modal title="有未保存的修改" icon={ShieldCheck} onClose={() => setLeaveAsk(false)} footer={<>
           <Button onClick={() => setLeaveAsk(false)}>继续编辑</Button>

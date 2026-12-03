@@ -511,7 +511,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     } as H3ActionConfirmReq);
   };
 
-  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number) => {
+  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number, afterSaved?: () => void) => {
     const { type: missionType } = editor;
     const refusal = h3MissionCreationRefusal(missionType, bv.missionCode?.trim() ?? "");
     if (refusal) { toast(displayAdminError(new Error(refusal))); return; }
@@ -571,6 +571,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           throw error;
         }
         setCreating(current => current === editor ? null : current);
+        afterSaved?.();
       },
     } as H3ActionConfirmReq);
   };
@@ -1265,7 +1266,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     productActionTargets={productActionTargets} routeLabels={routeLabels}
     readFailed={error ? { retrying: loading, onRetry: () => void refresh().catch(cause => toast(displayAdminError(cause))) } : undefined}
     targetsRetry={productActionTargets === null ? { retrying: loading, onRetry: () => void reload() } : undefined}
-    onReview={(bv, reward) => runCreateMission(creating, creating.type === "DAY_ONE" ? "新手任务" : creating.type === "WEEKLY_T1" ? "每周一档" : "每周二档", bv, reward)} />;
+    onReview={(bv, reward, afterSaved) => runCreateMission(creating, creating.type === "DAY_ONE" ? "新手任务" : creating.type === "WEEKLY_T1" ? "每周一档" : "每周二档", bv, reward, afterSaved)} />;
 
   if (loading && !model) return <div className="h3-page">{header}{recovery}{confirmModal}{releaseModal}<BlockState state="loading" title="用户任务正在加载…" /></div>;
   if (error || !model) return (
