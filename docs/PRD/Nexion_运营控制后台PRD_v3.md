@@ -76,12 +76,12 @@
 | 入口 | 接口与参数范围 | 生效与审批规则 |
 |---|---|---|
 | W01 七天目标价 | `PUT /nex/curve`（`0 < price ≤ 1,000,000` USDT，≤ 8 位小数） | 改计划不立即改现价；**提高任一帧**走 A2 `g3_market_policy_change`（即使周峰不变，按改后周峰重估 UVT 负债核 B1）；降低直存 |
-| W02 七天上涨概率 | 同 W01（`0–1`，步长 0.01，≤ 6 位） | **仅 dev 允许**（生产返 `422 G3_MANUAL_TUNING_FORBIDDEN_IN_PRODUCTION`，收到后禁用应急现价与上涨概率新写）；提高审批、降低直存；目前不影响公布价 |
+| W02 七天上涨概率 | 同 W01（`0–1`，步长 0.01，≤ 6 位） | **仅 dev 允许**（生产返 `422 G3_MANUAL_TUNING_FORBIDDEN_IN_PRODUCTION`，只阻止上涨概率的新写入）；提高审批、降低直存；目前不影响公布价 |
 | W03 七天波动幅度 | 已停用 | 实质修改返 `422 RETIRED_FEATURE`，页面只读；发布价直接取目标价 |
 | W04 自动推进时间 | `PATCH /nex/curve/controls/schedule`（`HH:mm ZoneId` 或 cron，缺时区按 UTC） | **首次配置**走 A2 `initial-schedule`；同一 UTC 日最多推进 1 次，改排程不当场改价 |
 | W05 固定生效日（Pin） | `PATCH /controls/pin`（`D1..D7` 或不固定） | **目标帧价 > 现价**走 A2（批准前不改价，批准时按当时目标价重算 B1 并发布）；`≤` 现价直接发布并停自动推进；取消固定仅清 pin |
 | W06 D7 之后 | `PATCH /controls/loop`（循环 / 停在 D7） | 直接保存，不改现价；循环则 D7→D1，停末值则后续沿用 D7（不等于暂停） |
-| W07 应急现价 | `PATCH /overrides/currentPrice` | **仅 dev 允许**；降低立即发布，**提高走 A2** 批准后发布；不改七天计划，新兑换执行时取新价 |
+| W07 应急现价 | `PATCH /overrides/currentPrice` | **dev、prod 允许**；降低立即发布，**提高走 A2** 批准后发布；不改七天计划，新兑换执行时取新价 |
 | W08–W11 覆盖参数 | `volatilityPct`（0–20%）、`oracle`（内部做市/外部喂价，须超管）、`deviationPct`（0–50%）、`costBasis`（App 当前无盈亏展示） | 直接保存（当前均无实时消费或外部拉价，不影响公布价与兑换） |
 | W12 暂停自动变化 | `PATCH /overrides/paused`（`true`） | 直接保存，停自动推进与 5 分钟采样（按最后正式发布价结算）；有权人工改价/固定日仍可发布 |
 | W13 恢复自动变化 | `PATCH /overrides/paused`（`false`，超管 + 暂停权） | 比较固定日或下一推进日目标价与现价：**提价走 A2**（提案与批准按当时目标价重算 B1）；其余查当前 B1 后直写；恢复后等下次推进变价 |

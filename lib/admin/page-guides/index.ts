@@ -155,7 +155,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
       { name: "已停用", text: "七天波动幅度、当前波动幅度、价格来源、偏离告警阈值不能再改。系统还留着旧值时只读显示；没结论的原操作仍可查询或按原操作重试。" },
       { name: "待审批", text: "这一项有申请在等批准，标签的问号里写单号、发起人和提交时间，到「操作记录与审批」按单号找。这张单有结论之前，这一项不能再改。" },
     ],
-    more: "G3 /finance-products/market。读接口 GET /api/admin/market/nex/curve 和 /curve/history，打开时读一次，点「刷新」重读，不自动刷新。写接口 PUT /nex/curve、PATCH /nex/curve/controls/{key}、PATCH /nex/overrides/{key}；提高目标价、上涨概率、现价、首次配置排程，以及提价的固定和恢复，走 POST /api/admin/platform/audit/operations 提交审批。开发环境以外，后端拒绝人工改上涨概率和直接改现价。",
+    more: "G3 /finance-products/market。读接口 GET /api/admin/market/nex/curve 和 /curve/history，打开时读一次，点「刷新」重读，不自动刷新。写接口 PUT /nex/curve、PATCH /nex/curve/controls/{key}、PATCH /nex/overrides/{key}；提高目标价、上涨概率、现价、首次配置排程，以及提价的固定和恢复，走 POST /api/admin/platform/audit/operations 提交审批。开发和正式环境都可应急改现价，上涨概率仅可在开发环境调整。",
   },
   K3: {
     keep: ["草稿与停用规则不算覆盖。", "放行复核", "同一类没归档的规则不能用相同的优先级。"],
