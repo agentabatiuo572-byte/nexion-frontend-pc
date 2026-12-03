@@ -53,7 +53,7 @@ function checkTicket(original: FDomainAttempt, ticket: A2OperationRow) {
   // 111e00cd ticketMetadata returns persisted command.op for every F ticket.
   // Delegated descriptors rewrite action/before/after, but preserve canonical obj.
   if (!ticket.mine || !original.spec || ticket.obj !== original.spec.obj || ticket.operationCode !== original.spec.command.op) {
-    throw new A2OutcomeUncertainError("原审批单与保存的操作对不上，请查询原操作。", original.commandKey);
+    throw new A2OutcomeUncertainError("原审批单与保存的操作对不上，请到操作记录核对。", original.commandKey);
   }
 }
 

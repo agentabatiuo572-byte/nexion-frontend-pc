@@ -194,14 +194,17 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
       {message && <Notice tone="progress">{message}</Notice>}
       {!denied && (pendingAll ? records : records.slice(0, 3)).map(row => {
         const canReadOriginal = canReadLocks && !deniedReceipts.has(row.commandKey);
+        // 没查到「明确查不到」前不能重试：原因常显在这条提示里，按钮提示写同一句（OP-126，同页支付安全的写法）。
+        const retryBlock = canReadOriginal && row.receiptSupported && canRelease && !row.returned && !row.rejection && row.expiresAt > Date.now() && notFoundKey !== row.commandKey ? "先查询原操作，明确查不到后才能重试。" : undefined;
         return <Notice key={row.commandKey} tone="warn" title={row.rejection ? "机型锁解除重试被拒绝" : "机型锁解除结果未知"} action={<>
           {!row.rejection && <Button size="sm" disabled={loading || busy} onClick={async () => { if (await load()) setMessage("已读取现在的值。现在的状态说明不了原解除有没有执行，记录继续保留。"); }}>读取现在的值</Button>}
           {canReadOriginal && row.receiptSupported && <>
             <Button size="sm" disabled={loading || busy} onClick={() => void recover(row, false)}>查询原操作</Button>
-            {canRelease && !row.returned && !row.rejection && row.expiresAt > Date.now() && <Button size="sm" disabled={loading || busy || notFoundKey !== row.commandKey} onClick={() => void recover(row, true)}>按原操作重试</Button>}
+            {canRelease && !row.returned && !row.rejection && row.expiresAt > Date.now() && <Button size="sm" disabled={loading || busy} disabledReason={retryBlock} onClick={() => void recover(row, true)}>按原操作重试</Button>}
             {row.rejection && <VerifiedReleaseButton disabled={loading || busy} onClick={() => askRelease(row)} />}
           </>}
         </>}>
+          {retryBlock && <p>{retryBlock}</p>}
           {canReadOriginal && <Fold title="查看原解除记录" summary={<>{row.installationId} · <ListTime value={row.createdAt} /></>}>
             <Facts><Fact k="原安装">{row.installationId}</Fact><Fact k="原机型">{row.lock.lockedModel ?? "—"}</Fact><Fact k="原芯片">{row.lock.lockedChip ?? "—"}</Fact><Fact k="原版本">{row.body.expectedRevision}</Fact><Fact k="原理由">{row.body.reason}</Fact><Fact k="操作编号">{row.commandKey}</Fact>{row.rejection && <Fact k="拒绝原因">{row.rejection}{row.rejectionCode && <> · <span data-mono>{row.rejectionCode}</span></>}</Fact>}<Fact k="恢复方式">{row.rejection ? "重试被拒绝，原请求已保留" : !row.receiptSupported ? "早期版本留下的记录，查不了原结果，只能读取现在的值核对，不能重试" : row.expiresAt <= Date.now() ? "已过 24 小时，保留记录，只查询原操作" : "按原操作重试或查原解除结果"}</Fact></Facts>
           </Fold>}
