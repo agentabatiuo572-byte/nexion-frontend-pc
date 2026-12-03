@@ -43,3 +43,7 @@
 .d8-pending-acts{ display:flex; gap:8px; flex:none; align-items:center; }
 .d8-exit{ display:flex; justify-content:space-between; align-items:center; gap:12px; margin:12px 0; padding-top:12px; border-top:1px solid var(--rd-line); color: var(--rd-text-2); }
 @container (max-width: 640px){ .d8-subgrid{ grid-template-columns: 1fr; } }
+/* 确认框执行摘要里按画板分条写的说明：名称弱、内容正文（VS-105），一条一行 */
+.d8-brief-notes{ display:grid; gap:4px; }
+.d8-brief-notes b{ font-weight: var(--rd-weight-medium); color: var(--rd-text-2); margin-right:8px; }
+.d8-strong{ font-weight: var(--rd-weight-medium); color: var(--rd-text); }

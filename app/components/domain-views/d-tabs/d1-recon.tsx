@@ -305,7 +305,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
 }) {
   const reach = useReach();
   const channelLink = (section: string, row: string) => reach("/finance/channels", "finance_d1_read") &&
-    <Link className="rd-link" href={financeChannelHref(section, row)} prefetch={false}>去通道管理调整 →</Link>;
+    <Link className="rd-link" href={financeChannelHref(section, row)} prefetch={false}>去通道管理 →</Link>;
   const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];

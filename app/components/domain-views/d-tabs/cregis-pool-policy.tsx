@@ -50,7 +50,7 @@ export function CregisPoolPolicy({canManage,openActionConfirm,onChanged,trc20Dep
       detail:`现在：备用目标 ${current.target}，低于 ${current.lowWatermark} 触发补充，每批 ${current.batchSize}，建址并发 ${current.concurrency}；自动补充${current.enabled?"开启":"关闭"}。`,
       reasonMin:10,reasonMax:255,completionCopy:"保存后按新配置补充地址，已有用户地址保持绑定",
       // 自动补充只给充值开关开着的网络补地址：TRC20 开着就会补，只提醒，不拦提交（F09）。
-      content:trc20DepositOn?<Notice tone="warn">TRC20 充值开关还开着，自动补充开着时也会给 TRC20 补地址。TRC20 通道暂未开放，请先在{reach(switchHref, "finance_d1_read") ? <Link className="rd-link" href={switchHref}>「收款与出款开关」</Link> : "「收款与出款开关」"}关掉 TRC20 充值。</Notice>:undefined,
+      content:trc20DepositOn?<Notice tone="warn" action={reach(switchHref, "finance_d1_read") ? <Link className="rd-link" href={switchHref}>去通道管理 →</Link> : undefined}>TRC20 充值开关还开着，自动补充开着时也会给 TRC20 补地址。TRC20 客户端未开放，先在通道管理关掉 TRC20 充值。</Notice>:undefined,
       businessForm:{kind:"multi-field",requireAnyChange:true,
         feedback:(form)=>{
           const target=Number(form.target),low=Number(form.lowWatermark),batch=Number(form.batchSize),concurrency=Number(form.concurrency);

@@ -278,12 +278,13 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       canClear={filtered || paymentScope.changed}
       applied={scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
       result={paymentScope.changed ? "条件未应用" : undefined}
+      end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
       notice={paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice}
     >
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>
-    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
+    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={recordsLoading} onClick={() => { void loadRecords(); if (!scoped) void loadCount(); }}>刷新</Button>}>
       <Table label="付款记录" aria-busy={recordsLoading}>
         <thead><tr>
@@ -332,7 +333,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
               return <ConfigRow key={method} name={methodText[method]}
                 value={!row ? "读不到这个渠道" : !row.configured && !closed ? <StatusTag tone="warn">未配置</StatusTag> : FEE_FIELDS.filter(field => !(field === "networkConfirmFeeUsdt" && method === "HDPAY_BANK")).map(fee).join(" · ")}
                 sub={closed ? TRC20_CLOSED : !row ? "用户付款时看不到；核对部署后刷新" : !row.configured ? "用户付款时看不到" : undefined}
-                action={closed || !reach("/finance/channels", "finance_d1_read") ? undefined : <Link className="rd-link" href={method === "HDPAY_BANK" ? financeChannelHref("bank-order", "order-fees") : financeChannelHref("usdt-order", method)} prefetch={false}>去通道管理调整 →</Link>} />;
+                action={closed || !reach("/finance/channels", "finance_d1_read") ? undefined : <Link className="rd-link" href={method === "HDPAY_BANK" ? financeChannelHref("bank-order", "order-fees") : financeChannelHref("usdt-order", method)} prefetch={false}>去通道管理 →</Link>} />;
             })}
           </ConfigList>}
     </Fold>}

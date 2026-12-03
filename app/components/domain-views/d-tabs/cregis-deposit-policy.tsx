@@ -52,7 +52,7 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
     openEditor: () => { if (policy && canSubmit && !pending && !busy && !loading) openDepositEditor(openActionConfirm, policy, controls.submit); },
   });
   const toD8 = (row: string) => reach("/finance/channels", "finance_d1_read")
-    ? <Link className="rd-link" href={financeChannelHref("usdt-deposit", row)} prefetch={false}>去通道管理调整 →</Link> : undefined;
+    ? <Link className="rd-link" href={financeChannelHref("usdt-deposit", row)} prefetch={false}>去通道管理 →</Link> : undefined;
   return <Panel icon={Scale} tone="role-4" title="USDT 共同充值规则" sub="已搬到通道管理，这里只读"
     explain={<><p>三个网络共用这三项，三项一起提交审批。TRC20 通道暂未开放。</p><p>{APPROVAL_TEXT}未入账交易仍须满足环境安全确认数下限，TRC20 还须通过固化区块核验。</p>{policy && <p>现在生效的是第 {policy.version} 版。</p>}</>}
     actions={<>

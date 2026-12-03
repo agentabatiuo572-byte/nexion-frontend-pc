@@ -635,21 +635,32 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       || approval && !canProposeBankWithdrawalEnable(authorities) || approval && bankPending) return;
     const name = withdrawal ? "银行卡提现" : "订单银行卡付款";
     const title = (enabling ? "开启" : "关闭") + name;
-    const detail = approval
+    // 画板 12、13、16：后果一句常显；执行摘要里按画板分条写（共用摘要只有「说明」一个标签，分条写在它里面）。
+    const impact = approval
       ? "提交后进审批，要另一位有审批权限和银行卡提现开关权限的超级管理员批准后才打开，你自己不能批；批准前银行卡提现保持关。"
       : withdrawal ? "关掉后不能新报价；用户还没提交的报价能看、能放弃，不能首次提交。"
         : enabling ? "之后四类购买的付款弹窗重新显示银行卡，可以新报价、新建付款单。"
           : "关掉后四类购买的付款弹窗不显示银行卡，不能新报价、新建付款单；关闭前拿到的报价也不能首次建单。";
+    const notes: [string, string][] = approval ? [
+      ["打款服务", "没就绪也能打开；打开后总览显示开关开、打款服务未就绪。"],
+      ["版本和覆盖率", "提交和批准时都比较开关原值和版本，批准时再看兑付覆盖率：版本已变或确定低于红线就拒绝；覆盖率暂时读不到就留着票、写明原因，读到后可以再批。"],
+      ["已暂停的单", "打开后，暂停的单按现行条件继续派发；收款信息或风控信息有变化的单退回提现审核。"],
+    ] : withdrawal ? [["App 显示", "暂停期间银行卡提现回执照现在显示「等待处理」或「正在核对结果」，没有预计到账时间。"]]
+      : enabling ? [["付款手续费", "开启不改付款费用；费用未配置时付款弹窗仍不显示银行卡。"]]
+        : [["已建的付款单", "在付款期限内照常付款和到账，重开同一收银台不受影响。"], ["付款手续费", "开关和手续费分开存，关掉不改手续费。"], ["试用原商品", "照样能用余额或其他方式买，只是不显示银行卡。"]];
+    const detail = <span className="d8-brief-notes">{notes.map(([k, v]) => <span key={k}><b>{k}</b>{v}</span>)}</span>;
     openD1Confirm({ briefKind: "config", title, action: title, detail,
+      statedBrief: { impact: "", check: withdrawal ? "核对改了哪几项和方向，理由写清调整原因和依据。" : "核对操作对象和凭证，理由写清依据或工单号。" },
       reasonMin: 10, reasonMax: 200,
       confirmLabel: approval ? "提交审批" : withdrawal ? "确认关闭，立即生效" : enabling ? "确认开启" : "确认关闭",
       reasonPlaceholder: withdrawal ? "例如：资金会议决定、工单号" : undefined,
       amplifies: approval, approval: approval ? { coverageCheckCopy: "只在批准时检查兑付覆盖率。" } : undefined,
       effect: <StatusTag tone="progress" filled>{approval ? "另一位超级管理员批准后生效" : "立即生效"}</StatusTag>,
-      facts: <Facts><Fact k="通道">{name}</Fact><Fact k="状态"><Change from={enabling ? "关" : "开"} to={enabling ? "开" : "关"} /></Fact></Facts>,
-      completionCopy: approval ? "没就绪也能打开；打开后总览显示开关开、打款服务未就绪。" : withdrawal
-        ? "还没首次派发的提现停在派发前，原预留不动，审核和退回照常；已在派发、处理中的继续按原单号查，不重新派发。"
-        : enabling ? "开启不改付款费用；费用未配置时付款弹窗仍不显示银行卡。" : "在付款期限内照常付款和到账，重开同一收银台不受影响。",
+      facts: withdrawal
+        ? <DiffList named rows={[{ key: "withdrawal", label: name, before: enabling ? "关" : "开", after: enabling ? "开" : "关",
+            note: enabling ? undefined : "还没首次派发的提现停在派发前，原预留不动，审核和退回照常；已在派发、处理中的继续按原单号查，不重新派发。" }]} />
+        : <Facts><Fact k="通道">{name}</Fact><Fact k="状态"><Change from={enabling ? "关" : "开"} to={enabling ? "开" : "关"} /></Fact></Facts>,
+      completionCopy: impact,
       run: async (reason) => {
         if (approval && session) {
           await writeD1(async () => {
@@ -686,25 +697,36 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const openCregisDeposit = (row: NonNullable<typeof networks>[number], restoring: boolean) => {
     const target = restoring || !row.depositEnabled;
     if (row.network === "TRC20" && target) return;
-    const detail = restoring ? "当前全局暂停，本次只申请恢复所选网络充值；其他网络充值继续保持暂停，不会恢复出款总闸。"
-      : row.depositEnabled ? "关闭后这条网停止地址分配、链上直付新下单，也不再自动入账；原交易继续核验。"
+    // 画板 18、22：后果一句常显，原因说明进执行摘要。
+    const impact = restoring ? "只恢复这条网络的充值，其他网络和出款总闸保持现状。"
+      : row.depositEnabled ? "生效后停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验；其他网络的充值开关不变。"
         : "开启后这条网恢复地址分配、链上直付新下单，也恢复自动入账；能不能用仍看收款服务和全局开关。";
+    const detail = restoring ? "当前全局暂停，本次只申请恢复所选网络充值；其他网络充值继续保持暂停，不会恢复出款总闸。"
+      : row.depositEnabled ? "关闭后这条网停止地址分配、链上直付新下单，也不再自动入账；原交易继续核验。" : "";
+    const avail = row.depositAvailable ? row.addressAvailable ? "已开放" : "已开放 · 地址准备中" : availabilityText(row.depositDisabledReason);
     confirmCregis("/cregis/switch-cases", { network: row.network, expectedVersion: gateVersion, expectedNetworkVersion: row.version, depositEnabled: target }, {
       briefKind: "config", action: `提交 ${row.network} 充值${restoring ? "恢复" : "开关"}审批`,
       title: restoring ? `恢复 ${row.network} 充值` : `调整 ${row.network} 充值开关`,
-      confirmLabel: "提交审批", effect: approvalEffect, detail,
-      facts: <Facts><Fact k="网络">{row.network}</Fact><Fact k="实际开放情况">{row.depositAvailable
-        ? row.addressAvailable ? "已开放" : "已开放 · 地址准备中" : availabilityText(row.depositDisabledReason)}</Fact>
-        <Fact k={`${row.network} 充值`}><Change from={row.depositEnabled ? "开" : "关"} to={target ? "开" : "关"} /></Fact></Facts>,
+      confirmLabel: "提交审批", effect: approvalEffect, detail, completionCopy: impact,
+      statedBrief: { impact: "", check: restoring ? "核对操作对象和凭证，理由写清依据或工单号。" : "核对新值和影响范围，理由写清依据或工单号。" },
+      facts: restoring
+        ? <Facts><Fact k="网络">{row.network}</Fact><Fact k="充值开关"><Change from="关" to="开（申请恢复）" /></Fact><Fact k="实际开放情况">{avail}</Fact></Facts>
+        : <Facts><Fact k="网络">{row.network}</Fact><Fact k="实际开放情况">{avail}</Fact>
+          <Fact k={`${row.network} 充值`}><Change from={"现在" + (row.depositEnabled ? "开" : "关")} to={target ? "开" : "关"} /></Fact></Facts>,
     }, "已提交，等待审批后执行");
   };
   const openCregisPayout = () => {
     if (switchValue(gate?.payoutEnabled) === "na") return;
+    // 画板 19、22b：打开总闸时提醒 TRC20 留着的提现和自动资金流程会跟着生效，只提醒不拦（F09）。
+    const opening = !gate?.payoutEnabled;
     confirmCregis("/cregis/switch-cases", { expectedVersion: gateVersion, payoutEnabled: !gate?.payoutEnabled }, {
       briefKind: "config", action: "提交全局链上出款审批", title: "调整全局链上出款总闸", confirmLabel: "提交审批", effect: approvalEffect,
       detail: "开启后仍看收款服务、对账、风险和单笔审核。",
-      completionCopy: "三网共用这个总闸，不恢复充值，分网络提现许可另在「USDT 提现参数」设置。复核时条件不满足会被拒绝，不会直接放行任何提现。",
-      facts: <Facts><Fact k="全局链上出款"><Change from={gate?.payoutEnabled ? "开" : "关"} to={gate?.payoutEnabled ? "关" : "开"} /></Fact></Facts>,
+      completionCopy: "三网共用这个总闸，不恢复充值，分网络提现许可另在「USDT · 提现」设置。复核时条件不满足会被拒绝，不会直接放行任何提现。",
+      statedBrief: { impact: "", check: "核对新值和影响范围，理由写清依据或工单号。" },
+      content: opening ? <Notice tone="warn">TRC20 客户端未开放。总闸三条网共用，打开后 TRC20 开着的提现（「USDT · 提现」）和自动资金流程（「归集与转入」）会重新生效；提交前先在这两处把 TRC20 关掉。</Notice> : undefined,
+      facts: <DiffList named rows={[{ key: "payout", label: "全局链上出款", before: opening ? "关" : "开", after: opening ? "开" : "关",
+        sub: opening ? "链上出款开关已关闭；开启须由另一位管理员复核。" : "链上出款能力已启用，提现仍须通过原有资格、审核与链上确认。" }]} />,
     }, "已提交，等待审批后执行");
   };
   const decideCregis = (item: PendingReview, decision: "APPROVE" | "REJECT") => {
@@ -712,17 +734,22 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     if (item.mine || approve && (item.stale || item.trc20Enable)) return;
     confirmCregis(`/cregis/switch-cases/${item.id}/decision`, { decision }, {
       briefKind: approve ? "config" : "record", action: `${approve ? "复核" : "拒绝"} ${item.obj} 提案 #${item.id}`,
-      title: approve ? "复核通过开关提案" : "拒绝开关提案", confirmLabel: approve ? "确认通过" : "确认拒绝", effect: immediateEffect,
-      detail: approve ? "复核通过后立即按提案生效。复核时条件不满足会被拒绝。" : "拒绝后提案结束，开关保持现状。",
-      facts: <Facts><Fact k="提案">#{item.id}</Fact><Fact k={item.obj}><Change from={item.from} to={item.to} /></Fact>
+      title: approve ? "复核通过开关申请" : "拒绝开关申请", confirmLabel: approve ? "确认通过" : "确认拒绝",
+      // 拒绝不改线上：灰底「线上不变」（VS-106）。
+      effect: approve ? immediateEffect : <StatusTag tone="neutral" filled>线上不变</StatusTag>, detail: "",
+      completionCopy: approve ? "复核通过后立即按申请生效。复核时条件不满足会被拒绝。"
+        : `申请结束，${item.obj}保持${item.from === "—" ? "现状" : item.from}；拒绝理由记进操作记录。`,
+      statedBrief: { impact: "", check: "核对操作对象和凭证，理由写清依据或工单号。" },
+      facts: <Facts><Fact k="申请"><b className="d8-strong">#{item.id}</b></Fact><Fact k={item.obj}><Change from={"现在" + item.from} to={item.to} /></Fact>
         <Fact k="发起人">{item.by}</Fact><Fact k="发起理由">{item.reason}</Fact></Facts>,
     }, "已提交");
   };
   const killImpact = "将停用 USDT 收款与出款。银行卡各项开关维持当前设置。已取得、尚未提交的银行卡提现报价可能需要重报。";
   const openCregisEmergency = () => confirmCregis("/cregis/switches/emergency-off", { expectedVersion: gateVersion }, {
     briefKind: "emergency", action: "紧急停用 BEP20、ERC20 与 TRC20", title: "紧急停用 USDT", confirmLabel: "确认紧急停用",
-    reasonPolicyOptional: true, confirmTone: "danger", effect: immediateEffect, detail: killImpact,
-    completionCopy: "确认后立即停止三网的地址分配、自动入账和新出款，继续接收回调并查询原单。旧申请失效，恢复要重新提交审批。",
+    // 画板 21：影响一句常显，执行过程进执行摘要的「说明」。
+    reasonPolicyOptional: true, confirmTone: "danger", effect: immediateEffect, completionCopy: killImpact,
+    detail: "确认后立即停止三网的地址分配、自动入账和新出款，继续接收回调并查询原单。旧申请失效，恢复要重新提交审批。",
     facts: <Facts>{(networks ?? []).map(row => <Fact key={row.network} k={`${row.network} 充值`}>{row.depositEnabled ? <Change from="开" to="关" /> : "关（不变）"}</Fact>)}
       {([["全局链上出款", payoutShown], ["地址分配", addrShown], ["自动入账", creditShown]] as const).map(([label, value]) =>
         <Fact key={label} k={label}>{value === "on" ? <Change from="开" to="关" /> : value === "na" ? NA : "关（不变）"}</Fact>)}</Facts>,

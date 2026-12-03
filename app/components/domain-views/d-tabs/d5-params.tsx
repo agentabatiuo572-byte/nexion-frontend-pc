@@ -1260,15 +1260,14 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   const poolHint = reach("/finance/pool") ? <Link className="rd-link" href="/finance/pool" prefetch={false}>去资金储备与应付款核对 →</Link> : "去资金储备与应付款核对";
   const coverageExplain = COVERAGE_RULE;
   const networks = networkView(p);
-  const reconLink = reach("/finance/channels", "finance_d1_read") && <Link className="rd-link" href={financeChannelHref("usdt-switches", "cregis-payout")} prefetch={false}>去通道管理调整 →</Link>;
+  const reconLink = reach("/finance/channels", "finance_d1_read") && <Link className="rd-link" href={financeChannelHref("usdt-switches", "cregis-payout")} prefetch={false}>去通道管理 →</Link>;
   const j1Link = reach("/emergency/kill-switch", "emergency_j1_read") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去紧急停用开关 →</Link>;
-  const networkSection = reach("/finance/channels", "finance_d5_read") ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw")} prefetch={false}>网络和费用</Link> : "网络和费用";
-  // D8-UI: 改为使用 D8 网络行的实际按钮名称。
+  const toNetworks = reach("/finance/channels", "finance_d5_read") && <Link className="rd-link" href={financeChannelHref("usdt-withdraw")} prefetch={false}>去通道管理 →</Link>;
   // 都用不了的下一步按原因走：这页关的回这页开，提现开关去紧急停用开关，出款侧的去对账页（DP-42）。
   const outageNext = networks.byConfig
     ? (loosenBlock
       ? <>开启算放宽，现在提交不了：{loosenBlock}。</>
-      : canFeeWrite ? <>要恢复，在{networkSection}里点那个网络的「调整」开启，开启要审批。</> : <>开启要有提现网络修改权限的同事提交审批。</>)
+      : canFeeWrite ? <>要恢复，在通道管理那个网络的提现行点「开启」，开启要审批。{toNetworks && <> {toNetworks}</>}</> : <>开启要有提现网络修改权限的同事提交审批。</>)
     : networks.shared === "WITHDRAWAL_KILL_SWITCH_DISABLED" ? j1Link || "请有紧急停用开关权限的同事核对。"
       : reconLink;
   const pendingCount = tightenPending.length + (loosenRecord ? 1 : 0);
@@ -1309,7 +1308,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     : undefined;
   const H = D5_PARAM_HELP;
   const toD8 = (row: string) => reach("/finance/channels", "finance_d5_read")
-    ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw", row)} prefetch={false}>去通道管理调整 →</Link> : undefined;
+    ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw", row)} prefetch={false}>去通道管理 →</Link> : undefined;
   const numRow = (key: LimitsKey, moved?: boolean) => {
     const help = H[key];
     const spec = SPECS[key];

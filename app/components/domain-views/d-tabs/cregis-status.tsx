@@ -179,12 +179,12 @@ function reviewCreditBlock(report: CregisExceptions | null, network?: FundsNetwo
   const gate = report.provisionGate;
   if (gate.state === "BLOCKED") return availabilityText("RISK_HOLD");
   if (!report.depositCreditEnabled) return `系统配置没有开启充值入账，${config}`;
-  if (!gate.creditEnabled) return "自动入账已关闭，到「收款与出款开关」在 BEP20 或 ERC20 点「申请恢复」提交审批";
+  if (!gate.creditEnabled) return "自动入账已关闭，恢复要在通道管理提交审批";
   if (gate.state !== "IDLE") return "到「充值与地址设置」核对收款开关";
   // 人工复核已有入金只检查该网络的充值开关，不依赖新地址分配开关。
   const selected = report.networkSwitches?.find(row => row.network === network);
   if (selected?.depositEnabled !== false) return undefined;
-  return network === "TRC20" ? "TRC20 充值暂未开放" : `${network} 充值开关已关闭，到「收款与出款开关」在 ${network} 一行提交审批`;
+  return network === "TRC20" ? "TRC20 充值暂未开放" : `${network} 充值开关已关闭，打开要在通道管理提交审批`;
 }
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
@@ -284,6 +284,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       canClear={depositScope.narrows || depositScope.changed}
       applied={scopeChips(depositScope, "发现日期", advisorOptions)}
       result={depositScope.changed ? "条件未应用" : undefined}
+      end={page?.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : undefined}
       notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
     >
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
@@ -983,7 +984,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const switchCases = data?.switchCases?.filter((row) => row.status === "MAKER_DONE") ?? [];
   const pendingPayout = switchCases.find(row => row.network == null);
   const toD8 = (row: string) => reach("/finance/channels", "finance_d1_read")
-    ? <Link className="rd-link" href={financeChannelHref("usdt-switches", row)} prefetch={false}>去通道管理调整 →</Link> : undefined;
+    ? <Link className="rd-link" href={financeChannelHref("usdt-switches", row)} prefetch={false}>去通道管理 →</Link> : undefined;
   const pendingPayoutReason = pendingPayout ? `已有待复核的出款总闸申请 #${text(pendingPayout.id)}，复核或拒绝后才能再改` : undefined;
   const exceptionsCountText = countText(count);
   const zone = zoneLabel();
@@ -1079,6 +1080,14 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     <div {...subIds.panel("records")} hidden={sub !== "records"} className="rd-tab-pane"><CregisDepositHistory advisors={advisors} reloadKey={childKey} /></div>
 
     <div {...subIds.panel("exceptions")} hidden={sub !== "exceptions"} className="rd-tab-pane">
+      {/* D8-40d：异常退款的链上打款也受全局链上出款总闸管，这里只读，在通道管理修改。读不到时由下面的异常表说读取失败，不另报一次（DT-12）。 */}
+      {data && <Panel icon={Power} tone="role-4" title="异常退款的链上打款" sub="已搬到通道管理，这里只读">
+        <ConfigList label="异常退款的链上打款">
+          <ConfigRow name="全局链上出款总闸" what="三条网共用的链上出款总开关，也管异常退款的链上打款。" sub="关着时异常退款的链上打款也停"
+            value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
+            action={toD8("cregis-payout")} />
+        </ConfigList>
+      </Panel>}
       <Panel flush icon={AlertTriangle} tone="warn" title="异常" sub={data ? `共 ${entries.length} 条，其中 ${entries.length - counted} 条系统处理中` : undefined}
         explain="六类异常合在一张表。待处理的回调和创建中、核对中的新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类最多读 50 条。"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refresh(); setChildKey(value => value + 1); }}>刷新</Button>}>
@@ -1159,9 +1168,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       <CregisPoolPolicy key={`pool-${childKey}`} canManage={canManage} openActionConfirm={openActionConfirm} onChanged={syncPending}
         trc20DepositOn={data?.networkSwitches?.some(row => row.network === "TRC20" && row.depositEnabled) === true} />
       <Panel icon={Power} tone="role-4" title="收款与出款开关" sub="已搬到通道管理，这里只读"
-        explain={<><p>BEP20、ERC20 各有一个充值开关，选目标状态后提交审批，另一位管理员复核后生效。关闭一条网络会停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验，其他网络不受影响。TRC20 通道暂未开放，开关开着时只能关闭。</p><p>全局链上出款总闸是三条网共用的出款上限。BEP20、ERC20 分别是否允许提现，在「USDT 提现参数」设置。</p></>}
-        actions={reach("/finance/channels", "finance_d5_read") ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw")}>前往 USDT 提现参数</Link> : undefined}>
-        {/* D8-UI: 前往提现通道的入口沿用原位置，更新旧页名和提示。 */}
+        explain={<><p>BEP20、ERC20 各有一个充值开关。关闭一条网络会停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验，其他网络不受影响。TRC20 客户端未开放，开关开着时只能关闭。</p><p>全局链上出款总闸是三条网共用的出款上限。开关和总闸都在「通道管理」修改，另一位管理员复核后生效。BEP20、ERC20 分别是否允许提现，在「通道管理」的「USDT · 提现」设置。</p></>}
+        actions={reach("/finance/channels", "finance_d5_read") ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw")}>查看 USDT 提现网络 →</Link> : undefined}>
         {!data ? <BlockState state={loading ? "loading" : "error"} compact title={loading ? "正在加载开关…" : "开关读取失败"} onRetry={loading ? undefined : () => void refresh()} />
           : <div className="rd-stack">
             {/* D8-40c：分网开关和出款总闸在 D8 修改。 */}
@@ -1205,7 +1213,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       </Panel>
       <Panel icon={ShieldAlert} tone="danger" title="全局紧急停用" explain="立即停止 BEP20 / ERC20 / TRC20 三网的地址分配、自动入账和新出款，继续接收回调并查询原单。旧提案失效，恢复须重新核对条件并提交审批。"
         actions={canManage && reach("/finance/channels", "finance_d1_read")
-          ? <Link className="rd-link" href={financeChannelHref("usdt-kill")} prefetch={false}>去通道管理调整 →</Link> : undefined}>
+          ? <Link className="rd-link" href={financeChannelHref("usdt-kill")} prefetch={false}>去通道管理 →</Link> : undefined}>
         {/* 现在的开关写成名称加开关标签，和上面「收款与出款开关」同一种写法；不能停用的原因单独一行常显（DP-06、OP-126）。 */}
         {!data ? <p className="rd-note">{loading ? "正在加载…" : "开关状态读不到，刷新后再试。"}</p> : <div className="d1-switch-now" role="group" aria-label="现在的开关">
           <span className="d1-aux">现在</span>
@@ -1420,12 +1428,10 @@ function ReviewDrawer({ cid, network, caseRow, lowAmount = caseRow?.action === "
   // 拒绝不看入账开关、不用新证据：只挡复核入账的原因写明只挡它，免得以为拒绝也不能点（OP-126）。
   const creditNetwork = network ?? evidence?.network;
   const switchHref = financeChannelHref("usdt-switches", creditNetwork && creditNetwork !== "TRC20" ? "cregis-" + creditNetwork : undefined);
-  const ref = "「收款与出款开关」";
-  const noteParts = approveBlock?.split(ref);
-  const decideNote = rejectBlock ?? (approveBlock && <>复核入账暂不可用：
-    {noteParts?.length === 2 && reach(switchHref, "finance_d1_read")
-      ? <>{noteParts[0]}<Link className="rd-link" href={switchHref}>{ref}</Link>{noteParts[1]}</> : approveBlock}。拒绝不受影响。</>);
-  // D8-UI: 核对此处原提示去已迁移的开关行时的文字。
+  // 开关已搬到通道管理：原因后面跟「去通道管理 →」，定位到那条网络的开关行（TX-07、ST-58）。
+  const toChannels = approveBlock?.includes("通道管理") && reach(switchHref, "finance_d1_read");
+  const decideNote = rejectBlock ?? (approveBlock && <>复核入账暂不可用：{approveBlock}。拒绝不受影响。
+    {toChannels && <> <Link className="rd-link" href={switchHref}>去通道管理 →</Link></>}</>);
   const net = caseRow?.proposedNetAmount ?? evidence?.proposedNetAmount;
   // 工单的用户取工单行的（同原来的 caseRow.userId ?? evidence.userId）；确认框只写工单行的用户。
   const caseUser = getCregisUser(caseRow);
