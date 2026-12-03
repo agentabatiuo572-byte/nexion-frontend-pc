@@ -350,7 +350,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     setEdits(Object.fromEntries(items.map((item) => [item.productNo, editFrom(item.pricing ?? FOLLOW_ALL)]))); setEditing([]); setTouched([]);
   };
   const closeDrawer = () => { afterLeave.current = undefined; setLeaving(null); setDraftBase(undefined); };
-  const continueEditing = () => { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; setLeaving(null); };
+  const cancelDeparture = () => { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; };
+  const continueEditing = () => { cancelDeparture(); setLeaving(null); };
   // 关闭、Esc、点抽屉外、取消：有改动先问（OP-29）。
   const leaveDrawer = () => { if (leaving) continueEditing(); else if (changed) { afterLeave.current = undefined; setLeaving("leave"); } else closeDrawer(); };
   const discard = () => { const next = afterLeave.current; closeDrawer(); next?.(); };
@@ -479,7 +480,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
       ].join(" · ");
     }
     const send = async (reason: string) => {
-      if (!hasChanges) return;
+      if (!hasChanges) { cancelDeparture(); return; }
       setLastReason(reason);
       const outcome = await onSubmit({
         productNos: next.map((item) => item.productNo),
@@ -490,7 +491,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         nextNames: next.map(productName),
         review: { before: base.items, added },
         ...(submittedPricing ? { items: submittedPricing, priced } : {}),
-      });
+      }).catch(error => { cancelDeparture(); throw error; });
+      if (outcome.kind !== "saved") cancelDeparture();
       if (outcome.kind === "stopped") { closeDrawer(); return; }
       if (outcome.kind === "conflict") {
         throw new ConfirmReadConflict({
@@ -510,13 +512,11 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         });
       }
       if (outcome.kind === "rejected") {
-        cancelPageDeparture(afterLeave.current);
         const message = buyListRejection(outcome, base.items, added);
         setRejected(message);
         throw rejection(message);
       }
       if (outcome.kind === "unknown") {
-        cancelPageDeparture(afterLeave.current);
         closeDrawer();
         ctx.toast(UNKNOWN_TOAST, "warn");
         return;
@@ -557,6 +557,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
       blockedReason: !hasChanges ? PRICED.noChanges : readFresh ? undefined : blocked,
       reasonPlaceholder: "写清调整原因和依据",
       confirmLabel: "确认修改，立即生效",
+      onDismiss: cancelDeparture,
       run: send,
     });
     return true;
@@ -564,8 +565,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
 
   replayReview.current = ({ before, added, removed, wanted }, latest, defaults, targetNo) => {
     const review = rebaseBuyEdits(latest, before, added, removed, wanted);
-    cancelPageDeparture(afterLeave.current);
-    afterLeave.current = undefined;
+    cancelDeparture();
     setLeaving(null);
     setLastReason("");
     setRejected(undefined);
@@ -580,8 +580,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   };
 
   const openConfirm = () => {
-    if (!canWrite || !draftBase || draftBlock) return;
-    if (!leaving) { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; }
+    if (!canWrite || !draftBase || draftBlock) { cancelDeparture(); return; }
+    if (!leaving) cancelDeparture();
     setLeaving(null);
     const wanted = pricing ? Object.fromEntries(picked.map((no) => [no, wantedOf(no)])) : undefined;
     if (list && list.version !== draftBase.version) {
