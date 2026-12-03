@@ -1318,6 +1318,7 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-config-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; color: var(--rd-text); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .rd-config-value small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .rd-config-action { display: flex; justify-content: flex-end; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.rd-config-action .rd-link { white-space: nowrap; }  /* 「去通道管理调整 →」这类链接比动作列宽，不在词中间折行 */
 .rd-config-group { display: grid; gap: 4px; }
 .rd-config-group + .rd-config-group { margin-top: 20px; }
 .rd-config-group-title { margin: 0 0 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-text-2); }
