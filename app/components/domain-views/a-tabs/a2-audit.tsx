@@ -489,6 +489,25 @@ const f2RateLevel = (fund: FundTicket | undefined) => fund?.kind === "fConfig" ?
 const enablesAutoPayout = (fund: FundTicket | undefined) => fund?.kind === "fConfig" && fund.spec?.payoutControlAmplification === "enable";
 /** H8 开启自动结算：批准后系统自动发、不再逐批审批；批准时后端查覆盖率，低于红线驳回这张单，读不到时单子留着（B214）。 */
 const enablesAutoSettle = (w: { operationCode?: string | null; action?: string }) => w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算";
+function h8RecheckRejection(w: A2OperationRow, code: string) {
+  // These business refusals move the ticket to rejected (AuditApprovalRechecks).
+  if (w.operationCode === "h8_referral_settlement" || w.operationCode === "h8_referral_settlement_user") {
+    switch (code) {
+      case "H8_REWARD_SNAPSHOT_CHANGED_REPROPOSE": return "奖励配置或当月加成已变化，这张单已驳回。需发起人按最新配置重新提交。";
+      case "REFERRAL_REWARD_DISABLED": return "奖励已停用，这张单已驳回。需发起人在奖励恢复后重新提交。";
+      case "REFERRAL_REWARD_USER_NOT_ELIGIBLE_OR_SETTLED": return "该新人已结算或暂不符合奖励条件，这张单已驳回。请核对这位新人的情况。";
+    }
+  } else if (w.operationCode === "h8_reward_param_change") {
+    switch (code) {
+      case "H8_CONFIG_VERSION_CONFLICT": return "邀请奖励配置已变化，这张单已驳回。需发起人按最新配置重新提交。";
+      case "H8_PARAM_APPROVAL_NOT_REQUIRED": return "这项改动无需审批，这张单已驳回。需发起人按当前配置重新操作。";
+    }
+  } else {
+    return;
+  }
+  if (code === "B1_COVERAGE_BELOW_REDLINE") return "兑付覆盖率低于红线，这张单已驳回。需发起人在覆盖率恢复后重新提交。";
+}
+
 function e1CreateApprovalState(w: A2OperationRow) {
   const status = w.operationCode === "e1_sku_create" ? e1CreateSnapshot(w.after)?.status : undefined;
   return { status, unlisted: status === "pending" || status === "off" };
@@ -2609,8 +2628,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const belowRedline = !!coverage && (coverage.redlineBreached === true || coverage.coverageRatio < coverage.redlinePct);
     const coverageBlock = !requiresH5ApprovalCoverage && amplifies && belowRedline
       ? "兑付覆盖率低于红线，现在不能批准；恢复后再批，或驳回。" : undefined;
-    const blockAfterWrite = (approvalWriteBlock: string) => {
-      openActionConfirm(current => current?.run === request.run ? { ...current, approvalWriteBlock } : current);
+    const blockAfterWrite = (approvalWriteBlock: string, coverageUpdate?: Pick<A4ActionConfirmReq, "coverage" | "coverageLead">) => {
+      openActionConfirm(current => current?.run === request.run ? { ...current, ...coverageUpdate, approvalWriteBlock } : current);
     };
     const latestReadBlock = "正在加载最新状态，读到后才能批准。";
     const oldPayoutBlock = oldPayoutTickets.current.has(w.id) ? F4_PAYOUT_REVIEW_REQUIRED : undefined;
@@ -2730,17 +2749,37 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
             return false;
           }
-          if (w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算" && code === "B1_COVERAGE_BELOW_REDLINE") {
-            // The shared decision path has refreshed this ticket after the refusal.
-            const rejected = ticketStatus(mainRef.current, w.id)?.status === "rejected";
-            blockAfterWrite(rejected ? "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。"
-              : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
+          if (enablesAutoSettle(w) && (code === "B1_COVERAGE_BELOW_REDLINE" || code === "B1_COVERAGE_DATA_UNAVAILABLE")) {
+            // The shared decision path already refreshed the ticket. Read coverage separately.
+            const status = ticketStatus(mainRef.current, w.id)?.status;
+            const rejectedByRedline = code === "B1_COVERAGE_BELOW_REDLINE";
+            const coverageRefusal = rejectedByRedline ? "兑付覆盖率低于红线" : "暂时拿不到兑付覆盖率";
+            let result = "未执行。这张单的最新状态没加载出来，刷新后再核对。";
+            if (rejectedByRedline && status === "rejected") {
+              result = "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。";
+            } else if (!rejectedByRedline && status === "pending") {
+              result = "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，覆盖率恢复后在这张单上再批。";
+            } else if (status && status !== "pending" && Object.hasOwn(HIST_LABEL, status)) {
+              result = `未执行。${coverageRefusal}。这张审批单当前为「${HIST_LABEL[status]}」。关闭确认框后查看最新状态。`;
+            }
+
+            const ledger = (await refreshCoverage())?.ledger;
+            const latestCoverage = ledger?.valuationReliable ? ledger : undefined;
+            const latestBelowRedline = latestCoverage && (latestCoverage.redlineBreached || latestCoverage.coverageRatio < latestCoverage.redlinePct);
+            blockAfterWrite(result, latestCoverage ? {
+              coverage: latestBelowRedline ? undefined : latestCoverage,
+              coverageLead: latestBelowRedline
+                ? `${coverageConsequence}。兑付覆盖率 ${fmtPct(latestCoverage.coverageRatio)}，低于红线 ${fmtConfigPct(latestCoverage.redlinePct)}`
+                : coverageConsequence,
+            } : {
+              coverage: request.coverage && { ...request.coverage, readNote: "打开框时读到，可能已变" },
+              coverageLead: request.coverageLead,
+            });
             return false;
           }
-          // 覆盖率暂时拿不到：后端不改，单子留着待审批（B214 §5）。同一刷新读到还在待审批才这样说，读失败时 mainRef 已清空，落到结果未知。
-          if (w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算" && code === "B1_COVERAGE_DATA_UNAVAILABLE") {
-            const stillPending = ticketStatus(mainRef.current, w.id)?.status === "pending";
-            blockAfterWrite(stillPending ? "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，覆盖率恢复后在这张单上再批。"
+          const h8Rejection = h8RecheckRejection(w, code);
+          if (h8Rejection) {
+            blockAfterWrite(ticketStatus(mainRef.current, w.id)?.status === "rejected" ? `复核未通过，未执行。${h8Rejection}`
               : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
             return false;
           }

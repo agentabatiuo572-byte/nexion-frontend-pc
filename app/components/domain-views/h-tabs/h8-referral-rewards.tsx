@@ -487,7 +487,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {autoSettle && <Fact k="等待结算的新人">{enabling
           ? snapshot.enabled ? `${pendingCount} 位，批准后注册满 24 小时的预计陆续发出` : `${pendingCount} 位，奖励启用后才发`
           : !snapshot.enabled ? `${pendingCount} 位，奖励停用期间不能结算`
-            : canSettle ? `${pendingCount} 位，之后要手动提交结算审批` : `${pendingCount} 位，之后要由有结算权限的同事提交结算审批`}</Fact>}
+            : canSettle && settlementPermission ? `${pendingCount} 位，之后要手动提交结算审批` : `${pendingCount} 位，之后要由有结算权限的同事提交结算审批`}</Fact>}
         {autoSettle && manualSettleWarn && <Fact k="待批的手动结算单" tone="warn">{manualSettleWarn}</Fact>}
         {autoSettle && enabling && !snapshot.enabled && <Fact k="奖励开关" tone="warn">现在停用</Fact>}
         {toggle && !enabling && !pending && tightenWarning && <Fact k={pendingPolicy ? "已有待批" : "审批列表"} tone="warn">{tightenWarning}</Fact>}
