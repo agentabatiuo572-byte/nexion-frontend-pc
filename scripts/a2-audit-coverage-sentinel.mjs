@@ -179,8 +179,8 @@ requireSnippets(e3Proposals, readCode(e3Proposals), "E3 后端提案", [
   "await send(record, false)", "createA2OperationProposal(original.input, original.commandKey, true)",
 ]);
 const e4Registry = "lib/admin/high-ops-registry.ts";
-requireSnippets(e4Registry, readCode(e4Registry), "E4 命令保留实退金额", [
-  /buildCommand: \(ctx\) => \(\{ domain: "E", op: "e4_order_refund",\s+params: \{[^\n]*\n\s+\.\.\.\(ctx\.refundAmountUsdt === undefined \? \{\} : \{ refundAmountUsdt: String\(ctx\.refundAmountUsdt\) \}\)/,
+requireSnippets(e4Registry, readCode(e4Registry), "E4 最终序列化的提案参数保留实退金额", [
+  /buildCommand: \(ctx\) => \(\{ domain: "E", op: "e4_order_refund",\s+params: \{ orderNo: String\(ctx\.orderNo\), refundChannel: String\(ctx\.refundChannel \?\? "WALLET"\),\s+\.\.\.\(ctx\.refundAmountUsdt === undefined \? \{\} : \{ refundAmountUsdt: String\(ctx\.refundAmountUsdt\) \}\),\s+\.\.\.\(ctx\.refundReasonCode \? \{ refundReasonCode: String\(ctx\.refundReasonCode\) \} : \{\}\)\s*\}\s*\}\),/,
 ]);
 const confirmKit = "app/components/domain-views/design-kit.tsx";
 requireSnippets(confirmKit, readCode(confirmKit), "E4 共用表单传值", [
@@ -196,16 +196,27 @@ requireSnippets(e5Page, readCode(e5Page), "E5 设备操作入口", [
   "<E5DeviceActions device={d} ctx={ctx} />", "<E5DeviceActions device={selected} ctx={ctx} inline />",
 ]);
 const e5Actions = "app/components/domain-views/e-tabs/e5-device-actions.tsx";
-requireSnippets(e5Actions, readCode(e5Actions), "E5 确认与提案、直发分流", [
+const e5ActionSource = readCode(e5Actions);
+requireSnippets(e5Actions, e5ActionSource, "E5 设备确认入口", [
   "onSelect: () => setAction(intent)", "items={options}", "onClick={option.onSelect}",
   'add("activate",', 'add("force-activate",', 'add("deactivate",', 'add("unbind",', 'add(d.pausedReason ? "resume" : "pause",',
-  "{action && <OperationConfirmModal",
+  "await sendE5Command(record, retry)",
+]);
+const e5Confirm = e5ActionSource?.match(/\{action && <OperationConfirmModal[\s\S]*?onConfirm=\{async reason => \{([\s\S]*?)\n      \}\} \/>\}/)?.[1] ?? "";
+requireSnippets(e5Actions, e5Confirm, "E5 确认与提案、直发分流", [
   'if (action === "force-activate" || action === "unbind") {',
-  'findHighOp(action === "unbind" ? "e5_device_unbind" : "e5_device_force_activate")',
-  'path = "/api/admin/platform/audit/operations";',
+  /if \(action === "force-activate" \|\| action === "unbind"\) \{\s+const def = findHighOp\(action === "unbind" \? "e5_device_unbind" : "e5_device_force_activate"\)!;\s+path = "\/api\/admin\/platform\/audit\/operations";/,
   "command: def.buildCommand({ deviceId: d.deviceId })",
   'path = action === "pause" || action === "resume" ? `/api/admin/devices/batch/${action}` : `/api/admin/devices/${d.deviceId}/${action}`;',
-  'path, method: "POST", body: JSON.stringify(body)', "() => state.execute(record, false)", "await sendE5Command(record, retry)",
+]);
+// 保留确认分支选定的地址，后续只通过同一份持久化请求发出。
+if ([...e5Confirm.matchAll(/\bpath\s*=(?!=)/g)].length !== 3) {
+  failures.push(`${e5Actions}: E5 确认后的发送地址必须来自提案、旧任务或普通设备操作分支，不得另行改写`);
+}
+requireSnippets(e5Actions, e5Confirm, "E5 确认保存并发送同一地址", [
+  /e5Commands\.remember\(fingerprint, commandKey, \{ actorId: String\(session.adminId\), authEpoch: epoch, intent: action, label: LABELS\[action\], device: d, reason: normalized, path, method: "POST", body: JSON\.stringify\(body\), \.\.\.\(action === "legacy" && candidate \? \{ proof: candidate \} : \{\}\) \}\);/,
+  "const record = e5Commands.list().find(row => row.commandKey === commandKey)!",
+  "() => state.execute(record, false)",
 ]);
 const e5Command = "lib/admin/e5-command.ts";
 requireSnippets(e5Command, readCode(e5Command), "E5 原请求发送", [
@@ -280,14 +291,18 @@ else {
   requireSnippets(H1, h1, "H1 确认入口", [
     "onClick={() => openDial(row,", "onClick={() => openControl(control)}", "onClick={() => openRevoke(row)}", "await confirm.run(reason,",
   ]);
-  requireSnippets(H1, h1, "H1 到账审查窗口放大方向", [
+  const direction = h1.match(/^function amplifies\([\s\S]*?^\}/m)?.[0] ?? "";
+  requireSnippets(H1, direction, "H1 到账审查窗口放大方向", [
     'return key === "withdrawCooldownDays" ? Number(after) < Number(before) : Number(after) > Number(before)',
+  ]);
+  requireSnippets(H1, direction, "H1-A09 加强合规审查方向", [
+    'if (key === "complianceHoldEnabled") return before === "是" && after === "否"',
   ]);
   requireSnippets(H1, handler(h1, "openDial"), "H1 月参数方向分流", [
     "const before = text(row.dials[dial.key])",
     /const approvalFor = \(value: string\) => amplifies\(dial.key,\s+before,\s+value\)/,
     /approvalFor\(value\),/,
-    "const amplified = amplifies(dial.key,", 'const request = amplified ? proposal("h1_phase_dial",',
+    /const amplified = amplifies\(dial.key,\s+before,\s+value\);/, 'const request = amplified ? proposal("h1_phase_dial",',
     ": patch(dial.key,", "await submit(scope,", "[request]",
   ]);
   requireSnippets(H1, handler(h1, "openControl"), "H1 阶段控制提案", [
