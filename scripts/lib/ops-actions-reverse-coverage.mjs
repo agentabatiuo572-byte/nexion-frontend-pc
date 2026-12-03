@@ -513,6 +513,49 @@ function validateEvidenceSource(label, item, readText, problems) {
   }
 }
 
+/** Scoped checks for built actions and the source evidence of pending actions. */
+export function validateActionEvidence(manifest, readText) {
+  const problems = [];
+  for (const row of manifest.rows ?? []) {
+    if (row.retiredActions !== undefined) {
+      if (!nonEmptyStrings(row.retiredActions)) {
+        problems.push(`${row.id}: retiredActions must identify the retired actions`);
+      } else if (row.status !== "readonly" || row.restAction || row.restActions || row.storeAction
+        || row.actionEvidence !== undefined || row.serviceDelegations || row.runtimeConsumerContract) {
+        for (const action of row.retiredActions) {
+          problems.push(`${row.id}/${action}: retired action must remain readonly without write claims`);
+        }
+      }
+    }
+    if (row.actionEvidence === undefined) continue;
+    const actions = Object.entries(row.actionEvidence ?? {});
+    if (actions.length === 0 || !["built", "pending"].includes(row.status)) {
+      problems.push(`${row.id}: actionEvidence must describe built or pending actions`);
+    }
+    for (const [action, evidence] of actions) {
+      const label = `${row.id}/${action}`;
+      const { mount, sources } = evidence ?? {};
+      if (!action.trim() || !Array.isArray(sources) || sources.length === 0) {
+        problems.push(`${label}: action source evidence is required`);
+        continue;
+      }
+      const mountSources = mount === undefined ? [] : manifest.actionMounts?.[mount];
+      if (!Array.isArray(mountSources) || (mount !== undefined && mountSources.length === 0)) {
+        problems.push(`${label}: unknown action mount ${mount}`);
+        continue;
+      }
+      for (const item of [...mountSources, ...sources]) {
+        if (!RUNTIME_EVIDENCE_TYPES.has(item?.type)) {
+          problems.push(`${label}: invalid action evidence type ${String(item?.type)}`);
+          continue;
+        }
+        validateEvidenceSource(`${label} (${item.file})`, item, readText, problems);
+      }
+    }
+  }
+  return problems;
+}
+
 const CONSUMER_RUNTIME_TYPES = new Set([
   "pc-runtime",
   "backend-runtime",

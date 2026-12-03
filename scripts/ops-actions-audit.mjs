@@ -4,14 +4,15 @@
 //
 // 清单驱动(docs/ops-actions.manifest.json)+ 三条硬规则:
 //   1. 死控件基线软哨兵:每 view 实际死控件信号数 ≤ deadControlBaseline[view](只减不增);超标出 warning 提示(不 FAIL,措辞会影响计数)。
-//   2. 防 built 退化:status=built 行的 storeAction 必须在 lib/store/admin/* 真定义 + 在其 view 真被调用。否则 FAIL(虚标/被改回死控件)。
-//   3. readonly 须带 reason(防滥用 readonly 逃避补齐)。
+//   2. 防 built 退化:现行链路按动作核对挂载、调用和命令证据；旧锚仍按原方式校验。
+//   3. readonly 须带 reason；已退役动作不得重新标为 built。
 // 批次收紧:OPS_BATCH=P0|P1|P2|ALL — 设定后,该批次(含)的 pending/missing 行必须已 built,否则 FAIL。默认只跑规则 1-3 + 计欠账。
 // 用法:node scripts/ops-actions-audit.mjs   (verify.mjs GEARS 常驻齿轮,2026-08-03 起)
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import {
+  validateActionEvidence,
   validateRuntimeConsumerContracts,
   validateRuntimeEvidence,
   validateServiceDelegations,
@@ -54,10 +55,12 @@ const UNIAPP_ROOT = resolveNexionAppRoot({ adminRoot: ROOT });
 const evidenceRoot = (type) => type.startsWith("backend-") ? BACKEND_ROOT
   : type.startsWith("uniapp-") ? UNIAPP_ROOT
     : ROOT;
-problems.push(...validateRuntimeEvidence(m, (type, file) => {
+const readEvidence = (type, file) => {
   const absolute = path.resolve(evidenceRoot(type), file);
   return absolute.startsWith(`${evidenceRoot(type)}${path.sep}`) ? read(absolute) || undefined : undefined;
-}).map((problem) => `[运行时证据] ${problem}`));
+};
+problems.push(...validateRuntimeEvidence(m, readEvidence).map((problem) => `[运行时证据] ${problem}`));
+problems.push(...validateActionEvidence(m, readEvidence).map((problem) => `[动作证据] ${problem}`));
 problems.push(...validateRuntimeConsumerContracts(m, (type, file) => {
   const absolute = resolveConsumerEvidencePath(type, file);
   return absolute ? read(absolute) || undefined : undefined;
@@ -137,12 +140,13 @@ for (const r of rows) {
   const anchors = Array.isArray(r.restActions) ? r.restActions : r.restAction ? [r.restAction] : null;
   if (anchors) {
     for (const a of anchors) {
+      if (Object.hasOwn(r.actionEvidence ?? {}, a)) continue;
       if (!definedInLib(a)) problems.push(`[built 退化] ${r.id}: 锚 "${a}" 无 lib/admin 定义形态(被删/改名/虚标)`);
       else if (!calledInApp(a)) problems.push(`[built 未接线] ${r.id}: 锚 "${a}" 定义存在但 app/ 无调用形态(UI 没接)`);
     }
     continue;
   }
-  if (r.runtimeEvidence !== undefined || r.serviceDelegations !== undefined) continue;
+  if (r.actionEvidence !== undefined || r.runtimeEvidence !== undefined || r.serviceDelegations !== undefined) continue;
   if (!r.storeAction) { problems.push(`[built 缺锚] ${r.id} ${r.object}·${r.action}`); continue; }
   if (!storeBlob.includes(r.storeAction)) problems.push(`[built 退化] ${r.id}: storeAction "${r.storeAction}" 不在 lib/store/admin/*(被删/虚标)`);
   else if (!appBlob.includes(r.storeAction)) problems.push(`[built 未接线] ${r.id}: "${r.storeAction}" 在 store 定义但 app/ 无 view 调用(UI 没接)`);
