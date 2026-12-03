@@ -8,7 +8,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Search, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import {
@@ -53,6 +53,8 @@ import {
 } from "@/lib/admin/d-client";
 import type { BusinessFormSpec, BusinessFormValue } from "../design-kit";
 import type { ActionConfirmReq, DCtx } from "./types";
+import { ScopeAdvisorField, scopeChips, scopeReadOnlyText, useAdvisorOptions, useScopeFilter, useSupportScope } from "../advisor-scope";
+import { D2AddressUsers } from "./d2-address-users";
 const OPERATOR = currentAdminOperator;
 const ACTION_AUTHORITY: Record<D2ReviewAction, string> = {
   APPROVE: "finance_d2_withdrawal_approve",
@@ -950,11 +952,19 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
+  /** 客服视图（B215）：只看、只看自己客户的单。范围判断是占位，见 advisor-scope.tsx。 */
+  const scope = useSupportScope();
+  const scoped = scope !== null;
   const searchParams = useSearchParams();
   // query 是已应用的条件；draft 是输入框里的草稿，点「查询」才生效（ST-18）。
   const [query, setQuery] = useState<D2Query>(() => queryFromUrl(searchParams));
   const [draft, setDraft] = useState<D2Filters>(() => filtersOf(query));
   const [ruleFilter, setRuleFilter] = useState(() => searchParams?.get("rule")?.trim() ?? "");
+  // 专属客服筛选（B216）：普通客服不显示。和提交日期一样点「查询」才生效，写进网址 supportAdminId。
+  // LOGIC-PLACEHOLDER(advscope): 已应用的 advisorFilter.applied.advisor 还没带进 fetchQueue 和 loadCounts，接线时作为 supportAdminId 传给每个状态的读取，并在它变了时回第 1 页重读。
+  const advisorFilter = useScopeFilter({ advisor: "supportAdminId" }, scope !== "personal");
+  const { options: advisorOptions, retry: retryAdvisorOptions } = useAdvisorOptions(scope !== "personal");
+  const [addressOpen, setAddressOpen] = useState(false);
   const [riskDropped, setRiskDropped] = useState("");
   const [amountRangeInvalid, setAmountRangeInvalid] = useState(false);
   /** 金额框被浏览器拦下（负数、不是数字），按框记。 */
@@ -1022,7 +1032,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     ctx.openActionConfirm(request);
   };
 
-  const hasAuthority = (authority: string) => authorities.includes(authority);
+  // 客服视图只读（B215 第 4、5 条）：写入口、批量和额度一律不开，不按勾了哪些权限算。
+  const hasAuthority = (authority: string) => !scoped && authorities.includes(authority);
   /** 跨页入口按目标页可不可达显示（X03）。 */
   const reach = useReach();
   // Q-16：没有 D5 读权时列表照常，额度写无权限，用到额度的决定禁用。读取失败不算这种情况，仍然全部暂停。
@@ -1135,13 +1146,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setWithdrawGate(gate);
   };
 
-  const refresh = () => Promise.all([load(), loadCounts(), loadGate()]);
+  // 客服视图不读提现开关（平台闸门，B215 第 4 条）。
+  const refresh = () => Promise.all([load(), loadCounts(), scoped ? undefined : loadGate()]);
 
   useEffect(() => {
     if (query !== loadedSubmission.current) void load(query);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [query]);
-  useEffect(() => { void loadCounts(); void loadGate(); syncPending(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  useEffect(() => { void loadCounts(); if (!scoped) void loadGate(); syncPending(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   useEffect(() => { writeQueryToUrl(query, ruleFilter); }, [query, ruleFilter]);
   // 后端只在私有 dev 注册此能力；公网及生产构建不应探测不存在的接口。
   const developmentCapabilitiesProbed = useRef(false);
@@ -1459,7 +1471,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       || isReversedDateRange(draft.createdFrom, draft.createdTo);
     setAmountRangeInvalid(invalidRange);
     setDateError(invalidDates ? "invalid" : null);
-    if (!invalidRange && !invalidDates) void load({ ...query, ...draft, page: 1 }, true);
+    if (!invalidRange && !invalidDates) {
+      advisorFilter.submit();
+      void load({ ...query, ...draft, page: 1 }, true);
+    }
   };
 
   const resetDateInputs = () => {
@@ -1479,11 +1494,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const resetAdvancedFilters = () => {
     setRuleFilter("");
+    advisorFilter.clearAdvisor();
     applyFilters({ createdFrom: "", createdTo: "", minAmount: "", maxAmount: "", minRiskScore: "", ipSegment: "", sortBy: "createdAt", sortDirection: "desc" });
   };
 
   const clearAllFilters = () => {
     setRuleFilter("");
+    advisorFilter.clear();
     setDraft(DEFAULT_FILTERS);
     setAmountRangeInvalid(false);
     setAmountBad({ min: false, max: false });
@@ -1729,13 +1746,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { key: "ip", label: query.ipSegment && `IP 段 ${query.ipSegment}`, patch: { ipSegment: "" } },
     { key: "sort", label: (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection) && "已改排序", patch: { sortBy: DEFAULT_FILTERS.sortBy, sortDirection: DEFAULT_FILTERS.sortDirection } },
   ].filter((chip) => chip.label).map((chip) => ({ key: chip.key, label: chip.label as string, onRemove: () => applyFilters(chip.patch) }));
-  const appliedChips = ruleFilter ? [...conditionChips, { key: "rule", label: `触发规则：${ruleFilter}（只筛当前页）`, onRemove: () => setRuleFilter("") }] : conditionChips;
+  const withAdvisor = [...conditionChips, ...scopeChips(advisorFilter, "", advisorOptions)];
+  const appliedChips = ruleFilter ? [...withAdvisor, { key: "rule", label: `触发规则：${ruleFilter}（只筛当前页）`, onRemove: () => setRuleFilter("") }] : withAdvisor;
   const moreCount = [query.createdFrom || query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment, ruleFilter].filter(Boolean).length
-    + (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection ? 1 : 0);
+    + (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection ? 1 : 0) + advisorFilter.count;
   const hasConditions = appliedChips.length > 0 || query.status !== "";
   // 空列表的说法只看真正缩小结果的条件；排序、只筛当前页的触发规则不算（ST-33）。
-  const narrowsResults = query.status !== "" || [query.keyword, query.createdFrom, query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment].some(Boolean);
-  const draftChanged = (Object.keys(DEFAULT_FILTERS) as (keyof D2Filters)[]).some((key) => draft[key] !== query[key]);
+  const narrowsResults = query.status !== "" || advisorFilter.narrows || [query.keyword, query.createdFrom, query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment].some(Boolean);
+  const draftChanged = advisorFilter.changed || (Object.keys(DEFAULT_FILTERS) as (keyof D2Filters)[]).some((key) => draft[key] !== query[key]);
 
   const riskNotice = !riskScoreIsValid(draft.minRiskScore)
     ? `最低风险分须为 0–100 的整数。这次没有查询${error ? "。" : `，列表${query.minRiskScore ? `仍按最低风险分 ${query.minRiskScore}` : "仍是不限风险分的结果"}。`}`
@@ -1778,7 +1796,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const gateClosedHere = detailActions.includes("APPROVE") && withdrawGate === "closed";
   const [needRole] = shown ? actionCandidates(shown, cregisDetail) : [];
   // 常显的只有现在能不能做、为什么不能；放行会怎样收进按钮旁的提示图标（DP-06）。
-  const decisionNote = shown && (detailBlockedReason(shown) ?? approveBlocked ?? (simulation ? simulationBlockedReason(shown) : undefined) ?? (detailActions.length || bankRecovery || cregisRecovery ? undefined
+  // 客服视图只读，不提示做不了的事（ST-39）。
+  const decisionNote = shown && !scoped && (detailBlockedReason(shown) ?? approveBlocked ?? (simulation ? simulationBlockedReason(shown) : undefined) ?? (detailActions.length || bankRecovery || cregisRecovery ? undefined
     : needRole ? `${actionLabel(needRole)}这笔需要${needRole === "APPROVE" ? approvalRole(shown) : ACTION_ROLE[needRole]}，你只能查看。`
       : shown && ["TX_ORPHANED", "DEAD"].includes(shown.status.toUpperCase()) ? "这笔打款结果待核对，这里没有可用的操作。到打款方核对，不要重新放行或退款。" : "这笔现在没有人工操作。"));
   const decisionExplain = shown && detailActions.includes("APPROVE") && !approveBlocked
@@ -1797,7 +1816,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const plainPending = shown ? isReviewPending(shown.status) && plainStatus : false;
   const judgment: JudgmentRow[] = shown ? [
     { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
-    { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔 · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}` },
+    { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
     { label: "收款", value: payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)}，${k4RiskText(shown)}`, reason: [`风险规则：${routeLabel(shown.k3RiskRoute)}`, ...(hitRulesText(shown) === "无" ? [] : [hitRulesText(shown)])].join(" · ") },
     ...(plainPending ? [] : [{ label: "说明", state: orphaned ? "warn" as const : undefined, value: stateNote, reason: holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : orphaned && !plainStatus ? lifecycleNote : undefined }]),
@@ -1839,14 +1858,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   return <>
     <PageHeader pageId="D2" title="提现审核" summary={<AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
+      actions={<Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
       meta={<span className="rd-toolbar">
         <span>
-          {readAt && <>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /> ·{" "}</>}
-          <Explain label="到账时限怎么算" content="按「USDT 提现参数」现在的设置；已提交的提现按提交时的时限。">到账时限 {canReadD5 ? (resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`) : "无权限"}</Explain>
+          {readAt && <>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />{scoped ? "" : " · "}</>}
+          {/* 到账时限是平台参数（额度和时效），客服视图不显示（B215）。 */}
+          {!scoped && <Explain label="到账时限怎么算" content="按「USDT 提现参数」现在的设置；已提交的提现按提交时的时限。">到账时限 {canReadD5 ? (resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`) : "无权限"}</Explain>}
         </span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；处理提现需要对应的审核权限"} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "你只能查看；处理提现需要对应的审核权限"} />
 
     {withdrawGate === "closed" && <Notice tone="warn" title={<>提现已关停<Explain label="关停提现的范围" content="关停后，还没交给打款方的提现暂停打款；已交给打款方的继续跟进到账，不因关停退款。恢复后符合条件的继续打款。" /></>}
       action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined}>
@@ -1861,7 +1882,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       settledAction={item => item.batch && item.status !== "CONFIRMED_SUCCEEDED" && settledBatches[item.key]
         ? <button type="button" className="rd-link" onClick={() => setBatchResult({ action: settledBatches[item.key], result: item.batch! })}>查看逐笔结果</button> : null} />
 
-    <StatBand label="提现汇总">
+    {!scoped && <StatBand label="提现汇总">
       <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={countsFailed ? "数量暂时读不到" : undefined}
         explain="待审核、冻结、审核拒绝、地址无效、打款失败、打款异常的全部笔数，不随下方筛选变。" />
       <Stat icon={Flag} iconTone="warn" label="高优先队列" value={resultsUnavailable ? "—" : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length} unit={resultsUnavailable ? undefined : "笔"}
@@ -1871,7 +1892,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       <Stat tone={canReadD5 ? "role-4" : undefined} icon={Gauge} label="每日提现次数上限" value={!canReadD5 ? "无权限" : resultsUnavailable ? "—" : dailyLimit || "—"} unit={canReadD5 && !resultsUnavailable ? "次" : undefined}
         sub={!canReadD5 ? "不能放行" : undefined}
         explain={!canReadD5 ? undefined : reach("/finance/params", "finance_d5_read") ? <>在<Link className="rd-link" href="/finance/params">「USDT 提现参数」</Link>设置。</> : "在「USDT 提现参数」设置。"} />
-    </StatBand>
+    </StatBand>}
 
     <div className="d2-filter">
     <FilterBar
@@ -1903,6 +1924,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               onChange={(event) => { setDraft({ ...draft, createdTo: event.target.value }); setDateError(null); }} />
           </span>
         </FilterField>
+        {scope !== "personal" && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
         <FilterField label="金额（USDT）">
           <span className="rd-filter-range">
             <Input aria-label="最低金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.min || undefined} type="number" min="0" step="any" placeholder="下限" value={draft.minAmount} onInvalid={handleInvalidAmount("min")} onChange={(event) => { setDraft({ ...draft, minAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, min: false })); }} />
@@ -2011,7 +2033,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       <Td className="d2-status-cell"><Cell main={<StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{bankStatusLabel(row)}</StatusTag>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSummary(row)} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycleSummary(row)} /></Td>
                       {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡 · HDPay" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={amountText(row.actualFee)} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
-                      {columns.isVisible("account") && <Td><Cell main={`账户 ${userStatusLabel(row.userStatus)}`} sub={`近 24h ${row.withdrawalCount24h} 笔 · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`} /></Td>}
+                      {columns.isVisible("account") && <Td><Cell main={`账户 ${userStatusLabel(row.userStatus)}`} sub={`近 24h ${row.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}`} /></Td>}
                       {columns.isVisible("lifecycle") && <Td><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? <>复查时间：<ListTime value={row.holdUntil} /></> : undefined} title={lifecycleSummary(row)} /></Td>}
                       <Td sticky="end" align="right"><span className="rd-row-actions">
                         {mainAction
@@ -2029,10 +2051,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
     <D2StatusFlow />
 
+    <D2AddressUsers open={addressOpen} onClose={() => setAddressOpen(false)} scope={scope} canReadUserDetail={canReadUserDetail}
+      onFilterUser={(userNo) => { setAddressOpen(false); applyFilters({ keyword: userNo }); }} />
+
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
       sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
-      footer={shown && <Decision note={decisionNote} explain={decisionExplain}
+      footer={shown && !scoped && <Decision note={decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND") : undefined}
         others={<>{(["DELAY", "FREEZE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}</>}
         primary={<>

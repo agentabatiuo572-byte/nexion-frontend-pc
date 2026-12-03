@@ -1,0 +1,10 @@
+/* D2「按提现地址查用户」抽屉的用户名单（B217）：一行一个用户，身份在左、和地址的关系在中、动作在右（VS-109 同类对象一行一条）。 */
+.d2-addr-list { list-style: none; margin: 12px 0 0; padding: 0; }
+.d2-addr-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--rd-line); }
+.d2-addr-item:first-child { border-top: 1px solid var(--rd-line); }
+.d2-addr-who { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.d2-addr-advisor { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; padding-left: 40px; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.d2-addr-label { color: var(--rd-text-3); }
+.d2-addr-rels { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; padding-left: 40px; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.d2-addr-rel { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.d2-addr-actions { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
