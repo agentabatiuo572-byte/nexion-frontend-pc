@@ -12,6 +12,7 @@ import { PreviewTarget, TASK_CATEGORY_LABELS, TASK_CATEGORY_OPTIONS, amountText 
 import { h3ActionRoutes, h3RouteNeedsProductTargets } from "@/lib/admin/config-help/h3-task";
 import { h3MissionCreationRefusal, type H3ProductActionTarget } from "@/lib/admin/h3-contract";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { cancelPageDeparture, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 
 export type H3MissionForm = Record<string, string>;
@@ -64,7 +65,7 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
   /** 只有商品候选没读到（其他数据都在）：在「去完成」这一项下就地写，带「重试」。 */
   targetsRetry?: { retrying: boolean; onRetry: () => void };
   onClose: () => void;
-  onReview: (value: H3MissionForm, reward: number, afterSaved?: () => void) => void;
+  onReview: (value: H3MissionForm, reward: number, afterSaved?: PageDeparture) => void;
 }) {
   const [value, setValue] = useState<H3MissionForm>(initial ?? MISSION_FORM_INITIAL);
   const [attempted, setAttempted] = useState(false);
@@ -94,7 +95,11 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
   const set = (key: string, next: string) => setValue((state) => ({ ...state, [key]: next }));
   const close = () => { if (leaving) setLeaving(false); else if (dirty) setLeaving(true); else onClose(); };
   const guard = useLeaveGuard(dirty, onClose);
-  const review = (afterSaved?: () => void) => { setAttempted(true); if (!readFailed && missing.length === 0 && reward !== null) onReview(value, reward, afterSaved); };
+  const review = (afterSaved?: PageDeparture) => {
+    setAttempted(true);
+    if (!readFailed && missing.length === 0 && reward !== null) onReview(value, reward, afterSaved);
+    else cancelPageDeparture(afterSaved);
+  };
   const reviewBlock = readFailed ? "最新数据读到后才能继续" : missing.length ? missing.join("；") : undefined;
   const subject = SUBJECT_TEXT[missionType];
   const needsApproval = reward !== null && reward > 0;

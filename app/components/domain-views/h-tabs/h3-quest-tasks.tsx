@@ -31,6 +31,7 @@ import { RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
+import { departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { useHConflictDraft, type RejectedH4Draft } from "@/lib/admin/use-h-conflict-draft";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { HApprovalRequired } from "@/lib/admin/h-approval-required";
@@ -177,6 +178,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const openActionConfirm = (req: H3ActionConfirmReq | null) => {
     if (!req) { setMc(null); return; }
     if (!fresh.current || req.target && mutations.blocked(req.target)) {
+      req.onDismiss?.();
       toast("请先查询原操作并成功刷新用户任务数据，再发起新的修改。");
       return;
     }
@@ -511,10 +513,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     } as H3ActionConfirmReq);
   };
 
-  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number, afterSaved?: () => void) => {
+  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number, afterSaved?: PageDeparture) => {
+    const departure = departureAfterSave(afterSaved);
     const { type: missionType } = editor;
     const refusal = h3MissionCreationRefusal(missionType, bv.missionCode?.trim() ?? "");
-    if (refusal) { toast(displayAdminError(new Error(refusal))); return; }
+    if (refusal) { departure.cancel(); toast(displayAdminError(new Error(refusal))); return; }
     const approval = reward > 0;
     // 同编号已有新建申请：后端给的事实写清楚；拦截本身仍在提交处（mutations.blocked）。
     const code = String(bv.missionCode ?? "").trim();
@@ -549,11 +552,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       // 只有奖励大于 0 走审批、是放大方向；奖励 0 直接建，不显示放大说明（OP-53、OP-55）。
       amplifies: approval,
       reasonPlaceholder: "写清调整原因和依据",
+      onDismiss: departure.cancel,
       run: async (reason) => {
-        if (!bv) return;
         const missionCode = String(bv.missionCode || "").trim();
         const missionName = String(bv.missionName || "").trim();
-        if (!missionCode || !missionName) return;
+        if (!missionCode || !missionName) { departure.cancel(); return; }
         const owner = operatorId();
         const consume = () => {
           const resumed = editor.resumed;
@@ -566,12 +569,13 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
             success: `任务「${missionName}」已新建（停用中，绑定完成条件后再启用）` }, reason);
           consume();
         } catch (error) {
+          departure.cancel();
           const record = mutations.record(missionCode);
           if (record && record.commandKey === confirmation.current?.commandKey) consume();
           throw error;
         }
         setCreating(current => current === editor ? null : current);
-        afterSaved?.();
+        departure.complete();
       },
     } as H3ActionConfirmReq);
   };
@@ -1237,7 +1241,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           getPendingRecovery={mc.getPendingRecovery}
           getPendingBusinessValue={mc.getPendingBusinessValue}
           completionCopy={mc.inlineApproval ? mc.completionCopy : undefined}
-          onClose={() => setMc(current => current === mc ? null : current)}
+          onClose={() => { mc.onDismiss?.(); setMc(current => current === mc ? null : current); }}
           onConfirm={async (reason, newValue, businessValue) => {
             try {
               await mc.run(reason, newValue, businessValue);
