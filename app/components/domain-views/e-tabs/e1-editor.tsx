@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { warrantyMonths } from "@/lib/admin/warranty-months";
 import { Boxes, ImageIcon } from "lucide-react";
-import { BlockState, Button, Check, CheckGroup, Decision, DiffList, Drawer, Explain, Facts, Fact, Field, Fold, Input, LevelStrip, Modal, Notice, NumberInput, ReleaseModal, SectionNav, Select, Textarea, useSectionNav } from "@/app/components/rd";
-import { keepDraftForLeaveLink, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import { BlockState, Button, Check, CheckGroup, Decision, DiffList, Drawer, Explain, Facts, Fact, Field, Fold, Input, LevelStrip, Notice, NumberInput, ReleaseModal, SectionNav, Select, Textarea, useSectionNav } from "@/app/components/rd";
+import { keepDraftForLeaveLink, LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
 import type { OpsSku } from "@/lib/admin/platform-types";
 import type { E1GenerationGateData } from "@/lib/admin/e1-client";
 import { E1_DISPLAY_SOLD_BASE_MAX, E1_STORE_SORT_MIN, E1_STORE_SORT_MAX } from "@/lib/admin/e1-overview-contract";
@@ -174,7 +174,8 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   const [pools, setPools] = useState<TaskPool[]>([]);
   const [labels, setLabels] = useState<string[]>([]);
   const [labelError, setLabelError] = useState("");
-  const [leave, setLeave] = useState<"leave" | "refresh" | null>(null);
+  // 页头「刷新」只问放弃还是继续（没有保存项）；导航和标签菜单「刷新」带保存项（OP-29）。
+  const [leave, setLeave] = useState<{ intent: "leave" | "refresh"; save: boolean } | null>(null);
   const leaveResume = useRef<(() => void) | undefined>(undefined);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<ReadonlySet<string>>(new Set());
@@ -241,10 +242,10 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request?.nonce, actor, canReadE2, refreshPreview]);
   const guardActive = !!request && (dirty || mediaBusy || !!mediaPending || busy);
-  useNavigationLeaveGuard(guardActive, ({ resume }) => {
+  useNavigationLeaveGuard(guardActive, ({ resume, intent }) => {
     if (busy || mediaBusy || uploadBusy.current || leave || leaveResume.current) return;
     leaveResume.current = resume;
-    setLeave("leave");
+    setLeave({ intent: intent ?? "leave", save: true });
   });
   useEffect(() => {
     if (!request) return;
@@ -252,7 +253,7 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
       if (busy || mediaBusy || uploadBusy.current || leave) return;
       if (!dirty) { refresh(); return; }
       leaveResume.current = refresh;
-      setLeave("refresh");
+      setLeave({ intent: "refresh", save: false });
     };
     return () => { refreshGuard.current = null; };
   }, [request, refreshGuard, dirty, busy, mediaBusy, leave]);
@@ -443,7 +444,7 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
   const review = () => { reviewDraft(form, original, media); };
   const stay = () => { leaveResume.current = undefined; setLeave(null); };
   const discard = () => { const resume = leaveResume.current; stay(); onClose(); resume?.(); };
-  const close = () => { if (busy || mediaBusy) return; if (dirty) setLeave("leave"); else onClose(); };
+  const close = () => { if (busy || mediaBusy) return; if (dirty) setLeave({ intent: "leave", save: true }); else onClose(); };
   const copyErrors = productCopyErrors(form, draft);
   const displaySoldBaseError = displayControlsSupported ? validateSkuDisplaySoldBase(form.displaySoldBase) : undefined;
   const inlineErrors: Record<string, string> = { ...copyErrors, warranty: warrantyError(form.warranty, original?.warranty ?? undefined) };
@@ -589,7 +590,9 @@ export function E1Editor({ request, seriesCatalog, gates, currentPhaseId, writab
         </EditorSection>
       </div></div></div>
     </Drawer>
-    {leave && <Modal title="商品改动尚未提交" onClose={stay} footer={<><Button onClick={stay}>继续编辑</Button><Button variant="danger-outline" onClick={discard}>{leave === "refresh" ? "放弃并刷新" : "放弃改动并返回"}</Button>{leave !== "refresh" && <Button variant="primary" disabledReason={blocked} onClick={() => reviewDraft(form, original, media, false, leaveResume.current)}>提交审批后继续</Button>}</>}><p>商品改动还没有提交审批。放弃后关闭本地草稿，已上传的媒体资源不删除。</p></Modal>}
+    <LeaveDialog guard={{ asking: !!leave, stay, discard, startSave: () => () => {} }} intent={leave?.intent}
+      description={`${leave?.intent === "refresh" ? "刷新" : "离开"}后这次的修改不会保留。已上传的媒体资源不删除。`}
+      saveName="提交审批后继续" saveBlocked={blocked} onSave={leave?.save ? () => reviewDraft(form, original, media, false, leaveResume.current) : undefined} />
     {mediaRelease && mediaPending && <ReleaseModal label={`${mediaPending.fileName} · 媒体上传`} onCancel={() => setMediaRelease(false)} onConfirm={() => { if (!mediaRecovery.releaseRejectedReplay(mediaPending)) return; setMediaPending(null); fileRef.current = null; setMediaRelease(false); onMediaChange(); }} />}
   </>;
 }

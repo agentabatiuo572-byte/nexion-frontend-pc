@@ -12,12 +12,13 @@ import { StatusTag } from '@/app/components/rd';
 import { PromotionRightsDialog } from './h4-promotion-policies';
 import { PromotionBanner } from './h4-promotion-banner';
 import { Amount, EditorSummary } from './h4-promotion-board';
-import { useNavigationLeaveGuard } from '../i-tabs/i5-writes';
+import { LeaveDialog, useNavigationLeaveGuard } from '../i-tabs/i5-writes';
+import type { LeaveIntent } from '@/lib/nav/leave-navigation';
 import { newPurchaseRule, changeRewardType, promotionRewardTypes, changeTemplate, dateInput, limitText, policyKey, policyLabel, policyRef, utcInput, parsePromotionNumericInput, promotionInputText, promotionChoiceError, promotionBudgetComparison, promotionDraftForRequest, promotionPublicText, type PromotionNumericKind } from '@/lib/admin/promotion-form';
 import { Button, Card, ConfirmCommand, Dialog, Field, Notice, PromotionSteps, ReadError, Summary, Table, TEMPLATE_LABELS, text, labelState, rewardText, promotionAssetText, formatTime } from './h4-promotion-ui';
 type NumericInputs = Record<string, string>;
 type NumericBinding = {raw?: string; onRaw: (raw: string) => void};
-type ExitTarget = 'detail' | 'review' | { resume: () => void };
+type ExitTarget = 'detail' | 'review' | { resume: () => void; intent?: LeaveIntent };
 function NumericField({label, kind, value, binding, onChange, hint, inline = false}: {
     label: string; kind: PromotionNumericKind; value: string | number | null | undefined;
     binding: NumericBinding; onChange: (value: string | number | null) => void; hint?: ReactNode; inline?: boolean;
@@ -183,8 +184,8 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const limitsIncomplete = !!buyerLimit !== !!inviterLimit;
     const [initialDraft, setInitialDraft] = useState(version.draft);
     const dirty = !!conflict || bannerUploading || limitsFormatInvalid || JSON.stringify(draft) !== JSON.stringify(initialDraft);
-    useNavigationLeaveGuard(dirty || saving, ({ resume }) => {
-        if (!bannerUploading && !saving) setExitTarget(current => current ?? { resume });
+    useNavigationLeaveGuard(dirty || saving, ({ resume, intent }) => {
+        if (!bannerUploading && !saving) setExitTarget(current => current ?? { resume, intent });
     }, { allowOverModal: () => limitsOpen && !exitTarget && !saving });
     const localPreview = promotionPublicText(draft, requiredLanguages, 'submit');
     const currLanguageRequired = requiredLanguages.includes(language);
@@ -307,7 +308,12 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     }} writeAllowed={!readOnly && !bannerUploading && !limitsIncomplete && (!conflict?.latest || reviewCanSave)} title="保存活动草稿" intent={{ operation: 'saveDraft', targetId: activity.activityId, path: `/promotions/${activity.activityId}/draft`, method: 'PUT' }} body={{ expectedVersion: reviewCanSave ? reviewedVersion!.version : version.version, expectedRevision: reviewCanSave ? reviewedVersion!.revision : version.revision, draft: promotionDraftForRequest(draft) }} onClose={() => { setSaving(false); setNextStep(null); }} onSuccess={async (_result, isCurrent) => { const saved = await onSaved(isCurrent() ? nextStep??undefined : undefined); if (!isCurrent()) return; if (saved?.current) { setConflict(null); setActivity(saved); const editable = editablePromotionDraft(saved.current.draft, requiredLanguages); setDraft(editable); setInitialDraft(editable); setBuyerLimit(saved.current.draft.perPersonLimit?.buyer || null); setInviterLimit(saved.current.draft.perPersonLimit?.directInviter || null); setLimitInputs({}); setPreview(null); } if(nextStep!==null)setStep(nextStep); setNextStep(null); setSaving(false); finishExit(exitTarget); }}><Summary rows={[['活动', draft.name || '未命名草稿'], ['候选版本', `v${version.version}`], ['影响', '仅保存候选配置，已发布规则不变']]}/></ConfirmCommand>}
     {templatePickerOpen && <Dialog title="选择活动模板" onClose={() => setTemplatePickerOpen(false)}><p>模板只创建配置结构，业务金额、资格、预算与政策均由运营明确填写。</p><div className="actions" style={{marginTop: 18}}>{Object.entries(TEMPLATE_LABELS).map(([value, label]) => <Button key={value} disabled={readOnly} onClick={() => { setTemplatePickerOpen(false); if (value !== draft.template) setTemplate(value as Template); }}>{label}</Button>)}</div></Dialog>}
     {template && <Dialog title="切换活动模板" onClose={() => setTemplate(null)} footer={<><Button onClick={() => setTemplate(null)}>取消</Button><Button kind="primary" onClick={() => { setDraft(changeTemplate(draft, template)); setBuyerLimit(null); setInviterLimit(null); setLimitInputs({}); setPreview(null); setTemplate(null); }}>确认清空并切换</Button></>}><Notice title="不兼容配置将清空" kind="warn">人群、购买规则、奖励、限额、预算与政策需重新选择。名称、时间和公开说明保留。</Notice></Dialog>}
-    {exitTarget && !saving && <Dialog title="配置尚未保存" onClose={() => setExitTarget(null)} footer={<><Button onClick={() => setExitTarget(null)}>继续编辑</Button><Button onClick={() => void discardAndLeave()}>放弃改动并返回</Button><Button kind="primary" disabled={readOnly||bannerUploading||limitsIncomplete||limitsFormatInvalid} onClick={requestSave}>保存后继续</Button></>}>{conflict ? <Notice title="别人改过这个活动" kind="warn">放弃改动后回到活动，再编辑时打开的是别人保存的内容。</Notice> : <Notice title="输入已保留">先保存草稿再进入下一页；试算和审核始终使用已保存版本。</Notice>}{limitFormatNotice}</Dialog>}
+    {/* 离开确认用共用框（OP-29、CP-69）；保存沿原来的「保存草稿」确认，保存成功后再继续。 */}
+    <LeaveDialog guard={{ asking: !!exitTarget && !saving, stay: () => setExitTarget(null), discard: () => void discardAndLeave(), startSave: () => () => {} }}
+        intent={typeof exitTarget === 'object' && exitTarget ? exitTarget.intent : undefined}
+        description={`${typeof exitTarget === 'object' && exitTarget?.intent === 'refresh' ? '刷新' : '离开'}后这次的修改不会保留。${conflict ? '别人改过这个活动，再编辑时打开的是别人保存的内容。' : exitTarget === 'review' ? '试算和审核用的是已保存的版本。' : ''}`}
+        saveName="保存草稿后继续" saveBlocked={readOnly ? '权限或活动状态不允许编辑' : bannerUploading ? '横幅图片还在上传' : limitsIncomplete ? '购买者和直接邀请人的参与上限要一起填' : limitsFormatInvalid ? limitErrors.join('；') : undefined}
+        onSave={() => requestSave()}/>
     {publicOpen && <Dialog title="公开说明预览" onClose={() => setPublicOpen(false)}><h2>{localPreview.title[language] || '尚未填写标题'}</h2><p style={{ whiteSpace: 'pre-wrap', marginTop: 16 }}>{localPreview.terms[language] || '尚未填写规则'}</p></Dialog>}
     {budgetOpen && <BudgetEditor draft={draft} catalog={catalog} activity={activity} onClose={() => setBudgetOpen(false)} onSave={budgets => { patch({ budgets }); setBudgetOpen(false); }}/>}
   </>;
