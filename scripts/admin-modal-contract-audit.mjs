@@ -7,6 +7,7 @@ import { stripComments } from "./lib/strip-comments.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const a6GrantDiffCount = "permDiff.added.length + permDiff.removed.length + menuDiff.added.length + menuDiff.removed.length";
 
 const required = [
   {
@@ -20,7 +21,6 @@ const required = [
       'kind: "version-authoring"',
       'kind: "destructive-reason"',
       "businessMissing.length === 0",
-      "至少一个授权变更",
       'data-proof="permission-diff-preview"',
     ],
   },
@@ -47,19 +47,36 @@ const required = [
   {
     // A6-A08: structured permission and menu changes go through confirmation and the grants endpoint.
     file: "app/components/domain-views/a-tabs/a6-roles.tsx",
+    label: "A6 授权确认（含恢复草稿无改动禁用）",
     snippets: [
       "<GrantsEditorDrawer detail={detail}",
       'openGrants({ kind: "a6-grants", role: detail, input: payload',
-      "setDiff(d.permissionCodes, payload.permissionCodes)",
-      "setDiff(d.menuIds, payload.menuIds)",
+      "const d = original.role, payload = original.input,",
+      "const permDiff = setDiff(d.permissionCodes, payload.permissionCodes);",
+      "const menuDiff = setDiff(d.menuIds, payload.menuIds);",
+      `const nothing = ${a6GrantDiffCount} === 0;`,
+      "openGrants(next, undefined, original.role, record);",
+      /blockedReason:\s*draft\s*&&\s*nothing\s*\?\s*"[^"]+"\s*:\s*undefined,/,
       "<OperationConfirmModal briefKind={confirmReq.briefKind}",
+      "blockedReason={confirmReq.blockedReason ?? (!recoveryRecord ? readReason : undefined)}",
+      "if (view.blockedReason) throw new Error(view.blockedReason);",
       "await confirmReq.run(reason)",
       "await commands.send(record, retry)",
     ],
   },
   {
+    // OP-18 / ST-55 / RT-013: both groups must be compared to the current grants.
     file: "app/components/domain-views/a-tabs/a6-grants.tsx",
-    snippets: ["onSubmit({ permissionCodes: [...permSet], menuIds: [...menuSet]"],
+    label: "A6「核对并提交」无改动禁用",
+    snippets: [
+      "const [permSet, setPermSet] = useState<Set<string>>(() => new Set(detail.permissionCodes));",
+      "const [menuSet, setMenuSet] = useState<Set<number>>(() => new Set(detail.menuIds));",
+      "const permDiff = setDiff(detail.permissionCodes, [...permSet]);",
+      "const menuDiff = setDiff(detail.menuIds, [...menuSet]);",
+      /const was = new Set\(before\);\s*const now = new Set\(after\);\s*return \{ added: after\.filter\(\(item\) => !was\.has\(item\)\), removed: before\.filter\(\(item\) => !now\.has\(item\)\) \};/,
+      `const changed = ${a6GrantDiffCount} > 0;`,
+      /primary=\{<Button\s+[^{}>]*\bdisabledReason=\{submissionProblem\s*\?\s*displayAdminError\(new Error\(submissionProblem\)\)\s*:\s*!changed\s*\?\s*"[^"]+"\s*:\s*undefined\}\s+onClick=\{\(\) => \{[^{}]*onSubmit\(\{ permissionCodes: \[\.\.\.permSet\], menuIds: \[\.\.\.menuSet\], \.\.\.snapshot \},[^{}]*\}\}\s*>核对并提交<\/Button>\}/,
+    ],
   },
   {
     file: "lib/admin/a6a7-mutations.ts",
@@ -194,7 +211,8 @@ for (const item of required) {
   const content = stripComments(read(item.file));
   for (const snippet of item.snippets) {
     if (!(typeof snippet === "string" ? content.includes(snippet) : snippet.test(content))) {
-      failures.push({ file: item.file, reason: `missing required snippet: ${snippet}` });
+      const prefix = item.label ? `${item.label}: ` : "";
+      failures.push({ file: item.file, reason: `${prefix}missing required snippet: ${snippet}` });
     }
   }
 }
