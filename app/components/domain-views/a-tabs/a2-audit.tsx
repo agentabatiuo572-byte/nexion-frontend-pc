@@ -2779,8 +2779,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           }
           const h8Rejection = h8RecheckRejection(w, code);
           if (h8Rejection) {
+            // 后端已明确拒绝这次批准（409/422），读不到票态时也写「未执行」，不写「结果未知」（R3-F03、V5-2d）。
             blockAfterWrite(ticketStatus(mainRef.current, w.id)?.status === "rejected" ? `复核未通过，未执行。${h8Rejection}`
-              : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
+              : "未执行。这张单的最新状态没加载出来，刷新后再核对。");
             return false;
           }
           const stale = staleReason(w, "approve", cause);
