@@ -183,6 +183,7 @@ function normalizeLoginPayload(payload: LoginPayload): LoginResult {
       username: payload.session.username,
       operator: payload.session.operator || payload.session.username,
       role: normalizeAdminRole(payload.session.roleCode || payload.session.role),
+      roleCode: payload.session.roleCode,
       authorities: payload.session.authorities ?? [],
       supportReadModes: normalizeSupportReadModes(payload.session.supportReadModes),
       menuCodes: normalizeEffectiveMenus(payload.session),
