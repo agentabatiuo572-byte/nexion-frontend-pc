@@ -1699,6 +1699,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         <RoleChangeModal key={recoveredRole?.accountId === roleTarget.id ? recoveredRole.commandKey : roleTarget.id} account={roleTarget} roles={roles} codesByRole={permissionCodesByRole} effectiveSupers={effectiveSupers} recovery={governanceFrozen}
           options={governanceFrozen ? roleOptions.filter((role) => role.key === roleTarget.role || role.key === "super") : roleOptions}
           initialRole={recoveredRole?.accountId === roleTarget.id ? recoveredRole.picked : roleDraft}
+          focusNext={roleDraft !== undefined && recoveredRole?.accountId !== roleTarget.id}
           onClose={clearRoleEditor} onNext={(picked) => { setRecoveredRole(undefined); setRoleDraft(picked); confirmRoleChange(roleTarget, picked); }} />
       )}
       {editAccountTarget && (

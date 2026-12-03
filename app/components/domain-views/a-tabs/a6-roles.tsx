@@ -1187,7 +1187,7 @@ function roleFormConfirmation(isCreate: boolean, detail: A6RoleDetail | null, ro
 function RoleFormModal({ mode, detail, initial, onClose, onSubmit }: {
   mode: { kind: "create" | "update" };
   detail: A6RoleDetail | null;
-  /** 确认框取消后带回来的已填内容。 */
+  /** 确认框取消后带回来的已填内容；有它时焦点回到「下一步」（OP-46）。 */
   initial?: RoleFormDraft;
   onClose: () => void;
   onSubmit: (payload: A6RoleCreateInput | A6RoleUpdateInput, action: ReactNode, detailNode: ReactNode, view: ConfirmView, draft: RoleFormDraft) => void;
@@ -1215,7 +1215,7 @@ function RoleFormModal({ mode, detail, initial, onClose, onSubmit }: {
   return (
     <Modal title={isCreate ? "新建角色" : "编辑名称和备注"} icon={isCreate ? Plus : ListTree} sub={isCreate ? directTag() : <>{directTag()}<StatusTag tone="neutral" icon={Minus}>不改权限和菜单</StatusTag></>}
       onClose={onClose} dirty={dirty}
-      footer={<><Button variant="secondary" onClick={onClose}>取消</Button><Button variant="primary" disabledReason={!isCreate && !dirty ? "还没有改动" : undefined} onClick={submit}>下一步：确认</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>取消</Button><Button variant="primary" autoFocus={Boolean(initial)} disabledReason={!isCreate && !dirty ? "还没有改动" : undefined} onClick={submit}>下一步：确认</Button></>}>
       <Field label="角色标识" required={isCreate} help={isCreate ? "大写字母开头，只用大写字母、数字和下划线，3–64 位。" : "不能修改。"}
         error={tried && codeMissing ? "填写角色标识" : undefined}
         explain={isCreate ? "建好后不能改。不能用 8 个内置角色的标识，也不能和现有角色重复。用过又删除的标识会恢复成原来那个角色，旧的授权和绑定全部清空。" : undefined}>

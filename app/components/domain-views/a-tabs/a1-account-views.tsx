@@ -332,7 +332,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
 
 /* ---------- 改角色：选新角色并对照权限 ---------- */
 
-export function RoleChangeModal({ account, roles, options, codesByRole, effectiveSupers, recovery, initialRole, onClose, onNext }: {
+export function RoleChangeModal({ account, roles, options, codesByRole, effectiveSupers, recovery, initialRole, focusNext = false, onClose, onNext }: {
   account: A1Operator;
   roles: A1RoleDefinition[];
   options: { key: string; name: string; scope?: string }[];
@@ -340,6 +340,8 @@ export function RoleChangeModal({ account, roles, options, codesByRole, effectiv
   effectiveSupers: number;
   recovery: boolean;
   initialRole?: string;
+  /** 确认框取消后重挂这个框：焦点回到「下一步」，不停在框上（OP-46）。 */
+  focusNext?: boolean;
   onClose: () => void;
   onNext: (role: string) => void;
 }) {
@@ -353,7 +355,7 @@ export function RoleChangeModal({ account, roles, options, codesByRole, effectiv
   const blocked = !changed ? "先选一个和现在不同的角色" : null;
   return (
     <Modal wide title="改角色" icon={UserCog} sub={approvalTag("批准前角色和权限不变。")} onClose={onClose} dirty={changed}
-      footer={<Decision others={<Button onClick={onClose}>取消</Button>} primary={<Button variant="primary" disabledReason={blocked ?? undefined} onClick={() => onNext(picked)}>下一步：填写理由</Button>} />}>
+      footer={<Decision others={<Button onClick={onClose}>取消</Button>} primary={<Button variant="primary" autoFocus={focusNext} disabledReason={blocked ?? undefined} onClick={() => onNext(picked)}>下一步：填写理由</Button>} />}>
       <div className="a1-page a1-sheet">
       <Facts>
         <Fact k="账号">{operatorDisplayLabel(account)}</Fact>
