@@ -92,7 +92,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             setMessage("");
             setHistoryError("");
         }
-        setError(accountUnavailable ? "当前账号不存在或不在可访问范围，请重新选择账号。" : failure instanceof Error ? failure.message : "请求未完成，请重新查询。");
+        setError(accountUnavailable ? "当前账号不存在或不在可访问范围，请重新选择账号。" : failure instanceof Error ? displayAdminReadError(failure) : "请求未完成，请重新查询。");
     }, []);
     const load = useCallback(async () => {
         const id = ++generation.current;

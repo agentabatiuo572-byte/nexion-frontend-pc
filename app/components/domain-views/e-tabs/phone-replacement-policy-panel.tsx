@@ -127,7 +127,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
                     setReceipt(null);
                     setConfirm(null);
                 }
-                setError(failure instanceof Error && !/[A-Z]{3}_/.test(failure.message) ? failure.message : "手机策略暂不可用，请重新读取。");
+                setError(failure instanceof Error ? displayAdminReadError(failure) : "手机策略暂不可用，请重新读取。");
             }
         }
         finally {
