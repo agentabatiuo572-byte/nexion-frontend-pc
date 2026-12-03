@@ -56,6 +56,7 @@ import type { BusinessFormSpec, BusinessFormValue } from "../design-kit";
 import type { ActionConfirmReq, DCtx } from "./types";
 import { ScopeAdvisorField, scopeChips, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter } from "../advisor-scope";
 import { D2AddressUsers } from "./d2-address-users";
+import { getSupportReaderGuide } from "@/lib/admin/page-guides";
 const OPERATOR = currentAdminOperator;
 const ACTION_AUTHORITY: Record<D2ReviewAction, string> = {
   APPROVE: "finance_d2_withdrawal_approve",
@@ -971,6 +972,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const advisorRead = useRef({ supportAdminId, waitingForDelivery });
   advisorRead.current = { supportAdminId, waitingForDelivery };
   const [addressOpen, setAddressOpen] = useState(false);
+  /** 从地址抽屉点「看提现单」时带过来的用户编号，条件条用它（不从系统编号猜）。 */
+  const [filteredUser, setFilteredUser] = useState<{ userId: string; userNo: string } | null>(null);
   const [riskDropped, setRiskDropped] = useState("");
   const [amountRangeInvalid, setAmountRangeInvalid] = useState(false);
   /** 金额框被浏览器拦下（负数、不是数字），按框记。 */
@@ -1762,9 +1765,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { key: "ip", label: query.ipSegment && `IP 段 ${query.ipSegment}`, patch: { ipSegment: "" } },
     { key: "sort", label: (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection) && "已改排序", patch: { sortBy: DEFAULT_FILTERS.sortBy, sortDirection: DEFAULT_FILTERS.sortDirection } },
   ].filter((chip) => chip.label).map((chip) => ({ key: chip.key, label: chip.label as string, onRemove: () => applyFilters(chip.patch) }));
+  // 精确的用户条件写真实用户编号：从地址抽屉带过来的；从网址恢复时用读回的行（这些行都是这个用户的），还没读回只写「用户」。
+  const filteredUserNo = query.userId ? (filteredUser?.userId === query.userId ? filteredUser.userNo
+    : loading ? undefined : rows.records.find((row) => String(row.userId) === query.userId)?.userNo) : undefined;
   if (query.userId) conditionChips.push({
     key: "userId",
-    label: `提现单 / 用户：U${query.userId.padStart(8, "0")}`,
+    label: filteredUserNo ? `用户：${filteredUserNo}` : "用户",
     onRemove: () => setQuery((current) => ({ ...current, userId: "", page: 1 })),
   });
   const withAdvisor = [...conditionChips, ...scopeChips(advisorFilter, "", advisorOptions).map((chip) => ({
@@ -1855,7 +1861,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
 
   // 当前页有一行带专属客服的键就是新后端（B181），整列出现；旧后端整列不出，列选择里也不列（同 C1、D4）。
-  const advisorData = rows.records.some((row) => row.supportAdvisorName !== undefined);
+  // 本人范围的客服，列表里都是自己的客户，不出专属客服列，列选择里也不列（F10）；主管照出。
+  const advisorData = scope !== "personal" && rows.records.some((row) => row.supportAdvisorName !== undefined);
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const pickerColumns = { ...columns, all: columns.all.filter((column) => column.key !== "advisor" || advisorData) };
   const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key) && (column.key !== "advisor" || advisorData)).length + (showSelection ? 1 : 0);
@@ -1880,7 +1887,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const auditLink = reach("/platform/audit", "platform_a2_read") && <Link className="rd-link" href={`/platform/audit?domain=D${pendingCommands.length === 1 ? `&object=${encodeURIComponent(pendingCommands[0].nos[0])}` : ""}`}>到操作记录与审批核对</Link>;
 
   return <>
-    <PageHeader pageId="D2" title="提现审核" summary={<AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
+    <PageHeader pageId="D2" title="提现审核" summary={scope ? "查看客户的提现单和到账进度。" : <AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
+      guideContent={scope ? getSupportReaderGuide("D2") : undefined}
       actions={d2.addressUsers && <Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
       meta={<span className="rd-toolbar">
         <span>
@@ -1923,7 +1931,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       scope={<>
         <span className="d2-segs">
           <Segments label="提现状态分组" value={query.group} items={segments} onChange={setGroup} />
-          <Explain label="分组数量的说明" content={`数量是全部的，不随筛选变。${countsReadAt ? `${countsReadAt} 加载（${businessZone().label}）。` : ""}`} />
+          <Explain label="分组数量的说明" content={`数量算${scope === "personal" ? "你名下客户的" : scope === "managed" ? "你负责分组的客户和你名下客户的" : ""}全部提现单，不随任何筛选变。${countsReadAt ? `${countsReadAt} 加载（${businessZone().label}）。` : ""}`} />
         </span>
         <FilterField>
           {currentGroup
@@ -2076,7 +2084,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     {!scoped && <D2StatusFlow />}
 
     <D2AddressUsers open={d2.addressUsers && addressOpen} onClose={() => setAddressOpen(false)} scope={scope} canReadUserDetail={canReadUserDetail}
-      onFilterUser={(userId) => { setAddressOpen(false); resetFilters("all", userId); }} />
+      onFilterUser={(user) => { setAddressOpen(false); setFilteredUser(user); resetFilters("all", user.userId); }} />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
       sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}

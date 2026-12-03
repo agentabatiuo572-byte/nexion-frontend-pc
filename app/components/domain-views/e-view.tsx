@@ -396,19 +396,14 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const e4ListSeq = useRef(0);
   const e4CountSeq = useRef(0);
   const e4DetailSeq = useRef(0);
-  const updateE4Query = useCallback((patch: Partial<Omit<E4Query, "keyword">>) => {
+  const updateE4Query = useCallback((patch: Partial<E4Query>) => {
     setE4Query((current) => ({ ...current, ...patch, page: patch.page ?? 1 }));
   }, []);
   const clearE4Filters = useCallback(() => {
     setE4KeywordInput("");
     setE4Query((current) => ({ ...E4_DEFAULT_QUERY, pageSize: current.pageSize }));
   }, []);
-  // 只有一个搜索框，停止输入 300 毫秒后查询（ST-17）。
-  useEffect(() => {
-    if (tab !== "E4" || e4KeywordInput.trim() === e4Query.keyword) return;
-    const timer = setTimeout(() => setE4Query((current) => ({ ...current, keyword: e4KeywordInput.trim(), page: 1 })), 300);
-    return () => clearTimeout(timer);
-  }, [tab, e4KeywordInput, e4Query.keyword]);
+  // 搜索框旁还有日期、专属客服和「查询」：搜索词点「查询」或回车才生效，由 E4 的筛选条一起应用（ST-17 第 3 行）。
   useEffect(() => { if (tab === "E4") writeE4QueryToUrl(e4Query); }, [tab, e4Query]);
   // silent 是切回页面时的后台重读：不换成骨架屏，抽屉和高亮行不动。失败照样清掉旧数据（E4-S02）。
   const readE4List = useCallback(async (silent = false) => {

@@ -384,12 +384,8 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
   return <>
+    {/* 这张表只有发现日期和专属客服两个筛选，不超过 3 个，全放主条（ST-15）。 */}
     {(advisors.delivered || advisors.showAdvisor) && <FilterBar
-      more={<>
-        {advisors.delivered && <ScopeDateField filter={depositScope} dateLabel="发现日期" />}
-        {advisors.showAdvisor && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-      </>}
-      moreCount={depositScope.count}
       onSubmit={advisors.delivered ? () => { if (depositScope.submit() && !depositScope.changed) void load(); } : undefined}
       querying={loading}
       onClear={advisors.delivered ? depositScope.clear : undefined}
@@ -397,7 +393,10 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       applied={scopeChips(depositScope, "发现日期", advisorOptions)}
       result={depositScope.changed ? "条件未应用" : undefined}
       notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
-    />}
+    >
+      {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
+      {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+    </FilterBar>}
     <Panel flush icon={Inbox} tone="role-2" title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录；入账时扣手续费、生成充值单。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>}>
       <Table label="USDT 入金记录" aria-busy={loading}>

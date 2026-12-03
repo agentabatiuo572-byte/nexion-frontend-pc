@@ -143,6 +143,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   // 创建日期和专属客服（B216）。
   const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
+  /** 两个下拉加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
+  const inlineScope = 2 + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: paymentFilters, waitingForDelivery: paymentWaiting } = paymentScope;
   const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null), [draft, setDraft] = useState<PurchasePaymentChannel[]>([]);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
@@ -318,17 +320,18 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         金额不对、到账太晚或核对没通过的付款，系统不会自动完成，要人核对后处理。
       </Notice>
     )}
-    {/* 状态和付款方式是范围，选了就生效；创建日期和专属客服是条件，放「更多筛选」，点「查询」才生效（ST-16、ST-17）。 */}
+    {/* 状态和付款方式是范围，选了就生效；创建日期和专属客服是条件，点「查询」才生效（ST-16、ST-17）。
+        这张表的筛选一共不超过 3 个时（本人范围的客服：两个下拉加日期）全放主条，不收进「更多筛选」（ST-15）。 */}
     <FilterBar
       scope={<>
         <FilterField><Select aria-label="付款状态" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[{ value: "", label: "全部状态" }]} groups={statusOptions} /></FilterField>
         <FilterField><Select aria-label="付款方式" value={method} onChange={value => { setMethod(value); setPage(1); }} options={[{ value: "", label: "全部方式" }, ...purchasePaymentMethods.map(value => ({ value, label: methodText[value] }))]} /></FilterField>
       </>}
-      more={(advisors.delivered || advisors.showAdvisor) && <>
+      more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
         {advisors.delivered && <ScopeDateField filter={paymentScope} dateLabel="创建日期" />}
         {advisors.showAdvisor && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
-      moreCount={paymentScope.count}
+      moreCount={inlineScope ? undefined : paymentScope.count}
       onSubmit={advisors.delivered ? () => { if (!paymentScope.submit()) return; if (page === 1 && !paymentScope.changed) void loadRecords(); else setPage(1); } : undefined}
       querying={recordsLoading}
       onClear={clearFilters}
@@ -336,7 +339,10 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       applied={scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
       result={paymentScope.changed ? "条件未应用" : undefined}
       notice={paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice}
-    />
+    >
+      {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
+      {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+    </FilterBar>
     <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" sub={records && filtered ? `当前筛选 ${records.total} 笔` : undefined} explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={recordsLoading} onClick={() => { void loadRecords(); if (!scoped) void loadCount(); }}>刷新</Button>}>
       <Table label="付款记录" aria-busy={recordsLoading}>

@@ -51,6 +51,7 @@ import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
+import { getSupportReaderGuide } from "@/lib/admin/page-guides";
 
 const depositChannelText = (value: string) => ({vietqr:"银行卡支付",bank:"银行转账",card:"国际卡刷卡",trc20:"USDT（TRC20）",bep20:"USDT（BEP20）",erc20:"USDT（ERC20）",hdpay:"银行卡支付",cregis:"USDT 链上充值"} as Record<string,string>)[value.toLowerCase()] ?? value;
 const FLOW_TABS = [
@@ -60,6 +61,8 @@ const FLOW_TABS = [
   ["abnormal", "异常"],
 ] as const;
 const FLOW_SIZES = [10, 20, 50] as const;
+/** 客服只读打开时页头写他能做的事，不提处理（PG-14、B215）。 */
+const SUPPORT_SUMMARY = "查看客户的订单付款和充值记录。";
 
 const time = (value?: string | null) => formatBusinessTimeCompact(value, "—");
 
@@ -233,7 +236,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
 
   if (!canRead) {
     return <>
-      <PageHeader pageId="D1" title="充值与收款对账" summary="核对订单付款和充值，处理没对上的钱。" />
+      <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"} />
       <BlockState state="denied" title="无权限访问" detail="这个账号没有这页的读取权限，需要时联系超级管理员。" />
     </>;
   }
@@ -269,7 +272,8 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const crossRows = D1_SECTIONS.filter(key => key !== section && activity[key].length > 0).map(key => ({ section: key, lines: activity[key] }));
 
   return <>
-    <PageHeader pageId="D1" title="充值与收款对账" summary="核对订单付款和充值，处理没对上的钱。"
+    <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
+      guideContent={scope ? getSupportReaderGuide("D1") : undefined}
       meta={<span className="rd-toolbar">
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "没有修改权限时，这页只能查看。"} />
@@ -280,7 +284,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
       items={D1_SECTIONS.map(key => ({ value: key, count: scoped ? undefined : countText(counts[key]),
         // 有未解除告警时页签上标出来；告警不加进数字（产品已定，告警可能和异常是同一件事）。
         // 客服视图的这两区只有列表：充值流水没有对账，USDT 只有入金记录（B215）。
-        label: scoped && key === "ledger" ? "充值流水" : scoped && key === "usdt" ? "USDT 入金" : key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
+        label: scoped && key === "ledger" ? "充值流水" : key === "usdt" && usdtAlert ? <>{D1_SECTION_NAME[key]}<ShieldAlert size={14} color="var(--rd-danger)" aria-label="有未解除告警" /></> : D1_SECTION_NAME[key] }))} />
     <div {...tabIds.panel("payments")} hidden={section !== "payments"} className="rd-tab-pane">
       <D1OrderPayments ctx={ctx} advisors={advisors} onCount={report.payments.count} onActivity={report.payments.activity} onUnconfigured={setUnconfiguredFees} reloadTick={reloadTick} />
     </div>

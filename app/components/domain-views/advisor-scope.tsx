@@ -10,6 +10,7 @@ import type { AdvisorOrderFilters, SupportAdminIdFilter } from "@/lib/admin/advi
 import { businessOffsetMinutes, businessZone } from "@/lib/admin/business-time";
 import { fetchSupportAdvisorOptions, type SupportAdvisorOption } from "@/lib/admin/support-advisor-options-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import "./advisor-scope.css";
 
 /** personal：普通客服，只看本人名下的客户；managed：主管，看负责分组的客户和本人名下的客户（B215 第 2 条）。 */
 export type SupportScope = "personal" | "managed";
@@ -155,7 +156,7 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
   return {
     applied, params, draft, draftAdvisorId: allowsAdvisor(draft.advisor) ? advisorId(draft.advisor) : undefined,
     dateError, revision, waitingForDelivery, hasDates: !!names.from,
-    urlNotice: advisorReset ? "无效筛选已恢复为默认值" : undefined,
+    urlNotice: advisorReset ? "网址里的专属客服已不存在，已改回全部客服" : undefined,
     changed: delivered && (draft.from !== from || draft.to !== to || draft.advisor !== advisor),
     count: (applied.from || applied.to ? 1 : 0) + (applied.advisor ? 1 : 0),
     narrows: !!(applied.from || applied.to || applied.advisor),
@@ -207,37 +208,43 @@ export function scopeChips(filter: ScopeFilter, dateLabel: string, options: Advi
   const picked = options.state === "ready" ? options.items.find((item) => String(item.adminId) === advisor) : undefined;
   return [
     ...(filter.hasDates && range ? [{ key: "scope-date", label: `${dateLabel}${range}（越南时间）`, onRemove: filter.clearDates }] : []),
-    ...(advisor ? [{ key: "scope-advisor", label: advisor === ADVISOR_NONE ? "暂无专属客服" : picked ? `专属客服：${advisorLabel(picked)}` : "已按专属客服筛选", onRemove: filter.clearAdvisor }] : []),
+    ...(advisor ? [{ key: "scope-advisor", label: advisor === ADVISOR_NONE ? "专属客服：暂无" : picked ? `专属客服：${advisorLabel(picked)}` : "已按专属客服筛选", onRemove: filter.clearAdvisor }] : []),
   ];
 }
 
-/** 时间范围：两个原生日期框成对放一格（CP-60、ST-20），标越南时间、含起止当天，写法和 D2 提交日期一样。 */
-export function ScopeDateField({ filter, dateLabel }: { filter: ScopeFilter; dateLabel: string }) {
-  return <FilterField wide label={<span>{dateLabel}（越南时间，含起止当天）<Explain label={`${dateLabel}的说明`}
-    content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint()}`} /></span>}>
-    <span key={filter.revision} className="rd-filter-range">
+/** 时间范围：两个原生日期框成对放一格（CP-60、ST-20），标越南时间、含起止当天，写法和 D2 提交日期一样。
+ *  inline：放在筛选主条上，日期名和时区写在框前，不加上方标签。listHint：列表里在哪对照日期，写在列表时间和越南时间的差前面。 */
+export function ScopeDateField({ filter, dateLabel, inline, listHint }: { filter: ScopeFilter; dateLabel: string; inline?: boolean; listHint?: string }) {
+  const explain = <Explain label={`${dateLabel}的说明`}
+    content={`按越南时间（UTC+7）算日期${inline ? "，含起止当天" : ""}。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listHint ?? ""}${listDayHint()}`} />;
+  const range = <span key={filter.revision} className="rd-filter-range" role={inline ? "group" : undefined} aria-label={inline ? `${dateLabel}（越南时间，含起止当天）` : undefined}>
       <Input aria-label={`${dateLabel}起`} aria-invalid={!!filter.dateError || undefined} type="date" value={filter.draft.from} onInvalid={filter.onInvalidDate}
         onChange={(event) => filter.setDraft({ from: event.target.value })} />
       <span aria-hidden>–</span>
       <Input aria-label={`${dateLabel}止`} aria-invalid={!!filter.dateError || undefined} type="date" value={filter.draft.to} onInvalid={filter.onInvalidDate}
         onChange={(event) => filter.setDraft({ to: event.target.value })} />
-    </span>
-  </FilterField>;
+    </span>;
+  if (inline) return <FilterField><span className="scope-inline"><span className="scope-inline-name" aria-hidden>{dateLabel}（越南时间）</span>{range}{explain}</span></FilterField>;
+  return <FilterField wide label={<span>{dateLabel}（越南时间，含起止当天）{explain}</span>}>{range}</FilterField>;
 }
 
 /**
  * 专属客服：默认「全部客服」（ST-21）；只给非客服账号「暂无专属客服」；资格已停用、还有客户的写「已停用」。
  * 名单读取中下拉不可用；读不到时这个筛选不可用并写原因，别的筛选照常（ST-40）。普通客服不渲染它。
  */
-export function ScopeAdvisorField({ filter, options, onRetry }: { filter: ScopeFilter; options: AdvisorOptions; onRetry: () => void }) {
+export function ScopeAdvisorField({ filter, options, onRetry, inline }: { filter: ScopeFilter; options: AdvisorOptions; onRetry: () => void; inline?: boolean }) {
   const items: SelectOption[] = [{ value: "", label: "全部客服" },
     ...(options.state === "ready" && options.allowUnbound ? [{ value: ADVISOR_NONE, label: "暂无专属客服" }] : []),
     ...(options.state === "ready" ? options.items.map((item) => ({ value: String(item.adminId), label: advisorLabel(item) })) : [])];
   const note: ReactNode = options.state === "loading" ? <span className="rd-note">正在加载客服名单…</span>
     : options.state === "failed" ? <span className="rd-note" role="status">{options.reason}，暂时不能选 <InlineRetry onRetry={onRetry} /></span> : null;
-  return <FilterField label={<span>专属客服<Explain label="专属客服筛选的说明" content="按客户现在的专属客服筛，客户换过客服的，以前的单也跟着现在的客服走。" /></span>}>
-    <Select aria-label="专属客服" value={options.state === "ready" ? filter.draft.advisor : ""} disabled={options.state !== "ready"}
-      onChange={(advisor) => filter.setDraft({ advisor })} options={items} />
+  const explain = <Explain label="专属客服筛选的说明" content="按客户现在的专属客服筛，客户换过客服的，以前的单也跟着现在的客服走。" />;
+  const select = <Select aria-label="专属客服" value={options.state === "ready" ? filter.draft.advisor : ""} disabled={options.state !== "ready"}
+    onChange={(advisor) => filter.setDraft({ advisor })} options={items} />;
+  // 主条上不加上方标签，第一项「全部客服」说明这是什么，问号跟在后面。
+  if (inline) return <FilterField><span className="scope-inline">{select}{explain}{note}</span></FilterField>;
+  return <FilterField label={<span>专属客服{explain}</span>}>
+    {select}
     {note}
   </FilterField>;
 }

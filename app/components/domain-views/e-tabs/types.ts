@@ -160,7 +160,7 @@ export interface EViewCtx {
   e4ReadAt: string;
   e4Scope: ScopeFilter;
   e4Advisors: AdvisorOptionsState;
-  updateE4Query: (patch: Partial<Omit<E4Query, "keyword">>) => void;
+  updateE4Query: (patch: Partial<E4Query>) => void;
   setE4KeywordInput: (keyword: string) => void;
   clearE4Filters: () => void;
   refreshE4: () => Promise<unknown>;

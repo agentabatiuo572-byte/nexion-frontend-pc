@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
-  JudgmentPoints, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
+  JudgmentPoints, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
   useTableColumns, type JudgmentRow, type SegmentItem, type StateTone, type TableColumn,
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -115,6 +115,8 @@ const ORDER_COLUMNS: readonly TableColumn[] = [
   { key: "sku", label: "商品" },
   { key: "amount", label: "金额" },
   { key: "dc", label: "托管机房", extra: true },
+  // 按下单日期筛时能对着列表核对（ST-18）；默认收在「显示更多列」。
+  { key: "orderedAt", label: "下单时间", extra: true },
   { key: "age", label: "下单至今" },
 ];
 
@@ -180,7 +182,9 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const failedCount = countOf(FAILED_STATES);
   const countState = ctx.e4CountsFailed ? "数量暂时读不到" : counts ? undefined : "读取中";
   const activated = orders.filter((order) => ctx.orderState(order) === "activated");
-  const hasConditions = query.group !== "all" || query.state !== "" || ctx.e4KeywordInput !== "" || orderScope.narrows;
+  const hasConditions = query.group !== "all" || query.state !== "" || query.keyword !== "" || orderScope.narrows;
+  /** 搜索框和日期、专属客服一样点「查询」或回车才生效（ST-17 第 3 行）：输了没查的算没应用。 */
+  const keywordChanged = ctx.e4KeywordInput.trim() !== query.keyword;
   const clearFilters = () => { orderScope.clear(); ctx.clearE4Filters(); };
   // 小数相加有浮点尾巴（0.1 + 0.2），收回到原始金额的位数再显示。toFixed 最多 100 位。
   const activeMicro = activated.some(order => order.amt === null) ? null : activated.reduce((sum, order) => {
@@ -263,36 +267,41 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
 
     <StatBand label="订单汇总">
       <Stat tone="role-2" icon={Workflow} label="进行中订单" value={flowCount ?? "—"} unit={flowCount === undefined ? undefined : "单"}
-        sub={countState} explain="已下单 / 已支付 / 开通中三个状态的单数，算全部订单，跟着搜索词变，不随下方状态筛选变。" />
+        sub={countState} explain="已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、下单日期和专属客服变，不随下方状态筛选变。" />
       <Stat icon={AlertTriangle} iconTone={failedCount ? "danger" : undefined} tone={failedCount ? "danger" : undefined} label="失败订单" value={failedCount ?? "—"} unit={failedCount === undefined ? undefined : "单"}
-        sub={countState} explain="支付失败 / 开通失败 / 拒付三个状态的单数，算全部订单，跟着搜索词变，不随下方状态筛选变。" />
+        sub={countState} explain="支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、下单日期和专属客服变，不随下方状态筛选变。" />
     </StatBand>
 
     <FilterBar
-      scope={<Segments label="订单状态分组" value={query.group} items={segments} onChange={(group) => ctx.updateE4Query({ group, state: "" })} />}
-      more={<>
-        <FilterField label="细分状态">
+      // 分组和细分状态是范围，选了就生效，放在左边（ST-16 第 1 行，同 D2 的状态下拉）；搜索词、下单日期和专属客服是条件，点「查询」或回车才生效。
+      scope={<>
+        <Segments label="订单状态分组" value={query.group} items={segments} onChange={(group) => ctx.updateE4Query({ group, state: "" })} />
+        <FilterField>
           {currentGroup
             ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
             : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
         </FilterField>
-        {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期" />}
+      </>}
+      // 主条已有分组、细分状态和搜索框三个，日期和专属客服出现时收进「更多筛选」（ST-15）。
+      more={(delivered || showAdvisor) && <>
+        {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
+          listHint="在「显示更多列」打开「下单时间」可以对照。" />}
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
-      moreCount={(query.state ? 1 : 0) + orderScope.count}
-      applied={[...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []), ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
+      moreCount={orderScope.count}
+      applied={scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
         ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
-      }))]}
-      // 搜索词照旧边输边查；下单日期和专属客服点「查询」才生效。
-      onSubmit={delivered ? () => {
-        if (!orderScope.submit()) return;
-        if (orderScope.changed || query.page !== 1) ctx.updateE4Query({ page: 1 });
+      }))}
+      onSubmit={() => {
+        if (delivered && !orderScope.submit()) return;
+        const keyword = ctx.e4KeywordInput.trim();
+        if (keyword !== query.keyword || orderScope.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
         else void ctx.refreshE4();
-      } : undefined}
+      }}
       querying={loading}
       onClear={clearFilters}
-      canClear={hasConditions || orderScope.changed}
-      result={orderScope.changed ? "条件未应用" : undefined}
+      canClear={hasConditions || orderScope.changed || keywordChanged}
+      result={orderScope.changed || keywordChanged ? "条件未应用" : undefined}
       notice={orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
@@ -308,6 +317,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
           {columns.isVisible("sku") && <Th icon={Package} tone="devices">商品</Th>}
           {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
           {columns.isVisible("dc") && <Th icon={Server} tone="devices">托管机房</Th>}
+          {columns.isVisible("orderedAt") && <Th>下单时间（{businessZone().label}）</Th>}
           {columns.isVisible("age") && <Th align="right">下单至今</Th>}
         </tr></thead>
         <tbody>
@@ -330,6 +340,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Amount(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? `实退 ${e4Amount(order.refundAmountUsdt)}` : undefined} /></Td>}
                       {columns.isVisible("dc") && <Td><Cell main={order.dc} title={order.dc} /></Td>}
+                      {columns.isVisible("orderedAt") && <Td><ListTime value={order.orderedAt} /></Td>}
                       {columns.isVisible("age") && <Td align="right"><Cell num main={ORDER_FINAL_STATES.includes(state) ? "—" : ageText(order.age)} title={ORDER_FINAL_STATES.includes(state) ? undefined : orderedAtHover(order.orderedAt)} /></Td>}
                     </Tr>
                   );

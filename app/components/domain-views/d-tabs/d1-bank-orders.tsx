@@ -102,6 +102,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   // 创建日期和专属客服（B216）。
   const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
+  /** 状态、搜索框加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
+  const inlineScope = 2 + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: bankFilters, waitingForDelivery: bankWaiting } = bankScope;
   const loading = reading || bankWaiting;
   const requestedKeyword = d1UserIdFromInput(query) ?? query;
@@ -178,16 +180,18 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       querying={loading}
       onClear={clearFilters}
       canClear={filtered || keyword !== "" || bankScope.changed}
-      more={(advisors.delivered || advisors.showAdvisor) && <>
+      more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
         {advisors.delivered && <ScopeDateField filter={bankScope} dateLabel="创建日期" />}
         {advisors.showAdvisor && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
-      moreCount={bankScope.count}
+      moreCount={inlineScope ? undefined : bankScope.count}
       applied={scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } }))}
       result={bankScope.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
       notice={bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice}
     >
       <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      {inlineScope && advisors.delivered && <ScopeDateField inline filter={bankScope} dateLabel="创建日期" />}
+      {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>
     <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
       sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）· 到账时间为越南时间</> : undefined}
