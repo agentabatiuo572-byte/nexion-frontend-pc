@@ -13,6 +13,7 @@ import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle, ArrowLeftRight, Ban, CalendarClock, CheckCircle2, CircleCheck, CircleHelp, Clock3, Hourglass, Layers3,
   Loader2, PauseCircle, PlayCircle, Scale, Settings2, Shuffle, Users,
@@ -35,6 +36,8 @@ import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { businessZone } from "@/lib/admin/business-time";
 import { fBatchIssueText } from "./f-batch-names";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { useReach } from "@/lib/nav/use-reach";
+import { B5_PATH } from "@/lib/admin/risk-feed";
 import type { FViewCtx } from "./types";
 import { F3Placements, recoverPlacement } from "./f3-placements";
 import { F3_MODE_EXPLAIN, F3BlockedAttempts, F3SettlementDrawer, f3ModeText, reductionText } from "./f3-review";
@@ -103,6 +106,8 @@ const SPILLOVER_VALUES = ["true", "1", "on", "已启用", "false", "0", "off", "
 type View = "teams" | "dates";
 
 export function F3Binary({ ctx }: { ctx: FViewCtx }) {
+  const router = useRouter();
+  const reach = useReach();
   const canSettle = ctx.canSubmitTeamApproval("F3");
   const canConfigure = ctx.can("network_f3_match_rate");
   const canPause = ctx.can("network_f3_engine_pause");
@@ -341,7 +346,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     <PageHeader pageId="F3" title="团队平衡奖励"
       summary="两组订单额都过门槛，按较小一组乘比例给邀请人发奖励。"
       readOnly={!canSettle && !canConfigure && !canPause ? "当前账号只能查看这页" : undefined}
-      actions={<Button size="sm" onClick={() => ctx.nav("B")}>风险提醒</Button>} />
+      actions={reach(B5_PATH) ? <Button size="sm" onClick={() => router.push(B5_PATH)}>风险提醒</Button> : undefined} />
   );
 
   const proposalTag = (original: FDomainAttempt, approver: string) => original.ticket?.status === "pending"
