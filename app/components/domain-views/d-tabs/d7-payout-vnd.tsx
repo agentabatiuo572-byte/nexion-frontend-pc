@@ -14,7 +14,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, History, LockOpen, PencilLine, RefreshCw, SlidersHorizontal, Zap } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, Fold,
-  InlineRetry, Modal, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, type DiffRow,
+  InlineRetry, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, type DiffRow,
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
@@ -50,7 +50,8 @@ import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
-import { keepDraftForLeaveLink, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import { keepDraftForLeaveLink, LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 
 type Key = PayoutVndWritableField;
 type Drafts = Record<Key, string>;
@@ -259,7 +260,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   const [releasing, setReleasing] = useState<{ kind: "direct"; record: DirectRecord } | { kind: "approval"; commandKey: string } | null>(null);
   const [rereading, setRereading] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaving, setLeaving] = useState<{ then?: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ then?: () => void; intent?: LeaveIntent } | null>(null);
 
   const note = (commandKey: string, text: string) => setNotes((current) => ({ ...current, [commandKey]: text }));
 
@@ -337,15 +338,15 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     return { base, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
   })();
   const dirty = !!editing && (editing.bad.length > 0 || (draft?.changed.length ?? 0) > 0);
-  useNavigationLeaveGuard(dirty, ({ resume }) => setLeaving({ then: resume }));
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ then: resume, intent }));
 
   // 抽屉不挡背景，「修改参数」开着时还能点到：已在编辑就不重建，草稿留着（F5）。
   const openEditor = () => {
     if (config && !editing) setEditing({ base: config, drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
   };
   /** 抽屉有改动时，点关闭、点外面、按 Esc 或刷新都先问（OP-29）。 */
-  const requestClose = (then?: () => void) => {
-    if (dirty) { setLeaving({ then }); return; }
+  const requestClose = (then?: () => void, intent?: LeaveIntent) => {
+    if (dirty) { setLeaving({ then, intent }); return; }
     setEditing(null);
     then?.();
   };
@@ -355,7 +356,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       void bDomain.reload(true);
       approvals.refreshApprovals();
     };
-    if (editing) requestClose(run);
+    if (editing) requestClose(run, "refresh");
     else run();
   };
   /** 页内的跳转链接也先问，选了放弃或保存成功后再走（F5）。 */
@@ -1044,17 +1045,11 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         </>}
       </Drawer>
 
-      {leaving && draft && (
-        <Modal title="还有没提交的修改" icon={PencilLine} onClose={() => setLeaving(null)} footer={<>
-          <Button onClick={() => setLeaving(null)}>继续编辑</Button>
-          <Button onClick={() => { const then = leaving.then; setLeaving(null); setEditing(null); then?.(); }}>放弃改动</Button>
-          <Button variant="primary" disabledReason={draft.submitBlock} onClick={() => { const then = leaving.then; setLeaving(null); submit(false, then); }}>
-            {draft.amplifies ? "提交审批后继续" : "保存并立即生效"}
-          </Button>
-        </>}>
-          <p>已改 {draft.changed.length} 项还没提交。放弃后这些改动不保留。</p>
-        </Modal>
-      )}
+      {/* 离开确认用共用框，叠在抽屉上（OP-29、CP-69）；保存沿原来的提交路径，成功后再继续。 */}
+      <LeaveDialog guard={{ asking: !!leaving && !!draft, stay: () => setLeaving(null),
+        discard: () => { const then = leaving?.then; setLeaving(null); setEditing(null); then?.(); }, startSave: () => () => {} }}
+        intent={leaving?.intent} saveName={draft?.amplifies ? "提交审批后继续" : "保存并立即生效"} saveBlocked={draft?.submitBlock}
+        onSave={() => { const then = leaving?.then; setLeaving(null); submit(false, then); }} />
       {releaseModal}
     </>
   );

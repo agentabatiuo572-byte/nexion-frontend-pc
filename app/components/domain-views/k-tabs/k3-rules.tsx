@@ -1,6 +1,7 @@
 "use client";
 
 import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -717,7 +718,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState<{ resume?: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ resume?: () => void; intent?: LeaveIntent } | null>(null);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   useEffect(() => {
     let live = true;
@@ -742,7 +743,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const changed = draft.kind === "create" ? hasDraftChanges : condition !== buildK3Condition(k3KindFromDimension(dimension), originalValue)
     || actionFromBusinessValue(value) !== rule!.action || priorityFromBusinessValue(value) !== rule!.priority;
   const dirty = hasDraftChanges || reason.length > 0;
-  useNavigationLeaveGuard(dirty, ({ resume }) => setLeaving({ resume }), {
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ resume, intent }), {
     allowOverModal: () => !leaving && !busy && !pending,
   });
   const close = () => leaving ? setLeaving(null) : pending || !dirty ? onClose() : setLeaving({});
@@ -759,12 +760,14 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
       if (cause instanceof K1RequestError && cause.status === 409 && isExplicitRejection(cause)) setConflict(true);
     } finally { setBusy(false); }
   };
-  return <Modal title={leaving ? "放弃未保存的规则改动" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
+  // 编辑框是弹窗，离开确认不叠第二层，在框里换成和共用离开框一样的说法和排法（PG-38、OP-29、CP-69）。
+  const leaveRefresh = leaving?.intent === "refresh";
+  return <Modal title={leaving ? "有未保存的修改" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={leaving ? ShieldCheck : SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
     sub={!leaving && <StatusTag tone={draft.kind === "create" || rule?.state !== "active" ? "neutral" : "progress"} filled>{draft.kind === "create" ? "保存为草稿" : rule?.state === "active" ? "直接生效" : "保持当前状态"}</StatusTag>}
     onClose={close}
-    footer={leaving ? <><Button disabled={busy} onClick={() => setLeaving(null)}>继续编辑</Button><Button disabled={busy} onClick={discard}>放弃改动并返回</Button><Button variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿后继续" : "保存修改后继续"}</Button></>
+    footer={leaving ? <><Button className="rd-leave-discard" variant="danger-outline" disabled={busy} onClick={discard}>{leaveRefresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button><Button disabled={busy} onClick={() => setLeaving(null)}>继续编辑</Button><Button variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => void save()}>{draft.kind === "create" || rule?.state === "draft" ? "保存草稿后继续" : rule?.state === "active" ? "保存并立即生效" : "保存修改后继续"}</Button></>
       : <TipSide side="top"><Button disabled={busy} onClick={close}>取消</Button><Button variant="primary" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿" : "保存规则修改"}</Button></TipSide>}>
-    {leaving ? <p>这次填写的条件和操作理由还没有保存。可以继续编辑、放弃改动，或沿原提交路径保存。</p> : <div className="k3-editor-content">
+    {leaving ? <><p>{leaveRefresh ? "刷新后这次的修改不会保留。" : "离开后这次的修改不会保留。"}</p>{disabledReason && <Notice tone="warn">现在不能保存：{disabledReason.replace(/[。.]$/, "")}。</Notice>}</> : <div className="k3-editor-content">
       {draft.kind === "create" ? <Facts><Fact k="规则类型">{dimension}</Fact><Fact k="拟建条件">{condition ? conditionDisplay(condition) : "待填写条件"}</Fact><Fact k="命中处置">{value.action}</Fact><Fact k="优先级">{value.priority}</Fact></Facts>
         : <><Facts><Fact k="规则">{rule!.ruleId}</Fact><Fact k="维度 / 版本">{dimensionLabel(rule!.dimension)} / v{rule!.version}</Fact></Facts><DiffList emptyNote="" rows={[
           { key: "condition", label: "条件", before: conditionCopy(rule!), after: condition ? conditionCopy({ dimension, conditionText: condition }) : "待填写条件" }, { key: "action", label: "命中处置", before: ACTION_LABELS[rule!.action], after: value.action }, { key: "priority", label: "优先级", before: String(rule!.priority), after: value.priority },

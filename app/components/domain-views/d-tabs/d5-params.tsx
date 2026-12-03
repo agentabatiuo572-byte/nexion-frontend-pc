@@ -20,7 +20,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { fmtConfigPct } from "@/lib/format";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, Zap, type LucideIcon } from "lucide-react";
 import {
   BlockState,
   Button,
@@ -38,7 +38,6 @@ import {
   Fold,
   InlineRetry,
   KeepText,
-  Modal,
   Notice,
   NumberInput,
   PageHeader,
@@ -1571,12 +1570,9 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
 
       <LeaveDialog guard={leave} saveName={evaluation?.loosens ? "提交审批后继续" : "保存并立即生效"}
         saveBlocked={submitBlock || undefined} onSave={confirmEdit} />
-      {leaveAsk && (
-        <Modal title="有未保存的修改" icon={ShieldCheck} onClose={() => setLeaveAsk(false)} footer={<>
-          <Button onClick={() => setLeaveAsk(false)}>继续编辑</Button>
-          <Button variant="danger-outline" onClick={() => { const then = leaveAsk; closeDrawer(); if (then === "refresh") reloadAll(); }}>{leaveAsk === "refresh" ? "放弃改动并刷新" : "放弃改动"}</Button>
-        </>}><p>{leaveAsk === "refresh" ? "刷新会读最新的值，这次填的内容不会保留。" : "关掉后这次填的内容不会保留。"}</p></Modal>
-      )}
+      {/* 抽屉的关闭和页头刷新：同一个离开框，只问放弃还是继续（OP-29、CP-69）。 */}
+      <LeaveDialog guard={{ asking: !!leaveAsk, stay: () => setLeaveAsk(false), startSave: () => () => {},
+        discard: () => { const then = leaveAsk; closeDrawer(); if (then === "refresh") reloadAll(); } }} intent={leaveAsk === "refresh" ? "refresh" : "leave"} />
       {releaseModal}
     </>
   );
