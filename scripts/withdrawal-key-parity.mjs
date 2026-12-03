@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * D2 提现字段契约门。从 PC 请求和解码代码取字段名，在每张 PRD 面
- * 核对单笔主键、批量入参以及逐笔冲突的标识和原因。整棵非快照文档树
+ * D2 提现字段契约门。核对后端、PC 实际收发字段和每张 PRD 面的
+ * 单笔主键、批量入参及逐笔冲突标识和原因。整棵非快照文档树
  * 的错名仍逐处检查，允许有明确语境的兼容字段和旧名说明。
  *
  * 用法:node scripts/withdrawal-key-parity.mjs
@@ -9,7 +9,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveNexionPrdRoot } from "./lib/nexion-workspace-paths.mjs";
+import ts from "typescript";
+import { resolveNexionBackendRoot, resolveNexionPrdRoot } from "./lib/nexion-workspace-paths.mjs";
+import { stripComments } from "./lib/strip-comments.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ADMIN_ROOT = path.resolve(HERE, "..");
@@ -19,55 +21,303 @@ const D_CLIENT = path.resolve(
     || path.join(ADMIN_ROOT, "lib", "admin", "d-client.ts"),
 );
 
-let PRD_ROOT;
+let PRD_ROOT, BACKEND_ROOT;
 try {
   PRD_ROOT = resolveNexionPrdRoot({ adminRoot: ADMIN_ROOT });
+  BACKEND_ROOT = resolveNexionBackendRoot({ adminRoot: ADMIN_ROOT });
 } catch (e) {
-  // 缺工作区文档面 = 判据无法执行。verify 用这句话的特征把本齿标成 SKIPPED 并继续
-  //(不是放宽:跳过会进收尾台账,且退出码非零 —— 单跑时它就是失败)。
+  // verify uses the resolver diagnostics to identify a missing checkout.
   console.error(`❌ ${e.message}`);
   process.exit(1);
 }
 
 const fail = [];
-const client = fs.readFileSync(D_CLIENT, "utf8");
-
-function interfaceBody(name) {
-  return client.match(new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
-}
-
-// 单笔地址、响应载荷、批量请求体和冲突解码分别核对。带 withdrawal 前缀
-// 的其他字段与内部 id 都不能替代实际用来寻址的单号。
-const detail = client.match(
-  /export async function fetchD2WithdrawalDetail\((\w+):\s*string\)[\s\S]{0,240}?`\/withdrawals\/\$\{encodeURIComponent\((\w+)\)\}`/,
-);
-const KEY = detail && detail[1] === detail[2] ? detail[1] : null;
-const reviewKey = client.match(
-  /export async function reviewD2Withdrawal\([\s\S]*?\n\)\s*\{\s*const response = await apiRequest<unknown>\("finance",\s*`\/withdrawals\/\$\{encodeURIComponent\((\w+)\)\}\/review`/,
-)?.[1];
-const batch = client.match(/export async function reviewD2WithdrawalsBatch\(([\s\S]*?)\)\s*\{([\s\S]*?)\n\}/);
-const BATCH_PARAM = batch?.[1].match(/\b(withdrawal\w*)\s*:\s*string\[\]/)?.[1];
-const batchBody = batch?.[2].match(/"\/withdrawals\/batch"[\s\S]*?body:\s*JSON\.stringify\(\{([^}]*)\}\)/)?.[1];
-const conflictShape = interfaceBody("D2BatchResult").match(/\bconflicts:\s*Array<\{([^}]*)\}>/)?.[1] ?? "";
-const conflictFields = new Set([...conflictShape.matchAll(/(\w+)\s*:\s*string\b/g)].map(([, field]) => field));
-const CONFLICT_MEMBER = [...conflictFields].find(field => field.startsWith("withdrawal"));
+const KEY = "withdrawalNo";
+const BATCH_PARAM = "withdrawalIds";
+const CONFLICT_MEMBER = "withdrawalId";
 const CONFLICT_REASON = "reason";
-const conflictDecoder = batch?.[2].match(/conflicts:\s*row\.conflicts\.map\([\s\S]*?return\s*\{([^}]*)\}/)?.[1] ?? "";
-const decodedFields = new Set([...conflictDecoder.matchAll(/(\w+)\s*:\s*d2String\(conflict\.(\w+),/g)]
-  .filter(([, field, source]) => field === source).map(([, field]) => field));
-
-const d2Fields = new Set([...interfaceBody("D2Withdrawal").matchAll(/^\s*(\w+)\s*:\s*string\b/gm)]
-  .map(([, field]) => field));
-if (!KEY || KEY !== reviewKey || !d2Fields.has(KEY)
-  || !BATCH_PARAM || !batchBody?.split(",").some(field => field.trim() === BATCH_PARAM)
-  || !CONFLICT_MEMBER || !conflictFields.has(CONFLICT_REASON)
-  || !decodedFields.has(CONFLICT_MEMBER) || !decodedFields.has(CONFLICT_REASON)) {
-  console.error("❌ D2 实现契约核对失败:无法确认单笔寻址和详情字段、批量请求字段或逐笔冲突解码");
-  console.error(`   单笔详情 ${KEY} / 审核 ${reviewKey} / 批量 ${BATCH_PARAM} / 冲突 ${[...conflictFields].join(", ")}`
-    + ` / 实际解码 ${[...decodedFields].join(", ")}`);
-  process.exit(1);
-}
 const CONFLICT_FIELDS = new Set([CONFLICT_MEMBER, CONFLICT_REASON]);
+const D_CLIENT_REL = path.relative(ADMIN_ROOT, D_CLIENT);
+const RECEIPT_CLIENT_REL = "lib/admin/e-command-investigation.ts";
+const BE_PACKAGE = path.join(BACKEND_ROOT, "src/main/java/ffdd/opsconsole");
+
+function readBackend(file) {
+  return stripComments(fs.readFileSync(path.join(BE_PACKAGE, file), "utf8"));
+}
+
+function check(condition, source, message) {
+  if (!condition) fail.push(`${source} ${message}`);
+}
+
+function sameFields(actual, expected) {
+  return actual.length === expected.size && actual.every(name => expected.has(name))
+    && new Set(actual).size === expected.size;
+}
+
+function readTs(file) {
+  return ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+}
+
+function findNodes(root, matches) {
+  const results = [];
+  function visit(node) {
+    if (matches(node)) results.push(node);
+    ts.forEachChild(node, visit);
+  }
+  if (root) visit(root);
+  return results;
+}
+
+const one = (nodes) => nodes.length === 1 ? nodes[0] : undefined;
+const identifier = (node) => node && ts.isIdentifier(node) ? node.text : undefined;
+const literal = (node) => node && ts.isStringLiteralLike(node) ? node.text : undefined;
+const nameOf = (node) => node && ts.isComputedPropertyName(node)
+  ? literal(node.expression) : identifier(node) ?? literal(node);
+const functionNamed = (source, name) => source.statements.find(node => ts.isFunctionDeclaration(node) && identifier(node.name) === name);
+const callNamed = (root, name) => one(findNodes(root, node => ts.isCallExpression(node) && identifier(node.expression) === name));
+
+function member(node) {
+  if (node && ts.isPropertyAccessExpression(node)) return { receiver: node.expression, name: node.name.text };
+  if (node && ts.isElementAccessExpression(node)) return { receiver: node.expression, name: literal(node.argumentExpression) };
+  return {};
+}
+
+function callMember(root, receiverName, method) {
+  return one(findNodes(root, node => {
+    if (!ts.isCallExpression(node)) return false;
+    const access = member(node.expression);
+    return access.name === method && identifier(access.receiver) === receiverName;
+  }));
+}
+
+function objectValue(node, key) {
+  if (!node || !ts.isObjectLiteralExpression(node)) return;
+  const property = one(node.properties.filter(item => nameOf(item.name) === key));
+  if (property && ts.isPropertyAssignment(property)) return property.initializer;
+  if (property && ts.isShorthandPropertyAssignment(property)) return property.name;
+}
+
+function returnedValue(body) {
+  if (!body || !ts.isBlock(body)) return body;
+  return one(body.statements.filter(ts.isReturnStatement))?.expression;
+}
+
+function boundResult(call) {
+  const parent = call?.parent;
+  const consumer = parent && ts.isAwaitExpression(parent) ? parent.parent : undefined;
+  return consumer && ts.isVariableDeclaration(consumer) ? identifier(consumer.name) : undefined;
+}
+
+function decodedString(node, receiverName) {
+  if (!node || !ts.isCallExpression(node) || identifier(node.expression) !== "d2String") return;
+  const access = member(node.arguments[0]);
+  if (receiverName && identifier(access.receiver) === receiverName) return access.name;
+}
+
+function requestRoute(request, fn, prefix) {
+  const base = literal(request?.arguments[0]);
+  const url = request?.arguments[1];
+  if (!base || !url || !prefix) return;
+  if (ts.isStringLiteralLike(url)) return prefix + base + url.text;
+  if (!ts.isTemplateExpression(url) || url.templateSpans.length !== 1) return;
+  const [span] = url.templateSpans;
+  const encoder = span.expression;
+  const target = fn?.parameters[0]?.name;
+  if (!ts.isCallExpression(encoder) || identifier(encoder.expression) !== "encodeURIComponent"
+    || !identifier(target) || identifier(encoder.arguments[0]) !== identifier(target)) return;
+  return prefix + base + url.head.text + "{key}" + span.literal.text;
+}
+
+function javaMethod(code, name) {
+  return code.match(new RegExp(`^    (?:public|private) [^\\n]+\\b${name}\\s*\\(([\\s\\S]*?)^    \\}`, "m"))?.[1] ?? "";
+}
+
+function javaRecordFields(code, recordName, type) {
+  const header = code.match(new RegExp(`\\brecord ${recordName}\\s*\\(([\\s\\S]*?)\\)\\s*\\{`))?.[1] ?? "";
+  return [...header.matchAll(new RegExp(
+    `(?:^|,)\\s*(?:@JsonProperty\\(\\s*(?:value\\s*=\\s*)?"(\\w+)"\\s*\\)\\s*)?${type}\\s+(\\w+)\\s*(?=,|$)`, "g",
+  ))].map(([, wireName, localName]) => ({ wireName: wireName ?? localName, localName }));
+}
+
+function javaRoute(controller, method, verb, single = false) {
+  // Nearest Spring mapping on the specific controller method. A renamed Java
+  // parameter may still bind the same path variable via an explicit annotation.
+  const mappings = [...controller.matchAll(/@(Get|Post|Put|Patch|Delete)Mapping\("([^"]+)"\)([\s\S]*?)(?=@(?:Get|Post|Put|Patch|Delete)Mapping|$)/g)];
+  const mapping = mappings.find(([, , , body]) => javaMethod(body, method));
+  if (!mapping || mapping[1] !== verb) return;
+  const [, , route, methodCode] = mapping;
+  if (!single) return route;
+  const placeholder = /\{(\w+)\}/.exec(route)?.[1];
+  const binding = javaMethod(methodCode, method).match(/@PathVariable\s*(?:\(\s*(?:(?:name|value)\s*=\s*)?"(\w+)"\s*\)\s*)?String\s+(\w+)/);
+  if (placeholder && placeholder === (binding?.[1] ?? binding?.[2])) return route.replace(`{${placeholder}}`, "{key}");
+}
+
+function conflictWriters(code, receiver) {
+  if (!receiver) return [];
+  return [...code.matchAll(new RegExp(`\\b${receiver}\\.add\\(\\s*Map\\.of\\(([\\s\\S]*?)\\)\\s*\\);\\s*`, "g"))]
+    .map(([, args]) => args.split(",").map(arg => arg.trim()));
+}
+
+const controllerRel = "finance/web/OpsFinanceController.java";
+const orderViewRel = "finance/domain/WithdrawalOrderView.java";
+const detailViewRel = "finance/dto/WithdrawalReviewView.java";
+const batchDtoRel = "finance/dto/WithdrawalBatchReviewRequest.java";
+const financeRel = "finance/application/OpsFinanceService.java";
+const investigationRel = "shared/idempotency/AdminCommandInvestigationService.java";
+const controller = readBackend(controllerRel);
+const bePrefix = readBackend("common/api/OpsAdminApi.java").match(/\bADMIN_PREFIX\s*=\s*"([^"]+)"/)?.[1];
+const beBase = controller.match(/@RequestMapping\(OpsAdminApi\.ADMIN_PREFIX\s*\+\s*"([^"]+)"\)/)?.[1];
+const beDetailPath = javaRoute(controller, "withdrawalDetail", "Get", true);
+const beReviewPath = javaRoute(controller, "reviewWithdrawal", "Post", true);
+const beBatchPath = javaRoute(controller, "reviewWithdrawalsBatch", "Post");
+const beRoute = (route) => bePrefix && beBase && route ? bePrefix + beBase + route : undefined;
+check(beRoute(beDetailPath) && beRoute(beReviewPath) && beRoute(beBatchPath), controllerRel,
+  "缺少实际 D2 单笔详情 GET、审核 POST 或批量 POST 绑定");
+
+const beOrderFields = javaRecordFields(readBackend(orderViewRel), "WithdrawalOrderView", "String");
+const beDetailFields = readBackend(detailViewRel).match(/record WithdrawalReviewView\s*\(([\s\S]*?)\)\s*\{/m)?.[1] ?? "";
+check(one(beOrderFields.filter(field => field.wireName === KEY))
+  && /(?:^|,)\s*@JsonUnwrapped\s+WithdrawalOrderView\s+\w+/.test(beDetailFields)
+  && /ApiResult<WithdrawalReviewView>\s+withdrawalDetail\(/.test(controller)
+  && /ApiResult<WithdrawalOrderView>\s+reviewWithdrawal\(/.test(controller), orderViewRel,
+  `和 ${detailViewRel} 必须在 D2 单笔回包顶层输出 ${KEY}`);
+
+const beBatchArray = one(javaRecordFields(readBackend(batchDtoRel), "WithdrawalBatchReviewRequest", "List\\s*<\\s*String\\s*>"));
+const finance = readBackend(financeRel);
+check(beBatchArray?.wireName === BATCH_PARAM
+  && new RegExp(`\\bWithdrawalBatchReviewRequest\\s+(\\w+)\\)\\s*\\{[\\s\\S]*?\\1\\.${beBatchArray.localName}\\(\\)\\.stream\\(`)
+  .test(javaMethod(finance, "reviewWithdrawalsBatch"))
+  && /@RequestBody(?:\([^)]*\))?\s+WithdrawalBatchReviewRequest\s+\w+/.test(javaMethod(controller, "reviewWithdrawalsBatch")), batchDtoRel,
+  `和批量控制器、执行入口必须按 ${BATCH_PARAM} 接收提现单号数组`);
+
+const beBatchResult = javaMethod(finance, "executeD2Batch");
+const conflictCollection = beBatchResult.match(/\b\w+\.put\("conflicts",\s*(\w+)\);/)?.[1];
+const batchWriters = conflictWriters(beBatchResult, conflictCollection);
+check(batchWriters.length && batchWriters.every(args =>
+  args.length === CONFLICT_FIELDS.size * 2
+  && sameFields(args.filter((_, i) => i % 2 === 0).map(arg => /^"(\w+)"$/.exec(arg)?.[1]), CONFLICT_FIELDS)),
+  financeRel, `D2 批量回包 conflicts 的每处输出必须包含 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}`);
+
+const investigation = readBackend(investigationRel);
+const beProjection = javaMethod(investigation, "batchSplit");
+const projectionCollection = beProjection.match(/\b\w+\.put\("conflicts",\s*(\w+)\);/)?.[1];
+const projectionWriters = conflictWriters(beProjection, projectionCollection);
+const projectionItem = beProjection.match(/for\s*\(var\s+(\w+)\s*:\s*\w+\.path\("conflicts"\)\)/)?.[1];
+check(/record Receipt\([\s\S]*?Map<String,\s*Object>\s+batch\s*,/.test(investigation)
+  && /\bbatchSplit\(/.test(javaMethod(investigation, "receipt"))
+  && projectionItem && projectionWriters.length && projectionWriters.every(args => {
+    const fields = args.filter((_, i) => i % 2 === 0).map(arg => /^"(\w+)"$/.exec(arg)?.[1]);
+    return args.length === CONFLICT_FIELDS.size * 2 && sameFields(fields, CONFLICT_FIELDS)
+      && fields.every((field, i) => args[i * 2 + 1] === `${projectionItem}.path("${field}").asText()`);
+  }), investigationRel, `D2 原命令回执批量冲突投影必须同名读写 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}`);
+
+const client = readTs(D_CLIENT);
+const detailFn = functionNamed(client, "fetchD2WithdrawalDetail");
+const reviewFn = functionNamed(client, "reviewD2Withdrawal");
+const batchFn = functionNamed(client, "reviewD2WithdrawalsBatch");
+const pcDetail = callNamed(detailFn, "apiRequest");
+const pcReview = callNamed(reviewFn, "apiRequest");
+const pcBatch = callNamed(batchFn, "apiRequest");
+
+const transport = functionNamed(client, "apiRequest");
+const sender = one(findNodes(transport, node => ts.isVariableDeclaration(node)
+  && node.initializer && ts.isConditionalExpression(node.initializer)
+  && identifier(node.initializer.whenTrue) === "fetchAdminReadWithLocalAuth"
+  && identifier(node.initializer.whenFalse) === "guardedFetch"));
+const senderName = identifier(sender?.name);
+const sendUrl = senderName ? callNamed(transport, senderName)?.arguments[0] : undefined;
+const routingParams = transport?.parameters.slice(0, 2).map(param => identifier(param.name));
+const pcPrefix = sendUrl && ts.isTemplateExpression(sendUrl) && sendUrl.templateSpans.length === 2
+  && sendUrl.templateSpans.every((span, i) => identifier(span.expression) === routingParams[i] && span.literal.text === "")
+  ? sendUrl.head.text : undefined;
+for (const [fn, call, expectedVerb, backendPath] of [
+  [detailFn, pcDetail, "GET", beRoute(beDetailPath)],
+  [reviewFn, pcReview, "POST", beRoute(beReviewPath)],
+  [batchFn, pcBatch, "POST", beRoute(beBatchPath)],
+]) {
+  const route = requestRoute(call, fn, pcPrefix);
+  const options = call?.arguments[2];
+  const method = options ? literal(objectValue(options, "method")) : "GET";
+  check(route && route === backendPath && method === expectedVerb, D_CLIENT_REL,
+    `${fn?.name?.text ?? "D2 请求"} 路径或方法不符后端：PC ${method ?? "无法识别"} ${route ?? "无法识别"}，后端 ${expectedVerb} ${backendPath ?? "无法识别"}`);
+}
+
+const normalizer = functionNamed(client, "normalizeWithdrawal");
+const resultName = identifier(returnedValue(normalizer?.body));
+const result = resultName && one(findNodes(normalizer,
+  node => ts.isVariableDeclaration(node) && identifier(node.name) === resultName))?.initializer;
+const withdrawalRow = boundDecoderInput(normalizer, identifier(normalizer?.parameters[0]?.name));
+const observedKey = decodedString(objectValue(result, KEY), withdrawalRow);
+check(observedKey === KEY, D_CLIENT_REL,
+  `normalizeWithdrawal 单笔回包应读取 ${KEY}，当前读取 ${observedKey ?? "无法识别"}`);
+const detailDecoder = callNamed(detailFn, "normalizeWithdrawal")?.arguments[0];
+const reviewDecoder = callNamed(reviewFn, "normalizeWithdrawal")?.arguments[0];
+check(detailDecoder && ts.isAwaitExpression(detailDecoder) && detailDecoder.expression === pcDetail
+  && boundResult(pcReview) && identifier(reviewDecoder) === boundResult(pcReview), D_CLIENT_REL,
+  "单笔详情及审核回包必须经过 normalizeWithdrawal");
+
+function boundDecoderInput(root, inputName) {
+  if (!inputName) return;
+  const call = one(findNodes(root, node => ts.isCallExpression(node) && identifier(node.expression) === "d2Object"
+    && identifier(node.arguments[0]) === inputName && ts.isVariableDeclaration(node.parent)));
+  return identifier(call?.parent.name);
+}
+
+const jsonBody = objectValue(pcBatch?.arguments[2], "body");
+const serializer = jsonBody && ts.isCallExpression(jsonBody) ? member(jsonBody.expression) : {};
+const batchBody = serializer.name === "stringify" && identifier(serializer.receiver) === "JSON"
+  ? jsonBody.arguments[0] : undefined;
+const serializedArray = identifier(objectValue(batchBody, BATCH_PARAM));
+const arrayParameter = one(batchFn?.parameters.filter(param => param.type && ts.isArrayTypeNode(param.type)
+  && param.type.elementType.kind === ts.SyntaxKind.StringKeyword) ?? []);
+check(serializedArray && serializedArray === identifier(arrayParameter?.name), D_CLIENT_REL,
+  `reviewD2WithdrawalsBatch 必须将提现单号数组序列化为 ${BATCH_PARAM}`);
+
+const batchDecoder = callNamed(batchFn, "readWriteResult")?.arguments[1];
+const batchReturn = batchDecoder && ts.isArrowFunction(batchDecoder) ? returnedValue(batchDecoder.body) : undefined;
+const pcBatchRow = boundDecoderInput(batchDecoder, boundResult(pcBatch));
+const normalConflicts = objectValue(batchReturn, "conflicts");
+const mapAccess = normalConflicts && ts.isCallExpression(normalConflicts) ? member(normalConflicts.expression) : {};
+const conflictArray = member(mapAccess.receiver);
+const decodeConflict = mapAccess.name === "map" && conflictArray.name === "conflicts"
+  && pcBatchRow && identifier(conflictArray.receiver) === pcBatchRow ? normalConflicts.arguments[0] : undefined;
+const conflictResult = decodeConflict && ts.isArrowFunction(decodeConflict) ? returnedValue(decodeConflict.body) : undefined;
+const conflictRow = boundDecoderInput(decodeConflict, identifier(decodeConflict?.parameters[0]?.name));
+for (const field of CONFLICT_FIELDS) {
+  const observed = decodedString(objectValue(conflictResult, field), conflictRow);
+  check(observed === field, D_CLIENT_REL,
+    `reviewD2WithdrawalsBatch 的 conflicts 回包应读取 ${field}，当前读取 ${observed ?? "无法识别"}`);
+}
+
+const receiptClient = readTs(path.join(ADMIN_ROOT, RECEIPT_CLIENT_REL));
+const receipt = functionNamed(receiptClient, "parseReceipt");
+const receiptValue = identifier(receipt?.parameters[0]?.name);
+const receiptRow = one(findNodes(receipt, node => ts.isVariableDeclaration(node) && node.initializer
+  && ts.isAsExpression(node.initializer) && identifier(node.initializer.expression) === receiptValue));
+const receiptRowName = identifier(receiptRow?.name);
+const batchProperty = one(findNodes(receipt, node => ts.isVariableDeclaration(node)
+  && node.initializer && ts.isAsExpression(node.initializer) && member(node.initializer.expression).name === "batch"
+  && receiptRowName && identifier(member(node.initializer.expression).receiver) === receiptRowName));
+const batchName = identifier(batchProperty?.name);
+const pcProjectionArray = findNodes(receipt, node => {
+  if (!batchName || !ts.isCallExpression(node)) return false;
+  const method = member(node.expression);
+  const list = member(method.receiver);
+  return list.name === "conflicts" && identifier(list.receiver) === batchName
+    && ["some", "map"].includes(method.name);
+});
+const guard = one(pcProjectionArray.filter(call => member(call.expression).name === "some"))?.arguments[0];
+const mapper = one(pcProjectionArray.filter(call => member(call.expression).name === "map"))?.arguments[0];
+const guardItem = guard && ts.isArrowFunction(guard) ? identifier(guard.parameters[0]?.name) : undefined;
+const trimmedFields = findNodes(guard, node => ts.isCallExpression(node) && member(node.expression).name === "trim")
+  .map(call => member(member(call.expression).receiver)).filter(access => identifier(access.receiver) === guardItem).map(access => access.name);
+const checkedTypes = findNodes(guard, node => ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken
+  && ts.isTypeOfExpression(node.left) && literal(node.right) === "string")
+  .map(node => member(node.left.expression)).filter(access => identifier(access.receiver) === guardItem).map(access => access.name);
+const mappedReceiptKey = mapper && ts.isArrowFunction(mapper) ? member(returnedValue(mapper.body)) : {};
+check(batchProperty && guardItem && sameFields(checkedTypes, CONFLICT_FIELDS) && sameFields(trimmedFields, CONFLICT_FIELDS)
+  && mappedReceiptKey.name === CONFLICT_MEMBER && identifier(mappedReceiptKey.receiver) === identifier(mapper.parameters[0]?.name),
+  RECEIPT_CLIENT_REL, `parseReceipt 的 batch.conflicts 必须校验 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}，并按 ${CONFLICT_MEMBER} 核对批次成员`);
 
 /**
  * 主键族 = 三个真名的后缀 + 各自的单复数近似拼写。
@@ -115,7 +365,7 @@ if (probeGood !== "key" || probeBad !== null) {
  * 逐处核对批量入参的数组形状与冲突对象的成员名。
  * 🔴 只靠 token 分类不够:把 `conflicts[].withdrawalId` 改成 `conflicts[].withdrawalNo`,
  *   token 变成主键真名就被放行了 —— 而它恰恰是错的(那是批量端点自有真名)。所以这两个
- *   形状单独按**结构**抓出来逐个比对,名字同样派生自 d-client.ts。
+ *   形状单独按**结构**抓出来逐个比对。
  */
 const CONFLICT_SHAPE = /conflicts\[\]\.([A-Za-z0-9_]+)/g;
 const ARRAY_PARAM_SHAPE = /(withdrawal[A-Za-z0-9]*)\s*:\s*\[\s*\]/g;
