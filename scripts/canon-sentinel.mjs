@@ -135,6 +135,15 @@ function expectPattern(id, source, pattern, details, evidence) {
   if (!ok) failures.push(`${id}: ${details}`);
 }
 
+function readWithdrawalMigration(file) {
+  const sql = readIfExists(path.join(BACKEND_ROOT, file));
+  if (sql === null) return null;
+  // Keep quoted text intact. Blank comments without joining tokens or changing line boundaries.
+  // MySQL treats two dashes as a comment only before whitespace or a control character.
+  const tokens = /'(?:\\[\s\S]|''|[^'\\])*'|"(?:\\[\s\S]|""|[^"\\])*"|`(?:``|[^`])*`|(\/\*[\s\S]*?(?:\*\/|$)|--(?=[\x00-\x20\x7f])[^\r\n]*)/g;
+  return sql.replace(tokens, (token, comment) => comment ? comment.replace(/[^\r\n]/g, " ") : token);
+}
+
 function pendingMigrationBody(id, source, file, pendingVariable) {
   const control = source?.match(/^INSERT INTO nx_schema_migration_state \(migration_key, phase\)\s+VALUES \('([^']+)', '([^']+)'\)\s+ON DUPLICATE KEY UPDATE migration_key = migration_key;\s+SELECT phase = '([^']+)' INTO @(\w+)\s+FROM nx_schema_migration_state\s+WHERE migration_key = '([^']+)' FOR UPDATE;/m);
   const [, insertedKey, initialPhase, guardPhase, variable, guardedKey] = control ?? [];
@@ -469,9 +478,9 @@ if (!uniPhase) {
   pushCheck(checks, "withdraw.backend.migrationOrder", ordered, migrationOrder, [startupPath]);
   if (!ordered) failures.push(`withdraw.backend.migrationOrder: ${migrationOrder}`);
 
-  const seed = readIfExists(path.join(BACKEND_ROOT, seedPath));
-  const revision = readIfExists(path.join(BACKEND_ROOT, revisionPath));
-  const launch = readIfExists(path.join(BACKEND_ROOT, launchPath));
+  const seed = readWithdrawalMigration(seedPath);
+  const revision = readWithdrawalMigration(revisionPath);
+  const launch = readWithdrawalMigration(launchPath);
   const revisionPending = pendingMigrationBody("withdraw.backend.lc2Pending", revision, revisionPath, "lc2_fin_pending");
   const afterRevisionSeed = requireSqlStep("withdraw.backend.d5RevisionSeed", revisionPending,
     /^INSERT INTO nx_config_item \(config_key, config_value, value_type, config_group, visibility, remark\)\s+SELECT 'withdrawal\.d5\.version', '\d+', 'NUMBER', 'wallet', 'ADMIN', '[^']*'\s+WHERE @lc2_fin_pending\s+ON DUPLICATE KEY UPDATE config_key = nx_config_item\.config_key;/m,
