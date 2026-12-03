@@ -47,6 +47,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { stripComments } from "./lib/strip-comments.mjs";
 import { resolveNexionAppRoot, resolveNexionBackendRoot } from "./lib/nexion-workspace-paths.mjs";
 
@@ -116,6 +117,62 @@ function interfaceKeys(source, name, label) {
   return keys;
 }
 
+function constantTruthiness(node) {
+  if (ts.isParenthesizedExpression(node)) return constantTruthiness(node.expression);
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true;
+  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) return false;
+  if (ts.isIdentifier(node) && node.text === "undefined") return false;
+  if (ts.isStringLiteralLike(node)) return node.text.length > 0;
+  if (ts.isNumericLiteral(node)) return Number(node.text) !== 0;
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    const operand = constantTruthiness(node.operand);
+    return operand === undefined ? undefined : !operand;
+  }
+  if (ts.isBinaryExpression(node)) {
+    const left = constantTruthiness(node.left);
+    const right = constantTruthiness(node.right);
+    if (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      if (left === false || right === false) return false;
+      if (left === true && right === true) return true;
+    }
+    if (node.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+      if (left === true || right === true) return true;
+      if (left === false && right === false) return false;
+    }
+  }
+  return undefined;
+}
+
+function introStatsMounts(source) {
+  const template = source.match(/^\s*<template\b[^>]*>([\s\S]*)<\/template>\s*<script\b/)?.[1] ?? "";
+  const ancestors = [];
+  const mounts = [];
+  // Walk this SFC's template tags, keeping quoted attributes and interpolated text intact.
+  const tag = /\{\{[\s\S]*?\}\}|<(\/?)([\w][\w.:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
+  for (const [token, closing, name, attributeText] of template.matchAll(tag)) {
+    if (!name) continue;
+    if (closing) {
+      const index = ancestors.findLastIndex(ancestor => ancestor.name === name);
+      if (index !== -1) ancestors.length = index;
+      continue;
+    }
+
+    const attributes = new Map();
+    for (const [, key, doubleQuoted, singleQuoted, unquoted] of attributeText.matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g)) {
+      attributes.set(key, doubleQuoted ?? singleQuoted ?? unquoted ?? "");
+    }
+    const blocked = ancestors.at(-1)?.blocked || ["v-if", "v-show"].some(directive => {
+      if (!attributes.has(directive)) return false;
+      const condition = ts.createSourceFile("condition.ts", `(${attributes.get(directive)})`, ts.ScriptTarget.Latest);
+      const [statement] = condition.statements;
+      return statement && ts.isExpressionStatement(statement) && constantTruthiness(statement.expression) === false;
+    });
+    if (name === "HomeDisplayStats" && !blocked) mounts.push(attributes);
+    if (!token.endsWith("/>")) ancestors.push({ name, blocked });
+  }
+  return mounts;
+}
+
 // ── 数据源 ───────────────────────────────────────────────────────────────
 const uniSource = read(UNI_TYPES, "前端类型文件");
 const adminSource = read(ADMIN_CLIENT, "后台 H9 client");
@@ -132,16 +189,17 @@ for (const key of HOME_DISPLAY_KEYS) {
 const homeService = read(path.join(BACKEND_ROOT, "src/main/java/ffdd/opsconsole/growth/application/HomeDisplayService.java"), "首页批次服务");
 for (const key of HOME_DISPLAY_KEYS) if (!homeService.includes(`"${key}"`)) failures.push(`A 首页批次服务未消费 ${key}`);
 const introPage = stripComments(read(path.join(APP_ROOT, "src/pages/onboarding/intro.vue"), "App 介绍页"), { html: true });
+const introMounts = introStatsMounts(introPage);
 const homeComponent = stripComments(read(path.join(APP_ROOT, "src/components/home/home-display-stats.vue"), "首页数字组件"), { html: true });
 const homeReader = stripComments(read(path.join(APP_ROOT, "src/composables/use-home-display.ts"), "首页共享批次读数"));
 if (!/import HomeDisplayStats from "@\/components\/home\/home-display-stats\.vue"/.test(introPage)
-  || !/<HomeDisplayStats\s/.test(introPage)
   || !/import \{ useHomeDisplay \} from "@\/composables\/use-home-display"/.test(homeComponent)
   || !/value\.online\b/.test(homeComponent) || !/value\.paid\b/.test(homeComponent)
   || !/fetch:\s*async\s*\(\)\s*=>\s*parseHomeDisplayBatch\(await apiClient\.request\(\{\s*path:\s*"\/api\/config\/home-display"/.test(homeReader)) {
   failures.push("A App 介绍页数字未接入 /api/config/home-display 共享批次");
 }
-if (!/<HomeDisplayStats\b[^<>]*\s:active\s*=\s*"statsActive"/.test(introPage)
+if (introMounts.length === 0) failures.push("A App 介绍页 HomeDisplayStats 在模板中不可渲染，检查组件及外层的 v-if / v-show");
+else if (!introMounts.some(attributes => (attributes.get(":active") ?? attributes.get("v-bind:active"))?.trim() === "statsActive")
   || !/import\s*\{\s*onShow\s*,\s*onHide\s*\}\s*from\s*"@dcloudio\/uni-app"/.test(introPage)
   || !/const\s+statsActive\s*=\s*ref\(\s*true\s*\)/.test(introPage)
   || !/onShow\(\s*\(\)\s*=>\s*\{\s*statsActive\.value\s*=\s*true;?\s*\}\s*\)/.test(introPage)
