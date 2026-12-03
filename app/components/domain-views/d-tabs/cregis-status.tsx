@@ -1282,10 +1282,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                     sub={[waiting ? "有提案待复核" : undefined, network === "TRC20" ? "客户端未开放" : undefined].filter(Boolean).join(" · ") || undefined}
                     action={toD8} />;
                 })}
-                <ConfigRow name="全局链上出款总闸" note={payoutCapabilityText(data).replace(/。$/, "")} sub={pendingPayoutReason}
-                  value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
-                  action={toD8} />
               </ConfigList>}
+            <ConfigList label="全局链上出款总闸">
+              <ConfigRow name="全局链上出款总闸" note={payoutCapabilityText(data).replace(/。$/, "")} sub={pendingPayoutReason}
+                value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
+                action={toD8} />
+            </ConfigList>
             {switchCases.length > 0 && <Fold inset title="待复核申请" summary={`${switchCases.length} 个提案待复核`} alert defaultOpen>
               <Table label="待复核申请">
               <thead><tr><Th>提案</Th><Th>改成</Th><Th>发起理由</Th>{canManage && <Th sticky="end" align="right">操作</Th>}</tr></thead>
