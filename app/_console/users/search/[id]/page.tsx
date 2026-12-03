@@ -294,7 +294,9 @@ const shortTime = (value: unknown) => formatBusinessTimeCompact(value, "—");
 /** 抽屉里写到分钟，悬停看到秒，对账用。 */
 const detailTime = (value: unknown) => <span title={formatBusinessTimeFull(value, "") || undefined}>{shortTime(value)}</span>;
 const yesNo = (value: unknown, on = "是", off = "否") => value == null ? "—" : value ? on : off;
+// 客服入口叫客户，用户详情叫用户，和同页其他文字一致（TX-03）。
 const CUSTOMER_READ_DENIED = "你没有查看这位客户的权限";
+const USER_READ_DENIED = "你没有查看这个用户的权限";
 
 function sectionFailed(section: User360Section | null | undefined) {
   return ["ERROR", "UNKNOWN", "UNAVAILABLE"].includes(asText(section?.sourceStatus, "READY").toUpperCase());
@@ -852,7 +854,7 @@ export default function UserDetailPage() {
   const denialMessage = useCallback((error: unknown) => {
     if (supportScope) return isSupportScopeDenial(error) ? CUSTOMER_READ_DENIED : null;
     if (!(error instanceof UsersRequestError)) return null;
-    if (isC1CustomerOutOfScope(error)) return CUSTOMER_READ_DENIED;
+    if (isC1CustomerOutOfScope(error)) return USER_READ_DENIED;
     return usersErrorStatus(error) === 403 ? displayAdminReadError(error) : null;
   }, [supportScope]);
 
@@ -995,7 +997,7 @@ export default function UserDetailPage() {
         if (!supportScope && isUsersRouteAbsent(error)) { setFundRead({ key: fundKey, absent: true }); return; }
         if (supportScope ? supportCustomerNotFound(error) : isC1CustomerOutOfScope(error)) {
           setFundRead(null);
-          denyRead(CUSTOMER_READ_DENIED);
+          denyRead(supportScope ? CUSTOMER_READ_DENIED : USER_READ_DENIED);
           return;
         }
         const status = error instanceof UsersRequestError ? usersErrorStatus(error)
@@ -1163,7 +1165,7 @@ export default function UserDetailPage() {
         if (!includeUnbound) { setIncludeUnbound(true); setPaymentPage(1); } else await loadPaymentMethods();
       } else if (command.kind === "rebind") await loadPaymentMethods();
       // 无权限页没有「重试」，被拒时只说现在看不了（复审 I01-403）。
-      else if (!await load() && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}。这个账号现在没有查看这位用户的权限，资料没有重新读取。` : `${text}。资料刷新失败，点「重试」重新读取后核对。`, tone: "warn" });
+      else if (!await load() && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}。这个账号现在没有查看${supportScope ? "这位客户" : "这个用户"}的权限，资料没有重新读取。` : `${text}。资料刷新失败，点「重试」重新读取后核对。`, tone: "warn" });
     } finally {
       setActionPending(null);
     }
@@ -2116,7 +2118,7 @@ export default function UserDetailPage() {
             const text = `通知 ${notificationEvidence.id} 已按投递事实校正时间，已读状态保持不变。`;
             setWriteResult({ key: readKey, text, tone: "ok" });
             void load().then(refreshed => {
-              if (!refreshed && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}这个账号现在没有查看这位用户的权限，资料没有重新读取。` : `${text}资料刷新失败，点「重试」重新读取后核对。`, tone: "warn" });
+              if (!refreshed && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}这个账号现在没有查看这个用户的权限，资料没有重新读取。` : `${text}资料刷新失败，点「重试」重新读取后核对。`, tone: "warn" });
             });
           }} onClose={() => { setNotificationEvidence(null); syncPending(); }} />
       )}
