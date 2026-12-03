@@ -25,23 +25,25 @@ const required = [
     ],
   },
   {
-    // A1-A06: choose a role, preview its permission changes, then confirm.
+    // A1-A06 (BUG-918): one confirmation — choose the role inside it, preview its permission changes, then submit.
     file: "app/components/domain-views/a-tabs/a1-accounts.tsx",
     snippets: [
-      "<RoleChangeModal key={",
-      "confirmRoleChange(roleTarget, picked)",
-      'openOperation({ kind: "role", account: op, picked }',
+      "confirmRoleChange(op, op.role)",
+      /edit: \{\s*kind: "select",\s*current: op\.role,/,
+      'openOperation((picked = "") => ({ kind: "role", account: op, picked })',
       'data-proof="role-perm-diff-confirm"',
       "permissionDiff",
     ],
   },
   {
-    file: "app/components/domain-views/a-tabs/a1-account-views.tsx",
+    // A1-A06 (BUG-918): the role picker lives in that confirmation; same-role blocks submit and shows no change.
+    file: "app/components/domain-views/a-tabs/a1-accounts.tsx",
+    label: "A1 改角色确认框里选角色",
     snippets: [
-      "const changed = picked !== account.role",
-      "value={picked} onChange={setPicked}",
-      "onNext(picked)",
-      'data-proof="role-perm-diff"',
+      'validate: (picked) => picked === op.role ? "先选一个新角色" : undefined,',
+      "options: allowedRoles.map((role) => role.key),",
+      "run: async (reason, picked) => {",
+      "const change = picked ? changes[picked] : undefined;",
     ],
   },
   {
