@@ -4,7 +4,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { KeyRound, LogOut, PencilLine, RefreshCw, ShieldCheck, ShieldPlus, ShieldUser, UserCog, UserMinus, UserPlus, Users, MonitorSmartphone, ClipboardCheck, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
-import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, Fold, Input, MoreMenu, Notice, PageHeader, Pager, Panel, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
+import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, MoreMenu, Notice, PageHeader, Pager, Panel, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
 import { readAdminSessionBaseline } from "@/lib/admin/session-baseline";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -29,7 +29,7 @@ import { fetchA8PermissionDetail } from "@/lib/admin/a8-client";
 import { groupPendingCommands, isQualificationPending, qualificationRecovery } from "@/lib/admin/support-group-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import type { ACtx, ActionConfirmReq } from "./types";
+import type { A4ActionConfirmReq, ACtx } from "./types";
 import { usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { pendingReplayReason, recoveryTitle } from "../recovery-panel";
 import { RETRY_EXPIRED_TEXT, type PendingRecoveryConclusion } from "@/lib/admin/pending-mutation-store";
@@ -39,7 +39,7 @@ import { A_APPROVAL_PERMISSION_NAMES } from "@/lib/admin/a-approval-names";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 import { SupportQualificationEditor, canManageSupportQualifications } from "../m-tabs/m1-group-management";
 import {
-  A1RecoveryNotice, AccountDetailDrawer, AccountListTime, AvatarRecoveryModal, EditAccountDrawer, NewAccountDrawer, PasswordResetDrawer, RoleChangeModal,
+  A1RecoveryNotice, AccountDetailDrawer, AccountListTime, AvatarRecoveryModal, EditAccountDrawer, NewAccountDrawer, PasswordResetDrawer,
   approvalTag, approverFacts, credentialStatusText, directTag, expiredTag, minuteText, operatorDisplayLabel, operatorDisplayName, approvalPendingTag,
   permSummary, roleName, unknownTag, zoneNote, isHighRiskCode, HIGH_RISK_EXPLAIN, PermGroups, type A1AccountAction, type A1RecoveryRow,
 } from "./a1-account-views";
@@ -141,6 +141,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const [perPage, setPerPage] = useState(10);
   const [naOpen, setNaOpen] = useState(false);
   const [accountOperations, setAccountOperations] = useState<A1Pending[]>([]);
+  const [firstSendKey, setFirstSendKey] = useState<string>();
   const reloadPending = () => setAccountOperations(a1PendingCommands.list().filter(r => r.actorId === useAdminAuth.getState().session?.adminId));
   useEffect(() => { setAccountOperations(a1PendingCommands.list().filter(r => r.actorId === currentAdminId)); }, [currentAdminId]);
   const pendingOperations = accountOperations.filter(record => !record.verifiedNotExecuted && !record.permissionVerificationPending);
@@ -165,14 +166,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const [editAccountTarget, setEditAccountTarget] = useState<A1Operator | null>(null);
   const [passwordReset, setPasswordReset] = useState<A1PasswordResetResult | null>(null);
   const [permissionDraft, setPermissionDraft] = useState({ code: "", name: "", path: "", type: "WRITE" as "READ" | "WRITE", amplifies: false });
-  // 以下只管界面：列表筛选、改角色的第一步、临时密码来自新建还是重置。
+  // 以下只管界面：列表筛选、临时密码来自新建还是重置。
   const [filter, setFilter] = useState<ListFilter>("all");
-  const [roleTarget, setRoleTarget] = useState<A1Operator | null>(null);
   const [passwordFromCreate, setPasswordFromCreate] = useState(false);
   const [recheckIntent, setRecheckIntent] = useState<A1Intent | null>(null);
   const needsRecheck = useRef(false);
   const [recoveredForm, setRecoveredForm] = useState<(Extract<A1Intent, { kind: "create" | "profile" }> & { commandKey: string }) | null>(null);
-  const [recoveredRole, setRecoveredRole] = useState<{ accountId: string; commandKey: string; picked: string }>();
   const roleFactsReady = useRef(false);
   const accountWriteInFlight = useRef(false);
   const businessRevision = useRef(0);
@@ -352,7 +351,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const recoveryStarted = () => {
     freshOverview.current = null;
     setOverviewReady(false);
-    setNaOpen(false); setEditAccountTarget(null); setRoleTarget(null); setDetailAccount(null);
+    setNaOpen(false); setEditAccountTarget(null); setDetailAccount(null);
   };
   const requireActor = (intent: A1Intent | null, writing: boolean, approval = false) => {
     const auth = useAdminAuth.getState(), session = auth.session;
@@ -502,6 +501,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     }
     if (!a1PendingCommands.isDurablyStored(record.fingerprint, record.commandKey)) throw new Error("A1_COMMAND_STORAGE_UNAVAILABLE");
     accountWriteInFlight.current = true;
+    if (!retry) setFirstSendKey(record.commandKey);
     setMutatingAction(record.request.kind === "proposal" ? record.request.input.action.replace(/ \(A1\)$/, "")
       : record.intent.kind === "create" ? "新建账号" : record.intent.kind === "password" ? "重置密码" : record.intent.kind === "session" ? "让这台设备下线" : "登记新权限");
     let result: Awaited<ReturnType<typeof sendA1Pending>>;
@@ -520,7 +520,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       reloadPending();
       if (isA1OutcomeUncertainError(error)) Object.assign(error, { confirmCopy: "结果未知，可能已经生效。原请求已保留，请查询原操作。" });
       throw error;
-    } finally { accountWriteInFlight.current = false; setMutatingAction(null); }
+    } finally {
+      accountWriteInFlight.current = false;
+      setMutatingAction(null);
+      if (!retry) setFirstSendKey(undefined);
+    }
     if (useAdminAuth.getState().session?.adminId !== record.actorId) throw new Error("A1_SESSION_CHANGED");
     if (result.kind === "proposal") {
       checkTicket(record, result.ticket);
@@ -578,7 +582,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     } });
     return "proposed" as const;
   };
-  const openOperation = (intent: A1Intent, spec: ActionConfirmReq) => {
+  // 改角色的新角色在确认框里选：intent 传函数时按提交时选的值生成，存下的原操作和以前一样（BUG-918）。
+  const openOperation = (intentFor: A1Intent | ((value?: string) => A1Intent), spec: A4ActionConfirmReq) => {
     const original = restoring.current;
     const snapshot = original?.snapshot ?? { roles, codes: permissionCodesByRole, permissionReady: permissionDiffReady, effectiveSupers };
     let saved = original;
@@ -602,6 +607,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           await executeOriginal(saved, true);
           return true;
         }
+        const intent = typeof intentFor === "function" ? intentFor(value) : intentFor;
         requireNewIntent(intent);
         submitting.current = { intent, snapshot, reason, businessValue };
         try { return await spec.run(reason, value, businessValue); }
@@ -622,62 +628,94 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     return { gained: [...after].filter((code) => !before.has(code)).length, lost: [...before].filter((code) => !after.has(code)).length };
   };
 
-  // 改角色第一步：在页面自己的框里选新角色、对照权限；第二步才打开确认框填理由。
-  const clearRoleEditor = () => {
-    setRoleTarget(null);
-    setRecoveredRole(undefined);
-  };
-
+  // 改角色一步完成（BUG-918）：点「改角色」直接打开确认框，框里选新角色（默认现在的角色），选了以后同框对照权限、填理由提交审批。
   const changeRole = (op: A1Operator) => {
     const blocked = changeRoleBlockReason(op);
     if (blocked) {
       toast(blocked);
       return;
     }
-    setRoleTarget(op);
+    confirmRoleChange(op, op.role);
   };
 
-  const confirmRoleChange = (op: A1Operator, picked: string) => {
+  const confirmRoleChange = (op: A1Operator, initialPicked: string) => {
     const viewRoles = restoring.current?.snapshot.roles ?? roles;
     const displayName = operatorDisplayName(op);
     const displayLabel = operatorDisplayLabel(op);
+    const currentName = roleName(viewRoles, op.role);
     const allowedRoles = governanceFrozen ? roleOptions.filter((role) => role.key === op.role || role.key === "super") : roleOptions;
-    const diff = gainLoss(op.role, picked);
-    const beforeCodes = new Set(codesOf(op.role)), afterCodes = new Set(codesOf(picked));
-    const gainedCodes = [...afterCodes].filter((code) => !beforeCodes.has(code)), lostCodes = [...beforeCodes].filter((code) => !afterCodes.has(code));
-    const riskyGained = gainedCodes.filter(isHighRiskCode).length;
-    openOperation({ kind: "role", account: op, picked }, { briefKind: "security",
+    // 打开时把每个能选的角色的增减算好：恢复原操作时 codesOf 按提交那一刻的权限快照算，渲染时那份快照已经不在 restoring 里。
+    const changes = Object.fromEntries(allowedRoles.map((role) => {
+      const diff = gainLoss(op.role, role.key);
+      const beforeCodes = new Set(codesOf(op.role)), afterCodes = new Set(codesOf(role.key));
+      const gainedCodes = [...afterCodes].filter((code) => !beforeCodes.has(code)), lostCodes = [...beforeCodes].filter((code) => !afterCodes.has(code));
+      return [role.key, { diff, gainedCodes, lostCodes, riskyGained: gainedCodes.filter(isHighRiskCode).length, beforeSize: beforeCodes.size, afterSize: afterCodes.size }];
+    }));
+    openOperation((picked = "") => ({ kind: "role", account: op, picked }), { briefKind: "security",
       action: `变更角色 · ${displayName}`,
-      title: "改角色",
-      detail: `${displayLabel}：${roleName(viewRoles, op.role)} 改成 ${roleName(viewRoles, picked)}。`,
+      title: `改角色 · ${displayName}`,
+      detail: `${displayLabel}现在是${currentName}。`,
+      icon: "sliders",
       amplifies: false,
       effect: approvalTag("批准前角色和权限不变。"),
       confirmLabel: "提交审批",
-      facts: (
-        <Facts>
-          <Fact k="账号">{displayLabel}</Fact>
-          <Fact k="角色"><Change from={roleName(viewRoles, op.role)} to={roleName(viewRoles, picked)} /></Fact>
-          <Fact k="权限变化" tone={diff.gained > 0 ? "warn" : undefined}>多出 {diff.gained} 项 · 少掉 {diff.lost} 项{riskyGained > 0 ? `，其中 ${riskyGained} 项高风险` : ""}</Fact>
-          {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_role_change)}
-        </Facts>
-      ),
-      content: (
-        <div className="a1-page a1-sheet">
-          <Fold inset title="多出和少掉的权限" summary={`多出 ${diff.gained} 项 · 少掉 ${diff.lost} 项${riskyGained > 0 ? ` · ${riskyGained} 项高风险` : ""}`} explain={HIGH_RISK_EXPLAIN}>
-            <div className="a1-role-lists" data-proof="role-perm-diff-confirm">
-              <section aria-label="多出的权限"><h4 className="a1-role-list-title" data-tone="gain">多出的权限<span>{gainedCodes.length} 项</span></h4><PermGroups codes={gainedCodes} label="多出的权限" tone="gain" markRisk empty="没有多出的权限" /></section>
-              <section aria-label="少掉的权限"><h4 className="a1-role-list-title" data-tone="loss">少掉的权限<span>{lostCodes.length} 项</span></h4><PermGroups codes={lostCodes} label="少掉的权限" tone="loss" markRisk empty="没有少掉的权限" /></section>
+      // 角色有十来个，新角色用下拉选（CP-57），默认选中现在的角色；选回现在的角色时确认不可用，原因进按钮提示。
+      businessForm: {
+        kind: "multi-field",
+        hint: governanceFrozen ? "恢复期间只能把账号提升为超级管理员。" : undefined,
+        // 批准时的影响不写在下拉下面：写在事实块里固定高度的一块，下拉的位置不随选的角色变（BUG-918）。
+        feedback: ({ role: picked = op.role }) => {
+          if (picked === op.role) return { message: "先选一个新角色", invalid: true, field: "role" };
+          return { message: "", invalid: false };
+        },
+        fields: [{
+          key: "role", label: "新角色", inputKind: "select", current: initialPicked,
+          options: allowedRoles.map((role) => role.key),
+          optionLabels: Object.fromEntries(allowedRoles.map((role) => [role.key, `${role.name}${role.key === op.role ? "（现在）" : ""}`])),
+        }],
+      },
+      // 没选新角色时「角色」只写现在的，「权限变化」和明细折叠也占着位置，选了以后只换内容，下拉不往下挪（BUG-918）。
+      facts: (_value, form) => {
+        const picked = form?.role && form.role !== op.role ? form.role : undefined;
+        const change = picked ? changes[picked] : undefined;
+        const effect = picked && [
+          picked === "unassigned" && "批准后这个账号没有任何权限和菜单",
+          picked !== "support" && picked !== "super" && "批准时会移除客服资格，名下还有客户或组成员时会被拒绝",
+        ].filter(Boolean).join("；");
+        return (
+          <>
+            <Facts>
+              <Fact k="账号">{displayLabel}</Fact>
+              <Fact k="角色">{picked ? <Change from={currentName} to={roleName(viewRoles, picked)} /> : currentName}</Fact>
+              {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_role_change)}
+              <Fact k="权限变化" tone={change && change.diff.gained > 0 ? "warn" : undefined}>
+                {change ? <>多出 {change.diff.gained} 项{change.riskyGained > 0 ? `（${change.riskyGained} 项高风险）· ` : " · "}少掉 {change.diff.lost} 项</>
+                  : <span className="a1-role-pending">选了新角色后显示</span>}
+              </Fact>
+            </Facts>
+            {/* 紧跟「权限变化」：多出权限时的风险句（没有多出不出）和批准时的影响。这块选之前就占着两行，选哪个角色高度都不变，下面的下拉不挪（BUG-918）。 */}
+            <div className="a1-role-effect">
+              {change && change.diff.gained > 0 && <FieldWarning>多出的权限批准后马上能用，请确认这个人确实需要。</FieldWarning>}
+              {effect && <p>{effect}。</p>}
             </div>
-          </Fold>
-        </div>
-      ),
+            <Fold inset title="多出和少掉的权限" summary={change ? `改前 ${change.beforeSize} 项 → 改后 ${change.afterSize} 项` : "还没选新角色"} explain={HIGH_RISK_EXPLAIN}>
+              {change ? (
+                <div className="a1-page a1-sheet">
+                  <div className="a1-role-lists" data-proof="role-perm-diff-confirm">
+                    <section aria-label="多出的权限"><h4 className="a1-role-list-title" data-tone="gain">多出的权限<span>{change.gainedCodes.length} 项</span></h4><PermGroups codes={change.gainedCodes} label="多出的权限" tone="gain" markRisk empty="没有多出的权限" /></section>
+                    <section aria-label="少掉的权限"><h4 className="a1-role-list-title" data-tone="loss">少掉的权限<span>{change.lostCodes.length} 项</span></h4><PermGroups codes={change.lostCodes} label="少掉的权限" tone="loss" markRisk empty="没有少掉的权限" /></section>
+                  </div>
+                </div>
+              ) : <p>选了新角色后，这里分两列列出多出和少掉的权限。</p>}
+            </Fold>
+          </>
+        );
+      },
       statedBrief: {
-        impact: `${picked === "unassigned"
-          ? "批准后这个账号没有任何权限和菜单；已登录的设备不会被踢下线。"
-          : "批准后按新角色的权限生效，已登录的设备不会被踢下线。"}${picked !== "support" && picked !== "super" ? "新角色不是客服或超级管理员，批准时会移除客服资格；名下还有客户或组成员时会被拒绝。" : ""}`,
+        impact: "批准后按新角色的权限生效，已登录的设备不会被踢下线。",
         check: "批准时账号已被别人改过，或有效的超级管理员会少于 2 人，会被拒绝。",
       },
-      run: async (reason) => {
+      run: async (reason, picked) => {
         const roleStr = (picked || "").trim();
         if (!allowedRoles.some((r) => r.key === roleStr)) {
           toast(`无法保存：角色无效（${roleStr}）`);
@@ -692,26 +730,20 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           return;
         }
         const def = findHighOp("a1_account_change_role")!;
-        try {
-          await propose(toast, {
-            action: `变更角色 · ${displayName} → ${roleName(viewRoles, roleStr)}`,
-            obj: String(op.id),
-            before: roleName(viewRoles, op.role),
-            after: roleName(viewRoles, roleStr),
-            type: "acct",
-            amplifies: false,
-            gate: { roles: [] },
-            gateLabel: def.gateLabel,
-            reason,
-            sourceDomain: "A1",
-            command: def.buildCommand({ accountId: op.id, role: roleStr, expectedVersion: op.version }),
-            target: def.buildTarget({ accountId: op.id }),
-          });
-        } catch (error) {
-          if (isPermissionDenied(error) || pendingFor({ kind: "role", account: op, picked })) clearRoleEditor();
-          throw error;
-        }
-        clearRoleEditor();
+        await propose(toast, {
+          action: `变更角色 · ${displayName} → ${roleName(viewRoles, roleStr)}`,
+          obj: String(op.id),
+          before: roleName(viewRoles, op.role),
+          after: roleName(viewRoles, roleStr),
+          type: "acct",
+          amplifies: false,
+          gate: { roles: [] },
+          gateLabel: def.gateLabel,
+          reason,
+          sourceDomain: "A1",
+          command: def.buildCommand({ accountId: op.id, role: roleStr, expectedVersion: op.version }),
+          target: def.buildTarget({ accountId: op.id }),
+        });
       },
     });
   };
@@ -1244,7 +1276,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       );
     }
     const pending = pendingFor({ kind: "password", account: op });
-    return list.map(action => ({ ...action, disabledReason: action.disabledReason ?? (pending ? pending.ticket?.status === "pending" ? "已提交，等待审批后执行" : errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : null) }));
+    return list.filter(action => action.key !== "role" || canChangeRole)
+      .map(action => ({ ...action, disabledReason: action.disabledReason ?? (pending ? pending.ticket?.status === "pending" ? "已提交，等待审批后执行" : errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING")) : null) }));
   };
   /** 账号行上的「等批准」标记：和操作菜单的「已提交，等待审批后执行」用同一个判断。 */
   const PENDING_KIND: Partial<Record<A1Intent["kind"], string>> = { profile: "资料修改", role: "改角色", "2fa": "重置两步验证", disable: "停用", enable: "启用", logout: "撤销全部登录" };
@@ -1287,7 +1320,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const recoveredDraftBlock = (record: A1Pending) => {
     if (!overviewReady || !freshOverview.current) return errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"));
     if (pendingFor(record.intent)) return errorMessage(new Error("A1_ORIGINAL_OPERATION_PENDING"));
-    if (naOpen || editAccountTarget || roleTarget || detailAccount || mutatingAction
+    if (naOpen || editAccountTarget || detailAccount || mutatingAction
       || record.intent.kind === "permission" && permissionDraft.code && a1IntentSlot(record.intent) !== a1IntentSlot({ kind: "permission", draft: permissionDraft })) {
       return "请先结束当前编辑。";
     }
@@ -1310,9 +1343,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       if (intent.kind === "profile") {
         setRecoveredForm({ ...intent, account, commandKey });
         setEditAccountTarget(account);
-      } else if (intent.kind === "role") {
-        setRecoveredRole({ accountId: account.id, commandKey, picked: intent.picked });
-        setRoleTarget(account);
       } else {
         showIntent({ ...intent, account });
       }
@@ -1327,11 +1357,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     if ("account" in recheckIntent) {
       const account = freshOverview.current?.operators.find(op => op.id === recheckIntent.account.id);
       if (!account) {
-        if (recheckIntent.kind === "role") clearRoleEditor();
         ctx.closeActionConfirm?.();
         return;
       }
-      if (recheckIntent.kind === "role") setRoleTarget(current => current?.id === account.id ? account : current);
       showIntent({ ...recheckIntent, account });
     } else showIntent(recheckIntent);
     // Replace the confirmation's baseline after a refusal; the mounted modal retains input and reason.
@@ -1364,7 +1392,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       reloadPending();
     },
   });
-  const recoveryRows: A1RecoveryRow[] = pendingOperations.map(record => {
+  // The durable record still backs the write lock while its first request is pending.
+  const recoveryOperations = pendingOperations.filter(record => record.commandKey !== firstSendKey);
+  const recoveryRows: A1RecoveryRow[] = recoveryOperations.map(record => {
     const intent = record.intent, request = record.request;
     const recoveryState = a1Recovery.state(record);
     const { expired, capability, busy } = recoveryState;
@@ -1483,7 +1513,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </>,
     });
   }
-  const pendingCount = recoveryRows.filter(row => pendingOperations.some(record => record.commandKey === row.key && record.ticket?.status === "pending")).length;
+  const pendingCount = recoveryRows.filter(row => recoveryOperations.some(record => record.commandKey === row.key && record.ticket?.status === "pending")).length;
   const unknownCount = recoveryRows.length - pendingCount - availableDrafts.length - permissionVerifications.length;
   // 原操作未执行（留作草稿）、权限已登记（只差核对能不能看到）都已有结论，和其他页的恢复条一样算「已有结论」。
   const recovery = <><A1RecoveryNotice title={recoveryTitle(unknownCount, pendingCount, availableDrafts.length + permissionVerifications.length)} rows={recoveryRows} />
@@ -1508,7 +1538,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const lockSummary = baselineCurrent("lock_short_cnt") && baselineCurrent("lock_short_min") ? `连续输错 ${baselineCurrent("lock_short_cnt")} 次锁 ${baselineCurrent("lock_short_min")} 分钟` : "锁定规则没有读到";
   const pending = stats?.pendingAcctTickets;
 
-  const creations = pendingOperations.filter(record => record.intent.kind === "create");
+  const creations = recoveryOperations.filter(record => record.intent.kind === "create");
   const conclusion = !stats
     ? { state: "warn" as const, text: "账号统计没有读到，有效的超级管理员人数这部分没有判断", hint: "点「刷新」重读。" }
     : governanceFrozen
@@ -1690,13 +1720,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           }}
           onRevokeSession={(sessionId) => revokeOneSession(detailAccount, sessionId)}
         />
-      )}
-      {/* 确认框叠在这个框上，框留在下面：取消回到框里，选好的角色还在（OP-31）；提交成功两层一起关，结果未知、没有权限时只留确认框。 */}
-      {roleTarget && (
-        <RoleChangeModal key={recoveredRole?.accountId === roleTarget.id ? recoveredRole.commandKey : roleTarget.id} account={roleTarget} roles={roles} codesByRole={permissionCodesByRole} effectiveSupers={effectiveSupers} recovery={governanceFrozen}
-          options={governanceFrozen ? roleOptions.filter((role) => role.key === roleTarget.role || role.key === "super") : roleOptions}
-          initialRole={recoveredRole?.accountId === roleTarget.id ? recoveredRole.picked : undefined}
-          onClose={clearRoleEditor} onNext={(picked) => confirmRoleChange(roleTarget, picked)} />
       )}
       {editAccountTarget && (
         <EditAccountDrawer

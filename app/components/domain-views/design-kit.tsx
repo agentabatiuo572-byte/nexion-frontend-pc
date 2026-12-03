@@ -7,9 +7,10 @@
  * 跨域跳转用 next/navigation。导航/外壳仍沿用本项目 shell。
  */
 import { businessZone } from "@/lib/admin/business-time";
-import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent } from "react";
+import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import { AutoGloss } from "@/app/components/kit/gloss";
+import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { announcePermissionDenied, isPermissionDenied, operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-error";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ConfirmReadConflict, PendingConfirmRejected } from "@/lib/admin/h-conflict-review";
@@ -116,14 +117,58 @@ export const CodeTag = ({ tone, title, children }: { tone?: string; title?: stri
   <span className={"code-tag " + (tone || "") + (title ? " has-tip" : "")} data-tip={title || undefined}>{children}</span>
 );
 
-export const Chip = ({ sel, tab, disabled, onClick, children }: { sel?: boolean; tab?: boolean; disabled?: boolean; onClick?: () => void; children: ReactNode }) => {
-  const className = "chip " + (tab ? "tab " : "") + (sel ? "sel" : "");
+/** tab：可点的标签，aria-pressed，给能同时开好几项的筛选和单个开关（CP-62）。radio：互斥组里的一项，外观和 tab 一样，放在 ChipRadioGroup 里。 */
+export const Chip = ({ sel, tab, radio, tabIndex, disabled, onClick, children }: { sel?: boolean; tab?: boolean; radio?: boolean; tabIndex?: number; disabled?: boolean; onClick?: () => void; children: ReactNode }) => {
+  const className = "chip " + (tab || radio ? "tab " : "") + (sel ? "sel" : "");
+  // aria-disabled 让弹窗不把点禁用项算成「填过」（overlay 的 notePick 只认 aria-disabled）。
+  if (radio) return <button type="button" className={className} role="radio" aria-checked={!!sel} aria-disabled={disabled || undefined} tabIndex={tabIndex} disabled={disabled} onClick={onClick}>{children}</button>;
   return tab ? (
     <button type="button" className={className} aria-pressed={!!sel} disabled={disabled} onClick={onClick}>{children}</button>
   ) : (
     <span className={className}>{children}</span>
   );
 };
+
+/**
+ * 只能选一个的几项（CP-59、CP-62）：外观是标签，语义是单选组，组名就是这一项可见的字段名。
+ * Tab 只停一站：选中的那项，没选或选中项不可用时停第一个可用项；方向键、Home、End 在可用项间移动并立即选中，禁用项跳过。
+ * 全部不可用时整组留一个停靠点，读屏走得到（同 rd 的 Segments）。
+ */
+function ChipRadioGroup({ id, label, labelledBy, describedBy, value, options, optionLabels, disabled, isDisabled, onChange }: {
+  id?: string;
+  label?: string;
+  labelledBy?: string;
+  describedBy?: string;
+  value: string;
+  options: readonly string[];
+  optionLabels?: Record<string, ReactNode>;
+  /** 表单锁定：整组不可用。 */
+  disabled?: boolean;
+  isDisabled?: (option: string) => boolean;
+  onChange: (value: string) => void;
+}) {
+  const groupRef = useRef<HTMLDivElement>(null);
+  const selectable = disabled ? [] : options.filter((option) => !isDisabled?.(option));
+  const allDisabled = options.length > 0 && selectable.length === 0;
+  const focusValue = selectable.includes(value) ? value : selectable[0];
+  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const next = nextTabValue(selectable, value, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    onChange(next);
+    groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[options.indexOf(next)]?.focus();
+  };
+  return (
+    <div ref={groupRef} id={id} className="row wrap" role="radiogroup" aria-label={label} aria-labelledby={labelledBy} aria-describedby={describedBy}
+      aria-disabled={allDisabled || undefined} tabIndex={allDisabled ? 0 : undefined} onKeyDown={onKeyDown} style={{ gap: 8 }}>
+      {options.map((option) => (
+        <Chip key={option} radio sel={value === option} tabIndex={option === focusValue ? 0 : -1} disabled={disabled || isDisabled?.(option)} onClick={() => onChange(option)}>
+          {optionLabels?.[option] ?? option}
+        </Chip>
+      ))}
+    </div>
+  );
+}
 
 export const Badge = ({ tone = "neutral", children }: { tone?: string; children: ReactNode }) => (
   <span className={"badge-s " + tone}>{children}</span>
@@ -612,6 +657,7 @@ export type PendingConfirmRecovery = {
   expiresAt: number;
   blockedReason?: string;
   query?: () => Promise<void>;
+  queryErrorMessage?: (error: unknown) => string;
   queryOnly?: boolean;
   queryLabel?: string;
   statusText?: string;
@@ -3957,7 +4003,7 @@ export type InlineOperationApproval = {
   fieldLayout?: "compact";
 };
 
-export function OperationConfirmModal({ action, title, detail, content, amplifies, coverage, coverageReliable, coverageUnavailableBlocks, edit, businessForm, businessFormRevision, completionCopy: directCompletionCopy, approval: approvalSpec, inlineApproval, reasonMin: requestedReasonMin, reasonMax: requestedReasonMax, requireReason: reasonRequested = true, reasonReadOnly, inputsFrozen, initialReason, initialRejection, returnFocus, measureReason, getPendingReason, getPendingRecovery, getPendingBusinessValue, auditSink, briefKind, onBusinessSelectionChange, onClose, onConfirm, effect, confirmLabel = "确认提交", cancelLabel = "取消", confirmLabelForValue, blockedReason, buttonDisabledReason, statedBrief, facts, reviewedFacts, confirmTone = "primary", coverageLead = "这项操作会让平台多付钱", coverageCheck = "提交时会先检查兑付覆盖率。", reasonPlaceholder = "例如：工单号、处理依据", reasonPolicyOptional , icon: titleIcon, className: dialogClass, validateReason }: { /** 页面自己的理由规则（比如去掉首尾空格后不超过 200 字）：返回错误句时写在理由框下、确认不可用，框里的字不删；不传时照旧。 */ validateReason?: (reason: string) => string | undefined; /** 弹窗外层加的类名，页面用它限定自己的排版；不传时照旧。 */ className?: string; /** 标题前的图标：不传时改值框（有 edit）用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。危险确认始终是警告图标。 */ icon?: IconName; /** 系统什么时候查覆盖率，写真实路径；走审批的后端不在提交时查，传批准时的说法。 */ coverageCheck?: string; /** 框上写的标题，只写动作和对象；长单号放 facts。不传就用 action。action 照旧是记进操作记录的名字（VS-101）。 */ title?: ReactNode; reasonPlaceholder?: string; /** 紧急关停不能被规则服务挡住：规则读不到时按默认 8–200 继续（Q-06）。 */ reasonPolicyOptional?: boolean; effect?: ReactNode | ((value: BusinessFormValue, editValue?: string) => ReactNode); confirmLabel?: string; cancelLabel?: string; confirmLabelForValue?: (value?: string, businessValue?: BusinessFormValue) => string; blockedReason?: ReactNode; /** 短暂等待等状态只禁用确认按钮，原因进按钮提示。 */ buttonDisabledReason?: ReactNode; statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue, reviewedValue?: string) => { impact: string; check: string }); /** 传函数时随输入变：参数是填好的新值，没填好是 undefined；每次都要返回事实块，没填好时写现在的值。 */ facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode); confirmTone?: "primary" | "danger"; coverageLead?: ReactNode; action: ReactNode; detail: ReactNode; content?: ReactNode; amplifies?: boolean; coverage?: CoverageSnapshot; coverageReliable?: boolean; coverageUnavailableBlocks?: boolean; edit?: EditSpec; businessForm?: BusinessFormSpec; businessFormRevision?: number | null; completionCopy?: string; approval?: OperationApproval; inlineApproval?: InlineOperationApproval; reasonMin?: number; reasonMax?: number; requireReason?: boolean; reasonReadOnly?: boolean; /** 提交结果未知后冻结这个框里的理由和业务输入，保持原请求的样子（OP-81）；不传时照旧。 */ inputsFrozen?: boolean; initialReason?: string; initialRejection?: ConfirmReadConflict | PendingConfirmRejected; returnFocus?: () => HTMLElement | null; measureReason?: (reason: string) => number; getPendingReason?: () => string | undefined; getPendingRecovery?: () => PendingConfirmRecovery | undefined; reviewedFacts?: EditReviewResult["facts"]; getPendingBusinessValue?: () => BusinessFormValue | undefined; auditSink?: "a2" | "local-history"; briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind); onBusinessSelectionChange?: (next: BusinessFormValue) => Promise<BusinessFormSpec | undefined>; onClose: () => void; onConfirm: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => void | Promise<void> }) {
+export function OperationConfirmModal({ action, title, detail, content, amplifies, coverage, coverageReliable, coverageUnavailableBlocks, edit, businessForm, businessFormRevision, completionCopy: directCompletionCopy, approval: approvalSpec, inlineApproval, reasonMin: requestedReasonMin, reasonMax: requestedReasonMax, requireReason: reasonRequested = true, reasonReadOnly, inputsFrozen, initialReason, initialRejection, returnFocus, permissionDeniedDetail, measureReason, getPendingReason, getPendingRecovery, getPendingBusinessValue, auditSink, briefKind, onBusinessSelectionChange, onClose, onConfirm, effect, confirmLabel = "确认提交", cancelLabel = "取消", confirmLabelForValue, blockedReason, buttonDisabledReason, statedBrief, facts, reviewedFacts, confirmTone = "primary", coverageLead = "这项操作会让平台多付钱", coverageCheck = "提交时会先检查兑付覆盖率。", reasonPlaceholder = "例如：工单号、处理依据", reasonPolicyOptional , icon: titleIcon, className: dialogClass, validateReason }: { /** 页面自己的理由规则（比如去掉首尾空格后不超过 200 字）：返回错误句时写在理由框下、确认不可用，框里的字不删；不传时照旧。 */ validateReason?: (reason: string) => string | undefined; /** 弹窗外层加的类名，页面用它限定自己的排版；不传时照旧。 */ className?: string; /** 标题前的图标：不传时改值框（有 edit）用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。危险确认始终是警告图标。 */ icon?: IconName; /** 系统什么时候查覆盖率，写真实路径；走审批的后端不在提交时查，传批准时的说法。 */ coverageCheck?: string; /** 框上写的标题，只写动作和对象；长单号放 facts。不传就用 action。action 照旧是记进操作记录的名字（VS-101）。 */ title?: ReactNode; reasonPlaceholder?: string; /** 紧急关停不能被规则服务挡住：规则读不到时按默认 8–200 继续（Q-06）。 */ reasonPolicyOptional?: boolean; effect?: ReactNode | ((value: BusinessFormValue, editValue?: string) => ReactNode); confirmLabel?: string; cancelLabel?: string; confirmLabelForValue?: (value?: string, businessValue?: BusinessFormValue) => string; blockedReason?: ReactNode; /** 短暂等待等状态只禁用确认按钮，原因进按钮提示。 */ buttonDisabledReason?: ReactNode; statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue, reviewedValue?: string) => { impact: string; check: string }); /** 传函数时随输入变：参数是填好的新值，没填好是 undefined；每次都要返回事实块，没填好时写现在的值。 */ facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode); confirmTone?: "primary" | "danger"; coverageLead?: ReactNode; action: ReactNode; detail: ReactNode; content?: ReactNode; amplifies?: boolean; coverage?: CoverageSnapshot; coverageReliable?: boolean; coverageUnavailableBlocks?: boolean; edit?: EditSpec; businessForm?: BusinessFormSpec; businessFormRevision?: number | null; completionCopy?: string; approval?: OperationApproval; inlineApproval?: InlineOperationApproval; reasonMin?: number; reasonMax?: number; requireReason?: boolean; reasonReadOnly?: boolean; /** 提交结果未知后冻结这个框里的理由和业务输入，保持原请求的样子（OP-81）；不传时照旧。 */ inputsFrozen?: boolean; initialReason?: string; initialRejection?: ConfirmReadConflict | PendingConfirmRejected; returnFocus?: () => HTMLElement | null; permissionDeniedDetail?: string; measureReason?: (reason: string) => number; getPendingReason?: () => string | undefined; getPendingRecovery?: () => PendingConfirmRecovery | undefined; reviewedFacts?: EditReviewResult["facts"]; getPendingBusinessValue?: () => BusinessFormValue | undefined; auditSink?: "a2" | "local-history"; briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind); onBusinessSelectionChange?: (next: BusinessFormValue) => Promise<BusinessFormSpec | undefined>; onClose: () => void; onConfirm: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => void | Promise<void> }) {
   const surface = useRdSurface();
   const [pendingReason, setPendingReason] = useState(() => getPendingReason?.());
   const pendingRecovery = usePendingConfirmRecovery(pendingReason, getPendingRecovery);
@@ -4013,6 +4059,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reasonFieldId = useId();
   const comparisonValueId = useId();
   const comparisonUnitId = useId();
+  const optionLegendId = useId();
   const selectionRequestRef = useRef(0);
   // 提交失败的提示在正文最上方：长表单点完底栏按钮后它可能已滚出视野，出现时滚到看得见（已在视野里不动）。
   const submitAlertRef = useRef<HTMLDivElement>(null);
@@ -4038,6 +4085,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const isJ4Command = businessForm?.kind === "sop-authoring" || /应急剧本|应急预案|启动演练|回滚剧本|回滚预案/.test(actionText);
   const kind = spec?.kind ?? "text";
   const opts = spec?.options ?? (kind === "select" || kind === "toggle" ? ["开启", "关闭"] : []);
+  /** 改值这一项可见的字段名，也是选项组的组名。 */
+  const editFieldLabel = readyReview ? "你填的" : spec?.label ?? "改后";
   const decimalDirection = compareEditDecimals(newVal, spec?.current ?? "");
   const directionalAmplifies = typeof spec?.amplifiesWhen === "function"
     ? spec.amplifiesWhen(newVal)
@@ -4122,7 +4171,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   ].filter(Boolean);
   const closeOnPermissionDenied = (error: unknown) => {
     if (!isPermissionDenied(error)) return false;
-    announcePermissionDenied();
+    announcePermissionDenied(permissionDeniedDetail);
     onClose();
     return true;
   };
@@ -4254,7 +4303,9 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
         setSubmitError(inlineApproval.readbackNote ?? null);
       }
     } catch (error) {
-      setSubmitError(isA2OutcomeUncertainError(error) ? (getPendingRecovery?.() && error.queryMessage || error.message) : operationConfirmErrorMessage(error));
+      const recovery = getPendingRecovery?.();
+      setSubmitError(recovery?.queryErrorMessage?.(error)
+        ?? (isA2OutcomeUncertainError(error) ? (recovery && error.queryMessage || error.message) : operationConfirmErrorMessage(error)));
     } finally {
       setSubmitting(false);
     }
@@ -4279,7 +4330,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
           setReason(pendingRecovery.preserveReasonOnRejection ? reason : "");
           setSubmitError(displayAdminError(error));
         }
-      } else if (!closeOnPermissionDenied(error)) setSubmitError(displayAdminReadError(error));
+      } else if (!closeOnPermissionDenied(error)) setSubmitError(pendingRecovery.queryErrorMessage?.(error) ?? displayAdminReadError(error));
     }
     finally { setPendingReason(getPendingReason?.()); setReadingConflict(false); }
   };
@@ -4466,7 +4517,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             before={readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
             beforeLabel={staleOpenValues ? `${reopened ? "上次读到" : "打开时"}（已被改过）` : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
-            label={readyReview ? "你填的" : spec.label ?? "改后"}
+            label={editFieldLabel}
             size={kind === "number" ? "key" : "body"}
             stack={kind === "text" ? (spec.current?.length ?? 0) > 14 : kind !== "number" && opts.some((o) => { const text = spec.optionLabels?.[o] ?? o; return typeof text !== "string" || text.length > 10; })}
             hint={spec.hint}
@@ -4481,9 +4532,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
               : undefined}
           >
             {(control) => kind === "select" || kind === "toggle" ? (
-              <div id={control.id} className="row wrap" role="group" aria-label="目标新值" aria-describedby={control["aria-describedby"]} style={{ gap: 8 }}>
-                {opts.map((o) => <Chip key={o} tab sel={newVal === o} disabled={formLocked || spec.disabledOptions?.includes(o)} onClick={() => setNewVal(o)}>{spec.optionLabels?.[o] ?? o}</Chip>)}
-              </div>
+              <ChipRadioGroup id={control.id} label={editFieldLabel} describedBy={control["aria-describedby"]} value={newVal} options={opts} optionLabels={spec.optionLabels}
+                disabled={formLocked} isDisabled={(o) => !!spec.disabledOptions?.includes(o)} onChange={setNewVal} />
             ) : <>
               {kind === "number" ? (
                 <RdNumberInput {...control} key={emptyChosen ? "empty" : "value"} aria-label="目标新值" unit={spec.unit} min={spec.min} max={spec.max} step={spec.inputStep ?? spec.step} value={newVal} disabled={formLocked || emptyChosen} aria-invalid={showEditError && !editValueOk && (!!newVal || numberBad) ? true : undefined} onChange={(e) => setNewVal(e.target.value)} onInput={(e) => setNumberBad(e.currentTarget.validity.badInput)} onBlur={() => setEditLeft(true)} />
@@ -4503,11 +4553,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {review && !editConflict && reopened && review.conflictNote()}
       {spec && !(surface && !compareEdit) && (
         <div className={compareEdit ? "field tint" : "field"}>
-          {!compareEdit && <span className="bf-legend">{spec.label ?? "新值"}{spec.current ? <> · 当前 <span className="mono">{spec.optionLabels?.[spec.current] ?? spec.current}</span></> : null}</span>}
+          {!compareEdit && <span id={optionLegendId} className="bf-legend">{spec.label ?? "新值"}{spec.current ? <> · 当前 <span className="mono">{spec.optionLabels?.[spec.current] ?? spec.current}</span></> : null}</span>}
           {kind === "select" || kind === "toggle" ? (
-            <div className="row wrap" style={{ gap: 8 }}>
-              {opts.map((o) => <Chip key={o} tab sel={newVal === o} disabled={formLocked || spec.disabledOptions?.includes(o)} onClick={() => setNewVal(o)}>{spec.optionLabels?.[o] ?? o}</Chip>)}
-            </div>
+            <ChipRadioGroup label={compareEdit ? spec.label ?? "新值" : undefined} labelledBy={compareEdit ? undefined : optionLegendId} value={newVal} options={opts} optionLabels={spec.optionLabels}
+              disabled={formLocked} isDisabled={(o) => !!spec.disabledOptions?.includes(o)} onChange={setNewVal} />
           ) : (
             <div className={compareEdit ? "row wrap" : "row"} style={{ gap: 8, alignItems: "center" }}>
               {compareEdit && <span id={comparisonValueId} className="muted">当前{" "}

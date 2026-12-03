@@ -8,18 +8,26 @@ import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session"
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { finiteDashboardNumber } from "@/lib/admin/dashboard-number";
 import type { KpiTrendPoint } from "@/lib/admin/kpi-trend";
-import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { AdminAuthEpochChangedError, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
+import { isSupportScopedReader } from "@/lib/admin/session-role";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 
 type ApiResult<T> = { code: number; message?: string; data?: T };
 type Row = Record<string, unknown>;
+
+export class B0ReadError extends Error {
+  constructor(message: string, readonly httpStatus: number, readonly apiCode?: number, readonly reasonCode?: string) {
+    super(message);
+  }
+}
 
 async function read(endpoint: string, exactMoney = false): Promise<Row> {
   const response = await guardedFetch(endpoint, { cache: "no-store" });
   const result = (await (exactMoney ? response.text().then(text => JSON.parse(text.replace(/("(?:amountUsdt|previousAmountUsdt|bep20Usdt|erc20Usdt|trc20Usdt|bankUsdt|externalDirectUsdt|legacyCardUsdt|otherUsdt|usdt|vndPrincipalUsdt|feesUsdt|grossUsdt|refundsUsdt|averageOrderUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"'))) : response.json()).catch(() => null)) as ApiResult<Row> | null;
   if (!response.ok || !result || result.code !== 0 || !result.data) {
     if (isAdminAuthFailure(response.status, result?.message)) resetAdminSession();
-    if (response.status === 403) announcePermissionDenied();
-    throw new Error(formatAdminApiError(result?.message, `B0_LOAD_FAILED_${response.status}`, "read"));
+    throw new B0ReadError(formatAdminApiError(result?.message, `B0_LOAD_FAILED_${response.status}`, "read"),
+      response.status, result?.code, result?.message);
   }
   return result.data;
 }
@@ -83,7 +91,11 @@ export type B0BusinessSummary = {
 
 /** B36 is the only source of operating totals, including unavailable blocks and same-elapsed-time comparisons. */
 export async function fetchB0BusinessSummary(period: B0SummaryPeriod, registrationGranularity: "day" | "week" | "month" = "day"): Promise<B0BusinessSummary> {
+  const epoch = adminAuthLifecycleEpoch();
+  const session = useAdminAuth.getState().session;
+  const supportScoped = isSupportScopedReader(session?.supportScopedReader);
   const raw = await read(`/api/admin/overview/business-summary?period=${period}&registrationGranularity=${registrationGranularity}`, true);
+  if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   const row = (value: unknown): Row => value && typeof value === "object" && !Array.isArray(value) ? value as Row : invalid("object");
   const text = (value: unknown): string => typeof value === "string" && value.length > 0 ? value : invalid("text");
   const money = (value: unknown): string => typeof value === "string" && /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) ? value : invalid("amount");
@@ -93,6 +105,8 @@ export async function fetchB0BusinessSummary(period: B0SummaryPeriod, registrati
   const blocks: B0BusinessSummary["blocks"] = {};
   const source = row(raw.blocks);
   for (const key of ["deposits", "withdrawals", "netDeposits", "sales"] as const) {
+    // Other overview grants can still fetch the same summary while B215 is pending.
+    if (supportScoped && key !== "sales") continue;
     if (source[key] === undefined) continue; // Permission omission is distinct from a successful zero.
     const r = row(source[key]);
     if (r.available !== undefined && typeof r.available !== "boolean") invalid("available");

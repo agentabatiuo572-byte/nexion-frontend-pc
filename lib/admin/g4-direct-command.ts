@@ -57,7 +57,7 @@ export function listG4DirectCommands(adminId: number): G4DirectCommand[] {
     }
     const body = JSON.parse(request.body) as Record<string, unknown>;
     if (typeof body.reason !== "string" || typeof body.operator !== "string") {
-      throw new Error("原创世节点操作缺少理由或操作人，请到操作记录核对。");
+      throw new Error("原创世节点操作缺少理由或操作者，请到操作记录核对。");
     }
     return [{ ...record, ...request, adminId } as G4DirectCommand];
   });

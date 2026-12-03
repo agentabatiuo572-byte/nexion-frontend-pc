@@ -602,6 +602,7 @@ export function defaultConsolePath(
   domains: NavDomain[],
   authorities: readonly string[] = [],
   supportReadModes?: readonly string[],
+  supportScopedReader?: boolean,
 ): string | null {
   const first = domains.find(domain => domain.l2.length > 0);
   if (!first) return null;
@@ -613,7 +614,7 @@ export function defaultConsolePath(
       if (page) return page.path;
     }
   }
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), supportReadModes);
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), supportReadModes, supportScopedReader);
   if (b0HasDailyWork(blocks, canAccessResolvedPath(domains, B0_BANK_REVIEW_PATH))) return "/";
   const platform = domains.find(domain => domain.code === "A");
   // Keep the previous landing priority for the shipped platform order.

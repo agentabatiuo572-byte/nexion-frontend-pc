@@ -5,7 +5,7 @@
  * 提交、恢复、审批分支都在 lib/admin/f1-policy-change（submitF1Policy）里，和改版前一样；这里只管框里的样子：
  * 标题写动作和对象，标签写哪个方向要批准，事实写现在的值和相邻等级，填写项用 rd 的控件。
  */
-import { fConfirmRecovery, pendingConfirmError } from "./f-recovery-state";
+import { fConfirmRecovery, f1QueryLine, pendingConfirmError } from "./f-recovery-state";
 import { useState } from "react";
 import { CircleHelp, Clock3, LockOpen, Zap, Lock } from "lucide-react";
 import { Change, ConflictBar, DiffField, Fact, Facts, Field, Input, KeepText, Notice, Select, StatusTag } from "@/app/components/rd";
@@ -246,7 +246,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     getPendingBusinessValue={() => pending()?.original.form}
     getPendingRecovery={() => {
       const original = pending();
-      return original && fConfirmRecovery(f1PolicyRecovery, original, () => submit("", {}, "lookup"));
+      return original && fConfirmRecovery(f1PolicyRecovery, original, () => submit("", {}, "lookup"), f1QueryLine);
     }}
     inlineApproval={{
       dialogClassName: "f1-policy-confirm",

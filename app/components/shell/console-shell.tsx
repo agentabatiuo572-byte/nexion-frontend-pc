@@ -110,11 +110,12 @@ function AdminNoAccessPage({ pathname, landingPath }: { pathname: string; landin
 function PermissionDeniedToast() {
   useEffect(() => {
     const onDenied = (event: Event) => {
+      if (event instanceof CustomEvent && event.detail?.silent === true) return;
       useUI.getState().dismissTimedToasts();
       const detail = event instanceof CustomEvent && typeof event.detail === "string" ? event.detail : undefined;
       // 读取时被拒、这一页整页换成无权限页的（事件带的就是当前页）：页面已经写了没有权限，不再弹同一句（DT-12）。
       if (detail === window.location.pathname) return;
-      // 写操作被拒时事件带原因码（如账号不符），按原因说明；带的是别的页面路径时用通用的无权限句。
+      // 写操作被拒时显示调用方提供的权限说明或原因；路径仍使用通用提示。
       toast.warn(detail && !detail.startsWith("/") ? displayAdminError(detail) : PERMISSION_DENIED_TEXT);
     };
     window.addEventListener(PERMISSION_DENIED_EVENT, onDenied);
@@ -322,7 +323,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       void refreshSession();
     };
     const onDenied = (event: Event) => {
-      if (event instanceof CustomEvent && typeof event.detail === "string") {
+      if (event instanceof CustomEvent && typeof event.detail === "string" && event.detail.startsWith("/")) {
         setReadDenied({ pathname: event.detail, authEpoch });
         // A second denial after remount waits for the usual focus or interval refresh.
         if (event.detail === B5_PATH) {
@@ -413,9 +414,9 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     authorities: session?.authorities ?? [],
     supportReadModes: session?.supportReadModes,
   }), [role, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes]);
-  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes);
+  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes, session?.supportScopedReader);
   // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes);
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
   const canStayHome = !justLoggedIn && b0HasAnyBlock(blocks);
   const shouldRedirectHome = pathname === "/" && landingPath !== null && landingPath !== "/" && !canStayHome;
   const denied = !canAccessResolvedPath(domains, pathname)

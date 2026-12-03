@@ -19,6 +19,17 @@ const CLASSIC_MENU_ALIASES: Record<string, string> = {
 };
 
 export type SupportReadMode = "ALL" | "MANAGED" | "PERSONAL";
+/** In D1/D2/E4, MANAGED includes the supervisor's own bound customers (B215/B216). */
+export type SupportReaderScope = Exclude<SupportReadMode, "ALL">;
+
+export function isSupportScopedReader(scopedReader?: boolean): boolean {
+  return scopedReader === true;
+}
+
+export function supportReaderScope(scopedReader?: boolean, modes?: readonly string[]): SupportReaderScope | null {
+  if (!isSupportScopedReader(scopedReader)) return null;
+  return modes?.includes("MANAGED") ? "MANAGED" : "PERSONAL";
+}
 
 export function normalizeSupportReadModes(value: unknown): SupportReadMode[] | undefined {
   if (value === undefined) return undefined;
@@ -27,6 +38,11 @@ export function normalizeSupportReadModes(value: unknown): SupportReadMode[] | u
     throw new Error("ADMIN_SESSION_INVALID");
   }
   return modes.filter(mode => value.includes(mode));
+}
+
+export function normalizeSupportScopedReader(value: unknown): boolean | undefined {
+  if (value === undefined || typeof value === "boolean") return value;
+  throw new Error("ADMIN_SESSION_INVALID");
 }
 
 export function supportIdentityLabel(role: string, modes?: readonly SupportReadMode[]): string | undefined {

@@ -12,7 +12,7 @@ import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { businessClock, businessStamp, businessZoneText } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied, missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { TASK_CLASSES, TASK_CLASS_LABELS } from "@/lib/admin/task-classes";
@@ -205,7 +205,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
     const poolResult = poolSequence.current === poolSerial ? levels : null;
     const taskResult = taskSequence.current === taskSerial ? list : null;
     const permissionFailure = [poolResult, taskResult].some(result => result?.status === "rejected"
-      && (isPermissionDenied(result.reason) || result.reason instanceof TaskPoolApiError && [401, 403].includes(result.reason.status ?? result.reason.httpStatus ?? 0)));
+      && isPermissionDenied(result.reason));
     if (permissionFailure) {
       setDenied(true); setPools({ state: "error", data: [], error: "这个账号没有这项读取权限" });
       setTasks({ state: "error", data: { records: [], total: 0 }, error: "这个账号没有这项读取权限" });
@@ -312,7 +312,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
   const readingTasks = tasks.state === "loading" || lastQuery.current !== JSON.stringify(query);
   const fresh = pools.state === "ready" && !readingTasks && tasks.state === "ready" && !!pool;
   const locked = pending.some(record => record.pool.code === query.code);
-  const writeBlock = !ctx.canWriteE2 ? "只读，你只能查看任务池" : locked ? "这个等级有结果未知的操作，请先查看原操作"
+  const writeBlock = !ctx.canWriteE2 ? "你只能查看；修改任务池需要编辑权限" : locked ? "这个等级有结果未知的操作，请先查看原操作"
     : !fresh ? "请先重新读取任务等级和任务列表" : undefined;
   const totalRemaining = 300 - (pool?.taskCount ?? 0);
   const enabledRemaining = 200 - (pool?.enabledCount ?? 0);
@@ -420,6 +420,18 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       if (edit) finishEditor();
     } catch (error) {
       const code = error instanceof TaskPoolApiError ? error.reasonCode : "";
+      if (isPermissionDenied(error)) {
+        // 首发被拒没有执行；重试被拒不能说明原操作的结果。
+        if (!retry) e2Commands.forget(record.fingerprint, record.commandKey);
+        syncPending();
+        setOutcomes(old => { const next = { ...old }; delete next[record.commandKey]; return next; });
+        setRejected(old => old.filter(key => key !== record.commandKey));
+        afterEditorLeave.current = null;
+        if (edit) setEditor(null);
+        else setDialog(null);
+        announcePermissionDenied(missingPermissionText("任务池编辑"));
+        return;
+      }
       const explicit = isExplicitRejection(error) && code !== "TASK_POOL_IDEMPOTENCY_CONFLICT" && !code.startsWith("IDEMPOTENCY_");
       const firstRejection = !retry && explicit;
       if (firstRejection) {
@@ -449,11 +461,6 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
         else setRejected(old => old.filter(key => key !== record.commandKey));
       }
       if (!edit) setDialogErrorCode(code);
-      if (isPermissionDenied(error) || error instanceof TaskPoolApiError && [401, 403].includes(error.status ?? error.httpStatus ?? 0)) {
-        announcePermissionDenied();
-        if (edit) { afterEditorLeave.current = null; setEditor(null); }
-        else if (!firstRejection) setDialog(null);
-      }
     } finally {
       busy.current = false; setSaving(false);
       if (edit) setEditor(old => old && { ...old, saving: false });
@@ -488,7 +495,10 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       }
       e2Commands.forget(fingerprint, state.key);
     } catch (error) {
-      if (isPermissionDenied(error)) announcePermissionDenied();
+      if (isPermissionDenied(error)) {
+        announcePermissionDenied(); afterEditorLeave.current = null; setEditor(null);
+        return;
+      }
     }
     setEditor(old => old && { ...old, outcome: { kind: "rejected", message: "浏览器存不下这次操作，没有提交。" } });
   }
@@ -504,9 +514,9 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
       if (!latest.baseReward) throw new Error(MISSING_TASK_WEIGHT);
       setEditor(applyLatestE2Task(state, latest, state.pool));
     } catch (error) {
-      if (isPermissionDenied(error) || error instanceof TaskPoolApiError && [401, 403].includes(error.status ?? error.httpStatus ?? 0)) {
+      if (isPermissionDenied(error)) {
         announcePermissionDenied(); afterEditorLeave.current = null; setEditor(null);
-      } else setEditor({ ...state, saving: false, outcome: { kind: "conflict", message: displayAdminReadError(error) } });
+      } else setEditor({ ...state, saving: false, outcome: { kind: "conflict", message: taskPoolReadError(error) } });
     } finally { busy.current = false; }
   }
   async function submit() {
@@ -579,11 +589,11 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
   const originalRejected = !!dialog?.original && rejected.includes(dialog.original.commandKey);
   const editorOriginal = editor?.outcome.kind === "unknown" ? pending.find(record => record.commandKey === editor.key) : undefined;
 
-  if (!ctx.canReadE2 || denied) return <><BlockState state="denied" title="无权限访问" detail="这个账号没有任务池读取权限，请从侧栏返回有权查看的页面。" /><Button onClick={() => window.history.back()}>返回</Button></>;
+  if (!ctx.canReadE2 || denied) return <><BlockState state="denied" title="无权限访问" detail="这个账号没有任务池的读取权限，需要时请超级管理员开通；现在可以从侧栏去有权查看的页面。" /><Button onClick={() => window.history.back()}>返回</Button></>;
   return <>
     <PageHeader pageId="E2" title={<>任务池<Explain label="任务池的说明" content="补充和修改商城任务，查看等级和停用影响。" /></>}
       meta={pools.state === "loading" || readingTasks ? "正在加载…" : readAt ? `${businessClock(readAt)} 加载 · ${businessZoneText()}` : `尚未成功加载 · ${businessZoneText()}`}
-      readOnly={!ctx.canWriteE2 ? "只读，你只能查看任务池" : undefined}
+      readOnly={!ctx.canWriteE2 ? "你只能查看；修改任务池需要编辑权限，请联系超级管理员开通" : undefined}
       actions={<Button icon={<RefreshCw size={16} />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
         onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query)); else void refresh(query); }}>刷新</Button>} />
     <Conclusion state={pools.state !== "ready" ? "unknown" : noCandidates > 0 || emptyLevels.length === FIXED_DEVICE_LEVELS.length ? "warn" : emptyLevels.length ? "neutral" : "ok"}

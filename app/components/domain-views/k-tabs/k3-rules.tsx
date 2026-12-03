@@ -11,7 +11,7 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
 import { executeK3Command, fetchK3Coverage, K1OutcomeUncertainError, K1RequestError, newK1CommandKey, type K3CommandRequest, type K3Coverage, type K3DryRunResult, type K3Hit, type K3RouteCount, type K3Rule, type RuleAction, type RuleState } from "@/lib/admin/k-client";
 import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
-import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied, missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -212,6 +212,15 @@ const ARCHIVE_EFFECT = "归档后不能编辑或重新启用，此操作不可�
 const SIMULATE_EFFECT = "只产生模拟批次与操作记录，不改变真实提现或账目。";
 const SIMULATE_SCOPE = "用当前已启用规则，评估近30天符合后台样本条件的最新最多200笔；使用第三方信誉时最多50笔。草稿与已停用规则不参与。";
 type WriteKind = "create" | "edit" | "active" | "paused" | "archived" | "dry-run";
+const WRITE_PERMISSION: Record<WriteKind, string> = {
+  create: "新建提现风险规则",
+  edit: "编辑提现风险规则",
+  active: "启停提现风险规则",
+  paused: "启停提现风险规则",
+  archived: "归档提现风险规则",
+  "dry-run": "编辑提现风险规则",
+};
+const READ_DENIED_DETAIL = "缺「提现风险规则」查看权限，请联系超级管理员开通。";
 type WriteDraft = { kind: WriteKind; rule?: K3Rule; initialDimension?: K3RuleDimensionName };
 type SavedCommand = PendingMutationRecord & {
   actorId: number; kind: WriteKind; target: string; label: string; reason: string;
@@ -328,6 +337,7 @@ function RuleConfirmation({ draft, pending, submitting, onSubmit, onClose, onReb
   const allowedState = kind === "dry-run" || (kind === "active" && rule?.action !== "pass" && (rule?.state === "draft" || rule?.state === "paused")) || (kind === "paused" && rule?.state === "active") || (kind === "archived" && rule?.state === "paused");
   const effect = kind === "active" ? ENABLE_EFFECT : kind === "paused" ? PAUSE_EFFECT : kind === "archived" ? ARCHIVE_EFFECT : SIMULATE_EFFECT;
   return <OperationConfirmModal key={revision} action={labelOf(kind, rule)}
+    permissionDeniedDetail={missingPermissionText(WRITE_PERMISSION[kind])}
     title={kind === "dry-run" ? labelOf(kind) : `${kind === "active" ? "启用" : kind === "paused" ? "停用" : "归档"}提现风控规则`}
     briefKind={kind === "dry-run" ? "record" : "config"} completionCopy={kind === "dry-run" ? "有规则编辑权限的人员可直接运行，无需审批；完成后显示本次模拟结果。" : kind === "archived" ? "有归档权限的人员可直接执行，无需审批；确认后立即归档。" : "有启停权限的人员可直接执行，无需审批；确认后立即变更规则状态。"} detail="" statedBrief={{ impact: effect, check: kind === "dry-run" ? "核对当前生效规则与历史样本范围，并填写模拟依据。" : "核对规则条件、处置、优先级与版本，并填写操作依据。" }}
     facts={rule ? <RuleFacts rule={rule}><Fact k="状态"><Change from={STATE_LABEL[rule.state]} to={STATE_LABEL[kind as RuleState]} /></Fact></RuleFacts>
@@ -356,6 +366,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
   const canRead = authorities.includes("risk_k3_read");
+  const readDenied = !canRead || ctx.k3ReadDenied;
   const canWrite = authorities.includes("risk_k3_write");
   const canCreate = authorities.includes("risk_k3_rule_create");
   const canToggle = authorities.includes("risk_k3_rule_toggle");
@@ -474,7 +485,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
   ]);
   const execute = async (record: SavedCommand, retry = false) => {
     if (inFlight.current) throw new Error("原操作正在提交，请等待结果");
-    if (!canRead || record.actorId !== session?.adminId || !permissionFor(record.kind)) throw new Error("当前账号没有原操作权限，请联系有权限人员核对；原记录仍保留");
+    if (readDenied || record.actorId !== session?.adminId || !permissionFor(record.kind)) throw new Error("当前账号没有原操作权限，请联系有权限人员核对；原记录仍保留");
     if (isRetryExpired(record)) throw new Error(RETRY_EXPIRED_TEXT);
     inFlight.current = true; setBusyKey(record.commandKey);
     let result: K3DryRunResult | void;
@@ -482,15 +493,17 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
       result = await executeK3Command(record.request, record.commandKey);
     } catch (error) {
       const rejected = isExplicitRejection(error);
+      const denied = isPermissionDenied(error);
       const coverageRejected = rejected && error instanceof K1RequestError
         && (error.status === 503 && error.reasonCode === "K3_COVERAGE_UNAVAILABLE"
           || error.status === 422 && error.reasonCode === "COVERAGE_BELOW_REDLINE");
       const message = rejected ? errorText(error) : UNKNOWN_RESULT_TEXT;
-      if (rejected && (!retry || coverageRejected)) commands.forget(record.fingerprint, record.commandKey);
+      if ((!retry && (rejected || denied)) || coverageRejected) commands.forget(record.fingerprint, record.commandKey);
       else commands.remember(record.fingerprint, record.commandKey, { ...record, rejected: retry && rejected, message });
       syncPending();
       if (retry && coverageRejected) ctx.toast(message);
-      if (!rejected) throw new K1OutcomeUncertainError(UNKNOWN_RESULT_TEXT, record.commandKey);
+      if (denied && retry) announcePermissionDenied(missingPermissionText(WRITE_PERMISSION[record.kind]));
+      if (!rejected && !denied) throw new K1OutcomeUncertainError(UNKNOWN_RESULT_TEXT, record.commandKey);
       throw error;
     } finally { inFlight.current = false; setBusyKey(null); }
     commands.forget(record.fingerprint, record.commandKey); syncPending(); setDraft(null);
@@ -549,16 +562,16 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     priority: dimension.priority!, version: dimension.version!, state: "active", builtIn: false });
   return <div className="k3-page">
     <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
-      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "当前账号只能查看这页" : undefined}
-      actions={canRead && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
+      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；新建、修改、启停和归档规则需要「提现风险规则」的对应权限，请联系超级管理员开通" : undefined}
+      actions={!readDenied && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
         <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setQuery({ section: "hits" })}><History size={14} />触发记录</Button>
         {canWrite && <Button disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}><Play size={14} />模拟运行（不影响线上）</Button>}
         {canCreate && <Button variant="primary" disabledReason={blocked("create")} onClick={() => openWrite("create")}><Plus size={14} />新建规则</Button>}</>} />
     {pending.map((record) => {
       const saved = isSavedCommand(record) ? record : null;
-      const noRetry = !saved ? "旧记录没有保存原请求，不能猜测原内容或理由重发" : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : !canRead || !permissionFor(saved.kind) ? "当前账号缺少原操作权限，原记录仍保留" : saved.rejected ? "原操作已明确拒绝，请人工核实后解除本页的原操作记录" : undefined;
+      const noRetry = !saved ? "旧记录没有保存原请求，不能猜测原内容或理由重发" : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : readDenied || !permissionFor(saved.kind) ? "当前账号缺少原操作权限，原记录仍保留" : saved.rejected ? "原操作已明确拒绝，请人工核实后解除本页的原操作记录" : undefined;
       return <Notice key={record.commandKey} tone="warn" title={`${saved?.label ?? "旧操作"} · ${busyKey === record.commandKey ? "提交中…" : saved?.rejected ? "已被拒绝" : "结果未知"}`} actionBelow action={<>
-        <Button size="sm" loading={busyKey === `read:${record.commandKey}`} disabledReason={!canRead ? "缺少查看提现风险规则权限" : undefined} onClick={async () => {
+        <Button size="sm" loading={busyKey === `read:${record.commandKey}`} disabledReason={readDenied ? "缺少查看提现风险规则权限" : undefined} onClick={async () => {
           setBusyKey(`read:${record.commandKey}`);
           try { await reload(); setReadback("已重新读取规则和命中记录；现在的值证明不了原操作成没成，请到操作记录与审批核对。"); }
           catch (error) { setReadback(`读取失败 · ${errorText(error)}`); } finally { setBusyKey(null); }
@@ -574,7 +587,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
       </Notice>;
     })}
     {acknowledgedReadFailure && <Notice tone="ok" title="原操作已成功">{acknowledgedReadFailure}</Notice>}
-    {!canRead ? <BlockState state="denied" title="无权查看提现风险规则" detail="需要提现风险规则查看权限，请联系管理员核对。" />
+    {readDenied ? <BlockState state="denied" title="无权查看提现风险规则" detail={READ_DENIED_DETAIL} />
       : ctx.contentError ? <BlockState state="error" title="提现风险规则加载失败" detail={readError} onRetry={() => void reload().catch(() => undefined)} />
       : ctx.contentLoading || !overview ? <><div className="k3-cover-loading" aria-label="正在加载四类检查">{DECLARED_DIMENSIONS.map((name) => <div key={name} className="rd-skeleton" />)}</div><Panel title="规则总表" flush><Table label="规则总表"><tbody><TableLoading columns={6} /></tbody></Table>{lastRulePage && lastRulePage.total > 0 && <Pager label="规则总表" total={lastRulePage.total} page={lastRulePage.pageNum} pageSize={lastRulePage.pageSize} sizes={[5, 10, 20]} loading onPage={(page) => setQuery({ rulePage: page })} onPageSize={(size) => setQuery({ rulePage: 1, rulePageSize: size })} />}</Panel></>
       : <>
@@ -623,7 +636,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
         </Fold>
         <div className="rd-links">{[["提现审核", "/finance/withdrawals"], ["USDT 提现参数", "/finance/params"], ["多账户风险排查", "/risk/multi-account"], ["操作记录与审批", "/platform/audit"]].map(([label, href]) => reach(href) && <Link key={href} href={href}>{label}</Link>)}</div>
       </>}
-    <Drawer open={hitsOpen && canRead} onClose={() => { setHitDetail(null); setQuery({ section: null }); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
+    <Drawer open={hitsOpen && !readDenied} onClose={() => { setHitDetail(null); setQuery({ section: null }); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
       {!healthy ? <BlockState state={ctx.contentError ? "error" : "loading"} title={ctx.contentError ? "触发记录读取失败" : "正在加载触发记录"} detail={readError} onRetry={ctx.contentError ? () => void reload().catch(() => undefined) : undefined} /> : <>
         <Panel title="历史命中处置分布" plain explain="累计现存的全部命中记录，没有时间筛选、不随下方动作筛选改变；不是全部提现的放行率。"><Distribution rows={overview!.routeCounts} total={overview!.routeTotal} /></Panel>
         <div className="k3-hit-filters"><Segments label="命中处置筛选" value={hitAction} items={[{ value: "all", label: "全部" }, { value: "delay", label: "延迟" }, { value: "freeze", label: "冻结" }, { value: "manual", label: "转人工" }]} onChange={(value) => setQuery({ hitPage: 1, hitAction: value })} />
@@ -734,7 +747,7 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
     setBusy(true); setError(null);
     try { await onSubmit(reason.trim(), value, rule); }
     catch (cause) {
-      if (isPermissionDenied(cause)) { announcePermissionDenied(); onClose(); return; }
+      if (isPermissionDenied(cause)) { announcePermissionDenied(missingPermissionText(WRITE_PERMISSION[draft.kind])); onClose(); return; }
       setLeaving(false); setError(errorText(cause));
       if (cause instanceof K1RequestError && cause.status === 409 && isExplicitRejection(cause)) setConflict(true);
     } finally { setBusy(false); }

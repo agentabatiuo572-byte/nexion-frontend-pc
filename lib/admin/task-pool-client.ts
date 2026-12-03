@@ -41,7 +41,7 @@ export type TaskPoolErrorCode = "TASK_POOL_FORMAT_RETIRED" | "TASK_POOL_KIND_FOR
 /** Preserve the wire verdict: translated copy never decides whether a command can be released. */
 export class TaskPoolApiError extends Error {
   constructor(message: string, readonly status?: number, readonly httpStatus?: number,
-    readonly reasonCode = "", readonly data?: unknown, readonly unknownOutcome = true) { super(message); }
+    readonly reasonCode = "", readonly data?: unknown, readonly unknownOutcome = true, readonly apiCode?: number) { super(message); }
 }
 
 const POOL_ERRORS: Record<string, string> = {
@@ -177,19 +177,26 @@ function randomTask(value: unknown): PoolTask {
 }
 
 async function request(path: string, method = "GET", body?: object): Promise<unknown> {
+  const isWrite = method !== "GET";
   const response = await guardedFetch(`/api/admin/devices${path}`, { method, cache: "no-store",
     headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
   let result: unknown;
   try { result = await response.json(); }
-  catch { throw new TaskPoolApiError("任务池返回的内容暂时读不懂，请保留原操作核对。", undefined, response.status); }
+  catch { throw new TaskPoolApiError(isWrite ? "任务池返回的内容暂时读不懂，请保留原操作核对。" : "收到的数据不完整，已停止显示。", undefined, response.status, "", undefined, isWrite); }
   let envelope: Record<string, unknown>;
   try { envelope = record(result); }
-  catch { throw new TaskPoolApiError("任务池返回的内容不完整，请保留原操作核对。", undefined, response.status); }
+  catch { throw new TaskPoolApiError(isWrite ? "任务池返回的内容不完整，请保留原操作核对。" : "收到的数据不完整，已停止显示。", undefined, response.status, "", undefined, isWrite); }
   if (!response.ok || envelope.code !== 0) {
     const code = typeof envelope.message === "string" ? envelope.message : "";
-    const businessStatus = typeof envelope.code === "number" && envelope.code >= 400 ? envelope.code : undefined;
+    const apiCode = typeof envelope.code === "number" ? envelope.code : undefined;
+    const businessStatus = apiCode !== undefined && apiCode >= 400 ? apiCode : undefined;
     const status = response.status >= 500 ? response.status : businessStatus && businessStatus >= 500 ? businessStatus : !response.ok ? response.status : businessStatus;
-    let message = POOL_ERRORS[code] ?? formatAdminApiError(code, "任务池操作结果暂时无法确认，请保留原操作核对。");
+    let message = POOL_ERRORS[code] ?? formatAdminApiError(code,
+      isWrite ? "任务池操作结果暂时无法确认，请保留原操作核对。" : `TASK_POOL_READ_FAILED_${response.status}`,
+      isWrite ? "write" : "read");
+    if (!isWrite) {
+      throw new TaskPoolApiError(message, status, response.status, code, envelope.data, false, apiCode);
+    }
     if (code === "TASK_POOL_ENABLED_LIMIT" || code === "TASK_POOL_TOTAL_LIMIT") {
       try {
         const data = record(envelope.data);
@@ -197,12 +204,12 @@ async function request(path: string, method = "GET", body?: object): Promise<unk
         const currentValue = code === "TASK_POOL_ENABLED_LIMIT" ? data.enabled : data.total;
         const current = currentValue == null ? null : integer(currentValue);
         message = `${code === "TASK_POOL_ENABLED_LIMIT" ? "启用任务" : "任务总数"}上限为 ${limit} 个${current == null ? "" : `，当前 ${current} 个`}，本次 ${requested} 个。${code === "TASK_POOL_ENABLED_LIMIT" ? "请减少数量或先停用部分任务。" : "请减少数量；总量已满时请联系任务池负责人。"}`;
-      } catch { throw new TaskPoolApiError("任务池返回的错误说明不完整，请保留原操作核对。", status, response.status, code, envelope.data); }
+      } catch { throw new TaskPoolApiError("任务池返回的错误说明不完整，请保留原操作核对。", status, response.status, code, envelope.data, true, apiCode); }
     }
     const unknown = response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown"
       || !status || status < 400 || status >= 500 || [401, 403, 408, 425, 429].includes(status)
       || !code || code.startsWith("IDEMPOTENCY_") || code === "TASK_POOL_IDEMPOTENCY_CONFLICT";
-    throw new TaskPoolApiError(message, status, response.status, code, envelope.data, unknown);
+    throw new TaskPoolApiError(message, status, response.status, code, envelope.data, unknown, apiCode);
   }
   return envelope.data;
 }

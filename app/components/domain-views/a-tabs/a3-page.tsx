@@ -771,7 +771,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
       <Explain label="技术信息" content={a3Deduplicates(record) ? <>操作编号 <span data-mono>{record.commandKey}</span>
         {code && ` ｜ ${code}`}
         <IconButton aria-label="复制操作编号" onClick={() => void navigator.clipboard.writeText(record.commandKey).then(() => toast("已复制操作编号"), () => toast("复制失败，请手动复制", "warn"))}><Copy size={14} /></IconButton></>
-        : <>原操作没有可查询的操作编号。按发起时间、操作人和对应内容核对。</>} />
+        : <>原操作没有可查询的操作编号。按发起时间、操作者和对应内容核对。</>} />
     </span>;
   });
 

@@ -1683,9 +1683,9 @@ export default function UserDetailPage() {
           return lead || step || more ? <>{(lead || step) && <p>{lead}{step}</p>}{more && <p>{more}</p>}</> : undefined;
         })(),
         // 技术信息和商品管理、设备管理等页同一种样子：底部折叠，摘要不露编号（OP-154、DT-22）。
-        tech: <Fold inset title="技术信息" summary={command.legacy ? "操作编号" : "操作编号、操作人和理由"}><Facts>
+        tech: <Fold inset title="技术信息" summary={command.legacy ? "操作编号" : "操作编号、操作者和理由"}><Facts>
           <Fact k="操作编号"><span data-mono>{command.commandKey}</span></Fact>
-          {command.legacy ? <Fact k="操作人和理由">升级前的记录，没有存</Fact> : <><Fact k="操作人">{command.operator}</Fact><Fact k="理由">{command.reason}</Fact></>}
+          {command.legacy ? <Fact k="操作者和理由">升级前的记录，没有存</Fact> : <><Fact k="操作者">{command.operator}</Fact><Fact k="理由">{command.reason}</Fact></>}
         </Facts></Fold>,
       };
     }),

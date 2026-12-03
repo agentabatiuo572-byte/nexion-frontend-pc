@@ -79,7 +79,8 @@ export default function CommandCenter() {
   const pendingExport = session ? pendingB0Export(session.adminId) : undefined;
   const reach = useReach();
   const blocks = useMemo(() => b0Blocks(session?.authorities ?? [], session?.role ?? "",
-    reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes), [session?.authorities, session?.role, session?.supportReadModes, reach]);
+    reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader),
+  [session?.authorities, session?.role, session?.supportReadModes, session?.supportScopedReader, reach]);
   const canShowBankReview = blocks.bankManualReview && reach(B0_BANK_REVIEW_PATH);
 
   const [refreshKey, setRefreshKey] = useState(0);
