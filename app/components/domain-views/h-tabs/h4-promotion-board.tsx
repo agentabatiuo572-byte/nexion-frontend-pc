@@ -3,8 +3,8 @@
  * H4 活动中心的首屏件：结果未知逐条提醒、「现在有什么在等我」、活动卡片、奖励台账入口。
  * 只读父组件已经读到的数据（列表一页、本机待确认记录），不发请求；动作全部回调父组件原有的处理函数。
  */
-import type { ReactNode } from 'react';
-import { AlarmClock, CalendarRange, CircleAlert, FileClock, Gift, ListChecks, Megaphone, Users, Wallet } from 'lucide-react';
+import { useId, type ReactNode } from 'react';
+import { AlarmClock, CalendarRange, CircleAlert, FileClock, Gift, ListChecks, Lock, Megaphone, Users, Wallet } from 'lucide-react';
 import { Button, ChartLegend, Conclusion, Explain, ListTime, MoreMenu, Notice, Panel, RatioBar, SegmentBar, Stat, StatBand, StatusTag, type MoreMenuItem } from '@/app/components/rd';
 import { businessZone } from '@/lib/admin/business-time';
 import type { AudiencePreview, Budget, Catalog, Draft, PromotionListItem, PromotionPage } from '@/lib/admin/promotion-types';
@@ -70,25 +70,31 @@ export function promotionDraftEditBlock(
     item: Pick<PromotionListItem, 'state' | 'draftVersion' | 'draftVersionState'> & { deleted?: boolean },
     canEditNow: boolean,
     candidateState = item.draftVersionState,
-): { reason: string; next?: 'detail' | 'review' } | undefined {
+): { reason: string; next?: 'detail' | 'review'; transient?: true } | undefined {
     if (item.deleted) return { reason: '活动已删除' };
-    if (!canEditNow) return { reason: '活动资料尚未就绪' };
+    if (!canEditNow) return { reason: '活动资料尚未就绪', transient: true };
     if (item.state === 'ENDED' || item.state === 'ARCHIVED') {
-        return { reason: '已结束或已归档的活动不能再改版' };
+        return { reason: `${labelState(item.state)}，不能再改版` };
     }
-    if (item.draftVersion === null) return { reason: '没有候选草稿，先在详情里创建改版草稿', next: 'detail' };
-    if (candidateState === 'APPROVED') return { reason: '已批准的候选不能修改，发布后可准备新版本', next: 'review' };
-    if (candidateState === 'PENDING_APPROVAL') return { reason: '候选已提交，撤回后才能编辑', next: 'review' };
-    if (candidateState !== 'DRAFT') return { reason: '活动资料尚未就绪' };
+    if (item.draftVersion === null) return { reason: '没有候选版本，先到详情创建改版草稿', next: 'detail' };
+    if (candidateState === 'APPROVED') return { reason: '候选已批准，不能再改；发布后才能准备新版本', next: 'review' };
+    if (candidateState === 'PENDING_APPROVAL') return { reason: '候选待审批，提交人撤回后才能编辑', next: 'review' };
+    if (candidateState !== 'DRAFT') return { reason: '活动资料尚未就绪', transient: true };
 }
 
-export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more, canEditDraft, canEditNow, rewardsDisabled, zone }: {
+/** 「编辑草稿」被业务状态挡住时常显的一行（OP-126）：原因写在按钮旁，能去处理的地方给「去试算与审核 →」。读数没就绪这种一会儿就好的，只放按钮的悬停（transient）。 */
+export function DraftEditReason({ id, reason, onReview }: { id: string; reason: string; onReview?: () => void }) {
+    return <p className="h4-edit-reason"><Lock size={14} aria-hidden/><span><span id={id}>{reason}。</span>{onReview && <button type="button" className="rd-link rd-link-button" onClick={onReview}>去试算与审核 →</button>}</span></p>;
+}
+
+export function PromotionCard({ item, catalog, onDetail, onEdit, onReview, onRewards, more, canEditDraft, canEditNow, rewardsDisabled, zone }: {
     /** 页面上选了「按北京时间看」时传 Asia/Shanghai，只改显示。 */
     zone?: string;
     item: PromotionListItem;
     catalog: Catalog | null;
     onDetail: () => void;
     onEdit: () => void;
+    onReview: () => void;
     onRewards: () => void;
     more: MoreMenuItem[];
     canEditDraft: boolean;
@@ -97,6 +103,8 @@ export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more
 }) {
     const budgets = item.impact.budgets, shown = budgets.slice(0, 2);
     const editBlock = canEditDraft ? promotionDraftEditBlock(item, canEditNow) : undefined;
+    const shownBlock = editBlock && !editBlock.transient ? editBlock : undefined;
+    const reasonId = useId();
     return <article className="h4-card" aria-label={item.name || '未命名草稿'}>
         <header className="h4-card-head">
             <div className="h4-card-title">
@@ -120,10 +128,11 @@ export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more
                 {item.unresolved > 0 ? <><CircleAlert size={14} aria-hidden/><b className="h4-num">{item.unresolved}</b> 项奖励待处理</> : <><ListChecks size={14} aria-hidden/>奖励没有待处理</>}
             </button>
             <span className="h4-card-actions">
-                {canEditDraft && <Button size="sm" variant="ghost" disabledReason={editBlock?.reason} data-edit-draft-next={editBlock?.next} onClick={onEdit}>编辑草稿</Button>}
+                {canEditDraft && <Button size="sm" variant="ghost" disabledReason={editBlock?.transient ? editBlock.reason : undefined} aria-disabled={shownBlock ? true : undefined} aria-describedby={shownBlock ? reasonId : undefined} data-edit-draft-next={editBlock?.next} onClick={onEdit}>编辑草稿</Button>}
                 <Button size="sm" onClick={onDetail}>详情</Button>
                 <MoreMenu label={`${item.name || '未命名草稿'}的更多操作`} items={more}/>
             </span>
+            {shownBlock && <DraftEditReason id={reasonId} reason={shownBlock.reason} onReview={shownBlock.next === 'review' ? onReview : undefined}/>}
         </footer>
     </article>;
 }

@@ -1,9 +1,9 @@
 "use client";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { FileClock, GitCompare, History, ListChecks, Radio, Send, Settings2, ShieldCheck, Wallet } from 'lucide-react';
 import { BlockState, Button as RdButton, IrreversibleTag, Panel, StatusTag, Steps, Table as RdTable, Td, Th, Timeline, Tr, type TimelineEntry } from '@/app/components/rd';
-import { BudgetBar, TimeWindow, VersionLine, promotionDraftEditBlock } from './h4-promotion-board';
+import { BudgetBar, DraftEditReason, TimeWindow, VersionLine, promotionDraftEditBlock } from './h4-promotion-board';
 import { H4SampleAccountSelect } from './h4-sample-account-select';
 import { PROMOTION_RECEIPT_ADVANCED, PromotionApiError, acknowledgePromotionCommand, promotionCommand, promotionRead, promotionVersions, verifyPromotionLocalizedReceipt } from '@/lib/admin/promotion-client';
 import { PromotionRecheck } from './h4-promotion-conflict';
@@ -34,7 +34,7 @@ const ACTIONS: Record<string, {
     'draft-versions': { label: '创建改版草稿', operation: 'createDraftVersion', authority: 'edit', version: false, copy: '复制当前配置建立候选草稿；旧版本继续运行，历史参与上限不重置。' },
     copies: { label: '复制为新活动', operation: 'copyPromotion', authority: 'edit', version: false, copy: '只复制配置。新活动具有独立身份，不复制审批、使用量或历史订单。' },
 };
-export default function PromotionReview({ activity: requestedActivity, catalog, can, canEditDraft, onRefresh, onReload, onCandidateConflict, onCopyCreated, onEdit, onRewards, onMetrics, onBack, review = false, detailActions, zoneSwitch, displayZone }: {
+export default function PromotionReview({ activity: requestedActivity, catalog, can, canEditDraft, onRefresh, onReload, onCandidateConflict, onCopyCreated, onEdit, onReview, onRewards, onMetrics, onBack, review = false, detailActions, zoneSwitch, displayZone }: {
     activity: Promotion;
     catalog: Catalog;
     can: (v: string) => boolean;
@@ -44,6 +44,8 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
     onCandidateConflict: () => void;
     onCopyCreated: (receipt: CommandReceipt, isCurrent?: () => boolean) => Promise<void>;
     onEdit: () => void;
+    /** 「编辑草稿」被待审批、已批准挡住时，常显原因旁的「去试算与审核 →」。 */
+    onReview: () => void;
     onRewards: () => void;
     onMetrics: () => void;
     onBack: () => void;
@@ -162,19 +164,24 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
         setConflict(previous => previous ? { ...previous, action: key, latest, view, contentChanged: contentChanges.length > 0 } : previous);
         return null;
     };
-    const button = (key: string, disabled: boolean | string = false) => {
+    /** describedBy：原因已经常显在按钮旁（OP-126）时传那一行的 id，按钮只禁用、读屏读那一行，不再在悬停里重复。 */
+    const button = (key: string, disabled: boolean | string = false, describedBy?: string) => {
         const a = ACTIONS[key];
         if (!can(`growth_promotion_${a.authority}`)) return null;
-        return <RdButton key={key} variant={['publish', 'approve', 'submit', 'resume'].includes(key) ? 'primary' : key === 'end' || key === 'reject' ? 'danger-outline' : 'secondary'} disabledReason={typeof disabled === 'string' ? disabled : disabled ? '当前状态不能做这一步' : undefined} onClick={() => setAction(key)}>{a.label}</RdButton>;
+        const shown = describedBy && typeof disabled === 'string';
+        return <RdButton key={key} variant={['publish', 'approve', 'submit', 'resume'].includes(key) ? 'primary' : key === 'end' || key === 'reject' ? 'danger-outline' : 'secondary'} disabledReason={shown ? undefined : typeof disabled === 'string' ? disabled : disabled ? '当前状态不能做这一步' : undefined} aria-disabled={shown ? true : undefined} aria-describedby={shown ? describedBy : undefined} onClick={() => setAction(key)}>{a.label}</RdButton>;
     };
     const zone = displayZone || activity.displayTimezone || 'UTC';
     const versionSummary = (v: Version | undefined | null) => v ? <><Summary rows={[['活动名称', v.draft.name || '未命名'], ['奖励规则', `${v.draft.rules?.length || 0} 个购买设备`], ['购买者活动上限', limitText(v.draft.perPersonLimit?.buyer)], ['活动截止', `${formatTime(v.draft.endsAt, v.draft.displayTimezone || 'UTC')}（${zoneLabel(v.draft.displayTimezone)}）`]]}/><PromotionBannerPreview assetId={v.draft.bannerAssetId}/><p className="h4-lede">{v.draft.rules?.map(r => rewardText(r.buyerReward)).join('；') || '奖励尚未配置'}</p></> : <BlockState state="empty" title="无此版本" detail="尚未创建或发布。"/>;
     const compare = compareVersions(active, candidate && activity.draftVersion ? candidate : null, catalog);
     const changed = compare.filter(r => r.changed).length;
     const editBlock = canEditDraft ? promotionDraftEditBlock(activity, can('growth_promotion_edit'), candidate?.state ?? null) : undefined;
+    // 没有候选时这一格是「创建改版草稿」：只有已结束、已归档这类挡住创建的原因才常显；读数没就绪的只放悬停。
+    const shownBlock = editBlock && !editBlock.transient && (activity.draftVersion || editBlock.next !== 'detail') ? editBlock : undefined;
+    const editReasonId = useId();
     const versionPanels = <div className="h4-versions-grid">
         <Panel title={active ? `线上版本 v${active.version}` : '线上版本'} icon={Radio} tone="role-2" sub={active?.publishedAt ? `发布于 ${formatTime(active.publishedAt, zone)}` : undefined}>{versionSummary(active)}<p className="h4-lede">已锁订单保留原版本和付款截止；暂停与终止不改变原承诺。</p></Panel>
-        <Panel title={activity.draftVersion ? `候选版本 v${activity.draftVersion}` : '历史与归档依据'} icon={FileClock} tone="role-3" actions={activity.draftVersion && candidate ? <Tag value={candidate.state}/> : undefined}>{activity.draftVersion ? versionSummary(candidate) : <Summary rows={[['活动状态', labelState(activity.state)], ['未完成义务', impact.unfulfilledRewards], ['未支付订单', impact.unpaidOrders], ['历史查询', '原版本、订单和奖励持续保留']]}/>}<div className="h4-row">{canEditDraft && (activity.draftVersion ? <RdButton disabledReason={editBlock?.reason} data-edit-draft-next={editBlock?.next} onClick={onEdit}>编辑草稿</RdButton> : button('draft-versions', editBlock?.next === 'detail' ? undefined : editBlock?.reason))}</div></Panel>
+        <Panel title={activity.draftVersion ? `候选版本 v${activity.draftVersion}` : '历史与归档依据'} icon={FileClock} tone="role-3" actions={activity.draftVersion && candidate ? <Tag value={candidate.state}/> : undefined}>{activity.draftVersion ? versionSummary(candidate) : <Summary rows={[['活动状态', labelState(activity.state)], ['未完成义务', impact.unfulfilledRewards], ['未支付订单', impact.unpaidOrders], ['历史查询', '原版本、订单和奖励持续保留']]}/>}<div className="h4-row">{canEditDraft && (activity.draftVersion ? <RdButton disabledReason={editBlock?.transient ? editBlock.reason : undefined} aria-disabled={shownBlock ? true : undefined} aria-describedby={shownBlock ? editReasonId : undefined} data-edit-draft-next={editBlock?.next} onClick={onEdit}>编辑草稿</RdButton> : button('draft-versions', editBlock?.next === 'detail' ? undefined : editBlock?.reason, shownBlock && editReasonId))}{canEditDraft && shownBlock && (activity.draftVersion || can('growth_promotion_edit')) && <DraftEditReason id={editReasonId} reason={shownBlock.reason} onReview={shownBlock.next === 'review' ? onReview : undefined}/>}</div></Panel>
     </div>;
     const compareTable = <Panel title="线上版本和候选版本逐项对比" icon={GitCompare} tone="role-other" sub={activity.draftVersion ? `改了 ${changed} 项` : '没有候选版本'} explain="左列是用户现在看到的线上版本，右列是等审核或发布的候选版本；改动的行标出来。没有线上版本时左列写「—」。">
         {!activity.draftVersion ? <BlockState state="empty" title="没有候选版本" detail="在活动详情里「创建改版草稿」后，这里会逐项对比。"/> : versions.loading && !versions.data ? <Loading/> : <div className="h4-table"><RdTable label="线上版本和候选版本逐项对比"><thead><tr><Th scope="col">项目</Th><Th scope="col">{active ? `线上 v${active.version}` : '线上版本'}</Th><Th scope="col">{`候选 v${activity.draftVersion}`}</Th></tr></thead><tbody>{compare.map(r => <Tr key={r.label} mark={r.changed ? 'hit' : undefined}><Td>{r.label}{r.changed && <span className="h4-changed">已改</span>}</Td><Td>{r.before}</Td><Td>{r.after}</Td></Tr>)}</tbody></RdTable></div>}
