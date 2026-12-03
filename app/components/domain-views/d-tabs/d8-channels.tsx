@@ -258,13 +258,13 @@ export function D8Channels({ ctx }: { ctx: DCtx }) {
       facts: (_value, business) => {
         const value = business ?? {};
         const rows = keys.map((key) => ({ key, label: label[key], before: current.configured || key === "minTopupPrincipal" ? shown(current[key], key) : "未配置", after: (value[key] ?? "").trim() ? shown(value[key], key) : shown(current[key], key) }));
-        return <>
+        return <div className="rd-stack">
           <Facts>
             <Fact k="付款方式">{name}</Fact>
             {bank ? <Fact k="网络费">不收</Fact> : policy && <Fact k="最低充值金额">{amount(current.minTopupPrincipal)}</Fact>}
           </Facts>
           <DiffList rows={rows} restTitle="没改的项" />
-        </>;
+        </div>;
       },
       businessForm: { kind: "multi-field",
         hint: bank ? "没配置的付款方式，付款弹窗里不显示。全部填 0 表示这种付款方式免费。" : undefined,
