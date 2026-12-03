@@ -34,7 +34,9 @@ import {
   PageHeader, Panel, RdPage, SearchSelect, Segments, Select, StatusTag,
 } from "@/app/components/rd";
 
-type FormMode = { kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode } | null;
+type FormMode = ({ kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode }) & {
+  draft?: { record: RbacCommand; values: MenuFormValues };
+} | null;
 type ConfirmReq = {
   briefKind: OperatorBriefKind;
   /** 记进操作记录的名字，和改版前一样。 */
@@ -64,6 +66,14 @@ const onlinePageText = (path: string) => {
   const page = ONLINE_PAGES.get(path);
   return page ? `${page.item.name} · ${path}` : path;
 };
+
+function submenuRouteProblem(path: string, parentCode: string | undefined, menuCode: string, originalPath?: string) {
+  if (path === originalPath) return;
+  const page = ONLINE_PAGES.get(path);
+  if (!page) return { kind: "unlisted", message: path ? "这个地址没有上线，请改选一个已上线的页面。" : "请选择一个已上线的页面。" } as const;
+  if (page.domain.code !== parentCode) return { kind: "mismatch", message: `这个页面在「${page.domain.name}」下，和上一级对不上。` } as const;
+  if (page.item.id !== menuCode) return { kind: "mismatch", message: `这个页面的编号是 ${page.item.id}，和菜单标识对不上。` } as const;
+}
 
 function menuReferenceProblem(node: A7MenuTreeNode) {
   if (node.activePermissionCount !== undefined && node.activePermissionCount > 0) return "MENU_NODE_HAS_PERMISSIONS";
@@ -291,7 +301,7 @@ export default function A7Menus() {
       busy.current = false;
       if (original.kind === "a7-delete") openDelete(node, parent, undefined, true, draft);
       else {
-        setMode(current => current?.kind === "update" ? { kind: "update", node } : current);
+        setMode(current => current?.kind === "update" ? { ...current, node } : current);
         const [, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, {
           menuCode: node.menuCode, menuName: original.input.menuNameZh ?? original.input.menuName ?? "", parentCode: parent?.menuCode ?? "",
           routePath: original.input.routePath ?? "", icon: original.input.icon ?? "", sortOrder: original.input.sortOrder ?? node.sortOrder, status: original.input.status ?? node.status,
@@ -390,10 +400,15 @@ export default function A7Menus() {
       if (original.kind === "a7-create") {
         const input = original.input;
         const parent = latest.tree.find(node => node.menuCode === input.parentCode);
-        const [, action, detail, view] = menuFormConfirmation({ kind: "create", parent }, latest.tree, {
+        const values = normalizeMenuForm({
           menuCode: input.menuCode, menuName: input.menuNameZh ?? input.menuName, parentCode: input.parentCode ?? "",
           routePath: input.routePath ?? "", icon: input.icon ?? "", sortOrder: input.sortOrder ?? 0, status: 1,
         });
+        if (values.parentCode && submenuRouteProblem(values.routePath, values.parentCode, values.menuCode)) {
+          setMode({ kind: "create", parent, draft: { record, values } });
+          return;
+        }
+        const [, action, detail, view] = menuFormConfirmation({ kind: "create", parent }, latest.tree, values);
         openOperation({ ...original, parent }, { briefKind: "config", action, detail, ...view }, undefined, false, record);
         return;
       }
@@ -415,9 +430,14 @@ export default function A7Menus() {
         routePath: input.routePath ?? before.routePath, icon: input.icon ?? before.icon,
         sortOrder: input.sortOrder ?? before.sortOrder, status: input.status ?? before.status,
       }, current);
-      const [payload, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, {
+      const values = normalizeMenuForm({
         menuCode: node.menuCode, parentCode: parent?.menuCode ?? "", ...recovered,
       });
+      if (node.parentId != null && submenuRouteProblem(values.routePath, parent?.menuCode, node.menuCode, node.routePath)) {
+        setMode({ kind: "update", node, draft: { record, values } });
+        return;
+      }
+      const [payload, action, detail, view] = menuFormConfirmation({ kind: "update", node }, latest.tree, values);
       const blockedReason = JSON.stringify(recovered) === JSON.stringify(current) ? "和当前值一样，没有改动" : undefined;
       openOperation({ kind: "a7-update", node, parent, input: payload as A7MenuUpdateInput },
         { briefKind: "config", action, detail, ...view, blockedReason }, undefined, false, record);
@@ -574,7 +594,7 @@ export default function A7Menus() {
               parent: tree.find(node => node.menuCode === (payload as A7MenuCreateInput).parentCode) }
               : { kind: "a7-update", node: submittedMode.node, input: payload as A7MenuUpdateInput,
                 parent: tree.find(node => node.id === submittedMode.node.parentId) };
-            openOperation(original, { briefKind: "config", action, detail, ...view });
+            openOperation(original, { briefKind: "config", action, detail, ...view }, undefined, false, submittedMode.draft?.record);
           }}
         />
       )}
@@ -788,13 +808,27 @@ type ConfirmView = Pick<ConfirmReq, "title" | "effect" | "confirmLabel" | "state
 type FieldKey = "code" | "name" | "route" | "sort";
 
 type MenuFormValues = { menuCode: string; menuName: string; parentCode: string; routePath: string; icon: string; sortOrder: number; status: number };
-function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNode[], { menuCode, menuName, parentCode, routePath, icon, sortOrder, status }: MenuFormValues) {
+function normalizeMenuForm(values: MenuFormValues): MenuFormValues {
+  return { ...values, menuCode: values.menuCode.trim().toUpperCase(), menuName: values.menuName.trim(),
+    parentCode: values.parentCode.trim(), routePath: values.routePath.trim(), icon: values.icon.trim() };
+}
+
+/** Blank route and icon are omitted from the update, which keeps their stored values. */
+function hasMenuEdits(node: A7MenuTreeNode, values: MenuFormValues) {
+  return values.menuName !== (node.menuNameZh ?? node.menuName).trim()
+    || (values.routePath || node.routePath) !== node.routePath
+    || (values.icon || node.icon) !== node.icon
+    || values.sortOrder !== node.sortOrder || values.status !== node.status;
+}
+
+function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNode[], values: MenuFormValues) {
+  const { menuCode, menuName } = values;
+  const { menuCode: normalizedCode, menuName: normalizedName, parentCode, routePath: normalizedRoute, icon, sortOrder, status } = normalizeMenuForm(values);
   const isCreate = mode.kind === "create";
   const existing = isCreate ? null : mode.node;
-  const normalizedCode = menuCode.trim().toUpperCase(), normalizedName = menuName.trim(), normalizedRoute = routePath.trim();
   const existingParent = existing ? tree.find((root) => root.children.some((child) => child.id === existing.id)) : undefined;
     if (isCreate) {
-      const payload: A7MenuCreateInput = { menuCode: normalizedCode, menuName: normalizedName, menuNameZh: normalizedName, parentCode: parentCode.trim() || undefined, routePath: normalizedRoute || undefined, icon: icon.trim() || undefined, sortOrder };
+      const payload: A7MenuCreateInput = { menuCode: normalizedCode, menuName: normalizedName, menuNameZh: normalizedName, parentCode: parentCode || undefined, routePath: normalizedRoute || undefined, icon: icon || undefined, sortOrder };
       const parent = tree.find((node) => node.menuCode === parentCode);
       return [payload, `新建菜单 · ${menuName}`, <>新建菜单 <b>{menuName}</b>（<span data-mono>{menuCode}</span>）。</>, {
         title: `新建菜单「${normalizedName}」`,
@@ -809,7 +843,7 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
           <Fact k="名称">{normalizedName}</Fact>
           <Fact k="位置">{parent ? `${menuNameText(parent)} 下的页面` : "一级菜单"}</Fact>
           <Fact k="页面地址">{normalizedRoute ? <span data-mono>{normalizedRoute}</span> : "—"}</Fact>
-          <Fact k="图标名称">{icon.trim() ? <span data-mono>{icon.trim()}</span> : "—"}</Fact>
+          <Fact k="图标名称">{icon ? <span data-mono>{icon}</span> : "—"}</Fact>
           <Fact k="排序">{sortOrder}</Fact>
         </Facts>,
         content: parent && parent.status !== 1 ? (
@@ -817,10 +851,10 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
         ) : undefined,
       }] as const;
     } else if (existing) {
-      const payload: A7MenuUpdateInput = { menuName: normalizedName, menuNameZh: normalizedName, routePath: normalizedRoute || undefined, icon: icon.trim() || undefined, sortOrder, status, expectedVersion: existing.version };
+      const payload: A7MenuUpdateInput = { menuName: normalizedName, menuNameZh: normalizedName, routePath: normalizedRoute || undefined, icon: icon || undefined, sortOrder, status, expectedVersion: existing.version };
       const oldName = existing.menuNameZh || existing.menuName;
       const routeCleared = !normalizedRoute && Boolean(existing.routePath);
-      const iconCleared = !icon.trim() && Boolean(existing.icon);
+      const iconCleared = !icon && Boolean(existing.icon);
       const routeChanged = Boolean(normalizedRoute) && normalizedRoute !== existing.routePath;
       const stopping = existing.status === 1 && status === 0;
       const starting = existing.status !== 1 && status === 1;
@@ -853,7 +887,7 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
             : routeChanged ? <Fact k="页面地址"><Change from={existing.routePath || "—"} to={normalizedRoute} /></Fact> : null}
           {iconCleared
             ? <Fact k="图标名称" tone="warn">留空不会清掉原图标名 {existing.icon}</Fact>
-            : icon.trim() && icon.trim() !== existing.icon ? <Fact k="图标名称"><Change from={existing.icon || "—"} to={icon.trim()} /></Fact> : null}
+            : icon && icon !== existing.icon ? <Fact k="图标名称"><Change from={existing.icon || "—"} to={icon} /></Fact> : null}
           {sortOrder !== existing.sortOrder && <Fact k="排序"><Change from={existing.sortOrder} to={sortOrder} /></Fact>}
           <Fact k="状态">{status !== existing.status ? <Change from={existing.status === 1 ? "已启用" : "已停用"} to={status === 1 ? "已启用" : "已停用"} /> : status === 1 ? "已启用（不变）" : "已停用（不变）"}</Fact>
         </Facts>,
@@ -864,7 +898,7 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
 }
 
 function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
-  mode: { kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode };
+  mode: Exclude<FormMode, null>;
   tree: A7MenuTreeNode[];
   isSuperAdmin: boolean;
   onClose: () => void;
@@ -872,17 +906,18 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
 }) {
   const isCreate = mode.kind === "create";
   const existing = isCreate ? null : mode.node;
-  const [menuCode, setMenuCode] = useState(existing?.menuCode ?? "");
-  const [menuName, setMenuName] = useState(existing?.menuNameZh ?? existing?.menuName ?? "");
-  const [parentCode, setParentCode] = useState(isCreate ? mode.parent?.menuCode ?? "" : "");
+  const initial = mode.draft?.values;
+  const [menuCode, setMenuCode] = useState(initial?.menuCode ?? existing?.menuCode ?? "");
+  const [menuName, setMenuName] = useState(initial?.menuName ?? existing?.menuNameZh ?? existing?.menuName ?? "");
+  const [parentCode, setParentCode] = useState(initial?.parentCode ?? (isCreate ? mode.parent?.menuCode ?? "" : ""));
   const isChild = isCreate ? Boolean(parentCode) : existing?.parentId != null;
   const originalRoute = existing?.routePath ?? "";
-  const [routePath, setRoutePath] = useState(originalRoute);
+  const [routePath, setRoutePath] = useState(initial?.routePath ?? originalRoute);
   /** 页面地址框里正在打的字；没在打字时为 null，框里显示已选页面。 */
   const [routeTyping, setRouteTyping] = useState<string | null>(null);
-  const [icon, setIcon] = useState(existing?.icon ?? "");
-  const [sortOrder, setSortOrder] = useState(existing?.sortOrder ?? 0);
-  const [status, setStatus] = useState(existing?.status ?? 1);
+  const [icon, setIcon] = useState(initial?.icon ?? existing?.icon ?? "");
+  const [sortOrder, setSortOrder] = useState(initial?.sortOrder ?? existing?.sortOrder ?? 0);
+  const [status, setStatus] = useState(initial?.status ?? existing?.status ?? 1);
   const [validationError, setValidationError] = useState("");
   // 只决定错误写在哪个框下面；校验规则和原文不变。
   const [errorField, setErrorField] = useState<FieldKey | null>(null);
@@ -892,21 +927,18 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
   const referenceProblem = existing && status === 0 ? menuReferenceProblem(existing) : undefined;
   // 二级菜单新建或改了地址时，只能是已上线的页面，并且和上一级、菜单标识对得上（和 navStateOf 同一判定），对不上导航不显示。
   // 编辑时地址没动，原地址哪怕没上线也照常能存，只在字段下提醒。一级菜单的地址仍按原样手填。
-  const routeChanged = isCreate || routePath.trim() !== originalRoute;
-  const pickedPage = ONLINE_PAGES.get(routePath.trim());
-  const matchCode = isCreate ? menuCode.trim().toUpperCase() : existing?.menuCode;
-  const matchParent = isCreate ? parentCode : existingParent?.menuCode;
-  const routeMismatch = isChild && routeChanged && pickedPage
-    ? pickedPage.domain.code !== matchParent ? `这个页面在「${pickedPage.domain.name}」下，和上一级对不上。`
-      : pickedPage.item.id !== matchCode ? `这个页面的编号是 ${pickedPage.item.id}，和菜单标识对不上。` : undefined
-    : undefined;
+  const values = { menuCode, menuName, parentCode, routePath, icon, sortOrder, status };
+  const normalized = normalizeMenuForm(values);
+  const routeChanged = isCreate || normalized.routePath !== originalRoute;
+  const routeProblem = isChild ? submenuRouteProblem(normalized.routePath, isCreate ? normalized.parentCode : existingParent?.menuCode,
+    existing?.menuCode ?? normalized.menuCode, existing?.routePath) : undefined;
+  const routeMismatch = routeProblem?.kind === "mismatch" ? routeProblem.message : undefined;
   const staleKept = isChild && !routeChanged && Boolean(originalRoute) && !ONLINE_PAGES.has(originalRoute);
+  const noChanges = existing && isChild && !routeProblem && !hasMenuEdits(existing, normalized);
 
   const submit = () => {
-    if (referenceProblem) return;
-    const normalizedCode = menuCode.trim().toUpperCase();
-    const normalizedName = menuName.trim();
-    const normalizedRoute = routePath.trim();
+    if (referenceProblem || noChanges) return;
+    const { menuCode: normalizedCode, menuName: normalizedName, routePath: normalizedRoute } = normalized;
     if (isCreate && !/^[A-Z][A-Z0-9_]{0,63}$/.test(normalizedCode)) {
       fail("code", "菜单编码需以大写字母开头，只能包含大写字母、数字和下划线，最长 64 位。");
       return;
@@ -915,8 +947,8 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
       fail("name", "菜单名称不能为空，且不能超过 64 个字符。");
       return;
     }
-    if (isChild && routeChanged && !ONLINE_PAGES.has(normalizedRoute)) {
-      fail("route", normalizedRoute ? "这个地址没有上线，请改选一个已上线的页面。" : "请选择一个已上线的页面。");
+    if (routeProblem?.kind === "unlisted") {
+      fail("route", routeProblem.message);
       return;
     }
     if (routeMismatch) return;
@@ -930,7 +962,7 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
     }
     setValidationError("");
     setErrorField(null);
-    const [payload, action, detailNode, view] = menuFormConfirmation(mode, tree, { menuCode, menuName, parentCode, routePath, icon, sortOrder, status });
+    const [payload, action, detailNode, view] = menuFormConfirmation(mode, tree, values);
     onSubmit(payload, action, detailNode, view);
   };
 
@@ -957,7 +989,7 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
       explain="填好后点「下一步：确认」，在确认框里核对并填理由。保存后直接生效，不走审批。"
       onClose={onClose}
       footer={<Decision others={<Button variant="secondary" onClick={onClose}>取消</Button>}
-        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeMismatch ? "先改好页面地址" : undefined} onClick={submit}>下一步：确认</Button>} />}
+        primary={<Button variant="primary" disabledReason={referenceProblem && existing ? referenceBlockText(existing, "停用") : routeMismatch ? "先改好页面地址" : noChanges ? "还没有改动" : undefined} onClick={submit}>下一步：确认</Button>} />}
     >
       <div className="a7-form">
         <Field label="菜单标识" required={isCreate} hint={isCreate ? "最长 64 位" : "不能修改"} help={isCreate ? "大写字母开头，只用大写字母、数字和下划线。" : undefined} error={err("code")}
