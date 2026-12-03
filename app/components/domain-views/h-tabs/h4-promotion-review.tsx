@@ -3,7 +3,7 @@ import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLa
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { FileClock, GitCompare, History, ListChecks, Radio, Send, Settings2, ShieldCheck, Wallet } from 'lucide-react';
 import { BlockState, Button as RdButton, IrreversibleTag, Panel, StatusTag, Steps, Table as RdTable, Td, Th, Timeline, Tr, type TimelineEntry } from '@/app/components/rd';
-import { BudgetBar, DraftEditReason, TimeWindow, VersionLine, promotionDraftEditBlock } from './h4-promotion-board';
+import { BudgetBar, DraftEditReason, TimeWindow, VersionLine, promotionDraftEditBlock, promotionTerminalReason } from './h4-promotion-board';
 import { H4SampleAccountSelect } from './h4-sample-account-select';
 import { PROMOTION_RECEIPT_ADVANCED, PromotionApiError, acknowledgePromotionCommand, promotionCommand, promotionRead, promotionVersions, verifyPromotionLocalizedReceipt } from '@/lib/admin/promotion-client';
 import { PromotionRecheck } from './h4-promotion-conflict';
@@ -103,6 +103,11 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
     const currentCandidate = current?.activityId === activity.activityId && current.version === activity.draftVersion ? current : undefined;
     const latestCandidate = currentCandidate && (!candidateHistory || currentCandidate.revision >= candidateHistory.revision) ? currentCandidate : candidateHistory;
     const candidate = latestCandidate?.state === 'PUBLISHED' ? undefined : latestCandidate;
+    const terminalReason = promotionTerminalReason(activity.state);
+    const canShowReview = can('growth_promotion_approve') && candidate?.reviewBlockCode !== 'PROMOTION_PERMISSION_DENIED';
+    const reviewReason = candidate && canShowReview ? reviewBlockReason(activity, candidate) : undefined;
+    const withdrawReason = candidate && can('growth_promotion_submit') && !candidate.canWithdraw ? WITHDRAW_REASON : undefined;
+    const reviewReasonId = useId(), withdrawReasonId = useId();
     const publishDisabledReason = adminId !== undefined && candidate?.approvedBy === String(adminId)
         ? `你是这一版的审核人，不能发布。请${PUBLISHER}发布。`
         : undefined;
@@ -171,6 +176,7 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
         const shown = describedBy && typeof disabled === 'string';
         return <RdButton key={key} variant={['publish', 'approve', 'submit', 'resume'].includes(key) ? 'primary' : key === 'end' || key === 'reject' ? 'danger-outline' : 'secondary'} disabledReason={shown ? undefined : typeof disabled === 'string' ? disabled : disabled ? '当前状态不能做这一步' : undefined} aria-disabled={shown ? true : undefined} aria-describedby={shown ? describedBy : undefined} onClick={() => setAction(key)}>{a.label}</RdButton>;
     };
+    const versionBlock = action && ACTIONS[action].version ? versionActionBlock(action, activity, candidate) : undefined;
     const zone = displayZone || activity.displayTimezone || 'UTC';
     const versionSummary = (v: Version | undefined | null) => v ? <><Summary rows={[['活动名称', v.draft.name || '未命名'], ['奖励规则', `${v.draft.rules?.length || 0} 个购买设备`], ['购买者活动上限', limitText(v.draft.perPersonLimit?.buyer)], ['活动截止', `${formatTime(v.draft.endsAt, v.draft.displayTimezone || 'UTC')}（${zoneLabel(v.draft.displayTimezone)}）`]]}/><PromotionBannerPreview assetId={v.draft.bannerAssetId}/><p className="h4-lede">{v.draft.rules?.map(r => rewardText(r.buyerReward)).join('；') || '奖励尚未配置'}</p></> : <BlockState state="empty" title="无此版本" detail="尚未创建或发布。"/>;
     const compare = compareVersions(active, candidate && activity.draftVersion ? candidate : null, catalog);
@@ -222,16 +228,29 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
             <Panel title="发布前检查" icon={ShieldCheck} tone={blockers.length || missingRanks ? 'warn' : 'role-other'}>{missingRanks&&<Notice title="原指定等级当前不可用" kind="warn">等级目录无法确认原选择。请返回参与资格重新核对；不限等级活动不受空目录限制。</Notice>}<Notice title={blockers.length ? '仍有配置或政策阻断' : '提交时将重新核验'} kind={blockers.length ? 'warn' : ''}>权益、资金、叠加、追回和权限必须来自当前可执行的批准政策。</Notice><Summary rows={[['候选状态', candidate ? labelState(candidate.state) : '无候选'], ['政策检查', blockers.length ? `${blockers.length} 项待处理` : '以最新提交校验为准'], ['当前有效版本', activity.activeVersion ? `v${activity.activeVersion} 继续执行` : '尚未发布'], ['公开语言', !candidate ? '—' : (candidate.state === 'DRAFT' ? missingPublic : missingStored).length ? '仍有语言缺失' : '必填语言完整' ]]}/>{blockers.length > 0 && <p className="h4-lede">请返回配置，核对缺失或已撤销的政策引用。</p>}</Panel>
             <Panel title="当前可用操作" icon={Send} tone="role-other" explain="审核与发布须分别操作，由两个人做：审核人不能是创建、编辑或提交过这一版的人，发布人不能是这一版的审核人。版本冲突时请核对刷新后的候选并重新确认；结果未知时先查询原操作。">
                 <Steps label="候选版本走到哪" items={[{ label: '草稿', state: candidate?.state === 'DRAFT' ? 'current' : candidate ? 'done' : 'todo' }, { label: '待审批', state: candidate?.state === 'PENDING_APPROVAL' ? 'current' : candidate?.state === 'APPROVED' ? 'done' : 'todo' }, { label: '已批准', state: candidate?.state === 'APPROVED' ? 'current' : 'todo' }, { label: '已发布', state: 'todo' }]}/>
-                {candidate?.state === 'PENDING_APPROVAL' && <p className="h4-lede h4-review-next">下一步：由没有创建、编辑或提交过这一版的超级管理员审核。</p>}
-                {candidate?.state === 'APPROVED' && !(publishDisabledReason && can('growth_promotion_publish')) && <p className="h4-lede h4-review-next">下一步：由审核人以外的超级管理员发布。</p>}
-                <div className="h4-row h4-review-actions">{candidate?.state === 'DRAFT' && button('submit', cannotPublish ? '还有政策或等级阻断，先处理' : missingPublic.length ? publicLanguageReason(missingPublic) : false)}{candidate?.state === 'PENDING_APPROVAL' && <>{button('withdraw')}{button('reject')}{button('approve', cannotPublish ? '还有政策或等级阻断，先处理' : missingStored.length ? publicLanguageReason(missingStored) : false)}</>}{candidate?.state === 'APPROVED' && button('publish', publishDisabledReason ?? (cannotPublish ? '还有政策或等级阻断，先处理' : missingStored.length ? publicLanguageReason(missingStored) : false))}</div>
-                {candidate?.state === 'APPROVED' && publishDisabledReason && can('growth_promotion_publish') && <Notice title="你是这一版的审核人，不能发布">请{PUBLISHER}发布。</Notice>}
+                {!terminalReason && candidate?.state === 'PENDING_APPROVAL' && <p className="h4-lede h4-review-next">下一步：由没有创建、编辑或提交过这一版的超级管理员审核。</p>}
+                {!terminalReason && candidate?.state === 'APPROVED' && !(publishDisabledReason && can('growth_promotion_publish')) && <p className="h4-lede h4-review-next">下一步：由审核人以外的超级管理员发布。</p>}
+                <div className="h4-row h4-review-actions">
+                    {!terminalReason && candidate?.state === 'DRAFT' && button('submit', cannotPublish ? '还有政策或等级阻断，先处理' : missingPublic.length ? publicLanguageReason(missingPublic) : false)}
+                    {!terminalReason && candidate?.state === 'PENDING_APPROVAL' && <>
+                        {button('withdraw', withdrawReason, withdrawReasonId)}
+                        {canShowReview && button('reject', reviewReason, reviewReasonId)}
+                        {canShowReview && button('approve', reviewReason ?? (cannotPublish ? '还有政策或等级阻断，先处理' : missingStored.length ? publicLanguageReason(missingStored) : false), reviewReason ? reviewReasonId : undefined)}
+                    </>}
+                    {!terminalReason && candidate?.state === 'APPROVED' && button('publish', publishDisabledReason ?? (cannotPublish ? '还有政策或等级阻断，先处理' : missingStored.length ? publicLanguageReason(missingStored) : false))}
+                </div>
+                {terminalReason && candidate && <DraftEditReason id={reviewReasonId} reason={terminalReason}/>}
+                {!terminalReason && candidate?.state === 'PENDING_APPROVAL' && <>
+                    {reviewReason && <DraftEditReason id={reviewReasonId} reason={reviewReason}/>}
+                    {withdrawReason && <DraftEditReason id={withdrawReasonId} reason={withdrawReason}/>}
+                </>}
+                {!terminalReason && candidate?.state === 'APPROVED' && publishDisabledReason && can('growth_promotion_publish') && <Notice title="你是这一版的审核人，不能发布">请{PUBLISHER}发布。</Notice>}
                 <RdButton variant="ghost" onClick={onBack}>返回活动详情</RdButton>
             </Panel>
         </aside>
     </div>}
     {!!versions.error && <ReadError target="活动历史版本" error={versions.error} retry={versions.reload}/>}
-    {action && <ConfirmCommand prepareBody={["submit", "approve", "publish"].includes(action) ? prepareReview : undefined} conflictReview={conflictReview} onVersionConflict={error => { if (error.reasonCode === 'PROMOTION_RESOURCE_NOT_FOUND') setDeletedError(error); else setConflict({ action, opened: activity, latest: null, view: null, contentChanged: false, error }); }} onReload={reloadForConfirmation} blockedReason={action === 'publish' ? publishDisabledReason : undefined} writeAllowed={can('growth_promotion_'+ACTIONS[action].authority) && (action !== 'publish' || !publishDisabledReason) && !versions.loading && !versions.error && (!ACTIONS[action].version || !!candidate && activity.draftVersion === candidate.version && !['ENDED', 'ARCHIVED'].includes(activity.state) && VERSION_STATES[action]?.includes(candidate.state)) && (action !== 'pause' || ['ACTIVE', 'SCHEDULED'].includes(activity.state)) && (action !== 'resume' || activity.state === 'PAUSED') && (action !== 'end' || ['ACTIVE', 'SCHEDULED', 'PAUSED'].includes(activity.state)) && (action !== 'archive' || activity.state === 'ENDED' && !impact.unpaidOrders && !impact.unfulfilledRewards) && (action !== 'draft-versions' || !activity.draftVersion && !['ENDED', 'ARCHIVED'].includes(activity.state))} title={ACTIONS[action].label} confirmLabel={confirmLabel(action, recheck)} danger={['end', 'reject'].includes(action)} sub={action === 'end' || action === 'archive' ? <IrreversibleTag/> : <StatusTag tone="progress" filled>立即生效</StatusTag>} intent={{ operation: ACTIONS[action].operation, targetId: activity.activityId, path: `/promotions/${activity.activityId}/${action}`, method: 'POST' }} body={{ expectedRevision: ACTIONS[action].version ? candidate?.revision : activity.revision, evidenceRefs: [], ...(action === 'copies' ? { expectedSourceVersion: activity.draftVersion ?? activity.activeVersion, expectedSourceRevision: current?.revision } : {}), ...(ACTIONS[action].version ? { version: candidate?.version } : {}) }} onClose={() => setAction(null)} onSuccess={async (result, isCurrent) => { if (action === 'copies') await onCopyCreated(result, isCurrent); else { await onRefresh(); versions.reload(); if (action === 'submit') setSimulation(null); } if (isCurrent()) setAction(null); }}><Summary rows={[['活动', activity.name || activity.activityId], ['活动状态', labelState(activity.state)], ['改版草稿', activity.draftVersion ? `v${activity.draftVersion}` : '无'], ['版本', ACTIONS[action].version ? `候选 v${candidate?.version}` : `有效 v${activity.activeVersion ?? '—'}`], ['未支付订单', impact.unpaidOrders], ['未完成奖励', impact.unfulfilledRewards]]}/>{actionFacts(action, activity, candidate, catalog)}<Notice title="确认影响范围">{ACTIONS[action].copy}</Notice></ConfirmCommand>}
+    {action && <ConfirmCommand prepareBody={["submit", "approve", "publish"].includes(action) ? prepareReview : undefined} conflictReview={conflictReview} onVersionConflict={error => { if (error.reasonCode === 'PROMOTION_RESOURCE_NOT_FOUND') setDeletedError(error); else setConflict({ action, opened: activity, latest: null, view: null, contentChanged: false, error }); }} onReload={reloadForConfirmation} blockedReason={versionBlock ? versionBlock + '。' : action === 'publish' ? publishDisabledReason : undefined} writeAllowed={can('growth_promotion_'+ACTIONS[action].authority) && (action !== 'publish' || !publishDisabledReason) && !versions.loading && !versions.error && !versionBlock && (action !== 'pause' || ['ACTIVE', 'SCHEDULED'].includes(activity.state)) && (action !== 'resume' || activity.state === 'PAUSED') && (action !== 'end' || ['ACTIVE', 'SCHEDULED', 'PAUSED'].includes(activity.state)) && (action !== 'archive' || activity.state === 'ENDED' && !impact.unpaidOrders && !impact.unfulfilledRewards) && (action !== 'draft-versions' || !activity.draftVersion && !['ENDED', 'ARCHIVED'].includes(activity.state))} title={ACTIONS[action].label} confirmLabel={confirmLabel(action, recheck)} danger={['end', 'reject'].includes(action)} sub={action === 'end' || action === 'archive' ? <IrreversibleTag/> : <StatusTag tone="progress" filled>立即生效</StatusTag>} intent={{ operation: ACTIONS[action].operation, targetId: activity.activityId, path: `/promotions/${activity.activityId}/${action}`, method: 'POST' }} body={{ expectedRevision: ACTIONS[action].version ? candidate?.revision : activity.revision, evidenceRefs: [], ...(action === 'copies' ? { expectedSourceVersion: activity.draftVersion ?? activity.activeVersion, expectedSourceRevision: current?.revision } : {}), ...(ACTIONS[action].version ? { version: candidate?.version } : {}) }} onClose={() => setAction(null)} onSuccess={async (result, isCurrent) => { if (action === 'copies') await onCopyCreated(result, isCurrent); else { await onRefresh(); versions.reload(); if (action === 'submit') setSimulation(null); } if (isCurrent()) setAction(null); }}><Summary rows={[['活动', activity.name || activity.activityId], ['活动状态', labelState(activity.state)], ['改版草稿', activity.draftVersion ? `v${activity.draftVersion}` : '无'], ['版本', ACTIONS[action].version ? `候选 v${candidate?.version}` : `有效 v${activity.activeVersion ?? '—'}`], ['未支付订单', impact.unpaidOrders], ['未完成奖励', impact.unfulfilledRewards]]}/>{actionFacts(action, activity, candidate, catalog)}<Notice title="确认影响范围">{ACTIONS[action].copy}</Notice></ConfirmCommand>}
     {simOpen && candidate && <SimulationDialog key={candidateScope} activity={activity} version={candidate} catalog={catalog} can={can} onClose={() => setSimOpen(false)} onResult={async result => {
         const latest = await promotionRead<Promotion>(`/promotions/${encodeURIComponent(candidate.activityId)}`);
         const checked = latest.current;
@@ -249,32 +268,51 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
  * 调用方按版本号倒序排好再传 preserveOrder：没有时间的待审批候选也排在最上面（后端按版本号正序返回）。 */
 function versionEvents(version: Version, adminId: number | undefined): TimelineEntry[] {
     const events: TimelineEntry[] = [];
-    if (version.publishedAt || version.publishedBy || version.publishedByAdmin) events.push({ id: `${version.version}:publish`, at: version.publishedAt || '—', action: `v${version.version} · ${labelState('PUBLISHED')}`, ...versionActor(version.publishedBy, version.publishedByAdmin, adminId) });
-    if (version.approvedAt || version.approvedBy || version.approvedByAdmin) events.push({ id: `${version.version}:approve`, at: version.approvedAt || '—', action: `v${version.version} · ${labelState('APPROVED')}`, ...versionActor(version.approvedBy, version.approvedByAdmin, adminId) });
+    if (version.publishedAt || version.publishedBy || version.publishedByAdmin) events.push({ id: `${version.version}:publish`, at: version.publishedAt || '—', action: `v${version.version} · ${labelState('PUBLISHED')}`, ...versionActor(version.publishedByAdmin, adminId) });
+    if (version.approvedAt || version.approvedBy || version.approvedByAdmin) events.push({ id: `${version.version}:approve`, at: version.approvedAt || '—', action: `v${version.version} · ${labelState('APPROVED')}`, ...versionActor(version.approvedByAdmin, adminId) });
     return events.length ? events : [{ id: String(version.version), at: '—', actor: '—', action: `v${version.version} · ${labelState(version.state)}`, detail: '审核：尚未批准 · 发布：尚未发布', tone: version.state === 'PENDING_APPROVAL' ? 'warn' : undefined }];
 }
-/** 操作人写完整名字和账号（「名字 · 账号」，名字为空或和账号相同只写账号一次，账号不打码）；后端没给身份时退回「管理员编号 X」；本人在后面加「（你）」。没有操作人写「—」，照普通记录。 */
-function versionActor(actorId: Version['approvedBy'], identity: Version['approvedByAdmin'], adminId: number | undefined) {
-    if (!identity && !actorId) return { actor: '—' };
+/** 操作人使用版本身份。名字和账号相同时只显示一次；身份不可用时显示「—」。 */
+function versionActor(identity: Version['approvedByAdmin'], adminId: number | undefined) {
+    if (!identity) return { actor: '—' };
     const account = identity?.username?.trim() || undefined;
     const name = identity?.displayName?.trim() || '';
-    const actor = name && name !== account ? name : account ? '' : actorId ? `管理员编号 ${actorId}` : '—';
-    return { actor, account, self: adminId !== undefined && String(identity?.id ?? actorId) === String(adminId) };
+    const actor = name && name !== account ? name : account ? '' : '—';
+    return { actor, account, self: identity.id === adminId };
 }
 
 const CONFIRM_LABELS: Record<string, string> = { submit: '提交审核', withdraw: '撤回审核', approve: '审核通过', reject: '驳回', publish: '发布', pause: '暂停新预留', resume: '恢复新预留', end: '终止活动', archive: '归档活动', 'draft-versions': '创建改版草稿', copies: '复制为新活动' };
 /** 重新读取后内容变了：批准、发布的按钮写明确认的是新内容。 */
 const confirmLabel = (action: string, contentChanged: boolean) => contentChanged && action === 'approve' ? '批准新内容' : contentChanged && action === 'publish' ? '发布新内容' : CONFIRM_LABELS[action];
 const VERSION_STATES: Record<string, string[]> = { submit: ['DRAFT'], withdraw: ['PENDING_APPROVAL'], approve: ['PENDING_APPROVAL'], reject: ['PENDING_APPROVAL'], publish: ['APPROVED'] };
+const WITHDRAW_REASON = '只有提交人能撤回';
+function reviewBlockReason(activity: Promotion, version: Version): string | undefined {
+    if (version.canReview) return;
+    switch (version.reviewBlockCode) {
+        case 'PROMOTION_MAKER_CHECKER_REQUIRED':
+            return '你创建、保存或提交过这一版，不能自己审核；请另一位超级管理员审核';
+        case 'PROMOTION_SUPER_ADMIN_REQUIRED':
+            return '只有超级管理员能批准或驳回';
+        case 'PROMOTION_PERMISSION_DENIED':
+            return '你没有审核促销活动的权限';
+        case 'PROMOTION_VERSION_STATE_INVALID':
+            return promotionTerminalReason(activity.state) ?? `活动当前为「${labelState(activity.state)}」，这一版暂不能审核，请刷新后核对候选状态`;
+    }
+}
+
+function versionActionBlock(action: string, activity: Promotion, version: Version | undefined | null): string | undefined {
+    const terminalReason = promotionTerminalReason(activity.state);
+    if (terminalReason) return terminalReason;
+    if (!version || activity.draftVersion !== version.version) return '这个活动现在没有改版草稿';
+    if (!VERSION_STATES[action]?.includes(version.state)) return `这一版现在是「${labelState(version.state)}」`;
+    if (action === 'approve' || action === 'reject') return reviewBlockReason(activity, version);
+    if (action === 'withdraw' && !version.canWithdraw) return WITHDRAW_REASON;
+}
+
 /** 只用来写「现在不能做」的原因；能不能提交仍由确认框的 writeAllowed 决定。 */
 function recheckBlocked(action: string, latest: Promotion): string | undefined {
     if (latest.deleted) return '这个活动已被删除。';
-    const c = latest.current;
-    if (ACTIONS[action]?.version) {
-        if (['ENDED', 'ARCHIVED'].includes(latest.state)) return `活动${labelState(latest.state)}。`;
-        if (!c || latest.draftVersion !== c.version) return '这个活动现在没有改版草稿。';
-        return VERSION_STATES[action]?.includes(c.state) ? undefined : `这一版现在是「${labelState(c.state)}」。`;
-    }
+    if (ACTIONS[action]?.version) return versionActionBlock(action, latest, latest.current);
     const state = `活动现在是「${labelState(latest.state)}」。`;
     if (action === 'pause') return ['ACTIVE', 'SCHEDULED'].includes(latest.state) ? undefined : state;
     if (action === 'resume') return latest.state === 'PAUSED' ? undefined : state;
