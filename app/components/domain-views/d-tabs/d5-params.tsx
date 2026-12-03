@@ -710,7 +710,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   const requestId = useRef(0);
   const approvals = useWithdrawalApprovals("D5", session?.adminId, authorities);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaveAsk, setLeaveAsk] = useState<false | "close" | "refresh">(false);
+  const [leaveAsk, setLeaveAsk] = useState(false);
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [tightenPending, setTightenPending] = useState<TightenRecord[]>([]);
   const [loosenPending, setLoosenPending] = useState<ReturnType<typeof pendingConfigApproval>>(undefined);
@@ -806,10 +806,9 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   const evaluation = editing && params ? evaluate(editing, params, can) : null;
   const dirty = !!editing && (Object.values(editing.bad).some(Boolean) || JSON.stringify(editing.draft) !== JSON.stringify(draftOf(editing.group, editing.base)));
   const leave = useLeaveGuard(dirty, closeDrawer);
-  const askClose = () => { if (dirty) setLeaveAsk("close"); else closeDrawer(); };
   // 刷新拿到的是新版本，抽屉里的草稿按旧值填的，不能带过去：有改动先问，再关抽屉重读（F06、D5-S04）。
   const refresh = () => {
-    if (editing && dirty) { setLeaveAsk("refresh"); return; }
+    if (editing && dirty) { setLeaveAsk(true); return; }
     closeDrawer();
     reloadAll();
   };
@@ -1553,7 +1552,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         </div>
       </div>
 
-      <Drawer open={!!editing} onClose={askClose} onPointerDownOutside={leave.keepDraftForLeaveLink} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
+      <Drawer open={!!editing} onClose={leave.askClose} onPointerDownOutside={leave.keepDraftForLeaveLink} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
         tone={editing?.group === "limits" ? "role-4" : "role-2"} 
         explain={editing && (editing.group === "limits"
           ? "这一组一起提交。只要有一项放宽，整组提交审批，另一位超级管理员批准前当前值不变；全部收紧时提交后立即生效。"
@@ -1574,8 +1573,8 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       {leaveAsk && (
         <Modal title="有未保存的修改" icon={ShieldCheck} onClose={() => setLeaveAsk(false)} footer={<>
           <Button onClick={() => setLeaveAsk(false)}>继续编辑</Button>
-          <Button variant="danger-outline" onClick={() => { const then = leaveAsk; closeDrawer(); if (then === "refresh") reloadAll(); }}>{leaveAsk === "refresh" ? "放弃改动并刷新" : "放弃改动"}</Button>
-        </>}><p>{leaveAsk === "refresh" ? "刷新会读最新的值，这次填的内容不会保留。" : "关掉后这次填的内容不会保留。"}</p></Modal>
+          <Button variant="danger-outline" onClick={() => { closeDrawer(); reloadAll(); }}>放弃改动并刷新</Button>
+        </>}><p>刷新会读最新的值，这次填的内容不会保留。</p></Modal>
       )}
       {releaseModal}
     </>
