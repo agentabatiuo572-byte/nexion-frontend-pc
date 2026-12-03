@@ -223,9 +223,9 @@
 .rd-table.m1-todo-table td.m1-todo-col-agent > .rd-cell { width: max-content; max-width: 240px; }
 .rd-table.m1-todo-table td.m1-todo-col-inviter > .rd-cell { max-width: 200px; }
 /* 放不下（data-tight，useEvenGaps 按不设上限的自然宽判断）：名字类列先让宽，长名字省略、悬停看全文，待办原因多拿宽度。 */
-.rd-table.m1-todo-table[data-tight] .m1-todo-customer .rd-cell { max-width: 140px; }
-.rd-table.m1-todo-table[data-tight] td.m1-todo-col-agent > .rd-cell { max-width: 180px; }
-.rd-table.m1-todo-table[data-tight] td.m1-todo-col-inviter > .rd-cell { max-width: 128px; }
+.rd-table.m1-todo-table[data-tight] .m1-todo-customer .rd-cell { max-width: 112px; }
+.rd-table.m1-todo-table[data-tight] td.m1-todo-col-agent > .rd-cell { max-width: 152px; }
+.rd-table.m1-todo-table[data-tight] td.m1-todo-col-inviter > .rd-cell { max-width: 104px; }
 .m1-todo-th { display: inline-flex; align-items: center; gap: 4px; }
 /* 「条件未应用」排在「查询」右边，和筛选条里其余结果文字同一档（ST-18）；和按钮同高，字和按钮上的字对齐。 */
 

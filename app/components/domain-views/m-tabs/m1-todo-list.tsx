@@ -62,12 +62,12 @@ const FILTER_ITEMS: { value: TodoFilter; label: string }[] = [
   { value: "DUE", label: "待维护" },
 ];
 
-/** 列表里的短时长（用户 2026-12-03：沙漏加短时长，不写一段话）：不满 1 小时「N分」，不满 2 天「N小时M分」，其余「N天M小时」。 */
+/** 列表里的短时长（用户 2026-12-03：沙漏加短时长，不写一段话）：不满 1 小时「N分」，不满 2 天「N小时M分」，满 2 天只写天「N天」（用户 2026-12-03 选，悬停看全文）。 */
 function shortDuration(ms: number): string {
   const minutes = Math.max(1, Math.round(Math.abs(ms) / 60000));
   if (minutes < 60) return minutes + "分";
   const hours = Math.floor(minutes / 60);
-  return hours < 48 ? hours + "小时" + (minutes % 60 ? minutes % 60 + "分" : "") : Math.floor(hours / 24) + "天" + (hours % 24 ? hours % 24 + "小时" : "");
+  return hours < 48 ? hours + "小时" + (minutes % 60 ? minutes % 60 + "分" : "") : Math.floor(hours / 24) + "天";
 }
 /** label 是名单里看得见的字；srLabel 只给读屏（待回复只写图标和条数，用户 2026-12-03）；fullLabel 是悬停和资料抽屉里的全文（ST-76）。 */
 type TodoReasonPart = { key: keyof typeof REASON_ICON; label: string; fullLabel: string; srLabel?: string; time: { short: string; full: string; verb: string } | null };
