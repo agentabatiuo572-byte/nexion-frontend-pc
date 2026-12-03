@@ -595,7 +595,7 @@ const SUPER_ACTIONS = new Set([
   "提高旧活动奖励", "开放旧活动资金奖励", "新增转盘奖项", "放宽转盘奖项配置", "删除转盘奖项并提高安慰奖", "提高转盘奖项概率",
   "启用活动或放宽转盘资金护栏", "发布历史活动只读记录", // H4GrowthApproval
   "放宽连签权益", "放宽收益里程碑", "放宽连签里程碑奖励", // H5GrowthApproval
-  "提高新人 USDT 基础额", "提高新人 UVT 基础额", "提高邀请人 UVT 基础额", "改为符合资格就直接发", "启用新人礼与邀请奖励", // H8RewardParamApproval
+  "提高新人 USDT 基础额", "提高新人 UVT 基础额", "提高邀请人 UVT 基础额", "改为符合资格就直接发", "启用新人礼与邀请奖励", "开启自动结算", // H8RewardParamApproval
   "手动结算团队平衡奖励", "提高区域大使申请预算", // TeamFundApproval
 ]);
 const SUPER_ACTION_PATTERNS = [/^首次配置验证码设置 · /, /^放宽 \S+ 晋升条件$/, /^\S+ (?:新增|增加)资金奖励$/];
@@ -2724,6 +2724,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
                 ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
+            return false;
+          }
+          if (w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算" && code === "B1_COVERAGE_BELOW_REDLINE") {
+            // The shared decision path has refreshed this ticket after the refusal.
+            const rejected = ticketStatus(mainRef.current, w.id)?.status === "rejected";
+            blockAfterWrite(rejected ? "兑付覆盖率低于红线，这张单已驳回。请发起人重新提交。"
+              : "结果未知。批准已发出，这张单的最新状态没加载出来。先别重复批准，刷新后再核对。");
             return false;
           }
           const stale = staleReason(w, "approve", cause);
