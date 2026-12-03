@@ -1416,6 +1416,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       setReadError();
       return result;
     } catch (cause) {
+      // 明确无权走权限出口（OP-132），不当普通读错留在行上。
+      if (isPermissionDenied(cause)) { setReadError(); announcePermissionDenied(); throw cause; }
       const shown = cause instanceof ConfirmReadConflict && cause.final ? undefined : displayAdminReadError(cause);
       setReadError(shown);
       if (shown !== undefined && cause instanceof Object) inlineReadErrors.current.add(cause);
