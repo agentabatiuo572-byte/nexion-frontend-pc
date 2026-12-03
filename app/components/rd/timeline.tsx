@@ -14,9 +14,9 @@ export interface TimelineEntry {
   id: string;
   action: ReactNode;
   actor: string;
-  /** 操作人的登录账号，接在名字后面写「名字 · 账号」；和名字相同时不传。同样在这里打码。 */
+  /** 操作人的登录账号，紧跟名字、弱化成灰色小字（「名字 · 账号」）；和名字相同时不传，名字为空时 actor 传空串。账号完整显示、不打码（用户 2026-12-03 定），名字照旧打码。 */
   account?: string;
-  /** 操作人是当前登录的人：在名字和账号后面加「（你）」。 */
+  /** 操作人是当前登录的人：在最后加「（你）」。传了 account 或 self 才按名字、账号分开写，其他调用方不变。 */
   self?: boolean;
   at: string;
   /** Source text without enough information to identify an instant. */
@@ -47,7 +47,9 @@ export function Timeline({ entries, label = "操作记录", precision = "minute"
                 : precision === "second"
                 ? <time dateTime={entry.at}>{formatBusinessTimeFull(entry.at)}{entry === zoned && `（${zone.label}）`}</time>
                 : <span><ListTime value={entry.at} />{entry === zoned && `（${zone.label}）`}</span>}
-              <span>{maskAuditActor(entry.actor)}{entry.account && ` · ${maskAuditActor(entry.account)}`}{entry.self && "（你）"}</span>
+              {entry.account === undefined && entry.self === undefined
+                ? <span>{maskAuditActor(entry.actor)}</span>
+                : <span>{entry.actor && <span className="rd-timeline-actor">{maskAuditActor(entry.actor)}</span>}{entry.account && <span className="rd-weak">{entry.actor && " · "}{entry.account}</span>}{entry.self && "（你）"}</span>}
               {entry.role && <span>{entry.role}</span>}
               {entry.ip && <span>{entry.ip}</span>}
             </div>
