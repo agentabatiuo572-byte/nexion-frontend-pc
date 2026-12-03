@@ -1,3 +1,5 @@
+import { isSupportScopedReader } from "./session-role";
+
 /**
  * 今日概览各块要的读权限（B0 重构说明 5.7）。没有权限的块不出现，也不发请求。
  * 客服待跟进同时需要客服读取范围与可达的工作台（X03）。
@@ -12,19 +14,22 @@ export function b0Blocks(
   supportReadModes?: readonly string[],
 ) {
   const has = (code: string) => authorities.includes(code);
+  const supportScoped = isSupportScopedReader(role, supportReadModes);
+  const d1 = !supportScoped && has("finance_d1_read");
+  const d2 = !supportScoped && has("finance_d2_read");
   return {
     fund: has("overview_b1_read"),
     coverDays: has("finance_d3_read") || has("overview_b2_read"),
     j1: has("emergency_j1_read"),
-    withdrawals: has("finance_d2_read"),
+    withdrawals: d2,
     approvals: has("platform_a2_read"),
     support: supportOverviewReachable && Boolean(supportReadModes?.length)
       && (has("service_m1_read") || has("service_m3_read")),
     // 客服的订单进度读权按客服范围看订单（后端 B183），不带出全平台销售额（后端 B184）。
     sales: has("bi_l3_read") || has("overview_b0_sales_read") || (has("device_e4_read") && role !== "support"),
-    moneyFlows: has("finance_d1_read") || has("finance_d2_read"),
-    deposits: has("finance_d1_read"),
-    netDeposits: has("finance_d1_read") && has("finance_d2_read"),
+    moneyFlows: d1 || d2,
+    deposits: d1,
+    netDeposits: d1 && d2,
     newUsers: has("user_c1_read"),
     activeUsers: has("bi_l1_read"),
     netFlow: has("overview_b2_read"),
@@ -32,8 +37,8 @@ export function b0Blocks(
     exchangeQueue: has("finprod_g2_read"),
     referralRewards: has("growth_h8_read"),
     promotionRewards: has("growth_promotion_read"),
-    bankManualReview: has("finance_d1_read"),
-    topup: has("finance_d1_read"),
+    bankManualReview: d1,
+    topup: d1,
     redemption: has("bi_l3_read"),
     funnel: has("overview_b3_read"),
     kpi: has("bi_l1_read"),

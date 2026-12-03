@@ -94,6 +94,9 @@ function backendPath(parts: string[]) {
   if (parts.length === 1 && parts[0] === "withdrawals") {
     return "/api/admin/finance/withdrawals";
   }
+  if (parts.length === 2 && parts[0] === "withdrawals" && parts[1] === "address-users") {
+    return "/api/admin/finance/withdrawals/address-users";
+  }
   if (parts.length === 3 && parts[0] === "withdrawals" && parts[1] === "development" && parts[2] === "capabilities") {
     return "/api/admin/finance/withdrawals/development/capabilities";
   }
@@ -140,6 +143,9 @@ async function proxy(request: Request, context: RouteContext) {
 
   if (!targetPath) {
     return jsonError(404, "FINANCE_ROUTE_NOT_FOUND");
+  }
+  if (targetPath === "/api/admin/finance/withdrawals/address-users" && request.method !== "GET") {
+    return jsonError(405, "WITHDRAWAL_ADDRESS_USERS_METHOD_NOT_ALLOWED");
   }
   if (path[0] === "withdrawals" && path[2] === "cregis"
       && ((path.length === 3 && !["GET", "HEAD"].includes(request.method))
