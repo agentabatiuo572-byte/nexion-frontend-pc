@@ -284,7 +284,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       canClear={depositScope.narrows || depositScope.changed}
       applied={scopeChips(depositScope, "发现日期", advisorOptions)}
       result={depositScope.changed ? "条件未应用" : undefined}
-      end={page?.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : undefined}
+      end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
       notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
     >
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
@@ -1035,7 +1035,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
             <ConfigRow name="链上出款总闸" value={payoutCapabilityState(data).value} note={payoutCapabilityState(data).note} />
             {FUNDS_NETWORKS.map(network => {
               const capability = data.networkCapabilities?.find(item => item.network === network);
-              const state = !capability ? ["待核实", "尚未配置，出款能力待核实"] : capability.enabled ? ["已启用", "是否放行仍看「USDT 提现参数」里的网络开关"] : !capability.configured ? ["未就绪", "出款接入尚未就绪"]
+              const state = !capability ? ["待核实", "尚未配置，出款能力待核实"] : capability.enabled ? ["已启用", "是否放行仍看「通道管理」里「USDT · 提现」的网络开关"] : !capability.configured ? ["未就绪", "出款接入尚未就绪"]
                 : ["SWITCH_OFF", "NETWORK_SWITCH_OFF"].includes(capability.disabledReason ?? "") ? ["已关闭", "出款开关已关闭"]
                   : capability.disabledReason === "CHAIN_PROOF_UNAVAILABLE" ? ["暂停", "TRON 节点读不到，链上确认核不了"] : ["暂停", "出款暂停，须核对配置与风险状态"];
               return <ConfigRow key={network} name={`${network} 出款`} value={state[0]} note={state[1]} />;

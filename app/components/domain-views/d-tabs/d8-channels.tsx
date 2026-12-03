@@ -469,7 +469,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       confirmLabel: "确认保存",
       reasonMin: 10, reasonMax: 200,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      detail: bank ? "新手续费只用于之后发起的付款，已下单的按原费用。" : "只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。",
+      detail: bank ? undefined : "只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。",
       completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
       facts: (_value, business) => {
         const value = business ?? {};
@@ -823,11 +823,11 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   // ---------- 分组提示（SectionNav「有异常」、页签计数）----------
   const usdtWithdrawAlert = NETS.some((net) => net !== "TRC20" && (() => { const state = withdrawNet(net); return !!state?.configured && state.usable !== true; })());
   const alerts: Record<GroupId, boolean> = {
-    // 组内有待处理或异常时标出来（CP-91）：加载失败、结果未知、「开着但用户用不了」、待审批和待复核申请。共用 SectionNav 只有一个标记，不另写「待审批」。
+    // 「有异常」只算加载失败、结果未知、「开着但用户用不了」（CP-91）。待审批和待复核申请只在页签计数和组内显示，不标这里（协调人决定 6）。
     "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed" || (topupSwitch === "on" && top.label === "不开放"),
-    "bank-withdraw": d7Src.state === "failed" || wd.label === "不开放" && bankWithdraw?.enabled === true || recovery.length > 0 || !!bankPending,
+    "bank-withdraw": d7Src.state === "failed" || wd.label === "不开放" && bankWithdraw?.enabled === true || recovery.length > 0,
     "bank-order": bankFeeMissing || purchaseSrc.state === "failed" || bankOrder?.enabled === true && ord.label !== "开放",
-    "usdt-switches": globalPaused || reviews.length > 0,
+    "usdt-switches": globalPaused,
     "usdt-deposit": policySrc.state === "failed",
     "usdt-withdraw": d5Src.state === "failed" || usdtWithdrawAlert,
     "usdt-order": false,

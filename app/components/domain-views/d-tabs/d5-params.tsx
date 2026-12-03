@@ -340,6 +340,8 @@ const GROUP_FIELDS: Record<Exclude<Group, "network">, readonly NumKey[]> = {
   minimum: ["minUsdt"],
 };
 const GROUP_TITLE: Record<Group, string> = { limits: "额度和时效", network: "提现网络", fee: "网络确认费", nex: "UVT 抵扣率", minimum: "最低提现额" };
+/** ⑥ 的改动会换提现政策版本，用户手上还没提交的银行卡提现报价首次提交会被拒。 */
+const QUOTE_RENEW = "用户手上还没提交的银行卡提现报价，首次提交会被拒，要放弃后重新报价；已提交的提现不受影响。";
 const GROUP_IMPACT: Record<Group, string> = {
   limits: "地址保护适用于之后保存的地址。其他参数从下一笔提现起按新值；调低每日次数时，当天超过新次数、还没放行的单放行时也被拦",
   network: "关掉的网络用户不能再发起提现；接打款服务时，这个网络上还没交给打款服务的提现也会暂停打款",
@@ -852,7 +854,8 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       reasonMin: 8,
       reasonMax: 200,
       reasonPlaceholder: "例如：资金会议决定、工单号",
-      completionCopy: loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。",
+      // 网络、网络确认费、最低提现额改了会换提现政策版本：在手的银行卡提现报价首次提交被拒，要重报（F16）。
+      completionCopy: (loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。") + (group === "network" || group === "fee" || group === "minimum" ? (loosens ? "批准生效后，" : "") + QUOTE_RENEW : ""),
       statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       blockedReason: blockedReason ?? (loosens ? proposeBlock : undefined),
       run: async (reason) => {
@@ -1184,7 +1187,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   const header = (
     <PageHeader
       pageId="D5"
-      title="USDT 提现参数"
+      title="提现规则"
       summary="设置提现次数、比例、网络费和到账时效。"
       guideExtra={guideExtra}
       meta={<span className="rd-toolbar">

@@ -634,7 +634,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
           ]} /></div><section className="k3-simulation-dist" aria-label="模拟样本裁决分布"><h3 className="k3-simulation-title">模拟样本裁决分布<Explain label="模拟样本裁决分布的说明" content="这一批实际评估的样本，每笔只按最后结论计一次；放行只表示这里的规则没拦下，不等于已打款。" /></h3><Distribution rows={dryRunResult.routeCounts} total={dryRunResult.evaluatedWithdrawals} simulation /></section></div>
             : <BlockState state="empty" title="尚未模拟" detail="最近一次结果只在当前页面保留，刷新后不承诺找回。" />}
         </Fold>
-        <div className="rd-links">{[["提现审核", "/finance/withdrawals"], ["USDT 提现参数", "/finance/params"], ["多账户风险排查", "/risk/multi-account"], ["操作记录与审批", "/platform/audit"]].map(([label, href]) => reach(href) && <Link key={href} href={href}>{label}</Link>)}</div>
+        <div className="rd-links">{[["提现审核", "/finance/withdrawals"], ["提现规则", "/finance/params"], ["多账户风险排查", "/risk/multi-account"], ["操作记录与审批", "/platform/audit"]].map(([label, href]) => reach(href) && <Link key={href} href={href}>{label}</Link>)}</div>
       </>}
     <Drawer open={hitsOpen && !readDenied} onClose={() => { setHitDetail(null); setQuery({ section: null }); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
       {!healthy ? <BlockState state={ctx.contentError ? "error" : "loading"} title={ctx.contentError ? "触发记录读取失败" : "正在加载触发记录"} detail={readError} onRetry={ctx.contentError ? () => void reload().catch(() => undefined) : undefined} /> : <>
