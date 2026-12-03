@@ -180,7 +180,9 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
         await handleAccessDenial(failure, retry ? "write" : "query", row.commandKey);
       } else {
         if (retry && modelLockCommandRecords(owner, userId).some(original => original.commandKey === row.commandKey && original.rejection)) await load();
-        if (live.current) setError(displayAdminError(failure));
+        // 查询原解除结果只读：没读到用读取口吻；查到的回执和原操作对不上时原操作仍未知，写下一步（OP-84、OP-93）。重试是写入，照旧。
+        if (live.current) setError(retry ? displayAdminError(failure)
+          : failure instanceof PhoneApiError && failure.unknownOutcome ? "还没有原操作的确定结果，请保留原操作继续核对。" : displayAdminReadError(failure));
       }
     }
     finally { mutation.current = false; onBusyChange?.(false); if (live.current) { setBusy(false); setRecords(modelLockCommandRecords(owner, userId)); onPendingChange?.(); } }
@@ -188,7 +190,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
   return <Panel aria-label="手机机型锁" title="手机机型锁" icon={LockKeyhole} explain="每台手机首次校准后锁定机型。仅核实用户确实换机后解除；随后由用户在 App 重新校准锁定新机型。" actions={<IconButton aria-label="刷新手机机型锁" disabled={busy || loading || !!targetId} onClick={() => void load()}><RefreshCw size={16} /></IconButton>} flush>
     <div data-proof="c5-phone-model-lock">
       {!(active && (detailId || targetId)) && readFailure}
-      {error && (locks ? <Notice tone="warn">{error}</Notice> : <BlockState state="error" title="机型锁未能读取或处置" detail={error} onRetry={() => void load()} retryLabel="刷新" />)}
+      {error && (locks ? <Notice tone="warn">{error}</Notice> : <BlockState state="error" title="机型锁未能读取或处置" detail={error} onRetry={() => void load()} />)}
       {message && <Notice tone="progress">{message}</Notice>}
       {!denied && (pendingAll ? records : records.slice(0, 3)).map(row => {
         const canReadOriginal = canReadLocks && !deniedReceipts.has(row.commandKey);

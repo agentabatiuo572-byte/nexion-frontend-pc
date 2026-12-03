@@ -182,7 +182,11 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             }
         }
         catch (failure) {
-            fail(failure);
+            // 查询只读：查到的结果和原操作对不上时原操作仍未知，用读取口吻写下一步，不说「不要重新提交」（OP-84、OP-93）。
+            if (live.current && failure instanceof PhoneApiError && failure.unknownOutcome)
+                setError("还没有原操作的确定结果，请保留原操作继续核对。");
+            else
+                fail(failure);
         }
         finally {
             mutation.current = false;

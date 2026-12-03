@@ -30,7 +30,7 @@ import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
 import { isPreviousMonthSalaryClaim } from "@/lib/admin/business-calendar-client";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { replayRejectedFact, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import {
@@ -636,7 +636,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
           : request ? `金额偏离 ${saved?.sigma ?? "—"} → ${request.commissionAnomalySigma}；层比例 ${saved?.ratio ?? "—"}% → ${request.layerRatioAnomalyPct}%` : "原操作没存完整，只能查询原操作。";
     return { key: original.commandKey,
       name: saved?.name ?? spec?.action ?? (record.kind === "anomaly" ? "调整异常预警标准" : "奖励处置"),
-      change: `${change}${!ticket && record.kind === "proposal" && record.original.received ? " · 原申请建过单，批没批准还没查到" : ""}`,
+      // 查询说明已写「原申请建过单」时，变更里不再说一遍（VS-105）。
+      change: `${change}${!ticket && record.kind === "proposal" && record.original.received && !queryErrors[original.commandKey]?.text.includes("原申请建过单") ? " · 原申请建过单，批没批准还没查到" : ""}`,
       submittedAt: original.createdAt,
       state: ticket?.status === "pending" ? "pending" : isRetryExpired(original) ? "expired" : "unknown",
       direct: record.kind === "anomaly",
@@ -741,7 +742,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         const notes: string[] = [];
         reads.forEach((read, index) => {
           const id = ids[index];
-          if (read.status === "rejected") notes.push(`${id} · 读取失败：${displayAdminError(read.reason)}`);
+          if (read.status === "rejected") notes.push(`${id} · 读取失败：${displayAdminReadError(read.reason)}`);
           else if (read.value.status === "not-found") notes.push(`${id} · 找不到原奖励记录`);
           else rows.push(read.value.event);
         });
