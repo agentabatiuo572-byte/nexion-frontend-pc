@@ -192,11 +192,35 @@ check(beBatchArray?.wireName === BATCH_PARAM
 
 const beBatchResult = javaMethod(finance, "executeD2Batch");
 const conflictCollection = beBatchResult.match(/\b\w+\.put\("conflicts",\s*(\w+)\);/)?.[1];
-const batchWriters = conflictWriters(beBatchResult, conflictCollection);
-check(batchWriters.length && batchWriters.every(args =>
-  args.length === CONFLICT_FIELDS.size * 2
-  && sameFields(args.filter((_, i) => i % 2 === 0).map(arg => /^"(\w+)"$/.exec(arg)?.[1]), CONFLICT_FIELDS)),
-  financeRel, `D2 批量回包 conflicts 的每处输出必须包含 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}`);
+// Derive the current withdrawal from the input loop, then check each known
+// rejection branch. All three writers use strings for both JSON fields.
+const batchItem = beBatchResult.match(/\bList<String>\s+(\w+)\s*\)\s*\{[\s\S]*?\bfor\s*\(String\s+(\w+)\s*:\s*\1\s*\)\s*\{/)?.[2];
+const locked = beBatchResult.match(/\bif\s*\(isWithdrawalLockedByA2\(\s*(\w+)\s*\)\)\s*\{([^{}]*)\}/);
+const missing = beBatchResult.match(/\bWithdrawalOrderView\s+(\w+)\s*=\s*withdrawalRepository\.findByWithdrawalNo\(\s*(\w+)\s*\)\.orElse\(null\);\s*if\s*\(\1\s*==\s*null\)\s*\{([^{}]*)\}/);
+const rejected = beBatchResult.match(/\bApiResult<WithdrawalOrderView>\s+(\w+)\s*=\s*executeD2Review\(\s*(\w+)\s*,[^;]*;\s*if\s*\(\1\.getCode\(\)\s*==\s*0\)\s*\{[^{}]*\}\s*else\s*\{([^{}]*)\}/);
+const conflictBranches = [
+  ["A2 对象锁", locked?.[1], locked?.[2], '"OBJECT_LOCKED_BY_A2"'],
+  ["提现单查无", missing?.[2], missing?.[3], '"WITHDRAWAL_NOT_FOUND"'],
+  ["单笔审核拒绝", rejected?.[2], rejected?.[3], rejected && `${rejected[1]}.getMessage()`],
+];
+
+check(conflictWriters(beBatchResult, conflictCollection).length === conflictBranches.length,
+  financeRel, "executeD2Batch 的 conflicts 写入须对应三个已核对的拒绝分支");
+for (const [branch, target, body, expectedReason] of conflictBranches) {
+  const source = `${financeRel}#executeD2Batch ${branch}分支`;
+  const args = one(conflictWriters(body ?? "", conflictCollection));
+  const fields = args?.filter((_, i) => i % 2 === 0).map(arg => /^"(\w+)"$/.exec(arg)?.[1]) ?? [];
+  if (!args || args.length !== CONFLICT_FIELDS.size * 2 || !sameFields(fields, CONFLICT_FIELDS)) {
+    check(false, source, `conflicts 输出必须包含 ${CONFLICT_MEMBER} 和 ${CONFLICT_REASON}`);
+    continue;
+  }
+  const id = args[fields.indexOf(CONFLICT_MEMBER) * 2 + 1];
+  const reason = args[fields.indexOf(CONFLICT_REASON) * 2 + 1];
+  check(batchItem && target === batchItem && id === batchItem, source,
+    `conflicts.${CONFLICT_MEMBER} 应取本次处理的单号 ${batchItem ?? "（无法识别）"}，当前为 ${id}`);
+  check(expectedReason && reason === expectedReason, source,
+    `conflicts.${CONFLICT_REASON} 应取 ${expectedReason ?? "该笔审核的拒绝原因"}，当前为 ${reason}`);
+}
 
 const investigation = readBackend(investigationRel);
 const beProjection = javaMethod(investigation, "batchSplit");
