@@ -26,6 +26,12 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 
 const ALL = "ALL";
+const DEFAULT_STAGE = "purchase";
+const DEFAULT_FILTERS: B3Filters = { cohort: ALL, phase: ALL, ref: ALL };
+const URL_PHASE = /^P[1-6]$/;
+const URL_COHORT = /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/;
+const URL_REF = /^[\p{L}\p{N}._:-]{1,64}$/u;
+const URL_STAGES = new Set(["register", DEFAULT_STAGE, "repurchase", "withdraw"]);
 
 /** 后端给的已是百分数、一位小数；没有分母时是 null，写「暂无法计算」，不写 0。 */
 function pct(value: number | null) {
@@ -293,8 +299,8 @@ function TrendPanel({ data, stage, onStage }: { data: B3Dashboard; stage: string
 }
 
 export default function FunnelPage() {
-  const [filters, setFilters] = useState<B3Filters>({ cohort: ALL, phase: ALL, ref: ALL });
-  const [stage, setStage] = useState("purchase");
+  const [filters, setFilters] = useState<B3Filters>(DEFAULT_FILTERS);
+  const [stage, setStage] = useState(DEFAULT_STAGE);
   const [urlReady, setUrlReady] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
@@ -309,8 +315,16 @@ export default function FunnelPage() {
   useEffect(() => {
     const readUrl = () => {
       const params = new URLSearchParams(window.location.search);
-      setFilters({ cohort: params.get("cohort") || ALL, phase: params.get("phase")?.toUpperCase() || ALL, ref: params.get("ref") || ALL });
-      setStage(params.get("stage")?.toLowerCase() || "purchase");
+      const cohort = params.get("cohort")?.trim() ?? "";
+      const phase = params.get("phase")?.trim().toUpperCase() ?? "";
+      const ref = params.get("ref")?.trim() ?? "";
+      const requestedStage = params.get("stage")?.trim().toLowerCase() ?? "";
+      setFilters({
+        cohort: URL_COHORT.test(cohort) ? cohort : ALL,
+        phase: URL_PHASE.test(phase) ? phase : ALL,
+        ref: URL_REF.test(ref) && ref.toUpperCase() !== ALL ? ref : ALL,
+      });
+      setStage(URL_STAGES.has(requestedStage) ? requestedStage : DEFAULT_STAGE);
       setUrlReady(true);
     };
     readUrl();
@@ -322,7 +336,7 @@ export default function FunnelPage() {
     if (!urlReady) return;
     const url = new URL(window.location.href);
     for (const [key, value] of Object.entries({ ...filters, stage })) {
-      if (isAll(value) || key === "stage" && value === "purchase") url.searchParams.delete(key);
+      if (isAll(value) || key === "stage" && value === DEFAULT_STAGE) url.searchParams.delete(key);
       else url.searchParams.set(key, value);
     }
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
@@ -354,7 +368,7 @@ export default function FunnelPage() {
     setExportError("");
     setFilters((current) => ({ ...current, [key]: value || ALL }));
   };
-  const filtered = !isAll(filters.cohort) || !isAll(filters.phase) || !isAll(filters.ref);
+  const filtered = !isAll(filters.cohort) || !isAll(filters.phase) || !isAll(filters.ref) || stage !== DEFAULT_STAGE;
 
   const exportBlocked = !data ? (error ? "读取失败，重新读取后再导出" : "正在加载，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
   const headerActions = canExport ? (
@@ -373,7 +387,7 @@ export default function FunnelPage() {
   const filterBar = (
     <FilterBar
       action={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>}
-      onClear={() => { setExportError(""); setFilters({ cohort: ALL, phase: ALL, ref: ALL }); }}
+      onClear={() => { setExportError(""); setFilters(DEFAULT_FILTERS); setStage(DEFAULT_STAGE); }}
       canClear={filtered}
       sort={<span className="rd-filter-result">不自动刷新<Explain label="加载方式说明" content="改筛选或换走势的步骤会立即重新加载，加载时先显示上一次的结果。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}>
       <FilterField label="注册批次">
@@ -384,7 +398,7 @@ export default function FunnelPage() {
         <Select aria-label="运营阶段" value={isAll(filters.phase) ? "" : filters.phase} onChange={setFilter("phase")}
           options={[
             { value: "", label: "全部阶段" },
-            ...(/^P[1-6]$/.test(filters.phase) && !options.phases.includes(filters.phase) ? [{ value: filters.phase, label: filters.phase }] : []),
+            ...(URL_PHASE.test(filters.phase) && !options.phases.includes(filters.phase) ? [{ value: filters.phase, label: filters.phase }] : []),
             ...options.phases.map((value) => ({ value, label: phaseName(value) })),
           ]} />
       </FilterField>

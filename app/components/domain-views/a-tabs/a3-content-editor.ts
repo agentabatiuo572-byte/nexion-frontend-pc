@@ -30,7 +30,7 @@ export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.strin
 
 type Reference = { commandKey: string; input: ContentDocument };
 const referenceKey = (owner: number, kind: Kind) => `nexion-admin-a3-reference-v1:${owner}:${kind}`;
-const referenceWriteError = "上次的内容无法存入此标签页的对照，原操作记录和修改锁仍保留。";
+const referenceWriteError = "上次的内容无法存入此浏览器标签页的对照，原操作记录和修改锁仍保留。";
 export const REFERENCE_BLOCKED = "先对照上次没保存成功的内容，处理完点『放弃我上次的内容』再保存";
 export const READBACK_FAILED = "已保存，最新内容暂时读不到";
 export const CONFLICT_READ_FAILED = "没有保存，最新版本暂时读不到";
@@ -162,7 +162,7 @@ export function useContentEditor<D extends ContentDocument>({
       setReferenceState({ owner, value: storeReference(reference, owner) });
     } catch (cause) {
       if (cause instanceof Error && cause.message.startsWith("请先处理")) return cause.message;
-      if (cause instanceof DOMException && cause.name === "QuotaExceededError") return `此标签页存储空间不足。${referenceWriteError}`;
+      if (cause instanceof DOMException && cause.name === "QuotaExceededError") return `此浏览器标签页存储空间不足。${referenceWriteError}`;
       return referenceWriteError;
     }
   }, [owner]);

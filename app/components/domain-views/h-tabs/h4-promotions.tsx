@@ -6,7 +6,7 @@ import type { HCtx } from './types';
 import type { Catalog, CommandReceipt, Promotion, PromotionListItem, PromotionPage, Template } from '@/lib/admin/promotion-types';
 import { pendingPromotionCommands, promotionRead, type PendingPromotion } from '@/lib/admin/promotion-client';
 import { isDeletablePromotion, promotionDeleteBody } from '@/lib/admin/activity-delete';
-import { pendingH4Commands, h4CommandHasPendingTicket, recoveredH4Uploads, acknowledgeH4Upload, type H4Command } from '@/lib/admin/h4-mutations';
+import { pendingH4Commands, h4CommandHasPendingTicket, isH4MediaCommand, recoveredH4Uploads, acknowledgeH4Upload, type H4Command } from '@/lib/admin/h4-mutations';
 import { displayAdminError } from '@/lib/admin/error-messages';
 import { emptyDraft, dateInput, utcInput } from '@/lib/admin/promotion-form';
 import { useAdminAuth } from '@/lib/store/admin-auth';
@@ -44,20 +44,37 @@ export default function H4Promotions({ ctx, legacy }: {
     legacy: (section: LegacySection, go: (section: LegacySection, after?: () => void) => void) => ReactNode;
 }) {
     const session = useAdminAuth(state => state.session);
-    const routeSearch = useSearchParams().toString();
+    const route = useSearchParams();
+    const requestedScreen = route.get('promotion') as Screen;
+    const screen = SCREENS.includes(requestedScreen) ? requestedScreen : 'list';
+    const id = screen === 'list' ? '' : route.get('activity') || '';
+    const routeStep = Number(route.get('step'));
+    const editStep = Number.isInteger(routeStep) && routeStep >= 0 && routeStep <= 3 ? routeStep : 0;
     const [,pendingChanged]=useState(0);
     useEffect(()=>{const refreshPending=()=>pendingChanged(v=>v+1);window.addEventListener('admin-promotion-pending-changed',refreshPending);window.addEventListener('admin-h4-pending-changed',refreshPending);return()=>{window.removeEventListener('admin-promotion-pending-changed',refreshPending);window.removeEventListener('admin-h4-pending-changed',refreshPending);};},[]);
-    const [editStep, setEditStep] = useState(0), [old, setOld] = useState(false), [screen, setScreen] = useState<Screen>('list'), [id, setId] = useState(''), [activity, setActivity] = useState<Promotion | null>(null), [activityError, setActivityError] = useState<unknown>(null), [activityBusy, setActivityBusy] = useState(false), [creating, setCreating] = useState(false), [template, setTemplate] = useState<Template | null>(null), [copy, setCopy] = useState<PromotionListItem | null>(null), [pending, setPending] = useState<PendingPromotion | null>(null), [notice, setNotice] = useState(''), [policiesOpen, setPoliciesOpen] = useState(false);
+    const [activity, setActivity] = useState<Promotion | null>(null), [activityError, setActivityError] = useState<unknown>(null), [activityBusy, setActivityBusy] = useState(false), [creating, setCreating] = useState(false), [template, setTemplate] = useState<Template | null>(null), [copy, setCopy] = useState<PromotionListItem | null>(null), [pending, setPending] = useState<PendingPromotion | null>(null), [notice, setNotice] = useState(''), [policiesOpen, setPoliciesOpen] = useState(false);
     const [filters, setFilters] = useState({ query: '', category: '', template: '', state: '', from: '', to: '', timezone: 'Asia/Tokyo', sort: 'UPDATED_DESC' }), [query, setQuery] = useState<Record<string, string | number>>({ limit: 20 }), [previous, setPrevious] = useState<Array<Record<string, string | number>>>([]);
-    const [routeReady, setRouteReady] = useState(false);
-    const [tab, setTab] = useState<'promotions' | 'rewards' | 'policies'>('promotions'), [legacySection, setLegacySection] = useState<LegacySection>('events'), tabIds = useTabIds();
+    const [discardedEditor, setDiscardedEditor] = useState(0);
+    const [selectedTab, setSelectedTab] = useState<ListTab | null>(null), tabIds = useTabIds();
+    const canReadPromotion = session?.authorities.includes('growth_promotion_read') ?? false;
+    const canReadLegacy = ctx.can('growth_h4_read');
+    const canReadTab = (value: ListTab) => {
+        if (value.startsWith('legacy-')) return canReadLegacy;
+        if (value === 'rewards') return canReadPromotion && ctx.can('growth_promotion_reward_read');
+        if (value === 'policies') return canReadPromotion && ctx.can('growth_promotion_policy_read');
+        return canReadPromotion;
+    };
+    const listTab = selectedTab && canReadTab(selectedTab) ? selectedTab : canReadPromotion ? 'promotions' : canReadLegacy ? 'legacy-events' : null;
+    const legacySection = listTab?.startsWith('legacy-') ? listTab.slice(7) as LegacySection : null;
+    const old = legacySection !== null;
+    const promotionDenied = screen !== 'list' && !canReadPromotion;
     const [beijing, setBeijing] = useState(false), displayZone = beijing ? 'Asia/Shanghai' : undefined;
     const [recoveredExport, setRecoveredExport] = useState<{ activityId: string; exportId: string } | null>(null);
     const [deleting, setDeleting] = useState<Promotion | null>(null), [deleteLoading, setDeleteLoading] = useState(false), [deletedId, setDeletedId] = useState('');
     const ongoing = useRef({ creating, template, copy, deleting, policiesOpen, screen, id });
     ongoing.current = { creating, template, copy, deleting, policiesOpen, screen, id };
-    const catalog = useRead(() => ctx.can('growth_promotion_read') ? promotionRead<Catalog>('/promotion-catalog') : Promise.reject(new Error('你没有查看促销活动的权限。')), [ctx.can]);
-    const list = useRead(() => ctx.can('growth_promotion_read') ? promotionRead<PromotionPage>('/promotions', query) : Promise.reject(new Error('你没有查看促销活动的权限。')), [JSON.stringify(query), ctx.can], routeReady && screen === 'list' && !old);
+    const catalog = useRead(() => promotionRead<Catalog>('/promotion-catalog'), [ctx.can], canReadPromotion);
+    const list = useRead(() => promotionRead<PromotionPage>('/promotions', query), [JSON.stringify(query), ctx.can], canReadPromotion && screen === 'list' && !old);
     const reloadList = () => {
         setPrevious([]);
         setQuery(current => { const next = { ...current }; delete next.querySnapshot; delete next.cursor; return next; });
@@ -72,8 +89,9 @@ export default function H4Promotions({ ctx, legacy }: {
         window.addEventListener('admin-promotion-original-settled', settled);
         return () => window.removeEventListener('admin-promotion-original-settled', settled);
     }, [id]);
-    const pageReady = screen === 'list' ? !!list.data && !!catalog.data : !!catalog.data && activity?.activityId === id;
-    const pageLoading = !routeReady || (!pageReady && (catalog.loading || (screen === 'list' ? list.loading : activityBusy)));
+    const currentActivity = !promotionDenied && activity?.activityId === id ? activity : null;
+    const pageReady = screen === 'list' ? !!list.data && !!catalog.data : !!catalog.data && !!currentActivity;
+    const pageLoading = !pageReady && (catalog.loading || (screen === 'list' ? list.loading : activityBusy));
     const retryActivity = () => { setActivityBusy(true); setActivityError(null); void refresh().catch(setActivityError).finally(() => setActivityBusy(false)); };
     const readErrors = [catalog.error ? { target: '活动目录与批准政策', error: catalog.error, retry: catalog.reload } : null,
         screen === 'list' && list.error ? { target: '活动列表', error: list.error, retry: reloadList } : null,
@@ -89,44 +107,40 @@ export default function H4Promotions({ ctx, legacy }: {
         const granted = capability === 'growth_promotion_approve' || capability === 'growth_promotion_submit'
             ? session?.authorities.includes(capability)
             : canPromotionAction(capability);
-        return !!granted && (screen === 'list' || !activity?.deleted || capability.endsWith('_read') || capability.startsWith('growth_promotion_reward_') || capability === 'growth_promotion_metrics_export') && (capability.endsWith('_read') || (!catalog.loading && !catalog.error && (screen === 'list' ? !list.loading && !list.error : !activityBusy && !activityError)));
-    }, [session, canPromotionAction, activity?.deleted, catalog.loading, catalog.error, activityBusy, activityError, screen, list.loading, list.error]);
+        return canReadPromotion && !!granted && (screen === 'list' || !currentActivity?.deleted || capability.endsWith('_read') || capability.startsWith('growth_promotion_reward_') || capability === 'growth_promotion_metrics_export') && (capability.endsWith('_read') || (!catalog.loading && !catalog.error && (screen === 'list' ? !list.loading && !list.error : !activityBusy && !activityError)));
+    }, [session, canReadPromotion, canPromotionAction, currentActivity?.deleted, catalog.loading, catalog.error, activityBusy, activityError, screen, list.loading, list.error]);
     // 页面一级的离开守卫：换页签、换页面都先处理正在改的抽屉（OP-29）。
     const edit = useH4EditHost(!!ctx.confirmOpen);
-    const navigate = (next: Screen, target = id) => edit.attempt(() => { setScreen(next); setId(target); const url = new URL(location.href); if (next === 'list') {
-        url.searchParams.delete('promotion');
-        url.searchParams.delete('activity');
-    }
-    else {
-        url.searchParams.set('promotion', next);
-        url.searchParams.set('activity', target);
-    } history.pushState({}, '', url); });
-    const restoreRoute = useCallback(() => {
-        const params = new URLSearchParams(location.search);
-        const screen = params.get('promotion') as Screen;
-        setScreen(SCREENS.includes(screen) ? screen : 'list');
-        setId(params.get('activity') || '');
-        setEditStep(Math.max(0, Math.min(3, Number(params.get('step')) || 0)));
-        setRouteReady(true);
-    }, []);
-    useEffect(() => { if (screen !== 'edit' || !pageReady) restoreRoute(); }, [routeSearch, restoreRoute]);
-    // Next can update the search params during popstate. Keep this listener attached through that update.
-    useEffect(() => {
-        window.addEventListener('popstate', restoreRoute);
-        return () => window.removeEventListener('popstate', restoreRoute);
-    }, [restoreRoute]);
-    useEffect(() => { if (!id) {
+    const navigate = (next: Screen, target = id, step?: number) => edit.attempt(() => {
+        const url = new URL(location.href);
+        if (next === 'list') {
+            url.searchParams.delete('promotion');
+            url.searchParams.delete('activity');
+            url.searchParams.delete('step');
+        } else {
+            url.searchParams.set('promotion', next);
+            url.searchParams.set('activity', target);
+            if (step !== undefined) url.searchParams.set('step', String(step));
+            else if (target !== id) url.searchParams.delete('step');
+        }
+        history.pushState({}, '', url);
+    });
+    useEffect(() => { if (!id || !canReadPromotion) {
         setActivity(null);
         return;
     } let current = true; setActivityBusy(true); setActivityError(null); promotionRead<Promotion>(`/promotions/${encodeURIComponent(id)}`).then(p => { if (current)
         setActivity(p); }).catch(e => { if (current)
         setActivityError(e); }).finally(() => { if (current)
-        setActivityBusy(false); }); return () => { current = false; }; }, [id]);
-    const changeStep=useCallback((step:number)=>{setEditStep(step);const url=new URL(location.href);url.searchParams.set('step',String(step));history.replaceState({},'',url);},[]);
-    const refresh = async (nextStep?: number) => { if (!id)
+        setActivityBusy(false); }); return () => { current = false; }; }, [id, canReadPromotion]);
+    const changeStep = useCallback((step: number) => {
+        const url = new URL(location.href);
+        url.searchParams.set('step', String(step));
+        history.replaceState({}, '', url);
+    }, []);
+    const refresh = async (nextStep?: number) => { if (!id || !canReadPromotion)
         return; const latest = await promotionRead<Promotion>(`/promotions/${encodeURIComponent(id)}`); if (ongoing.current.id === id) { if(nextStep!==undefined)changeStep(nextStep); setActivity(latest); } reloadList(); return latest; };
     const afterCreate = async (result: CommandReceipt, isCurrent: () => boolean = () => true) => { if (!result.resource)
-        throw new Error('创建结果暂无法确认，请核查原操作。'); const target = result.resource.type === 'VERSION' ? result.resource.id.slice(0, result.resource.id.lastIndexOf(':')) : result.resource.id; const saved = await promotionRead<Promotion>(`/promotions/${encodeURIComponent(target)}`); reloadList(); if (!isCurrent()) return; setActivity(saved); setTemplate(null); setCreating(false); setCopy(null); setNotice(''); setDeletedId(''); navigate('edit', target); };
+        throw new Error('创建结果暂无法确认，请核查原操作。'); const target = result.resource.type === 'VERSION' ? result.resource.id.slice(0, result.resource.id.lastIndexOf(':')) : result.resource.id; const saved = await promotionRead<Promotion>(`/promotions/${encodeURIComponent(target)}`); reloadList(); if (!isCurrent()) return; setActivity(saved); setTemplate(null); setCreating(false); setCopy(null); setNotice(''); setDeletedId(''); navigate('edit', target, 0); };
     const openDelete = async (target: string) => {
         if (!can('growth_promotion_archive') || deleteLoading) return;
         setDeleteLoading(true); setNotice(''); setDeletedId('');
@@ -138,28 +152,32 @@ export default function H4Promotions({ ctx, legacy }: {
         finally { setDeleteLoading(false); }
     };
     const afterDelete = (result: CommandReceipt, isCurrent: () => boolean) => { setDeletedId(result.targetId); setNotice('活动已删除，历史订单、奖励与操作记录保留。'); reloadList(); if (!isCurrent()) return; setDeleting(null); setActivity(null); setActivityError(null); navigate('list', ''); };
-    const pendingItems = pendingPromotionCommands();
-    const legacyUnknown = pendingH4Commands().filter(r => !r.asset && !r.rejectedReceipt && !r.approvalTicket
+    const pendingItems = canReadPromotion ? pendingPromotionCommands() : [];
+    const visibleH4Commands = pendingH4Commands().filter(record => canReadPromotion || !isH4MediaCommand(record));
+    const legacyUnknown = visibleH4Commands.filter(r => !r.asset && !r.rejectedReceipt && !r.approvalTicket
         && (!r.acknowledged || "proposal" in r.request) && !h4CommandHasPendingTicket(r.commandKey)).length;
-    const uploadUnknown = pendingH4Commands().filter(r => !r.asset && r.scope.includes('/h4_media/')).length;
-    const recoveredUploads = recoveredH4Uploads();
+    const uploadUnknown = visibleH4Commands.filter(r => !r.asset && r.scope.includes('/h4_media/')).length;
+    const recoveredUploads = canReadPromotion ? recoveredH4Uploads() : [];
     const uploadFile = (record: H4Command) => { try { const b = JSON.parse('body' in record.request ? record.request.body : '{}'); return { name: String(b.fileName ?? '—'), size: typeof b.size === 'number' ? `${(b.size / 1048576).toFixed(2)} MB` : '' }; } catch { return { name: '—', size: '' }; } };
     const activityName = (activityId: string) => list.data?.items.find(item => item.activityId === activityId)?.name || (activity?.activityId === activityId ? activity.name : '') || '原活动';
     const acknowledgeUpload = (record: H4Command) => { void acknowledgeH4Upload(record).catch(cause => setNotice(displayAdminError(cause))); };
-    const heading = screen === 'list' ? ['活动中心', '管理促销与邀请推广活动，跟进配置、投放及未完成奖励。'] : screen === 'edit' ? [`配置活动 · ${['基本信息', '参与资格', '购机赠奖', '预算与叠加'][editStep]}`, '设置参与条件、逐设备奖励与预算政策。'] : screen === 'review' ? ['试算、审核与发布', '先试算确认没有问题，再分别审核和发布。'] : screen === 'detail' ? [activity?.name || '活动详情', '已发布规则与改版草稿分开呈现，旧订单继续按原版本履行。'] : screen === 'rewards' ? ['奖励台账', '逐项核对奖励承诺与发放凭证；结果未知时先核账。'] : ['活动效果', '查看同一次统计的成交、退款与奖励成本。'];
-    const listTab: ListTab = old ? `legacy-${legacySection}` : tab;
-    const chooseTab = (next: ListTab) => next !== listTab && edit.attempt(() => { if (next.startsWith('legacy-')) { setLegacySection(next.slice(7) as LegacySection); setOld(true); return; } setTab(next as typeof tab); setOld(false); });
-    const tabItems: PageTabItem<ListTab>[] = [
+    const heading = screen === 'list' ? ['活动中心', '管理促销与邀请推广活动，跟进配置、投放及未完成奖励。'] : screen === 'edit' ? [`配置活动 · ${['基本信息', '参与资格', '购机赠奖', '预算与叠加'][editStep]}`, '设置参与条件、逐设备奖励与预算政策。'] : screen === 'review' ? ['试算、审核与发布', '先试算确认没有问题，再分别审核和发布。'] : screen === 'detail' ? [currentActivity?.name || '活动详情', '已发布规则与改版草稿分开呈现，旧订单继续按原版本履行。'] : screen === 'rewards' ? ['奖励台账', '逐项核对奖励承诺与发放凭证；结果未知时先核账。'] : ['活动效果', '查看同一次统计的成交、退款与奖励成本。'];
+    const chooseTab = (next: ListTab) => next !== listTab && canReadTab(next) && edit.attempt(() => setSelectedTab(next));
+    const tabItems = ([
         { value: 'promotions', label: '促销活动', count: list.data ? list.data.total : undefined, countTone: 'neutral' },
         { value: 'rewards', label: '奖励台账', count: list.data ? list.data.summary.unresolved : undefined },
         { value: 'policies', label: '政策' },
         { value: 'legacy-events', label: '既有活动' },
         { value: 'legacy-plays', label: '玩法与抽奖' },
         { value: 'legacy-wheel', label: '转盘奖池' },
-    ];
+    ] satisfies PageTabItem<ListTab>[]).filter(item => canReadTab(item.value));
     const submitFilters = () => { const q: Record<string, string | number> = { limit: 20, query: filters.query, category: filters.category, template: filters.template, state: filters.state, sort: filters.sort }; if (filters.from && filters.to)
         Object.assign(q, { from: filters.from, to: filters.to, timezone: filters.timezone }); setQuery(q); setPrevious([]); };
     const canEditDraft = session?.authorities.includes('growth_promotion_edit') ?? false;
+    const canCreateActivity = canReadPromotion && canEditDraft;
+    const createDisabledReason = catalog.loading || list.loading ? '正在加载活动中心'
+        : catalog.error || !catalog.data ? '活动目录还没读到'
+        : list.error || !list.data ? '活动列表没有读到' : undefined;
     const rewardsReason = can('growth_promotion_reward_read') ? undefined : '没有查看奖励的权限';
     const moreItems = (p: PromotionListItem): MoreMenuItem[] => [
         { key: 'rewards', label: '奖励台账', disabledReason: rewardsReason, onSelect: () => navigate('rewards', p.activityId) },
@@ -185,27 +203,27 @@ export default function H4Promotions({ ctx, legacy }: {
             <FilterField><Select aria-label="模板" value={filters.template} onChange={v => setFilters({ ...filters, template: v })} options={[{ value: '', label: '全部模板' }, ...Object.entries(TEMPLATE_LABELS).map(([v, label]) => ({ value: v, label }))]}/></FilterField>
             <FilterField><Select aria-label="活动状态" value={filters.state} onChange={v => setFilters({ ...filters, state: v })} options={[{ value: '', label: '全部状态' }, ...['DRAFT', 'SCHEDULED', 'ACTIVE', 'PAUSED', 'ENDED', 'ARCHIVED'].map(v => ({ value: v, label: labelState(v) }))]}/></FilterField>
         </FilterBar>
-        {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有匹配的活动" action={<Button disabled={!can('growth_promotion_edit') || !catalog.data} onClick={() => setCreating(true)}>新建活动</Button>}>从五种模板开始，逐步保存配置；未批准政策不能发布。</Empty> : <><ZoneSwitch beijing={beijing} onChange={setBeijing} zones={list.data.items.map(i => i.displayTimezone || 'UTC')}/><div className="h4-cards">{list.data.items.map(p => <PromotionCard key={p.activityId} zone={displayZone} item={p} catalog={catalog.data} onDetail={() => navigate('detail', p.activityId)} onEdit={() => navigate('edit', p.activityId)} onReview={() => navigate('review', p.activityId)} onRewards={() => navigate('rewards', p.activityId)} canEditDraft={canEditDraft} canEditNow={can('growth_promotion_edit')} rewardsDisabled={rewardsReason} more={moreItems(p)}/>)}</div></>}
+        {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有匹配的活动" action={canCreateActivity && <Button disabled={!!createDisabledReason} onClick={() => setCreating(true)}>新建活动</Button>}>从五种模板开始，逐步保存配置；未批准政策不能发布。</Empty> : <><ZoneSwitch beijing={beijing} onChange={setBeijing} zones={list.data.items.map(i => i.displayTimezone || 'UTC')}/><div className="h4-cards">{list.data.items.map(p => <PromotionCard key={p.activityId} zone={displayZone} item={p} catalog={catalog.data} onDetail={() => navigate('detail', p.activityId)} onEdit={() => navigate('edit', p.activityId)} onReview={() => navigate('review', p.activityId)} onRewards={() => navigate('rewards', p.activityId)} canEditDraft={canEditDraft} canEditNow={can('growth_promotion_edit')} rewardsDisabled={rewardsReason} more={moreItems(p)}/>)}</div></>}
         {list.data && !list.loading && <div className="h4-pager"><span>共 <span className="h4-num">{list.data.total}</span> 个 · 每页 20 个 · 数据时间 <ListTime value={list.data.asOf} />（{businessZone().label}）</span><span className="h4-row"><Button disabled={!previous.length} onClick={() => { setQuery(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>上一页</Button><Button disabled={!list.data.hasMore} onClick={() => { setPrevious([...previous, { ...query, querySnapshot: list.data!.querySnapshot }]); setQuery({ ...query, querySnapshot: list.data!.querySnapshot, cursor: list.data!.nextCursor! }); }}>下一页</Button></span></div>}
     </Panel>;
     const rewardsPanel = <Panel title="奖励台账" icon={Gift} tone="role-2" sub={list.data ? `本页 ${list.data.items.length} 个活动` : undefined} explain="奖励台账按活动查看：点一个活动进入它的台账，按订单、资产、受益账户和状态筛选，逐笔处置。台账里「整单奖励」能看同一订单在所有活动下的奖励。">
         {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有活动，也就没有奖励"/> : <RewardEntries items={list.data.items} allowed={can('growth_promotion_reward_read')} onOpen={id => navigate('rewards', id)}/>}
     </Panel>;
     const policiesPanel = !can('growth_promotion_policy_read') ? <BlockState state="denied" title="没有查看政策的权限" detail="政策列表需要「促销政策查看」权限。"/> : catalog.error ? <ReadError target="活动目录与批准政策" error={catalog.error} retry={catalog.reload}/> : !catalog.data ? <Loading/> : <PromotionPolicies inline catalog={catalog.data} can={can} onClose={() => chooseTab('promotions')} onChanged={catalog.reload}/>;
-    const listScreen = <>
+    const listScreen = listTab ? <>
         {!old && list.data && pageReady && <PromotionOverview page={list.data} pendingCount={pendingItems.length} catalog={catalog.data} rewardsAllowed={can('growth_promotion_reward_read')} onOpenRewards={id => navigate('rewards', id)} onOpenDetail={id => navigate('detail', id)}/>}
         <PageTabs label="活动中心分区" value={listTab} items={tabItems} onChange={chooseTab} ids={tabIds}/>
         <div role="tabpanel" id={tabIds.panelId(listTab)} aria-labelledby={tabIds.tab(listTab)} className="h4-tabpanel">
-            {old ? legacy(legacySection, (next, after) => edit.attempt(() => { setLegacySection(next); after?.(); }))
+            {legacySection ? legacy(legacySection, (next, after) => edit.attempt(() => { setSelectedTab(`legacy-${next}`); after?.(); }))
                 : listTab === 'policies' ? policiesPanel
                 : !pageReady && (pageLoading || readErrors.length > 0) ? <PromotionReadPanel title="活动中心" loading={readErrors.length === 0} errors={readErrors}/>
                 : listTab === 'rewards' ? rewardsPanel : promotionsPanel}
         </div>
-    </>;
+    </> : <BlockState state="denied" title="没有这个页面的查看权限"/>;
     return edit.provide(<div className="h4-page" data-promotion-screen={screen}>
-    <PageHeader pageId="H4" title={heading[0]} summary={heading[1]} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
-        actions={<>{screen !== 'list' && can('growth_promotion_policy_read') && catalog.data && <Button onClick={() => setPoliciesOpen(true)}>政策与原业务协议</Button>}{screen === 'list' && listTab === 'promotions' && <Button variant="primary" icon={<Plus size={14} aria-hidden/>} disabledReason={!can('growth_promotion_edit') ? '没有新建活动的权限' : !catalog.data ? '活动目录还没读到' : undefined} onClick={() => setCreating(true)}>新建活动</Button>}</>}/>
-    {screen !== 'list' && activity?.deleted && <Notice tone="warn" title="活动已删除">活动配置仅供历史查阅，不能编辑、复制、试算或重新发布。历史订单和奖励继续履行，仍可查看奖励台账与活动效果。</Notice>}
+    <PageHeader pageId="H4" useMenuName={screen === "list"} title={heading[0]} summary={heading[1]} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
+        actions={<>{screen !== 'list' && can('growth_promotion_policy_read') && catalog.data && <Button onClick={() => setPoliciesOpen(true)}>政策与原业务协议</Button>}{screen === 'list' && listTab === 'promotions' && canCreateActivity && <Button variant="primary" icon={<Plus size={14} aria-hidden/>} disabledReason={createDisabledReason} onClick={() => setCreating(true)}>新建活动</Button>}</>}/>
+    {screen !== 'list' && currentActivity?.deleted && <Notice tone="warn" title="活动已删除">活动配置仅供历史查阅，不能编辑、复制、试算或重新发布。历史订单和奖励继续履行，仍可查看奖励台账与活动效果。</Notice>}
     <PendingList items={pendingItems} onOpen={setPending}/>
     {recoveredUploads.length > 0 && <Notice tone="neutral" title={`${recoveredUploads.length} 张图片已经上传成功，还没保存`} actionBelow action={<ul className="h4-pending">{recoveredUploads.map(record => {
         const file = uploadFile(record), target = record.uploadTarget, state = record.restoration;
@@ -219,20 +237,20 @@ export default function H4Promotions({ ctx, legacy }: {
         <span className="h4-pending-what"><b>{record.action}{place && ` · ${place}`}</b><span className="h4-pending-change">{file.name}{file.size && ` · ${file.size}`}</span><span className="h4-pending-change">{line}</span></span>
         <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
         {tag}
-        <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => { changeStep(0); navigate('edit', target.objectId); }}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
+        <span className="h4-pending-actions">{target?.kind === 'banner' && (state.restored || state.canAutoRestore) && <Button size="sm" onClick={() => navigate('edit', target.objectId, 0)}>{state.restored ? '去保存 →' : '去填回 →'}</Button>}<Button size="sm" variant={target?.kind === 'banner' && (state.restored || state.canAutoRestore) ? 'ghost' : undefined} onClick={() => acknowledgeUpload(record)}>{state.restored ? '已保存，移除' : !target || !state.canAutoRestore ? '已重新选好，移除' : '不用了，移除'}</Button></span>
     </li>; })}</ul>}>填回只进草稿，保存后才算用上。时间为{businessZone().label}。</Notice>}
     {screen === 'list' && !old && legacyUnknown > 0 && <Notice tone="warn" title={uploadUnknown === legacyUnknown ? `${legacyUnknown} 张图片上传结果未知` : uploadUnknown > 0 ? `${legacyUnknown} 个操作结果未知（含 ${uploadUnknown} 张图片上传）` : `既有活动和转盘有 ${legacyUnknown} 个操作结果未知`} action={<Button size="sm" onClick={() => chooseTab('legacy-events')}>{uploadUnknown === legacyUnknown ? '去恢复原上传' : uploadUnknown > 0 ? '查看原操作' : '去查询原操作'}</Button>}>{uploadUnknown > 0 ? '原操作和恢复入口在「既有活动」页签顶部。' : '原操作和查询入口在「既有活动」页签顶部。'}</Notice>}
     {notice && <Notice tone="neutral" title="操作反馈" action={deletedId ? <Button size="sm" onClick={() => navigate('detail', deletedId)}>查看历史记录</Button> : undefined}>{notice}</Notice>}
-    {screen === 'list' ? listScreen : !pageReady && (pageLoading || readErrors.length > 0) ? <>{screen === 'edit' && <PromotionSteps step={editStep} onStep={changeStep} disabled/>}<PromotionReadPanel title={screen === 'edit' ? ['基本信息', '参与资格', '购机赠奖', '预算与叠加'][editStep] : heading[0]} loading={readErrors.length === 0} errors={readErrors}/></> : <>
+    {screen === 'list' ? listScreen : promotionDenied ? <BlockState state="denied" title="你没有查看促销活动的权限。"/> : !pageReady && (pageLoading || readErrors.length > 0) ? <>{screen === 'edit' && <PromotionSteps step={editStep} onStep={changeStep} disabled/>}<PromotionReadPanel title={screen === 'edit' ? ['基本信息', '参与资格', '购机赠奖', '预算与叠加'][editStep] : heading[0]} loading={readErrors.length === 0} errors={readErrors}/></> : <>
     {pageReady && readErrors.map(item => <ReadError key={item.target} {...item}/>)}
-    {!activity || activity.activityId !== id || !catalog.data ? <Empty title="活动资料尚未就绪" action={<Button onClick={() => navigate('list')}>返回列表</Button>}/> : <>{screen === 'edit' && activity.current && <PromotionEditor key={activity.activityId} activity={activity} catalog={catalog.data} can={can} onSaved={refresh} initialStep={editStep} onStep={changeStep} onBack={() => navigate('detail')} onReview={() => navigate('review')}/>}{(screen === 'detail' || screen === 'review') && <PromotionReview key={`${id}:${screen}`} activity={activity} catalog={catalog.data} can={can} canEditDraft={canEditDraft} onRefresh={async () => { await refresh(); }} onReload={setActivity} onCandidateConflict={() => { setNotice('内容已变化，本次未执行。请核对刷新后的候选内容，再重新打开确认。'); retryActivity(); }} onCopyCreated={afterCreate} onEdit={() => navigate('edit')} onReview={() => navigate('review')} onRewards={() => navigate('rewards')} onMetrics={() => navigate('metrics')} onBack={() => navigate('detail')} review={screen === 'review'} displayZone={displayZone} zoneSwitch={<ZoneSwitch beijing={beijing} onChange={setBeijing} zones={[activity.displayTimezone || 'UTC']}/>} detailActions={screen === 'detail' ? <><Button variant="primary" disabledReason={activity.deleted ? '活动已删除' : !activity.draftVersion ? (['ENDED', 'ARCHIVED'].includes(activity.state) ? `活动${labelState(activity.state)}，没有候选版本可审核` : '没有候选版本，先创建改版草稿') : undefined} onClick={() => navigate('review')}>试算与审核</Button><Button disabledReason={rewardsReason} onClick={() => navigate('rewards')}>奖励台账</Button>{can('growth_promotion_archive') && <Button variant="danger-outline" disabledReason={deleteLoading ? '正在加载活动状态' : !isDeletablePromotion(activity) ? '只有草稿或已结束的活动可以删除' : undefined} onClick={() => void openDelete(activity.activityId)}>删除活动</Button>}</> : undefined}/>}{screen === 'rewards' && (can('growth_promotion_reward_read') ? <PromotionRewards activity={activity} catalog={catalog.data} can={can} onRefresh={async () => { await refresh(); }} onBack={() => navigate('detail')}/> : <BlockState state="denied" title="无奖励查看权限" detail="请返回活动详情。"/>)}{screen === 'metrics' && (can('growth_promotion_metrics_read') ? <PromotionMetrics activity={activity} catalog={catalog.data} can={can} onBack={() => navigate('detail')} recoveredExportId={recoveredExport?.activityId === activity.activityId ? recoveredExport.exportId : undefined} onRecoveredExportRead={() => setRecoveredExport(null)}/> : <BlockState state="denied" title="无报表查看权限" detail="请返回活动详情。"/>)}</>}
+    {!activity || activity.activityId !== id || !catalog.data ? <Empty title="活动资料尚未就绪" action={<Button onClick={() => navigate('list')}>返回列表</Button>}/> : <>{screen === 'edit' && activity.current && <PromotionEditor key={activity.activityId + ':' + discardedEditor} activity={activity} catalog={catalog.data} can={can} onSaved={refresh} step={editStep} onStep={changeStep} onDiscardNavigation={() => setDiscardedEditor(current => current + 1)} onBack={() => navigate('detail')} onReview={() => navigate('review')}/>}{(screen === 'detail' || screen === 'review') && <PromotionReview key={`${id}:${screen}`} activity={activity} catalog={catalog.data} can={can} canEditDraft={canEditDraft} onRefresh={async () => { await refresh(); }} onReload={setActivity} onCandidateConflict={() => { setNotice('内容已变化，本次未执行。请核对刷新后的候选内容，再重新打开确认。'); retryActivity(); }} onCopyCreated={afterCreate} onEdit={() => navigate('edit')} onReview={() => navigate('review')} onRewards={() => navigate('rewards')} onMetrics={() => navigate('metrics')} onBack={() => navigate('detail')} review={screen === 'review'} displayZone={displayZone} zoneSwitch={<ZoneSwitch beijing={beijing} onChange={setBeijing} zones={[activity.displayTimezone || 'UTC']}/>} detailActions={screen === 'detail' ? <><Button variant="primary" disabledReason={activity.deleted ? '活动已删除' : !activity.draftVersion ? (['ENDED', 'ARCHIVED'].includes(activity.state) ? `活动${labelState(activity.state)}，没有候选版本可审核` : '没有候选版本，先创建改版草稿') : undefined} onClick={() => navigate('review')}>试算与审核</Button><Button disabledReason={rewardsReason} onClick={() => navigate('rewards')}>奖励台账</Button>{can('growth_promotion_archive') && <Button variant="danger-outline" disabledReason={deleteLoading ? '正在加载活动状态' : !isDeletablePromotion(activity) ? '只有草稿或已结束的活动可以删除' : undefined} onClick={() => void openDelete(activity.activityId)}>删除活动</Button>}</> : undefined}/>}{screen === 'rewards' && (can('growth_promotion_reward_read') ? <PromotionRewards activity={activity} catalog={catalog.data} can={can} onRefresh={async () => { await refresh(); }} onBack={() => navigate('detail')}/> : <BlockState state="denied" title="无奖励查看权限" detail="请返回活动详情。"/>)}{screen === 'metrics' && (can('growth_promotion_metrics_read') ? <PromotionMetrics activity={activity} catalog={catalog.data} can={can} onBack={() => navigate('detail')} recoveredExportId={recoveredExport?.activityId === activity.activityId ? recoveredExport.exportId : undefined} onRecoveredExportRead={() => setRecoveredExport(null)}/> : <BlockState state="denied" title="无报表查看权限" detail="请返回活动详情。"/>)}</>}
     </>}
     {policiesOpen && catalog.data && <PromotionPolicies catalog={catalog.data} can={can} onClose={() => setPoliciesOpen(false)} onChanged={catalog.reload}/>}
-    {creating && !template && <Dialog title="选择活动模板" wide onClose={() => setCreating(false)} footer={<Button onClick={() => setCreating(false)}>取消</Button>}><p className="h4-lede">模板只创建配置结构，业务金额、资格、预算与政策均由运营明确填写。</p><div className="h4-templates">{Object.entries(TEMPLATE_LABELS).map(([v, label]) => <button type="button" key={v} className="h4-template" onClick={() => setTemplate(v as Template)}><b>{label}</b><span>{TEMPLATE_HINTS[v as Template]}</span></button>)}</div></Dialog>}
-    {template && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title={`新建${TEMPLATE_LABELS[template]}`} confirmLabel="创建草稿" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'createPromotion', targetId: 'promotions', path: '/promotions', method: 'POST' }} body={{ draft: emptyDraft(template) }} onClose={() => setTemplate(null)} onSettled={() => setCreating(false)} onSuccess={afterCreate}><Summary rows={[['模板', TEMPLATE_LABELS[template]], ['类别', template === 'DIRECT_REFERRAL' ? '邀请推广' : '促销'], ['创建后', '进入四步填写的第一步']]}/><OldNotice title="创建部分草稿">先创建可继续配置的活动，尚未提交审核或对外开放。</OldNotice></ConfirmCommand>}
+    {canCreateActivity && creating && !template && <Dialog title="选择活动模板" wide onClose={() => setCreating(false)} footer={<Button onClick={() => setCreating(false)}>取消</Button>}><p className="h4-lede">模板只创建配置结构，业务金额、资格、预算与政策均由运营明确填写。</p><div className="h4-templates">{Object.entries(TEMPLATE_LABELS).map(([v, label]) => <button type="button" key={v} className="h4-template" onClick={() => setTemplate(v as Template)}><b>{label}</b><span>{TEMPLATE_HINTS[v as Template]}</span></button>)}</div></Dialog>}
+    {canCreateActivity && template && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title={`新建${TEMPLATE_LABELS[template]}`} confirmLabel="创建草稿" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'createPromotion', targetId: 'promotions', path: '/promotions', method: 'POST' }} body={{ draft: emptyDraft(template) }} onClose={() => setTemplate(null)} onSettled={() => setCreating(false)} onSuccess={afterCreate}><Summary rows={[['模板', TEMPLATE_LABELS[template]], ['类别', template === 'DIRECT_REFERRAL' ? '邀请推广' : '促销'], ['创建后', '进入四步填写的第一步']]}/><OldNotice title="创建部分草稿">先创建可继续配置的活动，尚未提交审核或对外开放。</OldNotice></ConfirmCommand>}
     {deleting && <ConfirmCommand writeAllowed={can('growth_promotion_archive') && isDeletablePromotion(deleting)} danger confirmLabel="删除活动" sub={<IrreversibleTag/>} title={`删除活动 · ${deleting.name || deleting.activityId}`} intent={{ operation: 'deletePromotion', targetId: deleting.activityId, path: `/promotions/${encodeURIComponent(deleting.activityId)}/delete`, method: 'POST' }} body={promotionDeleteBody(deleting)} onClose={() => setDeleting(null)} onSuccess={afterDelete}><Summary rows={[['活动', deleting.name || deleting.activityId], ['当前状态', labelState(deleting.state)], ['候选版本', deleting.draftVersion ? `v${deleting.draftVersion}` : '无'], ['未完成奖励', deleting.impact.unfulfilledRewards]]}/><OldNotice title="删除后移出活动中心" kind="warn">仅草稿或已结束活动可以删除。历史订单、奖励权益和操作记录继续保留；系统内置的五种模板不受影响。删除后仍可通过历史活动详情处理奖励与查看效果。</OldNotice><p className="h4-lede">和「归档」不同：归档要求没有在途奖励、留在列表里可查；删除后列表里不再出现，也不能再编辑、复制或发布。</p></ConfirmCommand>}
     {copy && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title="复制为新活动" confirmLabel="复制为新活动" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'copyPromotion', targetId: copy.activityId, path: `/promotions/${copy.activityId}/copies`, method: 'POST' }} body={{ expectedRevision: copy.revision, evidenceRefs: [] }} onClose={() => setCopy(null)} onSuccess={afterCreate}><Summary rows={[['原活动', copy.name || copy.activityId], ['复制内容', '当前配置'], ['不复制', '审批、累计使用量、订单']]}/><OldNotice title="仅复制配置">原活动 {copy.name || copy.activityId} 的审批、累计使用量与订单不会转到新活动。</OldNotice></ConfirmCommand>}
-    {pending && <ConfirmCommand writeAllowed={!!PROMOTION_COMMAND_PERMISSIONS[pending.operation] && canPromotionAction('growth_promotion_'+PROMOTION_COMMAND_PERMISSIONS[pending.operation])} title="查询原操作" intent={pending} body={pending.body as Record<string, unknown>} onClose={() => setPending(null)} onSuccess={async (result, isCurrent) => { setNotice('原操作已确认成功，正在更新活动资料。');
+    {canReadPromotion && pending && <ConfirmCommand writeAllowed={!!PROMOTION_COMMAND_PERMISSIONS[pending.operation] && canPromotionAction('growth_promotion_'+PROMOTION_COMMAND_PERMISSIONS[pending.operation])} title="查询原操作" intent={pending} body={pending.body as Record<string, unknown>} onClose={() => setPending(null)} onSuccess={async (result, isCurrent) => { setNotice('原操作已确认成功，正在更新活动资料。');
         const hasOtherOperation = () => { const current = ongoing.current; return !!(current.creating || current.template || current.copy || current.deleting || current.policiesOpen || current.screen === 'edit'); };
         if ((pending.operation === 'createPromotion' || pending.operation === 'copyPromotion') && !hasOtherOperation()) {
             await afterCreate(result, () => isCurrent() && !hasOtherOperation());

@@ -6,6 +6,7 @@ import type { ToastKind } from "@/lib/store/ui";
 
 export type ActionConfirmReq = {
   permissionDeniedDetail?: string;
+  onDismiss?: () => void;
   returnFocus?: () => HTMLElement | null;
   initialReason?: string;
   initialRejection?: ConfirmReadConflict | PendingConfirmRejected;

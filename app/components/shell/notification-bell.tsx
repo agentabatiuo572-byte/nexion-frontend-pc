@@ -76,7 +76,7 @@ function AlertRow({ href, tone, onClose, children }: { href?: string; tone?: str
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const [pendingOperations, setPendingOperations] = useState<A2OperationRow[]>([]);
+  const [pendingOperations, setPendingOperations] = useState<A2OperationRow[] | null>(null);
   const [a2Error, setA2Error] = useState<string | null>(null);
   const [a2Loading, setA2Loading] = useState(false);
   const [a2ReadRequest, setA2ReadRequest] = useState(0);
@@ -96,7 +96,7 @@ export function NotificationBell() {
   const { alerts: c2Alerts, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
   useEffect(() => {
     if (!canReadA2) {
-      setPendingOperations([]);
+      setPendingOperations(null);
       setA2Error(null);
       setA2Loading(false);
       return undefined;
@@ -111,7 +111,7 @@ export function NotificationBell() {
       })
       .catch((error: unknown) => {
         if (!alive) return;
-        setPendingOperations([]);
+        setPendingOperations(null);
         setA2Error(displayAdminReadError(error));
       })
       .finally(() => {
@@ -187,7 +187,7 @@ export function NotificationBell() {
     });
   }
   const alerts = [...j1Alerts, ...bAlerts].filter((a) => a.level !== "low");
-  const badge = alerts.length + pendingOperations.length;
+  const badge = alerts.length + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
   return (
     <>
       <button
@@ -202,7 +202,8 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      <NotificationDrawer open={open} alerts={alerts} alertsLoading={bDomain.loading && !bDomain.hasData} pendingOperations={pendingOperations}
+      <NotificationDrawer open={open} alerts={alerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
+        a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
         a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />
     </>
   );
@@ -212,7 +213,9 @@ function NotificationDrawer({
   open,
   alerts,
   alertsLoading,
+  canReadA2,
   pendingOperations,
+  a2WaitingForFirstRead,
   a2Error,
   a2Loading,
   onRetryA2,
@@ -221,7 +224,9 @@ function NotificationDrawer({
   open: boolean;
   alerts: ShellAlert[];
   alertsLoading: boolean;
-  pendingOperations: A2OperationRow[];
+  canReadA2: boolean;
+  pendingOperations: A2OperationRow[] | null;
+  a2WaitingForFirstRead: boolean;
   a2Error: string | null;
   a2Loading: boolean;
   onRetryA2: () => void;
@@ -236,7 +241,7 @@ function NotificationDrawer({
       open={open}
       onClose={onClose}
       title="告警和待审批的申请"
-      sub={`${alerts.length} 条告警 · ${a2Error ? "—" : pendingOperations.length} 项待审批`}
+      sub={`${alerts.length} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}`}
       aria-label="告警和待审批的申请"
       footer={canOpenAudit ? (
         <Link href="/platform/audit" prefetch={false} onClick={onClose} className="rd-btn rd-alert-cta" data-variant="primary">
@@ -264,31 +269,33 @@ function NotificationDrawer({
         })}
       </div>
 
-      {/* 待确认的操作 */}
-      <h3 className="rd-alert-heading">待审批的申请</h3>
-      <div className="rd-alert-list">
-        {a2Error && (
-          <AlertRow tone="danger" onClose={onClose}>
-            <span className="min-w-0 flex-1">
-              <span className="rd-alert-text">待审批操作加载失败</span>
-              <span className="rd-alert-note">{a2Error}{" "}<InlineRetry onRetry={onRetryA2} retrying={a2Loading} /></span>
-            </span>
-          </AlertRow>
-        )}
-        {!a2Error && pendingOperations.length === 0 && <div className="rd-alert-empty">现在没有待审批的申请。</div>}
-        {pendingOperations.map((a) => {
-          const operationRole = roleForA2Operation(a);
-          return (
-            <AlertRow key={a.id} href={canOpenAudit ? "/platform/audit" : undefined} onClose={onClose}>
+      {canReadA2 && <>
+        <h3 className="rd-alert-heading">待审批的申请</h3>
+        <div className="rd-alert-list">
+          {a2Error && (
+            <AlertRow tone="danger" onClose={onClose}>
               <span className="min-w-0 flex-1">
-                <span className="rd-alert-text">{approvalActionName(a)}</span>
-                <span className="rd-alert-note">{approvalChangeSummary(a)}</span>
+                <span className="rd-alert-text">待审批操作加载失败</span>
+                <span className="rd-alert-note">{a2Error}{" "}<InlineRetry onRetry={onRetryA2} retrying={a2Loading} /></span>
               </span>
-              {operationRole && <span className="rd-role">{roleLabel(operationRole)}</span>}
             </AlertRow>
-          );
-        })}
-      </div>
+          )}
+          {a2WaitingForFirstRead && <div className="rd-alert-empty">正在加载告警…</div>}
+          {pendingOperations?.length === 0 && <div className="rd-alert-empty">现在没有待审批的申请。</div>}
+          {pendingOperations?.map((a) => {
+            const operationRole = roleForA2Operation(a);
+            return (
+              <AlertRow key={a.id} href={canOpenAudit ? "/platform/audit" : undefined} onClose={onClose}>
+                <span className="min-w-0 flex-1">
+                  <span className="rd-alert-text">{approvalActionName(a)}</span>
+                  <span className="rd-alert-note">{approvalChangeSummary(a)}</span>
+                </span>
+                {operationRole && <span className="rd-role">{roleLabel(operationRole)}</span>}
+              </AlertRow>
+            );
+          })}
+        </div>
+      </>}
     </Drawer>
   );
 }

@@ -370,9 +370,9 @@ const LEGACY_DOMAIN_NAMES: Record<string, string> = {
 export const ALL_L2: NavL2[] = CONSOLE_NAV.flatMap((d) => d.l2);
 
 /** 按路径解析 {domain, l2}。匹配不到返回 null(catch-all → notFound)。 */
-export function findByPath(path: string): { domain: NavDomain; l2: NavL2 } | null {
+export function findByPath(path: string, domains: NavDomain[] = CONSOLE_NAV): { domain: NavDomain; l2: NavL2 } | null {
   const clean = path.replace(/\/+$/, "") || "/";
-  for (const domain of CONSOLE_NAV) {
+  for (const domain of domains) {
     for (const l2 of domain.l2) {
       if (l2.path === clean) return { domain, l2 };
     }
@@ -383,6 +383,21 @@ export function findByPath(path: string): { domain: NavDomain; l2: NavL2 } | nul
 /** 按 domain slug + module slug 解析(catch-all 用)。 */
 export function findBySlugs(domainSlug: string, moduleSlug: string): { domain: NavDomain; l2: NavL2 } | null {
   return findByPath(`/${domainSlug}/${moduleSlug}`);
+}
+
+function effectivePageName(item: NavL2, node?: EffectiveMenuNode) {
+  const name = node?.menuName?.trim();
+  return !name || name === LEGACY_MENU_NAMES[item.id] || STOCK_MENU_ALIASES[item.id]?.includes(name) ? item.name : name;
+}
+
+/** A denied read can still have a safe name in the current authorized menu payload. */
+export function effectiveMenuPageName(path: string, nodes?: EffectiveMenuNode[]) {
+  const match = findByPath(path);
+  if (!match) return;
+  const node = nodes?.find(item => item.routePath === match.l2.path
+    && item.menuCode.trim().toUpperCase() === match.l2.id
+    && item.parentCode?.trim().toUpperCase() === match.domain.code);
+  if (node) return effectivePageName(match.l2, node);
 }
 
 /** RBAC:superadmin 全可见;客服后台角色只看显式 support 域;roles 省略=其它角色可见;roles=[] 仅 superadmin。 */
@@ -497,7 +512,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
           && candidate.parentCode?.trim().toUpperCase() === domain.code);
         if (hasMenuMetadata && !node) return [];
         return [{
-          item: node ? { ...item, name: !node.menuName?.trim() || node.menuName.trim() === LEGACY_MENU_NAMES[item.id] || STOCK_MENU_ALIASES[item.id]?.includes(node.menuName.trim()) ? item.name : node.menuName.trim() } : item,
+          item: node ? { ...item, name: effectivePageName(item, node) } : item,
           node,
         }];
       })

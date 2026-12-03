@@ -1117,7 +1117,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       hint={failedN > 0 ? "发送失败的不能重发，要发请新建一条。" : undefined}
       explain={<>
         <p>等着发是可发送的已排期活动和发送中的活动。时间是北京时间。到点后后台每 30 秒检查一次，排队多时会晚。</p>
-        <p>保留上限的修改要批准后才生效。这页只查得到你在这个标签页提交的申请，别人提交的到「操作记录与审批」看。</p>
+        <p>保留上限的修改要批准后才生效。这页只查得到你在这个浏览器标签页提交的申请，别人提交的到「操作记录与审批」看。</p>
       </>}
       action={auditReachable && pendingCapRows.length === 0 ? <Link className="rd-link" href={AUDIT_HREF} prefetch={false}>看等批准的上限修改</Link> : undefined}>
       {waitingN > 0

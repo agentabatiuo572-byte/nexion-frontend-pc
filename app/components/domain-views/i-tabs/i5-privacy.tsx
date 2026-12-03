@@ -58,7 +58,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
   useEffect(() => { onHead("privacy", { readAt, busy: loading, disabled: editing, failed: !doc || !!error, refresh: () => void refresh() }); }, [onHead, readAt, loading, editing, doc, error, refresh]);
 
   const locales = doc ? Object.keys(doc.locales) : [];
-  const writeBlocked = loading ? "正在加载最新数据，读完再操作" : error ? "最新内容没读到，重新读取后再操作" : writes.isLocked("privacy") ? WRITE_LOCKED : undefined;
+  const writeBlocked = loading ? "正在加载最新数据，读完再操作" : error ? "最新内容没读到，刷新后再操作" : writes.isLocked("privacy") ? WRITE_LOCKED : undefined;
 
   const save = (form: Doc, after?: () => void) => {
     const baseline = doc!;
@@ -239,7 +239,7 @@ function PrivacyEditor({ initial, canPublish, blockedReason, readFailed, onRetry
         ]} onChange={(next) => setForm((doc) => ({ ...doc, status: next as Doc["status"] }))} /></span>}
         others={<Button onClick={close}>取消</Button>} primary={<Button variant="primary" disabledReason={saveBlocked} onClick={() => onSave(form)}>{saveLabel}</Button>} />}>
       <div className="rd-form-stack">
-        {readFailed && <Notice tone="warn" title="最新内容没读到" action={<Button size="sm" onClick={onRetryRead}>重新读取</Button>}>你的修改还在，读到后再保存。</Notice>}
+        {readFailed && <Notice tone="warn" title="最新内容没读到" action={<Button size="sm" onClick={onRetryRead}>刷新</Button>}>你的修改还在，读到后再保存。</Notice>}
         <MergeNotice report={merged} name={fieldName} />
         <div className="rd-form-grid">
           <Field label="正文版本" required error={needNewVersion ? "改了内容再发布，要换一个正文版本。" : undefined}>{(control) => <Input {...control} maxLength={64} value={form.version} onChange={(event) => setForm((doc) => ({ ...doc, version: event.target.value }))} />}</Field>

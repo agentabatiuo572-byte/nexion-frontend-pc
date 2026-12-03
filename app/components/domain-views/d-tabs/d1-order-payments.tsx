@@ -1,6 +1,10 @@
 "use client";
 
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
+
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import Link from "next/link";
@@ -8,14 +12,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CircleMinus, Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
 import {
   BlockState, Button, Cell, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, JudgmentPoints, KeyValues,
-  Modal, Notice, NumberInput, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
+  Notice, NumberInput, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
-import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
+import { normalizePurchasePaymentRefundTxid, purchaseMoney, purchasePaymentDecimal, purchasePaymentMethods, purchaseWasDelivered, validPurchaseChannel, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
+import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, updatePurchasePaymentPolicy, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
@@ -87,6 +91,20 @@ const feeUnit: Record<FeeField, string> = { channelFeeRatePct: "%", channelFeeFi
 const message = (failure: unknown) => displayAdminReadError(failure);
 const time = (value: string) => formatBusinessTimeCompact(value, "—");
 const channelInput = (row: PurchasePaymentChannel) => ({ ...row, networkConfirmFeeUsdt: row.paymentMethod === "HDPAY_BANK" ? "0" : row.networkConfirmFeeUsdt });
+const feeFields = (method: PurchasePaymentMethod) => FEE_FIELDS.filter(field =>
+  !(field === "networkConfirmFeeUsdt" && method === "HDPAY_BANK") && !(field === "minTopupPrincipal" && method !== "HDPAY_BANK"));
+const feeValue = (value: string | null, field: FeeField) => value == null ? "未配置" : `${usdt(value)} ${feeUnit[field]}`;
+const POLICY_CONFLICT = "手续费已被别人改过，本次没有保存。";
+const sameFee = (field: FeeField, left: string | null, right: string | null) => left === right || (
+  field !== "minTopupPrincipal" && purchasePaymentDecimal(left) && purchasePaymentDecimal(right) && purchaseMoney(left) === purchaseMoney(right)
+);
+
+function editedChannels(policy: PurchasePaymentPolicy, draft: PurchasePaymentChannel[]) {
+  return draft.filter(row => {
+    const saved = policy.channels.find(item => item.paymentMethod === row.paymentMethod);
+    return saved && row.paymentMethod !== CLOSED_METHOD && feeFields(row.paymentMethod).some(field => !sameFee(field, row[field], saved[field]));
+  }).map(channelInput);
+}
 const allowed = (authority: string) => { const session = useAdminAuth.getState().session; return !!session && (session.authorities.includes(authority) || ["superadmin", "super"].includes(session.role)); };
 const RETRY_WINDOW_TEXT = "已超过 10 分钟，不能再重试，请到操作记录与审批核对";
 const PAGE_SIZE = 20;
@@ -154,6 +172,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const [pending, setPending] = useState<PendingPurchasePayment[]>([]), [selected, setSelected] = useState<string | null>(null);
   usePendingReplayDeadline(nextRecoveryDeadline(pending.map(row => ({ expiresAt: purchasePaymentRetryDeadline(row) }))));
   const [policyError, setPolicyError] = useState(""), [recordsError, setRecordsError] = useState(""), [notice, setNotice] = useState("");
+  const [policyConflict, setPolicyConflict] = useState(false);
   const [policyLoading, setPolicyLoading] = useState(true), [recordsReading, setRecordsLoading] = useState(true), [busy, setBusy] = useState(false);
   const recordsLoading = recordsReading || paymentWaiting;
   const [manualCount, setManualCount] = useState<D1Count>(undefined);
@@ -162,7 +181,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const owns = useCallback(() => live.current && useAdminAuth.getState().session?.adminId === owner && useAdminAuth.getState().authEpoch === epoch, [owner, epoch]);
   const syncPending = useCallback(() => setPending(pendingPurchasePayments(owner)), [owner]);
   const loadPolicy = useCallback(async () => {
-    const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError(""); setPolicy(null); setDraft([]); setTouched(false);
+    const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError(""); setPolicy(null); setDraft([]); setTouched(false); setPolicyConflict(false); setNotice("");
     try { const next = await fetchPurchasePaymentPolicy(); if (owns() && sequence === policySequence.current) { setPolicy(next); setDraft(next.channels.map(row => ({ ...row }))); } }
     catch (failure) { if (owns() && sequence === policySequence.current) setPolicyError(message(failure)); }
     finally { if (owns() && sequence === policySequence.current) setPolicyLoading(false); }
@@ -199,7 +218,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null }); }, [status, method, page]);
 
   const policyPending = pending.some(row => row.scope === "policy");
-  const changedChannels = draft.filter(row => JSON.stringify(policy?.channels.find(item => item.paymentMethod === row.paymentMethod)) !== JSON.stringify(row)).map(channelInput);
+  const changedChannels = policy ? editedChannels(policy, draft) : [];
   const valid = !!policy?.constraints && changedChannels.length > 0 && changedChannels.every(row => validPurchaseChannel(row, policy.constraints));
   const changed = changedChannels.length > 0;
   const canEdit = !scoped && allowed("finance_d1_fx_manage");
@@ -261,33 +280,88 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     return row && pendingItem(row);
   });
 
-  function savePolicy() {
-    if (!policy || !valid || !changed || policyPending || busy || !canEdit) return;
-    const currentPolicy = policy, channels = changedChannels.filter(row => validPurchaseChannel(row, policy.constraints)).map(({ configured: _configured, ...row }) => row);
-    const shown = (row: { paymentMethod: PurchasePaymentMethod } & Record<FeeField, string | null>, field: FeeField) =>
-      row[field] == null ? "未配置" : `${usdt(row[field])} ${feeUnit[field]}`;
+  async function rereadPolicy(opened: PurchasePaymentPolicy, input: PurchasePaymentChannel[]) {
+    setPolicyLoading(true);
+    try {
+      const latest = await fetchPurchasePaymentPolicy();
+      if (!owns()) return;
+      const edited = editedChannels(opened, input);
+      if (latest.version <= opened.version || edited.some(row => !latest.channels.some(channel => channel.paymentMethod === row.paymentMethod))) {
+        throw new Error("手续费数据不完整，请刷新后再试，暂时不能修改。");
+      }
+      const moved: string[] = [];
+      const merged = latest.channels.map(row => {
+        const before = opened.channels.find(channel => channel.paymentMethod === row.paymentMethod);
+        const mine = edited.find(channel => channel.paymentMethod === row.paymentMethod);
+        if (!before) return { ...row };
+        const next = { ...row };
+        for (const field of feeFields(row.paymentMethod)) {
+          if (!sameFee(field, row[field], before[field])) moved.push(`${methodText[row.paymentMethod]} · ${feeLabel[field]} ${feeValue(before[field], field)} → ${feeValue(row[field], field)}`);
+          if (mine && !sameFee(field, mine[field], before[field])) Object.assign(next, { [field]: mine[field] });
+        }
+        return next;
+      });
+      const review = moved.length ? `别人刚改过：${moved.join("；")}。` : POLICY_CONFLICT;
+      setPolicy(latest); setDraft(merged); setPolicyConflict(false); setNotice(review); setTouched(false);
+      return { latest, merged, review };
+    } finally { if (owns()) setPolicyLoading(false); }
+  }
+
+  function openPolicyConfirm(currentPolicy: PurchasePaymentPolicy, input: PurchasePaymentChannel[], afterSaved?: PageDeparture, review?: string) {
+    const departure = departureAfterSave(afterSaved);
+    const edits = editedChannels(currentPolicy, input);
+    const constraints = currentPolicy.constraints;
+    const channels = edits.filter(row => validPurchaseChannel(row, constraints)).map(({ configured: _configured, ...row }) => row);
+    const blockedReason = !constraints ? "暂时拿不到可填范围，只能查看" : !edits.length ? "还没有修改"
+      : channels.length !== edits.length ? "有填错的项，按框下的提示改" : undefined;
     const rows = channels.flatMap(row => {
       const before = currentPolicy.channels.find(item => item.paymentMethod === row.paymentMethod)!;
-      return FEE_FIELDS.filter(field => !(field === "networkConfirmFeeUsdt" && row.paymentMethod === "HDPAY_BANK") && !(field === "minTopupPrincipal" && row.paymentMethod !== "HDPAY_BANK"))
-        .map(field => ({ key: `${row.paymentMethod}:${field}`, label: `${methodText[row.paymentMethod]} · ${feeLabel[field]}`, before: before.configured || field === "minTopupPrincipal" ? shown(before, field) : "未配置", after: shown(row, field) }));
+      return feeFields(row.paymentMethod).map(field => ({ key: `${row.paymentMethod}:${field}`, label: `${methodText[row.paymentMethod]} · ${feeLabel[field]}`, before: feeValue(before[field], field), after: feeValue(row[field], field) }));
     });
     confirmFor("policy")({ briefKind: "config", action: "修改付款手续费", title: "修改付款手续费", reasonMin: 10, reasonMax: 300,
+      formKey: currentPolicy.version,
+      buttonDisabledReason: blockedReason,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认保存",
       detail: "新手续费只用于之后发起的付款，已下单的按原费用。",
-      content: <DiffList rows={rows} restTitle="没改的项" />,
+      content: <>{review && <Notice tone="warn">{review}</Notice>}<DiffList rows={rows} restTitle="没改的项" /></>,
       completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
+      onDismiss: departure.cancel,
       run: async reason => {
-        if (mutation.current || !owns()) throw new Error("页面状态已变化，请刷新后重试。");
+        if (blockedReason || mutation.current || !owns()) {
+          departure.cancel();
+          throw new Error("页面状态已变化，请刷新后重试。");
+        }
         mutation.current = true; setBusy(true); setNotice("");
         try {
           await updatePurchasePaymentPolicy(owner, currentPolicy.version, channels, reason);
-          if (!owns()) return;
+          if (!owns()) { departure.cancel(); return; }
           ctx.toast("已保存。新手续费只用于之后发起的付款，已下单的按原费用。", "success");
           await loadPolicy();
-        } catch (failure) { if (owns()) { syncPending(); if ((failure as { status?: number }).status === 409) setNotice("手续费已被别人改过，没有保存。点「刷新」读取最新再改，你的修改还在框里。"); } throw failure; }
+          departure.complete();
+        } catch (failure) {
+          departure.cancel();
+          if (owns() && failure instanceof PurchasePaymentApiError && failure.reasonCode === "PURCHASE_PAYMENT_POLICY_VERSION_CONFLICT") {
+            setPolicyConflict(true);
+            setNotice(POLICY_CONFLICT);
+            throw new ConfirmReadConflict({
+              renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>读取最新</Button>}>{POLICY_CONFLICT}</Notice>,
+              readLatest: async () => {
+                const result = await rereadPolicy(currentPolicy, input);
+                if (result) openPolicyConfirm(result.latest, result.merged, undefined, result.review);
+                return true;
+              },
+            });
+          }
+          throw failure;
+        }
         finally { mutation.current = false; if (owns()) { syncPending(); setBusy(false); } }
       } });
+  }
+
+  function savePolicy(afterSaved?: PageDeparture) {
+    if (!policy || !valid || policyPending || policyConflict || busy || !canEdit) { cancelPageDeparture(afterSaved); return; }
+    openPolicyConfirm(policy, draft, afterSaved);
   }
 
   const issues = policy ? draft.map(row => Object.fromEntries(FEE_FIELDS.map(field => {
@@ -299,11 +373,16 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     return [field, feeIssue(field, row[field], policy)];
   })) as Record<FeeField, string | undefined>) : [];
   const saveBlock = !canEdit ? "只有超级管理员能改" : policyLoading ? "正在加载最新数据" : busy ? "正在提交" : policyPending ? "上次保存结果未知，先在本页上方核对"
-    : !policy?.constraints ? "暂时拿不到可填范围，只能查看" : !changed ? "还没有修改" : !valid ? "有填错的项，按框下的提示改" : undefined;
+    : policyConflict ? "请先读取最新" : !policy?.constraints ? "暂时拿不到可填范围，只能查看" : !changed ? "还没有修改" : !valid ? "有填错的项，按框下的提示改" : undefined;
   const feeSummary = policyLoading ? "正在加载" : policyError ? "读取失败" : policy
     ? `${policy.channels.filter(row => row.paymentMethod !== CLOSED_METHOD).length + missingMethods.filter(method => method !== CLOSED_METHOD).length} 种付款方式${unconfigured ? `，${unconfigured} 种未配置 · 用户付款时看不到` : "，都已配置"}，${methodText[CLOSED_METHOD]}${TRC20_CLOSED}${changed ? "，有修改没保存" : ""}` : "—";
   const feeFoldOpen = feeOpen ?? (unconfigured > 0 || changed || !!policyError);
   const doRefreshPolicy = () => { setRefreshAsk(false); void loadPolicy(); };
+  const discardPolicy = () => {
+    setDraft(policy?.channels.map(row => ({ ...row })) ?? []);
+    setTouched(false);
+  };
+  const leave = useLeaveGuard(canEdit && changed, discardPolicy);
 
   const items = records?.items ?? [];
   const index = items.findIndex(row => row.intentNo === selected);
@@ -314,7 +393,9 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const clearFilters = () => { setStatus(""); setMethod(""); paymentScope.clear(); setPage(1); };
   return <>
     {!scoped && <PendingNotices items={pendingItems} disabled={busy} />}
-    {notice && <Notice tone="warn">{notice}</Notice>}
+    {notice && <Notice tone="warn" action={policyConflict && policy && <Button size="sm" loading={policyLoading} onClick={() => {
+      void rereadPolicy(policy, draft).catch(failure => { if (owns()) setNotice(message(failure)); });
+    }}>读取最新</Button>}>{notice}</Notice>}
     {!scoped && manualCount !== undefined && manualCount !== "failed" && manualCount.n > 0 && status !== "MANUAL_REVIEW" && (
       <Notice tone="warn" title="有付款需人工处理" action={<Button size="sm" onClick={() => { setStatus("MANUAL_REVIEW"); setMethod(""); setPage(1); }}>只看需人工处理</Button>}>
         金额不对、到账太晚或核对没通过的付款，系统不会自动完成，要人核对后处理。
@@ -402,13 +483,14 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                       return <Td key={field} align={canEdit && policy.constraints ? "left" : "right"}><Cell main={<>{usdt(saved.minTopupPrincipal)} <Explain label="USDT 最低充值金额在哪改" content="USDT 的最低充值金额在「USDT 充值 › 充值与地址设置」改。" /></>} /></Td>;
                     }
                     if (!canEdit || !policy.constraints) return <Td key={field} align="right"><Cell num main={saved[field] == null ? "未配置" : usdt(saved[field])} /></Td>;
-                    const issue = touched || row[field] !== saved[field] ? issues[rowIndex]?.[field] : undefined;
+                    const edited = !sameFee(field, row[field], saved[field]);
+                    const issue = touched || edited ? issues[rowIndex]?.[field] : undefined;
                     return <Td key={field}>
                       <NumberInput aria-label={`${methodText[row.paymentMethod]}${feeLabel[field]}`} aria-invalid={issue ? true : undefined} unit={feeUnit[field]} inputMode={field === "minTopupPrincipal" ? "numeric" : "decimal"}
                         placeholder="未配置" step={field === "minTopupPrincipal" ? 1 : 0.01} value={row[field] ?? ""} disabled={closed || busy || policyPending || policyLoading}
                         onChange={event => { const next = event.target.value; setDraft(current => current.map(item => item.paymentMethod === row.paymentMethod ? { ...item, [field]: next === "" && !saved.configured && field !== "minTopupPrincipal" ? null : next } : item)); }} />
                       {issue ? <div className="rd-form-error" role="alert">{issue}</div>
-                        : row[field] !== saved[field] && <div className="rd-note">现在 {saved[field] == null ? "未配置" : usdt(saved[field])}</div>}
+                        : edited && <div className="rd-note">现在 {saved[field] == null ? "未配置" : usdt(saved[field])}</div>}
                     </Td>;
                   })}
                 </tr>;
@@ -425,19 +507,17 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                 <Button variant="ghost" icon={<RefreshCw size={14} aria-hidden />} disabled={busy} loading={policyLoading} onClick={() => changed ? setRefreshAsk(true) : doRefreshPolicy()}>刷新</Button>
                 {canEdit && policy.constraints && <>
                   <Button disabled={busy || policyLoading || policyPending} disabledReason={changed ? undefined : "还没有修改"} onClick={() => { setDraft(policy.channels.map(row => ({ ...row }))); setTouched(false); }}>撤销修改</Button>
-                  <Button variant="primary" disabledReason={saveBlock} onBlockedClick={() => setTouched(true)} onClick={savePolicy}>保存修改</Button>
+                  <Button variant="primary" disabledReason={saveBlock} onBlockedClick={() => setTouched(true)} onClick={() => savePolicy()}>保存修改</Button>
                 </>}
               </span>
             </div>
           </div>}
     </Fold>}
 
-    {refreshAsk && (
-      <Modal title="有未保存的修改，刷新后会丢失" onClose={() => setRefreshAsk(false)}
-        footer={<><Button onClick={() => setRefreshAsk(false)}>继续编辑</Button><Button variant="danger" onClick={doRefreshPolicy}>放弃修改并刷新</Button></>}>
-        <p className="rd-note">没保存：{changedChannels.map(row => methodText[row.paymentMethod]).join("、")}。刷新会读取最新的手续费，这些修改不再保留。</p>
-      </Modal>
-    )}
+    <LeaveDialog guard={leave} saveName="保存并立即生效" saveBlocked={saveBlock} onSave={savePolicy} />
+    {/* 页头刷新：和离开同一个框，只问放弃还是继续（OP-29、OP-30、CP-69）。 */}
+    <LeaveDialog guard={{ asking: refreshAsk, stay: () => setRefreshAsk(false), discard: doRefreshPolicy, startSave: () => () => {} }} intent="refresh"
+      description={`刷新后${changedChannels.map(row => methodText[row.paymentMethod]).join("、")}的修改不会保留。`} />
 
     <PaymentDetail key={selected ?? "none"} intentNo={selected} owner={owner} owns={owns} ctx={{ ...ctx, openActionConfirm: confirmFor(selected) }} reloadTick={reloadTick}
       pending={!!selected && pending.some(row => row.scope === selected)}

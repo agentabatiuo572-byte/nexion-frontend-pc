@@ -77,7 +77,7 @@ function disclosureLanguageMissing(editor: Editor, language: Lang) {
 
 const TAB_LABEL: Record<TabKey, string> = { disclosure: "风险披露", legal: "法律条款", privacy: "隐私政策" };
 const READING = "正在加载最新数据，读完再操作";
-const STALE = "数据没有读到最新，重新读取后再操作";
+const STALE = "数据没有读到最新，刷新后再操作";
 const IN_APPROVAL = "这一项有审批中的操作，批准或驳回后再提交";
 const APPROVER = "另一位超级管理员（需有审批批准权限）";
 const LANGUAGE_NAME: Record<string, string> = { zh: "中文", vi: "越南语", en: "英语", id: "印尼语", ms: "马来语", fil: "菲律宾语", ru: "俄语", kk: "哈萨克语", uz: "乌兹别克语" };

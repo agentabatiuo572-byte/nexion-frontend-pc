@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PackageCheck, ShieldCheck } from "lucide-react";
 import { Button, Change, Fact, Facts, Field, Fold, Input, Modal, Notice, Segments, Select, StatusTag, Textarea } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
@@ -152,6 +152,13 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
     else if (uncertain || conflict) onReload();
     else onClose();
   };
+  const leaveStay = useRef<HTMLButtonElement>(null);
+  // 和共用离开框一样：换成离开确认时焦点落到「继续编辑」，这里没有保存项（CP-69）。
+  useEffect(() => {
+    if (!discard) return;
+    const timer = window.setTimeout(() => leaveStay.current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+  }, [discard]);
 
   async function send() {
     if (inFlight.current || conflict || (uncertain ? !canRetry || !!replayReadBlock : !!newActionBlocked)) return;
@@ -320,15 +327,17 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
       {packageDecision?.minimumChanged && <p>最低支持构建号的拟改值为 {minimum}。日常更新固定为 1。</p>}
       {packageDecision?.reasonsChanged.map(key => <p key={key}>必须更新的原因 · {languages[key]} 拟改为「{reasons[key] || "未填写"}」。日常更新不使用此字段。</p>)}
     </Notice>}
-    {discard && <Notice tone="warn" title="修改尚未保存，是否放弃？" />}
   </>;
-  const footer = discard ? <>
-    <Button onClick={() => setDiscard(false)}>继续编辑</Button><Button onClick={onClose}>放弃修改</Button>
-  </> : <>
+  const footer = <>
     <Button onClick={conflict ? () => void rereadConflict() : close} disabled={busy}>{uncertain || conflict ? "重新读取记录" : "取消"}</Button>
     {!conflict && (!uncertain || canRetry) && <Button variant="primary" loading={busy} disabledReason={uncertain ? replayReadBlock : newActionBlocked}
       onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? (publishingWithPush ? "确认发布并推送" : "确认发布") : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
   </>;
+  // 编辑框是弹窗，离开确认不叠第二层，在框里换成和共用离开框一样的说法和排法（PG-38、OP-29、CP-69）；× 仍走原来的关闭。
+  if (discard) return <Modal title="有未保存的修改" icon={ShieldCheck} onClose={close} dirty={dirty} busy={busy} footer={<>
+    <Button className="rd-leave-discard" variant="danger-outline" onClick={onClose}>放弃改动并离开</Button>
+    <Button ref={leaveStay} onClick={() => setDiscard(false)}>继续编辑</Button>
+  </>}><p>离开后这次的修改不会保留。</p></Modal>;
   if (saving) return <Modal className="av-editor" title={title} icon={PackageCheck} sub={`${platforms[state.platform]} · 版本草稿`} onClose={close} dirty={dirty} busy={busy} footer={footer}>
     <div className="rd-form-stack" onChange={() => setDirty(true)}>
       {canUseSigning && artifacts.length > 0 && <Field label="发布来源">{control =>

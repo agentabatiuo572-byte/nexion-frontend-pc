@@ -805,7 +805,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const recoveryNotice = <>
     <H8RecoveryNotice rows={recoveryRows} />
     {releasing && <ReleaseModal label={<>{releasingRow?.name ?? "原申请"}{releasingRow && <> · <span className="h8-rel-change">{releasingRow.change}</span></>}</>}
-      explain="先核实原操作结果。解除只清除本标签页的原记录，不发送请求，也不进入操作记录。"
+      explain="先核实原操作结果。解除只清除本浏览器标签页的原记录，不发送请求，也不进入操作记录。"
       onCancel={() => setReleasing(null)} onConfirm={() => {
         const record = releasing;
         setReleasing(null);

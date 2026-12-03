@@ -1,4 +1,5 @@
 "use client";
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { AlertTriangle, RefreshCw, RotateCcw, SearchCheck, Server } from "lucide-react";
@@ -1038,10 +1039,11 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
           {mc.op === "bundle-discount" && conflictLatest?.discount ? <DiffList rows={[{ key: "two", label: "2件折扣", before: `${mc.discount?.twoItemsPct}%`, after: `${conflictLatest.discount.twoItemsPct}%` }, { key: "three", label: "3件折扣", before: `${mc.discount?.threeItemsPct}%`, after: `${conflictLatest.discount.threeItemsPct}%` }, { key: "four", label: "4+件折扣", before: `${mc.discount?.fourPlusItemsPct}%`, after: `${conflictLatest.discount.fourPlusItemsPct}%` }]} /> : mc.sku && latestConflictSku ? <DiffList rows={e1ShownDiff(e1SkuDiff(mc.beforeSku ?? mc.sku, latestConflictSku), mc.beforeSku ?? mc.sku, latestConflictSku)} /> : <p>原对象未读取到，请保留草稿并核查。</p>}
           <Button disabledReason={canAcceptRevision ? undefined : "原对象未读取到"} onClick={acceptConflictRevision}>已核对，保留我的修改</Button>
         </Notice>}
-      </> : refused?.on === mc ? <span className="rd-toolbar"><span>{refused.text}</span><Button size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setRefused(null); if (reviewingSku) setConfirmation(null); }}>返回修改</Button></span>
+      </> : refused?.on === mc ? <span className="rd-toolbar"><span>{refused.text}</span><Button size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setRefused(null); if (reviewingSku) { cancelPageDeparture(mc.afterSubmitted); setConfirmation(null); } }}>返回修改</Button></span>
       : !canWrite ? "当前不能提交，请先核对权限和读取状态" : readBlock({ ...mc, target: mc.target ?? mc.sku?.id }, businessValues)}
-      onClose={() => setConfirmation(null)} onConfirm={async (...args) => {
+      onClose={() => { cancelPageDeparture(mc.afterSubmitted); setConfirmation(null); }} onConfirm={async (...args) => {
         try { await confirm(...args); } catch (failure) {
+          cancelPageDeparture(mc.afterSubmitted);
           const response = failure as { httpStatus?: number; apiCode?: number };
           if (!isA2OutcomeUncertainError(failure) && response.httpStatus !== undefined && isDeterministicRejection(response.httpStatus, response.apiCode)) setRefused({ on: mc, text: operationConfirmErrorMessage(failure) });
           throw failure;

@@ -3263,6 +3263,12 @@ export function d5WithdrawalLimitsValues(changes: D5OwnedChanges, expectedVersio
   return { ...values, balanceMaxRatio: maxBalanceRatio, expectedVersion };
 }
 
+function d5ChangeMatches(actual: unknown, requested: unknown): boolean {
+  if (typeof requested !== "object" || requested === null) return actual === requested;
+  return !!actual && typeof actual === "object" && Object.entries(requested)
+    .every(([key, value]) => (actual as Record<string, unknown>)[key] === value);
+}
+
 function verifyD5Replay(data: unknown, changes: D5OwnedChanges, expectedVersion: number) {
   const snapshot = parseD5Params(data, changes.minUsdt === undefined);
   const requested = Object.entries(d5WithdrawalLimitsValues(changes, expectedVersion))
@@ -3270,13 +3276,7 @@ function verifyD5Replay(data: unknown, changes: D5OwnedChanges, expectedVersion:
   const returned = { ...snapshot, balanceMaxRatio: snapshot.maxBalanceRatio };
   const updated = snapshot.updatedFields;
   if (snapshot.version !== expectedVersion + 1 || updated?.length !== requested.length
-    || !requested.every(([field, value]) => {
-      if (!updated.includes(field)) return false;
-      const actual = returned[field as keyof typeof returned];
-      if (typeof value !== "object" || value === null) return actual === value;
-      return !!actual && typeof actual === "object" && Object.entries(value)
-        .every(([network, changed]) => (actual as Record<string, unknown>)[network] === changed);
-    })) {
+    || !requested.every(([field, value]) => updated.includes(field) && d5ChangeMatches(returned[field as keyof typeof returned], value))) {
     throw new Error("D5_RESPONSE_INVALID");
   }
 }
@@ -3311,11 +3311,18 @@ export async function updateD5WithdrawalLimits(
   }
   // An older same-key receipt can succeed with the pre-minimum response shape.
   if (commandKey && data.minUsdt === undefined && changes.minUsdt === undefined) {
+    const advanced = (typeof data.version === "number" || typeof data.version === "string") && Number(data.version) === expectedVersion + 1;
+    if (advanced) return; // The caller reads current config separately and reports read failure (OP-87).
     try {
-      return await fetchD5WithdrawalParams();
+      const current = await fetchD5WithdrawalParams();
+      // A later read can include unrelated writes; compare the submitted fields to establish this change.
+      const matches = Object.entries(changes).every(([field, value]) =>
+        value === undefined || d5ChangeMatches(current[field as keyof D5OwnedChanges], value));
+      if (matches) return current;
     } catch {
-      throw new DOutcomeUnknownError(commandKey);
+      // Missing readback leaves this legacy result unresolved.
     }
+    throw new DOutcomeUnknownError(commandKey);
   }
   // 写成功了，回来的内容读不懂也算结果未知，不能当失败丢号（OP-91）。
   const normalize = () => {

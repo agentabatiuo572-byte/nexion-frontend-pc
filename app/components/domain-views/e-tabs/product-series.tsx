@@ -166,7 +166,7 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
   const action = !draft?.original ? "新增系列" : draft.original.enabled && !series?.enabled ? "停用系列" : "编辑系列";
 
   return <RdPage>
-    <PageHeader pageId="E1" title="系列管理"
+    <PageHeader pageId="E1" useMenuName={false} title="系列管理"
       back={<button type="button" id="series-back" className="rd-link" onClick={onBack}><ArrowLeft size={14} aria-hidden />返回商品管理与上架条件</button>}
       readOnly={canRead && !canWrite ? "当前账号只能查看" : undefined}
       actions={canRead ? <><Button icon={<RefreshCw size={14} aria-hidden />} loading={loading || recovering} onClick={() => void refresh()}>刷新</Button>

@@ -106,7 +106,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
           blockedReason={tab === "H2" || tab === "H4" || tab === "H9" ? mc.blockedReason : undefined}
           getPendingBusinessValue={tab === "H4" ? mc.getPendingBusinessValue : undefined}
           completionCopy={mc.inlineApproval ? mc.completionCopy : undefined}
-          onClose={() => setActionConfirm(current => current === mc ? null : current)}
+          onClose={() => { mc.onDismiss?.(); setActionConfirm(current => current === mc ? null : current); }}
           onConfirm={async (reason, newValue, businessValue) => {
             try {
               await mc.run(reason, newValue, businessValue);

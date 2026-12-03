@@ -927,7 +927,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           const released = ctx.releaseRejectedSharedWrite(releasingBinding.record);
           setReleasingBinding(undefined);
           // 旧绑定入口已下线：解除只清本标签页的记录，不说「可以重新提交」（OP-83、OP-152）。
-          toast(released ? "已解除本标签页的这条记录。" : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
+          toast(released ? "已解除本浏览器标签页的这条记录。" : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
         }} />}
       {hasData ? <>
       {(showSeatOperations || showSeatProfiles) && pane("roster", roster)}

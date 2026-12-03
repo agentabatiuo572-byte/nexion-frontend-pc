@@ -44,6 +44,7 @@ import type { EditSpec } from "../design-kit";
 import { AlertTriangle } from "lucide-react";
 import { BUY_CONFLICT, BUY_PENDING_NOTE, BUY_READ_FIRST, BUY_READ_INVALID, BUY_REPLAY_NOTE, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
 import type { HCtx } from "./types";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 import { TechInfo } from "../recovery-panel";
 
 /** 整页读取失败后按「重试」读到了：焦点落在第一块的标题，不落到整页外框（BUG-710）。 */
@@ -556,7 +557,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
   // 重试被拒只认存储层的 replayRejection；更早写进 retryRejection 的记录读出时并过来。
   const syncBuyPending = useCallback(() => setBuyRecords(listBuyRecords()), []);
   const reloadEpochRef = useRef(0);
-  const buyLeaveGuard = useRef<((next: () => void) => void) | null>(null);
+  const buyLeaveGuard = useRef<((next: () => void, intent?: LeaveIntent) => void) | null>(null);
   const fullReadInProgress = useRef(true);
   const readsAllowParamWrite = useRef(false);
   const buyReadEpochRef = useRef(0);
@@ -1040,7 +1041,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       guideContent={getH2PageGuide(showBuySection, canWrite, canCancel, !!model?.pricing && showBuySection)}
       meta={model ? <span className="rd-toolbar">
         <span>{readAt ? `${readAt} 加载（${businessZone().label}），` : ""}不自动刷新</span>
-        <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} data-h2-editor-leave onClick={() => { const refresh = () => void reload(); if (buyLeaveGuard.current) buyLeaveGuard.current(refresh); else refresh(); }}>刷新</Button>
+        <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} data-h2-editor-leave onClick={() => { const refresh = () => void reload(); if (buyLeaveGuard.current) buyLeaveGuard.current(refresh, "refresh"); else refresh(); }}>刷新</Button>
       </span> : undefined}
       readOnly={model && !canWrite ? (writePermissionName ? `你只能查看；修改需要「${writePermissionName}」权限` : "你只能查看；修改试用设置要有这页的修改权限。") : undefined}
     />

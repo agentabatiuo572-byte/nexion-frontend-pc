@@ -27,12 +27,42 @@ const GROUPS = [
   { label: "已结束与关闭", keys: ["STOPPED", "UNBOUND", "SIM_OFF"] },
 ];
 interface Query { keyword: string; userId: string; simState: string; source: string; productCode: string; pageNum: number; pageSize: number }
+const PAGE_SIZES = [10, 20, 50];
 const DEFAULT_QUERY: Query = { keyword: "", userId: "", simState: "all", source: "all", productCode: "all", pageNum: 1, pageSize: 10 };
-function readQuery() {
-  const p = new URLSearchParams(window.location.search);
-  const q: Query = { keyword: p.get("keyword") ?? "", userId: p.get("userId") ?? "", simState: p.get("simState") ?? "all", source: p.get("source") ?? "all", productCode: p.get("productCode") ?? "all", pageNum: Number(p.get("pageNum") ?? 1), pageSize: Number(p.get("pageSize") ?? 10) };
-  const error = q.simState !== "all" && !Object.hasOwn(E5_STATES, q.simState) ? "设备状态筛选无效，请清除筛选。" : q.source !== "all" && !Object.hasOwn(SOURCES, q.source) ? "设备来源筛选无效，请清除筛选。" : !Number.isSafeInteger(q.pageNum) || q.pageNum < 1 || ![10, 20, 50].includes(q.pageSize) ? "页码或每页条数无效，请清除筛选。" : "";
-  return { q, error };
+function readQuery(params: URLSearchParams): Query {
+  const pageNum = params.get("pageNum")?.trim() ?? String(DEFAULT_QUERY.pageNum);
+  const pageSize = params.get("pageSize")?.trim() ?? String(DEFAULT_QUERY.pageSize);
+  const query: Query = {
+    keyword: params.get("keyword") ?? DEFAULT_QUERY.keyword,
+    userId: params.get("userId")?.trim() ?? DEFAULT_QUERY.userId,
+    simState: params.get("simState") ?? DEFAULT_QUERY.simState,
+    source: params.get("source") ?? DEFAULT_QUERY.source,
+    productCode: params.get("productCode") ?? DEFAULT_QUERY.productCode,
+    pageNum: Number(pageNum),
+    pageSize: Number(pageSize),
+  };
+  if (params.has("userId") && (!/^[1-9]\d{0,18}$/.test(query.userId)
+    || (query.userId.length === 19 && query.userId > "9223372036854775807"))) {
+    query.userId = DEFAULT_QUERY.userId;
+    params.delete("userId");
+  }
+  if (query.simState !== DEFAULT_QUERY.simState && !Object.hasOwn(E5_STATES, query.simState)) {
+    query.simState = DEFAULT_QUERY.simState;
+    params.delete("simState");
+  }
+  if (query.source !== DEFAULT_QUERY.source && !Object.hasOwn(SOURCES, query.source)) {
+    query.source = DEFAULT_QUERY.source;
+    params.delete("source");
+  }
+  if (!/^\d+$/.test(pageNum) || !Number.isSafeInteger(query.pageNum) || query.pageNum < 1) {
+    query.pageNum = DEFAULT_QUERY.pageNum;
+    params.delete("pageNum");
+  }
+  if (!/^\d+$/.test(pageSize) || !PAGE_SIZES.includes(query.pageSize)) {
+    query.pageSize = DEFAULT_QUERY.pageSize;
+    params.delete("pageSize");
+  }
+  return query;
 }
 /** 金额按全站写法（amountDisplay）：接口原值去掉末尾 0、整数不写小数点、不补零；digits 是旧的对齐位数，不再使用。 */
 function amount(value: number | string, _digits?: number) {
@@ -95,7 +125,6 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const canReadE1 = useAdminAuth(s => s.session?.authorities.includes("device_e1_read"));
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState<Query>(DEFAULT_QUERY);
-  const [queryError, setQueryError] = useState("");
   const [keyword, setKeyword] = useState("");
   const [rows, setRows] = useState<E5Device[]>([]);
   const [total, setTotal] = useState(0);
@@ -123,7 +152,18 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const showProduct = columns.isVisible("product"), showSource = columns.isVisible("source");
   const extraColumns = showProduct || showSource;
   useEffect(() => {
-    const restore = () => { const value = readQuery(); setQuery(value.q); setKeyword(value.q.keyword); setQueryError(value.error); setTotalSelected(false); const id = new URLSearchParams(window.location.search).get("deviceId"); setSelectedId(id && /^\d+$/.test(id) ? Number(id) : null); setReady(true); };
+    const restore = () => {
+      const url = new URL(window.location.href);
+      const original = url.href;
+      if (url.searchParams.has("deviceId")) url.searchParams.delete("deviceId");
+      const restored = readQuery(url.searchParams);
+      if (url.href !== original) window.history.replaceState(null, "", url);
+      setQuery(restored);
+      setKeyword(restored.keyword);
+      setTotalSelected(false);
+      setSelectedId(null);
+      setReady(true);
+    };
     restore(); window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore);
   }, []);
   const change = useCallback((patch: Partial<Query>) => {
@@ -131,22 +171,40 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     for (const [key, value] of Object.entries(next)) {
       if (value === "all" || value === "" || key === "pageNum" && value === 1 || key === "pageSize" && value === 10) url.searchParams.delete(key); else url.searchParams.set(key, String(value));
     }
-    url.searchParams.delete("deviceId"); window.history.pushState(null, "", url);
-    setSelectedId(null); setTotalSelected(false); setQueryError(""); setQuery(next);
+    window.history.replaceState(null, "", url);
+    setSelectedId(null); setTotalSelected(false); setQuery(next);
   }, [query]);
   useEffect(() => { if (!ready || keyword === query.keyword) return; const timer = setTimeout(() => change({ keyword }), 300); return () => clearTimeout(timer); }, [keyword, ready, query.keyword, change]);
   const readList = useCallback(async (successMessage?: string, preserveScreen = false) => {
-    if (!ready || !ctx.canReadE5 || queryError) { setRows([]); setTotal(0); setLoading(false); setReadingCurrent(false); return; }
+    if (!ready || !ctx.canReadE5) { setRows([]); setTotal(0); setLoading(false); setReadingCurrent(false); return; }
     const id = ++request.current;
     setReadingCurrent(true);
     if (!preserveScreen) { setLoading(true); setError(""); setRows([]); }
-    try { const result = await fetchE5Devices(query); if (request.current !== id) return; setError(""); setRows(result.records); setTotal(result.total); setReadAt(Date.now()); setSelectedId(current => result.records.some(row => row.deviceId === current) ? current : null); return result.records; }
+    try {
+      const result = await fetchE5Devices(query);
+      if (request.current !== id) return;
+      const lastPage = Math.max(1, Math.ceil(result.total / query.pageSize));
+      setError("");
+      setTotal(result.total);
+      if (query.pageNum > lastPage) {
+        // Keep the read pending while the corrected query loads.
+        request.current++;
+        setLoading(true);
+        setRows([]);
+        change({ pageNum: lastPage });
+        return;
+      }
+      setRows(result.records);
+      setReadAt(Date.now());
+      setSelectedId(current => result.records.some(row => row.deviceId === current) ? current : null);
+      return result.records;
+    }
     catch (cause) { if (cause instanceof Error && "status" in cause && (cause.status === 401 || cause.status === 403)) announcePermissionDenied(); if (request.current === id) {
       if (!preserveScreen) { setRows([]); setTotal(0); setSelectedId(null); }
       setError(`${successMessage ? `${successMessage}，最新设备状态暂时读不到。` : ""}${displayAdminReadError(cause)}`);
     } }
     finally { if (request.current === id) { setLoading(false); setReadingCurrent(false); } }
-  }, [ready, ctx.canReadE5, query, queryError]);
+  }, [ready, ctx.canReadE5, query, change]);
   const readOverview = useCallback(async () => {
     if (!ctx.canReadE5) return;
     const id = ++overviewRequest.current; setOverviewLoading(true); setOverview(null); setOverviewError("");
@@ -190,7 +248,6 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   };
   const selected = rows.find(row => row.deviceId === selectedId);
   const index = rows.findIndex(row => row.deviceId === selectedId);
-  const select = (id: number | null) => { setSelectedId(id); const url = new URL(window.location.href); if (id) url.searchParams.set("deviceId", String(id)); else url.searchParams.delete("deviceId"); window.history.replaceState(null, "", url); };
   const clear = () => { setKeyword(""); change(DEFAULT_QUERY); };
   const productOptions = new Map(products); for (const row of rows) if (!productOptions.has(row.productCode)) productOptions.set(row.productCode, row.productCode); if (query.productCode !== "all" && !productOptions.has(query.productCode)) productOptions.set(query.productCode, query.productCode);
   const activeFilters = Object.entries(query).filter(([key, value]) => ["keyword", "userId", "simState", "source", "productCode"].includes(key) && value !== "" && (key === "userId" || value !== "all"));
@@ -236,22 +293,22 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
       </Panel>}
       </Panel>
       <Panel title="用户设备" flush className="e5-list-panel" actions={<ColumnPicker columns={columns} />}>
-        <FilterBar onClear={clear} canClear={!!activeFilters.length || !!queryError} onSubmit={() => change({ keyword })} action={<></>} moreCount={query.productCode !== "all" ? 1 : 0}
+        <FilterBar onClear={clear} canClear={!!activeFilters.length} onSubmit={() => change({ keyword })} action={<></>} moreCount={query.productCode !== "all" ? 1 : 0}
           applied={activeFilters.map(([key, value]) => ({ key, label: key === "simState" ? E5_STATES[value as E5SimState]?.label ?? String(value) : key === "source" ? SOURCES[String(value)] ?? String(value) : key === "productCode" ? products.get(String(value)) ?? String(value) : key === "userId" ? `只看用户 ${rows.find(row => row.userId === String(value))?.userNo ?? `ID ${value}`}` : String(value), onRemove: () => { if (key === "keyword") setKeyword(""); change({ [key]: key === "keyword" || key === "userId" ? "" : "all" }); } }))}
           more={<FilterField><Select aria-label="商品筛选" value={query.productCode} onChange={productCode => change({ productCode })} options={[{ value: "all", label: "全部商品" }, ...Array.from(productOptions).map(([value, label]) => ({ value, label }))]} /></FilterField>}>
-          <FilterField><Select aria-label="设备状态筛选" value={Object.hasOwn(E5_STATES, query.simState) || query.simState === "all" ? query.simState : "invalid"} onChange={simState => change({ simState })} options={[{ value: "all", label: "全部状态" }, ...(query.simState !== "all" && !Object.hasOwn(E5_STATES, query.simState) ? [{ value: "invalid", label: "无效状态", disabled: true }] : [])]} groups={GROUPS.map(group => ({ label: group.label, options: group.keys.map(value => ({ value, label: E5_STATES[value as E5SimState].label })) }))} /></FilterField>
+          <FilterField><Select aria-label="设备状态筛选" value={query.simState} onChange={simState => change({ simState })} options={[{ value: "all", label: "全部状态" }]} groups={GROUPS.map(group => ({ label: group.label, options: group.keys.map(value => ({ value, label: E5_STATES[value as E5SimState].label })) }))} /></FilterField>
           <FilterField grow><Input value={keyword} aria-label="搜索用户设备" placeholder="搜索用户 / 设备 / 商品" onChange={event => setKeyword(event.target.value)} /></FilterField>
           <FilterField><Select aria-label="设备来源筛选" value={query.source} onChange={source => change({ source })} options={[{ value: "all", label: "全部来源" }, ...Object.entries(SOURCES).map(([value, label]) => ({ value, label }))]} /></FilterField>
         </FilterBar>
         <div className="e5-table-host" data-proof="e5-devices" data-layout-pending={!layout && loading ? "" : undefined} data-no-range={layout?.noRange ? "" : undefined} data-no-task={layout?.noTask ? "" : undefined} data-extra={extraColumns ? "" : undefined} data-product={showProduct ? "" : undefined} data-source={showSource ? "" : undefined}><Table label="用户设备" className="e5-table"><colgroup><col className="e5-col-device" /><col className="e5-col-user" />{showProduct && <col className="e5-col-product" />}{showSource && <col className="e5-col-source" />}<col className="e5-col-status" /><col className="e5-col-income" /><col className="e5-col-task" /><col className="e5-col-action" /></colgroup><thead><tr><Th sticky={extraColumns ? "start" : undefined} className="e5-device-col">设备</Th><Th className="e5-user-col">用户</Th>{showProduct && <Th className="e5-product-col">商品 · 托管机房</Th>}{showSource && <Th>来源</Th>}<Th align="left" sticky={extraColumns ? "end" : undefined} className="e5-status-col">状态<Explain label="设备状态说明" content={Object.entries(E5_STATES).map(([key, value]) => <p key={key}>{value.label}：{value.reason}</p>)} /></Th><Th align="right" className="e5-income-col">本月收益（USDT）<Explain label="设备月收益口径" content="到账是本设备月已完成目标任务的收益，预估按当前配置满运行计算；没有设备月数据不认定为 0。点设备行可核对周期起止、产能、目标关闭和周期内配置变化。停跑期间不计收益、不补发。" /></Th><Th className="e5-task-col">当前任务<Explain label="当前任务口径" content="当前任务为空不代表设备没有运行。点任务类型可核对任务名、任务号、起止与读取时间；时间位置不是执行完成率。" /></Th><Th align="right" sticky={extraColumns ? "end" : undefined} className="e5-action-col">操作</Th></tr></thead><tbody>
-          {(error || queryError) && !loading && <TableMessage columns={6 + Number(showProduct) + Number(showSource)}><BlockState state="error" title={queryError ? "筛选条件无效" : "用户设备读取失败"} detail={queryError || <>{error}{rows.length > 0 && readAt && <p>下方设备数据于 {businessClock(readAt)} 加载 · {businessZoneText()}</p>}</>} retryLabel={queryError ? "清除筛选" : "重试"} onRetry={queryError ? clear : () => void readList(undefined, !!rows.length)} /></TableMessage>}
-          {loading ? <TableLoading columns={6 + Number(columns.isVisible("product")) + Number(columns.isVisible("source"))} /> : queryError || error && !rows.length ? null : !rows.length ? <TableMessage columns={6 + Number(showProduct) + Number(showSource)}><BlockState state="empty" title={activeFilters.length ? "暂无符合条件的用户设备" : "暂无用户设备"} onRetry={activeFilters.length ? clear : undefined} retryLabel="清除筛选" /></TableMessage> : rows.map(d => <Tr key={d.deviceId} selected={d.deviceId === selectedId} onOpen={() => select(d.deviceId)}>
+          {error && !loading && <TableMessage columns={6 + Number(showProduct) + Number(showSource)}><BlockState state="error" title="用户设备读取失败" detail={<>{error}{rows.length > 0 && readAt && <p>下方设备数据于 {businessClock(readAt)} 加载 · {businessZoneText()}</p>}</>} retryLabel="重试" onRetry={() => void readList(undefined, !!rows.length)} /></TableMessage>}
+          {loading ? <TableLoading columns={6 + Number(columns.isVisible("product")) + Number(columns.isVisible("source"))} /> : error && !rows.length ? null : !rows.length ? <TableMessage columns={6 + Number(showProduct) + Number(showSource)}><BlockState state="empty" title={activeFilters.length ? "暂无符合条件的用户设备" : "暂无用户设备"} onRetry={activeFilters.length ? clear : undefined} retryLabel="清除筛选" /></TableMessage> : rows.map(d => <Tr key={d.deviceId} selected={d.deviceId === selectedId} onOpen={() => setSelectedId(d.deviceId)}>
             <Td sticky={extraColumns ? "start" : undefined} className="e5-device-col"><Cell main={<span className="e5-device-name"><span title={d.deviceName}>{d.deviceName}</span><E5PendingMark device={d} /></span>} sub={<Tooltip.Provider><Tooltip.Root><Tooltip.Trigger asChild><span className="e5-serial" tabIndex={0} aria-label={d.serial} title={d.serial}><span className="e5-serial-prefix" aria-hidden>{d.serial.slice(0, -8)}</span><span className="e5-serial-suffix" aria-hidden>{d.serial.slice(-8)}</span></span></Tooltip.Trigger><Tooltip.Portal><Tooltip.Content className="rd-tip e5-serial-tip" sideOffset={6}>{d.serial}</Tooltip.Content></Tooltip.Portal></Tooltip.Root></Tooltip.Provider>} /></Td><Td className="e5-user-col"><Cell main={d.nickname} sub={<span className="e5-user-meta">{reach(`/users/search/${d.userNo}`) ? <Link href={`/users/search/${d.userNo}`}>{d.userNo}</Link> : d.userNo}<span aria-hidden>·</span><Button size="sm" variant="ghost" className="e5-user-slots" data-full={d.activeDevicesForUser >= d.maxDevicesPerUser ? "" : undefined} aria-label={`这位用户已激活 ${d.activeDevicesForUser} 台设备（含手机），每人最多 ${d.maxDevicesPerUser} 台。点击只看这位用户的设备`} title={`这位用户已激活 ${d.activeDevicesForUser} 台设备（含手机），每人最多 ${d.maxDevicesPerUser} 台。点击只看这位用户的设备`} onClick={() => { setKeyword(""); change({ userId: d.userId, keyword: "" }); }}><span><span className="e5-slot-prefix" aria-hidden>已激活 </span>{d.activeDevicesForUser}/{d.maxDevicesPerUser}</span><ArrowUpRight size={11} aria-hidden /></Button></span>} title={d.user} /></Td>
             {showProduct && <Td className="e5-product-col"><Cell main={products.get(d.productCode) ?? d.productCode} sub={d.hostingLabel || "—"} title={d.hostingLabel} /></Td>}{showSource && <Td>{SOURCES[d.sourceChannel]}</Td>}
             <Td align="left" sticky={extraColumns ? "end" : undefined} className="e5-status-col"><DeviceStatus device={d} /></Td><Td align="right" className="e5-income-col"><MonthlyIncome device={d} compact digits={incomeDigits} rangeDigits={rangeDigits} /></Td><Td className="e5-task-col"><CurrentTask device={d} readAt={readAt} /></Td><Td align="right" sticky={extraColumns ? "end" : undefined} className="e5-action-col"><E5DeviceActions device={d} ctx={ctx} /></Td>
           </Tr>)}
         </tbody></Table></div>
-        {total > 0 && <div className="rd-pager" data-list-pager="" data-list-label="设备"><span className="rd-pager-range">第 {query.pageNum} / {Math.max(1, Math.ceil(total / query.pageSize))} 页 · 共 {total} 台</span><div className="rd-pager-tools"><Select aria-label="设备每页条数" value={String(query.pageSize)} onChange={value => change({ pageSize: Number(value) })} options={[10, 20, 50].map(size => ({ value: String(size), label: `${size} 台/页` }))} /><Button size="sm" aria-label="设备 上一页" disabled={loading || query.pageNum <= 1} onClick={() => change({ pageNum: query.pageNum - 1 })}>上一页</Button><Button size="sm" aria-label="设备 下一页" disabled={loading || query.pageNum >= Math.ceil(total / query.pageSize)} onClick={() => change({ pageNum: query.pageNum + 1 })}>下一页</Button></div></div>}
+        {total > 0 && <div className="rd-pager" data-list-pager="" data-list-label="设备"><span className="rd-pager-range">第 {query.pageNum} / {Math.max(1, Math.ceil(total / query.pageSize))} 页 · 共 {total} 台</span><div className="rd-pager-tools"><Select aria-label="设备每页条数" value={String(query.pageSize)} onChange={value => change({ pageSize: Number(value) })} options={PAGE_SIZES.map(size => ({ value: String(size), label: `${size} 台/页` }))} /><Button size="sm" aria-label="设备 上一页" disabled={loading || query.pageNum <= 1} onClick={() => change({ pageNum: query.pageNum - 1 })}>上一页</Button><Button size="sm" aria-label="设备 下一页" disabled={loading || query.pageNum >= Math.ceil(total / query.pageSize)} onClick={() => change({ pageNum: query.pageNum + 1 })}>下一页</Button></div></div>}
       </Panel>
       <div className="e5-activity"><Fold title="最近 24 小时操作" summary={activityLoading ? "正在加载…" : activityError ? "读取失败" : activity ? `最近 ${activity.activity.length} 条` : "尚未读取"} explain="最多 50 条，不等于完整操作总数。" open={activityOpen} onOpenChange={setActivityOpen}>
         {activityLoading ? <BlockState state="loading" title="正在加载…" /> : activityError ? <BlockState state="error" title="操作记录加载失败" detail={activityError} onRetry={() => setActivityVersion(value => value + 1)} /> : activity && !activity.activity.length ? <BlockState state="empty" title="暂无设备操作" /> : activity && <RecordList label="设备操作" records={activity.activity.map((entry, index) => {
@@ -260,7 +317,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
           return { id: `${entry.aggregateId}:${index}`, value: <>{EVENTS[entry.eventType] ?? "设备操作"}<Explain label="这条操作的技术信息" content={<><p>原事件：{entry.eventType}</p><p>原对象：{entry.aggregateType} / {entry.aggregateId}</p></>} /></>, object: device ? batch ? device.user : `${device.deviceName} · ${device.serial}` : `${batch ? "用户" : "设备"}编号 ${entry.aggregateId}（不在当前页）`, at: entry.occurredAt };
         })} />}
       </Fold></div>
-      {selected && <Drawer open data-e5-detail="" title="设备详情" sub={<span className="e5-serial" data-mono title={selected.serial}><span className="e5-serial-prefix">{selected.serial.slice(0, -8)}</span><span className="e5-serial-suffix">{selected.serial.slice(-8)}</span></span>} onClose={() => select(null)} nav={{ hasPrev: index > 0, hasNext: index < rows.length - 1, onPrev: () => select(rows[index - 1].deviceId), onNext: () => select(rows[index + 1].deviceId) }} footer={<E5DeviceActions device={selected} ctx={ctx} inline />}>
+      {selected && <Drawer open data-e5-detail="" title="设备详情" sub={<span className="e5-serial" data-mono title={selected.serial}><span className="e5-serial-prefix">{selected.serial.slice(0, -8)}</span><span className="e5-serial-suffix">{selected.serial.slice(-8)}</span></span>} onClose={() => setSelectedId(null)} nav={{ hasPrev: index > 0, hasNext: index < rows.length - 1, onPrev: () => setSelectedId(rows[index - 1].deviceId), onNext: () => setSelectedId(rows[index + 1].deviceId) }} footer={<E5DeviceActions device={selected} ctx={ctx} inline />}>
         <JudgmentPoints rows={[{ label: "状态与下一步", value: <DeviceStatus device={selected} detail /> }, { label: "本月收益", value: <MonthlyIncome device={selected} />, reason: selected.monthlyTarget ? `当前产能 ${selected.monthlyTarget.capacityPct}%` : undefined }, { label: "当前任务", value: <CurrentTask device={selected} readAt={readAt} /> }]} />
         <Panel title="设备事实" plain sub={`时间为${businessZoneText()}`}><Facts><Fact k="设备">{selected.deviceName}</Fact><Fact k="实例号"><span className="e5-instance" data-mono>{selected.serial}</span><IconButton aria-label="复制实例号" onClick={() => { void navigator.clipboard.writeText(selected.serial).then(() => ctx.toast("已复制实例号"), () => ctx.toast("复制失败，请手动选择实例号")); }}><Copy size={14} /></IconButton></Fact><Fact k="用户">{selected.user}</Fact><Fact k="商品">{products.get(selected.productCode) ?? selected.productCode}</Fact><Fact k="托管机房标签">{selected.hostingLabel || "—"}</Fact><Fact k="来源">{SOURCES[selected.sourceChannel]}</Fact><Fact k="购入时间">{formatBusinessTimeCompact(selected.purchasedAt, "—")}</Fact><Fact k="激活时间">{formatBusinessTimeCompact(selected.activatedAt, "—")}</Fact><Fact k="停用时间">{formatBusinessTimeCompact(selected.deactivatedAt, "—")}</Fact></Facts></Panel>
         <Panel title="用户名额" plain explain="停用中仍占名额。"><E5Slots device={selected} /></Panel>

@@ -1,4 +1,5 @@
 "use client";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal, currentRecoveryActor } from "@/lib/admin/abe-recovery-access";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -14,12 +15,12 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, History, LockOpen, PencilLine, RefreshCw, SlidersHorizontal, Zap } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, Fold,
-  InlineRetry, Modal, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, type DiffRow,
+  InlineRetry, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, type DiffRow,
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
-import { businessClock, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessStamp, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { PAYOUT_VND_HELP, PAYOUT_VND_SOURCE_HELP } from "@/lib/admin/config-help/d7-payout-vnd";
 import { DOutcomeUnknownError, DRequestError, isDOutcomeUnknownError } from "@/lib/admin/d-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -50,6 +51,8 @@ import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
+import { keepDraftForLeaveLink, LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 
 type Key = PayoutVndWritableField;
 type Drafts = Record<Key, string>;
@@ -208,6 +211,8 @@ function valuesSummary(values: PayoutVndValues) {
 type Editing = {
   /** 打开抽屉时的生效版本；读取最新后换成最新版本。 */
   base: PayoutVndConfig;
+  /** base 加载的时刻：确认框写预计卖出价按什么时候的基准价算（F01）。 */
+  baseReadAt: number;
   drafts: Drafts;
   bad: Key[];
   touched: Key[];
@@ -258,7 +263,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   const [releasing, setReleasing] = useState<{ kind: "direct"; record: DirectRecord } | { kind: "approval"; commandKey: string } | null>(null);
   const [rereading, setRereading] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaving, setLeaving] = useState<{ then?: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ then?: () => void; intent?: LeaveIntent } | null>(null);
 
   const note = (commandKey: string, text: string) => setNotes((current) => ({ ...current, [commandKey]: text }));
 
@@ -311,7 +316,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   };
 
   const draft = editing && (() => {
-    const { base } = editing;
+    const { base, baseReadAt } = editing;
     const { values, errors } = parseDrafts(editing.drafts, editing.bad);
     const changed = KEYS.filter((key) => values[key] !== base[key]);
     const errorCount = Object.keys(errors).length;
@@ -333,17 +338,18 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     const submitBlock = shared ?? (inverted ? (canForce ? "价格倒挂，默认不能保存" : "价格倒挂，默认不能保存。强制保存只有超级管理员能做") : approvalReason);
     const forceBlock = shared ?? approvalReason;
     const atDefaults = editing.bad.length === 0 && KEYS.every((key) => values[key] === base.defaults[key]);
-    return { base, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
+    return { base, baseReadAt, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
   })();
   const dirty = !!editing && (editing.bad.length > 0 || (draft?.changed.length ?? 0) > 0);
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ then: resume, intent }));
 
   // 抽屉不挡背景，「修改参数」开着时还能点到：已在编辑就不重建，草稿留着（F5）。
   const openEditor = () => {
-    if (config && !editing) setEditing({ base: config, drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
+    if (config && !editing) setEditing({ base: config, baseReadAt: readAt ?? Date.now(), drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
   };
   /** 抽屉有改动时，点关闭、点外面、按 Esc 或刷新都先问（OP-29）。 */
-  const requestClose = (then?: () => void) => {
-    if (dirty) { setLeaving({ then }); return; }
+  const requestClose = (then?: () => void, intent?: LeaveIntent) => {
+    if (dirty) { setLeaving({ then, intent }); return; }
     setEditing(null);
     then?.();
   };
@@ -353,7 +359,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       void bDomain.reload(true);
       approvals.refreshApprovals();
     };
-    if (editing) requestClose(run);
+    if (editing) requestClose(run, "refresh");
     else run();
   };
   /** 页内的跳转链接也先问，选了放弃或保存成功后再走（F5）。 */
@@ -385,6 +391,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       return {
         ...current,
         base: latest,
+        baseReadAt: Date.now(),
         drafts: Object.fromEntries(KEYS.map((key) => [key, mine(key) ? current.drafts[key] : String(latest[key])])) as Drafts,
         bad: current.bad.filter(mine),
         conflict: false,
@@ -395,18 +402,25 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     });
   };
 
+  const cancelLeave = () => { cancelPageDeparture(leaving?.then); setLeaving(null); };
+
   const closeAfterWrite = () => {
     setLeaving(null);
     setEditing(null);
   };
 
   /** after：离开确认里选了「保存」时，成功后接着做原来要做的事（关抽屉、刷新、跳转）。 */
-  const submit = (forceInverted: boolean, after?: () => void) => {
-    if (!session || !draft || draft.submitBlock && !(forceInverted && !draft.forceBlock)) return;
-    const { base, values, changed, amplifies, rates, live } = draft;
+  const submit = (forceInverted: boolean, after?: PageDeparture) => {
+    if (!session || !draft || draft.submitBlock && !(forceInverted && !draft.forceBlock)) { cancelPageDeparture(after); return; }
+    const departure = departureAfterSave(after);
+    const { base, baseReadAt, values, changed, amplifies, rates, live } = draft;
     const pendingTicket = approvals.pendingOnTighten;
     const rows: DiffRow[] = KEYS.map((key) => ({ key, label: PAYOUT_VND_FIELDS[key].label, before: valueText(key, base[key]), after: valueText(key, values[key]) }));
-    if (changed.includes("sellSpreadPct") && rates) rows.splice(1, 0, { key: "sell", label: "卖出价", before: vnd(live.sell), after: vnd(rates.sell) });
+    // 卖出价跟着基准价走，保存的只是点差：写清按什么时候加载的基准价算（F01、TX-26）。
+    if (changed.includes("sellSpreadPct") && rates) rows.splice(1, 0, {
+      key: "sell", label: "预计卖出价", before: vnd(live.sell), after: vnd(rates.sell),
+      sub: `按 ${businessStamp(baseReadAt)}（${zone}）加载的基准价 ${plain(base.baseRateVndPerUsdt)} ${RATE_UNIT} 算；基准价变了，卖出价跟着变`,
+    });
     if (forceInverted) {
       // 风险写在改动的那一行下面，不另铺横幅（VS-103）；卖出点差没变（买入点差在汇率设置改成 0）时挂在第一项改动上。
       const target = rows.find((row) => row.key === "sell") ?? rows.find((row) => row.before !== row.after);
@@ -440,13 +454,15 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       reasonPlaceholder: "例如：调价依据、审批或工单号",
       // 生效方式在标题下的标签上，批准说明在标签的提示里，摘要只写影响，不再重复。
       completionCopy: amplifies ? APPROVAL_COPY : undefined,
+      onDismiss: departure.cancel,
       run: async (reason) => {
         try {
           if (amplifies) {
             const result = await submitWithdrawalConfigApproval("D7", session, { ...values, expectedVersion: base.version, forceInverted }, reason);
             if (result) applyApproval(result);
             closeAfterWrite();
-            after?.();
+            if (result) departure.complete();
+            else departure.cancel();
             return;
           }
           const key = newCommandKey();
@@ -463,7 +479,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
             // 写入后另读一次当前配置（OP-86）；读不到时仍说已生效，页面给「重试」（OP-87）。
             const latest = await reload(true);
             toast(latest ? "越南盾提现参数已生效" : "越南盾提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
-            after?.();
+            departure.complete();
           } catch (cause) {
             // 确定被拒才丢号；结果未知保号，转成页面上方的待确认（OP-93）。
             const rejected = isExplicitRejection(cause);
@@ -473,6 +489,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
             throw new DOutcomeUnknownError(key);
           }
         } catch (cause) {
+          departure.cancel();
           if (isA2OutcomeUncertainError(cause) || isDOutcomeUnknownError(cause)) {
             syncPending();
             closeAfterWrite();
@@ -784,7 +801,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       detail: <>
         <p>{confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
           // 过期后按原号确认没有建单：只说没建成和怎么解除，未决时的风险说明和结案指引不再写（OP-153）。
-          : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本标签页这条记录，解除后才能再改这组参数。"
+          : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本浏览器标签页这条记录，解除后才能再改这组参数。"
           : <>可能已生成审批单，这组参数有结果前不能再改。{expired && !outcome && (canQueryOriginal ? expiredNext(approval) : EXPIRED_NO_QUERY)}</>}</p>
         {!expired && approvalBlocked && <p>{approvalBlocked}</p>}
         {approval.replayRejection && <p>重试没有成功：{reasonOf(displayAdminError(new Error(approval.replayRejection)))}。 {canReachAudit ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
@@ -930,7 +947,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
 
       {!config.providerReady
         ? <Conclusion state="warn" hint="请联系值班人员检查商户设置和服务状态。" explain="已放行的提现暂时不会发给 HDPay。参数还能修改。">HDPay 设置不可用，用户现在不能发起新的银行卡提现</Conclusion>
-        : <Conclusion state={nothingToDo ? "ok" : "neutral"} explain={canReadQueue ? READY_EXPLAIN : `${READY_EXPLAIN}这个账号看不到待批列表，可刷新查看本标签页提交的放宽单。`}>
+        : <Conclusion state={nothingToDo ? "ok" : "neutral"} explain={canReadQueue ? READY_EXPLAIN : `${READY_EXPLAIN}这个账号看不到待批列表，可刷新查看本浏览器标签页提交的放宽单。`}>
           {nothingToDo ? "HDPay 打款设置已配置，没有要处理的事" : "HDPay 打款设置已配置"}
         </Conclusion>}
 
@@ -988,7 +1005,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         {canReachAudit && <Link className="rd-link" href="/platform/audit" prefetch={false} onClick={guard("/platform/audit")}>操作记录与审批</Link>}
       </nav>
 
-      <Drawer open={!!editing} onClose={() => requestClose()} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
+      <Drawer open={!!editing} onClose={() => requestClose()} onPointerDownOutside={keepDraftForLeaveLink} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
         sub={draft && `当前版本 v${draft.base.version}`}
         footer={draft && (
           <Decision
@@ -1042,17 +1059,11 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         </>}
       </Drawer>
 
-      {leaving && draft && (
-        <Modal title="还有没提交的修改" icon={PencilLine} onClose={() => setLeaving(null)} footer={<>
-          <Button onClick={() => setLeaving(null)}>继续编辑</Button>
-          <Button onClick={() => { const then = leaving.then; setLeaving(null); setEditing(null); then?.(); }}>放弃改动</Button>
-          <Button variant="primary" disabledReason={draft.submitBlock} onClick={() => { const then = leaving.then; setLeaving(null); submit(false, then); }}>
-            {draft.amplifies ? "提交审批后继续" : "保存并立即生效"}
-          </Button>
-        </>}>
-          <p>已改 {draft.changed.length} 项还没提交。放弃后这些改动不保留。</p>
-        </Modal>
-      )}
+      {/* 离开确认用共用框，叠在抽屉上（OP-29、CP-69）；保存沿原来的提交路径，成功后再继续。 */}
+      <LeaveDialog guard={{ asking: !!leaving && !!draft, stay: cancelLeave,
+        discard: () => { const then = leaving?.then; setLeaving(null); setEditing(null); then?.(); }, startSave: () => () => {} }}
+        intent={leaving?.intent} saveName={draft?.amplifies ? "提交审批后继续" : "保存并立即生效"} saveBlocked={draft?.submitBlock}
+        onSave={() => { const then = leaving?.then; setLeaving(null); submit(false, then); }} />
       {releaseModal}
     </>
   );

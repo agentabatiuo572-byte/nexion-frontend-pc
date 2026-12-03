@@ -34,17 +34,20 @@ export const defaultEarly = (defaults: PricingDefaults, unit = true) => usdt(def
 
 type Group = { key: "discount" | "early"; text: string; custom: boolean };
 
+/** 跟随默认的写法。确认框传 confirm，写「跟随默认（当前 5 USDT）」：保存的是跟随默认，不是这个数（F02）。 */
+const follow = (value: string, confirm: boolean) => confirm ? `跟随默认（当前 ${value}）` : `跟随默认 ${value}`;
+
 /** 每款两组的写法：单独设的在前、用正文，跟随默认的在后、用弱文字；表格、抽屉、确认框同一顺序（DT-14、DT-22）。 */
-export function pricingGroups(pricing: BuyPricing, defaults: PricingDefaults, unit = true): Group[] {
+export function pricingGroups(pricing: BuyPricing, defaults: PricingDefaults, unit = true, confirm = false): Group[] {
   const discount: Group = pricing.discountRate === null
-    ? { key: "discount", text: `折扣跟随默认 ${defaultDiscount(defaults, unit)}`, custom: false }
+    ? { key: "discount", text: `折扣${follow(defaultDiscount(defaults, unit), confirm)}`, custom: false }
     : { key: "discount", text: `折扣 ${discountValue(pricing.discountRate, pricing.discountCapUSD ?? undefined, unit)}`, custom: true };
   const early: Group = pricing.earlyPurchaseDiscountUSD === null
-    ? { key: "early", text: `立减跟随默认 ${defaultEarly(defaults, unit)}`, custom: false }
+    ? { key: "early", text: `立减${follow(defaultEarly(defaults, unit), confirm)}`, custom: false }
     : { key: "early", text: `立减 ${usdt(pricing.earlyPurchaseDiscountUSD, unit)}`, custom: true };
   return !discount.custom && early.custom ? [early, discount] : [discount, early];
 }
-export const pricingLine = (pricing: BuyPricing, defaults: PricingDefaults) => pricingGroups(pricing, defaults).map((group) => group.text).join(" · ");
+export const pricingLine = (pricing: BuyPricing, defaults: PricingDefaults, confirm = false) => pricingGroups(pricing, defaults, true, confirm).map((group) => group.text).join(" · ");
 
 /** 表格「优惠」格：一组一行，1200 宽列窄时组内在空格和逗号处换行，不横向滚动。 */
 export function PricingCell({ pricing, defaults }: { pricing: BuyPricing; defaults: PricingDefaults }) {
@@ -57,8 +60,8 @@ export function PricingCell({ pricing, defaults }: { pricing: BuyPricing; defaul
 
 /** 一行里的两组：每组整段不折开，放不下整组换到下一行、和上一行对齐，行首（靠右时行尾）不出现「·」。
  *  「·」是真实文字，取文本和读屏都分得开；end：值靠右（确认框「其余设备」折叠），点放在前一组后面。 */
-export function PricingGroups({ pricing, defaults, end }: { pricing: BuyPricing; defaults: PricingDefaults; end?: boolean }) {
-  const groups = pricingGroups(pricing, defaults);
+export function PricingGroups({ pricing, defaults, end, confirm }: { pricing: BuyPricing; defaults: PricingDefaults; end?: boolean; confirm?: boolean }) {
+  const groups = pricingGroups(pricing, defaults, true, confirm);
   const sep = <span className="h2-price-sep"> · </span>;
   return (
     <span className="h2-price-groups"><span>
@@ -69,14 +72,16 @@ export function PricingGroups({ pricing, defaults, end }: { pricing: BuyPricing;
   );
 }
 
-/** 两组各自的前后值，确认框差异行用（OP-47）：跟随默认的前值带当时的默认值。 */
-export function groupBefore(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults) {
-  if (key === "discount") return pricing.discountRate === null ? `跟随默认 ${defaultDiscount(defaults)}` : discountValue(pricing.discountRate, pricing.discountCapUSD ?? undefined);
-  return pricing.earlyPurchaseDiscountUSD === null ? `跟随默认 ${defaultEarly(defaults)}` : usdt(pricing.earlyPurchaseDiscountUSD, true);
+/** 两组各自的前后值，确认框差异行用（OP-47）：跟随默认的前值带当时的默认值。确认框传 confirm（F02）。 */
+export function groupBefore(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults, confirm = false) {
+  if (key === "discount") return pricing.discountRate === null ? follow(defaultDiscount(defaults), confirm) : discountValue(pricing.discountRate, pricing.discountCapUSD ?? undefined);
+  return pricing.earlyPurchaseDiscountUSD === null ? follow(defaultEarly(defaults), confirm) : usdt(pricing.earlyPurchaseDiscountUSD, true);
 }
-export function groupAfter(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults) {
+/** sub 只在确认框的差异行下面用：改成跟随默认时写现在的默认值和「默认改了一起变」（F02）。 */
+export function groupAfter(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults, confirm = false) {
   const follows = key === "discount" ? pricing.discountRate === null : pricing.earlyPurchaseDiscountUSD === null;
-  if (follows) return { value: "跟随默认", sub: `改后按默认：${key === "discount" ? defaultDiscount(defaults) : defaultEarly(defaults)}`, full: `跟随默认（${key === "discount" ? defaultDiscount(defaults) : defaultEarly(defaults)}）` };
+  const current = key === "discount" ? defaultDiscount(defaults) : defaultEarly(defaults);
+  if (follows) return { value: "跟随默认", sub: `当前默认 ${current}，默认改了一起变`, full: confirm ? follow(current, true) : `跟随默认（${current}）` };
   const value = groupBefore(pricing, key, defaults);
   return { value, full: value };
 }

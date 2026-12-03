@@ -11,6 +11,7 @@ import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 
 import type { NavDomain } from "@/lib/nav/console-nav";
+import { useRememberedMenuHref } from "./shell/console-menu";
 import { requestPageNavigation } from "@/lib/nav/leave-navigation";
 import {
   CommandDialog,
@@ -31,15 +32,16 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ domains, showHome, open, onOpenChange, triggerRef }: CommandPaletteProps) {
   const router = useRouter();
+  const savedHref = useRememberedMenuHref();
 
   const go = React.useCallback(
     (path: string) => {
       // Close the palette's focus scope before the leave dialog captures its opener.
       flushSync(() => onOpenChange(false));
       triggerRef.current?.focus();
-      requestPageNavigation(path, router);
+      requestPageNavigation(savedHref(path), router);
     },
-    [router, onOpenChange, triggerRef],
+    [router, onOpenChange, triggerRef, savedHref],
   );
 
   return (

@@ -1379,7 +1379,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     requireReleaseCheck: true,
     detail: "请先核实原操作的实际结果。",
     statedBrief: {
-      impact: "确认后解除这个标签页里的原操作记录。",
+      impact: "确认后解除这个浏览器标签页里的原操作记录。",
       check: "只解除本地记录，不发请求，不进操作记录。",
     },
     content: <Facts>

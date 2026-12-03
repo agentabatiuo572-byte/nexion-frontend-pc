@@ -1,5 +1,9 @@
 "use client";
 
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
+import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
+
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -380,12 +384,12 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
   const hitPage = readPage(params.get("hitPage"));
   const hitPageSize = readSize(params.get("hitPageSize"), true);
   const hitAction = (["all", "delay", "freeze", "manual"] as const).find((value) => value === params.get("hitAction")) ?? "all";
-  const hitsOpen = params.get("section") === "hits";
+  const [hitsOpen, setHitsOpen] = useState(false);
   const query = { withdrawRules: { rulePageNum: rulePage, rulePageSize, hitPageNum: hitPage, hitPageSize, hitAction } };
-  const setQuery = (values: Record<string, string | number | null>) => {
+  const setQuery = (values: Record<string, string | number>) => {
     const next = new URLSearchParams(params.toString());
-    Object.entries(values).forEach(([key, value]) => value === null ? next.delete(key) : next.set(key, String(value)));
-    router.push(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
+    Object.entries(values).forEach(([key, value]) => next.set(key, String(value)));
+    router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
   };
   const [readAt, setReadAt] = useState<number | null>(null);
   const [lastRulePage, setLastRulePage] = useState<{ total: number; pageNum: number; pageSize: number } | null>(null);
@@ -461,14 +465,17 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     setDraft({ kind, rule, initialDimension });
   };
   useEffect(() => {
-    if (!overview || ctx.contentLoading) return;
-    const ruleActual = Math.max(1, Math.ceil(overview.rules.total / rulePageSize));
-    const hitActual = Math.max(1, Math.ceil(overview.hits.total / hitPageSize));
-    if (rulePage > ruleActual || hitPage > hitActual) {
-      const next = new URLSearchParams(params.toString());
+    const current = params.toString();
+    const next = new URLSearchParams(current);
+    if (next.get("section") === "hits") next.delete("section");
+    if (overview && !ctx.contentLoading) {
+      const ruleActual = Math.max(1, Math.ceil(overview.rules.total / rulePageSize));
+      const hitActual = Math.max(1, Math.ceil(overview.hits.total / hitPageSize));
       if (rulePage > ruleActual) next.set("rulePage", String(ruleActual));
       if (hitPage > hitActual) next.set("hitPage", String(hitActual));
-      router.replace(`${pathname}?${next}`, { scroll: false });
+    }
+    if (next.toString() !== current) {
+      router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
     }
   }, [overview, ctx.contentLoading, rulePage, rulePageSize, hitPage, hitPageSize, pathname, router, params]);
   const showActions = canWrite || rules.some((rule) => (canToggle && (rule.state === "active" || (rule.action !== "pass" && ["draft", "paused"].includes(rule.state)))) || (canArchive && rule.state === "paused"));
@@ -564,7 +571,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
       readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；新建、修改、启停和归档规则需要「提现风险规则」的对应权限，请联系超级管理员开通" : undefined}
       actions={!readDenied && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
-        <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setQuery({ section: "hits" })}><History size={14} />触发记录</Button>
+        <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setHitsOpen(true)}><History size={14} />触发记录</Button>
         {canWrite && <Button disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}><Play size={14} />模拟运行（不影响线上）</Button>}
         {canCreate && <Button variant="primary" disabledReason={blocked("create")} onClick={() => openWrite("create")}><Plus size={14} />新建规则</Button>}</>} />
     {pending.map((record) => {
@@ -636,7 +643,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
         </Fold>
         <div className="rd-links">{[["提现审核", "/finance/withdrawals"], ["USDT 提现参数", "/finance/params"], ["多账户风险排查", "/risk/multi-account"], ["操作记录与审批", "/platform/audit"]].map(([label, href]) => reach(href) && <Link key={href} href={href}>{label}</Link>)}</div>
       </>}
-    <Drawer open={hitsOpen && !readDenied} onClose={() => { setHitDetail(null); setQuery({ section: null }); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
+    <Drawer open={hitsOpen && !readDenied} onClose={() => { setHitDetail(null); setHitsOpen(false); }} title="触发记录" icon={History} wide data-k3-hits="" data-k3-extra={hitColumns.isVisible("reason") || hitColumns.isVisible("time") ? "" : undefined} explain="一条记录是一条规则命中，同一提现可以有多条记录；不是最终提现单状态。">
       {!healthy ? <BlockState state={ctx.contentError ? "error" : "loading"} title={ctx.contentError ? "触发记录读取失败" : "正在加载触发记录"} detail={readError} onRetry={ctx.contentError ? () => void reload().catch(() => undefined) : undefined} /> : <>
         <Panel title="历史命中处置分布" plain explain="累计现存的全部命中记录，没有时间筛选、不随下方动作筛选改变；不是全部提现的放行率。"><Distribution rows={overview!.routeCounts} total={overview!.routeTotal} /></Panel>
         <div className="k3-hit-filters"><Segments label="命中处置筛选" value={hitAction} items={[{ value: "all", label: "全部" }, { value: "delay", label: "延迟" }, { value: "freeze", label: "冻结" }, { value: "manual", label: "转人工" }]} onChange={(value) => setQuery({ hitPage: 1, hitAction: value })} />
@@ -683,7 +690,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     {inspecting && <Modal title="原操作技术信息" onClose={() => setInspecting(null)} footer={<><Button onClick={() => setInspecting(null)}>关闭</Button>
       <Button onClick={() => void navigator.clipboard.writeText(JSON.stringify(isSavedCommand(inspecting) ? { commandKey: inspecting.commandKey, ...inspecting.request } : inspecting, null, 2)).then(() => ctx.toast("原请求技术信息已复制", "success")).catch(() => ctx.toast("复制失败，请手动复制", "error"))}>复制技术信息</Button></>}>
       <pre className="k3-request">{JSON.stringify(isSavedCommand(inspecting) ? { commandKey: inspecting.commandKey, ...inspecting.request } : inspecting, null, 2)}</pre>
-      <p>保留这次实际使用的方法、路径、原请求内容与操作编号。本地记录属于本标签页，不提供跨设备恢复。</p>
+      <p>保留这次实际使用的方法、路径、原请求内容与操作编号。本地记录属于本浏览器标签页，不提供跨设备恢复。</p>
       {reach("/platform/audit") ? <p><Link className="rd-link" href="/platform/audit">操作记录与审批</Link></p> : <p>请有权限的风控或超级管理员核对原操作。</p>}
     </Modal>}
     {releasing && <Modal title="解除原操作记录" icon={ShieldCheck} onClose={() => setReleasing(null)} dirty={releaseVerified}
@@ -715,7 +722,8 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<{ resume?: () => void; intent?: LeaveIntent } | null>(null);
+  const resumeAfterSave = useRef<(() => void) | undefined>(undefined);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   useEffect(() => {
     let live = true;
@@ -740,24 +748,54 @@ function RuleEditor({ draft, pending, onSubmit, onClose, onRebase, coverage, can
   const changed = draft.kind === "create" ? hasDraftChanges : condition !== buildK3Condition(k3KindFromDimension(dimension), originalValue)
     || actionFromBusinessValue(value) !== rule!.action || priorityFromBusinessValue(value) !== rule!.priority;
   const dirty = hasDraftChanges || reason.length > 0;
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => {
+    cancelPageDeparture(resumeAfterSave.current);
+    resumeAfterSave.current = undefined;
+    setLeaving({ resume, intent });
+  }, {
+    allowOverModal: () => !leaving && !busy && !pending,
+  });
+  const cancelLeave = () => { cancelPageDeparture(leaving?.resume); setLeaving(null); };
+  const close = () => {
+    if (resumeAfterSave.current) { cancelPageDeparture(resumeAfterSave.current); resumeAfterSave.current = undefined; }
+    if (leaving) cancelLeave();
+    else if (pending || !dirty) onClose();
+    else setLeaving({});
+  };
+  const discard = () => { onClose(); leaving?.resume?.(); };
   const disabledReason = pending ? "原操作结果未知，内容已锁定；请关闭后查询原操作或按原操作重试" : rule && editableReason(rule) ? editableReason(rule) : conflict ? "请先读取最新版本并重新核对" : !policy ? policyError ?? "正在加载理由规则" : Object.values(issues).find(Boolean) ?? reasonError ?? (draft.kind === "edit" && !changed ? "条件、命中处置和优先级都没有改动" : draft.kind === "edit" && loosensRule(rule!, originalValue, value) ? coverageBlock(coverage, canReadCoverage) : undefined);
+  const leaveStay = useRef<HTMLButtonElement>(null);
+  const leaveSave = useRef<HTMLButtonElement>(null);
+  // 和共用离开框一样：换成离开确认时焦点落到保存，现在不能保存时落到「继续编辑」（CP-69）。
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => (disabledReason ? leaveStay : leaveSave).current?.focus(), 0);
+    return () => window.clearTimeout(timer);
+    // 只在换成离开确认时定一次，之后焦点归操作人。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaving]);
   const effect = draft.kind === "create" ? CREATE_EFFECT : rule!.state === "active" ? ACTIVE_EFFECT : rule!.state === "draft" ? "仍为草稿，启用后才参与检查。" : "仍为已停用，重新启用后才参与检查。";
   const save = async () => {
     if (busy || disabledReason) return;
+    const resume = resumeAfterSave.current;
+    resumeAfterSave.current = undefined;
     setBusy(true); setError(null);
-    try { await onSubmit(reason.trim(), value, rule); }
+    try { await onSubmit(reason.trim(), value, rule); resume?.(); }
     catch (cause) {
+      if (resume) cancelPageDeparture(resume);
       if (isPermissionDenied(cause)) { announcePermissionDenied(missingPermissionText(WRITE_PERMISSION[draft.kind])); onClose(); return; }
-      setLeaving(false); setError(errorText(cause));
+      setError(errorText(cause));
       if (cause instanceof K1RequestError && cause.status === 409 && isExplicitRejection(cause)) setConflict(true);
     } finally { setBusy(false); }
   };
-  return <Modal title={leaving ? "放弃未保存的规则改动" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
+  // 编辑框是弹窗，离开确认不叠第二层，在框里换成和共用离开框一样的说法和排法（PG-38、OP-29、CP-69）。
+  const leaveRefresh = leaving?.intent === "refresh";
+  return <Modal title={leaving ? "有未保存的修改" : draft.kind === "create" ? "新建提现风控规则" : "编辑提现风控规则"} icon={leaving ? ShieldCheck : SlidersHorizontal} wide busy={busy} dirty={!leaving && dirty}
     sub={!leaving && <StatusTag tone={draft.kind === "create" || rule?.state !== "active" ? "neutral" : "progress"} filled>{draft.kind === "create" ? "保存为草稿" : rule?.state === "active" ? "直接生效" : "保持当前状态"}</StatusTag>}
-    onClose={() => leaving ? setLeaving(false) : pending || !dirty ? onClose() : setLeaving(true)}
-    footer={leaving ? <><Button onClick={() => setLeaving(false)}>继续编辑</Button><Button onClick={onClose}>放弃改动并返回</Button><Button variant="primary" disabledReason={disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿后继续" : "保存修改后继续"}</Button></>
-      : <TipSide side="top"><Button disabled={busy} onClick={() => pending || !dirty ? onClose() : setLeaving(true)}>取消</Button><Button variant="primary" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿" : "保存规则修改"}</Button></TipSide>}>
-    {leaving ? <p>这次填写的条件和操作理由还没有保存。可以继续编辑、放弃改动，或沿原提交路径保存。</p> : <div className="k3-editor-content">
+    onClose={close}
+    footer={leaving ? <><Button className="rd-leave-discard" variant="danger-outline" disabled={busy} onClick={discard}>{leaveRefresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button><Button ref={leaveStay} disabled={busy} onClick={cancelLeave}>继续编辑</Button><Button ref={leaveSave} variant="primary" disabled={busy} disabledReason={disabledReason} onClick={() => { resumeAfterSave.current = leaving.resume; setLeaving(null); }}>{draft.kind === "create" || rule?.state === "draft" ? "保存草稿后继续" : rule?.state === "active" ? "保存并立即生效" : "保存修改后继续"}</Button></>
+      : <TipSide side="top"><Button disabled={busy} onClick={close}>取消</Button><Button variant="primary" loading={busy} loadingText="提交中…" disabledReason={busy ? undefined : disabledReason} onClick={() => void save()}>{draft.kind === "create" ? "保存草稿" : "保存规则修改"}</Button></TipSide>}>
+    {leaving ? <><p>{leaveRefresh ? "刷新后这次的修改不会保留。" : "离开后这次的修改不会保留。"}</p>{disabledReason && <Notice tone="warn">现在不能保存：{disabledReason.replace(/[。.]$/, "")}。</Notice>}</> : <div className="k3-editor-content">
       {draft.kind === "create" ? <Facts><Fact k="规则类型">{dimension}</Fact><Fact k="拟建条件">{condition ? conditionDisplay(condition) : "待填写条件"}</Fact><Fact k="命中处置">{value.action}</Fact><Fact k="优先级">{value.priority}</Fact></Facts>
         : <><Facts><Fact k="规则">{rule!.ruleId}</Fact><Fact k="维度 / 版本">{dimensionLabel(rule!.dimension)} / v{rule!.version}</Fact></Facts><DiffList emptyNote="" rows={[
           { key: "condition", label: "条件", before: conditionCopy(rule!), after: condition ? conditionCopy({ dimension, conditionText: condition }) : "待填写条件" }, { key: "action", label: "命中处置", before: ACTION_LABELS[rule!.action], after: value.action }, { key: "priority", label: "优先级", before: String(rule!.priority), after: value.priority },
