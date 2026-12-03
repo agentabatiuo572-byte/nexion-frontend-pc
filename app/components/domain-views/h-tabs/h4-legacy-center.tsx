@@ -399,6 +399,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const [lookupKey, setLookupKey] = useState("");
   /** 原操作已被拒绝或未执行、却接不回编辑的（多是没有修改权限）：这一行留着终态和原因，点「知道了」才收起（OP-81、ST-57）。 */
   const [heldRejections, setHeldRejections] = useState<ReadonlySet<string>>(() => new Set());
+  const [rejectionReadErrors, setRejectionReadErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
   /** 被「别人先改过」拒绝后，页面已重读；这条提醒留到运营关掉或下次提交。只决定显示。 */
   const [stale, setStale] = useState<string | null>(null);
   const [rules, setRules] = useState<EventRuleView[] | null>(null);
@@ -1400,6 +1401,23 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     catch (cause) { toast(displayAdminError(cause), "warn"); }
     finally { setLookupKey(""); }
   };
+  const readForRejectedCommand = async <T,>(commandKey: string, read: () => Promise<T>): Promise<T> => {
+    const setReadError = (message?: string) => setRejectionReadErrors(previous => {
+      if (previous.get(commandKey) === message) return previous;
+      const next = new Map(previous);
+      if (message === undefined) next.delete(commandKey);
+      else next.set(commandKey, message);
+      return next;
+    });
+    try {
+      const result = await read();
+      setReadError();
+      return result;
+    } catch (cause) {
+      setReadError(cause instanceof ConfirmReadConflict && cause.final ? undefined : displayAdminReadError(cause));
+      throw cause;
+    }
+  };
   const recoverRejectedCommand = async (record: H4Command, cause: PendingConfirmRejected) => {
     if ("proposal" in record.request) return;
     const closeRetry = () => {
@@ -1413,7 +1431,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     if (area === "event-rules" || area === "genesis-raffle") {
       const opener = area === "event-rules" ? reopenRule.current : reopenRaffle.current;
       if (!opener) return;
-      const restore = await opener(record, cause);
+      const restore = await readForRejectedCommand(record.commandKey, () => opener(record, cause));
       if (anotherConfirmOpen(record)) return;
       if (!restore) {
         closeRecovery(record);
@@ -1428,8 +1446,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       });
       return;
     }
-    const overview = await reload(false, true);
-    if (!overview) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
+    const overview = await readForRejectedCommand(record.commandKey, async () => {
+      const latest = await reload(false, true);
+      if (!latest) throw overviewError.current ?? new Error("既有活动与转盘加载失败");
+      return latest;
+    });
     if (anotherConfirmOpen(record)) return;
     const id = target ?? String(group === "wheel-guards" ? body.guardKey : group === "wheel-tiers" ? body.tierName : body.id);
     const objectLabel = overviewObjectLabel(overview, group, id);
@@ -1539,7 +1560,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         const lookup = state === "PROCESSING" || state === "NOT_FOUND" ? unsettledLookupStatus(state, expired)
           : state === "FAILED" ? { tone: "neutral" as const, label: "记为失败", line: "系统记录这次失败了，到操作记录与审批核对后再决定要不要重新发起。" }
           : state === "UNKNOWN" ? { tone: "warn" as const, label: "仍未知", line: "系统也没有结果，重试也拿不到新结果；到操作记录与审批核对。" } : undefined;
-        return <li key={record.commandKey}>
+        return <li key={record.commandKey} data-recovery-read-error={rejection ? rejectionReadErrors.get(record.commandKey) : undefined}>
           <span className="h4-pending-what"><b>{subject}</b>{hiCommandChange(record) && <span className="h4-pending-change">{hiCommandChange(record)}</span>}</span>
           <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
           {record.approvalTicket ? <StatusTag tone={pending ? "warn" : "done"}>{h4TicketResult(record.approvalTicket)}</StatusTag> : pending ? pendingTag(subject) : rejection ? <StatusTag tone="warn">{record.rejectedReceipt?.state === "REJECTED" ? "已拒绝" : "未执行"}</StatusTag> : record.replayRejection ? rejectedTag() : lookup ? <StatusTag tone={lookup.tone}>{lookup.label}</StatusTag> : expired ? expiredTag() : media ? <StatusTag tone="warn">结果未知</StatusTag> : unknownTag("proposal" in record.request ? "approval" : "direct")}

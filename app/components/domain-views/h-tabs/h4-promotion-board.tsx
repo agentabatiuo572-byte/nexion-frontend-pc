@@ -66,7 +66,23 @@ export function VersionLine({ item }: { item: Pick<PromotionListItem, 'activeVer
     </div>;
 }
 
-export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more, editDisabled, rewardsDisabled, zone }: {
+export function promotionDraftEditBlock(
+    item: Pick<PromotionListItem, 'state' | 'draftVersion' | 'draftVersionState'> & { deleted?: boolean },
+    canEditNow: boolean,
+    candidateState = item.draftVersionState,
+): { reason: string; next?: 'detail' | 'review' } | undefined {
+    if (item.deleted) return { reason: '活动已删除' };
+    if (!canEditNow) return { reason: '活动资料尚未就绪' };
+    if (item.state === 'ENDED' || item.state === 'ARCHIVED') {
+        return { reason: '已结束或已归档的活动不能再改版' };
+    }
+    if (item.draftVersion === null) return { reason: '没有候选草稿，先在详情里创建改版草稿', next: 'detail' };
+    if (candidateState === 'APPROVED') return { reason: '已批准的候选不能修改，发布后可准备新版本', next: 'review' };
+    if (candidateState === 'PENDING_APPROVAL') return { reason: '候选已提交，撤回后才能编辑', next: 'review' };
+    if (candidateState !== 'DRAFT') return { reason: '活动资料尚未就绪' };
+}
+
+export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more, canEditDraft, canEditNow, rewardsDisabled, zone }: {
     /** 页面上选了「按北京时间看」时传 Asia/Shanghai，只改显示。 */
     zone?: string;
     item: PromotionListItem;
@@ -75,10 +91,12 @@ export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more
     onEdit: () => void;
     onRewards: () => void;
     more: MoreMenuItem[];
-    editDisabled?: ReactNode;
+    canEditDraft: boolean;
+    canEditNow: boolean;
     rewardsDisabled?: ReactNode;
 }) {
     const budgets = item.impact.budgets, shown = budgets.slice(0, 2);
+    const editBlock = canEditDraft ? promotionDraftEditBlock(item, canEditNow) : undefined;
     return <article className="h4-card" aria-label={item.name || '未命名草稿'}>
         <header className="h4-card-head">
             <div className="h4-card-title">
@@ -102,7 +120,7 @@ export function PromotionCard({ item, catalog, onDetail, onEdit, onRewards, more
                 {item.unresolved > 0 ? <><CircleAlert size={14} aria-hidden/><b className="h4-num">{item.unresolved}</b> 项奖励待处理</> : <><ListChecks size={14} aria-hidden/>奖励没有待处理</>}
             </button>
             <span className="h4-card-actions">
-                <Button size="sm" variant="ghost" disabledReason={editDisabled} onClick={onEdit}>编辑草稿</Button>
+                {canEditDraft && <Button size="sm" variant="ghost" disabledReason={editBlock?.reason} data-edit-draft-next={editBlock?.next} onClick={onEdit}>编辑草稿</Button>}
                 <Button size="sm" onClick={onDetail}>详情</Button>
                 <MoreMenu label={`${item.name || '未命名草稿'}的更多操作`} items={more}/>
             </span>
