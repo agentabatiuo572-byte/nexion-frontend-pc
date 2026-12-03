@@ -31,6 +31,12 @@ import {
 } from "@/app/components/rd";
 
 type FormMode = { kind: "create"; parent?: A7MenuTreeNode } | { kind: "update"; node: A7MenuTreeNode } | null;
+function requiresSuperAdmin(original: RbacCommand["original"]) {
+  if (original.kind === "a7-create") return !original.input.parentCode?.trim();
+  if (original.kind === "a7-update") return original.node.parentId == null;
+  return original.kind === "a7-delete";
+}
+
 type ConfirmReq = {
   briefKind: OperatorBriefKind;
   /** 记进操作记录的名字，和改版前一样。 */
@@ -119,7 +125,10 @@ export default function A7Menus() {
   const operator = useAdminAuth((s) => s.operator || s.session?.operator || s.session?.username || "");
   const role = useAdminAuth((s) => s.session?.role ?? s.role);
   const authorities = useAdminAuth((s) => s.session?.authorities ?? []);
-  const canWrite = role === "super" || role === "superadmin" || authorities.includes("platform_a7_write");
+  const isSuperAdmin = role === "super" || role === "superadmin";
+  const hasWriteAuthority = authorities.includes("platform_a7_write");
+  const canWrite = isSuperAdmin || hasWriteAuthority;
+  const canRetryOriginal = (record: RbacCommand) => hasWriteAuthority && (isSuperAdmin || !requiresSuperAdmin(record.original));
   const canClose = canInvestigateECommand("platform_a7_read");
   const actorId = useAdminAuth((s) => s.session?.adminId);
   const commands = useRbacCommands("a7", actorId);
@@ -190,13 +199,14 @@ export default function A7Menus() {
     requestAnimationFrame(() => document.getElementById("a7-node-detail")?.scrollIntoView({ behavior: "smooth", block: "nearest" }));
   };
 
-  const requireActor = (writing = false) => {
+  const requireActor = (original?: A7Original) => {
     const auth = useAdminAuth.getState(), session = auth.session;
     if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown || !session || session.adminId !== actorId || session.passwordChangeRequired) throw new Error("RBAC_SESSION_CHANGED");
-    if (writing && !session.authorities.includes("platform_a7_write")) throw new Error("RBAC_OPERATION_FORBIDDEN");
+    const isSuper = session.role === "super" || session.role === "superadmin";
+    if (original && (!session.authorities.includes("platform_a7_write") || (requiresSuperAdmin(original) && !isSuper))) throw new Error("RBAC_OPERATION_FORBIDDEN");
   };
   const requireNew = (original: A7Original) => {
-    requireActor(true);
+    requireActor(original);
     const current = freshOverview.current;
     if (busy.current || !current) throw new Error("RBAC_FRESH_READ_REQUIRED");
     if (commands.blocked(original)) throw new Error("RBAC_ORIGINAL_UNRESOLVED");
@@ -237,10 +247,10 @@ export default function A7Menus() {
   };
   const openOperation = (original: A7Original, view: Omit<ConfirmReq, "run" | "getRecord">, recovery?: RbacCommand, rechecked = false) => {
     let blockedReason: string | undefined;
-    if (!recovery) {
-      try { requireNew(original); }
-      catch (error) { if (!rechecked) { setToast(displayAdminError(error)); return; } blockedReason = displayAdminError(error); }
-    }
+    try {
+      if (recovery) requireActor(original);
+      else requireNew(original);
+    } catch (error) { if (!rechecked) { setToast(displayAdminError(error)); return; } blockedReason = displayAdminError(error); }
     let saved = recovery;
     let stale = false;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
@@ -266,6 +276,7 @@ export default function A7Menus() {
     };
     setConfirmReq({ ...view, blockedReason, getRecord, run: async (reason) => {
       try {
+        requireActor(original);
         if (stale) { await rereadBaseline(); throw new Error("RBAC_CONFLICT_RECHECK_REQUIRED"); }
         if (saved && !getRecord()) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
         const retry = !!saved;
@@ -274,7 +285,6 @@ export default function A7Menus() {
           requireNew(original);
           saved = commands.capture(original, reason, operator, String(view.action), original.kind === "a7-create" ? original.input.menuCode : original.node.menuCode);
         }
-        requireActor(true);
         if (busy.current) throw new Error("RBAC_OPERATION_BUSY");
         busy.current = true;
         if (retry) { freshOverview.current = null; setMode(null); }
@@ -376,7 +386,7 @@ export default function A7Menus() {
   return (
     <RdPage className="adom a7-page">
       <PageHeader pageId="A7" title="菜单管理" summary="管左侧导航怎么分组、排序和显示。"
-        actions={canWrite ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
+        actions={isSuperAdmin ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
         readOnly={canWrite ? undefined : "只读：可以查看菜单树，不能修改"} />
       {conclusion}
 
@@ -386,7 +396,8 @@ export default function A7Menus() {
             {commands.records.map((record) => {
               const expired = isRetryExpired(record);
               const outcome = outcomes[record.commandKey];
-              const shown = outcome && rbacOutcomeView(outcome, { expired, canRetry: canWrite, canClose: canClose });
+              const canRetry = canRetryOriginal(record);
+              const shown = outcome && rbacOutcomeView(outcome, { expired, canRetry, canClose });
               const conclusions = rbacClosureConclusions(outcome, expired);
               // The existing form consumes the exact requestable conclusions, including rollback candidates.
               const closable = canClose && conclusions.length > 0;
@@ -401,7 +412,7 @@ export default function A7Menus() {
                   <span className="a7-recovery-actions">
                     <Button variant="ghost" onClick={() => void queryOriginal(record).catch(error => setToast(displayAdminReadError(error)))}>查询原操作</Button>
                     {closable && <Button variant="danger-outline" onClick={() => setClosing(record)}>核查结案</Button>}
-                    {!expired && <Button variant="ghost" disabledReason={canWrite ? undefined : displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN"))} onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
+                    {!expired && canRetry && <Button variant="ghost" onClick={() => restoreOriginal(record)}>按原操作重试</Button>}
                   </span>
                   {shown && <span className="a7-recovery-line" role="status">{shown.line} <TechInfo commandKey={record.commandKey} receipt={outcome?.receipt} /></span>}
                 </li>
@@ -419,7 +430,7 @@ export default function A7Menus() {
             actions={parents.length > 0 ? <Button variant="ghost" onClick={() => setExpanded(allOpen ? new Set() : new Set(parents))}>{allOpen ? "全部收起" : "全部展开"}</Button> : undefined}>
             {loading ? <BlockState state="loading" title="正在加载…" />
               : loadError ? <BlockState state="error" title="菜单列表加载失败，请重试。" detail={readDetail} onRetry={() => void refresh()} />
-              : tree.length === 0 ? <BlockState state="empty" title="暂无菜单" detail={canWrite ? "点页头「新建一级菜单」开始。" : undefined} />
+              : tree.length === 0 ? <BlockState state="empty" title="暂无菜单" detail={isSuperAdmin ? "点页头「新建一级菜单」开始。" : undefined} />
               : (
                 <div className="a7-tree" role="list" aria-label="菜单树">
                   {tree.map((node) => (
@@ -433,7 +444,7 @@ export default function A7Menus() {
           <div className="a7-side">
             <div id="a7-node-detail" className="a7-detail-col">
               {selected ? (
-                <NodeDetail node={selected.node} parent={selected.parent} canWrite={canWrite} nav={navStateOf(selected.node, selected.parent, preview)} reach={reach}
+                <NodeDetail node={selected.node} parent={selected.parent} canWrite={canWrite} isSuperAdmin={isSuperAdmin} nav={navStateOf(selected.node, selected.parent, preview)} reach={reach}
                   writeReason={nodeReason}
                   onCreate={() => setMode({ kind: "create", parent: selected.node })}
                   onEdit={() => setMode({ kind: "update", node: selected.node })}
@@ -496,7 +507,7 @@ export default function A7Menus() {
           inlineApproval={{ resolve: () => undefined, pending: !!recoveryRecord, initialRecovery: "retry",
             expired: !!recoveryRecord && isRetryExpired(recoveryRecord),
             expiredRequestRecovery: recoveryRecord && isRetryExpired(recoveryRecord) ? "query" : undefined,
-            disabledReason: recoveryRecord && !authorities.includes("platform_a7_write") ? displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN")) : undefined,
+            disabledReason: recoveryRecord && !canRetryOriginal(recoveryRecord) ? displayAdminError(new Error("RBAC_OPERATION_FORBIDDEN")) : undefined,
             recover: async () => { const record = confirmReq.getRecord(); if (record) await queryOriginal(record); return true; } }}
           action={confirmReq.action}
           title={confirmReq.title}
@@ -570,10 +581,11 @@ function MenuRow({ node, depth, expanded, onToggle, selectedId, onPick, preview,
   );
 }
 
-function NodeDetail({ node, parent, canWrite, writeReason, nav, reach, onCreate, onEdit, onDelete }: {
+function NodeDetail({ node, parent, canWrite, isSuperAdmin, writeReason, nav, reach, onCreate, onEdit, onDelete }: {
   node: A7MenuTreeNode;
   parent?: A7MenuTreeNode;
   canWrite: boolean;
+  isSuperAdmin: boolean;
   writeReason?: string;
   nav: NavState;
   reach: (href: string) => boolean;
@@ -614,11 +626,13 @@ function NodeDetail({ node, parent, canWrite, writeReason, nav, reach, onCreate,
         </dl>
         {canWrite && (
           <div className="a7-actions">
-            <Button variant="primary" disabledReason={writeReason} aria-label={`编辑 ${targetName}`} onClick={onEdit}><Pencil size={14} aria-hidden />编辑</Button>
+            {(!isDomain || isSuperAdmin) && <Button variant="primary" disabledReason={writeReason} aria-label={`编辑 ${targetName}`} onClick={onEdit}><Pencil size={14} aria-hidden />编辑</Button>}
             {isDomain && <Button variant="secondary" disabledReason={writeReason ?? (node.status !== 1 ? displayAdminError(new Error("PARENT_MENU_NOT_FOUND")) : undefined)} aria-label={`为 ${targetName} 新建下级菜单`} onClick={onCreate}><Plus size={14} aria-hidden />新建下级菜单</Button>}
-            <Button variant="danger-outline" disabledReason={writeReason ?? (node.children.length ? displayAdminError(new Error("MENU_NODE_HAS_CHILDREN")) : referenceProblem ? referenceBlockText(node, "删除") : undefined)} aria-label={`删除 ${targetName}`} onClick={onDelete}><Trash2 size={14} aria-hidden />删除</Button>
-            {node.children.length > 0 ? <span className="a7-note"><TriangleAlert size={14} aria-hidden />还有 {node.children.length} 个下级菜单，删除会被拒绝</span>
-              : referenceProblem && <span className="a7-note"><TriangleAlert size={14} aria-hidden />{referenceBlockText(node, "删除")}</span>}
+            {isSuperAdmin && <>
+              <Button variant="danger-outline" disabledReason={writeReason ?? (node.children.length ? displayAdminError(new Error("MENU_NODE_HAS_CHILDREN")) : referenceProblem ? referenceBlockText(node, "删除") : undefined)} aria-label={`删除 ${targetName}`} onClick={onDelete}><Trash2 size={14} aria-hidden />删除</Button>
+              {node.children.length > 0 ? <span className="a7-note"><TriangleAlert size={14} aria-hidden />还有 {node.children.length} 个下级菜单，删除会被拒绝</span>
+                : referenceProblem && <span className="a7-note"><TriangleAlert size={14} aria-hidden />{referenceBlockText(node, "删除")}</span>}
+            </>}
           </div>
         )}
         {reach("/platform/roles") && <p className="a7-muted">给角色勾菜单：<Link className="rd-link" href="/platform/roles">角色管理</Link></p>}
