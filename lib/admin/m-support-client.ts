@@ -54,7 +54,7 @@ export type SupportCustomer = {
   /** B153 本人客户表的资金块；旧后端和不带 includeFunds 的调用方没有这一项。 */
   funds?: SupportListFunds;
   agentName?: string;
-  /** B200：负责客服的登录账号；旧后端没有这一项。 */
+  /** B200：专属客服的登录账号；旧后端没有这一项。 */
   agentAccount?: string;
   advisorAvatar?: {assetId:string;version:number};
   customerAvatarRef: string | null;

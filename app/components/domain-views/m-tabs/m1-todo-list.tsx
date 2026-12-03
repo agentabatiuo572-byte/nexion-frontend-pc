@@ -69,8 +69,8 @@ function shortDuration(ms: number): string {
   const hours = Math.floor(minutes / 60);
   return hours < 48 ? hours + "小时" + (minutes % 60 ? minutes % 60 + "分" : "") : Math.floor(hours / 24) + "天" + (hours % 24 ? hours % 24 + "小时" : "");
 }
-/** label 是看得见的字；srLabel 只给读屏和悬停（待回复只写图标和条数，用户 2026-12-03）。 */
-type TodoReasonPart = { key: keyof typeof REASON_ICON; label: string; srLabel?: string; time: { short: string; full: string; verb: string } | null };
+/** label 是名单里看得见的字；srLabel 只给读屏（待回复只写图标和条数，用户 2026-12-03）；fullLabel 是悬停和资料抽屉里的全文（ST-76）。 */
+type TodoReasonPart = { key: keyof typeof REASON_ICON; label: string; fullLabel: string; srLabel?: string; time: { short: string; full: string; verb: string } | null };
 /** 时长：沙漏后面的短写；悬停和读屏是全文（「等了 2 小时 18 分钟」，TX-27）。 */
 function since(from: string | null, to: string, verb: string): TodoReasonPart["time"] {
   if (from === null) return null;
@@ -80,19 +80,21 @@ function since(from: string | null, to: string, verb: string): TodoReasonPart["t
 /** 一行的原因：待回复的时长是等了多久，首次待联系是已分配多久，待维护是超期多久；首次待联系和待维护起点相同时合写一次。 */
 export function todoReasons(row: TodoRow): TodoReasonPart[] {
   const parts: TodoReasonPart[] = [];
-  if (row.waitingReply) parts.push({ key: "WAITING_REPLY", label: row.pendingReplyCount + "条", srLabel: "待回复", time: since(row.waitingReplySinceAt, row.evaluatedAt, "等了") });
+  if (row.waitingReply) parts.push({ key: "WAITING_REPLY", label: row.pendingReplyCount + "条", fullLabel: "待回复 " + row.pendingReplyCount + " 条", srLabel: "待回复", time: since(row.waitingReplySinceAt, row.evaluatedAt, "等了") });
   const sameStart = row.firstContact && row.due && row.firstContactSinceAt !== null && row.firstContactSinceAt === row.maintenanceDueAt;
-  if (row.firstContact) parts.push({ key: "FIRST_CONTACT", label: sameStart ? "首次待联系、待维护" : "首次待联系", time: since(row.firstContactSinceAt, row.evaluatedAt, "已分配") });
-  if (row.due && !sameStart) parts.push({ key: "DUE", label: "待维护", time: since(row.maintenanceDueAt, row.evaluatedAt, "超期") });
+  if (row.firstContact) { const label = sameStart ? "首次待联系、待维护" : "首次待联系"; parts.push({ key: "FIRST_CONTACT", label, fullLabel: label, time: since(row.firstContactSinceAt, row.evaluatedAt, "已分配") }); }
+  if (row.due && !sameStart) parts.push({ key: "DUE", label: "待维护", fullLabel: "待维护", time: since(row.maintenanceDueAt, row.evaluatedAt, "超期") });
   return parts;
 }
-/** 原因格：待回复是要先处理的，用橙黄；其余灰字加图标。名单只剩待回复时它也灰（VS-21）。 */
-export function TodoReasons({ row, quietReply = false }: { row: TodoRow; quietReply?: boolean }) {
+/** 原因格：待回复是要先处理的，用橙黄；其余灰字加图标。名单只剩待回复时它也灰（VS-21）。full：资料抽屉写全文，名单写短的。 */
+export function TodoReasons({ row, quietReply = false, full = false }: { row: TodoRow; quietReply?: boolean; full?: boolean }) {
   return <span className="m1-todo-reasons">{todoReasons(row).map(part => {
     const Icon = REASON_ICON[part.key];
     return <span key={part.key} className="m1-todo-reason" data-tone={part.key === "WAITING_REPLY" && !quietReply ? "warn" : undefined}>
-      <span className="m1-todo-reason-label" title={part.srLabel ? part.srLabel + " " + part.label : undefined}><Icon size={14} strokeWidth={1.9} aria-hidden />{part.srLabel && <span className="rd-sr-only">{part.srLabel}</span>}{part.label}</span>
-      {part.time && <span className="m1-todo-wait" title={part.time.full}><Hourglass size={13} strokeWidth={1.9} aria-hidden /><span className="rd-sr-only">{part.time.verb}</span>{part.time.short}</span>}
+      {full ? <span className="m1-todo-reason-label"><Icon size={14} strokeWidth={1.9} aria-hidden />{part.fullLabel}</span>
+        : <span className="m1-todo-reason-label" title={part.srLabel ? part.fullLabel : undefined}><Icon size={14} strokeWidth={1.9} aria-hidden />{part.srLabel && <span className="rd-sr-only">{part.srLabel}</span>}{part.label}</span>}
+      {part.time && full && <span className="m1-todo-wait"><Hourglass size={13} strokeWidth={1.9} aria-hidden />{part.time.full}</span>}
+      {part.time && !full && <span className="m1-todo-wait" title={part.time.full}><Hourglass size={13} strokeWidth={1.9} aria-hidden /><span className="rd-sr-only">{part.time.verb}</span>{part.time.short}</span>}
     </span>;
   })}</span>;
 }
@@ -248,7 +250,7 @@ export function TodoProfileDrawer({ row, access, checking, refreshing, nav, hold
     <p className="sa-disclosure">按你的客户资料查看权限显示；能看到统计不代表能操作资金或回复客户。</p>
     <section className="m1-todo-points" aria-label="待办">
       <h4>待办</h4>
-      <TodoReasons row={row} />
+      <TodoReasons row={row} full />
       <p className="m1-todo-points-asof">{asOf(row.evaluatedAt)}</p>
     </section>
     {children}
