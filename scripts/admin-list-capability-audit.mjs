@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const strictRuntime = process.argv.includes("--runtime");
@@ -14,6 +15,30 @@ function assertContains(rel, needles, failures) {
   for (const needle of needles) {
     if (!body.includes(needle)) failures.push(`${rel} missing ${needle}`);
   }
+}
+
+function findActiveSyntax(node, matches) {
+  if (!node || ts.isFunctionLike(node)) return;
+  if (matches(node)) return node;
+  if (ts.isConditionalExpression(node)) {
+    if (node.condition.kind === ts.SyntaxKind.TrueKeyword) return findActiveSyntax(node.whenTrue, matches);
+    if (node.condition.kind === ts.SyntaxKind.FalseKeyword) return findActiveSyntax(node.whenFalse, matches);
+  }
+  if (ts.isIfStatement(node)) {
+    if (node.expression.kind === ts.SyntaxKind.TrueKeyword) return findActiveSyntax(node.thenStatement, matches);
+    if (node.expression.kind === ts.SyntaxKind.FalseKeyword) return findActiveSyntax(node.elseStatement, matches);
+  }
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+    && node.left.kind === ts.SyntaxKind.FalseKeyword) return;
+  return ts.forEachChild(node, (child) => findActiveSyntax(child, matches));
+}
+
+function variableDeclarations(block) {
+  return block?.statements.filter(ts.isVariableStatement).flatMap((statement) => statement.declarationList.declarations) ?? [];
+}
+
+function isCall(node, name) {
+  return !!node && ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name;
 }
 
 const failures = [];
@@ -38,20 +63,43 @@ assertContains("app/components/domain-views/d-tabs/d2-withdrawals.tsx", [
 
 // D4 全平台账单走 ST-08：共享 Pager 更新查询页码。余额核对是 ST-09，本地切片。
 const d4Path = "app/components/domain-views/d-tabs/d4-ledger.tsx";
-const d4 = read(d4Path);
-const globalPane = d4.match(/\bconst globalPane\s*=([\s\S]*?)\n  <\/>;/)?.[1] ?? "";
-const globalPager = globalPane.match(/<Pager\s+label="全平台账单"[\s\S]*?\/\s*>/)?.[0] ?? "";
-if (!/tab === "all"\s*\?\s*globalPane\s*:\s*userPane/.test(d4)
-  || !/\btotal=\{bills\.total\}/.test(globalPager)
-  || !/\bpage=\{page\}/.test(globalPager) || !/\bpageSize=\{pageSize\}/.test(globalPager)) {
+const d4 = ts.createSourceFile(d4Path, read(d4Path), ts.ScriptTarget.Latest, true);
+const ledgerBody = d4.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "D4Ledger")?.body;
+const bindings = variableDeclarations(ledgerBody);
+const globalPane = bindings.find((declaration) => declaration.name.getText() === "globalPane")?.initializer;
+const mounted = ledgerBody?.statements.filter(ts.isReturnStatement).some((statement) =>
+  findActiveSyntax(statement.expression, (node) => ts.isConditionalExpression(node)
+    && node.condition.getText() === 'tab === "all"' && node.whenTrue.getText() === "globalPane"));
+const globalPager = findActiveSyntax(globalPane, (node) =>
+  (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) && node.tagName.getText() === "Pager");
+const pagerProp = (name) => globalPager?.attributes.properties.find((prop) =>
+  ts.isJsxAttribute(prop) && prop.name.getText() === name)?.initializer;
+const label = pagerProp("label");
+const boundProp = (name) => {
+  const value = pagerProp(name);
+  return value && ts.isJsxExpression(value) ? value.expression?.getText() : undefined;
+};
+if (!mounted || !label || !ts.isStringLiteral(label) || label.text !== "全平台账单"
+  || boundProp("total") !== "bills.total" || boundProp("page") !== "page" || boundProp("pageSize") !== "pageSize") {
   failures.push(`${d4Path} missing shared Pager using server totals in the all-platform bills tab`);
 }
-const billsEffect = d4.match(/const query: D4BillQuery = \{([^}]+)\};\s*void fetchD4Bills\(query\)[\s\S]*?\n  \}, \[([^\]]+)\]\);/);
-const queryDependencies = billsEffect?.[2].split(",").map((item) => item.trim()) ?? [];
-if (!/\bonPage=\{setPage\}/.test(globalPager)
-  || !/\bconst \[page, setPage\] = useState\(/.test(d4)
-  || !billsEffect || !/\bpageNum:\s*page\s*,/.test(billsEffect[1]) || !/\bpageSize\s*,/.test(billsEffect[1])
-  || !queryDependencies.includes("page") || !queryDependencies.includes("pageSize")) {
+const hasPageState = bindings.some((declaration) => declaration.name.getText() === "[page, setPage]" && isCall(declaration.initializer, "useState"));
+const fetchesPage = ledgerBody?.statements.some((statement) => {
+  if (!ts.isExpressionStatement(statement) || !isCall(statement.expression, "useEffect")) return false;
+  const [callback, dependencies] = statement.expression.arguments;
+  if (!callback || !ts.isArrowFunction(callback) || !ts.isBlock(callback.body)
+    || !dependencies || !ts.isArrayLiteralExpression(dependencies)) return false;
+  const keys = dependencies.elements.map((element) => element.getText());
+  if (!keys.includes("page") || !keys.includes("pageSize")) return false;
+  const query = variableDeclarations(callback.body).find((declaration) => declaration.name.getText() === "query")?.initializer;
+  if (!query || !ts.isObjectLiteralExpression(query)) return false;
+  const withPage = query.properties.some((prop) => ts.isPropertyAssignment(prop)
+    && prop.name.getText() === "pageNum" && prop.initializer.getText() === "page");
+  const withPageSize = query.properties.some((prop) => ts.isShorthandPropertyAssignment(prop) && prop.name.text === "pageSize");
+  return withPage && withPageSize && findActiveSyntax(callback.body, (node) =>
+    isCall(node, "fetchD4Bills") && node.arguments[0]?.getText() === "query");
+});
+if (boundProp("onPage") !== "setPage" || !hasPageState || !fetchesPage) {
   failures.push(`${d4Path} all-platform bills Pager onPage must trigger fetchD4Bills with the new page`);
 }
 assertContains("app/components/rd/index.ts", ['export { Pager } from "./pager"'], failures);
