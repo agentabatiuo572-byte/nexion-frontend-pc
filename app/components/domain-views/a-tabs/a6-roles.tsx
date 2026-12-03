@@ -469,6 +469,8 @@ export default function A6Roles() {
     let saved = recovery;
     const getRecord = () => saved ? commands.saved(saved.commandKey) : undefined;
     setConfirmReq({ ...view, getRecord, matchesCommand: key => saved?.commandKey === key, run: async (reason) => {
+      // 改权限和菜单的抽屉留在确认框下面，取消回到抽屉（OP-31）；从抽屉来的这一次按下提交才收起，提交后的各种结果和原来一样只剩确认框。
+      if (original.kind === "a6-grants" && !recovery && !draft) setGrantsOpen(false);
       try {
         if (view.blockedReason) throw new Error(view.blockedReason);
         if (saved && !getRecord()) throw new Error("RBAC_ORIGINAL_REOPEN_REQUIRED");
@@ -908,8 +910,7 @@ export default function A6Roles() {
           effect={confirmReq.effect} confirmLabel={confirmReq.confirmLabel} confirmTone={confirmReq.confirmTone}
           statedBrief={confirmReq.statedBrief} facts={confirmReq.facts} content={confirmReq.content}
           onClose={() => setConfirmReq(null)}
-          // 改权限和菜单的抽屉留在确认框下面，取消回到抽屉（OP-31）；按下提交才收起，提交后的各种结果和原来一样只剩确认框。
-          onConfirm={async (reason) => { setGrantsOpen(false); await confirmReq.run(reason); setConfirmReq(null); }} />
+          onConfirm={async (reason) => { await confirmReq.run(reason); setConfirmReq(null); }} />
       )}
     </RdPage>
   );
