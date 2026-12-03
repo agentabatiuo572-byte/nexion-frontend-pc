@@ -18,6 +18,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
+import { fQueryLine, type FQueryLine } from "./f-recovery-state";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5OriginalCommissionOverlaps, f5PendingCommissionOverlaps, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
@@ -112,7 +113,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const [maskingRevision, setMaskingRevision] = useState(0);
   const [exportMaskingRefreshing, setExportMaskingRefreshing] = useState(false);
   const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
-  const [queryErrors, setQueryErrors] = useState<Record<string, string>>({});
+  const [queryErrors, setQueryErrors] = useState<Record<string, FQueryLine | undefined>>({});
   const canSelectExportMasking = !originalExport && isSuperadmin && !!maskingOwner
     && maskingOptions?.owner === maskingOwner && maskingOptions.selectable;
   const exportMaskingAvailable = useRef(canSelectExportMasking);
@@ -605,8 +606,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   /** 查询原操作没成功：原因留在这一行，下次查询前清掉（OP-82、ST-57）。 */
   const queryOriginal = (record: F5Recovery) => {
     const key = record.original.commandKey;
-    setQueryErrors(all => ({ ...all, [key]: "" }));
-    void ctx.recoverF5(record, "query").catch(error => setQueryErrors(all => ({ ...all, [key]: displayAdminError(error) })));
+    setQueryErrors(all => ({ ...all, [key]: undefined }));
+    void ctx.recoverF5(record, "query").catch(error => setQueryErrors(all => ({ ...all, [key]: fQueryLine(error) })));
   };
   const openOriginal = (record: F5Recovery) => {
     const saved = record.original.f5Snapshot;
@@ -639,7 +640,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       submittedAt: original.createdAt,
       state: ticket?.status === "pending" ? "pending" : isRetryExpired(original) ? "expired" : "unknown",
       direct: record.kind === "anomaly",
-      error: queryErrors[original.commandKey] || undefined,
+      error: queryErrors[original.commandKey],
       actions: <>
         <Button size="sm" onClick={() => { if (saved && !ticket) openOriginal(record); else queryOriginal(record); }}>查询原操作</Button>
         {retryable && <Button size="sm" onClick={() => openOriginal(record)}>按原操作重试</Button>}
