@@ -702,6 +702,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const sharedWriteBlock = selectedConversationId ? conversationWriteBlock(selectedConversationId) : undefined;
   const activeConversationRef = useRef(selectedConversationId);
   activeConversationRef.current = selectedConversationId;
+  const sharedPanelRef = useRef<HTMLDivElement>(null);
   const customerSends = savedSends.filter(entry => targetCustomer && originalCustomer(entry.locator) === targetCustomer);
   const targetSends = customerSends.filter(entry => !queryOnly(entry));
   const replyEntry = targetSends.find(entry => entry.reply && entry.reply.conversationId === selectedConversationId);
@@ -2181,8 +2182,12 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (path.endsWith("/status") || record.fingerprint.startsWith("cmd|m3:close:")) return "标记已解决";
     if (path.endsWith("/archive") && request && sharedWriteBody(request.body)?.archived === false) return "撤销归档";
     if (path.includes("/archive") || record.fingerprint.startsWith("cmd|m3:archive:")) return "归档会话";
-    if (path.endsWith("/customer-tags") || /^m3direct\|m3:(?:add|remove)-tag:/.test(record.fingerprint)) return "客户标签";
-    if (path.includes("/customer-notes") || /^m3direct\|m3:(?:add|remove)-note:/.test(record.fingerprint)) return "客户备注";
+    const removing = request ? request.method === "DELETE" : /^m3direct\|m3:remove-/.test(record.fingerprint);
+    if (path.includes("/customer-tags") || /^m3direct\|m3:(?:add|remove)-tag:/.test(record.fingerprint)) {
+      const tag = request && sharedWriteBody(request.body)?.tag;
+      return `${removing ? "删除" : "添加"}客户标签${tag ? `「${tag}」` : ""}`;
+    }
+    if (path.includes("/customer-notes") || /^m3direct\|m3:(?:add|remove)-note:/.test(record.fingerprint)) return removing ? "删除客户备注" : "添加客户备注";
     return "会话操作";
   };
   const askSharedRelease = (record: MCommandRecord, operation: string, target: string, legacy: boolean) => holdEndRelease.ask({
@@ -2199,7 +2204,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const target = conversations.length === 1 ? conversationLabel(conversations[0]) : `${conversationLabel(conversations[0])} 等 ${conversations.length} 段会话`;
     const legacy = isLegacyM3SharedWrite(record);
     const next = mSharedWriteNext(record, canWriteM3, state);
-    const view = failed ? { tone: "danger" as const, label: "操作未完成", line: "原操作没有生效。" }
+    const view = failed ? { tone: "danger" as const, label: "操作未完成", line: `原操作没有生效。重新${operation}时原理由还在。` }
       : mRecoveryView(state, { last: queryError ?? (state.capability === "replay" ? "原操作结果未知，请到操作记录与审批核对。" : undefined) });
     const line = !failed && next.kind === "unavailable" && !queryError ? next.block : view.line;
     return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: !failed && record.replayRejection ? rejectedTag() : <StatusTag tone={view.tone}>{view.label}</StatusTag>, line: `原操作：${operation}。${line}`,
@@ -2211,6 +2216,21 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       </> }];
   });
   const sharedWriteHasFailure = sharedWrites.some(({ failed }) => failed);
+  const sharedWriteLocks = sharedWrites.some(({ failed }) => !failed);
+  // 被锁的会话旁常显原因和去原操作的入口（OP-126）；发送框因此停用，原因只在这里写一次。
+  const lockReason = sharedWriteBlock ?? sendWriteBlock;
+  const lockObjects = [...(selectedConversationId ? [selectedConversationId] : []), ...closedReplyTargets.map(target => target.conversationNo)].map(mConversationObject);
+  const lockKey = lockReason ? sharedWrites.find(({ objects, failed }) => !failed && objects.some(object => lockObjects.includes(object)))?.record.commandKey : undefined;
+  const lockShown = Boolean(lockReason && selected && (composerMode === "write" || writable && actsAsAdvisor || hold?.state === "MINE"));
+  const showLockedOperation = () => {
+    setScreen("list");
+    requestAnimationFrame(() => {
+      const row = lockKey ? document.querySelector<HTMLElement>(`[aria-controls="recovery-row-${lockKey.replace(/[^A-Za-z0-9_-]/g, "-")}"]`) : null;
+      const target = row ?? sharedPanelRef.current;
+      target?.scrollIntoView({ block: "nearest" });
+      row?.focus();
+    });
+  };
   const lengthHint = composerMode === "write" && !pending && !firstPending ? supportLengthHint(draft) : null;
   // 原文另存了一份时，没发出和原因并进那块原文里说，不再单独出一条红色提示。
   const failedPrefix = failedCopy && sendFeedback?.commandKey === failedCopy.commandKey ? [MESSAGE_FAILED, MESSAGE_FAILED_UNCHECKED].find(text => sendError.startsWith(text)) : undefined;
@@ -2308,8 +2328,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         </header>
         {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" verb="发出" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
             explain={pendingHelp} items={pendingItems} /></div>}
-        {sharedWriteItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
-            explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。有结论前这段会话不能再标记已解决或归档。" items={sharedWriteItems} /></div>}
+        {sharedWriteItems.length > 0 && <div ref={sharedPanelRef} className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
+            explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。" note={sharedWriteLocks ? "有结论前，相关会话暂停发消息、标记已解决、归档和改客户标签备注。" : undefined} items={sharedWriteItems} /></div>}
         {recoveryError && <div className="m3s-pending"><Notice tone={recoveryError.startsWith("查到了") ? "neutral" : "warn"} action={<Button size="sm" onClick={() => setRecoveryError("")}>知道了</Button>}>{recoveryError}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
           {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
@@ -2476,6 +2496,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             <div className="m3s-input"><Textarea aria-label="输入会话消息" value={draft} disabled readOnly /><Button variant="primary" disabled icon={<SendHorizontal size={16} />}>发送</Button></div>
             {draft.trim() && <p className="m3s-aux">草稿已保留，恢复后可以继续发送。</p>}
           </>}
+          {lockShown && <Notice tone="warn" action={<Button size="sm" onClick={showLockedOperation}>去看原操作</Button>}>{lockReason}{sharedWriteBlock ? "有结论前，这段会话不能发消息、标记已解决或归档。" : "有结论前，不能给这位客户发消息。"}</Notice>}
           {!busy && otherSends.filter(entry => originalCustomer(entry.locator) === targetCustomer).map(entry => <Notice key={entry.row.commandKey} tone="warn" action={<Button size="sm" onClick={() => openOtherSend(entry)}>返回原会话</Button>}>这位客户的另一条消息发送结果未知，先回原会话处理。</Notice>)}
           {(failedNotice || !busy && (pending || firstPending)) && <Notice tone={pending || firstPending || sendError.includes("未知") ? "warn" : "danger"}
             actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}

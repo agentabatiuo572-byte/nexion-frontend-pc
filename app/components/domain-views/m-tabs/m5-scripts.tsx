@@ -17,7 +17,7 @@ import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { ContentStatusTag, M5PendingWrites, type M5Tab } from "./m5-views";
 import { MAuditLink, MReleaseModal } from "./m-release";
 import { VerifiedReleaseButton } from "../verified-release";
-import { M_RELEASED_TEXT, mRecoveryView } from "@/lib/admin/m-recovery-copy";
+import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
 import { advisorAssignmentObject, sharedWriteBody } from "@/lib/admin/m-shared-write-recovery";
 import { recoveryNext } from "@/lib/admin/recovery-next";
 import { compactSupportBoardValue } from "./support-leaderboard";
@@ -917,10 +917,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     <>
       <M5PendingWrites rows={[...pendingRows, ...bindingRows]} />
       {releasingBinding && <MReleaseModal target={{ action: releasingBinding.name, object: releasingBinding.change, createdAt: releasingBinding.record.createdAt, rejection: releasingBinding.record.replayRejection }}
-        where="被拒说明不了原操作有没有生效。" onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
+        where={<>被拒说明不了原操作有没有生效。{reach("/service/overview", "service_m1_read") && <>还在等分配的客户可以手动分：<a className="rd-link" href="/service/overview?view=pool">到客服工作台「待分配」</a></>}</>} onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
           const released = ctx.releaseRejectedSharedWrite(releasingBinding.record);
           setReleasingBinding(undefined);
-          toast(released ? M_RELEASED_TEXT : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
+          // 旧绑定入口已下线：解除只清本标签页的记录，不说「可以重新提交」（OP-83、OP-152）。
+          toast(released ? "已解除本标签页的这条记录。" : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
         }} />}
       {hasData ? <>
       {(showSeatOperations || showSeatProfiles) && pane("roster", roster)}
