@@ -741,7 +741,7 @@ const a3Code = readCode("lib/admin/app-updates-client.ts");
 const a3Send = a3Code.split("export async function sendAppVersionWrite(")[1]?.split(/\nexport /)[0] ?? "";
 const a3Post = a3Send.search(/await requestUpdates\(platform,\s*\{\s*action,\s*body\s*\}\)/);
 const a3BeforePost = a3Post < 0 ? "" : a3Send.slice(0, a3Post);
-const a3Remember = /if\s*\(!replaying\)\s*versionWrites\.remember\(fingerprint,\s*commandKey,\s*\{\s*platform,\s*action,\s*body,\s*publishesOnApproval\s*\}\);/.exec(a3BeforePost);
+const a3Remember = /if\s*\(!replaying\)\s*versionWrites\.remember\(fingerprint,\s*commandKey,\s*\{\s*platform,\s*action,\s*body,\s*publishesOnApproval,\s*targets\s*\}\);/.exec(a3BeforePost);
 if (!a3Remember) failures.push("A3 lib/admin/app-updates-client.ts#sendAppVersionWrite 缺少首发 POST 前保存原命令的 versionWrites.remember 调用");
 if (!/if\s*\(!versionWrites\.isDurablyStored\(fingerprint,\s*commandKey\)\)\s*\{\s*(?:if\s*\(!replaying\)\s*versionWrites\.forget\(fingerprint,\s*commandKey\);\s*)?throw\b/
   .test(a3BeforePost.slice(a3Remember ? a3Remember.index + a3Remember[0].length : 0))) {
