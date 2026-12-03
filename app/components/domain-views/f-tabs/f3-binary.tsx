@@ -508,11 +508,11 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
       {showReadState ? <>
         {ctx.f3Loading
           ? <BlockState state="loading" title="正在加载团队平衡奖励…" />
-          : <BlockState state="error" title="团队平衡奖励数据加载失败" detail={ctx.f3Error ?? undefined} onRetry={() => void ctx.refreshF3()} />}
+          : <BlockState state="error" title="团队平衡奖励数据加载失败" detail={ctx.f3Error ?? undefined} onRetry={() => void ctx.retryF3Overview()} />}
       </> : <>
       {ctx.f3Error && <Notice tone="warn" title="团队平衡奖励数据刷新失败">{ctx.f3Error}</Notice>}
       {ctx.f3ApprovalReadError && <Notice tone="warn" title="审批队列读取失败"
-        action={<Button size="sm" onClick={() => void ctx.refreshF3()}>重试读取</Button>}>{ctx.f3ApprovalReadError}</Notice>}
+        action={<Button size="sm" onClick={() => void ctx.retryF3Approvals()}>重试读取</Button>}>{ctx.f3ApprovalReadError}</Notice>}
 
       <StatBand label="团队平衡奖励摘要">
         <Stat label="本月匹配订单额" icon={ArrowLeftRight} tone="role-2" value={amountText(ctx.f3Amounts?.monthlyMatchedUsdRaw, ctx.f3MonthlyMatchedUsd)} unit="USDT"
@@ -532,9 +532,12 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
           sub={spillOn ? "自动分组已启用" : "自动分组已关闭"}
           explain="最近 7 天结算时自动补进 A 组或 B 组的成员数，按分组时间算；不含手动分组。" />
       </StatBand>
+      </>}
 
+      {/* 全平台封顶有自己的读取和失败状态：放在总览的加载和失败分支外面，总览读不到时不跟着卸载（ST-30、ST-40）。 */}
       <F3PeriodOverview ctx={ctx} />
 
+      {!showReadState && <>
       <Panel title="平衡奖励怎么算" icon={Scale} tone="role-4" sub="按现在的设置"
         explain="用现在的设置画：门槛、比例、周期和全平台封顶比例在下面「结算设置」改，每日上限跟随运营阶段设置。改了只影响之后的结算，已经记账的不重算。">
         <F3RuleFlow rule={rule} capAction={capAction} />

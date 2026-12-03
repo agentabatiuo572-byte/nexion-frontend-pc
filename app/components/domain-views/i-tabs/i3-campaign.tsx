@@ -617,16 +617,12 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   const adjustCap = (tier: TierK, cap: string, restored?: I3CapCommand) => openActionConfirm({ briefKind: "config",
     action: <>调整通知保留数量 · {I3_TIER_STATE[tier]?.[0] ?? "未知"}</>,
     title: `调整${I3_TIER_STATE[tier]?.[0] ?? "未知"}优先级保留上限`,
-    detail: (
-      <>
-        <span className="rd-keep">当前 <b>{cap}</b>。</span><span className="rd-keep">批准执行时按新上限立刻清理，未读的也删；</span><span className="rd-keep">调高不恢复已删的。</span>
-        {tier === "low" && <span className="rd-keep">低优先级超过 48 小时的也会删。</span>}
-      </>
-    ),
+    // 现在值和本档调高调低的后果在改值块里；批准后清理对所有档位一起跑，范围和 48 小时规则写在常显的影响句里（VS-105）。
+    detail: "",
     effect: <StatusTag tone="progress" filled explain="另一位超级管理员在「操作记录与审批」批准后才执行；批准前上限不变。">批准后生效</StatusTag>,
     completionCopy: "另一位超级管理员在「操作记录与审批」批准后执行；批准前上限不变。",
     statedBrief: {
-      impact: "调低：批准执行时立刻删掉每位用户这一档超出上限的旧通知，未读的也删。调高：以后多留，已删的不恢复。",
+      impact: "批准执行时，按各档上限（这一档用新值）把所有用户的通知清理一遍，不只这一档：没锁定的档位超出上限的旧通知立刻删除，低优先级超过 48 小时的也删，未读的也删。收益通知不按档位上限删：收益到账每人另外只留最新 30 条，收益提醒也不按 48 小时删。",
       check: "会删多少条这页读不到。",
     },
     facts: (
@@ -646,6 +642,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       min: 1,
       max: 10000,
       step: 1,
+      disallowCurrent: true,
       hint: "1–10000 的整数",
       preview: (value) => capPreview(tier, cap.match(/\d+/)?.[0] ?? "", value),
     },
@@ -1456,8 +1453,8 @@ function capPreview(tier: TierK, now: string, value: string): ReactNode {
   const current = Number(now);
   if (!value || !Number.isInteger(next) || !Number.isFinite(current)) return undefined;
   const name = `${TIER[tier].label}优先级`;
-  if (next < current) return `调低到 ${next} 条：批准执行时，每位用户的${name}通知只留最新 ${next} 条，多出的立刻删除，未读的也删。会删多少条这页读不到。`;
-  if (next > current) return `调高到 ${next} 条：以后每位用户多留一些；已经删掉的不会恢复。`;
+  if (next < current) return `调低到 ${next} 条：每位用户的${name}通知（收益通知另算）只留最新 ${next} 条，多出的在批准执行时删除。`;
+  if (next > current) return `调高到 ${next} 条：每位用户的${name}通知（收益通知另算）以后最多留 ${next} 条，已经删掉的不会恢复。`;
   return "和现在一样，提交会被拒绝。";
 }
 

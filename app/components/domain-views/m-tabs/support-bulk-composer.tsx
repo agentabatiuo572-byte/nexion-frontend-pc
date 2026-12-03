@@ -11,6 +11,7 @@ import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isRetryExpired, type Pe
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isSupportAccessFailure, isSupportWriteBeforeAuthFailure, refreshSupportAccess } from "@/lib/admin/support-self-session";
+import { mConversationObject } from "@/lib/admin/m-shared-write-recovery";
 import { Modal } from "../design-kit";
 import { BlockState, Button, Check, Explain, Fact, Facts, Field, Fold, Input, Notice, Pager, RecordList, Select, StatusTag, Steps, Table, Td, Textarea, Th, Tr } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
@@ -25,6 +26,7 @@ import type { MCtx } from "./types";
 import "./m-support-workbench.css";
 type Stored = PendingMutationRecord & { actorId:number; payload:BulkContent; recipientIds?:string[]; recipientAssignments?:Record<string,string>; batchId?:string; readOnlyRecovery?:boolean; action?:"cancel"|"retry"; mutation?:{expectedVersion:number;reason:string} };
 type ReadBulkJob = BulkJob & { readAt: string };
+type FrozenBulkPreview = BulkPreview & { localExclusions: ReadonlyMap<string, string> };
 type PreviewIntent = { input: Parameters<typeof supportEnhancements.bulkPreview>[0]; advance: boolean };
 type UploadPending = PendingMutationRecord & { actorId: number; clientUploadId: string; hash: string; fileName: string; fileMime: string; assetExpiresAt?: number };
 const uploads = createPendingMutationStore<UploadPending>({ storageKey: "nexion-support-bulk-attachment-v1", retainExpiredRecords: true, isValidRecord: r => Number.isSafeInteger(r.actorId) && typeof r.clientUploadId === "string" && typeof r.hash === "string" && typeof r.fileName === "string" && typeof r.fileMime === "string" });
@@ -63,7 +65,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [historyOpen,setHistoryOpen]=useState(Boolean(createBlocked)),[previewList,setPreviewList]=useState("included");
   // 提交被明确拒绝（不是结果未知）时第 3 步画成没走成；换步或再次提交就清掉（CP-47 只用现有失败状态）。
   const [submitFailed,setSubmitFailed]=useState(false);
-  const [step,setStep]=useState(1),[filters,setFilters]=useState<BulkFilters>({}),[storedQuery,setQuery]=useState<(BulkCandidatePage & {requestKey:string})|null>(null),[selection,setSelection]=useState<BulkPreview|null>(null);
+  const [step,setStep]=useState(1),[filters,setFilters]=useState<BulkFilters>({}),[storedQuery,setQuery]=useState<(BulkCandidatePage & {requestKey:string})|null>(null),[selection,setSelection]=useState<FrozenBulkPreview|null>(null);
   useEffect(()=>setSubmitFailed(false),[step]);
   const [selected,setSelected]=useState<Set<string>>(new Set()),[page,setPage]=useState(1),[profiles,setProfiles]=useState<Record<string,SupportProfile>>({});
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[retry,setRetry]=useState(0),[filterDraft,setFilterDraft]=useState<BulkFilters>({});
@@ -285,7 +287,33 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const levels=[...new Set(Object.values(profiles).flatMap(p=>typeof p.identity.data?.level==="string"?[p.identity.data.level]:[]))];
   const currencies=[...new Set(Object.values(profiles).flatMap(p=>Array.isArray(p.finance.data?.byCurrency)?p.finance.data.byCurrency.map((v:Record<string,unknown>)=>v.currency).filter((v):v is string=>typeof v==="string"):[]))];
   const insert=(value:string)=>{const start=composerRef.current?.selectionStart??text.length,end=composerRef.current?.selectionEnd??start;setText(text.slice(0,start)+value+text.slice(end));requestAnimationFrame(()=>{composerRef.current?.focus();composerRef.current?.setSelectionRange(start+value.length,start+value.length);});};
-  const pendingCustomers = () => pendingSendCustomers(actorId, parseConversations(ctx.pget("I.session.convos")));
+  function readRecipientLocks() {
+    const conversations = parseConversations(ctx.pget("I.session.convos"));
+    const messages = pendingSendCustomers(actorId, conversations);
+    const lockedObjects = new Set(ctx.sharedWriteRecoveries().flatMap(entry => entry.failed ? [] : entry.objects));
+    const shared = new Map<string, string>();
+    for (const row of conversations) {
+      // Bulk delivery can reply in an advisor thread or resume a human thread for this recipient.
+      if (!row.customerId || row.type === "ai" || shared.has(row.customerId)) continue;
+      const object = mConversationObject(row.id);
+      const block = lockedObjects.has(object) ? ctx.sharedWriteBlockReason(object) : undefined;
+      if (block) shared.set(row.customerId, block);
+    }
+    const reason = (id: string) => shared.get(id) ?? (blocksNewSend(messages, id) ? reasonText.PENDING_MESSAGE : undefined);
+    const forRecipients = (ids?: readonly string[]) => ids
+      ? ids.map(reason).find(Boolean)
+      : shared.values().next().value ?? (messages.size ? reasonText.PENDING_MESSAGE : undefined);
+    return { shared, reason, forRecipients };
+  }
+
+  const candidateLocks = readRecipientLocks();
+  const retryRecipientBlock = pending && !pending.action ? candidateLocks.forRecipients(pending.recipientIds) : undefined;
+  const candidateRows = pageRows.map(row => ({
+    ...row, block: row.reason ? reasonText[row.reason] ?? "不符合当前范围" : candidateLocks.reason(row.id),
+  }));
+  const selectableCount = query && query.total <= query.pageSize
+    ? candidateRows.filter(row => !row.block).length : query?.selectableCount ?? 0;
+
   async function generatePreview(intent: PreviewIntent, previous?: BulkPreview) {
     if (busy || previewDenied || pending) return;
     const saved = stamp.current;
@@ -296,19 +324,28 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       if (current.actorId !== actorId) throw new SupportClientError(403, 403, "SUPPORT_SCOPE_FORBIDDEN");
       if (saved !== stamp.current) return;
       // Freeze exclusions on the server: creation only accepts the immutable selectionId.
-      const locks = pendingCustomers();
-      const blocked = intent.advance ? intent.input.customerIds.filter(id => blocksNewSend(locks, id)) : [];
-      const excludedIds = [...new Set([...intent.input.excludedIds, ...blocked])];
+      const locks = readRecipientLocks();
+      const blocked = intent.advance ? new Map<string, string>() : locks.shared;
+      if (intent.advance) {
+        for (const id of intent.input.customerIds) {
+          const reason = locks.reason(id);
+          if (reason) blocked.set(id, reason);
+        }
+      }
+      const excludedIds = [...new Set([...intent.input.excludedIds, ...blocked.keys()])];
       previewRequested = true;
       const next = await supportEnhancements.bulkPreview({ ...intent.input, excludedIds });
       if (saved !== stamp.current) return;
       if (next.actorId !== actorId) throw new SupportClientError(403, 403, "SUPPORT_SCOPE_FORBIDDEN");
       setPreviewIntent(null);
       setIdentities(old => ({ ...old, ...Object.fromEntries(next.customers.filter(c => c.userNo).map(c => [c.id, { nickname: c.nickname ?? "客户", userNo: c.userNo! }])) }));
-      if (!intent.advance) { setSelected(old => new Set([...old, ...next.customers.map(c => c.id)])); return; }
-      const excluded = next.excluded.map(row => blocked.includes(row.id) ? { ...row, reason: "PENDING_MESSAGE" }
-        : row);
-      setSelection({ ...next, excluded });
+      if (!intent.advance) {
+        const currentLocks = readRecipientLocks();
+        const available = next.customers.filter(c => !currentLocks.reason(c.id)).map(c => c.id);
+        setSelected(old => new Set([...old, ...available]));
+        return;
+      }
+      setSelection({ ...next, localExclusions: blocked });
       if (!next.count) setStep(1);
       if (!next.count) { setError("所选客户均被排除，请核对名单。已保留选择，可逐项移除或清空。"); return; }
       setStep(previous ? 3 : 2);
@@ -413,8 +450,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     if(!recover&&!original&&image?.assetId&&image.assetExpiresAt!==undefined&&Date.now()>=image.assetExpiresAt){setError("图片已过有效期，请返回编写内容移除旧图并重新准备。");return;}
     if(busy||replay&&pending?.replayRejection||!recover&&!original?.action&&!ready)return;
     if (!recover && !original && selection) {
-      const locks = pendingCustomers();
-      if (selection.customers.some(c => blocksNewSend(locks, c.id))) {
+      const locks = readRecipientLocks();
+      if (selection.customers.some(c => locks.reason(c.id))) {
         const customerIds = [...selection.customers, ...selection.excluded].map(c => c.id);
         await generatePreview({ input: { filters: { ...filters, keyword: undefined }, customerIds, excludedIds: [], selectionMode: "CROSS_PAGE" }, advance: true }, selection);
         return;
@@ -436,16 +473,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
         rejectSubmission(record,record.action?"请核对原批次的最新状态后再操作。":"原操作确认失败，输入已保留，请重新核对。");
         return;
       }
-      if(recover&&!recovered&&!replay){setNotReceived(!isRetryExpired(record));setError(isRetryExpired(record)?RETRY_EXPIRED_TEXT:"还没查到原结果，原名单和内容仍保留；24 小时内可以按原操作重试。");return;}
+      const block = !recovered && recover && !record.action ? readRecipientLocks().forRecipients(record.recipientIds) : undefined;
+      if(recover&&!recovered&&!replay){setNotReceived(!isRetryExpired(record));setError(isRetryExpired(record)?RETRY_EXPIRED_TEXT:block??"还没查到原结果，原名单和内容仍保留；24 小时内可以按原操作重试。");return;}
       if(!recovered&&isRetryExpired(record)){setError(RETRY_EXPIRED_TEXT);return;}
       if(!recovered&&(!canWrite||createBlocked)){setError("原操作结果未知；这个账号没有群发资格，只能查询原操作，不能重新发送。");return;}
-      if (!recovered && recover && !record.action) {
-        const locks = pendingCustomers();
-        if (locks.size && (!record.recipientIds || record.recipientIds.some(id => blocksNewSend(locks, id)))) {
-          setError(reasonText.PENDING_MESSAGE);
-          return;
-        }
-      }
+      if (block) { setError(block); return; }
       if(!recovered)submitted=true;
       const next=recovered?parseBulkJob(recovered.result):record.action&&record.batchId&&record.mutation?await supportEnhancements.bulkMutate(record.batchId,record.action,record.mutation,record.commandKey):await supportEnhancements.bulkCreate(record.payload,record.commandKey);
       if(saved!==stamp.current)return;commands.forget(record.fingerprint,record.commandKey);setPending(null);setJob({...next,readAt:new Date().toISOString()});setRecoveryBatchId(null);setMutationFailure("");setStep(4);setHistoryOpen(false);setRecipientPage(1);setMutationAction(null);setMutationReason("");setResultRetry(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));
@@ -482,7 +514,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     id:c.id, value:userNicknameText(String(identities[c.id]?.nickname??p?.identity.data?.nickname??"客户"),p?.identity.data?.phoneMasked),
     object:<>当前专属客服 {String(p?.service.data?.agentName??"当前本人（已核对）")}</>, reference:String(p?.identity.data?.userNo??userCode(c.id)),
   };});
-  const excluded=(preview:BulkPreview)=>preview.excluded.length>0&&<Fold inset title="排除的客户" open={previewList === "excluded"} onOpenChange={open=>setPreviewList(open ? "excluded" : "")} summary={`${preview.excluded.length} 位`}><RecordList label="排除的客户" records={preview.excluded.map(c=>({id:c.id,value:listName(c.id),object:reasonText[c.reason]??"资料或资格不符，需核对",reference:userCode(c.id)}))}/></Fold>;
+  const excluded=(preview:FrozenBulkPreview)=>preview.excluded.length>0&&<Fold inset title="排除的客户" open={previewList === "excluded"} onOpenChange={open=>setPreviewList(open ? "excluded" : "")} summary={`${preview.excluded.length} 位`}><RecordList label="排除的客户" records={preview.excluded.map(c=>({id:c.id,value:listName(c.id),object:preview.localExclusions.get(c.id)??reasonText[c.reason]??"资料或资格不符，需核对",reference:userCode(c.id)}))}/></Fold>;
   if(scopeOwner!==scopeKey)return <Modal title="圈选客户群发" icon="users" onClose={onClose}><p role="status">正在核对当前身份…</p></Modal>;
   const dateFields=[["registeredFrom","注册起日"],["registeredTo","注册止日（不含）"],["activityFrom","活动起日"],["activityTo","活动止日（不含）"]] as const;
   const moneyFields=[["depositMin","累计充值至少"],["depositMax","累计充值至多"],["withdrawalMin","累计提现至少"],["withdrawalMax","累计提现至多"]] as const;
@@ -499,7 +531,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   // 提交群发后继续：收起提示和已提交批次，第 2 步进第 3 步（同「下一步：确认名单」），焦点落到操作理由。
   const submitThenLeave=()=>{if(!asking)return;afterSubmit.current={then:asking.then,returnTo:asking.returnTo};focusNext.current=()=>[reasonRef.current];wasAsking.current=null;setLeaving(null);setHistoryOpen(false);if(step===2){setStep(3);setAck(false);setPreviewList("included");}};
   const leaveFooter=asking&&<><Button className="rd-leave-discard" variant="danger-outline" onClick={()=>{const then=asking.then;wasAsking.current=null;setLeaving(null);then();}}>{asking.action}</Button><Button ref={stayButton} onClick={()=>setLeaving(null)}>继续编辑</Button><Button ref={submitButton} variant="primary" disabledReason={leaveSubmitBlocked} onClick={submitThenLeave}>提交群发后继续</Button></>;
-  return <><Modal title={releaseView?"解除原操作记录":asking?"有未保存的修改":"圈选客户群发"} icon={releaseView||asking?"shield":"users"} wide busy={busy||uploading} dirty={releaseView?releaseVerified:!asking&&!picking&&lost.length>0} inputScope={releaseView?"release":"compose"} onClose={requestClose} footer={releaseView?releaseView.footer:asking?leaveFooter:<div className="m-admin-toolbar"><Button ref={cancelButton} disabled={busy||uploading} disabledReason={uploading?"图片正在上传，上传完再关闭":undefined} onClick={requestClose}>{step===4?"知道了":"取消"}</Button>{!historyOpen&&<>{step>1&&step<4&&!pending&&!picking&&<Button disabled={busy} disabledReason={uploading?"图片正在上传，上传完再返回":undefined} onClick={()=>setStep(n=>n-1)}>上一步</Button>}{step===1&&!createBlocked&&<Button variant="primary" disabledReason={!selected.size?"先勾选客户":undefined} disabled={busy||previewDenied||Boolean(pending)} onClick={()=>void freeze()}>{busy?"核对名单…":"下一步：编写内容"}</Button>}{step===2&&!picking&&<Button variant="primary" disabledReason={contentBlocked} onClick={()=>{setStep(3);setAck(false);setPreviewList("included");}}>下一步：确认名单</Button>}{step===3&&!pending&&<Button variant="primary" disabled={busy} disabledReason={!ready&&!busy?(selectionExpired?"名单已过期，请返回选人重新核对":"先写操作理由并勾选核对"):undefined} onClick={()=>void submit()}>{busy?"提交中…":"确认提交群发"}</Button>}</>}{pending&&notReceived&&!isRetryExpired(pending)&&!pending.readOnlyRecovery&&!pending.replayRejection&&<Button disabled={busy} onClick={()=>void submit(true,true)}>按原操作重试</Button>}{pending&&<Button variant="primary" disabled={busy} onClick={()=>void submit(true)}>查询原操作</Button>}</div>}>
+  return <><Modal title={releaseView?"解除原操作记录":asking?"有未保存的修改":"圈选客户群发"} icon={releaseView||asking?"shield":"users"} wide busy={busy||uploading} dirty={releaseView?releaseVerified:!asking&&!picking&&lost.length>0} inputScope={releaseView?"release":"compose"} onClose={requestClose} footer={releaseView?releaseView.footer:asking?leaveFooter:<div className="m-admin-toolbar"><Button ref={cancelButton} disabled={busy||uploading} disabledReason={uploading?"图片正在上传，上传完再关闭":undefined} onClick={requestClose}>{step===4?"知道了":"取消"}</Button>{!historyOpen&&<>{step>1&&step<4&&!pending&&!picking&&<Button disabled={busy} disabledReason={uploading?"图片正在上传，上传完再返回":undefined} onClick={()=>setStep(n=>n-1)}>上一步</Button>}{step===1&&!createBlocked&&<Button variant="primary" disabledReason={!selected.size?"先勾选客户":undefined} disabled={busy||previewDenied||Boolean(pending)} onClick={()=>void freeze()}>{busy?"核对名单…":"下一步：编写内容"}</Button>}{step===2&&!picking&&<Button variant="primary" disabledReason={contentBlocked} onClick={()=>{setStep(3);setAck(false);setPreviewList("included");}}>下一步：确认名单</Button>}{step===3&&!pending&&<Button variant="primary" disabled={busy} disabledReason={!ready&&!busy?(selectionExpired?"名单已过期，请返回选人重新核对":"先写操作理由并勾选核对"):undefined} onClick={()=>void submit()}>{busy?"提交中…":"确认提交群发"}</Button>}</>}{pending&&notReceived&&!isRetryExpired(pending)&&!pending.readOnlyRecovery&&!pending.replayRejection&&<Button disabled={busy} disabledReason={retryRecipientBlock} onClick={()=>void submit(true,true)}>按原操作重试</Button>}{pending&&<Button variant="primary" disabled={busy} onClick={()=>void submit(true)}>查询原操作</Button>}</div>}>
     {releaseView&&<section ref={releaseBox} className="m-bulk-release" tabIndex={-1} aria-label="解除原操作记录" onInput={e=>e.stopPropagation()}>{releaseView.body}{releaseEscHint&&<p className="rd-note" role="status">已勾选核实，按 Esc 不会返回；要返回请点「取消」。</p>}</section>}{asking&&<p>{lost.join("、")}不会保留{text.trim()?"；文案留在本标签页，下次打开还在":""}。</p>}{asking&&leaveSubmitBlocked&&<Notice tone="warn">现在不能提交：{leaveSubmitBlocked}。</Notice>}<div hidden={Boolean(asking||releaseView)}><div className="ui-support-workflow ui-support-contact-picker rd-stack"><Steps label="群发步骤" items={["圈选客户","编写内容","确认提交","逐客结果"].map((title,index) => ({ label: title, state: step > index + 1 ? "done" as const : step === index + 1 ? submitFailed && step === 3 ? "failed" as const : "current" as const : "todo" as const }))}/><p className="rd-sr-only" role="status">第 {step} 步：{["","圈选客户","编写内容","确认提交","逐客结果"][step]}</p>{error&&!listFailed&&!(pending&&isRetryExpired(pending)&&error===RETRY_EXPIRED_TEXT)&&<Notice tone={pending?"warn":"danger"}>{error}</Notice>}{uploadPending && !uploading && <Notice tone="warn">原图片上传结果未知。请选择同一张图片后按原操作重试；超过图片有效期或 24 小时，请联系管理员核对。</Notice>}
     <div className="m-bulk-steps rd-stack" hidden={historyOpen}>
     {previewIntent&&!pending&&<Notice tone="warn" action={<Button disabled={busy} onClick={()=>void generatePreview(previewIntent)}>{previewUnknown?"重新生成预览":"重新读取原名单"}</Button>}>按上次{previewIntent.input.selectionMode==="ALL_FILTERED"?"全部筛选结果":"明确选中名单"}重新读取并生成新快照，旧预览的确认作废；这会生成新的预览。</Notice>}
@@ -517,8 +549,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     </div><Check label="明确纳入未知来源；未知不等于零金额" checked={filterDraft.includeUnknown===true} onChange={e=>setFilter("includeUnknown",e.target.checked)}/></Fold><div className="m-bulk-row"><Button size="sm" disabled={busy||previewDenied} onClick={()=>{setFilters({...filterDraft,tagIds:filterDraft.tagIds?.map(v=>v.trim()).filter(Boolean)});setPage(1);setQuery(null);}}>查询筛选结果</Button></div>
       <div className="m-bulk-row"><span className="ui-contact-count">已选 {selected.size} 位 <Explain label="已选客户怎么保留" content="翻页、换搜索条件都保留已选客户。"/></span><Button size="sm" disabled={busy||!selected.size} onClick={()=>{setSelected(new Set());setSelection(null);setPreviewList("included");}}>清空选择</Button></div>
       {selected.size>0&&<Fold inset title={`查看已选客户 ${selected.size} 位`} open={previewList === "selected"} onOpenChange={open=>setPreviewList(open ? "selected" : "included")} summary={`当前页外 ${Array.from(selected).filter(id=>!pageRows.some(c=>c.id===id)).length} 位`}><RecordList label="已选客户" records={Array.from(selected).map(id=>({id,value:listName(id),reference:userCode(id),status:<Button size="sm" disabled={busy} aria-label={`移除已选客户 ${id}`} onClick={()=>{if(selected.size===1)setPreviewList("included");setSelected(old=>{const next=new Set(old);next.delete(id);return next;});}}>移除</Button>}))}/></Fold>}
-      {previewList !== "selected" && <>{!query?previewDenied?<p role="status"/>:error?<BlockState state="error" title="客户名单加载失败" detail={error} onRetry={()=>setRetry(n=>n+1)}/>:<p role="status">正在加载名单…</p>:<><div className="m-bulk-row"><span>当前筛选可选 {query.selectableCount} 位 · 匹配 {query.total} 位</span><span className="m-bulk-row-tools"><Button size="sm" disabled={busy||!pageRows.some(c=>!c.reason)} onClick={()=>setSelected(old=>new Set([...old,...pageRows.filter(c=>!c.reason).map(c=>c.id)]))}>选择本页</Button><Button size="sm" disabled={busy||!query.selectableCount} onClick={()=>void selectAll()}>选择当前全部筛选结果</Button></span></div>
-      {!pageRows.length?<p role="status">没有匹配的客户，已选名单保留。</p>:<ul className="ui-contact-list ui-bulk-contact-list">{pageRows.map(c=><li key={c.id}><label><input type="checkbox" aria-label={`选择客户 ${c.id}`} checked={selected.has(c.id)} disabled={busy||Boolean(c.reason)} onChange={e=>setSelected(old=>{const n=new Set(old);if(e.target.checked)n.add(c.id);else n.delete(c.id);return n;})}/><span className="ui-contact-identity"><strong>{userNicknameText(c.nickname,undefined)}</strong><small>{c.userNo}</small><small>{c.reason?reasonText[c.reason]??"不符合当前范围":profiles[c.id]?.service.data?.agentName?String(profiles[c.id]?.service.data?.agentName):"当前本人归属（已核对）"}</small></span></label></li>)}</ul>}
+      {previewList !== "selected" && <>{!query?previewDenied?<p role="status"/>:error?<BlockState state="error" title="客户名单加载失败" detail={error} onRetry={()=>setRetry(n=>n+1)}/>:<p role="status">正在加载名单…</p>:<><div className="m-bulk-row"><span>当前筛选可选 {selectableCount} 位 · 匹配 {query.total} 位</span><span className="m-bulk-row-tools"><Button size="sm" disabled={busy||!candidateRows.some(c=>!c.block)} onClick={()=>setSelected(old=>new Set([...old,...candidateRows.filter(c=>!c.block).map(c=>c.id)]))}>选择本页</Button><Button size="sm" disabled={busy||!selectableCount} onClick={()=>void selectAll()}>选择当前全部筛选结果</Button></span></div>
+      {!candidateRows.length?<p role="status">没有匹配的客户，已选名单保留。</p>:<ul className="ui-contact-list ui-bulk-contact-list">{candidateRows.map(c=><li key={c.id}><label><input type="checkbox" aria-label={`选择客户 ${c.id}`} checked={selected.has(c.id)} disabled={busy||Boolean(c.block)} onChange={e=>setSelected(old=>{const n=new Set(old);if(e.target.checked)n.add(c.id);else n.delete(c.id);return n;})}/><span className="ui-contact-identity"><strong>{userNicknameText(c.nickname,undefined)}</strong><small>{c.userNo}</small><small>{c.block??(profiles[c.id]?.service.data?.agentName?String(profiles[c.id]?.service.data?.agentName):"当前本人归属（已核对）")}</small></span></label></li>)}</ul>}
       {query.total>0&&<Pager label="客户名单" total={query.total} page={page} pageSize={10} sizes={[10]} loading={busy} onPage={setPage} onPageSize={()=>undefined}/>}</>}
       {selection&&excluded(selection)}
     </>}</>}

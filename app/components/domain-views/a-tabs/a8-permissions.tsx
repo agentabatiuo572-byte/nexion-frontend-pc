@@ -12,6 +12,7 @@ import {
 } from "@/app/components/rd";
 import { focusFrame } from "@/app/components/rd/block-state";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { domainOfPermission, pageLabelFromCode } from "@/lib/admin/perm-domain";
 import { useReach } from "@/lib/nav/use-reach";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { PlatformReadError } from "@/lib/admin/platform-contracts";
@@ -30,6 +31,13 @@ const MATRIX_DENIED = "无权限查看角色对照";
 
 type ReadFailure = { kind: "denied" | "missing" | "error"; message: string };
 type RoleGrants = { role: A6RoleSummary; codes: Set<string>; failure: ReadFailure | null; retrying?: boolean };
+
+/** 后端没绑上菜单时写「未归类」：权限码对得上业务页面的，按 A1、A6 同一套归类写（业绩导出归客服工作台）；对不上的照旧。 */
+function menuPathText(p: A8Permission) {
+  if (p.menuCodePath !== "未归类") return operatorCopyText(p.menuCodePath);
+  const domain = domainOfPermission(p.permissionCode), page = pageLabelFromCode(p.permissionCode);
+  return domain.code === "?" || page.name.endsWith(" (扩展)") ? p.menuCodePath : `${domain.name} / ${page.name}`;
+}
 
 function readFailure(error: unknown, denied: string, missing?: string): ReadFailure {
   if (error instanceof PlatformReadError) {
@@ -431,7 +439,7 @@ export default function A8Permissions() {
                         main={<button type="button" className="rd-cell-link" aria-label={`查看权限详情 ${p.permissionCode}`} aria-haspopup="dialog" disabled={loading}
                           onClick={(event) => { event.stopPropagation(); openDetail(p.permissionCode); }}>{operatorCopyText(p.permissionName || "—")}</button>}
                         sub={<span data-mono>{p.permissionCode}</span>} /></Td>
-                      <Td><Cell main={<TypeTag type={p.permType} />} sub={operatorCopyText(p.menuCodePath)} title={operatorCopyText(p.menuCodePath)} /></Td>
+                      <Td><Cell main={<TypeTag type={p.permType} />} sub={menuPathText(p)} title={menuPathText(p)} /></Td>
                       <Td><Cell main={p.amplifies ? <StatusTag tone="warn" icon={Coins}>可能多付钱</StatusTag> : <span className="a8-muted">—</span>} /></Td>
                       <Td>{rolesCell(p)}</Td>
                     </Tr>
@@ -467,7 +475,7 @@ export default function A8Permissions() {
           : detailLoading || !detail ? <BlockState state="loading" title="正在加载权限详情…" /> : (
           <>
             <JudgmentPoints rows={[
-              { label: "允许做什么", value: <span className="a8-allow"><TypeTag type={detail.permType} />{operatorCopyText(detail.description ?? detail.menuCodePath)}</span> },
+              { label: "允许做什么", value: <span className="a8-allow"><TypeTag type={detail.permType} />{detail.description ? operatorCopyText(detail.menuCodePath === "未归类" ? detail.description.replace("「未归类」", `「${menuPathText(detail)}」`) : detail.description) : menuPathText(detail)}</span> },
               { label: "资金风险", value: detail.amplifies ? <StatusTag tone="warn" icon={Coins} explain={AMPLIFIES_EXPLAIN}>可能多付钱</StatusTag> : "没有标记", state: detail.amplifies ? "warn" : undefined },
               // 角色授权在重读：不拿旧授权说「没有角色」，先用这次详情读到的启用角色数（RF02 / R2F02）。
               { label: "已绑定角色", value: rolesReady && !matrixLoading && unreadableRoles.length === 0
@@ -476,6 +484,7 @@ export default function A8Permissions() {
             ]} />
             <Facts>
               <Fact k="权限编码"><span data-mono>{detail.permissionCode}</span></Fact>
+              {/* 所属菜单写真实绑定：没绑菜单时是后端的「未归类」，和模块筛选同一个说法，不写按权限码推出来的页面（B204 交付后自然一致）。 */}
               <Fact k="所属菜单">{operatorCopyText(detail.menuCodePath)}</Fact>
               <Fact k="登记的资源路径"><span data-mono>{detail.resourcePath || "—"}</span></Fact>
             </Facts>

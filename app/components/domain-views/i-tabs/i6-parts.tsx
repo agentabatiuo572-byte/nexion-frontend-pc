@@ -9,7 +9,7 @@ import { blankCopiedContentLanguage, englishCopyHint, fillBlankContentLanguage, 
 import type { OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, CircleSlash, EyeOff, Gem, GraduationCap, Plus, Rocket, Shield, Users, Zap, type LucideIcon } from "lucide-react";
-import { Button, Decision, Drawer, Field, InlineRetry, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds } from "@/app/components/rd";
+import { Button, Decision, Drawer, Field, InlineRetry, Input, LocaleTabs, NumberInput, PageTabs, Select, StatusTag, Textarea, useTabIds, type DiffRow } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare } from "@/lib/admin/i6-amount";
 import { i6HasCopyText } from "@/lib/admin/i6-copy-quality";
@@ -66,20 +66,24 @@ export type CourseCurrent = {
 /** 两界是精确十进制字符串（PLAN §3d #11）；范围数据读不出来时为 undefined，只由后端校验。 */
 export type CourseSpec = { mode: CourseMode; rewardMin?: string; rewardMax?: string; categories: string[]; formats?: string[]; levels?: string[]; current?: CourseCurrent };
 
-/** 和共用表单 course-authoring 的初始值一字不差（design-kit initialBusinessValue）。 */
-export function courseFormState(spec: CourseSpec): CourseForm {
+/** 编辑器初始值沿用 course-authoring；存值快照不补默认值。 */
+export function courseFormState(spec: CourseSpec, source: "editor" | "stored" = "editor"): CourseForm {
   const current = spec.current;
-  const questions = current?.quizQuestions?.length ? current.quizQuestions : [{
-    questionId: "q1", questionZh: "", questionEn: "", questionVi: "", optionsZh: ["", ""], optionsEn: ["", ""], optionsVi: ["", ""], correctOptionIndex: 0,
-  }];
+  const useDefaults = source === "editor";
+  let questions = current?.quizQuestions ?? [];
+  if (useDefaults && questions.length === 0) {
+    questions = [{
+      questionId: "q1", questionZh: "", questionEn: "", questionVi: "", optionsZh: ["", ""], optionsEn: ["", ""], optionsVi: ["", ""], correctOptionIndex: 0,
+    }];
+  }
   const state: CourseForm = {
     slug: current?.slug ?? "",
-    version: current?.version ?? "v1",
-    category: current?.category ?? spec.categories?.[0] ?? "Basics",
-    format: current?.format ?? spec.formats?.[0] ?? "Article",
-    difficulty: current?.difficulty ?? spec.levels?.[0] ?? "Beginner",
-    duration: current?.duration ?? DURATIONS[0],
-    reward: current ? current.reward ?? "" : spec.rewardMin ?? "",
+    version: current?.version ?? (useDefaults ? "v1" : ""),
+    category: current?.category ?? (useDefaults ? spec.categories?.[0] ?? "Basics" : ""),
+    format: current?.format ?? (useDefaults ? spec.formats?.[0] ?? "Article" : ""),
+    difficulty: current?.difficulty ?? (useDefaults ? spec.levels?.[0] ?? "Beginner" : ""),
+    duration: current?.duration ?? (useDefaults ? DURATIONS[0] : ""),
+    reward: current ? current.reward ?? "" : useDefaults ? spec.rewardMin ?? "" : "",
     publishState: "draft",
     titleZh: current?.titleZh ?? "",
     titleEn: current?.titleEn ?? "",
@@ -88,23 +92,23 @@ export function courseFormState(spec: CourseSpec): CourseForm {
     bodyEn: current?.bodyEn ?? "",
     bodyVi: current?.bodyVi ?? "",
     quizCount: String(questions.length),
-    passScore: String(current?.passScore ?? 60),
-    retries: String(current?.retryLimit ?? 3),
+    passScore: String(current?.passScore ?? (useDefaults ? 60 : "")),
+    retries: String(current?.retryLimit ?? (useDefaults ? 3 : "")),
     completionCond: current?.completionCondition ?? "",
     rewardEvent: current?.rewardEvent ?? "",
   };
   questions.forEach((question, questionIndex) => {
-    state[`quiz.${questionIndex}.id`] = question.questionId || `q${questionIndex + 1}`;
+    state[`quiz.${questionIndex}.id`] = question.questionId || (useDefaults ? `q${questionIndex + 1}` : "");
     state[`quiz.${questionIndex}.questionZh`] = question.questionZh;
     state[`quiz.${questionIndex}.questionEn`] = question.questionEn;
     state[`quiz.${questionIndex}.questionVi`] = question.questionVi ?? "";
-    state[`quiz.${questionIndex}.optionCount`] = String(Math.max(2, question.optionsZh.length, question.optionsEn.length, question.optionsVi?.length ?? 0));
+    state[`quiz.${questionIndex}.optionCount`] = String(Math.max(useDefaults ? 2 : 0, question.optionsZh.length, question.optionsEn.length, question.optionsVi?.length ?? 0));
     for (let optionIndex = 0; optionIndex < Number(state[`quiz.${questionIndex}.optionCount`]); optionIndex += 1) {
       state[`quiz.${questionIndex}.option.${optionIndex}.zh`] = question.optionsZh[optionIndex] ?? "";
       state[`quiz.${questionIndex}.option.${optionIndex}.en`] = question.optionsEn[optionIndex] ?? "";
       state[`quiz.${questionIndex}.option.${optionIndex}.vi`] = question.optionsVi?.[optionIndex] ?? "";
     }
-    state[`quiz.${questionIndex}.correctOptionIndex`] = String(question.correctOptionIndex ?? 0);
+    state[`quiz.${questionIndex}.correctOptionIndex`] = String(question.correctOptionIndex ?? (useDefaults ? 0 : ""));
   });
   return state;
 }
@@ -132,7 +136,60 @@ export function mapCourseLanguages(form: CourseForm, required: readonly Operatin
   return mapped;
 }
 
+/**
+ * 改已有课程草稿时改了什么（OP-18、OP-49）：编辑抽屉按它判断有没有改动，确认框按它列前后值，两处同一份。
+ * 改没改按两边补齐提交时的语言、去掉首尾空白再比；「现在」写存着的值，「改后」写实际提交的值。
+ * 只列编辑抽屉里能改的项，值用抽屉里的叫法。
+ */
+/** 原来没有、这次才有的行标「新增」，这次去掉的标「移除」（CP-48）；空值写「—」，前后值照旧，改没改仍按它们判断。 */
+export const presenceRow = (row: DiffRow): DiffRow =>
+  row.before === row.after ? row : row.before === "—" ? { ...row, change: "added" } : row.after === "—" ? { ...row, change: "removed" } : row;
+
+export function courseDiffRows(spec: CourseSpec, form: CourseForm, required: readonly OperatingLanguageCode[]): DiffRow[] {
+  const stored = courseFormState(spec, "stored");
+  const before = mapCourseLanguages(stored, required, "submit");
+  const after = mapCourseLanguages(form, required, "submit");
+  const rows: DiffRow[] = [];
+  const add = (key: string, label: string, show: (value: string) => string) => {
+    const now = show(stored[key] ?? "");
+    rows.push(presenceRow({ key, label, before: now, after: show(before[key] ?? "") === show(after[key] ?? "") ? now : show(after[key] ?? "") }));
+  };
+  const text = (value: string) => trimStoredContent(value) || "—";
+  const named = (labels: Record<string, string>) => (value: string) => value ? labels[value] ?? value : "—";
+  for (const { key, label } of LANGS) {
+    add(`title${LANG_FIELD[key]}`, `${label}标题`, text);
+    add(`body${LANG_FIELD[key]}`, `${label}正文`, text);
+  }
+  const questions = Math.max(Number(before.quizCount || 0), Number(after.quizCount || 0));
+  for (let q = 0; q < questions; q += 1) {
+    const name = `第 ${q + 1} 题`;
+    add(`quiz.${q}.id`, `${name}标识`, text);
+    for (const { key, label } of LANGS) add(`quiz.${q}.question${LANG_FIELD[key]}`, `${name}${label}题干`, text);
+    const options = Math.max(Number(before[`quiz.${q}.optionCount`] || 0), Number(after[`quiz.${q}.optionCount`] || 0));
+    for (let o = 0; o < options; o += 1) {
+      for (const { key, label } of LANGS) add(`quiz.${q}.option.${o}.${key}`, `${name}选项 ${o + 1}（${label}）`, text);
+    }
+    add(`quiz.${q}.correctOptionIndex`, `${name}正确答案`, (value) => value.trim() ? `选项 ${Number(value) + 1}` : "—");
+  }
+  add("passScore", "及格分", (value) => value.trim() ? `${Number(value)} 分` : "—");
+  add("retries", "最多重试次数", (value) => {
+    const limit = courseRetryLimit(value);
+    return Number.isFinite(limit) ? `${limit} 次` : "—";
+  });
+  add("category", "分类", named(CATEGORY_LABEL));
+  add("format", "形式", named(FORMAT_LABEL));
+  add("difficulty", "难度", named(LEVEL_LABEL));
+  add("duration", "预计时长", durationText);
+  add("reward", "学完发", (value) => value.trim() ? `${uvtText(value)} UVT/人` : NO_REWARD);
+  return rows;
+}
+
 type Missing = { key: string; text: string; need?: boolean };
+
+export function courseRetryLimit(value: string | undefined): number {
+  return value?.trim() ? Number(value) : Number.NaN;
+}
+
 function courseRewardRangeError(spec: CourseSpec): string {
   return `课程奖励须在 ${spec.rewardMin}–${spec.rewardMax} UVT 范围内，请修改奖励。`;
 }
@@ -156,7 +213,7 @@ export function courseFormMissing(spec: CourseSpec, state: CourseForm): Missing[
     const limit = key === "titleZh" ? 128 : 1024;
     if (trimStoredContent(state[key] ?? "").length > limit) missing.push({ key, text: `${NAMES[key]}最多 ${limit} 字` });
   }
-  if (spec.mode === "version-create" || spec.mode === "version-edit") {
+  if (spec.mode === "version-create") {
     needs("version", "课程版本号");
     if (!/^v[1-9][0-9]{0,8}$/i.test(state.version || "")) missing.push({ key: "version", text: "版本号格式 v1、v2…" });
   }
@@ -186,7 +243,7 @@ export function courseFormMissing(spec: CourseSpec, state: CourseForm): Missing[
     if (!Number.isInteger(correct) || correct < 0 || correct >= optionCount) missing.push({ key: `quiz.${q}.correctOptionIndex`, text: `第 ${q + 1} 题正确选项` });
   }
   const passScore = Number(state.passScore);
-  const retries = Number(state.retries);
+  const retries = courseRetryLimit(state.retries);
   if (!Number.isInteger(passScore) || passScore < 1 || passScore > 100) missing.push({ key: "passScore", text: "及格分 1–100 的整数" });
   if (!Number.isInteger(retries) || retries < 0 || retries > 10) missing.push({ key: "retries", text: "重试次数 0–10 的整数" });
   return missing;
@@ -290,22 +347,27 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
   const [tab, setTab] = useState<EditorTab>("body");
   const [lang, setLang] = useState<Lang>("zh");
   const [tried, setTried] = useState(false);
+  const [retryTouched, setRetryTouched] = useState(false);
   const specKey = spec ? `${spec.mode}:${spec.current?.slug ?? ""}:${spec.current?.version ?? ""}` : "";
   useEffect(() => {
     if (!spec) return;
     setForm(mapCourseLanguages(initial ?? courseFormState(spec), requiredLanguages, "edit"));
+    // 冲突重开会显式传入合并后的草稿；普通读回只改变 spec，不重置输入。
+  }, [initial, specKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!specKey) return;
     setTab("body");
     setLang("zh");
     setTried(false);
-    // 换了编辑对象才重置；同一对象的 spec 引用变化不清掉已填内容。
-  }, [specKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    setRetryTouched(false);
+  }, [specKey]);
   const completed = useMemo(() => mapCourseLanguages(form, requiredLanguages, "submit"), [form, requiredLanguages]);
   const missing = useMemo(() => spec ? courseFormMissing(spec, completed) : [], [spec, completed]);
   if (!spec) return null;
   const rewardPrecisionError = courseRewardPrecisionError(form.reward);
   const rewardError = rewardPrecisionError ?? (missing.some(item => item.key === "reward") ? courseRewardRangeError(spec) : undefined);
   const set = (key: string, value: string) => setForm((current) => ({ ...current, [key]: value }));
-  const err = (key: string) => { const item = tried ? missing.find((row) => row.key === key) : undefined; return item ? (item.need ? `请填${item.text}` : item.text) : undefined; };
+  const err = (key: string) => { const item = tried || (key === "retries" && retryTouched) ? missing.find((row) => row.key === key) : undefined; return item ? (item.need ? `请填${item.text}` : item.text) : undefined; };
   const quizCount = Math.max(1, Number(form.quizCount || 1));
   const langMissing = (code: Lang) => courseCopyGroup(completed, code).values.some(value => !value);
   const required = requiredLanguages.includes(lang);
@@ -335,7 +397,10 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
     }));
   };
   const durations = DURATIONS.includes(form.duration) || !form.duration ? DURATIONS : [...DURATIONS, form.duration];
-  const blocked = rangeProblem ?? blockedText(missing);
+  // 改已有的草稿时没有改动不能保存（OP-18）；新建课程和新版本草稿不适用。
+  const unchanged = (spec.mode === "edit" || spec.mode === "version-edit")
+    && courseDiffRows(spec, form, requiredLanguages).every((row) => row.before === row.after);
+  const blocked = rangeProblem ?? blockedText(missing) ?? (unchanged ? "没有改动" : undefined);
   const save = () => onSave(form);
   return (
     <Drawer open={open} onClose={onClose} wide busy={busy} icon={GraduationCap} title={title} sub={sub}
@@ -400,7 +465,7 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
                   <NumberInput unit="分" min={1} max={100} value={form.passScore ?? ""} onChange={(event) => set("passScore", event.target.value)} />
                 </Field>
                 <Field label="最多重试次数" required hint="0–10 的整数" error={err("retries")}>
-                  <NumberInput unit="次" min={0} max={10} value={form.retries ?? ""} onChange={(event) => set("retries", event.target.value)} />
+                  <NumberInput unit="次" min={0} max={10} value={form.retries ?? ""} onChange={(event) => set("retries", event.target.value)} onBlur={() => setRetryTouched(true)} />
                 </Field>
               </div>
               {spec.mode !== "create" && (form.completionCond || form.rewardEvent) && <>
@@ -417,7 +482,7 @@ export function CourseEditor({ open, spec, initial, requiredLanguages, title, su
                   <Input value={form.slug ?? ""} readOnly={spec.mode !== "create"} onChange={(event) => set("slug", event.target.value)} />
                 </Field>
                 {versionMode && <Field label="版本号" required hint="v1、v2…" error={err("version")}>
-                  <Input value={form.version ?? ""} onChange={(event) => set("version", event.target.value)} />
+                  <Input value={form.version ?? ""} readOnly={spec.mode === "version-edit"} onChange={(event) => set("version", event.target.value)} />
                 </Field>}
                 <Field label="分类">
                   <Select aria-label="分类" value={form.category ?? ""} onChange={(value) => set("category", value)}

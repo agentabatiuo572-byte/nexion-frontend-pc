@@ -3,9 +3,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripComments } from "./lib/strip-comments.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), "utf8");
+const a6GrantDiffCount = "permDiff.added.length + permDiff.removed.length + menuDiff.added.length + menuDiff.removed.length";
 
 const required = [
   {
@@ -19,24 +21,103 @@ const required = [
       'kind: "version-authoring"',
       'kind: "destructive-reason"',
       "businessMissing.length === 0",
-      "至少一个授权变更",
       'data-proof="permission-diff-preview"',
     ],
   },
   {
-    // 2026-08-03:a1 细粒度授权矩阵已由 A6 服务端权威流程接管(a1 文案「在 A6 明确授权后再分配」),
-    // a1 保留改角色 + 服务端权限差异预览;permission-matrix kind 仍由上方 design-kit 条目守护存量能力。
+    // A1-A06: choose a role, preview its permission changes, then confirm.
     file: "app/components/domain-views/a-tabs/a1-accounts.tsx",
-    snippets: ['kind: "role-select"', "permissionDiff"],
+    snippets: [
+      "<RoleChangeModal key={",
+      "confirmRoleChange(roleTarget, picked)",
+      'openOperation({ kind: "role", account: op, picked }',
+      'data-proof="role-perm-diff-confirm"',
+      "permissionDiff",
+    ],
   },
   {
-    // 2026-08-04 对抗验收增补:授权真面在 A6,守结构化授权链路(纯文本授权禁令随 a1 编辑面退役由此接棒)。
+    file: "app/components/domain-views/a-tabs/a1-account-views.tsx",
+    snippets: [
+      "const changed = picked !== account.role",
+      "value={picked} onChange={setPicked}",
+      "onNext(picked)",
+      'data-proof="role-perm-diff"',
+    ],
+  },
+  {
+    // A6-A08: structured permission and menu changes go through confirmation and the grants endpoint.
     file: "app/components/domain-views/a-tabs/a6-roles.tsx",
-    snippets: ["proposeA6RoleGrants"],
+    label: "A6 授权确认（含恢复草稿无改动禁用）",
+    snippets: [
+      "<GrantsEditorDrawer detail={detail}",
+      "expectedPermissionCodes: detail.permissionCodes, expectedMenuIds: detail.menuIds,",
+      'openGrants({ kind: "a6-grants", role: detail, input: grantsEditor.input',
+      "const d = original.role, payload = original.input,",
+      "const permDiff = setDiff(d.permissionCodes, payload.permissionCodes);",
+      "const menuDiff = setDiff(d.menuIds, payload.menuIds);",
+      `const nothing = ${a6GrantDiffCount} === 0;`,
+      "openGrants(next, undefined, original.role, record);",
+      /blockedReason:\s*\(draft\s*\|\|\s*previousRole\)\s*&&\s*nothing\s*\?\s*"[^"]+"\s*:\s*undefined,/,
+      "<OperationConfirmModal briefKind={confirmReq.briefKind}",
+      "blockedReason={confirmReq.blockedReason ?? (!recoveryRecord ? readReason : undefined)}",
+      "if (view.blockedReason) throw new Error(view.blockedReason);",
+      "await confirmReq.run(reason)",
+      "await commands.send(record, retry)",
+    ],
+  },
+  {
+    // OP-18 / ST-55 / RT-013: both groups must be compared to the current grants.
+    file: "app/components/domain-views/a-tabs/a6-grants.tsx",
+    label: "A6「核对并提交」无改动禁用",
+    snippets: [
+      "const permSet = useMemo(() => new Set(input.permissionCodes), [input.permissionCodes]);",
+      "const menuSet = useMemo(() => new Set(input.menuIds), [input.menuIds]);",
+      "const permDiff = setDiff(input.expectedPermissionCodes, input.permissionCodes);",
+      "const menuDiff = setDiff(input.expectedMenuIds, input.menuIds);",
+      /const was = new Set\(before\);\s*const now = new Set\(after\);\s*return \{ added: after\.filter\(\(item\) => !was\.has\(item\)\), removed: before\.filter\(\(item\) => !now\.has\(item\)\) \};/,
+      `const changed = ${a6GrantDiffCount} > 0;`,
+      /primary=\{<Button\s+[^{}>]*\bdisabledReason=\{conflict\s*\?\s*conflict\.message\s*:\s*submissionProblem\s*\?\s*displayAdminError\(new Error\(submissionProblem\)\)\s*:\s*!changed\s*\?\s*"[^"]+"\s*:\s*undefined\}\s+onClick=\{onSubmit\}>核对并提交<\/Button>\}/,
+    ],
+  },
+  {
+    file: "lib/admin/a6a7-mutations.ts",
+    snippets: ['case "a6-grants": return { path: `/roles/${original.role.id}/grants`, method: "PUT"'],
+  },
+  {
+    // E1-A14: the live catalog's delete entry opens the destructive confirmation.
+    file: "app/components/domain-views/e-tabs/e1-catalog.tsx",
+    snippets: ["afterMenu(() => ctx.delSku(s.id, s.name))"],
+  },
+  {
+    file: "app/components/domain-views/e-tabs/e1-page.tsx",
+    snippets: [
+      /delSku: \(id, name\) => openConfirm\(\{[^\n]+op: "sku-delete"[^\n]+businessForm: \{ kind: "destructive-reason"/,
+      "<E1Catalog ctx={ctx}",
+      "<OperationConfirmModal action={mc.name}",
+      "businessForm={mc.businessForm",
+      "reasonMin={8} reasonMax={200}",
+      "await confirm(...args)",
+    ],
   },
   {
     file: "app/components/domain-views/e-view.tsx",
-    snippets: ['op: "sku-delete"', 'op: "task-down"', 'kind: "destructive-reason"'],
+    snippets: ['tab === "E1" ? <E1Area />', 'tab === "E2" && <E2Tasks ctx={ctx}'],
+  },
+  {
+    file: "app/components/domain-views/e-tabs/hosting-centers.tsx",
+    snippets: ["<E1Page onOpenHosting="],
+  },
+  {
+    // Legacy catalog deletion was retired (E2-BE-02 / I210). DEVICE task disable has its own impact gate.
+    file: "app/components/domain-views/e-tabs/e2-tasks.tsx",
+    snippets: [
+      'onClick={() => open("status", false)}',
+      'if (kind === "status" && !enabled) void readImpact(target)',
+      "!dialog.enabled && (!impact || impactLoading || impactError)",
+      "disabledReason={formBlock}",
+      "impact.productsLosingAllTasks",
+      '<Field label="操作理由" required',
+    ],
   },
   {
     // 2026-08-03 追平 I 域重写:草稿字段 camelCase 化并补越南语(draft.zh → draftZh 等)。
@@ -44,9 +125,30 @@ const required = [
     snippets: ['kind: "copy-edit"', "draftZh", "draftEn", "draftVi", "draftAudience", "draftTrafficSplit", "draftNote"],
   },
   {
-    // 2026-08-03:campaign-edit 弹窗演化为 Drawer + usePropose(A2 pending 票)+ 后端 /content/campaigns,改锚新链路。
+    // I3-A07: cap adjustment remains a numeric edit backed by an A2 proposal.
     file: "app/components/domain-views/i-tabs/i3-campaign.tsx",
-    snippets: ["usePropose", "/content/campaigns", "scheduledAt", "budget", "liveCampaign"],
+    snippets: [
+      "const data = content.campaigns",
+      "<CampaignFormDrawer",
+      "actions.updateI3CampaignDraft(editing.id, payload, editing.revision, reason,",
+      "scheduledAt", "budget", "liveCampaign",
+      "onClick={() => adjustCap(tier, cap)}",
+      "const adjustCap = (tier: TierK, cap: string, restored?: I3CapCommand) => openActionConfirm(",
+      /edit: \{\s*kind: "number",[^}]+min: 1,\s*max: 10000,/,
+      "const ticket = await proposeI3Cap(tier, cap, v, reason,",
+    ],
+  },
+  {
+    file: "lib/admin/i-client.ts",
+    snippets: ['apiRequest<unknown>("/campaigns/overview")'],
+  },
+  {
+    file: "lib/admin/i3-cap-commands.ts",
+    snippets: [
+      'findHighOp("i3_cap_adjust")',
+      "await send(original, false)",
+      "await createA2OperationProposal(original.request, original.commandKey, true)",
+    ],
   },
   {
     // 2026-08-03 追平披露中心重写:草稿对象改 draftDisclosure/draftEditor,字段名去 draft. 前缀。
@@ -54,9 +156,39 @@ const required = [
     snippets: ['data-business-form="version-authoring"', "VersionEditor", "effectiveDate", "requiresReack", "languageScope"],
   },
   {
-    // 2026-08-03 追平 I6 重写:多语字段 camelCase 化(.title.zh → titleZh),教程草稿归 tutorial 动作区,发布态字段保名。
+    // I6 copy and course edits use structured editors, followed by the shared confirmation.
     file: "app/components/domain-views/i-tabs/i6-i18n.tsx",
-    snippets: ['kind: "localized-copy"', 'kind: "course-authoring"', "titleZh", "bodyEn", "tutorial", ".duration", "publishState"],
+    snippets: [
+      "copyFormMissing(sm.placeholders ?? [], copyEditor, requiredLanguages)",
+      "fixIntegrity(copyEditor.issue, copyEditor) : editKeyDraft(copyEditor)",
+      /const editKeyDraft[^\n]+\n\s+confirmI6\(`message:/,
+      "actions.saveI6LocalizedDraft(",
+      "actions.fixI6Integrity(",
+      "<CourseEditor rangeProblem={",
+      "onSave={(form) => courseEditor?.save(form, requiredLanguages)}",
+      /save: \(form\) => confirmI6\(`course:/,
+      "actions.createI6Course(",
+      "actions.updateI7CourseDraft(",
+      "actions.createI7CourseVersion(",
+      "actions.updateI7CourseVersion(",
+      "openActionConfirm(confirmation)",
+      'publishState: "draft"',
+    ],
+  },
+  {
+    file: "app/components/domain-views/i-tabs/i6-parts.tsx",
+    snippets: [
+      "placeholders.forEach((ph) =>",
+      "courseFormMissing(spec, completed)",
+      "const save = () => onSave(form)",
+      'value={form[`title${F}`]',
+      'value={form[`body${F}`]',
+      'value={form.duration ?? ""}',
+    ],
+  },
+  {
+    file: "app/components/domain-views/i-view.tsx",
+    snippets: ["<I3Campaign key={scopeKey}", "<I6I18n key={scopeKey}", "const succeeded = await mc.run(reason, newValue, businessValue)"],
   },
 ];
 
@@ -69,19 +201,26 @@ const forbidden = [
   { file: "app/components/domain-views/i-tabs/i6-i18n.tsx", pattern: /newCrs\s*=\s*\(\)\s*=>\s*\n\s*openConfirm/, reason: "course create must use businessForm" },
   { file: "app/components/domain-views/e-view.tsx", pattern: /const delSku\s*=\s*async[\s\S]{0,260}confirm\(/, reason: "SKU delete must use operation modal with destructive-reason" },
   { file: "app/components/domain-views/e-view.tsx", pattern: /const delTask\s*=\s*async[\s\S]{0,260}confirm\(/, reason: "task down must use operation modal with destructive-reason" },
+  { file: "app/components/domain-views/e-tabs/e2-tasks.tsx", codeOnly: true, pattern: /\bctx\.delTask\s*\(/, reason: "E2 retired catalog delete cannot be mounted" },
+  { file: "app/components/domain-views/e-view.tsx", codeOnly: true, pattern: /\bconst\s+delTask\s*=|\bop\s*:\s*["']task-down["']/, reason: "E2 retired catalog delete cannot open a confirmation" },
+  { file: "app/components/domain-views/e-view.tsx", codeOnly: true, pattern: /\bfindHighOp\(\s*["']e2_task_delete["']\s*\)|\bop\s*:\s*["']e2_task_delete["']/, reason: "E2 retired catalog delete cannot send a write command" },
 ];
 
 const failures = [];
 
 for (const item of required) {
-  const content = read(item.file);
+  const content = stripComments(read(item.file));
   for (const snippet of item.snippets) {
-    if (!content.includes(snippet)) failures.push({ file: item.file, reason: `missing required snippet: ${snippet}` });
+    if (!(typeof snippet === "string" ? content.includes(snippet) : snippet.test(content))) {
+      const prefix = item.label ? `${item.label}: ` : "";
+      failures.push({ file: item.file, reason: `${prefix}missing required snippet: ${snippet}` });
+    }
   }
 }
 
 for (const item of forbidden) {
-  const content = read(item.file);
+  const source = read(item.file);
+  const content = item.codeOnly ? stripComments(source) : source;
   if (item.pattern.test(content)) failures.push({ file: item.file, reason: item.reason });
 }
 

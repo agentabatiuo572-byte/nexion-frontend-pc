@@ -7,8 +7,9 @@ import { newA7IdempotencyKey, type A7MenuCreateInput, type A7MenuTreeNode, type 
 import type { A8Permission } from "./a8-client";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session";
 import { guardedFetch } from "./error-messages";
-import { explicitRejectionCode, isExplicitRejection } from "./explicit-rejection";
+import { explicitRejectionCode } from "./explicit-rejection";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, OutcomeUnknownError } from "./outcome-classification";
+import { isPermissionDenied } from "./operation-confirm-error";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, type PendingMutationRecord } from "./pending-mutation-store";
 import { normalizeA6Detail, normalizeA8Permission } from "./rbac-contracts";
 import { useAdminAuth } from "../store/admin-auth";
@@ -28,6 +29,12 @@ export type A7Original =
   | { kind: "a7-update"; node: A7MenuTreeNode; input: A7MenuUpdateInput; parent?: A7MenuTreeNode }
   | { kind: "a7-delete"; node: A7MenuTreeNode; parent?: A7MenuTreeNode };
 type Original = A6Original | A7Original;
+export function a7RequiresSuperAdmin(original: Original) {
+  if (original.kind === "a7-create") return !original.input.parentCode?.trim();
+  if (original.kind === "a7-update") return original.node.parentId == null;
+  return original.kind === "a7-delete";
+}
+
 export type RbacTicket = Pick<A2OperationRow, "id" | "action" | "obj" | "mine" | "operationCode" | "status">;
 export type RbacCommand = PendingMutationRecord & {
   actorId: number; original: Original; body: string; reason: string; operator: string; name: string; change: string;
@@ -128,12 +135,26 @@ function validRecord(record: RbacCommand) {
 const a6Commands = createPendingMutationStore<RbacCommand>({ storageKey: "nexion-admin-a6-pending-commands-v1", retainExpiredRecords: true, isValidRecord: validRecord });
 const a7Commands = createPendingMutationStore<RbacCommand>({ storageKey: "nexion-admin-a7-pending-commands-v1", retainExpiredRecords: true, isValidRecord: validRecord });
 
+function replayRejectionCode(error: unknown) {
+  const code = explicitRejectionCode(error);
+  return code && !/^REASON_TOO_SHORT_MIN_[1-9][0-9]*$/.test(code) ? code : undefined;
+}
+
+export const a7Recovery = createPendingRecovery(a7Commands, {
+  capability: () => "receipt",
+  explicitRejectionCode: replayRejectionCode,
+  canReplay: record => {
+    const actor = currentRecoveryActor(record.actorId);
+    return !!actor && actor.authorities.includes("platform_a7_read") && actor.authorities.includes("platform_a7_write")
+      && (!a7RequiresSuperAdmin(record.original) || actor.role === "super" || actor.role === "superadmin")
+      && !record.directRejection && !record.verifiedNotExecuted;
+  },
+});
+
 export const a6Recovery = createPendingRecovery(a6Commands, {
   capability: () => "receipt",
-  explicitRejectionCode: error => {
-    const code = explicitRejectionCode(error);
-    return code && !/^REASON_TOO_SHORT_MIN_[1-9][0-9]*$/.test(code) ? code : undefined;
-  },
+  explicitRejectionCode: replayRejectionCode,
+  hasApproval: record => !!(record.ticket || record.receipt),
   canReplay: record => {
     const rights = currentRecoveryActor(record.actorId)?.authorities ?? [];
     return !record.verifiedNotExecuted && !record.ticket && !record.receipt && !record.directRejection && rights.includes("platform_a6_read")
@@ -193,7 +214,7 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
   const requireOriginalActor = (record: RbacCommand, writing = false) => {
     const auth = useAdminAuth.getState(), session = auth.session;
     if (!auth.isAuthenticated || auth.logoutPending || auth.logoutUnknown || !session || session.passwordChangeRequired || session.adminId !== record.actorId) throw new Error("RBAC_SESSION_CHANGED");
-    if (writing && !session.authorities.includes(rbacAuthority(record.original))) throw new Error("RBAC_OPERATION_FORBIDDEN");
+    if (writing && !session.authorities.includes(rbacAuthority(record.original))) throw new Error("RBAC_RECOVERY_FORBIDDEN");
   };
   const queryProposal = async (record: RbacCommand) => {
     requireOriginalActor(record);
@@ -252,12 +273,13 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
     if (!current || !commands.isDurablyStored(record.fingerprint, record.commandKey)) throw new Error(retry ? "RBAC_ORIGINAL_RETRY_STORAGE_FAILED" : "RBAC_ORIGINAL_STORAGE_FAILED");
     commands.remember(record.fingerprint, record.commandKey, { ...current, proposalNotFound: false }); sync();
     const request = wire(record.original, record.reason, record.operator);
+    const unknownCode = domain === "a7" ? "A7_MUTATION_OUTCOME_UNKNOWN" : "RBAC_MUTATION_OUTCOME_UNKNOWN";
     try {
       const response = await guardedFetch(`/api/admin/platform${request.path}`, { method: request.method, body: record.body, cache: "no-store",
         signal: AbortSignal.timeout(12_000), headers: { "Content-Type": "application/json", "Idempotency-Key": record.commandKey } });
       const data: unknown = await response.json().catch(() => null);
       const result = object(data) ? data : null;
-      if (response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown") throw new OutcomeUnknownError("RBAC_MUTATION_OUTCOME_UNKNOWN");
+      if (response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() === "unknown") throw new OutcomeUnknownError(unknownCode);
       if (!response.ok || result?.code !== 0) {
         const reasonCode = typeof result?.message === "string" ? result.message : undefined;
         if (isAdminAuthFailure(response.status, reasonCode)) resetAdminSession();
@@ -292,18 +314,23 @@ export function useRbacCommands(domain: "a6" | "a7", actorId: number | undefined
       forget(record);
       return { kind: "direct" as const, roleId };
     } catch (error) {
+      // A permission refusal on replay says nothing about the original operation.
+      if (retry && isPermissionDenied(error)) throw error;
       const failure = error as { status?: number; apiCode?: number; reasonCode?: string };
       // Reason policy is checked before idempotency replay. A changed minimum cannot settle the original result.
-      const reasonRecheck = retry && /^REASON_TOO_SHORT_MIN_[1-9][0-9]*$/.test(failure.reasonCode ?? "");
-      const rejected = retry ? !reasonRecheck && isExplicitRejection(error)
+      const rejected = retry ? !!replayRejectionCode(error)
         : !isIdempotencyOutcomeOpen(failure.reasonCode) && isDeterministicRejection(failure.status ?? 0, failure.apiCode);
-      if (rejected) { if (!retry || domain !== "a6") forget(record); throw error; }
+      if (rejected) {
+        // The replay wrapper marks a retained record; only a first refusal can discard it here.
+        if (!retry) forget(record);
+        throw error;
+      }
       sync();
-      throw error instanceof OutcomeUnknownError ? error : new OutcomeUnknownError("RBAC_MUTATION_OUTCOME_UNKNOWN", { cause: error });
+      throw error instanceof OutcomeUnknownError ? error : new OutcomeUnknownError(unknownCode, { cause: error });
     }
   };
-  const send = (record: RbacCommand, retry: boolean) => retry && domain === "a6"
-    ? a6Recovery.replay(record, original => sendOriginal(original, true)).finally(sync)
-    : sendOriginal(record, retry);
+  const send = (record: RbacCommand, retry: boolean) => retry
+    ? (domain === "a6" ? a6Recovery : a7Recovery).replay(record, original => sendOriginal(original, true)).finally(sync)
+    : sendOriginal(record, false);
   return { records, sync, saved, blocked, capture, send, queryProposal, queryReceipt, queryInvestigation, forget, observe, preserveDraft };
 }

@@ -176,13 +176,15 @@ export async function changeAdminPassword(currentPassword: string, newPassword: 
 
 function normalizeLoginPayload(payload: LoginPayload): LoginResult {
   if (!payload.session) throw new Error("ADMIN_SESSION_INVALID");
-  return {
+  const { role, roleCode, effectiveMenus, effectiveMenuNodes, menuCodes } = payload.session;
+  const result: LoginResult = {
     tokenType: payload.tokenType || "Bearer",
     session: {
       adminId: payload.session.adminId,
       username: payload.session.username,
       operator: payload.session.operator || payload.session.username,
       role: normalizeAdminRole(payload.session.roleCode || payload.session.role),
+      roleCode: payload.session.roleCode,
       authorities: payload.session.authorities ?? [],
       supportReadModes: normalizeSupportReadModes(payload.session.supportReadModes),
       menuCodes: normalizeEffectiveMenus(payload.session),
@@ -190,4 +192,11 @@ function normalizeLoginPayload(payload: LoginPayload): LoginResult {
       passwordChangeRequired: Boolean(payload.session.passwordChangeRequired),
     },
   };
+  // Before classic RBAC, the role-only DTO emitted "superadmin" for the account flag.
+  // Classic RBAC always sends roleCode and can also emit "superadmin" as a custom role's display alias.
+  const legacySuperAdmin = roleCode === undefined && effectiveMenus === undefined
+    && effectiveMenuNodes === undefined && menuCodes === undefined && role === "superadmin";
+  if ((result.session.role === "superadmin" || result.session.role === "super")
+    && roleCode !== "SUPER_ADMIN" && !legacySuperAdmin) result.session.role = "auditor";
+  return result;
 }

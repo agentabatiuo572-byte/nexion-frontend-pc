@@ -18,6 +18,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
+import { fQueryLine, type FQueryLine } from "./f-recovery-state";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5OriginalCommissionOverlaps, f5PendingCommissionOverlaps, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
@@ -29,7 +30,7 @@ import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams, type F5Tab } from "@/lib/admin/team-filter-url";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
 import { isPreviousMonthSalaryClaim } from "@/lib/admin/business-calendar-client";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { replayRejectedFact, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import {
@@ -112,6 +113,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const [maskingRevision, setMaskingRevision] = useState(0);
   const [exportMaskingRefreshing, setExportMaskingRefreshing] = useState(false);
   const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
+  const [queryErrors, setQueryErrors] = useState<Record<string, FQueryLine | undefined>>({});
   const canSelectExportMasking = !originalExport && isSuperadmin && !!maskingOwner
     && maskingOptions?.owner === maskingOwner && maskingOptions.selectable;
   const exportMaskingAvailable = useRef(canSelectExportMasking);
@@ -601,9 +603,15 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     });
   };
 
+  /** 查询原操作没成功：原因留在这一行，下次查询前清掉（OP-82、ST-57）。 */
+  const queryOriginal = (record: F5Recovery) => {
+    const key = record.original.commandKey;
+    setQueryErrors(all => ({ ...all, [key]: undefined }));
+    void ctx.recoverF5(record, "query").catch(error => setQueryErrors(all => ({ ...all, [key]: fQueryLine(error) })));
+  };
   const openOriginal = (record: F5Recovery) => {
     const saved = record.original.f5Snapshot;
-    if (!saved) { void ctx.recoverF5(record, "query").catch(error => ctx.toast(displayAdminError(error))); return; }
+    if (!saved) { queryOriginal(record); return; }
     if (["freeze", "unlock", "unfreeze"].includes(saved.action)) dispose(saved.action as "freeze" | "unlock" | "unfreeze", saved.row!, record);
     else if (saved.action === "reverse") reverse(saved.row!, record);
     else if (saved.action === "suspend") suspend(saved.row!, record);
@@ -628,12 +636,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
           : request ? `金额偏离 ${saved?.sigma ?? "—"} → ${request.commissionAnomalySigma}；层比例 ${saved?.ratio ?? "—"}% → ${request.layerRatioAnomalyPct}%` : "原操作没存完整，只能查询原操作。";
     return { key: original.commandKey,
       name: saved?.name ?? spec?.action ?? (record.kind === "anomaly" ? "调整异常预警标准" : "奖励处置"),
-      change: `${change}${!ticket && record.kind === "proposal" && record.original.received ? " · 原申请建过单，批没批准还没查到" : ""}`,
+      // 查询说明已写「原申请建过单」时，变更里不再说一遍（VS-105）。
+      change: `${change}${!ticket && record.kind === "proposal" && record.original.received && !queryErrors[original.commandKey]?.text.includes("原申请建过单") ? " · 原申请建过单，批没批准还没查到" : ""}`,
       submittedAt: original.createdAt,
       state: ticket?.status === "pending" ? "pending" : isRetryExpired(original) ? "expired" : "unknown",
       direct: record.kind === "anomaly",
+      error: queryErrors[original.commandKey],
       actions: <>
-        <Button size="sm" onClick={() => { if (saved && !ticket) openOriginal(record); else void ctx.recoverF5(record, "query").catch(error => ctx.toast(displayAdminError(error))); }}>查询原操作</Button>
+        <Button size="sm" onClick={() => { if (saved && !ticket) openOriginal(record); else queryOriginal(record); }}>查询原操作</Button>
         {retryable && <Button size="sm" onClick={() => openOriginal(record)}>按原操作重试</Button>}
         {original.replayRejection
           && <FReleaseButton label={saved?.name ?? spec?.action ?? "奖励处置"} toast={ctx.toast} onRelease={() => ctx.recoverF5(record, "release")} />}
@@ -651,7 +661,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}
       {originalExport.replayRejection && <FReleaseButton label="导出筛选结果" toast={ctx.toast} onRelease={async () => {
-        if (!f5ExportRecovery.releaseRejectedReplay(originalExport)) throw new Error("PENDING_REPLAY_BLOCKED");
+        if (!f5ExportRecovery.releaseRejectedReplay(originalExport)) throw new Error("PENDING_RELEASE_BLOCKED");
         refreshExport(value => value + 1);
       }} />}
     </>,
@@ -732,7 +742,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         const notes: string[] = [];
         reads.forEach((read, index) => {
           const id = ids[index];
-          if (read.status === "rejected") notes.push(`${id} · 读取失败：${displayAdminError(read.reason)}`);
+          if (read.status === "rejected") notes.push(`${id} · 读取失败：${displayAdminReadError(read.reason)}`);
           else if (read.value.status === "not-found") notes.push(`${id} · 找不到原奖励记录`);
           else rows.push(read.value.event);
         });

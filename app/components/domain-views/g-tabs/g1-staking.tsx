@@ -6,7 +6,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 /**
  * G1 质押产品配置（改版）— 退役产品的原档位与历史仓位只读查询，数据来自后端业务表。
- * 唯一的业务请求是 GET /api/admin/market/staking（挂载读一次、「刷新」「重新读取」重读），本页没有写操作。
+ * 概览只请求 GET /api/admin/market/staking（挂载读一次、「刷新」「重新读取」重读），本页没有写操作。
  * 版面：结论（还有没有没结清的历史仓位）→ 四个数 → 四档历史产品卡 → 历史仓位（三段状态带选一种状态 + 一张表，点行看仓位详情）。没有任何要处理的事时收短：不出四个 0，空块一行写完。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";

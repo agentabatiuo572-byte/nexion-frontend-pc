@@ -49,7 +49,7 @@ import { fetchH4WheelDailyUsage, type H4WheelDailyUsage } from "@/lib/admin/h4-d
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useUI } from "@/lib/store/ui";
 import { HI_WHEEL_SCOPE, hiEventScope, hiRewardProposal, pendingHIRewardCommand } from "@/lib/admin/hi-reward-commands";
-import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isDeletableQuestEvent } from "@/lib/admin/activity-delete";
 import { H4_EVENT_RULE_CODES, type EventRuleView } from "@/lib/admin/event-rules-client";
@@ -397,6 +397,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   // 已建成、等别人批的 H4 审批单只在审批中心里；这里读一次，好让运营在本页看到哪项在等批。
   const [h4Approvals, setH4Approvals] = useState<A2OperationRow[] | "error" | null>(null);
   const [lookupKey, setLookupKey] = useState("");
+  /** 原操作已被拒绝或未执行、却接不回编辑的（多是没有修改权限）：这一行留着终态和原因，点「知道了」才收起（OP-81、ST-57）。 */
+  const [heldRejections, setHeldRejections] = useState<ReadonlySet<string>>(() => new Set());
   /** 被「别人先改过」拒绝后，页面已重读；这条提醒留到运营关掉或下次提交。只决定显示。 */
   const [stale, setStale] = useState<string | null>(null);
   const [rules, setRules] = useState<EventRuleView[] | null>(null);
@@ -1353,6 +1355,15 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       await readOutcome(command, ticket);
     });
   };
+  /** 回执说明原操作没生效：先写终态和「没有提交」，认得出的拒绝原因经展示边界写上（TX-13），认不出的原文不上屏。 */
+  const rejectionText = (rejection: PendingConfirmRejected, readOnly: boolean) => {
+    const code = rejection.reasonCode;
+    if (!code) return displayAdminError(rejection);
+    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作员修改，本次未覆盖。"
+      : readOnly && code === "RAFFLE_CONFIG_STALE" ? "这一期的配置已变化。"
+      : ADMIN_ERROR_MESSAGES[code] ? displayAdminError(rejection) : "";
+    return `原操作已被拒绝，你填的内容没有提交。${cause ? `原因：${cause}` : ""}`;
+  };
   const lookupOriginal = async (record: H4Command) => {
     const result = record.rejectedReceipt ? { receipt: record.rejectedReceipt } : await queryH4Command(record, true, true);
     if (!result) return;
@@ -1405,7 +1416,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       const restore = await opener(record, cause);
       if (anotherConfirmOpen(record)) return;
       if (!restore) {
-        if (closeRetry()) toast(cause.message, "warn");
+        closeRecovery(record);
+        setHeldRejections(keys => new Set(keys).add(record.commandKey));
         return;
       }
       closeRecovery(record);
@@ -1521,6 +1533,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         const pending = pendingTicket(record);
         const terminal = record.approvalTicket && record.approvalTicket.status !== "pending";
         const rejection = record.rejectedReceipt && h4ReceiptRejection(record.rejectedReceipt);
+        // 玩法和抽奖的拒绝要回到编辑才能接着改：没有修改权限的人点「继续处理」也接不上，只给「知道了」。
+        const held = !!rejection && !media && (heldRejections.has(record.commandKey) || h4CommandResource(record.scope) !== "overview" && !canModuleWrite);
         const state = h4CommandLookupState(record);
         const lookup = state === "PROCESSING" || state === "NOT_FOUND" ? unsettledLookupStatus(state, expired)
           : state === "FAILED" ? { tone: "neutral" as const, label: "记为失败", line: "系统记录这次失败了，到操作记录与审批核对后再决定要不要重新发起。" }
@@ -1530,7 +1544,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           <span className="h4-pending-when">提交于 <ListTime value={record.createdAt} /></span>
           {record.approvalTicket ? <StatusTag tone={pending ? "warn" : "done"}>{h4TicketResult(record.approvalTicket)}</StatusTag> : pending ? pendingTag(subject) : rejection ? <StatusTag tone="warn">{record.rejectedReceipt?.state === "REJECTED" ? "已拒绝" : "未执行"}</StatusTag> : record.replayRejection ? rejectedTag() : lookup ? <StatusTag tone={lookup.tone}>{lookup.label}</StatusTag> : expired ? expiredTag() : media ? <StatusTag tone="warn">结果未知</StatusTag> : unknownTag("proposal" in record.request ? "approval" : "direct")}
           <span className="h4-pending-actions">
-            {!media && <Button size="sm" disabledReason={lookupKey ? "正在查询" : undefined} loading={lookupKey === record.commandKey} onClick={() => terminal ? void refreshSavedCommands([record], record.approvalTicket?.status === "approved") : void lookupH4Command(record)}>{terminal ? "重新读取" : rejection ? "继续处理" : "查询原操作"}</Button>}
+            {held ? <Button size="sm" variant="ghost" onClick={() => { settleH4RejectedCommand(record); setHeldRejections(keys => { const next = new Set(keys); next.delete(record.commandKey); return next; }); }}>知道了</Button>
+              : !media && <Button size="sm" disabledReason={lookupKey ? "正在查询" : undefined} loading={lookupKey === record.commandKey} onClick={() => terminal ? void refreshSavedCommands([record], record.approvalTicket?.status === "approved") : void lookupH4Command(record)}>{terminal ? "重新读取" : rejection ? "继续处理" : "查询原操作"}</Button>}
             {!expired && !record.acknowledged && !rejection && (media ? <>
               <Button size="sm" disabledReason={retryBlocked} loading={lookupKey === record.commandKey} onClick={() => void retryUpload(record)}>按原操作重试</Button>
               <span className="h4-pending-change">重新发送同一个文件，不会重复保存。</span>
@@ -1540,7 +1555,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               getSnapshot: () => h4ReleaseSnapshot(record), release: () => releaseH4RejectedReplay(record),
             })} />}
           </span>
-          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection?.message ?? (record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line)}</span>}
+          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection, held && !canModuleWrite)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
         </li>;
       })}

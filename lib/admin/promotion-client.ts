@@ -73,7 +73,7 @@ export class PromotionApiError extends Error {
     super(message); this.name = 'PromotionApiError'; this.status = status; this.apiCode = apiCode; this.fieldErrors = fieldErrors;
   }
 }
-export function promotionErrorMessage(code: string | undefined, status = 0): string {
+export function promotionErrorMessage(code: string | undefined, status = 0, path?: string): string {
   const key = code && /^[A-Z][A-Z0-9_]*$/.test(code) ? code : undefined;
   if (status === 403) return '当前账户没有此操作权限，请返回或联系有权限的审核人员。';
   if (status === 503) return '活动服务暂时不可用，请稍后重试。';
@@ -85,6 +85,7 @@ export function promotionErrorMessage(code: string | undefined, status = 0): str
   if (key?.includes('REVISION') || key?.includes('VERSION_CONFLICT')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
   if (key === 'PROMOTION_RULE_IDENTITY_IMMUTABLE' || key === 'PROMOTION_REWARD_IDENTITY_IMMUTABLE') return '已有购买规则或奖励身份不能直接更换；请刷新草稿，移除原规则后添加新设备。历史累计仍保留。';
   if (key === 'PROMOTION_RULE_REPLACEMENT_RESETS_HISTORY') return '该设备已有历史规则，不能用新规则重置累计；请沿用原规则修改其他配置。';
+  if (key === 'PROMOTION_MAKER_CHECKER_REQUIRED' && path?.startsWith('/promotions/')) return formatAdminApiError(key, '');
   if (key?.includes('MAKER_CHECKER') || key?.includes('SAME_ACTOR')) return '此版本需要由另一名有权限的人员审核。';
   if (key?.includes('FIELD_INVALID')) return '部分配置尚未填写完整或格式不正确，请检查下方字段说明。';
   if (key?.includes('CONCURRENT_CHANGE')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
@@ -100,6 +101,20 @@ export function promotionFieldLabel(path: string): string {
   const parts=path.split(/[.:[\]]/).filter(Boolean);
   return [...new Set(parts.map(p=>labels[p]).filter(Boolean))].join(' / ') || '当前配置（请逐步核对必填项）';
 }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+function isOptionalAdminIdentity(value: unknown): boolean {
+  return value == null || isRecord(value)
+    && typeof value.id === 'number' && Number.isSafeInteger(value.id) && value.id > 0
+    && (value.displayName === null || typeof value.displayName === 'string')
+    && (value.username === null || typeof value.username === 'string');
+}
+function validateVersionActors(version: unknown) {
+  if (!isRecord(version) || !isOptionalAdminIdentity(version.approvedByAdmin) || !isOptionalAdminIdentity(version.publishedByAdmin)) {
+    throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+  }
+}
 export async function promotionRead<T>(path: string, query?: Record<string,string|number|undefined|null>, init?: RequestInit): Promise<T> {
   const params = new URLSearchParams();
   Object.entries(query || {}).forEach(([key,value]) => { if (value !== undefined && value !== null && value !== '') params.set(key,String(value)); });
@@ -110,15 +125,14 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
     // Unreadable responses cannot prove whether a write committed.
     const field = /^PROMOTION_FIELD_INVALID:(\$\..+)$/.exec(body?.message ?? '')?.[1];
     const fieldErrors = body?.data?.fieldErrors ?? (field ? [{ field, reason: 'PROMOTION_FIELD_INVALID' }] : undefined);
-    const error = new PromotionApiError(promotionErrorMessage(field ? 'PROMOTION_FIELD_INVALID' : body?.message,response.status), body ? response.status : 0, body?.code, fieldErrors, body?.message);
+    const error = new PromotionApiError(promotionErrorMessage(field ? 'PROMOTION_FIELD_INVALID' : body?.message, response.status, path), body ? response.status : 0, body?.code, fieldErrors, body?.message);
     error.unknownOutcome = unknown; error.bodyUnreadable = body === null;
     throw error;
   }
+  if (init?.method && init.method !== 'GET') return body.data;
+  const data: unknown = body.data;
   // Older admin policy projections can omit the approver identity and refund execution facts.
-  if ((!init?.method || init.method === 'GET') && (path === '/promotion-policies' || /^\/promotion-policies\/[^/]+\/versions\/[0-9]+$/.test(path))) {
-    const isRecord = (value: unknown): value is Record<string, unknown> =>
-      value !== null && typeof value === 'object' && !Array.isArray(value);
-    const data: unknown = body.data;
+  if (path === '/promotion-policies' || /^\/promotion-policies\/[^/]+\/versions\/[0-9]+$/.test(path)) {
     const rows = path === '/promotion-policies' && isRecord(data) && Array.isArray(data.items) ? data.items : [data];
     for (const row of rows) {
       if (!isRecord(row)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
@@ -135,14 +149,15 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
         || typeof execution.unknownEvidence !== 'string')) {
         throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
       }
-      const identity = row.approvedByAdmin;
-      if (identity === undefined || identity === null) continue;
-      if (typeof identity !== 'object' || Array.isArray(identity)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
-      const admin = identity as Record<string, unknown>;
-      if (!Number.isSafeInteger(admin.id) || Number(admin.id) < 1
-        || admin.displayName !== null && typeof admin.displayName !== 'string'
-        || admin.username !== null && typeof admin.username !== 'string') throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+      if (!isOptionalAdminIdentity(row.approvedByAdmin)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
     }
+  } else if (/^\/promotions\/[^/]+\/versions$/.test(path)) {
+    if (!isRecord(data) || !Array.isArray(data.items)) throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+    for (const version of data.items) validateVersionActors(version);
+  } else if (/^\/promotions\/[^/]+\/versions\/[0-9]+$/.test(path)) {
+    validateVersionActors(data);
+  } else if (/^\/promotions\/[^/]+$/.test(path) && isRecord(data) && data.current != null) {
+    validateVersionActors(data.current);
   }
   return body.data;
 }

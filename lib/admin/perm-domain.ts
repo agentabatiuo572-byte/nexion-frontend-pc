@@ -46,6 +46,8 @@ const FALLBACK_DOMAIN: NavDomain = {
 /** 第二段(页面)无 console-nav L2 对应的显式 fallback。 */
 const PAGE_FALLBACK: Record<string, { id: string; name: string }> = {
   c1hub: { id: "C1HUB", name: "用户完整资料" },
+  // 业绩导出权限码（service_performance_*）守客服工作台和业绩榜的「导出业绩」，导出记录在客服工作台。
+  performance: { id: "M1", name: "客服工作台" },
 };
 
 /** 权限码 → 所属业务域(未识别返回兜底域)。 */

@@ -1711,7 +1711,7 @@
         "payout_pacing",
         "risk"
       ],
-      "querySurface": "查提现申请动作:原子扣余额 + 生成 id(WD-YYYYMMDD-seq)+ fee(FEAT-WD02:固定网络确认费 networkConfirmFeeUsd[网络],TRC20/BEP20 $1、ERC20 $5;NEX 抵扣用户自选默认关,开着才烧 min(userNex, ceil(费/0.40)))+ ETA(+24h)+ status=submitted。余额不足返 null。运营审核提现、防无限增发(Round 7 P0:未扣款曾致重复提交增发)。",
+      "querySurface": "查提现申请动作:原子扣余额 + 生成 id(WD-YYYYMMDD-seq)+ fee(FEAT-WD02:固定网络确认费 networkConfirmFeeUsd[网络],默认 TRC20/BEP20 $1、ERC20 $1;NEX 抵扣用户自选默认关,开着才烧 min(userNex, ceil(费/0.40)))+ ETA(+24h)+ status=submitted。余额不足返 null。运营审核提现、防无限增发(Round 7 P0:未扣款曾致重复提交增发)。",
       "crudActions": "运营审核/批准/驳回提现(reason-confirm 操作确认);目标态=放行→processing/sent 或驳回退款。服务端原子事务:扣余额+排队链上 tx+写账单+预留 fee。",
       "operationConfirm": true,
       "serverCanonical": "PRODUCTION: POST /api/withdrawals → server returns full withdrawal record (authoritative id/fee/ETA) in one atomic tx (debits balance + queues on-chain tx + writes bill + reserves fee). Fee from config, not hardcoded.",

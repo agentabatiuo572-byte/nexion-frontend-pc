@@ -4,6 +4,7 @@
  *
  * DiffList 多项修改。只列改了的项，其余收进一个折叠；某一项改了有风险，写在这一行下面（note），不另铺横幅。
  * 只有一行时写成一句「现在 → 改后」，没改就只写现在值；框的标题没写明是哪一项时（增删清单里的一款）传 named，一行也写出名称和后果。
+ * 原来没有、这次加上的行传 change: "added"，现在那一格写「新增」；这次去掉的传 "removed"，改后那一格写「移除」。这两种不画箭头，读屏读到的是文字（CP-48）。
  *
  * <DiffList rows={[
  *   { key: "window", label: "默认预测天数", before: "7 天", after: "30 天" },
@@ -45,6 +46,8 @@ export interface DiffRow {
   sub?: ReactNode;
   /** 折叠「其余」里显示的值，可以是分段内容；不传用 after。前后是否相同仍按 before、after 判断。 */
   display?: ReactNode;
+  /** 增删：added 在现在那一格写「新增」，removed 在改后那一格写「移除」，不画箭头。before、after 照旧传，改没改仍按它们判断。 */
+  change?: "added" | "removed";
 }
 
 export function DiffList({ rows, emptyNote, restTitle = "其余设置", named = false }: {
@@ -75,9 +78,9 @@ export function DiffList({ rows, emptyNote, restTitle = "其余设置", named = 
             return (
               <li key={row.key} className="rd-diff-row">
                 <span className="rd-diff-name">{row.label}</span>
-                <span className="rd-diff-before">{row.before}</span>
-                <span className="rd-diff-arrow">{row.before !== undefined && row.after !== undefined && <><ArrowRight size={14} aria-hidden /><span className="rd-sr-only">改为</span></>}</span>
-                <span className="rd-diff-after">{row.after}</span>
+                <span className="rd-diff-before">{row.change === "added" ? "新增" : row.before}</span>
+                <span className="rd-diff-arrow">{!row.change && row.before !== undefined && row.after !== undefined && <><ArrowRight size={14} aria-hidden /><span className="rd-sr-only">改为</span></>}</span>
+                <span className="rd-diff-after">{row.change === "removed" ? "移除" : row.after}</span>
                 {row.note && <span className="rd-diff-note" data-tone={row.tone ?? "warn"}><NoteIcon size={14} strokeWidth={1.9} aria-hidden /><span>{row.note}</span></span>}
                 {row.sub && <span className="rd-diff-sub">{row.sub}</span>}
               </li>

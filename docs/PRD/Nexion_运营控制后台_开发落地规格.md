@@ -809,7 +809,7 @@ BANKQR 出金参数由 v1 D7 持有，字段、默认值、合法域和权限以
 | review SLA / 到账时效（打款排队截止时间；App 提现进度页写成「预计处理时刻」，见 v1 D5 现行参数口径） | ≤2 工作日 / 48h | 1–5 工作日 / 1–168 小时(`payoutSlaHours`,D5 配置) | 实时 | D2 / D5 | D2 |
 | 提现日限额(次数) | 1 次/日 | 1–10 次/日 | 实时(新申请) | D5 | D5 |
 | 余额上限(可提比例) | 80% | 50%–100% | 实时 | D5 | D5 |
-| 网络确认费(`networkConfirmFeeUsd`,每笔固定) | TRC20 $1 / BEP20 $1 / ERC20 $5 | 各 0–25 USD,步进 0.5 | 仅新对象(在途不变) | D5 | D5 |
+| 网络确认费(`networkConfirmFeeUsd`,每笔固定) | TRC20 $1 / BEP20 $1 / ERC20 $1 | 各 0–25 USD,步进 0.5 | 仅新对象(在途不变) | D5 | D5 |
 | `withdrawCooldownDays` | 月1–7=30 / 月8=35 / 月9+=45 | 7–90d | Phase 派发 | **H1**(D5 只读) | D5 |
 | `complianceHoldEnabled` | 月8+=true | 是/否 | Phase 派发 | **H1**(D5 只读) | D5 |
 | BillType 口径 | 8 类(swap/topup/withdraw/earning/commission/refund/bonus/purchase) | 固定读分类；后续新增仍需 schema 治理 | 读投影生效；不回写历史账本 | D4 | D4；2026-10-09 用户裁定 #488 |

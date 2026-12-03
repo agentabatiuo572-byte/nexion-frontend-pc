@@ -1,6 +1,9 @@
 import { createPendingMutationStore, type PendingMutationRecord } from "./pending-mutation-store";
 import { isM4FaqCommand, type M4FaqCommand } from "./m4-faq-command";
 import { isM5Command, type M5Command } from "./m5-command";
+import type { MContentWriteRequest } from "./m-client";
+
+export type MSharedWriteRequest = MContentWriteRequest & { key: string; customerId: string | null };
 
 export interface MCommandRecord extends PendingMutationRecord {
   /** 本次提交的值:带 commandKey 的调用点靠它保证重试提交的仍是同一个值。 */
@@ -10,6 +13,8 @@ export interface MCommandRecord extends PendingMutationRecord {
   clientMessageId?: string;
   /** The exact normalized reason of a pending M3 end command survives refresh. */
   closeReason?: string;
+  /** The generated request, including the original wire reason, operator and version checks. */
+  sharedWrite?: MSharedWriteRequest;
   faq?: M4FaqCommand;
   m5?: M5Command;
 }

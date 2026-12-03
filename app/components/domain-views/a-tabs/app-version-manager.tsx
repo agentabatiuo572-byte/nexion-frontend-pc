@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bot, History, Layers3, PackageCheck, RefreshCw, Smartphone } from "lucide-react";
-import { BlockState, Button, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { BlockState, Button, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
-import { eligibleArtifacts, isSigningRelease, languages, livePolicies, platforms, requestUpdates, targetPolicies, type Action, type Language, type Platform, type PlatformUpdates, type Snapshot } from "@/lib/admin/app-updates-client";
+import { APP_VERSION_RETRY_READ_BLOCKED, APP_VERSION_WRITE_BLOCKED, canReplayAppVersionWrite, eligibleArtifacts, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, releaseAppVersionWrite, requestUpdates, sendAppVersionWrite, targetPolicies, useAppVersionWriteBusy, type Action, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Snapshot, type VersionWriteTargets } from "@/lib/admin/app-updates-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { AppVersionCommand, PolicyChanges, ReleaseChanges, actionNames, languageOptions } from "./app-version-command";
+import { toast } from "@/lib/store/ui";
+import { RecoveryPanel, TechInfo, recoveryTitle } from "../recovery-panel";
+import { APP_VERSION_RETRY_EXPLAIN, AppVersionCommand, PolicyChanges, ReleaseChanges, actionNames, appVersionOutcome, languageOptions, versionTargetName, versionTargetRule } from "./app-version-command";
 import { AppVersionApkUpload } from "./app-version-apk-upload";
 
 const stageNames = { idle: "无待办", draft: "草稿", pending: "待独立审批", approved: "已批准待发布" };
@@ -21,6 +23,22 @@ const platformKeys = Object.keys(platforms) as Platform[];
 function stage(state: Snapshot) {
   if (state.restoring) return `恢复策略 · ${stageNames[state.status]}`;
   return state.status === "idle" && state.live ? "已发布" : stageNames[state.status];
+}
+
+function recoveryTargetFacts(targets: VersionWriteTargets | undefined) {
+  if (!targets) return [];
+  if (Array.isArray(targets)) {
+    return targets.map(target => ({ key: target.updateType, name: versionTargetName(target), value: versionTargetRule(target) }));
+  }
+  return (["package", "resource"] as const).map(kind => {
+    const result = targets[kind];
+    const name = kind === "package" ? "官方整包" : "日常更新";
+    if (result.effect === "inactive") return { key: kind, name, value: "继续停用更新提示" };
+    const version = versionTargetName(result.target);
+    const value = result.effect === "stop" ? `${version} 的更新提示将停用`
+      : `${result.effect === "keep" ? "保留" : "恢复至"} ${version} · ${versionTargetRule(result.target)}`;
+    return { key: kind, name, value };
+  });
 }
 
 function Preview({ state, language }: { state: PlatformUpdates; language: Language }) {
@@ -84,7 +102,11 @@ function Preview({ state, language }: { state: PlatformUpdates; language: Langua
   </Panel>;
 }
 
-function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; onSaved: (value: PlatformUpdates) => void; refresh: () => void }) {
+function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlatformReadReady, onSaved, refresh }: {
+  state: PlatformUpdates; pending?: PendingAppVersionWrite; blockedReason?: string; replayReadBlock?: string;
+  isPlatformReadReady: (platform: Platform) => boolean;
+  onSaved: (value: PlatformUpdates) => void; refresh: () => void;
+}) {
   const [language, setLanguage] = useState<Language>("zh");
   const [action, setAction] = useState<Action | null>(null);
   const [allRecords, setAllRecords] = useState(false);
@@ -102,7 +124,7 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
   async function registered(artifactId: string) {
     const updated = await requestUpdates(state.platform);
     onSaved(updated);
-    if (updated.allowedActions.includes("save") && eligibleArtifacts(updated).some(artifact => artifact.artifactId === artifactId)) {
+    if (!pendingAppVersionWrite(state.platform) && updated.allowedActions.includes("save") && eligibleArtifacts(updated).some(artifact => artifact.artifactId === artifactId)) {
       setSelectedArtifact(artifactId);
       setAction("save");
     }
@@ -133,18 +155,18 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
           {state.requestReason && <p className="rd-note">申请理由 · {state.requestReason}</p>}
           {state.status === "pending" && !allowed.includes("approve") && <p className="rd-note">等待未参与本次编辑或提交的{state.autoPublishOnApproval ? "超管" : "有权管理员"}审核。</p>}
           {state.iosSigningUrl && <Facts><Fact k="超级签安装地址">{state.iosSigningUrl}</Fact></Facts>}
-          {allowed.includes("save") && state.apkUploadEnabled && <AppVersionApkUpload onRegistered={registered} />}
+          {allowed.includes("save") && state.apkUploadEnabled && <AppVersionApkUpload onRegistered={registered} blockedReason={blockedReason} />}
           {allowed.includes("save") && !available && !state.apkUploadEnabled && <Notice tone="warn" title="当前没有可用于新版本的已核实产物">请先完成该平台的构建和产物核实，再刷新版本记录。</Notice>}
           {actions.length > 0 && <div className="av-actions">{actions.map((key, index) =>
             <Button key={key} variant={index === 0 ? "primary" : "secondary"}
-              disabledReason={key === "save" && !available ? "没有可用产物" : undefined}
+              disabledReason={blockedReason ?? (key === "save" && !available ? "没有可用产物" : undefined)}
               onClick={() => setAction(key)}>{key === "save" ? (state.status === "draft" ? "编辑草稿" : "创建版本草稿")
                 : key === "publish" && state.androidPublishPush ? "发布并推送"
                   : key === "publish" && state.restoring ? "发布恢复策略" : actionNames[key]}</Button>)}</div>}
         </div>
       </Panel>
       <Panel title="发布记录" icon={History} sub={`${state.history.length} 条`}
-        actions={state.canRestore && allowed.includes("restore") && <Button size="sm" onClick={() => setAction("restore")}>恢复上一策略</Button>}>
+        actions={state.canRestore && allowed.includes("restore") && <Button size="sm" disabledReason={blockedReason} onClick={() => setAction("restore")}>恢复上一策略</Button>}>
         <Timeline entries={history.map((item, index) => {
           const autoPublished = item.action === "approve" && item.before.candidate != null
             && item.after.livePackage?.releaseId === item.before.candidate.releaseId;
@@ -163,7 +185,8 @@ function VersionDetails({ state, onSaved, refresh }: { state: PlatformUpdates; o
         {state.history.length > 2 && <Button size="sm" variant="ghost" onClick={() => setAllRecords(!allRecords)}>{allRecords ? "收起记录" : "查看全部记录"}</Button>}
       </Panel>
     </div><Preview state={state} language={language} /></div>
-    {action && <AppVersionCommand state={state} action={action} language={language} selectedArtifact={selectedArtifact} onClose={closeAction}
+    {action && <AppVersionCommand state={state} action={action} pending={pending} language={language} selectedArtifact={selectedArtifact}
+      replayReadBlock={replayReadBlock} isPlatformReadReady={isPlatformReadReady} onClose={closeAction} onRebased={onSaved}
       onReload={() => { closeAction(); refresh(); }} onSaved={value => { closeAction(); onSaved(value); }} />}
   </>;
 }
@@ -176,23 +199,76 @@ export function AppVersionManager() {
   const [errors, setErrors] = useState<Partial<Record<Platform, string>>>({});
   const [reload, setReload] = useState(0);
   const [loading, setLoading] = useState(true);
+  const readReady = useRef<Set<Platform>>(new Set());
+  const [releasing, setReleasing] = useState<PendingAppVersionWrite>();
+  const [feedback, setFeedback] = useState<{ commandKey: string; message: string }>();
+  const busyByPlatform = {
+    android: useAppVersionWriteBusy(session?.adminId, "android"),
+    ios: useAppVersionWriteBusy(session?.adminId, "ios"),
+  };
+  const pendingByPlatform = { android: pendingAppVersionWrite("android"), ios: pendingAppVersionWrite("ios") };
+  const pending = pendingByPlatform[platform];
+  const busy = busyByPlatform[platform];
   useEffect(() => {
     if (!canRead) return;
     let active = true;
+    const ready = new Set<Platform>();
+    readReady.current = ready;
     setLoading(true); setErrors({}); setRecords({});
     void Promise.allSettled(platformKeys.map(key => requestUpdates(key))).then(results => {
-      if (!active) return;
+      if (!active || readReady.current !== ready) return;
       const data: typeof records = {}, failures: typeof errors = {};
       results.forEach((result, i) => {
-        if (result.status === "fulfilled") data[platformKeys[i]] = result.value;
-        else failures[platformKeys[i]] = displayAdminError(result.reason);
+        const key = platformKeys[i];
+        if (result.status === "fulfilled") {
+          data[key] = result.value;
+          ready.add(key);
+        } else failures[key] = displayAdminReadError(result.reason);
       });
-      setRecords(data); setErrors(failures); setLoading(false);
+      // Preserve a write response that arrived after this refresh cleared the old views.
+      setRecords(newer => ({ ...data, ...newer })); setErrors(failures); setLoading(false);
     });
     return () => { active = false; };
   }, [canRead, reload]);
-  const refresh = () => setReload(v => v + 1);
+  const refresh = () => {
+    readReady.current = new Set();
+    setLoading(true);
+    setReload(v => v + 1);
+  };
+  const isPlatformReadReady = (key: Platform) => readReady.current.has(key);
   const state = records[platform];
+  const canRetry = !!pending && canReplayAppVersionWrite(session, pending);
+  const replayReadBlock = loading ? "正在读取该平台的版本记录，请稍候。" : !isPlatformReadReady(platform) ? APP_VERSION_RETRY_READ_BLOCKED : undefined;
+  const targets = pending?.targets;
+  const targetFacts = recoveryTargetFacts(targets);
+  const targetSummary = targets === undefined ? "原目标版本未记录" : Array.isArray(targets)
+    ? targetFacts.map(({ name, value }) => `${name} · ${value}`).join("、") || "恢复后停止显示更新提示"
+    : `发布恢复策略后，${targetFacts.map(({ name, value }) => `${name} ${value}`).join("，")}`;
+  const onSaved = (value: PlatformUpdates) => setRecords(old => ({ ...old, [value.platform]: value }));
+  const blockedReason = pending ? APP_VERSION_WRITE_BLOCKED : busy ? "正在提交，请稍候。" : undefined;
+
+  async function retry(original: PendingAppVersionWrite) {
+    setFeedback(undefined);
+    try {
+      const saved = await sendAppVersionWrite(original, isPlatformReadReady);
+      if (useAdminAuth.getState().session?.adminId !== original.commandOwnerId) return;
+      onSaved(saved);
+      toast.success(appVersionOutcome(original.action, original.publishesOnApproval));
+    } catch (cause) {
+      setFeedback({ commandKey: original.commandKey, message: displayAdminError(cause) });
+    }
+  }
+
+  function release(original: PendingAppVersionWrite) {
+    setReleasing(undefined);
+    if (releaseAppVersionWrite(original)) {
+      setFeedback(undefined);
+      toast.success("已解除原操作记录");
+    } else {
+      setFeedback({ commandKey: original.commandKey, message: "原操作记录未能解除，请重试。" });
+    }
+  }
+
   return <div id="app-versions" className="rd-tab-stack av-manager">
     <PageHeader pageId="A3-app-versions" title="App 版本管理" summary="管理 Android 和 iOS 的更新提示与发布策略。"
       back={<a href="#a3-installer"><ArrowLeft size={14} aria-hidden />返回官方应用下载</a>}
@@ -203,13 +279,34 @@ export function AppVersionManager() {
           <tbody>{platformKeys.map(key => { const row = records[key], Icon = key === "android" ? Bot : Smartphone; return <Tr key={key} selected={key === platform}>
             <Td><span className="av-name"><Icon size={16} />{platforms[key]}</span></Td>
             <Td>{row ? row.live?.versionName ?? "无策略" : "—"}</Td><Td align="right">{row?.live?.latestBuild ?? "—"}</Td><Td align="right">{row ? livePolicies(row).package?.minBuild ?? "—" : "—"}</Td>
-            <Td>{row ? stage(row) : errors[key] ? "读取失败" : "读取中"}</Td>
+            <Td>{row ? stage(row) : errors[key] ? "读取失败" : "读取中"}{pendingByPlatform[key] && !busyByPlatform[key] && <StatusTag tone="warn">结果待确认</StatusTag>}</Td>
             <Td sticky="end"><Button size="sm" variant="ghost" aria-label={`查看 ${platforms[key]} 策略`} aria-pressed={platform === key} onClick={() => setPlatform(key)}>{platform === key ? "当前平台" : "查看策略"}</Button></Td>
           </Tr>; })}</tbody></Table>
       </Panel>
+      {pending && <RecoveryPanel title={busy ? "正在提交" : recoveryTitle(1)}
+        note={busy ? undefined : "这条操作确认前，该平台的其他写操作暂不可用。"} items={[{
+        key: pending.commandKey,
+        object: `${platforms[platform]} · ${actionNames[pending.action]}`,
+        createdAt: pending.createdAt,
+        tag: <StatusTag tone={busy ? "progress" : "warn"}>{busy ? "提交中" : "结果待确认"}</StatusTag>,
+        line: `${targetSummary}。${busy ? "正在提交…" : pending.replayRejection ? "按原操作重试已被拒绝。请先核实原操作的结果。"
+          : canRetry ? replayReadBlock ?? APP_VERSION_RETRY_EXPLAIN : "当前无法重试，请核实原操作的结果。"}`,
+        actions: <><Button size="sm" loading={loading} disabled={busy} onClick={refresh}>重新读取记录</Button>
+          {canRetry && <Button size="sm" loading={busy} disabledReason={replayReadBlock} onClick={() => void retry(pending)}>按原操作重试</Button>}
+          {pending.replayRejection && <Button size="sm" onClick={() => setReleasing(pending)}>核实后解除</Button>}</>,
+        detail: <Facts>
+          {pending.body.reason && <Fact k="操作理由">{pending.body.reason}</Fact>}
+          {targetFacts.map(({ key, name, value }) => <Fact key={key} k={name}>{value}</Fact>)}
+        </Facts>,
+        note: feedback?.commandKey === pending.commandKey ? feedback.message : pending.replayRejection,
+        tech: <TechInfo commandKey={pending.commandKey} />,
+      }]} />}
       {loading ? <BlockState state="loading" title="正在加载平台版本…" /> : state
-        ? <VersionDetails key={platform} state={state} refresh={refresh} onSaved={value => setRecords(old => ({ ...old, [value.platform]: value }))} />
+        ? <VersionDetails key={platform} state={state} pending={pending} blockedReason={blockedReason}
+          replayReadBlock={replayReadBlock} isPlatformReadReady={isPlatformReadReady} refresh={refresh} onSaved={onSaved} />
         : <BlockState state="error" title={`${platforms[platform]} 版本读取失败`} detail={errors[platform]} onRetry={refresh} />}
+      {releasing && pending?.commandKey === releasing.commandKey && <ReleaseModal label={`${platforms[releasing.platform]} · ${actionNames[releasing.action]}`}
+        onCancel={() => setReleasing(undefined)} onConfirm={() => release(releasing)} />}
     </>}
   </div>;
 }

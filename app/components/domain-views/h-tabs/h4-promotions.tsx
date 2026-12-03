@@ -9,6 +9,7 @@ import { isDeletablePromotion, promotionDeleteBody } from '@/lib/admin/activity-
 import { pendingH4Commands, h4CommandHasPendingTicket, recoveredH4Uploads, acknowledgeH4Upload, type H4Command } from '@/lib/admin/h4-mutations';
 import { displayAdminError } from '@/lib/admin/error-messages';
 import { emptyDraft, dateInput, utcInput } from '@/lib/admin/promotion-form';
+import { useAdminAuth } from '@/lib/store/admin-auth';
 import PromotionEditor from './h4-promotion-editor';
 import PromotionReview from './h4-promotion-review';
 import PromotionRewards from './h4-promotion-rewards';
@@ -42,6 +43,7 @@ export default function H4Promotions({ ctx, legacy }: {
     ctx: HCtx;
     legacy: (section: LegacySection, go: (section: LegacySection, after?: () => void) => void) => ReactNode;
 }) {
+    const session = useAdminAuth(state => state.session);
     const routeSearch = useSearchParams().toString();
     const [,pendingChanged]=useState(0);
     useEffect(()=>{const refreshPending=()=>pendingChanged(v=>v+1);window.addEventListener('admin-promotion-pending-changed',refreshPending);window.addEventListener('admin-h4-pending-changed',refreshPending);return()=>{window.removeEventListener('admin-promotion-pending-changed',refreshPending);window.removeEventListener('admin-h4-pending-changed',refreshPending);};},[]);
@@ -76,7 +78,13 @@ export default function H4Promotions({ ctx, legacy }: {
     const readErrors = [catalog.error ? { target: '活动目录与批准政策', error: catalog.error, retry: catalog.reload } : null,
         screen === 'list' && list.error ? { target: '活动列表', error: list.error, retry: reloadList } : null,
         screen !== 'list' && activityError ? { target: '当前活动版本', error: activityError, retry: retryActivity } : null].filter((item): item is NonNullable<typeof item> => item !== null);
-    const can = useCallback((capability: string) => ctx.can(capability) && (screen === 'list' || !activity?.deleted || capability.endsWith('_read') || capability.startsWith('growth_promotion_reward_') || capability === 'growth_promotion_metrics_export') && (capability.endsWith('_read') || (!catalog.loading && !catalog.error && (screen === 'list' ? !list.loading && !list.error : !activityBusy && !activityError))), [ctx.can, activity?.deleted, catalog.loading, catalog.error, activityBusy, activityError, screen, list.loading, list.error]);
+    const canPromotionAction = useCallback((capability: string) => {
+        if (capability === 'growth_promotion_approve' || capability === 'growth_promotion_publish') {
+            return session?.roleCode === 'SUPER_ADMIN' && session.authorities.includes(capability);
+        }
+        return ctx.can(capability);
+    }, [ctx.can, session]);
+    const can = useCallback((capability: string) => canPromotionAction(capability) && (screen === 'list' || !activity?.deleted || capability.endsWith('_read') || capability.startsWith('growth_promotion_reward_') || capability === 'growth_promotion_metrics_export') && (capability.endsWith('_read') || (!catalog.loading && !catalog.error && (screen === 'list' ? !list.loading && !list.error : !activityBusy && !activityError))), [canPromotionAction, activity?.deleted, catalog.loading, catalog.error, activityBusy, activityError, screen, list.loading, list.error]);
     // 页面一级的离开守卫：换页签、换页面都先处理正在改的抽屉（OP-29）。
     const edit = useH4EditHost(!!ctx.confirmOpen);
     const navigate = (next: Screen, target = id) => edit.attempt(() => { setScreen(next); setId(target); const url = new URL(location.href); if (next === 'list') {
@@ -145,7 +153,7 @@ export default function H4Promotions({ ctx, legacy }: {
     ];
     const submitFilters = () => { const q: Record<string, string | number> = { limit: 20, query: filters.query, category: filters.category, template: filters.template, state: filters.state, sort: filters.sort }; if (filters.from && filters.to)
         Object.assign(q, { from: filters.from, to: filters.to, timezone: filters.timezone }); setQuery(q); setPrevious([]); };
-    const editReason = (p: PromotionListItem) => !can('growth_promotion_edit') ? '没有编辑权限' : p.draftVersionState !== 'DRAFT' ? (p.draftVersion ? `候选 v${p.draftVersion} ${labelState(p.draftVersionState || 'DRAFT')}，撤回后才能编辑` : '没有候选草稿，先在详情里创建改版草稿') : undefined;
+    const editReason = (p: PromotionListItem) => !can('growth_promotion_edit') ? '没有编辑权限' : p.draftVersionState === 'APPROVED' ? '已批准的候选不能修改，发布后可准备新版本' : p.draftVersionState !== 'DRAFT' ? (p.draftVersion ? `候选 v${p.draftVersion} ${labelState(p.draftVersionState || 'DRAFT')}，撤回后才能编辑` : '没有候选草稿，先在详情里创建改版草稿') : undefined;
     const rewardsReason = can('growth_promotion_reward_read') ? undefined : '没有查看奖励的权限';
     const moreItems = (p: PromotionListItem): MoreMenuItem[] => [
         { key: 'rewards', label: '奖励台账', disabledReason: rewardsReason, onSelect: () => navigate('rewards', p.activityId) },
@@ -218,7 +226,7 @@ export default function H4Promotions({ ctx, legacy }: {
     {template && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title={`新建${TEMPLATE_LABELS[template]}`} confirmLabel="创建草稿" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'createPromotion', targetId: 'promotions', path: '/promotions', method: 'POST' }} body={{ draft: emptyDraft(template) }} onClose={() => setTemplate(null)} onSettled={() => setCreating(false)} onSuccess={afterCreate}><Summary rows={[['模板', TEMPLATE_LABELS[template]], ['类别', template === 'DIRECT_REFERRAL' ? '邀请推广' : '促销'], ['创建后', '进入四步填写的第一步']]}/><OldNotice title="创建部分草稿">先创建可继续配置的活动，尚未提交审核或对外开放。</OldNotice></ConfirmCommand>}
     {deleting && <ConfirmCommand writeAllowed={can('growth_promotion_archive') && isDeletablePromotion(deleting)} danger confirmLabel="删除活动" sub={<IrreversibleTag/>} title={`删除活动 · ${deleting.name || deleting.activityId}`} intent={{ operation: 'deletePromotion', targetId: deleting.activityId, path: `/promotions/${encodeURIComponent(deleting.activityId)}/delete`, method: 'POST' }} body={promotionDeleteBody(deleting)} onClose={() => setDeleting(null)} onSuccess={afterDelete}><Summary rows={[['活动', deleting.name || deleting.activityId], ['当前状态', labelState(deleting.state)], ['候选版本', deleting.draftVersion ? `v${deleting.draftVersion}` : '无'], ['未完成奖励', deleting.impact.unfulfilledRewards]]}/><OldNotice title="删除后移出活动中心" kind="warn">仅草稿或已结束活动可以删除。历史订单、奖励权益和操作记录继续保留；系统内置的五种模板不受影响。删除后仍可通过历史活动详情处理奖励与查看效果。</OldNotice><p className="h4-lede">和「归档」不同：归档要求没有在途奖励、留在列表里可查；删除后列表里不再出现，也不能再编辑、复制或发布。</p></ConfirmCommand>}
     {copy && <ConfirmCommand writeAllowed={can('growth_promotion_edit')} title="复制为新活动" confirmLabel="复制为新活动" sub={<StatusTag tone="progress" filled>立即创建草稿</StatusTag>} intent={{ operation: 'copyPromotion', targetId: copy.activityId, path: `/promotions/${copy.activityId}/copies`, method: 'POST' }} body={{ expectedRevision: copy.revision, evidenceRefs: [] }} onClose={() => setCopy(null)} onSuccess={afterCreate}><Summary rows={[['原活动', copy.name || copy.activityId], ['复制内容', '当前配置'], ['不复制', '审批、累计使用量、订单']]}/><OldNotice title="仅复制配置">原活动 {copy.name || copy.activityId} 的审批、累计使用量与订单不会转到新活动。</OldNotice></ConfirmCommand>}
-    {pending && <ConfirmCommand writeAllowed={!!PROMOTION_COMMAND_PERMISSIONS[pending.operation] && ctx.can('growth_promotion_'+PROMOTION_COMMAND_PERMISSIONS[pending.operation])} title="查询原操作" intent={pending} body={pending.body as Record<string, unknown>} onClose={() => setPending(null)} onSuccess={async (result, isCurrent) => { setNotice('原操作已确认成功，正在更新活动资料。');
+    {pending && <ConfirmCommand writeAllowed={!!PROMOTION_COMMAND_PERMISSIONS[pending.operation] && canPromotionAction('growth_promotion_'+PROMOTION_COMMAND_PERMISSIONS[pending.operation])} title="查询原操作" intent={pending} body={pending.body as Record<string, unknown>} onClose={() => setPending(null)} onSuccess={async (result, isCurrent) => { setNotice('原操作已确认成功，正在更新活动资料。');
         const hasOtherOperation = () => { const current = ongoing.current; return !!(current.creating || current.template || current.copy || current.deleting || current.policiesOpen || current.screen === 'edit'); };
         if ((pending.operation === 'createPromotion' || pending.operation === 'copyPromotion') && !hasOtherOperation()) {
             await afterCreate(result, () => isCurrent() && !hasOtherOperation());

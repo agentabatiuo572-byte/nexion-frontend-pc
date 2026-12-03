@@ -846,7 +846,7 @@ flowchart LR
 - **未知结果与受控核查**：单笔与交叠批量共用对象锁；`D2_REVIEW / D2_BATCH / D2_DEV` 支持受控原命令核查（先查核查结论，失败仍可读当前提现事实但不代替原命令结果）；`CREGIS_PAYOUT_RECOVERY / BANK_REQUERY` 不支持受控核查，不绕过。
 
 #### 核心接口与埋点
-- **接口**：`GET /api/admin/withdrawals`、`GET /api/admin/withdrawals/:withdrawalNo`、`POST /api/admin/withdrawals/:id/{approve|reject|delay|freeze|unfreeze|refund}`（单一 URL，服务端按金额校验角色资质）、`POST /api/admin/withdrawals/batch`（全部写操作带 `Idempotency-Key` + `reason`）。
+- **接口**：`GET /api/admin/finance/withdrawals`、`GET /api/admin/finance/withdrawals/{withdrawalNo}`、`POST /api/admin/finance/withdrawals/{withdrawalNo}/review`（请求体 `action` 取 `APPROVE|REJECT|DELAY|FREEZE|UNFREEZE|REFUND`，服务端按动作和金额校验角色资质）、`POST /api/admin/finance/withdrawals/batch`（全部写操作带 `Idempotency-Key` + `reason`）。
 - **事件**：产生 `withdraw.submitted` / `withdraw.approved`（对应 `review-passed`）/ `withdraw.rejected` / `withdraw.delayed` / `withdraw.frozen` / `withdraw.sent` / `withdraw.confirmed`（全部 server-authoritative），喂 B3 漏斗、B5 挤兑雷达、D3/B1 水位与 L3 报表；消费 `risk.multi_account_flagged`（K1）、`risk.arbitrage_suspected`（K2）、`risk.withdraw_held`（K3，无命中即隐式 `pass`）。
 
 ---
@@ -957,7 +957,7 @@ flowchart LR
 | | 到账时效（`payoutSlaHours`） | 默认 48h（1–168 整数小时） | D5 可写；调长立即生效，缩短走 A2 审批 |
 | | 提现地址保护 | 初始新地址 24h 生效、满 7 天可更换（三网共用） | D5 可写；延长立即生效，缩短走 A2 审批（存量地址沿原截止时间） |
 | **网络和费用** | 提现网络开关（`networkEnabled`） | TRC20 / BEP20 / ERC20 各启停（三网整组提交） | D5 可写；关闭立即生效，开启走 A2 审批 |
-| | 网络确认费（`networkConfirmFeeUsd`） | 默认 TRC20 $1 / BEP20 $1 / ERC20 $5（0–25，步进 0.5，三网整组提交） | D5 可写；调高立即生效，调低走 A2 审批 |
+| | 网络确认费（`networkConfirmFeeUsd`） | 默认 TRC20 $1 / BEP20 $1 / ERC20 $1（0–25，步进 0.5，三网整组提交） | D5 可写；调高立即生效，调低走 A2 审批 |
 | | UVT 抵扣率（`nexFeeOffsetRate`） | 默认 $0.40/UVT（最小 0.000001） | D5 可写；调低立即生效，调高走 A2 审批 |
 | **随运营阶段变化**（只读折叠） | 到账审查窗口（`cooldownDays`）、加强合规审查（`complianceHoldEnabled`）、合规大额线（`complianceReviewThresholdUsdt`）及三网「现在怎么审」两行推导 | 取 H1 当月派发值；加强合规关闭→「按小额免审和风控审核，不额外等待」，开启且 N>0→「全部人工复核，超过 X USDT 等 N 天」，开启且 N=0→「全部人工复核，不额外等待」；旧接口同时缺门槛与来源显示「待核实」，半字段/非法值整页失败关闭 | **只读（权威 H1）**；`PUT` 携 Phase 字段返回 **422 `PHASE_PARAM_READONLY`** |
 
@@ -1326,7 +1326,7 @@ flowchart LR
 | **D1** | `/api/admin/finance/topup/{overview\|flows}`、`/channels/:channel/{enabled\|max-amount}`、`/reconciliation/:channel/writeoff` | GET / PATCH / POST | 充值总览/流水、银行卡渠道启停与单笔上限、差异挂账 | 确认 | 是 |
 | **D1** | `/api/admin/finance/vietqr/{overview\|config\|orders\|orders/:intentNo/manual-credit\|receipt-evidence}` | GET / PATCH / POST | HDPay 配置、订单查询、回单上传与人工确认入账 | 确认 | 是 |
 | **D1** | `/openapi/v1/topups/provider-statements` | POST | 支付商/链上独立账单签名接入（只写对账记录） | 签名校验 | 是 |
-| **D2** | `/api/admin/withdrawals`、`/:withdrawalNo`、`/:id/{approve\|reject\|delay\|freeze\|unfreeze\|refund}`、`/batch` | GET / POST | 提现队列、单笔详情、状态推进（按金额校验资质）与批量分拣 | 确认（高敏） | 是 |
+| **D2** | `/api/admin/finance/withdrawals`、`/{withdrawalNo}`、`/{withdrawalNo}/review`（`action` 在请求体）、`/batch` | GET / POST | 提现队列、单笔详情、状态推进（按动作和金额校验资质）与批量分拣 | 确认（高敏） | 是 |
 | **D3** | `/api/admin/treasury/{reserve\|liabilities\|maturity-forecast\|net-exposure}` | GET | 真实储备、9 类应付款、到期预测与净敞口（D3 唯一实现） | — | — |
 | **D3** | `/api/admin/treasury/forecast-config/preview`、`/forecast-config`、`/reserve-injection`、`/{reconciliation\|liabilities}/export` | POST / PUT | 预测口径预览与保存、储备注入登记、高敏 CSV 导出 | 确认 | 是 |
 | **D4** | `/api/admin/bills`、`/users/:userId`、`/running-balance`、`/export`、`/:id/adjust` | GET / POST | 全平台/单用户账单、逐笔核对、脱敏导出与手工调整 | 确认（调整/导出） | 是（调整） |

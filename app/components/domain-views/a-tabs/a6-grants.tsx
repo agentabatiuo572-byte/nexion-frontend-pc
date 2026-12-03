@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Coins, Eye, PenLine, Search, ShieldAlert, TriangleAlert } from "lucide-react";
 import { permLabel, menuLabel } from "@/lib/admin/rbac-labels";
-import type { A6GrantsRequest, A6RoleDetail } from "@/lib/admin/a6-client";
+import type { A6GrantsPayload, A6GrantsRequest, A6RoleDetail } from "@/lib/admin/a6-client";
 import type { A7MenuTreeNode } from "@/lib/admin/a7-client";
 import type { A8Permission } from "@/lib/admin/a8-client";
 import { a6GrantsProblem } from "@/lib/admin/a6a7-mutations";
@@ -19,7 +19,7 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { domainOfPermission, groupPermissionsByDomain, type PermDomainGroup } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
-import { Button, Checkbox, Decision, Drawer, Explain, Fold, Input, Notice, PageTabs, StatusTag, useTabIds } from "@/app/components/rd";
+import { Button, Checkbox, ConflictBar, Decision, Drawer, Explain, Fold, Input, Notice, PageTabs, StatusTag, useTabIds } from "@/app/components/rd";
 
 const TYPE_LABEL: Record<string, string> = { HIGH: "敏感操作", WRITE: "修改", READ: "查看" };
 const TYPE_ICON = { HIGH: ShieldAlert, WRITE: PenLine, READ: Eye } as const;
@@ -160,16 +160,18 @@ export function MenuChangeList({ ids, menuById, kind }: { ids: readonly number[]
 type Tab = "perms" | "menus";
 
 /** 改权限和菜单：宽抽屉，上面一条改动汇总和提醒，下面「能做的操作」「能看的菜单」两个页签。 */
-export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubmit }: {
+export function GrantsEditorDrawer({ detail, input, conflict, menuTree, allPerms, onChange, onClose, onSubmit }: {
   detail: A6RoleDetail;
+  input: A6GrantsRequest;
+  conflict?: { message: string; readLatest: () => Promise<void> };
   menuTree: A7MenuTreeNode[];
   allPerms: A8Permission[];
+  onChange: (change: Partial<A6GrantsPayload>) => void;
   onClose: () => void;
-  onSubmit: (payload: A6GrantsRequest, permBefore: number, menuBefore: number) => void;
+  onSubmit: () => void;
 }) {
-  const [snapshot] = useState(() => ({ expectedPermissionCodes: [...detail.permissionCodes], expectedMenuIds: [...detail.menuIds] }));
-  const [permSet, setPermSet] = useState<Set<string>>(() => new Set(detail.permissionCodes));
-  const [menuSet, setMenuSet] = useState<Set<number>>(() => new Set(detail.menuIds));
+  const permSet = useMemo(() => new Set(input.permissionCodes), [input.permissionCodes]);
+  const menuSet = useMemo(() => new Set(input.menuIds), [input.menuIds]);
   // 反转语义:折叠集(默认空 = 全展开);menuTree 异步加载后即默认全展开,无需 effect 填充
   const [menuCollapsed, setMenuCollapsed] = useState<Set<number>>(() => new Set());
   const [permQuery, setPermQuery] = useState("");
@@ -182,18 +184,23 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
   const canSelectPerm = (code: string) => !auditor || permByCode.get(code)?.permType === "READ";
   const togglePerm = (code: string) => {
     if (!permSet.has(code) && !canSelectPerm(code)) return;
-    setPermSet((prev) => { const n = new Set(prev); n.has(code) ? n.delete(code) : n.add(code); return n; });
+    const next = new Set(permSet);
+    next.has(code) ? next.delete(code) : next.add(code);
+    onChange({ permissionCodes: [...next] });
   };
   const togglePermGroup = (codes: string[], allOn: boolean) => {
-    setPermSet((prev) => { const n = new Set(prev); codes.forEach((c) => { if (allOn) n.delete(c); else if (canSelectPerm(c)) n.add(c); }); return n; });
+    const next = new Set(permSet);
+    codes.forEach((code) => { if (allOn) next.delete(code); else if (canSelectPerm(code)) next.add(code); });
+    onChange({ permissionCodes: [...next] });
   };
   const toggleMenu = (node: A7MenuTreeNode, checked: boolean) => {
-    setMenuSet((prev) => {
-      const n = new Set(prev);
-      const apply = (nd: A7MenuTreeNode, val: boolean) => { val ? n.add(nd.id) : n.delete(nd.id); nd.children.forEach((c) => apply(c, val)); };
-      apply(node, checked);
-      return n;
-    });
+    const next = new Set(menuSet);
+    const apply = (item: A7MenuTreeNode) => {
+      checked ? next.add(item.id) : next.delete(item.id);
+      item.children.forEach(apply);
+    };
+    apply(node);
+    onChange({ menuIds: [...next] });
   };
 
   const groups = useMemo<PermDomainGroup[]>(() => groupPermissionsByDomain(allPerms), [allPerms]);
@@ -244,10 +251,10 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
   };
 
   // 下面全是显示用的统计：改动、敏感项、停用菜单、对不上、审计角色的写权限。
-  const permDiff = setDiff(detail.permissionCodes, [...permSet]);
-  const menuDiff = setDiff(detail.menuIds, [...menuSet]);
-  const wasPerm = new Set(detail.permissionCodes);
-  const wasMenu = new Set(detail.menuIds);
+  const permDiff = setDiff(input.expectedPermissionCodes, input.permissionCodes);
+  const menuDiff = setDiff(input.expectedMenuIds, input.menuIds);
+  const wasPerm = new Set(input.expectedPermissionCodes);
+  const wasMenu = new Set(input.expectedMenuIds);
   const addedSensitive = permDiff.added.filter((code) => permByCode.get(code)?.permType === "HIGH").length;
   const addedAmplifies = permDiff.added.filter((code) => permByCode.get(code)?.amplifies === 1).length;
   const stoppedMenus = [...menuSet].filter((id) => menuById.get(id)?.status === 0);
@@ -255,7 +262,7 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
   const auditorWrites = auditor ? [...permSet].filter((code) => !canSelectPerm(code)).length : 0;
   const changed = permDiff.added.length + permDiff.removed.length + menuDiff.added.length + menuDiff.removed.length > 0;
   const allExpanded = menuCollapsed.size === 0;
-  const submissionProblem = a6GrantsProblem(detail.roleCode, { permissionCodes: [...permSet], menuIds: [...menuSet] }, allMenus, allPerms);
+  const submissionProblem = a6GrantsProblem(detail.roleCode, input, allMenus, allPerms);
   const parents = allMenus.filter((node) => node.children.length > 0).map((node) => node.id);
 
   const changeText = (added: number, removed: number) => added + removed === 0 ? "没改" : [added ? `加 ${added}` : "", removed ? `去 ${removed}` : ""].filter(Boolean).join(" · ");
@@ -263,19 +270,18 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
   return (
     <Drawer open wide title="改权限和菜单" sub={<>{detail.roleName} · <span data-mono>{detail.roleCode}</span></>} onClose={onClose}
       explain="勾好后点「核对并提交」，在确认框里看加了哪些、去掉哪些，填理由提交审批。另一位超级管理员批准前，这个角色的权限和菜单都不变。"
-      footer={<Decision note={changed ? `权限 ${changeText(permDiff.added.length, permDiff.removed.length)}，菜单 ${changeText(menuDiff.added.length, menuDiff.removed.length)}` : "还没有改动"}
+      footer={<Decision note={changed ? `权限 ${changeText(permDiff.added.length, permDiff.removed.length)}，菜单 ${changeText(menuDiff.added.length, menuDiff.removed.length)}` : undefined}
         explain="提交的是勾选后的完整两组，一张审批单；批准后整组替换，批准前什么都不变。"
         others={<Button variant="secondary" onClick={onClose}>取消</Button>}
-        primary={<Button variant="primary" disabledReason={submissionProblem ? displayAdminError(new Error(submissionProblem)) : undefined} onClick={() => {
-          if (!submissionProblem) onSubmit({ permissionCodes: [...permSet], menuIds: [...menuSet], ...snapshot }, detail.permissionCodes.length, detail.menuIds.length);
-        }}>核对并提交</Button>} />}>
+        primary={<Button variant="primary" disabledReason={conflict ? conflict.message : submissionProblem ? displayAdminError(new Error(submissionProblem)) : !changed ? "还没有改动" : undefined} onClick={onSubmit}>核对并提交</Button>} />}>
       <div className="a6-grants">
         <dl className="a6-grants-sum" aria-label="改动汇总">
-          <div><dt>权限</dt><dd><b>{detail.permissionCodes.length}</b><span aria-hidden>→</span><b data-changed={permDiff.added.length + permDiff.removed.length ? "" : undefined}>{permSet.size}</b> 项</dd><dd className="a6-grants-delta">{changeText(permDiff.added.length, permDiff.removed.length)}</dd></div>
-          <div><dt>菜单</dt><dd><b>{detail.menuIds.length}</b><span aria-hidden>→</span><b data-changed={menuDiff.added.length + menuDiff.removed.length ? "" : undefined}>{menuSet.size}</b> 个</dd><dd className="a6-grants-delta">{changeText(menuDiff.added.length, menuDiff.removed.length)}</dd></div>
+          <div><dt>权限</dt><dd><b>{input.expectedPermissionCodes.length}</b><span aria-hidden>→</span><b data-changed={permDiff.added.length + permDiff.removed.length ? "" : undefined}>{permSet.size}</b> 项</dd><dd className="a6-grants-delta">{changeText(permDiff.added.length, permDiff.removed.length)}</dd></div>
+          <div><dt>菜单</dt><dd><b>{input.expectedMenuIds.length}</b><span aria-hidden>→</span><b data-changed={menuDiff.added.length + menuDiff.removed.length ? "" : undefined}>{menuSet.size}</b> 个</dd><dd className="a6-grants-delta">{changeText(menuDiff.added.length, menuDiff.removed.length)}</dd></div>
           <div><dt>新加的敏感操作<Explain label="敏感操作" content={SENSITIVE_EXPLAIN} /></dt><dd><b data-warn={addedSensitive ? "" : undefined}>{addedSensitive}</b> 项</dd><dd className="a6-grants-delta">{addedAmplifies ? `其中 ${addedAmplifies} 项可能多付钱` : " "}</dd></div>
         </dl>
 
+        {conflict && <Notice tone="warn"><ConflictBar message={conflict.message} onRead={conflict.readLatest} /></Notice>}
         {detail.roleCode === "SUPER_ADMIN" && (
           <Notice tone="danger" title="超级管理员角色的权限和菜单不能修改，提交会被拒绝" />
         )}
@@ -336,7 +342,7 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
                       <div className="a6-mod-head">
                         <h3>{activeGroup.domain.code} {activeGroup.domain.name}</h3>
                         <span className="a6-mod-count">已选 {domCodes.filter((c) => permSet.has(c)).length}/{domCodes.length}</span>
-                        <Button variant="ghost" onClick={() => togglePermGroup(domCodes, domAllOn)}>{domAllOn ? "全部取消" : "全选本模块"}</Button>
+                        <Button variant="ghost" disabled={!!conflict} onClick={() => togglePermGroup(domCodes, domAllOn)}>{domAllOn ? "全部取消" : "全选本模块"}</Button>
                       </div>
                       {activeGroup.pages.map((p) => {
                         const pageKey = `${activeGroup.domain.code}:${p.l2.id}`;
@@ -353,7 +359,7 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
                                 <span className="a6-page-id">{p.l2.id}</span>
                               </button>
                               <span className="a6-mod-count" data-empty={pageSel === 0 ? "" : undefined}>{pageSel}/{pageCodes.length}</span>
-                              <Button variant="ghost" onClick={() => togglePermGroup(pageCodes, pageAllOn)}>{pageAllOn ? "全部取消" : "全选"}</Button>
+                              <Button variant="ghost" disabled={!!conflict} onClick={() => togglePermGroup(pageCodes, pageAllOn)}>{pageAllOn ? "全部取消" : "全选"}</Button>
                             </div>
                             {pgOpen && (
                               <div className="a6-perm-items">
@@ -362,7 +368,7 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
                                   const delta = on === wasPerm.has(pp.permissionCode) ? undefined : on ? "add" : "remove";
                                   return (
                                     <label key={pp.permissionCode} className="a6-perm" title={pp.permissionCode} data-on={on ? "" : undefined} data-delta={delta}>
-                                      <Checkbox checked={on} disabled={!on && !canSelectPerm(pp.permissionCode)} title={!on && !canSelectPerm(pp.permissionCode) ? "只读审计只能有查看权限" : undefined} onChange={() => togglePerm(pp.permissionCode)} />
+                                      <Checkbox checked={on} disabled={!!conflict || !on && !canSelectPerm(pp.permissionCode)} title={!on && !canSelectPerm(pp.permissionCode) ? "只读审计只能有查看权限" : undefined} onChange={() => togglePerm(pp.permissionCode)} />
                                       <span className="a6-perm-text">
                                         <span className="a6-perm-name">{permLabel(pp.permissionCode, pp)}</span>
                                         <span className="a6-perm-code">{pp.permissionCode}</span>
@@ -396,7 +402,7 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
             </div>
             <div className="a6-menu-tree" role="group" aria-label="能看的菜单">
               {menuTree.map((node) => (
-                <MenuCheckRow key={node.id} node={node} depth={0} menuSet={menuSet} was={wasMenu} collapsed={menuCollapsed}
+                <MenuCheckRow key={node.id} node={node} depth={0} menuSet={menuSet} was={wasMenu} collapsed={menuCollapsed} disabled={!!conflict}
                   onToggleCollapse={(id) => setMenuCollapsed((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n; })}
                   onToggle={toggleMenu} />
               ))}
@@ -411,12 +417,13 @@ export function GrantsEditorDrawer({ detail, menuTree, allPerms, onClose, onSubm
 
 const DOMAIN_ICON = new Map(CONSOLE_NAV.map((domain) => [domain.code, domain.icon]));
 
-function MenuCheckRow({ node, depth, menuSet, was, collapsed, onToggleCollapse, onToggle }: {
+function MenuCheckRow({ node, depth, menuSet, was, collapsed, disabled, onToggleCollapse, onToggle }: {
   node: A7MenuTreeNode;
   depth: number;
   menuSet: Set<number>;
   was: Set<number>;
   collapsed: Set<number>;
+  disabled: boolean;
   onToggleCollapse: (id: number) => void;
   onToggle: (node: A7MenuTreeNode, checked: boolean) => void;
 }) {
@@ -435,7 +442,7 @@ function MenuCheckRow({ node, depth, menuSet, was, collapsed, onToggleCollapse, 
             </button>
           : <span className="a6-mtoggle" aria-hidden />}
         <label className="a6-mlabel">
-          <Checkbox checked={checked} indeterminate={!checked && picked > 0} onChange={(e) => onToggle(node, e.target.checked)} />
+          <Checkbox checked={checked} disabled={disabled} indeterminate={!checked && picked > 0} onChange={(e) => onToggle(node, e.target.checked)} />
           {depth === 0 && (Icon ? <Icon size={14} aria-hidden className="a6-micon" /> : <span className="a6-micon" aria-hidden />)}
           <span className="a6-mname" data-root={depth === 0 ? "" : undefined}>{menuLabel(node)}</span>
           <span className="a6-mcode">{node.menuCode}</span>
@@ -447,7 +454,7 @@ function MenuCheckRow({ node, depth, menuSet, was, collapsed, onToggleCollapse, 
         </span>
       </div>
       {hasChildren && isOpen && node.children.map((c) => (
-        <MenuCheckRow key={c.id} node={c} depth={depth + 1} menuSet={menuSet} was={was} collapsed={collapsed} onToggleCollapse={onToggleCollapse} onToggle={onToggle} />
+        <MenuCheckRow key={c.id} node={c} depth={depth + 1} menuSet={menuSet} was={was} collapsed={collapsed} disabled={disabled} onToggleCollapse={onToggleCollapse} onToggle={onToggle} />
       ))}
     </div>
   );

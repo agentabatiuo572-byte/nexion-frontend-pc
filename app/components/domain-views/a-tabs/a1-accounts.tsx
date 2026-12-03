@@ -28,6 +28,7 @@ import { fetchA6RoleDetail, fetchA6RolesOverview } from "@/lib/admin/a6-client";
 import { fetchA8PermissionDetail } from "@/lib/admin/a8-client";
 import { groupPendingCommands, isQualificationPending, qualificationRecovery } from "@/lib/admin/support-group-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import type { ACtx, ActionConfirmReq } from "./types";
 import { usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { pendingReplayReason, recoveryTitle } from "../recovery-panel";
@@ -510,8 +511,10 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       const status = (error as { status?: number } | null)?.status;
       if (!retry && !uncertain && typeof status === "number" && isDeterministicRejection(status)) {
         a1PendingCommands.forget(record.fingerprint, record.commandKey);
-        needsRecheck.current = true;
-        setRecheckIntent(record.intent);
+        if (record.intent.kind !== "role" || !isPermissionDenied(error)) {
+          needsRecheck.current = true;
+          setRecheckIntent(record.intent);
+        }
         await refreshOverview(true);
       }
       reloadPending();
@@ -620,6 +623,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   // 改角色第一步：在页面自己的框里选新角色、对照权限；第二步才打开确认框填理由。
+  const clearRoleEditor = () => {
+    setRoleTarget(null);
+    setRecoveredRole(undefined);
+  };
+
   const changeRole = (op: A1Operator) => {
     const blocked = changeRoleBlockReason(op);
     if (blocked) {
@@ -630,7 +638,6 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   };
 
   const confirmRoleChange = (op: A1Operator, picked: string) => {
-    setRoleTarget(null);
     const viewRoles = restoring.current?.snapshot.roles ?? roles;
     const displayName = operatorDisplayName(op);
     const displayLabel = operatorDisplayLabel(op);
@@ -685,20 +692,26 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           return;
         }
         const def = findHighOp("a1_account_change_role")!;
-        await propose(toast, {
-          action: `变更角色 · ${displayName} → ${roleName(viewRoles, roleStr)}`,
-          obj: String(op.id),
-          before: roleName(viewRoles, op.role),
-          after: roleName(viewRoles, roleStr),
-          type: "acct",
-          amplifies: false,
-          gate: { roles: [] },
-          gateLabel: def.gateLabel,
-          reason,
-          sourceDomain: "A1",
-          command: def.buildCommand({ accountId: op.id, role: roleStr, expectedVersion: op.version }),
-          target: def.buildTarget({ accountId: op.id }),
-        });
+        try {
+          await propose(toast, {
+            action: `变更角色 · ${displayName} → ${roleName(viewRoles, roleStr)}`,
+            obj: String(op.id),
+            before: roleName(viewRoles, op.role),
+            after: roleName(viewRoles, roleStr),
+            type: "acct",
+            amplifies: false,
+            gate: { roles: [] },
+            gateLabel: def.gateLabel,
+            reason,
+            sourceDomain: "A1",
+            command: def.buildCommand({ accountId: op.id, role: roleStr, expectedVersion: op.version }),
+            target: def.buildTarget({ accountId: op.id }),
+          });
+        } catch (error) {
+          if (isPermissionDenied(error) || pendingFor({ kind: "role", account: op, picked })) clearRoleEditor();
+          throw error;
+        }
+        clearRoleEditor();
       },
     });
   };
@@ -1313,7 +1326,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     needsRecheck.current = false;
     if ("account" in recheckIntent) {
       const account = freshOverview.current?.operators.find(op => op.id === recheckIntent.account.id);
-      if (!account) { ctx.closeActionConfirm?.(); return; }
+      if (!account) {
+        if (recheckIntent.kind === "role") clearRoleEditor();
+        ctx.closeActionConfirm?.();
+        return;
+      }
+      if (recheckIntent.kind === "role") setRoleTarget(current => current?.id === account.id ? account : current);
       showIntent({ ...recheckIntent, account });
     } else showIntent(recheckIntent);
     // Replace the confirmation's baseline after a refusal; the mounted modal retains input and reason.
@@ -1673,11 +1691,12 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           onRevokeSession={(sessionId) => revokeOneSession(detailAccount, sessionId)}
         />
       )}
+      {/* 确认框叠在这个框上，框留在下面：取消回到框里，选好的角色还在（OP-31）；提交成功两层一起关，结果未知、没有权限时只留确认框。 */}
       {roleTarget && (
         <RoleChangeModal key={recoveredRole?.accountId === roleTarget.id ? recoveredRole.commandKey : roleTarget.id} account={roleTarget} roles={roles} codesByRole={permissionCodesByRole} effectiveSupers={effectiveSupers} recovery={governanceFrozen}
           options={governanceFrozen ? roleOptions.filter((role) => role.key === roleTarget.role || role.key === "super") : roleOptions}
           initialRole={recoveredRole?.accountId === roleTarget.id ? recoveredRole.picked : undefined}
-          onClose={() => { setRoleTarget(null); setRecoveredRole(undefined); }} onNext={(picked) => { setRecoveredRole(undefined); confirmRoleChange(roleTarget, picked); }} />
+          onClose={clearRoleEditor} onNext={(picked) => confirmRoleChange(roleTarget, picked)} />
       )}
       {editAccountTarget && (
         <EditAccountDrawer
