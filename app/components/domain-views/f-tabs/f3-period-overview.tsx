@@ -4,7 +4,7 @@
  * F3 本期 / 上期全平台封顶总览。只读，数据来自 useF3CurrentPeriod，页面不算封顶、不算估算、不算缩减比例。
  * 本期还在累积：付款额截至现在，封顶只写后端给的估算（没给写原因或结算时定稿），已发写还没结算。
  * 上期：付款额、比例、封顶在这一期第一笔结算时定下；已发（自动、手动）是截至现在已记账的，还会变，剩余跟着已发变。
- * 整页刷新（ctx.f3Loading 由否变是）时跟着重读。
+ * 整页刷新使用独立信号，其他区块的错误卡重试不会重读这里。
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { Gauge, Lock } from "lucide-react";
@@ -139,15 +139,13 @@ function LatestRow({ period, onRetry }: { period: F3LatestFrozenPeriodView; onRe
 
 export function F3PeriodOverview({ ctx }: { ctx: FViewCtx }) {
   const [mounted, setMounted] = useState(false);
-  const [refreshKey, setRefreshKey] = useState<number | null>(null);
+  const [enabled, setEnabled] = useState(false);
   // Let the parent start its tab-entry read in the same effect pass before starting ours.
   useEffect(() => setMounted(true), []);
   useEffect(() => {
-    if (!mounted) return;
-    if (ctx.f3Loading) setRefreshKey(key => key === null ? null : key + 1);
-    else setRefreshKey(key => key ?? 0);
+    if (mounted && !ctx.f3Loading) setEnabled(true);
   }, [mounted, ctx.f3Loading]);
-  const state = useF3CurrentPeriod(refreshKey ?? 0, refreshKey !== null);
+  const state = useF3CurrentPeriod(ctx.f3PeriodRefreshKey, enabled);
   const { reload } = state;
 
   const title = "本期和上期全平台封顶";

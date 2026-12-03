@@ -17,7 +17,8 @@ function state(lock: PhoneModelLock) {
 }
 
 function isAccessDenied(failure: unknown): failure is PhoneApiError {
-  return failure instanceof PhoneApiError && (failure.status === 401 || failure.status === 403);
+  return failure instanceof PhoneApiError && (failure.status === 401 || failure.status === 403
+    || failure.status === 404 && ["SUPPORT_CUSTOMER_NOT_FOUND", "USER_NOT_FOUND"].includes(failure.reasonCode));
 }
 
 function confirmationFacts(userLabel: string, lock: PhoneModelLock, conflictBaseline: PhoneModelLock | null) {
@@ -79,8 +80,8 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
       if (live.current && id === generation.current) {
         if (isAccessDenied(failure)) {
           clearReadAccess();
-          announcePermissionDenied();
-          if (failure.status === 403) setReadError({ detail: displayAdminReadError(failure), denied: true });
+          if (failure.status !== 404) announcePermissionDenied();
+          if (failure.status !== 401) setReadError({ detail: displayAdminReadError(failure), denied: true });
         } else {
           setReadError({ detail: displayAdminReadError(failure), denied: false });
         }
@@ -102,7 +103,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, act
     clearReadAccess();
     verifiedRelease.inline?.cancel();
     if (operation === "write" && failure.status === 403) setWriteDenied(true);
-    announcePermissionDenied();
+    if (failure.status !== 404) announcePermissionDenied();
     if (failure.status === 401) {
       generation.current++;
       setLoading(false);

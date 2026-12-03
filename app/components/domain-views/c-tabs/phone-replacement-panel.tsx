@@ -57,6 +57,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
     const [confirmed, setConfirmed] = useState(false);
     /** 后端明确拒绝这次提交：原因写在确认框里，框不关，理由和勾选保留（OP-81、OP-82）。 */
     const [confirmError, setConfirmError] = useState("");
+    const [bindingConflict, setBindingConflict] = useState("");
     const [confirm, setConfirm] = useState<{
         type: PhoneCommand;
         target: string;
@@ -200,10 +201,22 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         setConfirm({ type, target, label });
         setConfirmed(false);
         setConfirmError("");
+        setBindingConflict("");
         setError("");
     }
+    function closeConfirmation() {
+        setConfirm(null);
+        if (!bindingConflict) return;
+        setBindingConflict("");
+        setReason("");
+        setConfirmed(false);
+        setWaiveCount(false);
+        setWaiveInterval(false);
+        void load();
+        setError(bindingConflict);
+    }
     async function submit() {
-        if (mutation.current || !confirm || !confirmed || reason.trim().length < 8 || reason.trim().length > 200 || !overview || !phoneCommandAllowed(confirm.type, rights))
+        if (mutation.current || !confirm || bindingConflict || !confirmed || reason.trim().length < 8 || reason.trim().length > 200 || !overview || !phoneCommandAllowed(confirm.type, rights))
             return;
         if (confirm.type === "PHONE_GRANT_ISSUE" && (!selection || !verification || verification.requestId !== selection.requestId || !(waiveCount || waiveInterval) || !overview.eligibility.historyComplete && !waiveCount || overview.eligibility.binding?.changedAt == null && !waiveInterval))
             return;
@@ -233,7 +246,11 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         }
         catch (failure) {
             // 明确拒绝：原命令已放下，框不关、输入保留。401/403 照旧关框清理；其余（结果未知等）转待核实条。
-            if (live.current && isExplicitRejection(failure) && !(failure instanceof PhoneApiError && [401, 403].includes(failure.status))) {
+            if (live.current && confirm.type === "PHONE_GRANT_ISSUE" && failure instanceof PhoneApiError && failure.status === 409 && failure.reasonCode === "BINDING_VERSION_CHANGED" && isExplicitRejection(failure)) {
+                syncPending();
+                setBindingConflict(displayAdminError(failure));
+            }
+            else if (live.current && isExplicitRejection(failure) && !(failure instanceof PhoneApiError && [401, 403].includes(failure.status))) {
                 syncPending();
                 setConfirmError(displayAdminError(failure));
             }
@@ -331,11 +348,11 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         {overview && <Fold title="换机规则与登录设备" summary={`策略版本 ${overview.eligibility.policy.policyVersion ?? "待核实"}`}><Panel plain title="当前换机规则"><PhoneFacts value={overview.eligibility.policy} /></Panel><Panel plain title="登录设备">{overview.sessions.length ? overview.sessions.map((row, index) => <Fold key={index} title={row.sessionGroup === "APP" ? "手机应用" : "网页版"} summary={`${row.sessionCount} 条登录记录`}><Facts><Fact k="设备标识">{row.installationId || "未提供"}</Fact><Fact k="最近活跃">{formatBusinessTimeCompact(row.lastActiveAt)}</Fact><Fact k="应用版本">{row.appSessionVersion ?? "不适用"}</Fact><Fact k="手机执行">{row.executionSupported ? "支持" : "不支持"}</Fact></Facts></Fold>) : <BlockState state="empty" title="暂无有效登录记录" />}</Panel></Fold>}
         {(canGrant || canRevoke) && <Fold title="查询此前操作结果" summary="操作号或原操作标识" explain="只读查询，不会重新提交。可能查到其他用户的结果，须按申请号或特批号核对。"><div className="c5-query-grid"><Field label="查询方式"><Select aria-label="查询方式" value={lookupMode} onChange={setLookupMode} options={[{ value: "id", label: "操作号" }, { value: "key", label: "原操作标识" }]} /></Field>{lookupMode === "key" && <Field label="操作类型"><Select aria-label="操作类型" value={lookupType} onChange={value => setLookupType(value as PhoneCommand)} options={(["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"] as PhoneCommand[]).filter(value => phoneCommandAllowed(value, rights)).map(value => ({ value, label: phoneLabel(value) }))} /></Field>}<Field label={lookupMode === "id" ? "原操作号" : "当前操作者的原操作标识"}><Input aria-label="原操作查询标识" value={lookup} maxLength={128} onChange={event => setLookup(event.target.value)} /></Field></div><div className="rd-toolbar" data-end=""><Button disabledReason={busy ? "正在查询" : !lookup.trim() ? "填写原操作号或原操作标识" : undefined} onClick={() => void query()}>只读查询</Button></div></Fold>}
       </>}
-      {active && confirm && <Modal title={confirm.label} icon={ShieldCheck} tone={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "neutral"} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={busy} onClose={() => setConfirm(null)} footer={<Decision others={<Button disabled={busy} onClick={() => setConfirm(null)}>取消</Button>} primary={<Button variant={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "primary"} loading={busy} disabledReason={reason.trim().length < 8 || reason.trim().length > 200 ? "填写 8–200 字的理由" : !confirmed ? "先核对对象与操作影响" : undefined} onClick={() => void submit()}>{confirmLabel}</Button>} />}>
+      {active && confirm && <Modal title={confirm.label} icon={ShieldCheck} tone={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "neutral"} sub={<StatusTag tone="progress" filled>立即生效</StatusTag>} busy={busy} onClose={closeConfirmation} footer={<Decision others={<Button disabled={busy} onClick={closeConfirmation}>取消</Button>} primary={<Button variant={confirm.type === "PHONE_REQUEST_CLOSE" || confirm.type === "PHONE_GRANT_REVOKE" ? "danger" : "primary"} loading={busy} disabledReason={bindingConflict || (reason.trim().length < 8 || reason.trim().length > 200 ? "填写 8–200 字的理由" : !confirmed ? "先核对对象与操作影响" : undefined)} onClick={() => void submit()}>{confirmLabel}</Button>} />}>
         <Facts><Fact k="用户">{userLabel}</Fact><Fact k="确认对象">{confirm.target}</Fact>{confirm.type === "PHONE_GRANT_ISSUE" && <><Fact k="目标安装">{selection?.targetInstallationId}</Fact><Fact k="绑定版本">{selection?.bindingVersion}</Fact><Fact k="次数豁免">{waiveCount ? "是" : "否"}</Fact><Fact k="间隔豁免">{waiveInterval ? "是" : "否"}</Fact><Fact k="有效范围">24 小时、一次使用，须用户回 App 主动确认</Fact></>}{confirm.type === "PHONE_VERIFY" && <Fact k="客服会话引用">{selection?.supportRef}</Fact>}</Facts>
         <Notice tone="warn">{confirm.type === "PHONE_VERIFY" ? "请人工核对申请与关联客服会话。核实不会发送客服消息。" : confirm.type === "PHONE_REQUEST_CLOSE" ? "关闭申请后，不向此申请签发特批。" : confirm.type === "PHONE_GRANT_REVOKE" ? "仅撤销仍有效且未使用的授权，不能撤回已完成的换机。" : "仅豁免所选次数或间隔限制，不直接绑定或激活手机。"}</Notice>
-        <Field label="操作理由" required hint="8–200 字" error={reason && (reason.trim().length < 8 || reason.trim().length > 200) ? "请填写 8–200 字的理由" : undefined}><Textarea value={reason} disabled={busy} onChange={event => setReason(event.target.value)} rows={3} count={`${reason.trim().length}/200`} /></Field><Check checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} label="我已核对用户、对象及上述影响，明确确认此操作" />
-        {confirmError && <Notice tone="danger" title="提交没有成功">{confirmError}</Notice>}
+        <Field label="操作理由" required hint="8–200 字" error={reason && (reason.trim().length < 8 || reason.trim().length > 200) ? "请填写 8–200 字的理由" : undefined}><Textarea value={reason} disabled={busy || !!bindingConflict} onChange={event => setReason(event.target.value)} rows={3} count={`${reason.trim().length}/200`} /></Field><Check checked={confirmed} disabled={busy || !!bindingConflict} onChange={event => setConfirmed(event.target.checked)} label="我已核对用户、对象及上述影响，明确确认此操作" />
+        {(bindingConflict || confirmError) && <Notice tone="danger" title="提交没有成功">{bindingConflict || confirmError}</Notice>}
       </Modal>}
       {active && historyRow && <Drawer open onClose={() => setHistoryRow(null)} title="换机历史详情" sub={businessZoneText()} icon={Clock3}><PhoneFacts value={historyRow} />{Array.isArray(historyRow.operations) && historyRow.operations.filter(record).map((operation, index) => <Fold key={index} title="关联原操作" summary={String(operation.operationId ?? "未记录")}><PhoneFacts value={operation} />{(canGrant || canRevoke) && typeof operation.operationId === "string" && historyReceiptTypes.includes(String(operation.commandType)) && <Button size="sm" onClick={() => { setHistoryRow(null); void query(String(operation.operationId)); }}>查看原操作结果</Button>}</Fold>)}{typeof historyRow.operationId === "string" && historyReceiptTypes.includes(String(historyRow.commandType)) && (canGrant || canRevoke) && <Button size="sm" onClick={() => { const id = String(historyRow.operationId); setHistoryRow(null); void query(id); }}>查看原操作结果</Button>}</Drawer>}
       {active && receipt && <Drawer open onClose={() => setReceipt(null)} title="原操作结果" sub={businessZoneText()} icon={ShieldCheck}>{receiptIndependent && <Notice tone="warn">这条结果可能属于其他账号，不代表当前选中的账号，请按申请号或特批号核对。</Notice>}<PhoneReceiptView receipt={receipt} /></Drawer>}

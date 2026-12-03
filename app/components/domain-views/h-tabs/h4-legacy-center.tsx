@@ -1356,9 +1356,14 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     });
   };
   /** 回执说明原操作没生效：先写终态和「没有提交」，认得出的拒绝原因经展示边界写上（TX-13），认不出的原文不上屏。 */
-  const rejectionText = (rejection: PendingConfirmRejected) => rejection.reasonCode
-    ? `原操作已被拒绝，你填的内容没有提交。${ADMIN_ERROR_MESSAGES[rejection.reasonCode] ? `原因：${displayAdminError(rejection)}` : ""}`
-    : displayAdminError(rejection);
+  const rejectionText = (rejection: PendingConfirmRejected, readOnly: boolean) => {
+    const code = rejection.reasonCode;
+    if (!code) return displayAdminError(rejection);
+    const cause = readOnly && code === "EVENT_CONFIG_STALE" ? "活动已被其他操作员修改，本次未覆盖。"
+      : readOnly && code === "RAFFLE_CONFIG_STALE" ? "这一期的配置已变化。"
+      : ADMIN_ERROR_MESSAGES[code] ? displayAdminError(rejection) : "";
+    return `原操作已被拒绝，你填的内容没有提交。${cause ? `原因：${cause}` : ""}`;
+  };
   const lookupOriginal = async (record: H4Command) => {
     const result = record.rejectedReceipt ? { receipt: record.rejectedReceipt } : await queryH4Command(record, true, true);
     if (!result) return;
@@ -1550,7 +1555,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               getSnapshot: () => h4ReleaseSnapshot(record), release: () => releaseH4RejectedReplay(record),
             })} />}
           </span>
-          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
+          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection, held && !canModuleWrite)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
         </li>;
       })}

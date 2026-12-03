@@ -228,9 +228,11 @@ export interface FViewCtx {
   f3AutoPlacement7dCount: number;
   f3DailyMatchUsd: number;
   f3Loading: boolean;
+  f3PeriodRefreshKey: number;
   f3Error: string | null;
   f3ApprovalReadError?: string;
-  refreshF3: () => Promise<void>;
+  retryF3Overview: () => Promise<void>;
+  retryF3Approvals: () => Promise<void>;
   getF3PayoutControlPending: (key: F3PayoutControlKey) => {
     approval?: A2OperationRow;
     originalProposal?: FDomainAttempt;
