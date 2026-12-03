@@ -1550,7 +1550,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               getSnapshot: () => h4ReleaseSnapshot(record), release: () => releaseH4RejectedReplay(record),
             })} />}
           </span>
-          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有修改既有活动的权限，需要改时请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
+          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
         </li>;
       })}
