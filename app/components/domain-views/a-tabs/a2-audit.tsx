@@ -2758,9 +2758,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             if (rejectedByRedline && status === "rejected") {
               result = "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。";
             } else if (!rejectedByRedline && status === "pending") {
-              result = "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，覆盖率恢复后在这张单上再批。";
+              result = "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，能读到兑付覆盖率后在这张单上再批准。";
             } else if (status && status !== "pending" && Object.hasOwn(HIST_LABEL, status)) {
-              result = `未执行。${coverageRefusal}。这张审批单当前为「${HIST_LABEL[status]}」。关闭确认框后查看最新状态。`;
+              result = `你这次批准没有执行：${coverageRefusal}。这张审批单当前为「${HIST_LABEL[status]}」。关闭确认框后查看最新状态。`;
             }
 
             const ledger = (await refreshCoverage())?.ledger;

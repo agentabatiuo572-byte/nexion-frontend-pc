@@ -487,7 +487,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {autoSettle && <Fact k="等待结算的新人">{enabling
           ? snapshot.enabled ? `${pendingCount} 位，批准后注册满 24 小时的预计陆续发出` : `${pendingCount} 位，奖励启用后才发`
           : !snapshot.enabled ? `${pendingCount} 位，奖励停用期间不能结算`
-            : canSettle && settlementPermission ? `${pendingCount} 位，之后要手动提交结算审批` : `${pendingCount} 位，之后要由有结算权限的同事提交结算审批`}</Fact>}
+            : canSettle && settlementPermission ? `${pendingCount} 位，之后要手动提交结算审批` : `${pendingCount} 位，之后要由能提交结算审批的同事提交`}</Fact>}
         {autoSettle && manualSettleWarn && <Fact k="待批的手动结算单" tone="warn">{manualSettleWarn}</Fact>}
         {autoSettle && enabling && !snapshot.enabled && <Fact k="奖励开关" tone="warn">现在停用</Fact>}
         {toggle && !enabling && !pending && tightenWarning && <Fact k={pendingPolicy ? "已有待批" : "审批列表"} tone="warn">{tightenWarning}</Fact>}
@@ -691,7 +691,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       };
       if (originalSummary) return { impact: "批准时按原申请复核结算资格。", check: "核对原结算说明和操作理由。" };
       return {
-        impact: targeted ? "批准后给这位新人和他的邀请人发奖励，发出去不能撤回。" : "批准后按那时的名单给这一批新人和他们的邀请人发奖励，发出去不能撤回。",
+        impact: targeted ? "批准后给这位新人和邀请人发奖励，发出去不能撤回。" : "批准后按那时的名单给这一批新人和他们的邀请人发奖励，发出去不能撤回。",
         check: "核对人数和每位金额；理由写清结算依据或工单号。",
       };
     },
