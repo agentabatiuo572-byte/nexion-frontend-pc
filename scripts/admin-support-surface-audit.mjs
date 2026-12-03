@@ -6,17 +6,21 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolveNexionAppRoot, resolveNexionBackendRoot } from "./lib/nexion-workspace-paths.mjs";
 import { collectActiveNavLeaves } from "./lib/ops-actions-reverse-coverage.mjs";
+import { stripComments } from "./lib/strip-comments.mjs";
 import ts from "typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const BACKEND_CONTENT = "src/main/java/ffdd/opsconsole/content";
 export const supportSourceFiles = {
   nav: ["admin", "lib/nav/console-nav.ts"],
   registry: ["admin", "lib/admin/registry/m.ts"],
   view: ["admin", "app/components/domain-views/m-view.tsx"],
   dispatch: ["admin", "app/components/domain-views/registry.tsx"],
   chat: ["admin", "app/components/domain-views/m-tabs/m3-dedicated-chat.tsx"],
+  journal: ["admin", "app/components/domain-views/m-tabs/m-message-journal.ts"],
   client: ["admin", "lib/admin/m-support-client.ts"],
   knowledge: ["admin", "app/components/domain-views/m-tabs/m4-kb-sla.tsx"],
+  serviceRulesPage: ["admin", "app/components/domain-views/m-tabs/m5-page.tsx"],
   proxy: ["admin", "app/api/admin/content/[...path]/route.ts"],
   pipeline: ["admin", "scripts/verify.mjs"],
   appApi: ["app", "src/api/support-api.ts"],
@@ -28,6 +32,21 @@ export const supportSourceFiles = {
   idleScheduler: ["backend", "src/main/java/ffdd/opsconsole/content/application/ConversationIdleTimeoutScheduler.java"],
 };
 
+function retiredIdleCalls(backendRoot) {
+  const root = path.join(backendRoot, BACKEND_CONTENT);
+  const revivedCalls = [];
+  // Only the old conversation timeout mapper calls are forbidden. Reception
+  // expiry uses SupportReceptionMapper to release the hold on sending.
+  const retiredCall = /\.\s*(closeIfStillIdle|selectDue(?:Warning|Close)Candidates|pendingRepliesCurrent)\s*\(/;
+  for (const entry of fs.readdirSync(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".java")) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const match = stripComments(fs.readFileSync(file, "utf8")).match(retiredCall);
+    if (match) revivedCalls.push(`${path.relative(root, file)}: ${match[1]}`);
+  }
+  return revivedCalls.sort();
+}
+
 export function loadSupportSources({ adminRoot = ROOT, appRoot, backendRoot }) {
   const roots = { admin: adminRoot, app: appRoot, backend: backendRoot };
   return {
@@ -36,6 +55,7 @@ export function loadSupportSources({ adminRoot = ROOT, appRoot, backendRoot }) {
       catch { return [key, ""]; }
     })),
     appTicketStoreExists: fs.existsSync(path.join(appRoot, "src/store/tickets.ts")),
+    retiredIdleCalls: retiredIdleCalls(backendRoot),
   };
 }
 
@@ -58,34 +78,41 @@ export function validateRetiredTicketAction(manifest) {
 }
 
 /** Reply deadlines remain visible; the retired idle closer must not terminate threads. */
-export function auditReplyTimeoutBoundary({ timeoutStatus = "", idleScheduler = "" }) {
+export function auditReplyTimeoutBoundary({ timeoutStatus = "", idleScheduler = "", retiredIdleCalls = [] }) {
   const failures = [];
   for (const regex of [/export function replyTimeout\(/, /已超时 · 待处理/, /严重超时 · 待处理/]) {
     if (!regex.test(timeoutStatus)) failures.push("timeoutStatus: missing " + regex);
   }
   if (/closeConversation\(|transferConversation\(/.test(timeoutStatus)) failures.push("timeoutStatus: reply-time display must not close or transfer the conversation");
-  if (!/@Deprecated/.test(idleScheduler) || !/sweep\(\)\s*\{\s*return new SweepResult\(0,\s*0\);\s*\}/.test(idleScheduler)) failures.push("idleScheduler: retired automatic closer must remain disabled");
-  if (/mapper\.selectDue(?:Warning|Close)Candidates\(|mapper\.pendingRepliesCurrent\(/.test(idleScheduler)) failures.push("idleScheduler: retired idle close sweep revived");
+  const scheduler = stripComments(idleScheduler);
+  if (scheduler && (!/@Deprecated/.test(scheduler) || /@(?:Scheduled|Component|Service)\b/.test(scheduler)
+    || !/sweep\(\)\s*\{\s*return new SweepResult\(0,\s*0\);\s*\}/.test(scheduler))) failures.push("idleScheduler: retired automatic closer must remain disabled");
+  for (const call of retiredIdleCalls) failures.push(`idleScheduler: retired idle close sweep revived in ${call}`);
   return failures;
 }
 
 export function auditSupportSurface(sources) {
-  const callable = (source, name) => {
+  const callable = (source, name, owner) => {
     const tree = ts.createSourceFile("support.ts", source ?? "", ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
     let found = "";
     const visit = node => {
-      if (ts.isPropertyAssignment(node) && node.name.getText(tree) === name) found = node.getText(tree);
-      if (ts.isFunctionDeclaration(node) && node.name?.text === name) found = node.getText(tree);
+      if (ts.isPropertyAssignment(node) && node.name.getText(tree) === name) {
+        const declaration = node.parent.parent;
+        if (!owner || ts.isVariableDeclaration(declaration) && declaration.name.getText(tree) === owner) found = node.getText(tree);
+      }
+      if (!owner && ts.isFunctionDeclaration(node) && node.name?.text === name) found = node.getText(tree);
       ts.forEachChild(node, visit);
     };
     visit(tree); return found;
   };
   sources = { ...sources,
-    clientReply: callable(sources.client, "sendConversationReply"),
+    clientReply: callable(sources.client, "sendConversationReply", "supportClient"),
+    clientCommand: callable(sources.client, "command", "supportClient"),
+    clientQueryMessage: callable(sources.client, "querySupportMessage"),
     clientJson: callable(sources.client, "json"),
     clientRequest: callable(sources.client, "request"),
     appReply: callable(sources.appApi, "replyConversation"),
-    backendReply: sources.service?.match(/\bpublic[^\n]*\breplyConversation\([\s\S]*?(?=\r?\n    (?:public|private|protected)\b)/)?.[0] ?? "",
+    backendReply: stripComments(sources.service ?? "").match(/\bpublic[^\n]*\breplyConversation\([\s\S]*?(?=\r?\n    (?:public|private|protected)\b)/)?.[0] ?? "",
   };
   const failures = [];
   function check(key, required, forbidden = []) {
@@ -103,22 +130,49 @@ export function auditSupportSurface(sources) {
   check("view", [
     /tab\s*===\s*"M2"\s*&&\s*<p>工单服务已下线/,
     /tab\s*===\s*"M3"\s*&&\s*<M3DedicatedChat\s+ctx=\{ctx\}/,
-    /tab\s*===\s*"M4"\s*&&\s*<M4KbSla\s+ctx=\{ctx\}/,
-    /<M5ServiceRules\b/,
+    /tab\s*===\s*"M4"\s*&&\s*<M4KbSla\b[^\r\n]*\sctx=\{ctx\}/,
+    /import\("\.\/m-tabs\/m5-page"\)\.then\(m => m\.M5Page\)/,
+    /tab\s*===\s*"M5"\s*&&\s*<M5Page\b/,
   ], [/<M2Tickets\b/, /from\s*["'][^"']*m2-tickets["']/]);
+  check("serviceRulesPage", [
+    /import \{ M5ServiceRules\b[^\r\n]*from "\.\/m5-service-rules"/,
+    /manager && <div \{\.\.\.ids\.panel\("rules"\)\}[\s\S]*?<M5ServiceRules\b[^\r\n]*\spermission=\{permission\}/,
+  ]);
   check("dispatch", [/M:\s*MDomainView/, /meta\.l2Id\s*===\s*"M6"[\s\S]{0,60}<M6Leaderboard/]);
   check("chat", [
     /supportClient\.sendConversationReply\(record\.conversationId,\s*input,\s*record\.key\)/,
     /supportClient\.startConversation\(/,
-    /supportClient\.command\(record\.key\)/,
-    /rememberPending\(pendingKey\(adminId\),\s*record\.key,\s*record\)/,
+    /await querySupportMessage\(row\.commandKey,\s*customerId,\s*locator\.conversationId\)/,
+    /result\.customerId !== customerId \|\| result\.idempotencyKey !== row\.commandKey \|\| result\.clientMessageId !== locator\.clientMessageId/,
+    /result\.operation !== \(locator\.conversationId \? "M3_CONVERSATION_REPLY" : "M3_CONVERSATION_INITIATE"\)/,
+    /const slot = firstPendingKey\(adminId, record\.customerId\);/,
+    /const slot = retry \? activeEntry!\.row\.fingerprint : replySlot\(adminId, customerIdOf\(selected\)\);/,
+    /const stored = retryFirst \? pendingMessages\.isDurablyStored\(slot, record\.key\) : rememberPending\(slot, record\.key, record\);\s*if \(!stored\) \{[^\r\n]*return; \}[\s\S]*?await supportClient\.startConversation\(\{[^\r\n]*\}, record\.key\)/,
+    /const stored = retry \? sendJournal\(slot\)\.isDurablyStored\(slot, record\.key\) : rememberPending\(slot, record\.key, record\);\s*if \(!stored\) \{[^\r\n]*return; \}[\s\S]*?await supportClient\.sendConversationReply\(record\.conversationId, input, record\.key\)/,
     /expectedAssignmentId:\s*record\.expectedAssignmentId/,
     /expectedVersion:\s*record\.expectedVersion/,
-    /replyTimeout\(convo\.pendingReplySince,\s*timeoutNow,\s*timeoutPolicy\.warnMinutes,\s*timeoutPolicy\.closeMinutes\)/,
+    /const late = \(row: SessionConvo\) => timeoutPolicy \? replyTimeout\(row\.pendingReplySince,\s*timeoutNow,\s*timeoutPolicy\.warnMinutes,\s*timeoutPolicy\.closeMinutes\)/,
+    /const timeoutLabel = late\(convo\);/,
+    /<StatusTag\b[^\r\n]*>\{timeoutLabel \|\| replyLabel\}<\/StatusTag>/,
   ], [/data-proof=["']session-to-ticket["']/, /supportClient\.(?:createTicket|convertToTicket)\(/]);
+  check("journal", [
+    /const replySlot = \(adminId: number, customerId: string\) => `\$\{pendingKey\(adminId\)\}:\$\{customerId\}`/,
+    /const firstPendingKey = \(adminId: number, customerId: string\) => `nexion-m3-first-pending:\$\{adminId\}:\$\{customerId\}`/,
+    /const rememberPending = [^\r\n]*=>\s*\{\s*pendingMessages\.remember\(slot, commandKey, \{ payload: JSON\.stringify\(value\) \}\);\s*return pendingMessages\.isDurablyStored\(slot, commandKey\);/,
+  ]);
+  check("clientCommand", [/request\(`\/support-workbench\/commands\/\$\{encodeURIComponent\(key\)\}`/]);
+  check("clientQueryMessage", [
+    /await supportClient\.command\(key\)/,
+    /receipt\.messageOperation !== expectedOperation/,
+    /\(customerId && customerId !== target\) \|\| \(conversationNo && conversationNo !== conversation\)/,
+  ]);
   check("client", [/"Idempotency-Key":\s*key/]);
   check("clientJson", [/headers:\s*keyHeader\(key\)/, /body:\s*JSON\.stringify\(body\)/]);
-  check("clientRequest", [/const headers = new Headers\(init\.headers\)/, /guardedFetch\([^\n]*\{\s*\.\.\.init,\s*headers,/]);
+  check("clientRequest", [
+    /const \{ transformResponseText, \.\.\.requestInit \} = init;/,
+    /const headers = new Headers\(init\.headers\)/,
+    /guardedFetch\([^\n]*\{\s*\.\.\.requestInit,\s*headers,/,
+  ]);
   check("clientReply", [
     /sendConversationReply:\s*\(/,
     /\/replies\x60[\s\S]{0,100}json\("POST"/,
@@ -153,12 +207,18 @@ export function auditSupportSurface(sources) {
     /service\.replyConversation\(/,
   ], [/@(?:Get|Post|Patch)Mapping\("\/tickets/]);
   check("backendReply", [
-    /idempotent\("APP_CONVERSATION_REPLY:/,
-    /matches\(conversation\.status\(\),\s*conversation\.version\(\),\s*request\.expectedStatus\(\),\s*request\.expectedVersion\(\)\)/,
-    /conversationRepository\.replyAsUser\(/,
-    /conversationConflict\(\)/,
+    /String requestHash = hash\(conversationNo, request\);/,
+    /idempotent\(REPLY_SCOPE_PREFIX \+ userId,\s*idempotencyKey,\s*requestHash,/,
+    /if \(!matches\(conversation\.status\(\),\s*conversation\.version\(\),\s*request\.expectedStatus\(\),\s*request\.expectedVersion\(\)\)\) \{\s*return replyRejection\(409, "CONVERSATION_CONFLICT", userId, conversationNo, idempotencyKey, requestHash, request\);/,
+    /if \(!conversationRepository\.replyAsUser\([^\r\n]*\)\) \{[\s\S]*?if \(claimed\) \{/,
+    /throw new AdminCommandBusinessRejection\(409, "CONVERSATION_CONFLICT",\s*replyRejectionResponse\(409, "CONVERSATION_CONFLICT", userId, conversationNo,\s*idempotencyKey, requestHash, request\.clientMessageId\(\)\)\);/,
+    /throw new BizException\(409, "CONVERSATION_CONFLICT"\);\s*\}\s*return replyRejection\(409, "CONVERSATION_CONFLICT", userId, conversationNo, idempotencyKey, requestHash, request\);/,
+    /return currentConversationResult\(userId, retained\);/,
   ]);
-  check("service", [], [/idempotent\("APP_SUPPORT_TICKET_CREATE:/, /ticketRepository\.createTicket\(/]);
+  check("service", [
+    /REPLY_SCOPE_PREFIX\s*=\s*"APP_CONVERSATION_REPLY:";/,
+    /idempotencyService\.executeRetained\(scope, key\.trim\(\), requestHash,/,
+  ], [/idempotent\("APP_SUPPORT_TICKET_CREATE:/, /ticketRepository\.createTicket\(/]);
   check("retired", [/class RetiredSupportTickets\b/,
     /public boolean preHandle\([^\{]*\{\s*if\s*\(!retired\(request\.getServletPath\(\)\)\)\s*return true;\s*response\.setStatus\(410\);/,
     /json\.writeValue\([^;]*ApiResult\.fail\(410,\s*"SUPPORT_TICKETS_RETIRED"\)\);\s*return false;/,
