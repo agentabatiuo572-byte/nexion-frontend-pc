@@ -8,6 +8,7 @@
 
 export type { ActionConfirmReq, ConfirmReq, ConfirmChip } from "../k-tabs/types";
 import type { ToastKind } from "@/lib/store/ui";
+import type { MCommandRecord } from "@/lib/admin/m-pending-commands";
 
 export type SupportScopeNotice = string | { text: string; page: "M1" | "M3" };
 
@@ -31,6 +32,12 @@ export type MCtx = {
   scopeNotice?: { text: string; dismiss: () => void };
   /** 原操作重试被拒绝或已过期时，给现有确认框提供禁用原因。 */
   commandReplayBlockReason: (prefix: string) => string | undefined;
+  /** 共用写入按原操作重试被明确拒绝、还没解除的记录（只有本人的），objects 是它锁住的对象（OP-93 第 2、8 条）。 */
+  rejectedSharedWrites: () => { record: MCommandRecord; objects: string[] }[];
+  /** 写这个地址会不会被上面某条记录锁住；和发送前的判断同一套对象。 */
+  sharedWriteLocked: (path: string) => boolean;
+  /** 核实后解除：只清这一条已标记拒绝的原记录，不发请求。记录已变化时返回 false。 */
+  releaseRejectedSharedWrite: (record: MCommandRecord) => boolean;
   addCustomerTag: (convoId: string, tag: string) => Promise<boolean>;
   removeCustomerTag: (convoId: string, tag: string) => Promise<boolean>;
   addCustomerNote: (convoId: string, text: string) => Promise<boolean>;

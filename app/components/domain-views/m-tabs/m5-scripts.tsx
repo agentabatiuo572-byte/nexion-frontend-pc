@@ -10,11 +10,14 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, CheckCircle2, CircleOff, Headset, Lock, Megaphone, MessageSquareText, MessagesSquare, PauseCircle, Plus, SlidersHorizontal, Upload, Zap } from "lucide-react";
 import {
-  BlockState, Button, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IrreversibleTag, Modal as RdModal, Notice, NumberInput,
+  BlockState, Button, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
   PageTabs, Pager as RdPager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type TabIds,
 } from "@/app/components/rd";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { ContentStatusTag, M5PendingWrites, type M5Tab } from "./m5-views";
+import { MAuditLink, MReleaseModal } from "./m-release";
+import { VerifiedReleaseButton } from "../verified-release";
+import { M_RELEASED_TEXT, mRecoveryView } from "@/lib/admin/m-recovery-copy";
 import { compactSupportBoardValue } from "./support-leaderboard";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { Icon, Modal, Toggle, type IconName } from "../design-kit";
@@ -222,6 +225,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const templateFact = (id: string) => <span className="m5-fact-text">{restoring.current?.m5?.text ?? replyTemplates.find((row) => row.id === id)?.text ?? "—"}</span>;
   const [profileAgent, setProfileAgent] = useState<MSupportAgent | null>(null);
   const [assignAgent, setAssignAgent] = useState<MSupportAgent | null>(null);
+  const [releasingBinding, setReleasingBinding] = useState<{ record: MCommandRecord; name: string; change: string }>();
   const [agentPage, setAgentPage] = useState(1);
   const [scriptPage, setScriptPage] = useState(1);
   const [replyTemplatePage, setReplyTemplatePage] = useState(1);
@@ -883,9 +887,32 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {command && !isRetryExpired(record) && <Button size="sm" variant="primary" disabled={writePending || !canRetry(command)} onClick={() => recover(record)}>按原操作重试</Button>}
     </> };
   });
+  // 绑定、解绑专属客服按原操作重试被后台拒绝的记录（OP-93 第 8 条）。单独列出：并进 pendingCommands 会锁住整页。
+  const bindingRows = ctx.rejectedSharedWrites().flatMap(({ record, objects }) => {
+    const write = record.sharedWrite;
+    if (!write || !objects.some(object => /^\/support-agents\/[^/]+\/assignments$/.test(object))) return [];
+    const [, , agentPart, , assignmentPart] = write.path.split("/");
+    const agentId = Number(decodeURIComponent(agentPart));
+    const agentName = supportAgents.find(agent => agent.adminId === agentId)?.name || `专属客服 ${agentId}`;
+    const unbind = write.method === "DELETE";
+    const assignment = unbind ? [...visibleAdvisorAssignments, ...advisorAssignments].find(row => String(row.id) === decodeURIComponent(assignmentPart)) : undefined;
+    const name = unbind ? "解绑专属客服" : "绑定专属客服";
+    const change = unbind ? `${agentName} · ${assignment ? `${assignment.nickname} ${assignment.userNo}` : "1 位用户"}`
+      : `${agentName} · ${(JSON.parse(write.body) as { userIds?: number[] }).userIds?.length ?? "—"} 位用户`;
+    const view = mRecoveryView({ capability: "replay", conclusion: "unknown", busy: undefined, expiresAt: record.expiresAt, expired: isRetryExpired(record), replayBlock: "replay-rejected", replayRejection: record.replayRejection });
+    return [{ key: record.commandKey, name, change, submittedAt: record.createdAt, expired: isRetryExpired(record), status: view,
+      note: <><KeepText text={view.line} /> <MAuditLink /></>,
+      actions: <VerifiedReleaseButton onClick={() => setReleasingBinding({ record, name, change })} /> }];
+  });
   return (
     <>
-      <M5PendingWrites rows={pendingRows} />
+      <M5PendingWrites rows={[...pendingRows, ...bindingRows]} />
+      {releasingBinding && <MReleaseModal target={{ action: releasingBinding.name, object: releasingBinding.change, createdAt: releasingBinding.record.createdAt, rejection: releasingBinding.record.replayRejection }}
+        where="被拒说明不了原操作有没有生效。" onCancel={() => setReleasingBinding(undefined)} onConfirm={() => {
+          const released = ctx.releaseRejectedSharedWrite(releasingBinding.record);
+          setReleasingBinding(undefined);
+          toast(released ? M_RELEASED_TEXT : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
+        }} />}
       {hasData ? <>
       {(showSeatOperations || showSeatProfiles) && pane("roster", roster)}
       {pane("content", content)}

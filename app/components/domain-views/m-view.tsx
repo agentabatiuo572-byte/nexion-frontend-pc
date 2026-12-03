@@ -36,7 +36,7 @@ import {
   type MLoadConfigWrite,
 } from "@/lib/admin/m-client";
 import { RETRY_EXPIRED_TEXT, isRetryExpired } from "@/lib/admin/pending-mutation-store";
-import { mCommands, type MSharedWriteRequest } from "@/lib/admin/m-pending-commands";
+import { mCommands, type MCommandRecord, type MSharedWriteRequest } from "@/lib/admin/m-pending-commands";
 import { MDomainLoadCoordinator } from "@/lib/admin/m-content-load-coordinator";
 import { shouldStartM3ConversationRecovery } from "@/lib/admin/m-conversation-recovery-gate";
 import { failClosedSupportAgentsAfterReload, preserveVerifiedSupportAgentsDuringReload } from "@/lib/admin/m-progressive-support-state";
@@ -131,6 +131,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const fromList = tab === "M3" ? search.get("from") : null;
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   const [replayBlockedConfirm, setReplayBlockedConfirm] = useState<ActionConfirmReq | null>(null);
+  const [, setReleasedSharedWrites] = useState(0);
   const [faqDeleteBlock, setFaqDeleteBlock] = useState<string>();
   const actionConfirmRunRef = useRef<ActionConfirmReq | null>(null);
   const [cf, setCf] = useState<ConfirmReq | null>(null);
@@ -685,6 +686,16 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       const records = mCommands.list().filter((record) => record.fingerprint.startsWith(commandSlot(prefix)));
       if (records.some((record) => record.replayRejection)) return M_WRITE_REPLAY_REJECTED;
       return records.some(isRetryExpired) ? RETRY_EXPIRED_TEXT : undefined;
+    },
+    rejectedSharedWrites: () => mCommands.list().flatMap((record) => record.replayRejection && isMSharedWriteRequest(record.sharedWrite, record.sharedWrite?.key ?? "")
+      ? [{ record, objects: sharedWriteObjects(record.sharedWrite) }] : []),
+    sharedWriteLocked: (path: string) => hasRejectedSharedWrite({ key: "", path, method: "PATCH", body: "", customerId: null }),
+    releaseRejectedSharedWrite: (record: MCommandRecord) => {
+      const saved = mCommands.list().find((row) => row.commandKey === record.commandKey && row.fingerprint === record.fingerprint);
+      if (!saved?.replayRejection || saved.createdAt !== record.createdAt) return false;
+      mCommands.forget(saved.fingerprint, saved.commandKey);
+      setReleasedSharedWrites((value) => value + 1);
+      return true;
     },
     addCustomerTag,
     removeCustomerTag,

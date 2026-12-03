@@ -8,7 +8,10 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
 import { Bell, BellOff, Check as CheckIcon, Clock3, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
 import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
-import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
+import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
+import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
+import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
+import type { MCommandRecord } from "@/lib/admin/m-pending-commands";
 import { subscribeAdminRealtime, getAdminRealtimeSnapshot, watchAdminConversation, sendAdminTyping } from "@/lib/admin/admin-conversation-realtime";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -2134,6 +2137,30 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       tech: sendTech(entry.row.commandKey),
       actions: <Button size="sm" disabled={busy} onClick={() => openOtherSend(entry)}>打开会话</Button> })),
   ];
+  // 标记已解决、归档按原操作重试被后台拒绝的记录（OP-93 第 8 条）。会话可能已不在当前列表里，所以和结果未知的消息一样放在列表上方。
+  const conversationLabel = (no: string) => { const convo = all.find(row => row.id === no); return convo ? rowName(convo) : `会话 ${no}`; };
+  const sharedWriteName = ({ path, body }: NonNullable<MCommandRecord["sharedWrite"]>) => path.endsWith("/status") ? "标记已解决"
+    : path.endsWith("/archive") && (JSON.parse(body) as { archived?: boolean }).archived === false ? "撤销归档" : path.includes("/archive") ? "归档会话" : "会话操作";
+  const askSharedRelease = (record: MCommandRecord, operation: string, target: string) => holdEndRelease.ask({
+    operation, target, createdAt: record.createdAt,
+    getSnapshot: () => {
+      const saved = ctx.rejectedSharedWrites().find(entry => entry.record.commandKey === record.commandKey)?.record;
+      return saved ? JSON.stringify(saved) : undefined;
+    },
+    release: () => ctx.releaseRejectedSharedWrite(record),
+  });
+  const rejectedItems: RecoveryItem[] = ctx.rejectedSharedWrites().flatMap(({ record, objects }) => {
+    const conversations = objects.flatMap(object => object.startsWith("/conversations/") ? [decodeURIComponent(object.slice("/conversations/".length))] : []);
+    if (!record.sharedWrite || !conversations.length) return [];
+    const operation = sharedWriteName(record.sharedWrite);
+    const target = conversations.length === 1 ? conversationLabel(conversations[0]) : `${conversationLabel(conversations[0])} 等 ${conversations.length} 段会话`;
+    const view = mRecoveryView({ capability: "replay", conclusion: "unknown", busy: undefined, expiresAt: record.expiresAt, expired: isRetryExpired(record), replayBlock: "replay-rejected", replayRejection: record.replayRejection });
+    return [{ key: record.commandKey, createdAt: record.createdAt, object: target, tag: rejectedTag(), line: `原操作：${operation}。${view.line}`,
+      tech: <Fold inset title="技术信息" summary="操作编号和会话编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span></Fact><Fact k="会话编号"><span data-mono>{conversations.join("、")}</span></Fact></Facts></Fold>,
+      actions: <VerifiedReleaseButton onClick={() => askSharedRelease(record, operation, target)} /> }];
+  });
+  // 发送前按同一套对象拦住；入口先禁用并写原因（OP-126、OP-93 第 2 条）。
+  const sharedLocked = Boolean(selected && ctx.sharedWriteLocked(`/conversations/${encodeURIComponent(selected.id)}`));
   const lengthHint = composerMode === "write" && !pending && !firstPending ? supportLengthHint(draft) : null;
   // 原文另存了一份时，没发出和原因并进那块原文里说，不再单独出一条红色提示。
   const failedPrefix = failedCopy && sendFeedback?.commandKey === failedCopy.commandKey ? [MESSAGE_FAILED, MESSAGE_FAILED_UNCHECKED].find(text => sendError.startsWith(text)) : undefined;
@@ -2156,7 +2183,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const scopeWord = reviewing ? teamWord : "你的客户";
   const chatMenu: MoreMenuItem[] = [
     ...(profileCustomerId && !selectedUnbound ? [{ key: "profile", label: "在本页展开资料", onSelect: () => setProfileOpen(value => value + 1) }] : []),
-    ...(selected && canWriteM3 && selected.ownerAdminId === adminId ? [{ key: "archive", label: selected.archived ? "撤销归档" : "归档", disabledReason: actionChecking ? "正在核对客户归属…" : !selected.archived && allReplyTargets.length ? "客户还有消息没回，先回复才能归档" : undefined, onSelect: () => void archiveOne(selected) }] : []),
+    ...(selected && canWriteM3 && selected.ownerAdminId === adminId ? [{ key: "archive", label: selected.archived ? "撤销归档" : "归档", disabledReason: actionChecking ? "正在核对客户归属…" : sharedLocked ? RETRY_REJECTED_TEXT : !selected.archived && allReplyTargets.length ? "客户还有消息没回，先回复才能归档" : undefined, onSelect: () => void archiveOne(selected) }] : []),
     ...(canReviewAll && selected?.customerId ? selectedUnbound
       ? [{ key: "pool", label: "前往待绑定客户池", onSelect: () => window.location.assign("/service/overview?view=pool") }]
       : canTransfer ? [{ key: "transfer", label: "正式转绑客户", onSelect: () => window.location.assign(`/service/overview?customerId=${encodeURIComponent(selected.customerId!)}&action=transfer`) }] : [] : []),
@@ -2231,6 +2258,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         </header>
         {pendingItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="发送结果未知的消息" verb="发出" title={`${pendingItems.length} 条消息发送结果未知`} explainLabel="这些消息怎么处理"
             explain={pendingHelp} items={pendingItems} /></div>}
+        {rejectedItems.length > 0 && <div className="m3s-pending"><RecoveryPanel label="结果未知的会话操作" title={`${rejectedItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
+            explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。有结论前这段会话不能再标记已解决或归档。" items={rejectedItems} /></div>}
         {recoveryError && <div className="m3s-pending"><Notice tone={recoveryError.startsWith("查到了") ? "neutral" : "warn"} action={<Button size="sm" onClick={() => setRecoveryError("")}>知道了</Button>}>{recoveryError}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
           {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
@@ -2287,9 +2316,9 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           <div className="m3s-chat-actions">
             {(selected || profileCustomerId) && <Button size="sm" className="m3s-profile-toggle" onClick={() => setScreen("profile")}>客户资料</Button>}
             {canContinueConversation && selected?.status !== "open" && <Button size="sm" title="重新核对当前专属客服归属，继续当前对话" onClick={continueClosed}>{selected?.writeState?.writableConversationNo ? "打开当前会话" : "发起会话"}</Button>}
-            {writable && actsAsAdvisor && selected && <Button size="sm" disabled={actionChecking} disabledReason={currentReplyTarget ? "客户还有消息没回，先回复才能标记已解决" : undefined} icon={<CheckIcon size={14} />} onClick={closeConversation}>标记已解决</Button>}
+            {writable && actsAsAdvisor && selected && <Button size="sm" disabled={actionChecking} disabledReason={sharedLocked ? RETRY_REJECTED_TEXT : currentReplyTarget ? "客户还有消息没回，先回复才能标记已解决" : undefined} icon={<CheckIcon size={14} />} onClick={closeConversation}>标记已解决</Button>}
             {session?.authorities.includes("service_m3_write") && hold?.state === "MINE" && !actsAsAdvisor && <Button size="sm" loading={holdEnding}
-              disabledReason={blockedEnd ? blockedEnd.rejection ? "重试已被拒绝，请核实后解除" : "原操作结果待确认，请先查询原操作" : !canEndHold ? "正在核对当前接待" : undefined}
+              disabledReason={blockedEnd ? blockedEnd.rejection ? RETRY_REJECTED_TEXT : "原操作结果待确认，请先查询原操作" : !canEndHold ? "正在核对当前接待" : undefined}
               loadingText="正在结束…" icon={<Square size={14} />} onClick={() => void runHoldEnd("start")}>结束会话</Button>}
             {chatMenu.length > 0 && <MoreMenu items={chatMenu} />}
           </div>
