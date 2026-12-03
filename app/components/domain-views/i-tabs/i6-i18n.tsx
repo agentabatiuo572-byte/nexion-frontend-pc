@@ -46,7 +46,7 @@ import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare, i6RewardChange }
 import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, rangeLockUnverifiedText, rangeRetryUnknownText, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_REASON_TEXT, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
 import { clearRangeLock, knownRangeLock, rememberPendingRangeTicket, rememberRangeLock, canProposeRange, canReleaseExpiredRange, pendingRangeCommand, queryRangeProposal, rangeCommandPermission, rangeRecovery, rangeTerminalInOverview, RangeRejectedError, releaseExpiredRange, releaseRejectedRange, retryRangeDirect, retryRangeProposal, settleRangeCommand, submitRangeDirect, submitRangeProposal, RANGE_OP, type RangeCommand, type RangeTicketResult } from "@/lib/admin/i6-reward-range-commands";
 import { ConflictBar } from "@/app/components/rd/conflict-bar";
-import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, courseDiffRows, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, mapCourseLanguages, durationText, NO_REWARD, nsLabel, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
+import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, courseDiffRows, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, courseRetryLimit, mapCourseLanguages, durationText, NO_REWARD, nsLabel, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
 
 /** 查到原审批单时说结论：还在等批准，或已有结果、执行情况到操作记录看。 */
 const ticketText = (ticket: Pick<A2OperationRow, "status">) => ({
@@ -1552,7 +1552,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       publishState: "draft",
       quizQuestions,
       passScore: Number(form?.passScore),
-      retryLimit: Number(form?.retries),
+      retryLimit: courseRetryLimit(form?.retries),
       completionCondition: form?.completionCond ?? "",
       rewardEvent: form?.rewardEvent ?? "",
       expectedRevision,
@@ -1718,7 +1718,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     run: (reason) => runBackend(actions.deleteI7CourseDraft(c.id, reason), `${nexGridBrandText(c.title)} 草稿已删除`),
   });
 
-  const courseCurrent = (c: Course, version: string, payload?: Record<string, unknown>) => ({
+  const courseCurrent = (c: Course, version: string, payload?: Record<string, unknown>): NonNullable<CourseSpec["current"]> => ({
     slug: c.id,
     version,
     category: String(payload?.category ?? c.cat),
@@ -1728,8 +1728,9 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     reward: payload ? i6Amount(payload.rewardNex) ?? null : c.rewardRaw,
     titleZh: String(payload?.titleZh ?? c.titleZh), titleEn: String(payload?.titleEn ?? c.titleEn), titleVi: String(payload?.titleVi ?? c.titleVi),
     bodyZh: String(payload?.bodyZh ?? c.bodyZh), bodyEn: String(payload?.bodyEn ?? c.bodyEn), bodyVi: String(payload?.bodyVi ?? c.bodyVi),
-    quizQuestions: (Array.isArray(payload?.quizQuestions) ? payload.quizQuestions : c.quizQuestions) as Course["quizQuestions"],
-    passScore: Number(payload?.passScore ?? c.passScore ?? 60), retryLimit: Number(payload?.retryLimit ?? c.retryLimit ?? 3),
+    quizQuestions: payload ? (Array.isArray(payload.quizQuestions) ? payload.quizQuestions : []) : c.quizQuestions,
+    passScore: payload ? (typeof payload.passScore === "number" ? payload.passScore : undefined) : c.passScore,
+    retryLimit: payload ? (typeof payload.retryLimit === "number" ? payload.retryLimit : undefined) : c.retryLimit,
     completionCondition: String((payload ? payload.completionCondition : c.completionCondition) ?? ""),
     rewardEvent: String((payload ? payload.rewardEvent : c.rewardEvent) ?? ""),
   });
@@ -1778,7 +1779,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       facts: courseEditFacts(c.title, `${row.version}（草稿）`, spec, form, required),
       amplifies: false,
       run: async (reason) => saveCourseDraft(
-        actions.updateI7CourseVersion(c.id, row.version, await submittedCourse(courseSpec("version-edit"), form, row.revision), reason, { courseVersion: row }), `${nexGridBrandText(c.title)} ${row.version} 草稿已更新`,
+        actions.updateI7CourseVersion(c.id, row.version, await submittedCourse(spec, { ...form, version: row.version }, row.revision), reason, { courseVersion: row }), `${nexGridBrandText(c.title)} ${row.version} 草稿已更新`,
         () => courseDrafts.consume(session?.adminId, `version-draft:${c.id}:${row.version}`, saved)),
     }),
   }; };
@@ -1998,7 +1999,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
         note = "保存会用你填的整份内容替换现在的草稿；别人改的要留，先在编辑框里补上。";
         rebuild = course && (!version || nowVersion) ? () => carry() ?? setCourseEditor((current) => {
           const fresh = version ? editCourseVersionState(course, nowVersion!) : editCrsState(course);
-          return current ? fresh : { ...fresh, spec: { ...fresh.spec, current: courseCurrent(course, version ?? course.v, input) } };
+          return current ? fresh : { ...fresh, initial: courseFormState({ ...fresh.spec, current: courseCurrent(course, version ?? course.v, input) }) };
         }) : undefined;
       } else if (op.startsWith("i7_course_") || ["course-publish", "version-publish", "version-rollback"].includes(op)) {
         const adjust = op === "i7_course_reward_adjust";
