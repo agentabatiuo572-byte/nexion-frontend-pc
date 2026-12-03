@@ -30,6 +30,8 @@ import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { PageTransition } from "./page-transition";
+import { PageTabs } from "./page-tabs";
+import { usePageTabsPlaceholderProps } from "./page-tabs-placeholder";
 import { LoginGate } from "./login-gate";
 import { ServicePendingCount, useServicePendingCount } from "./use-service-badges";
 import { Button } from "@/app/components/rd/button";
@@ -422,6 +424,8 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const denied = !canAccessResolvedPath(domains, pathname)
     || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;
   const redirecting = isAuthenticated && landingPath !== null && shouldRedirectHome;
+  // PLACEHOLDER(tabs-logic): 标签的数据和回调，Codex 接真实逻辑时换掉这一行。
+  const pageTabs = usePageTabsPlaceholderProps({ domains, landingPath: landingPath ?? "/", denied });
 
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || landingPath === null) return;
@@ -455,13 +459,13 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       data-royalty-shell={pathname === "/network/royalty" ? "" : undefined}
       style={{
         gridTemplateColumns: `${narrow ? "var(--admin-sidebar-w-collapsed)" : collapsed ? "var(--admin-sidebar-w-collapsed)" : "var(--admin-sidebar-w)"} 1fr`,
-        gridTemplateRows: "var(--admin-topbar-h) 1fr",
+        gridTemplateRows: "var(--admin-topbar-h) var(--admin-tabbar-h) minmax(0, 1fr)",
         background: "var(--rd-bg)",
         transition: "grid-template-columns 200ms ease",
       }}
     >
       {narrow && mobileNavOpen && <button type="button" aria-label="关闭侧栏" onClick={() => setMobileNavOpen(false)} style={{ position: "fixed", inset: 0, zIndex: 39, border: 0, background: "var(--rd-scrim)" }} />}
-      <div style={{ gridColumn: 1, gridRow: "1 / span 2", minWidth: 0, ...(narrow && mobileNavOpen ? { position: "fixed" as const, inset: "0 auto 0 0", width: 252, zIndex: 40 } : {}) }}>
+      <div style={{ gridColumn: 1, gridRow: "1 / span 3", minWidth: 0, ...(narrow && mobileNavOpen ? { position: "fixed" as const, inset: "0 auto 0 0", width: 252, zIndex: 40 } : {}) }}>
         <Sidebar
           role={role}
           domains={domains}
@@ -481,12 +485,15 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
           servicePending={servicePending}
         />
       </div>
+      <div style={{ gridColumn: 2, gridRow: 2, minWidth: 0 }}>
+        <PageTabs {...pageTabs} />
+      </div>
       <main
         className={legacyPage && !denied ? "rd-legacy" : undefined}
         data-theme={legacyPage && !denied ? "dark" : undefined}
         style={{
           gridColumn: 2,
-          gridRow: 2,
+          gridRow: 3,
           minWidth: 0,
           overflowY: "auto",
           padding: "var(--admin-gutter)",

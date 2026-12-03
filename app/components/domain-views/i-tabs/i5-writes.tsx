@@ -26,7 +26,7 @@ import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { updatePrivacyPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
 import { usePropose } from "@/lib/admin/use-propose";
 import { useReach } from "@/lib/nav/use-reach";
-import { pageNavigation, registerNavigationGuard, type PageNavigation } from "@/lib/nav/leave-navigation";
+import { pageNavigation, registerNavigationGuard, type LeaveIntent, type PageNavigation } from "@/lib/nav/leave-navigation";
 import type { ActionConfirmReq, ICtx } from "./types";
 import type { LegacyHistoryCursor } from "@/lib/nav/legacy-history";
 import { canInvestigateECommand, eCommandClosureOffer, eCommandSettled, type ECommandEvidence } from "@/lib/admin/e-command-investigation";
@@ -224,6 +224,7 @@ type LeaveDecision = {
   discardOthers: () => void;
   saveOthers: (saved: () => void) => void;
   saveBlocked?: string;
+  intent?: LeaveIntent;
 };
 type LeaveOptions = {
   pathOnly?: boolean;
@@ -240,7 +241,7 @@ function leaveModalBlocksNavigation(editor = [...leaveEditors].at(-1)) {
   return !!editor && !!document.querySelector('.rd-modal[data-state="open"]') && !editor.allowOverModal?.();
 }
 
-function askToLeave(resume: () => void) {
+function askToLeave(resume: () => void, intent?: LeaveIntent) {
   const editors = [...leaveEditors];
   const editor = editors.pop();
   if (!editor || leaveModalBlocksNavigation(editor)) return;
@@ -255,6 +256,7 @@ function askToLeave(resume: () => void) {
     discardOthers: () => editors.forEach(other => other.discard?.()),
     saveOthers: saved => saveNext(0, saved),
     saveBlocked: saves.find(save => save.blocked)?.blocked,
+    intent,
   });
 }
 
@@ -489,7 +491,7 @@ function guardNavigation(router: ReturnType<typeof useRouter>) {
     nexionHistoryCursor?: LegacyHistoryCursor;
   };
   const stopHistory = navigation ? guardHistory(navigation) : nexionHistoryCursor && guardLegacyHistory(nexionHistoryCursor);
-  const ask = (navigate: PageNavigation) => askToLeave(() => resumePageNavigation(navigate));
+  const ask = (navigate: PageNavigation, intent?: LeaveIntent) => askToLeave(() => resumePageNavigation(navigate), intent);
   const unregister = registerNavigationGuard(ask, leaveModalBlocksNavigation);
   const intercept = (event: MouseEvent) => {
     const link = leaveLink(event);
@@ -557,6 +559,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
     asking,
     keepDraftForLeaveLink,
     otherSaveBlocked: navigation.current?.saveBlocked,
+    intent: navigation.current?.intent,
     registerSave: (action: LeaveSave) => { save.current = action; },
     /** 普通关闭：只关这个编辑器，不带上次要去的地方。 */
     askClose: () => { if (asking || nextAction.current || preparingSave) return; if (dirty) setPhase("asking"); else close(); },
@@ -594,11 +597,13 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
   };
 }
 
-/** saveName 是保存按钮的完整名字（「保存并立即生效」这类不带「后继续」的，OP-29）；不传时是「{saveLabel}后继续」。 */
-export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继续`, saveBlocked, retainSave, onSave }: {
+/** saveName 是保存按钮的完整名字（「保存并立即生效」这类不带「后继续」的，OP-29）；不传时是「{saveLabel}后继续」。
+ * intent 是这次为什么问：离开（切页面标签、关当前标签、侧栏和链接跳转、页头返回）或刷新（页内刷新、标签菜单「刷新」）；
+ * 不传时用这次导航请求带来的，再没有就是离开（OP-29 增补）。 */
+export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继续`, saveBlocked, retainSave, intent, onSave }: {
   guard: Pick<ReturnType<typeof useLeaveGuard>, "asking" | "stay" | "discard" | "startSave">
-    & Partial<Pick<ReturnType<typeof useLeaveGuard>, "otherSaveBlocked" | "registerSave">>;
-  saveLabel?: string; saveName?: string; saveBlocked?: string;
+    & Partial<Pick<ReturnType<typeof useLeaveGuard>, "otherSaveBlocked" | "registerSave" | "intent">>;
+  saveLabel?: string; saveName?: string; saveBlocked?: string; intent?: LeaveIntent;
   /** The editor calls saved or cancel when its save continuation settles. */
   retainSave?: boolean;
   onSave: (saved: LeaveSaveContinuation) => void;
@@ -616,13 +621,14 @@ export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继�
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guard.asking]);
   if (!guard.asking) return null;
+  const refresh = (intent ?? guard.intent) === "refresh";
   return (
     <Modal title="有未保存的修改" icon={ShieldCheck} onClose={guard.stay} footer={<>
       {/* 危险和主按钮分开放：放弃靠左，继续编辑和保存靠右，和决定区同一种排法（DP-40、VS-25、OP-150）。 */}
-      <Button className="rd-leave-discard" variant="danger-outline" onClick={guard.discard}>放弃改动并返回</Button>
+      <Button className="rd-leave-discard" variant="danger-outline" onClick={guard.discard}>{refresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button>
       <Button ref={stayButton} onClick={guard.stay}>继续编辑</Button>
       <Button ref={saveButton} variant="primary" disabledReason={saveBlocked} onClick={() => onSave(guard.startSave(retainSave))}>{saveName}</Button>
-    </>}><p>离开后这次的修改不会保留。</p>
+    </>}><p>{refresh ? "刷新后这次的修改不会保留。" : "离开后这次的修改不会保留。"}</p>
       {/* 保存按钮不能点时原因常显，不只放在悬停提示里（OP-126）。 */}
       {saveBlocked && <Notice tone="warn">现在不能保存：{saveBlocked.replace(/[。.]$/, "")}。</Notice>}</Modal>
   );

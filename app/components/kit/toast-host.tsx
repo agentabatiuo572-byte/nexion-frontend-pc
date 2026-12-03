@@ -29,12 +29,13 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
 
   return (
     <div
-      className={dialogId ? "rd-dialog-feedback flex flex-col gap-2" : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col gap-2"}
+      className={dialogId ? "rd-dialog-feedback flex flex-col gap-2" : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"}
       role="status"
       style={dialogId ? undefined : {
         zIndex: "var(--admin-z-toast)",
         top: 8,
-        width: "min(420px, calc(100vw - 40px))",
+        width: "max-content",
+        maxWidth: "calc(100vw - 40px)",
       }}
     >
       <AnimatePresence initial={false}>
@@ -56,11 +57,13 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
                 background: "var(--v5-surface)",
                 border: "1px solid var(--v5-border-strong)",
                 boxShadow: "var(--v5-card-shadow-lift-strong)",
+                // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字，宽于 640 时一行写完。
+                width: dialogId || t.oneLine ? undefined : "min(420px, calc(100vw - 40px))",
               }}
             >
               <Icon size={17} style={{ color: c, marginTop: 1 }} />
               <div className="flex-1">
-                <p className="text-[13px] font-medium" style={{ color: "var(--v5-ink)" }}>
+                <p className={t.oneLine ? "text-[13px] font-medium min-[641px]:whitespace-nowrap" : "text-[13px] font-medium"} style={{ color: "var(--v5-ink)" }}>
                   {t.title}
                 </p>
                 {t.description && (

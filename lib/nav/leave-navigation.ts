@@ -1,6 +1,8 @@
 type PageRouter = { push: (path: string) => void; replace: (path: string) => void };
 export type PageNavigation = (replace?: boolean) => void;
-type NavigationGuard = (navigate: PageNavigation) => void;
+/** 离开确认按触发写：导航离开写「放弃改动并离开」，刷新写「放弃改动并刷新」（OP-29 增补）。 */
+export type LeaveIntent = "leave" | "refresh";
+type NavigationGuard = (navigate: PageNavigation, intent?: LeaveIntent) => void;
 
 let guard: { ask: NavigationGuard; modalBlocksNavigation: () => boolean } | undefined;
 
@@ -26,6 +28,12 @@ export function pageNavigation(router: PageRouter, path: string): PageNavigation
     if (replace) router.replace(path);
     else router.push(path);
   };
+}
+
+/** 标签菜单「刷新」：有未保存修改时先走这页的离开确认，用刷新的说法（OP-29、OP-30）。 */
+export function requestPageRefresh(refresh: () => void) {
+  if (guard) guard.ask(() => refresh(), "refresh");
+  else refresh();
 }
 
 export function requestPageNavigation(path: string, router: PageRouter) {
