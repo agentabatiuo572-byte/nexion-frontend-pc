@@ -112,6 +112,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const [maskingRevision, setMaskingRevision] = useState(0);
   const [exportMaskingRefreshing, setExportMaskingRefreshing] = useState(false);
   const [exportReceipt, setExportReceipt] = useState<F5ExportReceipt>();
+  const [queryErrors, setQueryErrors] = useState<Record<string, string>>({});
   const canSelectExportMasking = !originalExport && isSuperadmin && !!maskingOwner
     && maskingOptions?.owner === maskingOwner && maskingOptions.selectable;
   const exportMaskingAvailable = useRef(canSelectExportMasking);
@@ -601,9 +602,15 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     });
   };
 
+  /** 查询原操作没成功：原因留在这一行，下次查询前清掉（OP-82、ST-57）。 */
+  const queryOriginal = (record: F5Recovery) => {
+    const key = record.original.commandKey;
+    setQueryErrors(all => ({ ...all, [key]: "" }));
+    void ctx.recoverF5(record, "query").catch(error => setQueryErrors(all => ({ ...all, [key]: displayAdminError(error) })));
+  };
   const openOriginal = (record: F5Recovery) => {
     const saved = record.original.f5Snapshot;
-    if (!saved) { void ctx.recoverF5(record, "query").catch(error => ctx.toast(displayAdminError(error))); return; }
+    if (!saved) { queryOriginal(record); return; }
     if (["freeze", "unlock", "unfreeze"].includes(saved.action)) dispose(saved.action as "freeze" | "unlock" | "unfreeze", saved.row!, record);
     else if (saved.action === "reverse") reverse(saved.row!, record);
     else if (saved.action === "suspend") suspend(saved.row!, record);
@@ -632,8 +639,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       submittedAt: original.createdAt,
       state: ticket?.status === "pending" ? "pending" : isRetryExpired(original) ? "expired" : "unknown",
       direct: record.kind === "anomaly",
+      error: queryErrors[original.commandKey] || undefined,
       actions: <>
-        <Button size="sm" onClick={() => { if (saved && !ticket) openOriginal(record); else void ctx.recoverF5(record, "query").catch(error => ctx.toast(displayAdminError(error))); }}>查询原操作</Button>
+        <Button size="sm" onClick={() => { if (saved && !ticket) openOriginal(record); else queryOriginal(record); }}>查询原操作</Button>
         {retryable && <Button size="sm" onClick={() => openOriginal(record)}>按原操作重试</Button>}
         {original.replayRejection
           && <FReleaseButton label={saved?.name ?? spec?.action ?? "奖励处置"} toast={ctx.toast} onRelease={() => ctx.recoverF5(record, "release")} />}
@@ -651,7 +659,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     actions: <>
       {originalExport.f5ExportRequest && <Button size="sm" onClick={() => exportAllFiltered(originalExport)}>查看原操作</Button>}
       {originalExport.replayRejection && <FReleaseButton label="导出筛选结果" toast={ctx.toast} onRelease={async () => {
-        if (!f5ExportRecovery.releaseRejectedReplay(originalExport)) throw new Error("PENDING_REPLAY_BLOCKED");
+        if (!f5ExportRecovery.releaseRejectedReplay(originalExport)) throw new Error("PENDING_RELEASE_BLOCKED");
         refreshExport(value => value + 1);
       }} />}
     </>,

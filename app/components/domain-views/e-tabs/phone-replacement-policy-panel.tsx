@@ -8,7 +8,7 @@ import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { canReadOwnRecoveryProposal, currentRecoveryActor, canCreateRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessListTime, businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchE6ComputeConfig } from "@/lib/admin/e6-client";
 import { createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
@@ -127,7 +127,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
                     setReceipt(null);
                     setConfirm(null);
                 }
-                setError(failure instanceof Error && !/[A-Z]{3}_/.test(failure.message) ? failure.message : "手机策略暂不可用，请重新读取。");
+                setError(failure instanceof Error ? displayAdminReadError(failure) : "手机策略暂不可用，请重新读取。");
             }
         }
         finally {
@@ -279,7 +279,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
                     setReceipt(null);
                     setConfirm(null);
                 }
-                setQueryError(failure instanceof Error ? failure.message : "原结果查询失败。");
+                setQueryError(displayAdminReadError(failure));
             }
         }
         finally {

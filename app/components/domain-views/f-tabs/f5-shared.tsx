@@ -301,6 +301,8 @@ export type F5RecoveryRow = {
   direct?: boolean;
   exportOperation?: boolean;
   actions?: ReactNode;
+  /** 查询原操作没成功的原因，常显在这一行下面。 */
+  error?: string;
 };
 
 /** 结果未知和待审批的原操作：逐条列出，按钮「查询原操作」「按原操作重试」由页面传。没有记录时不渲染。 */
@@ -328,6 +330,7 @@ export function F5RecoveryNotice({ rows }: { rows: readonly F5RecoveryRow[] }) {
             <span className="f5-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
             <span>{tag(row)}</span>
             <span className="f5-recovery-actions">{row.actions}</span>
+            {row.error && <span className="f5-recovery-error" role="alert">查询没有成功：{row.error}</span>}
           </li>
         ))}
       </ul>

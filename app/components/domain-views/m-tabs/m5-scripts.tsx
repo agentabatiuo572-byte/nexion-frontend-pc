@@ -1074,6 +1074,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
   const [error, setError] = useState("");
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const allActiveAssignments = useMemo(
     () => parseParamArray<MAdvisorAssignment>(ctx.pget(ASSIGNMENT_LIST_KEY), [])
       .filter((row) => row.status === "ACTIVE"),
@@ -1153,6 +1154,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
     const userIds = Array.from(new Set(bindableSelectedUsers.map(userIdOf).filter((userId) => userId > 0)));
     if (userIds.length === 0) return;
     setSaving(true);
+    setSaveError("");
     try {
       const succeeded = await ctx.setParam("I.support.advisorAssignment.__create", JSON.stringify({
         adminId: agent.adminId,
@@ -1160,6 +1162,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
       }), {
         action: "绑定专属客服",
         reason: reason.trim(),
+        onFailure: setSaveError,
       });
       if (succeeded) {
         ctx.toast(`${agent.name} 已绑定 ${userIds.length} 个用户`);
@@ -1219,6 +1222,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
             <textarea className="fld m5-bind-reason" rows={3} maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="例：高价值用户进入专属客服服务名单，由客服主管分配跟进。" />
             <span className="tiny" style={{ color: "var(--ink-4)", marginTop: 4 }}>理由需填写 8-200 字。</span>
           </label>
+          {saveError && <Notice tone={saveError.startsWith("结果未知") ? "warn" : "danger"}>{saveError}</Notice>}
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
           <div className="sub" style={{ fontWeight: 600 }}>可选用户</div>

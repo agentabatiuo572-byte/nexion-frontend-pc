@@ -1,4 +1,4 @@
-import { ASSIGNMENT_SOURCE_LABELS } from "./support-advisor-contract";
+import { ASSIGNMENT_SOURCE_LABELS } from "./support-advisor-contract.ts";
 
 export const SPONSOR_OP = "c1_user_sponsor_change";
 

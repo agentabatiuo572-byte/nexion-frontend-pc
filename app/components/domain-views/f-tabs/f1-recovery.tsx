@@ -12,7 +12,7 @@ import { Button, Change, Decision, Fact, Facts, KeepText, Modal, Notice, StatusT
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { recoveryTitle } from "../recovery-panel";
 import { businessStamp, businessZone } from "@/lib/admin/business-time";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canSendF1Proposal, canRetryF1Proposal, f1ProposalRecovery, F1_PROPOSAL_LOOKUP_FIRST, isF1PayoutSlot } from "@/lib/admin/f1-approval";
@@ -89,6 +89,9 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
   const [retrying, setRetrying] = useState<{ original: FDomainAttempt; name: string; change: ReactNode } | null>(null);
   const [busy, setBusy] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  /** 查询原操作没成功：原因常显在这一行（OP-82、ST-57），下次查询前清掉。 */
+  const [queryErrors, setQueryErrors] = useState<Record<string, string>>({});
+  const queryFailed = (key: string) => (error: unknown) => setQueryErrors(all => ({ ...all, [key]: `查询没有成功：${displayAdminError(error)}` }));
   usePendingReplayDeadline(retrying?.original.expiresAt);
   useSyncExternalStore(f1ProposalRecovery.subscribe, f1ProposalRecovery.getRevision, f1ProposalRecovery.getRevision);
   if (!session) return null;
@@ -105,7 +108,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
     rows.push({
       key: original.commandKey, name, change, submittedAt: original.createdAt, state, canRetryProposal: canRetry, vrank: original.fingerprint.startsWith("f-vrank-override:"),
       actions: <>
-        <Button size="sm" onClick={() => void ctx.recoverF1(original.fingerprint, "query").catch((error) => toast(displayAdminError(error)))}>查询原操作</Button>
+        <Button size="sm" onClick={() => { setQueryErrors(all => ({ ...all, [original.commandKey]: "" })); void ctx.recoverF1(original.fingerprint, "query").catch(queryFailed(original.commandKey)); }}>查询原操作</Button>
         {canRetry && <Button size="sm" onClick={() => { setRetryError(null); setRetrying({ original, name, change }); }}>按原操作重试</Button>}
         {original.replayRejection && <FReleaseButton label={name} toast={toast} onRelease={() => ctx.recoverF1(original.fingerprint, "release")} />}
       </>,
@@ -132,10 +135,10 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
         canRetryProposal: approval && canRetryF1PolicyProposal(record) && session.authorities.includes("network_f1_write"),
         actions: <>
           {record.ticket
-            ? <Button size="sm" onClick={() => void queryF1PolicyOperation(owner, record.commandKey).then((result) => {
+            ? <Button size="sm" onClick={() => { setQueryErrors(all => ({ ...all, [record.commandKey]: "" })); void queryF1PolicyOperation(owner, record.commandKey).then((result) => {
               if (result) toast(result.acknowledgement);
               if (result?.active) ctx.acceptF1PolicyOverview(result.active); else void ctx.refreshF1();
-            }, (error) => toast(displayAdminError(error)))}>查询原操作</Button>
+            }, queryFailed(record.commandKey)); }}>查询原操作</Button>
             : <Button size="sm" onClick={() => onOpenPolicy({ ...editor, recoveryCommandKey: record.commandKey })}>查看原操作</Button>}
           {record.replayRejection && <FReleaseButton label={name} toast={toast}
             onRelease={async () => { await releaseF1PolicyProposal(owner, record.commandKey); await ctx.refreshF1(); }} />}
@@ -186,10 +189,10 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
     // 1024 下这格窄：版本号和「· N 种语言」各自整段换行，不留两个字的孤行。
     change: <KeepText text={`版本号 ${howSave.document.version || "—"} · ${Object.keys(howSave.document.locales).length} 种语言`} phrases={[`版本号 ${howSave.document.version || "—"}`, `· ${Object.keys(howSave.document.locales).length} 种语言`]} />,
     submittedAt: howSave.createdAt, state: isRetryExpired(howSave) ? "expired" : "unknown", direct: true,
-    actions: <Button size="sm" onClick={() => void queryF1RankHow(owner).then((result) => {
+    actions: <Button size="sm" onClick={() => { setQueryErrors(all => ({ ...all, [howSave.commandKey]: "" })); void queryF1RankHow(owner).then((result) => {
       toast(result.matched ? "已核对：现在的等级说明就是原提交的内容" : `和原提交对不上，保存结果仍未知；到操作记录与审批核对`);
       onRankHowChecked();
-    }, (error) => toast(displayAdminError(error)))}>重新读取核对</Button>,
+    }, (error) => setQueryErrors(all => ({ ...all, [howSave.commandKey]: `重新读取没有成功：${displayAdminReadError(error)}` }))); }}>重新读取核对</Button>,
   });
 
   if (!rows.length && !policyBroken) return null;
@@ -210,7 +213,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
           <span className="f1-recovery-change">{row.change}</span>
           <span className="f1-recovery-time">{row.submittedAt !== undefined && <><ListTime value={row.submittedAt} /> 提交</>}</span>
           <span>{stateTag(row.state, !!row.direct, !!row.canRetryProposal, !!row.vrank)}</span>
-          <span className="f1-recovery-actions">{row.actions}{row.state === "expired" && <span>{RETRY_EXPIRED_TEXT}</span>}</span>
+          <span className="f1-recovery-actions">{row.actions}{row.state === "expired" && <span>{RETRY_EXPIRED_TEXT}</span>}{queryErrors[row.key] && <span className="f1-more-error" role="alert">{queryErrors[row.key]}</span>}</span>
         </li>)}
       </ul>}
       {rows.some((row) => row.submittedAt !== undefined) && <p className="f1-recovery-zone">提交时间为{businessZone().label}</p>}

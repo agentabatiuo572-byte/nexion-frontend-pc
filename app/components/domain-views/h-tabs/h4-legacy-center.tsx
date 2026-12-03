@@ -49,7 +49,7 @@ import { fetchH4WheelDailyUsage, type H4WheelDailyUsage } from "@/lib/admin/h4-d
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useUI } from "@/lib/store/ui";
 import { HI_WHEEL_SCOPE, hiEventScope, hiRewardProposal, pendingHIRewardCommand } from "@/lib/admin/hi-reward-commands";
-import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isDeletableQuestEvent } from "@/lib/admin/activity-delete";
 import { H4_EVENT_RULE_CODES, type EventRuleView } from "@/lib/admin/event-rules-client";
@@ -1353,6 +1353,10 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       await readOutcome(command, ticket);
     });
   };
+  /** 回执说明原操作没生效：先写终态和「没有提交」，认得出的拒绝原因经展示边界写上（TX-13），认不出的原文不上屏。 */
+  const rejectionText = (rejection: PendingConfirmRejected) => rejection.reasonCode
+    ? `原操作已被拒绝，你填的内容没有提交。${ADMIN_ERROR_MESSAGES[rejection.reasonCode] ? `原因：${displayAdminError(rejection)}` : ""}`
+    : displayAdminError(rejection);
   const lookupOriginal = async (record: H4Command) => {
     const result = record.rejectedReceipt ? { receipt: record.rejectedReceipt } : await queryH4Command(record, true, true);
     if (!result) return;
@@ -1405,7 +1409,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       const restore = await opener(record, cause);
       if (anotherConfirmOpen(record)) return;
       if (!restore) {
-        if (closeRetry()) toast(cause.message, "warn");
+        if (closeRetry()) toast(`${rejectionText(cause)}请按最新状态重新操作。`, "warn");
         return;
       }
       closeRecovery(record);
@@ -1540,7 +1544,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               getSnapshot: () => h4ReleaseSnapshot(record), release: () => releaseH4RejectedReplay(record),
             })} />}
           </span>
-          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection?.message ?? (record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line)}</span>}
+          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection)}${media ? "" : "点「继续处理」按最新状态重新操作。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
         </li>;
       })}

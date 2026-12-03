@@ -1,7 +1,7 @@
 import { LEGACY_SKU_MODEL_UNRECOGNIZED_REASON } from "./device-monthly-target.ts";
 import { eventRuleMissingLabel } from "./event-rule-form.ts";
 import { SKU_TAGLINE_VI_HAN_ERROR } from "./e1-product-copy.ts";
-import { SPONSOR_FIND_REJECT } from "./c1-sponsor-contract";
+import { SPONSOR_FIND_REJECT } from "./c1-sponsor-contract.ts";
 
 /** APP_TEXT_CHINESE_NOT_ALLOWED 回来的字段写成运营认得的名字；认不出的只写通用那句。 */
 const APP_TEXT_FIELD_LABELS: Record<string, string> = {
@@ -3984,6 +3984,33 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   // A8 read errors follow the more specific A1 permission-registration codes.
   PERMISSION_CODE_REQUIRED: "未指定要查看的权限编码，请从权限清单重新打开详情。",
   PERMISSION_NOT_FOUND: "这项权限不存在或已停用，请重新读取权限清单后核对。",
+  // 前端自己抛的码：句子按抛出处的事实写。读取类不写「结果未知」；会被 A2OutcomeUncertainError 包住的码要带「未确认」，A2 的专用句才不会多出括号说明。
+  A2_TICKET_DECISION_CAPABILITY_INVALID: "收到的审批单信息不完整，已停止显示。请重新查询；一直这样请联系值班人员。",
+  A2_RESPONSE_UNREADABLE: "收到的结果无法使用，是否已生效尚未确认；请到「操作记录与审批」核对。",
+  A2_APPROVAL_QUEUE_INCOMPLETE: "收到的待审批列表不完整，已停止显示。请重试；一直这样请联系值班人员。",
+  PENDING_REPLAY_BLOCKED: "还有没处理完的原操作，或原操作已不能重试，这次没有发出。请先查询原操作，按查到的结果处理。",
+  PENDING_QUERY_UNAVAILABLE: "这条原操作可能刚有变化（已处理完，或正在查询、重试），这次没有查到结论。请看最新状态后再操作。",
+  PENDING_RELEASE_BLOCKED: "这条原操作记录现在不能解除，可能刚有变化；请看最新状态后再处理。",
+  E1_CREATE_REQUEST_ID_REQUIRED: "这次新建缺少操作编号，没有提交。请刷新页面后重新新建。",
+  E1_SKU_NAMES_UNAVAILABLE: "型号名称暂时没加载出来，请重试；一直这样请联系值班人员。",
+  PRODUCT_SERIES_UNAVAILABLE: "系列清单暂时加载不出来，请刷新页面后重试。",
+  E4_ORDER_AMOUNT_CONTRACT_INVALID: "收到的订单金额或退款金额格式不对，已停止显示。请重试；一直这样请联系值班人员。",
+  EXPORT_MASKING_OPTIONS_RESPONSE_INVALID: "收到的导出脱敏选项不完整，已停止显示。请重试；一直这样请联系值班人员。",
+  F1_PROPOSAL_ORIGINAL_INCOMPLETE: "浏览器没能记下这次操作，这次没有发出。之前是否已建单尚未确认，请先到「操作记录与审批」核对，再重新提交。",
+  F3_RESPONSE_INVALID: "收到的团队平衡奖励数据不完整，已停止显示。请重试；一直这样请联系值班人员。",
+  F3_CURRENT_PERIOD_INVALID_RESPONSE: "收到的本期和上期全平台封顶数据不完整，已停止显示。请重试；一直这样请联系值班人员。",
+  F4_PROPOSAL_UNRESOLVED: "区域大使申请规则还有一次修改尚未确认结果，这次没有提交。请先在「奖励池、名额与排行榜」查询原操作，处理完再申请。",
+  G1_RESPONSE_INVALID: "返回的仓位和查询的编号对不上，已停止显示。请核对编号后重新查询；一直这样请联系值班人员。",
+  INVITATION_INVITER_INVALID: "收到的邀请人信息不完整，已停止显示。请重试；一直这样请联系值班人员。",
+  SUPPORT_ADVISOR_INVALID: "收到的专属客服信息不完整，已停止显示。请重试；一直这样请联系值班人员。",
+  SUPPORT_INVITE_READBACK_CHANGED: "重新加载的邀请码和这次操作的结果不一致，可能又被改过；原记录已保留，请核对当前邀请码。",
+  SUPPORT_RANDOM_RESULT_INCOMPLETE: "返回的分配人数或客户和预览对不上，请点「查询原操作」核对。",
+  K1_WRITE_RESULT_INVALID: "审批结果没有读出来，是否已生效尚未确认。请查询原操作，不要重复提交。",
+  ADMIN_GOVERNANCE_FROZEN: "有效的超级管理员不足 2 人，这项账号操作已暂停，这次没有提交。请先恢复到至少 2 位有效的超级管理员。",
+  I5_DISCLOSURE_REVIEW_UNAVAILABLE: "这次审批的披露版本没有加载出来，请到「法律条款与风险披露」核对。",
+  A4_EVENT_PARAM_LOCKED: "这个参数已被移除或锁定，不能修改，这次没有保存。请刷新后核对当前参数。",
+  AVATAR_GONE: "原头像已不可用，请重新选择头像，或选「不设置头像」。",
+  AVATAR_READ_FAILED: "原头像暂时没加载出来，原来选的头像还在，点「重试」再加载。",
 };
 
 const ERROR_MESSAGES_BY_CODE_LENGTH = Object.entries(ADMIN_ERROR_MESSAGES)
