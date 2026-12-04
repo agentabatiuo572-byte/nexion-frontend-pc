@@ -1,4 +1,7 @@
 "use client";
+
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
+import { cancelPageDeparture, departureAfterSave, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -19,7 +22,7 @@ import { fmtConfigPct } from "@/lib/format";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, ShieldCheck, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, Zap, type LucideIcon } from "lucide-react";
 import {
   BlockState,
   Button,
@@ -37,7 +40,6 @@ import {
   Fold,
   InlineRetry,
   KeepText,
-  Modal,
   Notice,
   NumberInput,
   PageHeader,
@@ -713,7 +715,6 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   const requestId = useRef(0);
   const approvals = useWithdrawalApprovals("D5", session?.adminId, authorities, refreshTick);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaveAsk, setLeaveAsk] = useState<false | "close" | "refresh">(false);
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [tightenPending, setTightenPending] = useState<TightenRecord[]>([]);
   const [loosenPending, setLoosenPending] = useState<ReturnType<typeof pendingConfigApproval>>(undefined);
@@ -807,16 +808,14 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     setEditing({ group, draft: draftOf(group, params), bad: {}, touched: {}, attempted: false, base: params });
     if (focus) window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-d5-field="${focus}"] :is(input, [role="radio"][tabindex="0"])`)?.focus());
   };
-  const closeDrawer = () => { setEditing(null); setLeaveAsk(false); };
+  const closeDrawer = () => setEditing(null);
   const evaluation = editing && params ? evaluate(editing, params, can) : null;
-  const dirty = !!editing && JSON.stringify(editing.draft) !== JSON.stringify(draftOf(editing.group, editing.base));
-  const askClose = () => { if (dirty) setLeaveAsk("close"); else closeDrawer(); };
+  const dirty = !!editing && (Object.values(editing.bad).some(Boolean) || JSON.stringify(editing.draft) !== JSON.stringify(draftOf(editing.group, editing.base)));
+  const leave = useLeaveGuard(dirty, closeDrawer);
   // 刷新拿到的是新版本，抽屉里的草稿按旧值填的，不能带过去：有改动先问，再关抽屉重读（F06、D5-S04）。
   const refresh = () => {
     if (onChannels) { reloadAll(); return; }
-    if (editing && dirty) { setLeaveAsk("refresh"); return; }
-    closeDrawer();
-    reloadAll();
+    requestPageRefresh(() => { closeDrawer(); reloadAll(); });
   };
 
   // 权限被收回时抽屉里的输入也没用了。
@@ -831,8 +830,9 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   };
 
   /** 抽屉「提交修改」：方向已经定了，最终确认只填理由。 */
-  const confirmEdit = () => {
-    if (!editing || !params || loading || !session || !evaluation?.changes) return;
+  const confirmEdit = (afterSaved?: PageDeparture) => {
+    if (!editing || !params || loading || !session || !evaluation?.changes) { cancelPageDeparture(afterSaved); return; }
+    const departure = departureAfterSave(afterSaved);
     const { group } = editing;
     const changes = evaluation.changes;
     const loosens = evaluation.loosens;
@@ -864,22 +864,27 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       completionCopy: (loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。") + (group === "network" || group === "fee" || group === "minimum" ? (loosens ? "批准生效后，" : "") + QUOTE_RENEW : ""),
       statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       blockedReason: blockedReason ?? (loosens ? proposeBlock : undefined),
+      onDismiss: departure.cancel,
       run: async (reason) => {
         try {
           if (loosens) {
             const result = await submitWithdrawalConfigApproval("D5", session, d5WithdrawalLimitsValues(changes, p.version), reason);
             if (result) applyApproval(result);
             closeDrawer();
+            if (result) departure.complete();
+            else departure.cancel();
             return;
           }
           const outcome = await sendTighten({ label: `调整提现参数 · ${label}`, changes, expectedVersion: p.version, reason, operator: OPERATOR(),
             ...(changes.networkConfirmFeeUsd ? { trc20FeeBefore: p.networkConfirmFeeUsd.trc20 } : {}) });
           closeDrawer();
-          if (outcome === "unknown") { toast(UNKNOWN_TOAST, "warn"); return; }
+          if (outcome === "unknown") { departure.cancel(); toast(UNKNOWN_TOAST, "warn"); return; }
           // 写入后另读一次当前配置（OP-86）；读不到时仍说已生效，页面给「重试」（OP-87）。
           const latest = await load(true);
           toast(latest ? `${GROUP_TITLE[group]}已生效` : `${GROUP_TITLE[group]}已生效，最新参数暂时没读到`, latest ? "success" : "warn");
+          departure.complete();
         } catch (cause) {
+          departure.cancel();
           syncPending();
           if (loosens && isA2OutcomeUncertainError(cause)) {
             closeDrawer();
@@ -1112,7 +1117,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         </>,
         detail: <>
           <p>{`改动：${loosenRecord.values ? describeChanges(loosenRecord.values) : "原内容读不到"}。${confirmed ? "审批已提交，查到审批单状态后再提交放宽。"
-            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本标签页这条记录。"
+            : canReleaseExpired ? "审批单没有建成，这次放宽不会生效，也不能再重试。「核实后解除」只清本浏览器标签页这条记录。"
             : "审批单可能已经提交，批准前现在的值不变。有结果前不能再提交放宽，收紧照常。"}`}</p>
           {expiredNote && <p>{expiredNote}</p>}
           {loosenRecord.replayRejection && <p>重试没有成功：{errorText(new Error(loosenRecord.replayRejection))} {reach("/platform/audit", "platform_a2_read") ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT}</p>}
@@ -1182,7 +1187,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         <ul>
           <li>能改：{writableNames}。</li>
           <li>{proposeBlock ? "只能收紧。放宽要提交审批，这个账号缺少发起审批的权限。" : "收紧提交后立即生效；放宽提交审批，另一位超级管理员批准后生效。"}</li>
-          <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到全部等批准的放宽：这个标签页里提交的放宽单在这页核对，其他的请有权限的同事核对。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
+          <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到全部等批准的放宽：这个浏览器标签页里提交的放宽单在这页核对，其他的请有权限的同事核对。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
         </ul>
       ) : <p>你只能查看，修改要有这页的修改权限。</p>}
       <h3>以前页头的说明</h3>
@@ -1449,10 +1454,11 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   );
 
   const editor = <>
-      <Drawer open={!!editing} onClose={askClose} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
+      <Drawer open={!!editing} onClose={leave.askClose} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
         onPointerDownOutside={event => {
+          leave.keepDraftForLeaveLink(event);
           const target = event.detail.originalEvent.target;
-          if (onChannels && target instanceof Element && target.closest("[data-d8-refresh]")) event.preventDefault();
+          if (onChannels && target instanceof Element && target.closest("[data-d8-navigation]")) event.preventDefault();
         }}
         tone={editing?.group === "limits" ? "role-4" : "role-2"}
         explain={editing && (editing.group === "limits"
@@ -1464,18 +1470,14 @@ export function D5Params({ ctx, channelView, refreshTick }: {
           others={editing.group === "fee" && <Button disabledReason={feeDefaultBlock}
             onClick={() => setEditing((current) => current && { ...current, bad: {}, draft: { ...current.draft, ...Object.fromEntries(OPEN_NETS.map((net) => [`fee.${net}`, String(D5_NETWORK_CONFIRM_FEE_DEFAULT[net])])) } })}>恢复默认</Button>}
           primary={<Button variant="primary" disabledReason={submitBlock || undefined}
-            onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={confirmEdit}>提交修改</Button>} />}>
+            onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={() => confirmEdit()}>提交修改</Button>} />}>
         {editing?.conflict && <Notice tone="warn">{editing.conflict}</Notice>}
         {params ? drawerBody : loading ? <BlockState state="loading" title="正在加载…" />
           : <BlockState state="error" title="提现参数加载失败" detail={error} onRetry={refresh} />}
       </Drawer>
 
-      {leaveAsk && (
-        <Modal title="有未保存的修改" icon={ShieldCheck} onClose={() => setLeaveAsk(false)} footer={<>
-          <Button onClick={() => setLeaveAsk(false)}>继续编辑</Button>
-          <Button variant="danger-outline" onClick={() => { const then = leaveAsk; closeDrawer(); if (then === "refresh") reloadAll(); }}>{leaveAsk === "refresh" ? "放弃改动并刷新" : "放弃改动"}</Button>
-        </>}><p>{leaveAsk === "refresh" ? "刷新会读最新的值，这次填的内容不会保留。" : "关掉后这次填的内容不会保留。"}</p></Modal>
-      )}
+      <LeaveDialog guard={leave} saveName={evaluation?.loosens ? "提交审批后继续" : "保存并立即生效"}
+        saveBlocked={submitBlock || undefined} onSave={confirmEdit} />
   </>;
   if (channelView) return renderChannel(editor);
 

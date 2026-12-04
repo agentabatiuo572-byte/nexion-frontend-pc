@@ -9,6 +9,7 @@ import { claimPendingCommandOwner, clearPendingCommandRecords } from "@/lib/admi
 import type { AdminRole, EffectiveMenuNode } from "@/lib/nav/console-nav";
 import type { SupportReadMode } from "@/lib/admin/session-role";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
+import { clearPageTabAccount, hidePageTabAccount, selectPageTabAccount } from "@/lib/nav/page-tab-record";
 import { useUI } from "@/lib/store/ui";
 
 export interface AdminSession {
@@ -43,7 +44,7 @@ interface AdminAuthState {
   cancelLogout: (message: string) => void;
   beginLogoutVerification: () => void;
   failLogoutUnknown: (message: string) => void;
-  signOut: () => void;
+  signOut: (confirmedLogout?: boolean) => void;
 }
 
 /** Auth changes control access to originals, never their lifetime or ownership. */
@@ -70,6 +71,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       const accessChanged = adminShellSessionKey(state.session) !== adminShellSessionKey(session);
       if (identityChanged || accessChanged) renewAdminAuthLifecycle();
       if (identityChanged) useUI.getState().dismissPersistentToasts();
+      selectPageTabAccount(session.adminId);
       claimPendingCommandOwner(session.passwordChangeRequired ? "" : String(session.adminId));
       return {
         isAuthenticated: !session.passwordChangeRequired,
@@ -112,7 +114,9 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       sessionResolution: "unknown",
     });
   },
-  signOut: () => {
+  signOut: (confirmedLogout) => {
+    if (confirmedLogout) clearPageTabAccount();
+    else hidePageTabAccount();
     completeAdminLogout();
     clearPendingCommandRecords();
     useUI.getState().dismissPersistentToasts();

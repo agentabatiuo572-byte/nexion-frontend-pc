@@ -379,7 +379,7 @@ function DeveloperDocs({ commands, recovery, onRecovered, incoming, toast, onDir
     </Panel>
 
 
-    <LeaveDialog guard={draftRefresh.dialog} saveLabel="保存草稿" saveBlocked={saveBlocked("DRAFT")} onSave={saved => beginSave("DRAFT", saved)} />
+    <LeaveDialog guard={draftRefresh.dialog} intent="refresh" saveLabel="保存草稿" saveBlocked={saveBlocked("DRAFT")} onSave={saved => beginSave("DRAFT", saved)} />
     {mode && <SaveModal mode={mode} title={mode === "PUBLISHED" ? "发布开发者接口文档" : "保存开发者接口文档草稿"} busy={saving} locked={Boolean(original)} retry={original ? retry(original) : undefined} error={originalFeedback ? originalFeedback.detail : error} reason={original?.reason ?? reason} onReason={setReason} reasonMin={8} draftReason={editor.draftReason}
       onCancel={editor.cancelSave} onConfirm={() => void editor.save(mode, saveBlocked(mode), "开发者接口文档", "/api/admin/developer/docs")}
       facts={<DiffList rows={[
@@ -643,7 +643,7 @@ function HowContent({ commands, recovery, onRecovered, incoming, toast, onDirty,
     </Panel>
 
 
-    <LeaveDialog guard={draftRefresh.dialog} saveLabel="保存草稿" saveBlocked={saveBlocked("DRAFT")} onSave={saved => beginSave("DRAFT", saved)} />
+    <LeaveDialog guard={draftRefresh.dialog} intent="refresh" saveLabel="保存草稿" saveBlocked={saveBlocked("DRAFT")} onSave={saved => beginSave("DRAFT", saved)} />
     {mode && <SaveModal mode={mode} title={mode === "PUBLISHED" ? "发布业务说明" : "保存业务说明草稿"} busy={saving} locked={Boolean(original)} retry={original ? retry(original) : undefined} error={originalFeedback ? originalFeedback.detail : error} reason={original?.reason ?? reason} onReason={setReason} reasonMin={8}
       onCancel={editor.cancelSave} onConfirm={() => void editor.save(mode, saveBlocked(mode), "业务说明", "/api/admin/content/how-it-works")}
       facts={<DiffList rows={[

@@ -15,7 +15,7 @@ import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
+import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
@@ -80,10 +80,8 @@ const kindText: Record<string, string> = { ORDER_PAY: "购买", TRIAL_CONVERT: "
 const FEE_FIELDS = ["channelFeeRatePct", "channelFeeFixed", "networkConfirmFeeUsdt", "minTopupPrincipal"] as const;
 type FeeField = typeof FEE_FIELDS[number];
 const feeLabel: Record<FeeField, string> = { channelFeeRatePct: "手续费比例", channelFeeFixed: "每笔固定费", networkConfirmFeeUsdt: "网络费", minTopupPrincipal: "最低充值金额" };
-/** 表头放不下全名时用的短名（1024 下列宽固定），框里的说明、读屏和修改清单仍用全名。 */
 const message = (failure: unknown) => displayAdminReadError(failure);
 const time = (value: string) => formatBusinessTimeCompact(value, "—");
-const channelInput = (row: PurchasePaymentChannel) => ({ ...row, networkConfirmFeeUsdt: row.paymentMethod === "HDPAY_BANK" ? "0" : row.networkConfirmFeeUsdt });
 const allowed = (authority: string) => { const session = useAdminAuth.getState().session; return !!session && (session.authorities.includes(authority) || ["superadmin", "super"].includes(session.role)); };
 const RETRY_WINDOW_TEXT = "已超过 10 分钟，不能再重试，请到操作记录与审批核对";
 const PAGE_SIZE = 20;
@@ -130,7 +128,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   /** 两个下拉加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
   const inlineScope = 2 + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: paymentFilters, waitingForDelivery: paymentWaiting } = paymentScope;
-  const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null), [draft, setDraft] = useState<PurchasePaymentChannel[]>([]);
+  const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
   const [status, setStatus] = useState(() => readParam("paymentStatus", [...STATE_GROUPS.flatMap(group => group.states)]) ?? "");
   const [method, setMethod] = useState(() => readParam("paymentMethod", purchasePaymentMethods) ?? "");
@@ -146,8 +144,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const owns = useCallback(() => live.current && useAdminAuth.getState().session?.adminId === owner && useAdminAuth.getState().authEpoch === epoch, [owner, epoch]);
   const syncPending = useCallback(() => setPending(pendingPurchasePayments(owner)), [owner]);
   const loadPolicy = useCallback(async () => {
-    const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError(""); setPolicy(null); setDraft([]);
-    try { const next = await fetchPurchasePaymentPolicy(); if (owns() && sequence === policySequence.current) { setPolicy(next); setDraft(next.channels.map(row => ({ ...row }))); } }
+    const sequence = ++policySequence.current; setPolicyLoading(true); setPolicyError(""); setPolicy(null);
+    try { const next = await fetchPurchasePaymentPolicy(); if (owns() && sequence === policySequence.current) setPolicy(next); }
     catch (failure) { if (owns() && sequence === policySequence.current) setPolicyError(message(failure)); }
     finally { if (owns() && sequence === policySequence.current) setPolicyLoading(false); }
   }, [owns]);
@@ -182,19 +180,16 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   useEffect(() => { onCount(manualCount); }, [onCount, manualCount]);
   useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null }); }, [status, method, page]);
 
-  const changedChannels = draft.filter(row => JSON.stringify(policy?.channels.find(item => item.paymentMethod === row.paymentMethod)) !== JSON.stringify(row)).map(channelInput);
-  const changed = changedChannels.length > 0;
   // TRC20 的占位行不计入待配置数，兼容旧响应缺少该行。
   const missingMethods = policy ? purchasePaymentMethods.filter(method => !policy.channels.some(row => row.paymentMethod === method)) : [];
   const unconfigured = (policy?.channels.filter(row => !row.configured && row.paymentMethod !== CLOSED_METHOD).length ?? 0) + missingMethods.filter(method => method !== CLOSED_METHOD).length;
   useEffect(() => { onUnconfigured(unconfigured); }, [onUnconfigured, unconfigured]);
   const activity = useMemo(() => [
-    ...(changed ? [`付款手续费有 ${changedChannels.length} 种付款方式没保存`] : []),
     ...(pending.length ? [`有 ${pending.length} 次操作结果未知`] : []),
-  ], [changed, changedChannels.length, pending.length]);
+  ], [pending.length]);
   useEffect(() => { onActivity(activity); }, [onActivity, activity]);
 
-  // 恢复只重读它影响的数据：付款单的恢复不碰手续费草稿（D1-A01、A04）。手续费的恢复期间输入框是锁着的，草稿就是原来那次提交的值。
+  // 恢复只重读它影响的数据：付款单的恢复不重读手续费（D1-A01、A04）。
   const afterPolicyRecovery = () => { syncPending(); void loadPolicy(); };
   const afterPaymentRecovery = () => { syncPending(); void loadRecords(); void loadCount(); };
   const pendingItem = (row: PendingPurchasePayment): D1PendingItem => {
@@ -217,7 +212,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       verify: async () => {
         if (isPolicy) {
           const current = await fetchPurchasePaymentPolicy();
-          if (owns()) { setPolicy(current); if (!changed) setDraft(current.channels.map(item => ({ ...item }))); }
+          if (owns()) setPolicy(current);
           return `读到：手续费现在是第 ${current.version} 版。那次修改是否生效，${row.commandOrigin ? "以查询原操作为准" : "请到操作记录与审批确认"}。记录继续保留。`;
         }
         const current = await fetchPurchasePaymentRecord(row.scope);
@@ -244,7 +239,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
 
   const feeSummary = policyLoading ? "正在加载" : policyError ? "读取失败" : policy
     ? `已搬到通道管理，这里只读${unconfigured ? `，${unconfigured} 种未配置 · 用户付款时看不到` : ""}` : "—";
-  const feeFoldOpen = feeOpen ?? (unconfigured > 0 || changed || !!policyError);
+  const feeFoldOpen = feeOpen ?? (unconfigured > 0 || !!policyError);
 
   const items = records?.items ?? [];
   const index = items.findIndex(row => row.intentNo === selected);
@@ -318,7 +313,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       {records && records.total > 0 && <Pager label="付款记录" total={records.total} page={records.pageNum} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} loading={recordsLoading} onPage={next => setPage(next)} onPageSize={() => setPage(1)} />}
     </Panel>
 
-    {!scoped && <Fold title="付款手续费" icon={CreditCard} tone="role-4" summary={feeSummary} alert={unconfigured > 0 || changed || !!policyError} alertTone={policyError ? "danger" : "warn"}
+    {!scoped && <Fold title="付款手续费" icon={CreditCard} tone="role-4" summary={feeSummary} alert={unconfigured > 0 || !!policyError} alertTone={policyError ? "danger" : "warn"}
       open={feeFoldOpen} onOpenChange={setFeeOpen}
       explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示这种付款方式免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，付款弹窗里不显示。</p><p>USDT 购买现在都先充值再用余额付，只收充值手续费；USDT 手续费只对以前建的付款单有效。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=D">修改历史</Link> : undefined}>

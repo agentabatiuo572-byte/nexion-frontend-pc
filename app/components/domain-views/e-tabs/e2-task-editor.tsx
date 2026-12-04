@@ -14,6 +14,8 @@ import { Button, Change, Check, ConflictBar, Decision, DiffList, Drawer, Fact, F
 import { APP_VISIBLE_TEXT_HINT, appVisibleTextError } from "@/lib/admin/content-language-rules";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import type { useReasonRule } from "@/lib/admin/use-reason-rule";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
+import { LeaveDialog } from "../i-tabs/i5-writes";
 import { businessStamp, businessZoneText } from "@/lib/admin/business-time";
 import { TASK_CLASSES, TASK_CLASS_LABELS } from "@/lib/admin/task-classes";
 import { taskWeightMicros, validTaskWeight, type PoolTask, type TaskClass, type TaskPool } from "@/lib/admin/task-pool-client";
@@ -38,6 +40,8 @@ export interface E2TaskEditorState {
   task: PoolTask | null;
   draft: E2TaskDraft;
   step: "form" | "leaving" | "confirm";
+  /** 离开确认为什么问：页头和标签菜单「刷新」是 refresh，其余是离开（OP-29 增补）。 */
+  leaveIntent?: LeaveIntent;
   reason: string;
   touched: Record<E2TaskField | "reason", boolean>;
   /** 本次提交的操作编号（idempotencyKey），开框时生成一次。 */
@@ -202,7 +206,7 @@ export function E2TaskEditor({ state, onChange, onClose, onContinue, reasonRule,
   const range = levelWeightRange && `本等级启用的 ${levelWeightRange.count} 个任务：权重 ${formatWeight(levelWeightRange.min)}${sameWeight(levelWeightRange.min, levelWeightRange.max) ? "" : `–${formatWeight(levelWeightRange.max)}`}`;
   const close = () => { if (!saving) onClose(); };
   const continueEditing = () => { onContinue(); set({ step: "form" }); };
-  const leave = () => { if (saving) return; if (step === "leaving") continueEditing(); else if (dirty) set({ step: "leaving" }); else close(); };
+  const leave = () => { if (saving) return; if (step === "leaving") continueEditing(); else if (dirty) set({ step: "leaving", leaveIntent: "leave" }); else close(); };
   const cancelConfirm = () => { onContinue(); set({ step: "form", reason: "", touched: { ...state.touched, reason: false } }); };
   const toConfirm = () => {
     const touched = { ...state.touched, name: true, taskClass: true, duration: true, weight: true };
@@ -217,16 +221,12 @@ export function E2TaskEditor({ state, onChange, onClose, onContinue, reasonRule,
         const target = event.detail.originalEvent.target;
         if (dirty && target instanceof Element && target.closest(".e2-levels [role=tab], [data-e2-switch-pool], [data-e2-editor-leave], a[href]")) event.preventDefault();
       }}
-      title={step === "leaving" ? "任务改动还没保存" : mode === "create" ? "新增任务" : "编辑任务"} sub={`${pool.code} ${pool.name}`}
-      explain={step === "leaving" ? undefined : mode === "create" ? "按填的名称、类型、时长和权重加一条任务，确认后立即生效。"
+      title={mode === "create" ? "新增任务" : "编辑任务"} sub={`${pool.code} ${pool.name}`}
+      explain={mode === "create" ? "按填的名称、类型、时长和权重加一条任务，确认后立即生效。"
         : "改名称、类型、时长和权重，确认后立即生效。不能换等级：要放到别的等级，就在那个等级新增一条，再停用这条。"}
-      footer={step === "leaving"
-        ? <Decision others={<><Button onClick={continueEditing}>继续编辑</Button><Button variant="danger-outline" onClick={close}>放弃改动并返回</Button></>}
-          primary={<Button variant="primary" disabledReason={formBlock} onClick={toConfirm}>保存并立即生效</Button>} />
-        : <Decision explain="下一步核对改动、填写操作理由，确认后立即生效。" others={<Button disabled={saving} onClick={leave}>取消</Button>}
+      footer={<Decision explain="下一步核对改动、填写操作理由，确认后立即生效。" others={<Button disabled={saving} onClick={leave}>取消</Button>}
           primary={<Button variant="primary" disabledReason={formBlock} onClick={toConfirm}>{mode === "create" ? "新增任务" : "保存修改"}</Button>} />}>
-      {step === "leaving" ? <p>{mode === "create" ? "放弃后，这次填的内容不保存，也不会新增任务。" : "放弃后，这次改的内容都不保存，任务保持原样。"}</p>
-        : <div className="rd-stack e2-editor">
+      <div className="rd-stack e2-editor">
           {outcome.kind === "latest" && <Notice tone="warn" title="这条任务刚被别人改过，已换成最新内容">
             <ul className="e2-editor-changes">{outcome.changes.map(row => <li key={row.field}><span>{row.label}</span><span><Change from={row.from} to={row.to} settled />
               {row.yours && <span className="e2-editor-yours">你填的 {row.yours} 保留</span>}</span></li>)}</ul>
@@ -258,8 +258,11 @@ export function E2TaskEditor({ state, onChange, onClose, onContinue, reasonRule,
           {mode === "create" && <Check label="新增后立即启用" checked={draft.enabled} disabled={saving || pool.enabledCount >= ENABLED_LIMIT}
             help={pool.enabledCount >= ENABLED_LIMIT ? `这个等级已启用 ${ENABLED_LIMIT} 个，到上限了，只能先加为停用。` : undefined}
             explain="不勾选就先加为停用，不参加派单，之后在任务表勾选启用。" onChange={event => edit({ enabled: event.target.checked })} />}
-        </div>}
+        </div>
     </Drawer>}
+    {/* 离开确认叠在抽屉上，表单留着；继续编辑回到表单（OP-29、OP-31、CP-69）。 */}
+    <LeaveDialog guard={{ asking: step === "leaving", stay: continueEditing, discard: close, startSave: () => () => {} }} intent={state.leaveIntent}
+      saveName="保存并立即生效" saveBlocked={formBlock} onSave={() => toConfirm()} />
 
     {(step === "confirm" || unknown) && <Modal title={unknown ? unknown.expired ? "原操作已过重试时限" : "核对原操作" : label}
       icon={unknown ? ClipboardList : mode === "create" ? Plus : Pencil} busy={saving} dirty={!unknown && !!state.reason}

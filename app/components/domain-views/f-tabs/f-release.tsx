@@ -5,7 +5,7 @@ import { ShieldCheck } from "lucide-react";
 import { Button, Modal, Notice, ReleaseBody, useReleaseCheck } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 
-export const RELEASE_EXPLAIN = "按原操作重试已被拒绝。请先核实原操作的结果。解除只清本标签页的记录，不重发，也不进操作记录。";
+export const RELEASE_EXPLAIN = "按原操作重试已被拒绝。请先核实原操作的结果。解除只清本浏览器标签页的记录，不重发，也不进操作记录。";
 
 /** 和 ReleaseModal 同一个框，多了等结果：解除失败写在框里、框不关（OP-81、VS-107），解除成功关框后才轻提示。 */
 export function FReleaseButton({ label, onRelease, toast }: { label: ReactNode; onRelease: () => Promise<unknown>; toast: (message: string) => void }) {

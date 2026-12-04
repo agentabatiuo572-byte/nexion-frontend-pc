@@ -213,7 +213,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
         else stillUnknown(key, line);
       } else if (found.kind === "cleared") setSettled(list => [{ key, label: "提交导出",
         text: visible ? "这次提交没有执行，原理由已保留，可以重新导出。" : "这次提交没有执行。", mine: visible }, ...list]);
-      else if (!original.acceptedRequestId) stillUnknown(key, found.kind === "missing" ? "找不到本标签页保存的原操作。"
+      else if (!original.acceptedRequestId) stillUnknown(key, found.kind === "missing" ? "找不到本浏览器标签页保存的原操作。"
         : found.expired ? "还没查到这次提交的结果。" : "还没查到这次提交的结果，先保持锁定，稍后再查。");
     }, error => {
       if (isSupportSessionExpired(error) || error instanceof AdminAuthEpochChangedError) return;

@@ -3969,6 +3969,7 @@ export type CoverageSnapshot = {
   coverageRatioText?: string;
   redlinePctText?: string;
   redlineBreached?: boolean;
+  readNote?: string;
 };
 
 /* 操作确认弹窗 — 高敏动作确认 + 理由必填 + 可编辑「目标新值」(配置型调整);纯动作(放行/退款/封禁/pause)仅确认。 */
@@ -4386,7 +4387,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {coverageCalm ? <p className="rd-funding-calm">
         {/* 长的后果句按分句换行，不在句末折出两三个字的孤行（TL-01）。 */}
         {typeof coverageLead === "string" ? <KeepText text={/[。；！]$/.test(coverageLead) ? coverageLead : `${coverageLead}。`} /> : <span className="rd-keep">{coverageLead}。</span>}
-        <span className="rd-keep">兑付覆盖率 <b>{coverageRatioText}</b>，红线 <b>{coverageRedlineText}</b>{coverageExplain}</span>
+        <span className="rd-keep">兑付覆盖率 <b>{coverageRatioText}</b>，红线 <b>{coverageRedlineText}</b>{coverage?.readNote && `，${coverage.readNote}`}{coverageExplain}</span>
       </p> : <RdNotice tone={covBlocked ? "danger" : "warn"} title={coverageTitle}>
         {(coverage || coverageUnknown) && <div className="rd-funding-coverage">
           兑付覆盖率 <b>{coverageRatioText}</b>，红线 <b>{coverageRedlineText}</b>{coverageUnknown && "，暂时读不到"}

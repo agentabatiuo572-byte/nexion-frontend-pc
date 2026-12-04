@@ -4,6 +4,7 @@
  * 免费试用设置 ·「可购买设备」分区（PLAN 第三节，画板 01–11）：用户除了自己领的试用设备，还能用试用抵扣金买哪些设备。
  * 后台只保存「其他可购买设备」；读取结果里没有这块数据时整块不显示，页面和以前一样。
  */
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { CircleDot, Coins, Eye, EyeOff, Info, Package, PackageX, Plus, SlidersHorizontal, X } from "lucide-react";
@@ -16,7 +17,8 @@ import { buyProductReason, changedGroups, FOLLOW_ALL, LISTING_BLOCKED, readH2Buy
 import { isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import type { useReach } from "@/lib/nav/use-reach";
 import type { HCtx } from "./types";
-import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import { LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 import { customText, defaultDiscount, defaultEarly, editErrors, editFrom, GROUP_NAME, groupAfter, groupBefore, PricingCell, PricingEditor, PricingGroups, PricingHeadExplain, pricingLine, pricingOf, type PricingDefaults, type PricingEdit, type PricingField } from "./h2-trial-pricing";
 
 export type BuyListDraft = Pick<BuyListWrite, "version" | "reason"> & {
@@ -91,8 +93,8 @@ const retainedHint = (device: BuyDevice) => {
   return `${reason}可以保留，${when}后自动显示`;
 };
 const productName = (device: BuyDevice) => device.name || device.productNo;
-/** 差异行的值：数字和单位、「最高」和金额、「跟随默认」和比例不拆开，长值只在「，」后换行。只改显示，存下的文字不变。 */
-const keepUnits = (text: string) => text.replace(/ USDT/g, "\u00A0USDT").replace(/(最高|跟随默认) /g, "$1\u00A0");
+/** 差异行的值：数字和单位、「最高」「当前」和金额、「跟随默认」和比例不拆开，长值只在「，」后换行。只改显示，存下的文字不变。 */
+const keepUnits = (text: string) => text.replace(/ USDT/g, "\u00A0USDT").replace(/(最高|跟随默认|当前) /g, "$1\u00A0");
 
 export function buyListRejection(outcome: Extract<BuyListSubmitResult, { kind: "rejected" }>, base: BuyDevice[], candidates: BuyDevice[]) {
   const retained = base.find((item) => item.productNo === outcome.productNo);
@@ -185,12 +187,12 @@ function othersPricing(before: BuyDevice[], latest: BuyDevice[], mine: ReadonlyM
     const matched = item.selectable ? groups.filter((group) => edited.includes(group) && !pending.includes(group)) : [];
     const notes = matched.map((group) => (
       <Notice key={`matched-${item.productNo}:${group}`} tone="neutral">
-        <KeepText text={`${productName(item)} 的${GROUP_NAME[group]}已被改成 ${groupAfter(current, group, defaults).full}，和你要改的一样`} />
+        <KeepText text={`${productName(item)} 的${GROUP_NAME[group]}已被改成 ${groupAfter(current, group, defaults, true).full}，和你要改的一样`} />
       </Notice>
     ));
     if (kept.length) notes.push(
       <Notice key={item.productNo} tone="neutral" title={noChanges ? `${productName(item)} 刚被别人改过` : `${productName(item)} 刚被别人改过，保存时保留`}>
-        <span className="h2-others-note">{kept.map((group) => <span key={group}>{GROUP_NAME[group]}改为 {groupAfter(current, group, defaults).full}</span>)}</span>
+        <span className="h2-others-note">{kept.map((group) => <span key={group}>{GROUP_NAME[group]}改为 {groupAfter(current, group, defaults, true).full}</span>)}</span>
       </Notice>
     );
     return notes;
@@ -290,7 +292,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   reading: boolean;
   reach: ReturnType<typeof useReach>;
   /** 抽屉里有没保存的改动时是一个「先问再做」，页头刷新走它（OP-30）；没有改动时是 null。 */
-  leaveGuard: RefObject<((next: () => void) => void) | null>;
+  leaveGuard: RefObject<((next: () => void, intent?: LeaveIntent) => void) | null>;
   replayReview: RefObject<ReviewBuyReplay | null>;
   /** 读取带「支持按设备优惠」标识时传三项默认值：显示「优惠」列和单独设置。不传时和以前完全一样。 */
   pricing?: PricingDefaults;
@@ -306,7 +308,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   const focusEditor = useRef<string>(undefined);
   const [lastReason, setLastReason] = useState("");
   const [rejected, setRejected] = useState<string>();
-  const [leaving, setLeaving] = useState(false);
+  // 在问离开时是为什么问：离开或刷新（OP-29 增补）。
+  const [leaving, setLeaving] = useState<LeaveIntent | null>(null);
   const afterLeave = useRef<() => void>(undefined);
   const formSequence = useRef(0);
   const items = list ? byPrice(list.items) : [];
@@ -333,31 +336,30 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   const draftBlock = blocked ?? (invalidPicked ? INVALID_PICKED : errorCount ? invalidText(errorCount) : changed ? undefined : pricing ? PRICED.noChanges : NO_CHANGES);
 
   const dirty = !!draftBase && changed;
-  const leaveThen = useCallback((next: () => void) => {
-    if (leaving || ctx.currentActionConfirm()) return;
+  const leaveThen = useCallback((next: () => void, intent: LeaveIntent = "leave") => {
+    if (leaving || ctx.currentActionConfirm()) { cancelPageDeparture(next); return; }
     afterLeave.current = next;
-    setLeaving(true);
+    setLeaving(intent);
   }, [ctx, leaving]);
   // 浏览器后退和换页一样先问（OP-29）。
-  useNavigationLeaveGuard(dirty, ({ resume }) => leaveThen(resume), { pathOnly: true });
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => leaveThen(resume, intent), { pathOnly: true });
   const openDrawer = () => {
     // 抽屉开着时「调整」仍可用键盘点到：有改动先问，不重置勾选。
-    if (dirty) { afterLeave.current = undefined; setLeaving(true); return; }
+    if (dirty) { afterLeave.current = undefined; setLeaving("leave"); return; }
     setPicked(items.map((item) => item.productNo)); setLastReason(""); setRejected(undefined); setDraftBase(list);
     setEdits(Object.fromEntries(items.map((item) => [item.productNo, editFrom(item.pricing ?? FOLLOW_ALL)]))); setEditing([]); setTouched([]);
   };
-  const closeDrawer = () => { afterLeave.current = undefined; setLeaving(false); setDraftBase(undefined); };
-  const continueEditing = () => { afterLeave.current = undefined; setLeaving(false); };
+  const closeDrawer = () => { afterLeave.current = undefined; setLeaving(null); setDraftBase(undefined); };
+  const cancelDeparture = () => { cancelPageDeparture(afterLeave.current); afterLeave.current = undefined; };
+  const continueEditing = () => { cancelDeparture(); setLeaving(null); };
   // 关闭、Esc、点抽屉外、取消：有改动先问（OP-29）。
-  const leaveDrawer = () => { if (leaving) continueEditing(); else if (changed) { afterLeave.current = undefined; setLeaving(true); } else closeDrawer(); };
+  const leaveDrawer = () => { if (leaving) continueEditing(); else if (changed) { afterLeave.current = undefined; setLeaving("leave"); } else closeDrawer(); };
   const discard = () => { const next = afterLeave.current; closeDrawer(); next?.(); };
   useEffect(() => {
     if (!dirty) return;
     leaveGuard.current = leaveThen;
     return () => { leaveGuard.current = null; };
   }, [dirty, leaveGuard, leaveThen]);
-  // 换成离开提示时，原来聚焦的勾选框没了。
-  useEffect(refocusDrawer, [leaving]);
   const toggle = (no: string, on: boolean) => {
     setPicked((current) => on ? [...current, no] : current.filter((item) => item !== no));
     // 加入设备时就能同时设它的优惠（PLAN 三.2）：新勾上的款展开编辑区，两组先跟随默认。
@@ -405,7 +407,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     const pricingRows: DiffRow[] = pricing ? repriced.flatMap((item) => {
       const groups = changedGroups(now(item), wanted(item));
       return groups.map((group, index) => {
-        const after = groupAfter(wanted(item), group, pricing);
+        const after = groupAfter(wanted(item), group, pricing, true);
         const was = prior?.[item.productNo];
         const others = was && changedGroups(was, now(item)).includes(group);
         // 别人改之前「跟随默认」时，当时的默认值读不到：只写跟随默认，不代入现在的默认值。
@@ -414,22 +416,22 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         const subs = [after.sub, target].filter(Boolean);
         return {
           key: `${item.productNo}:${group}`, label: <span className="h2-diff-label"><span><span>{label(item)}</span><span><span className="h2-diff-sep"> · </span>{GROUP_NAME[group]}</span></span></span>,
-          before: keepUnits(groupBefore(now(item), group, pricing)), after: keepUnits(after.value),
+          before: keepUnits(groupBefore(now(item), group, pricing, true)), after: keepUnits(after.value),
           // 数字和单位不拆到两行：只改这一句的显示，存下的文字不变。
-          note: others ? `别人刚把它从 ${wasText} 改成 ${groupBefore(now(item), group, pricing)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
+          note: others ? `别人刚把它从 ${wasText} 改成 ${groupBefore(now(item), group, pricing, true)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
           sub: subs.length ? <>{subs.map((line, at) => <span key={at} className="h2-diff-line">{line}</span>)}</> : undefined,
         };
       });
     }) : [];
     const rows: DiffRow[] = [
-      ...added.map((item) => ({ key: item.productNo, label: label(item), before: "不在清单", after: "新增", sub: pricing ? `优惠：${pricingLine(wanted(item), pricing)}` : undefined })),
+      ...added.map((item) => ({ key: item.productNo, label: label(item), before: "不在清单", after: "新增", sub: pricing ? keepUnits(`优惠：${pricingLine(wanted(item), pricing, true)}`) : undefined })),
       ...removed.map((item) => item.appState === "hidden"
         ? { key: item.productNo, label: label(item), before: "在清单 · App 不显示", after: "移除", note: "移除后，重新上架也要手动再添加", sub: removedSub(item) }
         : { key: item.productNo, label: label(item), before: item.appState === "soldOut" ? "在清单 · 售罄" : "在清单", after: "移除", note: "之后不能再用试用抵扣金买它（正在试用它的用户除外）", sub: removedSub(item) }),
       ...pricingRows,
       ...kept.filter((item) => !repriced.includes(item)).map((item) => {
         const state = item.appState === "hidden" ? "在清单 · App 不显示" : item.appState === "soldOut" ? "在清单 · 售罄" : "在清单";
-        return { key: item.productNo, label: label(item), before: state, after: state, display: pricing ? <PricingGroups pricing={now(item)} defaults={pricing} end /> : undefined };
+        return { key: item.productNo, label: label(item), before: state, after: state, display: pricing ? <PricingGroups pricing={now(item)} defaults={pricing} end confirm /> : undefined };
       }),
     ];
     // 差异行里名称后面跟一个看不见的前后值占位（各行的值叠在同一格，取最宽的）：名称和值放得下就同一行，放不下时值换到名称下一行（h-domain.css「确认框差异行」）。
@@ -478,7 +480,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
       ].join(" · ");
     }
     const send = async (reason: string) => {
-      if (!hasChanges) return;
+      if (!hasChanges) { cancelDeparture(); return; }
       setLastReason(reason);
       const outcome = await onSubmit({
         productNos: next.map((item) => item.productNo),
@@ -489,7 +491,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         nextNames: next.map(productName),
         review: { before: base.items, added },
         ...(submittedPricing ? { items: submittedPricing, priced } : {}),
-      });
+      }).catch(error => { cancelDeparture(); throw error; });
+      if (outcome.kind !== "saved") cancelDeparture();
       if (outcome.kind === "stopped") { closeDrawer(); return; }
       if (outcome.kind === "conflict") {
         throw new ConfirmReadConflict({
@@ -554,6 +557,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
       blockedReason: !hasChanges ? PRICED.noChanges : readFresh ? undefined : blocked,
       reasonPlaceholder: "写清调整原因和依据",
       confirmLabel: "确认修改，立即生效",
+      onDismiss: cancelDeparture,
       run: send,
     });
     return true;
@@ -561,8 +565,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
 
   replayReview.current = ({ before, added, removed, wanted }, latest, defaults, targetNo) => {
     const review = rebaseBuyEdits(latest, before, added, removed, wanted);
-    afterLeave.current = undefined;
-    setLeaving(false);
+    cancelDeparture();
+    setLeaving(null);
     setLastReason("");
     setRejected(undefined);
     setDraftBase(review.base);
@@ -576,9 +580,9 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
   };
 
   const openConfirm = () => {
-    if (!canWrite || !draftBase || draftBlock) return;
-    if (!leaving) afterLeave.current = undefined;
-    setLeaving(false);
+    if (!canWrite || !draftBase || draftBlock) { cancelDeparture(); return; }
+    if (!leaving) cancelDeparture();
+    setLeaving(null);
     const wanted = pricing ? Object.fromEntries(picked.map((no) => [no, wantedOf(no)])) : undefined;
     if (list && list.version !== draftBase.version) {
       replayReview.current?.({ before: draftBase.items, added: candidates.filter((item) => added.includes(item.productNo)), removed, wanted }, list, pricing, trialTargetNo);
@@ -645,22 +649,11 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
           // 这几处自己会先问，不再走「点抽屉外」，免得两次提示互相抵消（触屏上点外部在 click 之后才到）。
           if (dirty && target instanceof Element && target.closest("[data-h2-editor-leave], a[href]")) event.preventDefault();
         }}
-        title={leaving ? (pricing ? "改动还没保存" : "清单改动还没保存") : "调整其他可购买设备"} sub="保存后立即生效" icon={SlidersHorizontal} tone="neutral"
-        footer={leaving
-          ? <Decision note={note}
-            others={<><Button size="md" onClick={continueEditing}>继续编辑</Button><Button variant="danger-outline" size="md" onClick={discard}>放弃改动并返回</Button></>}
-            primary={<TipSide side="top" align="end"><Button variant="primary" size="md" disabledReason={!blocked && !invalidPicked && errorCount ? leaveInvalidText(errorCount) : draftBlock} onClick={openConfirm}>保存并立即生效</Button></TipSide>} />
-          : <Decision note={note}
+        title="调整其他可购买设备" sub="保存后立即生效" icon={SlidersHorizontal} tone="neutral"
+        footer={<Decision note={note}
             others={<Button size="md" onClick={leaveDrawer}>取消</Button>}
             primary={<TipSide side="top" align="end"><Button variant="primary" size="md" disabledReason={draftBlock} onClick={openConfirm}>下一步：核对并保存</Button></TipSide>} />}>
-        {leaving ? <div className="rd-stack">
-          <p>{pricing ? "放弃后，这次的改动不保存，清单和优惠保持原样。" : "放弃后，这次的勾选不保存，清单保持原样。"}</p>
-          <Facts>
-            {added.length > 0 && <Fact k="新增">{candidates.filter((item) => added.includes(item.productNo)).map(productName).join("、")}</Fact>}
-            {removed.length > 0 && <Fact k="移除">{removed.map(productName).join("、")}</Fact>}
-            {repriced.length > 0 && <Fact k="改优惠">{repriced.map(productName).join("、")}</Fact>}
-          </Facts>
-        </div> : <div className="h2-buy-form">
+        <div className="h2-buy-form">
           <div className="h2-buy-checks">
             <CheckGroup summary={`候选 ${candidates.length} 款`}
               legend={<>其他可购买设备<Explain label="其他可购买设备的说明" side="bottom" align="start" content={<><p>能勾的：在售 · 通过上架条件 · 售价大于 0 · 实体设备或云份额</p><p>开没开「允许试用」都不影响。</p></>} /></>}>
@@ -713,8 +706,11 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
             </CheckGroup>
           </div>
           <Notice tone="neutral">{pricing ? PRICED.money : MONEY_LINE}</Notice>
-        </div>}
+        </div>
       </Drawer>
+      {/* 离开确认叠在抽屉上，勾选和优惠留着；继续编辑回到抽屉（OP-29、OP-31、CP-69）。 */}
+      <LeaveDialog guard={{ asking: !!leaving, stay: continueEditing, discard, startSave: () => () => {} }} intent={leaving ?? undefined}
+        saveName="保存并立即生效" saveBlocked={!blocked && !invalidPicked && errorCount ? leaveInvalidText(errorCount) : draftBlock} onSave={() => openConfirm()} />
     </>
   );
 }

@@ -7,6 +7,7 @@
  * 当前页所在的域收起时,域头也用浅底、加粗和紧跟域名的品牌色小点标出,不自动展开(SH-H01)。名字省略时小点跟在省略号后。域字母紧挨箭头,徽标在字母前。
  */
 import Link from "next/link";
+import { useRememberedMenuHref } from "./console-menu";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronRight } from "lucide-react";
@@ -28,6 +29,7 @@ export function SidebarGroup({
   onToggle: () => void;
 }) {
   const pathname = usePathname();
+  const savedHref = useRememberedMenuHref();
   const tone = DOMAIN_TONE[domain.code] ?? "system";
   const groupActive = domain.l2.some((l2) => l2.path === pathname);
   const counts = domain.l2.map(l2 => badges?.[l2.path]);
@@ -98,7 +100,7 @@ export function SidebarGroup({
               return (
                 <li key={l2.id}>
                   <Link
-                    href={l2.path}
+                    href={savedHref(l2.path)}
                     prefetch={false}
                     className="rd-nav-sub"
                     aria-current={active ? "page" : undefined}

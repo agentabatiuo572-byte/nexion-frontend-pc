@@ -8,27 +8,28 @@ import { useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
-import { findByPath } from "@/lib/nav/console-nav";
+import { findByPath, type NavDomain } from "@/lib/nav/console-nav";
 
-export function Breadcrumb() {
+export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
   const pathname = usePathname() ?? "";
   const crumbs: { label: string }[] = [{ label: "UVEL 运营控制台" }];
 
   if (pathname === "/" || pathname === "") {
     crumbs.push({ label: "今日概览" });
   } else if (/^\/service\/customers\/[1-9]\d*\/?$/.test(pathname)) {
-    const parent = findByPath("/service/overview");
+    const parent = findByPath("/service/overview", domains) ?? findByPath("/service/sessions", domains) ?? findByPath("/service/overview");
     if (parent) crumbs.push({ label: parent.domain.name });
     crumbs.push({ label: "完整客户档案" });
   } else {
-    const match = findByPath(pathname);
+    const match = findByPath(pathname, domains) ?? findByPath(pathname);
     if (match) {
       crumbs.push({ label: match.domain.name });
       crumbs.push({ label: match.l2.name });
     } else {
       // L3 详情:用父路径(去末段)匹配 L2,末段作详情面包屑
       const parts = pathname.split("/").filter(Boolean);
-      const parent = findByPath("/" + parts.slice(0, -1).join("/"));
+      const parentPath = "/" + parts.slice(0, -1).join("/");
+      const parent = findByPath(parentPath, domains) ?? findByPath(parentPath);
       if (parent) {
         crumbs.push({ label: parent.domain.name });
         crumbs.push({ label: parent.l2.name });

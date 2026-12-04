@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * PageHeader 页头（CP-22，PG-13）。全站只有这一种。
  *
@@ -18,12 +20,14 @@
  */
 import type { ReactNode } from "react";
 import type { PageGuideContent } from "@/lib/admin/page-guides";
+import { useConsoleMenuTitle } from "@/app/components/shell/console-menu";
 import { PageGuide } from "./page-guide";
 
-export function PageHeader({ title, summary, pageId, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, status, level, facts }: {
+export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, status, level, facts }: {
   title: ReactNode;
   summary?: ReactNode;
   pageId?: string;
+  useMenuName?: boolean;
   guideId?: string;
   actions?: ReactNode;
   meta?: ReactNode;
@@ -39,13 +43,14 @@ export function PageHeader({ title, summary, pageId, guideId = pageId, actions, 
   facts?: readonly { label: ReactNode; value: ReactNode }[];
 }) {
   const detail = facts !== undefined;
+  const menuTitle = useConsoleMenuTitle(useMenuName && !detail && typeof title === "string" ? pageId : undefined);
   return (
     <header className="rd-head" data-layout={detail ? "detail" : undefined}>
       {back && <div className="rd-head-back">{back}</div>}
       <div className="rd-head-main">
         <div className="rd-head-titles">
           <div className="rd-head-row">
-            <h1 className="rd-head-title">{title}</h1>
+            <h1 className="rd-head-title">{menuTitle ?? title}</h1>
             {status}
             {level && <span className="rd-head-level">{level}</span>}
             {pageId && <PageGuide pageId={pageId} guideId={guideId} extra={guideExtra} content={guideContent} />}

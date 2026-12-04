@@ -726,7 +726,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       onlyCheck: restriction ? trc20ReplayReason(record, restriction) : undefined,
       hint: restriction ? null : reviewRecovery ? "结论以查询原操作为准，现在的值只能参考；明确查不到才能按原操作重试，不会重复执行。"
         : (replayable ? "现在的值只能参考；按原操作重试不会重复执行。"
-        : "这项操作不能按原操作重试。重新读取只显示现在的状态，记录保留到关掉标签页。"),
+        : "这项操作不能按原操作重试。重新读取只显示现在的状态，记录保留到关掉浏览器标签页。"),
       blocked: record.expiresAt <= Date.now() ? D1_COMMAND_EXPIRED_TEXT : !canRetry ? "这个账号没有这项权限"
         : reviewRecovery ? recoveryNext(reviewRecovery).block : undefined,
       auditHref: "/platform/audit?domain=D",

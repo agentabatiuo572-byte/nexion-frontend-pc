@@ -993,6 +993,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
 }
 
 async function normalizeOverview(data: BackendOverview | null | undefined): Promise<A2Overview> {
+  if (!data || !Array.isArray(data.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
   const stats = data?.stats ?? {};
   return {
     stats: {
@@ -1005,7 +1006,7 @@ async function normalizeOverview(data: BackendOverview | null | undefined): Prom
       weeklyExpired: toNumber(stats.weeklyExpired),
       weeklyWithdrawn: toNumber(stats.weeklyWithdrawn),
     },
-    operationQueue: await withRoleGrantsNames((data?.operationQueue ?? []).map(ticket => fromTicket(ticket, true))),
+    operationQueue: await withRoleGrantsNames(data.operationQueue.map(ticket => fromTicket(ticket, true))),
     operationHistory: (data?.operationHistory ?? []).map(row => {
       const { sponsorChangeSnapshot, sponsorChangeResult, staleReasons, ...history } = row;
       return {

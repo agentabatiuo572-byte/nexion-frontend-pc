@@ -26,7 +26,7 @@ import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { updatePrivacyPolicyAdmin, type PublishedContentDocument } from "@/lib/admin/published-content-client";
 import { usePropose } from "@/lib/admin/use-propose";
 import { useReach } from "@/lib/nav/use-reach";
-import { pageNavigation, registerNavigationGuard, type PageNavigation } from "@/lib/nav/leave-navigation";
+import { pageNavigation, registerNavigationGuard, type LeaveIntent, type PageDeparture, type PageNavigation } from "@/lib/nav/leave-navigation";
 import type { ActionConfirmReq, ICtx } from "./types";
 import type { LegacyHistoryCursor } from "@/lib/nav/legacy-history";
 import { canInvestigateECommand, eCommandClosureOffer, eCommandSettled, type ECommandEvidence } from "@/lib/admin/e-command-investigation";
@@ -220,10 +220,12 @@ type BrowserNavigation = EventTarget & {
 };
 type LeaveSave = { blocked?: string; run: (saved: () => void) => void };
 type LeaveDecision = {
-  resume: () => void;
+  resume: PageDeparture;
+  cancel: () => void;
   discardOthers: () => void;
   saveOthers: (saved: () => void) => void;
   saveBlocked?: string;
+  intent?: LeaveIntent;
 };
 type LeaveOptions = {
   pathOnly?: boolean;
@@ -240,10 +242,11 @@ function leaveModalBlocksNavigation(editor = [...leaveEditors].at(-1)) {
   return !!editor && !!document.querySelector('.rd-modal[data-state="open"]') && !editor.allowOverModal?.();
 }
 
-function askToLeave(resume: () => void) {
+function askToLeave(resume: () => void, intent?: LeaveIntent, cancel = () => {}) {
   const editors = [...leaveEditors];
   const editor = editors.pop();
-  if (!editor || leaveModalBlocksNavigation(editor)) return;
+  if (!editor) { resume(); return; }
+  if (leaveModalBlocksNavigation(editor)) { cancel(); return; }
   const saves = editors.flatMap(other => other.getSave?.() ?? []);
   const saveNext = (index: number, saved: () => void) => {
     const save = saves[index];
@@ -251,10 +254,12 @@ function askToLeave(resume: () => void) {
     else saved();
   };
   editor.ask({
-    resume,
+    resume: Object.assign(resume, { cancel }),
+    cancel,
     discardOthers: () => editors.forEach(other => other.discard?.()),
     saveOthers: saved => saveNext(0, saved),
     saveBlocked: saves.find(save => save.blocked)?.blocked,
+    intent,
   });
 }
 
@@ -489,7 +494,11 @@ function guardNavigation(router: ReturnType<typeof useRouter>) {
     nexionHistoryCursor?: LegacyHistoryCursor;
   };
   const stopHistory = navigation ? guardHistory(navigation) : nexionHistoryCursor && guardLegacyHistory(nexionHistoryCursor);
-  const ask = (navigate: PageNavigation) => askToLeave(() => resumePageNavigation(navigate));
+  const ask = (navigate: PageNavigation, intent?: LeaveIntent, cancel?: () => void) =>
+    askToLeave(() => {
+      if (intent === "refresh") navigate();
+      else resumePageNavigation(navigate);
+    }, intent, cancel);
   const unregister = registerNavigationGuard(ask, leaveModalBlocksNavigation);
   const intercept = (event: MouseEvent) => {
     const link = leaveLink(event);
@@ -528,19 +537,20 @@ export function keepDraftForLeaveLink(event: CustomEvent<{ originalEvent: Event 
  * 有未保存内容时拦离开（OP-29）：侧栏、面包屑在点击捕获阶段拦截；命令面板走共用跳转请求；关窗口走浏览器提示；
  * 抽屉不挡列表，换草稿、新建、看别的版本要走 switcher，不能绕过这个框。
  */
-export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefObject<EditorSwitch | null>, hasUnsavedAfterSave?: () => boolean, preparingSave = false) {
+export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefObject<EditorSwitch | null>, hasUnsavedAfterSave?: () => boolean, preparingSave = false) {
   const [phase, setPhase] = useState<"editing" | "asking" | "saving">("editing");
   const asking = phase === "asking";
   const nextAction = useRef<(() => void) | null>(null);
   const navigation = useRef<LeaveDecision | null>(null);
   const save = useRef<LeaveSave | undefined>(undefined);
   useNavigationLeaveGuard(dirty || preparingSave || phase === "saving", decision => {
-    if (asking || nextAction.current || preparingSave) return;
+    if (asking || nextAction.current || preparingSave) { decision.cancel(); return; }
     navigation.current = decision;
     nextAction.current = decision.resume;
     setPhase("asking");
   }, { discard: close, getSave: () => save.current });
   useEffect(() => {
+    if (!switcher) return;
     switcher.current = { attempt: (next) => {
       if (asking || nextAction.current || preparingSave) return;
       if (dirty) { nextAction.current = next; setPhase("asking"); }
@@ -548,23 +558,25 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
     } };
     return () => { switcher.current = null; };
   }, [asking, dirty, close, preparingSave, switcher]);
-  const stay = () => {
+  const resetDecision = () => {
     navigation.current = null;
     nextAction.current = null;
     setPhase("editing");
   };
+  const stay = () => { navigation.current?.cancel(); resetDecision(); };
   return {
     asking,
     keepDraftForLeaveLink,
     otherSaveBlocked: navigation.current?.saveBlocked,
-    registerSave: (action: LeaveSave) => { save.current = action; },
+    intent: navigation.current?.intent,
+    registerSave: (action: LeaveSave | undefined) => { save.current = action; },
     /** 普通关闭：只关这个编辑器，不带上次要去的地方。 */
     askClose: () => { if (asking || nextAction.current || preparingSave) return; if (dirty) setPhase("asking"); else close(); },
     stay,
     discard: () => {
       const next = nextAction.current;
       navigation.current?.discardOthers();
-      stay();
+      resetDecision();
       close();
       next?.();
     },
@@ -574,8 +586,11 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
       const decision = navigation.current;
       const ownsTarget = retainSave && next !== null;
       if (ownsTarget) setPhase("saving");
-      else stay();
-      const cancel = () => { if (ownsTarget && nextAction.current === next) stay(); };
+      else resetDecision();
+      const cancel = () => {
+        decision?.cancel();
+        if (ownsTarget && nextAction.current === next) resetDecision();
+      };
       const saved = () => {
         if (ownsTarget && nextAction.current !== next) return;
         // 保存成功后另一份草稿还没存（A3 两类内容）：不直接走，重新问一次（A3QI-F03）。
@@ -585,7 +600,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
           setPhase("asking");
           return;
         }
-        const continueNavigation = () => { cancel(); next?.(); };
+        const continueNavigation = () => { if (ownsTarget) resetDecision(); next?.(); };
         if (decision) decision.saveOthers(continueNavigation);
         else continueNavigation();
       };
@@ -594,37 +609,42 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher: RefOb
   };
 }
 
-/** saveName 是保存按钮的完整名字（「保存并立即生效」这类不带「后继续」的，OP-29）；不传时是「{saveLabel}后继续」。 */
-export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继续`, saveBlocked, retainSave, onSave }: {
+/** saveName 是保存按钮的完整名字（「保存并立即生效」这类不带「后继续」的，OP-29）；不传时是「{saveLabel}后继续」。
+ * intent 是这次为什么问：离开（切页面标签、关当前标签、侧栏和链接跳转、页头返回）或刷新（页内刷新、标签菜单「刷新」）；
+ * 不传时用这次导航请求带来的，再没有就是离开（OP-29 增补）。
+ * description 替换正文（H9 别的模块也有草稿时列出模块）；不传 onSave 时不给保存项。 */
+export function LeaveDialog({ guard, saveLabel, saveName = `${saveLabel}后继续`, saveBlocked, retainSave, intent, description, onSave }: {
   guard: Pick<ReturnType<typeof useLeaveGuard>, "asking" | "stay" | "discard" | "startSave">
-    & Partial<Pick<ReturnType<typeof useLeaveGuard>, "otherSaveBlocked" | "registerSave">>;
-  saveLabel?: string; saveName?: string; saveBlocked?: string;
+    & Partial<Pick<ReturnType<typeof useLeaveGuard>, "otherSaveBlocked" | "registerSave" | "intent">>;
+  saveLabel?: string; saveName?: string; saveBlocked?: string; intent?: LeaveIntent;
+  description?: string;
   /** The editor calls saved or cancel when its save continuation settles. */
   retainSave?: boolean;
-  onSave: (saved: LeaveSaveContinuation) => void;
+  onSave?: (saved: LeaveSaveContinuation) => void;
 }) {
-  guard.registerSave?.({ blocked: saveBlocked, run: onSave });
+  guard.registerSave?.(onSave ? { blocked: saveBlocked, run: onSave } : undefined);
   saveBlocked ??= guard.otherSaveBlocked;
   const stayButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   // 弹窗先聚焦外框，等它聚焦完再落到保存按钮；现在不能保存时落到「继续编辑」（CP-69）。
   useEffect(() => {
     if (!guard.asking) return;
-    const timer = window.setTimeout(() => (saveBlocked ? stayButton : saveButton).current?.focus(), 0);
+    const timer = window.setTimeout(() => (!onSave || saveBlocked ? stayButton : saveButton).current?.focus(), 0);
     return () => window.clearTimeout(timer);
     // 只在打开时定一次，之后焦点归操作人。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [guard.asking]);
   if (!guard.asking) return null;
+  const refresh = (intent ?? guard.intent) === "refresh";
   return (
     <Modal title="有未保存的修改" icon={ShieldCheck} onClose={guard.stay} footer={<>
       {/* 危险和主按钮分开放：放弃靠左，继续编辑和保存靠右，和决定区同一种排法（DP-40、VS-25、OP-150）。 */}
-      <Button className="rd-leave-discard" variant="danger-outline" onClick={guard.discard}>放弃改动并返回</Button>
+      <Button className="rd-leave-discard" variant="danger-outline" onClick={guard.discard}>{refresh ? "放弃改动并刷新" : "放弃改动并离开"}</Button>
       <Button ref={stayButton} onClick={guard.stay}>继续编辑</Button>
-      <Button ref={saveButton} variant="primary" disabledReason={saveBlocked} onClick={() => onSave(guard.startSave(retainSave))}>{saveName}</Button>
-    </>}><p>离开后这次的修改不会保留。</p>
+      {onSave && <Button ref={saveButton} variant="primary" disabledReason={saveBlocked} onClick={() => onSave(guard.startSave(retainSave))}>{saveName}</Button>}
+    </>}><p>{description ?? (refresh ? "刷新后这次的修改不会保留。" : "离开后这次的修改不会保留。")}</p>
       {/* 保存按钮不能点时原因常显，不只放在悬停提示里（OP-126）。 */}
-      {saveBlocked && <Notice tone="warn">现在不能保存：{saveBlocked.replace(/[。.]$/, "")}。</Notice>}</Modal>
+      {onSave && saveBlocked && <Notice tone="warn">现在不能保存：{saveBlocked.replace(/[。.]$/, "")}。</Notice>}</Modal>
   );
 }
 

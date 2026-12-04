@@ -1,4 +1,5 @@
 "use client";
+import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { englishCopyHint, isEnglishCopy } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { H4DateTimeField } from './h4-date-time-field';
@@ -12,12 +13,13 @@ import { StatusTag } from '@/app/components/rd';
 import { PromotionRightsDialog } from './h4-promotion-policies';
 import { PromotionBanner } from './h4-promotion-banner';
 import { Amount, EditorSummary } from './h4-promotion-board';
-import { useNavigationLeaveGuard } from '../i-tabs/i5-writes';
+import { LeaveDialog, useNavigationLeaveGuard } from '../i-tabs/i5-writes';
+import type { LeaveIntent } from '@/lib/nav/leave-navigation';
 import { newPurchaseRule, changeRewardType, promotionRewardTypes, changeTemplate, dateInput, limitText, policyKey, policyLabel, policyRef, utcInput, parsePromotionNumericInput, promotionInputText, promotionChoiceError, promotionBudgetComparison, promotionDraftForRequest, promotionPublicText, type PromotionNumericKind } from '@/lib/admin/promotion-form';
 import { Button, Card, ConfirmCommand, Dialog, Field, Notice, PromotionSteps, ReadError, Summary, Table, TEMPLATE_LABELS, text, labelState, rewardText, promotionAssetText, formatTime } from './h4-promotion-ui';
 type NumericInputs = Record<string, string>;
 type NumericBinding = {raw?: string; onRaw: (raw: string) => void};
-type ExitTarget = 'detail' | 'review' | { resume: () => void };
+type ExitTarget = 'detail' | 'review' | { resume: () => void; intent?: LeaveIntent };
 function NumericField({label, kind, value, binding, onChange, hint, inline = false}: {
     label: string; kind: PromotionNumericKind; value: string | number | null | undefined;
     binding: NumericBinding; onChange: (value: string | number | null) => void; hint?: ReactNode; inline?: boolean;
@@ -152,21 +154,22 @@ function editablePromotionDraft(draft: Draft, required: readonly OperatingLangua
     return { ...draft, title: draft.title == null ? draft.title : mapped.title, terms: draft.terms == null ? draft.terms : mapped.terms };
 }
 
-export default function PromotionEditor({ activity: requestedActivity, catalog, can, onSaved, onBack, onReview, onStep, initialStep=0 }: {
+export default function PromotionEditor({ activity: requestedActivity, catalog, can, onSaved, onBack, onReview, step, onStep, onDiscardNavigation }: {
     activity: Promotion;
     catalog: Catalog;
     can: (v: string) => boolean;
     onSaved: (nextStep?: number) => Promise<Promotion | undefined>;
     onBack: () => void;
     onReview: () => void;
-    onStep?: (step: number) => void;
-    initialStep?:number;
+    step: number;
+    onStep: (step: number) => void;
+    onDiscardNavigation: () => void;
 }) {
     const [activity, setActivity] = useState(requestedActivity);
     const [requiredLanguages, setRequiredLanguages] = useState<readonly OperatingLanguageCode[]>(OPERATING_LANGUAGE_CODES);
     const [conflict, setConflict] = useState<{ error: PromotionApiError; latest: Promotion | null } | null>(null);
     const [removeRule,setRemoveRule]=useState<DraftPurchaseRule|null>(null), [limitsOpen,setLimitsOpen]=useState(false), [combinationOpen,setCombinationOpen]=useState(false), [policiesOpen,setPoliciesOpen]=useState(false), [nextStep,setNextStep]=useState<number|null>(null);
-    const version = activity.current!, [draft, setDraft] = useState<Draft>(() => structuredClone(version.draft)), [step, setStep] = useState(initialStep), [language, setLanguage] = useState<'zh' | 'en' | 'vi'>('zh'), [rule, setRule] = useState<DraftPurchaseRule | null>(null), [saving, setSaving] = useState(false), [template, setTemplate] = useState<Template | null>(null), [preview, setPreview] = useState<AudiencePreview | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null), [budgetOpen, setBudgetOpen] = useState(false), [publicOpen, setPublicOpen] = useState(false), [exitTarget, setExitTarget] = useState<ExitTarget | null>(null);
+    const version = activity.current!, [draft, setDraft] = useState<Draft>(() => structuredClone(version.draft)), [language, setLanguage] = useState<'zh' | 'en' | 'vi'>('zh'), [rule, setRule] = useState<DraftPurchaseRule | null>(null), [saving, setSaving] = useState(false), [template, setTemplate] = useState<Template | null>(null), [preview, setPreview] = useState<AudiencePreview | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState<unknown>(null), [budgetOpen, setBudgetOpen] = useState(false), [publicOpen, setPublicOpen] = useState(false), [exitTarget, setExitTarget] = useState<ExitTarget | null>(null);
     const [buyerLimit, setBuyerLimit] = useState<Limit | null>(version.draft.perPersonLimit?.buyer || null), [inviterLimit, setInviterLimit] = useState<Limit | null>(version.draft.perPersonLimit?.directInviter || null);
     const [templatePickerOpen, setTemplatePickerOpen] = useState(false), [limitInputs, setLimitInputs] = useState<NumericInputs>({});
     const [bannerUploading, setBannerUploading] = useState(false);
@@ -183,8 +186,11 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const limitsIncomplete = !!buyerLimit !== !!inviterLimit;
     const [initialDraft, setInitialDraft] = useState(version.draft);
     const dirty = !!conflict || bannerUploading || limitsFormatInvalid || JSON.stringify(draft) !== JSON.stringify(initialDraft);
-    useNavigationLeaveGuard(dirty || saving, ({ resume }) => {
-        if (!bannerUploading && !saving) setExitTarget(current => current ?? { resume });
+    useNavigationLeaveGuard(dirty || saving, ({ resume, cancel, intent }) => {
+        if (bannerUploading || saving || exitTarget) { cancel(); return; }
+        // 「角色与每单设置」开着时先关掉再问，模态不叠模态（PG-38、CP-66）：改的值已在草稿里，和点「返回预算与叠加」一样不丢；继续编辑后焦点由弹窗交回打开它的按钮。
+        setLimitsOpen(false);
+        setExitTarget({ resume, intent });
     }, { allowOverModal: () => limitsOpen && !exitTarget && !saving });
     const localPreview = promotionPublicText(draft, requiredLanguages, 'submit');
     const currLanguageRequired = requiredLanguages.includes(language);
@@ -215,12 +221,16 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
         setBuyerLimit(requestedActivity.current!.draft.perPersonLimit?.buyer || null);
         setInviterLimit(requestedActivity.current!.draft.perPersonLimit?.directInviter || null);
     }, [requestedActivity, requiredLanguages]);
-    useEffect(() => { onStep?.(step); }, [step, onStep]);
     useEffect(() => { if (limitsOpen && limitsFormatInvalid) focusFormatError(); }, [limitsOpen, limitsFormatInvalid]);
     const leave = (target: 'detail' | 'review') => { if (bannerUploading || saving || exitTarget) return; if (dirty)
         setExitTarget(target);
     else
         target === 'detail' ? onBack() : onReview(); };
+    const cancelExit = () => {
+        if (exitTarget && typeof exitTarget === 'object') cancelPageDeparture(exitTarget.resume);
+        setExitTarget(null);
+    };
+    const cancelPageExit = () => { if (exitTarget && typeof exitTarget === 'object') cancelExit(); };
     const finishExit = (target: ExitTarget | null) => {
         if (target === 'review') onReview();
         else if (target === 'detail') onBack();
@@ -233,6 +243,7 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
         if (busy || !target) return;
         if (typeof target === 'object') {
             finishExit(target);
+            onDiscardNavigation();
             return;
         }
         setBusy(true);
@@ -252,9 +263,9 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     const limitFormatNotice = limitsFormatInvalid && <Notice title="上限格式尚未通过" kind="bad"><p>{limitErrors.join('；')}</p><Button onClick={() => setLimitsOpen(true)}>定位上限输入</Button></Notice>;
     const moveStep = (target: number) => {
         if (saving || bannerUploading || target === step) return;
-        if (readOnly) { setStep(target); return; }
+        if (readOnly) { onStep(target); return; }
         if (limitsFormatInvalid || limitsIncomplete) { setLimitsOpen(true); focusFormatError(); return; }
-        if (!dirty) { setStep(target); return; }
+        if (!dirty) { onStep(target); return; }
         const invalid = Array.from(document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('.prm fieldset input, .prm fieldset select, .prm fieldset textarea')).find(field => !field.disabled && !field.checkValidity());
         if (invalid) { invalid.reportValidity(); return; }
         setNextStep(target); requestSave();
@@ -299,15 +310,20 @@ export default function PromotionEditor({ activity: requestedActivity, catalog, 
     {limitFormatNotice}{!!error && <ReadError target="当前草稿输入或人群预览" retryLabel="继续修改" error={error} retry={() => setError(null)}/>}<div className="footerbar">{conflict ? <span className="h4-conflict-hint"><StatusTag tone="warn">没有保存</StatusTag>{blocked ? '这份草稿已经不能保存，点「返回活动」查看。' : '别人改过这个活动，点「保存草稿」核对差别。'}</span> : <small>草稿尚未提交的输入会保留；保存成功后显示已保存版本。</small>}<div className="actions"><Button disabled={bannerUploading} onClick={() => leave('detail')}>返回活动</Button>{step > 0 && <Button disabled={bannerUploading} onClick={() => moveStep(step - 1)}>上一步</Button>}<Button disabled={readOnly || bannerUploading || limitsIncomplete || limitsFormatInvalid} onClick={requestSave}>保存草稿</Button>{step < 3 ? <Button kind="primary" disabled={bannerUploading} onClick={() => moveStep(step + 1)}>下一步</Button> : <Button kind="primary" disabled={bannerUploading} onClick={() => leave('review')}>试算与审核</Button>}</div></div>
     {removeRule&&<Dialog title="移除草稿购买规则" onClose={()=>setRemoveRule(null)} footer={<><Button onClick={()=>setRemoveRule(null)}>取消</Button><Button kind="danger" onClick={()=>{patch({rules:(draft.rules||[]).filter(r=>r.ruleId!==removeRule.ruleId)});setRemoveRule(null);}}>确认移除</Button></>}><Summary rows={[['购买设备',sku(removeRule.productNo)],['受益人',removeRule.inviterReward?'购买者与直接邀请人':'购买者'],['影响','仅从当前草稿移除；已发布规则与历史奖励不改变。']]}/></Dialog>}
     {rule && <RuleEditor initial={rule} catalog={catalog} dual={draft.template === 'DIRECT_REFERRAL'} readOnly={readOnly} onClose={() => setRule(null)} onSave={r => { const list = draft.rules || [], exists = list.some(v => v.ruleId === r.ruleId); patch({ rules: exists ? list.map(v => v.ruleId === r.ruleId ? r : v) : [...list, r] }); setRule(null); }}/>}
-    {saving && !limitsFormatInvalid && <ConfirmCommand conflictReview={conflict ? { reloadNeeded: !reviewCanSave, view: conflictView, final: !!blocked, error: reviewCanSave ? null : conflict.error } : undefined} confirmLabel={conflict ? '按我填的保存' : '保存草稿'} extraAction={commandBusy => conflict && <Button kind={blocked ? 'primary' : ''} disabled={busy || commandBusy} onClick={() => { setSaving(false); setNextStep(null); void discardAndLeave('detail'); }}>不保存，返回活动</Button>} onVersionConflict={error => setConflict({ error, latest: null })} onReload={async () => {
+    {saving && !limitsFormatInvalid && <ConfirmCommand conflictReview={conflict ? { reloadNeeded: !reviewCanSave, view: conflictView, final: !!blocked, error: reviewCanSave ? null : conflict.error } : undefined} confirmLabel={conflict ? '按我填的保存' : '保存草稿'} extraAction={commandBusy => conflict && <Button kind={blocked ? 'primary' : ''} disabled={busy || commandBusy} onClick={() => { setSaving(false); setNextStep(null); cancelExit(); void discardAndLeave('detail'); }}>不保存，返回活动</Button>} onVersionConflict={error => setConflict({ error, latest: null })} onReload={async () => {
         const latest = await promotionRead<Promotion>(`/promotions/${encodeURIComponent(activity.activityId)}`);
         setConflict(current => current ? { ...current, latest } : current);
         if (!latest.current || latest.current.version !== version.version || latest.current.state !== 'DRAFT') throw new Error('PROMOTION_VERSION_NOT_CURRENT');
         return null;
-    }} writeAllowed={!readOnly && !bannerUploading && !limitsIncomplete && (!conflict?.latest || reviewCanSave)} title="保存活动草稿" intent={{ operation: 'saveDraft', targetId: activity.activityId, path: `/promotions/${activity.activityId}/draft`, method: 'PUT' }} body={{ expectedVersion: reviewCanSave ? reviewedVersion!.version : version.version, expectedRevision: reviewCanSave ? reviewedVersion!.revision : version.revision, draft: promotionDraftForRequest(draft) }} onClose={() => { setSaving(false); setNextStep(null); }} onSuccess={async (_result, isCurrent) => { const saved = await onSaved(isCurrent() ? nextStep??undefined : undefined); if (!isCurrent()) return; if (saved?.current) { setConflict(null); setActivity(saved); const editable = editablePromotionDraft(saved.current.draft, requiredLanguages); setDraft(editable); setInitialDraft(editable); setBuyerLimit(saved.current.draft.perPersonLimit?.buyer || null); setInviterLimit(saved.current.draft.perPersonLimit?.directInviter || null); setLimitInputs({}); setPreview(null); } if(nextStep!==null)setStep(nextStep); setNextStep(null); setSaving(false); finishExit(exitTarget); }}><Summary rows={[['活动', draft.name || '未命名草稿'], ['候选版本', `v${version.version}`], ['影响', '仅保存候选配置，已发布规则不变']]}/></ConfirmCommand>}
+    }} writeAllowed={!readOnly && !bannerUploading && !limitsIncomplete && (!conflict?.latest || reviewCanSave)} title="保存活动草稿" intent={{ operation: 'saveDraft', targetId: activity.activityId, path: `/promotions/${activity.activityId}/draft`, method: 'PUT' }} body={{ expectedVersion: reviewCanSave ? reviewedVersion!.version : version.version, expectedRevision: reviewCanSave ? reviewedVersion!.revision : version.revision, draft: promotionDraftForRequest(draft) }} onClose={() => { cancelPageExit(); setSaving(false); setNextStep(null); }} onSaveInterrupted={cancelPageExit} onSuccess={async (_result, isCurrent) => { const saved = await onSaved(isCurrent() ? nextStep??undefined : undefined); if (!isCurrent()) return; if (saved?.current) { setConflict(null); setActivity(saved); const editable = editablePromotionDraft(saved.current.draft, requiredLanguages); setDraft(editable); setInitialDraft(editable); setBuyerLimit(saved.current.draft.perPersonLimit?.buyer || null); setInviterLimit(saved.current.draft.perPersonLimit?.directInviter || null); setLimitInputs({}); setPreview(null); } setNextStep(null); setSaving(false); finishExit(exitTarget); }}><Summary rows={[['活动', draft.name || '未命名草稿'], ['候选版本', `v${version.version}`], ['影响', '仅保存候选配置，已发布规则不变']]}/></ConfirmCommand>}
     {templatePickerOpen && <Dialog title="选择活动模板" onClose={() => setTemplatePickerOpen(false)}><p>模板只创建配置结构，业务金额、资格、预算与政策均由运营明确填写。</p><div className="actions" style={{marginTop: 18}}>{Object.entries(TEMPLATE_LABELS).map(([value, label]) => <Button key={value} disabled={readOnly} onClick={() => { setTemplatePickerOpen(false); if (value !== draft.template) setTemplate(value as Template); }}>{label}</Button>)}</div></Dialog>}
     {template && <Dialog title="切换活动模板" onClose={() => setTemplate(null)} footer={<><Button onClick={() => setTemplate(null)}>取消</Button><Button kind="primary" onClick={() => { setDraft(changeTemplate(draft, template)); setBuyerLimit(null); setInviterLimit(null); setLimitInputs({}); setPreview(null); setTemplate(null); }}>确认清空并切换</Button></>}><Notice title="不兼容配置将清空" kind="warn">人群、购买规则、奖励、限额、预算与政策需重新选择。名称、时间和公开说明保留。</Notice></Dialog>}
-    {exitTarget && !saving && <Dialog title="配置尚未保存" onClose={() => setExitTarget(null)} footer={<><Button onClick={() => setExitTarget(null)}>继续编辑</Button><Button onClick={() => void discardAndLeave()}>放弃改动并返回</Button><Button kind="primary" disabled={readOnly||bannerUploading||limitsIncomplete||limitsFormatInvalid} onClick={requestSave}>保存后继续</Button></>}>{conflict ? <Notice title="别人改过这个活动" kind="warn">放弃改动后回到活动，再编辑时打开的是别人保存的内容。</Notice> : <Notice title="输入已保留">先保存草稿再进入下一页；试算和审核始终使用已保存版本。</Notice>}{limitFormatNotice}</Dialog>}
+    {/* 离开确认用共用框（OP-29、CP-69）；保存沿原来的「保存草稿」确认，保存成功后再继续。 */}
+    <LeaveDialog guard={{ asking: !!exitTarget && !saving, stay: cancelExit, discard: () => void discardAndLeave(), startSave: () => () => {} }}
+        intent={typeof exitTarget === 'object' && exitTarget ? exitTarget.intent : undefined}
+        description={`${typeof exitTarget === 'object' && exitTarget?.intent === 'refresh' ? '刷新' : '离开'}后这次的修改不会保留。${conflict ? '别人改过这个活动，再编辑时打开的是别人保存的内容。' : exitTarget === 'review' ? '试算和审核用的是已保存的版本。' : ''}`}
+        saveName="保存草稿后继续" saveBlocked={readOnly ? '权限或活动状态不允许编辑' : bannerUploading ? '横幅图片还在上传' : limitsIncomplete ? '购买者和直接邀请人的参与上限要一起填' : limitsFormatInvalid ? limitErrors.join('；') : undefined}
+        onSave={() => requestSave()}/>
     {publicOpen && <Dialog title="公开说明预览" onClose={() => setPublicOpen(false)}><h2>{localPreview.title[language] || '尚未填写标题'}</h2><p style={{ whiteSpace: 'pre-wrap', marginTop: 16 }}>{localPreview.terms[language] || '尚未填写规则'}</p></Dialog>}
     {budgetOpen && <BudgetEditor draft={draft} catalog={catalog} activity={activity} onClose={() => setBudgetOpen(false)} onSave={budgets => { patch({ budgets }); setBudgetOpen(false); }}/>}
   </>;

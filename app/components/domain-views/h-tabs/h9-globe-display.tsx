@@ -4,7 +4,7 @@
  * 全球网络：8 个中心的占比、延迟和吞吐。一张八行的对照表，每行带占比条，合计是不是 100% 写在表尾。
  * 和主配置同一个版本：单独保存只是把这一块的草稿合进已保存的全量值提交，不带别的块的草稿。
  */
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useState, type Ref, type RefObject } from "react";
 import { Globe2, RefreshCw } from "lucide-react";
 import { BlockState, Button, Change, Explain, Fact, Field, ListTime, Notice, NumberInput, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { parseGlobeDisplay, type GlobeDisplayConfig } from "@/lib/admin/globe-display-config";
@@ -12,7 +12,9 @@ import { prepareH9PublicStats, updateH9PublicStats, type H9PublicStatsOverview }
 import { pendingH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
+import { departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import type { HCtx } from "./types";
+import type { H9ModuleEditor } from "./h9-parts";
 import { businessZone } from "@/lib/admin/business-time";
 import { ConfirmFacts, ModuleToolbar, count, type AppDisplayRead } from "./h9-parts";
 
@@ -43,8 +45,10 @@ function draftsFrom(config: GlobeDisplayConfig): Draft {
     centers: config.centers.map(center => ({ id: center.id, sharePct: shareText(config, center), latencyMs: String(center.latencyMs) })) } as Draft;
 }
 
-export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue }: {
+export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue, onDirty, leaveEditor, requestRefresh }: {
   ctx: HCtx; data: H9PublicStatsOverview; refreshing: boolean; onSaved: (next: H9PublicStatsOverview) => void;
+  onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
+  requestRefresh: (dirty: boolean, run: () => void) => void;
   /** App 此刻显示的数：各中心在线节点由服务端按 App 同一算法分好，这里只照写。 */
   appDisplay: AppDisplayRead;
   /** 只重读 App 显示的数，不重读主配置。 */
@@ -91,8 +95,9 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
     return rows;
   };
 
-  const save = () => {
-    if (locked || conflict || !next || !dirty) return;
+  const save = (afterSaved?: PageDeparture) => {
+    const departure = departureAfterSave(afterSaved);
+    if (locked || conflict || !next || !dirty) { departure.cancel(); return; }
     const { registeredUsersAnchorAt: _anchor, ...current } = data.values;
     const rows = diffRows(next);
     const changed = rows.filter(row => row.before !== row.after);
@@ -112,18 +117,19 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         <Fact k="操作记录">记一条高风险操作记录（不走审批）</Fact>
       </>} />,
       detail: "只用于模拟展示，不改变真实设备、任务、收益或资金。别的块没保存的草稿不会带上。",
+      onDismiss: departure.cancel,
       run: async reason => {
         const recovering = !!command && pendingH9Command("main")?.commandKey === command.commandKey;
-        if (!recovering && !ready.current) throw new Error("H9_CURRENT_READ_REQUIRED");
-        command ??= prepareH9PublicStats({ ...current, globeDisplay: next }, data, reason, {
-          module: "globe", title: "保存全球网络", action: "保存全球网络展示",
-          objectLabel: `全球网络${sharesSupported ? "（占比、" : "（"}每小时任务量与延迟）`,
-          impact: "保存后 App 全球网络页按新的占比、延迟和吞吐模拟展示；首页数字、注册人数和设备排名不变。", change,
-          rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
-        });
-        ready.current = false;
-        setSaving(true);
+        if (!recovering && !ready.current) { departure.cancel(); throw new Error("H9_CURRENT_READ_REQUIRED"); }
         try {
+          command ??= prepareH9PublicStats({ ...current, globeDisplay: next }, data, reason, {
+            module: "globe", title: "保存全球网络", action: "保存全球网络展示",
+            objectLabel: `全球网络${sharesSupported ? "（占比、" : "（"}每小时任务量与延迟）`,
+            impact: "保存后 App 全球网络页按新的占比、延迟和吞吐模拟展示；首页数字、注册人数和设备排名不变。", change,
+            rows: rows.map(row => ({ key: String(row.key), label: String(row.label), before: String(row.before), after: String(row.after) })),
+          });
+          ready.current = false;
+          setSaving(true);
           const result = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
@@ -134,7 +140,10 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
             if (result.values.globeDisplay) accept(result.values.globeDisplay);
           }
           ctx.toast("全球网络展示已保存", "success");
+          departure.complete();
         } catch (cause) {
+          departure.cancel();
+          if (!command) throw cause;
           onIssue(cause, change);
           if (!pendingH9Command("main")) {
             command = undefined;
@@ -147,6 +156,15 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
   };
 
   const saveBlock = blocked ? formatAdminApiError(pendingH9Command("main") ? "H9_ORIGINAL_UNRESOLVED" : "H9_CURRENT_READ_REQUIRED", "H9_SAVE_FAILED") : refreshing ? "正在加载最新数据，读完再保存" : saving ? "正在保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : shareError ? "8 个中心的占比合计要等于 100%" : !next ? "有填错的项，按提示改" : undefined;
+  useEffect(() => { onDirty(canWrite && dirty); }, [canWrite, dirty, onDirty]);
+  useImperativeHandle(leaveEditor, () => ({
+    save,
+    saveBlocked: saveBlock,
+    discard: () => { if (saved) accept(saved); },
+  }));
+  const refreshBlock = () => requestRefresh(dirty, () => {
+    void onRefresh().then(result => { if (result?.values.globeDisplay) accept(result.values.globeDisplay); });
+  });
   const note = refreshing ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : shareError || !next ? "有要改的地方" : "有改动，还没保存";
   const jitter = draft ? h9DraftNumber(draft.latencyJitterMs) : Number.NaN;
   const shareGap = Number((100 - shareTotal).toFixed(2));
@@ -168,7 +186,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         <p>App「全球网络」页的模拟展示。在线节点总数就是首页数字增长里的在线设备，进行中任务总数就是赚取页任务中心显示的全球作业数（从全球作业基座起算的展示数，不含真实作业），两项都按下面的占比分到 8 个中心。</p>
         <p>占比只决定这两个总数怎么分到 8 个中心，各中心加起来正好等于总数；每小时任务量和延迟按下面的参数模拟。这些都不是实测遥测。</p>
       </>}>
-      {conflict && <Notice tone="warn" title="这块已被别人改过" action={<Button size="sm" disabled={saving || refreshing} onClick={async () => { const result = await onRefresh(); if (result?.values.globeDisplay) accept(result.values.globeDisplay); }}>刷新这一块</Button>}>
+      {conflict && <Notice tone="warn" title="这块已被别人改过" action={<Button size="sm" disabled={saving || refreshing} onClick={refreshBlock}>刷新这一块</Button>}>
         你填的内容还在。刷新会读最新值并放弃这一块没保存的改动，再按最新值重新改。
       </Notice>}
       {!draft ? <Notice tone="warn" title="全球网络还没有配置">这一块暂时读不到，刷新后再看；仍没有就联系值班人员。</Notice> : <>
@@ -218,10 +236,10 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
         {!next && !shareError && <Notice tone="warn">请检查填写范围、整数要求以及上下限顺序。</Notice>}
       </>}
       <ModuleToolbar note={note} tone={dirty && (!!shareError || !next) ? "warn" : undefined}>
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={saving || refreshing} onClick={async () => { const result = await onRefresh(); if (result?.values.globeDisplay) accept(result.values.globeDisplay); }}>刷新这一块</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={saving || refreshing} onClick={refreshBlock}>刷新这一块</Button>
         {canWrite && <>
           <Button size="sm" disabled={!dirty || locked} onClick={() => saved && accept(saved)}>放弃改动</Button>
-          <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} onClick={save}>保存全球网络展示</Button>
+          <Button variant="primary" size="sm" loading={saving} loadingText="保存中…" disabledReason={saving ? undefined : saveBlock} onClick={() => save()}>保存全球网络展示</Button>
         </>}
       </ModuleToolbar>
     </Panel>

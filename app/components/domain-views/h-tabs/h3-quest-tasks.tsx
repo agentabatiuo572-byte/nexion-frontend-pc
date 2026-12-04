@@ -31,6 +31,7 @@ import { RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
+import { departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { useHConflictDraft, type RejectedH4Draft } from "@/lib/admin/use-h-conflict-draft";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { HApprovalRequired } from "@/lib/admin/h-approval-required";
@@ -177,6 +178,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const openActionConfirm = (req: H3ActionConfirmReq | null) => {
     if (!req) { setMc(null); return; }
     if (!fresh.current || req.target && mutations.blocked(req.target)) {
+      req.onDismiss?.();
       toast("请先查询原操作并成功刷新用户任务数据，再发起新的修改。");
       return;
     }
@@ -511,10 +513,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     } as H3ActionConfirmReq);
   };
 
-  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number) => {
+  const runCreateMission = (editor: NonNullable<typeof creating>, subject: string, bv: H3MissionForm, reward: number, afterSaved?: PageDeparture) => {
+    const departure = departureAfterSave(afterSaved);
     const { type: missionType } = editor;
     const refusal = h3MissionCreationRefusal(missionType, bv.missionCode?.trim() ?? "");
-    if (refusal) { toast(displayAdminError(new Error(refusal))); return; }
+    if (refusal) { departure.cancel(); toast(displayAdminError(new Error(refusal))); return; }
     const approval = reward > 0;
     // 同编号已有新建申请：后端给的事实写清楚；拦截本身仍在提交处（mutations.blocked）。
     const code = String(bv.missionCode ?? "").trim();
@@ -549,11 +552,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       // 只有奖励大于 0 走审批、是放大方向；奖励 0 直接建，不显示放大说明（OP-53、OP-55）。
       amplifies: approval,
       reasonPlaceholder: "写清调整原因和依据",
+      onDismiss: departure.cancel,
       run: async (reason) => {
-        if (!bv) return;
         const missionCode = String(bv.missionCode || "").trim();
         const missionName = String(bv.missionName || "").trim();
-        if (!missionCode || !missionName) return;
+        if (!missionCode || !missionName) { departure.cancel(); return; }
         const owner = operatorId();
         const consume = () => {
           const resumed = editor.resumed;
@@ -566,11 +569,13 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
             success: `任务「${missionName}」已新建（停用中，绑定完成条件后再启用）` }, reason);
           consume();
         } catch (error) {
+          departure.cancel();
           const record = mutations.record(missionCode);
           if (record && record.commandKey === confirmation.current?.commandKey) consume();
           throw error;
         }
         setCreating(current => current === editor ? null : current);
+        departure.complete();
       },
     } as H3ActionConfirmReq);
   };
@@ -1186,7 +1191,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const recovery = recoveryRows.length > 0 && (
     <Notice tone="warn" title={<>{recoveryHeading}<Explain label="原操作怎么处理" content={<>
       <p>结果未知：提交时没收到确定结果，可能已经生效。审批申请先查询原操作，明确查不到才能重试。直接修改的「按原操作重试」会重新发送一次。过了 24 小时只能查询。</p>
-      <p>重试被拒绝：核实原操作的结果后可以解除，只清这个标签页里的记录。</p>
+      <p>重试被拒绝：核实原操作的结果后可以解除，只清这个浏览器标签页里的记录。</p>
       <p>待审批、已建单：申请已经建好，点「查询原操作」看审批进度，不会重发。</p>
       <p>结果确认之前，这页不能再改同一项。</p>
     </>} /></>}>
@@ -1236,7 +1241,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           getPendingRecovery={mc.getPendingRecovery}
           getPendingBusinessValue={mc.getPendingBusinessValue}
           completionCopy={mc.inlineApproval ? mc.completionCopy : undefined}
-          onClose={() => setMc(current => current === mc ? null : current)}
+          onClose={() => { mc.onDismiss?.(); setMc(current => current === mc ? null : current); }}
           onConfirm={async (reason, newValue, businessValue) => {
             try {
               await mc.run(reason, newValue, businessValue);
@@ -1265,7 +1270,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     productActionTargets={productActionTargets} routeLabels={routeLabels}
     readFailed={error ? { retrying: loading, onRetry: () => void refresh().catch(cause => toast(displayAdminError(cause))) } : undefined}
     targetsRetry={productActionTargets === null ? { retrying: loading, onRetry: () => void reload() } : undefined}
-    onReview={(bv, reward) => runCreateMission(creating, creating.type === "DAY_ONE" ? "新手任务" : creating.type === "WEEKLY_T1" ? "每周一档" : "每周二档", bv, reward)} />;
+    onReview={(bv, reward, afterSaved) => runCreateMission(creating, creating.type === "DAY_ONE" ? "新手任务" : creating.type === "WEEKLY_T1" ? "每周一档" : "每周二档", bv, reward, afterSaved)} />;
 
   if (loading && !model) return <div className="h3-page">{header}{recovery}{confirmModal}{releaseModal}<BlockState state="loading" title="用户任务正在加载…" /></div>;
   if (error || !model) return (

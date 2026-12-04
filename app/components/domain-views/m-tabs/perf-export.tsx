@@ -281,7 +281,7 @@ export function PerfExportDialog({ ports, initialMonth, initialScope, onClose, o
             setLookupText(exportVisibleReceiptSummary(outcome.rows));
             return;
           }
-          if (outcome.kind === "missing") { setLookupText("找不到本标签页保存的原操作。"); return; }
+          if (outcome.kind === "missing") { setLookupText("找不到本浏览器标签页保存的原操作。"); return; }
           if (outcome.kind === "cleared") {
             // 原范围已经不能选：只说结论，不把原来的月份、范围和理由铺回表单（和导出记录的待确认区一样）。
             setConfirmedNotExecuted(true);

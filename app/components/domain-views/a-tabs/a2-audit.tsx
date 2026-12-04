@@ -490,6 +490,27 @@ const F3_PAYOUT_COVERAGE = "批准时先查兑付覆盖率：读不到或低于�
 const f2RateLevel = (fund: FundTicket | undefined) => fund?.kind === "fConfig" ? /^F\.unilevel\.(L[1-7])$/.exec(fund.key)?.[1] : undefined;
 /** 开启自动发放：没有「调高、调低」的方向，不按「多付钱」写。 */
 const enablesAutoPayout = (fund: FundTicket | undefined) => fund?.kind === "fConfig" && fund.spec?.payoutControlAmplification === "enable";
+/** H8 开启自动结算：批准后系统自动发、不再逐批审批；批准时后端查覆盖率，低于红线驳回这张单，读不到时单子留着（B214）。 */
+const enablesAutoSettle = (w: { operationCode?: string | null; action?: string }) => w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算";
+function h8RecheckRejection(w: A2OperationRow, code: string) {
+  // These business refusals move the ticket to rejected (AuditApprovalRechecks).
+  if (w.operationCode === "h8_referral_settlement" || w.operationCode === "h8_referral_settlement_user") {
+    switch (code) {
+      case "H8_REWARD_SNAPSHOT_CHANGED_REPROPOSE": return "奖励配置或当月加成已变化，这张单已驳回。需发起人按最新配置重新提交。";
+      case "REFERRAL_REWARD_DISABLED": return "奖励已停用，这张单已驳回。需发起人在奖励恢复后重新提交。";
+      case "REFERRAL_REWARD_USER_NOT_ELIGIBLE_OR_SETTLED": return "该新人已结算或暂不符合奖励条件，这张单已驳回。请核对这位新人的情况。";
+    }
+  } else if (w.operationCode === "h8_reward_param_change") {
+    switch (code) {
+      case "H8_CONFIG_VERSION_CONFLICT": return "邀请奖励配置已变化，这张单已驳回。需发起人按最新配置重新提交。";
+      case "H8_PARAM_APPROVAL_NOT_REQUIRED": return "这项改动无需审批，这张单已驳回。需发起人按当前配置重新操作。";
+    }
+  } else {
+    return;
+  }
+  if (code === "B1_COVERAGE_BELOW_REDLINE") return "兑付覆盖率低于红线，这张单已驳回。需发起人在覆盖率恢复后重新提交。";
+}
+
 function e1CreateApprovalState(w: A2OperationRow) {
   const status = w.operationCode === "e1_sku_create" ? e1CreateSnapshot(w.after)?.status : undefined;
   return { status, unlisted: status === "pending" || status === "off" };
@@ -525,6 +546,7 @@ function coverageFacts(w: { operationCode?: string | null; obj?: string; after?:
   if (fund?.kind === "fConfig" && fund.spec?.loosen) return { lead: `这次${fund.spec.loosen}，会让平台多付钱`, check: fund.spec.payoutControlAmplification ? F3_PAYOUT_COVERAGE : "批准时先查兑付覆盖率：低于红线就不改，审批单留着待审批。" };
   // 后果写成和团队平衡奖励页确认框同一句。
   if (enablesAutoPayout(fund)) return { lead: "开启后系统按周期自动发钱", check: F3_PAYOUT_COVERAGE };
+  if (enablesAutoSettle(w)) return { lead: "开启后系统自动发奖励，不再逐批审批", check: "批准时先查兑付覆盖率：低于红线这张单驳回，自动结算仍关闭；暂时拿不到就不改，审批单留着待审批。" };
   if (fund?.kind === "f5Reissue") return { lead: "补发会给每笔生成一条新的应付奖励", check: "批准时先查兑付覆盖率，读不到或低于红线就不补，审批单留着待审批。" };
   if (w.operationCode === "f_seven_layer_activation" || w.operationCode === "f_direct_referral_policy") return { lead: undefined, check: F2_POLICY_COVERAGE };
   // OpsTeamService.initializeUnilevelRules：建规则前查兑付覆盖率，低于红线整单不执行。
@@ -598,7 +620,7 @@ const SUPER_ACTIONS = new Set([
   "提高旧活动奖励", "开放旧活动资金奖励", "新增转盘奖项", "放宽转盘奖项配置", "删除转盘奖项并提高安慰奖", "提高转盘奖项概率",
   "启用活动或放宽转盘资金护栏", "发布历史活动只读记录", // H4GrowthApproval
   "放宽连签权益", "放宽收益里程碑", "放宽连签里程碑奖励", // H5GrowthApproval
-  "提高新人 USDT 基础额", "提高新人 UVT 基础额", "提高邀请人 UVT 基础额", "改为符合资格就直接发", "启用新人礼与邀请奖励", // H8RewardParamApproval
+  "提高新人 USDT 基础额", "提高新人 UVT 基础额", "提高邀请人 UVT 基础额", "改为符合资格就直接发", "启用新人礼与邀请奖励", "开启自动结算", // H8RewardParamApproval
   "手动结算团队平衡奖励", "提高区域大使申请预算", // TeamFundApproval
 ]);
 const SUPER_ACTION_PATTERNS = [/^首次配置验证码设置 · /, /^放宽 \S+ 晋升条件$/, /^\S+ (?:新增|增加)资金奖励$/];
@@ -765,7 +787,7 @@ function approvalTiming(w: A2OperationRow) {
   // 已结算的周期批准时不查覆盖率（BE-27），标签不写「通过覆盖率检查」。
   if (fund?.kind === "f4Payout" || fund?.kind === "f4Settle") return { tag: "核对通过后执行", impact: "", drawer: "点「批准」确认后先核对，还没结算的先查兑付覆盖率，算出有应发的金额才发钱；点「驳回」原操作不执行。" };
   if (fund?.kind === "f5Status" && fund.state === "unlocked") return { tag: "核对通过后执行", impact: "", drawer: "点「批准」确认后先核对，通过了才放钱；点「驳回」原操作不执行。" };
-  if (coverageMode === "amplifies" && fund?.kind === "fConfig" && (fund.spec?.loosen || enablesAutoPayout(fund))) return { tag: "通过覆盖率检查后执行", impact: "", drawer: "点「批准」确认后先查兑付覆盖率，够了才改；点「驳回」原操作不执行。" };
+  if (coverageMode === "amplifies" && (fund?.kind === "fConfig" && (fund.spec?.loosen || enablesAutoPayout(fund)) || enablesAutoSettle(w))) return { tag: "通过覆盖率检查后执行", impact: "", drawer: "点「批准」确认后先查兑付覆盖率，够了才改；点「驳回」原操作不执行。" };
   if (fund?.kind === "f5Reissue") return { tag: "通过覆盖率检查后执行", impact: "", drawer: "点「批准」确认后先查兑付覆盖率，够了才补发；点「驳回」原操作不执行。" };
   if (g3PolicyExecutionTiming(w)) return { tag: "按计划时点生效", impact: "", drawer: "点「批准」确认后按生效时间执行；点「驳回」原操作不执行。" };
   // 披露发布只封存这一版，用户看哪版另走「设置／调整生效版本」审批（I5，PRD I5 发布批准）。
@@ -2575,6 +2597,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             // 修改邀请人：批准时后端先核对，情况变了整单驳回、什么都不改（B166）。
             : isSponsorTicket(w) ? "批准后立即改，整条团队跟着走。"
             : rangeTicket ? `${fundLead(w)}。`
+            : enablesAutoSettle(w) ? "先查兑付覆盖率，够了才开启自动结算。"
             : w.operationCode === "h5_power_up_config" && h5PowerUpAmplifies(w) === false ? "立即执行，改成长权益设置；失败不改原值。"
             : isFunds ? "立即执行，改资金或账目；失败不改原值。"
               : a1StatusImpact(w) ? a1StatusImpact(w)!.short
@@ -2621,8 +2644,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const belowRedline = !!coverage && (coverage.redlineBreached === true || coverage.coverageRatio < coverage.redlinePct);
     const coverageBlock = !requiresH5ApprovalCoverage && amplifies && belowRedline
       ? "兑付覆盖率低于红线，现在不能批准；恢复后再批，或驳回。" : undefined;
-    const blockAfterWrite = (approvalWriteBlock: string) => {
-      openActionConfirm(current => current?.run === request.run ? { ...current, approvalWriteBlock } : current);
+    const blockAfterWrite = (approvalWriteBlock: string, coverageUpdate?: Pick<A4ActionConfirmReq, "coverage" | "coverageLead">) => {
+      openActionConfirm(current => current?.run === request.run ? { ...current, ...coverageUpdate, approvalWriteBlock } : current);
     };
     const latestReadBlock = "正在加载最新状态，读到后才能批准。";
     const oldPayoutBlock = oldPayoutTickets.current.has(w.id) ? F4_PAYOUT_REVIEW_REQUIRED : undefined;
@@ -2740,6 +2763,41 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               : code === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE"
                 ? `复核未通过，未执行。批准时有课的奖励不在 ${bare(w.after)} UVT 里，这张单已驳回，范围还是 ${bare(w.before)} UVT。需发起人调好课程后重新提交。`
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
+            return false;
+          }
+          if (enablesAutoSettle(w) && (code === "B1_COVERAGE_BELOW_REDLINE" || code === "B1_COVERAGE_DATA_UNAVAILABLE")) {
+            // The shared decision path already refreshed the ticket. Read coverage separately.
+            const status = ticketStatus(mainRef.current, w.id)?.status;
+            const rejectedByRedline = code === "B1_COVERAGE_BELOW_REDLINE";
+            const coverageRefusal = rejectedByRedline ? "兑付覆盖率低于红线" : "暂时拿不到兑付覆盖率";
+            let result = "未执行。这张单的最新状态没加载出来，刷新后再核对。";
+            if (rejectedByRedline && status === "rejected") {
+              result = "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。";
+            } else if (!rejectedByRedline && status === "pending") {
+              result = "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，能读到兑付覆盖率后在这张单上再批准。";
+            } else if (status && status !== "pending" && Object.hasOwn(HIST_LABEL, status)) {
+              result = `你这次批准没有执行：${coverageRefusal}。这张审批单当前为「${HIST_LABEL[status]}」。关闭确认框后查看最新状态。`;
+            }
+
+            const ledger = (await refreshCoverage())?.ledger;
+            const latestCoverage = ledger?.valuationReliable ? ledger : undefined;
+            const latestBelowRedline = latestCoverage && (latestCoverage.redlineBreached || latestCoverage.coverageRatio < latestCoverage.redlinePct);
+            blockAfterWrite(result, latestCoverage ? {
+              coverage: latestBelowRedline ? undefined : latestCoverage,
+              coverageLead: latestBelowRedline
+                ? `${coverageConsequence}。兑付覆盖率 ${fmtPct(latestCoverage.coverageRatio)}，低于红线 ${fmtConfigPct(latestCoverage.redlinePct)}`
+                : coverageConsequence,
+            } : {
+              coverage: request.coverage && { ...request.coverage, readNote: "打开框时读到，可能已变" },
+              coverageLead: request.coverageLead,
+            });
+            return false;
+          }
+          const h8Rejection = h8RecheckRejection(w, code);
+          if (h8Rejection) {
+            // 后端已明确拒绝这次批准（409/422），读不到票态时也写「未执行」，不写「结果未知」（R3-F03、V5-2d）。
+            blockAfterWrite(ticketStatus(mainRef.current, w.id)?.status === "rejected" ? `复核未通过，未执行。${h8Rejection}`
+              : "未执行。这张单的最新状态没加载出来，刷新后再核对。");
             return false;
           }
           const stale = staleReason(w, "approve", cause);
@@ -3148,7 +3206,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const tags = <>
       {pendingTicketIds.has(w.id) && <StatusTag tone="warn" explain={PENDING_LOCK}>结果未知</StatusTag>}
       {w.sos && <StatusTag tone="danger" icon={Siren}>应急</StatusTag>}
-      {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
+      {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) || enablesAutoSettle(w) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
       {/* 覆盖率挡住批准：行里标「暂不能批准」，完整原因和下一步常显在列表上方（OP-126）。 */}
       {canDecide(w, "approve") && h5ApproveBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
     </>;

@@ -3,7 +3,7 @@
 import { Component, type ReactNode } from "react";
 
 export function DomainModuleLoading() {
-  return <div className="card card-pad" role="status">正在加载页面功能…</div>;
+  return <div className="card card-pad" data-page-module-loading role="status">正在加载页面功能…</div>;
 }
 
 /** A failed chunk must leave a visible recovery action, including after a deployment. */

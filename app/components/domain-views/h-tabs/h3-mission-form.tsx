@@ -5,13 +5,15 @@
  * 只收集表单值，去完成页面按当前任务编号与读模型候选校验；
  * 点「下一步」后由页面打开确认框写理由，提交内容仍由页面原来的 run 拼出。
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ListChecks } from "lucide-react";
 import { Button, Decision, Drawer, Field, InlineRetry, Input, Notice, NumberInput, SearchSelect, Select, StatusTag } from "@/app/components/rd";
 import { PreviewTarget, TASK_CATEGORY_LABELS, TASK_CATEGORY_OPTIONS, amountText } from "./h3-quest-parts";
 import { h3ActionRoutes, h3RouteNeedsProductTargets } from "@/lib/admin/config-help/h3-task";
 import { h3MissionCreationRefusal, type H3ProductActionTarget } from "@/lib/admin/h3-contract";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { cancelPageDeparture, type PageDeparture } from "@/lib/nav/leave-navigation";
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 
 export type H3MissionForm = Record<string, string>;
 
@@ -63,7 +65,7 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
   /** 只有商品候选没读到（其他数据都在）：在「去完成」这一项下就地写，带「重试」。 */
   targetsRetry?: { retrying: boolean; onRetry: () => void };
   onClose: () => void;
-  onReview: (value: H3MissionForm, reward: number) => void;
+  onReview: (value: H3MissionForm, reward: number, afterSaved?: PageDeparture) => void;
 }) {
   const [value, setValue] = useState<H3MissionForm>(initial ?? MISSION_FORM_INITIAL);
   const [attempted, setAttempted] = useState(false);
@@ -92,29 +94,25 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
   const dirty = JSON.stringify(value) !== JSON.stringify(MISSION_FORM_INITIAL);
   const set = (key: string, next: string) => setValue((state) => ({ ...state, [key]: next }));
   const close = () => { if (leaving) setLeaving(false); else if (dirty) setLeaving(true); else onClose(); };
-  const review = () => { setAttempted(true); if (!readFailed && missing.length === 0 && reward !== null) onReview(value, reward); };
+  const guard = useLeaveGuard(dirty, onClose);
+  const review = (afterSaved?: PageDeparture) => {
+    setAttempted(true);
+    if (!readFailed && missing.length === 0 && reward !== null) onReview(value, reward, afterSaved);
+    else cancelPageDeparture(afterSaved);
+  };
   const reviewBlock = readFailed ? "最新数据读到后才能继续" : missing.length ? missing.join("；") : undefined;
   const subject = SUBJECT_TEXT[missionType];
   const needsApproval = reward !== null && reward > 0;
-  // 换成离开提示（或换回表单）时，按下的按钮没了：焦点放回抽屉，不落到页面上（OP-46）。
-  useEffect(() => {
-    if (document.activeElement === document.body) document.querySelector<HTMLElement>("[data-h3-mission-drawer]")?.focus();
-  }, [leaving]);
   return (
     <>
-      <Drawer open wide onClose={close} data-h3-mission-drawer="" title={leaving ? "填写的内容还没提交" : `新建${subject}`} sub={leaving ? undefined : "建好后是已停用"} icon={ListChecks} tone="role-4"
-        explain={leaving ? undefined : "左边填，右边看它在 App 上的样子。点「下一步」后核对、写理由再提交。建好的任务先是已停用，要先在「完成条件」里绑定用户做了什么算完成，再启用。"}
+      <Drawer open wide onClose={close} onPointerDownOutside={guard.keepDraftForLeaveLink} data-h3-mission-drawer="" title={`新建${subject}`} sub="建好后是已停用" icon={ListChecks} tone="role-4"
+        explain="左边填，右边看它在 App 上的样子。点「下一步」后核对、写理由再提交。建好的任务先是已停用，要先在「完成条件」里绑定用户做了什么算完成，再启用。"
         // 没填好时「下一步」禁用，原因只放按钮提示；点一下把各项错误亮在字段下（OP-15、OP-126），底栏不再重复列一遍。
-        // 有填写时关闭先问：继续编辑、放弃、或沿原来的核对确认链提交；保存动作按路径命名（OP-29）。
-        footer={leaving
-          ? <Decision others={<><Button onClick={() => setLeaving(false)}>继续编辑</Button><Button variant="danger-outline" onClick={onClose}>放弃改动并返回</Button></>}
-            primary={<Button variant="primary" disabledReason={reviewBlock} onBlockedClick={() => { setLeaving(false); setAttempted(true); }}
-              onClick={() => { setLeaving(false); review(); }}>{needsApproval ? "提交审批后继续" : "保存并立即生效"}</Button>} />
-          : <Decision
+        footer={<Decision
             primary={<Button variant="primary" disabledReason={reviewBlock}
-              onBlockedClick={() => setAttempted(true)} onClick={review}>下一步：核对并提交</Button>}
+              onBlockedClick={() => setAttempted(true)} onClick={() => review()}>下一步：核对并提交</Button>}
             others={<Button onClick={close}>取消</Button>} />}>
-        {leaving ? <p>放弃后，这次填的内容不保存，也不会新建任务。</p> : <div className="rd-split h3-form-split" data-detail="" data-preview="">
+        <div className="rd-split h3-form-split" data-detail="" data-preview="">
           <div className="h3-form">
             {readFailed && <Notice tone="warn" title="最新数据没读到"
               action={<Button size="sm" loading={readFailed.retrying} loadingText="重试中…" onClick={readFailed.onRetry}>重试</Button>}>
@@ -171,8 +169,12 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
             </dl>
             {missionType === "DAY_ONE" && needsApproval && <Notice tone="neutral">奖励大于 0 要提交审批，另一位超级管理员批准后才建。</Notice>}
           </aside>
-        </div>}
+        </div>
       </Drawer>
+      {/* 关闭抽屉时的离开确认叠在抽屉上，表单留着（OP-29、OP-31、CP-69）。 */}
+      <LeaveDialog guard={{ asking: leaving, stay: () => setLeaving(false), discard: onClose, startSave: () => () => {} }}
+        saveName={needsApproval ? "提交审批后继续" : "保存并立即生效"} saveBlocked={reviewBlock} onSave={() => { setLeaving(false); review(); }} />
+      <LeaveDialog guard={guard} saveName={needsApproval ? "提交审批后继续" : "保存并立即生效"} saveBlocked={reviewBlock} onSave={review} />
     </>
   );
 }

@@ -1,4 +1,7 @@
 "use client";
+
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
+import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowRightLeft } from "lucide-react";
@@ -75,6 +78,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
     const [policy, setPolicy] = useState<PhonePolicy | null>(null), [values, setValues] = useState(["", "", ""]), [allow, setAllow] = useState(false);
     const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
     const [confirm, setConfirm] = useState<{
+        departure: ReturnType<typeof departureAfterSave>;
         values: Record<string, string>;
         version: number;
         before: PhonePolicy;
@@ -142,8 +146,13 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
         return current == null ? v === "" : v !== "" && Number(v) === current;
     });
     const blocked = loading || busy || !!confirm || !!activePending || !canWrite || !policy?.policyVersion || denied;
-    function preview() { if (blocked || draftError || unchanged || !policy?.policyVersion)
-        return; setConfirm({ values: phonePolicyValues(allow, values), version: policy.policyVersion, before: policy }); setAck(false); setError(""); }
+    const previewBlock = activePending ? "上一次提交还没有结论，先处理上面的提示" : blocked
+        ? "当前只读或版本未取得" : draftError || (unchanged ? "没有修改" : undefined);
+    function preview(afterSubmitted?: PageDeparture) {
+        if (previewBlock || !policy?.policyVersion) { cancelPageDeparture(afterSubmitted); return; }
+        setConfirm({ values: phonePolicyValues(allow, values), version: policy.policyVersion, before: policy, departure: departureAfterSave(afterSubmitted) });
+        setAck(false); setError("");
+    }
     async function submit(reason: string) {
         if (mutation.current || !confirm || !ack || reason.trim().length < 8 || reason.trim().length > 200 || !canWrite || activePending)
             return;
@@ -159,6 +168,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
         const baseline = policyBaseline(confirm.before);
         proposals.remember(fingerprint, key, { owner, input, baseline });
         if (!proposals.isDurablyStored(fingerprint, key)) {
+            confirm.departure.cancel();
             proposals.forget(fingerprint, key);
             setError("浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。");
             setBusy(false);
@@ -181,9 +191,11 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
                 syncPending();
                 setConfirm(null); setEditor(false);
                 setMessage("申请已提交审批，尚不代表策略生效。请另一位超级管理员核对后批准。");
+                confirm.departure.complete();
             }
         }
         catch (failure) {
+            confirm.departure.cancel();
             const response = failure as { httpStatus?: number; apiCode?: number };
             const firstRejection = !isA2OutcomeUncertainError(failure) && response.httpStatus !== undefined
                 && isDeterministicRejection(response.httpStatus, response.apiCode);
@@ -347,6 +359,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
             setValues(phoneFields.slice(1).map(field => current[phonePrefix + field]));
         }
     };
+    const leave = useLeaveGuard(editor && !!policy && !unchanged, closeEditor);
     // 原提交的提醒和按钮：编辑抽屉开着时放进抽屉顶上，运营不用关抽屉找；抽屉关着时放在面板里。只放一处。
     const inDrawer=editor&&!!policy;
     const recovery=pending&&<>
@@ -367,7 +380,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
           {!policy.available&&<Notice tone="warn">策略不完整。有效版本存在时，可填齐四项后提交修复；没有版本时请先重新读取。</Notice>}
           <ConfigList label="手机换机当前规则"><ConfigRow name="允许更换绑定手机" what="是否允许后续更换绑定手机" when="四项批准后同时生效" value={policy.allowReplacement==null?"未配置":policy.allowReplacement?"开启":"关闭"}/><ConfigRow name="换机最短间隔" value={policy.minReplacementIntervalDays==null?"未配置":`${policy.minReplacementIntervalDays} 天`} note="0 表示不限间隔"/><ConfigRow name="换机统计窗口" value={policy.replacementWindowDays==null?"未配置":`${policy.replacementWindowDays} 天`}/><ConfigRow name="窗口内换机上限" value={policy.maxReplacementsInWindow==null?"未配置":`${policy.maxReplacementsInWindow} 次`}/></ConfigList>
         </>}
-        {editor&&policy&&<Drawer open title="修改手机换机规则" icon={ArrowRightLeft} busy={busy} onClose={closeEditor} footer={<Decision primary={<Button variant="primary" disabledReason={activePending?"上一次提交还没有结论，先处理上面的提示":blocked?"当前只读或版本未取得":draftError||(unchanged?"没有修改":undefined)} onClick={preview}>预览并确认策略变更</Button>} others={<Button onClick={closeEditor}>取消</Button>}/> }>
+        {editor&&policy&&<Drawer open title="修改手机换机规则" icon={ArrowRightLeft} busy={busy} onClose={leave.askClose} onPointerDownOutside={leave.keepDraftForLeaveLink} footer={<Decision primary={<Button variant="primary" disabledReason={previewBlock} onClick={() => preview()}>预览并确认策略变更</Button>} others={<Button onClick={leave.askClose}>取消</Button>}/> }>
           {recovery}{activePending&&<p className="e6-help">{retryRejectedKey===activePending.commandKey?"解除这条记录后才能再改这组规则，所以输入框是灰的。":"这次提交有结论前不能改这组规则，所以输入框是灰的。"}</p>}
           {error&&!activePending&&!confirm&&<Notice tone="warn">{error}</Notice>}
           {unchanged&&<p className="e6-help">没有修改，请先调整需要变更的规则。</p>}
@@ -375,7 +388,8 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
           <Notice tone="neutral">四项一起提交审批；按策略版本 {policy.policyVersion??"未取得"} 核对，只影响后续换机资格。</Notice>
           <Check label="允许更换绑定手机" checked={allow} disabled={blocked} onChange={e=>setAllow(e.target.checked)}/><div className="e6-form-grid">{["换机最短间隔","换机统计窗口","窗口内换机上限"].map((label,i)=><Field key={label} label={label.split("（")[0]} help={i===0?"非负整数天，0 表示不限间隔":i===1?"1–365 整数天":"1–100 整数次"} error={draftError&&(!/^\d+$/.test(values[i])||i===0&&draftError.startsWith("换机间隔")||i===1&&draftError.startsWith("滚动窗口")||i===2&&draftError.startsWith("窗口内上限"))?draftError:undefined}><NumberInput min={i===0?0:1} max={i===1?365:i===2?100:undefined} step={1} value={values[i]} disabled={blocked} unit={i===2?"次":"天"} onChange={e=>setValues(current=>current.map((v,j)=>j===i?e.target.value:v))}/></Field>)}</div>
         </Drawer>}
-        {confirm&&<OperationConfirmModal action="发布手机换机规则" briefKind="config" statedBrief={{impact:"四项批准后同时生效，只约束后续换机，不追溯已有运行手机。",check:"核对四项原值、目标值与策略版本，提交给另一位超级管理员。"}} detail="四项批准后同时生效，只约束后续换机。若他人先更新策略，须重新读取并确认。" completionCopy="由另一位超级管理员核对并批准。" reasonMin={8} reasonMax={200} confirmLabel="提交审批" blockedReason={!ack?"请先勾选下方的核对确认":undefined} onClose={()=>setConfirm(null)} onConfirm={submit}
+        <LeaveDialog guard={leave} saveName="提交审批后继续" saveBlocked={previewBlock} onSave={preview} />
+        {confirm&&<OperationConfirmModal action="发布手机换机规则" briefKind="config" statedBrief={{impact:"四项批准后同时生效，只约束后续换机，不追溯已有运行手机。",check:"核对四项原值、目标值与策略版本，提交给另一位超级管理员。"}} detail="四项批准后同时生效，只约束后续换机。若他人先更新策略，须重新读取并确认。" completionCopy="由另一位超级管理员核对并批准。" reasonMin={8} reasonMax={200} confirmLabel="提交审批" blockedReason={!ack?"请先勾选下方的核对确认":undefined} onClose={()=>{confirm.departure.cancel();setConfirm(null);}} onConfirm={submit}
           facts={<Facts><Fact k="原策略版本">{confirm.version}</Fact>{[
             {key:"allow",label:"允许更换绑定手机",before:confirm.before.allowReplacement==null?"未配置":confirm.before.allowReplacement?"开启":"关闭",after:confirm.values["E.compute.phoneBinding.allowReplacement"]==="on"?"开启":"关闭"},
             {key:"interval",label:"换机最短间隔",before:confirm.before.minReplacementIntervalDays==null?"未配置":`${confirm.before.minReplacementIntervalDays} 天`,after:`${confirm.values["E.compute.phoneBinding.minReplacementIntervalDays"]} 天`},
