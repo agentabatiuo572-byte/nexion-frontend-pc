@@ -575,7 +575,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           {numeric && <Fact k="改的是">{WHO[param.key].per}的{param.label} 基础额</Fact>}
           {numeric && <Fact k="当月加成">第 {snapshot.rhythmMonth} 月{multiplierName} {multiplierText(multiplier)}，在运营阶段设置改</Fact>}
           {numeric && <Fact k="生效时间"><Change from={gateNow} to="保存或批准那一刻" /></Fact>}
-          {numeric && <Fact k="等结算的注册">{resetFact()}</Fact>}
+          {numeric && <Fact k="等结算的注册"><KeepText text={resetFact()} phrases={["仍按各人生效区间的金额结"]} /></Fact>}
           {numeric && <Fact k="已结算和已冻结">金额不变</Fact>}
           {toggle && enabling && <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText()}。`} /></Fact>}
           {autoSettle && <Fact k="等待结算的新人">{enabling
@@ -594,7 +594,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           {isEnabled && !enabling && <Fact k="已冻结的新人礼">停用不挡解冻：首笔实付后满足原解冻条件才解冻</Fact>}
           {isEnabled && <Fact k="生效时间">{enabling ? <Change from={gateNow} to="批准那一刻" /> : `不变：${gateNow}`}</Fact>}
           {isEnabled && <Fact k="等结算的注册">{enabling
-            ? resetFact("批准")
+            ? <KeepText text={resetFact("批准")} phrases={["仍按各人生效区间的金额结"]} />
             : `${pendingCount} 位照常统计，停用期间不能结算`}</Fact>}
         </Facts>;
       } : undefined,
