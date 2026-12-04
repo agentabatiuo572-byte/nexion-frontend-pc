@@ -501,7 +501,7 @@ const D2_BRANCHES: { from: string[]; trigger: string; to: string[]; note: string
   { from: ["REVIEW_PENDING"], trigger: "点「拒绝并退款」", to: ["REFUNDED"], note: "要选拒绝原因分类，申请金额全额退回用户余额" },
   { from: ["SENT"], trigger: "收到打款结果", to: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], note: "按银行或链上的结果处理，结果不明时继续核对" },
   { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅 USDT 历史遗留记录；提交前先确认钱没有打出去。银行单拒绝时已同时退款" },
-  { from: ["TX_FAILED"], trigger: "点「结束本单」", to: ["REFUNDED"], note: "只用于打款方证实失败、钱已自动退回用户余额的单（USDT 和银行卡）。不动钱，结束后不再打款" },
+  { from: ["TX_FAILED"], trigger: "点「结束本单」", to: ["REFUNDED"], note: "只用于打款方证实失败、钱已自动退回用户余额的单（USDT 和银行卡）。不动钱，也不再打款" },
   { from: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], trigger: "手动退款", to: ["REFUNDED"], note: "只用于没有自动退回记录的旧单，银行单和交给 Cregis 打款的单不给；ERC20 丢失链上确认时冻结并继续占额度，禁止退款；提交前先确认钱没有打出去" },
 ];
 
@@ -1514,7 +1514,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       );
       if (current && (stateChanged || actionsChanged)) {
         const state = withdrawalLabel(current);
-        const note = `这笔现在是「${state}」，这次${actionLabel(action)}没有执行。关闭后按最新状态处理。`;
+        const note = `这笔现在是「${state}」，${actionLabel(action)}没有执行。关闭后按最新状态处理。`;
         const latestBlock = current.actionBlockedReason ? blockedReasonText(current, current.actionBlockedReason) : undefined;
         // 冲突后框里只留读回的最新情况：不写生效标签和打开时的影响，事实栏先写状态变化（OP-97、VS-102、DT-12）。
         openActionConfirm({
@@ -2019,8 +2019,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     }
     const latest = await fetchD2WithdrawalDetail(no).catch(() => null);
     if (!latest) { notePending(record, "这笔提现现在的状态暂时读不到。"); return; }
-    const from = record.fromStatus ? `，发出时是「${statusLabel(record.fromStatus)}」` : "";
-    notePending(record, `这笔提现现在是「${statusLabel(latest.status)}」${from}。状态可能是别人改的，不能当成这次操作的结果。`);
+    const from = record.fromStatus ? `，发出时是「${withdrawalLabel({ ...latest, status: record.fromStatus })}」` : "";
+    notePending(record, `这笔提现现在是「${withdrawalLabel(latest)}」${from}。状态可能是别人改的，不能当成这次操作的结果。`);
     // 查询后只刷新列表，不弹抽屉挡住待确认条；抽屉正开着这一笔就原地刷新。「看现在的状态」是要看这笔，照旧打开（DT-11）。
     await Promise.all([show ? openDetail(latest) : detailRef.current?.withdrawalNo === no ? reopenDetail() : undefined, refresh()]);
   };
@@ -2327,9 +2327,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const drawerResult = drawerChecks.flatMap(({ record, row }) => {
     const note = pendingNotes[record.commandKey];
     const unsupported = !!fundInvestigationAccess(record).unavailableReason;
-    if (!row.outcome && !(unsupported && note)) return [];
+    if (!row.outcome && !note) return [];
     const status = fundRecoveryStatus(row);
-    return [<span key={record.fingerprint} className="d2-note-line"><StatusTag tone={status.tone}>{status.label}</StatusTag> {unsupported && note ? note : status.line}</span>];
+    // 甲档在抽屉里按原操作重试没成功时，说明也写在这里，不只记在被盖住的页顶那一行（OP-82）。
+    return [<span key={record.fingerprint} className="d2-note-line"><StatusTag tone={status.tone}>{status.label}</StatusTag> {unsupported && note ? note : status.line}</span>,
+      ...(!unsupported && note ? [<span key={`${record.fingerprint}:note`} className="d2-note-line">{note}</span>] : [])];
   });
   // 抽屉顶部只写底部锁说明没有的意思：状态变了不算结果；甲档还没查时补一句以查询结果为准。底部已写出现在状态的，顶部不再说（DT-12）。
   const drawerStateShown = drawerChecks.some(({ record }) => !!fundInvestigationAccess(record).unavailableReason && !!pendingNotes[record.commandKey]);
@@ -2362,7 +2364,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     {!scoped && <FundRecoveryPanel rows={pendingRows} link={auditLink} settled={settled} onDismissSettled={key => setSettled(current => current.filter(item => item.key !== key))}
       about={pendingCommands.some(record => isChannelRecovery(record.kind)) ? {
         label: "结果未知怎么处理",
-        content: "审核操作先查询原操作。Cregis 核对和银行查询可以按原操作重试：用原来的操作编号重新发送，已完成的不会再执行。有结果前，相关的提现不能再操作。",
+        content: "审核操作先查询原操作。Cregis 核对和银行查询可以按原操作重试：用原来的操作编号重新发送，已完成的不会再执行。有结果前，相关提现暂停操作。",
         list: "结果未知的操作",
       } : undefined}
       settledAction={item => item.batch && item.status !== "CONFIRMED_SUCCEEDED" && settledBatches[item.key]
@@ -2604,9 +2606,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               <Fact k="确认时间">{bankEvidenceTime(bankDetail.settlementEvidence.checkedAt)}</Fact>
               {bankDetail.settlementEvidence.status === "refunded" && <Fact k="已退回余额">{`${bankDetail.settlementEvidence.amountUsdt?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} USDT`}</Fact>}
             </>}
-          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p></> : detailError ? <p className="rd-note">详情没读到，收款账户信息还没读取。</p>
-            : detailLoading || !channelError ? <BlockState state="loading" title="正在加载收款账户信息…" />
-            : <BlockState state="error" title="收款账户信息加载失败" detail={channelError} onRetry={() => void reloadChannel(shown)} />}
+          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p></> : detailError ? <p className="rd-note">详情没读到，打款信息还没读取。</p>
+            : detailLoading || !channelError ? <BlockState state="loading" title="正在加载打款信息…" />
+            : <BlockState state="error" title="打款信息加载失败" detail={channelError} onRetry={() => void reloadChannel(shown)} />}
         </Fold>}
         <Fold inset title="费用明细" summary={`手续费 ${money(shown.actualFee)}`} icon={Receipt}>
           {/* 先写到账怎么来的，手续费的构成再点开（DT-02）。 */}
