@@ -10,7 +10,7 @@ import { PROMOTION_RECEIPT_ADVANCED, PromotionApiError, promotionFieldLabel, ack
 import type { CommandReceipt, DraftRewardSpec, LocalizedText, RewardDisclosure, RewardSpec } from '@/lib/admin/promotion-types';
 import { toast } from '@/lib/store/ui';
 import { BusinessFormBlock } from '../design-kit';
-import { Check } from 'lucide-react';
+import { Check, ShieldCheck, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { BlockState, Button as RdButton, Check as RdCheck, Drawer, Fact, Facts, Field as RdField, Modal, Notice as RdNotice, Panel, Stat, StatBand, StatusTag, Table as RdTable, Td, Textarea, Th, Tr, type ButtonVariant, type StateTone } from '@/app/components/rd';
 export const text = (v: Partial<LocalizedText> | null | undefined) => v?.zh || v?.en || v?.vi || '未提供';
 /** 日期时间按规范写到分钟：YYYY-MM-DD HH:mm；空值写「未配置」，不显示成 1970 年。 */
@@ -139,8 +139,9 @@ export function useRead<T>(loader: () => Promise<T>, deps: DependencyList, enabl
         setLoading(false); }); return () => { current = false; }; }, [...deps, tick, enabled]);
     return { data, error, loading, reload: () => setTick(v => v + 1) };
 }
-/** 弹窗走 rd Modal；单条详情传 drawer 走右侧抽屉。关闭行为和原来一样：×、Esc、底栏「返回」都调 onClose。 */
-export function Dialog({ title, children, onClose, footer, wide = false, drawer = false, sub, danger = false, busy = false }: {
+/** 弹窗走 rd Modal；单条详情传 drawer 走右侧抽屉。关闭行为和原来一样：×、Esc、底栏「返回」都调 onClose。
+ *  标题前 28px 图标底（VS-101）：确认一件事是盾牌（默认），改值传滑杆，其余按内容传；危险的最终确认一律红底警告。 */
+export function Dialog({ title, children, onClose, footer, wide = false, drawer = false, sub, danger = false, busy = false, icon }: {
     title: string;
     children: ReactNode;
     onClose: () => void;
@@ -150,10 +151,11 @@ export function Dialog({ title, children, onClose, footer, wide = false, drawer 
     sub?: ReactNode;
     danger?: boolean;
     busy?: boolean;
+    icon?: LucideIcon;
 }) {
     const foot = <div className="h4-dialog-foot">{footer || <Button onClick={onClose}>返回</Button>}</div>;
-    if (drawer) return <Drawer open onClose={onClose} title={title} sub={sub} wide={wide} footer={foot}><div className="h4-dialog-body">{children}</div></Drawer>;
-    return <Modal title={title} sub={sub} tone={danger ? 'danger' : 'neutral'} wide={wide} busy={busy} onClose={onClose} footer={foot}><div className="h4-dialog-body">{children}</div></Modal>;
+    if (drawer) return <Drawer open onClose={onClose} title={title} sub={sub} icon={icon} wide={wide} footer={foot}><div className="h4-dialog-body">{children}</div></Drawer>;
+    return <Modal title={title} sub={sub} icon={danger ? TriangleAlert : icon ?? ShieldCheck} tone={danger ? 'danger' : 'neutral'} wide={wide} busy={busy} onClose={onClose} footer={foot}><div className="h4-dialog-body">{children}</div></Modal>;
 }
 export const PROMOTION_COMMAND_PERMISSIONS: Record<string, string> = {createPromotion: 'edit', saveDraft: 'edit', copyPromotion: 'edit', createDraftVersion: 'edit', submitPromotion: 'submit', withdrawPromotion: 'submit', approvePromotion: 'approve', rejectPromotion: 'approve', publishPromotion: 'publish', pausePromotion: 'pause', resumePromotion: 'pause', endPromotion: 'end', archivePromotion: 'archive', deletePromotion: 'archive', retryReward: 'reward_retry', reconcileReward: 'reward_reconcile', cancelReward: 'reward_cancel', reverseReward: 'reward_reverse', resolveReward: 'reward_resolve', createExport: 'metrics_export', createPolicy: 'policy_write', approvePolicy: 'policy_approve', revokePolicy: 'policy_approve'};
 export function ConfirmCommand({ title, intent, body, prepareBody, children, onClose, onSettled, onSuccess, onSaveInterrupted, onReload, onVersionConflict, conflictReview, writeAllowed, blockedReason, evidenceOptions = [], requireEvidence = false, evidenceMode = 'upload', confirmLabel = '确认操作', danger = false, sub, evidenceNote, extraAction }: {
