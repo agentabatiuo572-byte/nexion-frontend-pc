@@ -335,7 +335,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       title="注册与登录风险"
       summary={overview && overview.inviteCodeRequired === undefined ? "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。" : "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。"}
       meta={readAt && overview ? `加载于 ${businessClock(readAt)}（${businessZone().label}）` : undefined}
-      readOnly={canWrite ? undefined : "你只有查看权限，本页的设置不能修改"}
+      readOnly={canWrite ? undefined : "你只能查看；修改需要「C6 注册/登录风控-常规写」权限"}
       actions={<Button icon={<RefreshCw size={14} />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>}
     />
   );
@@ -801,8 +801,8 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           <ConfigList label="新用户注册">
             <ConfigRow id="c6-inviteCodeRequired"
               name="注册必须填写邀请码"
-              what="开启时，新用户填有效邀请码才能注册"
-              where="App 和 H5 注册页：邀请码框写「输入邀请码」，下方提示「没有邀请码？请向邀请你的人获取」；新用户用第三方账号注册也需要邀请码"
+              what="开启时，新用户填有效邀请码才能注册，用第三方账号新注册也一样"
+              where="App 和 H5 注册页 › 邀请码框：开启时写「输入邀请码」，下方提示「没有邀请码？请向邀请你的人获取」；关闭时写「输入邀请码(选填)」"
               when="新注册立即按新设置检查；App 和 H5 注册页下次打开时显示新状态"
               effect="关闭后不填邀请码也能注册，这样注册的账号没有邀请人；已注册用户不受影响"
               value={<StatusTag tone={overview.inviteCodeRequired ? "ok" : "neutral"}>{overview.inviteCodeRequired ? "开" : "关"}</StatusTag>}
