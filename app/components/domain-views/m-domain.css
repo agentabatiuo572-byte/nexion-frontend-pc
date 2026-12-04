@@ -703,8 +703,8 @@
 @media (max-width: 1180px) { .m5-page .m5-welcome-body { grid-template-columns: minmax(0, 1fr) 280px; gap: var(--rd-space-4); } }
 .m5-page .m5-welcome-edit { display: grid; gap: var(--rd-space-4); min-width: 0; }
 .m5-page .m5-welcome-text { min-height: 132px; line-height: var(--rd-lh-body); }
-.m5-page .m5-meta { display: grid; gap: var(--rd-space-1); margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.m5-page .m5-meta > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: var(--rd-space-2); }
+.m5-page .m5-meta { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-2); margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }  /* 名称列取最长的名称（最宽 112），值紧跟（VS-65） */
+.m5-page .m5-meta > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .m5-page .m5-meta dt { color: var(--rd-text-3); }
 .m5-page .m5-meta dd { margin: 0; color: var(--rd-text-2); overflow-wrap: anywhere; }
 .m5-page .m5-meta dd[data-empty] { color: var(--rd-text-3); }
