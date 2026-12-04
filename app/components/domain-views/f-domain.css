@@ -145,10 +145,6 @@
 .fdom .cfg-card .ch { font-size: 13.5px; font-weight: 600; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
 .fdom .cfg-card .ch .tag { font-family: var(--mono); font-size: 10px; color: var(--ink-4); border: 1px solid var(--border); padding: 1px 6px; border-radius: 5px; margin-left: auto; }
 .fdom .cfg-card .cs { font-size: 11.5px; color: var(--ink-4); margin-bottom: 12px; }
-.fdom .cfg-card .ckv { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed var(--border); }
-.fdom .cfg-card .ckv:last-of-type { border-bottom: 0; }
-.fdom .cfg-card .ckv .k { font-size: 12px; color: var(--ink-3); }
-.fdom .cfg-card .ckv .v { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
 .fdom .cfg-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px; }
 
 /* ===== F4 · 4 区操盘 + V_VOTES ===== */
@@ -171,14 +167,6 @@
 .fdom .pool-hero .v { font-family: var(--mono); font-size: 30px; font-weight: 600; letter-spacing: -.02em; color: var(--brand); font-variant-numeric: tabular-nums; line-height: 1; }
 .fdom .pool-hero .meta { font-size: 11.5px; color: var(--ink-3); text-align: right; white-space: nowrap; }
 .fdom .pool-hero .meta b { color: var(--ink-2); font-weight: 600; }
-.fdom .kv-row { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px dashed var(--border); }
-.fdom .kv-row:last-of-type { border-bottom: 0; }
-.fdom .kv-row .k { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
-.fdom .kv-row .v { font-family: var(--mono); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
-.fdom .kv-row .v.brand { color: var(--brand); }
-.fdom .kv-row .v.warn { color: var(--warning); }
-.fdom .kv-row .v.ok { color: var(--success); }
-.fdom .kv-row .v.dim { font-size: 11.5px; color: var(--ink-3); font-family: var(--font-v5); font-weight: 500; }
 .fdom .sect-foot { margin-top: 14px; display: flex; gap: 8px; }
 .fdom .sect-foot button { flex: 1; padding: 9px 14px; border-radius: 9px; font-size: 13px; font-weight: 500; cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--ink); }
 @media (hover: hover) and (pointer: fine) { .fdom .sect-foot button:hover { background: var(--surface-3); } }
@@ -626,7 +614,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 
 /* 手动结算确认框里的表单 */
 .rd-modal .f3-settle-form { display: flex; flex-direction: column; gap: 16px; }
-.f3-page .f3-nowrap { white-space: nowrap; }
+.f3-page .f3-nowrap, .rd-modal .f3-settle-form .f3-nowrap { white-space: nowrap; }
 /* 确认框里的流程图：一步一行，名字和值，改的那一步浅蓝底 */
 .rd-modal .f3-flow[data-compact] { gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--rd-line); }
 .rd-modal .f3-flow[data-compact] .f3-flow-steps { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -765,8 +753,8 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .fdom .f4-materials { display: flex; flex-direction: column; gap: var(--rd-space-4); min-width: 0; }
 .fdom .f4-mat-section { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
 .fdom .f4-mat-section h3 { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); margin: 0; color: var(--rd-text); font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
-.fdom .f4-files { display: grid; gap: var(--rd-space-2); margin: 0; padding: 0; list-style: none; }
-.fdom .f4-files li { display: grid; grid-template-columns: minmax(96px, 0.8fr) minmax(0, 2fr) max-content; align-items: start; gap: var(--rd-space-3); padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
+.fdom .f4-files { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max, 280px)) minmax(0, 1fr) max-content; gap: var(--rd-space-2) var(--rd-space-3); margin: 0; padding: 0; list-style: none; }  /* 名称列取最长的材料名（最宽 280），文件紧跟，份数和状态贴右（VS-65） */
+.fdom .f4-files li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
 .fdom .f4-files li[data-missing] { box-shadow: inset 2px 0 0 var(--rd-warn); }
 .fdom .f4-file-kind { display: inline-flex; align-items: baseline; gap: var(--rd-space-2); color: var(--rd-text); font-weight: var(--rd-weight-medium); }
 .fdom .f4-file-kind small { color: var(--rd-text-3); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }

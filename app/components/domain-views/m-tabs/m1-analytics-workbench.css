@@ -156,7 +156,7 @@
 .m1-perf-table :is(th, td):first-child { padding-left: 0; }
 .m1-perf-table :is(th, td):last-child { padding-right: 0; }
 .m1-perf-sub-row { padding-left: var(--rd-space-4); color: var(--rd-text-3); }
-.m1-perf-pop-rows, .m3-perf-rows { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }  /* 名称列取最长的名称，说明紧跟、左边一条线（VS-65） */
+.m1-perf-pop-rows, .m3-perf-rows { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }  /* 名称列取最长的名称，说明紧跟、左边一条线（VS-65） */
 .m1-perf-pop-rows > div, .m3-perf-rows > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .m1-perf-pop-rows dt, .m3-perf-rows dt { color: var(--rd-text-3); white-space: nowrap; }
 .m1-perf-pop-rows dd, .m3-perf-rows dd { margin: 0; }

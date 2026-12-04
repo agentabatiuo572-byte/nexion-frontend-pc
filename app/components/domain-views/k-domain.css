@@ -532,7 +532,7 @@
   .k4-alerts th:nth-child(5), .k4-alerts td:nth-child(5) { width: 108px; }
   .k4-alerts th:nth-child(6), .k4-alerts td:nth-child(6) { width: 112px; }
 }
-.k4-facts { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-3) var(--rd-space-4); margin: 0; }  /* 名称列取这张卡最长的名称（最宽 112），值紧跟（VS-65） */
+.k4-facts { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-3) var(--rd-space-4); margin: 0; }  /* 名称列取这张卡最长的名称（最宽 112），值紧跟（VS-65） */
 .k4-facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .k4-facts dt { color: var(--rd-text-3); }
 .k4-facts dd { margin: 0; color: var(--rd-text); overflow-wrap: anywhere; }

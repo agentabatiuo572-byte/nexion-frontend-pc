@@ -1060,7 +1060,7 @@
 .e3p .e3p-ladder-actions { display: inline-flex; flex-wrap: wrap; gap: var(--rd-space-2); margin-inline-start: auto; }
 .e3p .e3p-cuts { display: grid; gap: var(--rd-space-2); --rd-track-w: 100%; }
 /* 手册里几组名称共用一列：名称列取全手册最长的名称，最宽 112，说明紧跟名称、各组对齐成一列（VS-65、亲密性） */
-.e3p-manual { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-5) var(--rd-space-3); }
+.e3p-manual { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-5) var(--rd-space-3); }
 .e3p-manual > *, .e3p-manual section > * { grid-column: 1 / -1; min-width: 0; }
 .e3p-manual p { margin: 0; }
 .e3p-manual section { display: grid; grid-template-columns: subgrid; row-gap: var(--rd-space-2); }

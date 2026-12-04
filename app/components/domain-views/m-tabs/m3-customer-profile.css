@@ -151,7 +151,7 @@
 .m3-denied-row > p { display: flex; align-items: center; gap: var(--rd-space-2); min-height: 40px; margin: 0; padding: 8px 0 8px calc(14px + var(--rd-space-2)); }
 
 /* 累计业绩额问号里的三行：名称列取最长的名称、不折行，说明紧跟、左边一条线。 */
-.m3-perf-rows { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }
+.m3-perf-rows { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }
 .m3-perf-rows > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .m3-perf-rows dt { color: var(--rd-text-3); white-space: nowrap; }
 .m3-perf-rows dd { margin: 0; }

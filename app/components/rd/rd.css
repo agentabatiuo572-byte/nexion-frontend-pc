@@ -1334,7 +1334,7 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-config-group-title { margin: 0 0 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-text-2); }
 .rd-config-group > * { grid-column: 1 / -1; }
 /* 同一面板或折叠里叠着几组（组标题 + 列表）：几组共用一套列，值对齐成一列（亲密性：同一块里的设置是一组）。并排的组各有各的父级，不受影响。 */
-:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { display: grid; grid-template-columns: fit-content(280px) minmax(112px, 1fr) 88px; column-gap: 20px; align-content: start; }
+:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) 88px; column-gap: 20px; align-content: start; }
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > * { grid-column: 1 / -1; min-width: 0; }
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group,
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group > .rd-config { grid-template-columns: subgrid; }

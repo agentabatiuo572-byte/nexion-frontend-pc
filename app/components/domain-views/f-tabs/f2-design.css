@@ -30,7 +30,7 @@
 /* 每层分多少：合计条 */
 .f2-page .f2-sum-graphic { --rd-track-w: 100%; padding-top: 8px; }
 /* 名称列取最长的名称，最宽 112，合计紧跟名称（VS-65、亲密性） */
-.f2-page .f2-sum { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-2) var(--rd-space-3); margin: 0; }
+.f2-page .f2-sum { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-2) var(--rd-space-3); margin: 0; }
 .f2-page .f2-sum > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .f2-page .f2-sum dt { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .f2-page .f2-sum dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); font-variant-numeric: tabular-nums; }
