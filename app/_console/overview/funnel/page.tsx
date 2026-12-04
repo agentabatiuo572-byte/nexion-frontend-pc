@@ -385,7 +385,7 @@ export default function FunnelPage() {
         {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content="打开、改筛选、换走势的步骤和点「刷新」时加载，不自动刷新。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={canExport ? undefined : "你只能查看；导出 CSV 需要导出权限。"} />
+      readOnly={canExport ? undefined : "你只能查看；导出 CSV 要有对应权限的同事办。"} />
   );
 
   const filterBar = (

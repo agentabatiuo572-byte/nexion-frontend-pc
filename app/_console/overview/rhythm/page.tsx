@@ -132,7 +132,7 @@ export default function RhythmPage() {
         </span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={!canExport && !canJump ? "你只能查看；导出和去运营阶段设置需要对应权限。" : undefined}
+      readOnly={!canExport && !canJump ? "你只能查看；导出和运营阶段设置要有对应权限的同事办。" : undefined}
       actions={<>
         {canExport && (
           <Button icon={<Download size={14} aria-hidden />} loading={busy === "export"} loadingText="正在导出…"

@@ -118,7 +118,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const lenses = salaryPresent ? LENSES : LENSES.filter((item) => item.value !== "salary");
   const [howEpoch, setHowEpoch] = useState(0);
   const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (!ctx.f1Loading && !ctx.f1Error) setReadAt(Date.now()); }, [ctx.f1Loading, ctx.f1Error, rows]);
+  useEffect(() => { if (!ctx.f1Loading && !ctx.f1Error) setReadAt(Date.now()); }, [ctx.f1Loading, ctx.f1Error]);
   const canOpenPool = useAdminAuth(({ session }) => !!session && canAccessResolvedPath(resolveVisibleDomains(session), "/network/leadership-pool"));
   const [, setRecoveryEpoch] = useState(0);
 

@@ -242,7 +242,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     });
   }, [ctx.f3Proposals]);
   const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (!ctx.f3Loading && !ctx.f3Error) setReadAt(Date.now()); }, [ctx.f3Loading, ctx.f3Error, ctx.f3Settlements]);
+  useEffect(() => { if (!ctx.f3Loading && !ctx.f3Error) setReadAt(Date.now()); }, [ctx.f3Loading, ctx.f3Error]);
   useEffect(() => {
     setPayout(current => current && (proposalDrafts.some(row => row.commandKey === current.original?.commandKey)
       || writeDrafts.some(row => row.commandKey === current.direct?.commandKey)) ? null : current);
@@ -345,7 +345,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
   const header = (
     <PageHeader pageId="F3" title="团队平衡奖励"
       summary="两组订单额都过门槛，按较小一组乘比例给邀请人发奖励。"
-      readOnly={!canSettle && !canConfigure && !canPause ? "你只能查看；结算和修改设置要有这页的对应权限。" : undefined}
+      readOnly={!canSettle && !canConfigure && !canPause ? "你只能查看；结算和改设置要有对应权限的同事办。" : undefined}
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f3Loading} onClick={() => void ctx.refreshF3()}>刷新</Button>

@@ -40,7 +40,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (!ctx.f2Loading && !ctx.f2Error) setReadAt(Date.now()); }, [ctx.f2Loading, ctx.f2Error, ctx.f2Unilevel]);
+  useEffect(() => { if (!ctx.f2Loading && !ctx.f2Error) setReadAt(Date.now()); }, [ctx.f2Loading, ctx.f2Error]);
   const policy = ctx.f2DirectPolicy;
   const rates = ctx.f2Unilevel;
   const cv = (key: string) => configuredValue(ctx.f2ConfigValues[key]);

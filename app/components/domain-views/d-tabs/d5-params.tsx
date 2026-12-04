@@ -1207,7 +1207,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         {readAt && params && <span>{`${readAt} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
-      readOnly={!canWriteAny ? "你只能查看；修改提现参数要有这页的修改权限。" : undefined}
+      readOnly={!canWriteAny ? "你只能查看；修改提现参数要有对应权限的同事办。" : undefined}
     />
   );
 

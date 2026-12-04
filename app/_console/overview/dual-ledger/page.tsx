@@ -681,7 +681,7 @@ export default function DualLedgerPage() {
 
   // ---------- 页头 ----------
   const headerActions = canExport ? <Button icon={<Download size={14} aria-hidden />} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button> : undefined;
-  const readOnly = !canConfigureThresholds ? "你只能查看；调整阈值需对应权限。" : undefined;
+  const readOnly = !canConfigureThresholds ? "你只能查看；调整阈值要有对应权限的同事办。" : undefined;
 
   // ---------- 三个数 ----------
   const reserveLink = reach("/finance/pool");

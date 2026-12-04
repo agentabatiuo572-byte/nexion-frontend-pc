@@ -224,7 +224,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const [unconfiguredFees, setUnconfiguredFees] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
   const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (Object.values(counts).some(value => value !== undefined)) setReadAt(Date.now()); }, [counts]);
+  useEffect(() => { if (Object.values(counts).some(value => value !== undefined)) setReadAt(Date.now()); }, [counts, reloadTick]);
   const report = useMemo(() => Object.fromEntries(D1_SECTIONS.map(key => [key, {
     count: (count: D1Count) => setCounts(current => current[key] === count ? current : { ...current, [key]: count }),
     activity: (lines: D1Activity) => setActivity(current => current[key].join("|") === lines.join("|") ? current : { ...current, [key]: lines }),
