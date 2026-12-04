@@ -669,7 +669,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           if (pending?.kind === "direct" || !pending && !h8RewardParamAmplifies(param.key, rawCurrent, value)) return undefined;
           return {
             heading: delay ? `缩短到账时效要${APPROVER}批准`
-              : autoSettle ? "开启后系统自动结算奖励，不再逐批审批" : `会让平台多付钱，要${APPROVER}批准`,
+              : autoSettle ? snapshot.enabled ? "开启后系统自动结算奖励，不再逐批审批" : "批准后自动结算打开，奖励启用后才自动结算" : `会让平台多付钱，要${APPROVER}批准`,
             completionCopy: approvalCopy,
             disabledReason: !pending && queueError ? QUEUE_UNREAD
               : !pending && pendingPolicy ? displayAdminError(new Error("OBJECT_ALREADY_PENDING")) : numeric && h8EffectiveRewardReference(value, multiplier) === null
@@ -764,7 +764,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
   const settle = (invitedUserId?: number, recovered?: H8RewardCommand, draft?: H8RewardCommand, draftEligibility?: H8SettlementEligibility) => {
     const reopenedAfterSettlementConflict = conflictDraft.reopenedAfterConflict
-      && invitedUserId !== undefined && invitedUserId === conflictSettlementTarget.current;
+      && (invitedUserId === undefined || invitedUserId === conflictSettlementTarget.current);
     if (reopenedAfterSettlementConflict) conflictSettlementTarget.current = undefined;
     else setStale(null);
     if (!session || !recovered && settleWriteBlock) return;
@@ -997,12 +997,12 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const savedUnreadNotice = savedUnread && <H8SavedUnreadNotice name={paramTitle(savedUnread.param)}
     value={valueText(savedUnread.param, savedUnread.value)} reloading={loading} hasData={!!data} onReload={() => void load("", false, true)} />;
   const showSettlementConflictInModal = mc?.reopenedAfterSettlementConflict && stale && !stale.param;
-  const staleNotice = stale && <Notice tone="warn" title={`没有保存：${stale.param ? paramTitle(stale.param) : "结算申请"}已被别人改过`}
+  const staleNotice = stale && <Notice tone="warn" title={stale.param ? `没有保存：${paramTitle(stale.param)}已被别人改过` : "结算申请没有提交：奖励设置或当月加成已变化"}
     action={showSettlementConflictInModal ? undefined : <Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
     {!data ? "最新值没读到；重新加载成功后，会带着你填的内容重新打开。"
       : stale.param
       ? <>现在是 {valueText(stale.param, String(data.params[stale.param.key]))}，你要改成 {valueText(stale.param, stale.value)}。已读到最新值，核对后再提交。</>
-      : "奖励配置或当月加成已变化。已读到最新值，你填的还在，核对后再提交。"}
+      : "已按最新设置重新打开，金额以框里为准；理由要重新填写。"}
   </Notice>;
 
   // 固定 key，三种状态用同一个根元素：重读失败换成整页失败状态时，开着的确认框不重挂，填的值和理由留着。
