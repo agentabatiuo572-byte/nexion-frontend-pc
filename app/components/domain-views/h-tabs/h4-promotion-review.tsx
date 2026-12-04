@@ -104,7 +104,7 @@ export default function PromotionReview({ activity: requestedActivity, catalog, 
     const latestCandidate = currentCandidate && (!candidateHistory || currentCandidate.revision >= candidateHistory.revision) ? currentCandidate : candidateHistory;
     const candidate = latestCandidate?.state === 'PUBLISHED' ? undefined : latestCandidate;
     // 试算只对未发布的候选版本做（CP-28、OP-126：写清为什么不能点、去哪解决）。
-    const simulateBlock = !activity.draftVersion ? '没有候选版本，去活动详情「创建改版草稿」'
+    const simulateBlock = !activity.draftVersion ? (promotionTerminalReason(activity.state) ? `活动${promotionTerminalReason(activity.state)}，没有要试算的候选版本` : '没有候选版本，去活动详情「创建改版草稿」')
         : latestCandidate?.state === 'PUBLISHED' ? '这一版已经发布，没有要试算的候选版本'
         : candidate ? undefined : versions.loading ? '活动历史版本还在加载' : versions.error ? '活动历史版本没加载出来，重新加载后再试' : '没找到这一版候选草稿，刷新页面后再试';
     const terminalReason = promotionTerminalReason(activity.state);
