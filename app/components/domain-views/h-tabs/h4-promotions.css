@@ -230,7 +230,7 @@
 .h4-attempts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .h4-attempts li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; }
 .h4-attempt-id { grid-column: 1 / -1; display: flex; gap: 6px; min-width: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
-.h4-dialog-body .rd-fact { grid-template-columns: 136px minmax(0, 1fr); }
+.h4-dialog-body .rd-facts { --rd-fact-name-max: 136px; }  /* 这里的名称长（「报名开始 → 开奖」），名称列最宽 136 */
 .h4-page .h4-card-kind { flex: none; white-space: nowrap; }
 .h4-page .h4-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-page .h4-zone[data-off] b { color: var(--rd-warn); font-weight: var(--rd-weight-medium); }
@@ -325,8 +325,8 @@
 .h4-dialog-body.h4l-content { display: flex; flex-direction: column; gap: 16px; }
 .h4l-locale-pane { display: flex; flex-direction: column; gap: 16px; }
 .h4l-locale-pane > .h4l-preview { max-width: 320px; }
-.h4l-locale-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.h4l-locale-rows li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px 0; border-top: 1px solid var(--rd-line); }
+.h4l-locale-rows { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr) auto; column-gap: 12px; }  /* 名称列取最长的字段名（最宽 112），内容紧跟，编辑贴右（VS-65） */
+.h4l-locale-rows li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; padding: 12px 0; border-top: 1px solid var(--rd-line); }
 .h4l-locale-rows li:first-child { border-top: 0; padding-top: 0; }
 .h4l-locale-key { color: var(--rd-text-3); font-size: var(--rd-text-aux); padding-top: 2px; }
 .h4l-locale-value { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }

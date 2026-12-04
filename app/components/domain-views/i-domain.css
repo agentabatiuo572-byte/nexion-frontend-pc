@@ -64,14 +64,14 @@
 .i1-page .i1-pos-meta b { color: var(--rd-text); font-weight: var(--rd-weight-semibold); }
 .i1-page .i1-pos-empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-3); }
 
-/* 三种语言一行一种：名字一列对齐，正文一行，全文在悬停里。 */
-.i1-page .i1-langs { display: grid; gap: var(--rd-space-1); margin: 0; }
-.i1-page .i1-lang { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--rd-space-3); align-items: baseline; }
+/* 三种语言一行一种：名称列取这一组最长的名字（最宽 112），正文紧跟、一列对齐，一行，全文在悬停里（VS-65、DP-23）。 */
+.i1-page .i1-langs { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-3); margin: 0; }
+.i1-page .i1-lang { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .i1-page .i1-lang dt { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .i1-page .i1-lang dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); }
 .i1-page .i1-langs[data-dim] dd { color: var(--rd-text-2); }
-:is(.i1-page, .rd-modal, .rd-drawer) .i1-lang-blocks { display: grid; gap: var(--rd-space-3); margin: 0; }
-:is(.i1-page, .rd-modal, .rd-drawer) .i1-lang-blocks > div { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: var(--rd-space-3); }
+:is(.i1-page, .rd-modal, .rd-drawer) .i1-lang-blocks { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-3); margin: 0; }
+:is(.i1-page, .rd-modal, .rd-drawer) .i1-lang-blocks > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 :is(.i1-page, .rd-modal, .rd-drawer) .i1-lang-blocks dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); color: var(--rd-text-3); }
 :is(.i1-page, .rd-modal, .rd-drawer) .i1-lang-blocks dd { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); }
 
@@ -167,8 +167,8 @@
 .i3-page .i3-card-name { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); overflow-wrap: anywhere; }
 @media (hover: hover) and (pointer: fine) { .i3-page .i3-card-open:hover .i3-card-name { text-decoration: underline; text-underline-offset: 3px; } }
 .i3-page .i3-card-line { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); overflow-wrap: anywhere; }
-.i3-page .i3-card-facts { display: grid; gap: var(--rd-space-1); margin: 0; padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-line); }
-.i3-page .i3-card-facts > div { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: var(--rd-space-2); }
+.i3-page .i3-card-facts { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-2); margin: 0; padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-line); }  /* 名称列取这张卡最长的名称（最宽 112），值紧跟（VS-65） */
+.i3-page .i3-card-facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .i3-page .i3-card-facts dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); color: var(--rd-text-3); }
 .i3-page .i3-card-facts dd { margin: 0; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); overflow-wrap: anywhere; }
 .i3-page .i3-card-facts dd[data-num] { font-variant-numeric: tabular-nums; font-weight: 500; }
@@ -427,10 +427,11 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i4-page .i4-doc-head h3 { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); }
 .i4-page .i4-doc-file { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .i4-page .i4-doc-size { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
-.i4-page .i4-doc-facts { display: flex; flex-direction: column; gap: var(--rd-space-1); margin: 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }
-.i4-page .i4-doc-facts > div { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); min-height: 24px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.i4-page .i4-doc-facts dt { color: var(--rd-text-3); flex: none; }
-.i4-page .i4-doc-facts dd { margin: 0; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* 文件卡的几行事实：名称列取这张卡最长的名称（最宽 112），值紧跟名称、左对齐成一列，不推到卡片右边（VS-65、DP-23） */
+.i4-page .i4-doc-facts { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-3); margin: 0; padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-line); }
+.i4-page .i4-doc-facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 24px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.i4-page .i4-doc-facts dt { color: var(--rd-text-3); }
+.i4-page .i4-doc-facts dd { margin: 0; min-width: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .i4-page .i4-doc-facts dd[data-empty] { color: var(--rd-text-3); }
 .i4-page .i4-doc-actions { display: flex; flex-direction: column; gap: var(--rd-space-2); margin-top: auto; padding-top: var(--rd-space-2); }
 .i4-page .i4-doc-reads { display: flex; align-items: center; gap: var(--rd-space-3); margin-left: -8px; }
@@ -440,8 +441,8 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i4-doc-effect { display: flex; flex-wrap: wrap; gap: var(--rd-space-2); }
 
 /* 字段清单（详情、预览） */
-.i4-fields { display: flex; flex-direction: column; gap: var(--rd-space-2); margin: 0; }
-.i4-field { display: grid; grid-template-columns: minmax(120px, 200px) minmax(0, 1fr); gap: var(--rd-space-3); padding-bottom: var(--rd-space-2); border-bottom: 1px solid var(--rd-line); }
+.i4-fields { display: grid; grid-template-columns: fit-content(200px) minmax(0, 1fr); gap: var(--rd-space-2) var(--rd-space-3); margin: 0; }  /* 名称列取这一组最长的字段名（最宽 200，再长在列里折行），内容紧跟（VS-65） */
+.i4-field { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding-bottom: var(--rd-space-2); border-bottom: 1px solid var(--rd-line); }
 .i4-field:last-child { border-bottom: 0; }
 .i4-field dt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .i4-field dd { display: flex; flex-direction: column; gap: var(--rd-space-1); margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -469,7 +470,8 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i4-editor-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .i4-editor-preview { position: sticky; top: 0; display: flex; flex-direction: column; gap: var(--rd-space-3); padding: var(--rd-space-4); background: var(--rd-panel-inner); border-radius: var(--rd-radius-panel); }
 .i4-preview-head { display: flex; align-items: center; gap: var(--rd-space-1); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.i4-editor-preview .i4-field { grid-template-columns: 1fr; gap: var(--rd-space-1); }
+.i4-editor-preview .i4-fields { grid-template-columns: minmax(0, 1fr); }
+.i4-editor-preview .i4-field { grid-template-columns: minmax(0, 1fr); gap: var(--rd-space-1); }
 
 /* 结果未知逐条（界面已备好） */
 .i4-recovery { display: grid; grid-template-columns: minmax(120px, 1fr) minmax(0, 1.4fr) auto auto auto; column-gap: var(--rd-space-3); row-gap: var(--rd-space-2); margin: 0; padding: 0; list-style: none; }
@@ -567,8 +569,8 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 :root[data-theme="light"] .i6-page .i6-course-reward-v { color: var(--rd-text); }
 .i6-page .i6-course-reward-v[data-empty] { color: var(--rd-text-3); }
 .i6-page .i6-course-reward-v small { margin-left: var(--rd-space-1); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); color: var(--rd-text-3); }
-.i6-page .i6-course-meta { display: grid; gap: var(--rd-space-1); margin: 0; }
-.i6-page .i6-course-meta > div { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: var(--rd-space-2); }
+.i6-page .i6-course-meta { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-2); margin: 0; }  /* 名称列取这张卡最长的名称（最宽 112），值紧跟（VS-65） */
+.i6-page .i6-course-meta > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .i6-page .i6-course-meta dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .i6-page .i6-course-meta dd { margin: 0; min-width: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .i6-course-langs { display: flex; gap: var(--rd-space-2); }

@@ -257,9 +257,8 @@
 /* 最近一次模拟：左边批次事实（名称和值同一行、值紧跟名称），右边裁决分布；窄于 900 上下排（F12） */
 .k3-simulation { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: var(--rd-space-4) var(--rd-space-8); align-items: start; }
 @container (max-width: 760px) { .k3-simulation > * { grid-column: 1 / -1; } }
-.k3-simulation-facts .rd-kv-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; min-height: 32px; padding: 2px 0; }
-.k3-simulation-facts .rd-kv dt { max-width: none; }
-.k3-simulation-facts .rd-kv-row dd { text-align: left; }
+.k3-simulation-facts .rd-kv { grid-template-columns: fit-content(var(--rd-fact-name-max)) minmax(0, 1fr); }
+.k3-simulation-facts .rd-kv-row { min-height: 32px; padding: 2px 0; }
 .k3-simulation-dist { display: grid; gap: var(--rd-space-3); min-width: 0; padding-top: 6px; }
 .k3-simulation-title { display: flex; align-items: center; gap: 4px; margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-text); }
 .k3-editor-content, .k3-editor-fields { display: grid; gap: 20px; min-width: 0; }
@@ -431,10 +430,14 @@
 .k4-dist-pct { margin-left: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); }
 
 /* 20 项细则：五组两列排，组内名称和值挨着。 */
-.k4-map-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-5) var(--rd-space-7); }
-@container (max-width: 900px) { .k4-map-groups { grid-template-columns: minmax(0, 1fr); } }
-.k4-map-list { display: grid; gap: var(--rd-space-2); margin: 0; }
-.k4-map-row { display: grid; grid-template-columns: minmax(0, 220px) auto; gap: var(--rd-space-4); align-items: baseline; }
+/* 20 项细则：列由五组的外层定，组和行用 subgrid 跟上。名称列取最长的细则名（最宽 220，再长在列里折行），值紧跟、左对齐成一列（VS-65、亲密性）。
+   同一折叠里上下叠着的几组共用一列值；并排的左右两列各自对齐，窄时一列全部共用。 */
+.k4-map-groups { --k4-map-name-max: 220px; display: grid; grid-template-columns: fit-content(var(--k4-map-name-max)) minmax(0, 1fr) fit-content(var(--k4-map-name-max)) minmax(0, 1fr); gap: var(--rd-space-5) var(--rd-space-7); }
+@container (max-width: 900px) { .k4-map-groups { grid-template-columns: fit-content(var(--k4-map-name-max)) minmax(0, 1fr); } }
+.k4-map-groups > .rd-panel { grid-column: span 2; display: grid; grid-template-columns: subgrid; column-gap: var(--rd-space-4); align-content: start; }
+.k4-map-groups > .rd-panel > * { grid-column: 1 / -1; }
+.k4-map-list { display: grid; grid-template-columns: subgrid; gap: var(--rd-space-2) var(--rd-space-4); margin: 0; }
+.k4-map-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .k4-map-row dt { color: var(--rd-text-2); }
 .k4-map-row dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .k4-map-row b { font-weight: var(--rd-weight-semibold); }
@@ -529,8 +532,8 @@
   .k4-alerts th:nth-child(5), .k4-alerts td:nth-child(5) { width: 108px; }
   .k4-alerts th:nth-child(6), .k4-alerts td:nth-child(6) { width: 112px; }
 }
-.k4-facts { display: grid; gap: var(--rd-space-3); margin: 0; }
-.k4-facts > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: var(--rd-space-4); align-items: baseline; }
+.k4-facts { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-3) var(--rd-space-4); margin: 0; }  /* 名称列取这张卡最长的名称（最宽 112），值紧跟（VS-65） */
+.k4-facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .k4-facts dt { color: var(--rd-text-3); }
 .k4-facts dd { margin: 0; color: var(--rd-text); overflow-wrap: anywhere; }
 .k4-th { display: inline-flex; align-items: center; gap: 4px; }

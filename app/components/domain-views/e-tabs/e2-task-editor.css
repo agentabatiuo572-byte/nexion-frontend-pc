@@ -12,6 +12,6 @@
 .e2-editor-yours { margin-inline-start: var(--rd-space-2); }
 
 /* 被别人改过、读到最新后：别人改了哪几项，一项一行，名称弱、值强。 */
-.e2-editor-changes { display: grid; gap: var(--rd-space-1); margin: var(--rd-space-2) 0; padding: 0; list-style: none; }
-.e2-editor-changes > li { display: grid; grid-template-columns: 4em 1fr; gap: var(--rd-space-2); }
+.e2-editor-changes { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-2); margin: var(--rd-space-2) 0; padding: 0; list-style: none; }  /* 名称列取最长的名称，值紧跟（VS-65） */
+.e2-editor-changes > li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
 .e2-editor-changes > li > span:first-child { color: var(--rd-text-3); }
