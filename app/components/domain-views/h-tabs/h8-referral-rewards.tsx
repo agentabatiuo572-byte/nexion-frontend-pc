@@ -1259,7 +1259,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           ) : <p className="h8-muted">结算要由有邀请奖励结算权限的同事发起。</p>}
           {latest && <p className="h8-latest">{latest.legs === "INVITER"
             ? <>最近一次结算：新人 {latest.invitedUserId} 的邀请奖励，邀请人 {latest.inviterUserId} 得 {amountText(latest.inviterNex, rowInviterDecimals)} UVT</>
-            : <>最近一次结算：新人 {latest.invitedUserId}{latest.legs === "NEWCOMER" && " 的新人礼"}，{amountText(latest.newcomerUsdt, rowUsdtDecimals)} USDT + {amountText(latest.newcomerNex, rowUvtDecimals)} UVT{latest.inviterUserId === undefined ? "，没有邀请人" : latest.legs === "BOTH" ? `，邀请人 ${latest.inviterUserId} 得 ${amountText(latest.inviterNex, rowInviterDecimals)} UVT` : ""}</>}</p>}
+            : <>最近一次结算：新人 {latest.invitedUserId}{latest.legs === "NEWCOMER" && " 的新人礼"}，{amountText(latest.newcomerUsdt, rowUsdtDecimals)} USDT + {amountText(latest.newcomerNex, rowUvtDecimals)} UVT{latest.legs === "BOTH" ? `，邀请人 ${latest.inviterUserId} 得 ${amountText(latest.inviterNex, rowInviterDecimals)} UVT` : ""}</>}</p>}
         </div>
       </Panel>
 
@@ -1277,7 +1277,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               <Tr key={row.settlementNo ?? index}>
                 <Td><span className="h8-no" title={row.settlementNo}><span className="h8-no-head">{row.settlementNo?.slice(0, -8) ?? "—"}</span><span className="h8-no-tail">{row.settlementNo?.slice(-8)}</span></span></Td>
                 <Td>{row.invitedUserId ?? "—"}</Td>
-                <Td>{row.inviterUserId ?? <span className="h8-muted">没有邀请人</span>}</Td>
+                <Td>{row.inviterUserId ?? "—"}</Td>
                 <Td>{row.legs === "BOTH" ? "两笔" : row.legs === "NEWCOMER" ? "仅新人礼" : "仅邀请奖励"}</Td>
                 <Td align="right">{row.legs === "INVITER" ? "—" : <span className="h8-pair"><Amount value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span>}</Td>
                 <Td align="right">{row.legs === "NEWCOMER" ? "—" : <Amount value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} />}</Td>
