@@ -366,8 +366,8 @@ const STATUS_EXPLAIN: Record<string, string> = {
   CONFIRMED: "钱已到账，这笔已结束。",
   REVIEW_REJECTED: "审核已拒绝。确认钱没有打出去后手动退款。",
   ADDRESS_INVALID: "收款地址无效。确认钱没有打出去后手动退款。",
-  FAILED: "打款失败。钱有没有退回用户余额，以这笔的说明为准。",
-  TX_FAILED: "打款失败。钱有没有退回用户余额，以这笔的说明为准。",
+  FAILED: "打款失败。钱有没有退回用户余额，看下方打款渠道的核对结果。",
+  TX_FAILED: "打款失败。钱有没有退回用户余额，看下方打款渠道的核对结果。",
   TX_ORPHANED: "打款结果不明，要人工核对。不要重新放行。",
   REFUNDED: "钱已退回用户余额，这笔已结束。",
 };
