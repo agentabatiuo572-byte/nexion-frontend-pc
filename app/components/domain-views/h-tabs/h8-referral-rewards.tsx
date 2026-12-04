@@ -815,16 +815,13 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {targeted && giftSettlementNo && <Fact k="原结算号"><span data-mono>{giftSettlementNo}</span></Fact>}
         {/* 只解冻原礼包时，影响句已写清会怎样，这里不再说一遍（视觉 F5）。 */}
         {targeted && !amounts.releaseOnly && <Fact k="这次会怎样">{checked ? <KeepText text={checked.outcome} phrases={["还没结的奖励"]} /> : "批准执行时逐项核对；不符合就不发"}</Fact>}
-        {targeted ? null
-          : <>
-            {/* 结谁、结算顺序各一条（量尺 D9：一条 Fact 只放一件事）；理由框打开仍要露出来（D8）；每位金额、最多几位、谁来批不删。 */}
-            <Fact k="批准时结谁">按那时的名单（上次读取时 {countText(pendingNow)} 位）</Fact>
-            <Fact k="结算顺序">先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结</Fact>
-          </>}
+        {/* 「批准时按当时的名单」影响句已写，这里只给人数；结算顺序收进「批准后生效」的问号（量尺 D8：理由框打开即可见）。每位金额、最多几位、谁来批不删。 */}
+        {!targeted && <Fact k="等待结算">上次读取时 {countText(pendingNow)} 位</Fact>}
         {originalSummary ? <Fact k="原结算说明">{originalSummary}</Fact> : <>
           <Fact k={targeted ? "新人礼" : "每位新人"}>{amounts.newcomer}</Fact>
           <Fact k={targeted ? "邀请奖励" : "每位邀请人"}>{amounts.inviter}</Fact>
-          {!targeted && value && <Fact k="这一批最多发出">金额无法预估，{SETTLEMENT_INTERVAL_AMOUNT}</Fact>}
+          {/* 金额口径上面两行已写，这里只说合计（同一句不写第三遍）。 */}
+          {!targeted && value && <Fact k="这一批最多发出">金额无法预估</Fact>}
         </>}
         {!checked && <Fact k="会冻结的"><KeepText text="这次结新人礼时，注册时「新人礼首购解冻」开着的才先冻结" phrases={["「新人礼首购解冻」"]} /><Explain label="冻结后什么时候解冻" content="已有首笔实付订单且满足原解冻条件的，本次解冻；尚未首购的，首笔实付后还要满足原解冻条件。" /></Fact>}
         {/* 按这次实际会发生的写（复核 R03）：会冻结的新人礼先冻结；邀请奖励是 0 只记结算；金额只能按生效区间说时用条件句；正额直接入账的照旧。 */}
@@ -852,7 +849,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       : "结已开钱包、没被风控拦下、还有奖励没结的新人，有没有邀请人都算；只结过一笔的只发剩下那笔。不受到账时效限制。",
     effect: () => <><StatusTag tone="progress" filled explain={settlementReview().amounts.releaseOnly
       ? `${APPROVER}在「操作记录与审批」批准时复核，符合条件才解冻原礼包；奖励配置在这期间变了，要重新提交。`
-      : `这张申请由${APPROVER}在「操作记录与审批」批准后才执行；${targeted ? "批准时重查资格和剩余奖励" : "批准时按当时的名单及资格逐笔结算"}。奖励配置在这期间变了，要重新提交。`}>批准后生效</StatusTag><IrreversibleTag /></>,
+      : targeted ? `这张申请由${APPROVER}在「操作记录与审批」批准后才执行；批准时重查资格和剩余奖励。奖励配置在这期间变了，要重新提交。`
+        : <><p>{`这张申请由${APPROVER}在「操作记录与审批」批准后才执行；批准时按当时的名单及资格逐笔结算。奖励配置在这期间变了，要重新提交。`}</p>
+          <p>结算顺序：先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结。</p></>}>批准后生效</StatusTag><IrreversibleTag /></>,
     statedBrief: () => {
       const { amounts, originalSummary } = settlementReview();
       if (amounts.releaseOnly) return {
