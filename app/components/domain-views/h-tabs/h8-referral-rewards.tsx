@@ -848,7 +848,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     title: targeted ? "给指定新人结算" : "批量结算邀请奖励",
     detail: targeted
       ? "只结这位新人还没结的奖励，不受到账时效限制；不符合条件就不发，不会改发给别人。所有适用的奖励都已结清、礼包还冻结又已有首笔实付订单的，只复核原礼包，满足解冻条件才解冻。"
-      : "结已开钱包、没被风控拦下、还有奖励没结的新人，有没有邀请人都算；只结过一笔的只发剩下那笔。不受到账时效限制。",
+      : "结已开钱包、没被风控拦下、还有奖励没结的新人，有没有邀请人都算；只结过一笔的只结剩下那笔。不受到账时效限制。",
     effect: () => <><StatusTag tone="progress" filled explain={settlementReview().amounts.releaseOnly
       ? `${APPROVER}在「操作记录与审批」批准时复核，符合条件才解冻原礼包；奖励配置在这期间变了，要重新提交。`
       : targeted ? `这张申请由${APPROVER}在「操作记录与审批」批准后才执行；批准时重查资格和剩余奖励。奖励配置在这期间变了，要重新提交。`
