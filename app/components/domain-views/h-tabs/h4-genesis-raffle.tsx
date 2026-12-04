@@ -418,10 +418,10 @@ export default function H4GenesisRaffle({ ctx, readback, onApprovalCompleted, co
   const enableBlocked = !!base && (base.status === "PROCESSING" || base.status === "DRAWN" || base.totalEntries > 0);
   return <Panel id="h4l-raffle" title="创世抽奖" icon={Trophy} tone="role-4" sub={loading ? undefined : `最近 ${rows.length} 期`}
     explain={<><p>用户用创世抽奖券报名，到开奖时间系统自动开奖、发奖；这里没有人工开奖或补发。</p><p>从草稿开放报名要另一位超级管理员批准。还没人报名时可以关闭回草稿再改；有人报名后奖项和时间锁定。只显示最近 50 期。</p></>}
-    actions={<><Button disabledReason={loading ? "正在加载" : saving ? "正在保存" : draft ? "先关掉正在改的这一期" : undefined} onClick={() => void load()}>刷新</Button><Button icon={<Plus size={14} aria-hidden />} disabledReason={!write ? "没有修改创世抽奖的权限" : loading ? "正在加载" : saving ? "正在保存" : draft ? "先关掉正在改的这一期" : undefined} onClick={event => { const button = event.currentTarget; leave.attempt(() => void openRaffle(null, button)); }}>新建一期</Button></>}>
+    actions={<><Button disabledReason={loading ? "正在加载" : saving ? "正在保存" : draft ? "先关掉正在改的这一期" : undefined} onClick={() => void load()}>刷新</Button>{write && <Button icon={<Plus size={14} aria-hidden />} disabledReason={loading ? "正在加载" : saving ? "正在保存" : draft ? "先关掉正在改的这一期" : undefined} onClick={event => { const button = event.currentTarget; leave.attempt(() => void openRaffle(null, button)); }}>新建一期</Button>}</>}>
     {loading ? <BlockState state="loading" title="正在加载抽奖设置" />
       : readError ? <BlockState state="error" title="创世抽奖没有读到" detail={readError} onRetry={() => void load()} />
-      : !rows.length ? <BlockState state="empty" title="暂无抽奖轮次" detail="点右上角「新建一期」。" />
+      : !rows.length ? <BlockState state="empty" title="暂无抽奖轮次" detail={write ? "点右上角「新建一期」。" : undefined} />
       : <ol className="h4l-draws" aria-label="抽奖期，最新的在上">{rows.map(row => {
         const status = STATUS[row.status];
         return <li key={row.id} data-code={row.id} className="h4l-draw" data-state={row.status}>
@@ -429,7 +429,7 @@ export default function H4GenesisRaffle({ ctx, readback, onApprovalCompleted, co
           <div className="h4l-draw-body">
             <header className="h4-card-head">
               <div className="h4-card-title"><h3>{row.titleZh || row.titleEn || "中文名称未配置"}</h3><span className="h4-card-meta"><span className="h4-mono" title={row.id}>{row.id}</span></span></div>
-              <span className="h4l-tags"><StatusTag tone={status.tone} explain={status.explain}>{status.label}</StatusTag><Button size="sm" disabledReason={saving ? "正在保存" : draft ? "先关掉正在改的这一期" : undefined} onClick={event => { const button = event.currentTarget; leave.attempt(() => void openRaffle(row, button)); }}>{row.status === "DRAFT" || (row.status === "OPEN" && row.totalEntries === 0) ? "查看和修改" : "查看"}</Button></span>
+              <span className="h4l-tags"><StatusTag tone={status.tone} explain={status.explain}>{status.label}</StatusTag><Button size="sm" disabledReason={saving ? "正在保存" : draft ? "先关掉正在改的这一期" : undefined} onClick={event => { const button = event.currentTarget; leave.attempt(() => void openRaffle(row, button)); }}>{write && (row.status === "DRAFT" || (row.status === "OPEN" && row.totalEntries === 0)) ? "查看和修改" : "查看"}</Button></span>
             </header>
             <Steps label={`${row.titleZh || row.titleEn || row.id} 走到哪`} items={["草稿", "开放报名", "开奖处理中", "已开奖"].map((label, index) => ({ label, state: index < status.step ? "done" as const : index === status.step ? "current" as const : "todo" as const }))} />
             <dl className="h4l-facts">
@@ -446,9 +446,9 @@ export default function H4GenesisRaffle({ ctx, readback, onApprovalCompleted, co
     {!loading && rows.length > 0 && <p className="h4l-note">时间为北京时间</p>}
     <Drawer open={!!draft} onClose={dirty ? leave.askClose : close} keepOnControls={dirty} busy={saving} title={base ? "这一期的配置" : "新建一期抽奖"} sub={base ? base.id : undefined} icon={Trophy} tone="role-4"
       explain="保存前先在这里填完整：三语名称、时间和奖项。没保存的改动，关闭时会先问。"
-      footer={<Decision note={!write ? "没有修改创世抽奖的权限" : saveBlocked ? (base?.status === "OPEN" ? "已有人报名：奖项和时间锁定，也不能关闭" : "已开奖或正在开奖，只能查看") : undefined}
+      footer={<Decision note={!write ? undefined : saveBlocked ? (base?.status === "OPEN" ? "已有人报名：奖项和时间锁定，也不能关闭" : "已开奖或正在开奖，只能查看") : undefined}
         others={<Button disabled={saving} onClick={leave.askClose}>取消</Button>}
-        primary={<Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button>} />}>
+        primary={write ? <Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button> : undefined} />}>
       {draft && <div className="h4-dialog-body">
         {review && <H4ConflictCompare groups={compareGroups} sections={prizeSections} mergeDisabledReason={mergeBlockedReason} onMerge={mergeConflict} />}
         {merged > 0 && <Notice tone="neutral" title="已合并，还没保存" action={<Button size="sm" variant="ghost" onClick={() => setMerged(0)}>知道了</Button>}>{`表单是最新的这一期，放回了你改的 ${merged} 项。核对后点「${saveLabel}」。`}</Notice>}
