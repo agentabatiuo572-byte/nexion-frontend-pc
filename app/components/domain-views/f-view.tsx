@@ -1042,7 +1042,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (spec.sourceDomain === "F1") {
       const current = useAdminAuth.getState().session;
       if (!current || current.adminId !== session?.adminId) throw new Error("ADMIN_PERMISSION_DENIED");
-      if (!f1Overview || f1Loading || f1Error || slot === "f-vrank-bootstrap:current" && f1Overview.rows.length !== 0) throw new Error("会员等级读取失败，请重试后再操作。");
+      if (!f1Overview || f1Loading || f1Error || slot === "f-vrank-bootstrap:current" && f1Overview.rows.length !== 0) throw new Error("会员等级读取失败，请刷新后再操作。");
       try {
         await sendF1Proposal(current.adminId, slot, spec, continuation.current);
         setToast("已提交，等待审批后执行");
