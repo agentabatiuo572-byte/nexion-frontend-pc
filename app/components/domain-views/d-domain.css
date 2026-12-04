@@ -180,6 +180,8 @@
 /* 提现单抽屉 */
 .d2-history { display: flex; flex-direction: column; gap: var(--rd-space-4); }
 .d2-history .rd-note { margin-bottom: var(--rd-space-1); }
+.d2-note-line { display: block; }  /* 底部说明的第二句另起一行（随账户冻结单：去哪解除一行，没有能用的操作一行） */
+.d2-nowrap { white-space: nowrap; }  /* 跨页链接不拆成两行 */
 .d2-raw { display: block; margin-top: var(--rd-space-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 /* 查证入口是文字链，不是术语：实线下划线，和「查看全部」一条左边线（VS-06）。 */
 .d2-raw .rd-explain[data-term] { border-bottom: 0; color: var(--rd-text-2); text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; cursor: pointer; }

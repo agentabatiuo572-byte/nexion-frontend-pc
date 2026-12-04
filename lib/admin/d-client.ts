@@ -414,9 +414,24 @@ export interface D2Withdrawal {
   k4BandHighMin: number | null;
   k4AutoEscalateScore: number | null;
   k3RiskRoute: string;
+  /** B233 目标契约，待后端：这笔按单子本身能做的动作（现有动作码和 CLOSE、REFUND_CLOSE）。有这个键时（含空数组）替代页面自己的判断；没有这个键时页面沿用旧判断，新动作不显示。 */
+  allowedActions?: string[];
+  /** B233 目标契约，待后端：还在「要处理」却缺少离开它的动作时的原因码（八个码之一），其余为 null。 */
+  actionBlockedReason?: string | null;
+  /** B233 目标契约，待后端：本轮打款方失败、钱已自动退回时为 true，结束本单后保持 true。 */
+  fundsReturned?: boolean;
+  /** B233 目标契约，待后端：这笔当前是否被账户冻结接管（随账户冻结）。 */
+  frozenByAccount?: boolean;
+  /** B233 目标契约，待后端：随账户冻结的来源 C2、K1_CLUSTER、DEPOSIT_INCIDENT、UNKNOWN；不是接管的为 null。 */
+  frozenSource?: string | null;
+  /** B233 目标契约，待后端：frozenSource 是 DEPOSIT_INCIDENT 时为 REORG_INVESTIGATING 或 PROVIDER_CONFLICT_HOLD，其余为 null。 */
+  depositIncidentKind?: string | null;
 }
 
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
+export type D2CloseAction = "CLOSE" | "REFUND_CLOSE";
+export type D2SingleReviewAction = D2ReviewAction | D2CloseAction;
+export const D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION = "IDEMPOTENCY_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION";
 
 export interface D2ReviewInput {
   reason: string;
@@ -1202,7 +1217,10 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     // 🔴 运营看到的话术必须与命令号去留同口径(2026-08-06 第三轮验收 P1-6)。
     //   先前只认 unknown 头:5xx 时命令号已经保住了,提示却仍说「失败」——运营据此重勾一批重试,
     //   而 D2 批量的指纹含 ids,换一批 ids 就是新指纹新号,已放行的那部分会**重复放行**。
-    if (commandKey && (isIdempotencyOutcomeOpen(result?.message)
+    // D2 审核由页面区分新键被占用拒绝和旧键回放被拒；保留此码供它判断。
+    const d2TargetRefusal = base === "finance" && method === "POST" && /^\/withdrawals\/(?:batch|[^/]+\/review)$/.test(path)
+      && response.status === 409 && result?.message === D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION;
+    if (commandKey && ((!d2TargetRefusal && isIdempotencyOutcomeOpen(result?.message))
       || response.headers.get("X-Nexion-Upstream-Outcome")?.toLowerCase() === "unknown"
       || outcomeStaysUnknown(response.status, result?.code))) {
       throw new DOutcomeUnknownError(commandKey);
@@ -1316,9 +1334,7 @@ function d1Array(value: unknown, field: string): unknown[] {
 
 function d2Number(value: unknown, field: string): number {
   const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
-  if (!Number.isFinite(parsed)) {
-    throw new Error(formatAdminApiError("D2_RESPONSE_INVALID", `D2_RESPONSE_INVALID:${field}`));
-  }
+  if (!Number.isFinite(parsed)) d2Invalid(field);
   return parsed;
 }
 
@@ -1329,13 +1345,14 @@ function d2NullableNumber(value: unknown, field = "riskScore"): number | null {
 function d2RoutingPriority(value: unknown): D2Withdrawal["routingPriority"] {
   const priority = String(value ?? "").trim().toUpperCase();
   if (!["ESCALATED", "HIGH", "NORMAL", "LOW", "UNAVAILABLE"].includes(priority)) {
-    throw new Error(formatAdminApiError("D2_RESPONSE_INVALID", "D2_RESPONSE_INVALID:routingPriority"));
+    d2Invalid("routingPriority");
   }
   return priority as D2Withdrawal["routingPriority"];
 }
 
 function d2Invalid(field: string): never {
-  throw new Error(formatAdminApiError("D2_RESPONSE_INVALID", `D2_RESPONSE_INVALID:${field}`));
+  const backendMessage = "D2_RESPONSE_INVALID";
+  throw Object.assign(new Error(formatAdminApiError(backendMessage, `${backendMessage}:${field}`)), { backendMessage });
 }
 
 function d2Object(value: unknown, field: string): Record<string, unknown> {
@@ -1950,6 +1967,22 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     result.supportAdvisorName = supportAdvisorName === null ? null : d2String(supportAdvisorName, "withdrawal.supportAdvisorName", true);
     result.supportAdvisorAccount = supportAdvisorAccount === null ? null : d2String(supportAdvisorAccount, "withdrawal.supportAdvisorAccount", true);
   }
+  // B233 目标契约，待后端：有这个键才带上，没有时保持缺省，页面按旧逻辑走。值按字符串收，新码不让整页读取失败。
+  if (Object.hasOwn(row, "allowedActions")) {
+    if (!Array.isArray(row.allowedActions)) d2Invalid("withdrawal.allowedActions");
+    result.allowedActions = row.allowedActions.map((action, index) => d2String(action, `withdrawal.allowedActions[${index}]`));
+  }
+  if (Object.hasOwn(row, "actionBlockedReason")) result.actionBlockedReason = row.actionBlockedReason === null ? null : d2String(row.actionBlockedReason, "withdrawal.actionBlockedReason");
+  if (Object.hasOwn(row, "fundsReturned")) {
+    if (typeof row.fundsReturned !== "boolean") d2Invalid("withdrawal.fundsReturned");
+    result.fundsReturned = row.fundsReturned;
+  }
+  if (Object.hasOwn(row, "frozenByAccount")) {
+    if (typeof row.frozenByAccount !== "boolean") d2Invalid("withdrawal.frozenByAccount");
+    result.frozenByAccount = row.frozenByAccount;
+  }
+  if (Object.hasOwn(row, "frozenSource")) result.frozenSource = row.frozenSource === null ? null : d2String(row.frozenSource, "withdrawal.frozenSource");
+  if (Object.hasOwn(row, "depositIncidentKind")) result.depositIncidentKind = row.depositIncidentKind === null ? null : d2String(row.depositIncidentKind, "withdrawal.depositIncidentKind");
   if (result.riskScore !== null && (result.riskScore < 0 || result.riskScore > 100)) {
     d2Invalid("withdrawal.financialInvariants");
   }
@@ -2847,6 +2880,7 @@ export async function fetchD2WithdrawalDetail(withdrawalNo: string) {
 
 export interface D2CregisPayout {
   withdrawalNo: string; source: string | null; providerCid: string | null; state: string; canRecover: boolean;
+  lateReceiptConflict: { eventNo: string; providerStatus: number; txid: string | null; receivedAt: string } | null;
 }
 
 function d2CregisCid(value: unknown): string {
@@ -2855,15 +2889,33 @@ function d2CregisCid(value: unknown): string {
   return value;
 }
 
+function d2CregisProviderStatus(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 7) d2Invalid(field);
+  return value;
+}
+
 export async function fetchD2CregisPayout(withdrawalNo: string): Promise<D2CregisPayout> {
   const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/cregis`), "cregisPayout");
   if (row.withdrawalNo !== withdrawalNo || typeof row.canRecover !== "boolean"
       || !(row.source === null || typeof row.source === "string")) d2Invalid("cregisIdentity");
   if (row.source !== null && !["provider", "mock", "dev-simulator", "hdpay"].includes(String(row.source))) d2Invalid("cregisSource");
-  if (row.canRecover && (row.source !== "provider" || row.state !== "TX_ORPHANED")) d2Invalid("cregisCapability");
+  if (row.canRecover && (row.source !== "provider" || (row.state !== "TX_ORPHANED" && row.state !== "DEAD"))) d2Invalid("cregisCapability");
+  const providerCid = row.providerCid === null ? null : d2CregisCid(row.providerCid);
+  let lateReceiptConflict: D2CregisPayout["lateReceiptConflict"] = null;
+  if (row.lateReceiptConflict != null) {
+    const conflict = d2Object(row.lateReceiptConflict, "lateReceiptConflict");
+    const receivedAt = d2String(conflict.receivedAt, "lateReceiptConflict.receivedAt");
+    if (row.state !== "REFUNDED" || row.source !== "provider" || !providerCid
+        || !Number.isFinite(parseBusinessTime(receivedAt))) d2Invalid("lateReceiptConflict");
+    lateReceiptConflict = {
+      eventNo: d2String(conflict.eventNo, "lateReceiptConflict.eventNo"),
+      providerStatus: d2CregisProviderStatus(conflict.providerStatus, "lateReceiptConflict.providerStatus"),
+      txid: conflict.txid == null ? null : d2String(conflict.txid, "lateReceiptConflict.txid"),
+      receivedAt,
+    };
+  }
   return { withdrawalNo, source: row.source === null ? null : d2String(row.source, "cregisSource"),
-    providerCid: row.providerCid === null ? null : d2CregisCid(row.providerCid),
-    state: d2String(row.state, "cregisState"), canRecover: row.canRecover };
+    providerCid, state: d2String(row.state, "cregisState"), canRecover: row.canRecover, lateReceiptConflict };
 }
 
 export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: string, reason: string, idempotencyKey: string) {
@@ -2878,9 +2930,12 @@ export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: s
   });
   try {
     const row = d2Object(response, "cregisRecovery");
+    const state = d2String(row.state, "cregisState");
     if (row.withdrawalNo !== withdrawalNo || d2CregisCid(row.providerCid) !== providerCid
-        || !["SENT", "CONFIRMED", "FAILED"].includes(String(row.state))) d2Invalid("cregisRecoveryIdentity");
-    return { withdrawalNo, providerCid, state: d2String(row.state, "cregisState") };
+        || !["SENT", "CONFIRMED", "FAILED", "TX_ORPHANED", "REFUNDED"].includes(state)) d2Invalid("cregisRecoveryIdentity");
+    const observedProviderStatus = state === "REFUNDED"
+      ? d2CregisProviderStatus(row.observedProviderStatus, "cregisRecovery.observedProviderStatus") : null;
+    return { withdrawalNo, providerCid, state, observedProviderStatus };
   } catch {
     throw new DOutcomeUnknownError(idempotencyKey);
   }
@@ -2891,6 +2946,8 @@ export interface D2BankPayout {
   bankName: string; maskedAccount: string; amountVnd: number; rateVnd: number; feeUsdt: number; netUsdt: number;
   beneficiaryEligibility: BankBeneficiaryEligibility | null;
   settlementEvidence: BankSettlementEvidence | null;
+  canRequery: boolean;
+  latePayoutConflict: { evidenceRef: string; checkedAt: string; providerOrderId: string; amountVnd: number; reportedStatus: "CONFIRMED" } | null;
 }
 export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPayout> {
   const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/bank`), "bankPayout");
@@ -2903,8 +2960,23 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   const version = d2Number(row.version, "bankVersion");
   const state = d2String(row.state, "bankState");
   if (!Number.isSafeInteger(version) || version < 0 || !["READY", "DISPATCHING", "PENDING", "PAID", "FAILED", "MANUAL_REVIEW"].includes(state)) d2Invalid("bankState");
+  if (row.canRequery !== undefined && typeof row.canRequery !== "boolean") d2Invalid("bankCanRequery");
+  const providerOrderId = row.providerOrderId == null ? null : d2String(row.providerOrderId, "providerOrderId");
+  let latePayoutConflict: D2BankPayout["latePayoutConflict"] = null;
+  if (row.latePayoutConflict != null) {
+    const conflict = d2Object(row.latePayoutConflict, "latePayoutConflict");
+    const checkedAt = d2String(conflict.checkedAt, "latePayoutConflict.checkedAt");
+    const conflictOrderId = d2String(conflict.providerOrderId, "latePayoutConflict.providerOrderId");
+    const conflictAmount = d2Number(conflict.amountVnd, "latePayoutConflict.amountVnd");
+    if (conflictOrderId !== providerOrderId || conflictAmount !== amountVnd || conflict.reportedStatus !== "CONFIRMED"
+        || !Number.isFinite(parseBusinessTime(checkedAt))) d2Invalid("latePayoutConflict");
+    latePayoutConflict = {
+      evidenceRef: d2String(conflict.evidenceRef, "latePayoutConflict.evidenceRef"),
+      checkedAt, providerOrderId: conflictOrderId, amountVnd: conflictAmount, reportedStatus: conflict.reportedStatus,
+    };
+  }
   return { withdrawalNo, state, version,
-    providerOrderId: row.providerOrderId == null ? null : d2String(row.providerOrderId, "providerOrderId"),
+    providerOrderId, canRequery: row.canRequery === true, latePayoutConflict,
     providerStatus: d2NullableNumber(row.providerStatus), lastError: row.lastError == null ? null : d2String(row.lastError, "bankError"),
     bankName: d2String(quote.bankName, "bankName"), maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
     amountVnd, rateVnd, feeUsdt, netUsdt,
@@ -2948,7 +3020,7 @@ export async function simulateD2CooldownExpiry(
 
 export async function reviewD2Withdrawal(
   withdrawalNo: string,
-  action: D2ReviewAction,
+  action: D2SingleReviewAction,
   input: D2ReviewInput,
   operator: string,
   idempotencyKey: string,
@@ -2958,7 +3030,12 @@ export async function reviewD2Withdrawal(
     body: JSON.stringify({ action, operator, ...input }),
     idempotencyKey,
   });
-  return readWriteResult(idempotencyKey, () => normalizeWithdrawal(response));
+  return readWriteResult(idempotencyKey, () => {
+    const row = normalizeWithdrawal(response);
+    if ((action === "CLOSE" || action === "REFUND_CLOSE")
+      && (row.withdrawalNo !== withdrawalNo || row.status !== "REFUNDED")) d2Invalid("withdrawal.closeResult");
+    return row;
+  });
 }
 
 export async function updateD1TopupChannelMax(channelCode: string, numericValue: number, expectedValue: number, reason: string, operator: string) {

@@ -2016,6 +2016,14 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   WITHDRAWAL_REFUND_ORDER_MISMATCH: "退款的用户或金额和原提现单对不上，本次没有退款。请联系值班人员核对账单。",
   WITHDRAWAL_PENDING_FUNDS_INCONSISTENT: "这笔提现的冻结资金和账面对不上，本次没有退款。请联系值班人员核对账单。",
   D2_REJECT_REFUND_STATE_CONFLICT: "拒绝退款的状态更新发生冲突，不能确认处理结果。请到提现详情和操作记录核对原操作，不要再退一次款。",
+  ERC20_CONFIRMATION_LOST: "这笔 ERC20 提现丢失了链上确认，继续冻结并占提现额度。请核对链上结果。",
+  PAYOUT_EVIDENCE_CONFLICT: "打款结果的证据对不上，本次没有结束。请到提现详情核对原打款单。",
+  CREGIS_CID_MISSING: "这笔已交给 Cregis，但没有打款单号，本次没有结束。请到 Cregis 找原单号核对。",
+  BANK_MANUAL_REVIEW: "银行打款需人工核查，本次没有结束。请在提现详情查询银行打款结果。",
+  WAITING_CREGIS_RESULT: "Cregis 打款结果未定，本次没有结束。请到提现详情查看核对进度。",
+  WAITING_BANK_RESULT: "银行打款结果未定，本次没有结束。请到提现详情查看核对进度。",
+  AUTO_REFUND_UNPROVEN: "找不到自动退回的凭证，本次没有结束。请联系值班人员核对资金凭证。",
+  RESERVATION_UNPROVEN: "这笔冻结的提现金额核对不上，本次没有退款。请联系值班人员核对资金凭证。",
   LARGE_AMOUNT_REQUIRES_SINGLE_MANUAL_REVIEW: "这笔达到提现强审门槛，不能批量放行。请由财务主管打开单笔详情，核对收款地址、风险和覆盖率后处理。",
   HDPAY_PAYOUT_RETURNED: "打款方已退回这笔打款。请核对原单结算和用户退款记录，不要重新放行或重复退款。",
   HDPAY_PAYOUT_FAILED: "打款方报告打款失败。请核对原单结算和用户退款记录，不要重新放行或重复退款。",
@@ -4167,6 +4175,7 @@ const ADMIN_READ_ERROR_MESSAGES: Record<string, string> = {
   CONTENT_ROUTE_NOT_FOUND: "这个入口暂时读不到内容，请联系值班人员。",
   CONTENT_BACKEND_UNAVAILABLE: SERVICE_DOWN_READ,
   PLATFORM_BACKEND_TIMEOUT: SERVICE_DOWN_READ,
+  D2_RESPONSE_INVALID: "收到的数据不完整，已停止显示。",
   H3_RESPONSE_INVALID: "用户任务数据格式不对，没读到，请重试。",
   H4_RESPONSE_INVALID: "收到的活动数据不完整，已停止显示。请重试。",
   G7_RESPONSE_INVALID: "收到的锁定计划数据不完整，已停止显示。请重试。",
@@ -4204,6 +4213,9 @@ export function displayAdminReadError(error: unknown): string {
   if (error instanceof Error && error.name === "A2ProposalReceiptIncompleteError") {
     return "审批记录没读全，请稍后再查。";
   }
+  if (error instanceof Error && "backendMessage" in error && error.backendMessage === "D2_RESPONSE_INVALID") {
+    return ADMIN_READ_ERROR_MESSAGES.D2_RESPONSE_INVALID;
+  }
   const shown = displayAdminError(error);
   const readMessage = READ_ERRORS_BY_WRITE_MESSAGE.get(shown);
   if (readMessage) return readMessage;
@@ -4215,7 +4227,7 @@ export function displayAdminReadError(error: unknown): string {
     return SERVICE_DOWN_READ;
   }
   // 通用兜底「操作失败」对读取不贴切（ISSUES 773）：读取只说没读到。
-  if (shown === NEUTRAL_DISPLAY_FALLBACK) return "没有读到数据，请稍后重试；一直读不到请联系值班人员。";
+  if (shown === NEUTRAL_DISPLAY_FALLBACK || shown === UNMAPPED_ADMIN_ERROR_TEXT) return "没有读到数据，请稍后重试；一直读不到请联系值班人员。";
   // 读接口断网只是没读到，不是「结果未知」（visual-1 第 15 条）：按 l-client 给的错误类型认，不看句子。
   if (error instanceof Error && error.name === "LNetworkInterruptedError") return "网络连接失败，没有读到数据，请检查网络后重试。";
   return shown === NETWORK_FAILED_WRITE ? "网络连接失败，请检查网络后重试。" : shown;

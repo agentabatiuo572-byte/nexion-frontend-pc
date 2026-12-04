@@ -184,7 +184,7 @@ function RecoveryRow({ row, zoned }: { row: FundRecoveryRow; zoned: boolean }) {
 }
 
 /** 查到了结果、记录还留着（还要重试或核查结案）的几档：标题里叫「还没结案」。 */
-const OPEN_LABELS = ["后台拒绝", "已处理", "记为失败"];
+const OPEN_LABELS = ["后台拒绝", "已处理", "记为失败", "待核对"];
 
 /** 一个面板列出这页所有结果未知的操作；默认露三条，其余点开。 */
 /** 查到整批的逐笔结果、记录解除后的一句：只写有的几组；一笔都没成功时不说「已执行」。 */
@@ -196,6 +196,7 @@ function batchSettledText(batch: FundCommandBatch) {
 /** 查到结果、记录解除后的一句；页面用轻提示（toast）说时也用它。 */
 export function settledText(item: Pick<FundSettled, "status" | "proposal" | "proposalConclusion" | "batch">) {
   if (item.status === "CONFIRMED_REJECTED") return SETTLED_REJECTED;
+  if (item.status === "FAILED") return "已查到原操作失败，记录已解除。再次处理时请重新确认。";
   if (item.status === "CONFIRMED_NOT_EXECUTED") return "核查确认没有执行，记录已解除，可以重新发起。";
   // 核查确认的整批不看逐笔：受控结论不要求逐笔齐全，残缺的逐笔不当成这批的结果。
   if (item.batch && item.status !== "CONFIRMED_SUCCEEDED") return batchSettledText(item.batch);

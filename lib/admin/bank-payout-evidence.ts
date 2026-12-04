@@ -76,8 +76,9 @@ export function parseBankSettlement(value: unknown): BankSettlementEvidence | nu
 export const bankEvidenceLabels = {
   unconfirmed: "尚无结算证据", paid: "已到账", refunded: "已退回余额", review_required: "结果待核实",
 } as const;
+/** 银行到账时间按越南时间（UTC+7，没有夏令时）写到分钟 YYYY-MM-DD HH:mm，不用浏览器语言格式（05 TX-25、TX-26）。 */
 export function bankEvidenceTime(value: string | null): string {
   if (!value) return "尚无记录";
-  return new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "medium" })
-    .format(new Date(date(value)!)) + "（越南时间）";
+  const vietnam = new Date(Date.parse(date(value)!) + 7 * 60 * 60 * 1000).toISOString();
+  return `${vietnam.slice(0, 10)} ${vietnam.slice(11, 16)}（越南时间）`;
 }
