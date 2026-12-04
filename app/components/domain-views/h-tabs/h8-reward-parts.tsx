@@ -91,7 +91,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
           <span className="h8-flow-title">结算
             <Explain label="结算怎么发生" content={<>
               {/* 整条自动规则只在「自动结算」一项的问号里，这里只写现在的状态（DT-12）。 */}
-              <p>{auto === "on" ? "自动结算开着：每一笔到了到账时效系统自动发，预计约 10 分钟一轮；规则看「自动结算」和两项到账时效的问号。"
+              <p>{auto === "on" ? "自动结算开着：到了到账时效、仍符合条件的，系统自动发。"
                 : auto === "paused" ? "自动结算开着，最近一轮兑付覆盖率不够或拿不到，没发完；下一轮会重查，够了才接着发。"
                   : auto === "disabled" ? "自动结算开着，但奖励已停用，停用期间不发。"
                   : auto === "off-disabled" ? "奖励已停用：停用期间不发，也不能提交手动结算。"
@@ -109,12 +109,12 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
           <span className="h8-flow-title">到用户手里
             <Explain label="已结算为什么还没拿到" content={<>
               <p>已结算不等于新人已经拿到可以提现的钱。</p>
-              <p>注册时被标了首购冻结的，新人礼先冻结，等这位新人完成第一笔金额大于 0 的实付订单才解冻，仍受发放方式和覆盖率条件约束；奖励关了以后也会解冻。</p>
+              <p>注册时「新人礼首购解冻」开着的，新人礼先冻结，等这位新人完成首笔实付订单才解冻，仍受发放方式和覆盖率条件约束；奖励关了以后也会解冻。</p>
               <p>不冻结的和解冻后的，按收益规则分到可提现、待审核或锁定。邀请人那一份同时进邀请人钱包。两边都记进资金账本。</p>
             </>} />
           </span>
           <span className="h8-flow-lanes">
-            <span>首购冻结的：先冻结 → 首笔实付后，满足条件才解冻</span>
+            <span>注册时「新人礼首购解冻」开着的：先冻结 → 首笔实付后，满足条件才解冻</span>
             <span>其余：进钱包，按收益规则分可提现、待审核或锁定</span>
           </span>
         </div>

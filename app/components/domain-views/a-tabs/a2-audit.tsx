@@ -550,7 +550,7 @@ function coverageFacts(w: { operationCode?: string | null; obj?: string; after?:
   if (checksH8TimingCoverage(w)) {
     const autoSettle = enablesAutoSettle(w);
     return {
-      lead: autoSettle ? "开启后系统自动发奖励，不再逐批审批" : "还没发的那一笔会提前尝试发放，金额不变",
+      lead: autoSettle ? "开启后系统自动发奖励，不再逐批审批" : `还没发的${w.action === "缩短新人礼到账时效" ? "新人礼" : "邀请奖励"}会提前尝试发放，金额不变`,
       check: `批准时先查兑付覆盖率：低于红线这张单驳回，${autoSettle ? "自动结算仍关闭" : "沿用原时效"}；暂时拿不到就不改，审批单留着待审批。`,
     };
   }
