@@ -13,7 +13,7 @@ import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, Histo
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import {
-  BatchBar, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
+  BatchBar, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Change, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, Stat, StatBand, StatusTag, Table, Timeline,
   TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type SegmentItem, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
@@ -415,20 +415,16 @@ function statusExplainOf(row: D2Withdrawal) {
   return (row.chain === "BANK-VND" && BANK_STATUS_EXPLAIN[status]) || STATUS_EXPLAIN[status];
 }
 /** 随账户冻结（B233）：这里不能解冻，也不会到复查时间自动回待审核。 */
-const ACCOUNT_FROZEN_EXPLAIN = "随账户冻结，不会打款。这里不能解冻，按冻结来源到对应页面解除。";
+const ACCOUNT_FROZEN_EXPLAIN = "账户被冻结，这笔提现一起冻结。这里不能解冻，按冻结来源到对应页面解除。";
 /** 冻结来源的叫法和「账户操作」页一致。 */
 const FROZEN_SOURCE_LABEL: Record<string, string> = { C2: "账户操作页冻结", K1_CLUSTER: "多账户风险排查冻结", DEPOSIT_INCIDENT: "USDT 充值异常" };
-const DEPOSIT_INCIDENT_CAUSE: Record<string, string> = {
-  REORG_INVESTIGATING: "账户因 USDT 充值疑似被链上回滚冻结",
-  PROVIDER_CONFLICT_HOLD: "账户因 USDT 充值和 Cregis 记录对不上冻结",
-};
 /** 随账户冻结的单去哪解除（B233 D 节第 11 条）。目标页能不能进由页面判断，进不了只写页名（CP-30）。 */
 function accountFrozenGuide(row: D2Withdrawal): { text: string; to?: { path: string; authority: string; href: string; label: string } } {
   if (row.frozenSource === "C2") return { text: "到「账户操作」解除这个账户的冻结。", to: { path: "/users/actions", authority: "user_c2_read", href: `/users/actions?userCode=${encodeURIComponent(row.userNo)}`, label: "去账户操作 →" } };
   if (row.frozenSource === "K1_CLUSTER") return { text: "到「多账户风险排查」解除这个账户组的冻结。", to: { path: "/risk/multi-account", authority: "risk_k1_read", href: "/risk/multi-account", label: "去多账户风险排查 →" } };
   if (row.frozenSource === "DEPOSIT_INCIDENT") return {
-    text: `${DEPOSIT_INCIDENT_CAUSE[row.depositIncidentKind ?? ""] ?? "账户因 USDT 充值异常冻结"}，处理完后在「充值与收款对账」提交解冻，另一位管理员复核后解除。`,
-    to: { path: "/finance/recon", authority: "finance_d1_read", href: "/finance/recon", label: "去充值与收款对账 →" },
+    text: "到「充值与收款对账」的「USDT 充值 › 异常处理」，处理完这次异常后提交解冻，另一位管理员复核后解除。",
+    to: { path: "/finance/recon", authority: "finance_d1_read", href: "/finance/recon?tab=usdt&sub=exceptions", label: "去充值与收款对账 →" },
   };
   return { text: "冻结来源没能确认，联系值班人员核对。" };
 }
@@ -501,11 +497,11 @@ const D2_BRANCHES: { from: string[]; trigger: string; to: string[]; note: string
   { from: ["REVIEW_PENDING", "REVIEW_PASSED", "PROCESSING"], trigger: "点「冻结」", to: ["FROZEN"], note: "打款前都可以冻结" },
   { from: ["FROZEN"], trigger: "点「解冻」", to: ["REVIEW_PENDING"], note: "回到待审核重新决定。随账户冻结的单这里不能解冻，按冻结来源到对应页面解除" },
   { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "有复查时间的冻结单到期自动回到待审核；随账户冻结的单不会" },
-  { from: ["FROZEN"], trigger: "点「退款并结束」", to: ["REFUNDED"], note: "还没交给打款方的冻结单，申请金额和 UVT 抵扣全额退回用户余额，不再打款" },
+  { from: ["FROZEN"], trigger: "点「退款并结束」", to: ["REFUNDED"], note: "只用于还没交给打款方、钱的预留核对得上的冻结单：申请金额和 UVT 抵扣全额退回用户余额，不再打款" },
   { from: ["REVIEW_PENDING"], trigger: "点「拒绝并退款」", to: ["REFUNDED"], note: "要选拒绝原因分类，申请金额全额退回用户余额" },
   { from: ["SENT"], trigger: "收到打款结果", to: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], note: "按银行或链上的结果处理，结果不明时继续核对" },
   { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅 USDT 历史遗留记录；提交前先确认钱没有打出去。银行单拒绝时已同时退款" },
-  { from: ["TX_FAILED"], trigger: "点「结束本单」", to: ["REFUNDED"], note: "打款方证实失败、钱已自动退回用户余额的单（USDT 和银行卡），不动钱，结束后不再打款" },
+  { from: ["TX_FAILED"], trigger: "点「结束本单」", to: ["REFUNDED"], note: "只用于打款方证实失败、钱已自动退回用户余额的单（USDT 和银行卡）：不动钱，结束后不再打款" },
   { from: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], trigger: "手动退款", to: ["REFUNDED"], note: "只用于没有自动退回记录的旧单，银行单和交给 Cregis 打款的单不给；ERC20 丢失链上确认时冻结并继续占额度，禁止退款；提交前先确认钱没有打出去" },
 ];
 
@@ -1039,7 +1035,8 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
   const close = action === "CLOSE";
   return (
     <Facts>
-      <Fact k={close ? "已退回金额" : "退回金额"} lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
+      {close ? <Fact k="这笔提现" lead>打款失败，钱已退回</Fact> : <Fact k="退回金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>}
+      {close && <Fact k="已退回金额">{amountText(row.amount)} {row.asset}</Fact>}
       <Fact k={close ? "已退回 UVT 抵扣" : "退回的 UVT 抵扣"}>{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
       <Fact k="钱的去向">{close ? "已在用户余额里，这次不动钱"
         : row.userStatus.toUpperCase() === "ACTIVE" ? "退回用户余额" : `退回用户余额；账户${userStatusLabel(row.userStatus)}，钱留在余额里随账户处置`}</Fact>
@@ -1518,7 +1515,23 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (current && (stateChanged || actionsChanged)) {
         const state = withdrawalLabel(current);
         const note = `这笔现在是「${state}」，这次${actionLabel(action)}没有执行。关闭后按最新状态处理。`;
-        openActionConfirm({ ...requestFor(current), detail: `当前 ${state}；账户 ${userStatusLabel(current.userStatus)}。`, blockedReason: note });
+        const latestBlock = current.actionBlockedReason ? blockedReasonText(current, current.actionBlockedReason) : undefined;
+        // 冲突后框里只留读回的最新情况：不写生效标签和打开时的影响，事实栏先写状态变化（OP-97、VS-102、DT-12）。
+        openActionConfirm({
+          ...requestFor(current),
+          detail: `当前 ${state}；账户 ${userStatusLabel(current.userStatus)}。`,
+          blockedReason: note,
+          effect: undefined,
+          completionCopy: undefined,
+          statedBrief: { impact: "这次没有动钱，下面是读回的最新情况。", check: "按最新状态和说明重新判断。" },
+          facts: <Facts>
+            <Fact k="状态">{stateChanged ? <Change from={withdrawalLabel(row)} to={state} settled /> : state}</Fact>
+            <Fact k="提现单"><span data-mono>{current.withdrawalNo}</span></Fact>
+            <Fact k="用户">{operatorNicknameText(current.nickname)} {current.userNo}</Fact>
+            <Fact k="金额">{amountText(current.amount)} {current.asset}</Fact>
+            {latestBlock ? <Fact k="不能结束">{latestBlock.why}</Fact> : <Fact k="最新说明">{lifecycleSummary(current)}</Fact>}
+          </Facts>,
+        });
         return;
       }
       const stale = isCloseAction(action) ? (!writesRef.current ? "列表读取失败，已暂停操作，请先重试" : undefined) : staleBlock(action);
@@ -2183,7 +2196,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
           : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
   const b233Refunded = shown?.status === "REFUNDED" && (b233Actions || shown.fundsReturned !== undefined);
-  const stateNote = !shown ? "" : b233Refunded ? statusExplainOf(shown) : failed || erc20Blocked ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给 HDPay，按 HDPay 查到的结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
+  const stateNote = !shown ? "" : b233Refunded ? statusExplainOf(shown) : failed || erc20Blocked || accountFrozen ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给 HDPay，按 HDPay 查到的结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
   // 待审核又没有特别原因时那句是套话，不占判断要点。
   const plainPending = shown ? isReviewPending(shown.status) && plainStatus : false;
   const riskRoute = shown ? `风险规则：${routeLabel(shown.k3RiskRoute)}` : "";
