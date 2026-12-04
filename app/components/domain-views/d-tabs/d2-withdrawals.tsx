@@ -597,7 +597,7 @@ const REVIEW_TITLE: Record<D2ReviewAction, string> = { APPROVE: "放行提现", 
 
 /** 确认框的影响和提交前检查，写这个操作的真实影响（OP-51、OP-53）。 */
 const REVIEW_BRIEF: Record<D2ReviewAction, { impact: string; check: string }> = {
-  APPROVE: { impact: "确认后系统把钱打给用户，打款成功才算完成。", check: "核对用户、金额、收款地址和命中的风险规则，理由写清依据或工单号。" },
+  APPROVE: { impact: "确认后系统把钱打给用户，打款成功才算完成。", check: "核对用户、金额、收款信息和命中的风险规则，理由写清依据或工单号。" },
   DELAY: { impact: "暂不打款，到复查时间自动回到待审核。", check: "复查时间跟着等待天数走，手动改过要核对，理由写清依据或工单号。" },
   FREEZE: { impact: "冻结资金、不会打款，到复查时间回到待审核。", check: "核对冻结期限、责任人和复查时间，理由写清依据或工单号。" },
   UNFREEZE: { impact: "这笔回到待审核重新决定，不会直接打款。", check: "确认冻结的原因已经核实，理由写清依据或工单号。" },
@@ -1492,7 +1492,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   </>;
 
   /** 这次失败后刷新读到的阻断：框留着，理由留着，但不能按旧依据再点一次（OP-127、OP-128）。 */
-  const staleBlock = (action: D2ReviewAction) => (!writesRef.current ? "列表读取失败，已暂停操作，请先重试" : action === "APPROVE" ? approveGateText(gateRef.current, d5Ref.current) : undefined);
+  const staleBlock = (action: D2ReviewAction) => (!writesRef.current ? "列表读取失败，已暂停操作，请先刷新列表" : action === "APPROVE" ? approveGateText(gateRef.current, d5Ref.current) : undefined);
 
   const submitReview = (
     row: D2Withdrawal,
@@ -1534,7 +1534,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         });
         return;
       }
-      const stale = isCloseAction(action) ? (!writesRef.current ? "列表读取失败，已暂停操作，请先重试" : undefined) : staleBlock(action);
+      const stale = isCloseAction(action) ? (!writesRef.current ? "列表读取失败，已暂停操作，请先刷新列表" : undefined) : staleBlock(action);
       const unread = !current && conflict && MOVED_STATE_CODES.includes(cause.reasonCode ?? "");
       if (stale || unread) openActionConfirm({ ...requestFor(current ?? row), blockedReason: stale ?? "最新状态没读到，关闭后刷新再处理。" });
     });
@@ -1586,7 +1586,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       // 不能撤销的最终确认用实心红（VS-25）。
       confirmTone: "danger",
       run: (reason) => {
-        if (!writesRef.current) throw new Error("列表读取失败，已暂停操作，请先重试");
+        if (!writesRef.current) throw new Error("列表读取失败，已暂停操作，请先刷新列表");
         if (pendingKeys.list().some(record => record.nos.includes(row.withdrawalNo))) throw new Error(REVIEW_NOT_CONFIRMED);
         return submitReview(row, action, reason, undefined, latest => closeRequest(latest, action));
       },
@@ -2038,7 +2038,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   /** 「按原操作重试」现在为什么不能点；页顶那一行、抽屉底部的按钮和锁说明用同一个判断。 */
   const retryBlockOf = (record: D2PendingCommand) => record.expiresAt <= Date.now() ? RETRY_EXPIRED
-    : resultsUnavailable ? "列表读取失败，已暂停操作，请先重试" : canRetry(record) ? undefined : RETRY_NO_PERMISSION;
+    : resultsUnavailable ? "列表读取失败，已暂停操作，请先刷新列表" : canRetry(record) ? undefined : RETRY_NO_PERMISSION;
 
   /** 抽屉盖住了页顶的待确认条：抽屉里的锁说明按底部给的按钮写下一步，不让人到页面上方（OP-93 第 3 步、DT-11）。和页顶那一行同一个判断。 */
   const drawerLockText = (withdrawalNo: string) => {
@@ -2057,7 +2057,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     if (pendingNos.has(row.withdrawalNo)) return inDrawer ? drawerLockText(row.withdrawalNo) : pendingChannelRecovery(row.withdrawalNo)
       ? "这笔有结果未知的操作，先到页面上方查看待确认操作" : "这笔有结果未知的操作，先到页面上方查询原操作";
     if (loading) return "正在刷新列表";
-    if (!writesEnabled) return "列表读取失败，已暂停操作，请先重试";
+    if (!writesEnabled) return "列表读取失败，已暂停操作，请先刷新列表";
     if (roleBlock(action)) return roleBlock(action);
     if (action === "APPROVE" && !canReadD5) return "你没有「提现规则」的查看权限，读不到额度和覆盖率，不能放行";
     if (action === "APPROVE" && approveBlock(row)) return approveBlock(row);
@@ -2317,7 +2317,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 渠道（Cregis 核对、银行查询）的重试也放在这里，出现条件和处理同页顶那一行（OP-95 乙档）。
   const drawerQuery = drawerChecks.flatMap(({ record, row }) => !fundInvestigationAccess(record).unavailableReason
     ? [<Button key={record.fingerprint} icon={<SearchCheck size={14} aria-hidden />} loading={submitting === record.fingerprint} disabled={!!submitting}
-      disabledReason={fundReadBlock(record)} onClick={() => checkPending(record)}>查询原操作</Button>]
+      disabledReason={fundReadBlock(record)} onClick={() => checkPending(record)}>查询原操作</Button>,
+      // 明确查无后开放的原样重试也放在这里，条件和处理同页顶那一行（OP-93 第 7 步）。
+      ...(row.canRetry ? [<Button key={`${record.fingerprint}:retry`} loading={submitting === record.fingerprint} disabled={!!submitting}
+        onClick={() => void retryPending(record)}>按原操作重试</Button>] : [])]
     : record.kind === "batch" ? [] : [<Button key={record.fingerprint} disabled={!!submitting} onClick={() => void verifyPending(record, true)}>看现在的状态</Button>,
       ...(isChannelRecovery(record.kind) && row.canRetry ? [<Button key={`${record.fingerprint}:retry`} loading={submitting === record.fingerprint} disabled={!!submitting}
         onClick={() => void retryPending(record)}>按原操作重试</Button>] : [])]);
@@ -2587,7 +2590,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             : <BlockState state="error" title="打款信息加载失败" detail={channelError} onRetry={() => void reloadChannel(shown)} />}
         </Fold>}
         {shown.chain === "BANK-VND" && <Fold inset title="银行打款" icon={Landmark} alert={!detailLoading && !detailError && (bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
-          summary={bankDetail ? (bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
+          summary={bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
           {bankDetail ? <><Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
