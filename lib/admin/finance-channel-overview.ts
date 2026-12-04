@@ -1,4 +1,5 @@
 import { financeAdminRequest } from "./d-client";
+import { readCregisGateSources, readCregisSwitchReason, type CregisGateSources } from "./cregis-exceptions";
 
 export type ChannelField<T> = { state: "KNOWN"; value: T; version?: number }
   | { state: "NO_ACCESS" | "READ_FAILED" | "NOT_PROVIDED" };
@@ -14,14 +15,11 @@ export type FinanceChannelCell = {
 };
 type ChannelName = "BANK" | "BEP20" | "ERC20" | "TRC20";
 type ChannelRow = Record<"deposit" | "withdrawal" | "orderPayment", FinanceChannelCell>;
-type CregisProvisionGate = {
+type CregisProvisionGate = CregisGateSources & {
+  state: "IDLE" | "BUSY" | "BLOCKED";
   assignEnabled: boolean;
   creditEnabled: boolean;
   payoutEnabled: boolean;
-  assignEmergencyReason?: string;
-  creditEmergencyReason?: string;
-  payoutEmergencyReason?: string;
-  riskPauseReason?: string;
 };
 type ChannelOverview = {
   rows: Partial<Record<ChannelName, ChannelRow>>;
@@ -69,17 +67,15 @@ function proposal(input: unknown): ChannelProposal {
 
 function cregisProvisionGate(input: unknown): ChannelField<CregisProvisionGate> {
   if (input === undefined) return missing;
-  const { state, assignEnabled, creditEnabled, payoutEnabled,
-    assignEmergencyReason, creditEmergencyReason, payoutEmergencyReason, riskPauseReason } = object(input);
+  const gate = object(input);
+  const { state, version, assignEnabled, creditEnabled, payoutEnabled } = gate;
   if (state === "NO_ACCESS" || state === "NOT_PROVIDED") return { state };
   if (state !== "IDLE" && state !== "BUSY" && state !== "BLOCKED") return failed;
   if (!isSwitchBit(assignEnabled) || !isSwitchBit(creditEnabled) || !isSwitchBit(payoutEnabled)) return failed;
-  return { state: "KNOWN", value: {
+  return { state: "KNOWN", ...(typeof version === "number" && Number.isSafeInteger(version) && version >= 0 ? { version } : {}), value: {
+    state,
     assignEnabled: Boolean(assignEnabled), creditEnabled: Boolean(creditEnabled), payoutEnabled: Boolean(payoutEnabled),
-    assignEmergencyReason: isString(assignEmergencyReason) ? assignEmergencyReason : undefined,
-    creditEmergencyReason: isString(creditEmergencyReason) ? creditEmergencyReason : undefined,
-    payoutEmergencyReason: isString(payoutEmergencyReason) ? payoutEmergencyReason : undefined,
-    riskPauseReason: isString(riskPauseReason) ? riskPauseReason : undefined,
+    ...readCregisGateSources(gate),
   } };
 }
 
@@ -87,8 +83,8 @@ function cell(input: unknown, readEmergencyReason = false): FinanceChannelCell {
   const row = object(input);
   const readiness = object(row.readiness);
   const operatorSwitch = field(row.operatorSwitch, isBoolean);
-  const { emergencyReason } = readEmergencyReason ? object(row.operatorSwitch) : {};
-  return { operatorSwitch: operatorSwitch.state === "KNOWN" && isString(emergencyReason) ? { ...operatorSwitch, emergencyReason } : operatorSwitch,
+  const emergencyReason = readEmergencyReason ? readCregisSwitchReason(object(row.operatorSwitch).emergencyReason) : undefined;
+  return { operatorSwitch: operatorSwitch.state === "KNOWN" && emergencyReason ? { ...operatorSwitch, emergencyReason } : operatorSwitch,
     readiness: readiness.state === "KNOWN" ? field(readiness, isBoolean) : conclusion(readiness),
     conclusion: conclusion(row.conclusion), pendingProposal: proposal(row.pendingProposal) };
 }

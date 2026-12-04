@@ -154,8 +154,28 @@ export type NetworkFields = { network?: unknown; chainId?: unknown; chain_id?: u
 export type ExceptionRow = ExceptionRecord & NetworkFields;
 export type FundsNetwork = "BEP20" | "ERC20" | "TRC20";
 export const FUNDS_NETWORKS: FundsNetwork[] = ["BEP20", "ERC20", "TRC20"];
+export function readCregisSwitchReason(value: unknown): string | undefined {
+  return typeof value === "string" && value ? value : undefined;
+}
+
+export type CregisGateSources = {
+  assignEmergencyReason?: string;
+  creditEmergencyReason?: string;
+  payoutEmergencyReason?: string;
+  riskPauseReason?: string;
+};
+
+export function readCregisGateSources({ assignEmergencyReason, creditEmergencyReason, payoutEmergencyReason, riskPauseReason }: Record<string, unknown>): CregisGateSources {
+  return {
+    assignEmergencyReason: readCregisSwitchReason(assignEmergencyReason),
+    creditEmergencyReason: readCregisSwitchReason(creditEmergencyReason),
+    payoutEmergencyReason: readCregisSwitchReason(payoutEmergencyReason),
+    riskPauseReason: readCregisSwitchReason(riskPauseReason),
+  };
+}
+
 type NetworkSwitch = { network: FundsNetwork; depositEnabled: boolean; version: number;
-  depositAvailable: boolean; addressAvailable: boolean; depositDisabledReason: string | null };
+  depositAvailable: boolean; addressAvailable: boolean; depositDisabledReason: string | null; emergencyReason?: string };
 export const availabilityText = (reason: string | null) => ({ NETWORK_SWITCH_OFF: "该网络开关已关闭", GLOBAL_SWITCH_OFF: "全局开关已关闭",
   NOT_CONFIGURED: "接入配置未就绪", RISK_HOLD: "风险暂停，请核对异常与告警", RECONCILIATION_REQUIRED: "需完成资金对账",
   ADDRESS_POOL_EMPTY: "缺少可分配地址，已有地址按原状态处理", WITHDRAWAL_NETWORK_OFF: "请核对 D5 提现网络许可",
@@ -172,7 +192,7 @@ export type CregisExceptions = {
   networkSwitches?: NetworkSwitch[];
   networkCapabilities?: Array<{ network: FundsNetwork; configured: boolean; enabled: boolean; disabledReason: string | null }>;
   providerPayout?: { configured: boolean; enabled: boolean; disabledReason: string | null };
-  provisionGate: { state: string; updatedAt?: string; version?: number; switchReason?: string;
+  provisionGate: CregisGateSources & { state: string; updatedAt?: string; version?: number; switchReason?: string;
     assignEnabled?: boolean | number; creditEnabled?: boolean | number; payoutEnabled?: boolean | number };
   unresolvedExposureUsdt?: number | string;
   openRiskAlertCount?: number;
@@ -255,6 +275,8 @@ export function parseExceptions(value: unknown): CregisExceptions {
   }
   return {
     ...data,
+    provisionGate: { ...data.provisionGate, ...readCregisGateSources(gate) },
+    networkSwitches: data.networkSwitches?.map(network => ({ ...network, emergencyReason: readCregisSwitchReason(network.emergencyReason) })),
     uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
     heldDeposits: parseExceptionUserRows(data.heldDeposits),
     ...(data.reviewCases === undefined ? {} : { reviewCases: parseExceptionUserRows(data.reviewCases) }),
