@@ -1232,7 +1232,7 @@ function parseH8CurrentRewardSnapshot(root: Record<string, unknown>, online: boo
     if ((legs === "INVITER" && (Number(settlement.newcomerUsdt) !== 0 || Number(settlement.newcomerNex) !== 0))
       || (legs === "NEWCOMER" && Number(settlement.inviterNex) !== 0)) h8Invalid(`${field}.legs`);
     if (!online) return settlement;
-    if (legs !== "NEWCOMER" && settlement.inviterUserId === undefined) h8Invalid(`${field}.inviterUserId`);
+    if ((legs === "NEWCOMER") !== (settlement.inviterUserId === undefined)) h8Invalid(`${field}.inviterUserId`);
     const { proposerAccount, approverAccount } = row;
     if (settlement.trigger === "AUTO" && (proposerAccount != null || approverAccount != null)) h8Invalid(`${field}.autoActors`);
     if (proposerAccount != null && typeof proposerAccount !== "string") h8Invalid(`${field}.proposerAccount`);
@@ -1340,6 +1340,9 @@ export function parseH8SettlementEligibility(value: unknown): H8SettlementEligib
     || (newcomerSettled === null && (inviterSettled !== null || legsToSettle.length > 0))) h8Invalid("eligibility.newcomerSettled");
   if (settled === true && (legsToSettle.length > 0 || (!newcomerSettled && inviterSettled !== true))) h8Invalid("eligibility.settled");
   if (giftSettlementNo !== null && newcomerSettled !== true) h8Invalid("eligibility.giftSettlementNo");
+  if (result.releasePossible && (result.freezeGift !== true || result.firstPaidOrder !== true || !result.frozenGiftCount)) {
+    h8Invalid("eligibility.releasePossible");
+  }
   return result;
 }
 
