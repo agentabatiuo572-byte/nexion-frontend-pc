@@ -431,6 +431,7 @@ export interface D2Withdrawal {
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
 export type D2CloseAction = "CLOSE" | "REFUND_CLOSE";
 export type D2SingleReviewAction = D2ReviewAction | D2CloseAction;
+export const D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION = "IDEMPOTENCY_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION";
 
 export interface D2ReviewInput {
   reason: string;
@@ -1216,7 +1217,10 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     // 🔴 运营看到的话术必须与命令号去留同口径(2026-08-06 第三轮验收 P1-6)。
     //   先前只认 unknown 头:5xx 时命令号已经保住了,提示却仍说「失败」——运营据此重勾一批重试,
     //   而 D2 批量的指纹含 ids,换一批 ids 就是新指纹新号,已放行的那部分会**重复放行**。
-    if (commandKey && (isIdempotencyOutcomeOpen(result?.message)
+    // D2 审核由页面区分新键被占用拒绝和旧键回放被拒；保留此码供它判断。
+    const d2TargetRefusal = base === "finance" && method === "POST" && /^\/withdrawals\/(?:batch|[^/]+\/review)$/.test(path)
+      && response.status === 409 && result?.message === D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION;
+    if (commandKey && ((!d2TargetRefusal && isIdempotencyOutcomeOpen(result?.message))
       || response.headers.get("X-Nexion-Upstream-Outcome")?.toLowerCase() === "unknown"
       || outcomeStaysUnknown(response.status, result?.code))) {
       throw new DOutcomeUnknownError(commandKey);
@@ -2889,7 +2893,7 @@ export async function fetchD2CregisPayout(withdrawalNo: string): Promise<D2Cregi
   if (row.withdrawalNo !== withdrawalNo || typeof row.canRecover !== "boolean"
       || !(row.source === null || typeof row.source === "string")) d2Invalid("cregisIdentity");
   if (row.source !== null && !["provider", "mock", "dev-simulator", "hdpay"].includes(String(row.source))) d2Invalid("cregisSource");
-  if (row.canRecover && (row.source !== "provider" || row.state !== "TX_ORPHANED")) d2Invalid("cregisCapability");
+  if (row.canRecover && (row.source !== "provider" || (row.state !== "TX_ORPHANED" && row.state !== "DEAD"))) d2Invalid("cregisCapability");
   return { withdrawalNo, source: row.source === null ? null : d2String(row.source, "cregisSource"),
     providerCid: row.providerCid === null ? null : d2CregisCid(row.providerCid),
     state: d2String(row.state, "cregisState"), canRecover: row.canRecover };
@@ -2908,7 +2912,7 @@ export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: s
   try {
     const row = d2Object(response, "cregisRecovery");
     if (row.withdrawalNo !== withdrawalNo || d2CregisCid(row.providerCid) !== providerCid
-        || !["SENT", "CONFIRMED", "FAILED"].includes(String(row.state))) d2Invalid("cregisRecoveryIdentity");
+        || !["SENT", "CONFIRMED", "FAILED", "TX_ORPHANED"].includes(String(row.state))) d2Invalid("cregisRecoveryIdentity");
     return { withdrawalNo, providerCid, state: d2String(row.state, "cregisState") };
   } catch {
     throw new DOutcomeUnknownError(idempotencyKey);
