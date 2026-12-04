@@ -271,7 +271,9 @@ function reviewNoteText(value?: string, omitPeriod = false) {
     const coded = Boolean(OPERATION_CODE_LABELS[raw] || ADMIN_ERROR_MESSAGES[raw])
       || raw.split(/\s*;\s*/).every((part) => /^(K3_ROUTE:|K4_)/.test(part))
       || raw.split(" | ").every((part) => /^\S+规则命中:.+ -> (pass|delay|manual|freeze)$/.test(part));
-    return coded || !/[\s\u3400-\u9fff]/.test(raw) ? operationalText(raw) : raw;
+    // 只有字母、带小写的单词（如运营填的 Duplicate）是原话，不当未知码；全大写、带下划线或数字的才按码处理。
+    const word = /^[A-Za-z]*[a-z][A-Za-z]*$/.test(raw);
+    return coded || (!word && !/[\s\u3400-\u9fff]/.test(raw)) ? operationalText(raw) : raw;
   }
   const note = parts.join(" | ");
   const facts = fields.flatMap(([key, fact]) => {
@@ -1893,15 +1895,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 银行单按同一笔的结算凭证说钱的去向，条件和下方「HDPay 银行打款」的「已退回余额」一样；没读到凭证或还在加载时指到那一栏（DP-03、DT-10）。
   const bankRefund = shown?.chain === "BANK-VND" && !detailLoading && bankDetail?.withdrawalNo === shown.withdrawalNo
     && bankDetail.settlementEvidence?.status === "refunded" && bankDetail.settlementEvidence.evidenceRef ? bankDetail.settlementEvidence.amountUsdt : null;
+  // 退款被加载、读取失败或结果未知的操作挡住时，常显的判断要点不写下一步（页面上方提示和底部原因已经说了，DT-12），
+  // 主动打开的状态气泡用同一个判断写这一句（OP-93、OP-152）。顺序同 detailBlockedReason。
+  const refundHold = !shown || !failed ? undefined
+    : detailLoading ? "正在加载，加载完再看怎么处理。"
+    : detailError ? "最新状态没读到，重试成功后再看怎么处理。"
+    : pendingNos.has(shown.withdrawalNo) ? "有结果未知的操作，先到页面上方「查询原操作」。"
+    : loading ? "正在加载，加载完再看怎么处理。"
+    : !writesEnabled ? "最新状态没读到，重试成功后再看怎么处理。" : undefined;
   const failedNote = !shown || !failed ? undefined
     : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
       : shown.chain === "BANK-VND" ? bankRefund ? `银行确认失败，钱已退回用户余额（${amountText(bankRefund)} USDT），不用手动退款。` : "退款凭证看下方「HDPay 银行打款」。"
-      // 退款这一步按底部决定区的同一顺序判断（detailBlockedReason）：加载中、读取失败、有结果未知的操作时不写退款指引，
-      // 下一步由页面上方提示和底部原因说，这里不再重复（OP-93、OP-126、OP-152、DT-12）；
+      : refundHold ? undefined
       // 「手动退款」现在能点才让本人退，只差权限或角色时写清谁来退（OP-124）。
       : actionCandidates(shown, cregisDetail).includes("REFUND")
-        ? detailLoading || detailError || pendingNos.has(shown.withdrawalNo) || loading || !writesEnabled ? undefined
-          : detailActions.includes("REFUND") && !detailBlockedReason(shown, "REFUND") ? "确认钱没有打出去后手动退款。"
+        ? detailActions.includes("REFUND") && !detailBlockedReason(shown, "REFUND") ? "确认钱没有打出去后手动退款。"
           : "确认钱没有打出去后，由有退款权限的人手动退款。"
         : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
           : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
@@ -2154,7 +2162,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       onFilterUser={(user) => { setAddressOpen(false); setFilteredUser(user); resetFilters("all", user.userId); }} />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
-      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
+      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : refundHold ? `打款失败。${refundHold}` : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && !scoped && <Decision note={decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND") : undefined}
