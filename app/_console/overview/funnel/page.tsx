@@ -7,12 +7,13 @@
  * 读取、筛选、步骤切换、导出的请求和权限判断沿用改版前的写法，只换界面。
  * 「保存为视图」和「已保存视图」数量按已批复的 S33 去掉（保存了没有任何使用入口）。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import "./funnel.css";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CalendarCheck, CalendarDays, Download, Filter, Megaphone, RefreshCw, ShoppingCart, Store, TrendingDown, TrendingUp, Users, Zap } from "lucide-react";
 import {
-  BarList, BlockState, Button, Cell, Conclusion, Explain, FilterBar, FilterField, Fold, Notice, PageHeader, Panel, RdPage,
+  BarList, BlockState, Button, Cell, Conclusion, Explain, ListTime, FilterBar, FilterField, Fold, Notice, PageHeader, Panel, RdPage,
   Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, Tr, TrendLines,
 } from "@/app/components/rd";
 import { useToast } from "@/app/components/domain-views/design-kit";
@@ -373,23 +374,25 @@ export default function FunnelPage() {
   const exportBlocked = !data ? (error ? "读取失败，重试后再导出" : "正在加载，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
   const headerActions = canExport ? (
     <span className="b3-pair" data-pair="">
-      <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四步的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
       <Button icon={<Download size={14} aria-hidden />} loading={exporting} disabledReason={exporting ? undefined : exportBlocked} onClick={() => void exportCohort()}>导出 CSV</Button>
+      <Explain label="导出 CSV 的内容" content={<><p>导出当前注册批次、阶段、渠道下四步的人数、上一步人数和转化率，每步一行，不含用户明细。</p><p>和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。</p></>} />
     </span>
   ) : undefined;
 
   const header = (
     <PageHeader pageId="B3" title="用户转化概览" summary="看同一批用户从注册走到提现，每一步剩多少人。"
       actions={headerActions}
-      readOnly={canExport ? undefined : "你只能查看；导出 CSV 需要导出权限。"} />
+      meta={<span className="rd-toolbar">
+        {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content="打开、改筛选、切换「看哪一步的走势」和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>
+      </span>}
+      readOnly={canExport ? undefined : `你只能查看；导出需要「${permName("overview_b3_export")}」权限`} />
   );
 
   const filterBar = (
     <FilterBar
-      action={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>}
       onClear={() => { setExportError(""); setFilters(DEFAULT_FILTERS); setStage(DEFAULT_STAGE); }}
-      canClear={filtered}
-      sort={<span className="rd-filter-result">不自动刷新<Explain label="加载方式说明" content="改筛选或换走势的步骤会立即重新加载，加载时先显示上一次的结果。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}>
+      canClear={filtered}>
       <FilterField label="注册批次">
         <Select aria-label="注册批次" value={isAll(filters.cohort) ? "" : filters.cohort} onChange={setFilter("cohort")}
           options={[{ value: "", label: "全部批次" }, ...options.cohorts.map((value) => ({ value, label: value === "SYSTEM" ? "系统默认" : value }))]} />
@@ -428,12 +431,14 @@ export default function FunnelPage() {
     );
   }
 
+  // 去不了的页不显示（PG-40、X03）；一个都去不了时不写「相关页面」，只留数据来源的说明。
+  const crossCohort = canCross("/analytics/funnel-cohort"), crossPhase = canCross("/growth/phase"), crossEvents = canCross("/platform/events");
   const continueRow = (
     <nav className="rd-links b3-links" aria-label="相关页面">
-      <span>继续分析</span>
-      {canCross("/analytics/funnel-cohort") ? <Link className="rd-link" href="/analytics/funnel-cohort" prefetch={false}>用户转化与留存</Link> : <span aria-disabled="true">用户转化与留存 · 无权限</span>}
-      {canCross("/growth/phase") ? <Link className="rd-link" href="/growth/phase" prefetch={false}>运营阶段设置</Link> : <span aria-disabled="true">运营阶段设置 · 无权限</span>}
-      {canCross("/platform/events") ? <Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link> : <span aria-disabled="true">用户行为事件 · 无权限</span>}
+      {(crossCohort || crossPhase || crossEvents) && <span>相关页面</span>}
+      {crossCohort && <Link className="rd-link" href="/analytics/funnel-cohort" prefetch={false}>用户转化与留存</Link>}
+      {crossPhase && <Link className="rd-link" href="/growth/phase" prefetch={false}>运营阶段设置</Link>}
+      {crossEvents && <Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>}
       <Explain label="数据从哪来" content={operatorCopyText(data.sourceStatement)} />
     </nav>
   );
@@ -492,6 +497,7 @@ export default function FunnelPage() {
       {filterBar}
       {exportNotice}
       {conclusion}
+      <AuxStats aux={data.auxMetrics} />
       <Panel title="同一批用户的四步转化" icon={Filter} tone="role-3" sub={scopeText(data.filters, true)}
         explain={<><p>条的长度和人数成比例，第一步注册是 100%。两步之间写这一步的转化率和掉了多少人。</p>{caliberNote()}</>}>
         <div className="rd-stack">
@@ -503,7 +509,6 @@ export default function FunnelPage() {
           </Fold>
         </div>
       </Panel>
-      <AuxStats aux={data.auxMetrics} />
       <div className="rd-split" data-even="">
         <DailyPanel data={data} />
         <ChannelPanel data={data} />

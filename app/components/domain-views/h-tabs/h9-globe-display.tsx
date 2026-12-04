@@ -45,16 +45,18 @@ function draftsFrom(config: GlobeDisplayConfig): Draft {
     centers: config.centers.map(center => ({ id: center.id, sharePct: shareText(config, center), latencyMs: String(center.latencyMs) })) } as Draft;
 }
 
+export type H9GlobeEditor = H9ModuleEditor & { reset: (config: GlobeDisplayConfig | undefined) => void };
+
 export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue, onDirty, leaveEditor, requestRefresh }: {
   ctx: HCtx; data: H9PublicStatsOverview; refreshing: boolean; onSaved: (next: H9PublicStatsOverview) => void;
-  onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
-  requestRefresh: (dirty: boolean, run: () => void) => void;
+  onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9GlobeEditor>;
+  requestRefresh: (dirty: boolean, run: (discardDraft?: boolean) => void) => void;
   /** App 此刻显示的数：各中心在线节点由服务端按 App 同一算法分好，这里只照写。 */
   appDisplay: AppDisplayRead;
   /** 只重读 App 显示的数，不重读主配置。 */
   onRetryAppDisplay: () => void;
   blocked: boolean; ready: RefObject<boolean>; onPending: () => void;
-  onRefresh: () => Promise<H9PublicStatsOverview | undefined>;
+  onRefresh: (options?: { fresh?: boolean; resetGlobe?: boolean }) => Promise<H9PublicStatsOverview | undefined>;
   /** 保存没得到明确结果时交给页面，写进页面上方的提醒。 */
   onIssue: (cause: unknown, change: string) => void;
 }) {
@@ -66,7 +68,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
   const dirty = !!baseline && !!draft && JSON.stringify(draft) !== JSON.stringify(draftsFrom(baseline));
   const conflict = dirty && JSON.stringify(baseline) !== savedKey;
   useEffect(() => { if (!dirty) { setBaseline(saved); setDraft(saved ? draftsFrom(saved) : null); } }, [savedKey, dirty]);
-  const accept = (config: GlobeDisplayConfig) => { setBaseline(config); setDraft(draftsFrom(config)); };
+  const accept = (config: GlobeDisplayConfig | undefined) => { setBaseline(config); setDraft(config ? draftsFrom(config) : null); };
   const canWrite = ctx.can("growth_h9_write");
   const locked = !canWrite || saving || refreshing || blocked;
   const sharesSupported = !!saved && hasShares(saved);
@@ -133,8 +135,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
           const result = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
-            const latest = await onRefresh();
-            if (latest?.values.globeDisplay) accept(latest.values.globeDisplay);
+            await onRefresh({ fresh: true, resetGlobe: true });
           } else {
             onSaved(result);
             if (result.values.globeDisplay) accept(result.values.globeDisplay);
@@ -161,10 +162,9 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
     save,
     saveBlocked: saveBlock,
     discard: () => { if (saved) accept(saved); },
+    reset: accept,
   }));
-  const refreshBlock = () => requestRefresh(dirty, () => {
-    void onRefresh().then(result => { if (result?.values.globeDisplay) accept(result.values.globeDisplay); });
-  });
+  const refreshBlock = () => requestRefresh(dirty, discardDraft => void onRefresh({ resetGlobe: discardDraft }));
   const note = refreshing ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : shareError || !next ? "有要改的地方" : "有改动，还没保存";
   const jitter = draft ? h9DraftNumber(draft.latencyJitterMs) : Number.NaN;
   const shareGap = Number((100 - shareTotal).toFixed(2));

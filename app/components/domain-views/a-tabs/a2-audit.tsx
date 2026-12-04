@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { BANK_WITHDRAW_ENABLE_OP } from "@/lib/admin/withdrawal-config-approval";
 import { approvalShownObject } from "@/lib/admin/a2-approval-summary";
 import {
@@ -7,7 +8,7 @@ import {
   F5_STATE_FROM, F5_STATE_NAME, F_BATCH_DIGEST, F_CONFIG_CODES, f1VoucherReverse, fBatchLabel, fBatchLogItems, fBatchPages, fBatchTicket, fundTicket,
   G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView, isG3Policy, isGParamTicket, isRecord,
   isActivePendingApproval, isRetiredExportApproval, isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
-  kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, userCode, valueText,
+  kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, shortensH8RewardDelay, userCode, valueText,
   type FBatchItem, type FundTicket, type K1TicketView,
 } from "@/lib/admin/a2-approval-text";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -492,6 +493,7 @@ const f2RateLevel = (fund: FundTicket | undefined) => fund?.kind === "fConfig" ?
 const enablesAutoPayout = (fund: FundTicket | undefined) => fund?.kind === "fConfig" && fund.spec?.payoutControlAmplification === "enable";
 /** H8 开启自动结算：批准后系统自动发、不再逐批审批；批准时后端查覆盖率，低于红线驳回这张单，读不到时单子留着（B214）。 */
 const enablesAutoSettle = (w: { operationCode?: string | null; action?: string }) => w.operationCode === "h8_reward_param_change" && w.action === "开启自动结算";
+const checksH8TimingCoverage = (w: Parameters<typeof enablesAutoSettle>[0]) => enablesAutoSettle(w) || shortensH8RewardDelay(w);
 function h8RecheckRejection(w: A2OperationRow, code: string) {
   // These business refusals move the ticket to rejected (AuditApprovalRechecks).
   if (w.operationCode === "h8_referral_settlement" || w.operationCode === "h8_referral_settlement_user") {
@@ -546,7 +548,13 @@ function coverageFacts(w: { operationCode?: string | null; obj?: string; after?:
   if (fund?.kind === "fConfig" && fund.spec?.loosen) return { lead: `这次${fund.spec.loosen}，会让平台多付钱`, check: fund.spec.payoutControlAmplification ? F3_PAYOUT_COVERAGE : "批准时先查兑付覆盖率：低于红线就不改，审批单留着待审批。" };
   // 后果写成和团队平衡奖励页确认框同一句。
   if (enablesAutoPayout(fund)) return { lead: "开启后系统按周期自动发钱", check: F3_PAYOUT_COVERAGE };
-  if (enablesAutoSettle(w)) return { lead: "开启后系统自动发奖励，不再逐批审批", check: "批准时先查兑付覆盖率：低于红线这张单驳回，自动结算仍关闭；暂时拿不到就不改，审批单留着待审批。" };
+  if (checksH8TimingCoverage(w)) {
+    const autoSettle = enablesAutoSettle(w);
+    return {
+      lead: autoSettle ? "开启后系统自动结算奖励，不再逐批审批" : `还没结的${w.action === "缩短新人礼到账时效" ? "新人礼" : "邀请奖励"}会提前尝试结算，金额不变`,
+      check: `批准时先查兑付覆盖率：低于红线这张单驳回，${autoSettle ? "自动结算仍关闭" : "沿用原时效"}；暂时拿不到就不改，审批单留着待审批。`,
+    };
+  }
   if (fund?.kind === "f5Reissue") return { lead: "补发会给每笔生成一条新的应付奖励", check: "批准时先查兑付覆盖率，读不到或低于红线就不补，审批单留着待审批。" };
   if (w.operationCode === "f_seven_layer_activation" || w.operationCode === "f_direct_referral_policy") return { lead: undefined, check: F2_POLICY_COVERAGE };
   // OpsTeamService.initializeUnilevelRules：建规则前查兑付覆盖率，低于红线整单不执行。
@@ -686,7 +694,7 @@ function decisionRule(w: TicketIdentity): DecisionRule {
     || w.action === `兑换参数调整 · ${w.obj}` || w.action === `回购参数调整 · ${w.obj}` || w.action === `调整创世参数 · ${w.obj}`) return {};
   if (w.obj === "current" && w.action === "放宽越南盾提现参数") return { backendChecks: d7ForceInverted(w.after) === undefined };
   if (w.obj === "tiers" && w.action === "调整创世节点价格档位") return { backendChecks: g4ChangesSupply(w) === undefined };
-  if (w.obj === "current" && ["调整敏感汇率", "放宽提现参数"].includes(w.action) || SUPER_ACTIONS.has(w.action) || SUPER_ACTION_PATTERNS.some(pattern => pattern.test(w.action)) || isG3Policy(w)
+  if (w.obj === "current" && ["调整敏感汇率", "放宽提现参数"].includes(w.action) || SUPER_ACTIONS.has(w.action) || shortensH8RewardDelay(w) || SUPER_ACTION_PATTERNS.some(pattern => pattern.test(w.action)) || isG3Policy(w)
     || w.action === "批准创世分红操作" || w.roleGate === "超管" && /^.+ · r\d+ · \S+ UVT$/.test(w.before) && /^.+ · \S+ UVT$/.test(w.after)
     || isJ4Execution(w) || w.phoneCalibrationProposal || w.obj === "phone-calibration" || w.ambassadorMaterialProposal || w.obj.startsWith("E.compute.") || CANONICAL_APPROVE.has(w.action)) return {};
   const suffix = ` · ${w.obj}`;
@@ -787,7 +795,7 @@ function approvalTiming(w: A2OperationRow) {
   // 已结算的周期批准时不查覆盖率（BE-27），标签不写「通过覆盖率检查」。
   if (fund?.kind === "f4Payout" || fund?.kind === "f4Settle") return { tag: "核对通过后执行", impact: "", drawer: "点「批准」确认后先核对，还没结算的先查兑付覆盖率，算出有应发的金额才发钱；点「驳回」原操作不执行。" };
   if (fund?.kind === "f5Status" && fund.state === "unlocked") return { tag: "核对通过后执行", impact: "", drawer: "点「批准」确认后先核对，通过了才放钱；点「驳回」原操作不执行。" };
-  if (coverageMode === "amplifies" && (fund?.kind === "fConfig" && (fund.spec?.loosen || enablesAutoPayout(fund)) || enablesAutoSettle(w))) return { tag: "通过覆盖率检查后执行", impact: "", drawer: "点「批准」确认后先查兑付覆盖率，够了才改；点「驳回」原操作不执行。" };
+  if (coverageMode === "amplifies" && (fund?.kind === "fConfig" && (fund.spec?.loosen || enablesAutoPayout(fund)) || checksH8TimingCoverage(w))) return { tag: "通过覆盖率检查后执行", impact: "", drawer: "点「批准」确认后先查兑付覆盖率，够了才改；点「驳回」原操作不执行。" };
   if (fund?.kind === "f5Reissue") return { tag: "通过覆盖率检查后执行", impact: "", drawer: "点「批准」确认后先查兑付覆盖率，够了才补发；点「驳回」原操作不执行。" };
   if (g3PolicyExecutionTiming(w)) return { tag: "按计划时点生效", impact: "", drawer: "点「批准」确认后按生效时间执行；点「驳回」原操作不执行。" };
   // 披露发布只封存这一版，用户看哪版另走「设置／调整生效版本」审批（I5，PRD I5 发布批准）。
@@ -2601,7 +2609,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             // 修改邀请人：批准时后端先核对，情况变了整单驳回、什么都不改（B166）。
             : isSponsorTicket(w) ? "批准后立即改，整条团队跟着走。"
             : rangeTicket ? `${fundLead(w)}。`
-            : enablesAutoSettle(w) ? "先查兑付覆盖率，够了才开启自动结算。"
+            : checksH8TimingCoverage(w) ? enablesAutoSettle(w) ? "先查兑付覆盖率，够了才开启自动结算。" : `${coverageConsequence}。`
             : w.operationCode === "h5_power_up_config" && h5PowerUpAmplifies(w) === false ? "立即执行，改成长权益设置；失败不改原值。"
             : isFunds ? "立即执行，改资金或账目；失败不改原值。"
               : a1StatusImpact(w) ? a1StatusImpact(w)!.short
@@ -2769,16 +2777,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                 : "复核未通过，未执行。批准前范围已变化，这张单已驳回。需发起人按最新范围重新提交。");
             return false;
           }
-          if (enablesAutoSettle(w) && (code === "B1_COVERAGE_BELOW_REDLINE" || code === "B1_COVERAGE_DATA_UNAVAILABLE")) {
+          if (checksH8TimingCoverage(w) && (code === "B1_COVERAGE_BELOW_REDLINE" || code === "B1_COVERAGE_DATA_UNAVAILABLE")) {
             // The shared decision path already refreshed the ticket. Read coverage separately.
             const status = ticketStatus(mainRef.current, w.id)?.status;
             const rejectedByRedline = code === "B1_COVERAGE_BELOW_REDLINE";
             const coverageRefusal = rejectedByRedline ? "兑付覆盖率低于红线" : "暂时拿不到兑付覆盖率";
+            const unchanged = enablesAutoSettle(w) ? "自动结算仍关闭" : "沿用原时效";
             let result = "未执行。这张单的最新状态没加载出来，刷新后再核对。";
             if (rejectedByRedline && status === "rejected") {
-              result = "复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，自动结算仍关闭。需发起人在覆盖率恢复后重新提交。";
+              result = `复核未通过，未执行。兑付覆盖率低于红线，这张单已驳回，${unchanged}。需发起人在覆盖率恢复后重新提交。`;
             } else if (!rejectedByRedline && status === "pending") {
-              result = "未执行。暂时拿不到兑付覆盖率，自动结算仍关闭。这张单还在待审批，能读到兑付覆盖率后在这张单上再批准。";
+              result = `未执行。暂时拿不到兑付覆盖率，${unchanged}。这张单还在待审批，能读到兑付覆盖率后在这张单上再批准。`;
             } else if (status && status !== "pending" && Object.hasOwn(HIST_LABEL, status)) {
               result = `你这次批准没有执行：${coverageRefusal}。这张审批单当前为「${HIST_LABEL[status]}」。关闭确认框后查看最新状态。`;
             }
@@ -3210,7 +3219,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const tags = <>
       {pendingTicketIds.has(w.id) && <StatusTag tone="warn" explain={PENDING_LOCK}>结果未知</StatusTag>}
       {w.sos && <StatusTag tone="danger" icon={Siren}>应急</StatusTag>}
-      {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) || enablesAutoSettle(w) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
+      {amplifies && w.operationCode !== REWARD_RANGE_OP && (enablesAutoPayout(fundTicket(w)) || checksH8TimingCoverage(w) ? <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag> : <StatusTag tone="warn" icon={Flame}>{e1CreateUnlisted ? "上架后可能多付" : "多付钱"}</StatusTag>)}
       {/* 覆盖率挡住批准：行里标「暂不能批准」，完整原因和下一步常显在列表上方（OP-126）。 */}
       {canDecide(w, "approve") && h5ApproveBlock(w) && <StatusTag tone="warn">暂不能批准</StatusTag>}
     </>;
@@ -3646,16 +3655,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     ] : []),
   ];
 
-  const readOnly = canApprove ? undefined : canPropose ? "你不能批准，只能看进度和撤回自己发起的申请。" : canMakeV8 ? "你不能批准，只能看进度和撤回自己发起的 V8 晋升申请。" : "你不能批准审批单，只能查看。";
+  const readOnly = canApprove || canPropose || canMakeV8 || canExport ? undefined : `你只能查看；批准需要「${permName("platform_a2_operation_approve")}」等权限`;
+  const cannotApprove = canPropose ? "你不能批准，只能看进度和撤回自己发起的申请；" : canMakeV8 ? "你不能批准，只能看进度和撤回自己发起的 V8 晋升申请；" : canExport ? `批准需要「${permName("platform_a2_operation_approve")}」权限，` : "";
 
   return (
     <>
       <PageHeader pageId="A2" title="操作记录与审批" summary={<AutoGloss>批准待执行的操作，查谁在什么时候改了什么。</AutoGloss>}
         back={returnTo ? <Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回用户详情</Link> : undefined}
-        guideExtra={canApprove ? undefined : <p>你的账号不能批准，「处理一张审批单」的第二步不适用。</p>}
+        guideExtra={canApprove ? undefined : <p>{cannotApprove}「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}
         meta={<span className="rd-toolbar">
-          <span>{readAt !== null && `${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={mainLoading || filteredLoading} onClick={() => void refreshAll()}>刷新</Button>
         </span>}
         readOnly={readOnly} />

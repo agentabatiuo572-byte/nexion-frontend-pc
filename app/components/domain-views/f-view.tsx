@@ -1555,6 +1555,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f3ApprovalReadError: f3Queue.current.owner === session?.adminId ? f3Queue.current.error : undefined,
     retryF3Overview: () => refreshF3(undefined, "overview"),
     retryF3Approvals: refreshF3Approvals,
+    refreshF3: () => refreshF3(),
     getF3PayoutControlPending, submitF3PayoutControl, recoverF3PayoutControl,
     updateF3Config: async (key, value, reason, amplifies, snapshot) => {
       if (isF3PayoutControlKey(key)) await submitF3PayoutControl(key, value, reason, snapshot);

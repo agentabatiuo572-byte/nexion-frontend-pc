@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
@@ -9,9 +10,10 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
  * copy-experiment-create），点按钮后进操作确认填理由；位置、版本目录、启动实验用 multi-field，字段名和原来相同。
  * amplifies = false（只改措辞，不动费率、奖励、价格）。
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { BookOpen, CheckCircle2, CircleSlash, Eye, FileText, FlaskConical, History, Layers, ListChecks, MapPin, Plus, Settings2, ShieldAlert, TriangleAlert } from "lucide-react";
+import { BookOpen, CheckCircle2, CircleSlash, Eye, FileText, FlaskConical, History, Layers, ListChecks, MapPin, Plus, Settings2, ShieldAlert, TriangleAlert, RefreshCw } from "lucide-react";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, ListTime, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
 import { PaginationExemptionList, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -179,6 +181,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
   const [focusExp, setFocusExp] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const data = content.copyAb;
+  const readAt = useMemo(() => (data ? Date.now() : 0), [data]);
   const conflictReview = useIConflictReview<CopyAbOverview, { reason: string; value?: string; form?: Record<string, string> }, I1Command>();
   const reviewConflict = (error: unknown, reason: string, value?: string, form?: Record<string, string>) =>
     conflictReview.reject(error, { reason, value, form }, async () => {
@@ -1248,7 +1251,11 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
 
   const header = (
     <PageHeader pageId="I1" title="页面文案对比测试" summary="管 App 各位置的文案版本和对比实验。"
-      readOnly={!canWrite && !canCreateCopy && !canManageExperiments ? "这个账号只能查看这页" : undefined}
+      meta={<span className="rd-toolbar">
+        {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading} onClick={() => void reload()}>刷新</Button>
+      </span>}
+      readOnly={!canWrite && !canCreateCopy && !canManageExperiments ? `你只能查看；修改需要「${permName("content_i1_write")}」等权限` : undefined}
       actions={canCreateCopy ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={newMutationReason ?? (data && ACTIVE_VERSION_OPTIONS.length === 0 ? "先在「版本目录」新增或启用一个版本" : undefined)} onClick={() => createCopy()}>新增文案</Button> : undefined} />
   );
 

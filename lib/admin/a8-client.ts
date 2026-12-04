@@ -75,6 +75,25 @@ export async function fetchA8Permissions(query: A8PermissionQuery): Promise<A8Pe
   }
 }
 
+export async function fetchA8PermissionCatalog(
+  scope: Pick<A8PermissionQuery, "domain" | "permType">,
+  isCancelled: () => boolean,
+): Promise<A8Permission[] | null> {
+  const pageSize = 100;
+  const first = await fetchA8Permissions({ ...scope, pageNum: 1, pageSize });
+  const records = [...first.records];
+  const lastPage = Math.ceil(first.total / pageSize);
+  for (let pageNum = 2; pageNum <= lastPage; pageNum++) {
+    if (isCancelled()) return null;
+    const page = await fetchA8Permissions({ ...scope, pageNum, pageSize });
+    records.push(...page.records);
+  }
+  if (records.length !== first.total || new Set(records.map((p) => p.permissionCode)).size !== first.total) {
+    throw readableContractError(new Error("A8_PAGE_CONTRACT_INVALID"));
+  }
+  return records;
+}
+
 export async function fetchA8PermissionDetail(code: string): Promise<A8PermissionDetail | null> {
   try {
     return normalizeA8Permission(await a8Request<unknown>(`/permissions/${encodeURIComponent(code)}`)) as A8PermissionDetail;

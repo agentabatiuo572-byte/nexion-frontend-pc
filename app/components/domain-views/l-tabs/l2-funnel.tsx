@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 
 /**
@@ -8,7 +9,7 @@ import { useReach } from "@/lib/nav/use-reach";
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarCheck, CalendarRange, Download, Filter, Gift, Hourglass, Languages, Route, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
+import { CalendarCheck, CalendarRange, Download, Filter, Gift, Hourglass, Languages, RefreshCw, Route, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
 import { BlockState, Button, Check, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, Notice, PageHeader, PageTabs, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, Tr, Cell, TrendLines, useTabIds } from "@/app/components/rd";
 import { displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
@@ -21,7 +22,7 @@ import {
   type L2TrialFunnel,
 } from "@/lib/admin/l-client";
 import { funnelEventText, lowestConversionIndex } from "@/lib/admin/funnel-conversion";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessZone, businessClock } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { l2ScopeText as scopeText } from "./l2-scope-text";
 import { PaginationExemptionList } from "../design-kit";
@@ -70,11 +71,28 @@ const trialReason = (reason: string | null | undefined) => formatAdminApiError(r
 
 const L2_STAGE_EVENTS = L2_STAGE_QUERY_EVENTS;
 const L2_WINDOWS = ["Day1", "Day7", "Day14", "Day30", "Day60"] as const;
+const DEFAULT_WINDOWS = ["Day1", "Day7", "Day30"];
 const EXPORT_PAGE = "/analytics/export";
 const DETAIL_ID = "l2-step-detail";
 const PHASES = ["P1", "P2", "P3", "P4", "P5", "P6"] as const;
 const PROTECT_NOTE = "少于 5 人的分组不显示人数和比例，0 人也算，防止从小分组推出具体用户。";
 const METRIC_NAME = { cvr: "首购转化率", ret: "第 7 天仍活跃", trial: "试用后购买比例" } as const;
+type DetailRequest =
+  | { kind: "cohorts"; windows: string[] }
+  | { kind: "curve"; cohort: string }
+  | { kind: "crossAnalysis"; metric: keyof typeof METRIC_NAME };
+type DetailRead = { request: DetailRequest; loading?: boolean; empty?: boolean; error?: string };
+type DetailScope = { tab: "retention" | "cross"; cohortKind: "周" | "月"; cohort?: string };
+const DETAIL_LABEL = { cohorts: "留存矩阵", curve: "留存曲线", crossAnalysis: "交叉分析" } as const;
+
+function visibleDetailReads(reads: Partial<Record<DetailRequest["kind"], DetailRead>>, scope: DetailScope) {
+  if (scope.tab === "cross") return { crossAnalysis: reads.crossAnalysis };
+  const curve = reads.curve;
+  return {
+    cohorts: scope.cohortKind === "周" ? reads.cohorts : undefined,
+    curve: curve?.request.kind === "curve" && curve.request.cohort === scope.cohort ? curve : undefined,
+  };
+}
 
 function finitePercent(value: unknown, allowNull = true) {
   if (allowNull && value == null) return true;
@@ -89,6 +107,17 @@ function hasDetailedL2(raw: unknown) {
   const data = rec(raw);
   return data.available === true || ["funnel", "funnelExt", "cohorts", "curves", "crossAnalysis", "day7Kpi"]
     .some((key) => Object.prototype.hasOwnProperty.call(data, key));
+}
+
+function isEmptyL2Cohort(raw: unknown) {
+  const data = rec(raw);
+  return data.available === false && data.reason === "NO_REGISTRATION_COHORT" && validL2CollectionDate(data.retentionCollectionFrom);
+}
+
+export function isReadableL2Overview(raw: unknown) {
+  const data = rec(raw);
+  return isStrictL2Dashboard(data) || (!hasDetailedL2(data) && (isEmptyL2Cohort(data)
+    || ((data.available !== false || validL2CollectionDate(data.retentionCollectionFrom)) && readL2LiveStages(data).length > 0)));
 }
 
 export function isStrictL2Dashboard(raw: unknown): boolean {
@@ -200,22 +229,29 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const reach = useReach();
   const ids = useTabIds();
   const [selStage, setSelStage] = useState(2);
-  const [selCohort, setSelCohort] = useState(4);
+  const [selCohort, setSelCohort] = useState<string>();
   const [cmp, setCmp] = useState<string>("none");
   const [metric, setMetric] = useState<"cvr" | "ret" | "trial">("cvr");
-  const [wins, setWins] = useState<string[]>(["Day1", "Day7", "Day30"]);
+  const [weeklyWindows, setWeeklyWindows] = useState(DEFAULT_WINDOWS);
+  const [monthlyWindows, setMonthlyWindows] = useState(DEFAULT_WINDOWS);
   const [gran, setGran] = useState(0);
   const [draftCohort, setDraftCohort] = useState(ctx.l2Query?.cohort ?? "");
   const [draftPhase, setDraftPhase] = useState<L2FunnelQuery["phase"]>(ctx.l2Query?.phase ?? "");
   const [draftLocale, setDraftLocale] = useState(ctx.l2Query?.locale ?? "");
   const [draftRef, setDraftRef] = useState(ctx.l2Query?.ref ?? "");
   const [queryData, setQueryData] = useState<Record<string, unknown> | null>(null);
+  const appliedSlice = useRef<L2FunnelQuery | null>(null);
+  const [sliceReadAt, setSliceReadAt] = useState<number>();
   const [queryLoading, setQueryLoading] = useState(false);
   const [sliceLoading, setSliceLoading] = useState(false);
+  const [refreshingPrimary, setRefreshingPrimary] = useState(false);
   const [queryError, setQueryError] = useState<string | null>(null);
+  const failedRead = useRef<(() => Promise<void>) | null>(null);
   const [matrixOverride, setMatrixOverride] = useState<L2RetentionMatrix | null>(null);
   const [curveOverrides, setCurveOverrides] = useState<Record<string, L2RetentionCurve>>({});
   const [crossOverride, setCrossOverride] = useState<Record<string, unknown> | null>(null);
+  const [detailReads, setDetailReads] = useState<Partial<Record<DetailRequest["kind"], DetailRead>>>({});
+  const detailScope = useRef<DetailScope>({ tab: "retention", cohortKind: "周" });
   const queryGeneration = useRef(0);
   // 以下只管显示：哪个输入框填错了、下面看哪个页签、导出后的结果条。不参与请求。
   const [invalidField, setInvalidField] = useState<"cohort" | "locale" | "ref" | null>(null);
@@ -234,12 +270,14 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     queryGeneration.current += 1;
     setQueryLoading(false);
     setSliceLoading(false);
+    setRefreshingPrimary(false);
   };
 
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem("nexion:l2:view") || "null") as {
         wins?: string[];
+        monthlyWindows?: string[];
         gran?: number;
         metric?: "cvr" | "ret" | "trial";
         cohort?: string;
@@ -248,7 +286,9 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         ref?: string;
       } | null;
       if (!saved) return;
-      if (Array.isArray(saved.wins)) setWins(saved.wins.filter((item) => L2_WINDOWS.includes(item as typeof L2_WINDOWS[number])));
+      if (Array.isArray(saved.wins)) setWeeklyWindows(saved.wins.filter((item) => L2_WINDOWS.includes(item as typeof L2_WINDOWS[number])));
+      const savedMonthlyWindows = Array.isArray(saved.monthlyWindows) ? saved.monthlyWindows : saved.wins;
+      if (Array.isArray(savedMonthlyWindows)) setMonthlyWindows(savedMonthlyWindows.filter((item) => L2_WINDOWS.includes(item as typeof L2_WINDOWS[number])));
       if (saved.gran === 0 || saved.gran === 1) setGran(saved.gran);
       if (saved.metric && ["cvr", "ret", "trial"].includes(saved.metric)) setMetric(saved.metric);
       if (typeof saved.cohort === "string") setDraftCohort(saved.cohort);
@@ -263,7 +303,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const saveView = () => {
     try {
       localStorage.setItem("nexion:l2:view", JSON.stringify({
-        wins,
+        wins: weeklyWindows,
+        monthlyWindows,
         gran,
         metric,
         cohort: draftCohort.trim(),
@@ -274,6 +315,55 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       ctx.toast("已保存在这台电脑的浏览器里：筛选条件、分组方式、留存天数和对比指标；统计方式未改变", "success");
     } catch {
       ctx.toast("视图保存失败 · 浏览器存储不可用，请稍后重试", "error");
+    }
+  };
+
+  const activeQuery: L2FunnelQuery = ctx.l2Query ?? {};
+
+  const loadDetail = async (request: DetailRequest, conditions = activeQuery, refreshGeneration?: number) => {
+    const generation = refreshGeneration ?? ++queryGeneration.current;
+    const current = () => generation === queryGeneration.current;
+    const update = (result: Omit<DetailRead, "request">) => setDetailReads(previous => ({
+      ...previous, [request.kind]: { request, ...result },
+    }));
+    if (refreshGeneration === undefined) setQueryLoading(true);
+    update({ loading: true });
+    try {
+      const response = request.kind === "cohorts" ? await fetchL2RetentionMatrix(conditions, request.windows)
+        : request.kind === "curve" ? await fetchL2RetentionCurve(request.cohort, conditions)
+          : await fetchL2Cross(request.metric === "ret" ? "retention" : request.metric, conditions);
+      if (!current()) return;
+      if (isL2EmptyDetailResponse(response, request.kind)) {
+        update({ empty: true });
+        return;
+      }
+      switch (request.kind) {
+        case "cohorts":
+          if (!validL2RetentionMatrix(response)) throw new Error("L2_RETENTION_PROTOCOL_ERROR");
+          setMatrixOverride(response);
+          if (refreshGeneration === undefined) {
+            setCurveOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.includes("-W"))));
+          }
+          setWeeklyWindows(request.windows);
+          break;
+        case "curve":
+          if (!validL2RetentionCurve(response)) throw new Error("L2_RETENTION_CURVE_PROTOCOL_ERROR");
+          setCurveOverrides(previous => ({ ...previous, [request.cohort]: response }));
+          break;
+        case "crossAnalysis":
+          if (response.available !== true || !validL2CollectionDate(response.retentionCollectionFrom)
+            || !validL2CrossAnalysis(response.crossAnalysis, response.retentionCollectionFrom)) {
+            throw new Error("L2_CROSS_PROTOCOL_ERROR");
+          }
+          setCrossOverride(rec(response.crossAnalysis));
+          setMetric(request.metric);
+          break;
+      }
+      update({});
+    } catch (error) {
+      if (current()) update({ error: displayAdminReadError(error) });
+    } finally {
+      if (current() && refreshGeneration === undefined) setQueryLoading(false);
     }
   };
 
@@ -300,39 +390,90 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       return;
     }
     setInvalidField(null);
-    const query: L2FunnelQuery = { stage, cohort, phase: draftPhase, locale, ref };
-    const generation = ++queryGeneration.current;
-    setQueryLoading(true);
-    setSliceLoading(true);
+    failedRead.current = null;
+    await readSlice({ stage, cohort, phase: draftPhase, locale, ref });
+  };
+
+  const readSlice = async (query: L2FunnelQuery, refreshGeneration?: number) => {
+    const generation = refreshGeneration ?? ++queryGeneration.current;
+    const refreshing = refreshGeneration !== undefined;
     setQueryError(null);
-    setQueryData({});
-    resetDetailOverrides();
-    ctx.setL2SliceExportable?.(false);
+    if (!refreshing) {
+      setQueryLoading(true);
+      setSliceLoading(true);
+      setQueryData({});
+      resetDetailOverrides();
+      setDetailReads({});
+    }
     try {
       const response = await fetchL2FunnelDrilldown(query);
-      if (generation !== queryGeneration.current) return;
+      if (generation !== queryGeneration.current) return false;
       if (!validL2CollectionDate(response.retentionCollectionFrom)) throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
-      if (response.available === false) {
-        setQueryData(response);
-        ctx.setL2Query?.({ cohort, phase: draftPhase, locale, ref });
-        if (response.reason !== "NO_REGISTRATION_COHORT") {
-          setQueryError(str(response.message, "当前筛选条件下没有可计算的注册用户分组"));
-        }
-        return;
+      const empty = isEmptyL2Cohort(response);
+      if (response.available === false && !empty) {
+        setQueryError(str(response.message, "当前筛选条件下没有可计算的注册用户分组"));
+        ctx.setL2SliceExportable?.(false);
+        failedRead.current = retrySlice(query, refreshing);
+        return false;
       }
-      if (!isStrictL2Dashboard(response)) {
-        throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
-      }
+      if (!empty && !isStrictL2Dashboard(response)) throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
+      failedRead.current = null;
+      const { stage, ...conditions } = query;
+      appliedSlice.current = query;
+      resetDetailOverrides();
       setQueryData(response);
-      ctx.setL2Query?.({ cohort, phase: draftPhase, locale, ref });
-      ctx.setL2SliceExportable?.(true);
-      ctx.toast(stage ? "已按当前筛选加载明细" : "已按当前筛选重新计算", "success");
+      setSliceReadAt(Date.now());
+      ctx.setL2Query?.(conditions);
+      ctx.setL2SliceExportable?.(!empty);
+      if (!refreshing && !empty) ctx.toast(stage ? "已按当前筛选加载明细" : "已按当前筛选重新计算", "success");
+      return !empty;
     } catch (error) {
-      if (generation === queryGeneration.current) setQueryError(error instanceof Error ? displayAdminReadError(error) : "查询失败");
+      if (generation === queryGeneration.current) {
+        ctx.setL2SliceExportable?.(false);
+        failedRead.current = retrySlice(query, refreshing);
+        setQueryError(error instanceof Error ? displayAdminReadError(error) : "查询失败");
+      }
+      return false;
+    } finally {
+      if (!refreshing && generation === queryGeneration.current) {
+        setQueryLoading(false);
+        setSliceLoading(false);
+      }
+    }
+  };
+
+  const retrySlice = (query: L2FunnelQuery, refreshing: boolean) => async () => {
+    if (refreshing) await refresh();
+    else await readSlice(query);
+  };
+
+  const refresh = async () => {
+    const generation = ++queryGeneration.current;
+    setQueryLoading(true);
+    setRefreshingPrimary(true);
+    setInvalidField(null);
+    failedRead.current = null;
+    const slice = appliedSlice.current;
+    try {
+      if (slice) {
+        if (!await readSlice(slice, generation)) return;
+      } else {
+        setQueryError(null);
+        setQueryData(null);
+        ctx.setL2SliceExportable?.(true);
+        await ctx.reloadBi?.(true);
+        if (generation !== queryGeneration.current) return;
+        resetDetailOverrides();
+      }
+      if (generation !== queryGeneration.current) return;
+      setRefreshingPrimary(false);
+      const { stage: _stage, ...conditions } = slice ?? {};
+      const reads = Object.values(visibleDetailReads(detailReads, detailScope.current));
+      await Promise.all(reads.flatMap(read => read ? [loadDetail(read.request, conditions, generation)] : []));
     } finally {
       if (generation === queryGeneration.current) {
         setQueryLoading(false);
-        setSliceLoading(false);
+        setRefreshingPrimary(false);
       }
     }
   };
@@ -344,9 +485,12 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setDraftLocale("");
     setDraftRef("");
     setQueryData(null);
+    appliedSlice.current = null;
+    failedRead.current = null;
     setQueryError(null);
     setInvalidField(null);
     resetDetailOverrides();
+    setDetailReads({});
     ctx.setL2Query?.({});
     ctx.setL2SliceExportable?.(true);
     ctx.toast("已恢复全部数据");
@@ -354,15 +498,19 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const backToAll = () => {
     cancelQuery();
     setQueryData(null);
+    appliedSlice.current = null;
+    failedRead.current = null;
     setQueryError(null);
     setInvalidField(null);
     resetDetailOverrides();
+    setDetailReads({});
     ctx.setL2Query?.({});
     ctx.setL2SliceExportable?.(true);
   };
 
   const data = queryData ?? ctx.biData?.l2;
-  const emptyCohort = queryData?.available === false && queryData.reason === "NO_REGISTRATION_COHORT";
+  const readAt = queryData ? sliceReadAt : ctx.l2ReadAt;
+  const emptyCohort = isEmptyL2Cohort(data);
   const detailedAttempt = hasDetailedL2(data);
   const strictDetailed = isStrictL2Dashboard(data);
   const FUNNEL = rows<FunnelRow>(data?.funnel);
@@ -374,11 +522,15 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const WEEKLY_COHORTS = matrixOverride?.cohorts ?? BASE_WEEKLY_COHORTS;
   const MONTHLY_COHORTS = rows<CohortRow>(data?.monthlyCohorts);
   const cohortKind = gran === 1 && MONTHLY_COHORTS.length ? "月" : "周";
+  const visibleWindows = cohortKind === "月" ? monthlyWindows : weeklyWindows;
   const baseCohorts = cohortKind === "月" ? MONTHLY_COHORTS : BASE_WEEKLY_COHORTS;
   const visibleCohorts = cohortKind === "月" ? MONTHLY_COHORTS : WEEKLY_COHORTS;
   const COHORTS = visibleCohorts.map((row) => row && curveOverrides[row.w]?.suppressed && !row.suppressed
     ? { ...row, size: null, d1: null, d7: null, d14: null, d30: null, d60: null, suppressed: true as const }
     : row);
+  const selectedCohort = COHORTS.find(row => row.w === selCohort) ?? COHORTS[Math.min(4, COHORTS.length - 1)];
+  detailScope.current = { tab, cohortKind, cohort: selectedCohort?.w };
+  const activeDetails = visibleDetailReads(detailReads, detailScope.current);
   const CURVES = rec<[number, number][]>(cohortKind === "月" ? data?.monthlyCurves : data?.curves);
   const XD = crossOverride ?? rec(data?.crossAnalysis);
   const STAGE_EV = strings(data?.stageEvents);
@@ -394,7 +546,9 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const parent = ctx.biData?.l2;
   const parentCoverageInvalid = parent?.available === false && !validL2CollectionDate(parent.retentionCollectionFrom);
   const parentLiveStages = hasDetailedL2(parent) || parentCoverageInvalid ? [] : readL2LiveStages(parent);
-  const exportable = !emptyCohort && ctx.l2SliceExportable !== false && (parentComplete || parentLiveStages.length > 0);
+  const detailFailed = Object.values(activeDetails).some(read => Boolean(read?.error || read?.empty));
+  const detailLoading = Object.values(activeDetails).some(read => read?.loading);
+  const exportable = !emptyCohort && !detailFailed && ctx.l2SliceExportable !== false && (parentComplete || parentLiveStages.length > 0);
   const exportLabel = parentComplete ? "导出用户转化与留存数据" : "导出用户各阶段人数";
   const exportPageName = findByPath(EXPORT_PAGE)?.l2.name ?? "数据导出与监管报告";
   const canOpenExportPage = reach(EXPORT_PAGE, "bi_l5_read");
@@ -448,8 +602,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       },
     });
   };
-  const exportBlocked = ctx.biLoading ? "正在加载，读完再导出"
-    : ctx.l2SliceExportable === false ? "这次筛选的结果不能导出：正在查询、查询失败或没有注册用户。点「清空」或重新查询后再导出"
+  const exportBlocked = sliceLoading || refreshingPrimary || ctx.biLoading || detailLoading ? "正在加载，读完再导出"
+    : ctx.l2SliceExportable === false || detailFailed ? "这次筛选的结果不能导出：正在查询、查询失败或没有注册用户。点「清空」或重新查询后再导出"
       : !exportable ? "暂无可导出的数据" : undefined;
   const exportPageLink = (text: string) => (canOpenExportPage
     ? <Link className="rd-link" href={EXPORT_PAGE}>{text}</Link>
@@ -462,11 +616,16 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       summary={summary}
       actions={ctx.canExport ? (
         <span className="l2-pair" data-pair="">
-          <Explain label="导出的说明" content={<><p>填理由后生成一个 CSV 导出任务，到「{exportPageName}」下载。</p><p>只有汇总数，不含个人信息，不改业务数据，每次导出都留操作记录。</p></>} />
           <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={exportFunnel}>{exportLabel}</Button>
+          <Explain label="导出的说明" content={<><p>填理由后生成一个 CSV 导出任务，到「{exportPageName}」下载。</p><p>只有汇总数，不含个人信息，不改业务数据，每次导出都留操作记录。</p></>} />
         </span>
       ) : undefined}
-      readOnly={ctx.canExport ? undefined : "你可以调整筛选、保存本机视图；导出需要报表管理权限。"}
+      meta={<span className="rd-toolbar">
+        {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开页面、查询和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={queryLoading || ctx.biLoading} onClick={() => void refresh()}>刷新</Button>
+      </span>}
+      readOnly={ctx.canExport ? undefined : `你只能查看；导出需要「${permName("bi_l2_write")}」权限`}
+      guideExtra={ctx.canExport ? undefined : <p>你可以调整筛选、保存本机视图。</p>}
     />
   );
 
@@ -533,9 +692,10 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     <Conclusion state="unknown">{invalidField ? "用户转化：条件有误，这次没有查询" : "用户转化：这次查询没有成功，暂时无法判断"}</Conclusion>
     <BlockState state="error" title={invalidField ? "改好上面标出的条件再查" : "这次筛选的结果没有读到，不显示旧数据"}
       detail={invalidField ? "也可以回到全部数据。这次筛选的结果暂时不能导出。" : `${queryError} 暂时不能导出这次筛选的结果。可以改条件重新查询，或回到全部数据。`}
-      onRetry={backToAll} retryLabel="返回全部数据" />
+      onRetry={invalidField ? backToAll : () => void failedRead.current?.()} retrying={!invalidField && queryLoading} retryLabel={invalidField ? "返回全部数据" : undefined} />
+    {!invalidField && <Button size="sm" onClick={backToAll}>返回全部数据</Button>}
   </>);
-  if (emptyCohort) return page(<>
+  if (emptyCohort && (queryData || !liveStages.length)) return page(<>
     <Conclusion state="unknown" hint="换一个注册批次、阶段、语言或渠道再查，或点「清空」看全部。">用户转化：当前条件下没有注册用户</Conclusion>
     <BlockState state="empty" title="当前筛选条件下没有注册用户" detail="算不出同一批人的转化率和留存，也不能导出。" />
   </>);
@@ -554,7 +714,6 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   </>);
 
   const safeStage = Math.min(selStage, FUNNEL.length - 1);
-  const safeCohort = Math.min(selCohort, COHORTS.length - 1);
   const latestCohort = COHORTS[COHORTS.length - 1];
   const registrations = FUNNEL[0].users;
   const withdrawals = FUNNEL[FUNNEL.length - 1].users;
@@ -564,91 +723,32 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const ext = FUNNEL_EXT[safeStage] ?? { plain: s.stage, inflow: "—", lost: "—", dwell: [], note: "" };
   const xd = normalizeXdMetric(XD[metric]);
   const retentionColumns = ([1, 7, 14, 30, 60] as const)
-    .filter((day) => wins.includes(`Day${day}`))
+    .filter((day) => visibleWindows.includes(`Day${day}`))
     .map((day) => ({ day, key: `d${day}` as RetentionColumn["key"] }));
 
   const cohortCurveKeys = COHORTS.filter((cohort) => !cohort.suppressed).map((cohort) => cohort.w);
-  const activeQuery: L2FunnelQuery = ctx.l2Query ?? {};
 
-  const acceptEmptyDetail = (response: Record<string, unknown>, field: "cohorts" | "curve" | "crossAnalysis") => {
-    if (!isL2EmptyDetailResponse(response, field)) return false;
-    resetDetailOverrides();
-    setQueryData(response);
-    setQueryError(null);
-    ctx.setL2SliceExportable?.(false);
-    return true;
+  const detailState = (read?: DetailRead) => {
+    if (!read) return null;
+    if (read.empty) return <BlockState state="empty" title="当前筛选条件下没有注册用户" />;
+    if (!read.error) return null;
+    const label = read.request.kind === "curve" ? `${read.request.cohort} 的留存曲线` : DETAIL_LABEL[read.request.kind];
+    return <>
+      <BlockState state="error" title={`${label}加载失败`} detail={read.error}
+        onRetry={() => void loadDetail(read.request)} retrying={queryLoading} />
+      <Button size="sm" onClick={backToAll}>返回全部数据</Button>
+    </>;
   };
 
-  const loadRetentionWindows = async (nextWins: string[]) => {
-    const generation = ++queryGeneration.current;
-    setQueryLoading(true);
-    try {
-      const response = await fetchL2RetentionMatrix(activeQuery, nextWins);
-      if (generation !== queryGeneration.current) return;
-      if (acceptEmptyDetail(response, "cohorts")) return;
-      if (!validL2RetentionMatrix(response)) throw new Error("L2_RETENTION_PROTOCOL_ERROR");
-      setMatrixOverride(response);
-      setCurveOverrides((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.includes("-W"))));
-      setWins(nextWins);
-      ctx.setL2Query?.(activeQuery);
-      ctx.setL2SliceExportable?.(true);
-    } catch (error) {
-      if (generation !== queryGeneration.current) return;
-      ctx.setL2SliceExportable?.(false);
-      setQueryError(error instanceof Error ? displayAdminReadError(error) : "留存矩阵查询失败");
-    } finally {
-      if (generation === queryGeneration.current) setQueryLoading(false);
-    }
-  };
-
-  const loadCrossMetric = async (nextMetric: "cvr" | "ret" | "trial") => {
-    const generation = ++queryGeneration.current;
-    setQueryLoading(true);
-    try {
-      const response = await fetchL2Cross(nextMetric === "ret" ? "retention" : nextMetric, activeQuery);
-      if (generation !== queryGeneration.current) return;
-      if (acceptEmptyDetail(response, "crossAnalysis")) return;
-      if (response.available !== true || !validL2CollectionDate(response.retentionCollectionFrom)
-          || !validL2CrossAnalysis(response.crossAnalysis, response.retentionCollectionFrom)) throw new Error("L2_CROSS_PROTOCOL_ERROR");
-      setCrossOverride(rec(response.crossAnalysis));
-      setMetric(nextMetric);
-      ctx.setL2Query?.(activeQuery);
-      ctx.setL2SliceExportable?.(true);
-    } catch (error) {
-      if (generation !== queryGeneration.current) return;
-      ctx.setL2SliceExportable?.(false);
-      setQueryError(error instanceof Error ? displayAdminReadError(error) : "交叉分析查询失败");
-    } finally {
-      if (generation === queryGeneration.current) setQueryLoading(false);
-    }
-  };
-
-  const loadCurve = async (cohortIndex: number) => {
-    const selected = COHORTS[cohortIndex];
+  const loadCurve = (cohort: string) => {
+    const selected = COHORTS.find(row => row.w === cohort);
     if (!selected) return;
+    setSelCohort(cohort);
     if (selected.suppressed) {
-      setSelCohort(cohortIndex);
+      setDetailReads(previous => ({ ...previous, curve: undefined }));
       return;
     }
-    const cohort = selected.w;
-    const generation = ++queryGeneration.current;
-    setQueryLoading(true);
-    try {
-      const response = await fetchL2RetentionCurve(cohort, activeQuery);
-      if (generation !== queryGeneration.current) return;
-      if (acceptEmptyDetail(response, "curve")) return;
-      if (!validL2RetentionCurve(response)) throw new Error("L2_RETENTION_CURVE_PROTOCOL_ERROR");
-      setCurveOverrides((previous) => ({ ...previous, [cohort]: response }));
-      setSelCohort(cohortIndex);
-      ctx.setL2Query?.(activeQuery);
-      ctx.setL2SliceExportable?.(true);
-    } catch (error) {
-      if (generation !== queryGeneration.current) return;
-      ctx.setL2SliceExportable?.(false);
-      setQueryError(error instanceof Error ? displayAdminReadError(error) : "留存曲线查询失败");
-    } finally {
-      if (generation === queryGeneration.current) setQueryLoading(false);
-    }
+    void loadDetail({ kind: "curve", cohort });
   };
 
   /* ---- 结论：后三步里「从上一步转化」最低的一步，和「用户转化概览」同一个算法，不是掉人最多的一步。 ---- */
@@ -742,7 +842,6 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   );
 
   /* ---- 页签一：按注册时间看留存（热力格 + 曲线对比）。 ---- */
-  const selectedCohort = COHORTS[safeCohort];
   const compareKeys = cohortCurveKeys.filter((key) => key !== selectedCohort.w).slice(-2);
   const comparedCohort = compareKeys.includes(cmp) ? COHORTS.find((cohort) => cohort.w === cmp) : undefined;
   const curveCohorts = comparedCohort ? [selectedCohort, comparedCohort] : [selectedCohort];
@@ -770,30 +869,31 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <div className="rd-toolbar l2-toolbar">
         <Segments label="按注册周或月分组" value={cohortKind === "月" ? 1 : 0}
           items={[{ value: 0, label: "按注册周" }, { value: 1, label: "按注册月", disabled: !MONTHLY_COHORTS.length }]}
-          onChange={(next) => { cancelQuery(); setGran(next); ctx.toast(`已切换为按${next === 0 ? "注册周" : "注册月"}查看`, "info"); }} />
+          onChange={(next) => { setGran(next); ctx.toast(`已切换为按${next === 0 ? "注册周" : "注册月"}查看`, "info"); }} />
         <div role="group" aria-label="看注册后第几天" className="l2-days">
           <span className="rd-note">看第几天</span>
           {L2_WINDOWS.map((w) => (
-            <Check key={w} label={`第 ${w.replace("Day", "")} 天`} checked={wins.includes(w)} disabled={queryLoading} onChange={() => {
-              const nextWins = wins.includes(w) ? wins.filter((x) => x !== w) : [...wins, w];
+            <Check key={w} label={`第 ${w.replace("Day", "")} 天`} checked={visibleWindows.includes(w)} disabled={queryLoading} onChange={() => {
+              const nextWins = visibleWindows.includes(w) ? visibleWindows.filter((x) => x !== w) : [...visibleWindows, w];
               if (!nextWins.length) {
                 ctx.toast("请至少选择一天查看留存情况", "warn");
                 return;
               }
-              void loadRetentionWindows(nextWins);
+              if (cohortKind === "周") void loadDetail({ kind: "cohorts", windows: nextWins });
+              else setMonthlyWindows(nextWins);
             }} />
           ))}
         </div>
-        <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "改分组只换显示，改天数会重新查询"}</span>
+        <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : cohortKind === "周" ? "改分组只换显示，改天数会重新查询" : "改分组只换显示"}</span>
       </div>
       <div className="rd-split" data-detail="">
         <Panel title={`按注册${cohortKind}的留存`} icon={CalendarRange} tone="role-3" sub={`最近 ${COHORTS.length} 个注册${cohortKind} · ${scope}`}
           explain={<><p>每一行是同一{cohortKind}注册的人，每一格是这批人注册后第 N 天当天有日活记录的比例，不是 N 天里任意一天。</p><p>这批人里还有人注册不满 N 天时不算，写「未到」。只列最近 6 个注册{cohortKind}。点一行在右边看它的曲线。</p><p>{PROTECT_NOTE}</p></>}>
-          <RetentionHeatmap kind={cohortKind} cohorts={COHORTS} columns={retentionColumns} selected={safeCohort} curveFor={(index) => void loadCurve(index)} disabled={queryLoading} />
+          {detailState(activeDetails.cohorts) ?? <RetentionHeatmap kind={cohortKind} cohorts={COHORTS} columns={retentionColumns} selected={selectedCohort.w} curveFor={loadCurve} disabled={queryLoading} />}
         </Panel>
         <Panel title={`${selectedCohort.w} 的留存曲线`} icon={TrendingUp} tone="role-3"
           explain={<><p>这批人注册后第 0、1、3、7、14、21、30、60 天当天有日活记录的比例，只画已有留存率的点，缺少日活采集的点留空。第 0 天（注册当天）固定是 100%，不是实测，所以不画。</p><p>灰线是用来对比的另一批，可以选最近两批。</p></>}>
-          {selectedCohort.suppressed
+          {detailState(activeDetails.curve) ?? (selectedCohort.suppressed
               ? <BlockState state="empty" title="这批少于 5 人，曲线不显示" />
               : curveSeries.every((series) => series.values.every((value) => value === null))
                 ? <BlockState state="empty" title={curveUncollected ? DAU_NOT_COLLECTED_LABEL : "这批还有人注册不满 1 天，还没有曲线"} />
@@ -807,7 +907,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                         items={[{ value: "none", label: "不对比" }, ...compareKeys.map((key) => ({ value: key, label: `对比 ${key}` }))]} />
                     )}
                   </div>
-                )}
+                ))}
         </Panel>
       </div>
     </div>
@@ -823,7 +923,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <div className="rd-toolbar l2-toolbar">
         <Segments<"cvr" | "ret" | "trial"> label="看哪项指标" value={metric}
           items={(["cvr", "ret", "trial"] as const).map((value) => ({ value, label: METRIC_NAME[value] }))}
-          onChange={(value) => { if (!queryLoading) void loadCrossMetric(value); }} />
+          onChange={(value) => { if (!queryLoading) void loadDetail({ kind: "crossAnalysis", metric: value }); }} />
         <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "换指标会重新查询 · 行列固定，不能排序"}</span>
       </div>
       <Panel title={`各渠道、语言的${METRIC_NAME[metric]}`} icon={Languages} tone="role-3" sub={`按注册时的渠道、阶段和语言 · ${scope}`}
@@ -832,13 +932,13 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           <p>行是注册时带的渠道和当时的运营阶段，列是注册时的语言。颜色越深越高，最高、最低的格子标了字，方便找最好和最差的组合。行列固定，不能排序和分页。</p>
           <p>{PROTECT_NOTE}</p>
         </>}>
-        {metricBlocked
+        {detailState(activeDetails.crossAnalysis) ?? (metricBlocked
           ? crossTrialUnavailable
             ? <BlockState state="empty" title="试用人数暂不可用" detail={trialReason(typeof crossTrial.reason === "string" ? crossTrial.reason : null)} />
             : <BlockState state="empty" title="数据来源还没接上" detail={TRIAL_OLD_NOTE} />
           : xd.rows.length && xd.columns.length
             ? <CrossTable metric={xd} name={METRIC_NAME[metric]} />
-            : <BlockState state="empty" title="当前条件下没有可比较的渠道和语言" />}
+            : <BlockState state="empty" title="当前条件下没有可比较的渠道和语言" />)}
       </Panel>
     </div>
   );

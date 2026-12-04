@@ -4,6 +4,7 @@
  * A1 运营账号与权限的界面件：详情抽屉、新建和编辑抽屉、临时密码结果、改角色的权限对照、原操作提醒。
  * 只负责排版：数据、权限判断和提交都由 a1-accounts.tsx 传进来，这里不发请求、不改请求内容。
  */
+import { PERM_DISPLAY_NAMES, type PermCode } from "@/lib/admin/rbac-labels";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowRight, CircleHelp, Clock3, Copy, Hourglass, KeyRound, MonitorSmartphone, PencilLine, UserCog, UserPlus, UserRound } from "lucide-react";
 import { ListTime, Button, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, JudgmentPoints, Modal, Notice, Segments, Select, StatusTag, Timeline, type TimelineEntry } from "@/app/components/rd";
@@ -60,7 +61,7 @@ export const zoneNote = () => businessZoneText();
 export type PermPage = { id: string; name: string; codes: string[] };
 export type PermDomain = { code: string; name: string; count: number; pages: PermPage[] };
 
-const permLabel = (code: string) => F4_MATERIAL_PERMISSIONS.find((item) => item.code === code)?.label ?? code;
+const permLabel = (code: string) => PERM_DISPLAY_NAMES[code as PermCode] ?? F4_MATERIAL_PERMISSIONS.find((item) => item.code === code)?.label ?? code;
 
 export function groupPermissionCodes(codes: readonly string[]): PermDomain[] {
   const byDomain = new Map<string, PermDomain>();

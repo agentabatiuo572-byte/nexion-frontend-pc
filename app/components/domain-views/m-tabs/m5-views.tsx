@@ -9,8 +9,8 @@ import { businessZone } from "@/lib/admin/business-time";
 export type M5Tab = "rules" | "roster" | "welcome" | "content" | "channels";
 export type M5ReadState = "loading" | "failed" | "ready";
 export type M5RulesSummary = { state: M5ReadState; mode?: "AUTO_RANDOM" | "SUPERVISOR"; inheritance?: "UNCONFIGURED" | "LIMITED" | "UNLIMITED"; depth?: number | null; pending?: boolean };
-export type M5PolicySummary = { state: M5ReadState; alert?: number; fallback?: number; groupId?: number | null; groupName?: string | null; pending?: boolean };
-export type M5WelcomeSummary = { state: M5ReadState; updatedAt?: string | null; pending?: boolean };
+export type M5PolicySummary = { state: M5ReadState; groupsReady?: boolean; alert?: number; fallback?: number; groupId?: number | null; groupName?: string | null; pending?: boolean };
+export type M5WelcomeSummary = { state: M5ReadState; languagesReady?: boolean; updatedAt?: string | null; pending?: boolean };
 
 export const MODE_NAME = { AUTO_RANDOM: "首次咨询时按负载自动分配", SUPERVISOR: "客服主管分配" } as const;
 export const INHERIT_NAME = { UNCONFIGURED: "未配置", LIMITED: "限定次数", UNLIMITED: "不限制" } as const;

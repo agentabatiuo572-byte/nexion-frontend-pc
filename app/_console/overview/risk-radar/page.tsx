@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { nextRecoveryDeadline, rebaseRecoveryFields, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 
 /**
@@ -97,7 +98,8 @@ type StatusLookup = { state: "loading" } | { state: "ready"; signal: B5Signal } 
 const matchesAction = (signal: B5Signal, target: SignalAction) =>
   signal.handlingStatus === (target === "handled" ? "open" : "handled");
 /** 只读说明点名角色页上显示的权限名，去掉页面编号（协调人定）。 */
-const READ_ONLY = "你只能查看；标记进度需要「风险雷达-分诊跳转」权限";
+const READ_ONLY = `你只能查看；修改需要「${permName("overview_b5_triage")}」等权限`;
+const TRIAGE_BLOCKED = `你只能查看；标记进度需要「${permName("overview_b5_triage")}」权限。`;
 
 /** 订阅写成人话：开了哪些渠道，外部通知带地址。 */
 const subscriptionChannels = (value: { inApp: boolean; webhook: boolean; webhookUrl: string }) =>
@@ -579,7 +581,7 @@ export default function RiskRadarPage() {
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。
   const killSwitchLink = canJ1
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />紧急停用开关</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />去紧急停用开关 →</span></Link>
     : null;
 
   const data = radar.data!;
@@ -905,14 +907,6 @@ export default function RiskRadarPage() {
     <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：<b>{issues.length}</b> 项要注意，{issues.map((item) => item.name).join("、")}</Conclusion>
   );
 
-  const meta = (data || radar.streamWarning) && (
-    <span className="b5-meta">
-      {data && <><span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）</span>
-        <Explain label="数据多久更新" content="打开页面时读一次，之后每 30 秒自动重读；站内告警和告警订阅不跟着自动重读。" /></>}
-      {radar.streamWarning && <span className="b5-muted">{data && " · "}{radar.streamWarning.replace(/。$/, "")}</span>}
-      {radar.reconnect && <Button size="sm" variant="ghost" onClick={radar.reconnect}>重新连接</Button>}
-    </span>
-  );
   const refreshAll = () => {
     void radar.reload();
     void loadCategories();
@@ -921,9 +915,17 @@ export default function RiskRadarPage() {
     setInboxReload(value => value + 1);
     if (canReadSubscription && !subscriptionOpen) setSubscriptionReload(value => value + 1);
   };
+  const meta = (
+    <span className="b5-meta rd-toolbar">
+      {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）{canReadSubscription && " · 每 30 秒更新"}
+        <Explain label="数据时间说明" content="打开时加载，之后每 30 秒自动加载；站内告警和告警订阅不自动加载。" /></span>}
+      {radar.streamWarning && <span className="b5-muted">{data && " · "}{radar.streamWarning.replace(/。$/, "")}</span>}
+      {radar.reconnect && <Button size="sm" variant="ghost" onClick={radar.reconnect}>重新连接</Button>}
+      <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={refreshAll}>刷新</Button>
+    </span>
+  );
   const headerActions = (
     <>
-      <Button icon={<RefreshCw size={14} aria-hidden />} onClick={refreshAll}>刷新</Button>
       {canReadSubscription && <Button icon={<BellRing size={14} aria-hidden />} onClick={() => { const saved = pendingWrites.find(record => record.fingerprint === SUBSCRIPTION_SLOT); if (saved) { recoverWrite(saved); return; } setSubscriptionOriginal(null); setSubscriptionSaveError(""); setSubscriptionOpen(true); }}>告警订阅</Button>}
       {killSwitchLink}
     </>
@@ -1293,7 +1295,7 @@ export default function RiskRadarPage() {
         const replay = statusOriginal && b5Recovery.state(statusOriginal);
         const next = replay && recoveryNext(replay);
         const rejected = next && next.kind === "rejected";
-        const blocked = !canTriage ? READ_ONLY : next
+        const blocked = !canTriage ? TRIAGE_BLOCKED : next
           ? next.block
           : statusRead.state === "loading" ? "正在读取这条的当前进度…"
             : statusRead.state === "error" ? "这条的当前进度没读到"

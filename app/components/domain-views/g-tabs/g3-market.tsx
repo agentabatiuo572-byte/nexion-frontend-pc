@@ -1,9 +1,10 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { fmtConfigPct, amountDisplay } from "@/lib/format";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessStamp, businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 import { expiredTag, GRecoveryNotice, pendingTag, unknownTag, type GRecoveryRow } from "./g-recovery";
 /**
  * G3 UVT 价格管理（改版，RdPage）。数据来自后端 /api/admin/market/nex/curve 与 /curve/history。
@@ -835,9 +836,11 @@ function G3MarketEditor() {
   const header = (
     <PageHeader pageId="G3" title="UVT 价格管理"
       summary="安排 UVT 每天的价格，需要时暂停或固定某一天。"
-      actions={overview ? <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button> : undefined}
-      meta={overview ? "打开时加载，不自动刷新" : undefined}
-      readOnly={overview && !canWriteAny ? "你只能查看；这个账号没有修改价格计划和运行方式的权限。" : undefined} />
+      meta={<span className="rd-toolbar">
+        {overviewReadAt !== undefined && <span>{businessClock(overviewReadAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
+      </span>}
+      readOnly={!canWriteAny ? `你只能查看；修改需要「${permName("finprod_g3_write")}」等权限` : undefined} />
   );
 
   // 价格历史单独读取：概览没读到时照常显示读到的历史，没有今天计划价就不画那条参考线（ST-40、ST-65）。

@@ -11,12 +11,13 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import Link from "next/link";
 import { Bell, AlertTriangle, ChevronRight } from "lucide-react";
 import { InlineRetry } from "@/app/components/rd/block-state";
+import { Fold } from "@/app/components/rd/fold";
 import { Drawer } from "@/app/components/rd/overlay";
 import { ListTime } from "@/app/components/rd/list-time";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
-import { opsAlertHref, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
+import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
@@ -66,6 +67,28 @@ const ALERT_READ: Record<string, string> = {
   "/users/actions": "user_c2_read",
   "/users/security": "user_c5_read",
 };
+
+function toShellAlert(alert: OpsDashboardAlert): ShellAlert {
+  return {
+    id: `ops-${alert.id}`,
+    level: alert.level,
+    text: [alert.title, alert.hint].filter(Boolean).join(" · "),
+    href: opsAlertHref(alert),
+    occurredAt: alert.occurredAt,
+  };
+}
+
+function accountAlertSummary(alerts: ShellAlert[]) {
+  const highCount = alerts.filter((alert) => alert.level === "high").length;
+  const midCount = alerts.length - highCount;
+  if (highCount > 0 && midCount > 0) {
+    return `${fmtNum(alerts.length)} 条 · ${fmtNum(highCount)} 条高危，${fmtNum(midCount)} 条关注`;
+  }
+  if (highCount > 0) {
+    return `${fmtNum(highCount)} 条高危`;
+  }
+  return `${fmtNum(midCount)} 条关注`;
+}
 
 /** 告警不能隐藏（DP-03）：目标页进不去时这一行照样显示，只是不能点（X03）。 */
 function AlertRow({ href, tone, onClose, children }: { href?: string; tone?: string; onClose: () => void; children: ReactNode }) {
@@ -144,18 +167,11 @@ export function NotificationBell() {
       })),
     ];
   })();
-  const j1Alerts: ShellAlert[] = [...c2Alerts, ...opsAlerts, ...j2Alerts, ...j3Alerts]
-    .map((alert) => ({
-      id: `ops-${alert.id}`,
-      level: alert.level,
-      text: [alert.title, alert.hint].filter(Boolean).join(" · "),
-      href: opsAlertHref(alert),
-      occurredAt: alert.occurredAt,
-    }));
+  const opsStatusAlerts: ShellAlert[] = [...opsAlerts, ...j2Alerts, ...j3Alerts].map(toShellAlert);
   // 读取失败一行：来源加原因，中间用「 · 」，原因去掉句尾句号（TX-15），和上面告警的「标题 · 说明」同一个写法。
   const failedText = (source: string, reason: string) => `${source}加载失败 · ${reason.replace(/。$/, "")}`;
   if (opsAlertError) {
-    j1Alerts.push({
+    opsStatusAlerts.push({
       id: "ops-dashboard-sync",
       level: "high",
       text: failedText("紧急开关告警", opsAlertError),
@@ -163,7 +179,7 @@ export function NotificationBell() {
     });
   }
   if (j2AlertError) {
-    j1Alerts.push({
+    opsStatusAlerts.push({
       id: "j2-alert-sync",
       level: "high",
       text: failedText("地区访问限制告警", j2AlertError),
@@ -171,7 +187,7 @@ export function NotificationBell() {
     });
   }
   if (j3AlertError) {
-    j1Alerts.push({
+    opsStatusAlerts.push({
       id: "j3-alert-sync",
       level: "high",
       text: failedText("篡改监控告警", j3AlertError),
@@ -179,15 +195,18 @@ export function NotificationBell() {
     });
   }
   if (c2AlertError) {
-    j1Alerts.push({
+    opsStatusAlerts.push({
       id: "c2-alert-sync",
       level: "high",
       text: failedText("高风险账户告警", c2AlertError),
       href: "/users/actions",
     });
   }
-  const alerts = [...j1Alerts, ...bAlerts].filter((a) => a.level !== "low");
-  const badge = alerts.length + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
+  const directAlerts = [...opsStatusAlerts, ...bAlerts].filter((a) => a.level !== "low");
+  // C2/C5 账户操作与安全记录按事件逐条送达（最多 30 条），默认收进折叠组避免刷屏，计数仍计入铃铛和抽屉副标题（PG-09）。
+  const accountAlerts = c2Alerts.map(toShellAlert).filter((a) => a.level !== "low");
+  const totalAlertCount = directAlerts.length + accountAlerts.length;
+  const badge = totalAlertCount + (canReadA2 ? pendingOperations?.length ?? 0 : 0);
   return (
     <>
       <button
@@ -202,7 +221,7 @@ export function NotificationBell() {
         {/* 写真实合计，和抽屉副标题对得上（PG-09）；位数多时按钮跟着变宽，不截成「9+」。 */}
         {badge > 0 && <span className="rd-top-count font-mono-tabular">{fmtNum(badge)}</span>}
       </button>
-      <NotificationDrawer open={open} alerts={alerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
+      <NotificationDrawer open={open} directAlerts={directAlerts} accountAlerts={accountAlerts} alertsLoading={bDomain.loading && !bDomain.hasData} canReadA2={canReadA2} pendingOperations={pendingOperations}
         a2WaitingForFirstRead={canReadA2 && pendingOperations === null && !a2Error}
         a2Error={a2Error} a2Loading={a2Loading} onRetryA2={refreshA2} onClose={() => setOpen(false)} />
     </>
@@ -211,7 +230,8 @@ export function NotificationBell() {
 
 function NotificationDrawer({
   open,
-  alerts,
+  directAlerts,
+  accountAlerts,
   alertsLoading,
   canReadA2,
   pendingOperations,
@@ -222,7 +242,8 @@ function NotificationDrawer({
   onClose,
 }: {
   open: boolean;
-  alerts: ShellAlert[];
+  directAlerts: ShellAlert[];
+  accountAlerts: ShellAlert[];
   alertsLoading: boolean;
   canReadA2: boolean;
   pendingOperations: A2OperationRow[] | null;
@@ -235,13 +256,34 @@ function NotificationDrawer({
   const reach = useReach();
   const canOpenAudit = reach("/platform/audit", "platform_a2_read");
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
-  const hasOccurrenceTime = alerts.some((alert) => alert.occurredAt);
+  const [accountAlertsOpen, setAccountAlertsOpen] = useState(false);
+  useEffect(() => {
+    if (!open) setAccountAlertsOpen(false);
+  }, [open]);
+  const totalAlertCount = directAlerts.length + accountAlerts.length;
+  const accountHighCount = accountAlerts.filter((alert) => alert.level === "high").length;
+  const hasOccurrenceTime = directAlerts.some((alert) => alert.occurredAt)
+    || (accountAlertsOpen && accountAlerts.some((alert) => alert.occurredAt));
+  const renderAlert = (a: ShellAlert) => {
+    const lv = LEVEL[a.level];
+    const reachable = reach(a.href, ALERT_READ[a.href.split(/[?#]/, 1)[0]]);
+    return (
+      <AlertRow key={a.id} href={reachable ? a.href : undefined} tone={lv.tone} onClose={onClose}>
+        <AlertTriangle className="rd-alert-icon" size={14} aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="rd-alert-text">{a.text}{a.occurredAt && <> · <ListTime value={a.occurredAt} /></>}</span>
+          <span className="rd-alert-level">{lv.label}</span>
+        </span>
+        {reachable && <ChevronRight className="rd-alert-go" size={14} aria-hidden />}
+      </AlertRow>
+    );
+  };
   return (
     <Drawer
       open={open}
       onClose={onClose}
       title="告警和待审批的申请"
-      sub={`${alerts.length} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}`}
+      sub={`${totalAlertCount} 条告警${canReadA2 ? ` · ${pendingOperations?.length ?? "—"} 项待审批` : ""}`}
       aria-label="告警和待审批的申请"
       footer={canOpenAudit ? (
         <Link href="/platform/audit" prefetch={false} onClick={onClose} className="rd-btn rd-alert-cta" data-variant="primary">
@@ -251,23 +293,29 @@ function NotificationDrawer({
     >
       {/* 风险与应急告警 */}
       <h3 className="rd-alert-heading">风险与应急告警{hasOccurrenceTime && ` · ${zone.label}`}</h3>
-      <div className="rd-alert-list">
-        {alerts.length === 0 && <div className="rd-alert-empty">{alertsLoading ? "正在加载告警…" : "现在没有要处理的告警。"}</div>}
-        {alerts.map((a) => {
-          const lv = LEVEL[a.level];
-          const reachable = reach(a.href, ALERT_READ[a.href.split(/[?#]/, 1)[0]]);
-          return (
-            <AlertRow key={a.id} href={reachable ? a.href : undefined} tone={lv.tone} onClose={onClose}>
-              <AlertTriangle className="rd-alert-icon" size={14} aria-hidden />
-              <span className="min-w-0 flex-1">
-                <span className="rd-alert-text">{a.text}{a.occurredAt && <> · <ListTime value={a.occurredAt} /></>}</span>
-                <span className="rd-alert-level">{lv.label}</span>
-              </span>
-              {reachable && <ChevronRight className="rd-alert-go" size={14} aria-hidden />}
-            </AlertRow>
-          );
-        })}
-      </div>
+      {(totalAlertCount === 0 || directAlerts.length > 0) && (
+        <div className="rd-alert-list">
+          {totalAlertCount === 0 && <div className="rd-alert-empty">{alertsLoading ? "正在加载告警…" : "现在没有要处理的告警。"}</div>}
+          {directAlerts.map(renderAlert)}
+        </div>
+      )}
+      {accountAlerts.length > 0 && (
+        <Fold
+          inset
+          title="账户操作与安全"
+          summary={accountAlertSummary(accountAlerts)}
+          icon={AlertTriangle}
+          tone={accountHighCount > 0 ? "danger" : "warn"}
+          alert
+          alertTone={accountHighCount > 0 ? "danger" : "warn"}
+          open={accountAlertsOpen}
+          onOpenChange={setAccountAlertsOpen}
+        >
+          <div className="rd-alert-list rd-fold-flush">
+            {accountAlerts.map(renderAlert)}
+          </div>
+        </Fold>
+      )}
 
       {canReadA2 && <>
         <h3 className="rd-alert-heading">待审批的申请</h3>

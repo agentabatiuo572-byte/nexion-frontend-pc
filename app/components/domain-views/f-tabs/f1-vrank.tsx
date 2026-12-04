@@ -7,6 +7,7 @@
  * 「等级与奖励」是九级阶梯（选择器，柱高按所选口径）+ 选中一级的详情（五项门槛、奖励模板、只读参数）+ 九级共用的设置。
  * 请求、校验、权限全部沿用旧页面：门槛和奖励走 F1PolicyConfirm（lib/admin/f1-policy-change），其余走 ctx 上现成的提交函数。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { emptyVRankBootstrap, buildVRankBootstrap, type VRankBootstrapDraft, type VRankBootstrapRow } from "@/lib/admin/vrank-bootstrap";
@@ -21,6 +22,7 @@ import {
 } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { canProposeF1RankOverride } from "@/lib/admin/f1-approval";
 import { f1ConditionLabels, listF1PolicyOperations, pendingF1Policy, type F1ConditionField, type F1PolicyDraft, type F1PolicyEditor } from "@/lib/admin/f1-policy-change";
@@ -116,6 +118,9 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const setView = (value: View) => { setRequestedView(value); writeQuery("tab", value); };
   const lenses = salaryPresent ? LENSES : LENSES.filter((item) => item.value !== "salary");
   const [howEpoch, setHowEpoch] = useState(0);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (!ctx.f1Loading && !ctx.f1Error) setReadAt(Date.now()); }, [ctx.f1Loading, ctx.f1Error]);
+  const canOpenPool = useAdminAuth(({ session }) => !!session && canAccessResolvedPath(resolveVisibleDomains(session), "/network/leadership-pool"));
   const [, setRecoveryEpoch] = useState(0);
 
   const overrideRead = useRef(0);
@@ -132,14 +137,14 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     : ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。"
     : rowPending(rank) ? "这一级有结果未知的原操作，请先查询原操作。" : undefined;
   const readOnly = !(canWrite || canProtect || canPromote || canReissue || canReverse)
-    ? "你只能查看；这个账号没有修改等级、发起审批或处理奖励的权限。" : undefined;
+    ? `你只能查看；修改需要「${permName("network_f1_write")}」等权限` : undefined;
   const header = (
     <PageHeader pageId="F1" title="团队等级晋升"
-      summary="管 V0–V8 九级的晋升条件、晋级奖励、等级权益和每级人数。"
-      actions={<>
-        <Link className="rd-link" href="/network/leadership-pool" prefetch={false}>团队激励池票数权重 →</Link>
-        <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f1Loading} onClick={() => void ctx.refreshF1()}>刷新</Button>
-      </>}
+      summary="管九级的晋升条件、晋级奖励、等级权益和每级人数。"
+      meta={<span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f1Loading} onClick={() => void ctx.refreshF1()}>刷新</Button>
+      </span>}
       readOnly={readOnly} />
   );
   const dialogs = <Fragment key="f1-dialogs">
@@ -675,6 +680,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         {view === "payouts" && <F1PayoutHistory ctx={ctx} rows={rows} canReissue={canReissue} canReverse={canReverse} openConfirm={setConfirm} />}
         {view === "howto" && <F1RankHow key={howEpoch} ladder={rows} toast={ctx.toast} onPendingChange={() => setRecoveryEpoch(value => value + 1)} />}
       </div>
+      {canOpenPool && <nav className="rd-links" aria-label="相关页面"><span>相关页面</span><Link className="rd-link" href="/network/leadership-pool" prefetch={false}>团队激励池票数权重</Link></nav>}
       {dialogs}
     </div>
   );

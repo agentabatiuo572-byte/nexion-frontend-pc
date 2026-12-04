@@ -2,6 +2,7 @@
 
 /** H3 requests, approval routing and recovery use the existing redesigned markup.
  * The legacy H3/H4 component stays intact for its remaining callers. */
+import { permName } from "@/lib/admin/rbac-labels";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { recoveryTitle } from "../recovery-panel";
 import Link from "next/link";
@@ -1107,11 +1108,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const zone = businessZone().label;
   const header = (
     <PageHeader pageId="H3" title="用户任务管理" summary="管 App 的新手任务、每周任务和它们的奖励。"
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 加载（${zone}）· 打开时加载`}</span>
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{businessClock(readAt)} 加载（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading || refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
-      </span> : undefined}
-      readOnly={!canModuleWrite ? "你只能查看；新建、修改、启停任务要有用户任务的修改权限。" : undefined} />
+      </span>}
+      readOnly={!canModuleWrite ? `你只能查看；修改需要「${permName("growth_h3_write")}」权限` : undefined} />
   );
   const openRecovery = (original: H3PendingCommand) => {
     const c = original.change;

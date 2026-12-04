@@ -205,7 +205,7 @@ export function withConflict(ctx: Pick<ICtx, "openActionConfirm" | "closeActionC
 }
 
 /** 列表和详情的入口通过它换编辑对象，先过编辑器的未保存保护。 */
-export type EditorSwitch = { attempt: (next: () => void) => void };
+export type EditorSwitch = { attempt: (next: () => void, intent?: LeaveIntent) => void };
 export type LeaveSaveContinuation = (() => void) & { cancel?: () => void };
 
 type HistoryEntry = { key: string; index: number; sameDocument: boolean };
@@ -541,6 +541,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
   const [phase, setPhase] = useState<"editing" | "asking" | "saving">("editing");
   const asking = phase === "asking";
   const nextAction = useRef<(() => void) | null>(null);
+  const switchIntent = useRef<LeaveIntent | undefined>(undefined);
   const navigation = useRef<LeaveDecision | null>(null);
   const save = useRef<LeaveSave | undefined>(undefined);
   useNavigationLeaveGuard(dirty || preparingSave || phase === "saving", decision => {
@@ -551,9 +552,9 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
   }, { discard: close, getSave: () => save.current });
   useEffect(() => {
     if (!switcher) return;
-    switcher.current = { attempt: (next) => {
+    switcher.current = { attempt: (next, intent) => {
       if (asking || nextAction.current || preparingSave) return;
-      if (dirty) { nextAction.current = next; setPhase("asking"); }
+      if (dirty) { nextAction.current = next; switchIntent.current = intent; setPhase("asking"); }
       else { close(); next(); }
     } };
     return () => { switcher.current = null; };
@@ -561,6 +562,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
   const resetDecision = () => {
     navigation.current = null;
     nextAction.current = null;
+    switchIntent.current = undefined;
     setPhase("editing");
   };
   const stay = () => { navigation.current?.cancel(); resetDecision(); };
@@ -568,7 +570,7 @@ export function useLeaveGuard(dirty: boolean, close: () => void, switcher?: RefO
     asking,
     keepDraftForLeaveLink,
     otherSaveBlocked: navigation.current?.saveBlocked,
-    intent: navigation.current?.intent,
+    intent: navigation.current?.intent ?? switchIntent.current,
     registerSave: (action: LeaveSave | undefined) => { save.current = action; },
     /** 普通关闭：只关这个编辑器，不带上次要去的地方。 */
     askClose: () => { if (asking || nextAction.current || preparingSave) return; if (dirty) setPhase("asking"); else close(); },

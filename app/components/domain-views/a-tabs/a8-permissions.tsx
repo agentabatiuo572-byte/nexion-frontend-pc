@@ -1,10 +1,12 @@
 "use client";
+import { permLabel } from "@/lib/admin/rbac-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import "../a-domain.css";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Check as CheckIcon, Coins, Eye, KeyRound, PenLine, RefreshCw, ShieldAlert, Users } from "lucide-react";
-import { fetchA8Permissions, fetchA8PermissionDetail, type A8Permission, type A8PermissionPage } from "@/lib/admin/a8-client";
+import { fetchA8Permissions, fetchA8PermissionCatalog, fetchA8PermissionDetail, type A8Permission, type A8PermissionPage } from "@/lib/admin/a8-client";
 import { fetchA6RolesOverview, fetchA6RoleDetail, type A6RoleSummary } from "@/lib/admin/a6-client";
 import {
   BlockState, Button, Cell, Conclusion, Drawer, Explain, Fact, Facts, FilterBar, FilterField, InlineRetry, Input, JudgmentPoints, Notice,
@@ -77,7 +79,7 @@ function TypeTag({ type }: { type: string }) {
 
 const AMPLIFIES_EXPLAIN = "登记时标的记号：这项权限对应的操作可能让平台多付钱。老数据没有记号的按「可能」算。这页不做资金检查。";
 
-/** A8 权限清单（只读）。服务端分页 + 搜索 debounce + 模块和类型筛选 + 详情抽屉 + 按需读取的角色对照。 */
+/** A8 权限清单（只读）。关键词搜索按完整目录筛选，其余走服务端分页。 */
 export default function A8Permissions() {
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -88,9 +90,12 @@ export default function A8Permissions() {
   const [domain, setDomain] = useState("ALL");
   const [permType, setPermType] = useState("ALL");
   const [result, setResult] = useState<A8PermissionPage | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (result) setReadAt(Date.now()); }, [result]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const searchResult = useRef<{ key: string; records: A8Permission[] } | null>(null);
   const [refreshingQuery, setRefreshingQuery] = useState<string | null>(null);
   const queryKey = JSON.stringify([pageNum, pageSize, keyword, domain, permType]);
   const [detail, setDetail] = useState<A8Permission | null>(null);
@@ -117,9 +122,35 @@ export default function A8Permissions() {
     setLoadError(null);
     setRefreshingQuery((query) => query === queryKey ? query : null);
     // 翻页、换筛选时不先清上一份：表格换成占位，分页条留着上一份的总数、翻页禁用（ST-13、ST-32）。读失败才清。
-    fetchA8Permissions({ pageNum, pageSize, keyword, domain, permType })
+    const readPage = async () => {
+      if (!keyword) {
+        searchResult.current = null;
+        return fetchA8Permissions({ pageNum, pageSize, domain, permType });
+      }
+
+      // 翻页只切片；关键词、模块、类型变化或手动刷新时重读目录。
+      const key = JSON.stringify([keyword, domain, permType, reloadKey]);
+      let matches = searchResult.current;
+      if (matches?.key !== key) {
+        searchResult.current = null;
+        const catalog = await fetchA8PermissionCatalog({ domain, permType }, () => cancelled);
+        if (cancelled || catalog === null) return null;
+        const term = keyword.toLowerCase();
+        matches = {
+          key,
+          records: catalog.filter((p) => [
+            permLabel(p.permissionCode, p), p.permissionName, p.permissionCode,
+          ].some((value) => value.toLowerCase().includes(term))),
+        };
+        searchResult.current = matches;
+      }
+
+      const start = (pageNum - 1) * pageSize;
+      return { total: matches.records.length, pageNum, pageSize, records: matches.records.slice(start, start + pageSize) };
+    };
+    readPage()
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || data === null) return;
         const lastPage = Math.ceil(data.total / pageSize);
         if (lastPage > 0 && pageNum > lastPage && data.records.length === 0) {
           setPageNum(lastPage);
@@ -315,9 +346,11 @@ export default function A8Permissions() {
     <RdPage className="a8-page">
       <PageHeader pageId="A8" title="权限清单" summary="查一个权限管什么、风险多大、哪些角色有它。"
         guideContent={getA8PageGuide(canReadRoles)}
-        actions={(result || loadError || loading) && <Button ref={refreshButtonRef} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />}
-          loading={loading || (matrixOpen && matrixLoading)} onClick={refreshPage}>刷新</Button>}
-        readOnly="这页只能查看；登记和授权在别的页面" />
+        meta={(result || loadError || loading) && <span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button ref={refreshButtonRef} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />}
+            loading={loading || (matrixOpen && matrixLoading)} onClick={refreshPage}>刷新</Button>
+        </span>} />
       {conclusion}
 
       <FilterBar onClear={clearFilters} canClear={filtered}
@@ -385,7 +418,7 @@ export default function A8Permissions() {
                   <tbody>
                     {records.map((p) => (
                       <Tr key={p.permissionCode}>
-                        <Td sticky="start"><Cell title={`${operatorCopyText(p.permissionName || p.permissionCode)}\n${p.permissionCode}`} main={operatorCopyText(p.permissionName || p.permissionCode)} sub={<span data-mono>{p.permissionCode}</span>} /></Td>
+                        <Td sticky="start"><Cell title={`${permLabel(p.permissionCode, p)}\n${p.permissionCode}`} main={permLabel(p.permissionCode, p)} sub={<span data-mono>{p.permissionCode}</span>} /></Td>
                         {grants.map(({ role, codes, failure }) => (
                           <Td key={role.id} className="a8-matrix-cell"
                             title={matrixLoading ? `${role.roleName} 的权限正在刷新` : failure ? `${role.roleName} 的权限没读到，这一格不代表没有权限` : codes.has(p.permissionCode) ? `${role.roleName} 有此权限` : `${role.roleName} 没有此权限`}>
@@ -435,9 +468,9 @@ export default function A8Permissions() {
                 </TableMessage>
                   : records.map((p) => (
                     <Tr key={p.permissionCode} selected={p.permissionCode === current} onOpen={loading ? undefined : () => openDetail(p.permissionCode)}>
-                      <Td><Cell title={`${operatorCopyText(p.permissionName || p.permissionCode)}\n${p.permissionCode}`}
+                      <Td><Cell title={`${permLabel(p.permissionCode, p)}\n${p.permissionCode}`}
                         main={<button type="button" className="rd-cell-link" aria-label={`查看权限详情 ${p.permissionCode}`} aria-haspopup="dialog" disabled={loading}
-                          onClick={(event) => { event.stopPropagation(); openDetail(p.permissionCode); }}>{operatorCopyText(p.permissionName || "—")}</button>}
+                          onClick={(event) => { event.stopPropagation(); openDetail(p.permissionCode); }}>{permLabel(p.permissionCode, p)}</button>}
                         sub={<span data-mono>{p.permissionCode}</span>} /></Td>
                       <Td><Cell main={<TypeTag type={p.permType} />} sub={menuPathText(p)} title={menuPathText(p)} /></Td>
                       <Td><Cell main={p.amplifies ? <StatusTag tone="warn" icon={Coins}>可能多付钱</StatusTag> : <span className="a8-muted">—</span>} /></Td>
@@ -461,7 +494,7 @@ export default function A8Permissions() {
 
       <Drawer open={current !== null} onClose={closeDetail} icon={KeyRound} tone="role-3"
         title="权限详情"
-        sub={detail ? operatorCopyText(detail.permissionName || detail.permissionCode) : current ?? undefined}
+        sub={detail ? permLabel(detail.permissionCode, detail) : current ?? undefined}
         explain="每次打开都刷新这项权限，可能和列表里的略有不同。这里只能查看。"
         nav={{ hasPrev: currentIndex > 0, hasNext: currentIndex >= 0 && currentIndex < records.length - 1,
           unavailable: loading ? "列表正在加载" : loadError ? "列表加载失败" : currentIndex < 0 ? "这一条不在当前结果里" : undefined,

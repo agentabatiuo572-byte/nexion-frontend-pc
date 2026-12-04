@@ -1,3 +1,4 @@
+import { permName } from "@/lib/admin/rbac-labels";
 import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
@@ -208,10 +209,10 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
     <PageHeader pageId="E4" title="订单进度" summary={<AutoGloss>查设备订单到哪一步，处理交付、失败和退款。</AutoGloss>}
       guideExtra={<section className="rd-guide-section"><h3>退款规则</h3><ol>{REFUND_RULES.map((group) => <li key={group.title}><b>{group.title}</b><ol>{group.rules.map((rule) => <li key={rule}>{rule}</li>)}</ol></li>)}</ol></section>}
       meta={<span className="rd-toolbar">
-        <span>{ctx.e4ReadAt ? `${ctx.e4ReadAt} 加载（${businessZone().label}）· ` : ""}切回这页时自动加载</span>
+        {ctx.e4ReadAt && <span>{`${ctx.e4ReadAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、切回这页和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshE4()}>刷新</Button>
       </span>}
-      readOnly={ctx.canWriteE4 || ctx.canRefundE4 ? undefined : scope ? scopeReadOnlyText(scope) : "你只能查看；处理订单需要对应的修改权限"} />
+      readOnly={ctx.canWriteE4 || ctx.canRefundE4 ? undefined : scope ? scopeReadOnlyText(scope) : `你只能查看；修改需要「${permName("device_e4_write")}」或「${permName("device_e4_order_refund")}」权限`} />
 
     <FundRecoveryPanel
       link={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=E">到操作记录与审批核对</Link> : undefined}

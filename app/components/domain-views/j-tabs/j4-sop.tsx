@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
 /**
@@ -435,11 +436,11 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
       summary={<AutoGloss>出事时按预案一步步止损；平时维护预案和演练。</AutoGloss>}
       actions={actionsSlot}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动更新；操作成功后自动重读一次。审批通过后这页不会自己变，要点「刷新」。" /></span>}
-        {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；操作成功后自动重读一次。审批通过后这页不会自己变，要点「刷新」。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={readOnly ? <>你只能查看 <Explain label="只读说明" content="新增、编辑和演练要预案维护权限；发起正式执行、取消和恢复核对要应急预案执行权限，请联系超级管理员。" /></> : undefined}
-      guideExtra={<p>这个账号：{canWrite ? "能新增、编辑预案和演练" : "不能维护预案和演练"}，{canRun && canPropose ? "能发起正式执行（还要有每一步对应页面的处置权限）" : "不能发起正式执行"}，{canRun ? "能取消和恢复核对" : "不能取消和恢复核对"}，{canRun && canRestore ? "能恢复执行关停的开关" : "不能恢复执行关停的开关"}。</p>} />
+      readOnly={readOnly ? `你只能查看；修改需要「${permName("emergency_j4_write")}」等权限` : undefined}
+      guideExtra={<><p>这个账号：{canWrite ? "能新增、编辑预案和演练" : "不能维护预案和演练"}，{canRun && canPropose ? "能发起正式执行（还要有每一步对应页面的处置权限）" : "不能发起正式执行"}，{canRun ? "能取消和恢复核对" : "不能取消和恢复核对"}，{canRun && canRestore ? "能恢复执行关停的开关" : "不能恢复执行关停的开关"}。</p></>} />
   );
   const createAction = canWrite
     ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={contentLoading ? READING : !contractReady ? NOT_READY : pending.some((row) => row.fingerprint === "POST /sop/playbooks") || legacy.some((row) => row.fingerprint === "POST /sop/playbooks") ? formatAdminApiError("J4_ORIGINAL_PENDING", "J4_ORIGINAL_PENDING") : undefined} onClick={newPb}>新增预案</Button>

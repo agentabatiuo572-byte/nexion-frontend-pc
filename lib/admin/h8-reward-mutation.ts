@@ -1,7 +1,7 @@
 import { acknowledgeFReconfirmation, settleFReconfirmation, type FReconfirmationLink } from "./f-reconfirmation";
 import { activeRecoveryActor } from "./f-proposal-recovery";
 import { createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, A2OutcomeUncertainError, isA2OutcomeUncertainError, type A2OperationRow } from "./a2-client";
-import { createH8CommandKey, growthRequest, h8RewardParamAmplifies, h8RewardParamValid, parseH8RewardSnapshot, type H8RewardSnapshot, type H8RewardParamKey, type H8SettlementEligibility } from "./h-client";
+import { createH8CommandKey, growthRequest, H8_REWARD_DELAY_LABELS, h8RewardParamAmplifies, h8RewardParamValid, isH8RewardDelayKey, parseH8RewardSnapshot, type H8RewardSnapshot, type H8RewardParamKey, type H8SettlementEligibilitySnapshot } from "./h-client";
 import { explicitRejectionCode } from "./explicit-rejection";
 import { isDeterministicRejection, isOutcomeUnknownError, OutcomeUnknownError } from "./outcome-classification";
 import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, PENDING_MUTATION_TTL_MS, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "./pending-mutation-store";
@@ -12,7 +12,7 @@ type Proposal = Parameters<typeof createA2OperationProposal>[0];
 export type H8Original = { overview: H8RewardSnapshot; body: string } & FReconfirmationLink & (
   | { kind: "direct"; paramKey: H8RewardParamKey; value: string; reason: string; operator: string }
   | { kind: "param-approval"; paramKey: H8RewardParamKey; value: string; request: Proposal }
-  | { kind: "settlement"; invitedUserId?: number; limit: number; request: Proposal; confirmedEligibility?: H8SettlementEligibility | null }
+  | { kind: "settlement"; invitedUserId?: number; limit: number; request: Proposal; confirmedEligibility?: H8SettlementEligibilitySnapshot | null }
 );
 export type H8RewardCommand = PendingMutationRecord & FReconfirmationLink & {
   adminId: number; kind: H8Original["kind"]; paramKey?: H8RewardParamKey; value?: string;
@@ -20,14 +20,20 @@ export type H8RewardCommand = PendingMutationRecord & FReconfirmationLink & {
   original?: H8Original; ticket?: A2OperationRow; acknowledged?: boolean;
 };
 type StoredCommand = PendingMutationRecord & { original?: H8Original; adminId?: number; ticket?: A2OperationRow; acknowledged?: boolean; inputFingerprint?: string };
-const PARAM_KEYS: H8RewardParamKey[] = ["enabled", "newcomer.usdt", "newcomer.nex", "newcomer.lockMode", "inviter.nex", "autoSettle.enabled"];
+const PARAM_KEYS: H8RewardParamKey[] = [
+  "enabled", "newcomer.usdt", "newcomer.nex", "newcomer.lockMode", "inviter.nex", "autoSettle.enabled",
+  "newcomer.delayHours", "inviter.delayHours",
+];
 
 /** sessionStorage is an input boundary. Legacy key-only records remain query-only evidence. */
 function validOriginal(original: H8Original) {
   try {
     const snapshot = parseH8RewardSnapshot(original.overview);
-    if (original.kind !== "settlement" && original.paramKey === "autoSettle.enabled"
-      && typeof snapshot.params["autoSettle.enabled"] !== "boolean") return false;
+    if (original.kind !== "settlement") {
+      const { paramKey } = original;
+      if (paramKey === "autoSettle.enabled" && typeof snapshot.params[paramKey] !== "boolean") return false;
+      if (isH8RewardDelayKey(paramKey) && typeof snapshot.params[paramKey] !== "number") return false;
+    }
     if (typeof original.body !== "string") return false;
     if (original.kind === "direct") {
       const body = JSON.parse(original.body);
@@ -182,8 +188,11 @@ function checkTicket(record: H8RewardCommand, ticket: A2OperationRow) {
   const expectedOp = original && original.kind !== "direct" ? original.request.command.op : op;
   const expectedObj = original && original.kind !== "direct" ? original.request.obj : obj;
   const autoSettle = record.kind === "param-approval" && record.paramKey === "autoSettle.enabled";
+  const delayLabel = record.kind === "param-approval" && record.paramKey && isH8RewardDelayKey(record.paramKey)
+    ? H8_REWARD_DELAY_LABELS[record.paramKey] : undefined;
   if (!ticket.mine || ticket.operationCode !== expectedOp || ticket.obj !== expectedObj
     || autoSettle && (ticket.action !== "开启自动结算" || ticket.objDisplayName !== "新人礼与邀请奖励自动结算")
+    || delayLabel && (ticket.action !== `缩短${delayLabel}` || ticket.objDisplayName !== delayLabel)
     || !["pending", "approved", "rejected", "withdrawn", "expired"].includes(ticket.status)) {
     throw new A2OutcomeUncertainError("H8_PROPOSAL_RECEIPT_INVALID", record.commandKey);
   }
@@ -238,13 +247,14 @@ export async function sendH8RewardCommand(record: H8RewardCommand, recovering = 
         method: "PATCH", body: original.body, headers: { "Idempotency-Key": record.commandKey },
       }, undefined, true);
       const autoSettle = original.paramKey === "autoSettle.enabled";
-      const exactValue = autoSettle || original.paramKey === "enabled" || original.paramKey === "newcomer.lockMode";
+      const delay = isH8RewardDelayKey(original.paramKey);
+      const exactValue = autoSettle || delay || original.paramKey === "enabled" || original.paramKey === "newcomer.lockMode";
       const valueMatches = typeof receipt?.value === "string" && (exactValue
         ? receipt.value === original.value : h8RewardParamValid(original.paramKey, receipt.value)
           && !h8RewardParamAmplifies(original.paramKey, receipt.value, original.value)
           && !h8RewardParamAmplifies(original.paramKey, original.value, receipt.value));
       const versionDelta = receipt?.status === "UPDATED" ? 1 : receipt?.status === "UNCHANGED" ? 0 : undefined;
-      const expectedDelta = autoSettle ? Number(String(original.overview.params["autoSettle.enabled"]) !== original.value) : versionDelta;
+      const expectedDelta = autoSettle || delay ? Number(String(original.overview.params[original.paramKey]) !== original.value) : versionDelta;
       if (receipt?.key !== original.paramKey || versionDelta === undefined || versionDelta !== expectedDelta
         || receipt.version !== original.overview.version + versionDelta || !valueMatches) throw new OutcomeUnknownError("H8_PARAM_RECEIPT_INVALID");
       const count = receipt.pendingBeforePolicyChange;

@@ -4,12 +4,13 @@
  * E1 托管机房清单（B55）。8 个托管机房：显示名、启用、权重。新设备交付时按启用机房的权重随机分配，已交付的设备不变。
  * 整份清单一起改、一起提交审批（后端按整份清单的修改序号防覆盖），所以这页不按单项保存。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Clock3, HelpCircle, Hourglass, Pencil, RefreshCw, Server, ShieldAlert, XCircle } from "lucide-react";
 import {
-  BlockState, Button, Cell, Check, Conclusion, Decision, DiffList, Drawer, Fact, Facts, Fold, Input, Notice, NumberInput, PageHeader, Panel,
+  BlockState, Button, Cell, Check, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, Fold, Input, Notice, NumberInput, PageHeader, Panel,
   RatioBar, RdPage, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, type DiffRow,
 } from "@/app/components/rd";
 import { OperationConfirmModal } from "../design-kit";
@@ -278,13 +279,14 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
   const header = (
     <PageHeader pageId="E1H" title="托管机房"
       back={onBack ? <button type="button" id="hc-back" className="rd-link hc-back" onClick={onBack}><ArrowLeft size={14} aria-hidden />返回商品管理与上架条件</button> : undefined}
-      summary="新设备交付时按权重随机分到启用的机房，已交付的设备不变。"
-      meta={readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : undefined}
-      readOnly={canRead && !canWrite ? "当前账号只能查看" : undefined}
-      actions={canRead ? <>
-        <Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
-        {canWrite && <Button variant="primary" icon={<Pencil size={14} aria-hidden />} disabledReason={editBlock} onClick={() => openEdit()}>编辑清单</Button>}
-      </> : undefined} />
+      summary="管理托管机房清单和分配权重。"
+      guideExtra={<p>新设备交付时按权重随机分到启用的机房，已交付的设备不变。</p>}
+      meta={canRead && <span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
+      </span>}
+      readOnly={canRead && !canWrite ? `你只能查看；修改需要「${permName("device_e1_write")}」等权限` : undefined}
+      actions={canRead && canWrite ? <Button variant="primary" icon={<Pencil size={14} aria-hidden />} disabledReason={editBlock} onClick={() => openEdit()}>编辑清单</Button> : undefined} />
   );
 
   const recovery = recoveryItems.length > 0 && (

@@ -26,6 +26,8 @@ import {
   fetchM3CustomerConversations,
   parseM3ReplySnapshot,
   fetchMContentData,
+  initialMContentData,
+  readSupportRoster,
   readSupportKnowledge,
   readSupportTemplates,
   createMContentActions,
@@ -193,11 +195,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     setUiParams(session?.adminId ? readDockUi(session.adminId) : {});
   }, [authEpoch, session?.adminId]);
 
-  const reloadMContent = useCallback(async (requireM5Snapshot = false) => {
-    if (currentAuthEpoch.current !== authEpoch) {
-      if (requireM5Snapshot) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
-      return;
-    }
+  const reloadMContent = useCallback(async () => {
+    if (currentAuthEpoch.current !== authEpoch) return;
     const generation = mLoadCoordinator.current.beginFullLoad();
     const isCurrent = () => currentAuthEpoch.current === authEpoch
       && mLoadCoordinator.current.isFullLoadCurrent(generation);
@@ -215,26 +214,27 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         if (!isCurrent()) return;
         setMData((previous) => preserveVerifiedSupportAgentsDuringReload(previous, partial));
       }, tab);
-      if (!isCurrent()) {
-        if (requireM5Snapshot) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
-        return;
-      }
-      if (requireM5Snapshot && (!next.sessionTemplatesAvailable
-        || session?.authorities.includes("service_m1_read") && !next.supportAgentsAvailable)) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
+      if (!isCurrent()) return;
       setMData((previous) => preserveVerifiedSupportAgentsDuringReload(previous, next));
       setMError(null);
     } catch (error) {
-      if (!isCurrent()) {
-        if (requireM5Snapshot) throw error;
-        return;
-      }
+      if (!isCurrent()) return;
       setMData((previous) => failClosedSupportAgentsAfterReload(previous));
       setMError(displayAdminError(error));
-      if (requireM5Snapshot) throw error;
     } finally {
       if (isCurrent()) setMLoading(false);
     }
   }, [authEpoch, tab]);
+
+  const refreshM5Roster = useCallback(async (fresh: boolean, isCurrent: () => boolean) => {
+    const roster = await readSupportRoster(fresh);
+    if (isCurrent() && currentAuthEpoch.current === authEpoch) {
+      setMData(previous => ({
+        ...(previous ?? initialMContentData()), ...roster, supportAgentsAvailable: true, supportAgentsError: "none",
+      }));
+    }
+    return roster.supportAgents;
+  }, [authEpoch]);
 
   const refreshKnowledge = useCallback(async () => {
     const next = await readSupportKnowledge();
@@ -242,10 +242,12 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     return next.faqs;
   }, [authEpoch]);
 
-  const refreshTemplates = useCallback(async () => {
+  const refreshTemplates = useCallback(async (isCurrent: () => boolean = () => true) => {
     const next = await readSupportTemplates();
-    if (currentAuthEpoch.current === authEpoch) setMData((previous) => previous && { ...previous, ...next });
-  }, [authEpoch]);
+    if (isCurrent() && currentAuthEpoch.current === authEpoch) {
+      setMData(previous => previous || tab === "M5" ? { ...(previous ?? initialMContentData()), ...next } : previous);
+    }
+  }, [authEpoch, tab]);
 
   useEffect(() => {
     void reloadMContent();
@@ -711,7 +713,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     },
     refreshConversation: applyReplySnapshot,
     refreshContent: reloadMContent,
-    refreshM5Content: () => reloadMContent(true),
+    refreshM5Roster,
     contentLoading: mLoading,
     refreshKnowledge,
     refreshTemplates,
@@ -884,8 +886,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       )}
 
       {tab === "M1" && <M1AnalyticsWorkbench key={authEpoch} permission={permission} ctx={ctx} />}
-      {tab === "M4" && <M4KbSla onDeleteBlock={setFaqDeleteBlock} ctx={ctx} title={meta.l2Name} summary={meta.summary} loadError={mError} />}
-      {tab === "M5" && <M5Page ctx={ctx} permission={permission} permissionUnknown={permissionUnknown} hasData={Boolean(safeMData)} loading={mLoading} loadError={mError} title={meta.l2Name} summary={meta.summary} authEpoch={authEpoch} />}
+      {tab === "M4" && <M4KbSla onDeleteBlock={setFaqDeleteBlock} ctx={ctx} title={meta.l2Name} summary={meta.summary} loadError={mError} readAt={safeMData?.knowledgeReadAt} />}
+      {tab === "M5" && <M5Page key={authEpoch} ctx={ctx} permission={permission} permissionUnknown={permissionUnknown} hasData={Boolean(safeMData)} loading={ctx.contentLoading} loadError={mError} title={meta.l2Name} summary={meta.summary} authEpoch={authEpoch} />}
       {tab !== "M1" && tab !== "M4" && tab !== "M5" && !safeMData && !hasM3Recovery ? (
         <div className="card card-pad">
           <span className="dim" style={{ fontSize: 13 }}>
