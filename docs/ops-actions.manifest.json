@@ -1603,7 +1603,7 @@
       "id": "OPS-E-14",
       "domain": "E",
       "object": "非手机设备运维(E5)",
-      "action": "设备激活、强制激活审批、取消激活、解绑审批、暂停及恢复用户设备",
+      "action": "设备激活、强制激活审批、取消激活、解绑审批、撤销回收审批、暂停及恢复用户设备",
       "status": "built",
       "view": "e-tabs/e5-device-actions.tsx",
       "batch": "P2",
@@ -1616,7 +1616,8 @@
         "e5_device_deactivate",
         "e5_device_unbind",
         "e5_device_batch_pause",
-        "e5_device_batch_resume"
+        "e5_device_batch_resume",
+        "e3_restore"
       ],
       "actionEvidence": {
         "device.activate": {
@@ -1637,6 +1638,16 @@
             {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e5-device-actions.tsx", "positivePatterns": ["add\\(\"force-activate\",", "onSelect: \\(\\) => setAction\\(intent\\)", "findHighOp\\(action === \"unbind\" \\? \"e5_device_unbind\" : \"e5_device_force_activate\"\\)!", "command: def\\.buildCommand\\(\\{ deviceId: d\\.deviceId \\}\\)", "path = \"/api/admin/platform/audit/operations\";", "path, method: \"POST\", body: JSON\\.stringify\\(body\\)", "state\\.execute\\(record, false\\)", "await sendE5Command\\(record, retry\\)"]},
             {"type": "pc-runtime", "file": "lib/admin/e5-command.ts", "positivePatterns": ["await guardedFetch\\(record\\.path, \\{", "method: record\\.method, body: record\\.body"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/OpsDeviceService.java", "positivePatterns": ["case \"e5_device_force_activate\" ->"]}
+          ]
+        },
+        "e3_restore": {
+          "mount": "E5",
+          "sources": [
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e5-ops.tsx", "positivePatterns": ["return <E5DevicePage ctx=\\{ctx\\} />;"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e5-device-page.tsx", "positivePatterns": ["<E5DeviceActions device=\\{d\\} ctx=\\{ctx\\} />"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/e-tabs/e5-device-actions.tsx", "positivePatterns": ["add\\(\"restore\",", "onSelect: \\(\\) => setAction\\(intent\\)", "findHighOp\\(\"e3_restore\"\\)!", "command: def\\.buildCommand\\(\\{ deviceId: d\\.deviceId \\}\\)", "path = \"/api/admin/platform/audit/operations\";"]},
+            {"type": "pc-runtime", "file": "lib/admin/e5-command.ts", "positivePatterns": ["await guardedFetch\\(record\\.path, \\{", "method: record\\.method, body: record\\.body"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/OpsDeviceService.java", "positivePatterns": ["case \"e3_restore\" ->"]}
           ]
         },
         "device.deactivate": {
