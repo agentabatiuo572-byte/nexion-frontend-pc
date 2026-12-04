@@ -708,7 +708,7 @@ function G2ExchangePage() {
   const pauseAction = overview && (emergencyPaused !== true || pendingPause
     ? (allowed("finprod_g2_swap_toggle") || pendingPause) && <Button variant="danger-outline" size="sm" icon={<PauseCircle size={14} aria-hidden />}
       disabledReason={busyKey ? "正在处理上一项，稍候再操作" : !pendingPause && (loading || readFailed || rereadPending) ? "当前值没读到，重试成功后再改" : !pendingPause ? switchBlockedReason : undefined} onClick={() => toggleSwap()}>紧急暂停兑换</Button>
-    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="sm" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">{disclosureBlocked ? "去「紧急停用开关」恢复兑换开关" : "去「紧急停用开关」恢复"}</span></Link>);
+    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="sm" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">{disclosureBlocked ? "去「紧急停用开关」恢复兑换开关 →" : "去「紧急停用开关」恢复 →"}</span></Link>);
   const header = (
     <PageHeader pageId="G2" title="兑换额度与规则"
       summary="管 UVT 和 USDT 兑换的额度、手续费和排队。"

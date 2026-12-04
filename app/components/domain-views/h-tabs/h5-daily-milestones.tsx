@@ -621,10 +621,10 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       pageId="H5"
       title="签到与UVT奖励"
       summary="看签到情况和用户签到拿多少，维护签到和奖励规则。"
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       readOnly={!anyWrite ? "你只能查看；改规则要有对应权限的同事办。" : undefined}
       guideExtra={!anyWrite ? <p>你的账号不能改签到规则、奖励和里程碑，要改请找有这页修改权限的同事。</p> : undefined}
     />

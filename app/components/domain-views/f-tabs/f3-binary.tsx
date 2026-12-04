@@ -350,7 +350,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f3Loading} onClick={() => void ctx.refreshF3()}>刷新</Button>
       </span>}
-      actions={reach(B5_PATH) ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_PATH} prefetch={false}><span className="rd-btn-face">去风险提醒</span></Link> : undefined} />
+      actions={reach(B5_PATH) ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_PATH} prefetch={false}><span className="rd-btn-face">去风险提醒 →</span></Link> : undefined} />
   );
 
   const proposalTag = (original: FDomainAttempt, approver: string) => original.ticket?.status === "pending"

@@ -424,7 +424,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
       actions={actionsSlot}
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完会自动重读一次。" /></span>}
-        {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>
       </span>}
       readOnly={readOnly ? "你只能查看；改名单和封锁要有对应权限的同事办。" : undefined}
       guideExtra={<><p>这个账号：{canCountry ? "能改封锁名单和受限名单" : "不能改名单"}，{canEndpoint ? "能改入口规则" : "不能改入口规则"}，{canEdge ? "能切换识别源" : "不能切换识别源"}，{canEmergency ? "能应急批量封锁" : "不能应急批量封锁"}。</p>

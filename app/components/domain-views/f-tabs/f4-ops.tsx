@@ -243,7 +243,7 @@ export function F4Ops({ ctx, onOpenCommissions }: { ctx: FViewCtx; onOpenCommiss
         {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f4Loading} loadingText="正在加载…" onClick={() => void ctx.refreshF4()}>刷新</Button>
       </span>}
-      actions={<Button onClick={onOpenCommissions}>奖励记录核对</Button>} />
+      actions={<Button onClick={onOpenCommissions}>去奖励记录核对 →</Button>} />
   );
 
   if (!data) {

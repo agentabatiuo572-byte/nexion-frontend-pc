@@ -295,7 +295,6 @@
 .h1-progress { padding-left: 32px; border-left: 1px solid var(--rd-line); }
 .h1-progress .rd-scale { width: 100%; }
 .h1-catalog-note { display: flex; align-items: center; gap: 6px; margin-top: 24px; color: var(--rd-text-3); }
-.h1-access-note { color: var(--rd-text-3); }
 .h1-matrix { table-layout: fixed; width: 100%; min-width: 0; }
 .h1-col-month { width: 9%; }
 .h1-col-newUserBonusMultiplier, .h1-col-inviteRewardMultiplier, .h1-col-questBonusMultiplier { width: 10.5%; }

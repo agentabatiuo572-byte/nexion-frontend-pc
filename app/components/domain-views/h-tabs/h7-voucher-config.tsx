@@ -708,10 +708,10 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       pageId="H7"
       title="代金券"
       summary="看券的投放和使用，新增、编辑、暂停或投放。"
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refreshPage}>刷新</Button>
-      </span> : undefined}
+      </span>}
       actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blockNew()} onClick={openAdd}>新增代金券</Button> : undefined}
       readOnly={!canWrite ? "你只能查看；改代金券要有对应权限的同事办。" : undefined}
       guideExtra={!canWrite ? <p>你的账号不能新增、编辑或处置代金券，要改请找有这页修改权限的同事。</p> : undefined}

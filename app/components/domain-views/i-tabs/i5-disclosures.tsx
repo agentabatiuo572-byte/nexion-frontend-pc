@@ -31,7 +31,7 @@ import type { ICtx } from "./types";
 
 type TabKey = "disclosure" | "legal" | "privacy";
 /** 每个页签自己读数据，页头写当前页签的读取时间和刷新（PG-13）。failed 时区块里已有重试，页头不再放一个。 */
-export type TabHead = { readAt: string; busy: boolean; disabled?: boolean; failed?: boolean; refresh: () => void };
+export type TabHead = { readAt: string; busy: boolean; disabled?: boolean; refresh: () => void };
 type Lang = "zh" | "vi" | "en";
 type Editor = {
   mode: "create" | "edit";
@@ -232,7 +232,7 @@ function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | n
     <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
       meta={head && <span className="rd-toolbar">
         {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" ? "· 每 10 秒更新" : <Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />}</span>}
-        {!head.failed && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>
       </span>} />
   );
 }
@@ -298,7 +298,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     }
   }, [actions, loadQueue]);
   useEffect(() => { if (data) setReadAt(businessClock(Date.now())); }, [data]);
-  useEffect(() => { onHead("disclosure", { readAt, busy: refreshing, failed: !data, refresh: () => void refresh() }); }, [onHead, readAt, refreshing, data, refresh]);
+  useEffect(() => { onHead("disclosure", { readAt, busy: refreshing, refresh: () => void refresh() }); }, [onHead, readAt, refreshing, refresh]);
 
   const jurisdictions = useMemo(() => data?.jurisdictions ?? [], [data]);
   const versions = useMemo(() => data?.disclosureVersionItems ?? [], [data]);

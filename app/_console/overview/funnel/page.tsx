@@ -382,7 +382,7 @@ export default function FunnelPage() {
     <PageHeader pageId="B3" title="用户转化概览" summary="看同一批用户从注册走到提现，每一步剩多少人。"
       actions={headerActions}
       meta={<span className="rd-toolbar">
-        {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content="打开、改筛选、换走势的步骤和点「刷新」时加载，不自动刷新。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}
+        {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content={<><p>打开、改筛选、换走势的步骤和点「刷新」时加载，不自动刷新。查看会尽量记一条操作记录，记不上也照常显示。</p><p>{operatorCopyText(data.sourceStatement)}</p></>} /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>
       </span>}
       readOnly={canExport ? undefined : "你只能查看；导出 CSV 要有对应权限的同事办。"} />
@@ -430,13 +430,14 @@ export default function FunnelPage() {
     );
   }
 
-  const continueRow = (
+  // 去不了的页不显示（PG-40、X03）；一个都去不了时整行不显示。数据从哪来并进了页头的数据时间说明。
+  const crossCohort = canCross("/analytics/funnel-cohort"), crossPhase = canCross("/growth/phase"), crossEvents = canCross("/platform/events");
+  const continueRow = (crossCohort || crossPhase || crossEvents) && (
     <nav className="rd-links b3-links" aria-label="相关页面">
       <span>相关页面</span>
-      {canCross("/analytics/funnel-cohort") ? <Link className="rd-link" href="/analytics/funnel-cohort" prefetch={false}>用户转化与留存</Link> : <span aria-disabled="true">用户转化与留存 · 无权限</span>}
-      {canCross("/growth/phase") ? <Link className="rd-link" href="/growth/phase" prefetch={false}>运营阶段设置</Link> : <span aria-disabled="true">运营阶段设置 · 无权限</span>}
-      {canCross("/platform/events") ? <Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link> : <span aria-disabled="true">用户行为事件 · 无权限</span>}
-      <Explain label="数据从哪来" content={operatorCopyText(data.sourceStatement)} />
+      {crossCohort && <Link className="rd-link" href="/analytics/funnel-cohort" prefetch={false}>用户转化与留存</Link>}
+      {crossPhase && <Link className="rd-link" href="/growth/phase" prefetch={false}>运营阶段设置</Link>}
+      {crossEvents && <Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>}
     </nav>
   );
 
