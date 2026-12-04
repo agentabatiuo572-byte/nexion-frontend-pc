@@ -108,8 +108,8 @@ function closedChannelRefusal(error: DRequestError) {
   const code = error.reasonCode;
   const known = code && Object.hasOwn(CLOSED_CHANNEL_REFUSALS, code) ? CLOSED_CHANNEL_REFUSALS[code] : undefined;
   // The shared cash-customer lock can return a business 409 without a machine-readable reason.
-  const cause = known ?? (error.status === 409 || error.code === 409 ? `${displayAdminError(error).replace(/[。.]$/, "")}。请到打款方核对原单。` : undefined);
-  return cause ? `这笔已结束，钱已退回用户余额。${cause}` : undefined;
+  // 框里的影响句已经写了「提现仍为已退款，资金不变」，这里只写原因和下一步（DT-12）。
+  return known ?? (error.status === 409 || error.code === 409 ? `${displayAdminError(error).replace(/[。.]$/, "")}。请到打款方核对原单。` : undefined);
 }
 
 const d2AuditHref = (withdrawalNo?: string) =>
@@ -1120,8 +1120,8 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
       <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
       <Fact k="账户" tone={accountNormal ? undefined : "warn"}>{userStatusLabel(row.userStatus)}</Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
-      {/* 提现现在的状态常显，和账户状态各写一行；颜色同列表里的状态（D2 5.2、VS-20、VS-23）。 */}
-      {!close && <Fact k="提现" tone={statusTone(row.status) === "warn" ? "warn" : undefined}>{withdrawalLabel(row)}</Fact>}
+      {/* 提现现在的状态常显，和账户状态各写一行（D2 5.2）。不上色：框里的橙红已有不能撤销、账户、风险三处（VS-107）。 */}
+      {!close && <Fact k="提现">{withdrawalLabel(row)}</Fact>}
       <Fact k="风险">{riskFact(row)}</Fact>
       <Fact k="命中规则">{hitRulesText(row)}</Fact>
       {row.failureReason && !repeatsRisk(reason, riskReasons(row)) && <Fact k={close ? "失败原因" : "冻结原因"}>{reason}</Fact>}
@@ -2391,7 +2391,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const cregisRecovery = shown && cregisDetail && canCheckCregisPayout(shown, cregisDetail)
     && hasAuthority("finance_d2_read") && hasAuthority("finance_d2_withdrawal_approve");
   const lateCheck = shown ? closedChannelChecks[shown.withdrawalNo] : undefined;
-  const channelReadFailure = shown && channelError && <BlockState state="error" title="打款信息加载失败" detail={channelError}
+  // 查完原单后重读失败：查询已经做完，只是没读到，不说「操作未完成」（OP-87）。
+  const channelReadFailure = shown && channelError && <BlockState state="error" title="打款信息加载失败"
+    detail={lateCheck?.channel && "error" in lateCheck.channel ? "打款信息没读到，点「重试」再读一次。" : channelError}
     onRetry={() => void (lateCheck?.channel && "error" in lateCheck.channel ? readClosedCheck(lateCheck.receipt, "channel") : reloadChannel(shown))} />;
   const channelReadState = channelReadFailure || (detailError && lateCheck?.channel !== null
     ? <p className="rd-note">详情没读到，打款信息还没读取。</p>
@@ -2826,7 +2828,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading} rows={judgment} />
         <Fold inset title="风险规则" summary={riskFoldSummary} alert={riskFoldAlert} icon={Shield} tone="risk">
           <div className="rd-stack">
-            {riskHits.length > 0 && <RecordList label="触发的风险规则" records={riskHits} />}
+            {riskHits.length > 0 && !riskPassed && <RecordList label="触发的风险规则" records={riskHits} />}
             <Facts>{riskBreakdownFacts(shown.riskScoreBreakdown)}</Facts>
             <RawRecord label="查看风险原始记录" content={<div className="rd-stack"><p>{shown.riskReason || "—"}</p><p>{shown.riskScoreBreakdown || "—"}</p><p>{shown.hitRules || "—"}</p></div>} />
           </div>
