@@ -40,7 +40,7 @@ export function TipSide({ side, align, children }: { side: TipPlacement; align?:
   return <TipSideContext.Provider value={{ side, align }}>{children}</TipSideContext.Provider>;
 }
 
-function WithReason({ reason, id, children }: { reason: ReactNode; id?: string; children: ReactNode }) {
+function WithReason({ reason, children }: { reason: ReactNode; children: ReactNode }) {
   const { side, align } = useContext(TipSideContext);
   const trigger = useRef<HTMLButtonElement>(null);
   // 键盘 Tab 打开的提示不接指针：盖住旁边的按钮时，鼠标点下去落在按钮上，一次点中（BUG-885、AD-043），提示照样留到焦点离开或按 Esc。
@@ -68,7 +68,7 @@ function WithReason({ reason, id, children }: { reason: ReactNode; id?: string; 
         <Tooltip.Trigger asChild ref={trigger} onFocus={(event) => { if (!tipOpen.current) setViaKeyboard(event.currentTarget.matches(":focus-visible")); }}
           onPointerMove={(event) => { if (event.pointerType !== "touch") setViaKeyboard(false); }}>{children}</Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Content id={id} className="rd-tip" data-keyboard={viaKeyboard ? "" : undefined} side={side} align={align} sideOffset={side === "left" ? 8 + groupOffset : 6} collisionPadding={12}>{reason}</Tooltip.Content>
+          <Tooltip.Content className="rd-tip" data-keyboard={viaKeyboard ? "" : undefined} side={side} align={align} sideOffset={side === "left" ? 8 + groupOffset : 6} collisionPadding={12}>{reason}</Tooltip.Content>
         </Tooltip.Portal>
       </Tooltip.Root>
     </Tooltip.Provider>
@@ -100,14 +100,16 @@ export const Button = forwardRef<HTMLButtonElement, CommonProps & {
     <button ref={ref} {...blockedProps(props, reasonId)} className={className ? `rd-btn ${className}` : "rd-btn"} data-variant={variant} data-size={size}>
       <span className="rd-btn-face" data-hidden={props.loading ? "" : undefined}>{icon}{children}</span>
       {props.loading && <span className="rd-btn-face">{loadingText ?? <><Loader2 size={14} className="rd-spin" aria-hidden /><span className="rd-sr-only">{children}</span></>}</span>}
+      {/* 提示气泡只在打开时挂到页面上；读屏的描述指向这个常在的隐藏节点，不悬停也读得到原因（DP-42）。 */}
+      {props.disabledReason && <span id={reasonId} hidden>{props.disabledReason}</span>}
     </button>
   );
-  return props.disabledReason ? <WithReason reason={props.disabledReason} id={reasonId}>{button}</WithReason> : button;
+  return props.disabledReason ? <WithReason reason={props.disabledReason}>{button}</WithReason> : button;
 });
 
 /** 只有图标的按钮：悬停和聚焦时写它是什么。 */
 export function IconTip({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return <WithReason reason={label} id={undefined}>{children}</WithReason>;
+  return <WithReason reason={label}>{children}</WithReason>;
 }
 
 export const IconButton = forwardRef<HTMLButtonElement, CommonProps & { "aria-label": string }>(function IconButton({ className, children, ...props }, ref) {
@@ -115,7 +117,8 @@ export const IconButton = forwardRef<HTMLButtonElement, CommonProps & { "aria-la
   const button = (
     <button ref={ref} {...blockedProps(props, reasonId)} className={className ? `rd-iconbtn ${className}` : "rd-iconbtn"}>
       {props.loading ? <Loader2 size={16} className="rd-spin" aria-hidden /> : children}
+      {props.disabledReason && <span id={reasonId} hidden>{props.disabledReason}</span>}
     </button>
   );
-  return <WithReason reason={props.disabledReason ?? props["aria-label"]} id={props.disabledReason ? reasonId : undefined}>{button}</WithReason>;
+  return <WithReason reason={props.disabledReason ?? props["aria-label"]}>{button}</WithReason>;
 });

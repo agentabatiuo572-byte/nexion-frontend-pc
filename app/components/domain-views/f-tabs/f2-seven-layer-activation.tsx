@@ -24,6 +24,7 @@ import { F2_HISTORICAL_PARAM_NAMES } from "./f2-rates";
 import { FReleaseButton, F_PROPOSAL_CREATED_LINE, fProposalEndText } from "./f-release";
 import { recoveryTitle, useFreshFirst } from "../recovery-panel";
 import type { FViewCtx } from "./types";
+import { permLabel, permName } from "@/lib/admin/rbac-labels";
 
 
 const ACTION_COPY = {
@@ -127,7 +128,7 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
               : state === "off" ? "七层结算还没启用：新订单按原来的规则结算，下表的比例启用后才生效。"
                 : "新订单的奖励先不算；冷却、退款、解锁照常。"}
           </p>}
-          {!allowed && <p className="f2-settle-note">你只能查看；申请启用、暂停、恢复需要「团队奖励规则」和「发起审批」权限，请联系超级管理员开通。</p>}
+          {!allowed && <p className="f2-settle-note">{`你只能查看；申请启用、暂停、恢复需要「${permName("network_f2_policy_amplify")}」和「${permName("platform_a2_proposal_create")}」权限，请联系超级管理员开通。`}</p>}
         </div>
         {state === "off" && <ActivationChecks ctx={ctx} rows={checks} />}
       </div>
@@ -211,7 +212,7 @@ export function F2RecoveryNotice({ ctx, recovering, setRecovering, drafts }: { c
         announcePermissionDenied();
         // 提示条一会儿就消失：这一行留一句缺什么权限、找谁（ST-39、ST-57），原操作还没有结论。
         note({ tone: "danger", text: query ? "这个账号现在没有查看审批单的权限，原操作仍待核对；请联系超级管理员开通。"
-          : `这个账号现在不能按原操作重试：需要「${f2ProposalAuthority(attempt.fingerprint) === "network_f2_royalty_rate" ? "团队奖励比例" : "团队奖励规则"}」和「发起审批」权限，请联系超级管理员开通。原操作仍待核对。` });
+          : `这个账号现在不能按原操作重试：需要「${permLabel(f2ProposalAuthority(attempt.fingerprint))}」和「${permName("platform_a2_proposal_create")}」权限，请联系超级管理员开通。原操作仍待核对。` });
         return;
       }
       const text = cause instanceof Error && cause.name.endsWith("OutcomeUncertainError") ? displayAdminError("F2_PROPOSAL_OUTCOME_UNKNOWN") : displayAdminError(cause);
