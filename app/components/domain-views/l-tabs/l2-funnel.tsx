@@ -70,6 +70,7 @@ const trialReason = (reason: string | null | undefined) => formatAdminApiError(r
 
 const L2_STAGE_EVENTS = L2_STAGE_QUERY_EVENTS;
 const L2_WINDOWS = ["Day1", "Day7", "Day14", "Day30", "Day60"] as const;
+const DEFAULT_WINDOWS = ["Day1", "Day7", "Day30"];
 const EXPORT_PAGE = "/analytics/export";
 const DETAIL_ID = "l2-step-detail";
 const PHASES = ["P1", "P2", "P3", "P4", "P5", "P6"] as const;
@@ -230,7 +231,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const [selCohort, setSelCohort] = useState<string>();
   const [cmp, setCmp] = useState<string>("none");
   const [metric, setMetric] = useState<"cvr" | "ret" | "trial">("cvr");
-  const [wins, setWins] = useState<string[]>(["Day1", "Day7", "Day30"]);
+  const [weeklyWindows, setWeeklyWindows] = useState(DEFAULT_WINDOWS);
+  const [monthlyWindows, setMonthlyWindows] = useState(DEFAULT_WINDOWS);
   const [gran, setGran] = useState(0);
   const [draftCohort, setDraftCohort] = useState(ctx.l2Query?.cohort ?? "");
   const [draftPhase, setDraftPhase] = useState<L2FunnelQuery["phase"]>(ctx.l2Query?.phase ?? "");
@@ -274,6 +276,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     try {
       const saved = JSON.parse(localStorage.getItem("nexion:l2:view") || "null") as {
         wins?: string[];
+        monthlyWindows?: string[];
         gran?: number;
         metric?: "cvr" | "ret" | "trial";
         cohort?: string;
@@ -282,7 +285,9 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         ref?: string;
       } | null;
       if (!saved) return;
-      if (Array.isArray(saved.wins)) setWins(saved.wins.filter((item) => L2_WINDOWS.includes(item as typeof L2_WINDOWS[number])));
+      if (Array.isArray(saved.wins)) setWeeklyWindows(saved.wins.filter((item) => L2_WINDOWS.includes(item as typeof L2_WINDOWS[number])));
+      const savedMonthlyWindows = Array.isArray(saved.monthlyWindows) ? saved.monthlyWindows : saved.wins;
+      if (Array.isArray(savedMonthlyWindows)) setMonthlyWindows(savedMonthlyWindows.filter((item) => L2_WINDOWS.includes(item as typeof L2_WINDOWS[number])));
       if (saved.gran === 0 || saved.gran === 1) setGran(saved.gran);
       if (saved.metric && ["cvr", "ret", "trial"].includes(saved.metric)) setMetric(saved.metric);
       if (typeof saved.cohort === "string") setDraftCohort(saved.cohort);
@@ -297,7 +302,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const saveView = () => {
     try {
       localStorage.setItem("nexion:l2:view", JSON.stringify({
-        wins,
+        wins: weeklyWindows,
+        monthlyWindows,
         gran,
         metric,
         cohort: draftCohort.trim(),
@@ -337,7 +343,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           if (refreshGeneration === undefined) {
             setCurveOverrides(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !key.includes("-W"))));
           }
-          setWins(request.windows);
+          setWeeklyWindows(request.windows);
           break;
         case "curve":
           if (!validL2RetentionCurve(response)) throw new Error("L2_RETENTION_CURVE_PROTOCOL_ERROR");
@@ -515,6 +521,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const WEEKLY_COHORTS = matrixOverride?.cohorts ?? BASE_WEEKLY_COHORTS;
   const MONTHLY_COHORTS = rows<CohortRow>(data?.monthlyCohorts);
   const cohortKind = gran === 1 && MONTHLY_COHORTS.length ? "月" : "周";
+  const visibleWindows = cohortKind === "月" ? monthlyWindows : weeklyWindows;
   const baseCohorts = cohortKind === "月" ? MONTHLY_COHORTS : BASE_WEEKLY_COHORTS;
   const visibleCohorts = cohortKind === "月" ? MONTHLY_COHORTS : WEEKLY_COHORTS;
   const COHORTS = visibleCohorts.map((row) => row && curveOverrides[row.w]?.suppressed && !row.suppressed
@@ -715,7 +722,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const ext = FUNNEL_EXT[safeStage] ?? { plain: s.stage, inflow: "—", lost: "—", dwell: [], note: "" };
   const xd = normalizeXdMetric(XD[metric]);
   const retentionColumns = ([1, 7, 14, 30, 60] as const)
-    .filter((day) => wins.includes(`Day${day}`))
+    .filter((day) => visibleWindows.includes(`Day${day}`))
     .map((day) => ({ day, key: `d${day}` as RetentionColumn["key"] }));
 
   const cohortCurveKeys = COHORTS.filter((cohort) => !cohort.suppressed).map((cohort) => cohort.w);
@@ -865,17 +872,14 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         <div role="group" aria-label="看注册后第几天" className="l2-days">
           <span className="rd-note">看第几天</span>
           {L2_WINDOWS.map((w) => (
-            <Check key={w} label={`第 ${w.replace("Day", "")} 天`} checked={wins.includes(w)} disabled={queryLoading} onChange={() => {
-              const nextWins = wins.includes(w) ? wins.filter((x) => x !== w) : [...wins, w];
+            <Check key={w} label={`第 ${w.replace("Day", "")} 天`} checked={visibleWindows.includes(w)} disabled={queryLoading} onChange={() => {
+              const nextWins = visibleWindows.includes(w) ? visibleWindows.filter((x) => x !== w) : [...visibleWindows, w];
               if (!nextWins.length) {
                 ctx.toast("请至少选择一天查看留存情况", "warn");
                 return;
               }
               if (cohortKind === "周") void loadDetail({ kind: "cohorts", windows: nextWins });
-              else {
-                setWins(nextWins);
-                setDetailReads(previous => ({ ...previous, cohorts: undefined }));
-              }
+              else setMonthlyWindows(nextWins);
             }} />
           ))}
         </div>

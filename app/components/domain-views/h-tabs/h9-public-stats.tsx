@@ -50,7 +50,7 @@ import { AppNumber, AppPreview, AuditFoot, type AppDisplayRead, axisShort, Confi
 import { reconcileH9Editor, type H9EditorState } from "@/lib/admin/h9-module-drafts";
 import { canRetryH9Command, pendingH9Command, queryH9Command, type H9Command } from "@/lib/admin/h9-command";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
-import { canInvestigateECommand, eCommandClosureOffer, eCommandSettled } from "@/lib/admin/e-command-investigation";
+import { canInvestigateECommand, eCommandClosureOffer, eCommandResult, eCommandSettled } from "@/lib/admin/e-command-investigation";
 import type { FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { FundClosureModal, settledText } from "../fund-command-check";
 import { TechInfo, receiptFact, receiptOf } from "../recovery-panel";
@@ -212,15 +212,19 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const setBands = (update: BandDraft[] | ((current: BandDraft[]) => BandDraft[])) => setEditor(current => current ? { ...current, bands: typeof update === "function" ? update(current.bands) : update } : current);
 
   const mainRead = useRef<Promise<H9PublicStatsOverview | undefined> | null>(null);
-  const load = useCallback((scope?: H9Module, readSampleOnFailure = false, fresh = false) => joinRead(mainRead, async isCurrent => {
+  const load = useCallback((scope?: H9Module, { readSampleOnFailure = false, fresh = false, resetGlobe = false }: {
+    readSampleOnFailure?: boolean; fresh?: boolean; resetGlobe?: boolean;
+  } = {}) => joinRead(mainRead, async isCurrent => {
     ready.current = false;
     setLoading(true);
     ctx.openActionConfirm(null);
     const original = pendingH9Command("main");
+    let globeSaveConfirmed = false;
     if (original) {
       try {
         const receipt = await queryH9Command("main", original);
         if (!isCurrent()) return;
+        globeSaveConfirmed = original.original?.display.module === "globe" && eCommandResult(receipt) === "SUCCEEDED";
         setOutcomes(all => ({ ...all, [original.commandKey]: { receipt } }));
         if (eCommandSettled(receipt)) ctx.toast(settledText({ status: receipt!.originalStatus }), "success");
       } catch (cause) {
@@ -234,7 +238,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       if (!isCurrent()) return;
       setData(next);
       setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key), scope ? MODULE_KEYS[scope] : [], scope === "history"));
-      if (scope === "globe") globeEditor.current?.reset(next.values.globeDisplay);
+      if (resetGlobe || globeSaveConfirmed) globeEditor.current?.reset(next.values.globeDisplay);
       setError(null);
       setSaveError(null);
       setReadAt(Date.now());
@@ -311,13 +315,15 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const dirtyModules = MODULES.filter(({ id }) => id === "rank" ? rankDirty : id === "globe" ? globeDirty : scalarModuleDirty(id));
   const currentModuleDirty = dirtyModules.some(({ id }) => id === module);
   const otherModulesDirty = dirtyModules.some(({ id }) => id !== module);
-  const [refreshRequest, setRefreshRequest] = useState<{ module: H9Module; run: () => void; description?: string }>();
-  const requestModuleRefresh = (target: H9Module, moduleDirty: boolean, run: () => void) => {
+  const [refreshRequest, setRefreshRequest] = useState<{ module: H9Module; run: (discardDraft?: boolean) => void; description?: string }>();
+  const requestModuleRefresh = (target: H9Module, moduleDirty: boolean, run: (discardDraft?: boolean) => void) => {
     if (moduleDirty) setRefreshRequest({ module: target, run });
     else run();
   };
   const refreshScalarModule = (target: H9Module) => {
-    requestModuleRefresh(target, target === "globe" ? globeDirty : scalarModuleDirty(target), () => void load(target));
+    requestModuleRefresh(target, target === "globe" ? globeDirty : scalarModuleDirty(target), discardDraft => {
+      void load(target, { resetGlobe: target === "globe" && discardDraft });
+    });
   };
   const leave = useLeaveGuard(canWrite && dirtyModules.length > 0, () => {
     if (data) setEditor(reconcileH9Editor(null, data.values, H9_FIELDS.map(field => field.key)));
@@ -325,10 +331,11 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     rankEditor.current?.discard();
   });
   const refreshPage = () => {
-    const run = () => {
+    const run = (discardDraft?: boolean) => {
       setRefreshingPage(true);
       void Promise.allSettled([
-        load(module, true), rankEditor.current?.reload(module !== "rank" && rankDirty),
+        load(module, { readSampleOnFailure: true, resetGlobe: module === "globe" && discardDraft }),
+        rankEditor.current?.reload(module !== "rank" && rankDirty),
       ]).finally(() => setRefreshingPage(false));
     };
     if (!canWrite || !currentModuleDirty) {
@@ -522,7 +529,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           const saved = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
-            await load(module, false, true);
+            await load(module, { fresh: true });
           } else {
             setData(saved);
             setEditor(current => reconcileH9Editor(current, saved.values, H9_FIELDS.map(field => field.key), MODULE_KEYS[module], module === "history"));
@@ -578,7 +585,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         try {
           const saved = await updateH9PublicStats(record, true);
           ctx.openActionConfirm(null);
-          await load(display.module, false, true);
+          await load(display.module, { fresh: true, resetGlobe: display.module === "globe" });
           ctx.toast(`${moduleLabel(display.module)}已保存，主配置 v${saved.version}`, "success");
         } catch (cause) {
           if (!pendingH9Command("main")) { ctx.openActionConfirm(null); await load(display.module); }
@@ -612,7 +619,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         if (eCommandSettled(receipt)) {
           ctx.toast(settledText({ status: receipt!.originalStatus }), "success");
           ctx.openActionConfirm(null);
-          await load(record.original?.display.module, false, true);
+          await load(record.original?.display.module, {
+            fresh: true,
+            resetGlobe: record.original?.display.module === "globe" && eCommandResult(receipt) === "SUCCEEDED",
+          });
         } else ctx.toast(CLOSURE_KEPT_TEXT, "warn");
       }} />}
   </>;
@@ -648,7 +658,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     guard={{
       asking: true,
       stay: () => setRefreshRequest(undefined),
-      discard: () => { setRefreshRequest(undefined); refreshRequest.run(); },
+      discard: () => { setRefreshRequest(undefined); refreshRequest.run(true); },
       startSave: () => {
         setRefreshRequest(undefined);
         return Object.assign(refreshRequest.run, { cancel: () => {} });
@@ -956,7 +966,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onDirty={setGlobeDirty} leaveEditor={globeEditor} requestRefresh={(dirty, run) => requestModuleRefresh("globe", dirty, run)} onSaved={next => {
         setData(next); setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key))); setSaveError(null); setReadAt(Date.now());
         void readApp(true);
-      }} onRefresh={fresh => load("globe", false, fresh)} />
+      }} onRefresh={options => load("globe", options)} />
     </div>
     {rankPanel}
     {historyModule}

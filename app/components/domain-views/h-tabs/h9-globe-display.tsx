@@ -50,13 +50,13 @@ export type H9GlobeEditor = H9ModuleEditor & { reset: (config: GlobeDisplayConfi
 export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refreshing, blocked, ready, onPending, onSaved, onRefresh, onIssue, onDirty, leaveEditor, requestRefresh }: {
   ctx: HCtx; data: H9PublicStatsOverview; refreshing: boolean; onSaved: (next: H9PublicStatsOverview) => void;
   onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9GlobeEditor>;
-  requestRefresh: (dirty: boolean, run: () => void) => void;
+  requestRefresh: (dirty: boolean, run: (discardDraft?: boolean) => void) => void;
   /** App 此刻显示的数：各中心在线节点由服务端按 App 同一算法分好，这里只照写。 */
   appDisplay: AppDisplayRead;
   /** 只重读 App 显示的数，不重读主配置。 */
   onRetryAppDisplay: () => void;
   blocked: boolean; ready: RefObject<boolean>; onPending: () => void;
-  onRefresh: (fresh?: boolean) => Promise<H9PublicStatsOverview | undefined>;
+  onRefresh: (options?: { fresh?: boolean; resetGlobe?: boolean }) => Promise<H9PublicStatsOverview | undefined>;
   /** 保存没得到明确结果时交给页面，写进页面上方的提醒。 */
   onIssue: (cause: unknown, change: string) => void;
 }) {
@@ -135,8 +135,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
           const result = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
-            const latest = await onRefresh(true);
-            if (latest?.values.globeDisplay) accept(latest.values.globeDisplay);
+            await onRefresh({ fresh: true, resetGlobe: true });
           } else {
             onSaved(result);
             if (result.values.globeDisplay) accept(result.values.globeDisplay);
@@ -165,7 +164,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
     discard: () => { if (saved) accept(saved); },
     reset: accept,
   }));
-  const refreshBlock = () => requestRefresh(dirty, () => void onRefresh());
+  const refreshBlock = () => requestRefresh(dirty, discardDraft => void onRefresh({ resetGlobe: discardDraft }));
   const note = refreshing ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : shareError || !next ? "有要改的地方" : "有改动，还没保存";
   const jitter = draft ? h9DraftNumber(draft.latencyJitterMs) : Number.NaN;
   const shareGap = Number((100 - shareTotal).toFixed(2));
