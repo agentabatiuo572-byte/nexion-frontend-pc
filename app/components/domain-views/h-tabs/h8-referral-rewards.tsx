@@ -106,6 +106,7 @@ type EligibilityRead = { id: number; state: "loading" } | { id: number; state: "
 type H8ConfirmReq = ActionConfirmReq & {
   commandKey?: string;
   checksDelayCoverage?: boolean;
+  reopenedAfterSettlementConflict?: boolean;
   getSettlementBlockReason?: () => string | undefined;
   getSettlementCoverage?: () => { lead: string; check: string };
 };
@@ -760,7 +761,10 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   };
 
   const settle = (invitedUserId?: number, recovered?: H8RewardCommand, draft?: H8RewardCommand, draftEligibility?: H8SettlementEligibility) => {
-    setStale(null);
+    const reopenedAfterSettlementConflict = conflictDraft.reopenedAfterConflict
+      && invitedUserId !== undefined && invitedUserId === conflictSettlementTarget.current;
+    if (reopenedAfterSettlementConflict) conflictSettlementTarget.current = undefined;
+    else setStale(null);
     if (!session || !recovered && settleWriteBlock) return;
     const pending = recovered ?? pendingH8RewardCommands(session.adminId).find(r => r.kind === "settlement");
     if (pending && !pending.original) {
@@ -840,7 +844,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {proposeBlock && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，提交会被拒绝；请有权限的同事发起</Fact>}
       </Facts>;
     };
-    openConfirm({ commandKey: pending?.commandKey, briefKind: "funds", getSettlementBlockReason,
+    openConfirm({ commandKey: pending?.commandKey, briefKind: "funds", getSettlementBlockReason, reopenedAfterSettlementConflict,
     action: targeted ? "给指定新人结算邀请奖励" : "结算邀请奖励",
     title: targeted ? "给指定新人结算" : "批量结算邀请奖励",
     detail: targeted
@@ -990,8 +994,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   </>;
   const savedUnreadNotice = savedUnread && <H8SavedUnreadNotice name={paramTitle(savedUnread.param)}
     value={valueText(savedUnread.param, savedUnread.value)} reloading={loading} hasData={!!data} onReload={() => void load("", false, true)} />;
+  const showSettlementConflictInModal = mc?.reopenedAfterSettlementConflict && stale && !stale.param;
   const staleNotice = stale && <Notice tone="warn" title={`没有保存：${stale.param ? paramTitle(stale.param) : "结算申请"}已被别人改过`}
-    action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
+    action={showSettlementConflictInModal ? undefined : <Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
     {!data ? "最新值没读到；重新加载成功后，会带着你填的内容重新打开。"
       : stale.param
       ? <>现在是 {valueText(stale.param, String(data.params[stale.param.key]))}，你要改成 {valueText(stale.param, stale.value)}。已读到最新值，核对后再提交。</>
@@ -1010,6 +1015,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       edit={mc.edit}
       businessForm={mc.businessForm}
       facts={mc.facts}
+      content={showSettlementConflictInModal ? staleNotice : undefined}
       effect={mc.effect}
       confirmLabel={mc.confirmLabel}
       confirmTone={mc.confirmTone}
@@ -1067,7 +1073,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     <Conclusion state="unknown">读不到奖励设置，现在判断不了奖励开没开、有多少在等结算</Conclusion>
     {recoveryNotice}
     {savedUnreadNotice}
-    {staleNotice}
+    {!showSettlementConflictInModal && staleNotice}
     <BlockState state="error" title="新人礼与邀请奖励加载失败" detail={error ?? "没有收到数据。"} onRetry={() => void load()} />
     {confirmModal}
   </div>;
@@ -1083,7 +1089,6 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const submitTarget = conflictDraft.register("settle:target", () => {
     const target = conflictSettlementTarget.current;
     if (conflictDraft.reopenedAfterConflict && target !== undefined) {
-      conflictSettlementTarget.current = undefined;
       settle(target, undefined, undefined, readSettlementEligibility(target, eligibilityRef.current));
       return;
     }
@@ -1205,7 +1210,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       {conclusion}
       {recoveryNotice}
       {savedUnreadNotice}
-      {staleNotice}
+      {!showSettlementConflictInModal && staleNotice}
       {queueError && <Notice tone="warn" title="审批队列读取失败"
         action={<Button size="sm" disabled={loading} onClick={() => void load()}>重试读取</Button>}>{queueError}</Notice>}
 
