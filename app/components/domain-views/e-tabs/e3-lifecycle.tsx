@@ -7,14 +7,14 @@ import { usePendingReplayDeadline } from "../design-kit";
  * 读数、写入口和请求都走壳（e-view.tsx）原来的 ctx：openActionConfirm 的 name、op、paramKey(s)、edit、businessForm、amplify 与旧页一致，
  * 只加了显示用的 title、effect、facts、statedBrief、hint、preview、explain、warning。
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, BookOpen, CircleSlash, Clock3, Gauge, Hourglass, Info, RefreshCw, SearchCheck, ShieldCheck, Wallet } from "lucide-react";
 import { useReach } from "@/lib/nav/use-reach";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { e3ConfigAmplifies } from "@/lib/admin/e3-outflow";
 import { BlockState, Button, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, PageHeader, Panel,
   Modal, ReleaseModal, ScaleBar, SegmentBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines, ListTime } from "@/app/components/rd";
@@ -129,6 +129,8 @@ const curveOf = (policy: Record<string, string>, months: number) => Array.from({
 export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
   const reach = useReach();
   const [manualOpen, setManualOpen] = useState(false);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (ctx.e3Stats) setReadAt(Date.now()); }, [ctx.e3Stats]);
   const { pE, e3Loading, e3Error, e3Ready, e3Stats, e3Operations, e3Proposals } = ctx;
   usePendingReplayDeadline(nextRecoveryDeadline(e3Proposals.records));
   const E3_PROPOSALS = e3Proposals.records.map(p => ({ ...p, original: p, id: p.commandKey, reason: p.input.reason,
@@ -213,7 +215,10 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     <PageHeader pageId="E3" title="设备使用与升级置换"
       summary="看设备老化和升级置换，维护产能和抵扣规则。"
       actions={<Button icon={<BookOpen size={15} aria-hidden />} onClick={() => setManualOpen(true)}>操作说明手册</Button>}
-      meta={<Button variant="ghost" size="sm" loading={e3Loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.refreshE3()}>刷新</Button>}
+      meta={<span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" loading={e3Loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.refreshE3()}>刷新</Button>
+      </span>}
       readOnly={ready && !ctx.canWriteE3 ? "你只能查看；修改规则要有这页的修改权限。" : undefined} />
   );
   const manual = manualOpen && <E3Manual ctx={ctx} onClose={() => setManualOpen(false)} />;

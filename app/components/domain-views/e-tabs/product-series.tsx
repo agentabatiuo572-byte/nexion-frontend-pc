@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import {
-  BlockState, Button, Check, Decision, Drawer, Fact, Facts, Field, Input, Notice, PageHeader, Panel,
+  BlockState, Button, Check, Decision, Drawer, Explain, Fact, Facts, Field, Input, Notice, PageHeader, Panel,
   RdPage, Select, StatusTag, Table, Td, Th, Tr,
 } from "@/app/components/rd";
 import { createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
@@ -14,6 +14,7 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { fetchProductSeries, PRODUCT_SERIES_OPERATION, type ProductSeries, type ProductSeriesCatalog } from "@/lib/admin/product-series";
 import { roleLabel } from "@/lib/nav/console-nav";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal } from "../design-kit";
 
@@ -51,6 +52,8 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
   const canWrite = canRead && authorities.includes("device_e1_write")
     && authorities.some(a => a === "platform_a2_proposal_create" || a === "platform_a2_write");
   const [catalog, setCatalog] = useState<ProductSeriesCatalog | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (catalog) setReadAt(Date.now()); }, [catalog]);
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState("");
   const [message, setMessage] = useState("");
@@ -166,11 +169,14 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
   const action = !draft?.original ? "新增系列" : draft.original.enabled && !series?.enabled ? "停用系列" : "编辑系列";
 
   return <RdPage>
-    <PageHeader pageId="E1" useMenuName={false} title="系列管理"
+    <PageHeader pageId="E1" useMenuName={false} title="系列管理" summary="管理商品系列的名称、启用和排序。"
       back={<button type="button" id="series-back" className="rd-link" onClick={onBack}><ArrowLeft size={14} aria-hidden />返回商品管理与上架条件</button>}
-      readOnly={canRead && !canWrite ? "当前账号只能查看" : undefined}
-      actions={canRead ? <><Button icon={<RefreshCw size={14} aria-hidden />} loading={loading || recovering} onClick={() => void refresh()}>刷新</Button>
-        {canWrite && <Button variant="primary" disabledReason={editBlock} onClick={() => start()}>+ 新增系列</Button>}</> : undefined} />
+      readOnly={canRead && !canWrite ? "你只能查看；改系列要有对应权限的同事办。" : undefined}
+      meta={canRead && <span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || recovering} onClick={() => void refresh()}>刷新</Button>
+      </span>}
+      actions={canRead && canWrite ? <Button variant="primary" disabledReason={editBlock} onClick={() => start()}>+ 新增系列</Button> : undefined} />
     {!canRead ? <BlockState state="denied" title="没有商品系列读取权限" /> : <>
       {pending && <Notice tone={pending.ticketId ? "progress" : "warn"}
         title={pending.ticketId ? "系列修改等待审批" : "原操作结果未知"}
