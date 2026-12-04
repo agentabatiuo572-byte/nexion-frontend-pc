@@ -1458,7 +1458,10 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         onPointerDownOutside={event => {
           leave.keepDraftForLeaveLink(event);
           const target = event.detail.originalEvent.target;
-          if (onChannels && target instanceof Element && target.closest("[data-d8-navigation]")) event.preventDefault();
+          if (target instanceof Element && (
+            onChannels && target.closest("[data-d8-refresh]")
+            || dirty && target.closest(onChannels ? '[role="tab"], .rd-tabbar' : ".rd-tabbar")
+          )) event.preventDefault();
         }}
         tone={editing?.group === "limits" ? "role-4" : "role-2"}
         explain={editing && (editing.group === "limits"

@@ -1,5 +1,5 @@
 "use client";
-import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
+import { cancelPageDeparture, departureAfterSave, requestPageNavigation, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal, currentRecoveryActor } from "@/lib/admin/abe-recovery-access";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -52,8 +52,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { directCommands, DIRECT_SCOPE, sendD7Config, queryD7DirectCommand, type DirectRecord } from "@/lib/admin/d7-payout-vnd-commands";
 import type { ActionConfirmReq, DCtx } from "./types";
-import { keepDraftForLeaveLink, LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
-import type { LeaveIntent } from "@/lib/nav/leave-navigation";
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 
 type Key = PayoutVndWritableField;
 type Drafts = Record<Key, string>;
@@ -272,7 +271,6 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
   const [releasing, setReleasing] = useState<{ kind: "direct"; record: DirectRecord } | { kind: "approval"; commandKey: string } | null>(null);
   const [rereading, setRereading] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaving, setLeaving] = useState<{ then?: () => void; intent?: LeaveIntent } | null>(null);
 
   const note = (commandKey: string, text: string) => setNotes((current) => ({ ...current, [commandKey]: text }));
 
@@ -354,17 +352,12 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     return { base, baseReadAt, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
   })();
   const dirty = !!editing && (editing.bad.length > 0 || (draft?.changed.length ?? 0) > 0);
-  useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ then: resume, intent }));
+  const closeEditor = () => setEditing(null);
+  const leave = useLeaveGuard(dirty, closeEditor);
 
   // 抽屉不挡背景，「修改参数」开着时还能点到：已在编辑就不重建，草稿留着（F5）。
   const openEditor = () => {
     if (config && !editing) setEditing({ base: config, baseReadAt: readAt ?? Date.now(), drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
-  };
-  /** 抽屉有改动时，点关闭、点外面、按 Esc 或刷新都先问（OP-29）。 */
-  const requestClose = (then?: () => void, intent?: LeaveIntent) => {
-    if (dirty) { setLeaving({ then, intent }); return; }
-    setEditing(null);
-    then?.();
   };
   const refresh = () => {
     const run = () => {
@@ -372,14 +365,14 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       void bDomain.reload(true);
       approvals.refreshApprovals();
     };
-    if (editing && !onChannels) requestClose(run, "refresh");
+    if (editing && !onChannels) requestPageRefresh(() => { closeEditor(); run(); });
     else run();
   };
   /** 页内的跳转链接也先问，选了放弃或保存成功后再走（F5）。 */
   const guard = (href: string) => (event: MouseEvent) => {
     if (!dirty) return;
     event.preventDefault();
-    requestClose(() => router.push(href));
+    requestPageNavigation(href, router);
   };
 
   const setDraft = (key: Key, value: string, badInput: boolean) => setEditing((current) => current && {
@@ -403,13 +396,6 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       if (!latest) return { ...current, rereadError: "读取失败，没有拿到最新数据。稍后再点「读取最新」。" };
       return rebaseDraft(current, latest, loadedAt);
     });
-  };
-
-  const cancelLeave = () => { cancelPageDeparture(leaving?.then); setLeaving(null); };
-
-  const closeAfterWrite = () => {
-    setLeaving(null);
-    setEditing(null);
   };
 
   /** after：离开确认里选了「保存」时，成功后接着做原来要做的事（关抽屉、刷新、跳转）。 */
@@ -463,14 +449,14 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
           if (amplifies) {
             const result = await submitWithdrawalConfigApproval("D7", session, { ...values, expectedVersion: base.version, forceInverted }, reason);
             if (result) applyApproval(result);
-            closeAfterWrite();
+            closeEditor();
             if (result) departure.complete();
             else departure.cancel();
             return;
           }
           await sendD7Config({ values, expectedVersion: base.version, reason, forceInverted });
           syncPending();
-          closeAfterWrite();
+          closeEditor();
           const latest = await reload(true);
           toast(latest ? "银行卡提现参数已生效" : "银行卡提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
           departure.complete();
@@ -478,7 +464,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
           departure.cancel();
           if (isA2OutcomeUncertainError(cause) || isDOutcomeUnknownError(cause)) {
             syncPending();
-            closeAfterWrite();
+            closeEditor();
             toast("结果未知，不要重复提交。到「银行卡 · 提现」里查询原操作。", "warn");
             return;
           }
@@ -906,11 +892,14 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     : draft.amplifies ? `只要有一项放宽，整组走审批。${APPROVAL_COPY}批准后${IMPACT}` : `没有放宽项，提交后立即生效。${IMPACT}`);
 
   const editor = <>
-      <Drawer open={!!editing} onClose={() => requestClose()} title="修改银行卡提现参数" icon={SlidersHorizontal} tone="role-4"
+      <Drawer open={!!editing} onClose={leave.askClose} title="修改银行卡提现参数" icon={SlidersHorizontal} tone="role-4"
         onPointerDownOutside={event => {
-          keepDraftForLeaveLink(event);
+          leave.keepDraftForLeaveLink(event);
           const target = event.detail.originalEvent.target;
-          if (onChannels && target instanceof Element && target.closest("[data-d8-navigation]")) event.preventDefault();
+          if (target instanceof Element && (
+            onChannels && target.closest("[data-d8-refresh]")
+            || dirty && target.closest(onChannels ? '[role="tab"], .rd-tabbar' : ".rd-tabbar")
+          )) event.preventDefault();
         }}
         sub={draft && `当前版本 v${draft.base.version}`}
         footer={draft && (
@@ -966,10 +955,8 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       </Drawer>
 
       {/* 离开确认用共用框，叠在抽屉上（OP-29、CP-69）；保存沿原来的提交路径，成功后再继续。 */}
-      <LeaveDialog guard={{ asking: !!leaving && !!draft, stay: cancelLeave,
-        discard: () => { const then = leaving?.then; setLeaving(null); setEditing(null); then?.(); }, startSave: () => () => {} }}
-        intent={leaving?.intent} saveName={draft?.amplifies ? "提交审批后继续" : "保存并立即生效"} saveBlocked={draft?.submitBlock}
-        onSave={() => { const then = leaving?.then; setLeaving(null); submit(false, then); }} />
+      <LeaveDialog guard={leave} saveName={draft?.amplifies ? "提交审批后继续" : "保存并立即生效"}
+        saveBlocked={draft?.submitBlock} onSave={saved => submit(false, saved)} />
   </>;
   if (channelView) return <>
     {channelView({ data: config, loading, error: loadError?.message, refresh, openEditor, guardLink: guard, editBlock,

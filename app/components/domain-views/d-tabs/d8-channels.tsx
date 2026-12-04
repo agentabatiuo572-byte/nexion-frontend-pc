@@ -27,8 +27,9 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchA2Overview, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { AUDIT_ACTION_NAMES } from "@/lib/admin/audit-action-names";
 import { useReach } from "@/lib/nav/use-reach";
+import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { canRetryPurchasePayment, fetchPurchasePaymentPolicy, pendingPurchasePayments, PurchasePaymentApiError, releasePurchasePayment, retryPurchasePayment, updatePurchasePaymentPolicy } from "@/lib/admin/purchase-payment-client";
-import { validPurchaseChannel, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
+import { purchaseMoney, purchasePaymentDecimal, validPurchaseChannel, type PurchasePaymentChannel, type PurchasePaymentMethod, type PurchasePaymentPolicy } from "@/lib/admin/purchase-payment-contract";
 import { FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import { PendingNotices, usdt, withD1Recovery, writeParams, type D1ConcludedRow, type D1PendingItem } from "./d1-shared";
 import { CregisDepositPolicy, type CregisDepositControls } from "./cregis-deposit-policy";
@@ -48,6 +49,17 @@ type GroupId = "bank-topup" | "bank-withdraw" | "bank-order" | "usdt-switches" |
 type Src<T> = { state: "loading" } | { state: "noperm" } | { state: "failed"; error: string } | { state: "ready"; data: T };
 type Net = "BEP20" | "ERC20" | "TRC20";
 type Sw = "on" | "off";
+type FeeField = "channelFeeRatePct" | "channelFeeFixed" | "minTopupPrincipal" | "networkConfirmFeeUsdt";
+
+const feeFields = (bank: boolean): readonly FeeField[] => [
+  "channelFeeRatePct", "channelFeeFixed", bank ? "minTopupPrincipal" : "networkConfirmFeeUsdt",
+];
+
+function sameFee(field: FeeField, left: string | null, right: string | null) {
+  return left === right || (
+    field !== "minTopupPrincipal" && purchasePaymentDecimal(left) && purchasePaymentDecimal(right) && purchaseMoney(left) === purchaseMoney(right)
+  );
+}
 /** 开关显示值：紧急停用、风控暂停时和开关原值分开读（方案 2.1、412）。 */
 type Shown = Sw | "killed" | "onPaused" | "riskOff" | "na" | "failed" | "loading";
 
@@ -298,7 +310,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const routeRow = search.get("row");
   const asked = tabOfSection(search.get("section")) ?? ((TABS as readonly string[]).includes(askedTab ?? "") ? askedTab as Tab : "overview");
   const current: Tab = tabs.includes(asked) ? asked : tabs[0] ?? "overview";
-  const select = (next: Tab) => writeParams({ tab: next, section: null });
+  const select = (next: Tab) => {
+    if (next !== current) requestPageDeparture(() => writeParams({ tab: next, section: null }), "leave");
+  };
   // 页内链接（总览格、提示、「去调整 →」、紧停条）改了 ?section= 之后滚到那一块；SectionNav 只在打开时按地址定位一次。
   const [jump, setJump] = useState<string | null>(() => search.get("section"));
   const rowLocated = useRef<string | null>(null);
@@ -520,7 +534,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     const third = bank ? "minTopupPrincipal" as const : "networkConfirmFeeUsdt" as const;
     const label = { channelFeeRatePct: "手续费比例", channelFeeFixed: "每笔固定费", minTopupPrincipal: "最低充值金额", networkConfirmFeeUsdt: "网络费" };
     const unit = { channelFeeRatePct: "%", channelFeeFixed: "USDT", minTopupPrincipal: "USDT", networkConfirmFeeUsdt: "USDT" };
-    const keys = ["channelFeeRatePct", "channelFeeFixed", third] as const;
+    const keys = feeFields(bank);
     const c = policy.constraints;
     const range = (key: typeof keys[number]) => key === "channelFeeRatePct" ? c?.ratePct : key === "minTopupPrincipal" ? c?.minTopupPrincipal : c?.feeUsdt;
     const nextRow = (value: Record<string, string>) => {
@@ -545,7 +559,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       facts: (_value, business) => {
         const value = business ?? {};
         const rows = keys.map((key) => ({ key, label: label[key], before: current.configured || key === "minTopupPrincipal" ? shown(current[key], key) : "未配置", after: (value[key] ?? "").trim() ? shown(value[key], key) : shown(current[key], key),
-          note: conflict && conflict.before[key] !== current[key] ? "别人已改：" + shown(conflict.before[key], key) + " → " + shown(current[key], key) : undefined }));
+          note: conflict && !sameFee(key, conflict.before[key], current[key]) ? "别人已改：" + shown(conflict.before[key], key) + " → " + shown(current[key], key) : undefined }));
         return <div className="rd-stack">
           <Facts>
             <Fact k="付款方式">{name}</Fact>
@@ -556,7 +570,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       },
       businessForm: { kind: "multi-field",
         hint: bank ? "没配置的付款方式，付款弹窗里不显示。全部填 0 表示这种付款方式免费。" : undefined,
-        requireAnyChange: (value) => keys.some((key) => (value[key] ?? "").trim() !== (current[key] ?? "")),
+        requireAnyChange: (value) => keys.some((key) => !sameFee(key, value[key]?.trim() || null, current[key])),
         fields: keys.map((key) => {
           const limit = range(key);
           return { key, label: label[key] + "（" + unit[key] + "）", inputKind: "number" as const, current: current[key] ?? "", required: true,
@@ -575,12 +589,24 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             const latest = await fetchPurchasePaymentPolicy();
             if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
             const row = latest.channels.find(item => item.paymentMethod === current.paymentMethod);
-            if (!row) throw new Error("收到的数据不完整，已停止显示。");
+            if (!row || latest.version < policy.version
+              || error.reasonCode === "PURCHASE_PAYMENT_POLICY_VERSION_CONFLICT" && latest.version === policy.version) {
+              throw new Error("手续费数据不完整，请刷新后再试，暂时不能修改。");
+            }
             const merged = Object.fromEntries(keys.map(key => [
-              key, Number(draft[key]) !== Number(current[key] ?? "") || !current.configured && !current[key] ? draft[key] : row[key] ?? "",
+              key, sameFee(key, draft[key]?.trim() || null, current[key]) ? row[key] ?? "" : draft[key] ?? "",
             ]));
-            const message = !bank && row.minTopupPrincipal !== current.minTopupPrincipal ? "共同充值规则已更新。"
+            const moved = latest.channels.flatMap(channel => {
+              const before = policy.channels.find(previous => previous.paymentMethod === channel.paymentMethod);
+              if (!before) return [];
+              const bankChannel = channel.paymentMethod === "HDPAY_BANK";
+              const methodName = bankChannel ? "银行卡支付" : "USDT（" + NETS.find(net => PAY_METHOD[net] === channel.paymentMethod) + "）";
+              return feeFields(bankChannel).filter(key => !sameFee(key, channel[key], before[key]))
+                .map(key => `${methodName} · ${label[key]} ${shown(before[key], key)} → ${shown(channel[key], key)}`);
+            });
+            const conflictMessage = !bank && row.minTopupPrincipal !== current.minTopupPrincipal ? "共同充值规则已更新。"
               : "手续费已被别人改过，没有保存。你改过的项保留你的值，其余已换成最新。";
+            const message = moved.length ? conflictMessage + `别人刚改过：${moved.join("；")}。` : conflictMessage;
             openFeeEdit(latest, row, { draft: merged, before: current, message });
             return true;
           };
@@ -1289,7 +1315,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     <>
       <PageHeader pageId="D8" title="通道管理" summary="设置银行卡和 USDT 的充值、提现、订单付款通道。"
         meta={<span className="rd-toolbar"><span>{readAt} 读取（北京时间）<Explain label="读取时间的说明" content="打开和点「刷新」时各数据源一起读取，不自动刷新；某一块读不到时在那一块重试。" /></span>
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} data-d8-refresh="" onClick={refresh}>刷新</Button></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} data-d8-refresh="" onClick={() => requestPageRefresh(refresh)}>刷新</Button></span>}
         readOnly={manageAny ? undefined : "你只能查看；修改需要充值、提现或订单付款的配置权限"} />
       {noticeBlock}
       <PageTabs ids={tabIds} label="通道管理内容" value={current} onChange={select}
