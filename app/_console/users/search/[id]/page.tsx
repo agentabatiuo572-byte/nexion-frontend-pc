@@ -186,7 +186,8 @@ const C1_SESSION_STATUS_FILTERS: ReadonlyArray<readonly [SessionStatusFilter, st
 const FINAL_DEVICE_STATUS = ["RECYCLED", "DEACTIVATED", "INACTIVE", "RETIRED"];
 /** 后台「设备回收」的设备仍归原用户，可以到设备运行管理申请撤销回收；App 升级置换的归属已变，后台「回收并记录置换」的撤销后也不派单，都不开放。 */
 const restorableDevice = (row: JsonRecord) => asText(row.status, "").toUpperCase() === "RECYCLED" && asText(row.ownershipStatus, "") === "OWNED"
-  && asText(row.pausedReason, "").trim().toLowerCase() !== "replace";
+  && asText(row.pausedReason, "").trim().toLowerCase() !== "replace"
+  && !["PHONE", "MOBILE"].includes(asText(row.productTier, "").toUpperCase()) && !["phone", "mobile"].includes(asText(row.productCode, "").toLowerCase());
 
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: "正常",
@@ -1739,7 +1740,7 @@ export default function UserDetailPage() {
   // 写了「请到…核对」就要走得到（DT-06、DT-23）：没有那页权限时只留这句话。
   const goTarget = record?.kind === "withdrawal" && current && canReadD2 && withdrawalTone(current) !== "ok" ? { label: "去提现审核 →", pathname: "/finance/withdrawals", query: { group: "all", q: asText(current.withdrawalNo, ""), returnTo: selfHref } }
     : record?.kind === "device" && current && deviceAbnormal(current) && reach("/devices/ops") ? { label: "去设备运行管理 →", pathname: "/devices/ops", query: { returnTo: selfHref } }
-    : record?.kind === "device" && current && restorableDevice(current) && canProposeRestore && reach("/devices/ops") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
+    : record?.kind === "device" && current && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
     : record?.kind === "order" && current && orderTone(current) === "danger" && reach("/devices/orders") ? { label: "去订单进度 →", pathname: "/devices/orders", query: { returnTo: selfHref } }
     : (record?.kind === "deposit" || record?.kind === "topup") && current && depositTone(current) === "danger" && reach("/finance/recon") ? { label: "去充值与收款对账 →", pathname: "/finance/recon", query: { returnTo: selfHref } }
     : undefined;
@@ -1757,7 +1758,7 @@ export default function UserDetailPage() {
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={amountText(row.dailyUsdt)} sub={amountText(row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
-      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops")) return <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
+      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
         <Button size="sm" disabledReason={deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
