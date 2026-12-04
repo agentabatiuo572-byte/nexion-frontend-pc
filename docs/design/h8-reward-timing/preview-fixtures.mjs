@@ -4,7 +4,7 @@ const rewards = { "newcomer.usdt": "2.5", "newcomer.nex": "8", "inviter.nex": "5
 
 function settlement(settlementNo, invitedUserId, legs, createdAt, manual = false) {
   return {
-    settlementNo, invitedUserId, inviterUserId: invitedUserId - 1000, legs, createdAt,
+    settlementNo, invitedUserId, inviterUserId: legs === "NEWCOMER" ? null : invitedUserId - 1000, legs, createdAt,
     newcomerUsdt: legs === "INVITER" ? 0 : Number(rewards["newcomer.usdt"]),
     newcomerNex: legs === "INVITER" ? 0 : Number(rewards["newcomer.nex"]),
     inviterNex: legs === "NEWCOMER" ? 0 : Number(rewards["inviter.nex"]),
@@ -28,7 +28,10 @@ function overview(version, delays, automatic, firstPurchase, recentSettlements, 
     effectiveRewards: rewards, rhythmMonth: 1, newcomerMultiplier: 1, inviterMultiplier: 1,
     ...counts, blockedByK2: 0, recentSettlements,
     settlementPageSize: 20, settlementHasMore: false, settlementNextCursor: "",
-    autoSettle: { lastRun: automatic ? { at: asOf, status: "COMPLETED", reason: null, settled: 1, skipped: 0 } : null },
+    autoSettle: {
+      minAgeHours: 24, pendingObserving: 0,
+      lastRun: automatic ? { at: asOf, status: "COMPLETED", reason: null, settled: 1, skipped: 0 } : null,
+    },
     freezeGiftOnRegistration: firstPurchase,
     source: "nx_user.sponsor_user_id", settlementMode: "REAL_WALLET_LEDGER",
   };
@@ -85,12 +88,14 @@ export const h8SplitEligibility = {
   },
   52002: {
     ...readableNewcomer, invitedUserId: 52002, registeredAt: "2026-12-04T08:59:00+08:00",
+    riskBlocked: null,
     settled: true, inviterSettled: true, legsToSettle: [], giftSettlementNo: "H8-GIFT-52002",
     eligible: false, releasePossible: true, firstPaidOrder: true, frozenGiftCount: 1, reason: "ALREADY_SETTLED_GIFT_RELEASABLE",
   },
   // This inviter was active when the reward was paid and has since been disabled.
   52003: {
     ...readableNewcomer, invitedUserId: 52003, registeredAt: "2026-12-03T08:59:00+08:00",
+    riskBlocked: null,
     settled: true, inviterSettled: true, legsToSettle: [], giftSettlementNo: "H8-BOTH-52003",
     eligible: false, releasePossible: false, firstPaidOrder: false, frozenGiftCount: 1, reason: "ALREADY_SETTLED",
   },
@@ -109,7 +114,7 @@ export async function installH8TimingPreview(page, scenario = "default") {
         invitedUserId, effectiveAt, configReady: true, registeredAt: null, walletPresent: null, settled: null,
         freezeGift: null, frozenGiftCount: null, firstPaidOrder: null, riskBlocked: null,
         eligible: false, willFreeze: false, releasePossible: false, reason: "USER_NOT_FOUND",
-        newcomerSettled: false, inviterSettled: null, legsToSettle: [], giftSettlementNo: null,
+        newcomerSettled: null, inviterSettled: null, legsToSettle: [], giftSettlementNo: null,
       };
       return route.fulfill({ json: { code: 0, data } });
     }
