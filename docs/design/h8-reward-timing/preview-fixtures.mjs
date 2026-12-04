@@ -12,9 +12,9 @@ function settlement(settlementNo, invitedUserId, legs, createdAt, manual = false
     trigger: manual ? "MANUAL" : "AUTO",
     frozenCount: legs === "INVITER" ? 0 : 1,
     proposerName: manual ? "林佳" : null,
-    proposerAccount: manual ? "preview.maker" : null,
+    proposerAccount: manual ? "ops.settle.lin0001" : null,
     approverName: manual ? "陈宁" : null,
-    approverAccount: manual ? "preview.checker" : null,
+    approverAccount: manual ? "ops.review.chen001" : null,
   };
 }
 
@@ -64,8 +64,8 @@ export const h8TimingOverviews = {
   }),
   "manual-24h": overview(6, { newcomer: 24, inviter: 24 }, false, false, sameTime.map(row => ({
     ...row,
-    trigger: "MANUAL", proposerName: "林佳", proposerAccount: "preview.maker",
-    approverName: "陈宁", approverAccount: "preview.checker",
+    trigger: "MANUAL", proposerName: "林佳", proposerAccount: "ops.settle.lin0001",
+    approverName: "陈宁", approverAccount: "ops.review.chen001",
   })), {
     pending: 4, settled: 3, legs: {
       newcomer: { pending: 4, waiting: 3, settled: 3 },
@@ -91,6 +91,13 @@ export const h8SplitEligibility = {
     riskBlocked: null,
     settled: true, inviterSettled: true, legsToSettle: [], giftSettlementNo: "H8-GIFT-52002",
     eligible: false, releasePossible: true, firstPaidOrder: true, frozenGiftCount: 1, reason: "ALREADY_SETTLED_GIFT_RELEASABLE",
+  },
+  // Nothing settled yet; the newcomer gift will be frozen until the first paid order.
+  52004: {
+    ...readableNewcomer, invitedUserId: 52004, registeredAt: "2026-12-04T11:40:00+08:00",
+    newcomerSettled: false, willFreeze: true,
+    settled: false, inviterSettled: false, legsToSettle: ["NEWCOMER", "INVITER"], giftSettlementNo: null,
+    eligible: true, releasePossible: false, firstPaidOrder: false, frozenGiftCount: 0, reason: "ELIGIBLE",
   },
   // This inviter was active when the reward was paid and has since been disabled.
   52003: {
