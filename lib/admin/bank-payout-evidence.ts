@@ -80,5 +80,5 @@ export const bankEvidenceLabels = {
 export function bankEvidenceTime(value: string | null): string {
   if (!value) return "尚无记录";
   const vietnam = new Date(Date.parse(date(value)!) + 7 * 60 * 60 * 1000).toISOString();
-  return `${vietnam.slice(0, 10)} ${vietnam.slice(11, 19)}（越南时间）`;
+  return `${vietnam.slice(0, 10)} ${vietnam.slice(11, 16)}（越南时间）`;
 }

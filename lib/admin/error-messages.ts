@@ -4227,7 +4227,7 @@ export function displayAdminReadError(error: unknown): string {
     return SERVICE_DOWN_READ;
   }
   // 通用兜底「操作失败」对读取不贴切（ISSUES 773）：读取只说没读到。
-  if (shown === NEUTRAL_DISPLAY_FALLBACK) return "没有读到数据，请稍后重试；一直读不到请联系值班人员。";
+  if (shown === NEUTRAL_DISPLAY_FALLBACK || shown === UNMAPPED_ADMIN_ERROR_TEXT) return "没有读到数据，请稍后重试；一直读不到请联系值班人员。";
   // 读接口断网只是没读到，不是「结果未知」（visual-1 第 15 条）：按 l-client 给的错误类型认，不看句子。
   if (error instanceof Error && error.name === "LNetworkInterruptedError") return "网络连接失败，没有读到数据，请检查网络后重试。";
   return shown === NETWORK_FAILED_WRITE ? "网络连接失败，请检查网络后重试。" : shown;

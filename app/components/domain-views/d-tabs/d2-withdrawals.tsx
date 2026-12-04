@@ -1779,7 +1779,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       saveRead("withdrawal", null);
       try {
         const latest = await fetchD2WithdrawalDetail(withdrawalNo);
-        if (latest.withdrawalNo !== withdrawalNo) throw new Error("D2_RESPONSE_INVALID");
+        if (latest.withdrawalNo !== withdrawalNo) throw Object.assign(new Error("收到的数据不完整，已停止显示。"), { backendMessage: "D2_RESPONSE_INVALID" });
         saveRead("withdrawal", { status: withdrawalLabel(latest) });
         if (sameDrawer()) setDetail(latest);
       } catch (cause) {
