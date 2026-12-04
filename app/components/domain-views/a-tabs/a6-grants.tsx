@@ -56,11 +56,15 @@ export function setDiff<T>(before: readonly T[], after: readonly T[]) {
  * - noMenu：有某一页的权限，这一页的菜单没勾：能做，但左侧导航里没有入口。
  */
 export function grantMismatch(permCodes: Iterable<string>, menuIds: Iterable<number>, permByCode: ReadonlyMap<string, A8Permission>, menuById: ReadonlyMap<number, A7MenuTreeNode>) {
+  const permissions = new Set(permCodes);
   const menus = new Set(menuIds);
+  const channelMenuId = [...menuById.values()].find(node => node.routePath === "/finance/channels")?.id;
   const pagesWithPerm = new Set<number>();
   const noMenu = new Map<number, string[]>();
-  for (const code of permCodes) {
-    const menuId = permByCode.get(code)?.menuId;
+  for (const code of permissions) {
+    const catalogMenuId = permByCode.get(code)?.menuId;
+    const menuId = catalogMenuId != null && menuById.get(catalogMenuId)?.routePath === "/finance/payout-vnd" && channelMenuId != null
+      ? channelMenuId : catalogMenuId;
     if (menuId == null || !menuById.has(menuId)) continue;
     pagesWithPerm.add(menuId);
     if (!menus.has(menuId)) noMenu.set(menuId, [...(noMenu.get(menuId) ?? []), code]);
@@ -69,6 +73,10 @@ export function grantMismatch(permCodes: Iterable<string>, menuIds: Iterable<num
   for (const perm of permByCode.values()) if (perm.menuId != null) catalogPages.add(perm.menuId);
   const noPerm = [...menus].filter((id) => {
     const node = menuById.get(id);
+    if (node?.routePath === "/finance/payout-vnd" && channelMenuId != null) return false;
+    if (node?.routePath === "/finance/channels") {
+      return !["finance_d1_read", "finance_d5_read", "finance_d7_read"].some(code => permissions.has(code));
+    }
     return node !== undefined && node.parentId != null && catalogPages.has(id) && !pagesWithPerm.has(id);
   });
   return { noPerm, noMenu: [...noMenu.entries()].map(([menuId, codes]) => ({ menuId, codes })) };

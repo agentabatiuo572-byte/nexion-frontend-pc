@@ -9,6 +9,8 @@ export function auditActionFieldLabel(action: string, field: unknown): string | 
 
 /** 后端 fdc9f469 已知审计动作的显示名；原码保留在技术信息，「动作」筛选仍按原码查。 */
 export const AUDIT_ACTION_NAMES: Readonly<Record<string, string>> = {
+  D7_CHANNEL_OPERATOR_UPDATED: "修改银行卡提现开关",
+  PURCHASE_BANK_CHANNEL_OPERATOR_UPDATED: "修改订单银行卡付款开关",
   A2_OPERATION_PROPOSED: "提交审批",
   A2_OPERATION_APPROVED: "批准审批单",
   A2_OPERATION_REJECTED: "驳回审批单",

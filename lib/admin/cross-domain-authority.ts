@@ -7,6 +7,7 @@ const READ_AUTHORITY_BY_PATH = {
   "/platform/events": "platform_a4_read",
   "/overview/funnel": "overview_b3_read",
   "/finance/withdrawals": "finance_d2_read",
+  "/finance/channels": ["finance_d1_read", "finance_d5_read", "finance_d7_read"],
   "/risk/multi-account": "risk_k1_read",
   "/risk/abuse": "risk_k2_read",
   "/emergency/tamper": "emergency_j3_read",

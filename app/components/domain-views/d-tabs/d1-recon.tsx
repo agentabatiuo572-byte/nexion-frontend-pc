@@ -2,6 +2,9 @@
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
+import { financeChannelHref } from "@/lib/nav/finance-channel-link";
+import Link from "next/link";
+import { useReach } from "@/lib/nav/use-reach";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
@@ -33,9 +36,6 @@ import {
   retryD1PendingCommand,
   retryD1PendingTopupCommand,
   retryD1PendingBankOrderCommand,
-  updateD1TopupChannelEnabled,
-  updateD1TopupChannelMax,
-  updateD1VietQrConfig,
   writeoffD1Reconciliation,
   type D1DepositFlow,
   type D1BankManualCreditCoverage,
@@ -215,7 +215,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const { scope, d1, d1d2ReadOnly: scoped, advisorFilter } = useAdvisorScope();
   const canRead = d1.orderPayments || (!scoped && isSuper);
   const advisors = useAdvisorOptions(canRead && advisorFilter.canReadOptions, advisorFilter.d1, advisorFilter.allowUnbound);
-  const canWriteAny = !scoped && (isSuper || ["finance_d1_fx_manage", "finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile", "finance_d1_bank_config_manage"].some(code => authorities.includes(code)));
+  const canWriteAny = !scoped && (isSuper || ["finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile"].some(code => authorities.includes(code)));
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
@@ -303,6 +303,9 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   onLedgerCount: (count: D1Count) => void; onLedgerActivity: (lines: D1Activity) => void;
   usdt: React.ReactNode;
 }) {
+  const reach = useReach();
+  const channelLink = (section: string, row: string) => reach("/finance/channels", "finance_d1_read") &&
+    <Link className="rd-link" href={financeChannelHref(section, row)} prefetch={false}>去通道管理 →</Link>;
   const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
@@ -484,65 +487,6 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     });
   };
 
-  const toggleChannel = (channel: D1Overview["channels"][number]) => {
-    const name = depositChannelText(channel.code) ?? channel.id;
-    const stopping = channel.enabled;
-    openActionConfirm({ briefKind: "record",
-      action: `${stopping ? "停用" : "启用"}充值渠道 · ${name}`,
-      title: `${stopping ? "停用" : "启用"}${name}`,
-      confirmLabel: stopping ? "确认停用" : "确认启用",
-      confirmTone: stopping ? "danger" : "primary",
-      reasonMin: 8, reasonMax: 200,
-      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      facts: <Facts><Fact k="通道">{name}</Fact><Fact k="状态"><Change from={stopping ? "启用" : "停用"} to={stopping ? "停用" : "启用"} /></Fact></Facts>,
-      detail: "只影响之后的新交易。",
-      completionCopy: stopping ? "App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。" : "App 充值页重新显示银行卡支付，只影响新充值。",
-      run: (reason) => write(() => updateD1TopupChannelEnabled(channel.code, !channel.enabled, channel.enabled, reason, operator), `${name} 已${stopping ? "停用" : "启用"}`),
-    });
-  };
-
-  const updateChannelMax = (channel: D1Overview["channels"][number]) => {
-    const current = channel.maxAmountValue;
-    if (current === null) return;
-    const name = depositChannelText(channel.code) ?? channel.id;
-    openActionConfirm({ briefKind: "config",
-      action: `单笔上限调整 · ${name}`,
-      title: `调整${name}单笔上限`,
-      confirmLabel: "确认调整",
-      reasonMin: 8, reasonMax: 200,
-      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      detail: "只影响之后的新交易。",
-      edit: { kind: "number", current: String(current), unit: "USD", min: 0.01, max: 100000, step: 0.01, disallowCurrent: true, hint: "0.01–100,000，最多两位小数" },
-      run: (reason, value) => write(() => updateD1TopupChannelMax(channel.code, Number(value), current, reason, operator), `${name} 单笔上限已更新`),
-    });
-  };
-
-  const editPerTxLimit = () => {
-    if (!vietQr) return;
-    const config = vietQr.config;
-    const current = config.perTxLimitUsd;
-    openActionConfirm({ briefKind: "config",
-      action: "调整银行卡支付参数 · 单笔上限",
-      title: "调整银行卡支付单笔上限",
-      confirmLabel: "确认调整",
-      reasonMin: 8, reasonMax: 200,
-      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      detail: "银行卡支付参数要整组提交，这次只改单笔上限，其他参数按读到的值原样提交。",
-      completionCopy: "只对之后的新付款单生效，已下的付款单按原上限。",
-      edit: { kind: "number", current: String(current), unit: "USDT", min: 100, max: 10_000, step: 1, disallowCurrent: true, hint: "100–10,000 的整数",
-        preview: (value) => /^\d+$/.test(value) ? `改成 ${Number(value).toLocaleString("en-US")}：用户一笔最多充 ${Number(value).toLocaleString("en-US")} USDT。` : undefined },
-      run: (reason, value) => {
-        const next = Number(value);
-        if (!Number.isInteger(next) || next < 100 || next > 10_000) throw new Error("单笔上限须为范围内的整数");
-        // 后端仍要求整组配置必填，其他字段按读回值原样提交。
-        const { toleranceVnd, graceMinutes, trc20Confirmations, erc20Confirmations, bep20Confirmations, rotationStrategy, version } = config;
-        return write(
-          () => updateD1VietQrConfig({ toleranceVnd, graceMinutes, perTxLimitUsd: next, trc20Confirmations, erc20Confirmations, bep20Confirmations, rotationStrategy, version }, reason, operator),
-          "单笔上限已更新",
-        );
-      },
-    });
-  };
 
   const writeoff = (row: D1ReconciliationRow) => {
     const name = depositChannelText(row.channel);
@@ -634,7 +578,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const bankSummary = overviewLoading && !overview ? "正在加载"
     : !overview && !vietQr ? "读取失败"
       : [bankChannels.length ? (bankChannels.every(channel => channel.enabled) ? "启用" : bankChannels.some(channel => channel.enabled) ? "部分停用" : "停用") : null,
-        perTxLimit != null ? `单笔上限 ${perTxLimit.toLocaleString("en-US")} USDT` : null].filter(Boolean).join(" · ") || "—";
+        perTxLimit != null ? `单笔上限 ${perTxLimit.toLocaleString("en-US")} USDT` : null, "已搬到通道管理，这里只读"].filter(Boolean).join(" · ") || "—";
 
   const reconRows = overview?.reconciliation ?? [];
   const hasDiff = (overview?.diffCount ?? 0) > 0;
@@ -664,26 +608,21 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         {overviewError && <BlockState state="error" compact title="充值通道加载失败" detail={overviewError} onRetry={() => void loadOverview()} />}
         {vietQrError && <BlockState state="error" compact title="银行卡支付参数加载失败" detail={vietQrError} onRetry={() => void loadOverview()} />}
         <ConfigList label="银行卡支付设置">
+          {/* D8-40b：银行卡充值通道设置在 D8 修改。 */}
           {bankChannels.map(channel => {
             const name = depositChannelText(channel.code) ?? channel.id;
             return <ConfigRow key={channel.code} name={name}
-              what="银行卡充值入口开不开" when="确认后立即生效，只影响新充值" where="App 充值页的银行卡支付入口"
-              effect="停用后 App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响"
-              value={<SwitchTag on={channel.enabled}>{channel.enabled ? "启用" : "停用"}</SwitchTag>}
-              action={canManageChannels ? <Button size="sm" variant={channel.enabled ? "danger-outline" : "secondary"} disabledReason={readingReason ?? d1PendingObjectReason(`/topup/channels/${encodeURIComponent(channel.code)}/enabled`)} onClick={() => toggleChannel(channel)}>{channel.enabled ? "停用" : "启用"}</Button> : undefined} />;
+              what="银行卡充值入口开不开" where="App 充值页的银行卡支付入口"
+              effect="关掉后 App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响"
+              value={<SwitchTag on={channel.enabled}>{channel.enabled ? "开" : "关"}</SwitchTag>}
+              action={channelLink("bank-topup", "topup-switch")} />;
           })}
-          {bankChannels.filter(channel => channel.maxAmountValue !== null).map(channel => (
-            <ConfigRow key={`${channel.code}-max`} name={`${depositChannelText(channel.code)}单笔上限`} what="这个通道一笔充值的上限" when="确认后立即生效，只影响新交易"
-              value={`${(channel.maxAmountValue ?? 0).toLocaleString("en-US")} USD`}
-              action={canManageChannels ? <Button size="sm" disabledReason={readingReason ?? d1PendingObjectReason(`/topup/channels/${encodeURIComponent(channel.code)}/max-amount`)} onClick={() => updateChannelMax(channel)}>调整</Button> : undefined} />
-          ))}
-          <ConfigRow name="单笔上限" what="银行卡充值一笔的上限" when="确认后立即生效，只对之后的新付款单" where="App 充值页 › 银行卡支付「单笔限额」"
-            effect="改成 1,000：用户一笔最多充 1,000 USDT"
+          <ConfigRow name="单笔上限" what="银行卡充值一笔的上限" where="App 充值页 › 银行卡支付「单笔限额」"
             value={perTxLimit != null ? `${perTxLimit.toLocaleString("en-US")} USDT` : "—"}
-            action={canManageBankConfig ? <Button size="sm" disabledReason={readingReason ?? (vietQr ? d1PendingObjectReason("/vietqr/config") : "银行卡支付参数没读到，刷新后再试")} onClick={editPerTxLimit}>调整</Button> : undefined} />
+            action={channelLink("bank-topup", "topup-limit")} />
           <ConfigRow name="最低充值金额" what="银行卡充值的最低金额" where="App 充值页 › 银行卡支付「单笔限额」" effect="只限制充值，不限制订单付款"
-            value="在「订单付款 › 付款手续费」里设置"
-            action={<Button size="sm" onClick={() => onGo("payments")}>去设置 →</Button>} />
+            value="在「银行卡 · 订单付款」的付款费用里设置"
+            action={channelLink("bank-order", "order-fees")} />
           <ConfigRow name="USDT 链上充值" what="收款地址分配、入账和异常处理由 USDT 收款开关控制"
             value="在「USDT 充值」看" sub="BEP20、ERC20、TRC20"
             action={<Button size="sm" onClick={() => onGo("usdt")}>查看实际状态</Button>} />

@@ -37,8 +37,8 @@ export const DOMAIN_D: ModuleEntry[] = [
     content: PORTED_EMPTY_CONTENT,
   },
   {
-    path: "/finance/payout-vnd",
-    summary: "设置银行卡提现的报价、手续费和单笔限额。",
+    path: "/finance/channels",
+    summary: "设置银行卡和 USDT 的充值、提现、订单付款通道。",
     content: PORTED_EMPTY_CONTENT,
   },
 ];

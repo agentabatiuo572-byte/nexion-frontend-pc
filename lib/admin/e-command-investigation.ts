@@ -72,7 +72,8 @@ export function eCommandClosureRequests(receipt: ECommandInvestigation | null | 
     || /^GROWTH:H9:DEVICE_RANK_UPDATE:(?:growth\.device_rank\.model|h9\.dr\.sb\.[0-9a-f]{32})$/i.test(scope);
   const a3Param = scope.length <= 96 && /^A3_PLATFORM_PARAM:[A-Za-z0-9_.-]{1,80}$/.test(scope);
   const a3Content = isA3ContentScope(scope);
-  const local = rbac || j2 || h9 || a3Param || a3Content || scope === "J3_ALERT_CONFIG"
+  const bankOperator = scope === "FINANCE:D7:CHANNEL_OPERATOR_UPDATE" || scope === "D1:PURCHASE_BANK_CHANNEL_UPDATE";
+  const local = bankOperator || rbac || j2 || h9 || a3Param || a3Content || scope === "J3_ALERT_CONFIG"
     || purchasePaymentPolicyScope(scope)
     || scope.startsWith("D1_TOPUP_CHANNEL_") || scope === "D1_VIETQR_CONFIG_UPDATE"
     || ["I5_JURISDICTION_CREATE", "I5_JURISDICTION_UPDATE", "I5_DISCLOSURE_DRAFT_SAVE", "I5_DISCLOSURE_DRAFT_DELETE",
@@ -84,7 +85,7 @@ export function eCommandClosureRequests(receipt: ECommandInvestigation | null | 
     || /^(?:E2_POOL_|E5_DEVICE_|E6_PHONE_|J4_PLAYBOOK_(?:UPDATE|DRILL|CANCEL|RESUME):|I4_TRUST_SECTION_DRAFT_|M4_SUPPORT_FAQ_UPDATE:)/.test(scope)
     || /^I7_COURSE_(?:CREATE|DRAFT_UPDATE|DELETE|VERSION_CREATE|VERSION_UPDATE|VERSION_DELETE)/.test(scope);
   // RBAC, permission registration and resume have no accepted success-audit branch.
-  const audit = !rbac && !scope.startsWith("J4_PLAYBOOK_RESUME:") && (scope === "A2_COMMAND" || scope === "L_BI_REPORT_CREATE"
+  const audit = !rbac && !scope.startsWith("J4_PLAYBOOK_RESUME:") && (bankOperator || scope === "A2_COMMAND" || scope === "L_BI_REPORT_CREATE"
     || purchasePaymentPolicyScope(scope)
     || scope.startsWith("L_BI_REPORT_ACTION_") || /^(?:E2_POOL_|E5_DEVICE_|I1_COPY_|I2_NOVA_|I3_NOTIFICATION_CAMPAIGN_|I6_I18N_|I7_COURSE_|M4_SUPPORT_FAQ_|I4_TRUST_SECTION_)/.test(scope)
     || scope === "J4_PLAYBOOK_CREATE" || /^J4_PLAYBOOK_(?:UPDATE|DRILL|EXECUTE|CANCEL|ROLLBACK):/.test(scope)
@@ -207,7 +208,7 @@ function normalizeScope(scope: string) {
 }
 
 /** acceptA2ProposalCreated：只给 D5、D7 放宽单的核查用，其他调用方仍把这种回执当读不懂（origin/test 行为）。 */
-export type ECommandParseOptions = { acceptA2ProposalCreated?: boolean };
+export type ECommandParseOptions = { acceptA2ProposalCreated?: boolean; bankOperator?: "withdrawal" | "order" };
 
 function parseReceipt(value: unknown, locator: ECommandLocator, options: ECommandParseOptions = {}): ECommandInvestigation {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("INVESTIGATION_RECEIPT_UNREADABLE");
@@ -277,7 +278,12 @@ function parseReceipt(value: unknown, locator: ECommandLocator, options: EComman
       else if (courseParts.length === 4 && ["publish", "rollback"].includes(versionAction) && method === "POST") courseScope = `I7_COURSE_VERSION_${versionAction.toUpperCase()}:${course}:${version}`;
     }
   }
-  const scopeMatches = a3Content
+  const bankOperator = options.bankOperator;
+  const scopeMatches = bankOperator
+    ? locator.originalMethod === "PATCH" && (bankOperator === "withdrawal"
+      ? locator.originalPath === "/api/admin/finance/payout-vnd/channel" && row.scope === "FINANCE:D7:CHANNEL_OPERATOR_UPDATE" && row.originalTarget === "finance.payout.vnd.operator-enabled"
+      : locator.originalPath === "/api/admin/finance/purchase-payment-policy" && row.scope === "D1:PURCHASE_BANK_CHANNEL_UPDATE" && row.originalTarget === "finance.purchase.payment.hdpay-bank.operator-enabled")
+    : a3Content
     ? locator.originalMethod === "PUT" && row.scope === `${a3Content.scope}:${locator.originalAdminId}` && row.originalTarget === a3Content.target
     : locator.originalPath === "/api/admin/finance/purchase-payment-policy"
     ? locator.originalMethod === "PATCH" && typeof row.scope === "string" && purchasePaymentPolicyScope(row.scope) && row.originalTarget === "1"
@@ -468,7 +474,7 @@ export async function investigateECommand(record: PendingMutationRecord, locator
   if (!original) throw new Error("INVESTIGATION_ORIGINAL_NOT_FOUND_REMAINS_LOCKED");
   if (evidence.conclusion === "REJECTED" && original.originalStatus !== "CONFIRMED_REJECTED" && !eCommandCanConcludeRejected(original))
     throw new Error("INVESTIGATION_KNOWN_RESULT_CONFLICT");
-  const fundCommand = /^(?:D2|D3|E4)(?:[_:])/.test(original.scope) || original.scope === "A2_COMMAND"
+  const fundCommand = !!options?.bankOperator || /^(?:D2|D3|E4)(?:[_:])/.test(original.scope) || original.scope === "A2_COMMAND"
     || purchasePaymentPolicyScope(original.scope)
     || original.scope.startsWith("D1_TOPUP_") || ["D1_VIETQR_CONFIG_UPDATE", "D1_HDPAY_MANUAL_CREDIT"].includes(original.scope)
     || /^(?:A4_PARAM:|A4_EVENT_LIFECYCLE:|A4_H3_OUTBOX_REDRIVE:)/.test(original.scope)

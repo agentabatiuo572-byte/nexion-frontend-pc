@@ -133,6 +133,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "D5", name: D5_MENU_NAME, path: "/finance/params", prdAnchor: "D5", batch: "V1", status: "flagship" },
       { id: "D6", name: D6_MENU_NAME, path: "/finance/fx-rate", prdAnchor: "D6", batch: "V1", status: "flagship" },
       { id: "D7", name: D7_MENU_NAME, path: "/finance/payout-vnd", prdAnchor: "D7", batch: "V1", status: "flagship" },
+      { id: "D8", name: "通道管理", path: "/finance/channels", prdAnchor: "D8", batch: "V1", status: "flagship" },
     ],
   },
   {
@@ -338,7 +339,7 @@ const STOCK_MENU_ALIASES: Record<string, string[]> = {
   C5: ["安全 & 会话"],
   D1: ["充值对账中心"],
   D2: ["待审核提现"],
-  D5: ["提现参数配置"],
+  D5: ["提现参数配置", "USDT 提现参数"],
   D7: ["法币提现参数"],
   E2: ["收益 & 任务引擎", "设备收益与任务"],
   E5: ["设备运维", "设备运行管理"],
@@ -442,6 +443,7 @@ export function menuCodesFromAuthorities(authorities: string[]): string[] {
   }
   // PHONE tools moved to E6; DB menu grants remain authoritative when supplied.
   if (authorities.some(code => /^device_e[25]_/.test(code))) found.add("E6");
+  if (authorities.some(code => /^finance_d[157]_/.test(code))) found.add("D8");
   return [...found].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 }
 
@@ -503,6 +505,8 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     const staticOrder = new Map(domain.l2.map((item, index) => [item.id, index]));
     const l2 = domain.l2
       .filter((item) => item.id !== "M6" && allowed.has(item.id.toUpperCase()) && !readOnlyConfig.has(item.id)
+        && (item.id !== "D7" || snapshot.authorities?.includes("finance_d7_read") && (explicit !== undefined || nodes.has("D7")))
+        && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "L5" || canReadL5)
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
@@ -554,7 +558,7 @@ export function canAccessResolvedPath(domains: NavDomain[], pathname: string | n
 }
 
 /** 已按改版规范迁移的页面。浅色主题只对这些页的内容区生效，其余页的内容区保持深色，等迁移批次（06 VS-95）。 */
-export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals", "/finance/pool", "/devices/orders", "/growth/trial", "/analytics/kpi", "/analytics/financial", "/analytics/operations", "/analytics/behavior-heatmap", "/risk/multi-account", "/emergency/kill-switch", "/emergency/tamper", "/service/sessions", "/content/disclosures", "/finance/fx-rate", "/finance/payout-vnd", "/finance/recon", "/finance/params", "/finance/ledger", "/users/assets", "/users/search", "/users/actions", "/platform/audit", "/content/copy-ab", "/content/i18n", "/network/commissions", "/platform/rbac",
+export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals", "/finance/pool", "/devices/orders", "/growth/trial", "/analytics/kpi", "/analytics/financial", "/analytics/operations", "/analytics/behavior-heatmap", "/risk/multi-account", "/emergency/kill-switch", "/emergency/tamper", "/service/sessions", "/content/disclosures", "/finance/fx-rate", "/finance/channels", "/finance/recon", "/finance/params", "/finance/ledger", "/users/assets", "/users/search", "/users/actions", "/platform/audit", "/content/copy-ab", "/content/i18n", "/network/commissions", "/platform/rbac",
   "/growth/phase",
   "/content/notifications",
   "/content/trust",

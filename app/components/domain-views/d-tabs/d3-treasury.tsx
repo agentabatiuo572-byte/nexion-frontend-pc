@@ -42,6 +42,7 @@ import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, type FundSettled
 import { checkFundCommand, fundCommandOrigin, fundCommandSettled, type FundCommandRecord, type FundCommandOrigin, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
 import { exportScope, treasuryCommandKey, treasuryCommands, type TreasuryExportKind } from "@/lib/admin/treasury-commands";
 import { LeaveDialog, useLeaveGuard, type EditorSwitch } from "../i-tabs/i5-writes";
+import { cancelPageDeparture, departureAfterSave, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import { DueTab, FORECAST_90D_BLOCK, FlowTab, FundConclusion, OverviewTab, SettingsTab, amountText, categoryText, effectiveText, forecastDiffRows, money, type CrossLink, type ForecastValues, type Loadable } from "./d3-treasury-views";
@@ -97,6 +98,7 @@ interface ConfirmRequest {
   revision?: number;
   /** 框关掉后焦点回哪；不传时回到打开它的按钮。 */
   returnFocus?: () => HTMLElement | null;
+  onDismiss?: () => void;
   run: (reason: string) => Promise<void>;
 }
 
@@ -231,7 +233,6 @@ export function D3Treasury() {
   const [investigationResults, setInvestigationResults] = useState<Record<string, FundInvestigationOutcome>>({});
   const [closing, setClosing] = useState<PendingItem | null>(null);
   const [settled, setSettled] = useState<FundSettled[]>([]);
-  const [refreshAsk, setRefreshAsk] = useState(false);
   const [unknownTick, setUnknownTick] = useState(0);
 
   const load = useCallback(async ({ keepDraft = false }: { keepDraft?: boolean } = {}) => {
@@ -326,10 +327,7 @@ export function D3Treasury() {
     if (flowVisited && canReadFlow) void history.reload();
   };
 
-  const refresh = () => {
-    if (dirty && !unknownCommands.forecast) setRefreshAsk(true);
-    else reloadAll();
-  };
+  const refresh = () => requestPageRefresh(reloadAll);
 
   /**
    * 写操作共用一条路，做法同提现审核：先把原操作存好再发，存不了就不发（OP-92）。
@@ -419,15 +417,16 @@ export function D3Treasury() {
     });
   };
 
-  const submitForecast = (values: ForecastValues, version: number, reason: string, operator: string, commandKey: string, inputFingerprint: string, retained: boolean, saved?: () => void) => sendCommand({
+  const submitForecast = (values: ForecastValues, version: number, reason: string, operator: string, commandKey: string, inputFingerprint: string, retained: boolean, departure?: ReturnType<typeof departureAfterSave>) => sendCommand({
     retained,
     stored: () => forecastCommand.isDurablyStored(FORECAST_SLOT, inputFingerprint, commandKey),
     forget: () => forecastCommand.forget(FORECAST_SLOT, commandKey),
     send: () => updateD3ForecastConfig(values, version, reason, operator, commandKey),
+    onUnknown: departure?.cancel,
     done: async () => {
       toast(`已保存，${effectiveText()}`, "success");
       await load();
-      saved?.();
+      departure?.complete();
     },
   });
 
@@ -475,9 +474,9 @@ export function D3Treasury() {
     setConfirm(forecastRequest(latest, merged, impact, forecastDiffRows(before, after).filter((row) => row.before !== row.after), revision + 1));
   };
 
-  const forecastRequest = (latest: D3Main, values: ForecastValues, impact: ForecastConfigPreview, others: ReturnType<typeof forecastDiffRows> = [], revision = 0, saved?: () => void): ConfirmRequest => {
+  const forecastRequest = (latest: D3Main, values: ForecastValues, impact: ForecastConfigPreview, others: ReturnType<typeof forecastDiffRows> = [], revision = 0, saved?: PageDeparture): ConfirmRequest => {
     // 要去的地方只属于这一次保存，被拒就作废。
-    let after = saved;
+    const departure = departureAfterSave(saved);
     const base = forecastValues(latest.config);
     const version = latest.config.version;
     const dropped = latest.liabilities.breakdown.filter((row) => base.liabilityCategories[row.category] && !values.liabilityCategories[row.category]);
@@ -504,16 +503,17 @@ export function D3Treasury() {
       statedBrief: { impact: "影响这页的到期、差额和资金安全等级，用户看不到。", check: "核对改动项和生效时间，理由写清依据或工单号。" },
       effect: effectiveText(),
       confirmLabel: "确认保存",
+      onDismiss: departure.cancel,
       run: async (reason) => {
-        if (forecastCommand.peek(FORECAST_SLOT)) throw new Error("上次保存结果未知，先在页面上方核对。核对完之前这里只能查看。");
-        const operator = OPERATOR();
-        const fingerprint = JSON.stringify({ draft: values, expectedVersion: version, reason, operator, ownerAdminId: session?.adminId,
-          commandOrigin: fundCommandOrigin("PUT", "/api/admin/treasury/forecast-config", "finance_d3_read") });
-        const commandKey = forecastCommand.resolve(FORECAST_SLOT, fingerprint, () => `b2-forecast-config-${crypto.randomUUID()}`);
         try {
-          await submitForecast(values, version, reason, operator, commandKey, fingerprint, false, after);
+          if (forecastCommand.peek(FORECAST_SLOT)) throw new Error("上次保存结果未知，先在页面上方核对。核对完之前这里只能查看。");
+          const operator = OPERATOR();
+          const fingerprint = JSON.stringify({ draft: values, expectedVersion: version, reason, operator, ownerAdminId: session?.adminId,
+            commandOrigin: fundCommandOrigin("PUT", "/api/admin/treasury/forecast-config", "finance_d3_read") });
+          const commandKey = forecastCommand.resolve(FORECAST_SLOT, fingerprint, () => `b2-forecast-config-${crypto.randomUUID()}`);
+          await submitForecast(values, version, reason, operator, commandKey, fingerprint, false, departure);
         } catch (err) {
-          after = undefined;
+          departure.cancel();
           if (err instanceof DRequestError && err.reasonCode === "D3_FORECAST_CONFIG_VERSION_CONFLICT") {
             setConfirm((current) => current && { ...current, blocked: forecastConflict(() => void readLatestForecast(latest, values, revision)) });
           }
@@ -524,8 +524,11 @@ export function D3Treasury() {
   };
 
   /** 保存前先看系统算的影响：失败和改后无法估值都不开确认框，写在按钮旁，再点重试（D3-MD1）。 */
-  const saveConfig = async (saved?: () => void) => {
-    if (!main || !draft || !canConfig || loading || previewLoading || draft.forecastWindow === "90d") return;
+  const saveConfig = async (saved?: PageDeparture) => {
+    if (!main || !draft || !canConfig || loading || previewLoading || draft.forecastWindow === "90d") {
+      cancelPageDeparture(saved);
+      return;
+    }
     const generation = ++previewGeneration.current;
     const sent = main;
     const values = draft;
@@ -536,6 +539,7 @@ export function D3Treasury() {
     try {
       impact = await previewB2ForecastConfig(values, sent.config.version);
     } catch (caught) {
+      cancelPageDeparture(saved);
       if (generation !== previewGeneration.current) return;
       if (isPermissionDenied(caught)) { announcePermissionDenied(); return; }
       const conflict = caught instanceof B2RequestError && caught.status === 409;
@@ -550,8 +554,9 @@ export function D3Treasury() {
     } finally {
       setPreviewLoading(false);
     }
-    if (generation !== previewGeneration.current) return;
+    if (generation !== previewGeneration.current) { cancelPageDeparture(saved); return; }
     if (impact.forecastDeltaPreview.afterCoverageStatus === "VALUATION_UNAVAILABLE") {
+      cancelPageDeparture(saved);
       setPreview({ key: previewKey, value: impact });
       return;
     }
@@ -931,7 +936,7 @@ export function D3Treasury() {
           returnFocus={confirm.returnFocus}
           reasonMin={8}
           reasonMax={confirm.reasonMax ?? 200}
-          onClose={() => setConfirm(null)}
+          onClose={() => { confirm.onDismiss?.(); setConfirm(null); }}
           onConfirm={async (reason) => {
             await confirm.run(reason);
             setConfirm(null);
@@ -962,8 +967,6 @@ export function D3Treasury() {
 
       <LeaveDialog guard={leave} saveLabel="保存预测设置" saveBlocked={loading ? "正在刷新，稍等" : previewLoading ? "正在核对影响，稍等" : draft?.forecastWindow === "90d" ? FORECAST_90D_BLOCK : undefined} onSave={(saved) => void saveConfig(saved)} />
 
-      {/* 页头刷新：和离开同一个框，只问放弃还是继续（OP-29、OP-30、CP-69）。 */}
-      <LeaveDialog guard={{ asking: refreshAsk, stay: () => setRefreshAsk(false), discard: () => { setRefreshAsk(false); reloadAll(); }, startSave: () => () => {} }} intent="refresh" />
       {toastNode}
     </RdPage>
   );

@@ -239,7 +239,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
       sub={view.unified ? `${view.currentZoneLabel} · ${view.currentOffset}` : `两组模块的时区不一致 · 日期按各自时区`}
       explain={<>
         <p>按日、周、月统计、结算和榜单切分「一天」用的时区。改的是以后：从安排的那一天起按新时区切日，已经过去的日子不重算。</p>
-        <p>不跟着变的：后台存的时间（北京时间）、登录过期、转盘（UTC 零点重置）、越南银行日和「USDT 提现参数」的单日限额（越南时间）。</p>
+        <p>不跟着变的：后台存的时间（北京时间）、登录过期、转盘（UTC 零点重置）、越南银行日和「提现规则」的单日限额（越南时间）。</p>
       </>}
       actions={canWrite ? (pending
         ? <Button size="sm" variant="danger-outline" icon={<CalendarX2 size={14} aria-hidden />} disabledReason={original ? "结果未知" : !readReady ? "正在加载" : saving ? "正在提交" : undefined} onClick={() => { setError(null); setSuccess(null); setCancelOpen(true); }}>撤销这次安排</Button>

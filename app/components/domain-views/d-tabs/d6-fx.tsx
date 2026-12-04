@@ -586,7 +586,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
   // 名字和菜单一致；目标页进不去就不显示（X03）。和其他已改版页一样放页底一行（PG-40）。
   const related = [
     reach("/finance/recon", "finance_d1_read") && <Link key="recon" className="rd-link" href="/finance/recon" prefetch={false}>充值与收款对账</Link>,
-    reach("/finance/payout-vnd", "finance_d7_read") && <Link key="payout" className="rd-link" href="/finance/payout-vnd" prefetch={false}>越南盾提现参数</Link>,
+    reach("/finance/channels", "finance_d7_read") && <Link key="payout" className="rd-link" href="/finance/channels?section=bank-withdraw" prefetch={false}>越南盾提现参数</Link>,
     reach("/platform/audit", "platform_a2_read") && <Link key="audit" className="rd-link" href="/platform/audit" prefetch={false}>操作记录与审批</Link>,
     reach("/platform/events") && <Link key="events" className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>,
   ].filter(Boolean);

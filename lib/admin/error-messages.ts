@@ -2024,7 +2024,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   TRC20_WINDOW_SNAPSHOT_UNAVAILABLE: "这是旧版 TRC20 窗口未核实的记录，请刷新核对当前订单。现在三个网络按同一套合规规则审核。",
   TRC20_WINDOW_SNAPSHOT_INVALID: "这是旧版 TRC20 窗口快照不完整的记录，请刷新核对当前订单。现在三个网络按同一套合规规则审核。",
   WITHDRAWAL_KILL_SWITCH_DISABLED: "「紧急停用开关」提现总开关已关闭，本次未放行；请在「紧急停用开关」核对关停原因，完成必要确认并恢复提现后重试。",
-  WITHDRAWAL_DAILY_LIMIT_EXCEEDED: "这笔提现超过用户在申请当日的提现次数上限，本次未放行。请核对该用户当日提现记录和「USDT 提现参数」的每日次数规则，交财务主管处理；刷新或隔日重试不会改变本笔的申请序号。",
+  WITHDRAWAL_DAILY_LIMIT_EXCEEDED: "这笔提现超过用户在申请当日的提现次数上限，本次未放行。请核对该用户当日提现记录和「提现规则」的每日次数规则，交财务主管处理；刷新或隔日重试不会改变本笔的申请序号。",
   WITHDRAWAL_GEO_BLOCKED: "提现地区应急拦截或地区访问规则阻止了这笔放行。请到「应急控制」核对提现地区拦截及地区接口规则，由有权限人员按业务要求解除后再处理。",
   WITHDRAWAL_COOLDOWN_ACTIVE: "这笔提现仍在冷却期，本次未放行。请等到详情里的复查时间，再查看系统复查结果并按最新状态处理。",
   WITHDRAWAL_USER_STATUS_BLOCKED: "该用户账户不是正常状态，本次未放行。请到「账户操作」核对原因，由有权限人员恢复正常状态后再处理提现。",

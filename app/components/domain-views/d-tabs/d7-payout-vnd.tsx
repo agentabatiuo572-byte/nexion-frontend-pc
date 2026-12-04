@@ -1,5 +1,5 @@
 "use client";
-import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
+import { cancelPageDeparture, departureAfterSave, requestPageNavigation, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal, currentRecoveryActor } from "@/lib/admin/abe-recovery-access";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -11,7 +11,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, CalendarClock, History, LockOpen, PencilLine, RefreshCw, SlidersHorizontal, Zap } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, Fold,
@@ -22,7 +22,7 @@ import { isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-c
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { businessClock, businessStamp, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { PAYOUT_VND_HELP, PAYOUT_VND_SOURCE_HELP } from "@/lib/admin/config-help/d7-payout-vnd";
-import { DOutcomeUnknownError, DRequestError, isDOutcomeUnknownError } from "@/lib/admin/d-client";
+import { DRequestError, isDOutcomeUnknownError } from "@/lib/admin/d-client";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -32,27 +32,27 @@ import {
   PAYOUT_VND_FIELDS, derivePayoutVndRates, isPayoutVndInverted, vndText,
   type PayoutVndConfig, type PayoutVndValues, type PayoutVndWritableField,
 } from "@/lib/admin/payout-vnd-contract";
-import { fundInvestigationAccess, type FundCommandOrigin, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
-import { dConfigCommandOrigin, isDConfigCommandOrigin, queryDConfigCommand } from "@/lib/admin/d-config-command-investigation";
+import { fundInvestigationAccess, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
+import { dConfigCommandOrigin } from "@/lib/admin/d-config-command-investigation";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, type FundRecoveryRow, type FundSettled } from "../fund-command-check";
 import { CommandClosureModal } from "../e-tabs/e-command-check";
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
-import { createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
+import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { B_DASHBOARD_READ_AUTHORITIES } from "@/lib/admin/shell-authorities";
 import {
   canManageD7Approval, canReleaseExpiredWithdrawalApproval, checkWithdrawalApprovalCommand, configApprovalOriginalInput, pendingConfigApproval, useWithdrawalApprovals,
   releaseConfigApproval, releaseWithdrawalApproval, submitWithdrawalConfigApproval, withdrawalApprovalDisabledReason,
   withdrawalApprovalReplayQueryBlock, withdrawalApprovalLookupStatus, lookupWithdrawalApproval, type WithdrawalProposalLookup,
-  withdrawalDirectRecoveryStatus, withdrawalReplayQueryBlock, rememberWithdrawalProcessing,
+  withdrawalDirectRecoveryStatus, withdrawalReplayQueryBlock,
   WITHDRAWAL_COMMAND_PROCESSING, WITHDRAWAL_CONFIG_READ_FAILED, WITHDRAWAL_REPLAY_RESEND,
-  type WithdrawalReplayObservation, type WithdrawalApprovalReceipt,
+  type WithdrawalApprovalReceipt,
 } from "@/lib/admin/withdrawal-config-approval";
 import { EXPIRED_PROPOSAL_NOT_FOUND_LINE } from "@/lib/admin/recovery-next";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { directCommands, DIRECT_SCOPE, sendD7Config, queryD7DirectCommand, type DirectRecord } from "@/lib/admin/d7-payout-vnd-commands";
 import type { ActionConfirmReq, DCtx } from "./types";
-import { keepDraftForLeaveLink, LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
-import type { LeaveIntent } from "@/lib/nav/leave-navigation";
+import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 
 type Key = PayoutVndWritableField;
 type Drafts = Record<Key, string>;
@@ -65,7 +65,7 @@ const FORCE_PHRASE = "确认价格倒挂风险";
 /** 读取中不能依据旧数据写入（ST-32）。 */
 const READING = "正在加载最新数据，读完再操作";
 const LOCKED = "上一次提交的结果未知，处理完再改";
-const CONFLICT = "越南盾提现参数已被其他人员更新，当前输入已保留。请读取最新后重新核对。";
+const CONFLICT = "银行卡提现参数已被其他人员更新，当前输入已保留。请读取最新后重新核对。";
 /** 抽屉没有改动时，底部问号只写规则，不说哪条路（「写的必须是真的」）。 */
 const RULE = "有一项放宽，整组要另一位超级管理员批准，批准前参数不变；没有放宽的修改提交后立即生效。只影响之后的报价。";
 const COVERAGE_CHECK = "提交和批准时都会检查兑付覆盖率，低于红线或读不到时不能提交，也不能批准。";
@@ -84,34 +84,7 @@ const PROPOSAL_STATUS: Record<A2OperationRow["status"], string> = { pending: "�
 const PENDING_HERE = "已有放宽单在等批准，审批完或发起人撤回后才能再提交放宽";
 const PENDING_ELSEWHERE = "已有放宽单在等批准，等超级管理员处理后再提交。";
 
-/** 直接保存的原操作：结果未知时原样保存，重试只能发这一份（OP-92、OP-94）。 */
-type DirectCommand = { values: PayoutVndValues; expectedVersion: number; reason: string; forceInverted: boolean };
-type DirectRecord = PendingMutationRecord & WithdrawalReplayObservation & DirectCommand & { commandOrigin?: FundCommandOrigin };
-const DIRECT_SCOPE = "config";
 
-const directCommands = createPendingMutationStore<DirectRecord>({
-  storageKey: "nexion-admin-d7-payout-config-commands-v1",
-  // 过了 24 小时不能再用原号重试，但记录和修改入口的锁都留着，到操作记录核对（OP-96）。
-  retainExpiredRecords: true,
-  isValidRecord: (record) => typeof record.reason === "string" && record.reason.length > 0
-    && Number.isSafeInteger(record.expectedVersion) && typeof record.forceInverted === "boolean"
-    && !!record.values && KEYS.every((key) => typeof record.values[key] === "number" && Number.isFinite(record.values[key]))
-    && isDConfigCommandOrigin(record.commandOrigin, "D7"),
-});
-
-export async function queryD7DirectCommand(record: DirectRecord, evidence?: FundCommandEvidence) {
-  const saved = directCommands.list().find(row => row.commandKey === record.commandKey);
-  if (!saved) throw new Error("INVESTIGATION_ORIGINAL_NOT_FOUND_REMAINS_LOCKED");
-  const result = await queryDConfigCommand(saved, "D7", evidence);
-  if (result.settled) directCommands.forget(saved.fingerprint, saved.commandKey);
-  else rememberWithdrawalProcessing(directCommands, saved, result.receipt);
-  return result;
-}
-
-function newCommandKey() {
-  const uuid = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-  return `d7-config-${uuid.replaceAll("-", "").slice(0, 16)}`;
-}
 
 const plain = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 
@@ -224,7 +197,42 @@ type Editing = {
   othersFrom?: PayoutVndConfig;
 };
 
-export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
+function rebaseDraft(current: Editing | null, latest: PayoutVndConfig, baseReadAt: number) {
+  if (!current) return current;
+  if (!current.conflict && latest.version === current.base.version) return { ...current, base: latest, baseReadAt };
+  const mine = (key: Key) => current.bad.includes(key) || current.drafts[key].trim() === "" || Number(current.drafts[key]) !== current.base[key];
+  return {
+    ...current,
+    base: latest,
+    baseReadAt,
+    drafts: Object.fromEntries(KEYS.map((key) => [key, mine(key) ? current.drafts[key] : String(latest[key])])) as Drafts,
+    bad: current.bad.filter(mine),
+    conflict: false,
+    rereadError: undefined,
+    others: KEYS.filter((key) => latest[key] !== current.base[key]),
+    othersFrom: current.base,
+  };
+}
+
+export type D7ChannelControls = {
+  data: PayoutVndConfig | null;
+  loading: boolean;
+  error?: string;
+  refresh: () => void;
+  openEditor: () => void;
+  guardLink: (href: string) => (event: MouseEvent) => void;
+  editBlock?: string;
+  recoveryRows: readonly FundRecoveryRow[];
+  settled: readonly FundSettled[];
+  dismissSettled: (key: string) => void;
+  approvalNotices: ReactNode;
+};
+
+export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
+  ctx: DCtx;
+  channelView?: (controls: D7ChannelControls) => ReactNode;
+  refreshTick?: number;
+}) {
   const { toast, openActionConfirm, openConfirm } = ctx;
   const reach = useReach();
   const router = useRouter();
@@ -251,7 +259,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ message: string; code?: string } | null>(null);
   const readSeq = useRef(0);
-  const approvals = useWithdrawalApprovals("D7", session?.adminId, authorities);
+  const approvals = useWithdrawalApprovals("D7", session?.adminId, authorities, refreshTick);
   const { loadQueue, queueKnown, rows: queueRows, queueState } = approvals;
   const [direct, setDirect] = useState<DirectRecord[]>([]);
   const [approval, setApproval] = useState<ReturnType<typeof pendingConfigApproval>>();
@@ -263,7 +271,6 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   const [releasing, setReleasing] = useState<{ kind: "direct"; record: DirectRecord } | { kind: "approval"; commandKey: string } | null>(null);
   const [rereading, setRereading] = useState(false);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaving, setLeaving] = useState<{ then?: () => void; intent?: LeaveIntent } | null>(null);
 
   const note = (commandKey: string, text: string) => setNotes((current) => ({ ...current, [commandKey]: text }));
 
@@ -274,14 +281,17 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   useEffect(() => syncPending(), [syncPending]);
 
   /** 请求带序号，旧响应不覆盖新数据。资金页读取失败不保留旧值（ST-36，和汇率设置一样）。 */
+  const onChannels = !!channelView;
   const reload = useCallback(async (afterApproval = false) => {
     const seq = ++readSeq.current;
     setLoading(true);
     try {
       const next = await loadPayoutVndConfig();
       if (seq !== readSeq.current) return null;
+      const loadedAt = Date.now();
       setConfig(next);
-      setReadAt(Date.now());
+      if (onChannels) setEditing(current => rebaseDraft(current, next, loadedAt));
+      setReadAt(loadedAt);
       setLoadError(null);
       return next;
     } catch (cause) {
@@ -293,17 +303,17 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     } finally {
       if (seq === readSeq.current) setLoading(false);
     }
-  }, []);
+  }, [onChannels]);
 
   useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, refreshTick]);
 
   /** 写入成功后的权威回读结果。 */
-  const applyRead = (next: PayoutVndConfig) => {
+  const applyRead = (next: PayoutVndConfig, loadedAt = Date.now()) => {
     readSeq.current += 1;
     setConfig(next);
-    setReadAt(Date.now());
+    setReadAt(loadedAt);
     setLoadError(null);
     setLoading(false);
   };
@@ -327,7 +337,8 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     const amplifies = errorCount === 0 && amplification(base, values);
     const coverageLow = !!coverage && coverage.coverageRatio < coverage.redlinePct;
     // 「提交修改」的禁用原因，从上往下取第一条（5.1）。
-    const shared = editing.conflict ? "先读取最新数据再提交"
+    const shared = onChannels && (loading || !config) ? loadError?.message ?? READING
+      : editing.conflict ? "先读取最新数据再提交"
       : changed.length === 0 ? "没有改动"
       : errorCount > 0 ? `有 ${errorCount} 项要修改`
       : undefined;
@@ -341,17 +352,12 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     return { base, baseReadAt, values, errors, changed, errorCount, live, rates, inverted, amplifies, submitBlock, forceBlock, atDefaults };
   })();
   const dirty = !!editing && (editing.bad.length > 0 || (draft?.changed.length ?? 0) > 0);
-  useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ then: resume, intent }));
+  const closeEditor = () => setEditing(null);
+  const leave = useLeaveGuard(dirty, closeEditor);
 
   // 抽屉不挡背景，「修改参数」开着时还能点到：已在编辑就不重建，草稿留着（F5）。
   const openEditor = () => {
     if (config && !editing) setEditing({ base: config, baseReadAt: readAt ?? Date.now(), drafts: draftsFrom(config), bad: [], touched: [], attempted: false, conflict: false, others: [] });
-  };
-  /** 抽屉有改动时，点关闭、点外面、按 Esc 或刷新都先问（OP-29）。 */
-  const requestClose = (then?: () => void, intent?: LeaveIntent) => {
-    if (dirty) { setLeaving({ then, intent }); return; }
-    setEditing(null);
-    then?.();
   };
   const refresh = () => {
     const run = () => {
@@ -359,14 +365,14 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       void bDomain.reload(true);
       approvals.refreshApprovals();
     };
-    if (editing) requestClose(run, "refresh");
+    if (editing && !onChannels) requestPageRefresh(() => { closeEditor(); run(); });
     else run();
   };
   /** 页内的跳转链接也先问，选了放弃或保存成功后再走（F5）。 */
   const guard = (href: string) => (event: MouseEvent) => {
     if (!dirty) return;
     event.preventDefault();
-    requestClose(() => router.push(href));
+    requestPageNavigation(href, router);
   };
 
   const setDraft = (key: Key, value: string, badInput: boolean) => setEditing((current) => current && {
@@ -383,30 +389,13 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     setRereading(true);
     const latest = await loadPayoutVndConfig().catch(() => null);
     setRereading(false);
-    if (latest) applyRead(latest);
+    const loadedAt = Date.now();
+    if (latest) applyRead(latest, loadedAt);
     setEditing((current) => {
       if (!current) return current;
       if (!latest) return { ...current, rereadError: "读取失败，没有拿到最新数据。稍后再点「读取最新」。" };
-      const mine = (key: Key) => current.bad.includes(key) || current.drafts[key].trim() === "" || Number(current.drafts[key]) !== current.base[key];
-      return {
-        ...current,
-        base: latest,
-        baseReadAt: Date.now(),
-        drafts: Object.fromEntries(KEYS.map((key) => [key, mine(key) ? current.drafts[key] : String(latest[key])])) as Drafts,
-        bad: current.bad.filter(mine),
-        conflict: false,
-        rereadError: undefined,
-        others: KEYS.filter((key) => latest[key] !== current.base[key]),
-        othersFrom: current.base,
-      };
+      return rebaseDraft(current, latest, loadedAt);
     });
-  };
-
-  const cancelLeave = () => { cancelPageDeparture(leaving?.then); setLeaving(null); };
-
-  const closeAfterWrite = () => {
-    setLeaving(null);
-    setEditing(null);
   };
 
   /** after：离开确认里选了「保存」时，成功后接着做原来要做的事（关抽屉、刷新、跳转）。 */
@@ -429,7 +418,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
     const request: ActionConfirmReq = {
       briefKind: "config",
       action: forceInverted && !amplifies ? "强制保存越南盾提现参数（价格倒挂）" : "调整越南盾提现参数",
-      title: forceInverted ? "强制保存倒挂的价格" : "修改越南盾提现参数",
+      title: forceInverted ? "强制保存倒挂的价格" : "修改银行卡提现参数",
       detail: <>
         <div>{amplifies ? `批准后所有参数一起生效（当前版本 v${base.version}）。` : `所有参数一起保存（版本 v${base.version} → v${base.version + 1}）。`}</div>
         {!amplifies && <div>这次没有放宽项，不用别人批准。</div>}
@@ -447,7 +436,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
         ? <><StatusTag tone="progress" filled explain={APPROVAL_NOTE}>批准后生效</StatusTag><StatusTag tone="warn" icon={LockOpen}>放宽</StatusTag></>
         : <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: amplifies ? undefined : "确认修改，立即生效",
-      confirmTone: forceInverted ? "danger" : undefined,
+      // 强制保存倒挂价也是改参数、能再改回来，不是动钱的最终确认：主按钮、灰图标底（VS-25、VS-101）。
       statedBrief: { impact: IMPACT, check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       reasonMin: 8,
       reasonMax: 200,
@@ -460,40 +449,23 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
           if (amplifies) {
             const result = await submitWithdrawalConfigApproval("D7", session, { ...values, expectedVersion: base.version, forceInverted }, reason);
             if (result) applyApproval(result);
-            closeAfterWrite();
+            closeEditor();
             if (result) departure.complete();
             else departure.cancel();
             return;
           }
-          const key = newCommandKey();
-          directCommands.remember(DIRECT_SCOPE, key, { values, expectedVersion: base.version, reason, forceInverted, commandOrigin: dConfigCommandOrigin("D7") });
-          if (!directCommands.isDurablyStored(DIRECT_SCOPE, key)) {
-            directCommands.forget(DIRECT_SCOPE, key);
-            throw new Error("浏览器存不下这次操作，没有提交。换一个窗口再试。");
-          }
-          try {
-            await updatePayoutVndConfig(values, base.version, reason, forceInverted, key);
-            directCommands.forget(DIRECT_SCOPE, key);
-            syncPending();
-            closeAfterWrite();
-            // 写入后另读一次当前配置（OP-86）；读不到时仍说已生效，页面给「重试」（OP-87）。
-            const latest = await reload(true);
-            toast(latest ? "越南盾提现参数已生效" : "越南盾提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
-            departure.complete();
-          } catch (cause) {
-            // 确定被拒才丢号；结果未知保号，转成页面上方的待确认（OP-93）。
-            const rejected = isExplicitRejection(cause);
-            if (rejected) directCommands.forget(DIRECT_SCOPE, key);
-            syncPending();
-            if (rejected || isPermissionDenied(cause)) throw cause;
-            throw new DOutcomeUnknownError(key);
-          }
+          await sendD7Config({ values, expectedVersion: base.version, reason, forceInverted });
+          syncPending();
+          closeEditor();
+          const latest = await reload(true);
+          toast(latest ? "银行卡提现参数已生效" : "银行卡提现参数已生效，最新参数暂时没读到", latest ? "success" : "warn");
+          departure.complete();
         } catch (cause) {
           departure.cancel();
           if (isA2OutcomeUncertainError(cause) || isDOutcomeUnknownError(cause)) {
             syncPending();
-            closeAfterWrite();
-            toast("结果未知，不要重复提交。到页面上方查询原操作。", "warn");
+            closeEditor();
+            toast("结果未知，不要重复提交。到「银行卡 · 提现」里查询原操作。", "warn");
             return;
           }
           const code = errorCode(cause);
@@ -533,7 +505,6 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       },
       remarkHint: "选填，不会保存",
       okLabel: "继续填写理由",
-      confirmTone: "danger",
       run: () => { window.setTimeout(() => submit(true), 0); },
     });
   };
@@ -809,8 +780,9 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       </>,
       tech: original };
   })();
+  const dismissSettled = (key: string) => setSettled(current => current.filter(item => item.key !== key));
   const pendingPanel = <FundRecoveryPanel rows={[...directRows, ...(approvalRow ? [approvalRow] : [])]} link={auditLink || undefined}
-    settled={settled} onDismissSettled={key => setSettled(current => current.filter(item => item.key !== key))} />;
+    settled={settled} onDismissSettled={dismissSettled} />;
   const releaseModal = <>
     {releasing && <ReleaseModal label={releasing.kind === "approval" ? "放宽提交" : "参数修改"} onCancel={() => setReleasing(null)} onConfirm={releasePending}
       explain={releasing.kind === "approval" ? canReachAudit ? APPROVAL_REPLAY_RELEASE : APPROVAL_REPLAY_RELEASE_NO_AUDIT : "重试被拒说明不了原操作的结果，先查询原操作。解除后原操作不再重试。"} />}
@@ -869,36 +841,14 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   const queueReadNotice = (queueState === "failed" || approvals.queueRetrying)
     && <Notice tone="warn" title="待批列表加载失败" action={<InlineRetry onRetry={() => void loadQueue()} retrying={approvals.queueRetrying} />}>{approvals.queueError}</Notice>;
 
-  if (!config) {
-    return <>
-      {header}
-      {pendingPanel}
-      {queuePanel}
-      {ownApprovalNotice}
-      {queueReadNotice}
-      {loading
-        ? <BlockState state="loading" title="正在加载越南盾提现参数…" />
-        // 资金页读取失败不留旧值（ST-36），写法和汇率设置一样：一句话加「失败原因」问号，汇率来源不可用时另起一行给去处。
-        : <BlockState state="error" title="越南盾提现参数加载失败" onRetry={() => void reload()}
-          detail={<>
-            <p>{loadError?.message === WITHDRAWAL_CONFIG_READ_FAILED
-              ? loadError.message : <>读不到参数，页面不显示旧值。点「重试」，一直失败请联系财务值班人员。{loadError && <Explain label="失败原因" content={loadError.message} />}</>}</p>
-            {loadError?.code === "D7_D6_SOURCE_UNAVAILABLE" && canReachFx && <p><Link className="rd-link" href="/finance/fx-rate" prefetch={false}>去汇率设置 →</Link></p>}
-          </>} />}
-      {releaseModal}
-    </>;
-  }
-
-  const live = derivePayoutVndRates(config);
-  const liveInverted = isPayoutVndInverted(config.buySpreadPct, config.sellSpreadPct);
   const editBlock = direct.length > 0 || approval && !approval.withdrawalSubmissionConfirmed ? LOCKED : loading ? READING : undefined;
   const nothingToDo = queueKnown && direct.length === 0 && !approval && !approvals.blockReason && !approvals.ownNotice;
   const fxLink = canReachFx && <Link className="rd-link" href="/finance/fx-rate" prefetch={false} onClick={guard("/finance/fx-rate")}>去修改 →</Link>;
 
-  const row = (key: Key) => {
+  const row = (current: PayoutVndConfig, key: Key) => {
     const help = PAYOUT_VND_HELP[key];
     return <ConfigRow key={key} name={PAYOUT_VND_FIELDS[key].label} what={help.what} when={help.when} where={help.where} effect={help.effect}
-      value={valueText(key, config[key])} sub={key === "requoteTolerancePct" ? "当前不起作用" : undefined} />;
+      value={valueText(key, current[key])} sub={key === "requoteTolerancePct" ? "当前不起作用" : undefined} />;
   };
 
   const field = (key: Key) => {
@@ -941,71 +891,16 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
   const decisionExplain = draft && (draft.changed.length === 0 ? RULE
     : draft.amplifies ? `只要有一项放宽，整组走审批。${APPROVAL_COPY}批准后${IMPACT}` : `没有放宽项，提交后立即生效。${IMPACT}`);
 
-  return (
-    <>
-      {header}
-
-      {!config.providerReady
-        ? <Conclusion state="warn" hint="请联系值班人员检查商户设置和服务状态。" explain="已放行的提现暂时不会发给 HDPay。参数还能修改。">HDPay 设置不可用，用户现在不能发起新的银行卡提现</Conclusion>
-        : <Conclusion state={nothingToDo ? "ok" : "neutral"} explain={canReadQueue ? READY_EXPLAIN : `${READY_EXPLAIN}这个账号看不到待批列表，可刷新查看本浏览器标签页提交的放宽单。`}>
-          {nothingToDo ? "HDPay 打款设置已配置，没有要处理的事" : "HDPay 打款设置已配置"}
-        </Conclusion>}
-
-      {pendingPanel}
-      {queuePanel}
-      {ownApprovalNotice}
-      {queueReadNotice}
-
-      <StatBand label="越南盾报价">
-        <Stat tone="role-2" icon={ArrowDownLeft} label="买入价" value={vndText(live.buy)} unit={RATE_UNIT}
-          explain="基准价 ×（1 + 买入点差），取整到十位。在「汇率设置」修改。" />
-        <Stat tone="role-4" icon={ArrowUpRight} label="卖出价" value={vndText(live.sell)} unit={RATE_UNIT}
-          explain="基准价 ×（1 − 卖出点差），和用户拿到的报价一致，不取整。" />
-        <Stat tone={liveInverted ? "danger" : "role-3"} icon={ArrowLeftRight} label="买卖价差" value={vndText(live.spread)} unit={RATE_UNIT}
-          sub={liveInverted ? "价格倒挂" : undefined} explain="买入价 − 卖出价" />
-      </StatBand>
-
-      <Panel title="当前参数" icon={SlidersHorizontal} tone="role-4"
-        explain="8 项一起修改，只要有一项放宽，整组走审批。每项是什么、显示在哪，看名称旁的提示。"
-        actions={canManage && <Button variant="primary" size="sm" icon={<PencilLine size={14} aria-hidden />} disabledReason={editBlock} onClick={openEditor}>修改参数</Button>}>
-        {/* 两组并排，倒挂和手续费约束要对照看（01 映射行的破例）；外层 section 被拉齐高度，组内行距不跟着撑开。 */}
-        <div className="rd-split" data-even="">
-          <section aria-label="卖出报价">
-            <div className="rd-config-group">
-              <h3 className="rd-config-group-title">卖出报价</h3>
-              <ConfigList label="卖出报价">{QUOTE_KEYS.map(row)}</ConfigList>
-            </div>
-          </section>
-          <section aria-label="手续费与限额">
-            <div className="rd-config-group">
-              <h3 className="rd-config-group-title">手续费与限额</h3>
-              <ConfigList label="手续费与限额">{KEYS.filter((key) => !QUOTE_KEYS.includes(key)).map(row)}</ConfigList>
-            </div>
-          </section>
-        </div>
-      </Panel>
-
-      <Fold title="版本与来源" icon={History} tone="role-other"
-        summary={`版本 v${config.version} · ${formatBusinessTimeCompact(config.effectiveAt, "—")}（${zone}）生效`}>
-        {/* 只读镜像照 H2「只读项」：别处管的值带「去修改」（PG-46）。 */}
-        <ConfigList label="版本与来源">
-          <ConfigRow name="基准价" what={PAYOUT_VND_SOURCE_HELP.baseRateVndPerUsdt.what} when={PAYOUT_VND_SOURCE_HELP.baseRateVndPerUsdt.when}
-            value={`${plain(config.baseRateVndPerUsdt)} ${RATE_UNIT}`} action={fxLink} />
-          <ConfigRow name="买入点差" what={PAYOUT_VND_SOURCE_HELP.buySpreadPct.what} when={PAYOUT_VND_SOURCE_HELP.buySpreadPct.when}
-            value={`${plain(config.buySpreadPct)}%`} action={fxLink} />
-          <ConfigRow name="最近操作者" value={config.lastUpdatedBy === "migration" ? "系统初始值" : config.lastUpdatedBy} />
-        </ConfigList>
-      </Fold>
-
-      <nav className="rd-links" aria-label="相关页面">
-        <span>相关页面</span>
-        {canReachFx && <Link className="rd-link" href="/finance/fx-rate" prefetch={false} onClick={guard("/finance/fx-rate")}>汇率设置</Link>}
-        {reach("/finance/withdrawals") && <Link className="rd-link" href="/finance/withdrawals" prefetch={false} onClick={guard("/finance/withdrawals")}>提现审核</Link>}
-        {reach("/finance/params", "finance_d5_read") && <Link className="rd-link" href="/finance/params" prefetch={false} onClick={guard("/finance/params")}>USDT 提现参数</Link>}
-        {canReachAudit && <Link className="rd-link" href="/platform/audit" prefetch={false} onClick={guard("/platform/audit")}>操作记录与审批</Link>}
-      </nav>
-
-      <Drawer open={!!editing} onClose={() => requestClose()} onPointerDownOutside={keepDraftForLeaveLink} title="修改越南盾提现参数" icon={SlidersHorizontal} tone="role-4"
+  const editor = <>
+      <Drawer open={!!editing} onClose={leave.askClose} title="修改银行卡提现参数" icon={SlidersHorizontal} tone="role-4"
+        onPointerDownOutside={event => {
+          leave.keepDraftForLeaveLink(event);
+          const target = event.detail.originalEvent.target;
+          if (target instanceof Element && (
+            onChannels && target.closest("[data-d8-refresh]")
+            || dirty && target.closest(onChannels ? '[role="tab"], .rd-tabbar' : ".rd-tabbar")
+          )) event.preventDefault();
+        }}
         sub={draft && `当前版本 v${draft.base.version}`}
         footer={draft && (
           <Decision
@@ -1014,7 +909,7 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
             danger={draft.inverted && canForce
               ? <Button variant="danger-outline" disabledReason={draft.forceBlock} onBlockedClick={attempt} onClick={startForcedSave}>强制保存（价格倒挂）</Button>
               : undefined}
-            others={<Button variant="ghost" disabledReason={draft.atDefaults ? "已经是默认值" : undefined} onClick={restoreDefaults}>恢复默认值</Button>}
+            others={<Button variant="ghost" disabledReason={draft.atDefaults ? "已经是默认值" : undefined} onClick={restoreDefaults}>恢复默认</Button>}
             primary={<Button variant="primary" disabledReason={draft.submitBlock} onBlockedClick={attempt} onClick={() => submit(false)}>提交修改</Button>}
           />
         )}>
@@ -1060,10 +955,107 @@ export function D7PayoutVnd({ ctx }: { ctx: DCtx }) {
       </Drawer>
 
       {/* 离开确认用共用框，叠在抽屉上（OP-29、CP-69）；保存沿原来的提交路径，成功后再继续。 */}
-      <LeaveDialog guard={{ asking: !!leaving && !!draft, stay: cancelLeave,
-        discard: () => { const then = leaving?.then; setLeaving(null); setEditing(null); then?.(); }, startSave: () => () => {} }}
-        intent={leaving?.intent} saveName={draft?.amplifies ? "提交审批后继续" : "保存并立即生效"} saveBlocked={draft?.submitBlock}
-        onSave={() => { const then = leaving?.then; setLeaving(null); submit(false, then); }} />
+      <LeaveDialog guard={leave} saveName={draft?.amplifies ? "提交审批后继续" : "保存并立即生效"}
+        saveBlocked={draft?.submitBlock} onSave={saved => submit(false, saved)} />
+  </>;
+  if (channelView) return <>
+    {channelView({ data: config, loading, error: loadError?.message, refresh, openEditor, guardLink: guard, editBlock,
+      recoveryRows: [...directRows, ...(approvalRow ? [approvalRow] : [])],
+      settled, dismissSettled,
+      approvalNotices: <>{queuePanel}{ownApprovalNotice}{queueReadNotice}</>,
+    })}
+    {editor}
+    {releaseModal}
+  </>;
+
+  if (!config) {
+    return <>
+      {header}
+      {pendingPanel}
+      {queuePanel}
+      {ownApprovalNotice}
+      {queueReadNotice}
+      {loading
+        ? <BlockState state="loading" title="正在加载越南盾提现参数…" />
+        // 资金页读取失败不留旧值（ST-36），写法和汇率设置一样：一句话加「失败原因」问号，汇率来源不可用时另起一行给去处。
+        : <BlockState state="error" title="越南盾提现参数加载失败" onRetry={() => void reload()}
+          detail={<>
+            <p>{loadError?.message === WITHDRAWAL_CONFIG_READ_FAILED
+              ? loadError.message : <>读不到参数，页面不显示旧值。点「重试」，一直失败请联系财务值班人员。{loadError && <Explain label="失败原因" content={loadError.message} />}</>}</p>
+            {loadError?.code === "D7_D6_SOURCE_UNAVAILABLE" && canReachFx && <p><Link className="rd-link" href="/finance/fx-rate" prefetch={false}>去汇率设置 →</Link></p>}
+          </>} />}
+      {releaseModal}
+    </>;
+  }
+
+  const live = derivePayoutVndRates(config);
+  const liveInverted = isPayoutVndInverted(config.buySpreadPct, config.sellSpreadPct);
+
+  return (
+    <>
+      {header}
+
+      {!config.providerReady
+        ? <Conclusion state="warn" hint="请联系值班人员检查商户设置和服务状态。" explain="已放行的提现暂时不会发给 HDPay。参数还能修改。">HDPay 设置不可用，用户现在不能发起新的银行卡提现</Conclusion>
+        : <Conclusion state={nothingToDo ? "ok" : "neutral"} explain={canReadQueue ? READY_EXPLAIN : `${READY_EXPLAIN}这个账号看不到待批列表，可刷新查看本浏览器标签页提交的放宽单。`}>
+          {nothingToDo ? "HDPay 打款设置已配置，没有要处理的事" : "HDPay 打款设置已配置"}
+        </Conclusion>}
+
+      {pendingPanel}
+      {queuePanel}
+      {ownApprovalNotice}
+      {queueReadNotice}
+
+      <StatBand label="越南盾报价">
+        <Stat tone="role-2" icon={ArrowDownLeft} label="买入价" value={vndText(live.buy)} unit={RATE_UNIT}
+          explain="基准价 ×（1 + 买入点差），取整到十位。在「汇率设置」修改。" />
+        <Stat tone="role-4" icon={ArrowUpRight} label="卖出价" value={vndText(live.sell)} unit={RATE_UNIT}
+          explain="基准价 ×（1 − 卖出点差），和用户拿到的报价一致，不取整。" />
+        <Stat tone={liveInverted ? "danger" : "role-3"} icon={ArrowLeftRight} label="买卖价差" value={vndText(live.spread)} unit={RATE_UNIT}
+          sub={liveInverted ? "价格倒挂" : undefined} explain="买入价 − 卖出价" />
+      </StatBand>
+
+      <Panel title="当前参数" icon={SlidersHorizontal} tone="role-4"
+        explain="8 项一起修改，只要有一项放宽，整组走审批。每项是什么、显示在哪，看名称旁的提示。"
+        actions={canManage && <Button variant="primary" size="sm" icon={<PencilLine size={14} aria-hidden />} disabledReason={editBlock} onClick={openEditor}>修改参数</Button>}>
+        {/* 两组并排，倒挂和手续费约束要对照看（01 映射行的破例）；外层 section 被拉齐高度，组内行距不跟着撑开。 */}
+        <div className="rd-split" data-even="">
+          <section aria-label="卖出报价">
+            <div className="rd-config-group">
+              <h3 className="rd-config-group-title">卖出报价</h3>
+              <ConfigList label="卖出报价">{QUOTE_KEYS.map(key => row(config, key))}</ConfigList>
+            </div>
+          </section>
+          <section aria-label="手续费与限额">
+            <div className="rd-config-group">
+              <h3 className="rd-config-group-title">手续费与限额</h3>
+              <ConfigList label="手续费与限额">{KEYS.filter((key) => !QUOTE_KEYS.includes(key)).map(key => row(config, key))}</ConfigList>
+            </div>
+          </section>
+        </div>
+      </Panel>
+
+      <Fold title="版本与来源" icon={History} tone="role-other"
+        summary={`版本 v${config.version} · ${formatBusinessTimeCompact(config.effectiveAt, "—")}（${zone}）生效`}>
+        {/* 只读镜像照 H2「只读项」：别处管的值带「去修改」（PG-46）。 */}
+        <ConfigList label="版本与来源">
+          <ConfigRow name="基准价" what={PAYOUT_VND_SOURCE_HELP.baseRateVndPerUsdt.what} when={PAYOUT_VND_SOURCE_HELP.baseRateVndPerUsdt.when}
+            value={`${plain(config.baseRateVndPerUsdt)} ${RATE_UNIT}`} action={fxLink} />
+          <ConfigRow name="买入点差" what={PAYOUT_VND_SOURCE_HELP.buySpreadPct.what} when={PAYOUT_VND_SOURCE_HELP.buySpreadPct.when}
+            value={`${plain(config.buySpreadPct)}%`} action={fxLink} />
+          <ConfigRow name="最近操作者" value={config.lastUpdatedBy === "migration" ? "系统初始值" : config.lastUpdatedBy} />
+        </ConfigList>
+      </Fold>
+
+      <nav className="rd-links" aria-label="相关页面">
+        <span>相关页面</span>
+        {canReachFx && <Link className="rd-link" href="/finance/fx-rate" prefetch={false} onClick={guard("/finance/fx-rate")}>汇率设置</Link>}
+        {reach("/finance/withdrawals") && <Link className="rd-link" href="/finance/withdrawals" prefetch={false} onClick={guard("/finance/withdrawals")}>提现审核</Link>}
+        {reach("/finance/params", "finance_d5_read") && <Link className="rd-link" href="/finance/params" prefetch={false} onClick={guard("/finance/params")}>提现规则</Link>}
+        {canReachAudit && <Link className="rd-link" href="/platform/audit" prefetch={false} onClick={guard("/platform/audit")}>操作记录与审批</Link>}
+      </nav>
+
+      {editor}
       {releaseModal}
     </>
   );

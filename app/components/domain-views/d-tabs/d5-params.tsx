@@ -1,7 +1,7 @@
 "use client";
 
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
-import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
+import { cancelPageDeparture, departureAfterSave, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -19,6 +19,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { fmtConfigPct } from "@/lib/format";
+import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CalendarClock, CalendarRange, CircleDot, CircleMinus, Gauge, Lock, LockOpen, Network, RefreshCw, Zap, type LucideIcon } from "lucide-react";
@@ -55,7 +56,6 @@ import {
   d5WithdrawalLimitsValues,
   DRequestError,
   fetchD5WithdrawalParams,
-  updateD5WithdrawalLimits,
   D5_NETWORK_CONFIRM_FEE_DEFAULT,
   type D5OwnedChanges,
   D5_MIN_USDT_MAX,
@@ -69,11 +69,11 @@ import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 import { D5_NETWORK_BLOCK_REASON, D5_NETWORK_BLOCK_UNKNOWN, D5_PARAM_HELP } from "@/lib/admin/config-help/d5-withdrawal";
 import { withdrawalProposalChanges } from "@/lib/admin/withdrawal-proposal-changes";
 import { d5Trc20ReplayBlock, TRC20_CHANGES_FEE, TRC20_CLOSED, TRC20_OPENS_WITHDRAWAL } from "@/lib/admin/trc20-closed";
-import { fundInvestigationAccess, type FundCommandOrigin, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
-import { dConfigCommandOrigin, isDConfigCommandOrigin, queryDConfigCommand } from "@/lib/admin/d-config-command-investigation";
+import { fundInvestigationAccess, type FundCommandRecord, type FundCommandEvidence, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
+import { dConfigCommandOrigin } from "@/lib/admin/d-config-command-investigation";
 import { FundCheckButtons, FundClosureModal, FundRecoveryPanel, fundReadBlock, fundRecoveryStatus, type FundRecoveryRow, type FundSettled } from "../fund-command-check";
 import { CommandClosureModal } from "../e-tabs/e-command-check";
-import { createPendingMutationStore, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
+import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import {
   configApprovalOriginalInput,
   canReleaseExpiredWithdrawalApproval,
@@ -89,15 +89,14 @@ import {
   releaseWithdrawalApproval,
   submitWithdrawalConfigApproval,
   withdrawalApprovalDisabledReason,
-  rememberWithdrawalProcessing,
   WITHDRAWAL_COMMAND_PROCESSING,
   type PendingWithdrawalRow,
-  type WithdrawalReplayObservation,
   type WithdrawalProposalLookup,
   WITHDRAWAL_CONFIG_READ_FAILED,
   type WithdrawalApprovalReceipt,
 } from "@/lib/admin/withdrawal-config-approval";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { tightenCommands, TIGHTEN_SCOPE, sendD5Tighten, queryD5DirectCommand, type TightenRecord } from "@/lib/admin/d5-params-commands";
 import type { DCtx } from "./types";
 
 const OPERATOR = currentAdminOperator;
@@ -133,7 +132,7 @@ const usd = (value: number) => `${num(value)} USDT`;
 const minimumUsd = (value: number) => value === 0 ? "不限制" : `${value.toLocaleString("en-US")} USDT`;
 const pct = (value: number) => `${value.toFixed(1)}%`;
 
-type Group = "limits" | "network" | "fee" | "nex";
+type Group = "limits" | "network" | "fee" | "nex" | "minimum";
 const ADDRESS_PROTECTION_FIELDS = ["addressEffectiveDelayHours", "addressChangeCooldownDays"] as const;
 type LimitsKey = "dailyLimitCount" | "maxBalanceRatio" | "minUsdt" | "smallAmountThresholdUsd"
   | "payoutSlaHours" | (typeof ADDRESS_PROTECTION_FIELDS)[number];
@@ -337,16 +336,20 @@ const SPECS: Record<NumKey, NumSpec> = {
 };
 
 const GROUP_FIELDS: Record<Exclude<Group, "network">, readonly NumKey[]> = {
-  limits: ["dailyLimitCount", "maxBalanceRatio", "minUsdt", "smallAmountThresholdUsd", "payoutSlaHours", ...ADDRESS_PROTECTION_FIELDS],
+  limits: ["dailyLimitCount", "maxBalanceRatio", "smallAmountThresholdUsd", "payoutSlaHours", ...ADDRESS_PROTECTION_FIELDS],
   fee: ["fee.trc20", "fee.bep20", "fee.erc20"],
   nex: ["nexFeeOffsetRate"],
+  minimum: ["minUsdt"],
 };
-const GROUP_TITLE: Record<Group, string> = { limits: "额度和时效", network: "提现网络", fee: "网络确认费", nex: "UVT 抵扣率" };
+const GROUP_TITLE: Record<Group, string> = { limits: "额度和时效", network: "提现网络", fee: "网络确认费", nex: "UVT 抵扣率", minimum: "最低提现额" };
+/** ⑥ 的改动会换提现政策版本，用户手上还没提交的银行卡提现报价首次提交会被拒。 */
+const QUOTE_RENEW = "用户手上还没提交的银行卡提现报价，首次提交会被拒，要放弃后重新报价；已提交的提现不受影响。";
 const GROUP_IMPACT: Record<Group, string> = {
   limits: "地址保护适用于之后保存的地址。其他参数从下一笔提现起按新值；调低每日次数时，当天超过新次数、还没放行的单放行时也被拦",
   network: "关掉的网络用户不能再发起提现；接打款服务时，这个网络上还没交给打款服务的提现也会暂停打款",
   fee: "之后的新提现按新费用收，已提交的提现不变",
   nex: "之后的新提现按新抵扣率算，已提交的提现不变",
+  minimum: "只影响之后的新链上提现",
 };
 
 const netKey = (net: Net) => `net.${net}`;
@@ -354,6 +357,8 @@ const netKey = (net: Net) => `net.${net}`;
 const NET_LAST_OPEN = "这是 App、H5 能选的最后一条网络，关掉后 App、H5 用户不能发起 USDT 提现。";
 const NET_ALL_CLOSED = "提交后 App、H5 能选的 BEP20、ERC20 都关着，App、H5 用户不能发起 USDT 提现。";
 const NET_TRC20_STAYS = "TRC20 配置还开着，旧版本 App 可能仍会用它提现。";
+/** ⑥ 抽屉里 TRC20 的说法和通道管理页一致（视觉复查 ND5）。 */
+const TRC20_CLIENT = "客户端未开放";
 const TRC20_ROW_NOTE = `TRC20 ${TRC20_CLOSED}，这里不能开启。配置开着、实际可用时，旧版本 App 仍可能用它发起提现，已提交的 TRC20 提现照常走审核和打款；关掉后按「改了会怎样」处理`;
 const NET_PAUSE = "接打款服务时，关掉的网络上还没交给打款服务的提现也会暂停打款。";
 const NET_CLOSE_EFFECT = "关掉后用户不能再用这个网络发起提现。接打款服务时，这个网络上已提交、还没交给打款服务的提现也会暂停打款；已交给打款服务的继续查询核对。";
@@ -408,6 +413,27 @@ function configuredFields(group: Exclude<Group, "network">, p: D5ParamData) {
 function draftOf(group: Group, p: D5ParamData): Draft {
   if (group === "network") return Object.fromEntries(NETWORKS.map((net) => [netKey(net), p.networkEnabled[net] ? "on" : "off"]));
   return Object.fromEntries(configuredFields(group, p).map((key) => [key, String(SPECS[key].current(p))]));
+}
+
+function rebaseDraft(current: Editing | null, latest: D5ParamData) {
+  if (!current || current.base.version === latest.version) return current;
+  const before = draftOf(current.group, current.base);
+  const after = draftOf(current.group, latest);
+  const mine = (key: string) => {
+    const value = current.draft[key];
+    return current.bad[key] || value !== undefined && (current.group === "network" || !value.trim()
+      ? value !== before[key] : Number(value) !== Number(before[key]));
+  };
+  const draft = Object.fromEntries(Object.entries(after).map(([key, value]) => [key, mine(key) ? current.draft[key] : value]));
+  const moved = evaluate({ ...current, draft: after, bad: {} }, current.base, () => true).rows.filter((row) => row.before !== row.after);
+  return {
+    ...current,
+    draft,
+    base: latest,
+    conflict: moved.length
+      ? <>别人刚改过：{moved.map((row) => `${row.label} ${row.before} → ${row.after}`).join("；")}。你改的项还在，其余已换成最新值，核对后重新提交。</>
+      : <>别人刚改过提现参数的其他项，核对后重新提交。</>,
+  };
 }
 
 type NumEval = { spec: NumSpec; text: string; now: number; value?: number; error?: string; changed: boolean; loosens: boolean; writable: boolean; locked?: boolean };
@@ -548,28 +574,7 @@ function ProposalFacts({ rows, settled }: { rows: readonly PendingWithdrawalRow[
   })}</Facts></div>;
 }
 
-/** 收紧（直接生效）的原操作。结果未知时原样保存，重试只能发这一份（OP-92、OP-94）。版本可能已变，确认前整页不能再改。 */
-type TightenRecord = PendingMutationRecord & WithdrawalReplayObservation & {
-  label: string;
-  changes: D5OwnedChanges;
-  expectedVersion: number;
-  reason: string;
-  operator: string;
-  commandOrigin?: FundCommandOrigin;
-  trc20FeeBefore?: number;
-};
-const TIGHTEN_SCOPE = "d5|limits";
-const tightenCommands = createPendingMutationStore<TightenRecord>({
-  storageKey: "nexion-admin-d5-withdrawal-commands-v1",
-  // 过了 24 小时不能再用原号重试，记录和锁都留着，到操作记录核对（OP-96）。
-  retainExpiredRecords: true,
-  isValidRecord: (record) => typeof record.label === "string" && record.label.length > 0
-    && typeof record.reason === "string" && record.reason.length > 0
-    && typeof record.operator === "string"
-    && Number.isSafeInteger(record.expectedVersion)
-    && !!record.changes && typeof record.changes === "object" && !Array.isArray(record.changes)
-    && isDConfigCommandOrigin(record.commandOrigin, "D5"),
-});
+
 
 function tightenReplayBlock(record: TightenRecord, params: D5ParamData | null) {
   return d5Trc20ReplayBlock({ ...record.changes, expectedVersion: record.expectedVersion }, params, record.trc20FeeBefore);
@@ -592,20 +597,6 @@ function replayReasonFor(block: string | undefined) {
   return block === TRC20_OPENS_WITHDRAWAL || block === TRC20_CHANGES_FEE ? `原请求${block}，TRC20 ${TRC20_CLOSED}` : block;
 }
 
-export async function queryD5DirectCommand(record: TightenRecord, evidence?: FundCommandEvidence) {
-  const saved = tightenCommands.list().find(row => row.commandKey === record.commandKey);
-  if (!saved) throw new Error("INVESTIGATION_ORIGINAL_NOT_FOUND_REMAINS_LOCKED");
-  const result = await queryDConfigCommand(saved, "D5", evidence);
-  if (result.settled) tightenCommands.forget(saved.fingerprint, saved.commandKey);
-  else rememberWithdrawalProcessing(tightenCommands, saved, result.receipt);
-  return result;
-}
-
-function tightenKey() {
-  const uuid = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
-  return `d5-limits-${uuid.replaceAll("-", "").slice(0, 16)}`;
-}
-
 /**
  * 抽屉里的一个数字项。放在组件外面：在页面里现定义的话每次渲染都换新组件，输入框会被卸掉、丢焦点。
  * 刚打开不报错，离开这一项或点过提交才在下面写原因（OP-141）；空、填坏、超范围分开说（CP-54、PCM-25）。
@@ -626,7 +617,7 @@ function D5NumberField({ item, value, showError, onChange, onBadInput, onLeave, 
     return <div data-d5-field={spec.key}><Field label={spec.label} help={`${now} · 这个账号没有这一项的修改权限，只能看。`}>{null}</Field></div>;
   }
   if (item.locked) {
-    return <div data-d5-field={spec.key}><Field label={spec.label} help={`${now} · ${TRC20_CLOSED}`}>
+    return <div data-d5-field={spec.key}><Field label={spec.label} help={`${now} · ${TRC20_CLIENT}`}>
       {(control) => <NumberInput {...control} aria-label={ariaLabel} unit={spec.unit} value={String(item.now)} disabled />}
     </Field></div>;
   }
@@ -688,7 +679,21 @@ const NETWORK_RULE = "用户能不能用和 App 提现是同一个判断：「�
 const COVERAGE_RULE = "放宽在提交和批准时各查一次兑付覆盖率，低于红线或读不到可靠结果都会被拒。收紧不查。";
 const APPROVAL_NOTE = "另一位超级管理员批准后才生效，批准前当前值不变。发起人不能批自己提交的单。";
 
-export function D5Params({ ctx }: { ctx: DCtx }) {
+export type D5ChannelControls = {
+  data: D5ParamData | null;
+  loading: boolean;
+  error: string;
+  refresh: () => void;
+  recovery: ReactNode;
+  openEditor: (group: Exclude<Group, "limits">, field?: string) => void;
+  editBlock: (group: Exclude<Group, "limits">) => string | undefined;
+};
+
+export function D5Params({ ctx, channelView, refreshTick }: {
+  ctx: DCtx;
+  channelView?: (controls: D5ChannelControls) => ReactNode;
+  refreshTick?: number;
+}) {
   const reach = useReach();
   const { toast, openActionConfirm } = ctx;
   const session = useAdminAuth((state) => state.session);
@@ -697,7 +702,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   const canDailyWrite = can("finance_d5_daily_limit_write");
   const canBalanceWrite = can("finance_d5_balance_max_write");
   const canFeeWrite = can("finance_d5_fee_write");
-  const canWriteAny = canDailyWrite || canBalanceWrite || canFeeWrite;
+  const canWriteAny = canDailyWrite || canBalanceWrite;
   // 按原号恢复结果未知的本人单时，发起审批权也可查询。
   const canQuery = can("platform_a2_read");
   const canLookupOwn = canReadOwnRecoveryProposal(authorities);
@@ -708,9 +713,8 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   const [error, setError] = useState("");
   const [readAt, setReadAt] = useState("");
   const requestId = useRef(0);
-  const approvals = useWithdrawalApprovals("D5", session?.adminId, authorities);
+  const approvals = useWithdrawalApprovals("D5", session?.adminId, authorities, refreshTick);
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [leaveAsk, setLeaveAsk] = useState(false);
   const [phaseOpen, setPhaseOpen] = useState(false);
   const [tightenPending, setTightenPending] = useState<TightenRecord[]>([]);
   const [loosenPending, setLoosenPending] = useState<ReturnType<typeof pendingConfigApproval>>(undefined);
@@ -736,6 +740,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   }, []);
 
   // 刷新时清空并显示加载，失败不留旧值（D5-S04，失败关闭）。
+  const onChannels = !!channelView;
   const load = useCallback(async (afterApproval = false) => {
     const id = ++requestId.current;
     setLoading(true);
@@ -745,6 +750,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       const next = await fetchD5WithdrawalParams();
       if (id === requestId.current) {
         setParams(next);
+        if (onChannels) setEditing(current => rebaseDraft(current, next));
         setReadAt(businessClock(Date.now()));
       }
       return next;
@@ -754,12 +760,12 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     } finally {
       if (id === requestId.current) setLoading(false);
     }
-  }, []);
+  }, [onChannels]);
 
   useEffect(() => {
     void load();
     return () => { requestId.current += 1; };
-  }, [load]);
+  }, [load, refreshTick]);
   useEffect(() => syncPending(), [syncPending]);
 
   const reloadAll = () => {
@@ -788,7 +794,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     ?? coverageBlock
     ?? undefined;
 
-  const groupWritable = (group: Group) => group === "limits" ? canDailyWrite || canBalanceWrite : canFeeWrite;
+  const groupWritable = (group: Group) => group === "limits" ? canDailyWrite || canBalanceWrite : group === "minimum" ? canDailyWrite : canFeeWrite;
   /** 这一组已经收到最紧：放宽被挡时打开也改不了，入口直接禁用（OP-126）。 */
   const atTightest = (group: Group, p: D5ParamData) => {
     if (group === "network") return NETWORKS.every((net) => !p.networkEnabled[net]);
@@ -798,19 +804,18 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     : loosenBlock && atTightest(group, p) ? `${loosenBlock}。这一组已经是最紧的值，现在没有能改的` : undefined;
 
   const openDrawer = (group: Group, focus?: string) => {
-    if (!params) return;
+    if (!params || !groupWritable(group) || entryBlock(group, params)) return;
     setEditing({ group, draft: draftOf(group, params), bad: {}, touched: {}, attempted: false, base: params });
     if (focus) window.requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-d5-field="${focus}"] :is(input, [role="radio"][tabindex="0"])`)?.focus());
   };
-  const closeDrawer = () => { setEditing(null); setLeaveAsk(false); };
+  const closeDrawer = () => setEditing(null);
   const evaluation = editing && params ? evaluate(editing, params, can) : null;
   const dirty = !!editing && (Object.values(editing.bad).some(Boolean) || JSON.stringify(editing.draft) !== JSON.stringify(draftOf(editing.group, editing.base)));
   const leave = useLeaveGuard(dirty, closeDrawer);
   // 刷新拿到的是新版本，抽屉里的草稿按旧值填的，不能带过去：有改动先问，再关抽屉重读（F06、D5-S04）。
   const refresh = () => {
-    if (editing && dirty) { setLeaveAsk(true); return; }
-    closeDrawer();
-    reloadAll();
+    if (onChannels) { reloadAll(); return; }
+    requestPageRefresh(() => { closeDrawer(); reloadAll(); });
   };
 
   // 权限被收回时抽屉里的输入也没用了。
@@ -819,56 +824,17 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   });
 
   /** 版本冲突：最新值换进来，自己改过的项留着，其余跟最新值走，抽屉顶部写别人改了什么（OP-97）。 */
-  const takeLatest = (latest: D5ParamData) => {
-    setEditing((current) => {
-      if (!current) return current;
-      const before = draftOf(current.group, current.base);
-      const after = draftOf(current.group, latest);
-      const draft = Object.fromEntries(Object.entries(after).map(([key, value]) => [
-        key, current.draft[key] !== undefined && current.draft[key] !== before[key] ? current.draft[key] : value,
-      ]));
-      const moved = evaluate({ ...current, draft: after }, current.base, () => true).rows.filter((row) => row.before !== row.after);
-      return {
-        ...current,
-        draft,
-        base: latest,
-        conflict: moved.length
-          ? <>别人刚改过：{moved.map((row) => `${row.label} ${row.before} → ${row.after}`).join("；")}。你改的项还在，其余已换成最新值，核对后重新提交。</>
-          : <>别人刚改过提现参数的其他项，核对后重新提交。</>,
-      };
-    });
-  };
-
-  /** 收紧走这里：先存原操作再发（OP-92）。明确失败丢号留在框里；结果未知保号，转成页面上方的待确认（OP-93）。 */
-  const sendTighten = async (record: Omit<TightenRecord, keyof PendingMutationRecord>, retry = false) => {
-    const retained = tightenCommands.get(TIGHTEN_SCOPE);
-    if (retained && !retry) throw new Error(TIGHTEN_LOCK);
-    const key = retained ?? tightenKey();
-    tightenCommands.remember(TIGHTEN_SCOPE, key, { ...record, commandOrigin: retained ? record.commandOrigin : dConfigCommandOrigin("D5") });
-    if (!tightenCommands.isDurablyStored(TIGHTEN_SCOPE, key)) {
-      if (!retained) tightenCommands.forget(TIGHTEN_SCOPE, key);
-      throw new Error("浏览器存不下这次操作，没有提交。换一个窗口再试。");
-    }
-    try {
-      await updateD5WithdrawalLimits(record.changes, record.expectedVersion, record.reason, record.operator, key, retry);
-      tightenCommands.forget(TIGHTEN_SCOPE);
-      syncPending();
-      return "done" as const;
-    } catch (cause) {
-      // 只有后端明确拒绝才丢号；读不懂、断开、本地出错都按结果未知留着（F03）。
-      const rejected = isExplicitRejection(cause);
-      if (rejected && !retained) tightenCommands.forget(TIGHTEN_SCOPE, key);
-      syncPending();
-      if (rejected || isPermissionDenied(cause)) throw cause;
-      return "unknown" as const;
-    }
+  const sendTighten = async (...args: Parameters<typeof sendD5Tighten>) => {
+    try { return await sendD5Tighten(...args); }
+    finally { syncPending(); }
   };
 
   /** 抽屉「提交修改」：方向已经定了，最终确认只填理由。 */
   const confirmEdit = (afterSaved?: PageDeparture) => {
-    if (!editing || !params || !session || !evaluation?.changes) { cancelPageDeparture(afterSaved); return; }
+    if (!editing || !params || loading || !session || !evaluation?.changes) { cancelPageDeparture(afterSaved); return; }
     const departure = departureAfterSave(afterSaved);
     const { group } = editing;
+    const renewsQuote = group === "network" || group === "fee" || group === "nex" || group === "minimum";
     const changes = evaluation.changes;
     const loosens = evaluation.loosens;
     const restoreDefault = group === "fee" && OPEN_NETS.every((net) => Number(editing.draft[`fee.${net}`]) === D5_NETWORK_CONFIRM_FEE_DEFAULT[net]);
@@ -895,7 +861,9 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       reasonMin: 8,
       reasonMax: 200,
       reasonPlaceholder: "例如：资金会议决定、工单号",
-      completionCopy: loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。",
+      // ⑥ 的改动生效后会换提现政策版本：在手的银行卡提现报价首次提交被拒，要重报（F16）。
+      completionCopy: (loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。")
+        + (renewsQuote ? (loosens ? "批准生效后，" : "") + QUOTE_RENEW : ""),
       statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       blockedReason: blockedReason ?? (loosens ? proposeBlock : undefined),
       onDismiss: departure.cancel,
@@ -930,7 +898,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
             const latest = await fetchD5WithdrawalParams().catch(() => null);
             if (latest) {
               applySnapshot(latest);
-              takeLatest(latest);
+              setEditing(current => rebaseDraft(current, latest));
             }
             open(latest ?? p, latest
               ? "别人刚改过提现参数，这次没有提交。取消回到抽屉，核对最新值后重新提交。"
@@ -1232,7 +1200,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   const header = (
     <PageHeader
       pageId="D5"
-      title="USDT 提现参数"
+      title="提现规则"
       summary="设置提现次数、比例、网络费和到账时效。"
       guideExtra={guideExtra}
       meta={<span className="rd-toolbar">
@@ -1255,7 +1223,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     { id: "network", label: "网络和费用", alert: !!params && (networkView(params).blocked.length > 0 || networkView(params).unknown.length > 0) },
     { id: "phase", label: "运营阶段" },
   ];
-  const nav = useSectionNav(sections, { ready: !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
+  const nav = useSectionNav(sections, { ready: !channelView && !!params, onReveal: (id) => { if (id === "phase") setPhaseOpen(true); } });
   const approvalLine = (row: typeof pendingApproval[number]) => {
     if (!row.operator) return `审批单 ${row.id}`;
     const raw = row.rawTs;
@@ -1272,11 +1240,22 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     <Notice tone="warn" title={pendingTitle}>{queueRowsOutsideConfig.map(approvalLine).join("；")}。<ProposalFacts rows={queueRowsOutsideConfig} />{approvals.pendingDetail}{auditLink && <> {auditLink}</>}</Notice>
   );
 
-  if (loading && !params) {
+  const channelRecovery = <>{pendingNotices}{queueNoticeOutsideConfig}{queueReadNotice}</>;
+  const renderChannel = (editor?: ReactNode) => <>
+    {channelView?.({ data: params, loading, error, refresh, recovery: channelRecovery, openEditor: openDrawer,
+      editBlock: (group) => params ? entryBlock(group, params) : undefined,
+    })}
+    {editor}
+    {releaseModal}
+  </>;
+  const p = params ?? (channelView ? editing?.base : undefined);
+  if (channelView && !p) return renderChannel();
+
+  if (loading && !p) {
     return <>{header}{pendingNotices}{queueNoticeOutsideConfig}{queueReadNotice}<BlockState state="loading" title="正在加载…" />{releaseModal}</>;
   }
 
-  if (!params) {
+  if (!p) {
     return <>
       {header}
       {pendingNotices}
@@ -1289,8 +1268,6 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     </>;
   }
 
-  const p = params;
-
   // 一句话结论：从上往下取第一条成立的（重构说明 3.2）。比较用接口原值。
   const coverageText = `兑付覆盖率 ${pct(p.coverageRatio)}，红线 ${fmtConfigPct(p.redlinePct)}`;
   // 覆盖率、红线和可不可靠每个状态都留一处读数（D5-V10，F05）：结论句没写的，写在第二行。
@@ -1298,14 +1275,14 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
   const poolHint = reach("/finance/pool") ? <Link className="rd-link" href="/finance/pool" prefetch={false}>去资金储备与应付款核对 →</Link> : "去资金储备与应付款核对";
   const coverageExplain = COVERAGE_RULE;
   const networks = networkView(p);
-  const reconLink = reach("/finance/recon") && <Link className="rd-link" href="/finance/recon" prefetch={false}>去充值与收款对账核对 →</Link>;
+  const reconLink = reach("/finance/channels", "finance_d1_read") && <Link className="rd-link" href={financeChannelHref("usdt-switches", "cregis-payout")} prefetch={false}>去通道管理 →</Link>;
   const j1Link = reach("/emergency/kill-switch", "emergency_j1_read") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去紧急停用开关 →</Link>;
-  const networkSection = <Link className="rd-link" href="?section=network" prefetch={false} onClick={(event) => { event.preventDefault(); nav.select("network"); }}>网络和费用</Link>;
+  const toNetworks = reach("/finance/channels", "finance_d5_read") && <Link className="rd-link" href={financeChannelHref("usdt-withdraw")} prefetch={false}>去通道管理 →</Link>;
   // 都用不了的下一步按原因走：这页关的回这页开，提现开关去紧急停用开关，出款侧的去对账页（DP-42）。
   const outageNext = networks.byConfig
     ? (loosenBlock
       ? <>开启算放宽，现在提交不了：{loosenBlock}。</>
-      : canFeeWrite ? <>要恢复，在{networkSection}里点那个网络的「调整」开启，开启要审批。</> : <>开启要有提现网络修改权限的同事提交审批。</>)
+      : canFeeWrite ? <>要恢复，在通道管理那个网络的提现行点「开启」，开启要审批。{toNetworks && <> {toNetworks}</>}</> : <>开启要有提现网络修改权限的同事提交审批。</>)
     : networks.shared === "WITHDRAWAL_KILL_SWITCH_DISABLED" ? j1Link || "请有紧急停用开关权限的同事核对。"
       : reconLink;
   const pendingCount = tightenPending.length + (loosenRecord ? 1 : 0);
@@ -1345,13 +1322,15 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     ? (describedBy: string | undefined) => <Button size="sm" aria-label={editTitle(label)} aria-describedby={describedBy} disabledReason={blocked ?? entryBlock(group, p)} onClick={() => openDrawer(group, focus)}>调整</Button>
     : undefined;
   const H = D5_PARAM_HELP;
-  const numRow = (key: LimitsKey) => {
+  const toD8 = (row: string) => reach("/finance/channels", "finance_d5_read")
+    ? <Link className="rd-link" href={financeChannelHref("usdt-withdraw", row)} prefetch={false}>去通道管理 →</Link> : undefined;
+  const numRow = (key: LimitsKey, moved?: boolean) => {
     const help = H[key];
     const spec = SPECS[key];
     const value = spec.current(p);
     return <ConfigRow key={key} name={help.label} what={help.what} when={help.when} where={help.where} effect={help.effect} note={"note" in help ? help.note : undefined}
       value={!Number.isFinite(value) ? "待核实" : key === "smallAmountThresholdUsd" && value === 0 ? "0 USDT（已关闭）" : spec.show(value)}
-      action={Number.isFinite(value) && can(spec.authority) ? action("limits", help.label, key) : undefined} />;
+      action={moved ? toD8("withdraw-minimum") : Number.isFinite(value) && can(spec.authority) ? action("limits", help.label, key) : undefined} />;
   };
   // 一个网络一行：配置和用户能不能用写在一个标签里；用不了的原因跟在后面，整体原因已在结论句说过的不再写（DT-12）。
   const netRow = ({ net, configured, usable, code }: ReturnType<typeof networkView>["states"][number]) => {
@@ -1377,7 +1356,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       : usable === false ? (networks.outage && networks.shared ? undefined : networks.reasonOf(code))
         : usable === undefined ? networks.reasonOf(code) : undefined;
     return <ConfigRow key={net} name={`${NET_LABEL[net]} 提现`} explainLabel={`${NET_LABEL[net]} 提现`} what={help.what} when={help.when} where={closed ? "App、H5 当前版本不给用户选 TRC20" : help.where}
-      effect={help.effect} note={closed ? TRC20_ROW_NOTE : help.note} value={tag} sub={reason} action={action("network", `${NET_LABEL[net]} 提现`, netKey(net), closed && !p.networkEnabled[net] ? TRC20_CLOSED : undefined)} />;
+      effect={help.effect} note={closed ? TRC20_ROW_NOTE : help.note} value={tag} sub={reason} action={toD8("withdraw-" + NET_LABEL[net])} />;
   };
   const phaseSummary = `${p.currentPhase} · 第 ${p.currentMonth} 月 · 到账审查窗口 ${p.cooldownDays} 天 · 加强合规审查${p.complianceHoldEnabled ? "开启" : "关闭"}`;
   // 三个网络共用后端合规规则；大额门槛未读到时不猜。
@@ -1386,7 +1365,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     : !p.complianceHoldEnabled ? "按小额免审和风控审核，不额外等待"
       : p.cooldownDays > 0 ? `全部人工复核，超过 ${threshold} 等 ${p.cooldownDays} 天` : "全部人工复核，不额外等待";
 
-  const drawerIcon: Record<Group, LucideIcon> = { limits: Gauge, network: Network, fee: Network, nex: Network };
+  const drawerIcon: Record<Group, LucideIcon> = { limits: Gauge, network: Network, fee: Network, nex: Network, minimum: Gauge };
   const fieldProps = (key: NumKey) => ({
     item: evaluation?.numbers.find((entry) => entry.spec.key === key),
     value: editing?.draft[key] ?? "",
@@ -1409,7 +1388,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         const state = view.states.find((item) => item.net === net)!;
         // TRC20 关着时两项都不能选；开着时「开启」是现值，可以选回来，不能从关变开。现状按后端实际状态写。
         const now = closed
-          ? !p.networkEnabled[net] ? `现在关闭 · ${TRC20_CLOSED}，不能开启`
+          ? !p.networkEnabled[net] ? `现在关闭 · ${TRC20_CLIENT}，不能开启`
             : state.usable === undefined ? `配置开启，实际状态暂未知：${view.reasonOf(state.code)}`
               : state.usable ? "现在开启 · 实际可用，旧版本 App 可能仍在用" : `现在开启 · 用不了：${view.reasonOf(state.code)}`
           : !p.networkEnabled[net] ? "现在关闭"
@@ -1422,7 +1401,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         return (
           <div key={net} data-d5-field={netKey(net)}>
             <Field label={<>{NET_LABEL[net]} 提现{changed && <> <DirectionTag loosens={next[net]} /></>}</>}
-              help={<><div>{now}</div>{closed && p.networkEnabled[net] && <div>{`${TRC20_CLOSED}，只能关闭`}</div>}{help && <div>{help}</div>}</>}>
+              help={<><div>{now}</div>{closed && p.networkEnabled[net] && <div>{`${TRC20_CLIENT}，只能关闭`}</div>}{help && <div>{help}</div>}</>}>
               {(control) => <Segments label={`${NET_LABEL[net]} 提现通道`} value={editing.draft[netKey(net)] ?? "off"} describedBy={control["aria-describedby"]}
                 items={[{ value: "on", label: "开启", disabled: closed && !p.networkEnabled[net] }, { value: "off", label: "关闭", disabled: closed && !p.networkEnabled[net] }]}
                 onChange={(value) => setEditing((current) => current && { ...current, draft: { ...current.draft, [netKey(net)]: value } })} />}
@@ -1438,7 +1417,6 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
     if (group === "limits") return <>
       <D5NumberField {...fieldProps("dailyLimitCount")} aria-label="每日提现次数目标值" />
       <D5NumberField {...fieldProps("maxBalanceRatio")} aria-label="余额可提上限目标值" />
-      <D5NumberField {...fieldProps("minUsdt")} aria-label="最低提现额目标值" />
       <D5NumberField {...fieldProps("smallAmountThresholdUsd")} aria-label="小额免审线目标值" />
       <D5NumberField {...fieldProps("payoutSlaHours")} aria-label="到账时效目标值" />
       {ADDRESS_PROTECTION_FIELDS.map((key) => (
@@ -1450,16 +1428,17 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       <D5NumberField {...fieldProps("fee.bep20")} aria-label="BEP20 网络确认费目标值" />
       <D5NumberField {...fieldProps("fee.erc20")} aria-label="ERC20 网络确认费目标值" />
     </>;
+    if (group === "minimum") return <D5NumberField {...fieldProps("minUsdt")} aria-label="最低提现额目标值" />;
     return <D5NumberField {...fieldProps("nexFeeOffsetRate")} aria-label="UVT 抵扣率目标值" />;
   })();
 
-  const submitBlock = editing && evaluation && (
+  const submitBlock = !params ? error || "正在加载…" : editing && evaluation && (
     tightenPending.length ? TIGHTEN_LOCK
       : evaluation.changedCount === 0 ? "没有改动"
         : evaluation.issues ? `有 ${evaluation.issues} 项要修改`
           : evaluation.loosens && loosenBlock ? loosenBlock
             : undefined);
-  const feeDefaultBlock = editing?.group === "fee" ? (
+  const feeDefaultBlock = !params ? submitBlock : editing?.group === "fee" ? (
     OPEN_NETS.every((net) => Number(editing.draft[`fee.${net}`]) === D5_NETWORK_CONFIRM_FEE_DEFAULT[net]) && !editing.bad["fee.bep20"] && !editing.bad["fee.erc20"]
       ? "已经是默认值"
       : loosenBlock && OPEN_NETS.some((net) => D5_NETWORK_CONFIRM_FEE_DEFAULT[net] < p.networkConfirmFeeUsd[net]) ? `默认值比现在低，算放宽。${loosenBlock}` : undefined
@@ -1475,6 +1454,37 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         ? <><StatusTag tone="warn" icon={LockOpen}>含放宽</StatusTag><StatusTag tone="progress" filled icon={CalendarClock}>批准后生效</StatusTag></>
         : <StatusTag tone="progress" filled icon={Zap}>立即生效</StatusTag>}{directionMark}</span>
   );
+
+  const editor = <>
+      <Drawer open={!!editing} onClose={leave.askClose} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
+        onPointerDownOutside={event => {
+          leave.keepDraftForLeaveLink(event);
+          const target = event.detail.originalEvent.target;
+          if (target instanceof Element && (
+            onChannels && target.closest("[data-d8-refresh]")
+            || dirty && target.closest(onChannels ? '[role="tab"], .rd-tabbar' : ".rd-tabbar")
+          )) event.preventDefault();
+        }}
+        tone={editing?.group === "limits" ? "role-4" : "role-2"}
+        explain={editing && (editing.group === "limits"
+          ? "这一组一起提交。只要有一项放宽，整组提交审批，另一位超级管理员批准前当前值不变；全部收紧时提交后立即生效。"
+          : editing.group === "network" ? `三个网络一起提交。开启算放宽，要提交审批；只关不开时提交后立即生效。TRC20 ${TRC20_CLIENT}，开着时只能关闭。`
+            : editing.group === "fee" ? `三个网络一起保存。任一网络调低，三个一起走审批。TRC20 ${TRC20_CLIENT}，保持现在的值。`
+              : editing.group === "minimum" ? D5_PARAM_HELP.minUsdt.when : "调高算放宽，要提交审批；调低提交后立即生效。")}
+        footer={editing && <Decision note={directionNote || undefined}
+          others={editing.group === "fee" && <Button disabledReason={feeDefaultBlock}
+            onClick={() => setEditing((current) => current && { ...current, bad: {}, draft: { ...current.draft, ...Object.fromEntries(OPEN_NETS.map((net) => [`fee.${net}`, String(D5_NETWORK_CONFIRM_FEE_DEFAULT[net])])) } })}>恢复默认</Button>}
+          primary={<Button variant="primary" disabledReason={submitBlock || undefined}
+            onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={() => confirmEdit()}>提交修改</Button>} />}>
+        {editing?.conflict && <Notice tone="warn">{editing.conflict}</Notice>}
+        {params ? drawerBody : loading ? <BlockState state="loading" title="正在加载…" />
+          : <BlockState state="error" title="提现参数加载失败" detail={error} onRetry={refresh} />}
+      </Drawer>
+
+      <LeaveDialog guard={leave} saveName={evaluation?.loosens ? "提交审批后继续" : "保存并立即生效"}
+        saveBlocked={submitBlock || undefined} onSave={confirmEdit} />
+  </>;
+  if (channelView) return renderChannel(editor);
 
   return (
     <>
@@ -1496,14 +1506,13 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
                 <ConfigList label="额度和时效">
                   {numRow("dailyLimitCount")}
                   {numRow("maxBalanceRatio")}
-                  {numRow("minUsdt")}
                   {numRow("smallAmountThresholdUsd")}
                   {numRow("payoutSlaHours")}
                 </ConfigList>
                 <div className="rd-config-group d5-address-protection">
                   <h3 className="rd-config-group-title">提现地址保护</h3>
                   <ConfigList label="提现地址保护">
-                    {ADDRESS_PROTECTION_FIELDS.map(numRow)}
+                    {ADDRESS_PROTECTION_FIELDS.map((key) => numRow(key))}
                   </ConfigList>
                 </div>
               </Panel>
@@ -1511,16 +1520,17 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
 
             <div id={nav.anchor("network")}>
               <Panel title={<span tabIndex={-1} data-section-focus="">网络和费用</span>} explainLabel="网络和费用" icon={Network} tone="role-2"
-                explain="这一组管用户能用哪些网络、每笔收多少费。三个网络一起改。"
+                explain="这一组管用户能用哪些网络、每笔收多少费。三个网络一起改。" sub="已搬到通道管理，这里只读"
                 actions={networks.known && networks.blocked.length > 0 && !networks.outage ? reconLink : undefined}>
                 {/* 提现开关关着时用户能不能用已经确定（都用不了），网络都关着时也没有「开启」可说，这两种不再提示读不到。 */}
                 <ConfigList label="网络和费用">
                   {networks.states.map(netRow)}
                   <ConfigRow name={H.networkConfirmFeeUsd.label} what={H.networkConfirmFeeUsd.what} when={H.networkConfirmFeeUsd.when} where={H.networkConfirmFeeUsd.where}
                     effect={H.networkConfirmFeeUsd.effect} note={`默认 ${OPEN_NETS.map((net) => `${NET_LABEL[net]} ${usd(D5_NETWORK_CONFIRM_FEE_DEFAULT[net])}`).join("、")}，在调整抽屉里可以恢复默认。TRC20 ${TRC20_CLOSED}，不能改`}
-                    value={NETWORKS.map((net) => `${NET_LABEL[net]}\u00a0${usd(p.networkConfirmFeeUsd[net]).replace(" ", "\u00a0")}`).join("、")} action={action("fee", "网络确认费")} />
+                    value={NETWORKS.map((net) => `${NET_LABEL[net]}\u00a0${usd(p.networkConfirmFeeUsd[net]).replace(" ", "\u00a0")}`).join("、")} action={toD8("withdraw-fees")} />
                   <ConfigRow name={H.nexFeeOffsetRate.label} what={H.nexFeeOffsetRate.what} when={H.nexFeeOffsetRate.when} where={H.nexFeeOffsetRate.where}
-                    effect={H.nexFeeOffsetRate.effect} value={SPECS.nexFeeOffsetRate.show(p.nexFeeOffsetRate)} action={action("nex", "UVT 抵扣率")} />
+                    effect={H.nexFeeOffsetRate.effect} value={SPECS.nexFeeOffsetRate.show(p.nexFeeOffsetRate)} action={toD8("withdraw-offset")} />
+                  {numRow("minUsdt", true)}
                 </ConfigList>
               </Panel>
             </div>
@@ -1556,26 +1566,7 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
         </div>
       </div>
 
-      <Drawer open={!!editing} onClose={leave.askClose} onPointerDownOutside={leave.keepDraftForLeaveLink} title={editing ? editTitle(GROUP_TITLE[editing.group]) : ""} icon={editing ? drawerIcon[editing.group] : undefined}
-        tone={editing?.group === "limits" ? "role-4" : "role-2"} 
-        explain={editing && (editing.group === "limits"
-          ? "这一组一起提交。只要有一项放宽，整组提交审批，另一位超级管理员批准前当前值不变；全部收紧时提交后立即生效。"
-          : editing.group === "network" ? `三个网络一起提交。开启算放宽，要提交审批；只关不开时提交后立即生效。TRC20 ${TRC20_CLOSED}，开着时只能关闭。`
-            : editing.group === "fee" ? `三个网络一起保存。任一网络调低，三个一起走审批。TRC20 ${TRC20_CLOSED}，保持现在的值。`
-              : "调高算放宽，要提交审批；调低提交后立即生效。")}
-        footer={editing && <Decision note={directionNote || undefined}
-          others={editing.group === "fee" && <Button disabledReason={feeDefaultBlock}
-            onClick={() => setEditing((current) => current && { ...current, bad: {}, draft: { ...current.draft, ...Object.fromEntries(OPEN_NETS.map((net) => [`fee.${net}`, String(D5_NETWORK_CONFIRM_FEE_DEFAULT[net])])) } })}>恢复默认</Button>}
-          primary={<Button variant="primary" disabledReason={submitBlock || undefined}
-            onBlockedClick={() => setEditing((current) => current && { ...current, attempted: true })} onClick={() => confirmEdit()}>提交修改</Button>} />}>
-        {editing?.conflict && <Notice tone="warn">{editing.conflict}</Notice>}
-        {drawerBody}
-      </Drawer>
-
-      <LeaveDialog guard={leave} saveName={evaluation?.loosens ? "提交审批后继续" : "保存并立即生效"}
-        saveBlocked={submitBlock || undefined} onSave={confirmEdit} />
-      <LeaveDialog guard={{ asking: leaveAsk, stay: () => setLeaveAsk(false), startSave: () => () => {},
-        discard: () => { closeDrawer(); reloadAll(); } }} intent="refresh" />
+      {editor}
       {releaseModal}
     </>
   );

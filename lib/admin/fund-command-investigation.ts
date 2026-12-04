@@ -4,6 +4,7 @@ import { formatAdminApiError } from "./error-messages";
 import type { PendingMutationRecord } from "./pending-mutation-store";
 
 export type FundCommandOrigin = Omit<ECommandLocator, "commandKey"> & {
+  bankOperator?: ECommandParseOptions["bankOperator"];
   readAuthority: "finance_d1_read" | "finance_d2_read" | "finance_d3_read" | "device_e4_read" | "emergency_j1_read" | "emergency_j2_read" | "emergency_j3_read" | "emergency_j4_read" | "risk_k1_read" | "bi_l1_read" | "finance_d5_read" | "finance_d6_read" | "finance_d7_read" | "content_i1_read" | "content_i2_read" | "content_i3_read" | "content_i6_read"
     | "network_f1_read" | "network_f2_read" | "network_f3_read" | "network_f4_read" | "network_f5_read"
     | "bi_l2_read" | "bi_l3_read" | "bi_l4_read" | "bi_l5_read" | "platform_a3_read" | "platform_a4_read" | "user_c1hub_read" | "user_c2_read" | "service_m4_read"
@@ -51,8 +52,9 @@ export async function checkFundCommand(record: FundCommandRecord, evidence?: ECo
     || typeof origin.originalPath !== "string" || !origin.originalPath.startsWith("/api/admin/")) throw new Error(formatAdminApiError("INVESTIGATION_ORIGINAL_LOCATOR_INVALID", "INVESTIGATION_RECEIPT_UNREADABLE"));
   if (evidence ? !access.canSubmit : !access.canRead) throw new Error(formatAdminApiError("COMMAND_INVESTIGATION_FORBIDDEN", "COMMAND_INVESTIGATION_FORBIDDEN"));
   const locator = { ...origin, commandKey: record.commandKey };
-  if (evidence) return investigateECommand(record, locator, evidence, origin.readAuthority, options);
-  return discoverECommand(locator, options);
+  const receiptOptions = origin.bankOperator ? { ...options, bankOperator: origin.bankOperator } : options;
+  if (evidence) return investigateECommand(record, locator, evidence, origin.readAuthority, receiptOptions);
+  return discoverECommand(locator, receiptOptions);
 }
 
 export { eCommandSettled as fundCommandSettled, eCommandResult as fundCommandResult,

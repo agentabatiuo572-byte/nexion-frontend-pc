@@ -1,5 +1,6 @@
 "use client";
 import "@/app/components/domain-views/a-domain.css";
+import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, ArrowUpRight, Ban, CircleCheck, Database, Globe2, Lock, Power, RefreshCw, Search, SlidersHorizontal, Siren } from "lucide-react";
@@ -258,14 +259,44 @@ export function PlatformParamsRegistry() {
     </Conclusion>
   );
 
+  const channelTarget = (row: A5RegistryRow): { href: string; read: string } | undefined => {
+    if (!["/finance/channels", "/finance/payout-vnd"].includes(row.ownerRoute)) return undefined;
+    const key = row.canonicalKey;
+    const d1Channel = (section: string, target?: string) => ({ href: financeChannelHref(section, target), read: "finance_d1_read" });
+    if (key === "finance.topup.channel.vietqr.enabled")
+      return d1Channel("bank-topup", "topup-switch");
+    if (key === "finance.topup.channel.vietqr.per_tx_limit_usd")
+      return d1Channel("bank-topup", "topup-limit");
+    if (key === "finance.purchase.payment.hdpay-bank.operator-enabled")
+      return d1Channel("bank-order", "order-switch");
+    if (key === "finance.purchase.payment.policy.hdpay-bank")
+      return d1Channel("bank-order", "order-fees");
+    if (key === "finance.purchase.payment.policy.usdt")
+      return d1Channel("usdt-order");
+    const depositNet = /^finance\.cregis\.deposit\.(bep20|erc20|trc20)\.enabled$/.exec(key)?.[1];
+    if (depositNet) return d1Channel("usdt-switches", "cregis-" + depositNet.toUpperCase());
+    if (key === "finance.cregis.payout.enabled") return d1Channel("usdt-switches", "cregis-payout");
+    if (key === "finance.cregis.deposit.policy") return d1Channel("usdt-deposit");
+    if (row.ownerRoute === "/finance/payout-vnd" || key === "finance.payout.vnd.operator-enabled" || key.startsWith("finance.payout_vnd."))
+      return { href: financeChannelHref("bank-withdraw"), read: "finance_d7_read" };
+    const network = /^withdrawal\.(bep20|erc20|trc20)\.enabled$/.exec(key)?.[1];
+    const withdrawalRow = network ? "withdraw-" + network.toUpperCase()
+      : key.startsWith("withdrawal.network_confirm_fee_usd.") ? "withdraw-fees"
+        : key === "withdrawal.nex_fee_offset_rate" ? "withdraw-offset" : key === "withdrawal.min_usdt" ? "withdraw-minimum" : undefined;
+    return withdrawalRow ? { href: financeChannelHref("usdt-withdraw", withdrawalRow), read: "finance_d5_read" } : undefined;
+  };
+
   const ownerCell = (row: A5RegistryRow) => {
     const name = ownerName(row);
     if (row.canonicalKey === H5_RETIRED_KEY) return <Cell main={<span className="a5-muted">没有修改入口</span>} sub="已停用，值固定为 0" />;
-    const path = row.ownerRoute.split(/[?#]/, 1)[0];
+    const channel = channelTarget(row);
+    const href = channel?.href ?? row.ownerRoute;
+    const path = href.split(/[?#]/, 1)[0];
     if (!findByPath(path)) return <Cell title={name} main={name} sub="这一页还没有上线" />;
-    if (!reach(row.ownerRoute)) return <Cell title={name} main={name} sub="你的账号进不去这一页" />;
+    if (path === "/finance/channels" && !channel || !reach(href, channel?.read))
+      return <Cell title={name} main={name} sub="你的账号进不去这一页" />;
     return (
-      <Cell title={name} main={<Link className="rd-link a5-owner" href={row.ownerRoute} prefetch={false} aria-label={ownerLinkAccessibleName(row)}>{name}</Link>}
+      <Cell title={name} main={<Link className="rd-link a5-owner" href={href} prefetch={false} aria-label={ownerLinkAccessibleName(row)}>{name}</Link>}
         sub={row.canonicalKey === CONTINUITY_RETIRED_KEY ? "去那里只能查看" : undefined} />
     );
   };

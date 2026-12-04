@@ -18,6 +18,9 @@ function isText(value: string | undefined) {
 }
 
 function backendPath(parts: string[]) {
+  if (parts.length === 2 && parts[0] === "channels" && parts[1] === "overview") {
+    return "/api/admin/finance/channels/overview";
+  }
   if (parts.length === 3 && parts[0] === "users" && parts[2] === "avatar"
       && /^[1-9][0-9]{0,18}$/.test(parts[1])) {
     return `/api/admin/finance/users/${parts[1]}/avatar`;
@@ -143,6 +146,9 @@ async function proxy(request: Request, context: RouteContext) {
 
   if (!targetPath) {
     return jsonError(404, "FINANCE_ROUTE_NOT_FOUND");
+  }
+  if (targetPath === "/api/admin/finance/channels/overview" && request.method !== "GET") {
+    return jsonError(405, "FINANCE_CHANNELS_METHOD_NOT_ALLOWED");
   }
   if (targetPath === "/api/admin/finance/withdrawals/address-users" && request.method !== "GET") {
     return jsonError(405, "WITHDRAWAL_ADDRESS_USERS_METHOD_NOT_ALLOWED");

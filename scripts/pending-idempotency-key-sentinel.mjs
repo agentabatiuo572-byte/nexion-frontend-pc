@@ -46,7 +46,7 @@ const MIGRATED = [
   // Order-payment policy and revalidation retain immutable owner/payload/key after unknown outcomes; same-key retry is time bounded.
   "lib/admin/purchase-payment-client.ts",
   // These callers keep durable attempts and release them only after their authoritative readback.
-  "app/components/domain-views/d-tabs/cregis-deposit-policy.tsx",
+  "lib/admin/cregis-deposit-proposals.ts",
   "app/components/domain-views/j-tabs/j1-killswitch.tsx",
   // Phone operations retain original payload/key after expiry for GET-only recovery.
   "lib/admin/phone-replacement-client.ts",
@@ -87,9 +87,9 @@ const MIGRATED = [
   "app/components/domain-views/c-tabs/c1-search.tsx",
   "app/components/domain-views/d-tabs/d2-withdrawals.tsx",
   // D5：收紧结果未知时保留原命令号和原内容，刷新后按原操作重试。
-  "app/components/domain-views/d-tabs/d5-params.tsx",
+  "lib/admin/d5-params-commands.ts",
   // D7 direct saves retain the immutable original values, version, reason and key until success or an explicit release.
-  "app/components/domain-views/d-tabs/d7-payout-vnd.tsx",
+  "lib/admin/d7-payout-vnd-commands.ts",
   "app/components/domain-views/l-tabs/l1-kpi.tsx",
   "app/components/domain-views/d-tabs/d3-treasury.tsx",
   // D6 汇率整组写入：结果未知时保留原值、版本号、理由和命令号，刷新后只能原样重试。
