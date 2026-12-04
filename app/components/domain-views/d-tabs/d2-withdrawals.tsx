@@ -1602,10 +1602,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setDetailError("");
     try {
       const latest = await fetchD2WithdrawalDetail(row.withdrawalNo);
-      const bank = latest.chain === "BANK-VND" ? await fetchD2BankPayout(row.withdrawalNo) : null;
-      const cregis = isCregisWithdrawal(latest) ? await fetchD2CregisPayout(row.withdrawalNo) : null;
       if (seq !== detailRequestSeq.current) return null;
       setDetail(latest);
+      // 主单回读用于冲突确认。渠道读失败时保留主单，沿用渠道区的不可用状态。
+      const bank = latest.chain === "BANK-VND" ? await fetchD2BankPayout(row.withdrawalNo).catch(() => null) : null;
+      const cregis = isCregisWithdrawal(latest) ? await fetchD2CregisPayout(row.withdrawalNo).catch(() => null) : null;
+      if (seq !== detailRequestSeq.current) return null;
       setBankDetail(bank);
       setCregisDetail(cregis);
       return latest;
@@ -2003,6 +2005,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const shownCloseActions = (row: D2Withdrawal) => closeCandidates(row).filter(canUseCloseAction);
   const pendingChannelRecovery = (withdrawalNo: string) =>
     pendingCommands.some(record => isChannelRecovery(record.kind) && record.nos.includes(withdrawalNo));
+  const channelDetailMissing = detail && (detail.chain === "BANK-VND" ? !bankDetail : isCregisWithdrawal(detail) && !cregisDetail);
 
   /** 现在不能做的原因，写给人看（OP-126）。没有权限的动作不走这里，直接隐藏（OP-124）。 */
   function blockedReason(row: D2Withdrawal, action?: D2ReviewAction) {
@@ -2021,7 +2024,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   function detailBlockedReason(row: D2Withdrawal, action?: D2ReviewAction) {
     if (detailLoading) return "正在加载详情";
-    if (detailError) return "为避免按旧数据操作，已暂停处理";
+    if (detailError || channelDetailMissing) return "为避免按旧数据操作，已暂停处理";
     const blocked = blockedReason(row, action);
     if (blocked) return blocked;
     if (action === "APPROVE" && row.chain === "BANK-VND" && bankDetail?.beneficiaryEligibility?.canWithdraw !== true) return BANK_BLOCK;
@@ -2175,6 +2178,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const refundHold = !shown || !failed ? undefined
     : detailLoading ? "正在加载，加载完再看怎么处理。"
     : detailError ? "最新状态没读到，重试成功后再看怎么处理。"
+    : channelDetailMissing ? "打款信息正在加载或暂时无法获取，加载成功后再处理。"
     : pendingNos.has(shown.withdrawalNo) ? pendingChannelRecovery(shown.withdrawalNo)
       ? "有结果未知的操作，先到页面上方查看待确认操作。" : "有结果未知的操作，先到页面上方「查询原操作」。"
     : loading ? "正在加载，加载完再看怎么处理。"
