@@ -822,7 +822,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           <Fact k={targeted ? "邀请奖励" : "每位邀请人"}>{amounts.inviter}</Fact>
           {!targeted && value && <Fact k="这一批最多发出">金额无法预估，{SETTLEMENT_INTERVAL_AMOUNT}</Fact>}
         </>}
-        {!checked && <Fact k="会冻结的"><KeepText text="这次结新人礼时，注册时「新人礼首购解冻」开着的才先冻结。已有首笔实付订单且满足原解冻条件的，本次解冻；尚未首购的，首笔实付后还要满足原解冻条件。" phrases={["「新人礼首购解冻」", "还要满足原解冻条件"]} /></Fact>}
+        {!checked && <Fact k="会冻结的"><KeepText text="这次结新人礼时，注册时「新人礼首购解冻」开着的才先冻结" phrases={["「新人礼首购解冻」"]} /><Explain label="冻结后什么时候解冻" content="已有首笔实付订单且满足原解冻条件的，本次解冻；尚未首购的，首笔实付后还要满足原解冻条件。" /></Fact>}
         {/* 按这次实际会发生的写（复核 R03）：会冻结的新人礼先冻结；邀请奖励是 0 只记结算；金额只能按生效区间说时用条件句；正额直接入账的照旧。 */}
         {/* 每一笔按它实际会发生的写（复核 R03、N01、N02）：只有正额的一笔才说平台出钱、记账；冻结的先不进钱包，已有首单的批准时满足原条件直接解冻；0 只记结算；金额只能按生效区间说时用条件句。 */}
         {/* 复核表 B、C：指定新人逐笔拼成几句；批量和没有分笔资格的原申请用通用句；只解冻按原礼包。 */}
@@ -1100,7 +1100,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   // 最近一轮被覆盖率拦下才算暂停；奖励停用的那一轮看现在的奖励开关，不看历史。
   const coveragePause = data.enabled && autoOn && autoRun?.status === "BLOCKED" && autoRun.reason !== "REFERRAL_REWARD_DISABLED" ? autoRun.reason : undefined;
   const coverageHref = reach("/overview/dual-ledger");
-  const manualHint = canSettle ? canWrite ? "点「结算」里的「批量结算」提交审批，或开启自动结算。" : `点「结算」里的「批量结算」提交审批，${APPROVER}批准后才发。` : "结算要由有邀请奖励结算权限的同事发起。";
+  const manualHint = canSettle ? canWrite ? "点「结算」里的「批量结算」提交审批，或开启自动结算。" : `点「结算」里的「批量结算」提交审批，${APPROVER}批准后才结算。` : "结算要由有邀请奖励结算权限的同事发起。";
   const delays = [data.params["newcomer.delayHours"], data.params["inviter.delayHours"]];
   // 按两笔的到账时效写，不写合计（B225 §7）。
   // 这句只在自动结算开着、奖励启用时出现（视觉 F18、代码审查 F09）。
