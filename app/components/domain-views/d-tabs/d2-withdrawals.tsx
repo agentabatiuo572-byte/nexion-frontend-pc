@@ -325,7 +325,12 @@ function listedRiskHits(row: D2Withdrawal) {
   const reasons = riskReasons(row);
   const route = (row.k3RiskRoute ?? "").toLowerCase();
   const routeText = `风险规则：${routeLabel(row.k3RiskRoute)}`;
-  return ["pass", "fast-pass"].includes(route) && reasons.every((reason) => reason === routeText) ? null : reasons;
+  if (["pass", "fast-pass"].includes(route) && reasons.every((reason) => reason === routeText)) return null;
+  // 没有可读的风险原因时「风险」一行退回命中记录，这里也按命中记录一条一条列，条数和那一行一致。
+  const others = reasons.filter((reason) => reason !== routeText);
+  if (others.length && !others.some((reason) => reason.includes("未知"))) return reasons;
+  const hits = (row.hitRules ?? "").split(", ").map((entry) => entry.trim()).filter(Boolean).map((entry) => ruleSummary(entry));
+  return hits.length ? [...reasons.filter((reason) => !reason.includes("未知")), ...hits] : reasons;
 }
 
 const REJECT_REASON_LABELS: Record<string, string> = { RISK_HIT: "触发风控规则", ADDRESS_RISK: "地址风险", DATA_MISMATCH: "资料不符", USER_CANCELLED: "用户申诉撤回", OTHER: "其他" };
