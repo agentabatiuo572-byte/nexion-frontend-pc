@@ -782,7 +782,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   }
   const invalidateFund = useCallback((status: number) => {
     if (status === 409) {
-      setRestoreNotice("统计已变化，正在重新读取汇总和明细第一页。");
+      setRestoreNotice("统计已变化，正在重新查询汇总和明细第一页。");
       setData(null);
       setPersonalPeriod(null);
       setPersonalPeriodRetry(n => n + 1);

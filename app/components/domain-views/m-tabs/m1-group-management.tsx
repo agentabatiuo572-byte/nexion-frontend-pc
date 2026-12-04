@@ -194,7 +194,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       if (!live()) return;
       if ([401,403].includes(code) || rejected && code === 404) { revoke(); setError(errorText(cause)); return; }
       if (rejected && code === 409) afterInviteChange();
-      setInviteError(!rejected ? "作废结果未知，原因和原操作已锁定；请查询原操作。" : code === 409 ? "邀请码刚被修改过，已重新读取；原因已保留，请核对后再确认。" : errorText(cause));
+      setInviteError(!rejected ? "作废结果未知，原因和原操作已锁定；请查询原操作。" : code === 409 ? "邀请码刚被修改过，已刷新；原因已保留，请核对后再确认。" : errorText(cause));
     } finally { if (live()) setInviteBusy(false); }
   };
   const checkInviteRevoke = async (record: InviteRevokeRecord) => {
