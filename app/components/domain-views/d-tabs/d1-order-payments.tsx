@@ -401,7 +401,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   const closeoutShown = canReconcile && !!record && refundCloseoutApplies(record);
   // D1-E: B238
   const allPayCloseoutBlock = record?.bankProvider === "ALLPAY"
-    ? "AllPay 付款的单现在不能在这里退款结案，请联系值班人员处理。"
+    ? "这笔的支付商不支持在这里退款结案，请联系值班人员处理。"
     : undefined;
   const closeoutBlock = allPayCloseoutBlock ?? block;
   function closeout() {

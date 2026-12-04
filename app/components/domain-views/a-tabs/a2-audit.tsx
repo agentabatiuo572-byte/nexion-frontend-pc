@@ -161,7 +161,7 @@ const FILTER_PARAMS = ["domain", "operator", "action", "object", "startTime", "e
 type FilterKey = typeof FILTER_PARAMS[number];
 const FILTER_LABEL: Record<Exclude<FilterKey, "domain">, string> = { operator: "操作者", action: "动作", object: "对象", startTime: "开始", endTime: "结束" };
 function auditFilterValue(key: FilterKey, value?: string) {
-  return key === "action" && value === H2_BUY_LIST_ACTION ? A2_ACTION_NAMES[value] : value;
+  return key === "action" && value ? A2_ACTION_NAMES[value] ?? value : value;
 }
 const LOG_PAGE_SIZES = [10, 20, 50] as const;
 

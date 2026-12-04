@@ -1391,7 +1391,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             </Table>
           </Panel>
           <div id="section-related">
-            <Fold title="相关开关" summary={(j1Row ? "提现总开关 " + (j1?.state === "KNOWN" ? (j1.value ? "开" : "关") : overviewSrc.state === "failed" || j1?.state === "READ_FAILED" ? "读取失败" : NA) + " · " : "") + `${deployRows.length} 项部署设置`} explain="部署设置，这里只读。">
+            <Fold title="相关开关" summary={(j1Row ? "提现总开关 " + (j1?.state === "KNOWN" ? (j1.value ? "开" : "关") : overviewSrc.state === "failed" || j1?.state === "READ_FAILED" ? "读取失败" : NA) + " · " : "") + `${deployRows.length + 1} 项部署设置`} explain="部署设置，这里只读。">
               <ConfigList label="相关开关">
                 {j1Row && <ConfigRow name="提现总开关" effect="关掉后不能发起新提现，还没交给打款服务的单暂停；已交出去的照常核对。" value={contextualField(j1, value => <ShownTag value={switchValue(value)} />)}
                   action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined} />}
