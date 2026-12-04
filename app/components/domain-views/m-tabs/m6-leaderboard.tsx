@@ -278,7 +278,7 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）· 每 10 分钟发布一次</span>}
+          {data && <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）<Explain label="数据时间说明" content="系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" /></span>}
           {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
