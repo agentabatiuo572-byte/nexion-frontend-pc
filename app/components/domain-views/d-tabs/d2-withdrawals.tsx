@@ -84,6 +84,7 @@ const CLOSE_EVIDENCE_REFUSALS = new Set([
 ]);
 const BANK_REPLAY_STALE = "BANK_PAYOUT_RECOVERY_STALE";
 const BANK_REPLAY_STALE_NOTE = "原查询不能再重试，请到操作记录与审批核对原操作";
+const CREGIS_CHECK_DENIED = "你的账号没有核对原打款单的权限。请重新登录后核对。";
 /** 读回的状态不能证明原操作的结果；抽屉顶部看这句判断底部是不是已经说过（DT-12）。 */
 const STATE_NOT_RESULT = "状态可能是别人改的，不能当成这次操作的结果。";
 
@@ -296,13 +297,35 @@ function riskReasons(row: D2Withdrawal) {
   return parts.map((part) => part.trim()).filter(Boolean).map(operationalText);
 }
 
-/** 命中规则的白话：优先用风险原因，规则码翻不出来时才退回码本身的翻译。 */
-function hitRulesText(row: D2Withdrawal, omit?: string) {
+/** 命中规则的白话：优先用风险原因，没有可读的原因时用命中记录。 */
+function hitRuleReasonsText(row: D2Withdrawal, omit?: string) {
   const all = riskReasons(row);
   // 判断要点已经写了风险路由，同一句不再写一遍（DT-12）。
   const reasons = all.filter((reason) => reason !== omit);
   if (all.length && !reasons.length) return "无";
   return !reasons.length || reasons.some((reason) => reason.includes("未知")) ? ruleSummary(row.hitRules) : reasons.join("、");
+}
+
+function hitRuleIds(row: D2Withdrawal) {
+  // 命中快照是「规则编号:动作@时间」，旧决策也可能只返回规则编号。
+  return Array.from(new Set((row.hitRules ?? "").split(",").flatMap((entry) => {
+    const id = /^(WR-[A-Z0-9-]+)(?=:|$)/.exec(entry.trim())?.[1];
+    return id ? [id] : [];
+  })));
+}
+
+function hitRulesText(row: D2Withdrawal) {
+  const reasons = hitRuleReasonsText(row);
+  const ids = hitRuleIds(row);
+  return ids.length ? (reasons === "无" ? ids.join("、") : `${reasons} · ${ids.join("、")}`) : reasons;
+}
+
+/** 通过时折叠只显示结论，其余情况按实际列出的风险原因计数。 */
+function listedRiskHits(row: D2Withdrawal) {
+  const reasons = riskReasons(row);
+  const route = (row.k3RiskRoute ?? "").toLowerCase();
+  const routeText = `风险规则：${routeLabel(row.k3RiskRoute)}`;
+  return ["pass", "fast-pass"].includes(route) && reasons.every((reason) => reason === routeText) ? null : reasons;
 }
 
 const REJECT_REASON_LABELS: Record<string, string> = { RISK_HIT: "触发风控规则", ADDRESS_RISK: "地址风险", DATA_MISMATCH: "资料不符", USER_CANCELLED: "用户申诉撤回", OTHER: "其他" };
@@ -1191,10 +1214,6 @@ function shortNo(value: string) {
   return value.length > 24 ? `${value.slice(0, 12)}…${value.slice(-6)}` : value;
 }
 
-function countEntries(value: string | undefined, separator: string) {
-  return value?.trim() ? value.split(separator).filter((item) => item.trim()).length : 0;
-}
-
 export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const { toast } = ctx;
   const session = useAdminAuth((state) => state.session);
@@ -1244,7 +1263,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   /** 待确认条上最近一次读回或重试的结果，只是当下的事实，不影响待确认本身。 */
   const [pendingNotes, setPendingNotes] = useState<Record<string, string>>({});
   const [investigationResults, setInvestigationResults] = useState<Record<string, D2InvestigationOutcome>>({});
-  const failedReviewDrafts = useRef(new Map<string, D2PendingCommand>());
+  const failedReviewDrafts = useRef(new Map<string, Pick<D2PendingCommand, "reason" | "form">>());
   const [closing, setClosing] = useState<D2PendingCommand | null>(null);
   const [settled, setSettled] = useState<FundSettled[]>([]);
   const [closedChannelChecks, setClosedChannelChecks] = useState<Record<string, ClosedChannelCheck>>({});
@@ -1514,6 +1533,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         const moved = cause instanceof DRequestError && (cause.status === 409 || cause.code === 409) && MOVED_STATE_CODES.includes(cause.reasonCode ?? "");
         if (!unknown && !retained) pendingKeys.forget(scope, key);
         syncPending();
+        if (extra.kind === "cregis" && cause instanceof DRequestError
+            && (cause.status === 403 || cause.code === 403) && cause.reasonCode === "ADMIN_FINANCE_AUTH_REQUIRED") {
+          throw new DRequestError(CREGIS_CHECK_DENIED, cause.status, cause.code, "ADMIN_PERMISSION_DENIED");
+        }
         await refresh();
         const open = detailRef.current;
         const channelRefusal = isChannelRecovery(extra.kind) && cause instanceof DRequestError
@@ -1864,13 +1887,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       ] },
       reasonMin: 10, reasonMax: 200, completionCopy: impact,
       statedBrief: { impact, check: "填这笔原来的打款单号，不要新建打款单，理由写清依据或工单号。" },
+      permissionDeniedDetail: CREGIS_CHECK_DENIED,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认核对",
       run: (reason, _newValue, form) => runCregisRecovery(row, String((form as Record<string, unknown> | undefined)?.providerCid ?? "").trim(), reason, OPERATOR(), closed ? row.status : undefined),
     }, row.withdrawalNo);
   };
 
-  const runBankRequery = (row: Pick<D2Withdrawal, "withdrawalNo">, bank: Pick<D2BankPayout, "version">, reason: string, operator = OPERATOR(), fromStatus?: string) => sendCommand(
+  const runBankRequery = (
+    row: Pick<D2Withdrawal, "withdrawalNo">,
+    bank: Pick<D2BankPayout, "version">,
+    reason: string,
+    operator = OPERATOR(),
+    fromStatus?: string,
+    onRefused?: (cause: unknown) => void,
+  ) => sendCommand(
     `bank-requery:${row.withdrawalNo}:${bank.version}`,
     { kind: "bank", label: `查询银行打款结果 · ${row.withdrawalNo}`, nos: [row.withdrawalNo], reason, operator, version: bank.version, fromStatus },
     (key) => requeryD2BankPayout(row.withdrawalNo, bank.version, reason, key),
@@ -1882,12 +1913,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       toast(state === "MANUAL_REVIEW" ? "结果还不明确，继续人工核对；没有重复打款" : "已按打款方的结果处理完成", state === "MANUAL_REVIEW" ? "warn" : "success");
       await Promise.all([refresh(), reopenDetail()]);
     },
+    onRefused,
   );
 
   const confirmBankRequery = (row: D2Withdrawal, bank: D2BankPayout) => {
     const closed = row.status === "REFUNDED";
     const impact = closed ? "向打款方查询原单，提现仍为已退款，资金不变。" : "向打款方查询原单，不会重新打款。";
-    openActionConfirm({ briefKind: "record",
+    const request: ActionConfirmReq = { briefKind: "record",
       action: `查询银行打款结果 · ${row.withdrawalNo}`,
       title: "查询银行打款结果",
       facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
@@ -1896,8 +1928,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       statedBrief: { impact, check: "理由写清依据或工单号，不要写完整银行卡号。" },
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认查询",
-      run: (reason) => runBankRequery(row, bank, reason, OPERATOR(), closed ? row.status : undefined),
-    }, row.withdrawalNo);
+      run: (reason) => runBankRequery(row, bank, reason, OPERATOR(), closed ? row.status : undefined, (cause) => {
+        if (closed && cause instanceof DRequestError && (cause.status === 409 || cause.code === 409)
+            && cause.reasonCode === BANK_REPLAY_STALE) {
+          openActionConfirm({ ...request,
+            blockedReason: "这笔已结束，退款不受影响。银行打款状态刚刚变了，这次没有查。请关闭确认框，在「银行打款」核对最新详情。",
+          }, row.withdrawalNo);
+        }
+      }),
+    };
+    openActionConfirm(request, row.withdrawalNo);
   };
 
   const runDevelopmentSimulation = (withdrawalNo: string, reason: string, operator = OPERATOR()) => sendCommand(
@@ -2108,7 +2148,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             return { cleared: false, latest: latest?.withdrawalNo === record.nos[0] ? latest : null };
           }
         }
-        if (failed && receipt.originalStatus !== "CONFIRMED_REJECTED") failedReviewDrafts.current.set(record.fingerprint, record);
+        if (failed && receipt.originalStatus !== "CONFIRMED_REJECTED") {
+          failedReviewDrafts.current.set(record.fingerprint, { reason: record.reason, form: record.form });
+        }
         pendingKeys.forget(record.fingerprint, record.commandKey);
         syncPending();
         const status = failed && receipt.originalStatus !== "CONFIRMED_REJECTED" ? "FAILED" : receipt.originalStatus;
@@ -2187,7 +2229,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (record.kind === "bank") await runBankRequery({ withdrawalNo: no }, { version: record.version ?? 0 }, record.reason, record.operator, record.fromStatus);
       if (record.kind === "simulate") await runDevelopmentSimulation(no, record.reason, record.operator);
     } catch (cause) {
-      if (isPermissionDenied(cause)) announcePermissionDenied();
+      const denied = isPermissionDenied(cause);
+      const permissionNote = denied && record.kind === "cregis" ? CREGIS_CHECK_DENIED : undefined;
+      if (denied) announcePermissionDenied(permissionNote);
       if (record.kind === "bank" && cause instanceof DRequestError && cause.status === 409 && cause.reasonCode === BANK_REPLAY_STALE) {
         pendingKeys.markReplayRejected(record.fingerprint, record.commandKey, BANK_REPLAY_STALE);
         syncPending();
@@ -2196,7 +2240,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       }
       // 拼错误时去掉它的句号，用「 · 」接（TX-15）。
       const lookup = isChannelRecovery(record.kind) ? "" : "，再查询一次原操作才能决定是否重试";
-      notePending(record, `这次没能确认结果 · ${displayAdminError(cause).replace(/[。.]$/, "")}。记录继续保留${lookup}。`);
+      notePending(record, `这次没能确认结果 · ${(permissionNote ?? displayAdminError(cause)).replace(/[。.]$/, "")}。记录继续保留${lookup}。`);
       if ((record.kind === "review" || record.kind === "batch") && isExplicitRejection(cause)) {
         // 这次拒绝不足以判断原操作。自动查询只核对结果，不授权再重发。
         await checkInvestigation(record, undefined, false).catch(() => undefined);
@@ -2480,7 +2524,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
           : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
   const riskRoute = shown ? `风险规则：${routeLabel(shown.k3RiskRoute)}` : "";
-  const routeHits = shown ? hitRulesText(shown, riskRoute) : "无";
+  const routeHits = shown ? hitRuleReasonsText(shown, riskRoute) : "无";
   // K3 风控冻结、延迟、转人工的原因就是风险规则，「风险」一行已经写了（DT-12）：冻结的「说明」写这个状态的下一步和复查时间，
   // 待审核和延迟的不写「说明」，也不另写新句子。
   const noteRepeatsRisk = shown && !accountFrozen && statusExplain && ["FROZEN", "EXTENDED_HOLD", "DELAYED", "REVIEW_PENDING", "REVIEWING"].includes(shown.status.toUpperCase())
@@ -2494,7 +2538,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
     { label: "收款", value: payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
-    { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)}，${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits])].join(" · ") },
+    { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)}，${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
     ...(plainPending || delayedRepeat ? [] : [{ label: "说明", state: (orphaned || accountFrozen || lateConflict) && !blockText ? "warn" as const : undefined, value: stateNote,
       reason: lateConflict ? `钱已退回用户余额，这条结果没有再动钱 · 核对见下方「${lateArea}」` : accountFrozen ? `随账户冻结 · ${FROZEN_SOURCE_LABEL[shown.frozenSource ?? ""] ?? "来源没能确认"}` : holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
     // 不能结束的原因常显，不论还有没有别的按钮（OP-149、DP-03）。
@@ -2507,13 +2551,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const auditEntries = auditTrailEntries(shown?.auditTrail);
   // B171 之前的旧记录只有「MM-DD HH:mm」（北京时间），时区写在折叠摘要；新记录是完整时刻，时间线自己标一次业务时区（TX-25、TX-26）。
   const legacyAuditTimes = auditEntries.some(entry => entry.atLabel);
-  const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
-  // 折叠摘要的条数和展开列出的条数一致；没有可列的原因时才按规则码计数。
-  const ruleCount = riskHits.length || (shown ? countEntries(shown.hitRules, ",") : 0);
+  const riskHitReasons = shown ? listedRiskHits(shown) : [];
+  const riskHits = riskHitReasons?.map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) ?? [];
+  const ruleCount = riskHits.length;
   // 「风险」一行已经写了路由和命中的规则：折叠里没有那一行之外的规则时不自动展开、不标色，有别的才默认展开（PG-53、DT-12）。
   // 风险规则结果是「通过」的单没有要处理的规则：摘要写「通过」，不写「命中」，不用告警色（DT-13）。
   const riskRowTexts = [riskRoute, ...routeHits.split("、")];
-  const riskPassed = shown ? ["pass", "fast-pass"].includes((shown.k3RiskRoute ?? "").toLowerCase()) && riskHits.every(hit => hit.value === riskRoute) : false;
+  const riskPassed = riskHitReasons === null;
   const riskFoldAlert = !riskPassed && riskHits.some(hit => !riskRowTexts.includes(String(hit.value)));
   const riskFoldSummary = riskPassed ? routeLabel(shown?.k3RiskRoute) : ruleCount ? `${ruleCount} 条命中` : "没有命中";
 
@@ -2768,7 +2812,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     const [mainAction, ...moreActions] = allowedActions(row);
                     const tone = routingPriorityTone(row);
                     const riskLabel = `${routingPriorityLabel(row)} · 风险分 ${row.riskScore ?? "—"}`;
-                    const hitCount = countEntries(row.hitRules, ",");
+                    const hitCount = listedRiskHits(row)?.length ?? 0;
                     const reviewBasis = `风险规则：${routeLabel(row.k3RiskRoute)} · ${hitCount ? `${hitCount} 条命中` : "无"}`;
                     // 冻结、延迟的原因只是风险规则时，风险列第二行已经写了，状态列不再写一遍（DT-12）；悬停仍是全文。
                     const lifecycle = lifecycleSummary(row);

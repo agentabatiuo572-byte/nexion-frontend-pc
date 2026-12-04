@@ -181,6 +181,7 @@ const MIGRATED = [
  * key = `<相对路径>#<标识符>`(**不写行号**:并发改动会漂移)。
  */
 const KNOWN = {
+  "app/components/domain-views/d-tabs/d2-withdrawals.tsx#failedReviewDrafts": { verdict: "not-idempotency", reason: "查到原操作失败后仅回填新确认的理由与表单，原命令与恢复由 pendingKeys 管理" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#refusedPayoutReasons": { verdict: "not-idempotency", reason: "发放审批明确拒绝后供再次确认的理由草稿，原决定仍由 a2Commands 保存" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#e1CoverageRefusalReasons": { verdict: "not-idempotency", reason: "覆盖率明确拒绝后供核查的理由草稿，原决定仍由 a2Commands 保存" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#decisionRetryRefusals": { verdict: "not-idempotency", reason: "按已有编号缓存重试拒绝提示，原决定仍由 a2Commands 保存" },

@@ -86,6 +86,7 @@ export function DDomainView({ meta }: { meta: DomainViewMeta }) {
           confirmTone={mc.confirmTone}
           coverageLead={mc.coverageLead}
           reasonPlaceholder={mc.reasonPlaceholder}
+          permissionDeniedDetail={mc.permissionDeniedDetail}
           onBusinessSelectionChange={mc.onBusinessSelectionChange}
           onClose={() => { mc.onDismiss?.(); setActionConfirm(null); }}
           onConfirm={async (reason, newValue, businessValue) => {
