@@ -140,7 +140,7 @@ function ManualCreditCoverage({ order }: { order: D1BankOrder }) {
           : coverage.status === "current-only" && now !== null ? `${pct(now)}，后台还没给入账后的估算`
             : coverage.status === "forbidden" ? "没有查看兑付覆盖率的权限"
               : coverage.status === "unavailable" ? "暂时读不到：资产估值不可靠"
-                : <>读取失败 · <InlineRetry label="重新读取" retrying={retrying} onRetry={() => { setRetrying(true); setAttempt(value => value + 1); }} /></>}
+                : <>读取失败 · <InlineRetry label="重试" retrying={retrying} onRetry={() => { setRetrying(true); setAttempt(value => value + 1); }} /></>}
     </Fact>
   );
 }

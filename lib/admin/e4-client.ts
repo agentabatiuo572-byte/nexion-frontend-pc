@@ -297,7 +297,7 @@ export async function fetchE4OrderDetail(orderId: string): Promise<E4OrderDetail
   // 成功响应中的运行态也可能未知，不能用金额解析的旧默认值 0 掩盖它。
   let refundImpact: E4RefundImpact | null = null;
   if (detail.refundImpact != null) {
-    const invalid = () => { throw new Error("退款任务影响数据不完整，请重新读取订单详情。"); };
+    const invalid = () => { throw new Error("退款任务影响数据不完整，请重试。"); };
     const object = (value: unknown): Record<string, unknown> => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
       return value as Record<string, unknown>;
