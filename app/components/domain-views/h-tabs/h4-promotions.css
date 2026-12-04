@@ -143,13 +143,15 @@
 .h4-page .filter:not(.h4-legacy *) .h4-field { width: 200px; }
 .h4-page .input-error:not(.h4-legacy *) { color: var(--rd-warn); }
 .h4-page .rank-options:not(.h4-legacy *), .h4-page .beneficiaries:not(.h4-legacy *) { display: flex; flex-wrap: wrap; gap: 8px 16px; }
-.h4-page .inline-setting:not(.h4-legacy *), .h4-page .extra-settings:not(.h4-legacy *) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 /* 打开设置弹窗的入口放在它管的字段或当前值旁边（CP-28）：字段占满，按钮跟在右边、和输入框底边对齐。 */
 .h4-page .h4-field-action:not(.h4-legacy *) { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
 .h4-page .h4-field-action:not(.h4-legacy *) > .h4-field { flex: 1 1 auto; min-width: 0; }
 .h4-page .h4-value-action:not(.h4-legacy *) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 12px 0; }
 .h4-page .h4-value-action:not(.h4-legacy *) > .rd-facts { flex: 0 1 auto; min-width: 0; }
 .h4-page :is(.h4-field-action, .h4-value-action):not(.h4-legacy *) > .rd-btn { flex: none; }
+/* 上限名称和弹窗里的字段同名，最长「直接邀请人活动参与上限」，名称列放得下一行。 */
+.h4-page .h4-limit-facts:not(.h4-legacy *) .rd-fact { grid-template-columns: 160px minmax(0, 1fr); }
+.h4-page .h4-stack:not(.h4-legacy *) { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .h4-page .evidence-choice:not(.h4-legacy *) { display: flex; gap: 8px; align-items: center; }
 .h4-page .tabs:not(.h4-legacy *) { display: flex; gap: 4px; flex-wrap: wrap; }
 .h4-page .tabs:not(.h4-legacy *) button { padding: 4px 12px; border: 1px solid var(--rd-line); border-radius: var(--rd-radius-control); background: none; color: var(--rd-text-2); font: inherit; cursor: pointer; }
@@ -160,7 +162,7 @@
 /* 弹窗和抽屉里的旧子页面内容（弹窗渲染在页面外，用 .h4-dialog-body 限定） */
 .h4-dialog-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .h4-dialog-body .grid2, .h4-dialog-body .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; align-items: start; }
-.h4-dialog-body .actions, .h4-dialog-body .inline-setting, .h4-dialog-body .extra-settings { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.h4-dialog-body .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .h4-dialog-body .help, .h4-dialog-body .muted { margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-dialog-body .form-section { border: 0; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--rd-line); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .h4-dialog-body .form-section > legend, .h4-dialog-body .form-section > h3 { padding: 0; margin: 0 0 4px; font-size: var(--rd-text-section); font-weight: var(--rd-weight-semibold); }
