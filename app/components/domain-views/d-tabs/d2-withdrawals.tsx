@@ -149,8 +149,11 @@ const FAILURE_REASON_LABELS: Record<string, string> = {
   CREGIS_AUDIT_CANCELLED: "Cregis 审核已取消，这笔没有打出",
   REORG_INVESTIGATING: "充值疑似被链上回滚，账户冻结调查中",
   PROVIDER_CONFLICT_HOLD: "充值记录和 Cregis 对不上，账户冻结核查中",
-  "K1 cluster freeze": "关联账户群组冻结（K1）",
+  "K1 cluster freeze": "关联账户群组冻结",
   "scheduled-review-due": "复查时间已到，转人工审核",
+  ALLPAY_PAYOUT_REJECTED: "银行打款通道拒绝了这笔打款",
+  ALLPAY_PAYOUT_FAILED: "银行打款通道打款失败",
+  H1_COMPLIANCE_REVIEW_REQUIRED: "按当期合规要求，需人工审核",
 };
 
 const OPERATION_TEXT_LABELS: Record<string, string> = {
@@ -173,10 +176,6 @@ const OPERATION_TEXT_LABELS: Record<string, string> = {
   UNFREEZE: "解冻",
   FREEZE: "冻结",
   REFUND: "退款",
-  "K3_ROUTE:pass": "风险规则：通过",
-  "K3_ROUTE:delay": "风险规则：延迟复查",
-  "K3_ROUTE:manual": "风险规则：人工复核",
-  "K3_ROUTE:freeze": "风险规则：冻结核实",
   "withdraw.submitted": "提现已提交",
   "withdraw.review_due": "到期转人工复核",
   "withdraw.approved": "提现已放行",
@@ -199,11 +198,16 @@ function operationalText(value?: string) {
   if (FAILURE_REASON_LABELS[raw]) return FAILURE_REASON_LABELS[raw];
   if (ADMIN_ERROR_MESSAGES[raw]) return ADMIN_ERROR_MESSAGES[raw];
   let result = raw.replace(/(^|;)(K4_MANUAL|K4_HIGH_PRIORITY|K4_ESCALATED):(\d+)(?=;|$)/g,
-    (_, separator: string, code: string, score: string) => `${separator}${({
+    (_, separator: string, code: string, score: string) => `${separator && "；"}${({
       K4_MANUAL: "风险分需要人工审核",
       K4_HIGH_PRIORITY: "风险分偏高，需优先人工审核",
       K4_ESCALATED: "风险分很高，需加强人工审核",
     } as Record<string, string>)[code]}（评分 ${score}）`);
+  // 风险路由 K3_ROUTE:{动作}:{规则号} 和旧命中文本「…规则命中:{条件} -> {动作}」只写动作，规则号留在原始记录（TX-05）。
+  result = result.replace(/(^|[^A-Za-z0-9_])K3_ROUTE:(pass|delay|manual|freeze)(?::[A-Za-z0-9_-]+)?(?![A-Za-z0-9_])/g,
+    (_, separator: string, action: string) => `${separator === ";" ? "；" : separator}风险规则：${routeLabel(action)}`);
+  result = result.replace(/规则命中:(.+?) -> (pass|delay|manual|freeze)(?![A-Za-z0-9_])/g,
+    (_, condition: string, action: string) => `规则命中${/^[A-Z]{1,4}-[A-Z0-9-]+$/.test(condition) ? "" : `：${condition}`} → ${routeLabel(action)}`);
   // 只换完整的码：CREGIS_SIGN_REJECTED 里的 REJECT 不是「拒绝」。
   result = result.replace(OPERATION_CODE_PATTERN, (_, separator: string, code: string) => `${separator}${OPERATION_CODE_LABELS[code]}`);
   if (result === raw && /^[A-Z0-9_.:-]+$/i.test(raw)) {
@@ -233,9 +237,11 @@ function hitRulesText(row: D2Withdrawal) {
 
 const REJECT_REASON_LABELS: Record<string, string> = { RISK_HIT: "触发风控规则", ADDRESS_RISK: "地址风险", DATA_MISMATCH: "资料不符", USER_CANCELLED: "用户申诉撤回", OTHER: "其他" };
 
-/** 后端把审核表单拼在说明后面：{说明} | code=… | period=… | owner=…。运营看白话，原始串放第三层。 */
+/** 后端把审核表单拼在说明后面：{说明} | code=… | period=… | owner=…。说明是运营原话，原样显示，只翻后面的系统字段（TX-06）；
+ * 没有这些字段的整串原因分不出是系统码还是原话，照旧过字典。原始串放第三层。 */
 function reviewNoteText(value?: string, omitPeriod = false) {
   const [note, ...fields] = (value ?? "").split(" | ");
+  if (!fields.length || !fields.every((field) => /^(code|holdDays|period|owner|reviewAt)=/.test(field))) return operationalText(value);
   const facts = fields.flatMap((field) => {
     const separator = field.indexOf("=");
     const key = field.slice(0, separator), fact = field.slice(separator + 1);
@@ -245,7 +251,7 @@ function reviewNoteText(value?: string, omitPeriod = false) {
     if (key === "owner") return [`责任人：${fact}`];
     return [];
   });
-  return [note, ...facts].join("；");
+  return [note.trim(), ...facts].filter(Boolean).join("；") || "—";
 }
 
 const INDEFINITE_FREEZE = "INDEFINITE";
@@ -258,7 +264,7 @@ function isIndefinitelyFrozen(row: D2Withdrawal): boolean {
 function lifecycleSummary(row: D2Withdrawal) {
   if (erc20ConfirmationLost(row)) return "链上确认已丢失，资金保持冻结并继续占用提现额度，禁止退款，需核对链上结果。";
   const indefinite = isIndefinitelyFrozen(row);
-  const reason = operationalText(reviewNoteText(row.failureReason, indefinite));
+  const reason = reviewNoteText(row.failureReason, indefinite);
   if (indefinite) {
     return reason === "—" ? INDEFINITE_FREEZE_LABEL : `${INDEFINITE_FREEZE_LABEL} · ${reason}`;
   }
@@ -357,7 +363,8 @@ const STATUS_EXPLAIN: Record<string, string> = {
   CONFIRMED: "钱已到账，这笔已结束。",
   REVIEW_REJECTED: "审核已拒绝。确认钱没有打出去后手动退款。",
   ADDRESS_INVALID: "收款地址无效。确认钱没有打出去后手动退款。",
-  TX_FAILED: "打款失败。打款方（Cregis、银行）退回的单，系统已把钱自动退回用户余额；其他单确认钱没有打出去后手动退款。",
+  FAILED: "打款失败。钱有没有退回用户余额，以这笔的说明为准。",
+  TX_FAILED: "打款失败。钱有没有退回用户余额，以这笔的说明为准。",
   TX_ORPHANED: "打款结果不明，要人工核对。不要重新放行。",
   REFUNDED: "钱已退回用户余额，这笔已结束。",
 };
@@ -1849,7 +1856,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 没有特别原因时只有状态名，和抽屉头重复，写全这个状态的下一步。
   const statusExplain = shown ? STATUS_EXPLAIN[shown.status.toUpperCase()] : undefined;
   const plainStatus = lifecycleNote === statusExplain?.split("。")[0];
-  const stateNote = !shown ? "" : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给 HDPay，按 HDPay 查到的结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
+  // 打款失败：主位写这笔为什么失败，下一句写钱的去向。有证据才说已退回（Cregis 确认失败的同一事务里退款，银行看结算凭证），
+  // 页面给出「手动退款」的才让人退，其余只指到核对区，不凭状态码下结论（F01、F02）。
+  const failed = shown ? ["FAILED", "TX_FAILED"].includes(shown.status.toUpperCase()) : false;
+  const cregisFailed = detailProvider && cregisDetail?.withdrawalNo === shown?.withdrawalNo && cregisDetail?.state === "FAILED";
+  const failedNote = !shown || !failed ? undefined
+    : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
+      : actionCandidates(shown, cregisDetail).includes("REFUND") ? "确认钱没有打出去后手动退款。"
+        : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
+          : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
+  const stateNote = !shown ? "" : failed ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给 HDPay，按 HDPay 查到的结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
   // 待审核又没有特别原因时那句是套话，不占判断要点。
   const plainPending = shown ? isReviewPending(shown.status) && plainStatus : false;
   const judgment: JudgmentRow[] = shown ? [
@@ -1857,7 +1873,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
     { label: "收款", value: payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)}，${k4RiskText(shown)}`, reason: [`风险规则：${routeLabel(shown.k3RiskRoute)}`, ...(hitRulesText(shown) === "无" ? [] : [hitRulesText(shown)])].join(" · ") },
-    ...(plainPending ? [] : [{ label: "说明", state: orphaned ? "warn" as const : undefined, value: stateNote, reason: holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : orphaned && !plainStatus ? lifecycleNote : undefined }]),
+    ...(plainPending ? [] : [{ label: "说明", state: orphaned ? "warn" as const : undefined, value: stateNote, reason: holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
     ...(detailActions.includes("APPROVE") ? [{ label: "兑付覆盖率", state: !canReadD5 || !d5 ? "warn" as const : coverageBelow ? "danger" as const : undefined, value: !canReadD5 ? "无权限" : d5 ? `${fmtPct(d5.coverageRatio)}，红线 ${fmtConfigPct(d5.redlinePct)}` : "读取失败" }] : []),
     ...(gateClosedHere ? [{ label: "提现开关", state: "warn" as const, value: "已关停" }] : []),
   ] : [];
@@ -2096,7 +2112,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       onFilterUser={(user) => { setAddressOpen(false); setFilteredUser(user); resetFilters("all", user.userId); }} />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
-      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
+      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && !scoped && <Decision note={decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND") : undefined}
@@ -2128,10 +2144,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               <Fact k="冻结的提现金额">{["PROCESSING", "SENT", "TX_ORPHANED"].includes(cregisDetail.state)
                 ? "继续冻结，等待打款结果；不要重新打款或手动退款"
                 : cregisDetail.state === "CONFIRMED" ? "已到账，已结算"
+                  : cregisDetail.state === "FAILED" ? "已退回用户余额，可在账单里核对"
                   : "按正常提现流程结算，可在账单里核对"}</Fact>
-              <Notice tone="progress">{cregisDetail.canRecover
+              {/* 到账和确认失败都是终态，不再跟进（DT-13）。 */}
+              {!["CONFIRMED", "FAILED"].includes(cregisDetail.state) && <Notice tone="progress">{cregisDetail.canRecover
                 ? "查到打款单号后点「核对 Cregis 打款单」，不会重新打款。"
-                : "系统会继续跟进打款结果；结果不明时请核对，不要重新放行或退款。"}</Notice>
+                : "系统会继续跟进打款结果；结果不明时请核对，不要重新放行或退款。"}</Notice>}
             </>}
           </Facts> : <Notice tone="warn">打款信息正在加载或暂时无法获取，加载成功后再处理。</Notice>}
         </Fold>}
