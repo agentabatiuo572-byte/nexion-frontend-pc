@@ -73,7 +73,7 @@ export async function executeG7DirectCommand<T>(paramKey: string, input: G7Direc
   const epoch = auth.authEpoch;
   if (!auth.isAuthenticated || auth.logoutPending || !adminId) throw new Error("请重新登录后核对原操作。");
   let original = listG7DirectCommands(adminId).find(record => record.paramKey === paramKey);
-  if (saved && original?.commandKey !== saved.commandKey) throw new Error("原操作已结束，请重新读取当前状态。");
+  if (saved && original?.commandKey !== saved.commandKey) throw new Error("原操作已结束，请刷新当前状态。");
   const body = JSON.stringify(input);
   if (original && !saved && original.body !== body) {
     throw new A2OutcomeUncertainError("这一项有结果未知的原操作，请核对或按原操作重试，不能改值或理由。", original.commandKey);

@@ -190,7 +190,7 @@ export function F4Ops({ ctx, onOpenCommissions }: { ctx: FViewCtx; onOpenCommiss
         const fresh = current.f4Snapshot;
         if (materialAction && application) {
           try { fresh.material = await fetchF4AmbassadorMaterials(application.id); }
-          catch { ctx.toast("材料加载失败，请重新读取。"); return; }
+          catch { ctx.toast("材料加载失败，请重试。"); return; }
           if (snapshot.action === "approve" && (fresh.material.materialRevision !== snapshot.material?.materialRevision || !fresh.material.canProposeApproval)) {
             ctx.toast("材料版本已变化，请打开申请核对。"); return;
           }

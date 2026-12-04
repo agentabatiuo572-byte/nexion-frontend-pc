@@ -38,7 +38,7 @@ export function FReleaseButton({ label, onRelease, toast }: { label: ReactNode; 
 /** 查询原操作查到的审批单已经结束：轻提示写状态和后果（和设备域原申请同一组说法）。 */
 export function fProposalEndText(status: "approved" | "rejected" | "withdrawn" | "expired") {
   return {
-    approved: "原审批单已批准：批准后按原内容执行；结果以重新读取的当前值为准。",
+    approved: "原审批单已批准：批准后按原内容执行；结果以刷新后的当前值为准。",
     rejected: "原审批单已驳回：原内容没有生效；需要时重新提交。",
     withdrawn: "原审批单已撤回：原内容没有生效。",
     expired: "原审批单已过期：过期没人处理，原内容没有生效；需要时重新提交。",

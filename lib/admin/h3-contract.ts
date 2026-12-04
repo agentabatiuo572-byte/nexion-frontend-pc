@@ -26,7 +26,7 @@ export type H3PendingMissionCreation = {
 };
 
 export const H3_PRODUCT_DETAIL_ROUTE_PREFIX = "/pages/store/detail?id=";
-export const H3_PRODUCT_TARGETS_READ_FAILURE = "商品候选读取失败，请重新读取。";
+export const H3_PRODUCT_TARGETS_READ_FAILURE = "商品候选读取失败，请重试。";
 
 export type H3ProductActionTarget = {
   productNo: string;

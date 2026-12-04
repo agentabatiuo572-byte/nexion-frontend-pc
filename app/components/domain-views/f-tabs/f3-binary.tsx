@@ -335,7 +335,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
   const configBlocked = (key: string) => {
     const slot = key === F3_BATCH_SLOT ? key : f3ConfigSlot(key);
     if (configProposals.some(row => row.fingerprint === slot)) return undefined;
-    if (ctx.f3Loading || ctx.f3Error || !cfg) return "团队平衡奖励读取失败，请重新读取后再操作。";
+    if (ctx.f3Loading || ctx.f3Error || !cfg) return "团队平衡奖励读取失败，请重试后再操作。";
     const targets = key === F3_BATCH_SLOT ? ["F.binary.settlePeriod", "F.binary.residualPolicy"] : [key];
     const permissionIssue = key === F3_BATCH_SLOT ? fBatchIssueText(targets, useAdminAuth.getState().session?.authorities ?? []) : undefined;
     if (permissionIssue) return permissionIssue;

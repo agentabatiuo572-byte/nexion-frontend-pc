@@ -183,7 +183,7 @@ export function eReadError(failure: unknown) {
 
 /** Final status of an approval request, worded for the object it changed. */
 export const PROPOSAL_END: Record<string, { tag: string; tone: StateTone; text: string }> = {
-  approved: { tag: "已批准", tone: "done", text: "批准后按原内容执行；结果以重新读取的当前值为准。" },
+  approved: { tag: "已批准", tone: "done", text: "批准后按原内容执行；结果以刷新后的当前值为准。" },
   rejected: { tag: "已驳回", tone: "neutral", text: "原内容没有生效；需要时重新提交。" },
   withdrawn: { tag: "已撤回", tone: "neutral", text: "原内容没有生效。" },
   expired: { tag: "已过期", tone: "neutral", text: "过期没人处理，原内容没有生效；需要时重新提交。" },

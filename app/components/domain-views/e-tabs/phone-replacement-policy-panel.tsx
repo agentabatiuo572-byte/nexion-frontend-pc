@@ -131,7 +131,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
                     setReceipt(null);
                     setConfirm(null);
                 }
-                setError(failure instanceof Error ? displayAdminReadError(failure) : "手机策略暂不可用，请重新读取。");
+                setError(failure instanceof Error ? displayAdminReadError(failure) : "手机策略暂不可用，请重试。");
             }
         }
         finally {
@@ -211,7 +211,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
                     setReceipt(null);
                 }
                 // 结果未知时提示条已经说明，这里不再另写一句；被拒时写原因。
-                setError(isA2OutcomeUncertainError(failure) ? "" : (record(failure) ? phoneConflictMessage(failure.details) : null) ?? (failure instanceof Error ? `${displayAdminError(failure)} 草稿已保留。` : "审批提案被拒绝，请重新读取配置并核对权限、理由及版本。草稿已保留。"));
+                setError(isA2OutcomeUncertainError(failure) ? "" : (record(failure) ? phoneConflictMessage(failure.details) : null) ?? (failure instanceof Error ? `${displayAdminError(failure)} 草稿已保留。` : "审批提案被拒绝，请刷新配置并核对权限、理由及版本。草稿已保留。"));
             }
             throw failure;
         }
@@ -377,7 +377,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
       {error&&policy&&!pending&&!inDrawer&&<Notice tone="warn">{error}</Notice>}{message&&!denied&&!pending&&<Notice tone="neutral">{message}</Notice>}
       {denied?<BlockState state="denied" title="当前没有查看原结果的权限，内容已隐藏"/>:<>
         {loading?<BlockState state="loading" title="正在加载手机策略…"/>:!policy?configReadFailed?<BlockState state="empty" title="等设备配置读取成功后可用"/>:<BlockState state="error" title="策略加载失败，暂不可提交" detail={error} onRetry={()=>void refresh(true)}/>:<>
-          {!policy.available&&<Notice tone="warn">策略不完整。有效版本存在时，可填齐四项后提交修复；没有版本时请先重新读取。</Notice>}
+          {!policy.available&&<Notice tone="warn">策略不完整。有效版本存在时，可填齐四项后提交修复；没有版本时请先刷新。</Notice>}
           <ConfigList label="手机换机当前规则"><ConfigRow name="允许更换绑定手机" what="是否允许后续更换绑定手机" when="四项批准后同时生效" value={policy.allowReplacement==null?"未配置":policy.allowReplacement?"开启":"关闭"}/><ConfigRow name="换机最短间隔" value={policy.minReplacementIntervalDays==null?"未配置":`${policy.minReplacementIntervalDays} 天`} note="0 表示不限间隔"/><ConfigRow name="换机统计窗口" value={policy.replacementWindowDays==null?"未配置":`${policy.replacementWindowDays} 天`}/><ConfigRow name="窗口内换机上限" value={policy.maxReplacementsInWindow==null?"未配置":`${policy.maxReplacementsInWindow} 次`}/></ConfigList>
         </>}
         {editor&&policy&&<Drawer open title="修改手机换机规则" icon={ArrowRightLeft} busy={busy} onClose={leave.askClose} onPointerDownOutside={leave.keepDraftForLeaveLink} footer={<Decision primary={<Button variant="primary" disabledReason={previewBlock} onClick={() => preview()}>预览并确认策略变更</Button>} others={<Button onClick={leave.askClose}>取消</Button>}/> }>
@@ -389,7 +389,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
           <Check label="允许更换绑定手机" checked={allow} disabled={blocked} onChange={e=>setAllow(e.target.checked)}/><div className="e6-form-grid">{["换机最短间隔","换机统计窗口","窗口内换机上限"].map((label,i)=><Field key={label} label={label.split("（")[0]} help={i===0?"非负整数天，0 表示不限间隔":i===1?"1–365 整数天":"1–100 整数次"} error={draftError&&(!/^\d+$/.test(values[i])||i===0&&draftError.startsWith("换机间隔")||i===1&&draftError.startsWith("滚动窗口")||i===2&&draftError.startsWith("窗口内上限"))?draftError:undefined}><NumberInput min={i===0?0:1} max={i===1?365:i===2?100:undefined} step={1} value={values[i]} disabled={blocked} unit={i===2?"次":"天"} onChange={e=>setValues(current=>current.map((v,j)=>j===i?e.target.value:v))}/></Field>)}</div>
         </Drawer>}
         <LeaveDialog guard={leave} saveName="提交审批后继续" saveBlocked={previewBlock} onSave={preview} />
-        {confirm&&<OperationConfirmModal action="发布手机换机规则" briefKind="config" statedBrief={{impact:"四项批准后同时生效，只约束后续换机，不追溯已有运行手机。",check:"核对四项原值、目标值与策略版本，提交给另一位超级管理员。"}} detail="四项批准后同时生效，只约束后续换机。若他人先更新策略，须重新读取并确认。" completionCopy="由另一位超级管理员核对并批准。" reasonMin={8} reasonMax={200} confirmLabel="提交审批" blockedReason={!ack?"请先勾选下方的核对确认":undefined} onClose={()=>{confirm.departure.cancel();setConfirm(null);}} onConfirm={submit}
+        {confirm&&<OperationConfirmModal action="发布手机换机规则" briefKind="config" statedBrief={{impact:"四项批准后同时生效，只约束后续换机，不追溯已有运行手机。",check:"核对四项原值、目标值与策略版本，提交给另一位超级管理员。"}} detail="四项批准后同时生效，只约束后续换机。若他人先更新策略，须刷新并确认。" completionCopy="由另一位超级管理员核对并批准。" reasonMin={8} reasonMax={200} confirmLabel="提交审批" blockedReason={!ack?"请先勾选下方的核对确认":undefined} onClose={()=>{confirm.departure.cancel();setConfirm(null);}} onConfirm={submit}
           facts={<Facts><Fact k="原策略版本">{confirm.version}</Fact>{[
             {key:"allow",label:"允许更换绑定手机",before:confirm.before.allowReplacement==null?"未配置":confirm.before.allowReplacement?"开启":"关闭",after:confirm.values["E.compute.phoneBinding.allowReplacement"]==="on"?"开启":"关闭"},
             {key:"interval",label:"换机最短间隔",before:confirm.before.minReplacementIntervalDays==null?"未配置":`${confirm.before.minReplacementIntervalDays} 天`,after:`${confirm.values["E.compute.phoneBinding.minReplacementIntervalDays"]} 天`},

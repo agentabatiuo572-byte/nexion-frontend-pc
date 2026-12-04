@@ -24,7 +24,7 @@ export function deviceRankConfigError(enabled: boolean, tiers: readonly DeviceRa
 }
 
 export function parseDeviceRankConfig(raw: unknown): DeviceRankConfig {
-  const invalid = () => { throw new Error("设备预估排名配置返回异常，请重新读取后再修改。"); };
+  const invalid = () => { throw new Error("设备预估排名配置返回异常，请重试后再修改。"); };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return invalid();
   const row = raw as Record<string, unknown>;
   if (!Number.isSafeInteger(row.version) || (row.version as number) < 0 || typeof row.enabled !== "boolean" || !Array.isArray(row.tiers)) return invalid();

@@ -337,7 +337,7 @@ export default function A8Permissions() {
       {view === "matrix" && matrixOpen ? (
         <Panel flush icon={Users} title="角色权限对照表"
           sub={rolesReady && records.length > 0 && grants.length > 0 ? `本页 ${records.length} 项权限 × ${grants.length} 个角色` : countText}
-          explain={`横向是角色，纵向是列表当前页的${!loading && !loadError ? ` ${records.length} 项` : ""}权限，打勾表示该角色有这项权限。包括已停用的角色。翻页只换行，角色的授权不重新读取；点页头「刷新」重读权限和角色授权。`}>
+          explain={`横向是角色，纵向是列表当前页的${!loading && !loadError ? ` ${records.length} 项` : ""}权限，打勾表示该角色有这项权限。包括已停用的角色。翻页只换行，角色的授权不刷新；点页头「刷新」重读权限和角色授权。`}>
           {replacingRows ? <BlockState state="loading" title="正在加载…" /> : loadError ? <BlockState state="error" title="权限列表加载失败" detail={loadError} retryKey="a8-records" onRetry={reloadPermissions} /> : <>
           {matrixLoading && !grants ? (
               <BlockState state="loading" title="正在加载…" detail="要逐个读取每个角色的授权，角色多时要等几秒。" />
@@ -358,7 +358,7 @@ export default function A8Permissions() {
               <>
                 {unreadableRoles.length > 0 && (
                   <Notice tone="warn" title={`${unreadableRoles.length} 个角色的权限没读到`}>
-                    标「?」的列表示授权没读到。可在列标题下重试，角色已删除时可重新读取角色目录。
+                    标「?」的列表示授权没读到。可在列标题下重试，角色已删除时可刷新角色目录。
                   </Notice>
                 )}
                 <Table label="角色权限对照表" aria-busy={loading || matrixLoading} className="a8-matrix">
@@ -374,7 +374,7 @@ export default function A8Permissions() {
                             <><span className="a8-matrix-fail">{failure.message}</span><InlineRetry blocked={loading || matrixLoading} onRetry={() => {
                               focusMatrixHeading(activeRoleRetry(role.id));
                               reloadRoles();
-                            }} label="重新读取角色目录" /></>
+                            }} label="刷新角色目录" /></>
                           ) : failure && (
                             <>{!retrying && <span className="a8-matrix-fail" title={failure.message}>加载失败</span>}<InlineRetry blocked={loading || matrixLoading} onRetry={() => retryRole(role)} retrying={retrying} /></>
                           )}
@@ -388,10 +388,10 @@ export default function A8Permissions() {
                         <Td sticky="start"><Cell title={`${operatorCopyText(p.permissionName || p.permissionCode)}\n${p.permissionCode}`} main={operatorCopyText(p.permissionName || p.permissionCode)} sub={<span data-mono>{p.permissionCode}</span>} /></Td>
                         {grants.map(({ role, codes, failure }) => (
                           <Td key={role.id} className="a8-matrix-cell"
-                            title={matrixLoading ? `${role.roleName} 的权限正在重新读取` : failure ? `${role.roleName} 的权限没读到，这一格不代表没有权限` : codes.has(p.permissionCode) ? `${role.roleName} 有此权限` : `${role.roleName} 没有此权限`}>
+                            title={matrixLoading ? `${role.roleName} 的权限正在刷新` : failure ? `${role.roleName} 的权限没读到，这一格不代表没有权限` : codes.has(p.permissionCode) ? `${role.roleName} 有此权限` : `${role.roleName} 没有此权限`}>
                             {/* 角色授权在重读：新读到的行不拿旧授权下有 / 没有的结论（RF02）。 */}
                             {matrixLoading
-                              ? <span className="a8-mark" data-mark="unknown" aria-label={`${role.roleName} 的权限正在重新读取`}>…</span>
+                              ? <span className="a8-mark" data-mark="unknown" aria-label={`${role.roleName} 的权限正在刷新`}>…</span>
                               : failure
                               ? <span className="a8-mark" data-mark="unknown" aria-label={`${role.roleName} 的权限没读到，这一格不代表没有权限`}>?</span>
                               : codes.has(p.permissionCode)
@@ -462,7 +462,7 @@ export default function A8Permissions() {
       <Drawer open={current !== null} onClose={closeDetail} icon={KeyRound} tone="role-3"
         title="权限详情"
         sub={detail ? operatorCopyText(detail.permissionName || detail.permissionCode) : current ?? undefined}
-        explain="每次打开都重新读取这项权限，可能和列表里的略有不同。这里只能查看。"
+        explain="每次打开都刷新这项权限，可能和列表里的略有不同。这里只能查看。"
         nav={{ hasPrev: currentIndex > 0, hasNext: currentIndex >= 0 && currentIndex < records.length - 1,
           unavailable: loading ? "列表正在加载" : loadError ? "列表加载失败" : currentIndex < 0 ? "这一条不在当前结果里" : undefined,
           onPrev: () => openDetail(records[currentIndex - 1].permissionCode), onNext: () => openDetail(records[currentIndex + 1].permissionCode) }}>

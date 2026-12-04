@@ -70,7 +70,7 @@ export function SupportRandomAssignment({ customers, onClose, onDone }: { custom
     } catch (e) {
       if (!mounted.current || owner !== stamp()) return;
       setError("随机分配结果未知，原名单、预览和理由已保留。" + displayAdminError(e));
-      if (!acknowledged && !replay && isExplicitRejection(e)) { randomAssignmentCommands.forget(record.fingerprint, record.commandKey); setPending(null); setPreview(null); setPreviewUnknown(true); setError("本次分配被明确拒绝，请重新读取原名单并生成新预览。" + displayAdminError(e)); }
+      if (!acknowledged && !replay && isExplicitRejection(e)) { randomAssignmentCommands.forget(record.fingerprint, record.commandKey); setPending(null); setPreview(null); setPreviewUnknown(true); setError("本次分配被明确拒绝，请刷新原名单并生成新预览。" + displayAdminError(e)); }
     } finally { if (mounted.current && owner === stamp()) setBusy(false); }
   }
   async function confirm() {
@@ -116,7 +116,7 @@ export function SupportRandomAssignment({ customers, onClose, onDone }: { custom
       </div>
       {(list === "included" ? !selected.length : !preview?.excluded.length) ? <p className="rd-note" role="status">{list === "included" ? "原名单没有客户。" : !preview ? busy ? "正在生成预览…" : "还没有预览，生成后显示排除的客户。" : "这次没有排除的客户。"}</p> : <Table label="随机预览名单"><thead><Tr><Th>客户</Th><Th>编码</Th><Th>结果</Th></Tr></thead><tbody>{list === "included" ? selected.map(c => <Tr key={c.customerId}><Td>{operatorNicknameText(c.displayName || "") || `客户 ${c.customerId}`}</Td><Td>{m1CustomerCode(c.customerId)}</Td><Td>{preview ? preview.customers.some(v => v.id === c.customerId) ? "纳入预览" : "已排除" : "待核对"}</Td></Tr>) : preview?.excluded.map(c => { const known = selected.find(item => String(item.customerId) === String(c.customerId)); return <Tr key={c.customerId}><Td>{known ? operatorNicknameText(known.displayName || "") || `客户 ${c.customerId}` : `客户 ${c.customerId}`}</Td><Td>{m1CustomerCode(String(c.customerId))}</Td><Td>{exclusionLabels[c.reason] ?? "当前不符合条件，请核对客户池"}</Td></Tr>; })}</tbody></Table>}
       {preview && <Fold inset title="技术信息" summary="规则版本与操作编号"><Facts><Fact k="规则版本">{preview.rulesVersion}</Fact>{pending && <Fact k="操作编号">{pending.commandKey}</Fact>}</Facts></Fold>}
-      {!pending && (previewUnknown || !preview && error || preview && Date.parse(preview.expiresAt) <= Date.now()) && <Notice tone="warn" action={<Button disabled={busy} onClick={() => void generatePreview()}>{previewUnknown || preview ? "重新生成预览" : "重新读取原名单"}</Button>}>重新读取原名单后生成新快照，旧预览的确认作废；这会生成新的预览。</Notice>}
+      {!pending && (previewUnknown || !preview && error || preview && Date.parse(preview.expiresAt) <= Date.now()) && <Notice tone="warn" action={<Button disabled={busy} onClick={() => void generatePreview()}>{previewUnknown || preview ? "重新生成预览" : "刷新原名单"}</Button>}>刷新原名单后生成新快照，旧预览的确认作废；这会生成新的预览。</Notice>}
       <Field label="操作理由" required hint={!pending && reasonRule.ready ? reasonRule.hint : undefined} help={pending || reasonError || reasonRule.ready ? undefined : reasonRule.hint} error={reasonError}>{control => <Textarea {...control} rows={3} value={reason} count={reasonRule.ready ? reasonRule.count : undefined} disabled={busy || Boolean(pending)} onBlur={() => setReasonLeft(true)} onChange={e => setReason(e.target.value)} />}</Field>
       <Check checked={ack || Boolean(pending)} disabled={busy || Boolean(pending)} onChange={e => setAck(e.target.checked)} label="已核对人数、排除项和新继承段规则，只处理此名单。" />
     </>}

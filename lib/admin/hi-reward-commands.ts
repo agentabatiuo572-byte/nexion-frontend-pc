@@ -56,7 +56,7 @@ export function i6CourseProposalPermission(record: HIRewardCommand): string | un
 
 function originalI6Proposal(saved: HIRewardCommand): HIRewardCommand & { payload: { kind: "proposal"; input: HIProposal } } {
   const row = pendingHIRewardCommands().find(record => record.commandKey === saved.commandKey);
-  if (!row || row.payload.kind !== "proposal") throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!row || row.payload.kind !== "proposal") throw new Error("原操作已处理，请刷新后再操作。");
   const input = row.payload.input, params = input.command?.params, op = input.command?.op;
   const reward = op === "i7_course_reward_adjust";
   const fields = reward ? ["courseId", "rewardNex"] : ["courseId", "version", "expectedRevision", "expectedCurrentVersion", "expectedCurrentRevision", "expectedCurrentStatus"];

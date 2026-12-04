@@ -527,7 +527,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       : rules === null ? null : H4_EVENT_RULE_CODES.has(event.id) && !!ruleOf(event.id);
     if (ruleBased === null) { toast("活动规则读取失败，请刷新后重试。", "warn"); return; }
     type RewardPreview = Awaited<ReturnType<typeof previewH4EventReward>>;
-    const incompletePreview = "活动奖励预览不完整，本次未提交；请重新读取活动后核对。";
+    const incompletePreview = "活动奖励预览不完整，本次未提交；请刷新活动后核对。";
     let baseline = event;
     let reviewVersion = h4ReadVersion("overview");
     let reviewed: { value: string; expectedValue: string; preview: RewardPreview; comparison: EditComparison; submitReason?: string } | undefined;
@@ -1583,7 +1583,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           {record.approvalTicket ? <StatusTag tone={pending ? "warn" : "done"}>{h4TicketResult(record.approvalTicket)}</StatusTag> : pending ? pendingTag(subject) : rejection ? <StatusTag tone="warn">{record.rejectedReceipt?.state === "REJECTED" ? "已拒绝" : "未执行"}</StatusTag> : record.replayRejection ? rejectedTag() : lookup ? <StatusTag tone={lookup.tone}>{lookup.label}</StatusTag> : expired ? expiredTag() : media ? <StatusTag tone="warn">结果未知</StatusTag> : unknownTag("proposal" in record.request ? "approval" : "direct")}
           <span className="h4-pending-actions">
             {held ? <Button size="sm" variant="ghost" onClick={() => { settleH4RejectedCommand(record); setHeldRejections(keys => { const next = new Set(keys); next.delete(record.commandKey); return next; }); }}>知道了</Button>
-              : !media && <Button size="sm" disabledReason={lookupKey ? "正在查询" : undefined} loading={lookupKey === record.commandKey} onClick={() => terminal ? void refreshSavedCommands([record], record.approvalTicket?.status === "approved") : void lookupH4Command(record)}>{terminal ? "重新读取" : rejection ? "继续处理" : "查询原操作"}</Button>}
+              : !media && <Button size="sm" disabledReason={lookupKey ? "正在查询" : undefined} loading={lookupKey === record.commandKey} onClick={() => terminal ? void refreshSavedCommands([record], record.approvalTicket?.status === "approved") : void lookupH4Command(record)}>{terminal ? "刷新" : rejection ? "继续处理" : "查询原操作"}</Button>}
             {!expired && !record.acknowledged && !rejection && (media ? <>
               <Button size="sm" disabledReason={retryBlocked} loading={lookupKey === record.commandKey} onClick={() => void retryUpload(record)}>按原操作重试</Button>
               <span className="h4-pending-change">重新发送同一个文件，不会重复保存。</span>
@@ -1602,9 +1602,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
 
     </ul>}>关闭或刷新页面不会重新提交。时间为{businessZone().label}。</Notice>}
     {stale && <Notice tone="warn" title={`没有保存：别人先改过（${stale}）`} action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>{error ? "最新值没读到；重试读取成功后再核对，你填的还在。" : "已读到最新值，你填的还在，核对后再提交。"}</Notice>}
-    {(confirmed.length > 0 || released.length > 0) && <Notice tone="warn" title={[raffleChecks.length > 0 && RAFFLE_SAVE_PENDING, savedUnread.length > 0 && "已保存，但最新数据加载失败"].filter(Boolean).join("；") || displayAdminError(new Error("H4_REFRESH_REQUIRED"))} action={<Button size="sm" loading={loading} onClick={() => void refreshSavedCommands(confirmed, true, released)}>重新读取</Button>}>
-      {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}重新读取这一期后才能确认是否保存，之前不能再改。`}
-      {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。重新读取成功后才能再改。`}
+    {(confirmed.length > 0 || released.length > 0) && <Notice tone="warn" title={[raffleChecks.length > 0 && RAFFLE_SAVE_PENDING, savedUnread.length > 0 && "已保存，但最新数据加载失败"].filter(Boolean).join("；") || displayAdminError(new Error("H4_REFRESH_REQUIRED"))} action={<Button size="sm" loading={loading} onClick={() => void refreshSavedCommands(confirmed, true, released)}>刷新</Button>}>
+      {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}刷新这一期后才能确认是否保存，之前不能再改。`}
+      {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。刷新成功后才能再改。`}
     </Notice>}
     {(h4Pending.length > 0 || h4Approvals === "error") && <Notice tone="warn" title={h4Approvals === "error" ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow
       action={h4Approvals === "error" ? <Button size="sm" onClick={() => void reloadH4Approvals(true)}>重试</Button> : <ul className="h4-pending">

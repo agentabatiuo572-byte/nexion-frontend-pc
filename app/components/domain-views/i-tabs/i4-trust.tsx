@@ -119,7 +119,7 @@ function trustDraftUnchanged(editor: DraftEditor, fields: DraftEditor["fields"],
 
 const APPROVER = "另一位超级管理员";
 const PENDING_REASON = "有申请等另一位超级管理员处理，批准、驳回、撤回或过期后才能再改";
-const APPROVED_READBACK_REQUIRED = "审批单已批准，请先重新读取当前版块。";
+const APPROVED_READBACK_REQUIRED = "审批单已批准，请先刷新当前版块。";
 const FINANCE_LABEL: Record<string, string> = { tvlOnChain: "链上资产总值", mrrValue: "月度收入", mrrDelta: "月度收入变化", activeAccountsValue: "活跃账户数", activeAccountsDelta: "活跃账户变化", devicesOnlineValue: "在线设备数", devicesOnlineDelta: "在线设备变化", payoutsProcessedValue: "累计处理付款", payoutsProcessedDelta: "付款金额变化", "footnote.zh": "中文数据说明", "footnote.vi": "越南语数据说明", "footnote.en": "英文数据说明" };
 
 export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | null }) {
@@ -284,7 +284,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const newSectionReason = (key: string, proposing = false): string | undefined => {
     const current = latest.current;
     if (conflictReview.blockedReason()) return conflictReview.blockedReason();
-    if (!current.data || current.contentLoading || current.errorText || current.mustRead) return "请先成功重新读取最新内容后再修改。";
+    if (!current.data || current.contentLoading || current.errorText || current.mustRead) return "请先刷新成功再修改。";
     const sectionCommand = pendingI4SectionCommands().find(row => row.sectionKey === key);
     if (sectionCommand?.ticketStatus === "approved") return APPROVED_READBACK_REQUIRED;
     if (sectionCommand || pendingI4DraftCommands().some(row => row.sectionKey === key)) return "此对象有原操作尚未核清，请先查询原操作。";
@@ -327,7 +327,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const replayReadProblem = (record: I4SectionCommand | I4DraftCommand) => {
     const current = latest.current;
     if (!current.data || current.contentLoading || current.errorText || current.mustRead
-      || !current.data.trustSections.some(row => row.key === record.sectionKey)) return "请先成功重新读取最新内容后再修改。";
+      || !current.data.trustSections.some(row => row.key === record.sectionKey)) return "请先刷新成功再修改。";
     if ("version" in record && record.action !== "create" && !current.data.trustSectionVersions.some(row => row.sectionKey === record.sectionKey && row.version === record.version))
       return "请先读到这份草稿的当前数据。";
   };
@@ -607,7 +607,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
       setRequiredLanguages(required);
       const current = latest.current;
       if (!current.data || current.contentLoading || current.errorText || current.mustRead) {
-        toast("请先成功重新读取最新内容后再修改。", "warn");
+        toast("请先刷新成功再修改。", "warn");
         return;
       }
       const rebased = rebaseOpenDraft(draftEditor, current.data, required);

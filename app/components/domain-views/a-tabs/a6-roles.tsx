@@ -553,7 +553,7 @@ export default function A6Roles() {
               : `批准后，绑定它的${bound === undefined ? "" : ` ${bound} 个`}账号失去这个角色的权限；授权保留，重新启用后恢复。`,
             check: "其他角色给的权限不受影响，已登录的不会被退出。绑定账号数是现在读到的，批准时按当时实际绑定执行。" }
         : { impact: `批准后，绑定它的${bound === undefined ? "" : ` ${bound} 个`}账号重新得到这个角色的权限。`,
-            check: "左侧菜单要等账号重新读取登录信息才更新。启用前核对它现在存着的权限和菜单。" },
+            check: "左侧菜单要等账号刷新登录信息才更新。启用前核对它现在存着的权限和菜单。" },
       facts: <Facts>
         <Fact k="绑定账号" lead unit="个">{bound ?? "—"}</Fact>
         {roleFact(d.roleName, d.roleCode)}
@@ -609,7 +609,7 @@ export default function A6Roles() {
       blockedReason: (draft || previousRole) && nothing ? "当前授权已包含这份草稿的改动" : undefined,
       statedBrief: {
         impact: `批准后整组替换，绑定它的${bound === undefined ? "" : ` ${bound} 个`}账号按新的权限和菜单使用。`,
-        check: "其他角色给的权限不受影响；左侧菜单要等账号重新读取登录信息才更新。核对加了和去掉的，特别是敏感操作。",
+        check: "其他角色给的权限不受影响；左侧菜单要等账号刷新登录信息才更新。核对加了和去掉的，特别是敏感操作。",
       },
       facts: <Facts>
         <Fact k="会受影响的账号" lead unit="个">{bound ?? "—"}</Fact>
@@ -1213,7 +1213,7 @@ function SavedCheck({ desired, detail, approved, permByCode, menuById, onRetry }
           {missing.length === 0 && menuDiffs === 0 && <p className="a6-muted">提交的权限都在，现在多出 {extra.length} 项权限。</p>}
         </Fold>
       ))}
-      <Button variant="ghost" onClick={onRetry}>重新读取</Button>
+      <Button variant="ghost" onClick={onRetry}>刷新</Button>
     </div>
   );
 }

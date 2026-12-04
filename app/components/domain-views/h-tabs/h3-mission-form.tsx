@@ -80,7 +80,7 @@ export function H3MissionFormDrawer({ missionType, initial, productActionTargets
   const actionRoute = actionRoutes.includes(value.actionRoute) ? value.actionRoute : "";
   const targetsBlockRoute = productActionTargets === null && h3RouteNeedsProductTargets(missionCode, value.actionRoute ?? "");
   const routeBlocked = targetsBlockRoute ? "商品候选没读到，读到后才能选商品" : actionRoutes.length ? undefined : productActionTargets === undefined
-    ? "商品候选没读到，重新读取后再选"
+    ? "商品候选没读到，重试后再选"
     : "现在没有能作回本目标的 S1 商品（已开放、能显示预计收益），上架后再选";
   const { value: reward, error: rewardError } = readMissionReward(value.rewardPoints);
   const errors = missionFormErrors(value, missionType, rewardError, routeBlocked ?? (actionRoute ? undefined : "请选择去完成页面"));

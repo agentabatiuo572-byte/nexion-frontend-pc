@@ -133,7 +133,7 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
               options={[{ value: "", label: "不设置" }, ...(groupsFailed ? [...new Set([savedGroup, draft.group])].filter(Boolean).map((id) => ({ value: id, label: groupLabel(id) })) : groups.map((group) => ({ value: String(group.id), label: group.name })))]} />}
           </Field>
         </div>
-        {groupsFailed && <Notice tone="warn" action={<Button size="sm" onClick={() => { preserveDraft.current = true; setReload((n) => n + 1); }}>重新读取分组</Button>}>
+        {groupsFailed && <Notice tone="warn" action={<Button size="sm" onClick={() => { preserveDraft.current = true; setReload((n) => n + 1); }}>重试</Button>}>
           {groupBlocked ? `分组名单读不到，没法核对默认接收组。已保存：${groupLabel(savedGroup)}；要改成：${groupLabel(draft.group)}。名单读到后才能保存。` : "分组名单读不到，暂时不能改默认接收组；两个时长照常能改。"}
         </Notice>}
         {editable && <div className="rd-toolbar" data-end="">

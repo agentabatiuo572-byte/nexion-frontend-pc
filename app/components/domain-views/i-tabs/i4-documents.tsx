@@ -147,7 +147,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
       return;
     }
     if (editor.mode === "restore" && editor.document.source === "DEFAULT") { setEditorError("现在已经是默认文件了，不用再恢复。"); return; }
-    if (!fresh || loading || !editorBaselineReady) { setEditorError("请先成功重新读取最新资料后再修改。"); return; }
+    if (!fresh || loading || !editorBaselineReady) { setEditorError("请先刷新成功再修改。"); return; }
     if (!reasonPolicyReady) { setEditorError("理由规则加载失败，暂时无法提交。请关闭弹窗后重试。"); return; }
     const fields = editor.mode === "upload" ? editor.fields : { version: "", language: "", referenceNo: "", verifyUrl: "", reason: editor.reason };
     if (editor.mode === "upload") {
@@ -181,7 +181,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
         setEditorBaselineReady(false);
         await conflictReview.reject(cause, editor, async () => {
           const document = (await refresh())?.find(row => row.slot === editor.document.slot);
-          if (!document) throw new Error("四份资料这次没读到，点「重新读取」再试。");
+          if (!document) throw new Error("四份资料这次没读到，点「刷新」再试。");
           return document;
         });
       }
@@ -287,7 +287,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
               const isUploaded = document.source === "UPLOADED";
               const writable = canPublish(document.slot);
               const original = pendingI4DocumentCommands().find(row => row.document.slot === document.slot);
-              const unreadable = !fresh || loading ? "请先成功重新读取最新资料后再修改。" : undefined;
+              const unreadable = !fresh || loading ? "请先刷新成功再修改。" : undefined;
               const blocked = unreadable ?? (original ? "这份资料有结果未知的原操作，请先查询原操作。" : undefined);
               return (
                 <article className="i4-doc" key={document.slot} aria-label={TRUST_DOCUMENT_NAMES[document.slot]}>
@@ -326,7 +326,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
         title={editor?.mode === "restore" ? "恢复默认文件" : "上传新版本"} sub={name} icon={editor?.mode === "restore" ? RotateCcw : Upload} tone="role-1"
         footer={editor && <Decision
           others={<Button onClick={close} disabled={saving}>取消</Button>}
-          primary={<Button variant="primary" loading={saving} loadingText="提交中…" disabledReason={pendingKey ? (editor.mode === "upload" ? "上传结果未知，先点「查询原操作」。" : pendingDocument ? (!fresh || loading ? "请先成功重新读取最新资料后再修改。" : i4DocumentRetryBlocked(pendingDocument)) : "原操作已处理，请关闭后重新打开。") : !reasonPolicyReady ? "理由规则加载失败，暂时无法提交。" : conflicted ? "先核对别人刚换上的文件" : !fresh || !editorBaselineReady ? "请先成功重新读取最新资料后再修改。" : editor.mode === "restore" && editor.document.source === "DEFAULT" ? "现在已经是默认文件了，不用再恢复。" : undefined} onClick={() => void submit()}>{editor.mode === "upload" ? "上传并公开" : pendingKey ? "按原操作重试" : "恢复默认文件"}</Button>} />}>
+          primary={<Button variant="primary" loading={saving} loadingText="提交中…" disabledReason={pendingKey ? (editor.mode === "upload" ? "上传结果未知，先点「查询原操作」。" : pendingDocument ? (!fresh || loading ? "请先刷新成功再修改。" : i4DocumentRetryBlocked(pendingDocument)) : "原操作已处理，请关闭后重新打开。") : !reasonPolicyReady ? "理由规则加载失败，暂时无法提交。" : conflicted ? "先核对别人刚换上的文件" : !fresh || !editorBaselineReady ? "请先刷新成功再修改。" : editor.mode === "restore" && editor.document.source === "DEFAULT" ? "现在已经是默认文件了，不用再恢复。" : undefined} onClick={() => void submit()}>{editor.mode === "upload" ? "上传并公开" : pendingKey ? "按原操作重试" : "恢复默认文件"}</Button>} />}>
         {editor && <div className="rd-stack i4-doc-editor">
           {editor.mode === "upload"
             ? <Notice tone="warn" title={UPLOAD_PUBLIC}>不走审批；App 下次读取时换成这份，之后可以恢复成默认文件。</Notice>

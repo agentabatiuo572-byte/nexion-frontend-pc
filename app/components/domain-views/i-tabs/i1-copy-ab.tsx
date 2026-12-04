@@ -245,7 +245,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
     } finally { setChecking(null); }
     if (settled) { await refreshAfterMutation(record); return; }
     await actions.reloadIContent();
-    toast("已重新读取；现在的内容不能证明原操作的结果，记录继续保留。");
+    toast("已刷新；现在的内容不能证明原操作的结果，记录继续保留。");
   };
   /** 结果未知不是失败，不加「操作失败」（同 I2）。 */
   const failText = (error: unknown) => isOutcomeUnknownError(error) ? displayAdminError(error) : `操作失败：${displayAdminError(error)}`;
@@ -852,7 +852,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
     amplifies: false,
     effect: LIVE,
     confirmLabel: "确认下架",
-    statedBrief: { impact: "下架后这条文案没有发布中的内容，按位置取不到它，同名词条一起下架；App 上已经拿到的内容，要等它重新读取才变。", check: "常规换内容直接发新版本，不用先下架。" },
+    statedBrief: { impact: "下架后这条文案没有发布中的内容，按位置取不到它，同名词条一起下架；App 上已经拿到的内容，要等它刷新才变。", check: "常规换内容直接发新版本，不用先下架。" },
     facts: <Facts>
       <Fact k="文案">{copy.desc} · <span data-mono="">{copy.key}</span></Fact>
       <Fact k="下架的版本">{version}{optionName(version) ? ` · ${optionName(version)}` : ""}</Fact>
@@ -1128,7 +1128,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
       amplifies: false,
       effect: LIVE,
       confirmLabel: "确认停止",
-      statedBrief: { impact: "停止后不再分组，按位置取文案回到线上的版本。数据保留，之后可以采纳或弃用。", check: "App 上已经拿到的内容，要等它重新读取才变。" },
+      statedBrief: { impact: "停止后不再分组，按位置取文案回到线上的版本。数据保留，之后可以采纳或弃用。", check: "App 上已经拿到的内容，要等它刷新才变。" },
       facts: exp && <Facts>
         {experimentFacts(exp)}
         <Fact k="合计看到">{countOf(exp.impressions) === null ? "—" : `${countOf(exp.impressions)!.toLocaleString()} 人`}</Fact>

@@ -1056,7 +1056,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
       {activePanel}
       {contentLoading
         ? <BlockState state="loading" title="应急预案数据加载中" detail="正在加载预案和执行记录" />
-        : <BlockState state="empty" title="暂无 应急预案数据" detail="点右上角「刷新」重新读取。" />}
+        : <BlockState state="empty" title="暂无 应急预案数据" detail="点右上角「刷新」。" />}
     </>);
   }
 

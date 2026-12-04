@@ -395,7 +395,7 @@ export async function updateG7RepurchaseParam(paramKey: string, value: string, r
 
 export async function retryG7DirectCommand(adminId: number, commandKey: string) {
   const original = listG7DirectCommands(adminId).find(record => record.commandKey === commandKey);
-  if (!original) throw new Error("原操作已结束，请重新读取当前状态。");
+  if (!original) throw new Error("原操作已结束，请刷新当前状态。");
   // This response may be the historical overview. The page must GET current
   // state before allowing another edit; callers must not install this as current.
   return executeG7DirectCommand(original.paramKey, original.input, sendG7DirectCommand, original);
@@ -403,7 +403,7 @@ export async function retryG7DirectCommand(adminId: number, commandKey: string) 
 
 export async function queryG7DirectCommand(adminId: number, commandKey: string) {
   const epoch = requireG7DirectReader(adminId);
-  if (!listG7DirectCommands(adminId).some(record => record.commandKey === commandKey)) throw new Error("原操作已结束，请重新读取当前状态。");
+  if (!listG7DirectCommands(adminId).some(record => record.commandKey === commandKey)) throw new Error("原操作已结束，请刷新当前状态。");
   const overview = await fetchG7RepurchaseOverview();
   if (requireG7DirectReader(adminId) !== epoch) throw new Error("登录身份已变化，请重新核对原操作。");
   // There is no G7 direct receipt lookup endpoint. A current value is not proof

@@ -370,7 +370,7 @@ async function sendI6Command(command: I6Command, retry: boolean): Promise<unknow
 
 export async function retryI6Command(saved: I6Command): Promise<unknown> {
   const command = pendingI6Commands().find(row => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   return i6Recovery.replay(command, record => sendI6Command(record, true));
 }
 
@@ -404,7 +404,7 @@ async function prepareI6Command(path: string, init: RequestInit, snapshot?: I6Co
 /** Message and course receipts use their own exact read domain; current-state readback is only an observation. */
 export async function queryI6Receipt(saved: I6Command, evidence?: FundCommandEvidence) {
   const command = pendingI6Commands().find(row => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   const authority = command.original?.path.startsWith("/i18n-learning/courses/") ? "content_i7_read" : "content_i6_read";
   const result = await i6Recovery.query(command, record => readContentRecovery(record, authority, i6ReceiptScope(record), evidence, receipt => {
     if (receipt.integrityRepair && !matchesI6Repair(record, receipt.integrityRepair)) throw new Error("INVESTIGATION_RECEIPT_UNREADABLE");
@@ -416,7 +416,7 @@ export async function queryI6Receipt(saved: I6Command, evidence?: FundCommandEvi
 
 export async function queryI6Command(saved: I6Command, evidence?: FundCommandEvidence) {
   const command = pendingI6Commands().find(row => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   let receipt: FundCommandInvestigation | null = null;
   try {
     receipt = await queryI6Receipt(command, evidence);
@@ -480,7 +480,7 @@ export const i4DraftRetryBlockedReason = (command: I4DraftCommand) => contentRet
 
 export async function queryI4DraftReceipt(saved: I4DraftCommand, evidence?: FundCommandEvidence) {
   const command = pendingI4DraftCommands().find(row => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   const scope = { create: "CREATE", edit: "UPDATE", delete: "DELETE" }[command.action];
   const result = await i4DraftRecovery.query(command, record => readContentRecovery(record, "content_i4_read", `I4_TRUST_SECTION_DRAFT_${scope}`, evidence));
   if (!result) return null;
@@ -490,7 +490,7 @@ export async function queryI4DraftReceipt(saved: I4DraftCommand, evidence?: Fund
 
 export async function queryI4DraftCommand(saved: I4DraftCommand, evidence?: FundCommandEvidence) {
   const command = pendingI4DraftCommands().find(row => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   let receipt: FundCommandInvestigation | null = null;
   try {
     receipt = await queryI4DraftReceipt(command, evidence);
@@ -561,7 +561,7 @@ async function sendI4DraftCommand(command: I4DraftCommand, retry: boolean): Prom
 
 export async function retryI4DraftCommand(saved: I4DraftCommand): Promise<void> {
   const original = pendingI4DraftCommands().find(row => row.commandKey === saved.commandKey);
-  if (!original) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!original) throw new Error("原操作已处理，请刷新后再操作。");
   return i4DraftRecovery.replay(original, record => sendI4DraftCommand(record, true));
 }
 
@@ -809,7 +809,7 @@ export const i3DraftRetryBlockedReason = i3RetryBlockedReason;
 
 export async function retryI3Command(saved: I3Command): Promise<void> {
   const command = pendingI3Commands().find((row) => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   const blocked = i3RetryBlockedReason(command);
   if (blocked) throw new Error(blocked);
   return i3Recovery.replay(command, record => sendI3Command(record, true));

@@ -285,7 +285,7 @@ export function SelfInviteCodeBar({ toast }: { toast: (message: string) => void 
         terminal = receipt.status;
         known = rememberReceipt(known, terminal);
       }
-      await finishKnown(known, terminal === "SUCCEEDED" ? "原操作已生效，已重新读取邀请码。" : "原操作没有生效，已重新读取邀请码。");
+      await finishKnown(known, terminal === "SUCCEEDED" ? "原操作已生效，已刷新邀请码。" : "原操作没有生效，已刷新邀请码。");
     } catch (cause) {
       if (isSupportAccessFailure(cause)) { clearDenied(cause); return; }
       const absent = cause instanceof SupportClientError && cause.status === 404 && cause.backendMessage === "SUPPORT_COMMAND_NOT_FOUND";
