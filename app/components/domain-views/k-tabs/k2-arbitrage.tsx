@@ -393,7 +393,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
     onRereadRequired();
   };
   const newWriteBlockedReason = rereadPending && overview && !ctx.contentError
-    ? "原操作已有结果，正在重新读取，读完再操作"
+    ? "原操作已有结果，正在刷新，读完再操作"
     : rereadPending || ctx.contentLoading || ctx.contentError || !overview
       ? "这项没有读到，请刷新后重试" : undefined;
   const pending = commandAttempt.list();
@@ -885,7 +885,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       lead={reach("/platform/audit", "platform_a2_read") ? <>也可以<Link className="rd-link" href="/platform/audit">到「操作记录与审批」核对</Link>。</> : undefined} />
   );
   const rereadNotice = rereadPending && overview && !ctx.contentError
-    ? <Notice tone="progress" title="原操作已有结果，正在重新读取">读完后命中和参数按最新数据显示；这期间不能发起新的操作。</Notice> : null;
+    ? <Notice tone="progress" title="原操作已有结果，正在刷新">读完后命中和参数按最新数据显示；这期间不能发起新的操作。</Notice> : null;
 
   if (ctx.contentLoading && !overview) {
     return <>{header}{pendingNotices}<BlockState state="loading" title="正在加载并检测命中" /></>;

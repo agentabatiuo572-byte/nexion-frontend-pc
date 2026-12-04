@@ -369,7 +369,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
     }
     if (!retained) {
       // A closed recovery cannot turn into a fresh edit of old facts.
-      if (attempt.retained) throw new Error("请重新读取后从原入口发起新修改");
+      if (attempt.retained) throw new Error("请刷新后从原入口发起新修改");
       const current = currentState.current;
       const live = current.ctx.risk.scoring;
       if (current.rereadPending || current.pollWriteBlock || current.ctx.contentLoading || current.ctx.contentError || !live?.model) throw new Error("RISK_BACKEND_UNAVAILABLE");
@@ -398,7 +398,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
     if (!k4Commands.isDurablyStored(slot, commandKey)) {
       if (!retained) k4Commands.forget(slot, commandKey);
       syncPending();
-      const message = "浏览器存不下原操作，本次没有发送；请保留原记录并重新读取核对";
+      const message = "浏览器存不下原操作，本次没有发送；请保留原记录并刷新核对";
       ctx.toast(message);
       throw new Error(message);
     }
@@ -1200,7 +1200,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
       <Panel title="我的提现升级告警" icon={BellRing} tone="role-other" flush
         sub={alertsLoaded && !withdrawalAlertError ? `最近 ${withdrawalAlerts.length} 条 · 未读 ${unreadAlerts}` : undefined}
         explain={<><p>新提现时用户的风险分达到当时的自动升级线，就给当时有改分权限的管理员和超级管理员各发一条；这笔提现怎么走，「提现风险规则」的冻结和延迟优先，其余转人工审核。</p><p>这里只有发给你本人的最近 50 条；标为已读只改你自己的收件状态，不影响提现，也不影响别人的未读。</p><p>时间为{businessZone().label}。</p></>}
-        actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={alertsReading} onClick={() => void readWithdrawalAlerts()}>重新读取</Button>}>
+        actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={alertsReading} onClick={() => void readWithdrawalAlerts()}>刷新</Button>}>
         {!alertsLoaded ? <BlockState state="loading" title="正在加载告警" />
           : withdrawalAlertError ? <BlockState state="error" title="告警加载失败" detail={withdrawalAlertError} onRetry={() => void readWithdrawalAlerts()} />
             : withdrawalAlerts.length === 0 ? <BlockState state="empty" title="暂无提现升级告警" detail="有新提现的风险分达到自动升级线时，会在这里提醒你。" />

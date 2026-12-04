@@ -888,7 +888,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     }
     if (!k1Recovery.settleFromQuery(current, result.conclusion)) return ticket;
     syncPending();
-    ctx.toast(`原审批单 ${ticket.id} ${PROPOSAL_STATUS[ticket.status]}，已重新读取账户组。`, "success");
+    ctx.toast(`原审批单 ${ticket.id} ${PROPOSAL_STATUS[ticket.status]}，已刷新账户组。`, "success");
     return ticket;
   };
   const queryReleaseApproval = async (record: K1PendingCommand) => {

@@ -339,7 +339,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       // Keep that stage and its evidence; never issue a token from this query.
       await latestContext.current.reloadBi?.();
       if (masking.maskingStatus !== "confirmed") return;
-      ctx.toast(result.status === "PENDING_CONFIRM" ? "已提交，系统升级后自动变成可下载" : `已重新读取报表 ${result.reportId}：已就绪，${count(result.rowCount)} 行`, "success");
+      ctx.toast(result.status === "PENDING_CONFIRM" ? "已提交，系统升级后自动变成可下载" : `已刷新报表 ${result.reportId}：已就绪，${count(result.rowCount)} 行`, "success");
     } catch (error) {
       if (isCurrent()) ctx.toast(displayAdminReadError(error), "error");
     } finally {
