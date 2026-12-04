@@ -742,7 +742,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     if (net !== "TRC20" && globalPaused && value) return "onPaused";
     return switchValue(value);
   };
-  // D8-UI: 总闸同一位可能同时有两种来源。现有单标签保留紧停标记，风控另见页级提示和「暂停原因」。
+  // 同一位同时有两种来源时标签写紧停，风控见页级提示和「暂停原因」（协调人定）。
   const gateShown = (value: Shown, emergencyReason?: string): Shown => value === "off"
     ? emergencyReason ? "killed" : riskReason ? "riskOff" : value : value;
   const gateBit = (value: boolean | number | undefined): Shown => value !== undefined ? switchValue(value)
@@ -1180,9 +1180,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
               value={<span className="d8-value-line"><ShownTag value={shown} />{(avail || emergencyReason) && <span className="d8-now">{[avail, emergencyReason].filter(Boolean).join(" · ")}</span>}</span>}
               sub={subs || (trc && !cregis ? "客户端未开放" : undefined)} action={action} />;
           })}
-          {/* D8-UI: 地址分配、自动入账和首屏紧停条没有原因位置。原始理由已随各自来源读入。 */}
-          <ConfigRow name="地址分配" note={addrShown === "na" ? NA_SWITCH : undefined} value={<ShownTag value={addrShown} />} />
-          <ConfigRow name="自动入账" note={creditShown === "na" ? NA_SWITCH : undefined} value={<ShownTag value={creditShown} />} />
+          {/* 紧停原理由和出款总闸一样放进名称旁提示的「备注」。 */}
+          <ConfigRow name="地址分配" note={addrShown === "na" ? NA_SWITCH : addrShown === "killed" ? sourceGate?.assignEmergencyReason : undefined} value={<ShownTag value={addrShown} />} />
+          <ConfigRow name="自动入账" note={creditShown === "na" ? NA_SWITCH : creditShown === "killed" ? sourceGate?.creditEmergencyReason : undefined} value={<ShownTag value={creditShown} />} />
           <ConfigRow id="d8-row-cregis-payout" name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效"
             effect="不会直接放行任何提现；开启后仍须满足收款服务、对账、风险和单笔审核条件。不恢复充值，也不修改分网络提现许可"
             note={payoutValue === undefined ? payoutShown === "na" ? NA_SWITCH : undefined
@@ -1192,7 +1192,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
               ? <RowAction label={gatePayout === "on" ? "关闭" : globalPaused || payoutEmergencyReason ? "申请恢复" : "开启"}
                   disabledReason={reviews.some(item => item.obj === "全局链上出款总闸") ? "待另一位管理员复核" : cregisCommandBlock("/cregis/switch-cases")}
                   onClick={openCregisPayout} /> : undefined} />
-          {/* D8-UI: 「暂停原因」沿用现有说明。B223 风控原因是技术码，需要对应的运营文案才能细分。 */}
+          {/* 「暂停原因」沿用现有说明；两种风控码不分开写（协调人定）。 */}
           {riskOff.length > 0 && <ConfigRow name="暂停原因" value={<StatusTag tone="warn">风控暂停</StatusTag>} sub={availabilityText("RISK_HOLD")} />}
         </ConfigList>
         {reviews.length > 0 && (
