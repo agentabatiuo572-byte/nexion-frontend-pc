@@ -5,8 +5,8 @@ import { updateUserRegistrationRiskParam, UsersOutcomeUnknownError, UsersRequest
 
 export type C6Original = {
   owner: number;
-  target: "lockShort" | "lockLong" | "captchaOff";
-  kind: "lock" | "captcha-disable" | "captcha-restore";
+  target: "lockShort" | "lockLong" | "captchaOff" | "inviteCodeRequired";
+  kind: "lock" | "captcha-disable" | "captcha-restore" | "invite-code";
   path: string;
   method: "PATCH";
   body: string;
@@ -26,8 +26,10 @@ export function pendingC6Commands(owner: number) {
 }
 export function isCompleteC6Command(row: C6Pending): row is C6Pending & C6Original {
   return Number.isSafeInteger(row.owner) && Number.isSafeInteger(row.version) && row.version! >= 0
-    && ["lockShort", "lockLong", "captchaOff"].includes(row.target ?? "")
-    && (row.kind === "lock" && row.target !== "captchaOff" || row.kind === "captcha-disable" && row.target === "captchaOff" && row.value !== "" || row.kind === "captcha-restore" && row.target === "captchaOff" && row.value === "")
+    && (row.kind === "lock" && (row.target === "lockShort" || row.target === "lockLong")
+      || row.kind === "captcha-disable" && row.target === "captchaOff" && row.value !== ""
+      || row.kind === "captcha-restore" && row.target === "captchaOff" && row.value === ""
+      || row.kind === "invite-code" && row.target === "inviteCodeRequired" && (row.value === "true" || row.value === "false"))
     && row.method === "PATCH" && row.path === `/api/admin/users/registration-risk/params/${row.target}`
     && typeof row.value === "string" && typeof row.reason === "string" && typeof row.operator === "string"
     && typeof row.label === "string" && typeof row.successMessage === "string"
@@ -68,9 +70,10 @@ export async function submitC6Command(row: C6Pending) {
   if (!isCompleteC6Command(row) || row.expiresAt <= Date.now()) throw new Error("原请求已超过 24 小时或没有保存完整，不能再重试；只能读取当前规则，再到「操作记录与审批」核对原操作。");
   const result = await updateUserRegistrationRiskParam(row.target, row.value, row.reason, row.operator, row.version, row.commandKey);
   // 66ecdb47 OpsUserService.registrationRiskParamView / updateCaptchaOffWindow:
-  // lock values echo the normalized request; disabling returns an ISO deadline,
-  // restoring returns "". A replay contains the original version + 1, not today's.
-  if (!result || result.key !== row.target || result.group !== (row.kind === "lock" ? "lock" : "captcha")
+  // Lock and invite-code values echo the request; disabling CAPTCHA returns an
+  // ISO deadline and restoring returns "". A replay contains the original version + 1.
+  const group = row.kind === "invite-code" ? "registration" : row.kind === "lock" ? "lock" : "captcha";
+  if (!result || result.key !== row.target || result.group !== group
     || result.version !== row.version + 1
     || (row.kind === "captcha-disable"
       ? typeof result.value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(result.value) || !Number.isFinite(Date.parse(result.value))

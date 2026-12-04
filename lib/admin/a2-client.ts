@@ -962,6 +962,9 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
   const formatValue = action === H2_BUY_LIST_ACTION ? asTrialPurchaseAuditValue : asAuditValue;
   const rangeTicket = resourceType === "A2_OPERATION" && detail.action === REWARD_RANGE_TICKET;
   const delta = (rangeChange ? rewardRangeDelta(detail) : rangeTicket ? rewardRangeTicketDelta(beforeVal, afterVal) : undefined) ?? asText(detail.delta, beforeVal != null || afterVal != null ? `${formatValue(beforeVal)} → ${formatValue(afterVal)}` : "—");
+  const actionLabel = action === "C6_REGISTRATION_RISK_PARAM_UPDATED"
+    ? auditActionFieldLabel(action, detail.paramKey ?? detail.key ?? detail.field ?? log.resourceId)
+    : auditActionFieldLabel(action, detail.field);
   return {
     ...(rangeChange && typeof detail.a2OperationId === "string" && detail.a2OperationId ? { a2OperationId: detail.a2OperationId } : {}),
     id: String(log.id ?? `${action}-${log.createdAt ?? Date.now()}`),
@@ -970,7 +973,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     actor: asText(detail.actor ?? log.actorUsername, "系统"),
     role: asText(detail.role ?? log.actorType, "ADMIN"),
     action,
-    actionLabel: auditActionFieldLabel(action, detail.field),
+    actionLabel,
     approvalAction: resourceType === "A2_OPERATION" ? asText(detail.action, "") : undefined,
     operationCode: optionalIdentifier(log.operationCode ?? detail.operationCode),
     createRequestId: optionalIdentifier(log.createRequestId ?? detail.createRequestId),

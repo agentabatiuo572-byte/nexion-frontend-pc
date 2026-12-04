@@ -1290,6 +1290,7 @@ function requireC6Overview(value: unknown): UserRegistrationRiskOverview {
   for (const key of ["h5RegisterCaptcha", "h5RegisterMissingDeviceCaptcha"]) {
     if (value[key] != null && typeof value[key] !== "boolean") return c6ResponseInvalid();
   }
+  if ("inviteCodeRequired" in value && typeof value.inviteCodeRequired !== "boolean") return c6ResponseInvalid();
   if (value.captchaAlwaysScenes != null && (!Array.isArray(value.captchaAlwaysScenes)
     || value.captchaAlwaysScenes.some(scene => !["REGISTER", "LOGIN", "RESET"].includes(scene)))) return c6ResponseInvalid();
   if (value.authenticationBoundaries != null && (!isJsonRecord(value.authenticationBoundaries)

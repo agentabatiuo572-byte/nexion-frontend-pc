@@ -1,4 +1,5 @@
 export function auditActionFieldLabel(action: string, field: unknown): string | undefined {
+  if (action === "C6_REGISTRATION_RISK_PARAM_UPDATED" && field === "inviteCodeRequired") return "注册必须填写邀请码";
   if (action !== "F_TEAM_VRANK_THRESHOLD_CHANGED") return undefined;
   switch (field) {
     case "purchaseL1Rate": return "调整等级权益 · 好友购买一级比例";
