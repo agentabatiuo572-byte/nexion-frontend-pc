@@ -555,7 +555,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const dir = direction(value);
       // 和现在一样时不写影响（视觉 F15）。
       return dir === "same" ? "" : forecastNow ? `未结的${leg}${dir === "loosen" ? "会提前尝试结算" : dir === "tighten" ? "会推后尝试结算" : "按新时效尝试结算"}，金额不变，到时仍要符合条件。`
-        : `${noAutoWhy}，现在不会自动发；改的是之后自动发${leg}的时效，金额不变。`;
+        : `${noAutoWhy}，现在不会自动结算；改的是之后自动结算${leg}的时效，金额不变。`;
     };
     const delays = autoSettle && enabling ? h8SnapshotDelayHours(snapshot) : undefined;
     // 折叠说明只写结果，影响和事实里有的不再写；检查顺序只在「这页怎么用」（OP-48、DT-12、V-ND4）。关闭时影响和事实已说清，不再写。
@@ -609,7 +609,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           {numeric && <Fact k="已结算和已冻结">金额不变</Fact>}
           {toggle && enabling && <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText()}。`} /></Fact>}
           {autoSettle && <Fact k="等待结算的新人">{enabling
-            ? snapshot.enabled ? `${pendingCount} 位，批准后按各笔时效重查，符合条件的才结算` : `${pendingCount} 位，奖励启用后才发`
+            ? snapshot.enabled ? `${pendingCount} 位，批准后按各笔时效重查，符合条件的才结算` : `${pendingCount} 位，奖励启用后才能结算`
             : !snapshot.enabled ? `${pendingCount} 位，奖励停用期间不能结算`
               : canSettle && settlementPermission ? `${pendingCount} 位，之后要手动提交结算审批` : `${pendingCount} 位，之后要由能提交结算审批的同事提交`}</Fact>}
           {/* 两项都是 0 的说法只在奖励启用时写；停用期间注册的不补发（B225 §7、代码审查 F09）。两项相同只写一次（视觉 F17）。 */}
@@ -924,9 +924,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const tag = record.ticket?.status === "pending"
         // 到账时效缩短是放宽，收紧是延长（视觉 F8）。
         ? record.kind === "param-approval" ? pendingTag(param?.kind === "delay" ? "批准前沿用原时效；等批期间这页不能再发起别的放大修改，延长时效这类收紧照常保存。" : undefined) : <StatusTag tone="warn" icon={Clock3} explain={<>
-          <p>等{APPROVER}在「操作记录与审批」批准，批准前什么都不发。</p>
+          <p>这张申请等{APPROVER}在「操作记录与审批」批准后才执行。自动结算开着时，等批期间到时效的奖励可能先被自动结掉，批准时只结剩下的。</p>
           <p>{record.invitedUserId !== undefined ? "批准时重查资格和剩余奖励，不符合就不结；兑付覆盖率低于红线时也不结。" : "批准时按当时的名单及资格逐笔结算；兑付覆盖率低于红线时整批不结。"}</p>
-          <p>奖励设置、阶段月份或加成在提交后变了，这张申请就批不下来，这条记录也会一直挡着新的结算：请到「操作记录与审批」撤回，或请审批人驳回；再点「查询原操作」清掉这条记录，按现在的设置重新提交。</p>
+          <p>奖励设置、阶段月份或加成在提交后变了，批准时会驳回这张申请。处理之前它会挡着新的结算申请：可以到「操作记录与审批」撤回，或请审批人驳回；驳回或撤回后点「查询原操作」核对原号，清掉这条记录，再按现在的设置重新提交。</p>
           {record.invitedUserId !== undefined && <p>所有适用的奖励已结清、礼包仍冻结，满足原解冻条件时只解冻原礼包。</p>}
         </>}>待审批</StatusTag>
         : isRetryExpired(record) ? expiredTag(record.kind === "direct" ? "direct" : "approval") : unknownTag(record.kind === "direct" ? "direct" : "approval");
@@ -1163,7 +1163,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 explain="生效时间起注册的新人不发奖励；等待结算的是之前生效区间里注册的，按各人生效区间的金额结算。">
                 奖励开着，现行三项都是 0；等待结算的按之前区间的金额自动结算</Conclusion>
             : <Conclusion state="warn" icon={ListChecks} hint={manualHint}
-                explain="生效时间起注册的新人不发奖励；等待结算的是之前生效区间里注册的，按各人生效区间的金额发。">
+                explain="生效时间起注册的新人不发奖励；等待结算的是之前生效区间里注册的，按各人生效区间的金额结算。">
                 奖励开着，现行三项都是 0；等待结算的按之前的金额手动结算</Conclusion>
           : <Conclusion state="warn" hint={canWrite ? "在「每位发多少」里调整基础额。" : undefined}
               explain="生效时间起注册的新人不发奖励。之前生效区间里注册、还没结算的，仍按各人生效区间的金额结。">奖励开着，但现行三项金额都是 0，新注册的不发</Conclusion>
@@ -1171,7 +1171,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           ? autoOn
             ? <Conclusion state="progress" icon={Clock3} explain={autoExplain}>奖励开着，等待结算的按时效自动结算</Conclusion>
             : <Conclusion state="warn" icon={ListChecks} hint={manualHint}
-                explain="自动结算关着，要手动提交结算审批。批准时按那一刻的名单发，人数可能和现在不同。">
+                explain="自动结算关着，要手动提交结算审批。批准时按那一刻的名单和资格结算，人数可能和现在不同。">
                 奖励开着，等待结算的新人要手动结算</Conclusion>
           : <Conclusion state="ok" explain="待结算是已开钱包、还没结算、没被风控拦下的新人，含之前生效区间里注册的；都按各人生效区间的金额结。">奖励开着，没有等待结算的注册</Conclusion>;
 
@@ -1244,9 +1244,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
               action={canWrite ? (describedBy) => <Button size="sm" variant={data.enabled ? "danger-outline" : "secondary"} aria-describedby={describedBy}
                 disabledReason={policyBlocked ?? freshBlocked ?? (queueError && !data.enabled ? QUEUE_UNREAD : undefined)} onClick={conflictDraft.register("param:enabled", () => editParam(ENABLED_PARAM, String(!data.enabled)))}>{data.enabled ? "停用" : "启用"}</Button> : undefined} />
             <ConfigRow name="自动结算"
-              what="开着时系统自动给等待结算的新人发奖励"
+              what="开着时系统自动给等待结算的新人结算奖励"
               when={`开启要${APPROVER}批准，提交和批准时都查兑付覆盖率；关闭确认后立即生效`}
-              effect="开着时系统自动发到了到账时效、仍符合条件的奖励；兑付覆盖率不够或奖励停用时不发。关了只能手动结算。"
+              effect="开着时系统自动结算到了到账时效、仍符合条件的奖励；兑付覆盖率不够或奖励停用时不结算。关了只能手动结算。"
               value={<span className="h8-row-value">{autoOn
                 ? <StatusTag tone={autoState === "on" ? "ok" : "neutral"} icon={Check}>开</StatusTag>
                 : <StatusTag tone="neutral" icon={Power}>关</StatusTag>}
