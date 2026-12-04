@@ -2008,10 +2008,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [needClose] = shown ? closeCandidates(shown) : [];
   const roleNote = !shown ? undefined : needRole ? `${actionLabel(needRole)}这笔需要${needRole === "APPROVE" ? approvalRole(shown) : ACTION_ROLE[needRole]}`
     : needClose ? `${needClose === "CLOSE" ? "结束" : "退款并结束"}这笔需要${CLOSE_ROLE[needClose]}` : undefined;
-  // 没有按钮时底部写为什么。后端给了 allowedActions（B233）时：原因码写在判断要点，这里只指过去；候选都因没权限被滤掉才写没有权限；本来没有候选的照旧。
+  // 没有按钮时底部写为什么。后端给了 allowedActions（B233）时：候选都因没权限被滤掉就写没有权限；没有候选但有原因码的，原因写在判断要点，这里只指过去；其余照旧。
   const idleNote = !shown || detailActions.length || detailCloseActions.length || bankRecovery || cregisRecovery ? undefined
-    : b233Actions && blockText ? "这里现在没有能用的操作，原因见判断要点。"
     : roleNote ? (b233Actions ? `你没有处理这笔的权限：${roleNote}。` : `${roleNote}，你只能查看。`)
+    : b233Actions && blockText ? "这里现在没有能用的操作，原因见判断要点。"
       : ["TX_ORPHANED", "DEAD"].includes(shown.status.toUpperCase()) ? "这笔打款结果待核对，这里没有可用的操作。到打款方核对，不要重新放行或退款。" : "这笔现在没有人工操作。";
   // 常显的只有现在能不能做、为什么不能；放行会怎样收进按钮旁的提示图标（DP-06）。
   // 客服视图只读，不提示做不了的事（ST-39）。随账户冻结的单不给解冻，写去哪解除（OP-126、CP-30）。
@@ -2046,6 +2046,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const failedNote = !shown || !failed ? undefined
     // B233：后端说打款方失败后钱已自动退回（fundsReturned），只写这一句，不再写手动退款或去核对（DT-12）。
     : shown.fundsReturned === true ? `打款方失败后已自动退回，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已回到用户余额。`
+    // B233：有「不能结束」的原因时，钱的去向和去哪核对都写在那一行，这里不再自己推断，免得说两遍或说法相反（DT-12）。
+    : blockText ? undefined
     : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
       : bankRefund ? `银行确认失败，钱已退回用户余额（${amountText(bankRefund)} USDT），不用手动退款。`
       : refundHold ? undefined
