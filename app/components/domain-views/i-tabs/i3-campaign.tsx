@@ -1086,10 +1086,10 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       pageId="I3"
       title="通知活动"
       summary="给一批 App 用户发站内通知，排期或立即发送。"
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{readStamp}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+      meta={<span className="rd-toolbar">
+        {readAt ? <span>{readStamp}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       actions={canWriteI3 && data ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={lockReason("create")} onClick={openNew}>新建通知</Button> : undefined}
       readOnly={!canWriteI3 ? "你只能查看；发通知要有对应权限的同事办。" : undefined}
       guideExtra={!canWriteI3 ? <p>你的账号不能新建、排期或发送通知，要发请找有这页修改权限的同事。</p> : undefined}

@@ -10,6 +10,7 @@ import { FReleaseButton } from "./f-release";
 import { canRetryF4Proposal, f4ProposalAuthority } from "@/lib/admin/f4-approval";
 import { canRetryF4Policy } from "@/lib/admin/f4-policy-write";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
+import { useReach } from "@/lib/nav/use-reach";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { useEffect, useState, type KeyboardEvent } from "react";
@@ -69,6 +70,7 @@ export function F4Ops({ ctx, onOpenCommissions }: { ctx: FViewCtx; onOpenCommiss
   const [materialApplication, setMaterialApplication] = useState<F4AmbassadorApplication | null>(null);
   const actorId = useAdminAuth((state) => state.session?.adminId);
   const ids = useTabIds();
+  const reach = useReach();
   const data = ctx.f4Overview;
   // 页头写这份数据是几点读到的：每读到一份新的概览记一次时间，页面不会自己刷新。
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -243,7 +245,7 @@ export function F4Ops({ ctx, onOpenCommissions }: { ctx: FViewCtx; onOpenCommiss
         {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f4Loading} loadingText="正在加载…" onClick={() => void ctx.refreshF4()}>刷新</Button>
       </span>}
-      actions={<Button onClick={onOpenCommissions}>去奖励记录核对 →</Button>} />
+      actions={reach("/network/commissions", "network_f5_read") ? <Button onClick={onOpenCommissions}>去奖励记录核对 →</Button> : undefined} />
   );
 
   if (!data) {

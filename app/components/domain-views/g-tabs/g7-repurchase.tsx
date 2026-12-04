@@ -527,10 +527,10 @@ function G7RepurchasePage() {
   const header = (
     <PageHeader pageId="G7" title="锁定计划"
       summary="App 入口目前不开放；这页维护规则、查看历史订单。"
-      meta={overviewSnapshot ? <span className="rd-toolbar">
-        <span>{businessClock(overviewSnapshot.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>
+      meta={<span className="rd-toolbar">
+        {overviewSnapshot && <span>{businessClock(overviewSnapshot.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reloadOverview()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       readOnly={overview && !canWriteAny ? "你只能查看；改参数要有对应权限的同事办。" : undefined} />
   );
 

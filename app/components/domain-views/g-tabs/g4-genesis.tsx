@@ -627,19 +627,19 @@ function G4GenesisPage() {
     "finprod_g4_emission_curve_write", "finprod_g4_airdrop_lock_days_write", "finprod_g4_market_toggle"].some(allowed);
   const marketOnForHeader = overview?.market.enabled;
   const headerAction = overview && (marketOnForHeader
-    ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" size="sm" icon={<PauseCircle size={14} aria-hidden />}
+    ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" icon={<PauseCircle size={14} aria-hidden />}
       disabledReason={busyKey || refreshError || readFailed || directRecord("market-status") ? "正在处理上一项或页面要刷新，稍候再操作" : undefined}
       onClick={() => runMarketSwitch()}>紧急暂停</Button>
-    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="sm" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">去「紧急停用开关」恢复 →</span></Link>);
+    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">去「紧急停用开关」恢复 →</span></Link>);
   const header = (
     <PageHeader pageId="G4" title="创世节点销售与收益"
       summary="管创世节点的总量、档位价、每日分红和展示开关。"
       actions={headerAction || undefined}
-      meta={overview ? <span className="rd-toolbar">
-        <span>{businessClock(overview.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+      meta={<span className="rd-toolbar">
+        {overview && <span>{businessClock(overview.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />}
           disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       readOnly={overview && !anyWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
   );
 

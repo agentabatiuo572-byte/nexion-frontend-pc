@@ -579,7 +579,7 @@ export default function RiskRadarPage() {
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。
   const killSwitchLink = canJ1
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />紧急停用开关</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />去紧急停用开关 →</span></Link>
     : null;
 
   const data = radar.data!;

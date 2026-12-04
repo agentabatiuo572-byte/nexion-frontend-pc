@@ -954,7 +954,7 @@ export default function H1Phase({ ctx,
             "success");
         }}>刷新</Button>
       </span>}
-      actions={reach("/overview/rhythm", "overview_b4_read") ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href="/overview/rhythm" prefetch={false}><span className="rd-btn-face">去运营阶段状态 →</span></Link> : undefined} />
+      actions={reach("/overview/rhythm", "overview_b4_read") ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/overview/rhythm" prefetch={false}><span className="rd-btn-face">去运营阶段状态 →</span></Link> : undefined} />
     {deepLink && <Notice tone="progress">
       <b>从「运营阶段状态」跳转而来</b> {deepLink.phase} {deepLink.dial === "phaseAttribution" ? "阶段归因" : DIALS.find((dial) => dial.key === deepLink.dial)?.label ?? deepLink.dial}{deepLink.dial && deepLink.dial !== "phaseAttribution" && !DIALS.some((dial) => dial.key === deepLink.dial) && " · 未找到对应参数"}</Notice>}
     {shownPending.length > 1 ? <RecoveryPanel title={recoveryTitle(shownPending.filter((row) => recordGroup(row) === "unknown").length, shownPending.filter((row) => recordGroup(row) === "waiting").length, 0,

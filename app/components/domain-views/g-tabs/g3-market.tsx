@@ -835,10 +835,10 @@ function G3MarketEditor() {
   const header = (
     <PageHeader pageId="G3" title="UVT 价格管理"
       summary="安排 UVT 每天的价格，需要时暂停或固定某一天。"
-      meta={overview ? <span className="rd-toolbar">
+      meta={<span className="rd-toolbar">
         {overviewReadAt !== undefined && <span>{businessClock(overviewReadAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       readOnly={overview && !canWriteAny ? "你只能查看；改价格要有对应权限的同事办。" : undefined}
       guideExtra={overview && !canWriteAny ? <p>你的账号没有修改价格计划和运行方式的权限，要改请找有对应权限的同事。</p> : undefined} />
   );

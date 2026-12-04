@@ -239,7 +239,7 @@ export default function RhythmPage() {
         </div>
       </Fold>
 
-      <nav className="rd-links" aria-label="相关页面">
+      {data.attributionLinks.some((item) => item.key === "H1" ? canJump : canCross(item.href)) && <nav className="rd-links" aria-label="相关页面">
         <span>相关页面</span>
         {data.attributionLinks.map((item) => (
           item.key === "H1" ? (
@@ -252,16 +252,14 @@ export default function RhythmPage() {
                 {jumping === "phaseAttribution" ? "正在打开运营阶段设置…" : `运营阶段设置 · ${filtered ? `看 ${filters.phase} 的阶段归因` : "看阶段归因"}`}
               </a>
             )
-          ) : canCross(item.href) ? (
+          ) : canCross(item.href) && (
             <Link key={item.key} href={item.href} className="rd-link" prefetch={false}>
               {item.key === "B3" ? `${TARGET_NOTE.B3} · 按${filtered ? ` ${filters.phase} ` : "全部阶段"}看` : TARGET_NOTE[item.key] ?? operatorCopyText(item.label)}
             </Link>
-          ) : (
-            <span key={item.key} aria-disabled="true">{TARGET_NOTE[item.key] ?? operatorCopyText(item.label)} · 无访问权限</span>
           )
         ))}
         <Explain label="相关页面是什么" content="这几页只给链接，这页不算效果。打开运营阶段设置会记一条操作记录；其余直接打开，最多带上选的阶段，不带这页的其他条件。" />
-      </nav>
+      </nav>}
     </RdPage>
   );
 }
