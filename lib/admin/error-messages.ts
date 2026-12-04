@@ -598,6 +598,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   DEVICE_ACTIVATION_LOCK_UNAVAILABLE: "暂时无法核对用户设备名额，请稍后刷新再处理。",
   DEVICE_USER_REQUIRED: "设备缺少有效归属用户，请核对原设备记录。",
   DEVICE_OWNERSHIP_NOT_OWNED: "这台设备已不归这位用户（已解绑或置换回收），这次没有执行。强制激活或撤销回收的申请批不了，请驳回。",
+  DEVICE_SLOT_REPLACEMENT_PENDING: "这台设备有一笔激活名额替换记录，这次没有执行；请到设备运行管理核对后再处理。",
   E5_BATCH_STATE_CHANGED: "用户设备状态已变化，请读回列表核对原操作。",
   E5_PAGE_NUM_INVALID: "设备页码无效，请回到第一页重新查询。",
   IDEMPOTENCY_RESPONSE_DESERIALIZE_FAILED: "原操作结果未知，结果暂时读不到。请保留原请求，到操作记录核对，不要重新发起。",
