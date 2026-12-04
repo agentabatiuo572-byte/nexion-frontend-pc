@@ -75,7 +75,7 @@ const EXPIRED_CLOSE_HERE = "查到原结果后，可以在这一行核查结案�
 const EXPIRED_CLOSE_OTHER = "查到原结果后，请有调查权限的超级管理员核查结案。";
 const EXPIRED_NO_QUERY = "这个账号查不了原审批单，请有调查权限的超级管理员查询并核查结案。";
 const NO_WRITE = "这个账号现在没有这项修改权限，不能重试，请到操作记录核对";
-const READY_EXPLAIN = "只表示 HDPay 付款配置已齐全，不代表打款一定到账。和充值收款用同一个商户。提现总开关关着时，用户也不能提现。";
+const READY_EXPLAIN = "只表示银行打款配置已齐全，不代表打款一定到账。提现总开关关着时，用户也不能提现。";
 const APPROVAL_COPY = "另一位超级管理员批准前参数不变。";
 const IMPACT = "只影响之后的报价；用户还没提交的旧报价需要重新报价，已提交的订单金额不变。";
 /** 确认框「批准后生效」标签的提示：谁来批、批准前什么不变（影响在执行摘要，不重复）。 */
@@ -998,9 +998,9 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       {header}
 
       {!config.providerReady
-        ? <Conclusion state="warn" hint="请联系值班人员检查商户设置和服务状态。" explain="已放行的提现暂时不会发给 HDPay。参数还能修改。">HDPay 设置不可用，用户现在不能发起新的银行卡提现</Conclusion>
+        ? <Conclusion state="warn" hint="请联系值班人员检查商户设置和服务状态。" explain="已放行的提现暂时不会发给打款方。参数还能修改。">银行打款设置不可用，用户现在不能发起新的银行卡提现</Conclusion>
         : <Conclusion state={nothingToDo ? "ok" : "neutral"} explain={canReadQueue ? READY_EXPLAIN : `${READY_EXPLAIN}这个账号看不到待批列表，可刷新查看本浏览器标签页提交的放宽单。`}>
-          {nothingToDo ? "HDPay 打款设置已配置，没有要处理的事" : "HDPay 打款设置已配置"}
+          {nothingToDo ? "银行打款设置已配置，没有要处理的事" : "银行打款设置已配置"}
         </Conclusion>}
 
       {pendingPanel}

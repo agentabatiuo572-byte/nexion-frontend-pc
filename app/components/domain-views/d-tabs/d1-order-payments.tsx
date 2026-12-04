@@ -399,8 +399,13 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       } });
   }
   const closeoutShown = canReconcile && !!record && refundCloseoutApplies(record);
+  // D1-E: B238
+  const allPayCloseoutBlock = record?.bankProvider === "ALLPAY"
+    ? "这笔的支付商不支持在这里退款结案，请联系值班人员处理。"
+    : undefined;
+  const closeoutBlock = allPayCloseoutBlock ?? block;
   function closeout() {
-    if (!record || block || !intentNo || !canReconcile || !refundCloseoutApplies(record)) return;
+    if (!record || closeoutBlock || !intentNo || !canReconcile || !refundCloseoutApplies(record)) return;
     const current = record, method = record.paymentMethod;
     const expectedVersion = record.version!;
     const arrival = current.arrivals?.length === 1 ? current.arrivals[0] : undefined;
@@ -455,9 +460,9 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   const auditReachable = !scoped && reach("/platform/audit", "platform_a2_read") && !!intentNo;
   return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-2" busy={busy} nav={nav}
     footer={<Decision
-      note={canReconcile ? block : undefined}
+      note={canReconcile ? [block, closeoutShown && allPayCloseoutBlock].filter(Boolean).join("。") : undefined}
       explain={auditReachable ? `${closeoutShown ? "「重新核对到账」" : ""}再查一次支付商或链上记录。不会重新收款、强制完成、退款，也不会转进钱包余额。${closeoutShown ? "「退款结案」只登记财务已完成的退款，不动钱，结案后不能撤销。" : ""}` : undefined}
-      danger={closeoutShown ? <Button variant="danger-outline" disabledReason={block} onClick={closeout}>退款结案</Button> : undefined}
+      danger={closeoutShown ? <Button variant="danger-outline" disabledReason={closeoutBlock} onClick={closeout}>退款结案</Button> : undefined}
       others={<>
         {/* 只读刷新：只重读这笔，不发写请求；提交中不能点（D1-A02）。 */}
         <Button variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={busy} onClick={() => void load()}>刷新</Button>
@@ -518,6 +523,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         <KeyValues rows={[
           { key: "version", label: "付款单版本", value: r.version ?? "尚未提供" },
           { key: "fee", label: "锁定费用版本", value: r.feePolicyVersion ?? "尚未提供" },
+          ...(r.paymentMethod === "HDPAY_BANK" ? [{ key: "bankProvider", label: "支付商", value: r.bankProvider === "ALLPAY" ? "AllPay" : "HDPay" }] : []),
           { key: "provider", label: "支付商单号", value: r.providerReference || "尚未提供", mono: !!r.providerReference },
           { key: "created", label: `创建时间（${zoneLabel()}）`, value: time(r.createdAt) },
           { key: "updated", label: `更新时间（${zoneLabel()}）`, value: time(r.updatedAt) },

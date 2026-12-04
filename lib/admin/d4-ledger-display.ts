@@ -125,9 +125,10 @@ const REMARK_LABELS: Record<string, string> = {
  */
 const REMARK_PREFIXES: ReadonlyArray<readonly [RegExp, string]> = [
   [/^E4 order refund\b/i, "订单退款"],
-  [/^ADMIN manual HDPay BANKQR deposit\b/i, "人工补记 · HDPay 扫码充值"],
-  [/^HDPay\s+BANKQR\s+deposit\b/i, "HDPay 扫码充值"],
-  [/^HDPay\s+.*\bwithdraw(al)?\b/i, "HDPay 打款"],
+  [/^ADMIN manual HDPay BANKQR deposit\b/i, "人工补记 · 银行卡充值"],
+  [/^HDPay\s+BANKQR\s+deposit\b/i, "银行卡充值"],
+  [/^AllPay\s+BANKQR\s+deposit\b/i, "银行卡充值"],
+  [/^HDPay\s+.*\bwithdraw(al)?\b/i, "银行打款"],
   [/^VietQR\s+.*\bdeposit\b/i, "VietQR 银行充值"],
   [/^H2 forced trial charge\b/i, "试用强制扣款"],
   [/^Trial early-conversion reward reversed with order refund\b/i, "订单退款 · 追回提前转购的试用奖励"],

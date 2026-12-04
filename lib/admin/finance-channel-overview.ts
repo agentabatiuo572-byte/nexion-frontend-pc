@@ -32,7 +32,7 @@ type ChannelOverview = {
     orderUsdtTopupEnabled: ChannelField<boolean>;
     purchaseUsdtTopupEnabled: ChannelField<boolean>;
     publicPayoutEnabled: ChannelField<boolean>;
-    receivingProvider: ChannelField<"HDPAY" | "ALLPAY">;
+    bankPayInProvider: ChannelField<"HDPAY" | "ALLPAY">;
   };
 };
 
@@ -109,7 +109,7 @@ export async function readFinanceChannelOverview(): Promise<ChannelOverview> {
       purchaseUsdtTopupEnabled: field(deployment.purchaseUsdtTopupEnabled, isBoolean),
       publicPayoutEnabled: field(deployment.publicPayoutEnabled, isBoolean),
       // B222 is absent on older deployments.
-      receivingProvider: deployment.receivingProvider === undefined ? missing : field(deployment.receivingProvider, isProvider),
+      bankPayInProvider: deployment.bankPayInProvider === undefined ? missing : field(deployment.bankPayInProvider, isProvider),
     },
   };
 }
