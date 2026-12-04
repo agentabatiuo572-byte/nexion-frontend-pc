@@ -144,6 +144,13 @@ const FAILURE_REASON_LABELS: Record<string, string> = {
   K4_RISK_SCORE_UNAVAILABLE: "风险分暂时算不出来，已转人工复核",
   WITHDRAWAL_PAYOUT_SUBMISSION_UNKNOWN: "打款结果未知，请勿重复放行",
   WITHDRAWAL_PAYOUT_PROVIDER_FAILED: "打款服务报告失败，等待人工处理",
+  CREGIS_SIGN_REJECTED: "Cregis 签名被拒绝，这笔没有打出",
+  CREGIS_AUDIT_REJECTED: "Cregis 审核被拒绝，这笔没有打出",
+  CREGIS_AUDIT_CANCELLED: "Cregis 审核已取消，这笔没有打出",
+  REORG_INVESTIGATING: "充值疑似被链上回滚，账户冻结调查中",
+  PROVIDER_CONFLICT_HOLD: "充值记录和 Cregis 对不上，账户冻结核查中",
+  "K1 cluster freeze": "关联账户群组冻结（K1）",
+  "scheduled-review-due": "复查时间已到，转人工审核",
 };
 
 const OPERATION_TEXT_LABELS: Record<string, string> = {
@@ -180,6 +187,12 @@ const OPERATION_TEXT_LABELS: Record<string, string> = {
   "withdraw.confirmed": "提现已确认到账",
 };
 
+const OPERATION_CODE_LABELS: Record<string, string> = { ...OPERATION_TEXT_LABELS, ...FAILURE_REASON_LABELS };
+const OPERATION_CODE_PATTERN = new RegExp(`(^|[^A-Za-z0-9_])(${Object.keys(OPERATION_CODE_LABELS)
+  .sort((left, right) => right.length - left.length)
+  .map((code) => code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  .join("|")})(?![A-Za-z0-9_])`, "g");
+
 function operationalText(value?: string) {
   const raw = value?.trim();
   if (!raw) return "—";
@@ -191,12 +204,8 @@ function operationalText(value?: string) {
       K4_HIGH_PRIORITY: "风险分偏高，需优先人工审核",
       K4_ESCALATED: "风险分很高，需加强人工审核",
     } as Record<string, string>)[code]}（评分 ${score}）`);
-  for (const [code, label] of Object.entries(OPERATION_TEXT_LABELS).sort(([left], [right]) => right.length - left.length)) {
-    result = result.replaceAll(code, label);
-  }
-  for (const [code, label] of Object.entries(FAILURE_REASON_LABELS).sort(([left], [right]) => right.length - left.length)) {
-    result = result.replaceAll(code, label);
-  }
+  // 只换完整的码：CREGIS_SIGN_REJECTED 里的 REJECT 不是「拒绝」。
+  result = result.replace(OPERATION_CODE_PATTERN, (_, separator: string, code: string) => `${separator}${OPERATION_CODE_LABELS[code]}`);
   if (result === raw && /^[A-Z0-9_.:-]+$/i.test(raw)) {
     return "原因未知，请联系值班人员";
   }
@@ -348,7 +357,7 @@ const STATUS_EXPLAIN: Record<string, string> = {
   CONFIRMED: "钱已到账，这笔已结束。",
   REVIEW_REJECTED: "审核已拒绝。确认钱没有打出去后手动退款。",
   ADDRESS_INVALID: "收款地址无效。确认钱没有打出去后手动退款。",
-  TX_FAILED: "打款失败。银行单系统已退回；其他单确认钱没有打出去后手动退款。",
+  TX_FAILED: "打款失败。打款方（Cregis、银行）退回的单，系统已把钱自动退回用户余额；其他单确认钱没有打出去后手动退款。",
   TX_ORPHANED: "打款结果不明，要人工核对。不要重新放行。",
   REFUNDED: "钱已退回用户余额，这笔已结束。",
 };
