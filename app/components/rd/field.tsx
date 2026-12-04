@@ -10,6 +10,7 @@
  *   {(control) => <Input {...control} value={amount} onChange={…} />}
  * </Field>
  * <Check label="计入创世节点收益" explain="每日收益算进到期金额" checked={on} onChange={…} />
+ * <Check label="本条设为强提醒" explain="…" explainSide="top" explainAlign="start" … />   问号气泡要朝上开时才传（输入框上方的勾选，不盖住正在写的字）；不传时和以前一样
  * <CheckGroup legend="计入哪些应付款" summary="9/9 开启"><Check … /><Check … /></CheckGroup>
  * <RadioGroup legend="如果这张券已经用过" required value={choice} onChange={setChoice} items={[{ value: "true", label: "扣回" }, { value: "false", label: "不扣回" }]} />
  *
@@ -56,13 +57,13 @@ export function Field({ id: fixedId, label, hint, help, explain, error, required
   );
 }
 
-export function Check({ label, help, explain, id: fixedId, ...input }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: ReactNode; help?: ReactNode; explain?: ReactNode }) {
+export function Check({ label, help, explain, explainSide, explainAlign, id: fixedId, ...input }: Omit<InputHTMLAttributes<HTMLInputElement>, "type"> & { label: ReactNode; help?: ReactNode; explain?: ReactNode; explainSide?: "top" | "bottom" | "right" | "left"; explainAlign?: "start" | "center" | "end" }) {
   const autoId = useId();
   const id = fixedId ?? autoId;
   return (
     <div className="rd-check-item">
       <Checkbox {...input} id={id} aria-describedby={help || explain ? `${id}-help` : undefined} />
-      <label htmlFor={id}>{label}{explain && <Explain label={`${typeof label === "string" ? label : "这一项"}的说明`} content={explain} />}</label>
+      <label htmlFor={id}>{label}{explain && <Explain label={`${typeof label === "string" ? label : "这一项"}的说明`} content={explain} side={explainSide} align={explainAlign} />}</label>
       {help ? <div id={`${id}-help`} className="rd-form-help">{help}</div> : explain && <span id={`${id}-help`} className="rd-sr-only">{explain}</span>}
     </div>
   );

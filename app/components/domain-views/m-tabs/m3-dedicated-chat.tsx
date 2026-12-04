@@ -8,7 +8,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
 import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
@@ -2459,7 +2459,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             explain={pendingHelp} items={pendingItems} /></div>}
         {sharedWriteItems.length > 0 && <div ref={sharedPanelRef} className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
             explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。" note={sharedWriteLocks ? "处理完这些记录前，相关会话暂停发消息、标记已解决、归档和改客户标签备注。" : undefined} items={sharedWriteItems} /></div>}
-        {recoveryNotice && <div className="m3s-pending"><Notice tone={recoveryNotice.tone} action={<Button size="sm" onClick={() => setRecoveryNotice(null)}>知道了</Button>}>{recoveryNotice.text}</Notice></div>}
+        {recoveryNotice && <div className="m3s-pending"><Notice tone={recoveryNotice.tone} actionBelow action={<Button size="sm" onClick={() => setRecoveryNotice(null)}>知道了</Button>}>{recoveryNotice.text}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
           {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
           {/* 一行写完：名字长就在名字里省略，悬停看 title、键盘聚焦「看全部」看气泡（ST-04）；名字是客户填的，标 data-user-content。 */}
@@ -2601,15 +2601,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
               {replyCustomerId && closedCandidateRows.length > 0 && displayedIntent !== "MAINTENANCE" && !closedCandidateError && !closedCandidateMissing.length && <Explain label="这条回复会处理哪些消息" content="服务回复会同步处理这位客户此前的待回复消息。" />}
             </div>
             {(strongShown || maintenanceShown || handledCheck) && <div className="m3s-flags">
-              {strongShown && <Check label="本条设为强提醒" explain={STRONG_REMINDER_HELP} help={contentChoice ? STRONG_REMINDER_BLOCKED : undefined} checked={strongReminder.chosen && !contentChoice} disabled={!writable || !editable || busy || Boolean(contentChoice)} onChange={event => { const chosen = event.target.checked; setStrongReminder(state => ({ ...state, chosen })); }} />}
-              {maintenanceShown && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
+              {strongShown && <Check label="本条设为强提醒" explain={STRONG_REMINDER_HELP} explainSide="top" explainAlign="start" help={contentChoice ? STRONG_REMINDER_BLOCKED : undefined} checked={strongReminder.chosen && !contentChoice} disabled={!writable || !editable || busy || Boolean(contentChoice)} onChange={event => { const chosen = event.target.checked; setStrongReminder(state => ({ ...state, chosen })); }} />}
+              {maintenanceShown && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" explainSide="top" explainAlign="start" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
               {handledCheck && <div className="m3s-flag-line">{handledCheck}</div>}
             </div>}
             {selected && attachmentPolicyError && <Notice tone="warn" action={<Button size="sm" onClick={() => setAttachmentPolicyRetry((value) => value + 1)}>重试</Button>}>{attachmentPolicyError}</Notice>}
             {privateContentReady && targetKey && contentChoice && <Notice tone="neutral" action={<Button size="sm" disabled={busy || Boolean(pending)} onClick={() => setContentChoice(null)}>取消推荐</Button>}>将发送：{contentChoice.name}</Notice>}
             {privateContentReady && targetKey && attachment && <div className="m3s-upload">
               <img src={attachment.url} alt="待发送图片预览" />
-              <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。图片不能设为强提醒。" /></span></div>
+              <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。图片不能设为强提醒。" side="top" align="start" /></span></div>
               <Button size="sm" disabled={!writable || busy || attachment.state === "uploading" || attachment.state === "ready"} disabledReason={sendWriteBlock} onClick={() => void uploadImage()}>{attachment.state === "error" ? "重试上传" : "上传图片"}</Button>
               <Button size="sm" variant="primary" disabled={!writable || busy || Boolean(activeEntry) || attachment.state !== "ready"} disabledReason={sendWriteBlock} onClick={() => void send("IMAGE")}>发送图片</Button>
               <Button size="sm" variant="ghost" aria-label="移除待发送图片" onClick={() => clearAttachment()}>移除</Button>
@@ -2639,6 +2639,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
               {(pending || firstPending) && <Button size="sm" disabled={busy} onClick={() => void send(pending?.kind ?? "TEXT", "query")}>查询原操作</Button>}
               {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendWriteBlock ?? (sendRetryExpired ? RETRY_EXPIRED_TEXT : sendRetryQueryBlock)} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原操作重试</Button>}
             </>}>
+            {!busy && pending && !firstPending && activeEntry?.originalText && <div className="m3s-notice-original" data-user-content=""><Cell main={activeEntry.originalText} title={activeEntry.originalText} full /></div>}
             {!busy && (pending || firstPending) && (!sendError || sendError === MESSAGE_UNKNOWN)
               ? !canRetryActiveSend ? "只能查询结果" : sendRetryExpired ? "超过 24 小时不能再重试，先查询原操作。" : MESSAGE_UNKNOWN_NEXT
               : failedNotice || MESSAGE_UNKNOWN}
