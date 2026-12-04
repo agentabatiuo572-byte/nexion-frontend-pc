@@ -100,5 +100,5 @@
 .e6-hw-compare-head svg { flex: none; color: var(--rd-text-3); }
 .e6-hw-compare { display: grid; gap: 12px; min-width: 0; }
 .e6-hw-compare .rd-diff-sub > span { display: block; }
-/* 宽面板里值紧跟名称（VS-65 名称列最宽 280），不被推到面板右端。 */
-.e6-hw-compare .rd-diff-rows { grid-template-columns: minmax(96px, 280px) minmax(0, max-content) 14px minmax(0, max-content); justify-content: start; }
+/* 宽面板里值紧跟名称：名称列取最长的名称，最宽 280（VS-65），不被推到面板右端。 */
+.e6-hw-compare .rd-diff-rows { grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(0, max-content) 14px minmax(0, max-content); justify-content: start; }

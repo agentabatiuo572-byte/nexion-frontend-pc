@@ -5,6 +5,7 @@
   --rd-z-drawer: 90;
   --rd-z-modal: 100;
   --rd-z-pop: 120;
+  --rd-config-name-max: 280px;  /* 配置行名称列的上限，全站一处：.rd-config 和页面自己的名称-值列表都用 fit-content(var(--rd-config-name-max)) */
 }
 
 .rd-page, .rd-side, .rd-top, .rd-gate, .rd-drawer, .rd-modal, .rd-pop, .rd-tip, .rd-select-content, .rd-search-pop { font-family: var(--rd-font); }
@@ -1316,9 +1317,9 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 
 /* 配置页（CP-87、CP-88、CP-91、CP-54）：配置项一行一项、一行高，名称和提示图标在左，当前值和动作在右；说明都在气泡里（DP-06）；分组导航和页级状态放在内容旁边。 */
 /* 列由列表定，行用 subgrid 跟着：名称列取这一组最长的名称，最宽 280（再长在 280 里折行），值左对齐成一列紧跟名称，动作贴右边线（VS-65、亲密性：空白不是宽度分配剩下的） */
-.rd-config { --rd-config-name-max: 280px; --rd-config-value-min: 112px; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(var(--rd-config-value-min), 1fr) 88px; column-gap: 20px; }
+.rd-config { --rd-config-value-min: 112px; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(var(--rd-config-value-min), 1fr) 88px; column-gap: 20px; }
 .rd-config > * { grid-column: 1 / -1; }
-.rd-config-row { position: relative; display: grid; grid-template-columns: fit-content(280px) minmax(112px, 1fr) 88px; align-items: center; gap: 4px 20px; min-height: 44px; padding: 4px 0; }  /* 一行高 44（VS-65）；分组靠留白，线只给表格（VS-73） */
+.rd-config-row { position: relative; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) 88px; align-items: center; gap: 4px 20px; min-height: 44px; padding: 4px 0; }  /* 一行高 44（VS-65）；分组靠留白，线只给表格（VS-73） */
 .rd-config > .rd-config-row { grid-template-columns: subgrid; }
 .rd-config-row:first-child { padding-top: 0; }
 .rd-config-row:last-child { padding-bottom: 0; }

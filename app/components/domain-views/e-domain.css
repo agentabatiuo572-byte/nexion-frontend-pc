@@ -272,24 +272,6 @@
 .edom .param-h .t .nm { font-size: 14.5px; font-weight: 600; }
 .edom .param-h .t .s { font-size: 11.5px; color: var(--ink-3); margin-top: 1px; }
 .edom .param-h .tag { font-family: var(--mono); font-size: 10px; color: var(--ink-4); border: 1px solid var(--border); padding: 1px 7px; border-radius: 5px; }
-.edom .pkv { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 13px 18px; border-bottom: 1px dashed var(--border); }
-.edom .pkv:last-child { border-bottom: 0; }
-.edom .pkv .lhs { font-size: 12.5px; color: var(--ink-2); }
-.edom .pkv .lhs .zh { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.edom .pkv .lhs .zh:has(.hot) { font-weight: 600; color: var(--ink); }  /* 高敏行:标题略加重(不靠整行高亮) */
-.edom .pkv .lhs .code { font-family: var(--mono); font-size: 10px; font-weight: 500; color: var(--ink-4); background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; line-height: 1.6; }
-.edom .pkv .lhs .hot { font-size: 9.5px; font-weight: 700; letter-spacing: .02em; color: var(--warning); background: var(--warning-soft); border-radius: 4px; padding: 1px 5px; cursor: help; }
-.edom .pkv .lhs .desc { font-size: 10.5px; color: var(--ink-4); margin-top: 2px; }
-.edom .pkv .v { font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.edom .pkv .v .u { color: var(--ink-4); font-weight: 400; font-size: 11px; margin-left: 2px; }
-.edom .pkv .v.cyan { color: var(--cyan); }
-.edom .pkv .v.warn { color: var(--warning); }
-.edom .pkv .v.danger { color: var(--danger); }
-.edom .pkv .v.ok { color: var(--success); }
-.edom .pkv .adj { padding: 5px 11px; border-radius: 7px; font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap; border: 1px solid var(--brand-border); background: var(--brand-soft); color: var(--brand); }
-@media (hover: hover) and (pointer: fine) { .edom .pkv .adj:hover { background: var(--brand); color: #0A0A0A; } }
-.edom .pkv .adj.amp::after { content: ' ⚡'; }
-/* 高敏行不再整行琥珀高亮(读着像"可选中态");改用行内「高敏」badge 标记(见 .pkv .lhs .hot)。 */
 .edom .param-foot { padding: 12px 18px 14px; display: flex; align-items: flex-start; gap: 9px; font-size: 11.5px; color: var(--ink-2); line-height: 1.55; }
 .edom .param-foot .ic { color: var(--warning); flex-shrink: 0; margin-top: 1px; display: inline-flex; }
 .edom .param-foot b { color: var(--warning); font-weight: 600; }
