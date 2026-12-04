@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Bot, History, Layers3, PackageCheck, RefreshCw, Smartphone } from "lucide-react";
-import { BlockState, Button, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
+import { BlockState, Button, Explain, Fact, Facts, Field, Input, Modal, Notice, PageHeader, Panel, ReleaseModal, Segments, Select, StatusTag, Steps, Table, Td, Th, Timeline, Tr } from "@/app/components/rd";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { APP_VERSION_RETRY_READ_BLOCKED, APP_VERSION_WRITE_BLOCKED, canReplayAppVersionWrite, eligibleArtifacts, isSigningRelease, languages, livePolicies, pendingAppVersionWrite, platforms, releaseAppVersionWrite, requestUpdates, sendAppVersionWrite, targetPolicies, useAppVersionWriteBusy, type Action, type Language, type PendingAppVersionWrite, type Platform, type PlatformUpdates, type Snapshot, type VersionWriteTargets } from "@/lib/admin/app-updates-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { toast } from "@/lib/store/ui";
 import { RecoveryPanel, TechInfo, recoveryTitle } from "../recovery-panel";
 import { APP_VERSION_RETRY_EXPLAIN, AppVersionCommand, PolicyChanges, ReleaseChanges, actionNames, appVersionOutcome, languageOptions, versionTargetName, versionTargetRule } from "./app-version-command";
@@ -198,6 +199,8 @@ export function AppVersionManager() {
   const [records, setRecords] = useState<Partial<Record<Platform, PlatformUpdates>>>({});
   const [errors, setErrors] = useState<Partial<Record<Platform, string>>>({});
   const [reload, setReload] = useState(0);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (Object.keys(records).length) setReadAt(Date.now()); }, [records]);
   const [loading, setLoading] = useState(true);
   const readReady = useRef<Set<Platform>>(new Set());
   const [releasing, setReleasing] = useState<PendingAppVersionWrite>();
@@ -272,7 +275,10 @@ export function AppVersionManager() {
   return <div id="app-versions" className="rd-tab-stack av-manager">
     <PageHeader pageId="A3-app-versions" title="App 版本管理" summary="管理 Android 和 iOS 的更新提示与发布策略。"
       back={<a href="#a3-installer"><ArrowLeft size={14} aria-hidden />返回官方应用下载</a>}
-      actions={canRead && <Button size="sm" icon={<RefreshCw size={14} />} loading={loading} onClick={refresh}>刷新版本记录</Button>} />
+      meta={canRead && <span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={refresh}>刷新</Button>
+      </span>} />
     {!canRead ? <BlockState state="denied" title="没有查看 App 版本策略的权限" /> : <>
       <Panel title="平台版本" icon={Layers3} tone="role-2" sub="2 个平台" flush>
         <Table label="平台版本"><thead><tr><Th>平台</Th><Th>线上版本</Th><Th align="right">线上构建号</Th><Th align="right">最低支持构建号</Th><Th>发布进度</Th><Th sticky="end">操作</Th></tr></thead>

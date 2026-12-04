@@ -824,7 +824,7 @@ export default function A6Roles() {
   const header = (
     <PageHeader pageId="A6" title="角色管理" summary="设置每个角色能做的操作和能看的菜单。"
       actions={canWrite ? <Button variant="primary" disabledReason={readReason} onClick={() => setFormMode({ kind: "create" })}><Plus size={14} aria-hidden />新建角色</Button> : undefined}
-      readOnly={!canWrite && !canGrant ? "只读：可以查看角色和授权，不能修改"
+      readOnly={!canWrite && !canGrant ? "你只能查看；改角色要有对应权限的同事办。"
         : !canWrite ? "只能改权限和菜单；新建、改名称、启停和删除要角色管理的修改权限" : undefined} />
   );
 

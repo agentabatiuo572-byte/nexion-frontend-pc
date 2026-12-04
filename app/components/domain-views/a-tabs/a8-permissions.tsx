@@ -3,6 +3,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import "../a-domain.css";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Check as CheckIcon, Coins, Eye, KeyRound, PenLine, RefreshCw, ShieldAlert, Users } from "lucide-react";
 import { fetchA8Permissions, fetchA8PermissionDetail, type A8Permission, type A8PermissionPage } from "@/lib/admin/a8-client";
 import { fetchA6RolesOverview, fetchA6RoleDetail, type A6RoleSummary } from "@/lib/admin/a6-client";
@@ -88,6 +89,8 @@ export default function A8Permissions() {
   const [domain, setDomain] = useState("ALL");
   const [permType, setPermType] = useState("ALL");
   const [result, setResult] = useState<A8PermissionPage | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (result) setReadAt(Date.now()); }, [result]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -315,9 +318,11 @@ export default function A8Permissions() {
     <RdPage className="a8-page">
       <PageHeader pageId="A8" title="权限清单" summary="查一个权限管什么、风险多大、哪些角色有它。"
         guideContent={getA8PageGuide(canReadRoles)}
-        actions={(result || loadError || loading) && <Button ref={refreshButtonRef} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />}
-          loading={loading || (matrixOpen && matrixLoading)} onClick={refreshPage}>刷新</Button>}
-        readOnly="这页只能查看；登记和授权在别的页面" />
+        meta={(result || loadError || loading) && <span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button ref={refreshButtonRef} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />}
+            loading={loading || (matrixOpen && matrixLoading)} onClick={refreshPage}>刷新</Button>
+        </span>} />
       {conclusion}
 
       <FilterBar onClear={clearFilters} canClear={filtered}

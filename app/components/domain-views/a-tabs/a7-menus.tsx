@@ -500,7 +500,7 @@ export default function A7Menus() {
     <RdPage className="adom a7-page">
       <PageHeader pageId="A7" title="菜单管理" summary="管左侧导航怎么分组、排序和显示。"
         actions={isSuperAdmin ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
-        readOnly={canWrite ? undefined : "只读：可以查看菜单树，不能修改"} />
+        readOnly={canWrite ? undefined : "你只能查看；改菜单要有对应权限的同事办。"} />
       {conclusion}
 
       {commands.recoveryRecords.length > 0 && (

@@ -53,7 +53,7 @@ import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, displayAdminError } from "@/lib/admin/error-messages";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ALL_L2, CONSOLE_NAV } from "@/lib/nav/console-nav";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
 import type { ACtx, ActionConfirmReq } from "./types";
 import {
   A4RecoveryNotice, H3_TYPE_TEXT, LIFECYCLE_AFTER, LIFECYCLE_NOW, LIFECYCLE_ORDER, LIFECYCLE_TEXT, LifeDots, NEXT_LIFECYCLE, PRODUCER_TEXT, PROPERTY_TYPE_TEXT, REDRIVE_STATUS,
@@ -136,6 +136,8 @@ export function A4Events({ ctx }: { ctx: ACtx }) {
   const canRunRetention = canWrite && canA2Write;
   const canRedriveH3Dead = canWrite && canA2Write;
   const [overview, setOverview] = useState<A4Overview | null>(null);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (overview) setReadAt(Date.now()); }, [overview]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [mutating, setMutating] = useState<string | null>(null);
@@ -1073,16 +1075,19 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
 
   /* ────────────────── 渲染 ────────────────── */
 
-  const readOnly = canWrite ? undefined : "当前账号只能查看这页，登记、调整、推进和清理都不可用";
+  const readOnly = canWrite ? undefined : "你只能查看；登记和调整要有对应权限的同事办。";
   const header = (
     <PageHeader pageId="A4" title="用户行为事件" summary="看用户行为事件有没有卡住，调参数、登记新事件。"
       readOnly={readOnly}
-      actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!overview} onClick={() => {
+      meta={<span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!overview} onClick={() => {
         void refreshOverview();
         void refreshRetentionRun();
         for (const row of pendingRegistryTickets) void refreshRegistryTicket(row);
         if (canReadOutbox) void outbox.load(outbox.applied);
-      }}>刷新</Button>} />
+      }}>刷新</Button>
+      </span>} />
   );
 
   // 原操作提醒：三类登记共用的本人原申请，和这一页里没收到成功结果的重新排队。

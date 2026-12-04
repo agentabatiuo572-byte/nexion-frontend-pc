@@ -440,10 +440,10 @@ export function A9DeveloperAccess() {
   return <div className="a9-page">
     <PageHeader pageId="A9" title="开发者访问审批" summary="审批外部开发者使用开发者接口的申请。"
       meta={<span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)}（${zone}）加载`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => setReloadKey((value) => value + 1)}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；批准、驳回、撤销各要单独的权限"} />
+      readOnly={canWriteAny ? undefined : "你只能查看；审批要有对应权限的同事办。"} />
 
     {conclusion}
 
