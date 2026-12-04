@@ -13,7 +13,6 @@ import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   AlertTriangle, ArrowLeftRight, Ban, CalendarClock, CheckCircle2, CircleCheck, CircleHelp, Clock3, Hourglass, Layers3,
   Loader2, PauseCircle, PlayCircle, Scale, Settings2, Shuffle, Users,
@@ -106,7 +105,6 @@ const SPILLOVER_VALUES = ["true", "1", "on", "已启用", "false", "0", "off", "
 type View = "teams" | "dates";
 
 export function F3Binary({ ctx }: { ctx: FViewCtx }) {
-  const router = useRouter();
   const reach = useReach();
   const canSettle = ctx.canSubmitTeamApproval("F3");
   const canConfigure = ctx.can("network_f3_match_rate");
@@ -345,8 +343,8 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
   const header = (
     <PageHeader pageId="F3" title="团队平衡奖励"
       summary="两组订单额都过门槛，按较小一组乘比例给邀请人发奖励。"
-      readOnly={!canSettle && !canConfigure && !canPause ? "当前账号只能查看这页" : undefined}
-      actions={reach(B5_PATH) ? <Button size="sm" onClick={() => router.push(B5_PATH)}>风险提醒</Button> : undefined} />
+      readOnly={!canSettle && !canConfigure && !canPause ? "你只能查看；结算和修改设置要有这页的对应权限。" : undefined}
+      actions={reach(B5_PATH) ? <Link className="rd-link" href={B5_PATH} prefetch={false}>去风险提醒 →</Link> : undefined} />
   );
 
   const proposalTag = (original: FDomainAttempt, approver: string) => original.ticket?.status === "pending"
