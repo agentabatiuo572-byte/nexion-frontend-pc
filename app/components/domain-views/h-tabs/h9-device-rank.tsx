@@ -259,7 +259,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
         } else ctx.toast(CLOSURE_KEPT_TEXT, "warn");
       }} />}
     <Panel title="设备预估排名" icon={Trophy} tone="role-4" sub={data ? `排名设置 v${data.version} · 单独保存` : undefined}
-      actions={<span className="rd-toolbar"><E6ReadTime at={readAt} /><E6RefreshButton loading={loading} disabled={saving} onClick={refreshBlock} /></span>}
+      actions={<><E6ReadTime at={readAt} /><E6RefreshButton loading={loading} disabled={saving} onClick={refreshBlock} /></>}
       explain="独立的一套设置：自己的版本、自己保存，不受本页其他块影响。App 用首页数字增长的在线设备数和这里的档位估一个排名；这不是真实榜单，不影响收益和奖励。">
       {loading && !data && <BlockState state="loading" title="设备预估排名正在加载…" />}
       {!loading && readError && <BlockState state="error" title="设备预估排名加载失败"
