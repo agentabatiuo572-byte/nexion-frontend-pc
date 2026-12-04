@@ -3811,7 +3811,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   BANK_PAYOUT_SNAPSHOT_MISMATCH: "银行原单、报价与提现记录不一致，继续人工核查；请交财务核对原始记录，不要重新打款。",
   BANK_PAYOUT_EVIDENCE_CONFLICT: "银行返回的金额、账户或原单信息冲突，继续人工核查；请向打款方核对原单凭证。",
   BANK_PAYOUT_TERMINAL_CONFLICT: "银行结果与已经结算的状态冲突；请核对原单和账单，交财务处理，不要再次付款或退款。",
-  BANK_PAYOUT_QUERY_STILL_PENDING: "原单在打款方仍在处理中，继续人工核对；请等明确结果，不要重新打款。",
+  BANK_PAYOUT_QUERY_STILL_PENDING: "打款方还在处理原单，继续人工核对；等有明确结果，不要重新打款。",
   BANK_PAYOUT_CANONICAL_STATE_CONFLICT: "银行原单与提现状态不一致，继续人工核查；请核对原单与资金记录。",
   BANK_PAYOUT_RETURN_REVIEW_REQUIRED: "银行返回的结果需要人工核查；请核对原单退回凭证后处理，不要直接手动退款。",
   BANK_ROUTING_IDENTITY_UNVERIFIED: "收款银行的路由身份尚未核实，不能放行；请在收款账户信息中完成核验。",
