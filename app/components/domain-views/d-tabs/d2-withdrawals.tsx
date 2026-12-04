@@ -2616,7 +2616,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       settledAction={item => item.batch && item.status !== "CONFIRMED_SUCCEEDED" && settledBatches[item.key]
         ? <button type="button" className="rd-link" onClick={() => setBatchResult({ action: settledBatches[item.key], result: item.batch! })}>查看逐笔结果</button> : null} />}
     {/* 抽屉开着的那一笔，结果写在抽屉顶部，页顶不再写一遍（DT-12）。 */}
-    {!scoped && Object.values(closedChannelChecks).filter(check => check.receipt.withdrawalNo !== shown?.withdrawalNo).map(check => {
+    {!scoped && Object.values(closedChannelChecks).filter(check => check.receipt.withdrawalNo !== detail?.withdrawalNo).map(check => {
       const { receipt, withdrawal, channel } = check;
       return <Fragment key={receipt.withdrawalNo}>
         <SettledLine label={`${closedCheckLabel(receipt)} · ${receipt.withdrawalNo}`} text={closedCheckResult(check)}
