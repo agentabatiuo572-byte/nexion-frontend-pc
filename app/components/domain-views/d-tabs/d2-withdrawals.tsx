@@ -1892,7 +1892,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 页面给出「手动退款」的才让人退，其余只指到核对区，不凭状态码下结论（F01、F02）。
   const failed = shown ? ["FAILED", "TX_FAILED"].includes(shown.status.toUpperCase()) : false;
   const cregisFailed = detailProvider && cregisDetail?.withdrawalNo === shown?.withdrawalNo && cregisDetail?.state === "FAILED";
-  // 银行单按同一笔的结算凭证说钱的去向，条件和下方「HDPay 银行打款」的「已退回余额」一样；没读到凭证或还在加载时指到那一栏（DP-03、DT-10）。
+  // 银行单按同一笔的结算凭证说钱的去向，条件和下方「HDPay 银行打款」的「已退回余额」一样；还在加载或读取失败时按 refundHold 处理（DP-03、DT-10）。
   const bankRefund = shown?.chain === "BANK-VND" && !detailLoading && bankDetail?.withdrawalNo === shown.withdrawalNo
     && bankDetail.settlementEvidence?.status === "refunded" && bankDetail.settlementEvidence.evidenceRef ? bankDetail.settlementEvidence.amountUsdt : null;
   // 退款被加载、读取失败或结果未知的操作挡住时，常显的判断要点不写下一步（页面上方提示和底部原因已经说了，DT-12），
@@ -1905,8 +1905,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     : !writesEnabled ? "最新状态没读到，重试成功后再看怎么处理。" : undefined;
   const failedNote = !shown || !failed ? undefined
     : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
-      : shown.chain === "BANK-VND" ? bankRefund ? `银行确认失败，钱已退回用户余额（${amountText(bankRefund)} USDT），不用手动退款。` : "退款凭证看下方「HDPay 银行打款」。"
+      : bankRefund ? `银行确认失败，钱已退回用户余额（${amountText(bankRefund)} USDT），不用手动退款。`
       : refundHold ? undefined
+      // 银行失败单读完了却没有同单退款凭证：不让人去看空的凭证栏，交给值班人员核对（TX-12/13、OP-152）。
+      : shown.chain === "BANK-VND" ? "没读到这笔的退款凭证，联系值班人员核对钱的去向。"
       // 「手动退款」现在能点才让本人退，只差权限或角色时写清谁来退（OP-124）。
       : actionCandidates(shown, cregisDetail).includes("REFUND")
         ? detailActions.includes("REFUND") && !detailBlockedReason(shown, "REFUND") ? "确认钱没有打出去后手动退款。"
