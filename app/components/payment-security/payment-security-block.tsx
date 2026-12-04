@@ -123,7 +123,7 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   return (
     <>
       <Fold inset={!group} title="支付安全" alert={state === "exception" || state === "failed" || showPending} alertTone={error ? "danger" : "warn"} summary={foldLine}
-        explain={<><p>支付密码仅用于钱包余额付款。银行卡支付和 USDT-BSC / ERC20 链上直付无需支付密码，不受此锁定影响。</p>{record && <p>解除只处理本条支付密码异常，登录状态不受影响。</p>}</>}
+        explain={<><p>支付密码仅用于钱包余额付款。银行卡支付和 USDT 链上直付无需支付密码，不受此锁定影响。</p>{record && <p>解除只处理本条支付密码异常，登录状态不受影响。</p>}</>}
         actions={group ? undefined : refresh}>
         <div ref={box} className="rd-detail-block">
           {/* 重读在途按加载中画（不是红字失败），同一块不卸下，焦点留在「重试中…」（ST-30、ST-31，BUG-746）。 */}
