@@ -644,8 +644,8 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           <Fact k="注册必须填写邀请码">
             <Change from={next ? "关" : "开"} to={next ? "开" : "关"} />
             <Explain label="App 上的样子" content={next
-              ? "注册页的邀请码框显示为必填，第三方账号首次登录也要先填邀请码。"
-              : "注册页的邀请码框显示为选填，第三方账号首次登录不用填邀请码。"} />
+              ? "注册页的邀请码框显示为必填，新用户用第三方账号注册也需要邀请码。"
+              : "注册页的邀请码框显示为选填，新用户用第三方账号注册也不需要邀请码。"} />
           </Fact>
           <Fact k="什么时候生效">新注册立即按新设置检查；App 注册页下次打开时显示新状态</Fact>
           <Fact k="已注册用户">不受影响</Fact>
@@ -713,7 +713,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
             <ConfigRow id="c6-inviteCodeRequired"
               name="注册必须填写邀请码"
               what="开启时，新用户填有效邀请码才能注册"
-              where="App 和 H5 注册页 › 邀请码框显示为必填；第三方账号首次登录也要先填邀请码"
+              where="App 和 H5 注册页 › 邀请码框显示为必填；新用户用第三方账号注册也需要邀请码"
               when="保存后新注册立即按新设置检查；App 注册页下次打开时显示新状态"
               effect="关闭后不填邀请码也能注册，这样注册的账号没有邀请人；已注册用户不受影响"
               value={<StatusTag tone={overview.inviteCodeRequired ? "ok" : "neutral"}>{overview.inviteCodeRequired ? "开" : "关"}</StatusTag>}
