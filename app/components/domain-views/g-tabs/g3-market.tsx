@@ -839,8 +839,7 @@ function G3MarketEditor() {
         {overviewReadAt !== undefined && <span>{businessClock(overviewReadAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
       </span>}
-      readOnly={!canWriteAny ? "你只能查看；改价格要有对应权限的同事办。" : undefined}
-      guideExtra={overview && !canWriteAny ? <p>你的账号没有修改价格计划和运行方式的权限，要改请找有对应权限的同事。</p> : undefined} />
+      readOnly={!canWriteAny ? "你只能查看；修改需要「行情常规写」等权限" : undefined} />
   );
 
   // 价格历史单独读取：概览没读到时照常显示读到的历史，没有今天计划价就不画那条参考线（ST-40、ST-65）。

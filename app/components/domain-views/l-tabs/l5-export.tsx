@@ -431,7 +431,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       .some(type => canAccessBiReportType(undefined, session.authorities, type))
     || canAccessBiReportType(undefined, session.authorities, "FINANCE_AGG", true));
   const readOnly = !canCreateSomething && !canUseSomeTask
-    ? "你只能查看；导出要有对应权限的同事办。" : undefined;
+    ? "你只能查看；导出需要「导出-常规写」等权限" : undefined;
   const scrollTo = (target: HTMLElement | null) => {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
     target?.querySelector<HTMLElement>("[data-l5-focus]")?.focus({ preventScroll: true });
@@ -447,7 +447,6 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
       readOnly={readOnly}
-      guideExtra={readOnly ? <p>新建或下载导出要有对应报表的导出权限。</p> : undefined}
     />
   );
   const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilterStatus(""); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;

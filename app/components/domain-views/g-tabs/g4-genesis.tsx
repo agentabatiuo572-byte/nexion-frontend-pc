@@ -630,7 +630,7 @@ function G4GenesisPage() {
     ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" icon={<PauseCircle size={14} aria-hidden />}
       disabledReason={busyKey || refreshError || readFailed || directRecord("market-status") ? "正在处理上一项或页面要刷新，稍候再操作" : undefined}
       onClick={() => runMarketSwitch()}>紧急暂停</Button>
-    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">去「紧急停用开关」恢复 →</span></Link>);
+    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">去紧急停用开关 →</span></Link>);
   const header = (
     <PageHeader pageId="G4" title="创世节点销售与收益"
       summary="管创世节点的总量、档位价、每日分红和展示开关。"
@@ -640,7 +640,7 @@ function G4GenesisPage() {
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />}
           disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={!anyWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
+      readOnly={!anyWrite ? "你只能查看；修改需要「创世节点 常规写」等权限" : undefined} />
   );
 
   if (loading && !overview) {

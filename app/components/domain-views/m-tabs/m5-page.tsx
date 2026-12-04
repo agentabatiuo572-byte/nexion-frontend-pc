@@ -93,10 +93,11 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
     <>
       <PageHeader pageId="M5" title={title} summary={summary}
         meta={<span className="rd-toolbar">
-          <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshing} onClick={refresh}>刷新</Button>
         </span>}
-        readOnly={permission === "supervisor" ? canWriteM5 ? "分配规则和欢迎语只有超级管理员能改；客服接待和话术按你的管理范围维护" : "你只能改客服接待的接单设置，其余只能查看" : undefined} />
+        readOnly={permission === "agent" && !canWriteM5 ? "你只能查看；修改需要「话术模板配置-写」权限" : undefined}
+        guideExtra={permission === "supervisor" ? <p>{canWriteM5 ? "分配规则和欢迎语只有超级管理员能改；客服接待和话术按你的管理范围维护。" : "你只能改客服接待的接单设置，其余只能查看。"}</p> : undefined} />
       {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void ctx.refreshContent()}>重试核对</Button>}>客服查看范围暂时没读到，对客操作和管理入口先不显示。</Notice>}
       {hasData && loadError && <Notice tone="danger" action={<Button size="sm" onClick={refresh}>重试</Button>}>客服中心有部分数据没同步成功，请稍后重试。</Notice>}
       {conclusion}

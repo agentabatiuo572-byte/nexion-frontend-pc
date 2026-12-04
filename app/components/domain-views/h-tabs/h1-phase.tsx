@@ -946,7 +946,7 @@ export default function H1Phase({ ctx,
 
   return <>
     <PageHeader pageId="H1" title="运营阶段设置" summary="安排运营月份和每月生效的参数。"
-      readOnly={!canWrite && !canControl && !canRevoke ? "你只能查看；修改要有对应权限的同事办。" : undefined}
+      readOnly={!canWrite && !canControl && !canRevoke ? "你只能查看；修改需要「运营阶段 常规写」等权限" : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{businessClock(Date.parse(readAt))} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={async () => {

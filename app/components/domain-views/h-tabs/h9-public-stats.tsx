@@ -634,10 +634,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const header = (
     <PageHeader pageId="H9" title="首页与网络展示设置" summary="管 App 首页和网络页给用户看的展示数字。"
       meta={<span className="rd-toolbar">
-        <span role="status">{data && <>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效 · </>}{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt > 0 && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshingPage} onClick={refreshPage}>刷新</Button>
       </span>}
-      readOnly={!canWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
+      readOnly={!canWrite ? "你只能查看；修改需要「对外公布数据修改」权限" : undefined} />
   );
 
   const cards = <H9ModuleCards data={data} failed={!data && !loading} rank={rank} rankUnknown={!!rankPending} module={module} onSelect={setModule} ids={ids} readAt={readAt}
@@ -778,7 +778,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       {growthChart("online")}
       {growthChart("paid")}
     </Panel>
-    <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={`主配置 v${data.version}`}
+    <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={<>主配置 v{data.version} · <ListTime value={data.effectiveAt} /> 生效（{businessZone().label}）</>}
       actions={canWrite && <Button size="sm" variant={values.homeDisplayEnabled ? "secondary" : "primary"}
         disabledReason={pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据" : conflict ? "这块已被别人改过，先刷新这一块" : !allValid ? "首页有填错的项，改好后才能切换" : undefined}
         onClick={() => save(!values.homeDisplayEnabled)}>{values.homeDisplayEnabled ? "暂停增长" : "开启增长"}</Button>}
@@ -828,7 +828,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         <Fact k="推算起点">{businessStamp(values.registeredUsersAnchorAt)}（{businessZone().label}）</Fact>
       </Facts>
     </Panel>
-    <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={`主配置 v${data.version}`}
+    <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={<>主配置 v{data.version} · <ListTime value={data.effectiveAt} /> 生效（{businessZone().label}）</>}
       explain="改基数、跳动间隔或每次人数，推算起点重置为保存时刻；只改月增长率不重置起点，会按原起点重算整段。">
       {conflictNotice}
       {!savedTick && <Notice tone="warn" title="只配了月增长率">App 网络脉搏卡片照常显示注册人数，网络快照等位置会显示「不可用」。要各处都显示，填上跳动间隔和每次增加人数（三项一起）。</Notice>}
@@ -870,7 +870,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           : appJobs === undefined ? <p className="h9-chart-note">App 显示的作业数现在没有</p>
             : <p className="h9-chart-note">{appJobs === null ? "App 显示的数读不到" : "App 显示的数"} · 取样 <ListTime value={appDisplay.data.capturedAt} />（{businessZone().label}）</p>}
     </Panel>
-    <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={`主配置 v${data.version}`}>
+    <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={<>主配置 v{data.version} · <ListTime value={data.effectiveAt} /> 生效（{businessZone().label}）</>}>
       {conflictNotice}
       {renderField("activeJobsBase")}
       {toolbar(defaultsButton)}
@@ -901,7 +901,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           </tbody>
         </Table>
       </Panel>
-      <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={`主配置 v${data.version}`}>
+      <Panel title="参数" icon={SlidersHorizontal} tone="role-4" sub={<>主配置 v{data.version} · <ListTime value={data.effectiveAt} /> 生效（{businessZone().label}）</>}>
         {conflictNotice}
         {renderField("fleetDevices")}
         {renderField("onlineRatePct")}

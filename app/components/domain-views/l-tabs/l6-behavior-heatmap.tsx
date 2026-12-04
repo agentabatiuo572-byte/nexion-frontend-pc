@@ -297,7 +297,7 @@ export function L6BehaviorHeatmap({ ctx, title, summary }: { ctx: LCtx; title: R
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={parentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
-      readOnly={!ctx.canExport ? "你只能查看；导出要有对应权限的同事办。" : undefined}
+      readOnly={!ctx.canExport ? "你只能查看；导出需要「用户行为聚合CSV导出」权限" : undefined}
     />
   );
 

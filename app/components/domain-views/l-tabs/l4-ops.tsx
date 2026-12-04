@@ -618,7 +618,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
-      readOnly={!ctx.canExport && !ctx.canExportNetworkTree ? "你只能查看；导出要有对应权限的同事办。" : undefined}
+      readOnly={!ctx.canExport && !ctx.canExportNetworkTree ? "你只能查看；导出需要「运营报表-聚合导出CSV」或「导出脱敏网络团队结构明细」权限" : undefined}
     />
   );
 

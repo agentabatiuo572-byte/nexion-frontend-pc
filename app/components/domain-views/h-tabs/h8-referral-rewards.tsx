@@ -878,8 +878,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>
     </span>}
-    readOnly={!canWrite && !canSettle ? "你只能查看；改奖励和结算要有对应权限的同事办。" : undefined}
-    guideExtra={!canWrite && !canSettle ? <p>你的账号可以查看奖励和结算记录，不能改奖励，也不能结算。</p> : undefined} />;
+    readOnly={!canWrite && !canSettle ? "你只能查看；修改需要「邀请奖励参数写」或「真实钱包与资金台账发奖」权限" : undefined} />;
 
   if (loading && !data) return <div className="h8-page">
     {header}

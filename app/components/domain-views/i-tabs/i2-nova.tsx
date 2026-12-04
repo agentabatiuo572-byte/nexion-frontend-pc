@@ -1030,8 +1030,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
 
   const header = (
     <PageHeader pageId="I2" title="消息推送" summary="管发到 App 消息通知里的业务推送。"
-      readOnly={!canWriteI2 ? "你只能查看；改推送设置要有对应权限的同事办。" : undefined}
-      guideExtra={!canWriteI2 ? <p>你的账号不能改频道、模板、概率和事件，要改请找有这页修改权限的同事。</p> : undefined}
+      readOnly={!canWriteI2 ? "你只能查看；修改需要「Nova推送-写」权限" : undefined}
       meta={<span className="rd-toolbar">
         {readAt ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={() => void actions.reloadIContent()}>刷新</Button>

@@ -573,8 +573,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
         {readAt && healthy ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}>刷新</Button>
       </span>}
-      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；改规则需要「提现风险规则」权限。" : undefined}
-      guideExtra={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? <p>你的账号不能新建、修改、启停或归档规则；需要超级管理员开通「提现风险规则」的对应权限。</p> : undefined}
+      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；修改需要「提现风控规则-常规写」等权限" : undefined}
       actions={!readDenied && <><Button icon={<History size={14} aria-hidden />} disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setHitsOpen(true)}>触发记录</Button>
         {canWrite && <Button icon={<Play size={14} aria-hidden />} disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}>模拟运行（不影响线上）</Button>}
         {canCreate && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blocked("create")} onClick={() => openWrite("create")}>新建规则</Button>}</>} />

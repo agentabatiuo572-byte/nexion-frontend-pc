@@ -1111,8 +1111,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         {readAt && <span>{businessClock(readAt)} 加载（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading || refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
       </span>}
-      readOnly={!canModuleWrite ? "你只能查看；改任务要有对应权限的同事办。" : undefined}
-      guideExtra={!canModuleWrite ? <p>你的账号不能新建、修改或启停任务，要改请找有用户任务修改权限的同事。</p> : undefined} />
+      readOnly={!canModuleWrite ? "你只能查看；修改需要「任务常规写」权限" : undefined} />
   );
   const openRecovery = (original: H3PendingCommand) => {
     const c = original.change;
