@@ -93,9 +93,9 @@ export function pausedReasonText(reason: string) {
   return labels[reason] ?? (/^[A-Z][A-Z0-9_]+$/.test(reason) ? "已暂停，原始原因请核对技术信息" : reason);
 }
 
-// 「恢复该用户」只解除运营暂停（opsPaused），而且设备要占着激活名额；pausedReason 里的系统暂停不受影响。
+// 「恢复该用户」只解除运营暂停（opsPaused），而且设备要占着激活名额；pausedReason 里的系统暂停不受影响。停用中的设备不从这一行发起。
 export function canResumeE5UserDevicesFrom(device: E5Device) {
-  return device.opsPaused && device.slotNo !== null;
+  return device.opsPaused && device.slotNo !== null && !device.pendingDeactivate;
 }
 
 /** Explicit ownership takes precedence over the merged UNBOUND projection; absent ownership keeps the legacy rule. */

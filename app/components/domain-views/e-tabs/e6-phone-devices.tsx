@@ -18,14 +18,15 @@ const STATE_STYLE = { active: {tone:"ok"}, busy: {tone:"progress",icon:Activity}
 const LABELS={activate:"激活手机",deactivate:"取消激活",force:"强制激活",unbind:"解绑手机",pause:"暂停该用户",resume:"恢复该用户"};
 type Action=keyof typeof LABELS;
 // 主状态和后端的先后一致：停用、停用中排在运营暂停前面（暂停原因仍在问号里）。
-const shownPaused=(d:E5Device)=>(!!d.pausedReason||d.opsPaused)&&d.state!=="unbound"&&d.state!=="pending-deactivate";
+// 运营暂停标记留在待激活的手机上时，主状态仍是「待激活」（理由在问号里）。
+const shownPaused=(d:E5Device)=>(!!d.pausedReason||d.opsPaused&&d.state!=="inventory")&&d.state!=="unbound"&&d.state!=="pending-deactivate";
 // 「已解绑 / 停用」合并了几种手机：显示时按归属和真实状态分开，叫法和 E5 一样（请求里的原状态仍用 STATES）。
 // 手机行不看设备进度：读不到归属时只按原始状态说，和以前一样。
 const stopped=(d:E5Device)=>e5StoppedNote({...d,simState:null});
 // 取消激活、解绑、置换回收时后端写的停跑原因就是动作本身，标签已经说了；其余原因按 E5 的叫法翻译。
 const pauseShown=(d:E5Device)=>!!d.pausedReason&&!(d.state==="unbound"&&["deactivate","unbind","recycle","replace"].includes(d.pausedReason.trim().toLowerCase()));
-// 运营「暂停该用户」的理由单独存；「已解绑 / 停用」的手机不列。
-const opsShown=(d:E5Device)=>d.opsPaused&&d.state!=="unbound";
+// 运营「暂停该用户」的理由单独存；「已解绑 / 停用」和停用中的手机不列（停用中只说停用）。
+const opsShown=(d:E5Device)=>d.opsPaused&&d.state!=="unbound"&&d.state!=="pending-deactivate";
 const stateLabel=(d:E5Device)=>shownPaused(d)?"已暂停":d.state==="unbound"?stopped(d).label:STATES[d.state];
 // 表头写「电量和心跳」，第二行常显距上次心跳多久；完整遥测仍在电量的气泡里。
 const heartbeatAge=(s:number|null)=>s==null?"心跳未采集":`心跳 ${s<60?`${Math.floor(s)} 秒`:s<3600?`${Math.floor(s/60)} 分钟`:s<86400?`${Math.floor(s/3600)} 小时`:`${Math.floor(s/86400)} 天`}前`;
@@ -108,7 +109,7 @@ export function E6PhoneDevices({ctx}:{ctx:EViewCtx}) {
         else if(action==="force"||action==="unbind") {if(action==="force"&&!canActivateE5Device(d,true))throw new Error(formatAdminApiError("INVALID_STATE_TRANSITION","INVALID_STATE_TRANSITION"));const def=findHighOp(action==="force"?"e5_device_force_activate":"e5_device_unbind")!,params={deviceId:d.deviceId};result=await m.proposal(scope,"phones",{action:`${LABELS[action]} · ${d.serial}`,obj:String(d.deviceId),beforeValue:stateLabel(d),afterValue:action==="force"?"激活":"解绑",type:def.type,amplifies:false,reason,sourceDomain:"E5",command:def.buildCommand(params),target:def.buildTarget(params)});}
         else {
           if(action==="activate"&&!canActivateE5Device(d))throw new Error(formatAdminApiError("INVALID_STATE_TRANSITION","INVALID_STATE_TRANSITION"));
-          try{result=await m.device(scope,`${LABELS[action]} · ${d.serial}`,{before:`${STATES[d.state]}；已占 ${d.activeDevicesForUser}/6 台；暂停原因 ${d.pausedReason||"—"}`,serial:d.serial,deviceId:d.deviceId,userId:Number(d.userId),action,reason});}
+          try{result=await m.device(scope,`${LABELS[action]} · ${d.serial}`,{before:`${shownPaused(d)?"已暂停":STATES[d.state]}；已占 ${d.activeDevicesForUser}/6 台；暂停原因 ${d.pausedReason||"—"}${d.opsPaused?`；运营暂停 ${d.opsPauseReason||"未记录理由"}`:""}`,serial:d.serial,deviceId:d.deviceId,userId:Number(d.userId),action,reason});}
           catch(failure){
             if(failure instanceof Error&&"backendMessage" in failure&&failure.backendMessage==="PAUSED_USER_DEVICES_NOT_FOUND"){
               await ctx.refreshE5();
