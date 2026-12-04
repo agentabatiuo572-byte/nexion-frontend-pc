@@ -717,7 +717,7 @@ function G2ExchangePage() {
         {overview && <span>{businessClock(overviewReadAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={overview && !canWriteAny ? "你只能查看；修改要有对应权限的同事办。" : undefined}
+      readOnly={!canWriteAny ? "你只能查看；修改要有对应权限的同事办。" : undefined}
       guideExtra={overview && !canWriteAny ? <p>你的账号没有修改兑换参数、暂停兑换或处理排队的权限，要改请找有对应权限的同事。</p> : undefined} />
   );
 

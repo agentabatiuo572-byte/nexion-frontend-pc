@@ -531,7 +531,7 @@ function G7RepurchasePage() {
         {overviewSnapshot && <span>{businessClock(overviewSnapshot.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reloadOverview()}>刷新</Button>
       </span>}
-      readOnly={overview && !canWriteAny ? "你只能查看；改参数要有对应权限的同事办。" : undefined} />
+      readOnly={!canWriteAny ? "你只能查看；改参数要有对应权限的同事办。" : undefined} />
   );
 
   const adjustParam = async (param: Pick<G7Param, "key" | "name" | "value" | "displayValue" | "sub">) => {

@@ -640,7 +640,7 @@ function G4GenesisPage() {
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />}
           disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={overview && !anyWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
+      readOnly={!anyWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
   );
 
   if (loading && !overview) {
