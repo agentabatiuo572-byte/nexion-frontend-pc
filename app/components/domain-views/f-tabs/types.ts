@@ -233,6 +233,7 @@ export interface FViewCtx {
   f3ApprovalReadError?: string;
   retryF3Overview: () => Promise<void>;
   retryF3Approvals: () => Promise<void>;
+  refreshF3: () => Promise<void>;
   getF3PayoutControlPending: (key: F3PayoutControlKey) => {
     approval?: A2OperationRow;
     originalProposal?: FDomainAttempt;

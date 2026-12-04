@@ -13,8 +13,8 @@ import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { useEffect, useState, type KeyboardEvent } from "react";
-import { AlertTriangle, ArrowRight, CircleHelp, Clock3, Hourglass, ListChecks, RefreshCw } from "lucide-react";
-import { BlockState, Button, Conclusion, PageHeader, RatioBar, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
+import { AlertTriangle, CircleHelp, Clock3, Hourglass, ListChecks, RefreshCw } from "lucide-react";
+import { BlockState, Button, Conclusion, Explain, PageHeader, RatioBar, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
@@ -238,15 +238,12 @@ export function F4Ops({ ctx, onOpenCommissions }: { ctx: FViewCtx; onOpenCommiss
 
   const header = (
     <PageHeader pageId="F4" title="奖励池、名额与排行榜" summary="看团队激励池怎么分、购机名额和大使申请、排行榜。"
-      readOnly={readOnly ? "当前账号只能查看这页" : undefined}
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>
+      readOnly={readOnly ? "你只能查看；改奖励池和名额要有对应权限的同事办。" : undefined}
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f4Loading} loadingText="正在加载…" onClick={() => void ctx.refreshF4()}>刷新</Button>
-      </span> : undefined}
-      actions={<>
-        {!readAt && <Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f4Loading} loadingText="正在加载…" onClick={() => void ctx.refreshF4()}>刷新</Button>}
-        <Button icon={<ArrowRight size={14} aria-hidden />} onClick={onOpenCommissions}>奖励记录核对</Button>
-      </>} />
+      </span>}
+      actions={<Button onClick={onOpenCommissions}>奖励记录核对</Button>} />
   );
 
   if (!data) {

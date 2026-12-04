@@ -8,7 +8,8 @@
 import type { BusinessFormValue } from "../design-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Download, ListChecks, RotateCcw } from "lucide-react";
+import { Download, ListChecks, RefreshCw, RotateCcw } from "lucide-react";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import {
   BatchBar, Button, Cell, Change, Checkbox, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, MoreMenu,
   Notice, PageHeader, PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
@@ -167,6 +168,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   useEffect(() => {
     setConfirm(current => current?.recovery || current?.exportFilters ? current : null);
   }, [ctx.f5ReadEpoch]);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (data) setReadAt(Date.now()); }, [data]);
 
   const query = (): F5CommissionQuery => ({
     kind: kind || undefined,
@@ -940,7 +943,11 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   return (
     <div className="f5-page">
       <PageHeader pageId="F5" title="奖励记录核对" summary={`核对${data ? kindCountLabel(data.commissionKinds.length) : ""}奖励的每一笔，处置有问题的记录。`}
-        readOnly={anyWrite ? undefined : "你只能查看；处置奖励需要对应的处置权限"} />
+        meta={<span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshF5(applied)}>刷新</Button>
+        </span>}
+        readOnly={anyWrite ? undefined : "你只能查看；处置奖励要有对应权限的同事办。"} />
       {conclusion()}
       <F5RecoveryNotice rows={recoveryRows} />
       {exportReceipt?.maskingFallback && (

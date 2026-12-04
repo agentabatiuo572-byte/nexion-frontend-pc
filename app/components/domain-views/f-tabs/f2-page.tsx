@@ -7,8 +7,9 @@
  * 读取、提交、结果未知的保存和恢复都走外壳 f-view 原来的函数，这里只排界面。
  */
 import { useEffect, useState } from "react";
-import { Archive, CircleHelp, Coins, PauseCircle, Power, PowerOff, Users } from "lucide-react";
-import { Button, Conclusion, Fold, PageHeader, SectionNav, Stat, StatBand, useSectionNav, type SectionNavItem } from "@/app/components/rd";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
+import { Archive, CircleHelp, Coins, PauseCircle, Power, PowerOff, RefreshCw, Users } from "lucide-react";
+import { Button, Conclusion, Explain, Fold, PageHeader, SectionNav, Stat, StatBand, useSectionNav, type SectionNavItem } from "@/app/components/rd";
 import { parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import { f2ProposalAuthority, F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type FDomainAttempt } from "@/lib/admin/f2-approval";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
@@ -38,6 +39,8 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
 
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (!ctx.f2Loading && !ctx.f2Error) setReadAt(Date.now()); }, [ctx.f2Loading, ctx.f2Error, ctx.f2Unilevel]);
   const policy = ctx.f2DirectPolicy;
   const rates = ctx.f2Unilevel;
   const cv = (key: string) => configuredValue(ctx.f2ConfigValues[key]);
@@ -173,12 +176,14 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
   return (
     <div className="f2-page">
       <PageHeader pageId="F2" title="团队奖励设置" summary="好友和好友的好友买设备时，奖励怎么一层层分上去。"
-        actions={<Button loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>}
-        readOnly={canWrite ? undefined : "你只能查看；修改需要「团队奖励比例」或「团队奖励规则」权限，请联系超级管理员开通"} />
+        meta={<span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>
+        </span>}
+        readOnly={canWrite ? undefined : "你只能查看；改团队奖励要有对应权限的同事办。"}
+        guideExtra={canWrite ? undefined : <p>修改需要「团队奖励比例」或「团队奖励规则」权限，请联系超级管理员开通。</p>} />
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
-      <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
-      <F2SevenLayerActivation ctx={ctx} openConfirm={setConfirm} recovering={recovering} />
       {ratesReady && <StatBand label="近 7 天" fit>
         <Stat label="近 7 天记入的 USDT 奖励" icon={Coins} tone="role-1" value={amount(usdt?.value)} unit={usdt ? "USDT" : undefined} sub={statSub(usdt?.sub, "USDT")}
           explain={statExplain("USDT", !!usdt)} />
@@ -187,6 +192,8 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
         <Stat label="L1 成员占比" icon={Users} tone="role-3" value={l1?.value ?? "—"} sub={l1?.sub}
           explain={<><p>团队成员记录里第 1 层成员占全部成员的比例，不是奖励触发率。</p>{!l1 && <p>{absent}</p>}</>} />
       </StatBand>}
+      <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
+      <F2SevenLayerActivation ctx={ctx} openConfirm={setConfirm} recovering={recovering} />
       <div className="rd-config-layout"><div className="rd-config-grid">
         <div className="rd-config-rail"><SectionNav label="本页分组" items={sections} nav={nav} /></div>
         <div className="rd-config-groups">

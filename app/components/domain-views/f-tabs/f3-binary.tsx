@@ -15,7 +15,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   AlertTriangle, ArrowLeftRight, Ban, CalendarClock, CheckCircle2, CircleCheck, CircleHelp, Clock3, Hourglass, Layers3,
-  Loader2, PauseCircle, PlayCircle, Scale, Settings2, Shuffle, Users,
+  Loader2, PauseCircle, PlayCircle, RefreshCw, Scale, Settings2, Shuffle, Users,
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, Input,
@@ -32,7 +32,7 @@ import { F3_SETTLEMENT_SLOT, F3_BATCH_SLOT, f3ConfigSlot, f3PendingFor, f3Propos
 import { pendingPlacement } from "@/lib/admin/f3-placements-client";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { fBatchIssueText } from "./f-batch-names";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
@@ -241,6 +241,8 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
       return record && !current.original ? { ...current, original: record } : current;
     });
   }, [ctx.f3Proposals]);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (!ctx.f3Loading && !ctx.f3Error) setReadAt(Date.now()); }, [ctx.f3Loading, ctx.f3Error, ctx.f3Settlements]);
   useEffect(() => {
     setPayout(current => current && (proposalDrafts.some(row => row.commandKey === current.original?.commandKey)
       || writeDrafts.some(row => row.commandKey === current.direct?.commandKey)) ? null : current);
@@ -344,7 +346,11 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
     <PageHeader pageId="F3" title="团队平衡奖励"
       summary="两组订单额都过门槛，按较小一组乘比例给邀请人发奖励。"
       readOnly={!canSettle && !canConfigure && !canPause ? "你只能查看；结算和修改设置要有这页的对应权限。" : undefined}
-      actions={reach(B5_PATH) ? <Link className="rd-link" href={B5_PATH} prefetch={false}>去风险提醒 →</Link> : undefined} />
+      meta={<span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f3Loading} onClick={() => void ctx.refreshF3()}>刷新</Button>
+      </span>}
+      actions={reach(B5_PATH) ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_PATH} prefetch={false}><span className="rd-btn-face">去风险提醒</span></Link> : undefined} />
   );
 
   const proposalTag = (original: FDomainAttempt, approver: string) => original.ticket?.status === "pending"
