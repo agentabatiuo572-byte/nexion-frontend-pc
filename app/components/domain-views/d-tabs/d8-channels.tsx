@@ -718,7 +718,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   }) ?? [];
   const canAudit = reach("/platform/audit", "platform_a2_read");
   const providerValue = (ready: "ready" | "notReady" | null): ReactNode => {
-    const field = deployment?.receivingProvider;
+    const field = deployment?.bankPayInProvider;
     if (!d1 || field?.state === "NO_ACCESS") return <span className="d8-weak">· 无权限</span>;
     if (overviewSrc.state === "failed" || field?.state === "READ_FAILED") return <StatusTag tone="danger">读取失败</StatusTag>;
     if (!field || field.state !== "KNOWN") return <StatusTag tone="neutral" icon={CircleHelp}>{NA}</StatusTag>;
@@ -1362,7 +1362,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     ["链上出款许可", contextualField(deployment?.publicPayoutEnabled, value => <ShownTag value={switchValue(value)} />)],
   ];
   // HDPay 已停用：只在部署仍选 HDPay 收款时列它的接入模式，免得被当成在用的通道。
-  if (deployment?.receivingProvider?.state === "KNOWN" && deployment.receivingProvider.value === "HDPAY") deployRows.push(["HDPay 接入模式", contextualField(deployment.hdPayMode, value => value)]);
+  if (deployment?.bankPayInProvider?.state === "KNOWN" && deployment.bankPayInProvider.value === "HDPAY") deployRows.push(["HDPay 接入模式", contextualField(deployment.hdPayMode, value => value)]);
 
   return (
     <>
@@ -1391,7 +1391,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             </Table>
           </Panel>
           <div id="section-related">
-            <Fold title="相关开关" summary={(j1Row ? "提现总开关 " + (j1?.state === "KNOWN" ? (j1.value ? "开" : "关") : overviewSrc.state === "failed" || j1?.state === "READ_FAILED" ? "读取失败" : NA) + " · " : "") + "6 项部署设置"} explain="部署设置，这里只读。">
+            <Fold title="相关开关" summary={(j1Row ? "提现总开关 " + (j1?.state === "KNOWN" ? (j1.value ? "开" : "关") : overviewSrc.state === "failed" || j1?.state === "READ_FAILED" ? "读取失败" : NA) + " · " : "") + `${deployRows.length} 项部署设置`} explain="部署设置，这里只读。">
               <ConfigList label="相关开关">
                 {j1Row && <ConfigRow name="提现总开关" effect="关掉后不能发起新提现，还没交给打款服务的单暂停；已交出去的照常核对。" value={contextualField(j1, value => <ShownTag value={switchValue(value)} />)}
                   action={reach("/emergency/kill-switch", "emergency_j1_read") ? <Link className="rd-link" href="/emergency/kill-switch">去紧急停用开关 →</Link> : undefined} />}
