@@ -295,9 +295,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       pageId="C6"
       title="注册与登录风险"
       summary="看今天的登录和验证码情况，调整 App 登录锁定和人机验证。"
-      meta={readAt && overview ? `加载于 ${businessClock(readAt)}（${businessZone().label}）` : undefined}
-      readOnly={canWrite ? undefined : "你只有查看权限，锁定规则和人机验证不能修改"}
-      actions={<Button icon={<RefreshCw size={14} />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>}
+      meta={<span className="rd-toolbar">
+        {readAt && overview && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>
+      </span>}
+      readOnly={canWrite ? undefined : "你只能查看；改登录规则要有对应权限的同事办。"}
     />
   );
 

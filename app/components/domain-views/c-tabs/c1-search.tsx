@@ -897,14 +897,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     : `${(fullExport ? 15 : 9) + (exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport ? (canOpenDetail ? undefined : "你的账号不能打开用户详情")
-    : `你只能查看；导出名单需要「导出脱敏用户清单」权限${canOpenDetail ? "" : "；你的账号不能打开用户详情"}`;
+    : "你只能查看；导出名单需要「导出脱敏用户清单」权限。";
 
   return <>
     <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
-      guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「技术信息」里的导出步骤不适用。</p>}
+      guideExtra={canExport ? undefined : <p>你的账号不能导出名单，「技术信息」里的导出步骤不适用。{canOpenDetail ? "" : "你的账号也不能打开用户详情。"}</p>}
       guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable })}
       meta={canRead && <span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
       </span>}
       readOnly={readOnly}
