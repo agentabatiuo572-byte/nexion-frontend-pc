@@ -1,5 +1,4 @@
 import { approvalPermissionText } from "@/lib/admin/f-approval-names";
-import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { permName } from "@/lib/admin/rbac-labels";
 
 /** A1、A6 审批要的权限，名字和「权限清单」一样从显示名表取；哪几项由 AuditReplayBusinessPermissionGuard 检查。 */
@@ -13,8 +12,8 @@ export const A_APPROVAL_PERMISSION_NAMES = {
   platform_a6_role_grants_update: permName("platform_a6_role_grants_update"),
 } as const;
 
-/** 「需有权限」一行：批准权限加业务权限，写法和「权限清单」一样（operatorCopyText）。 */
-export const aApprovalPermissionText = (...names: string[]) => approvalPermissionText([A2_APPROVE, ...names].map(operatorCopyText));
+/** 「需有权限」一行：批准权限加业务权限，名字都来自显示名表。 */
+export const aApprovalPermissionText = (...names: string[]) => approvalPermissionText([A2_APPROVE, ...names]);
 
 /** A1、A6 审批单各自要的业务权限；批准人在「操作记录与审批」看到的和发起时一样。 */
 const A_TICKET_PERMISSIONS: Readonly<Record<string, readonly (keyof typeof A_APPROVAL_PERMISSION_NAMES)[]>> = {
@@ -35,5 +34,5 @@ export function aTicketPermissionText(op: string | undefined) {
   const codes = op === undefined ? undefined : A_TICKET_PERMISSIONS[op];
   if (!codes) return undefined;
   const text = aApprovalPermissionText(...codes.map(code => A_APPROVAL_PERMISSION_NAMES[code]));
-  return op === "a1_account_create" ? `${text}；设了头像的还要${approvalPermissionText([operatorCopyText(A_APPROVAL_PERMISSION_NAMES.platform_a1_write)])}` : text;
+  return op === "a1_account_create" ? `${text}；设了头像的还要${approvalPermissionText([A_APPROVAL_PERMISSION_NAMES.platform_a1_write])}` : text;
 }

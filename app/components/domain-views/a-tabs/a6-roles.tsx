@@ -1161,7 +1161,7 @@ function RoleDetail({ detail, summary, canWrite, canGrant, writeReason, approval
           <dl className="a6-kv">
             {F4_MATERIAL_PERMISSIONS.map((permission) => {
               const on = detail.permissionCodes.includes(permission.code);
-              return <div key={permission.code}><dt>{permission.label}</dt><dd>{on ? <StatusTag tone="ok" icon={CheckCircle2}>已授权</StatusTag> : <StatusTag tone="neutral" icon={Minus}>未授权</StatusTag>}</dd></div>;
+              return <div key={permission.code}><dt>{permLabel(permission.code)}</dt><dd>{on ? <StatusTag tone="ok" icon={CheckCircle2}>已授权</StatusTag> : <StatusTag tone="neutral" icon={Minus}>未授权</StatusTag>}</dd></div>;
             })}
           </dl>
         </section>

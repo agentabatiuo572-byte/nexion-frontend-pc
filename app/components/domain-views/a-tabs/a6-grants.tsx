@@ -17,7 +17,6 @@ import type { A8Permission } from "@/lib/admin/a8-client";
 import { a6GrantsProblem } from "@/lib/admin/a6a7-mutations";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { domainOfPermission, groupPermissionsByDomain, type PermDomainGroup } from "@/lib/admin/perm-domain";
-import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import { Button, Checkbox, ConflictBar, Decision, Drawer, Explain, Fold, Input, Notice, PageTabs, StatusTag, useTabIds } from "@/app/components/rd";
 
