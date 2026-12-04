@@ -621,7 +621,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       guideExtra={canGlobalRead ? undefined : <p>你的账号只能按用户查账单，「全平台账单」相关的步骤不适用。</p>}
       meta={canUserRead ? (
         <span className="rd-toolbar">
-          <span>{readAt && `${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={tab === "all" ? loading : userLoading} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
@@ -823,7 +823,6 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     ? `${[rowBreaks > 0 ? `${rowBreaks} 条账单对不上` : "", ...walletGaps].filter(Boolean).join("，")}。到对应业务单核查${unsettledNote ? `；${unsettledNote}` : ""}。`
     : [notComparedNote, unsettledNote && `${unsettledNote}。`].filter(Boolean).join("");
   const userConclusion = running && userData && (
-    <div data-proof="d4-running-balance">
       <Conclusion state={breakCount > 0 ? "danger" : nothingToCheck ? "neutral" : "ok"} lead={breakCount > 0} icon={breakCount > 0 ? undefined : nothingToCheck ? Info : CheckCircle2}
         explain={running.reconciliationScope === "HISTORICAL_RANGE"
           ? <><p>历史时段不与当前钱包对比。</p><p>{running.reconciliationNote}</p></>
@@ -840,7 +839,6 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           : nothingToCheck ? "这段时间没有账单，没有可核对的余额"
             : walletChecked ? "余额都对得上，且最终余额与钱包一致" : running.rows.length === 0 ? "这段时间没有新账单，期初与期末余额一致" : "这段时间的账单余额都对得上"}
       </Conclusion>
-    </div>
   );
   const PERIOD_EXPLAIN = "这段时间里这个用户全部账单的合计：入账加、出账减。处理中、失败、已拒绝、已取消的账单也算在内，所以不一定等于钱包实际变化。历史截止区间不和当前钱包比，所以这里显示账单净变动。";
   // 净变动里算进了还没结算的账单，按币种常显条数（口径不同的地方写在格子上，PG-29）。

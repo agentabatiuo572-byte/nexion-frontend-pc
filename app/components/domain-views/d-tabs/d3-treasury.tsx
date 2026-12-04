@@ -695,7 +695,7 @@ export function D3Treasury() {
       summary="看平台的钱够不够付，要不要补储备。"
       meta={tab ? (
         <span className="rd-toolbar">
-          <span>{asOf && `${businessClock(parseBusinessTime(asOf))} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {asOf && <span>{`数据时间 ${businessClock(parseBusinessTime(asOf))}（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}

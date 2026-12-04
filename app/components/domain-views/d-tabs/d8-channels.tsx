@@ -1365,9 +1365,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   return (
     <>
       <PageHeader pageId="D8" title="通道管理" summary="设置银行卡和 USDT 的充值、提现、订单付款通道。"
-        meta={<span className="rd-toolbar"><span>{readAt} 读取（北京时间）<Explain label="读取时间的说明" content="打开和点「刷新」时各数据源一起读取，不自动刷新；某一块读不到时在那一块重试。" /></span>
+        meta={<span className="rd-toolbar"><span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时各数据源一起加载，不自动刷新；某一块读不到时在那一块重试。" /></span>
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} data-d8-refresh="" onClick={() => requestPageRefresh(refresh)}>刷新</Button></span>}
-        readOnly={manageAny ? undefined : "你只能查看；修改需要充值、提现或订单付款的配置权限"} />
+        readOnly={manageAny ? undefined : "你只能查看；改通道要有对应权限的同事办。"} />
       {noticeBlock}
       <PageTabs ids={tabIds} label="通道管理内容" value={current} onChange={select}
         items={tabs.map((value) => ({ value, label: TAB_NAME[value], count: value === "overview" || tabCount(value) === 0 ? undefined : tabCount(value), countTone: "warn" as const }))} />

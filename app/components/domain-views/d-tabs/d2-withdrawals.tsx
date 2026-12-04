@@ -1898,7 +1898,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>
       </span>}
-      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "你只能查看；处理提现需要对应的审核权限"} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "你只能查看；审核提现要有对应权限的同事办。"} />
 
     {/* 提现开关、兑付覆盖率和结果未知的操作都是处理提现用的，客服视图不显示（B215）。 */}
     {!scoped && withdrawGate === "closed" && <Notice tone="warn" title={<>提现已关停<Explain label="关停提现的范围" content="关停后，还没交给打款方的提现暂停打款；已交给打款方的继续跟进到账，不因关停退款。恢复后符合条件的继续打款。" /></>}

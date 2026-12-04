@@ -818,10 +818,10 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       summary={<AutoGloss>设置银行卡提现的报价、手续费和单笔限额。</AutoGloss>}
       guideExtra={guideExtra}
       meta={<span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
-      readOnly={canManage ? undefined : "当前账号只能查看这页"}
+      readOnly={canManage ? undefined : "你只能查看；改提现参数要有对应权限的同事办。"}
     />
   );
 
