@@ -129,7 +129,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   ]);
   const rowPending = (rank: string) => policyOperations.filter(item => !item.ticket && item.original.values.rank === rank).length;
   const policyLock = (rank: string) => pendingApprovalRanks.has(rank) ? "等审批结果：批准、驳回或撤回后再改"
-    : ctx.f1Loading || ctx.f1Error ? "请先成功重新读取会员等级。"
+    : ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。"
     : rowPending(rank) ? "这一级有结果未知的原操作，请先查询原操作。" : undefined;
   const readOnly = !(canWrite || canProtect || canPromote || canReissue || canReverse)
     ? "你只能查看；这个账号没有修改等级、发起审批或处理奖励的权限。" : undefined;
@@ -666,7 +666,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       {tabBar}
       <div {...ids.panel(view)} className="f1-view">
         {view === "ladder" && <>
-          {ctx.f1Error && <Notice tone="danger" title="刚才重新读取失败，下面是上一次读到的内容" action={<Button size="sm" onClick={() => void ctx.refreshF1Membership()}>重试</Button>}>{ctx.f1Error}</Notice>}
+          {ctx.f1Error && <Notice tone="danger" title="刚才刷新失败，下面是上一次读到的内容" action={<Button size="sm" onClick={() => void ctx.refreshF1Membership()}>重试</Button>}>{ctx.f1Error}</Notice>}
           {ladder}{detail}{shared}
         </>}
         {view === "v8" && v8Review && <F1V8Review ctx={ctx} state={v8Review} v8={rows.find((row) => row.v === "V8")} canApprove={canPromote} onApprove={openV8Approve} />}

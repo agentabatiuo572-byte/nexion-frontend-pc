@@ -235,7 +235,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
   const builtIn = baseline?.revision === 0;
   const legacyAt = baseline && baseStatus === "DRAFT" && !builtIn ? rankHowPublishIssue(baseline) : undefined;
   const appReads = baseline && rankHowAppUsesDefault(baseline) ? "是内置默认说明" : "仍是上一次发布的版本";
-  const busyReason = unknown ? "保存结果未知，请先重新读取核对" : loading ? "正在加载" : undefined;
+  const busyReason = unknown ? "保存结果未知，请先刷新核对" : loading ? "正在加载" : undefined;
   const barNote = unknown ? undefined
     : hasChanges ? "有没保存的改动。保存草稿不改 App 正在读的版本，保存后才能发布。"
       : builtIn ? "现在是内置默认说明，还没保存过；改动并保存草稿后才能发布。"
@@ -281,7 +281,7 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
       explain="App「等级怎么升」页面的说明文字，按语言分开写。保存草稿不替换 App 正在读的版本；发布只发已保存的草稿，App 下一次读取成功就换成新内容，缺用户的语言或缺固定段落时可能显示不全。都直接生效，不走审批。"
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void (unknown ? checkOriginal() : refresh())}>刷新</Button>}>
       {unknown && <Notice tone="warn" title={recovery.matched ? "内容和原提交相符" : "保存结果未知"} actionBelow
-        action={<Button size="sm" loading={loading} onClick={() => void checkOriginal()}>重新读取核对</Button>}>
+        action={<Button size="sm" loading={loading} onClick={() => void checkOriginal()}>刷新核对</Button>}>
         {recovery.matched ? <p>{F1_RANK_HOW_MATCHED_PENDING_TEXT}</p> : comparison
           ? <p>{`现在的内容和原提交对不上：${[!comparison.version.matches && "版本", !comparison.status.matches && "状态", !comparison.contentMatches && "各语言内容", !comparison.revision.matches && "保存次数"].filter(Boolean).join("、")}不同。请到「操作记录与审批」核对。`}</p>
           : <p>提交时没收到确定结果，可能已经保存。不能按原操作重发，先刷新核对；你填的内容还在下面。</p>}
@@ -375,14 +375,14 @@ export function F1RankHow({ ladder, onPendingChange, toast }: { ladder: F1VRankR
               footer={<><Button onClick={closeConfirm}>取消</Button><Button variant="primary" loading={saving}
                 disabledReason={publishBlocked ?? (readback.state === "reading" ? "正在读回已保存的草稿，读完才能发布"
                   : readback.state === "changed" ? "草稿刚被别人改过，关掉后刷新核对再发布"
-                    : readback.state === "failed" ? "没读到已保存的草稿，重新读取后再发布" : reasonBlocked)}
+                    : readback.state === "failed" ? "没读到已保存的草稿，刷新后再发布" : reasonBlocked)}
                 onClick={() => void submit()}>确认发布，立即生效</Button></>}>
               <p className="f1-how-impact">发布已保存的草稿，不走审批。App 下一次读取成功就换成这一版；缺用户的语言或缺固定段落时可能显示不全。</p>
               {readback.state === "changed" && <Notice tone="warn" title="草稿刚被别人改过">{readback.current.revision !== readback.saved.revision
                 ? `你保存的是修订号 ${readback.saved.revision}，刚读回的是 ${readback.current.revision}。关掉后点「刷新」核对内容，再保存或发布。`
                 : "刚读回的草稿和你保存的不一样。关掉后点「刷新」核对内容，再保存或发布。"}</Notice>}
               {readback.state === "failed" && <Notice tone="danger" title="没读到已保存的草稿" actionBelow
-                action={<Button size="sm" onClick={() => void readDraft(readback.saved)}>重新读取</Button>}>{readback.message}</Notice>}
+                action={<Button size="sm" onClick={() => void readDraft(readback.saved)}>刷新</Button>}>{readback.message}</Notice>}
               {confirmError && <Notice tone="danger" title="没发布成功">{confirmError}</Notice>}
               <Facts>
                 <Fact k="发布的草稿">{`版本 ${readback.saved.version.trim() || "—"} · ${localeNames(readback.saved)}`}</Fact>

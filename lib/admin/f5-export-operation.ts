@@ -38,7 +38,7 @@ export function f5ExportFilters(query: F5CommissionQuery): F5CommissionQuery {
 export function f5ExportReadBlock(filters: F5CommissionQuery, read: { query?: F5CommissionQuery; total?: number; loading?: boolean }) {
   if (read.loading) return "奖励记录正在更新，暂不能导出";
   if (!read.query || read.total === undefined) return "奖励记录未成功读取，重试后才能导出";
-  if (JSON.stringify(f5ExportFilters(filters)) !== JSON.stringify(f5ExportFilters(read.query))) return "请先重新读取原筛选条件的奖励记录";
+  if (JSON.stringify(f5ExportFilters(filters)) !== JSON.stringify(f5ExportFilters(read.query))) return "请先按原筛选条件重新查询奖励记录";
   return read.total === 0 ? "当前结果没有可导出的奖励记录" : undefined;
 }
 

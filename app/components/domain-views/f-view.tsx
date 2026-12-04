@@ -583,7 +583,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const sendF3 = async (slot: string, spec: ProposeSpec, snapshot?: F3ConfirmationSnapshot) => {
     const owner = useAdminAuth.getState().session?.adminId;
     if (owner === undefined || owner !== session?.adminId) throw new Error("ADMIN_PERMISSION_DENIED");
-    if (!f3Overview || f3Loading || f3Error) throw new Error("团队平衡奖励读取失败，请重新读取后再操作。");
+    if (!f3Overview || f3Loading || f3Error) throw new Error("团队平衡奖励读取失败，请重试后再操作。");
     const frame = slot === F3_SETTLEMENT_SLOT ? f3SettlementSubmission.current : undefined;
     try {
       const ticket = await sendF3Proposal(owner, slot, spec, snapshot, continuation.current);
@@ -1010,7 +1010,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const recoverF1 = async (slot: string, mode: "query" | "retry" | "release") => {
     const current = useAdminAuth.getState().session;
     const original = current && listF1Proposals(current.adminId).find(row => row.fingerprint === slot);
-    if (!current || !original) throw new Error("原操作已处理，请重新读取后再操作。");
+    if (!current || !original) throw new Error("原操作已处理，请刷新后再操作。");
     if (mode === "release") {
       await releaseF1Proposal(current.adminId, original);
       setF1ProposalEpoch(value => value + 1);
@@ -1042,7 +1042,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (spec.sourceDomain === "F1") {
       const current = useAdminAuth.getState().session;
       if (!current || current.adminId !== session?.adminId) throw new Error("ADMIN_PERMISSION_DENIED");
-      if (!f1Overview || f1Loading || f1Error || slot === "f-vrank-bootstrap:current" && f1Overview.rows.length !== 0) throw new Error("会员等级读取失败，请重新读取后再操作。");
+      if (!f1Overview || f1Loading || f1Error || slot === "f-vrank-bootstrap:current" && f1Overview.rows.length !== 0) throw new Error("会员等级读取失败，请重试后再操作。");
       try {
         await sendF1Proposal(current.adminId, slot, spec, continuation.current);
         setToast("已提交，等待审批后执行");
@@ -1259,7 +1259,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     invalidateF1: (message) => {
       f1Generation.current += 1;
       setF1Loading(false);
-      setF1Error(message ?? "原操作正在核对，请重新读取后再发起新修改。");
+      setF1Error(message ?? "原操作正在核对，请刷新后再发起新修改。");
     },
     refreshF1: async () => {
       await Promise.all([refreshF1(), refreshF1Approvals(), queryV8Review(), bDomain.reload(true),

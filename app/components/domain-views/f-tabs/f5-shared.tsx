@@ -239,7 +239,7 @@ export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; c
       effect={confirm.effect}
       facts={confirm.facts}
       content={exportBlock && confirm.exportFilters ? <Notice tone="warn" title={exportBlock}
-        action={<Button size="sm" disabled={ctx.f5Loading} onClick={confirm.reloadExport}>重新读取原筛选</Button>} /> : confirm.content}
+        action={<Button size="sm" disabled={ctx.f5Loading} onClick={confirm.reloadExport}>按原筛选查询</Button>} /> : confirm.content}
       statedBrief={confirm.statedBrief}
       completionCopy={confirm.completionCopy}
       amplifies={!!confirm.amplify}
