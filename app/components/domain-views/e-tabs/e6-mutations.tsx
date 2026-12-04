@@ -91,7 +91,7 @@ const e6Recovery = createPendingRecovery({ ...commands, list: () => commands.lis
 type DraftEditor = { isOpen: boolean; open: (record: E6Pending, stillAvailable: () => boolean) => boolean | Promise<boolean> };
 const draftAction = (payload: Payload) => payload.kind === "proposal" ? payload.input.command.op
   : payload.kind === "device" ? payload.input.action : "risk";
-type RefreshYieldBinding = () => Promise<E2YieldComparison[] | undefined>;
+type RefreshYieldBinding = (fresh?: boolean) => Promise<E2YieldComparison[] | undefined>;
 type RefreshSection = (section: E6Section) => Promise<boolean>;
 const READBACK_FAILED = "当前数据没有重新读到，请重试读取。";
 
@@ -338,7 +338,7 @@ function useMutations(refreshYieldBinding: RefreshYieldBinding, refreshSection: 
       commands.remember(current.fingerprint, key, ticketFacts);
       let readbackFailed = false;
       if (terminal) {
-        try { readbackFailed = !(isYieldSkuProposal(record.payload) ? await refreshYieldBinding() : await refreshSection(record.section)); }
+        try { readbackFailed = !(isYieldSkuProposal(record.payload) ? await refreshYieldBinding(true) : await refreshSection(record.section)); }
         catch { readbackFailed = true; }
         if (!currentRecord(key)) return false;
       }

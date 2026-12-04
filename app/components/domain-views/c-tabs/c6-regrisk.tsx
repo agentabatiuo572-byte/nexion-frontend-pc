@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
@@ -334,9 +335,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       pageId="C6"
       title="注册与登录风险"
       summary={overview && overview.inviteCodeRequired === undefined ? "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。" : "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。"}
-      meta={readAt && overview ? `加载于 ${businessClock(readAt)}（${businessZone().label}）` : undefined}
-      readOnly={canWrite ? undefined : "你只能查看；修改需要「C6 注册/登录风控-常规写」权限"}
-      actions={<Button icon={<RefreshCw size={14} />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>}
+      meta={<span className="rd-toolbar">
+        {readAt && overview && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>
+      </span>}
+      readOnly={canWrite ? undefined : `你只能查看；修改需要「${permName("user_c6_write")}」权限`}
     />
   );
 

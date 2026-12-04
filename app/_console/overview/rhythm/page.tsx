@@ -6,6 +6,7 @@
  * 每月重点参数收进折叠，去别的页核查放在最后。这页只能查看，参数都到运营阶段设置去改。
  * 读取、导出、跳转运营阶段设置的请求和权限判断沿用改版前的写法，只换界面。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import "./rhythm.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -121,19 +122,19 @@ export default function RhythmPage() {
       pageId="B4"
       title="运营阶段状态"
       summary="看当前运营阶段、用户分布和本月参数，只能查看。"
-      meta={data ? (
-        <span className="b4-meta">
+      meta={<span className="rd-toolbar">
+        {data && <span className="b4-meta">
           <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）</span>
-          <Explain label="数据从哪来、多久更新" rows={[
+          <Explain label="数据时间说明" rows={[
             { k: "来源", v: operatorCopyText(data.sourceStatement) },
             { k: "更新", v: "打开页面、换查看方式或阶段、点刷新时重读阶段和人数；钱的进出和预算只在打开页面时读一次，点刷新不重读。" },
             { k: "记录", v: "读取阶段和人数、导出、点进运营阶段设置会记一条操作记录，不改数据；钱的进出和在新浏览器标签页打开不记。" },
           ]} />
-        </span>
-      ) : undefined}
-      readOnly={!canExport && !canJump ? "你只能查看；导出和去运营阶段设置需要对应权限。" : undefined}
+        </span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
+      </span>}
+      readOnly={!canExport && !canJump ? `你只能查看；导出需要「${permName("overview_b4_export")}」权限` : undefined}
       actions={<>
-        <Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
         {canExport && (
           <Button icon={<Download size={14} aria-hidden />} loading={busy === "export"} loadingText="正在导出…"
             disabled={exportBlocked && busy === "export"}
@@ -239,7 +240,7 @@ export default function RhythmPage() {
         </div>
       </Fold>
 
-      <nav className="rd-links" aria-label="相关页面">
+      {data.attributionLinks.some((item) => item.key === "H1" ? canJump : canCross(item.href)) && <nav className="rd-links" aria-label="相关页面">
         <span>相关页面</span>
         {data.attributionLinks.map((item) => (
           item.key === "H1" ? (
@@ -252,16 +253,14 @@ export default function RhythmPage() {
                 {jumping === "phaseAttribution" ? "正在打开运营阶段设置…" : `运营阶段设置 · ${filtered ? `看 ${filters.phase} 的阶段归因` : "看阶段归因"}`}
               </a>
             )
-          ) : canCross(item.href) ? (
+          ) : canCross(item.href) && (
             <Link key={item.key} href={item.href} className="rd-link" prefetch={false}>
               {item.key === "B3" ? `${TARGET_NOTE.B3} · 按${filtered ? ` ${filters.phase} ` : "全部阶段"}看` : TARGET_NOTE[item.key] ?? operatorCopyText(item.label)}
             </Link>
-          ) : (
-            <span key={item.key} aria-disabled="true">{TARGET_NOTE[item.key] ?? operatorCopyText(item.label)} · 无访问权限</span>
           )
         ))}
         <Explain label="相关页面是什么" content="这几页只给链接，这页不算效果。打开运营阶段设置会记一条操作记录；其余直接打开，最多带上选的阶段，不带这页的其他条件。" />
-      </nav>
+      </nav>}
     </RdPage>
   );
 }

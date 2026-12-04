@@ -194,17 +194,19 @@ export function G1Staking() {
     });
   }, [overview?.pools]);
 
+  // 整页无权限时不放刷新（ST-30）；其余读取失败页头照样有刷新（ST-50）。
+  const readDenied = !overview && DENIED.has(error);
   const header = (
     <PageHeader
       pageId="G1"
       title="质押产品配置"
       summary="查四档原配置和用户的历史仓位，只能查看。"
-      meta={overview ? (
+      meta={readDenied ? undefined : (
         <span className="rd-toolbar">
-          <span>{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}），` : ""}不自动刷新</span>
+          {readAt ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
           <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload()}>刷新</Button>
         </span>
-      ) : undefined}
+      )}
     />
   );
 

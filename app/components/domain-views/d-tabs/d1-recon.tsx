@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -9,13 +10,13 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
+  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
   Notice, PageHeader, PageTabs, Pager, Panel, Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { CregisDepositHistory, CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
@@ -223,6 +224,8 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const [usdtAlert, setUsdtAlert] = useState(false);
   const [unconfiguredFees, setUnconfiguredFees] = useState(0);
   const [reloadTick, setReloadTick] = useState(0);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (Object.values(counts).some(value => value !== undefined)) setReadAt(Date.now()); }, [counts, reloadTick]);
   const report = useMemo(() => Object.fromEntries(D1_SECTIONS.map(key => [key, {
     count: (count: D1Count) => setCounts(current => current[key] === count ? current : { ...current, [key]: count }),
     activity: (lines: D1Activity) => setActivity(current => current[key].join("|") === lines.join("|") ? current : { ...current, [key]: lines }),
@@ -275,8 +278,9 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
       guideContent={scope ? getSupportReaderGuide("D1") : undefined}
       meta={<span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
-      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "没有修改权限时，这页只能查看。"} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；修改需要「${permName("finance_d1_reconcile")}」等权限`} />
     {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
     {!scoped && conclusion}
     {!scoped && <CrossAreaNotice rows={crossRows} onGo={select} />}

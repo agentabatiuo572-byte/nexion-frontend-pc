@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -657,9 +658,12 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
   const header = (
     <PageHeader pageId="K4" title="风险评分规则" summary="维护给用户打风险分的模型，查单个用户为什么是这个分。"
       back={listSource ? <button type="button" className="k4-back" onClick={backToList}><ArrowLeft size={14} aria-hidden />返回{K4_BAND_NAME[listSource.band]}名单 · 第 {listSource.page} 页</button> : undefined}
-      meta={readAt && overview?.model && !ctx.contentError ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 待重新计算时每 1.5 秒自动刷新，其余手动刷新` : undefined}
-      readOnly={canModelWrite || canOverride || canRecompute ? undefined : isSuperAdmin ? "当前账号只能查看评分，提现升级告警可以标为已读" : "你只能查看；改分需要「单用户人工覆盖评分」权限，恢复系统评分需要「重算回模型分」权限，请联系管理员在「角色管理」里开通。"}
-      actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={() => void reloadCurrentScoring().catch(() => undefined)}>刷新</Button>} />
+      meta={<span className="rd-toolbar">
+        {readAt && overview?.model && !ctx.contentError ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载；待重新计算时每 1.5 秒自动刷新，其余时候不自动刷新。" /></span> : null}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={() => void reloadCurrentScoring().catch(() => undefined)}>刷新</Button>
+      </span>}
+      readOnly={canModelWrite || canOverride || canRecompute || isSuperAdmin ? undefined : `你只能查看；修改需要「${permName("risk_k4_user_override")}」等权限`}
+      guideExtra={canModelWrite || canOverride || canRecompute ? undefined : <p>{isSuperAdmin ? "你只能查看评分；提现升级告警可以标为已读。" : `恢复系统评分需要「${permName("risk_k4_user_recompute")}」权限，改评分模型需要「${permName("risk_k4_write")}」权限；这些权限请联系管理员在「角色管理」里开通。`}</p>} />
   );
 
   // 原操作提醒：每条写改的是什么、从多少到多少、什么时候提交的。按原操作重试只读保存的原记录，

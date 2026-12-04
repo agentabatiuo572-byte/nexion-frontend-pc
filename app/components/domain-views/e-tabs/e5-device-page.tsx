@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import Link from "next/link";
@@ -8,7 +9,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { displayAdminReadError, guardedFetch } from "@/lib/admin/error-messages";
-import { businessClock, businessZoneText, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessZone, businessZoneText, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchE5Devices, fetchE5Overview, fetchE5Observability, pausedReasonText, type E5Device, type E5Overview, type E5Observability, type E5SimState } from "@/lib/admin/e5-client";
 import { BlockState, Button, Cell, ColumnPicker, Conclusion, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, JudgmentPoints, Modal, PageHeader, Panel, RatioBar, RdPage, RecordList, ScaleBar, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, TaskClassTag, Td, Th, Tr, useTableColumns, type TaskClass } from "@/app/components/rd";
 import { E5CommandScope, E5DeviceActions, E5PendingMark, E5Slots } from "./e5-device-actions";
@@ -263,7 +264,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const pageLayout = rows.length ? { noRange: !rows.some(row => row.monthlyTarget && row.monthlyTarget.rangeLowUsdt !== null && row.monthlyTarget.rangeHighUsdt !== null), noTask: !rows.some(row => row.currentTask) } : null;
   const layout = pageLayout ?? tableLayout;
   if (pageLayout && (pageLayout.noRange !== tableLayout?.noRange || pageLayout.noTask !== tableLayout?.noTask)) setTableLayout(pageLayout);
-  return <RdPage><PageHeader pageId="E5" title="设备管理" summary={roleReadOnly || simOff ? "查看用户设备的运行状态和本月到账。" : "看用户设备运行、到账，处理激活和停用。"} meta={readAt ? <>{businessClock(readAt)} 加载 · {businessZoneText()}<Explain label="数据时间说明" content="打开、筛选和点「刷新」时加载，不自动刷新。" /></> : undefined} readOnly={simOff ? "任务已关闭，本页只读" : roleReadOnly ? "当前账号只能查看设备" : undefined} actions={<Button icon={<RefreshCw size={14} />} disabled={loading || overviewLoading} onClick={() => void refresh()}>刷新</Button>} />
+  return <RdPage><PageHeader pageId="E5" title="设备管理" summary={roleReadOnly || simOff ? "查看用户设备的运行状态和本月到账。" : "看用户设备运行、到账，处理激活和停用。"} meta={<span className="rd-toolbar">{readAt ? <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、筛选和点「刷新」时加载，不自动刷新。" /></span> : null}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || overviewLoading} onClick={() => void refresh()}>刷新</Button></span>} readOnly={roleReadOnly ? `你只能查看；修改需要「${permName("device_e5_write")}」等权限` : undefined} />
     {!ctx.canReadE5 ? <BlockState state="denied" title="没有查看设备的权限" /> : <E5CommandScope ctx={ctx} refresh={refresh} readBack={readBack} toast={ctx.toast} writeBlock={readingCurrent ? "正在加载当前设备状态" : error ? "设备列表读取失败，请先点「重试」" : undefined}>
       <Panel plain className="e5-summary" aria-label="用户设备概览与状态分布">
       {overview?.total !== 0 && <Conclusion state={overviewError || attentionTotal ? "warn" : overview ? "neutral" : "unknown"} icon={Boxes} explain={<><p>这里是用户通过购买、置换、试用转正、赠送得到的设备，不含手机；统计不随筛选变。</p><p>手机在{reach("/devices/compute-config", "device_e5_read") ? <Link href="/devices/compute-config">手机算力配置</Link> : "手机算力配置"}的用户手机里。</p><p>等待启动含待激活、等待初始化、旧任务未结清，后两者点「激活」解决不了。</p><p>其他含等待配置、已暂停、停用中、已解绑、出错重试中、任务已关闭。</p></>}>

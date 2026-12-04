@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
 /**
@@ -780,9 +781,11 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
     {versionManager && <AppVersionManager key={session?.adminId} />}
     <div className="a3-page" hidden={versionManager}>
       <PageHeader pageId="A3" title="系统配置" summary="平台时区、App 分享下载、公开说明和全局开关。"
-        meta={readAt !== null ? `${businessClock(readAt)} 加载（${businessZone().label}）` : undefined}
-        readOnly={!anyWrite && overview ? "你只能查看" : undefined}
-        actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refreshOverview(); setCalendarNonce((value) => value + 1); }}>刷新</Button>} />
+        meta={<span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refreshOverview(); setCalendarNonce((value) => value + 1); }}>刷新</Button>
+        </span>}
+        readOnly={!anyWrite && overview ? `你只能查看；修改需要「${permName("platform_a3_write")}」权限` : undefined} />
 
       <GRecoveryNotice title="有原操作结果未知" rows={recoveryRows}
         explain={<><p>平台参数、功能开关、体验配置和有编号的说明内容先点「查询原操作」，明确查无、仍有修改权限且未超过 24 小时，才可「按原操作重试」。营业日历点「读取当前日历」看现在的排期，有效期内也可按原操作重试。</p><p>说明内容的旧无编号记录可读取当前内容核对，修改锁继续保留。有编号的记录过期后不能再重试，由有调查权限的超级管理员按回执和证据核查结案。</p></>}

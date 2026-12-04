@@ -3,10 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { E6ConfirmModal } from "./e6-confirm-modal";
+import { E6ReadTime, E6RefreshButton } from "./e6-section-refresh";
 import type { EViewCtx } from "./types";
 import { Activity, ArrowRight, Cpu, Gauge, Send, Smartphone } from "lucide-react";
-import { BlockState, Button, Conclusion, DiffList, Explain, Decision, Field, Fold, Input, Modal, Notice, NumberInput, Panel, ScaleBar, Segments, Select, Stat, StatBand, Table, Td, Th, Tr, Textarea, Facts, Fact } from "@/app/components/rd";
-import { LeaveDialog, useLeaveGuard, type EditorSwitch } from "../i-tabs/i5-writes";
+import { BlockState, Button, Conclusion, DiffList, Explain, Decision, Field, Fold, Input, Notice, NumberInput, Panel, ScaleBar, Segments, Select, Stat, StatBand, Table, Td, Th, Tr, Textarea, Facts, Fact } from "@/app/components/rd";
+import { LeaveDialog, useLeaveGuard, type EditorSwitch, type LeaveSaveContinuation } from "../i-tabs/i5-writes";
 import { E6PendingNotice, useE6DraftEditor, useE6Mutations } from "./e6-mutations";
 import { createA2CommandKey, fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessStamp, businessZone, businessZoneText, formatBusinessDateTimeInput, parseBusinessDateTimeInput } from "@/lib/admin/business-time";
@@ -60,7 +61,7 @@ function riskText(result: PhonePreview): string {
 export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCount }: { ctx: EViewCtx; thresholdsOnly?: boolean; onPendingCount?: (count:number|null)=>void }) {
   const mutations = useE6Mutations();
   const [hardwareTab,setHardwareTab] = useState<"android"|"ios">("android");
-  const [discard,setDiscard] = useState(false);
+  const [readAt, setReadAt] = useState<number>();
   const [snapshot, setSnapshot] = useState<PhoneCalibrationOverview | null>(null);
   const [approval, setApproval] = useState<{ ticket?: A2OperationRow; request: number; startedAt: number } | { error: string } | null>(null);
   const [finishedLookup, setFinishedLookup] = useState<string>();
@@ -80,7 +81,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<{ key: string; result: PhonePreview; amplifies: boolean } | null>(null);
-  const [confirm, setConfirm] = useState<{ proposal: PhonePolicyProposal; commandKey: string; amplifies: boolean; impact: PhonePreview["impact"]; afterSubmitted?: () => void } | null>(null);
+  const [confirm, setConfirm] = useState<{ proposal: PhonePolicyProposal; commandKey: string; amplifies: boolean; impact: PhonePreview["impact"]; afterSubmitted?: LeaveSaveContinuation } | null>(null);
   const generation = useRef(0);
   const live = useRef(true);
   const leaveSwitcher = useRef<EditorSwitch | null>(null);
@@ -151,8 +152,9 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   }, leaveSwitcher);
   const editingBlocked = !editing ? approvalBlockedReason ?? "规则只读、原操作结果未知或尚未就绪" : undefined;
   const approvalBlocked = editingBlocked ?? validation ?? (!previewCurrent ? "请先完成本次草稿的试算和方向预览" : undefined);
-  const review = (afterSubmitted?: () => void) => {
-    if (!approvalBlocked && preview) setConfirm({ proposal, commandKey: createA2CommandKey("phone-policy"), amplifies: preview.amplifies, impact: preview.result.impact, afterSubmitted });
+  const review = (afterSubmitted?: LeaveSaveContinuation) => {
+    if (approvalBlocked || !preview) { afterSubmitted?.cancel?.(); return; }
+    setConfirm({ proposal, commandKey: createA2CommandKey("phone-policy"), amplifies: preview.amplifies, impact: preview.result.impact, afterSubmitted });
   };
 
   function resetDraft(policy: typeof publishedPolicy) {
@@ -165,6 +167,11 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     setEffective("");
     setEffectiveBadInput(false);
     setEffectiveTouched(false);
+  }
+
+  function requestRefresh() {
+    if (dirty) leaveSwitcher.current?.attempt(() => void refresh(), "refresh");
+    else void refresh();
   }
 
   async function refresh() {
@@ -188,6 +195,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
       if (rules.status === "rejected") throw rules.reason;
       const result = rules.value;
       setSnapshot(result);
+      setReadAt(Date.now());
       resetDraft(result.policy.scheduled ?? result.policy.current);
     } catch (failure) {
       if (live.current && request === generation.current) { setSnapshot(null); setError(displayAdminReadError(failure)); }
@@ -224,8 +232,8 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     {approvalError && <BlockState state="error" title="审批状态加载失败" detail={approvalError} onRetry={()=>void refresh()} retrying={busy}/>}
     {snapshot?.policy.scheduled?<Notice tone="progress">{summary}</Notice>:<Conclusion state={snapshot&&(!publishedPolicy?.androidSocRules.length||snapshot.pendingHardware.length)?"warn":"neutral"} icon={Gauge}>{summary}</Conclusion>}
     <Panel id="section-rules" title="档位分界" icon={Gauge} tone="role-4" data-proof="phone-calibration-panel"
-      explain="平台算力值用于后续校准分档，不代表硬件物理 TOPS；等于分界进入高一档，不修改历史结算。预约期间草稿只读，到点须刷新核对实际版本。" actions={snapshot?<Button size="sm" disabled={busy||!!confirm} onClick={()=>dirty?setDiscard(true):void refresh()}>刷新</Button>:undefined}>
-      {!snapshot?<BlockState state={busy?"loading":"error"} title={busy?"正在加载校准规则…":"手机校准规则读取失败"} detail={busy?undefined:error} onRetry={busy?undefined:()=>void refresh()}/>:<>
+      explain="平台算力值用于后续校准分档，不代表硬件物理 TOPS；等于分界进入高一档，不修改历史结算。预约期间草稿只读，到点须刷新核对实际版本。" actions={<><E6ReadTime at={readAt}/><E6RefreshButton loading={busy} disabled={!!confirm} onClick={requestRefresh}/></>}>
+      {!snapshot?<BlockState state={busy?"loading":"error"} title={busy?"正在加载校准规则…":"手机校准规则读取失败"} detail={busy?undefined:error} onRetry={busy ? undefined : requestRefresh}/>:<>
         <div className="e6-threshold-block"><div className="e6-axis-grid">{([{label:"当前生效",policy:snapshot.policy.current},{label:"预约版本",policy:snapshot.policy.scheduled}]).filter(p=>p.policy).map(({label,policy})=><div className="e6-axis" key={label}><div className="e6-actions"><strong>{label} · 第 {policy!.version} 版</strong><Explain label={`${label}分档区间`} content={axisText(policy!.thresholds)}/></div><ScaleBar label={`${label}平台算力分界`} valueText={axisText(policy!.thresholds)} max={axisMax} bands={{labels:["T1","T2","T3","T4","T5"],openEnd:true,marks:policy!.thresholds.map(value=>({value,text:String(value)}))}}/></div>)}</div>
         {!snapshot.policy.current&&<Notice tone="neutral">尚未发布，填写四个分界和硬件规则后试算。</Notice>}
         {dirty&&!thresholdError&&<div className="e6-axis"><div className="e6-actions"><strong>草稿 · 未提交</strong><Explain label="草稿分档区间" content={axisText(proposal.thresholds)}/></div><ScaleBar label="草稿平台算力分界" valueText={axisText(proposal.thresholds)} max={axisMax} bands={{labels:["T1","T2","T3","T4","T5"],openEnd:true,marks:proposal.thresholds.map(value=>({value,text:String(value)}))}}/></div>}
@@ -264,7 +272,6 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
         <div className="e6-section-link">{mutations.canAudit?<Link href="/platform/audit?domain=E&object=phone-calibration">查看审批记录</Link>:<p>查看审批记录需要操作记录与审批读取权限。</p>}</div>
       </>}
     </Panel>
-    {discard&&<Modal title="刷新会放弃未提交草稿" onClose={()=>setDiscard(false)} footer={<Decision danger={<Button variant="danger-outline" onClick={()=>{setDiscard(false);void refresh();}}>放弃草稿并刷新</Button>} others={<Button onClick={()=>setDiscard(false)}>继续编辑</Button>}/>}><Notice tone="warn">将放弃校准分界、硬件规则及本次试算的普通草稿。已发出、结果未知的原操作会继续保留。</Notice></Modal>}
     <LeaveDialog guard={leave} saveName="提交审批后继续" saveBlocked={approvalBlocked} onSave={review} />
     {confirm&&<E6ConfirmModal scope="calibration" amplificationBasis={<>{<p>预览判断这次改动会让支出增加：</p>}{thresholdChanges.map(row=><p key={row.key}>{row.label}：{row.before} → {row.after}。</p>)}{hardwareChanges.map((text,index)=><p key={index}>{text}</p>)}</>} briefKind="config" statedBrief={{impact:"整份规则只提交审批，批准后用于后续校准；历史结算不变。",check:"核对同次试算和生效时间，批准时检查兑付覆盖率。"}} action="发布手机校准规则" amplifies={confirm.amplifies} coverageCheck="批准时检查兑付覆盖率。" detail="整份 Android 芯片档、iPhone 机型与四分界一起提交审批，批准后用于后续校准；已派任务和历史结算不变。预约发布还须到所选时间。"
       completionCopy={confirm.proposal.effectiveAt ? "审批人须为另一位超级管理员（需有手机配置查看权限和审批批准权限）。批准且到达所选时间后生效；批准时已过所选时间则批准后生效。生效前仍按现在的规则校准。" : "另一位超级管理员（需有手机配置查看权限和审批批准权限）批准后生效；批准前仍按现在的规则校准。"} confirmLabel="提交审批" reasonMin={8} reasonMax={200}
@@ -275,7 +282,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
         {diffIosRules(publishedPolicy?.iosModelRules??[],confirm.proposal.iosModelRules).map(c=><p key={`ios-${c.id}`}>iPhone · {IOS_CHANGE_LABELS[c.kind]}「{c.after?.model??c.before?.model}」：{c.details.join("；")||"状态变化"}</p>)}
         <Fold title="完整规则技术信息" summary="当前规则与目标草稿的全部设置" inset><pre className="e6-json">{JSON.stringify({before:publishedPolicy,after:confirm.proposal},null,2)}</pre></Fold>
       </Fold>}
-      getPendingReason={()=>mutations.pendingReason("calibration")} onClose={()=>setConfirm(null)} onConfirm={async reason=>{
+      getPendingReason={()=>mutations.pendingReason("calibration")} onClose={()=>{confirm.afterSubmitted?.cancel?.();setConfirm(null);}} onConfirm={async reason=>{
         const original=mutations.pending.find(r=>r.scope==="calibration");
         const invalidTime = original ? null : effectiveTimeError(confirm.proposal.effectiveAt || undefined);
         if (invalidTime) throw new Error(invalidTime);

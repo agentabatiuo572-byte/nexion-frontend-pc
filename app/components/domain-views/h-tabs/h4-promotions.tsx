@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { H4DateTimeField } from './h4-date-time-field';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -213,7 +214,7 @@ export default function H4Promotions({ ctx, legacy }: {
     const rewardsPanel = <Panel title="奖励台账" icon={Gift} tone="role-2" sub={list.data ? `本页 ${list.data.items.length} 个活动` : undefined} explain="奖励台账按活动查看：点一个活动进入它的台账，按订单、资产、受益账户和状态筛选，逐笔处置。台账里「整单奖励」能看同一订单在所有活动下的奖励。">
         {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有活动，也就没有奖励"/> : <RewardEntries items={list.data.items} allowed={can('growth_promotion_reward_read')} onOpen={id => navigate('rewards', id)}/>}
     </Panel>;
-    const policiesPanel = !can('growth_promotion_policy_read') ? <BlockState state="denied" title="没有查看政策的权限" detail="政策列表需要「促销政策查看」权限。"/> : catalog.error ? <ReadError target="活动目录与批准政策" error={catalog.error} retry={catalog.reload}/> : !catalog.data ? <Loading/> : <PromotionPolicies inline catalog={catalog.data} can={can} onClose={() => chooseTab('promotions')} onChanged={catalog.reload}/>;
+    const policiesPanel = !can('growth_promotion_policy_read') ? <BlockState state="denied" title="没有查看政策的权限" detail={`政策列表需要「${permName("growth_promotion_policy_read")}」权限。`}/> : catalog.error ? <ReadError target="活动目录与批准政策" error={catalog.error} retry={catalog.reload}/> : !catalog.data ? <Loading/> : <PromotionPolicies inline catalog={catalog.data} can={can} onClose={() => chooseTab('promotions')} onChanged={catalog.reload}/>;
     const listScreen = listTab ? <>
         {!old && list.data && pageReady && <PromotionOverview page={list.data} pendingCount={pendingItems.length} catalog={catalog.data} rewardsAllowed={can('growth_promotion_reward_read')} onOpenRewards={id => navigate('rewards', id)} onOpenDetail={id => navigate('detail', id)}/>}
         <PageTabs label="活动中心分区" value={listTab} items={tabItems} onChange={chooseTab} ids={tabIds}/>
@@ -225,7 +226,7 @@ export default function H4Promotions({ ctx, legacy }: {
         </div>
     </> : <BlockState state="denied" title="没有这个页面的查看权限"/>;
     return edit.provide(<div className="h4-page" data-promotion-screen={screen}>
-    <PageHeader pageId="H4" useMenuName={screen === "list"} title={heading[0]} summary={heading[1]} readOnly={pageReadOnly ? '你只能查看；改活动、政策和奖励要有这页的修改权限。' : undefined} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
+    <PageHeader pageId="H4" useMenuName={screen === "list"} title={heading[0]} summary={heading[1]} readOnly={pageReadOnly ? `你只能查看；修改需要「${permName("growth_promotion_edit")}」权限` : undefined} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
         actions={<>{screen !== 'list' && can('growth_promotion_policy_read') && catalog.data && <Button onClick={() => setPoliciesOpen(true)}>政策与原业务协议</Button>}{screen === 'list' && listTab === 'promotions' && canCreateActivity && <Button variant="primary" icon={<Plus size={14} aria-hidden/>} disabledReason={createDisabledReason} onClick={() => setCreating(true)}>新建活动</Button>}</>}/>
     {screen !== 'list' && currentActivity?.deleted && <Notice tone="warn" title="活动已删除">活动配置仅供历史查阅，不能编辑、复制、试算或重新发布。历史订单和奖励继续履行，仍可查看奖励台账与活动效果。</Notice>}
     <PendingList items={pendingItems} onOpen={setPending}/>

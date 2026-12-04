@@ -16,6 +16,7 @@ import { F2BootstrapReview, f2BootstrapUsesRank, type F2RankedRange, F2_APP_LIMI
 import { LAYERS, LAYER_WHO, SAMPLE_ORDER, f2Ranked, num, pctAdd, pctSample, rangeText, rankedRange, stamp, type F2Confirm, type Layer } from "./f2-shared";
 import { SUPER_APPROVER } from "./f1-shared";
 import type { FViewCtx } from "./types";
+import { permName } from "@/lib/admin/rbac-labels";
 
 /** 填到一半的七层。 */
 export type F2BootstrapDraft = { original?: import("@/lib/admin/pending-mutation-store").PendingMutationRecord; cells: Record<Layer, { usdt: string; nex: string }> };
@@ -77,7 +78,7 @@ export function F2Bootstrap({ ctx, openConfirm, draft, setDraft, cap }: {
     </div>;
   }
   if (original && !original.ticket) return <Notice tone="warn" title="首次配置的申请还没有结论">先在页面上方查询原操作，有结论前不能再提交。</Notice>;
-  if (!canWrite) return <Notice tone="warn" title="还没有配置团队购买奖励">首次配置需要「团队奖励比例」和「发起审批」权限，这个账号只能查看；请联系超级管理员开通。</Notice>;
+  if (!canWrite) return <Notice tone="warn" title="还没有配置团队购买奖励">{`首次配置需要「${permName("network_f2_royalty_rate")}」和「${permName("platform_a2_proposal_create")}」权限，这个账号只能查看；请联系超级管理员开通。`}</Notice>;
   if (!draft) return (
     <Notice tone="warn" title="还没有配置团队购买奖励"
       action={<Button variant="primary" disabledReason={ctx.f2WriteBlocked(F2_BOOTSTRAP_SLOT)} onClick={() => setDraft(emptyF2BootstrapDraft())}>首次配置</Button>}>

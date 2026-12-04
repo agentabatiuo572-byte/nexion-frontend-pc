@@ -6,6 +6,7 @@
  * 修改权 growth_h2_write、取消权 growth_h2_session_cancel、扣款权 growth_h2_session_charge 各判各的，没有就不显示按钮（OP-124）。
  * 强制取消提交审批，批准后执行；强制扣款已退役，历史申请仍可查询。参数修改直接生效，结果未知时保留原操作。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { APPROVAL_REPLAY_RELEASE, canReadOwnRecoveryProposal, currentRecoveryActor, withLegacyReplayRejection } from "@/lib/admin/abe-recovery-access";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -22,7 +23,6 @@ import {
   updateH2TrialBuyList,
   updateH2TrialParam,
 } from "@/lib/admin/h-client";
-import { fetchA8PermissionDetail } from "@/lib/admin/a8-client";
 import { currentAdminSession } from "@/lib/admin/auth-client";
 import { buyProductReason, H2_BUY_LIST_ACTION, H2_BUY_LIST_OBJECT, isBuyListVersion, nonBlank, readH2SessionProducts, readH2TrialPurchase, validBuyPricingItems, type BuyList, type BuyListWrite, type TrialTarget } from "@/lib/admin/h2-trial-purchase";
 import { usePropose } from "@/lib/admin/use-propose";
@@ -517,7 +517,6 @@ function ReadOnlyRow({ param, action }: { param: TrialParam; action?: ReactNode 
 export function H2Trial({ ctx }: { ctx: HCtx }) {
   const { toast, openActionConfirm } = ctx;
   const canWrite = ctx.can(H2_WRITE_PERMISSION);
-  const canReadPermissionName = ctx.can("platform_a8_read");
   const canCancel = ctx.can("growth_h2_session_cancel");
   const canCharge = ctx.can("growth_h2_session_charge");
   const adminSession = useAdminAuth((state) => state.session);
@@ -550,7 +549,6 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
   const reviewBuyReplay = useRef<ReviewBuyReplay | null>(null);
   const [buyReadError, setBuyReadError] = useState<string>();
   const [buyLoading, setBuyLoading] = useState(false);
-  const [catalogWritePermissionName, setCatalogWritePermissionName] = useState<string>();
   const ownedBuyRecords = buyRecords.filter(record => adminSession && isPendingCommandOwnedBy(record, adminSession.adminId));
   const buyPending = ownedBuyRecords.find(record => !isBuyReplayConflict(record));
   const buyReplayConflict = ownedBuyRecords.find(isBuyReplayConflict);
@@ -648,18 +646,6 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
   useEffect(() => syncBuyPending(), [adminSession?.adminId, syncBuyPending]);
   useEffect(() => { setLegacyApprovals(adminSession ? pendingH2TrialApprovals(adminSession.adminId) : []); }, [adminSession]);
   const showBuySection = model?.buyList !== undefined;
-  useEffect(() => {
-    setCatalogWritePermissionName(undefined);
-    if (!showBuySection || model?.writePermissionName || canWrite || !canReadPermissionName) return;
-    let active = true;
-    void fetchA8PermissionDetail(H2_WRITE_PERMISSION).then((permission) => {
-      if (active && permission?.permissionCode === H2_WRITE_PERMISSION && nonBlank(permission.permissionName)) {
-        setCatalogWritePermissionName(permission.permissionName);
-      }
-    }).catch(() => { /* H2's existing read-only sentence is the fallback. */ });
-    return () => { active = false; };
-  }, [adminSession?.adminId, showBuySection, model?.writePermissionName, canWrite, canReadPermissionName]);
-  const writePermissionName = model?.writePermissionName ?? (showBuySection && canReadPermissionName ? catalogWritePermissionName : undefined);
 
   // 后端仍返回旧邀请配置和延长参数，先过滤再分区，避免展示、计数或进入保存流程。
   const params = useMemo(() => (model?.params ?? []).filter((param) => param.key !== "autoChargeAtEnd" && ![
@@ -1039,11 +1025,11 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       summary="设置试用商品、时长和优惠，查看试用记录。"
       guideExtra={guideExtra}
       guideContent={getH2PageGuide(showBuySection, canWrite, canCancel, !!model?.pricing && showBuySection)}
-      meta={model ? <span className="rd-toolbar">
-        <span>{readAt ? `${readAt} 加载（${businessZone().label}），` : ""}不自动刷新</span>
+      meta={<span className="rd-toolbar">
+        {readAt && !error ? <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} data-h2-editor-leave onClick={() => { const refresh = () => void reload(); if (buyLeaveGuard.current) buyLeaveGuard.current(refresh, "refresh"); else refresh(); }}>刷新</Button>
-      </span> : undefined}
-      readOnly={model && !canWrite ? (writePermissionName ? `你只能查看；修改需要「${writePermissionName}」权限` : "你只能查看；修改试用设置要有这页的修改权限。") : undefined}
+      </span>}
+      readOnly={!canWrite ? `你只能查看；修改需要「${permName("growth_h2_write")}」权限` : undefined}
     />
   );
 

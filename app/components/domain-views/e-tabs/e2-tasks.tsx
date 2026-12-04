@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -10,7 +11,7 @@ import { BatchBar, BlockState, Button, Cell, Check, CheckGroup, Checkbox, Conclu
   ReleaseBody, ScaleBar, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, TaskClassTag, Td, Textarea, Th, Tr, useTabIds, ListTime } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
-import { businessClock, businessStamp, businessZoneText } from "@/lib/admin/business-time";
+import { businessClock, businessStamp, businessZone, businessZoneText } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied, missingPermissionText } from "@/lib/admin/operation-confirm-error";
@@ -601,11 +602,13 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
 
   if (!ctx.canReadE2 || denied) return <><BlockState state="denied" title="无权限访问" detail="这个账号没有任务池的读取权限，需要时请超级管理员开通；现在可以从侧栏去有权查看的页面。" /><Button onClick={() => window.history.back()}>返回</Button></>;
   return <>
-    <PageHeader pageId="E2" title={<>{menuTitle ?? "任务池"}<Explain label="任务池的说明" content="补充和修改商城任务，查看等级和停用影响。" /></>}
-      meta={pools.state === "loading" || readingTasks ? "正在加载…" : readAt ? `${businessClock(readAt)} 加载 · ${businessZoneText()}` : `尚未成功加载 · ${businessZoneText()}`}
-      readOnly={!ctx.canWriteE2 ? "你只能查看；修改任务池需要编辑权限，请联系超级管理员开通" : undefined}
-      actions={<Button icon={<RefreshCw size={16} />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
-        onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query), "refresh"); else void refresh(query); }}>刷新</Button>} />
+    <PageHeader pageId="E2" title={menuTitle ?? "任务池"} summary="补充和修改商城任务，查看等级和停用影响。"
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
+          onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query), "refresh"); else void refresh(query); }}>刷新</Button>
+      </span>}
+      readOnly={!ctx.canWriteE2 ? `你只能查看；修改需要「${permName("device_e2_write")}」权限` : undefined} />
     <Conclusion state={pools.state !== "ready" ? "unknown" : noCandidates > 0 || emptyLevels.length === FIXED_DEVICE_LEVELS.length ? "warn" : emptyLevels.length ? "neutral" : "ok"}
       explain="按同一次读取的四个等级联合判断：商品所有已发布等级都没有启用任务，才计入没有候选的商品。草稿不计入，不代表当前单已停止。"
       action={pools.state === "ready" && emptyLevels.length > 0 && emptyLevels[0].code !== query.code ? <Button size="sm" data-e2-switch-pool onClick={() => selectPool(emptyLevels[0].code)}>查看 {emptyLevels[0].code} {emptyLevels[0].name}</Button> : undefined}>{conclusion}</Conclusion>

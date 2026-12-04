@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -621,11 +622,11 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       guideExtra={canGlobalRead ? undefined : <p>你的账号只能按用户查账单，「全平台账单」相关的步骤不适用。</p>}
       meta={canUserRead ? (
         <span className="rd-toolbar">
-          <span>{readAt && `${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={tab === "all" ? loading : userLoading} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
-      readOnly={canUserRead && !canGlobalRead ? "你只能按用户查账单，不能查看全平台账单。" : undefined}
+      readOnly={canExport ? undefined : `你只能查看；导出需要「${permName("finance_d4_export")}」权限`}
       actions={canExport && (tab === "all" || !canGlobalRead)
         ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={requestExport}>导出账单</Button>
         : undefined} />
@@ -823,7 +824,6 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     ? `${[rowBreaks > 0 ? `${rowBreaks} 条账单对不上` : "", ...walletGaps].filter(Boolean).join("，")}。到对应业务单核查${unsettledNote ? `；${unsettledNote}` : ""}。`
     : [notComparedNote, unsettledNote && `${unsettledNote}。`].filter(Boolean).join("");
   const userConclusion = running && userData && (
-    <div data-proof="d4-running-balance">
       <Conclusion state={breakCount > 0 ? "danger" : nothingToCheck ? "neutral" : "ok"} lead={breakCount > 0} icon={breakCount > 0 ? undefined : nothingToCheck ? Info : CheckCircle2}
         explain={running.reconciliationScope === "HISTORICAL_RANGE"
           ? <><p>历史时段不与当前钱包对比。</p><p>{running.reconciliationNote}</p></>
@@ -840,7 +840,6 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           : nothingToCheck ? "这段时间没有账单，没有可核对的余额"
             : walletChecked ? "余额都对得上，且最终余额与钱包一致" : running.rows.length === 0 ? "这段时间没有新账单，期初与期末余额一致" : "这段时间的账单余额都对得上"}
       </Conclusion>
-    </div>
   );
   const PERIOD_EXPLAIN = "这段时间里这个用户全部账单的合计：入账加、出账减。处理中、失败、已拒绝、已取消的账单也算在内，所以不一定等于钱包实际变化。历史截止区间不和当前钱包比，所以这里显示账单净变动。";
   // 净变动里算进了还没结算的账单，按币种常显条数（口径不同的地方写在格子上，PG-29）。
@@ -879,7 +878,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Table label="余额核对" aria-busy><tbody><TableLoading columns={5} rows={5} /></tbody></Table>
           </Panel>
         </> : <>
-          {userConclusion}
+          {/* 结论和余额带要是相邻的兄弟才能合成一块（CP-90）；外层 display: contents 只留页面指纹的锚点。 */}
+          <div className="rd-contents" data-proof="d4-running-balance">{userConclusion}
           <StatBand label="用户余额">
             <Stat tone="role-1" icon={Wallet} label="USDT 当前余额" value={amountText(userData.ledger.balance.USDT)} unit={unit("USDT")} explain="当前余额取自用户钱包，不随时间范围变。" />
             <Stat tone="role-1" icon={Coins} label="UVT 当前余额" value={amountText(userData.ledger.balance.UVT)} unit={unit("UVT")} explain="当前余额取自用户钱包，不随时间范围变。" />
@@ -891,7 +891,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
               <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 USDT 净变动" value={signedDiff(userData.ledger.totals.USDT ?? "0")} unit={unit("USDT")} sub={notSettledNote("USDT")} explain={PERIOD_EXPLAIN} />
               <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 UVT 净变动" value={signedDiff(userData.ledger.totals.UVT ?? "0")} unit={unit("UVT")} sub={notSettledNote("UVT")} explain={PERIOD_EXPLAIN} />
             </>}
-          </StatBand>
+          </StatBand></div>
           {balanceAssets.length > 0 && <Panel icon={Scale} tone="role-1" title="区间期初与期末"
             explain="期初取开始时间前最后一笔已结算余额；期末取区间最后一笔已结算余额，没有新流水时沿用期初。未提供的币种余额不按 0 推算。">
             <Facts>{balanceAssets.map((asset) => <Fragment key={asset}>

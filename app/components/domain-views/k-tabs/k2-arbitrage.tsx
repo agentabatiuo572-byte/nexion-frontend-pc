@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
@@ -830,9 +831,11 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
   const canAnyWrite = canWrite || canFlag || canFreeze || canBlockGift || canBoardFlag;
   const header = (
     <PageHeader pageId="K2" title="异常套利与刷量排查" summary="查四类薅羊毛命中，核对证据后处置。"
-      meta={readAt && overview && !ctx.contentError ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 打开时检测，手动刷新` : undefined}
-      readOnly={canAnyWrite ? undefined : "当前账号只能查看这页"}
-      actions={<Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={reload}>刷新</Button>} />
+      meta={<span className="rd-toolbar">
+        {readAt && overview && !ctx.contentError ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开这页时先按检测线重算一遍命中；打开和点「刷新」时加载，不自动刷新。" /></span> : null}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={reload}>刷新</Button>
+      </span>}
+      readOnly={canAnyWrite ? undefined : `你只能查看；修改需要「${permName("risk_k2_write")}」等权限`} />
   );
 
   // 原操作提醒：结果未知的写操作和本人还在等批准的申请，逐条列出。原请求保存在本标签页，按原操作重试沿用同一次提交。

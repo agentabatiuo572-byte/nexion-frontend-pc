@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { customerConversations, replyTimeout } from "@/lib/admin/customer-conversations";
 
@@ -196,9 +197,9 @@ function SupportMessage({message,previous,customerId,customerAvatarRef,customerN
       <div className="m3s-bubble" data-user-content="">
         {message.kind==="IMAGE"?message.attachmentId?<PrivateImage id={message.attachmentId} onRevoked={onRevoked}/>:"图片暂不可用":<span style={{whiteSpace:"pre-wrap"}}>{(message).text}</span>}
         {imageCaption&&imageCaption!=="[图片]"&&<div className="m3s-caption">{message.text}</div>}
-        {message.kind==="SKU"&&<div className="m3s-attach"><strong>{(message.skuName ?? "")}</strong><p>商品编号：{message.skuId}</p>{message.targetAvailability==="UNAVAILABLE"?<span>商品已不可用；原推荐保留。</span>:canCheckSku?<a className="rd-link" href={`/devices/pricing?sku=${encodeURIComponent(message.skuId??"")}`}>核对商城商品</a>:<span aria-disabled="true">核对商城商品（无访问权限）</span>}</div>}
+        {message.kind==="SKU"&&<div className="m3s-attach"><strong>{(message.skuName ?? "")}</strong><p>商品编号：{message.skuId}</p>{message.targetAvailability==="UNAVAILABLE"?<span>商品已不可用；原推荐保留。</span>:canCheckSku&&<a className="rd-link" href={`/devices/pricing?sku=${encodeURIComponent(message.skuId??"")}`}>核对商城商品</a>}</div>}
         {message.kind==="LINK"&&<p className="m3s-attach">{message.targetAvailability==="UNAVAILABLE"?"目标页面已不可用":`客户端目标：${{HOME:"首页",WALLET:"钱包",SUPPORT:"在线客服"}[message.linkTarget?.type??"HOME"]}`}</p>}
-        {safeLegacy&&(canCheckLegacy?<a className="rd-link" href={safeLegacy}>核对原推荐页面</a>:<span aria-disabled="true">核对原推荐页面（无访问权限）</span>)}
+        {safeLegacy&&canCheckLegacy&&<a className="rd-link" href={safeLegacy}>核对原推荐页面</a>}
       </div>
       {/* M-29: delivered is the normal case and says nothing; only 已读 or a missing message id is worth showing. */}
       {mine&&(message.status==="read"||!message.id)&&<small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small>}
@@ -2323,7 +2324,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     <PageHeader pageId="M3" title="专属会话" back={back}
       summary={<>{summary} <Explain label="时间和更新方式" content={`时间均为${zoneLabel}。${streamReady ? "有新消息时自动更新。" : ""}`} /></>}
       actions={pendingAssignment ? <Button onClick={() => setAssignOpen(true)}>{assignLabel}</Button> : undefined}
-      readOnly={!canWriteM3 ? "当前账号只能查看会话" : undefined}
+      readOnly={!canWriteM3 ? `你只能查看；修改需要「${permName("service_m3_write")}」权限` : undefined}
       guideExtra={<p>{guideRole}</p>} />
     {banner}
     {streamLost && !reconnectExhausted && <Notice tone="warn">连接已断开，正在重连；下面是最近一次的数据</Notice>}

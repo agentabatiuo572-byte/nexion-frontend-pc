@@ -174,7 +174,7 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
           const ticket = receipt?.proposal?.ticketId ? `审批单 ${receipt.proposal.ticketId} ` : "原审批";
           if (status === "pending") {
             ctx.toast(effect.toast);
-            await ctx.refreshE2();
+            await ctx.refreshE2(true);
           } else {
             ctx.toast(status === "approved" ? `${ticket}已批准` : `${ticket}${TERMINAL_NAMES[status]}，这一位的商品不变`);
           }

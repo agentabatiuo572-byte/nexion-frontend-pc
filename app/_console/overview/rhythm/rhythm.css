@@ -83,8 +83,6 @@
 .rhythmpage .b4-lever-key { justify-self: start; padding: 0 var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .rhythmpage .b4-lever-list b { font-weight: var(--rd-weight-medium); color: var(--rd-text); font-variant-numeric: tabular-nums; }
 
-.rhythmpage .rd-links [aria-disabled="true"]:not(a) { color: var(--rd-text-3); }
-
 /* ---------- 窄屏 ---------- */
 @media (max-width: 1180px) {
   .rhythmpage .b4-col-what { display: none; }

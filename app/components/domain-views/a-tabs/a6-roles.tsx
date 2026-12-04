@@ -3,14 +3,14 @@ import "../a-domain.css";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Ban, CheckCircle2, CircleHelp, Clock3, Hourglass, KeyRound, ListTree, Minus, Plus, ShieldCheck, TriangleAlert, Undo2, UserCog, Users, XCircle, type LucideIcon } from "lucide-react";
+import { Ban, CheckCircle2, CircleHelp, Clock3, Hourglass, KeyRound, ListTree, Minus, Plus, RefreshCw, ShieldCheck, TriangleAlert, Undo2, UserCog, Users, XCircle, type LucideIcon } from "lucide-react";
 import {
   fetchA6RolesOverview, fetchA6RoleDetail,
   type A6RoleOverview, type A6RoleDetail, type A6RoleCreateInput, type A6RoleUpdateInput, type A6RoleSummary, type A6GrantsRequest,
 } from "@/lib/admin/a6-client";
 import { fetchA7MenusOverview, type A7MenuTreeNode } from "@/lib/admin/a7-client";
 import { A_APPROVAL_PERMISSION_NAMES, aApprovalPermissionText } from "@/lib/admin/a-approval-names";
-import { permLabel } from "@/lib/admin/rbac-labels";
+import { permLabel, permName } from "@/lib/admin/rbac-labels";
 import { fetchA8Permissions, type A8Permission } from "@/lib/admin/a8-client";
 import { domainOfPermission } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
@@ -31,7 +31,7 @@ import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { FundClosureModal } from "../fund-command-check";
 import { TechInfo, receiptFact } from "../recovery-panel";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import {
   ListTime,
@@ -282,6 +282,8 @@ export default function A6Roles() {
     void refreshOverview();
     void refreshCatalogs();
   }, [refreshOverview, refreshCatalogs]);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (overview) setReadAt(Date.now()); }, [overview]);
 
   useEffect(() => {
     // 只在首次读到角色目录或网址定位改变时选中；普通刷新不覆盖运营手动选择。
@@ -823,9 +825,14 @@ export default function A6Roles() {
 
   const header = (
     <PageHeader pageId="A6" title="角色管理" summary="设置每个角色能做的操作和能看的菜单。"
+      meta={<span className="rd-toolbar">
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={formMode || grantsEditor || confirmReq ? "先关掉正在改的内容再刷新" : undefined}
+          onClick={() => { void refreshOverview(); void refreshCatalogs(); setDetailRetry((value) => value + 1); }}>刷新</Button>
+      </span>}
       actions={canWrite ? <Button variant="primary" disabledReason={readReason} onClick={() => setFormMode({ kind: "create" })}><Plus size={14} aria-hidden />新建角色</Button> : undefined}
-      readOnly={!canWrite && !canGrant ? "只读：可以查看角色和授权，不能修改"
-        : !canWrite ? "只能改权限和菜单；新建、改名称、启停和删除要角色管理的修改权限" : undefined} />
+      readOnly={!canWrite && !canGrant ? `你只能查看；修改需要「${permName("platform_a6_write")}」或「${permName("platform_a6_role_grants_update")}」权限` : undefined}
+      guideExtra={canGrant && !canWrite ? <p>{`你只能改权限和菜单；新建、改名称、启停和删除需要「${permName("platform_a6_write")}」权限。`}</p> : undefined} />
   );
 
   const conclusion = loading ? (
@@ -1154,7 +1161,7 @@ function RoleDetail({ detail, summary, canWrite, canGrant, writeReason, approval
           <dl className="a6-kv">
             {F4_MATERIAL_PERMISSIONS.map((permission) => {
               const on = detail.permissionCodes.includes(permission.code);
-              return <div key={permission.code}><dt>{permission.label}</dt><dd>{on ? <StatusTag tone="ok" icon={CheckCircle2}>已授权</StatusTag> : <StatusTag tone="neutral" icon={Minus}>未授权</StatusTag>}</dd></div>;
+              return <div key={permission.code}><dt>{permLabel(permission.code)}</dt><dd>{on ? <StatusTag tone="ok" icon={CheckCircle2}>已授权</StatusTag> : <StatusTag tone="neutral" icon={Minus}>未授权</StatusTag>}</dd></div>;
             })}
           </dl>
         </section>

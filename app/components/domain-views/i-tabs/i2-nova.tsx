@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { mapContentTitleBody, type LocalizedTitleBody } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -1030,11 +1031,11 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
 
   const header = (
     <PageHeader pageId="I2" title="消息推送" summary="管发到 App 消息通知里的业务推送。"
-      readOnly={!canWriteI2 ? "你只能查看；改频道、模板、概率和事件要有这页的修改权限。" : undefined}
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>
+      readOnly={!canWriteI2 ? `你只能查看；修改需要「${permName("content_i2_write")}」权限` : undefined}
+      meta={<span className="rd-toolbar">
+        {readAt ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={() => void actions.reloadIContent()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       actions={canWriteI2 ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={editorOpening.blocked ?? lockReason("channel-create")} onClick={() => openNewNova()}>新增频道</Button> : undefined} />
   );
   // 恢复行写频道名字，不写频道键；新增、编辑频道的两个间隔写成中文。
