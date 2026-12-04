@@ -114,7 +114,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             </>} />
           </span>
           <span className="h8-flow-lanes">
-            <span>注册时「新人礼首购解冻」开着的：先冻结 → 首笔实付后，满足条件才解冻</span>
+            <span><span className="rd-keep">注册时「新人礼首购解冻」开着的：</span><span className="rd-keep">先冻结 → 首笔实付后，满足条件才解冻</span></span>
             <span>其余：进钱包，按收益规则分可提现、待审核或锁定</span>
           </span>
         </div>

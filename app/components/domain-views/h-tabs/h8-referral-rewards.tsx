@@ -953,6 +953,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       effect={mc.effect}
       confirmLabel={mc.confirmLabel}
       confirmTone={mc.confirmTone}
+      icon={mc.icon}
       blockedReason={mc.getSettlementBlockReason?.() ?? mc.blockedReason}
       statedBrief={mc.statedBrief}
       coverageLead={settlementCoverage?.lead ?? mc.coverageLead}
