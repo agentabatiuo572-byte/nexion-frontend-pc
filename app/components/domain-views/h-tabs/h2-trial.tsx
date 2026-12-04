@@ -1040,10 +1040,10 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
       guideExtra={guideExtra}
       guideContent={getH2PageGuide(showBuySection, canWrite, canCancel, !!model?.pricing && showBuySection)}
       meta={model ? <span className="rd-toolbar">
-        <span>{readAt ? `${readAt} 加载（${businessZone().label}），` : ""}不自动刷新</span>
+        {readAt ? <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} data-h2-editor-leave onClick={() => { const refresh = () => void reload(); if (buyLeaveGuard.current) buyLeaveGuard.current(refresh, "refresh"); else refresh(); }}>刷新</Button>
       </span> : undefined}
-      readOnly={model && !canWrite ? (writePermissionName ? `你只能查看；修改需要「${writePermissionName}」权限` : "你只能查看；修改试用设置要有这页的修改权限。") : undefined}
+      readOnly={model && !canWrite ? (writePermissionName ? `你只能查看；修改需要「${writePermissionName}」权限。` : "你只能查看；修改试用设置要有这页的修改权限。") : undefined}
     />
   );
 

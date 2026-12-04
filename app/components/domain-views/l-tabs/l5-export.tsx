@@ -7,7 +7,7 @@
  * 读取、筛选、翻页、四种提交和下载的请求沿用改版前的写法（请求逐字节不变），这里只换界面。
  * 明文敏感字段导出保持服务端阻断。
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import {
   Ban, Download, FilePlus2, FileSpreadsheet, Files, Inbox, ListChecks, LockKeyhole, ReceiptText, RefreshCw, RotateCcw,
@@ -60,7 +60,7 @@ import { assertFinanceExportSession, captureFinanceExportSession, FinanceExportM
 import { l3DetailCommands } from "@/lib/admin/l3-detail-export";
 import { defaultFinanceExportMaskingChoice, useFinanceExportMasking } from "../use-finance-export-masking";
 import { createMaskingChoice, ExportMaskingFallbackNotice, FULL_EXPORT_WARNING, MaskingText } from "@/app/components/export-masking-choice";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import type { LCtx } from "./types";
 import { clampL5Page, l5PageCount } from "./l5-pagination";
@@ -339,6 +339,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   };
 
   const data = ctx.biData?.l5;
+  const readAt = useMemo(() => (data ? businessClock(Date.now()) : ""), [data]);
   useEffect(() => { if (data) refreshRequired.current = false; }, [data]);
   function requireNewExport(kind: "summary" | "regulatory" | "ledger", exportType?: string) {
     const auth = useAdminAuth.getState().session;
@@ -430,7 +431,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       .some(type => canAccessBiReportType(undefined, session.authorities, type))
     || canAccessBiReportType(undefined, session.authorities, "FINANCE_AGG", true));
   const readOnly = !canCreateSomething && !canUseSomeTask
-    ? "你只能查看；新建或下载导出要有对应报表的导出权限" : undefined;
+    ? "你只能查看；导出要有对应权限的同事办。" : undefined;
   const scrollTo = (target: HTMLElement | null) => {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
     target?.querySelector<HTMLElement>("[data-l5-focus]")?.focus({ preventScroll: true });
@@ -442,9 +443,11 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       summary={summary}
       actions={canCreateSomething ? <Button icon={<FilePlus2 size={14} aria-hidden />} disabledReason={createBlocked} onClick={() => { setRefTab("tasks"); requestAnimationFrame(() => scrollTo(createRef.current)); }}>新建导出</Button> : undefined}
       meta={<span className="rd-toolbar">
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
       readOnly={readOnly}
+      guideExtra={readOnly ? <p>新建或下载导出要有对应报表的导出权限。</p> : undefined}
     />
   );
   const listLink = <button type="button" className="rd-link l5-inline-link" onClick={() => { setFilterStatus(""); setTaskPageNum(1); setRefTab("tasks"); requestAnimationFrame(() => scrollTo(listRef.current)); }}>到下面任务列表</button>;

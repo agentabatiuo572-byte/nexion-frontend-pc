@@ -56,7 +56,7 @@ import { FundClosureModal, settledText } from "../fund-command-check";
 import { TechInfo, receiptFact, receiptOf } from "../recovery-panel";
 import { DIRECT_RECOVERY_INTRO, CLOSURE_KEPT_TEXT } from "../direct-recovery-copy";
 import { useSearchParams } from "next/navigation";
-import { businessStamp, businessZone } from "@/lib/admin/business-time";
+import { businessStamp, businessZone, businessClock } from "@/lib/admin/business-time";
 
 type ScalarKey = H9FieldDef["key"];
 type ScalarDrafts = Record<ScalarKey, string>;
@@ -596,8 +596,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const header = (
     <PageHeader pageId="H9" title="首页与网络展示设置" summary="管 App 首页和网络页给用户看的展示数字。"
-      meta={data ? <>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效（{businessZone().label}）· 打开时加载</> : undefined}
-      readOnly={!canWrite ? "你只能查看；修改要有这页的修改权限。" : undefined} />
+      meta={data ? <span>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效 · {businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开时加载，不自动刷新。" /></span> : undefined}
+      readOnly={!canWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
   );
 
   const cards = <H9ModuleCards data={data} failed={!data && !loading} rank={rank} rankUnknown={!!rankPending} module={module} onSelect={setModule} ids={ids} readAt={readAt}

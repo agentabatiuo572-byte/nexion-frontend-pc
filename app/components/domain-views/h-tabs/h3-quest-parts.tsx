@@ -610,7 +610,7 @@ export function AppPreview({ kind, tasks, hero, header, footer, empty }: {
           </>}
         {footer && <div className="h3-phone-foot">{footer}</div>}
       </div>
-      {fallback && <p className="h3-preview-note">有任务没填{locale === "zh" ? "中文" : locale === "en" ? "英文" : "越南语"}名称，这里按 App 的回退显示</p>}
+      {fallback && <p className="h3-preview-note">有任务没填{locale === "zh" ? "中文" : locale === "en" ? "英文" : "越南语"}名称</p>}
     </aside>
   );
 }

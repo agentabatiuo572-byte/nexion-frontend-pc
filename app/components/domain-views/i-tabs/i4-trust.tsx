@@ -1144,11 +1144,12 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
 
   const pendingLink = reach(pendingA2Href, "platform_a2_read")
     ? <Link className="rd-link" href={pendingA2Href} prefetch={false}>查看审批</Link> : null;
-  const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive
-    ? "你只能查看；改内容要有这页的修改或发布权限。"
+  const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你只能查看；改内容要有对应权限的同事办。"
     : !canPublishStandard && !canPublishSensitive ? "你可以写草稿；提交发布、回滚、下架要有发布权限。" : undefined;
+  const permissionNote = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你的账号没有这页的修改或发布权限，要改请找有对应权限的同事。" : undefined;
   const header = (
     <PageHeader pageId="I4" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}
+      guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined}
       meta={data && <span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}）· 每 10 秒更新</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} onClick={refresh}>刷新</Button>

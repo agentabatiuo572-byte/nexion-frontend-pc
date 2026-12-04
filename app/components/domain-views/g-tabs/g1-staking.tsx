@@ -201,7 +201,7 @@ export function G1Staking() {
       summary="查四档原配置和用户的历史仓位，只能查看。"
       meta={overview ? (
         <span className="rd-toolbar">
-          <span>{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}），` : ""}不自动刷新</span>
+          {readAt ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
           <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload()}>刷新</Button>
         </span>
       ) : undefined}

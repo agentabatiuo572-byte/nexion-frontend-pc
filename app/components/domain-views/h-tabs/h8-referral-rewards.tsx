@@ -15,11 +15,11 @@ import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
 import { HApprovalRequired } from "@/lib/admin/h-approval-required";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { useReach } from "@/lib/nav/use-reach";
-import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 
-import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Check, Clock3, Gift, Hourglass, ListChecks, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users } from "lucide-react";
+import { ArrowLeftRight, Check, Clock3, Gift, Hourglass, ListChecks, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
   IrreversibleTag, KeepText, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
@@ -230,6 +230,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const confirmation = useRef(mc);
   confirmation.current = mc;
   const currentRead = useRef({ data, ready: readReady });
+  const readAt = useMemo(() => (data ? Date.now() : 0), [data]);
   currentRead.current = { data, ready: readReady && !loading };
 
   const load = useCallback(async (cursor = "", append = false, keepSaved = false) => {
@@ -873,7 +874,12 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
   const header = <PageHeader pageId="H8" title="新人礼与邀请奖励"
     summary="新人礼和邀请奖励发多少、怎么发、结算到哪一步。"
-    readOnly={!canWrite && !canSettle ? "只读：可以查看奖励和结算记录，不能改奖励、不能结算" : undefined} />;
+    meta={<span className="rd-toolbar">
+      {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+      <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>
+    </span>}
+    readOnly={!canWrite && !canSettle ? "你只能查看；改奖励和结算要有对应权限的同事办。" : undefined}
+    guideExtra={!canWrite && !canSettle ? <p>你的账号可以查看奖励和结算记录，不能改奖励，也不能结算。</p> : undefined} />;
 
   if (loading && !data) return <div className="h8-page">
     {header}

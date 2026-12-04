@@ -207,13 +207,17 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
   const canPropose = has("platform_a2_write") || has("platform_a2_proposal_create");
   const legalWrite = has("content_legal_terms_write");
   const legalPublish = has("content_legal_terms_publish");
+  const disclosureViewOnly = !canDraft && !(canPropose && (has("content_i5_disclosure_publish") || has("content_i5_gate_adjust")));
   const readOnly = tab === "disclosure"
-    ? !canDraft && !(canPropose && (has("content_i5_disclosure_publish") || has("content_i5_gate_adjust"))) ? "你只能查看；写草稿要有这页的修改权限。"
+    ? disclosureViewOnly ? "你只能查看；写草稿要有对应权限的同事办。" : !canPropose ? "你可以写草稿；这个账号不能提交发布审批。" : undefined
+    : tab && !legalWrite && !legalPublish ? "你只能查看；改条款要有对应权限的同事办。" : undefined;
+  const permissionNote = tab === "disclosure"
+    ? disclosureViewOnly ? "你的账号没有这页的修改权限，写草稿请找有对应权限的同事。"
       : !canPropose ? "你可以写草稿和维护适用范围名称；发布、切换版本要提交审批，这个账号不能提交。" : undefined
-    : tab && !legalWrite && !legalPublish ? "你只能查看；改条款和隐私政策要有修改权限。" : undefined;
+    : readOnly ? "你的账号不能改法律条款和隐私政策，要改请找有修改权限的同事。" : undefined;
 
   return <>
-    <DisclosureHeader tab={tab} head={tab ? heads[tab] : undefined} readOnly={readOnly} guideExtra={readOnly ? <p>{readOnly}</p> : undefined} />
+    <DisclosureHeader tab={tab} head={tab ? heads[tab] : undefined} readOnly={readOnly} guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined} />
     {writes.notices}
     {tabs.length > 1 && tab && <PageTabs ids={tabIds} label="法律条款与风险披露内容" value={tab} onChange={choose} items={tabs.map((value) => ({ value, label: TAB_LABEL[value] }))} />}
     {visited.includes("disclosure") && <div {...tabIds.panel("disclosure")} hidden={tab !== "disclosure"} className="rd-tab-pane"><DisclosureTab ctx={ctx} errorText={errorText} writes={writes} has={has} queueNonce={queueNonce} onHead={reportHead} /></div>}
@@ -227,7 +231,7 @@ function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | n
   return (
     <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
       meta={head && <span className="rd-toolbar">
-        {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" && "· 每 10 秒更新"}</span>}
+        {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" ? "· 每 10 秒更新" : <Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />}</span>}
         {!head.failed && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>}
       </span>} />
   );

@@ -761,7 +761,8 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
     <>
       <PageHeader pageId="M4" title={title} summary={summary}
         actions={canEdit && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabled={writePending || blocked()} onClick={openCreate}>新建问答</Button>}
-        readOnly={knowledgeAvailable && !canWriteM4 ? "你只能查看；新建、编辑、发布、下架和删除问答需要知识库编辑权限" : undefined} />
+        readOnly={knowledgeAvailable && !canWriteM4 ? "你只能查看；改问答要有对应权限的同事办。" : undefined}
+        guideExtra={knowledgeAvailable && !canWriteM4 ? <p>新建、编辑、发布、下架和删除问答需要知识库编辑权限，请找有权限的同事。</p> : undefined} />
 
       <M4PendingWrites rows={[...pendingRows, ...draftRows]} />
       {discardDraft.dialog}

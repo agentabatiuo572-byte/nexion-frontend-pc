@@ -467,11 +467,12 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     <PageHeader pageId="J1" title="紧急停用开关"
       summary={<AutoGloss>关停立即生效，恢复要另一位超级管理员批准。</AutoGloss>}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动更新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
         {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
       </span>}
-      readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? <>你只能查看 <Explain label="只读说明" content="关停、恢复和改参数需要紧急停用开关的操作权限，请联系超级管理员。" /></> : undefined}
-      guideExtra={<p>这个账号：{canKill ? "能关停和补录" : "不能关停和补录"}，{canBatchKill ? "能批量关停" : "不能批量关停"}，{canResume ? "能提交恢复审批，不能批准自己的申请" : "不能提交恢复审批，请联系超级管理员"}，{canWrite ? "能改参数" : "不能改参数"}。</p>} />
+      readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? "你只能查看；关停和恢复要有对应权限的同事办。" : undefined}
+      guideExtra={<><p>这个账号：{canKill ? "能关停和补录" : "不能关停和补录"}，{canBatchKill ? "能批量关停" : "不能批量关停"}，{canResume ? "能提交恢复审批，不能批准自己的申请" : "不能提交恢复审批，请联系超级管理员"}，{canWrite ? "能改参数" : "不能改参数"}。</p>
+        {!canKill && !canResume && !canBatchKill && !canWrite && <p>关停、恢复和改参数需要紧急停用开关的操作权限，请联系超级管理员。</p>}</>} />
   );
 
   if (contentError) {
@@ -774,13 +775,11 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       {recoveryPanel}
 
       {overdue.length > 0 ? (
-        <div data-proof="j1-backfill-overdue-banner">
-          <Conclusion state="danger" strong hint={<>
+        <Conclusion state="danger" strong hint={<>
             {overdue.slice(0, 3).map((row, index) => <span key={row.incidentId}>{index > 0 && " · "}{operatorCopyText(row.name)}（截止 {timeText(row.dueAt)}）</span>)}
             {overdue.length > 3 && <span> · 另有 {overdue.length - 3} 项</span>}
             <div>到业务卡点「补录结论」。{resumeBlocked && recoveryBlock}</div>
           </>} explainTitle="逾期结论怎么补录" explain="相关业务已停止，但还没写处理结论。逾期事项不会自动消失，请值班同事马上补录，或交给值班主管处理。">{conclusionFacts}</Conclusion>
-        </div>
       ) : backfills.length > 0 ? (
         <Conclusion state="warn" hint={<>到业务卡点「补录结论」，再判断是否恢复。{resumeBlocked && <div>{recoveryBlock}</div>}</>} explainTitle="自动关停后怎么处理" explain="自动关停后要写清为什么关。到业务卡上点「补录结论」，补录不会恢复业务。">{conclusionFacts}</Conclusion>
       ) : killed > 0 ? (

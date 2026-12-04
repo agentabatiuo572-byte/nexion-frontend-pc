@@ -945,12 +945,16 @@ export default function H1Phase({ ctx,
   </>;
 
   return <>
-    <PageHeader pageId="H1" title="运营阶段设置" summary={`安排运营月份和每月生效的参数。${!canWrite && !canControl && !canRevoke ? "你只能查看。" : ""}`} meta={readAt ? `${businessClock(Date.parse(readAt))} 加载（${businessZone().label}）` : undefined}
-      actions={<><Button icon={<RefreshCw size={14} />} loading={loading} onClick={async () => {
-        if (await reload()) ctx.toast("已刷新",
-          "success");
-      }}>刷新数据</Button>{reach("/overview/rhythm", "overview_b4_read") ? <Link className="rd-link" href="/overview/rhythm" prefetch={false}>去运营阶段状态 →</Link> : <span className="h1-access-note">运营阶段状态 · 无访问权限</span>}
-      </>} />
+    <PageHeader pageId="H1" title="运营阶段设置" summary="安排运营月份和每月生效的参数。"
+      readOnly={!canWrite && !canControl && !canRevoke ? "你只能查看；修改要有对应权限的同事办。" : undefined}
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{businessClock(Date.parse(readAt))} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={async () => {
+          if (await reload()) ctx.toast("已刷新",
+            "success");
+        }}>刷新</Button>
+      </span>}
+      actions={reach("/overview/rhythm", "overview_b4_read") ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href="/overview/rhythm" prefetch={false}><span className="rd-btn-face">去运营阶段状态</span></Link> : <span className="h1-access-note">运营阶段状态 · 无访问权限</span>} />
     {deepLink && <Notice tone="progress">
       <b>从「运营阶段状态」跳转而来</b> {deepLink.phase} {deepLink.dial === "phaseAttribution" ? "阶段归因" : DIALS.find((dial) => dial.key === deepLink.dial)?.label ?? deepLink.dial}{deepLink.dial && deepLink.dial !== "phaseAttribution" && !DIALS.some((dial) => dial.key === deepLink.dial) && " · 未找到对应参数"}</Notice>}
     {shownPending.length > 1 ? <RecoveryPanel title={recoveryTitle(shownPending.filter((row) => recordGroup(row) === "unknown").length, shownPending.filter((row) => recordGroup(row) === "waiting").length, 0,
@@ -984,8 +988,15 @@ export default function H1Phase({ ctx,
     {feedback && !pending.some((row) => row.commandKey === checked && row.commandKey !== sending) && <Notice tone="warn">{feedback}</Notice>}
     {!canRead ? <BlockState state="denied" title="没有运营阶段读取权限" /> : loading && !model ? <BlockState state="loading" title="正在加载运营阶段…" /> : error && !model ? <BlockState state="error" title="运营阶段数据加载失败" detail={error} onRetry={() => void reload()} /> : model && rhythm && <>
       {error && <Notice tone="danger" action={<Button size="sm" onClick={() => void reload()}>重试</Button>}>运营阶段数据加载失败：{error} 下面是上次读到的值，刷新成功前不能修改。</Notice>}
-      <Conclusion state={configUnavailable ? "warn" : "neutral"} icon={Flag} hint={configUnavailable ? `${configUnavailable}，请联系值班人员处理。` : undefined} explain={configUnavailable ? "这页不会自动补默认值，处理好后刷新。" : undefined}>{configUnavailable ? "阶段配置不可用" : `当前 ${phaseLabel}`} · {describeH1Schedule(rhythm.schedule)}</Conclusion>
       {fundingBlocked && <Notice tone="warn" action={reach("/finance/pool") ? <Link className="rd-link" href="/finance/pool" prefetch={false}>核对资金储备与应付款 →</Link> : undefined}>暂时不能放大调整：{!coverage?.reliable ? "兑付覆盖率读数不可靠。" : "兑付覆盖率低于红线或没读到。"}</Notice>}
+      <Conclusion state={configUnavailable ? "warn" : "neutral"} icon={Flag} hint={configUnavailable ? `${configUnavailable}，请联系值班人员处理。` : undefined} explain={configUnavailable ? "这页不会自动补默认值，处理好后刷新。" : undefined}>{configUnavailable ? "阶段配置不可用" : `当前 ${phaseLabel}`} · {describeH1Schedule(rhythm.schedule)}</Conclusion>
+      <StatBand label="本月摘要">
+        <Stat icon={ShieldCheck} label="兑付覆盖率" value={ratio == null ? "—" : format(coverage?.coverageRatio)} unit={ratio == null ? undefined : "%"} sub={`红线 ${redline == null ? "—" : text(coverage?.redlinePct)}${redline == null ? "" : "%"}`} tone={fundingBlocked ? "warn" : undefined} explain="没读到、不大于 0 或读数不可靠时，不能据此判断资金正常。" />
+        <Stat icon={Users} label="当月邀请加成" value={format(currentRow?.dials.inviteRewardMultiplier)} unit={currentRow?.dials.inviteRewardMultiplier == null ? undefined : "倍"} tone="role-4" />
+        <Stat icon={ListChecks} label="当月任务加成" value={format(currentRow?.dials.questBonusMultiplier)} unit={currentRow?.dials.questBonusMultiplier == null ? undefined : "倍"} tone="role-4" />
+        <Stat icon={Clock3} label="当月到账审查窗口" value={format(currentRow?.dials.withdrawCooldownDays,
+          0)} unit={currentRow?.dials.withdrawCooldownDays == null ? undefined : "天"} tone="role-3" explain={DIALS[3].effect} />
+      </StatBand>
       <div className="h1-navigation">
         <SectionNav row label="本页分组" items={SECTIONS} nav={nav} />
       </div>
@@ -1022,13 +1033,6 @@ export default function H1Phase({ ctx,
           </div>
         </Panel>
       </div>
-      <StatBand label="本月摘要">
-        <Stat icon={ShieldCheck} label="兑付覆盖率" value={ratio == null ? "—" : format(coverage?.coverageRatio)} unit={ratio == null ? undefined : "%"} sub={`红线 ${redline == null ? "—" : text(coverage?.redlinePct)}${redline == null ? "" : "%"}`} tone={fundingBlocked ? "warn" : undefined} explain="没读到、不大于 0 或读数不可靠时，不能据此判断资金正常。" />
-        <Stat icon={Users} label="当月邀请加成" value={format(currentRow?.dials.inviteRewardMultiplier)} unit={currentRow?.dials.inviteRewardMultiplier == null ? undefined : "倍"} tone="role-4" />
-        <Stat icon={ListChecks} label="当月任务加成" value={format(currentRow?.dials.questBonusMultiplier)} unit={currentRow?.dials.questBonusMultiplier == null ? undefined : "倍"} tone="role-4" />
-        <Stat icon={Clock3} label="当月到账审查窗口" value={format(currentRow?.dials.withdrawCooldownDays,
-          0)} unit={currentRow?.dials.withdrawCooldownDays == null ? undefined : "天"} tone="role-3" explain={DIALS[3].effect} />
-      </StatBand>
       <div id={nav.anchor("monthly")} className="h1-section">
         <Panel title={<span tabIndex={-1} data-section-focus="">每月参数</span>} sub={`${rows.length} 个月 × ${DIALS.length} 项`} icon={SlidersHorizontal} tone="role-4" flush explain="收紧直接保存，放大要另一位超级管理员批准。其他月份的值到那个月才生效；圆点表示和上个月不同。">
           <Table label="每月参数" className="h1-matrix">
