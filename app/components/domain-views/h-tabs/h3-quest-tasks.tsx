@@ -1108,10 +1108,11 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const header = (
     <PageHeader pageId="H3" title="用户任务管理" summary="管 App 的新手任务、每周任务和它们的奖励。"
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 加载（${zone}）· 打开时加载`}</span>
+        <span>{businessClock(readAt)} 加载（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" loading={loading || refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
       </span> : undefined}
-      readOnly={!canModuleWrite ? "你只能查看；新建、修改、启停任务要有用户任务的修改权限。" : undefined} />
+      readOnly={!canModuleWrite ? "你只能查看；改任务要有对应权限的同事办。" : undefined}
+      guideExtra={!canModuleWrite ? <p>你的账号不能新建、修改或启停任务，要改请找有用户任务修改权限的同事。</p> : undefined} />
   );
   const openRecovery = (original: H3PendingCommand) => {
     const c = original.change;

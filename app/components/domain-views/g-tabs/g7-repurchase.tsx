@@ -5,7 +5,7 @@ import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY, operatorCopyText } from "@
 
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessStamp, businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 /**
  * G7 锁定计划（改版，RdPage）— 数据来自后端 /api/admin/market/nex/repurchase;空库返回空态。
  * 首屏回答：App 入口不开放、还有多少单没结束、一笔锁定到期和提前解锁各拿回多少、每个参数改哪个方向要另一位超级管理员批准。
@@ -14,7 +14,7 @@ import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftRight, CalendarDays, CircleHelp, Clock3, Coins, Database, Hourglass, Lock, LockKeyhole, ListOrdered, PieChart, Scale, SlidersHorizontal, Ticket,
+  ArrowLeftRight, CalendarDays, CircleHelp, Clock3, Coins, Database, Hourglass, Lock, LockKeyhole, ListOrdered, PieChart, Scale, SlidersHorizontal, Ticket, RefreshCw,
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeepText, Notice,
@@ -527,8 +527,11 @@ function G7RepurchasePage() {
   const header = (
     <PageHeader pageId="G7" title="锁定计划"
       summary="App 入口目前不开放；这页维护规则、查看历史订单。"
-      meta={overview ? "打开时加载，不自动刷新；改完按保存后的结果刷新" : undefined}
-      readOnly={overview && !canWriteAny ? "你只能查看；这个账号没有修改锁定计划参数的权限。" : undefined} />
+      meta={overviewSnapshot ? <span className="rd-toolbar">
+        <span>{businessClock(overviewSnapshot.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reloadOverview()}>刷新</Button>
+      </span> : undefined}
+      readOnly={overview && !canWriteAny ? "你只能查看；改参数要有对应权限的同事办。" : undefined} />
   );
 
   const adjustParam = async (param: Pick<G7Param, "key" | "name" | "value" | "displayValue" | "sub">) => {

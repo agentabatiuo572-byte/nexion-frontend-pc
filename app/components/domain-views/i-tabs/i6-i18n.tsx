@@ -169,8 +169,10 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   const issues = Math.max(0, data?.stats.integrityIssues ?? 0);
   const header = (
     <PageHeader pageId="I6" title="多语言与课程" summary="管 App 文字的三语版本和学习课程。"
-      meta={readAt ? `${readAt.slice(11)} 加载（${businessZone().label}）` : undefined}
-      actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading || (ctx.contentLoading && !!data)} onClick={reload}>刷新</Button>} />
+      meta={<span className="rd-toolbar">
+        {readAt && <span>{readAt.slice(11)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading || (ctx.contentLoading && !!data)} onClick={reload}>刷新</Button>
+      </span>} />
   );
   if (!tabs.length) {
     return <>{header}<BlockState state="denied" title="没有查看权限" detail="查看文案要有多语言文案的查看权限，查看课程要有学习课程的查看权限。" /></>;

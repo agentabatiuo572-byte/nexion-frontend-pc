@@ -6,7 +6,7 @@ import { useReach } from "@/lib/nav/use-reach";
  * 一句结论 → 四个关键数字 → 四步漏斗 ┬ 所选一步的人数、耗时和试用线 → 页签：按注册时间看留存 / 渠道 × 语言 → 查原因。
  * 留存按完整采集的日活业务日计算，未采集与有效零值分开显示。
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import { CalendarCheck, CalendarRange, Download, Filter, Gift, Hourglass, Languages, Route, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
 import { BlockState, Button, Check, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, Notice, PageHeader, PageTabs, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, Tr, Cell, TrendLines, useTabIds } from "@/app/components/rd";
@@ -21,7 +21,7 @@ import {
   type L2TrialFunnel,
 } from "@/lib/admin/l-client";
 import { funnelEventText, lowestConversionIndex } from "@/lib/admin/funnel-conversion";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessZone, businessClock } from "@/lib/admin/business-time";
 import { findByPath } from "@/lib/nav/console-nav";
 import { l2ScopeText as scopeText } from "./l2-scope-text";
 import { PaginationExemptionList } from "../design-kit";
@@ -362,6 +362,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   };
 
   const data = queryData ?? ctx.biData?.l2;
+  const readAt = useMemo(() => (data ? businessClock(Date.now()) : ""), [data]);
   const emptyCohort = queryData?.available === false && queryData.reason === "NO_REGISTRATION_COHORT";
   const detailedAttempt = hasDetailedL2(data);
   const strictDetailed = isStrictL2Dashboard(data);
@@ -462,11 +463,13 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       summary={summary}
       actions={ctx.canExport ? (
         <span className="l2-pair" data-pair="">
-          <Explain label="导出的说明" content={<><p>填理由后生成一个 CSV 导出任务，到「{exportPageName}」下载。</p><p>只有汇总数，不含个人信息，不改业务数据，每次导出都留操作记录。</p></>} />
           <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={exportFunnel}>{exportLabel}</Button>
+          <Explain label="导出的说明" content={<><p>填理由后生成一个 CSV 导出任务，到「{exportPageName}」下载。</p><p>只有汇总数，不含个人信息，不改业务数据，每次导出都留操作记录。</p></>} />
         </span>
       ) : undefined}
-      readOnly={ctx.canExport ? undefined : "你可以调整筛选、保存本机视图；导出需要报表管理权限。"}
+      meta={readAt ? <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面和查询时加载，不自动刷新。" /></span> : undefined}
+      readOnly={ctx.canExport ? undefined : "你只能查看；导出要有对应权限的同事办。"}
+      guideExtra={ctx.canExport ? undefined : <p>你可以调整筛选、保存本机视图；导出需要报表管理权限。</p>}
     />
   );
 

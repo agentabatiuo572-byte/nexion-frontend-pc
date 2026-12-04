@@ -11,10 +11,10 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
  * 首屏回答：兑换开着还是暂停、今天的额度用了多少、队列里压着多少；每个参数旁写清改哪个方向要另一位超级管理员批准。
  * 参数审批沿用共用实现；直接写由 G2 命令记录保存原请求和恢复上下文。
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import {
-  ArrowLeftRight, Ban, CircleHelp, ShieldAlert, Clock3, Coins, Database, Gauge, Globe2, Hourglass, ListOrdered, Lock, PauseCircle, PlayCircle, ShieldCheck, SlidersHorizontal,
+  ArrowLeftRight, Ban, CircleHelp, ShieldAlert, Clock3, Coins, Database, Gauge, Globe2, Hourglass, ListOrdered, Lock, PauseCircle, PlayCircle, ShieldCheck, SlidersHorizontal, RefreshCw,
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, Modal, Notice,
@@ -45,7 +45,7 @@ import {
 import { summarizeG2BatchResult, type G2BatchResult } from "@/lib/admin/g2-batch-result";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import { gParamApprovalFeedback, useGParamApproval, type GParamRecovery } from "@/lib/admin/use-g-param-approval";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 import { expiredTag, GRecoveryNotice, GRejectedRelease, GReplayRejectionNote, pendingTag, resolvedTag, unknownTag, type GRecoveryRow } from "./g-recovery";
 import { rejectedTag } from "../verified-release";
 import { recoveryTitle, TechInfo } from "../recovery-panel";
@@ -303,6 +303,7 @@ function G2ExchangePage() {
   // 原命令回包不是当前概览；重读完成前不能按旧概览发起新修改。
   const [rereadPending, setRereadPending] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const overviewReadAt = useMemo(() => (overview ? Date.now() : 0), [overview]);
   const readGeneration = useRef(0);
   // Missing/invalid configuration disables execution; an absent fact stays unknown.
   const switchUnavailableReason = overview?.emergencySwitch?.exchange.unavailableReason;
@@ -707,13 +708,17 @@ function G2ExchangePage() {
   const pauseAction = overview && (emergencyPaused !== true || pendingPause
     ? (allowed("finprod_g2_swap_toggle") || pendingPause) && <Button variant="danger-outline" size="sm" icon={<PauseCircle size={14} aria-hidden />}
       disabledReason={busyKey ? "正在处理上一项，稍候再操作" : !pendingPause && (loading || readFailed || rereadPending) ? "当前值没读到，重试成功后再改" : !pendingPause ? switchBlockedReason : undefined} onClick={() => toggleSwap()}>紧急暂停兑换</Button>
-    : reach("/emergency/kill-switch") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>{disclosureBlocked ? "去「紧急停用开关」恢复兑换开关 →" : "去「紧急停用开关」恢复 →"}</Link>);
+    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="sm" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">{disclosureBlocked ? "去「紧急停用开关」恢复兑换开关" : "去「紧急停用开关」恢复"}</span></Link>);
   const header = (
     <PageHeader pageId="G2" title="兑换额度与规则"
       summary="管 UVT 和 USDT 兑换的额度、手续费和排队。"
       actions={pauseAction || undefined}
-      meta={overview ? "打开时加载，不自动刷新；改完按保存后的结果刷新" : undefined}
-      readOnly={overview && !canWriteAny ? "你只能查看；这个账号没有修改兑换参数、暂停兑换或处理排队的权限。" : undefined} />
+      meta={overview ? <span className="rd-toolbar">
+        <span>{businessClock(overviewReadAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
+      </span> : undefined}
+      readOnly={overview && !canWriteAny ? "你只能查看；修改要有对应权限的同事办。" : undefined}
+      guideExtra={overview && !canWriteAny ? <p>你的账号没有修改兑换参数、暂停兑换或处理排队的权限，要改请找有对应权限的同事。</p> : undefined} />
   );
 
   const adjCap = async (requestedCap: G2Cap) => {

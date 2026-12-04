@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Change, ChartLegend, ColumnChart, Conclusion, ConfigList, ConfigRow, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
-  SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds,
+  SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds, Explain,
 } from "@/app/components/rd";
 import { OperationConfirmModal, usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { useVerifiedRelease, VerifiedReleaseButton, rejectedTag } from "../verified-release";
@@ -622,10 +622,11 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       title="签到与UVT奖励"
       summary="看签到情况和用户签到拿多少，维护签到和奖励规则。"
       meta={readAt ? <span className="rd-toolbar">
-        <span>{`${businessClock(readAt)} 加载（${businessZone().label}）· 打开时加载`}</span>
+        <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh()}>刷新</Button>
       </span> : undefined}
-      readOnly={!anyWrite ? "你只能查看；改签到规则、奖励和里程碑要有这页的修改权限。" : undefined}
+      readOnly={!anyWrite ? "你只能查看；改规则要有对应权限的同事办。" : undefined}
+      guideExtra={!anyWrite ? <p>你的账号不能改签到规则、奖励和里程碑，要改请找有这页修改权限的同事。</p> : undefined}
     />
   );
 

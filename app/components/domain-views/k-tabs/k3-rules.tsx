@@ -568,12 +568,16 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     conditionText: dimension.conditionText, cond: dimension.conditionText, action: dimension.action, act: dimension.action,
     priority: dimension.priority!, version: dimension.version!, state: "active", builtIn: false });
   return <div className="k3-page">
-    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" meta={readAt && healthy ? `加载于 ${businessClock(readAt)}（${businessZone().label}）· 手动刷新` : undefined}
-      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；新建、修改、启停和归档规则需要「提现风险规则」的对应权限，请联系超级管理员开通" : undefined}
-      actions={!readDenied && <><Button onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}><RefreshCw size={14} />刷新</Button>
-        <Button disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setHitsOpen(true)}><History size={14} />触发记录</Button>
-        {canWrite && <Button disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}><Play size={14} />模拟运行（不影响线上）</Button>}
-        {canCreate && <Button variant="primary" disabledReason={blocked("create")} onClick={() => openWrite("create")}><Plus size={14} />新建规则</Button>}</>} />
+    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。"
+      meta={readDenied ? undefined : <span className="rd-toolbar">
+        {readAt && healthy ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}>刷新</Button>
+      </span>}
+      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；改规则需要「提现风险规则」权限。" : undefined}
+      guideExtra={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? <p>你的账号不能新建、修改、启停或归档规则；需要超级管理员开通「提现风险规则」的对应权限。</p> : undefined}
+      actions={!readDenied && <><Button icon={<History size={14} aria-hidden />} disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setHitsOpen(true)}>触发记录</Button>
+        {canWrite && <Button icon={<Play size={14} aria-hidden />} disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}>模拟运行（不影响线上）</Button>}
+        {canCreate && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blocked("create")} onClick={() => openWrite("create")}>新建规则</Button>}</>} />
     {pending.map((record) => {
       const saved = isSavedCommand(record) ? record : null;
       const noRetry = !saved ? "旧记录没有保存原请求，不能猜测原内容或理由重发" : isRetryExpired(record) ? RETRY_EXPIRED_TEXT : readDenied || !permissionFor(saved.kind) ? "当前账号缺少原操作权限，原记录仍保留" : saved.rejected ? "原操作已明确拒绝，请人工核实后解除本页的原操作记录" : undefined;

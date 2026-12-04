@@ -1793,10 +1793,11 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     <>
       <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。"
         meta={<span className="rd-toolbar">
-          {shownReadAt && <span>加载于 {shownReadAt}（{businessZone().label}）· 手动刷新<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
+          {shownReadAt && <span>{shownReadAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
+          {!(tab === "earnings" ? protectedEntriesError : overviewFailed) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); }}>刷新</Button>}
         </span>}
-        actions={!(tab === "earnings" ? protectedEntriesError : overviewFailed) ? <Button icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); }}>刷新</Button> : undefined}
-        readOnly={anyWrite ? undefined : "你只能查看；处置和调整需要「多账户风险排查」的操作权限，请联系超级管理员开通"} />
+        readOnly={anyWrite ? undefined : "你只能查看；处置需要「多账户风险排查」操作权限。"}
+        guideExtra={anyWrite ? undefined : <p>你的账号不能处置账户组，也不能调整参数；需要超级管理员开通「多账户风险排查」的操作权限。</p>} />
 
       {focusClusterId && (
         <Notice tone={focusLookupState === "not-found" || focusLookupState === "error" ? "warn" : focusLookupState === "found" ? "ok" : "progress"}
