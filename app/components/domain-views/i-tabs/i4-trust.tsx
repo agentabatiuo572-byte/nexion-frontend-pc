@@ -1149,7 +1149,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const header = (
     <PageHeader pageId="I4" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}
       guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined}
-      meta={data && <span className="rd-toolbar">
+      meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}） · 每 10 秒更新<Explain label="数据时间说明" content="打开和点「刷新」时加载；页面开着时每 10 秒自动加载一次。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} onClick={refresh}>刷新</Button>
       </span>} />
