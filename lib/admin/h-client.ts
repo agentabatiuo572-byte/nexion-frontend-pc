@@ -865,6 +865,8 @@ export async function updateH7VoucherStatus(
   );
 }
 
+export type H8RewardLeg = "NEWCOMER" | "INVITER";
+
 interface H8SettlementSnapshotRow {
   settlementNo?: string;
   invitedUserId?: number;
@@ -880,12 +882,13 @@ interface H8SettlementSnapshotRow {
 }
 
 export interface H8SettlementRow extends H8SettlementSnapshotRow {
+  legs: H8RewardLeg | "BOTH";
   trigger: "AUTO" | "MANUAL";
   proposerAccount?: string | null;
   approverAccount?: string | null;
 }
 
-export interface H8SettlementEligibility {
+export interface H8SettlementEligibilitySnapshot {
   invitedUserId: number;
   effectiveAt: string;
   configReady: boolean;
@@ -902,7 +905,25 @@ export interface H8SettlementEligibility {
   reason: string;
 }
 
-export type H8RewardParamKey = "newcomer.usdt" | "newcomer.nex" | "inviter.nex" | "newcomer.lockMode" | "enabled" | "autoSettle.enabled";
+export interface H8SettlementEligibility extends H8SettlementEligibilitySnapshot {
+  newcomerSettled: boolean | null;
+  inviterSettled: boolean | null;
+  legsToSettle: H8RewardLeg[];
+  giftSettlementNo: string | null;
+}
+
+const H8_REWARD_DELAY_MAX = 72;
+export const H8_REWARD_DELAY_PATTERN = /^(?:[0-9]|[1-6][0-9]|7[0-2])$/;
+export const H8_REWARD_DELAY_LABELS = {
+  "newcomer.delayHours": "新人礼到账时效",
+  "inviter.delayHours": "邀请奖励到账时效",
+} as const;
+export type H8RewardDelayKey = keyof typeof H8_REWARD_DELAY_LABELS;
+export type H8RewardParamKey = "newcomer.usdt" | "newcomer.nex" | "inviter.nex" | "newcomer.lockMode" | "enabled" | "autoSettle.enabled" | H8RewardDelayKey;
+
+export function isH8RewardDelayKey(key: H8RewardParamKey): key is H8RewardDelayKey {
+  return key === "newcomer.delayHours" || key === "inviter.delayHours";
+}
 
 const H8_AMOUNT_MAX = {
   "newcomer.usdt": "50",
@@ -913,6 +934,7 @@ const H8_AMOUNT_MAX = {
 export function h8RewardParamValid(key: H8RewardParamKey, value: string): boolean {
   if (key === "enabled" || key === "autoSettle.enabled") return value === "true" || value === "false";
   if (key === "newcomer.lockMode") return value === "risk_bucket" || value === "direct";
+  if (isH8RewardDelayKey(key)) return typeof value === "string" && H8_REWARD_DELAY_PATTERN.test(value);
   const units = depositPolicyUnits(value);
   return units !== null && units <= depositPolicyUnits(H8_AMOUNT_MAX[key])!;
 }
@@ -921,6 +943,7 @@ export function h8RewardParamAmplifies(key: H8RewardParamKey, before: string, af
   if (!h8RewardParamValid(key, before) || !h8RewardParamValid(key, after)) return false;
   if (key === "enabled" || key === "autoSettle.enabled") return before === "false" && after === "true";
   if (key === "newcomer.lockMode") return before === "risk_bucket" && after === "direct";
+  if (isH8RewardDelayKey(key)) return Number(after) < Number(before);
   return depositPolicyUnits(after)! > depositPolicyUnits(before)!;
 }
 
@@ -942,9 +965,13 @@ export type H8AutoSettleRun = { at: string; settled: number; skipped: number } &
 );
 
 export interface H8AutoSettleOverview {
-  minAgeHours: 24;
-  pendingObserving: number;
   lastRun: H8AutoSettleRun | null;
+}
+
+export interface H8RewardLegCounts {
+  pending: number;
+  waiting: number;
+  settled: number;
 }
 
 export interface H8RewardSnapshot {
@@ -969,9 +996,11 @@ export interface H8RewardSnapshot {
 }
 
 export interface H8ReferralRewardOverview extends H8RewardSnapshot {
-  params: H8RewardSnapshot["params"] & { "autoSettle.enabled": boolean };
+  params: H8RewardSnapshot["params"] & { "autoSettle.enabled": boolean } & Record<H8RewardDelayKey, number>;
   recentSettlements: H8SettlementRow[];
   autoSettle: H8AutoSettleOverview;
+  legs: { newcomer: H8RewardLegCounts; inviter: H8RewardLegCounts };
+  freezeGiftOnRegistration: boolean;
 }
 
 export async function updateH3LocalizedContent(
@@ -1136,58 +1165,112 @@ function parseH8SettlementRow(row: Record<string, unknown>, field: string): H8Se
   };
 }
 
-function parseH8AutoSettle(value: unknown, pending: number): H8AutoSettleOverview {
+function parseH8AutoSettle(value: unknown): H8AutoSettleOverview {
   const auto = h8Record(value, "autoSettle");
-  const { minAgeHours, pendingObserving } = auto;
-  if (minAgeHours !== 24) h8Invalid("autoSettle.minAgeHours");
-  if (typeof pendingObserving !== "number" || !Number.isSafeInteger(pendingObserving)
-      || pendingObserving < 0 || pendingObserving > pending) h8Invalid("autoSettle.pendingObserving");
-  if (auto.lastRun === null) return { minAgeHours, pendingObserving, lastRun: null };
+  if (auto.lastRun === null) return { lastRun: null };
   const run = h8Record(auto.lastRun, "autoSettle.lastRun");
   const { status, reason, settled, skipped } = run;
   const at = h8IsoInstant(run.at, "autoSettle.lastRun.at");
   if (typeof settled !== "number" || !Number.isSafeInteger(settled) || settled < 0) h8Invalid("autoSettle.lastRun.settled");
   if (typeof skipped !== "number" || !Number.isSafeInteger(skipped) || skipped < 0) h8Invalid("autoSettle.lastRun.skipped");
-  if (status === "COMPLETED" && reason === null) return { minAgeHours, pendingObserving, lastRun: { at, status, reason, settled, skipped } };
+  if (status === "COMPLETED" && reason === null) return { lastRun: { at, status, reason, settled, skipped } };
   if (status === "BLOCKED" && (reason === "B1_COVERAGE_DATA_UNAVAILABLE" || reason === "B1_COVERAGE_BELOW_REDLINE" || reason === "REFERRAL_REWARD_DISABLED")) {
-    return { minAgeHours, pendingObserving, lastRun: { at, status, reason, settled, skipped } };
+    return { lastRun: { at, status, reason, settled, skipped } };
   }
   return h8Invalid("autoSettle.lastRun.statusOrReason");
 }
 
-function parseH8CurrentRewardSnapshot(root: Record<string, unknown>, readAccounts: boolean): H8ReferralRewardOverview {
+function parseH8TriggeredRewardSnapshot(root: Record<string, unknown>) {
   const snapshot = parseH8RewardSnapshotBase(root);
   const autoSettleEnabled = h8Record(root.params, "params")["autoSettle.enabled"];
   if (typeof autoSettleEnabled !== "boolean") h8Invalid("params.autoSettle.enabled");
-  const autoSettle = parseH8AutoSettle(root.autoSettle, snapshot.pending);
+  return { ...snapshot, params: { ...snapshot.params, "autoSettle.enabled": autoSettleEnabled }, autoSettle: parseH8AutoSettle(root.autoSettle) };
+}
+
+function parseH8TriggeredSettlementRow(row: Record<string, unknown>, field: string): H8SettlementSnapshotRow & Pick<H8SettlementRow, "trigger"> {
+  const { trigger } = row;
+  if (trigger !== "AUTO" && trigger !== "MANUAL") h8Invalid(`${field}.trigger`);
+  if (trigger === "AUTO" && (row.proposerName !== null || row.approverName !== null)) h8Invalid(`${field}.autoActors`);
+  return { ...parseH8SettlementRow(row, field), trigger };
+}
+
+function parseH8LegCounts(value: unknown, field: string): H8RewardLegCounts {
+  const leg = h8Record(value, field);
+  const count = (key: keyof H8RewardLegCounts) => {
+    const raw = leg[key];
+    if (typeof raw !== "number") h8Invalid(`${field}.${key}`);
+    return h8NonNegativeCount(raw, `${field}.${key}`);
+  };
+  const pending = count("pending");
+  const waiting = count("waiting");
+  if (waiting > pending) h8Invalid(`${field}.waiting`);
+  return { pending, waiting, settled: count("settled") };
+}
+
+function parseH8CurrentRewardSnapshot(root: Record<string, unknown>, online: boolean): H8ReferralRewardOverview {
+  const snapshot = parseH8TriggeredRewardSnapshot(root);
+  const rawParams = h8Record(root.params, "params");
+  const delay = (key: H8RewardDelayKey) => {
+    const hours = rawParams[key];
+    if (typeof hours !== "number" || !Number.isInteger(hours) || hours < 0 || hours > H8_REWARD_DELAY_MAX) h8Invalid(`params.${key}`);
+    return hours;
+  };
+  const params = { ...snapshot.params, "newcomer.delayHours": delay("newcomer.delayHours"), "inviter.delayHours": delay("inviter.delayHours") };
+  if (typeof root.freezeGiftOnRegistration !== "boolean") h8Invalid("freezeGiftOnRegistration");
+  const rawLegs = h8Record(root.legs, "legs");
+  const newcomer = parseH8LegCounts(rawLegs.newcomer, "legs.newcomer");
+  const inviter = parseH8LegCounts(rawLegs.inviter, "legs.inviter");
+  for (const key of ["pending", "settled"] as const) {
+    if (snapshot[key] < Math.max(newcomer[key], inviter[key]) || snapshot[key] > newcomer[key] + inviter[key]) h8Invalid(`legs.${key}`);
+  }
   const recentSettlements = h8SettlementRows(root).map((value, index): H8SettlementRow => {
     const field = `recentSettlements.${index}`;
     const row = h8Record(value, field);
-    const { trigger } = row;
-    if (trigger !== "AUTO" && trigger !== "MANUAL") h8Invalid(`${field}.trigger`);
-    if (trigger === "AUTO" && (row.proposerName !== null || row.approverName !== null)) h8Invalid(`${field}.autoActors`);
-    const settlement: H8SettlementRow = { ...parseH8SettlementRow(row, field), trigger };
-    if (!readAccounts) return settlement;
+    const { legs } = row;
+    if (legs !== "BOTH" && legs !== "NEWCOMER" && legs !== "INVITER") h8Invalid(`${field}.legs`);
+    const settlement: H8SettlementRow = { ...parseH8TriggeredSettlementRow(row, field), legs };
+    if ((legs === "INVITER" && (Number(settlement.newcomerUsdt) !== 0 || Number(settlement.newcomerNex) !== 0))
+      || (legs === "NEWCOMER" && Number(settlement.inviterNex) !== 0)) h8Invalid(`${field}.legs`);
+    if (!online) return settlement;
+    if ((legs === "NEWCOMER") !== (settlement.inviterUserId === undefined)) h8Invalid(`${field}.inviterUserId`);
     const { proposerAccount, approverAccount } = row;
-    if (trigger === "AUTO" && (proposerAccount != null || approverAccount != null)) h8Invalid(`${field}.autoActors`);
+    if (settlement.trigger === "AUTO" && (proposerAccount != null || approverAccount != null)) h8Invalid(`${field}.autoActors`);
     if (proposerAccount != null && typeof proposerAccount !== "string") h8Invalid(`${field}.proposerAccount`);
     if (approverAccount != null && typeof approverAccount !== "string") h8Invalid(`${field}.approverAccount`);
     return { ...settlement, proposerAccount, approverAccount };
   });
-  return { ...snapshot, params: { ...snapshot.params, "autoSettle.enabled": autoSettleEnabled }, recentSettlements, autoSettle };
+  return { ...snapshot, params, recentSettlements, legs: { newcomer, inviter }, freezeGiftOnRegistration: root.freezeGiftOnRegistration };
 }
 
-/** Historical originals preserve their snapshot and do not require fields introduced by B214. */
+/** Validate saved originals against the fields available when they were recorded. */
 export function parseH8RewardSnapshot(value: unknown): H8RewardSnapshot {
   const root = h8Record(value, "root");
-  if ("autoSettle" in root || "autoSettle.enabled" in h8Record(root.params, "params")) return parseH8CurrentRewardSnapshot(root, false);
+  const params = h8Record(root.params, "params");
+  if ("legs" in root || "freezeGiftOnRegistration" in root || "newcomer.delayHours" in params || "inviter.delayHours" in params) {
+    return parseH8CurrentRewardSnapshot(root, false);
+  }
+  const b214 = "autoSettle" in root || "autoSettle.enabled" in params;
   return {
-    ...parseH8RewardSnapshotBase(root),
+    ...(b214 ? parseH8TriggeredRewardSnapshot(root) : parseH8RewardSnapshotBase(root)),
     recentSettlements: h8SettlementRows(root).map((value, index) => {
       const field = `recentSettlements.${index}`;
-      return parseH8SettlementRow(h8Record(value, field), field);
+      const row = h8Record(value, field);
+      return b214 ? parseH8TriggeredSettlementRow(row, field) : parseH8SettlementRow(row, field);
     }),
   };
+}
+
+/** B214 snapshots stored the fixed 24-hour rule without per-reward parameters. */
+export function h8SnapshotDelayHours(snapshot: H8RewardSnapshot): readonly [number, number] | undefined {
+  const { "newcomer.delayHours": newcomer, "inviter.delayHours": inviter, "autoSettle.enabled": automatic } = snapshot.params;
+  if (typeof newcomer === "number" && typeof inviter === "number") return [newcomer, inviter];
+  if (newcomer === undefined && inviter === undefined && typeof automatic === "boolean") return [24, 24];
+}
+
+/** Before B225, a stored snapshot could contain only one settlement row for this newcomer. */
+export function h8HistoricalGiftSettlementNo(snapshot: H8RewardSnapshot, invitedUserId: number): string | undefined {
+  if ("newcomer.delayHours" in snapshot.params || "inviter.delayHours" in snapshot.params) return;
+  return snapshot.recentSettlements.find(row => row.invitedUserId === invitedUserId)?.settlementNo;
 }
 
 export function parseH8ReferralRewardOverview(value: unknown): H8ReferralRewardOverview {
@@ -1206,14 +1289,14 @@ export async function fetchH8SettlementEligibility(invitedUserId: number): Promi
   return parseH8SettlementEligibility(await growthRequest<unknown>(`/referral-rewards/settlements/eligibility?invitedUserId=${encodeURIComponent(invitedUserId)}`));
 }
 
-export function parseH8SettlementEligibility(value: unknown): H8SettlementEligibility {
+function parseH8Eligibility(value: unknown) {
   const row = h8Record(value, "eligibility");
   const boolean = (key: string, nullable = false): boolean | null => {
     if (nullable && row[key] === null) return null;
     if (typeof row[key] !== "boolean") h8Invalid(`eligibility.${key}`);
     return row[key];
   };
-  return {
+  const snapshot: H8SettlementEligibilitySnapshot = {
     invitedUserId: h8PositiveCount(row.invitedUserId, "eligibility.invitedUserId"),
     effectiveAt: h8EffectiveAt(row.effectiveAt, "eligibility.effectiveAt"),
     configReady: boolean("configReady")!,
@@ -1225,6 +1308,50 @@ export function parseH8SettlementEligibility(value: unknown): H8SettlementEligib
     eligible: boolean("eligible")!, willFreeze: boolean("willFreeze")!, releasePossible: boolean("releasePossible")!,
     reason: h8String(row.reason, "eligibility.reason"),
   };
+  return { row, boolean, snapshot };
+}
+
+function parseH8EligibilityWithLegs(value: unknown): H8SettlementEligibility {
+  const { row, boolean, snapshot } = parseH8Eligibility(value);
+  const newcomerSettled = boolean("newcomerSettled", true);
+  const inviterSettled = boolean("inviterSettled", true);
+  const giftSettlementNo = row.giftSettlementNo === null ? null : h8String(row.giftSettlementNo, "eligibility.giftSettlementNo");
+  if (!Array.isArray(row.legsToSettle)) h8Invalid("eligibility.legsToSettle");
+  const legsToSettle = row.legsToSettle.map((leg): H8RewardLeg => {
+    if (leg !== "NEWCOMER" && leg !== "INVITER") h8Invalid("eligibility.legsToSettle");
+    return leg;
+  });
+  const paysNewcomer = legsToSettle.includes("NEWCOMER");
+  const paysInviter = legsToSettle.includes("INVITER");
+  if (legsToSettle.length > Number(paysNewcomer) + Number(paysInviter)
+    || (paysNewcomer && newcomerSettled) || (paysInviter && inviterSettled !== false)) h8Invalid("eligibility.legsToSettle");
+  if (snapshot.eligible !== (legsToSettle.length > 0)) h8Invalid("eligibility.eligible");
+  if (snapshot.willFreeze && !paysNewcomer) h8Invalid("eligibility.willFreeze");
+  if (snapshot.releasePossible && (snapshot.settled !== true || legsToSettle.length > 0 || giftSettlementNo === null)) {
+    h8Invalid("eligibility.releasePossible");
+  }
+  return { ...snapshot, newcomerSettled, inviterSettled, legsToSettle, giftSettlementNo };
+}
+
+export function parseH8SettlementEligibility(value: unknown): H8SettlementEligibility {
+  const result = parseH8EligibilityWithLegs(value);
+  const { settled, newcomerSettled, inviterSettled, legsToSettle, giftSettlementNo } = result;
+  if ((settled === null) !== (newcomerSettled === null)
+    || (newcomerSettled === null && (inviterSettled !== null || legsToSettle.length > 0))) h8Invalid("eligibility.newcomerSettled");
+  if (settled === true && (legsToSettle.length > 0 || (!newcomerSettled && inviterSettled !== true))) h8Invalid("eligibility.settled");
+  if (giftSettlementNo !== null && newcomerSettled !== true) h8Invalid("eligibility.giftSettlementNo");
+  if (result.releasePossible && (result.freezeGift !== true || result.firstPaidOrder !== true || !result.frozenGiftCount)) {
+    h8Invalid("eligibility.releasePossible");
+  }
+  return result;
+}
+
+export function parseH8StoredSettlementEligibility(value: unknown): H8SettlementEligibilitySnapshot | H8SettlementEligibility {
+  const row = h8Record(value, "eligibility");
+  if ("newcomerSettled" in row || "inviterSettled" in row || "legsToSettle" in row || "giftSettlementNo" in row) {
+    return parseH8EligibilityWithLegs(row);
+  }
+  return parseH8Eligibility(row).snapshot;
 }
 
 export async function updateH8ReferralRewardParam(
