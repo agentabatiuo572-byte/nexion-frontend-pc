@@ -9,6 +9,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
  * 写操作照提现审核：先存原操作再发；明确被拒留在框里，版本冲突读最新后重开，结果未知转页面上方的待确认（OP-91～OP-97）。
  */
 import { useReach } from "@/lib/nav/use-reach";
+import { cancelPageDeparture, type LeaveIntent, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Coins, History, RefreshCw, SlidersHorizontal } from "lucide-react";
@@ -38,7 +39,7 @@ import {
 import { FX_SPREAD_MAX } from "@/lib/admin/payout-vnd-contract";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ActionConfirmReq, DCtx } from "./types";
-import { LeaveDialog } from "../i-tabs/i5-writes";
+import { LeaveDialog, useNavigationLeaveGuard } from "../i-tabs/i5-writes";
 
 type ParamKey = "baseRateVndPerUsdt" | "buySpreadPct" | "lockWindowMinutes";
 type FxValues = Pick<D6FxQuote, ParamKey>;
@@ -199,7 +200,9 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
   const [releasing, setReleasing] = useState(false);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [editing, setEditing] = useState<{ param: Param; quote: D6FxQuote; value: string; touched: boolean } | null>(null);
-  const [leaving, setLeaving] = useState(false);
+  const [leaving, setLeaving] = useState<{ resume?: PageDeparture; intent?: LeaveIntent } | null>(null);
+  const dirty = !!editing && editing.value !== String(editing.quote[editing.param.key]);
+  useNavigationLeaveGuard(dirty, ({ resume, intent }) => setLeaving({ resume, intent }));
   const [approvalValues, setApprovalValues] = useState<FxValues | null>(null);
   const [approvalReadError, setApprovalReadError] = useState("");
   const loadEpoch = useRef(0);
@@ -466,9 +469,9 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
     || (editing.param.key === "buySpreadPct" ? Math.abs(editValue * 100 - Math.round(editValue * 100)) > 1e-8 : !Number.isInteger(editValue)) ? editing.param.hint : undefined;
   const editQuote = editing && !editError ? d6QuoteRate(editing.param.key === "baseRateVndPerUsdt" ? editValue : editing.quote.baseRateVndPerUsdt, editing.param.key === "buySpreadPct" ? editValue : editing.quote.buySpreadPct) : null;
   const editApproval = !!editing && !editError && (editing.param.key === "baseRateVndPerUsdt" && editValue > editing.quote.baseRateVndPerUsdt || editQuote! < editing.quote.quoteRateVndPerUsdt);
-  const editor = editing && <><Drawer open onClose={() => {
-    if (editing.value === String(editing.quote[editing.param.key])) { setEditing(null); return; }
-    setLeaving(true);
+  const editor = editing && <><Drawer open keepOnControls={dirty} onClose={() => {
+    if (!dirty) { setEditing(null); return; }
+    setLeaving({});
   }} title={`调整${editing.param.label}`} icon={SlidersHorizontal} tone="role-4"
     footer={<Decision note={editError ? undefined : editApproval ? "另一位超级管理员批准前，当前值不变" : "直接保存后生效，旧单不变"} primary={<Button variant="primary" disabledReason={editError ? "先填有效的新值" : editValue === editing.quote[editing.param.key] ? "没有改动" : undefined} onClick={() => confirmAdjust(editing.param, editing.quote, editValue)}>继续填写理由</Button>} />}>
     <Facts><Fact k="当前值">{valueText(editing.param.key, editing.quote[editing.param.key])}</Fact></Facts>
@@ -481,8 +484,12 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
       <Fact k="影响">{editing.param.scope}</Fact>
     </Facts>}
   </Drawer>
-    {/* 关抽屉：和离开同一个框，只问放弃还是继续（OP-29、CP-69）。 */}
-    <LeaveDialog guard={{ asking: leaving, stay: () => setLeaving(false), discard: () => { setLeaving(false); setEditing(null); }, startSave: () => () => {} }} />
+    <LeaveDialog intent={leaving?.intent} guard={{
+      asking: !!leaving,
+      stay: () => { cancelPageDeparture(leaving?.resume); setLeaving(null); },
+      discard: () => { setLeaving(null); setEditing(null); leaving?.resume?.(); },
+      startSave: () => () => {},
+    }} />
   </>;
 
   const latest = data?.history[0];
