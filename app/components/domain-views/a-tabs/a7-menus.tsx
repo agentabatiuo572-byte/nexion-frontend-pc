@@ -363,7 +363,7 @@ export default function A7Menus() {
       confirmLabel: "确认删除",
       confirmTone: "danger",
       statedBrief: {
-        impact: "确认后立即删除，左侧导航不再有这个入口；已打开的后台要重新读取登录信息才更新。",
+        impact: "确认后立即删除，左侧导航不再有这个入口；已打开的后台要刷新登录信息才更新。",
         check: "不连带删除下级、页面和角色授权。有下级菜单、挂着启用的权限，或有角色（含已停用的）勾了它时，删除会被拒绝，什么都不改。",
       },
       facts: <Facts>
@@ -776,7 +776,7 @@ function NavPreviewPanel({ preview, hidden, selected }: {
   return (
     <Panel title="左侧导航预览" icon={PanelLeft} tone="role-other"
       sub={`${preview.domains.length} 组 · ${preview.domains.reduce((sum, domain) => sum + domain.l2.length, 0)} 页`}
-      explain="拥有全部菜单的账号（比如超级管理员）看到的左侧导航，按现在的菜单表算。菜单里还是旧名称的，导航按系统定的名称显示。其他账号只看到自己角色勾了的那部分；已经打开的页面要重新读取登录信息后才更新。">
+      explain="拥有全部菜单的账号（比如超级管理员）看到的左侧导航，按现在的菜单表算。菜单里还是旧名称的，导航按系统定的名称显示。其他账号只看到自己角色勾了的那部分；已经打开的页面要刷新登录信息后才更新。">
       <ul className="a7-preview" aria-label="左侧导航预览">
         {preview.domains.map((domain: NavDomain) => {
           const Icon = domain.icon;
@@ -878,7 +878,7 @@ function menuFormConfirmation(mode: Exclude<FormMode, null>, tree: A7MenuTreeNod
         statedBrief: {
           impact: stopping
             ? "确认后立即停用，左侧导航不再显示它。"
-            : "确认后立即保存；左侧导航要等账号重新读取登录信息才更新。",
+            : "确认后立即保存；左侧导航要等账号刷新登录信息才更新。",
           check: stopping ? "留空的地址和图标不会清掉原值。提交时会再检查下级、权限和角色勾选。" : "留空的地址和图标不会清掉原值。保存为启用时，会再检查上一级是否启用。",
         },
         facts: <Facts>
