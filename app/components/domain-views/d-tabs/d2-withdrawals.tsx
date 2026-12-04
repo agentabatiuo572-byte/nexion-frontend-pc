@@ -2245,7 +2245,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const check = () => void (record.kind === "batch" ? checkInvestigation(record).catch(() => undefined) : verifyPending(record));
     return { key: record.fingerprint, title: record.label, record, outcome, createdAt: record.createdAt, expired, canRetry: retryable,
       status: channelStatus ?? (record.kind !== "batch" && fundCommandResult(receipt) === "SUCCEEDED"
-        ? { tone: "warn", label: expired ? "已过期" : "已处理", line: RECEIPT_READBACK_PENDING }
+        ? { tone: "warn", label: expired ? "已过期" : "已处理", line: expired ? "已查到原操作成功，已超过 24 小时，请到操作记录与审批核对这笔的最新状态。" : RECEIPT_READBACK_PENDING }
         : !expired && receipt?.originalStatus === "PROCESSING"
           ? { tone: "progress", label: "还在执行", line: "稍后再查，执行完才有结论。" } : undefined),
       actions: <>
