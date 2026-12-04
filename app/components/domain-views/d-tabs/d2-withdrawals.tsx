@@ -17,7 +17,7 @@ import {
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, Stat, StatBand, StatusTag, Table, Timeline,
   TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type SegmentItem, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
-import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
+import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
 import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
 import { createPendingMutationStore, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -108,6 +108,13 @@ function cregisStatusLabel(state: string) {
   return ({ PROCESSING: "已提交给 Cregis，处理中", SENT: "已发出，等待链上确认",
     TX_ORPHANED: "Cregis 处理结果待核对", FAILED: "打款失败", TX_FAILED: "打款失败",
     CONFIRMED: "已到账" } as Record<string, string>)[state] ?? statusLabel(state);
+}
+
+const CREGIS_PROVIDER_STATUS = ["待审核", "签名通过", "签名拒绝", "审核取消", "审核拒绝", "待签名", "打款成功", "打款失败"];
+
+function canCheckCregisPayout(row: D2Withdrawal, payout: D2CregisPayout) {
+  return payout.withdrawalNo === row.withdrawalNo && payout.source === "provider"
+    && (row.status === "REFUNDED" ? payout.lateReceiptConflict !== null : payout.canRecover);
 }
 
 function historyStatusLabel(status: string, chain?: string) {
@@ -1648,7 +1655,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     }
   };
 
-  const reopenDetail = async () => { if (detailRef.current) await openDetail(detailRef.current); };
+  const reopenDetail = async () => detailRef.current ? openDetail(detailRef.current) : null;
 
   /** 打款信息区单独重读，不重读主单（ST-35）。 */
   const reloadChannel = async (row: D2Withdrawal) => {
@@ -1671,7 +1678,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     `cregis-recover|${row.withdrawalNo}`,
     { kind: "cregis", label: `核对 Cregis 打款单 · ${row.withdrawalNo}`, nos: [row.withdrawalNo], reason, operator, providerCid },
     (key) => recoverD2CregisPayout(row.withdrawalNo, providerCid, reason, key),
-    async ({ state }) => {
+    async ({ state, observedProviderStatus }) => {
+      if (observedProviderStatus !== null) {
+        await Promise.all([refresh(), reopenDetail()]);
+        toast(`已核对 Cregis 原单 · 渠道查询结果：${CREGIS_PROVIDER_STATUS[observedProviderStatus]} · 提现仍为已退款`, "success");
+        return;
+      }
       if (state === "TX_ORPHANED") {
         const open = detailRef.current;
         const read = open?.withdrawalNo === row.withdrawalNo
@@ -1688,53 +1700,64 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   );
 
   const confirmCregisRecovery = (row: D2Withdrawal, cregis: D2CregisPayout) => {
-    if (!cregis.canRecover || cregis.source !== "provider" || cregis.withdrawalNo !== row.withdrawalNo
+    if (!canCheckCregisPayout(row, cregis)
         || !hasAuthority("finance_d2_read") || !hasAuthority("finance_d2_withdrawal_approve")) return;
+    const closed = row.status === "REFUNDED";
+    const impact = closed ? "查询 Cregis 原单，提现仍为已退款，资金不变。" : "系统核对收款地址和金额后继续跟进这笔提现，不会重新打款。";
     openActionConfirm({ briefKind: "record",
       action: `核对 Cregis 打款单 · ${row.withdrawalNo}`,
       title: "核对 Cregis 打款单",
       facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
-      detail: "到 Cregis 查到这笔提现的打款单号（CID）填在下面。系统会核对收款地址和金额，然后继续跟进这笔提现，不会重新打款。",
+      detail: closed ? impact : "到 Cregis 查到这笔提现的打款单号（CID）填在下面。系统会核对收款地址和金额，然后继续跟进这笔提现，不会重新打款。",
       businessForm: { kind: "multi-field", title: "",
         feedback: (value) => {
           const cid = (value.providerCid ?? "").trim();
           const outOfRange = /^[1-9][0-9]{18}$/.test(cid) && cid > "9223372036854775807";
-          return { field: "providerCid", invalid: outOfRange, message: outOfRange ? "CID 超出有效号码范围，请到 Cregis 核对原单号。" : "" };
+          const wrongOriginal = closed && cid !== "" && cid !== cregis.providerCid;
+          return { field: "providerCid", invalid: outOfRange || wrongOriginal,
+            message: outOfRange ? "CID 超出有效号码范围，请到 Cregis 核对原单号。" : wrongOriginal ? "填这笔提现原来的打款单号。" : "" };
         },
         fields: [
         { key: "providerCid", label: "Cregis 打款单号（CID）", inputKind: "text", required: true,
           current: cregis.providerCid ?? "", minLength: 1, maxLength: 19, pattern: "^[1-9][0-9]{0,18}$",
           patternMessage: "CID 是不以 0 开头的数字", explain: "填这笔提现原来的打款单号，不要新建打款单。" },
       ] },
-      reasonMin: 10, reasonMax: 200, completionCopy: "系统核对收款地址和金额后继续跟进这笔提现，不会重新打款。",
-      statedBrief: { impact: "系统核对收款地址和金额后继续跟进这笔提现，不会重新打款。", check: "填这笔原来的打款单号，不要新建打款单，理由写清依据或工单号。" },
+      reasonMin: 10, reasonMax: 200, completionCopy: impact,
+      statedBrief: { impact, check: "填这笔原来的打款单号，不要新建打款单，理由写清依据或工单号。" },
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认核对",
       run: (reason, _newValue, form) => runCregisRecovery(row, String((form as Record<string, unknown> | undefined)?.providerCid ?? "").trim(), reason),
     });
   };
 
-  const runBankRequery = (row: Pick<D2Withdrawal, "withdrawalNo">, bank: Pick<D2BankPayout, "version">, reason: string, operator = OPERATOR()) => sendCommand(
+  const runBankRequery = (row: Pick<D2Withdrawal, "withdrawalNo">, bank: Pick<D2BankPayout, "version">, reason: string, operator = OPERATOR(), fromStatus?: string) => sendCommand(
     `bank-requery:${row.withdrawalNo}:${bank.version}`,
-    { kind: "bank", label: `查询银行打款结果 · ${row.withdrawalNo}`, nos: [row.withdrawalNo], reason, operator, version: bank.version },
+    { kind: "bank", label: `查询银行打款结果 · ${row.withdrawalNo}`, nos: [row.withdrawalNo], reason, operator, version: bank.version, fromStatus },
     (key) => requeryD2BankPayout(row.withdrawalNo, bank.version, reason, key),
     async (state) => {
+      if (fromStatus === "REFUNDED") {
+        const [, latest] = await Promise.all([refresh(), reopenDetail()]);
+        toast(latest?.status === "REFUNDED" ? "已查询银行原单，提现仍为已退款。" : "已查询银行原单，请核对提现最新状态。", "success");
+        return;
+      }
       toast(state === "MANUAL_REVIEW" ? "结果还不明确，继续人工核对；没有重复打款" : "已按打款方的结果处理完成", state === "MANUAL_REVIEW" ? "warn" : "success");
       await Promise.all([refresh(), reopenDetail()]);
     },
   );
 
   const confirmBankRequery = (row: D2Withdrawal, bank: D2BankPayout) => {
+    const closed = row.status === "REFUNDED";
+    const impact = closed ? "向打款方查询原单，提现仍为已退款，资金不变。" : "向打款方查询原单，不会重新打款。";
     openActionConfirm({ briefKind: "record",
       action: `查询银行打款结果 · ${row.withdrawalNo}`,
       title: "查询银行打款结果",
       facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
-      detail: "向打款方查询这笔打款的结果，不会重新打款。结果明确就自动完成或退回；有疑问的继续人工核对。原因里不要写完整银行卡号。",
-      reasonMin: 10, reasonMax: 200, completionCopy: "向打款方查询原单，不会重新打款。",
-      statedBrief: { impact: "向打款方查询原单，不会重新打款。", check: "理由写清依据或工单号，不要写完整银行卡号。" },
+      detail: closed ? impact : "向打款方查询这笔打款的结果，不会重新打款。结果明确就自动完成或退回；有疑问的继续人工核对。原因里不要写完整银行卡号。",
+      reasonMin: 10, reasonMax: 200, completionCopy: impact,
+      statedBrief: { impact, check: "理由写清依据或工单号，不要写完整银行卡号。" },
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认查询",
-      run: (reason) => runBankRequery(row, bank, reason),
+      run: (reason) => runBankRequery(row, bank, reason, OPERATOR(), closed ? row.status : undefined),
     });
   };
 
@@ -2022,7 +2045,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (record.kind === "review" && record.action) await runReview(no, record.action, record.reason, record.form, record.fromStatus ?? "", record.operator);
       if (record.kind === "batch" && record.action) await runBatch(record.action as D2BatchAction, record.nos, record.reason, record.form, record.operator, true);
       if (record.kind === "cregis") await runCregisRecovery({ withdrawalNo: no }, record.providerCid ?? "", record.reason, record.operator);
-      if (record.kind === "bank") await runBankRequery({ withdrawalNo: no }, { version: record.version ?? 0 }, record.reason, record.operator);
+      if (record.kind === "bank") await runBankRequery({ withdrawalNo: no }, { version: record.version ?? 0 }, record.reason, record.operator, record.fromStatus);
       if (record.kind === "simulate") await runDevelopmentSimulation(no, record.reason, record.operator);
     } catch (cause) {
       if (isPermissionDenied(cause)) announcePermissionDenied();
@@ -2109,7 +2132,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   function detailBlockedReason(row: D2Withdrawal, action?: D2ReviewAction) {
     if (detailLoading) return "正在加载详情";
-    if (detailError || channelDetailMissing) return "为避免按旧数据操作，已暂停处理";
+    if (detailError || channelDetailMissing || row.status === "REFUNDED" && channelError) return "为避免按旧数据操作，已暂停处理";
     const blocked = blockedReason(row, action, true);
     if (blocked) return blocked;
     if (action === "APPROVE" && row.chain === "BANK-VND" && bankDetail?.beneficiaryEligibility?.canWithdraw !== true) return BANK_BLOCK;
@@ -2216,9 +2239,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const erc20Blocked = shown && blockCode === "ERC20_CONFIRMATION_LOST" && erc20ConfirmationLost(shown);
   const blockText = shown && blockCode && !erc20Blocked ? blockedReasonText(shown, blockCode) : undefined;
   const detailProvider = cregisDetail?.source === "provider";
-  const bankRecovery = shown?.chain === "BANK-VND" && bankDetail?.state === "MANUAL_REVIEW"
-    && hasAuthority("finance_d2_withdrawal_approve") && hasAuthority("finance_d2_withdrawal_refund");
-  const cregisRecovery = cregisDetail?.canRecover && hasAuthority("finance_d2_read") && hasAuthority("finance_d2_withdrawal_approve");
+  const refunded = shown?.status === "REFUNDED";
+  const lateBankConflict = refunded ? bankDetail?.latePayoutConflict : null;
+  const lateCregisConflict = refunded ? cregisDetail?.lateReceiptConflict : null;
+  const bankRecovery = shown?.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo
+    && (refunded ? bankDetail.canRequery : bankDetail.state === "MANUAL_REVIEW")
+    && hasAuthority("finance_d2_read") && hasAuthority("finance_d2_withdrawal_approve") && hasAuthority("finance_d2_withdrawal_refund");
+  const cregisRecovery = shown && cregisDetail && canCheckCregisPayout(shown, cregisDetail)
+    && hasAuthority("finance_d2_read") && hasAuthority("finance_d2_withdrawal_approve");
   const simulation = shown && developmentCapabilities?.simulateCooldownExpiry
     && hasAuthority("finance_d2_withdrawal_approve") && developmentSimulationEligible(shown);
   const approveBlocked = shown && detailActions.includes("APPROVE") ? detailBlockedReason(shown, "APPROVE") : undefined;
@@ -2288,8 +2316,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           : "确认钱没有打出去后，由有退款权限的人手动退款。"
         : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
           : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
-  const b233Refunded = shown?.status === "REFUNDED" && (b233Actions || shown.fundsReturned !== undefined);
-  const stateNote = !shown ? "" : b233Refunded ? statusExplainOf(shown) : failed || erc20Blocked || accountFrozen ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给银行打款，按查到的打款结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
+  const stateNote = !shown ? "" : refunded ? statusExplainOf(shown) : failed || erc20Blocked || accountFrozen ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给银行打款，按查到的打款结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
   // 待审核又没有特别原因时那句是套话，不占判断要点。
   const plainPending = shown ? isReviewPending(shown.status) && plainStatus : false;
   const riskRoute = shown ? `风险规则：${routeLabel(shown.k3RiskRoute)}` : "";
@@ -2585,7 +2612,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       onFilterUser={(user) => { setAddressOpen(false); setFilteredUser(user); resetFilters("all", user.userId); }} />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
-      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={accountFrozen ? ACCOUNT_FROZEN_EXPLAIN : isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : refundHold ? `打款失败。${refundHold}` : statusExplainOf(shown)}>{detailProvider && !b233Refunded && !erc20Blocked && !accountFrozen ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : withdrawalLabel(shown)}</StatusTag></>}
+      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={accountFrozen ? ACCOUNT_FROZEN_EXPLAIN : isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : refundHold ? `打款失败。${refundHold}` : statusExplainOf(shown)}>{detailProvider && !refunded && !erc20Blocked && !accountFrozen ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : withdrawalLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && !scoped && <Decision note={drawerResult.length > 0 ? <>{decisionNote}{drawerResult}</> : decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND")
@@ -2608,13 +2635,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <RawRecord label="查看风险原始记录" content={<div className="rd-stack"><p>{shown.riskReason || "—"}</p><p>{shown.riskScoreBreakdown || "—"}</p><p>{shown.hitRules || "—"}</p></div>} />
           </div>
         </Fold>
-        {isCregisWithdrawal(shown) && <Fold inset title="Cregis 打款核对" icon={Link2} alert={!detailLoading && !detailError && (!cregisDetail || cregisDetail.canRecover)} alertTone={cregisDetail?.canRecover ? "danger" : "warn"}
-          summary={cregisDetail ? (detailProvider ? cregisStatusLabel(cregisDetail.state) : "未经 Cregis 打款") : detailError ? "还没读取" : "暂时无法获取"}>
+        {isCregisWithdrawal(shown) && <Fold inset title="Cregis 打款核对" icon={Link2} alert={!detailLoading && !detailError && (!cregisDetail || cregisDetail.canRecover || !!lateCregisConflict)} alertTone={cregisDetail?.canRecover ? "danger" : "warn"}
+          summary={lateCregisConflict ? "关单后收到冲突回执，待核对" : cregisDetail ? (detailProvider ? cregisStatusLabel(cregisDetail.state) : "未经 Cregis 打款") : detailError ? "还没读取" : "暂时无法获取"}>
           {cregisDetail ? <Facts>
             <Fact k="打款渠道">{detailProvider ? "Cregis" : "未经 Cregis 打款"}</Fact>
             <Fact k="打款单号（CID）">{cregisDetail.providerCid ?? (detailProvider ? "还没有，需到 Cregis 查询" : "—")}</Fact>
             <Fact k="处理状态">{detailProvider ? cregisStatusLabel(cregisDetail.state) : statusLabel(cregisDetail.state)}</Fact>
-            {detailProvider && <>
+            {detailProvider && (refunded ? <Fact k="资金状态">已退回用户余额，可在账单里核对</Fact> : <>
               <Fact k="冻结的提现金额">{(["PROCESSING", "SENT", "TX_ORPHANED"].includes(cregisDetail.state)
                 || cregisDetail.state === "DEAD" && erc20ConfirmationLost(shown))
                 ? "继续冻结，等待打款结果；不要重新打款或手动退款"
@@ -2626,7 +2653,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               {!["CONFIRMED", "FAILED"].includes(cregisDetail.state) && <Notice tone="progress">{cregisDetail.canRecover
                 ? "查到打款单号后点「核对 Cregis 打款单」，不会重新打款。"
                 : "系统会继续跟进打款结果；结果不明时请核对，不要重新放行或退款。"}</Notice>}
-            </>}
+            </>)}
+            {
+              // D2-UI: late conflict
+              lateCregisConflict && <>
+                <Fact k="关单后渠道回执">{CREGIS_PROVIDER_STATUS[lateCregisConflict.providerStatus]}</Fact>
+                <Fact k="回执收到时间">{timeText(lateCregisConflict.receivedAt)}（{businessZone().label}）</Fact>
+                <Fact k="回执编号">{lateCregisConflict.eventNo}</Fact>
+                {lateCregisConflict.txid && <Fact k="回执交易哈希">{lateCregisConflict.txid}</Fact>}
+              </>
+            }
           </Facts>
             // 主单没读到时渠道没有去读：失败和唯一的重试在抽屉顶部，这里不再画失败卡（ST-30、ST-40、DT-12）。
             : detailError ? <p className="rd-note">详情没读到，打款信息还没读取。</p>
@@ -2634,8 +2670,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             // 只有渠道读失败：区块失败卡写原因，重试只重读这一块（ST-34、ST-35、CP-72）。
             : <BlockState state="error" title="打款信息加载失败" detail={channelError} onRetry={() => void reloadChannel(shown)} />}
         </Fold>}
-        {shown.chain === "BANK-VND" && <Fold inset title="银行打款" icon={Landmark} alert={!detailLoading && !detailError && (bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
-          summary={bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
+        {shown.chain === "BANK-VND" && <Fold inset title="银行打款" icon={Landmark} alert={!detailLoading && !detailError && (!!lateBankConflict || bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
+          summary={lateBankConflict ? "关单后收到冲突回执，待核对" : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
           {bankDetail ? <><Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
@@ -2649,7 +2685,17 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               <Fact k="确认时间">{bankEvidenceTime(bankDetail.settlementEvidence.checkedAt)}</Fact>
               {bankDetail.settlementEvidence.status === "refunded" && <Fact k="已退回余额">{`${bankDetail.settlementEvidence.amountUsdt?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} USDT`}</Fact>}
             </>}
-          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p></> : detailError ? <p className="rd-note">详情没读到，打款信息还没读取。</p>
+            {
+              // D2-UI: late conflict
+              lateBankConflict && <>
+                <Fact k="关单后渠道回执">{statusLabel(lateBankConflict.reportedStatus)}</Fact>
+                <Fact k="回执核对时间">{timeText(lateBankConflict.checkedAt)}（{businessZone().label}）</Fact>
+                <Fact k="回执金额">{`${lateBankConflict.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
+                <Fact k="回执渠道单号">{lateBankConflict.providerOrderId}</Fact>
+                <Fact k="冲突凭证编号">{lateBankConflict.evidenceRef}</Fact>
+              </>
+            }
+          </Facts>{(bankDetail.lastError || !refunded) && <p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p>}</> : detailError ? <p className="rd-note">详情没读到，打款信息还没读取。</p>
             : detailLoading || !channelError ? <BlockState state="loading" title="正在加载打款信息…" />
             : <BlockState state="error" title="打款信息加载失败" detail={channelError} onRetry={() => void reloadChannel(shown)} />}
         </Fold>}

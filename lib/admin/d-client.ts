@@ -2880,11 +2880,17 @@ export async function fetchD2WithdrawalDetail(withdrawalNo: string) {
 
 export interface D2CregisPayout {
   withdrawalNo: string; source: string | null; providerCid: string | null; state: string; canRecover: boolean;
+  lateReceiptConflict: { eventNo: string; providerStatus: number; txid: string | null; receivedAt: string } | null;
 }
 
 function d2CregisCid(value: unknown): string {
   if (typeof value !== "string" || !/^[1-9]\d{0,18}$/.test(value)
       || (value.length === 19 && value > "9223372036854775807")) d2Invalid("cregisCid");
+  return value;
+}
+
+function d2CregisProviderStatus(value: unknown, field: string): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 7) d2Invalid(field);
   return value;
 }
 
@@ -2894,9 +2900,22 @@ export async function fetchD2CregisPayout(withdrawalNo: string): Promise<D2Cregi
       || !(row.source === null || typeof row.source === "string")) d2Invalid("cregisIdentity");
   if (row.source !== null && !["provider", "mock", "dev-simulator", "hdpay"].includes(String(row.source))) d2Invalid("cregisSource");
   if (row.canRecover && (row.source !== "provider" || (row.state !== "TX_ORPHANED" && row.state !== "DEAD"))) d2Invalid("cregisCapability");
+  const providerCid = row.providerCid === null ? null : d2CregisCid(row.providerCid);
+  let lateReceiptConflict: D2CregisPayout["lateReceiptConflict"] = null;
+  if (row.lateReceiptConflict != null) {
+    const conflict = d2Object(row.lateReceiptConflict, "lateReceiptConflict");
+    const receivedAt = d2String(conflict.receivedAt, "lateReceiptConflict.receivedAt");
+    if (row.state !== "REFUNDED" || row.source !== "provider" || !providerCid
+        || !Number.isFinite(parseBusinessTime(receivedAt))) d2Invalid("lateReceiptConflict");
+    lateReceiptConflict = {
+      eventNo: d2String(conflict.eventNo, "lateReceiptConflict.eventNo"),
+      providerStatus: d2CregisProviderStatus(conflict.providerStatus, "lateReceiptConflict.providerStatus"),
+      txid: conflict.txid == null ? null : d2String(conflict.txid, "lateReceiptConflict.txid"),
+      receivedAt,
+    };
+  }
   return { withdrawalNo, source: row.source === null ? null : d2String(row.source, "cregisSource"),
-    providerCid: row.providerCid === null ? null : d2CregisCid(row.providerCid),
-    state: d2String(row.state, "cregisState"), canRecover: row.canRecover };
+    providerCid, state: d2String(row.state, "cregisState"), canRecover: row.canRecover, lateReceiptConflict };
 }
 
 export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: string, reason: string, idempotencyKey: string) {
@@ -2911,9 +2930,12 @@ export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: s
   });
   try {
     const row = d2Object(response, "cregisRecovery");
+    const state = d2String(row.state, "cregisState");
     if (row.withdrawalNo !== withdrawalNo || d2CregisCid(row.providerCid) !== providerCid
-        || !["SENT", "CONFIRMED", "FAILED", "TX_ORPHANED"].includes(String(row.state))) d2Invalid("cregisRecoveryIdentity");
-    return { withdrawalNo, providerCid, state: d2String(row.state, "cregisState") };
+        || !["SENT", "CONFIRMED", "FAILED", "TX_ORPHANED", "REFUNDED"].includes(state)) d2Invalid("cregisRecoveryIdentity");
+    const observedProviderStatus = state === "REFUNDED"
+      ? d2CregisProviderStatus(row.observedProviderStatus, "cregisRecovery.observedProviderStatus") : null;
+    return { withdrawalNo, providerCid, state, observedProviderStatus };
   } catch {
     throw new DOutcomeUnknownError(idempotencyKey);
   }
@@ -2924,6 +2946,8 @@ export interface D2BankPayout {
   bankName: string; maskedAccount: string; amountVnd: number; rateVnd: number; feeUsdt: number; netUsdt: number;
   beneficiaryEligibility: BankBeneficiaryEligibility | null;
   settlementEvidence: BankSettlementEvidence | null;
+  canRequery: boolean;
+  latePayoutConflict: { evidenceRef: string; checkedAt: string; providerOrderId: string; amountVnd: number; reportedStatus: "CONFIRMED" } | null;
 }
 export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPayout> {
   const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/bank`), "bankPayout");
@@ -2936,8 +2960,23 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   const version = d2Number(row.version, "bankVersion");
   const state = d2String(row.state, "bankState");
   if (!Number.isSafeInteger(version) || version < 0 || !["READY", "DISPATCHING", "PENDING", "PAID", "FAILED", "MANUAL_REVIEW"].includes(state)) d2Invalid("bankState");
+  if (row.canRequery !== undefined && typeof row.canRequery !== "boolean") d2Invalid("bankCanRequery");
+  const providerOrderId = row.providerOrderId == null ? null : d2String(row.providerOrderId, "providerOrderId");
+  let latePayoutConflict: D2BankPayout["latePayoutConflict"] = null;
+  if (row.latePayoutConflict != null) {
+    const conflict = d2Object(row.latePayoutConflict, "latePayoutConflict");
+    const checkedAt = d2String(conflict.checkedAt, "latePayoutConflict.checkedAt");
+    const conflictOrderId = d2String(conflict.providerOrderId, "latePayoutConflict.providerOrderId");
+    const conflictAmount = d2Number(conflict.amountVnd, "latePayoutConflict.amountVnd");
+    if (conflictOrderId !== providerOrderId || conflictAmount !== amountVnd || conflict.reportedStatus !== "CONFIRMED"
+        || !Number.isFinite(parseBusinessTime(checkedAt))) d2Invalid("latePayoutConflict");
+    latePayoutConflict = {
+      evidenceRef: d2String(conflict.evidenceRef, "latePayoutConflict.evidenceRef"),
+      checkedAt, providerOrderId: conflictOrderId, amountVnd: conflictAmount, reportedStatus: conflict.reportedStatus,
+    };
+  }
   return { withdrawalNo, state, version,
-    providerOrderId: row.providerOrderId == null ? null : d2String(row.providerOrderId, "providerOrderId"),
+    providerOrderId, canRequery: row.canRequery === true, latePayoutConflict,
     providerStatus: d2NullableNumber(row.providerStatus), lastError: row.lastError == null ? null : d2String(row.lastError, "bankError"),
     bankName: d2String(quote.bankName, "bankName"), maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
     amountVnd, rateVnd, feeUsdt, netUsdt,
