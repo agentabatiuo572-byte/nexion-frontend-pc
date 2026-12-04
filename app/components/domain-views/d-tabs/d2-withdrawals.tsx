@@ -2510,7 +2510,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                 ? "查到打款单号后点「核对 Cregis 打款单」，不会重新打款。"
                 : "系统会继续跟进打款结果；结果不明时请核对，不要重新放行或退款。"}</Notice>}
             </>}
-          </Facts> : <Notice tone="warn">打款信息正在加载或暂时无法获取，加载成功后再处理。</Notice>}
+          </Facts> : <Notice tone="warn" {...(!detailLoading && !detailError ? { action: <Button size="sm" onClick={() => void openDetail(shown)}>重试</Button> } : {})}>打款信息正在加载或暂时无法获取，加载成功后再处理。</Notice>}
         </Fold>}
         {shown.chain === "BANK-VND" && <Fold inset title="HDPay 银行打款" icon={Landmark} alert={!detailLoading && (bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
           summary={bankDetail ? (bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : "暂时无法获取"}>
@@ -2527,7 +2527,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               <Fact k="确认时间">{bankEvidenceTime(bankDetail.settlementEvidence.checkedAt)}</Fact>
               {bankDetail.settlementEvidence.status === "refunded" && <Fact k="已退回余额">{`${bankDetail.settlementEvidence.amountUsdt?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} USDT`}</Fact>}
             </>}
-          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按 HDPay 的打款结果自动结算；银行接单不代表已到账"}</p></> : <Notice tone="warn">收款账户信息正在加载或暂时无法获取，加载成功前不能放行。</Notice>}
+          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按 HDPay 的打款结果自动结算；银行接单不代表已到账"}</p></> : <Notice tone="warn" {...(!detailLoading && !detailError ? { action: <Button size="sm" onClick={() => void openDetail(shown)}>重试</Button> } : {})}>收款账户信息正在加载或暂时无法获取，加载成功前不能放行。</Notice>}
         </Fold>}
         <Fold inset title="费用明细" summary={`手续费 ${money(shown.actualFee)}`} icon={Receipt}>
           {/* 先写到账怎么来的，手续费的构成再点开（DT-02）。 */}
