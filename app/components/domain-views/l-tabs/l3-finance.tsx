@@ -495,8 +495,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
-      readOnly={!ctx.canExport && !ctx.canExportFinanceDetail ? "你只能查看；导出要有对应权限的同事办。" : undefined}
-      guideExtra={!ctx.canExport && !ctx.canExportFinanceDetail ? <p>你的角色没有财务报表导出权限，请找有权限的同事导出。</p> : undefined}
+      readOnly={!ctx.canExport && !ctx.canExportFinanceDetail ? "你只能查看；导出需要「财务报表-聚合汇总导出CSV」或「导出脱敏资金明细」权限" : undefined}
     />
   );
 

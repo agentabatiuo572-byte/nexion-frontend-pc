@@ -1110,8 +1110,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
             : readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" loading={refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => reloadKpi({ ...applied, asOf: undefined })}>刷新</Button>
         </span>}
-        readOnly={ctx.canExport ? undefined : "你只能查看；导出要有对应权限的同事办。"}
-        guideExtra={ctx.canExport ? undefined : <p>导出关键指标要有报表管理权限，请找有权限的同事导出。</p>}
+        readOnly={ctx.canExport ? undefined : "你只能查看；导出需要「关键指标看板-导出CSV」权限"}
       />
       {exporting.notices}
       {queryBar}

@@ -1091,8 +1091,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent()}>刷新</Button>
       </span>}
       actions={canWriteI3 && data ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={lockReason("create")} onClick={openNew}>新建通知</Button> : undefined}
-      readOnly={!canWriteI3 ? "你只能查看；发通知要有对应权限的同事办。" : undefined}
-      guideExtra={!canWriteI3 ? <p>你的账号不能新建、排期或发送通知，要发请找有这页修改权限的同事。</p> : undefined}
+      readOnly={!canWriteI3 ? "你只能查看；修改需要「通知Campaign-写」权限" : undefined}
     />
   );
 

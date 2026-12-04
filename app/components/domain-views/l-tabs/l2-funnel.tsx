@@ -620,11 +620,11 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         </span>
       ) : undefined}
       meta={<span className="rd-toolbar">
-        <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开页面、查询和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开页面、查询和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={queryLoading || ctx.biLoading} onClick={() => void refresh()}>刷新</Button>
       </span>}
-      readOnly={ctx.canExport ? undefined : "你只能查看；导出要有对应权限的同事办。"}
-      guideExtra={ctx.canExport ? undefined : <p>你可以调整筛选、保存本机视图；导出需要报表管理权限。</p>}
+      readOnly={ctx.canExport ? undefined : "你只能查看；导出需要「漏斗同批用户-导出CSV」权限"}
+      guideExtra={ctx.canExport ? undefined : <p>你可以调整筛选、保存本机视图。</p>}
     />
   );
 

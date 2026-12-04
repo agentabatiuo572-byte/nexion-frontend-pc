@@ -765,12 +765,11 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
     <>
       <PageHeader pageId="M4" title={title} summary={summary}
         meta={<span className="rd-toolbar">
-          <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button id="m4-header-refresh" variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || knowledgeRead.kind === "reading"} disabled={writePending} onClick={refresh}>刷新</Button>
         </span>}
         actions={showWriteActions && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabled={!canEdit || writePending || blocked()} onClick={openCreate}>新建问答</Button>}
-        readOnly={knowledgeAvailable && !canWriteM4 ? "你只能查看；改问答要有对应权限的同事办。" : undefined}
-        guideExtra={knowledgeAvailable && !canWriteM4 ? <p>新建、编辑、发布、下架和删除问答需要知识库编辑权限，请找有权限的同事。</p> : undefined} />
+        readOnly={!canWriteM4 ? "你只能查看；修改需要「知识库与处理时限-写」权限" : undefined} />
 
       <M4PendingWrites rows={[...pendingRows, ...draftRows]} />
       {discardDraft.dialog}

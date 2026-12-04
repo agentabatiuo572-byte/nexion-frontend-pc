@@ -713,8 +713,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refreshPage}>刷新</Button>
       </span>}
       actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blockNew()} onClick={openAdd}>新增代金券</Button> : undefined}
-      readOnly={!canWrite ? "你只能查看；改代金券要有对应权限的同事办。" : undefined}
-      guideExtra={!canWrite ? <p>你的账号不能新增、编辑或处置代金券，要改请找有这页修改权限的同事。</p> : undefined}
+      readOnly={!canWrite ? "你只能查看；修改需要「代金券常规写」权限" : undefined}
     />
   );
 

@@ -441,12 +441,10 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
         {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={!canExport && !canConfigure ? "你只能查看；导出和改告警要有对应权限的同事办。" : undefined}
+      readOnly={!canExport && !canConfigure ? "你只能查看；修改需要「篡改告警阈值配置」或「篡改防御监控-脱敏导出」权限" : undefined}
       guideExtra={<>
         <p>这个账号：{canExport ? "能导出报表" : "不能导出报表"}，{canConfigure ? "能改告警设置" : "不能改告警设置"}。</p>
-        <p>处理账户：{canFreezeC2 ? "能去账户操作" : "不能去账户操作"}，{canViewK1 ? "能去多账户排查" : "不能去多账户排查"}。</p>
-        {!canExport && !canConfigure && <p>导出报表和修改告警设置各要单独的权限，请联系超级管理员。</p>}
-      </>} />
+        <p>处理账户：{canFreezeC2 ? "能去账户操作" : "不能去账户操作"}，{canViewK1 ? "能去多账户排查" : "不能去多账户排查"}。</p>      </>} />
   );
 
   const command = saved?.command;

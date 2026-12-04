@@ -18,7 +18,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { CircleSlash, EyeOff, FilePen, History, Hourglass, LayoutList, Plus, RefreshCw, RotateCcw, Send, ShieldAlert, ShieldCheck, Undo2 } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { PaginationExemptionList } from "../design-kit";
 import type { ICtx } from "./types";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
@@ -1144,14 +1144,13 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
 
   const pendingLink = reach(pendingA2Href, "platform_a2_read")
     ? <Link className="rd-link" href={pendingA2Href} prefetch={false}>查看审批</Link> : null;
-  const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你只能查看；改内容要有对应权限的同事办。"
-    : !canPublishStandard && !canPublishSensitive ? "你可以写草稿；提交发布、回滚、下架要有发布权限。" : undefined;
-  const permissionNote = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你的账号没有这页的修改或发布权限，要改请找有对应权限的同事。" : undefined;
+  const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你只能查看；修改需要「信任中心内容管理-草稿CRUD」等权限" : undefined;
+  const permissionNote = canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你可以写草稿；提交发布、回滚、下架要有发布权限。" : undefined;
   const header = (
     <PageHeader pageId="I4" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}
       guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined}
       meta={data && <span className="rd-toolbar">
-        {readAt && <span>{readAt} 加载（{businessZone().label}）· 每 10 秒更新</span>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}） · 每 10 秒更新<Explain label="数据时间说明" content="打开和点「刷新」时加载；页面开着时每 10 秒自动加载一次。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={refreshing} onClick={refresh}>刷新</Button>
       </span>} />
   );

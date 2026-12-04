@@ -470,9 +470,8 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? "你只能查看；关停和恢复要有对应权限的同事办。" : undefined}
-      guideExtra={<><p>这个账号：{canKill ? "能关停和补录" : "不能关停和补录"}，{canBatchKill ? "能批量关停" : "不能批量关停"}，{canResume ? "能提交恢复审批，不能批准自己的申请" : "不能提交恢复审批，请联系超级管理员"}，{canWrite ? "能改参数" : "不能改参数"}。</p>
-        {!canKill && !canResume && !canBatchKill && !canWrite && <p>关停、恢复和改参数需要紧急停用开关的操作权限，请联系超级管理员。</p>}</>} />
+      readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? "你只能查看；修改需要「单闸紧急暂停」等权限" : undefined}
+      guideExtra={<><p>这个账号：{canKill ? "能关停和补录" : "不能关停和补录"}，{canBatchKill ? "能批量关停" : "不能批量关停"}，{canResume ? "能提交恢复审批，不能批准自己的申请" : "不能提交恢复审批，请联系超级管理员"}，{canWrite ? "能改参数" : "不能改参数"}。</p></>} />
   );
 
   if (contentError) {

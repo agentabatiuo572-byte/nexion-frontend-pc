@@ -279,7 +279,7 @@ export function M6Leaderboard() {
         </>}
         meta={<span className="rd-toolbar">
           {data && <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）· 每 10 分钟发布一次</span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={!allowed} onClick={reload}>刷新</Button>
+          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
