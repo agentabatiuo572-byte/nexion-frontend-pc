@@ -154,24 +154,6 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
     const end = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
     setFade(start && end ? "both" : start ? "start" : end ? "end" : undefined);
   }, []);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // React 的 onWheel 是被动监听，拦不住页面滚动；这里自己挂。
-    const onWheel = (event: WheelEvent) => {
-      if (el.scrollWidth <= el.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      event.preventDefault();
-      el.scrollLeft += event.deltaY;
-    };
-    const observer = new ResizeObserver(measureFade);
-    observer.observe(el);
-    if (el.firstElementChild) observer.observe(el.firstElementChild);
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => {
-      observer.disconnect();
-      el.removeEventListener("wheel", onWheel);
-    };
-  }, [measureFade]);
   const revealTab = useCallback((key: string | undefined) => {
     const el = scrollRef.current;
     const tab = key ? el?.querySelector<HTMLElement>(`.rd-ptab[data-key="${CSS.escape(key)}"]`) : null;
@@ -181,6 +163,31 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
     if (left < el.scrollLeft + FADE) el.scrollLeft = Math.max(0, left - FADE);
     else if (right > el.scrollLeft + el.clientWidth - FADE) el.scrollLeft = right - el.clientWidth + FADE;
   }, []);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    // React 的 onWheel 是被动监听，拦不住页面滚动；这里自己挂。
+    const onWheel = (event: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      el.scrollLeft += event.deltaY;
+    };
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        revealTab(currentKey);
+      }
+      measureFade();
+    });
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, [currentKey, measureFade, revealTab]);
   useLayoutEffect(() => {
     revealTab(currentKey);
     measureFade();
