@@ -726,6 +726,11 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { padding-bottom: 0; }
 .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { margin-top: calc(-1 * var(--rd-stack-gap, var(--rd-section-gap))); border-top-left-radius: 0; border-top-right-radius: 0; }
 .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]) + .rd-stats:not([data-cards]) { padding-top: 12px; }  /* 标题到内容 12（VS-65） */
+/* 合卡里结论的图标底跟第一格数字的一样大：普通格 28，关键数字 40。两层的图标和文字各在一条左边线上（CP-90、VS-80）。 */
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards])) > .rd-tile { width: var(--rd-tile); height: var(--rd-tile); }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards])) > .rd-tile svg { width: 16px; height: 16px; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards]) > .rd-stat[data-lead]:first-child) > .rd-tile { width: var(--rd-tile-hero); height: var(--rd-tile-hero); }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards]) > .rd-stat[data-lead]:first-child) > .rd-tile svg { width: 22px; height: 22px; }
 /* 单独一块、安静的结论（正常、中性、进行中、读取中）是一条细条：小图标、一行字，说明跟在句子后面，动作仍在右边，高 48（CP-90、VS-67）。
    注意、危险的单独结论和带放大关键数字的结论（VS-23）照旧整块。 */
 .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) { min-height: 48px; padding-block: 8px; gap: 8px; }
@@ -741,7 +746,7 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rd-head-title { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--rd-text); }
 .rd-head-summary { margin: 4px 0 0; max-width: 760px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
-.rd-head-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; max-width: 100%; min-width: 0; }  /* 右上一行：数据时间、刷新、操作；放不下时在这一列里折行，仍贴右 */
+.rd-head-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 100%; min-width: 0; }  /* 右上一行：数据时间、刷新、操作，同组元素之间 8（VS-65），和面板动作、筛选行、弹窗底栏一样；放不下时在这一列里折行，仍贴右 */
 .rd-head-readonly { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); white-space: nowrap; }
 .rd-head-back a { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .rd-head-back a:hover { color: var(--rd-text); } }

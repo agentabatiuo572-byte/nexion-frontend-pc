@@ -6,6 +6,8 @@
  *
  * 第一次来时入口的问号上有一个进行中蓝的小圆点，悬停和聚焦时提示「第一次来，可以先看这里」，读屏从 aria-describedby 读到；
  * 不抢焦点、不自动打开、不盖住内容。打开一次抽屉后按账号和页面记住，不再出现；读不到记忆时当已看过，不反复打扰。
+ * 提示气泡受控：圆点不在时不打开（Radix 打开时会把气泡的 id 拼进 aria-describedby，气泡不渲染就成了空引用）；
+ * 气泡开着时读屏读气泡，关着时读 hidden 的那句，不读两遍，也不在按钮后面按顺序再读一遍。
  *
  * 层级照 Ant Design Typography：三个分区（这页管什么、最常做的三件事、用到的术语）是 16/600 的 h3，
  * 每件事的小标题是 14/500 的 h4，步骤是正文。技术信息收在折叠里，是第三层。
@@ -28,6 +30,7 @@ export function PageGuide({ pageId, guideId = pageId, extra, content }: { pageId
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const [open, setOpen] = useState(false);
   const [hint, setHint] = useState(false);
+  const [tip, setTip] = useState(false);
   const hintId = useId();
   useEffect(() => {
     try {
@@ -50,9 +53,9 @@ export function PageGuide({ pageId, guideId = pageId, extra, content }: { pageId
   return (
     <>
       <Tooltip.Provider delayDuration={100}>
-        <Tooltip.Root>
+        <Tooltip.Root open={hint && tip} onOpenChange={setTip}>
           <Tooltip.Trigger asChild>
-            <button type="button" className="rd-guide-entry" aria-describedby={hint ? hintId : undefined} onClick={() => { dismissHint(); setOpen(true); }}>
+            <button type="button" className="rd-guide-entry" aria-describedby={hint && !tip ? hintId : undefined} onClick={() => { dismissHint(); setOpen(true); }}>
               <CircleHelp size={14} aria-hidden /> 这页怎么用
               {hint && <span className="rd-guide-dot" aria-hidden />}
             </button>
@@ -60,7 +63,7 @@ export function PageGuide({ pageId, guideId = pageId, extra, content }: { pageId
           {hint && <Tooltip.Portal><Tooltip.Content className="rd-tip" sideOffset={6} collisionPadding={12} aria-hidden>第一次来，可以先看这里</Tooltip.Content></Tooltip.Portal>}
         </Tooltip.Root>
       </Tooltip.Provider>
-      {hint && <span id={hintId} className="rd-sr-only">第一次来，可以先看这里</span>}
+      {hint && <span id={hintId} hidden>第一次来，可以先看这里</span>}
       <Drawer open={open} onClose={() => setOpen(false)} title="这页怎么用" icon={CircleHelp}>
         <section className="rd-guide-section">
           <h3>这页管什么</h3>
