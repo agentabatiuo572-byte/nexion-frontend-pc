@@ -858,7 +858,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const todoAccess: TodoAccess = sessionsReachable ? canReplyM3 ? "reply" : "read" : "none";
   // 整页都没有写权时页头右下写一句（PG-18、OP-125、ST-39）；只缺回复权、仍能分配分组或导出的主管不写。权限名取角色页显示名括号前的部分。
   const pageReadOnly = !personalHeader && !superOperator && !canReplyM3 && !authSession?.authorities.some(code => code === "service_m1_write" || code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL)
-    ? "你只能查看；修改需要「即时会话台-常规写」等权限，请管理员在「角色管理」开通" : undefined;
+    ? "你只能查看；修改需要「即时会话台-常规写」等权限" : undefined;
   // 主管和超管：页头次按钮是导出业绩、会话审阅、刷新，「业绩榜」在页底相关页面一行（PG-15、PG-40）；专属客服本人仍在页头。
   // 「更换本人头像」是本人设置，不放页头：右上角账号菜单里都有，主管兼客服在「我的客户」顶部的本人一栏也有（01 PG-15）。
   // 没有负责组、只有导出记录的账号（提交人调出了组）：只露「导出记录」一个页签（6k、6l）。

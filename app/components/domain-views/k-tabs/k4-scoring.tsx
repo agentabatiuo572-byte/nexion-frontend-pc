@@ -661,8 +661,8 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
         {readAt && overview?.model && !ctx.contentError ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载；待重新计算时每 1.5 秒自动刷新，其余时候不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={() => void reloadCurrentScoring().catch(() => undefined)}>刷新</Button>
       </span>}
-      readOnly={canModelWrite || canOverride || canRecompute || isSuperAdmin ? undefined : "你只能查看；修改需要「单用户人工覆盖评分」等权限，请管理员在「角色管理」开通"}
-      guideExtra={canModelWrite || canOverride || canRecompute ? undefined : <p>{isSuperAdmin ? "你只能查看评分；提现升级告警可以标为已读。" : "恢复系统评分需要「重算回模型分」权限，改评分模型需要「风险评分模型-常规写」权限。"}</p>} />
+      readOnly={canModelWrite || canOverride || canRecompute || isSuperAdmin ? undefined : "你只能查看；修改需要「单用户人工覆盖评分」等权限"}
+      guideExtra={canModelWrite || canOverride || canRecompute ? undefined : <p>{isSuperAdmin ? "你只能查看评分；提现升级告警可以标为已读。" : "恢复系统评分需要「重算回模型分」权限，改评分模型需要「风险评分模型-常规写」权限；这些权限请联系管理员在「角色管理」里开通。"}</p>} />
   );
 
   // 原操作提醒：每条写改的是什么、从多少到多少、什么时候提交的。按原操作重试只读保存的原记录，
