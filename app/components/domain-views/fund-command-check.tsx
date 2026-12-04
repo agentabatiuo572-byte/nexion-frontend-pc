@@ -196,6 +196,7 @@ function batchSettledText(batch: FundCommandBatch) {
 /** 查到结果、记录解除后的一句；页面用轻提示（toast）说时也用它。 */
 export function settledText(item: Pick<FundSettled, "status" | "proposal" | "proposalConclusion" | "batch">) {
   if (item.status === "CONFIRMED_REJECTED") return SETTLED_REJECTED;
+  if (item.status === "FAILED") return "已查到原操作失败，记录已解除。再次处理时请重新确认。";
   if (item.status === "CONFIRMED_NOT_EXECUTED") return "核查确认没有执行，记录已解除，可以重新发起。";
   // 核查确认的整批不看逐笔：受控结论不要求逐笔齐全，残缺的逐笔不当成这批的结果。
   if (item.batch && item.status !== "CONFIRMED_SUCCEEDED") return batchSettledText(item.batch);

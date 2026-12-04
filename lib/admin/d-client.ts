@@ -429,6 +429,8 @@ export interface D2Withdrawal {
 }
 
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
+export type D2CloseAction = "CLOSE" | "REFUND_CLOSE";
+export type D2SingleReviewAction = D2ReviewAction | D2CloseAction;
 
 export interface D2ReviewInput {
   reason: string;
@@ -2976,7 +2978,7 @@ export async function simulateD2CooldownExpiry(
 
 export async function reviewD2Withdrawal(
   withdrawalNo: string,
-  action: D2ReviewAction,
+  action: D2SingleReviewAction,
   input: D2ReviewInput,
   operator: string,
   idempotencyKey: string,
@@ -2986,7 +2988,12 @@ export async function reviewD2Withdrawal(
     body: JSON.stringify({ action, operator, ...input }),
     idempotencyKey,
   });
-  return readWriteResult(idempotencyKey, () => normalizeWithdrawal(response));
+  return readWriteResult(idempotencyKey, () => {
+    const row = normalizeWithdrawal(response);
+    if ((action === "CLOSE" || action === "REFUND_CLOSE")
+      && (row.withdrawalNo !== withdrawalNo || row.status !== "REFUNDED")) d2Invalid("withdrawal.closeResult");
+    return row;
+  });
 }
 
 export async function updateD1TopupChannelMax(channelCode: string, numericValue: number, expectedValue: number, reason: string, operator: string) {
