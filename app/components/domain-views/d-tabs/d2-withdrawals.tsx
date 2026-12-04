@@ -440,7 +440,7 @@ function blockedReasonText(row: D2Withdrawal, code: string): { why: string; chec
     case "WAITING_BANK_RESULT": return { why: "已交给银行打款，系统在查结果，查到前不能结束。", check: "进度看下方「HDPay 银行打款」。" };
     case "AUTO_REFUND_UNPROVEN": return { why: "打款方已报失败，但找不到钱自动退回的凭证，不能直接结束。", check: "联系值班人员核对这笔的资金凭证。" };
     case "RESERVATION_UNPROVEN": return { why: "这笔冻结的提现金额核对不上，不能退款并结束。", check: "联系值班人员核对这笔的资金凭证。" };
-    default: return { why: "这笔现在不能结束，系统没给出能看懂的原因。", check: "联系值班人员核对，原因码在下方「技术信息」。" };
+    default: return { why: "这笔现在不能结束，系统没给出能看懂的原因。", check: "联系值班人员核对，原始信息在下方「技术信息」。" };
   }
 }
 function actionLabel(action: D2SingleReviewAction) {
@@ -1173,6 +1173,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [detail, setDetail] = useState<D2Withdrawal | null>(null);
   const [bankDetail, setBankDetail] = useState<D2BankPayout | null>(null);
   const [cregisDetail, setCregisDetail] = useState<D2CregisPayout | null>(null);
+  const [channelError, setChannelError] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   /** 单调递增请求号:并发 load 时只有最后一发的响应可以落地,旧响应不许覆盖新筛选结果。 */
@@ -1597,6 +1598,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setDetail(row);
     setBankDetail(null);
     setCregisDetail(null);
+    setChannelError("");
     setDetailLoading(true);
     setDetailError("");
     try {
@@ -1604,11 +1606,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (seq !== detailRequestSeq.current) return null;
       setDetail(latest);
       // 主单回读用于冲突确认。渠道读失败时保留主单，沿用渠道区的不可用状态。
-      const bank = latest.chain === "BANK-VND" ? await fetchD2BankPayout(row.withdrawalNo).catch(() => null) : null;
-      const cregis = isCregisWithdrawal(latest) ? await fetchD2CregisPayout(row.withdrawalNo).catch(() => null) : null;
+      let channelFailure = "";
+      const noteChannel = (cause: unknown) => { channelFailure = displayAdminReadError(cause); return null; };
+      const bank = latest.chain === "BANK-VND" ? await fetchD2BankPayout(row.withdrawalNo).catch(noteChannel) : null;
+      const cregis = isCregisWithdrawal(latest) ? await fetchD2CregisPayout(row.withdrawalNo).catch(noteChannel) : null;
       if (seq !== detailRequestSeq.current) return null;
       setBankDetail(bank);
       setCregisDetail(cregis);
+      setChannelError(channelFailure);
       return latest;
     } catch (cause) {
       if (seq !== detailRequestSeq.current) return null;
@@ -1621,6 +1626,23 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   };
 
   const reopenDetail = async () => { if (detailRef.current) await openDetail(detailRef.current); };
+
+  /** 打款信息区单独重读，不重读主单（ST-35）。 */
+  const reloadChannel = async (row: D2Withdrawal) => {
+    const seq = detailRequestSeq.current;
+    setChannelError("");
+    try {
+      if (row.chain === "BANK-VND") {
+        const bank = await fetchD2BankPayout(row.withdrawalNo);
+        if (seq === detailRequestSeq.current) setBankDetail(bank);
+      } else {
+        const cregis = await fetchD2CregisPayout(row.withdrawalNo);
+        if (seq === detailRequestSeq.current) setCregisDetail(cregis);
+      }
+    } catch (cause) {
+      if (seq === detailRequestSeq.current) setChannelError(displayAdminReadError(cause));
+    }
+  };
 
   const runCregisRecovery = (row: Pick<D2Withdrawal, "withdrawalNo">, providerCid: string, reason: string, operator = OPERATOR()) => sendCommand(
     `cregis-recover|${row.withdrawalNo}`,
@@ -2184,7 +2206,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const refundHold = !shown || !failed ? undefined
     : detailLoading ? "正在加载，加载完再看怎么处理。"
     : detailError ? "最新状态没读到，重试成功后再看怎么处理。"
-    : channelDetailMissing ? "打款信息正在加载或暂时无法获取，加载成功后再处理。"
+    : channelDetailMissing ? (channelError ? "打款信息没读到，重试成功后再看怎么处理。" : "正在加载，加载完再看怎么处理。")
     : pendingNos.has(shown.withdrawalNo) ? pendingChannelRecovery(shown.withdrawalNo)
       ? "有结果未知的操作，先到页面上方查看待确认操作。" : "有结果未知的操作，先到页面上方「查询原操作」。"
     : loading ? "正在加载，加载完再看怎么处理。"
@@ -2516,9 +2538,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                 ? "查到打款单号后点「核对 Cregis 打款单」，不会重新打款。"
                 : "系统会继续跟进打款结果；结果不明时请核对，不要重新放行或退款。"}</Notice>}
             </>}
-          </Facts> : detailLoading ? <BlockState state="loading" title="正在加载打款信息…" />
+          </Facts> : detailLoading || !detailError && !channelError ? <BlockState state="loading" title="正在加载打款信息…" />
             // 读失败按区块失败卡写（ST-34、CP-72）；主单也没读到时重试在抽屉顶部。
-            : <BlockState state="error" title="打款信息加载失败" detail="加载成功后再处理这笔。" onRetry={detailError ? undefined : () => void openDetail(shown)} />}
+            : <BlockState state="error" title="打款信息加载失败" detail={detailError ? "加载成功后再处理这笔。" : channelError} onRetry={detailError ? undefined : () => void reloadChannel(shown)} />}
         </Fold>}
         {shown.chain === "BANK-VND" && <Fold inset title="HDPay 银行打款" icon={Landmark} alert={!detailLoading && (bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
           summary={bankDetail ? (bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : "暂时无法获取"}>
@@ -2535,8 +2557,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               <Fact k="确认时间">{bankEvidenceTime(bankDetail.settlementEvidence.checkedAt)}</Fact>
               {bankDetail.settlementEvidence.status === "refunded" && <Fact k="已退回余额">{`${bankDetail.settlementEvidence.amountUsdt?.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} USDT`}</Fact>}
             </>}
-          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按 HDPay 的打款结果自动结算；银行接单不代表已到账"}</p></> : detailLoading ? <BlockState state="loading" title="正在加载收款账户信息…" />
-            : <BlockState state="error" title="收款账户信息加载失败" detail="加载成功前不能放行。" onRetry={detailError ? undefined : () => void openDetail(shown)} />}
+          </Facts><p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按 HDPay 的打款结果自动结算；银行接单不代表已到账"}</p></> : detailLoading || !detailError && !channelError ? <BlockState state="loading" title="正在加载收款账户信息…" />
+            : <BlockState state="error" title="收款账户信息加载失败" detail={detailError ? "加载成功前不能放行。" : channelError} onRetry={detailError ? undefined : () => void reloadChannel(shown)} />}
         </Fold>}
         <Fold inset title="费用明细" summary={`手续费 ${money(shown.actualFee)}`} icon={Receipt}>
           {/* 先写到账怎么来的，手续费的构成再点开（DT-02）。 */}

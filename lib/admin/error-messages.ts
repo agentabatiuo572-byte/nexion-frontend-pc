@@ -2023,7 +2023,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   WAITING_CREGIS_RESULT: "Cregis 打款结果未定，本次没有结束。请到提现详情查看核对进度。",
   WAITING_BANK_RESULT: "银行打款结果未定，本次没有结束。请到提现详情查看核对进度。",
   AUTO_REFUND_UNPROVEN: "找不到自动退回的凭证，本次没有结束。请联系值班人员核对资金凭证。",
-  RESERVATION_UNPROVEN: "这笔冻结资金和预留记录对不上，本次没有退款。请联系值班人员核对资金凭证。",
+  RESERVATION_UNPROVEN: "这笔冻结的提现金额核对不上，本次没有退款。请联系值班人员核对资金凭证。",
   LARGE_AMOUNT_REQUIRES_SINGLE_MANUAL_REVIEW: "这笔达到提现强审门槛，不能批量放行。请由财务主管打开单笔详情，核对收款地址、风险和覆盖率后处理。",
   HDPAY_PAYOUT_RETURNED: "打款方已退回这笔打款。请核对原单结算和用户退款记录，不要重新放行或重复退款。",
   HDPAY_PAYOUT_FAILED: "打款方报告打款失败。请核对原单结算和用户退款记录，不要重新放行或重复退款。",
