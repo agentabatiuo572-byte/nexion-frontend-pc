@@ -508,12 +508,6 @@ select option:disabled { color: var(--v5-ink-3); }
 .dkpage .kv:last-child { border-bottom: 0; }
 .dkpage .kv .k { color: var(--ink-3); font-size: 12.5px; }
 .dkpage .kv .v { font-weight: 500; font-size: 13px; text-align: right; color: var(--ink-2); }
-/* 改版页弹窗里还用 KV 的地方（E2 新增、编辑任务的确认框）：和 Facts 同一做法，名称列取最长的名称（最宽 112），值紧跟、左对齐成一列；标签弱、值强，不画线（VS-65、VS-73、VS-100）。 */
-.rd-page .rd-modal :has(> .kv) { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: 8px 12px; }
-.rd-page .rd-modal :has(> .kv) > * { grid-column: 1 / -1; }
-.rd-page .rd-modal .kv { display: grid; grid-template-columns: subgrid; padding: 0; border-bottom: 0; }
-.rd-page .rd-modal .kv .k { font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); color: var(--rd-text-3); }
-.rd-page .rd-modal .kv .v { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-text); text-align: left; }
 
 .dkpage .spark { width: 100%; height: 44px; display: block; }
 .dkpage .ph-img { background: repeating-linear-gradient(45deg, var(--surface-2), var(--surface-2) 9px, var(--surface-3) 9px, var(--surface-3) 18px); border: 1px solid var(--border); border-radius: var(--r-sm); display: grid; place-items: center; color: var(--ink-3); font-family: var(--font-jet-mono), monospace; font-size: 11px; }
