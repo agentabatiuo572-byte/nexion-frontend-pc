@@ -54,7 +54,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
   /** 只重读 App 显示的数，不重读主配置。 */
   onRetryAppDisplay: () => void;
   blocked: boolean; ready: RefObject<boolean>; onPending: () => void;
-  onRefresh: () => Promise<H9PublicStatsOverview | undefined>;
+  onRefresh: (fresh?: boolean) => Promise<H9PublicStatsOverview | undefined>;
   /** 保存没得到明确结果时交给页面，写进页面上方的提醒。 */
   onIssue: (cause: unknown, change: string) => void;
 }) {
@@ -133,7 +133,7 @@ export function H9GlobeDisplay({ ctx, data, appDisplay, onRetryAppDisplay, refre
           const result = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
-            const latest = await onRefresh();
+            const latest = await onRefresh(true);
             if (latest?.values.globeDisplay) accept(latest.values.globeDisplay);
           } else {
             onSaved(result);

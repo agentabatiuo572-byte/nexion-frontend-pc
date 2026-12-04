@@ -138,7 +138,7 @@ export interface EViewCtx {
   e2RhythmRevision: number;
   refreshE2Tasks: () => Promise<boolean>;
   refreshE2Tiers: () => Promise<E2OnboardingYieldConfig | undefined>;
-  refreshE2: () => Promise<{ taskCatalogReady: boolean; phone?: E2OnboardingYieldConfig }>;
+  refreshE2: (fresh?: boolean) => Promise<{ taskCatalogReady: boolean; phone?: E2OnboardingYieldConfig }>;
   openAddTask: () => void;
   openEditTask: (t: OpsTask) => void;        // 编辑任务全字段(预填抽屉)
   // E3 生命周期 & Trade-in(配置/指标/tx 监控均走后端 API)
@@ -228,5 +228,5 @@ export interface EViewCtx {
   e6Loading: boolean;
   e6ReadAt?: number;
   e6Error: string | null;
-  refreshE6: () => Promise<boolean>;
+  refreshE6: (fresh?: boolean) => Promise<boolean>;
 }

@@ -106,7 +106,6 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
-  const [reload, setReload] = useState(0);
   const [releasing, setReleasing] = useState(false);
   const [, toast] = useToast();
   const preserveDraft = useRef(false);
@@ -165,12 +164,12 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
     onSuccess: () => {
       const next = afterSave.current;
       afterSave.current = undefined;
-      preserveDraft.current = false; setReleasedFrom(undefined); setConfirm(false); setSaved(true); setLoading(true); setReadUnavailable(true); setReload(n => n + 1); setReason("");
+      preserveDraft.current = false; setReleasedFrom(undefined); setConfirm(false); setSaved(true); setLoading(true); setReadUnavailable(true); void readCurrent(true); setReason("");
       next?.();
     },
     onRefusal: (cause, recovered, payload) => {
       setError(errorText(cause));
-      if (recovered) { preserveDraft.current = true; setDraft(toDraft({ ...payload, version: payload.expectedVersion })); setConfirm(false); setLoading(true); setReadUnavailable(true); setReload(n => n + 1); }
+      if (recovered) { preserveDraft.current = true; setDraft(toDraft({ ...payload, version: payload.expectedVersion })); setConfirm(false); setLoading(true); setReadUnavailable(true); void readCurrent(true); }
       else if (cause instanceof Error && "backendMessage" in cause && cause.backendMessage === "SUPPORT_RULES_VERSION_CONFLICT") {
         setConflict(true); setConfirm(false); void refreshLatest();
       }
@@ -182,13 +181,14 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
 
 
   const reads = useRef<Promise<boolean> | null>(null);
-  const readCurrent = () => joinRead(reads, async () => {
+  const readCurrent = (fresh = false) => joinRead(reads, async isCurrent => {
     if (permission === "agent") return true;
     const actor = actorStamp();
+    const canApply = () => isCurrent() && actor === actorStamp();
     setLoading(true);
     try {
       const value = await supportClient.rules();
-      if (actor !== actorStamp()) return false;
+      if (!canApply()) return false;
       const pending = ruleCommands.list().find(row => row.actorId === adminId);
       setCurrent(value);
       const released = releasedRecord.current;
@@ -198,14 +198,14 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
       setReason(old => pending?.payload.reason ?? (preserveDraft.current ? old : ""));
       return true;
     } catch (cause) {
-      if (actor === actorStamp()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
+      if (canApply()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
       return false;
     } finally {
-      if (actor === actorStamp()) setLoading(false);
+      if (canApply()) setLoading(false);
     }
-  });
+  }, fresh);
   useImperativeHandle(readRef, () => ({ refresh: readCurrent }));
-  useEffect(() => { void readCurrent(); }, [permission, reload, adminId]);
+  useEffect(() => { void readCurrent(); }, [permission, adminId]);
 
   const parsed = useMemo(() => draft ? parseRuleDraft(draft) : null, [draft]);
   const changed = current && parsed ? changedFields(current, parsed) : [];
@@ -338,7 +338,7 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
         {permission === "supervisor" && <Notice tone="neutral">只有超级管理员能改服务规则，你现在只能查看。</Notice>}
         {loading && !current && <BlockState state="loading" title="正在加载服务规则…" />}
         {saved && <Notice tone="ok">已保存。</Notice>}
-        {!loading && (!current || readUnavailable) && <BlockState state="error" title="服务规则加载失败" detail={`${error ? `${error} ` : ""}暂时不能查看和保存。`} onRetry={() => setReload((n) => n + 1)} />}
+        {!loading && (!current || readUnavailable) && <BlockState state="error" title="服务规则加载失败" detail={`${error ? `${error} ` : ""}暂时不能查看和保存。`} onRetry={() => void readCurrent()} />}
         {(error || command.message) && !readUnavailable && !confirm && !conflict && !retry && <Notice tone={isIndeterminateText(command.message || error) ? "warn" : "danger"}>{command.message || error}</Notice>}
         {draft && current && !(readUnavailable && !retry) && <div className="m5-form">
           <Field label="新客户怎么分" help={draft.unboundAssignmentMode === "AUTO_RANDOM"

@@ -72,7 +72,6 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
   // expiresAt = the original record's 24h limit: after it the key may no longer be replayed, only looked up.
-  const [reload, setReload] = useState(0);
   const refused = useRef<{ actor: string; attempted: SupportWelcomeTexts; before?: WelcomeBefore } | undefined>(undefined);
   const [lang, setLang] = useState<SupportWelcomeLanguage>("zh");
   const [releasing, setReleasing] = useState(false);
@@ -157,14 +156,14 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
       const next = afterSave.current;
       afterSave.current = undefined;
       preserveReleasedDraft.current = false;
-      refused.current = undefined; setReleasedFrom(undefined); setConfirm(false); setLoading(true); setReadUnavailable(true); setSaved(true); setReason(""); setReload(n => n + 1);
+      refused.current = undefined; setReleasedFrom(undefined); setConfirm(false); setLoading(true); setReadUnavailable(true); setSaved(true); setReason(""); void readCurrent(true);
       next?.();
     },
     onRefusal: (cause, recovered, payload, before) => {
       setError(errorText(cause));
       if (recovered) {
         refused.current = { actor: actorStamp(), attempted: payload.texts, before };
-        setConfirm(false); setLoading(true); setReadUnavailable(true); setReload(n => n + 1);
+        setConfirm(false); setLoading(true); setReadUnavailable(true); void readCurrent(true);
       }
       else if (cause instanceof Error && "backendMessage" in cause && cause.backendMessage === "SUPPORT_WELCOME_VERSION_CONFLICT") {
         setConflict(true); setConfirm(false); void refreshLatest();
@@ -176,12 +175,13 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
   const retry = pending && !command.submitting ? pending : null;
 
 
-  const readCurrent = () => joinRead(readInFlight, async () => {
+  const readCurrent = (fresh = false) => joinRead(readInFlight, async isCurrent => {
     const actor = actorStamp();
+    const canApply = () => isCurrent() && actor === actorStamp();
     setLoading(true);
     try {
       const { value, required, languageError } = await readSnapshot();
-      if (actor !== actorStamp()) return false;
+      if (!canApply()) return false;
       languageReadOk.current = !languageError;
       const pending = welcomeCommands.list().find(row => row.actorId === adminId);
       const rejected = refused.current?.actor === actor ? refused.current : undefined;
@@ -207,14 +207,14 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
       setReason(old => pending?.payload.reason ?? (preserveReleasedDraft.current ? old : ""));
       return !languageError;
     } catch (cause) {
-      if (actor === actorStamp()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
+      if (canApply()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
       return false;
     } finally {
-      if (actor === actorStamp()) setLoading(false);
+      if (canApply()) setLoading(false);
     }
-  });
+  }, fresh);
   useImperativeHandle(readRef, () => ({ refresh: readCurrent }));
-  useEffect(() => { void readCurrent(); }, [permission, reload, adminId]);
+  useEffect(() => { void readCurrent(); }, [permission, adminId]);
 
   const submittedTexts = draft && mapSingleContentText(draft, requiredLanguages, "submit");
   const problems = submittedTexts ? LANGUAGES.map(({ key }) => textProblem(submittedTexts[key])) : [];
@@ -358,7 +358,7 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
         {loading && !current && <BlockState state="loading" title="正在加载欢迎语…" />}
         {saved && <Notice tone="ok">已保存。之后注册的用户会收到新内容。</Notice>}
         {!loading && (!current || readUnavailable) && <BlockState state="error" title="新用户欢迎语加载失败" detail={`${error ? `${error} ` : ""}暂时不能查看和修改。`}
-          onRetry={loadExpired ? () => void reloadAfterExpiry() : () => setReload((n) => n + 1)}
+          onRetry={loadExpired ? () => void reloadAfterExpiry() : () => void readCurrent()}
           retryLabel={loadExpired ? "加载最新内容" : undefined} retrying={loadExpired && saving} />}
         {(error || command.message) && !readUnavailable && !confirm && !conflict && !retry && <Notice tone={errorTone}>{command.message || error}</Notice>}
         {current && shownTexts && !(readUnavailable && !retry) && <div className="m5-welcome-body">

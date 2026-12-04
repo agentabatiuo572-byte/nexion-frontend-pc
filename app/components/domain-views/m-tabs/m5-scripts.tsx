@@ -101,6 +101,16 @@ function totalPages(total: number, pageSize: number): number {
 function clampPage(page: number, total: number, pageSize: number): number {
   return Math.min(Math.max(1, page), totalPages(total, pageSize));
 }
+function conflictingRosterPage(page: MSupportAgentPage, overview: MSupportAgent[]) {
+  return page.records.some(agent => {
+    const match = overview.find(row => row.adminId === agent.adminId);
+    return match && match.version === agent.version && (
+      match.seatType !== agent.seatType || match.maxConcurrent !== agent.maxConcurrent
+      || match.enabled !== agent.enabled || match.transferable !== agent.transferable || match.busy !== agent.busy
+      || match.tags.length !== agent.tags.length || match.tags.some(tag => !agent.tags.includes(tag))
+    );
+  });
+}
 function pageSlice<T>(rows: T[], page: number, pageSize: number): T[] {
   const start = (clampPage(page, rows.length, pageSize) - 1) * pageSize;
   return rows.slice(start, start + pageSize);
@@ -243,6 +253,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const [agentPageError, setAgentPageError] = useState("");
   const [rosterReading, setRosterReading] = useState(false);
   const [rosterError, setRosterError] = useState("");
+  const [overviewReading, setOverviewReading] = useState(false);
+  const overviewRead = useRef<Promise<MSupportAgent[] | undefined> | null>(null);
   const [scopeError, setScopeError] = useState("");
   const agentRead = useRef<{ forPage: number; promise: Promise<boolean> } | null>(null);
   const requestedAgentPage = useRef(agentPage);
@@ -261,8 +273,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const currentAudience = policyVal("audience", defaultAudience);
   const masterOn = policyVal("enabled", DEFAULT_ADVISOR_POLICY.enabled) === "on";
   const agentPageData = agentSnapshot?.forPage === agentPage ? agentSnapshot.page : null;
-  const rosterBusy = rosterReading || agentPageLoading || ctx.contentLoading;
-  const rosterFailure = rosterError || agentPageError;
+  const rosterBusy = rosterReading || overviewReading || agentPageLoading || ctx.contentLoading;
   const agentTotal = agentPageData?.total ?? supportAgents.length;
   const visibleSupportAgents = useMemo(
     () => agentPageData?.records ?? pageSlice(supportAgents, agentPage, SUPPORT_AGENT_PAGE_SIZE),
@@ -272,6 +283,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const isSuperAdmin = currentRoleKey === "superadmin" || currentRoleKey === "super";
   const hasM1ReadAuthority = isSuperAdmin || Boolean(authorities?.includes("service_m1_read"));
   const agentsListed = pget("I.support.agentsAvailable") === "1" && !rosterError;
+  const rosterFailure = agentPageError || (agentPageData && agentsListed && conflictingRosterPage(agentPageData, supportAgents)
+    ? displayAdminReadError(new Error("M1_SUPPORT_AGENT_PAGE_MALFORMED")) : "");
   const agentPageAvailable = Boolean(agentPageData) && !rosterFailure && hasM1ReadAuthority;
   const rosterWritable = agentPageAvailable && agentsListed && !rosterBusy;
   const hasM5WriteAuthority = isSuperAdmin || Boolean(authorities?.includes("service_m5_write"));
@@ -326,34 +339,46 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const visibleScripts = pageSlice(keptScripts, scriptPage, SCRIPT_PAGE_SIZE);
   const visibleReplyTemplates = pageSlice(keptReplyTemplates, replyTemplatePage, REPLY_TEMPLATE_PAGE_SIZE);
 
-  const readTemplates = () => joinRead(templateRead, async () => {
+  const readTemplates = (fresh = false) => joinRead(templateRead, async isCurrent => {
     if (!authorities?.includes("service_m5_read")) return true;
+    const canApply = () => isCurrent() && sameActor();
     setNeedsRead(true);
     setTemplateReading(true);
     try {
-      await ctx.refreshTemplates();
-      if (!sameActor()) return false;
+      await ctx.refreshTemplates(canApply);
+      if (!canApply()) return false;
       setNeedsRead(false);
       setTemplateError("");
       return true;
     } catch (cause) {
-      if (sameActor()) setTemplateError(displayAdminReadError(cause));
+      if (canApply()) setTemplateError(displayAdminReadError(cause));
       return false;
     } finally {
-      if (sameActor()) setTemplateReading(false);
+      if (canApply()) setTemplateReading(false);
     }
-  });
+  }, fresh);
 
-  const readAgentPage = (pageNum: number): Promise<boolean> => {
-    if (agentRead.current?.forPage === pageNum) return agentRead.current.promise;
+  const readAgentPage = (pageNum: number, overview = agentsListed ? supportAgents : undefined, fresh = false): Promise<boolean> => {
+    if (!fresh && agentRead.current?.forPage === pageNum) return agentRead.current.promise;
     setAgentPageLoading(true);
     setAgentPageError("");
-    const request = fetchMSupportAgentsPage(pageNum, SUPPORT_AGENT_PAGE_SIZE)
-      .then(page => {
-        if (!isCurrent()) return false;
-        setAgentSnapshot({ forPage: pageNum, page });
-        return true;
-      })
+    const request = (async () => {
+      let page = await fetchMSupportAgentsPage(pageNum, SUPPORT_AGENT_PAGE_SIZE);
+      while (isCurrent()) {
+        const effectivePage = clampPage(page.pageNum, page.total, SUPPORT_AGENT_PAGE_SIZE);
+        if (effectivePage === page.pageNum) {
+          if (overview && conflictingRosterPage(page, overview)) throw new Error("M1_SUPPORT_AGENT_PAGE_MALFORMED");
+          setAgentSnapshot({ forPage: effectivePage, page });
+          if (effectivePage !== pageNum) {
+            requestedAgentPage.current = effectivePage;
+            setAgentPage(effectivePage);
+          }
+          return true;
+        }
+        page = await fetchMSupportAgentsPage(effectivePage, SUPPORT_AGENT_PAGE_SIZE);
+      }
+      return false;
+    })()
       .catch(cause => {
         if (isCurrent()) setAgentPageError(displayAdminReadError(cause));
         return false;
@@ -364,24 +389,39 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           if (sameActor()) setAgentPageLoading(false);
         }
       });
-    const isCurrent = () => sameActor() && requestedAgentPage.current === pageNum && agentRead.current?.promise === request;
+    function isCurrent() {
+      return sameActor() && requestedAgentPage.current === pageNum && agentRead.current?.promise === request;
+    }
     agentRead.current = { forPage: pageNum, promise: request };
     return request;
   };
 
-  const readRoster = () => joinRead(rosterRead, async () => {
+  const readRosterOverview = (fresh = false) => joinRead(overviewRead, async isCurrent => {
+    const canApply = () => isCurrent() && sameActor();
+    setOverviewReading(true);
+    try {
+      const overview = await ctx.refreshM5Roster(fresh, canApply);
+      if (!canApply()) return;
+      setRosterError("");
+      return overview;
+    } catch (cause) {
+      if (canApply()) setRosterError(displayAdminReadError(cause));
+    } finally {
+      if (canApply()) setOverviewReading(false);
+    }
+  }, fresh);
+  const readRoster = (fresh = false) => joinRead(rosterRead, async isCurrent => {
     if (!hasM1ReadAuthority || (!showSeatProfiles && !showSeatOperations)) return true;
     setRosterReading(true);
     try {
-      const [overview, scope] = await Promise.allSettled([ctx.refreshM5Roster(), readScope()]);
-      if (!sameActor()) return false;
-      setRosterError(overview.status === "rejected" ? displayAdminReadError(overview.reason) : "");
-      const pageReady = await readAgentPage(requestedAgentPage.current);
-      return pageReady && overview.status === "fulfilled" && scope.status === "fulfilled" && scope.value;
+      const [overview, scope] = await Promise.all([readRosterOverview(fresh), readScope()]);
+      if (!isCurrent() || !sameActor()) return false;
+      const pageReady = await readAgentPage(requestedAgentPage.current, overview ?? [], fresh);
+      return isCurrent() && pageReady && Boolean(overview) && scope;
     } finally {
-      if (sameActor()) setRosterReading(false);
+      if (isCurrent() && sameActor()) setRosterReading(false);
     }
-  });
+  }, fresh);
   useImperativeHandle(readRef, () => ({
     refresh: async () => {
       const [templates, roster] = await Promise.all([readTemplates(), readRoster()]);
@@ -410,7 +450,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       mCommands.forget(record.fingerprint, record.commandKey); syncPending();
       owner.original = undefined;
       closeOwner();
-      const read = await (command.profile ? readRoster() : readTemplates());
+      const read = await (command.profile ? readRoster(true) : readTemplates(true));
       if (!read) toast("操作已成功，最新状态暂时读不到。", "warn");
       else if (!command.profile) toast(command.successMessage);
       return true;
@@ -420,7 +460,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         mCommands.forget(record.fingerprint, record.commandKey); syncPending();
         owner.original = undefined;
         if (recovered) closeOwner();
-        await (command.profile ? readRoster() : readTemplates());
+        await (command.profile ? readRoster(true) : readTemplates(true));
         toast(displayAdminError(error), "error");
         throw new Error(displayAdminError(error));
       }
@@ -477,10 +517,6 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     if (hasM1ReadAuthority && hasData && (showSeatProfiles || showSeatOperations)
       && agentSnapshot?.forPage !== agentPage && !rosterRead.current) void readAgentPage(agentPage);
   }, [agentPage, hasM1ReadAuthority, actorStamp, hasData, showSeatProfiles, showSeatOperations]);
-  useEffect(() => {
-    if (agentPageAvailable && !rosterBusy) setAgentPage(page => clampPage(page, agentTotal, SUPPORT_AGENT_PAGE_SIZE));
-  }, [agentPageAvailable, agentTotal, rosterBusy]);
-
   const profileVersionConflict = formatAdminApiError("SUPPORT_AGENT_PROFILE_VERSION_CONFLICT", "SUPPORT_AGENT_PROFILE_VERSION_CONFLICT");
   const checkedProfile = (adminId: number) => {
     const current = agentPageData?.records.find(agent => agent.adminId === adminId);
@@ -768,6 +804,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     ? <BlockState state="denied" title="当前账号没有客服名册权限" detail="话术与模板照常能维护。" />
     : <>
       {scopeError && <Notice tone="warn" action={<Button size="sm" onClick={() => void readScope()}>重试核对</Button>}>客服查看范围暂时没读到，管理入口先不显示。{scopeError}</Notice>}
+      {rosterError && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{rosterError}</Notice>}
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
       <Panel flush icon={Headset} tone="role-3" title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
         explain="列出你能管的客服，每页 5 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。">
@@ -782,7 +819,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           </tr></thead>
           <tbody>
             {!agentPageData && !rosterFailure && (rosterBusy || hasData) ? <TableLoading columns={rosterColumns} rows={SUPPORT_AGENT_PAGE_SIZE} />
-              : rosterFailure ? <TableMessage columns={rosterColumns} role="alert">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void (rosterError ? readRoster() : readAgentPage(agentPage))}>重新加载客服</Button></TableMessage>
+              : rosterFailure ? <TableMessage columns={rosterColumns} role="alert">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void readAgentPage(agentPage)}>重新加载客服</Button></TableMessage>
                 : !agentPageAvailable ? <TableMessage columns={rosterColumns} role="status">客服名册暂时不可用，读到后再列出。</TableMessage>
                   : agentTotal === 0 ? <TableMessage columns={rosterColumns} role="status">还没有客服。先在平台管理员里给账号分配客服角色。</TableMessage>
                     : visibleSupportAgents.map((agent) => {
@@ -922,7 +959,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       : <BlockState state="error" title="会话类别和推送设置加载失败" detail={templateError || "暂时不能修改。"} onRetry={() => void readTemplates()} />)}
     <Panel icon={MessagesSquare} tone="role-3" title="会话类别"
       explain="用户在 App 客服入口能新建哪几类会话。这里只管专属客服会话；Nova 智能问答已在 App 下线。停用全部客服能力到全局运营开关。">
-      <ConfigList label="会话类别">
+      {templateSnapshot && <ConfigList label="会话类别">
         {categories.length === 0 ? <BlockState state="empty" title="没有可管理的会话类别" /> : categories.map((c) => {
           const managed = c.type === "ai";
           const on = catEnabled(c);
@@ -933,11 +970,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
               : on ? <StatusTag tone="ok" icon={CheckCircle2}>已启用</StatusTag> : <StatusTag tone="done" icon={CircleOff}>已停用</StatusTag>}
             action={!managed && canManageM5Operations ? (describedBy) => <Button size="sm" aria-describedby={describedBy} data-proof={`session-cat-toggle-${c.type}`} variant={on ? "danger-outline" : "secondary"} disabled={!sessionTemplatesAvailable || writePending || blocked(CAT_KEY(c.type))} onClick={() => toggleCat(c)}>{on ? "停用" : "启用"}</Button> : undefined} />;
         })}
-      </ConfigList>
+      </ConfigList>}
     </Panel>
     <Panel icon={Megaphone} tone="role-other" title={<span className="m5-title-tag">主动推送<StatusTag tone="neutral" icon={CircleOff}>目前不生效</StatusTag></span>}
       explain="专属客服主动给用户发消息的参数。这项功能还没上线：参数能保存，但不会给任何用户推送，也不能启用。和客服的「同时接待上限」不是一回事。">
-      <ConfigList label="主动推送">
+      {templateSnapshot && <ConfigList label="主动推送">
         <ConfigRow name="总开关" what="主动推送开不开" when="现在只能停用" value={<StatusTag tone="done" icon={CircleOff}>{masterOn ? "已启用（未推送）" : "已停用"}</StatusTag>}
           action={canManageM5Operations ? (describedBy) => <Button size="sm" aria-describedby={describedBy} data-proof="session-policy-enabled" disabled={!sessionTemplatesAvailable || writePending || (!masterOn && !ADVISOR_AUTOPUSH_EXECUTOR_AVAILABLE)}
             disabledReason={sessionTemplatesAvailable && !masterOn && !ADVISOR_AUTOPUSH_EXECUTOR_AVAILABLE ? "主动推送还没上线，现在不能启用" : undefined} onClick={toggleAdvisorPush}>{masterOn ? "停用" : "启用"}</Button> : undefined} />
@@ -947,7 +984,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         <ConfigRow name="受众" what="主动推送发给哪类用户；是整体的，不是某一条话术的" when="保存后立即记下；主动推送上线前不会推送"
           value={templateSnapshot ? audienceOptions.length > 0 ? currentAudience || "—" : "没有可选的受众" : "—"}
           action={canManageM5Operations ? (describedBy) => <Button size="sm" aria-describedby={describedBy} data-proof="session-policy-audience" disabled={!sessionTemplatesAvailable || writePending || audienceOptions.length === 0 || blocked(POLICY_KEY("audience"))} onClick={editAudience}>调整</Button> : undefined} />
-      </ConfigList>
+      </ConfigList>}
     </Panel>
   </>;
 

@@ -101,8 +101,8 @@ export function PhoneTasksSection({ ctx }: { ctx: EViewCtx }) {
     return () => { poolGeneration.current += 1; };
   }, [ctx.e2RhythmRevision, refreshRhythm]);
   useEffect(() => {
-    if (!ctx.e2TaskCatalogReady && (!confirm || !m.locked(confirm.scope))) setConfirm(null);
-  }, [ctx.e2TaskCatalogReady]);
+    if (!ready && confirm && !m.locked(confirm.scope)) setConfirm(null);
+  }, [ready, confirm, m.locked]);
   useEffect(()=>{if(!m.busy&&m.locked(task ? "task:" + task.id : "task:create"))setForm(null);},[m.pending,m.legacy,m.busy,task]);
   const open = (current: OpsTask | null, saved?: Partial<typeof initialTask>) => {
     setTask(current); setFormError("");
@@ -226,6 +226,7 @@ export function PhoneTasksSection({ ctx }: { ctx: EViewCtx }) {
         const original=m.pending.find(r=>r.scope===confirm.scope);
         if(original) await m.send(original,true);
         else {
+          if (!ready) return;
           const def=findHighOp(confirm.op)!;
           try {
             await m.proposal(confirm.scope,"tasks",{action:confirm.action,obj:confirm.name,beforeValue:confirm.before,afterValue:confirm.after,type:confirm.amplifies?"fund":def.type,amplifies:confirm.amplifies,reason,sourceDomain:"E6",command:def.buildCommand(confirm.params),target:confirm.target});
@@ -237,7 +238,7 @@ export function PhoneTasksSection({ ctx }: { ctx: EViewCtx }) {
             return;
           }
         }
-        setConfirm(null);setForm(null);ctx.toast("已提交，等待审批后执行");await ctx.refreshE2();
+        setConfirm(null);setForm(null);ctx.toast("已提交，等待审批后执行");await ctx.refreshE2(true);
       }}/>}
   </>;
 }
@@ -278,7 +279,7 @@ export function PhoneTiersSection({ctx}:{ctx:EViewCtx}) {
           if(before&&compareE6Decimal(value,text(before,edit.field))<0||after&&compareE6Decimal(value,text(after,edit.field))>0)throw new Error("五档同币种收益须非递减，请核对相邻档位。");
           const def=findHighOp("e2_phone_tier")!,params={tier:edit.tier.tier,expectedRevision:edit.tier.revision,[edit.field]:value};
           await m.proposal(scope,"tiers",{action:`调整手机 T${edit.tier.tier} 每日收益（${currency}）`,obj:`T${edit.tier.tier}`,beforeValue:`${text(edit.tier,edit.field)} ${currency}/天`,afterValue:`${value} ${currency}/天`,type:def.type,amplifies:compareE6Decimal(value,text(edit.tier,edit.field))>0,reason,sourceDomain:"E2",command:def.buildCommand(params),target:def.buildTarget(params)});
-        }setEdit(null);ctx.toast("已提交，等待审批后执行");await ctx.refreshE2();
+        }setEdit(null);ctx.toast("已提交，等待审批后执行");await ctx.refreshE2(true);
       }}/>}
   </>;
 }

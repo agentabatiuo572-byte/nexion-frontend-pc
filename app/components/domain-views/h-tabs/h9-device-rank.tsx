@@ -32,7 +32,7 @@ const tierDrafts = (config: DeviceRankConfig): DeviceRankTierDraft[] => config.t
 const tierText = (tier: DeviceRankConfig["tiers"][number]) => `${tier.sharePct}% · ${count(tier.minTops)}–${count(tier.maxTops)} TOPS`;
 
 export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh }: {
-  ctx: HCtx; onData: (snapshot: RankSnapshot) => void; onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor & { reload: () => Promise<void> }>;
+  ctx: HCtx; onData: (snapshot: RankSnapshot) => void; onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor & { reload: (preserveDraft?: boolean) => Promise<void> }>;
   requestRefresh: (dirty: boolean, run: () => void) => void;
 }) {
   const canWrite = ctx.can("growth_h9_write");
@@ -47,8 +47,11 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
   const [loading, setLoading] = useState(true);
   const [readAt, setReadAt] = useState<number>();
   const rankRead = useRef<Promise<void> | null>(null);
+  const currentData = useRef(data);
+  currentData.current = data;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
   const [conflict, setConflict] = useState(false);
   /** 上次保存失败按哪种写：只决定提醒的位置和颜色。 */
   const [issue, setIssue] = useState<{ kind: SaveIssueKind; change: string; at: number } | null>(null);
@@ -56,7 +59,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
     setData(next); setEnabled(next.enabled); setRows(tierDrafts(next)); setError(""); setConflict(false); setIssue(null);
     onData({ state: "ready", config: next });
   };
-  const load = useCallback(() => joinRead(rankRead, async () => {
+  const load = useCallback((preserveDraft = false, fresh = false) => joinRead(rankRead, async isCurrent => {
     ready.current = false;
     ctx.openActionConfirm(null);
     setLoading(true);
@@ -64,27 +67,44 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
     if (original) {
       try {
         const receipt = await queryH9Command("rank", original);
+        if (!isCurrent()) return;
         setOutcomes(all => ({ ...all, [original.commandKey]: { receipt } }));
         if (eCommandSettled(receipt)) ctx.toast(settledText({ status: receipt!.originalStatus }), "success");
       } catch (cause) {
+        if (!isCurrent()) return;
         setOutcomes(all => ({ ...all, [original.commandKey]: { error: displayAdminError(cause) } }));
       }
       syncPending();
     }
     try {
-      accept(await fetchDeviceRankConfig());
+      const next = await fetchDeviceRankConfig();
+      if (!isCurrent()) return;
+      setReadError("");
+      const baseline = currentData.current;
+      if (preserveDraft && baseline) {
+        if (next.version !== baseline.version) {
+          setConflict(true);
+          setIssue({ kind: "conflict", change: "", at: Date.now() });
+        }
+        onData({ state: "ready", config: next });
+      } else accept(next);
       setReadAt(Date.now());
     }
-    catch (cause) { setData(null); setError(displayAdminReadError(cause)); onData({ state: "failed" }); }
-    finally { setLoading(false); }
+    catch (cause) {
+      if (!isCurrent()) return;
+      if (!preserveDraft) setData(null);
+      setReadError(displayAdminReadError(cause));
+      onData({ state: "failed" });
+    }
+    finally { if (isCurrent()) setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), []);
+  }, fresh), []);
   useEffect(() => { syncPending(); void load(); }, [load]);
-  ready.current = !!data && !loading && !saving && !conflict && !pending;
+  ready.current = !!data && !loading && !saving && !readError && !conflict && !pending;
   const tiers = rows.map((row) => ({ name: row.name.trim(), sharePct: h9DraftNumber(row.sharePct), minTops: h9DraftNumber(row.minTops), maxTops: h9DraftNumber(row.maxTops) }));
   const validation = deviceRankConfigError(enabled, tiers);
   const dirty = !!data && (enabled !== data.enabled || JSON.stringify(tiers) !== JSON.stringify(data.tiers));
-  const locked = !canWrite || !data || loading || saving || conflict || !!pending;
+  const locked = !canWrite || !data || loading || saving || !!readError || conflict || !!pending;
   const change = (index: number, key: keyof DeviceRankTierDraft, value: string) => setRows((current) => current.map((row, i) => i === index ? { ...row, [key]: value } : row));
   const save = (afterSaved?: PageDeparture) => {
     const departure = departureAfterSave(afterSaved);
@@ -140,7 +160,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
           ready.current = false;
           setSaving(true);
           const saved = await updateDeviceRankConfig(command, recovering);
-          if (recovering) { ctx.openActionConfirm(null); await load(); }
+          if (recovering) { ctx.openActionConfirm(null); await load(false, true); }
           else accept(saved);
           ctx.toast(`设备预估排名已保存 · 版本 v${saved.version}`, "success");
           departure.complete();
@@ -164,7 +184,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
 
   const shareTotal = tiers.reduce((sum, tier) => sum + (Number.isFinite(tier.sharePct) ? Math.round(tier.sharePct * 100) : 0), 0) / 100;
   const shareGap = Number((100 - shareTotal).toFixed(2));
-  const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : loading ? "正在加载最新数据，读完再保存" : saving ? undefined : conflict ? issue?.kind === "conflict" ? "排名设置已被别人改过，先刷新这一块" : "这次保存没得到确定结果，先刷新这一块" : !dirty ? "没有改动" : validation || undefined;
+  const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : loading ? "正在加载最新数据，读完再保存" : readError || (saving ? undefined : conflict ? issue?.kind === "conflict" ? "排名设置已被别人改过，先刷新这一块" : "这次保存没得到确定结果，先刷新这一块" : !dirty ? "没有改动" : validation || undefined);
   useEffect(() => { onDirty(canWrite && dirty); }, [canWrite, dirty, onDirty]);
   useImperativeHandle(leaveEditor, () => ({
     save,
@@ -196,7 +216,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
         try {
           const saved = await updateDeviceRankConfig(record, true);
           ctx.openActionConfirm(null);
-          await load();
+          await load(false, true);
           ctx.toast(`设备预估排名已保存 · 版本 v${saved.version}`, "success");
         } catch (cause) {
           if (!pendingH9Command("rank")) { ctx.openActionConfirm(null); await load(); }
@@ -236,15 +256,15 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
         if (eCommandSettled(receipt)) {
           ctx.toast(settledText({ status: receipt!.originalStatus }), "success");
           ctx.openActionConfirm(null);
-          await load();
+          await load(false, true);
         } else ctx.toast(CLOSURE_KEPT_TEXT, "warn");
       }} />}
     <Panel title="设备预估排名" icon={Trophy} tone="role-4" sub={data ? `排名设置 v${data.version} · 单独保存` : undefined}
       actions={<span className="rd-toolbar"><E6ReadTime at={readAt} /><E6RefreshButton loading={loading} disabled={saving} onClick={refreshBlock} /></span>}
       explain="独立的一套设置：自己的版本、自己保存，不受本页其他块影响。App 用首页数字增长的在线设备数和这里的档位估一个排名；这不是真实榜单，不影响收益和奖励。">
       {loading && !data && <BlockState state="loading" title="设备预估排名正在加载…" />}
-      {!loading && !data && <BlockState state="error" title="设备预估排名加载失败" detail={`${error} 这一块看不到也改不了，其余五块不受影响。`} onRetry={() => void load()} />}
-      {data && <>
+      {!loading && readError && <BlockState state="error" title="设备预估排名加载失败" detail={`${readError} 这一块看不到也改不了，其余五块不受影响。`} onRetry={refreshBlock} />}
+      {data && !readError && <>
         <AppPreview where="App 首页 · 网络脉搏" explain="App 拿系统记录的手机算力和这些档位比，估一个名次（参考，不是真实榜单）。在线设备不在 1–10,000,000 台之间时显示「暂不可用」；没有手机算力时显示「未排名」。">
           <div className="h9-rank-state">
             <StatusTag tone={data.enabled ? "ok" : "neutral"}>{data.enabled ? "已开启" : "已关闭"}</StatusTag>

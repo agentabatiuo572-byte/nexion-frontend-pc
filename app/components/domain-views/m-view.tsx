@@ -226,12 +226,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     }
   }, [authEpoch, tab]);
 
-  const refreshM5Roster = useCallback(async () => {
-    const roster = await readSupportRoster();
-    if (currentAuthEpoch.current !== authEpoch) return;
-    setMData(previous => ({
-      ...(previous ?? initialMContentData()), ...roster, supportAgentsAvailable: true, supportAgentsError: "none",
-    }));
+  const refreshM5Roster = useCallback(async (fresh: boolean, isCurrent: () => boolean) => {
+    const roster = await readSupportRoster(fresh);
+    if (isCurrent() && currentAuthEpoch.current === authEpoch) {
+      setMData(previous => ({
+        ...(previous ?? initialMContentData()), ...roster, supportAgentsAvailable: true, supportAgentsError: "none",
+      }));
+    }
+    return roster.supportAgents;
   }, [authEpoch]);
 
   const refreshKnowledge = useCallback(async () => {
@@ -240,9 +242,9 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     return next.faqs;
   }, [authEpoch]);
 
-  const refreshTemplates = useCallback(async () => {
+  const refreshTemplates = useCallback(async (isCurrent: () => boolean = () => true) => {
     const next = await readSupportTemplates();
-    if (currentAuthEpoch.current === authEpoch) {
+    if (isCurrent() && currentAuthEpoch.current === authEpoch) {
       setMData(previous => previous || tab === "M5" ? { ...(previous ?? initialMContentData()), ...next } : previous);
     }
   }, [authEpoch, tab]);

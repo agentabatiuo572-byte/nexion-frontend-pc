@@ -306,45 +306,50 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   }, [canMutateE2, canMutateE2Tasks]);
 
   const e2TaskRead = useRef<Promise<boolean> | null>(null);
-  const refreshE2Tasks = useCallback(() => joinRead(e2TaskRead, async () => {
+  const refreshE2Tasks = useCallback((fresh = false) => joinRead(e2TaskRead, async isCurrent => {
     if (!canReadE2) return false;
     setE2TaskLoading(true);
     try {
-      setTasks(await fetchE2Tasks());
+      const next = await fetchE2Tasks();
+      if (!isCurrent()) return false;
+      setTasks(next);
       setE2TaskCatalogReady(true);
       setE2TasksReadAt(Date.now());
       return true;
     } catch {
+      if (!isCurrent()) return false;
       setTasks([]);
       setE2TaskCatalogReady(false);
       return false;
     } finally {
-      setE2TaskLoading(false);
+      if (isCurrent()) setE2TaskLoading(false);
     }
-  }), [canReadE2]);
+  }, fresh), [canReadE2]);
 
   const e2TierRead = useRef<Promise<Awaited<ReturnType<typeof fetchE2PhoneTiers>> | undefined> | null>(null);
-  const refreshE2Tiers = useCallback(() => joinRead(e2TierRead, async () => {
+  const refreshE2Tiers = useCallback((fresh = false) => joinRead(e2TierRead, async isCurrent => {
     if (!canReadE2) return;
     setE2Loading(true);
     setE2Error(null);
     try {
       const phone = await fetchE2PhoneTiers();
+      if (!isCurrent()) return;
       setPhoneTiers(phone.tiers);
       setYieldComparisons(phone.comparisons);
       setE2TiersReadAt(Date.now());
       return phone;
     } catch (error) {
+      if (!isCurrent()) return;
       setPhoneTiers([]);
       setYieldComparisons([]);
       setE2Error(displayAdminReadError(error));
     } finally {
-      setE2Loading(false);
+      if (isCurrent()) setE2Loading(false);
     }
-  }), [canReadE2]);
+  }, fresh), [canReadE2]);
 
-  const refreshE2 = useCallback(async () => {
-    const [taskCatalogReady, phone] = await Promise.all([refreshE2Tasks(), refreshE2Tiers()]);
+  const refreshE2 = useCallback(async (fresh = false) => {
+    const [taskCatalogReady, phone] = await Promise.all([refreshE2Tasks(fresh), refreshE2Tiers(fresh)]);
     reloadE2Rhythm(value => value + 1);
     return { taskCatalogReady, phone };
   }, [refreshE2Tasks, refreshE2Tiers]);
@@ -860,21 +865,24 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const [e6ReadAt, setE6ReadAt] = useState<number>();
   const [e6Error, setE6Error] = useState<string | null>(null);
   const e6Read = useRef<Promise<boolean> | null>(null);
-  const refreshE6 = useCallback(() => joinRead(e6Read, async () => {
+  const refreshE6 = useCallback((fresh = false) => joinRead(e6Read, async isCurrent => {
     setE6Loading(true);
     setE6Error(null);
     try {
-      setE6Config(await fetchE6ComputeConfig());
+      const next = await fetchE6ComputeConfig();
+      if (!isCurrent()) return false;
+      setE6Config(next);
       setE6ReadAt(Date.now());
       return true;
     } catch (error) {
+      if (!isCurrent()) return false;
       setE6Error(displayAdminReadError(error));
       setE6Config(null);
       return false;
     } finally {
-      setE6Loading(false);
+      if (isCurrent()) setE6Loading(false);
     }
-  }), []);
+  }, fresh), []);
   useEffect(() => { if (tab === "E6" && canReadE6) void refreshE6(); }, [tab, canReadE6, refreshE6]);
 
   // ── 抽屉本地态 ──
