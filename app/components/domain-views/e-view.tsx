@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSearchParams } from "next/navigation";
 import { Btn, Chip, Drawer, KV, OperationConfirmModal, useToast, usePendingReplayDeadline } from "./design-kit";
 import { RdPage, ReleaseModal } from "@/app/components/rd";
+import { joinRead } from "@/lib/admin/join-read";
 import { businessClock } from "@/lib/admin/business-time";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -304,7 +305,8 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     });
   }, [canMutateE2, canMutateE2Tasks]);
 
-  const refreshE2Tasks = useCallback(async () => {
+  const e2TaskRead = useRef<Promise<boolean> | null>(null);
+  const refreshE2Tasks = useCallback(() => joinRead(e2TaskRead, async () => {
     if (!canReadE2) return false;
     setE2TaskLoading(true);
     try {
@@ -319,9 +321,10 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     } finally {
       setE2TaskLoading(false);
     }
-  }, [canReadE2]);
+  }), [canReadE2]);
 
-  const refreshE2Tiers = useCallback(async () => {
+  const e2TierRead = useRef<Promise<Awaited<ReturnType<typeof fetchE2PhoneTiers>> | undefined> | null>(null);
+  const refreshE2Tiers = useCallback(() => joinRead(e2TierRead, async () => {
     if (!canReadE2) return;
     setE2Loading(true);
     setE2Error(null);
@@ -338,7 +341,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     } finally {
       setE2Loading(false);
     }
-  }, [canReadE2]);
+  }), [canReadE2]);
 
   const refreshE2 = useCallback(async () => {
     const [taskCatalogReady, phone] = await Promise.all([refreshE2Tasks(), refreshE2Tiers()]);
@@ -805,7 +808,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const currentE5ListQuery = useRef(e5ListQuery);
   currentE5ListQuery.current = e5ListQuery;
   const e5ListSeq = useRef(0);
-  const [e5PhoneRead, setE5PhoneRead] = useState<{ query: typeof e5ListQuery; at: number }>();
+  const [e5PhoneRead, setE5PhoneRead] = useState<{ query: typeof e5ListQuery; at: number; usable: boolean }>();
   const refreshE5 = useCallback(async () => {
     const query = currentE5ListQuery.current;
     const seq = ++e5ListSeq.current;
@@ -818,12 +821,13 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     ]);
     if (seq !== e5ListSeq.current || query !== currentE5ListQuery.current) return false;
     if (deviceResult.status === "fulfilled") {
-      if (tab === "E6") setE5PhoneRead({ query, at: Date.now() });
+      if (tab === "E6") setE5PhoneRead({ query, at: Date.now(), usable: true });
       setE5Devices(deviceResult.value.records);
       setE5Total(deviceResult.value.total);
       setE5Page(deviceResult.value.pageNum);
       setE5PageSizeState(deviceResult.value.pageSize);
     } else {
+      if (tab === "E6") setE5PhoneRead(previous => previous?.query === query ? { ...previous, usable: false } : previous);
       setE5Devices([]);
       setE5Total(0);
       setE5DeviceError(`${tab === "E6" ? "手机列表" : "设备列表"}：${eReadError(deviceResult.reason)}`);
@@ -855,7 +859,8 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const [e6Loading, setE6Loading] = useState(false);
   const [e6ReadAt, setE6ReadAt] = useState<number>();
   const [e6Error, setE6Error] = useState<string | null>(null);
-  const refreshE6 = useCallback(async () => {
+  const e6Read = useRef<Promise<boolean> | null>(null);
+  const refreshE6 = useCallback(() => joinRead(e6Read, async () => {
     setE6Loading(true);
     setE6Error(null);
     try {
@@ -869,7 +874,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     } finally {
       setE6Loading(false);
     }
-  }, []);
+  }), []);
   useEffect(() => { if (tab === "E6" && canReadE6) void refreshE6(); }, [tab, canReadE6, refreshE6]);
 
   // ── 抽屉本地态 ──
@@ -933,6 +938,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     e5Devices, e5Overview, e5Loading, e5DeviceError, e5OverviewError, e5Page, e5PageSize, e5Total,
     e5Keyword, e5StateFilter, e5SourceFilter, e5ProductFilter, setE5Keyword, setE5StateFilter, setE5SourceFilter, setE5ProductFilter,
     setE5Page, setE5PageSize, refreshE5, e5PhoneReadAt: e5PhoneRead?.query === e5ListQuery ? e5PhoneRead.at : undefined,
+    e5PhoneSnapshotReady: e5PhoneRead?.query === e5ListQuery && e5PhoneRead.usable,
     canReadE6, canWriteE6, canToggleE6, e6Config, e6Loading, e6Error, e6ReadAt, refreshE6,
   };
 

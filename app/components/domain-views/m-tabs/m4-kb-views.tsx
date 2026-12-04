@@ -118,13 +118,14 @@ function Translations({ faq }: { faq: M4Faq }) {
   );
 }
 
-export function M4FaqDrawer({ faq, author, nav, busy, canWrite, onClose, onEdit, onStatus, onDelete }: {
+export function M4FaqDrawer({ faq, author, nav, busy, canWrite, writeDisabled, onClose, onEdit, onStatus, onDelete }: {
   faq: M4Faq | null;
   /** 当前这一版的修改人：undefined 后端没给，null 查不到。 */
   author?: string | null;
   nav?: DrawerNav;
   busy: boolean;
   canWrite: boolean;
+  writeDisabled: boolean;
   onClose: () => void;
   onEdit: () => void;
   onStatus: () => void;
@@ -133,11 +134,14 @@ export function M4FaqDrawer({ faq, author, nav, busy, canWrite, onClose, onEdit,
   if (!faq) return <Drawer open={false} onClose={onClose} title="问答详情">{null}</Drawer>;
   const published = faq.status === "published";
   return (
-    <Drawer open onClose={onClose} title="问答详情" sub={<span data-mono="">{faq.id}</span>} icon={BookOpenText} tone="role-2" busy={busy} nav={nav}
+    <Drawer open onClose={onClose} title="问答详情" sub={<span data-mono="">{faq.id}</span>} icon={BookOpenText} tone="role-2" busy={busy} nav={nav} onPointerDownOutside={event => {
+      const target = event.detail.originalEvent.target;
+      if (target instanceof Element && target.closest("#m4-header-refresh")) event.preventDefault();
+    }}
       footer={canWrite ? <Decision
-        danger={<Button variant="danger-outline" icon={<Trash2 size={14} aria-hidden />} disabled={busy} onClick={onDelete}>删除</Button>}
-        others={<Button icon={published ? <Archive size={14} aria-hidden /> : <Upload size={14} aria-hidden />} disabled={busy} onClick={onStatus}>{published ? "下架" : "发布"}</Button>}
-        primary={<Button variant="primary" icon={<Pencil size={14} aria-hidden />} disabled={busy} onClick={onEdit}>编辑</Button>} /> : undefined}>
+        danger={<Button variant="danger-outline" icon={<Trash2 size={14} aria-hidden />} disabled={busy || writeDisabled} onClick={onDelete}>删除</Button>}
+        others={<Button icon={published ? <Archive size={14} aria-hidden /> : <Upload size={14} aria-hidden />} disabled={busy || writeDisabled} onClick={onStatus}>{published ? "下架" : "发布"}</Button>}
+        primary={<Button variant="primary" icon={<Pencil size={14} aria-hidden />} disabled={busy || writeDisabled} onClick={onEdit}>编辑</Button>} /> : undefined}>
       <JudgmentPoints rows={[
         { label: "状态", value: <FaqStatusTag status={faq.status} /> },
         { label: "给谁看", value: `${surfaceName(faq.surface)} · ${languageName(faq.language)}` },

@@ -1626,7 +1626,7 @@ function fetchSharedM1SupportAgentOverview(): Promise<SupportAgentOverview> {
   return promise;
 }
 
-function initialMContentData(): MContentData {
+export function initialMContentData(): MContentData {
   return {
     tickets: [],
     conversations: [],
@@ -1766,6 +1766,17 @@ export async function readSupportKnowledge() {
   return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
 }
 
+function adaptSupportRoster(overview: SupportAgentOverview) {
+  return {
+    supportAgents: overview.agents!.map(adaptSupportAgent),
+    advisorAssignments: overview.advisorAssignments!.map(adaptAdvisorAssignment),
+  };
+}
+
+export async function readSupportRoster() {
+  return adaptSupportRoster(await fetchSharedM1SupportAgentOverview());
+}
+
 export async function readSupportTemplates() {
   const templates = requireSessionTemplateOverview(await apiRequest<unknown>("/session-templates/overview"));
   const scripts = templates.scripts!.map(adaptScript);
@@ -1791,7 +1802,7 @@ export async function readSupportTemplates() {
       };
 }
 
-export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string, m5Only = false): Promise<MContentData> {
+export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string): Promise<MContentData> {
   const mContentSessionKey = currentMContentSessionKey();
   let snapshot = initialMContentData();
   const authorities = useAdminAuth.getState().session?.authorities ?? [];
@@ -1807,7 +1818,6 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const ticketsTask = Promise.resolve();
 
   const conversationsTask = (async () => {
-    if (m5Only) return;
     if (!authorities.includes("service_m3_read")) {
       publish({ conversations: [], conversationsAvailable: false, transferTargets: [] });
       return;
@@ -1836,15 +1846,14 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     // The M3 transfer dialog depends only on the validated support-agent
     // overview.  Start the unrelated load-config read concurrently, but never
     // make a usable transfer target wait for it to settle.
-    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" || m5Only ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
+    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
     const agentResult: PromiseSettledResult<SupportAgentOverview> = await fetchSharedM1SupportAgentOverview()
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
     const overview = agentResult.status === "fulfilled" ? agentResult.value : null;
-    const supportAgents = overview ? overview.agents!.map(adaptSupportAgent) : [];
-    const advisorAssignments = overview ? overview.advisorAssignments!.map(adaptAdvisorAssignment) : [];
+    const { supportAgents, advisorAssignments } = overview ? adaptSupportRoster(overview) : { supportAgents: [], advisorAssignments: [] };
     const transferTargets = overview ? [...overview.transferTargets!] : [];
     const supportAgentsAvailable = overview !== null;
     const supportAgentsError = agentResult.status === "rejected"
@@ -1892,7 +1901,6 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const m2CandidatesTask = Promise.resolve();
 
   const knowledgeTask = (async () => {
-    if (m5Only) return;
     if (!authorities.includes("service_m4_read")) {
       publish({ faqs: [], sla: [], knowledgeAvailable: false });
       return;
@@ -1925,7 +1933,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   })();
 
   const m3RuntimeTask = (async () => {
-    if (m5Only || !authorities.includes("service_m3_read")) return;
+    if (!authorities.includes("service_m3_read")) return;
     try {
       const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets");
       if (authorities.includes("service_m5_read")) {

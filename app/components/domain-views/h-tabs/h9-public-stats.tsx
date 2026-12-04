@@ -57,6 +57,7 @@ import { TechInfo, receiptFact, receiptOf } from "../recovery-panel";
 import { DIRECT_RECOVERY_INTRO, CLOSURE_KEPT_TEXT } from "../direct-recovery-copy";
 import { useSearchParams } from "next/navigation";
 import { businessStamp, businessZone, businessClock } from "@/lib/admin/business-time";
+import { joinRead } from "@/lib/admin/join-read";
 
 type ScalarKey = H9FieldDef["key"];
 type ScalarDrafts = Record<ScalarKey, string>;
@@ -187,16 +188,15 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const [refreshingPage, setRefreshingPage] = useState(false);
   /** App 此刻实际显示的数（5f8f1053 app-display），跟着每次主配置读取重读；读不到不拿设定值冒充。 */
   const [appDisplay, setAppDisplay] = useState<AppDisplayRead>({ state: "loading" });
-  /** 只重读 App 显示的数，不重读主配置（ST-35）。 */
-  const [appAttempt, rereadApp] = useReducer(n => n + 1, 0);
-  useEffect(() => {
-    if (!readAt) return;
-    const controller = new AbortController();
+  const appRead = useRef<Promise<void> | null>(null);
+  const rereadApp = useCallback(() => joinRead(appRead, async () => {
     setAppDisplay({ state: "loading" });
-    fetchH9AppDisplay(controller.signal).then((value) => { if (!controller.signal.aborted) setAppDisplay({ state: "ready", data: value }); })
-      .catch((cause) => { if (!controller.signal.aborted) setAppDisplay({ state: "error", message: displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")) }); });
-    return () => controller.abort();
-  }, [readAt, appAttempt]);
+    try {
+      setAppDisplay({ state: "ready", data: await fetchH9AppDisplay() });
+    } catch (cause) {
+      setAppDisplay({ state: "error", message: displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")) });
+    }
+  }), []);
   const appData = appDisplay.state === "ready" ? appDisplay.data : null;
   /** 正式环境是 App 首页同一来源的进行中作业数；测试环境是任务目录的种类数，不是正在跑的任务。 */
   const jobsName = appData?.sourceEnvironment === "SANDBOX" ? "任务种类数" : "进行中作业数";
@@ -207,7 +207,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const setDrafts = (update: (current: ScalarDrafts) => ScalarDrafts) => setEditor(current => current ? { ...current, drafts: update(current.drafts) } : current);
   const setBands = (update: BandDraft[] | ((current: BandDraft[]) => BandDraft[])) => setEditor(current => current ? { ...current, bands: typeof update === "function" ? update(current.bands) : update } : current);
 
-  const load = useCallback(async (scope?: H9Module) => {
+  const mainRead = useRef<Promise<H9PublicStatsOverview | undefined> | null>(null);
+  const load = useCallback((scope?: H9Module, readSampleOnFailure = false) => joinRead(mainRead, async () => {
     ready.current = false;
     setLoading(true);
     ctx.openActionConfirm(null);
@@ -229,14 +230,16 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
       setError(null);
       setSaveError(null);
       setReadAt(Date.now());
+      await rereadApp();
       return next;
     } catch (cause) {
       // 运营面只出中文:解析错 / 网络错的机器码都过一遍共享错误字典。
       setError(displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")));
+      if (readSampleOnFailure) await rereadApp();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }), [rereadApp]);
 
   useEffect(() => { syncPending(); void load(); }, [load]);
   ready.current = !!data && !loading && !error && !saving && !pending && saveError?.kind !== "conflict";
@@ -318,7 +321,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   });
   const refreshPage = () => requestPageRefresh(() => {
     setRefreshingPage(true);
-    void Promise.all([load(), rankEditor.current?.reload()]).finally(() => setRefreshingPage(false));
+    void Promise.allSettled([load(undefined, true), rankEditor.current?.reload()]).finally(() => setRefreshingPage(false));
   });
 
   /** 影响预览:同一组公式分别代入「当前值」与「保存后」,让运营直接看到差在哪。 */
@@ -506,6 +509,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
             setData(saved);
             setEditor(current => reconcileH9Editor(current, saved.values, H9_FIELDS.map(field => field.key), MODULE_KEYS[module], module === "history"));
             setReadAt(Date.now());
+            void rereadApp();
           }
           setSaveError(null);
           ctx.toast(`${label}已保存，主配置 v${saved.version}`, "success");
@@ -934,6 +938,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     <div hidden={module !== "globe"} {...ids.panel("globe")}>
       <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onDirty={setGlobeDirty} leaveEditor={globeEditor} requestRefresh={(dirty, run) => requestModuleRefresh("globe", dirty, run)} onSaved={next => {
         setData(next); setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key))); setSaveError(null); setReadAt(Date.now());
+        void rereadApp();
       }} onRefresh={() => load("globe")} />
     </div>
     {rankPanel}

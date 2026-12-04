@@ -9,10 +9,11 @@ export function E6ReadTime({ at }: { at?: number }) {
   </span>;
 }
 
-export function E6RefreshButton({ loading, disabled, onClick }: {
+export function E6RefreshButton({ id, loading, disabled, onClick }: {
+  id?: string;
   loading: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
-  return <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={disabled} onClick={onClick}>刷新</Button>;
+  return <Button id={id} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={disabled} onClick={onClick}>刷新</Button>;
 }

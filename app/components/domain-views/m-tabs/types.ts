@@ -23,8 +23,7 @@ export type MCtx = {
   refreshConversations: (options?: { manualRetry?: true }) => Promise<void>;
   refreshConversation: (no: string, receipt?: unknown) => void;
   refreshContent: () => Promise<void>;
-  /** M5 recovery needs a fresh authoritative snapshot before another edit. */
-  refreshM5Content?: () => Promise<void>;
+  refreshM5Roster: () => Promise<void>;
   /** A full content load is running; availability flags are not final yet. */
   contentLoading: boolean;
   /** Re-reads only the knowledge base. A full refresh rebuilds the open conversation and would close the picker. */
@@ -57,3 +56,6 @@ export type MCtx = {
   actionConfirm?: import("../k-tabs/types").ActionConfirmReq | null;
   openConfirm: (req: import("../k-tabs/types").ConfirmReq) => void;
 };
+
+/** One M5 block can complete its own validated read independently. */
+export type M5ReadHandle = { refresh: () => Promise<boolean> };

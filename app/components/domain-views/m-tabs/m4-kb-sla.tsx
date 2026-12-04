@@ -156,13 +156,14 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
   const canWriteM4 = Boolean(authorities?.includes("service_m4_write"));
   // Undefined is the initial loading state. Writes stay fail-closed until the
   // strict M4 response validator explicitly publishes a successful "1".
-  const knowledgeAvailable = pget("I.support.knowledgeAvailable") === "1" && !needsRead;
+  const knowledgeAvailable = pget("I.support.knowledgeAvailable") === "1" && knowledgeRead.kind !== "failed";
   const faqs = useMemo(() => parseParamArray<SupportFaq>(pget(FAQ_KEY), []), [ctx.params, pget]);
   // 当前版本的修改人：没有这项（旧后端）是 undefined，查不到是 null，不补成别人。
   const faqAuthors = useMemo(() => { const raw = pget("I.support.faqLastModifiedBy"); return raw ? JSON.parse(raw) as Record<string, string | null> : null; }, [ctx.params, pget]);
   const authorOf = (id: string) => faqAuthors ? faqAuthors[id] ?? null : undefined;
   const versionLine = (f: SupportFaq) => authorOf(f.id) === undefined ? `第 ${f.version} 版` : `第 ${f.version} 版 · ${authorOf(f.id) ?? "修改人未记录"}`;
-  const canEdit = canWriteM4 && knowledgeAvailable && !ctx.contentLoading;
+  const showWriteActions = canWriteM4 && knowledgeAvailable;
+  const canEdit = showWriteActions && !needsRead && !ctx.contentLoading;
 
   const [showAddFaq, setShowAddFaq] = useState(false);
   const [editFaq, setEditFaq] = useState<SupportFaq | null>(null);
@@ -184,7 +185,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
   const liveDialog = useRef({ recovery, deleteRequest: ctx.actionConfirm });
   liveDialog.current = { recovery, deleteRequest: ctx.actionConfirm };
   useLayoutEffect(() => () => { liveDialog.current = { recovery: null, deleteRequest: null }; }, []);
-  const factsAvailable = knowledgeAvailable && !ctx.contentLoading;
+  const factsAvailable = knowledgeAvailable && !needsRead && !ctx.contentLoading;
   const liveKnowledge = useRef({ available: factsAvailable, faqs, canEdit, needsRead });
   liveKnowledge.current = { available: factsAvailable, faqs, canEdit, needsRead };
   const deleteDialog = deleteConfirmation.current;
@@ -757,7 +758,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
     hasPrev: currentIndex > 0,
     hasNext: currentIndex < pagedFaqs.length - 1,
   } : undefined;
-  const tableColumns = canEdit ? 7 : 6;
+  const tableColumns = showWriteActions ? 7 : 6;
   const refresh = () => edit.attempt(() => { void readCurrent(); }, "refresh");
 
   return edit.provide(
@@ -765,9 +766,9 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
       <PageHeader pageId="M4" title={title} summary={summary}
         meta={<span className="rd-toolbar">
           <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || knowledgeRead.kind === "reading"} disabled={writePending} onClick={refresh}>刷新</Button>
+          <Button id="m4-header-refresh" variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || knowledgeRead.kind === "reading"} disabled={writePending} onClick={refresh}>刷新</Button>
         </span>}
-        actions={canEdit && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabled={writePending || blocked()} onClick={openCreate}>新建问答</Button>}
+        actions={showWriteActions && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabled={!canEdit || writePending || blocked()} onClick={openCreate}>新建问答</Button>}
         readOnly={knowledgeAvailable && !canWriteM4 ? "你只能查看；改问答要有对应权限的同事办。" : undefined}
         guideExtra={knowledgeAvailable && !canWriteM4 ? <p>新建、编辑、发布、下架和删除问答需要知识库编辑权限，请找有权限的同事。</p> : undefined} />
 
@@ -858,7 +859,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
             <Th className="m4-col-state">状态</Th>
             <Th className="m4-col-sort" align="right">排序</Th>
             <Th className="m4-col-upd">最近更新</Th>
-            {canEdit && <Th sticky="end">操作</Th>}
+            {showWriteActions && <Th sticky="end">操作</Th>}
           </tr></thead>
           <tbody>
             {loading ? <TableLoading columns={tableColumns} rows={FAQ_PAGE_SIZE} />
@@ -873,13 +874,13 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
                         <Td><FaqStatusTag status={f.status} /></Td>
                         <Td align="right"><Cell num main={f.sortOrder} /></Td>
                         <Td><Cell num main={<ListTime value={f.updatedAtRaw} />} sub={versionLine(f)} title={authorOf(f.id) === undefined ? undefined : versionLine(f)} /></Td>
-                        {canEdit && <Td sticky="end" data-fit="">
+                        {showWriteActions && <Td sticky="end" data-fit="">
                           <span className="m4-row-actions">
-                            <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} disabled={writePending || blocked(f.id)} onClick={() => openEdit(f)}>编辑</Button>
+                            <Button size="sm" variant="ghost" icon={<Pencil size={14} aria-hidden />} disabled={!canEdit || writePending || blocked(f.id)} onClick={() => openEdit(f)}>编辑</Button>
                             {f.status === "draft"
-                              ? <Button size="sm" data-proof="support-faq-publish" icon={<Upload size={14} aria-hidden />} disabled={writePending || blocked(f.id)} onClick={() => openStatus(f)}>发布</Button>
-                              : <Button size="sm" data-proof="support-faq-unpublish" icon={<Archive size={14} aria-hidden />} disabled={writePending || blocked(f.id)} onClick={() => openStatus(f)}>下架</Button>}
-                            <MoreMenu label={`更多操作：${f.question}`} disabled={writePending || blocked(f.id)} items={[{ key: "delete", label: <><Trash2 size={14} aria-hidden /> 删除</>, danger: true, onSelect: () => requestDeleteFaq(f) }]} />
+                              ? <Button size="sm" data-proof="support-faq-publish" icon={<Upload size={14} aria-hidden />} disabled={!canEdit || writePending || blocked(f.id)} onClick={() => openStatus(f)}>发布</Button>
+                              : <Button size="sm" data-proof="support-faq-unpublish" icon={<Archive size={14} aria-hidden />} disabled={!canEdit || writePending || blocked(f.id)} onClick={() => openStatus(f)}>下架</Button>}
+                            <MoreMenu label={`更多操作：${f.question}`} disabled={!canEdit || writePending || blocked(f.id)} items={[{ key: "delete", label: <><Trash2 size={14} aria-hidden /> 删除</>, danger: true, onSelect: () => requestDeleteFaq(f) }]} />
                           </span>
                         </Td>}
                       </Tr>
@@ -889,7 +890,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
         {knowledgeAvailable && filteredFaqs.length > 0 && <Pager label="问答列表" total={filteredFaqs.length} page={currentPage} pageSize={pageSize} sizes={[5, 10, 20, 50]} onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />}
       </Panel>
 
-      <M4FaqDrawer faq={current} author={current ? authorOf(current.id) : undefined} nav={drawerNav} busy={writePending} canWrite={canEdit && !blocked(current?.id)}
+      <M4FaqDrawer faq={current} author={current ? authorOf(current.id) : undefined} nav={drawerNav} busy={writePending} canWrite={showWriteActions && !blocked(current?.id)} writeDisabled={!canEdit}
         onClose={() => setOpenId(null)} onEdit={() => current && openEdit(current)} onStatus={() => current && openStatus(current)} onDelete={() => current && requestDeleteFaq(current)} />
 
       {statusTarget && !releasing && <M4StatusConfirm faq={statusTarget} returnFocus={() => returnToFaq(dialogOpener.current, statusTarget.id)} busy={writePending || Boolean(activeRecovery?.state?.busy)} disabled={activeRecovery ? Boolean(activeRecovery.blockedReason || activeRecovery.state?.replayBlock) : Boolean(statusBlock)}

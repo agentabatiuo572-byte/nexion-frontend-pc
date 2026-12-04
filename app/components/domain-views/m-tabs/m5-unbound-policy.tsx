@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { supportUnboundPolicyClient, type SupportUnboundPolicy, type SupportUnboundPolicyUpdate } from "@/lib/admin/m-support-client";
 import { createPendingMutationStore } from "@/lib/admin/pending-mutation-store";
@@ -14,6 +14,9 @@ import { M5PendingWrites, type M5PolicySummary } from "./m5-views";
 import type { MSupportPermission } from "./m5-service-rules";
 import { useH4EditGuard, useH4Editor } from "../h-tabs/h4-edit-guard";
 
+import { joinRead } from "@/lib/admin/join-read";
+import type { M5ReadHandle } from "./types";
+
 const policyCommands = createPendingMutationStore<M5ManagementRecord<SupportUnboundPolicyUpdate, SupportUnboundPolicy>>({
   storageKey: "nexion-m5-unbound-policy-v1", retainExpiredRecords: true,
   isValidRecord: row => isM5ManagementPayload("policy", row.payload) && (row.before === undefined || isM5ManagementPayload("policy", row.before, true)),
@@ -23,7 +26,7 @@ const draftOf = (row: Pick<SupportUnboundPolicy, "alertMinutes" | "fallbackMinut
 });
 
 /** D-3 / M-18: how long an unassigned inquiry may wait, and which group receives customers no one routed. */
-export function M5UnboundPolicy({ permission, onSummary, pageRefresh = 0 }: { permission: MSupportPermission; onSummary?: (summary: M5PolicySummary) => void; pageRefresh?: number }) {
+export function M5UnboundPolicy({ permission, onSummary, readRef }: { permission: MSupportPermission; onSummary?: (summary: M5PolicySummary) => void; readRef: Ref<M5ReadHandle> }) {
   const session = useAdminAuth(state => state.session);
   const [policy, setPolicy] = useState<SupportUnboundPolicy | null>(null);
   const [groups, setGroups] = useState<SupportGroupDirectory[]>([]);
@@ -65,18 +68,34 @@ export function M5UnboundPolicy({ permission, onSummary, pageRefresh = 0 }: { pe
   const { busy: saving, pending } = command;
   const denied = pending?.denied === true;
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(""); setLoading(true);
-    Promise.all([supportUnboundPolicyClient.read(controller.signal), supportGroupClient.groups(controller.signal).catch(() => null)]).then(([row, list]) => {
-      if (controller.signal.aborted) return;
-      setPolicy(row); setGroupsFailed(list === null); setGroups((list ?? []).filter((group) => group.status === "ENABLED"));
-      if (awaitingSavedRead.current) { setSavedVersion(row.version); awaitingSavedRead.current = false; }
-      if (!preserveDraft.current) setDraft(draftOf(row));
-    }).catch((cause) => { if (!controller.signal.aborted) { setPolicy(null); setError(displayAdminReadError(cause)); } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [reload, pageRefresh]);
+  const reads = useRef<Promise<boolean> | null>(null);
+  const readCurrent = () => joinRead(reads, async () => {
+    const epoch = useAdminAuth.getState().authEpoch;
+    setError("");
+    setLoading(true);
+    const [policyResult, groupsResult] = await Promise.allSettled([
+      supportUnboundPolicyClient.read(), supportGroupClient.groups(),
+    ]);
+    if (epoch !== useAdminAuth.getState().authEpoch) return false;
+    setLoading(false);
+    setGroupsFailed(groupsResult.status === "rejected");
+    setGroups(groupsResult.status === "fulfilled" ? groupsResult.value.filter(group => group.status === "ENABLED") : []);
+    if (policyResult.status === "rejected") {
+      setPolicy(null);
+      setError(displayAdminReadError(policyResult.reason));
+      return false;
+    }
+    const row = policyResult.value;
+    setPolicy(row);
+    if (awaitingSavedRead.current) {
+      setSavedVersion(row.version);
+      awaitingSavedRead.current = false;
+    }
+    if (!preserveDraft.current) setDraft(draftOf(row));
+    return groupsResult.status === "fulfilled";
+  });
+  useImperativeHandle(readRef, () => ({ refresh: readCurrent }));
+  useEffect(() => { void readCurrent(); }, [reload, session?.adminId]);
 
   const alert = Number(draft.alert), fallback = Number(draft.fallback);
   const valid = Number.isInteger(alert) && Number.isInteger(fallback) && alert >= 1 && alert <= 120 && fallback > alert && fallback <= 1440;
@@ -114,8 +133,8 @@ export function M5UnboundPolicy({ permission, onSummary, pageRefresh = 0 }: { pe
   }
 
   useEffect(() => {
-    onSummary?.({ state: policy ? "ready" : loading ? "loading" : "failed", alert: policy?.alertMinutes, fallback: policy?.fallbackMinutes, groupId: policy?.defaultGroupId ?? null, groupName: policy?.defaultGroupName ?? null, pending: Boolean(pending) });
-  }, [onSummary, policy, loading, pending]);
+    onSummary?.({ state: policy ? "ready" : loading ? "loading" : "failed", groupsReady: !loading && !groupsFailed, alert: policy?.alertMinutes, fallback: policy?.fallbackMinutes, groupId: policy?.defaultGroupId ?? null, groupName: policy?.defaultGroupName ?? null, pending: Boolean(pending) });
+  }, [onSummary, policy, loading, groupsFailed, pending]);
   useEffect(() => { if (pending && !saving) closeConfirm(); }, [pending, saving]);
   // 只显示用：每个框自己的问题写在框下；能不能保存仍只看 valid（逻辑不变）。
   const alertProblem = draft.alert.trim() === "" || !Number.isInteger(alert) || alert < 1 || alert > 120 ? "要填 1–120 的整数" : "";

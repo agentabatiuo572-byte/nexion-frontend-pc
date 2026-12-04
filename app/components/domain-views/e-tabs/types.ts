@@ -201,6 +201,7 @@ export interface EViewCtx {
   e5Overview: E5Overview | null;
   e5Loading: boolean;
   e5PhoneReadAt?: number;
+  e5PhoneSnapshotReady?: boolean;
   /** 设备库存这一面自己的失败态:表体只以它为准,不被概览的故障连坐(zentao #44)。 */
   e5DeviceError: string | null;
   /** 概览面的失败态;单独呈现,不隐藏设备行。 */

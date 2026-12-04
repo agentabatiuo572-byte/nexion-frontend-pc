@@ -5,7 +5,7 @@
  * 档位表一行一档，占比带比例条，合计是不是 100% 写在表尾。
  */
 import { useCallback, useEffect, useImperativeHandle, useReducer, useRef, useState, type Ref } from "react";
-import { Plus, RefreshCw, Trophy } from "lucide-react";
+import { Plus, Trophy } from "lucide-react";
 import { BlockState, Button, Change, Explain, Fact, Input, Notice, NumberInput, Panel, RatioBar, Segments, StatusTag, Table, TableMessage, Td, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { fetchDeviceRankConfig, prepareDeviceRankConfig, updateDeviceRankConfig } from "@/lib/admin/device-rank-client";
 import { deviceRankConfigError, type DeviceRankConfig, type DeviceRankTierDraft } from "@/lib/admin/device-rank-config";
@@ -19,6 +19,8 @@ import { DIRECT_RECOVERY_INTRO, CLOSURE_KEPT_TEXT } from "../direct-recovery-cop
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { h9DraftNumber } from "@/lib/admin/h9-validation";
 import { departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
+import { joinRead } from "@/lib/admin/join-read";
+import { E6ReadTime, E6RefreshButton } from "../e-tabs/e6-section-refresh";
 import type { HCtx } from "./types";
 import type { RankSnapshot } from "./h9-overview";
 import { AppPreview, ConfirmFacts, H9RecoveryNotice, h9Status, ModuleToolbar, count, saveIssueKind, type H9ModuleEditor, type SaveIssueKind } from "./h9-parts";
@@ -43,6 +45,8 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
   const [enabled, setEnabled] = useState(false);
   const [rows, setRows] = useState<DeviceRankTierDraft[]>([]);
   const [loading, setLoading] = useState(true);
+  const [readAt, setReadAt] = useState<number>();
+  const rankRead = useRef<Promise<void> | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
@@ -52,7 +56,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
     setData(next); setEnabled(next.enabled); setRows(tierDrafts(next)); setError(""); setConflict(false); setIssue(null);
     onData({ state: "ready", config: next });
   };
-  const load = useCallback(async () => {
+  const load = useCallback(() => joinRead(rankRead, async () => {
     ready.current = false;
     ctx.openActionConfirm(null);
     setLoading(true);
@@ -67,11 +71,14 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
       }
       syncPending();
     }
-    try { accept(await fetchDeviceRankConfig()); }
+    try {
+      accept(await fetchDeviceRankConfig());
+      setReadAt(Date.now());
+    }
     catch (cause) { setData(null); setError(displayAdminReadError(cause)); onData({ state: "failed" }); }
     finally { setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }), []);
   useEffect(() => { syncPending(); void load(); }, [load]);
   ready.current = !!data && !loading && !saving && !conflict && !pending;
   const tiers = rows.map((row) => ({ name: row.name.trim(), sharePct: h9DraftNumber(row.sharePct), minTops: h9DraftNumber(row.minTops), maxTops: h9DraftNumber(row.maxTops) }));
@@ -167,7 +174,6 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
   }));
   const note = loading ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : validation ? validation : "有改动，还没保存";
   const refreshBlock = () => requestRefresh(dirty, () => void load());
-  const refresh = <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || saving} onClick={refreshBlock}>刷新这一块</Button>;
 
   const recover = (record: H9Command) => {
     const original = record.original;
@@ -234,6 +240,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
         } else ctx.toast(CLOSURE_KEPT_TEXT, "warn");
       }} />}
     <Panel title="设备预估排名" icon={Trophy} tone="role-4" sub={data ? `排名设置 v${data.version} · 单独保存` : undefined}
+      actions={<span className="rd-toolbar"><E6ReadTime at={readAt} /><E6RefreshButton loading={loading} disabled={saving} onClick={refreshBlock} /></span>}
       explain="独立的一套设置：自己的版本、自己保存，不受本页其他块影响。App 用首页数字增长的在线设备数和这里的档位估一个排名；这不是真实榜单，不影响收益和奖励。">
       {loading && !data && <BlockState state="loading" title="设备预估排名正在加载…" />}
       {!loading && !data && <BlockState state="error" title="设备预估排名加载失败" detail={`${error} 这一块看不到也改不了，其余五块不受影响。`} onRetry={() => void load()} />}
@@ -279,7 +286,6 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
         <p className="h9-band-rule">最多 20 档，名称 1–60 字；占比最多两位小数、合计 100%；算力 0–1,000,000,000 TOPS，<span className="rd-keep">最多六位小数，最低不大于最高。</span></p>
       </>}
       <ModuleToolbar note={note} tone={dirty && validation ? "warn" : undefined}>
-        {refresh}
         {canWrite && data && <>
           <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={rows.length >= 20 ? "最多 20 档" : undefined} disabled={locked} onClick={() => setRows((current) => [...current, { name: "", sharePct: "", minTops: "", maxTops: "" }])}>添加档位</Button>
           <Button size="sm" disabled={locked || !dirty} onClick={() => data && accept(data)}>放弃改动</Button>

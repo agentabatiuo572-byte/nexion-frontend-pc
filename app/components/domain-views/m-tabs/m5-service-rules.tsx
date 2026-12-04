@@ -1,7 +1,7 @@
 "use client";
 
 import { useReach } from "@/lib/nav/use-reach";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, type Ref, useMemo, useRef, useState } from "react";
 import { Route, Save, Tags } from "lucide-react";
 import { BlockState, Button, DiffList, Fact, Facts, Field, KeepText, Modal, Notice, NumberInput, Panel, Segments, StatusTag, Textarea } from "@/app/components/rd";
 import { supportClient, m5ManagementClient, SupportClientError, type SupportRules } from "../../../../lib/admin/m-support-client";
@@ -19,6 +19,8 @@ import { MAuditLink, mFocusTarget, MReleaseModal } from "./m-release";
 import { useToast } from "../design-kit";
 import { useMOperationReason } from "./m-operation-reason";
 import { useH4EditGuard, useH4Editor } from "../h-tabs/h4-edit-guard";
+import { joinRead } from "@/lib/admin/join-read";
+import type { M5ReadHandle } from "./types";
 
 export type MSupportPermission = "superadmin" | "supervisor" | "agent";
 type RuleDraft = { dormantDays: string; maintenanceDays: string; activityWindowDays: string; inheritanceMode: SupportRules["inheritanceMode"]; maxInheritanceDepth: string; unboundAssignmentMode?: SupportRules["unboundAssignmentMode"] };
@@ -87,7 +89,7 @@ const errorText = displayAdminError;
 /** OP-153：过了 24 小时，查不到原操作并读到最新规则才解除。 */
 const EXPIRED_LINE = "已超过 24 小时，不能再重试。再查询一次：查不到、并读到最新规则，这条记录就解除。";
 
-export function M5ServiceRules({ permission, onSummary, pageRefresh = 0 }: { pageRefresh?: number; permission: MSupportPermission; onSummary?: (summary: M5RulesSummary) => void }) {
+export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Ref<M5ReadHandle>; permission: MSupportPermission; onSummary?: (summary: M5RulesSummary) => void }) {
   const reach = useReach();
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authorities = useAdminAuth((state) => state.session?.authorities);
@@ -179,12 +181,14 @@ export function M5ServiceRules({ permission, onSummary, pageRefresh = 0 }: { pag
   const retry = pending && !command.submitting ? pending : null;
 
 
-  useEffect(() => {
-    if (permission === "agent") return;
-    const controller = new AbortController();
+  const reads = useRef<Promise<boolean> | null>(null);
+  const readCurrent = () => joinRead(reads, async () => {
+    if (permission === "agent") return true;
+    const actor = actorStamp();
     setLoading(true);
-    supportClient.rules(controller.signal).then((value) => {
-      if (controller.signal.aborted) return;
+    try {
+      const value = await supportClient.rules();
+      if (actor !== actorStamp()) return false;
       const pending = ruleCommands.list().find(row => row.actorId === adminId);
       setCurrent(value);
       const released = releasedRecord.current;
@@ -192,10 +196,16 @@ export function M5ServiceRules({ permission, onSummary, pageRefresh = 0 }: { pag
       else setDraft(old => pending ? toDraft({ ...value, ...pending.payload }) : preserveDraft.current && old ? old : toDraft(value));
       setError(""); setLatest(null); setReadUnavailable(false); setConflict(false);
       setReason(old => pending?.payload.reason ?? (preserveDraft.current ? old : ""));
-    }).catch((cause: unknown) => { if (!controller.signal.aborted) { setReadUnavailable(true); setError(displayAdminReadError(cause)); } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [permission, reload, adminId, pageRefresh]);
+      return true;
+    } catch (cause) {
+      if (actor === actorStamp()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
+      return false;
+    } finally {
+      if (actor === actorStamp()) setLoading(false);
+    }
+  });
+  useImperativeHandle(readRef, () => ({ refresh: readCurrent }));
+  useEffect(() => { void readCurrent(); }, [permission, reload, adminId]);
 
   const parsed = useMemo(() => draft ? parseRuleDraft(draft) : null, [draft]);
   const changed = current && parsed ? changedFields(current, parsed) : [];
