@@ -187,12 +187,12 @@ function othersPricing(before: BuyDevice[], latest: BuyDevice[], mine: ReadonlyM
     const matched = item.selectable ? groups.filter((group) => edited.includes(group) && !pending.includes(group)) : [];
     const notes = matched.map((group) => (
       <Notice key={`matched-${item.productNo}:${group}`} tone="neutral">
-        <KeepText text={`${productName(item)} 的${GROUP_NAME[group]}已被改成 ${groupAfter(current, group, defaults, true).full}，和你要改的一样`} />
+        <KeepText text={`${productName(item)} 的${GROUP_NAME[group]}已被改成 ${groupAfter(current, group, defaults).full}，和你要改的一样`} />
       </Notice>
     ));
     if (kept.length) notes.push(
       <Notice key={item.productNo} tone="neutral" title={noChanges ? `${productName(item)} 刚被别人改过` : `${productName(item)} 刚被别人改过，保存时保留`}>
-        <span className="h2-others-note">{kept.map((group) => <span key={group}>{GROUP_NAME[group]}改为 {groupAfter(current, group, defaults, true).full}</span>)}</span>
+        <span className="h2-others-note">{kept.map((group) => <span key={group}>{GROUP_NAME[group]}改为 {groupAfter(current, group, defaults).full}</span>)}</span>
       </Notice>
     );
     return notes;
@@ -407,7 +407,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     const pricingRows: DiffRow[] = pricing ? repriced.flatMap((item) => {
       const groups = changedGroups(now(item), wanted(item));
       return groups.map((group, index) => {
-        const after = groupAfter(wanted(item), group, pricing, true);
+        const after = groupAfter(wanted(item), group, pricing);
         const was = prior?.[item.productNo];
         const others = was && changedGroups(was, now(item)).includes(group);
         // 别人改之前「跟随默认」时，当时的默认值读不到：只写跟随默认，不代入现在的默认值。
@@ -416,22 +416,22 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         const subs = [after.sub, target].filter(Boolean);
         return {
           key: `${item.productNo}:${group}`, label: <span className="h2-diff-label"><span><span>{label(item)}</span><span><span className="h2-diff-sep"> · </span>{GROUP_NAME[group]}</span></span></span>,
-          before: keepUnits(groupBefore(now(item), group, pricing, true)), after: keepUnits(after.value),
+          before: keepUnits(groupBefore(now(item), group, pricing)), after: keepUnits(after.value),
           // 数字和单位不拆到两行：只改这一句的显示，存下的文字不变。
-          note: others ? `别人刚把它从 ${wasText} 改成 ${groupBefore(now(item), group, pricing, true)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
+          note: others ? `别人刚把它从 ${wasText} 改成 ${groupBefore(now(item), group, pricing)}；确认后改为${/^\d/.test(after.value) ? " " : ""}${after.value}`.replace(/ USDT/g, "\u00A0USDT") : undefined,
           sub: subs.length ? <>{subs.map((line, at) => <span key={at} className="h2-diff-line">{line}</span>)}</> : undefined,
         };
       });
     }) : [];
     const rows: DiffRow[] = [
-      ...added.map((item) => ({ key: item.productNo, label: label(item), before: "不在清单", after: "新增", sub: pricing ? keepUnits(`优惠：${pricingLine(wanted(item), pricing, true)}`) : undefined })),
+      ...added.map((item) => ({ key: item.productNo, label: label(item), before: "不在清单", after: "新增", sub: pricing ? keepUnits(`优惠：${pricingLine(wanted(item), pricing)}`) : undefined })),
       ...removed.map((item) => item.appState === "hidden"
         ? { key: item.productNo, label: label(item), before: "在清单 · App 不显示", after: "移除", note: "移除后，重新上架也要手动再添加", sub: removedSub(item) }
         : { key: item.productNo, label: label(item), before: item.appState === "soldOut" ? "在清单 · 售罄" : "在清单", after: "移除", note: "之后不能再用试用抵扣金买它（正在试用它的用户除外）", sub: removedSub(item) }),
       ...pricingRows,
       ...kept.filter((item) => !repriced.includes(item)).map((item) => {
         const state = item.appState === "hidden" ? "在清单 · App 不显示" : item.appState === "soldOut" ? "在清单 · 售罄" : "在清单";
-        return { key: item.productNo, label: label(item), before: state, after: state, display: pricing ? <PricingGroups pricing={now(item)} defaults={pricing} end confirm /> : undefined };
+        return { key: item.productNo, label: label(item), before: state, after: state, display: pricing ? <PricingGroups pricing={now(item)} defaults={pricing} end /> : undefined };
       }),
     ];
     // 差异行里名称后面跟一个看不见的前后值占位（各行的值叠在同一格，取最宽的）：名称和值放得下就同一行，放不下时值换到名称下一行（h-domain.css「确认框差异行」）。
@@ -475,8 +475,8 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
     } : undefined;
     function pricingGroups(value: BuyPricing) {
       return [
-        `试用期折扣${value.discountRate === null ? `跟随默认 ${defaultDiscount(pricing!)}` : ` ${groupBefore(value, "discount", pricing!)}`}`,
-        `专享立减${value.earlyPurchaseDiscountUSD === null ? `跟随默认 ${defaultEarly(pricing!)}` : ` ${groupBefore(value, "early", pricing!)}`}`,
+        `试用期折扣${value.discountRate === null ? `跟随默认（当前 ${defaultDiscount(pricing!)}）` : ` ${groupBefore(value, "discount", pricing!)}`}`,
+        `专享立减${value.earlyPurchaseDiscountUSD === null ? `跟随默认（当前 ${defaultEarly(pricing!)}）` : ` ${groupBefore(value, "early", pricing!)}`}`,
       ].join(" · ");
     }
     const send = async (reason: string) => {

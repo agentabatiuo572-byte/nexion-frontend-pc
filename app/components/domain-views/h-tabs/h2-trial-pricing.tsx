@@ -34,20 +34,20 @@ export const defaultEarly = (defaults: PricingDefaults, unit = true) => usdt(def
 
 type Group = { key: "discount" | "early"; text: string; custom: boolean };
 
-/** 跟随默认的写法。确认框传 confirm，写「跟随默认（当前 5 USDT）」：保存的是跟随默认，不是这个数（F02）。 */
-const follow = (value: string, confirm: boolean) => confirm ? `跟随默认（当前 ${value}）` : `跟随默认 ${value}`;
+/** 跟随默认的写法：表格、抽屉、确认框都写「跟随默认（当前 5 USDT）」，保存的是跟随默认，不是这个数（F02、BUG-940）。 */
+const follow = (value: string) => `跟随默认（当前 ${value}）`;
 
 /** 每款两组的写法：单独设的在前、用正文，跟随默认的在后、用弱文字；表格、抽屉、确认框同一顺序（DT-14、DT-22）。 */
-export function pricingGroups(pricing: BuyPricing, defaults: PricingDefaults, unit = true, confirm = false): Group[] {
+export function pricingGroups(pricing: BuyPricing, defaults: PricingDefaults, unit = true): Group[] {
   const discount: Group = pricing.discountRate === null
-    ? { key: "discount", text: `折扣${follow(defaultDiscount(defaults, unit), confirm)}`, custom: false }
+    ? { key: "discount", text: `折扣${follow(defaultDiscount(defaults, unit))}`, custom: false }
     : { key: "discount", text: `折扣 ${discountValue(pricing.discountRate, pricing.discountCapUSD ?? undefined, unit)}`, custom: true };
   const early: Group = pricing.earlyPurchaseDiscountUSD === null
-    ? { key: "early", text: `立减${follow(defaultEarly(defaults, unit), confirm)}`, custom: false }
+    ? { key: "early", text: `立减${follow(defaultEarly(defaults, unit))}`, custom: false }
     : { key: "early", text: `立减 ${usdt(pricing.earlyPurchaseDiscountUSD, unit)}`, custom: true };
   return !discount.custom && early.custom ? [early, discount] : [discount, early];
 }
-export const pricingLine = (pricing: BuyPricing, defaults: PricingDefaults, confirm = false) => pricingGroups(pricing, defaults, true, confirm).map((group) => group.text).join(" · ");
+export const pricingLine = (pricing: BuyPricing, defaults: PricingDefaults) => pricingGroups(pricing, defaults, true).map((group) => group.text).join(" · ");
 
 /** 表格「优惠」格：一组一行，1200 宽列窄时组内在空格和逗号处换行，不横向滚动。 */
 export function PricingCell({ pricing, defaults }: { pricing: BuyPricing; defaults: PricingDefaults }) {
@@ -60,8 +60,8 @@ export function PricingCell({ pricing, defaults }: { pricing: BuyPricing; defaul
 
 /** 一行里的两组：每组整段不折开，放不下整组换到下一行、和上一行对齐，行首（靠右时行尾）不出现「·」。
  *  「·」是真实文字，取文本和读屏都分得开；end：值靠右（确认框「其余设备」折叠），点放在前一组后面。 */
-export function PricingGroups({ pricing, defaults, end, confirm }: { pricing: BuyPricing; defaults: PricingDefaults; end?: boolean; confirm?: boolean }) {
-  const groups = pricingGroups(pricing, defaults, true, confirm);
+export function PricingGroups({ pricing, defaults, end }: { pricing: BuyPricing; defaults: PricingDefaults; end?: boolean }) {
+  const groups = pricingGroups(pricing, defaults, true);
   const sep = <span className="h2-price-sep"> · </span>;
   return (
     <span className="h2-price-groups"><span>
@@ -72,16 +72,16 @@ export function PricingGroups({ pricing, defaults, end, confirm }: { pricing: Bu
   );
 }
 
-/** 两组各自的前后值，确认框差异行用（OP-47）：跟随默认的前值带当时的默认值。确认框传 confirm（F02）。 */
-export function groupBefore(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults, confirm = false) {
-  if (key === "discount") return pricing.discountRate === null ? follow(defaultDiscount(defaults), confirm) : discountValue(pricing.discountRate, pricing.discountCapUSD ?? undefined);
-  return pricing.earlyPurchaseDiscountUSD === null ? follow(defaultEarly(defaults), confirm) : usdt(pricing.earlyPurchaseDiscountUSD, true);
+/** 两组各自的前后值，确认框差异行用（OP-47）：跟随默认的前值带当时的默认值（F02）。 */
+export function groupBefore(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults) {
+  if (key === "discount") return pricing.discountRate === null ? follow(defaultDiscount(defaults)) : discountValue(pricing.discountRate, pricing.discountCapUSD ?? undefined);
+  return pricing.earlyPurchaseDiscountUSD === null ? follow(defaultEarly(defaults)) : usdt(pricing.earlyPurchaseDiscountUSD, true);
 }
 /** sub 只在确认框的差异行下面用：改成跟随默认时写现在的默认值和「默认改了一起变」（F02）。 */
-export function groupAfter(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults, confirm = false) {
+export function groupAfter(pricing: BuyPricing, key: Group["key"], defaults: PricingDefaults) {
   const follows = key === "discount" ? pricing.discountRate === null : pricing.earlyPurchaseDiscountUSD === null;
   const current = key === "discount" ? defaultDiscount(defaults) : defaultEarly(defaults);
-  if (follows) return { value: "跟随默认", sub: `当前默认 ${current}，默认改了一起变`, full: confirm ? follow(current, true) : `跟随默认（${current}）` };
+  if (follows) return { value: "跟随默认", sub: `当前默认 ${current}，默认改了一起变`, full: follow(current) };
   const value = groupBefore(pricing, key, defaults);
   return { value, full: value };
 }
@@ -164,7 +164,7 @@ export function PricingEditor({ device, edit, defaults, isTarget, focusOnOpen, s
         <Field label="试用期折扣" explain="App 票据同名：售价按比例减，有上限">
           <Segments label={`${name} 试用期折扣的设置方式`} value={edit.discount} items={modes} onChange={(discount) => onChange({ ...edit, discount })} />
         </Field>
-        <p className="h2-price-default">{edit.discount === "follow" ? `现在 ${defaultDiscount(defaults)}，默认改了一起变` : `默认 ${defaultDiscount(defaults)}`}</p>
+        <p className="h2-price-default">{edit.discount === "follow" ? `当前默认 ${defaultDiscount(defaults)}，默认改了一起变` : `默认 ${defaultDiscount(defaults)}`}</p>
         {edit.discount === "custom" && (
           <div className="h2-price-fields">
             <Field label="比例" required hint="0–100" error={error("rate")}>
@@ -180,7 +180,7 @@ export function PricingEditor({ device, edit, defaults, isTarget, focusOnOpen, s
         <Field label="专享立减" explain="App 票据同名：试用期内购买再减，应付最低为 0">
           <Segments label={`${name} 专享立减的设置方式`} value={edit.early} items={modes} onChange={(early) => onChange({ ...edit, early })} />
         </Field>
-        <p className="h2-price-default">{edit.early === "follow" ? `现在 ${defaultEarly(defaults)}，默认改了一起变` : `默认 ${defaultEarly(defaults)}`}</p>
+        <p className="h2-price-default">{edit.early === "follow" ? `当前默认 ${defaultEarly(defaults)}，默认改了一起变` : `默认 ${defaultEarly(defaults)}`}</p>
         {edit.early === "custom" && (
           <div className="h2-price-fields">
             <Field label="金额" required hint="0–100，最多两位小数" error={error("amount")}>
