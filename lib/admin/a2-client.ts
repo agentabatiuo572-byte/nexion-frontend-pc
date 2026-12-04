@@ -393,7 +393,7 @@ export interface A2AuditLogRow {
   riskLevel: string;
   reason: string;
   idempotencyKey?: string;
-  /** 专属会话发送记录带强提醒标记（记录详情 strongReminder: true）；解析由后续代码项加。 */
+  /** 专属会话发送记录带强提醒标记（记录详情 strongReminder: true）。 */
   strongReminder?: true;
   schemaVersion: string;
 }
@@ -992,6 +992,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     result: log.result?.trim() || "SUCCESS",
     riskLevel: log.riskLevel?.trim() || "INFO",
     reason: asText(detail.reason, "—"),
+    ...(detail.strongReminder === true && { strongReminder: true }),
     idempotencyKey: detail.idempotencyKey != null ? String(detail.idempotencyKey) : undefined,
     schemaVersion: asText(log.schemaVersion, "legacy"),
   };

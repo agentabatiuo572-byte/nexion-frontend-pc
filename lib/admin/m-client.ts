@@ -188,6 +188,7 @@ type ContentConversationMessageView = {
   kind?: string;
   attachmentId?: string;
   intent?: string;
+  strongReminder?: boolean;
   replyTargets?: Array<{ conversationNo: string; throughMessageId: number }>;
   receiptStatus?: string;
   createdAt?: string;
@@ -1362,6 +1363,7 @@ function adaptConversation(detail: ContentConversationDetail | ContentConversati
       linkTarget: m.linkTarget,
       targetAvailability: m.targetAvailability,
       intent: m.intent === "MAINTENANCE" ? "MAINTENANCE" as const : "SERVICE" as const,
+      ...(m.strongReminder === true && { strongReminder: true }),
       replyTargets: m.replyTargets,
       attachmentId: typeof m.attachmentId === "string" ? m.attachmentId : undefined,
       senderRole: m.senderRole === "ADVISOR" || m.senderRole === "SUPERVISOR" || m.senderRole === "ADMIN" ? m.senderRole as SessionMsg["senderRole"] : undefined,
