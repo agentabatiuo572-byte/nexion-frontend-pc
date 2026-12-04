@@ -834,6 +834,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
     if (!editing || !params || loading || !session || !evaluation?.changes) { cancelPageDeparture(afterSaved); return; }
     const departure = departureAfterSave(afterSaved);
     const { group } = editing;
+    const renewsQuote = group === "network" || group === "fee" || group === "nex" || group === "minimum";
     const changes = evaluation.changes;
     const loosens = evaluation.loosens;
     const restoreDefault = group === "fee" && OPEN_NETS.every((net) => Number(editing.draft[`fee.${net}`]) === D5_NETWORK_CONFIRM_FEE_DEFAULT[net]);
@@ -860,8 +861,9 @@ export function D5Params({ ctx, channelView, refreshTick }: {
       reasonMin: 8,
       reasonMax: 200,
       reasonPlaceholder: "例如：资金会议决定、工单号",
-      // 网络、网络确认费、最低提现额改了会换提现政策版本：在手的银行卡提现报价首次提交被拒，要重报（F16）。
-      completionCopy: (loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。") + (group === "network" || group === "fee" || group === "minimum" ? (loosens ? "批准生效后，" : "") + QUOTE_RENEW : ""),
+      // ⑥ 的改动生效后会换提现政策版本：在手的银行卡提现报价首次提交被拒，要重报（F16）。
+      completionCopy: (loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。")
+        + (renewsQuote ? (loosens ? "批准生效后，" : "") + QUOTE_RENEW : ""),
       statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
       blockedReason: blockedReason ?? (loosens ? proposeBlock : undefined),
       onDismiss: departure.cancel,

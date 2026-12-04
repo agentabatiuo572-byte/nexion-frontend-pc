@@ -536,6 +536,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     const unit = { channelFeeRatePct: "%", channelFeeFixed: "USDT", minTopupPrincipal: "USDT", networkConfirmFeeUsdt: "USDT" };
     const keys = feeFields(bank);
     const c = policy.constraints;
+    const missingRange = "暂时拿不到可填范围，只能查看";
     const range = (key: typeof keys[number]) => key === "channelFeeRatePct" ? c?.ratePct : key === "minTopupPrincipal" ? c?.minTopupPrincipal : c?.feeUsdt;
     const nextRow = (value: Record<string, string>) => {
       const row = { ...current, channelFeeRatePct: (value.channelFeeRatePct ?? "").trim(), channelFeeFixed: (value.channelFeeFixed ?? "").trim(),
@@ -552,6 +553,8 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       action: "修改付款手续费",
       title: bank ? "修改银行卡付款费用" : "修改付款手续费",
       confirmLabel: "确认保存",
+      blockedReason: c ? undefined : missingRange,
+      inputsFrozen: !c,
       reasonMin: 10, reasonMax: 200,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       detail: bank ? undefined : "只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。",
@@ -577,9 +580,10 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             min: limit ? Number(limit.min) : undefined, max: limit ? Number(limit.max) : undefined, step: key === "minTopupPrincipal" ? 1 : 0.01 };
         }) },
       run: async (reason, _value, business) => {
+        if (!c) throw new Error(missingRange);
         const draft = business ?? {};
         const input = nextRow(draft);
-        if (!validPurchaseChannel(input, policy.constraints)) throw new Error("费用不在允许范围内，请检查后再提交");
+        if (!validPurchaseChannel(input, c)) throw new Error("费用不在允许范围内，请检查后再提交");
         const epoch = adminAuthLifecycleEpoch();
         try {
           await writeD1(() => updatePurchasePaymentPolicy(owner, policy.version, [input], reason), "已保存。新手续费只用于之后发起的付款，已下单的按原费用。");
