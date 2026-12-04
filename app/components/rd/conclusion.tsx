@@ -15,6 +15,8 @@
  * - 正常时安静，只有 warn、danger 才上色底（DP-05）。danger 走 role=alert。
  * - state="unknown" 用于读取中、读取失败、没有数据：不下结论，绝不写「正常」（T09、DP-65）。
  *   部分来源失败时只说能确定的，并写缺了哪块。
+ * - 排法由 rd.css 按位置定（CP-90、VS-67），页面不传参数：下面紧跟 StatBand 时和汇总带合成一张卡；单独一块的安静结论是 48 高的细条，
+ *   说明跟在句子后面；注意、危险的单独结论和带放大关键数字的结论照旧整块；面板、抽屉、弹窗里的不变。
  */
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, CircleHelp, ShieldAlert, type LucideIcon } from "lucide-react";

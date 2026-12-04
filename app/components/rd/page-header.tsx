@@ -14,9 +14,10 @@
  * - back 只在带来源进入时传（PG-17）。
  * - guideId 可按当前权限指定「这页怎么用」的内容，默认读 pageId。
  * - guideExtra 是「这页怎么用」里随数据变的内容，比如接口返回的检查项，写在技术信息前面。
+ * - 左边只放标题行和一句说明；右上是 meta（数据时间、刷新）和 actions 同一行，readOnly 在它下面（PG-13），左边不堆字、右边不空着。
+ *   刷新紧跟数据时间（写进 meta 用弱按钮，或放 actions 第一个）。右列第一行和标题行垂直居中；标题行旁放不下时整列折到下一行，仍贴右。
  * - 详情页（PG-50，PRD §5A 方案一）传 status、level、facts：标题行是名字、状态标签、等级弱字和「这页怎么用」；
- *   右上是 meta（读取时间）和 actions 同一行，readOnly 在它下面；facts 另起一行，标签在上、值在下，按项数等分占满一行，
- *   项多时列数跟着项数走（后加的事实自然排进去）。不传 facts 的页面照旧：meta 和 readOnly 在最下一行。
+ *   facts 另起一行，标签在上、值在下，按项数等分占满一行，项多时列数跟着项数走（后加的事实自然排进去）。
  */
 import type { ReactNode } from "react";
 import type { PageGuideContent } from "@/lib/admin/page-guides";
@@ -57,25 +58,17 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
           </div>
           {summary && <p className="rd-head-summary">{summary}</p>}
         </div>
-        {detail
-          ? (actions || meta || readOnly) && (
-            <div className="rd-head-side">
-              {(meta || actions) && <div className="rd-head-actions">{meta && <span className="rd-head-time">{meta}</span>}{actions}</div>}
-              {readOnly && <span className="rd-head-readonly">{readOnly}</span>}
-            </div>
-          )
-          : actions && <div className="rd-head-actions">{actions}</div>}
+        {(actions || meta || readOnly) && (
+          <div className="rd-head-side">
+            {(meta || actions) && <div className="rd-head-actions">{meta && <span className="rd-head-time">{meta}</span>}{actions}</div>}
+            {readOnly && <span className="rd-head-readonly">{readOnly}</span>}
+          </div>
+        )}
       </div>
       {detail && facts.length > 0 && (
         <dl className="rd-head-facts">
           {facts.map((fact, index) => <div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
         </dl>
-      )}
-      {!detail && (meta || readOnly) && (
-        <div className="rd-head-meta">
-          {meta && <span>{meta}</span>}
-          {readOnly && <span className="rd-head-readonly">{readOnly}</span>}
-        </div>
       )}
     </header>
   );
