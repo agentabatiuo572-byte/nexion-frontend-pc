@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Check as CheckIcon, Coins, Eye, KeyRound, PenLine, RefreshCw, ShieldAlert, Users } from "lucide-react";
-import { fetchA8Permissions, fetchA8PermissionDetail, type A8Permission, type A8PermissionPage } from "@/lib/admin/a8-client";
+import { fetchA8Permissions, fetchA8PermissionCatalog, fetchA8PermissionDetail, type A8Permission, type A8PermissionPage } from "@/lib/admin/a8-client";
 import { fetchA6RolesOverview, fetchA6RoleDetail, type A6RoleSummary } from "@/lib/admin/a6-client";
 import {
   BlockState, Button, Cell, Conclusion, Drawer, Explain, Fact, Facts, FilterBar, FilterField, InlineRetry, Input, JudgmentPoints, Notice,
@@ -79,7 +79,7 @@ function TypeTag({ type }: { type: string }) {
 
 const AMPLIFIES_EXPLAIN = "登记时标的记号：这项权限对应的操作可能让平台多付钱。老数据没有记号的按「可能」算。这页不做资金检查。";
 
-/** A8 权限清单（只读）。服务端分页 + 搜索 debounce + 模块和类型筛选 + 详情抽屉 + 按需读取的角色对照。 */
+/** A8 权限清单（只读）。关键词搜索按完整目录筛选，其余走服务端分页。 */
 export default function A8Permissions() {
   const [pageNum, setPageNum] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -95,6 +95,7 @@ export default function A8Permissions() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const searchResult = useRef<{ key: string; records: A8Permission[] } | null>(null);
   const [refreshingQuery, setRefreshingQuery] = useState<string | null>(null);
   const queryKey = JSON.stringify([pageNum, pageSize, keyword, domain, permType]);
   const [detail, setDetail] = useState<A8Permission | null>(null);
@@ -121,9 +122,35 @@ export default function A8Permissions() {
     setLoadError(null);
     setRefreshingQuery((query) => query === queryKey ? query : null);
     // 翻页、换筛选时不先清上一份：表格换成占位，分页条留着上一份的总数、翻页禁用（ST-13、ST-32）。读失败才清。
-    fetchA8Permissions({ pageNum, pageSize, keyword, domain, permType })
+    const readPage = async () => {
+      if (!keyword) {
+        searchResult.current = null;
+        return fetchA8Permissions({ pageNum, pageSize, domain, permType });
+      }
+
+      // 翻页只切片；关键词、模块、类型变化或手动刷新时重读目录。
+      const key = JSON.stringify([keyword, domain, permType, reloadKey]);
+      let matches = searchResult.current;
+      if (matches?.key !== key) {
+        searchResult.current = null;
+        const catalog = await fetchA8PermissionCatalog({ domain, permType }, () => cancelled);
+        if (cancelled || catalog === null) return null;
+        const term = keyword.toLowerCase();
+        matches = {
+          key,
+          records: catalog.filter((p) => [
+            permLabel(p.permissionCode, p), p.permissionName, p.permissionCode,
+          ].some((value) => value.toLowerCase().includes(term))),
+        };
+        searchResult.current = matches;
+      }
+
+      const start = (pageNum - 1) * pageSize;
+      return { total: matches.records.length, pageNum, pageSize, records: matches.records.slice(start, start + pageSize) };
+    };
+    readPage()
       .then((data) => {
-        if (cancelled) return;
+        if (cancelled || data === null) return;
         const lastPage = Math.ceil(data.total / pageSize);
         if (lastPage > 0 && pageNum > lastPage && data.records.length === 0) {
           setPageNum(lastPage);
