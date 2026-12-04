@@ -111,13 +111,20 @@ export const h8SplitEligibility = {
 /** Install before opening the H8 page in a local Playwright preview. */
 export async function installH8TimingPreview(page, scenario = "default") {
   if (!Object.hasOwn(h8TimingOverviews, scenario)) throw new Error(`Unknown H8 preview: ${scenario}`);
+  const overview = h8TimingOverviews[scenario];
   await page.route(/\/api\/admin\/growth\/referral-rewards(?:\/[^?]*)?(?:\?.*)?$/, async route => {
     const request = route.request();
     if (request.method() !== "GET") return route.fulfill({ status: 403, json: { code: 403, message: "ACCESS_DENIED" } });
     const url = new URL(request.url());
     if (url.pathname.endsWith("/settlements/eligibility")) {
       const invitedUserId = Number(url.searchParams.get("invitedUserId"));
-      const data = (scenario === "split" ? h8SplitEligibility[invitedUserId] : undefined) ?? {
+      const history = scenario !== "split" ? overview.recentSettlements.find(row => row.invitedUserId === invitedUserId && row.legs === "BOTH") : undefined;
+      const settledEligibility = history && {
+        ...readableNewcomer, invitedUserId, registeredAt: "2026-12-03T08:00:00+08:00", riskBlocked: null,
+        settled: true, inviterSettled: true, legsToSettle: [], giftSettlementNo: history.settlementNo,
+        eligible: false, releasePossible: false, firstPaidOrder: false, frozenGiftCount: history.frozenCount, reason: "ALREADY_SETTLED",
+      };
+      const data = (scenario === "split" ? h8SplitEligibility[invitedUserId] : settledEligibility) ?? {
         invitedUserId, effectiveAt, configReady: true, registeredAt: null, walletPresent: null, settled: null,
         freezeGift: null, frozenGiftCount: null, firstPaidOrder: null, riskBlocked: null,
         eligible: false, willFreeze: false, releasePossible: false, reason: "USER_NOT_FOUND",
@@ -125,7 +132,7 @@ export async function installH8TimingPreview(page, scenario = "default") {
       };
       return route.fulfill({ json: { code: 0, data } });
     }
-    return route.fulfill({ json: { code: 0, data: h8TimingOverviews[scenario] } });
+    return route.fulfill({ json: { code: 0, data: overview } });
   });
   await page.route(/\/api\/admin\/platform\/audit\/operations(?:\?.*)?$/, route => {
     const request = route.request();

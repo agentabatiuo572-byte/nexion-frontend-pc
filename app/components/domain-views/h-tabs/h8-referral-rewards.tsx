@@ -267,22 +267,29 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const [releasing, setReleasing] = useState<H8RewardCommand | null>(null);
   const [eligibility, setEligibility] = useState<EligibilityRead | null>(null);
   const [eligibilityRetry, setEligibilityRetry] = useState(0);
+  const eligibilityGeneration = useRef(0);
+  const conflictSettlementTarget = useRef<number | undefined>(undefined);
   // 点「重试」后按钮随读取卸下，焦点交给结论这一行（OP-46、ST-56）。
   const eligibilityLine = useRef<HTMLParagraphElement>(null);
   const eligibilityRef = useRef(eligibility);
   eligibilityRef.current = eligibility;
+  const readTargetEligibility = useCallback(async (id: number) => {
+    const request = ++eligibilityGeneration.current;
+    setEligibility({ id, state: "loading" });
+    try {
+      const value = await fetchH8SettlementEligibility(id);
+      if (request === eligibilityGeneration.current) setEligibility({ id, state: "ready", data: value });
+    } catch (cause) {
+      if (request === eligibilityGeneration.current) setEligibility({ id, state: "error", message: displayAdminReadError(cause) });
+    }
+  }, []);
   useEffect(() => {
     const raw = invitedUserIdInput.trim();
     const id = Number(raw);
     if (!canSettle || !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(id)) { setEligibility(null); return; }
-    let live = true;
-    const timer = window.setTimeout(() => {
-      setEligibility({ id, state: "loading" });
-      fetchH8SettlementEligibility(id).then((value) => { if (live) setEligibility({ id, state: "ready", data: value }); })
-        .catch((cause) => { if (live) setEligibility({ id, state: "error", message: displayAdminReadError(cause) }); });
-    }, 400);
-    return () => { live = false; window.clearTimeout(timer); };
-  }, [invitedUserIdInput, canSettle, eligibilityRetry]);
+    const timer = window.setTimeout(() => void readTargetEligibility(id), 400);
+    return () => { eligibilityGeneration.current += 1; window.clearTimeout(timer); };
+  }, [invitedUserIdInput, canSettle, eligibilityRetry, readTargetEligibility]);
   const conflictDraft = useHConflictDraft(readReady && !loading && !error);
   const openConfirm = (req: H8ConfirmReq | null) => setMc(req ? conflictDraft.action(req) : null);
   useEffect(() => {
@@ -306,6 +313,12 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       ]);
       if (request !== loadGeneration.current || actor?.adminId !== useAdminAuth.getState().session?.adminId) return false;
       if (!append) {
+        // Finish the same-target read before the conflict draft can reopen on the new overview.
+        const target = conflictSettlementTarget.current;
+        if (target !== undefined) {
+          await readTargetEligibility(target);
+          if (request !== loadGeneration.current || actor?.adminId !== useAdminAuth.getState().session?.adminId) return false;
+        }
         const observed = queue && "value" in queue ? queue.value : undefined;
         const error = queue && "error" in queue ? queue.error : !observed ? "当前账号读不到审批队列。"
           : observed.operationQueueInvalidCount ? "审批队列返回不完整。" : undefined;
@@ -342,7 +355,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         setLoadingMore(false);
       }
     }
-  }, []);
+  }, [readTargetEligibility]);
 
   useEffect(() => {
     void load();
@@ -388,7 +401,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       if (ticket) ctx.toast(ticket.status === "pending" ? "已提交，等待审批后执行" : fProposalEndText(ticket.status));
     }
   };
-  const sendCommand = async (record: H8RewardCommand, recovering: boolean) => {
+  const sendCommand = async (record: H8RewardCommand, recovering: boolean, reopenTarget = false) => {
     const request = confirmation.current;
     if (request && !recovering) request.commandKey = record.commandKey;
     try {
@@ -407,6 +420,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       if (!recovering && isHGrowthReadConflict(error) || recovering && !pendingH8RewardCommands(record.adminId).some(r => r.commandKey === record.commandKey)) {
         // 框要关了：冲突有页面上的「已被别人改过」提示；原操作已有结论的，这里提示一次。
         if (!isHGrowthReadConflict(error)) ctx.toast(displayAdminError(error));
+        if (reopenTarget) conflictSettlementTarget.current = record.invitedUserId;
         setMc(current => current?.commandKey === record.commandKey ? null : current);
         currentRead.current.ready = false;
         setReadReady(false);
@@ -870,7 +884,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       };
       await sendCommand(createH8RewardCommand(session.adminId, { kind: "settlement", overview: snapshot,
         ...(targeted ? { invitedUserId } : {}), limit, request, body: JSON.stringify(request),
-        confirmedEligibility: eligibility ?? null, continuedFrom: draft?.commandKey }), false);
+        confirmedEligibility: eligibility ?? null, continuedFrom: draft?.commandKey }), false, targeted && !draft);
     },
     });
   };
@@ -1041,7 +1055,15 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     : !targetUserValid ? "先填一个正确的新人系统编号"
       : !targetEligibility ? eligibility?.state === "error" ? ELIGIBILITY_UNREAD : "正在读这位新人现在能不能结"
         : settlementEligibilityBlock(data, targetEligibility));
-  const submitTarget = conflictDraft.register("settle:target", () => settle(targetUserId));
+  const submitTarget = conflictDraft.register("settle:target", () => {
+    const target = conflictSettlementTarget.current;
+    if (conflictDraft.reopenedAfterConflict && target !== undefined) {
+      conflictSettlementTarget.current = undefined;
+      settle(target, undefined, undefined, readSettlementEligibility(target, eligibilityRef.current));
+      return;
+    }
+    settle(targetUserId);
+  });
   const zone = businessZone().label;
   const effectiveAtText = formatBusinessTimeCompact(data.effectiveAt, "—");
   const modeLabel = LOCK_MODE_LABELS[String(data.params["newcomer.lockMode"])] ?? "—";
