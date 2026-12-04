@@ -1045,7 +1045,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     if (cregisVersionBlock) notices.push({ tone: "warn", title: cregisVersionBlock, href: "", goText: "", go: false });
   }
   if (j1Off) notices.push({ tone: "warn", title: "提现总开关关着", text: "用户现在不能发起任何提现，银行卡和 USDT 都一样。", href: "/emergency/kill-switch", goText: "去紧急停用开关 →", go: reach("/emergency/kill-switch", "emergency_j1_read") });
-  if (hdpayNotReady) notices.push({ tone: "warn", title: "HDPay 设置不可用", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
+  if (hdpayNotReady) notices.push({ tone: "warn", title: "银行打款设置不可用", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
   if (d1 && walletFeesMissing) notices.push({ tone: "warn", title: "直付费用未配置", href: sectionHref("usdt-order"), goText: "查看 USDT · 订单付款", go: true });
   if (d1 && bankFeeMissing) notices.push({ tone: "warn", title: "银行卡付款费用未配置", text: "没配置的付款方式，付款弹窗里不显示。", href: sectionHref("bank-order"), goText: "查看银行卡 · 订单付款", go: true });
   const bankRecoveries = recovery.length + operatorItems.filter(item => item.record?.commandOrigin?.bankOperator === "withdrawal").length + (bankOpening && !bankOpening.withdrawalSubmissionConfirmed ? 1 : 0);
@@ -1125,7 +1125,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
               : d7Data && <>
                 <ConfigList label="银行卡 · 提现">
                   {bankOperatorRow}
-                  <ConfigRow name="HDPay" note="已放行的提现暂时不会发给 HDPay。参数还能修改。"
+                  <ConfigRow name="银行打款" note={hdpayNotReady ? "已放行的提现暂时不会发给打款方。参数还能修改。" : "「已配置」只表示银行打款配置已齐全，不代表打款一定到账。"}
                     value={!d7Data.providerStatusAvailable ? <StatusTag tone="danger">读取失败</StatusTag> : d7Data.providerReady ? <StatusTag tone="ok">已配置</StatusTag> : <StatusTag tone="warn">设置不可用</StatusTag>}
                     sub={hdpayNotReady ? "用户现在不能发起新的银行卡提现。请联系值班人员检查商户设置和服务状态。" : undefined} />
                 </ConfigList>
@@ -1360,8 +1360,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     ["普通订单充值路由", contextualField(deployment?.orderUsdtTopupEnabled, value => <ShownTag value={switchValue(value)} />)],
     ["三类购买充值路由", contextualField(deployment?.purchaseUsdtTopupEnabled, value => <ShownTag value={switchValue(value)} />)],
     ["链上出款许可", contextualField(deployment?.publicPayoutEnabled, value => <ShownTag value={switchValue(value)} />)],
-    ["HDPay 接入模式", contextualField(deployment?.hdPayMode, value => value)],
   ];
+  // HDPay 已停用：只在部署仍选 HDPay 收款时列它的接入模式，免得被当成在用的通道。
+  if (deployment?.receivingProvider?.state === "KNOWN" && deployment.receivingProvider.value === "HDPAY") deployRows.push(["HDPay 接入模式", contextualField(deployment.hdPayMode, value => value)]);
 
   return (
     <>
