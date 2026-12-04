@@ -171,7 +171,7 @@ export function ProductSeriesPage({ onBack }: { onBack: () => void }) {
   return <RdPage>
     <PageHeader pageId="E1" useMenuName={false} title="系列管理" summary="管理商品系列的名称、启用和排序。"
       back={<button type="button" id="series-back" className="rd-link" onClick={onBack}><ArrowLeft size={14} aria-hidden />返回商品管理与上架条件</button>}
-      readOnly={canRead && !canWrite ? "你只能查看；改系列要有对应权限的同事办。" : undefined}
+      readOnly={canRead && !canWrite ? "你只能查看；修改需要「商品目录与上架门 - 常规写」权限" : undefined}
       meta={canRead && <span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || recovering} onClick={() => void refresh()}>刷新</Button>

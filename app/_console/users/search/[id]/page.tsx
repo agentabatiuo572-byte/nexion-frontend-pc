@@ -1873,11 +1873,8 @@ export default function UserDetailPage() {
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
         </span>}
-        readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改要有对应权限的同事办。" : undefined}
-        guideExtra={(!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment) || hiddenNote ? <>
-          {!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment && <p>修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限。</p>}
-          {hiddenNote && <p>这个账号看不到的区块不显示：{hiddenNote}。</p>}
-        </> : undefined} />
+        readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「用户360画像-常规写」等权限" : undefined}
+        guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
 
       {conclusion}
       {recoveryPanel}

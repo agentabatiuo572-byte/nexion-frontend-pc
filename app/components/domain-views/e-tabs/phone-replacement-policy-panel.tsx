@@ -380,7 +380,7 @@ function PolicyEditor({ owner, operator, rights }: {
       <Fold title="原策略与目标策略技术记录" summary="操作编号与原文" inset><div className="e6-fold-content"><p>理由：{pending.input.reason}</p><p>操作编号：<code>{pending.commandKey}</code></p><pre className="e6-json">{JSON.stringify(pending.input,null,2)}</pre></div></Fold>
       </Notice>}
     </>;
-    return <Panel title="手机绑定与换机策略" icon={ArrowRightLeft} tone="role-3" sub={<>{policy && `当前策略版本 ${policy.policyVersion??"未取得"} · 整组审批 · `}<E6ReadTime at={readAt}/></>} data-proof="e6-phone-binding" explain="四项规则一起审批、同时生效。只约束后续换机；首次绑定、同绑定恢复及已运行手机不受追溯影响。" actions={<><E6RefreshButton id="e6-replacement-refresh" loading={loading} disabled={busy||!!confirm} onClick={requestRefresh}/>{canWrite&&<Button size="sm" disabledReason={activePending?"上一次提交还没有结论":!policy?.policyVersion?"未取得有效策略版本":undefined} onClick={()=>{closeEditor();setEditor(true);}}>修改换机规则</Button>}</>}>
+    return <Panel title="手机绑定与换机策略" icon={ArrowRightLeft} tone="role-3" sub={policy ? `当前策略版本 ${policy.policyVersion??"未取得"} · 整组审批` : undefined} data-proof="e6-phone-binding" explain="四项规则一起审批、同时生效。只约束后续换机；首次绑定、同绑定恢复及已运行手机不受追溯影响。" actions={<><E6ReadTime at={readAt}/><E6RefreshButton id="e6-replacement-refresh" loading={loading} disabled={busy||!!confirm} onClick={requestRefresh}/>{canWrite&&<Button size="sm" disabledReason={activePending?"上一次提交还没有结论":!policy?.policyVersion?"未取得有效策略版本":undefined} onClick={()=>{closeEditor();setEditor(true);}}>修改换机规则</Button>}</>}>
       {discardRecovery.dialog}
       {error&&policy&&!pending&&!inDrawer&&<Notice tone="warn">{error}</Notice>}{message&&!denied&&!pending&&<Notice tone="neutral">{message}</Notice>}
       {denied?<BlockState state="denied" title="当前没有查看原结果的权限，内容已隐藏"/>:<>

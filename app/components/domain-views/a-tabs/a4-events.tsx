@@ -1075,7 +1075,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
 
   /* ────────────────── 渲染 ────────────────── */
 
-  const readOnly = canWrite ? undefined : "你只能查看；登记和调整要有对应权限的同事办。";
+  const readOnly = canWrite ? undefined : "你只能查看；修改需要「埋点事件-页面常规写」权限";
   const header = (
     <PageHeader pageId="A4" title="用户行为事件" summary="看用户行为事件有没有卡住，调参数、登记新事件。"
       readOnly={readOnly}

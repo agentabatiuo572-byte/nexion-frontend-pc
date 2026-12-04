@@ -755,8 +755,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; margin-left: auto; }  /* 数据时间、刷新、操作都在右上，和标题同一行起；左边只留标题和一句说明（PG-13） */
 .rd-head-time { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 .rd-head-time > .rd-toolbar { column-gap: 4px; }  /* 数据时间和后面的刷新是一组：弱按钮自带 8 的内边距，看上去隔 12 */
-.rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child { margin-right: calc(-1 * var(--rd-btn-pad)); }
-.rd-head-actions > :last-child > .rd-explain:last-child { margin-right: -3px; }  /* 问号跟在按钮后面、排在最右时，问号的字和下面的只读提示一条右边线（同 L 域写法） */  /* 刷新写在数据时间里、排在最右时，字和下面的只读提示一条右边线 */
+.rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child { margin-right: calc(-1 * var(--rd-btn-pad)); }  /* 刷新写在数据时间里、排在最右时，字和下面的只读提示一条右边线 */
+.rd-head-actions > :last-child > .rd-explain:last-child:not([data-term]) { margin-right: -3px; }  /* 问号跟在按钮后面、排在最右时，问号的字和下面的只读提示一条右边线（同 L 域写法）；带字的术语不是问号，不挪 */
 /* 非详情页（PG-13、VS-67）：右列第一行和标题行一样高，数据时间和「这页怎么用」垂直居中对齐；一句说明不撑宽左边，
    右列只有在标题行旁边放不下时才整列折到下一行，仍贴右；整列比页头还宽时在列里折行，不撑出横向滚动。 */
 .rd-head:not([data-layout]) .rd-head-titles { flex: 1 1 auto; }

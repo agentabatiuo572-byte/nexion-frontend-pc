@@ -136,7 +136,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     : ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。"
     : rowPending(rank) ? "这一级有结果未知的原操作，请先查询原操作。" : undefined;
   const readOnly = !(canWrite || canProtect || canPromote || canReissue || canReverse)
-    ? "你只能查看；改等级和奖励要有对应权限的同事办。" : undefined;
+    ? "你只能查看；修改需要「会员等级 晋升 - 常规写」等权限" : undefined;
   const header = (
     <PageHeader pageId="F1" title="团队等级晋升"
       summary="管九级的晋升条件、晋级奖励、等级权益和每级人数。"

@@ -1184,14 +1184,14 @@ export function D5Params({ ctx, channelView, refreshTick }: {
   ].filter(Boolean).join("、");
   const guideExtra = (
     <section className="rd-guide-section">
-      <h3>这个账号能做什么</h3>
+      {canWriteAny && <h3>这个账号能做什么</h3>}
       {canWriteAny ? (
         <ul>
           <li>能改：{writableNames}。</li>
           <li>{proposeBlock ? "只能收紧。放宽要提交审批，这个账号缺少发起审批的权限。" : "收紧提交后立即生效；放宽提交审批，另一位超级管理员批准后生效。"}</li>
           <li>{canQuery ? "能看到有没有放宽在等批准。" : "看不到全部等批准的放宽：这个浏览器标签页里提交的放宽单在这页核对，其他的请有权限的同事核对。"}{!canQuery && canLookupOwn && "自己发起的放宽结果未知时，能查询原操作。"}</li>
         </ul>
-      ) : <p>你只能查看，修改要有这页的修改权限。</p>}
+      ) : null}
       <h3>以前页头的说明</h3>
       <p><KeepText text="「设置每日提现次数、可提比例、网络费、UVT 抵扣、小额免审和到账时限。放宽限制前先看兑付覆盖率；随运营阶段变化的设置在「运营阶段设置」修改。」" phrases={["在「运营阶段设置」修改。」"]} /></p>
     </section>
@@ -1207,7 +1207,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         {readAt && params && <span>{`${readAt} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
-      readOnly={!canWriteAny ? "你只能查看；修改提现参数要有对应权限的同事办。" : undefined}
+      readOnly={!canWriteAny && !canFeeWrite ? "你只能查看；修改需要「每日提现次数调整」等权限" : undefined}
     />
   );
 

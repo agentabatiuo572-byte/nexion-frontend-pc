@@ -831,8 +831,8 @@ export default function A6Roles() {
           onClick={() => { void refreshOverview(); void refreshCatalogs(); setDetailRetry((value) => value + 1); }}>刷新</Button>
       </span>}
       actions={canWrite ? <Button variant="primary" disabledReason={readReason} onClick={() => setFormMode({ kind: "create" })}><Plus size={14} aria-hidden />新建角色</Button> : undefined}
-      readOnly={!canWrite && !canGrant ? "你只能查看；改角色要有对应权限的同事办。"
-        : !canWrite ? "只能改权限和菜单；新建、改名称、启停和删除要角色管理的修改权限" : undefined} />
+      readOnly={!canWrite && !canGrant ? "你只能查看；修改需要「角色元数据CRUD」或「改角色权限/菜单绑定」权限" : undefined}
+      guideExtra={canGrant && !canWrite ? <p>你只能改权限和菜单；新建、改名称、启停和删除需要「角色元数据CRUD」权限。</p> : undefined} />
   );
 
   const conclusion = loading ? (

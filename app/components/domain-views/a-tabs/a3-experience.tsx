@@ -9,7 +9,7 @@
 import { blankCopiedContentLanguage, isEnglishCopy } from "@/lib/admin/content-language-rules";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CircleOff, Download, FilePen, Globe, Home, Languages, Link2, Share2, Smartphone, type LucideIcon } from "lucide-react";
+import { CircleOff, Download, FilePen, Globe, Home, Languages, Link2, RefreshCw, Share2, Smartphone, type LucideIcon } from "lucide-react";
 import { BlockState, Button, Cell, Change, Check, DiffList, Explain, Fold, KeepText, Fact, Facts, Field, Input, Modal, Notice, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
@@ -254,9 +254,9 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   return <div className="rd-tab-stack" data-testid="platform-experience-config" onChange={() => { setSuccess(null); }}>
     <div className="rd-toolbar a3-savebar" data-end="">
       <span className="rd-toolbar-note" data-tone={changed.length ? "warn" : undefined}>
-        {changed.length ? `有未保存的修改：${changed.join("、")}` : `版本 v${config.version}${config.updatedAt ? ` · ${businessReadClock(config.updatedAt)} 加载（${businessZone().label}）` : ""}`}
+        {changed.length ? `有未保存的修改：${changed.join("、")}` : <>{`版本 v${config.version}`}{config.updatedAt && <>{` · ${businessReadClock(config.updatedAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></>}</>}
       </span>
-      <Button disabled={loading || saving} loading={loading} onClick={() => void refresh()}>刷新</Button>
+      <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || saving} loading={loading} onClick={() => void refresh()}>刷新</Button>
       {canWrite && <Button variant="primary" disabledReason={original ? "结果未知" : loading || !readReady ? "正在加载" : saving ? "正在提交" : blockedList} onClick={() => { if (original || !readReady || !canWrite || blockedList) return; setError(null); setConfirmOpen(true); }}>保存…</Button>}
     </div>
     {success && <Notice tone="ok">{success}</Notice>}
