@@ -241,6 +241,8 @@ export interface UserRegistrationRiskOverview extends JsonRecord {
   h5RegisterCaptcha?: boolean | null;
   h5RegisterMissingDeviceCaptcha?: boolean | null;
   authenticationBoundaries?: Record<string, string> | null;
+  /** B224：注册必须填写邀请码。字段不存在表示后端还不支持这一项，页面不显示。 */
+  inviteCodeRequired?: boolean;
 }
 
 export interface UserSecurityQuery {

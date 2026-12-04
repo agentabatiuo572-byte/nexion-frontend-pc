@@ -11,7 +11,7 @@ import { displayAdminError } from "@/lib/admin/error-messages";
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Users } from "lucide-react";
+import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, Users } from "lucide-react";
 import { ListTime, BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeyValues, Notice, PageHeader, Panel, ScaleBar, Stat, StatBand, StatusTag } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { pendingC6Commands, prepareC6Command, submitC6Command, forgetC6Command, isCompleteC6Command, isC6ExplicitRejection, type C6Pending, type C6Original } from "@/lib/admin/c6-regrisk-commands";
@@ -624,6 +624,41 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     });
   };
 
+  /** 注册必须填写邀请码（B224）：确认框先只画界面，提交由 icr-c6 接。 */
+  const openInviteCode = (next: boolean) => {
+    const label = next ? "开启" : "关闭";
+    const impact = next
+      ? "开启后，新用户要填好友或专属客服的有效邀请码才能注册。"
+      : "关闭后，新用户不填邀请码也能注册，这样注册的账号没有邀请人。";
+    openConfirm({ briefKind: "config",
+      action: `${label}注册必须填写邀请码`,
+      title: `${label}「注册必须填写邀请码」`,
+      detail: impact,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      statedBrief: {
+        impact,
+        check: "打开后如果已被别人改过，这次不会保存。",
+      },
+      content: (
+        <Facts>
+          <Fact k="注册必须填写邀请码">
+            <Change from={next ? "关" : "开"} to={next ? "开" : "关"} />
+            <Explain label="App 上的样子" content={next
+              ? "注册页的邀请码框显示为必填，第三方账号首次登录也要先填邀请码。"
+              : "注册页的邀请码框显示为选填，第三方账号首次登录不用填邀请码。"} />
+          </Fact>
+          <Fact k="什么时候生效">新注册立即按新设置检查；App 注册页下次打开时显示新状态</Fact>
+          <Fact k="已注册用户">不受影响</Fact>
+        </Facts>
+      ),
+      reason: true,
+      reasonPlaceholder: "写清调整原因和依据",
+      okLabel: `确认${label}`,
+      // logic: icr-c6 —— 占位：只关框，不发请求、不提示成功。写入、结果未知、版本冲突按 c6-regrisk-commands 接。
+      run: () => true,
+    });
+  };
+
   const otpMirrorRow = (param: UserRegistrationRiskParam) => (
     <ConfigRow key={rowKey(param)}
       name={operatorCopyText(text(param.name))}
@@ -671,6 +706,24 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           href={reach(k1Path) ? k1Path : undefined} openLabel="到多账户风险排查查看关联组"
           explain={`近 7 天${stats?.stuffingClusters7dCountsFirstInsertedOnly === false ? "" : "新出现、"}达到多账户阈值的关联组数${stats?.stuffingClusters7dIsCredentialStuffing === true ? "" : "，按共用注册 IP、设备和支付方式关联，不是试密码的检测"}${stats?.stuffingClusters7dIncludesAllDispositions === false ? "" : "，已处理的也算"}。明细在「多账户风险排查」。`} />
       </StatBand>
+
+      {overview.inviteCodeRequired !== undefined && (
+        <Panel title="新用户注册" icon={UserPlus} tone={overview.inviteCodeRequired ? "ok" : "role-other"}>
+          <ConfigList label="新用户注册">
+            <ConfigRow id="c6-inviteCodeRequired"
+              name="注册必须填写邀请码"
+              what="开启时，新用户填有效邀请码才能注册"
+              where="App 和 H5 注册页 › 邀请码框显示为必填；第三方账号首次登录也要先填邀请码"
+              when="保存后新注册立即按新设置检查；App 注册页下次打开时显示新状态"
+              effect="关闭后不填邀请码也能注册，这样注册的账号没有邀请人；已注册用户不受影响"
+              value={<StatusTag tone={overview.inviteCodeRequired ? "ok" : "neutral"}>{overview.inviteCodeRequired ? "开" : "关"}</StatusTag>}
+              action={canWrite
+                ? <Button size="sm" aria-label={`${overview.inviteCodeRequired ? "关闭" : "开启"}注册必须填写邀请码`} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => openInviteCode(!overview.inviteCodeRequired)}>{overview.inviteCodeRequired ? "关闭" : "开启"}</Button>
+                : undefined}
+            />
+          </ConfigList>
+        </Panel>
+      )}
 
       <div className="rd-split c6-main" data-even="">
         <Panel title="App 登录锁定" icon={LockKeyhole} tone="role-3"
