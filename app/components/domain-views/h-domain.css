@@ -226,12 +226,13 @@
 
 /* 结算记录 */
 .h8-records { table-layout: fixed; width: 100%; }
-.h8-col-no { width: 15%; }
-.h8-col-user { width: 9%; }
+.h8-col-no { width: 14%; }
+.h8-col-user { width: 8%; }
+.h8-col-legs { width: 9%; }
 .h8-col-gift { width: 14%; }
-.h8-col-invite { width: 11%; }
-.h8-col-time { width: 12%; }
-.h8-col-batch { width: 21%; }
+.h8-col-invite { width: 10%; }
+.h8-col-time { width: 11%; }
+.h8-col-batch { width: 17%; }
 .h8-col-state { width: 9%; }
 .h8-batch { display: flex; flex-direction: column; min-width: 0; }
 .h8-batch > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
