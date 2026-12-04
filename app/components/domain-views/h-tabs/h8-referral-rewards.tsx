@@ -436,7 +436,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       if (!recovering && isHGrowthReadConflict(error) || recovering && !pendingH8RewardCommands(record.adminId).some(r => r.commandKey === record.commandKey)) {
         // 框要关了：冲突有页面上的「已被别人改过」提示；原操作已有结论的，这里提示一次。
         if (!isHGrowthReadConflict(error)) ctx.toast(displayAdminError(error));
-        if (reopenTarget) conflictSettlementTarget.current = record.invitedUserId;
+        if (reopenTarget && record.original?.kind === "settlement") {
+          conflictSettlementTarget.current = record.original.invitedUserId;
+        }
         setMc(current => current?.commandKey === record.commandKey ? null : current);
         currentRead.current.ready = false;
         setReadReady(false);
