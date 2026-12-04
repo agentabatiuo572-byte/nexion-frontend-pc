@@ -407,10 +407,10 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
     // 链上退款要填交易号和日志序号，银行卡由后端向支付商重查（D2-A07 资金核验同类，OP-40）。
     const txidHint = method === "CREGIS_USDT_TRC20" ? "64 位十六进制，不带 0x" : "64 位十六进制，可带 0x";
     ctx.openActionConfirm({ briefKind: "funds", action: `退款结案 · ${intentNo}`, title: "退款结案", reasonMin: 10, reasonMax: 300,
-      confirmLabel: "确认结案", confirmTone: "danger", reasonPlaceholder: "例如：退款工单号、退款日期和核对人",
+      confirmLabel: "确认结案", confirmTone: "danger", reasonPlaceholder: "写清工单号和处理依据",
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       statedBrief: { impact: "不发起转账，也不改用户钱包。这笔付款结案并释放占用的名额；待付款的原订单关闭，归还库存和优惠。",
-        check: method === "HDPAY_BANK" ? "核对付款单、用户和应付越南盾，理由写清退款依据。" : "核对付款单、用户、退款交易号和日志序号，理由写清退款依据。" },
+        check: method === "HDPAY_BANK" ? "核对付款单、用户和应付越南盾。" : "核对付款单、用户、退款交易号和日志序号。" },
       facts: <Facts>
         <Fact k="用户实付" lead tone="role-1" unit="USDT">{usdt(current.totalUsdt)}</Fact>
         <Fact k="付款单">{intentNo}</Fact>

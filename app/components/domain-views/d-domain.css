@@ -147,6 +147,7 @@
 .ddom .l-inp:focus { border-color: var(--brand); }
 
 .rd-confirm-facts .rd-facts + .rd-recipients { margin-top: 12px; }
+.rd-confirm-facts > .d7-base-note { margin-top: var(--rd-space-1); }  /* D7 强制保存：卖出价下面一句按哪次加载的基准价算 */
 
 /* 批量确认的清单：单号、金额、风险排成列，金额右对齐 */
 .d2-batch-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; column-gap: 12px; }

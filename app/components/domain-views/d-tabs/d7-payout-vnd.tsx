@@ -251,6 +251,8 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     ? { coverageRatio: bDomain.ledger.coverageRatio, redlinePct: bDomain.ledger.redlinePct, healthyPct: bDomain.ledger.healthyPct }
     : undefined;
   const zone = businessZone().label;
+  /** 卖出价跟着基准价走：抽屉预览、强制保存和保存确认写同一句，按哪次加载的基准价算（F01、TX-26）。 */
+  const baseRateNote = (readAt: number, base: PayoutVndConfig) => `按 ${businessStamp(readAt)}（${zone}）加载的基准价 ${plain(base.baseRateVndPerUsdt)} ${RATE_UNIT} 算；基准价变了，卖出价跟着变`;
   const canReachAudit = reach("/platform/audit", "platform_a2_read");
   const canReachFx = reach("/finance/fx-rate", "finance_d6_read");
 
@@ -408,7 +410,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
     // 卖出价跟着基准价走，保存的只是点差：写清按什么时候加载的基准价算（F01、TX-26）。
     if (changed.includes("sellSpreadPct") && rates) rows.splice(1, 0, {
       key: "sell", label: "预计卖出价", before: vnd(live.sell), after: vnd(rates.sell),
-      sub: `按 ${businessStamp(baseReadAt)}（${zone}）加载的基准价 ${plain(base.baseRateVndPerUsdt)} ${RATE_UNIT} 算；基准价变了，卖出价跟着变`,
+      sub: baseRateNote(baseReadAt, base),
     });
     if (forceInverted) {
       // 风险写在改动的那一行下面，不另铺横幅（VS-103）；卖出点差没变（买入点差在汇率设置改成 0）时挂在第一项改动上。
@@ -420,7 +422,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       action: forceInverted && !amplifies ? "强制保存越南盾提现参数（价格倒挂）" : "调整越南盾提现参数",
       title: forceInverted ? "强制保存倒挂的价格" : "修改银行卡提现参数",
       detail: <>
-        <div>{amplifies ? `批准后所有参数一起生效（当前版本 v${base.version}）。` : `所有参数一起保存（版本 v${base.version} → v${base.version + 1}）。`}</div>
+        <div>{amplifies ? "批准后所有参数一起生效。" : "所有参数一起保存。"}</div>
         {!amplifies && <div>这次没有放宽项，不用别人批准。</div>}
       </>,
       facts: <div className="rd-stack">
@@ -437,10 +439,10 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
         : <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: amplifies ? undefined : "确认修改，立即生效",
       // 强制保存倒挂价也是改参数、能再改回来，不是动钱的最终确认：主按钮、灰图标底（VS-25、VS-101）。
-      statedBrief: { impact: IMPACT, check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
+      statedBrief: { impact: IMPACT, check: "核对改了哪几项和方向。" },
       reasonMin: 8,
       reasonMax: 200,
-      reasonPlaceholder: "例如：调价依据、审批或工单号",
+      reasonPlaceholder: "写清调整原因和依据",
       // 生效方式在标题下的标签上，批准说明在标签的提示里，摘要只写影响，不再重复。
       completionCopy: amplifies ? APPROVAL_COPY : undefined,
       onDismiss: departure.cancel,
@@ -493,7 +495,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       content: <div className="rd-confirm-facts"><Facts>
         <Fact k="买入价">{vnd(draft.rates.buy)}</Fact>
         <Fact k="卖出价" tone="danger">{vnd(draft.rates.sell)}</Fact>
-      </Facts></div>,
+      </Facts><p className="rd-note d7-base-note">{baseRateNote(draft.baseReadAt, draft.base)}</p></div>,
       statedBrief: { impact: "这一步还没提交，下一步写理由后才提交。", check: "确认知道倒挂的风险，再输入指定文字。" },
       // 备注不写进命令（EX-18）：占位不邀请人写一段话。
       reasonPlaceholder: "这里写的不会保存",
@@ -901,7 +903,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
             || dirty && target.closest(onChannels ? '[role="tab"], .rd-tabbar' : ".rd-tabbar")
           )) event.preventDefault();
         }}
-        sub={draft && `当前版本 v${draft.base.version}`}
+        sub={draft && `基于 ${businessStamp(draft.baseReadAt)}（${zone}）加载的设置`}
         footer={draft && (
           <Decision
             note={decisionNote}
@@ -921,7 +923,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
           )}
           {editing.othersFrom && (
             // 别人改的已经生效，不是待生效：条用中性色，新值用正文色（VS-103）。
-            <Notice tone="neutral" title={`已读取最新版本 v${draft.base.version}${editing.others.length > 0 ? `，别人已改 ${editing.others.length} 项` : ""}`}>
+            <Notice tone="neutral" title={`已读取最新设置${editing.others.length > 0 ? `，别人已改 ${editing.others.length} 项` : ""}`}>
               {editing.others.length > 0
                 ? <>你改过的项保留你的值，其余已换成最新。
                   <Facts>{editing.others.map((key) => <Fact key={key} k={PAYOUT_VND_FIELDS[key].label}><Change settled from={valueText(key, editing.othersFrom![key])} to={valueText(key, draft.base[key])} /></Fact>)}</Facts></>
@@ -939,6 +941,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
                 ? <>{draft.rates.spread !== draft.live.spread ? <Change from={vnd(draft.live.spread)} to={vnd(draft.rates.spread)} /> : vnd(draft.rates.spread)}{draft.inverted && " · 价格倒挂"}</>
                 : "—"}</Fact>
             </Facts>
+            {draft.rates && <p className="rd-note">{baseRateNote(draft.baseReadAt, draft.base)}</p>}
           </section>
           <section className="rd-config-group" aria-label="卖出报价">
             <h3 className="rd-config-group-title">卖出报价</h3>
@@ -1035,10 +1038,10 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
         </div>
       </Panel>
 
-      <Fold title="版本与来源" icon={History} tone="role-other"
-        summary={`版本 v${config.version} · ${formatBusinessTimeCompact(config.effectiveAt, "—")}（${zone}）生效`}>
+      <Fold title="生效时间与来源" icon={History} tone="role-other"
+        summary={`${formatBusinessTimeCompact(config.effectiveAt, "—")}（${zone}）生效`}>
         {/* 只读镜像照 H2「只读项」：别处管的值带「去修改」（PG-46）。 */}
-        <ConfigList label="版本与来源">
+        <ConfigList label="生效时间与来源">
           <ConfigRow name="基准价" what={PAYOUT_VND_SOURCE_HELP.baseRateVndPerUsdt.what} when={PAYOUT_VND_SOURCE_HELP.baseRateVndPerUsdt.when}
             value={`${plain(config.baseRateVndPerUsdt)} ${RATE_UNIT}`} action={fxLink} />
           <ConfigRow name="买入点差" what={PAYOUT_VND_SOURCE_HELP.buySpreadPct.what} when={PAYOUT_VND_SOURCE_HELP.buySpreadPct.when}
