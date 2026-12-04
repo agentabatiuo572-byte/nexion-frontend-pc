@@ -3,7 +3,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 /**
  * C6 注册与登录风险配置。
@@ -195,7 +195,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       if (epoch !== readEpoch.current) return false;
       overviewRef.current = null;
       setOverview(null);
-      setError(`加载失败 · ${errorMessage(err)}`);
+      setError(`加载失败 · ${displayAdminReadError(err)}`);
       return false;
     } finally {
       if (epoch === readEpoch.current) setReading(false);
