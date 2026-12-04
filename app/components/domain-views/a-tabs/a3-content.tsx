@@ -147,7 +147,7 @@ function ContentNotices<D extends ContentDocument>({ editor, onRefresh }: {
     input={reference.input} discard={discardReference} retry={onRefresh}
     error={compareError} readReady={readReady} readError={readReady ? null : error} />;
   if (direct) return <Notice tone="warn" title={readReady ? "上次的内容对照未保存" : CONFLICT_READ_FAILED}
-    action={<Button size="sm" loading={loading} onClick={() => void refresh()}>{readReady ? "重试" : "重试"}</Button>}>{compareError}</Notice>;
+    action={<Button size="sm" loading={loading} onClick={() => void refresh()}>重试</Button>}>{compareError}</Notice>;
   if (readbackError) return <Notice tone="warn" title={READBACK_FAILED}
     action={<Button size="sm" loading={loading} onClick={() => void refresh()}>刷新</Button>}>{readbackError}</Notice>;
   if (referenceError) return <Notice tone="warn">{referenceError}</Notice>;

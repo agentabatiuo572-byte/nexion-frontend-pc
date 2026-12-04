@@ -223,7 +223,7 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
   }
   const data: unknown = result.data;
   if (!isPlatformUpdates(data, platform)) {
-    throw new UpdateError("服务端返回的版本记录不完整，请重试。", 502);
+    throw new UpdateError("收到的版本记录不完整，请重试。", 502);
   }
   return data;
 }
