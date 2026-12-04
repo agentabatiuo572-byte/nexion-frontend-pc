@@ -81,7 +81,7 @@ export function CDomainView({ meta }: { meta: DomainViewMeta }) {
           }}
         />
       )}
-      {cf && <KConfirmModal req={cf} onClose={() => { if (currentTab.current === tab) setCf(null); }} />}
+      {cf && <KConfirmModal key={cf.formKey} req={cf} onClose={() => { if (currentTab.current === tab) setCf(null); }} />}
       {toastNode}
     </>
   );

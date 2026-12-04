@@ -1049,17 +1049,18 @@
     {
       "id": "OPS-C-20",
       "domain": "C",
-      "object": "注册登录风控参数(6 项 + CAPTCHA 开关)",
-      "action": "调整(操作确认 + edit,逐参数独立键 C.regrisk.*;K1 三参数 422 拒收)",
+      "object": "注册登录风控参数（短锁、长锁、人机验证、注册必须填写邀请码）",
+      "action": "填写理由后直接调整，逐项保存原命令，K1 参数由服务端拒收",
       "status": "built",
       "view": "c-tabs/c6-regrisk.tsx",
       "batch": "done",
       "restAction": "updateUserRegistrationRiskParam",
+      "note": "注册必须填写邀请码依赖后端 B224 交付。概览未返回 inviteCodeRequired 时不显示该项。",
       "actionEvidence": {
         "updateUserRegistrationRiskParam": {
           "mount": "C6",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/c-tabs/c6-regrisk.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openLock\\(key!, overview\\)\\}", "onClick=\\{\\(\\) => restoreCaptcha\\(overview\\)\\}", "onClick=\\{\\(\\) => disableCaptcha\\(overview\\)\\}", "await submitC6Command\\(row\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/c-tabs/c6-regrisk.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openLock\\(key!, overview\\)\\}", "onClick=\\{\\(\\) => restoreCaptcha\\(overview\\)\\}", "onClick=\\{\\(\\) => disableCaptcha\\(overview\\)\\}", "onClick=\\{\\(\\) => openInviteCode\\(!overview\\.inviteCodeRequired, overview\\)\\}", "await submitC6Command\\(row\\);"]},
             {"type": "pc-runtime", "file": "lib/admin/c6-regrisk-commands.ts", "positivePatterns": ["await updateUserRegistrationRiskParam\\(row\\.target, row\\.value, row\\.reason, row\\.operator, row\\.version, row\\.commandKey\\)"]},
             {"type": "pc-runtime", "file": "lib/admin/user360-client.ts", "positivePatterns": ["/registration-risk/params/\\$\\{encodeURIComponent\\(paramKey\\)\\}`, \\{\\s*method: \"PATCH\""]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/user/web/OpsUserController.java", "positivePatterns": ["@PatchMapping\\(\"/registration-risk/params/\\{paramKey\\}\"\\)"]}

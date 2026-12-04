@@ -1320,14 +1320,14 @@ export default function UserDetailPage() {
         <Fact k="设备"><span title={instance || undefined}>{[asText(device.name, ""), formatC1DeviceTier(device.productTier)].filter((text) => text && text !== "—").join(" · ") || "—"}{instance && <> · 编号尾号 <span data-mono>{instance.slice(-6)}</span></>}</span></Fact>
         <Fact k="状态"><Change from={formatC1DeviceStatus(device.status)} to="已回收，离线" /></Fact>
         {operation === "replace" && <Fact k="置换单">新增一张已完成的，只作记录</Fact>}
-        <Fact k="收益">不再派新任务，已到账的收益不扣回</Fact>
+        <Fact k="收益">正在跑的任务作废、不发收益，已到账的不扣回</Fact>
         <Fact k="资金和新设备">不退款，不发新设备</Fact>
         <Fact k="用户通知">不发通知</Fact>
       </Facts>,
       confirmLabel: operation === "replace" ? "确认回收并记录置换，立即生效" : "确认回收，立即生效",
       confirmTone: "danger",
       irreversible: true,
-      statedBrief: { impact: operation === "replace" ? "和设备回收的差别只有一点：多记一张已完成的置换单，留下这次置换的记录。设备有任务在跑时系统会拒绝。" : "和回收并记录置换的差别只有一点：不留置换单。设备有任务在跑时系统会拒绝。", check: "核对设备编号尾号和用户，理由写清依据或工单号。" },
+      statedBrief: { impact: operation === "replace" ? "和设备回收的差别只有一点：多记一张已完成的置换单，留下这次置换的记录。部分设备有任务没结束时系统会拒绝，按提示处理。" : "和回收并记录置换的差别只有一点：不留置换单。部分设备有任务没结束时系统会拒绝，按提示处理。", check: "核对设备编号尾号和用户，理由写清依据或工单号。" },
       run: (reason) => execute({ kind: operation, label: `${operation === "replace" ? "回收并记录置换" : "设备回收"} · ${deviceText}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), deviceId, deviceStatus: asText(device.status) }),
     });
   };

@@ -3,15 +3,16 @@ import { useReach } from "@/lib/nav/use-reach";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 /**
  * C6 注册与登录风险配置。
  * 数据源为后端 /registration-risk/overview；调参写 /registration-risk/params/{paramKey}。
- * 四类写入保存完整原请求；结果未知时只允许原样恢复或读回核对。
+ * 写入保存完整原请求；结果未知时只允许原样恢复或读回核对。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, Users } from "lucide-react";
+import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, Users } from "lucide-react";
 import { ListTime, BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeyValues, Notice, PageHeader, Panel, ScaleBar, Stat, StatBand, StatusTag } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { pendingC6Commands, prepareC6Command, submitC6Command, forgetC6Command, isCompleteC6Command, isC6ExplicitRejection, type C6Pending, type C6Original } from "@/lib/admin/c6-regrisk-commands";
@@ -24,6 +25,7 @@ import {
   type UserRegistrationRiskOverview,
   type UserRegistrationRiskParam,
 } from "@/lib/admin/user360-client";
+import { TechInfo } from "../recovery-panel";
 import type { CCtx } from "./types";
 
 const OPERATOR = currentAdminOperator;
@@ -66,7 +68,10 @@ function toNumber(value: unknown, fallback = 0) {
   return fallback;
 }
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown, target?: C6Original["target"]) {
+  if (target === "inviteCodeRequired" && error instanceof UsersRequestError && error.code === "REGISTRATION_RISK_PARAM_VALUE_INVALID") {
+    return "没有保存邀请码设置，请刷新后重新选择开启或关闭。";
+  }
   return displayAdminError(error);
 }
 
@@ -142,6 +147,7 @@ function staleText(failure: unknown) {
   return <><b>{conflict ? "刚被别人改过，这次没有保存，最新的规则也没读到。" : "这次没有保存，最新的规则也没读到。"}</b>{!conflict && <><br />{rejectionText(failure)}</>}<br />关掉这个框，在页面上重新加载后再打开。</>;
 }
 const STALE_TOAST = "最新的规则没读到，现在不能提交。关掉这个框，重新加载后再打开。";
+const READING_RULES = "正在读取规则，请稍候";
 const C6_EXPIRED_TEXT = "原请求已超过 24 小时或没有保存完整，不能再重试；只能读取当前规则，再到「操作记录与审批」核对原操作。";
 
 export function C6Regrisk({ ctx }: { ctx: CCtx }) {
@@ -149,10 +155,16 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
   const { toast, openActionConfirm, openConfirm } = ctx;
   const role = useAdminAuth((state) => state.session?.role ?? state.role);
   const authorities = useAdminAuth((state) => state.session?.authorities ?? EMPTY_AUTHORITIES);
-  const canWrite = role === "super" || role === "superadmin" || authorities.includes("user_c6_write");
+  const canWriteInviteCode = authorities.includes("user_c6_write");
+  const canWrite = role === "super" || role === "superadmin" || canWriteInviteCode;
   const owner = useAdminAuth((state) => state.session?.adminId ?? 0);
   const [overview, setOverview] = useState<UserRegistrationRiskOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const reading = useRef(true);
+  const setReading = useCallback((inProgress: boolean) => {
+    reading.current = inProgress;
+    setLoading(inProgress);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mutation = useRef(false);
@@ -162,15 +174,15 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     readEpoch.current += 1;
     overviewRef.current = null;
     setOverview(null);
-    setLoading(false);
+    setReading(false);
     ctx.closeConfirms();
-  }, [ctx.closeConfirms]);
+  }, [ctx.closeConfirms, setReading]);
   /** 只用于页头「读取于」，不参与任何判断。 */
   const [readAt, setReadAt] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
     const epoch = ++readEpoch.current;
-    setLoading(true);
+    setReading(true);
     try {
       const data = await fetchUserRegistrationRiskOverview();
       if (epoch !== readEpoch.current) return false;
@@ -183,12 +195,12 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       if (epoch !== readEpoch.current) return false;
       overviewRef.current = null;
       setOverview(null);
-      setError(`加载失败 · ${errorMessage(err)}`);
+      setError(`加载失败 · ${displayAdminReadError(err)}`);
       return false;
     } finally {
-      if (epoch === readEpoch.current) setLoading(false);
+      if (epoch === readEpoch.current) setReading(false);
     }
-  }, []);
+  }, [setReading]);
 
   useEffect(() => {
     void loadData();
@@ -203,19 +215,25 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     return () => window.clearTimeout(timer);
   }, [nextExpiry]);
   const pendingFor = (target: C6Original["target"]) => pendingC6Commands(owner).find(row => !isCompleteC6Command(row) || row.target === target);
-  const unavailable = (target: C6Original["target"]) => busy ? "正在提交，请稍候" : pendingFor(target) ? "这一项有一次提交结果未知，先在页面上方核对" : undefined;
-  const canSubmit = () => {
-    const auth = useAdminAuth.getState();
-    return auth.session?.adminId === owner && (auth.session.role === "super" || auth.session.role === "superadmin" || auth.session.authorities.includes("user_c6_write"));
+  const unavailable = (target: C6Original["target"]) => busy ? "正在提交，请稍候"
+    : loading ? READING_RULES : pendingFor(target) ? "这一项有一次提交结果未知，先在页面上方核对" : undefined;
+  const canSubmit = (target?: C6Original["target"]) => {
+    const session = useAdminAuth.getState().session;
+    return session?.adminId === owner && (session.authorities.includes("user_c6_write")
+      || target !== "inviteCodeRequired" && (session.role === "super" || session.role === "superadmin"));
   };
-  const perform = async (original: C6Pending, retry = true, onRejected?: (latest: UserRegistrationRiskOverview | null, failure: unknown) => void) => {
-    if (mutation.current || !canSubmit()) return false;
+  const perform = async (original: C6Pending, { fromConfirm = false, onRejected }: {
+    fromConfirm?: boolean;
+    onRejected?: (latest: UserRegistrationRiskOverview | null, failure: unknown) => void;
+  } = {}) => {
+    if (mutation.current || !canSubmit(original.target)) return false;
     if (original.expiresAt <= Date.now()) {
       toast(C6_EXPIRED_TEXT, "warn");
       return false;
     }
     mutation.current = true;
     setBusy(true);
+    const retry = !onRejected;
     let row: C6Pending | undefined;
     try {
       row = pendingC6Commands(owner).find(item => item.commandKey === original.commandKey);
@@ -231,6 +249,14 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     } catch (err) {
       const rejected = retry ? isC6ExplicitRejection(err)
         : err instanceof UsersRequestError && isDeterministicRejection(err.status, err.businessStatus);
+      if (row?.target === "inviteCodeRequired" && err instanceof UsersRequestError && [401, 403].includes(err.status)) {
+        if (rejected) forgetC6Command(row);
+        invalidate();
+        if (err.status === 403) announcePermissionDenied(rejectionText(err));
+        else toast(rejectionText(err), "warn");
+        await loadData();
+        return false;
+      }
       if (row && rejected) {
         forgetC6Command(row);
         if (retry) invalidate();
@@ -242,15 +268,16 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           await loadData();
           onRejected?.(overviewRef.current, err);
         }
-      } else if (row) { readEpoch.current += 1; overviewRef.current = null; setOverview(null); setLoading(false); }
+      } else if (row) { readEpoch.current += 1; overviewRef.current = null; setOverview(null); setReading(false); }
       // 重试被 401／403／429 挡下：说这次为什么没执行，原操作仍是结果未知。
       const retryRefused = row && !rejected && retry && err instanceof UsersRequestError && [401, 403, 429].includes(err.status);
       const message = retryRefused ? `这次重试没有执行：${rejectionText(err)}原操作仍是结果未知，原请求已保留。`
-        : row && !rejected ? "结果未知 · 已保留原请求，在页面上方读取当前规则核对，或按原操作重试" : `操作失败 · ${errorMessage(err)}`;
+        : row && !rejected ? "结果未知 · 已保留原请求，在页面上方读取当前规则核对，或按原操作重试" : `操作失败 · ${errorMessage(err, row?.target)}`;
       // 第一次提交被拒时原框还开着，原因写在框里，不再弹同一句；最新规则没读到时页面照旧停在「没有保存」。
       const keptOpen = Boolean(row && rejected && !retry);
+      const unknownShownInConfirm = fromConfirm && row?.target === "inviteCodeRequired" && !rejected && !retryRefused;
       if (!keptOpen || !overviewRef.current) setError(message);
-      if (!keptOpen) toast(message, row && !rejected ? "warn" : "error");
+      if (!keptOpen && !unknownShownInConfirm) toast(message, row && !rejected ? "warn" : "error");
       return false;
     } finally {
       mutation.current = false;
@@ -262,13 +289,22 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
   const commandRun = (target: C6Original["target"], kind: C6Original["kind"], label: string, successMessage: (value: string) => string, basis: UserRegistrationRiskOverview, rebase: (after: C6Reread) => void) => {
     let original: C6Pending | undefined;
     let settled = false;
+    const getPendingRecord = () => {
+      const commandKey = original?.commandKey;
+      return commandKey === undefined ? undefined : pendingC6Commands(owner).find(row => row.commandKey === commandKey);
+    };
     return {
-      getPendingReason: () => original && pendingC6Commands(owner).find(row => row.commandKey === original!.commandKey)?.reason,
-      getPendingExpired: () => !!original && (pendingC6Commands(owner).find(row => row.commandKey === original!.commandKey)?.expiresAt ?? Infinity) <= Date.now(),
+      getPendingRecord,
+      getPendingReason: () => getPendingRecord()?.reason,
+      getPendingExpired: () => (getPendingRecord()?.expiresAt ?? Infinity) <= Date.now(),
       run: async (value: string, reason: string) => {
         if (settled) return false;
-        if (original) return perform(original);
-        if (!canSubmit() || mutation.current || overviewRef.current !== basis || pendingFor(target)) {
+        if (reading.current) {
+          toast(READING_RULES, "warn");
+          return false;
+        }
+        if (original) return perform(original, { fromConfirm: true });
+        if (!canSubmit(target) || mutation.current || overviewRef.current !== basis || pendingFor(target)) {
           toast("规则可能已变，请重新加载后再改。", "warn");
           return false;
         }
@@ -280,11 +316,14 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         // getPendingReason freezes its inputs when no verdict is received.
         try { original = prepareC6Command(request); }
         catch (failure) { toast(errorMessage(failure), "error"); return false; }
-        return perform(original, false, (latest, failure) => {
-          original = undefined;
-          settled = true;
-          // 没读到最新规则时框按打开时的内容重画一次，只为写上不能提交的原因。
-          rebase({ failure, opened: basis, latest });
+        return perform(original, {
+          fromConfirm: true,
+          onRejected: (latest, failure) => {
+            original = undefined;
+            settled = true;
+            // 没读到最新规则时框按打开时的内容重画一次，只为写上不能提交的原因。
+            rebase({ failure, opened: basis, latest });
+          },
         });
       },
     };
@@ -294,7 +333,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     <PageHeader
       pageId="C6"
       title="注册与登录风险"
-      summary="看今天的登录和验证码情况，调整 App 登录锁定和人机验证。"
+      summary={overview && overview.inviteCodeRequired === undefined ? "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。" : "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。"}
       meta={<span className="rd-toolbar">
         {readAt && overview && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>
@@ -304,12 +343,15 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
   );
 
   // Restore from the saved request even when the overview cannot be loaded.
+  // 「操作记录与审批」可达才给链接，不可达只留文字（ST-58）。
+  const auditReachable = reach("/platform/audit", "platform_a2_read");
   const pendingNotices = pending.length > 0 && (
     <Notice tone="warn" title={<>有 {pending.length} 个操作结果未知<Explain label="结果未知怎么处理" content="提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，系统认得出是同一次提交，不会重复执行；超过 24 小时只能读取当前规则核对。「读取当前规则」读的是现在的规则，证明不了原操作有没有执行。有结论前这一项不能再改。" /></>}>
       <ul className="c6-pending" aria-label="结果未知的操作">
         {pending.map((record) => {
           const complete = isCompleteC6Command(record);
           const expired = record.expiresAt <= Date.now();
+          const canRetry = record.target === "inviteCodeRequired" ? canWriteInviteCode : canWrite;
           return (
             <li key={record.commandKey}>
               <span className="c6-pending-name">{record.label ?? pendingLabel(record.fingerprint)}</span>
@@ -321,8 +363,10 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
                   : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>
               <span className="c6-pending-actions">
                 <Button size="sm" loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>读取当前规则</Button>
-                {complete && !expired && <Button size="sm" variant="primary" disabledReason={busy ? "正在提交，请稍候" : !canWrite ? "你没有修改权限，只能读取当前规则核对" : undefined} onClick={() => void perform(record)}>按原操作重试</Button>}
+                {complete && !expired && canRetry && <Button size="sm" variant="primary" disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void perform(record)}>按原操作重试</Button>}
               </span>
+              {(!complete || expired) && <p className="c6-pending-more">{!complete ? "没有保存原请求，不能重试" : "已超过 24 小时，不能再重试"}，请到「{auditReachable ? <Link className="rd-link" href="/platform/audit?domain=C" prefetch={false}>操作记录与审批</Link> : "操作记录与审批"}」核对。</p>}
+              <div className="c6-pending-more"><TechInfo commandKey={record.commandKey} /></div>
             </li>
           );
         })}
@@ -626,6 +670,86 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     });
   };
 
+  const openInviteCode = (next: boolean, basis: UserRegistrationRiskOverview, after?: C6Reread, formKey = 0) => {
+    const target = "inviteCodeRequired";
+    if (!after && (!canSubmit(target) || reading.current || mutation.current || overviewRef.current !== basis || pendingFor(target))) return;
+    const label = next ? "开启" : "关闭";
+    const impact = next
+      ? "开启后，新用户要填好友或专属客服的有效邀请码才能注册。"
+      : "关闭后，新用户不填邀请码也能注册，这样注册的账号没有邀请人。";
+    const action = `${label}注册必须填写邀请码`;
+    const original = commandRun(target, "invite-code", action, () => `注册必须填写邀请码已${label}`, basis, update => {
+      if (update.latest && update.latest.inviteCodeRequired === undefined) {
+        ctx.closeConfirms();
+        toast("系统没有返回这项设置，这次没有保存。", "warn");
+        return;
+      }
+      openInviteCode(next, update.latest ?? update.opened, update, formKey + (update.latest && isVersionConflict(update.failure) ? 1 : 0));
+    });
+    const conflict = after && isVersionConflict(after.failure);
+    const noChange = basis.inviteCodeRequired === next;
+    const blockedReason = after && !after.latest ? STALE_TOAST
+      : noChange ? "最新设置已是这个状态，无需提交。" : undefined;
+    const unknownText = "结果未知，原请求已保留。可以按原操作重试，或关闭确认框后读取当前规则核对。";
+    // 版本冲突和结果未知要人注意，不是失败：用橙黄写在框里（VS-107）。确认框的错误提示固定红色，这一项改由 content 画。
+    const warnText = () => {
+      // 原命令先于请求保存，必须等提交结束才能据它显示结果未知。
+      if (mutation.current) return undefined;
+      return original.getPendingReason() !== undefined ? unknownText : conflict ? rejection : undefined;
+    };
+    const rejection = after ? conflict
+      ? after.latest ? `刚被别人改过，这次没有保存。已重新读取最新规则。${blockedReason ?? "请重新填写理由后再确认。"}`
+        : "刚被别人改过，这次没有保存，最新的规则也没读到。"
+      : errorMessage(after.failure, target) : undefined;
+    openConfirm({ briefKind: "config",
+      formKey,
+      freezePendingInput: true,
+      replayPendingInput: true,
+      getPendingReason: original.getPendingReason,
+      getPendingBlockReason: () => reading.current ? READING_RULES : blockedReason,
+      getPendingRecovery: () => {
+        const pending = original.getPendingRecord();
+        return pending && {
+          expiresAt: pending.expiresAt,
+          blockedReason: pending.expiresAt <= Date.now() ? C6_EXPIRED_TEXT
+            : !canSubmit(target) ? "你没有修改权限，只能读取当前规则核对" : undefined,
+        };
+      },
+      // 提交中或已有橙黄提示时，不画红色提示。
+      get initialError() {
+        return mutation.current || warnText() !== undefined ? "" : rejection;
+      },
+      action,
+      title: `${label}「注册必须填写邀请码」`,
+      detail: impact,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      statedBrief: {
+        impact,
+        check: "打开后如果已被别人改过，这次不会保存。",
+      },
+      get content() {
+        const warn = warnText();
+        return <>
+        {warn && <div className="rd-confirm-alert" role="alert"><Notice tone="warn">{warn}</Notice></div>}
+        <Facts>
+          <Fact k="开关">
+            <Change from={basis.inviteCodeRequired ? "开" : "关"} to={next ? "开" : "关"} />
+            <Explain label="App 上的样子" content={next
+              ? "App 注册页提示「没有邀请码？请向邀请你的人获取」，没填邀请码不能继续；新用户用第三方账号注册也需要邀请码。"
+              : "App 注册页的邀请码框为选填，新用户用第三方账号注册也不需要邀请码。"} />
+          </Fact>
+          <Fact k="生效">新注册立即按新设置检查；App 和 H5 注册页下次打开时显示新状态</Fact>
+          <Fact k="已注册用户">不受影响</Fact>
+        </Facts>
+        </>;
+      },
+      reason: true,
+      reasonPlaceholder: "写清调整原因和依据",
+      okLabel: `确认${label}`,
+      run: (reason) => original.run(String(next), reason),
+    });
+  };
+
   const otpMirrorRow = (param: UserRegistrationRiskParam) => (
     <ConfigRow key={rowKey(param)}
       name={operatorCopyText(text(param.name))}
@@ -673,6 +797,24 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           href={reach(k1Path) ? k1Path : undefined} openLabel="到多账户风险排查查看关联组"
           explain={`近 7 天${stats?.stuffingClusters7dCountsFirstInsertedOnly === false ? "" : "新出现、"}达到多账户阈值的关联组数${stats?.stuffingClusters7dIsCredentialStuffing === true ? "" : "，按共用注册 IP、设备和支付方式关联，不是试密码的检测"}${stats?.stuffingClusters7dIncludesAllDispositions === false ? "" : "，已处理的也算"}。明细在「多账户风险排查」。`} />
       </StatBand>
+
+      {overview.inviteCodeRequired !== undefined && (
+        <Panel title="新用户注册" icon={UserPlus} tone={overview.inviteCodeRequired ? "ok" : "role-other"}>
+          <ConfigList label="新用户注册">
+            <ConfigRow id="c6-inviteCodeRequired"
+              name="注册必须填写邀请码"
+              what="开启时，新用户填有效邀请码才能注册，用第三方账号新注册也一样"
+              where="App 和 H5 注册页 › 邀请码框：开启时写「输入邀请码」，下方提示「没有邀请码？请向邀请你的人获取」；关闭时写「输入邀请码(选填)」"
+              when="新注册立即按新设置检查；App 和 H5 注册页下次打开时显示新状态"
+              effect="关闭后不填邀请码也能注册，这样注册的账号没有邀请人；已注册用户不受影响"
+              value={<StatusTag tone={overview.inviteCodeRequired ? "ok" : "neutral"}>{overview.inviteCodeRequired ? "开" : "关"}</StatusTag>}
+              action={canWriteInviteCode
+                ? <Button size="sm" aria-label={`${overview.inviteCodeRequired ? "关闭" : "开启"}注册必须填写邀请码`} disabledReason={unavailable("inviteCodeRequired")} onClick={() => openInviteCode(!overview.inviteCodeRequired, overview)}>{overview.inviteCodeRequired ? "关闭" : "开启"}</Button>
+                : undefined}
+            />
+          </ConfigList>
+        </Panel>
+      )}
 
       <div className="rd-split c6-main" data-even="">
         <Panel title="App 登录锁定" icon={LockKeyhole} tone="role-3"
