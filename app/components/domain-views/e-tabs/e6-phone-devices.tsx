@@ -24,7 +24,7 @@ const shownPaused=(d:E5Device)=>(!!d.pausedReason||d.opsPaused&&d.state!=="inven
 // 手机行不看设备进度：读不到归属时只按原始状态说，和以前一样。
 const stopped=(d:E5Device)=>e5StoppedNote({...d,simState:null});
 // 取消激活、解绑、置换回收时后端写的停跑原因就是动作本身，标签已经说了；其余原因按 E5 的叫法翻译。
-const pauseShown=(d:E5Device)=>!!d.pausedReason&&!(d.state==="unbound"&&["deactivate","unbind","recycle","replace"].includes(d.pausedReason.trim().toLowerCase()));
+const pauseShown=(d:E5Device)=>!!d.pausedReason&&d.state!=="pending-deactivate"&&!(d.state==="unbound"&&["deactivate","unbind","recycle","replace"].includes(d.pausedReason.trim().toLowerCase()));
 // 运营「暂停该用户」的理由单独存；「已解绑 / 停用」和停用中的手机不列（停用中只说停用）。
 const opsShown=(d:E5Device)=>d.opsPaused&&d.state!=="unbound"&&d.state!=="pending-deactivate";
 const stateLabel=(d:E5Device)=>shownPaused(d)?"已暂停":d.state==="unbound"?stopped(d).label:STATES[d.state];
