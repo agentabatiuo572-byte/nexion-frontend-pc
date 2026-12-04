@@ -719,9 +719,18 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-conclusion[data-lead]:not([data-alarm]):not(:has(b)) .rd-conclusion-text { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); }
 .rd-conclusion-hint { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .rd-conclusion-action { flex: none; display: inline-flex; align-items: center; gap: 8px; }
-/* 安静的结论句下面紧跟汇总带：合成一张卡，结论是这组数字的标题，不单独占一张右边空着的卡（PG-28、PG-56）。注意、危险的结论照旧单独一块。 */
-.rd-conclusion:not([data-alarm]):has(+ .rd-stats) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; padding-bottom: 8px; }
-.rd-conclusion:not([data-alarm]) + .rd-stats { margin-top: calc(-1 * var(--rd-section-gap)); border-top-left-radius: 0; border-top-right-radius: 0; }
+/* 紧跟汇总带：合成一张卡，结论是这组数字的标题（CP-90、VS-67）。注意、危险的上半部分保留语气底色和描边，下半部分是汇总带的面板底，醒目程度不变。
+   一格一张卡的汇总带（data-cards）没有整条的面板底，不合；面板、抽屉、弹窗里面的结论不合。 */
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { padding-bottom: 0; }
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { margin-top: calc(-1 * var(--rd-section-gap)); border-top-left-radius: 0; border-top-right-radius: 0; }
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):not([data-alarm]) + .rd-stats:not([data-cards]) { padding-top: 12px; }  /* 标题到内容 12（VS-65） */
+/* 单独一块、安静的结论（正常、中性、进行中、读取中）是一条细条：小图标、一行字，说明跟在句子后面，动作仍在右边，高 48（CP-90、VS-67）。
+   注意、危险的单独结论和带放大关键数字的结论（VS-23）照旧整块。 */
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) { min-height: 48px; padding-block: 8px; gap: 8px; }
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) > .rd-tile { width: var(--rd-tile-sm); height: var(--rd-tile-sm); border-radius: var(--rd-radius-tile-sm); }
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) > .rd-tile svg { width: 13px; height: 13px; }
+.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) .rd-conclusion-hint { display: inline; margin-left: 8px; }
 
 /* ── 页头 ── */
 .rd-head { display: flex; flex-direction: column; gap: 4px; }
@@ -731,16 +740,22 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rd-head-title { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--rd-text); }
 .rd-head-summary { margin: 4px 0 0; max-width: 760px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
-.rd-head-actions { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 100%; min-width: 0; margin-left: auto; }  /* 标题旁有提示、放不下折到第二行时，按钮仍贴右 */
-.rd-head-readonly { margin-left: auto; color: var(--rd-text-2); }
+.rd-head-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; max-width: 100%; min-width: 0; }  /* 右上一行：数据时间、刷新、操作；放不下时在这一列里折行，仍贴右 */
+.rd-head-readonly { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); white-space: nowrap; }
 .rd-head-back a { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
 @media (hover: hover) and (pointer: fine) { .rd-head-back a:hover { color: var(--rd-text); } }
 /* 详情页页头（PG-50，PRD §5A 方案一）：名字、状态、等级一行；右上读取时间和刷新，只读提示在下面；身份事实另起一行占满，按项数等分。 */
 .rd-head-level { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); white-space: nowrap; }
 .rd-head-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 0; margin-left: auto; }  /* 数据时间、刷新、操作都在右上，和标题同一行起；左边只留标题和一句说明（PG-13） */
-.rd-head-side > .rd-head-actions { margin-left: 0; gap: 12px; }
 .rd-head-time { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
-.rd-head-side > .rd-head-readonly { margin-left: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
+.rd-head-time > .rd-toolbar { column-gap: 4px; }  /* 数据时间和后面的刷新是一组：弱按钮自带 8 的内边距，看上去隔 12 */
+.rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child { margin-right: calc(-1 * var(--rd-btn-pad)); }  /* 刷新写在数据时间里、排在最右时，字和下面的只读提示一条右边线 */
+/* 非详情页（PG-13、VS-67）：右列第一行和标题行一样高，数据时间和「这页怎么用」垂直居中对齐；一句说明不撑宽左边，
+   右列只有在标题行旁边放不下时才整列折到下一行，仍贴右；整列比页头还宽时在列里折行，不撑出横向滚动。 */
+.rd-head:not([data-layout]) .rd-head-titles { flex: 1 1 auto; }
+.rd-head:not([data-layout]) .rd-head-summary { contain: inline-size; }
+.rd-head:not([data-layout]) .rd-head-side { flex: none; max-width: 100%; }
+.rd-head:not([data-layout]) .rd-head-side > .rd-head-actions { min-height: var(--rd-lh-title); }
 .rd-head-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 12px 0 0; }
 .rd-head-facts > div { flex: 1 1 0; min-width: max-content; display: flex; flex-direction: column; gap: 4px; }  /* 等分一行；某一项放不下时按它的内容宽，再放不下整项换行，不把字折开 */
 .rd-head-facts dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
@@ -748,9 +763,10 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head-facts [data-mono] { font-family: var(--rd-font-mono); }
 
 /* ── 这页怎么用 ── */
-.rd-guide-entry { display: inline-flex; align-items: center; gap: 4px; height: var(--rd-control-h-sm); padding: 0 8px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13px; cursor: pointer; }
-@media (hover: hover) and (pointer: fine) { .rd-guide-entry:hover { background: var(--rd-panel-inner); color: var(--rd-text); } }
-.rd-guide-hint { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.rd-guide-entry { --rd-guide-ring: var(--rd-bg); position: relative; display: inline-flex; align-items: center; gap: 4px; height: var(--rd-control-h-sm); padding: 0 8px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .rd-guide-entry:hover { --rd-guide-ring: var(--rd-panel-inner); background: var(--rd-panel-inner); color: var(--rd-text); } }
+/* 第一次来：问号右上角一个进行中蓝的小圆点（CP-89）。它不是要处理的事，不用橙黄（VS-22、VS-26）；绝对定位，不挤动标题行；一圈底色把点和问号隔开。 */
+.rd-guide-dot { position: absolute; top: 2px; left: 19px; width: 6px; height: 6px; border-radius: 50%; background: var(--rd-progress); box-shadow: 0 0 0 1.5px var(--rd-guide-ring); pointer-events: none; }
 .rd-guide-section { display: grid; gap: 8px; }
 .rd-guide-section + .rd-guide-section { margin-top: 8px; }  /* 分区之间 20，比分区里的 8 宽一档，看得出是三块 */
 .rd-guide-section h3 { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); }  /* 分区标题高一档，每件事的小标题才分得出层级（Ant Design Typography h5） */
@@ -1410,8 +1426,9 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 /* 浅色主题（VS-94）：白面板在浅灰页面上加 1px 边，用内阴影，不改尺寸。 */
 :root[data-theme="light"] :is(.rd-panel:not([data-plain]), .rd-stats, .rd-metric, .rd-fold:not([data-inset]), .rd-conclusion:not([data-alarm]), .rd-control-card, .rd-control-batch) { box-shadow: inset 0 0 0 1px var(--rd-line); }
 :root[data-theme="light"] .rd-panel > .rd-conclusion:not([data-alarm]) { box-shadow: none; }
-:root[data-theme="light"] .rd-conclusion:not([data-alarm]):has(+ .rd-stats) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 1px 0 var(--rd-line); }
-:root[data-theme="light"] .rd-conclusion:not([data-alarm]) + .rd-stats { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 -1px 0 var(--rd-line); }
+/* 结论和汇总带合成的卡：边线画在整张卡外圈，对接处不画；注意、危险的上半部分自带语气描边，它的底边就是两部分的分界。 */
+:root[data-theme="light"] .rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 1px 0 var(--rd-line); }
+:root[data-theme="light"] .rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 -1px 0 var(--rd-line); }
 /* 一格一张卡时边线画在每张卡上，不画在整条上；用 outline，选中底和悬停底盖不住它。 */
 :root[data-theme="light"] .rd-stats[data-cards] { box-shadow: none; }
 :root[data-theme="light"] .rd-stats[data-cards] > .rd-stat { outline: 1px solid var(--rd-line); outline-offset: -1px; }
