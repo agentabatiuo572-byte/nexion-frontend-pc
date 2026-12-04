@@ -147,7 +147,6 @@ function staleText(failure: unknown) {
   return <><b>{conflict ? "刚被别人改过，这次没有保存，最新的规则也没读到。" : "这次没有保存，最新的规则也没读到。"}</b>{!conflict && <><br />{rejectionText(failure)}</>}<br />关掉这个框，在页面上重新加载后再打开。</>;
 }
 const STALE_TOAST = "最新的规则没读到，现在不能提交。关掉这个框，重新加载后再打开。";
-const C6_EXPIRED_AUDIT = "已超过 24 小时，不能再重试，请到「操作记录与审批」核对。";
 const C6_EXPIRED_TEXT = "原请求已超过 24 小时或没有保存完整，不能再重试；只能读取当前规则，再到「操作记录与审批」核对原操作。";
 
 export function C6Regrisk({ ctx }: { ctx: CCtx }) {
@@ -323,6 +322,8 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
   );
 
   // Restore from the saved request even when the overview cannot be loaded.
+  // 「操作记录与审批」可达才给链接，不可达只留文字（ST-58）。
+  const auditReachable = reach("/platform/audit", "platform_a2_read");
   const pendingNotices = pending.length > 0 && (
     <Notice tone="warn" title={<>有 {pending.length} 个操作结果未知<Explain label="结果未知怎么处理" content="提交时没收到确定结果，可能已经生效。24 小时内可以按原操作重试，系统认得出是同一次提交，不会重复执行；超过 24 小时只能读取当前规则核对。「读取当前规则」读的是现在的规则，证明不了原操作有没有执行。有结论前这一项不能再改。" /></>}>
       <ul className="c6-pending" aria-label="结果未知的操作">
@@ -343,7 +344,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
                 <Button size="sm" loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>读取当前规则</Button>
                 {complete && !expired && canRetry && <Button size="sm" variant="primary" disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void perform(record)}>按原操作重试</Button>}
               </span>
-              {(!complete || expired) && <p className="c6-pending-more">{C6_EXPIRED_AUDIT}</p>}
+              {(!complete || expired) && <p className="c6-pending-more">{!complete ? "没有保存原请求，不能重试" : "已超过 24 小时，不能再重试"}，请到「{auditReachable ? <Link className="rd-link" href="/platform/audit?domain=C" prefetch={false}>操作记录与审批</Link> : "操作记录与审批"}」核对。</p>}
               <div className="c6-pending-more"><TechInfo commandKey={record.commandKey} /></div>
             </li>
           );
