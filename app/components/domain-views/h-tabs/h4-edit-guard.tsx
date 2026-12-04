@@ -8,6 +8,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LeaveDialog, useLeaveGuard, type EditorSwitch } from "../i-tabs/i5-writes";
+import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 
 export type H4Editor = {
   /** 这个抽屉改的是哪个对象（和原操作记录的 scope 同一写法）。 */
@@ -26,7 +27,7 @@ type H4EditGuard = {
   /** 关抽屉：改过先问。 */
   askClose: () => void;
   /** 换去别处：改过先问，没改直接去。 */
-  attempt: (next: () => void) => void;
+  attempt: (next: () => void, intent?: LeaveIntent) => void;
   /** 有另一个对象的改动没处理：这条原操作要打开的抽屉会顶掉它。 */
   otherDirty: (scope: string) => boolean;
 };
@@ -69,7 +70,7 @@ export function useH4EditHost(confirmOpen: boolean): H4EditGuard & { provide: (c
   const value = useMemo<H4EditGuard>(() => ({
     report,
     askClose: () => latest.current.askClose(),
-    attempt: (next) => { if (switcher.current) switcher.current.attempt(next); else next(); },
+    attempt: (next, intent) => { if (switcher.current) switcher.current.attempt(next, intent); else next(); },
     otherDirty: (scope) => [...editors.current.values()].some((editor) => editor.dirty && editor.scope !== scope),
   }), [report]);
   return {

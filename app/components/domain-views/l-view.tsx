@@ -14,7 +14,7 @@ import { OperationConfirmModal, useToast } from "./design-kit";
 import type { DomainViewMeta } from "./domain-header";
 import { L1Kpi } from "./l-tabs/l1-kpi";
 import type { L1ExportSource } from "./l-tabs/l1-export-contract";
-import { L2Funnel } from "./l-tabs/l2-funnel";
+import { L2Funnel, isReadableL2Overview } from "./l-tabs/l2-funnel";
 import { L3Finance } from "./l-tabs/l3-finance";
 import { L4Ops } from "./l-tabs/l4-ops";
 import { readL4Operations } from "./l-tabs/l4-live-data";
@@ -37,6 +37,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
   const [biLoading, setBiLoading] = useState(true);
   const [biError, setBiError] = useState<string | null>(null);
   const [l1ExportSource, setL1ExportSource] = useState<L1ExportSource | null>(null);
+  const [l2Read, setL2Read] = useState<{ owner: string | null; at: number }>();
   const [l2Query, setL2Query] = useState<L2FunnelQuery>({});
   const [l2SliceExportable, setL2SliceExportable] = useState(true);
   const [l3Query, setL3Query] = useState<L3FinanceQuery>({ period: "month" });
@@ -53,7 +54,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     [session?.role, session?.authorities],
   );
 
-  const reloadBi = useCallback(async () => {
+  const reloadBi = useCallback(async (keepL2Snapshot = false) => {
     const generation = ++readGeneration.current;
     const isCurrent = () => generation === readGeneration.current && owner === currentOwner.current;
     setBiOwner(owner);
@@ -64,7 +65,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     setBiLoading(true);
     setBiError(null);
-    setBiData(null);
+    if (!keepL2Snapshot || tab !== "L2") setBiData(null);
     try {
       const nextData = await fetchLBiOverview(
         tab as LModuleCode,
@@ -74,9 +75,16 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
       if (tab === "L4" && !readL4Operations(nextData.l4)) {
         throw new Error(formatAdminApiError("L4_RESPONSE_INVALID", "L4_RESPONSE_INVALID"));
       }
-      if (isCurrent()) setBiData(nextData);
+      if (tab === "L2" && !isReadableL2Overview(nextData.l2)) throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
+      if (isCurrent()) {
+        setBiData(nextData);
+        if (tab === "L2") setL2Read({ owner, at: Date.now() });
+      }
     } catch (error) {
-      if (isCurrent()) setBiError(displayAdminReadError(error));
+      if (isCurrent()) {
+        setBiData(null);
+        setBiError(displayAdminReadError(error));
+      }
     } finally {
       if (isCurrent()) setBiLoading(false);
     }
@@ -95,6 +103,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     biLoading: biLoading || biOwner !== owner,
     biError: biOwner === owner ? biError : null,
     reloadBi,
+    l2ReadAt: l2Read?.owner === owner ? l2Read.at : undefined,
     biActions: lBiActions,
     canExport: canExportBiReports(session?.role, session?.authorities ?? [], tab),
     canExportFinanceDetail: session?.role?.toLowerCase() === "superadmin"

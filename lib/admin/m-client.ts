@@ -531,8 +531,10 @@ export type MContentData = {
   conversationsError?: string;
   conversationsDenied?: boolean;
   knowledgeAvailable: boolean;
+  knowledgeReadAt?: number;
   knowledgeError?: string;
   sessionTemplatesAvailable: boolean;
+  sessionTemplatesReadAt?: number;
   loadWarnings: string[];
 };
 
@@ -1602,10 +1604,10 @@ let m1SupportAgentTask: {
   promise: Promise<SupportAgentOverview>;
 } | null = null;
 
-function fetchSharedM1SupportAgentOverview(): Promise<SupportAgentOverview> {
+function fetchSharedM1SupportAgentOverview(fresh = false): Promise<SupportAgentOverview> {
   const authState = useAdminAuth.getState();
   const sessionKey = adminShellSessionKey(authState.session, authState.authEpoch);
-  if (m1SupportAgentTask?.sessionKey === sessionKey) return m1SupportAgentTask.promise;
+  if (!fresh && m1SupportAgentTask?.sessionKey === sessionKey) return m1SupportAgentTask.promise;
   const generation = ++m1SupportAgentGeneration;
   const promise = loadWithBoundedAbortRetry(
     async () => parseM1SupportAgentOverview(await apiRequest<unknown>("/support-agents")),
@@ -1624,7 +1626,7 @@ function fetchSharedM1SupportAgentOverview(): Promise<SupportAgentOverview> {
   return promise;
 }
 
-function initialMContentData(): MContentData {
+export function initialMContentData(): MContentData {
   return {
     tickets: [],
     conversations: [],
@@ -1761,7 +1763,18 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
 
 export async function readSupportKnowledge() {
   const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview"));
-  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeError: undefined };
+  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
+}
+
+function adaptSupportRoster(overview: SupportAgentOverview) {
+  return {
+    supportAgents: overview.agents!.map(adaptSupportAgent),
+    advisorAssignments: overview.advisorAssignments!.map(adaptAdvisorAssignment),
+  };
+}
+
+export async function readSupportRoster(fresh = false) {
+  return adaptSupportRoster(await fetchSharedM1SupportAgentOverview(fresh));
 }
 
 export async function readSupportTemplates() {
@@ -1785,6 +1798,7 @@ export async function readSupportTemplates() {
         scriptAudience: Object.fromEntries(templates.scripts!.map((row) => [str(row.id), str(row.audience)])),
         replyTemplates: templates.replyTemplates!.map(adaptReplyTemplate),
         sessionTemplatesAvailable: true,
+        sessionTemplatesReadAt: Date.now(),
       };
 }
 
@@ -1839,8 +1853,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
     const overview = agentResult.status === "fulfilled" ? agentResult.value : null;
-    const supportAgents = overview ? overview.agents!.map(adaptSupportAgent) : [];
-    const advisorAssignments = overview ? overview.advisorAssignments!.map(adaptAdvisorAssignment) : [];
+    const { supportAgents, advisorAssignments } = overview ? adaptSupportRoster(overview) : { supportAgents: [], advisorAssignments: [] };
     const transferTargets = overview ? [...overview.transferTargets!] : [];
     const supportAgentsAvailable = overview !== null;
     const supportAgentsError = agentResult.status === "rejected"
@@ -2071,13 +2084,21 @@ export async function markM3MessagePageRead(context: M3ReadContext, signal: Abor
 
 export async function fetchMSupportAgentsPage(pageNum = 1, pageSize = 5): Promise<MSupportAgentPage> {
   const page = await apiRequest<SupportAgentPageView>(`/support-agents/page?pageNum=${encodeURIComponent(String(pageNum))}&pageSize=${encodeURIComponent(String(pageSize))}`);
-  if (!Array.isArray(page.records) || !Array.isArray(page.advisorAssignments)) throw new Error("M1_SUPPORT_AGENT_PAGE_MALFORMED");
+  const total = parseSupportCount(page.total, "total");
+  if (page.pageNum !== pageNum || page.pageSize !== pageSize
+    || !Array.isArray(page.records) || !Array.isArray(page.advisorAssignments)
+    || page.records.length !== Math.min(pageSize, Math.max(0, total - (pageNum - 1) * pageSize))
+    || new Set(page.records.map(row => row?.adminId)).size !== page.records.length
+    || page.records.some(row => !row || typeof row.busy !== "boolean" || typeof row.transferable !== "boolean"
+      || !Number.isSafeInteger(row.version) || Number(row.version) < 1
+      || !Array.isArray(row.tags) || !row.tags.every(tag => typeof tag === "string")
+      || (row.maxConcurrent !== null && (!Number.isSafeInteger(row.maxConcurrent) || Number(row.maxConcurrent) < 0)))) {
+    throw new Error("M1_SUPPORT_AGENT_PAGE_MALFORMED");
+  }
   return {
-    total: parseSupportCount(page.total, "total"),
-    pageNum: num(page.pageNum, pageNum),
-    pageSize: num(page.pageSize, pageSize),
-    records: asArray<Record<string, unknown>>(page.records).map(adaptSupportAgent),
-    advisorAssignments: asArray<Record<string, unknown>>(page.advisorAssignments).map(adaptAdvisorAssignment),
+    total, pageNum, pageSize,
+    records: page.records.map(adaptSupportAgent),
+    advisorAssignments: page.advisorAssignments.map(adaptAdvisorAssignment),
   };
 }
 

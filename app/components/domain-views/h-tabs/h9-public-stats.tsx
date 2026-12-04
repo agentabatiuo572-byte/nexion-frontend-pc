@@ -44,7 +44,7 @@ import {
 } from "@/lib/admin/h9-validation";
 import type { HCtx } from "./types";
 import { H9DeviceRank } from "./h9-device-rank";
-import { H9GlobeDisplay } from "./h9-globe-display";
+import { H9GlobeDisplay, type H9GlobeEditor } from "./h9-globe-display";
 import { H9ModuleCards, MODULES, moduleLabel, type H9Module, type RankSnapshot } from "./h9-overview";
 import { AppNumber, AppPreview, AuditFoot, type AppDisplayRead, axisShort, ConfirmFacts, PAID_UNIT, PAID_UNIT_NOTE, paid, DAY_LABELS, DAY_TICKS, H9RecoveryNotice, h9Status, HOUR_LABELS, HOUR_TICKS, ModuleToolbar, averageGain, count, memberSpread, membersAt, saveIssueKind, usd, usdApprox, usdProduct, type H9ModuleEditor, type MemberModel, type SaveIssueKind } from "./h9-parts";
 import { reconcileH9Editor, type H9EditorState } from "@/lib/admin/h9-module-drafts";
@@ -57,6 +57,7 @@ import { TechInfo, receiptFact, receiptOf } from "../recovery-panel";
 import { DIRECT_RECOVERY_INTRO, CLOSURE_KEPT_TEXT } from "../direct-recovery-copy";
 import { useSearchParams } from "next/navigation";
 import { businessStamp, businessZone, businessClock } from "@/lib/admin/business-time";
+import { joinRead } from "@/lib/admin/join-read";
 
 type ScalarKey = H9FieldDef["key"];
 type ScalarDrafts = Record<ScalarKey, string>;
@@ -176,27 +177,31 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const [rank, setRank] = useState<RankSnapshot>({ state: "loading" });
   const [rankDirty, setRankDirty] = useState(false);
   const [globeDirty, setGlobeDirty] = useState(false);
-  const rankEditor = useRef<H9ModuleEditor>(null);
-  const globeEditor = useRef<H9ModuleEditor>(null);
+  const rankEditor = useRef<H9ModuleEditor & { reload: (preserveDraft?: boolean) => Promise<void> }>(null);
+  const globeEditor = useRef<H9GlobeEditor>(null);
   const [data, setData] = useState<H9PublicStatsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<SaveIssue | null>(null);
   const [editor, setEditor] = useState<H9EditorState | null>(null);
   const [readAt, setReadAt] = useState(0);
+  const [refreshingPage, setRefreshingPage] = useState(false);
   /** App 此刻实际显示的数（5f8f1053 app-display），跟着每次主配置读取重读；读不到不拿设定值冒充。 */
   const [appDisplay, setAppDisplay] = useState<AppDisplayRead>({ state: "loading" });
-  /** 只重读 App 显示的数，不重读主配置（ST-35）。 */
-  const [appAttempt, rereadApp] = useReducer(n => n + 1, 0);
-  useEffect(() => {
-    if (!readAt) return;
-    const controller = new AbortController();
-    setAppDisplay({ state: "loading" });
-    fetchH9AppDisplay(controller.signal).then((value) => { if (!controller.signal.aborted) setAppDisplay({ state: "ready", data: value }); })
-      .catch((cause) => { if (!controller.signal.aborted) setAppDisplay({ state: "error", message: displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")) }); });
-    return () => controller.abort();
-  }, [readAt, appAttempt]);
+  const appRead = useRef<Promise<void> | null>(null);
+  const readApp = useCallback((fresh = false) => joinRead(appRead, async isCurrent => {
+    setAppDisplay(current => current.state === "ready" ? current : { state: "loading" });
+    try {
+      const sample = await fetchH9AppDisplay();
+      if (isCurrent()) setAppDisplay({ state: "ready", data: sample });
+    } catch (cause) {
+      if (isCurrent()) setAppDisplay({ state: "error", message: displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")) });
+    }
+  }, fresh), []);
+  const rereadApp = () => readApp();
   const appData = appDisplay.state === "ready" ? appDisplay.data : null;
+  // 作业样本只与同版本主配置一起使用。
+  const appJobs = appData?.version === data?.version ? appData?.activeJobsDisplay : undefined;
   /** 正式环境是 App 首页同一来源的进行中作业数；测试环境是任务目录的种类数，不是正在跑的任务。 */
   const jobsName = appData?.sourceEnvironment === "SANDBOX" ? "任务种类数" : "进行中作业数";
   const currentVersion = useRef(data?.version);
@@ -206,7 +211,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const setDrafts = (update: (current: ScalarDrafts) => ScalarDrafts) => setEditor(current => current ? { ...current, drafts: update(current.drafts) } : current);
   const setBands = (update: BandDraft[] | ((current: BandDraft[]) => BandDraft[])) => setEditor(current => current ? { ...current, bands: typeof update === "function" ? update(current.bands) : update } : current);
 
-  const load = useCallback(async (scope?: H9Module) => {
+  const mainRead = useRef<Promise<H9PublicStatsOverview | undefined> | null>(null);
+  const load = useCallback((scope?: H9Module, readSampleOnFailure = false, fresh = false) => joinRead(mainRead, async isCurrent => {
     ready.current = false;
     setLoading(true);
     ctx.openActionConfirm(null);
@@ -214,28 +220,35 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     if (original) {
       try {
         const receipt = await queryH9Command("main", original);
+        if (!isCurrent()) return;
         setOutcomes(all => ({ ...all, [original.commandKey]: { receipt } }));
         if (eCommandSettled(receipt)) ctx.toast(settledText({ status: receipt!.originalStatus }), "success");
       } catch (cause) {
+        if (!isCurrent()) return;
         setOutcomes(all => ({ ...all, [original.commandKey]: { error: displayAdminError(cause) } }));
       }
       syncPending();
     }
     try {
       const next = await fetchH9PublicStats();
+      if (!isCurrent()) return;
       setData(next);
-      setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key), scope ? MODULE_KEYS[scope] : [], !scope || scope === "history"));
+      setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key), scope ? MODULE_KEYS[scope] : [], scope === "history"));
+      if (scope === "globe") globeEditor.current?.reset(next.values.globeDisplay);
       setError(null);
       setSaveError(null);
       setReadAt(Date.now());
+      await readApp(true);
       return next;
     } catch (cause) {
+      if (!isCurrent()) return;
       // 运营面只出中文:解析错 / 网络错的机器码都过一遍共享错误字典。
       setError(displayAdminReadError(cause instanceof Error ? cause : new Error("H9_DATA_LOAD_FAILED")));
+      if (readSampleOnFailure) await readApp(true);
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, []);
+  }, fresh), [readApp]);
 
   useEffect(() => { syncPending(); void load(); }, [load]);
   ready.current = !!data && !loading && !error && !saving && !pending && saveError?.kind !== "conflict";
@@ -298,23 +311,36 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const dirtyModules = MODULES.filter(({ id }) => id === "rank" ? rankDirty : id === "globe" ? globeDirty : scalarModuleDirty(id));
   const currentModuleDirty = dirtyModules.some(({ id }) => id === module);
   const otherModulesDirty = dirtyModules.some(({ id }) => id !== module);
-  const [refreshRequest, setRefreshRequest] = useState<{ module: H9Module; run: () => void }>();
+  const [refreshRequest, setRefreshRequest] = useState<{ module: H9Module; run: () => void; description?: string }>();
   const requestModuleRefresh = (target: H9Module, moduleDirty: boolean, run: () => void) => {
     if (moduleDirty) setRefreshRequest({ module: target, run });
     else run();
   };
   const refreshScalarModule = (target: H9Module) => {
-    requestModuleRefresh(target, target === "globe" ? globeDirty : scalarModuleDirty(target), () => {
-      void load(target).then(next => {
-        if (next && target === "globe") globeEditor.current?.discard();
-      });
-    });
+    requestModuleRefresh(target, target === "globe" ? globeDirty : scalarModuleDirty(target), () => void load(target));
   };
   const leave = useLeaveGuard(canWrite && dirtyModules.length > 0, () => {
     if (data) setEditor(reconcileH9Editor(null, data.values, H9_FIELDS.map(field => field.key)));
     globeEditor.current?.discard();
     rankEditor.current?.discard();
   });
+  const refreshPage = () => {
+    const run = () => {
+      setRefreshingPage(true);
+      void Promise.allSettled([
+        load(module, true), rankEditor.current?.reload(module !== "rank" && rankDirty),
+      ]).finally(() => setRefreshingPage(false));
+    };
+    if (!canWrite || !currentModuleDirty) {
+      run();
+      return;
+    }
+    const keep = dirtyModules.filter(({ id }) => id !== module).map(({ label }) => label);
+    const description = keep.length
+      ? `刷新会放弃「${moduleLabel(module)}」的修改。以下模块的修改会保留：${keep.join("、")}。`
+      : undefined;
+    setRefreshRequest({ module, description, run });
+  };
 
   /** 影响预览:同一组公式分别代入「当前值」与「保存后」,让运营直接看到差在哪。 */
   const impact = useMemo(() => {
@@ -496,11 +522,12 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
           const saved = await updateH9PublicStats(command, recovering);
           if (recovering) {
             ctx.openActionConfirm(null);
-            await load(module);
+            await load(module, false, true);
           } else {
             setData(saved);
             setEditor(current => reconcileH9Editor(current, saved.values, H9_FIELDS.map(field => field.key), MODULE_KEYS[module], module === "history"));
             setReadAt(Date.now());
+            void readApp(true);
           }
           setSaveError(null);
           ctx.toast(`${label}已保存，主配置 v${saved.version}`, "success");
@@ -551,7 +578,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         try {
           const saved = await updateH9PublicStats(record, true);
           ctx.openActionConfirm(null);
-          await load(display.module);
+          await load(display.module, false, true);
           ctx.toast(`${moduleLabel(display.module)}已保存，主配置 v${saved.version}`, "success");
         } catch (cause) {
           if (!pendingH9Command("main")) { ctx.openActionConfirm(null); await load(display.module); }
@@ -585,7 +612,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         if (eCommandSettled(receipt)) {
           ctx.toast(settledText({ status: receipt!.originalStatus }), "success");
           ctx.openActionConfirm(null);
-          await load(record.original?.display.module);
+          await load(record.original?.display.module, false, true);
         } else ctx.toast(CLOSURE_KEPT_TEXT, "warn");
       }} />}
   </>;
@@ -596,12 +623,15 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const header = (
     <PageHeader pageId="H9" title="首页与网络展示设置" summary="管 App 首页和网络页给用户看的展示数字。"
-      meta={data ? <span>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效 · {businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开时加载，不自动刷新。" /></span> : undefined}
+      meta={<span className="rd-toolbar">
+        <span role="status">{data && <>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效 · </>}{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshingPage} onClick={refreshPage}>刷新</Button>
+      </span>}
       readOnly={!canWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
   );
 
   const cards = <H9ModuleCards data={data} failed={!data && !loading} rank={rank} rankUnknown={!!rankPending} module={module} onSelect={setModule} ids={ids} readAt={readAt}
-    appJobs={appData && appData.version === data?.version ? appData.activeJobsDisplay : undefined} />;
+    appJobs={appJobs} />;
   const rankPanel = <div key="rank" hidden={module !== "rank"} {...ids.panel("rank")}><H9DeviceRank ctx={ctx} onData={setRank} onDirty={setRankDirty} leaveEditor={rankEditor} requestRefresh={(dirty, run) => requestModuleRefresh("rank", dirty, run)} /></div>;
   const saveBlock = pending ? formatAdminApiError("H9_ORIGINAL_UNRESOLVED", "H9_ORIGINAL_UNRESOLVED") : error ? formatAdminApiError("H9_CURRENT_READ_REQUIRED", "H9_CURRENT_READ_REQUIRED") : saving ? "正在保存" : loading ? "正在加载最新数据，读完再保存" : conflict ? "这块已被别人改过，先刷新这一块" : !dirty ? "没有改动" : !allValid ? "有填错的项，按框下的提示改" : undefined;
   const standaloneEditor = module === "rank" ? rankEditor : module === "globe" ? globeEditor : undefined;
@@ -611,8 +641,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     else if (editor.current) editor.current.save(afterSaved);
     else cancelPageDeparture(afterSaved);
   };
+  const leaveDescription = (leave.intent !== "refresh" && otherModulesDirty) ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined;
   const leaveDialog = refreshRequest ? <LeaveDialog
     intent="refresh"
+    description={refreshRequest.description}
     guard={{
       asking: true,
       stay: () => setRefreshRequest(undefined),
@@ -625,7 +657,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     saveName="保存并立即生效"
     saveBlocked={refreshEditor ? refreshEditor.current?.saveBlocked : saveBlock}
     onSave={afterSaved => saveModule(refreshEditor, afterSaved)} /> : <LeaveDialog guard={leave} saveName="保存并立即生效"
-    description={otherModulesDirty ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined}
+    description={leaveDescription}
     saveBlocked={standaloneEditor ? standaloneEditor.current?.saveBlocked : saveBlock}
     onSave={currentModuleDirty ? afterSaved => {
       const resume = otherModulesDirty
@@ -810,8 +842,6 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   </div>;
 
   // 全球作业基座：App 显示的数由服务端按 App 同一算法给出，页面不重算（ae9783f7）。
-  // 样本和主配置是两次读取，版本对不上（中间有人保存过）就当没读到。
-  const appJobs = display?.version === data.version ? display.activeJobsDisplay : undefined;
   const jobsActual = display?.activeJobsActual ?? null;
   const jobsReason = display?.unavailable.find(item => item.field === "activeJobsDisplay")?.reason;
   const jobsSandbox = display?.sourceEnvironment === "SANDBOX";
@@ -925,7 +955,8 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     <div hidden={module !== "globe"} {...ids.panel("globe")}>
       <H9GlobeDisplay ctx={ctx} data={data} appDisplay={appDisplay} onRetryAppDisplay={rereadApp} refreshing={loading} blocked={!!error || saving || !!pending || saveError?.kind === "conflict"} ready={ready} onPending={syncPending} onIssue={onGlobeIssue} onDirty={setGlobeDirty} leaveEditor={globeEditor} requestRefresh={(dirty, run) => requestModuleRefresh("globe", dirty, run)} onSaved={next => {
         setData(next); setEditor(current => reconcileH9Editor(current, next.values, H9_FIELDS.map(field => field.key))); setSaveError(null); setReadAt(Date.now());
-      }} onRefresh={() => load("globe")} />
+        void readApp(true);
+      }} onRefresh={fresh => load("globe", false, fresh)} />
     </div>
     {rankPanel}
     {historyModule}

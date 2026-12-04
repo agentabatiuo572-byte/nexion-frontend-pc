@@ -246,8 +246,8 @@ export function RetentionHeatmap({ kind, cohorts, columns, selected, curveFor, d
   kind: "周" | "月";
   cohorts: readonly CohortRow[];
   columns: readonly RetentionColumn[];
-  selected: number;
-  curveFor: (index: number) => void;
+  selected: string;
+  curveFor: (cohort: string) => void;
   disabled: boolean;
 }) {
   const values = cohorts.flatMap((row) => (row.suppressed ? [] : columns.map(({ key }) => row[key]).filter((value): value is number => typeof value === "number")));
@@ -265,12 +265,12 @@ export function RetentionHeatmap({ kind, cohorts, columns, selected, curveFor, d
           </tr>
         </thead>
         <tbody>
-          {cohorts.map((row, index) => (
-            <Tr key={row.w} data-picked={index === selected ? "" : undefined}>
+          {cohorts.map(row => (
+            <Tr key={row.w} data-picked={row.w === selected ? "" : undefined}>
               <Td>
-                <button type="button" className="l2-cohort-pick" aria-pressed={index === selected} disabled={disabled} onClick={() => curveFor(index)}
-                  title={index === selected ? "曲线正在显示这一批" : "在右边画这一批的曲线"}>
-                  <span>{row.w}</span>{index === selected && <small>曲线</small>}
+                <button type="button" className="l2-cohort-pick" aria-pressed={row.w === selected} disabled={disabled} onClick={() => curveFor(row.w)}
+                  title={row.w === selected ? "曲线正在显示这一批" : "在右边画这一批的曲线"}>
+                  <span>{row.w}</span>{row.w === selected && <small>曲线</small>}
                 </button>
               </Td>
               <Td align="right"><Cell num main={row.suppressed ? SMALL_SAMPLE_LABEL : row.size == null ? "—" : people(row.size)} /></Td>
@@ -286,7 +286,7 @@ export function RetentionHeatmap({ kind, cohorts, columns, selected, curveFor, d
                   }
                   return (
                     <Td key={day} align="right">
-                      <button type="button" className="l2-heat-cell" data-heat={level?.(value)} tabIndex={-1} disabled={disabled} onClick={() => curveFor(index)} title={`${row.w} 第 ${day} 天 ${pct(value)}，点一下看这一批的曲线`}>{pct(value)}</button>
+                      <button type="button" className="l2-heat-cell" data-heat={level?.(value)} tabIndex={-1} disabled={disabled} onClick={() => curveFor(row.w)} title={`${row.w} 第 ${day} 天 ${pct(value)}，点一下看这一批的曲线`}>{pct(value)}</button>
                     </Td>
                   );
                 })}
