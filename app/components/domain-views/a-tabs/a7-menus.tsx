@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, EyeOff, FolderTree, History, Hourglass, LayoutList, Minus, PanelLeft, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
@@ -506,7 +507,7 @@ export default function A7Menus() {
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={mode ? "先关掉正在改的菜单再刷新" : undefined} onClick={() => void refresh()}>刷新</Button>
         </span>}
         actions={isSuperAdmin ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
-        readOnly={canWrite ? undefined : "你只能查看；修改需要「菜单节点CRUD」权限"} />
+        readOnly={canWrite ? undefined : `你只能查看；修改需要「${permName("platform_a7_write")}」权限`} />
       {conclusion}
 
       {commands.recoveryRecords.length > 0 && (

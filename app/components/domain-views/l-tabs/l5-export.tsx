@@ -7,6 +7,7 @@
  * 读取、筛选、翻页、四种提交和下载的请求沿用改版前的写法（请求逐字节不变），这里只换界面。
  * 明文敏感字段导出保持服务端阻断。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import {
@@ -431,7 +432,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       .some(type => canAccessBiReportType(undefined, session.authorities, type))
     || canAccessBiReportType(undefined, session.authorities, "FINANCE_AGG", true));
   const readOnly = !canCreateSomething && !canUseSomeTask
-    ? "你只能查看；导出需要「导出-常规写」等权限" : undefined;
+    ? `你只能查看；导出需要「${permName("bi_l5_write")}」等权限` : undefined;
   const scrollTo = (target: HTMLElement | null) => {
     target?.scrollIntoView({ behavior: "smooth", block: "start" });
     target?.querySelector<HTMLElement>("[data-l5-focus]")?.focus({ preventScroll: true });

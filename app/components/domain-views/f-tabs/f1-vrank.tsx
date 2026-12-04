@@ -7,6 +7,7 @@
  * 「等级与奖励」是九级阶梯（选择器，柱高按所选口径）+ 选中一级的详情（五项门槛、奖励模板、只读参数）+ 九级共用的设置。
  * 请求、校验、权限全部沿用旧页面：门槛和奖励走 F1PolicyConfirm（lib/admin/f1-policy-change），其余走 ctx 上现成的提交函数。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { emptyVRankBootstrap, buildVRankBootstrap, type VRankBootstrapDraft, type VRankBootstrapRow } from "@/lib/admin/vrank-bootstrap";
@@ -136,7 +137,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     : ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。"
     : rowPending(rank) ? "这一级有结果未知的原操作，请先查询原操作。" : undefined;
   const readOnly = !(canWrite || canProtect || canPromote || canReissue || canReverse)
-    ? "你只能查看；修改需要「会员等级 晋升 - 常规写」等权限" : undefined;
+    ? `你只能查看；修改需要「${permName("network_f1_write")}」等权限` : undefined;
   const header = (
     <PageHeader pageId="F1" title="团队等级晋升"
       summary="管九级的晋升条件、晋级奖励、等级权益和每级人数。"

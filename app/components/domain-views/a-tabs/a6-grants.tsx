@@ -17,7 +17,6 @@ import type { A8Permission } from "@/lib/admin/a8-client";
 import { a6GrantsProblem } from "@/lib/admin/a6a7-mutations";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { domainOfPermission, groupPermissionsByDomain, type PermDomainGroup } from "@/lib/admin/perm-domain";
-import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import { Button, Checkbox, ConflictBar, Decision, Drawer, Explain, Fold, Input, Notice, PageTabs, StatusTag, useTabIds } from "@/app/components/rd";
 
@@ -229,7 +228,7 @@ export function GrantsEditorDrawer({ detail, input, conflict, menuTree, allPerms
             perms: p.perms.filter(
               (pp) =>
                 pp.permissionCode.toLowerCase().includes(q) ||
-                (F4_MATERIAL_PERMISSIONS.find((item) => item.code === pp.permissionCode)?.label ?? pp.permissionName).toLowerCase().includes(q) ||
+                permLabel(pp.permissionCode, pp).toLowerCase().includes(q) ||
                 p.l2.id.toLowerCase().includes(q) ||
                 p.l2.name.toLowerCase().includes(q),
             ),

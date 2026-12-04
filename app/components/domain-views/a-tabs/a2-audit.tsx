@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { BANK_WITHDRAW_ENABLE_OP } from "@/lib/admin/withdrawal-config-approval";
 import { approvalShownObject } from "@/lib/admin/a2-approval-summary";
 import {
@@ -3646,8 +3647,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     ] : []),
   ];
 
-  const readOnly = canApprove || canPropose || canMakeV8 || canExport ? undefined : "你只能查看；批准需要「执行/放行(高敏工单)」等权限";
-  const cannotApprove = canPropose ? "你不能批准，只能看进度和撤回自己发起的申请；" : canMakeV8 ? "你不能批准，只能看进度和撤回自己发起的 V8 晋升申请；" : canExport ? "批准需要「执行/放行(高敏工单)」权限，" : "";
+  const readOnly = canApprove || canPropose || canMakeV8 || canExport ? undefined : `你只能查看；批准需要「${permName("platform_a2_operation_approve")}」等权限`;
+  const cannotApprove = canPropose ? "你不能批准，只能看进度和撤回自己发起的申请；" : canMakeV8 ? "你不能批准，只能看进度和撤回自己发起的 V8 晋升申请；" : canExport ? `批准需要「${permName("platform_a2_operation_approve")}」权限，` : "";
 
   return (
     <>

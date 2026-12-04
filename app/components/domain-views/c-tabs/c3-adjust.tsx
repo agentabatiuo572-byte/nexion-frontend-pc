@@ -6,6 +6,7 @@
  * 写操作照提现审核：先把原操作存好再发；结果未知转成页面上方的待确认条，对象锁住，只能原样重试，
  * 后端明确拒绝后才能解除（OP-91～OP-96）。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1463,10 +1464,10 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     <PageHeader pageId="C3" title="余额与资产调整" summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
       back={back ? <Link className="rd-link" href={back.href} prefetch={false}>{back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
-        <span>{readAt ? `${businessClock(readAt)} 加载（${zone}）` : overview.loading || queue.loading || history.loading ? "正在加载" : "这页的数据都没读到"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={overview.loading || queue.loading || history.loading} onClick={() => void refreshAll()}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；修改需要「资产调整发起(⚡资金放大)」等权限"} />
+      readOnly={canWriteAny ? undefined : `你只能查看；修改需要「${permName("user_c3_adjust_create")}」等权限`} />
 
     {pendingNotices}
     {(canCreate || canApprove) && coverageBelow && overviewCoverage && <Notice tone="danger" title={`兑付覆盖率 ${pct(overviewCoverage.ratio)}，低于红线 ${fmtConfigPct(overviewCoverage.redline)}`}

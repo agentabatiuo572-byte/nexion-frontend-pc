@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 import { cancelPageDeparture, departureAfterSave, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal } from "@/lib/admin/abe-recovery-access";
@@ -1207,7 +1208,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
         {readAt && params && <span>{`${readAt} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
-      readOnly={!canWriteAny && !canFeeWrite ? "你只能查看；修改需要「每日提现次数调整」等权限" : undefined}
+      readOnly={!canWriteAny && !canFeeWrite ? `你只能查看；修改需要「${permName("finance_d5_daily_limit_write")}」等权限` : undefined}
     />
   );
 

@@ -5,6 +5,7 @@
  * 列表、统计读 /api/admin/users/profiles、/overview；导出走 /profiles/export，带幂等键，原操作先存会话存储再发（OP-92）。
  * 点一行进 /users/search/<userNo> 的用户详情；冻结、调余额、安全处理在 C2、C3、C5 和详情的处理入口。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -896,7 +897,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     : exportAdvisorColumns === undefined ? "按原操作导出，生成过的取回当时那份文件"
     : `${(fullExport ? 15 : 9) + (exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
-  const readOnly = canExport || canChangeInviter ? undefined : "你只能查看；导出需要「导出脱敏用户清单」权限";
+  const readOnly = canExport || canChangeInviter ? undefined : `你只能查看；导出需要「${permName("user_c1_export")}」权限`;
 
   return <>
     <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}

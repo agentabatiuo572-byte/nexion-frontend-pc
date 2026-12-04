@@ -6,6 +6,7 @@
  * 写操作照提现审核：先把原操作存好再发；结果未知转成页面上方的待确认条，对象锁住，只能原样重试，
  * 后端明确拒绝后才能解除（OP-91～OP-96）。退出全部设备走审批，未决记录和安全与登录设备共用一份。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1503,7 +1504,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={overview.loading || deletionCounts.loading} onClick={refreshAll}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；修改需要「冻结」等权限"} />
+      readOnly={canWriteAny ? undefined : `你只能查看；修改需要「${permName("user_c2_account_freeze")}」等权限`} />
   );
 
   /** 结果未知的记录收成一个面板：每条一行，通用说明只在标题问号里说一次；按钮和可用条件照旧。 */

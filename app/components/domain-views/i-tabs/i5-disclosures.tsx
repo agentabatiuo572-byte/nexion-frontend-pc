@@ -7,6 +7,7 @@
  * 披露和条款的读取权限独立：页签按权限给，一边读不到不影响另一边。
  * 内容账号没有提交审批的权限（EX-17），审批类入口按真实权限隐藏，不留一点就 403 的按钮。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { blankCopiedContentLanguage, englishCopyHint, fillBlankContentLanguage, isEnglishCopy } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -209,8 +210,8 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
   const legalPublish = has("content_legal_terms_publish");
   const disclosureViewOnly = !canDraft && !(canPropose && (has("content_i5_disclosure_publish") || has("content_i5_gate_adjust")));
   const readOnly = tab === "disclosure"
-    ? disclosureViewOnly ? "你只能查看；修改需要「风险披露草稿/矩阵CRUD」等权限" : undefined
-    : tab && !legalWrite && !legalPublish ? "你只能查看；修改需要法律条款编辑权限" : undefined;
+    ? disclosureViewOnly ? `你只能查看；修改需要「${permName("content_i5_write")}」等权限` : undefined
+    : tab && !legalWrite && !legalPublish ? `你只能查看；修改需要「${permName("content_legal_terms_write")}」等权限` : undefined;
   const permissionNote = tab === "disclosure" && !disclosureViewOnly && !canPropose
     ? "你可以写草稿和维护适用范围名称；发布、切换版本要提交审批，这个账号不能提交。" : undefined;
 

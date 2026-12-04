@@ -8,6 +8,7 @@
  * 提交内容仍由 parseVoucher 从同一套表单值生成，请求和改版前一样。删除和作废走 A2，原提案的保存和恢复沿用 h7-voucher-approval。
  * 代金券是促销折扣、非 NEX 负债 → 不挂 amplifies / B1 红线(与 H2 试用折扣同口径)。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -713,7 +714,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refreshPage}>刷新</Button>
       </span>}
       actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blockNew()} onClick={openAdd}>新增代金券</Button> : undefined}
-      readOnly={!canWrite ? "你只能查看；修改需要「代金券常规写」权限" : undefined}
+      readOnly={!canWrite ? `你只能查看；修改需要「${permName("growth_h7_write")}」权限` : undefined}
     />
   );
 

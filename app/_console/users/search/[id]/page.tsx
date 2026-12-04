@@ -5,6 +5,7 @@
  * 读取范围分开：客服走 support-workbench，隐藏处理入口和写动作，支付安全解除是唯一例外（W05）。
  * 页面只消费后端聚合的 360 画像和操作接口，缺的区块不显示，权限裁剪不靠前端补造（C1-P10）。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1873,7 +1874,7 @@ export default function UserDetailPage() {
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
         </span>}
-        readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改需要「用户360画像-常规写」等权限" : undefined}
+        readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? `你只能查看；修改需要「${permName("user_c1hub_write")}」等权限` : undefined}
         guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
 
       {conclusion}

@@ -1,4 +1,5 @@
 "use client";
+import { permLabel } from "@/lib/admin/rbac-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import "../a-domain.css";
 import Link from "next/link";
@@ -390,7 +391,7 @@ export default function A8Permissions() {
                   <tbody>
                     {records.map((p) => (
                       <Tr key={p.permissionCode}>
-                        <Td sticky="start"><Cell title={`${operatorCopyText(p.permissionName || p.permissionCode)}\n${p.permissionCode}`} main={operatorCopyText(p.permissionName || p.permissionCode)} sub={<span data-mono>{p.permissionCode}</span>} /></Td>
+                        <Td sticky="start"><Cell title={`${permLabel(p.permissionCode, p)}\n${p.permissionCode}`} main={permLabel(p.permissionCode, p)} sub={<span data-mono>{p.permissionCode}</span>} /></Td>
                         {grants.map(({ role, codes, failure }) => (
                           <Td key={role.id} className="a8-matrix-cell"
                             title={matrixLoading ? `${role.roleName} 的权限正在刷新` : failure ? `${role.roleName} 的权限没读到，这一格不代表没有权限` : codes.has(p.permissionCode) ? `${role.roleName} 有此权限` : `${role.roleName} 没有此权限`}>
@@ -440,9 +441,9 @@ export default function A8Permissions() {
                 </TableMessage>
                   : records.map((p) => (
                     <Tr key={p.permissionCode} selected={p.permissionCode === current} onOpen={loading ? undefined : () => openDetail(p.permissionCode)}>
-                      <Td><Cell title={`${operatorCopyText(p.permissionName || p.permissionCode)}\n${p.permissionCode}`}
+                      <Td><Cell title={`${permLabel(p.permissionCode, p)}\n${p.permissionCode}`}
                         main={<button type="button" className="rd-cell-link" aria-label={`查看权限详情 ${p.permissionCode}`} aria-haspopup="dialog" disabled={loading}
-                          onClick={(event) => { event.stopPropagation(); openDetail(p.permissionCode); }}>{operatorCopyText(p.permissionName || "—")}</button>}
+                          onClick={(event) => { event.stopPropagation(); openDetail(p.permissionCode); }}>{permLabel(p.permissionCode, p)}</button>}
                         sub={<span data-mono>{p.permissionCode}</span>} /></Td>
                       <Td><Cell main={<TypeTag type={p.permType} />} sub={menuPathText(p)} title={menuPathText(p)} /></Td>
                       <Td><Cell main={p.amplifies ? <StatusTag tone="warn" icon={Coins}>可能多付钱</StatusTag> : <span className="a8-muted">—</span>} /></Td>
@@ -466,7 +467,7 @@ export default function A8Permissions() {
 
       <Drawer open={current !== null} onClose={closeDetail} icon={KeyRound} tone="role-3"
         title="权限详情"
-        sub={detail ? operatorCopyText(detail.permissionName || detail.permissionCode) : current ?? undefined}
+        sub={detail ? permLabel(detail.permissionCode, detail) : current ?? undefined}
         explain="每次打开都刷新这项权限，可能和列表里的略有不同。这里只能查看。"
         nav={{ hasPrev: currentIndex > 0, hasNext: currentIndex >= 0 && currentIndex < records.length - 1,
           unavailable: loading ? "列表正在加载" : loadError ? "列表加载失败" : currentIndex < 0 ? "这一条不在当前结果里" : undefined,

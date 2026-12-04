@@ -6,6 +6,7 @@
  * 浏览最多、跳出率最高两张榜 → 页面热力表（左）和单页点击位置（右）→ 访问趋势 → 统计范围和口径（折叠）。
  * 读取与导出范围保留；导出按后端合同携带实际理由（BUG-352）。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { FileSpreadsheet, MousePointerClick, RefreshCw, TriangleAlert } from "lucide-react";
 import {
@@ -297,7 +298,7 @@ export function L6BehaviorHeatmap({ ctx, title, summary }: { ctx: LCtx; title: R
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={parentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
-      readOnly={!ctx.canExport ? "你只能查看；导出需要「用户行为聚合CSV导出」权限" : undefined}
+      readOnly={!ctx.canExport ? `你只能查看；导出需要「${permName("bi_l6_export")}」权限` : undefined}
     />
   );
 

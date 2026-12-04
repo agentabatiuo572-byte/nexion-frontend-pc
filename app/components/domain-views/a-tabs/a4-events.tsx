@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { useReach } from "@/lib/nav/use-reach";
@@ -1075,7 +1076,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
 
   /* ────────────────── 渲染 ────────────────── */
 
-  const readOnly = canWrite ? undefined : "你只能查看；修改需要「埋点事件-页面常规写」权限";
+  const readOnly = canWrite ? undefined : `你只能查看；修改需要「${permName("platform_a4_write")}」权限`;
   const header = (
     <PageHeader pageId="A4" title="用户行为事件" summary="看用户行为事件有没有卡住，调参数、登记新事件。"
       readOnly={readOnly}

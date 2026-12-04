@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { useNavigationLeaveGuard } from "../i-tabs/i5-writes";
 import type { LeaveIntent } from "@/lib/nav/leave-navigation";
@@ -573,7 +574,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
         {readAt && healthy ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}>刷新</Button>
       </span>}
-      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? "你只能查看；修改需要「提现风控规则-常规写」等权限" : undefined}
+      readOnly={canRead && !canWrite && !canCreate && !canToggle && !canArchive ? `你只能查看；修改需要「${permName("risk_k3_write")}」等权限` : undefined}
       actions={!readDenied && <><Button icon={<History size={14} aria-hidden />} disabledReason={!healthy ? "请先完整读取提现风险规则" : undefined} onClick={() => setHitsOpen(true)}>触发记录</Button>
         {canWrite && <Button icon={<Play size={14} aria-hidden />} disabledReason={blocked("sandbox")} onClick={() => openWrite("dry-run")}>模拟运行（不影响线上）</Button>}
         {canCreate && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={blocked("create")} onClick={() => openWrite("create")}>新建规则</Button>}</>} />

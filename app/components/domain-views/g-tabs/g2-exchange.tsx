@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { G_PARAM_APPROVAL_RECOVERY, operatorCopyText } from "@/lib/admin/operator-copy";
@@ -717,7 +718,8 @@ function G2ExchangePage() {
         {overview && <span>{businessClock(overviewReadAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完按保存后的结果刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={!canWriteAny ? "你只能查看；修改需要「兑换常规写」等权限" : undefined} />
+      readOnly={!canWriteAny ? `你只能查看；修改需要「${permName("finprod_g2_write")}」等权限`
+        : allowed("finprod_g2_swap_toggle") && overview && emergencyPaused !== true && !pendingPause && !readFailed && switchBlockedReason ? "兑换已经停了，不用紧急暂停" : undefined} />
   );
 
   const adjCap = async (requestedCap: G2Cap) => {
@@ -1208,7 +1210,7 @@ function G2ExchangePage() {
         hint={disclosureBlocked ? bothStepsHint : <>新兑换和处理排队都会被拒绝，排队的单留在队列；到 {killSwitchLink} 打开兑换开关后可继续处理。</>}
         explain={<>
           <p>{switchUnread === "missing" ? "「紧急停用开关」里没有兑换这一项。" : "「紧急停用开关」里兑换这一项存的不是开或关。"}这种情况兑换一律按关闭处理。</p>
-          <p>点「紧急暂停兑换」会提示已经是关的；额度和超额度处置策略照常能改。</p>
+          <p>「紧急暂停兑换」不能点，兑换已经是关的；额度和超额度处置策略照常能改。</p>
           {disclosureBlocked && disclosureExplain}
         </>}>{switchUnread === "missing" ? "兑换开关没有设置" : "兑换开关设置有误"}{disclosureBlocked ? "，风险披露闸门也在阻断兑换" : "，兑换现在是停的"}</Conclusion>
     : swap.emergencyPaused

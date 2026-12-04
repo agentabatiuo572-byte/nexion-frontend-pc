@@ -6,6 +6,7 @@
  * 每月重点参数收进折叠，去别的页核查放在最后。这页只能查看，参数都到运营阶段设置去改。
  * 读取、导出、跳转运营阶段设置的请求和权限判断沿用改版前的写法，只换界面。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import "./rhythm.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -132,7 +133,7 @@ export default function RhythmPage() {
         </span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={!canExport && !canJump ? "你只能查看；导出需要「节奏状态-Phase 分布导出」权限" : undefined}
+      readOnly={!canExport && !canJump ? `你只能查看；导出需要「${permName("overview_b4_export")}」权限` : undefined}
       actions={<>
         {canExport && (
           <Button icon={<Download size={14} aria-hidden />} loading={busy === "export"} loadingText="正在导出…"

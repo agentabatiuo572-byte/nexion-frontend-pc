@@ -7,6 +7,7 @@
  * 读取、筛选、步骤切换、导出的请求和权限判断沿用改版前的写法，只换界面。
  * 「保存为视图」和「已保存视图」数量按已批复的 S33 去掉（保存了没有任何使用入口）。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import "./funnel.css";
 import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -385,7 +386,7 @@ export default function FunnelPage() {
         {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content="打开、改筛选、切换「看哪一步的走势」和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={canExport ? undefined : "你只能查看；导出需要「转化漏斗-聚合导出」权限"} />
+      readOnly={canExport ? undefined : `你只能查看；导出需要「${permName("overview_b3_export")}」权限`} />
   );
 
   const filterBar = (

@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -607,7 +608,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
           onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query), "refresh"); else void refresh(query); }}>刷新</Button>
       </span>}
-      readOnly={!ctx.canWriteE2 ? "你只能查看；修改需要「收益与任务引擎 - 常规写」权限" : undefined} />
+      readOnly={!ctx.canWriteE2 ? `你只能查看；修改需要「${permName("device_e2_write")}」权限` : undefined} />
     <Conclusion state={pools.state !== "ready" ? "unknown" : noCandidates > 0 || emptyLevels.length === FIXED_DEVICE_LEVELS.length ? "warn" : emptyLevels.length ? "neutral" : "ok"}
       explain="按同一次读取的四个等级联合判断：商品所有已发布等级都没有启用任务，才计入没有候选的商品。草稿不计入，不代表当前单已停止。"
       action={pools.state === "ready" && emptyLevels.length > 0 && emptyLevels[0].code !== query.code ? <Button size="sm" data-e2-switch-pool onClick={() => selectPool(emptyLevels[0].code)}>查看 {emptyLevels[0].code} {emptyLevels[0].name}</Button> : undefined}>{conclusion}</Conclusion>

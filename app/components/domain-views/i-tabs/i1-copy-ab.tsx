@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
@@ -1254,7 +1255,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
         {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={!canWrite && !canCreateCopy && !canManageExperiments ? "你只能查看；修改需要「转化文案A/B-普通文案写」等权限" : undefined}
+      readOnly={!canWrite && !canCreateCopy && !canManageExperiments ? `你只能查看；修改需要「${permName("content_i1_write")}」等权限` : undefined}
       actions={canCreateCopy ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={newMutationReason ?? (data && ACTIVE_VERSION_OPTIONS.length === 0 ? "先在「版本目录」新增或启用一个版本" : undefined)} onClick={() => createCopy()}>新增文案</Button> : undefined} />
   );
 

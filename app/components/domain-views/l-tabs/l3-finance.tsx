@@ -7,6 +7,7 @@
  * 导出内容合同不变；高敏明细保留原请求，按原号恢复，回放后查询当前任务状态。
  * 周期只管收入和提现，注册业务月只管提现；储备、应付款、覆盖率和到期是读取那一刻的数，不随周期变。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpFromLine, CalendarClock, CircleHelp, FileSpreadsheet, Gauge, LockKeyhole, ReceiptText, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
@@ -495,7 +496,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
-      readOnly={!ctx.canExport && !ctx.canExportFinanceDetail ? "你只能查看；导出需要「财务报表-聚合汇总导出CSV」或「导出脱敏资金明细」权限" : undefined}
+      readOnly={!ctx.canExport && !ctx.canExportFinanceDetail ? `你只能查看；导出需要「${permName("bi_l3_write")}」或「${permName("bi_l3_export_detail")}」权限` : undefined}
     />
   );
 

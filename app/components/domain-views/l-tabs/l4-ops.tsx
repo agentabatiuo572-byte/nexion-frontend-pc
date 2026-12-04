@@ -6,6 +6,7 @@
  * 同时是选报表的页签）→ 选中那一类的报表 → 四类共用的时间段表（折叠）。
  * 敏感团队导出持久保存原请求并分阶段恢复；读取、本机视图及导出业务合同保持原样。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Activity, Cpu, FileSpreadsheet, Flag, ListChecks, LockKeyhole, RefreshCw, Save, TriangleAlert, Users } from "lucide-react";
@@ -618,7 +619,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={ctx.biLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>刷新</Button>
       </span>}
-      readOnly={!ctx.canExport && !ctx.canExportNetworkTree ? "你只能查看；导出需要「运营报表-聚合导出CSV」或「导出脱敏网络团队结构明细」权限" : undefined}
+      readOnly={!ctx.canExport && !ctx.canExportNetworkTree ? `你只能查看；导出需要「${permName("bi_l4_write")}」等权限` : undefined}
     />
   );
 
