@@ -6,8 +6,8 @@ import { isSupportScopeDenial, supportClient, isDefiniteSupportRefusal, SupportC
 import type { SessionConvo, SessionMsg } from "./data";
 
 type Intent = "SERVICE" | "MAINTENANCE";
-export type Pending = { conversationId: string; customerId?: string; key: string; body: string; originalDraft?: string; draftSlot?: string; draftDetached?: boolean; intent: Intent; kind: "TEXT" | "IMAGE" | "SKU" | "LINK"; attachmentId?: string; message: SessionMsg; expectedAssignmentId: string; expectedStatus?: string; expectedVersion: number };
-type FirstContact = { key: string; body: string; originalDraft?: string; draftSlot?: string; intent: Intent; clientMessageId: string; customerId: string; assignmentId: string; version: number; replyTargets: Array<{ conversationNo: string; throughMessageId: number }> };
+export type Pending = { conversationId: string; customerId?: string; key: string; body: string; originalDraft?: string; draftSlot?: string; draftDetached?: boolean; intent: Intent; kind: "TEXT" | "IMAGE" | "SKU" | "LINK"; attachmentId?: string; strongReminder?: true; message: SessionMsg; expectedAssignmentId: string; expectedStatus?: string; expectedVersion: number };
+type FirstContact = { key: string; body: string; originalDraft?: string; draftSlot?: string; intent: Intent; clientMessageId: string; customerId: string; assignmentId: string; version: number; replyTargets: Array<{ conversationNo: string; throughMessageId: number }>; strongReminder?: true };
 
 let revision = 0;
 const listeners = new Set<() => void>();
@@ -111,7 +111,7 @@ export function supportLengthHint(draft: string) {
     ? { over: true, text: `比上限 2,000 字多 ${over.toLocaleString("en-US")} 字，删减后才能发送` }
     : { over: false, text: `${length.toLocaleString("en-US")} / 2,000 字` };
 }
-export type MessageLocator = Omit<PrivateMessageRecovery, "clientMessageId"> & { clientMessageId?: string };
+export type MessageLocator = Omit<PrivateMessageRecovery, "clientMessageId"> & { clientMessageId?: string; strongReminder?: true };
 export type SavedSend = { row: StoredMessage; locator: MessageLocator; reply?: Pending; first?: FirstContact; dock?: DockCommandRecord; dockInput?: SupportMessageInput };
 
 function isMessageSlot(slot: string, adminId: number) {
@@ -124,7 +124,7 @@ export function readSavedSends(adminId: number): SavedSend[] {
     let value;
     try { value = JSON.parse(row.payload); }
     catch { return { row, locator: keyOnly }; }
-    const locator = privateMessageRecovery(value);
+    const locator: MessageLocator | null = privateMessageRecovery(value);
     if (!locator || locator.key !== row.commandKey) {
       if (value && (!value.key || value.key === row.commandKey)) {
         if (typeof value.customerId === "string") keyOnly.customerId = value.customerId;
@@ -132,6 +132,7 @@ export function readSavedSends(adminId: number): SavedSend[] {
       }
       return { row, locator: keyOnly };
     }
+    if (value.strongReminder === true) locator.strongReminder = true;
     if (value.readOnlyRecovery) return { row, locator };
     if (value.customerId && row.fingerprint === firstPendingKey(adminId, value.customerId)
       && value.clientMessageId && value.assignmentId && value.body) return { row, locator, first: value as FirstContact };

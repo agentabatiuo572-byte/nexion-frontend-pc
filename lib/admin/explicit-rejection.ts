@@ -14,6 +14,13 @@ import { isDOutcomeUnknownError } from "./d-client";
 import { isOutcomeUnknownError } from "./outcome-classification";
 
 const NOT_A_VERDICT = new Set([401, 403, 408, 425, 429]);
+export const SUPPORT_STRONG_REMINDER_NOT_ALLOWED = "SUPPORT_STRONG_REMINDER_NOT_ALLOWED";
+export type SupportStrongReminderReason = "NOT_TEXT" | "NOT_BOUND_ADVISOR";
+
+export function parseSupportStrongReminderReason(value: unknown): SupportStrongReminderReason | undefined {
+  if (value === "NOT_TEXT" || value === "NOT_BOUND_ADVISOR") return value;
+}
+
 const BUSINESS_REJECTION_BEFORE_WRITE = new Set([
   // 9a700738: updateRoleGrantsOnce runs inside idempotency, before proposal or grant writes;
   // approval replay shares the guard. Existing successful commands replay first.
@@ -43,9 +50,14 @@ export function isExplicitRejection(error: unknown): boolean {
 export function explicitRejectionCode(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) return;
   if (isDOutcomeUnknownError(error) || isA2OutcomeUncertainError(error) || isOutcomeUnknownError(error)) return;
-  const value = error as { status?: unknown; reasonCode?: unknown; backendMessage?: unknown; unknownOutcome?: unknown; f4PayoutCoverageRefusal?: unknown };
+  const value = error as { status?: unknown; reasonCode?: unknown; backendMessage?: unknown; unknownOutcome?: unknown; f4PayoutCoverageRefusal?: unknown; data?: unknown };
   if (value.unknownOutcome === true) return;
   const code = typeof value.reasonCode === "string" ? value.reasonCode : typeof value.backendMessage === "string" ? value.backendMessage : "";
+  if (code === SUPPORT_STRONG_REMINDER_NOT_ALLOWED) {
+    const receipt = value.data as { sent?: unknown; reason?: unknown } | null | undefined;
+    if (value.status === 422 && receipt?.sent === false && parseSupportStrongReminderReason(receipt.reason)) return code;
+    return;
+  }
   // 763729e6 restores only three single-key hint receipts. Older backends and
   // other retired/batch keys still reject before replay; this code alone cannot
   // establish the original outcome. Keep the record available for lookup.

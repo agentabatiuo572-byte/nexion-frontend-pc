@@ -7,8 +7,8 @@ import { customerConversations, replyTimeout } from "@/lib/admin/customer-conver
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
-import { Bell, BellOff, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
+import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
@@ -18,10 +18,11 @@ import { subscribeAdminRealtime, getAdminRealtimeSnapshot, watchAdminConversatio
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
+import { isExplicitRejection, type SupportStrongReminderReason } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 import { supportClient, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
+import { readStrongReminderDowngrade, supportStrongReminderRejection, type SupportMessageResult } from "@/lib/admin/m-support-client";
 import { fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
 import { businessClock, businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isPendingCommandOwnedBy, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -96,6 +97,27 @@ const canSendTo = (convo: SessionConvo, adminId: number) => convo.status !== "tr
   && convo.ownerAdminId === adminId;
 const conversationStateLabel = (status: SessionConvo["status"]) => status === "open" ? "进行中" : status === "transferred" ? "已转出 · 只读" : "已结束";
 const lostPermission = (cause: unknown) => cause != null && typeof cause === "object" && "status" in cause && (cause.status === 403 || cause.status === 404);
+/** 强提醒的界面文字（PRD §2、画板 copy.md）。 */
+const STRONG_REMINDER_HELP = "客户会看到弹窗，收起后顶部一直提醒到点开；只提醒最新一条。旧版 App 只显示为普通消息。";
+const STRONG_REMINDER_BLOCKED = "带商品或页面链接时不能设为强提醒，取消推荐后可勾选";
+/** 发送结果提示：两句按普通消息发出（注意色，「知道了」），两句被拒（危险色）。 */
+const STRONG_REMINDER_NOTICE = {
+  downgraded: "已按普通消息发出：系统暂不支持强提醒，客户不会看到弹窗。",
+  notSet: "已按普通消息发出，这条没有设成强提醒，客户不会看到弹窗。",
+  rejectedNotBound: "本次发送已被拒绝：客户归属已变化，不能设强提醒 · 原文已保留，可按普通消息发送",
+  rejectedNotText: "本次发送已被拒绝：带商品或页面链接的消息不能设强提醒，取消勾选可按普通消息发送 · 原文已保留",
+} as const;
+type StrongReminderNotice = { customer: string | null; kind: keyof typeof STRONG_REMINDER_NOTICE; text: string };
+const strongReminderRefusal = {
+  NOT_BOUND_ADVISOR: "rejectedNotBound",
+  NOT_TEXT: "rejectedNotText",
+} as const;
+const strongReminderLookupRefusal = {
+  NOT_BOUND_ADVISOR: "本次发送已被拒绝：客户归属已变化，不能设强提醒 · 这条消息没有发出",
+  NOT_TEXT: "本次发送已被拒绝：带商品或页面链接的消息不能设强提醒 · 这条消息没有发出",
+} as const;
+/** 消息上和「发送结果未知」标题后的「强提醒」标签：中性底，和作者行的角色签同一形态（04 CP-38）。 */
+const StrongReminderTag = () => <span className="m3s-role m3s-strong" data-tone="neutral"><BellRing size={12} strokeWidth={1.9} aria-hidden />强提醒</span>;
 /** 消息发送结果未知时的几句：和全站同一套说法（先查询原操作；按原操作重试不会重复发送）。 */
 const MESSAGE_UNKNOWN = "发送结果未知。先查询原操作；确认没发出再按原操作重试，不会重复发送。";
 /** 结果未知提示条的标题已经说了「结果未知」，正文只写下一步。 */
@@ -202,7 +224,8 @@ function SupportMessage({message,previous,customerId,customerAvatarRef,customerN
         {safeLegacy&&canCheckLegacy&&<a className="rd-link" href={safeLegacy}>核对原推荐页面</a>}
       </div>
       {/* M-29: delivered is the normal case and says nothing; only 已读 or a missing message id is worth showing. */}
-      {mine&&(message.status==="read"||!message.id)&&<small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small>}
+      {mine&&message.strongReminder?<div className="m3s-msg-meta"><StrongReminderTag/>{(message.status==="read"||!message.id)&&<><span className="m3s-meta-sep" aria-hidden>·</span><small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small></>}</div>
+        :mine&&(message.status==="read"||!message.id)&&<small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small>}
     </div>
   </div>;
 }
@@ -356,7 +379,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
-  const [recoveryError, setRecoveryError] = useState("");
+  const [recoveryNotice, setRecoveryNotice] = useState<{ text: string; tone: StateTone } | null>(null);
   const [sendFeedback, setSendFeedback] = useState<{ customer: string | null; conversationId?: string; commandKey?: string; firstContactIdentity?: string; text: string } | null>(null);
   const [attachment, setAttachment] = useState<Attachment | null>(null);
   const [attachmentPolicy, setAttachmentPolicy] = useState<SupportAttachmentPolicy | null>(null);
@@ -696,6 +719,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // 联系维护 is the advisor's own task; supervisor and super-admin messages never count as maintenance.
   const maintenanceOffered = actsAsAdvisor && Boolean(intentSource?.maintenanceEnabled && intentSource.due === true);
   const intent: Intent = maintenanceOffered && maintenanceChosen ? "MAINTENANCE" : "SERVICE";
+  const [strongReminder, setStrongReminder] = useState<{ chosen: boolean; notice: StrongReminderNotice | null }>({ chosen: false, notice: null });
   const replyCustomerId = selected ? canSendTo(selected, adminId) || holdAllowsOther ? customerIdOf(selected) : null : requestedCustomerId;
   const allReplyTargets = messagePages.page?.replyContext.targets ?? [];
   const currentReplyTarget = allReplyTargets.find(target => target.conversationNo === selected?.id);
@@ -722,10 +746,10 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const otherReplyBlocksTarget = targetSends.some(entry => entry.reply && entry.reply.conversationId !== selectedConversationId);
   const firstEntry = targetSends.find(entry => entry.first);
   const [chosenCommand, setChosenCommand] = useState("");
-  const activeEntry = targetSends.find(entry => entry.row.commandKey === chosenCommand && (entry.first || entry.reply?.conversationId === selected?.id))
+  const activeSend = targetSends.find(entry => entry.row.commandKey === chosenCommand && (entry.first || entry.reply?.conversationId === selected?.id))
     ?? (requestedCustomerId ? firstEntry ?? replyEntry : replyEntry ?? firstEntry);
-  const activeKey = activeEntry?.row.commandKey;
-  const canRetryActiveSend = !activeEntry?.dock && selected?.writeState?.canReply !== false;
+  const activeKey = activeSend?.row.commandKey;
+  const canRetryActiveSend = !activeSend?.dock && selected?.writeState?.canReply !== false;
   // 「按原操作重试」只在查询过、明确查不到原消息后开放（OP-93 第 7 项）；按命令号记，重发时清掉。
   const [sendQueriedMissing, setSendQueriedMissing] = useState<ReadonlySet<string>>(() => new Set());
   const sendRetryQueryBlock = activeKey && !sendQueriedMissing.has(activeKey) ? "先查询原操作，确认查不到原消息后才能重试。" : undefined;
@@ -739,11 +763,14 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       setSendFeedback(text ? { customer: targetCustomer, conversationId: selectedConversationId, commandKey: activeKey, text } : null);
     }
   }, [targetCustomer, selectedConversationId, activeKey]);
-  const pending = activeEntry?.reply;
-  const firstPending = activeEntry?.first;
+  const pending = activeSend?.reply;
+  const firstPending = activeSend?.first;
   const privateContentReady = !qualificationUnknown && conversationsAvailable && draftOwner === adminId
     && customerSends.every(entry => entry.reply?.draftDetached && awaitingFirstResponse(entry) || verifiedKeys.current?.has(entry.row.commandKey));
-  const firstRecoveryText = privateContentReady && firstPending ? firstPending.body : "";
+  // 原操作的正文只给待确认提示使用，并随原归属的核验结果失效。
+  const activeEntry = activeSend && { ...activeSend, originalText: privateContentReady && verifiedKeys.current?.has(activeSend.row.commandKey)
+    ? firstPending?.body ?? pending?.body ?? "" : "" };
+  const firstRecoveryText = firstPending ? activeEntry?.originalText ?? "" : "";
   const otherSends = savedSends.filter(entry => !queryOnly(entry) && !awaitingFirstResponse(entry)).filter(({ reply, first }) => first ? first !== firstPending
     : reply && (reply !== pending || reply.conversationId !== selected?.id) && visible.some(convo => convo.id === reply.conversationId));
   const displayedIntent = privateContentReady ? pending?.intent ?? firstPending?.intent ?? intent : "SERVICE";
@@ -803,6 +830,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     return !customerId || customerId === targetCustomer && queryOnly(entry);
   });
   const replyAuthority = !qualificationUnknown && canWriteM3 && !heldByOther && (selected ? selected.detailReady === true && selected.writeState?.canReply === true && (canSendTo(selected, adminId) || holdAllowsOther && canSendTo({ ...selected, ownerAdminId: adminId }, adminId)) && Boolean(currentProfileDetail?.assignmentId && currentProfileDetail.agentAdminId === selected.ownerAdminId) : Boolean(validCustomerId(requestedCustomerId) && firstDetail?.customerId === requestedCustomerId && firstDetail.assignmentId && (firstDetail.agentAdminId === adminId || holdAllowsOther)));
+  const strongNotice = strongReminder.notice?.customer === targetCustomer ? strongReminder.notice : null;
+  const strongReminderOffered = !qualificationUnknown && canWriteM3 && actsAsAdvisor
+    && draftAssignment?.agentAdminId === adminId && strongNotice?.kind !== "rejectedNotBound";
+  useLayoutEffect(() => {
+    setStrongReminder(state => {
+      const notice = state.notice?.customer === targetCustomer ? state.notice : null;
+      return state.chosen || notice !== state.notice ? { chosen: false, notice } : state;
+    });
+  }, [targetCustomer, logicalSlot, authEpoch]);
   const writeAuthorized = replyAuthority && closedCandidatesReady;
   const retryAuthority = useRef({ writeAuthorized, assignment: draftAssignment?.assignmentId, activeKey });
   retryAuthority.current = { writeAuthorized, assignment: draftAssignment?.assignmentId, activeKey };
@@ -921,7 +957,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const cleared = persisted ?? redactCustomerSends(adminId, all, customerId, originalConversationId, commandKey);
     const { affected, revokeAll } = cleared;
     customerId = cleared.customerId;
-    if (cleared.error) setRecoveryError(cleared.error);
+    if (cleared.error) setRecoveryNotice({ text: cleared.error, tone: "warn" });
     if (!commandKey && cleared.assignmentId === undefined) setRevokedIds((old) => new Set([...old, ...affected]));
     if (!commandKey && cleared.assignmentId === undefined) setTicketLinks(old => { const next = { ...old }; for (const id of affected) delete next[id]; try { sessionStorage.setItem(ticketLinksKey(adminId), JSON.stringify(next)); } catch {} return next; });
     setDrafts((old) => {
@@ -944,7 +980,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       clearAttachment(pending?.kind !== "IMAGE"); setMetaTarget(""); setScreen("list"); setContentChoice(null); if (revokeAll) setBulkOpen(false); setContactOpen(false); setSelectedClosedIds(new Set()); setIncludeCurrentReply(false); setArchiveIds(new Set());
     }
   }, [all, originalCustomer, selectedId, selected?.customerId, requestedCustomerId, clearAttachment, adminId, authEpoch, pending?.kind, activeKey, qualificationUnknown]);
-  useEffect(() => { setRecoveryError(""); }, [authEpoch]);
+  useEffect(() => { setRecoveryNotice(null); }, [authEpoch]);
   useEffect(() => {
     const onScope = (event: Event) => {
       const target = (event as CustomEvent<{ customerId?: string; conversationNo?: string; cleared?: ReturnType<typeof redactCustomerSends>; changedAssignmentKey?: string }>).detail;
@@ -1273,7 +1309,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       const storageKey = `nexion-m3-drafts:${adminId}`;
       const saved = JSON.parse(sessionStorage.getItem(storageKey) ?? "{}");
       sessionStorage.setItem(storageKey, JSON.stringify(withoutSubmittedDraft(saved, { slot, body, originalDraft, legacyAssignment })));
-    } catch { setRecoveryError("草稿保存不可用；当前输入仍保留在此页面。"); }
+    } catch { setRecoveryNotice({ text: "草稿保存不可用；当前输入仍保留在此页面。", tone: "warn" }); }
     window.dispatchEvent(new CustomEvent("m3-draft-settled", { detail: { adminId, slot, body, originalDraft, legacyAssignment } }));
   };
   useLayoutEffect(() => {
@@ -1306,7 +1342,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     if (copy && !entry.dock && !entry.reply?.draftDetached) clearSubmittedDraft(original.draftSlot ?? entry.reply?.conversationId ?? `first:${customerId}`, original.body, original.originalDraft, original.draftSlot ? undefined : entry.first?.assignmentId ?? entry.reply?.expectedAssignmentId);
   };
 
-  const querySavedSend = async (entry: SavedSend) => {
+  const querySavedSend = async (entry: SavedSend, fromEditor = false) => {
     const { row, locator, reply, first } = entry;
     const customerId = originalCustomer(locator);
     const result = await querySupportMessage(row.commandKey, customerId, locator.conversationId);
@@ -1315,31 +1351,40 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       || result.operation !== (locator.conversationId ? "M3_CONVERSATION_REPLY" : "M3_CONVERSATION_INITIATE"))) {
       throw new SupportClientError(409, 409, "SUPPORT_COMMAND_RESULT_INVALID");
     }
+    const strongReminderDowngrade = result.status === "SUCCEEDED" && locator.strongReminder && locator.clientMessageId
+      ? readStrongReminderDowngrade(result.result, locator.clientMessageId) : undefined;
+    const outcome = { result, strongReminderDowngrade, draftRestored: false };
     if (result.status === "SUCCEEDED" || result.status === "FAILED" || result.status === "REJECTED") {
-      if (useAdminAuth.getState().session?.adminId !== adminId) return result;
+      if (useAdminAuth.getState().session?.adminId !== adminId) return outcome;
       if (result.status === "REJECTED" && (result.businessCode === 409 && result.businessReason === "SUPPORT_ASSIGNMENT_CHANGED"
         || result.businessCode === 404 && result.businessReason === "SUPPORT_CUSTOMER_NOT_FOUND"
         || result.businessCode === 403 && result.businessReason === "SUPPORT_WRITE_FORBIDDEN")) {
         ctx.invalidateScope(locator.conversationId, customerId, undefined, row.commandKey);
         forgetSavedSend(row.fingerprint, row.commandKey);
-        return result;
+        return outcome;
       }
       const original = reply ?? first;
-      if (result.status !== "SUCCEEDED") closeRefusedText(row.commandKey, customerId);
+      if (result.status !== "SUCCEEDED") {
+        const restoreHere = fromEditor && result.status === "REJECTED" && result.reason && originalView()
+          && !entry.dock && verifiedKeys.current?.has(row.commandKey)
+          && logicalSlot === (reply?.conversationId ?? `first:${customerId}`);
+        closeRefusedText(row.commandKey, customerId);
+        if (restoreHere && draftAssignment) outcome.draftRestored = restoreFailedDraft(adminId, row.commandKey, draftAssignment) === true;
+      }
       let authorizedDraft = Boolean(result.status === "SUCCEEDED" && mounted.current && verifiedKeys.current?.has(row.commandKey));
       if (result.status !== "SUCCEEDED" && reply?.attachmentId && attachmentRef.current?.id === reply.attachmentId && customerId) {
         try {
           const detail = await supportClient.customerDetail(customerId);
-          if (useAdminAuth.getState().session?.adminId !== adminId) return result;
+          if (useAdminAuth.getState().session?.adminId !== adminId) return outcome;
           authorizedDraft = detail.customerId === customerId && detail.assignmentId === reply.expectedAssignmentId && (canReviewAll || detail.agentAdminId === adminId);
           if (!authorizedDraft) ctx.invalidateScope(reply.conversationId, customerId, undefined, row.commandKey);
         } catch (cause) {
-          if (useAdminAuth.getState().session?.adminId !== adminId) return result;
+          if (useAdminAuth.getState().session?.adminId !== adminId) return outcome;
           authorizedDraft = false;
           if (isSupportScopeDenial(cause)) ctx.invalidateScope(reply.conversationId, customerId);
         }
       }
-      if (useAdminAuth.getState().session?.adminId !== adminId) return result;
+      if (useAdminAuth.getState().session?.adminId !== adminId) return outcome;
       if (!authorizedDraft && reply && originalView() && selected?.id === reply.conversationId) {
         if (reply.attachmentId && attachmentRef.current?.id === reply.attachmentId) clearAttachment(false);
         if (reply.kind === "SKU" || reply.kind === "LINK") setContentChoice(null);
@@ -1355,17 +1400,28 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       }
       forgetSavedSend(row.fingerprint, row.commandKey);
     }
-    return result;
+    return outcome;
   };
   const queryRecovery = (entry: SavedSend) => runCustomerCommand(originalCustomer(entry.locator) ?? entry.row.commandKey, entry.row.commandKey, async () => {
     const identity = identityRef.current;
-    setRecoveryError("");
+    setRecoveryNotice(null);
     try {
-      const result = await querySavedSend(entry);
+      const { result, strongReminderDowngrade } = await querySavedSend(entry);
       if (identityRef.current !== identity || !mounted.current) return;
-      setRecoveryError(result.status === "SUCCEEDED" ? "查到了：这条消息已经发出。" : result.status === "REJECTED" || result.status === "FAILED"
-        ? `查到了：这条消息没发出。${result.status === "REJECTED" && ADMIN_ERROR_MESSAGES[result.businessReason] ? `原因：${ADMIN_ERROR_MESSAGES[result.businessReason]}` : ""}` : MESSAGE_STILL_UNKNOWN);
-    } catch (cause) { if (identityRef.current === identity) setRecoveryError(`查询没有成功：${displayAdminError(cause)} 记录继续保留，没有重新发送。`); }
+      if (strongReminderDowngrade) { setRecoveryNotice({ text: STRONG_REMINDER_NOTICE[strongReminderDowngrade], tone: "warn" }); return; }
+      if (result.status === "REJECTED" && result.reason) {
+        setRecoveryNotice({ text: strongReminderLookupRefusal[result.reason], tone: "danger" });
+        if (result.reason === "NOT_BOUND_ADVISOR") void ctx.refreshConversations().catch(() => {});
+        return;
+      }
+      if (result.status === "SUCCEEDED") setRecoveryNotice({ text: "查到了：这条消息已经发出。", tone: "neutral" });
+      else if (result.status === "REJECTED" || result.status === "FAILED") {
+        const reason = result.status === "REJECTED" ? ADMIN_ERROR_MESSAGES[result.businessReason] : undefined;
+        setRecoveryNotice({ text: `查到了：这条消息没发出。${reason ? `原因：${reason}` : ""}`, tone: "neutral" });
+      } else setRecoveryNotice({ text: MESSAGE_STILL_UNKNOWN, tone: "warn" });
+    } catch (cause) {
+      if (identityRef.current === identity) setRecoveryNotice({ text: `查询没有成功：${displayAdminError(cause)} 记录继续保留，没有重新发送。`, tone: "warn" });
+    }
   });
   // Decision M-C23: a new maintenance message goes out only while the customer is due. What the page read earlier can be stale, so ask once more. Original commands are not rechecked.
   const maintenanceStillDue = async (customerId: string) => {
@@ -1403,6 +1459,17 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       if (identityRef.current === identity) setActionError(displayAdminError(cause));
     }
   };
+  const strongReminderRejected = (reason: SupportStrongReminderReason, customer: string, identity: string, draftRestored = true) => {
+    const kind = strongReminderRefusal[reason];
+    setStrongReminder({ chosen: reason === "NOT_TEXT", notice: { customer, kind, text: draftRestored ? STRONG_REMINDER_NOTICE[kind] : strongReminderLookupRefusal[reason] } });
+    if (reason === "NOT_BOUND_ADVISOR") void refreshChangedPeer(identity);
+  };
+  const settleStrongReminder = (customer: string, downgrade: SupportMessageResult["strongReminderDowngrade"]) => {
+    setStrongReminder({ chosen: false, notice: downgrade ? { customer, kind: downgrade, text: STRONG_REMINDER_NOTICE[downgrade] } : null });
+  };
+  const clearStrongReminderNoticeForNewSend = () => {
+    setStrongReminder(state => state.notice && state.notice.kind !== "rejectedNotBound" ? { ...state, notice: null } : state);
+  };
   const send = (kind: Pending["kind"], recovery?: "query" | "retry") => {
     if (!targetCustomer || Boolean(recovery) !== Boolean(activeEntry) || recovery === "retry" && (!canRetryActiveSend || sendRetryQueryBlock)) return;
     const blocking = recovery !== "query" && replyWriteBlock();
@@ -1410,6 +1477,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     return runCustomerCommand(targetCustomer, activeKey, flight => sendMessage(kind, recovery, flight));
   };
   const sendMessage = async (kind: Pending["kind"], recovery: "query" | "retry" | undefined, flight: SendFlight) => {
+    if (!targetCustomer) return;
     const sameAccount = () => useAdminAuth.getState().session?.adminId === adminId;
     const currentPage = () => sameAccount() && useAdminAuth.getState().authEpoch === authEpoch && mounted.current && identityRef.current === identity;
     const mayCapture = () => currentPage() && !!targetCustomer
@@ -1418,6 +1486,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     const retry = recovery ? pending : undefined;
     const retryFirst = recovery ? firstPending : undefined;
     const identity = identityRef.current;
+    const chosenStrongReminder = kind === "TEXT" && replyAuthority && strongReminderOffered && strongReminder.chosen && !contentChoice;
     flight.newSubmission = !recovery;
     if (activeEntry && recovery) {
       setSendError("");
@@ -1430,15 +1499,20 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       // 每次查询都重新判断：这次没明确查无，重试就不开放。
       forgetQueriedMissing();
       try {
-        const result = await querySavedSend(activeEntry);
+        const { result, strongReminderDowngrade, draftRestored } = await querySavedSend(activeEntry, true);
         if (identityRef.current !== identity || !mounted.current) return;
         if (result.status === "FAILED" || result.status === "REJECTED") {
+          if (result.status === "REJECTED" && result.reason && originalView()) {
+            strongReminderRejected(result.reason, targetCustomer, identity, draftRestored);
+            return;
+          }
           const reason = result.status === "REJECTED" ? ADMIN_ERROR_MESSAGES[result.businessReason] : undefined;
           setSendError(`${activeEntry.reply?.kind === "IMAGE" ? MESSAGE_FAILED_IMAGE : activeEntry.dock || !verifiedKeys.current?.has(activeEntry.row.commandKey) ? MESSAGE_FAILED_UNCHECKED : MESSAGE_FAILED}${reason ? `原因：${reason}` : ""}`);
           return;
         }
         if (result.status !== "SUCCEEDED") { setSendError(MESSAGE_STILL_UNKNOWN); return; }
         if (originalView()) {
+          settleStrongReminder(targetCustomer, strongReminderDowngrade);
           setMaintenanceChosen(false); setSelectedClosedIds(new Set()); setContentChoice(null);
           setProfileDetail(null); setProfileRetry(value => value + 1); setHoldRetry(value => value + 1);
         }
@@ -1450,7 +1524,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             const receipt = result.result;
             if (receipt && typeof receipt === "object" && "conversationNo" in receipt && typeof receipt.conversationNo === "string") {
               if (originalView() || activeConversationRef.current === receipt.conversationNo) {
-                setSendFeedback({ customer: targetCustomer, conversationId: receipt.conversationNo,
+                if (!strongReminderDowngrade) setSendFeedback({ customer: targetCustomer, conversationId: receipt.conversationNo,
                   firstContactIdentity: identity, text: "原消息已发送，记录已解除，不要再发一次。" });
                 if (originalView()) {
                   setContinuation(null);
@@ -1464,7 +1538,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
               }
             }
           }
-          setSendError("原消息已发送，记录已解除，不要再发一次。");
+          if (!strongReminderDowngrade) setSendError("原消息已发送，记录已解除，不要再发一次。");
         } catch {
           if (identityRef.current === identity) setSendError("消息已发送，但会话列表暂未刷新。请刷新会话查看最新消息。");
         }
@@ -1515,15 +1589,16 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       if (!retryFirst && !mayCapture()) return;
       const blocking = (retryFirst?.replyTargets ?? closedReplyTargets).map(target => conversationWriteBlock(target.conversationNo)).find(Boolean) ?? replyWriteBlock();
       if (blocking) { setSendError(blocking); return; }
-      const record = retryFirst ?? { key: newKey(), clientMessageId: crypto.randomUUID(), body: draft.trim(), draftSlot: targetKey, originalDraft: draft !== draft.trim() ? draft : undefined, intent, customerId, assignmentId: firstDetail!.assignmentId!, version: firstDetail!.version, replyTargets: closedReplyTargets };
+      const record = retryFirst ?? { key: newKey(), clientMessageId: crypto.randomUUID(), body: draft.trim(), draftSlot: targetKey, originalDraft: draft !== draft.trim() ? draft : undefined, intent, customerId, assignmentId: firstDetail!.assignmentId!, version: firstDetail!.version, replyTargets: closedReplyTargets, ...(chosenStrongReminder && { strongReminder: true as const }) };
       const slot = firstPendingKey(adminId, record.customerId);
       flight.commandKey = record.key;
       const stored = retryFirst ? pendingMessages.isDurablyStored(slot, record.key) : rememberPending(slot, record.key, record);
       if (!stored) { if (!retryFirst) pendingMessages.forget(slot, record.key); setSendError("浏览器无法保存这次发送的记录，消息还没发出；请检查浏览器设置后重试。"); return; }
       setSendError("");
-      let conversationNo: string;
+      if (!retryFirst) clearStrongReminderNoticeForNewSend();
+      let receipt: SupportMessageResult;
       try {
-        ({ conversationNo } = await supportClient.startConversation({ customerId: record.customerId, openingText: record.body, intent: record.intent, clientMessageId: record.clientMessageId, expectedAssignmentId: record.assignmentId, expectedVersion: record.version, replyTargets: record.replyTargets }, record.key));
+        receipt = await supportClient.startConversation({ customerId: record.customerId, openingText: record.body, intent: record.intent, clientMessageId: record.clientMessageId, expectedAssignmentId: record.assignmentId, expectedVersion: record.version, replyTargets: record.replyTargets, strongReminder: record.strongReminder }, record.key);
       } catch (cause) {
         if (!sameAccount()) return;
         if (supportAssignmentChanged(cause)) {
@@ -1547,7 +1622,9 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           setSendFeedback({ customer: record.customerId, firstContactIdentity: identity, text: PEER_CHANGED_SEND_REFUSAL });
         }
         if (!originalView()) return;
-        if (conversationPeerChanged(cause)) {
+        const strongReason = record.strongReminder === true ? supportStrongReminderRejection(cause) : undefined;
+        if (strongReason) strongReminderRejected(strongReason, customerId, identity);
+        else if (conversationPeerChanged(cause)) {
           if (!refused) setSendError(MESSAGE_UNKNOWN);
           await refreshChangedPeer(identity);
         } else if (busyHold) lockFromBusy(customerId, busyHold);
@@ -1560,6 +1637,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       forgetSavedSend(slot, record.key);
       window.dispatchEvent(new Event("support-todo-changed"));
       if (!currentPage()) return;
+      const { conversationNo, strongReminderDowngrade } = receipt;
+      if (originalView()) settleStrongReminder(customerId, strongReminderDowngrade);
       let refreshFailed = false;
       try { await ctx.refreshConversations(); }
       catch { refreshFailed = true; setSendError("消息已发送，但会话列表暂未刷新。请刷新会话查看最新消息。"); }
@@ -1593,16 +1672,17 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         ...closedReplyTargets,
       ];
       const message: SessionMsg = { ts: Date.now(), sender: "agent", agentName: session?.operator || session?.username || selected.owner, text: body, kind, attachmentId, skuId:kind==="SKU"&&contentChoice?.kind==="SKU"?contentChoice.skuId:undefined, linkTarget:kind==="LINK"&&contentChoice?.kind==="LINK"?contentChoice.linkTarget:undefined, intent, clientMessageId: crypto.randomUUID(), replyTargets: replyTargets.length ? replyTargets : undefined };
-      return { conversationId: selected.id, customerId: customerIdOf(selected), key: newKey(), body, draftSlot: targetKey, draftDetached: kind !== "IMAGE", originalDraft: kind !== "IMAGE" && draft !== body ? draft : undefined, intent, kind, attachmentId, message, expectedAssignmentId: currentProfileDetail!.assignmentId!, expectedStatus: currentStatus, expectedVersion: currentVersion };
+      return { conversationId: selected.id, customerId: customerIdOf(selected), key: newKey(), body, draftSlot: targetKey, draftDetached: kind !== "IMAGE", originalDraft: kind !== "IMAGE" && draft !== body ? draft : undefined, intent, kind, attachmentId, message, expectedAssignmentId: currentProfileDetail!.assignmentId!, expectedStatus: currentStatus, expectedVersion: currentVersion, ...(chosenStrongReminder && { strongReminder: true as const }) };
     })();
     const slot = retry ? activeEntry!.row.fingerprint : replySlot(adminId, customerIdOf(selected));
     flight.commandKey = record.key;
     const stored = retry ? sendJournal(slot).isDurablyStored(slot, record.key) : rememberPending(slot, record.key, record);
     if (!stored) { if (!retry) pendingMessages.forget(slot, record.key); setSendError("浏览器无法保存这次发送的记录，消息还没发出；请检查浏览器设置后重试。"); return; }
     setSendError("");
+    if (!retry) clearStrongReminderNoticeForNewSend();
     if (!retry && record.draftDetached) clearSubmittedDraft(targetKey, record.body, record.originalDraft);
     let receipt: Awaited<ReturnType<typeof supportClient.sendConversationReply>>;
-    const input = activeEntry?.dockInput ?? { kind: record.kind, content: record.kind !== "IMAGE" ? record.body : undefined, attachmentId: record.attachmentId, skuId: record.message.skuId, linkTarget: record.message.linkTarget, intent: record.intent, clientMessageId: record.message.clientMessageId!, replyTargets: record.message.replyTargets, expectedAssignmentId: record.expectedAssignmentId, expectedStatus: record.expectedStatus ?? "OPEN", expectedVersion: record.expectedVersion };
+    const input = activeEntry?.dockInput ?? { kind: record.kind, content: record.kind !== "IMAGE" ? record.body : undefined, attachmentId: record.attachmentId, skuId: record.message.skuId, linkTarget: record.message.linkTarget, intent: record.intent, clientMessageId: record.message.clientMessageId!, replyTargets: record.message.replyTargets, expectedAssignmentId: record.expectedAssignmentId, expectedStatus: record.expectedStatus ?? "OPEN", expectedVersion: record.expectedVersion, strongReminder: record.strongReminder };
     try {
       if (flight.image) flight.image.outcome = "submitted";
       receipt = await supportClient.sendConversationReply(record.conversationId, input, record.key);
@@ -1627,7 +1707,9 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         return;
       }
       if (!currentPage() || !originalView()) return;
-      if (conversationPeerChanged(cause)) {
+      const strongReason = record.strongReminder === true ? supportStrongReminderRejection(cause) : undefined;
+      if (strongReason) strongReminderRejected(strongReason, String(selected.customerId), identity);
+      else if (conversationPeerChanged(cause)) {
         setSendError(refused ? PEER_CHANGED_SEND_REFUSAL : MESSAGE_UNKNOWN);
         await refreshChangedPeer(identity);
       } else if (busyHold) lockFromBusy(String(selected.customerId), busyHold);
@@ -1647,6 +1729,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       setProfileRetry(value => value + 1);
     }
     if (!originalView()) return;
+    settleStrongReminder(String(selected.customerId), receipt.strongReminderDowngrade);
     setMaintenanceChosen(false); setSelectedClosedIds(new Set());
     setContentChoice(null);
     refocusComposer.current = true;
@@ -2268,6 +2351,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // 批量归档：被原操作锁住的客户勾不上，第一条原因在批量条下常显（OP-126、OP-100）。
   const lockedArchiveRows = archiveMode ? filtered.filter(row => canWriteM3 && row.ownerAdminId === adminId && !row.archived && !row.pendingReplyCount && archiveMemberBlock(archiveMembers(row))) : [];
   const archiveLockNote = lockedArchiveRows.length ? `其中 ${lockedArchiveRows.length} 位客户暂时不能勾选：${archiveMemberBlock(archiveMembers(lockedArchiveRows[0]))}` : archiveBatchBlock;
+  // 发送选项：强提醒、联系维护一行，「同时标记…已处理」第二行；「发送结果未知」时强提醒和联系维护一起隐藏。
+  const strongShown = strongReminderOffered && !pending && !firstPending;
+  const pendingStrong = activeEntry?.locator.strongReminder === true;
+  const maintenanceShown = maintenanceOffered && !pending && !firstPending;
+  const handledCheck = selected && displayedIntent === "MAINTENANCE" && Boolean(currentReplyTarget) ? <Check label="同时标记本会话最近一条客户消息已处理（如仍待处理）" checked={includeCurrentReply || lockedTargets.some((target) => target.conversationNo === selected.id)} disabled={!writable || busy || Boolean(activeEntry)} onChange={(event) => setIncludeCurrentReply(event.target.checked)} /> : null;
   const lockShown = Boolean(lockReason && selected && (composerMode === "write" || writable && actsAsAdvisor || hold?.state === "MINE"));
   const showLockedOperation = () => {
     setScreen("list");
@@ -2371,7 +2459,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             explain={pendingHelp} items={pendingItems} /></div>}
         {sharedWriteItems.length > 0 && <div ref={sharedPanelRef} className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
             explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。" note={sharedWriteLocks ? "处理完这些记录前，相关会话暂停发消息、标记已解决、归档和改客户标签备注。" : undefined} items={sharedWriteItems} /></div>}
-        {recoveryError && <div className="m3s-pending"><Notice tone={recoveryError.startsWith("查到了") ? "neutral" : "warn"} action={<Button size="sm" onClick={() => setRecoveryError("")}>知道了</Button>}>{recoveryError}</Notice></div>}
+        {recoveryNotice && <div className="m3s-pending"><Notice tone={recoveryNotice.tone} actionBelow action={<Button size="sm" onClick={() => setRecoveryNotice(null)}>知道了</Button>}>{recoveryNotice.text}</Notice></div>}
         <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
           {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
           {/* 一行写完：名字长就在名字里省略，悬停看 title、键盘聚焦「看全部」看气泡（ST-04）；名字是客户填的，标 data-user-content。 */}
@@ -2503,21 +2591,25 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             ? <fieldset className="m3s-targets"><legend>同时标记旧会话的待回复消息已处理（可不选）</legend>{closedCandidateRows.map(row => <Check key={row.conversationNo} label={row.text} checked={displayedClosedIds.has(row.conversationNo)} disabled={!writable || busy || Boolean(pending || firstPending)} onChange={event => setSelectedClosedIds(old => { const next = new Set(old); if (event.target.checked) next.add(row.conversationNo); else next.delete(row.conversationNo); return next; })} />)}</fieldset>
             : closedCandidateError ? <Notice tone="danger" action={<Button size="sm" onClick={() => { void messagePages.refresh(); }}>重试</Button>}>历史待处理消息加载失败：{closedCandidateError}</Notice>
             : closedCandidateMissing.length ? <p className="m3s-aux" role="status">正在核对历史待处理消息…</p> : null)}
-          {selected && displayedIntent === "MAINTENANCE" && Boolean(currentReplyTarget) && <Check label="同时标记本会话最近一条客户消息已处理（如仍待处理）" checked={includeCurrentReply || lockedTargets.some((target) => target.conversationNo === selected.id)} disabled={!writable || busy || Boolean(activeEntry)} onChange={(event) => setIncludeCurrentReply(event.target.checked)} />}
+          {composerMode !== "write" && handledCheck}
           {composerMode === "write" && (selected || requestedCustomerId) && <>
             <div className="m3s-tools">
               {holdAllowsOther && <span className="m3s-sender"><SupportAvatar name={myName || myRoleLabel} size={22} />客户侧消息署名：<strong>{myName}</strong><Explain label="发送人与专属客服不同" content="你以本人姓名回复，客户的专属客服归属不变。" /></span>}
-              <SupportContentTools key={`${identityRef.current}:${logicalSlot}:${selected?.ownerAdminId ?? adminId}:${selected?.assignmentId ?? ""}:${selected?.status ?? ""}:${canWriteM3}`} popover textOnly={!selected} faqLanguage={faqLanguage} ctx={ctx} disabled={!writable || busy || Boolean(pending || firstPending)} onInsert={insertText} onSelect={choice => { setContentChoice(choice); if (!draft.trim()) insertText(choice.kind === "SKU" ? "推荐商品：" + choice.name : "查看：" + choice.name); }} />
+              <SupportContentTools key={`${identityRef.current}:${logicalSlot}:${selected?.ownerAdminId ?? adminId}:${selected?.assignmentId ?? ""}:${selected?.status ?? ""}:${canWriteM3}`} popover textOnly={!selected} faqLanguage={faqLanguage} ctx={ctx} disabled={!writable || busy || Boolean(pending || firstPending)} onInsert={insertText} onSelect={choice => { setContentChoice(choice); setStrongReminder(state => ({ ...state, chosen: false })); if (!draft.trim()) insertText(choice.kind === "SKU" ? "推荐商品：" + choice.name : "查看：" + choice.name); }} />
               <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" aria-label="选择图片" disabled={!writable || busy || Boolean(pending || firstPending) || !selected || !attachmentPolicy?.available} onChange={(event) => { chooseImage(event.target.files?.[0]); event.target.value = ""; }} hidden />
               <Button size="sm" variant="ghost" aria-label="选择图片" icon={<ImageIcon size={14} />} title={attachmentPolicyError || (!attachmentPolicy ? "正在加载图片规则…" : !attachmentPolicy.available ? supportAttachmentUnavailableText(attachmentPolicy.unavailableReason) : "发送图片")} disabled={!writable || busy || Boolean(pending || firstPending) || !selected || !attachmentPolicy?.available} onClick={() => fileInputRef.current?.click()}>图片</Button>
               {replyCustomerId && closedCandidateRows.length > 0 && displayedIntent !== "MAINTENANCE" && !closedCandidateError && !closedCandidateMissing.length && <Explain label="这条回复会处理哪些消息" content="服务回复会同步处理这位客户此前的待回复消息。" />}
             </div>
+            {(strongShown || maintenanceShown || handledCheck) && <div className="m3s-flags">
+              {strongShown && <Check label="本条设为强提醒" explain={STRONG_REMINDER_HELP} explainSide="top" explainAlign="start" help={contentChoice ? STRONG_REMINDER_BLOCKED : undefined} checked={strongReminder.chosen && !contentChoice} disabled={!writable || !editable || busy || Boolean(contentChoice)} onChange={event => { const chosen = event.target.checked; setStrongReminder(state => ({ ...state, chosen })); }} />}
+              {maintenanceShown && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" explainSide="top" explainAlign="start" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
+              {handledCheck && <div className="m3s-flag-line">{handledCheck}</div>}
+            </div>}
             {selected && attachmentPolicyError && <Notice tone="warn" action={<Button size="sm" onClick={() => setAttachmentPolicyRetry((value) => value + 1)}>重试</Button>}>{attachmentPolicyError}</Notice>}
-            {maintenanceOffered && !pending && !firstPending && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
             {privateContentReady && targetKey && contentChoice && <Notice tone="neutral" action={<Button size="sm" disabled={busy || Boolean(pending)} onClick={() => setContentChoice(null)}>取消推荐</Button>}>将发送：{contentChoice.name}</Notice>}
             {privateContentReady && targetKey && attachment && <div className="m3s-upload">
               <img src={attachment.url} alt="待发送图片预览" />
-              <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。" /></span></div>
+              <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。图片不能设为强提醒。" side="top" align="start" /></span></div>
               <Button size="sm" disabled={!writable || busy || attachment.state === "uploading" || attachment.state === "ready"} disabledReason={sendWriteBlock} onClick={() => void uploadImage()}>{attachment.state === "error" ? "重试上传" : "上传图片"}</Button>
               <Button size="sm" variant="primary" disabled={!writable || busy || Boolean(activeEntry) || attachment.state !== "ready"} disabledReason={sendWriteBlock} onClick={() => void send("IMAGE")}>发送图片</Button>
               <Button size="sm" variant="ghost" aria-label="移除待发送图片" onClick={() => clearAttachment()}>移除</Button>
@@ -2539,12 +2631,15 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           </>}
           {lockShown && <Notice tone="warn" action={<Button size="sm" onClick={showLockedOperation}>去看原操作</Button>}>{lockReason}{sharedWriteBlock ? "处理完原操作前，这段会话不能发消息、标记已解决或归档。" : "处理完原操作前，不能给这位客户发消息。"}</Notice>}
           {!busy && otherSends.filter(entry => originalCustomer(entry.locator) === targetCustomer).map(entry => <Notice key={entry.row.commandKey} tone="warn" action={<Button size="sm" onClick={() => openOtherSend(entry)}>返回原会话</Button>}>这位客户的另一条消息发送结果未知，先回原会话处理。</Notice>)}
+          {strongNotice && <Notice tone={strongNotice.kind.startsWith("rejected") ? "danger" : "warn"} actionBelow
+            action={strongNotice.kind.startsWith("rejected") ? undefined : <Button size="sm" onClick={() => setStrongReminder(state => ({ ...state, notice: null }))}>知道了</Button>}>{strongNotice.text}</Notice>}
           {(failedNotice || !busy && (pending || firstPending)) && <Notice tone={pending || firstPending || sendError.includes("未知") ? "warn" : "danger"}
-            actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}
+            actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知{pendingStrong && <StrongReminderTag />}<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}
             action={<>{sendError.startsWith("消息已发送") && <Button size="sm" onClick={() => void ctx.refreshConversations().then(() => setSendError("")).catch(() => setSendError("消息已发送，但会话列表刷新失败。请稍后再试。"))}>刷新会话</Button>}
               {(pending || firstPending) && <Button size="sm" disabled={busy} onClick={() => void send(pending?.kind ?? "TEXT", "query")}>查询原操作</Button>}
               {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendWriteBlock ?? (sendRetryExpired ? RETRY_EXPIRED_TEXT : sendRetryQueryBlock)} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原操作重试</Button>}
             </>}>
+            {!busy && pending && !firstPending && activeEntry?.originalText && <div className="m3s-notice-original" data-user-content=""><Cell main={activeEntry.originalText} title={activeEntry.originalText} full /></div>}
             {!busy && (pending || firstPending) && (!sendError || sendError === MESSAGE_UNKNOWN)
               ? !canRetryActiveSend ? "只能查询结果" : sendRetryExpired ? "超过 24 小时不能再重试，先查询原操作。" : MESSAGE_UNKNOWN_NEXT
               : failedNotice || MESSAGE_UNKNOWN}

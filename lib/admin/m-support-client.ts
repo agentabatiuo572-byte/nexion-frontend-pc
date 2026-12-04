@@ -3,7 +3,7 @@ import { MContentReadError, parseMContentApiEnvelope } from "./m-support-read-co
 import { parseBusinessTime } from "./business-time.ts";
 import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
-import { isExplicitRejection } from "./explicit-rejection";
+import { explicitRejectionCode, isExplicitRejection, parseSupportStrongReminderReason, SUPPORT_STRONG_REMINDER_NOT_ALLOWED, type SupportStrongReminderReason } from "./explicit-rejection";
 import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
 import { LIST_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type FundLeafKind, type SupportListFunds } from "./support-funds";
 
@@ -146,7 +146,8 @@ export type SupportAttachment = {
   expiresAt: string;
 };
 export type SupportAttachmentPolicy = { available: boolean; allowedMimeTypes: Array<"image/png" | "image/jpeg">; maxBytes: number | null; maxPixels: number | null; ttlSeconds: number | null; unavailableReason: string | null };
-export type SupportMessageResult = { conversationNo: string; conversation?: unknown };
+type StrongReminderDowngrade = "downgraded" | "notSet";
+export type SupportMessageResult = { conversationNo: string; conversation?: unknown; strongReminderDowngrade?: StrongReminderDowngrade };
 /** B15: who currently holds the customer session. Absent fields mean the backend has not shipped B15. */
 export type SupportSessionRole = "ADVISOR" | "SUPERVISOR" | "ADMIN";
 export type SupportSessionHolder = { adminId: number; name: string; role: SupportSessionRole };
@@ -165,6 +166,7 @@ export type SupportCommandResult = { status: "PROCESSING" | "UNKNOWN" | "PENDING
   clientMessageId: string;
   businessCode: number;
   businessReason: string;
+  reason?: SupportStrongReminderReason;
   result?: never;
 };
 export type SupportReplyTarget = { conversationNo: string; throughMessageId: number };
@@ -176,6 +178,7 @@ export type SupportMessageInput = {
   attachmentId?: string;
   intent: "SERVICE" | "MAINTENANCE";
   clientMessageId: string;
+  strongReminder?: true;
   replyTargets?: SupportReplyTarget[];
   expectedAssignmentId: string;
   expectedStatus?: string;
@@ -186,6 +189,7 @@ export type SupportStartConversationInput = {
   openingText: string;
   intent: "SERVICE" | "MAINTENANCE";
   clientMessageId: string;
+  strongReminder?: true;
   expectedAssignmentId: string;
   expectedVersion: number;
   replyTargets?: SupportReplyTarget[];
@@ -266,6 +270,13 @@ export function isIndeterminateSupportError(error: unknown): boolean {
 /** Authorization, throttling and indeterminate outcomes are not command verdicts. */
 export function isDefiniteSupportRefusal(error: unknown): error is SupportClientError {
   return error instanceof SupportClientError && isExplicitRejection(error);
+}
+
+/** REST and realtime ACK failures both retain the ApiResult data. */
+export function supportStrongReminderRejection(error: unknown): SupportStrongReminderReason | undefined {
+  if (!(error instanceof SupportClientError || error instanceof MContentReadError)
+    || explicitRejectionCode(error) !== SUPPORT_STRONG_REMINDER_NOT_ALLOWED) return;
+  return parseSupportStrongReminderReason((error.data as { reason: unknown }).reason);
 }
 /** BUG-121: the policy endpoint names why images are off; operators get that reason, not a storage guess. */
 export function supportAttachmentUnavailableText(reason: string | null): string {
@@ -758,13 +769,17 @@ export const supportClient = {
         || !Number.isInteger(row.businessCode) || Number(row.businessCode) < 400 || Number(row.businessCode) >= 500) malformed("command.rejection");
       const clientMessageId = nonempty(row.clientMessageId, "command.clientMessageId");
       if (!/^[A-Za-z0-9_-]{8,128}$/.test(clientMessageId)) malformed("command.clientMessageId");
+      const businessReason = nonempty(row.businessReason, "command.businessReason");
+      const reason = businessReason === SUPPORT_STRONG_REMINDER_NOT_ALLOWED ? parseSupportStrongReminderReason(row.reason) : undefined;
+      if (businessReason === SUPPORT_STRONG_REMINDER_NOT_ALLOWED && (row.businessCode !== 422 || !reason)) malformed("command.rejection.reason");
       return {
         status: "REJECTED", sent: false,
         customerId: id(row.customerId, "command.customerId"),
         operation: enumValue(row.operation, ["M3_CONVERSATION_INITIATE", "M3_CONVERSATION_REPLY"] as const, "command.operation"),
         idempotencyKey: key.trim(), clientMessageId,
         businessCode: row.businessCode as number,
-        businessReason: nonempty(row.businessReason, "command.businessReason"),
+        businessReason,
+        ...(reason && { reason }),
       };
     }
     const result = row.result === undefined ? undefined : object(row.result, "command.result");
@@ -817,11 +832,11 @@ export const supportClient = {
   cancelAttachment: (attachmentId: string, idempotencyKey: string, signal?: AbortSignal) =>
     request(attachmentPath(attachmentId), () => undefined, { method: "DELETE", headers: keyHeader(idempotencyKey), signal }),
   sendConversationReply: (conversationNo: string, input: SupportMessageInput, idempotencyKey: string, signal?: AbortSignal) =>
-    request(`/conversations/${encodeURIComponent(nonempty(conversationNo, "conversationNo"))}/replies`, value => ({ ...messageResult(value), conversation: value }), json("POST", { body: input.content ?? "", kind: input.kind, skuId: input.skuId, linkTarget: input.linkTarget, attachmentId: input.attachmentId, intent: input.intent, clientMessageId: input.clientMessageId, expectedAssignmentId: wireId(input.expectedAssignmentId, "conversation.expectedAssignmentId"), expectedStatus: input.expectedStatus ?? "OPEN", expectedVersion: count(input.expectedVersion, "conversation.expectedVersion"), replyTargets: input.replyTargets?.map((target) => ({ ...target, throughMessageId: positive(target.throughMessageId, "conversation.throughMessageId") })), reason: "专属客服回复客户消息" }, idempotencyKey, signal)),
-  createConversation: (input: SupportMessageInput & { customerId: string }, idempotencyKey: string, signal?: AbortSignal) =>
+    request(`/conversations/${encodeURIComponent(nonempty(conversationNo, "conversationNo"))}/replies`, value => ({ ...messageResult(value, input), conversation: value }), json("POST", { body: input.content ?? "", kind: input.kind, skuId: input.skuId, linkTarget: input.linkTarget, attachmentId: input.attachmentId, intent: input.intent, clientMessageId: input.clientMessageId, expectedAssignmentId: wireId(input.expectedAssignmentId, "conversation.expectedAssignmentId"), expectedStatus: input.expectedStatus ?? "OPEN", expectedVersion: count(input.expectedVersion, "conversation.expectedVersion"), replyTargets: input.replyTargets?.map((target) => ({ ...target, throughMessageId: positive(target.throughMessageId, "conversation.throughMessageId") })), reason: "专属客服回复客户消息", ...(input.strongReminder === true && { strongReminder: true }) }, idempotencyKey, signal)),
+  createConversation: (input: Omit<SupportMessageInput, "strongReminder"> & { customerId: string }, idempotencyKey: string, signal?: AbortSignal) =>
     request("/conversations", messageResult, json("POST", { conversationType: "ADVISOR", userId: wireId(input.customerId, "conversation.customerId"), openingText: input.content ?? "", kind: input.kind, skuId: input.skuId, linkTarget: input.linkTarget, attachmentId: input.attachmentId, intent: input.intent, clientMessageId: input.clientMessageId, expectedAssignmentId: wireId(input.expectedAssignmentId, "conversation.expectedAssignmentId"), replyTargets: input.replyTargets?.map((target) => ({ ...target, throughMessageId: positive(target.throughMessageId, "conversation.throughMessageId") })) }, idempotencyKey, signal)),
   startConversation: (input: SupportStartConversationInput, idempotencyKey: string, signal?: AbortSignal) =>
-    request("/conversations", messageResult, json("POST", { conversationType: "ADVISOR", userId: wireId(input.customerId, "conversation.customerId"), openingText: input.openingText, kind: "TEXT", intent: input.intent, clientMessageId: input.clientMessageId, expectedAssignmentId: wireId(input.expectedAssignmentId, "conversation.expectedAssignmentId"), replyTargets: input.replyTargets?.map((target) => ({ ...target, throughMessageId: positive(target.throughMessageId, "conversation.throughMessageId") })) }, idempotencyKey, signal)),
+    request("/conversations", value => messageResult(value, input), json("POST", { conversationType: "ADVISOR", userId: wireId(input.customerId, "conversation.customerId"), openingText: input.openingText, kind: "TEXT", intent: input.intent, clientMessageId: input.clientMessageId, expectedAssignmentId: wireId(input.expectedAssignmentId, "conversation.expectedAssignmentId"), replyTargets: input.replyTargets?.map((target) => ({ ...target, throughMessageId: positive(target.throughMessageId, "conversation.throughMessageId") })), ...(input.strongReminder === true && { strongReminder: true }) }, idempotencyKey, signal)),
 };
 
 /** A completed idempotency entry can contain a business refusal with no conversation data. */
@@ -967,9 +982,19 @@ export async function verifySupportTransfer(input: Parameters<typeof supportClie
   }
 }
 
-function messageResult(value: unknown): SupportMessageResult {
+/** An absent receipt is the old-server case. A present receipt must identify this send. */
+export function readStrongReminderDowngrade(value: unknown, clientMessageId: string): StrongReminderDowngrade | undefined {
   const row = object(value, "messageResult");
-  return { conversationNo: nonempty(row.conversationNo, "messageResult.conversationNo") };
+  if (!("sentMessage" in row)) return "downgraded";
+  const sent = object(row.sentMessage, "messageResult.sentMessage");
+  if (sent.clientMessageId !== clientMessageId || typeof sent.strongReminder !== "boolean") malformed("messageResult.sentMessage");
+  if (!sent.strongReminder) return "notSet";
+}
+
+function messageResult(value: unknown, input?: Pick<SupportMessageInput, "clientMessageId" | "strongReminder">): SupportMessageResult {
+  const row = object(value, "messageResult");
+  const strongReminderDowngrade = input?.strongReminder === true ? readStrongReminderDowngrade(row, input.clientMessageId) : undefined;
+  return { conversationNo: nonempty(row.conversationNo, "messageResult.conversationNo"), ...(strongReminderDowngrade && { strongReminderDowngrade }) };
 }
 
 export { request as supportRequest, object as supportObject, id as parseSupportId, count as parseSupportCount, page as parseSupportPage, json as supportJson, query as supportQuery, timestamp as parseSupportTime };
