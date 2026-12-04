@@ -894,9 +894,9 @@ export function D5Params({ ctx }: { ctx: DCtx }) {
       confirmLabel: loosens ? "提交审批" : evaluation.closesOnly ? "确认关闭，立即生效" : "确认修改，立即生效",
       reasonMin: 8,
       reasonMax: 200,
-      reasonPlaceholder: "例如：资金会议决定、工单号",
+      reasonPlaceholder: "写清调整原因和依据",
       completionCopy: loosens ? "另一位超级管理员批准前，当前值不变。" : "提交后立即生效。",
-      statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向，理由写清调整原因和依据。" },
+      statedBrief: { impact: GROUP_IMPACT[group], check: "核对改了哪几项和方向。" },
       blockedReason: blockedReason ?? (loosens ? proposeBlock : undefined),
       onDismiss: departure.cancel,
       run: async (reason) => {

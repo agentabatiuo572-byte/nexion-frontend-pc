@@ -450,7 +450,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       </Facts>,
       detail: `请先核实已实际到账 ${vnd(order.payableVnd)} ₫，确认后按下单时的金额入账 ${usdt(order.requestedUsdt)} USDT。`,
       completionCopy: "确认后立即入账到用户钱包，不能撤销。实际到账金额必须等于应付金额。已入账的订单不会重复入账。",
-      reasonPlaceholder: "例如：银行回单已核对，工单号",
+      reasonPlaceholder: "写清工单号和处理依据",
       businessForm: { kind: "multi-field", fields: [
         { key: "paymentReference", label: "实际收款交易参考号", inputKind: "text", required: true,
           minLength: 6, maxLength: 128, pattern: "^[A-Za-z0-9][A-Za-z0-9._:/-]*$", patternMessage: "只能填字母、数字和 . _ : / -，以字母或数字开头",
