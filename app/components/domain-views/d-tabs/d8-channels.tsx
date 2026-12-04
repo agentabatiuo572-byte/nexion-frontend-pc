@@ -720,30 +720,48 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const networks = cregis?.networkSwitches;
   const gateVersion = gate?.version;
   const gateWritable = cregis?.mode === "PROVIDER" && typeof gateVersion === "number" && Number.isSafeInteger(gateVersion) && gateVersion >= 0;
-  const killed = gate?.state === "BLOCKED" && typeof gate.switchReason === "string" && gate.switchReason.startsWith("EMERGENCY:");
-  const risk = gate?.state === "BLOCKED" && ["CREGIS_PROVISION_UNKNOWN", "CREGIS_DEPOSIT_INCIDENT"].includes(gate.switchReason ?? "");
+  const overviewGate = overview?.cregisProvisionGate;
+  const sourceGate = d1 && overviewGate?.state === "KNOWN" ? overviewGate.value : undefined;
+  const riskReason = sourceGate?.riskPauseReason;
   const depositAvailability = (row: NonNullable<typeof networks>[number]) => row.depositAvailable
     ? row.addressAvailable ? "已开放" : "已开放 · 地址准备中"
-    : availabilityText(row.depositDisabledReason === "RISK_HOLD" && !risk ? null : row.depositDisabledReason);
+    : row.depositDisabledReason === "RISK_HOLD" && !riskReason ? NA : availabilityText(row.depositDisabledReason);
   const globalPaused = gateWritable && !!gate && (gate.state === "BLOCKED" || switchValue(gate.assignEnabled) === "off" || switchValue(gate.creditEnabled) === "off");
+  const depositSwitch = (net: Net) => overview?.rows[net]?.deposit.operatorSwitch;
+  const depositEmergencyReason = (net: Net) => {
+    const field = depositSwitch(net);
+    return d1 && field?.state === "KNOWN" && !field.value ? field.emergencyReason : undefined;
+  };
   const depShown = (net: Net): Shown => {
     const row = networks?.find(item => item.network === net);
-    if (!row) return cregisSrc.state === "failed" ? "failed" : cregisSrc.state === "loading" ? "loading" : "na";
-    if (net !== "TRC20" && killed && !row.depositEnabled) return "killed";
-    if (net !== "TRC20" && globalPaused && row.depositEnabled) return "onPaused";
-    return switchValue(row.depositEnabled);
+    const field = depositSwitch(net);
+    const value = field?.state === "KNOWN" ? field.value : row?.depositEnabled;
+    if (value === undefined) return cregisSrc.state === "failed" || field?.state === "READ_FAILED" ? "failed"
+      : cregisSrc.state === "loading" ? "loading" : "na";
+    if (!value && depositEmergencyReason(net)) return "killed";
+    if (net !== "TRC20" && globalPaused && value) return "onPaused";
+    return switchValue(value);
   };
-  const gateShown = (value: Shown): Shown => value === "off" ? killed ? "killed" : risk ? "riskOff" : value : value;
+  // D8-UI: 总闸同一位可能同时有两种来源。现有单标签保留紧停标记，风控另见页级提示和「暂停原因」。
+  const gateShown = (value: Shown, emergencyReason?: string): Shown => value === "off"
+    ? emergencyReason ? "killed" : riskReason ? "riskOff" : value : value;
   const gateBit = (value: boolean | number | undefined): Shown => value !== undefined ? switchValue(value)
-    : cregisSrc.state === "failed" ? "failed" : cregisSrc.state === "loading" ? "loading" : "na";
+    : cregisSrc.state === "failed" || overviewGate?.state === "READ_FAILED" ? "failed"
+      : cregisSrc.state === "loading" ? "loading" : "na";
   const payoutConfigured = overview?.publicPayout.operatorSwitch;
   const gatePayout = switchValue(gate?.payoutEnabled);
-  const payoutValue = gatePayout !== "na" ? gatePayout === "on" : payoutConfigured?.state === "KNOWN" ? payoutConfigured.value : undefined;
-  const payoutShown = payoutValue !== undefined ? gateShown(switchValue(payoutValue))
+  const payoutValue = sourceGate?.payoutEnabled ?? (gatePayout !== "na" ? gatePayout === "on"
+    : payoutConfigured?.state === "KNOWN" ? payoutConfigured.value : undefined);
+  const payoutEmergencyReason = payoutValue === false ? sourceGate?.payoutEmergencyReason : undefined;
+  const payoutShown = payoutValue !== undefined ? gateShown(switchValue(payoutValue), payoutEmergencyReason)
     : payoutConfigured?.state === "READ_FAILED" || overviewSrc.state === "failed" ? "failed"
       : overviewSrc.state === "loading" ? "loading" : gateBit(undefined);
-  const addrShown = gateShown(gateBit(gate?.assignEnabled));
-  const creditShown = gateShown(gateBit(gate?.creditEnabled));
+  const addrShown = gateShown(gateBit(sourceGate?.assignEnabled ?? gate?.assignEnabled), sourceGate?.assignEmergencyReason);
+  const creditShown = gateShown(gateBit(sourceGate?.creditEnabled ?? gate?.creditEnabled), sourceGate?.creditEmergencyReason);
+  const gateStates = [["链上出款", payoutShown], ["地址分配", addrShown], ["自动入账", creditShown]] as const;
+  const emergencyOff = [...NETS.filter(net => depositEmergencyReason(net)).map(net => net + " 充值"),
+    ...gateStates.filter(([, shown]) => shown === "killed").map(([name]) => name)];
+  const riskOff = riskReason ? gateStates.filter(([, shown]) => shown === "riskOff" || shown === "killed").map(([name]) => name) : [];
   const trc20GateNotice = d5Data?.networkEnabled.trc20 === true
     || trc20ForwardSrc.state === "ready" && (trc20ForwardSrc.data.collectionEnabled || trc20ForwardSrc.data.paymentEnabled)
     ? <Notice tone="warn">TRC20 客户端未开放。总闸三条网共用，打开后 TRC20 开着的提现（「USDT · 提现」）和自动资金流程（「归集与转入」）会重新生效；提交前先在这两处把 TRC20 关掉。</Notice>
@@ -826,7 +844,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     const impact = restoring ? "只恢复这条网络的充值，其他网络和出款总闸保持现状。"
       : row.depositEnabled ? "生效后停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验；其他网络的充值开关不变。"
         : "开启后这条网恢复地址分配、链上直付新下单，也恢复自动入账；能不能用仍看收款服务和全局开关。";
-    const detail = restoring ? "当前全局暂停，本次只申请恢复所选网络充值；其他网络充值继续保持暂停，不会恢复出款总闸。"
+    const detail = restoring && globalPaused ? "当前全局暂停，本次只申请恢复所选网络充值；其他网络充值继续保持暂停，不会恢复出款总闸。"
       : row.depositEnabled ? "关闭后这条网停止地址分配、链上直付新下单，也不再自动入账；原交易继续核验。" : "";
     const avail = depositAvailability(row);
     confirmCregis("/cregis/switch-cases", { network: row.network, expectedVersion: gateVersion, expectedNetworkVersion: row.version, depositEnabled: target }, {
@@ -901,7 +919,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       reason === "BANK_WITHDRAWAL_CHANNEL_UNAVAILABLE" && current === "on" ? "打款服务未就绪" :
       reason === "PURCHASE_PAYMENT_FEES_NOT_CONFIGURED" && current === "on" ? "付款费用未配置" :
       reason === "WITHDRAWAL_KILL_SWITCH_DISABLED" && can("emergency_j1_read") ? "提现总开关关着" :
-      reason && (group === "usdt-switches" || group === "usdt-kill" ? reason === "RISK_HOLD" && !risk ? undefined : availabilityText(reason)
+      reason && (group === "usdt-switches" || group === "usdt-kill" ? reason === "RISK_HOLD" && !riskReason ? undefined : availabilityText(reason)
         : D5_NETWORK_BLOCK_REASON[reason]?.text ?? CHANNEL_REASON[reason]);
     if (reason === "CLIENT_CHANNEL_NOT_OPEN") return { group, tone: "neutral", label: "客户端未开放", sub };
     if (overviewSrc.state === "failed" || state?.state === "READ_FAILED" && reason !== "FX_QUOTE_UNAVAILABLE") return { group, tone: "danger", label: "读取失败", sub };
@@ -926,13 +944,14 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const depositConclusion = (net: Net) => {
     const row = networks?.find(item => item.network === net);
     const source = overview?.rows[net]?.deposit;
-    if (net === "TRC20") return fixedTrc20(source, "usdt-switches", switchValue(row?.depositEnabled), cregisSrc);
-    const stopped = killed && (row?.depositEnabled === false || !row && source?.operatorSwitch.state === "KNOWN" && !source.operatorSwitch.value);
-    const cell = overviewCell(source, stopped ? "usdt-kill" : "usdt-switches", row ? row.depositEnabled ? "on" : "off" : undefined);
-    if (stopped) {
-      return { ...cell, tone: "warn" as const, label: "不开放", sub: "开关关 · 已紧急停用" };
+    const raw = source?.operatorSwitch.state === "KNOWN" ? switchValue(source.operatorSwitch.value) : switchValue(row?.depositEnabled);
+    const reason = depositEmergencyReason(net);
+    if (net === "TRC20") {
+      const cell = fixedTrc20(source, "usdt-switches", raw, cregisSrc);
+      return reason ? { ...cell, sub: [cell.sub, "已紧急停用", reason].filter(Boolean).join(" · ") } : cell;
     }
-    return cell;
+    const cell = overviewCell(source, reason ? "usdt-kill" : "usdt-switches", raw === "na" ? undefined : raw);
+    return reason ? { ...cell, tone: "warn" as const, label: "不开放", sub: "开关关 · 已紧急停用 · " + reason } : cell;
   };
   const followsTopup = deployment?.orderUsdtTopupEnabled.state === "KNOWN" && deployment.orderUsdtTopupEnabled.value
     && deployment.purchaseUsdtTopupEnabled.state === "KNOWN" && deployment.purchaseUsdtTopupEnabled.value;
@@ -983,7 +1002,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     "bank-topup": topupSrc.state === "failed" || vietQrSrc.state === "failed" || (topupSwitch === "on" && top.label === "不开放"),
     "bank-withdraw": d7Src.state === "failed" || wd.label === "不开放" && bankWithdraw?.enabled === true || recovery.length > 0,
     "bank-order": bankFeeMissing || purchaseSrc.state === "failed" || bankOrder?.enabled === true && ord.label !== "开放",
-    "usdt-switches": globalPaused,
+    "usdt-switches": globalPaused || emergencyOff.length > 0,
     "usdt-deposit": policySrc.state === "failed",
     "usdt-withdraw": d5Src.state === "failed" || usdtWithdrawAlert,
     "usdt-order": false,
@@ -994,11 +1013,11 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
 
   // ---------- 页级提示（PG-52、OP-74：应急在前，资金其次；只指向分组，原因留在分组里）----------
   const notices: { tone: "danger" | "warn"; title: string; text?: string; href: string; goText: string; go: boolean }[] = [];
-  if ((killed || risk) && d1) {
-    const off = [...NETS.filter(net => networks?.some(row => row.network === net && !row.depositEnabled)).map(net => net + " 充值"),
-      ...(payoutValue === false ? ["链上出款"] : []), ...(switchValue(gate?.assignEnabled) === "off" ? ["地址分配"] : []),
-      ...(switchValue(gate?.creditEnabled) === "off" ? ["自动入账"] : [])];
-    notices.push({ tone: "danger", title: killed ? "USDT 已紧急停用" : "USDT 已被风控暂停", text: off.length ? off.join("、") + "现在关着，恢复要逐项申请。" : undefined, href: sectionHref("usdt-kill"), goText: "查看 USDT 紧急停用", go: true });
+  if (d1) {
+    for (const [title, off] of [["USDT 已紧急停用", emergencyOff], ["USDT 已被风控暂停", riskOff]] as const) {
+      if (!off.length) continue;
+      notices.push({ tone: "danger", title, text: off.join("、") + "现在关着，恢复要逐项申请。", href: sectionHref("usdt-kill"), goText: "查看 USDT 紧急停用", go: true });
+    }
   }
   if (j1Off) notices.push({ tone: "warn", title: "提现总开关关着", text: "用户现在不能发起任何提现，银行卡和 USDT 都一样。", href: "/emergency/kill-switch", goText: "去紧急停用开关 →", go: reach("/emergency/kill-switch", "emergency_j1_read") });
   if (hdpayNotReady) notices.push({ tone: "warn", title: "HDPay 设置不可用", href: sectionHref("bank-withdraw"), goText: "查看银行卡 · 提现", go: true });
@@ -1149,29 +1168,32 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             const shown = depShown(net);
             const review = reviews.find((item) => item.obj === net + " 充值");
             const row = networks?.find(item => item.network === net);
-            const restoring = !!globalPaused && !trc;
+            const emergencyReason = depositEmergencyReason(net);
+            const restoring = !trc && (globalPaused || !!emergencyReason && row?.depositEnabled === false);
             const action = row && gateWritable && manageCregis && (!trc || row.depositEnabled)
               ? <RowAction label={restoring ? "申请恢复" : row.depositEnabled ? "关闭" : "开启"}
                   disabledReason={review ? "待另一位管理员复核" : cregisCommandBlock("/cregis/switch-cases")}
                   onClick={() => openCregisDeposit(row, restoring)} /> : undefined;
             const subs = [review ? "有申请待复核" : "", trc && row ? row.depositEnabled ? "只能关闭" : "不能开启" : ""].filter(Boolean).join(" · ");
-            const avail = row ? depositAvailability(row) : null;
+            const avail = row ? "实际开放情况：" + depositAvailability(row) : null;
             return <ConfigRow key={net} id={"d8-row-cregis-" + net} name={net + " 充值"} note={shown === "na" ? NA_SWITCH : undefined}
-              value={<span className="d8-value-line"><ShownTag value={shown} />{avail && <span className="d8-now">{"实际开放情况：" + avail}</span>}</span>}
+              value={<span className="d8-value-line"><ShownTag value={shown} />{(avail || emergencyReason) && <span className="d8-now">{[avail, emergencyReason].filter(Boolean).join(" · ")}</span>}</span>}
               sub={subs || (trc && !cregis ? "客户端未开放" : undefined)} action={action} />;
           })}
+          {/* D8-UI: 地址分配、自动入账和首屏紧停条没有原因位置。原始理由已随各自来源读入。 */}
           <ConfigRow name="地址分配" note={addrShown === "na" ? NA_SWITCH : undefined} value={<ShownTag value={addrShown} />} />
           <ConfigRow name="自动入账" note={creditShown === "na" ? NA_SWITCH : undefined} value={<ShownTag value={creditShown} />} />
           <ConfigRow id="d8-row-cregis-payout" name="全局链上出款总闸" what="三条网共用的链上出款上限" when="另一位管理员复核后生效"
             effect="不会直接放行任何提现；开启后仍须满足收款服务、对账、风险和单笔审核条件。不恢复充值，也不修改分网络提现许可"
             note={payoutValue === undefined ? payoutShown === "na" ? NA_SWITCH : undefined
-              : payoutValue ? "链上出款能力已启用，提现仍须通过原有资格、审核与链上确认" : "链上出款开关已关闭；开启须由另一位管理员复核"}
+              : payoutValue ? "链上出款能力已启用，提现仍须通过原有资格、审核与链上确认" : payoutEmergencyReason ?? "链上出款开关已关闭；开启须由另一位管理员复核"}
             value={<ShownTag value={payoutShown} />}
             action={gateWritable && manageCregis && gatePayout !== "na"
-              ? <RowAction label={payoutShown === "on" ? "关闭" : globalPaused ? "申请恢复" : "开启"}
+              ? <RowAction label={gatePayout === "on" ? "关闭" : globalPaused || payoutEmergencyReason ? "申请恢复" : "开启"}
                   disabledReason={reviews.some(item => item.obj === "全局链上出款总闸") ? "待另一位管理员复核" : cregisCommandBlock("/cregis/switch-cases")}
                   onClick={openCregisPayout} /> : undefined} />
-          {risk && <ConfigRow name="暂停原因" value={<StatusTag tone="warn">风控暂停</StatusTag>} sub={availabilityText("RISK_HOLD")} />}
+          {/* D8-UI: 「暂停原因」沿用现有说明。B223 风控原因是技术码，需要对应的运营文案才能细分。 */}
+          {riskOff.length > 0 && <ConfigRow name="暂停原因" value={<StatusTag tone="warn">风控暂停</StatusTag>} sub={availabilityText("RISK_HOLD")} />}
         </ConfigList>
         {reviews.length > 0 && (
           <Fold title="待复核申请" summary={reviews.length + " 个申请待复核"} inset defaultOpen alert>
@@ -1263,7 +1285,8 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     ),
   };
 
-  const anyOn = gateWritable && (networks?.some(row => row.depositEnabled) || gatePayout === "on" || addrShown === "on" || creditShown === "on");
+  const anyOn = gateWritable && (networks?.some(row => row.depositEnabled) || gatePayout === "on"
+    || switchValue(gate?.assignEnabled) === "on" || switchValue(gate?.creditEnabled) === "on");
   const killBar = d1 && current === "usdt" ? (
     <section className="rd-panel d8-kill" id="section-usdt-kill" aria-label="USDT 紧急停用">
       <div className="d8-kill-head">
@@ -1271,7 +1294,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
         <span className="d8-kill-title">USDT 紧急停用</span>
         <Explain label="USDT 紧急停用的说明" content={killImpact} side="bottom" align="start" />
         <span className="d8-kill-spacer" />
-        {globalPaused && manageCregis && jumpLink("usdt-switches", "去收款与出款开关 →")}
+        {(globalPaused || emergencyOff.length > 0) && manageCregis && jumpLink("usdt-switches", "去收款与出款开关 →")}
         {anyOn && manageCregis && <RowAction label="紧急停用 USDT" variant="danger-outline" size="md" disabledReason={cregisCommandBlock("/cregis/switches/emergency-off")} onClick={openCregisEmergency} />}
       </div>
       <div className="d8-kill-items">
