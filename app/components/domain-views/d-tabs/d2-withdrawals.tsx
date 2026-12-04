@@ -2265,13 +2265,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     ...(detailActions.includes("APPROVE") ? [{ label: "兑付覆盖率", state: !canReadD5 || !d5 ? "warn" as const : coverageBelow ? "danger" as const : undefined, value: !canReadD5 ? "无权限" : d5 ? `${fmtPct(d5.coverageRatio)}，红线 ${fmtConfigPct(d5.redlinePct)}` : "读取失败" }] : []),
     ...(gateClosedHere ? [{ label: "提现开关", state: "warn" as const, value: "已关停" }] : []),
   ] : [];
-  const ruleCount = shown ? countEntries(shown.hitRules, ",") : 0;
   const historyRecords = withdrawalHistoryRecords(shown?.withdrawalHistory, shown?.withdrawalNo);
   const statusEntries = shown ? statusHistoryEntries(shown.statusHistory, shown.chain) : [];
   const auditEntries = auditTrailEntries(shown?.auditTrail);
   // B171 之前的旧记录只有「MM-DD HH:mm」（北京时间），时区写在折叠摘要；新记录是完整时刻，时间线自己标一次业务时区（TX-25、TX-26）。
   const legacyAuditTimes = auditEntries.some(entry => entry.atLabel);
   const riskHits = shown ? riskReasons(shown).map((reason, index): RecordListEntry => ({ id: `hit-${index}`, value: reason })) : [];
+  // 折叠摘要的条数和展开列出的条数一致；没有可列的原因时才按规则码计数。
+  const ruleCount = riskHits.length || (shown ? countEntries(shown.hitRules, ",") : 0);
 
   // 当前页有一行带专属客服的键就是新后端（B181），整列出现；旧后端整列不出，列选择里也不列（同 C1、D4）。
   // 本人范围的客服，列表里都是自己的客户，不出专属客服列，列选择里也不列（F10）；主管照出。
