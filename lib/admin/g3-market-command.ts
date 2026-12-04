@@ -273,7 +273,7 @@ export async function executeG3MarketChange(
     }
   }
   ensureOwner(mode !== "lookup");
-  if (mode !== "submit" && !previous) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+  if (mode !== "submit" && !previous) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
   const replayRejection = g3ReplayRejection(previous);
   if (mode !== "lookup" && replayRejection) throw new Error(replayRejection);
   if (previous && mode === "submit" && (previous.value !== value.trim() || previous.reason !== reason.trim())) {
@@ -303,7 +303,7 @@ export async function executeG3MarketChange(
     let request: CommandPayload["request"];
     if (approval) {
       const expectedRevision = runtimeApproval?.expectedRevision ?? ("expectedRevision" in change ? change.expectedRevision : "");
-      if (!/^[0-9a-f]{64}$/.test(expectedRevision)) throw new Error("当前配置版本未就绪，请关闭弹窗后重新读取页面。");
+      if (!/^[0-9a-f]{64}$/.test(expectedRevision)) throw new Error("当前配置版本未就绪，请关闭弹窗后刷新页面。");
       const initial = change.action === "schedule";
       const policy = runtimeApproval?.action ?? (initial ? "initial-schedule" : change.action);
       const target = { domain: "G",

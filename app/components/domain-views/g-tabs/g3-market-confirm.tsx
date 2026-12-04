@@ -126,11 +126,11 @@ export function G3MarketConfirm({ session, epoch, requested, today, frames, envi
           setApprovalBasis({ ...change, current: g3NumberText(frame[change.field], change.field === "pumpProbability" ? 6 : 8),
             expectedFrames: serializeG3Frames(latest.frames), expectedRevision: latest.curveRevision ?? "" });
         } else if (change.action === "current-price") {
-          if (latest.priceAvailable === false || latest.currentPrice === null || latest.currentPrice <= 0) throw new Error("当前配置版本未就绪，请关闭弹窗后重新读取页面。");
+          if (latest.priceAvailable === false || latest.currentPrice === null || latest.currentPrice <= 0) throw new Error("当前配置版本未就绪，请关闭弹窗后刷新页面。");
           setApprovalBasis({ ...change, current: g3NumberText(latest.currentPrice), expectedRevision: latest.priceRevision ?? "" });
         } else {
           const control = latest.controls.find(row => row.key === "schedule");
-          if (!control) throw new Error("当前配置版本未就绪，请关闭弹窗后重新读取页面。");
+          if (!control) throw new Error("当前配置版本未就绪，请关闭弹窗后刷新页面。");
           setApprovalBasis({ ...change, current: control.rawValue ?? control.value, expectedRevision: latest.scheduleRevision ?? "" });
         }
         onCurrent(latest);
@@ -192,7 +192,7 @@ export function G3MarketConfirm({ session, epoch, requested, today, frames, envi
           heading: initialSchedule ? "首次配置要另一位超级管理员（需有审批批准权限）批准" : "要另一位超级管理员（需有审批批准权限）批准后生效",
           completionCopy: timing,
           disabledReason: (!pending ? getReadBlockedReason(change, value, forceApproval) : undefined)
-            ?? (!/^[0-9a-f]{64}$/.test(change.expectedRevision) ? "当前配置版本未就绪，请关闭弹窗后重新读取页面。" : undefined),
+            ?? (!/^[0-9a-f]{64}$/.test(change.expectedRevision) ? "当前配置版本未就绪，请关闭弹窗后刷新页面。" : undefined),
         };
       },
       recoverLabel: expiredRecovery === "reload" || pending?.request.kind === "direct" ? "读取当前配置" : undefined,

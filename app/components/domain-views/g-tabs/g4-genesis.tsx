@@ -444,7 +444,7 @@ function G4GenesisPage() {
         if (mc.directObject && !paramApproval.record(mc.approvalObject ?? mc.directObject.replace(/^params\//, ""))
           && !canStartNew(g4DirectAuthority({ path: `/nex/genesis/${mc.directObject}`, method: "PATCH", body: "" }))) {
           openActionConfirm(null);
-          throw new Error("页面要先重新读取成功并核对权限，才能发起新修改。");
+          throw new Error("页面要先刷新成功并核对权限，才能发起新修改。");
         }
         await mc.run(reason, newValue, businessValue);
         openActionConfirm(null);
@@ -564,7 +564,7 @@ function G4GenesisPage() {
         onError={recoverRejectedApproval}
         onDirect={async (change, reason, to, priceUSDT) => {
           if (!canStartNew("finprod_g4_price_write") || latest.current.overview!.tiersVersion !== change.expectedTiersVersion) {
-            setTierConfirm(null); throw new Error("价格档位已变化或页面尚未就绪，请重新读取后操作。");
+            setTierConfirm(null); throw new Error("价格档位已变化或页面尚未就绪，请刷新后操作。");
           }
           if (change.operation === "delete") {
             await mutate(`tier:delete:${change.tierId}`, () => deleteG4GenesisTier(change.tierId!, change.expectedTiersVersion, reason, OPERATOR()), `档位 ${change.tierId} 已删除`, true);
@@ -628,7 +628,7 @@ function G4GenesisPage() {
   const marketOnForHeader = overview?.market.enabled;
   const headerAction = overview && (marketOnForHeader
     ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" size="sm" icon={<PauseCircle size={14} aria-hidden />}
-      disabledReason={busyKey || refreshError || readFailed || directRecord("market-status") ? "正在处理上一项或页面要重新读取，稍候再操作" : undefined}
+      disabledReason={busyKey || refreshError || readFailed || directRecord("market-status") ? "正在处理上一项或页面要刷新，稍候再操作" : undefined}
       onClick={() => runMarketSwitch()}>紧急暂停</Button>
     : reach("/emergency/kill-switch") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复 →</Link>);
   const header = (
@@ -670,14 +670,14 @@ function G4GenesisPage() {
   }
 
   const busy = !!busyKey || !!refreshError || readFailed;
-  const busyReason = busyKey ? "正在处理上一项，稍候再操作" : refreshError || readFailed ? "页面要先重新读取成功，才能再改" : undefined;
+  const busyReason = busyKey ? "正在处理上一项，稍候再操作" : refreshError || readFailed ? "页面要先刷新成功，才能再改" : undefined;
   const canAdjust = (key: string) => allowed(paramAuthority(key)) || !!paramApproval.record(key);
   const paramDisabled = (key: string) => {
     const original = paramApproval.record(key);
     return !!directRecord(`params/${encodeURIComponent(key)}`) || !!busyKey || ((!!refreshError || readFailed) && (!original || key === "dividend" && original.ticket?.status === "pending"));
   };
   const paramDisabledReason = (key: string) => !paramDisabled(key) ? undefined
-    : busyKey ? "正在处理上一项，稍候再操作" : "页面要先重新读取成功，才能再改";
+    : busyKey ? "正在处理上一项，稍候再操作" : "页面要先刷新成功，才能再改";
   const cov = overview.coverage.coverageRatio.toFixed(1);
   const marketOn = overview.market.enabled;
   const stats = overview.stats;
@@ -873,14 +873,14 @@ function G4GenesisPage() {
           || param.key === "price" && latest.current.overview.tierPrice.status !== "legacy"
           || tighteningDividend && saved?.ticket?.status !== "pending") {
           openActionConfirm(null);
-          setError("当前创世参数暂不能修改，请重新读取当前状态后操作。");
+          setError("当前创世参数暂不能修改，请刷新当前状态后操作。");
           return;
         }
         if (!value) return;
         const state = param.key === "dividend" ? await fetchG4DividendApprovalState() : undefined;
         if (!canStartNew(paramAuthority(param.key))) {
           openActionConfirm(null);
-          setError("当前创世参数暂不能修改，请重新读取当前状态后操作。");
+          setError("当前创世参数暂不能修改，请刷新当前状态后操作。");
           return;
         }
         const currentParam = latest.current.overview!.params.find(row => row.key === param.key)!;
@@ -1092,14 +1092,14 @@ function G4GenesisPage() {
         if (!canStartNew("finprod_g4_write") || !latest.current.overview!.emissionGate.open
           || latest.current.overview!.dividend.batchNo !== dividend.batchNo) {
           openActionConfirm(null);
-          setError("当前收益批次暂不能发起新操作，请重新读取当前状态后操作。");
+          setError("当前收益批次暂不能发起新操作，请刷新当前状态后操作。");
           return;
         }
         const state = await fetchG4DividendApprovalState(dividend.batchNo);
         if (!canStartNew("finprod_g4_write") || !latest.current.overview!.emissionGate.open
           || latest.current.overview!.dividend.batchNo !== dividend.batchNo) {
           openActionConfirm(null);
-          setError("当前收益批次暂不能发起新操作，请重新读取当前状态后操作。");
+          setError("当前收益批次暂不能发起新操作，请刷新当前状态后操作。");
           return;
         }
         await mutate(`batch:${dividend.batchNo}`, async () => {
@@ -1333,7 +1333,7 @@ function G4GenesisPage() {
   const marketDisabledReason = busy ? busyReason : directRecord("market-open-state") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : marketClosed && !overview.catalogAvailable ? "节点系列和价格档位不完整，补齐后才能恢复开放" : undefined;
   const directRerun = directRecord(`dividend-batches/${encodeURIComponent(dividend.batchNo)}/rerun`);
   const rerunDisabledReason = directRerun ? replayRejectionText(directRerun) ?? "上次补发结果未知，请在页面上方核对原操作" : busyKey ? "正在处理上一项，稍候再操作"
-    : !paramApproval.record(dividend.batchNo) && refreshError ? "页面要先重新读取成功，才能再发"
+    : !paramApproval.record(dividend.batchNo) && refreshError ? "页面要先刷新成功，才能再发"
       : !paramApproval.record(dividend.batchNo) && !overview.emissionGate.open ? "「运营阶段设置」里的开始发放收益还没开，不能发放"
         : !paramApproval.record(dividend.batchNo) && !dividend.batchNo ? "今天的批次号还没有，暂时不能发放" : undefined;
 
@@ -1345,7 +1345,7 @@ function G4GenesisPage() {
       {error && <Notice tone="warn" title="操作提示">{error}</Notice>}
       {refreshError && <Notice tone="warn" title={refreshError.writeConfirmed ? "操作已成功，页面刷新失败" : "概览读取失败"}
         action={<Button size="sm" disabled={loading || !!busyKey} onClick={() => void reload()}>重试读取概览</Button>}>
-        <p>{refreshError.message} 下面是 {businessStamp(overview.readAt)}（{businessZone().label}）读到的数据，重新读取成功前暂不能修改。</p>
+        <p>{refreshError.message} 下面是 {businessStamp(overview.readAt)}（{businessZone().label}）读到的数据，刷新成功前暂不能修改。</p>
       </Notice>}
       {conclusion}
       {!overview.catalogAvailable && (overview.seriesRecoveryRequired || overview.seriesInitializationAvailable

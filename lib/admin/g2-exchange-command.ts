@@ -130,7 +130,7 @@ export async function recoverG2ExchangeQueue(adminId: number, commandKey: string
 export async function queryG2ExchangeParamReceipt(adminId: number, commandKey: string) {
   requireActor(adminId, "/exchange", false);
   const original = listG2ExchangeCommands(adminId).find(record => record.commandKey === commandKey && record.path.startsWith(PARAM_PATH));
-  if (!original) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+  if (!original) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
   const scope = `ADMIN:G2:PARAM:${original.path.slice(PARAM_PATH.length)}`;
   const state = await fetchDirectCommandReceipt(scope, original.commandKey, original.adminId).catch((error: unknown) => {
     const status = (error as { status?: number } | null)?.status;
@@ -145,7 +145,7 @@ export async function queryG2ExchangeParamReceipt(adminId: number, commandKey: s
 export async function queryG2ExchangeCommand(adminId: number, commandKey: string): Promise<G2CommandQueryResult> {
   requireActor(adminId, "/exchange", false);
   const original = listG2ExchangeCommands(adminId).find(record => record.commandKey === commandKey);
-  if (!original) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+  if (!original) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
   if (original.path === BATCH_PATH) {
     return { confirmed: true, ...await recoverG2ExchangeQueue(adminId, commandKey) };
   }
@@ -185,7 +185,7 @@ async function send(original: G2PendingCommand, recovering = false) {
 
 export async function retryG2ExchangeCommand(adminId: number, commandKey: string) {
   const original = listG2ExchangeCommands(adminId).find(record => record.commandKey === commandKey);
-  if (!original) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+  if (!original) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
   return send(original, true);
 }
 

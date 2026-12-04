@@ -85,7 +85,7 @@ export function G4TierConfirm({ session, epoch, requested, readActive, canStartN
   const [approvalRequiredFor, setApprovalRequiredFor] = useState<string>();
   const change = opening.pending?.change ?? requested;
   if (!change) return <Modal title="查询原档位提交结果" onClose={onClose}>
-    <div role="alert">{opening.error || "原操作已处理，请关闭后重新读取页面。"}</div>
+    <div role="alert">{opening.error || "原操作已处理，请关闭后刷新页面。"}</div>
   </Modal>;
   const basis = change;
   const deleting = basis.operation === "delete";
@@ -125,14 +125,14 @@ export function G4TierConfirm({ session, epoch, requested, readActive, canStartN
       return true;
     }
     if (opening.pending && command?.commandKey !== opening.pending.commandKey) {
-      throw new Error("原档位操作已处理，请关闭后重新读取页面。");
+      throw new Error("原档位操作已处理，请关闭后刷新页面。");
     }
-    if (mode !== "submit" && !command) throw new Error("原档位操作已处理，请关闭后重新读取页面。");
+    if (mode !== "submit" && !command) throw new Error("原档位操作已处理，请关闭后刷新页面。");
     if (hadPending) onRecoveryStart();
     if (!command && mode === "submit") {
       if (!canStartNew(basis.expectedTiersVersion)) {
         onClose();
-        throw new Error("价格档位已变化或页面尚未就绪，请重新读取后操作。");
+        throw new Error("价格档位已变化或页面尚未就绪，请刷新后操作。");
       }
       const to = deleting ? basis.currentTo : Number(value.to), priceUSDT = deleting ? basis.currentPrice! : Number(value.priceUSDT);
       if (!deleting && (!value.to?.trim() || !value.priceUSDT?.trim() || !Number.isInteger(to) || !Number.isInteger(priceUSDT))) {
@@ -209,7 +209,7 @@ export function G4TierConfirm({ session, epoch, requested, readActive, canStartN
     ensureOwner(false, original.form);
     if (ticket.status !== "pending") attempts.forget(slot(session.adminId), original.commandKey);
     const status = { pending: "查询时待审，另一位超级管理员批准后生效", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" }[ticket.status];
-    onDone(active, `原审批单 ${ticket.id} · ${status}；当前配置已重新读取`);
+    onDone(active, `原审批单 ${ticket.id} · ${status}；当前配置已刷新`);
     return true;
   }
 

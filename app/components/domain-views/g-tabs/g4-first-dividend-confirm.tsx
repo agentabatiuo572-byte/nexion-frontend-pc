@@ -41,7 +41,7 @@ export function G4FirstDividendConfirm({ session, epoch, expectedRevision, readb
     requireCurrentMaker(mode !== true);
     if (mode === false && !pendingConfigApproval("G4", session.adminId) && !canStartNew()) {
       onClose();
-      throw new Error("当前创世参数暂不能修改，请重新读取当前状态后操作。");
+      throw new Error("当前创世参数暂不能修改，请刷新当前状态后操作。");
     }
     const recovering = !!pendingConfigApproval("G4", session.adminId);
     if (recovering && mode !== true) onRecoveryStart();
@@ -68,7 +68,7 @@ export function G4FirstDividendConfirm({ session, epoch, expectedRevision, readb
     onDone(result.active, result.ticket.status === "pending"
       ? mode === true ? `审批单 ${result.ticket.id} · 等另一位超级管理员批准，尚未生效`
         : `${result.acknowledgement} · 由另一位超级管理员批准`
-      : `审批单 ${result.ticket.id} · ${G4_FIRST_DIVIDEND_TICKET_STATUS[result.ticket.status]}。当前比例已重新读取。`);
+      : `审批单 ${result.ticket.id} · ${G4_FIRST_DIVIDEND_TICKET_STATUS[result.ticket.status]}。当前比例已刷新。`);
     return true;
   }
 
