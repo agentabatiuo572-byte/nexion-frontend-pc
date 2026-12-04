@@ -6,6 +6,7 @@
  * 好友奖励政策、合作伙伴权益，旧档位和旧参数收起。所有修改都是提交审批，另一位超级管理员批准后才生效。
  * 读取、提交、结果未知的保存和恢复都走外壳 f-view 原来的函数，这里只排界面。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useState } from "react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Archive, CircleHelp, Coins, PauseCircle, Power, PowerOff, RefreshCw, Users } from "lucide-react";
@@ -180,7 +181,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>
         </span>}
-        readOnly={canWrite ? undefined : "你只能查看；修改需要「L1-L7 团队购买奖励比例放宽」或「Partner 档位与费率杠杆参数」权限"} />
+        readOnly={canWrite ? undefined : `你只能查看；修改需要「${permName("network_f2_royalty_rate")}」等权限`} />
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />

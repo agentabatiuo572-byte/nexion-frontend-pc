@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { nextRecoveryDeadline, rebaseRecoveryFields, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 
 /**
@@ -97,8 +98,8 @@ type StatusLookup = { state: "loading" } | { state: "ready"; signal: B5Signal } 
 const matchesAction = (signal: B5Signal, target: SignalAction) =>
   signal.handlingStatus === (target === "handled" ? "open" : "handled");
 /** 只读说明点名角色页上显示的权限名，去掉页面编号（协调人定）。 */
-const READ_ONLY = "你只能查看；修改需要「风险雷达-分诊跳转」等权限";
-const TRIAGE_BLOCKED = "你只能查看；标记进度需要「风险雷达-分诊跳转」权限。";
+const READ_ONLY = `你只能查看；修改需要「${permName("overview_b5_triage")}」等权限`;
+const TRIAGE_BLOCKED = `你只能查看；标记进度需要「${permName("overview_b5_triage")}」权限。`;
 
 /** 订阅写成人话：开了哪些渠道，外部通知带地址。 */
 const subscriptionChannels = (value: { inApp: boolean; webhook: boolean; webhookUrl: string }) =>

@@ -5,6 +5,7 @@
  * 分配规则（流程图 + 规则 + 待分配）、客服接待、欢迎语、话术与模板、会话类别与推送。
  * 每块的读取和提交仍在原来的组件里（m5-service-rules、m5-unbound-policy、m5-welcome-message、m5-scripts），这里只排版面。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Headset, MessageCircleHeart, MessageSquareText, RefreshCw, Route } from "lucide-react";
 import { BlockState, Button, Conclusion, Explain, Notice, PageHeader, PageTabs, Stat, StatBand, useTabIds } from "@/app/components/rd";
@@ -96,7 +97,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
           {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshing} onClick={refresh}>刷新</Button>
         </span>}
-        readOnly={permission === "agent" && !canWriteM5 ? "你只能查看；修改需要「话术模板配置-写」权限" : undefined}
+        readOnly={permission === "agent" && !canWriteM5 ? `你只能查看；修改需要「${permName("service_m5_write")}」权限` : undefined}
         guideExtra={permission === "supervisor" ? <p>{canWriteM5 ? "分配规则和欢迎语只有超级管理员能改；客服接待和话术按你的管理范围维护。" : "你只能改客服接待的接单设置，其余只能查看。"}</p> : undefined} />
       {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void ctx.refreshContent()}>重试核对</Button>}>客服查看范围暂时没读到，对客操作和管理入口先不显示。</Notice>}
       {hasData && loadError && <Notice tone="danger" action={<Button size="sm" onClick={refresh}>重试</Button>}>客服中心有部分数据没同步成功，请稍后重试。</Notice>}

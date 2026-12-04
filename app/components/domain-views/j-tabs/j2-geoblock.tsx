@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 
 /**
@@ -426,7 +427,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新；改完会自动重读一次。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={readOnly ? "你只能查看；修改需要「三态名单操作」等权限" : undefined}
+      readOnly={readOnly ? `你只能查看；修改需要「${permName("emergency_j2_country_manage")}」等权限` : undefined}
       guideExtra={<><p>这个账号：{canCountry ? "能改封锁名单和受限名单" : "不能改名单"}，{canEndpoint ? "能改入口规则" : "不能改入口规则"}，{canEdge ? "能切换识别源" : "不能切换识别源"}，{canEmergency ? "能应急批量封锁" : "不能应急批量封锁"}。</p></>} />
   );
 

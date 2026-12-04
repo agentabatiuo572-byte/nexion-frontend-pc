@@ -10,6 +10,7 @@
  * 页面里没有任何平台数字的字面量：当前值、默认值、历史日产锚都从服务端读模型来。
  * 「改了设备总数会连带改掉哪些金额」由历史估算的影响预览现算，不靠运营心算，也不在后台另存一份日产档。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { RefreshCw, SlidersHorizontal, Smartphone, TableProperties } from "lucide-react";
 import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, ListTime, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
@@ -637,7 +638,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
         {readAt > 0 && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshingPage} onClick={refreshPage}>刷新</Button>
       </span>}
-      readOnly={!canWrite ? "你只能查看；修改需要「对外公布数据修改」权限" : undefined} />
+      readOnly={!canWrite ? `你只能查看；修改需要「${permName("growth_h9_write")}」权限` : undefined} />
   );
 
   const cards = <H9ModuleCards data={data} failed={!data && !loading} rank={rank} rankUnknown={!!rankPending} module={module} onSelect={setModule} ids={ids} readAt={readAt}

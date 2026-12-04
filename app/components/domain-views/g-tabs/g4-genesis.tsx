@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
@@ -640,7 +641,7 @@ function G4GenesisPage() {
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />}
           disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={!anyWrite ? "你只能查看；修改需要「创世节点 常规写」等权限" : undefined} />
+      readOnly={!anyWrite ? `你只能查看；修改需要「${permName("finprod_g4_write")}」等权限` : undefined} />
   );
 
   if (loading && !overview) {

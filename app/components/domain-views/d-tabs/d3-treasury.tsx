@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -699,7 +700,7 @@ export function D3Treasury() {
           <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
-      readOnly={canInject || canConfig || canExportLiabilities || canExportReconciliation || !tab ? undefined : "你只能查看；修改需要「储备注入登记」等权限"}
+      readOnly={canInject || canConfig || canExportLiabilities || canExportReconciliation || !tab ? undefined : `你只能查看；修改需要「${permName("finance_d3_injection_create")}」等权限`}
       actions={(
         <>
           {canExportReconciliation && <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked("reconciliation")} onClick={() => exportCsv("reconciliation")}>导出对账 CSV</Button>}

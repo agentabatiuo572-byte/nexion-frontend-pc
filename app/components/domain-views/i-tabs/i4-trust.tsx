@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { localizedTrustSectionField, mapTrustSectionLanguageFields, validateTrustSectionTrilingualFields } from "@/lib/admin/trust-section-validation";
 import { useReach } from "@/lib/nav/use-reach";
@@ -1144,7 +1145,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
 
   const pendingLink = reach(pendingA2Href, "platform_a2_read")
     ? <Link className="rd-link" href={pendingA2Href} prefetch={false}>查看审批</Link> : null;
-  const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你只能查看；修改需要「信任中心内容管理-草稿CRUD」等权限" : undefined;
+  const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? `你只能查看；修改需要「${permName("content_i4_write")}」等权限` : undefined;
   const permissionNote = canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你可以写草稿；提交发布、回滚、下架要有发布权限。" : undefined;
   const header = (
     <PageHeader pageId="I4" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}

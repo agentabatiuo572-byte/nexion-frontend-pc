@@ -229,7 +229,7 @@ export function GrantsEditorDrawer({ detail, input, conflict, menuTree, allPerms
             perms: p.perms.filter(
               (pp) =>
                 pp.permissionCode.toLowerCase().includes(q) ||
-                (F4_MATERIAL_PERMISSIONS.find((item) => item.code === pp.permissionCode)?.label ?? pp.permissionName).toLowerCase().includes(q) ||
+                permLabel(pp.permissionCode, pp).toLowerCase().includes(q) ||
                 p.l2.id.toLowerCase().includes(q) ||
                 p.l2.name.toLowerCase().includes(q),
             ),

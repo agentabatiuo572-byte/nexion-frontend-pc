@@ -10,7 +10,7 @@ import {
 } from "@/lib/admin/a6-client";
 import { fetchA7MenusOverview, type A7MenuTreeNode } from "@/lib/admin/a7-client";
 import { A_APPROVAL_PERMISSION_NAMES, aApprovalPermissionText } from "@/lib/admin/a-approval-names";
-import { permLabel } from "@/lib/admin/rbac-labels";
+import { permLabel, permName } from "@/lib/admin/rbac-labels";
 import { fetchA8Permissions, type A8Permission } from "@/lib/admin/a8-client";
 import { domainOfPermission } from "@/lib/admin/perm-domain";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
@@ -831,8 +831,8 @@ export default function A6Roles() {
           onClick={() => { void refreshOverview(); void refreshCatalogs(); setDetailRetry((value) => value + 1); }}>刷新</Button>
       </span>}
       actions={canWrite ? <Button variant="primary" disabledReason={readReason} onClick={() => setFormMode({ kind: "create" })}><Plus size={14} aria-hidden />新建角色</Button> : undefined}
-      readOnly={!canWrite && !canGrant ? "你只能查看；修改需要「角色元数据CRUD」或「改角色权限/菜单绑定」权限" : undefined}
-      guideExtra={canGrant && !canWrite ? <p>你只能改权限和菜单；新建、改名称、启停和删除需要「角色元数据CRUD」权限。</p> : undefined} />
+      readOnly={!canWrite && !canGrant ? `你只能查看；修改需要「${permName("platform_a6_write")}」或「${permName("platform_a6_role_grants_update")}」权限` : undefined}
+      guideExtra={canGrant && !canWrite ? <p>{`你只能改权限和菜单；新建、改名称、启停和删除需要「${permName("platform_a6_write")}」权限。`}</p> : undefined} />
   );
 
   const conclusion = loading ? (

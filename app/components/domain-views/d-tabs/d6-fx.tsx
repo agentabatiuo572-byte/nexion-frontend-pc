@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { APPROVAL_REPLAY_RELEASE, canCreateRecoveryProposal, canReadOwnRecoveryProposal, currentRecoveryActor, recoveryQueryConclusion } from "@/lib/admin/abe-recovery-access";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -509,7 +510,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
         {readAt && <span>{`${readAt} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} disabled={retrying} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void load()}>刷新</Button>
       </span>}
-      readOnly={!canManage ? "你只能查看；修改需要「汇率牌价调整」权限" : undefined}
+      readOnly={!canManage ? `你只能查看；修改需要「${permName("finance_d6_manage")}」权限` : undefined}
     />
   );
 

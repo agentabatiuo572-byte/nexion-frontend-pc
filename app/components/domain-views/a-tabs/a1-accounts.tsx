@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -1291,7 +1292,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const canWriteSomething = canCreateAccount || canEditAccount || canChangeRole || canReset2fa || canResetPassword || canChangeStatus || canRegisterPermission || canManageQualifications;
   const header = (
     <PageHeader pageId="A1" title="运营账号与权限" summary="管谁能登录后台、是什么角色、能做什么。"
-      readOnly={!canWriteSomething ? "你只能查看；修改需要「运营账号&角色权限-页面常规写」等权限" : undefined}
+      readOnly={!canWriteSomething ? `你只能查看；修改需要「${permName("platform_a1_write")}」等权限` : undefined}
       meta={<span className="rd-toolbar">
         {overviewAt !== null && <span>{`${businessClock(overviewAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && Boolean(overview)} disabledReason={mutatingAction ? "正在提交，请稍候" : undefined} onClick={() => void refreshOverview(true)}>刷新</Button>

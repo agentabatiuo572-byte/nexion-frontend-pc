@@ -5,6 +5,7 @@
  * 奖励流水（筛选、勾选补发、点行看详情）、等价格、异常样本、暂停名单、处置历史。
  * 读取、筛选、翻批、导出和七个处置都调用 F 域外壳原有的函数，请求和改版前一样；这里只管排版和文字。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import type { BusinessFormValue } from "../design-kit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
@@ -947,8 +948,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshF5(applied)}>刷新</Button>
         </span>}
-        readOnly={anyWrite || canExport ? undefined : "你只能查看；修改需要「奖励冻结与解冻」等权限"}
-        guideExtra={!anyWrite && canExport ? <p>处置奖励需要「奖励冻结与解冻」等权限。</p> : undefined} />
+        readOnly={anyWrite || canExport ? undefined : `你只能查看；修改需要「${permName("network_f5_commission_freeze")}」等权限`}
+        guideExtra={!anyWrite && canExport ? <p>{`处置奖励需要「${permName("network_f5_commission_freeze")}」等权限。`}</p> : undefined} />
       {conclusion()}
       <F5RecoveryNotice rows={recoveryRows} />
       {exportReceipt?.maskingFallback && (

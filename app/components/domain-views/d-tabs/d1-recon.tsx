@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -279,7 +280,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
-      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "你只能查看；修改需要「充值差异核销」等权限"} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；修改需要「${permName("finance_d1_reconcile")}」等权限`} />
     {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
     {!scoped && conclusion}
     {!scoped && <CrossAreaNotice rows={crossRows} onGo={select} />}

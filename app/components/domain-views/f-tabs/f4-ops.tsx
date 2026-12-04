@@ -5,6 +5,7 @@
  * 这页管三件事：团队激励池、购机名额与大使申请、排行榜。首屏三张卡回答「现在有什么在等我」，也是三块内容的页签。
  * 读取、提交和原请求恢复由 f-view 接线；保留已搭建的界面和确认内容。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { F4QuotaCreate } from "./f4-quota-create";
 import { FReleaseButton } from "./f-release";
 import { canRetryF4Proposal, f4ProposalAuthority } from "@/lib/admin/f4-approval";
@@ -240,7 +241,7 @@ export function F4Ops({ ctx, onOpenCommissions }: { ctx: FViewCtx; onOpenCommiss
 
   const header = (
     <PageHeader pageId="F4" title="奖励池、名额与排行榜" summary="看团队激励池怎么分、购机名额和大使申请、排行榜。"
-      readOnly={readOnly ? "你只能查看；修改需要「池配额大使榜 - 常规写」等权限" : undefined}
+      readOnly={readOnly ? `你只能查看；修改需要「${permName("network_f4_write")}」等权限` : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f4Loading} loadingText="正在加载…" onClick={() => void ctx.refreshF4()}>刷新</Button>

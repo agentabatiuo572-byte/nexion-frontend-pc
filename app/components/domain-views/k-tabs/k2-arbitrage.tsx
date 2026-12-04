@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
@@ -834,7 +835,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
         {readAt && overview && !ctx.contentError ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开这页时先按检测线重算一遍命中；打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={canAnyWrite ? undefined : "你只能查看；修改需要「套利刷量检测-常规写」等权限"} />
+      readOnly={canAnyWrite ? undefined : `你只能查看；修改需要「${permName("risk_k2_write")}」等权限`} />
   );
 
   // 原操作提醒：结果未知的写操作和本人还在等批准的申请，逐条列出。原请求保存在本标签页，按原操作重试沿用同一次提交。

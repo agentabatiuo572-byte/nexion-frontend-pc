@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { cancelPageDeparture, departureAfterSave, requestPageNavigation, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { APPROVAL_REPLAY_RELEASE, APPROVAL_REPLAY_RELEASE_NO_AUDIT, canReadOwnRecoveryProposal, currentRecoveryActor } from "@/lib/admin/abe-recovery-access";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
@@ -819,7 +820,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
-      readOnly={canManage ? undefined : "你只能查看；修改需要「法币提现参数调整」权限"}
+      readOnly={canManage ? undefined : `你只能查看；修改需要「${permName("finance_d7_manage")}」权限`}
     />
   );
 

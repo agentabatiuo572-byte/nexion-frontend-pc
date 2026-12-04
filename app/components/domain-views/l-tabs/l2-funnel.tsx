@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 
 /**
@@ -623,7 +624,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开页面、查询和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={queryLoading || ctx.biLoading} onClick={() => void refresh()}>刷新</Button>
       </span>}
-      readOnly={ctx.canExport ? undefined : "你只能查看；导出需要「漏斗同批用户-导出CSV」权限"}
+      readOnly={ctx.canExport ? undefined : `你只能查看；导出需要「${permName("bi_l2_write")}」权限`}
       guideExtra={ctx.canExport ? undefined : <p>你可以调整筛选、保存本机视图。</p>}
     />
   );

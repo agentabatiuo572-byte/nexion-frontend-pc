@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
@@ -625,7 +626,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={tab === "all" ? loading : userLoading} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
-      readOnly={canExport ? undefined : "你只能查看；导出需要「脱敏账单导出」权限"}
+      readOnly={canExport ? undefined : `你只能查看；导出需要「${permName("finance_d4_export")}」权限`}
       actions={canExport && (tab === "all" || !canGlobalRead)
         ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={requestExport}>导出账单</Button>
         : undefined} />

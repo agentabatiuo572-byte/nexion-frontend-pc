@@ -1,5 +1,6 @@
 "use client";
 
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { customerConversations, replyTimeout } from "@/lib/admin/customer-conversations";
 
@@ -2323,7 +2324,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     <PageHeader pageId="M3" title="专属会话" back={back}
       summary={<>{summary} <Explain label="时间和更新方式" content={`时间均为${zoneLabel}。${streamReady ? "有新消息时自动更新。" : ""}`} /></>}
       actions={pendingAssignment ? <Button onClick={() => setAssignOpen(true)}>{assignLabel}</Button> : undefined}
-      readOnly={!canWriteM3 ? "你只能查看；修改需要「即时会话台-常规写」权限" : undefined}
+      readOnly={!canWriteM3 ? `你只能查看；修改需要「${permName("service_m3_write")}」权限` : undefined}
       guideExtra={<p>{guideRole}</p>} />
     {banner}
     {streamLost && !reconnectExhausted && <Notice tone="warn">连接已断开，正在重连；下面是最近一次的数据</Notice>}

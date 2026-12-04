@@ -7,6 +7,7 @@
  * 请求仍使用原配置与结算合同；完整原请求、确认快照和恢复由 F 域上下文提供。
  * 筛选/分页保留，配置确认框从保存的原快照恢复，成员分组见 f3-placements。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { rebaseFValues, unchangedFNumber, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { recoveryTitle } from "../recovery-panel";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
@@ -345,7 +346,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
   const header = (
     <PageHeader pageId="F3" title="团队平衡奖励"
       summary="两组订单额都过门槛，按较小一组乘比例给邀请人发奖励。"
-      readOnly={!canSettle && !canConfigure && !canPause ? "你只能查看；修改需要「平衡匹配比例调整」等权限" : undefined}
+      readOnly={!canSettle && !canConfigure && !canPause ? `你只能查看；修改需要「${permName("network_f3_match_rate")}」等权限` : undefined}
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f3Loading} onClick={() => void ctx.refreshF3()}>刷新</Button>

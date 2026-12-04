@@ -1,6 +1,7 @@
 "use client";
 
 /** M4 help center content. Retired ticket configuration remains stored on the server. */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { BookOpenText, CheckCircle2, FilePen, Pencil, Plus, RefreshCw, Trash2, Upload, Archive } from "lucide-react";
 import { buildM4FaqCommand, sendM4FaqCommand } from "@/lib/admin/m-client";
@@ -769,7 +770,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
           <Button id="m4-header-refresh" variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || knowledgeRead.kind === "reading"} disabled={writePending} onClick={refresh}>刷新</Button>
         </span>}
         actions={showWriteActions && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabled={!canEdit || writePending || blocked()} onClick={openCreate}>新建问答</Button>}
-        readOnly={!canWriteM4 ? "你只能查看；修改需要「知识库与处理时限-写」权限" : undefined} />
+        readOnly={!canWriteM4 ? `你只能查看；修改需要「${permName("service_m4_write")}」权限` : undefined} />
 
       <M4PendingWrites rows={[...pendingRows, ...draftRows]} />
       {discardDraft.dialog}

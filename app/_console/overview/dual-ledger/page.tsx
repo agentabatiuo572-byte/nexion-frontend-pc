@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { nextRecoveryDeadline, rebaseRecoveryFields, sendRecoveredDraft } from "@/lib/admin/abe-recovery-access";
 import { useRecoveryDraftDiscard } from "@/app/components/domain-views/recovery-draft-discard";
 import { usePendingReplayDeadline } from "@/app/components/domain-views/design-kit";
@@ -227,7 +228,7 @@ export default function DualLedgerPage() {
   const B1_TIME_EXPLAIN = "打开、点「刷新」和改动后加载，不自动刷新。储备、应付款、覆盖率和告警是同一次加载；差额走势另外加载，时间写在那一块里。";
   const header = (meta?: ReactNode, actions?: ReactNode) => (
     <PageHeader pageId="B1" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
-      guideExtra={!canConfigureThresholds && (canAcknowledge || canExport) ? <p>调整阈值需要「兑付覆盖率红线阈值」权限。</p> : undefined}
+      guideExtra={!canConfigureThresholds && (canAcknowledge || canExport) ? <p>{`调整阈值需要「${permName("overview_b1_redline_write")}」权限。`}</p> : undefined}
       meta={<span className="rd-toolbar">{meta}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={bDomain.loading} onClick={() => void refreshB1()}>刷新</Button></span>} />
   );
 
@@ -682,7 +683,7 @@ export default function DualLedgerPage() {
 
   // ---------- 页头 ----------
   const headerActions = canExport ? <Button icon={<Download size={14} aria-hidden />} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button> : undefined;
-  const readOnly = !canConfigureThresholds && !canAcknowledge && !canExport ? "你只能查看；修改需要「兑付覆盖率红线阈值」等权限" : undefined;
+  const readOnly = !canConfigureThresholds && !canAcknowledge && !canExport ? `你只能查看；修改需要「${permName("overview_b1_redline_write")}」等权限` : undefined;
 
   // ---------- 三个数 ----------
   const reserveLink = reach("/finance/pool");

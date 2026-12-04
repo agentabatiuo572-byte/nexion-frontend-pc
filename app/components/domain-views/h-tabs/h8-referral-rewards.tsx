@@ -7,6 +7,7 @@
  * 自动结算开着时，系统按后端配置定时（默认每 10 分钟）给注册满 24 小时、仍符合条件的新人结算（B214）。
  * 手动的两种结算都只提交审批，另一位超级管理员批准后才发，不受 24 小时限制。结果未知保存完整原请求和确认事实，恢复不依赖概览。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fetchA2Overview } from "@/lib/admin/a2-client";
 import { aApprovalPermissionText } from "@/lib/admin/a-approval-names";
@@ -671,7 +672,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         </>}
         {!checked && <Fact k="会冻结的">标了首购冻结的，新人礼冻结到首笔实付订单</Fact>}
         <Fact k="钱从哪出">{amounts.releaseOnly ? "来自原礼包的冻结记录，解冻后记进新人的钱包和资金账本" : "平台出钱，进新人和邀请人的钱包，记进资金账本"}</Fact>
-        <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText("新人礼与邀请奖励 · 真实钱包与资金台账发奖")}。`} /></Fact>
+        <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText(permName("growth_h8_settle"))}。`} /></Fact>
         {proposeBlock && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，提交会被拒绝；请有权限的同事发起</Fact>}
       </Facts>;
     };
@@ -878,7 +879,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>
     </span>}
-    readOnly={!canWrite && !canSettle ? "你只能查看；修改需要「邀请奖励参数写」或「真实钱包与资金台账发奖」权限" : undefined} />;
+    readOnly={!canWrite && !canSettle ? `你只能查看；修改需要「${permName("growth_h8_write")}」等权限` : undefined} />;
 
   if (loading && !data) return <div className="h8-page">
     {header}

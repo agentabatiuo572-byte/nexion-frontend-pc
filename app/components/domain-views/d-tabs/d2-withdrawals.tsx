@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -1896,7 +1897,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         {/* 到账时限是平台参数（额度和时效），客服视图不显示（B215）；排在刷新后面，数据时间和刷新是一组（PG-13）。 */}
         {!scoped && <Explain label="到账时限怎么算" content="按「提现规则」现在的设置；已提交的提现按提交时的时限。">到账时限 {canReadD5 ? (resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`) : "无权限"}</Explain>}
       </span>}
-      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : "你只能查看；审核需要「提现放行」等权限"} />
+      readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；审核需要「${permName("finance_d2_withdrawal_approve")}」等权限`} />
 
     {/* 提现开关、兑付覆盖率和结果未知的操作都是处理提现用的，客服视图不显示（B215）。 */}
     {!scoped && withdrawGate === "closed" && <Notice tone="warn" title={<>提现已关停<Explain label="关停提现的范围" content="关停后，还没交给打款方的提现暂停打款；已交给打款方的继续跟进到账，不因关停退款。恢复后符合条件的继续打款。" /></>}
