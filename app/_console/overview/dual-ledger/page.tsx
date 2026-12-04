@@ -12,7 +12,7 @@ import { usePendingReplayDeadline } from "@/app/components/domain-views/design-k
 import "./dual-ledger.css";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
-import { ArrowDownUp, Download, Gauge, Landmark, ReceiptText, Scale, SearchCheck, ShieldAlert, ShieldCheck, ShieldQuestion, SlidersHorizontal, TrendingUp, Wallet } from "lucide-react";
+import { ArrowDownUp, Download, Gauge, RefreshCw, Landmark, ReceiptText, Scale, SearchCheck, ShieldAlert, ShieldCheck, ShieldQuestion, SlidersHorizontal, TrendingUp, Wallet } from "lucide-react";
 import { RecoveryPanel, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import {
   ListTime,
@@ -224,8 +224,10 @@ export default function DualLedgerPage() {
     return () => controller.abort();
   }, [exposureWindow, exposureRevision]);
 
+  const B1_TIME_EXPLAIN = "打开、点「刷新」和改动后加载，不自动刷新。储备、应付款、覆盖率和告警是同一次加载；差额走势另外加载，时间写在那一块里。";
   const header = (meta?: ReactNode, actions?: ReactNode, readOnly?: ReactNode) => (
-    <PageHeader pageId="B1" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" meta={meta} actions={actions} readOnly={readOnly} />
+    <PageHeader pageId="B1" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
+      meta={<span className="rd-toolbar">{meta}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={bDomain.loading} onClick={() => void refreshB1()}>刷新</Button></span>} />
   );
 
   const {
@@ -1057,7 +1059,7 @@ export default function DualLedgerPage() {
   if (b1DataError) {
     return (
       <RdPage className="b1-page">
-        {header(<>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）</>)}
+        {header(<span>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content={B1_TIME_EXPLAIN} /></span>)}
         {warningNotice}
         <Conclusion state="unknown" icon={ShieldQuestion}>资金状态：暂时无法判断</Conclusion>
         <BlockState state="error"
@@ -1074,7 +1076,7 @@ export default function DualLedgerPage() {
   }
   return (
     <RdPage className="b1-page">
-      {header(<>数据时间 <ListTime value={generatedAt} />（{businessZone().label}） · 打开页面和写入后加载<Explain label="数据时间说明" content="上面的储备、应付款、覆盖率和告警是同一次加载。差额走势是另一次加载，时间写在那一块里；写入后两块都会重读。" /></>, headerActions, readOnly)}
+      {header(<span>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content={B1_TIME_EXPLAIN} /></span>, headerActions, readOnly)}
       {warningNotice}
       {discardRecovery.dialog}
       <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}

@@ -121,19 +121,19 @@ export default function RhythmPage() {
       pageId="B4"
       title="运营阶段状态"
       summary="看当前运营阶段、用户分布和本月参数，只能查看。"
-      meta={data ? (
-        <span className="b4-meta">
+      meta={<span className="rd-toolbar">
+        {data && <span className="b4-meta">
           <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）</span>
-          <Explain label="数据从哪来、多久更新" rows={[
+          <Explain label="数据时间说明" rows={[
             { k: "来源", v: operatorCopyText(data.sourceStatement) },
             { k: "更新", v: "打开页面、换查看方式或阶段、点刷新时重读阶段和人数；钱的进出和预算只在打开页面时读一次，点刷新不重读。" },
             { k: "记录", v: "读取阶段和人数、导出、点进运营阶段设置会记一条操作记录，不改数据；钱的进出和在新浏览器标签页打开不记。" },
           ]} />
-        </span>
-      ) : undefined}
+        </span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
+      </span>}
       readOnly={!canExport && !canJump ? "你只能查看；导出和去运营阶段设置需要对应权限。" : undefined}
       actions={<>
-        <Button icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
         {canExport && (
           <Button icon={<Download size={14} aria-hidden />} loading={busy === "export"} loadingText="正在导出…"
             disabled={exportBlocked && busy === "export"}
