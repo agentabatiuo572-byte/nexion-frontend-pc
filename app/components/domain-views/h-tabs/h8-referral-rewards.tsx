@@ -1032,9 +1032,13 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const delays = [data.params["newcomer.delayHours"], data.params["inviter.delayHours"]];
   // 按两笔的到账时效写，不写合计（B225 §7）。
   // 这句只在自动结算开着、奖励启用时出现（视觉 F18、代码审查 F09）。
-  const autoExplain = `${Number(delays[0]) === 0 && Number(delays[1]) === 0
-    ? "新注册的预计最早在注册后立即尝试发放；已在等的和没发成的由约 10 分钟一轮的任务处理，发时仍要符合条件。奖励停用期间注册的不补发。"
-    : `新人礼${delayText(String(delays[0]))}，邀请奖励${delayText(String(delays[1]))}；到了时效的由约 10 分钟一轮的任务发，发时仍要符合条件。`}手动结算不受到账时效限制，同样要审批。`;
+  const autoExplain = Number(delays[0]) === 0 && Number(delays[1]) === 0 ? <>
+    <p>新注册的预计最早在注册后立即尝试发放；已在等的和没发成的由约 10 分钟一轮的任务处理，发时仍要符合条件。</p>
+    <p>奖励停用期间注册的不补发。手动结算不受到账时效限制，同样要审批。</p>
+  </> : <>
+    <p>新人礼{delayText(String(delays[0]))}，邀请奖励{delayText(String(delays[1]))}。</p>
+    <p>到了时效的由约 10 分钟一轮的任务发，发时仍要符合条件。手动结算不受到账时效限制，同样要审批。</p>
+  </>;
   const k1Href = reach("/risk/multi-account");
   const autoReason = (reason?: string) => reason === "B1_COVERAGE_BELOW_REDLINE" ? "兑付覆盖率低于红线" : reason === "B1_COVERAGE_DATA_UNAVAILABLE" ? "暂时拿不到兑付覆盖率" : "奖励已停用";
   // 开关行和第 3 步跟着首屏：覆盖率暂停、奖励停用时自动结算开着也不发（DT-13）。
@@ -1136,14 +1140,20 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
       <StatBand fit label="结算情况">
         <Stat lead icon={UserPlus} tone="role-3" label="等待结算" value={countText(pending)} unit="位" sub={waitingSub}
-          explain="已开钱包、还有奖励没结、没被风控拦下的新人，有没有邀请人都算，含之前生效区间里注册的；三项都是 0 时注册的不算。奖励停用时照样统计，但不能结算。" />
+          explain={<>
+            <p>已开钱包、还有奖励没结、没被风控拦下的新人，有没有邀请人都算，含之前生效区间里注册的。</p>
+            <p>三项都是 0 时注册的不算；奖励停用时照样统计，但不能结算。</p>
+          </>} />
         <Stat icon={ShieldAlert} tone="role-3" label="被风控拦下" value={countText(data.blockedByK2)} unit="位"
           explain={<>
             <p><KeepText text="还没结算的新人里（含之前生效区间里注册的），被风控拦下、不会给他们结算的：账户或账户组被标记、冻结的，在「异常套利与刷量排查」被拦截新人礼的。" phrases={K2_NAME} /></p>
             <p>按各人生效区间的发放方式：是「先过风险检查再发」的，命中待复核风险的也算在这里。改发放方式会把生效时间改成那一刻，这些人注册在前，不会因此转到等待结算。</p>
           </>} />
         <Stat icon={Check} tone="role-3" label="已结算" value={countText(data.settled)} unit="位"
-          explain="结过至少一笔奖励的新人，不分时间；和等待结算可能是同一个人，两个数不能相加。结过不等于能提现：新人礼可能还冻结到首笔实付订单，进钱包后也按收益规则分到可提现、待审核或锁定。" />
+          explain={<>
+            <p>结过至少一笔奖励的新人，不分时间；和等待结算可能是同一个人，两个数不能相加。</p>
+            <p>结过不等于能提现：新人礼可能还冻结到首笔实付订单，进钱包后也按收益规则分到可提现、待审核或锁定。</p>
+          </>} />
       </StatBand>
 
       <Panel title="每位发多少" icon={Gift} tone="role-4" sub={`第 ${data.rhythmMonth} 月加成`}
@@ -1254,7 +1264,11 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       </Panel>
 
       <Panel title="结算记录" icon={ListChecks} tone="role-3" sub={`已读 ${countText(data.recentSettlements.length)} 条 · ${zone}`} flush
-        explain="每次结算一条，最新在上；同一位新人两笔分开结就有两条，没发的那一笔写「—」。「这一批」是同一张结算审批、自动结算的同一轮，或新人注册后立即结的单人一批，冻结份数按这一批算。礼包冻结和批次编号这里看不到：审批单到「操作记录与审批」看，钱包和账本到「账本与账单核对」看。">
+        explain={<>
+          <p>每次结算一条，最新在上；同一位新人两笔分开结就有两条，没发的那一笔写「—」。</p>
+          <p>「这一批」是同一张结算审批、自动结算的同一轮，或新人注册后立即结的单人一批，冻结份数按这一批算。</p>
+          <p>礼包冻结和批次编号这里看不到：审批单到「操作记录与审批」看，钱包和账本到「账本与账单核对」看。</p>
+        </>}>
         <Table label="结算记录" className="h8-records">
           <colgroup><col className="h8-col-no" /><col className="h8-col-user" /><col className="h8-col-user" /><col className="h8-col-legs" /><col className="h8-col-gift" /><col className="h8-col-invite" /><col className="h8-col-time" /><col className="h8-col-batch" /><col className="h8-col-state" /></colgroup>
           <thead><tr><Th>结算号</Th><Th>新人</Th><Th>邀请人</Th><Th>结算内容</Th><Th align="right">新人礼</Th><Th align="right">邀请奖励</Th><Th>结算时间</Th><Th>这一批</Th><Th>状态</Th></tr></thead>
