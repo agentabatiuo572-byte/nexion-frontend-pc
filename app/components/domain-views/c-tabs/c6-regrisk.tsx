@@ -147,6 +147,7 @@ function staleText(failure: unknown) {
   return <><b>{conflict ? "刚被别人改过，这次没有保存，最新的规则也没读到。" : "这次没有保存，最新的规则也没读到。"}</b>{!conflict && <><br />{rejectionText(failure)}</>}<br />关掉这个框，在页面上重新加载后再打开。</>;
 }
 const STALE_TOAST = "最新的规则没读到，现在不能提交。关掉这个框，重新加载后再打开。";
+const READING_RULES = "正在读取规则，请稍候";
 const C6_EXPIRED_TEXT = "原请求已超过 24 小时或没有保存完整，不能再重试；只能读取当前规则，再到「操作记录与审批」核对原操作。";
 
 export function C6Regrisk({ ctx }: { ctx: CCtx }) {
@@ -159,6 +160,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
   const owner = useAdminAuth((state) => state.session?.adminId ?? 0);
   const [overview, setOverview] = useState<UserRegistrationRiskOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const reading = useRef(true);
+  const setReading = useCallback((inProgress: boolean) => {
+    reading.current = inProgress;
+    setLoading(inProgress);
+  }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mutation = useRef(false);
@@ -168,15 +174,15 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     readEpoch.current += 1;
     overviewRef.current = null;
     setOverview(null);
-    setLoading(false);
+    setReading(false);
     ctx.closeConfirms();
-  }, [ctx.closeConfirms]);
+  }, [ctx.closeConfirms, setReading]);
   /** 只用于页头「读取于」，不参与任何判断。 */
   const [readAt, setReadAt] = useState<number | null>(null);
 
   const loadData = useCallback(async () => {
     const epoch = ++readEpoch.current;
-    setLoading(true);
+    setReading(true);
     try {
       const data = await fetchUserRegistrationRiskOverview();
       if (epoch !== readEpoch.current) return false;
@@ -192,9 +198,9 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       setError(`加载失败 · ${errorMessage(err)}`);
       return false;
     } finally {
-      if (epoch === readEpoch.current) setLoading(false);
+      if (epoch === readEpoch.current) setReading(false);
     }
-  }, []);
+  }, [setReading]);
 
   useEffect(() => {
     void loadData();
@@ -209,13 +215,17 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     return () => window.clearTimeout(timer);
   }, [nextExpiry]);
   const pendingFor = (target: C6Original["target"]) => pendingC6Commands(owner).find(row => !isCompleteC6Command(row) || row.target === target);
-  const unavailable = (target: C6Original["target"]) => busy ? "正在提交，请稍候" : pendingFor(target) ? "这一项有一次提交结果未知，先在页面上方核对" : undefined;
+  const unavailable = (target: C6Original["target"]) => busy ? "正在提交，请稍候"
+    : loading ? READING_RULES : pendingFor(target) ? "这一项有一次提交结果未知，先在页面上方核对" : undefined;
   const canSubmit = (target?: C6Original["target"]) => {
     const session = useAdminAuth.getState().session;
     return session?.adminId === owner && (session.authorities.includes("user_c6_write")
       || target !== "inviteCodeRequired" && (session.role === "super" || session.role === "superadmin"));
   };
-  const perform = async (original: C6Pending, retry = true, onRejected?: (latest: UserRegistrationRiskOverview | null, failure: unknown) => void) => {
+  const perform = async (original: C6Pending, { fromConfirm = false, onRejected }: {
+    fromConfirm?: boolean;
+    onRejected?: (latest: UserRegistrationRiskOverview | null, failure: unknown) => void;
+  } = {}) => {
     if (mutation.current || !canSubmit(original.target)) return false;
     if (original.expiresAt <= Date.now()) {
       toast(C6_EXPIRED_TEXT, "warn");
@@ -223,6 +233,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     }
     mutation.current = true;
     setBusy(true);
+    const retry = !onRejected;
     let row: C6Pending | undefined;
     try {
       row = pendingC6Commands(owner).find(item => item.commandKey === original.commandKey);
@@ -257,15 +268,16 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           await loadData();
           onRejected?.(overviewRef.current, err);
         }
-      } else if (row) { readEpoch.current += 1; overviewRef.current = null; setOverview(null); setLoading(false); }
+      } else if (row) { readEpoch.current += 1; overviewRef.current = null; setOverview(null); setReading(false); }
       // 重试被 401／403／429 挡下：说这次为什么没执行，原操作仍是结果未知。
       const retryRefused = row && !rejected && retry && err instanceof UsersRequestError && [401, 403, 429].includes(err.status);
       const message = retryRefused ? `这次重试没有执行：${rejectionText(err)}原操作仍是结果未知，原请求已保留。`
         : row && !rejected ? "结果未知 · 已保留原请求，在页面上方读取当前规则核对，或按原操作重试" : `操作失败 · ${errorMessage(err, row?.target)}`;
       // 第一次提交被拒时原框还开着，原因写在框里，不再弹同一句；最新规则没读到时页面照旧停在「没有保存」。
       const keptOpen = Boolean(row && rejected && !retry);
+      const unknownShownInConfirm = fromConfirm && row?.target === "inviteCodeRequired" && !rejected && !retryRefused;
       if (!keptOpen || !overviewRef.current) setError(message);
-      if (!keptOpen) toast(message, row && !rejected ? "warn" : "error");
+      if (!keptOpen && !unknownShownInConfirm) toast(message, row && !rejected ? "warn" : "error");
       return false;
     } finally {
       mutation.current = false;
@@ -287,7 +299,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       getPendingExpired: () => (getPendingRecord()?.expiresAt ?? Infinity) <= Date.now(),
       run: async (value: string, reason: string) => {
         if (settled) return false;
-        if (original) return perform(original);
+        if (reading.current) {
+          toast(READING_RULES, "warn");
+          return false;
+        }
+        if (original) return perform(original, { fromConfirm: true });
         if (!canSubmit(target) || mutation.current || overviewRef.current !== basis || pendingFor(target)) {
           toast("规则可能已变，请重新加载后再改。", "warn");
           return false;
@@ -300,11 +316,14 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         // getPendingReason freezes its inputs when no verdict is received.
         try { original = prepareC6Command(request); }
         catch (failure) { toast(errorMessage(failure), "error"); return false; }
-        return perform(original, false, (latest, failure) => {
-          original = undefined;
-          settled = true;
-          // 没读到最新规则时框按打开时的内容重画一次，只为写上不能提交的原因。
-          rebase({ failure, opened: basis, latest });
+        return perform(original, {
+          fromConfirm: true,
+          onRejected: (latest, failure) => {
+            original = undefined;
+            settled = true;
+            // 没读到最新规则时框按打开时的内容重画一次，只为写上不能提交的原因。
+            rebase({ failure, opened: basis, latest });
+          },
         });
       },
     };
@@ -651,7 +670,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
 
   const openInviteCode = (next: boolean, basis: UserRegistrationRiskOverview, after?: C6Reread, formKey = 0) => {
     const target = "inviteCodeRequired";
-    if (!after && (!canSubmit(target) || mutation.current || overviewRef.current !== basis || pendingFor(target))) return;
+    if (!after && (!canSubmit(target) || reading.current || mutation.current || overviewRef.current !== basis || pendingFor(target))) return;
     const label = next ? "开启" : "关闭";
     const impact = next
       ? "开启后，新用户要填好友或专属客服的有效邀请码才能注册。"
@@ -681,7 +700,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       freezePendingInput: true,
       replayPendingInput: true,
       getPendingReason: original.getPendingReason,
-      getPendingBlockReason: () => blockedReason,
+      getPendingBlockReason: () => reading.current ? READING_RULES : blockedReason,
       getPendingRecovery: () => {
         const pending = original.getPendingRecord();
         return pending && {
