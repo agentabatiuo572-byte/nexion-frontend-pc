@@ -27,6 +27,7 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   subtotalUsdt: string; channelFeeUsdt: string; networkConfirmFeeUsdt: string; totalUsdt: string;
   feePolicyVersion?: number | null; version?: number | null; reason: string | null; createdAt: string; updatedAt: string;
   providerReference?: string | null; providerActualFeeUsdt?: string | null; receipt?: Record<string, unknown> | null;
+  bankProvider?: "ALLPAY";
   businessAmountUsdt?: string; roundingAdjustmentUsdt?: string; amountVnd?: string | null; fxRateVndPerUsdt?: string | null;
   fulfilmentStatus?: "NOT_DELIVERED" | "DELIVERED"; arrivals?: PurchasePaymentArrival[];
   refundStatus?: "REFUNDED" | null; refundReceipt?: PurchasePaymentRefundReceipt | null;
@@ -110,6 +111,7 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || ![raw.subtotalUsdt, raw.channelFeeUsdt, raw.networkConfirmFeeUsdt, raw.totalUsdt].every(purchasePaymentDecimal)
     || !optionalText(raw.reason) || !text(raw.createdAt) || !text(raw.updatedAt)
     || raw.providerReference !== undefined && !optionalText(raw.providerReference)
+    || raw.bankProvider !== undefined && raw.bankProvider !== "ALLPAY"
     || raw.providerActualFeeUsdt !== undefined && raw.providerActualFeeUsdt !== null && !exactAmount(raw.providerActualFeeUsdt)
     || raw.businessAmountUsdt !== undefined && (typeof raw.businessAmountUsdt !== "string" || !/^(0|[1-9]\d*)(\.\d{1,6})?$/.test(raw.businessAmountUsdt))
     || raw.roundingAdjustmentUsdt !== undefined && (typeof raw.roundingAdjustmentUsdt !== "string" || !/^-?(0|[1-9]\d*)(\.\d{1,6})?$/.test(raw.roundingAdjustmentUsdt))
