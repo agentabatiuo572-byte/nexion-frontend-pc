@@ -76,6 +76,8 @@ export interface E5Device {
   isWifiConnected: boolean | null;
   thermalState: string;
   pausedReason: string;
+  /** 运营「暂停该用户」的标记，和 pausedReason 分开存；撤销回收不解除它。 */
+  opsPaused: boolean;
   activeDevicesForUser: number;
   pendingDeactivate: boolean;
   slotNo: number | null;
@@ -173,6 +175,7 @@ interface BackendDevice {
   pendingDeactivate?: number | string | boolean | null;
   runtimeStatus?: string | null;
   pausedReason?: string | null;
+  opsPaused?: number | string | boolean | null;
   activeTaskNo?: string | null;
   heartbeatAt?: string | null;
   heartbeatAgeSeconds?: number | string | null;
@@ -346,6 +349,7 @@ export function mapE5Device(row: BackendDevice): E5Device {
     isWifiConnected: row.networkReachable == null ? null : toBool(row.networkReachable),
     thermalState: text(row.thermalState, "未采集"),
     pausedReason: text(row.pausedReason, ""),
+    opsPaused: toBool(row.opsPaused),
     activeDevicesForUser: toNumber(row.activeDevicesForUser),
     pendingDeactivate,
     slotNo: slotNo > 0 ? slotNo : null,

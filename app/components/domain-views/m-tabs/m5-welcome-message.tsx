@@ -1,8 +1,8 @@
 "use client";
 
 import { englishCopyHint, isEnglishCopy, mapSingleContentText } from "@/lib/admin/content-language-rules";
-import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
-import { useEffect, useRef, useState } from "react";
+import { fetchOperatingLanguages, getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { m5ManagementClient, supportWelcomeMessageClient, isIndeterminateSupportError, type SupportWelcomeLanguage, type SupportWelcomeMessage, type SupportWelcomeTexts } from "../../../../lib/admin/m-support-client";
 import { formatBusinessTimeCompact, businessStamp, businessZone } from "../../../../lib/admin/business-time";
 import { MessageCircleHeart, Save } from "lucide-react";
@@ -19,6 +19,8 @@ import { isM5ManagementPayload } from "@/lib/admin/m5-management-record";
 import { useAdminAuth } from "../../../../lib/store/admin-auth";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { createM5ManagementRecovery, useM5ManagementCommand, type M5ManagementRecord } from "@/lib/admin/use-m5-management-command";
+import { joinRead } from "@/lib/admin/join-read";
+import type { M5ReadHandle } from "./types";
 import type { MSupportPermission } from "./m5-service-rules";
 
 type WelcomePayload = Parameters<typeof supportWelcomeMessageClient.update>[0];
@@ -49,7 +51,7 @@ const errorText = displayAdminError;
 const EXPIRED_LINE = "已超过 24 小时，不能再重试。「加载最新内容」读到后这条记录就解除，改过的文字留作草稿。";
 
 /** B16: the one welcome copy a new user receives from their dedicated advisor (or in the unassigned state) right after registration. */
-export function M5WelcomeMessage({ permission, onSummary }: { permission: MSupportPermission; onSummary?: (summary: M5WelcomeSummary) => void }) {
+export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: Ref<M5ReadHandle>; permission: MSupportPermission; onSummary?: (summary: M5WelcomeSummary) => void }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authorities = useAdminAuth((state) => state.session?.authorities);
   const canRead = Boolean(authorities?.includes("service_m1_read"));
@@ -70,12 +72,16 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
   // expiresAt = the original record's 24h limit: after it the key may no longer be replayed, only looked up.
-  const [reload, setReload] = useState(0);
   const refused = useRef<{ actor: string; attempted: SupportWelcomeTexts; before?: WelcomeBefore } | undefined>(undefined);
   const [lang, setLang] = useState<SupportWelcomeLanguage>("zh");
   const [releasing, setReleasing] = useState(false);
   const [, toast] = useToast();
   const releasedRecord = useRef<WelcomePendingRecord | null>(null);
+  const preserveReleasedDraft = useRef(false);
+  const readInFlight = useRef<Promise<boolean> | null>(null);
+  const latestEditor = useRef(current);
+  latestEditor.current = current;
+  const languageReadOk = useRef(false);
   /** 解除后的拟改文字还没合到最新内容上：离开会丢，算没保存。 */
   const [awaiting, setAwaiting] = useState(false);
   /** 从离开框去保存时，保存成功后接着去的地方；取消、被拒、结果未知都作废。 */
@@ -88,7 +94,17 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   const releaseOpener = useRef<HTMLElement | null>(null);
   const returnFocus = () => mFocusTarget(releaseOpener.current, formAction.current, document.querySelector<HTMLElement>(".m5-welcome-text"));
   const openRelease = (opener: HTMLElement) => { releaseOpener.current = opener; setReleasing(true); };
+  async function readSnapshot() {
+    const [welcome, languages] = await Promise.allSettled([supportWelcomeMessageClient.read(), fetchOperatingLanguages()]);
+    if (welcome.status === "rejected") throw welcome.reason;
+    return {
+      value: welcome.value,
+      required: languages.status === "fulfilled" ? languages.value : OPERATING_LANGUAGE_CODES,
+      languageError: languages.status === "rejected" ? displayAdminReadError(languages.reason) : "",
+    };
+  }
   function applyReleasedWelcome(value: SupportWelcomeMessage, required: readonly OperatingLanguageCode[], record: WelcomePendingRecord) {
+    preserveReleasedDraft.current = true;
     setDraft({ ...mapSingleContentText(value.texts, required, "edit"), ...record.before?.editedTexts });
     setReleasedFrom(record.before);
     releasedRecord.current = null;
@@ -118,8 +134,10 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
         setLatest(null); setConflict(needsLatest); setReason(""); setConfirm(false); setError("");
       },
       readAfterExpiry: async record => {
-        const [value, required] = await Promise.all([supportWelcomeMessageClient.read(), getRequiredContentLanguages()]);
+        const { value, required, languageError } = await readSnapshot();
         return () => {
+          preserveReleasedDraft.current = true;
+          languageReadOk.current = !languageError;
           refused.current = undefined;
           setRequiredLanguages(required);
           setCurrent(value);
@@ -130,21 +148,22 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
             setReleasedFrom(record.before);
           }
           setReason(""); setLatest(null); setSaved(false); setConflict(false);
-          setReadUnavailable(false); setConfirm(false); setError("");
+          setReadUnavailable(false); setConfirm(false); setError(languageError);
         };
       },
     },
     onSuccess: () => {
       const next = afterSave.current;
       afterSave.current = undefined;
-      refused.current = undefined; setReleasedFrom(undefined); setConfirm(false); setLoading(true); setReadUnavailable(true); setSaved(true); setReason(""); setReload(n => n + 1);
+      preserveReleasedDraft.current = false;
+      refused.current = undefined; setReleasedFrom(undefined); setConfirm(false); setLoading(true); setReadUnavailable(true); setSaved(true); setReason(""); void readCurrent(true);
       next?.();
     },
     onRefusal: (cause, recovered, payload, before) => {
       setError(errorText(cause));
       if (recovered) {
         refused.current = { actor: actorStamp(), attempted: payload.texts, before };
-        setConfirm(false); setLoading(true); setReadUnavailable(true); setReload(n => n + 1);
+        setConfirm(false); setLoading(true); setReadUnavailable(true); void readCurrent(true);
       }
       else if (cause instanceof Error && "backendMessage" in cause && cause.backendMessage === "SUPPORT_WELCOME_VERSION_CONFLICT") {
         setConflict(true); setConfirm(false); void refreshLatest();
@@ -156,30 +175,46 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   const retry = pending && !command.submitting ? pending : null;
 
 
-  useEffect(() => {
-    const controller = new AbortController();
+  const readCurrent = (fresh = false) => joinRead(readInFlight, async isCurrent => {
+    const actor = actorStamp();
+    const canApply = () => isCurrent() && actor === actorStamp();
     setLoading(true);
-    Promise.all([supportWelcomeMessageClient.read(controller.signal), getRequiredContentLanguages()]).then(([value, required]) => {
-      if (controller.signal.aborted) return;
-      const pending = welcomeCommands.list().find((row) => row.actorId === adminId);
-      const rejected = refused.current?.actor === actorStamp() ? refused.current : undefined;
+    try {
+      const { value, required, languageError } = await readSnapshot();
+      if (!canApply()) return false;
+      languageReadOk.current = !languageError;
+      const pending = welcomeCommands.list().find(row => row.actorId === adminId);
+      const rejected = refused.current?.actor === actor ? refused.current : undefined;
+      const previous = latestEditor.current;
       setRequiredLanguages(required);
       if (rejected && !rejected.before?.editedTexts) {
         setCurrent(rejected.before ?? value); setDraft(rejected.attempted); setLatest(value); setConflict(true);
+      } else if (preserveReleasedDraft.current && !pending && previous && previous.version !== value.version) {
+        setLatest(value);
+        setConflict(true);
+        setReason("");
       } else {
         refused.current = undefined;
         setCurrent(value);
         const released = releasedRecord.current;
         if (released && released.actorId === adminId) applyReleasedWelcome(value, required, released);
-        else setDraft(pending?.payload.texts ?? { ...mapSingleContentText(value.texts, required, "edit"), ...rejected?.before?.editedTexts });
+        else setDraft(old => pending?.payload.texts ?? (preserveReleasedDraft.current && old
+          ? old : { ...mapSingleContentText(value.texts, required, "edit"), ...rejected?.before?.editedTexts }));
         setLatest(null); setConflict(false);
       }
-      setError(""); setReadUnavailable(false);
-      setReason(pending?.payload.reason ?? "");
-    }).catch((cause: unknown) => { if (!controller.signal.aborted) { setReadUnavailable(true); setError(displayAdminReadError(cause)); } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [permission, reload, adminId]);
+      setError(languageError);
+      setReadUnavailable(false);
+      setReason(old => pending?.payload.reason ?? (preserveReleasedDraft.current ? old : ""));
+      return !languageError;
+    } catch (cause) {
+      if (canApply()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
+      return false;
+    } finally {
+      if (canApply()) setLoading(false);
+    }
+  }, fresh);
+  useImperativeHandle(readRef, () => ({ refresh: readCurrent }));
+  useEffect(() => { void readCurrent(); }, [permission, adminId]);
 
   const submittedTexts = draft && mapSingleContentText(draft, requiredLanguages, "submit");
   const problems = submittedTexts ? LANGUAGES.map(({ key }) => textProblem(submittedTexts[key])) : [];
@@ -190,7 +225,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   const canConfirm = editable && valid && changed.length > 0 && reasonRule.ok;
 
   async function save() {
-    if (saving) return;
+    if (saving || readInFlight.current) return;
     if (retry) { await command.run("replay"); return; }
     if (!canConfirm || !current || !draft) return;
     setCheckingLanguages(true);
@@ -245,8 +280,9 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
     dirty: canWrite && !retry && (awaiting || Boolean(current && draft)
       && JSON.stringify(draft) !== JSON.stringify(mapSingleContentText(current!.texts, requiredLanguages, "edit"))),
     saveName: "保存并立即生效",
-    saveReason: editGuard.otherDirty("M5/welcome") ? "服务规则也有没保存的改动，先分别保存" : !editable ? "先加载最新内容再保存" : !valid ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
+    saveReason: editGuard.otherDirty("M5/welcome") ? "其他区块也有没保存的改动，先分别保存" : !editable ? "先加载最新内容再保存" : !valid ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
     close: () => {
+      preserveReleasedDraft.current = false;
       refused.current = undefined;
       releasedRecord.current = null;
       setAwaiting(false); setReleasedFrom(undefined); setLatest(null); setConflict(false); setConfirm(false); setReason(""); setError("");
@@ -256,7 +292,21 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   });
 
   const checkPending = () => command.run("query");
-  const reloadAfterExpiry = () => command.run("load-latest");
+  const reloadAfterExpiry = () => {
+    if (!retry || readInFlight.current) return;
+    const record = retry;
+    void joinRead(readInFlight, async () => {
+      const actor = actorStamp();
+      setLoading(true);
+      try {
+        await command.run("load-latest");
+        return actor === actorStamp() && languageReadOk.current
+          && !welcomeCommands.list().some(row => row.commandKey === record.commandKey);
+      } finally {
+        if (actor === actorStamp()) setLoading(false);
+      }
+    });
+  };
   const restore = () => {
     if (!retry) return;
     releaseOpener.current = null;
@@ -267,7 +317,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
   const retryExpired = Boolean(retry && command.recoveryState?.expired);
   const loadExpired = retryExpired && canLoadLatest;
   useEffect(() => {
-    onSummary?.({ state: loading ? "loading" : readUnavailable ? "failed" : current ? "ready" : "failed", updatedAt: current?.updatedAt ?? null, pending: Boolean(retry) });
+    onSummary?.({ state: loading ? "loading" : readUnavailable ? "failed" : current ? "ready" : "failed", languagesReady: languageReadOk.current, updatedAt: current?.updatedAt ?? null, pending: Boolean(retry) });
   }, [onSummary, current, loading, retry, readUnavailable]);
   const shownTexts = draft ?? current?.texts;
   const langLabel = LANGUAGES.find((item) => item.key === lang)?.label ?? lang;
@@ -292,7 +342,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
         actions: retry && <>
           {canQuery && <Button size="sm" loading={querying} loadingText="查询中…" disabled={saving} onClick={() => void checkPending()}>查询原操作</Button>}
           {!retryExpired && !replayRefused && <Button size="sm" variant={command.canReplay ? "primary" : "secondary"} disabled={saving} disabledReason={replayReason} onClick={restore}>按原操作重试</Button>}
-          {loadExpired && <Button size="sm" variant="primary" loading={saving && !querying} loadingText="提交中…" disabled={saving} onClick={() => void reloadAfterExpiry()}>加载最新内容</Button>}
+          {loadExpired && <Button size="sm" variant="primary" loading={saving && !querying} loadingText="提交中…" disabled={saving || loading} onClick={reloadAfterExpiry}>加载最新内容</Button>}
           {replayRefused && canRelease && <Button size="sm" disabled={saving} onClick={event => openRelease(event.currentTarget)}>核实后解除</Button>}
         </>,
       }]} />}
@@ -308,7 +358,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
         {loading && !current && <BlockState state="loading" title="正在加载欢迎语…" />}
         {saved && <Notice tone="ok">已保存。之后注册的用户会收到新内容。</Notice>}
         {!loading && (!current || readUnavailable) && <BlockState state="error" title="新用户欢迎语加载失败" detail={`${error ? `${error} ` : ""}暂时不能查看和修改。`}
-          onRetry={loadExpired ? () => void reloadAfterExpiry() : () => setReload((n) => n + 1)}
+          onRetry={loadExpired ? () => void reloadAfterExpiry() : () => void readCurrent()}
           retryLabel={loadExpired ? "加载最新内容" : undefined} retrying={loadExpired && saving} />}
         {(error || command.message) && !readUnavailable && !confirm && !conflict && !retry && <Notice tone={errorTone}>{command.message || error}</Notice>}
         {current && shownTexts && !(readUnavailable && !retry) && <div className="m5-welcome-body">
@@ -364,7 +414,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
           <Button disabled={saving} onClick={closeConfirm}>取消</Button>
           {retry && canQuery && <Button variant={command.canReplay || replayRefused || retryExpired ? "secondary" : "primary"} loading={querying} loadingText="查询中…" disabled={saving} onClick={() => void checkPending()}>查询原操作</Button>}
           {retry && replayRefused && canRelease && <Button disabled={saving} onClick={event => openRelease(event.currentTarget)}>核实后解除</Button>}
-          {retry && retryExpired ? loadExpired && <Button variant="primary" loading={saving && !querying} disabled={saving} onClick={() => void reloadAfterExpiry()}>加载最新内容</Button>
+          {retry && retryExpired ? loadExpired && <Button variant="primary" loading={saving && !querying} disabled={saving || loading} onClick={reloadAfterExpiry}>加载最新内容</Button>
             : !(retry && replayRefused) && <Button variant={retry && !command.canReplay ? "secondary" : "primary"} loading={saving && !querying} loadingText="提交中…" disabled={!canWrite || (retry ? !command.canReplay : !canConfirm) || saving} disabledReason={saving ? undefined : retry ? replayReason : reasonRule.blocked} onClick={() => void save()}>{retry ? "按原操作重试" : "确认保存"}</Button>}
         </>}>
         <div className="m5-wdiff">

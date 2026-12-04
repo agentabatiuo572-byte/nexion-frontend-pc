@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { m1CustomerCode } from "./m1-customer-code";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -7,7 +8,7 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
-import { BarChart3, Users } from "lucide-react";
+import { BarChart3, Users, RefreshCw } from "lucide-react";
 import { DomainModuleLoading } from "../domain-module-state";
 import { useRouter } from "next/navigation";
 import { supportPerformanceAnalyticsClient as analytics, type SupportAnalyticsMonth, type SupportAnalyticsQuery, type SupportAnalyticsResponse, type SupportAnalyticsView, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
@@ -857,8 +858,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const sessionsReachable = Boolean(authSession?.authorities.includes("service_m3_read")) && canAccessResolvedPath(visible, "/service/sessions");
   const todoAccess: TodoAccess = sessionsReachable ? canReplyM3 ? "reply" : "read" : "none";
   // 整页都没有写权时页头右下写一句（PG-18、OP-125、ST-39）；只缺回复权、仍能分配分组或导出的主管不写。权限名取角色页显示名括号前的部分。
-  const pageReadOnly = (scope || todoActive) && !personalHeader && !superOperator && !canReplyM3 && !authSession?.authorities.some(code => code === "service_m1_write" || code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL)
-    ? "你只能查看；发起会话需要「即时会话台-常规写」权限，请联系管理员在「角色管理」里开通。" : undefined;
+  const pageReadOnly = !personalHeader && !superOperator && !canReplyM3 && !authSession?.authorities.some(code => code === "service_m1_write" || code === PERFORMANCE_EXPORT_SUMMARY || code === PERFORMANCE_EXPORT_DETAIL)
+    ? `你只能查看；修改需要「${permName("service_m3_write")}」等权限` : undefined;
   // 主管和超管：页头次按钮是导出业绩、会话审阅、刷新，「业绩榜」在页底相关页面一行（PG-15、PG-40）；专属客服本人仍在页头。
   // 「更换本人头像」是本人设置，不放页头：右上角账号菜单里都有，主管兼客服在「我的客户」顶部的本人一栏也有（01 PG-15）。
   // 没有负责组、只有导出记录的账号（提交人调出了组）：只露「导出记录」一个页签（6k、6l）。
@@ -880,10 +881,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     else refreshScope();
   };
   const header = <PageHeader pageId="M1" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
+    {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={!!exportsOnly && !todoActive && exportRecordsRefreshing} onClick={refreshWorkbench}>刷新</Button>}
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
     {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => setExportOpen(true)}>导出业绩</Button>}
     {!noScopedContent && (todoActive || scope && !personalHeader) && sessionsReachable && <Button onClick={() => router.push("/service/sessions?tab=pending")}>会话审阅</Button>}
-    {personalHeader && leaderboardReachable && <Button onClick={() => router.push("/service/leaderboard")}>业绩榜</Button>}{(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button loading={!!exportsOnly && !todoActive && exportRecordsRefreshing} onClick={refreshWorkbench}>刷新</Button>}
+    {personalHeader && leaderboardReachable && <Button onClick={() => router.push("/service/leaderboard")}>业绩榜</Button>}
   </>} />;
   const related = !personalHeader && leaderboardReachable && <nav className="rd-links" aria-label="相关页面"><span>相关页面</span><a className="rd-link" href="/service/leaderboard" onClick={event => { event.preventDefault(); router.push("/service/leaderboard"); }}>业绩榜</a></nav>;
   const exportDialog = exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts}

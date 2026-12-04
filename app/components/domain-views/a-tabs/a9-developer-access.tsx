@@ -5,6 +5,7 @@
  * 对待审批的批准或驳回，对已批准的撤销访问。三个动作都直接执行，不走 A2 审批单。
  * 写入前保存完整原请求；恢复不依赖当前列表状态，成功回放后仍重新读取当前列表。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
@@ -440,10 +441,10 @@ export function A9DeveloperAccess() {
   return <div className="a9-page">
     <PageHeader pageId="A9" title="开发者访问审批" summary="审批外部开发者使用开发者接口的申请。"
       meta={<span className="rd-toolbar">
-        <span>{readAt && `${businessClock(readAt)}（${zone}）加载`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => setReloadKey((value) => value + 1)}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；批准、驳回、撤销各要单独的权限"} />
+      readOnly={canWriteAny ? undefined : `你只能查看；审批需要「${permName("developer_access_approve")}」等权限`} />
 
     {conclusion}
 

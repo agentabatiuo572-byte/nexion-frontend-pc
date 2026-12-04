@@ -91,7 +91,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
     void refresh();
     return () => { requestSequence.current += 1; };
   }, [refresh, nonce]);
-  useEffect(() => { onHead("legal", { readAt, busy, disabled: !scopeReady || !!editing, failed: !!error, refresh: () => void refresh() }); }, [onHead, readAt, busy, scopeReady, editing, error, refresh]);
+  useEffect(() => { onHead("legal", { readAt, busy, disabled: !scopeReady || !!editing, refresh: () => void refresh() }); }, [onHead, readAt, busy, scopeReady, editing, refresh]);
 
   /** 替换或盖住编辑器的入口都走这里，未保存时先问（OP-29）。 */
   const leaveEditor = (next: () => void) => { if (editorSwitch.current) editorSwitch.current.attempt(next); else next(); };

@@ -20,6 +20,7 @@ import { amountText, formatTime } from "./h4-promotion-ui";
 import { ApprovalFact, h4ReadConflict, H4StaleNote, H4_MISSING_ORIGINAL, H4_OLD_RECORD_REJECTED, H4_UNKNOWN_SAVE, effectApproval, effectDirect, effectDraft, useH4DrawerFocus } from "./h4-legacy-parts";
 import { H4ConflictCompare, h4ConflictGroups, type H4CompareSection, type H4ConflictGroup } from "./h4-conflict-compare";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
+import { permName } from "@/lib/admin/rbac-labels";
 
 const empty = (): RaffleDraft => ({ id: "", titleZh: "", titleEn: "", titleVi: "", startsAt: "", drawAt: "", prizes: [] });
 const editableRaffle = (row: AdminRaffle, required: readonly OperatingLanguageCode[]) => raffleLocalizedDraft({
@@ -409,7 +410,7 @@ export default function H4GenesisRaffle({ ctx, readback, onApprovalCompleted, co
     saveName: base?.status === "DRAFT" && enabled ? "提交审批后继续" : base?.status === "OPEN" && !enabled ? "保存并立即生效" : "保存草稿后继续",
     save: after => save(undefined, after),
   } : null);
-  if (!read) return <BlockState state="denied" title="没有查看创世抽奖的权限" detail="创世抽奖需要「活动中心查看」权限。" />;
+  if (!read) return <BlockState state="denied" title="没有查看创世抽奖的权限" detail={`创世抽奖需要「${permName("growth_h4_read")}」权限。`} />;
 
   const showSaved = savedUnread && (!error || !!readError);
   const saveNoticeTitle = showSaved ? needsVerification ? RAFFLE_SAVE_PENDING : "已保存，但没读到最新的这一期" : pendingSave && !pendingSave.acknowledged ? "操作结果未知"

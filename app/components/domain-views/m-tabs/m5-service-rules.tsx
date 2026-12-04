@@ -1,7 +1,7 @@
 "use client";
 
 import { useReach } from "@/lib/nav/use-reach";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, type Ref, useMemo, useRef, useState } from "react";
 import { Route, Save, Tags } from "lucide-react";
 import { BlockState, Button, DiffList, Fact, Facts, Field, KeepText, Modal, Notice, NumberInput, Panel, Segments, StatusTag, Textarea } from "@/app/components/rd";
 import { supportClient, m5ManagementClient, SupportClientError, type SupportRules } from "../../../../lib/admin/m-support-client";
@@ -19,6 +19,8 @@ import { MAuditLink, mFocusTarget, MReleaseModal } from "./m-release";
 import { useToast } from "../design-kit";
 import { useMOperationReason } from "./m-operation-reason";
 import { useH4EditGuard, useH4Editor } from "../h-tabs/h4-edit-guard";
+import { joinRead } from "@/lib/admin/join-read";
+import type { M5ReadHandle } from "./types";
 
 export type MSupportPermission = "superadmin" | "supervisor" | "agent";
 type RuleDraft = { dormantDays: string; maintenanceDays: string; activityWindowDays: string; inheritanceMode: SupportRules["inheritanceMode"]; maxInheritanceDepth: string; unboundAssignmentMode?: SupportRules["unboundAssignmentMode"] };
@@ -87,7 +89,7 @@ const errorText = displayAdminError;
 /** OP-153：过了 24 小时，查不到原操作并读到最新规则才解除。 */
 const EXPIRED_LINE = "已超过 24 小时，不能再重试。再查询一次：查不到、并读到最新规则，这条记录就解除。";
 
-export function M5ServiceRules({ permission, onSummary }: { permission: MSupportPermission; onSummary?: (summary: M5RulesSummary) => void }) {
+export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Ref<M5ReadHandle>; permission: MSupportPermission; onSummary?: (summary: M5RulesSummary) => void }) {
   const reach = useReach();
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authorities = useAdminAuth((state) => state.session?.authorities);
@@ -104,7 +106,6 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [reason, setReason] = useState("");
-  const [reload, setReload] = useState(0);
   const [releasing, setReleasing] = useState(false);
   const [, toast] = useToast();
   const preserveDraft = useRef(false);
@@ -163,12 +164,12 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
     onSuccess: () => {
       const next = afterSave.current;
       afterSave.current = undefined;
-      preserveDraft.current = false; setReleasedFrom(undefined); setConfirm(false); setSaved(true); setLoading(true); setReadUnavailable(true); setReload(n => n + 1); setReason("");
+      preserveDraft.current = false; setReleasedFrom(undefined); setConfirm(false); setSaved(true); setLoading(true); setReadUnavailable(true); void readCurrent(true); setReason("");
       next?.();
     },
     onRefusal: (cause, recovered, payload) => {
       setError(errorText(cause));
-      if (recovered) { preserveDraft.current = true; setDraft(toDraft({ ...payload, version: payload.expectedVersion })); setConfirm(false); setLoading(true); setReadUnavailable(true); setReload(n => n + 1); }
+      if (recovered) { preserveDraft.current = true; setDraft(toDraft({ ...payload, version: payload.expectedVersion })); setConfirm(false); setLoading(true); setReadUnavailable(true); void readCurrent(true); }
       else if (cause instanceof Error && "backendMessage" in cause && cause.backendMessage === "SUPPORT_RULES_VERSION_CONFLICT") {
         setConflict(true); setConfirm(false); void refreshLatest();
       }
@@ -179,12 +180,15 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
   const retry = pending && !command.submitting ? pending : null;
 
 
-  useEffect(() => {
-    if (permission === "agent") return;
-    const controller = new AbortController();
+  const reads = useRef<Promise<boolean> | null>(null);
+  const readCurrent = (fresh = false) => joinRead(reads, async isCurrent => {
+    if (permission === "agent") return true;
+    const actor = actorStamp();
+    const canApply = () => isCurrent() && actor === actorStamp();
     setLoading(true);
-    supportClient.rules(controller.signal).then((value) => {
-      if (controller.signal.aborted) return;
+    try {
+      const value = await supportClient.rules();
+      if (!canApply()) return false;
       const pending = ruleCommands.list().find(row => row.actorId === adminId);
       setCurrent(value);
       const released = releasedRecord.current;
@@ -192,10 +196,16 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
       else setDraft(old => pending ? toDraft({ ...value, ...pending.payload }) : preserveDraft.current && old ? old : toDraft(value));
       setError(""); setLatest(null); setReadUnavailable(false); setConflict(false);
       setReason(old => pending?.payload.reason ?? (preserveDraft.current ? old : ""));
-    }).catch((cause: unknown) => { if (!controller.signal.aborted) { setReadUnavailable(true); setError(displayAdminReadError(cause)); } })
-      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [permission, reload, adminId]);
+      return true;
+    } catch (cause) {
+      if (canApply()) { setReadUnavailable(true); setError(displayAdminReadError(cause)); }
+      return false;
+    } finally {
+      if (canApply()) setLoading(false);
+    }
+  }, fresh);
+  useImperativeHandle(readRef, () => ({ refresh: readCurrent }));
+  useEffect(() => { void readCurrent(); }, [permission, adminId]);
 
   const parsed = useMemo(() => draft ? parseRuleDraft(draft) : null, [draft]);
   const changed = current && parsed ? changedFields(current, parsed) : [];
@@ -248,8 +258,9 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
     // 提交等待中也算没保存：确认框还开着，后退由它管（OP-33、OP-34）。
     dirty: canWrite && !retry && (awaiting || Boolean(current && draft) && JSON.stringify(draft) !== JSON.stringify(toDraft(current!))),
     saveName: "保存并立即生效",
-    saveReason: editGuard.otherDirty("M5/service-rules") ? "欢迎语也有没保存的改动，先分别保存" : !editable ? "先读取最新规则再保存" : !parsed ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
+    saveReason: editGuard.otherDirty("M5/service-rules") ? "其他区块也有没保存的改动，先分别保存" : !editable ? "先读取最新规则再保存" : !parsed ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
     close: () => {
+      preserveDraft.current = false;
       releasedRecord.current = null;
       setAwaiting(false); setReleasedFrom(undefined); setLatest(null); setConflict(false); setConfirm(false); setReason(""); setError("");
       setDraft(current ? toDraft(current) : null);
@@ -327,7 +338,7 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
         {permission === "supervisor" && <Notice tone="neutral">只有超级管理员能改服务规则，你现在只能查看。</Notice>}
         {loading && !current && <BlockState state="loading" title="正在加载服务规则…" />}
         {saved && <Notice tone="ok">已保存。</Notice>}
-        {!loading && (!current || readUnavailable) && <BlockState state="error" title="服务规则加载失败" detail={`${error ? `${error} ` : ""}暂时不能查看和保存。`} onRetry={() => setReload((n) => n + 1)} />}
+        {!loading && (!current || readUnavailable) && <BlockState state="error" title="服务规则加载失败" detail={`${error ? `${error} ` : ""}暂时不能查看和保存。`} onRetry={() => void readCurrent()} />}
         {(error || command.message) && !readUnavailable && !confirm && !conflict && !retry && <Notice tone={isIndeterminateText(command.message || error) ? "warn" : "danger"}>{command.message || error}</Notice>}
         {draft && current && !(readUnavailable && !retry) && <div className="m5-form">
           <Field label="新客户怎么分" help={draft.unboundAssignmentMode === "AUTO_RANDOM"

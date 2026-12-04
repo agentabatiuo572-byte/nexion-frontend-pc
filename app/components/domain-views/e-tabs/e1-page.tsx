@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { cancelPageDeparture } from "@/lib/nav/leave-navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import Link from "next/link";
@@ -10,7 +11,7 @@ import { OperationConfirmModal, useToast, usePendingReplayDeadline } from "../de
 import { operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-error";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { datacenterNameText } from "@/lib/admin/brand-copy";
-import { businessClock } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { fetchE1Products, fetchE1GenerationGates, fetchE1Discount, inspectE1StoreDisplayControls, type E1BundleDiscount, type E1GenerationGateData } from "@/lib/admin/e1-client";
 import { fetchE3Params } from "@/lib/admin/e3-client";
 import { A2OutcomeUncertainError, A2ProposalReceiptIncompleteError, createA2CommandKey, createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
@@ -1013,7 +1014,7 @@ export function E1Page({ onOpenHosting, onOpenSeries }: { onOpenHosting?: () => 
     } : undefined,
   }}><RdPage className="e1-page">
     {discardRecovery.dialog}
-    <PageHeader pageId="E1" title="商品管理与上架条件" meta={!canRead ? "未加载目录" : error ? undefined : readAt ? <>{readAt} 加载<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></> : "正在加载目录"} readOnly={!canWrite ? "当前账号只读" : undefined} actions={<><Button id="e1-header-refresh" icon={<RefreshCw size={14} />} disabled={refreshInProgress} loading={refreshInProgress} onClick={requestHeaderRefresh}>刷新</Button>{onOpenHosting && <Button id="e1-hosting-entry" icon={<Server size={14} aria-hidden />} onClick={onOpenHosting}>托管机房</Button>}<E1OwnCreateQuery />{onOpenSeries && <Button id="e1-series-entry" onClick={onOpenSeries}>系列管理</Button>}{canWrite && <Button variant="primary" disabledReason={skuReadBlock || (edit ? "请先完成当前商品草稿" : undefined)} onClick={() => openSku()}>+ 新增商品</Button>}</>} />
+    <PageHeader pageId="E1" title="商品管理与上架条件" summary="管理在售商品和它们的上架条件。" meta={<span className="rd-toolbar">{canRead && !error && readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}<Button id="e1-header-refresh" variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={refreshInProgress} loading={refreshInProgress} onClick={requestHeaderRefresh}>刷新</Button></span>} readOnly={!canWrite ? `你只能查看；修改需要「${permName("device_e1_write")}」等权限` : undefined} actions={<>{onOpenHosting && <Button id="e1-hosting-entry" icon={<Server size={14} aria-hidden />} onClick={onOpenHosting}>托管机房</Button>}<E1OwnCreateQuery />{onOpenSeries && <Button id="e1-series-entry" onClick={onOpenSeries}>系列管理</Button>}{canWrite && <Button variant="primary" disabledReason={skuReadBlock || (edit ? "请先完成当前商品草稿" : undefined)} onClick={() => openSku()}>+ 新增商品</Button>}</>} />
     {!canRead ? <BlockState state="denied" title="没有商品目录读取权限" /> : <>
       {receipt && error && <Notice tone="warn" title="申请已提交，目录暂时读不到"><p>{receipt.obj} · 审批单 {receipt.id}</p></Notice>}
       <RecoveryPanel tone={recovery.length === waitingReceipts.length + approvedCreates.length && !uncheckedReceipts ? "progress" : "warn"} title={recoveryTitle(unknownCount, waitingReceipts.length - uncheckedReceipts, endedCount, 0, uncheckedReceipts)} label="商品管理的修改"

@@ -7,6 +7,7 @@
  * 披露和条款的读取权限独立：页签按权限给，一边读不到不影响另一边。
  * 内容账号没有提交审批的权限（EX-17），审批类入口按真实权限隐藏，不留一点就 403 的按钮。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { blankCopiedContentLanguage, englishCopyHint, fillBlankContentLanguage, isEnglishCopy } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -31,7 +32,7 @@ import type { ICtx } from "./types";
 
 type TabKey = "disclosure" | "legal" | "privacy";
 /** 每个页签自己读数据，页头写当前页签的读取时间和刷新（PG-13）。failed 时区块里已有重试，页头不再放一个。 */
-export type TabHead = { readAt: string; busy: boolean; disabled?: boolean; failed?: boolean; refresh: () => void };
+export type TabHead = { readAt: string; busy: boolean; disabled?: boolean; refresh: () => void };
 type Lang = "zh" | "vi" | "en";
 type Editor = {
   mode: "create" | "edit";
@@ -207,13 +208,15 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
   const canPropose = has("platform_a2_write") || has("platform_a2_proposal_create");
   const legalWrite = has("content_legal_terms_write");
   const legalPublish = has("content_legal_terms_publish");
+  const disclosureViewOnly = !canDraft && !(canPropose && (has("content_i5_disclosure_publish") || has("content_i5_gate_adjust")));
   const readOnly = tab === "disclosure"
-    ? !canDraft && !(canPropose && (has("content_i5_disclosure_publish") || has("content_i5_gate_adjust"))) ? "你只能查看；写草稿要有这页的修改权限。"
-      : !canPropose ? "你可以写草稿和维护适用范围名称；发布、切换版本要提交审批，这个账号不能提交。" : undefined
-    : tab && !legalWrite && !legalPublish ? "你只能查看；改条款和隐私政策要有修改权限。" : undefined;
+    ? disclosureViewOnly ? `你只能查看；修改需要「${permName("content_i5_write")}」等权限` : undefined
+    : tab && !legalWrite && !legalPublish ? `你只能查看；修改需要「${permName("content_legal_terms_write")}」等权限` : undefined;
+  const permissionNote = tab === "disclosure" && !disclosureViewOnly && !canPropose
+    ? "你可以写草稿和维护适用范围名称；发布、切换版本要提交审批，这个账号不能提交。" : undefined;
 
   return <>
-    <DisclosureHeader tab={tab} head={tab ? heads[tab] : undefined} readOnly={readOnly} guideExtra={readOnly ? <p>{readOnly}</p> : undefined} />
+    <DisclosureHeader tab={tab} head={tab ? heads[tab] : undefined} readOnly={readOnly} guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined} />
     {writes.notices}
     {tabs.length > 1 && tab && <PageTabs ids={tabIds} label="法律条款与风险披露内容" value={tab} onChange={choose} items={tabs.map((value) => ({ value, label: TAB_LABEL[value] }))} />}
     {visited.includes("disclosure") && <div {...tabIds.panel("disclosure")} hidden={tab !== "disclosure"} className="rd-tab-pane"><DisclosureTab ctx={ctx} errorText={errorText} writes={writes} has={has} queueNonce={queueNonce} onHead={reportHead} /></div>}
@@ -227,8 +230,8 @@ function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | n
   return (
     <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
       meta={head && <span className="rd-toolbar">
-        {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" && "· 每 10 秒更新"}</span>}
-        {!head.failed && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>}
+        {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" ? <> · 每 10 秒更新<Explain label="数据时间说明" content="打开和点「刷新」时加载；页面开着时每 10 秒自动加载一次。" /></> : <Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />}</span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>
       </span>} />
   );
 }
@@ -294,7 +297,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     }
   }, [actions, loadQueue]);
   useEffect(() => { if (data) setReadAt(businessClock(Date.now())); }, [data]);
-  useEffect(() => { onHead("disclosure", { readAt, busy: refreshing, failed: !data, refresh: () => void refresh() }); }, [onHead, readAt, refreshing, data, refresh]);
+  useEffect(() => { onHead("disclosure", { readAt, busy: refreshing, refresh: () => void refresh() }); }, [onHead, readAt, refreshing, refresh]);
 
   const jurisdictions = useMemo(() => data?.jurisdictions ?? [], [data]);
   const versions = useMemo(() => data?.disclosureVersionItems ?? [], [data]);

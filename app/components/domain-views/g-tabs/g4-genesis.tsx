@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
@@ -50,7 +51,7 @@ import { G4TierConfirm, hasPendingG4TierApproval, type G4TierChange } from "./g4
 import { canRetryG4DirectCommand, g4DirectAuthority, g4DirectCommandExpired, g4DirectObject, g4DividendRejectionSnapshot, G4DividendRerunOutcomeUncertainError, G4_DIVIDEND_REPLAY_HINT, isG4DividendRerun, listG4DirectCommands, releaseG4DividendRejection, subscribeG4DirectCommands, g4DirectCommandVersion, type G4DirectCommand } from "@/lib/admin/g4-direct-command";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { canProposeGParam, gParamApprovalFeedback, useGParamApproval } from "@/lib/admin/use-g-param-approval";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessStamp, businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 import { expiredTag, GRejectedRelease, GReplayRejectionNote, unknownTag } from "./g-recovery";
 import { TechInfo } from "../recovery-panel";
 import { rejectedTag } from "../verified-release";
@@ -627,20 +628,20 @@ function G4GenesisPage() {
     "finprod_g4_emission_curve_write", "finprod_g4_airdrop_lock_days_write", "finprod_g4_market_toggle"].some(allowed);
   const marketOnForHeader = overview?.market.enabled;
   const headerAction = overview && (marketOnForHeader
-    ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" size="sm" icon={<PauseCircle size={14} aria-hidden />}
+    ? allowed("finprod_g4_market_toggle") && <Button variant="danger-outline" icon={<PauseCircle size={14} aria-hidden />}
       disabledReason={busyKey || refreshError || readFailed || directRecord("market-status") ? "正在处理上一项或页面要刷新，稍候再操作" : undefined}
       onClick={() => runMarketSwitch()}>紧急暂停</Button>
-    : reach("/emergency/kill-switch") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复 →</Link>);
+    : reach("/emergency/kill-switch") && <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">去紧急停用开关 →</span></Link>);
   const header = (
     <PageHeader pageId="G4" title="创世节点销售与收益"
       summary="管创世节点的总量、档位价、每日分红和展示开关。"
-      actions={overview ? <>
+      actions={headerAction || undefined}
+      meta={<span className="rd-toolbar">
+        {overview && <span>{businessClock(overview.readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />}
           disabledReason={busyKey ? "正在处理上一项，稍候再刷新" : undefined} onClick={() => void reload()}>刷新</Button>
-        {headerAction}
-      </> : undefined}
-      meta={overview ? "不自动刷新" : undefined}
-      readOnly={overview && !anyWrite ? "你只能查看，这个账号没有修改权限。" : undefined} />
+      </span>}
+      readOnly={!anyWrite ? `你只能查看；修改需要「${permName("finprod_g4_write")}」等权限` : undefined} />
   );
 
   if (loading && !overview) {

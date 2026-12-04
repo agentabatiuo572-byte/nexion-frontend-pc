@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
@@ -467,11 +468,11 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     <PageHeader pageId="J1" title="紧急停用开关"
       summary={<AutoGloss>关停立即生效，恢复要另一位超级管理员批准。</AutoGloss>}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动更新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
-        {!contentError && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>}
+        {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={contentLoading} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? <>你只能查看 <Explain label="只读说明" content="关停、恢复和改参数需要紧急停用开关的操作权限，请联系超级管理员。" /></> : undefined}
-      guideExtra={<p>这个账号：{canKill ? "能关停和补录" : "不能关停和补录"}，{canBatchKill ? "能批量关停" : "不能批量关停"}，{canResume ? "能提交恢复审批，不能批准自己的申请" : "不能提交恢复审批，请联系超级管理员"}，{canWrite ? "能改参数" : "不能改参数"}。</p>} />
+      readOnly={!canKill && !canResume && !canBatchKill && !canWrite ? `你只能查看；修改需要「${permName("emergency_j1_gate_kill")}」等权限` : undefined}
+      guideExtra={<><p>这个账号：{canKill ? "能关停和补录" : "不能关停和补录"}，{canBatchKill ? "能批量关停" : "不能批量关停"}，{canResume ? "能提交恢复审批，不能批准自己的申请" : "不能提交恢复审批，请联系超级管理员"}，{canWrite ? "能改参数" : "不能改参数"}。</p></>} />
   );
 
   if (contentError) {
@@ -768,18 +769,29 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   const approvalHelp = "发起人不能批自己的申请。提交后业务卡标「恢复待审批」，申请在应急审批队列置顶。";
   const resumeBlocked = !covPass && killedGates.some((gate) => gate.coveragePrecheckRequired);
 
+  const statBand = (
+    <StatBand label="业务开关摘要">
+      <Stat lead tone={liveCount < availableGates.length ? "warn" : "role-2"} icon={Power} label="在线 / 可用业务" value={`${liveCount} / ${availableGates.length}`} explain="只算可用的业务，暂不可用的不算在内。" />
+      <Stat tone={data.stats.emergencyGateCount > 0 ? "warn" : "role-other"} icon={Siren} label="自动或批量关停" value={String(data.stats.emergencyGateCount)} unit="项" explain="由自动规则、批量应急或应急预案联动关停的业务。" />
+      <Stat tone="role-other" icon={ShieldAlert} label="未能恢复" value={String(data.stats.coverageBlockedCount)} unit="次" explain="因覆盖率或估值检查没通过、没能恢复的累计次数，不是现在受限的业务数。" />
+      <Stat tone={covPass ? "role-1" : "danger"} icon={Coins} label="兑付覆盖率" value={coverageReady ? pct(COV) : "暂时无法判断"} sub={`红线 ${RED}%`} explain={`储备除以应付款，${coverageGapText}。恢复提现、兑换或创世节点批准时，系统重查覆盖率；试用免查。`} />
+    </StatBand>
+  );
+
   return (
     <>
       {header}
       {recoveryPanel}
 
       {overdue.length > 0 ? (
-        <div data-proof="j1-backfill-overdue-banner">
+        // 结论和汇总带要是相邻的兄弟才能合成一块（CP-90）；外层 display: contents 只留逾期提示的锚点。
+        <div className="rd-contents" data-proof="j1-backfill-overdue-banner">
           <Conclusion state="danger" strong hint={<>
-            {overdue.slice(0, 3).map((row, index) => <span key={row.incidentId}>{index > 0 && " · "}{operatorCopyText(row.name)}（截止 {timeText(row.dueAt)}）</span>)}
-            {overdue.length > 3 && <span> · 另有 {overdue.length - 3} 项</span>}
-            <div>到业务卡点「补录结论」。{resumeBlocked && recoveryBlock}</div>
-          </>} explainTitle="逾期结论怎么补录" explain="相关业务已停止，但还没写处理结论。逾期事项不会自动消失，请值班同事马上补录，或交给值班主管处理。">{conclusionFacts}</Conclusion>
+              {overdue.slice(0, 3).map((row, index) => <span key={row.incidentId}>{index > 0 && " · "}{operatorCopyText(row.name)}（截止 {timeText(row.dueAt)}）</span>)}
+              {overdue.length > 3 && <span> · 另有 {overdue.length - 3} 项</span>}
+              <div>到业务卡点「补录结论」。{resumeBlocked && recoveryBlock}</div>
+            </>} explainTitle="逾期结论怎么补录" explain="相关业务已停止，但还没写处理结论。逾期事项不会自动消失，请值班同事马上补录，或交给值班主管处理。">{conclusionFacts}</Conclusion>
+          {statBand}
         </div>
       ) : backfills.length > 0 ? (
         <Conclusion state="warn" hint={<>到业务卡点「补录结论」，再判断是否恢复。{resumeBlocked && <div>{recoveryBlock}</div>}</>} explainTitle="自动关停后怎么处理" explain="自动关停后要写清为什么关。到业务卡上点「补录结论」，补录不会恢复业务。">{conclusionFacts}</Conclusion>
@@ -794,12 +806,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
         <Conclusion state="ok">业务开关：可用业务全部开启，没有要处理的事</Conclusion>
       )}
 
-      <StatBand label="业务开关摘要">
-        <Stat lead tone={liveCount < availableGates.length ? "warn" : "role-2"} icon={Power} label="在线 / 可用业务" value={`${liveCount} / ${availableGates.length}`} explain="只算可用的业务，暂不可用的不算在内。" />
-        <Stat tone={data.stats.emergencyGateCount > 0 ? "warn" : "role-other"} icon={Siren} label="自动或批量关停" value={String(data.stats.emergencyGateCount)} unit="项" explain="由自动规则、批量应急或应急预案联动关停的业务。" />
-        <Stat tone="role-other" icon={ShieldAlert} label="未能恢复" value={String(data.stats.coverageBlockedCount)} unit="次" explain="因覆盖率或估值检查没通过、没能恢复的累计次数，不是现在受限的业务数。" />
-        <Stat tone={covPass ? "role-1" : "danger"} icon={Coins} label="兑付覆盖率" value={coverageReady ? pct(COV) : "暂时无法判断"} sub={`红线 ${RED}%`} explain={`储备除以应付款，${coverageGapText}。恢复提现、兑换或创世节点批准时，系统重查覆盖率；试用免查。`} />
-      </StatBand>
+      {overdue.length === 0 && statBand}
 
       {approvalsError && <Notice tone="warn">{approvalsError}</Notice>}
       <ControlGrid label="业务开关">

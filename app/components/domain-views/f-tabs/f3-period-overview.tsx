@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * F3 本期 / 上期全平台封顶总览。只读，数据来自 useF3CurrentPeriod，页面不算封顶、不算估算、不算缩减比例。
+ * F3 本期 / 上期全平台封顶总览，两期并排两组数字。只读，数据来自 useF3CurrentPeriod，页面不算封顶、不算估算、不算缩减比例。
  * 本期还在累积：付款额截至现在，封顶只写后端给的估算（没给写原因或结算时定稿），已发写还没结算。
  * 上期：付款额、比例、封顶在这一期第一笔结算时定下；已发（自动、手动）是截至现在已记账的，还会变，剩余跟着已发变。
  * 整页刷新使用独立信号，其他区块的错误卡重试不会重读这里。
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { Gauge, Lock } from "lucide-react";
-import { BlockState, Cell, Explain, InlineRetry, Panel, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Explain, Fact, Facts, InlineRetry, Panel, StatusTag } from "@/app/components/rd";
 import { useF3CurrentPeriod, type F3CurrentPeriodView, type F3LatestFrozenPeriodView } from "@/lib/admin/f3-current-period";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import type { FViewCtx } from "./types";
@@ -28,7 +28,6 @@ const REASON_TEXT: Record<string, string> = {
 const CELL_ONLY = new Set(["F3_PLATFORM_CAP_PCT_INVALID", "F3_PLATFORM_CAP_PCT_UNAVAILABLE", "F3_PAID_SALES_UNAVAILABLE"]);
 /** 要运营去改设置的原因，标成注意色；其余是读取问题，只写字。 */
 const NEEDS_SETTING = new Set(["F3_SETTLE_PERIOD_MISSING", "F3_SETTLE_PERIOD_INVALID"]);
-const COLUMNS = 6;
 const CAP_FINAL = "结算时按本期全部付款额和当时的比例定稿，期间有退款会变小";
 const LATEST_EXPLAIN = "这一期第一笔结算时，付款额、全平台封顶比例和全平台封顶就定下了；已发是截至现在已记账的，还有人没结算时会变，剩余跟着已发变。";
 
@@ -38,19 +37,12 @@ const money = (raw: string) => amountDisplay(raw);
 const percent = (raw: string) => `${raw.includes(".") ? raw.replace(/0+$/, "").replace(/\.$/, "") : raw}%`;
 const range = (start: string | null, end: string | null) => start && end ? `${start} 至 ${end}` : null;
 
-function Blocked({ label, reasons, onRetry }: { label: string; reasons: readonly string[]; onRetry?: () => void }) {
+function Blocked({ reasons, onRetry }: { reasons: readonly string[]; onRetry?: () => void }) {
   const code = reasons.find((reason) => REASON_TEXT[reason] && !CELL_ONLY.has(reason));
   const text = code ? REASON_TEXT[code] : "这一期的数据读不到";
-  return (
-    <Tr>
-      <Td colSpan={COLUMNS}>
-        {label}{" "}
-        {code && NEEDS_SETTING.has(code)
-          ? <StatusTag tone="warn" explain="在下面「结算设置」里设好结算周期，本期的日期和付款额才算得出。">{text}</StatusTag>
-          : <>{text}{onRetry && <> <InlineRetry onRetry={onRetry} /></>}</>}
-      </Td>
-    </Tr>
-  );
+  return code && NEEDS_SETTING.has(code)
+    ? <StatusTag tone="warn" explain="在下面「结算设置」里设好结算周期，本期的日期和付款额才算得出。">{text}</StatusTag>
+    : <p className="rd-note">{text}{onRetry && <> <InlineRetry onRetry={onRetry} /></>}</p>;
 }
 
 function ratio(period: F3CurrentPeriodView | F3LatestFrozenPeriodView): ReactNode {
@@ -80,60 +72,49 @@ function estimateMissing(period: F3CurrentPeriodView, onRetry: () => void): Reac
   return period.estimateReason === "F3_PLATFORM_CAP_PCT_INVALID" ? text : <>{text} <InlineRetry onRetry={onRetry} /></>;
 }
 
-function CurrentRow({ period, onRetry }: { period: F3CurrentPeriodView; onRetry: () => void }) {
-  if (!period.availability.dates) return <Blocked label="本期" reasons={period.unavailableReasons} onRetry={onRetry} />;
+const usdt = (raw: string | null) => raw === null ? "—" : `${money(raw)} USDT`;
+const split = (auto: string | null, manual: string | null) => auto !== null && manual !== null ? `（自动 ${money(auto)} · 手动 ${money(manual)}）` : "";
+
+/** 本期和上期并排两组数字（DP-67）：结算记录是这页唯一的列表，这里不再占一张表。 */
+function CurrentGroup({ period, onRetry }: { period: F3CurrentPeriodView; onRetry: () => void }) {
+  const dated = period.availability.dates;
   const settled = period.frozen === true;
   return (
-    <Tr>
-      <Td>
-        <Cell main={<>本期 <StatusTag tone={settled ? "done" : "progress"}>{settled ? "已结算" : "累积中"}</StatusTag></>}
-          sub={[range(period.periodStart, period.periodEnd), period.cadence && `${period.cadence}结算`].filter(Boolean).join(" · ")} />
-      </Td>
-      <Td align="right"><Cell num main={paid(period)} /></Td>
-      <Td align="right"><Cell num main={ratio(period)} /></Td>
-      <Td align="right">
-        {settled
-          ? <Cell num main={period.platformCapUsdt === null ? "—" : money(period.platformCapUsdt)} />
+    <Panel plain headingLevel={3} title={<>本期 {dated && <StatusTag tone={settled ? "done" : "progress"}>{settled ? "已结算" : "累积中"}</StatusTag>}</>}
+      sub={dated ? [range(period.periodStart, period.periodEnd), period.cadence && `${period.cadence}结算`].filter(Boolean).join(" · ") || undefined : undefined}>
+      {!dated ? <Blocked reasons={period.unavailableReasons} onRetry={onRetry} /> : <Facts>
+        <Fact k="已付款订单额">{period.paidSalesUsdt !== null ? usdt(period.paidSalesUsdt) : paid(period)}</Fact>
+        <Fact k="全平台封顶比例">{ratio(period)}</Fact>
+        <Fact k="全平台封顶">{settled ? usdt(period.platformCapUsdt)
           : period.platformCapEstimateUsdt !== null
-            ? <Cell num main={<>约 {money(period.platformCapEstimateUsdt)}<Explain label="全平台封顶估算的说明" content={CAP_FINAL} side="top" /></>}
-                sub={<StatusTag tone="neutral">估算</StatusTag>} />
-            : <Cell main={estimateMissing(period, onRetry)} />}
-      </Td>
-      {settled
-        ? <>
-          <Td align="right"><Cell num main={period.settledPayoutUsdt === null ? "—" : money(period.settledPayoutUsdt)}
-            sub={period.automaticSettledUsdt !== null && period.manualSettledUsdt !== null ? `自动 ${money(period.automaticSettledUsdt)} · 手动 ${money(period.manualSettledUsdt)}` : undefined} /></Td>
-          <Td align="right"><Cell num main={period.platformRemainingUsdt === null ? "—" : money(period.platformRemainingUsdt)} /></Td>
-        </>
-        : <>
-          <Td align="right"><Cell main="本期还没结算" /></Td>
-          <Td align="right"><Cell num main="—" /></Td>
-        </>}
-    </Tr>
+            ? <>约 {usdt(period.platformCapEstimateUsdt)} <StatusTag tone="neutral">估算</StatusTag><Explain label="全平台封顶估算的说明" content={CAP_FINAL} side="top" /></>
+            : estimateMissing(period, onRetry)}</Fact>
+        <Fact k="已发">{settled ? `${usdt(period.settledPayoutUsdt)}${split(period.automaticSettledUsdt, period.manualSettledUsdt)}` : "本期还没结算"}</Fact>
+        <Fact k="剩余">{settled ? usdt(period.platformRemainingUsdt) : "—"}</Fact>
+      </Facts>}
+    </Panel>
   );
 }
 
-function LatestRow({ period, onRetry }: { period: F3LatestFrozenPeriodView; onRetry: () => void }) {
-  if (period.frozen === false && period.unavailableReasons.includes("F3_PLATFORM_PERIOD_NOT_FROZEN")) {
-    return <Tr><Td colSpan={COLUMNS}>上期 <StatusTag tone="neutral">还没有已结算的周期</StatusTag></Td></Tr>;
-  }
-  if (!period.availability.dates) return <Blocked label="上期" reasons={period.unavailableReasons} onRetry={onRetry} />;
-  const auto = period.automaticSettledUsdt, manual = period.manualSettledUsdt;
+function LatestGroup({ period, onRetry }: { period: F3LatestFrozenPeriodView; onRetry: () => void }) {
+  const notYet = period.frozen === false && period.unavailableReasons.includes("F3_PLATFORM_PERIOD_NOT_FROZEN");
+  const dated = !notYet && period.availability.dates;
   return (
-    <Tr>
-      <Td><Cell main={<>上期 <Explain label="封顶已定是什么意思" content={LATEST_EXPLAIN} side="top" align="start"><StatusTag tone="done" icon={Lock}>封顶已定</StatusTag></Explain></>} sub={range(period.periodStart, period.periodEnd) ?? undefined} /></Td>
-      <Td align="right"><Cell num main={paid(period)} /></Td>
-      <Td align="right"><Cell num main={ratio(period)} /></Td>
-      <Td align="right">
-        <Cell num main={period.platformCapUsdt === null ? "—" : money(period.platformCapUsdt)}
-          sub={period.plannedRawExceedsCap ? <StatusTag tone="warn"
-            explain={<><p>{`这一期按规则应发 ${money(period.plannedRawTotalUsdt ?? "")} USDT，超过全平台封顶。`}</p><p>第一笔结算时按同一个比例把全期应发压到封顶以内；之后每笔只会少发、不会多发，实际缩减比例可能更大，以下面结算记录里每笔为准。</p></>}>
-            超出封顶，已按比例压缩</StatusTag> : undefined} />
-      </Td>
-      <Td align="right"><Cell num main={period.settledPayoutUsdt === null ? "—" : money(period.settledPayoutUsdt)}
-        sub={auto !== null && manual !== null ? `自动 ${money(auto)} · 手动 ${money(manual)}` : undefined} /></Td>
-      <Td align="right"><Cell num main={period.platformRemainingUsdt === null ? "—" : money(period.platformRemainingUsdt)} /></Td>
-    </Tr>
+    <Panel plain headingLevel={3}
+      title={<>上期 {dated && <Explain label="封顶已定是什么意思" content={LATEST_EXPLAIN} side="top" align="start"><StatusTag tone="done" icon={Lock}>封顶已定</StatusTag></Explain>}</>}
+      sub={dated ? range(period.periodStart, period.periodEnd) ?? undefined : undefined}>
+      {notYet ? <StatusTag tone="neutral">还没有已结算的周期</StatusTag>
+        : !dated ? <Blocked reasons={period.unavailableReasons} onRetry={onRetry} />
+          : <Facts>
+            <Fact k="已付款订单额">{period.paidSalesUsdt !== null ? usdt(period.paidSalesUsdt) : paid(period)}</Fact>
+            <Fact k="全平台封顶比例">{ratio(period)}</Fact>
+            <Fact k="全平台封顶">{usdt(period.platformCapUsdt)}{period.plannedRawExceedsCap && <> <StatusTag tone="warn"
+              explain={<><p>{`这一期按规则应发 ${money(period.plannedRawTotalUsdt ?? "")} USDT，超过全平台封顶。`}</p><p>第一笔结算时按同一个比例把全期应发压到封顶以内；之后每笔只会少发、不会多发，实际缩减比例可能更大，以下面结算记录里每笔为准。</p></>}>
+              超出封顶，已按比例压缩</StatusTag></>}</Fact>
+            <Fact k="已发">{`${usdt(period.settledPayoutUsdt)}${split(period.automaticSettledUsdt, period.manualSettledUsdt)}`}</Fact>
+            <Fact k="剩余">{usdt(period.platformRemainingUsdt)}</Fact>
+          </Facts>}
+    </Panel>
   );
 }
 
@@ -163,21 +144,16 @@ export function F3PeriodOverview({ ctx }: { ctx: FViewCtx }) {
   }
   const { currentPeriod, latestFrozenPeriod } = state.data;
   return (
-    <Panel title={title} icon={Gauge} tone="role-4" explain={explain} flush>
-      <Table label={title}>
-        <thead><tr>
-          <Th>周期</Th>
-          <Th align="right">已付款订单额（USDT）<Explain label="已付款订单额的口径" content="本期是从开始到现在已付款的订单额，还在累积；上期是这一期第一笔结算时定下的全期付款额。退款、取消、失败的订单不算。" /></Th>
-          <Th align="right">全平台封顶比例<Explain label="全平台封顶比例的口径" content="本期写现在的设置，结算时按当时的比例定；上期是这一期第一笔结算时定下的比例。" /></Th>
-          <Th align="right">全平台封顶（USDT）</Th>
-          <Th align="right">已发（USDT）<Explain label="已发的口径" content="这一期截至现在已经记账的团队平衡奖励，分自动结算和手动结算写；还有人没结算完时会继续变。" /></Th>
-          <Th align="right">剩余（USDT）<Explain label="剩余的口径" content="全平台封顶减去已发，跟着已发变。" /></Th>
-        </tr></thead>
-        <tbody>
-          <CurrentRow period={currentPeriod} onRetry={reload} />
-          <LatestRow period={latestFrozenPeriod} onRetry={reload} />
-        </tbody>
-      </Table>
+    <Panel title={title} icon={Gauge} tone="role-4" explain={<>
+      <p>{explain}</p>
+      <p>已付款订单额：本期是从开始到现在已付款的订单额，还在累积；上期是这一期第一笔结算时定下的全期付款额。退款、取消、失败的订单不算。</p>
+      <p>全平台封顶比例：本期写现在的设置，结算时按当时的比例定；上期是这一期第一笔结算时定下的比例。</p>
+      <p>已发：这一期截至现在已经记账的团队平衡奖励，分自动结算和手动结算写；还有人没结算完时会继续变。剩余是全平台封顶减去已发，跟着已发变。</p>
+    </>}>
+      <div className="rd-split" data-even="">
+        <CurrentGroup period={currentPeriod} onRetry={reload} />
+        <LatestGroup period={latestFrozenPeriod} onRetry={reload} />
+      </div>
     </Panel>
   );
 }

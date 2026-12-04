@@ -8,6 +8,7 @@
  * 统一来源:后端 /content/campaigns/overview;空库时以后端初始化结果为准。
  * critical 档锁定 = 不渲染调整按钮。amplifies = false(I3 通知体系不动钱,不碰 B1 红线)。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { englishCopyHint, isEnglishCopy, mapContentTitleBody, type LocalizedTitleBody } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
@@ -1086,12 +1087,12 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       pageId="I3"
       title="通知活动"
       summary="给一批 App 用户发站内通知，排期或立即发送。"
-      meta={readAt ? <span className="rd-toolbar">
-        <span>{readStamp}</span>
+      meta={<span className="rd-toolbar">
+        {readAt ? <span>{readStamp}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent()}>刷新</Button>
-      </span> : undefined}
+      </span>}
       actions={canWriteI3 && data ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={lockReason("create")} onClick={openNew}>新建通知</Button> : undefined}
-      readOnly={!canWriteI3 ? "你只能查看；新建、排期和发送要有这页的修改权限。" : undefined}
+      readOnly={!canWriteI3 ? `你只能查看；修改需要「${permName("content_i3_write")}」权限` : undefined}
     />
   );
 

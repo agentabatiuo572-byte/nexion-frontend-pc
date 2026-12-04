@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useSearchParams } from "next/navigation";
 import { Btn, Chip, Drawer, KV, OperationConfirmModal, useToast, usePendingReplayDeadline } from "./design-kit";
 import { RdPage, ReleaseModal } from "@/app/components/rd";
+import { joinRead } from "@/lib/admin/join-read";
 import { businessClock } from "@/lib/admin/business-time";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -287,11 +288,15 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const [tasks, setTasks] = useState<OpsTask[]>([]);
   const [phoneTiers, setPhoneTiers] = useState<E2PhoneTier[]>([]);
   const [yieldComparisons, setYieldComparisons] = useState<E2YieldComparison[]>([]);
+  const [e2TaskLoading, setE2TaskLoading] = useState(false);
+  const [e2TaskCatalogReady, setE2TaskCatalogReady] = useState(false);
+  const [e2TasksReadAt, setE2TasksReadAt] = useState<number>();
+  const [e2RhythmRevision, reloadE2Rhythm] = useState(0);
   const [e2Loading, setE2Loading] = useState(false);
   const [e2Error, setE2Error] = useState<string | null>(null);
-  const [e2TaskCatalogReady, setE2TaskCatalogReady] = useState(false);
-  const canMutateE2 = canReadE2 && canWriteE2 && !e2Loading && !e2Error;
-  const canMutateE2Tasks = canReadE2 && canWriteE2 && !e2Loading && e2TaskCatalogReady;
+  const [e2TiersReadAt, setE2TiersReadAt] = useState<number>();
+  const canMutateE2 = canReadE2 && canWriteE2 && !e2Loading && !e2TaskLoading && !e2Error && e2TaskCatalogReady;
+  const canMutateE2Tasks = canReadE2 && canWriteE2 && !e2Loading && !e2TaskLoading && e2TaskCatalogReady;
   useEffect(() => {
     setActionConfirm((current) => {
       if (current && isE2TaskMutation(current.op) && !canMutateE2Tasks) return null;
@@ -299,38 +304,61 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       return current;
     });
   }, [canMutateE2, canMutateE2Tasks]);
-  const refreshE2 = useCallback(async () => {
-    setE2Loading(true);
-    setE2Error(null);
-    const [tasksResult, phoneResult] = await Promise.allSettled([
-      canReadE2 ? fetchE2Tasks() : Promise.resolve([]),
-      canReadE2 ? fetchE2PhoneTiers() : Promise.resolve({ tiers: [], comparisons: [], configRevision: 0 }),
-    ]);
-    const errors: string[] = [];
-    if (tasksResult.status === "fulfilled") {
-      setTasks(tasksResult.value);
+
+  const e2TaskRead = useRef<Promise<boolean> | null>(null);
+  const refreshE2Tasks = useCallback((fresh = false) => joinRead(e2TaskRead, async isCurrent => {
+    if (!canReadE2) return false;
+    setE2TaskLoading(true);
+    try {
+      const next = await fetchE2Tasks();
+      if (!isCurrent()) return false;
+      setTasks(next);
       setE2TaskCatalogReady(true);
-    } else {
+      setE2TasksReadAt(Date.now());
+      return true;
+    } catch {
+      if (!isCurrent()) return false;
       setTasks([]);
       setE2TaskCatalogReady(false);
-      errors.push(`任务目录：${displayAdminReadError(tasksResult.reason)}`);
+      return false;
+    } finally {
+      if (isCurrent()) setE2TaskLoading(false);
     }
-    if (phoneResult.status === "fulfilled") {
-      setPhoneTiers(phoneResult.value.tiers);
-      setYieldComparisons(phoneResult.value.comparisons);
-    } else {
+  }, fresh), [canReadE2]);
+
+  const e2TierRead = useRef<Promise<Awaited<ReturnType<typeof fetchE2PhoneTiers>> | undefined> | null>(null);
+  const refreshE2Tiers = useCallback((fresh = false) => joinRead(e2TierRead, async isCurrent => {
+    if (!canReadE2) return;
+    setE2Loading(true);
+    setE2Error(null);
+    try {
+      const phone = await fetchE2PhoneTiers();
+      if (!isCurrent()) return;
+      setPhoneTiers(phone.tiers);
+      setYieldComparisons(phone.comparisons);
+      setE2TiersReadAt(Date.now());
+      return phone;
+    } catch (error) {
+      if (!isCurrent()) return;
       setPhoneTiers([]);
       setYieldComparisons([]);
-      errors.push(`手机档位：${displayAdminReadError(phoneResult.reason)}`);
+      setE2Error(displayAdminReadError(error));
+    } finally {
+      if (isCurrent()) setE2Loading(false);
     }
-    setE2Error(errors.length ? errors.join("；") : null);
-    setE2Loading(false);
-    return {
-      taskCatalogReady: canReadE2 && tasksResult.status === "fulfilled",
-      phone: canReadE2 && phoneResult.status === "fulfilled" ? phoneResult.value : undefined,
-    };
-  }, [canReadE2]);
-  useEffect(() => { if (tab === "E6" && canReadE2) void refreshE2(); }, [tab, canReadE2, refreshE2]);
+  }, fresh), [canReadE2]);
+
+  const refreshE2 = useCallback(async (fresh = false) => {
+    const [taskCatalogReady, phone] = await Promise.all([refreshE2Tasks(fresh), refreshE2Tiers(fresh)]);
+    reloadE2Rhythm(value => value + 1);
+    return { taskCatalogReady, phone };
+  }, [refreshE2Tasks, refreshE2Tiers]);
+  useEffect(() => {
+    if (tab === "E6" && canReadE2) {
+      void refreshE2Tasks();
+      void refreshE2Tiers();
+    }
+  }, [tab, canReadE2, refreshE2Tasks, refreshE2Tiers]);
 
   const [e6SkuCandidateRead, setE6SkuCandidateRead] = useState<E6SkuCandidates>({ status: "loading" });
   const canReadE6SkuCandidates = tab === "E6" && canReadE2 && canReadE1;
@@ -785,6 +813,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const currentE5ListQuery = useRef(e5ListQuery);
   currentE5ListQuery.current = e5ListQuery;
   const e5ListSeq = useRef(0);
+  const [e5PhoneRead, setE5PhoneRead] = useState<{ query: typeof e5ListQuery; at: number; usable: boolean }>();
   const refreshE5 = useCallback(async () => {
     const query = currentE5ListQuery.current;
     const seq = ++e5ListSeq.current;
@@ -797,11 +826,13 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     ]);
     if (seq !== e5ListSeq.current || query !== currentE5ListQuery.current) return false;
     if (deviceResult.status === "fulfilled") {
+      if (tab === "E6") setE5PhoneRead({ query, at: Date.now(), usable: true });
       setE5Devices(deviceResult.value.records);
       setE5Total(deviceResult.value.total);
       setE5Page(deviceResult.value.pageNum);
       setE5PageSizeState(deviceResult.value.pageSize);
     } else {
+      if (tab === "E6") setE5PhoneRead(previous => previous?.query === query ? { ...previous, usable: false } : previous);
       setE5Devices([]);
       setE5Total(0);
       setE5DeviceError(`${tab === "E6" ? "手机列表" : "设备列表"}：${eReadError(deviceResult.reason)}`);
@@ -831,21 +862,27 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   // ── E6 算力与设备配置:服务端聚合视图为单一来源 ──
   const [e6Config, setE6Config] = useState<E6ComputeConfigView | null>(null);
   const [e6Loading, setE6Loading] = useState(false);
+  const [e6ReadAt, setE6ReadAt] = useState<number>();
   const [e6Error, setE6Error] = useState<string | null>(null);
-  const refreshE6 = useCallback(async () => {
+  const e6Read = useRef<Promise<boolean> | null>(null);
+  const refreshE6 = useCallback((fresh = false) => joinRead(e6Read, async isCurrent => {
     setE6Loading(true);
     setE6Error(null);
     try {
-      setE6Config(await fetchE6ComputeConfig());
+      const next = await fetchE6ComputeConfig();
+      if (!isCurrent()) return false;
+      setE6Config(next);
+      setE6ReadAt(Date.now());
       return true;
     } catch (error) {
+      if (!isCurrent()) return false;
       setE6Error(displayAdminReadError(error));
       setE6Config(null);
       return false;
     } finally {
-      setE6Loading(false);
+      if (isCurrent()) setE6Loading(false);
     }
-  }, []);
+  }, fresh), []);
   useEffect(() => { if (tab === "E6" && canReadE6) void refreshE6(); }, [tab, canReadE6, refreshE6]);
 
   // ── 抽屉本地态 ──
@@ -899,7 +936,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     pE, openActionConfirm, toast: setToast,
     canWriteE1: false, skus, e1InvalidSkus, e1Loading, e1Error, e1Gates, e1BundleDiscount, phaseCur, refreshE1,
     openSku: () => setToast("请到商品管理与上架条件编辑商品"), delSku: () => setToast("请到商品管理与上架条件删除商品"),
-    canReadE2, canWriteE2, tasks, phoneTiers, yieldComparisons, e2Loading, e2Error, e2TaskCatalogReady, refreshE2, openAddTask, openEditTask,
+    canReadE2, canWriteE2, tasks, phoneTiers, yieldComparisons, e2Loading, e2Error, e2TaskCatalogReady, e2TaskLoading, e2TasksReadAt, e2TiersReadAt, e2RhythmRevision, refreshE2Tasks, refreshE2Tiers, refreshE2, openAddTask, openEditTask,
     e6SkuCandidates: canReadE6SkuCandidates ? e6SkuCandidateRead : { status: "forbidden" }, refreshE6SkuCandidates,
     canWriteE3, e3Proposals, e3Ready, e3Loading, e3Error, e3Stats, e3Operations, refreshE3,
     canWriteE4, canRefundE4, orders, e4Loading: e4Loading || e4WaitingForDelivery, e4Error, e4ReadBlock, e4Total, e4Query, e4KeywordInput, e4Counts, e4CountsFailed, e4ReadAt, e4Scope, e4Advisors, updateE4Query, setE4KeywordInput, clearE4Filters, refreshE4,
@@ -908,8 +945,9 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     runE5DeviceAction, runE5UserBatch,
     e5Devices, e5Overview, e5Loading, e5DeviceError, e5OverviewError, e5Page, e5PageSize, e5Total,
     e5Keyword, e5StateFilter, e5SourceFilter, e5ProductFilter, setE5Keyword, setE5StateFilter, setE5SourceFilter, setE5ProductFilter,
-    setE5Page, setE5PageSize, refreshE5,
-    canReadE6, canWriteE6, canToggleE6, e6Config, e6Loading, e6Error, refreshE6,
+    setE5Page, setE5PageSize, refreshE5, e5PhoneReadAt: e5PhoneRead?.query === e5ListQuery ? e5PhoneRead.at : undefined,
+    e5PhoneSnapshotReady: e5PhoneRead?.query === e5ListQuery && e5PhoneRead.usable,
+    canReadE6, canWriteE6, canToggleE6, e6Config, e6Loading, e6Error, e6ReadAt, refreshE6,
   };
 
   // ── 批6 A2 propose 辅助(壳集中回调,被 onConfirm 复用)──

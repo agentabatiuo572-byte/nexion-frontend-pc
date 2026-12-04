@@ -272,13 +272,15 @@ export function M6Leaderboard() {
     <div ref={containerRef} className="m6-body">
       <PageHeader pageId="M6" title="业绩榜" summary="看客服团队这个月谁做得好、我排第几。"
         actions={<>
-          <Button icon={<RefreshCw size={14} aria-hidden />} disabled={!allowed} onClick={reload}>刷新</Button>
           {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
             <Button disabledReason={exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>
           </>}
         </>}
-        meta={data ? <>数据截至 <ListTime value={data.asOf} />（{businessZone().label}）· 每 10 分钟发布一次</> : undefined} />
+        meta={<span className="rd-toolbar">
+          {data && <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）<Explain label="数据时间说明" content="系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" /></span>}
+          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={reload}>刷新</Button>}
+        </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
       <div {...tabs.panel(board)} className="m6-board">

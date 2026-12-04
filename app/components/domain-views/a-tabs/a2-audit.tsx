@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { BANK_WITHDRAW_ENABLE_OP } from "@/lib/admin/withdrawal-config-approval";
 import { approvalShownObject } from "@/lib/admin/a2-approval-summary";
 import {
@@ -3654,16 +3655,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     ] : []),
   ];
 
-  const readOnly = canApprove ? undefined : canPropose ? "你不能批准，只能看进度和撤回自己发起的申请。" : canMakeV8 ? "你不能批准，只能看进度和撤回自己发起的 V8 晋升申请。" : "你不能批准审批单，只能查看。";
+  const readOnly = canApprove || canPropose || canMakeV8 || canExport ? undefined : `你只能查看；批准需要「${permName("platform_a2_operation_approve")}」等权限`;
+  const cannotApprove = canPropose ? "你不能批准，只能看进度和撤回自己发起的申请；" : canMakeV8 ? "你不能批准，只能看进度和撤回自己发起的 V8 晋升申请；" : canExport ? `批准需要「${permName("platform_a2_operation_approve")}」权限，` : "";
 
   return (
     <>
       <PageHeader pageId="A2" title="操作记录与审批" summary={<AutoGloss>批准待执行的操作，查谁在什么时候改了什么。</AutoGloss>}
         back={returnTo ? <Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回用户详情</Link> : undefined}
-        guideExtra={canApprove ? undefined : <p>你的账号不能批准，「处理一张审批单」的第二步不适用。</p>}
+        guideExtra={canApprove ? undefined : <p>{cannotApprove}「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}
         meta={<span className="rd-toolbar">
-          <span>{readAt !== null && `${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={mainLoading || filteredLoading} onClick={() => void refreshAll()}>刷新</Button>
         </span>}
         readOnly={readOnly} />

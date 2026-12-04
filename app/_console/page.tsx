@@ -195,7 +195,9 @@ export default function CommandCenter() {
   const statusLoading = (bDomain.loading && !bDomain.hasData) || pendingLoading
     || [reserve, flows, topup, systemProcessing, ...businessBlocks].some(firstLoad);
   const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (!firstScreenLoading) setReadAt(Date.now()); }, [firstScreenLoading]);
+  // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
+  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk].some((block) => block.data !== null);
+  useEffect(() => { if (!firstScreenLoading) setReadAt(anyRead ? Date.now() : null); }, [firstScreenLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
   const refresh = () => {
     setRefreshKey((key) => key + 1);
@@ -272,13 +274,13 @@ export default function CommandCenter() {
   const briefAction = sentence.fundFailed
     ? <Button loading={bDomain.loading || reserve.loading} onClick={retryFund}>重试</Button>
     : sentence.aboutSwitch && reach("/emergency/kill-switch")
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">查看或恢复业务开关</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">查看或恢复业务开关 →</span></Link>
     : sentence.aboutFund && reach(RESERVE_PAGE)
-      ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={RESERVE_PAGE} prefetch={false}><span className="rd-btn-face">查看资金与应付款总览</span></Link>
+      ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={RESERVE_PAGE} prefetch={false}><span className="rd-btn-face">查看资金与应付款总览 →</span></Link>
       : sentence.aboutRisk
         ? <Button onClick={() => openFold("risk", "risk")}>查看风险与开关</Button>
         : sentence.aboutRiskFeed
-          ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_FROM_HOME} prefetch={false}><span className="rd-btn-face">查看风险提醒</span></Link>
+          ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_FROM_HOME} prefetch={false}><span className="rd-btn-face">查看风险提醒 →</span></Link>
           : undefined;
   const phase = rhythm.h1;
   const phaseText = phase.currentPhase ? `${phase.currentPhase} 阶段 · 第 ${phase.currentMonth}/${phase.totalMonths} 月` : "运营阶段未配置";
@@ -346,7 +348,7 @@ export default function CommandCenter() {
                   : <Explain label="运营阶段是什么" content="平台按运营阶段调整提现冷却、奖励加成这些参数，这里写现在是哪个阶段、这轮运营的第几个月。在运营阶段设置里调整，这页只显示。">{phaseText}</Explain>}
               </span>
             )}
-            <span>{clock ? `${clock} 加载（${businessZone().label}）` : "正在加载…"}</span>
+            {clock && <span>{`${clock} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载；客服待办和紧急开关告警另外每 30 秒更新。" /></span>}
             <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading} onClick={refresh}>刷新</Button>
           </span>
         )}

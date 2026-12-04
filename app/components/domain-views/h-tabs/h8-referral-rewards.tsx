@@ -8,6 +8,7 @@
  * 两笔分开结：结算记录每行标这一次发了哪几笔。首购解冻开关在 K1 改，这页只读。
  * 手动的两种结算都只提交审批，另一位超级管理员批准后才发，不受到账时效限制。结果未知保存完整原请求和确认事实，恢复不依赖概览。
  */
+import { permName } from "@/lib/admin/rbac-labels";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fetchA2Overview } from "@/lib/admin/a2-client";
 import { aApprovalPermissionText } from "@/lib/admin/a-approval-names";
@@ -18,11 +19,11 @@ import { useHConflictDraft } from "@/lib/admin/use-h-conflict-draft";
 import { HApprovalRequired } from "@/lib/admin/h-approval-required";
 import { isHGrowthReadConflict } from "@/lib/admin/h-write-conflict";
 import { useReach } from "@/lib/nav/use-reach";
-import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact, businessClock } from "@/lib/admin/business-time";
 
-import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Check, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users } from "lucide-react";
+import { ArrowLeftRight, Check, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
   IrreversibleTag, KeepText, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
@@ -314,6 +315,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const confirmation = useRef(mc);
   confirmation.current = mc;
   const currentRead = useRef({ data, ready: readReady });
+  const readAt = useMemo(() => (data ? Date.now() : 0), [data]);
   currentRead.current = { data, ready: readReady && !loading };
 
   const load = useCallback(async (cursor = "", append = false, keepSaved = false) => {
@@ -839,7 +841,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 : "邀请奖励由平台出，进邀请人的钱包，记进资金账本").join("。") + (legs.length > 1 ? "。" : "")
             : "直接发放的正额奖励由平台出，进该笔收款人的钱包，记进资金账本；要冻结的正额新人礼先记待发，满足原解冻条件才进新人的钱包和资金账本。零额邀请奖励只记结算"}
           phrases={["新人的钱包和资金账本", "记进资金账本", "进新人的钱包", "进邀请人的钱包", "按币种记待发流水", "满足原解冻条件", "只记结算，不发钱", "是 0 时只记结算", "零额邀请奖励只记结算"]} /></Fact>
-        <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText("新人礼与邀请奖励 · 真实钱包与资金台账发奖")}。`} /></Fact>
+        <Fact k="谁来批">{APPROVER}<Explain label="批准人要哪些权限" content={`批准人需有${aApprovalPermissionText(permName("growth_h8_settle"))}。`} /></Fact>
         {proposeBlock && <Fact k="你的权限" tone="warn">这个账号没有发起审批的权限，提交会被拒绝；请有权限的同事发起</Fact>}
       </Facts>;
     };
@@ -1060,7 +1062,11 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
   const header = <PageHeader pageId="H8" title="新人礼与邀请奖励"
     summary="新人礼和邀请奖励发多少、怎么发、结算到哪一步。"
-    readOnly={!canWrite && !canSettle ? "只读：可以查看奖励和结算记录，不能改奖励、不能结算" : undefined} />;
+    meta={<span className="rd-toolbar">
+      {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+      <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>
+    </span>}
+    readOnly={!canWrite && !canSettle ? `你只能查看；修改需要「${permName("growth_h8_write")}」等权限` : undefined} />;
 
   if (loading && !data) return <div className="h8-page">
     {header}

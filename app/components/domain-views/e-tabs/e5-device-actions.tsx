@@ -36,8 +36,8 @@ function Fact({ label, value, mono, copy }: { label: string; value?: ReactNode; 
   }}>复制</Button>}{feedback && <span className="e5-sub" role="status">{feedback}</span>}</RdFact>;
 }
 
-const LABELS: Record<E5Intent, string> = { activate: "激活设备", deactivate: "取消激活", pause: "暂停该用户", resume: "恢复该用户", "force-activate": "强制激活", unbind: "解绑设备", legacy: "结束未确认任务（不计收益）" };
-const CONFIRMS: Record<E5Intent, string> = { activate: "确认激活", deactivate: "确认取消激活", pause: "确认暂停该用户", resume: "确认恢复该用户", "force-activate": "提交强制激活审批", unbind: "提交解绑审批", legacy: "提交终结审批" };
+const LABELS: Record<E5Intent, string> = { activate: "激活设备", deactivate: "取消激活", pause: "暂停该用户", resume: "恢复该用户", "force-activate": "强制激活", unbind: "解绑设备", legacy: "结束未确认任务（不计收益）", restore: "撤销回收" };
+const CONFIRMS: Record<E5Intent, string> = { activate: "确认激活", deactivate: "确认取消激活", pause: "确认暂停该用户", resume: "确认恢复该用户", "force-activate": "提交强制激活审批", unbind: "提交解绑审批", legacy: "提交终结审批", restore: "提交审批" };
 const EFFECTS: Record<E5Intent, string> = {
   activate: "激活后占用一个设备名额。每人最多 6 台，包含手机。",
   deactivate: "停用后不接新任务、不占名额，不退款；之后用户能在 App 里重新激活，后台也能申请强制激活。",
@@ -46,6 +46,7 @@ const EFFECTS: Record<E5Intent, string> = {
   "force-activate": "设备激活后占用一个名额；每人最多 6 台，包含手机。",
   unbind: "设备不再归原用户，后台不能再恢复；不退款，购入时间不变，解绑后没有收益。",
   legacy: "只取消这条结果不明的旧任务，不发 USDT 或 UVT 收益；任务记录保留，这条任务不会再执行。",
+  restore: "设备回到用户名下。回收前已激活的保留原激活时间、重新占一个名额，没有运营暂停时恢复派单；没激活过的回到待激活，用户在 App 激活后才派单。回收期间的收益不补发。",
 };
 interface ActionsState {
   records: E5Command[];
@@ -64,7 +65,10 @@ interface ActionsState {
 const CommandsContext = createContext<ActionsState | null>(null);
 /** 结束旧任务时设备在「停用中」：批准会顺带把它停用（LegacyUnknownZeroCreditService.approve 的 pendingDeactivate 分支）。 */
 const LEGACY_CLOSING = "这台设备已申请停用，批准时会一并停用。";
-const PROPOSALS: E5Intent[] = ["force-activate", "unbind", "legacy"];
+const PROPOSALS: E5Intent[] = ["force-activate", "unbind", "legacy", "restore"];
+const waitingApproval = (record: E5Command) => PROPOSALS.includes(record.intent) && record.proposalStatus === "pending";
+/** 批准后会怎样：审批单里写的拟改值；结束旧任务的申请没有拟改值，用固定说法。 */
+const approvalOutcome = (record: E5Command) => record.intent === "legacy" ? "取消这条旧任务，不计收益" : String((JSON.parse(record.body) as { afterValue?: string }).afterValue ?? "");
 const TICKET_UNREAD = "刚查过：还是没查到审批进度，稍后再查。";
 const E5_UNKNOWN = "没有收到结果，原请求和理由已保留；可以查询原操作，或按原操作重试。";
 /** Query failures of an approval request, in words an operator can act on. */
@@ -127,8 +131,8 @@ export function E5CommandScope({ children, ctx, refresh, readBack, toast, writeB
     try {
       const result = await sendE5Command(record, retry);
       sync();
-      const submitted = ["force-activate", "unbind", "legacy"].includes(record.intent);
-      const message = submitted ? `已提交审批 · 审批单 ${result.id}，批准前设备状态不变` : record.intent === "deactivate"
+      const submitted = PROPOSALS.includes(record.intent);
+      const message = submitted ? `已提交，等待审批后执行 · 审批单 ${result.id}` : record.intent === "deactivate"
         ? result.pendingDeactivate ? "已申请停用，当前任务结束后自动停用" : "设备已取消激活"
         : record.intent === "pause" ? `暂停成功 · ${result.changedCount} 台设备` : record.intent === "resume" ? `已恢复 ${result.changedCount} 台运营暂停的设备` : "设备已激活";
       if (!submitted || !retry || result.status === "pending") { toast(message); await refresh(message); }
@@ -147,7 +151,7 @@ export function E5CommandScope({ children, ctx, refresh, readBack, toast, writeB
   const check = async (record: E5Command, evidence?: ECommandEvidence) => {
     setBusy(record.commandKey);
     try {
-      if (["force-activate", "unbind", "legacy"].includes(record.intent)) {
+      if (PROPOSALS.includes(record.intent)) {
         let ticket;
         if (errorKey === record.commandKey) setError("");
         try { ticket = await queryE5Proposal(record); }
@@ -209,7 +213,7 @@ export function E5CommandScope({ children, ctx, refresh, readBack, toast, writeB
       const recovery = e5Recovery.state(record);
       const expired = recovery.expired, proposal = PROPOSALS.includes(record.intent), refused = recovery.replayRejection;
       const state = refused ? { tag: "重试被拒绝", tone: "danger" as const, line: RECOVERY_LINE.refused, more: "按原操作重试被明确拒绝；核对原操作的结果后，可以解除这条记录。" }
-        : proposal && record.proposalStatus === "pending" ? { tag: "待审批", tone: "warn" as const, line: RECOVERY_LINE.pending, more: `审批单 ${record.receivedTicketId ?? ""}；批准前设备状态不变。` }
+        : proposal && record.proposalStatus === "pending" ? { tag: "待审批", tone: "warn" as const, line: RECOVERY_LINE.pending, more: `审批单 ${record.receivedTicketId ?? ""}；批准后：${approvalOutcome(record)}；批准前设备状态不变。` }
           : proposal && record.receivedTicketId ? { tag: "进度没读到", tone: "warn" as const, line: RECOVERY_LINE.created, more: "审批单已经建了，批没批准还没查到；点「查询原操作」再查，不会再建一张。" }
             : expired ? { tag: "结果未知", tone: "warn" as const, line: RETRY_EXPIRED_TEXT, more: "原记录继续保留。" }
               : { tag: "结果未知", tone: "warn" as const, line: recovery.conclusion === "not-found" ? RECOVERY_LINE.absent : proposal ? RECOVERY_LINE.unknown : RECOVERY_LINE.direct,
@@ -265,7 +269,13 @@ export function E5CommandScope({ children, ctx, refresh, readBack, toast, writeB
 /** The same lock predicate used by actions also marks the affected E5 row. */
 export function E5PendingMark({ device }: { device: E5Device }) {
   const state = useContext(CommandsContext);
-  return state && (state.records.some(record => e5CommandBlocks(record, device)) || state.phoneBlocks(device)) ? <span className="e5-pending-mark" title="此设备有结果未知的操作，请核对页首原操作">结果未知</span> : null;
+  if (!state) return null;
+  const blocking = state.records.filter(record => e5CommandBlocks(record, device)), phone = state.phoneBlocks(device);
+  if (!blocking.length && !phone) return null;
+  // 审批单已建、还在等批的标「待审批」，写清等批的是什么、批准后怎样、谁批、批准前不变（OP-60、OP-63、DP-42）；其余仍是结果未知。
+  return !phone && blocking.every(waitingApproval)
+    ? <span className="e5-pending-mark" title={`${blocking.map(r => `${r.label}，批准后：${approvalOutcome(r)}`).join("；")}。等另一位超级管理员批准，批准前设备状态不变；到页首「查询审批结果」看进度。`}>{blocking.length === 1 ? `${blocking[0].label}待审批` : "待审批"}</span>
+    : <span className="e5-pending-mark" title="此设备有结果未知的操作，请核对页首原操作">结果未知</span>;
 }
 
 export function E5Slots({ device: d, phones = false }: { device: E5Device; phones?: boolean }) {
@@ -304,7 +314,26 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
   const deactivatable = phones ? ["active", "busy", "offline", "abnormal", "unknown"].includes(d.state) : ["WAITING_INIT", "LEGACY_PENDING", "RUNNING", "WAITING_CONFIG", "PAUSED", "ERROR"].includes(d.simState ?? "");
   const platform = session.authorities.some(a => ["platform_a2_write", "platform_a2_proposal_create"].includes(a));
   const full = d.activeDevicesForUser >= d.maxDevicesPerUser;
-  const locked = (intent: E5Intent) => state.writeBlock ?? (state.legacyBlocked ? "旧操作缺少原请求，请先核查" : state.busy ? "设备操作正在提交" : state.records.some(r => e5CommandBlocks(r, d, intent)) || state.phoneBlocks(d, intent) ? "这个设备或用户有结果未知的操作，请先核对原操作" : intent === "activate" && !activatable || intent === "force-activate" && !forceActivatable ? formatAdminApiError("INVALID_STATE_TRANSITION", "INVALID_STATE_TRANSITION") : undefined);
+  // 运营后台回收的设备仍归原用户；App 升级置换的归属已变，不能撤销。回收前激活过的撤销后恢复派单，要占名额。
+  const restorable = !phones && d.rawStatus.trim().toUpperCase() === "RECYCLED" && d.ownershipStatus === "OWNED";
+  const restoreActivates = restorable && !!d.activatedAt && d.activatedAt !== "—";
+  // 后端只解除回收自己加的暂停；回收并记录置换的暂停保留，撤销后设备仍不派单（BUG-944）。
+  const replaced = d.pausedReason.trim().toLowerCase() === "replace";
+  // 运营「暂停该用户」的标记撤销后还在，设备仍不派单，要等「恢复该用户」。
+  const restoreAfter = restoreActivates ? d.opsPaused ? "已激活，仍在运营暂停中，恢复该用户后才派单" : "已激活，恢复派单" : "待激活，用户在 App 激活后派单";
+  const locked = (intent: E5Intent) => {
+    if (state.writeBlock) return state.writeBlock;
+    if (state.legacyBlocked) return "旧操作缺少原请求，请先核查";
+    if (state.busy) return "设备操作正在提交";
+    const blockers = state.records.filter(r => e5CommandBlocks(r, d, intent)), phone = state.phoneBlocks(d, intent);
+    if (!phone && blockers.length && blockers.every(waitingApproval)) {
+      // 暂停、恢复该用户会被同一用户别的设备上的申请挡住，写清挡住的是哪台。
+      const own = blockers.find(r => r.device.deviceId === d.deviceId);
+      return own ? `这台设备的「${own.label}」在等审批，批准或驳回后再操作` : `这位用户的另一台设备（尾号 ${blockers[0].device.serial.slice(-8)}）有申请在等审批，批准或驳回后再操作`;
+    }
+    if (blockers.length || phone) return "这个设备或用户有结果未知的操作，请先核对原操作";
+    return intent === "activate" && !activatable || intent === "force-activate" && !forceActivatable ? formatAdminApiError("INVALID_STATE_TRANSITION", "INVALID_STATE_TRANSITION") : undefined;
+  };
   const options: MoreMenuItem[] = [];
   const add = (intent: E5Intent, label: string, extra?: string) => options.push({ key: intent, label, danger: intent === "unbind" || intent === "pause", disabledReason: locked(intent) ?? extra, onSelect: () => setAction(intent) });
   if (!readOnly) {
@@ -313,6 +342,8 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
     if (deactivatable && ctx.canWriteE5) add("deactivate", "取消激活");
     if (deactivatable && ctx.canUnbindE5) add("unbind", "解绑", !platform ? "还需审批发起权限，请联系管理员" : undefined);
     if (ctx.canWriteE5 && (d.pausedReason ? canResumeE5UserDevicesFrom(d) : deactivatable)) add(d.pausedReason ? "resume" : "pause", d.pausedReason ? "恢复该用户" : "暂停该用户");
+    // 缺审批发起权限时不显示（OP-124、OP-131）。
+    if (restorable && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) add("restore", "撤销回收", replaced ? "回收并记录置换的设备撤销后也不会恢复派单，暂不支持" : restoreActivates && full ? "已达 6 台激活上限（含手机）" : undefined);
     if (!phones && d.simState === "LEGACY_PENDING" && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) options.push({ key: "legacy-check", label: "终结资格", disabledReason: locked("legacy"), onSelect: () => { setCandidateOpen(true); void readCandidate(); } });
   }
   async function readCandidate() {
@@ -334,7 +365,8 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
       onRecoveryClose?.();
     } else option.onSelect?.();
   };
-  const proposal = action === "force-activate" || action === "unbind" || action === "legacy";
+  const proposal = !!action && PROPOSALS.includes(action);
+  const slotChange = action === "activate" || action === "force-activate" || action === "restore" && restoreActivates;
   return <>
     {!recovered && (options.length ? inline ? <div className="rd-toolbar">{options.map(option => <Button key={option.key} size="sm" variant={option.danger ? "danger-outline" : "secondary"} disabledReason={option.disabledReason} onClick={option.onSelect}>{option.label}</Button>)}</div> : <MoreMenu label={`操作 ${d.serial}`} items={options} /> : phones ? <span className="rd-muted" title="当前权限或状态没有可执行的操作">{!ctx.canWriteE5 && !ctx.canForceActivateE5 && !ctx.canUnbindE5 ? "只读" : "—"}</span> : d.simState === "CLOSING" ? inline ? <span className="rd-muted">停用中，当前任务结束后自动停用，暂时没有可做的操作。</span> : <IconButton aria-label={`操作 ${d.serial}`} disabledReason="停用中，结算后自动停用，暂时没有可做的操作"><MoreHorizontal size={16} aria-hidden /></IconButton> : inline ? <span className="rd-muted">{readOnly ? "任务已关闭，仅可查看设备事实。" : "当前账号或设备状态没有可执行的操作。"}</span> : null)}
     {candidateOpen && <Modal title="旧任务终结资格" onClose={() => { setCandidateOpen(false); onRecoveryClose?.(); }} busy={reading} footer={<Decision
@@ -356,11 +388,12 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
       effect={<><StatusTag tone="progress" filled explain={proposal ? "另一位超级管理员（需有这项操作权限和审批批准权限）批准后执行，发起人不能自批；批准前设备状态不变。" : undefined}>{proposal ? "批准后生效" : "立即生效"}</StatusTag>{(action === "legacy" || action === "unbind") && <IrreversibleTag />}</>}
       statedBrief={{ impact: action === "legacy" && d.pendingDeactivate ? `${EFFECTS.legacy}${LEGACY_CLOSING}` : EFFECTS[action], check: "核对设备、归属用户、操作范围和理由，名额包含手机。" }}
       completionCopy={proposal ? "另一位超级管理员批准后执行，批准前设备状态不变。" : undefined}
-      facts={<><Facts>{action === "pause" || action === "resume" ? <><Fact label="用户" value={d.user} /><Fact label="影响范围" value={action === "pause" ? "这位用户的全部设备（含手机）" : "这位用户被运营暂停的设备（含手机）"} /><Fact label="从这台设备发起" value={<>{d.deviceName}<br /><span className="e5-instance" data-mono>{d.serial}</span></>} /><Fact label="发起设备状态" value={d.simState ? e5StateNote(d).label ?? E5_STATES[d.simState].label : d.pausedReason ? "已暂停" : ({ active: "在线", busy: "任务中", offline: "离线", inventory: "待激活", "pending-deactivate": "停用中", unbound: "已解绑 / 停用", abnormal: "异常", unknown: "状态未知" }[d.state])} /></> : <><Fact label="设备" value={d.deviceName} /><Fact label="实例号" value={d.serial} mono /><Fact label="归属用户" value={d.user} /><Fact label="当前状态" value={d.simState ? e5StateNote(d).label ?? E5_STATES[d.simState].label : d.pausedReason ? "已暂停" : ({ active: "在线", busy: "任务中", offline: "离线", inventory: "待激活", "pending-deactivate": "停用中", unbound: "已解绑 / 停用", abnormal: "异常", unknown: "状态未知" }[d.state])} />{action === "deactivate" && <><Fact label="什么时候停" value="有任务时这一单结算后停，没有任务立即停" /><Fact label="旧任务" value="还没入账的直接取消，不结算" /></>}</>}
+      facts={<><Facts>{action === "pause" || action === "resume" ? <><Fact label="用户" value={d.user} /><Fact label="影响范围" value={action === "pause" ? "这位用户的全部设备（含手机）" : "这位用户被运营暂停的设备（含手机）"} /><Fact label="从这台设备发起" value={<>{d.deviceName}<br /><span className="e5-instance" data-mono>{d.serial}</span></>} /><Fact label="发起设备状态" value={d.simState ? e5StateNote(d).label ?? E5_STATES[d.simState].label : d.pausedReason ? "已暂停" : ({ active: "在线", busy: "任务中", offline: "离线", inventory: "待激活", "pending-deactivate": "停用中", unbound: "已解绑 / 停用", abnormal: "异常", unknown: "状态未知" }[d.state])} /></> : <><Fact label="设备" value={d.deviceName} /><Fact label="实例号" value={d.serial} mono /><Fact label="归属用户" value={d.user} /><Fact label="当前状态" value={action === "restore" ? "已回收" : d.simState ? e5StateNote(d).label ?? E5_STATES[d.simState].label : d.pausedReason ? "已暂停" : ({ active: "在线", busy: "任务中", offline: "离线", inventory: "待激活", "pending-deactivate": "停用中", unbound: "已解绑 / 停用", abnormal: "异常", unknown: "状态未知" }[d.state])} />{action === "deactivate" && <><Fact label="什么时候停" value="有任务时这一单结算后停，没有任务立即停" /><Fact label="旧任务" value="还没入账的直接取消，不结算" /></>}</>}
         {action === "legacy" && candidate && <><Fact label="原任务" value={candidate.taskNo} /><Fact label="案件" value={candidate.caseId} /></>}
-        {(action === "activate" || action === "force-activate") && <RdFact k="激活名额变化"><span className="e5-slot-change"><E5Slots device={d} phones={phones} /><Change from={`${d.activeDevicesForUser}/${d.maxDevicesPerUser}`} to={`${d.activeDevicesForUser + 1}/${d.maxDevicesPerUser}`} /></span></RdFact>}
+        {action === "restore" && <Fact label="撤销后" value={restoreAfter} />}
+        {slotChange && <RdFact k="激活名额变化"><span className="e5-slot-change"><E5Slots device={d} phones={phones} /><Change from={`${d.activeDevicesForUser}/${d.maxDevicesPerUser}`} to={`${d.activeDevicesForUser + 1}/${d.maxDevicesPerUser}`} /></span></RdFact>}
       </Facts></>}
-      blockedReason={locked(action) ?? ((action === "activate" || action === "force-activate") && full ? "已达 6 台激活上限（含手机）" : undefined)}
+      blockedReason={locked(action) ?? (slotChange && full ? "已达 6 台激活上限（含手机）" : undefined)}
       detail={proposal ? "审批进度到「操作记录与审批」看。" : action === "resume" ? "一次最多恢复 200 台，实际恢复几台看提交结果。" : "提交后页面会显示结果。"}
       onClose={() => { setAction(null); onRecoveryClose?.(); }} onConfirm={async reason => {
         if (locked(action)) throw new Error(String(locked(action)));
@@ -372,6 +405,10 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
           const def = findHighOp(action === "unbind" ? "e5_device_unbind" : "e5_device_force_activate")!;
           path = "/api/admin/platform/audit/operations";
           body = { action: `${LABELS[action]} · ${d.serial}`, obj: String(d.deviceId), beforeValue: e5StateNote(d).label ?? (d.simState ? E5_STATES[d.simState].label : d.rawStatus), afterValue: action === "unbind" ? "已解绑" : "已激活", operator: session.operator || session.username, operatorRole: roleLabel(session.role), type: def.type, amplifies: false, sos: false, roleGate: def.gateLabel, reason: normalized, sourceDomain: "E5", command: def.buildCommand({ deviceId: d.deviceId }), target: def.buildTarget({ deviceId: d.deviceId }) };
+        } else if (action === "restore") {
+          const def = findHighOp("e3_restore")!;
+          path = "/api/admin/platform/audit/operations";
+          body = { action: `${LABELS.restore} · ${d.serial}`, obj: String(d.deviceId), beforeValue: "已回收", afterValue: restoreAfter, operator: session.operator || session.username, operatorRole: roleLabel(session.role), type: def.type, amplifies: !!def.amplifies, sos: false, roleGate: def.gateLabel, reason: normalized, sourceDomain: "E5", command: def.buildCommand({ deviceId: d.deviceId }), target: def.buildTarget({ deviceId: d.deviceId }) };
         } else if (action === "legacy") {
           if (!candidate?.eligible) throw new Error("请重新核对旧任务资格。");
           const fresh = await fetchLegacyUnknownCandidate(d.deviceId);

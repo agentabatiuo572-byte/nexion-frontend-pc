@@ -22,6 +22,7 @@ import { ApprovalFact, h4OpeningReadFailure, h4ReadConflict, H4StaleNote, H4_MIS
 import { H4ConflictCompare, h4ConflictGroups, type H4ConflictGroup } from "./h4-conflict-compare";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
 import { amountDisplay } from "@/lib/format";
+import { permName } from "@/lib/admin/rbac-labels";
 
 /** 每类玩法一句人话：用户做什么、拿到什么（字段见 H4EventRuleService 的规则闭集）。 */
 const PLAY_SENTENCE: Record<string, string> = {
@@ -407,7 +408,7 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
     saveName: opening ? "提交审批后继续" : draftOnly ? "保存草稿后继续" : "保存并立即生效",
     save: after => save(undefined, after),
   } : null);
-  if (!canRead) return <BlockState state="denied" title="没有查看玩法规则的权限" detail="七类玩法需要「活动中心查看」权限。" />;
+  if (!canRead) return <BlockState state="denied" title="没有查看玩法规则的权限" detail={`七类玩法需要「${permName("growth_h4_read")}」权限。`} />;
 
   const ended = (row: EventRuleView) => !!(row.rulesLocked && row.endsAt && Date.parse(row.endsAt) <= Date.now());
   const stateTag = (row: EventRuleView) => ended(row) ? <StatusTag tone="done" explain="开放时间已过：参与条件和时间保持原配置。">已结束</StatusTag>

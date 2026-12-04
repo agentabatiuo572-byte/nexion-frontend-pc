@@ -1,4 +1,5 @@
 "use client";
+import { permName } from "@/lib/admin/rbac-labels";
 import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-command-investigation";
 
 /**
@@ -413,6 +414,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const configBlocked = saved ? j3ErrorText(new Error("J3_ORIGINAL_CONFIG_PENDING"))
     : ctx.contentLoading || ctx.contentError || accountLoading ? j3ErrorText(new Error("J3_LATEST_OVERVIEW_REQUIRED")) : alertUnavailable ? "读不出现在的阈值，修好前不能修改" : undefined;
 
+  const exportEmptyReason = `${WINDOW_TEXT[window]}没有拦截记录，不用导出空报表`;
   const exportDisabledReason = exporting ? undefined
     : retryableReport ? undefined
       : originalReport?.maskingConflict ? "上次导出的文件模式和申请不符，先在页面上方核实后解除"
@@ -420,7 +422,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
           : originalReportRecovery?.expired ? "上次导出已超过 24 小时、结果没确认，请到「操作记录与审批」核对"
             : originalReport ? "导出有一次结果未知，先到页面上方处理"
         : !data || exportMaskingRefreshing || ctx.contentLoading || ctx.contentError ? "数据还没读到，读到后才能导出"
-          : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? `${WINDOW_TEXT[window]}没有拦截记录，不用导出空报表` : undefined;
+          : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? exportEmptyReason : undefined;
 
   const header = (
     <PageHeader pageId="J3" title="篡改防御监控"
@@ -438,14 +440,14 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
         )}
       </>}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时加载，不自动更新。" /></span>}
+        {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} onClick={reload}>刷新</Button>
       </span>}
-      readOnly={!canExport && !canConfigure ? <>你只能查看 <Explain label="只读说明" content="导出报表和修改告警设置各要单独的权限，请联系超级管理员。" /></> : undefined}
+      readOnly={!canExport && !canConfigure ? `你只能查看；修改需要「${permName("emergency_j3_alert_config")}」或「${permName("emergency_j3_export")}」权限`
+        : canExport && exportDisabledReason === exportEmptyReason ? exportEmptyReason : undefined}
       guideExtra={<>
         <p>这个账号：{canExport ? "能导出报表" : "不能导出报表"}，{canConfigure ? "能改告警设置" : "不能改告警设置"}。</p>
-        <p>处理账户：{canFreezeC2 ? "能去账户操作" : "不能去账户操作"}，{canViewK1 ? "能去多账户排查" : "不能去多账户排查"}。</p>
-      </>} />
+        <p>处理账户：{canFreezeC2 ? "能去账户操作" : "不能去账户操作"}，{canViewK1 ? "能去多账户排查" : "不能去多账户排查"}。</p>      </>} />
   );
 
   const command = saved?.command;
