@@ -10,7 +10,7 @@ export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; rea
   WAITING_CONFIG: { label: "等待配置", tone: "warn", reason: "没有可用任务，请去任务池核对。停跑期间不计收益、不补发。" },
   PAUSED: { icon: CirclePause, label: "已暂停", tone: "neutral", reason: "按暂停原因核对；停跑期间不计收益，之后也不补发。" },
   CLOSING: { label: "停用中", tone: "progress", reason: "当前单结束后停用，仍占设备名额，不再接新任务。" },
-  STOPPED: { label: "已停用", tone: "done", reason: "设备已停止。仍归原用户的可以申请强制激活；已回收、退役、退款或赠送撤销的不能。" },
+  STOPPED: { label: "已停用", tone: "done", reason: "设备已停止。仍归原用户的可以申请强制激活，运营在后台回收的可以申请撤销回收；置换回收、退役、退款或赠送撤销的不能。" },
   UNBOUND: { label: "已解绑", tone: "done", reason: "已不归原用户，不能再激活。" },
   ERROR: { label: "出错重试中", tone: "danger", reason: "系统每 30 秒自动重试，原错误和下次重试时间见设备详情。" },
   SIM_OFF: { icon: PowerOff, label: "任务已关闭", tone: "neutral", reason: "任务已关闭，本页只读。" },
@@ -27,6 +27,7 @@ function stoppedNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStat
   if (canActivateE5Device(d)) return { label: "已停用", sub: again, reason: "设备已停用；要再用可以点「激活」，每人最多 6 台，包含手机。" };
   if (canActivateE5Device(d, true)) return { label: "已停用", sub: again, reason: raw === "UNBOUND" ? "早期解绑的设备，仍归原用户；可以申请强制激活，另一位超级管理员批准后生效。" : "设备已停用；要再用可以申请强制激活，另一位超级管理员批准后生效。" };
   if (d.ownershipStatus === "UNBOUND" || d.simState === "UNBOUND" || raw === "UNBOUND") return { label: "已解绑", sub: "不能再激活", reason: E5_STATES.UNBOUND.reason };
+  if (raw === "RECYCLED" && d.ownershipStatus === "OWNED") return { label: "已停用", sub: "已回收，可以撤销回收", reason: "运营在后台回收了这台设备，仍归原用户；回收错了可以申请撤销回收，另一位超级管理员批准后生效。" };
   if (d.ownershipStatus === "RECYCLED" || raw === "RECYCLED") return { label: "已停用", sub: "已回收，不能再激活", reason: "设备已在置换中回收，不能再激活。" };
   if (raw === "RETIRED") return { label: "已停用", sub: "已退役，不能再激活", reason: "设备已退役，不能再激活。" };
   if (d.ownershipStatus === "REFUNDED") return { label: "已停用", sub: "订单已退款，不能再激活", reason: "这台设备的购买订单已退款，不能再激活。" };

@@ -184,6 +184,8 @@ const C1_SESSION_STATUS_FILTERS: ReadonlyArray<readonly [SessionStatusFilter, st
   ["EXPIRED", "已过期"],
 ];
 const FINAL_DEVICE_STATUS = ["RECYCLED", "DEACTIVATED", "INACTIVE", "RETIRED"];
+/** 后台回收的设备仍归原用户，可以到设备运行管理申请撤销回收；置换回收的归属已变，不能撤销。 */
+const restorableDevice = (row: JsonRecord) => asText(row.status, "").toUpperCase() === "RECYCLED" && asText(row.ownershipStatus, "") === "OWNED";
 
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: "正常",
@@ -582,6 +584,7 @@ function recordConclusion(kind: RecordKind, row: JsonRecord): { tone: StateTone;
     : withdrawalTone(row) === "ok" ? { tone: "ok", text: "这笔提现已到账，无需重复放行。" }
     : withdrawalTone(row) === "progress" ? { tone: "progress", text: "这笔提现正在处理中，请到提现审核跟进原单。" } : undefined;
   if (kind === "device") return deviceAbnormal(row) ? { tone: "danger", text: "这台设备有异常，请到设备运行管理核对。" }
+    : restorableDevice(row) ? { tone: "neutral", text: "这台设备已被运营回收，仍归这位用户。回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效。" }
     : FINAL_DEVICE_STATUS.includes(String(row.status).toUpperCase()) ? { tone: "neutral", text: "这台设备已回收或停用，不能再回收或记录置换。" } : undefined;
   if (kind === "order") return orderTone(row) === "danger" ? { tone: "danger", text: "这笔订单付款、开通或拒付有异常，请到订单进度核对。" }
     : orderTone(row) === "ok" ? { tone: "ok", text: "这笔订单已开通，无需重复开通。" } : undefined;
@@ -726,6 +729,7 @@ export default function UserDetailPage() {
   const canCorrectNotificationTime = canReadNotificationEvidence && canWriteC1
     && (session?.role === "superadmin" || !!session?.authorities.includes("platform_a4_write"));
   const canWriteC2 = !supportScope && hasC2Write;
+  const canProposeRestore = !!session?.authorities.includes("device_e5_write") && !!session?.authorities.includes("platform_a2_proposal_create");
   const canReleasePayment = session?.role === "superadmin" || !!session?.authorities.includes("user_c5_payment_password_release");
   const reach = useReach();
   const canReadC2 = reach("/users/actions", "user_c2_read");
@@ -1326,7 +1330,6 @@ export default function UserDetailPage() {
       </Facts>,
       confirmLabel: operation === "replace" ? "确认回收并记录置换，立即生效" : "确认回收，立即生效",
       confirmTone: "danger",
-      irreversible: true,
       statedBrief: { impact: operation === "replace" ? "和设备回收的差别只有一点：多记一张已完成的置换单，留下这次置换的记录。部分设备有任务没结束时系统会拒绝，按提示处理。" : "和回收并记录置换的差别只有一点：不留置换单。部分设备有任务没结束时系统会拒绝，按提示处理。", check: "核对设备编号尾号和用户，理由写清依据或工单号。" },
       run: (reason) => execute({ kind: operation, label: `${operation === "replace" ? "回收并记录置换" : "设备回收"} · ${deviceText}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), deviceId, deviceStatus: asText(device.status) }),
     });
@@ -1734,6 +1737,7 @@ export default function UserDetailPage() {
   // 写了「请到…核对」就要走得到（DT-06、DT-23）：没有那页权限时只留这句话。
   const goTarget = record?.kind === "withdrawal" && current && canReadD2 && withdrawalTone(current) !== "ok" ? { label: "去提现审核 →", pathname: "/finance/withdrawals", query: { group: "all", q: asText(current.withdrawalNo, ""), returnTo: selfHref } }
     : record?.kind === "device" && current && deviceAbnormal(current) && reach("/devices/ops") ? { label: "去设备运行管理 →", pathname: "/devices/ops", query: { returnTo: selfHref } }
+    : record?.kind === "device" && current && restorableDevice(current) && canProposeRestore && reach("/devices/ops") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
     : record?.kind === "order" && current && orderTone(current) === "danger" && reach("/devices/orders") ? { label: "去订单进度 →", pathname: "/devices/orders", query: { returnTo: selfHref } }
     : (record?.kind === "deposit" || record?.kind === "topup") && current && depositTone(current) === "danger" && reach("/finance/recon") ? { label: "去充值与收款对账 →", pathname: "/finance/recon", query: { returnTo: selfHref } }
     : undefined;
@@ -1751,6 +1755,7 @@ export default function UserDetailPage() {
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={amountText(row.dailyUsdt)} sub={amountText(row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
+      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops")) return <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
         <Button size="sm" disabledReason={deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
@@ -2087,7 +2092,7 @@ export default function UserDetailPage() {
         } : undefined}
         footer={currentDevice && currentDeviceWritable
           ? <Decision note={deviceBlock(asNumber(currentDevice.id))}
-              explain="两个操作都让设备回收并离线，不能撤销，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，设备回收不留单。"
+              explain="两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，设备回收不留单。回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效。"
               danger={<Button variant="danger-outline" disabledReason={deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "recycle")}>设备回收</Button>}
               others={<>{goLink}<Button disabledReason={deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
           : canReadNotificationEvidence && Number.isSafeInteger(currentNotificationId) && currentNotificationId > 0

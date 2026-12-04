@@ -1351,7 +1351,7 @@ export const HIGH_OPS: HighOpDef[] = [
   {
     op: "e3_restore",
     domain: "E",
-    action: "恢复设备计息",
+    action: "撤销回收",
     amplifies: true, // 恢复计息放大负债
     type: "fund",
     gateLabel: "门槛者",
