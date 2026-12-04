@@ -1343,19 +1343,19 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           <p>礼包冻结和批次编号这里看不到：审批单到「操作记录与审批」看，钱包和账本到「账本与账单核对」看。</p>
         </>}>
         <Table label="结算记录" className="h8-records">
-          <colgroup><col className="h8-col-no" /><col className="h8-col-user" /><col className="h8-col-user" /><col className="h8-col-legs" /><col className="h8-col-gift" /><col className="h8-col-invite" /><col className="h8-col-time" /><col className="h8-col-batch" /><col className="h8-col-who" /><col className="h8-col-who" /><col className="h8-col-state" /></colgroup>
-          <thead><tr><Th>结算号</Th><Th>新人</Th><Th>邀请人</Th><Th>结算内容</Th><Th align="right">新人礼</Th><Th align="right">邀请奖励</Th><Th>结算时间</Th><Th>这一批</Th><Th>批准人</Th><Th>发起人</Th><Th>状态</Th></tr></thead>
+          <colgroup><col className="h8-col-no" /><col className="h8-col-user" /><col className="h8-col-legs" /><col className="h8-col-gift" /><col className="h8-col-invite" /><col className="h8-col-time" /><col className="h8-col-batch" /><col className="h8-col-who" /><col className="h8-col-who" /><col className="h8-col-state" /></colgroup>
+          <thead><tr><Th>结算号</Th><Th><span className="h8-batch"><span>新人</span><small>邀请人</small></span></Th><Th>结算内容</Th><Th align="right">新人礼</Th><Th align="right">邀请奖励</Th><Th>结算时间</Th><Th>这一批</Th><Th>批准人</Th><Th>发起人</Th><Th>状态</Th></tr></thead>
           <tbody>
             {data.recentSettlements.map((row, index) => (
               <Tr key={row.settlementNo ?? index}>
                 <Td><span className="h8-no" title={row.settlementNo}><span className="h8-no-head">{row.settlementNo?.slice(0, -8) ?? "—"}</span><span className="h8-no-tail">{row.settlementNo?.slice(-8)}</span></span></Td>
-                <Td>{row.invitedUserId ?? "—"}</Td>
-                <Td>{row.inviterUserId ?? "—"}</Td>
+                {/* 新人和邀请人强相关，合成一格两行，给批准人、发起人两列留出完整账号的宽度（ST-03 第 1 条、ST-04）。 */}
+                <Td><span className="h8-batch"><span>{row.invitedUserId ?? "—"}</span><small>{row.inviterUserId ?? "—"}</small></span></Td>
                 <Td>{row.legs === "BOTH" ? "两笔" : row.legs === "NEWCOMER" ? "仅新人礼" : "仅邀请奖励"}</Td>
                 <Td align="right">{row.legs === "INVITER" ? "—" : <span className="h8-pair"><Amount value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span>}</Td>
                 <Td align="right">{row.legs === "NEWCOMER" ? "—" : <Amount value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} />}</Td>
                 <Td><ListTime value={row.createdAt} /></Td>
-                {/* 冻结份数和经办人分两列，各不超过两行（ST-04、DP-13、验收第 8 组）。 */}
+                {/* 冻结份数和批准人、发起人分列，各不超过两行（ST-04、DP-13、验收第 8 组）。 */}
                 <Td>{row.trigger === "AUTO"
                   ? <span className="h8-batch">
                     <span>{row.frozenCount == null ? "冻结份数未记录" : row.frozenCount === 0 ? "没有冻结" : `冻结 ${countText(row.frozenCount)} 份`}</span>
@@ -1372,7 +1372,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 <Td><span className="h8-batch"><StatusTag tone="done" icon={Check}>{row.status === "SETTLED" ? "已结算" : "—"}</StatusTag><small>{row.trigger === "AUTO" ? "自动结算" : "手动结算"}</small></span></Td>
               </Tr>
             ))}
-            {!data.recentSettlements.length && <TableMessage columns={11}>{pending > 0
+            {!data.recentSettlements.length && <TableMessage columns={10}>{pending > 0
               ? !data.enabled ? `还没有结算记录。有 ${countText(pending)} 位等待结算，奖励停用期间不能结算。`
                 : autoOn ? coveragePause ? `还没有结算记录。有 ${countText(pending)} 位等待结算，最近一轮自动结算没发完。` : `还没有结算记录。有 ${countText(pending)} 位等待结算，预计由系统自动结算。`
                 : canSettle ? `还没有结算记录。有 ${countText(pending)} 位等待结算，可以在上面「结算」里提交批量结算审批。`

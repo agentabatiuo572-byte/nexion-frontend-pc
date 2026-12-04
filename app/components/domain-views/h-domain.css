@@ -226,15 +226,15 @@
 
 /* 结算记录 */
 .h8-records { table-layout: fixed; width: 100%; }
-/* 批准人、发起人两列：姓名一行、账号一行，列宽先保证真实管理员姓名和账号各占一行（ST-04、ST-75）；其余短列按量到的最宽内容给。 */
+/* 批准人、发起人两列：姓名一行、账号一行，列宽先保证管理员全名和 32 位登录名各占一行（ST-04、ST-75）；其余短列按量到的最宽内容给，新人和邀请人合成一格两行（ST-03）。 */
 .h8-col-no { width: 13%; }
 .h8-col-user { width: 5.5%; }
 .h8-col-legs { width: 7.5%; }
-.h8-col-gift { width: 7.5%; }
+.h8-col-gift { width: 7%; }
 .h8-col-invite { width: 6%; }
 .h8-col-time { width: 8%; }
 .h8-col-batch { width: 6.5%; }
-.h8-col-who { width: 16.25%; }
+.h8-col-who { width: 19.25%; }
 .h8-col-state { width: 8%; }
 .h8-batch { display: flex; flex-direction: column; min-width: 0; }
 .h8-batch > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
