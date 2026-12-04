@@ -882,7 +882,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
   );
 
   // ── 评分模型 ──
-  const versionWriteBlock = pollWriteBlock ?? (modelDirty ? "有未保存的修改，先保存草稿或放弃修改" : undefined);
+  const versionWriteBlock = pollWriteBlock ?? (modelDirty ? "有未保存的修改，先保存草稿或放弃改动" : undefined);
   const versionCards = (
     <div className="rd-split k4-versions" data-even="">
       <Panel title={`生效中 · v${overview.model.version}`} icon={ShieldCheck} tone="ok" sub={businessZone().label}
@@ -915,7 +915,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
     <div {...tabIds.panel("model")} className="k4-tab">
       {modelDirty && !editorOpen && (
         <Notice tone="warn" title={`有 ${editChanged} 项修改还没保存`}
-          action={<span className="k4-actions"><Button size="sm" onClick={editModel}>继续编辑</Button><Button size="sm" variant="ghost" onClick={() => setModelDraft(editableModel(sourceModel))}>放弃修改</Button></span>}>
+          action={<span className="k4-actions"><Button size="sm" onClick={editModel}>继续编辑</Button><Button size="sm" onClick={() => setModelDraft(editableModel(sourceModel))}>放弃改动</Button></span>}>
           修改只在这个页面里，刷新或离开就没了；保存草稿后才能发布或恢复旧版本。
         </Notice>
       )}
@@ -983,7 +983,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
       title="编辑评分规则草稿" sub={overview.draft ? `基于草稿 v${overview.draft.version}` : `基于生效 v${overview.model.version}`}
       explain="修改只在这个页面里，保存后成为草稿，线上评分不变；关掉抽屉修改还在，页面上会提示。"
       footer={<Decision note={issueCount > 0 ? `有 ${issueCount} 处要改正` : modelDirty ? `改了 ${editChanged} 项` : undefined}
-        others={<Button variant="ghost" disabledReason={modelDirty ? undefined : "没有改动"} onClick={() => setModelDraft(editableModel(sourceModel))}>放弃修改</Button>}
+        others={<Button disabledReason={modelDirty ? undefined : "没有改动"} onClick={() => setModelDraft(editableModel(sourceModel))}>放弃改动</Button>}
         primary={<Button variant="primary" disabledReason={pendingModel && pendingModel.fingerprint !== "model-draft" ? "这个对象有结果未知的原操作，先在页面上方读取当前值核对，或按原操作重试" : !pendingModel && pollWriteBlock ? pollWriteBlock : issueCount > 0 ? "先改正标出的项" : !modelDirty && !pendingModel ? "没有改动" : undefined} onClick={saveModel}>保存草稿</Button>} />}>
       <section className="k4-edit-section" aria-labelledby="k4-edit-weights">
         <h3 id="k4-edit-weights" className="k4-edit-title">五维权重 <span className={issues.weightTotal ? "k4-sum" : "k4-sum k4-quiet"} data-bad={issues.weightTotal ? "" : undefined}>合计 {weightTotal}%</span></h3>
