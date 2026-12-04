@@ -1523,7 +1523,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           blockedReason: note,
           effect: undefined,
           completionCopy: undefined,
-          statedBrief: { impact: "这次没有动钱，下面是读回的最新情况。", check: "按最新状态和说明重新判断。" },
+          statedBrief: { impact: "下面是读回的最新情况。", check: "按最新状态和说明重新判断。" },
           facts: <Facts>
             <Fact k="状态">{stateChanged ? <Change from={withdrawalLabel(row)} to={state} settled /> : state}</Fact>
             <Fact k="提现单"><span data-mono>{current.withdrawalNo}</span></Fact>
