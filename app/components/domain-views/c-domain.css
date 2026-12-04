@@ -183,6 +183,7 @@
 .c6-pending-name { min-width: 0; font-weight: var(--rd-weight-medium); color: var(--rd-text); overflow-wrap: anywhere; }
 .c6-pending-time, .c6-pending-zone { font-size: var(--rd-text-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c6-pending-zone { margin: var(--rd-space-2) 0 0; }
+.c6-pending-more { grid-column: 1 / -1; min-width: 0; margin: 0; color: var(--rd-text-2); }  /* 过期去处和技术信息占满这一条的整行（OP-153、OP-154） */
 .c6-pending-actions { display: inline-flex; gap: var(--rd-space-2); justify-content: flex-end; }
 .c6-main .rd-panel:not([data-flush]) > :not(.rd-panel-head) + :not(.rd-panel-head) { margin-top: var(--rd-space-4); }
 /* 两级锁定的分界轴：和卡同宽，到 560 为止 */

@@ -25,6 +25,7 @@ import {
   type UserRegistrationRiskOverview,
   type UserRegistrationRiskParam,
 } from "@/lib/admin/user360-client";
+import { TechInfo } from "../recovery-panel";
 import type { CCtx } from "./types";
 
 const OPERATOR = currentAdminOperator;
@@ -146,6 +147,7 @@ function staleText(failure: unknown) {
   return <><b>{conflict ? "刚被别人改过，这次没有保存，最新的规则也没读到。" : "这次没有保存，最新的规则也没读到。"}</b>{!conflict && <><br />{rejectionText(failure)}</>}<br />关掉这个框，在页面上重新加载后再打开。</>;
 }
 const STALE_TOAST = "最新的规则没读到，现在不能提交。关掉这个框，重新加载后再打开。";
+const C6_EXPIRED_AUDIT = "已超过 24 小时，不能再重试，请到「操作记录与审批」核对。";
 const C6_EXPIRED_TEXT = "原请求已超过 24 小时或没有保存完整，不能再重试；只能读取当前规则，再到「操作记录与审批」核对原操作。";
 
 export function C6Regrisk({ ctx }: { ctx: CCtx }) {
@@ -313,7 +315,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     <PageHeader
       pageId="C6"
       title="注册与登录风险"
-      summary="看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。"
+      summary={overview?.inviteCodeRequired !== undefined ? "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。" : "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。"}
       meta={readAt && overview ? `加载于 ${businessClock(readAt)}（${businessZone().label}）` : undefined}
       readOnly={canWrite ? undefined : "你只有查看权限，本页的设置不能修改"}
       actions={<Button icon={<RefreshCw size={14} />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>}
@@ -339,8 +341,10 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
                   : <StatusTag tone="warn" icon={CircleHelp}>结果未知</StatusTag>}</span>
               <span className="c6-pending-actions">
                 <Button size="sm" loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>读取当前规则</Button>
-                {complete && !expired && <Button size="sm" variant="primary" disabledReason={busy ? "正在提交，请稍候" : !canRetry ? "你没有修改权限，只能读取当前规则核对" : undefined} onClick={() => void perform(record)}>按原操作重试</Button>}
+                {complete && !expired && canRetry && <Button size="sm" variant="primary" disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void perform(record)}>按原操作重试</Button>}
               </span>
+              {(!complete || expired) && <p className="c6-pending-more">{C6_EXPIRED_AUDIT}</p>}
+              <div className="c6-pending-more"><TechInfo commandKey={record.commandKey} /></div>
             </li>
           );
         })}
@@ -664,6 +668,9 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     const noChange = basis.inviteCodeRequired === next;
     const blockedReason = after && !after.latest ? STALE_TOAST
       : noChange ? "最新设置已是这个状态，无需提交。" : undefined;
+    const unknownText = "结果未知，原请求已保留。可以按原操作重试，或关闭确认框后读取当前规则核对。";
+    // 版本冲突和结果未知要人注意，不是失败：用橙黄写在框里（VS-107）。确认框的错误提示固定红色，这一项改由 content 画。
+    const warnText = () => original.getPendingReason() !== undefined ? unknownText : conflict ? rejection : undefined;
     const rejection = after ? conflict
       ? after.latest ? `刚被别人改过，这次没有保存。已重新读取最新规则。${blockedReason ?? "请重新填写理由后再确认。"}`
         : "刚被别人改过，这次没有保存，最新的规则也没读到。"
@@ -682,10 +689,9 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
             : !canSubmit(target) ? "你没有修改权限，只能读取当前规则核对" : undefined,
         };
       },
+      // 有橙黄提示时给空串，框里不再画同一句红色提示。
       get initialError() {
-        return original.getPendingReason() !== undefined
-          ? "结果未知，原请求已保留。可以按原操作重试，或关闭确认框后读取当前规则核对。"
-          : rejection;
+        return warnText() !== undefined ? "" : rejection;
       },
       action,
       title: `${label}「注册必须填写邀请码」`,
@@ -695,7 +701,10 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         impact,
         check: "打开后如果已被别人改过，这次不会保存。",
       },
-      content: (
+      get content() {
+        const warn = warnText();
+        return <>
+        {warn && <div className="rd-confirm-alert" role="alert"><Notice tone="warn">{warn}</Notice></div>}
         <Facts>
           <Fact k="开关">
             <Change from={basis.inviteCodeRequired ? "开" : "关"} to={next ? "开" : "关"} />
@@ -703,10 +712,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
               ? "App 注册页提示「没有邀请码？请向邀请你的人获取」，没填邀请码不能继续；新用户用第三方账号注册也需要邀请码。"
               : "App 注册页的邀请码框为选填，新用户用第三方账号注册也不需要邀请码。"} />
           </Fact>
-          <Fact k="生效">新注册立即按新设置检查；App 注册页下次打开时显示新状态</Fact>
+          <Fact k="生效">新注册立即按新设置检查；App 和 H5 注册页下次打开时显示新状态</Fact>
           <Fact k="已注册用户">不受影响</Fact>
         </Facts>
-      ),
+        </>;
+      },
       reason: true,
       reasonPlaceholder: "写清调整原因和依据",
       okLabel: `确认${label}`,
@@ -769,7 +779,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
               name="注册必须填写邀请码"
               what="开启时，新用户填有效邀请码才能注册"
               where="App 和 H5 注册页：邀请码框写「输入邀请码」，下方提示「没有邀请码？请向邀请你的人获取」；新用户用第三方账号注册也需要邀请码"
-              when="保存后新注册立即按新设置检查；App 注册页下次打开时显示新状态"
+              when="新注册立即按新设置检查；App 和 H5 注册页下次打开时显示新状态"
               effect="关闭后不填邀请码也能注册，这样注册的账号没有邀请人；已注册用户不受影响"
               value={<StatusTag tone={overview.inviteCodeRequired ? "ok" : "neutral"}>{overview.inviteCodeRequired ? "开" : "关"}</StatusTag>}
               action={canWriteInviteCode
