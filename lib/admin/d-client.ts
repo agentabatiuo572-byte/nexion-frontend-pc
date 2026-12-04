@@ -1330,9 +1330,7 @@ function d1Array(value: unknown, field: string): unknown[] {
 
 function d2Number(value: unknown, field: string): number {
   const parsed = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
-  if (!Number.isFinite(parsed)) {
-    throw new Error(formatAdminApiError("D2_RESPONSE_INVALID", `D2_RESPONSE_INVALID:${field}`));
-  }
+  if (!Number.isFinite(parsed)) d2Invalid(field);
   return parsed;
 }
 
@@ -1343,13 +1341,14 @@ function d2NullableNumber(value: unknown, field = "riskScore"): number | null {
 function d2RoutingPriority(value: unknown): D2Withdrawal["routingPriority"] {
   const priority = String(value ?? "").trim().toUpperCase();
   if (!["ESCALATED", "HIGH", "NORMAL", "LOW", "UNAVAILABLE"].includes(priority)) {
-    throw new Error(formatAdminApiError("D2_RESPONSE_INVALID", "D2_RESPONSE_INVALID:routingPriority"));
+    d2Invalid("routingPriority");
   }
   return priority as D2Withdrawal["routingPriority"];
 }
 
 function d2Invalid(field: string): never {
-  throw new Error(formatAdminApiError("D2_RESPONSE_INVALID", `D2_RESPONSE_INVALID:${field}`));
+  const backendMessage = "D2_RESPONSE_INVALID";
+  throw Object.assign(new Error(formatAdminApiError(backendMessage, `${backendMessage}:${field}`)), { backendMessage });
 }
 
 function d2Object(value: unknown, field: string): Record<string, unknown> {

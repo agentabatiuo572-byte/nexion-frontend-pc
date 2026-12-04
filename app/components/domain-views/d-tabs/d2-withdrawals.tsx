@@ -1593,7 +1593,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     };
   };
 
-  const openDetail = async (row: D2Withdrawal) => {
+  const openDetail = async (row: D2Withdrawal, alreadyRead = false) => {
     const seq = ++detailRequestSeq.current;
     setDetail(row);
     setBankDetail(null);
@@ -1602,7 +1602,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setDetailLoading(true);
     setDetailError("");
     try {
-      const latest = await fetchD2WithdrawalDetail(row.withdrawalNo);
+      const latest = alreadyRead ? row : await fetchD2WithdrawalDetail(row.withdrawalNo);
       if (seq !== detailRequestSeq.current) return null;
       setDetail(latest);
       // 主单回读用于冲突确认。渠道读失败时保留主单，沿用渠道区的不可用状态。
@@ -1910,7 +1910,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           const latest = await fetchD2WithdrawalDetail(record.nos[0]).catch(() => null);
           if (latest?.withdrawalNo !== record.nos[0] || isCloseAction(record.action) && latest.status !== "REFUNDED") {
             setInvestigationResults(current => ({ ...current, [record.commandKey]: { receipt } }));
-            return receipt;
+            return { cleared: false, latest: latest?.withdrawalNo === record.nos[0] ? latest : null };
           }
         }
         if (failed && receipt.originalStatus !== "CONFIRMED_REJECTED") failedReviewDrafts.current.set(record.fingerprint, record);
@@ -1920,12 +1920,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         setSettled(current => [...current.filter(item => item.key !== record.commandKey), { key: record.commandKey, label: record.label, status, ...(receipt.batch ? { batch: receipt.batch } : {}) }]);
         if (record.kind === "batch" && receipt.batch && record.action) setSettledBatches(current => ({ ...current, [record.commandKey]: record.action as D2BatchAction }));
         await Promise.all([refresh(), detailRef.current && record.nos.includes(detailRef.current.withdrawalNo) ? reopenDetail() : null]);
-      } else {
-        setInvestigationResults(current => ({
-          ...current, [record.commandKey]: { receipt, replayAuthorized: allowReplay && receipt === null },
-        }));
+        return { cleared: true };
       }
-      return receipt;
+      setInvestigationResults(current => ({
+        ...current, [record.commandKey]: { receipt, replayAuthorized: allowReplay && receipt === null },
+      }));
+      return { cleared: false };
     } catch (cause) {
       const error = displayAdminError(cause);
       // 结案失败由结案框自己说，不覆盖这一行上次查询的结果。
@@ -2006,11 +2006,17 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   /** 读回这笔单，只给现在的事实。状态变了可能是别人改的，不能当成原命令的回执，待确认和原命令都保留（OP-93、OP-95）。 */
   const verifyPending = async (record: D2PendingCommand, show = false) => {
-    try {
-      const receipt = await checkInvestigation(record);
-      if (fundCommandSettled(receipt) || record.kind === "review" && ["FAILED", "REJECTED"].includes(fundCommandResult(receipt))) return;
-    } catch { /* 查询失败、没查到都显示在这条记录的查询结果里。 */ }
     const [no] = record.nos;
+    // 查询失败和查无都已记在这条记录上，仍可读回当前状态。
+    const result = await checkInvestigation(record).catch(() => undefined);
+    if (result?.cleared) return;
+    if (result?.latest !== undefined) {
+      const latest = result.latest;
+      const drawerRefresh = detailRef.current?.withdrawalNo === no
+        && (latest ? openDetail(latest, true) : reopenDetail());
+      await Promise.all([refresh(), drawerRefresh]);
+      return;
+    }
     const latest = await fetchD2WithdrawalDetail(no).catch(() => null);
     if (!latest) { notePending(record, "这笔提现现在的状态暂时读不到。"); return; }
     const from = record.fromStatus ? `，发出时是「${statusLabel(record.fromStatus)}」` : "";

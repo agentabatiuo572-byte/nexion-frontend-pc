@@ -4175,6 +4175,7 @@ const ADMIN_READ_ERROR_MESSAGES: Record<string, string> = {
   CONTENT_ROUTE_NOT_FOUND: "这个入口暂时读不到内容，请联系值班人员。",
   CONTENT_BACKEND_UNAVAILABLE: SERVICE_DOWN_READ,
   PLATFORM_BACKEND_TIMEOUT: SERVICE_DOWN_READ,
+  D2_RESPONSE_INVALID: "收到的数据不完整，已停止显示。",
   H3_RESPONSE_INVALID: "用户任务数据格式不对，没读到，请重试。",
   H4_RESPONSE_INVALID: "收到的活动数据不完整，已停止显示。请重试。",
   G7_RESPONSE_INVALID: "收到的锁定计划数据不完整，已停止显示。请重试。",
@@ -4211,6 +4212,9 @@ export function supportContractReadError(error: unknown): string | undefined {
 export function displayAdminReadError(error: unknown): string {
   if (error instanceof Error && error.name === "A2ProposalReceiptIncompleteError") {
     return "审批记录没读全，请稍后再查。";
+  }
+  if (error instanceof Error && "backendMessage" in error && error.backendMessage === "D2_RESPONSE_INVALID") {
+    return ADMIN_READ_ERROR_MESSAGES.D2_RESPONSE_INVALID;
   }
   const shown = displayAdminError(error);
   const readMessage = READ_ERRORS_BY_WRITE_MESSAGE.get(shown);
