@@ -613,7 +613,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
   );
   const staleNotice = stale && <Notice tone="warn" title={`没有保存：「${stale.name}」已被别人改过`}
     action={<Button size="sm" variant="ghost" onClick={() => setStale(null)}>知道了</Button>}>
-    {`你打开时是 ${shownReward(stale.before)}，要改成 ${shownReward(stale.after)}。${stale.reopened ? "已读到最新值，确认框带着你填的内容重新打开了，理由要重填。" : loading ? "正在读取最新值。" : error || !model ? "最新值没读到，请点「刷新」重新读取。" : "页面已换成最新值；还要改请重新点「调整」核对。"}`}
+    {`你打开时是 ${shownReward(stale.before)}，要改成 ${shownReward(stale.after)}。${stale.reopened ? "已读到最新值，确认框带着你填的内容重新打开了，理由要重填。" : loading ? "正在读取最新值。" : error || !model ? "最新值没读到，请点「刷新」。" : "页面已换成最新值；还要改请重新点「调整」核对。"}`}
   </Notice>;
 
   const header = (

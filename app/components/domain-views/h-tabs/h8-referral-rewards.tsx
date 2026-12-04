@@ -127,7 +127,7 @@ function settlementSettingsBlock(snapshot: H8RewardSnapshot, value?: H8Settlemen
 
 function eligibilityView(snapshot: H8RewardSnapshot, value: H8SettlementEligibility) {
   const settingsBlock = settlementSettingsBlock(snapshot, value);
-  if (settingsBlock) return { tone: "warn" as const, tag: "不能结", text: settingsBlock, outcome: "重新读取设置后再确认" };
+  if (settingsBlock) return { tone: "warn" as const, tag: "不能结", text: settingsBlock, outcome: "刷新设置后再确认" };
   const reason = value.releasePossible ? "ALREADY_SETTLED_GIFT_RELEASABLE" : value.reason;
   const known = ELIGIBILITY_REASON[reason] ?? { tone: "neutral" as const, tag: "没认出", text: "系统给的原因这页认不出" };
   const text = reason === "REGISTERED_BEFORE_EFFECTIVE_AT" && value.registeredAt === null ? "注册时间没有记录" : known.text;

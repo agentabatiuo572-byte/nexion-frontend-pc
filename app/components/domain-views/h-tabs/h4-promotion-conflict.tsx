@@ -195,7 +195,7 @@ export function PromotionRecheck({ facts, changes, opened, latest, catalog, acti
     return { key: String(change.field), label: promotionDraftLabel(change.field), before: <Value value={before}/>, after: <Value value={after}/> };
   });
   const rows = [...facts.map(f => ({ key: f.label, ...f })), ...content];
-  const title = blocked ? `现在不能${actionLabel}` : !rows.length ? "已重新读取，影响这一步的内容都没变" : emphasize && content.length ? `你要${actionLabel}的内容变了` : "你打开后，活动有变化";
+  const title = blocked ? `现在不能${actionLabel}` : !rows.length ? "已刷新，影响这一步的内容都没变" : emphasize && content.length ? `你要${actionLabel}的内容变了` : "你打开后，活动有变化";
   return <Notice tone={blocked || rows.length ? "warn" : "neutral"} title={title}>
     <div className="h4-compare">
       {blocked && <p className="h4-compare-lede">{blocked}关掉这个框，回到活动看最新情况。</p>}

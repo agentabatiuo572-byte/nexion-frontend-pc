@@ -178,7 +178,7 @@ export async function promotionVersions(activityId:string):Promise<VersionPage> 
     const page:VersionPage=await promotionRead<VersionPage>(`/promotions/${encodeURIComponent(activityId)}/versions`,{limit:100,cursor});
     items.push(...page.items);
     if(!page.hasMore)return {items,nextCursor:null,hasMore:false};
-    if(!page.nextCursor||seen.has(page.nextCursor))throw new PromotionApiError('历史版本读取未完成，请重新读取。');
+    if(!page.nextCursor||seen.has(page.nextCursor))throw new PromotionApiError('历史版本读取未完成，请重试。');
     cursor=page.nextCursor;seen.add(page.nextCursor);
   }
 }
@@ -221,7 +221,7 @@ export async function promotionCommand(intent: PromotionCommandIntent, retry = f
   }
 }
 export async function recoverPromotionCommand(record: PendingPromotion): Promise<CommandReceipt> {
-  if (!pendingPromotionCommands().some(r => r.commandKey === record.commandKey)) throw new PromotionApiError('原操作已处理，请关闭后重新读取。');
+  if (!pendingPromotionCommands().some(r => r.commandKey === record.commandKey)) throw new PromotionApiError('原操作已处理，请关闭后刷新。');
   const result = await promotionRead<CommandReceipt>(`/promotion-commands/${encodeURIComponent(record.commandKey)}`,{operation:record.operation,targetId:record.targetId});
   requireMatchingReceipt(result, record, record.commandKey);
   if (result.status === 'SUCCEEDED') completeH4Uploads(record, result);
