@@ -108,8 +108,9 @@ function closedChannelRefusal(error: DRequestError) {
   const code = error.reasonCode;
   const known = code && Object.hasOwn(CLOSED_CHANNEL_REFUSALS, code) ? CLOSED_CHANNEL_REFUSALS[code] : undefined;
   // The shared cash-customer lock can return a business 409 without a machine-readable reason.
-  // 框里的影响句已经写了「提现仍为已退款，资金不变」，这里只写原因和下一步（DT-12）。
-  return known ?? (error.status === 409 || error.code === 409 ? `${displayAdminError(error).replace(/[。.]$/, "")}。请到打款方核对原单。` : undefined);
+  // 按已结束的语境说：原退款不变，再写原因和下一步（R02）。
+  const cause = known ?? (error.status === 409 || error.code === 409 ? `${displayAdminError(error).replace(/[。.]$/, "")}。请到打款方核对原单。` : undefined);
+  return cause ? `这笔已结束，退款不受影响。${cause}` : undefined;
 }
 
 const d2AuditHref = (withdrawalNo?: string) =>
@@ -1620,7 +1621,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       );
       if (current && (stateChanged || actionsChanged)) {
         const state = withdrawalLabel(current);
-        const note = `这笔现在是「${state}」，${actionLabel(action)}没有执行。关闭这个框后，按最新状态处理。`;
+        // 两句各占一行：状态名和动作名长短不一，连写时第二行会剩两三个字（孤行）。
+        const note = <>这笔现在是「{state}」，{actionLabel(action)}没有执行。<br />关闭后按最新状态处理。</>;
         const latestBlock = current.actionBlockedReason ? blockedReasonText(current, current.actionBlockedReason) : undefined;
         // 冲突后框里只留读回的最新情况：不写生效标签和打开时的影响，事实栏先写状态变化（OP-97、VS-102、DT-12）。
         openActionConfirm({
@@ -2391,9 +2393,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const cregisRecovery = shown && cregisDetail && canCheckCregisPayout(shown, cregisDetail)
     && hasAuthority("finance_d2_read") && hasAuthority("finance_d2_withdrawal_approve");
   const lateCheck = shown ? closedChannelChecks[shown.withdrawalNo] : undefined;
-  // 查完原单后重读失败：查询已经做完，只是没读到，不说「操作未完成」（OP-87）。
-  const channelReadFailure = shown && channelError && <BlockState state="error" title="打款信息加载失败"
-    detail={lateCheck?.channel && "error" in lateCheck.channel ? "打款信息没读到，点「重试」再读一次。" : channelError}
+  const channelReadFailure = shown && channelError && <BlockState state="error" title="打款信息加载失败" detail={channelError}
     onRetry={() => void (lateCheck?.channel && "error" in lateCheck.channel ? readClosedCheck(lateCheck.receipt, "channel") : reloadChannel(shown))} />;
   const channelReadState = channelReadFailure || (detailError && lateCheck?.channel !== null
     ? <p className="rd-note">详情没读到，打款信息还没读取。</p>
