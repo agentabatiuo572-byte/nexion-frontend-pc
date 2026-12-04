@@ -13,8 +13,8 @@
 .b1-page .b1-trend-msg { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .b1-page .b1-trend-msg[data-tone="warn"] { color: var(--rd-warn); }
 
-/* 资金进出：值在右，第二行小字是对比的原值 */
-.b1-page .b1-kv-value { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; }
+/* 资金进出：值紧跟名称（KeyValues），第二行小字是对比的原值，两行左边一条线 */
+.b1-page .b1-kv-value { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; font-variant-numeric: tabular-nums; }
 .b1-page .b1-kv-value small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
 
 /* 九类表：类型列吃剩下的宽，金额和占比贴右 */
