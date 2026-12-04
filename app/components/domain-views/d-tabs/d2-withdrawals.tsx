@@ -1019,7 +1019,7 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
   return (
     <Facts>
       <Fact k={close ? "已退回金额" : "退回金额"} lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
-      <Fact k={close ? "已退回的 UVT 抵扣" : "退回的 UVT 抵扣"}>{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
+      <Fact k={close ? "已退回 UVT 抵扣" : "退回的 UVT 抵扣"}>{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
       <Fact k="钱的去向">{close ? "已在用户余额里，这次不动钱"
         : row.userStatus.toUpperCase() === "ACTIVE" ? "退回用户余额" : `退回用户余额；账户${userStatusLabel(row.userStatus)}，钱留在余额里随账户处置`}</Fact>
       <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
@@ -2007,7 +2007,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [needRole] = shown ? actionCandidates(shown, cregisDetail) : [];
   const [needClose] = shown ? closeCandidates(shown) : [];
   const roleNote = !shown ? undefined : needRole ? `${actionLabel(needRole)}这笔需要${needRole === "APPROVE" ? approvalRole(shown) : ACTION_ROLE[needRole]}`
-    : needClose ? `${CLOSE_LABEL[needClose]}这笔需要${CLOSE_ROLE[needClose]}` : undefined;
+    : needClose ? `${needClose === "CLOSE" ? "结束" : "退款并结束"}这笔需要${CLOSE_ROLE[needClose]}` : undefined;
   // 没有按钮时底部写为什么。后端给了 allowedActions（B233）时：原因码写在判断要点，这里只指过去；候选都因没权限被滤掉才写没有权限；本来没有候选的照旧。
   const idleNote = !shown || detailActions.length || detailCloseActions.length || bankRecovery || cregisRecovery ? undefined
     : b233Actions && blockText ? "这里现在没有能用的操作，原因见判断要点。"
