@@ -2536,7 +2536,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
               <Button size="sm" variant="ghost" aria-label="选择图片" icon={<ImageIcon size={14} />} title={attachmentPolicyError || (!attachmentPolicy ? "正在加载图片规则…" : !attachmentPolicy.available ? supportAttachmentUnavailableText(attachmentPolicy.unavailableReason) : "发送图片")} disabled={!writable || busy || Boolean(pending || firstPending) || !selected || !attachmentPolicy?.available} onClick={() => fileInputRef.current?.click()}>图片</Button>
               {replyCustomerId && closedCandidateRows.length > 0 && displayedIntent !== "MAINTENANCE" && !closedCandidateError && !closedCandidateMissing.length && <Explain label="这条回复会处理哪些消息" content="服务回复会同步处理这位客户此前的待回复消息。" />}
             </div>
-            {(strongShown || maintenanceShown || handledCheck) && <div className="m3s-flags" role="group" aria-label="本条消息的发送选项">
+            {(strongShown || maintenanceShown || handledCheck) && <div className="m3s-flags">
               {strongShown && <Check label="本条设为强提醒" explain={STRONG_REMINDER_HELP} help={contentChoice ? STRONG_REMINDER_BLOCKED : undefined} checked={strongReminder.chosen && !contentChoice} disabled={!writable && !requestedCustomerId || busy || Boolean(contentChoice)} onChange={event => { const chosen = event.target.checked; setStrongReminder(state => ({ ...state, chosen })); }} />}
               {maintenanceShown && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
               {handledCheck && <div className="m3s-flag-line">{handledCheck}</div>}
