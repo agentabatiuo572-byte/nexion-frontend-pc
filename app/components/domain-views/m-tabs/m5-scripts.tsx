@@ -283,6 +283,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const isSuperAdmin = currentRoleKey === "superadmin" || currentRoleKey === "super";
   const hasM1ReadAuthority = isSuperAdmin || Boolean(authorities?.includes("service_m1_read"));
   const agentsListed = pget("I.support.agentsAvailable") === "1" && !rosterError;
+  const overviewStatus = pget("I.support.agentsError");
+  const overviewFailure = rosterError || (!agentsListed && overviewStatus && overviewStatus !== "none"
+    ? displayAdminReadError(new Error(overviewStatus === "malformed" ? "M1_SUPPORT_AGENT_OVERVIEW_MALFORMED"
+      : overviewStatus === "permission" ? "ACCESS_DENIED" : overviewStatus === "auth" ? "AUTH_REQUIRED" : "SERVICE_UNAVAILABLE"))
+    : "");
   const rosterFailure = agentPageError || (agentPageData && agentsListed && conflictingRosterPage(agentPageData, supportAgents)
     ? displayAdminReadError(new Error("M1_SUPPORT_AGENT_PAGE_MALFORMED")) : "");
   const agentPageAvailable = Boolean(agentPageData) && !rosterFailure && hasM1ReadAuthority;
@@ -804,7 +809,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     ? <BlockState state="denied" title="当前账号没有客服名册权限" detail="话术与模板照常能维护。" />
     : <>
       {scopeError && <Notice tone="warn" action={<Button size="sm" onClick={() => void readScope()}>重试核对</Button>}>客服查看范围暂时没读到，管理入口先不显示。{scopeError}</Notice>}
-      {rosterError && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{rosterError}</Notice>}
+      {overviewFailure && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{overviewFailure}</Notice>}
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
       <Panel flush icon={Headset} tone="role-3" title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
         explain="列出你能管的客服，每页 5 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。">
