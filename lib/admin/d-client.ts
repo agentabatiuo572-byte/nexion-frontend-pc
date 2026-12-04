@@ -727,11 +727,13 @@ export function d1PendingObjectReason(path: string, body?: Record<string, unknow
   const serialized = body ? JSON.stringify(body) : "";
   const object = d1CommandObject(path, serialized, related);
   const blockedBy = new Set([object]);
+  const observationProposal = path.startsWith("/cregis/review-cases?") && new URLSearchParams(path.split("?")[1]).has("observationId");
   if (autoPolicy && (body?.action === "PROPOSE" || body?.action === "APPROVE")) blockedBy.add(`${object}|PAUSE`);
   // Older records can identify only the original collection or proposal path.
   if (related) blockedBy.add(d1CommandObject(path, serialized));
   return pendingMutations.list().some(value => isD1Write(value.base, value.path) && !D1_CREGIS_SWITCH_PATH.test(value.path)
-    && blockedBy.has(d1CommandObject(value.path, value.body, value.relatedObject))) ? D1_PENDING_OBJECT_TEXT : undefined;
+    && ((observationProposal && value.path === path)
+      || blockedBy.has(d1CommandObject(value.path, value.body, value.relatedObject)))) ? D1_PENDING_OBJECT_TEXT : undefined;
 }
 
 export interface D1PendingTopupCommand extends FundCommandRecord {
@@ -782,7 +784,10 @@ function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1R
   if (code === 403 && message === "CREGIS_REVIEW_MAKER_FINANCE_REQUIRED") return true;
   return code === 409 && (message === "CREGIS_REVIEW_EVIDENCE_CHANGED" || message === "CREGIS_REVIEW_EVENT_CHANGED"
     || message === "CREGIS_EXCEPTION_SOURCE_OCCUPIED" || message === "CREGIS_LOW_AMOUNT_REVIEW_INELIGIBLE" || message === "OBJECT_LOCKED_BY_A2"
-    || (operation === "review-propose" ? message === "CREGIS_REVIEW_CASE_EXISTS" : message === "CREGIS_REVIEW_VERSION_CHANGED"));
+    || (operation === "review-propose" ? ["CREGIS_REVIEW_CASE_EXISTS", "CREGIS_REVIEW_PRECISION_UNAVAILABLE",
+        "CREGIS_REVIEW_PROVIDER_MISMATCH", "CREGIS_REVIEW_CHAIN_MISMATCH", "CREGIS_REVIEW_OWNER_MISMATCH",
+        "CREGIS_REVIEW_CHAIN_NOT_FINAL", "CREGIS_TOPUP_PRINCIPAL_REQUIRES_EXCEPTION"].includes(message)
+      : message === "CREGIS_REVIEW_VERSION_CHANGED"));
 }
 
 function hasD1ReviewRequestBody(record: PersistedPendingMutation): boolean {
