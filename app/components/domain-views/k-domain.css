@@ -257,9 +257,8 @@
 /* 最近一次模拟：左边批次事实（名称和值同一行、值紧跟名称），右边裁决分布；窄于 900 上下排（F12） */
 .k3-simulation { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: var(--rd-space-4) var(--rd-space-8); align-items: start; }
 @container (max-width: 760px) { .k3-simulation > * { grid-column: 1 / -1; } }
-.k3-simulation-facts .rd-kv-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; min-height: 32px; padding: 2px 0; }
-.k3-simulation-facts .rd-kv dt { max-width: none; }
-.k3-simulation-facts .rd-kv-row dd { text-align: left; }
+.k3-simulation-facts .rd-kv { --rd-kv-name-max: 112px; }
+.k3-simulation-facts .rd-kv-row { min-height: 32px; padding: 2px 0; }
 .k3-simulation-dist { display: grid; gap: var(--rd-space-3); min-width: 0; padding-top: 6px; }
 .k3-simulation-title { display: flex; align-items: center; gap: 4px; margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-text); }
 .k3-editor-content, .k3-editor-fields { display: grid; gap: 20px; min-width: 0; }

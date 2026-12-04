@@ -668,7 +668,6 @@
 .rd-drawer[data-e5-detail] .e5-income, .rd-drawer[data-e5-detail] .e5-income-range { align-items: flex-start; justify-content: flex-start; }
 .rd-drawer[data-e5-detail] .e5-amount { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); }
 .rd-drawer[data-e5-detail] .e5-amount .rd-muted { font-size: var(--rd-text-body); font-weight: 400; }
-.rd-drawer[data-e5-detail] .rd-point { grid-template-columns: 112px minmax(0, 1fr); }
 .rd-drawer[data-e5-detail] .e5-income-range { flex-direction: column; }
 .e5-status-detail { color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); }
 .e5-status-detail p { margin: 0; }

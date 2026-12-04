@@ -115,9 +115,7 @@ span.m1-tile-value{cursor:default}
 .m1-info-groups{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:16px}
 .m1-info-group{display:grid;gap:8px;align-content:start;min-width:0}
 .m1-info-group h4{margin:0;font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);font-weight:400;color:var(--rd-text-3)}
-.m1-info-group .rd-facts{grid-template-columns:max-content minmax(0,1fr);column-gap:8px}
 .m1-info-group .rd-fact dd{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.m1-info-group .rd-facts>.rd-fact{grid-column:1/-1;grid-template-columns:subgrid}
 /* 支付安全子页的底栏挂点：只放「解除锁定」，靠右。 */
 .m1-pay-foot{display:flex;justify-content:flex-end;width:100%}
 /* 「我的客户」资料抽屉的资金视图（boards 03a、03b、03c、10）。抽屉 540 宽，只写这一块自己的排法，颜色和字号走 rd 令牌。 */

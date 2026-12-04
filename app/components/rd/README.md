@@ -53,7 +53,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 | 可输可选：边打字边从服务端候选里选一项（选账户、选用户） | `SearchSelect`；交互照 Ant Design AutoComplete、Select showSearch：点框、打字或按 ↓ 展开（聚焦本身不展开），第一项默认高亮，方向键移动（到头绕回，高亮项滚进可视区）、Enter 选中、Esc 收起，Tab 和点外面收起，鼠标移到哪项高亮哪项，输入法组合中按键不动候选；查询、防抖、丢弃过期结果由页面做，远程搜索传 `optionsFor`（这组候选按哪段输入查的，没查过传 null），和框里的字不一样就写「搜索中…」、回车不选（Ant Design Select 远程搜索：输入一变就不留旧候选），组件只管弹层、键盘、读屏（combobox 加 `aria-activedescendant`）和搜索中、无匹配、查询失败带「重试」三种状态；右边弱字传 `extra`（比如脱敏手机号），已选的传 `selected` 打勾；选项多、要分组时（ST-68）每项传 `group`，同组连续排，组名照 `Select` 的组名样子写在组上面、不能选；放进 `Field` 自动接上 `id` 和错误。选项是固定几个时用 `Select` | `search-select.tsx` |
 | 单条详情、长表单 | `Drawer`，底部用 `Decision` | `overlay.tsx` |
 | 详情开头 3～5 行 | `JudgmentPoints` | `judgment.tsx` |
-| 详情、确认框里成对的名称和值 | `Facts`、`Fact`；确认框的关键数字传 `lead`（每框最多一个，放第一行），值是不带数字的文字时按普通的值显示，大字只给数字；带含义的值传 `tone`；状态变化写 `Change`（改后蓝），已经生效的变化传 `settled`（新值正文色），改后的值本身有问题（扣成负数、低于红线）传 `tone`；值是「—」时自动弱化。放在 `Modal` 里自动带浅底 | `facts.tsx` |
+| 详情、确认框里成对的名称和值 | `Facts`、`Fact`；确认框的关键数字传 `lead`（每框最多一个，放第一行），值是不带数字的文字时按普通的值显示，大字只给数字；带含义的值传 `tone`；状态变化写 `Change`（改后蓝），已经生效的变化传 `settled`（新值正文色），改后的值本身有问题（扣成负数、低于红线）传 `tone`；值是「—」时自动弱化。放在 `Modal` 里自动带浅底。名称列取这一组最长的名称（最宽 112，再长折行），值紧跟名称、左对齐成一列；要别的上限在列表上设 `--rd-kv-name-max`，不给行写定宽 | `facts.tsx` |
 | 列表、卡片、记录里的时间 | `ListTime`；传原始时间（ISO、无时区的存储时刻或毫秒），今年写 `11-06 09:00`、不是今年写 `2025-11-06 09:00`，悬停看到分钟；默认辅助字号、弱文字色，时间是记录主键时传 `primary`（正文字号）；详情单值和确认框不用它，写到分钟 | `list-time.tsx` |
 | 按时间发生的操作、状态历史 | `Timeline`；最新在上，主体在组件内经 `maskAuditActor` 打码；仅失败 `danger`、待确认 `warn` 的节点上色 | `timeline.tsx` |
 | 提现历史、流水、同组账户等同类记录 | `RecordList`；主值、单位、时间和对象、状态、可复制单号分层；默认 5 条，点「查看全部」展开 | `record-list.tsx` |
@@ -85,7 +85,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 | 表格里看走向 | `Sparkline`，至少两个点才传，数值要在别处读到 | `chart.tsx` |
 | 并排两块 | `.rd-split` 放两个 `Panel`。看板里对等的两块等高，`data-even` 再等宽；左边选一行右边看详情的主从结构传 `data-detail`，高度跟内容走；左边填表、右边随填随算结果（余额调整的「批准后会怎样」）传 `data-detail` 加 `data-preview`，起始宽度 420、300，1024 也并排，结果不落到提交按钮下面，右栏高度跟内容走。放不下时按内容折成上下排，不写窗口宽度；主从结构给明细面板 `id`，点行后 `scrollIntoView` | `rd.css` |
 | 表单字段、勾选、单选 | `Field`、`Check`、`CheckGroup`、`RadioGroup`；值合法但要留意的一句用 `FieldWarning`（橙黄带图标，不挡提交）；页面上常驻表单的说明传 `explain`（标签旁的提示图标），填错的提示和描边在页面、弹窗、抽屉里都是橙黄（VS-107），修改框和抽屉里填写时要看的「怎么填」传 `help`；范围、字数传 `hint`，跟在字段名后面。rd 控件直接放就接上 `id` 和错误，别的控件用函数子项 | `field.tsx` |
-| 名称和值成对 | `KeyValues`；名称的解释传 `explain`，`sub` 只放数据 | `key-values.tsx` |
+| 名称和值成对 | `KeyValues`；名称的解释传 `explain`，`sub` 只放数据。名称列取这一组最长的名称（最宽 280，也不超过一半宽），值紧跟名称、左对齐成一列 | `key-values.tsx` |
 | 一块内容的加载、空、失败、无权限 | `BlockState` | `block-state.tsx` |
 | 页内提示：待生效、结果未知、只读说明 | `Notice` | `block-state.tsx` |
 | 应急页的业务卡：名称、状态、勾选、动作 | `ControlGrid`、`ControlCard`；动作不收进折叠组，说明和后果传 `explain`（`rows`），进名称旁的提示图标 | `control-card.tsx` |
@@ -346,7 +346,7 @@ const nav = useSectionNav(SECTIONS, { ready: !!model, onReveal: (id) => openFold
 - 列选择按账号和表格记在本地，记忆损坏时回到默认列，不影响导出和请求。按钮写「显示更多列」，选了才写「· 已选 n」。
 - `Fold`：`alert` 的颜色只给这一行的摘要，折叠里的内容和子折叠不跟着变色。
 - `ConfigRow`：气泡里的说明同时拼成一句给读屏，「这是什么：…。」一项一句；说明自己带了句末标点（。！？；）就不再补句号，页面写不写「。」都行。
-- `JudgmentPoints`：有的行带图标时，不带的留出位置，标签一条线；值线和 `Fact` 一样。
+- `JudgmentPoints`：有的行带图标时，不带的留出位置，标签一条线；名称列和 `Fact` 同一做法（取这几行最长的名称，最宽 112），不和下面的 `Facts` 对同一条值线。
 - `Textarea`：随内容长高，不在外层滚动里再套一层滚动。
 - 宽抽屉（`wide`）窄屏时停在侧栏右边。抽屉头下面有条线，内容滚上去不切成半行。
 

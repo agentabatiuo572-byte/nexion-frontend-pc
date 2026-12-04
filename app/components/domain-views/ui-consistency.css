@@ -221,9 +221,13 @@
 .rd-funding-calm { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .rd-funding-calm b { font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; }
 .fund-rows-zone { display: inline-block; margin-left: var(--rd-space-2); white-space: nowrap; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }  /* 标题旁只放数据：行上提交时间的时区，一个面板写一次（TX-25、VS-65） */
-.fund-rows { list-style: none; margin: var(--rd-space-2) 0 0; padding: 0; display: flex; flex-direction: column; }
+/* 列由列表定，每条用 subgrid 跟着：对象列取这几条最长的对象名（最宽 280，再长省略），状态标签和结论紧跟（亲密性），按钮贴右，各条上下对齐。 */
+.fund-rows { list-style: none; margin: var(--rd-space-2) 0 0; padding: 0; display: grid; grid-template-columns: fit-content(280px) max-content minmax(0, 1fr) auto; column-gap: var(--rd-space-3); }
+.fund-rows > .fund-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+.fund-row > * { grid-column: 1 / -1; }
 .fund-row + .fund-row { border-top: 1px solid var(--rd-line); }
-.fund-row-line { display: grid; grid-template-columns: minmax(200px, 280px) 104px minmax(0, 1fr) auto; align-items: center; gap: var(--rd-space-3); min-height: 40px; padding: 4px 0; }
+.fund-row-line { display: grid; grid-template-columns: fit-content(280px) max-content minmax(0, 1fr) auto; align-items: center; gap: var(--rd-space-3); min-height: 40px; padding: 4px 0; }
+:where(.fund-row) > .fund-row-line { grid-template-columns: subgrid; }  /* 页面自己排这一行（D8、M3 结论另起一行）时，页面的写法优先 */
 .fund-row-toggle { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--rd-weight-semibold); text-align: left; cursor: pointer; }
 .fund-row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 标题列放不下被截断时，展开后第一行写全（例如「提交调整申请 · U00000006 · +120.00 USDT」的币种）；没截断不重复。 */

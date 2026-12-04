@@ -222,7 +222,7 @@
 .h4-attempts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .h4-attempts li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; }
 .h4-attempt-id { grid-column: 1 / -1; display: flex; gap: 6px; min-width: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
-.h4-dialog-body .rd-fact { grid-template-columns: 136px minmax(0, 1fr); }
+.h4-dialog-body .rd-facts { --rd-kv-name-max: 136px; }  /* 这里的名称长（「报名开始 → 开奖」），名称列最宽 136 */
 .h4-page .h4-card-kind { flex: none; white-space: nowrap; }
 .h4-page .h4-zone { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 12px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-page .h4-zone[data-off] b { color: var(--rd-warn); font-weight: var(--rd-weight-medium); }
