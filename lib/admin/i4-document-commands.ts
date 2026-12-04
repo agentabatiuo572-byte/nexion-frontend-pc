@@ -65,7 +65,7 @@ export function i4DocumentPermission(slot: TrustDocument["slot"]): string | unde
   const auth = useAdminAuth.getState();
   if (!auth.isAuthenticated || auth.logoutPending || !auth.session) return "请先登录后再提交。";
   return auth.session.authorities.some(code => code === "content_i4_trust_section_manage" || slot === "whitepaper" && code === "content_i4_publish_standard")
-    ? undefined : "当前账号没有这份资料的发布权限，请重新读取核对。";
+    ? undefined : "当前账号没有这份资料的发布权限，请刷新核对。";
 }
 
 export const i4DocumentRecovery = createPendingRecovery({ ...pending, list: pendingI4DocumentCommands }, {
@@ -91,7 +91,7 @@ async function send(command: I4DocumentCommand, retry: boolean, file?: File): Pr
   const permission = i4DocumentPermission(command.document.slot);
   if (permission) throw new Error(permission);
   if (isRetryExpired(command)) throw new Error(RETRY_EXPIRED_TEXT);
-  if (retry && command.mode === "upload") throw new Error("上传结果未知，文件可能已经对外公开；请重新读取，核对文件指纹、大小和上传时间。");
+  if (retry && command.mode === "upload") throw new Error("上传结果未知，文件可能已经对外公开；请刷新，核对文件指纹、大小和上传时间。");
   if (!pending.isDurablyStored(command.fingerprint, command.commandKey)) throw new Error("浏览器无法保存原操作，尚未提交。请允许会话存储后再试。");
   let updated: TrustDocument;
   try {
@@ -104,14 +104,14 @@ async function send(command: I4DocumentCommand, retry: boolean, file?: File): Pr
       await finish(command);
       if (!retry && error instanceof Error) Object.assign(error, { rejectedCommand: command });
     }
-    if (!rejected && command.mode === "upload") throw new OutcomeUnknownError("上传结果未知，文件可能已经对外公开；请重新读取，核对文件指纹、大小和上传时间。");
+    if (!rejected && command.mode === "upload") throw new OutcomeUnknownError("上传结果未知，文件可能已经对外公开；请刷新，核对文件指纹、大小和上传时间。");
     throw error;
   }
   if (updated.slot !== command.document.slot || (command.mode === "restore" ? updated.source !== "DEFAULT"
     : updated.source !== "UPLOADED" || updated.sha256 !== command.file!.sha256 || updated.sizeBytes !== command.file!.size
       || ["version", "language", "referenceNo", "verifyUrl"].some(key => (updated[key as keyof TrustDocument] ?? "") !== command.fields[key as keyof TrustDocumentUpload].trim()))) {
     throw new OutcomeUnknownError(command.mode === "restore" ? "App 可能已经改回随系统发布的默认文件。"
-      : "没能确认这次操作的结果，文件可能已经对外公开；记录会留着，请重新读取核对。");
+      : "没能确认这次操作的结果，文件可能已经对外公开；记录会留着，请刷新核对。");
   }
   await finish(command);
 }
@@ -143,14 +143,14 @@ export async function submitI4Document(document: TrustDocument, fields: TrustDoc
 
 export async function retryI4DocumentRestore(saved: I4DocumentCommand) {
   const command = pendingI4DocumentCommands().find(row => row.commandKey === saved.commandKey);
-  if (!command || command.mode !== "restore") throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command || command.mode !== "restore") throw new Error("原操作已处理，请刷新后再操作。");
   await i4DocumentRecovery.replay(command, original => send(original, true));
 }
 
 /** Only an original receipt settles the command; current-file readback remains an observation. */
 export async function queryI4DocumentCommand(saved: I4DocumentCommand, evidence?: FundCommandEvidence) {
   const command = pendingI4DocumentCommands().find(row => row.commandKey === saved.commandKey);
-  if (!command) throw new Error("原操作已处理，请重新读取后再操作。");
+  if (!command) throw new Error("原操作已处理，请刷新后再操作。");
   let receipt: FundCommandInvestigation | null = null;
   let error: string | undefined;
   try {

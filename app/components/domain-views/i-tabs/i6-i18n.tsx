@@ -439,7 +439,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
 
   const newWriteProblem = (scope: string) => {
     if (conflictReview.blockedReason()) return conflictReview.blockedReason();
-    if (!freshOverview()) return "请先成功重新读取数据，再发起新的修改。";
+    if (!freshOverview()) return "请先刷新成功，再发起新的修改。";
     if (pendingI6Commands().some(record => record.scope === "unknown" || record.scope === scope)) return "此对象有结果未知的原操作，请先查询原操作。";
     const proposal = scope.startsWith("course:") ? pendingHIRewardCommands().find(record => record.payload.kind === "proposal"
       && record.payload.input.command.domain === "I" && record.payload.input.obj === scope.slice(7) && record.ticketStatus !== "pending") : undefined;
@@ -460,7 +460,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
   const recoveryReadProblem = (record: HIRewardCommand | I6Command) => {
     const data = freshOverview();
-    if (!data) return "请先成功重新读取数据，再按原操作重试。";
+    if (!data) return "请先刷新成功，再按原操作重试。";
     if ("payload" in record) {
       const target = record.payload.kind === "proposal" ? record.payload.input.obj : undefined;
       if (target && !data.courses.some(course => course.id === target))
@@ -567,7 +567,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           return false;
         }
         if (openedData !== currentData && !unchangedCourse) {
-          throw new Error("页面刚重新读取过，这次没有提交；关掉后重新打开核对。");
+          throw new Error("页面刚刷新过，这次没有提交；关掉后重新打开核对。");
         }
         try {
           const result = await request.run(reason, value, form);
@@ -779,7 +779,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     if (record.ticketStatus === "pending") return "已提交，等待审批后执行。";
     if (record.receiptKnown) return "申请已提交，请查询原操作。";
     if (knownRangeLock()) return rangeLockText();
-    if (!rangeWritable(freshOverview()?.rewardRange)) return "请先成功重新读取数据，再按原操作重试。";
+    if (!rangeWritable(freshOverview()?.rewardRange)) return "请先刷新成功，再按原操作重试。";
     return rangeCommandPermission(record) ?? (state.replayBlock === "needs-not-found" ? "先查询原操作" : state.replayBlock ? "请查询原操作" : undefined);
   };
   const rangePendingRecovery = (record: RangeCommand) => {
@@ -834,7 +834,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     if (!draft || !opened || knownRangeLock() || pendingRangeCommand()) return;
     // 旧后端、锁、旧数据时不叠确认框（F03、F17、F22）。
     if (!rangeWritable(latest.current.content.i18nLearning?.rewardRange)) { toast("当前版本暂不支持调整范围，请联系值班人员。", "warn"); return; }
-    if (!freshOverview()) { toast("请先成功重新读取数据，再发起新的修改。", "warn"); return; }
+    if (!freshOverview()) { toast("请先刷新成功，再发起新的修改。", "warn"); return; }
     const next = { min: i6Amount(draft.min.trim()) ?? draft.min.trim(), max: i6Amount(draft.max.trim()) ?? draft.max.trim() };
     const from = { min: opened.min, max: opened.max };
     const approval = direction === "widen" || direction === "mixed";
@@ -1062,7 +1062,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const pendingTo = pendingRow?.to;
   // 普通刷新失败、页面上是旧数据：范围入口和开着的确认都禁用，读成功才恢复（OP-128、F17）。
   const rangeStale = !!data && !freshOverview();
-  const rangeReadProblem = rangeData === null ? "范围没加载出来，请重试。" : rangeStale ? "请先成功重新读取数据，再发起新的修改。" : undefined;
+  const rangeReadProblem = rangeData === null ? "范围没加载出来，请重试。" : rangeStale ? "请先刷新成功，再发起新的修改。" : undefined;
   const rangeEditProblem = rangeReadProblem ?? (!rangeWritable(rangeData) ? "当前版本暂不支持调整范围，请联系值班人员。" : undefined);
   const rangeBlocked = rangeLock ? rangeLockText() : rangeEditProblem;
   const retryRangeRead = async () => {
@@ -1354,7 +1354,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       throw new Error("这门课刚被改过，这次没有提交；关掉后重新打开核对。");
     const rawReward = independent ? target.payload.rewardNex : target.rewardNex;
     if (rawReward !== null && i6Amount(rawReward) === undefined)
-      throw new Error("目标版本奖励读不到，本次未提交；请重新读取课程版本后核对。");
+      throw new Error("目标版本奖励读不到，本次未提交；请刷新课程版本后核对。");
     const snapshot = { course: current, courseVersion: independent ? target : undefined };
     if (Number(rawReward) > 0) {
       const session = useAdminAuth.getState().session;
@@ -1406,7 +1406,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     catch (error) { toast(displayAdminReadError(error), "warn"); return; }
     if (!target) { toast("这门课没读到，请刷新后再核对。", "warn"); return; }
     const rawReward = "payload" in target ? target.payload.rewardNex : target.rewardNex;
-    if (rawReward !== null && i6Amount(rawReward) === undefined) { toast("目标版本奖励读不到，本次未提交；请重新读取课程版本后核对。", "warn"); return; }
+    if (rawReward !== null && i6Amount(rawReward) === undefined) { toast("目标版本奖励读不到，本次未提交；请刷新课程版本后核对。", "warn"); return; }
     const reward = Number(rawReward);
     confirmI6(`course:${c.id}`, { briefKind: "content",
       action: <>发布课程新版 · {nexGridBrandText(c.title)}</>,

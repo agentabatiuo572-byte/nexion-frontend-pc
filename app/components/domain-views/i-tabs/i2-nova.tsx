@@ -226,7 +226,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
       return;
     }
     await actions.reloadIContent();
-    toast("已重新读取；现在的状态不能证明原操作的结果，记录继续保留。");
+    toast("已刷新；现在的状态不能证明原操作的结果，记录继续保留。");
   };
   const retryReason = (record: I2Command) => {
     if (newMutationBlocked.current) return newMutationBlocked.current;

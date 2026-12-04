@@ -78,8 +78,8 @@ export const i4SectionRecovery = createPendingRecovery({ ...pending, list: pendi
 
 export async function queryI4SectionCommand(saved: I4SectionCommand): Promise<A2OperationRow | null> {
   const original = pendingI4SectionCommands().find(row => row.commandKey === saved.commandKey);
-  if (!original) throw new Error("原操作已处理，请重新读取后再操作。");
-  if (original.ticketStatus === "approved") throw new Error("审批单已批准，请重新读取当前版块。");
+  if (!original) throw new Error("原操作已处理，请刷新后再操作。");
+  if (original.ticketStatus === "approved") throw new Error("审批单已批准，请刷新当前版块。");
   const result = await i4SectionRecovery.query(original, async () => {
     const ticket = await fetchA2ProposalByKey(original.commandKey, true);
     if (!ticket) {
@@ -158,7 +158,7 @@ export async function retryI4SectionCommand(original: I4SectionCommand, observe?
 
 export function releaseRejectedI4Section(original: I4SectionCommand) {
   if (pendingI4SectionCommands().some(row => row.commandKey === original.commandKey && row.ticketStatus === "approved"))
-    throw new Error("审批单已批准，请重新读取当前版块。");
+    throw new Error("审批单已批准，请刷新当前版块。");
   if (!i4SectionRecovery.releaseRejectedReplay(original)) throw new Error("原操作记录继续保留，请查询原操作。");
 }
 
