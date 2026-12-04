@@ -78,6 +78,8 @@ export interface E5Device {
   pausedReason: string;
   /** 运营「暂停该用户」的标记，和 pausedReason 分开存；撤销回收不解除它。 */
   opsPaused: boolean;
+  /** 运营暂停时填的理由。 */
+  opsPauseReason: string;
   activeDevicesForUser: number;
   pendingDeactivate: boolean;
   slotNo: number | null;
@@ -91,12 +93,9 @@ export function pausedReasonText(reason: string) {
   return labels[reason] ?? (/^[A-Z][A-Z0-9_]+$/.test(reason) ? "已暂停，原始原因请核对技术信息" : reason);
 }
 
+// 「恢复该用户」只解除运营暂停（opsPaused），而且设备要占着激活名额；pausedReason 里的系统暂停不受影响。
 export function canResumeE5UserDevicesFrom(device: E5Device) {
-  const reason = device.pausedReason.trim().toUpperCase();
-  return device.slotNo !== null && reason !== "" && ![
-    "ORDER_REFUND", "USER_DEACTIVATED", "PHONE_REPLACED", "PHONE_OFFLINE",
-    "PHONE_LOW_BATTERY", "UNBIND", "DEACTIVATE", "REPLACE", "RECYCLE",
-  ].includes(reason);
+  return device.opsPaused && device.slotNo !== null;
 }
 
 /** Explicit ownership takes precedence over the merged UNBOUND projection; absent ownership keeps the legacy rule. */
@@ -176,6 +175,7 @@ interface BackendDevice {
   runtimeStatus?: string | null;
   pausedReason?: string | null;
   opsPaused?: number | string | boolean | null;
+  opsPauseReason?: string | null;
   activeTaskNo?: string | null;
   heartbeatAt?: string | null;
   heartbeatAgeSeconds?: number | string | null;
@@ -350,6 +350,7 @@ export function mapE5Device(row: BackendDevice): E5Device {
     thermalState: text(row.thermalState, "未采集"),
     pausedReason: text(row.pausedReason, ""),
     opsPaused: toBool(row.opsPaused),
+    opsPauseReason: text(row.opsPauseReason, ""),
     activeDevicesForUser: toNumber(row.activeDevicesForUser),
     pendingDeactivate,
     slotNo: slotNo > 0 ? slotNo : null,

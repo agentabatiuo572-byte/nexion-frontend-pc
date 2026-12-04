@@ -199,7 +199,7 @@ const e5Actions = "app/components/domain-views/e-tabs/e5-device-actions.tsx";
 const e5ActionSource = readCode(e5Actions);
 requireSnippets(e5Actions, e5ActionSource, "E5 设备确认入口", [
   "onSelect: () => setAction(intent)", "items={options}", "onClick={option.onSelect}",
-  'add("activate",', 'add("force-activate",', 'add("deactivate",', 'add("unbind",', 'add(d.pausedReason ? "resume" : "pause",',
+  'add("activate",', 'add("force-activate",', 'add("deactivate",', 'add("unbind",', 'add(d.opsPaused ? "resume" : "pause",',
   "await sendE5Command(record, retry)",
 ]);
 const e5Confirm = e5ActionSource?.match(/\{action && <OperationConfirmModal[\s\S]*?onConfirm=\{async reason => \{([\s\S]*?)\n      \}\} \/>\}/)?.[1] ?? "";
