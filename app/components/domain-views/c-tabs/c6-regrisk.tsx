@@ -314,7 +314,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
     <PageHeader
       pageId="C6"
       title="注册与登录风险"
-      summary={overview?.inviteCodeRequired !== undefined ? "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。" : "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。"}
+      summary={overview && overview.inviteCodeRequired === undefined ? "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。" : "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。"}
       meta={readAt && overview ? `加载于 ${businessClock(readAt)}（${businessZone().label}）` : undefined}
       readOnly={canWrite ? undefined : "你只有查看权限，本页的设置不能修改"}
       actions={<Button icon={<RefreshCw size={14} />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void loadData()}>刷新</Button>}
