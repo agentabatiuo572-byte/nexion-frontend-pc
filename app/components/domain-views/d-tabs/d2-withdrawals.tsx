@@ -1042,7 +1042,7 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
         : row.userStatus.toUpperCase() === "ACTIVE" ? "退回用户余额" : `退回用户余额；账户${userStatusLabel(row.userStatus)}，钱留在余额里随账户处置`}</Fact>
       <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
-      <Fact k={close ? "打款结果" : "冻结原因"}>{lifecycleSummary(row)}</Fact>
+      {(!close || row.failureReason) && <Fact k={close ? "失败原因" : "冻结原因"}>{lifecycleSummary(row)}</Fact>}
     </Facts>
   );
 }
