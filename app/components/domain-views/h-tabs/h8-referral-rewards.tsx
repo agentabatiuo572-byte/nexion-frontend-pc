@@ -851,7 +851,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       ? `${APPROVER}在「操作记录与审批」批准时复核，符合条件才解冻原礼包；奖励配置在这期间变了，要重新提交。`
       : targeted ? `这张申请由${APPROVER}在「操作记录与审批」批准后才执行；批准时重查资格和剩余奖励。奖励配置在这期间变了，要重新提交。`
         : <><p>{`这张申请由${APPROVER}在「操作记录与审批」批准后才执行；批准时按当时的名单及资格逐笔结算。奖励配置在这期间变了，要重新提交。`}</p>
-          <p>结算顺序：先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结。</p></>}>批准后生效</StatusTag><IrreversibleTag /></>,
+          <p><KeepText text="结算顺序：先结现行生效区间，不够用之前的区间补，同一区间按注册先后；三项都是 0 的区间不结。" phrases={["三项都是 0 的区间不结。"]} /></p></>}>批准后生效</StatusTag><IrreversibleTag /></>,
     statedBrief: () => {
       const { amounts, originalSummary } = settlementReview();
       if (amounts.releaseOnly) return {
