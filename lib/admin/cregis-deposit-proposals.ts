@@ -118,7 +118,7 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
       const terminal = ["approved", "rejected", "withdrawn", "expired"].includes(status) ? status : undefined;
       proposals.remember(pending.fingerprint, pending.commandKey, { owner, input: pending.input, beforePolicy: pending.beforePolicy, ticketId: result.id, terminal });
       if (terminal === "approved") await refresh();
-      syncPending(); setMessage(terminal === "approved" ? "提案已批准，请重新读取生效规则并核对。" : terminal ? "提案已结束，请核对审批记录。" : "提案仍待处理，尚未确认生效。");
+      syncPending(); setMessage(terminal === "approved" ? "提案已批准，请刷新生效规则并核对。" : terminal ? "提案已结束，请核对审批记录。" : "提案仍待处理，尚未确认生效。");
     } catch { if (owns()) setError("查询提案失败，请稍后重试或前往操作记录与审批。"); }
     finally { mutation.current = false; if (owns()) setBusy(false); }
   }
