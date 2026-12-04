@@ -788,7 +788,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           <Fact k={targeted ? "邀请奖励" : "每位邀请人"}>{amounts.inviter}</Fact>
           {!targeted && value && <Fact k="这一批最多发出">金额无法预估，{SETTLEMENT_INTERVAL_AMOUNT}</Fact>}
         </>}
-        {!checked && <Fact k="会冻结的">注册时「新人礼首购解冻」开着的，新人礼冻结到首笔实付订单</Fact>}
+        {!checked && <Fact k="会冻结的"><KeepText text="注册时「新人礼首购解冻」开着的，新人礼冻结到首笔实付订单" phrases={["新人礼冻结到首笔实付订单"]} /></Fact>}
         {/* 按这次实际会发生的写（复核 R03）：会冻结的新人礼先冻结；邀请奖励是 0 只记结算；金额只能按生效区间说时用条件句；正额直接入账的照旧。 */}
         <Fact k="钱从哪出"><KeepText text={amounts.releaseOnly ? "原礼包冻结的钱，解冻后记进新人的钱包和资金账本"
           : legs.length && (readData?.willFreeze && legs.includes("NEWCOMER") || amounts.inviterZero !== false)
