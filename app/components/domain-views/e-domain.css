@@ -606,7 +606,7 @@
 .e5-list-panel .e5-table th:last-child, .e5-list-panel .e5-table td:last-child { padding-right: var(--rd-panel-pad-x); }
 .e5-phone-search { flex: 1; min-width: 220px; }
 
-.e5-summary { display: grid; gap: 16px; }
+.e5-summary { display: grid; gap: 16px; --rd-stack-gap: 16px; }
 
 
 .e5-income-range, .e5-task-time { display: flex; align-items: center; gap: 8px; }
@@ -836,8 +836,7 @@
 }
 /* E1 catalogue: page-local composition of rd graphics and form primitives. */
 .e1-page { container-type: inline-size; gap: var(--rd-space-3); }
-.e1-page > .rd-conclusion:not([data-alarm]) { --rd-panel-pad-y: 0; --rd-panel-pad-x: 0; background: none; }
-.e1-page > .rd-stats { --rd-panel-pad-y: var(--rd-space-3); }
+.e1-page > .rd-stats { --rd-panel-pad-y: var(--rd-space-3); --rd-stack-gap: var(--rd-space-3); }
 .e1-page > .rd-filter .e1-search { flex: 1 1 240px; min-width: 160px; width: auto; }
 .e1-page .rd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .e1-page .rd-filter-row { align-items: flex-end; }

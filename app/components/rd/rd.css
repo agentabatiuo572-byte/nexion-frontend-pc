@@ -720,17 +720,18 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-conclusion-hint { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
 .rd-conclusion-action { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 /* 紧跟汇总带：合成一张卡，结论是这组数字的标题（CP-90、VS-67）。注意、危险的上半部分保留语气底色和描边，下半部分是汇总带的面板底，醒目程度不变。
-   一格一张卡的汇总带（data-cards）没有整条的面板底，不合；面板、抽屉、弹窗里面的结论不合。 */
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { padding-bottom: 0; }
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { margin-top: calc(-1 * var(--rd-section-gap)); border-top-left-radius: 0; border-top-right-radius: 0; }
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):not([data-alarm]) + .rd-stats:not([data-cards]) { padding-top: 12px; }  /* 标题到内容 12（VS-65） */
+   一格一张卡的汇总带（data-cards）没有整条的面板底，不合；面板、抽屉、弹窗里面的结论不合，透明面板（Panel plain）不是一张卡，里面的照合。
+   汇总带往上收一个间隔；所在容器的间隔不是 --rd-section-gap 时，页面在汇总带或容器上设 --rd-stack-gap。 */
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):has(+ .rd-stats:not([data-cards])) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { padding-bottom: 0; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { margin-top: calc(-1 * var(--rd-stack-gap, var(--rd-section-gap))); border-top-left-radius: 0; border-top-right-radius: 0; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]) + .rd-stats:not([data-cards]) { padding-top: 12px; }  /* 标题到内容 12（VS-65） */
 /* 单独一块、安静的结论（正常、中性、进行中、读取中）是一条细条：小图标、一行字，说明跟在句子后面，动作仍在右边，高 48（CP-90、VS-67）。
    注意、危险的单独结论和带放大关键数字的结论（VS-23）照旧整块。 */
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) { min-height: 48px; padding-block: 8px; gap: 8px; }
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) > .rd-tile { width: var(--rd-tile-sm); height: var(--rd-tile-sm); border-radius: var(--rd-radius-tile-sm); }
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) > .rd-tile svg { width: 13px; height: 13px; }
-.rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) .rd-conclusion-hint { display: inline; margin-left: 8px; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) { min-height: 48px; padding-block: 8px; gap: 8px; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) > .rd-tile { width: var(--rd-tile-sm); height: var(--rd-tile-sm); border-radius: var(--rd-radius-tile-sm); }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) > .rd-tile svg { width: 13px; height: 13px; }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *, td *):not([data-alarm]):not([data-lead]:has(b)):not(:has(+ .rd-stats:not([data-cards]))) .rd-conclusion-hint { display: inline; margin-left: 8px; }
 
 /* ── 页头 ── */
 .rd-head { display: flex; flex-direction: column; gap: 4px; }
@@ -1427,8 +1428,8 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 :root[data-theme="light"] :is(.rd-panel:not([data-plain]), .rd-stats, .rd-metric, .rd-fold:not([data-inset]), .rd-conclusion:not([data-alarm]), .rd-control-card, .rd-control-batch) { box-shadow: inset 0 0 0 1px var(--rd-line); }
 :root[data-theme="light"] .rd-panel > .rd-conclusion:not([data-alarm]) { box-shadow: none; }
 /* 结论和汇总带合成的卡：边线画在整张卡外圈，对接处不画；注意、危险的上半部分自带语气描边，它的底边就是两部分的分界。 */
-:root[data-theme="light"] .rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 1px 0 var(--rd-line); }
-:root[data-theme="light"] .rd-conclusion:not(.rd-panel *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 -1px 0 var(--rd-line); }
+:root[data-theme="light"] .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 1px 0 var(--rd-line); }
+:root[data-theme="light"] .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 -1px 0 var(--rd-line); }
 /* 一格一张卡时边线画在每张卡上，不画在整条上；用 outline，选中底和悬停底盖不住它。 */
 :root[data-theme="light"] .rd-stats[data-cards] { box-shadow: none; }
 :root[data-theme="light"] .rd-stats[data-cards] > .rd-stat { outline: 1px solid var(--rd-line); outline-offset: -1px; }
