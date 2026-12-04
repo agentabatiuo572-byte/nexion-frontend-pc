@@ -29,8 +29,9 @@
 
 /* 每层分多少：合计条 */
 .f2-page .f2-sum-graphic { --rd-track-w: 100%; padding-top: 8px; }
-.f2-page .f2-sum { display: grid; gap: 8px; margin: 0; }
-.f2-page .f2-sum > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; align-items: baseline; }
+/* 名称列取最长的名称，最宽 112，合计紧跟名称（VS-65、亲密性） */
+.f2-page .f2-sum { display: grid; grid-template-columns: fit-content(112px) minmax(0, 1fr); gap: var(--rd-space-2) var(--rd-space-3); margin: 0; }
+.f2-page .f2-sum > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .f2-page .f2-sum dt { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .f2-page .f2-sum dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); font-variant-numeric: tabular-nums; }
 .f2-page .f2-sum dd strong { font-size: var(--rd-text-key); line-height: var(--rd-lh-key); font-weight: var(--rd-weight-semibold); }
@@ -74,9 +75,11 @@
 /* 旧档位和旧参数：只读、已不生效 */
 .f2-page .f2-legacy { display: grid; gap: 8px; }
 .f2-page .f2-legacy-title { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-medium); color: var(--rd-text-3); }
-.f2-page .f2-legacy-list { display: grid; margin: 0; padding: 0; list-style: none; }
-.f2-page .f2-legacy-list li { display: grid; grid-template-columns: minmax(160px, 1.4fr) minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 6px 0; border-top: 1px solid var(--rd-line); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
+/* 名称列取这张清单最长的名称，上限同配置行（280），值紧跟名称；比例和状态贴右（VS-65、亲密性） */
+.f2-page .f2-legacy-list { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max, 280px)) minmax(0, 1fr) auto auto; column-gap: var(--rd-space-3); margin: 0; padding: 0; list-style: none; }
+.f2-page .f2-legacy-list li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 6px 0; border-top: 1px solid var(--rd-line); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
 .f2-page .f2-legacy-list li:last-child { border-bottom: 1px solid var(--rd-line); }
+.f2-page .f2-legacy-list li > :nth-child(n + 3) { justify-self: end; }  /* 比例、状态在共用的列里贴右，各行右边一条线（数值右对齐） */
 
 /* 确认框里的七层对比图 */
 .f2-compare { display: grid; gap: 8px; }

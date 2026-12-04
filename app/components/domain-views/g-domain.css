@@ -139,13 +139,16 @@
 .g2x-quota-pct { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
 .g2x-quota-user .g2x-quota-pct { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); }
 .g2x-quota-user { padding-top: 16px; border-top: 1px solid var(--rd-line); }
+.g2x-quota-user .g2x-quota-head { justify-content: flex-start; }  /* 没有条，额度紧跟名称，不推到面板右边（VS-49、VS-65） */
 .g2x-quota-nums { display: flex; flex-wrap: wrap; gap: 4px 24px; margin: 0; }
 .g2x-quota-nums > div { display: flex; gap: 8px; }
 .g2x-quota-nums dt { color: var(--rd-text-3); }
 .g2x-quota-nums dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
-.g2x-gates { display: grid; gap: 4px; padding-top: 16px; border-top: 1px solid var(--rd-line); }
+/* 名称列取最长的拦截原因，上限同配置行（280），次数紧跟名称成一列，「看清单」贴右（VS-65、亲密性） */
+.g2x-gates { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max, 280px)) minmax(0, 1fr) auto; gap: var(--rd-space-1) var(--rd-space-4); padding-top: 16px; border-top: 1px solid var(--rd-line); }
+.g2x-gates > * { grid-column: 1 / -1; }
 .g2x-gates-title { margin-bottom: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.g2x-gate { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; gap: 16px; padding: 8px 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; text-align: left; cursor: pointer; }
+.g2x-gate { display: grid; grid-template-columns: subgrid; align-items: baseline; padding: 8px 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; text-align: left; cursor: pointer; }
 .g2x-gate:hover { background: var(--rd-hover); }
 .g2x-gate:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 0; }
 .g2x-gate-count { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
