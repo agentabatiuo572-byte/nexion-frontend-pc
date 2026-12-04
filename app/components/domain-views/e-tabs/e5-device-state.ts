@@ -21,12 +21,14 @@ export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; rea
  * 早期解绑、但仍归原用户的设备后端允许强制激活，所以不叫「已解绑」。
  * 审批申请里的原状态和页面显示的用同一个 label。
  */
-function stoppedNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "pausedReason">): { label: string; sub?: string; reason: string } {
+function stoppedNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "pausedReason">, phone = false): { label: string; sub?: string; reason: string } {
   const raw = d.rawStatus.trim().toUpperCase();
   const again = "可以重新激活";
   if (canActivateE5Device(d)) return { label: "已停用", sub: again, reason: "设备已停用；要再用可以点「激活」，每人最多 6 台，包含手机。" };
   if (canActivateE5Device(d, true)) return { label: "已停用", sub: again, reason: raw === "UNBOUND" ? "早期解绑的设备，仍归原用户；可以申请强制激活，另一位超级管理员批准后生效。" : "设备已停用；要再用可以申请强制激活，另一位超级管理员批准后生效。" };
   if (d.ownershipStatus === "UNBOUND" || d.simState === "UNBOUND" || raw === "UNBOUND") return { label: "已解绑", sub: "不能再激活", reason: E5_STATES.UNBOUND.reason };
+  // 后台不开放手机的撤销回收（E6 没有这项操作）。
+  if (raw === "RECYCLED" && d.ownershipStatus === "OWNED" && phone) return { label: "已停用", sub: "已回收，不能再激活", reason: "运营在后台回收了这台手机，仍归原用户；后台不提供手机的撤销回收。" };
   if (raw === "RECYCLED" && d.ownershipStatus === "OWNED") return d.pausedReason.trim().toLowerCase() === "replace"
     ? { label: "已停用", sub: "已回收并记录置换，不能撤销", reason: "运营在后台回收并记录了置换，仍归原用户；这类设备撤销后也不会恢复派单，暂不支持撤销回收。" }
     : { label: "已停用", sub: "已回收，可以撤销回收", reason: "运营在后台回收了这台设备，仍归原用户；回收错了可以申请撤销回收，另一位超级管理员批准后生效。" };
@@ -54,4 +56,4 @@ export function e5StateNote(d: Pick<E5Device, "simState" | "rawStatus" | "owners
 }
 
 /** E6 的手机没有设备进度，停用、解绑的几种按同一套叫法显示。 */
-export const e5StoppedNote = stoppedNote;
+export const e5StoppedNote = (d: Parameters<typeof stoppedNote>[0]) => stoppedNote(d, true);

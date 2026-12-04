@@ -184,10 +184,10 @@ const C1_SESSION_STATUS_FILTERS: ReadonlyArray<readonly [SessionStatusFilter, st
   ["EXPIRED", "已过期"],
 ];
 const FINAL_DEVICE_STATUS = ["RECYCLED", "DEACTIVATED", "INACTIVE", "RETIRED"];
-/** 后台「设备回收」的设备仍归原用户，可以到设备运行管理申请撤销回收；App 升级置换的归属已变，后台「回收并记录置换」的撤销后也不派单，都不开放。 */
+const phoneDevice = (row: JsonRecord) => ["PHONE", "MOBILE"].includes(asText(row.productTier, "").toUpperCase()) || ["phone", "mobile"].includes(asText(row.productCode, "").toLowerCase());
+/** 后台「设备回收」的设备仍归原用户，可以到设备运行管理申请撤销回收；App 升级置换的归属已变，后台「回收并记录置换」的撤销后也不派单，手机后台没有撤销入口，都不开放。 */
 const restorableDevice = (row: JsonRecord) => asText(row.status, "").toUpperCase() === "RECYCLED" && asText(row.ownershipStatus, "") === "OWNED"
-  && asText(row.pausedReason, "").trim().toLowerCase() !== "replace"
-  && !["PHONE", "MOBILE"].includes(asText(row.productTier, "").toUpperCase()) && !["phone", "mobile"].includes(asText(row.productCode, "").toLowerCase());
+  && asText(row.pausedReason, "").trim().toLowerCase() !== "replace" && !phoneDevice(row);
 
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: "正常",
@@ -1332,8 +1332,8 @@ export default function UserDetailPage() {
       </Facts>,
       confirmLabel: operation === "replace" ? "确认回收并记录置换，立即生效" : "确认回收，立即生效",
       confirmTone: "danger",
-      irreversible: operation === "replace",
-      statedBrief: { impact: operation === "replace" ? "和设备回收的差别：多记一张已完成的置换单，留下这次置换的记录；回收后不能撤销。部分设备有任务没结束时系统会拒绝，按提示处理。" : "和回收并记录置换的差别：不留置换单；回收错了可以申请撤销回收。部分设备有任务没结束时系统会拒绝，按提示处理。", check: "核对设备编号尾号和用户，理由写清依据或工单号。" },
+      irreversible: operation === "replace" || phoneDevice(device),
+      statedBrief: { impact: operation === "replace" ? "和设备回收的差别：多记一张已完成的置换单，留下这次置换的记录；回收后不能撤销。部分设备有任务没结束时系统会拒绝，按提示处理。" : phoneDevice(device) ? "和回收并记录置换的差别：不留置换单。这是手机，后台不提供手机的撤销回收，回收后不能撤销。部分设备有任务没结束时系统会拒绝，按提示处理。" : "和回收并记录置换的差别：不留置换单；回收错了可以申请撤销回收。部分设备有任务没结束时系统会拒绝，按提示处理。", check: "核对设备编号尾号和用户，理由写清依据或工单号。" },
       run: (reason) => execute({ kind: operation, label: `${operation === "replace" ? "回收并记录置换" : "设备回收"} · ${deviceText}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), deviceId, deviceStatus: asText(device.status) }),
     });
   };
@@ -2095,7 +2095,7 @@ export default function UserDetailPage() {
         } : undefined}
         footer={currentDevice && currentDeviceWritable
           ? <Decision note={deviceBlock(asNumber(currentDevice.id))}
-              explain="两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效。"
+              explain="两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效；手机不能撤销。"
               danger={<Button variant="danger-outline" disabledReason={deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "recycle")}>设备回收</Button>}
               others={<>{goLink}<Button disabledReason={deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
           : canReadNotificationEvidence && Number.isSafeInteger(currentNotificationId) && currentNotificationId > 0
