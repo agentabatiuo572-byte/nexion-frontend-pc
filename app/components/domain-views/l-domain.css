@@ -632,7 +632,7 @@
 .l5-page .l5-ref { display: grid; gap: var(--rd-space-3); }
 .l5-page .l5-ref-main { display: grid; gap: var(--rd-section-gap); }
 .l5-page .l5-create-head .rd-explain { margin-left: calc(var(--rd-space-1) * -1); }
-.l5-page .l5-params { margin: 0; display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 1fr); }
+.l5-page .l5-params { margin: 0; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max, 280px)) minmax(0, 1fr); }  /* 名称列取最长的规则名，最宽和配置行同一个上限 280（VS-65），值紧跟；名称和值之间 24 是 dt 的右内边距 */
 .l5-page .l5-params > div { display: contents; }
 .l5-page .l5-params dt, .l5-page .l5-params dd { padding: var(--rd-space-3) 0; border-bottom: 1px solid var(--rd-line); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .l5-page .l5-params > div:last-child > * { border-bottom: 0; }
