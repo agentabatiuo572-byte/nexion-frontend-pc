@@ -63,6 +63,11 @@ export function isV8PromotionTicket(w: A2OperationRow) {
   return isV8PromotionAction(w.operationCode, w.action) && w.after.trim() === "V8";
 }
 
+export function shortensH8RewardDelay(w: { operationCode?: string | null; action?: string }) {
+  return w.operationCode === "h8_reward_param_change"
+    && (w.action === "缩短新人礼到账时效" || w.action === "缩短邀请奖励到账时效");
+}
+
 /** G3 价格计划单：后端写死的对象和动作名（G3MarketApproval 的描述）。 */
 export function isG3Policy(w: Pick<A2OperationRow, "action" | "obj">) {
   return w.obj === "weekly" && /^提高周价格计划·D[1-7]·(?:目标价（USDT\/UVT）|上涨概率)$/.test(w.action)

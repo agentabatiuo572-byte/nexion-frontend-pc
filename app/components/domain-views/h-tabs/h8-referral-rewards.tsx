@@ -29,13 +29,16 @@ import {
 import {
   fetchH8ReferralRewards,
   fetchH8SettlementEligibility,
+  H8_REWARD_DELAY_LABELS,
+  H8_REWARD_DELAY_PATTERN,
   h8EffectiveRewardReference,
   h8RewardParamAmplifies,
   h8RewardParamValid,
-  parseH8SettlementEligibility,
+  parseH8StoredSettlementEligibility,
   type H8ReferralRewardOverview,
   type H8RewardSnapshot,
   type H8SettlementEligibility,
+  type H8SettlementEligibilitySnapshot,
 } from "@/lib/admin/h-client";
 import type { ActionConfirmReq, HCtx } from "./types";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
@@ -63,9 +66,13 @@ const LOCK_MODE_LABELS: Record<string, string> = {
 };
 const ENABLED_PARAM = { key: "enabled", label: "邀请奖励", unit: "", kind: "select", options: ["已停用", "已启用"] } as const;
 const AUTO_SETTLE_PARAM = { key: "autoSettle.enabled", label: "自动结算", unit: "", kind: "select" } as const;
+const DELAY_PARAMS = [
+  { key: "newcomer.delayHours", label: H8_REWARD_DELAY_LABELS["newcomer.delayHours"], unit: "小时", kind: "delay" },
+  { key: "inviter.delayHours", label: H8_REWARD_DELAY_LABELS["inviter.delayHours"], unit: "小时", kind: "delay" },
+] as const;
 const ENABLED_LABELS: Record<string, string> = { false: "已停用", true: "已启用" };
 const AUTO_SETTLE_LABELS: Record<string, string> = { false: "关", true: "开" };
-const POLICY_PARAMS = [ENABLED_PARAM, AUTO_SETTLE_PARAM, ...PARAMS] as const;
+const POLICY_PARAMS = [ENABLED_PARAM, AUTO_SETTLE_PARAM, ...PARAMS, ...DELAY_PARAMS] as const;
 type H8Param = (typeof POLICY_PARAMS)[number];
 type AmountParam = Extract<H8Param, { kind: "number" }>;
 const isSwitchParam = (param: H8Param) => param.key === "enabled" || param.key === "autoSettle.enabled";
@@ -119,19 +126,24 @@ const ELIGIBILITY_REASON: Record<string, { tone: StateTone; tag: string; text: s
   RISK_BLOCKED: { tone: "warn", tag: "不能结", text: "被风控拦下" },
   NOT_ELIGIBLE: { tone: "warn", tag: "不能结", text: "现在不符合结算条件" },
 };
-function settlementSettingsBlock(snapshot: H8RewardSnapshot, value?: H8SettlementEligibility) {
+function settlementSettingsBlock(snapshot: H8RewardSnapshot, value?: H8SettlementEligibilitySnapshot) {
   if (!value) return;
   if (value.reason === "DISABLED") return "奖励已停用，请刷新页面读取最新设置后再确认。";
   if (Date.parse(value.effectiveAt) !== Date.parse(snapshot.effectiveAt)) return "奖励设置已变化，请刷新页面读取最新设置后再确认。";
 }
 
-function eligibilityView(snapshot: H8RewardSnapshot, value: H8SettlementEligibility) {
+type SettlementEligibility = ReturnType<typeof parseH8StoredSettlementEligibility>;
+const hasSettlementLegs = (value: SettlementEligibility): value is H8SettlementEligibility => "legsToSettle" in value;
+
+function eligibilityView(snapshot: H8RewardSnapshot, value: SettlementEligibility) {
   const settingsBlock = settlementSettingsBlock(snapshot, value);
   if (settingsBlock) return { tone: "warn" as const, tag: "不能结", text: settingsBlock, outcome: "刷新设置后再确认" };
   const reason = value.releasePossible ? "ALREADY_SETTLED_GIFT_RELEASABLE" : value.reason;
   const known = ELIGIBILITY_REASON[reason] ?? { tone: "neutral" as const, tag: "没认出", text: "系统给的原因这页认不出" };
   const text = reason === "REGISTERED_BEFORE_EFFECTIVE_AT" && value.registeredAt === null ? "注册时间没有记录" : known.text;
-  const outcome = reason === "ELIGIBLE" ? value.willFreeze ? "批准后发奖励，新人礼先冻结到首笔实付订单" : "批准后给新人和邀请人发奖励"
+  const requested = hasSettlementLegs(value)
+    ? value.legsToSettle.map(leg => leg === "NEWCOMER" ? "新人礼" : "邀请奖励").join("和") : "原申请里的奖励";
+  const outcome = reason === "ELIGIBLE" ? value.willFreeze ? `批准后结算${requested}，新人礼先冻结到首笔实付订单` : `批准后发放${requested}`
     : reason === "ALREADY_SETTLED_GIFT_RELEASABLE" ? "不再发新的，批准后可能解冻原礼包"
       : reason === "ALREADY_SETTLED" ? "不发" : "批准执行时仍不符合就不发";
   return { ...known, text, outcome };
@@ -145,30 +157,38 @@ function settlementEligibilityBlock(snapshot: H8RewardSnapshot, value?: H8Settle
 function storedSettlementEligibility(original: SettlementOriginal) {
   if (original.confirmedEligibility == null) return original.confirmedEligibility;
   try {
-    const eligibility = parseH8SettlementEligibility(original.confirmedEligibility);
+    const eligibility = parseH8StoredSettlementEligibility(original.confirmedEligibility);
     if (eligibility.invitedUserId === original.invitedUserId) return eligibility;
   } catch { /* A missing display snapshot does not invalidate the replay body. */ }
 }
 
-function settlementAmounts(snapshot: H8RewardSnapshot, eligibility: H8SettlementEligibility | null | undefined, originalSummary?: string) {
+function settlementAmounts(snapshot: H8RewardSnapshot, eligibility: SettlementEligibility | null | undefined, targeted: boolean, originalSummary?: string) {
   const settingsBlock = settlementSettingsBlock(snapshot, eligibility ?? undefined);
   const releaseOnly = !settingsBlock && (eligibility?.releasePossible === true
     || originalSummary?.split(" · ").includes(PREVIOUS_GIFT_RELEASE_SUMMARY) === true);
   if (releaseOnly) {
-    return { releaseOnly, newcomer: GIFT_RELEASE_AMOUNT, inviter: "不发新奖励", summary: `${GIFT_RELEASE_AMOUNT}，不发新奖励` };
+    return { releaseOnly, newcomer: GIFT_RELEASE_AMOUNT, inviter: "不发新奖励", summary: `${PREVIOUS_GIFT_RELEASE_SUMMARY} · ${GIFT_RELEASE_AMOUNT}` };
   }
-  if (!settingsBlock && eligibility?.eligible && eligibility.registeredAt
-      && Date.parse(eligibility.registeredAt) >= Date.parse(snapshot.effectiveAt)) {
-    const rewards = snapshot.effectiveRewards;
-    const uvtDecimals = decimalsOf(rewards["newcomer.nex"], rewards["inviter.nex"]);
-    const newcomer = `${amountText(rewards["newcomer.usdt"], decimalsOf(rewards["newcomer.usdt"]))} USDT + ${amountText(rewards["newcomer.nex"], uvtDecimals)} UVT`;
-    const inviter = `${amountText(rewards["inviter.nex"], uvtDecimals)} UVT`;
-    return { releaseOnly, newcomer, inviter: `${inviter}，没有邀请人的不发`, summary: `新人 ${newcomer} · 邀请人 ${inviter}` };
+  if (!targeted) {
+    return { releaseOnly, newcomer: SETTLEMENT_INTERVAL_AMOUNT, inviter: `${SETTLEMENT_INTERVAL_AMOUNT}，没有邀请人的不发`, summary: SETTLEMENT_INTERVAL_AMOUNT };
   }
-  return { releaseOnly, newcomer: SETTLEMENT_INTERVAL_AMOUNT, inviter: `${SETTLEMENT_INTERVAL_AMOUNT}，没有邀请人的不发`, summary: SETTLEMENT_INTERVAL_AMOUNT };
+  if (settingsBlock || !eligibility || !hasSettlementLegs(eligibility)) {
+    return { releaseOnly, newcomer: "待核对", inviter: "待核对", summary: "批准时核对剩余奖励及金额" };
+  }
+  const paysNewcomer = eligibility.legsToSettle.includes("NEWCOMER");
+  const paysInviter = eligibility.legsToSettle.includes("INVITER");
+  const currentPolicy = eligibility.registeredAt && Date.parse(eligibility.registeredAt) >= Date.parse(snapshot.effectiveAt);
+  const rewards = snapshot.effectiveRewards;
+  const uvtDecimals = decimalsOf(rewards["newcomer.nex"], rewards["inviter.nex"]);
+  const newcomer = currentPolicy
+    ? `${amountText(rewards["newcomer.usdt"], decimalsOf(rewards["newcomer.usdt"]))} USDT + ${amountText(rewards["newcomer.nex"], uvtDecimals)} UVT`
+    : SETTLEMENT_INTERVAL_AMOUNT;
+  const inviter = currentPolicy ? `${amountText(rewards["inviter.nex"], uvtDecimals)} UVT` : SETTLEMENT_INTERVAL_AMOUNT;
+  const summary = [paysNewcomer ? `新人礼 ${newcomer}` : "", paysInviter ? `邀请奖励 ${inviter}` : ""].filter(Boolean).join(" · ");
+  return { releaseOnly, newcomer: paysNewcomer ? newcomer : "不发", inviter: paysInviter ? inviter : "不发", summary: summary || "暂无可结算的奖励" };
 }
 const yesNo = (value: boolean | null, yes: string, no: string, unknown = "未知") => value === null ? unknown : value ? yes : no;
-function EligibilityDetail({ value, original }: { value: H8SettlementEligibility; original?: boolean }) {
+function EligibilityDetail({ value, original }: { value: H8SettlementEligibilitySnapshot; original?: boolean }) {
   return <>
     <p>注册 {value.registeredAt ? formatBusinessTimeCompact(value.registeredAt, "—") : "时间未知"}（{businessZone().label}）</p>
     <p>生效时间 {formatBusinessTimeCompact(value.effectiveAt, "—")}</p>
@@ -180,7 +200,7 @@ function EligibilityDetail({ value, original }: { value: H8SettlementEligibility
 
 /** 参数的显示名（标题、提醒里用）。 */
 const paramTitle = (param: H8Param) => param.key === "enabled" ? "奖励开关" : param.key === "autoSettle.enabled" ? param.label
-  : param.key === "newcomer.lockMode" ? "新人礼发放方式" : `${param.label} 基础额`;
+  : param.key === "newcomer.lockMode" ? "新人礼发放方式" : param.kind === "delay" ? param.label : `${param.label} 基础额`;
 const QUEUE_UNREAD = "审批队列没有完整读到，请重试读取后再调整。";
 
 export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
@@ -382,6 +402,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     const autoSettle = param.key === "autoSettle.enabled";
     const toggle = isSwitchParam(param);
     const numeric = param.kind === "number";
+    const delay = param.kind === "delay";
     const rawCurrent = String(snapshot.params[param.key]);
     if (!pending && fixedValue !== undefined && fixedValue === rawCurrent) { setStale(null); ctx.toast(conflictDraft.intent !== undefined ? "别人已经改成这个状态，不用再提交" : "和现在一样"); return; }
     const current = toggle
@@ -391,7 +412,10 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     const originalValue = original && original.kind !== "settlement" ? original.value : undefined;
     const enabling = toggle && (originalValue ?? fixedValue ?? rawCurrent) === "true";
     const multiplier = param.key === "inviter.nex" ? snapshot.inviterMultiplier : snapshot.newcomerMultiplier;
-    const storedValue = (value: BusinessFormValue) => (originalValue ?? fixedValue ?? value.value ?? "").trim();
+    const storedValue = (value: BusinessFormValue) => {
+      const raw = originalValue ?? fixedValue ?? value.value ?? "";
+      return delay ? raw : raw.trim();
+    };
     const ensureSession = () => { requireH8Actor(session.adminId); };
     const approvalCommand = (value: string, reason: string) => {
       const actor = requireH8Actor(session.adminId, "param");
@@ -420,19 +444,20 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       return from === to ? [] : [<Fact key={field.key} k={`他人修改 · ${paramTitle(field)}`}><Change from={from} to={to} /></Fact>];
     }) : [];
     const resetFact = (when = "保存或批准") => `${when}后，现在等结算的 ${pendingCount} 位仍按各人生效区间的金额结`;
-    const approvalCopy = autoSettle ? "批准前自动结算保持关闭；提交和批准时都查兑付覆盖率。"
+    const approvalCopy = delay ? "批准前沿用原时效；提交和批准时都查兑付覆盖率。"
+      : autoSettle ? "批准前自动结算保持关闭；提交和批准时都查兑付覆盖率。"
       : numeric
       ? "批准前仍按原金额发；批准时按那时的当月加成重算，并检查兑付覆盖率。"
       : isEnabled
         ? "批准前奖励保持关闭；批准时检查兑付覆盖率。"
         : "批准前沿用「先过风险检查再发」；批准时检查兑付覆盖率。";
-    const directCopy = autoSettle ? "奖励金额和「生效时间」那一项都不变。"
+    const directCopy = autoSettle || delay ? "奖励金额和「生效时间」那一项都不变。"
       : isEnabled
       ? "生效时间不变；以后再启用，批准时改成那一刻。"
       : numeric ? "调低或不变：确认后立即保存。"
         : "改回「先过风险检查再发」：确认后立即保存。";
-    const loosenName = isEnabled ? "启用" : numeric ? "调高" : "放宽";
-    const tightenName = isEnabled ? "停用" : numeric ? "调低" : "改回";
+    const loosenName = isEnabled ? "启用" : delay ? "缩短" : numeric ? "调高" : "放宽";
+    const tightenName = isEnabled ? "停用" : delay ? "延长" : numeric ? "调低" : "改回";
     const direction = (value: string) => {
       if (!value || !h8RewardParamValid(param.key, value)) return undefined;
       if (value === rawCurrent || (numeric && Number(value) === Number(rawCurrent))) return "same" as const;
@@ -465,16 +490,17 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         ? enabling
           ? "启用要提交审批；批准前奖励保持关闭，App 不显示奖励金额，也不发新的奖励。"
           : "停用后 App 仍能分享邀请码。"
-        : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低或不变直接保存。`
+        : delay ? `当前 ${current} 小时。缩短时效走审批，延长立即保存。`
+          : numeric ? `${param.label} 现在的基础额是 ${current} ${param.unit}。调高要提交审批，调低或不变直接保存。`
           : "改成「符合资格就直接发」要提交审批；改回「先过风险检查再发」直接保存。两种方式都保留首购冻结。",
       effect: toggle
         ? enabling
           ? <StatusTag tone="progress" filled explain={`${APPROVER}在「操作记录与审批」批准后生效，你自己不能批。`}>批准后生效</StatusTag>
           : <StatusTag tone="progress" filled>立即生效</StatusTag>
         : <StatusTag tone="neutral" icon={ArrowLeftRight} explain={<>
-          <p>{loosenName}会让平台多付钱：先提交审批，{APPROVER}在「操作记录与审批」批准后才生效，你自己不能批。</p>
+          <p>{delay ? "缩短会让未发放的奖励提前尝试发放，金额不变。" : `${loosenName}会让平台多付钱：`}先提交审批，{APPROVER}在「操作记录与审批」批准后才生效，你自己不能批。</p>
           <p>{tightenName}或不变：确认后立即保存。</p>
-        </>}>{numeric ? "调高要批准 · 调低立即生效" : "放宽要批准 · 改回立即生效"}</StatusTag>,
+        </>}>{delay ? "缩短要批准 · 延长立即生效" : numeric ? "调高要批准 · 调低立即生效" : "放宽要批准 · 改回立即生效"}</StatusTag>,
       facts: numeric || toggle || otherChanges.length ? <Facts>
         {otherChanges}
         {toggle && <Fact k={paramTitle(param)}><Change from={current} to={valueText(param, String(enabling))} /></Fact>}
@@ -503,7 +529,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           : "确认后立即停止之后的自动结算；已经发出的不收回。", check: "核对开关方向；理由写清依据或工单号。" }
         : isEnabled
         ? { impact: enabling ? "启用后按当月加成给之后注册的新人和他们的邀请人发奖励，App 显示奖励金额。" : "停用后不再发新的奖励，App 不再显示奖励金额。", check: "核对开关方向；理由写清依据或工单号。" }
-        : { impact: numeric ? "改的是之后结算用的基础额。" : "改的是之后结算时的风控筛选，首购冻结不受影响。", check: "核对新值和方向；理由写清依据或工单号。" },
+        : { impact: delay ? "还没发的这一笔按新时效尝试发放，金额不变。" : numeric ? "改的是之后结算用的基础额。" : "改的是之后结算时的风控筛选，首购冻结不受影响。", check: "核对新值和方向；理由写清依据或工单号。" },
       confirmLabel: autoSettle ? "确认关闭" : isEnabled ? "确认停用" : "确认修改",
       reasonPlaceholder: "写清调整原因和依据",
       amplifies: false,
@@ -514,9 +540,10 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       getPendingBusinessValue: () => { const o = currentCommand()?.original; return o && o.kind !== "settlement" ? { value: o.value } : draft?.value === undefined ? undefined : { value: draft.value }; },
       completionCopy: directCopy,
       businessForm: { kind: "multi-field", fields: toggle || fixedValue !== undefined ? [] : [{
-        key: "value", label: numeric ? `${param.label}基础额` : "发放模式", required: true,
-        current: originalValue ?? (numeric ? "" : rawCurrent), inputKind: numeric ? "text" : "select",
-        ...(numeric ? { pattern: "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,6})?$", patternMessage: "请输入非负金额，最多六位小数。" }
+        key: "value", label: delay ? param.label : numeric ? `${param.label}基础额` : "发放模式", required: true,
+        current: originalValue ?? (numeric || delay ? "" : rawCurrent), inputKind: numeric || delay ? "text" : "select",
+        ...(delay ? { pattern: H8_REWARD_DELAY_PATTERN.source, patternMessage: "请输入 0–72 的整数小时。" }
+          : numeric ? { pattern: "^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,6})?$", patternMessage: "请输入非负金额，最多六位小数。" }
           : { options: ["risk_bucket", "direct"], optionLabels: LOCK_MODE_LABELS }),
       }] },
       inlineApproval: {
@@ -525,20 +552,21 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           const value = storedValue(form);
           if (!value) return undefined;
           if (!h8RewardParamValid(param.key, value)) return {
-            heading: "请核对改后的值", disabledReason: numeric ? `基础额要在 0–${param.max.toLocaleString("zh-CN")} ${param.unit} 之间，最多 6 位小数。` : "请选择一种发放方式。",
+            heading: "请核对改后的值", disabledReason: delay ? "请输入 0–72 的整数小时。" : numeric ? `基础额要在 0–${param.max.toLocaleString("zh-CN")} ${param.unit} 之间，最多 6 位小数。` : "请选择一种发放方式。",
             completionCopy: "还没有提交，改成允许范围内的值再继续。",
           };
           if (!pending && direction(value) === "same") return { disabledReason: "改后的值和现行设置相同，无需提交。" };
           if (pending?.kind === "direct" || !pending && !h8RewardParamAmplifies(param.key, rawCurrent, value)) return undefined;
           return {
-            heading: autoSettle ? "开启后系统自动发奖励，不再逐批审批" : `会让平台多付钱，要${APPROVER}批准`,
+            heading: delay ? "未发放的这一笔会提前尝试发放，金额不变"
+              : autoSettle ? "开启后系统自动发奖励，不再逐批审批" : `会让平台多付钱，要${APPROVER}批准`,
             completionCopy: approvalCopy,
             disabledReason: !pending && queueError ? QUEUE_UNREAD
               : !pending && pendingPolicy ? displayAdminError(new Error("OBJECT_ALREADY_PENDING")) : numeric && h8EffectiveRewardReference(value, multiplier) === null
               ? "改后的实际发放超出允许范围，请核对基础额和当月加成。" : undefined,
           };
         },
-        renderForm: (form, onChange, locked) => {
+        renderForm: delay ? undefined : (form, onChange, locked) => {
           const value = storedValue(form);
           const valid = !!value && h8RewardParamValid(param.key, value);
           const reference = numeric && valid ? h8EffectiveRewardReference(value, multiplier) : null;
@@ -587,7 +615,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         if (unresolvedH8Policy(session.adminId)) throw new Error("H8_ORIGINAL_UNRESOLVED");
         if (!currentRead.current.ready || currentRead.current.data !== snapshot) throw new Error("H8_OVERVIEW_REQUIRED");
         const value = storedValue(form ?? {});
-        if (!h8RewardParamValid(param.key, value)) throw new Error("请填写允许范围内的基础额或选择有效模式。");
+        if (!h8RewardParamValid(param.key, value)) throw new Error(delay ? "请输入 0–72 的整数小时。" : "请填写允许范围内的基础额或选择有效模式。");
         if (direction(value) === "same") throw new Error("改后的值和现行设置相同，无需提交。");
         if (h8RewardParamAmplifies(param.key, rawCurrent, value)) {
           await sendCommand(approvalCommand(value, reason), false);
@@ -633,17 +661,17 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const saved = original ?? currentCommand()?.original;
       const recovering = saved?.kind === "settlement";
       const eligibility = recovering ? storedSettlementEligibility(saved) : readEligibility();
-      const originalSummary = recovering && eligibility === undefined
+      const originalSummary = recovering && (eligibility === undefined || targeted && (!eligibility || !hasSettlementLegs(eligibility)))
         ? (typeof saved.request.afterValue === "string" && saved.request.afterValue || "原申请未保存结算说明") : undefined;
-      return { eligibility, recovering, originalSummary, amounts: settlementAmounts(snapshot, eligibility, originalSummary) };
+      return { eligibility, recovering, originalSummary, amounts: settlementAmounts(snapshot, eligibility, targeted, originalSummary) };
     };
-    const loaded = targeted ? snapshot?.recentSettlements.find((row) => row.invitedUserId === invitedUserId) : undefined;
     const proposeBlock = withdrawalApprovalDisabledReason(session?.authorities ?? []);
     const settleFacts = (value?: string) => {
       const limit = targeted ? 1 : Math.max(1, Math.min(100, Number(value) || 20));
       const pendingNow = snapshot.pending;
       const { eligibility: readData, recovering, originalSummary, amounts } = settlementReview();
       const checked = readData ? eligibilityView(snapshot, readData) : null;
+      const giftSettlementNo = readData && hasSettlementLegs(readData) ? readData.giftSettlementNo : null;
       return <Facts>
         {targeted
           ? <Fact k="新人系统编号">{invitedUserId}</Fact>
@@ -651,12 +679,11 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {targeted
           ? <Fact k="这位新人">{checked
             ? <><StatusTag tone={checked.tone}>{checked.tag}</StatusTag> {checked.text}<Explain label="这位新人的情况" content={<EligibilityDetail value={readData!} original={recovering} />} /></>
-            : loaded ? "已结算过，不会再发一份" : recovering ? "原申请没有资格详情" : "没读到他现在能不能结"}</Fact>
+            : recovering ? "原申请没有资格详情" : "没读到他现在能不能结"}</Fact>
           : null}
-        {targeted && loaded && <Fact k="原结算号"><span data-mono>{loaded.settlementNo}</span></Fact>}
-        {targeted && <Fact k="这次会怎样">{amounts.releaseOnly ? "批准时复核解冻条件，通过后按原冻结金额解冻" : checked ? checked.outcome : loaded
-          ? "他的礼包还冻结、又已经有首笔实付订单的，只复核原礼包，满足解冻条件才解冻；否则不发"
-          : "批准执行时逐项核对；不符合就不发"}</Fact>}
+        {targeted && giftSettlementNo && <Fact k="原结算号"><span data-mono>{giftSettlementNo}</span></Fact>}
+        {targeted && <Fact k="这次会怎样">{amounts.releaseOnly ? "批准时复核解冻条件，通过后按原冻结金额解冻" : checked?.outcome
+          ?? "批准执行时逐项核对；不符合就不发"}</Fact>}
         {targeted ? null
           : <>
             {/* 结谁、结算顺序各一条（量尺 D9：一条 Fact 只放一件事）；理由框打开仍要露出来（D8）；每位金额、最多几位、谁来批不删。 */}
@@ -691,7 +718,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       };
       if (originalSummary) return { impact: "批准时按原申请复核结算资格。", check: "核对原结算说明和操作理由。" };
       return {
-        impact: targeted ? "批准后给这位新人和邀请人发奖励，发出去不能撤回。" : "批准后按那时的名单给这一批新人和他们的邀请人发奖励，发出去不能撤回。",
+        impact: targeted ? "批准时核对这位新人剩余的奖励，符合条件才发放。" : "批准后按那时的名单给这一批新人和他们的邀请人发奖励，发出去不能撤回。",
         check: "核对人数和每位金额；理由写清结算依据或工单号。",
       };
     },
@@ -722,11 +749,12 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       const limit = targeted ? 1 : Math.max(1, Math.min(100, Number(value) || 20));
       const def = targeted ? findHighOp("h8_referral_settlement_user")! : findHighOp("h8_referral_settlement")!;
       const actor = requireH8Actor(session.adminId, "settlement");
+      const amounts = settlementAmounts(snapshot, eligibility, targeted);
       const request = {
         action: targeted ? "给指定新人结算邀请奖励" : "结算邀请奖励",
         obj: targeted ? `新人 ${invitedUserId}` : "待结算邀请批次",
         beforeValue: `待结算 ${snapshot.pending} 条 · 设置版本 v${snapshot.version} · 第 ${snapshot.rhythmMonth} 个月`,
-        afterValue: `${targeted ? `仅结算新人 ${invitedUserId} 的邀请奖励` : `最多结算 ${limit} 条`} · ${settlementAmounts(snapshot, eligibility).summary} · 快照 ${snapshot.rewardSnapshotHash.slice(0, 12)}…`,
+        afterValue: `${targeted ? `新人 ${invitedUserId}` : `最多结算 ${limit} 条`} · ${amounts.summary} · 快照 ${snapshot.rewardSnapshotHash.slice(0, 12)}…`,
         operator: actor.operator || actor.username, operatorRole: roleLabel(actor.role),
         type: "fund" as const, amplifies: true, sos: false, roleGate: def.gateLabel, reason, sourceDomain: "H8",
         command: def.buildCommand({ limit, invitedUserId, expectedH8Version: snapshot.version,
@@ -906,7 +934,6 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const settleBlock = !data.enabled ? "奖励已停用，不能结算" : pending <= 0 ? "现在没有等待结算的注册" : undefined;
   const autoOn = data.params["autoSettle.enabled"];
   const autoRun = data.autoSettle.lastRun;
-  const observing = data.autoSettle.pendingObserving;
   // 最近一轮被覆盖率拦下才算暂停；奖励停用的那一轮看现在的奖励开关，不看历史。
   const coveragePause = data.enabled && autoOn && autoRun?.status === "BLOCKED" && autoRun.reason !== "REFERRAL_REWARD_DISABLED" ? autoRun.reason : undefined;
   const coverageHref = reach("/overview/dual-ledger");
@@ -915,9 +942,9 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const autoReason = (reason?: string) => reason === "B1_COVERAGE_BELOW_REDLINE" ? "兑付覆盖率低于红线" : reason === "B1_COVERAGE_DATA_UNAVAILABLE" ? "暂时拿不到兑付覆盖率" : "奖励已停用";
   // 开关行和第 3 步跟着首屏：覆盖率暂停、奖励停用时自动结算开着也不发（DT-13）。
   const autoState = !autoOn ? "off" as const : coveragePause ? "paused" as const : !data.enabled ? "disabled" as const : "on" as const;
-  // 发放时间只写「预计」，不承诺哪一轮发（用户 12-03）。观察期人数是数据，写在「等待结算」的副行；横幅第二行只放建议（CP-40、CP-90、VS-23）。
-  const observingSub = autoState !== "on" || observing <= 0 ? undefined
-    : observing >= pending ? "都在 24 小时观察期，预计期满后发" : `其中 ${countText(observing)} 位在 24 小时观察期，预计期满后发`;
+  const { newcomer, inviter } = data.legs;
+  const observingSub = autoState === "on" && (newcomer.waiting > 0 || inviter.waiting > 0)
+    ? `未到时效：新人礼 ${countText(newcomer.waiting)} 位 · 邀请奖励 ${countText(inviter.waiting)} 位` : undefined;
   // 第 3 步以奖励总开关为准：停用时不管自动开关都写「奖励已停用，不发」（R-F08）。
   const flowState = !autoOn && !data.enabled ? "off-disabled" as const : autoState;
   const latest = data.recentSettlements[0];
@@ -1174,5 +1201,6 @@ function valueText(param: H8Param, value: string | undefined) {
   if (param.key === "enabled") return ENABLED_LABELS[value] ?? "—";
   if (param.key === "autoSettle.enabled") return AUTO_SETTLE_LABELS[value] ?? "—";
   if (param.key === "newcomer.lockMode") return LOCK_MODE_LABELS[value] ?? "—";
+  if (param.kind === "delay") return `${value} ${param.unit}`;
   return `${amountText(value)} ${param.unit}`;
 }
