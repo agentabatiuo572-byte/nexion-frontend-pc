@@ -603,11 +603,11 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
   return <>
     <PageHeader pageId="E2" title={menuTitle ?? "任务池"} summary="补充和修改商城任务，查看等级和停用影响。"
       meta={<span className="rd-toolbar">
-        {pools.state === "loading" || readingTasks ? <span>正在加载…</span> : readAt ? <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : <span>尚未成功加载</span>}
+        {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
           onClick={() => { if (editorDirty) leaveEditorThen(() => void refresh(query), "refresh"); else void refresh(query); }}>刷新</Button>
       </span>}
-      readOnly={!ctx.canWriteE2 ? "你只能查看；改任务池要有对应权限的同事办。" : undefined} />
+      readOnly={!ctx.canWriteE2 ? "你只能查看；修改需要「收益与任务引擎 - 常规写」权限" : undefined} />
     <Conclusion state={pools.state !== "ready" ? "unknown" : noCandidates > 0 || emptyLevels.length === FIXED_DEVICE_LEVELS.length ? "warn" : emptyLevels.length ? "neutral" : "ok"}
       explain="按同一次读取的四个等级联合判断：商品所有已发布等级都没有启用任务，才计入没有候选的商品。草稿不计入，不代表当前单已停止。"
       action={pools.state === "ready" && emptyLevels.length > 0 && emptyLevels[0].code !== query.code ? <Button size="sm" data-e2-switch-pool onClick={() => selectPool(emptyLevels[0].code)}>查看 {emptyLevels[0].code} {emptyLevels[0].name}</Button> : undefined}>{conclusion}</Conclusion>

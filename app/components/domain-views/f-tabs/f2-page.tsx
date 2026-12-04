@@ -180,8 +180,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>
         </span>}
-        readOnly={canWrite ? undefined : "你只能查看；改团队奖励要有对应权限的同事办。"}
-        guideExtra={canWrite ? undefined : <p>修改需要「团队奖励比例」或「团队奖励规则」权限，请联系超级管理员开通。</p>} />
+        readOnly={canWrite ? undefined : "你只能查看；修改需要「L1-L7 团队购买奖励比例放宽」或「Partner 档位与费率杠杆参数」权限"} />
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />

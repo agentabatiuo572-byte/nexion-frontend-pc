@@ -219,7 +219,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={e3Loading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.refreshE3()}>刷新</Button>
       </span>}
-      readOnly={ready && !ctx.canWriteE3 ? "你只能查看；修改规则要有对应权限的同事办。" : undefined} />
+      readOnly={!ctx.canWriteE3 ? "你只能查看；修改需要「生命周期与 Trade-in - 常规写」权限" : undefined} />
   );
   const manual = manualOpen && <E3Manual ctx={ctx} onClose={() => setManualOpen(false)} />;
 

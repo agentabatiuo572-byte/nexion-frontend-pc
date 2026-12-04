@@ -443,7 +443,7 @@ export function A9DeveloperAccess() {
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => setReloadKey((value) => value + 1)}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；审批要有对应权限的同事办。"} />
+      readOnly={canWriteAny ? undefined : "你只能查看；审批需要「开发者访问审批-批准（全局高敏）」等权限"} />
 
     {conclusion}
 

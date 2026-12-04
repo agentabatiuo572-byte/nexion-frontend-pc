@@ -947,7 +947,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshF5(applied)}>刷新</Button>
         </span>}
-        readOnly={anyWrite ? undefined : "你只能查看；处置奖励要有对应权限的同事办。"} />
+        readOnly={anyWrite || canExport ? undefined : "你只能查看；修改需要「奖励冻结与解冻」等权限"}
+        guideExtra={!anyWrite && canExport ? <p>处置奖励需要「奖励冻结与解冻」等权限。</p> : undefined} />
       {conclusion()}
       <F5RecoveryNotice rows={recoveryRows} />
       {exportReceipt?.maskingFallback && (

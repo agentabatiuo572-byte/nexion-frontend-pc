@@ -382,10 +382,10 @@ export default function FunnelPage() {
     <PageHeader pageId="B3" title="用户转化概览" summary="看同一批用户从注册走到提现，每一步剩多少人。"
       actions={headerActions}
       meta={<span className="rd-toolbar">
-        {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content="打开、改筛选、换走势的步骤和点「刷新」时加载，不自动刷新。查看会尽量记一条操作记录，记不上也照常显示。" /></span>}
+        {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content="打开、改筛选、切换「看哪一步的走势」和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={canExport ? undefined : "你只能查看；导出 CSV 要有对应权限的同事办。"} />
+      readOnly={canExport ? undefined : "你只能查看；导出需要「转化漏斗-聚合导出」权限"} />
   );
 
   const filterBar = (

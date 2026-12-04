@@ -625,7 +625,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={tab === "all" ? loading : userLoading} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
-      readOnly={canUserRead && !canGlobalRead ? "你只能按用户查账单，不能查看全平台账单。" : undefined}
+      readOnly={canExport ? undefined : "你只能查看；导出需要「脱敏账单导出」权限"}
       actions={canExport && (tab === "all" || !canGlobalRead)
         ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={requestExport}>导出账单</Button>
         : undefined} />

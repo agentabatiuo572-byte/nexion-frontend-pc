@@ -284,7 +284,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
       </span>}
-      readOnly={canRead && !canWrite ? "你只能查看；改机房清单要有对应权限的同事办。" : undefined}
+      readOnly={canRead && !canWrite ? "你只能查看；修改需要「商品目录与上架门 - 常规写」权限" : undefined}
       actions={canRead && canWrite ? <Button variant="primary" icon={<Pencil size={14} aria-hidden />} disabledReason={editBlock} onClick={() => openEdit()}>编辑清单</Button> : undefined} />
   );
 

@@ -1466,8 +1466,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         <span>{readAt ? `${businessClock(readAt)} 加载（${zone}）` : overview.loading || queue.loading || history.loading ? "正在加载" : "这页的数据都没读到"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={overview.loading || queue.loading || history.loading} onClick={() => void refreshAll()}>刷新</Button>
       </span>}
-      readOnly={canWriteAny ? undefined : "你只能查看；发起、批准和冲正要有对应权限的同事办。"}
-      guideExtra={canWriteAny ? undefined : <p>你的账号只能查看，「发起」「批准」「冲正」的步骤要有对应权限的同事办。</p>} />
+      readOnly={canWriteAny ? undefined : "你只能查看；修改需要「资产调整发起(⚡资金放大)」等权限"} />
 
     {pendingNotices}
     {(canCreate || canApprove) && coverageBelow && overviewCoverage && <Notice tone="danger" title={`兑付覆盖率 ${pct(overviewCoverage.ratio)}，低于红线 ${fmtConfigPct(overviewCoverage.redline)}`}

@@ -506,7 +506,7 @@ export default function A7Menus() {
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={mode ? "先关掉正在改的菜单再刷新" : undefined} onClick={() => void refresh()}>刷新</Button>
         </span>}
         actions={isSuperAdmin ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
-        readOnly={canWrite ? undefined : "你只能查看；改菜单要有对应权限的同事办。"} />
+        readOnly={canWrite ? undefined : "你只能查看；修改需要「菜单节点CRUD」权限"} />
       {conclusion}
 
       {commands.recoveryRecords.length > 0 && (

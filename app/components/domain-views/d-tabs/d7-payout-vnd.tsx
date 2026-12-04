@@ -801,12 +801,10 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
       onClose={() => setClosing(false)} onSubmit={async evidence => { await checkProposalInvestigation(approval, evidence); setClosing(false); }} />}
   </>;
 
-  const guideExtra = (
+  const guideExtra = canManage && (
     <section className="rd-guide-section">
       <h3>这个账号能做什么</h3>
-      {canManage
-        ? <p>能修改参数。有一项放宽，整组要另一位超级管理员批准，批准前参数不变；没有放宽的修改提交后立即生效。</p>
-        : <p>这个账号只能查看。</p>}
+      <p>能修改参数。有一项放宽，整组要另一位超级管理员批准，批准前参数不变；没有放宽的修改提交后立即生效。</p>
       {canForce && <p>价格倒挂时能强制保存：先输入「{FORCE_PHRASE}」，再写理由。强制保存倒挂价的单，批准人还要有强制保存权限。</p>}
     </section>
   );
@@ -821,7 +819,7 @@ export function D7PayoutVnd({ ctx, channelView, refreshTick }: {
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading} icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>
       </span>}
-      readOnly={canManage ? undefined : "你只能查看；改提现参数要有对应权限的同事办。"}
+      readOnly={canManage ? undefined : "你只能查看；修改需要「法币提现参数调整」权限"}
     />
   );
 
