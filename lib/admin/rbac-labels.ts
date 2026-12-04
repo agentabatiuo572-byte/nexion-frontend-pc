@@ -213,7 +213,7 @@ export const PERM_DISPLAY_NAMES = {
   network_f1_reward_reissue: "团队等级晋升-补发晋级奖励",
   network_f1_reward_reverse: "团队等级晋升-冲正晋级奖励",
   network_f1_write: "团队等级晋升-改等级规则",
-  network_f2_policy_amplify: "团队奖励设置-调合伙人档位",
+  network_f2_policy_amplify: "团队奖励设置-改奖励规则和启停",
   network_f2_read: "团队奖励设置-查看",
   network_f2_royalty_rate: "团队奖励设置-调高奖励比例",
   network_f2_write: "团队奖励设置-改结算设置",
