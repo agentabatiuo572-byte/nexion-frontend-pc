@@ -46,7 +46,7 @@ function describe(path: string, domains: NavDomain[]) {
 function codeFor(entry: PageTabRecord) {
   const path = tabPath(entry.href);
   if (!detailTabType(path)) return;
-  return (entry.read === "ready" ? entry.code : undefined) ?? tabUserCode(path.split("/").at(-1));
+  return (entry.read === "ready" ? entry.code : undefined) ?? tabUserCode(path.split("/").at(-1)) ?? entry.lastCode;
 }
 
 function notify(title: string) {
@@ -122,7 +122,7 @@ export function usePageTabs({
           const label = describe(path, domains)?.label ?? entry.label;
           return [{ ...entry, label, revoked: undefined }];
         }
-        if (isCurrent && !(path === "/" && !canSeeHome)) return [{ ...entry, revoked: true, nickname: undefined, code: undefined }];
+        if (isCurrent && !(path === "/" && !canSeeHome)) return [{ ...entry, revoked: true, nickname: undefined, code: undefined, lastCode: undefined }];
         if (!entry.revoked && !isCurrent) revoked.push(entry.label);
         return [];
       });
@@ -216,6 +216,7 @@ export function usePageTabs({
           target = match;
         }
       }
+      const code = read.state === "ready" ? tabUserCode(read.code) : undefined;
       const updated: PageTabRecord = {
         ...target, href: current.href, seen: current.seen, scroll: current.scroll, read: read.state,
         detailAliases: target === current ? current.detailAliases : [...new Set([
@@ -223,7 +224,8 @@ export function usePageTabs({
           ...current.detailAliases ?? [], tabPath(current.href),
         ])],
         objectId: read.state === "ready" ? read.objectId : current.objectId,
-        code: read.state === "ready" ? tabUserCode(read.code) : undefined,
+        code,
+        lastCode: read.state === "denied" ? undefined : code ?? target.lastCode,
         nickname: read.state === "ready" ? read.nickname : undefined,
       };
       view = { ...active, key: updated.key };

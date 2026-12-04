@@ -218,12 +218,12 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
     const rejected = !unknown && response.status >= 400 && response.status < 500
       && ![408, 425, 429].includes(response.status)
       && typeof result?.code === "number" && result.code !== 0;
-    throw new UpdateError(formatAdminApiError(result?.message, "版本策略读取或保存失败，请重新读取当前记录。", command ? "write" : "read"),
+    throw new UpdateError(formatAdminApiError(result?.message, "版本策略读取或保存失败，请刷新当前记录。", command ? "write" : "read"),
       response.status, rejected);
   }
   const data: unknown = result.data;
   if (!isPlatformUpdates(data, platform)) {
-    throw new UpdateError("服务端返回的版本记录不完整，请重新读取。", 502);
+    throw new UpdateError("收到的版本记录不完整，请重试。", 502);
   }
   return data;
 }
@@ -231,7 +231,7 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
 type AppVersionWrite = { platform: Platform; action: Action; body: ActionBody; publishesOnApproval: boolean; targets: VersionWriteTargets };
 export type PendingAppVersionWrite = PendingMutationRecord & Omit<AppVersionWrite, "targets"> & { targets?: VersionWriteTargets };
 export const APP_VERSION_WRITE_BLOCKED = "该平台有操作结果待确认，请先处理原操作。";
-export const APP_VERSION_RETRY_READ_BLOCKED = "该平台的版本记录未读取成功，请先重新读取记录。";
+export const APP_VERSION_RETRY_READ_BLOCKED = "该平台的版本记录未读取成功，请先刷新记录。";
 const fingerprintFor = (platform: Platform) => `app-version:${platform}`;
 const slotFor = (adminId: number | undefined, platform: Platform) => `${adminId}:${platform}`;
 const writesInFlight = create<ReadonlySet<string>>(() => new Set());

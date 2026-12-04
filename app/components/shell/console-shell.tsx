@@ -86,8 +86,8 @@ function AdminSessionRecoveryGate({ onRetry, onLogout, noAccess = false, error }
       className="rd-gate rd-gate-recovery"
     >
       <strong>{noAccess ? "当前账号没有可访问的后台页面" : "登录状态校验失败"}</strong>
-      <span>{error || (noAccess ? "请重新读取权限，或退出后切换账号。" : "暂时无法确认登录状态，请重试。")}</span>
-      <Button variant="primary" onClick={onRetry}>{noAccess ? "重新读取权限" : "重新校验"}</Button>
+      <span>{error || (noAccess ? "请刷新权限，或退出后切换账号。" : "暂时无法确认登录状态，请重试。")}</span>
+      <Button variant="primary" onClick={onRetry}>{noAccess ? "刷新权限" : "重新校验"}</Button>
       {onLogout && <Button variant="ghost" onClick={onLogout}>退出登录</Button>}
     </div>
   );

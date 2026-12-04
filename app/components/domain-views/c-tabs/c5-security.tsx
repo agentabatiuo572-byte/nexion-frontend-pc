@@ -188,7 +188,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       row = prepareC5Command(original); refreshPending();
       await submitC5Command(row);
       if (await load()) { forgetC5Command(row); ctx.toast(original.kind === "revoke-one" ? "该设备已下线" : original.kind === "password-reset" ? "已要求用户下次登录完成密码重设" : original.kind === "disable-2fa" ? "两步验证已关闭" : original.kind === "unlock" ? "登录锁定已解除，请核对账户及密码重置要求" : "登录与改号规则已更新"); }
-      else ctx.toast("操作已完成，但页面没能重新读取。请查看原操作并读取现在的值核对。", "warn");
+      else ctx.toast("操作已完成，但页面没能刷新。请查看原操作并读取现在的值核对。", "warn");
       return true;
     } catch (failure) {
       if (!row) throw failure;
@@ -265,7 +265,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       if (retry) await submitC5Command(recovery);
       const refreshed = recovery.userId && selectedRef.current !== recovery.userNo ? await fetchUserSecurityOverview({ userKey: recovery.userNo || recovery.userId, pageNum: 1, pageSize: 10 }) : await load();
       const latest = c5CommandRecords(owner).find(row => row.commandKey === recovery.commandKey);
-      if (refreshed && latest?.returned) { forgetC5Command(latest); setRecovery(null); ctx.toast("原操作已有结果，页面已重新读取"); }
+      if (refreshed && latest?.returned) { forgetC5Command(latest); setRecovery(null); ctx.toast("原操作已有结果，页面已刷新"); }
       else { setRecovery(latest ?? recovery); setRecoveryMessage("已读取现在的值。现在的值说明不了原操作成没成，记录继续保留。"); }
     } catch (failure) { setRecovery(c5CommandRecords(owner).find(row => row.commandKey === recovery.commandKey) ?? recovery); setRecoveryMessage(displayAdminError(failure)); }
     finally { mutation.current = false; setBusy(false); refreshPending(); }

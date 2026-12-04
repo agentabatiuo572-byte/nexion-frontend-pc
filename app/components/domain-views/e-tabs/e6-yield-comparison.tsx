@@ -132,7 +132,7 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
       } : conflict ? {
         message: "这个对比位已被别人改过，最新内容没读到。", retryRead: reread,
       } : current?.bindingRevision == null ? {
-        message: ctx.e2Error ?? (ready ? "这一位缺少绑定记录，暂时不能更换，请联系技术支持。" : "对比位数据不完整，请重新读取。"), retryRead: reread,
+        message: ctx.e2Error ?? (ready ? "这一位缺少绑定记录，暂时不能更换，请联系技术支持。" : "对比位数据不完整，请重试。"), retryRead: reread,
       } : undefined;
       const before = currentBinding(row), effect = bindingEffect(row);
       // 提交给审批的前后值同一种写法：名称 · 编号 · USDT/天 · UVT/天。

@@ -81,7 +81,7 @@ export function G3ScheduleResult({ read, onRetry, retrying }: {
   }
   if (read.state === "unavailable") {
     return <section className="g3-run" aria-label="排程执行情况">{head}<Facts>
-      <Fact k="实际执行"><span className="g3-run-detail"><StatusTag tone="warn" icon={TriangleAlert} explain={read.error}>读不到</StatusTag><span>不代表没执行或失败</span><InlineRetry onRetry={onRetry} retrying={retrying} label="重新读取" /></span></Fact>
+      <Fact k="实际执行"><span className="g3-run-detail"><StatusTag tone="warn" icon={TriangleAlert} explain={read.error}>读不到</StatusTag><span>不代表没执行或失败</span><InlineRetry onRetry={onRetry} retrying={retrying} label="重试" /></span></Fact>
     </Facts></section>;
   }
   const { lastAttempt, lastAdvance, execution, reason } = read.data;

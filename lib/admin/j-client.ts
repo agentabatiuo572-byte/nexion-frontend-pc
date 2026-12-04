@@ -2039,7 +2039,7 @@ export async function fetchJ4NotifyTemplateOptions(): Promise<JNotifyTemplateOpt
   try {
     return normalizeNotifyTemplates(data);
   } catch (error) {
-    throw new Error("收到的通知活动候选数据不完整，已停止显示。请重新读取。", { cause: error });
+    throw new Error("收到的通知活动候选数据不完整，已停止显示。请重试。", { cause: error });
   }
 }
 

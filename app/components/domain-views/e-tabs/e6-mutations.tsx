@@ -509,7 +509,7 @@ export function E6PendingNotice({ section, calibrationTicket, matchingCalibratio
     } else setOutcomes(values => ({ ...values, [record.commandKey]: { receipt } }));
   };
   const riskDone = (status: PhoneRiskReceipt["status"] | "RETRIED") => toast(status === "CONFIRMED_NOT_EXECUTED"
-    ? "核查确认原保存没有执行，可以重新修改风控设置。" : "原保存已完成；设置已重新读取，以「机型风控」显示的为准。", "success");
+    ? "核查确认原保存没有执行，可以重新修改风控设置。" : "原保存已完成；设置已刷新，以「机型风控」显示的为准。", "success");
   const showRisk = (record: E6Pending, receipt: PhoneRiskReceipt | null) => {
     if (!receipt) return;
     setAnswered(values => ({ ...values, [record.commandKey]: m.notes[record.commandKey] }));

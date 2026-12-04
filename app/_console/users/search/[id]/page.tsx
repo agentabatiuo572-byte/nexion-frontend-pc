@@ -81,7 +81,7 @@ import "./user-detail.css";
 
 const STALE_PROFILE_WRITE_BLOCK = "资料没有刷新成功，刷新成功后再操作";
 /** 同一次重读在途时，各写入口的原因都用这一句；读失败后才换成上面那句（R30）。 */
-const PROFILE_REREAD_BLOCK = "正在重新读取，读完再操作";
+const PROFILE_REREAD_BLOCK = "正在刷新，读完再操作";
 /** 整页读取重试读到后，焦点落在页头下面第一块内容（结论句，或第一块面板的标题），不落到整页外框（BUG-710）。 */
 const PROFILE_FIRST_BLOCK = { get current() { return document.querySelector<HTMLElement>(".rd-page .rd-conclusion, .rd-page .rd-panel-title"); } };
 /** 和整页同一次读取的区块没有单独的读取，失败卡的按钮写实「刷新整页」（ST-35、OP-09、BUG-710 N05）。 */
@@ -1177,7 +1177,7 @@ export default function UserDetailPage() {
         if (!includeUnbound) { setIncludeUnbound(true); setPaymentPage(1); } else await loadPaymentMethods();
       } else if (command.kind === "rebind") await loadPaymentMethods();
       // 无权限页没有「重试」，被拒时只说现在看不了（复审 I01-403）。
-      else if (!await load() && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}。这个账号现在没有查看${supportScope ? "这位客户" : "这个用户"}的权限，资料没有重新读取。` : `${text}。资料刷新失败，点「重试」重新读取后核对。`, tone: "warn" });
+      else if (!await load() && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}。这个账号现在没有查看${supportScope ? "这位客户" : "这个用户"}的权限，资料没有刷新。` : `${text}。资料刷新失败，点「重试」后核对。`, tone: "warn" });
     } finally {
       setActionPending(null);
     }
@@ -1953,7 +1953,7 @@ export default function UserDetailPage() {
               issue={unfinishedRevokes.length > 0 ? `${unfinishedRevokes.length} 张卡仍可能被扣款` : undefined} issueTone="danger"
               actions={<Button size="sm" aria-label="刷新支付方式" icon={<RefreshCcw size={13} aria-hidden />} loading={paymentLoading} onClick={() => { keepFoldOpen("security"); void loadPaymentMethods(); }}>刷新</Button>}>
               <Check label="显示已解绑" checked={includeUnbound} onChange={(event) => { setIncludeUnbound(event.target.checked); setPaymentPage(1); setRecord(null); }} />
-              {revokeScanFailed && (paymentLoading ? <p className="rd-note" role="status">正在重新读取撤销状态…</p> : <Notice tone="warn">撤销状态读取失败：已解绑的卡有没有撤销完暂时无法确认，点这一行的「刷新」重读。</Notice>)}
+              {revokeScanFailed && (paymentLoading ? <p className="rd-note" role="status">正在刷新撤销状态…</p> : <Notice tone="warn">撤销状态读取失败：已解绑的卡有没有撤销完暂时无法确认，点这一行的「刷新」重读。</Notice>)}
               {unfinishedRevokes.map((method) => (
                 <Notice key={method.id} tone={method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? "danger" : "warn"} title={`${method.brand} ···· ${method.last4}`}>
                   我们这边已解绑，但支付商那边{method.pspRevokeStatus === "FAILED" ? "撤销失败" : method.pspRevokeStatus === "PENDING" ? "还在处理" : "的撤销状态未知"}，这张卡仍可能被扣款，还不算彻底解绑。
@@ -2130,7 +2130,7 @@ export default function UserDetailPage() {
             const text = `通知 ${notificationEvidence.id} 已按投递事实校正时间，已读状态保持不变。`;
             setWriteResult({ key: readKey, text, tone: "ok" });
             void load().then(refreshed => {
-              if (!refreshed && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}这个账号现在没有查看这个用户的权限，资料没有重新读取。` : `${text}资料刷新失败，点「重试」重新读取后核对。`, tone: "warn" });
+              if (!refreshed && currentReadKey.current === readKey) setWriteResult({ key: readKey, text: readDenied.current ? `${text}这个账号现在没有查看这个用户的权限，资料没有刷新。` : `${text}资料刷新失败，点「重试」后核对。`, tone: "warn" });
             });
           }} onClose={() => { setNotificationEvidence(null); syncPending(); }} />
       )}

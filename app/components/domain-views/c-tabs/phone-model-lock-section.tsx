@@ -122,7 +122,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, rea
   const blocked = (installationId: string) => {
     if (busy) return "正在提交";
     if (loading) return "正在加载机型锁";
-    if (!locks || denied) return "先重新读取机型锁";
+    if (!locks || denied) return "先刷新机型锁";
     const lock = currentLock(installationId);
     if (!lock) return "最新记录中没有这台安装";
     if (records.some(row => modelLockCommandBlocks(row, installationId))) return "原解除结果待核实，请先核对原操作";
@@ -223,7 +223,7 @@ export function PhoneModelLockSection({ userId, userCode, userLabel, rights, rea
       const lock = currentLock(targetId);
       if (!canRelease || mutation.current || !lock || blocked(lock.installationId)) return;
       mutation.current = true; setBusy(true); onBusyChange?.(true);
-      try { await submitModelLockCommand(owner, userId, lock, reason, { label: userLabel, userNo: userCode }); if (!live.current) return; setTarget(null); setDetail(null); setMessage("已解除机型锁。请告诉用户在 App 里重新校准。"); if (!await load()) setMessage("解除已完成，但页面没能重新读取。请刷新后核对。"); }
+      try { await submitModelLockCommand(owner, userId, lock, reason, { label: userLabel, userNo: userCode }); if (!live.current) return; setTarget(null); setDetail(null); setMessage("已解除机型锁。请告诉用户在 App 里重新校准。"); if (!await load()) setMessage("解除已完成，但页面没能刷新。请再刷新后核对。"); }
       catch (failure) {
         if (!live.current) return;
         const next = modelLockCommandRecords(owner, userId);

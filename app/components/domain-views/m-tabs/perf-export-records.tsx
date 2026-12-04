@@ -334,7 +334,7 @@ function TaskDrawer({ task, zone, rows, refreshing, conflict, downloadFailed, on
     : undefined;
   // 模式不符的任务原申请已归档，页面上方没有它的记录：核对就在这条任务上，只读（OP-153）。
   const conflictNote = task.state === "READY" && conflict;
-  const footer = <Decision note={note} explain={conflictNote ? "「刷新这条任务」只重新读取这一条，不重发导出，也不解除模式不符。" : undefined}
+  const footer = <Decision note={note} explain={conflictNote ? "「刷新这条任务」只刷新这一条，不重发导出，也不解除模式不符。" : undefined}
         others={<>{conflictNote && <Button disabledReason={refreshing ? REFRESHING : undefined} onClick={onReread}>刷新这条任务</Button>}<Button onClick={onClose}>关闭</Button></>}
         primary={task.state === "READY" && task.canDownload && !downloadFailed ? <Button variant="primary" disabledReason={refreshing ? REFRESHING : undefined} onClick={onDownload}>下载</Button> : undefined} />;
 

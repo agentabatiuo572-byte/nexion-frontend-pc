@@ -107,7 +107,7 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
   };
   const disabledReason = !canWrite
     ? "当前账号没有这项操作的权限，请关闭弹窗后重新核对。"
-    : !original && (ctx.f1Loading || ctx.f1Error || !current || !row.policyRevision) ? "请先成功重新读取会员等级。"
+    : !original && (ctx.f1Loading || ctx.f1Error || !current || !row.policyRevision) ? "请先成功刷新会员等级。"
     : !original && ctx.f1ApprovalRanks.includes(row.v) ? "等审批结果：批准、驳回或撤回后再改" : undefined;
 
   const submit = async (mode: "submit" | "lookup" | "retry-original", value = "", reason = "") => {
@@ -129,7 +129,7 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
           throw h4ReadConflict(async () => {
             const active = await fetchF1VRankOverview();
             const latest = active.rows.find(item => item.v === row.v);
-            if (!latest?.policyRevision || benefitValue(latest, field) === undefined) throw new Error("请先成功重新读取会员等级。");
+            if (!latest?.policyRevision || benefitValue(latest, field) === undefined) throw new Error("请先成功刷新会员等级。");
             setBaseline({ ...requested, row: latest });
             setRevision(current => current + 1);
             ctx.acceptF1PolicyOverview(active);
@@ -145,7 +145,7 @@ export function F1BenefitConfirm({ editor: requested, field, ctx, onPendingChang
     if (!result) return false;
     if (!result.resolved) throw new A2OutcomeUncertainError(result.acknowledgement, sent!.commandKey);
     if (result.active) ctx.acceptF1PolicyOverview(result.active);
-    else ctx.invalidateF1(`${result.acknowledgement}；当前配置暂时读不到，重新读取后再发起新修改。`);
+    else ctx.invalidateF1(`${result.acknowledgement}；当前配置暂时读不到，刷新后再发起新修改。`);
     if ("restoreDraft" in result && result.restoreDraft) {
       ctx.toast(result.acknowledgement);
       onClose();

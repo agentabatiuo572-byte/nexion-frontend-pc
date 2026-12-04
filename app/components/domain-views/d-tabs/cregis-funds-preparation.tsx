@@ -118,7 +118,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       if (response.preparationNetwork !== network || response.executionEnabled !== false || !Array.isArray(response.blockers)
           || (balance && (balance.gasSymbol !== PREPARATION_GAS[network]
             || typeof balance.nativeBalance !== "string" || typeof balance.usdt !== "string"))
-          || response.blockers.some(item => typeof item !== "string")) throw new Error("资金检查结果无效，请重新读取");
+          || response.blockers.some(item => typeof item !== "string")) throw new Error("资金检查结果无效，请重试");
       if (at === selection.current) setPreflight(response);
     } catch (failure) {
       if (owns()) setFormError(configurationRequired(failure) ? configurationTitle(network) : displayAdminError(failure));

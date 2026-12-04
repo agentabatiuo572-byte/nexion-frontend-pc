@@ -71,7 +71,7 @@ export async function publishF1RankHowDraft(
   const verified = publishReadbacks.get(readback);
   const identity = savedDraftIdentity(readback);
   if (!verified || verified.adminId !== adminId || verified.identity !== identity || identity !== savedDraftIdentity(saved)) {
-    throw new Error("草稿核对已失效，请关闭确认框后重新读取草稿。");
+    throw new Error("草稿核对已失效，请关闭确认框后刷新草稿。");
   }
   return writeF1RankHow(adminId, { ...readback, status: "PUBLISHED" }, reason);
 }
@@ -105,7 +105,7 @@ export async function queryF1RankHow(adminId: number) {
 async function writeF1RankHow(adminId: number, document: PublishedContentDocument, reason: string) {
   const current = useAdminAuth.getState().session;
   if (current?.adminId !== adminId || !current.authorities.includes("network_f1_write")) throw new Error("ADMIN_PERMISSION_DENIED");
-  if (pendingF1RankHow(adminId)) throw new OutcomeUnknownError("保存结果未知，请先重新读取核对。");
+  if (pendingF1RankHow(adminId)) throw new OutcomeUnknownError("保存结果未知，请先刷新核对。");
   const trimmedReason = reason.trim();
   const reasonLength = visibleReasonLength(trimmedReason);
   if (reasonLength < 8 || reasonLength > 200) throw new Error("操作理由需为 8–200 个可见字符。");
@@ -120,7 +120,7 @@ async function writeF1RankHow(adminId: number, document: PublishedContentDocumen
     const value = await updateRankHowPolicyAdmin(document, trimmedReason);
     if (value.revision !== document.revision + 1 || value.version !== document.version.trim()
         || value.status !== document.status || canonical(value.locales) !== canonical(document.locales)) {
-      throw new OutcomeUnknownError("保存后返回的内容和提交的对不上，请重新读取核对。");
+      throw new OutcomeUnknownError("保存后返回的内容和提交的对不上，请刷新核对。");
     }
     saves.forget(fingerprint, key);
     return value;
@@ -128,7 +128,7 @@ async function writeF1RankHow(adminId: number, document: PublishedContentDocumen
     if (!(error instanceof OutcomeUnknownError)) {
       const failure = error as { status?: number; apiCode?: number };
       if (failure.status !== undefined && isDeterministicRejection(failure.status, failure.apiCode)) saves.forget(fingerprint, key);
-      else throw new OutcomeUnknownError(error instanceof Error ? error.message : "保存结果未知，请重新读取核对。");
+      else throw new OutcomeUnknownError(error instanceof Error ? error.message : "保存结果未知，请刷新核对。");
     }
     throw error;
   } finally {

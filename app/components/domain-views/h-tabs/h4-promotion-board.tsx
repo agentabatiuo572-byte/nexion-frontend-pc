@@ -179,7 +179,7 @@ export function PromotionOverview({ page, pendingCount, catalog, onOpenRewards, 
             <Stat label="已预留奖励" value={s.reserved} unit="项" icon={Gift} tone="role-2" explain="下单时锁定、等用户付款的奖励项数。"/>
             <Stat label="未付款订单" value={s.unpaidOrders} unit="单" icon={Users} tone="role-2" explain="带活动预留、还没付款的订单；超过原付款截止后释放。"/>
         </StatBand>
-        {waiting > 0 && <Panel title="等你处理" icon={AlarmClock} tone="warn" sub={`${waiting} 件`} explain="点一行进入那个活动的详情或奖励台账。处理完回到列表会重新读取。">
+        {waiting > 0 && <Panel title="等你处理" icon={AlarmClock} tone="warn" sub={`${waiting} 件`} explain="点一行进入那个活动的详情或奖励台账。处理完回到列表会自动刷新。">
             <ul className="h4-todo">
                 {reviewing.map(p => <li key={`r-${p.activityId}`}><button type="button" onClick={() => onOpenDetail(p.activityId)}><StatusTag tone="warn" icon={FileClock}>{p.draftVersionState === 'APPROVED' ? '已批准' : '待审批'}</StatusTag><span className="h4-todo-title">{p.name || '未命名草稿'}</span><span className="h4-todo-sub">候选 v{p.draftVersion}{p.draftVersionState === 'APPROVED' ? '，下一步发布' : ''}{p.activeVersion ? `，线上 v${p.activeVersion} 照常运行` : '，还没有线上版本'}</span></button></li>)}
                 {troubled.map(p => <li key={`u-${p.activityId}`}><button type="button" disabled={!rewardsAllowed} onClick={() => onOpenRewards(p.activityId)}><StatusTag tone={p.impact.failedRewards > 0 ? 'danger' : 'warn'}>{p.impact.failedRewards > 0 ? '发放失败' : '奖励待处理'}</StatusTag><span className="h4-todo-title">{p.name || '未命名草稿'}</span><span className="h4-todo-sub"><b className="h4-num">{p.unresolved}</b> 项：失败 {p.impact.failedRewards}、结果未知 {p.impact.unknownRewards}、追回 {p.impact.reversingRewards}、人工审阅 {p.impact.manualReviewRewards}{rewardsAllowed ? '' : '（没有查看奖励的权限）'}</span></button></li>)}

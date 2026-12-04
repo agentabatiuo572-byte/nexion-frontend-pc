@@ -21,7 +21,7 @@ import { type DepositPolicy } from "@/lib/admin/cregis-deposit-policy";
 import { PAYOUT_VND_HELP } from "@/lib/admin/config-help/d7-payout-vnd";
 import { D5_NETWORK_BLOCK_REASON, D5_NETWORK_BLOCK_UNKNOWN, D5_PARAM_HELP } from "@/lib/admin/config-help/d5-withdrawal";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
-import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchA2Overview, isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
@@ -810,10 +810,10 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
         : [["已建的付款单", "在付款期限内照常付款和到账，重开同一收银台不受影响。"], ["付款手续费", "开关和手续费分开存，关掉不改手续费。"], ["试用原商品", "照样能用余额或其他方式买，只是不显示银行卡。"]];
     const detail = <span className="d8-brief-notes">{notes.map(([k, v]) => <span key={k}><b>{k}</b>{v}</span>)}</span>;
     openVersioned({ briefKind: "config", title, action: title, detail,
-      statedBrief: { impact: "", check: withdrawal ? "核对改了哪几项和方向，理由写清调整原因和依据。" : "核对操作对象和凭证，理由写清依据或工单号。" },
+      statedBrief: { impact: "", check: withdrawal ? "核对改了哪几项和方向。" : "核对操作对象和凭证，理由写清依据或工单号。" },
       reasonMin: 10, reasonMax: 200,
       confirmLabel: approval ? "提交审批" : withdrawal ? "确认关闭，立即生效" : enabling ? "确认开启" : "确认关闭",
-      reasonPlaceholder: withdrawal ? "例如：资金会议决定、工单号" : undefined,
+      reasonPlaceholder: withdrawal ? "写清调整原因和依据" : undefined,
       amplifies: approval, approval: approval ? { coverageCheckCopy: "只在批准时检查兑付覆盖率。" } : undefined,
       effect: <StatusTag tone="progress" filled>{approval ? "另一位超级管理员批准后生效" : "立即生效"}</StatusTag>,
       facts: withdrawal
@@ -1150,8 +1150,8 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
                 </div>
                 <PriceRow config={d7Data} />
                 {manageAny && reach("/finance/params", "finance_d5_read") && <div className="d8-exit"><span>提现次数、比例和到账时效在「提现规则」里设置。</span><Link className="rd-link" href="/finance/params">去提现规则 →</Link></div>}
-                <Fold title="版本与来源" summary={"版本 v" + d7Data.version + " · " + formatBusinessTimeCompact(d7Data.effectiveAt, "—") + "（北京时间）生效"} inset>
-                  <ConfigList label="版本与来源">
+                <Fold title="生效时间与来源" summary={`${formatBusinessTimeCompact(d7Data.effectiveAt, "—")}（${businessZone().label}）生效`} inset>
+                  <ConfigList label="生效时间与来源">
                     <ConfigRow name="基准价" what="越南盾基准汇率" when="跟随「汇率设置」" value={num(d7Data.baseRateVndPerUsdt) + " ₫/USDT"} action={manageAny ? fxLink("去修改 →") : undefined} />
                     <ConfigRow name="买入点差" what="买入价比基准价高多少" when="跟随「汇率设置」" value={pct(d7Data.buySpreadPct)} action={manageAny ? fxLink("去修改 →") : undefined} />
                     <ConfigRow name="最近操作者" value={d7Data.lastUpdatedBy || "—"} />

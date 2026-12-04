@@ -195,7 +195,7 @@ export function F1RecoveryNotice({ ctx, onOpenPolicy, onRankHowChecked, continue
       else if (pendingF1RankHow(owner)?.commandKey === howSave.commandKey) setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: F1_RANK_HOW_MATCHED_PENDING_TEXT, tone: "warn" } }));
       else if (!pendingF1RankHow(owner)) toast("已核对：现在的等级说明就是原提交的内容");
       onRankHowChecked();
-    }, (error) => setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: `这次没读到现在的等级说明，原提交仍待核对，可以再读一次 · ${displayAdminReadError(error)}` } }))); }}>重新读取核对</Button>,
+    }, (error) => setQueryErrors(all => ({ ...all, [howSave.commandKey]: { text: `这次没读到现在的等级说明，原提交仍待核对，可以再读一次 · ${displayAdminReadError(error)}` } }))); }}>刷新核对</Button>,
   });
 
   if (!rows.length && !policyBroken) return null;

@@ -146,7 +146,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const busyText = "奖励记录正在更新";
   const exportBlockedReason = ctx.f5ExportBlocked(f5AppliedQuery ?? {});
   // 完整导出被拒后正在重读能不能选完整：读完前不能新开导出，要说出来（ST-57）。
-  const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在重新读取导出权限，读完才能新开导出" : undefined);
+  const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在刷新导出权限，读完才能新开导出" : undefined);
   const events = useMemo(() => data?.commissionEvents ?? [], [data]);
   const selectedRows = useMemo(
     () => events.filter((row) => selected.includes(row.id)),

@@ -131,7 +131,7 @@ const HEALTH_HELP: Record<string, string> = {
 };
 
 /** 查不到原结果、已过 24 小时：不能再说「24 小时内可以重试」。 */
-const CURRENT_ONLY_EXPIRED = "已重新读取。现在的值证明不了原操作的结果，原记录继续保留；已超过 24 小时，不能再重试，请到操作记录与审批核对。";
+const CURRENT_ONLY_EXPIRED = "已刷新。现在的值证明不了原操作的结果，原记录继续保留；已超过 24 小时，不能再重试，请到操作记录与审批核对。";
 
 export function A3Page({ ctx }: { ctx: ACtx }) {
   const reach = useReach();
@@ -247,7 +247,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
       reasonMax: 200,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: "确认修改",
-      statedBrief: { impact: f.key === "ops.maintenanceBanner" ? "保存后后台顶部的维护提示随之显示或收起；有本页查看权限的账号在打开页面或重新读取时看到。" : `影响 ${consumerLabel(f.consumer)}。`, check: "核对要切成开启还是关闭，理由写清维护时段或依据。" },
+      statedBrief: { impact: f.key === "ops.maintenanceBanner" ? "保存后后台顶部的维护提示随之显示或收起；有本页查看权限的账号在打开页面或刷新时看到。" : `影响 ${consumerLabel(f.consumer)}。`, check: "核对要切成开启还是关闭，理由写清维护时段或依据。" },
       facts: <Facts>
         <Fact k="影响谁">{f.key === "ops.maintenanceBanner" ? "有「系统配置」查看权限的后台账号" : f.scope}</Fact>
         <Fact k="最近变更">{timeText(f.lastChange)}</Fact>
@@ -372,7 +372,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
     if (outcome?.readError) return {
       tone: "danger" as const, label: "最新内容加载失败",
       detail: `${outcome.conclusion === "succeeded" ? "原操作已执行，最新内容暂时读不到。" : contentReadFailure(outcome)}${outcome.readError}`,
-      next: outcome.conclusion === "succeeded" ? "记录和修改锁保留，请重新读取。" : "记录和修改锁保留，请再次查询原操作。",
+      next: outcome.conclusion === "succeeded" ? "记录和修改锁保留，请刷新。" : "记录和修改锁保留，请再次查询原操作。",
     };
     if (record.replayRejection && (!outcome || !receipt || receiptRejected(receipt))) return {
       tone: "danger" as const, label: RETRY_REJECTED_LABEL, detail: a3ContentVersionConflict(record.replayRejection) ? "内容版本已变。" : displayAdminError(record.replayRejection),
@@ -384,7 +384,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
     if (retryFeedback?.kind === "readback-failed" && (!outcome || queryError !== undefined)) return {
       tone: "danger" as const, label: "最新内容加载失败",
       detail: queryError === undefined ? `原操作已执行，最新内容暂时读不到。${retryFeedback.detail}` : `原操作已执行。本次查询原操作失败。${queryError}`,
-      next: "记录和修改锁保留，请重新读取。",
+      next: "记录和修改锁保留，请刷新。",
     };
     if (!outcome && retryFeedback?.kind === "unknown") return {
       tone: "warn" as const, label: "重试结果未知", detail: displayAdminError(retryFeedback.detail),
@@ -580,7 +580,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
           else if (contentCommand && releaseReadError && !expired) void readRejectedReplay(record);
           else if (knownExecuted) void readExecutedContent(record);
           else void queryOriginal(record);
-        }}>{retryTransfer || releaseReadError && !expired ? "重试" : knownExecuted ? "重新读取" : contentCommand && !hasReceiptLookup ? "读取当前内容" : isCalendar ? "读取当前日历" : "查询原操作"}</Button>
+        }}>{retryTransfer || releaseReadError && !expired ? "重试" : knownExecuted ? "刷新" : contentCommand && !hasReceiptLookup ? "读取当前内容" : isCalendar ? "读取当前日历" : "查询原操作"}</Button>
       {closable && <Button size="sm" variant="danger-outline" disabled={applying && !handoffError || !!querying} onClick={() => setOriginalClosing(record)}>核查结案</Button>}
       {releaseReplayRejection && !releaseReadError && <VerifiedReleaseButton disabled={applying || !!querying || !!mutating} onClick={() => verifiedRelease.ask({
         operation: record.name, target: record.change, targetLabel: "改动", createdAt: record.createdAt, getSnapshot: commands.releaseSnapshot(record),
@@ -656,7 +656,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
             return <ConfigRow key={flag.key} name={name}
               what={flag.key === "ops.maintenanceBanner" ? "后台每页顶部的维护提示条" : flag.desc}
               where={flag.key === "ops.maintenanceBanner" ? "后台页面顶部，有「系统配置」查看权限的账号看得到；不影响 App" : flag.scope}
-              when="保存后立即生效；其他已打开的后台页面在重新读取时显示"
+              when="保存后立即生效；其他已打开的后台页面在刷新时显示"
               effect={flag.key === "ops.maintenanceBanner" ? "开启：后台顶部出现维护提示；关闭：提示收起" : `影响 ${consumerLabel(flag.consumer)}`}
               note={<>开关代码 {flag.key} · 谁能改：{flag.resourceOwner}</>}
               value={<StatusTag tone={on ? "warn" : flag.status === "off" ? "neutral" : "progress"} icon={on ? Megaphone : flag.status === "off" ? CircleOff : undefined}>{on ? "已开启" : flag.status === "off" ? "已关闭" : "部分开放"}</StatusTag>}

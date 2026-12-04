@@ -34,7 +34,7 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
         zIndex: "var(--admin-z-toast)",
         top: 8,
         width: "max-content",
-        maxWidth: "calc(100vw - 40px)",
+        maxWidth: "var(--rd-toast-room, calc(100vw - 40px))",
       }}
     >
       <AnimatePresence initial={false}>
@@ -53,13 +53,14 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.98 }}
               transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              className={dialogId ? "pointer-events-auto flex items-start gap-2.5 rounded-[12px] p-3" : "pointer-events-auto flex items-start gap-2.5 rounded-[8px] px-3 py-2"}
+              className={dialogId ? "pointer-events-auto flex items-start gap-2.5 rounded-[8px] p-3" : "pointer-events-auto flex items-start gap-2.5 rounded-[8px] px-3 py-2"}
               style={{
                 background: "var(--rd-panel)",
                 border: "1px solid var(--rd-line-strong)",
                 boxShadow: "var(--rd-shadow-float)",
                 // 一般的提示最宽 420；页面标签的满额和撤权提示宽度跟着文字：放得下就一行，长页面名放不下时换行，全名和关闭按钮都看得到。
-                width: dialogId || t.oneLine ? undefined : "min(420px, calc(100vw - 40px))",
+                // 可用宽度 --rd-toast-room 在 rd.css：抽屉开着时只算抽屉左边那块。弹窗里的提示和面板同一档圆角 8（VS-70）。
+                width: dialogId || t.oneLine ? undefined : "min(420px, var(--rd-toast-room, calc(100vw - 40px)))",
               }}
             >
               {/* 文字是给人读的句子，标题和说明都用正文 14 / 22；说明用次文字色（VS-50、VS-51）。 */}

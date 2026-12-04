@@ -11,6 +11,8 @@ export type PageTabRecord = {
   scroll?: number;
   objectId?: string;
   code?: string;
+  /** This session's last user code confirmed by a detail read. */
+  lastCode?: string;
   nickname?: string;
   read?: "loading" | "ready" | "error" | "denied";
   revoked?: boolean;
@@ -47,7 +49,9 @@ function readAccount(adminId: number): PageTabRecord[] {
   try {
     const account = JSON.parse(sessionStorage.getItem(PAGE_TAB_STORAGE_KEY) ?? "null") as AccountTabs | null;
     if (account?.adminId === adminId && Array.isArray(account.entries)) {
-      return account.entries.filter(isPageTabRecord).map(({ code, nickname, revoked, ...entry }) => entry);
+      return account.entries.filter(isPageTabRecord).map(({ code, lastCode, nickname, revoked, ...entry }) => ({
+        ...entry, lastCode: typeof lastCode === "string" ? tabUserCode(lastCode) : undefined,
+      }));
     }
     sessionStorage.removeItem(PAGE_TAB_STORAGE_KEY);
   } catch { /* Storage may be unavailable. The current console still works in memory. */ }

@@ -78,7 +78,7 @@ export function F1V8Review({ ctx, state, v8, canApprove, onApprove }: {
                     ? <Cell main={<StatusTag tone="progress" icon={Hourglass}>待审批</StatusTag>}
                       sub={row.pendingV8ProposalCreatedAt ? <span className="f5-sans">已提交 <ListTime value={row.pendingV8ProposalCreatedAt} /></span> : undefined} />
                     : canApprove
-                      ? <Button size="sm" icon={<CircleCheck size={14} aria-hidden />} disabledReason={ctx.f1Loading || ctx.f1Error ? "请先成功重新读取会员等级。" : undefined} aria-label={`审核通过 ${row.nickname || row.userCode}`} onClick={() => onApprove(row)}>审核通过</Button>
+                      ? <Button size="sm" icon={<CircleCheck size={14} aria-hidden />} disabledReason={ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。" : undefined} aria-label={`审核通过 ${row.nickname || row.userCode}`} onClick={() => onApprove(row)}>审核通过</Button>
                       : <span className="f1-weak">—</span>}
                   </Td>
                 </Tr>

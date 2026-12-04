@@ -75,7 +75,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     : `${editor.row.v} · ${remove ? "移除奖励" : editor.action === "reward_add" ? "新增奖励" : "编辑奖励"}`;
   const title = opening.pending ? `${editor.row.v} 的原操作` : isCondition ? `调整 ${editor.row.v} 的${DISPLAY[condition] ?? fieldLabel}`
     : remove ? `移除 ${editor.row.v} 的奖励` : editor.action === "reward_add" ? `给 ${editor.row.v} 添加奖励` : `编辑 ${editor.row.v} 的奖励`;
-  const disabledReason = opening.error ?? (!opening.pending && (ctx.f1Loading || ctx.f1Error || ctx.vrankRows.length === 0) ? "请先成功重新读取会员等级。" : undefined) ?? (!canWrite
+  const disabledReason = opening.error ?? (!opening.pending && (ctx.f1Loading || ctx.f1Error || ctx.vrankRows.length === 0) ? "请先成功刷新会员等级。" : undefined) ?? (!canWrite
     ? "当前账号没有这项操作的权限，请关闭弹窗后重新核对。"
     : opening.pending && !opening.pending.original.approval && opening.pending.expiresAt <= Date.now()
       ? "原操作已过期，请到操作记录核对，勿重复提交。" : undefined);
@@ -110,7 +110,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     const current = requireSession(mode !== "lookup");
     if (requested.recoveryCommandKey && !pending()) throw new Error(ORIGINAL_SETTLED);
     if (mode === "submit") {
-      if (disabledReason || conflict || pendingApproval) throw new Error(disabledReason ?? (pendingApproval ? LOCKED : "请先成功重新读取会员等级。"));
+      if (disabledReason || conflict || pendingApproval) throw new Error(disabledReason ?? (pendingApproval ? LOCKED : "请先成功刷新会员等级。"));
       const error = f1PolicyInputError(editor, values, ctx.voucherOptions, ctx.skuOptions);
       if (error) throw new Error(error);
       if (!f1PolicyHasChange(editor, values)) throw new Error(NO_CHANGE);
@@ -142,7 +142,7 @@ export function F1PolicyConfirm({ editor: requested, ctx, onClose, onPendingChan
     }
     requireSession(false);
     if (result.active) ctx.acceptF1PolicyOverview(result.active);
-    else ctx.invalidateF1(`${result.acknowledgement}；当前配置暂时读不到，重新读取后再发起新修改。`);
+    else ctx.invalidateF1(`${result.acknowledgement}；当前配置暂时读不到，刷新后再发起新修改。`);
     if ("restoreDraft" in result && result.restoreDraft) {
       ctx.toast(result.acknowledgement);
       onClose();

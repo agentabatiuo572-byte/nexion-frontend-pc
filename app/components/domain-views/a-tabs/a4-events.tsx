@@ -1348,7 +1348,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     const tone = t.status === "approved" ? "ok" : t.status === "rejected" ? "danger" : t.status === "pending" ? "warn" : "done";
     const text = {
       pending: "已提交，等另一位超级管理员批准；批准前事件目录不变。",
-      approved: loading ? "已批准，正在重新读取事件目录。" : loadError ? "已批准，但事件目录没有重新读到，点「刷新」重读。" : "已批准。没看到新登记的内容时点「刷新」。",
+      approved: loading ? "已批准，正在刷新事件目录。" : loadError ? "已批准，但事件目录没有重新读到，点「刷新」重读。" : "已批准。没看到新登记的内容时点「刷新」。",
       rejected: "被驳回，事件目录没有变化。",
       withdrawn: "已撤回，事件目录没有变化。",
       expired: "已过期，事件目录没有变化。",
@@ -1398,8 +1398,8 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     );
   }
 
-  const writeBlocked = !canWrite ? "你只有查看权限" : !overview ? "事件数据还没读到" : loadError || !overviewReady.current ? "数据刷新失败，先重新读取" : mutating ? "正在提交另一项修改，完成后再操作" : undefined;
-  const rowWriteBlocked = !canWrite ? "你只有查看权限" : loadError || !overviewReady.current ? "数据刷新失败，先重新读取" : mutating ? "正在提交另一项修改，完成后再操作" : undefined;
+  const writeBlocked = !canWrite ? "你只有查看权限" : !overview ? "事件数据还没读到" : loadError || !overviewReady.current ? "数据刷新失败，先重试" : mutating ? "正在提交另一项修改，完成后再操作" : undefined;
+  const rowWriteBlocked = !canWrite ? "你只有查看权限" : loadError || !overviewReady.current ? "数据刷新失败，先重试" : mutating ? "正在提交另一项修改，完成后再操作" : undefined;
   const diag = outbox.data;
   const backlogTotal = diag?.total;
   const pendingCount = A4_STATS.pendingDomains;
@@ -1582,9 +1582,9 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
   );
 
   /* ── 投递与死信 ── */
-  const redriveBlocked = !canRedriveH3Dead ? "重新排队要有事件修改和操作审批的写权限" : loadError || !overviewReady.current ? "数据刷新失败，先重新读取" : mutating ? "正在提交另一项修改，完成后再操作" : undefined;
+  const redriveBlocked = !canRedriveH3Dead ? "重新排队要有事件修改和操作审批的写权限" : loadError || !overviewReady.current ? "数据刷新失败，先重试" : mutating ? "正在提交另一项修改，完成后再操作" : undefined;
   const redrivePreviewBlocked = canReadOutbox || canRedriveH3Dead
-    ? loadError || !overviewReady.current ? "数据刷新失败，先重新读取" : mutating ? "正在提交另一项修改，完成后再操作" : undefined
+    ? loadError || !overviewReady.current ? "数据刷新失败，先重试" : mutating ? "正在提交另一项修改，完成后再操作" : undefined
     : "当前账号不能查询或重新排队任务事件";
   const deliveryTab = (
     <>
@@ -1681,7 +1681,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
             value={lastCleanup}
             sub={retentionRun?.lockAcquired ? `删除发送记录 ${retentionRun.outboxRows} 条 · 行为记录 ${retentionRun.behaviorFactRows} 条 · 按 ${retentionRun.retentionMonths} 个月` : undefined}
             action={!canRunRetention ? undefined : (describedBy) => <Button size="sm" variant="danger-outline" icon={<Trash2 size={14} aria-hidden />} aria-describedby={describedBy}
-              disabledReason={!canRunRetention ? "你没有清理事件的权限（要有事件修改和操作审批的写权限）" : !overview ? "事件数据还没读到" : loadError || !overviewReady.current ? "数据刷新失败，先重新读取" : mutating ? "正在提交另一项修改，完成后再操作" : undefined}
+              disabledReason={!canRunRetention ? "你没有清理事件的权限（要有事件修改和操作审批的写权限）" : !overview ? "事件数据还没读到" : loadError || !overviewReady.current ? "数据刷新失败，先重试" : mutating ? "正在提交另一项修改，完成后再操作" : undefined}
               onClick={() => runRetention()}>立即清理</Button>} />
         </ConfigList>
         {retentionRun && <p className="a4-note">{zoneNote()}</p>}
