@@ -690,7 +690,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       : noChange ? "最新设置已是这个状态，无需提交。" : undefined;
     const unknownText = "结果未知，原请求已保留。可以按原操作重试，或关闭确认框后读取当前规则核对。";
     // 版本冲突和结果未知要人注意，不是失败：用橙黄写在框里（VS-107）。确认框的错误提示固定红色，这一项改由 content 画。
-    const warnText = () => original.getPendingReason() !== undefined ? unknownText : conflict ? rejection : undefined;
+    const warnText = () => {
+      // 原命令先于请求保存，必须等提交结束才能据它显示结果未知。
+      if (mutation.current) return undefined;
+      return original.getPendingReason() !== undefined ? unknownText : conflict ? rejection : undefined;
+    };
     const rejection = after ? conflict
       ? after.latest ? `刚被别人改过，这次没有保存。已重新读取最新规则。${blockedReason ?? "请重新填写理由后再确认。"}`
         : "刚被别人改过，这次没有保存，最新的规则也没读到。"
@@ -709,9 +713,9 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
             : !canSubmit(target) ? "你没有修改权限，只能读取当前规则核对" : undefined,
         };
       },
-      // 有橙黄提示时给空串，框里不再画同一句红色提示。
+      // 提交中或已有橙黄提示时，不画红色提示。
       get initialError() {
-        return warnText() !== undefined ? "" : rejection;
+        return mutation.current || warnText() !== undefined ? "" : rejection;
       },
       action,
       title: `${label}「注册必须填写邀请码」`,
