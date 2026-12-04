@@ -203,18 +203,11 @@ function operationalText(value?: string) {
       K4_HIGH_PRIORITY: "风险分偏高，需优先人工审核",
       K4_ESCALATED: "风险分很高，需加强人工审核",
     } as Record<string, string>)[code]}（评分 ${score}）`);
-  // 风险路由 K3_ROUTE:{动作}:{规则号} 和命中文本「…规则命中:{条件} -> {动作}」只写动作，规则号留在原始记录（TX-05）。
+  // 风险路由 K3_ROUTE:{动作}:{规则号} 只写动作，规则号留在原始记录（TX-05）。
   result = result.replace(/(^|[^A-Za-z0-9_])K3_ROUTE:(pass|delay|manual|freeze)(?::[A-Za-z0-9_-]+)?(?![A-Za-z0-9_])/g,
     (_, separator: string, action: string) => `${separator === ";" ? "；" : separator}风险规则：${routeLabel(action)}`);
-  result = result.replace(/规则命中:(.+?) -> (pass|delay|manual|freeze)(?![A-Za-z0-9_])/g, (_, condition: string, action: string) => {
-    // 地址信誉的条件按 K3AddressReputationRuleConfig 写成业务词，阈值缺省 0.4；其他没有中文的条件（规则号、认不出的参数）不写，原值留在原始记录。
-    const address = /^addressReputationSource=(internal|third-party|combined)(?:\s*;\s*addressReputationLowThreshold=(\d+(?:\.\d+)?))?$/i.exec(condition.trim());
-    const threshold = address?.[2] ?? "0.4";
-    const text = address
-      ? ({ internal: "内部名单判为低信誉", "third-party": `第三方信誉分低于 ${threshold}`, combined: `内部名单判为低信誉，或第三方信誉分低于 ${threshold}` } as Record<string, string>)[address[1].toLowerCase()]
-      : /[\u3400-\u9fff]/.test(condition) ? condition : "";
-    return `规则命中${text && `：${text}`} → ${routeLabel(action)}`;
-  });
+  // 命中文本「{维度}规则命中:{条件} -> {动作}」里的条件是规则现在的配置，不是这笔命中时的，只写维度和动作；原值留在原始记录（TX-09）。
+  result = result.replace(/规则命中:.+? -> (pass|delay|manual|freeze)(?![A-Za-z0-9_])/g, (_, action: string) => `规则命中 → ${routeLabel(action)}`);
   // 只换完整的码：CREGIS_SIGN_REJECTED 里的 REJECT 不是「拒绝」。
   result = result.replace(OPERATION_CODE_PATTERN, (_, separator: string, code: string) => `${separator}${OPERATION_CODE_LABELS[code]}`);
   if (result === raw && /^[A-Z0-9_.:-]+$/i.test(raw)) {
@@ -272,7 +265,14 @@ function reviewNoteText(value?: string, omitPeriod = false) {
     fields.unshift([REVIEW_NOTE_KEYS[index], field.slice(field.indexOf("=") + 1)]);
     parts.pop();
   }
-  if (!fields.length) return operationalText(value);
+  if (!fields.length) {
+    // 没有系统字段时，只有整串是一个码、风险路由串或命中文本才翻；其余有空格或中文的是一句原话，原样显示，原话里引用的码不改写（TX-06）。
+    const raw = (value ?? "").trim();
+    const coded = Boolean(OPERATION_CODE_LABELS[raw] || ADMIN_ERROR_MESSAGES[raw])
+      || raw.split(/\s*;\s*/).every((part) => /^(K3_ROUTE:|K4_)/.test(part))
+      || raw.split(" | ").every((part) => /^\S+规则命中:.+ -> (pass|delay|manual|freeze)$/.test(part));
+    return coded || !/[\s\u3400-\u9fff]/.test(raw) ? operationalText(raw) : raw;
+  }
   const note = parts.join(" | ");
   const facts = fields.flatMap(([key, fact]) => {
     if (key === "code") return [`拒绝原因：${REJECT_REASON_LABELS[fact] ?? "未知"}`];
@@ -1890,11 +1890,22 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 页面给出「手动退款」的才让人退，其余只指到核对区，不凭状态码下结论（F01、F02）。
   const failed = shown ? ["FAILED", "TX_FAILED"].includes(shown.status.toUpperCase()) : false;
   const cregisFailed = detailProvider && cregisDetail?.withdrawalNo === shown?.withdrawalNo && cregisDetail?.state === "FAILED";
+  // 银行单按同一笔的结算凭证说钱的去向，条件和下方「HDPay 银行打款」的「已退回余额」一样；没读到凭证或还在加载时指到那一栏（DP-03、DT-10）。
+  const bankRefund = shown?.chain === "BANK-VND" && !detailLoading && bankDetail?.withdrawalNo === shown.withdrawalNo
+    && bankDetail.settlementEvidence?.status === "refunded" && bankDetail.settlementEvidence.evidenceRef ? bankDetail.settlementEvidence.amountUsdt : null;
   const failedNote = !shown || !failed ? undefined
     : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
-      // 只有底部的「手动退款」现在能点（有权限、没被阻断）才让本人去退，否则写清谁来退（OP-124/126）。
-      : detailActions.includes("REFUND") && !detailBlockedReason(shown, "REFUND") ? "确认钱没有打出去后手动退款。"
-        : actionCandidates(shown, cregisDetail).includes("REFUND") ? "确认钱没有打出去后，由有退款权限的人手动退款。"
+      : shown.chain === "BANK-VND" ? bankRefund ? `银行确认失败，钱已退回用户余额（${amountText(bankRefund)} USDT），不用手动退款。` : "钱有没有退回，看下方「HDPay 银行打款」。"
+      // 退款这一步按底部决定区的同一顺序判断（detailBlockedReason）：被挡住时只写挡住它的那件事的下一步，不指派退款（OP-93、OP-126、OP-152）；
+      // 「手动退款」现在能点才让本人退，只差权限或角色时写清谁来退（OP-124）。
+      : actionCandidates(shown, cregisDetail).includes("REFUND")
+        ? detailLoading ? "正在加载，加载完再看怎么处理。"
+          : detailError ? "最新状态没读到，重试成功后再看怎么处理。"
+          : pendingNos.has(shown.withdrawalNo) ? "有结果未知的操作，先到页面上方「查询原操作」。"
+          : loading ? "正在加载，加载完再看怎么处理。"
+          : !writesEnabled ? "最新状态没读到，重试成功后再看怎么处理。"
+          : detailActions.includes("REFUND") && !detailBlockedReason(shown, "REFUND") ? "确认钱没有打出去后手动退款。"
+          : "确认钱没有打出去后，由有退款权限的人手动退款。"
         : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
           : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
   const stateNote = !shown ? "" : failed ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给 HDPay，按 HDPay 查到的结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
