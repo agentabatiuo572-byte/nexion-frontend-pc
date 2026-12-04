@@ -157,7 +157,7 @@ function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlat
           {state.status === "pending" && !allowed.includes("approve") && <p className="rd-note">等待未参与本次编辑或提交的{state.autoPublishOnApproval ? "超管" : "有权管理员"}审核。</p>}
           {state.iosSigningUrl && <Facts><Fact k="超级签安装地址">{state.iosSigningUrl}</Fact></Facts>}
           {allowed.includes("save") && state.apkUploadEnabled && <AppVersionApkUpload onRegistered={registered} blockedReason={blockedReason} />}
-          {allowed.includes("save") && !available && !state.apkUploadEnabled && <Notice tone="warn" title="当前没有可用于新版本的已核实产物">请先完成该平台的构建和产物核实，再刷新版本记录。</Notice>}
+          {allowed.includes("save") && !available && !state.apkUploadEnabled && <Notice tone="warn" title="当前没有可用于新版本的已核实产物">请先完成该平台的构建和产物核实，再点「刷新」。</Notice>}
           {actions.length > 0 && <div className="av-actions">{actions.map((key, index) =>
             <Button key={key} variant={index === 0 ? "primary" : "secondary"}
               disabledReason={blockedReason ?? (key === "save" && !available ? "没有可用产物" : undefined)}

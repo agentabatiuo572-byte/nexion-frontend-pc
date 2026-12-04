@@ -494,6 +494,7 @@ export default function FunnelPage() {
       {filterBar}
       {exportNotice}
       {conclusion}
+      <AuxStats aux={data.auxMetrics} />
       <Panel title="同一批用户的四步转化" icon={Filter} tone="role-3" sub={scopeText(data.filters, true)}
         explain={<><p>条的长度和人数成比例，第一步注册是 100%。两步之间写这一步的转化率和掉了多少人。</p>{caliberNote()}</>}>
         <div className="rd-stack">
@@ -505,7 +506,6 @@ export default function FunnelPage() {
           </Fold>
         </div>
       </Panel>
-      <AuxStats aux={data.auxMetrics} />
       <div className="rd-split" data-even="">
         <DailyPanel data={data} />
         <ChannelPanel data={data} />

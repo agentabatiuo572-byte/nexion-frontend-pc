@@ -877,7 +877,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Table label="余额核对" aria-busy><tbody><TableLoading columns={5} rows={5} /></tbody></Table>
           </Panel>
         </> : <>
-          {userConclusion}
+          {/* 结论和余额带要是相邻的兄弟才能合成一块（CP-90）；外层 display: contents 只留页面指纹的锚点。 */}
+          <div className="rd-contents" data-proof="d4-running-balance">{userConclusion}
           <StatBand label="用户余额">
             <Stat tone="role-1" icon={Wallet} label="USDT 当前余额" value={amountText(userData.ledger.balance.USDT)} unit={unit("USDT")} explain="当前余额取自用户钱包，不随时间范围变。" />
             <Stat tone="role-1" icon={Coins} label="UVT 当前余额" value={amountText(userData.ledger.balance.UVT)} unit={unit("UVT")} explain="当前余额取自用户钱包，不随时间范围变。" />
@@ -889,7 +890,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
               <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 USDT 净变动" value={signedDiff(userData.ledger.totals.USDT ?? "0")} unit={unit("USDT")} sub={notSettledNote("USDT")} explain={PERIOD_EXPLAIN} />
               <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 UVT 净变动" value={signedDiff(userData.ledger.totals.UVT ?? "0")} unit={unit("UVT")} sub={notSettledNote("UVT")} explain={PERIOD_EXPLAIN} />
             </>}
-          </StatBand>
+          </StatBand></div>
           {balanceAssets.length > 0 && <Panel icon={Scale} tone="role-1" title="区间期初与期末"
             explain="期初取开始时间前最后一笔已结算余额；期末取区间最后一笔已结算余额，没有新流水时沿用期初。未提供的币种余额不按 0 推算。">
             <Facts>{balanceAssets.map((asset) => <Fragment key={asset}>

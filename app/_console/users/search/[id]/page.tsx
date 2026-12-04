@@ -1874,10 +1874,10 @@ export default function UserDetailPage() {
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
         </span>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? "你只能查看；修改要有对应权限的同事办。" : undefined}
-        guideExtra={<>
-          {!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment && <p>改这个用户需要「用户360画像-常规写」「账户操作-常规写」或「解除钱包支付密码锁定」其中一项权限。</p>}
+        guideExtra={(!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment) || hiddenNote ? <>
+          {!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment && <p>修改需要「C1 用户360画像-常规写」、「C2 账户操作-常规写」或「C5 解除钱包支付密码锁定」权限。</p>}
           {hiddenNote && <p>这个账号看不到的区块不显示：{hiddenNote}。</p>}
-        </>} />
+        </> : undefined} />
 
       {conclusion}
       {recoveryPanel}

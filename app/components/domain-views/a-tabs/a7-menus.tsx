@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
-import { Ban, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, EyeOff, FolderTree, History, Hourglass, LayoutList, Minus, PanelLeft, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
+import { Ban, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, EyeOff, FolderTree, History, Hourglass, LayoutList, Minus, PanelLeft, Pencil, Plus, RefreshCw, Trash2, TriangleAlert } from "lucide-react";
 import {
   fetchA7MenusOverview,
   type A7MenuOverview,
@@ -25,7 +25,7 @@ import { TechInfo, pendingReplayReason, receiptFact } from "../recovery-panel";
 import { rbacClosureConclusions, rbacPendingConfirmation, rbacRecoveryView, rbacSettledText, type RbacOutcome } from "./rbac-recovery";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 import {
@@ -192,6 +192,8 @@ export default function A7Menus() {
   }, [setToast]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  useEffect(() => { if (overview) setReadAt(Date.now()); }, [overview]);
 
   const toggleExpand = (id: number) => {
     setExpanded((prev) => {
@@ -499,6 +501,10 @@ export default function A7Menus() {
   return (
     <RdPage className="adom a7-page">
       <PageHeader pageId="A7" title="菜单管理" summary="管左侧导航怎么分组、排序和显示。"
+        meta={<span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={mode ? "先关掉正在改的菜单再刷新" : undefined} onClick={() => void refresh()}>刷新</Button>
+        </span>}
         actions={isSuperAdmin ? <Button variant="primary" disabledReason={readReason} onClick={() => setMode({ kind: "create" })}><Plus size={14} aria-hidden />新建一级菜单</Button> : undefined}
         readOnly={canWrite ? undefined : "你只能查看；改菜单要有对应权限的同事办。"} />
       {conclusion}

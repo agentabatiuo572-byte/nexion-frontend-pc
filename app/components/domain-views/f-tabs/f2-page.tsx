@@ -184,6 +184,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
         guideExtra={canWrite ? undefined : <p>修改需要「团队奖励比例」或「团队奖励规则」权限，请联系超级管理员开通。</p>} />
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
+      <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
       {ratesReady && <StatBand label="近 7 天" fit>
         <Stat label="近 7 天记入的 USDT 奖励" icon={Coins} tone="role-1" value={amount(usdt?.value)} unit={usdt ? "USDT" : undefined} sub={statSub(usdt?.sub, "USDT")}
           explain={statExplain("USDT", !!usdt)} />
@@ -192,7 +193,6 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
         <Stat label="L1 成员占比" icon={Users} tone="role-3" value={l1?.value ?? "—"} sub={l1?.sub}
           explain={<><p>团队成员记录里第 1 层成员占全部成员的比例，不是奖励触发率。</p>{!l1 && <p>{absent}</p>}</>} />
       </StatBand>}
-      <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
       <F2SevenLayerActivation ctx={ctx} openConfirm={setConfirm} recovering={recovering} />
       <div className="rd-config-layout"><div className="rd-config-grid">
         <div className="rd-config-rail"><SectionNav label="本页分组" items={sections} nav={nav} /></div>
