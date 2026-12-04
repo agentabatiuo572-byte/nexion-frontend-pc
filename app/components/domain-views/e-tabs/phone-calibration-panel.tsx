@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { E6ConfirmModal } from "./e6-confirm-modal";
+import { E6ReadTime, E6RefreshButton } from "./e6-section-refresh";
 import type { EViewCtx } from "./types";
 import { Activity, ArrowRight, Cpu, Gauge, Send, Smartphone } from "lucide-react";
 import { BlockState, Button, Conclusion, DiffList, Explain, Decision, Field, Fold, Input, Modal, Notice, NumberInput, Panel, ScaleBar, Segments, Select, Stat, StatBand, Table, Td, Th, Tr, Textarea, Facts, Fact } from "@/app/components/rd";
@@ -61,6 +62,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
   const mutations = useE6Mutations();
   const [hardwareTab,setHardwareTab] = useState<"android"|"ios">("android");
   const [discard,setDiscard] = useState(false);
+  const [readAt, setReadAt] = useState<number>();
   const [snapshot, setSnapshot] = useState<PhoneCalibrationOverview | null>(null);
   const [approval, setApproval] = useState<{ ticket?: A2OperationRow; request: number; startedAt: number } | { error: string } | null>(null);
   const [finishedLookup, setFinishedLookup] = useState<string>();
@@ -188,6 +190,7 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
       if (rules.status === "rejected") throw rules.reason;
       const result = rules.value;
       setSnapshot(result);
+      setReadAt(Date.now());
       resetDraft(result.policy.scheduled ?? result.policy.current);
     } catch (failure) {
       if (live.current && request === generation.current) { setSnapshot(null); setError(displayAdminReadError(failure)); }
@@ -224,8 +227,8 @@ export function PhoneCalibrationPanel({ ctx, thresholdsOnly = false, onPendingCo
     {approvalError && <BlockState state="error" title="审批状态加载失败" detail={approvalError} onRetry={()=>void refresh()} retrying={busy}/>}
     {snapshot?.policy.scheduled?<Notice tone="progress">{summary}</Notice>:<Conclusion state={snapshot&&(!publishedPolicy?.androidSocRules.length||snapshot.pendingHardware.length)?"warn":"neutral"} icon={Gauge}>{summary}</Conclusion>}
     <Panel id="section-rules" title="档位分界" icon={Gauge} tone="role-4" data-proof="phone-calibration-panel"
-      explain="平台算力值用于后续校准分档，不代表硬件物理 TOPS；等于分界进入高一档，不修改历史结算。预约期间草稿只读，到点须刷新核对实际版本。" actions={snapshot?<Button size="sm" disabled={busy||!!confirm} onClick={()=>dirty?setDiscard(true):void refresh()}>刷新</Button>:undefined}>
-      {!snapshot?<BlockState state={busy?"loading":"error"} title={busy?"正在加载校准规则…":"手机校准规则读取失败"} detail={busy?undefined:error} onRetry={busy?undefined:()=>void refresh()}/>:<>
+      explain="平台算力值用于后续校准分档，不代表硬件物理 TOPS；等于分界进入高一档，不修改历史结算。预约期间草稿只读，到点须刷新核对实际版本。" sub={<E6ReadTime at={readAt}/>} actions={<E6RefreshButton loading={busy} disabled={!!confirm} onClick={()=>dirty?setDiscard(true):void refresh()}/> }>
+      {!snapshot?<BlockState state={busy?"loading":"error"} title={busy?"正在加载校准规则…":"手机校准规则读取失败"} detail={busy?undefined:error} onRetry={busy ? undefined : () => dirty ? setDiscard(true) : void refresh()}/>:<>
         <div className="e6-threshold-block"><div className="e6-axis-grid">{([{label:"当前生效",policy:snapshot.policy.current},{label:"预约版本",policy:snapshot.policy.scheduled}]).filter(p=>p.policy).map(({label,policy})=><div className="e6-axis" key={label}><div className="e6-actions"><strong>{label} · 第 {policy!.version} 版</strong><Explain label={`${label}分档区间`} content={axisText(policy!.thresholds)}/></div><ScaleBar label={`${label}平台算力分界`} valueText={axisText(policy!.thresholds)} max={axisMax} bands={{labels:["T1","T2","T3","T4","T5"],openEnd:true,marks:policy!.thresholds.map(value=>({value,text:String(value)}))}}/></div>)}</div>
         {!snapshot.policy.current&&<Notice tone="neutral">尚未发布，填写四个分界和硬件规则后试算。</Notice>}
         {dirty&&!thresholdError&&<div className="e6-axis"><div className="e6-actions"><strong>草稿 · 未提交</strong><Explain label="草稿分档区间" content={axisText(proposal.thresholds)}/></div><ScaleBar label="草稿平台算力分界" valueText={axisText(proposal.thresholds)} max={axisMax} bands={{labels:["T1","T2","T3","T4","T5"],openEnd:true,marks:proposal.thresholds.map(value=>({value,text:String(value)}))}}/></div>}

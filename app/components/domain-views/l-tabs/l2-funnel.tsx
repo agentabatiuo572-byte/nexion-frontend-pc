@@ -8,7 +8,7 @@ import { useReach } from "@/lib/nav/use-reach";
  */
 import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { CalendarCheck, CalendarRange, Download, Filter, Gift, Hourglass, Languages, Route, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
+import { CalendarCheck, CalendarRange, Download, Filter, Gift, Hourglass, Languages, RefreshCw, Route, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
 import { BlockState, Button, Check, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, Notice, PageHeader, PageTabs, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, Tr, Cell, TrendLines, useTabIds } from "@/app/components/rd";
 import { displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
@@ -210,6 +210,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const [draftLocale, setDraftLocale] = useState(ctx.l2Query?.locale ?? "");
   const [draftRef, setDraftRef] = useState(ctx.l2Query?.ref ?? "");
   const [queryData, setQueryData] = useState<Record<string, unknown> | null>(null);
+  const appliedSlice = useRef<L2FunnelQuery | null>(null);
+  const [sliceReadAt, setSliceReadAt] = useState<number>();
   const [queryLoading, setQueryLoading] = useState(false);
   const [sliceLoading, setSliceLoading] = useState(false);
   const [queryError, setQueryError] = useState<string | null>(null);
@@ -300,33 +302,39 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       return;
     }
     setInvalidField(null);
-    const query: L2FunnelQuery = { stage, cohort, phase: draftPhase, locale, ref };
+    await readSlice({ stage, cohort, phase: draftPhase, locale, ref });
+  };
+
+  const readSlice = async (query: L2FunnelQuery, refreshing = false) => {
     const generation = ++queryGeneration.current;
     setQueryLoading(true);
-    setSliceLoading(true);
     setQueryError(null);
-    setQueryData({});
-    resetDetailOverrides();
+    if (!refreshing) {
+      setSliceLoading(true);
+      setQueryData({});
+      setSliceReadAt(undefined);
+      resetDetailOverrides();
+    }
     ctx.setL2SliceExportable?.(false);
     try {
       const response = await fetchL2FunnelDrilldown(query);
       if (generation !== queryGeneration.current) return;
       if (!validL2CollectionDate(response.retentionCollectionFrom)) throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
+      if (response.available !== false && !isStrictL2Dashboard(response)) throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
+      const { stage, ...conditions } = query;
+      appliedSlice.current = query;
+      resetDetailOverrides();
+      setQueryData(response);
+      setSliceReadAt(Date.now());
+      ctx.setL2Query?.(conditions);
       if (response.available === false) {
-        setQueryData(response);
-        ctx.setL2Query?.({ cohort, phase: draftPhase, locale, ref });
         if (response.reason !== "NO_REGISTRATION_COHORT") {
           setQueryError(str(response.message, "当前筛选条件下没有可计算的注册用户分组"));
         }
         return;
       }
-      if (!isStrictL2Dashboard(response)) {
-        throw new Error("L2_RESPONSE_PROTOCOL_ERROR");
-      }
-      setQueryData(response);
-      ctx.setL2Query?.({ cohort, phase: draftPhase, locale, ref });
       ctx.setL2SliceExportable?.(true);
-      ctx.toast(stage ? "已按当前筛选加载明细" : "已按当前筛选重新计算", "success");
+      if (!refreshing) ctx.toast(stage ? "已按当前筛选加载明细" : "已按当前筛选重新计算", "success");
     } catch (error) {
       if (generation === queryGeneration.current) setQueryError(error instanceof Error ? displayAdminReadError(error) : "查询失败");
     } finally {
@@ -337,6 +345,19 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     }
   };
 
+  const refresh = async () => {
+    setInvalidField(null);
+    if (appliedSlice.current) {
+      await readSlice(appliedSlice.current, true);
+      return;
+    }
+    setQueryError(null);
+    setQueryData(null);
+    ctx.setL2SliceExportable?.(true);
+    await ctx.reloadBi?.(true);
+    resetDetailOverrides();
+  };
+
   const clearAll = () => {
     cancelQuery();
     setDraftCohort("");
@@ -344,6 +365,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setDraftLocale("");
     setDraftRef("");
     setQueryData(null);
+    appliedSlice.current = null;
     setQueryError(null);
     setInvalidField(null);
     resetDetailOverrides();
@@ -354,6 +376,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const backToAll = () => {
     cancelQuery();
     setQueryData(null);
+    appliedSlice.current = null;
     setQueryError(null);
     setInvalidField(null);
     resetDetailOverrides();
@@ -362,7 +385,8 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   };
 
   const data = queryData ?? ctx.biData?.l2;
-  const readAt = useMemo(() => (data ? businessClock(Date.now()) : ""), [data]);
+  const parentReadAt = useMemo(() => (ctx.biData?.l2 ? Date.now() : undefined), [ctx.biData?.l2]);
+  const readAt = queryData ? sliceReadAt : parentReadAt;
   const emptyCohort = queryData?.available === false && queryData.reason === "NO_REGISTRATION_COHORT";
   const detailedAttempt = hasDetailedL2(data);
   const strictDetailed = isStrictL2Dashboard(data);
@@ -467,7 +491,10 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           <Explain label="导出的说明" content={<><p>填理由后生成一个 CSV 导出任务，到「{exportPageName}」下载。</p><p>只有汇总数，不含个人信息，不改业务数据，每次导出都留操作记录。</p></>} />
         </span>
       ) : undefined}
-      meta={readAt ? <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面和查询时加载，不自动刷新。" /></span> : undefined}
+      meta={<span className="rd-toolbar">
+        <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开页面、查询和点「刷新」时加载，不自动刷新。" /></span>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={queryLoading || ctx.biLoading} onClick={() => void refresh()}>刷新</Button>
+      </span>}
       readOnly={ctx.canExport ? undefined : "你只能查看；导出要有对应权限的同事办。"}
       guideExtra={ctx.canExport ? undefined : <p>你可以调整筛选、保存本机视图；导出需要报表管理权限。</p>}
     />
@@ -536,7 +563,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     <Conclusion state="unknown">{invalidField ? "用户转化：条件有误，这次没有查询" : "用户转化：这次查询没有成功，暂时无法判断"}</Conclusion>
     <BlockState state="error" title={invalidField ? "改好上面标出的条件再查" : "这次筛选的结果没有读到，不显示旧数据"}
       detail={invalidField ? "也可以回到全部数据。这次筛选的结果暂时不能导出。" : `${queryError} 暂时不能导出这次筛选的结果。可以改条件重新查询，或回到全部数据。`}
-      onRetry={backToAll} retryLabel="返回全部数据" />
+      onRetry={invalidField || !appliedSlice.current ? backToAll : () => void refresh()} retryLabel={invalidField || !appliedSlice.current ? "返回全部数据" : undefined} />
   </>);
   if (emptyCohort) return page(<>
     <Conclusion state="unknown" hint="换一个注册批次、阶段、语言或渠道再查，或点「清空」看全部。">用户转化：当前条件下没有注册用户</Conclusion>

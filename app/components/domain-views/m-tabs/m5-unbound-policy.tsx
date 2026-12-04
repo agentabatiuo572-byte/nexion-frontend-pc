@@ -12,6 +12,7 @@ import { Timer, Save } from "lucide-react";
 import { BlockState, Button, DiffList, Fact, Facts, Field, Modal, Notice, NumberInput, Panel, Select, StatusTag, Textarea } from "@/app/components/rd";
 import { M5PendingWrites, type M5PolicySummary } from "./m5-views";
 import type { MSupportPermission } from "./m5-service-rules";
+import { useH4EditGuard, useH4Editor } from "../h-tabs/h4-edit-guard";
 
 const policyCommands = createPendingMutationStore<M5ManagementRecord<SupportUnboundPolicyUpdate, SupportUnboundPolicy>>({
   storageKey: "nexion-m5-unbound-policy-v1", retainExpiredRecords: true,
@@ -22,7 +23,7 @@ const draftOf = (row: Pick<SupportUnboundPolicy, "alertMinutes" | "fallbackMinut
 });
 
 /** D-3 / M-18: how long an unassigned inquiry may wait, and which group receives customers no one routed. */
-export function M5UnboundPolicy({ permission, onSummary }: { permission: MSupportPermission; onSummary?: (summary: M5PolicySummary) => void }) {
+export function M5UnboundPolicy({ permission, onSummary, pageRefresh = 0 }: { permission: MSupportPermission; onSummary?: (summary: M5PolicySummary) => void; pageRefresh?: number }) {
   const session = useAdminAuth(state => state.session);
   const [policy, setPolicy] = useState<SupportUnboundPolicy | null>(null);
   const [groups, setGroups] = useState<SupportGroupDirectory[]>([]);
@@ -36,6 +37,8 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
   const [groupsFailed, setGroupsFailed] = useState(false);
   const preserveDraft = useRef(false);
   const awaitingSavedRead = useRef(false);
+  const afterSave = useRef<(() => void) | undefined>(undefined);
+  const edit = useH4EditGuard();
   const editable = permission === "superadmin" && Boolean(session?.authorities.includes("service_m1_write"));
   const command = useM5ManagementCommand<SupportUnboundPolicyUpdate, SupportUnboundPolicy, SupportUnboundPolicy>({
     store: policyCommands, legacySlot: `unbound-policy:${session?.adminId}`, fingerprint: () => `unbound-policy:${session?.adminId}`,
@@ -43,12 +46,16 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
     write: supportUnboundPolicyClient.update,
     query: supportUnboundPolicyClient.command,
     onSuccess: () => {
+      const next = afterSave.current;
+      afterSave.current = undefined;
       awaitingSavedRead.current = true;
       setSaved(true);
       setConfirming(false); setSavedVersion(undefined); setPolicy(null); setReason("");
       preserveDraft.current = false; setLoading(true); setReload(value => value + 1);
+      next?.();
     },
     onRefusal: (_cause, recovered, payload) => {
+      afterSave.current = undefined;
       setDraft(draftOf(payload)); setReason(payload.reason);
       if (recovered) setConfirming(false);
       preserveDraft.current = true;
@@ -69,7 +76,7 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
     }).catch((cause) => { if (!controller.signal.aborted) { setPolicy(null); setError(displayAdminReadError(cause)); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [reload]);
+  }, [reload, pageRefresh]);
 
   const alert = Number(draft.alert), fallback = Number(draft.fallback);
   const valid = Number.isInteger(alert) && Number.isInteger(fallback) && alert >= 1 && alert <= 120 && fallback > alert && fallback <= 1440;
@@ -79,6 +86,25 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
   const groupBlocked = groupsFailed && draft.group !== savedGroup;
   const groupLabel = (id: string) => !id ? "不设置" : id === savedGroup ? policy?.defaultGroupName ?? `组编号 ${id}` : `组编号 ${id}`;
   const reasonOk = reason.trim().length >= 8 && reason.trim().length <= 200;
+  const closeConfirm = () => { afterSave.current = undefined; setConfirming(false); };
+
+  useH4Editor({
+    scope: "M5/unbound-policy",
+    dirty: editable && !pending && Boolean(changed || reason),
+    saveName: "保存并立即生效",
+    saveReason: edit.otherDirty("M5/unbound-policy") ? "其他区块也有没保存的改动，先分别保存"
+      : loading || saving || !policy ? "先读取最新规则再保存"
+        : !changed ? "没有能保存的改动" : !valid ? "时长填得不对，先改正"
+          : groupBlocked ? "分组名单读到后才能保存" : undefined,
+    close: () => {
+      if (!editable || pending) return;
+      closeConfirm();
+      preserveDraft.current = false;
+      if (policy) setDraft(draftOf(policy));
+      setReason("");
+    },
+    save: next => { afterSave.current = next; setConfirming(true); },
+  });
 
   function save() {
     if (!policy || !editable || !valid || !changed || !reasonOk || saving || loading || pending || groupBlocked) return;
@@ -90,7 +116,7 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
   useEffect(() => {
     onSummary?.({ state: policy ? "ready" : loading ? "loading" : "failed", alert: policy?.alertMinutes, fallback: policy?.fallbackMinutes, groupId: policy?.defaultGroupId ?? null, groupName: policy?.defaultGroupName ?? null, pending: Boolean(pending) });
   }, [onSummary, policy, loading, pending]);
-  useEffect(() => { if (pending && !saving) setConfirming(false); }, [pending, saving]);
+  useEffect(() => { if (pending && !saving) closeConfirm(); }, [pending, saving]);
   // 只显示用：每个框自己的问题写在框下；能不能保存仍只看 valid（逻辑不变）。
   const alertProblem = draft.alert.trim() === "" || !Number.isInteger(alert) || alert < 1 || alert > 120 ? "要填 1–120 的整数" : "";
   const fallbackProblem = draft.fallback.trim() === "" || !Number.isInteger(fallback) || fallback > 1440 ? "要填不超过 1440 的整数" : !alertProblem && fallback <= alert ? `要比等待提醒（${alert} 分钟）长` : "";
@@ -123,13 +149,13 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
       {!policy ? !error && <BlockState state="loading" title="正在加载待分配设置…" /> : pending ? null : <div className="m5-form">
         <div className="m5-unbound-fields">
           <Field label="等待提醒" hint="1–120 分钟" error={alertProblem || undefined} explain="客户发消息后超过这么久还没分到客服，专属会话的待分配里标红提醒主管。">
-            {(control) => <NumberInput {...control} id="m-unbound-alert" unit="分钟" min={1} max={120} step={1} value={draft.alert} disabled={!editable || saving} onChange={(event) => setDraft((old) => ({ ...old, alert: event.target.value }))} />}
+            {(control) => <NumberInput {...control} id="m-unbound-alert" unit="分钟" min={1} max={120} step={1} value={draft.alert} disabled={!editable || saving || loading} onChange={(event) => setDraft((old) => ({ ...old, alert: event.target.value }))} />}
           </Field>
           <Field label="超时兜底" hint="2–1440 分钟" error={fallbackProblem || undefined} explain="只在「客服主管分配」模式下用：等待超过这么久按负载自动分配，主管事后可以改派。">
-            {(control) => <NumberInput {...control} id="m-unbound-fallback" unit="分钟" min={2} max={1440} step={1} value={draft.fallback} disabled={!editable || saving} onChange={(event) => setDraft((old) => ({ ...old, fallback: event.target.value }))} />}
+            {(control) => <NumberInput {...control} id="m-unbound-fallback" unit="分钟" min={2} max={1440} step={1} value={draft.fallback} disabled={!editable || saving || loading} onChange={(event) => setDraft((old) => ({ ...old, fallback: event.target.value }))} />}
           </Field>
           <Field label="默认接收组" explain="没有分组、也从没分过组的客户，自动分配或兜底时先进这个组。保存时只要求组启用着；分配时组里还要有负责人和能接的客服才分得进去。">
-            {(control) => <Select {...control} id="m-unbound-group" aria-label="默认接收组" value={draft.group} disabled={!editable || saving || groupsFailed} onChange={(value) => setDraft((old) => ({ ...old, group: value }))}
+            {(control) => <Select {...control} id="m-unbound-group" aria-label="默认接收组" value={draft.group} disabled={!editable || saving || loading || groupsFailed} onChange={(value) => setDraft((old) => ({ ...old, group: value }))}
               options={[{ value: "", label: "不设置" }, ...(groupsFailed ? [...new Set([savedGroup, draft.group])].filter(Boolean).map((id) => ({ value: id, label: groupLabel(id) })) : groups.map((group) => ({ value: String(group.id), label: group.name })))]} />}
           </Field>
         </div>
@@ -144,10 +170,10 @@ export function M5UnboundPolicy({ permission, onSummary }: { permission: MSuppor
         </div>}
       </div>}
     </Panel>
-    {confirming && policy && editable && (!pending || saving) && <Modal title={diffRows.length === 1 ? `修改${diffRows[0].label}` : "保存待分配设置"} icon={Timer} busy={saving} onClose={() => { if (!saving) setConfirming(false); }}
+    {confirming && policy && editable && (!pending || saving) && <Modal title={diffRows.length === 1 ? `修改${diffRows[0].label}` : "保存待分配设置"} icon={Timer} busy={saving} onClose={() => { if (!saving) closeConfirm(); }}
       sub={<><StatusTag tone="progress" filled>保存后立即生效</StatusTag><span className="m5-modal-id">第 {policy.version} 版</span></>}
       footer={<>
-        <Button disabled={saving} onClick={() => setConfirming(false)}>返回</Button>
+        <Button disabled={saving} onClick={closeConfirm}>返回</Button>
         <Button variant="primary" loading={saving} disabled={loading || !valid || !changed || !reasonOk || saving || groupBlocked} disabledReason={!saving && !reasonOk ? "操作理由要 8–200 字" : undefined} onClick={save}>确认保存</Button>
       </>}>
       <DiffList rows={diffRows} />

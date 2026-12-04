@@ -132,6 +132,12 @@ export interface EViewCtx {
   e2Loading: boolean;
   e2Error: string | null;
   e2TaskCatalogReady: boolean;
+  e2TaskLoading: boolean;
+  e2TasksReadAt?: number;
+  e2TiersReadAt?: number;
+  e2RhythmRevision: number;
+  refreshE2Tasks: () => Promise<boolean>;
+  refreshE2Tiers: () => Promise<E2OnboardingYieldConfig | undefined>;
   refreshE2: () => Promise<{ taskCatalogReady: boolean; phone?: E2OnboardingYieldConfig }>;
   openAddTask: () => void;
   openEditTask: (t: OpsTask) => void;        // 编辑任务全字段(预填抽屉)
@@ -194,6 +200,7 @@ export interface EViewCtx {
   e5Devices: E5Device[];
   e5Overview: E5Overview | null;
   e5Loading: boolean;
+  e5PhoneReadAt?: number;
   /** 设备库存这一面自己的失败态:表体只以它为准,不被概览的故障连坐(zentao #44)。 */
   e5DeviceError: string | null;
   /** 概览面的失败态;单独呈现,不隐藏设备行。 */
@@ -218,6 +225,7 @@ export interface EViewCtx {
   canToggleE6: boolean;
   e6Config: E6ComputeConfigView | null;
   e6Loading: boolean;
+  e6ReadAt?: number;
   e6Error: string | null;
   refreshE6: () => Promise<boolean>;
 }

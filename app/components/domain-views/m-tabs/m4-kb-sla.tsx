@@ -2,7 +2,7 @@
 
 /** M4 help center content. Retired ticket configuration remains stored on the server. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { BookOpenText, CheckCircle2, FilePen, Pencil, Plus, Trash2, Upload, Archive } from "lucide-react";
+import { BookOpenText, CheckCircle2, FilePen, Pencil, Plus, RefreshCw, Trash2, Upload, Archive } from "lucide-react";
 import { buildM4FaqCommand, sendM4FaqCommand } from "@/lib/admin/m-client";
 import { mCommands, type MCommandRecord } from "@/lib/admin/m-pending-commands";
 import type { M4FaqCommand } from "@/lib/admin/m4-faq-command";
@@ -19,7 +19,7 @@ import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import { isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { isDeterministicRejection, isOutcomeUnknownError, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { MContentReadError } from "@/lib/admin/m-support-read-contract";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { M_RECOVERY, M_RELEASED_TEXT, M_SUBMITTING_VIEW, mNoticeTone, mQueryFailedText, mRecoveryView, mReplayReason, mUnknownReason, type MRecoveryView } from "@/lib/admin/m-recovery-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -41,6 +41,7 @@ import type { M4PendingRow } from "./m4-kb-views";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { usePendingReplayDeadline, type PendingConfirmRecovery } from "../design-kit";
 import { useMOperationReason } from "./m-operation-reason";
+import { useH4EditHost, useH4Editor } from "../h-tabs/h4-edit-guard";
 
 const FAQ_KEY = "I.support.faqs";
 
@@ -124,7 +125,7 @@ function rebaseFaqDraft(before: SupportFaq, proposed: SupportFaq, latest: Suppor
   };
 }
 
-export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onDeleteBlock: (reason?: string) => void; ctx: MCtx; title: string; summary: string; loadError: string | null }) {
+export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock }: { onDeleteBlock: (reason?: string) => void; ctx: MCtx; title: string; summary: string; loadError: string | null; readAt?: number }) {
   const { pget, toast, openActionConfirm } = ctx;
   const actorId = useAdminAuth((state) => state.session?.adminId);
   const auditReachable = useReach()("/platform/audit", "platform_a2_read");
@@ -218,6 +219,7 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
   };
   const [statusFailure, setStatusFailure] = useState<Error | null>(null);
   const [writePending, setWritePending] = useState(false);
+  const edit = useH4EditHost(Boolean(ctx.actionConfirm));
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const writeInFlight = useRef(false);
   const createFaqTempId = useRef<string | null>(null);
@@ -756,10 +758,15 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
     hasNext: currentIndex < pagedFaqs.length - 1,
   } : undefined;
   const tableColumns = canEdit ? 7 : 6;
+  const refresh = () => edit.attempt(() => { void readCurrent(); }, "refresh");
 
-  return (
+  return edit.provide(
     <>
       <PageHeader pageId="M4" title={title} summary={summary}
+        meta={<span className="rd-toolbar">
+          <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || knowledgeRead.kind === "reading"} disabled={writePending} onClick={refresh}>刷新</Button>
+        </span>}
         actions={canEdit && <Button variant="primary" icon={<Plus size={14} aria-hidden />} disabled={writePending || blocked()} onClick={openCreate}>新建问答</Button>}
         readOnly={knowledgeAvailable && !canWriteM4 ? "你只能查看；改问答要有对应权限的同事办。" : undefined}
         guideExtra={knowledgeAvailable && !canWriteM4 ? <p>新建、编辑、发布、下架和删除问答需要知识库编辑权限，请找有权限的同事。</p> : undefined} />
@@ -787,7 +794,7 @@ export function M4KbSla({ ctx, title, summary, loadError, onDeleteBlock }: { onD
         }} />}
 
       {loading ? <Conclusion state="unknown">正在加载问答…</Conclusion>
-        : failed ? <div className="m4-health" data-module-health-state="error"><Conclusion state="unknown" action={<Button size="sm" onClick={() => void readCurrent()}>重试</Button>}
+        : failed ? <div className="m4-health" data-module-health-state="error"><Conclusion state="unknown" action={<Button size="sm" onClick={refresh}>重试</Button>}
             hint={<>{knowledgeRead.kind === "failed" ? knowledgeRead.reason : pget("I.support.knowledgeError")} 暂时不能新建和修改。{loadError && "客服中心的其他数据也没同步成功。"}</>}
             explain="问答和旧的工单处理时限数据一起读，一份读不全问答就显示不了。点「重试」只重读知识库。">问答加载失败</Conclusion></div>
           : visibleFaqs.length === 0 ? <Conclusion state="neutral" icon={BookOpenText} hint={canEdit ? "点右上角「新建问答」写第一条。" : undefined}>还没有问答</Conclusion>
@@ -959,15 +966,23 @@ function FaqModal({
   const translationCount = row?.language === "en-US" && language !== "en-US" ? Object.keys(row.translations ?? {}).length : 0;
   const dirty = question !== (row?.question ?? "") || answer !== (row?.answer ?? "") || reason !== "" || category !== (row?.category ?? "general")
     || surface !== (row?.surface ?? "Help Center") || language !== (row?.language ?? DEFAULT_FAQ_LANGUAGE) || sortOrder !== String(row?.sortOrder ?? 10) || status !== (row?.status ?? "published");
-  const save = () => {
+  const save = (after?: () => void) => {
     setTried(true);
     setFailure(null);
     if (!recovery && blocking) return;
     void onSave({ category, surface, language, sortOrder, question, answer, status, reason }, (error, clearReason) => {
       if (clearReason) { setReason(""); setTried(false); }
       setFailure(error);
-    });
+    }).then(saved => { if (saved) after?.(); });
   };
+  useH4Editor(recovery ? null : {
+    scope: "M4/faq",
+    dirty: dirty && !gone,
+    saveName: live ? "保存并立即生效" : row ? "保存修改后继续" : "保存草稿后继续",
+    saveReason: disabled || pending ? "问答正在加载或没读到，读到后再保存" : blocking ? "先补全问答和操作理由" : undefined,
+    close: onClose,
+    save,
+  });
   return (
     <Modal
       title={gone ? "查看拟改内容" : row ? "编辑问答" : "新建问答"}
@@ -989,7 +1004,7 @@ function FaqModal({
             onClick={() => { setFailure(null); void recoveryBindings?.query?.(); }}>查询原操作</Button>}
           {gone ? null : info?.rejected ? <Button onClick={info.release}>核实后解除</Button>
             : <Button variant={recovery && recoveryBindings?.state?.replayBlock ? "secondary" : "primary"} data-proof="support-faq-save" loading={pending && !querying} loadingText="提交中…" disabled={disabled}
-              disabledReason={pending ? undefined : recovery ? recoveryBindings?.blockedReason : disabled ? "问答正在加载或没读到，读到后再保存" : reasonRule.blocked} onClick={save}>{recovery ? "按原操作重试" : row ? "保存修改" : status === "published" ? "保存并发布" : "保存草稿"}</Button>}
+              disabledReason={pending ? undefined : recovery ? recoveryBindings?.blockedReason : disabled ? "问答正在加载或没读到，读到后再保存" : reasonRule.blocked} onClick={() => save()}>{recovery ? "按原操作重试" : row ? "保存修改" : status === "published" ? "保存并发布" : "保存草稿"}</Button>}
         </>
       }
     >

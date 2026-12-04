@@ -166,7 +166,7 @@ const POLICY_HINT: Record<string, string> = {
 
 export type M5ScriptsSummary = { contentAvailable: boolean; published: number; draft: number; archived: number; agentsAvailable: boolean; agentsOpen: number; agentsBusy: number; agentsTotal: number; pending: number };
 
-export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatProfiles = false, onSummary, hasData = true, fallback }: { ctx: MCtx; tab: M5Tab; ids: TabIds; showSeatOperations?: boolean; showSeatProfiles?: boolean; onSummary?: (summary: M5ScriptsSummary) => void; hasData?: boolean; fallback?: ReactNode }) {
+export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatProfiles = false, onSummary, hasData = true, pageRefresh = 0, fallback }: { ctx: MCtx; tab: M5Tab; ids: TabIds; showSeatOperations?: boolean; showSeatProfiles?: boolean; onSummary?: (summary: M5ScriptsSummary) => void; hasData?: boolean; pageRefresh?: number; fallback?: ReactNode }) {
   const reach = useReach();
   const { pget, toast } = ctx;
   const [pendingRevision, setPendingRevision] = useState(0);
@@ -293,7 +293,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       })
       .catch(() => { /* A denied or unavailable scope grants no management qualification. */ });
     return () => controller.abort();
-  }, [actorStamp, readManagementScope, currentAdminId]);
+  }, [actorStamp, readManagementScope, currentAdminId, pageRefresh]);
   const sessionTemplatesAvailable = pget("I.session.templatesAvailable") === "1" && !needsRead && !ctx.contentLoading;
   const policyDisplay = (field: string) => sessionTemplatesAvailable && compactSupportBoardValue(pget(POLICY_KEY(field)), "count") !== "-" ? pget(POLICY_KEY(field)) : "-";
   // M-48: show delays in seconds ("1.5 秒"), not raw milliseconds.
@@ -423,7 +423,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     return () => {
       alive = false;
     };
-  }, [agentPage, agentSnapshot, assignmentSnapshot, hasM1ReadAuthority, actorStamp, agentPageRetry, hasData]);
+  }, [agentPage, agentSnapshot, assignmentSnapshot, hasM1ReadAuthority, actorStamp, agentPageRetry, hasData, pageRefresh]);
 
   useEffect(() => {
     if (agentPageAvailable) setAgentPage((page) => clampPage(page, agentTotal, SUPPORT_AGENT_PAGE_SIZE));

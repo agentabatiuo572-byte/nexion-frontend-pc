@@ -30,7 +30,7 @@ const tierDrafts = (config: DeviceRankConfig): DeviceRankTierDraft[] => config.t
 const tierText = (tier: DeviceRankConfig["tiers"][number]) => `${tier.sharePct}% · ${count(tier.minTops)}–${count(tier.maxTops)} TOPS`;
 
 export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh }: {
-  ctx: HCtx; onData: (snapshot: RankSnapshot) => void; onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor>;
+  ctx: HCtx; onData: (snapshot: RankSnapshot) => void; onDirty: (dirty: boolean) => void; leaveEditor: Ref<H9ModuleEditor & { reload: () => Promise<void> }>;
   requestRefresh: (dirty: boolean, run: () => void) => void;
 }) {
   const canWrite = ctx.can("growth_h9_write");
@@ -163,6 +163,7 @@ export function H9DeviceRank({ ctx, onData, onDirty, leaveEditor, requestRefresh
     save,
     saveBlocked: saving ? "正在保存" : saveBlock,
     discard: () => { if (data) accept(data); },
+    reload: load,
   }));
   const note = loading ? "正在加载…" : !canWrite ? "只能查看" : !dirty ? "没有改动" : validation ? validation : "有改动，还没保存";
   const refreshBlock = () => requestRefresh(dirty, () => void load());

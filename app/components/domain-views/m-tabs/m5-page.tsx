@@ -6,9 +6,9 @@
  * 每块的读取和提交仍在原来的组件里（m5-service-rules、m5-unbound-policy、m5-welcome-message、m5-scripts），这里只排版面。
  */
 import { useCallback, useState } from "react";
-import { Headset, MessageCircleHeart, MessageSquareText, Route } from "lucide-react";
-import { BlockState, Button, Conclusion, Notice, PageHeader, PageTabs, Stat, StatBand, useTabIds } from "@/app/components/rd";
-import { formatBusinessTime } from "@/lib/admin/business-time";
+import { Headset, MessageCircleHeart, MessageSquareText, RefreshCw, Route } from "lucide-react";
+import { BlockState, Button, Conclusion, Explain, Notice, PageHeader, PageTabs, Stat, StatBand, useTabIds } from "@/app/components/rd";
+import { businessClock, businessZone, formatBusinessTime } from "@/lib/admin/business-time";
 import { M5Scripts, type M5ScriptsSummary } from "./m5-scripts";
 import { M5ServiceRules, type MSupportPermission } from "./m5-service-rules";
 import { M5UnboundPolicy } from "./m5-unbound-policy";
@@ -18,8 +18,8 @@ import type { MCtx } from "./types";
 import { useH4EditHost } from "../h-tabs/h4-edit-guard";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
-export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, loadError, title, summary, authEpoch }: {
-  ctx: MCtx; permission: MSupportPermission; permissionUnknown: boolean; hasData: boolean; loading: boolean; loadError: string | null; title: string; summary: string; authEpoch: number;
+export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, loadError, readAt, reload, title, summary, authEpoch }: {
+  ctx: MCtx; permission: MSupportPermission; permissionUnknown: boolean; hasData: boolean; loading: boolean; loadError: string | null; readAt?: number; reload: () => Promise<void>; title: string; summary: string; authEpoch: number;
 }) {
   const manager = permission !== "agent";
   const canWriteM5 = useAdminAuth((s) => Boolean(s.session?.authorities.includes("service_m5_write")));
@@ -32,10 +32,16 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
   const [policy, setPolicy] = useState<M5PolicySummary>({ state: "loading" });
   const [welcome, setWelcome] = useState<M5WelcomeSummary>({ state: "loading" });
   const [content, setContent] = useState<M5ScriptsSummary | null>(null);
+  const [pageRefresh, setPageRefresh] = useState(0);
   const onRules = useCallback((next: M5RulesSummary) => setRules(next), []);
   const onPolicy = useCallback((next: M5PolicySummary) => setPolicy(next), []);
   const onWelcome = useCallback((next: M5WelcomeSummary) => setWelcome(next), []);
   const onContent = useCallback((next: M5ScriptsSummary) => setContent(next), []);
+
+  const refresh = () => edit.attempt(() => {
+    setPageRefresh(value => value + 1);
+    void reload();
+  }, "refresh");
 
   const auto = rules.mode === "AUTO_RANDOM";
   const rulePending = (rules.pending ? 1 : 0) + (policy.pending ? 1 : 0);
@@ -56,14 +62,18 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
 
   const notLoaded = (what: string) => loading && !loadError
     ? <BlockState state="loading" title={`正在加载${what}…`} />
-    : <BlockState state="error" title={`${what}加载失败`} detail="客服中心的数据没同步成功。" onRetry={() => void ctx.refreshContent()} />;
+    : <BlockState state="error" title={`${what}加载失败`} detail="客服中心的数据没同步成功。" onRetry={refresh} />;
 
   return edit.provide(
     <>
       <PageHeader pageId="M5" title={title} summary={summary}
+        meta={<span className="rd-toolbar">
+          <span role="status">{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={refresh}>刷新</Button>
+        </span>}
         readOnly={permission === "supervisor" ? canWriteM5 ? "分配规则和欢迎语只有超级管理员能改；客服接待和话术按你的管理范围维护" : "你只能改客服接待的接单设置，其余只能查看" : undefined} />
       {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void ctx.refreshContent()}>重试核对</Button>}>客服查看范围暂时没读到，对客操作和管理入口先不显示。</Notice>}
-      {hasData && loadError && <Notice tone="danger" action={<Button size="sm" onClick={() => void ctx.refreshContent()}>重试</Button>}>客服中心有部分数据没同步成功，请稍后重试。</Notice>}
+      {hasData && loadError && <Notice tone="danger" action={<Button size="sm" onClick={refresh}>重试</Button>}>客服中心有部分数据没同步成功，请稍后重试。</Notice>}
       {conclusion}
       <StatBand label="服务规则与话术现状" fit={!manager}>
         {manager && <Stat icon={Route} tone="role-3" label="新客户怎么分" value={rules.state !== "ready" ? "—" : auto ? "自动分配" : "主管分配"}
@@ -96,14 +106,14 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
           <M5Flow rules={rules} policy={policy} />
         </section>
         <div className="m5-rules-grid">
-          <M5ServiceRules key={authEpoch} permission={permission} onSummary={onRules} />
-          <M5UnboundPolicy permission={permission} onSummary={onPolicy} />
+          <M5ServiceRules key={authEpoch} permission={permission} onSummary={onRules} pageRefresh={pageRefresh} />
+          <M5UnboundPolicy permission={permission} onSummary={onPolicy} pageRefresh={pageRefresh} />
         </div>
       </div>}
       {manager && <div {...ids.panel("welcome")} hidden={shownTab !== "welcome"} className="rd-tab-pane m5-pane">
-        <M5WelcomeMessage permission={permission} onSummary={onWelcome} />
+        <M5WelcomeMessage permission={permission} onSummary={onWelcome} pageRefresh={pageRefresh} />
       </div>}
-      <M5Scripts key={authEpoch} ctx={ctx} tab={shownTab} ids={ids} showSeatOperations={false} showSeatProfiles={manager} onSummary={onContent} hasData={hasData}
+      <M5Scripts key={authEpoch} ctx={ctx} tab={shownTab} ids={ids} showSeatOperations={false} showSeatProfiles={manager} onSummary={onContent} hasData={hasData} pageRefresh={pageRefresh}
         fallback={<>
           {manager && <div {...ids.panel("roster")} hidden={shownTab !== "roster"} className="rd-tab-pane m5-pane">{notLoaded("客服名册")}</div>}
           <div {...ids.panel("content")} hidden={shownTab !== "content"} className="rd-tab-pane m5-pane">{notLoaded("话术与模板")}</div>

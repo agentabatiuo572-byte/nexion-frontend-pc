@@ -87,7 +87,7 @@ const errorText = displayAdminError;
 /** OP-153：过了 24 小时，查不到原操作并读到最新规则才解除。 */
 const EXPIRED_LINE = "已超过 24 小时，不能再重试。再查询一次：查不到、并读到最新规则，这条记录就解除。";
 
-export function M5ServiceRules({ permission, onSummary }: { permission: MSupportPermission; onSummary?: (summary: M5RulesSummary) => void }) {
+export function M5ServiceRules({ permission, onSummary, pageRefresh = 0 }: { pageRefresh?: number; permission: MSupportPermission; onSummary?: (summary: M5RulesSummary) => void }) {
   const reach = useReach();
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authorities = useAdminAuth((state) => state.session?.authorities);
@@ -195,7 +195,7 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
     }).catch((cause: unknown) => { if (!controller.signal.aborted) { setReadUnavailable(true); setError(displayAdminReadError(cause)); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [permission, reload, adminId]);
+  }, [permission, reload, adminId, pageRefresh]);
 
   const parsed = useMemo(() => draft ? parseRuleDraft(draft) : null, [draft]);
   const changed = current && parsed ? changedFields(current, parsed) : [];
@@ -248,8 +248,9 @@ export function M5ServiceRules({ permission, onSummary }: { permission: MSupport
     // 提交等待中也算没保存：确认框还开着，后退由它管（OP-33、OP-34）。
     dirty: canWrite && !retry && (awaiting || Boolean(current && draft) && JSON.stringify(draft) !== JSON.stringify(toDraft(current!))),
     saveName: "保存并立即生效",
-    saveReason: editGuard.otherDirty("M5/service-rules") ? "欢迎语也有没保存的改动，先分别保存" : !editable ? "先读取最新规则再保存" : !parsed ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
+    saveReason: editGuard.otherDirty("M5/service-rules") ? "其他区块也有没保存的改动，先分别保存" : !editable ? "先读取最新规则再保存" : !parsed ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
     close: () => {
+      preserveDraft.current = false;
       releasedRecord.current = null;
       setAwaiting(false); setReleasedFrom(undefined); setLatest(null); setConflict(false); setConfirm(false); setReason(""); setError("");
       setDraft(current ? toDraft(current) : null);

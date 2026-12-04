@@ -178,9 +178,11 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   }, [supervisesSupport, authEpoch]);
   useSupportInboxAlerts(mData?.conversationsAvailable ? mData.conversations : null, session?.adminId ?? 0, supervisesSupport, alertMinutes);
   const [mLoading, setMLoading] = useState(true);
+  const [m5PageLoading, setM5PageLoading] = useState(false);
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
   const mLoadCoordinator = useRef(new MDomainLoadCoordinator());
+  const m5PageRead = useRef(0);
   const mDataAuthEpoch = useRef<number | null>(null);
   const currentAuthEpoch = useRef(authEpoch);
   currentAuthEpoch.current = authEpoch;
@@ -198,6 +200,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (requireM5Snapshot) throw new Error("M5_SESSION_TEMPLATE_PROTOCOL_INVALID");
       return;
     }
+    m5PageRead.current += 1;
+    setM5PageLoading(false);
     const generation = mLoadCoordinator.current.beginFullLoad();
     const isCurrent = () => currentAuthEpoch.current === authEpoch
       && mLoadCoordinator.current.isFullLoadCurrent(generation);
@@ -235,6 +239,30 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       if (isCurrent()) setMLoading(false);
     }
   }, [authEpoch, tab]);
+
+  const reloadM5Page = useCallback(async () => {
+    // A page read must not restart the conversation stream or replace its snapshot.
+    const generation = ++m5PageRead.current;
+    const isCurrent = () => currentAuthEpoch.current === authEpoch && m5PageRead.current === generation;
+    setM5PageLoading(true);
+    setMError(null);
+    try {
+      const next = await fetchMContentData(undefined, "M5", true);
+      if (!isCurrent()) return;
+      const { supportAgents, supportAgentsAvailable, supportAgentsError, advisorAssignments,
+        categories, advisorPolicy, workbenchPolicy, audienceOptions, segmentFields, scripts, scriptAudience,
+        replyTemplates, sessionTemplatesAvailable, sessionTemplatesReadAt } = next;
+      setMData(previous => previous ? {
+        ...previous, supportAgents, supportAgentsAvailable, supportAgentsError, advisorAssignments,
+        categories, advisorPolicy, workbenchPolicy, audienceOptions, segmentFields, scripts, scriptAudience,
+        replyTemplates, sessionTemplatesAvailable, sessionTemplatesReadAt,
+      } : next);
+    } catch (error) {
+      if (isCurrent()) setMError(displayAdminError(error));
+    } finally {
+      if (isCurrent()) setM5PageLoading(false);
+    }
+  }, [authEpoch]);
 
   const refreshKnowledge = useCallback(async () => {
     const next = await readSupportKnowledge();
@@ -712,7 +740,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     refreshConversation: applyReplySnapshot,
     refreshContent: reloadMContent,
     refreshM5Content: () => reloadMContent(true),
-    contentLoading: mLoading,
+    contentLoading: mLoading || (tab === "M5" && m5PageLoading),
     refreshKnowledge,
     refreshTemplates,
     loadConversationDetail,
@@ -884,8 +912,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       )}
 
       {tab === "M1" && <M1AnalyticsWorkbench key={authEpoch} permission={permission} ctx={ctx} />}
-      {tab === "M4" && <M4KbSla onDeleteBlock={setFaqDeleteBlock} ctx={ctx} title={meta.l2Name} summary={meta.summary} loadError={mError} />}
-      {tab === "M5" && <M5Page ctx={ctx} permission={permission} permissionUnknown={permissionUnknown} hasData={Boolean(safeMData)} loading={mLoading} loadError={mError} title={meta.l2Name} summary={meta.summary} authEpoch={authEpoch} />}
+      {tab === "M4" && <M4KbSla onDeleteBlock={setFaqDeleteBlock} ctx={ctx} title={meta.l2Name} summary={meta.summary} loadError={mError} readAt={safeMData?.knowledgeReadAt} />}
+      {tab === "M5" && <M5Page ctx={ctx} permission={permission} permissionUnknown={permissionUnknown} hasData={Boolean(safeMData)} loading={ctx.contentLoading} loadError={mError} readAt={safeMData?.sessionTemplatesReadAt} reload={reloadM5Page} title={meta.l2Name} summary={meta.summary} authEpoch={authEpoch} />}
       {tab !== "M1" && tab !== "M4" && tab !== "M5" && !safeMData && !hasM3Recovery ? (
         <div className="card card-pad">
           <span className="dim" style={{ fontSize: 13 }}>

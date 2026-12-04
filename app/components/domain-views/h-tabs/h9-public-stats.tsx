@@ -15,7 +15,7 @@ import { RefreshCw, SlidersHorizontal, Smartphone, TableProperties } from "lucid
 import { BlockState, Button, Change, Conclusion, DiffList, Explain, Fact, KeepText, Facts, Field, ListTime, Notice, NumberInput, PageHeader, Panel, RatioBar, StatusTag, Table, Td, Th, Tr, TrendLines, useTabIds, type DiffRow } from "@/app/components/rd";
 import { PaginationExemption } from "../design-kit";
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
-import { cancelPageDeparture, departureAfterSave, type PageDeparture } from "@/lib/nav/leave-navigation";
+import { cancelPageDeparture, departureAfterSave, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
   H9_FIELDS,
@@ -176,7 +176,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const [rank, setRank] = useState<RankSnapshot>({ state: "loading" });
   const [rankDirty, setRankDirty] = useState(false);
   const [globeDirty, setGlobeDirty] = useState(false);
-  const rankEditor = useRef<H9ModuleEditor>(null);
+  const rankEditor = useRef<H9ModuleEditor & { reload: () => Promise<void> }>(null);
   const globeEditor = useRef<H9ModuleEditor>(null);
   const [data, setData] = useState<H9PublicStatsOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -184,6 +184,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
   const [saveError, setSaveError] = useState<SaveIssue | null>(null);
   const [editor, setEditor] = useState<H9EditorState | null>(null);
   const [readAt, setReadAt] = useState(0);
+  const [refreshingPage, setRefreshingPage] = useState(false);
   /** App 此刻实际显示的数（5f8f1053 app-display），跟着每次主配置读取重读；读不到不拿设定值冒充。 */
   const [appDisplay, setAppDisplay] = useState<AppDisplayRead>({ state: "loading" });
   /** 只重读 App 显示的数，不重读主配置（ST-35）。 */
@@ -314,6 +315,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     if (data) setEditor(reconcileH9Editor(null, data.values, H9_FIELDS.map(field => field.key)));
     globeEditor.current?.discard();
     rankEditor.current?.discard();
+  });
+  const refreshPage = () => requestPageRefresh(() => {
+    setRefreshingPage(true);
+    void Promise.all([load(), rankEditor.current?.reload()]).finally(() => setRefreshingPage(false));
   });
 
   /** 影响预览:同一组公式分别代入「当前值」与「保存后」,让运营直接看到差在哪。 */
@@ -596,7 +601,10 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
 
   const header = (
     <PageHeader pageId="H9" title="首页与网络展示设置" summary="管 App 首页和网络页给用户看的展示数字。"
-      meta={data ? <span>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效 · {businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开时加载，不自动刷新。" /></span> : undefined}
+      meta={<span className="rd-toolbar">
+        <span role="status">{data && <>主配置 v{data.version} · {businessStamp(Date.parse(data.effectiveAt))} 生效 · </>}{readAt ? `${businessClock(readAt)} 加载（${businessZone().label}）` : "打开时加载"}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshingPage} onClick={refreshPage}>刷新</Button>
+      </span>}
       readOnly={!canWrite ? "你只能查看；修改要有对应权限的同事办。" : undefined} />
   );
 
@@ -611,6 +619,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     else if (editor.current) editor.current.save(afterSaved);
     else cancelPageDeparture(afterSaved);
   };
+  const leaveDescription = (leave.intent !== "refresh" && otherModulesDirty) ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined;
   const leaveDialog = refreshRequest ? <LeaveDialog
     intent="refresh"
     guard={{
@@ -625,7 +634,7 @@ export function H9PublicStats({ ctx }: { ctx: HCtx }) {
     saveName="保存并立即生效"
     saveBlocked={refreshEditor ? refreshEditor.current?.saveBlocked : saveBlock}
     onSave={afterSaved => saveModule(refreshEditor, afterSaved)} /> : <LeaveDialog guard={leave} saveName="保存并立即生效"
-    description={otherModulesDirty ? `这些模块的修改还没保存：${dirtyModules.map(({ label }) => label).join("、")}。` : undefined}
+    description={leaveDescription}
     saveBlocked={standaloneEditor ? standaloneEditor.current?.saveBlocked : saveBlock}
     onSave={currentModuleDirty ? afterSaved => {
       const resume = otherModulesDirty

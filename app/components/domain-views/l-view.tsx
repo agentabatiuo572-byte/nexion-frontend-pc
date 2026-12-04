@@ -53,7 +53,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     [session?.role, session?.authorities],
   );
 
-  const reloadBi = useCallback(async () => {
+  const reloadBi = useCallback(async (keepL2Snapshot = false) => {
     const generation = ++readGeneration.current;
     const isCurrent = () => generation === readGeneration.current && owner === currentOwner.current;
     setBiOwner(owner);
@@ -64,7 +64,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     setBiLoading(true);
     setBiError(null);
-    setBiData(null);
+    if (!keepL2Snapshot || tab !== "L2") setBiData(null);
     try {
       const nextData = await fetchLBiOverview(
         tab as LModuleCode,
@@ -76,7 +76,10 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
       }
       if (isCurrent()) setBiData(nextData);
     } catch (error) {
-      if (isCurrent()) setBiError(displayAdminReadError(error));
+      if (isCurrent()) {
+        setBiData(null);
+        setBiError(displayAdminReadError(error));
+      }
     } finally {
       if (isCurrent()) setBiLoading(false);
     }

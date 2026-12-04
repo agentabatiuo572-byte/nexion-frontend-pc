@@ -531,8 +531,10 @@ export type MContentData = {
   conversationsError?: string;
   conversationsDenied?: boolean;
   knowledgeAvailable: boolean;
+  knowledgeReadAt?: number;
   knowledgeError?: string;
   sessionTemplatesAvailable: boolean;
+  sessionTemplatesReadAt?: number;
   loadWarnings: string[];
 };
 
@@ -1761,7 +1763,7 @@ export async function sendM5Command(command: M5Command, commandKey: string): Pro
 
 export async function readSupportKnowledge() {
   const knowledge = assertSupportKnowledgeOverview(await apiRequest<unknown>("/knowledge/overview"));
-  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeError: undefined };
+  return { faqs: knowledge.faqs!.map(adaptFaq), faqLastModifiedBy: knowledge.faqLastModifiedBy, sla: knowledge.sla!.map(adaptSla), knowledgeAvailable: true, knowledgeReadAt: Date.now(), knowledgeError: undefined };
 }
 
 export async function readSupportTemplates() {
@@ -1785,10 +1787,11 @@ export async function readSupportTemplates() {
         scriptAudience: Object.fromEntries(templates.scripts!.map((row) => [str(row.id), str(row.audience)])),
         replyTemplates: templates.replyTemplates!.map(adaptReplyTemplate),
         sessionTemplatesAvailable: true,
+        sessionTemplatesReadAt: Date.now(),
       };
 }
 
-export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string): Promise<MContentData> {
+export async function fetchMContentData(onProgress?: (data: MContentData) => void, page?: string, m5Only = false): Promise<MContentData> {
   const mContentSessionKey = currentMContentSessionKey();
   let snapshot = initialMContentData();
   const authorities = useAdminAuth.getState().session?.authorities ?? [];
@@ -1804,6 +1807,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const ticketsTask = Promise.resolve();
 
   const conversationsTask = (async () => {
+    if (m5Only) return;
     if (!authorities.includes("service_m3_read")) {
       publish({ conversations: [], conversationsAvailable: false, transferTargets: [] });
       return;
@@ -1832,7 +1836,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     // The M3 transfer dialog depends only on the validated support-agent
     // overview.  Start the unrelated load-config read concurrently, but never
     // make a usable transfer target wait for it to settle.
-    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
+    const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" || m5Only ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
     const agentResult: PromiseSettledResult<SupportAgentOverview> = await fetchSharedM1SupportAgentOverview()
@@ -1888,6 +1892,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   const m2CandidatesTask = Promise.resolve();
 
   const knowledgeTask = (async () => {
+    if (m5Only) return;
     if (!authorities.includes("service_m4_read")) {
       publish({ faqs: [], sla: [], knowledgeAvailable: false });
       return;
@@ -1920,7 +1925,7 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
   })();
 
   const m3RuntimeTask = (async () => {
-    if (!authorities.includes("service_m3_read")) return;
+    if (m5Only || !authorities.includes("service_m3_read")) return;
     try {
       const transferTargets = await apiRequest<Array<Record<string, unknown>>>("/conversations/transfer-targets");
       if (authorities.includes("service_m5_read")) {

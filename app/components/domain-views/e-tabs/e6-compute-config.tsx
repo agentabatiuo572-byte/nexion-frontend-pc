@@ -7,6 +7,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { findHighOp } from "@/lib/admin/high-ops-registry";
 import { e6YieldKey } from "@/lib/admin/e6-client";
 import { E6ConfirmModal } from "./e6-confirm-modal";
+import { E6ReadTime, E6RefreshButton } from "./e6-section-refresh";
 import { compareEditDecimals } from "../design-kit";
 import { BlockState, Button, ConfigList, ConfigRow, Fact, Facts, Fold, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag, useSectionNav, useTabIds } from "@/app/components/rd";
 import { PhoneTasksSection, PhoneTiersSection } from "./phone-tasks-section";
@@ -60,7 +61,7 @@ function E6Content({ctx}:{ctx:EViewCtx}) {
           <div id="phone-calibration"><PhoneCalibrationPanel ctx={ctx} onPendingCount={setPendingCount}/></div>
           <div id="section-risk"><PhoneRiskSection canWrite={ctx.canWriteE6} toast={ctx.toast}/></div>
           <div id="section-replacement"><PhoneReplacementPolicyPanel configReadFailed={!!ctx.e6Error}/></div>
-          <div id="section-estimate"><Fold title="高级参数" icon={SlidersHorizontal} tone="role-4" summary={ctx.e6Config?`${ctx.e6Config.yieldEstimate.length} 项估算参数 · 在线兼容值只读`:ctx.e6Loading?"正在加载配置":"等设备配置读取成功后可用"} open={advanced} onOpenChange={setAdvanced}><div className="e6-fold-content"><E6Estimates ctx={ctx}/></div></Fold></div>
+          <div id="section-estimate"><Fold title="高级参数" icon={SlidersHorizontal} tone="role-4" summary={ctx.e6Config?`${ctx.e6Config.yieldEstimate.length} 项估算参数 · 在线兼容值只读`:ctx.e6Loading?"正在加载配置":"等设备配置读取成功后可用"} open={advanced} onOpenChange={setAdvanced} actions={<span className="rd-toolbar"><E6ReadTime at={ctx.e6ReadAt}/><E6RefreshButton loading={ctx.e6Loading} onClick={() => void ctx.refreshE6()}/></span>}><div className="e6-fold-content"><E6Estimates ctx={ctx}/></div></Fold></div>
           <div id="section-records"><Fold title="记录与生效" icon={FileClock} tone="role-other" summary="按各自发布方式生效，可查原记录" open={records} onOpenChange={setRecords}>
             <div className="e6-fold-content"><Panel plain title="修改记录与回滚" icon={FileClock} data-proof="e6-version-rollback"><div className="e6-fold-content"><p>每次修改记录改前、改后值和操作者。回滚时核对原值，再按最新版本提案。退役参数只读。</p>{m.canAudit?<Link href="/platform/audit?domain=E&object=E.compute">查看修改记录</Link>:<p>查看修改记录需要操作记录与审批读取权限。</p>}</div></Panel>
             <Panel plain title="什么时候生效" icon={Clock3} data-proof="e6-effective-boundary"><ConfigList label="生效边界"><ConfigRow name="手机任务" value="批准后对新派任务生效" note="已派任务保留原版本。"/><ConfigRow name="手机校准规则" value="批准后用于后续校准" note="预约还须到所选时间；批准时已过预约时间则批准后生效。"/><ConfigRow name="机型风控" value="保存后立即用于之后校准" note="已激活手机和历史结算不受影响。"/><ConfigRow name="手机换机策略" value="四项批准后同时生效" note="只约束后续换机。"/><ConfigRow name="收益估算参数" value="批准后发布公共配置" note="未证明直接参与现行手机结算。"/></ConfigList></Panel></div>

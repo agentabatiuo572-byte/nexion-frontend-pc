@@ -22,6 +22,7 @@ import { canReadPolicyReceipt, parsePhonePolicy, phoneFields, phonePrefix, phone
 import { PhoneFacts, PhoneReceiptView } from "../phone-replacement-receipt";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { rebaseRecoveryFields } from "@/lib/admin/abe-recovery-access";
+import { E6ReadTime, E6RefreshButton } from "./e6-section-refresh";
 import { PROPOSAL_END } from "./e-command-check";
 type ProposalInput = Parameters<typeof createA2OperationProposal>[0];
 interface SavedProposal extends PendingMutationRecord {
@@ -75,6 +76,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
     const [recoveryDraft, setRecoveryDraft] = useState<SavedProposal | null>(null);
     const canRecover = canReadPolicyReceipt(rights);
     const canQueryProposal = canReadOwnRecoveryProposal(rights);
+    const [readAt, setReadAt] = useState<number>();
     const [policy, setPolicy] = useState<PhonePolicy | null>(null), [values, setValues] = useState(["", "", ""]), [allow, setAllow] = useState(false);
     const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(""), [message, setMessage] = useState("");
     const [confirm, setConfirm] = useState<{
@@ -117,6 +119,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
             if (!next)
                 throw new Error("手机策略读取不完整，请重试。");
             setPolicy(next);
+            setReadAt(Date.now());
             if (!keepDraft) {
                 setAllow(next.allowReplacement === true);
                 setValues([next.minReplacementIntervalDays, next.replacementWindowDays, next.maxReplacementsInWindow].map(v => v == null ? "" : String(v)));
@@ -372,7 +375,7 @@ function PolicyEditor({ owner, operator, rights, configReadFailed }: {
       <Fold title="原策略与目标策略技术记录" summary="操作编号与原文" inset><div className="e6-fold-content"><p>理由：{pending.input.reason}</p><p>操作编号：<code>{pending.commandKey}</code></p><pre className="e6-json">{JSON.stringify(pending.input,null,2)}</pre></div></Fold>
       </Notice>}
     </>;
-    return <Panel title="手机绑定与换机策略" icon={ArrowRightLeft} tone="role-3" sub={policy?`当前策略版本 ${policy.policyVersion??"未取得"} · 整组审批`:undefined} data-proof="e6-phone-binding" explain="四项规则一起审批、同时生效。只约束后续换机；首次绑定、同绑定恢复及已运行手机不受追溯影响。" actions={<>{policy&&<Button size="sm" disabled={loading||busy||!!confirm} onClick={()=>policy&&!unchanged?setDiscard(true):void refresh(true)}>刷新</Button>}{canWrite&&<Button size="sm" disabledReason={activePending?"上一次提交还没有结论":!policy?.policyVersion?"未取得有效策略版本":undefined} onClick={()=>{closeEditor();setEditor(true);}}>修改换机规则</Button>}</>}>
+    return <Panel title="手机绑定与换机策略" icon={ArrowRightLeft} tone="role-3" sub={<>{policy && `当前策略版本 ${policy.policyVersion??"未取得"} · 整组审批 · `}<E6ReadTime at={readAt}/></>} data-proof="e6-phone-binding" explain="四项规则一起审批、同时生效。只约束后续换机；首次绑定、同绑定恢复及已运行手机不受追溯影响。" actions={<><E6RefreshButton loading={loading} disabled={busy||!!confirm} onClick={()=>policy&&!unchanged?setDiscard(true):void refresh(true)}/>{canWrite&&<Button size="sm" disabledReason={activePending?"上一次提交还没有结论":!policy?.policyVersion?"未取得有效策略版本":undefined} onClick={()=>{closeEditor();setEditor(true);}}>修改换机规则</Button>}</>}>
       {discardRecovery.dialog}
       {error&&policy&&!pending&&!inDrawer&&<Notice tone="warn">{error}</Notice>}{message&&!denied&&!pending&&<Notice tone="neutral">{message}</Notice>}
       {denied?<BlockState state="denied" title="当前没有查看原结果的权限，内容已隐藏"/>:<>

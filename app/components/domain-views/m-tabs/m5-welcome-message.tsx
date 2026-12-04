@@ -49,7 +49,7 @@ const errorText = displayAdminError;
 const EXPIRED_LINE = "已超过 24 小时，不能再重试。「加载最新内容」读到后这条记录就解除，改过的文字留作草稿。";
 
 /** B16: the one welcome copy a new user receives from their dedicated advisor (or in the unassigned state) right after registration. */
-export function M5WelcomeMessage({ permission, onSummary }: { permission: MSupportPermission; onSummary?: (summary: M5WelcomeSummary) => void }) {
+export function M5WelcomeMessage({ permission, onSummary, pageRefresh = 0 }: { pageRefresh?: number; permission: MSupportPermission; onSummary?: (summary: M5WelcomeSummary) => void }) {
   const adminId = useAdminAuth((state) => state.session?.adminId);
   const authorities = useAdminAuth((state) => state.session?.authorities);
   const canRead = Boolean(authorities?.includes("service_m1_read"));
@@ -179,7 +179,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
     }).catch((cause: unknown) => { if (!controller.signal.aborted) { setReadUnavailable(true); setError(displayAdminReadError(cause)); } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [permission, reload, adminId]);
+  }, [permission, reload, adminId, pageRefresh]);
 
   const submittedTexts = draft && mapSingleContentText(draft, requiredLanguages, "submit");
   const problems = submittedTexts ? LANGUAGES.map(({ key }) => textProblem(submittedTexts[key])) : [];
@@ -245,7 +245,7 @@ export function M5WelcomeMessage({ permission, onSummary }: { permission: MSuppo
     dirty: canWrite && !retry && (awaiting || Boolean(current && draft)
       && JSON.stringify(draft) !== JSON.stringify(mapSingleContentText(current!.texts, requiredLanguages, "edit"))),
     saveName: "保存并立即生效",
-    saveReason: editGuard.otherDirty("M5/welcome") ? "服务规则也有没保存的改动，先分别保存" : !editable ? "先加载最新内容再保存" : !valid ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
+    saveReason: editGuard.otherDirty("M5/welcome") ? "其他区块也有没保存的改动，先分别保存" : !editable ? "先加载最新内容再保存" : !valid ? "有填写不对的项，先改正" : changed.length === 0 ? "没有能保存的改动" : undefined,
     close: () => {
       refused.current = undefined;
       releasedRecord.current = null;

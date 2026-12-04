@@ -1,0 +1,18 @@
+import { RefreshCw } from "lucide-react";
+import { Button, Explain } from "@/app/components/rd";
+import { businessClock, businessZone } from "@/lib/admin/business-time";
+
+export function E6ReadTime({ at }: { at?: number }) {
+  return <span role="status">
+    {at ? `${businessClock(at)} 加载（${businessZone().label}）` : "打开时加载"}
+    <Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />
+  </span>;
+}
+
+export function E6RefreshButton({ loading, disabled, onClick }: {
+  loading: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabled={disabled} onClick={onClick}>刷新</Button>;
+}

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { E6ConfirmModal } from "./e6-confirm-modal";
+import { E6ReadTime, E6RefreshButton } from "./e6-section-refresh";
 import { BlockState, Button, ConfigList, ConfigRow, Decision, Drawer, Field, Fold, Notice, NumberInput, Panel, RatioBar, Select, Table, Td, Th, Tr, Facts, Fact } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { businessListTime, businessZone } from "@/lib/admin/business-time";
@@ -13,9 +14,10 @@ const draftOf=({settings:s}:PhoneRiskOverview):PhoneRiskUpdate=>({installModelLo
 export function PhoneRiskSection({canWrite,toast}:{canWrite:boolean;toast:(message:string,kind?:"warn")=>void}) {
   const m=useE6Mutations();
   const [overview,setOverview]=useState<PhoneRiskOverview|null>(null),[draft,setDraft]=useState<PhoneRiskUpdate|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[editor,setEditor]=useState(false),[confirming,setConfirming]=useState(false);
+  const [readAt, setReadAt] = useState<number>();
   const live=useRef(true), editing=useRef(false);
   editing.current = editor;
-  async function load(){setBusy(true);setError("");try{const next=await fetchPhoneRisk();if(live.current){setOverview(next);if(!editing.current)setDraft(draftOf(next));}return next;}catch(failure){if(live.current){setOverview(null);setError(eReadError(failure));}return null;}finally{if(live.current)setBusy(false);}}
+  async function load(){setBusy(true);setError("");try{const next=await fetchPhoneRisk();if(live.current){setOverview(next);setReadAt(Date.now());if(!editing.current)setDraft(draftOf(next));}return next;}catch(failure){if(live.current){setOverview(null);setError(eReadError(failure));}return null;}finally{if(live.current)setBusy(false);}}
   useEffect(()=>{live.current=true;void load();const read=()=>void load();window.addEventListener("e6-read-risk",read);return()=>{live.current=false;window.removeEventListener("e6-read-risk",read);};},[]);
   useE6DraftEditor(["risk"], editor || confirming, record => {
     if (!canWrite || !overview || busy || record.scope !== "risk" || record.payload.kind !== "risk") return false;
@@ -30,8 +32,8 @@ export function PhoneRiskSection({canWrite,toast}:{canWrite:boolean;toast:(messa
   const original=m.pending.find(r=>r.scope==="risk");
   async function finishSave(result?:E6WriteReceipt){setConfirming(false);setEditor(false);await load();if(result?.readbackFailed)toast("已提交成功，但页面没能刷新，请刷新核对。","warn");else toast("机型风控设置已生效");}
   /** A retried original save may have been overtaken by a later save: report the original, then the current version separately. */
-  async function finishRetry(result?:E6WriteReceipt){setConfirming(false);setEditor(false);const current=result?.currentRiskResponse??await load();if(result?.currentRiskResponse){setOverview(current);setDraft(draftOf(result.currentRiskResponse));}const original=result?.originalRiskResponse;const completed=`原保存已完成。${original?`原保存完成后的版本是 ${original.settings.revision}。`:""}`;if(result?.readbackFailed||!current)toast(`${completed}当前设置读取失败，请刷新核对。`,"warn");else toast(`${completed}当前读到版本 ${current.settings.revision}，以页面显示的设置为准。`);}
-  return <Panel title="机型风控" icon={ShieldCheck} tone="role-3" sub={overview?"保存后立即生效":undefined} explain={<>观察只记录命中；拦截使本次校准进入待核验，不分配算力、不能激活。已激活手机和历史结算不受影响。{overview?.settings.updatedAt&&<p>最近保存：{businessListTime(overview.settings.updatedAt).full}（{businessZone().label}） · {overview.settings.reason??"未提供理由"}</p>}</>} actions={<>{overview&&<Button size="sm" disabled={busy} onClick={()=>void load()}>刷新</Button>}{canWrite&&<Button size="sm" disabledReason={!overview?"先读取当前风控设置":blocked?"原保存结果待核查，不能重复保存":undefined} onClick={()=>{setEditor(true);}}>修改风控设置</Button>}</>}>
+  async function finishRetry(result?:E6WriteReceipt){setConfirming(false);setEditor(false);const current=result?.currentRiskResponse??await load();if(result?.currentRiskResponse){setOverview(current);setReadAt(Date.now());setDraft(draftOf(result.currentRiskResponse));}const original=result?.originalRiskResponse;const completed=`原保存已完成。${original?`原保存完成后的版本是 ${original.settings.revision}。`:""}`;if(result?.readbackFailed||!current)toast(`${completed}当前设置读取失败，请刷新核对。`,"warn");else toast(`${completed}当前读到版本 ${current.settings.revision}，以页面显示的设置为准。`);}
+  return <Panel title="机型风控" icon={ShieldCheck} tone="role-3" sub={<>{overview && "保存后立即生效 · "}<E6ReadTime at={readAt}/></>} explain={<>观察只记录命中；拦截使本次校准进入待核验，不分配算力、不能激活。已激活手机和历史结算不受影响。{overview?.settings.updatedAt&&<p>最近保存：{businessListTime(overview.settings.updatedAt).full}（{businessZone().label}） · {overview.settings.reason??"未提供理由"}</p>}</>} actions={<><E6RefreshButton loading={busy} onClick={() => void load()}/>{canWrite&&<Button size="sm" disabledReason={!overview?"先读取当前风控设置":blocked?"原保存结果待核查，不能重复保存":undefined} onClick={()=>{setEditor(true);}}>修改风控设置</Button>}</>}>
     {!overview?<BlockState state={busy?"loading":"error"} title={busy?"正在加载风控设置…":"机型风控设置读取失败"} detail={error} onRetry={busy?undefined:()=>void load()}/>:<>
       {saved&&bypass(saved)&&<Notice tone="warn">「缺少系统或屏幕信息」为{RISK_MODE_LABELS[saved.missingSignals]}：不上报系统或屏幕的请求不会被系统版本、屏幕倍率的拦截挡下。新版 App 普及后再核对是否收紧。</Notice>}
       <ConfigList label="机型风控当前设置">{RISK_CHECKS.map(c=><ConfigRow key={c.key} name={c.label} what={c.detail} when="保存后立即用于后续校准" value={RISK_MODE_LABELS[overview.settings[c.key]]} action={canWrite?<Button size="sm" disabledReason={blocked?"原保存结果待核查":undefined} onClick={()=>{setEditor(true);}}>调整</Button>:undefined}/>)}<ConfigRow name="多机型统计窗口" value={`${overview.settings.churnWindowDays} 天`} what="判断同账号多机型的回看天数" when="保存后用于后续校准" action={canWrite?<Button size="sm" disabledReason={blocked?"原保存结果待核查":undefined} onClick={()=>setEditor(true)}>调整</Button>:undefined}/><ConfigRow name="多机型数量阈值" value={`${overview.settings.churnModelCount} 个`} what="同账号达到几种机型算命中" when="保存后用于后续校准" action={canWrite?<Button size="sm" disabledReason={blocked?"原保存结果待核查":undefined} onClick={()=>setEditor(true)}>调整</Button>:undefined}/></ConfigList>
