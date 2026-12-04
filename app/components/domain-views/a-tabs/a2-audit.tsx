@@ -12,7 +12,7 @@ import {
 } from "@/lib/admin/a2-approval-text";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { approvedE1CreateSkuId, e1CreateNumberLabel, E1_CREATE_NUMBER_UNREAD, isB138SkuId, legacyE1CreateSkuId } from "@/lib/admin/e1-create-receipt";
-import { AUDIT_ACTION_NAMES as A2_ACTION_NAMES, AUDIT_RESOURCE_NAMES } from "@/lib/admin/audit-action-names";
+import { auditActionFieldLabel, AUDIT_ACTION_NAMES as A2_ACTION_NAMES, AUDIT_RESOURCE_NAMES } from "@/lib/admin/audit-action-names";
 import { H2_BUY_LIST_ACTION } from "@/lib/admin/h2-trial-purchase";
 import { a2ActionText, DIV_BASE_TEXT, operatorCopyText } from "@/lib/admin/operator-copy";
 import { PromotionRefundImpact } from "../promotion-refund-impact";
@@ -899,6 +899,10 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
     if (name !== l.obj) return { id: name, raw: l.obj };
   }
   const type = l.resourceType?.trim() ?? "", rid = l.resourceId?.trim() ?? "";
+  if (l.action === "C6_REGISTRATION_RISK_PARAM_UPDATED") {
+    const name = auditActionFieldLabel(l.action, rid || l.obj) ?? l.actionLabel;
+    if (name) return { id: name, raw: l.obj };
+  }
   const derived = !!type && [`${type} · ${rid}`, type].includes(l.obj);
   if (!derived) {
     const [kind, ...rest] = l.obj.split(" · ");
