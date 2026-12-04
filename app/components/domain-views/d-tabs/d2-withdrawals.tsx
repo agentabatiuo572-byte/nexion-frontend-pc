@@ -203,11 +203,18 @@ function operationalText(value?: string) {
       K4_HIGH_PRIORITY: "风险分偏高，需优先人工审核",
       K4_ESCALATED: "风险分很高，需加强人工审核",
     } as Record<string, string>)[code]}（评分 ${score}）`);
-  // 风险路由 K3_ROUTE:{动作}:{规则号} 和旧命中文本「…规则命中:{条件} -> {动作}」只写动作，规则号留在原始记录（TX-05）。
+  // 风险路由 K3_ROUTE:{动作}:{规则号} 和命中文本「…规则命中:{条件} -> {动作}」只写动作，规则号留在原始记录（TX-05）。
   result = result.replace(/(^|[^A-Za-z0-9_])K3_ROUTE:(pass|delay|manual|freeze)(?::[A-Za-z0-9_-]+)?(?![A-Za-z0-9_])/g,
     (_, separator: string, action: string) => `${separator === ";" ? "；" : separator}风险规则：${routeLabel(action)}`);
-  result = result.replace(/规则命中:(.+?) -> (pass|delay|manual|freeze)(?![A-Za-z0-9_])/g,
-    (_, condition: string, action: string) => `规则命中${/^[A-Z]{1,4}-[A-Z0-9-]+$/.test(condition) ? "" : `：${condition}`} → ${routeLabel(action)}`);
+  result = result.replace(/规则命中:(.+?) -> (pass|delay|manual|freeze)(?![A-Za-z0-9_])/g, (_, condition: string, action: string) => {
+    // 地址信誉的条件按 K3AddressReputationRuleConfig 写成业务词，阈值缺省 0.4；其他没有中文的条件（规则号、认不出的参数）不写，原值留在原始记录。
+    const address = /^addressReputationSource=(internal|third-party|combined)(?:\s*;\s*addressReputationLowThreshold=(\d+(?:\.\d+)?))?$/i.exec(condition.trim());
+    const threshold = address?.[2] ?? "0.4";
+    const text = address
+      ? ({ internal: "内部名单判为低信誉", "third-party": `第三方信誉分低于 ${threshold}`, combined: `内部名单判为低信誉，或第三方信誉分低于 ${threshold}` } as Record<string, string>)[address[1].toLowerCase()]
+      : /[\u3400-\u9fff]/.test(condition) ? condition : "";
+    return `规则命中${text && `：${text}`} → ${routeLabel(action)}`;
+  });
   // 只换完整的码：CREGIS_SIGN_REJECTED 里的 REJECT 不是「拒绝」。
   result = result.replace(OPERATION_CODE_PATTERN, (_, separator: string, code: string) => `${separator}${OPERATION_CODE_LABELS[code]}`);
   if (result === raw && /^[A-Z0-9_.:-]+$/i.test(raw)) {
@@ -219,14 +226,23 @@ function operationalText(value?: string) {
   return result;
 }
 
+/** 命中记录是「{规则号}:{动作}@{时间}」，多条用「, 」连（WithdrawalOrderMapper hit_rules）。只写动作和时间，规则号留在原始记录（TX-05）。 */
 function ruleSummary(value?: string) {
-  const localized = operationalText(value);
-  return localized === "—" ? "无" : localized;
+  const entries = (value ?? "").split(", ").map((entry) => entry.trim()).filter(Boolean);
+  if (!entries.length) return "无";
+  return entries.map((entry) => {
+    const hit = /^[^:@]+:(pass|delay|manual|freeze)@(.+)$/.exec(entry);
+    return hit ? `${routeLabel(hit[1])}（${hit[2]}）` : operationalText(entry);
+  }).join("、");
 }
 
-/** 风险原因是后端拼的一串，「 | 」「;」都分隔过，一条规则一条。 */
+/** 风险原因一条规则一条：K3/K4 路由串用「;」分段（riskRouteEvidence），命中文本用「 | 」分条（hit_reasons）；
+ * 命中条件里本身有「;」（地址信誉），所以只有全是路由段时才按「;」拆。 */
 function riskReasons(row: D2Withdrawal) {
-  return (row.riskReason ?? "").split(/\s*[|;]\s*/).filter(Boolean).map(operationalText);
+  const raw = (row.riskReason ?? "").trim();
+  const route = raw.split(/\s*;\s*/);
+  const parts = route.every((part) => /^(K3_ROUTE:|K4_)/.test(part)) ? route : raw.split(" | ");
+  return parts.map((part) => part.trim()).filter(Boolean).map(operationalText);
 }
 
 /** 命中规则的白话：优先用风险原因，规则码翻不出来时才退回码本身的翻译。 */
@@ -240,14 +256,25 @@ function hitRulesText(row: D2Withdrawal, omit?: string) {
 
 const REJECT_REASON_LABELS: Record<string, string> = { RISK_HIT: "触发风控规则", ADDRESS_RISK: "地址风险", DATA_MISMATCH: "资料不符", USER_CANCELLED: "用户申诉撤回", OTHER: "其他" };
 
-/** 后端把审核表单拼在说明后面：{说明} | code=… | period=… | owner=…。说明是运营原话，原样显示，只翻后面的系统字段（TX-06）；
- * 没有这些字段的整串原因分不出是系统码还是原话，照旧过字典。原始串放第三层。 */
+const REVIEW_NOTE_KEYS = ["code", "holdDays", "period", "owner", "reviewAt"];
+
+/** 后端把审核表单按 code、holdDays、period、owner、reviewAt 的顺序拼在说明后面（OpsFinanceService.d2FailureReason）。
+ * 从右往左认：键只认这五个、各一次、顺序倒着退，遇到不符合的段就停，左边整段都是运营原话，原样显示，只翻系统字段（TX-06）。
+ * 原话里也可能有「 | 」和「owner=」。一个系统字段都认不出时整串照旧过字典。原始串放第三层。 */
 function reviewNoteText(value?: string, omitPeriod = false) {
-  const [note, ...fields] = (value ?? "").split(" | ");
-  if (!fields.length || !fields.every((field) => /^(code|holdDays|period|owner|reviewAt)=/.test(field))) return operationalText(value);
-  const facts = fields.flatMap((field) => {
-    const separator = field.indexOf("=");
-    const key = field.slice(0, separator), fact = field.slice(separator + 1);
+  const parts = (value ?? "").split(" | ");
+  const fields: [string, string][] = [];
+  for (let rank = REVIEW_NOTE_KEYS.length; parts.length > 1;) {
+    const field = parts[parts.length - 1];
+    const index = REVIEW_NOTE_KEYS.indexOf(field.slice(0, field.indexOf("=")));
+    if (index < 0 || index >= rank) break;
+    rank = index;
+    fields.unshift([REVIEW_NOTE_KEYS[index], field.slice(field.indexOf("=") + 1)]);
+    parts.pop();
+  }
+  if (!fields.length) return operationalText(value);
+  const note = parts.join(" | ");
+  const facts = fields.flatMap(([key, fact]) => {
     if (key === "code") return [`拒绝原因：${REJECT_REASON_LABELS[fact] ?? "未知"}`];
     if (key === "holdDays") return [`等待 ${fact} 天`];
     if (key === "period") return omitPeriod ? [] : [`冻结期限：${freezePeriodLabel(fact)}`];
@@ -863,7 +890,7 @@ const RECOVERY_HINT: Record<string, string> = {
 function riskBreakdownFacts(value?: string) {
   const labels: Record<string, string> = { 提交快照: "提交时风险分", 当前模型: "现在的风险分", 人工覆盖: "人工调整", 决策: "风控决定", 规则: "命中规则" };
   return factRows(value, "风险分明细").map((row) => <Fact key={row.key} k={labels[row.label] ?? row.label}>
-    {row.value}{/^\d+(\.\d+)?$/.test(row.value) && ["提交快照", "当前模型", "人工覆盖"].includes(row.label) ? " 分" : ""}
+    {row.label === "规则" ? ruleSummary(row.value) : row.value}{/^\d+(\.\d+)?$/.test(row.value) && ["提交快照", "当前模型", "人工覆盖"].includes(row.label) ? " 分" : ""}
   </Fact>);
 }
 
@@ -1865,7 +1892,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const cregisFailed = detailProvider && cregisDetail?.withdrawalNo === shown?.withdrawalNo && cregisDetail?.state === "FAILED";
   const failedNote = !shown || !failed ? undefined
     : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
-      : actionCandidates(shown, cregisDetail).includes("REFUND") ? "确认钱没有打出去后手动退款。"
+      // 只有底部的「手动退款」现在能点（有权限、没被阻断）才让本人去退，否则写清谁来退（OP-124/126）。
+      : detailActions.includes("REFUND") && !detailBlockedReason(shown, "REFUND") ? "确认钱没有打出去后手动退款。"
+        : actionCandidates(shown, cregisDetail).includes("REFUND") ? "确认钱没有打出去后，由有退款权限的人手动退款。"
         : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。"
           : isCregisWithdrawal(shown) ? "钱有没有退回，看下方「Cregis 打款核对」。" : undefined;
   const stateNote = !shown ? "" : failed ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给 HDPay，按 HDPay 查到的结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus ? statusExplain : lifecycleNote;
