@@ -207,11 +207,12 @@ requireSnippets(e5Actions, e5Confirm, "E5 确认与提案、直发分流", [
   'if (action === "force-activate" || action === "unbind") {',
   /if \(action === "force-activate" \|\| action === "unbind"\) \{\s+const def = findHighOp\(action === "unbind" \? "e5_device_unbind" : "e5_device_force_activate"\)!;\s+path = "\/api\/admin\/platform\/audit\/operations";/,
   "command: def.buildCommand({ deviceId: d.deviceId })",
+  /\} else if \(action === "restore"\) \{\s+const def = findHighOp\("e3_restore"\)!;\s+path = "\/api\/admin\/platform\/audit\/operations";/,
   'path = action === "pause" || action === "resume" ? `/api/admin/devices/batch/${action}` : `/api/admin/devices/${d.deviceId}/${action}`;',
 ]);
 // 保留确认分支选定的地址，后续只通过同一份持久化请求发出。
-if ([...e5Confirm.matchAll(/\bpath\s*=(?!=)/g)].length !== 3) {
-  failures.push(`${e5Actions}: E5 确认后的发送地址必须来自提案、旧任务或普通设备操作分支，不得另行改写`);
+if ([...e5Confirm.matchAll(/\bpath\s*=(?!=)/g)].length !== 4) {
+  failures.push(`${e5Actions}: E5 确认后的发送地址必须来自提案（强制激活和解绑、撤销回收）、旧任务或普通设备操作分支，不得另行改写`);
 }
 requireSnippets(e5Actions, e5Confirm, "E5 确认保存并发送同一地址", [
   /e5Commands\.remember\(fingerprint, commandKey, \{ actorId: String\(session.adminId\), authEpoch: epoch, intent: action, label: LABELS\[action\], device: d, reason: normalized, path, method: "POST", body: JSON\.stringify\(body\), \.\.\.\(action === "legacy" && candidate \? \{ proof: candidate \} : \{\}\) \}\);/,

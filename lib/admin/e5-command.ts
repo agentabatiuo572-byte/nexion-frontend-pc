@@ -10,7 +10,7 @@ import type { E5Device } from "./e5-client";
 import type { LegacyUnknownCandidate } from "./legacy-unknown-resolution";
 import { discoverECommand, investigateECommand, eCommandSettled, type ECommandEvidence } from "./e-command-investigation";
 
-export type E5Intent = "activate" | "deactivate" | "pause" | "resume" | "force-activate" | "unbind" | "legacy";
+export type E5Intent = "activate" | "deactivate" | "pause" | "resume" | "force-activate" | "unbind" | "legacy" | "restore";
 export interface E5Command extends PendingMutationRecord {
   actorId: string;
   authEpoch: number;
@@ -35,19 +35,19 @@ export const e5Commands = createPendingMutationStore<E5Command>({
     && (row.proposalStatus === undefined || ["pending", "approved", "rejected", "withdrawn", "expired"].includes(row.proposalStatus))
     && (row.retryRejection === undefined || typeof row.retryRejection === "string")
     && typeof row.actorId === "string" && !!row.actorId && Number.isInteger(row.authEpoch)
-    && ["activate", "deactivate", "pause", "resume", "force-activate", "unbind", "legacy"].includes(row.intent)
+    && ["activate", "deactivate", "pause", "resume", "force-activate", "unbind", "legacy", "restore"].includes(row.intent)
     && typeof row.label === "string" && typeof row.reason === "string" && typeof row.body === "string"
     && row.method === "POST" && /^\/api\/admin\/(devices\/|platform\/audit\/operations$)/.test(row.path)
     && !!row.device && Number.isSafeInteger(row.device.deviceId) && typeof row.device.userId === "string",
 });
 
-const isProposal = (record: E5Command) => ["force-activate", "unbind", "legacy"].includes(record.intent);
+const isProposal = (record: E5Command) => ["force-activate", "unbind", "legacy", "restore"].includes(record.intent);
 
 export function canSendE5Command(record: E5Command) {
   const session = currentRecoveryActor(record.actorId);
   const rights = session?.authorities ?? [];
   if (!rights.includes("device_e5_read")) return false;
-  if (record.intent === "legacy") return rights.includes("device_e5_write") && rights.includes("platform_a2_proposal_create");
+  if (record.intent === "legacy" || record.intent === "restore") return rights.includes("device_e5_write") && rights.includes("platform_a2_proposal_create");
   if (isProposal(record)) return canCreateRecoveryProposal(rights)
     && (rights.includes(record.intent === "unbind" ? "device_e5_device_unbind" : "device_e5_device_force_activate")
       || session?.role === "growth" && rights.includes("platform_a2_proposal_create"));
@@ -158,7 +158,7 @@ async function sendOriginal(record: E5Command, retry: boolean) {
     }
     if (!result.data || typeof result.data !== "object" || Array.isArray(result.data)) throw new E5CommandError("原操作没有返回有效结果", undefined, "", true);
     data = result.data as Record<string, unknown>;
-    if (["force-activate", "unbind", "legacy"].includes(record.intent)) {
+    if (isProposal(record)) {
       if (typeof data.id !== "string" || !data.id.trim()) throw new E5CommandError("提案缺少有效票号", undefined, "", true);
     } else if (["pause", "resume"].includes(record.intent)) {
       if (!Number.isSafeInteger(data.changedCount) || Number(data.changedCount) < 0 || String(data.userId) !== record.device.userId || data.paused !== (record.intent === "pause"))
