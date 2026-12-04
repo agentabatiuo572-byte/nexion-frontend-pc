@@ -3754,6 +3754,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             ...(shownLogApproved?.ticket ? [{ label: "审批单", value: shownLogApproved.ticket }] : []),
             ...(fBatchLogItems(shownLog) || shownLogE1 ? [] : [{ label: "前值 → 后值", value: shownLogApproved?.price ? `${shownLogApproved.price}；${E1_PRICE_ONLY}` : <span data-mono>{shownLogDelta}</span> }]),
             { label: "操作理由", value: shownLog.reason || "—" },
+            // 专属会话发送记录带强提醒标记时加一行；row.strongReminder 由后续代码项从记录详情解析。
+            ...(shownLog.strongReminder ? [{ label: "强提醒", value: "是" }] : []),
             // 单课奖励范围的前后值已按 detailJson 原文写成「1–150 → 1–300 UVT」；批准生效那条加关联审批单（detail.a2OperationId，不是操作编号，§3d #7）。
             ...(shownLog.a2OperationId ? [{ label: "关联审批单", value: <span data-mono>{shownLog.a2OperationId}</span> }] : []),
           ]} />

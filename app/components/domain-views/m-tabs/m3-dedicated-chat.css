@@ -252,3 +252,16 @@
 .rd-modal .m3-service-profile .cvp-row .v { color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); }
 .rd-modal .m3-service-profile .m3-profile-editor > label { color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); }
 .rd-modal .m3-service-profile .m3-profile-editor :is(input, textarea) { font-weight: var(--rd-weight-regular); }
+
+/* 强提醒 · 发送选项：强提醒、联系维护同一行（靠留白分开），「同时标记…已处理」单独第二行；不可用原因常显在勾选同一行、问号后面（OP-126），字号字色同 .rd-form-help */
+.m3s-flags { display: flex; flex-wrap: wrap; align-items: start; gap: var(--rd-space-2) var(--rd-space-6); }
+.m3s-flags > .m3s-flag-line { flex-basis: 100%; }
+.m3s-flags .rd-check-item:has(.rd-check:disabled) > label { color: var(--rd-text-disabled); cursor: not-allowed; }
+.m3s-flags .rd-check-item:has(> .rd-form-help) { grid-template-columns: 16px auto minmax(0, 1fr); }
+.m3s-flags .rd-check-item > .rd-form-help { grid-column: 3; grid-row: 1; align-self: center; }
+/* 强提醒 · 气泡下一行「强提醒 · 已读」：标签带底，和作者行的角色签同一形态，不和回执读成一句 */
+.m3s-msg-meta { display: inline-flex; align-items: center; gap: var(--rd-space-1); }
+.m3s-meta-sep { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.m3s-strong { --tone-bg: var(--rd-control); --tone: var(--rd-text-2); display: inline-flex; align-items: center; gap: 4px; margin-left: 0; line-height: var(--rd-lh-aux); font-weight: normal; white-space: nowrap; }
+.m3s-strong svg { flex: none; }
+.rd-notice-title .m3s-strong { margin-left: var(--rd-space-2); vertical-align: 1px; }

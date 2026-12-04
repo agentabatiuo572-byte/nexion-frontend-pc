@@ -393,6 +393,8 @@ export interface A2AuditLogRow {
   riskLevel: string;
   reason: string;
   idempotencyKey?: string;
+  /** 专属会话发送记录带强提醒标记（记录详情 strongReminder: true）；解析由后续代码项加。 */
+  strongReminder?: true;
   schemaVersion: string;
 }
 

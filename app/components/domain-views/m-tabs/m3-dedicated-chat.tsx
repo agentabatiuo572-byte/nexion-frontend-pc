@@ -7,7 +7,7 @@ import { customerConversations, replyTimeout } from "@/lib/admin/customer-conver
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode, type SetStateAction } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
-import { Bell, BellOff, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
+import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
 import { ListTime, BlockState, Button, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
@@ -96,6 +96,19 @@ const canSendTo = (convo: SessionConvo, adminId: number) => convo.status !== "tr
   && convo.ownerAdminId === adminId;
 const conversationStateLabel = (status: SessionConvo["status"]) => status === "open" ? "进行中" : status === "transferred" ? "已转出 · 只读" : "已结束";
 const lostPermission = (cause: unknown) => cause != null && typeof cause === "object" && "status" in cause && (cause.status === 403 || cause.status === 404);
+/** 强提醒的界面文字（PRD §2、画板 copy.md）。 */
+const STRONG_REMINDER_HELP = "客户会看到弹窗，收起后顶部一直提醒到点开；只提醒最新一条。旧版 App 只显示为普通消息。";
+const STRONG_REMINDER_BLOCKED = "带商品或页面链接时不能设为强提醒，取消推荐后可勾选";
+/** 发送结果提示：两句按普通消息发出（注意色，「知道了」），两句被拒（危险色）。 */
+const STRONG_REMINDER_NOTICE = {
+  downgraded: "已按普通消息发出：系统暂不支持强提醒，客户不会看到弹窗。",
+  notSet: "已按普通消息发出，这条没有设成强提醒，客户不会看到弹窗。",
+  rejectedNotBound: "本次发送已被拒绝：客户归属已变化，不能设强提醒 · 原文已保留，可按普通消息发送",
+  rejectedNotText: "本次发送已被拒绝：带商品或页面链接的消息不能设强提醒，取消勾选可按普通消息发送 · 原文已保留",
+} as const;
+type StrongReminderNotice = { customer: string | null; kind: keyof typeof STRONG_REMINDER_NOTICE };
+/** 消息上和「发送结果未知」标题后的「强提醒」标签：中性底，和作者行的角色签同一形态（04 CP-38）。 */
+const StrongReminderTag = () => <span className="m3s-role m3s-strong" data-tone="neutral"><BellRing size={12} strokeWidth={1.9} aria-hidden />强提醒</span>;
 /** 消息发送结果未知时的几句：和全站同一套说法（先查询原操作；按原操作重试不会重复发送）。 */
 const MESSAGE_UNKNOWN = "发送结果未知。先查询原操作；确认没发出再按原操作重试，不会重复发送。";
 /** 结果未知提示条的标题已经说了「结果未知」，正文只写下一步。 */
@@ -202,7 +215,8 @@ function SupportMessage({message,previous,customerId,customerAvatarRef,customerN
         {safeLegacy&&canCheckLegacy&&<a className="rd-link" href={safeLegacy}>核对原推荐页面</a>}
       </div>
       {/* M-29: delivered is the normal case and says nothing; only 已读 or a missing message id is worth showing. */}
-      {mine&&(message.status==="read"||!message.id)&&<small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small>}
+      {mine&&message.strongReminder?<div className="m3s-msg-meta"><StrongReminderTag/>{(message.status==="read"||!message.id)&&<><span className="m3s-meta-sep" aria-hidden>·</span><small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small></>}</div>
+        :mine&&(message.status==="read"||!message.id)&&<small className="m3s-receipt" data-warn={message.id?undefined:""}>{message.status==="read"?"已读":"发送结果未知"}</small>}
     </div>
   </div>;
 }
@@ -696,6 +710,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // 联系维护 is the advisor's own task; supervisor and super-admin messages never count as maintenance.
   const maintenanceOffered = actsAsAdvisor && Boolean(intentSource?.maintenanceEnabled && intentSource.due === true);
   const intent: Intent = maintenanceOffered && maintenanceChosen ? "MAINTENANCE" : "SERVICE";
+  // 强提醒：界面先做好，以下三项是占位，由后续代码项接入（勾选不写进请求体，不勾时请求和改之前逐字节相同）。
+  // chosen 是勾选；notice 是发送结果提示，代码项按回包 sentMessage 和拒绝原因设置；pendingStrong 是「发送结果未知」的原命令带强提醒，代码项从原命令记录读。
+  const [strongReminder, setStrongReminder] = useState<{ chosen: boolean; notice: StrongReminderNotice | null; pendingStrong: boolean }>({ chosen: false, notice: null, pendingStrong: false });
+  // 占位：能不能设强提醒先按「本人是这位客户的专属客服」显示（兼任主管给本人客户同样成立），代码项按 PRD §2 接真实资格；归属已变化被拒后隐藏。
+  const strongReminderOffered = actsAsAdvisor && strongReminder.notice?.kind !== "rejectedNotBound";
   const replyCustomerId = selected ? canSendTo(selected, adminId) || holdAllowsOther ? customerIdOf(selected) : null : requestedCustomerId;
   const allReplyTargets = messagePages.page?.replyContext.targets ?? [];
   const currentReplyTarget = allReplyTargets.find(target => target.conversationNo === selected?.id);
@@ -2268,6 +2287,11 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // 批量归档：被原操作锁住的客户勾不上，第一条原因在批量条下常显（OP-126、OP-100）。
   const lockedArchiveRows = archiveMode ? filtered.filter(row => canWriteM3 && row.ownerAdminId === adminId && !row.archived && !row.pendingReplyCount && archiveMemberBlock(archiveMembers(row))) : [];
   const archiveLockNote = lockedArchiveRows.length ? `其中 ${lockedArchiveRows.length} 位客户暂时不能勾选：${archiveMemberBlock(archiveMembers(lockedArchiveRows[0]))}` : archiveBatchBlock;
+  // 发送选项：强提醒、联系维护一行，「同时标记…已处理」第二行；「发送结果未知」时强提醒和联系维护一起隐藏。
+  const strongShown = strongReminderOffered && !pending && !firstPending;
+  const maintenanceShown = maintenanceOffered && !pending && !firstPending;
+  const handledCheck = selected && displayedIntent === "MAINTENANCE" && Boolean(currentReplyTarget) ? <Check label="同时标记本会话最近一条客户消息已处理（如仍待处理）" checked={includeCurrentReply || lockedTargets.some((target) => target.conversationNo === selected.id)} disabled={!writable || busy || Boolean(activeEntry)} onChange={(event) => setIncludeCurrentReply(event.target.checked)} /> : null;
+  const strongNotice = strongReminder.notice?.customer === targetCustomer ? strongReminder.notice : null;
   const lockShown = Boolean(lockReason && selected && (composerMode === "write" || writable && actsAsAdvisor || hold?.state === "MINE"));
   const showLockedOperation = () => {
     setScreen("list");
@@ -2503,21 +2527,25 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             ? <fieldset className="m3s-targets"><legend>同时标记旧会话的待回复消息已处理（可不选）</legend>{closedCandidateRows.map(row => <Check key={row.conversationNo} label={row.text} checked={displayedClosedIds.has(row.conversationNo)} disabled={!writable || busy || Boolean(pending || firstPending)} onChange={event => setSelectedClosedIds(old => { const next = new Set(old); if (event.target.checked) next.add(row.conversationNo); else next.delete(row.conversationNo); return next; })} />)}</fieldset>
             : closedCandidateError ? <Notice tone="danger" action={<Button size="sm" onClick={() => { void messagePages.refresh(); }}>重试</Button>}>历史待处理消息加载失败：{closedCandidateError}</Notice>
             : closedCandidateMissing.length ? <p className="m3s-aux" role="status">正在核对历史待处理消息…</p> : null)}
-          {selected && displayedIntent === "MAINTENANCE" && Boolean(currentReplyTarget) && <Check label="同时标记本会话最近一条客户消息已处理（如仍待处理）" checked={includeCurrentReply || lockedTargets.some((target) => target.conversationNo === selected.id)} disabled={!writable || busy || Boolean(activeEntry)} onChange={(event) => setIncludeCurrentReply(event.target.checked)} />}
+          {composerMode !== "write" && handledCheck}
           {composerMode === "write" && (selected || requestedCustomerId) && <>
             <div className="m3s-tools">
               {holdAllowsOther && <span className="m3s-sender"><SupportAvatar name={myName || myRoleLabel} size={22} />客户侧消息署名：<strong>{myName}</strong><Explain label="发送人与专属客服不同" content="你以本人姓名回复，客户的专属客服归属不变。" /></span>}
-              <SupportContentTools key={`${identityRef.current}:${logicalSlot}:${selected?.ownerAdminId ?? adminId}:${selected?.assignmentId ?? ""}:${selected?.status ?? ""}:${canWriteM3}`} popover textOnly={!selected} faqLanguage={faqLanguage} ctx={ctx} disabled={!writable || busy || Boolean(pending || firstPending)} onInsert={insertText} onSelect={choice => { setContentChoice(choice); if (!draft.trim()) insertText(choice.kind === "SKU" ? "推荐商品：" + choice.name : "查看：" + choice.name); }} />
+              <SupportContentTools key={`${identityRef.current}:${logicalSlot}:${selected?.ownerAdminId ?? adminId}:${selected?.assignmentId ?? ""}:${selected?.status ?? ""}:${canWriteM3}`} popover textOnly={!selected} faqLanguage={faqLanguage} ctx={ctx} disabled={!writable || busy || Boolean(pending || firstPending)} onInsert={insertText} onSelect={choice => { setContentChoice(choice); setStrongReminder(state => ({ ...state, chosen: false })); if (!draft.trim()) insertText(choice.kind === "SKU" ? "推荐商品：" + choice.name : "查看：" + choice.name); }} />
               <input ref={fileInputRef} type="file" accept="image/jpeg,image/png" aria-label="选择图片" disabled={!writable || busy || Boolean(pending || firstPending) || !selected || !attachmentPolicy?.available} onChange={(event) => { chooseImage(event.target.files?.[0]); event.target.value = ""; }} hidden />
               <Button size="sm" variant="ghost" aria-label="选择图片" icon={<ImageIcon size={14} />} title={attachmentPolicyError || (!attachmentPolicy ? "正在加载图片规则…" : !attachmentPolicy.available ? supportAttachmentUnavailableText(attachmentPolicy.unavailableReason) : "发送图片")} disabled={!writable || busy || Boolean(pending || firstPending) || !selected || !attachmentPolicy?.available} onClick={() => fileInputRef.current?.click()}>图片</Button>
               {replyCustomerId && closedCandidateRows.length > 0 && displayedIntent !== "MAINTENANCE" && !closedCandidateError && !closedCandidateMissing.length && <Explain label="这条回复会处理哪些消息" content="服务回复会同步处理这位客户此前的待回复消息。" />}
             </div>
+            {(strongShown || maintenanceShown || handledCheck) && <div className="m3s-flags" role="group" aria-label="本条消息的发送选项">
+              {strongShown && <Check label="本条设为强提醒" explain={STRONG_REMINDER_HELP} help={contentChoice ? STRONG_REMINDER_BLOCKED : undefined} checked={strongReminder.chosen && !contentChoice} disabled={!writable && !requestedCustomerId || busy || Boolean(contentChoice)} onChange={event => { const chosen = event.target.checked; setStrongReminder(state => ({ ...state, chosen })); }} />}
+              {maintenanceShown && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
+              {handledCheck && <div className="m3s-flag-line">{handledCheck}</div>}
+            </div>}
             {selected && attachmentPolicyError && <Notice tone="warn" action={<Button size="sm" onClick={() => setAttachmentPolicyRetry((value) => value + 1)}>重试</Button>}>{attachmentPolicyError}</Notice>}
-            {maintenanceOffered && !pending && !firstPending && <Check label={`本条记为联系维护${intentSource?.due === true ? "（该客户维护已到期）" : ""}`} explain="发送成功后计入一次人工维护执行；客户之后重新活跃才算维护成功。" checked={maintenanceChosen} disabled={!writable && !requestedCustomerId || busy} onChange={event => setMaintenanceChosen(event.target.checked)} />}
             {privateContentReady && targetKey && contentChoice && <Notice tone="neutral" action={<Button size="sm" disabled={busy || Boolean(pending)} onClick={() => setContentChoice(null)}>取消推荐</Button>}>将发送：{contentChoice.name}</Notice>}
             {privateContentReady && targetKey && attachment && <div className="m3s-upload">
               <img src={attachment.url} alt="待发送图片预览" />
-              <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。" /></span></div>
+              <div className="m3s-upload-text"><strong title={attachment.file.name}>{attachment.file.name}</strong><span data-error={attachment.state === "error" ? "" : undefined}>{attachment.state === "ready" ? "已上传，尚未发送" : attachment.state === "uploading" ? "上传中…" : attachment.state === "error" ? `上传失败：${attachment.error}` : "等待上传"} <Explain label="图片怎么发" content="发送文字不会附带此图片。先点「上传图片」，再点「发送图片」。图片不能设为强提醒。" /></span></div>
               <Button size="sm" disabled={!writable || busy || attachment.state === "uploading" || attachment.state === "ready"} disabledReason={sendWriteBlock} onClick={() => void uploadImage()}>{attachment.state === "error" ? "重试上传" : "上传图片"}</Button>
               <Button size="sm" variant="primary" disabled={!writable || busy || Boolean(activeEntry) || attachment.state !== "ready"} disabledReason={sendWriteBlock} onClick={() => void send("IMAGE")}>发送图片</Button>
               <Button size="sm" variant="ghost" aria-label="移除待发送图片" onClick={() => clearAttachment()}>移除</Button>
@@ -2539,8 +2567,10 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
           </>}
           {lockShown && <Notice tone="warn" action={<Button size="sm" onClick={showLockedOperation}>去看原操作</Button>}>{lockReason}{sharedWriteBlock ? "处理完原操作前，这段会话不能发消息、标记已解决或归档。" : "处理完原操作前，不能给这位客户发消息。"}</Notice>}
           {!busy && otherSends.filter(entry => originalCustomer(entry.locator) === targetCustomer).map(entry => <Notice key={entry.row.commandKey} tone="warn" action={<Button size="sm" onClick={() => openOtherSend(entry)}>返回原会话</Button>}>这位客户的另一条消息发送结果未知，先回原会话处理。</Notice>)}
+          {strongNotice && <Notice tone={strongNotice.kind.startsWith("rejected") ? "danger" : "warn"} actionBelow
+            action={strongNotice.kind.startsWith("rejected") ? undefined : <Button size="sm" onClick={() => setStrongReminder(state => ({ ...state, notice: null }))}>知道了</Button>}>{STRONG_REMINDER_NOTICE[strongNotice.kind]}</Notice>}
           {(failedNotice || !busy && (pending || firstPending)) && <Notice tone={pending || firstPending || sendError.includes("未知") ? "warn" : "danger"}
-            actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}
+            actionBelow={!busy && Boolean(pending || firstPending)} title={!busy && activeEntry && (pending || firstPending) ? <>这条消息发送结果未知{strongReminder.pendingStrong && <StrongReminderTag />}<span className="m3s-notice-meta">{businessStamp(activeEntry.row.createdAt)} 发出 · {zoneLabel}</span></> : undefined}
             action={<>{sendError.startsWith("消息已发送") && <Button size="sm" onClick={() => void ctx.refreshConversations().then(() => setSendError("")).catch(() => setSendError("消息已发送，但会话列表刷新失败。请稍后再试。"))}>刷新会话</Button>}
               {(pending || firstPending) && <Button size="sm" disabled={busy} onClick={() => void send(pending?.kind ?? "TEXT", "query")}>查询原操作</Button>}
               {(pending || firstPending) && canRetryActiveSend && <Button size="sm" disabled={busy} disabledReason={sendWriteBlock ?? (sendRetryExpired ? RETRY_EXPIRED_TEXT : sendRetryQueryBlock)} onClick={() => void send(pending?.kind ?? "TEXT", "retry")}>按原操作重试</Button>}
