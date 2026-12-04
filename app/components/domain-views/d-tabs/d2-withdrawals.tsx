@@ -723,7 +723,6 @@ const ACTION_ROLE: Record<D2ReviewAction, string> = {
 
 /**
  * B233 的两个收尾动作。D2ReviewAction 不加这两个码：现有的提交、重试和批量都不认它们，接通前不会被现有写入口带出去。
- * B233 待接：Codex 接请求、权限判断、确认锁和结果未知恢复（BUG-945）。
  */
 const CLOSE_ACTION_ORDER: readonly D2CloseAction[] = ["REFUND_CLOSE", "CLOSE"];
 const CLOSE_LABEL: Record<D2CloseAction, string> = { CLOSE: "结束本单", REFUND_CLOSE: "退款并结束" };
