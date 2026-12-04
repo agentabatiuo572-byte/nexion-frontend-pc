@@ -917,7 +917,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-diff-name { min-width: 0; padding-right: 8px; color: var(--rd-text); overflow-wrap: anywhere; }
 .rd-diff-before { color: var(--rd-text-3); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: pre-wrap; }  /* 值里的换行和连续空格照原样显示，前后两列才看得出只改了空白 */
 .rd-diff-arrow { display: inline-flex; align-self: center; color: var(--rd-text-3); }
-.rd-diff-after { color: var(--rd-progress); font-weight: 500; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: pre-wrap; }
+.rd-diff-after { color: var(--rd-progress); font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; white-space: pre-wrap; }  /* 改后值贴右边线，和「其余设置」的值一条右边（数值右对齐，文字值同一条规则） */
 .rd-diff-note { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: 4px; margin-top: 4px; color: var(--tone); }
 .rd-diff-note svg { flex: none; margin-top: 4px; }
 .rd-diff-sub { grid-column: 1 / -1; margin-top: 2px; font-size: var(--rd-text-aux); line-height: 18px; color: var(--rd-text-3); }
@@ -1310,8 +1310,11 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 @container stepbar (max-width: 519px) { .rd-stepbar .rd-stepbar-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* 配置页（CP-87、CP-88、CP-91、CP-54）：配置项一行一项、一行高，名称和提示图标在左，当前值和动作在右；说明都在气泡里（DP-06）；分组导航和页级状态放在内容旁边。 */
-.rd-config { display: grid; }
-.rd-config-row { position: relative; display: grid; grid-template-columns: minmax(0, 280px) minmax(112px, 1fr) 88px; align-items: center; gap: 4px 20px; min-height: var(--rd-control-h-lg); padding: 4px 0; }  /* 分组靠留白，线只给表格（VS-73）；值紧跟名称，动作贴右边线，名称和值之间不隔半屏（亲密性） */
+/* 列由列表定，行用 subgrid 跟着：名称列取这一组最长的名称，最宽 280（再长在 280 里折行），值左对齐成一列紧跟名称，动作贴右边线（VS-65、亲密性：空白不是宽度分配剩下的） */
+.rd-config { --rd-config-name-max: 280px; --rd-config-value-min: 112px; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(var(--rd-config-value-min), 1fr) 88px; column-gap: 20px; }
+.rd-config > * { grid-column: 1 / -1; }
+.rd-config-row { position: relative; display: grid; grid-template-columns: fit-content(280px) minmax(112px, 1fr) 88px; align-items: center; gap: 4px 20px; min-height: 44px; padding: 4px 0; }  /* 一行高 44（VS-65）；分组靠留白，线只给表格（VS-73） */
+.rd-config > .rd-config-row { grid-template-columns: subgrid; }
 .rd-config-row:first-child { padding-top: 0; }
 .rd-config-row:last-child { padding-bottom: 0; }
 .rd-config-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 4px; min-width: 0; color: var(--rd-text-2); }
@@ -1321,6 +1324,12 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-config-group { display: grid; gap: 4px; }
 .rd-config-group + .rd-config-group { margin-top: 20px; }
 .rd-config-group-title { margin: 0 0 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-text-2); }
+.rd-config-group > * { grid-column: 1 / -1; }
+/* 同一面板或折叠里叠着几组（组标题 + 列表）：几组共用一套列，值对齐成一列（亲密性：同一块里的设置是一组）。并排的组各有各的父级，不受影响。 */
+:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { display: grid; grid-template-columns: fit-content(280px) minmax(112px, 1fr) 88px; column-gap: 20px; align-content: start; }
+:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > * { grid-column: 1 / -1; min-width: 0; }
+:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group,
+:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group > .rd-config { grid-template-columns: subgrid; }
 .rd-config-layout { container-type: inline-size; }
 .rd-config-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: var(--rd-section-gap); align-items: start; }
 .rd-config-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rd-section-gap); min-width: 0; }
@@ -1346,7 +1355,8 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
   .rd-config-rail > .rd-section-nav a[aria-current] { background: none; box-shadow: inset 0 -2px 0 var(--rd-brand-ink); }
 }
 @container (max-width: 560px) {
-  .rd-config-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .rd-config { grid-template-columns: minmax(0, 1fr); }
+  .rd-config-row, .rd-config > .rd-config-row { grid-template-columns: minmax(0, 1fr) auto; }  /* 窄时每行自己排：名称一行，值和动作一行 */
   .rd-config-name { grid-column: 1 / -1; }
 }
 .rd-config-link { margin-left: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }

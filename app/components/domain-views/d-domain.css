@@ -227,10 +227,9 @@
   line-height: var(--rd-lh-body);
   color: var(--rd-text);
 }
-.ddom .d5-address-protection .rd-config-row { min-height: 44px; }
 @container (min-width: 561px) {
-  .ddom .d5-address-protection .rd-config-row {
-    grid-template-columns: minmax(0, 184px) minmax(0, 1fr) auto;
+  .ddom .d5-address-protection .rd-config {
+    grid-template-columns: fit-content(184px) minmax(0, 1fr) auto;
   }
 }
 .ddom .l-inp:disabled { color: var(--ink-4); cursor: not-allowed; }

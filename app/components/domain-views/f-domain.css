@@ -404,7 +404,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f1-page .f1-weak, .rd-modal .f1-weak { color: var(--rd-text-3); }
 .f1-page .f1-empty { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-body); }
 .f1-page .f1-row-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
-.f1-page .rd-config-row { grid-template-columns: minmax(0, 200px) minmax(0, 1fr) auto; }
+.f1-page .rd-config { grid-template-columns: fit-content(200px) minmax(0, 1fr) auto; }
 
 /* 九级阶梯：一格一级，是选择器；柱从同一条底线起、共用一个刻度 */
 .f1-page .f1-lens { margin-bottom: 12px; }
@@ -973,7 +973,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f1-page .f1-detail-bottom .f1-facts dd { font-weight: var(--rd-weight-medium); }
 .f1-page .f1-detail-bottom .f1-facts dd.f1-weak { font-weight: 400; }
 /* 等级权益：名称列放得下「好友购买奖励 · 一级」，名称不折行；一块金色（角色一），阶梯切到比例、月薪时柱也是金色（VS-41）。 */
-.f1-page .f1-benefits .rd-config-row { grid-template-columns: minmax(0, 232px) minmax(0, 1fr) auto; }
+.f1-page .f1-benefits .rd-config { grid-template-columns: fit-content(232px) minmax(0, 1fr) auto; }
 .f1-page .f1-step-bar[data-lens="l1"], .f1-page .f1-step-bar[data-lens="salary"] { fill: var(--rd-chart-1); }
 .f1-page .f1-benefits .f1-mini rect[data-on] { fill: var(--rd-chart-1); }
 /* 阶梯卡数字后面一行弱字「×3」：这一级是上一级的几倍（DT-15）。 */
