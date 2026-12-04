@@ -414,6 +414,18 @@ export interface D2Withdrawal {
   k4BandHighMin: number | null;
   k4AutoEscalateScore: number | null;
   k3RiskRoute: string;
+  /** B233 目标契约，待后端：这笔按单子本身能做的动作（现有动作码和 CLOSE、REFUND_CLOSE）。有这个键时（含空数组）替代页面自己的判断；没有这个键时页面沿用旧判断，新动作不显示。 */
+  allowedActions?: string[];
+  /** B233 目标契约，待后端：还在「要处理」却缺少离开它的动作时的原因码（八个码之一），其余为 null。 */
+  actionBlockedReason?: string | null;
+  /** B233 目标契约，待后端：本轮打款方失败、钱已自动退回时为 true，结束本单后保持 true。 */
+  fundsReturned?: boolean;
+  /** B233 目标契约，待后端：这笔当前是否被账户冻结接管（随账户冻结）。 */
+  frozenByAccount?: boolean;
+  /** B233 目标契约，待后端：随账户冻结的来源 C2、K1_CLUSTER、DEPOSIT_INCIDENT、UNKNOWN；不是接管的为 null。 */
+  frozenSource?: string | null;
+  /** B233 目标契约，待后端：frozenSource 是 DEPOSIT_INCIDENT 时为 REORG_INVESTIGATING 或 PROVIDER_CONFLICT_HOLD，其余为 null。 */
+  depositIncidentKind?: string | null;
 }
 
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
@@ -1950,6 +1962,22 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     result.supportAdvisorName = supportAdvisorName === null ? null : d2String(supportAdvisorName, "withdrawal.supportAdvisorName", true);
     result.supportAdvisorAccount = supportAdvisorAccount === null ? null : d2String(supportAdvisorAccount, "withdrawal.supportAdvisorAccount", true);
   }
+  // B233 目标契约，待后端：有这个键才带上，没有时保持缺省，页面按旧逻辑走。值按字符串收，新码不让整页读取失败。
+  if (Object.hasOwn(row, "allowedActions")) {
+    if (!Array.isArray(row.allowedActions)) d2Invalid("withdrawal.allowedActions");
+    result.allowedActions = row.allowedActions.map((action, index) => d2String(action, `withdrawal.allowedActions[${index}]`));
+  }
+  if (Object.hasOwn(row, "actionBlockedReason")) result.actionBlockedReason = row.actionBlockedReason === null ? null : d2String(row.actionBlockedReason, "withdrawal.actionBlockedReason");
+  if (Object.hasOwn(row, "fundsReturned")) {
+    if (typeof row.fundsReturned !== "boolean") d2Invalid("withdrawal.fundsReturned");
+    result.fundsReturned = row.fundsReturned;
+  }
+  if (Object.hasOwn(row, "frozenByAccount")) {
+    if (typeof row.frozenByAccount !== "boolean") d2Invalid("withdrawal.frozenByAccount");
+    result.frozenByAccount = row.frozenByAccount;
+  }
+  if (Object.hasOwn(row, "frozenSource")) result.frozenSource = row.frozenSource === null ? null : d2String(row.frozenSource, "withdrawal.frozenSource");
+  if (Object.hasOwn(row, "depositIncidentKind")) result.depositIncidentKind = row.depositIncidentKind === null ? null : d2String(row.depositIncidentKind, "withdrawal.depositIncidentKind");
   if (result.riskScore !== null && (result.riskScore < 0 || result.riskScore > 100)) {
     d2Invalid("withdrawal.financialInvariants");
   }

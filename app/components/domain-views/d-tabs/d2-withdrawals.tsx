@@ -151,6 +151,8 @@ const FAILURE_REASON_LABELS: Record<string, string> = {
   REORG_INVESTIGATING: "充值疑似被链上回滚，账户冻结调查中",
   PROVIDER_CONFLICT_HOLD: "充值记录和 Cregis 对不上，账户冻结核查中",
   "K1 cluster freeze": "关联账户群组冻结",
+  // 账户冻结时没填理由，后端给这笔写的默认值（FinanceWithdrawalControlFacadeAdapter）。
+  USER_STATUS_FROZEN: "账户被冻结，冻结时没写原因",
   "scheduled-review-due": "复查时间已到，转人工审核",
   ALLPAY_PAYOUT_REJECTED: "银行打款通道拒绝了这笔打款",
   ALLPAY_PAYOUT_FAILED: "银行打款通道打款失败",
@@ -303,7 +305,7 @@ function lifecycleSummary(row: D2Withdrawal) {
   }
   if (reason !== "—") return reason;
   if (["EXTENDED_HOLD", "DELAYED"].includes(row.status.toUpperCase())) return "等待复查时间，到期后系统自动处理";
-  if (row.status.toUpperCase() === "FROZEN") return "资金已冻结，解冻或到复查时间后回到待审核";
+  if (row.status.toUpperCase() === "FROZEN") return row.frozenByAccount === true ? "资金已冻结" : "资金已冻结，解冻或到复查时间后回到待审核";
   // 旧单解冻时后端清空过原因（BUG-292），门槛由后端判定，按这条写回来。
   if (["REVIEW_PENDING", "REVIEWING"].includes(row.status.toUpperCase()) && row.addressVerificationRequired) return FAILURE_REASON_LABELS.A3_STRONG_REVIEW_THRESHOLD;
   return STATUS_EXPLAIN[row.status.toUpperCase()]?.split("。")[0] ?? "正常处理中";
@@ -401,6 +403,48 @@ const STATUS_EXPLAIN: Record<string, string> = {
   TX_ORPHANED: "打款结果不明，要人工核对。不要重新放行。",
   REFUNDED: "钱已退回用户余额，这笔已结束。",
 };
+/** 银行单拒绝时同一步就退款并转为已退款，后端也不给银行单写地址无效，银行单这两个状态都不给退款（后端 executeD2ReviewOnce）。停在这里的是旧记录，不凭状态码说钱已退回。 */
+const BANK_STATUS_EXPLAIN: Record<string, string> = {
+  REVIEW_REJECTED: "审核已拒绝。银行单拒绝时已同时退款，停在这一步的是旧记录。这里不能退款，联系值班人员核对钱的去向。",
+  ADDRESS_INVALID: "收款地址无效。银行单这里不能退款，联系值班人员核对钱的去向。",
+};
+function statusExplainOf(row: D2Withdrawal) {
+  const status = row.status.toUpperCase();
+  return (row.chain === "BANK-VND" && BANK_STATUS_EXPLAIN[status]) || STATUS_EXPLAIN[status];
+}
+/** 随账户冻结（B233）：这里不能解冻，也不会到复查时间自动回待审核。 */
+const ACCOUNT_FROZEN_EXPLAIN = "随账户冻结，不会打款。这里不能解冻，按冻结来源到对应页面解除。";
+/** 冻结来源的叫法和「账户操作」页一致。 */
+const FROZEN_SOURCE_LABEL: Record<string, string> = { C2: "账户操作页冻结", K1_CLUSTER: "多账户风险排查冻结", DEPOSIT_INCIDENT: "USDT 充值异常" };
+const DEPOSIT_INCIDENT_CAUSE: Record<string, string> = {
+  REORG_INVESTIGATING: "账户因 USDT 充值疑似被链上回滚冻结",
+  PROVIDER_CONFLICT_HOLD: "账户因 USDT 充值和 Cregis 记录对不上冻结",
+};
+/** 随账户冻结的单去哪解除（B233 D 节第 11 条）。目标页能不能进由页面判断，进不了只写页名（CP-30）。 */
+function accountFrozenGuide(row: D2Withdrawal): { text: string; to?: { path: string; authority: string; href: string; label: string } } {
+  if (row.frozenSource === "C2") return { text: "到「账户操作」解除这个账户的冻结。", to: { path: "/users/actions", authority: "user_c2_read", href: `/users/actions?userCode=${encodeURIComponent(row.userNo)}`, label: "去账户操作 →" } };
+  if (row.frozenSource === "K1_CLUSTER") return { text: "到「多账户风险排查」解除这个账户组的冻结。", to: { path: "/risk/multi-account", authority: "risk_k1_read", href: "/risk/multi-account", label: "去多账户风险排查 →" } };
+  if (row.frozenSource === "DEPOSIT_INCIDENT") return {
+    text: `${DEPOSIT_INCIDENT_CAUSE[row.depositIncidentKind ?? ""] ?? "账户因 USDT 充值异常冻结"}，处理完后在「充值与收款对账」提交解冻，另一位管理员复核后解除。`,
+    to: { path: "/finance/recon", authority: "finance_d1_read", href: "/finance/recon", label: "去充值与收款对账 →" },
+  };
+  return { text: "冻结来源没能确认，联系值班人员核对。" };
+}
+/** actionBlockedReason 的八个码（B233 D 节第 9 条）：一句为什么，一句去哪核对，核对入口沿用详情里的 Cregis、银行核对区。码和原值只在「技术信息」（TX-16）。 */
+function blockedReasonText(row: D2Withdrawal, code: string): { why: string; check: string } {
+  const area = row.chain === "BANK-VND" ? "下方「HDPay 银行打款」" : isCregisWithdrawal(row) ? "下方「Cregis 打款核对」" : "打款方";
+  switch (code) {
+    case "ERC20_CONFIRMATION_LOST": return { why: "这笔 ERC20 提现丢失了链上确认，继续冻结并占提现额度，不能退款或结束。", check: `到${area}核对链上结果。` };
+    case "PAYOUT_EVIDENCE_CONFLICT": return { why: "打款结果的证据对不上，钱可能已经打出，要人工核对。", check: `到${area}核对原打款单，核对不清的联系值班人员。` };
+    case "CREGIS_CID_MISSING": return { why: "已交给 Cregis 打款，但没有 Cregis 打款单号，系统没法自动查结果。", check: "到 Cregis 找到原打款单号，在下方「Cregis 打款核对」核对。" };
+    case "BANK_MANUAL_REVIEW": return { why: "银行打款已转人工核查，系统不再自动查结果。", check: "到下方「HDPay 银行打款」核对，有权限的人点「查询银行打款结果」。" };
+    case "WAITING_CREGIS_RESULT": return { why: "已交给 Cregis 打款，系统在自动查结果，出结果前不能结束。", check: "进度看下方「Cregis 打款核对」。" };
+    case "WAITING_BANK_RESULT": return { why: "已交给银行打款，系统在自动查结果，出结果前不能结束。", check: "进度看下方「HDPay 银行打款」。" };
+    case "AUTO_REFUND_UNPROVEN": return { why: "打款方已报失败，但找不到钱自动退回的凭证，不能直接结束。", check: "联系值班人员核对这笔的资金凭证。" };
+    case "RESERVATION_UNPROVEN": return { why: "这笔冻结的钱和现在的预留记录对不上，不能退款并结束。", check: "联系值班人员核对这笔的资金凭证。" };
+    default: return { why: "这笔现在不能结束，系统没给出能看懂的原因。", check: "联系值班人员核对，原因码在下方「技术信息」。" };
+  }
+}
 function actionLabel(action: D2ReviewAction) {
   return ({ APPROVE: "放行", DELAY: "延迟", FREEZE: "冻结", UNFREEZE: "解冻", REJECT: "拒绝并退款", REFUND: "手动退款" } as const)[action];
 }
@@ -413,7 +457,13 @@ function supportsIndefiniteFreeze(row: D2Withdrawal): boolean {
   return row.chain.startsWith("USDT-") && isCregisWithdrawal(row);
 }
 
+/** 现有动作的固定顺序。后端给了 allowedActions 时按这个顺序排，行里的主按钮不随后端数组的顺序变。 */
+const REVIEW_ACTION_ORDER: readonly D2ReviewAction[] = ["APPROVE", "DELAY", "FREEZE", "REJECT", "UNFREEZE", "REFUND"];
+
 function actionCandidates(row: D2Withdrawal, cregis?: D2CregisPayout | null): D2ReviewAction[] {
+  // B233：后端给了 allowedActions（含空数组）就按它，不再自己猜；没有这个键时沿用下面的旧判断。
+  const allowed = row.allowedActions;
+  if (allowed) return REVIEW_ACTION_ORDER.filter((action) => allowed.includes(action));
   const status = row.status.toUpperCase();
   if (erc20ConfirmationLost(row)) return [];
   if (isCregisWithdrawal(row)) {
@@ -438,12 +488,14 @@ const D2_BRANCHES: { from: string[]; trigger: string; to: string[]; note: string
   { from: ["REVIEW_PENDING"], trigger: "点「延迟」", to: ["EXTENDED_HOLD"], note: "操作时要填复查时间" },
   { from: ["EXTENDED_HOLD"], trigger: "等到复查时间", to: ["REVIEW_PENDING", "REVIEW_PASSED", "FROZEN"], note: "人工延迟的回到待审核。系统冷却的重新检查，通过就放行，否则转待审核、冻结或再延迟一次。不用操作" },
   { from: ["REVIEW_PENDING", "REVIEW_PASSED", "PROCESSING"], trigger: "点「冻结」", to: ["FROZEN"], note: "打款前都可以冻结" },
-  { from: ["FROZEN"], trigger: "点「解冻」", to: ["REVIEW_PENDING"], note: "回到待审核重新决定" },
-  { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "有复查时间的冻结单到期自动回到待审核" },
+  { from: ["FROZEN"], trigger: "点「解冻」", to: ["REVIEW_PENDING"], note: "回到待审核重新决定。随账户冻结的单这里不能解冻，按冻结来源到对应页面解除" },
+  { from: ["FROZEN"], trigger: "等到复查时间", to: ["REVIEW_PENDING"], note: "有复查时间的冻结单到期自动回到待审核；随账户冻结的单不会" },
+  { from: ["FROZEN"], trigger: "点「退款并结束」", to: ["REFUNDED"], note: "还没交给打款方的冻结单，申请金额和 UVT 抵扣全额退回用户余额，不再打款" },
   { from: ["REVIEW_PENDING"], trigger: "点「拒绝并退款」", to: ["REFUNDED"], note: "要选拒绝原因分类，申请金额全额退回用户余额" },
   { from: ["SENT"], trigger: "收到打款结果", to: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], note: "按银行或链上的结果处理，结果不明时继续核对" },
-  { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅历史遗留记录；提交前先确认钱没有打出去" },
-  { from: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], trigger: "手动退款", to: ["REFUNDED"], note: "ERC20 丢失链上确认时冻结并继续占额度，禁止退款；其他单提交前先确认钱没有打出去" },
+  { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅 USDT 历史遗留记录；提交前先确认钱没有打出去。银行单拒绝时已同时退款" },
+  { from: ["TX_FAILED"], trigger: "点「结束本单」", to: ["REFUNDED"], note: "打款方证实失败、钱已自动退回用户余额的单（USDT 和银行卡），不动钱，结束后不再打款" },
+  { from: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], trigger: "手动退款", to: ["REFUNDED"], note: "只用于没有自动退回记录的旧单，银行单和交给 Cregis 打款的单不给；ERC20 丢失链上确认时冻结并继续占额度，禁止退款；提交前先确认钱没有打出去" },
 ];
 
 function StatusFlowChip({ code }: { code: string }) {
@@ -582,6 +634,30 @@ const ACTION_ROLE: Record<D2ReviewAction, string> = {
   UNFREEZE: "财务主管、风控主管或超级管理员",
   REFUND: "财务主管或超级管理员",
 };
+
+/**
+ * B233 的两个收尾动作。D2ReviewAction 不加这两个码：现有的提交、重试和批量都不认它们，接通前不会被现有写入口带出去。
+ * B233 待接：Codex 接请求、权限判断、确认锁和结果未知恢复（BUG-945）。
+ */
+type D2CloseAction = "CLOSE" | "REFUND_CLOSE";
+const CLOSE_ACTION_ORDER: readonly D2CloseAction[] = ["REFUND_CLOSE", "CLOSE"];
+const CLOSE_LABEL: Record<D2CloseAction, string> = { CLOSE: "结束本单", REFUND_CLOSE: "退款并结束" };
+const CLOSE_TITLE: Record<D2CloseAction, string> = { CLOSE: "结束这笔提现", REFUND_CLOSE: "退款并结束这笔提现" };
+/** 影响和提交前检查按 D2 说明 5.2 的确认框文案表（OP-51、OP-53）。 */
+const CLOSE_BRIEF: Record<D2CloseAction, { impact: string; check: string }> = {
+  CLOSE: { impact: "钱已退回用户余额，这笔结束，不再打款，不动钱。", check: "理由写清为什么不再重打，如账户已封禁。" },
+  REFUND_CLOSE: { impact: "申请金额和 UVT 抵扣全额退回用户余额，这笔结束，不会打款。账户被冻结或封禁的，钱回到用户余额，随账户处置。", check: "确认这笔不会再处理，理由写清依据或工单号。" },
+};
+/** 显示用的权限码和角色（B233 C 节第 6 条），和现有动作一样：没有权限码隐藏，角色不对禁用并写谁能做。B233 待接：Codex 核对后接管。 */
+const CLOSE_AUTHORITY: Record<D2CloseAction, string> = { CLOSE: "finance_d2_withdrawal_refund", REFUND_CLOSE: "finance_d2_withdrawal_unfreeze" };
+const CLOSE_ROLES: Record<D2CloseAction, readonly string[]> = { CLOSE: ["FINANCE_LEAD", "superadmin"], REFUND_CLOSE: ["FINANCE_LEAD", "RISK_LEAD", "superadmin"] };
+const CLOSE_ROLE: Record<D2CloseAction, string> = { CLOSE: "财务主管或超级管理员", REFUND_CLOSE: "财务主管、风控主管或超级管理员" };
+
+/** 后端 allowedActions 里的收尾动作；没有这个键（现在的后端）时一个都没有。 */
+function closeCandidates(row: D2Withdrawal): D2CloseAction[] {
+  const allowed = row.allowedActions;
+  return allowed ? CLOSE_ACTION_ORDER.filter((action) => allowed.includes(action)) : [];
+}
 
 const HOLD_DAYS = /^([1-9]|[1-3][0-9]|4[0-5])$/;
 const HOLD_DAYS_ISSUE = "等待天数要是 1–45 的整数";
@@ -937,9 +1013,25 @@ function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayo
   );
 }
 
-/** 待审核单的 holdUntil 等于提交时间，只有冷却和冻结的复查时间有意义（实测）。 */
+/** 收尾动作框里要核对的事实：金额是关键数字放第一行（VS-102），钱往哪去写在值里（DP-06）。不能撤销写成标题下的标签，不再写「能否撤销」（VS-106）。 */
+function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
+  const close = action === "CLOSE";
+  return (
+    <Facts>
+      <Fact k={close ? "已退回金额" : "退回金额"} lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
+      <Fact k={close ? "已退回的 UVT 抵扣" : "退回的 UVT 抵扣"}>{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
+      <Fact k="钱的去向">{close ? "已在用户余额里，这次不动钱"
+        : row.userStatus.toUpperCase() === "ACTIVE" ? "退回用户余额" : `退回用户余额；账户${userStatusLabel(row.userStatus)}，钱留在余额里随账户处置`}</Fact>
+      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
+      <Fact k={close ? "打款结果" : "冻结原因"}>{lifecycleSummary(row)}</Fact>
+    </Facts>
+  );
+}
+
+/** 待审核单的 holdUntil 等于提交时间，只有冷却和冻结的复查时间有意义（实测）。随账户冻结的单到复查时间也不动（B233 规则 5），不写复查时间。 */
 function holdsForReview(row: D2Withdrawal) {
-  return Boolean(row.holdUntil) && ["EXTENDED_HOLD", "DELAYED", "FROZEN"].includes(row.status.toUpperCase());
+  return Boolean(row.holdUntil) && ["EXTENDED_HOLD", "DELAYED", "FROZEN"].includes(row.status.toUpperCase()) && row.frozenByAccount !== true;
 }
 
 /** 后端的「键=值; 键=值」摘要写成白话的分隔。 */
@@ -1397,6 +1489,27 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     };
   };
 
+  /** B233 两个收尾动作的确认框。确认先接占位，不发请求（B233 待接：Codex 接请求体、结果未知恢复和确认锁）。 */
+  const closeRequest = (row: D2Withdrawal, action: D2CloseAction): ActionConfirmReq => {
+    const label = CLOSE_LABEL[action];
+    return {
+      briefKind: "funds",
+      action: `${label} · ${row.withdrawalNo}`,
+      title: CLOSE_TITLE[action],
+      detail: `当前 ${statusLabel(row.status)}；账户 ${userStatusLabel(row.userStatus)}。确认后立即生效。`,
+      facts: closeFacts(row, action),
+      reasonMin: 8,
+      reasonMax: 200,
+      completionCopy: CLOSE_BRIEF[action].impact,
+      statedBrief: CLOSE_BRIEF[action],
+      effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>,
+      confirmLabel: `确认${label}`,
+      // 不能撤销的最终确认用实心红（VS-25）。
+      confirmTone: "danger",
+      run: () => { throw new Error(`「${label}」还没接通，本次没有提交，钱和这笔提现都没动。`); },
+    };
+  };
+
   const openDetail = async (row: D2Withdrawal) => {
     const seq = ++detailRequestSeq.current;
     setDetail(row);
@@ -1758,6 +1871,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const allowedActions = (row: D2Withdrawal, cregis?: D2CregisPayout | null) =>
     actionCandidates(row, cregis).filter((action) => hasAuthority(ACTION_AUTHORITY[action]));
+  // B233 收尾动作的显示条件：后端给了这个动作，再按权限码隐藏、按角色禁用（同 roleBlock）。B233 待接：Codex 叠加最终的权限判断和确认锁。
+  const shownCloseActions = (row: D2Withdrawal) => closeCandidates(row).filter((action) => hasAuthority(CLOSE_AUTHORITY[action]));
+  const closeRoleBlock = (action: D2CloseAction) => CLOSE_ROLES[action].includes(session?.role ?? "") ? undefined : `${CLOSE_LABEL[action]}需${CLOSE_ROLE[action]}操作`;
 
   /** 现在不能做的原因，写给人看（OP-126）。没有权限的动作不走这里，直接隐藏（OP-124）。 */
   function blockedReason(row: D2Withdrawal, action?: D2ReviewAction) {
@@ -1863,7 +1979,23 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       disabled={!!submitting} disabledReason={detailBlockedReason(row, action)} onClick={() => void confirmReview(row, action)}>{actionLabel(action)}</Button>
   );
 
+  // 收尾动作收不回来，和拒绝、手动退款一样是描边红，最终确认框里才是实心红（VS-25、DT-20）。
+  const closeButton = (row: D2Withdrawal, action: D2CloseAction) => (
+    <Button key={action} variant="danger-outline" disabled={!!submitting} disabledReason={detailBlockedReason(row) ?? closeRoleBlock(action)}
+      onClick={() => openActionConfirm(closeRequest(row, action))}>{CLOSE_LABEL[action]}</Button>
+  );
+
   const detailActions = shown ? allowedActions(shown, cregisDetail) : [];
+  // B233 目标契约（待后端）：这些字段缺省时下面全是空的，抽屉和今天一样。
+  const b233Actions = shown?.allowedActions !== undefined;
+  const detailCloseActions = shown ? shownCloseActions(shown) : [];
+  const accountFrozen = shown ? shown.frozenByAccount === true && shown.status.toUpperCase() === "FROZEN" : false;
+  const frozenGuide = shown && accountFrozen ? accountFrozenGuide(shown) : undefined;
+  const frozenTo = frozenGuide?.to && reach(frozenGuide.to.path, frozenGuide.to.authority) ? frozenGuide.to : undefined;
+  const accountFrozenNote = frozenGuide && <>这里不能解冻。{frozenGuide.text}{frozenTo && <> <Link className="rd-link" href={frozenTo.href} prefetch={false}>{frozenTo.label}</Link></>}</>;
+  // 不能结束的原因：ERC20 丢失确认在「说明」里已经写了，不再写一遍（DT-12）。
+  const blockCode = shown?.actionBlockedReason ?? undefined;
+  const blockText = shown && blockCode && !(blockCode === "ERC20_CONFIRMATION_LOST" && erc20ConfirmationLost(shown)) ? blockedReasonText(shown, blockCode) : undefined;
   const detailProvider = cregisDetail?.source === "provider";
   const bankRecovery = shown?.chain === "BANK-VND" && bankDetail?.state === "MANUAL_REVIEW"
     && hasAuthority("finance_d2_withdrawal_approve") && hasAuthority("finance_d2_withdrawal_refund");
@@ -1873,11 +2005,18 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const approveBlocked = shown && detailActions.includes("APPROVE") ? detailBlockedReason(shown, "APPROVE") : undefined;
   const gateClosedHere = detailActions.includes("APPROVE") && withdrawGate === "closed";
   const [needRole] = shown ? actionCandidates(shown, cregisDetail) : [];
+  const [needClose] = shown ? closeCandidates(shown) : [];
+  const roleNote = !shown ? undefined : needRole ? `${actionLabel(needRole)}这笔需要${needRole === "APPROVE" ? approvalRole(shown) : ACTION_ROLE[needRole]}`
+    : needClose ? `${CLOSE_LABEL[needClose]}这笔需要${CLOSE_ROLE[needClose]}` : undefined;
+  // 没有按钮时底部写为什么。后端给了 allowedActions（B233）时：原因码写在判断要点，这里只指过去；候选都因没权限被滤掉才写没有权限；本来没有候选的照旧。
+  const idleNote = !shown || detailActions.length || detailCloseActions.length || bankRecovery || cregisRecovery ? undefined
+    : b233Actions && blockText ? "这里现在没有能用的操作，原因见判断要点。"
+    : roleNote ? (b233Actions ? `你没有处理这笔的权限：${roleNote}。` : `${roleNote}，你只能查看。`)
+      : ["TX_ORPHANED", "DEAD"].includes(shown.status.toUpperCase()) ? "这笔打款结果待核对，这里没有可用的操作。到打款方核对，不要重新放行或退款。" : "这笔现在没有人工操作。";
   // 常显的只有现在能不能做、为什么不能；放行会怎样收进按钮旁的提示图标（DP-06）。
-  // 客服视图只读，不提示做不了的事（ST-39）。
-  const decisionNote = shown && !scoped && (detailBlockedReason(shown) ?? approveBlocked ?? (simulation ? simulationBlockedReason(shown) : undefined) ?? (detailActions.length || bankRecovery || cregisRecovery ? undefined
-    : needRole ? `${actionLabel(needRole)}这笔需要${needRole === "APPROVE" ? approvalRole(shown) : ACTION_ROLE[needRole]}，你只能查看。`
-      : shown && ["TX_ORPHANED", "DEAD"].includes(shown.status.toUpperCase()) ? "这笔打款结果待核对，这里没有可用的操作。到打款方核对，不要重新放行或退款。" : "这笔现在没有人工操作。"));
+  // 客服视图只读，不提示做不了的事（ST-39）。随账户冻结的单不给解冻，写去哪解除（OP-126、CP-30）。
+  const decisionNote = shown && !scoped && (detailBlockedReason(shown) ?? approveBlocked ?? (simulation ? simulationBlockedReason(shown) : undefined)
+    ?? (accountFrozenNote ? <>{accountFrozenNote}{idleNote && <> {idleNote}</>}</> : idleNote));
   const decisionExplain = shown && detailActions.includes("APPROVE") && !approveBlocked
     ? shown.chain === "BANK-VND" ? "点「放行」并确认后立即生效，由 HDPay 打款，打款成功才算完成。" : "点「放行」并确认后立即生效，钱从储备中扣除。"
     : undefined;
@@ -1887,7 +2026,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const orphaned = shown ? ["TX_ORPHANED", "DEAD"].includes(shown.status.toUpperCase()) && !erc20ConfirmationLost(shown) && shown.chain !== "BANK-VND" : false;
   const lifecycleNote = shown ? lifecycleSummary(shown) : "";
   // 没有特别原因时只有状态名，和抽屉头重复，写全这个状态的下一步。
-  const statusExplain = shown ? STATUS_EXPLAIN[shown.status.toUpperCase()] : undefined;
+  const statusExplain = shown ? (accountFrozen ? ACCOUNT_FROZEN_EXPLAIN : statusExplainOf(shown)) : undefined;
   const plainStatus = lifecycleNote === statusExplain?.split("。")[0];
   // 打款失败：主位写这笔为什么失败，下一句写钱的去向。有证据才说已退回（Cregis 确认失败的同一事务里退款，银行看结算凭证），
   // 页面给出「手动退款」的才让人退，其余只指到核对区，不凭状态码下结论（F01、F02）。
@@ -1905,6 +2044,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     : loading ? "正在加载，加载完再看怎么处理。"
     : !writesEnabled ? "最新状态没读到，重试成功后再看怎么处理。" : undefined;
   const failedNote = !shown || !failed ? undefined
+    // B233：后端说打款方失败后钱已自动退回（fundsReturned），只写这一句，不再写手动退款或去核对（DT-12）。
+    : shown.fundsReturned === true ? `打款方失败后已自动退回，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已回到用户余额。`
     : cregisFailed ? `Cregis 已确认失败，钱${shown.nexBurned > 0 ? "和 UVT 抵扣" : ""}已自动退回用户余额，不用手动退款。`
       : bankRefund ? `银行确认失败，钱已退回用户余额（${amountText(bankRefund)} USDT），不用手动退款。`
       : refundHold ? undefined
@@ -1926,7 +2067,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
     { label: "收款", value: payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)}，${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits])].join(" · ") },
-    ...(plainPending ? [] : [{ label: "说明", state: orphaned ? "warn" as const : undefined, value: stateNote, reason: holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
+    ...(plainPending ? [] : [{ label: "说明", state: orphaned || accountFrozen ? "warn" as const : undefined, value: stateNote,
+      reason: accountFrozen ? `随账户冻结 · ${FROZEN_SOURCE_LABEL[shown.frozenSource ?? ""] ?? "来源没能确认"}` : holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
+    // 不能结束的原因常显，不论还有没有别的按钮（OP-149、DP-03）。
+    ...(blockText ? [{ label: "不能结束", state: "warn" as const, value: blockText.why, reason: blockText.check }] : []),
     ...(detailActions.includes("APPROVE") ? [{ label: "兑付覆盖率", state: !canReadD5 || !d5 ? "warn" as const : coverageBelow ? "danger" as const : undefined, value: !canReadD5 ? "无权限" : d5 ? `${fmtPct(d5.coverageRatio)}，红线 ${fmtConfigPct(d5.redlinePct)}` : "读取失败" }] : []),
     ...(gateClosedHere ? [{ label: "提现开关", state: "warn" as const, value: "已关停" }] : []),
   ] : [];
@@ -2163,10 +2307,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       onFilterUser={(user) => { setAddressOpen(false); setFilteredUser(user); resetFilters("all", user.userId); }} />
 
     <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
-      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : refundHold ? `打款失败。${refundHold}` : STATUS_EXPLAIN[shown.status.toUpperCase()]}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
+      sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={accountFrozen ? ACCOUNT_FROZEN_EXPLAIN : isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : refundHold ? `打款失败。${refundHold}` : statusExplainOf(shown)}>{detailProvider ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : bankStatusLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && !scoped && <Decision note={decisionNote} explain={decisionExplain}
-        danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND") : undefined}
+        danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND")
+          : detailCloseActions.length > 0 ? <>{detailCloseActions.map((action) => closeButton(shown, action))}</> : undefined}
         others={<>{(["DELAY", "FREEZE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}</>}
         primary={<>
           {bankRecovery && bankDetail && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmBankRequery(shown, bankDetail)}>查询银行打款结果</Button>}
@@ -2289,6 +2434,18 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           <Timeline label="操作记录" entries={auditEntries} preserveOrder />
           {shown.auditTrail && <RawRecord label="查看操作记录原文" content={shown.auditTrail} />}
         </Fold>
+        {/* B233 目标契约的原值（待后端）：码和原值只放这里（TX-16），旧后端没有这些键时不出现。 */}
+        {[shown.allowedActions, shown.actionBlockedReason, shown.fundsReturned, shown.frozenByAccount, shown.frozenSource, shown.depositIncidentKind].some((value) => value !== undefined)
+          && <Fold inset title="技术信息" summary="后端给的可做动作和原因码">
+            <Facts>
+              {shown.allowedActions !== undefined && <Fact k="可做动作"><span data-mono>{shown.allowedActions.length ? shown.allowedActions.join(", ") : "[]"}</span></Fact>}
+              {shown.actionBlockedReason !== undefined && <Fact k="不能结束的原因码"><span data-mono>{shown.actionBlockedReason ?? "null"}</span></Fact>}
+              {shown.fundsReturned !== undefined && <Fact k="钱已自动退回"><span data-mono>{String(shown.fundsReturned)}</span></Fact>}
+              {shown.frozenByAccount !== undefined && <Fact k="随账户冻结"><span data-mono>{String(shown.frozenByAccount)}</span></Fact>}
+              {shown.frozenSource !== undefined && <Fact k="冻结来源"><span data-mono>{shown.frozenSource ?? "null"}</span></Fact>}
+              {shown.depositIncidentKind !== undefined && <Fact k="充值异常类型"><span data-mono>{shown.depositIncidentKind ?? "null"}</span></Fact>}
+            </Facts>
+          </Fold>}
       </>}
     </Drawer>
 
