@@ -2039,7 +2039,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   /** 抽屉盖住了页顶的待确认条：抽屉里的锁说明按底部给的按钮写下一步，不让人到页面上方（OP-93 第 3 步、DT-11）。和页顶那一行同一个判断。 */
   const drawerLockText = (withdrawalNo: string) => {
     const records = pendingCommands.filter(record => record.nos.includes(withdrawalNo));
-    if (records.some(record => !fundInvestigationAccess(record).unavailableReason)) return "这笔有结果未知的操作，先查询原操作";
+    const queryable = records.filter(record => !fundInvestigationAccess(record).unavailableReason);
+    if (queryable.length > 0) return queryable.every(record => investigationResults[record.commandKey]) ? "这笔有结果未知的操作，已查过，按查询结果处理" : "这笔有结果未知的操作，先查询原操作";
     if (records.some(record => isChannelRecovery(record.kind))) return "这笔有结果未知的操作，到待确认操作里按原操作重试";
     return "这笔有结果未知的操作，到操作记录与审批核对";
   };
