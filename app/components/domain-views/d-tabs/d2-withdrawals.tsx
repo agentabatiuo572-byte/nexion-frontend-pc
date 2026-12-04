@@ -966,14 +966,23 @@ const QUEUE_COLUMNS: readonly TableColumn[] = [
 const RETRY_EXPIRED = "已超过 24 小时，不能再重试，请到操作记录与审批核对";
 const RETRY_NO_PERMISSION = "这个账号现在没有这项操作的权限，不能重试，请到操作记录与审批核对";
 const REVIEW_NOT_CONFIRMED = "结果未知，不要重复操作。请到页面上方查询原操作。";
+const CHANNEL_NOT_CONFIRMED = "结果未知，不要另行提交。请到页面上方查看待确认操作。";
+const CHANNEL_REPLAY_HINT = "按原操作重试会用同一操作编号重新发送，已完成的操作不会重复执行。";
 
 const RECOVERY_HINT: Record<string, string> = {
   review: "",
   batch: "按原操作重试会按原来那批提现单和理由原样重发。",
-  cregis: "按原操作重试不会重新打款。",
-  bank: "按原操作重试只查原单，不会重新打款。",
   simulate: "只在本地开发环境出现。",
 };
+
+const CHANNEL_RECOVERY_HINT = {
+  cregis: "核对原打款单，不会重新打款。",
+  bank: "只查原单，不会重新打款。",
+};
+
+function isChannelRecovery(kind: D2PendingCommand["kind"]): kind is keyof typeof CHANNEL_RECOVERY_HINT {
+  return kind === "cregis" || kind === "bank";
+}
 
 /** 风险分明细是后端拼的「键=值」，键名换成白话，和抽屉里别的键值一个写法。 */
 function riskBreakdownFacts(value?: string) {
@@ -1407,7 +1416,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         // 状态被别人改了：单笔审核的框留着，刷新成最新状态（D2-C89）；其余操作关框，列表已是最新（BUG-291）。重试的原命令继续走待确认。
         // 框留着时原因写在框里，不再弹同一句盖住标题；框关了才提示。
         if (unknown || (moved && !retained && extra.kind !== "review")) {
-          toast(unknown ? REVIEW_NOT_CONFIRMED : "提现已被他人或系统处理，已刷新列表，请核对最新状态。", "warn");
+          const unknownNote = isChannelRecovery(extra.kind) ? CHANNEL_NOT_CONFIRMED : REVIEW_NOT_CONFIRMED;
+          toast(unknown ? unknownNote : "提现已被他人或系统处理，已刷新列表，请核对最新状态。", "warn");
           return;
         }
         throw cause;
@@ -1857,12 +1867,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const outcome = investigationResults[record.commandKey];
     return !!outcome && "receipt" in outcome && outcome.receipt === null;
   };
+  // OP-95 乙档：两条渠道核对只有幂等重放。审核仍须先查回执。
+  const canReplayOriginal = (record: D2PendingCommand) =>
+    record.kind === "batch" || isChannelRecovery(record.kind) || queriedMissing(record);
 
   /** 按原操作重试：同命令号、同内容、同理由，不接受新输入（OP-94）。 */
   const retryPending = async (record: D2PendingCommand) => {
     if (record.expiresAt <= Date.now()) { notePending(record, RETRY_EXPIRED); return; }
     if (!canRetry(record)) { notePending(record, RETRY_NO_PERMISSION); return; }
-    if (resultsUnavailable || (record.kind !== "batch" && !queriedMissing(record))) return;
+    if (resultsUnavailable || !canReplayOriginal(record)) return;
     if (!pendingKeys.isDurablyStored(record.fingerprint, record.commandKey)) {
       notePending(record, "浏览器里查不到这条记录，本次没有发送。记录继续保留，请到操作记录与审批核对。");
       return;
@@ -1895,7 +1908,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     } catch (cause) {
       if (isPermissionDenied(cause)) announcePermissionDenied();
       if (record.kind === "batch" && isExplicitRejection(cause)) { toast(`原操作被拒绝，记录已解除：${displayAdminError(cause)}`, "warn"); return; }
-      notePending(record, `这次没能确认结果：${displayAdminError(cause)} 记录继续保留。请查询原操作。`);
+      const lookup = isChannelRecovery(record.kind) ? "" : "请查询原操作。";
+      notePending(record, `这次没能确认结果：${displayAdminError(cause)} 记录继续保留。${lookup}`);
     }
   };
 
@@ -1920,11 +1934,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const allowedActions = (row: D2Withdrawal, cregis?: D2CregisPayout | null) =>
     actionCandidates(row, cregis).filter((action) => hasAuthority(ACTION_AUTHORITY[action]));
   const shownCloseActions = (row: D2Withdrawal) => closeCandidates(row).filter((action) => hasAuthority(CLOSE_AUTHORITY[action]));
+  const pendingChannelRecovery = (withdrawalNo: string) =>
+    pendingCommands.some(record => isChannelRecovery(record.kind) && record.nos.includes(withdrawalNo));
 
   /** 现在不能做的原因，写给人看（OP-126）。没有权限的动作不走这里，直接隐藏（OP-124）。 */
   function blockedReason(row: D2Withdrawal, action?: D2ReviewAction) {
     if (action === "REFUND" && erc20ConfirmationLost(row)) return "这笔 ERC20 提现已丢失链上确认，保持冻结并继续占提现额度，不能退款；原操作记录继续保留，请核对链上结果";
-    if (pendingNos.has(row.withdrawalNo)) return "这笔有结果未知的操作，先到页面上方查询原操作";
+    if (pendingNos.has(row.withdrawalNo)) return pendingChannelRecovery(row.withdrawalNo)
+      ? "这笔有结果未知的操作，先到页面上方查看待确认操作" : "这笔有结果未知的操作，先到页面上方查询原操作";
     if (loading) return "正在刷新列表";
     if (!writesEnabled) return "列表读取失败，已暂停操作，请先重试";
     if (roleBlock(action)) return roleBlock(action);
@@ -2089,7 +2106,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const refundHold = !shown || !failed ? undefined
     : detailLoading ? "正在加载，加载完再看怎么处理。"
     : detailError ? "最新状态没读到，重试成功后再看怎么处理。"
-    : pendingNos.has(shown.withdrawalNo) ? "有结果未知的操作，先到页面上方「查询原操作」。"
+    : pendingNos.has(shown.withdrawalNo) ? pendingChannelRecovery(shown.withdrawalNo)
+      ? "有结果未知的操作，先到页面上方查看待确认操作。" : "有结果未知的操作，先到页面上方「查询原操作」。"
     : loading ? "正在加载，加载完再看怎么处理。"
     : !writesEnabled ? "最新状态没读到，重试成功后再看怎么处理。" : undefined;
   const failedNote = !shown || !failed ? undefined
@@ -2147,12 +2165,17 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const expired = record.expiresAt <= Date.now();
     const unsupported = !!fundInvestigationAccess(record).unavailableReason;
     const outcome = investigationResults[record.commandKey];
-    const retryable = !expired && !resultsUnavailable && canRetry(record) && (record.kind === "batch" || queriedMissing(record));
+    const retryable = !expired && !resultsUnavailable && canRetry(record) && canReplayOriginal(record);
     const retryBlock = expired ? RETRY_EXPIRED : resultsUnavailable ? "列表读取失败，已暂停操作，请先重试" : canRetry(record) ? undefined : RETRY_NO_PERMISSION;
+    const channelStatus = isChannelRecovery(record.kind) ? {
+      tone: "warn" as const,
+      label: expired ? "已过期" : "结果未知",
+      line: retryBlock ? `${retryBlock}。` : CHANNEL_REPLAY_HINT + CHANNEL_RECOVERY_HINT[record.kind],
+    } : undefined;
     const check = () => void (record.kind === "batch" ? checkInvestigation(record).catch(() => undefined) : verifyPending(record));
     return { key: record.fingerprint, title: record.label, record, outcome, createdAt: record.createdAt, expired, canRetry: retryable,
-      status: record.kind !== "batch" && !expired && outcome && "receipt" in outcome && outcome.receipt?.originalStatus === "PROCESSING"
-        ? { tone: "progress", label: "还在执行", line: "稍后再查，执行完才有结论。" } : undefined,
+      status: channelStatus ?? (record.kind !== "batch" && !expired && outcome && "receipt" in outcome && outcome.receipt?.originalStatus === "PROCESSING"
+        ? { tone: "progress", label: "还在执行", line: "稍后再查，执行完才有结论。" } : undefined),
       actions: <>
         <FundCheckButtons record={record} outcome={outcome} expired={expired} busy={!!submitting} checking={submitting === record.fingerprint}
           onCheck={check} onClose={() => setClosing(record)} />
@@ -2188,6 +2211,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       现在 {fmtPct(d5.coverageRatio)}，红线 {fmtConfigPct(d5.redlinePct)}。补足储备后再放行。拒绝、延迟、冻结、解冻和退款照常可用。
     </Notice>}
     {!scoped && <FundRecoveryPanel rows={pendingRows} link={auditLink} settled={settled} onDismissSettled={key => setSettled(current => current.filter(item => item.key !== key))}
+      about={pendingCommands.some(record => isChannelRecovery(record.kind)) ? {
+        label: "结果未知怎么处理",
+        content: "有回执的操作先查询原操作。Cregis 核对和银行查询可按原操作重试。有结果前，相关对象不能再操作。",
+        list: "结果未知的操作",
+      } : undefined}
       settledAction={item => item.batch && item.status !== "CONFIRMED_SUCCEEDED" && settledBatches[item.key]
         ? <button type="button" className="rd-link" onClick={() => setBatchResult({ action: settledBatches[item.key], result: item.batch! })}>查看逐笔结果</button> : null} />}
 
@@ -2377,7 +2405,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {(["UNFREEZE", "APPROVE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
         </>} />}>
       {shown && <>
-        {!scoped && pendingCommands.some((record) => record.nos.includes(shown.withdrawalNo)) && <Notice tone="warn">这笔有结果未知的操作，不要重复处理。状态变了也不算有了结果。到页面上方查询原操作。</Notice>}
+        {!scoped && pendingNos.has(shown.withdrawalNo) && <Notice tone="warn">这笔有结果未知的操作，不要重复处理。状态变了也不算有了结果。{pendingChannelRecovery(shown.withdrawalNo) ? "到页面上方查看待确认操作。" : "到页面上方查询原操作。"}</Notice>}
         {detailError && <Notice tone="danger" title="详情读取失败" action={<Button size="sm" onClick={() => void openDetail(shown)}>重试</Button>}>{detailError}</Notice>}
         <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading} rows={judgment} />
         <Fold inset title="风险规则" summary={ruleCount ? `${ruleCount} 条命中` : "没有命中"} alert={ruleCount > 0} icon={Shield} tone="risk">
