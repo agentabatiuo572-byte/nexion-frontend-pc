@@ -139,7 +139,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
     ? "你只能查看；改等级和奖励要有对应权限的同事办。" : undefined;
   const header = (
     <PageHeader pageId="F1" title="团队等级晋升"
-      summary="管 V0–V8 九级的晋升条件、晋级奖励、等级权益和每级人数。"
+      summary="管九级的晋升条件、晋级奖励、等级权益和每级人数。"
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f1Loading} onClick={() => void ctx.refreshF1()}>刷新</Button>

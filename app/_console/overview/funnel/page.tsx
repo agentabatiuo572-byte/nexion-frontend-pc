@@ -432,7 +432,7 @@ export default function FunnelPage() {
 
   const continueRow = (
     <nav className="rd-links b3-links" aria-label="相关页面">
-      <span>继续分析</span>
+      <span>相关页面</span>
       {canCross("/analytics/funnel-cohort") ? <Link className="rd-link" href="/analytics/funnel-cohort" prefetch={false}>用户转化与留存</Link> : <span aria-disabled="true">用户转化与留存 · 无权限</span>}
       {canCross("/growth/phase") ? <Link className="rd-link" href="/growth/phase" prefetch={false}>运营阶段设置</Link> : <span aria-disabled="true">运营阶段设置 · 无权限</span>}
       {canCross("/platform/events") ? <Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link> : <span aria-disabled="true">用户行为事件 · 无权限</span>}
