@@ -212,7 +212,7 @@
 .h8-target { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 0; }
 .h8-target .rd-form-field { width: 220px; }
 /* 点「重试」后结论行接住焦点，整行不画焦点框。 */
-.h8-target-check:focus { outline: none; }
+.h8-target-check:focus, .h8-settle-check:focus { outline: none; }
 .h8-target-check { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .h8-settle-foot > p { margin: 0; }
 .h8-latest { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
@@ -226,21 +226,21 @@
 
 /* 结算记录 */
 .h8-records { table-layout: fixed; width: 100%; }
-.h8-col-no { width: 14%; }
-.h8-col-user { width: 7%; }
-.h8-col-legs { width: 8%; }
-.h8-col-gift { width: 10%; }
-.h8-col-invite { width: 7%; }
-.h8-col-time { width: 9%; }
-.h8-col-batch { width: 8%; }
-.h8-col-who { width: 22%; }
+/* 批准人、发起人两列：姓名一行、账号一行，列宽先保证真实管理员姓名和账号各占一行（ST-04、ST-75）；其余短列按量到的最宽内容给。 */
+.h8-col-no { width: 13%; }
+.h8-col-user { width: 5.5%; }
+.h8-col-legs { width: 7.5%; }
+.h8-col-gift { width: 7.5%; }
+.h8-col-invite { width: 6%; }
+.h8-col-time { width: 8%; }
+.h8-col-batch { width: 6.5%; }
+.h8-col-who { width: 16.25%; }
 .h8-col-state { width: 8%; }
 .h8-batch { display: flex; flex-direction: column; min-width: 0; }
 .h8-batch > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h8-batch small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.h8-batch > .h8-who { overflow: visible; white-space: normal; overflow-wrap: anywhere; color: var(--rd-text-2); }
-.h8-batch > .h8-who-main { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-1); }
-.h8-acct { margin-left: 4px; color: var(--rd-text-3); white-space: nowrap; }
+.h8-who { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-1); }
+.h8-acct { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .h8-no { display: flex; min-width: 0; font-family: var(--rd-font-mono); }
 .h8-no-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .h8-no-tail { flex: none; white-space: nowrap; }

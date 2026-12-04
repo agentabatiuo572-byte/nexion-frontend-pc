@@ -95,12 +95,12 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
                 : auto === "paused" ? "自动结算开着，最近一轮兑付覆盖率不够或拿不到，没发完；下一轮会重查，够了才接着发。"
                   : auto === "disabled" ? "自动结算开着，但奖励已停用，停用期间不发。"
                   : auto === "off-disabled" ? "奖励已停用：停用期间不发，也不能提交手动结算。"
-                    : "自动结算关着：要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后才发。"}</p>
-              <p>手动结算不受到账时效限制，批准时按当时的名单发；奖励配置在这期间变了，要重新提交。</p>
+                    : "自动结算关着：要有结算权限的人在这页提交批量或指定新人的结算审批，另一位超级管理员在「操作记录与审批」批准后结算。"}</p>
+              <p>手动结算不受到账时效限制，批准时按当时的名单及资格逐笔结算；奖励配置在这期间变了，要重新提交。</p>
             </>} />
           </span>
           {/* 一行写完，只在「·」处换行（visual-walk-policy 规则 4）。 */}
-          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "最近一轮没发完" : auto === "disabled" || auto === "off-disabled" ? "奖励已停用，不发" : "提交审批后发"}</span> · <span>已结算 <b>{settled}</b></span></span>
+          <span className="h8-flow-sub h8-flow-oneline"><span>{auto === "on" ? "系统自动发" : auto === "paused" ? "最近一轮没发完" : auto === "disabled" || auto === "off-disabled" ? "奖励已停用，不发" : "批准后结算"}</span> · <span>已结算 <b>{settled}</b></span></span>
         </div>
       </li>
       <li className="h8-flow-step" data-split="">
@@ -110,7 +110,7 @@ export function RewardFlow({ pending, blocked, settled, mode, auto }: { pending:
             <Explain label="已结算为什么还没拿到" content={<>
               <p>已结算不等于新人已经拿到可以提现的钱。</p>
               <p>注册时「新人礼首购解冻」开着的，新人礼先冻结，等这位新人完成首笔实付订单才解冻，仍受发放方式和覆盖率条件约束；奖励关了以后也会解冻。</p>
-              <p>不冻结的和解冻后的，按收益规则分到可提现、待审核或锁定。邀请人那一份同时进邀请人钱包。两边都记进资金账本。</p>
+              <p>不冻结的和解冻后的新人礼，按收益规则分到可提现、待审核或锁定，记进资金账本。正额邀请奖励进邀请人的钱包和资金账本；零额邀请奖励只记结算。</p>
             </>} />
           </span>
           <span className="h8-flow-lanes">

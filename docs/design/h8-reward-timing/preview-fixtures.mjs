@@ -11,10 +11,11 @@ function settlement(settlementNo, invitedUserId, legs, createdAt, manual = false
     status: "SETTLED",
     trigger: manual ? "MANUAL" : "AUTO",
     frozenCount: legs === "INVITER" ? 0 : 1,
-    proposerName: manual ? "林佳" : null,
-    proposerAccount: manual ? "ops.settle.lin0001" : null,
-    approverName: manual ? "陈宁" : null,
-    approverAccount: manual ? "ops.review.chen001" : null,
+    // Real manual-row values from the backend acceptance walk (accept2), kept as long-value samples.
+    proposerName: manual ? "Walkthrough · Growth Ops" : null,
+    proposerAccount: manual ? "walk_growth" : null,
+    approverName: manual ? "Local Backup Admin" : null,
+    approverAccount: manual ? "ops_backup" : null,
   };
 }
 
@@ -64,8 +65,10 @@ export const h8TimingOverviews = {
   }),
   "manual-24h": overview(6, { newcomer: 24, inviter: 24 }, false, false, sameTime.map(row => ({
     ...row,
-    trigger: "MANUAL", proposerName: "林佳", proposerAccount: "ops.settle.lin0001",
-    approverName: "陈宁", approverAccount: "ops.review.chen001",
+    // The first row is the longest sample: a 24-character English full name and a 32-character login.
+    trigger: "MANUAL", proposerName: row.invitedUserId === 51001 ? "Alexandra Montgomery-Lee" : "Walkthrough · Growth Ops",
+    proposerAccount: row.invitedUserId === 51001 ? "ops.settlement.reviewer.backup01" : "walk_growth",
+    approverName: "Local Backup Admin", approverAccount: "ops_backup",
   })), {
     pending: 4, settled: 3, legs: {
       newcomer: { pending: 4, waiting: 3, settled: 3 },
