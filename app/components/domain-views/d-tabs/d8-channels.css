@@ -28,9 +28,14 @@
 .d8-price-row > div{ display:grid; gap:4px; }
 .d8-price-k{ display:flex; gap:4px; align-items:center; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .d8-price-v{ color: var(--rd-text); font-variant-numeric: tabular-nums; white-space:nowrap; }
-/* 没有动作的配置行：值占用空着的动作列，阻断原因一行写得下（VS-105 说明占满所在区域，不在窄列里折） */
-.d8-tabpanel .rd-config-row:has(> .rd-config-action:empty) > .rd-config-value{ grid-column: 2 / -1; }
+/* 没有动作的配置行：值占用空着的动作列，阻断原因一行写得下（VS-105 说明占满所在区域，不在窄列里折）。
+   整组都没有动作（如并排的「卖出报价」「手续费与限额」）：列表不留空的动作列，名称在并排的窄列里不必折行；名称列规则同 rd.css 配置列表。
+   窄时（≤560）按 rd.css 名称一行、值一行，值留在第一列，不挤到右边的动作位 */
 .d8-tabpanel .rd-config-row:has(> .rd-config-action:empty) > .rd-config-action{ display:none; }
+@container (min-width: 561px){
+  .d8-tabpanel .rd-config-row:has(> .rd-config-action:empty) > .rd-config-value{ grid-column: 2 / -1; }
+  .d8-tabpanel .rd-config:not(:has(> .rd-config-row > .rd-config-action:not(:empty))){ grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(var(--rd-config-value-min), 1fr); }
+}
 /* 行上的跨页链接不在 88px 的动作列里折行，贴右边线 */
 .d8-tabpanel .rd-config-action .rd-link{ white-space:nowrap; }
 .d8-value-line{ display:inline-flex; flex-wrap:wrap; align-items:center; gap:4px 12px; }

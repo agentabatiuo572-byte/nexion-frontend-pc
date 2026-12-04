@@ -1,5 +1,5 @@
 /**
- * KeyValues 键值列表（CP-41）。名称在左、值在右，字段名弱、值强（VS-54）。
+ * KeyValues 键值列表（CP-41）。名称在左、值紧跟名称（名称列取这一组最长的名称），字段名弱、值强（VS-54、VS-65）。
  *
  * <KeyValues rows={[{ key: "usdt", label: "USDT 储备", explain: "基础可动用储备", value: "1,912,640.35 USDT", mono: true }]} />
  *

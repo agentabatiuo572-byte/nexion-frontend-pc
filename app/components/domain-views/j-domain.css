@@ -461,13 +461,6 @@
 .jdom .sla-card .h .ic.b { background: var(--brand-soft); color: var(--brand); }
 .jdom .sla-card .h .t { font-size: 13.5px; font-weight: 600; color: var(--ink); }
 .jdom .sla-card .h .s { font-size: 11px; color: var(--ink-4); margin-top: 2px; }
-.jdom .sla-kv { display: flex; align-items: center; padding: 8px 0; border-bottom: 1px dashed var(--border); gap: 10px; }
-.jdom .sla-kv:last-child { border-bottom: none; }
-.jdom .sla-kv .k { font-size: 11.5px; color: var(--ink-3); flex: 1; }
-.jdom .sla-kv .v { font-family: var(--mono); font-size: 13px; font-weight: 600; color: var(--ink); white-space: nowrap; }
-.jdom .sla-kv .v.danger { color: var(--danger); }
-.jdom .sla-kv .v.warn { color: var(--warning); }
-.jdom .sla-kv .v.ok { color: var(--success); }
 
 /* 执行追溯历史表 */
 .jdom .exec-card { background: var(--surface); border-radius: var(--r-card); margin-bottom: 16px; overflow: hidden; }

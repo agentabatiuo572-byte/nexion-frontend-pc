@@ -368,15 +368,19 @@ function entryObject(entry: ExceptionEntry) {
   return { main: shortLong(row.txid, "hash"), cell: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip />, full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
 }
 const entryAmount = (row: ExceptionRow) => row.grossAmount ?? row.rawAmount;
-const isObservedReviewEntry = (entry: ExceptionEntry) => rowNetwork(entry.row) === "BEP20"
-  && ((entry.queue === "providerMissing" && entry.row.status === "PROVIDER_MISSING")
-    || (entry.queue === "heldDeposits" && entry.row.status === "MATCHED_PRECISION_HOLD"));
+function observedReviewId(entry: ExceptionEntry): string | undefined {
+  if (rowNetwork(entry.row) !== "BEP20") return undefined;
+  const { row } = entry;
+  const id = entry.queue === "providerMissing" && row.status === "PROVIDER_MISSING" ? String(row.id)
+    : entry.queue === "heldDeposits" && row.status === "MATCHED_PRECISION_HOLD" ? row.observationId : undefined;
+  return isExceptionId(id) ? id : undefined;
+}
 const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries" ? "处理失败" : entry.queue === "pendingDeliveries" ? "等待处理"
   : entry.queue === "unattributed" ? cregisStateText("UNATTRIBUTED_HOLD") : cregisStateText(entry.row.state ?? entry.row.status);
 /** 没有处理入口的类型写去哪解决（DP-42）。 */
 function entryGuide(entry: ExceptionEntry): string {
   if (!entry.counted) return "系统处理中，不用操作。";
-  if (isObservedReviewEntry(entry)) return "请由有收款管理权限的管理员核对这笔入金。";
+  if (observedReviewId(entry)) return "请由有收款管理权限的管理员核对这笔入金。";
   // 一行放得下（抽屉底栏约 35 字），不在末行折出两个字（TL-01）。
   if (entry.queue === "uncertainAddresses") return "这里没有处理入口。新地址核对不过不会分配给用户，补充地址前先处理完。";
   if (entry.queue === "failedDeliveries") return "这里没有处理入口，请把 CID 和这条记录交给技术值班核对。";
@@ -829,8 +833,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   }
   const entryAction = (item: ExceptionEntry, kind: "exception-row" | "exception-drawer"): { label: string; block?: string; note?: string; error?: { title: string; reason: string }; loading?: boolean; run: () => void } | null => {
     if (!canManage) return null;
-    if (kind === "exception-drawer" && isObservedReviewEntry(item)) {
-      const observationId = String(item.row.id);
+    const observationId = kind === "exception-drawer" ? observedReviewId(item) : undefined;
+    if (observationId) {
       const block = readBlock ?? d1PendingObjectReason(reviewProposalPath("BEP20", false, observationId));
       return { label: "人工核对", block, run: () => {
         reviewIntent.current++;
@@ -1308,7 +1312,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         {entryUser && <D1UserBlock row={entryUser} href={userHref(entryUser)} />}
         <Fold inset title="记录" summary={entryObject(entry).main}>
           <KeyValues rows={[
-            { key: "id", label: "编号", value: `#${text(entry.row.id)}` },
+            { key: "id", label: "编号", value: `#${text(entry.row.observationId ?? entry.row.id)}` },
             ...(entry.row.cid != null ? [{ key: "cid", label: "CID", value: <LongValue value={text(entry.row.cid)} kind="whole" label="CID" />, mono: true }] : []),
             ...(entry.row.txid != null ? [{ key: "tx", label: "交易哈希", value: <LongValue value={text(entry.row.txid)} kind="hash" label="交易哈希" />, mono: true }] : []),
             ...(entry.row.logIndex != null ? [{ key: "log", label: "日志序号", value: text(entry.row.logIndex) }] : []),

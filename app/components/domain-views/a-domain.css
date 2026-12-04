@@ -171,9 +171,10 @@
 .a1-page .a1-perm-pages li { display: inline-flex; align-items: center; gap: var(--rd-space-2); min-width: 0; padding: var(--rd-space-1) var(--rd-space-2); border: 1px solid var(--rd-line); border-radius: var(--rd-radius-control); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
 /* 区域大使独立核验权限 */
-.a1-page .a1-amb { display: grid; gap: var(--rd-space-2); margin: 0; padding: var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel); }
-.a1-page .a1-amb dt { display: inline-flex; align-items: center; gap: var(--rd-space-1); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-.a1-page .a1-amb > div { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); }
+/* 名称列取这一组最长的权限名，最宽和配置行同一个上限（--rd-config-name-max，280）；状态紧跟名称成一列（VS-65、亲密性） */
+.a1-page .a1-amb { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max, 280px)) minmax(0, 1fr); gap: var(--rd-space-2) var(--rd-space-3); margin: 0; padding: var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel); }
+.a1-page .a1-amb dt { grid-column: 1 / -1; display: inline-flex; align-items: center; gap: var(--rd-space-1); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
+.a1-page .a1-amb > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; }
 .a1-page .a1-amb dd { margin: 0; }
 .a1-page .a1-amb-name { color: var(--rd-text-2); }
 
@@ -263,8 +264,9 @@
 .a3-page .a3-param-value strong { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-text); }
 .a3-page .a3-param-value span { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .a3-page .a3-param-value[data-empty] strong { color: var(--rd-text-3); }
-.a3-page .a3-meaning { display: grid; gap: var(--rd-space-2); margin: var(--rd-space-3) 0 0; padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-line); }
-.a3-page .a3-meaning > div { display: grid; grid-template-columns: minmax(120px, 160px) minmax(0, 1fr); gap: var(--rd-space-3); align-items: baseline; }
+/* 名称列取这张卡最长的名称，最宽 160，值紧跟名称（VS-65、亲密性） */
+.a3-page .a3-meaning { display: grid; grid-template-columns: fit-content(160px) minmax(0, 1fr); gap: var(--rd-space-2) var(--rd-space-3); margin: var(--rd-space-3) 0 0; padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-line); }
+.a3-page .a3-meaning > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .a3-page .a3-meaning dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .a3-page .a3-meaning dd { margin: 0; color: var(--rd-text); font-variant-numeric: tabular-nums; }
 .a3-page .a3-param-foot { margin: var(--rd-space-3) 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
@@ -503,14 +505,15 @@
 .adom .a4-flow + .a4-note { margin-top: 12px; }
 
 /* 投递积压：三个数在左，按类型的排序条在右 */
-.a4-backlog-sum { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 24px; align-items: start; }
-.a4-backlog-facts { display: grid; gap: 12px; margin: 0; }
-.a4-backlog-facts > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+/* 三个数紧跟名称（名称列取最长的名称，上限同配置行），条形图紧跟这一列，不隔一段空白（VS-65、亲密性） */
+.a4-backlog-sum { display: grid; grid-template-columns: fit-content(260px) minmax(0, 1fr); gap: var(--rd-space-6); align-items: start; }
+.a4-backlog-facts { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max, 280px)) minmax(0, 1fr); gap: var(--rd-space-3); margin: 0; }
+.a4-backlog-facts > div { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
 .a4-backlog-facts dt { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .a4-backlog-facts dd { margin: 0; color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .a4-backlog-facts b { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .a4-backlog-bars { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-@container adom (max-width: 860px) { .a4-backlog-sum { grid-template-columns: minmax(0, 1fr); } .a4-backlog-facts { max-width: 320px; } }
+@container adom (max-width: 860px) { .a4-backlog-sum { grid-template-columns: minmax(0, 1fr); } }
 .a4-backlog-table { table-layout: fixed; }
 .a4-backlog-table th:nth-child(1) { width: 26%; }
 .a4-backlog-table th:nth-child(2) { width: 112px; }  /* 用户编号 U+8 位 */

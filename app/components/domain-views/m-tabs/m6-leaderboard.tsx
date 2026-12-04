@@ -272,11 +272,11 @@ export function M6Leaderboard() {
     <div ref={containerRef} className="m6-body">
       <PageHeader pageId="M6" title="业绩榜" summary="看客服团队这个月谁做得好、我排第几。"
         actions={<>
+          <Button icon={<RefreshCw size={14} aria-hidden />} disabled={!allowed} onClick={reload}>刷新</Button>
           {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
             <Button disabledReason={exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>
           </>}
-          <Button icon={<RefreshCw size={14} aria-hidden />} disabled={!allowed} onClick={reload}>刷新</Button>
         </>}
         meta={data ? <>数据截至 <ListTime value={data.asOf} />（{businessZone().label}）· 每 10 分钟发布一次</> : undefined} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
