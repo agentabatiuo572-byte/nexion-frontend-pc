@@ -72,7 +72,7 @@ export function E6PhoneDevices({ctx}:{ctx:EViewCtx}) {
     if (result.pendingDeactivate) ctx.toast(`已申请，任务结算后停用。${result.readbackFailed ? "最新手机列表暂时读不到，请重试读取。" : ""}`, result.readbackFailed ? "warn" : undefined);
     else if (result.readbackFailed) ctx.toast("原操作已执行，最新手机列表暂时读不到，请重试读取。", "warn");
     else if (result.changedCount !== undefined && (action === "pause" || action === "resume")) ctx.toast(`${action === "pause" ? "已暂停" : "已恢复"} ${result.changedCount} 台设备`);
-    else ctx.toast("原操作已执行，已重新读取手机列表。");
+    else ctx.toast("原操作已执行，已刷新手机列表。");
   };
   const scope=confirm?(confirm.action==="pause"||confirm.action==="resume"?`user:${confirm.device.userId}`:phoneScope(confirm.device)):"";
   const consequence=confirm?.action==="activate"?"激活后占用一个设备名额；每人最多 6 台，包含手机。":confirm?.action==="force"?"手机激活后占用一个名额；每人最多 6 台，包含手机。":confirm?.action==="deactivate"?"停用后不接新任务、不占名额，不退款；要再用可以申请强制激活。":confirm?.action==="unbind"?"手机不再归这位用户，后台不能再恢复；不退款，购入时间不变，解绑后没有收益。":confirm?.action==="pause"?"将暂停该用户全部设备（含手机）。停跑期间不计收益、不补发。":"只恢复运营手动暂停的设备；退款、注销、换机、离线、电量低等系统暂停保持不变。停跑期间收益不补发。";

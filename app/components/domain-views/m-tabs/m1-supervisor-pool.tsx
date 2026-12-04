@@ -121,7 +121,7 @@ export function PoolRouteModal({ item, groups, onClose, onDone }: { item: Suppor
 function errorText(error: unknown, reading = false): string {
   if (reading) {
     const status = error instanceof Error && "status" in error ? Number(error.status) : 0;
-    return status === 401 ? "登录已失效，请重新登录后读取待分配资料。" : status === 403 ? "当前账号无权读取待分配资料，请核对获准范围。" : "待分配资料读取失败，请重新读取。";
+    return status === 401 ? "登录已失效，请重新登录后读取待分配资料。" : status === 403 ? "当前账号无权读取待分配资料，请核对获准范围。" : "待分配资料读取失败，请重试。";
   }
   if (error instanceof Error && "backendMessage" in error && typeof error.backendMessage === "string" && ADMIN_ERROR_MESSAGES[error.backendMessage]) return displayAdminError(error);
   if (isIndeterminateSupportError(error)) return "分配结果未知，请查询原操作。";

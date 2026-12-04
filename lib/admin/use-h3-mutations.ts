@@ -194,7 +194,7 @@ export function useH3Mutations(
         const fact = factOf(record);
         if (fact === "superseded") continue;
         if (fact === "unreadable") {
-          const error = new Error("审批单已批准，当前值没读到，请重新读取。");
+          const error = new Error("审批单已批准，当前值没读到，请刷新。");
           queryErrors.fail(record.commandKey, error);
           if (!refresh) throw error;
         } else if (h3Recovery.settleAcknowledged(record)) {
@@ -235,7 +235,7 @@ export function useH3Mutations(
         await settled();
         return { conclusion: "unknown" };
       });
-      if (!refresh) toast("已重新读取；当前值不能证明原操作是否执行，记录继续保留，请到操作记录与审批核对。");
+      if (!refresh) toast("已刷新；当前值不能证明原操作是否执行，记录继续保留，请到操作记录与审批核对。");
       return undefined;
     }
     // Keep known ticket status while a fresh query is in flight.

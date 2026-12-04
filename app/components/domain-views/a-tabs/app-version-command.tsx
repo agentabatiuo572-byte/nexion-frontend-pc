@@ -316,9 +316,9 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   const feedback = <>
     {error && <Notice tone="danger" title={error}>{uncertain ? pending?.replayRejection
       ? "按原操作重试已被拒绝。请先核实原操作的结果。"
-      : `尚未确认结果。${canRetry ? APP_VERSION_RETRY_EXPLAIN : ""}重新读取记录只刷新当前版本记录。`
-      : conflict ? "请重新读取记录，核对当前状态和权限。" : undefined}</Notice>}
-    {(!error || packageDecision) && review !== undefined && <Notice tone="warn" title="已重新读取记录" actionBelow={!!packageDecision}
+      : `尚未确认结果。${canRetry ? APP_VERSION_RETRY_EXPLAIN : ""}「刷新记录」只更新当前版本记录。`
+      : conflict ? "请刷新记录，核对当前状态和权限。" : undefined}</Notice>}
+    {(!error || packageDecision) && review !== undefined && <Notice tone="warn" title="已刷新记录" actionBelow={!!packageDecision}
       action={packageDecision && <>
         <Button size="sm" disabled={busy} onClick={keepPackageDraft}>保留整包改动</Button>
         <Button size="sm" disabled={busy} onClick={discardPackageDraft}>放弃这些字段</Button>
@@ -329,7 +329,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
     </Notice>}
   </>;
   const footer = <>
-    <Button onClick={conflict ? () => void rereadConflict() : close} disabled={busy}>{uncertain || conflict ? "重新读取记录" : "取消"}</Button>
+    <Button onClick={conflict ? () => void rereadConflict() : close} disabled={busy}>{uncertain || conflict ? "刷新记录" : "取消"}</Button>
     {!conflict && (!uncertain || canRetry) && <Button variant="primary" loading={busy} disabledReason={uncertain ? replayReadBlock : newActionBlocked}
       onClick={() => void send()}>{uncertain ? "按原操作重试" : saving ? "保存草稿" : action === "publish" ? (publishingWithPush ? "确认发布并推送" : "确认发布") : action === "restore" ? "提交恢复审批" : actionNames[action]}</Button>}
   </>;

@@ -291,7 +291,7 @@ export function AppVersionManager() {
         tag: <StatusTag tone={busy ? "progress" : "warn"}>{busy ? "提交中" : "结果待确认"}</StatusTag>,
         line: `${targetSummary}。${busy ? "正在提交…" : pending.replayRejection ? "按原操作重试已被拒绝。请先核实原操作的结果。"
           : canRetry ? replayReadBlock ?? APP_VERSION_RETRY_EXPLAIN : "当前无法重试，请核实原操作的结果。"}`,
-        actions: <><Button size="sm" loading={loading} disabled={busy} onClick={refresh}>重新读取记录</Button>
+        actions: <><Button size="sm" loading={loading} disabled={busy} onClick={refresh}>刷新记录</Button>
           {canRetry && <Button size="sm" loading={busy} disabledReason={replayReadBlock} onClick={() => void retry(pending)}>按原操作重试</Button>}
           {pending.replayRejection && <Button size="sm" onClick={() => setReleasing(pending)}>核实后解除</Button>}</>,
         detail: <Facts>

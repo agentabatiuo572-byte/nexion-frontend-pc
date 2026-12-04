@@ -253,7 +253,7 @@ export function exportDownloadMessage(kind: Exclude<ExportDownload["kind"], "dow
     case "forbidden": return "你现在没有这份文件的下载权限。";
     case "masking-conflict": return "文件模式和申请不符，不能下载";
     case "retry": return "可重新获取同一份文件的下载链接。";
-    case "unconfirmed": return "暂时无法确认文件状态，请重新读取导出记录。";
+    case "unconfirmed": return "暂时无法确认文件状态，请刷新导出记录。";
   }
 }
 

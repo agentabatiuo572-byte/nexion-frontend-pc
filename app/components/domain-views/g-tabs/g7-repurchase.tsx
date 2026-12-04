@@ -652,7 +652,7 @@ function G7RepurchasePage() {
           || !auth.isAuthenticated || auth.logoutPending || auth.session?.adminId !== session?.adminId
           || !auth.session?.authorities.includes(gParamAuthority("G7", param.key)))) {
           openActionConfirm(null);
-          setError("当前锁定计划参数暂不能修改，请重新读取当前状态后操作。");
+          setError("当前锁定计划参数暂不能修改，请刷新当前状态后操作。");
           return;
         }
         if (!savedDirect && !saved && (value === undefined || value === null || String(value).trim() === "")) return;
@@ -826,7 +826,7 @@ function G7RepurchasePage() {
       {error && error !== overviewError && !mc && !Object.values(lockedParams).some(lock => lock.message === error) && !coveredErrors.current.has(error) && !/^(提交结果未知|结果未知，可能已经提交)/.test(error) && <Notice tone="warn" title="操作提示">{error}</Notice>}
       {overviewError && <Notice tone="warn" title="概览读取失败"
         action={<Button size="sm" disabled={loading || recoverBusy || busy} onClick={() => void reloadOverview()}>重试</Button>}>
-        <p>{overviewError} 下面是 {businessStamp(overviewSnapshot.readAt)}（{businessZone().label}）读到的数据，重新读取成功前暂不能修改。</p>
+        <p>{overviewError} 下面是 {businessStamp(overviewSnapshot.readAt)}（{businessZone().label}）读到的数据，刷新成功前暂不能修改。</p>
       </Notice>}
       {conclusion}
       {recoveryNotice()}

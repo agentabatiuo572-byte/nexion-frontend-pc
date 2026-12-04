@@ -623,7 +623,7 @@ export async function previewH4EventReward(eventId: string, value: string, expec
   if (!result || typeof result.approvalRequired !== "boolean" || typeof result.current !== "string" || typeof result.proposed !== "string"
     || (result.currentReward != null && !isH4EventRewardAmount(result.currentReward))
     || (result.proposedReward !== undefined && !isH4EventRewardAmount(result.proposedReward)))
-    throw new Error("活动奖励预览不完整，本次未提交；请重新读取活动后核对。");
+    throw new Error("活动奖励预览不完整，本次未提交；请刷新活动后核对。");
   return result;
 }
 

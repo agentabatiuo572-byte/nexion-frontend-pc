@@ -12,7 +12,7 @@ export type RecoveryStateSource<T extends PendingMutationRecord> = {
 };
 
 export type FQueryLine = { text: string; tone?: "warn" };
-/** 等级说明「重新读取核对」四项都相符（保存次数正好多一次、版本、状态、各语言内容），但这个标签页里的原记录没清掉：仍锁着，不说已保存（OP-93、OP-95 丙档）。 */
+/** 等级说明「刷新核对」四项都相符（保存次数正好多一次、版本、状态、各语言内容），但这个标签页里的原记录没清掉：仍锁着，不说已保存（OP-93、OP-95 丙档）。 */
 export const F1_RANK_HOW_MATCHED_PENDING_TEXT = "版本、状态、各语言内容都和原提交相同，保存次数也正好多一次；但这个浏览器标签页里的原记录没清掉，仍锁着。请到「操作记录与审批」核对原操作。";
 
 /**

@@ -521,7 +521,7 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
             {ended(row) || row.enabled ? <span className="h4-dim">—</span> : readiness.ready
               ? <span className="h4l-ready"><CircleCheck size={14} aria-hidden />就绪，可以开启</span>
               : <span className="h4l-lack" title={lack.join("、")}><CircleAlert size={14} aria-hidden />缺 <b className="h4-num">{lack.length || 1}</b> 项：{lack.slice(0, 2).join("、") || "参与条件与奖励配置"}{lack.length > 2 ? " 等" : ""}</span>}
-            <Button size="sm" icon={<Settings2 size={13} aria-hidden />} disabledReason={!supported ? "这类玩法已停用" : saving ? "正在保存" : selected ? "先关掉正在改的配置" : undefined} onClick={event => { const button = event.currentTarget; leave.attempt(() => { focus.from(button); choose(row); }); }}>配置</Button>
+            <Button size="sm" icon={<Settings2 size={13} aria-hidden />} disabledReason={!supported ? "这类玩法已停用" : saving ? "正在保存" : selected ? "先关掉正在改的配置" : undefined} onClick={event => { const button = event.currentTarget; leave.attempt(() => { focus.from(button); choose(row); }); }}>{canWrite ? "配置" : "查看"}</Button>
           </footer>
         </article>;
       })}</div>}
@@ -530,7 +530,7 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
     {!loading && <p className="h4l-note">时间为北京时间</p>}
     <Drawer open={!!editor} onClose={dirty ? leave.askClose : close} keepOnControls={dirty} busy={saving} title={selected ? `${EVENT_KIND_LABELS[selected.kind] ?? "其他活动"}${/[A-Za-z0-9]$/.test(EVENT_KIND_LABELS[selected.kind] ?? "") ? " " : ""}的配置` : "玩法配置"} sub={selected && <span aria-hidden="true">&nbsp;</span>} icon={Sparkles} tone="role-4"
       explain="先保存完整配置，再开启活动。没保存的改动，关闭时会先问。"
-      footer={<Decision note={!canWrite ? "没有修改玩法的权限" : undefined} others={<Button disabled={saving} onClick={leave.askClose}>取消</Button>} primary={<Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button>} />}>
+      footer={<Decision others={<Button disabled={saving} onClick={leave.askClose}>取消</Button>} primary={canWrite ? <Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button> : undefined} />}>
       {editor}
     </Drawer>
   </Panel>;

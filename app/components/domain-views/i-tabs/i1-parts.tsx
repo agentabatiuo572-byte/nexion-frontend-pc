@@ -8,7 +8,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { FilePen, FlaskConical, MapPin, Plus, Trash2, Trophy } from "lucide-react";
-import { Button, Cell, Decision, Drawer, Explain, Fact, Facts, Field, IconButton, Input, Modal, MoreMenu, Notice, NumberInput, Panel, RatioBar, ScaleBar, Segments, Select, StatusTag, Table, Td, Textarea, Th, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { Button, Cell, Decision, Drawer, Explain, Fact, Facts, Field, IconButton, Input, MoreMenu, Notice, NumberInput, Panel, RatioBar, ScaleBar, Segments, Select, StatusTag, Table, Td, Textarea, Th, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { LeaveDialog } from "./i5-writes";
 import { englishCopyHint, isEnglishCopy, mapSingleContentText } from "@/lib/admin/content-language-rules";
@@ -678,14 +678,8 @@ export function ExperimentDrawer({ copies, versionText, onClose, onSubmit }: {
           </Field>
         </div>
       </Drawer>
-      {leaving && (
-        <Modal title="放弃没保存的实验？" icon={FlaskConical} onClose={() => setLeaving(false)} footer={<>
-          <Button onClick={() => setLeaving(false)}>继续编辑</Button>
-          <Button variant="primary" onClick={onClose}>放弃</Button>
-        </>}>
-          <p>关掉后，这次选的版本和分流不会保留。</p>
-        </Modal>
-      )}
+      {/* 关抽屉：和离开同一个框，只问放弃还是继续（OP-29、CP-69）。 */}
+      <LeaveDialog guard={{ asking: leaving, stay: () => setLeaving(false), discard: onClose, startSave: () => () => {} }} />
     </>
   );
 }

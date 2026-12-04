@@ -620,7 +620,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     <Explain label="三个切换各管哪几块" content={<>
       <p>报表周期：管本期收入和本期提现，和上一期比。</p>
       <p>注册业务月：只管本期提现，只算这个月注册的用户；清空就是全部用户。</p>
-      <p>到期窗口（下面「接下来要付多少」里）：只换按类别的到期金额，不重新读取。</p>
+      <p>到期窗口（下面「接下来要付多少」里）：只换按类别的到期金额，不重新查询。</p>
       <p>储备、应付款、兑付覆盖率和到期都是读取那一刻的数，不随这三个切换变；导出的汇总也一样。</p>
     </>} />
   );
@@ -908,7 +908,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
             <Segments<"7d" | "30d"> label="到期窗口" value={matWin}
               items={[{ value: "7d", label: "未来 7 天" }, { value: "30d", label: "未来 30 天" }]}
               onChange={(next) => { setMatWin(next); ctx.toast(`到期窗口已切换为${next === "7d" ? "未来 7 天" : "未来 30 天"}`, "info"); }} />
-            <span className="rd-toolbar-note l3-toolbar-end">只换这一块，不重新读取</span>
+            <span className="rd-toolbar-note l3-toolbar-end">只换这一块，不重新查询</span>
           </div>
           <p className="l3-due-total"><span>{matWin === "7d" ? "未来 7 天" : "未来 30 天"}合计</span><b data-empty={shownDueTotal === 0 ? "" : undefined}>{amountText(shownDueTotal, dueDigits)}<small>USDT</small></b></p>
           {shownDueTotal === 0

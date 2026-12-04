@@ -416,7 +416,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           <Fact k="范围">{complete ? scopeText(ctx.l2Query ?? {}) : "全部数据，不带筛选"}</Fact>
           <Fact k="文件内容">{complete
             ? <>四步的人数和转化率，加最近 6 个注册周的第 1、7、14、30、60 天留存<Explain label="导出哪些不导出哪些" content={<><p>不导出：按注册月分组、试用、渠道 × 语言、留存曲线；和页面上选的哪一步、看第几天无关。</p><p>样本过小的格子留空并标「样本过小」，还没到的天数留空，缺少日活采集的天数标「未采集」。</p><p>导出时按当时的最新事件重新计算，可能和页面上的数稍有不同。</p></>} /></>
-            : <>四项各自的累计人数，一项一行<Explain label="导出的说明" content="导出时按当时的数据重新读取；如果那时详细数据已经可用，会导出完整的转化与留存。" /></>}</Fact>
+            : <>四项各自的累计人数，一项一行<Explain label="导出的说明" content="导出时重新查询当时的数据；如果那时详细数据已经可用，会导出完整的转化与留存。" /></>}</Fact>
           <Fact k="文件格式">CSV</Fact>
           <Fact k="去哪下载">「{exportPageName}」</Fact>
         </Facts>
@@ -784,7 +784,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
             }} />
           ))}
         </div>
-        <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "改分组只换显示，改天数会重新读取"}</span>
+        <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "改分组只换显示，改天数会重新查询"}</span>
       </div>
       <div className="rd-split" data-detail="">
         <Panel title={`按注册${cohortKind}的留存`} icon={CalendarRange} tone="role-3" sub={`最近 ${COHORTS.length} 个注册${cohortKind} · ${scope}`}
@@ -824,7 +824,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         <Segments<"cvr" | "ret" | "trial"> label="看哪项指标" value={metric}
           items={(["cvr", "ret", "trial"] as const).map((value) => ({ value, label: METRIC_NAME[value] }))}
           onChange={(value) => { if (!queryLoading) void loadCrossMetric(value); }} />
-        <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "换指标会重新读取 · 行列固定，不能排序"}</span>
+        <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "换指标会重新查询 · 行列固定，不能排序"}</span>
       </div>
       <Panel title={`各渠道、语言的${METRIC_NAME[metric]}`} icon={Languages} tone="role-3" sub={`按注册时的渠道、阶段和语言 · ${scope}`}
         explain={<>

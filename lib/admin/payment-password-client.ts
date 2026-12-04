@@ -52,7 +52,7 @@ export async function submitPaymentPolicy(owner: number, values: PaymentPolicyVa
   if (pendingPaymentPolicy(owner)) throw new Error("请先查询上一笔调整结果。");
   if (!oldValues) {
     const policy = await fetchPaymentPolicy();
-    if (policy.version !== expectedVersion) throw new Error("规则已变化，请重新读取后核对。");
+    if (policy.version !== expectedVersion) throw new Error("规则已变化，请刷新后核对。");
     oldValues = policy.values;
   }
   const original = { values: { ...values }, expectedVersion, reason, confirmed: true as const };

@@ -261,11 +261,11 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
     </div>
     {success && <Notice tone="ok">{success}</Notice>}
     {conflictDraft.current && !confirmOpen ? <Notice tone="warn" title="别人刚保存过这组配置，你的修改没有保存"
-      action={<Button size="sm" loading={loading} disabled={saving} onClick={() => void refresh()}>重新读取</Button>}>
+      action={<Button size="sm" loading={loading} disabled={saving} onClick={() => void refresh()}>刷新</Button>}>
       {readReady && baseline
         ? <>已读到最新版本 v{baseline.version}，你填的都还在。{conflictRows.length ? `和最新值不同的${conflictRows.length === 1 ? `是「${conflictRows[0].label}」` : `有 ${conflictRows.length} 处`}（左边最新、右边你的），核对后点上方「保存…」重新提交：` : "你填的和最新值一样，不用再保存。"}{conflictRows.length > 0 && <div className="a3-conflict-diff"><DiffList rows={conflictRows} /></div>}</>
         : loading ? "正在加载最新值，你填的都还在。"
-          : <>最新值没读到，你填的都还在；先重新读取再核对。{error?.includes("；") ? <span className="rd-note"> {error.split("；").slice(1).join("；")}</span> : null}</>}
+          : <>最新值没读到，你填的都还在；先刷新再核对。{error?.includes("；") ? <span className="rd-note"> {error.split("；").slice(1).join("；")}</span> : null}</>}
     </Notice>
       : error && !confirmOpen && <Notice tone="danger" title={original ? undefined : "没有保存"}>{error}</Notice>}
 

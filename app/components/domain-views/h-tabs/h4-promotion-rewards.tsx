@@ -69,7 +69,7 @@ function RewardDetail({ id, can, onClose, onChanged }: {
     const losses = r ? Object.entries(r.platformLoss) : [];
     // 已追回、未追回按原奖励的资产写单位：设备按台。
     const rewardUnit = r ? r.reward.type === 'DEVICE' ? '台' : r.reward.type === 'DISCOUNT_USDT' ? 'USDT' : nexGridBrandText(r.reward.type) : undefined;
-    return <Dialog drawer title="原奖励承诺与发放凭证" sub={r ? <Tag value={r.state}/> : undefined} onClose={onClose} footer={r ? <div className="h4-row">
+    return <Dialog drawer icon={Gift} title="原奖励承诺与发放凭证" sub={r ? <Tag value={r.state}/> : undefined} onClose={onClose} footer={r ? <div className="h4-row">
         {can('growth_promotion_reward_retry') && <RdButton disabledReason={r.state !== 'RETRYABLE_FAILED' ? '只有可重试失败的奖励能重试' : r.refundHold ? '售后挂起中，不能再次发放' : row.loading || !!row.error ? '奖励详情还没读到' : undefined} onClick={() => setAction('retry')}>重试原奖励项</RdButton>}
         {can('growth_promotion_reward_reconcile') && <RdButton disabledReason={!['PENDING','READY','PROCESSING','RETRYABLE_FAILED','OUTCOME_UNKNOWN','ISSUED'].includes(r.state) ? '这个状态不需要核查' : row.loading || !!row.error ? '奖励详情还没读到' : undefined} onClick={() => setAction('reconcile')}>核查原结果</RdButton>}
         {can('growth_promotion_reward_resolve') && <RdButton disabledReason={r.state !== 'MANUAL_REVIEW' ? '只有人工审阅中的奖励能审阅' : row.loading || !!row.error ? '奖励详情还没读到' : undefined} onClick={() => setAction('resolve')}>异常审阅</RdButton>}

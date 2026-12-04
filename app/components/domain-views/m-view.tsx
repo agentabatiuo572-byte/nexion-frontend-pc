@@ -500,7 +500,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
           ? "当前登录身份未读取或已变化，暂不能执行此操作。请刷新页面重新登录后再操作。"
           : !superOperator && !session?.authorities?.includes("service_m3_write")
             ? "当前账号没有专属会话操作权限，暂不能执行此操作。请联系管理员核对账号权限。"
-            : "当前坐席资料未成功读取，暂不能执行此操作。请刷新页面重新读取；仍失败时请联系管理员核对坐席配置。", "blocked");
+            : "当前坐席资料未成功读取，暂不能执行此操作。请刷新页面；仍失败时请联系管理员核对坐席配置。", "blocked");
       }
       if (m3Annotation && !superOperator && !session?.authorities?.includes("service_m3_write")) return reportFailure(displayAdminError("ADMIN_PERMISSION_DENIED"), "blocked");
       const fingerprint = `${key}\u0000${value}\u0000${meta?.reason?.trim() ?? ""}`;
@@ -855,7 +855,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const m3Banner = tab === "M3" && (mError || permissionUnknown || reconnectExhausted || m3NoticeText) ? <>
     {m3NoticeText && <Notice tone={shownScopeNotice ? "danger" : operationNotice?.tone ?? "danger"} action={<Button size="sm" onClick={dismissM3Notice}>知道了</Button>}>{m3NoticeText}</Notice>}
     {mError && <Notice tone="danger" action={<Button size="sm" onClick={() => void reloadMContent()}>重试</Button>}>客服中心暂时无法同步数据,请稍后重试。</Notice>}
-    {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void reloadMContent()}>重试核对</Button>}>当前账号的客服查看范围未读取，对客操作和管理入口已暂停。请刷新页面重新读取登录权限。</Notice>}
+    {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void reloadMContent()}>重试核对</Button>}>当前账号的客服查看范围未读取，对客操作和管理入口已暂停。请刷新页面，更新登录权限。</Notice>}
     {reconnectExhausted && <Notice tone="danger" action={<Button size="sm" onClick={retryConversationStream}>重新连接</Button>}>会话更新已暂停，当前信息可能不是最新状态。请点击“重新连接”或刷新页面。</Notice>}
   </> : null;
 

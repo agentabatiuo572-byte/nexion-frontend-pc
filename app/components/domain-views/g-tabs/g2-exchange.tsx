@@ -682,7 +682,7 @@ function G2ExchangePage() {
         const saved = mc.getPendingReason?.() !== undefined;
         if (confirmationRecovery.current?.request === mc && confirmationRecovery.current.saved && !saved) {
           openActionConfirm(null);
-          throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+          throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
         }
         const view = latest.current;
         if (!saved && (view.loading || view.readFailed || view.rereadPending)) {
@@ -808,7 +808,7 @@ function G2ExchangePage() {
       run: async (reason, value) => {
         const savedDirect = pendingG2ExchangeCommand(batchAdminId, `/exchange/params/${cap.key}`);
         if (originalDirect || savedDirect) {
-          if (!savedDirect) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+          if (!savedDirect) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
           if (g2ExchangeCommandExpired(savedDirect)) { await readOriginalCommand(savedDirect); return; }
           try {
             await mutate(`param:${cap.key}`, async () => await retryG2ExchangeCommand(batchAdminId, savedDirect.commandKey) as G2Overview, `${operatorCopyText(cap.name)}已立即生效`, true);
@@ -820,7 +820,7 @@ function G2ExchangePage() {
           return;
         }
         const saved = paramApproval.record(cap.key);
-        if (original && !saved) { openActionConfirm(null); throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。"); }
+        if (original && !saved) { openActionConfirm(null); throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。"); }
         const view = latest.current;
         const currentCap = view.overview?.caps.find(row => row.key === cap.key);
         const auth = useAdminAuth.getState();
@@ -830,7 +830,7 @@ function G2ExchangePage() {
           || !auth.isAuthenticated || auth.logoutPending || auth.session?.adminId !== session?.adminId
           || !auth.session?.authorities.includes(capAuthority(cap.key)))) {
           openActionConfirm(null);
-          setError("当前兑换参数暂不能修改，请重新读取当前状态后操作。");
+          setError("当前兑换参数暂不能修改，请刷新当前状态后操作。");
           return;
         }
         const nextValue = saved ? undefined : normalizeCapSubmitValue(currentCap!, value);
@@ -902,14 +902,14 @@ function G2ExchangePage() {
       run: async (reason, _value, businessValue) => {
         const saved = pendingG2ExchangeCommand(batchAdminId, "/exchange/swap");
         if (original || saved) {
-          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
           if (g2ExchangeCommandExpired(saved)) { await readOriginalCommand(saved); return; }
           try { await mutate("swap:pause", async () => await retryG2ExchangeCommand(batchAdminId, saved.commandKey) as G2Overview, "兑换已紧急暂停", true); }
           catch (error) { await reload(true); if (!pendingG2ExchangeCommand(batchAdminId, saved.path)) openActionConfirm(null); throw error; }
           return;
         }
         if (!latest.current.overview || latest.current.j1ExecutionBlocked || latest.current.loading || latest.current.readFailed || latest.current.rereadPending || latest.current.busyKey) {
-          throw new Error("当前兑换参数暂不能修改，请重新读取当前状态后操作。");
+          throw new Error("当前兑换参数暂不能修改，请刷新当前状态后操作。");
         }
         const countries = (businessValue?.geoBlock ?? "").split(",").map((value) => value.trim()).filter(Boolean);
         await mutate("swap:pause", () => updateG2ExchangeSwapStatus(false, reason, OPERATOR(), {
@@ -949,7 +949,7 @@ function G2ExchangePage() {
       run: async (reason) => {
         const saved = pendingG2ExchangeCommand(batchAdminId, path);
         if (original || saved) {
-          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
           if (g2ExchangeCommandExpired(saved)) { await readOriginalCommand(saved); return; }
           try { await mutate(`cancel:${order.exchangeNo}`, async () => await retryG2ExchangeCommand(batchAdminId, saved.commandKey) as G2Overview, "已取消", true); }
           catch (error) { await reload(true); if (!pendingG2ExchangeCommand(batchAdminId, path)) openActionConfirm(null); throw error; }
@@ -957,7 +957,7 @@ function G2ExchangePage() {
         }
         const view = latest.current;
         if (view.loading || view.readFailed || view.rereadPending || view.busyKey || !view.overview?.queue.some(row => row.exchangeNo === order.exchangeNo && row.status === "QUEUED")) {
-          throw new Error("当前兑换参数暂不能修改，请重新读取当前状态后操作。");
+          throw new Error("当前兑换参数暂不能修改，请刷新当前状态后操作。");
         }
         await mutate(`cancel:${order.exchangeNo}`, () => cancelG2ExchangeQueueOrder(order.exchangeNo, reason, OPERATOR(), order), "已取消");
       },
@@ -1018,7 +1018,7 @@ function G2ExchangePage() {
       run: async (reason, value) => {
         const saved = pendingG2ExchangeCommand(batchAdminId, path);
         if (original || saved) {
-          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
           if (g2ExchangeCommandExpired(saved)) { await readOriginalCommand(saved); return; }
           try { await mutate(`param:${key}`, async () => await retryG2ExchangeCommand(batchAdminId, saved.commandKey) as G2Overview, `${name}已保存`, true); }
           catch (error) { await reload(true); if (!pendingG2ExchangeCommand(batchAdminId, path)) openActionConfirm(null); throw error; }
@@ -1026,7 +1026,7 @@ function G2ExchangePage() {
         }
         const view = latest.current;
         if (!view.overview?.queueEstimate || view.loading || view.readFailed || view.rereadPending || view.busyKey || !value) {
-          throw new Error("当前兑换参数暂不能修改，请重新读取当前状态后操作。");
+          throw new Error("当前兑换参数暂不能修改，请刷新当前状态后操作。");
         }
         await mutate(`param:${key}`, () => updateG2ExchangeParam(key, value, reason, OPERATOR(), cap), `${name}已保存`);
       },
@@ -1070,7 +1070,7 @@ function G2ExchangePage() {
       run: async (reason) => {
         const saved = pendingG2ExchangeCommand(batchAdminId, path);
         if (original || saved) {
-          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后重新读取页面。");
+          if (!saved) throw new Error("原操作记录已结束，请关闭弹窗后刷新页面。");
           if (g2ExchangeCommandExpired(saved)) { await readOriginalCommand(saved); return; }
           try { await mutate(`param:${key}`, async () => await retryG2ExchangeCommand(batchAdminId, saved.commandKey) as G2Overview, `${name}已清空`, true); }
           catch (error) { await reload(true); if (!pendingG2ExchangeCommand(batchAdminId, path)) openActionConfirm(null); throw error; }
@@ -1078,7 +1078,7 @@ function G2ExchangePage() {
         }
         const view = latest.current;
         if (!view.overview?.queueEstimate || view.loading || view.readFailed || view.rereadPending || view.busyKey) {
-          throw new Error("当前兑换参数暂不能修改，请重新读取当前状态后操作。");
+          throw new Error("当前兑换参数暂不能修改，请刷新当前状态后操作。");
         }
         await mutate(`param:${key}`, () => updateG2ExchangeParam(key, "", reason, OPERATOR(), cap), `${name}已清空`);
       },

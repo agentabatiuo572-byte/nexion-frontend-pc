@@ -41,7 +41,7 @@ export function E6ConfirmModal({ scope, amplificationBasis, onRecovered, onBack,
   const rejected = !!record && m.rejected.includes(record.commandKey);
   const refusalMessage = refusal?.message ?? refused;
   const blockedReason = props.blockedReason ?? (rejected ? "按原操作重试被明确拒绝，请关闭窗口，核对后解除这条记录。"
-    : refusalMessage ? <span className="rd-toolbar"><span>{refusalMessage}</span><Button size="sm" icon={<RotateCcw size={14} aria-hidden />} loading={refusal?.reading} onClick={refusal?.retryRead ?? (() => { setRefused(undefined); onBack?.(); })}>{refusal?.retryRead ? "重新读取" : "返回修改"}</Button></span> : undefined);
+    : refusalMessage ? <span className="rd-toolbar"><span>{refusalMessage}</span><Button size="sm" icon={<RotateCcw size={14} aria-hidden />} loading={refusal?.reading} onClick={refusal?.retryRead ?? (() => { setRefused(undefined); onBack?.(); })}>{refusal?.retryRead ? "重试" : "返回修改"}</Button></span> : undefined);
   const facts = (value?: string) => {
     const direction = props.edit?.amplifiesWhen;
     const decimalDirection = compareEditDecimals(value ?? "", props.edit?.current ?? "");

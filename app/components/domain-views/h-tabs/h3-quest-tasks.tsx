@@ -120,7 +120,7 @@ const immediate = <StatusTag tone="progress" filled>立即生效</StatusTag>;
 
 function recoveryStatusText(record: H3PendingCommand, expired: boolean, rejected?: string) {
   const status = record.ticketStatus ?? record.ticket?.status;
-  if (status === "approved") return "审批单已批准，请重新读取当前值。";
+  if (status === "approved") return "审批单已批准，请刷新当前值。";
   if (status === "pending") return "原申请待审批，点「查询原操作」看状态。";
   if (record.acknowledged) return "审批单已经建了，点「查询原操作」看状态。";
   if (rejected) return expired ? `${RETRY_EXPIRED_TEXT} ${RETRY_REJECTED_NEXT}` : RETRY_REJECTED_NEXT;
@@ -155,7 +155,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     const ticketStatus = record.ticketStatus ?? record.ticket?.status;
     const queryOnly = !!(record.acknowledged || ticketStatus);
     return { state, expiresAt: state.expiresAt, blockedReason: mutations.retryBlocked(record),
-      queryOnly, queryLabel: ticketStatus === "approved" ? "重新读取" : undefined,
+      queryOnly, queryLabel: ticketStatus === "approved" ? "刷新" : undefined,
       statusText: recoveryStatusText(record, state.expired, state.replayRejection),
       subscribe: mutations.recovery.subscribe, getRevision: mutations.recovery.getRevision,
       query: async () => {
@@ -1160,7 +1160,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
       submittedAt: original.createdAt,
       tag: approved ? <StatusTag tone="ok">已批准</StatusTag> : pending ? pendingTag(original.store === "region" ? REGION_APPROVER : undefined) : original.acknowledged ? acknowledgedTag()
         : rejected ? rejectedTag() : isRetryExpired(original) ? expiredTag() : unknownTag(approval ? "approval" : "direct"),
-      actions: <><Button size="sm" disabled={approved && (refreshing || mutations.approvedReading(original.commandKey))} onClick={() => void mutations.query(original).catch(cause => toast(displayAdminError(cause)))}>{approved ? "重新读取" : "查询原操作"}</Button>
+      actions: <><Button size="sm" disabled={approved && (refreshing || mutations.approvedReading(original.commandKey))} onClick={() => void mutations.query(original).catch(cause => toast(displayAdminError(cause)))}>{approved ? "刷新" : "查询原操作"}</Button>
         {!original.ticket && !original.acknowledged && !isRetryExpired(original) && !releasable(original)
           && <Button size="sm" disabledReason={mutations.retryBlocked(original)} onClick={() => openRecovery(original)}>按原操作重试</Button>}
         {rejected && <VerifiedReleaseButton disabled={!!state.busy} onClick={() => release.ask({ operation: original.change.action, target: changeOf(original.change), targetLabel: "改动",

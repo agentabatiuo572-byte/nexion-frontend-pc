@@ -425,21 +425,21 @@ export default function DualLedgerPage() {
         setActionConfirm(null);
         return;
       }
-      if (!writePermission(current.kind)) throw new Error("当前账号没有此操作权限，请重新读取权限后核对原操作。");
+      if (!writePermission(current.kind)) throw new Error("当前账号没有此操作权限，请刷新权限后核对原操作。");
       if (current.kind === "threshold" && (current.approvalRecovery || pendingApproval && !current.original)) {
         await submitThresholdApproval(reason, businessValue!);
         return;
       }
       let original = current.original;
       if (original && !b1Commands.list().some(record => record.commandKey === original!.commandKey)) {
-        const handled = new Error("原操作已处理，请重新读取后再操作。");
+        const handled = new Error("原操作已处理，请刷新后再操作。");
         setActionConfirm(null);
         toastClosedDialogError(handled);
         throw handled;
       }
       if (!original) {
         if (newWriteBlocked || pendingWrites.some(record => record.kind === current.kind) || current.kind === "threshold" && pendingApproval) {
-          throw new Error("请先重新读取并核对原操作，再发起新修改。");
+          throw new Error("请先刷新并核对原操作，再发起新修改。");
         }
         let body: string;
         const form = businessValue ?? {};
@@ -640,7 +640,7 @@ export default function DualLedgerPage() {
     <Link href="/finance/withdrawals" prefetch={false} className="rd-btn" data-variant={zone === "danger" ? "danger-outline" : "secondary"} data-size="md"><span className="rd-btn-face">去提现审核 →</span></Link>
   );
   const ackButton = alertActive && !alertAcked && canAcknowledge && (
-    <Button disabledReason={newWriteBlocked || pendingWrites.some(record => record.kind === "ack") ? "请先重新读取并核对原操作，再发起新修改。" : undefined} onClick={() => setActionConfirm(command("ack"))}>标记已处理</Button>
+    <Button disabledReason={newWriteBlocked || pendingWrites.some(record => record.kind === "ack") ? "请先刷新并核对原操作，再发起新修改。" : undefined} onClick={() => setActionConfirm(command("ack"))}>标记已处理</Button>
   );
   const conclusionAction = alertActive && (withdrawalsLink || ackButton) ? <span className="b1-actions">{withdrawalsLink}{ackButton}</span> : undefined;
   const ackHint = alertAcked
@@ -704,7 +704,7 @@ export default function DualLedgerPage() {
   const coveragePanel = (
     <Panel title="兑付覆盖率" icon={Gauge} tone="role-other" sub={`红线 ${fmtConfigPct(effRedline)} · 健康线 ${fmtConfigPct(healthyPct)}`}
       explain="覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒，这是各业务自己的检查。覆盖率低于健康线算警戒。红线可设 80%–150%，健康线 100%–200%。"
-      actions={canConfigureThresholds ? <Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabledReason={pendingApproval && verifiedPendingKey === pendingApproval.commandKey ? displayAdminError("OBJECT_LOCKED_BY_A2") : newWriteBlocked || !!pendingApproval || pendingWrites.some(record => record.kind === "threshold") ? "请先重新读取并核对原操作，再发起新修改。" : undefined} onClick={() => openThreshold()}>调整红线和健康线</Button> : undefined}>
+      actions={canConfigureThresholds ? <Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabledReason={pendingApproval && verifiedPendingKey === pendingApproval.commandKey ? displayAdminError("OBJECT_LOCKED_BY_A2") : newWriteBlocked || !!pendingApproval || pendingWrites.some(record => record.kind === "threshold") ? "请先刷新并核对原操作，再发起新修改。" : undefined} onClick={() => openThreshold()}>调整红线和健康线</Button> : undefined}>
       {valuationReliable ? (
         <div className="b1-coverage">
           <ThresholdMeter label="覆盖率和红线、健康线"
@@ -831,7 +831,7 @@ export default function DualLedgerPage() {
         <span className="rd-toolbar-note b1-window-note">{currentExposure && latest ? `截至 ${latest.date} · 共 ${exposureSeries.length} 天${axisWan ? " · 纵轴单位 万 USDT" : ""}` : exposureError ? "没有读到" : currentExposure ? "这段时间没有点" : "正在加载…"}</span>
       </div>
       {exposureError ? (
-        <BlockState state="error" title="差额走势加载失败，已暂停显示" detail={`${exposureError} 切换时间范围或刷新页面会重新读取。`} />
+        <BlockState state="error" title="差额走势加载失败，已暂停显示" detail={`${exposureError} 切换时间范围或刷新页面即可重试。`} />
       ) : exposureLoading ? (
         <BlockState state="loading" title="正在加载差额走势…" />
       ) : currentExposure?.valuationReliable === false ? (
@@ -893,7 +893,7 @@ export default function DualLedgerPage() {
   const factWhen = mc?.original || mc?.facts ? "提交时" : "现在";
   const coverageFact = dialogFacts.valuationReliable ? <Fact k={`${factWhen}的覆盖率`} tone={dialogCoverTone}>{pctText(dialogFacts.coverageRatio)}</Fact> : <Fact k={`${factWhen}的覆盖率`}>{TREASURY_VALUATION_UNAVAILABLE}</Fact>;
   const dialog = mc && (
-    <OperationConfirmModal key={mc.idempotencyKey} businessFormRevision={mc.kind === "threshold" ? mc.baseline.thresholdVersion : undefined} blockedReason={mc.original ? !writePermission(mc.original.kind) ? "当前账号没有此操作权限，请重新读取权限后核对原操作。" : undefined : mc.approvalRecovery ? undefined : mc.kind !== "export" && newWriteBlocked ? "请先重新读取并核对原操作，再发起新修改。" : undefined} briefKind={mc.kind === "export" ? "export" : mc.kind === "threshold" ? "config" : mc.kind === "injection" ? "funds" : "record"}
+    <OperationConfirmModal key={mc.idempotencyKey} businessFormRevision={mc.kind === "threshold" ? mc.baseline.thresholdVersion : undefined} blockedReason={mc.original ? !writePermission(mc.original.kind) ? "当前账号没有此操作权限，请刷新权限后核对原操作。" : undefined : mc.approvalRecovery ? undefined : mc.kind !== "export" && newWriteBlocked ? "请先刷新并核对原操作，再发起新修改。" : undefined} briefKind={mc.kind === "export" ? "export" : mc.kind === "threshold" ? "config" : mc.kind === "injection" ? "funds" : "record"}
       action={
         mc.kind === "threshold"
           ? "设置兑付覆盖率红线和健康线"
