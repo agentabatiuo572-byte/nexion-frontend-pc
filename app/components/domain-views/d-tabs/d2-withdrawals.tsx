@@ -135,7 +135,7 @@ function timeText(value?: string) {
   if (!value) return "—";
   return formatBusinessTimeCompact(value, "时间待核验");
 }
-/** 冲突折叠和登记框里的时间各标一次业务时区（CP-43、TX-25）；同一折叠里的银行时间是越南时间，不能写成「时间均为」。 */
+/** 银行冲突的折叠和登记框混着越南时间（TX-25 例外），业务时区的值逐个标（CP-43）；Cregis 冲突整块只写一次「时间均为」。 */
 function zonedTimeText(value?: string) {
   const text = timeText(value);
   return /^\d{4}-/.test(text) ? `${text}（${businessZone().label}）` : text;
@@ -766,7 +766,7 @@ function retryCandidate(row: D2Withdrawal) {
 /** 影响和提交前检查按 D2 说明 5.2 确认框文案表「重新打款」行（OP-51、OP-53）；没有 UVT 抵扣的单不写那一段。 */
 function retryBrief(row: D2Withdrawal) {
   return {
-    impact: `按原单从用户余额再扣 ${amountText(row.amount)} ${row.asset}${row.nexBurned > 0 ? ` 和 ${row.nexBurned} UVT 抵扣` : ""}，按原地址重新交给 Cregis；打款成功才算完成，再失败会自动退回，结果不明的转人工核对。`,
+    impact: `按原单从用户余额再扣 ${amountText(row.amount)} ${row.asset}${row.nexBurned > 0 ? ` 和 ${row.nexBurned} UVT 抵扣` : ""}，按原地址重新打款；成功才算完成，再失败的系统自动退回，结果不明的转人工核对。`,
     check: "先确认上次失败的原因已经排除，理由写清依据或工单号。",
   };
 }
@@ -2006,19 +2006,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const lateReviewRequest = (row: D2Withdrawal, conflict: D2LateConflict): ActionConfirmReq => {
     const brief = { impact: "只记下核对结论，不动钱，不改提现状态；登记后这笔离开「要处理」。", check: "先核对原单的打款结果和用户有没有重复到账，理由写清依据或工单号。" };
     const scope = lateReviewScope(row.withdrawalNo, conflict.ref);
+    // 银行的报来时间和银行折叠一样按越南时间显示（TX-25 例外）；Cregis 的时间都是业务时区，块尾写一次。
+    const bank = conflict.channel === "BANK";
     const draft = failedReviewDrafts.current.get(scope);
     const request: ActionConfirmReq = {
       briefKind: "record",
       action: `登记核对结论 · ${row.withdrawalNo}`,
       title: "登记冲突的核对结论",
       detail: "这笔已退款后，打款方又报了「已打款」。这里只记下核对结论：不动钱，不改提现状态，这笔仍是已退款。",
-      facts: <Facts>
+      facts: <div className="rd-stack"><Facts>
         <Fact k="结束后收到" lead>{`${conflict.channel === "BANK" ? "银行" : "Cregis "}报「已打款」`}</Fact>
         <Fact k="冲突凭证号"><span data-mono>{conflict.ref}</span></Fact>
-        <Fact k="报来时间">{zonedTimeText(conflict.receivedAt)}</Fact>
-        <Fact k="重查原单">{conflict.recheckedAt ? zonedTimeText(conflict.recheckedAt) : "还没重查"}</Fact>
+        <Fact k="报来时间">{bank ? bankEvidenceTime(conflict.receivedAt) : timeText(conflict.receivedAt)}</Fact>
+        <Fact k="重查原单">{conflict.recheckedAt ? (bank ? zonedTimeText : timeText)(conflict.recheckedAt) : "还没重查"}</Fact>
         <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
-      </Facts>,
+      </Facts>{!bank && <p className="rd-note">时间均为{businessZone().label}</p>}</div>,
       businessForm: { kind: "multi-field", fields: [
         { key: "conclusion", label: "核对结论", inputKind: "select", segments: true, mustChoose: true, required: true, wide: true, current: "",
           options: ["NO_DUPLICATE", "RECOVERED"], optionLabels: LATE_CONCLUSION_LABEL },
@@ -2811,14 +2813,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const lateNotice = conflict?.kind === "FAILED" ? <Notice tone="neutral">结束后打款方又报打款失败，和这笔已退款的结果一致，没有动钱，不用处理。</Notice>
     : lateSettled ? undefined
     : <Notice tone="warn">这条结果没有改这笔提现，也没有动钱，不能当成已打款。{conflict?.recheckedAt ? "已重查原单，核对用户有没有重复到账后登记核对结论。" : lateCheckNext}</Notice>;
-  // 重查过没有、核对结论，一项一行（VS-109）；迟到的失败不用核对，不写。
+  // 重查过没有、核对结论，一项一行（VS-109）；迟到的失败不用核对，不写。银行折叠混着越南时间，业务时区逐个标；Cregis 折叠块尾写一次。
+  const conflictTime = conflict?.channel === "BANK" ? zonedTimeText : timeText;
   const lateConflictFacts = conflict?.kind === "PAID" && <>
-    <Fact k="重查原单">{conflict.recheckedAt ? zonedTimeText(conflict.recheckedAt) : "还没重查"}</Fact>
+    <Fact k="重查原单">{conflict.recheckedAt ? conflictTime(conflict.recheckedAt) : "还没重查"}</Fact>
     <Fact k="核对结论" tone={conflict.review ? undefined : "warn"}>{conflict.review ? LATE_CONCLUSION_LABEL[conflict.review.conclusion] : "还没登记"}</Fact>
     {conflict.review && <>
       <Fact k="核对理由">{conflict.review.reason}</Fact>
       <Fact k="登记人">{conflict.review.operator}</Fact>
-      <Fact k="登记时间">{zonedTimeText(conflict.review.reviewedAt)}</Fact>
+      <Fact k="登记时间">{conflictTime(conflict.review.reviewedAt)}</Fact>
     </>}
   </>;
   // 「登记核对结论」同结束本单的权限；没重查过不可点，原因常显并指到重查原单（B239 规则 4、OP-126）。
@@ -3295,12 +3298,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             </>)}
             {lateCregisConflict && <>
               <Fact k="结束后报的结果">{CREGIS_PROVIDER_STATUS[lateCregisConflict.providerStatus]}</Fact>
-              <Fact k="报来时间">{zonedTimeText(lateCregisConflict.receivedAt)}</Fact>
+              <Fact k="报来时间">{timeText(lateCregisConflict.receivedAt)}</Fact>
               {lateCregisConflict.txid && <Fact k="报来的交易哈希"><span data-mono title={lateCregisConflict.txid}>{`${lateCregisConflict.txid.slice(0, 8)}…${lateCregisConflict.txid.slice(-6)}`}</span>{" "}
                 <IconButton aria-label="复制交易哈希" data-size="sm" onClick={() => void navigator.clipboard?.writeText(lateCregisConflict.txid ?? "").then(() => toast("已复制交易哈希", "success"), () => toast("复制失败，请手动选择", "error"))}><Copy size={13} aria-hidden /></IconButton></Fact>}
             </>}
             {conflict?.channel === "CREGIS" && lateConflictFacts}
           </Facts>
+            {(lateCregisConflict || conflict?.channel === "CREGIS" && conflict.kind === "PAID") && <p className="rd-note">时间均为{businessZone().label}</p>}
             {lateCregisConflict && <RawRecord label="查看这条结果的原始编号" content={<span data-mono>{lateCregisConflict.eventNo}</span>} />}
           </>
             : channelReadState}
