@@ -599,13 +599,15 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     : d1PendingObjectReason("/cregis/review-cases?lowAmount=true", { cid: source.cid }, { sourceType: "EVENT", sourceId: source.sourceId }));
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
-  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
+  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文"
+    : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "后台没有通过这笔核对，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
     { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" },
     { value: "CLAIM_CREDIT", label: "认领并入账" },
     ...(canRefund ? [{ value: "REFUND_ORIGIN", label: policyMode === "UNREAD" ? "原路退款（费用没读到）" : policyMode === "UNCONFIGURED" ? "原路退款（费用待配置）" : "原路退款", disabled: policyMode === "UNCONFIGURED" || policyMode === "UNREAD" }] : []),
   ].filter(option => source.allowedActions.some(action => action === option.value));
-  return <Drawer open onClose={onClose} title={allowsLowAmountCredit ? "处置低额入金" : "认领或退款"} sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
+  const singleAction = options.length === 1;
+  return <Drawer open onClose={onClose} title={reviewHoldRefund ? "原路退款" : allowsLowAmountCredit ? "处置低额入金" : "认领或退款"} sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
     footer={lowAmountCredit ? <Decision note={lowAmountBlock ?? lowAmountLookupNote}
       primary={<Button variant="primary" disabledReason={lowAmountBlock} loading={lowAmountLookupBusy} onClick={onLowAmountReview}>{reviewPending ? "打开复核工单" : lowAmountLookupNote && !lowAmountLookupBusy ? "重试" : "核验原充值"}</Button>} />
       : <Decision note={proposeBlock}
@@ -620,20 +622,20 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
         {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}
         <Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact>
       </Facts>)}>提交处置提案</Button>} />}>
-    {!lowAmountCredit && <Steps label="认领或退款进度" items={[
-      { label: "选方式", state: step > 0 ? "done" : "current" },
-      { label: "生成签名原文", state: step > 0 ? "done" : "todo" },
+    {!lowAmountCredit && <Steps label={reviewHoldRefund ? "原路退款进度" : "认领或退款进度"} items={[
+      ...(singleAction ? [] : [{ label: "选方式", state: step > 0 ? "done" as const : "current" as const }]),
+      { label: "生成签名原文", state: step > 0 ? "done" : singleAction ? "current" : "todo" },
       { label: "核对归属", state: step === 3 ? "done" : step > 0 ? "current" : "todo" },
       { label: "提交提案", state: step === 3 ? "current" : "todo" },
     ]} />}
-    <Facts><Fact k="来源">{source.title}</Fact></Facts>
-    {allowsLowAmountCredit && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到原客户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
-    <Field label="处置方式" required>
+    <Facts><Fact k="来源">{source.title}</Fact>{singleAction && <Fact k="方式">{options[0].label}</Fact>}</Facts>
+    {(allowsLowAmountCredit || reviewHoldRefund) && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到原客户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
+    {!singleAction && <Field label="处置方式" required>
       <Select aria-label="异常处置方式" value={intent} onChange={(value) => {
         const action = source.allowedActions.find(action => action === value);
         if (action) { setIntent(action); clearProof(); }
       }} disabled={working || lowAmountLookupBusy} options={options} />
-    </Field>
+    </Field>}
     {!lowAmountCredit && <>
     {intent === "CLAIM_CREDIT" && <Field label="认领用户" required error={userLeft && userInput && !userValid ? "要填用户编码或系统编号，比如 U00000006 或 6" : undefined}>
       <Input aria-label="认领用户的用户编码或系统编号" placeholder="用户编码或系统编号" value={userInput} disabled={working} onBlur={() => setUserLeft(true)} onChange={(event) => { setUserInput(event.target.value.trim()); clearProof(); }} />

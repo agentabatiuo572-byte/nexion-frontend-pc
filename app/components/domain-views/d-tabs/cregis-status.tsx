@@ -14,7 +14,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { exceptionId, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName } from "@/lib/admin/cregis-exceptions";
 import { PREPARATION_STATE } from "@/lib/admin/cregis-funds-preparation";
@@ -82,6 +82,7 @@ const QUEUES: Array<[QueueKey, string]> = [
   ["uncertainAddresses", "新地址待核对"],
   ["heldDeposits", "入金待人工处理"],
   ["failedDeliveries", "回调处理失败"],
+  ["heldDeliveries", "回调已挂起"],
   ["pendingDeliveries", "待处理的回调"],
   ["unattributed", "未归属链上入金"],
   ["providerMissing", "收款服务缺单 / 链上待核对"],
@@ -93,6 +94,7 @@ const REVIEW_CASE_PAGE_SIZE = 50;
  */
 function entryTag(entry: { queue: QueueKey; counted: boolean; row: ExceptionRow }, label: string) {
   if (!entry.counted) return <StatusTag tone="progress">系统处理中</StatusTag>;
+  if (entry.queue === "failedDeliveries" && failureKind(entry.row) !== "manual") return <StatusTag tone="progress">{label}</StatusTag>;
   if (entry.queue === "failedDeliveries") return <StatusTag tone="danger" icon={XCircle}>{label}</StatusTag>;
   if (String(entry.row.state ?? entry.row.status) === "UNKNOWN") return <StatusTag tone="warn">{label}</StatusTag>;
   return <StatusTag tone="neutral" icon={Clock}>{label}</StatusTag>;
@@ -201,8 +203,103 @@ function reviewCreditBlock(reason?: CregisReviewCreditBlock, network?: FundsNetw
     case "CREDIT_SWITCH_OFF": return "自动入账已关闭，恢复要在通道管理提交审批";
     case "RISK_GATE_NOT_READY": return "到「充值与地址设置」核对收款开关";
     case "NETWORK_DEPOSIT_OFF": return network === "TRC20" ? "TRC20 充值暂未开放" : `${network} 充值开关已关闭，打开要在通道管理提交审批`;
+    case "USER_NOT_ACTIVE": return "用户账号现在不可用，先到「账户操作」处理账号";
+    case "REFUND_IN_PROGRESS": return "这笔已有原路退款工单在处理，入账和退款只能选一种";
+    case "STATUS_UNREAD": return "收款状态没读到，刷新后再试";
   }
 }
+
+type HoldInfo = { short: string; text: string; next: string };
+const HOLD_NEXT = "在「异常处理」复核入账或原路退款";
+/** 入金为什么没入账（B242 holdReason）：short 放表格第二行，text 写发生了什么，next 写谁去哪做什么（DP-42）。 */
+const HOLD_REASON: Record<string, HoldInfo> = {
+  BELOW_MINIMUM: { short: "低于最低充值额", text: "金额低于这个网络当时的最低充值额，系统没有入账", next: "在「异常处理」低额入账或原路退款" },
+  NETWORK_DEPOSIT_OFF: { short: "该网络充值开关关着", text: "到账时这个网络的充值开关关着，系统没有自动入账", next: HOLD_NEXT },
+  AUTO_CREDIT_OFF: { short: "自动入账没开", text: "到账时自动入账没开，系统没有自动入账", next: HOLD_NEXT },
+  RISK_GATE_BLOCKED: { short: "资金风险开关不正常", text: "到账时资金风险开关不是正常状态，系统没有自动入账", next: HOLD_NEXT },
+  CONFLICTING_RECEIPT: { short: "同一笔交易有冲突回执", text: "同一笔交易还有没处理完的冲突回执，系统没有自动入账", next: HOLD_NEXT },
+  INTEGER_PRINCIPAL_REQUIRED: { short: "旧规则只收整数金额", text: "当时的充值规则只收整数金额，这笔带小数，系统没有自动入账", next: HOLD_NEXT },
+  USER_NOT_ACTIVE: { short: "账号不可用", text: "到账时用户账号不可用，系统没有入账", next: HOLD_NEXT },
+  WALLET_MISSING: { short: "用户钱包不存在", text: "用户的钱包不存在，系统没有入账", next: "交技术值班补好钱包后复核入账，或原路退款" },
+  ALLOCATION_ANCHOR_MISMATCH: { short: "地址分配记录对不上", text: "收款地址的分配记录和链上对不上，系统没有入账", next: "交技术值班核对地址分配记录，修好前复核入账和原路退款都过不了" },
+};
+const HOLD_REASON_POSSIBLE = "可能是到账时充值或自动入账开关关着、资金风险开关不正常、同一笔交易有冲突回执、旧规则只收整数金额、账号不可用、钱包不存在或地址分配记录对不上。这里没法确定是哪一个，复核入账时以检查结果为准。";
+/** 挂起原因；缺字段或空值的待人工复核返回 undefined，由调用处写「系统没记录具体原因」，不猜。 */
+function holdInfo(row: Readonly<Record<string, unknown>>): HoldInfo | undefined {
+  if (row.holdReason == null) return row.status === "DUST_HOLD" ? HOLD_REASON.BELOW_MINIMUM : undefined;
+  const reason = String(row.holdReason);
+  const known = Object.hasOwn(HOLD_REASON, reason) ? HOLD_REASON[reason] : undefined;
+  if (!known) return { short: "原因待核对", text: "系统记了一个这里认不出的原因", next: "交技术值班核对原因后再处理" };
+  if (reason !== "USER_NOT_ACTIVE") return known;
+  if (row.userStatus === "ACTIVE") return { ...known, short: "账号已恢复，可复核入账或原路退款" };
+  return { ...known, short: row.userStatus == null ? "账号不可用，现在的状态没读到" : "账号不可用，先到「账户操作」处理",
+    next: "先到「账户操作」处理账号，恢复后才能复核入账；原路退款不看账号状态" };
+}
+/** 待人工复核、低额两种未入账行的第二行。 */
+const holdSub = (row: Readonly<Record<string, unknown>>) => {
+  if (row.status !== "DUST_HOLD" && row.status !== "REVIEW_HOLD") return undefined;
+  const info = holdInfo(row);
+  return info ? info.short : <>系统没记录具体原因<Explain label="可能的原因" content={HOLD_REASON_POSSIBLE} /></>;
+};
+
+/** 时长写分钟、小时、天，不写秒（TX-27）。 */
+function waited(seconds: number) {
+  if (!Number.isFinite(seconds) || seconds < 60) return "不到 1 分钟";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分钟`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} 小时${minutes % 60 ? ` ${minutes % 60} 分钟` : ""}`;
+  return `${Math.floor(hours / 24)} 天${hours % 24 ? ` ${hours % 24} 小时` : ""}`;
+}
+const waitedSince = (value: unknown) => typeof value === "string" ? waited((Date.now() - parseBusinessTime(value)) / 1000) : undefined;
+
+/** 回调失败按错误码分三类（B242 第 1–3 条）：要人处理的写去哪；写入类失败系统也在重试，久不恢复交技术值班；其余和没列出的码都是系统重试。 */
+const MANUAL_FAILURE: Record<string, string> = {
+  CREGIS_DELIVERY_INVALID: "回调原文核验不过，交技术值班核对这笔是否真的到账",
+  CREGIS_DELIVERY_REVERIFY_FAILED: "回调原文核验不过，交技术值班核对这笔是否真的到账",
+  CREGIS_ADDRESS_UNATTRIBUTED: "到「未归属链上入金」找对应记录，认领或原路退款",
+  CREGIS_CHAIN_ADDRESS_UNATTRIBUTED: "到「未归属链上入金」找对应记录，认领或原路退款",
+  CREGIS_DEPOSIT_BEFORE_ALLOCATION: "到「未归属链上入金」找对应记录，认领或原路退款",
+  CREGIS_CHAIN_BEFORE_ALLOCATION: "到「未归属链上入金」找对应记录，认领或原路退款",
+  CREGIS_ALLOCATION_ANCHOR_MISMATCH: "交技术值班核对地址分配记录",
+  CREGIS_DEPOSIT_USER_FROZEN: "先到「账户操作」处理账号，恢复后系统会接着重试",
+  CREGIS_WALLET_MISSING: "交技术值班核对用户钱包",
+  CREGIS_CHAIN_MISMATCH: "交技术值班核对链上记录",
+};
+const RETRY_FAILURES = new Set([
+  "CREGIS_TRADE_NOT_CONFIRMED", "CREGIS_TRADE_MISSING", "CREGIS_TRADE_AMBIGUOUS", "CREGIS_CHAIN_AMOUNT_REQUIRES_REVIEW",
+  "CREGIS_BSC_PROOF_UNAVAILABLE", "CREGIS_TRON_PROOF_UNAVAILABLE", "CREGIS_BSC_PROOF_INVALID", "CREGIS_TRON_PROOF_INVALID",
+  "CREGIS_PROVIDER_UNAVAILABLE", "CREGIS_PROVIDER_REJECTED", "CREGIS_RESPONSE_READ_TIMEOUT", "CREGIS_RECONCILIATION_UNAVAILABLE",
+  "CREGIS_WALLET_CONFLICT", "CREGIS_REQUEST_INVALID", "CREGIS_NETWORK_UNSUPPORTED", "CREGIS_TXID_INVALID",
+]);
+const failureCode = (row: ExceptionRow) => text(row.lastError ?? row.last_error);
+function failureKind(row: ExceptionRow): "retry" | "internal" | "manual" {
+  const code = failureCode(row);
+  if (Object.hasOwn(MANUAL_FAILURE, code)) return "manual";
+  return RETRY_FAILURES.has(code) || !Object.hasOwn(ADMIN_ERROR_MESSAGES, code) ? "retry" : "internal";
+}
+
+/** 挂起的回调（B242 heldDeliveries.reason）。B242 没给处理方式的几种先交技术值班，见报告待定项。 */
+const HELD_DELIVERY: Record<string, HoldInfo> = {
+  PROVIDER_FAILED_HOLD: { short: "收款服务报这笔失败", text: "收款服务报这笔转账失败，没有入账，也不能确定链上有这笔钱", next: "交技术值班核对" },
+  PROVIDER_MISMATCH_HOLD: { short: "收款服务记录和回调对不上", text: "收款服务的记录和这条回调对不上，没有入账", next: "交技术值班核对" },
+  CHAIN_MISMATCH_HOLD: { short: "链上记录和回调对不上", text: "链上记录和这条回调对不上，没有入账，也不能确定链上有这笔钱", next: "交技术值班核对" },
+  CHAIN_AMOUNT_PRECISION_MISMATCH: { short: "金额小数位超出网络位数", text: "回调金额的小数位超出这个网络能记的位数，没有入账", next: "交技术值班核对" },
+  ADDRESS_UNATTRIBUTED: { short: "收款地址找不到归属用户", text: "收款地址找不到归属用户，没有入账", next: "到「未归属链上入金」找对应记录，认领或原路退款" },
+  BEFORE_ALLOCATION: { short: "转账早于地址分配", text: "转账发生在地址分给用户之前，没有入账", next: "到「未归属链上入金」找对应记录，认领或原路退款" },
+  RECEIPT_INVALID: { short: "回调原文核验不过", text: "回调原文核验不过，没有入账，也不能证明有这笔转账", next: "交技术值班核对" },
+  DISPUTED_RECEIPT: { short: "同一笔交易已有冲突回调", text: "同一笔交易已有挂起的冲突回调，这条没有处理", next: "交技术值班核对同一笔交易的原入金" },
+  PROVIDER_CONFLICT_HOLD: { short: "已入账的这笔和收款服务冲突", text: "这笔已经入账，收款服务的记录和它冲突，入金另有一行", next: "在本页「重组事件」里处理" },
+};
+/** 链上待核对转人工的原因（B242 providerMissing.reason）。 */
+const OBSERVATION_REASON: Record<string, HoldInfo> = {
+  TRADE_AMBIGUOUS: { short: "对上了收款服务的多条记录", text: "同一笔链上转账对上了收款服务的多条记录，没有入账", next: "交技术值班核对" },
+  AMOUNT_REQUIRES_REVIEW: { short: "金额超出可入账的位数", text: "链上金额超出系统能入账的位数，没有入账", next: "交技术值班核对" },
+  ADDRESS_UNATTRIBUTED: HELD_DELIVERY.ADDRESS_UNATTRIBUTED,
+  BEFORE_ALLOCATION: HELD_DELIVERY.BEFORE_ALLOCATION,
+};
+const UNKNOWN_REASON: HoldInfo = { short: "原因待核对", text: "系统记了一个这里认不出的原因", next: "交技术值班核对" };
+const lookup = (map: Record<string, HoldInfo>, value: unknown) => value == null ? undefined : Object.hasOwn(map, String(value)) ? map[String(value)] : UNKNOWN_REASON;
 const text = (value: unknown) => value == null || value === "" ? "—" : String(value);
 /** 金额按全站写法（amountDisplay）；读不到写「—」。 */
 const amount = (value: unknown) => value == null || value === "" ? "—" : amountDisplay(String(value));
@@ -211,7 +308,7 @@ const shortLong = (value: unknown, kind: "address" | "hash") => longText(text(va
 const time = (value: unknown) => formatBusinessTimeCompact(typeof value === "string" ? value : undefined, "—");
 const isMaker = (row: ExceptionRow, adminId: unknown) => String(row.makerId) === String(adminId);
 
-const DEPOSIT_STATUS: Record<string, string> = { CREDITED: "已入账", REFUNDED: "已退款", ...HOLD_STATE_TEXT };
+const DEPOSIT_STATUS: Record<string, string> = { CREDITED: "已入账", REFUNDED: "已退款", REORG_REVERSED: "已冲正", ...HOLD_STATE_TEXT };
 const depositLabel = (row: DepositRow) => row.status === "CREDITED" && !row.depositNo ? "入账记录异常" : DEPOSIT_STATUS[row.status] ?? "充值状态待核实";
 /** 已入账后又被冻结的两种状态：净额是真的，但用户和这笔钱都已冻结，用户动不了（CregisDepositService.freezeLockedCreditedEvent）。 */
 const FROZEN_AFTER_CREDIT = "已入账，资金已冻结";
@@ -225,8 +322,33 @@ const depositNetSub = (row: DepositRow) => {
 };
 const depositTone = (row: DepositRow): StateTone => {
   if (row.status === "REFUNDED") return "done";
+  if (row.status === "REORG_REVERSED") return "neutral";
   return row.status === "CREDITED" && row.depositNo ? "ok" : row.status.endsWith("HOLD") || row.status === "REORG_INVESTIGATING" || row.status === "CREDITED" ? "warn" : "progress";
 };
+
+/** 入金详情的判断：发生了什么、钱在哪、谁去哪做什么（DP-16、DP-42）。客服也看这张详情，下一步写处理的地方，不写按钮。 */
+function depositJudgment(row: DepositRow): { what?: ReactNode; where: string; whereNote?: string; next: string } {
+  const notInBalance = { where: "不在余额里", whereNote: "已到平台收款地址，还没入账" };
+  switch (row.status) {
+    case "CREDITED": return row.depositNo ? { what: `充值单 ${row.depositNo}`, where: "在用户余额里", next: "不用处理" }
+      : { what: "已记入余额，但没找到充值单", where: "在用户余额里", next: "交技术值班核对充值单" };
+    case "DUST_HOLD":
+    case "REVIEW_HOLD": {
+      const info = holdInfo(row);
+      return info ? { what: info.text, ...notInBalance, next: info.next }
+        : { what: <>系统没记录具体原因<Explain label="可能的原因" content={HOLD_REASON_POSSIBLE} /></>, ...notInBalance, next: HOLD_NEXT };
+    }
+    case "MATCHED_PRECISION_HOLD": return { what: "金额的小数位超出系统能记的位数", ...notInBalance,
+      next: rowNetwork(row) === "BEP20" ? "在「异常处理」人工核对后入账" : "这个网络还没有处理入口，交技术值班" };
+    case "REORG_INVESTIGATING":
+    case "PROVIDER_CONFLICT_HOLD": return { what: row.status === "REORG_INVESTIGATING" ? "链上记录可能被回滚，正在调查" : "收款服务的记录和链上冲突",
+      ...(row.creditedAt ? { where: "已入账，账户已冻结", whereNote: "冻结金额以重组事件为准，可能少于这笔净额" } : notInBalance),
+      next: "在「异常处理」的重组事件里处理" };
+    case "REFUNDED": return { what: "已原路退回付款地址", where: "已退回付款地址", next: "不用处理" };
+    case "REORG_REVERSED": return { what: "链上重组核实后，这笔入账已冲正", where: "已从用户余额扣回", whereNote: "扣不够的部分记为欠款", next: "欠款在「异常处理」的重组事件里跟进" };
+    default: return { where: "待核实", next: "交技术值班核对" };
+  }
+}
 
 /** USDT 入金记录。客服视图（B215）只留这张表和它的详情，D1 直接挂它。 */
 export function CregisDepositHistory({ advisors, reloadKey }: { advisors: AdvisorOptionsState; reloadKey: number }) {
@@ -305,7 +427,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
                     <Td><Cell main={rowNetwork(item) ?? "网络待核实"} /></Td>
                     {/* 未入账的净额和手续费是后端占位的 0：按入账时间判断，未入账写「—」，入账后真实的 0 照写（ST-45）。 */}
                     <Td align="right"><Cell num main={item.creditedAt ? usdt(item.netAmount) : "—"} sub={depositNetSub(item)} title={depositNetSub(item)} /></Td>
-                    <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} /></Td>
+                    <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} sub={holdSub(item)} title={holdInfo(item)?.short} /></Td>
                     <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
                   </Tr>)}
@@ -315,12 +437,14 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     </Panel>
     <Drawer open={!!row} onClose={() => setSelected(null)} title="收款记录" sub={row ? `CID ${row.cid}` : undefined} icon={Inbox} tone="role-2"
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.id ?? selected), onNext: () => setSelected(items[index + 1]?.id ?? selected) }}>
-      {row && <>
+      {row && (() => { const judgment = depositJudgment(row); return <>
         <JudgmentPoints rows={[
+          { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: judgment.what },
+          { label: "钱在哪", value: judgment.where, reason: judgment.whereNote },
+          { label: "下一步", value: judgment.next },
           { label: "净额", icon: Coins, tone: "money", value: row.creditedAt ? `${usdt(row.netAmount)} USDT` : "—",
             reason: row.creditedAt && row.status !== "REFUNDED" ? `${depositNetSub(row)} · 手续费 ${usdt(row.feeAmount)}` : depositNetSub(row) },
           { label: "网络", value: rowNetwork(row) ?? "网络待核实" },
-          { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: row.depositNo ? `充值单 ${row.depositNo}` : undefined },
         ]} />
         <D1UserBlock row={row} href={userHref(row)} />
         <Fold inset title="链上交易" summary={`确认数 ${row.confirmations}`}>
@@ -330,9 +454,10 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
             { key: "addr", label: "收款地址", value: <LongValue value={row.address} kind="address" label="收款地址" />, mono: true },
             { key: "found", label: `发现（${zone}）`, value: time(row.createdAt) },
             { key: "credit", label: `入账（${zone}）`, value: row.creditedAt ? time(row.creditedAt) : "尚未入账" },
+            ...(row.holdReason != null && !Object.hasOwn(HOLD_REASON, row.holdReason) ? [{ key: "reason", label: "原因码", value: row.holdReason, mono: true }] : []),
           ]} />
         </Fold>
-      </>}
+      </>; })()}
     </Drawer>
   </>;
 }
@@ -353,16 +478,63 @@ function observedReviewId(entry: ExceptionEntry): string | undefined {
     : entry.queue === "heldDeposits" && row.status === "MATCHED_PRECISION_HOLD" ? row.observationId : undefined;
   return isExceptionId(id) ? id : undefined;
 }
-const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries" ? "处理失败" : entry.queue === "pendingDeliveries" ? "等待处理"
+const entryState = (entry: ExceptionEntry) => entry.queue === "failedDeliveries" ? failureKind(entry.row) === "manual" ? "要人处理" : "系统重试中"
+  : entry.queue === "heldDeliveries" ? "已挂起" : entry.queue === "pendingDeliveries" ? "等待处理"
   : entry.queue === "unattributed" ? cregisStateText("UNATTRIBUTED_HOLD") : cregisStateText(entry.row.state ?? entry.row.status);
+/** 等待中的回调为什么在等（B242 waitReason）；旧接口没有这个字段时只写「等待处理」。 */
+const pendingWait = (row: ExceptionRow) => row.waitReason === "AWAITING_CONFIRMATIONS" ? "等链上确认" : row.waitReason === null ? "系统还没处理到" : "等待处理";
+/** 异常行第二行的一句结论（DP-13 一格两行）；下一步在详情底栏。 */
+function entryConclusion(entry: ExceptionEntry): ReactNode {
+  const { row } = entry;
+  const age = row.ageSeconds != null ? ` · 已等 ${waited(Number(row.ageSeconds))}` : "";
+  switch (entry.queue) {
+    case "heldDeposits":
+      if (row.status === "DUST_HOLD" || row.status === "REVIEW_HOLD") return holdSub(row);
+      if (row.status === "MATCHED_PRECISION_HOLD") return "小数位超出可入账的位数";
+      return row.status === "REORG_INVESTIGATING" || row.status === "PROVIDER_CONFLICT_HOLD" ? "到重组事件里处理" : undefined;
+    case "failedDeliveries": {
+      const kind = failureKind(row);
+      const since = waitedSince(row.firstFailedAt ?? row.createdAt);
+      if (kind === "manual") return MANUAL_FAILURE[failureCode(row)];
+      return kind === "retry" ? `不用处理，系统在重试${since ? ` · 已等 ${since}` : ""}` : "系统在重试，一直不恢复交技术值班";
+    }
+    case "heldDeliveries": return (lookup(HELD_DELIVERY, row.reason) ?? UNKNOWN_REASON).short;
+    case "pendingDeliveries": return `${pendingWait(row)}${age}`;
+    case "unattributed": return "收款地址找不到归属用户";
+    case "providerMissing": return lookup(OBSERVATION_REASON, row.reason)?.short;
+    default: return entry.counted ? undefined : `${entryState(entry)}${age}`;
+  }
+}
+/** 详情「状态」一行的原因：发生了什么。 */
+function entryWhat(entry: ExceptionEntry): ReactNode {
+  const { row } = entry;
+  if (entry.queue === "heldDeposits" && (row.status === "DUST_HOLD" || row.status === "REVIEW_HOLD")) {
+    return holdInfo(row)?.text ?? <>系统没记录具体原因<Explain label="可能的原因" content={HOLD_REASON_POSSIBLE} /></>;
+  }
+  if (entry.queue === "failedDeliveries") return ADMIN_ERROR_MESSAGES[failureCode(row)] ?? "有错误记录，原因待核对";
+  if (entry.queue === "heldDeliveries") return (lookup(HELD_DELIVERY, row.reason) ?? UNKNOWN_REASON).text;
+  if (entry.queue === "pendingDeliveries") return row.waitReason === "AWAITING_CONFIRMATIONS" ? "链上确认数还没达到要求，系统在等" : row.waitReason === null ? "系统还没处理到这条回调" : undefined;
+  if (entry.queue === "providerMissing" && row.reason != null) return (lookup(OBSERVATION_REASON, row.reason) ?? UNKNOWN_REASON).text;
+  return row.lastError ? "有错误记录，见下方" : undefined;
+}
 /** 没有处理入口的类型写去哪解决（DP-42）。 */
 function entryGuide(entry: ExceptionEntry): string {
+  if (entry.queue === "pendingDeliveries" && entry.row.waitReason === "AWAITING_CONFIRMATIONS") return "链上确认数够了系统会自动处理，不用操作。";
   if (!entry.counted) return "系统处理中，不用操作。";
   if (observedReviewId(entry)) return "请由有收款管理权限的管理员核对这笔入金。";
   // 一行放得下（抽屉底栏约 35 字），不在末行折出两个字（TL-01）。
   if (entry.queue === "uncertainAddresses") return "这里没有处理入口。新地址核对不过不会分配给用户，补充地址前先处理完。";
-  if (entry.queue === "failedDeliveries") return "这里没有处理入口，请把 CID 和这条记录交给技术值班核对。";
-  if (entry.queue === "providerMissing") return "这里没有处理入口。可以在「收款状态」里点「立即完整对账」重新核对。";
+  if (entry.queue === "failedDeliveries") {
+    const kind = failureKind(entry.row);
+    return kind === "manual" ? `${MANUAL_FAILURE[failureCode(entry.row)]}。` : kind === "retry" ? "不用处理，系统在重试。" : "系统在重试；一直不恢复就交技术值班核对。";
+  }
+  if (entry.queue === "heldDeliveries") return `${(lookup(HELD_DELIVERY, entry.row.reason) ?? UNKNOWN_REASON).next}。`;
+  if (entry.queue === "providerMissing") {
+    const reason = lookup(OBSERVATION_REASON, entry.row.reason);
+    return reason ? `${reason.next}。` : "这里没有处理入口。可以在「收款状态」里点「立即完整对账」重新核对。";
+  }
+  if (entry.queue === "heldDeposits" && entry.row.status === "MATCHED_PRECISION_HOLD") return "这个网络还没有处理入口，交技术值班核对。";
+  if (entry.queue === "heldDeposits" && (entry.row.status === "REORG_INVESTIGATING" || entry.row.status === "PROVIDER_CONFLICT_HOLD")) return "在本页「重组事件」里处理。";
   return "";
 }
 
@@ -848,6 +1020,19 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     if (source && item.row.status !== "REVIEW_HOLD") return { label: source.allowedActions.includes("LOW_AMOUNT_CREDIT") ? "处置低额入金" : "认领或退款", block: readBlock, run: () => setClaim(source) };
     return null;
   };
+  // 待人工复核行的第二个入口：原路退款（B242）。没有退款权限就不出现（OP-124）；被另一种处置占用时禁用并写原因（OP-126、OP-64）。
+  const refundAction = (item: ExceptionEntry): { block?: string; run: () => void } | null => {
+    if (!canRefund || item.queue !== "heldDeposits") return null;
+    const source = reviewHoldRefundSource(item.row);
+    if (!source?.cid) return null;
+    const review = findCregisPendingReviewCase(reviewCases, source.cid, source.sourceId);
+    const refund = findCregisEventRefund(refundCases, source.sourceId);
+    const block = readBlock
+      ?? (review ? `已有待复核的入账工单 #${text(review.id)}，入账和退款只能选一种` : undefined)
+      ?? (refund ? `已有原路退款工单 #${text(refund.id)}，在「退款工单」里处理` : undefined)
+      ?? d1PendingObjectReason("/cregis/review-cases", { cid: source.cid }, source);
+    return { block, run: () => { openReviewHoldRefund(item.row, { canRefund, readBlock, reviewCases, refundCases }, setClaim); } };
+  };
   const proposal = resolution?.proposal;
   const resolutionMaker = canResolveAddress && proposal?.makerId != null
     ? d1MakerLabel(proposal.makerName, text(proposal.makerId), proposal.makerId === String(adminId))
@@ -1002,10 +1187,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     {recoveredChallenge && !entries.some(item => {
       const source = claimSource(item);
       return source?.sourceType === recoveredChallenge.request.sourceType && source?.sourceId === recoveredChallenge.request.sourceId;
-    }) && <Notice tone="warn" title="原签名挑战已取回"
+    }) && <Notice tone="warn" title="已取回原来的钱包签名原文"
       action={<Button size="sm" loading={loading} onClick={() => { setSub("exceptions"); void refresh(); }}>刷新异常列表</Button>}>
-      来源{recoveredChallenge.request.sourceType === "OBSERVATION" ? "未归属入金" : "低额入金"} #{String(recoveredChallenge.request.sourceId)} 不在当前异常列表里，每类最多显示 50 条。
-      请刷新后到「异常处理」按来源编号查找；仍找不到时，携来源类型 {String(recoveredChallenge.request.sourceType)}、编号 {String(recoveredChallenge.request.sourceId)} 和挑战编号 {String(recoveredChallenge.challenge.challengeId)} 联系值班人员核查。
+      来源{recoveredChallenge.request.sourceType === "OBSERVATION" ? "未归属入金" : "入金"} #{String(recoveredChallenge.request.sourceId)} 不在当前异常列表里，每类最多显示 50 条。
+      请刷新后到「异常处理」按来源编号查找；仍找不到时，带上来源编号 {String(recoveredChallenge.request.sourceId)} 和签名原文编号 {String(recoveredChallenge.challenge.challengeId)} 交技术值班核查。
     </Notice>}
     {error && <Notice tone="danger" title="USDT 收款状态读取失败" action={<Button size="sm" loading={loading} onClick={() => void refresh()}>重试</Button>}>{error}读不到时，依赖收款状态的操作都先禁用。</Notice>}
     {/* 告警只在页头结论和下面的「未解除告警」一格说，不再另起一条提示（DT-12、DP-61）。 */}
@@ -1097,7 +1282,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         </ConfigList>
       </Panel>}
       <Panel flush icon={AlertTriangle} tone="warn" title="异常" sub={data ? `共 ${entries.length} 条，其中 ${entries.length - counted} 条系统处理中` : undefined}
-        explain="六类异常合在一张表。待处理的回调和创建中、核对中的新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类最多读 50 条。"
+        explain="各类异常合在一张表。待处理的回调和创建中、核对中的新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类最多读 50 条。"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refresh(); setChildKey(value => value + 1); }}>刷新</Button>}>
         <Table label="USDT 异常" className="d-num-gap" aria-busy={loading}>
           <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th icon={User} tone="users">用户</Th><Th align="right" icon={Coins} tone="money">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -1108,19 +1293,21 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                   : entries.map(item => {
                     const object = entryObject(item);
                     const action = entryAction(item, "exception-row");
+                    const refund = refundAction(item);
                     const user = getCregisUser(item.row);
                     return <Tr key={item.key} selected={item.key === entryKey} onOpen={() => setEntryKey(item.key)}>
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
                       <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
                       <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
-                      <Td><Cell main={entryTag(item, entryState(item))}
-                        sub={item.counted ? undefined : `${entryState(item)}${item.row.ageSeconds != null ? ` · 等待 ${text(item.row.ageSeconds)} 秒` : ""}`} title={entryState(item)} /></Td>
+                      <Td><Cell main={entryTag(item, entryState(item))} sub={entryConclusion(item)}
+                        title={typeof entryConclusion(item) === "string" ? `${entryState(item)}：${entryConclusion(item)}` : entryState(item)} /></Td>
                       <Td sticky="end" align="right">{action
                         ? action.error
                           ? <Cell main={<Button size="sm" disabledReason={action.block} onClick={action.run}>{action.label}</Button>} sub={<span role="alert">{action.error.title}：{action.error.reason}</span>} title={`${action.error.title}：${action.error.reason}`} />
                           : <Button size="sm" disabledReason={action.block} loading={action.loading} onClick={action.run}>{action.label}</Button>
-                        : <Button size="sm" variant="ghost" onClick={() => setEntryKey(item.key)}>查看详情</Button>}</Td>
+                        : <Button size="sm" variant="ghost" onClick={() => setEntryKey(item.key)}>查看详情</Button>}
+                        {refund && <Button size="sm" variant="ghost" disabledReason={refund.block} onClick={refund.run}>原路退款</Button>}</Td>
                     </Tr>;
                   })}
           </tbody>
@@ -1290,14 +1477,15 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         primary={canResolveAddress && (pendingResolution
           ? <Button variant="primary" disabledReason={decisionBlock} onClick={() => decideResolution("APPROVE")}>复核通过</Button>
           : resolution?.eligible ? <Button variant="primary" disabledReason={resolutionProposalBlock} onClick={submitResolution}>申请结案</Button> : undefined)} />
-        : (() => { const action = entryAction(entry, "exception-drawer"); return <Decision
-        note={action ? action.error ? <>{action.error.title}<br />{action.error.reason}</> : action.block ?? action.note : entryGuide(entry) || undefined}
+        : (() => { const action = entryAction(entry, "exception-drawer"); const refund = refundAction(entry); return <Decision
+        note={action ? action.error ? <>{action.error.title}<br />{action.error.reason}</> : action.block ?? action.note ?? refund?.block : entryGuide(entry) || undefined}
+        others={refund ? <Button disabledReason={refund.block} onClick={refund.run}>原路退款</Button> : undefined}
         primary={action ? <Button variant="primary" disabledReason={action.block} loading={action.loading} onClick={action.run}>{action.label}</Button> : undefined} />; })())}>
       {entry && <>
         <JudgmentPoints rows={[
-          { label: "类型", value: entry.label, reason: entry.counted ? "要人处理" : "系统处理中，不用操作" },
+          { label: "类型", value: entry.label, reason: entry.queue === "failedDeliveries" ? failureKind(entry.row) === "manual" ? "要人处理" : "系统在重试" : entry.counted ? "要人处理" : "系统处理中，不用操作" },
           { label: "金额", icon: Coins, tone: "money", value: entryAmount(entry.row) == null ? "—" : `${usdt(String(entryAmount(entry.row)))} USDT` },
-          { label: "状态", value: entryState(entry), state: entry.queue === "failedDeliveries" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined, reason: entry.row.lastError ? "有错误记录，见下方" : undefined },
+          { label: "状态", value: entryState(entry), state: entry.queue === "failedDeliveries" && failureKind(entry.row) === "manual" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined, reason: entryWhat(entry) },
           { label: "网络", value: rowNetwork(entry.row) ?? "网络待核实" },
         ]} />
         {entryUser && <D1UserBlock row={entryUser} href={userHref(entryUser)} />}
@@ -1308,9 +1496,14 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
             ...(entry.row.txid != null ? [{ key: "tx", label: "交易哈希", value: <LongValue value={text(entry.row.txid)} kind="hash" label="交易哈希" />, mono: true }] : []),
             ...(entry.row.logIndex != null ? [{ key: "log", label: "日志序号", value: text(entry.row.logIndex) }] : []),
             ...(entry.row.address != null ? [{ key: "addr", label: "地址", value: <LongValue value={text(entry.row.address)} kind="address" label="地址" />, mono: true }] : []),
-            ...(entry.row.ageSeconds != null ? [{ key: "age", label: "已等待", value: `${text(entry.row.ageSeconds)} 秒` }] : []),
+            ...(entry.row.ageSeconds != null ? [{ key: "age", label: "已等待", value: waited(Number(entry.row.ageSeconds)) }] : []),
+            ...(entry.row.reason != null && (entry.queue === "heldDeliveries" || entry.queue === "providerMissing") ? [{ key: "reason", label: "原因",
+              value: <>{(lookup(entry.queue === "heldDeliveries" ? HELD_DELIVERY : OBSERVATION_REASON, entry.row.reason) ?? UNKNOWN_REASON).short}<Explain label="原因码" content={`原因码 ${text(entry.row.reason)}`} /></> }] : []),
+            ...(typeof entry.row.attempts === "number" ? [{ key: "attempts", label: "已尝试", value: `${entry.row.attempts} 次` }] : []),
+            ...(entry.row.firstFailedAt != null ? [{ key: "first-failed", label: `首次失败（${zone}）`, value: time(entry.row.firstFailedAt) }] : []),
+            ...(entry.row.lastAttemptAt != null ? [{ key: "last-attempt", label: `最近一次尝试（${zone}）`, value: time(entry.row.lastAttemptAt) }] : []),
             ...(entry.row.lastError != null || entry.row.last_error != null ? [{ key: "err", label: "错误记录", value: <>{ADMIN_ERROR_MESSAGES[text(entry.row.lastError ?? entry.row.last_error)] ?? "有错误记录，原因待核对"}<Explain label="错误码" content={`错误码 ${text(entry.row.lastError ?? entry.row.last_error)}`} /></> }] : []),
-            { key: "time", label: `时间（${zone}）`, value: time(entry.row.createdAt ?? entry.row.checkedAt) },
+            { key: "time", label: `${entry.queue === "failedDeliveries" || entry.queue === "heldDeliveries" || entry.queue === "pendingDeliveries" ? "首次收到" : "时间"}（${zone}）`, value: time(entry.row.createdAt ?? entry.row.checkedAt) },
           ]} />
         </Fold>
         {resolutionPath && <Fold inset title="地址核实结案" summary={proposal?.status ? ADDRESS_RESOLUTION_LABEL[proposal.status] : undefined} defaultOpen>
@@ -1430,7 +1623,8 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount = caseRow?.a
   const credit = getCregisReviewCreditAvailability(report, creditNetwork, held,
     !!(reviewObject && findCregisEventRefund(refundCases, reviewObject.sourceId)));
   const reviewHoldBlock = credit.reason === "USER_NOT_ACTIVE" || credit.reason === "REFUND_IN_PROGRESS";
-  const proposeBlock = readBlock ?? d1PendingObjectReason(proposalPath, { cid }, relatedObject) ?? (loading ? "正在核验证据" : !evidence ? "证据没读到，先点「刷新证据」" : undefined);
+  const proposeBlock = readBlock ?? d1PendingObjectReason(proposalPath, { cid }, relatedObject) ?? (reviewHoldBlock ? reviewCreditBlock(credit.reason) : undefined)
+    ?? (loading ? "正在核验证据" : !evidence ? "证据没读到，先点「刷新证据」" : undefined);
   const done = (receipt: D1ReviewReceipt) => {
     if (lowAmount && receipt.status !== "MAKER_DONE") onClose();
     return lowAmount && receipt.status === "REJECTED" ? `已驳回，可重新选择低额款处置方式（工单 #${receipt.caseId}）` : reviewReceiptText(receipt);
@@ -1445,8 +1639,10 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount = caseRow?.a
   const switchHref = financeChannelHref("usdt-switches", creditNetwork && creditNetwork !== "TRC20" ? "cregis-" + creditNetwork : undefined);
   // 开关已搬到通道管理：原因后面跟「去通道管理 →」，定位到那条网络的开关行（TX-07、ST-58）。
   const toChannels = approveBlock?.includes("通道管理") && reach(switchHref, "finance_d1_read");
+  const toAccounts = credit.reason === "USER_NOT_ACTIVE" && reach("/users/actions");
+  const accountLink = toAccounts && <> <Link className="rd-link" href="/users/actions">去账户操作 →</Link></>;
   const decideNote = rejectBlock ?? (approveBlock && <>复核入账暂不可用：{approveBlock}。拒绝不受影响。
-    {toChannels && <> <Link className="rd-link" href={switchHref}>去通道管理 →</Link></>}</>);
+    {toChannels && <> <Link className="rd-link" href={switchHref}>去通道管理 →</Link></>}{accountLink}</>);
   const net = caseRow?.proposedNetAmount ?? evidence?.proposedNetAmount;
   // 工单的用户取工单行的（同原来的 caseRow.userId ?? evidence.userId）；确认框只写工单行的用户。
   const caseUser = getCregisUser(caseRow);
@@ -1481,7 +1677,7 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount = caseRow?.a
           detail: "", check: "独立核对发起理由、净额和链上证据，不只看发起人的结论。",
           completion: "确认后立即把净额入账到用户钱包，不能撤销。", success: done,
           path: `/cregis/review-cases/${text(caseRow.id)}/decision`, body: { expectedVersion: caseRow.version, decision: "APPROVE" }, relatedObject: reviewObject, initialReason: draft?.decision === "APPROVE" ? draft.reason : undefined })}>复核入账</Button>} />
-      : <Decision note={proposeBlock}
+      : <Decision note={proposeBlock && <>{proposeBlock}{reviewHoldBlock && accountLink}</>}
         others={<Button variant="ghost" loading={loading} onClick={() => void load()}>刷新证据</Button>}
         primary={<Button variant="primary" disabled={reviewHoldBlock} disabledReason={proposeBlock} onClick={() => !reviewHoldBlock && evidence && confirm({ kind: "funds",
           action: proposalLabel, title: `${proposalLabel} · CID ${cid}`, confirmLabel: "提交审批", effect: approval,
