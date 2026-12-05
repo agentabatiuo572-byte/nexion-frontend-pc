@@ -454,11 +454,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
       return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
     }).length;
-    const inProgress = kind === "refund" ? page.records.filter(row => stateOf(row) === "APPROVED").length : 0;
+    const inProgress = kind === "refund" ? page.records.filter(row => ["APPROVED", "SUBMITTING", "SENT"].includes(stateOf(row))).length : 0;
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `${inProgress} 条已批准等待发送，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `${inProgress} 条等待发送或链确认，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
