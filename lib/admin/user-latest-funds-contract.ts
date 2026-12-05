@@ -1,5 +1,5 @@
 export interface UserLatestFundActivity extends Record<string, unknown> {
-  sourceType: "DEPOSIT_ORDER" | "PAYMENT_RECORD" | "CARD_ADMISSION" | "HDPAY" | "VIETQR" | "VIETQR_RECONCILIATION" | "WITHDRAWAL";
+  sourceType: "DEPOSIT_ORDER" | "PAYMENT_RECORD" | "CARD_ADMISSION" | "HDPAY" | "VIETQR" | "VIETQR_RECONCILIATION" | "DIRECT_PURCHASE" | "WITHDRAWAL";
   sourceId: number;
   bizNo: string | null;
   createdAt: string | null;
@@ -36,7 +36,7 @@ export function parseUserLatestFunds(value: unknown) {
     if (raw !== null) {
       if (status !== "READY" || !raw || typeof raw !== "object" || Array.isArray(raw)) invalid();
       const row = raw as Record<string, unknown>;
-      const sources = key === "latestWithdrawal" ? ["WITHDRAWAL"] : ["DEPOSIT_ORDER", "PAYMENT_RECORD", "CARD_ADMISSION", "HDPAY", "VIETQR", "VIETQR_RECONCILIATION"];
+      const sources = key === "latestWithdrawal" ? ["WITHDRAWAL"] : ["DEPOSIT_ORDER", "PAYMENT_RECORD", "CARD_ADMISSION", "HDPAY", "VIETQR", "VIETQR_RECONCILIATION", "DIRECT_PURCHASE"];
       if (!sources.includes(String(row.sourceType)) || !Number.isSafeInteger(row.sourceId) || Number(row.sourceId) <= 0) invalid();
       for (const field of ["bizNo", "createdAt", "currency", "status", "paymentCurrency"] as const) {
         if (row[field] !== null && (typeof row[field] !== "string" || !row[field].trim())) invalid();

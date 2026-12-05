@@ -55,7 +55,7 @@ const flowKindLabel = (value: unknown) => FLOW_KINDS[String(value)] ?? formatD4S
 /** 「详细状态」43 项先分 4 组再细分（ST-68，boards 12）：只是排序，值和名字不变，接口仍只收一个原始状态。组名不和选项同名。 */
 const FLOW_STATUS_GROUPS: readonly [string, readonly string[]][] = [
   ["进行中", ["CREATED", "PENDING", "CONFIRMING", "WAITING_CONFIRMATION", "OPEN", "SUBMITTED", "REVIEW_PENDING", "REVIEWING", "EXTENDED_HOLD", "DELAYED", "REVIEW_PASSED", "PENDING_CHAIN", "PROCESSING", "SENT", "CHAIN_SUBMITTED", "MANUAL_REVIEW", "UNSETTLED"]],
-  ["成功和入账", ["CONFIRMED", "CREDITED", "PAID", "SUCCESS", "POSTED", "COMPLETED"]],
+  ["成功和入账", ["CONFIRMED", "CREDITED", "PAID", "SUCCESS", "POSTED", "COMPLETED", "DELIVERED"]],
   ["失败、取消和退回", ["FAILED", "TX_FAILED", "ADDRESS_INVALID", "REVIEW_REJECTED", "REJECTED", "DECLINED", "EXPIRED", "CANCELLED", "REFUNDED", "RETURNED"]],
   ["冻结、异常和拒付", ["FROZEN", "TX_ORPHANED", "DEAD", "ABNORMAL", "CHARGEBACK", "DISPUTED", "CHARGEBACK_REVIEW", "CHARGEBACK_REFUNDED", "CHARGEBACK_RECOVERED", "CHARGEBACK_PARTIAL"]],
 ];
@@ -571,11 +571,17 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     if (row.unfinished.count === 0 && unknown === 0) return undefined;
     return `${fundCount(row.unfinished.count)} 笔${unknown > 0 ? ` · 另 ${fundCount(unknown)} 笔状态未知` : ""}`;
   };
+  const directPurchaseLine = (row: SupportFundCurrencySummary | undefined) => {
+    if (!row || !fundKnown(row, "deposit.total", "deposit.count") || row.deposit.directPurchaseTotal == null) return undefined;
+    if (!/[1-9]/.test(row.deposit.directPurchaseTotal)) return undefined;
+    const unit = nexGridBrandText(row.currency);
+    return `含直付购机 ${amountDisplay(row.deposit.directPurchaseTotal)}${unit ? ` ${unit}` : ""}`;
+  };
   /** 右栏四格（boards 05）。值读不准写「—」，第二行弱字写短原因，和值同一条左边线；没有查看权限的格不显示（ST-39）。 */
   const fundCells = fundNow ? ([
     { key: "available", label: "可用余额", fields: ["available"], value: fundKnown(fundNow, "available") ? fundNow.available : null },
     { key: "unfinished", label: "提现中金额", fields: ["unfinished.count", "unfinished.principal"], value: fundKnown(fundNow, "unfinished.count", "unfinished.principal") ? fundNow.unfinished.principal : null, sub: unfinishedLine(fundNow, "提现") },
-    { key: "deposit", label: "累计充值", fields: ["deposit.total", "deposit.count"], value: fundKnown(fundNow, "deposit.total", "deposit.count") ? fundNow.deposit.total : null },
+    { key: "deposit", label: "累计入金", fields: ["deposit.total", "deposit.count"], value: fundKnown(fundNow, "deposit.total", "deposit.count") ? fundNow.deposit.total : null, sub: directPurchaseLine(fundNow) },
     { key: "withdrawal", label: "累计提现", fields: ["withdrawal.principal", "withdrawal.count"], value: fundKnown(fundNow, "withdrawal.principal", "withdrawal.count") ? fundNow.withdrawal.principal : null },
   ] as { key: string; label: string; fields: string[]; value: string | null; sub?: string }[]).filter(cell => !cell.fields.some(key => fundNow.fieldStatuses[key] === "FORBIDDEN")) : [];
   const fundState = !fundRead ? <p className="m3-profile-state" role="status">正在加载资金…</p>
@@ -585,9 +591,15 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   /** 读不准的格子写「—」，问号里写这个币种、这个叶字段自己的原因（fundReasonText）；本金读不准时手续费、实际到账跟着写「—」（ST-40、ST-45）。 */
   const fundMoney = (f: SupportFundCurrencySummary, value: string | null | undefined, label: string, ...keys: string[]) => fundKnown(f, ...keys) && value != null ? amountDisplay(value)
     : <>{EMPTY}<Explain label={`${nexGridBrandText(f.currency)} ${label}为什么是「—」`} content={fundReasonText(fundReasonOf(f, ...keys))} /></>;
+  const hasDirectPurchaseSplit = fundCodes.some(code => fundOf(code)?.deposit.directPurchaseTotal !== undefined);
   const fundRows: { key: string; label: ReactNode; fields: string[]; cell: (row: SupportFundCurrencySummary) => ReactNode }[] = [
-    { key: "deposit", fields: ["deposit.total", "deposit.count"], label: "累计充值",
-      cell: f => fundMoney(f, f.deposit.total, "累计充值", "deposit.total", "deposit.count") },
+    { key: "deposit", fields: ["deposit.total", "deposit.count"], label: <>累计入金<Explain label="累计入金的口径" content="包含钱包充值与外部直付购机；直付购机按用户折后实付本金计算，不含折扣与支付手续费。" /></>,
+      cell: f => fundMoney(f, f.deposit.total, "累计入金", "deposit.total", "deposit.count") },
+    ...(hasDirectPurchaseSplit ? [{ key: "directPurchase", fields: ["deposit.total", "deposit.count"], label: <>其中直付购机<Explain label="直付购机的口径" content="外部银行卡或链上直付购机的折后实付本金合计，不含折扣与支付手续费，已计入累计入金。" /></>,
+      cell: (f: SupportFundCurrencySummary) => {
+        const cnt = f.deposit.directPurchaseCount;
+        return <>{fundMoney(f, f.deposit.directPurchaseTotal, "直付购机", "deposit.total", "deposit.count")}{fundKnown(f, "deposit.total", "deposit.count") && cnt != null && cnt > 0 && <span className="m3-fund-line">{fundCount(cnt)} 笔</span>}</>;
+      } }] : []),
     { key: "withdrawal", fields: ["withdrawal.principal", "withdrawal.count"], label: <>累计提现<Explain label="累计提现的口径" content="已到账的提现本金，手续费和实际到账另列。" /></>,
       cell: f => fundMoney(f, f.withdrawal.principal, "累计提现", "withdrawal.principal", "withdrawal.count") },
     { key: "fee", fields: ["withdrawal.fee"], label: "累计提现手续费", cell: f => fundMoney(f, f.withdrawal.fee, "累计提现手续费", "withdrawal.principal", "withdrawal.count", "withdrawal.fee") },
