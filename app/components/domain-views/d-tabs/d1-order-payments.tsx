@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
 import {
-  BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, FilterBar, FilterField, Fold, JudgmentPoints, KeyValues,
+  BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, KeyValues,
   Notice, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
@@ -88,7 +88,8 @@ const PAGE_SIZE = 20;
 
 /** 已完成没有、钱和业务的关系，一句话（D1-C61）。 */
 function deliveryNote(record: PurchasePaymentRecord) {
-  if (record.refundStatus === "REFUNDED") return "钱已退回用户并结案，这笔不会再完成，也不会转进钱包。";
+  // D1-E: B240：退到 App 余额的单钱进了用户钱包，去向写在状态那一行。
+  if (record.refundStatus === "REFUNDED") return record.refundReceipt?.channel === "WALLET" ? "这笔不会再完成。" : "钱已退回用户并结案，这笔不会再完成，也不会转进钱包。";
   if (purchaseWasDelivered(record)) {
     if (record.status !== "DELIVERED") return "资金有异常待核查；不会再完成、自动退款或转进钱包。";
     return record.receipt ? "业务已完成。" : "状态是已完成，但没有业务确认记录，请核对原业务记录。";
@@ -107,6 +108,11 @@ function revalidateBlock(record: PurchasePaymentRecord | null, pending: boolean)
   if (record.status === "CREATING") return "付款单正在创建，等创建完再核对";
   if (record.version == null) return "缺付款单版本，不能核对";
   return undefined;
+}
+
+/** D1-E: B240 待接：退到 App 余额的结案提交。后端交付前不发请求，由之后的代码项接到 closeoutPurchasePaymentRefund。 */
+async function submitWalletRefundCloseout(): Promise<never> {
+  throw new Error("退到 App 余额还没接通，这次没有提交。请联系值班人员处理。");
 }
 
 /** 数字框：空、填错、0 分开说（OP-141）。 */
@@ -399,13 +405,38 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       } });
   }
   const closeoutShown = canReconcile && !!record && refundCloseoutApplies(record);
+  // D1-E: B240：后端给了 refundMethod=WALLET 且有结案资格时退到用户 App 余额；没有 refundMethod 的旧后端照 B238 置灰。
+  const walletCloseout = record?.refundMethod === "WALLET" && record.refundCloseoutEligible === true;
   // D1-E: B238
-  const allPayCloseoutBlock = record?.bankProvider === "ALLPAY"
+  const allPayCloseoutBlock = record?.bankProvider === "ALLPAY" && !walletCloseout
     ? "这笔的支付商不支持在这里退款结案，请联系值班人员处理。"
     : undefined;
   const closeoutBlock = allPayCloseoutBlock ?? block;
   function closeout() {
     if (!record || closeoutBlock || !intentNo || !canReconcile || !refundCloseoutApplies(record)) return;
+    // D1-E: B240：退到用户 App 余额，金额和收款人由系统定，不填外部退款凭证；确认按钮和理由同外部凭证的结案框。
+    if (walletCloseout) {
+      const current = record;
+      ctx.openActionConfirm({ briefKind: "funds", action: `退款结案 · ${intentNo}`, title: "退款结案", reasonMin: 10, reasonMax: 300,
+        confirmLabel: "确认结案", confirmTone: "danger", reasonPlaceholder: "写清工单号和处理依据",
+        effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>,
+        statedBrief: { impact: "钱进用户的 USDT 可用余额。这笔付款结案，名额释放，待付款的原订单关闭。", check: "核对付款单、用户和退回金额。" },
+        facts: <Facts>
+          <Fact k="退回金额" lead tone="role-1" unit="USDT">{usdt(current.totalUsdt)}</Fact>
+          <Fact k="退到"><D1UserText row={current} /> 的 App 余额</Fact>
+          <Fact k="付款单">{intentNo}</Fact>
+          <Fact k="付款方式">{methodText[current.paymentMethod]}</Fact>
+          <Fact k="支付商">{current.bankProvider === "ALLPAY" ? "AllPay" : "HDPay"}</Fact>
+          <Fact k="现在状态">{shownStateText(current)}</Fact>
+        </Facts>,
+        detail: "按付款时锁定的 USDT 金额退回，不按现在的汇率重算。系统直接记账，不用填外部退款凭证。",
+        completionCopy: "结案后这笔付款不能再完成，也不能重新核对到账。",
+        run: async () => {
+          if (mutation.current || !live.current || !owns()) throw new Error("付款信息或登录身份已变化，请重新打开详情。");
+          await submitWalletRefundCloseout();
+        } });
+      return;
+    }
     const current = record, method = record.paymentMethod;
     const expectedVersion = record.version!;
     const arrival = current.arrivals?.length === 1 ? current.arrivals[0] : undefined;
@@ -456,12 +487,14 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         finally { mutation.current = false; if (live.current && owns()) setBusy(false); }
       } });
   }
+  // D1-E: B240：退到 App 余额的结案会动钱，说明跟着改。
+  const closeoutExplain = walletCloseout ? "「退款结案」把用户实付退到用户 App 余额，结案后不能撤销。" : "「退款结案」只登记财务已完成的退款，不动钱，结案后不能撤销。";
   const r = record;
   const auditReachable = !scoped && reach("/platform/audit", "platform_a2_read") && !!intentNo;
   return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-2" busy={busy} nav={nav}
     footer={<Decision
       note={canReconcile ? [block, closeoutShown && allPayCloseoutBlock].filter(Boolean).join("。") : undefined}
-      explain={auditReachable ? `${closeoutShown ? "「重新核对到账」" : ""}再查一次支付商或链上记录。不会重新收款、强制完成、退款，也不会转进钱包余额。${closeoutShown ? "「退款结案」只登记财务已完成的退款，不动钱，结案后不能撤销。" : ""}` : undefined}
+      explain={auditReachable ? `${closeoutShown ? "「重新核对到账」" : ""}再查一次支付商或链上记录。不会重新收款、强制完成、退款，也不会转进钱包余额。${closeoutShown ? closeoutExplain : ""}` : undefined}
       danger={closeoutShown ? <Button variant="danger-outline" disabledReason={closeoutBlock} onClick={closeout}>退款结案</Button> : undefined}
       others={<>
         {/* 只读刷新：只重读这笔，不发写请求；提交中不能点（D1-A02）。 */}
@@ -473,7 +506,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       : <JudgmentPoints loading={loading || !r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: `${usdt(r.totalUsdt)} USDT`, reason: `订单 ${usdt(r.subtotalUsdt)} · 手续费 ${usdt(r.channelFeeUsdt)} · 网络费 ${usdt(r.networkConfirmFeeUsdt)}` },
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "用途待确认"} · ${methodText[r.paymentMethod]}` },
-        { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? "退款已核对，付款已结案。" : paymentReasonText(r.reason) },
+        { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户 App 余额，付款已结案。" : "退款已核对，付款已结案。") : paymentReasonText(r.reason) },
         { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "没有完成，已退款" : purchaseWasDelivered(r) ? "已完成" : r.receipt ? "业务已确认，待核对" : "还没完成", reason: deliveryNote(r) },
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),
       ] : []} />}
@@ -507,6 +540,10 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
           { key: "amount", label: "退款金额", value: r.refundReceipt.channel === "HDPAY" ? `${vnd(r.refundReceipt.amount.split(".")[0])} ₫` : `${usdt(r.refundReceipt.amount)} USDT` },
           ...(r.refundReceipt.channel === "HDPAY" ? [
             { key: "provider", label: "支付商单号", value: r.refundReceipt.providerOrderId, mono: true },
+          ] : r.refundReceipt.channel === "WALLET" ? [
+            // D1-E: B240：退到 App 余额没有链上凭证，写退款方式和钱包账单号（回包有才写）。
+            { key: "method", label: "退款方式", value: "退到 App 余额" },
+            ...(r.refundReceipt.billNo ? [{ key: "bill", label: "账单号", value: r.refundReceipt.billNo, mono: true }] : []),
           ] : [
             { key: "txid", label: "退款交易号", value: <LongValue value={r.refundReceipt.txid} kind="hash" label="退款交易号" />, mono: true, sub: `日志序号 ${r.refundReceipt.logIndex} · 区块号 ${r.refundReceipt.blockNumber}` },
             { key: "block", label: "区块哈希", value: <LongValue value={r.refundReceipt.blockHash} kind="hash" label="区块哈希" />, mono: true },

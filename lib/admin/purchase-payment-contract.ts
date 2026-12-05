@@ -21,6 +21,8 @@ export type PurchasePaymentRefundReceipt = RefundReceiptDetails & (
   | { channel: "CREGIS"; currency: "USDT"; chainId: typeof refundChainIds[PurchasePaymentUsdtMethod];
     txid: string; logIndex: number; blockNumber: number; blockHash: string;
     fromAddress: string; toAddress: string; arrivalTxid: string; arrivalLogIndex: number }
+  // D1-E: B240 目标契约，待后端（字段名未定）：AllPay 银行卡单退到用户 App 余额的回执，billNo 是这笔退回在用户钱包里的账单号。
+  | { channel: "WALLET"; currency: "USDT"; billNo?: string | null }
 );
 export type PurchasePaymentRecord = D1UserIdentity & {
   intentNo: string; userId: string; kind: string; paymentMethod: PurchasePaymentMethod; status: PurchasePaymentState;
@@ -32,6 +34,8 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   fulfilmentStatus?: "NOT_DELIVERED" | "DELIVERED"; arrivals?: PurchasePaymentArrival[];
   refundStatus?: "REFUNDED" | null; refundReceipt?: PurchasePaymentRefundReceipt | null;
   refundCloseoutEligible?: boolean;
+  /** B240 目标契约，待后端：可结案时怎么结。WALLET 退到用户 App 余额，EXTERNAL_PROOF 登记外部退款凭证，不可结案为 null。 */
+  refundMethod?: "WALLET" | "EXTERNAL_PROOF" | null;
 };
 export type PurchasePaymentRefundCloseoutRecord = PurchasePaymentRecord & {
   status: "MANUAL_REVIEW"; reason: "PAYMENT_REFUNDED_REVIEW"; version: number;
@@ -59,6 +63,9 @@ function validRefundReceipt(raw: unknown, paymentMethod: PurchasePaymentMethod):
     || !Number.isFinite(Date.parse(raw.closedAt))
     || !text(raw.reason) || raw.reason.length < 10 || raw.reason.length > 300
     || !text(raw.adminId) || !/^[1-9]\d*$/.test(raw.adminId)) return false;
+  // D1-E: B240 目标契约，待后端：金额是付款时锁定的 USDT，只有银行卡付款会退到 App 余额。
+  if (raw.channel === "WALLET") return paymentMethod === "HDPAY_BANK" && raw.currency === "USDT" && exactAmount(raw.amount) && /[1-9]/.test(raw.amount)
+    && (raw.billNo == null || text(raw.billNo));
   if (paymentMethod === "HDPAY_BANK") {
     // HDPAY 的金额和整数 VND 报价一致时，仍可能保留小数尾零。
     return raw.channel === "HDPAY" && raw.currency === "VND" && raw.providerStatus === 4
@@ -122,6 +129,7 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.refundStatus != null && raw.refundStatus !== "REFUNDED"
     || raw.refundReceipt != null && !validRefundReceipt(raw.refundReceipt, raw.paymentMethod as PurchasePaymentMethod)
     || raw.refundCloseoutEligible !== undefined && typeof raw.refundCloseoutEligible !== "boolean"
+    || raw.refundMethod != null && raw.refundMethod !== "WALLET" && raw.refundMethod !== "EXTERNAL_PROOF"
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
       || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
   return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
