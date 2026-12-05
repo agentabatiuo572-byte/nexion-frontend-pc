@@ -932,7 +932,7 @@ function closedCheckResult({ receipt, withdrawal, channel }: ClosedChannelCheck,
   // 银行原单重查后，后端按规则保留银行子单的「打款失败」，那不是这次查到的结果（B239、R03）：只写重查完成和子单现状。
   if (receipt.kind === "bank") {
     const current = now("提现", withdrawal);
-    return `${recheckedAt ? `重查时间 ${zonedTimeText(recheckedAt)}。` : ""}银行子单当前状态：${receipt.observed}。${current ? `现在${current}。` : ""}`;
+    return `${recheckedAt ? `重查时间 ${zonedTimeText(recheckedAt)}。` : ""}银行打款状态：${receipt.observed}。${current ? `现在${current}。` : ""}`;
   }
   const latest = [now("提现", withdrawal), now("打款", channel)].filter(Boolean).join("，");
   return `打款方查到「${receipt.observed}」。${latest ? `现在${latest}。` : ""}`;
@@ -1925,7 +1925,6 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       reasonMin: 8,
       reasonMax: 200,
       // 重新打款按场景写占位（TX-11），提醒先排除上次失败的原因。
-      reasonPlaceholder: brief.check,
       completionCopy: brief.impact,
       statedBrief: brief,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
@@ -1971,7 +1970,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const retryStaleText = (row: D2Withdrawal, latest: D2Withdrawal | null) =>
     latest?.payoutAttemptNo !== undefined && latest.payoutAttemptNo > (row.payoutAttemptNo ?? 0)
-      ? `这笔已经有第 ${latest.payoutAttemptNo} 次打款，框里的信息已过时。关闭后重新核对这笔再决定。`
+      ? `这笔已有第 ${latest.payoutAttemptNo} 次打款，框里的信息已过时。关闭后重新核对。`
       : ADMIN_ERROR_MESSAGES.RETRY_ROUND_STALE;
 
   const confirmRetryPayout = async (row: D2Withdrawal) => {
@@ -3069,7 +3068,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
     {!scoped && <StatBand label="提现汇总">
       <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={countsFailed ? "数量暂时读不到" : undefined}
-        explain="待审核、冻结、审核拒绝、地址无效、打款失败、打款异常的全部笔数，不随下方筛选变。" />
+        explain="待审核、冻结、审核拒绝、地址无效、打款失败、打款异常，以及已退款但有冲突要核对的全部笔数，不随下方筛选变。" />
       <Stat icon={Flag} iconTone="warn" label="高优先队列" value={resultsUnavailable ? "—" : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length} unit={resultsUnavailable ? undefined : "笔"}
         explain="只算当前页里风险列是「高优先」或「加强审核」的笔数，按风险分自动分配，和金额大小无关。" />
       <Stat tone="role-1" icon={Coins} label="本页金额" value={resultsUnavailable ? "—" : amountText(visibleRows.reduce((sum, row) => sum + row.amount, 0))} unit={resultsUnavailable ? undefined : "USDT"}
@@ -3220,7 +3219,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={amountText(row.amount)} sub={`${row.chain === "BANK-VND" ? "兑换" : "到账"} ${amountText(row.netReceive)}`} /></Td>}
                       <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={hitCount ? reviewBasis : undefined} /></Td>
-                      <Td className="d2-status-cell"><Cell main={<><StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
+                      <Td className="d2-status-cell"><Cell main={<><StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
                       {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={amountText(row.actualFee)} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
                       {columns.isVisible("account") && <Td><Cell main={`账户 ${userStatusLabel(row.userStatus)}`} sub={`近 24h ${row.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}`} /></Td>}
