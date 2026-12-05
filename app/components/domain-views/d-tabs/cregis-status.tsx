@@ -345,8 +345,8 @@ const TERMINAL_OBSERVATION: Record<string, HoldInfo> = {
 };
 /** 链上待核对转人工后，主状态按原因写（accept 规则 9），不统写「链上记录不符待核对」。 */
 const OBSERVATION_STATE: Record<string, string> = {
-  TRADE_AMBIGUOUS: "待人工核对", AMOUNT_REQUIRES_REVIEW: "待人工核对",
-  PROVIDER_FAILED_HOLD: "待人工核对", PROVIDER_MISMATCH_HOLD: "待人工核对", DISPUTED_RECEIPT: "待人工核对",
+  TRADE_AMBIGUOUS: "对上多条记录待核对", AMOUNT_REQUIRES_REVIEW: "金额待人工核对",
+  PROVIDER_FAILED_HOLD: "收款服务报失败待核对", PROVIDER_MISMATCH_HOLD: "收款服务记录不符待核对", DISPUTED_RECEIPT: "冲突回调待核对",
 };
 const terminalObservation = (row: ExceptionRow) => {
   const reason = getCregisTerminalObservationReason(row);
@@ -624,7 +624,9 @@ function entryWhat(entry: ExceptionEntry): ReactNode {
     if (terminal) return terminal.text;
     if (cregisExceptionErrorCode(row)) return entryErrorMessage(entry);
   }
-  return row.lastError ? "有错误记录，见下方" : undefined;
+  if (row.lastError) return "有错误记录，错误码在问号里";
+  if (!entry.counted) return entry.queue === "providerMissing" ? "收款服务还没有这笔转账的记录，系统在继续核对" : cregisStateText(row.state ?? row.status);
+  return undefined;
 }
 /** 原因码和错误码给查证的人看，放在「状态」后的问号里（TX-05、TX-16）。 */
 function entryCodes(entry: ExceptionEntry) {
