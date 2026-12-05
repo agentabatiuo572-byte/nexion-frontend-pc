@@ -12,7 +12,7 @@ import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/a
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisRefundHoldReasons, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
@@ -76,6 +76,20 @@ const REFUND_RISK_HOLD_EXPLAIN = <>
   <p>告警和出款状态到「收款状态」看；异常和回调到「异常处理」看。</p>
   <p>看不出是哪项，联系值班人员。</p>
 </>;
+/** B252：后端给了本轮挡住发送的项时，详情逐项写是什么、去哪看（uifix6）；按这个顺序列，认不出的码单独一行。 */
+const REFUND_HOLD_REASON: Record<string, string> = {
+  OTHER_CRITICAL_ALERT: "有没解除的紧急告警，到「收款状态」看",
+  TRANSPORT_NOT_CONFIGURED: "这个网络的出款未就绪，到「收款状态」看",
+  CRITICAL_DEPOSIT: "有入金在链重组调查中或和收款服务冲突，到「重组事件」看",
+  DISPUTED_DELIVERY: "有冲突的回调，到「异常处理」看",
+  OTHER_UNRESOLVED: "别的异常没处理完（含「系统处理中」），到「异常处理」看",
+  OTHER_ACTIVE_REFUND: "别的退款在发送、等链确认或结果未知，到「退款工单」看",
+  GATE_EMERGENCY: "USDT 处在紧急停用，到「通道管理」看",
+  GATE_BUSY: "系统正在创建收款地址，建完会自动接着发",
+  GATE_MISSING: "收款开关设置缺失，联系值班人员",
+};
+/** 列出了挡住的项时，底栏问号只说这些项是什么时候核对的。 */
+const REFUND_RISK_HOLD_LISTED_EXPLAIN = "列的是系统最近一次核对到的。系统会定时重新核对，刷新本页看最新的。";
 /** 重新生成原文时链上记录还是对不上：这笔现在退不了，不再叫人重新生成（fix3 D1R3-03）。 */
 const REFUND_CHAIN_STILL_CHANGED = "重新生成后链上记录仍和这笔入金对不上；联系值班人员核对。";
 
@@ -439,13 +453,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       : actions.length ? d1PendingObjectReason(`/cregis${path}`, undefined, relatedObject) : undefined;
     // 已批准的退款被资金风险挡住：这张工单不用再操作，风险都解除后系统自动重试发送（accept2 失败 B、copy4 F02）。
     const riskHold = kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_DISPATCH_RISK_HOLD";
+    // B252 命中项；空数组（还没重新核对）和旧后端没有这个字段时照旧在问号里列全部可能。
+    const holdReasons = riskHold ? getCregisRefundHoldReasons(row) ?? [] : [];
     const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : riskHold ? REFUND_RISK_HOLD_NOTE : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
-    return { actions, note, disabledReason, explain: riskHold ? REFUND_RISK_HOLD_EXPLAIN : undefined };
+    return { actions, note, disabledReason, holdReasons, explain: riskHold ? (holdReasons.length ? REFUND_RISK_HOLD_LISTED_EXPLAIN : REFUND_RISK_HOLD_EXPLAIN) : undefined };
   };
   // 只读了一批时，数字只说已加载的，不说「都已处理」（ST-07、ST-10，review4 R4-02）。
   const caseSummary = (page: ExceptionPage, waiting: number, inProgress: number) => {
     const parts = [waiting ? `${waiting} 条等处理` : "", inProgress ? `${inProgress} 条等待发送或链确认` : ""].filter(Boolean).join("，");
-    if (page.hasMore) return parts ? `已加载 ${page.records.length} 条，其中 ${parts}` : `已加载 ${page.records.length} 条，更早的展开后加载`;
+    if (page.hasMore) return parts ? `已加载 ${page.records.length} 条，其中 ${parts}` : `已加载的 ${page.records.length} 条都已处理，更早的展开后加载`;
     return parts ? `${parts}，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`;
   };
   const caseFold = (kind: CaseKind, icon: typeof Coins) => {
@@ -488,6 +504,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const openedRow = openedIndex >= 0 ? openedRows[openedIndex] : null;
   const openedActions = opened && openedRow ? caseActions(opened.kind, openedRow) : null;
   const actionBlock = openedActions?.disabledReason ?? readBlock;
+  // 挡住发送的每一项一行，不上状态色（阻断原因常显，DP-03、OP-151）；认不出的码只写项数，码放「技术信息」（TX-05）。
+  const holdReasons = openedActions?.holdReasons ?? [];
+  const unknownHold = holdReasons.filter(code => !Object.hasOwn(REFUND_HOLD_REASON, code));
+  const holdLines = [...Object.keys(REFUND_HOLD_REASON).filter(code => holdReasons.includes(code)).map(code => REFUND_HOLD_REASON[code]),
+    ...(unknownHold.length ? [`有 ${unknownHold.length} 项原因暂时无法识别，联系值班人员`] : [])];
   const openedUser = getCregisUser(openedRow);
   const policyWaiting = policyCases.filter(waitsReview);
   const pendingFee = policyWaiting.find(row => row.state === "MAKER_DONE");
@@ -568,7 +589,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
           // 错误码给查证的人看，收进值后面的问号（TX-05、TX-16）；工单内容里不再写一遍（DT-12）。
-          ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <>{ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对"}<Explain label="技术信息" content={`错误码 ${label(openedRow.lastError)}`} /></> }] : []),
+          ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <>{ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对"}<Explain label="技术信息" content={unknownHold.length
+            ? <><p>错误码 {label(openedRow.lastError)}</p><p>原因码 {unknownHold.join("、")}</p></> : `错误码 ${label(openedRow.lastError)}`} /></> }] : []),
+          ...holdLines.map((line, index) => ({ label: index === 0 ? "挡住发送" : "", value: line })),
         ]} />
         {openedUser && <D1UserBlock row={openedUser} href={userHref(openedUser)} />}
         {/* 有用户块时，工单内容里不再重复「用户」一行（DT-12）；没有用户照旧写「用户 —」。 */}
@@ -647,7 +670,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     text: ADMIN_ERROR_MESSAGES.CREGIS_REFUND_FEE_NOT_CONFIGURED, recovery: "source-blocked", reasonCode: "CREGIS_REFUND_FEE_NOT_CONFIGURED" } : null;
   const stepFailure = refund ? refundSourceBlock ?? feeSourceBlock ?? proofFailure : proofFailure;
   // 费用没读到时核对和提交都先停，写怎么恢复（review4 R4-01）。
-  const feeBlock = refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : undefined;
+  const feeBlock = refund && policyMode === "UNREAD" ? "退款手续费没读到；关掉抽屉，在「退款手续费」点重试" : undefined;
   const quoteChanged = refund && refundQuoteChange === "amount-changed" ? rejectedRefundQuote : null;
   const blockRefundSource = (reasonCode: string, text: string) => {
     clearProof();
@@ -678,7 +701,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     ?? (reviewHoldRefund ? d1PendingObjectReason("/cregis/review-cases", { cid: source.cid }, source) : undefined);
   // 这笔现在退不了（source-blocked）时，重新生成原文也过不了，不留能点的入口；原因在按钮下面的提示里（OP-126、uifix4 C01）。
   const prepareBlock = working || busy ? "正在处理" : sourceBlock
-    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && allowsLowAmountCredit ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined)
+    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到；关掉抽屉，在「退款手续费」点重试" : refund && policyMode === "UNCONFIGURED" ? "手续费还没配置，到「退款手续费」里配置" : !refund && allowsLowAmountCredit ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined)
     ?? (stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款" : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
@@ -781,7 +804,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       { label: "核对归属", state: step === 3 ? "done" : step > 0 ? "current" : "todo" },
       { label: "提交提案", state: step === 3 ? "current" : "todo" },
     ]} />}
-    <Facts><Fact k="来源">{source.title}</Fact>{singleAction && <Fact k="方式">{options[0].label}</Fact>}</Facts>
+    <Facts><Fact k="来源">{source.title}</Fact>{singleAction && <Fact k="方式">{options[0].value === "REFUND_ORIGIN" ? "原路退款" : options[0].label}</Fact>}</Facts>
     {(allowsLowAmountCredit || reviewHoldRefund) && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位管理员复核后入账到用户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
     {!singleAction && <Field label="处置方式" required>
       <Select aria-label="异常处置方式" value={intent} onChange={(value) => {
