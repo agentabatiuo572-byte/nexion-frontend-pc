@@ -442,6 +442,12 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : riskHold ? REFUND_RISK_HOLD_NOTE : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
     return { actions, note, disabledReason, explain: riskHold ? REFUND_RISK_HOLD_EXPLAIN : undefined };
   };
+  // 只读了一批时，数字只说已加载的，不说「都已处理」（ST-07、ST-10，review4 R4-02）。
+  const caseSummary = (page: ExceptionPage, waiting: number, inProgress: number) => {
+    const parts = [waiting ? `${waiting} 条等处理` : "", inProgress ? `${inProgress} 条等待发送或链确认` : ""].filter(Boolean).join("，");
+    if (page.hasMore) return parts ? `已加载 ${page.records.length} 条，其中 ${parts}` : `已加载 ${page.records.length} 条，更早的展开后加载`;
+    return parts ? `${parts}，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`;
+  };
   const caseFold = (kind: CaseKind, icon: typeof Coins) => {
     const page = data[kind];
     const waiting = page.records.filter(row => {
@@ -458,7 +464,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，${inProgress ? `${inProgress} 条等待发送或链确认，` : ""}共 ${page.records.length} 条` : inProgress ? `${inProgress} 条等待发送或链确认，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : caseSummary(page, waiting, inProgress)}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -640,6 +646,8 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const feeSourceBlock: RefundSourceBlock | null = policyMode === "UNCONFIGURED" ? { step: "prepare", tone: "danger", unknown: false,
     text: ADMIN_ERROR_MESSAGES.CREGIS_REFUND_FEE_NOT_CONFIGURED, recovery: "source-blocked", reasonCode: "CREGIS_REFUND_FEE_NOT_CONFIGURED" } : null;
   const stepFailure = refund ? refundSourceBlock ?? feeSourceBlock ?? proofFailure : proofFailure;
+  // 费用没读到时核对和提交都先停，写怎么恢复（review4 R4-01）。
+  const feeBlock = refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : undefined;
   const quoteChanged = refund && refundQuoteChange === "amount-changed" ? rejectedRefundQuote : null;
   const blockRefundSource = (reasonCode: string, text: string) => {
     clearProof();
@@ -704,7 +712,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const preview = async () => {
-    if (reviewHoldRefund && prepareBlock) return;
+    if ((reviewHoldRefund && prepareBlock) || feeBlock) return;
     const scope = scopeFor(true, refund); scope.assertOwner();
     if (!challenge) return;
     setWorking(true); setStepFailure(null); const epoch = selection.current;
@@ -742,7 +750,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     : d1PendingObjectReason("/cregis/review-cases?lowAmount=true", { cid: source.cid }, { sourceType: "EVENT", sourceId: source.sourceId }));
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
-  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款，原因见上方" : !challenge ? prepareBlock ?? "先生成钱包签名原文"
+  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款，原因见上方" : feeBlock ? feeBlock : !challenge ? prepareBlock ?? "先生成钱包签名原文"
     : stepFailure?.recovery === "recheck-quote" ? "原报价已作废，先重新点「核对归属与资金证据」"
     : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "核对未通过，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
@@ -795,7 +803,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       <Field label="签名结果" required error={signatureLeft && signature && !signatureValid ? "签名是 0x 开头的 130 位十六进制" : undefined}>
         <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); resetEvidence(); }} />
       </Field>
-      <div><Button disabled={reviewHoldRefund && !!prepareBlock} disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
+      <div><Button disabledReason={working ? "正在处理" : (reviewHoldRefund ? prepareBlock : feeBlock) ?? d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
       {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : stepFailure.recovery ? REFUND_STEP_TITLE[stepFailure.recovery] : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
