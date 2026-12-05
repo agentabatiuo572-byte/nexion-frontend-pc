@@ -188,6 +188,7 @@
 #### 1. 范围、状态机与归属门禁
 - **范围**：仅购买（`ORDER`）、置换（`TRADE_IN`）、试用转正（`TRIAL`）、赠送（`PROMOTION_GIFT`）的非手机用户设备；不含手机（在 E6）、未转正试用与测试设备。每人激活上限 **`MAX_DEVICES = 6`（含手机）**。
 - **11 态与概览统计**：待激活、等待初始化（自动开始）、旧任务未结清（`LEGACY_PENDING`）、运行中、等待配置（`WAITING_CONFIG`）、已暂停、停用中（仍占名额，当前单结算后自动停用，禁止再处置）、已停用、已解绑、出错重试中（`ERROR`，每 30 秒自动重试）、任务已关闭（整页只读）。状态分布由 `total / running / waitingActivation / stopped` 派生 `other`，概览另独立提供 `errorRetry / legacyPending / waitingConfig` 三项有效态计数（不与四数相加）。
+- **任务错误提示**：设备列表的状态说明、设备详情的判断要点和技术信息共用中文错误原因。已知错误展示对应的中文说明，未知错误显示「系统暂时无法处理这项任务」。后台日志保留原始错误供排查，详情继续显示下次自动重试时间。
 - **归属与可激活规则（核心门禁）**：
   - 服务端激活前强制校验 `ownershipStatus = OWNED`（非 `OWNED` 返 `409 DEVICE_OWNERSHIP_NOT_OWNED`）。
   - **普通激活**：仅允许 `OWNED` 且原始状态 `INVENTORY`。

@@ -70,9 +70,9 @@ const REFUND_SOURCE_REJECTIONS = new Set([
 const REFUND_RISK_HOLD_NOTE = "这张工单不用再操作。挡住它的风险都解除后，系统会自动重试发送。";
 /** B252：后端给了本轮挡住发送的项时，详情逐项写是什么、去哪看（uifix6）；按这个顺序列，认不出的码单独一行。 */
 const REFUND_HOLD_REASON: Record<string, string> = {
-  OTHER_CRITICAL_ALERT: "有没解除的紧急告警，到「收款状态」看",
-  TRANSPORT_NOT_CONFIGURED: "这个网络的出款未就绪，联系值班人员",
-  CRITICAL_DEPOSIT: "有入金在链重组调查中或和收款服务冲突，到「重组事件」看",
+  OTHER_CRITICAL_ALERT: "有没解除的紧急告警，到「收款状态」点「查看最近对账与告警」看",
+  TRANSPORT_NOT_CONFIGURED: "这个网络的出款未就绪，到「收款状态」看，联系值班人员核对接入",
+  CRITICAL_DEPOSIT: "有入金在链重组调查中或和收款服务冲突，到「入金待人工处理」和「重组事件」看",
   DISPUTED_DELIVERY: "有失败、不符或冲突的回调，到「异常」列表看",
   OTHER_UNRESOLVED: "别的异常没处理完（含「系统处理中」），到「异常」列表看",
   OTHER_ACTIVE_REFUND: "别的退款在发送、等链确认或结果未知，到「退款工单」看",
@@ -496,7 +496,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
           {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
           <Td align="right"><Cell num main={row.netAmount == null ? "—" : usdt(String(row.netAmount))} /></Td>
-          <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住" : undefined} /></Td>
+          <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住"
+            : kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_PAYOUT_GATE_CLOSED" ? "出款总闸已关闭" : undefined} /></Td>
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
         </Tr>; })}</tbody>
       </Table>}
