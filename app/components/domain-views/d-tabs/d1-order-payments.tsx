@@ -16,7 +16,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
+import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState, type PurchasePaymentWalletBlock } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
@@ -39,6 +39,10 @@ const refundCloseoutApplies = (record: PurchasePaymentRecord) =>
   (record.status === "FUNDS_CONFIRMED" || record.status === "MANUAL_REVIEW")
   && (record.refundCloseoutEligible ?? record.status === "FUNDS_CONFIRMED")
   && !record.receipt && !purchaseWasDelivered(record) && record.refundStatus !== "REFUNDED";
+const walletBlockText: Record<PurchasePaymentWalletBlock, string> = {
+  PURCHASE_PAYMENT_REFUND_OWNER_UNAVAILABLE: "付款用户的账户不可用，不能退到余额；请联系值班人员核对这位用户的账户",
+  PURCHASE_PAYMENT_REFUND_WALLET_UNAVAILABLE: "这位用户的余额账户不可用，不能退到余额；请联系值班人员核对用户余额",
+};
 const paymentReasonNames: Record<string, string> = {
   PAYMENT_TIMEOUT: "付款超时",
   PAYMENT_FAILED: "付款失败",
@@ -432,13 +436,15 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   const closeoutShown = canReconcile && !!record && (legacyAllPay
     ? purchasePaymentHasConfirmedBankFunds(record) && !record.receipt && !purchaseWasDelivered(record)
       && !record.refundReceipt && record.refundStatus !== "REFUNDED"
-    : refundCloseoutApplies(record));
+    : refundCloseoutApplies(record) || !!record.refundCloseoutBlockedReason);
   // D1-E: B240：后端给了 refundMethod=WALLET 且有结案资格时退到用户 App 余额；没有 refundMethod 的旧后端照 B238 置灰。
   const walletCloseout = record?.refundMethod === "WALLET" && record.refundCloseoutEligible === true;
+  // D1-E: B240 补充：本来能退到余额、但用户或余额账户不可用的单，入口置灰并常显原因（OP-126）。
+  const walletBlock = record?.refundCloseoutBlockedReason ? walletBlockText[record.refundCloseoutBlockedReason] : undefined;
   // D1-E: B238
-  const allPayCloseoutBlock = record?.bankProvider === "ALLPAY" && !walletCloseout
+  const allPayCloseoutBlock = walletBlock ?? (record?.bankProvider === "ALLPAY" && !walletCloseout
     ? "这笔的支付商不支持在这里退款结案，请联系值班人员处理。"
-    : undefined;
+    : undefined);
   const closeoutBlock = allPayCloseoutBlock ?? block;
   // D1-E: B240：退到用户余额，金额和收款人由系统定，不填外部退款凭证；确认按钮和理由同外部凭证的结案框。
   // 版本冲突时框内「加载最新」读这笔的最新记录，按最新的值重开这个框，理由清空（OP-97）；before 是上一个框里的记录，状态变了写前后。

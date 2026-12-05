@@ -39,7 +39,11 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   refundCloseoutEligible?: boolean;
   /** B240 目标契约，待后端：可结案时怎么结。WALLET 退到用户 App 余额，EXTERNAL_PROOF 登记外部退款凭证，不可结案为 null。 */
   refundMethod?: "WALLET" | "EXTERNAL_PROOF" | null;
+  /** B240 补充：本来能退到余额的 AllPay 单，因付款用户或其余额账户不可用而不能结案时的原因码。 */
+  refundCloseoutBlockedReason?: PurchasePaymentWalletBlock | null;
 };
+export const purchasePaymentWalletBlocks = ["PURCHASE_PAYMENT_REFUND_OWNER_UNAVAILABLE", "PURCHASE_PAYMENT_REFUND_WALLET_UNAVAILABLE"] as const;
+export type PurchasePaymentWalletBlock = typeof purchasePaymentWalletBlocks[number];
 export type PurchasePaymentRefundCloseoutRecord = PurchasePaymentRecord & {
   status: "MANUAL_REVIEW"; reason: "PAYMENT_REFUNDED_REVIEW"; version: number;
   fulfilmentStatus: "NOT_DELIVERED"; receipt?: null;
@@ -147,6 +151,8 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.refundCloseoutEligible !== undefined && typeof raw.refundCloseoutEligible !== "boolean"
     || raw.refundMethod != null && raw.refundMethod !== "WALLET" && raw.refundMethod !== "EXTERNAL_PROOF"
     || raw.refundMethod === "WALLET" && (raw.paymentMethod !== "HDPAY_BANK" || raw.bankProvider !== "ALLPAY")
+    || raw.refundCloseoutBlockedReason != null && (!purchasePaymentWalletBlocks.includes(raw.refundCloseoutBlockedReason as PurchasePaymentWalletBlock)
+      || raw.refundCloseoutEligible !== false || raw.refundMethod != null || raw.bankProvider !== "ALLPAY")
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
       || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
   return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
