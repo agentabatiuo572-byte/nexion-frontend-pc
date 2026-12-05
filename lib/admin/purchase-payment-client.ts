@@ -7,7 +7,7 @@ import { createA2CommandKey } from "@/lib/admin/a2-client";
 import { createPendingMutationStore } from "@/lib/admin/pending-mutation-store";
 import {
   normalizePurchasePaymentRefundTxid, parsePurchasePaymentPolicy, parsePurchasePaymentPage,
-  parsePurchasePaymentRecord, purchasePaymentMethods, validPurchasePaymentRefundLogIndex,
+  parsePurchasePaymentRecord, purchaseMoney, purchasePaymentMethods, validPurchasePaymentRefundLogIndex,
   type PurchasePaymentChannelInput, type PurchasePaymentMethod, type PurchasePaymentRefundCloseoutInput,
   type PurchasePaymentRefundCloseoutRecord,
 } from "@/lib/admin/purchase-payment-contract";
@@ -59,6 +59,7 @@ export async function fetchPurchasePaymentRecords(
 export type PendingPurchasePayment = FundCommandRecord & {
   owner: number; scope: string; path: string; method: "PATCH" | "POST"; body: Record<string, unknown>;
   refundPaymentMethod?: PurchasePaymentMethod;
+  walletRefundAmount?: string;
 };
 const commands = createPendingMutationStore<PendingPurchasePayment>({ storageKey: "nexion-admin-purchase-payment-commands-v1", retainExpiredRecords: true,
   isValidRecord: row => Number.isSafeInteger(row.owner) && typeof row.scope === "string" && typeof row.path === "string" && ["PATCH", "POST"].includes(row.method) && !!row.body });
@@ -79,7 +80,13 @@ function parseRefundCloseoutResult(raw: unknown, row: PendingPurchasePayment): P
     || record.version !== expectedVersion + 1 || receipt.adminId !== String(row.owner) || receipt.reason !== reason) {
     throw new Error("退款结案回执与原请求不一致。");
   }
-  if (record.paymentMethod === "HDPAY_BANK"
+  // D1-E: B240 — the receipt parser verifies the wallet amount against the returned quote.
+  // Match that quote to the amount confirmed before the original POST, including on replay.
+  if (row.walletRefundAmount !== undefined) {
+    if (receipt.channel !== "WALLET" || purchaseMoney(record.totalUsdt) !== purchaseMoney(row.walletRefundAmount)) {
+      throw new Error("退款结案回执与原请求不一致。");
+    }
+  } else if (record.paymentMethod === "HDPAY_BANK"
     ? receipt.channel !== "HDPAY" || receipt.providerOrderId !== record.providerReference || receipt.amount.split(".")[0] !== record.amountVnd
     : receipt.channel !== "CREGIS" || receipt.txid !== refundTxid || receipt.logIndex !== refundLogIndex) {
     throw new Error("退款结案回执与原付款渠道的凭据不一致。");
@@ -111,13 +118,14 @@ async function execute(row: PendingPurchasePayment, retry: boolean) {
     throw failure;
   }
 }
-async function submit(owner: number, scope: string, path: string, method: "PATCH" | "POST", body: Record<string, unknown>, refundPaymentMethod?: PurchasePaymentMethod) {
+async function submit(owner: number, scope: string, path: string, method: "PATCH" | "POST", body: Record<string, unknown>, refundPaymentMethod?: PurchasePaymentMethod, walletRefundAmount?: string) {
   const session = useAdminAuth.getState().session, authority = scope === "policy" ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile";
   if (session?.adminId !== owner || !session.authorities.includes(authority) && !["superadmin", "super"].includes(session.role)) throw new Error("登录身份或权限已变化，请重新打开页面。");
   if (pendingPurchasePayments(owner).some(row => row.scope === scope)) throw new Error("上一次操作还没确认结果，请先查看最新结果，确认后再提交。");
   const key = createA2CommandKey("purchase-payment"), fingerprint = `${owner}|${scope}`;
   commands.remember(fingerprint, key, { owner, scope, path, method, body,
     ...(refundPaymentMethod ? { refundPaymentMethod } : {}),
+    ...(walletRefundAmount === undefined ? {} : { walletRefundAmount }),
     commandOrigin: scope === "policy" ? fundCommandOrigin(method, `${base}${path}`, "finance_d1_read") : undefined });
   if (!commands.isDurablyStored(fingerprint, key)) { commands.forget(fingerprint, key); throw new Error("浏览器无法保存这次操作的记录，未提交。请允许浏览器存储后重试。"); }
   return execute(commands.list().find(row => row.commandKey === key)!, false);
@@ -134,6 +142,9 @@ export async function closeoutPurchasePaymentRefund(owner: number, intentNo: str
   const { paymentMethod } = input;
   if (!purchasePaymentMethods.includes(paymentMethod)) throw new Error("付款渠道无效，请刷新详情后再试。");
   const body: Record<string, unknown> = { expectedVersion, reason: trimmedReason };
+  if (input.refundMethod === "WALLET") {
+    return submit(owner, intentNo, refundCloseoutPath(intentNo), "POST", body, paymentMethod, input.totalUsdt) as Promise<PurchasePaymentRefundCloseoutRecord>;
+  }
   if (paymentMethod !== "HDPAY_BANK") {
     const refundTxid = normalizePurchasePaymentRefundTxid(input.refundTxid, paymentMethod);
     if (!refundTxid || !validPurchasePaymentRefundLogIndex(input.refundLogIndex)) {

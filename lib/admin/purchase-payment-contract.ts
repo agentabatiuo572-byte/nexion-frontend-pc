@@ -12,8 +12,10 @@ export type PurchasePaymentArrival = { txid: string; log_index: number; amount: 
 type PurchasePaymentUsdtMethod = Exclude<PurchasePaymentMethod, "HDPAY_BANK">;
 const refundChainIds = { CREGIS_USDT_BSC: "2510", CREGIS_USDT_ERC20: "60", CREGIS_USDT_TRC20: "195" } as const;
 export type PurchasePaymentRefundCloseoutInput =
-  | { paymentMethod: "HDPAY_BANK"; refundTxid?: never; refundLogIndex?: never }
-  | { paymentMethod: PurchasePaymentUsdtMethod; refundTxid: string; refundLogIndex: number };
+  // D1-E: B240 — keep the confirmed amount locally for receipt verification.
+  | { paymentMethod: "HDPAY_BANK"; refundMethod: "WALLET"; totalUsdt: string }
+  | { paymentMethod: "HDPAY_BANK"; refundMethod?: never; refundTxid?: never; refundLogIndex?: never }
+  | { paymentMethod: PurchasePaymentUsdtMethod; refundMethod?: never; refundTxid: string; refundLogIndex: number };
 
 type RefundReceiptDetails = { amount: string; closedAt: string; reason: string; adminId: string };
 export type PurchasePaymentRefundReceipt = RefundReceiptDetails & (
@@ -22,7 +24,7 @@ export type PurchasePaymentRefundReceipt = RefundReceiptDetails & (
     txid: string; logIndex: number; blockNumber: number; blockHash: string;
     fromAddress: string; toAddress: string; arrivalTxid: string; arrivalLogIndex: number }
   // D1-E: B240 目标契约，待后端（字段名未定）：AllPay 银行卡单退到用户 App 余额的回执，billNo 是这笔退回在用户钱包里的账单号。
-  | { channel: "WALLET"; currency: "USDT"; billNo?: string | null }
+  | { channel: "WALLET"; currency: "USDT"; billNo: string }
 );
 export type PurchasePaymentRecord = D1UserIdentity & {
   intentNo: string; userId: string; kind: string; paymentMethod: PurchasePaymentMethod; status: PurchasePaymentState;
@@ -50,6 +52,7 @@ const optionalText = (value: unknown) => value === null || typeof value === "str
 export const purchasePaymentDecimal = (value: unknown): value is string => typeof value === "string" && /^(0|[1-9]\d*)(\.\d{1,2})?$/.test(value);
 export const purchaseTopupMinimum = (value: unknown): value is string => typeof value === "string" && /^[1-9]\d*$/.test(value);
 const exactAmount = (value: unknown): value is string => typeof value === "string" && /^(0|[1-9]\d*)(\.\d{1,18})?$/.test(value);
+const trimAmount = (value: string) => value.includes(".") ? value.replace(/0+$/, "").replace(/\.$/, "") : value;
 export function normalizePurchasePaymentRefundTxid(value: unknown, paymentMethod: PurchasePaymentUsdtMethod): string | undefined {
   const txid = typeof value === "string" ? value.trim().toLowerCase() : "";
   if (paymentMethod === "CREGIS_USDT_TRC20") return /^[0-9a-f]{64}$/.test(txid) ? txid : undefined;
@@ -58,14 +61,15 @@ export function normalizePurchasePaymentRefundTxid(value: unknown, paymentMethod
 // Jackson 接口只接受非负 Java Integer，0 是合法日志索引。
 export const validPurchasePaymentRefundLogIndex = (value: unknown): value is number => integer(value) && value <= 2_147_483_647;
 
-function validRefundReceipt(raw: unknown, paymentMethod: PurchasePaymentMethod): raw is PurchasePaymentRefundReceipt {
+function validRefundReceipt(raw: unknown, paymentMethod: PurchasePaymentMethod, bankProvider: unknown, totalUsdt: string): raw is PurchasePaymentRefundReceipt {
   if (!object(raw) || !text(raw.closedAt) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(raw.closedAt)
     || !Number.isFinite(Date.parse(raw.closedAt))
     || !text(raw.reason) || raw.reason.length < 10 || raw.reason.length > 300
     || !text(raw.adminId) || !/^[1-9]\d*$/.test(raw.adminId)) return false;
   // D1-E: B240 目标契约，待后端：金额是付款时锁定的 USDT，只有银行卡付款会退到 App 余额。
-  if (raw.channel === "WALLET") return paymentMethod === "HDPAY_BANK" && raw.currency === "USDT" && exactAmount(raw.amount) && /[1-9]/.test(raw.amount)
-    && (raw.billNo == null || text(raw.billNo));
+  if (raw.channel === "WALLET") return paymentMethod === "HDPAY_BANK" && bankProvider === "ALLPAY"
+    && raw.currency === "USDT" && exactAmount(raw.amount) && /[1-9]/.test(raw.amount)
+    && trimAmount(raw.amount) === trimAmount(totalUsdt) && text(raw.billNo) && !!raw.billNo.trim();
   if (paymentMethod === "HDPAY_BANK") {
     // HDPAY 的金额和整数 VND 报价一致时，仍可能保留小数尾零。
     return raw.channel === "HDPAY" && raw.currency === "VND" && raw.providerStatus === 4
@@ -115,7 +119,7 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || !text(raw.userId) || !text(raw.kind) || !purchasePaymentMethods.includes(raw.paymentMethod as PurchasePaymentMethod)
     || !purchasePaymentStates.includes(raw.status as PurchasePaymentState)
     || raw.version != null && !integer(raw.version) || raw.feePolicyVersion != null && !integer(raw.feePolicyVersion)
-    || ![raw.subtotalUsdt, raw.channelFeeUsdt, raw.networkConfirmFeeUsdt, raw.totalUsdt].every(purchasePaymentDecimal)
+    || ![raw.subtotalUsdt, raw.channelFeeUsdt, raw.networkConfirmFeeUsdt].every(purchasePaymentDecimal) || !purchasePaymentDecimal(raw.totalUsdt)
     || !optionalText(raw.reason) || !text(raw.createdAt) || !text(raw.updatedAt)
     || raw.providerReference !== undefined && !optionalText(raw.providerReference)
     || raw.bankProvider !== undefined && raw.bankProvider !== "ALLPAY"
@@ -127,9 +131,10 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.receipt !== undefined && raw.receipt !== null && !object(raw.receipt)
     || raw.fulfilmentStatus !== undefined && !["NOT_DELIVERED", "DELIVERED"].includes(String(raw.fulfilmentStatus))
     || raw.refundStatus != null && raw.refundStatus !== "REFUNDED"
-    || raw.refundReceipt != null && !validRefundReceipt(raw.refundReceipt, raw.paymentMethod as PurchasePaymentMethod)
+    || raw.refundReceipt != null && !validRefundReceipt(raw.refundReceipt, raw.paymentMethod as PurchasePaymentMethod, raw.bankProvider, raw.totalUsdt)
     || raw.refundCloseoutEligible !== undefined && typeof raw.refundCloseoutEligible !== "boolean"
     || raw.refundMethod != null && raw.refundMethod !== "WALLET" && raw.refundMethod !== "EXTERNAL_PROOF"
+    || raw.refundMethod === "WALLET" && (raw.paymentMethod !== "HDPAY_BANK" || raw.bankProvider !== "ALLPAY")
     || raw.arrivals !== undefined && (!Array.isArray(raw.arrivals) || raw.arrivals.some(row => !object(row) || !text(row.txid) || !integer(row.log_index)
       || !exactAmount(row.amount) || !integer(row.block_number) || !text(row.block_hash) || !integer(row.confirmations) || !text(row.status)))) return invalid();
   return { ...(raw as PurchasePaymentRecord), ...parseD1UserIdentity(raw, raw.userId, invalid) };
