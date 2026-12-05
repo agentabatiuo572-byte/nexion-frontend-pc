@@ -54,7 +54,7 @@ const REFUND_NEXT_STEP = {
   "source-blocked": "先关掉这个框，再按上面说的处理。",
 } as const;
 /** 被拒后刷新时手续费没读到：抽屉里生成、核对、提交都停了，确认框先叫人去重读手续费（accept4 Gate 4、review5 R5-01）。 */
-const REFUND_FEE_UNREAD_NEXT_STEP = "手续费没读到：先关掉这个框和原路退款抽屉，在「退款手续费」点重试，读到后再重新打开原路退款。";
+const REFUND_FEE_UNREAD_NEXT_STEP = "手续费没读到：关掉这个框和抽屉，在「退款手续费」点重试，读到后再打开原路退款。";
 /** 抽屉里这一步的标题，按 fix2 的三种恢复方式分开写（N02）。 */
 const REFUND_STEP_TITLE = {
   "recheck-quote": "原报价已作废，要重新核对",
