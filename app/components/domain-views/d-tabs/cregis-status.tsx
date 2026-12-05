@@ -337,14 +337,22 @@ function parseDepositPage(value: unknown): DepositPage {
 const isDepositAmount = (amount: unknown): amount is string =>
   typeof amount === "string" && /^\d+(?:\.\d{1,8})?$/.test(amount);
 
-const DEPOSIT_STATUS: Record<string, string> = { CREDITED: "已入账", ...HOLD_STATE_TEXT };
+const DEPOSIT_STATUS: Record<string, string> = { CREDITED: "已入账", REFUNDED: "已退款", ...HOLD_STATE_TEXT };
 const depositLabel = (row: DepositRow) => row.status === "CREDITED" && !row.depositNo ? "入账记录异常" : DEPOSIT_STATUS[row.status] ?? "充值状态待核实";
 /** 已入账后又被冻结的两种状态：净额是真的，但用户和这笔钱都已冻结，用户动不了（CregisDepositService.freezeLockedCreditedEvent）。 */
 const FROZEN_AFTER_CREDIT = "已入账，资金已冻结";
 const frozenAfterCredit = (row: DepositRow) => !!row.creditedAt && (row.status === "PROVIDER_CONFLICT_HOLD" || row.status === "REORG_INVESTIGATING");
 /** 表格净额格第二行；一格最宽 280，放不下时末尾省略，悬停和聚焦看全文（ST-04）。 */
-const depositNetSub = (row: DepositRow) => row.creditedAt ? `${frozenAfterCredit(row) ? `${FROZEN_AFTER_CREDIT} · ` : ""}毛额 ${usdt(row.grossAmount)}` : `毛额 ${usdt(row.grossAmount)} · 入账时扣手续费`;
-const depositTone = (row: DepositRow): StateTone => row.status === "CREDITED" && row.depositNo ? "ok" : row.status.endsWith("HOLD") || row.status === "REORG_INVESTIGATING" || row.status === "CREDITED" ? "warn" : "progress";
+const depositNetSub = (row: DepositRow) => {
+  const gross = `毛额 ${usdt(row.grossAmount)}`;
+  if (row.status === "REFUNDED") return `${gross} · 原路退回`;
+  if (frozenAfterCredit(row)) return `${FROZEN_AFTER_CREDIT} · ${gross}`;
+  return row.creditedAt ? gross : `${gross} · 入账时扣手续费`;
+};
+const depositTone = (row: DepositRow): StateTone => {
+  if (row.status === "REFUNDED") return "done";
+  return row.status === "CREDITED" && row.depositNo ? "ok" : row.status.endsWith("HOLD") || row.status === "REORG_INVESTIGATING" || row.status === "CREDITED" ? "warn" : "progress";
+};
 
 function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
   const [page, setPage] = useState<DepositPage | null>(null);
@@ -414,7 +422,7 @@ function CregisDepositHistory({ reloadKey }: { reloadKey: number }) {
       {row && <>
         <JudgmentPoints rows={[
           { label: "净额", icon: Coins, tone: "money", value: row.creditedAt ? `${usdt(row.netAmount)} USDT` : "—",
-            reason: row.creditedAt ? `${frozenAfterCredit(row) ? `${FROZEN_AFTER_CREDIT} · ` : ""}毛额 ${usdt(row.grossAmount)} · 手续费 ${usdt(row.feeAmount)}` : `毛额 ${usdt(row.grossAmount)} · 入账时扣手续费` },
+            reason: row.creditedAt && row.status !== "REFUNDED" ? `${depositNetSub(row)} · 手续费 ${usdt(row.feeAmount)}` : depositNetSub(row) },
           { label: "网络", value: rowNetwork(row) ?? "网络待核实" },
           { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: row.depositNo ? `充值单 ${row.depositNo}` : undefined },
         ]} />
