@@ -46,6 +46,18 @@ const REFUND_RESIGN_REJECTIONS = new Set([
   "CREGIS_EXCEPTION_CHALLENGE_INVALID_OR_EXPIRED", "CREGIS_EXCEPTION_EVIDENCE_EXPIRED",
   "CREGIS_EXCEPTION_EVIDENCE_CHANGED", "CREGIS_EXCEPTION_CHAIN_CHANGED", "CREGIS_EXCEPTION_SIGNATURE_INVALID",
 ]);
+/** 原路退款被拒后，确认框里写下一步：先关掉框，再点抽屉里的哪个按钮（ISS-04、D1R2-01）。 */
+const REFUND_NEXT_STEP = {
+  "recheck-quote": "先关掉这个框，在原路退款抽屉里重新点「核对归属与资金证据」读最新报价。",
+  "sign-again": "先关掉这个框，在原路退款抽屉里点「生成钱包签名原文」，再请原转出钱包重新签名。",
+  "source-blocked": "先关掉这个框，按原路退款抽屉里的提示处理。",
+} as const;
+/** 抽屉里这一步的标题，按 fix2 的三种恢复方式分开写（N02）。 */
+const REFUND_STEP_TITLE = {
+  "recheck-quote": "原报价已作废，要重新核对",
+  "sign-again": "签名原文已失效，要重新签名",
+  "source-blocked": "这笔现在不能原路退款",
+} as const;
 const REFUND_SOURCE_REJECTIONS = new Set([
   "CREGIS_EXCEPTION_SOURCE_CHANGED", "CREGIS_EXCEPTION_SOURCE_MISSING", "CREGIS_REFUND_SOURCE_NOT_ELIGIBLE",
   "CREGIS_EXCEPTION_OWNER_CONFLICT", "CREGIS_EXCEPTION_SOURCE_ALREADY_ATTRIBUTED", "CREGIS_EXCEPTION_CHALLENGE_USED",
@@ -259,9 +271,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       try {
         await mutate(spec.path, { ...spec.body, reason }, spec.relatedObject, spec.feeApprovalCaseId);
       } catch (failure) {
-        if (spec.onRefundRejected && getCregisRefundRecovery(failure)) {
+        const recovery = spec.onRefundRejected && getCregisRefundRecovery(failure);
+        if (spec.onRefundRejected && recovery) {
           if (owns()) spec.onRefundRejected(failure);
-          throw new ConfirmReadConflict(undefined, displayAdminError(failure), true);
+          throw new ConfirmReadConflict(undefined, `${displayAdminError(failure)}${REFUND_NEXT_STEP[recovery]}`, true);
         }
         throw failure;
       }
@@ -592,7 +605,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const { evidence, setEvidence, invalidateRefundQuote, resetEvidence, rejectedRefundQuote, refundQuoteChange } = useCregisExceptionEvidence();
   const [working, setWorking] = useState(false);
   /** 哪一步没做成：错误贴着出错的那一步写（OP-82）。确定被拒用红，结果未知和核对读回不对用橙黄（VS-107）。 */
-  const [stepFailure, setStepFailure] = useState<{ step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string } | null>(null);
+  const [stepFailure, setStepFailure] = useState<{ step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string; recovery?: keyof typeof REFUND_STEP_TITLE } | null>(null);
   /** 签名填错也等离开输入框再报（OP-15），和「认领用户」一致。 */
   const [signatureLeft, setSignatureLeft] = useState(false);
   const selection = useRef(0);
@@ -607,7 +620,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     } else {
       clearProof();
     }
-    setStepFailure({ step: recovery === "recheck-quote" ? "preview" : "prepare", tone: "danger", unknown: false, text: displayAdminError(failure) });
+    setStepFailure({ step: recovery === "recheck-quote" ? "preview" : "prepare", tone: "danger", unknown: false, text: displayAdminError(failure), recovery });
     return true;
   };
   const allowsLowAmountCredit = source.allowedActions.includes("LOW_AMOUNT_CREDIT");
@@ -669,6 +682,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
   const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文"
+    : stepFailure?.recovery === "recheck-quote" ? "原报价已作废，先重新点「核对归属与资金证据」"
     : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "核对未通过，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
     { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" },
@@ -699,7 +713,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       { label: "提交提案", state: step === 3 ? "current" : "todo" },
     ]} />}
     <Facts><Fact k="来源">{source.title}</Fact>{singleAction && <Fact k="方式">{options[0].label}</Fact>}</Facts>
-    {(allowsLowAmountCredit || reviewHoldRefund) && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到原客户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
+    {(allowsLowAmountCredit || reviewHoldRefund) && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到用户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
     {!singleAction && <Field label="处置方式" required>
       <Select aria-label="异常处置方式" value={intent} onChange={(value) => {
         const action = source.allowedActions.find(action => action === value);
@@ -711,7 +725,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       <Input aria-label="认领用户的用户编码或系统编号" placeholder="用户编码或系统编号" value={userInput} disabled={working} onBlur={() => setUserLeft(true)} onChange={(event) => { setUserInput(event.target.value.trim()); clearProof(); }} />
     </Field>}
     <div><Button disabledReason={prepareBlock} loading={working && !challenge} onClick={() => void prepare()}>生成钱包签名原文</Button></div>
-    {stepFailure?.step === "prepare" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
+    {stepFailure?.step === "prepare" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : stepFailure.recovery ? REFUND_STEP_TITLE[stepFailure.recovery] : "这一步没有完成"}>{stepFailure.text}</Notice>}
     {challenge && <>
       {/* 有效期写到分钟并标北京时间，不露 T、Z（TX-26）。 */}
       <Field label="钱包签名原文" help={`有效期至 ${formatBusinessTimeCompact(challenge.expiresAt, "—")}（${zoneLabel()}）。请将以上原文交给原转出钱包签名，无须转账或提供私钥。`}>
@@ -721,9 +735,12 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
         <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); resetEvidence(); }} />
       </Field>
       <div><Button disabled={reviewHoldRefund && !!prepareBlock} disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
-      {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
+      {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : stepFailure.recovery ? REFUND_STEP_TITLE[stepFailure.recovery] : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
+      {refund && refundQuoteChange === "evidence-refreshed" && <Notice tone="neutral" title="报价没变">
+        上次被拒后重新核对了证据，费用和净额和上次一样；重新提交即可，理由在确认框里重新填写。
+      </Notice>}
       {quoteChanged && <Notice tone="warn" title="报价和上次被拒的不一样">
         <Facts>
           <Fact k="费用"><Change from={`${amount(quoteChanged.feeAmount)} USDT`} to={`${amount(evidence.feeAmount)} USDT`} /></Fact>

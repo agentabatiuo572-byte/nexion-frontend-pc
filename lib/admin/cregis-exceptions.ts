@@ -254,7 +254,7 @@ export const CREGIS_EXCEPTION_LEDGER_ERRORS: Readonly<Record<string, string>> = 
   PAYMENT_FUND_CASH_TRACE_MISMATCH: "这段时间的余额变化和这次记账前后的余额对不上，这次资金写入没有生效。",
   PAYMENT_FUND_LEDGER_CASH_MISMATCH: "流水记的入账后余额和钱包变动记录对不上，这次资金写入没有生效。",
   PAYMENT_FUND_BOUND_RECEIPT_MISMATCH: "写入的资金凭证和预期的编号或流水条数不符，这次资金写入没有生效。",
-  PAYMENT_FUND_RECEIPT_READBACK_MISMATCH: "核对资金凭证时，凭证、用户或流水对不上，这次资金写入没有生效。",
+  PAYMENT_FUND_RECEIPT_READBACK_MISMATCH: "资金凭证与用户或流水对不上，这次资金写入没有生效。",
   PAYMENT_FUND_RECEIPT_JSON_INVALID: "资金凭证的内容读不出来，这次资金写入没有生效。",
   PAYMENT_FUND_SERIALIZATION_FAILED: "资金操作的凭证没能保存，这次资金写入没有生效。",
   DELETED_SOURCE: "关联的充值单已被删除，这次资金写入没有生效。",
