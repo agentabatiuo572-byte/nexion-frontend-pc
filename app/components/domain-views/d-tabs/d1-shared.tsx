@@ -188,6 +188,8 @@ export function withD1Recovery(
 function recoveryExplain(items: readonly D1PendingItem[]) {
   const queryable = items.some(item => item.record || item.queryOriginal);
   const legacy = items.some(item => !item.record && !item.queryOriginal);
+  // 只有带「读取现在的值」按钮（verify）的记录才能这样提示；D8 提案这类没有它的，只指向操作记录与审批。
+  const legacyReadable = items.some(item => !item.record && !item.queryOriginal && item.verify);
   const retryable = items.some(item => item.retry && !item.blocked);
   const closable = items.some(item => item.record && fundInvestigationAccess(item.record).canSubmit);
   return <>
@@ -197,7 +199,9 @@ function recoveryExplain(items: readonly D1PendingItem[]) {
       : <p>先查询原操作，以查到的结果为准；{closable ? "按查到的结果核查结案。" : "结论到操作记录与审批核对。"}</p>)}
     {legacy && (retryable
       ? <p>查不了原结果的记录：现在的值只能参考，不能据此认定原操作成没成；按原操作重试，或到操作记录与审批核对。</p>
-      : <p>查不了原结果的记录：可以「读取现在的值」参考，但不能据此认定原操作成没成；结论到操作记录与审批核对。</p>)}
+      : legacyReadable
+        ? <p>查不了原结果的记录：可以「读取现在的值」参考，但不能据此认定原操作成没成；结论到操作记录与审批核对。</p>
+        : <p>查不了原结果的记录：结论到操作记录与审批核对；看不到那一页的，请有查看权限的同事核对。</p>)}
   </>;
 }
 
