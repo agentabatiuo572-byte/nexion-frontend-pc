@@ -212,7 +212,7 @@ export type CregisExceptions = {
   networkCapabilities?: Array<{ network: FundsNetwork; configured: boolean; enabled: boolean; disabledReason: string | null }>;
   providerPayout?: { configured: boolean; enabled: boolean; disabledReason: string | null };
   provisionGate: CregisGateSources & { state: string; updatedAt?: string; version?: number; switchReason?: string;
-    assignEnabled?: boolean | number; creditEnabled?: boolean | number; payoutEnabled?: boolean | number };
+    assignEnabled?: boolean; creditEnabled?: boolean; payoutEnabled?: boolean };
   unresolvedExposureUsdt?: number | string;
   openRiskAlertCount?: number;
   pendingAcceptedDeliveries?: number;
@@ -590,7 +590,9 @@ export function parseExceptions(value: unknown): CregisExceptions {
   }
   return {
     ...data,
-    provisionGate: { ...data.provisionGate, ...readCregisGateSources(gate) },
+    // 后端的三个开关可能是 0/1：在这里统一成真假，页面里的 `a && b && <提示/>` 不会把 0 当文字画出来。
+    provisionGate: { ...data.provisionGate, ...readCregisGateSources(gate),
+      ...(unavailableGate ? {} : { assignEnabled: !!gate.assignEnabled, creditEnabled: !!gate.creditEnabled, payoutEnabled: !!gate.payoutEnabled }) },
     networkSwitches: data.networkSwitches?.map(network => ({ ...network, emergencyReason: readCregisSwitchReason(network.emergencyReason) })),
     uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
     heldDeposits: parseExceptionUserRows(data.heldDeposits).map(row => ({ ...row, ...readCregisHoldFields(row) })),
