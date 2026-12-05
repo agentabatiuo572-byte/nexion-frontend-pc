@@ -659,8 +659,11 @@ function entryGuide(entry: ExceptionEntry, heldDeliveryAccess?: "matched-read-on
   if (entry.queue === "uncertainAddresses") return "这里没有处理入口。新地址核对不过不会分配给用户，补充地址前先处理完。";
   if (entry.queue === "failedDeliveries") return `${manualFailureGuide(entry.row)}。`;
   if (entry.queue === "heldDeliveries") {
-    if (heldDeliveryAccess) return "";
-    return `${(lookup(HELD_DELIVERY, entry.row.reason) ?? UNKNOWN_REASON).next}。`;
+    const held = lookup(HELD_DELIVERY, entry.row.reason) ?? UNKNOWN_REASON;
+    // 对上了已核实的链上记录：这个账号没有处置权限时写谁去哪做（ST-39）；那条记录不在已加载的列表里时写找谁（DP-42）。
+    if (heldDeliveryAccess === "matched-read-only") return "由有权限的管理员在「未归属链上入金」认领或原路退款。";
+    if (heldDeliveryAccess === "observation-not-loaded" && held.next === HELD_NO_OBSERVATION) return `对上的链上记录 #${text(entry.row.observationId)} 不在本页已加载的列表里，${DUTY}。`;
+    return `${held.next}。`;
   }
   if (entry.queue === "providerMissing") {
     if (entry.row.status === "CHAIN_MISMATCH_HOLD") return `${DUTY}。`;
@@ -1173,7 +1176,9 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     const observationId = kind === "exception-drawer" ? observedReviewId(item) : undefined;
     if (observationId) {
       const block = readBlock ?? d1PendingObjectReason(reviewProposalPath("BEP20", false, observationId));
-      return { label: "人工核对", block, run: () => {
+      // 等链上确认时先说系统会自动处理；人工核对是另一条路，同样要确认数够（ISS-R3-02，后端 CHAIN_NOT_FINAL）。
+      const note = cregisExceptionErrorCode(item.row) === "AWAITING_CONFIRMATIONS" ? "链上确认数够了系统会自动处理，不用操作；「人工核对」是另一条路，同样要等链上确认数够。" : undefined;
+      return { label: "人工核对", block, note, run: () => {
         reviewIntent.current++;
         setReview({ cid: "", network: "BEP20", observationId,
           draft: rejectedRows.find(row => row.observationId === observationId)?.draft });
@@ -2009,7 +2014,8 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount: requestedLo
       { label: "证据", state: error || evidenceBlock ? undefined : !evidence ? "warn" : evidence.providerMatched && evidence.chainMatched ? undefined : "danger",
         // 被账户挡住时不核验证据（fix2 reviewEvidenceBlock），写为什么没核验，不写「正在核验」（look2 N1）。
         value: evidenceBlock ? (account === "closed" ? "因为用户账户已注销，没有核验证据" : `因为${ACCOUNT_NOW[account ?? "unavailable"]}，没有核验证据`) : error ? "—" : !evidence ? (caseRow ? "还没刷新证据" : "正在核验") : `收款服务${evidence.providerMatched ? "匹配" : "未匹配"} · 链上${evidence.chainMatched ? "匹配" : "未匹配"}`,
-        reason: evidenceBlock && account !== "closed" ? "账户恢复后关掉抽屉重新打开" : evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
+        // 已开工单能单笔重读账户时，恢复后点「刷新证据」；其余路径的「刷新证据」仍禁用，要重开抽屉（fix3 D1R3-02）。
+        reason: evidenceBlock && account !== "closed" ? (canRecheckAccount ? "账户恢复后点「刷新证据」" : "账户恢复后关掉抽屉重新打开") : evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
       ...(caseRow ? [{ label: "发起", value: d1MakerLabel(caseRow.makerName, `管理员 ${text(caseRow.makerId)}`, own), reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
     ]} />
     {user && <D1UserBlock row={user} href={userHref(user)} />}

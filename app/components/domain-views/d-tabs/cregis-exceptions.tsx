@@ -64,8 +64,20 @@ const REFUND_SOURCE_REJECTIONS = new Set([
   "CREGIS_EXCEPTION_OWNER_CONFLICT", "CREGIS_EXCEPTION_SOURCE_ALREADY_ATTRIBUTED", "CREGIS_EXCEPTION_CHALLENGE_USED",
 ]);
 
-const REFUND_RISK_HOLD_NOTE = "这张工单不用再操作。先由有权限的管理员处理本页「异常处理」里要处理的记录，处理完系统会自动发送。";
-const REFUND_RISK_HOLD_EXPLAIN = "下面任一项没解除，系统都不发送：别的要处理的异常、冲突回调、别的进行中的退款、同一笔转账没处理完的记录、收款服务没接通或处在紧急状态。";
+/** 已批准的退款发送前，系统按这几项核对（后端 requireDispatchSafe，copy4 F01、F02）；底栏不承诺处理完哪一项就会发送。 */
+const REFUND_RISK_HOLD_NOTE = "这张工单不用再操作。挡住它的风险都解除后，系统会自动重试发送。";
+const REFUND_RISK_HOLD_EXPLAIN = <>
+  <p>有下面任一项，系统都先不发送：</p>
+  <p>· 没解除的紧急告警</p>
+  <p>· 别的异常或回调没处理完，含「系统处理中」</p>
+  <p>· 别的退款在发送、等链确认或结果未知</p>
+  <p>· 这个网络的出款未就绪</p>
+  <p>· 系统正在创建收款地址，或处在紧急停用</p>
+  <p>告警和出款状态到「收款状态」看；异常和回调到「异常处理」看。</p>
+  <p>看不出是哪项，联系值班人员。</p>
+</>;
+/** 重新生成原文时链上记录还是对不上：这笔现在退不了，不再叫人重新生成（fix3 D1R3-03）。 */
+const REFUND_CHAIN_STILL_CHANGED = "重新生成后链上记录仍和这笔入金对不上；联系值班人员核对。";
 
 export function getCregisRefundRecovery(failure: unknown) {
   if (!(failure instanceof DRequestError) || (failure.status !== 409 && failure.code !== 409) || !failure.reasonCode) return undefined;
@@ -425,7 +437,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       : undefined;
     const disabledReason = pendingProposal ? `这个事件已有待复核的处置提案 #${label(pendingProposal.id)}，先复核或拒绝它`
       : actions.length ? d1PendingObjectReason(`/cregis${path}`, undefined, relatedObject) : undefined;
-    // 已批准的退款被资金风险挡住：这张工单不用再操作，要先处理别的风险记录，系统再自动发送（accept2 失败 B）。
+    // 已批准的退款被资金风险挡住：这张工单不用再操作，风险都解除后系统自动重试发送（accept2 失败 B、copy4 F02）。
     const riskHold = kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_DISPATCH_RISK_HOLD";
     const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : riskHold ? REFUND_RISK_HOLD_NOTE : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
     return { actions, note, disabledReason, explain: riskHold ? REFUND_RISK_HOLD_EXPLAIN : undefined };
@@ -446,7 +458,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `${inProgress} 条已批准等待发送，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -675,7 +687,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       if (refund && failure instanceof DRequestError && failure.reasonCode) {
         const recovery = getCregisRefundRecovery(failure);
         if (recovery === "source-blocked" || (regenerating && recovery === "sign-again" && failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED")) {
-          blockRefundSource(failure.reasonCode, displayAdminError(failure));
+          blockRefundSource(failure.reasonCode, failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED" ? REFUND_CHAIN_STILL_CHANGED : displayAdminError(failure));
           return;
         }
         if (recovery === "sign-again" && failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED") {
