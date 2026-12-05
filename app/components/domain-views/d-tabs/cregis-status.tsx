@@ -1131,7 +1131,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     const refund = findCregisEventRefund(refundCases, source.sourceId);
     const block = readBlock
       ?? (review ? `已有待复核的入账工单 #${text(review.id)}，入账和退款只能选一种` : undefined)
-      ?? (refund ? `已有原路退款工单 #${text(refund.id)}，在「退款工单」里处理` : undefined)
+      ?? (refund ? `已有原路退款工单 #${text(refund.id)}，入账和退款只能选一种，在「退款工单」里处理` : undefined)
       ?? d1PendingObjectReason("/cregis/review-cases", { cid: source.cid }, source);
     return { block, run: () => { openReviewHoldRefund(item.row, { canRefund, readBlock, reviewCases, refundCases }, setClaim); } };
   };
