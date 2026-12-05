@@ -39,6 +39,11 @@ const refundCloseoutApplies = (record: PurchasePaymentRecord) =>
   (record.status === "FUNDS_CONFIRMED" || record.status === "MANUAL_REVIEW")
   && (record.refundCloseoutEligible ?? record.status === "FUNDS_CONFIRMED")
   && !record.receipt && !purchaseWasDelivered(record) && record.refundStatus !== "REFUNDED";
+// 判断要点里只写原因，处理办法在底部按钮旁（OP-151、OP-126）。
+const walletBlockCause: Record<PurchasePaymentWalletBlock, string> = {
+  PURCHASE_PAYMENT_REFUND_OWNER_UNAVAILABLE: "付款用户的账户不可用。",
+  PURCHASE_PAYMENT_REFUND_WALLET_UNAVAILABLE: "这位用户的余额账户不可用。",
+};
 const walletBlockText: Record<PurchasePaymentWalletBlock, string> = {
   PURCHASE_PAYMENT_REFUND_OWNER_UNAVAILABLE: "付款用户的账户不可用，不能退到余额；请联系值班人员核对这位用户的账户",
   PURCHASE_PAYMENT_REFUND_WALLET_UNAVAILABLE: "这位用户的余额账户不可用，不能退到余额；请联系值班人员核对用户余额",
@@ -580,6 +585,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "用途待确认"} · ${methodText[r.paymentMethod]}` },
         { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : paymentReasonText(r.reason) },
         { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "没有完成，已退款" : purchaseWasDelivered(r) ? "已完成" : r.receipt ? "业务已确认，待核对" : "还没完成", reason: deliveryNote(r) },
+        ...(canReconcile && r.refundCloseoutBlockedReason ? [{ label: "退款结案", state: "warn" as const, value: "不能退到余额", reason: walletBlockCause[r.refundCloseoutBlockedReason] }] : []),
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),
       ] : []} />}
     {r && <>
