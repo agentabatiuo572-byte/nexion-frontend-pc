@@ -90,14 +90,14 @@ const PAGE_SIZE = 20;
 /** 已完成没有、钱和业务的关系，一句话（D1-C61）。 */
 function deliveryNote(record: PurchasePaymentRecord) {
   // D1-E: B240：退到 App 余额的单钱进了用户钱包，去向写在状态那一行。
-  if (record.refundStatus === "REFUNDED") return record.refundReceipt?.channel === "WALLET" ? "这笔不会再完成。" : "钱已退回用户并结案，这笔不会再完成，也不会转进钱包。";
+  if (record.refundStatus === "REFUNDED") return record.refundReceipt?.channel === "WALLET" ? "这笔不会再完成。" : "钱已退回用户并结案，这笔不会再完成，也不会转进用户余额。";
   if (purchaseWasDelivered(record)) {
-    if (record.status !== "DELIVERED") return "资金有异常待核查；不会再完成、自动退款或转进钱包。";
+    if (record.status !== "DELIVERED") return "资金有异常待核查；不会再完成、自动退款或转进用户余额。";
     return record.receipt ? "业务已完成。" : "状态是已完成，但没有业务确认记录，请核对原业务记录。";
   }
-  // D1-E: B240：能退到用户余额的单，不写「不会转进用户钱包」，免得和「退款结案」打架。
+  // D1-E: B240：能退到用户余额的单，不写「不会把钱转进用户余额」，免得和「退款结案」打架。
   return record.receipt ? "完成状态还没确定，请核对原业务记录；不会重复完成。"
-    : record.refundMethod === "WALLET" && record.refundCloseoutEligible === true ? "收到钱不等于完成；不会自动退款。" : "收到钱不等于完成；不会自动退款，也不会转进用户钱包。";
+    : record.refundMethod === "WALLET" && record.refundCloseoutEligible === true ? "收到钱不等于完成；不会自动退款。" : "收到钱不等于完成；系统不会自动退款，也不会把钱转进用户余额。";
 }
 
 /** 重新核对到账为什么不能点，按顺序写第一条（OP-126）。 */
@@ -234,6 +234,14 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
             if (row.walletRefundAmount !== undefined && row.scope === selected) setWalletReadbackTick(tick => tick + 1);
             ctx.toast(isPolicy ? "已确认结果，请核对手续费" : `已确认结果：${shownStateText(result as PurchasePaymentRecord)}`, "success");
           }
+        } catch (failure) {
+          // D1-E: B240：余额退款按原操作重试被拒时写余额退款的话，只看命令自带的退款方式；HDPay 和链上照旧用共用词典。
+          if (row.walletRefundAmount !== undefined && failure instanceof PurchasePaymentApiError && !failure.unknownOutcome) {
+            const text = failure.reasonCode === "PURCHASE_PAYMENT_REFUND_VERSION_CONFLICT" ? "这笔付款已更新，这次没有退钱。点「读取现在的值」核对最新状态。"
+              : failure.reasonCode === "PURCHASE_PAYMENT_REFUND_ALREADY_CLOSED" ? "这笔付款已经退款结案，这次没有再退钱。点「读取现在的值」后在详情里看退款记录。" : undefined;
+            if (text) throw new PurchasePaymentApiError(text, failure.status, false, failure.reasonCode);
+          }
+          throw failure;
         } finally { mutation.current = false; if (owns()) setBusy(false); }
       },
       release: () => releasePurchasePayment(row),
@@ -394,7 +402,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         <Fact k="现在状态">{stateText[current.status]}</Fact>
       </Facts>,
       detail: "会再查一次支付商或链上记录，并重新检查库存、资格和设备位。",
-      completionCopy: "不会重新收款、强制完成、退款，也不会转进钱包余额。金额不对、到账太晚或核对不通过的，仍然留给人工处理。",
+      completionCopy: "不会重新收款、强制完成、退款，也不会转进用户余额。金额不对、到账太晚或核对不通过的，仍然留给人工处理。",
       run: async reason => {
         if (mutation.current || !live.current || !owns()) throw new Error("付款信息或登录身份已变化，请重新打开详情。");
         mutation.current = true; setBusy(true); setError("");
@@ -464,6 +472,9 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
               return false;
             },
           });
+          // D1-E: B240：余额退款已经结案时写余额退款的话，框里只留「取消」（OP-126）；HDPay 和链上照旧用共用词典。
+          if (rejected && rejected === failure && rejected.reasonCode === "PURCHASE_PAYMENT_REFUND_ALREADY_CLOSED")
+            throw new ConfirmReadConflict(undefined, "这笔付款已经退款结案，这次没有再退钱。关掉后看详情里的退款记录。", true);
           throw failure;
         } finally { mutation.current = false; if (live.current && owns()) setBusy(false); }
       } });
@@ -531,7 +542,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-2" busy={busy} nav={nav}
     footer={<Decision
       note={canReconcile ? [block, closeoutShown && allPayCloseoutBlock].filter(Boolean).join("。") : undefined}
-      explain={auditReachable ? `${closeoutShown ? "「重新核对到账」" : ""}再查一次支付商或链上记录。不会重新收款、强制完成、退款，也不会转进钱包余额。${closeoutShown ? closeoutExplain : ""}` : undefined}
+      explain={auditReachable ? `${closeoutShown ? "「重新核对到账」" : ""}再查一次支付商或链上记录。不会重新收款、强制完成、退款，也不会转进用户余额。${closeoutShown ? closeoutExplain : ""}` : undefined}
       danger={closeoutShown ? <Button variant="danger-outline" disabledReason={closeoutBlock} onClick={closeout}>退款结案</Button> : undefined}
       others={<>
         {/* 只读刷新：只重读这笔，不发写请求；提交中不能点（D1-A02）。 */}
