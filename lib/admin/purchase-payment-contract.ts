@@ -32,6 +32,7 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   feePolicyVersion?: number | null; version?: number | null; reason: string | null; createdAt: string; updatedAt: string;
   providerReference?: string | null; providerActualFeeUsdt?: string | null; receipt?: Record<string, unknown> | null;
   bankProvider?: "ALLPAY";
+  bankCallback?: unknown; // D1-E: B240 — old AllPay responses include the signed payment evidence.
   businessAmountUsdt?: string; roundingAdjustmentUsdt?: string; amountVnd?: string | null; fxRateVndPerUsdt?: string | null;
   fulfilmentStatus?: "NOT_DELIVERED" | "DELIVERED"; arrivals?: PurchasePaymentArrival[];
   refundStatus?: "REFUNDED" | null; refundReceipt?: PurchasePaymentRefundReceipt | null;
@@ -86,6 +87,14 @@ function validRefundReceipt(raw: unknown, paymentMethod: PurchasePaymentMethod, 
 }
 
 export const purchaseWasDelivered = (record: PurchasePaymentRecord) => record.fulfilmentStatus === "DELIVERED" || record.status === "DELIVERED";
+// D1-E: B240 — MANUAL_REVIEW alone does not establish that the old AllPay order was paid in full.
+export function purchasePaymentHasConfirmedBankFunds(record: PurchasePaymentRecord): boolean {
+  if (record.status === "FUNDS_CONFIRMED") return true;
+  const { bankCallback, amountVnd } = record;
+  return record.status === "MANUAL_REVIEW" && purchaseTopupMinimum(amountVnd) && object(bankCallback)
+    && exactAmount(bankCallback.originalAmount) && trimAmount(bankCallback.originalAmount) === amountVnd
+    && exactAmount(bankCallback.paidAmount) && trimAmount(bankCallback.paidAmount) === amountVnd;
+}
 export function purchaseMoney(value: string) { const [whole, fraction = ""] = value.split("."); return `${whole}.${fraction.padEnd(2, "0")}`; }
 const cents = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0")); };
 const within = (value: string, range: { min: string; max: string }) => cents(value) >= cents(range.min) && cents(value) <= cents(range.max);
@@ -131,6 +140,9 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
     || raw.receipt !== undefined && raw.receipt !== null && !object(raw.receipt)
     || raw.fulfilmentStatus !== undefined && !["NOT_DELIVERED", "DELIVERED"].includes(String(raw.fulfilmentStatus))
     || raw.refundStatus != null && raw.refundStatus !== "REFUNDED"
+    // D1-E: B240 — an AllPay closeout must carry the wallet receipt even on reads.
+    || raw.refundStatus === "REFUNDED" && raw.paymentMethod === "HDPAY_BANK" && raw.bankProvider === "ALLPAY"
+      && (!object(raw.refundReceipt) || raw.refundReceipt.channel !== "WALLET")
     || raw.refundReceipt != null && !validRefundReceipt(raw.refundReceipt, raw.paymentMethod as PurchasePaymentMethod, raw.bankProvider, raw.totalUsdt)
     || raw.refundCloseoutEligible !== undefined && typeof raw.refundCloseoutEligible !== "boolean"
     || raw.refundMethod != null && raw.refundMethod !== "WALLET" && raw.refundMethod !== "EXTERNAL_PROOF"

@@ -16,7 +16,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { normalizePurchasePaymentRefundTxid, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
+import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
@@ -201,6 +201,9 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     const isPolicy = row.scope === "policy";
     const restricted = isPolicy && purchasePaymentChangesTrc20(row.body);
     const permitted = allowed(isPolicy ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile");
+    // D1-E: B240 — a retained refund command remains available to verify after losing write access.
+    const refundReadOnly = !!row.refundPaymentMethod && !useAdminAuth.getState().session?.authorities.includes("finance_d1_bank_reconcile");
+    const paymentRecoveryHint = "能读取这笔付款现在的状态作参考，原操作的结果到操作记录与审批确认，这条记录继续保留。";
     return {
       key: row.commandKey,
       record: row.commandOrigin ? row : undefined,
@@ -211,7 +214,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       // 订单付款的重新核对和退款结案本来就不带出处（原键回执只读契约在后端待办），不是升级前的旧记录（BUG-549）。
       hint: restricted ? null : row.commandOrigin ? "结论以查询原操作为准，现在的值只能参考。按原操作重试不会重复执行。"
         : isPolicy ? "升级前留下的记录，查不了原结果。现在的值只能参考；按原操作重试不会重复执行。"
-        : "能读取这笔付款现在的状态作参考，原操作的结果到操作记录与审批确认，这条记录继续保留。按原操作重试不会重复执行。",
+        : paymentRecoveryHint + (refundReadOnly ? "" : "按原操作重试不会重复执行。"),
       blocked: !canRetryPurchasePayment(row) ? row.commandOrigin ? "已超过 10 分钟，不能再重试，先查询原操作" : RETRY_WINDOW_TEXT : permitted ? undefined : "这个账号没有这项权限",
       auditHref: isPolicy ? "/platform/audit?domain=D" : `/platform/audit?domain=D&object=${encodeURIComponent(row.scope)}`,
       verify: async () => {
@@ -224,7 +227,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         if (owns()) setSelected(current.intentNo);
         return `读到：这笔付款现在是「${shownStateText(current)}」。状态可能是别人改的，记录继续保留。`;
       },
-      retry: restricted ? undefined : async checked => {
+      retry: restricted || refundReadOnly ? undefined : async checked => {
         if (mutation.current || !owns()) throw new Error("上一项操作还在处理，请稍后再试");
         mutation.current = true; setBusy(true);
         try {
@@ -415,7 +418,12 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         finally { mutation.current = false; if (live.current && owns()) setBusy(false); }
       } });
   }
-  const closeoutShown = canReconcile && !!record && refundCloseoutApplies(record);
+  // D1-E: B240 — old AllPay responses use payment evidence for display only.
+  const legacyAllPay = record?.paymentMethod === "HDPAY_BANK" && record.bankProvider === "ALLPAY" && record.refundMethod === undefined;
+  const closeoutShown = canReconcile && !!record && (legacyAllPay
+    ? purchasePaymentHasConfirmedBankFunds(record) && !record.receipt && !purchaseWasDelivered(record)
+      && !record.refundReceipt && record.refundStatus !== "REFUNDED"
+    : refundCloseoutApplies(record));
   // D1-E: B240：后端给了 refundMethod=WALLET 且有结案资格时退到用户 App 余额；没有 refundMethod 的旧后端照 B238 置灰。
   const walletCloseout = record?.refundMethod === "WALLET" && record.refundCloseoutEligible === true;
   // D1-E: B238
