@@ -1270,8 +1270,10 @@ function retryFacts(row: D2Withdrawal, copyAddress: () => void, coverage: ReactN
     <Facts>
       <Fact k="重扣金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
       <Fact k="重扣 UVT 抵扣">{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
-      <Fact k="收款地址"><span data-mono>{row.targetAddress}</span>{" "}
-        <IconButton aria-label="复制收款地址" data-size="sm" onClick={copyAddress}><Copy size={13} aria-hidden /></IconButton></Fact>
+      {/* 地址放不下一行时从正中断开，复制按钮跟着后半段，不会只剩一两个字符在末行（VS-105）。 */}
+      <Fact k="收款地址"><span data-mono style={{ wordBreak: "normal", overflowWrap: "normal" }}>{row.targetAddress.slice(0, Math.ceil(row.targetAddress.length / 2))}<wbr />
+        <span style={{ whiteSpace: "nowrap" }}>{row.targetAddress.slice(Math.ceil(row.targetAddress.length / 2))}{" "}
+        <IconButton aria-label="复制收款地址" data-size="sm" onClick={copyAddress}><Copy size={13} aria-hidden /></IconButton></span></span></Fact>
       <Fact k="收款网络">{payoutChannel(row)}</Fact>
       <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
