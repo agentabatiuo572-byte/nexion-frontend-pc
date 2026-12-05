@@ -221,7 +221,7 @@ export type CregisExceptions = {
 const EXCEPTION_QUEUES = ["uncertainAddresses", "heldDeposits", "failedDeliveries", "pendingDeliveries", "unattributed", "providerMissing"] as const;
 export const CREGIS_EXCEPTION_QUEUE_KEYS = [...EXCEPTION_QUEUES, "heldDeliveries"] as const;
 export type CregisExceptionQueueKey = (typeof CREGIS_EXCEPTION_QUEUE_KEYS)[number];
-export type CregisExceptionQueueEntry = { key: string; queue: CregisExceptionQueueKey; row: ExceptionRow; counted: boolean; handling: CregisExceptionHandling };
+export type CregisExceptionQueueEntry = { key: string; queue: CregisExceptionQueueKey; row: ExceptionRow; counted: boolean; handling: CregisExceptionHandling; pendingOnlyFailure?: true };
 type CregisExceptionQueue = { entries: CregisExceptionQueueEntry[]; count: number; capped: boolean };
 
 export const CREGIS_EXCEPTION_LEDGER_ERRORS: Readonly<Record<string, string>> = {
@@ -314,6 +314,7 @@ export const CREGIS_EXCEPTION_ERROR_CLASSES = {
 };
 
 export const CREGIS_MANUAL_OBSERVATION_REASONS = new Set(["TRADE_AMBIGUOUS", "AMOUNT_REQUIRES_REVIEW", "ADDRESS_UNATTRIBUTED", "BEFORE_ALLOCATION"]);
+const CREGIS_TERMINAL_OBSERVATION_REASONS = ["PROVIDER_FAILED_HOLD", "PROVIDER_MISMATCH_HOLD", "DISPUTED_RECEIPT"] as const;
 export type CregisExceptionHandling = "manual" | "retry" | "internal" | "waiting";
 export function cregisExceptionErrorCode(row: ExceptionRow): string | undefined {
   const code = row.lastError ?? row.last_error;
@@ -336,7 +337,18 @@ export function getCregisObservationReason(row: ExceptionRow): string | null | u
   return row.reason === null ? null : undefined;
 }
 
-export function classifyCregisException(queue: CregisExceptionQueueKey, row: ExceptionRow): CregisExceptionHandling {
+export function getCregisTerminalObservationReason(row: ExceptionRow) {
+  if (row.status !== "CHAIN_MISMATCH_HOLD") return undefined;
+  const code = cregisExceptionErrorCode(row);
+  return CREGIS_TERMINAL_OBSERVATION_REASONS.find(reason => reason === code);
+}
+
+export function getCregisFailureWait({ row, pendingOnlyFailure }: Pick<CregisExceptionQueueEntry, "row" | "pendingOnlyFailure">) {
+  const since = row.firstFailedAt === undefined && !pendingOnlyFailure ? row.createdAt : row.firstFailedAt;
+  return typeof since === "string" ? { kind: "known" as const, since } : { kind: "unknown" as const };
+}
+
+export function classifyCregisException(queue: CregisExceptionQueueKey, row: ExceptionRow, hasHeldDeliveryQueue = false): CregisExceptionHandling {
   if (queue === "pendingDeliveries") return "waiting";
   if (queue === "uncertainAddresses") return ["UNKNOWN", "UNATTRIBUTED_HOLD", "RETIRED_HOLD"].includes(String(row.state)) ? "manual" : "waiting";
   if (queue !== "failedDeliveries" && queue !== "providerMissing") return "manual";
@@ -346,36 +358,45 @@ export function classifyCregisException(queue: CregisExceptionQueueKey, row: Exc
         || CREGIS_MANUAL_OBSERVATION_REASONS.has(getCregisObservationReason(row) ?? "")) return "manual";
     if (code === "AWAITING_CONFIRMATIONS" || !code) return "waiting";
   }
-  if (code && CREGIS_EXCEPTION_ERROR_CLASSES.manual.has(code)) return "manual";
+  // Older payloads could still report permanent failures in this queue.
+  if (queue === "failedDeliveries" && !hasHeldDeliveryQueue && row.attempts === undefined && row.firstFailedAt === undefined
+    && row.lastAttemptAt === undefined && row.waitReason === undefined
+    && code && CREGIS_EXCEPTION_ERROR_CLASSES.manual.has(code)) return "manual";
   return code && CREGIS_EXCEPTION_ERROR_CLASSES.retry.has(code) ? "retry" : "internal";
 }
 
 /** The pending query follows the failed query. Use its explicit current error/wait reason when both contain the delivery. */
 function mergeDeliveryQueues(data: CregisExceptions) {
   const failures = new Map(data.failedDeliveries.map(row => [String(row.id), row]));
+  const pendingOnlyFailures = new Set<string>();
   const waiting: ExceptionRow[] = [];
   for (const row of data.pendingDeliveries) {
     const id = String(row.id);
     const failure = failures.get(id);
     const wait = getCregisDeliveryWaitState(row);
     if (wait === "attempted") {
+      if (!failure) pendingOnlyFailures.add(id);
       failures.set(id, { ...failure, ...row, lastError: cregisExceptionErrorCode(row) });
     } else if (wait === "confirmations" || !failure) {
       failures.delete(id);
       waiting.push(row);
     }
   }
-  return { failedDeliveries: [...failures.values()], pendingDeliveries: waiting };
+  return { failedDeliveries: [...failures.values()], pendingDeliveries: waiting, pendingOnlyFailures };
 }
 
 /** Absent queues have no data or count. Keep one observation and its supplied reason. */
 export function getCregisExceptionQueues(data: CregisExceptions): Partial<Record<CregisExceptionQueueKey, CregisExceptionQueue>> {
   const queues: Partial<Record<CregisExceptionQueueKey, CregisExceptionQueue>> = {};
-  const unattributedIds = new Set(data.unattributed.map(row => String(row.id)));
+  const unattributed = new Map(data.unattributed.map(row => [String(row.id), row]));
   const observations = new Map(data.providerMissing.map(row => [String(row.id), row]));
+  // The two server windows have different ordering. An unattributed hold can arrive only in providerMissing.
+  for (const [id, row] of observations) {
+    if (row.status === "UNATTRIBUTED_HOLD" && !unattributed.has(id)) unattributed.set(id, row);
+  }
   const merged = { ...data, ...mergeDeliveryQueues(data),
-    unattributed: data.unattributed.map(row => {
-      const observation = observations.get(String(row.id));
+    unattributed: [...unattributed].map(([id, row]) => {
+      const observation = observations.get(id);
       const reason = (observation && getCregisObservationReason(observation)) ?? getCregisObservationReason(row);
       return reason === undefined ? row : { ...row, reason };
     }),
@@ -384,11 +405,12 @@ export function getCregisExceptionQueues(data: CregisExceptions): Partial<Record
     const rows = merged[queue];
     if (rows === undefined) continue;
     const entries = rows
-      .filter(row => queue !== "providerMissing" || !unattributedIds.has(String(row.id)))
+      .filter(row => queue !== "providerMissing" || !unattributed.has(String(row.id)))
       .map(row => {
-        const handling = classifyCregisException(queue, row);
+        const handling = classifyCregisException(queue, row, data.heldDeliveries !== undefined);
         return { key: `${queue}:${row.status === "MATCHED_PRECISION_HOLD" ? "observation:" : ""}${String(row.id)}`,
-          queue, row, handling, counted: handling === "manual" };
+          queue, row, handling, counted: handling === "manual",
+          ...(queue === "failedDeliveries" && merged.pendingOnlyFailures.has(String(row.id)) ? { pendingOnlyFailure: true as const } : {}) };
       });
     const capped = queue === "heldDeliveries" ? data.heldDeliveriesHasMore ?? rows.length >= 50
       : (data[queue]?.length ?? 0) >= 50;
@@ -435,6 +457,8 @@ export function getCregisHeldDepositDisposition(row: CregisHoldFields & { status
   const creditBlocked = account !== "active" && (row.userStatus != null || row.holdReason === "USER_NOT_ACTIVE");
   return {
     account, holdReasonState: getCregisHoldReasonState(row), creditBlocked,
+    reviewEvidenceBlock: creditBlocked ? "USER_NOT_ACTIVE" as const : undefined,
+    allocationAnchorRequiresVerification: reviewHold && row.holdReason === "ALLOCATION_ANCHOR_MISMATCH",
     reviewCredit: reviewHold && !creditBlocked,
     lowAmountCredit: (dustHold || accountOrAllocationHold) && !creditBlocked,
     refundOrigin: dustHold || accountOrAllocationHold,

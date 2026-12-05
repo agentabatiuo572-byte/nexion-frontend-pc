@@ -816,8 +816,10 @@ function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1R
     || message === "CREGIS_DEPOSIT_USER_FROZEN" || message === "CREGIS_CREDIT_DISABLED"
     || message === "CREGIS_DEPOSIT_RISK_GATE_BLOCKED" || message === "CREGIS_REVIEW_POLICY_CHANGED"
     || message === "CREGIS_REVIEW_NET_INVALID" || message === "CREGIS_REVIEW_PROOF_EXPIRED"
+    // B244 will return these as explicit 409s. The current wrapped 500 remains unknown.
+    || message === "CREGIS_WALLET_MISSING" || message === "CREGIS_REVIEW_OWNER_MISMATCH"
     || (operation === "review-propose" ? ["CREGIS_REVIEW_CASE_EXISTS", "CREGIS_REVIEW_PRECISION_UNAVAILABLE",
-        "CREGIS_REVIEW_PROVIDER_MISMATCH", "CREGIS_REVIEW_CHAIN_MISMATCH", "CREGIS_REVIEW_OWNER_MISMATCH",
+        "CREGIS_REVIEW_PROVIDER_MISMATCH", "CREGIS_REVIEW_CHAIN_MISMATCH",
         "CREGIS_REVIEW_CHAIN_NOT_FINAL", "CREGIS_TOPUP_PRINCIPAL_REQUIRES_EXCEPTION"].includes(message)
       : message === "CREGIS_REVIEW_VERSION_CHANGED"));
 }
@@ -2766,8 +2768,10 @@ export const isDepositAmount = (amount: unknown): amount is string =>
 
 export async function fetchD1CregisDeposits(
   { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters = {},
+  authEpoch?: number,
 ): Promise<D1CregisDepositPage> {
-  return parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`));
+  return parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`,
+    { bankManualAuthEpoch: authEpoch }));
 }
 
 /** Coverage percentages for the selected order. Only the legacy fallback issues a GET. */
