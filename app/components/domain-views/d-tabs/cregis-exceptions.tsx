@@ -458,7 +458,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `${inProgress} 条等待发送或链确认，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，${inProgress ? `${inProgress} 条等待发送或链确认，` : ""}共 ${page.records.length} 条` : inProgress ? `${inProgress} 条等待发送或链确认，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -636,7 +636,10 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const selection = useRef(0);
   const clearProof = () => { selection.current++; setChallenge(null); resetEvidence(); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
-  const stepFailure = refund ? refundSourceBlock ?? proofFailure : proofFailure;
+  // 退款手续费没配置时这笔现在退不了，和核对时后端回 FEE_NOT_CONFIGURED 同样写（accept3 Gate 6）。
+  const feeSourceBlock: RefundSourceBlock | null = policyMode === "UNCONFIGURED" ? { step: "prepare", tone: "danger", unknown: false,
+    text: ADMIN_ERROR_MESSAGES.CREGIS_REFUND_FEE_NOT_CONFIGURED, recovery: "source-blocked", reasonCode: "CREGIS_REFUND_FEE_NOT_CONFIGURED" } : null;
+  const stepFailure = refund ? refundSourceBlock ?? feeSourceBlock ?? proofFailure : proofFailure;
   const quoteChanged = refund && refundQuoteChange === "amount-changed" ? rejectedRefundQuote : null;
   const blockRefundSource = (reasonCode: string, text: string) => {
     clearProof();
@@ -739,7 +742,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     : d1PendingObjectReason("/cregis/review-cases?lowAmount=true", { cid: source.cid }, { sourceType: "EVENT", sourceId: source.sourceId }));
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
-  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款，原因见上方" : !challenge ? "先生成钱包签名原文"
+  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款，原因见上方" : !challenge ? prepareBlock ?? "先生成钱包签名原文"
     : stepFailure?.recovery === "recheck-quote" ? "原报价已作废，先重新点「核对归属与资金证据」"
     : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "核对未通过，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
