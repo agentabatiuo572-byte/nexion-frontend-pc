@@ -2624,6 +2624,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const lateReviewBlocked = !lateReviewRow || lateReviewRow.recheckedAt ? undefined
     : `先重查原单，才能登记核对结论${bankRecovery || cregisRecovery ? `：点「${shown?.chain === "BANK-VND" ? "查询银行打款结果" : "核对 Cregis 打款单"}」`
       : lateRecheckEntry ? `；重查原单要${shown?.chain === "BANK-VND" ? ACTION_ROLE.REFUND : ACTION_ROLE.APPROVE}` : "；这里现在不能重查原单，联系值班人员核对"}。`;
+  // 重查过、还要核对时，下一步是登记结论：它升为主按钮，重查降为次按钮（OP-01、OP-02）。FAILED 和已登记的，重查也降为次按钮。只换主次和位置，出现条件和请求不动。
+  const reviewNext = Boolean(lateReviewRow?.recheckedAt);
+  const recheckSecondary = Boolean(conflict && (conflict.kind === "FAILED" || conflict.review || reviewNext));
+  const recheckButtons = shown && <>
+    {bankRecovery && bankDetail && <Button variant={recheckSecondary ? undefined : "primary"} disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmBankRequery(shown, bankDetail)}>查询银行打款结果</Button>}
+    {cregisRecovery && cregisDetail && <Button variant={recheckSecondary ? undefined : "primary"} disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmCregisRecovery(shown, cregisDetail)}>核对 Cregis 打款单</Button>}
+  </>;
+  const lateReviewButton = shown && lateReviewRow && <Button variant={reviewNext ? "primary" : undefined} disabled={!!submitting} disabledReason={detailBlockedReason(shown) ?? lateReviewBlocked}
+    onClick={() => openActionConfirm(lateReviewRequest(shown, lateReviewRow), shown.withdrawalNo)}>登记核对结论</Button>;
   const simulation = shown && developmentCapabilities?.simulateCooldownExpiry
     && hasAuthority("finance_d2_withdrawal_approve") && developmentSimulationEligible(shown);
   const approveBlocked = shown && detailActions.includes("APPROVE") ? detailBlockedReason(shown, "APPROVE") : undefined;
@@ -3037,11 +3046,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND")
           : detailCloseActions.length > 0 ? <>{detailCloseActions.map((action) => closeButton(shown, action))}</> : undefined}
         others={<>{drawerQuery}{(["DELAY", "FREEZE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
-          {lateReviewRow && <Button disabled={!!submitting} disabledReason={detailBlockedReason(shown) ?? lateReviewBlocked}
-            onClick={() => openActionConfirm(lateReviewRequest(shown, lateReviewRow), shown.withdrawalNo)}>登记核对结论</Button>}</>}
+          {recheckSecondary && recheckButtons}
+          {!reviewNext && lateReviewButton}</>}
         primary={<>
-          {bankRecovery && bankDetail && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmBankRequery(shown, bankDetail)}>查询银行打款结果</Button>}
-          {cregisRecovery && cregisDetail && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmCregisRecovery(shown, cregisDetail)}>核对 Cregis 打款单</Button>}
+          {!recheckSecondary && recheckButtons}
+          {reviewNext && lateReviewButton}
           {simulation && <Button variant="primary" disabled={!!submitting} disabledReason={simulationBlockedReason(shown)} onClick={() => confirmDevelopmentSimulation(shown)}>模拟冷却到期</Button>}
           {(["UNFREEZE", "APPROVE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
           {retryRow && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(retryRow) ?? retryBlocked}
